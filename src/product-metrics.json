@@ -1,0 +1,255 @@
+{
+  "source": {
+    "options": "project/common/constant__chance__54el5.js",
+    "table": "modules/5e30d95c411f1cc8af7c.js",
+    "selector": "project/components/GmvFieldSelector__chance__lQ7rw.js",
+    "context": "modules/e0fe2b8177790d47c7e5.js"
+  },
+  "defaultMetrics": [
+    "impression_cnt",
+    "product_card_ctr",
+    "pv",
+    "unit_sold_cnt"
+  ],
+  "defaultLabels": [
+    "总曝光",
+    "商品卡点击率",
+    "浏览次数",
+    "销量"
+  ],
+  "options": [
+    {
+      "key": "pv",
+      "label": "浏览次数",
+      "category": "basic",
+      "dataIndex": "gmvInfos.stats.pv",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 111
+      }
+    },
+    {
+      "key": "unit_sold_cnt",
+      "label": "销量",
+      "category": "basic",
+      "dataIndex": "gmvInfos.stats.unit_sold_cnt",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 115
+      }
+    },
+    {
+      "key": "order_cnt",
+      "label": "订单数",
+      "category": "basic",
+      "dataIndex": "gmvInfos.stats.order_cnt",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 119
+      }
+    },
+    {
+      "key": "gmv",
+      "label": "交易总额",
+      "category": "basic",
+      "dataIndex": "gmvInfos.stats.gmv",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 123
+      }
+    },
+    {
+      "key": "impression_cnt",
+      "label": "总曝光",
+      "category": "basic",
+      "dataIndex": "gmvInfos.stats.impression_cnt",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 127
+      }
+    },
+    {
+      "key": "video_listing_impression_cnt",
+      "label": "视频曝光次数",
+      "category": "video",
+      "dataIndex": "gmvInfos.stats.video_listing_impression_cnt",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 131
+      }
+    },
+    {
+      "key": "video_pv",
+      "label": "视频浏览次数",
+      "category": "video",
+      "dataIndex": "gmvInfos.stats.video_pv",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 135
+      }
+    },
+    {
+      "key": "video_uv",
+      "label": "视频真实浏览次数",
+      "category": "video",
+      "dataIndex": "gmvInfos.stats.video_uv",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 139
+      }
+    },
+    {
+      "key": "video_buyer_cnt",
+      "label": "视频客户数",
+      "category": "video",
+      "dataIndex": "gmvInfos.stats.video_buyer_cnt",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 143
+      }
+    },
+    {
+      "key": "video_ctr",
+      "label": "视频点击率",
+      "category": "video",
+      "dataIndex": "gmvInfos.stats.video_ctr",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 147
+      }
+    },
+    {
+      "key": "video_cvr",
+      "label": "视频转化率",
+      "category": "video",
+      "dataIndex": "gmvInfos.stats.video_cvr",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 151
+      }
+    },
+    {
+      "key": "video_gmv",
+      "label": "视频商品交易总额",
+      "category": "video",
+      "dataIndex": "gmvInfos.stats.video_gmv",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 155
+      }
+    },
+    {
+      "key": "video_unit_sold_cnt",
+      "label": "视频商品成交件数",
+      "category": "video",
+      "dataIndex": "gmvInfos.stats.video_unit_sold_cnt",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 159
+      }
+    },
+    {
+      "key": "product_card_listing_impression_cnt",
+      "label": "商品卡曝光次数",
+      "category": "card",
+      "dataIndex": "gmvInfos.stats.product_card_listing_impression_cnt",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 163
+      }
+    },
+    {
+      "key": "product_card_pv",
+      "label": "商品卡浏览次数",
+      "category": "card",
+      "dataIndex": "gmvInfos.stats.product_card_pv",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 167
+      }
+    },
+    {
+      "key": "product_card_uv",
+      "label": "商品卡真实浏览次数",
+      "category": "card",
+      "dataIndex": "gmvInfos.stats.product_card_uv",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 171
+      }
+    },
+    {
+      "key": "product_card_buyer_cnt",
+      "label": "商品卡真实客户数",
+      "category": "card",
+      "dataIndex": "gmvInfos.stats.product_card_buyer_cnt",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 175
+      }
+    },
+    {
+      "key": "product_card_ctr",
+      "label": "商品卡点击率",
+      "category": "card",
+      "dataIndex": "gmvInfos.stats.product_card_ctr",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 179
+      }
+    },
+    {
+      "key": "product_card_cvr",
+      "label": "商品卡转化率",
+      "category": "card",
+      "dataIndex": "gmvInfos.stats.product_card_cvr",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 183
+      }
+    },
+    {
+      "key": "product_card_gmv",
+      "label": "商品卡商品交易总额",
+      "category": "card",
+      "dataIndex": "gmvInfos.stats.product_card_gmv",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 187
+      }
+    },
+    {
+      "key": "product_card_unit_sold_cnt",
+      "label": "商品卡商品成交件数",
+      "category": "card",
+      "dataIndex": "gmvInfos.stats.product_card_unit_sold_cnt",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 191
+      }
+    },
+    {
+      "key": "product_card_order_cnt",
+      "label": "商品卡订单数",
+      "category": "card",
+      "dataIndex": "gmvInfos.stats.product_card_order_cnt",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 195
+      }
+    },
+    {
+      "key": "add_to_cart_users_cnt",
+      "label": "加入购物车用户数",
+      "category": "card",
+      "dataIndex": "gmvInfos.stats.add_to_cart_users_cnt",
+      "source": {
+        "file": "project/common/constant__chance__54el5.js",
+        "line": 199
+      }
+    }
+  ],
+  "minimumSelection": 4,
+  "numberOfMetrics": 23,
+  "dataState": "No real store data has been loaded."
+}

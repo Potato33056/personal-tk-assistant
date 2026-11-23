@@ -1,0 +1,39 @@
+# 初版 AI 接入
+
+`src/providers.js` 为不依赖第三方 SDK 的浏览器 ES module，所有请求由扩展可信页面或后台调用。没有访问原作者服务，没有运行真实生成或使用真实 Key。
+
+## 调用约定
+
+```js
+import {presets,listModels,generateText,generateImage} from './providers.js';
+const config={type:'openai',baseUrl:'https://api.openai.com/v1',apiKey:'在本机填写',textModel:'实际可用模型ID',imageModel:'实际可用图片模型ID'};
+// 只读取模型列表，不生成内容。
+const {models,hasMore,nextPageToken}=await listModels(config);
+const result=await generateText(config,{prompt:'用户输入',system:'可选指令',signal:controller.signal});
+// {text,model,id,usage}
+const imageResult=await generateImage(config,{prompt:'用户输入',image:optionalFileOrDataUrlOrHttpsUrl,size:'1024x1024',signal:controller.signal});
+// {images:[{url,mimeType,revisedPrompt?}],text,model,id,usage}
+```
+
+协议 `type` 为 `openai`、`compatible`、`anthropic` 或 `gemini`。`preset` 可选择同名预设或 `deepseek`、`qwen`、`kimi`、`glm`；传入具体 `type`、`baseUrl` 时优先使用显式值。`model` 可作为单次通用模型，`textModel`/`imageModel` 按能力覆盖。模型 ID 不写死，模型目录不证明媒体能力。
+
+兼容预设只声明文字能力。兼容图片请求必须显式设置 `imageProtocol:'openai-images'`，该值表示用户确认网关支持对应端点，不代表已验证该网关。当前图片编辑使用 OpenAI 最新 JSON `images:[{image_url}]` 协议，部分旧网关仅支持 multipart，初版没有为其自动改协议或重提任务。Gemini 图片使用当前 Interactions 协议；文字使用 GenerateContent。Gemini 图片编辑当前接受本机 Blob/data URL，远程 URL 需先由用户下载上传；传入 `size:'宽x高'` 时仅换算为比例，最终像素尺寸由该图片模型默认值决定。Claude 仅文字。
+
+基础地址按原路径拼接，不删除网关前缀、不自动补 `/v1`。应填写协议基础地址而不是完整生成端点。只允许 HTTPS，localhost 支持 HTTP；不允许 URL 内的账号、密码或查询凭据。请求不携带页面登录凭据、不跟随重定向；错误不回显请求 URL、请求体或 Key。
+
+调用方在发请求前申请所填服务地址的 host permission。Key 只保存在调用方决定的本机会话/本机配置中，模块自身不读写 storage。用户取消只停止等待，不宣称已取消服务端生成；超时同样提示核对远程结果。没有自动重试、自动换厂商或视频接口。图片输出 URL 只允许 HTTPS 或常见位图 data URL，不接受 SVG、脚本或 HTML。
+
+模型列表最多读取 10 页；如返回 `hasMore:true`，本轮未获取全部模型。OpenAI compatible 只按其首个响应读取，网关可能自行分页；支持用户手动填写模型 ID。
+
+## 2026-11 核对的官方依据
+
+- OpenAI 文字使用 `POST /responses`，读取输出文本块：[Responses](https://developers.openai.com/api/reference/resources/responses/methods/create)。
+- OpenAI 图片生成与编辑分别为 `/images/generations` 和 `/images/edits`；当前 GPT Image 返回 base64，编辑支持 JSON 图片引用：[生成](https://developers.openai.com/api/reference/resources/images/methods/generate)、[编辑](https://developers.openai.com/api/reference/resources/images/methods/edit)。
+- Claude 使用 `/v1/messages`，版本头默认当前 `2026-10-21`；不发该版本已移除的采样参数，Key 以 Bearer 传输：[Messages](https://platform.claude.com/docs/en/api/messages/create)、[版本迁移](https://platform.claude.com/docs/en/api/migration-2026-10-21)。
+- Gemini 文字支持 GenerateContent；当前原生图片文档采用带 `Api-Revision:2026-05-20` 的 Interactions：[GenerateContent](https://aistudio.google.com/api-reference/generate-content/generate-content)、[图片生成](https://aistudio.google.com/docs/image-generation)。
+- 模型读取为官方列表接口：[OpenAI](https://developers.openai.com/api/reference/resources/models/methods/list)、[Claude](https://platform.claude.com/docs/en/api/models/list)、[Gemini](https://aistudio.google.com/api-reference/models)。
+- 兼容预设地址：[DeepSeek](https://api-docs.deepseek.com/)、[百炼](https://www.alibabacloud.com/help/en/model-studio/base-url)、[Kimi](https://platform.kimi.com/docs/api/overview)、[Z.ai](https://zcode.z.ai/en/docs/configuration)。百炼区域与 Key 必须对应，预设仅提供北京地址，用户可改为所属工作区地址；Z.ai 预设为通用付费接口，不是 Coding Plan。
+
+验证范围：仅静态检查和本地 HTTP stub 契约检查，不宣称真实服务可用、余额充足或模型有权限。真实调用需用户在本机填写 Key 后试用。
+
+已通过：Node 24 语法检查；四种协议的文字/图片响应解析；OpenAI JSON 图片编辑请求；兼容图片能力显式开关；代理前缀保留；Gemini 模型列表分页；HTTP 401 错误脱敏；取消后停止等待；不支持的图片能力不会发请求。所有网络响应由本地 `fetch` stub 提供，真实服务请求次数为零。

@@ -1,0 +1,72 @@
+const extension=!!globalThis.chrome?.runtime?.id;
+let token='';
+export const isExtension=extension;
+export async function loadSaved(){
+  if(extension){const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','tasks','cache','pageTools']),chrome.storage.session.get('apiKey')]);return {...local,apiKey:session.apiKey||''};}
+  let data={};try{data=JSON.parse(localStorage.getItem('personal-tk-v1')||'{}');}catch{}
+  return {...data,apiKey:sessionStorage.getItem('personal-tk-key')||''};
+}
+export async function saveLocal(data){
+  if(extension)return chrome.storage.local.set(data);
+  let previous={};try{previous=JSON.parse(localStorage.getItem('personal-tk-v1')||'{}');}catch{}
+  localStorage.setItem('personal-tk-v1',JSON.stringify({...previous,...data}));
+}
+export async function saveKey(apiKey){
+  if(extension)return chrome.storage.session.set({apiKey});
+  sessionStorage.setItem('personal-tk-key',apiKey);
+}
+export async function allowProvider(baseUrl){
+  const url=new URL(baseUrl);
+  if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))throw new Error('AI 地址请使用 HTTPS；本地服务可使用 localhost。');
+  if(extension){const ok=await chrome.permissions.request({origins:[url.origin+'/*']});if(!ok)throw new Error('未授予该 AI 服务地址的访问权限。');}
+}
+export async function context(){if(!extension)return {connected:false};const response=await chrome.runtime.sendMessage({type:'CONTEXT'});return response?.data||{connected:false};}
+export async function readProducts(options){
+  if(!extension)throw new Error('店铺读取需加载扩展，并在商家后台点击网页内的 TK极光入口。当前为本地试运行。');
+  const response=await chrome.runtime.sendMessage({type:'READ_PRODUCTS',options});
+  if(!response?.ok)throw new Error(response?.error||'读取失败');return response.data;
+}
+export async function readProductMetrics(token){
+  const response=await chrome.runtime.sendMessage({type:'READ_PRODUCT_METRICS',token});
+  if(!response?.ok)throw Object.assign(new Error(response?.error||'曝光数据读取失败。'),{scopeChanged:response?.scopeChanged===true});
+  return response.data;
+}
+export async function readFlashSaleProducts(page,expected,contextEpoch){
+  const response=await chrome.runtime.sendMessage({type:'READ_FLASH_SALE_PRODUCTS',page,expected,contextEpoch});
+  if(!response?.ok)throw Object.assign(new Error(response?.error||'秒杀商品读取失败。'),{scopeChanged:response?.scopeChanged===true});
+  return response.data;
+}
+export async function createFlashSaleBatch(options,contextEpoch){
+  const response=await chrome.runtime.sendMessage({type:'CREATE_FLASH_SALE_BATCH',...options,contextEpoch}).catch(()=>null);
+  if(!response)throw Object.assign(new Error('本次创建结果待确认，请在商家后台核对。'),{outcomeUnknown:true});
+  if(!response.ok)throw new Error(response.error||'秒杀请求无法提交。');
+  return response.data;
+}
+export async function acknowledgeFlashSale(expected,contextEpoch){
+  const response=await chrome.runtime.sendMessage({type:'ACK_FLASH_SALE_RESULT',expected,contextEpoch});
+  if(!response?.ok)throw new Error(response?.error||'无法更新核对状态，请重试。');
+}
+export async function writeProducts(options,contextEpoch){
+  const response=await chrome.runtime.sendMessage({type:'WRITE_PRODUCTS',options,contextEpoch});
+  if(!response?.ok)throw new Error(response?.error||'商品操作未确认，请在商家后台核验。');
+  return response.data;
+}
+export async function openOfficialEditor(productId,expected,contextEpoch){
+  const response=await chrome.runtime.sendMessage({type:'OPEN_OFFICIAL_EDITOR',productId,expected,contextEpoch});
+  if(!response?.ok)throw new Error(response?.error||'无法打开商品编辑页。');
+}
+export async function readOpportunities(options){
+  const result=await chrome.runtime.sendMessage({type:'READ_OPPORTUNITIES',options});
+  if(!result?.ok)throw new Error(result?.error||'商品机会读取失败。');
+  return result.data;
+}
+export async function callAI(operation,config,input,signal){
+  if(extension){const providers=await import('./providers.js');return providers[operation](config,{...input,signal});}
+  if(!token){const r=await fetch('/api/bootstrap',{cache:'no-store'});if(!r.ok)throw new Error('请使用“启动试用.cmd”打开本地试运行。');token=(await r.json()).token;}
+  const response=await fetch('/api/ai',{method:'POST',headers:{'Content-Type':'application/json','X-Trial-Token':token},body:JSON.stringify({operation,config,input}),signal});
+  const result=await response.json();if(!response.ok)throw new Error(result.error||'AI 请求失败');return result;
+}
+export function download(content,name,type){
+  const blob=content instanceof Blob?content:new Blob([content],{type});const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}

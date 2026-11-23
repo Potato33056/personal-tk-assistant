@@ -1,0 +1,82 @@
+# 商品管理对接
+
+## 后续阶段
+
+1. 商品管理收尾。0.2.15 已按 `modules/a5a750935470a41ccd72.js:199` 接入商品列表和 GMV／曝光缓存的分类清除。
+2. 官方 AI 建议。0.2.17 接入商家编辑页，按 `project/components/ProductEdit__chance__jujg9.js:46` 使用官方建议控件并跳过品牌。原版最后自动提交，个人版由用户检查表单后点商家页面的“更新”。测试使用模拟商家编辑页，真实页面待验。
+3. 秒杀引流。0.2.19 已接 SKU 单独设置、店铺时区及批量创建。下一阶段核对原版下发的地区配置、价格及冲突后的自动处理。详见下方源码对照。
+4. 侵权检测及筛选依赖原版账号权限与检测配额。按目前约定保留功能入口、状态和比例筛选，暂缓授权接入。此项不阻塞前面的阶段。
+
+## 0.2.19 秒杀活动创建
+
+- `project/common/flashSaleSkuSettings__chance__2Jjk8.js:8–75` 及 `modules/d8a6edb4a296381631ba.js:107–135` 定义单 SKU 折扣、立减、指定价、精度和总限购量。客户限购保留展示，原版秒杀创建载荷未读取该值。
+- `project/common/promotionTime__chance__b5pea.js:15–39` 使用已核对店铺的 `timezone_name`。`modules/d8a6edb4a296381631ba.js:16–31,330–344` 定义自定义 72 小时分段和按小时顺延。提交使用用户在店铺时区预览的时段，若首场等待过久已经开始，需要重新预览。
+- `project/common/tiktokProductData__background__2HZsl.js:184–198` 及 `project/common/tiktokApi__background__cp2NQ.js:991–1077` 的创建路径和载荷已接通。结果区展示活动 ID、平台错误及商品失败明细。平台明确拒绝的价格与时段冲突暂时直接报错，原版自动排除、顺延、缩小批次和重试待接续。对网关、网络等未知结果停止，记录按地区与卖家保存，商家后台核对后继续。
+- `project/background/userInfo__background__9fn2w.js:35–45` 通过 `getclf` 取 `region` 对应的配置，`project/common/mycrypto__chance__gmEeH.js:103–116` 从原扩展本地配置读取。当前材料缺少实际下发值，泰国等地区的入口继续保留待核对提示。
+- 98 项离线测试及浏览器模拟通过，覆盖夏令时和 72 小时分段、SKU 指定价和限购载荷、长 ID、创建成功、网关异常后停止和权限拒绝。未向真实店铺提交活动。
+
+## 0.2.18 秒杀管理源码对照
+
+- 商品管理按钮以 `modules/16e2feb26a2bad9f7b15.js:2260` 的 `globalConfig.flash.oepnRegion` 为准，回调传入侵权检测商品 ID 并切换到秒杀管理。当前恢复文件中只有配置读取点，缺少实际下发值。入口保留说明，泰国等依赖动态配置的地区尚待核对。侧栏使用 `project/components/ProductOpportunityModal__chance__5yFRY.js:417–422` 的独立条件，可按 `project/common/constantRegion__chance__kYXlZ.js:8–10` 的欧洲地区及 `LOCAL-` 变体读取。
+- 候选商品和 `products[].skus` 来自 `/api/v2/promotion/search_products`。请求体参考 `project/common/tiktokProductData__background__2HZsl.js:337`，全量读取和页校验参考 `modules/e75b75729e4ed3ab0f66.js:34–171`，每页 1000。HTTP、人工验证和响应异常单独提示，后续页失败保留已读数据。
+- 默认折扣、顺延时长和次数参考 `modules/a5515a6e7f731bed0e9e.js:289–300`，最低价 SKU 和取整规则参考 `project/common/flashSaleSkuSettings__chance__2Jjk8.js:9–46`，每组 70 件参考 `project/common/constant__chance__54el5.js:81–83`。当前预览支持全局折扣和立减及活动分组。按小时顺延预览给出预计场次，自定义时间预览展示所填起止，具体分段、时区处理、SKU 单独设置及创建待下一阶段核对。
+- 97 项离线测试通过。浏览器模拟验证德国本地店铺的读取、美国店铺的地区配置待核对提示、响应异常重试、长商品和 SKU ID、零库存、默认秒杀价和顺延场次。模拟链路没有活动创建请求，真实店铺待验证。
+
+## 0.2.14 商品管理补齐
+
+- 商品和 GMV 缓存保存在 IndexedDB。商品按 `origin / region / sellerId` 隔离，GMV 加上日期范围。原版参考 `modules/ab7f9d6c74140ff0945e.js:40` 和 `project/utils/productCacheDB__chance__1KLNa.js:314`。个人版先读取当前店铺和第一页核对总量、接口页长及首页商品，确认后复用后续页。每批成功页落盘，重试只读缺失页。主动重载商品会刷新全部页，主动重载 GMV 只刷新选定日期的指标。
+- 三级商品类目复用原版 `preload_all_categories`。按 `modules/16e2feb26a2bad9f7b15.js:606` 将勾选类目展开到后代类目后筛选全店商品。
+- 清理无流量按 `modules/16e2feb26a2bad9f7b15.js:1546` 的上架天数、修改天数和曝光阈值筛选。默认 7／7 天、曝光小于等于 0，可切换近 7／15／30 天。完整曝光请求成功后才显示可操作结果。AI 激活进入本人模型的多商品预览工作台。
+- 下架、删除使用 `modules/e7d15fa7a53b53e1121f.js:1259`、`:1322` 的原版接口及请求体。下架按 `modules/8114eab78951ac969fd0.js:5` 处理失败 ID，批量删除逐件处理。标题修改按 `modules/d0c7994e6006c277ff7e.js` 重建商品编辑请求，并按 `project/components/productDataContentClient__chance__03hcE.js:645` 的明细、表单、写入及读回流程处理。保留当前店铺验证、明确确认、审核状态和结果未确认提示。验证使用模拟接口。
+- 侵权检测需要原作者 `/api/infringement-check` 的授权及配额，见 `project/api/checkInfringement__background__91Cfn.js:98`。原作者账号仍按约定暂缓，检测和结果筛选尚未接通。秒杀引流及官方 AI 建议仍待接入。
+
+## 0.2.13 商品管理源码对照
+
+- `modules/16e2feb26a2bad9f7b15.js:395` 打开商品管理时加载全店商品。`modules/ab7f9d6c74140ff0945e.js:225` 先读总量和接口页长，再并发两页读取。个人版首批到达就显示数据，继续读后续批次。加载失败时保留已读数据并显示出错页。
+- `modules/16e2feb26a2bad9f7b15.js:674` 与 `modules/f2bd526f042702b94c25.js:30` 按曝光大于 0 的商品数除以商品总数，四舍五入为覆盖率。GMV 独立按日期读取全店指标，并继续读取接口报告的后续页。
+- `modules/16e2feb26a2bad9f7b15.js:1021` 用全店筛选结果做本地分页，页面选项为 50／100／500／1000。`同文件:2055` 导出全店已读商品或当前勾选商品。`modules/5a7db32b9c128403ec49.js:165` 提供近 7／15／30 天日期快捷选择。
+- 待补齐原版 IndexedDB 缓存与断点恢复、类目树、侵权检测与筛选、清理无流量、秒杀引流、批量优化、店铺写操作。已完成的读链路以模拟商家响应为验收依据，真实店铺待验证。
+
+## 历史接入记录
+
+0.2.11 按原版将商品列表和曝光指标分开加载。原版 `modules/e0fe2b8177790d47c7e5.js:166` 单独加载指标并按店铺和日期读缓存，`modules/16e2feb26a2bad9f7b15.js:411` 独立读取商品缓存。0.2.10 的个人版在一次读取里串行等待商品、指标和店铺复核。现版先返回确认过的列表，再用一次性凭据读取这一页的指标。跨境接口前后的身份检查继续保留。数据回填验证标签、面板、店铺、日期和列表代次。个人版仍按页请求，这次没有增加持久商品缓存。
+
+慢接口模拟在指标尚未返回时检查商品行和加载状态，随后验证指标补齐、未提交的筛选文字保留，以及跨面板凭据和在途旧页面结果被拒绝。真实响应耗时仍待店铺复测。
+
+`src/product-adapter.js` 的 `readProducts` 从已登录的商家标签页读取当前店铺商品。0.2.9 将扩展面板的读取能力与页面工具条的路由条件分开，商家首页也可取数。
+
+`options`: `page`（1 起）、`pageSize`（默认50，1—100，原上限100）、`includeMetrics`（默认 true）、`dateRange:[YYYY-MM-DD,YYYY-MM-DD]`（默认与原版一致近7天）、`expectedSellerId`（可选，切店铺防护）。每次只拉一页商品和该页最多100商品的指标；不自动遍历全部店铺商品。
+
+非跨境总入口的商品管理页已有原生列表请求时，扩展复用其 API 来源、店铺 ID 和允许的参数。商品管理页缺少原生请求或用户从其他商家后台页面打开时，扩展后台在当前商家域请求 `/api/v3/seller/common/get`。用返回的 `seller.seller_id/shop_region/seller_type` 和原版 `constantRegion` 映射定位列表及指标 API。若当前标签中存在同店铺、同商家来源或已确认地区 API 来源的请求，则补充允许的原版基础参数。最后复核店铺身份和标签页上下文。
+
+原版由全局请求监听维护 `SELLER_USER_STORE` 和公共请求参数，并按配置选择页面请求或后台请求。相关代码见 `modules/f2815b55e7d479310ed2.js:29`、`project/background/sellerIdentityChange__background__fIilG.js:54`、`project/components/productDataContentClient__chance__03hcE.js:280`、`project/components/api__chance__6jBIZ.js:182`。个人版按当前标签确认店铺身份，并按需读取同页基础参数。数字店铺 ID、地区映射和原列表字段沿用源码依据。
+
+## 静态证据
+
+- `tk-aurora-analysis/project/common/tiktokProductData__chance__bc4kF.js` 32—42行：GET列表 `/v1/product/local/products/list`；指标 `/v2/insights/seller/ttp/product/list`。
+- 同文件 `buildShopProductsQueryParams` 315行附近：page_number/page_size/sku_number/is_need_target_stock/same_product_page_size/product_sort_fields/product_sort_types/tab_id。
+- 同文件 `buildProductMetricsRequestBody` 329行附近：request.time_descriptor/search/filter/list_control，指标分页0起，每页100，gmv倒序；结束日期加一天。
+- 同文件 `simplifyShopProduct` 419行附近：名称、图片、类别、价格区间、库存、创建/修改时间。适配只输出实际存在的数据，库存缺失为null，不填虚构0。
+- `project/common/tiktokApi__chance__2Pe95.js` 583—684行：GET credentials:include，data.products及total_product_count。
+- `project/common/methods__background__klPCJ.js` 478—545行：读取卖家身份、当前店铺地区及店铺类型。
+- `project/common/constantRegion__chance__kYXlZ.js` 8—44行：本地、美国、欧洲和其他跨境 API 域名映射。
+- `modules/e0fe2b8177790d47c7e5.js:55`：`getRecentDaysRange(7)`；172—190行向指标API传日期、productIds、metricsOnly。
+- `project/common/date__chance__6LXR1.js:18`：近7天默认日期；30行：addDays实现。
+- `modules/16e2feb26a2bad9f7b15.js:574`附近：以`item.meta.product_id`匹配商品并使用`item.stats`。
+
+## 返回
+
+`{products,total,page,pageSize,hasMore,context:{sellerId,origin,pageUrl},warnings,metricsLoaded,dateRange}`。
+每商品 `{id,title,image,price,promotionPrice,stock,categoryId,categoryName,create_time,update_time,product_status,gmvInfos:{stats}}`，ID为字符串；原数据`gmvInfos.stats`包含原四个默认指标与其他指标，无指标保持空对象，不能当0。JSON解析在字符串外精确识别大整数token再转换为字符串，避免JSON.parse先损失商品ID精度；任何已是非安全number的ID拒绝。
+
+当前仅按静态代码还原协议，需在本人实际登录店铺验证接口。API、认证或风控失败不绕过，不自动重试写入，不假称成功；指标失败仍返回已读商品及warning。
+
+## 后续补充
+
+- `minPrice/maxPrice` 原样返回 `price_range.min_sale_price/max_sale_price`，缺失为null，不转换分/元。原版列表缓存 `simplifyShopProduct` 直接保留这两个值到 `min_price/max_price`；ProductManagement CSV导出读取该缓存字段。视图转换处的乘100不应用到CSV数值。
+- `discount_ratio/display_promotion` 按 `simplifyShopProduct` 的比例与关联促销文案形成；不完整价格导致NaN/Infinity时保持空值。
+- `tiktokglobalshop.com` 已依据原 `resources/manifest.redacted.json:48` 纳入页面域校验。
+- `src/request-observer.js` 为独立经典脚本，供manifest的 `document_start/world:MAIN` content_scripts接入。观察fetch和XHR的两个原只读端点，缓存每端点最近一份 `{origin,sellerId,headers,at}`；header仅允许原静态 `x-tt-oec-region`（国家/地区字符）和 `agw-js-conv:str`。不读body/response，不缓存完整URL，不发消息，不读取cookie/authorization或其他认证header。正常请求直接返回原fetch Promise或XHR结果，观察失败不阻止原请求。
+- 使用页面观察的分支仅在记录的 origin/sellerId 与已捕获上下文一致时使用请求头。列表和指标分别使用对应端点的记录。跨境后台分支从当前店铺身份设置请求头。
+
+离线验证已运行：用隔离 VM 和模拟 fetch 响应执行真实自包含函数，验证单页两次请求、大整数商品 ID 原始 token 保留、GMV对应、stock=0保留、结束日期加一天、动态签名参数不复制及缺少请求上下文时拒绝。追加验证fetch返回同一Promise、XHR原参数及返回值保持；仅记录两项allowlist header，其他域不记录，不存body/完整URL/auth值；原价数值不换单位，匹配店铺header被用于对应请求。该检查不等同于真实店铺验证，跨境 API 仍需实际店铺核验。

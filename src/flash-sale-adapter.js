@@ -1,0 +1,122 @@
+import {OMNIA_REGIONS,merchantApiOrigin,readMerchantIdentity} from './product-adapter.js';
+import {parseSellerJson} from './product-actions.js';
+import {FLASH_MAX_GROUP_SIZE,FLASH_PAGE_SIZE} from './flash-sale-model.js';
+
+const queryKeys=['locale','language','aid','app_name','device_platform','cookie_enabled','screen_width','screen_height',
+  'browser_language','browser_platform','browser_name','browser_version','browser_online','timezone_name','fp'];
+const changed=()=>Object.assign(new Error('店铺或地区已切换，本次秒杀商品结果已丢弃。'),{scopeChanged:true});
+function boundQuery(sellerId,source,origin,pageContext){
+  const query=new URLSearchParams({locale:'zh-CN',language:'zh-CN',oec_seller_id:sellerId,aid:'6556',app_name:'i18n_ecom_shop',device_platform:'web'});
+  if(pageContext?.sellerId===sellerId&&[source.origin,origin].includes(pageContext.origin)){
+    for(const key of queryKeys){const value=pageContext.query?.[key];if(typeof value==='string'&&value)query.set(key,value);}
+  }
+  return query;
+}
+function fetchPromotion(path,origin,region,query,body){
+  const url=new URL(path,origin);url.search=query;
+  return fetch(url.href,{method:'POST',credentials:'include',redirect:'error',signal:AbortSignal.timeout(25000),
+    headers:{accept:'application/json, text/plain, */*','content-type':'application/json','agw-js-conv':'str','x-tt-oec-region':region},
+    body:JSON.stringify(body)});
+}
+async function readPromotionResponse(response){
+  let payload;
+  try{payload=parseSellerJson(await response.text());}catch{/* Inspect verification headers on non-JSON responses as well. */}
+  const requiresVerification=String(payload?.code)==='10000'||['x-tt-verify-id','bdturing-verify','x-vc-bdturing-parameters'].some(name=>response.headers.has(name))||
+    response.headers.get('x-ware-csrf-token')==='required';
+  return {payload,requiresVerification};
+}
+
+export async function readFlashSalePage({page,expected},pageUrl,pageContext,assertPage){
+  if(!Number.isSafeInteger(page)||page<1||(page>1&&!expected))throw new Error('秒杀商品页码无效。');
+  const merchant=await readMerchantIdentity(pageUrl,parseSellerJson);
+  const {sellerId,region}=merchant;
+  const source=new URL(pageUrl);
+  const explicitSeller=source.searchParams.get('oec_seller_id');
+  if(explicitSeller&&explicitSeller!==sellerId)throw changed();
+  // Aurora's standalone menu also uses the packaged OM_ALL_REGIONS list (including LOCAL- variants).
+  await assertPage();
+  if(!OMNIA_REGIONS.includes(region)){
+    if(expected)throw changed();
+    return {availability:'unconfirmed',region};
+  }
+  const origin=merchantApiOrigin(merchant);
+  if(expected&&(expected.sellerId!==sellerId||expected.region!==region||expected.origin!==origin))throw changed();
+  const query=boundQuery(sellerId,source,origin,pageContext);
+  const context={sellerId,region,origin,timeZone:query.get('timezone_name')};
+  const now=Math.floor(Date.now()/1000);
+  const body={page_index:(page-1)*FLASH_PAGE_SIZE,page_size:FLASH_PAGE_SIZE,promotion_type:5,pagination_type:0,
+    search_options:{with_abnormal_check:{seller_promotion_template:3,
+      period:{start_time:String(now),end_time:String(now+172800)},need_warning_info:true}},
+    promotion_type_detail:9,search_scenario:1};
+  const response=await fetchPromotion('/api/v2/promotion/search_products',origin,region,query,body);
+  const {payload,requiresVerification}=await readPromotionResponse(response);
+  if(requiresVerification)throw new Error('请在商家后台完成人工验证，再重新读取秒杀商品。');
+  if(!response.ok)throw new Error(`读取秒杀商品失败（HTTP ${response.status}）。`);
+  if(!payload||!Object.hasOwn(payload,'code'))throw new Error('秒杀商品响应格式异常。');
+  if(String(payload.code)!=='0')throw new Error(`读取秒杀商品失败（平台错误码 ${String(payload.code)}）。`);
+  const {products,total_count:total,product_abnormal_info:abnormal}=payload.data??{};
+  if(!Number.isSafeInteger(total)||total<0||!Array.isArray(products)||products.length!==Math.min(FLASH_PAGE_SIZE,Math.max(0,total-body.page_index)))
+    throw new Error('秒杀商品响应不完整，商品数量与平台总数不符。');
+  const ids=new Set();
+  for(const product of products){
+    const id=String(product?.product_id??'');
+    if(!/^\d+$/.test(id)||ids.has(id))throw new Error('秒杀商品响应中存在无效或重复的商品 ID。');
+    ids.add(id);
+  }
+  const current=await readMerchantIdentity(pageUrl,parseSellerJson);
+  if(current.sellerId!==sellerId||current.region!==region||current.local!==merchant.local)throw changed();
+  await assertPage();
+  return {availability:'available',context,total,products:products.map(product=>{
+    const info=abnormal?.[product.product_id]??product.product_abnormal_info;
+    const skus=product.skus;
+    const validSkus=Array.isArray(skus)&&skus.every(sku=>/^\d+$/.test(String(sku?.sku_id??'')));
+    return {id:String(product.product_id),name:product.product_name,status:product.product_status,priceRange:product.sale_price_range,stock:product.inventory_quantity,
+      skus:validSkus?skus:null,overlapping:Array.isArray(info?.abnormal_infos)&&info.abnormal_infos.some(item=>Array.isArray(item?.overlap_promotion_list)&&item.overlap_promotion_list.length>0)};
+  })};
+}
+
+export async function verifyFlashSaleSeller(expected,pageUrl,assertPage){
+  const source=new URL(pageUrl),merchant=await readMerchantIdentity(pageUrl,parseSellerJson);
+  const explicit=source.searchParams.get('oec_seller_id');
+  if(!expected||!OMNIA_REGIONS.includes(merchant.region)||expected.sellerId!==merchant.sellerId||
+    expected.region!==merchant.region||expected.origin!==merchantApiOrigin(merchant)||explicit&&explicit!==merchant.sellerId)throw changed();
+  await assertPage();
+  return source;
+}
+
+export async function createFlashSaleBatch({name,start,end,products,expected},pageUrl,pageContext,assertPage,markPending){
+  if(typeof name!=='string'||!name.trim()||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=end)
+    throw new Error('秒杀活动名称或时段无效。');
+  if(!Array.isArray(products)||!products.length||products.length>FLASH_MAX_GROUP_SIZE||products.some(product=>
+    !/^\d+$/.test(product?.product_id)||!Array.isArray(product.skus)||!product.skus.length||product.skus.some(sku=>
+      !/^\d+$/.test(sku?.sku_id)||sku.product_id!==product.product_id||!Number.isFinite(Number(sku.flash_sale_price))||Number(sku.flash_sale_price)<=0)))
+    throw new Error('秒杀商品或 SKU 参数无效。');
+  const source=await verifyFlashSaleSeller(expected,pageUrl,assertPage);
+  const {origin,region,sellerId}=expected;
+  const query=boundQuery(sellerId,source,origin,pageContext);
+  if(!expected.timeZone||query.get('timezone_name')!==expected.timeZone)throw new Error('店铺时区未就绪或已变化，请重新读取候选商品。');
+  if(start<=Math.floor(Date.now()/1000))throw new Error('活动开始时间已过，请重新预览后提交。');
+  const body={promotion_name:name,period:{start_time:String(start),end_time:String(end)},display_channels:[1],type_detail:9,
+    flash_sale_products:products,promotion_limit_dimension:1,check_strikethrough_price:true};
+  await markPending();
+  const unknown=(message='创建结果待确认。请先到商家后台核对活动记录。')=>({status:'unknown',message,stop:true});
+  try{
+    const response=await fetchPromotion('/api/v1/promotion/flash_sale/create',origin,region,query,body);
+    const {payload,requiresVerification}=await readPromotionResponse(response);
+    if(requiresVerification){
+      const message='商家后台要求人工验证。请在平台完成验证并核对活动记录。';
+      return response.ok&&String(payload?.code)==='10000'?{status:'failed',message,stop:true}:unknown(message);
+    }
+    const rawCode=payload?.code;
+    if(!response.ok||!['number','string'].includes(typeof rawCode)||!/^[-]?\d+$/.test(String(rawCode)))return unknown();
+    if(String(rawCode)==='0')return {status:'created',id:String(payload.data?.promotion_id??'')};
+    const message=payload.data?.failed_message||payload.message||payload.msg||`平台错误码 ${rawCode}`;
+    const failedProducts=payload.data?.failed_products??payload.failed_products;
+    const details=Array.isArray(failedProducts)?failedProducts.map(product=>({
+      id:String(product?.product?.product_id??product?.product_id??''),
+      message:Array.isArray(product?.failed_skus)?product.failed_skus.map(sku=>sku?.failed_detail).filter(Boolean).join('；'):''
+    })):[];
+    return {status:'failed',code:Number(rawCode),message:String(message),details,
+      stop:Number(rawCode)===17003134||String(message).includes('无创建新活动的权限')};
+  }catch{return unknown();}
+}

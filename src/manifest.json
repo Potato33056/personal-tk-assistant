@@ -1,0 +1,92 @@
+{
+  "manifest_version": 3,
+  "name": "TK极光 · 个人试用版",
+  "version": "0.2.19",
+  "description": "按 TK极光 v3.2.2 核对的自用初版：商品只读查询、指标列和本人 AI 服务接入。",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "storage",
+    "scripting",
+    "activeTab"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "打开 TK极光个人版"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.tiktok.com/*",
+        "https://*.tiktokglobalshop.com/*",
+        "https://*.tiktokshopglobalselling.com/*",
+        "https://*.tokopedia.com/*",
+        "https://*.tiktokshop.com/*"
+      ],
+      "js": [
+        "request-observer.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://*.tiktok.com/*",
+        "https://*.tiktokglobalshop.com/*",
+        "https://*.tiktokshopglobalselling.com/*",
+        "https://*.tokopedia.com/*",
+        "https://erp.91miaoshou.com/*",
+        "https://www.fastmoss.com/*",
+        "https://*.fastmoss.com/*",
+        "https://*.tiktokshop.com/*"
+      ],
+      "js": [
+        "page-policy.js",
+        "page-entry.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "app.html",
+        "app.js",
+        "app.css",
+        "model.js",
+        "platform.js",
+        "providers.js",
+        "original-ui.json",
+        "product-metrics.json",
+        "nav-icons.js",
+        "product-cache.js",
+        "flash-sale-model.js",
+        "opportunity-model.js"
+      ],
+      "matches": [
+        "https://*.tiktok.com/*",
+        "https://*.tiktokglobalshop.com/*",
+        "https://*.tiktokshopglobalselling.com/*",
+        "https://*.tokopedia.com/*",
+        "https://*.tiktokshop.com/*"
+      ]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors https://*.tiktok.com https://*.tiktokglobalshop.com https://*.tiktokshopglobalselling.com https://*.tokopedia.com https://*.tiktokshop.com;"
+  },
+  "host_permissions": [
+    "https://*.tiktok.com/*",
+    "https://*.tiktokglobalshop.com/*",
+    "https://*.tiktokshopglobalselling.com/*",
+    "https://*.tokopedia.com/*",
+    "https://*.tiktokshop.com/*"
+  ]
+}

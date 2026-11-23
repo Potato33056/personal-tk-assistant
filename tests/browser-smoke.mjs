@@ -1,0 +1,106 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {chromium,testChromeExecutable} from './browser-runtime.mjs';
+const reportDir=path.resolve('reports');await fs.mkdir(reportDir,{recursive:true});
+const browser=await chromium.launch({executablePath:testChromeExecutable(reportDir),headless:true});
+const report={externalRequests:0,checks:[],errors:[],realStore:false,realAI:false};
+const trialOrigin='http://127.0.0.1:4320';
+const trialFiles=new Set(await fs.readdir(path.resolve('dist')));
+function routeTrial(context){
+  return context.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==trialOrigin){report.externalRequests++;return route.abort();}
+    if(url.pathname==='/api/bootstrap')return route.fulfill({json:{token:'test-token'}});
+    const filename=url.pathname.slice(1);
+    if(trialFiles.has(filename))return route.fulfill({path:path.resolve('dist',filename)});
+    return route.fulfill({status:404});
+  });
+}
+try{
+  const context=await browser.newContext({viewport:{width:1280,height:960},colorScheme:'light'});
+  await routeTrial(context);
+  const page=await context.newPage();page.on('pageerror',e=>report.errors.push(e.message));
+  await page.goto('http://127.0.0.1:4320/app.html');await page.getByRole('heading',{name:'商品管理',exact:true}).waitFor();
+  assert.deepEqual(await page.locator('thead th').allTextContents(),['','商品信息','价格/促销价','库存','总曝光','商品卡点击率','浏览次数','销量','操作']);
+  assert.equal(await page.locator('[data-nav]').count(),14);report.checks.push('14 menus; original four default metrics; no fabricated records');
+  await page.getByRole('button',{name:'列',exact:true}).click();assert.equal(await page.locator('[data-metric]').count(),23);
+  await page.locator('[data-metric="pv"]').click();assert.equal(await page.locator('[data-metric="pv"]').isChecked(),true);assert.match(await page.locator('#metric-warning').textContent(),/至少需要选择 4/);
+  await page.locator('[data-metric="order_cnt"]').click();assert.equal(await page.locator('thead th').filter({hasText:'订单数'}).count(),1);
+  await page.locator('[data-metric="order_cnt"]').click();await page.getByRole('button',{name:'取消',exact:true}).click();report.checks.push('23 column options; minimum guard; actual header updates');
+  await page.getByRole('button',{name:'曝光筛选',exact:true}).click();assert.equal(await page.locator('#exposure-filters input').count(),20);
+  await page.getByRole('button',{name:'曝光筛选',exact:true}).click();report.checks.push('20 distinct original exposure filters');
+  await page.getByRole('button',{name:'AI智能体',exact:true}).click();assert.equal(await page.locator('[data-studio-type]').count(),10);assert.equal(await page.getByRole('button',{name:'提交任务',exact:true}).isEnabled(),true);
+  await page.locator('[data-studio-type="product-set"]').click();assert.equal(await page.getByRole('button',{name:'提交任务',exact:true}).isEnabled(),false);
+  await page.locator('[data-studio-type="free"]').click();report.checks.push('10 original creation types; only implemented mode enabled');
+  await page.getByRole('button',{name:'插件配置',exact:true}).first().click();
+  await page.locator('[name="apiKey"]').fill('offline-test-key');await page.locator('[name="textModel"]').fill('offline-text-model');
+  await page.getByRole('button',{name:'保存',exact:true}).click();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('personal-tk-v1')).settings.apiKey),undefined);
+  await page.locator('#provider-preset').selectOption('deepseek');assert.equal(await page.locator('[name="apiKey"]').inputValue(),'');assert.equal(await page.locator('[name="textModel"]').inputValue(),'');
+  report.checks.push('Key absent from persistent settings; changing provider clears old Key/models');
+  await page.locator('#provider-preset').selectOption('openai');
+  await page.locator('[name="apiKey"]').fill('offline-test-key');await page.locator('[name="textModel"]').fill('offline-text-model');await page.locator('[name="imageModel"]').fill('offline-image-model');await page.getByRole('button',{name:'保存',exact:true}).click();
+  await page.route('**/api/ai',route=>route.fulfill({json:{images:[{url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=',mimeType:'image/png'}],id:'offline-fixture'}}));
+  await page.getByRole('button',{name:'AI智能体',exact:true}).click();await page.locator('#image-form textarea').fill('仅供自动化检查的输入，不是真实商品');await page.getByRole('button',{name:'提交任务',exact:true}).click();await page.locator('.task img').waitFor();assert.match(await page.locator('.task .pill').textContent(),/已完成/);report.checks.push('image generation UI handles local stub result without real AI call');
+  for(const id of ['opportunities','collections','flashsales','discounts','violations','reviews','hotsale','rankings','exchange','resources','updates']){await page.locator('[data-nav="'+id+'"]').click();assert.equal(await page.locator('main h1').count(),1);assert.equal(await page.getByText('[object Object]',{exact:false}).count(),0);}
+  report.checks.push('all pages render without object labels or script errors');
+  const clean=await browser.newContext({viewport:{width:1280,height:960},colorScheme:'light'});
+  await routeTrial(clean);
+  const shot=await clean.newPage();await shot.goto('http://127.0.0.1:4320/app.html');await shot.locator('thead').waitFor();await shot.screenshot({path:path.join(reportDir,'trial-products.png'),fullPage:true});
+  await shot.keyboard.press('Tab');
+  assert.equal(await shot.locator(':focus').getAttribute('class'),'skip-link');
+  await shot.keyboard.press('Enter');
+  assert.equal(await shot.locator(':focus').getAttribute('id'),'workspace');
+  report.checks.push('keyboard skip link reaches the active workspace');
+  assert.equal(await shot.locator('[data-nav] > svg.nav-icon').count(),14);
+  const iconShapes=await shot.locator('[data-nav] > svg').evaluateAll(icons=>icons.map(icon=>icon.innerHTML));
+  assert.equal(new Set(iconShapes).size,14);
+  await shot.locator('[data-action="nav-collapse"]').click();
+  assert.equal(await shot.locator('.nav-collapse').getAttribute('aria-expanded'),'false');
+  assert.equal(await shot.locator('[data-nav="products"] .nav-label').isVisible(),false);
+  assert.equal(await shot.locator('[data-nav="products"] svg').isVisible(),true);
+  assert.equal(await shot.locator('[data-nav="settings"]').getAttribute('title'),'插件配置');
+  await shot.locator('[data-nav="settings"]').click();
+  await shot.getByRole('heading',{name:'插件配置',exact:true}).waitFor();
+  await shot.reload();await shot.locator('.shell.nav-collapsed').waitFor();
+  await shot.screenshot({path:path.join(reportDir,'taste-nav-collapsed.png')});
+  await shot.locator('[data-action="nav-collapse"]').click();
+  assert.equal(await shot.locator('.nav-collapse').getAttribute('aria-expanded'),'true');
+  assert.equal(await shot.locator('[data-nav="products"] .nav-label').isVisible(),true);
+  report.checks.push('14 distinct local SVG icons; collapsed navigation keeps icons, accessible names and tooltips; selection and collapse persist after reload');
+  const menus=await shot.locator('[data-nav]').evaluateAll(links=>links.map(link=>link.dataset.nav));
+  const sizes=[];
+  for(const [width,height] of [[1440,900],[1024,768],[820,1180],[768,1024],[390,844],[320,720]]){
+    await shot.setViewportSize({width,height});
+    for(const id of menus){
+      const nav=shot.locator('[data-nav="'+id+'"]');
+      await nav.click();
+      assert.equal(await nav.getAttribute('aria-current'),'page');
+      const bounds=await shot.locator('main').evaluate(main=>({
+        viewport:innerWidth,document:document.documentElement.scrollWidth,content:main.scrollWidth,available:main.clientWidth
+      }));
+      assert.equal(bounds.document,bounds.viewport,`${id} document overflow at ${width}`);
+      assert.ok(bounds.content<=bounds.available+1,`${id} content overflow at ${width}: ${JSON.stringify(bounds)}`);
+      if(id==='products'){
+        const emptyVisible=await shot.locator('.empty-message').evaluate(message=>{
+          const text=new Range();text.selectNodeContents(message);
+          const bounds=message.closest('.table-wrap').getBoundingClientRect();
+          const label=text.getBoundingClientRect();
+          return label.left>=bounds.left&&label.right<=bounds.right;
+        });
+        assert.ok(emptyVisible,`product empty message should appear without scrolling at ${width}`);
+      }
+      if(width===1440&&['products','studio','settings','flashsales'].includes(id)){
+        await shot.screenshot({path:path.join(reportDir,`taste-${id}-desktop.png`)});
+      }
+      if(width===390&&id==='products'){
+        await shot.screenshot({path:path.join(reportDir,'taste-products-mobile.png')});
+      }
+    }
+    sizes.push({width,height,views:menus.length});
+  }
+  report.widths=sizes;
+  assert.deepEqual(report.errors,[]);
+  await fs.writeFile(path.join(reportDir,'browser-smoke.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));
+}finally{await browser.close();}

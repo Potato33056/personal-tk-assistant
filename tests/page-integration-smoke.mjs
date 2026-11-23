@@ -1,0 +1,617 @@
+import fs from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {chromium,testChromeExecutable} from './browser-runtime.mjs';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const dist=path.join(root,'dist');const reports=path.join(root,'reports');
+await fs.mkdir(reports,{recursive:true});
+const testingChrome=testChromeExecutable(reports);
+const report={startedAt:new Date().toISOString(),executable:testingChrome,dist,realNetworkRequests:0,realShopLogin:false,tests:{},limitations:[]};
+const manifest=JSON.parse(await fs.readFile(path.join(dist,'manifest.json'),'utf8'));
+report.manifest={name:manifest.name,version:manifest.version,mv:manifest.manifest_version};
+report.profile=path.join(reports,'chrome-extension-test-'+Date.now());
+let context;
+try {
+  context=await chromium.launchPersistentContext(report.profile,{executablePath:report.executable,headless:true,ignoreDefaultArgs:['--disable-extensions'],args:['--disable-extensions-except='+dist,'--load-extension='+dist,'--enable-unsafe-extension-debugging'],viewport:{width:1280,height:900}});
+  const cdp=await context.newCDPSession(context.pages()[0]);report.browserVersion=await cdp.send('Browser.getVersion');
+  const browserOwner=context.browser()||context._parent;
+  report.browserOwnerType=browserOwner?.constructor?.name;
+  const rootCdp=typeof browserOwner?.newBrowserCDPSession==='function'?await browserOwner.newBrowserCDPSession():null;
+  report.browserRootSession=!!rootCdp;
+  await context.route('https://**/*',route=>route.abort());
+  let worker=context.serviceWorkers()[0]??await context.waitForEvent('serviceworker',{timeout:2000}).catch(()=>null);
+  report.tests.cliFlagLoadedWorker=!!worker;
+  if(!worker){try{report.cdpInstall=await cdp.send('Extensions.loadUnpacked',{path:dist});worker=context.serviceWorkers()[0]??await context.waitForEvent('serviceworker',{timeout:8000}).catch(()=>null);}catch(error){report.cdpInstallError=error.message;}}
+  report.tests.serviceWorkerLoaded=!!worker;
+  if(!worker){
+    const extensionsPage=await context.newPage();await extensionsPage.goto('chrome://extensions/');
+    report.extensionsVisible=await extensionsPage.locator('extensions-item').count();
+    report.extensionsText=await extensionsPage.locator('body').innerText();
+    report.limitations.push('No extension service worker observed after launch flags; no claim that extension loaded.');
+  } else {
+    report.workerUrl=worker.url();const extensionId=new URL(worker.url()).hostname;report.extensionId=extensionId;
+    report.installedManifest=await worker.evaluate(()=>chrome.runtime.getManifest());
+    await worker.evaluate(()=>{self.fetch=async()=>new Response(null,{status:403});});
+    const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    await page.goto('chrome-extension://'+extensionId+'/app.html');await page.waitForSelector('main');
+    const result=await page.evaluate(()=>chrome.runtime.sendMessage({type:'CONTEXT'}));
+    report.tests.standaloneAppContext=result;report.tests.standaloneNotConnected=result?.ok===true&&result.data.connected===false;
+    report.tests.appRendered=await page.locator('main').count()===1;report.tests.appErrors=errors;
+    await page.screenshot({path:path.join(reports,'extension-standalone.png'),fullPage:true});
+    if(rootCdp){
+      report.rootExtensions=await rootCdp.send('Extensions.getExtensions');
+      const fixtureId='9007199254740993124';const fixtureTitle='EXTENSION_SMOKE_FIXTURE_ONLY';
+      const fixtureRows=Array.from({length:50},(_,i)=>{
+        const name=i===1?'很长的商品标题用于验证窄屏时内容是否超出表格边界'.repeat(5):fixtureTitle+(i?' '+i:'');
+        const promoPrice=i===2?'1.25':'1.00';
+        const prices={min_sale_price:'1.25',max_sale_price:'1.25',min_sale_price_display:'USD 1.25',max_sale_price_display:'USD 1.25'};
+        if(i!==1)Object.assign(prices,{min_promotion_price:promoPrice,max_promotion_price:promoPrice,min_promotion_price_display:'USD '+promoPrice,max_promotion_price_display:'USD '+promoPrice});
+        const props={product_name:name,total_available_stock:0,price_range:prices,
+          categories:[{id:'77',name:'配件',level:3}],edit_time:{create_time:1750000000,update_time:1755000000},
+          effective_promotions:[{promotion_name:'测试促销 A'},{promotion_name:'测试促销 B'}]};
+        return '{"product_id":'+(BigInt(fixtureId)+BigInt(i))+','+JSON.stringify(props).slice(1);
+      });
+      const fixtureList='{"code":0,"data":{"total_product_count":50,"products":['+fixtureRows.join(',')+']}}';
+      const fixtureMetrics=`{"code":0,"data":{"items":[{"meta":{"product_id":${fixtureId}},"stats":{"impression_cnt":0,"product_card_ctr":0,"pv":12,"unit_sold_cnt":7}}]}}`;
+      const intercepted=[];
+      let denyExtensionRead=false;
+      let holdMetrics=null;
+      const opportunityPath='/api/v1/product/oc/seller_product_opportunity/seller/lead/list';
+      const opportunityCategoryPath='/api/v1/product/product_creation/preload_all_categories';
+      const leads=()=>worker.evaluate(()=>self.opportunityCalls);
+      const lastLead=async()=>(await leads()).at(-1);
+      const installOpportunityFixture=()=>worker.evaluate(({opportunityPath,opportunityCategoryPath})=>{
+        self.opportunityCalls=[];
+        self.fetch=async(value,options)=>{
+          const url=new URL(value);
+          if(url.hostname!=='seller-us.tiktok.com')return new Response(null,{status:403});
+          if(url.pathname==='/api/v3/seller/common/get')return new Response('{"code":0,"data":{"global_seller":{"global_seller_id":"17"},"seller":{"seller_id":1234567890123456789,"shop_region":"US","seller_type":2}}}');
+          const query=Object.fromEntries(url.searchParams);
+          if(url.pathname===opportunityCategoryPath){
+            if(options.method!=='GET'||query.require_image!=='true'||query.need_deactive_categories!=='false'||query.fp!=='verify_fixture')return Response.json({code:99});
+            return Response.json({code:0,categories:[{id:'123',parent_id:'0',name:'服饰'},
+              {id:'124',parent_id:'123',name:'衬衫'},{id:'125',parent_id:'124',name:'长袖'},
+              {id:'126',parent_id:'124',name:'短袖'},{id:'127',parent_id:'123',name:'外套'},
+              ...Array.from({length:105},(_,index)=>({id:String(1000+index),parent_id:'0',name:`附加类目 ${index+1}`}))]});
+          }
+          if(url.pathname!==opportunityPath)return new Response(null,{status:403});
+          const body=JSON.parse(options.body);
+          self.opportunityCalls.push({body,query,region:options.headers['x-tt-oec-region']});
+          if(self.requireOpportunityVerification)return Response.json({code:1},{headers:{'x-tt-verify-id':'test-verification'}});
+          if(query.fp!=='verify_fixture')return Response.json({code:314159});
+          if(body.search_text==='无结果')return Response.json({code:'0',message:'success',data:null,total_product_count:'0'});
+          if(body.search_text==='接口拒绝')return Response.json({code:314159,message:'test backend text'});
+          const title='离线商机 '+(body.opportunity_type??'精选')+' / '+body.page_number;
+          const lead='{"lead_id":'+(9007199254740993124n+BigInt(body.page_number-1))+',"lead_name":'+JSON.stringify(title)+',"level1_cate_name":"服饰","level2_cate_name":"衬衫","lead_tag":[{"desc":"测试标签"}],"search_volume":"1,234","search_volume_ring_ratio":"-0.25","online_products":"30","l30d_sales_volume":"12"}';
+          const rows=self.exportFixture?[lead,...Array.from({length:body.page_number===3?0:98},(_,i)=>JSON.stringify({lead_id:`fixture-${body.page_number}-${i}`,lead_name:'测试导出'}))]:[lead,'{"lead_id":"example-second","lead_name":"较低搜索量","search_volume":"2","online_products":"10"}'];
+          const total=self.exportFixture?199:201;
+          return new Response(`{"code":"0","data":[${rows.join(',')}],"total_product_count":"${total}"}`);
+        };
+      },{opportunityPath,opportunityCategoryPath});
+      await context.route('https://seller-us.tiktok.com/**',async route=>{
+        const url=new URL(route.request().url());intercepted.push({path:url.pathname,method:route.request().method()});
+        if(url.pathname===`/product/edit/${fixtureId}`)return route.fulfill({contentType:'text/html; charset=utf-8',body:`
+          <form onsubmit="document.querySelector('#saved').textContent='已提交';return false">
+            <div id="product-title"><label>标题</label><input id="current-title" value="原标题">
+              <button type="button" class="core-btn-secondary core-btn-size-small" onclick="if(this.textContent==='AI 建议'){this.textContent='应用'}else{document.querySelector('#current-title').value='官方建议标题';this.remove()}">AI 建议</button></div>
+            <div id="product-brand"><label>品牌</label><button type="button" class="core-btn-secondary core-btn-size-small" onclick="this.textContent='已误触'">AI 建议</button></div>
+            <div id="unrelated"><label>其他设置</label><button type="button" class="core-btn-secondary core-btn-size-small" onclick="this.textContent='已误触'">应用</button></div>
+            <button type="submit" class="core-btn-primary">更新</button><output id="saved">尚未提交</output>
+          </form>`});
+        if(url.pathname==='/product/manage')return route.fulfill({contentType:'text/html',body:'<main>Isolated extension test fixture. No real shop.</main>'});
+        if(url.pathname==='/homepage')return route.fulfill({contentType:'text/html',body:'<main>Isolated seller overview fixture</main>'});
+        if(url.pathname==='/api/seller-test/overview')return route.fulfill({json:{code:0}});
+        if(url.pathname==='/api/v1/product/local/products/list'){
+          if(denyExtensionRead&&url.searchParams.has('page_number'))return route.fulfill({status:403,contentType:'application/json',body:'{"code":403}'});
+          return route.fulfill({contentType:'application/json',body:fixtureList});
+        }
+        if(url.pathname==='/api/v2/insights/seller/ttp/product/list'){
+          if(holdMetrics)await holdMetrics;
+          return route.fulfill({contentType:'application/json',body:fixtureMetrics});
+        }
+        return route.abort();
+      });
+      const seller=await context.newPage();const sellerErrors=[];seller.on('pageerror',error=>sellerErrors.push(error.message));await seller.goto('https://seller-us.tiktok.com/product/manage');
+      report.tests.documentStartMainObserver=await seller.evaluate(()=>window.__TK_PERSONAL_REQUEST_CONTEXT_V1__?.installed===true);
+      await seller.bringToFront();const targets=await rootCdp.send('Target.getTargets',{filter:[{type:'tab',exclude:false}]});report.mockTabTargets=targets.targetInfos;
+      const tabTarget=targets.targetInfos.find(target=>target.url==='https://seller-us.tiktok.com/product/manage');if(!tabTarget)throw Error('Mock seller tab target not found');
+      const navigation=seller.waitForEvent('framenavigated',{predicate:frame=>frame.url().startsWith('chrome-extension://'+extensionId+'/app.html?'),timeout:10000});
+      await seller.locator('#tk-personal-page-root [data-open-main]').waitFor();report.tests.automaticPageEntry=true;await seller.locator('#tk-personal-page-root [data-open-main]').click();const frame=await navigation;await frame.waitForSelector('main');
+      report.tests.toolbarMountedIframe=true;
+      const frameContext=await frame.evaluate(()=>chrome.runtime.sendMessage({type:'CONTEXT'}));report.tests.iframeContext=frameContext;
+      if(frameContext?.data?.connected!==true)throw Error('Mock seller iframe failed to identify host tab');
+      const alert=frame.getByRole('alert');
+      await seller.setViewportSize({width:2560,height:1305});
+      await frame.waitForFunction(()=>innerWidth>2000);
+      const productTableBounds=()=>frame.locator('.product-table-wrap').evaluate(wrap=>{
+        const bounds=wrap.getBoundingClientRect();
+        const viewportRight=bounds.left+wrap.clientLeft+wrap.clientWidth;
+        const header=wrap.querySelector('th:last-child').getBoundingClientRect();
+        const body=wrap.querySelector('tbody tr').getBoundingClientRect();
+        return {width:wrap.clientWidth,headerGap:viewportRight-header.right,bodyGap:viewportRight-body.right};
+      });
+      await alert.getByText(/无法读取当前店铺身份（HTTP 403）/).waitFor({timeout:8000});
+      const emptyLayout=await productTableBounds();
+      if(emptyLayout.width<1800||Math.abs(emptyLayout.headerGap)>2||Math.abs(emptyLayout.bodyGap)>2)throw Error('Wide empty table does not reach its border: '+JSON.stringify(emptyLayout));
+      report.tests.wideEmptyProductLayout=emptyLayout;
+      if(intercepted.filter(entry=>entry.path.endsWith('/products/list')).length!==0)throw Error('Unexpected read without seller page context');
+      report.tests.missingContextShowsReason=true;
+      await seller.evaluate(async()=>{await fetch('/api/v1/product/local/products/list?oec_seller_id=1234567890123456789&aid=6556&fp=fixture-only',{headers:{'x-tt-oec-region':'US','agw-js-conv':'str'}}).then(response=>response.text());});
+      denyExtensionRead=true;
+      await alert.getByRole('button',{name:'重试',exact:true}).click();
+      await alert.getByText(/TikTok Shop 拒绝读取商品（HTTP 403）/).waitFor({timeout:8000});
+      report.tests.permissionErrorShowsReason=true;
+      denyExtensionRead=false;
+      let resumeMetrics;
+      holdMetrics=new Promise(resolve=>{resumeMetrics=resolve;});
+      await alert.getByRole('button',{name:'重试',exact:true}).click();
+      try{
+        await frame.getByText(fixtureTitle,{exact:true}).waitFor({timeout:5000});
+        await frame.locator('[data-product-summary]').getByText('GMV加载中',{exact:true}).waitFor();
+        await frame.getByRole('button',{name:'筛选商品',exact:true}).click();
+        await frame.locator('#product-filters input[name="keyword"]').fill('尚未提交的筛选');
+      }finally{holdMetrics=null;resumeMetrics();}
+      await frame.locator('[data-product-summary]').getByText('曝光覆盖率 0%',{exact:true}).waitFor();
+      assert.equal(await frame.locator('#product-filters input[name="keyword"]').inputValue(),'尚未提交的筛选');
+      await frame.getByRole('button',{name:'筛选商品',exact:true}).click();
+      report.tests.productsVisibleWhileMetricsPending=true;
+      if(await alert.count())throw Error('Error alert remained after successful retry');
+      report.tests.retryRecoversWithoutReload=true;
+      const infringement=frame.getByRole('group',{name:'侵权状态筛选'});
+      assert.ok(await infringement.getByRole('button',{name:'侵权',exact:true}).isDisabled());
+      assert.ok(await infringement.getByRole('combobox',{name:'比例≥'}).isDisabled());
+      await frame.getByRole('button',{name:'侵权检测',exact:true}).click();
+      await frame.getByRole('dialog').getByText(/授权暂缓接入/).waitFor();
+      await frame.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
+      report.tests.retainedInfringementControls=true;
+      const row=frame.locator('tbody tr').filter({hasText:fixtureTitle}).first();const cells=await row.locator('td').allTextContents();
+      const prices=frame.locator('tbody .product-price');
+      const shown=(await prices.nth(0).locator(':scope > *').allTextContents()).map(value=>value.trim());
+      const expected=['USD 1.25','促销价：USD 1.00','折扣比例: 20%','关联促销: 测试促销 A ...+1'];
+      if(JSON.stringify(shown)!==JSON.stringify(expected))throw Error('Original promotional price rows are missing or reordered: '+JSON.stringify(shown));
+      if(await prices.nth(1).locator(':scope > *').count()!==1)throw Error('Promotion displayed without a promotional price');
+      if((await prices.nth(2).textContent()).includes('折扣比例')||!(await prices.nth(2).textContent()).includes('关联促销'))throw Error('Equal prices incorrectly show a discount');
+      if(!/上架：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}｜/.test(await row.locator('.product-dates').textContent()))throw Error('Original product date/time format missing');
+      report.tests.originalPromotionPresentation=true;
+      const wideLayout=await productTableBounds();
+      if(Math.abs(wideLayout.headerGap)>2||Math.abs(wideLayout.bodyGap)>2)throw Error('Wide populated table does not reach its border: '+JSON.stringify(wideLayout));
+      report.tests.wideProductLayout=wideLayout;
+      await seller.screenshot({path:path.join(reports,`product-list-${manifest.version}.png`)});
+      await frame.getByRole('button',{name:'列',exact:true}).click();
+      await frame.locator('[data-action="metric-all"][data-group="video"]').click();
+      await frame.locator('[data-action="metric-all"][data-group="card"]').click();
+      await frame.locator('[data-action="metric-all"][data-group="basic"]').click();
+      await frame.locator('#metric-count').getByText('已选 23 项').waitFor();
+      await frame.getByRole('button',{name:'取消',exact:true}).click();
+      await seller.setViewportSize({width:720,height:800});
+      await frame.waitForFunction(()=>innerWidth<=720);
+      if(await frame.locator('.product-table thead th').count()!==28)throw Error('Metric column headers missing');
+      const narrow=await frame.locator('.product-table-wrap').evaluate(async wrap=>{
+        wrap.scrollLeft=wrap.scrollWidth;
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        const title=wrap.querySelectorAll('.product-title')[1];
+        const action=wrap.querySelector('thead th:last-child').getBoundingClientRect();
+        const bounds=wrap.getBoundingClientRect();
+        return {tableScroll:wrap.scrollLeft,windowFits:document.documentElement.scrollWidth===innerWidth,
+          titleClamped:title.scrollHeight>title.clientHeight,actionsReachable:action.right<=bounds.right+1&&action.left>=bounds.left};
+      });
+      if(!narrow.tableScroll||!narrow.windowFits||!narrow.titleClamped||!narrow.actionsReachable)throw Error('Long-title/metric layout overflow: '+JSON.stringify(narrow));
+      report.tests.narrowProductLayout=narrow;
+      await seller.setViewportSize({width:1280,height:900});
+      await frame.evaluate(async()=>{
+        const {preferences}=await chrome.storage.local.get('preferences');
+        await chrome.storage.local.set({preferences:{...preferences,selectedMetrics:['impression_cnt','product_card_ctr','pv','unit_sold_cnt']}});
+      });
+      const reopenedFrame=seller.waitForEvent('framenavigated',{predicate:target=>target===frame});
+      await frame.evaluate(()=>location.reload());
+      await reopenedFrame;
+      await frame.getByText(fixtureTitle,{exact:true}).waitFor();
+      await frame.locator('[data-product-summary]').getByText('曝光覆盖率 0%',{exact:true}).waitFor();
+      report.tests.mockProductCells=cells;report.tests.mockReadExactId=cells.join('|').includes(fixtureId);
+      report.tests.mockZeroAndRate=cells[3]==='0'&&cells[4]==='0'&&cells[5]==='0.00%'&&cells[6]==='12'&&cells[7]==='7';
+      await frame.locator('[data-select="'+fixtureId+'"]').check();
+      const downloadPromise=seller.waitForEvent('download',{timeout:10000});await frame.getByRole('button',{name:'数据导出',exact:true}).click();const download=await downloadPromise;
+      const exported=path.join(reports,'extension-fixture-export.csv');await download.saveAs(exported);const csv=await fs.readFile(exported,'utf8');
+      report.tests.selectedCsv={file:path.basename(exported),headerCount:csv.split(/\r?\n/)[0].split(',').length,exactId:csv.includes(fixtureId),zeroPercent:csv.includes('0.00%')};
+      await frame.locator('[data-action="optimize"][data-id="'+fixtureId+'"]').click();await frame.locator('[name="mode"][value="ai"]').check();await frame.getByRole('button',{name:'确认并继续',exact:true}).click();await frame.getByRole('heading',{name:'AI 标题优化工作台',exact:true}).waitFor();
+      report.tests.titleWorkbenchOpened=true;report.tests.sellerPageErrors=sellerErrors;report.mockRequests=intercepted;
+      await rootCdp.send('Extensions.triggerAction',{id:extensionId,targetId:tabTarget.targetId});await seller.waitForFunction(()=>document.getElementById('tk-personal-page-root')?.shadowRoot.querySelector('.overlay')?.hidden===true);
+      await rootCdp.send('Extensions.triggerAction',{id:extensionId,targetId:tabTarget.targetId});await seller.waitForFunction(()=>document.getElementById('tk-personal-page-root')?.shadowRoot.querySelector('.overlay')?.hidden===false);report.tests.toolbarToggle=true;
+      await frame.getByRole('button',{name:'返回商品管理',exact:true}).click();
+      await frame.locator('.product-table-wrap').waitFor();
+      const geometry=await frame.evaluate(()=>{
+        const main=document.querySelector('.main'),side=document.querySelector('.sidebar'),head=document.querySelector('.chrome'),table=document.querySelector('.table-wrap');
+        const before={sideTop:side.getBoundingClientRect().top,headTop:head.getBoundingClientRect().top};main.scrollTop=main.scrollHeight;table.scrollTop=500;
+        return {mainScroll:main.scrollTop,tableScroll:table.scrollTop,sidebarStable:side.getBoundingClientRect().top===before.sideTop,headerStable:head.getBoundingClientRect().top===before.headTop,pageHeadingTop:document.querySelector('.heading').getBoundingClientRect().top,mainTop:main.getBoundingClientRect().top,documentHeight:document.documentElement.scrollHeight,viewport:innerHeight,sidebarOwnScroll:document.querySelector('.nav-items').scrollHeight>document.querySelector('.nav-items').clientHeight};
+      });
+      if(!geometry.sidebarStable||!geometry.headerStable||geometry.tableScroll===0||geometry.documentHeight!==geometry.viewport||Math.abs(geometry.pageHeadingTop-geometry.mainTop)>1)throw Error('Fixed application regions failed');report.tests.fixedRegions=geometry;
+      await frame.evaluate(()=>{document.querySelector('.main').scrollTop=0;});
+      const thTop=await frame.evaluate(()=>({head:document.querySelector('thead th').getBoundingClientRect().top,wrapper:document.querySelector('.table-wrap').getBoundingClientRect().top}));if(Math.abs(thTop.head-thTop.wrapper)>2)throw Error('Table header did not stay visible');report.tests.tableHeaderSticky=true;
+      await frame.locator('[data-nav="settings"]').click();await frame.locator('[data-page-tool="showPluginWindowLite"]').uncheck();await seller.locator('#tk-personal-page-root [data-page-tool="products"]').waitFor({state:'detached'});
+      await frame.locator('[data-page-tool="showPluginWindowLite"]').check();await seller.locator('#tk-personal-page-root [data-page-tool="products"]').waitFor();report.tests.livePageToolSwitch=true;
+      await frame.locator('[data-page-tool="showTikTokSellerBtn"]').uncheck();await seller.locator('#tk-personal-page-root [data-open-main]').waitFor({state:'detached'});await frame.locator('[data-page-tool="showTikTokSellerBtn"]').check();await seller.locator('#tk-personal-page-root [data-open-main]').waitFor();report.tests.liveLogoSwitch=true;
+      await frame.getByRole('button',{name:'折叠菜单',exact:true}).click();if(!await frame.locator('.shell').evaluate(node=>node.classList.contains('nav-collapsed')))throw Error('Navigation did not collapse');await frame.getByRole('button',{name:'折叠菜单',exact:true}).click();report.tests.navigationCollapse=true;
+      await seller.screenshot({path:path.join(reports,'page-integration-fixed-layout.png'),fullPage:true});
+      await installOpportunityFixture();
+      await seller.evaluate(()=>history.pushState({},'', '/product/opportunity?oec_seller_id=1234567890123456789'));
+      await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});
+      const opportunityToolbar=seller.locator('#tk-personal-page-root [data-page-tool="opportunities"]');
+      await opportunityToolbar.waitFor();
+      assert.equal(await seller.locator('#tk-personal-page-root [data-page-tool="products"]').count(),0);
+      report.tests.spaRouteCleanup=true;
+      assert.ok(await opportunityToolbar.getByRole('button',{name:'采集页面商品同款'}).isDisabled());
+      const openOpportunities=async button=>{
+        const navigation=seller.waitForEvent('framenavigated',{predicate:frame=>frame.url().includes('view=opportunities')});
+        await button.click();
+        const frame=await navigation;
+        await frame.getByRole('heading',{name:'商品机会',exact:true}).waitFor();
+        return frame;
+      };
+      await seller.evaluate(()=>fetch('/api/seller-test/overview?oec_seller_id=1234567890123456789&aid=6556&locale=en-US&fp=verify_fixture&msToken=do-not-copy'));
+      const opportunityFrame=await openOpportunities(opportunityToolbar.getByRole('button',{name:'查看商品机会'}));
+      await opportunityFrame.getByText('离线商机 精选 / 1',{exact:true}).waitFor();
+      assert.deepEqual((await lastLead()).body.theme_code,['most_wanted','global_best_seller']);
+      await opportunityFrame.getByRole('button',{name:'消费者热搜',exact:true}).click();
+      await opportunityFrame.getByText('离线商机 2 / 1',{exact:true}).waitFor();
+      const secondType=await lastLead();
+      assert.deepEqual(secondType.body,{use_like:false,sort_field:1,page_number:1,page_size:100,traffic_source:'seller_organic',opportunity_type:2,
+        lead_source:['SEARCH_OUT_STOCK','SEARCH_BLUE_OCEAN','SEARCH_HOT_SEARCH','SEARCH_HOT_TRENDING','SEARCH_BLUE_OCEAN_NEW','SEASONAL','FESTIVAL','PRODUCT_TO_WORD_SEARCH']});
+      assert.equal(secondType.query.msToken,undefined);
+      assert.equal(secondType.query.fp,'verify_fixture');
+      assert.equal(secondType.query.locale,'en-US');
+      assert.equal(secondType.region,'US');
+      assert.equal(await opportunityFrame.locator('[data-lead-id]').first().getAttribute('data-lead-id'),'9007199254740993124');
+      await opportunityFrame.getByRole('columnheader',{name:'搜索次数'}).waitFor();
+      await opportunityFrame.getByText('▼ 25.00%',{exact:true}).waitFor();
+      await opportunityFrame.getByRole('button',{name:'按搜索次数排序'}).click();
+      assert.equal(await opportunityFrame.locator('[data-lead-id]').first().getAttribute('data-lead-id'),'example-second');
+      await opportunityFrame.getByRole('button',{name:'按搜索次数排序'}).click();
+      await opportunityFrame.getByRole('button',{name:'第 3 页'}).click();
+      await opportunityFrame.getByText('离线商机 2 / 3',{exact:true}).waitFor();
+      await opportunityFrame.getByRole('button',{name:'第 1 页'}).click();
+      await opportunityFrame.getByText('离线商机 2 / 1',{exact:true}).waitFor();
+      await opportunityFrame.getByRole('button',{name:/商机类目/}).click();
+      await opportunityFrame.getByRole('button',{name:'清空类目'}).click();
+      assert.ok(await opportunityFrame.getByRole('checkbox',{name:'附加类目 105',exact:true}).isVisible());
+      await opportunityFrame.getByRole('checkbox',{name:'服饰 / 衬衫',exact:true}).check();
+      const longSleeve=opportunityFrame.getByRole('checkbox',{name:'服饰 / 衬衫 / 长袖',exact:true});
+      assert.ok(await longSleeve.isChecked());
+      await longSleeve.uncheck();
+      assert.ok(await opportunityFrame.getByRole('checkbox',{name:'服饰 / 衬衫 / 短袖',exact:true}).isChecked());
+      await longSleeve.check();
+      await opportunityFrame.getByRole('button',{name:'完成',exact:true}).click();
+      await opportunityFrame.getByRole('button',{name:'搜索',exact:true}).click();
+      await opportunityFrame.getByRole('button',{name:'导出商机',exact:true}).waitFor();
+      await opportunityFrame.getByText('离线商机 2 / 1',{exact:true}).waitFor();
+      assert.ok((await lastLead()).body.category_infos.some(item=>item.cate_id===124&&item.level===2));
+      await seller.screenshot({path:path.join(reports,`opportunity-list-${manifest.version}.png`)});
+      const exportStart=(await leads()).length;
+      await worker.evaluate(()=>{self.exportFixture=true;});
+      const opportunityDownload=seller.waitForEvent('download');
+      await opportunityFrame.getByRole('button',{name:'导出商机',exact:true}).click();
+      const downloaded=await opportunityDownload;
+      await worker.evaluate(()=>{self.exportFixture=false;});
+      const opportunityCsv=await fs.readFile(await downloaded.path(),'utf8');
+      const exportCalls=(await leads()).slice(exportStart);
+      assert.deepEqual(exportCalls.map(entry=>entry.body.page_number),[1,2,3]);
+      assert.ok(exportCalls.every(entry=>entry.body.page_size===100&&entry.body.category_infos.some(item=>item.cate_id===124)));
+      assert.match(opportunityCsv,/商机ID.*搜索比例.*提报状态/);
+      assert.match(opportunityCsv,/9007199254740993124/);
+      assert.match(opportunityCsv,/"12","未提报"/);
+      assert.equal(opportunityCsv.split('\r\n').length,200);
+      await opportunityFrame.getByRole('dialog').waitFor({state:'hidden'});
+      await opportunityFrame.getByRole('button',{name:'下一页'}).click();
+      await opportunityFrame.getByText('离线商机 2 / 2',{exact:true}).waitFor();
+      await opportunityFrame.getByLabel('每页商机数量').selectOption('20');
+      await opportunityFrame.getByText('离线商机 2 / 1',{exact:true}).waitFor();
+      assert.equal((await lastLead()).body.page_size,20);
+      await opportunityFrame.getByLabel('商机名称').fill('无结果');
+      await opportunityFrame.getByRole('button',{name:'搜索',exact:true}).click();
+      await opportunityFrame.getByText('暂无商机数据',{exact:true}).waitFor();
+      assert.equal((await lastLead()).body.search_text,'无结果');
+      const beforeClear=(await leads()).length;
+      await opportunityFrame.getByRole('button',{name:'清空',exact:true}).click();
+      assert.equal(await opportunityFrame.getByLabel('商机名称').inputValue(),'');
+      assert.equal((await leads()).length,beforeClear);
+      await opportunityFrame.getByLabel('商机名称').fill('接口拒绝');
+      await opportunityFrame.getByRole('button',{name:'搜索',exact:true}).click();
+      await opportunityFrame.getByRole('alert').getByText(/错误码 314159/).waitFor();
+      await opportunityFrame.getByRole('button',{name:'清空',exact:true}).click();
+      await worker.evaluate(()=>{self.requireOpportunityVerification=true;});
+      await opportunityFrame.getByRole('button',{name:'搜索',exact:true}).click();
+      await opportunityFrame.getByRole('alert').getByText(/完成人工验证/).waitFor();
+      await worker.evaluate(()=>{self.requireOpportunityVerification=false;});
+      await opportunityFrame.getByRole('button',{name:'重试'}).click();
+      await opportunityFrame.getByText('离线商机 2 / 1',{exact:true}).waitFor();
+      assert.equal((await lastLead()).body.search_text,undefined);
+      await opportunityFrame.getByRole('button',{name:'潜力机会',exact:true}).click();
+      await opportunityFrame.getByText('离线商机 3 / 1',{exact:true}).waitFor();
+      assert.equal(await opportunityFrame.getByRole('columnheader',{name:'搜索次数'}).count(),0);
+      assert.deepEqual((await lastLead()).body.exclude_theme_code,['top_picks','holiday_trends','global_best_seller']);
+      await opportunityFrame.getByText('搜索：1,234 次',{exact:true}).waitFor();
+      report.tests.opportunityReadOnly={sourcePath:opportunityPath,exactId:true,searchAndPagination:true,verificationAndRetry:true,regionTypeSwitch:true,nativeFp:true,explicitEmptySuccess:true,businessErrorCode:true,categoryFilters:true,numericSortAndPageJump:true,filteredExport:true};
+      await seller.evaluate(()=>history.replaceState({},'', '/product/manage?oec_seller_id=1234567890123456789'));await seller.locator('#tk-personal-page-root [data-page-tool="products"]').waitFor();await seller.locator('#tk-personal-page-root [data-open-main]').click();
+      const reopened=seller.frames().find(candidate=>candidate.url().includes('/app.html?'));if(reopened)await reopened.locator('main').waitFor();await seller.evaluate(()=>history.pushState({},'', '/product/manage?oec_seller_id=999999999999999999'));await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.shopSwitchClosesOldFrame=true;await seller.evaluate(()=>history.replaceState({},'', '/product/manage'));await seller.locator('#tk-personal-page-root [data-page-tool="products"]').waitFor();await seller.locator('#tk-personal-page-root [data-open-main]').click();await seller.waitForFunction(()=>document.getElementById('tk-personal-page-root')?.shadowRoot.querySelector('iframe'));await seller.evaluate(async()=>{await fetch('/api/v1/product/local/products/list?oec_seller_id=1234567890123456789&aid=6556',{headers:{'x-tt-oec-region':'GB','agw-js-conv':'str'}});});await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.sameUrlRegionChangeInvalidates=true;let closeNavigation=seller.waitForEvent('framenavigated',{predicate:f=>f.url().includes('/app.html?')});await seller.locator('#tk-personal-page-root [data-open-main]').click();const closingFrame=await closeNavigation;await closingFrame.locator('main').waitFor();report.tests.closePanelId=await closingFrame.evaluate(()=>({panel:new URLSearchParams(location.search).get('panel'),extension:chrome.runtime.id,modal:document.querySelector('dialog').open}));await seller.keyboard.press('Escape');await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.escapeClosesPanel=true;closeNavigation=seller.waitForEvent('framenavigated',{predicate:f=>f.url().includes('/app.html?')});await seller.locator('#tk-personal-page-root [data-open-main]').click();await closeNavigation;if(await seller.locator('#tk-personal-page-root iframe').count()!==1)throw Error('Duplicate iframe');await seller.locator('#tk-personal-page-root .overlay').click({position:{x:10,y:120}});await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.maskClosesAndReopenSingleton=true;
+      await context.route('https://www.tiktok.com/**',route=>route.fulfill({contentType:'text/html',body:'<main>Isolated public-page fixture</main>'}));await seller.goto('https://www.tiktok.com/');if(await seller.locator('#tk-personal-page-root').count())throw Error('Main entry leaked onto a public page');report.tests.unsupportedPublicPageClean=true;
+      report.tests.pendingToolsRemainDisabled=true;
+      await seller.screenshot({path:path.join(reports,'extension-mock-title-workbench.png'),fullPage:true});
+      const merchantOrigin='https://seller.tiktokshopglobalselling.com';
+      await context.route(merchantOrigin+'/product/manage',route=>route.fulfill({contentType:'text/html',body:'<main>Cross-border fixture</main>'}));
+      await worker.evaluate(({fixtureList,fixtureMetrics,opportunityPath})=>{
+        self.fixtureRequests=[];
+        self.fetch=async(value,options)=>{
+          const url=new URL(value);
+          const region=options?.headers?.['x-tt-oec-region'];
+          self.fixtureRequests.push({path:url.pathname,origin:url.origin,region,method:options?.method||'GET',fp:url.searchParams.get('fp'),hasToken:url.searchParams.has('msToken'),page:url.searchParams.get('page_number'),body:options?.body});
+          if(url.hostname==='seller.tiktokshopglobalselling.com'&&url.pathname==='/api/v3/seller/common/get'){
+            return new Response('{"code":0,"data":{"global_seller":{"global_seller_id":"17"},"seller":{"seller_id":9007199254740993123,"shop_region":"US","seller_type":1}}}');
+          }
+          if(url.hostname==='seller-us.tiktok.com'&&url.pathname==='/api/v3/seller/common/get'){
+            return new Response('{"code":0,"data":{"global_seller":{"global_seller_id":"17"},"seller":{"seller_id":1234567890123456789,"shop_region":"US","seller_type":2}}}');
+          }
+          if(url.hostname==='seller-de.tiktok.com'&&url.pathname==='/api/v3/seller/common/get'){
+            return new Response('{"code":0,"data":{"global_seller":{"global_seller_id":"17"},"seller":{"seller_id":1234567890123456799,"shop_region":"DE","seller_type":2}}}');
+          }
+          if(url.hostname==='seller-de.tiktok.com'&&url.pathname==='/api/v2/promotion/search_products'){
+            if(self.badFlashSale)return Response.json({code:0,data:{total_count:1}});
+            return new Response('{"code":0,"data":{"total_count":1,"products":[{"product_id":9007199254740993111,"product_name":"离线秒杀商品","inventory_quantity":0,"skus":[{"sku_id":9007199254740993112,"sku_name":"离线 SKU","inventory_quantity":0,"sale_price_range":{"lowest_price":"50.00","lowest_price_value":"50"}}]}]}}');
+          }
+          if(url.hostname==='seller-de.tiktok.com'&&url.pathname==='/api/v1/promotion/flash_sale/create'){
+            if(self.flashPermissionDenied)return Response.json({code:17003134,message:'无创建新活动的权限'});
+            self.flashCreates=(self.flashCreates??0)+1;
+            if(self.flashCreates===2)return new Response('Bad Gateway',{status:502});
+            return new Response('{"code":0,"data":{"promotion_id":9007199254740993113}}');
+          }
+          const expectedSellerId=url.hostname==='seller-us.tiktok.com'?'1234567890123456789':'9007199254740993123';
+          if(!['seller-us.tiktok.com','seller.us.tiktokshopglobalselling.com'].includes(url.hostname)||region!=='US'||url.searchParams.get('oec_seller_id')!==expectedSellerId)throw Error('unexpected regional request');
+          if(url.pathname==='/api/v1/product/local/products/list'){
+            if(!self.multiPageProducts)return new Response(fixtureList);
+            if(url.searchParams.get('page_size')!=='50')throw Error('Unexpected transport page size');
+            if(self.resumeProducts){
+              const common={total_product_count:101,page_size:50};
+              const page=url.searchParams.get('page_number');
+              if(page==='1')return new Response(fixtureList.replace('"total_product_count":50','"total_product_count":101'));
+              if(page==='2'&&self.failProductPage)return Response.json({code:503},{status:503});
+              const count=page==='2'?50:1;
+              const rows=Array.from({length:count},(_,i)=>({product_id:String((page==='2'?3000:4000)+i),product_name:`续读测试第 ${page} 页-${i}`}));
+              return Response.json({code:0,data:{...common,products:rows}});
+            }
+            return url.searchParams.get('page_number')==='2'?
+              Response.json({code:0,data:{products:[{product_id:'9007199254740993999',product_name:'第二页商品'}],total_product_count:51,page_size:50}}):
+              new Response(fixtureList.replace('"total_product_count":50','"total_product_count":51'));
+          }
+          if(url.pathname==='/api/v2/insights/seller/ttp/product/list'){
+            if(!self.multiPageProducts)return new Response(fixtureMetrics);
+            const request=JSON.parse(options.body).request;
+            if('product_ids' in request.filter)throw Error('Shop metrics were limited to the first product page');
+            if(request.list_control.pagination.page===1)return Response.json({code:0,data:{items:[{meta:{product_id:'9007199254740993999'},stats:{impression_cnt:8}}]}});
+            return Response.json({code:0,data:{items:[],list_control:{next_pagination:{total_page:2}}}});
+          }
+          if(url.pathname===opportunityPath){
+            if(JSON.parse(options.body).theme_code?.[0]!=='most_wanted')throw Error('Missing default LOCAL-US source parameters');
+            return Response.json({code:0,data:[{lead_id:'overview-opportunity',lead_name:'首页商机',opportunity_type:2}],total_product_count:1});
+          }
+          if(url.pathname==='/api/v1/product/product_creation/preload_all_categories')return Response.json({code:0,categories:[
+            {id:'1',parent_id:'0',name:'一级类目'},{id:'2',parent_id:'1',name:'二级类目'},{id:'77',parent_id:'2',name:'配件'}]});
+          if(url.pathname==='/api/v1/product/products/deactivate'||url.pathname==='/api/v1/product/products/delete')return Response.json({code:0,data:{failed_product_ids:[]}});
+          throw Error('unexpected fixture endpoint');
+        };
+      },{fixtureList,fixtureMetrics,opportunityPath});
+      await seller.goto(merchantOrigin+'/product/manage');
+      const merchantNavigation=seller.waitForEvent('framenavigated',{predicate:frame=>frame.url().startsWith('chrome-extension://'+extensionId+'/app.html?')});
+      await seller.locator('#tk-personal-page-root [data-open-main]').click();
+      const merchantFrame=await merchantNavigation;
+      try {
+        await merchantFrame.locator('[data-nav="products"]').click();
+        await merchantFrame.getByText(fixtureTitle,{exact:true}).waitFor({timeout:10000});
+        await merchantFrame.locator('[data-product-summary]').getByText('曝光覆盖率 0%',{exact:true}).waitFor();
+      } catch(error) {
+        const visible=await merchantFrame.locator('main').innerText({timeout:1000}).catch(()=> 'frame unavailable');
+        const requests=await worker.evaluate(()=>self.fixtureRequests).catch(()=>null);
+        throw Error(`Cross-border fixture failed. Requests: ${JSON.stringify(requests)}. Panel: ${visible}`,{cause:error});
+      }
+      const merchantCalls=await worker.evaluate(()=>self.fixtureRequests);
+      const expectedPaths=['/api/v3/seller/common/get','/api/v1/product/local/products/list','/api/v3/seller/common/get','/api/v2/insights/seller/ttp/product/list','/api/v3/seller/common/get'];
+      if(JSON.stringify(merchantCalls.map(call=>call.path))!==JSON.stringify(expectedPaths))throw Error('Unexpected cross-border request sequence: '+JSON.stringify(merchantCalls));
+      report.tests.crossborderProductRead=merchantCalls;
+      await worker.evaluate(()=>{self.fixtureRequests=[];});
+      const nativeRequestsBeforeOverview=intercepted.filter(entry=>entry.path.endsWith('/products/list')).length;
+      await seller.goto('https://seller-us.tiktok.com/homepage');
+      await seller.evaluate(()=>fetch('/api/seller-test/overview?oec_seller_id=1234567890123456789&fp=overview-stub&msToken=do-not-copy').then(response=>response.json()));
+      const overviewNavigation=seller.waitForEvent('framenavigated',{predicate:frame=>frame.url().startsWith('chrome-extension://'+extensionId+'/app.html?')});
+      await seller.locator('#tk-personal-page-root [data-open-main]').click();
+      const overviewFrame=await overviewNavigation;
+      await overviewFrame.locator('[data-nav="products"]').click();
+      await overviewFrame.getByText(fixtureTitle,{exact:true}).waitFor();
+      await overviewFrame.locator('[data-product-summary]').getByText('曝光覆盖率 0%',{exact:true}).waitFor();
+      const overviewCalls=await worker.evaluate(()=>self.fixtureRequests);
+      assert.deepEqual(overviewCalls.map(call=>call.path),expectedPaths.slice(0,3));
+      assert.equal(overviewCalls[1].fp,'overview-stub');
+      assert.equal(overviewCalls[1].hasToken,false);
+      assert.equal(intercepted.filter(entry=>entry.path.endsWith('/products/list')).length,nativeRequestsBeforeOverview);
+      report.tests.overviewProductRead=overviewCalls;
+      await worker.evaluate(()=>{self.fixtureRequests=[];});
+      await overviewFrame.locator('[data-nav="opportunities"]').click();
+      await overviewFrame.getByText('首页商机',{exact:true}).waitFor();
+      await overviewFrame.getByRole('columnheader',{name:'搜索次数'}).waitFor();
+      const overviewOpportunityCalls=await worker.evaluate(()=>self.fixtureRequests);
+      assert.deepEqual(overviewOpportunityCalls.map(call=>call.path),['/api/v3/seller/common/get',opportunityPath,'/api/v3/seller/common/get']);
+      assert.equal(overviewOpportunityCalls[1].fp,'overview-stub');
+      assert.equal(overviewOpportunityCalls[1].hasToken,false);
+      report.tests.overviewOpportunityRead=overviewOpportunityCalls;
+      await worker.evaluate(()=>{self.fixtureRequests=[];self.multiPageProducts=true;});
+      await overviewFrame.locator('[data-nav="products"]').click();
+      await overviewFrame.getByRole('button',{name:'重新加载商品数据',exact:true}).click();
+      await overviewFrame.getByText('商品 51/51',{exact:true}).waitFor();
+      const listReload=await worker.evaluate(()=>self.fixtureRequests);
+      assert.equal(listReload.filter(call=>call.path.endsWith('/products/list')).length,2);
+      assert.equal(listReload.filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
+      await overviewFrame.getByRole('button',{name:'重新加载 GMV 数据',exact:true}).click();
+      await overviewFrame.getByText('曝光覆盖率 2%',{exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'第 2 页',exact:true}).click();
+      await overviewFrame.getByText('第二页商品',{exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'筛选商品',exact:true}).click();
+      await overviewFrame.locator('#product-filters input[name="keyword"]').fill('第二页商品');
+      await overviewFrame.getByRole('button',{name:'搜索',exact:true}).click();
+      await overviewFrame.getByText('已选 0 项 · 共 1 条',{exact:true}).waitFor();
+      const completeDownload=seller.waitForEvent('download');
+      await overviewFrame.getByRole('button',{name:'数据导出',exact:true}).click();
+      const completeCsv=await fs.readFile(await (await completeDownload).path(),'utf8');
+      assert.equal(completeCsv.split('\r\n').length,52);
+      assert.match(completeCsv,/9007199254740993999/);
+      await overviewFrame.getByRole('button',{name:'重置',exact:true}).click();
+      await overviewFrame.getByRole('combobox',{name:'每页商品数量'}).selectOption('500');
+      await overviewFrame.getByText('第二页商品',{exact:true}).waitFor();
+      await worker.evaluate(()=>{self.fixtureRequests=[];});
+      await overviewFrame.getByRole('button',{name:'重新加载 GMV 数据',exact:true}).click();
+      await overviewFrame.getByText('曝光覆盖率 2%',{exact:true}).waitFor();
+      const metricsReload=await worker.evaluate(()=>self.fixtureRequests);
+      assert.equal(metricsReload.filter(call=>call.path.endsWith('/products/list')).length,0);
+      assert.equal(metricsReload.filter(call=>call.path.endsWith('/ttp/product/list')).length,2);
+      report.tests.storeWideProducts={listCount:51,coverage:2,localPagination:true,crossPageFilter:true,fullExport:true,independentMetricsReload:true};
+      await overviewFrame.getByRole('button',{name:'选择类目',exact:true}).click();
+      const tierOne=overviewFrame.locator('dialog').getByRole('checkbox',{name:'一级类目',exact:true});
+      await tierOne.check();
+      await overviewFrame.getByRole('button',{name:'完成',exact:true}).click();
+      await overviewFrame.getByRole('button',{name:'搜索',exact:true}).click();
+      await overviewFrame.getByText('已选 0 项 · 共 50 条',{exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'重置',exact:true}).click();
+      await worker.evaluate(()=>{self.fixtureRequests=[];});
+      const reloaded=seller.waitForEvent('framenavigated',{predicate:candidate=>candidate===overviewFrame});
+      await overviewFrame.evaluate(()=>location.reload());
+      await reloaded;
+      await overviewFrame.getByText('第二页商品',{exact:true}).waitFor();
+      await overviewFrame.getByText('曝光覆盖率 2%',{exact:true}).waitFor();
+      const fromCache=await worker.evaluate(()=>self.fixtureRequests);
+      assert.deepEqual(fromCache.filter(call=>call.path.endsWith('/products/list')).map(call=>call.page),['1']);
+      assert.equal(fromCache.filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
+      await overviewFrame.getByRole('button',{name:'清理无流量',exact:true}).click();
+      await overviewFrame.locator('dialog').getByText('符合条件 50 件',{exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'一键下架',exact:true}).click();
+      await overviewFrame.getByRole('heading',{name:'确认下架',exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'取消',exact:true}).click();
+      assert.equal((await worker.evaluate(()=>self.fixtureRequests)).some(call=>call.path.endsWith('/deactivate')),false);
+      const second=overviewFrame.locator('tbody tr').filter({hasText:'第二页商品'});
+      await second.getByRole('button',{name:'下架商品',exact:true}).click();
+      await overviewFrame.getByRole('button',{name:'确认下架',exact:true}).click();
+      await overviewFrame.getByText('成功 1 件',{exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'关闭',exact:true}).click();
+      await second.waitFor({state:'detached'});
+      const deactivate=(await worker.evaluate(()=>self.fixtureRequests)).find(call=>call.path.endsWith('/deactivate'));
+      assert.deepEqual(JSON.parse(deactivate.body),{product_ids:['9007199254740993999'],sale_platforms:[0]});
+      await worker.evaluate(()=>{self.fixtureRequests=[];self.resumeProducts=true;self.failProductPage=true;});
+      await overviewFrame.getByRole('button',{name:'重新加载商品数据',exact:true}).click();
+      await overviewFrame.getByRole('alert').getByText(/第 2 页加载失败/).waitFor();
+      await overviewFrame.getByText('商品 51/101',{exact:true}).waitFor();
+      await worker.evaluate(()=>{self.fixtureRequests=[];self.failProductPage=false;});
+      await overviewFrame.getByRole('button',{name:'重试',exact:true}).click();
+      await overviewFrame.getByText('商品 101/101',{exact:true}).waitFor();
+      const resumed=await worker.evaluate(()=>self.fixtureRequests);
+      assert.deepEqual(resumed.filter(call=>call.path.endsWith('/products/list')).map(call=>call.page),['1','2']);
+      report.tests.productManagementCompletion={categoryAncestors:true,persistentCache:true,resumeFailedPage:true,zeroTrafficPreview:true,confirmedDeactivate:true};
+      await worker.evaluate(()=>{self.fixtureRequests=[];});
+      await overviewFrame.locator('[data-nav="settings"]').click();
+      await overviewFrame.locator('#cache-settings input[value="metrics"]').check();
+      await overviewFrame.getByRole('button',{name:'清除选中缓存',exact:true}).click();
+      await overviewFrame.getByText('已清除 GMV/曝光统计缓存',{exact:true}).waitFor();
+      await overviewFrame.locator('[data-nav="products"]').click();
+      await overviewFrame.getByText('曝光覆盖率 0%',{exact:true}).waitFor();
+      const afterMetricsClear=await worker.evaluate(()=>self.fixtureRequests);
+      assert.equal(afterMetricsClear.filter(call=>call.path.endsWith('/ttp/product/list')).length,2);
+      assert.equal(afterMetricsClear.filter(call=>call.path.endsWith('/products/list')).length,0);
+      await worker.evaluate(()=>{self.fixtureRequests=[];});
+      await overviewFrame.locator('[data-nav="settings"]').click();
+      await overviewFrame.locator('#cache-settings input[value="productList"]').check();
+      await overviewFrame.getByRole('button',{name:'清除选中缓存',exact:true}).click();
+      await overviewFrame.getByText('已清除 商品列表缓存',{exact:true}).waitFor();
+      await overviewFrame.locator('[data-nav="products"]').click();
+      await overviewFrame.getByText('商品 101/101',{exact:true}).waitFor();
+      const afterProductClear=await worker.evaluate(()=>self.fixtureRequests);
+      assert.deepEqual(afterProductClear.filter(call=>call.path.endsWith('/products/list')).map(call=>call.page).sort(),['1','2','3']);
+      assert.equal(afterProductClear.filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
+      report.tests.selectiveProductCacheClear=true;
+      await overviewFrame.locator(`[data-action="optimize"][data-id="${fixtureId}"]`).click();
+      assert.ok(await overviewFrame.getByRole('radio',{name:'官方AI建议（免费）'}).isChecked());
+      const editorOpened=context.waitForEvent('page');
+      await overviewFrame.getByRole('button',{name:'确认并继续',exact:true}).click();
+      const editor=await editorOpened;
+      await editor.waitForURL(`https://seller-us.tiktok.com/product/edit/${fixtureId}`);
+      const editorStatus=editor.locator('.official-editor-status [role="status"]');
+      try{await editorStatus.filter({hasText:/已触发 1 项官方建议/}).waitFor({timeout:18000});}
+      catch(error){
+        report.tests.officialEditor={status:await editorStatus.allTextContents(),requests:await worker.evaluate(()=>self.fixtureRequests.map(call=>call.path).slice(-6)),pendingIntents:await worker.evaluate(async()=>Object.keys(await chrome.storage.session.get(null)).filter(key=>key.startsWith('official-editor:')).length)};
+        throw error;
+      }
+      assert.equal(await editor.locator('#current-title').inputValue(),'官方建议标题');
+      assert.equal(await editor.locator('#product-brand button').innerText(),'AI 建议');
+      assert.equal(await editor.locator('#unrelated button').innerText(),'应用');
+      assert.equal(await editor.locator('#saved').innerText(),'尚未提交');
+      await editor.close();
+      report.tests.officialEditor={recommendationApplied:true,brandSkipped:true,nativeSavePending:true};
+      await overviewFrame.getByRole('button',{name:'秒杀引流',exact:true}).click();
+      await overviewFrame.getByRole('button',{name:'前往秒杀管理'}).click();
+      await overviewFrame.getByText(/US 店铺的秒杀入口需核对/).waitFor();
+      await context.route('https://seller-de.tiktok.com/homepage',route=>route.fulfill({contentType:'text/html',body:'<main>Isolated German seller fixture</main>'}));
+      await context.route('https://seller-de.tiktok.com/api/timezone-fixture?*',route=>route.fulfill({json:{code:0}}));
+      await worker.evaluate(()=>{self.fixtureRequests=[];self.badFlashSale=true;});
+      const flashSeller=await context.newPage();
+      await flashSeller.goto('https://seller-de.tiktok.com/homepage');
+      await flashSeller.evaluate(async()=>{await (await fetch('/api/timezone-fixture?oec_seller_id=1234567890123456799&timezone_name=Europe%2FBerlin')).text();});
+      await flashSeller.locator('#tk-personal-page-root [data-open-main]').click();
+      const flash=flashSeller.frameLocator('#tk-personal-page-root iframe');
+      await flash.getByRole('alert').getByText(/响应不完整/).waitFor();
+      await worker.evaluate(()=>{self.badFlashSale=false;});
+      await flash.getByRole('button',{name:'重试读取'}).click();
+      const flashRow=flash.getByRole('row').filter({hasText:'离线秒杀商品'});
+      await flashRow.getByText('9007199254740993111',{exact:true}).waitFor();
+      assert.equal(await flashRow.getByRole('cell',{name:'0',exact:true}).count(),1);
+      await flash.getByRole('button',{name:'预览 SKU'}).click();
+      await flash.getByRole('cell',{name:'40.00',exact:true}).waitFor();
+      await flash.getByText(/9007199254740993112/).waitFor();
+      await flash.getByLabel('SKU 9007199254740993112 价格模式').selectOption('fixed_price');
+      await flash.getByLabel('SKU 9007199254740993112 价格数值').fill('35');
+      await flash.getByLabel('SKU 9007199254740993112 总限购量').fill('12');
+      await flash.getByRole('button',{name:'保存 SKU 设置',exact:true}).click();
+      await flash.getByRole('cell',{name:'35.00',exact:true}).waitFor();
+      await flash.getByRole('button',{name:'关闭',exact:true}).click();
+      await flash.getByRole('button',{name:'预览活动',exact:true}).click();
+      await flash.getByText(/共 1 件商品，分 1 组.*预计 6 场/).waitFor();
+      const flashCalls=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.method==='POST'));
+      assert.equal(flashCalls.length,2);
+      assert.ok(flashCalls.every(call=>call.path==='/api/v2/promotion/search_products'&&call.region==='DE'));
+      const flashBody=JSON.parse(flashCalls.at(-1).body);
+      assert.deepEqual([flashBody.page_index,flashBody.page_size,flashBody.promotion_type,flashBody.promotion_type_detail],[0,1000,5,9]);
+      await flash.getByLabel('活动名称前缀').fill('模拟秒杀');
+      await flash.getByRole('button',{name:'确认创建活动',exact:true}).click();
+      await flash.getByText('成功 1，失败 0，待确认 1，未提交 4。',{exact:true}).waitFor();
+      await flash.getByText('已创建 · 9007199254740993113',{exact:true}).waitFor();
+      const writes=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path==='/api/v1/promotion/flash_sale/create'));
+      assert.equal(writes.length,2);
+      const body=JSON.parse(writes[0].body);
+      assert.match(body.promotion_name,/^模拟秒杀/);
+      assert.deepEqual([body.display_channels,body.type_detail,body.promotion_limit_dimension,body.check_strikethrough_price],[[1],9,1,true]);
+      assert.equal(Number(body.period.end_time)-Number(body.period.start_time),3540);
+      const [promotionProduct]=body.flash_sale_products,[promotionSku]=promotionProduct.skus;
+      assert.deepEqual([promotionProduct.product_id,promotionSku.sku_id,promotionSku.flash_sale_price,promotionSku.priceDiscountValue],
+        ['9007199254740993111','9007199254740993112','35.00','30']);
+      assert.deepEqual(promotionSku.total_purchase_limit,{limit_dimension:100,purchase_max_quantity:12});
+      await flash.getByRole('button',{name:'关闭',exact:true}).click();
+      await flash.getByRole('button',{name:'重新加载',exact:true}).click();
+      await flash.getByRole('alert').getByText(/创建结果待确认/).waitFor();
+      await flash.getByRole('button',{name:'我已核对活动记录',exact:true}).click();
+      await flash.getByRole('alert').getByText(/创建结果待确认/).waitFor({state:'hidden'});
+      await worker.evaluate(()=>{self.flashPermissionDenied=true;});
+      await flash.getByRole('button',{name:'预览活动',exact:true}).click();
+      await flash.getByRole('button',{name:'确认创建活动',exact:true}).click();
+      await flash.getByText('成功 0，失败 1，待确认 0，未提交 5。',{exact:true}).waitFor();
+      await flash.getByText('无创建新活动的权限',{exact:true}).waitFor();
+      report.tests.flashSale={regionFallback:true,malformedRetry:true,exactSkuId:true,defaultPriceAndSessions:true,
+        skuOverrides:true,platformRequest:true,unknownStopsAndPersists:true,permissionDenial:true};
+      if(!report.tests.documentStartMainObserver||!report.tests.mockReadExactId||!report.tests.mockZeroAndRate||report.tests.selectedCsv.headerCount!==27||!report.tests.selectedCsv.exactId||sellerErrors.length)throw Error('Mock extension integration check failed');
+    }
+    report.limitations.push('All seller responses are isolated route fixtures; no actual shop account, live API or AI generation was exercised.');
+    if(!report.tests.standaloneNotConnected||!report.tests.appRendered||errors.length)throw Error('Loaded extension failed standalone app/context check');
+  }
+} catch(error){report.error={name:error.name,message:error.message,stack:error.stack};process.exitCode=1;}
+finally{if(context)await context.close();report.finishedAt=new Date().toISOString();await fs.writeFile(path.join(reports,'page-integration-check.json'),JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report));}
