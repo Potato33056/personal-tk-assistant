@@ -40,3 +40,38 @@ Audited static versus dynamic region gates; implemented source-backed price excl
 ### Next Steps
 
 - Obtain legitimate region CLF evidence; separately accept candidate data, price failures and overlap outcomes in the users real shop. Unknown-outcome batch splitting remains deferred.
+
+
+## Session 2: v0.2.20 package and GitHub publication
+<!-- trellis-session: v=2 fp=e34b4d32845f3430 -->
+
+**Date**: 2026-11-23
+**Task**: v0.2.20 package and GitHub publication
+**Branch**: `codex/flash-sale-recovery`
+
+### Summary
+
+Rebuilt and published the latest v0.2.20 update ZIP; pushed main, codex/flash-sale-recovery and v0.2.20 tag to GitHub.
+
+### Main Changes
+
+- Connected local and GitHub histories after confirming their v0.2.19 tree hashes were identical; no force push and existing workspace changes preserved.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `78ebbf6` | chore: connect matching v0.2.19 repository histories |
+| `83fd9ac` | feat: recover explicit flash sale price and activity conflicts |
+
+### Testing
+
+- [OK] Build passed; all 25 ZIP files match dist exactly; manifest version 0.2.20; package SHA256 128646fcce8d0a0c210f8a47426d824efed511fa5f0ea8ffc8fdfed0d24f807f.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Use TK-assistant-latest.zip with the update helper and reload the browser extension; real-shop acceptance remains pending.
