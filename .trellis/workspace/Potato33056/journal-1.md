@@ -75,3 +75,38 @@ Rebuilt and published the latest v0.2.20 update ZIP; pushed main, codex/flash-sa
 ### Next Steps
 
 - Use TK-assistant-latest.zip with the update helper and reload the browser extension; real-shop acceptance remains pending.
+
+
+## Session 3: v0.2.21 correct flash sale region precondition
+<!-- trellis-session: v=2 fp=dec5ae503201848b -->
+
+**Date**: 2026-11-23
+**Task**: v0.2.21 correct flash sale region precondition
+**Branch**: `codex/flash-sale-recovery`
+
+### Summary
+
+Original source recheck after user Thai screenshot: author-menu visibility was wrongly reused as a European-only merchant request gate; removed it and published v0.2.21.
+
+### Main Changes
+
+- Retained merchant identity/region/origin, platform verification and permissions, recovery and pending isolation. No fabricated CLF values or author authentication integration.
+- Pushed main, feature branch and v0.2.21 tag; documented original screenshot separately from simulations and personal real-store acceptance.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d82ab74` | fix: separate flash sale menu flags from merchant API access |
+
+### Testing
+
+- [OK] Build, 123 offline tests and both browser suites passed; Thai local and cross-border read/SKU/preview/create plus denial, local verification retry. Network0, real loginfalse. All25 ZIP files match dist; SHA256 56fd029c3f192a3c13f9039c9649310515cc01d732ab3bef3f8923313fb50b01.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Install latest ZIP, reload extension and test current-shop candidate reads then one intended activity; actual CLF only needed for original menu visibility comparison.

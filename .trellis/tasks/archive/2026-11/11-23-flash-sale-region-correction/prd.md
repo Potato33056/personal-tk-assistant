@@ -16,7 +16,7 @@ Recheck original source against supplied Thai screenshot; remove personal Europe
 
 - [x] Supported merchant identities reach the original promotion endpoints without a CLF/European gate; unsupported API origins remain rejected.
 - [x] Thai local and cross-border fixtures preserve exact IDs, SKU prices, limits, timezone, platform errors and shop-switch prevention.
-- [ ] Build/offline/browser checks pass; update ZIP matches dist; source and Trellis records committed and pushed.
+- [x] Build/offline/browser checks pass; update ZIP matches dist; source and Trellis records committed and pushed.
 - [x] Screenshot evidence, simulated checks and personal real-shop acceptance remain separate; no live merchant writes during development.
 
 ## Notes
