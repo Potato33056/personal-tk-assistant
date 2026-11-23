@@ -1,0 +1,171 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import vm from 'node:vm';
+
+const readerSource=(await fs.readFile(new URL('../src/product-adapter.js',import.meta.url),'utf8')).replace(/^export /gm,'');
+const observerSource=await fs.readFile(new URL('../src/request-observer.js',import.meta.url),'utf8');
+const marker='__TK_PERSONAL_REQUEST_CONTEXT_V1__';
+const sellerId='9007199254740993123', productId='9007199254740993124';
+const listPath='/api/v1/product/local/products/list', metricsPath='/api/v2/insights/seller/ttp/product/list';
+const merchantPage='https://seller.tiktokshopglobalselling.com/product/manage';
+const identityPath='/api/v3/seller/common/get';
+const requestUrl=(id=sellerId,host='seller-us.tiktok.com')=>`https://${host}${listPath}?oec_seller_id=${id}&aid=6556&fp=private-fingerprint&msToken=private-token`;
+const listText=`{"code":0,"data":{"total_product_count":101,"products":[{"product_id":${productId},"product_name":"name 9007199254740993125 \\\"test\\\"","total_available_stock":0,"price_range":{"min_sale_price":"1.25","max_sale_price":"2.75","min_sale_price_display":"USD 1.25","max_sale_price_display":"USD 2.75"}}]}}`;
+const metricsText=`{"code":0,"data":{"items":[{"meta":{"product_id":${productId}},"stats":{"impression_cnt":42,"product_card_ctr":0.125,"pv":20,"unit_sold_cnt":0}}]}}`;
+const plain=value=>JSON.parse(JSON.stringify(value));
+
+function setup(options={}){
+  const calls=[];
+  const entries=options.entries??[{name:requestUrl(),startTime:1}];
+  const sandbox={URL,URLSearchParams,Headers,AbortController,setTimeout,clearTimeout,location:new URL(options.pageUrl??'https://seller-us.tiktok.com/product/manage'),performance:{getEntriesByType:()=>entries,now:()=>5}};
+  sandbox.window=sandbox;
+  sandbox.fetch=async(url,init)=>{
+    calls.push({url,init});
+    const response=await options.onFetch?.({url,init,entries});
+    if(response instanceof Response)return response;
+    const metrics=new URL(url).pathname===metricsPath;
+    return {ok:true,headers:new Headers(),text:async()=>metrics?(options.metricsText??metricsText):(options.listText??listText)};
+  };
+  vm.createContext(sandbox);vm.runInContext(readerSource+';globalThis.reader=readProducts;',sandbox);
+  return {sandbox,calls,entries,read:async (opts,merchantPage,pageContext)=>{
+    const response=await sandbox.reader(opts,merchantPage,pageContext);
+    if(!response.ok)throw new Error(response.error);
+    return response.data;
+  }};
+}
+
+function merchantIdentity(region, sellerType=1, id=sellerId) {
+  return new Response(`{"code":0,"data":{"global_seller":{"global_seller_id":"99"},"seller":{"seller_id":${id},"shop_region":"${region}","seller_type":${sellerType}}}}`);
+}
+
+test('cross-border product reads use Aurora regional hosts without a native list request',async()=>{
+  for(const [region,sellerType,hostname] of [
+    ['US',1,'seller.us.tiktokshopglobalselling.com'],['DE',1,'api16-normal-no1a.tiktokshopglobalselling.com'],
+    ['MX',1,'api16-normal-sg.tiktokshopglobalselling.com'],['GB',2,'seller-uk.tiktok.com'],['ID',1,'seller-id.tokopedia.com']
+  ]) {
+    const {calls,read}=setup({entries:[],onFetch:({url})=>new URL(url).pathname===identityPath?merchantIdentity(region,sellerType):undefined});
+    const result=await read({includeMetrics:false},merchantPage);
+    assert.equal(result.context.sellerId,sellerId);
+    assert.equal(result.context.region,region);
+    assert.equal(result.products[0].id,productId);
+    assert.deepEqual(calls.map(call=>new URL(call.url).pathname),[identityPath,listPath,identityPath]);
+    const request=new URL(calls[1].url);
+    assert.equal(request.hostname,hostname);
+    assert.equal(request.searchParams.get('oec_seller_id'),sellerId);
+    assert.equal(request.searchParams.has('fp'),false);
+    assert.equal(calls[1].init.headers['x-tt-oec-region'],region);
+  }
+});
+
+test('cross-border reads stop on unavailable identities and discard a switched shop',async()=>{
+  const denied=setup({entries:[],onFetch:()=>new Response(null,{status:403})});
+  await assert.rejects(denied.read({},merchantPage),/店铺身份（HTTP 403）/);
+  assert.equal(denied.calls.length,1);
+  let identities=0;
+  const switched=setup({entries:[],onFetch:({url})=>new URL(url).pathname===identityPath?merchantIdentity('US',1,identities++?'123':sellerId):undefined});
+  await assert.rejects(switched.read({includeMetrics:false},merchantPage),/店铺正在切换/);
+});
+
+test('merchant identity reads on an overview page with no native product-list request',async()=>{
+  const overview='https://seller-us.tiktok.com/homepage';
+  for(const contextId of [sellerId,'123']){
+    const {calls,read}=setup({entries:[],onFetch:({url})=>new URL(url).pathname===identityPath?merchantIdentity('US',2):undefined});
+    const result=await read({includeMetrics:false},overview,{sellerId:contextId,origin:'https://seller-us.tiktok.com',query:{fp:'fixture',msToken:'omit'}});
+    assert.deepEqual(calls.map(call=>new URL(call.url).pathname),[identityPath,listPath,identityPath]);
+    assert.equal(result.products[0].id,productId);
+    const query=new URL(calls[1].url).searchParams;
+    assert.equal(query.get('oec_seller_id'),sellerId);
+    assert.equal(query.get('fp'),contextId===sellerId?'fixture':null);
+    assert.equal(query.has('msToken'),false);
+  }
+});
+
+test('single page retains exact IDs, zero inventory/sales, and decimal price units; joins GMV by exact ID',async()=>{
+  const {read,calls}=setup();const result=await read({page:2,includeMetrics:true});
+  assert.equal(result.pageSize,50);assert.equal(result.page,2);assert.equal(result.hasMore,true);assert.equal(calls.length,2);
+  assert.equal(result.products[0].id,productId);assert.equal(result.products[0].stock,0);assert.equal(result.products[0].minPrice,'1.25');assert.equal(result.products[0].maxPrice,'2.75');
+  assert.equal(result.products[0].title,'name 9007199254740993125 \\"test\\"'.replaceAll('\\"','"'));
+  assert.deepEqual(plain(result.products[0].gmvInfos.stats),{impression_cnt:42,product_card_ctr:0.125,pv:20,unit_sold_cnt:0});
+  const query=new URL(calls[0].url).searchParams;assert.equal(query.get('page_number'),'2');assert.equal(query.get('page_size'),'50');assert.equal(query.has('msToken'),false);
+  assert.equal(result.context.sellerId,sellerId);assert.equal(JSON.stringify(result.context).includes('private-'),false);
+});
+
+test('page size caps at original 100 and uses no more than one product page',async()=>{
+  const {read,calls}=setup();const result=await read({pageSize:900,includeMetrics:false});
+  assert.equal(result.pageSize,100);assert.equal(calls.length,1);assert.equal(new URL(calls[0].url).searchParams.get('page_size'),'100');
+});
+
+test('metrics request includes the inclusive end day and current product IDs',async()=>{
+  const {read,calls}=setup();const result=await read({dateRange:['2026-11-01','2026-11-07']});
+  const body=JSON.parse(calls[1].init.body);assert.deepEqual(body.request.time_descriptor,{start:'2026-11-01',end:'2026-11-08'});assert.deepEqual(body.request.filter.product_ids,[productId]);assert.equal(body.request.list_control.pagination.page,0);assert.deepEqual(plain(result.dateRange),['2026-11-01','2026-11-07']);
+});
+
+test('missing performance context and unsafe hosts reject before any fetch',async()=>{
+  const missing=setup({entries:[]});await assert.rejects(missing.read({}),/上下文缺失/);assert.equal(missing.calls.length,0);
+  for(const pageUrl of ['https://tiktok.com.evil.test/product/manage','http://seller-us.tiktok.com/product/manage','https://example.com/']){
+    const current=setup({pageUrl});await assert.rejects(current.read({}),/已登录/);assert.equal(current.calls.length,0);
+  }
+  const external=setup({entries:[{name:requestUrl(sellerId,'evil.test'),startTime:1}]});await assert.rejects(external.read({}),/上下文缺失/);assert.equal(external.calls.length,0);
+});
+
+test('late native product list is detected before the first extension request',async()=>{
+  const {read,entries,calls}=setup({entries:[]});
+  const loading=read({includeMetrics:false,waitForList:true});
+  assert.equal(calls.length,0);
+  entries.push({name:requestUrl(),startTime:1});
+  const result=await loading;
+  assert.equal(result.products[0].id,productId);
+  assert.equal(calls.length,1);
+});
+
+test('transport and malformed response errors survive the scripting boundary as safe data',async()=>{
+  const offline=setup({onFetch:()=>{throw new Error('private request qualification');}});
+  const malformed=setup({listText:'<!doctype html><p>private payload</p>'});
+  assert.deepEqual(plain(await offline.sandbox.reader({})),{
+    ok:false,error:'无法连接 TikTok Shop 商品接口。请确认商家后台仍处于登录状态，再点击重试。'
+  });
+  assert.match((await malformed.sandbox.reader({})).error,/返回的商品数据格式异常/);
+  assert.equal((await malformed.sandbox.reader({})).error.includes('private'),false);
+});
+
+test('shop switch before request or while response is pending never returns another shop as current',async()=>{
+  const initial=setup();await assert.rejects(initial.read({expectedSellerId:'123'}),/店铺正在切换/);assert.equal(initial.calls.length,0);
+  const switched=setup({onFetch:({entries})=>entries.push({name:requestUrl('123'),startTime:2})});await assert.rejects(switched.read({includeMetrics:false}),/店铺正在切换/);assert.equal(switched.calls.length,1);
+});
+
+test('observed static headers are restricted to the corresponding origin and shop',async()=>{
+  const {sandbox,read,calls}=setup();sandbox[marker]={list:{sellerId,origin:'https://seller-us.tiktok.com',headers:{'x-tt-oec-region':'US','agw-js-conv':'str',authorization:'never-copy'}},metrics:{sellerId:'different-shop',origin:'https://seller-us.tiktok.com',headers:{'x-tt-oec-region':'GB'}}};
+  const result=await read({});assert.equal(calls[0].init.headers['x-tt-oec-region'],'US');assert.equal(calls[0].init.headers.authorization,undefined);assert.equal(calls[1].init.headers['x-tt-oec-region'],undefined);assert.equal(result.warnings.length,0);
+  const missing=setup();const missingResult=await missing.read({includeMetrics:false});assert.match(missingResult.warnings.join(''),/地区请求头/);
+});
+
+test('metrics failure retains products and missing metrics instead of fabricated zero',async()=>{
+  const {read}=setup({metricsText:'{"code":403,"message":"not authorized"}'});const result=await read({});assert.equal(result.products[0].id,productId);assert.deepEqual(plain(result.products[0].gmvInfos.stats),{});assert.equal(result.metricsLoaded,false);assert.match(result.warnings.join(''),/加载曝光数据失败/);
+});
+
+test('observer preserves fetch receiver, exact args, promise identity and synchronous error',()=>{
+  const {sandbox}=setup();const calls=[];const promise=Promise.resolve('unchanged');let failure;
+  sandbox.fetch=function(...args){calls.push({self:this,args});if(failure)throw failure;return promise;};
+  vm.runInContext(observerSource,sandbox);const wrapped=sandbox.fetch;
+  const receiver={};const init={method:'GET',headers:{'x-tt-oec-region':'US',Authorization:'private-auth',Cookie:'private-cookie','x-api-key':'private-key'}};
+  assert.equal(wrapped.call(receiver,requestUrl(),init),promise);assert.equal(calls[0].self,receiver);assert.equal(calls[0].args[1],init);
+  const cache=plain(sandbox[marker]);assert.deepEqual(cache.list.headers,{'x-tt-oec-region':'US'});assert.equal(JSON.stringify(cache).includes('private-'),false);
+  failure=Error('original failure');assert.throws(()=>wrapped(requestUrl()),error=>error===failure);
+  vm.runInContext(observerSource,sandbox);assert.equal(sandbox.fetch,wrapped);
+});
+
+test('observer preserves XHR open/header/send results without retaining auth, URL query or body',()=>{
+  const {sandbox}=setup();const calls=[];
+  class XHR {open(...args){calls.push(['open',...args]);return 'open-result';}setRequestHeader(...args){calls.push(['header',...args]);return 'header-result';}send(...args){calls.push(['send',...args]);return 'send-result';}}
+  sandbox.XMLHttpRequest=XHR;vm.runInContext(observerSource,sandbox);
+  const xhr=new XHR();assert.equal(xhr.open('POST',requestUrl().replace(listPath,metricsPath),true),'open-result');assert.equal(xhr.setRequestHeader('x-tt-oec-region','US'),'header-result');xhr.setRequestHeader('authorization','private-auth');const body={privateBody:true};assert.equal(xhr.send(body),'send-result');assert.equal(calls.at(-1)[1],body);
+  const cache=plain(sandbox[marker]);assert.deepEqual(cache.metrics.headers,{'x-tt-oec-region':'US'});assert.equal(JSON.stringify(cache).includes('private'),false);
+  xhr.open('GET','https://evil.test'+listPath+'?oec_seller_id=123');xhr.setRequestHeader('x-tt-oec-region','GB');xhr.send();assert.deepEqual(plain(sandbox[marker]),cache);
+});
+
+test('observer cache keeps one record per read endpoint and no extra product metadata',()=>{
+  const {sandbox}=setup();sandbox.fetch=()=>Promise.resolve();vm.runInContext(observerSource,sandbox);
+  for(let i=1;i<=30;i++)sandbox.fetch(requestUrl(String(i)),{headers:{'agw-js-conv':'str','x-tt-oec-region':'US'}});
+  const cache=plain(sandbox[marker]);assert.equal(cache.list.sellerId,'30');assert.deepEqual(Object.keys(cache).sort(),['installed','list','metrics','opportunities']);assert.deepEqual(Object.keys(cache.list).sort(),['at','headers','origin','sellerId']);assert.equal(cache.metrics,null);assert.equal(cache.opportunities,null);
+});

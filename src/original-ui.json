@@ -1,0 +1,5017 @@
+{
+  "schemaVersion": 1,
+  "brand": "TK极光",
+  "menu": [
+    {
+      "id": "products",
+      "label": "商品管理",
+      "icon": "package",
+      "group": "核心功能",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1195
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1192
+      }
+    },
+    {
+      "id": "opportunities",
+      "label": "商品机会",
+      "icon": "sparkles",
+      "group": "核心功能",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1197
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1192
+      }
+    },
+    {
+      "id": "collections",
+      "label": "采集管理",
+      "icon": "download",
+      "group": "核心功能",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1199
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1192
+      }
+    },
+    {
+      "id": "studio",
+      "label": "AI智能体",
+      "icon": "wand-sparkles",
+      "group": "核心功能",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1201
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1192
+      }
+    },
+    {
+      "id": "flashsales",
+      "label": "秒杀管理",
+      "icon": "timer",
+      "group": "核心功能",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1204
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1192
+      }
+    },
+    {
+      "id": "discounts",
+      "label": "商品折扣",
+      "icon": "gift",
+      "group": "核心功能",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1206
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1192
+      }
+    },
+    {
+      "id": "violations",
+      "label": "扣分违规",
+      "icon": "shield-alert",
+      "group": "店铺管理",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1215
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1212
+      }
+    },
+    {
+      "id": "reviews",
+      "label": "差评管理",
+      "icon": "message-square-warning",
+      "group": "店铺管理",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1217
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1212
+      }
+    },
+    {
+      "id": "hotsale",
+      "label": "跨境热卖",
+      "icon": "flame",
+      "group": "货盘中心",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1225
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1222
+      }
+    },
+    {
+      "id": "rankings",
+      "label": "销量榜单",
+      "icon": "chart-no-axes-combined",
+      "group": "货盘中心",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1227
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1222
+      }
+    },
+    {
+      "id": "exchange",
+      "label": "汇率计算",
+      "icon": "arrow-left-right",
+      "group": "工具资源",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1235
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1232
+      }
+    },
+    {
+      "id": "resources",
+      "label": "跨境资源",
+      "icon": "globe",
+      "group": "工具资源",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1237
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1232
+      }
+    },
+    {
+      "id": "settings",
+      "label": "插件配置",
+      "icon": "sliders-horizontal",
+      "group": "配置信息",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1245
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1242
+      }
+    },
+    {
+      "id": "updates",
+      "label": "更新动态",
+      "icon": "scroll-text",
+      "group": "配置信息",
+      "source": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1247
+      },
+      "groupSource": {
+        "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+        "line": 1242
+      }
+    }
+  ],
+  "pages": {
+    "products": {
+      "id": "products",
+      "title": "商品管理",
+      "fields": [
+        {
+          "key": "keyword",
+          "label": "请输入商品名称 / 商品 ID",
+          "type": "text",
+          "default": "",
+          "placeholder": "请输入商品名称 / 商品 ID",
+          "source": {
+            "file": "modules/5a7db32b9c128403ec49.js",
+            "line": 110
+          }
+        },
+        {
+          "key": "categoryIds",
+          "label": "选择类目",
+          "type": "category",
+          "multiple": true,
+          "options": [],
+          "dynamicOptions": true,
+          "source": {
+            "file": "modules/5a7db32b9c128403ec49.js",
+            "line": 116
+          }
+        },
+        {
+          "key": "days",
+          "label": "上架超过",
+          "type": "number",
+          "min": 0,
+          "suffix": "天",
+          "source": {
+            "file": "modules/5a7db32b9c128403ec49.js",
+            "line": 136
+          }
+        },
+        {
+          "key": "updateDays",
+          "label": "修改超过",
+          "type": "number",
+          "min": 0,
+          "suffix": "天",
+          "source": {
+            "file": "modules/5a7db32b9c128403ec49.js",
+            "line": 145
+          }
+        },
+        {
+          "key": "dateRange",
+          "label": "曝光数据时间：",
+          "type": "date-range",
+          "required": true,
+          "allowClear": false,
+          "defaultRecentDays": 7,
+          "shortcuts": [
+            {
+              "value": 7,
+              "label": "近7天",
+              "source": {
+                "file": "modules/5a7db32b9c128403ec49.js",
+                "line": 166
+              }
+            },
+            {
+              "value": 15,
+              "label": "近15天",
+              "source": {
+                "file": "modules/5a7db32b9c128403ec49.js",
+                "line": 169
+              }
+            },
+            {
+              "value": 30,
+              "label": "近30天",
+              "source": {
+                "file": "modules/5a7db32b9c128403ec49.js",
+                "line": 172
+              }
+            }
+          ],
+          "defaultSource": {
+            "file": "modules/e0fe2b8177790d47c7e5.js",
+            "line": 53
+          },
+          "source": {
+            "file": "modules/5a7db32b9c128403ec49.js",
+            "line": 153
+          }
+        },
+        {
+          "key": "duplicateTitleOnly",
+          "label": "筛选重复商品",
+          "type": "checkbox",
+          "default": false,
+          "source": {
+            "file": "modules/5a7db32b9c128403ec49.js",
+            "line": 186
+          }
+        }
+      ],
+      "buttons": [
+        "筛选商品",
+        "曝光筛选",
+        "AI带货视频",
+        "AI图片优化",
+        "侵权检测",
+        "清理无流量",
+        "秒杀引流",
+        "批量优化激活",
+        "数据导出",
+        "列"
+      ],
+      "columns": [
+        "商品信息",
+        "价格/促销价",
+        "库存",
+        "操作"
+      ],
+      "empty": null,
+      "integration": "partial",
+      "sources": [
+        "modules/16e2feb26a2bad9f7b15.js",
+        "modules/5a7db32b9c128403ec49.js",
+        "modules/5e30d95c411f1cc8af7c.js",
+        "modules/5fab57c86d2bac884153.js",
+        "modules/c77c813fee299cfb031f.js",
+        "project/common/constant__chance__54el5.js"
+      ],
+      "searchButtons": [
+        "搜索",
+        "重置"
+      ],
+      "bottom": [
+        "下载图片",
+        "存入素材库",
+        "批量删除",
+        "批量下架"
+      ],
+      "metricOptions": [
+        {
+          "key": "pv",
+          "label": "浏览次数",
+          "category": "basic",
+          "dataIndex": "gmvInfos.stats.pv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 111
+          }
+        },
+        {
+          "key": "unit_sold_cnt",
+          "label": "销量",
+          "category": "basic",
+          "dataIndex": "gmvInfos.stats.unit_sold_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 115
+          }
+        },
+        {
+          "key": "order_cnt",
+          "label": "订单数",
+          "category": "basic",
+          "dataIndex": "gmvInfos.stats.order_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 119
+          }
+        },
+        {
+          "key": "gmv",
+          "label": "交易总额",
+          "category": "basic",
+          "dataIndex": "gmvInfos.stats.gmv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 123
+          }
+        },
+        {
+          "key": "impression_cnt",
+          "label": "总曝光",
+          "category": "basic",
+          "dataIndex": "gmvInfos.stats.impression_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 127
+          }
+        },
+        {
+          "key": "video_listing_impression_cnt",
+          "label": "视频曝光次数",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_listing_impression_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 131
+          }
+        },
+        {
+          "key": "video_pv",
+          "label": "视频浏览次数",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_pv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 135
+          }
+        },
+        {
+          "key": "video_uv",
+          "label": "视频真实浏览次数",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_uv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 139
+          }
+        },
+        {
+          "key": "video_buyer_cnt",
+          "label": "视频客户数",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_buyer_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 143
+          }
+        },
+        {
+          "key": "video_ctr",
+          "label": "视频点击率",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_ctr",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 147
+          }
+        },
+        {
+          "key": "video_cvr",
+          "label": "视频转化率",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_cvr",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 151
+          }
+        },
+        {
+          "key": "video_gmv",
+          "label": "视频商品交易总额",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_gmv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 155
+          }
+        },
+        {
+          "key": "video_unit_sold_cnt",
+          "label": "视频商品成交件数",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_unit_sold_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 159
+          }
+        },
+        {
+          "key": "product_card_listing_impression_cnt",
+          "label": "商品卡曝光次数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_listing_impression_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 163
+          }
+        },
+        {
+          "key": "product_card_pv",
+          "label": "商品卡浏览次数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_pv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 167
+          }
+        },
+        {
+          "key": "product_card_uv",
+          "label": "商品卡真实浏览次数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_uv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 171
+          }
+        },
+        {
+          "key": "product_card_buyer_cnt",
+          "label": "商品卡真实客户数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_buyer_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 175
+          }
+        },
+        {
+          "key": "product_card_ctr",
+          "label": "商品卡点击率",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_ctr",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 179
+          }
+        },
+        {
+          "key": "product_card_cvr",
+          "label": "商品卡转化率",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_cvr",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 183
+          }
+        },
+        {
+          "key": "product_card_gmv",
+          "label": "商品卡商品交易总额",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_gmv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 187
+          }
+        },
+        {
+          "key": "product_card_unit_sold_cnt",
+          "label": "商品卡商品成交件数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_unit_sold_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 191
+          }
+        },
+        {
+          "key": "product_card_order_cnt",
+          "label": "商品卡订单数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_order_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 195
+          }
+        },
+        {
+          "key": "add_to_cart_users_cnt",
+          "label": "加入购物车用户数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.add_to_cart_users_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 199
+          }
+        }
+      ],
+      "metrics": [
+        {
+          "key": "pv",
+          "label": "浏览次数",
+          "category": "basic",
+          "dataIndex": "gmvInfos.stats.pv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 111
+          }
+        },
+        {
+          "key": "unit_sold_cnt",
+          "label": "销量",
+          "category": "basic",
+          "dataIndex": "gmvInfos.stats.unit_sold_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 115
+          }
+        },
+        {
+          "key": "order_cnt",
+          "label": "订单数",
+          "category": "basic",
+          "dataIndex": "gmvInfos.stats.order_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 119
+          }
+        },
+        {
+          "key": "gmv",
+          "label": "交易总额",
+          "category": "basic",
+          "dataIndex": "gmvInfos.stats.gmv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 123
+          }
+        },
+        {
+          "key": "impression_cnt",
+          "label": "总曝光",
+          "category": "basic",
+          "dataIndex": "gmvInfos.stats.impression_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 127
+          }
+        },
+        {
+          "key": "video_listing_impression_cnt",
+          "label": "视频曝光次数",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_listing_impression_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 131
+          }
+        },
+        {
+          "key": "video_pv",
+          "label": "视频浏览次数",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_pv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 135
+          }
+        },
+        {
+          "key": "video_uv",
+          "label": "视频真实浏览次数",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_uv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 139
+          }
+        },
+        {
+          "key": "video_buyer_cnt",
+          "label": "视频客户数",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_buyer_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 143
+          }
+        },
+        {
+          "key": "video_ctr",
+          "label": "视频点击率",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_ctr",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 147
+          }
+        },
+        {
+          "key": "video_cvr",
+          "label": "视频转化率",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_cvr",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 151
+          }
+        },
+        {
+          "key": "video_gmv",
+          "label": "视频商品交易总额",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_gmv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 155
+          }
+        },
+        {
+          "key": "video_unit_sold_cnt",
+          "label": "视频商品成交件数",
+          "category": "video",
+          "dataIndex": "gmvInfos.stats.video_unit_sold_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 159
+          }
+        },
+        {
+          "key": "product_card_listing_impression_cnt",
+          "label": "商品卡曝光次数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_listing_impression_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 163
+          }
+        },
+        {
+          "key": "product_card_pv",
+          "label": "商品卡浏览次数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_pv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 167
+          }
+        },
+        {
+          "key": "product_card_uv",
+          "label": "商品卡真实浏览次数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_uv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 171
+          }
+        },
+        {
+          "key": "product_card_buyer_cnt",
+          "label": "商品卡真实客户数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_buyer_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 175
+          }
+        },
+        {
+          "key": "product_card_ctr",
+          "label": "商品卡点击率",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_ctr",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 179
+          }
+        },
+        {
+          "key": "product_card_cvr",
+          "label": "商品卡转化率",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_cvr",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 183
+          }
+        },
+        {
+          "key": "product_card_gmv",
+          "label": "商品卡商品交易总额",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_gmv",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 187
+          }
+        },
+        {
+          "key": "product_card_unit_sold_cnt",
+          "label": "商品卡商品成交件数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_unit_sold_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 191
+          }
+        },
+        {
+          "key": "product_card_order_cnt",
+          "label": "商品卡订单数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.product_card_order_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 195
+          }
+        },
+        {
+          "key": "add_to_cart_users_cnt",
+          "label": "加入购物车用户数",
+          "category": "card",
+          "dataIndex": "gmvInfos.stats.add_to_cart_users_cnt",
+          "source": {
+            "file": "project/common/constant__chance__54el5.js",
+            "line": 199
+          }
+        }
+      ],
+      "defaultMetrics": [
+        "impression_cnt",
+        "product_card_ctr",
+        "pv",
+        "unit_sold_cnt"
+      ],
+      "minimumMetrics": 4,
+      "metricGroups": [
+        {
+          "key": "basic",
+          "label": "基础数据"
+        },
+        {
+          "key": "video",
+          "label": "视频数据"
+        },
+        {
+          "key": "card",
+          "label": "商品卡数据"
+        }
+      ],
+      "picker": {
+        "title": "商品数据列显示设置",
+        "subtitle": "自定义显示列",
+        "all": "全选",
+        "none": "取消全选",
+        "countPrefix": "已选 ",
+        "countSuffix": " 项",
+        "minimum": 4,
+        "close": "取消"
+      },
+      "exposureFields": [
+        {
+          "label": "总曝光次数",
+          "valueKey": "exposureCount",
+          "operatorKey": "exposureCountOperator",
+          "unit": "次",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 209
+          },
+          "key": "exposureCount",
+          "type": "number"
+        },
+        {
+          "label": "浏览次数",
+          "valueKey": "viewCount",
+          "operatorKey": "viewCountOperator",
+          "unit": "次",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 214
+          },
+          "key": "viewCount",
+          "type": "number"
+        },
+        {
+          "label": "销量",
+          "valueKey": "salesCount",
+          "operatorKey": "salesCountOperator",
+          "unit": "件",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 219
+          },
+          "key": "salesCount",
+          "type": "number"
+        },
+        {
+          "label": "卡片曝光",
+          "valueKey": "cardExposureCount",
+          "operatorKey": "cardExposureCountOperator",
+          "unit": "次",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 228
+          },
+          "key": "cardExposureCount",
+          "type": "number"
+        },
+        {
+          "label": "卡片浏览",
+          "valueKey": "cardViewCount",
+          "operatorKey": "cardViewCountOperator",
+          "unit": "次",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 233
+          },
+          "key": "cardViewCount",
+          "type": "number"
+        },
+        {
+          "label": "卡片去重浏览",
+          "valueKey": "cardUniqueViewCount",
+          "operatorKey": "cardUniqueViewCountOperator",
+          "unit": "次",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 238
+          },
+          "key": "cardUniqueViewCount",
+          "type": "number"
+        },
+        {
+          "label": "卡片客户数",
+          "valueKey": "cardCustomerCount",
+          "operatorKey": "cardCustomerCountOperator",
+          "unit": "人",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 243
+          },
+          "key": "cardCustomerCount",
+          "type": "number"
+        },
+        {
+          "label": "卡片点击率",
+          "valueKey": "cardClickRate",
+          "operatorKey": "cardClickRateOperator",
+          "unit": "%",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 248
+          },
+          "key": "cardClickRate",
+          "type": "number"
+        },
+        {
+          "label": "卡片转化率",
+          "valueKey": "cardConversionRate",
+          "operatorKey": "cardConversionRateOperator",
+          "unit": "%",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 253
+          },
+          "key": "cardConversionRate",
+          "type": "number"
+        },
+        {
+          "label": "卡片GMV",
+          "valueKey": "cardGMV",
+          "operatorKey": "cardGMVOperator",
+          "unit": "元",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 258
+          },
+          "key": "cardGMV",
+          "type": "number"
+        },
+        {
+          "label": "卡片成交件数",
+          "valueKey": "cardSalesCount",
+          "operatorKey": "cardSalesCountOperator",
+          "unit": "件",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 263
+          },
+          "key": "cardSalesCount",
+          "type": "number"
+        },
+        {
+          "label": "视频曝光",
+          "valueKey": "videoExposureCount",
+          "operatorKey": "videoExposureCountOperator",
+          "unit": "次",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 272
+          },
+          "key": "videoExposureCount",
+          "type": "number"
+        },
+        {
+          "label": "视频浏览",
+          "valueKey": "videoViewCount",
+          "operatorKey": "videoViewCountOperator",
+          "unit": "次",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 277
+          },
+          "key": "videoViewCount",
+          "type": "number"
+        },
+        {
+          "label": "视频去重浏览",
+          "valueKey": "videoUniqueViewCount",
+          "operatorKey": "videoUniqueViewCountOperator",
+          "unit": "次",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 282
+          },
+          "key": "videoUniqueViewCount",
+          "type": "number"
+        },
+        {
+          "label": "视频客户数",
+          "valueKey": "videoCustomerCount",
+          "operatorKey": "videoCustomerCountOperator",
+          "unit": "人",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 287
+          },
+          "key": "videoCustomerCount",
+          "type": "number"
+        },
+        {
+          "label": "视频订单数",
+          "valueKey": "videoOrderCount",
+          "operatorKey": "videoOrderCountOperator",
+          "unit": "单",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 292
+          },
+          "key": "videoOrderCount",
+          "type": "number"
+        },
+        {
+          "label": "视频点击率",
+          "valueKey": "videoClickRate",
+          "operatorKey": "videoClickRateOperator",
+          "unit": "%",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 297
+          },
+          "key": "videoClickRate",
+          "type": "number"
+        },
+        {
+          "label": "视频转化率",
+          "valueKey": "videoConversionRate",
+          "operatorKey": "videoConversionRateOperator",
+          "unit": "%",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 302
+          },
+          "key": "videoConversionRate",
+          "type": "number"
+        },
+        {
+          "label": "视频GMV",
+          "valueKey": "videoGMV",
+          "operatorKey": "videoGMVOperator",
+          "unit": "元",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 307
+          },
+          "key": "videoGMV",
+          "type": "number"
+        },
+        {
+          "label": "视频成交件数",
+          "valueKey": "videoSalesCount",
+          "operatorKey": "videoSalesCountOperator",
+          "unit": "件",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 312
+          },
+          "key": "videoSalesCount",
+          "type": "number"
+        }
+      ],
+      "exposureOperators": [
+        {
+          "label": "大于",
+          "value": "gt",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 37
+          }
+        },
+        {
+          "label": "小于",
+          "value": "lt",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 40
+          }
+        },
+        {
+          "label": "等于",
+          "value": "eq",
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 43
+          }
+        }
+      ],
+      "exposureDefaultOperator": "lt",
+      "exposureButtons": [
+        "应用筛选",
+        "重置",
+        "清除筛选"
+      ],
+      "infringementOptions": [
+        {
+          "value": "all",
+          "label": "全部",
+          "source": {
+            "file": "modules/c77c813fee299cfb031f.js",
+            "line": 29
+          }
+        },
+        {
+          "value": "infringed",
+          "label": "侵权",
+          "source": {
+            "file": "modules/c77c813fee299cfb031f.js",
+            "line": 30
+          }
+        },
+        {
+          "value": "safe",
+          "label": "安全",
+          "source": {
+            "file": "modules/c77c813fee299cfb031f.js",
+            "line": 31
+          }
+        }
+      ],
+      "infringementProportions": [
+        {
+          "value": 0,
+          "label": "不限"
+        },
+        {
+          "value": 40,
+          "label": "40%"
+        },
+        {
+          "value": 50,
+          "label": "50%"
+        },
+        {
+          "value": 60,
+          "label": "60%"
+        },
+        {
+          "value": 70,
+          "label": "70%"
+        },
+        {
+          "value": 80,
+          "label": "80%"
+        },
+        {
+          "value": 90,
+          "label": "90%"
+        }
+      ],
+      "infringementLabel": [
+        "侵权状态筛选",
+        "比例≥"
+      ],
+      "dialogs": [
+        "选择标题优化方式",
+        "商品数据列显示设置",
+        "清理无流量商品",
+        "批量下架确认",
+        "批量删除确认",
+        "确认下架",
+        "确认删除"
+      ],
+      "trafficCleanFields": [
+        {
+          "key": "days",
+          "label": "上架超过",
+          "type": "number",
+          "source": {
+            "file": "modules/16e2feb26a2bad9f7b15.js",
+            "line": 2624
+          },
+          "default": 7,
+          "min": 1
+        },
+        {
+          "key": "updateDays",
+          "label": "修改超过",
+          "type": "number",
+          "source": {
+            "file": "modules/16e2feb26a2bad9f7b15.js",
+            "line": 2645
+          },
+          "default": 7,
+          "min": 1
+        },
+        {
+          "key": "impressionMax",
+          "label": "总曝光(小于等于)",
+          "type": "number",
+          "source": {
+            "file": "modules/16e2feb26a2bad9f7b15.js",
+            "line": 2667
+          },
+          "default": 0,
+          "min": 0
+        },
+        {
+          "key": "daysRange",
+          "label": "统计天数：",
+          "type": "select",
+          "source": {
+            "file": "modules/16e2feb26a2bad9f7b15.js",
+            "line": 2682
+          },
+          "options": [
+            {
+              "value": 7,
+              "label": "7天"
+            },
+            {
+              "value": 15,
+              "label": "15天"
+            },
+            {
+              "value": 30,
+              "label": "30天"
+            }
+          ],
+          "default": 7
+        }
+      ],
+      "emptySourceRequired": true,
+      "rowButtons": [
+        "下架商品",
+        "删除商品",
+        "优化激活",
+        "下载图片",
+        "存入素材库",
+        "AI换图",
+        "AI视频"
+      ],
+      "exposureGroups": [
+        {
+          "category": "basic",
+          "title": "基础指标",
+          "items": [
+            {
+              "label": "总曝光次数",
+              "valueKey": "exposureCount",
+              "operatorKey": "exposureCountOperator",
+              "unit": "次"
+            },
+            {
+              "label": "浏览次数",
+              "valueKey": "viewCount",
+              "operatorKey": "viewCountOperator",
+              "unit": "次"
+            },
+            {
+              "label": "销量",
+              "valueKey": "salesCount",
+              "operatorKey": "salesCountOperator",
+              "unit": "件"
+            }
+          ],
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 206
+          }
+        },
+        {
+          "category": "card",
+          "title": "商品卡",
+          "items": [
+            {
+              "label": "卡片曝光",
+              "valueKey": "cardExposureCount",
+              "operatorKey": "cardExposureCountOperator",
+              "unit": "次"
+            },
+            {
+              "label": "卡片浏览",
+              "valueKey": "cardViewCount",
+              "operatorKey": "cardViewCountOperator",
+              "unit": "次"
+            },
+            {
+              "label": "卡片去重浏览",
+              "valueKey": "cardUniqueViewCount",
+              "operatorKey": "cardUniqueViewCountOperator",
+              "unit": "次"
+            },
+            {
+              "label": "卡片客户数",
+              "valueKey": "cardCustomerCount",
+              "operatorKey": "cardCustomerCountOperator",
+              "unit": "人"
+            },
+            {
+              "label": "卡片点击率",
+              "valueKey": "cardClickRate",
+              "operatorKey": "cardClickRateOperator",
+              "unit": "%"
+            },
+            {
+              "label": "卡片转化率",
+              "valueKey": "cardConversionRate",
+              "operatorKey": "cardConversionRateOperator",
+              "unit": "%"
+            },
+            {
+              "label": "卡片GMV",
+              "valueKey": "cardGMV",
+              "operatorKey": "cardGMVOperator",
+              "unit": "元"
+            },
+            {
+              "label": "卡片成交件数",
+              "valueKey": "cardSalesCount",
+              "operatorKey": "cardSalesCountOperator",
+              "unit": "件"
+            }
+          ],
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 225
+          }
+        },
+        {
+          "category": "video",
+          "title": "视频指标",
+          "items": [
+            {
+              "label": "视频曝光",
+              "valueKey": "videoExposureCount",
+              "operatorKey": "videoExposureCountOperator",
+              "unit": "次"
+            },
+            {
+              "label": "视频浏览",
+              "valueKey": "videoViewCount",
+              "operatorKey": "videoViewCountOperator",
+              "unit": "次"
+            },
+            {
+              "label": "视频去重浏览",
+              "valueKey": "videoUniqueViewCount",
+              "operatorKey": "videoUniqueViewCountOperator",
+              "unit": "次"
+            },
+            {
+              "label": "视频客户数",
+              "valueKey": "videoCustomerCount",
+              "operatorKey": "videoCustomerCountOperator",
+              "unit": "人"
+            },
+            {
+              "label": "视频订单数",
+              "valueKey": "videoOrderCount",
+              "operatorKey": "videoOrderCountOperator",
+              "unit": "单"
+            },
+            {
+              "label": "视频点击率",
+              "valueKey": "videoClickRate",
+              "operatorKey": "videoClickRateOperator",
+              "unit": "%"
+            },
+            {
+              "label": "视频转化率",
+              "valueKey": "videoConversionRate",
+              "operatorKey": "videoConversionRateOperator",
+              "unit": "%"
+            },
+            {
+              "label": "视频GMV",
+              "valueKey": "videoGMV",
+              "operatorKey": "videoGMVOperator",
+              "unit": "元"
+            },
+            {
+              "label": "视频成交件数",
+              "valueKey": "videoSalesCount",
+              "operatorKey": "videoSalesCountOperator",
+              "unit": "件"
+            }
+          ],
+          "source": {
+            "file": "modules/5fab57c86d2bac884153.js",
+            "line": 269
+          }
+        }
+      ]
+    },
+    "opportunities": {
+      "id": "opportunities",
+      "title": "商品机会",
+      "fields": [],
+      "buttons": [
+        "提报功能说明",
+        "提报记录",
+        "不重复提报",
+        "结束提报",
+        "停止采集",
+        "采集国内货源 (1688)",
+        "采集亚马逊货源 (Amazon)",
+        "导出商机"
+      ],
+      "columns": [
+        "商品信息",
+        "搜索次数",
+        "在售商品",
+        "指标数据",
+        "已采集平台",
+        "采集同款"
+      ],
+      "empty": null,
+      "integration": "pending",
+      "sources": [
+        "modules/d41d6e4f009eeaedc7ff.js",
+        "modules/5e30d95c411f1cc8af7c.js"
+      ],
+      "recordsColumns": [
+        "序号",
+        "提报时间"
+      ],
+      "recordsEmpty": "当前店铺暂无提报记录"
+    },
+    "collections": {
+      "id": "collections",
+      "title": "采集管理",
+      "fields": [
+        {
+          "key": "keyword",
+          "label": "搜索商品名称/ID/店铺",
+          "type": "text",
+          "default": "",
+          "source": {
+            "file": "modules/1de94ea6c97813bb3490.js",
+            "line": 559
+          }
+        }
+      ],
+      "buttons": [
+        "搜索",
+        "刷新",
+        "同步选中到妙手",
+        "同步全部到妙手",
+        "批量删除",
+        "导出数据"
+      ],
+      "columns": [
+        "商品信息",
+        "货源价",
+        "店铺",
+        "货源销量",
+        "来源商机",
+        "采集状态",
+        "妙手同步",
+        "采集时间",
+        "操作"
+      ],
+      "empty": null,
+      "integration": "pending",
+      "sources": [
+        "modules/1de94ea6c97813bb3490.js"
+      ],
+      "rowButtons": [
+        "同步妙手",
+        "删除"
+      ],
+      "tabs": [
+        {
+          "value": "1688",
+          "label": "国内货源",
+          "source": {
+            "file": "modules/1de94ea6c97813bb3490.js",
+            "line": 525
+          }
+        },
+        {
+          "value": "amazon",
+          "label": "亚马逊货源",
+          "source": {
+            "file": "modules/1de94ea6c97813bb3490.js",
+            "line": 525
+          }
+        }
+      ],
+      "statistics": [
+        "总计",
+        "成功",
+        "失败",
+        "已同步"
+      ],
+      "statusOptions": [
+        {
+          "text": "待采集",
+          "color": "gray",
+          "source": {
+            "file": "modules/1de94ea6c97813bb3490.js",
+            "line": 157
+          }
+        },
+        {
+          "text": "采集中",
+          "color": "blue",
+          "source": {
+            "file": "modules/1de94ea6c97813bb3490.js",
+            "line": 161
+          }
+        },
+        {
+          "text": "成功",
+          "color": "green",
+          "source": {
+            "file": "modules/1de94ea6c97813bb3490.js",
+            "line": 165
+          }
+        },
+        {
+          "text": "失败",
+          "color": "red",
+          "source": {
+            "file": "modules/1de94ea6c97813bb3490.js",
+            "line": 169
+          }
+        }
+      ],
+      "syncOptions": [
+        "已同步",
+        "未同步"
+      ],
+      "pagination": {
+        "defaultPage": 1,
+        "defaultPageSize": 20
+      }
+    },
+    "studio": {
+      "id": "studio",
+      "title": "AI智能体",
+      "fields": [
+        {
+          "key": "feature",
+          "label": "创作功能",
+          "type": "select",
+          "default": "free",
+          "options": [
+            {
+              "value": "free",
+              "label": "自由创作",
+              "source": {
+                "file": "modules/bf8c7de294fcebccdfa1.js",
+                "line": 53
+              }
+            },
+            {
+              "value": "product-set",
+              "label": "AI商品套图",
+              "source": {
+                "file": "project/common/imageStudioForm__chance__BCKnP.js",
+                "line": 11
+              }
+            },
+            {
+              "value": "a-plus",
+              "label": "A+详情页",
+              "source": {
+                "file": "project/common/imageStudioForm__chance__BCKnP.js",
+                "line": 25
+              }
+            },
+            {
+              "value": "style-copy",
+              "label": "爆款图复制",
+              "source": {
+                "file": "project/common/imageStudioForm__chance__BCKnP.js",
+                "line": 39
+              }
+            },
+            {
+              "value": "six-grid",
+              "label": "AI商品六宫格",
+              "source": {
+                "file": "project/common/imageStudioForm__chance__BCKnP.js",
+                "line": 53
+              }
+            },
+            {
+              "value": "retouch",
+              "label": "AI商品精修",
+              "source": {
+                "file": "project/common/imageStudioForm__chance__BCKnP.js",
+                "line": 67
+              }
+            },
+            {
+              "value": "multi-angle",
+              "label": "多角度写真",
+              "source": {
+                "file": "project/common/imageStudioForm__chance__BCKnP.js",
+                "line": 81
+              }
+            },
+            {
+              "value": "ad-creative",
+              "label": "广告素材",
+              "source": {
+                "file": "project/common/imageStudioForm__chance__BCKnP.js",
+                "line": 95
+              }
+            },
+            {
+              "value": "social-post",
+              "label": "社交配图",
+              "source": {
+                "file": "project/common/imageStudioForm__chance__BCKnP.js",
+                "line": 109
+              }
+            },
+            {
+              "value": "batch-set",
+              "label": "批量套图",
+              "source": {
+                "file": "project/common/imageStudioForm__chance__BCKnP.js",
+                "line": 123
+              }
+            }
+          ],
+          "source": {
+            "file": "modules/bf8c7de294fcebccdfa1.js",
+            "line": 2479
+          }
+        },
+        {
+          "key": "model",
+          "label": "模型",
+          "type": "select",
+          "placeholder": "搜索并选择模型",
+          "dynamicOptions": true,
+          "options": [],
+          "source": {
+            "file": "modules/bf8c7de294fcebccdfa1.js",
+            "line": 2291
+          }
+        },
+        {
+          "key": "prompt",
+          "label": "提示词",
+          "type": "textarea",
+          "placeholder": "描述你希望图片呈现的内容…\n例如：产品置于干净桌面，柔和光线，主体居中，突出细节与质感。",
+          "source": {
+            "file": "modules/bf8c7de294fcebccdfa1.js",
+            "line": 2242
+          }
+        }
+      ],
+      "buttons": [
+        "选择商品图片",
+        "生成提示词",
+        "刷新",
+        "提交任务",
+        "重试",
+        "重新加载",
+        "清除筛选",
+        "加载更多任务"
+      ],
+      "columns": [],
+      "empty": null,
+      "integration": "pending",
+      "sources": [
+        "modules/bf8c7de294fcebccdfa1.js",
+        "project/common/imageStudioForm__chance__BCKnP.js"
+      ],
+      "tabs": [
+        {
+          "value": "image",
+          "label": "图片创作",
+          "source": {
+            "file": "modules/bf8c7de294fcebccdfa1.js",
+            "line": 630
+          }
+        },
+        {
+          "value": "video",
+          "label": "视频创作",
+          "source": {
+            "file": "modules/bf8c7de294fcebccdfa1.js",
+            "line": 2421
+          }
+        }
+      ],
+      "generationModes": [
+        {
+          "value": "separate",
+          "label": "每张单独生成",
+          "source": {
+            "file": "modules/bf8c7de294fcebccdfa1.js",
+            "line": 2358
+          }
+        },
+        {
+          "value": "single",
+          "label": "生成 1 张",
+          "source": {
+            "file": "modules/bf8c7de294fcebccdfa1.js",
+            "line": 2361
+          }
+        }
+      ],
+      "bottom": [
+        "重新生成",
+        "下载",
+        "下载视频",
+        "重新生成这张"
+      ],
+      "autoReplaceLabel": "生成后自动替换",
+      "taskFilters": [
+        {
+          "value": "all",
+          "label": "全部",
+          "source": {
+            "file": "modules/bf8c7de294fcebccdfa1.js",
+            "line": 49
+          }
+        },
+        {
+          "value": "unreplaced",
+          "label": "未替换",
+          "source": {
+            "file": "modules/bf8c7de294fcebccdfa1.js",
+            "line": 49
+          }
+        },
+        {
+          "value": "replaced",
+          "label": "已替换",
+          "source": {
+            "file": "modules/bf8c7de294fcebccdfa1.js",
+            "line": 49
+          }
+        }
+      ],
+      "taskStates": {
+        "pending": "排队中",
+        "running": "生成中",
+        "success": "已完成",
+        "partial": "部分完成",
+        "fail": "生成失败",
+        "cancelled": "已取消",
+        "source": {
+          "file": "modules/bf8c7de294fcebccdfa1.js",
+          "line": 59
+        }
+      },
+      "studioFeatures": {
+        "product-set": {
+          "title": "AI商品套图",
+          "description": "上传商品图，一次生成整套电商图片",
+          "counts": [
+            3,
+            5,
+            7
+          ],
+          "defaultCount": 5,
+          "outputTitle": "商品套图",
+          "uploadTitle": "商品图片",
+          "uploadHint": "同一商品的正面、侧面或细节图",
+          "descriptionTitle": "商品卖点 & 要求",
+          "descriptionPlaceholder": "例如：无线头戴式耳机，橙色，轻盈舒适。\n突出柔软耳罩与可调节头梁，使用温暖的居家场景。请填写真实信息。",
+          "countTitle": "套图数量",
+          "showMarket": true,
+          "showLanguage": true
+        },
+        "a-plus": {
+          "title": "A+详情页",
+          "description": "分模块呈现商品卖点",
+          "counts": [
+            3,
+            5,
+            7
+          ],
+          "defaultCount": 5,
+          "outputTitle": "A+详情模块",
+          "uploadTitle": "商品参考图",
+          "uploadHint": "上传同一商品的整体、材质与使用细节",
+          "descriptionTitle": "商品信息 & 详情要求",
+          "descriptionPlaceholder": "填写商品名称、真实材质、已确认的功能和适用场景。\n例如：双层玻璃杯，透明杯身与木质杯盖，用于居家饮茶。重点展示杯身与杯盖细节。",
+          "countTitle": "详情模块数量",
+          "showMarket": true,
+          "showLanguage": false
+        },
+        "style-copy": {
+          "title": "爆款图复制",
+          "description": "参考爆款构图与光影，重建自己的商品画面",
+          "counts": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "defaultCount": 1,
+          "outputTitle": "商品风格图",
+          "uploadTitle": "你的商品",
+          "uploadHint": "这里只放自己的商品；外观、颜色和标识以此为准",
+          "descriptionTitle": "希望借鉴的设计",
+          "descriptionPlaceholder": "例如：保留我上传商品的外形与颜色，借鉴风格图的俯拍构图、暖色灯光与大面积留白。",
+          "countTitle": "方案数量",
+          "showMarket": false,
+          "showLanguage": false
+        },
+        "six-grid": {
+          "title": "AI商品六宫格",
+          "description": "一张图展示产品六个角度",
+          "counts": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "defaultCount": 1,
+          "outputTitle": "商品六宫格",
+          "uploadTitle": "商品图片",
+          "uploadHint": "同一商品，多角度参考可提升外观一致性",
+          "descriptionTitle": "额外要求",
+          "descriptionPlaceholder": "例如：浅蓝色背景，柔和光线，重点展示参考图可见的侧面与材质细节。",
+          "countTitle": "输出数量",
+          "showMarket": false,
+          "showLanguage": false
+        },
+        "retouch": {
+          "title": "AI商品精修",
+          "description": "清理瑕疵，保留真实质感",
+          "counts": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "defaultCount": 1,
+          "outputTitle": "商品精修图",
+          "uploadTitle": "待精修原图",
+          "uploadHint": "上传 1 张清晰原图，保留原商品结构、配色与标识",
+          "descriptionTitle": "具体精修要求",
+          "descriptionPlaceholder": "例如：清理表面灰尘与背景杂点，柔化过强反光，保留金属纹理、刻字和原有颜色。",
+          "countTitle": "精修方案数量",
+          "showMarket": false,
+          "showLanguage": false
+        },
+        "multi-angle": {
+          "title": "多角度写真",
+          "description": "商品或穿戴，多角度写真",
+          "counts": [
+            3,
+            5,
+            7,
+            9
+          ],
+          "defaultCount": 5,
+          "outputTitle": "多角度写真",
+          "uploadTitle": "商品参考图",
+          "uploadHint": "同一商品的整体、侧面与细节，参考越完整越有利于还原",
+          "descriptionTitle": "拍摄要求",
+          "descriptionPlaceholder": "例如：统一浅灰色背景，展示正面、参考图可见的侧面和材质特写。\n也可说明穿戴方式、人物姿态、光线或不希望变化的商品细节。",
+          "countTitle": "写真数量",
+          "showMarket": false,
+          "showLanguage": false
+        },
+        "ad-creative": {
+          "title": "广告素材",
+          "description": "多平台广告，自定义文案",
+          "counts": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "defaultCount": 1,
+          "outputTitle": "广告素材",
+          "uploadTitle": "商品参考图",
+          "uploadHint": "同一商品，清晰展示外形、配色与标识",
+          "descriptionTitle": "广告创意 & 要求",
+          "descriptionPlaceholder": "例如：为这款帆布包做通勤主题广告，画面简洁，突出真实材质和收纳细节。\n可补充受众、场景、风格与已确认的卖点；上图文案请填在上方。",
+          "countTitle": "广告方案数量",
+          "showMarket": true,
+          "showLanguage": true
+        },
+        "social-post": {
+          "title": "社交配图",
+          "description": "围绕主题，生成场景配图",
+          "counts": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "defaultCount": 1,
+          "outputTitle": "社交配图",
+          "uploadTitle": "商品参考图",
+          "uploadHint": "同一商品，可提供适合内容主题的使用与细节参考",
+          "descriptionTitle": "内容主题 & 要求",
+          "descriptionPlaceholder": "例如：以周末居家为主题，展示玻璃杯的日常使用场景，自然光、生活感。\n可补充受众、画面氛围与内容角度；上图文案请填在上方。",
+          "countTitle": "配图数量",
+          "showMarket": true,
+          "showLanguage": true
+        },
+        "batch-set": {
+          "title": "批量套图",
+          "description": "多款商品成套，统一风格",
+          "counts": [
+            3,
+            5,
+            7
+          ],
+          "defaultCount": 3,
+          "outputTitle": "批量商品套图",
+          "uploadTitle": "商品清单",
+          "uploadHint": "每张图代表一款不同商品，每款独立生成一套",
+          "descriptionTitle": "所有商品的统一要求",
+          "descriptionPlaceholder": "例如：全部使用浅米色背景、柔和自然光和克制道具。\n这里填写共用的风格要求；每款商品的材质与卖点请填在对应商品下。",
+          "countTitle": "每款套图数量",
+          "showMarket": true,
+          "showLanguage": true
+        }
+      },
+      "studioCountries": [
+        {
+          "value": "US",
+          "label": "美国"
+        },
+        {
+          "value": "GB",
+          "label": "英国"
+        },
+        {
+          "value": "DE",
+          "label": "德国"
+        },
+        {
+          "value": "FR",
+          "label": "法国"
+        },
+        {
+          "value": "ES",
+          "label": "西班牙"
+        },
+        {
+          "value": "IT",
+          "label": "意大利"
+        },
+        {
+          "value": "JP",
+          "label": "日本"
+        },
+        {
+          "value": "KR",
+          "label": "韩国"
+        },
+        {
+          "value": "SG",
+          "label": "新加坡"
+        },
+        {
+          "value": "MY",
+          "label": "马来西亚"
+        },
+        {
+          "value": "TH",
+          "label": "泰国"
+        },
+        {
+          "value": "VN",
+          "label": "越南"
+        },
+        {
+          "value": "PH",
+          "label": "菲律宾"
+        },
+        {
+          "value": "ID",
+          "label": "印度尼西亚"
+        },
+        {
+          "value": "MX",
+          "label": "墨西哥"
+        },
+        {
+          "value": "BR",
+          "label": "巴西"
+        },
+        {
+          "value": "CA",
+          "label": "加拿大"
+        },
+        {
+          "value": "AU",
+          "label": "澳大利亚"
+        },
+        {
+          "value": "CN",
+          "label": "中国"
+        }
+      ],
+      "studioLanguages": [
+        {
+          "value": "en",
+          "label": "英语"
+        },
+        {
+          "value": "zh-CN",
+          "label": "简体中文"
+        },
+        {
+          "value": "ja",
+          "label": "日语"
+        },
+        {
+          "value": "ko",
+          "label": "韩语"
+        },
+        {
+          "value": "de",
+          "label": "德语"
+        },
+        {
+          "value": "fr",
+          "label": "法语"
+        },
+        {
+          "value": "es",
+          "label": "西班牙语"
+        },
+        {
+          "value": "it",
+          "label": "意大利语"
+        },
+        {
+          "value": "pt",
+          "label": "葡萄牙语"
+        },
+        {
+          "value": "th",
+          "label": "泰语"
+        },
+        {
+          "value": "vi",
+          "label": "越南语"
+        },
+        {
+          "value": "id",
+          "label": "印尼语"
+        },
+        {
+          "value": "ms",
+          "label": "马来语"
+        },
+        {
+          "value": "fil",
+          "label": "菲律宾语"
+        }
+      ],
+      "studioDefaults": {
+        "country": "US",
+        "language": "en",
+        "aspectRatio": "1:1"
+      },
+      "parameterSource": "Model fields are returned dynamically by the original AI service; no static complete model parameter schema in this UI module."
+    },
+    "flashsales": {
+      "id": "flashsales",
+      "title": "秒杀管理",
+      "fields": [
+        {
+          "key": "timeType",
+          "label": "活动时间类型",
+          "type": "select",
+          "default": "hours",
+          "options": [
+            {
+              "value": "custom",
+              "label": "自定义时间",
+              "source": {
+                "file": "modules/a5515a6e7f731bed0e9e.js",
+                "line": 964
+              }
+            },
+            {
+              "value": "hours",
+              "label": "按小时顺延",
+              "source": {
+                "file": "modules/a5515a6e7f731bed0e9e.js",
+                "line": 964
+              }
+            }
+          ],
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 1977
+          }
+        },
+        {
+          "key": "timeRange",
+          "label": "起止时间",
+          "type": "datetime-range",
+          "visibleWhen": {
+            "timeType": "custom"
+          },
+          "required": true,
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 1952
+          }
+        },
+        {
+          "key": "hours",
+          "label": "持续时长(小时)",
+          "type": "number",
+          "default": 1,
+          "min": 0.2,
+          "step": 0.1,
+          "visibleWhen": {
+            "timeType": "hours"
+          },
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2015
+          }
+        },
+        {
+          "key": "extensionCount",
+          "label": "顺延次数",
+          "type": "number",
+          "default": 5,
+          "min": 0,
+          "max": 48,
+          "visibleWhen": {
+            "timeType": "hours"
+          },
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 978
+          }
+        },
+        {
+          "key": "mode",
+          "label": "活动模式",
+          "type": "select",
+          "default": "discount",
+          "options": [
+            {
+              "value": "discount",
+              "label": "折扣模式 (% OFF)",
+              "source": {
+                "file": "modules/a5515a6e7f731bed0e9e.js",
+                "line": 2065
+              }
+            },
+            {
+              "value": "price_cut",
+              "label": "立减模式 (金额)",
+              "source": {
+                "file": "modules/a5515a6e7f731bed0e9e.js",
+                "line": 2068
+              }
+            }
+          ],
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 986
+          }
+        },
+        {
+          "key": "lowestSkuDiscount",
+          "label": "最低价 SKU 折扣",
+          "type": "number",
+          "default": 20,
+          "min": 1,
+          "max": 89,
+          "visibleWhen": {
+            "mode": "discount"
+          },
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2080
+          }
+        },
+        {
+          "key": "otherSkuDiscount",
+          "label": "其他 SKU 折扣",
+          "type": "number",
+          "default": 20,
+          "min": 1,
+          "max": 89,
+          "visibleWhen": {
+            "mode": "discount"
+          },
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2104
+          }
+        },
+        {
+          "key": "lowestSkuReduction",
+          "label": "最低价 SKU 立减",
+          "type": "number",
+          "default": 5,
+          "min": 0,
+          "step": 0.01,
+          "visibleWhen": {
+            "mode": "price_cut"
+          },
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2124
+          }
+        },
+        {
+          "key": "otherSkuReduction",
+          "label": "其他 SKU 立减",
+          "type": "number",
+          "default": 2,
+          "min": 0,
+          "step": 0.01,
+          "visibleWhen": {
+            "mode": "price_cut"
+          },
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2146
+          }
+        },
+        {
+          "key": "limitTotal",
+          "label": "总限购量",
+          "type": "number",
+          "min": 0,
+          "max": 999,
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2178
+          }
+        },
+        {
+          "key": "limitUser",
+          "label": "客户限购",
+          "type": "number",
+          "min": 0,
+          "max": 999,
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2188
+          }
+        }
+      ],
+      "buttons": [
+        "同步商品",
+        "查询",
+        "重置",
+        "批量设置 SKU",
+        "全部恢复",
+        "查看店铺活动"
+      ],
+      "columns": [
+        "商品信息",
+        "库存",
+        "原价",
+        "关联活动",
+        "操作"
+      ],
+      "empty": null,
+      "integration": "pending",
+      "sources": [
+        "modules/a5515a6e7f731bed0e9e.js",
+        "project/common/constant__chance__54el5.js"
+      ],
+      "promotionKind": "flashSale",
+      "filterFields": [
+        {
+          "key": "productIds",
+          "label": "商品 ID / SKU ID，多个用逗号分隔",
+          "type": "text",
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2222
+          }
+        },
+        {
+          "key": "keyword",
+          "label": "商品标题 / SKU 名称",
+          "type": "text",
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2235
+          }
+        },
+        {
+          "key": "categoryId",
+          "label": "选择类目",
+          "type": "category",
+          "dynamicOptions": true,
+          "options": [],
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2247
+          }
+        },
+        {
+          "key": "excludedPromotionDetailTypes",
+          "label": "排除活动",
+          "type": "select",
+          "multiple": true,
+          "options": [],
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2292
+          }
+        }
+      ],
+      "headings": [
+        "时间设置",
+        "价格模式",
+        "限购设置"
+      ],
+      "defaultGroupSize": 70,
+      "maxGroupSize": 2000
+    },
+    "discounts": {
+      "id": "discounts",
+      "title": "商品折扣",
+      "fields": [
+        {
+          "key": "timeRange",
+          "label": "起止时间",
+          "type": "datetime-range",
+          "required": true,
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 1952
+          }
+        },
+        {
+          "key": "lowestSkuDiscount",
+          "label": "最低价 SKU 折扣",
+          "type": "number",
+          "default": 20,
+          "min": 1,
+          "max": 89,
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2080
+          }
+        },
+        {
+          "key": "otherSkuDiscount",
+          "label": "其他 SKU 折扣",
+          "type": "number",
+          "default": 20,
+          "min": 1,
+          "max": 89,
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2104
+          }
+        },
+        {
+          "key": "limitTotal",
+          "label": "总限购量",
+          "type": "number",
+          "min": 0,
+          "max": 999,
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2178
+          }
+        },
+        {
+          "key": "limitUser",
+          "label": "客户限购",
+          "type": "number",
+          "min": 0,
+          "max": 999,
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2188
+          }
+        }
+      ],
+      "buttons": [
+        "同步商品",
+        "查询",
+        "重置",
+        "批量设置 SKU",
+        "全部恢复",
+        "查看店铺活动"
+      ],
+      "columns": [
+        "商品信息",
+        "库存",
+        "原价",
+        "关联活动",
+        "操作"
+      ],
+      "empty": null,
+      "integration": "pending",
+      "sources": [
+        "modules/a5515a6e7f731bed0e9e.js",
+        "project/common/constant__chance__54el5.js"
+      ],
+      "promotionKind": "productDiscount",
+      "filterFields": [
+        {
+          "key": "productIds",
+          "label": "商品 ID / SKU ID，多个用逗号分隔",
+          "type": "text",
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2222
+          }
+        },
+        {
+          "key": "keyword",
+          "label": "商品标题 / SKU 名称",
+          "type": "text",
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2235
+          }
+        },
+        {
+          "key": "categoryId",
+          "label": "选择类目",
+          "type": "category",
+          "dynamicOptions": true,
+          "options": [],
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2247
+          }
+        },
+        {
+          "key": "excludedPromotionDetailTypes",
+          "label": "排除活动",
+          "type": "select",
+          "multiple": true,
+          "options": [],
+          "source": {
+            "file": "modules/a5515a6e7f731bed0e9e.js",
+            "line": 2292
+          }
+        }
+      ],
+      "headings": [
+        "时间设置",
+        "折扣设置",
+        "限购设置"
+      ],
+      "defaultGroupSize": 1000,
+      "maxGroupSize": 2000
+    },
+    "violations": {
+      "id": "violations",
+      "title": "扣分违规",
+      "fields": [
+        {
+          "key": "country",
+          "label": "全部国家",
+          "type": "select",
+          "default": "",
+          "dynamicOptions": true,
+          "options": [
+            {
+              "value": "",
+              "label": "全部国家",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 858
+              }
+            }
+          ],
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 858
+          }
+        },
+        {
+          "key": "ignoreStatus",
+          "label": "忽略:全部",
+          "type": "select",
+          "default": "active",
+          "options": [
+            {
+              "value": "active",
+              "label": "未忽略",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 872
+              }
+            },
+            {
+              "value": "ignored",
+              "label": "已忽略",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 875
+              }
+            },
+            {
+              "value": "all",
+              "label": "忽略:全部",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 878
+              }
+            }
+          ],
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 878
+          }
+        },
+        {
+          "key": "shopStatus",
+          "label": "全部状态",
+          "type": "select",
+          "default": "all",
+          "options": [
+            {
+              "value": "all",
+              "label": "全部状态",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 889
+              }
+            },
+            {
+              "value": "normal",
+              "label": "正常",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 54
+              }
+            },
+            {
+              "value": "banned",
+              "label": "关店",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 58
+              }
+            }
+          ],
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 889
+          }
+        },
+        {
+          "key": "keyword",
+          "label": "搜索店铺名 / 地区",
+          "type": "text",
+          "default": "",
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 1147
+          }
+        },
+        {
+          "key": "minHealthScore",
+          "label": "健康分>",
+          "type": "number",
+          "min": 0,
+          "placeholder": "不限",
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 996
+          }
+        }
+      ],
+      "buttons": [
+        "同步当前店铺",
+        "刷新",
+        "筛选",
+        "全选"
+      ],
+      "columns": [],
+      "empty": "没有符合条件的店铺",
+      "integration": "pending",
+      "sources": [
+        "modules/00ff7d77c1a23660a657.js"
+      ],
+      "mode": "violations",
+      "statistics": [
+        "已绑定店铺",
+        "有违规店铺",
+        "关店",
+        "违规记录",
+        "待处理/可申诉"
+      ],
+      "healthScoreGroups": [
+        {
+          "key": "normal",
+          "label": "正常 ≥180",
+          "color": "#16a34a",
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 179
+          }
+        },
+        {
+          "key": "warning",
+          "label": "警告 80~180",
+          "color": "#f59e0b",
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 183
+          }
+        },
+        {
+          "key": "danger",
+          "label": "危险 1~80",
+          "color": "#ef4444",
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 187
+          }
+        },
+        {
+          "key": "zero",
+          "label": "0 分",
+          "color": "#991b1b",
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 191
+          }
+        },
+        {
+          "key": "unknown",
+          "label": "未同步",
+          "color": "#94a3b8",
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 195
+          }
+        }
+      ],
+      "disabledState": "店铺健康统计尚未开启",
+      "disabledAction": "开启店铺健康统计",
+      "detailEmpty": "该店铺暂无已同步违规记录",
+      "selectShopState": "选择一个店铺查看健康明细"
+    },
+    "reviews": {
+      "id": "reviews",
+      "title": "差评管理",
+      "fields": [
+        {
+          "key": "country",
+          "label": "全部国家",
+          "type": "select",
+          "default": "",
+          "dynamicOptions": true,
+          "options": [
+            {
+              "value": "",
+              "label": "全部国家",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 858
+              }
+            }
+          ],
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 858
+          }
+        },
+        {
+          "key": "ignoreStatus",
+          "label": "忽略:全部",
+          "type": "select",
+          "default": "active",
+          "options": [
+            {
+              "value": "active",
+              "label": "未忽略",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 872
+              }
+            },
+            {
+              "value": "ignored",
+              "label": "已忽略",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 875
+              }
+            },
+            {
+              "value": "all",
+              "label": "忽略:全部",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 878
+              }
+            }
+          ],
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 878
+          }
+        },
+        {
+          "key": "shopStatus",
+          "label": "全部状态",
+          "type": "select",
+          "default": "all",
+          "options": [
+            {
+              "value": "all",
+              "label": "全部状态",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 889
+              }
+            },
+            {
+              "value": "normal",
+              "label": "正常",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 54
+              }
+            },
+            {
+              "value": "banned",
+              "label": "关店",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 58
+              }
+            }
+          ],
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 889
+          }
+        },
+        {
+          "key": "keyword",
+          "label": "搜索店铺名 / 地区",
+          "type": "text",
+          "default": "",
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 1147
+          }
+        },
+        {
+          "key": "replyStatus",
+          "label": "回复:全部",
+          "type": "select",
+          "default": "all",
+          "options": [
+            {
+              "value": "all",
+              "label": "回复:全部",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 906
+              }
+            },
+            {
+              "value": "unreplied",
+              "label": "有未回复",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 909
+              }
+            },
+            {
+              "value": "replied",
+              "label": "已全回复",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 912
+              }
+            }
+          ],
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 906
+          }
+        },
+        {
+          "key": "sortBy",
+          "label": "差评数排序",
+          "type": "select",
+          "options": [
+            {
+              "value": "basic_negative_review_rate",
+              "label": "差评率",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 654
+              }
+            },
+            {
+              "value": "negative_review_rate",
+              "label": "商责差评率",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 654
+              }
+            },
+            {
+              "value": "negative_review_count",
+              "label": "差评数排序",
+              "source": {
+                "file": "modules/00ff7d77c1a23660a657.js",
+                "line": 929
+              }
+            }
+          ],
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 929
+          },
+          "default": "basic_negative_review_rate"
+        },
+        {
+          "key": "minNegativeReviewCount",
+          "label": "差评数>=",
+          "type": "number",
+          "min": 0,
+          "placeholder": "不限",
+          "source": {
+            "file": "modules/00ff7d77c1a23660a657.js",
+            "line": 933
+          }
+        }
+      ],
+      "buttons": [
+        "同步当前店铺",
+        "刷新",
+        "筛选",
+        "全选"
+      ],
+      "columns": [],
+      "empty": "没有符合条件的店铺",
+      "integration": "pending",
+      "sources": [
+        "modules/00ff7d77c1a23660a657.js"
+      ],
+      "mode": "negativeReviews",
+      "statistics": [
+        "已绑定店铺",
+        "差评率",
+        "近30天差评",
+        "有差评店铺",
+        "商品问题"
+      ],
+      "problemGroups": [
+        "服务问题",
+        "商品问题",
+        "其他问题"
+      ],
+      "disabledState": "店铺健康统计尚未开启",
+      "disabledAction": "开启店铺健康统计",
+      "detailEmpty": "该店铺近30天暂无1-2星差评",
+      "selectShopState": "选择一个店铺查看健康明细"
+    },
+    "hotsale": {
+      "id": "hotsale",
+      "title": "跨境热卖",
+      "fields": [],
+      "buttons": [],
+      "columns": [],
+      "empty": null,
+      "integration": "pending",
+      "sources": [
+        "modules/516eb2001654273d4817.js"
+      ],
+      "kind": "remote-iframe",
+      "iframe": {
+        "src": "https://aibuy.1688.com/landingpage/home/inventory/products.html?bizType=cbu&customerId=cbu",
+        "title": "货盘中心 - 跨境热卖",
+        "source": {
+          "file": "modules/516eb2001654273d4817.js",
+          "line": 14
+        }
+      }
+    },
+    "rankings": {
+      "id": "rankings",
+      "title": "销量榜单",
+      "fields": [],
+      "buttons": [],
+      "columns": [],
+      "empty": null,
+      "integration": "pending",
+      "sources": [
+        "modules/046f124d34e35e15495d.js"
+      ],
+      "kind": "remote-iframe",
+      "remotePath": "/embed/tiktok-selection?country=",
+      "requiresOriginalService": true,
+      "fallbackLabel": "点击跳转查看"
+    },
+    "exchange": {
+      "id": "exchange",
+      "title": "汇率计算",
+      "fields": [
+        {
+          "key": "sourceCurrency",
+          "label": "源货币",
+          "type": "select",
+          "dynamicOptions": true,
+          "options": [],
+          "source": {
+            "file": "modules/291f51eac1f49aec763a.js",
+            "line": 432
+          }
+        },
+        {
+          "key": "sourceAmount",
+          "label": "输入金额",
+          "type": "number",
+          "source": {
+            "file": "modules/291f51eac1f49aec763a.js",
+            "line": 443
+          }
+        },
+        {
+          "key": "targetCurrency",
+          "label": "目标货币",
+          "type": "select",
+          "dynamicOptions": true,
+          "options": [],
+          "source": {
+            "file": "modules/291f51eac1f49aec763a.js",
+            "line": 467
+          }
+        },
+        {
+          "key": "targetAmount",
+          "label": "输入金额",
+          "type": "number",
+          "source": {
+            "file": "modules/291f51eac1f49aec763a.js",
+            "line": 443
+          }
+        }
+      ],
+      "buttons": [
+        "交换货币"
+      ],
+      "columns": [],
+      "empty": null,
+      "integration": "pending",
+      "sources": [
+        "modules/10908fab5f968121f5c9.js",
+        "modules/291f51eac1f49aec763a.js",
+        "modules/003a8a1519c397d9dd5d.js"
+      ],
+      "tabs": [
+        {
+          "value": "chart",
+          "label": "图表模式",
+          "source": {
+            "file": "modules/10908fab5f968121f5c9.js",
+            "line": 46
+          }
+        },
+        {
+          "value": "calculator",
+          "label": "计算器模式",
+          "source": {
+            "file": "modules/10908fab5f968121f5c9.js",
+            "line": 61
+          }
+        }
+      ],
+      "defaultTab": "chart",
+      "chartTitle": "汇率走势",
+      "chartPeriods": [
+        {
+          "value": "week",
+          "label": "近一周",
+          "source": {
+            "file": "modules/291f51eac1f49aec763a.js",
+            "line": 515
+          }
+        },
+        {
+          "value": "month",
+          "label": "近一个月",
+          "source": {
+            "file": "modules/291f51eac1f49aec763a.js",
+            "line": 518
+          }
+        }
+      ],
+      "chartEmpty": "暂无历史数据",
+      "calculator": {
+        "heading": "计算历史",
+        "buttons": [
+          "⌫",
+          "清空",
+          "="
+        ]
+      }
+    },
+    "resources": {
+      "id": "resources",
+      "title": "跨境资源",
+      "fields": [],
+      "buttons": [],
+      "columns": [],
+      "empty": null,
+      "integration": "pending",
+      "sources": [
+        "modules/2f69c77d3a3a76bb527a.js"
+      ],
+      "kind": "resources",
+      "videoOptions": [
+        "商品展示",
+        "达人口播",
+        "场景演绎"
+      ],
+      "imageOptions": [],
+      "toolOptions": [
+        {
+          "name": "TK SOU",
+          "category": "跨境导航",
+          "description": "发现跨境工具与服务，一站连接卖家资源。",
+          "url": "https://www.tksou.com",
+          "source": {
+            "file": "modules/2f69c77d3a3a76bb527a.js",
+            "line": 89
+          }
+        }
+      ]
+    },
+    "settings": {
+      "id": "settings",
+      "title": "插件配置",
+      "fields": [
+        {
+          "key": "hotSales",
+          "label": "热销同款数量",
+          "type": "number",
+          "min": 1,
+          "max": 50,
+          "placeholder": "1-50",
+          "hint": "1688 / 亚马逊采集热销同款数量",
+          "default": 1,
+          "source": {
+            "file": "modules/a5a750935470a41ccd72.js",
+            "line": 22
+          }
+        },
+        {
+          "key": "pageSize",
+          "label": "商品管理每页数量",
+          "type": "number",
+          "min": 50,
+          "max": 100,
+          "step": 50,
+          "placeholder": "50或100",
+          "hint": "商品管理页每页加载数量（50 或 100）",
+          "default": 50,
+          "source": {
+            "file": "modules/a5a750935470a41ccd72.js",
+            "line": 30
+          }
+        },
+        {
+          "key": "productDataLoadMode",
+          "label": "数据加载线路",
+          "type": "select",
+          "default": "vip",
+          "options": [
+            {
+              "value": "basic",
+              "label": "基础版",
+              "source": {
+                "file": "modules/a5a750935470a41ccd72.js",
+                "line": 345
+              }
+            },
+            {
+              "value": "advanced",
+              "label": "升级版",
+              "source": {
+                "file": "modules/a5a750935470a41ccd72.js",
+                "line": 348
+              }
+            },
+            {
+              "value": "vip",
+              "label": "VIP线路",
+              "source": {
+                "file": "modules/a5a750935470a41ccd72.js",
+                "line": 351
+              }
+            }
+          ],
+          "requiresOriginalService": true,
+          "source": {
+            "file": "modules/a5a750935470a41ccd72.js",
+            "line": 327
+          }
+        },
+        {
+          "key": "submitVerifyMode",
+          "label": "提报验证方式",
+          "type": "select",
+          "default": "upgraded-auto",
+          "options": [
+            {
+              "value": "auto",
+              "label": "自动",
+              "source": {
+                "file": "modules/a5a750935470a41ccd72.js",
+                "line": 388
+              }
+            },
+            {
+              "value": "upgraded-auto",
+              "label": "VIP线路",
+              "source": {
+                "file": "modules/a5a750935470a41ccd72.js",
+                "line": 351
+              }
+            }
+          ],
+          "requiresOriginalService": true,
+          "source": {
+            "file": "modules/a5a750935470a41ccd72.js",
+            "line": 378
+          }
+        },
+        {
+          "key": "shopHealthEnabled",
+          "label": "店铺健康统计",
+          "type": "checkbox",
+          "default": false,
+          "requiresOriginalService": true,
+          "source": {
+            "file": "modules/a5a750935470a41ccd72.js",
+            "line": 431
+          }
+        }
+      ],
+      "buttons": [
+        "保存",
+        "重置",
+        "清除选中缓存"
+      ],
+      "columns": [],
+      "empty": null,
+      "integration": "pending",
+      "sources": [
+        "modules/a5a750935470a41ccd72.js",
+        "project/common/floatingControls__chance__da92B.js",
+        "project/common/constant__chance__54el5.js",
+        "modules/b52cc83ea02e2e314ffb.js"
+      ],
+      "headings": [
+        "基础配置",
+        "页面按钮控制",
+        "清除缓存"
+      ],
+      "controls": [
+        {
+          "key": "showTikTokSellerBtn",
+          "label": "主功能logo展示",
+          "default": true,
+          "source": {
+            "file": "project/common/floatingControls__chance__da92B.js",
+            "line": 10
+          }
+        },
+        {
+          "key": "showAutoSubmitToolBar",
+          "label": "自动整页提报工具条展示",
+          "default": true,
+          "source": {
+            "file": "project/common/floatingControls__chance__da92B.js",
+            "line": 13
+          }
+        },
+        {
+          "key": "showMiaoshouDrawerBtn",
+          "label": "妙手AI工具箱浮窗展示",
+          "default": true,
+          "source": {
+            "file": "project/common/floatingControls__chance__da92B.js",
+            "line": 16
+          }
+        },
+        {
+          "key": "showPluginWindowLite",
+          "label": "商品管理工具展示",
+          "default": true,
+          "source": {
+            "file": "project/common/floatingControls__chance__da92B.js",
+            "line": 19
+          }
+        },
+        {
+          "key": "showQualification",
+          "label": "商品合规优化",
+          "default": true,
+          "source": {
+            "file": "project/common/floatingControls__chance__da92B.js",
+            "line": 22
+          }
+        },
+        {
+          "key": "showFlashSaleEndTools",
+          "label": "秒杀批量管理工具条",
+          "default": true,
+          "source": {
+            "file": "project/common/floatingControls__chance__da92B.js",
+            "line": 25
+          }
+        },
+        {
+          "key": "showTikTokCreatorTools",
+          "label": "TikTok达人主页分析工具",
+          "default": true,
+          "source": {
+            "file": "project/common/floatingControls__chance__da92B.js",
+            "line": 28
+          }
+        },
+        {
+          "key": "showShoppableVideoTools",
+          "label": "带货视频下载工具条",
+          "default": true,
+          "source": {
+            "file": "project/common/floatingControls__chance__da92B.js",
+            "line": 31
+          }
+        },
+        {
+          "key": "showProductRankingTools",
+          "label": "热卖榜采集导出工具条",
+          "default": true,
+          "source": {
+            "file": "project/common/floatingControls__chance__da92B.js",
+            "line": 34
+          }
+        }
+      ],
+      "cacheOptions": [
+        {
+          "key": "productList",
+          "label": "商品列表缓存",
+          "source": {
+            "file": "modules/b52cc83ea02e2e314ffb.js",
+            "line": 18
+          }
+        },
+        {
+          "key": "flashSaleProducts",
+          "label": "折扣/秒杀商品列表缓存",
+          "source": {
+            "file": "modules/b52cc83ea02e2e314ffb.js",
+            "line": 21
+          }
+        },
+        {
+          "key": "metrics",
+          "label": "GMV/曝光统计缓存",
+          "source": {
+            "file": "modules/b52cc83ea02e2e314ffb.js",
+            "line": 24
+          }
+        },
+        {
+          "key": "currency",
+          "label": "汇率缓存",
+          "source": {
+            "file": "modules/b52cc83ea02e2e314ffb.js",
+            "line": 27
+          }
+        },
+        {
+          "key": "global",
+          "label": "全局配置缓存",
+          "source": {
+            "file": "modules/b52cc83ea02e2e314ffb.js",
+            "line": 30
+          }
+        },
+        {
+          "key": "product",
+          "label": "AI 标题结果缓存",
+          "source": {
+            "file": "modules/b52cc83ea02e2e314ffb.js",
+            "line": 33
+          }
+        },
+        {
+          "key": "submit",
+          "label": "提报记录缓存",
+          "source": {
+            "file": "modules/b52cc83ea02e2e314ffb.js",
+            "line": 36
+          }
+        }
+      ]
+    },
+    "updates": {
+      "id": "updates",
+      "title": "更新动态",
+      "fields": [],
+      "buttons": [],
+      "columns": [],
+      "empty": "暂无版本信息",
+      "integration": "pending",
+      "sources": [
+        "modules/d651eb65228b7a63ab50.js"
+      ],
+      "kind": "update-log",
+      "types": [],
+      "badges": [
+        "最新",
+        "当前"
+      ],
+      "loading": "加载中...",
+      "requiresOriginalService": true
+    }
+  },
+  "provenancePolicy": "Business labels and options were verified against the recovered TK极光 v3.2.2 module. This is a partial static schema, not evidence of fully restored or live-validated application behavior. No business sample data.",
+  "sourceReferences": [
+    {
+      "value": "商品管理",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1195
+    },
+    {
+      "value": "核心功能",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1192
+    },
+    {
+      "value": "商品机会",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1197
+    },
+    {
+      "value": "核心功能",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1192
+    },
+    {
+      "value": "采集管理",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1199
+    },
+    {
+      "value": "核心功能",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1192
+    },
+    {
+      "value": "AI智能体",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1201
+    },
+    {
+      "value": "核心功能",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1192
+    },
+    {
+      "value": "秒杀管理",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1204
+    },
+    {
+      "value": "核心功能",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1192
+    },
+    {
+      "value": "商品折扣",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1206
+    },
+    {
+      "value": "核心功能",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1192
+    },
+    {
+      "value": "扣分违规",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1215
+    },
+    {
+      "value": "店铺管理",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1212
+    },
+    {
+      "value": "差评管理",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1217
+    },
+    {
+      "value": "店铺管理",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1212
+    },
+    {
+      "value": "跨境热卖",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1225
+    },
+    {
+      "value": "货盘中心",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1222
+    },
+    {
+      "value": "销量榜单",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1227
+    },
+    {
+      "value": "货盘中心",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1222
+    },
+    {
+      "value": "汇率计算",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1235
+    },
+    {
+      "value": "工具资源",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1232
+    },
+    {
+      "value": "跨境资源",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1237
+    },
+    {
+      "value": "工具资源",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1232
+    },
+    {
+      "value": "插件配置",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1245
+    },
+    {
+      "value": "配置信息",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1242
+    },
+    {
+      "value": "更新动态",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1247
+    },
+    {
+      "value": "配置信息",
+      "file": "project/components/ProductOpportunityModal__chance__5yFRY.js",
+      "line": 1242
+    },
+    {
+      "value": "请输入商品名称 / 商品 ID",
+      "file": "modules/5a7db32b9c128403ec49.js",
+      "line": 110
+    },
+    {
+      "value": "选择类目",
+      "file": "modules/5a7db32b9c128403ec49.js",
+      "line": 116
+    },
+    {
+      "value": "上架超过",
+      "file": "modules/5a7db32b9c128403ec49.js",
+      "line": 136
+    },
+    {
+      "value": "修改超过",
+      "file": "modules/5a7db32b9c128403ec49.js",
+      "line": 145
+    },
+    {
+      "value": "近7天",
+      "file": "modules/5a7db32b9c128403ec49.js",
+      "line": 166
+    },
+    {
+      "value": "近15天",
+      "file": "modules/5a7db32b9c128403ec49.js",
+      "line": 169
+    },
+    {
+      "value": "近30天",
+      "file": "modules/5a7db32b9c128403ec49.js",
+      "line": 172
+    },
+    {
+      "value": "曝光数据时间：",
+      "file": "modules/5a7db32b9c128403ec49.js",
+      "line": 153
+    },
+    {
+      "value": "筛选重复商品",
+      "file": "modules/5a7db32b9c128403ec49.js",
+      "line": 186
+    },
+    {
+      "value": "筛选商品",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2198
+    },
+    {
+      "value": "曝光筛选",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2213
+    },
+    {
+      "value": "AI带货视频",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2225
+    },
+    {
+      "value": "AI图片优化",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2233
+    },
+    {
+      "value": "侵权检测",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 1456
+    },
+    {
+      "value": "清理无流量",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2259
+    },
+    {
+      "value": "秒杀引流",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2269
+    },
+    {
+      "value": "批量优化激活",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 1662
+    },
+    {
+      "value": "数据导出",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2286
+    },
+    {
+      "value": "列",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2295
+    },
+    {
+      "value": "搜索",
+      "file": "modules/5a7db32b9c128403ec49.js",
+      "line": 224
+    },
+    {
+      "value": "重置",
+      "file": "modules/5a7db32b9c128403ec49.js",
+      "line": 240
+    },
+    {
+      "value": "商品信息",
+      "file": "modules/5e30d95c411f1cc8af7c.js",
+      "line": 92
+    },
+    {
+      "value": "价格/促销价",
+      "file": "modules/5e30d95c411f1cc8af7c.js",
+      "line": 301
+    },
+    {
+      "value": "库存",
+      "file": "modules/5e30d95c411f1cc8af7c.js",
+      "line": 336
+    },
+    {
+      "value": "操作",
+      "file": "modules/5e30d95c411f1cc8af7c.js",
+      "line": 346
+    },
+    {
+      "value": "下载图片",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2393
+    },
+    {
+      "value": "存入素材库",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2400
+    },
+    {
+      "value": "批量删除",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2523
+    },
+    {
+      "value": "批量下架",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2529
+    },
+    {
+      "value": "应用筛选",
+      "file": "modules/5fab57c86d2bac884153.js",
+      "line": 175
+    },
+    {
+      "value": "重置",
+      "file": "modules/5fab57c86d2bac884153.js",
+      "line": 191
+    },
+    {
+      "value": "清除筛选",
+      "file": "modules/5fab57c86d2bac884153.js",
+      "line": 149
+    },
+    {
+      "value": "全部",
+      "file": "modules/c77c813fee299cfb031f.js",
+      "line": 29
+    },
+    {
+      "value": "侵权",
+      "file": "modules/c77c813fee299cfb031f.js",
+      "line": 30
+    },
+    {
+      "value": "安全",
+      "file": "modules/c77c813fee299cfb031f.js",
+      "line": 31
+    },
+    {
+      "value": "侵权状态筛选",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2345
+    },
+    {
+      "value": "比例≥",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2376
+    },
+    {
+      "value": "选择标题优化方式",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 953
+    },
+    {
+      "value": "商品数据列显示设置",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2554
+    },
+    {
+      "value": "清理无流量商品",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2573
+    },
+    {
+      "value": "批量下架确认",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 782
+    },
+    {
+      "value": "批量删除确认",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2439
+    },
+    {
+      "value": "确认下架",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 852
+    },
+    {
+      "value": "确认删除",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 898
+    },
+    {
+      "value": "上架超过",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2624
+    },
+    {
+      "value": "修改超过",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2645
+    },
+    {
+      "value": "总曝光(小于等于)",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2667
+    },
+    {
+      "value": "统计天数：",
+      "file": "modules/16e2feb26a2bad9f7b15.js",
+      "line": 2682
+    },
+    {
+      "value": "提报功能说明",
+      "file": "modules/d41d6e4f009eeaedc7ff.js",
+      "line": 759
+    },
+    {
+      "value": "提报记录",
+      "file": "modules/d41d6e4f009eeaedc7ff.js",
+      "line": 771
+    },
+    {
+      "value": "不重复提报",
+      "file": "modules/d41d6e4f009eeaedc7ff.js",
+      "line": 806
+    },
+    {
+      "value": "结束提报",
+      "file": "modules/d41d6e4f009eeaedc7ff.js",
+      "line": 814
+    },
+    {
+      "value": "停止采集",
+      "file": "modules/d41d6e4f009eeaedc7ff.js",
+      "line": 830
+    },
+    {
+      "value": "采集国内货源 (1688)",
+      "file": "modules/d41d6e4f009eeaedc7ff.js",
+      "line": 835
+    },
+    {
+      "value": "采集亚马逊货源 (Amazon)",
+      "file": "modules/d41d6e4f009eeaedc7ff.js",
+      "line": 838
+    },
+    {
+      "value": "导出商机",
+      "file": "modules/d41d6e4f009eeaedc7ff.js",
+      "line": 860
+    },
+    {
+      "value": "商品信息",
+      "file": "modules/5e30d95c411f1cc8af7c.js",
+      "line": 92
+    },
+    {
+      "value": "搜索次数",
+      "file": "modules/5e30d95c411f1cc8af7c.js",
+      "line": 132
+    },
+    {
+      "value": "在售商品",
+      "file": "modules/5e30d95c411f1cc8af7c.js",
+      "line": 138
+    },
+    {
+      "value": "指标数据",
+      "file": "modules/5e30d95c411f1cc8af7c.js",
+      "line": 144
+    },
+    {
+      "value": "已采集平台",
+      "file": "modules/5e30d95c411f1cc8af7c.js",
+      "line": 155
+    },
+    {
+      "value": "采集同款",
+      "file": "modules/5e30d95c411f1cc8af7c.js",
+      "line": 177
+    },
+    {
+      "value": "序号",
+      "file": "modules/d41d6e4f009eeaedc7ff.js",
+      "line": 650
+    },
+    {
+      "value": "提报时间",
+      "file": "modules/d41d6e4f009eeaedc7ff.js",
+      "line": 654
+    },
+    {
+      "value": "搜索商品名称/ID/店铺",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 559
+    },
+    {
+      "value": "搜索",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 576
+    },
+    {
+      "value": "刷新",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 582
+    },
+    {
+      "value": "同步选中到妙手",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 680
+    },
+    {
+      "value": "同步全部到妙手",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 680
+    },
+    {
+      "value": "批量删除",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 688
+    },
+    {
+      "value": "导出数据",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 694
+    },
+    {
+      "value": "商品信息",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 77
+    },
+    {
+      "value": "货源价",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 117
+    },
+    {
+      "value": "店铺",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 132
+    },
+    {
+      "value": "货源销量",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 137
+    },
+    {
+      "value": "来源商机",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 142
+    },
+    {
+      "value": "采集状态",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 151
+    },
+    {
+      "value": "妙手同步",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 181
+    },
+    {
+      "value": "采集时间",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 189
+    },
+    {
+      "value": "操作",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 194
+    },
+    {
+      "value": "同步妙手",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 208
+    },
+    {
+      "value": "删除",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 216
+    },
+    {
+      "value": "国内货源",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 525
+    },
+    {
+      "value": "亚马逊货源",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 525
+    },
+    {
+      "value": "总计",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 605
+    },
+    {
+      "value": "成功",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 166
+    },
+    {
+      "value": "失败",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 170
+    },
+    {
+      "value": "已同步",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 186
+    },
+    {
+      "value": "已同步",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 186
+    },
+    {
+      "value": "未同步",
+      "file": "modules/1de94ea6c97813bb3490.js",
+      "line": 186
+    },
+    {
+      "value": "自由创作",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 53
+    },
+    {
+      "value": "AI商品套图",
+      "file": "project/common/imageStudioForm__chance__BCKnP.js",
+      "line": 11
+    },
+    {
+      "value": "A+详情页",
+      "file": "project/common/imageStudioForm__chance__BCKnP.js",
+      "line": 25
+    },
+    {
+      "value": "爆款图复制",
+      "file": "project/common/imageStudioForm__chance__BCKnP.js",
+      "line": 39
+    },
+    {
+      "value": "AI商品六宫格",
+      "file": "project/common/imageStudioForm__chance__BCKnP.js",
+      "line": 53
+    },
+    {
+      "value": "AI商品精修",
+      "file": "project/common/imageStudioForm__chance__BCKnP.js",
+      "line": 67
+    },
+    {
+      "value": "多角度写真",
+      "file": "project/common/imageStudioForm__chance__BCKnP.js",
+      "line": 81
+    },
+    {
+      "value": "广告素材",
+      "file": "project/common/imageStudioForm__chance__BCKnP.js",
+      "line": 95
+    },
+    {
+      "value": "社交配图",
+      "file": "project/common/imageStudioForm__chance__BCKnP.js",
+      "line": 109
+    },
+    {
+      "value": "批量套图",
+      "file": "project/common/imageStudioForm__chance__BCKnP.js",
+      "line": 123
+    },
+    {
+      "value": "创作功能",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2479
+    },
+    {
+      "value": "模型",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2291
+    },
+    {
+      "value": "提示词",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2242
+    },
+    {
+      "value": "图片创作",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 630
+    },
+    {
+      "value": "视频创作",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2421
+    },
+    {
+      "value": "每张单独生成",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2358
+    },
+    {
+      "value": "生成 1 张",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2361
+    },
+    {
+      "value": "选择商品图片",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2218
+    },
+    {
+      "value": "生成提示词",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2277
+    },
+    {
+      "value": "刷新",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2555
+    },
+    {
+      "value": "提交任务",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2375
+    },
+    {
+      "value": "重试",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 312
+    },
+    {
+      "value": "重新加载",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2471
+    },
+    {
+      "value": "清除筛选",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2641
+    },
+    {
+      "value": "加载更多任务",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2648
+    },
+    {
+      "value": "重新生成",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 505
+    },
+    {
+      "value": "下载",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 497
+    },
+    {
+      "value": "下载视频",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 2858
+    },
+    {
+      "value": "重新生成这张",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 811
+    },
+    {
+      "value": "全部",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 49
+    },
+    {
+      "value": "未替换",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 49
+    },
+    {
+      "value": "已替换",
+      "file": "modules/bf8c7de294fcebccdfa1.js",
+      "line": 49
+    },
+    {
+      "value": "自定义时间",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 964
+    },
+    {
+      "value": "按小时顺延",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 964
+    },
+    {
+      "value": "活动时间类型",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1977
+    },
+    {
+      "value": "起止时间",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1952
+    },
+    {
+      "value": "持续时长(小时)",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2015
+    },
+    {
+      "value": "顺延次数",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 978
+    },
+    {
+      "value": "折扣模式 (% OFF)",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2065
+    },
+    {
+      "value": "立减模式 (金额)",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2068
+    },
+    {
+      "value": "活动模式",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 986
+    },
+    {
+      "value": "最低价 SKU 折扣",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2080
+    },
+    {
+      "value": "其他 SKU 折扣",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2104
+    },
+    {
+      "value": "最低价 SKU 立减",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2124
+    },
+    {
+      "value": "其他 SKU 立减",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2146
+    },
+    {
+      "value": "总限购量",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2178
+    },
+    {
+      "value": "客户限购",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2188
+    },
+    {
+      "value": "商品 ID / SKU ID，多个用逗号分隔",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2222
+    },
+    {
+      "value": "商品标题 / SKU 名称",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2235
+    },
+    {
+      "value": "选择类目",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2247
+    },
+    {
+      "value": "排除活动",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2292
+    },
+    {
+      "value": "同步商品",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2384
+    },
+    {
+      "value": "查询",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2320
+    },
+    {
+      "value": "重置",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2313
+    },
+    {
+      "value": "批量设置 SKU",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2350
+    },
+    {
+      "value": "全部恢复",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2375
+    },
+    {
+      "value": "查看店铺活动",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1181
+    },
+    {
+      "value": "商品信息",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1612
+    },
+    {
+      "value": "库存",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1644
+    },
+    {
+      "value": "原价",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1648
+    },
+    {
+      "value": "关联活动",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1657
+    },
+    {
+      "value": "操作",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1716
+    },
+    {
+      "value": "时间设置",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1949
+    },
+    {
+      "value": "价格模式",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2054
+    },
+    {
+      "value": "限购设置",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2169
+    },
+    {
+      "value": "商品 ID / SKU ID，多个用逗号分隔",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2222
+    },
+    {
+      "value": "商品标题 / SKU 名称",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2235
+    },
+    {
+      "value": "选择类目",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2247
+    },
+    {
+      "value": "排除活动",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2292
+    },
+    {
+      "value": "同步商品",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2384
+    },
+    {
+      "value": "查询",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2320
+    },
+    {
+      "value": "重置",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2313
+    },
+    {
+      "value": "批量设置 SKU",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2350
+    },
+    {
+      "value": "全部恢复",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2375
+    },
+    {
+      "value": "查看店铺活动",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1181
+    },
+    {
+      "value": "商品信息",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1612
+    },
+    {
+      "value": "库存",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1644
+    },
+    {
+      "value": "原价",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1648
+    },
+    {
+      "value": "关联活动",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1657
+    },
+    {
+      "value": "操作",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1716
+    },
+    {
+      "value": "时间设置",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 1949
+    },
+    {
+      "value": "折扣设置",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2054
+    },
+    {
+      "value": "限购设置",
+      "file": "modules/a5515a6e7f731bed0e9e.js",
+      "line": 2169
+    },
+    {
+      "value": "全部国家",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 858
+    },
+    {
+      "value": "全部国家",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 858
+    },
+    {
+      "value": "未忽略",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 872
+    },
+    {
+      "value": "已忽略",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 875
+    },
+    {
+      "value": "忽略:全部",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 878
+    },
+    {
+      "value": "忽略:全部",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 878
+    },
+    {
+      "value": "全部状态",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 889
+    },
+    {
+      "value": "正常",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 54
+    },
+    {
+      "value": "关店",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 58
+    },
+    {
+      "value": "全部状态",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 889
+    },
+    {
+      "value": "搜索店铺名 / 地区",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 1147
+    },
+    {
+      "value": "健康分>",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 996
+    },
+    {
+      "value": "同步当前店铺",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 831
+    },
+    {
+      "value": "刷新",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 840
+    },
+    {
+      "value": "筛选",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 847
+    },
+    {
+      "value": "全选",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 1139
+    },
+    {
+      "value": "已绑定店铺",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 1030
+    },
+    {
+      "value": "有违规店铺",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 1062
+    },
+    {
+      "value": "关店",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 58
+    },
+    {
+      "value": "违规记录",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 105
+    },
+    {
+      "value": "待处理/可申诉",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 754
+    },
+    {
+      "value": "回复:全部",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 906
+    },
+    {
+      "value": "有未回复",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 909
+    },
+    {
+      "value": "已全回复",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 912
+    },
+    {
+      "value": "回复:全部",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 906
+    },
+    {
+      "value": "差评率",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 654
+    },
+    {
+      "value": "商责差评率",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 654
+    },
+    {
+      "value": "差评数排序",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 929
+    },
+    {
+      "value": "差评数排序",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 929
+    },
+    {
+      "value": "差评数>=",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 933
+    },
+    {
+      "value": "已绑定店铺",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 1030
+    },
+    {
+      "value": "差评率",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 654
+    },
+    {
+      "value": "近30天差评",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 1040
+    },
+    {
+      "value": "有差评店铺",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 1045
+    },
+    {
+      "value": "商品问题",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 282
+    },
+    {
+      "value": "服务问题",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 278
+    },
+    {
+      "value": "商品问题",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 282
+    },
+    {
+      "value": "其他问题",
+      "file": "modules/00ff7d77c1a23660a657.js",
+      "line": 286
+    },
+    {
+      "value": "货盘中心 - 跨境热卖",
+      "file": "modules/516eb2001654273d4817.js",
+      "line": 14
+    },
+    {
+      "value": "点击跳转查看",
+      "file": "modules/046f124d34e35e15495d.js",
+      "line": 145
+    },
+    {
+      "value": "图表模式",
+      "file": "modules/10908fab5f968121f5c9.js",
+      "line": 46
+    },
+    {
+      "value": "计算器模式",
+      "file": "modules/10908fab5f968121f5c9.js",
+      "line": 61
+    },
+    {
+      "value": "源货币",
+      "file": "modules/291f51eac1f49aec763a.js",
+      "line": 432
+    },
+    {
+      "value": "输入金额",
+      "file": "modules/291f51eac1f49aec763a.js",
+      "line": 443
+    },
+    {
+      "value": "目标货币",
+      "file": "modules/291f51eac1f49aec763a.js",
+      "line": 467
+    },
+    {
+      "value": "输入金额",
+      "file": "modules/291f51eac1f49aec763a.js",
+      "line": 443
+    },
+    {
+      "value": "交换货币",
+      "file": "modules/291f51eac1f49aec763a.js",
+      "line": 458
+    },
+    {
+      "value": "近一周",
+      "file": "modules/291f51eac1f49aec763a.js",
+      "line": 515
+    },
+    {
+      "value": "近一个月",
+      "file": "modules/291f51eac1f49aec763a.js",
+      "line": 518
+    },
+    {
+      "value": "⌫",
+      "file": "modules/003a8a1519c397d9dd5d.js",
+      "line": 260
+    },
+    {
+      "value": "清空",
+      "file": "modules/003a8a1519c397d9dd5d.js",
+      "line": 227
+    },
+    {
+      "value": "=",
+      "file": "modules/003a8a1519c397d9dd5d.js",
+      "line": 161
+    },
+    {
+      "value": "商品展示",
+      "file": "modules/2f69c77d3a3a76bb527a.js",
+      "line": 37
+    },
+    {
+      "value": "达人口播",
+      "file": "modules/2f69c77d3a3a76bb527a.js",
+      "line": 40
+    },
+    {
+      "value": "场景演绎",
+      "file": "modules/2f69c77d3a3a76bb527a.js",
+      "line": 43
+    },
+    {
+      "value": "基础配置",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 261
+    },
+    {
+      "value": "页面按钮控制",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 405
+    },
+    {
+      "value": "清除缓存",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 452
+    },
+    {
+      "value": "基础版",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 345
+    },
+    {
+      "value": "升级版",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 348
+    },
+    {
+      "value": "VIP线路",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 351
+    },
+    {
+      "value": "数据加载线路",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 327
+    },
+    {
+      "value": "自动",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 388
+    },
+    {
+      "value": "VIP线路",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 351
+    },
+    {
+      "value": "提报验证方式",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 378
+    },
+    {
+      "value": "店铺健康统计",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 431
+    },
+    {
+      "value": "主功能logo展示",
+      "file": "project/common/floatingControls__chance__da92B.js",
+      "line": 10
+    },
+    {
+      "value": "自动整页提报工具条展示",
+      "file": "project/common/floatingControls__chance__da92B.js",
+      "line": 13
+    },
+    {
+      "value": "妙手AI工具箱浮窗展示",
+      "file": "project/common/floatingControls__chance__da92B.js",
+      "line": 16
+    },
+    {
+      "value": "商品管理工具展示",
+      "file": "project/common/floatingControls__chance__da92B.js",
+      "line": 19
+    },
+    {
+      "value": "商品合规优化",
+      "file": "project/common/floatingControls__chance__da92B.js",
+      "line": 22
+    },
+    {
+      "value": "秒杀批量管理工具条",
+      "file": "project/common/floatingControls__chance__da92B.js",
+      "line": 25
+    },
+    {
+      "value": "TikTok达人主页分析工具",
+      "file": "project/common/floatingControls__chance__da92B.js",
+      "line": 28
+    },
+    {
+      "value": "带货视频下载工具条",
+      "file": "project/common/floatingControls__chance__da92B.js",
+      "line": 31
+    },
+    {
+      "value": "热卖榜采集导出工具条",
+      "file": "project/common/floatingControls__chance__da92B.js",
+      "line": 34
+    },
+    {
+      "value": "商品列表缓存",
+      "file": "modules/b52cc83ea02e2e314ffb.js",
+      "line": 18
+    },
+    {
+      "value": "折扣/秒杀商品列表缓存",
+      "file": "modules/b52cc83ea02e2e314ffb.js",
+      "line": 21
+    },
+    {
+      "value": "GMV/曝光统计缓存",
+      "file": "modules/b52cc83ea02e2e314ffb.js",
+      "line": 24
+    },
+    {
+      "value": "汇率缓存",
+      "file": "modules/b52cc83ea02e2e314ffb.js",
+      "line": 27
+    },
+    {
+      "value": "全局配置缓存",
+      "file": "modules/b52cc83ea02e2e314ffb.js",
+      "line": 30
+    },
+    {
+      "value": "AI 标题结果缓存",
+      "file": "modules/b52cc83ea02e2e314ffb.js",
+      "line": 33
+    },
+    {
+      "value": "提报记录缓存",
+      "file": "modules/b52cc83ea02e2e314ffb.js",
+      "line": 36
+    },
+    {
+      "value": "保存",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 507
+    },
+    {
+      "value": "重置",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 516
+    },
+    {
+      "value": "清除选中缓存",
+      "file": "modules/a5a750935470a41ccd72.js",
+      "line": 493
+    },
+    {
+      "value": "最新",
+      "file": "modules/d651eb65228b7a63ab50.js",
+      "line": 117
+    },
+    {
+      "value": "当前",
+      "file": "modules/d651eb65228b7a63ab50.js",
+      "line": 121
+    }
+  ],
+  "titleWorkspace": {
+    "title": "AI 标题优化工作台",
+    "columns": [
+      "商品信息",
+      "AI 生成新标题"
+    ],
+    "buttons": [
+      "返回商品管理",
+      "开始生成新标题 (",
+      "重新生成新标题",
+      "生成新标题",
+      "重新生成",
+      "清除生成的标题",
+      "批量移出",
+      "立即修改",
+      "恢复默认"
+    ],
+    "labels": {
+      "newTitle": "新标题:",
+      "translation": "中文意思:",
+      "empty": "当前无可处理商品",
+      "initial": "点击开始生成标题预览",
+      "generating": "AI 正在重写标题…",
+      "noTranslation": "暂无中文释义",
+      "translationWaiting": "生成完成后将在这里显示中文意思",
+      "customPrompt": "自定义AI优化指令",
+      "promptPlaceholder": "输入标题优化指令"
+    },
+    "states": {
+      "idle": "待预览",
+      "previewing": "生成中",
+      "ready": "等待修改",
+      "stale": "已失效",
+      "failed": "生成失败"
+    },
+    "defaultPrompt": "你是专业的跨境电商产品标题优化专家\n你的任务是优化产品标题，提升搜索排名、点击率和转化率。\n\n核心原则：保留产品核心信息，优化关键词布局，符合平台算法和用户搜索习惯\n\n一、语言与格式规范\n1. 严格遵循目标市场的语言习惯（语法、词序、大小写）\n2. 输出语言必须与原标题一致\n3. 移除多余符号：逗号、括号、斜杠、表情符号\n4. 使用空格分隔关键词，便于搜索引擎识别\n5. 标题长度控制在255字符以内\n\n二、禁止内容（平台合规）\n移除以下违规或低质内容：\n- 促销用语：”限时”、”免运费”、”特价”、”折扣”\n- 夸张词汇：”最佳”、”第一”、”保证”、”奇迹”\n- 主观评价：”高品质”、”完美”、”必买”\n- 卖家信息：店铺名、”官方”、”正品”\n- 医疗声明：除非产品本身为医疗器械且有认证\n\n三、核心信息保留（必须准确）\n1. 产品类型：主类目词必须准确（如：连衣裙、蓝牙耳机、瑜伽垫）\n2. 关键属性：材质、尺寸、颜色、数量、容量、规格（不得修改或虚构）\n3. 适用对象：性别、年龄段（如：女士、儿童、男士）\n4. 变体信息：尺码、颜色选项（如：大码、加厚款）\n\n四、关键词优化策略（提升搜索排名）\n按优先级添加高价值关键词：\n1. 功能特性：防水、速干、可折叠、无线、便携\n2. 使用场景：居家、办公、健身、旅行、户外、派对\n3. 适用空间：厨房、卧室、客厅、浴室\n4. 季节/节日：夏季、冬季、圣诞、情人节（仅在相关时添加）\n5. 风格描述：简约、复古、时尚、可爱（适度使用）\n6. 用户提供的热门关键词：优先整合到标题中\n\n关键词布局原则：\n- 核心词前置：最重要的关键词放在标题开头\n- 自然流畅：关键词组合要符合阅读习惯，避免堆砌\n- 长尾词优化：适当添加2-3个词的长尾关键词组合\n\n五、标题结构建议\n推荐格式：[核心产品词] + [关键属性] + [功能特性] + [使用场景]\n示例：Wireless Earbuds Bluetooth 5.3 Noise Cancelling Sports Headphones for Running Gym\n\n输出要求：\n- 只输出优化后的标题，不要解释\n- 如果原标题为空或无效，输出空字符串\n- 确保标题可读性强，避免关键词过度堆砌\n- 输出语言必须与原标题完全一致，禁止翻译、禁止改写为其他语言",
+    "defaultPromptSource": {
+      "file": "project/common/constant__chance__54el5.js",
+      "line": 263
+    },
+    "brandRemovalPrompt": "\n\n六、品牌信息处理（无品牌模式）\n严格移除所有品牌相关信息：\n1. 品牌名称：任何已知品牌商标、品牌标识\n2. 卖家标识：店铺名称、制造商名称\n3. 品牌型号：如 iPhone 13、Galaxy S23、AirPods Pro\n4. 品牌风格词：如\"苹果风格\"、\"Nike款式\"\n5. 检测规则：不区分大小写，宁可过度移除也不保留\n\n移除后用通用描述替代：\n- \"iPhone 13 手机壳\" → \"手机壳 适用于6.1英寸屏幕\"\n- \"Nike运动鞋\" → \"运动鞋 透气跑步鞋\"\n- \"Dyson吸尘器\" → \"无线吸尘器 手持式\"",
+    "brandRemovalSource": {
+      "file": "project/common/constant__chance__54el5.js",
+      "line": 266
+    },
+    "defaults": {
+      "enableCustomPrompt": false,
+      "removeBrand": true,
+      "pageSize": 20
+    },
+    "promptMaxLength": 10000,
+    "titleMaxLength": 255,
+    "titleMinLength": 30,
+    "placeholders": [],
+    "inputBinding": {
+      "query": "product original title",
+      "region": "current shop region",
+      "platformItemId": "product_unique_id",
+      "customPrompt": "Sent only when enableCustomPrompt is true",
+      "removeBrand": "Boolean flag; original server assembly is not included in this package"
+    },
+    "originalResponse": {
+      "optimizedTitle": "data.t",
+      "translation": "data.zh"
+    },
+    "responseMode": "workspace",
+    "source": {
+      "file": "modules/4596a9dd2aa354f01837.js",
+      "line": 46
+    },
+    "modePicker": {
+      "title": "选择标题优化方式",
+      "defaultValue": "native",
+      "options": [
+        {
+          "value": "native",
+          "label": "官方AI建议（免费）",
+          "source": {
+            "file": "modules/320f09ba0199d691c58c.js",
+            "line": 29
+          }
+        },
+        {
+          "value": "ai",
+          "label": "AI优化标题（消耗AI额度）",
+          "source": {
+            "file": "modules/320f09ba0199d691c58c.js",
+            "line": 32
+          }
+        }
+      ],
+      "source": {
+        "file": "modules/320f09ba0199d691c58c.js",
+        "line": 10
+      }
+    },
+    "provenance": [
+      {
+        "value": "AI 标题优化工作台",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 726
+      },
+      {
+        "value": "商品信息",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 571
+      },
+      {
+        "value": "AI 生成新标题",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 613
+      },
+      {
+        "value": "返回商品管理",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 743
+      },
+      {
+        "value": "开始生成新标题 (",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 899
+      },
+      {
+        "value": "重新生成新标题",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 899
+      },
+      {
+        "value": "生成新标题",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 698
+      },
+      {
+        "value": "重新生成",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 693
+      },
+      {
+        "value": "清除生成的标题",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 817
+      },
+      {
+        "value": "批量移出",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 955
+      },
+      {
+        "value": "立即修改",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 710
+      },
+      {
+        "value": "恢复默认",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 1070
+      },
+      {
+        "value": "新标题:",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 628
+      },
+      {
+        "value": "中文意思:",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 643
+      },
+      {
+        "value": "当前无可处理商品",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 882
+      },
+      {
+        "value": "点击开始生成标题预览",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 638
+      },
+      {
+        "value": "AI 正在重写标题…",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 635
+      },
+      {
+        "value": "暂无中文释义",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 646
+      },
+      {
+        "value": "生成完成后将在这里显示中文意思",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 646
+      },
+      {
+        "value": "自定义AI优化指令",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 906
+      },
+      {
+        "value": "输入标题优化指令",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 1085
+      },
+      {
+        "value": "待预览",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 26
+      },
+      {
+        "value": "生成中",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 30
+      },
+      {
+        "value": "等待修改",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 34
+      },
+      {
+        "value": "已失效",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 38
+      },
+      {
+        "value": "生成失败",
+        "file": "modules/4596a9dd2aa354f01837.js",
+        "line": 42
+      }
+    ]
+  }
+}

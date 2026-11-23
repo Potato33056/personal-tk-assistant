@@ -1,0 +1,88 @@
+import {merchantApiOrigin,readMerchantIdentity} from './product-adapter.js';
+import {buildOpportunityListRequest,OPPORTUNITY_LIST_PATH} from './opportunity-model.js';
+import {opportunityTypesForRegion} from './opportunity-types.js';
+
+export async function readOpportunities(options, pageUrl, pageContext) {
+  const fail = text => Object.assign(new Error(text), {opportunityReadMessage:text});
+  let listControls;
+  try {
+    const categories=options.categories===true;
+    const path=categories?'/api/v1/product/product_creation/preload_all_categories':'/api'+OPPORTUNITY_LIST_PATH;
+    const sellerHost=/^seller(?:[.-][a-z0-9-]+)*\.(?:tiktokshopglobalselling\.com|tiktokglobalshop\.com|tiktokshop\.com|tiktok\.com|tokopedia\.com)$/i;
+    const page=new URL(pageUrl);
+    if(page.protocol!=='https:'||!sellerHost.test(page.hostname)||page.port||page.username||page.password||/^\/affiliate(?:\/|$)/i.test(page.pathname))throw fail('请在已登录的商家后台打开商品机会。');
+    const merchant=await readMerchantIdentity(page,parseKeepingIntegers);
+    const {sellerId,region,local}=merchant;
+    const origin=merchantApiOrigin(merchant);
+    const explicitSeller=page.searchParams.get('oec_seller_id');
+    if(explicitSeller&&explicitSeller!==sellerId||options.expectedSellerId&&options.expectedSellerId!==sellerId||options.expectedRegion&&options.expectedRegion!==region||options.expectedOrigin&&options.expectedOrigin!==origin)throw fail('店铺或地区正在切换，请重新打开商机页面。');
+    const pageNumber=options.page??1,pageSize=options.pageSize??100;
+    const categoryInfos=options.categoryInfos??[];
+    if(!Array.isArray(categoryInfos)||!categoryInfos.every(item=>Number.isSafeInteger(item?.cate_id)&&item.cate_id>0&&[1,2,3].includes(item.level)))throw fail('商机类目参数无效。');
+    const keyword=options.keyword??'';
+    const types=opportunityTypesForRegion(local?'LOCAL-'+region:region);
+    const opportunityType=options.opportunityType??types[0]?.val;
+    let body;
+    if(!categories){
+      listControls={opportunityType,types:types.map(({name,val})=>({name,val})),
+        typeConfig:types.find(type=>type.val===opportunityType)};
+      try{
+        body=buildOpportunityListRequest({page:pageNumber,pageSize,keyword,opportunityType,
+          categoryInfos:categoryInfos.map(({cate_id,level})=>({cate_id,level}))},{op:{list:types}}).body;
+      }catch(error){throw fail(error.message);}
+    }
+    const url=new URL(path,origin);
+    // Original API's non-dynamic query defaults; no copied signatures or tokens.
+    const query=pageContext?.sellerId===sellerId&&[page.origin,origin].includes(pageContext.origin)?pageContext.query:null;
+    const params=new URLSearchParams({locale:'zh-CN',language:'zh-CN',oec_seller_id:sellerId,aid:'6556',app_name:'i18n_ecom_shop',device_platform:'web'});
+    for(const key of ['locale','language','aid','app_name','device_platform','cookie_enabled','screen_width','screen_height','browser_language','browser_platform','browser_name','browser_version','browser_online','timezone_name','timezone_offset']){
+      if((key!=='timezone_offset'||region!=='US'||local)&&typeof query?.[key]==='string'&&query[key])params.set(key,query[key]);
+    }
+    const fp=query?.fp;
+    if(typeof fp==='string'&&/^[A-Za-z0-9_.-]{1,300}$/.test(fp))params.set('fp',fp);
+    if(categories){
+      const categoryKeys=['aid','oec_seller_id','fp','locale','language','app_name','timezone_name'];
+      for(const key of [...params.keys()])if(!categoryKeys.includes(key))params.delete(key);
+      params.set('require_image','true');
+      params.set('need_deactive_categories','false');
+    }
+    url.search=params;
+    const headers={accept:'application/json, text/plain, */*','content-type':'application/json','agw-js-conv':'str'};
+    if(region&&/^[a-zA-Z-]{2,12}$/.test(region))headers['x-tt-oec-region']=region;
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+    let payload;
+    try{
+      const response=await fetch(url.href,{method:categories?'GET':'POST',headers,credentials:'include',redirect:'error',
+        ...(categories?{}:{body:JSON.stringify(body)}),signal:controller.signal});
+      const verificationRequired=['x-tt-verify-id','bdturing-verify','x-vc-bdturing-parameters'].some(name=>response.headers.get(name));
+      if(verificationRequired||response.headers.get('x-ware-csrf-token')==='required')throw fail('请先在商家后台完成人工验证，再重试读取商机。');
+      if(!response.ok)throw fail('商机读取失败（HTTP '+response.status+'）。请检查店铺登录和查看权限后重试。');
+      try{payload=parseKeepingIntegers(await response.text());}catch{throw fail('商机响应不是有效数据，请检查商家页面是否跳到了登录或验证页。');}
+    }finally{clearTimeout(timer);}
+    const current=await readMerchantIdentity(page,parseKeepingIntegers);
+    if(current.sellerId!==sellerId||current.region!==region||current.local!==local)throw fail('店铺或地区正在切换，本次旧商机结果已丢弃。');
+    if(categories)return {ok:true,data:{payload}};
+    return {ok:true,data:{payload,page:pageNumber,pageSize,
+      categoryInfos,
+      keyword:typeof body.search_text==='string'?body.search_text:'',
+      ...listControls,
+      context:{sellerId,origin,region,pageUrl:page.origin+page.pathname}}};
+  }catch(error){return {ok:false,listControls,error:error?.opportunityReadMessage||error?.productReadMessage||'商机读取未完成，请检查网络及商家后台登录状态后重试。'};}
+
+  function parseKeepingIntegers(text){
+    let output='',inString=false,escaped=false;
+    const numeric=/-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+    for(let i=0;i<text.length;i++){
+      const ch=text[i];
+      if(inString){output+=ch;if(escaped)escaped=false;else if(ch==='\\')escaped=true;else if(ch==='"')inString=false;continue;}
+      if(ch==='"'){inString=true;output+=ch;continue;}
+      if(ch==='-'||/\d/.test(ch)){
+        numeric.lastIndex=i;
+        const token=numeric.exec(text)?.[0];
+        if(token){output+=/^-?\d+$/.test(token)&&!Number.isSafeInteger(Number(token))?JSON.stringify(token):token;i+=token.length-1;continue;}
+      }
+      output+=ch;
+    }
+    return JSON.parse(output);
+  }
+}
