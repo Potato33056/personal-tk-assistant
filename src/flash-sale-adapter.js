@@ -110,11 +110,11 @@ export async function createFlashSaleBatch({name,start,end,products,expected},pa
     const rawCode=payload?.code;
     if(!response.ok||!['number','string'].includes(typeof rawCode)||!/^[-]?\d+$/.test(String(rawCode)))return unknown();
     if(String(rawCode)==='0')return {status:'created',id:String(payload.data?.promotion_id??'')};
-    const message=payload.data?.failed_message||payload.message||payload.msg||`平台错误码 ${rawCode}`;
+    const message=payload.data?.failed_message||payload.data?.message||payload.data?.msg||payload.msg||payload.message||`平台错误码 ${rawCode}`;
     const failedProducts=payload.data?.failed_products??payload.failed_products;
     const details=Array.isArray(failedProducts)?failedProducts.map(product=>({
       id:String(product?.product?.product_id??product?.product_id??''),
-      message:Array.isArray(product?.failed_skus)?product.failed_skus.map(sku=>sku?.failed_detail).filter(Boolean).join('；'):''
+      message:Array.isArray(product?.failed_skus)?product.failed_skus.map(sku=>sku?.failed_detail).filter(value=>typeof value==='string'&&value).join('；'):''
     })):[];
     return {status:'failed',code:Number(rawCode),message:String(message),details,
       stop:Number(rawCode)===17003134||String(message).includes('无创建新活动的权限')};

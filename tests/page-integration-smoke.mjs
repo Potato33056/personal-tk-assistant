@@ -355,10 +355,26 @@ try {
           }
           if(url.hostname==='seller-de.tiktok.com'&&url.pathname==='/api/v2/promotion/search_products'){
             if(self.badFlashSale)return Response.json({code:0,data:{total_count:1}});
+            if(self.flashScenario)return Response.json({code:0,data:{total_count:3,products:Array.from({length:3},(_,index)=>({
+              product_id:String(9007199254740993111n+BigInt(index)*10n),product_name:`离线恢复商品 ${index+1}`,inventory_quantity:10,
+              skus:[{sku_id:String(9007199254740993112n+BigInt(index)*10n),sale_price_range:{lowest_price_value:'50'},inventory_quantity:10}]
+            }))}});
             return new Response('{"code":0,"data":{"total_count":1,"products":[{"product_id":9007199254740993111,"product_name":"离线秒杀商品","inventory_quantity":0,"skus":[{"sku_id":9007199254740993112,"sku_name":"离线 SKU","inventory_quantity":0,"sale_price_range":{"lowest_price":"50.00","lowest_price_value":"50"}}]}]}}');
           }
           if(url.hostname==='seller-de.tiktok.com'&&url.pathname==='/api/v1/promotion/flash_sale/create'){
             if(self.flashPermissionDenied)return Response.json({code:17003134,message:'无创建新活动的权限'});
+            if(self.flashScenario){
+              self.scenarioCreates=(self.scenarioCreates??0)+1;
+              const products=JSON.parse(options.body).flash_sale_products;
+              if(self.flashScenario==='priceUnknown'&&self.scenarioCreates===2)return new Response('Bad Gateway',{status:502});
+              if(self.scenarioCreates===1||self.flashScenario==='custom'){
+                const price=self.flashScenario==='price'||self.flashScenario==='priceUnknown';
+                const failed=(price||self.flashScenario==='partial')?products.slice(0,1):products;
+                return Response.json({code:price?17003000:17003212,data:{failed_message:price?'product abnormal':'已在所选时段内报名参加其他促销活动',
+                  failed_products:failed.map(product=>({product:{product_id:product.product_id},failed_skus:[{failed_detail:price?'历史最低价校验失败':'已参加其他活动'}]}))}});
+              }
+              return new Response('{"code":0,"data":{"promotion_id":9007199254740993113}}');
+            }
             self.flashCreates=(self.flashCreates??0)+1;
             if(self.flashCreates===2)return new Response('Bad Gateway',{status:502});
             return new Response('{"code":0,"data":{"promotion_id":9007199254740993113}}');
@@ -608,6 +624,59 @@ try {
       await flash.getByText('无创建新活动的权限',{exact:true}).waitFor();
       report.tests.flashSale={regionFallback:true,malformedRetry:true,exactSkuId:true,defaultPriceAndSessions:true,
         skuOverrides:true,platformRequest:true,unknownStopsAndPersists:true,permissionDenial:true};
+      await flash.getByRole('button',{name:'关闭',exact:true}).click();
+      const recoveryReport={};
+      for(const scenario of ['price','partial','delay','custom','priceUnknown']){
+        await worker.evaluate(scenario=>{self.flashPermissionDenied=false;self.flashScenario=scenario;self.scenarioCreates=0;self.fixtureRequests=[];},scenario);
+        await flash.getByRole('button',{name:'重新加载',exact:true}).click();
+        await flash.getByText('离线恢复商品 3',{exact:true}).waitFor();
+        await flash.locator('[name="timeType"]').selectOption(scenario==='custom'?'custom':'hours');
+        if(scenario==='custom'){
+          const format=seconds=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(seconds)).replace(' ','T');
+          await flash.locator('[name="start"]').fill(format(Date.now()+86400000));
+          await flash.locator('[name="end"]').fill(format(Date.now()+100800000));
+        }else{
+          await flash.locator('[name="hours"]').fill('2');
+          await flash.locator('[name="extensionCount"]').fill('0');
+        }
+        await flash.getByRole('button',{name:'预览活动',exact:true}).click();
+        await flash.getByText(scenario==='custom'?/指定时间模式不自动顺延/:/每次顺延 2 小时，最多 5 次/).waitFor();
+        await flash.getByRole('button',{name:'确认创建活动',exact:true}).click();
+        const summary=scenario==='custom'?'成功 0，失败 1，待确认 0，未提交 0。':scenario==='priceUnknown'?
+          '成功 0，失败 0，待确认 1，未提交 0。':'成功 1，失败 0，待确认 0，未提交 0。';
+        await flash.getByText(summary,{exact:true}).waitFor();
+        await flash.getByRole('heading',{name:'秒杀活动结果',exact:true}).waitFor();
+        if(['price','partial','priceUnknown'].includes(scenario))await flash.getByText(new RegExp('已排除 9007199254740993111.*'+(scenario==='partial'?'活动冲突':'价格异常'))).waitFor();
+        if(scenario==='delay')await flash.getByText('冲突后顺延 1 次',{exact:true}).waitFor();
+        if(scenario==='custom')await flash.getByRole('cell').filter({hasText:'所有商品时段冲突，指定时间模式不支持顺延。'}).waitFor();
+        const attempts=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path==='/api/v1/promotion/flash_sale/create').map(call=>JSON.parse(call.body)));
+        assert.equal(attempts.length,scenario==='custom'?1:2);
+        if(['price','partial','priceUnknown'].includes(scenario)){
+          assert.deepEqual(attempts[1].flash_sale_products,attempts[0].flash_sale_products.slice(1));
+          assert.deepEqual(attempts[1].period,attempts[0].period);
+        }
+        if(scenario==='delay'){
+          assert.equal(Number(attempts[1].period.start_time)-Number(attempts[0].period.start_time),7200);
+          assert.equal(Number(attempts[1].period.end_time)-Number(attempts[0].period.end_time),7200);
+          assert.deepEqual(attempts[1].flash_sale_products,attempts[0].flash_sale_products);
+          const shiftedName=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+            .format(new Date(Number(attempts[1].period.start_time)*1000)).slice(5);
+          assert.ok(attempts[1].promotion_name.includes(shiftedName));
+          assert.notEqual(attempts[1].promotion_name,attempts[0].promotion_name);
+        }
+        recoveryReport[scenario]={attempts:attempts.length,productCounts:attempts.map(attempt=>attempt.flash_sale_products.length)};
+        report.tests.flashSaleRecovery=recoveryReport;
+        if(scenario==='price'||scenario==='delay')await flashSeller.screenshot({path:path.join(reports,`flash-sale-recovery-${scenario}.png`),fullPage:true});
+        await flash.getByRole('button',{name:'关闭',exact:true}).click();
+        if(scenario==='priceUnknown'){
+          await flash.getByRole('button',{name:'重新加载',exact:true}).click();
+          await flash.getByRole('alert').getByText(/创建结果待确认/).waitFor();
+          const pending=await worker.evaluate(async()=>Object.entries(await chrome.storage.local.get(null)).filter(([key])=>key.startsWith('flash-sale-pending:')));
+          assert.equal(pending.length,1);
+          assert.deepEqual([pending[0][1].start,pending[0][1].end],[Number(attempts[1].period.start_time),Number(attempts[1].period.end_time)]);
+        }
+      }
+      report.tests.flashSaleRecovery=recoveryReport;
       if(!report.tests.documentStartMainObserver||!report.tests.mockReadExactId||!report.tests.mockZeroAndRate||report.tests.selectedCsv.headerCount!==27||!report.tests.selectedCsv.exactId||sellerErrors.length)throw Error('Mock extension integration check failed');
     }
     report.limitations.push('All seller responses are isolated route fixtures; no actual shop account, live API or AI generation was exercised.');

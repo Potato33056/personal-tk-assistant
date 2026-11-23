@@ -5,6 +5,7 @@ import {filterProducts,sortProducts,formatMetric,metricNumber,selectMetric} from
 import {prepareProductCache,saveProductPages,discardProductCache,getMetricCache,saveMetricCache,clearProductSnapshots} from './product-cache.js';
 import {OPPORTUNITIES_PAGE_SIZE,OPPORTUNITY_PAGE_SIZE_OPTIONS,opportunityColumns,sortOpportunityRows,opportunityCsv,opportunityCategorySelection} from './opportunity-model.js';
 import {FLASH_PAGE_SIZE,FLASH_GROUP_SIZE,FLASH_MAX_GROUP_SIZE,previewFlashPrices,buildFlashSaleProducts,flashSaleSchedule} from './flash-sale-model.js';
+import {runFlashSaleBatch} from './flash-sale-task.js';
 
 const root=document.getElementById('app'),modal=document.getElementById('modal');
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -35,7 +36,7 @@ const productFetchPageSize=50;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.19';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.20';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:state.view==='flashsales'?flashSale.context:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||productWriteBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -376,7 +377,7 @@ function showFlashSalePreview(product){
       const size=Number(config.groupSize),batches=[];
       for(let index=0;index<payload.length;index+=size)batches.push(payload.slice(index,index+size));
       if(f.pending)throw new Error('请先到商家后台核对上一笔创建结果。');
-      flashPlan={scope:f,expected:f.context,schedule,batches};
+      flashPlan={scope:f,expected:f.context,schedule,batches,recovery:{timeType:config.timeType,hours:Number(config.hours)}};
     }catch(error){issue=error.message;}
   }
   const time=schedule.length?`预计 ${schedule.length*groups} 场。`:
@@ -385,6 +386,7 @@ function showFlashSalePreview(product){
   modal.innerHTML=`<div class="modal-head"><h2>${product?'SKU 价格预览':'秒杀活动预览'}</h2>${btn('关闭','close-modal')}</div>
     <p>${product?esc(product.name||product.id):`共 ${products.length} 件商品，分 ${groups} 组。${esc(time)}`}</p>
     <p>${count}/${prices.length} 个 SKU 可计算秒杀价。${missing?`${missing} 件商品缺少 SKU 数据。`:''}平台会校验历史最低价和活动冲突。</p>
+    ${product?'':`<p>平台明确拒绝时，将排除点名的价格异常或冲突商品后重试。${config.timeType==='hours'?`整组时段冲突时，每次顺延 ${esc(config.hours)} 小时，最多 5 次。`:'指定时间模式不自动顺延。'}创建结果不明确时停止，请到商家后台核对。</p>`}
     ${product?`<form id="flash-sku-settings" class="table-wrap" tabindex="0" aria-label="SKU 价格"><table><thead><tr><th>SKU</th><th>原价</th><th>库存</th><th>预计秒杀价</th><th>价格设置</th><th>SKU 总限购量</th></tr></thead><tbody>
       ${prices.map(({sku,lowest,price,limitTotal})=>{const override=config.skuOverrides?.[product.id]?.[sku.sku_id];
         return `<tr data-flash-sku="${esc(sku.sku_id)}"><td>${esc(sku.sku_name||sku.sku_id)} <small>${esc(sku.sku_id)}${lowest?' · 最低价 SKU':''}</small></td>
@@ -416,35 +418,50 @@ function saveFlashSkuSettings(product){
   flashSale.config=next;showFlashSalePreview(product);
 }
 function renderFlashTask(task){
-  const counts={created:0,failed:0,unknown:0};
+  const counts={created:0,failed:0,unknown:0,stopped:0};
   for(const row of task.results)counts[row.status]++;
+  const clock=new Intl.DateTimeFormat('sv-SE',{timeZone:decodeURIComponent(task.timeZone),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const time=value=>clock.format(new Date(value*1000));
   modal.innerHTML=`<div class="modal-head"><h2>${task.running?'正在创建秒杀活动':'秒杀活动结果'}</h2>
     ${task.running?btn('停止后续批次','stop-flash',task.stop?'disabled':''):btn('关闭','close-modal')}</div>
-    <p role="status">成功 ${counts.created}，失败 ${counts.failed}，待确认 ${counts.unknown}，未提交 ${task.total-task.results.length}。</p>
+    <p role="status">成功 ${counts.created}，失败 ${counts.failed}，待确认 ${counts.unknown}，未提交 ${task.total-task.results.length+counts.stopped}。</p>
+    ${task.currentAttempt?`<p>本批已请求 ${task.currentAttempt} 次。</p>`:''}
     ${counts.unknown?`<p><a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">查看商家活动记录</a></p>`:''}
     <div class="table-wrap" tabindex="0" role="region" aria-label="秒杀批次结果"><table><thead><tr><th>活动</th><th>结果</th></tr></thead><tbody>
-    ${task.results.map(result=>`<tr><td>${esc(result.name)}</td><td>${esc(result.status==='created'?`已创建${result.id?` · ${result.id}`:''}`:result.message)}
+    ${task.results.map(result=>`<tr><td>${esc(result.name)}<div>${esc(time(result.start))} — ${esc(time(result.end))}（${esc(task.timeZone)}）</div>
+    ${result.delayCount?`<div>冲突后顺延 ${result.delayCount} 次</div>`:''}</td><td>${esc(result.status==='created'?`已创建${result.id?` · ${result.id}`:''}`:result.message||'已停止后续请求')}
+    ${result.recoveryMessage?`<div>${esc(result.recoveryMessage)}</div>`:''}
+    ${(result.excluded??[]).map(item=>`<div>已排除 ${esc(item.id)} · ${esc(item.type==='price'?'价格异常':'活动冲突')}：${esc(item.message)}</div>`).join('')}
     ${(result.details??[]).map(item=>`<div>${esc(item.id)} ${esc(item.message)}</div>`).join('')}</td></tr>`).join('')}</tbody></table></div>`;
 }
 async function submitFlashPlan(){
   const plan=flashPlan;
   if(!plan||plan.scope!==flashSale||flashTask?.running)return;
   const prefix=modal.querySelector('#flash-title-prefix').value.trim()||'极光秒杀';
-  const task={total:plan.schedule.length*plan.batches.length,results:[],running:true,stop:false};
+  const nameClock=new Intl.DateTimeFormat('sv-SE',{timeZone:decodeURIComponent(plan.expected.timeZone),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const task={total:plan.schedule.length*plan.batches.length,results:[],running:true,stop:false,timeZone:plan.expected.timeZone};
   flashPlan=null;flashTask=task;notifyPanel();renderFlashTask(task);
   try{
     for(const [windowIndex,window] of plan.schedule.entries()){
       for(const [batchIndex,products] of plan.batches.entries()){
         if(task.stop||plan.scope!==flashSale)return;
-        const name=`${prefix}-${window.label.slice(5)} (活动${windowIndex+1}/${plan.schedule.length}-批次${batchIndex+1}/${plan.batches.length}) - ${crypto.randomUUID().slice(0,5)}`;
-        let result;
-        try{result=await platform.createFlashSaleBatch({name,start:window.start,end:window.end,products,expected:plan.expected},ctx.epoch);}
-        catch(error){result={status:error.outcomeUnknown?'unknown':'failed',message:error.message,stop:true,
-          ...(error.outcomeUnknown?{pending:{name,start:window.start,end:window.end}}:{})};}
+        const batchLabel=`活动${windowIndex+1}/${plan.schedule.length}-批次${batchIndex+1}/${plan.batches.length}`;
+        const nameForWindow=({start})=>`${prefix}-${nameClock.format(new Date(start*1000)).slice(5)} (${batchLabel})`;
+        const name=`${nameForWindow(window)} - ${crypto.randomUUID().slice(0,5)}`;
+        let result,lastRequest={name,start:window.start,end:window.end,products,expected:plan.expected};
+        task.currentAttempt=0;
+        try{result=await runFlashSaleBatch(lastRequest,plan.recovery,{
+          create:options=>{lastRequest=options;task.currentAttempt++;if(plan.scope===flashSale)renderFlashTask(task);
+            return platform.createFlashSaleBatch(options,ctx.epoch);},
+          shouldStop:()=>task.stop||plan.scope!==flashSale,nameForWindow
+        });}
+        catch(error){result={...error.flashSaleRecovery,name:lastRequest.name,start:lastRequest.start,end:lastRequest.end,
+          status:error.outcomeUnknown?'unknown':'failed',message:error.message,stop:true,
+          ...(error.outcomeUnknown?{pending:{name:lastRequest.name,start:lastRequest.start,end:lastRequest.end}}:{})};}
         if(plan.scope!==flashSale)return;
         if(result.pending)plan.scope.pending=result.pending;
-        task.results.push({...result,name});renderFlashTask(task);
-        if(result.stop)return;
+        task.results.push(result);renderFlashTask(task);
+        if(result.stop||result.status==='stopped')return;
       }
     }
   }finally{
