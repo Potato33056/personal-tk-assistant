@@ -10,11 +10,13 @@ const request=()=>({name:'模拟秒杀',start:Math.floor(Date.now()/1000)+600,en
   products:[{product_id:productId,skus:[{product_id:productId,sku_id:skuId,flash_sale_price:'35.00'}]}],expected});
 const identity=(region='DE',local=true)=>Response.json({code:0,data:{global_seller:{global_seller_id:'17'},seller:{seller_id:sellerId,shop_region:region,seller_type:local?2:1}}});
 
-test('flash region fallback covers packaged European local/cross-border identities only',async t=>{
+test('flash reads use original merchant routing without an author-menu country precondition',async t=>{
   for(const [region,local,origin] of [
     ['DE',true,'https://seller-de.tiktok.com'],['DE',false,'https://api16-normal-no1a.tiktokshopglobalselling.com'],
     ['GB',true,'https://seller-uk.tiktok.com'],['UK',false,'https://api16-normal-no1a.tiktokshopglobalselling.com'],
-    ['TH',true,null],['TH',false,null],['US',true,null],['US',false,null]
+    ['TH',true,'https://seller-th.tiktok.com'],['TH',false,'https://api16-normal-sg.tiktokshopglobalselling.com'],
+    ['US',true,'https://seller-us.tiktok.com'],['US',false,'https://seller.us.tiktokshopglobalselling.com'],
+    ['MY',true,'https://seller-my.tiktok.com'],['ID',true,'https://seller-id.tokopedia.com']
   ]){
     const calls=[];
     const mock=t.mock.method(globalThis,'fetch',async(url,options)=>{
@@ -23,9 +25,56 @@ test('flash region fallback covers packaged European local/cross-border identiti
       return Response.json({code:0,data:{total_count:0,products:[]}});
     });
     const result=await readFlashSalePage({page:1},pageUrl,null,async()=>{});
-    assert.equal(result.availability,origin?'available':'unconfirmed',`${region}/${local}`);
-    assert.equal(calls.length,origin?1:0);
-    if(origin){assert.equal(calls[0].url.origin,origin);assert.equal(calls[0].options.headers['x-tt-oec-region'],region);}
+    assert.equal(result.availability,'available',`${region}/${local}`);
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].url.origin,origin);assert.equal(calls[0].options.headers['x-tt-oec-region'],region);
+    mock.mock.restore();
+  }
+});
+
+test('unknown merchant region remains rejected before any promotion request',async t=>{
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async url=>{
+    if(new URL(url).pathname==='/api/v3/seller/common/get')return identity('ZZ');
+    calls++;throw new Error('Unexpected request');
+  });
+  await assert.rejects(readFlashSalePage({page:1},pageUrl,null,async()=>{}),/不在原版商品接口支持范围/);
+  assert.equal(calls,0);
+});
+
+test('Thai local and cross-border identities can read and create with exact SKU, timezone and limits',async t=>{
+  for(const local of [true,false]){
+    const origin=local?'https://seller-th.tiktok.com':'https://api16-normal-sg.tiktokshopglobalselling.com';
+    const shopPage=local?'https://seller-th.tiktok.com/homepage':'https://seller.tiktokshopglobalselling.com/homepage';
+    const pageContext={sellerId,origin:new URL(shopPage).origin,query:{timezone_name:'Asia/Bangkok'}};
+    const calls=[];
+    const mock=t.mock.method(globalThis,'fetch',async(url,options)=>{
+      if(new URL(url).pathname==='/api/v3/seller/common/get')return identity('TH',local);
+      calls.push({url:new URL(url),options});
+      return new URL(url).pathname.endsWith('/search_products')?
+        Response.json({code:0,data:{total_count:1,products:[{product_id:productId,skus:[{sku_id:skuId}]}]}}):
+        new Response('{"code":0,"data":{"promotion_id":9007199254740993999}}');
+    });
+    const data=await readFlashSalePage({page:1},shopPage,pageContext,async()=>{});
+    assert.deepEqual(data.context,{sellerId,region:'TH',origin,timeZone:'Asia/Bangkok'});
+    const input={...request(),expected:data.context};
+    input.products[0].skus[0].total_purchase_limit={limit_dimension:100,purchase_max_quantity:1};
+    const result=await createFlashSaleBatch(input,shopPage,pageContext,async()=>{},async()=>{});
+    assert.deepEqual(result,{status:'created',id:'9007199254740993999'});
+    assert.equal(calls.length,2);
+    assert.ok(calls.every(call=>call.url.origin===origin&&call.options.headers['x-tt-oec-region']==='TH'&&
+      call.url.searchParams.get('oec_seller_id')===sellerId&&call.url.searchParams.get('timezone_name')==='Asia/Bangkok'));
+    assert.deepEqual(JSON.parse(calls[1].options.body).flash_sale_products,input.products);
+    mock.mock.restore();
+  }
+});
+
+test('Thai platform read permission errors and verification remain visible',async t=>{
+  for(const payload of [{code:17003134,message:'permission denied'},{code:10000}]){
+    const mock=t.mock.method(globalThis,'fetch',async url=>new URL(url).pathname==='/api/v3/seller/common/get'?
+      identity('TH'):Response.json(payload));
+    await assert.rejects(readFlashSalePage({page:1},'https://seller-th.tiktok.com/homepage',null,async()=>{}),
+      payload.code===10000?/完成人工验证/:/17003134/);
     mock.mock.restore();
   }
 });

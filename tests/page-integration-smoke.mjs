@@ -381,6 +381,7 @@ try {
           }
           const expectedSellerId=url.hostname==='seller-us.tiktok.com'?'1234567890123456789':'9007199254740993123';
           if(!['seller-us.tiktok.com','seller.us.tiktokshopglobalselling.com'].includes(url.hostname)||region!=='US'||url.searchParams.get('oec_seller_id')!==expectedSellerId)throw Error('unexpected regional request');
+          if(url.pathname==='/api/v2/promotion/search_products')return Response.json({code:0,data:{total_count:0,products:[]}});
           if(url.pathname==='/api/v1/product/local/products/list'){
             if(!self.multiPageProducts)return new Response(fixtureList);
             if(url.searchParams.get('page_size')!=='50')throw Error('Unexpected transport page size');
@@ -567,7 +568,8 @@ try {
       report.tests.officialEditor={recommendationApplied:true,brandSkipped:true,nativeSavePending:true};
       await overviewFrame.getByRole('button',{name:'秒杀引流',exact:true}).click();
       await overviewFrame.getByRole('button',{name:'前往秒杀管理'}).click();
-      await overviewFrame.getByText(/US 店铺的秒杀入口需核对/).waitFor();
+      await overviewFrame.getByText('暂无符合条件的秒杀候选商品',{exact:true}).waitFor();
+      assert.ok((await worker.evaluate(()=>self.fixtureRequests)).some(call=>call.path==='/api/v2/promotion/search_products'&&call.region==='US'));
       await context.route('https://seller-de.tiktok.com/homepage',route=>route.fulfill({contentType:'text/html',body:'<main>Isolated German seller fixture</main>'}));
       await context.route('https://seller-de.tiktok.com/api/timezone-fixture?*',route=>route.fulfill({json:{code:0}}));
       await worker.evaluate(()=>{self.fixtureRequests=[];self.badFlashSale=true;});
@@ -622,7 +624,7 @@ try {
       await flash.getByRole('button',{name:'确认创建活动',exact:true}).click();
       await flash.getByText('成功 0，失败 1，待确认 0，未提交 5。',{exact:true}).waitFor();
       await flash.getByText('无创建新活动的权限',{exact:true}).waitFor();
-      report.tests.flashSale={regionFallback:true,malformedRetry:true,exactSkuId:true,defaultPriceAndSessions:true,
+      report.tests.flashSale={authorMenuNotRequired:true,malformedRetry:true,exactSkuId:true,defaultPriceAndSessions:true,
         skuOverrides:true,platformRequest:true,unknownStopsAndPersists:true,permissionDenial:true};
       await flash.getByRole('button',{name:'关闭',exact:true}).click();
       const recoveryReport={};
@@ -677,6 +679,83 @@ try {
         }
       }
       report.tests.flashSaleRecovery=recoveryReport;
+      const thaiSellerId='1234567890123456777',thaiProductId='9007199254740993771',thaiSkuId='9007199254740993772';
+      report.tests.flashSaleThai={};
+      for(const local of [true,false]){
+        const label=local?'本地':'跨境',shopOrigin=local?'https://seller-th.tiktok.com':merchantOrigin;
+        const apiOrigin=local?shopOrigin:'https://api16-normal-sg.tiktokshopglobalselling.com';
+        await context.route(shopOrigin+'/homepage',route=>route.fulfill({contentType:'text/html',body:'<main>Isolated Thai merchant fixture</main>'}));
+        await context.route(shopOrigin+'/api/timezone-fixture?*',route=>route.fulfill({json:{code:0}}));
+        await worker.evaluate(({local,apiOrigin,thaiSellerId,thaiProductId,thaiSkuId})=>{
+          self.thaiRequests=[];self.thaiReadVerification=local;self.thaiCreateDenied=false;
+          self.fetch=async(value,options)=>{
+            const url=new URL(value);
+            if(url.pathname==='/api/v3/seller/common/get')return Response.json({code:0,data:{global_seller:{global_seller_id:'17'},seller:{
+              seller_id:thaiSellerId,shop_region:'TH',seller_type:local?2:1}}});
+            if(url.origin!==apiOrigin||options?.headers?.['x-tt-oec-region']!=='TH'||url.searchParams.get('oec_seller_id')!==thaiSellerId)
+              throw Error('Unexpected Thai merchant request');
+            self.thaiRequests.push({path:url.pathname,origin:url.origin,timezone:url.searchParams.get('timezone_name'),body:JSON.parse(options.body)});
+            if(url.pathname==='/api/v2/promotion/search_products'){
+              if(self.thaiReadVerification)return Response.json({code:10000});
+              return Response.json({code:0,data:{total_count:1,products:[{product_id:thaiProductId,product_name:`泰国${local?'本地':'跨境'}模拟商品`,
+                inventory_quantity:10,sale_price_range:{lowest_price:'฿50.00',highest_price:'฿50.00'},
+                skus:[{sku_id:thaiSkuId,sku_name:'模拟 SKU',inventory_quantity:10,sale_price_range:{lowest_price:'฿50.00',lowest_price_value:'50'}}]}]}});
+            }
+            if(url.pathname==='/api/v1/promotion/flash_sale/create')return self.thaiCreateDenied?
+              Response.json({code:17003134,message:'无创建新活动的权限'}):new Response('{"code":0,"data":{"promotion_id":9007199254740993773}}');
+            throw Error('Unexpected Thai fixture endpoint');
+          };
+        },{local,apiOrigin,thaiSellerId,thaiProductId,thaiSkuId});
+        const thaiSeller=await context.newPage();
+        await thaiSeller.goto(shopOrigin+'/homepage');
+        await thaiSeller.evaluate(async sellerId=>{await (await fetch(`/api/timezone-fixture?oec_seller_id=${sellerId}&timezone_name=Asia%2FBangkok`)).text();},thaiSellerId);
+        await thaiSeller.locator('#tk-personal-page-root [data-open-main]').click();
+        const thai=thaiSeller.frameLocator('#tk-personal-page-root iframe');
+        await thai.locator('[data-nav="flashsales"]').click();
+        if(local){
+          await thai.getByRole('alert').getByText(/完成人工验证/).waitFor();
+          await worker.evaluate(()=>{self.thaiReadVerification=false;});
+          await thai.getByRole('button',{name:'重试读取',exact:true}).click();
+        }
+        await thai.getByText(`泰国${label}模拟商品`,{exact:true}).waitFor();
+        await thai.getByText('店铺时区 Asia/Bangkok',{exact:true}).waitFor();
+        await thai.getByRole('button',{name:'预览 SKU',exact:true}).click();
+        await thai.getByLabel(`SKU ${thaiSkuId} 价格模式`).selectOption('fixed_price');
+        await thai.getByLabel(`SKU ${thaiSkuId} 价格数值`).fill('35');
+        await thai.getByLabel(`SKU ${thaiSkuId} 总限购量`).fill('1');
+        await thai.getByRole('button',{name:'保存 SKU 设置',exact:true}).click();
+        await thai.getByRole('cell',{name:'35.00',exact:true}).waitFor();
+        await thai.getByRole('button',{name:'关闭',exact:true}).click();
+        await thai.locator('[name="timeType"]').selectOption('custom');
+        const thaiTime=milliseconds=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+          .format(new Date(milliseconds)).replace(' ','T');
+        await thai.locator('[name="start"]').fill(thaiTime(Date.now()+86400000));
+        await thai.locator('[name="end"]').fill(thaiTime(Date.now()+90000000));
+        await thai.getByRole('button',{name:'预览活动',exact:true}).click();
+        await thai.getByText(/共 1 件商品，分 1 组.*预计 1 场/).waitFor();
+        await thai.getByLabel('活动名称前缀').fill(`泰国${label}模拟验收`);
+        await thai.getByRole('button',{name:'确认创建活动',exact:true}).click();
+        await thai.getByRole('heading',{name:'秒杀活动结果',exact:true}).waitFor();
+        await thai.getByText('已创建 · 9007199254740993773',{exact:true}).waitFor();
+        const thaiCalls=await worker.evaluate(()=>self.thaiRequests);
+        assert.ok(thaiCalls.every(call=>call.origin===apiOrigin&&call.timezone==='Asia/Bangkok'));
+        const thaiWrites=thaiCalls.filter(call=>call.path.endsWith('/flash_sale/create'));
+        assert.equal(thaiWrites.length,1);
+        const sku=thaiWrites[0].body.flash_sale_products[0].skus[0];
+        assert.deepEqual([sku.product_id,sku.sku_id,sku.flash_sale_price],[thaiProductId,thaiSkuId,'35.00']);
+        assert.deepEqual(sku.total_purchase_limit,{limit_dimension:100,purchase_max_quantity:1});
+        assert.equal(Number(thaiWrites[0].body.period.end_time)-Number(thaiWrites[0].body.period.start_time),3600);
+        await thaiSeller.screenshot({path:path.join(reports,`flash-sale-thai-${local?'local':'crossborder'}.png`),fullPage:true});
+        await thai.getByRole('button',{name:'关闭',exact:true}).click();
+        await worker.evaluate(()=>{self.thaiCreateDenied=true;});
+        await thai.getByRole('button',{name:'预览活动',exact:true}).click();
+        await thai.getByRole('button',{name:'确认创建活动',exact:true}).click();
+        await thai.getByText('无创建新活动的权限',{exact:true}).waitFor();
+        await thai.getByRole('heading',{name:'秒杀活动结果',exact:true}).waitFor();
+        assert.equal(await worker.evaluate(async sellerId=>(await chrome.storage.local.get(`flash-sale-pending:TH:${sellerId}`))[`flash-sale-pending:TH:${sellerId}`]),undefined);
+        report.tests.flashSaleThai[local?'local':'crossborder']={origin:apiOrigin,timezone:'Asia/Bangkok',read:true,skuPriceAndLimit:true,create:true,permissionDenied:true,verificationRetry:local};
+        await thaiSeller.close();
+      }
       if(!report.tests.documentStartMainObserver||!report.tests.mockReadExactId||!report.tests.mockZeroAndRate||report.tests.selectedCsv.headerCount!==27||!report.tests.selectedCsv.exactId||sellerErrors.length)throw Error('Mock extension integration check failed');
     }
     report.limitations.push('All seller responses are isolated route fixtures; no actual shop account, live API or AI generation was exercised.');

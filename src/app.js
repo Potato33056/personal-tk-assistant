@@ -27,7 +27,7 @@ let productCategories=[],productCategoryDraft=[],productCategorySelection=[];
 let productWrite=null,productWriteBusy=false,titleQueue=[],trafficFilter=null;
 let officialQueue=[];
 const newFlashSaleState=()=>({items:[],ids:new Set(),selected:new Set(),total:null,nextPage:1,page:1,keyword:'',loading:false,
-  error:'',region:'',context:null,pending:null,config:{groupSize:FLASH_GROUP_SIZE,skuOverrides:{},...Object.fromEntries(
+  error:'',context:null,pending:null,config:{groupSize:FLASH_GROUP_SIZE,skuOverrides:{},...Object.fromEntries(
     (ui?.pages.flashsales.fields??[]).filter(field=>field.default!=null).map(field=>[field.key,field.default]))}});
 let flashSale=newFlashSaleState();
 let flashPlan=null,flashTask=null;
@@ -36,7 +36,7 @@ const productFetchPageSize=50;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.20';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.21';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:state.view==='flashsales'?flashSale.context:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||productWriteBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -287,7 +287,6 @@ function flashActivityUrl(){return new URL('/promotion/marketing-tools/managemen
 function flashSaleWorkspace(){
   const f=flashSale;
   if(!ctx.canReadProducts)return notice('请在已登录的商家后台打开秒杀管理。');
-  if(f.region)return notice(`${f.region} 店铺的秒杀入口需核对原版下发的地区配置，当前尚未确认。`);
   const rows=flashSaleRows(),pageCount=Math.max(1,Math.ceil(rows.length/FLASH_PAGE_SIZE));
   const current=rows.slice((f.page-1)*FLASH_PAGE_SIZE,f.page*FLASH_PAGE_SIZE);
   const complete=f.total!==null&&f.items.length===f.total&&!f.error;
@@ -343,7 +342,6 @@ async function loadFlashSale({reload=false}={}){
     do{
       const data=await platform.readFlashSaleProducts(f.nextPage,f.context,ctx.epoch);
       if(f!==flashSale)return;
-      if(data.availability==='unconfirmed'){f.region=data.region;return;}
       if(f.total!==null&&f.total!==data.total)throw new Error('平台商品总数已变化，请重新加载候选商品。');
       if(data.products.some(product=>f.ids.has(product.id)))throw new Error('平台返回跨页重复商品，请重新加载候选商品。');
       f.context=data.context;f.total=data.total;f.pending=data.pending;
@@ -1064,7 +1062,7 @@ async function handleClick(event){
         else if(reloadMetrics)await reloadProductMetrics();
       }
       if(state.view==='opportunities'&&!opportunities.loaded&&!opportunities.error)await loadOpportunities();
-      if(state.view==='flashsales'&&flashSale.total===null&&!flashSale.region&&!flashSale.error)await loadFlashSale();
+      if(state.view==='flashsales'&&flashSale.total===null&&!flashSale.error)await loadFlashSale();
       return;
     }
     if(button.dataset.sort){state.sort={key:button.dataset.sort,direction:state.sort.key===button.dataset.sort&&state.sort.direction==='asc'?'desc':'asc'};render();return;}
@@ -1074,12 +1072,12 @@ async function handleClick(event){
       case 'load-products':await loadProducts({force:button.dataset.force==='true'});break;
       case 'flash-lead-info':{
         modal.innerHTML=`<div class="modal-head"><h2>秒杀引流</h2>${btn('关闭','close-modal')}</div>
-          <p>商品管理的秒杀引流入口需要原版下发的地区配置。已核对的地区可以在「秒杀管理」读取候选商品并预览。</p>
+          <p>进入「秒杀管理」后，使用当前商家会话读取候选商品并预览活动。可用商品、价格和活动权限以 TikTok 返回结果为准。</p>
           <div class="actions">${btn('前往秒杀管理','go-flash','class="primary"')}</div>`;
         if(!modal.open)modal.showModal();break;
       }
       case 'go-flash':modal.close();state.view='flashsales';await persistPreferences();render();
-        if(flashSale.total===null&&!flashSale.region&&!flashSale.error)await loadFlashSale();break;
+        if(flashSale.total===null&&!flashSale.error)await loadFlashSale();break;
       case 'load-flash':await loadFlashSale({reload:!flashSale.error});break;
       case 'flash-page':flashSale.page=Number(button.dataset.page);render();break;
       case 'preview-flash-skus':{

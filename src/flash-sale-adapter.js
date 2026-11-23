@@ -1,4 +1,4 @@
-import {OMNIA_REGIONS,merchantApiOrigin,readMerchantIdentity} from './product-adapter.js';
+import {merchantApiOrigin,readMerchantIdentity} from './product-adapter.js';
 import {parseSellerJson} from './product-actions.js';
 import {FLASH_MAX_GROUP_SIZE,FLASH_PAGE_SIZE} from './flash-sale-model.js';
 
@@ -33,12 +33,8 @@ export async function readFlashSalePage({page,expected},pageUrl,pageContext,asse
   const source=new URL(pageUrl);
   const explicitSeller=source.searchParams.get('oec_seller_id');
   if(explicitSeller&&explicitSeller!==sellerId)throw changed();
-  // Aurora's standalone menu also uses the packaged OM_ALL_REGIONS list (including LOCAL- variants).
+  // Aurora's author-config flag controls menu visibility, not merchant API access.
   await assertPage();
-  if(!OMNIA_REGIONS.includes(region)){
-    if(expected)throw changed();
-    return {availability:'unconfirmed',region};
-  }
   const origin=merchantApiOrigin(merchant);
   if(expected&&(expected.sellerId!==sellerId||expected.region!==region||expected.origin!==origin))throw changed();
   const query=boundQuery(sellerId,source,origin,pageContext);
@@ -78,7 +74,7 @@ export async function readFlashSalePage({page,expected},pageUrl,pageContext,asse
 export async function verifyFlashSaleSeller(expected,pageUrl,assertPage){
   const source=new URL(pageUrl),merchant=await readMerchantIdentity(pageUrl,parseSellerJson);
   const explicit=source.searchParams.get('oec_seller_id');
-  if(!expected||!OMNIA_REGIONS.includes(merchant.region)||expected.sellerId!==merchant.sellerId||
+  if(!expected||expected.sellerId!==merchant.sellerId||
     expected.region!==merchant.region||expected.origin!==merchantApiOrigin(merchant)||explicit&&explicit!==merchant.sellerId)throw changed();
   await assertPage();
   return source;
