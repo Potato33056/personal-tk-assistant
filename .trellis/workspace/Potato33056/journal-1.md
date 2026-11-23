@@ -1,0 +1,42 @@
+# Journal - Potato33056 (Part 1)
+
+> AI development session journal
+> Started: 2026-11-23
+
+---
+
+
+
+## Session 1: v0.2.20 flash sale recovery
+<!-- trellis-session: v=2 fp=b165b56dedb3693c -->
+
+**Date**: 2026-11-23
+**Task**: v0.2.20 flash sale recovery
+**Branch**: `codex/flash-sale-recovery`
+
+### Summary
+
+Audited static versus dynamic region gates; implemented source-backed price exclusion and overlap recovery while retaining unknown-outcome pending stop.
+
+### Main Changes
+
+- Retained Taste, feature entries and deferred author authentication; actual CLF values remain missing.
+- Preserved exclusion history on retry RPC exceptions and synchronized delayed activity names with actual shop-time windows.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `83fd9ac` | feat: recover explicit flash sale price and activity conflicts |
+
+### Testing
+
+- [OK] Build v0.2.20; 120 offline tests; both browser suites and final page-integration rerun passed. Real network requests: 0; real shop login: false.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Obtain legitimate region CLF evidence; separately accept candidate data, price failures and overlap outcomes in the users real shop. Unknown-outcome batch splitting remains deferred.
