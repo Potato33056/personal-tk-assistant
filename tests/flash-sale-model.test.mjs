@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {buildDiscountProducts,discountSchedule,filterFlashSaleProducts,flashSaleSchedule} from '../src/flash-sale-model.js';
+import {buildDiscountProducts,buildFlashSaleProducts,discountSchedule,filterFlashSaleProducts,flashSaleSchedule,previewDiscountPrices} from '../src/flash-sale-model.js';
 
 test('flash candidates match lists of product or SKU IDs and exact SKU names, then apply exclusions and numeric prices',()=>{
   const a={id:'9007199254740993001',name:'Alpha 棉布',skus:[{sku_id:'9007199254740993999',sku_name:'  Blue / M '}],priceRange:{lowest_price_value:'10.0'}};
@@ -44,4 +44,13 @@ test('product discount uses one window, its own SKU rates and separate limits',(
   assert.deepEqual(product.skus.map(sku=>sku.discount_percentage),['17','25','12.5']);
   assert.deepEqual(product.skus.map(sku=>sku.total_purchase_limit?.purchase_max_quantity),[3,3,undefined]);
   assert.deepEqual(product.skus[0].user_purchase_limit,{limit_dimension:-1,purchase_max_quantity:-1});
+});
+
+test('discount previews use the original precision and both builders reject an obsolete SKU setting',()=>{
+  const product={id:'123',skus:[{sku_id:'11',sale_price_range:{lowest_price_value:'29.99'}}]};
+  const config={lowestSkuDiscount:16.5,otherSkuDiscount:20,mode:'discount'};
+  assert.equal(previewDiscountPrices(product,config)[0].price,'25.04');
+  const stale={...config,skuOverrides:{'123':{'12':{limitTotal:1}}}};
+  assert.throws(()=>buildDiscountProducts([product],stale),/SKU 12 已不在当前商品快照/);
+  assert.throws(()=>buildFlashSaleProducts([product],stale,'TH'),/SKU 12 已不在当前商品快照/);
 });

@@ -9,8 +9,10 @@ const epochs=new Map();
 const pendingMetrics=new Map();
 const activeProductWrites=new Set();
 const activeFlashWrites=new Set();
+let clearedFlashSnapshotsAt=0;
 const flashWriteKey=({region,sellerId})=>`flash-sale-pending:${region}:${sellerId}`;
 const officialEditorKey=id=>`official-editor:${id}`;
+const scopeError=message=>Object.assign(new Error(message),{scopeChanged:true});
 const metricKey=sender=>`${sender.tab?.id}:${sender.frameId}`;
 function dropMetrics(tabId){for(const [key,entry] of pendingMetrics)if(entry.tabId===tabId)pendingMetrics.delete(key);}
 const epochsReady=chrome.storage.session.get('pageEpochs').then(data=>{for(const [id,epoch] of Object.entries(data.pageEpochs||{}))epochs.set(Number(id),epoch);});
@@ -51,6 +53,12 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(message?.type==='PAGE_CONTEXT_CHANGED'&&sender.tab?.id&&sender.frameId===0&&/^https:/.test(sender.url||'')){
     epochsReady.then(()=>{const epoch=(epochs.get(sender.tab.id)||0)+1;epochs.set(sender.tab.id,epoch);dropMetrics(sender.tab.id);chrome.storage.session.set({pageEpochs:Object.fromEntries(epochs)});chrome.tabs.sendMessage(sender.tab.id,{type:'PAGE_CONTEXT_INVALIDATED',epoch}).catch(()=>{});respond({ok:true});});return true;
   }
+  if(message?.type==='PANEL_OPEN_VIEW'&&sender.tab?.id&&sender.frameId===0&&
+    TKPagePolicy.resolve(sender.url||'').canOpenMain&&message.view==='opportunities'&&typeof message.panelId==='string'){
+    chrome.runtime.sendMessage({type:'PANEL_OPEN_VIEW',panelId:message.panelId,view:message.view})
+      .then(()=>respond({ok:true}),()=>respond({ok:false}));
+    return true;
+  }
   if(message?.type==='CLAIM_OFFICIAL_EDITOR'&&sender.tab?.id&&sender.frameId===0&&/^https:/.test(sender.url||'')){
     (async()=>{
       const key=officialEditorKey(sender.tab.id);
@@ -89,12 +97,13 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       const before=await currentScope(sender);
       if(!before.canReadProducts||before.epoch!==message.contextEpoch)return;
       const {context,products,total,startedAt}=message;
-      if(!context||!Number.isSafeInteger(startedAt)||!Array.isArray(products)||products.length!==total)return;
+      if(!context||!Number.isSafeInteger(startedAt)||startedAt<=clearedFlashSnapshotsAt||!Array.isArray(products)||products.length!==total)return;
       await savePromotionSnapshot(context,{products,total,startedAt});
     })().then(()=>respond({ok:true}),()=>respond({ok:false}));
     return true;
   }
   if(message?.type==='CLEAR_FLASH_SNAPSHOTS'){
+    clearedFlashSnapshotsAt=Date.now();
     clearProductSnapshots(new Set(['promotion'])).then(()=>respond({ok:true}),()=>respond({ok:false}));
     return true;
   }
@@ -138,12 +147,18 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         const pending=(await chrome.storage.local.get(key))[key];
         if(pending)return {status:'unknown',message:'有一笔创建结果待确认，请先核对活动记录。',pending,stop:true};
         const marker={name:message.name,start:message.start,end:message.end};
-        const result=await createFlashSaleBatch(message,before.url,pageContext,assertPage,async()=>{
-          await assertPage();
-          await invalidatePromotionSnapshot(message.expected).catch(()=>{});
-          await chrome.storage.local.set({[key]:marker});
-          try{await assertPage();}catch(error){await chrome.storage.local.remove(key);throw error;}
-        });
+        let result,writeStarted=false;
+        try{
+          result=await createFlashSaleBatch(message,before.url,pageContext,assertPage,async()=>{
+            await assertPage();
+            await invalidatePromotionSnapshot(message.expected).catch(()=>{});
+            await chrome.storage.local.set({[key]:marker});
+            try{await assertPage();}catch(error){await chrome.storage.local.remove(key);throw error;}
+            writeStarted=true;
+          });
+        }finally{
+          if(writeStarted)await invalidatePromotionSnapshot(message.expected).catch(()=>{});
+        }
         if(result.status==='unknown')return {...result,pending:marker};
         try{await chrome.storage.local.remove(key);return result;}
         catch{return {...result,pending:marker,stop:true};}
@@ -204,18 +219,19 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       const before=await currentScope(sender);
       if(!before.canReadOpportunities)throw new Error('请在已登录的 TikTok Shop 商家后台打开商品机会。');
       const {contextEpoch,page,pageSize,keyword,categoryInfos,opportunityType,expectedSellerId,expectedRegion,expectedOrigin,categories,exportPage}=message.options||{};
-      if(contextEpoch!==before.epoch)throw new Error('页面或店铺已切换，请重新打开网页内的 TK极光入口。');
+      if(contextEpoch!==before.epoch)throw scopeError('页面或店铺已切换，请重新打开网页内的 TK极光入口。');
       let pageContext;
       try{
         const [result]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:readSellerPageQuery,args:[before.url]});
         pageContext=result?.result;
       }catch{/* Store identity can be resolved without optional page parameters. */}
       const current=await currentScope(sender);
-      if(current.epoch!==before.epoch||current.url!==before.url)throw new Error('页面或店铺已切换，本次旧商机结果已丢弃。');
+      if(current.epoch!==before.epoch||current.url!==before.url)throw scopeError('页面或店铺已切换，本次旧商机结果已丢弃。');
       const response=await readOpportunities({page,pageSize,keyword,categoryInfos,opportunityType,expectedSellerId,expectedRegion,expectedOrigin,categories},before.url,pageContext);
       const after=await currentScope(sender);
-      if(after.epoch!==before.epoch||after.url!==before.url)throw new Error('页面或店铺已切换，本次旧商机结果已丢弃。');
+      if(after.epoch!==before.epoch||after.url!==before.url)throw scopeError('页面或店铺已切换，本次旧商机结果已丢弃。');
       if(response.ok!==true){
+        if(response.scopeChanged)throw scopeError(response.error);
         if(response.listControls)return {...response.listControls,readError:response.error};
         throw new Error(response.error);
       }
@@ -224,15 +240,15 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       try{
         const {receivedCount,...list}=readOpportunityListPayload(payload,{deduplicate:exportPage!==true});
         return {...data,...list,receivedCount,hasMore:list.total===null?receivedCount>=data.pageSize:data.page*data.pageSize<list.total};
-      }catch(error){return {...data,readError:error.message};}
-    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));
+      }catch(error){return {...data,readError:error.message,businessRejected:error.businessRejected===true};}
+    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true}));
     return true;
   }
   if(message?.type==='READ_PRODUCTS'){
     (async()=>{
       const before=await currentScope(sender);
       if(!before.canReadProducts)throw new Error('请在已登录的 TikTok Shop 商家后台打开 TK极光。');
-      if(message.options?.contextEpoch!==before.epoch)throw new Error('页面或店铺已切换，请重新打开网页内的 TK极光入口。');
+      if(message.options?.contextEpoch!==before.epoch)throw scopeError('页面或店铺已切换，请重新打开网页内的 TK极光入口。');
       const key=metricKey(sender);
       const {page,pageSize,dateRange,expectedSellerId,expectedRegion,expectedOrigin,includeMetrics,storeList,storeMetrics,metricsOnly}=message.options;
       const deferMetrics=includeMetrics!==false&&metricsOnly!==true;
@@ -262,12 +278,12 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
           pageContext=result?.result;
         }catch{/* Store identity can be resolved without optional page parameters. */}
         const current=await currentScope(sender);
-        if(current.epoch!==before.epoch||current.scopeKey!==before.scopeKey)throw new Error('页面或店铺已切换，请重新打开网页内的 TK极光入口。');
+        if(current.epoch!==before.epoch||current.scopeKey!==before.scopeKey)throw scopeError('页面或店铺已切换，请重新打开网页内的 TK极光入口。');
         response=await readProducts(options,before.url,pageContext);
       }
       const after=await currentScope(sender);
-      if(after.epoch!==before.epoch||after.scopeKey!==before.scopeKey)throw new Error('页面或店铺已切换，本次旧页面结果已丢弃。');
-      if(response?.ok===false)throw new Error(response.error);
+      if(after.epoch!==before.epoch||after.scopeKey!==before.scopeKey)throw scopeError('页面或店铺已切换，本次旧页面结果已丢弃。');
+      if(response?.ok===false)throw response.scopeChanged?scopeError(response.error):new Error(response.error);
       if(options.metricsOnly&&response?.ok===true&&Array.isArray(response.data?.stats))return response.data;
       if(response?.ok!==true||!Array.isArray(response.data?.products)){
         throw new Error('商品读取脚本未能返回数据。请重新加载扩展并刷新商家页面。');
@@ -279,7 +295,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       pendingMetrics.set(key,{token,tabId:sender.tab.id,documentId:sender.documentId,scope:before,metricsRead,
         dateRange:data.dateRange,pageContext,expiresAt:Date.now()+60000});
       return {...data,metricsToken:token};
-    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));return true;
+    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true}));return true;
   }
   if(message?.type==='READ_PRODUCT_METRICS'){
     (async()=>{

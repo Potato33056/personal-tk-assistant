@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
+import {trialContentSecurityPolicy} from '../tools/trial-policy.mjs';
 const reportDir=path.resolve('reports');await fs.mkdir(reportDir,{recursive:true});
 const browser=await chromium.launch({executablePath:testChromeExecutable(reportDir),headless:true});
 const report={externalRequests:0,checks:[],errors:[],realStore:false,realAI:false};
@@ -19,7 +20,8 @@ function routeTrial(context){
     if(url.origin!==trialOrigin){report.externalRequests++;return route.abort();}
     if(url.pathname==='/api/bootstrap')return route.fulfill({json:{token:'test-token'}});
     const filename=url.pathname.slice(1);
-    if(trialFiles.has(filename))return route.fulfill({path:path.resolve('dist',filename)});
+    if(trialFiles.has(filename))return route.fulfill({path:path.resolve('dist',filename),
+      ...(filename.endsWith('.html')?{headers:{'content-security-policy':trialContentSecurityPolicy}}:{})});
     return route.fulfill({status:404});
   });
 }
@@ -48,7 +50,10 @@ try{
   await page.locator('#provider-preset').selectOption('openai');
   await page.locator('[name="apiKey"]').fill('offline-test-key');await page.locator('[name="textModel"]').fill('offline-text-model');await page.locator('[name="imageModel"]').fill('offline-image-model');await page.getByRole('button',{name:'保存',exact:true}).click();
   const aiInputs=[],pixel='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=';
-  await page.route('**/api/ai',route=>{const {input}=route.request().postDataJSON();aiInputs.push(input);return route.fulfill({json:{
+  let aiTimeout=false;
+  await page.route('**/api/ai',route=>{const {input}=route.request().postDataJSON();aiInputs.push(input);
+    if(aiTimeout)return route.fulfill({status:400,json:{code:'TIMEOUT',error:'已提交，结果暂未确认'}});
+    return route.fulfill({json:{
     images:Array.from({length:input.count??1},()=>({url:'data:image/png;base64,'+pixel,mimeType:'image/png'})),id:'offline-fixture'}});});
   await page.getByRole('button',{name:'AI智能体',exact:true}).click();await page.locator('#image-form textarea').fill('仅供自动化检查的输入，不是真实商品');await page.getByRole('button',{name:'提交任务',exact:true}).click();await page.locator('.task img').waitFor();assert.match(await page.locator('.task .pill').textContent(),/已完成/);report.checks.push('image generation UI handles local stub result without real AI call');
   await page.locator('#image-form [name="image"]').setInputFiles({name:'reference.gif',mimeType:'image/gif',buffer:Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64')});
@@ -66,6 +71,12 @@ try{
   assert.equal(await page.locator('#image-form [name="count"]').inputValue(),'2');
   assert.equal(aiInputs.length,2);
   report.checks.push('GIF and reference above 15MB accepted; free size/count forwarded once; file changes preserve chosen fields');
+  aiTimeout=true;
+  await page.locator('#image-form [name="image"]').setInputFiles([]);
+  await page.locator('#image-form textarea').fill('超时状态测试');
+  await page.getByRole('button',{name:'提交任务',exact:true}).click();
+  await page.getByText('待核对',{exact:true}).waitFor();
+  report.checks.push('a timed-out paid request is shown as unconfirmed');
   for(const id of ['opportunities','collections','flashsales','discounts','violations','reviews','hotsale','rankings','exchange','resources','updates']){await page.locator('[data-nav="'+id+'"]').click();assert.equal(await page.locator('main h1').count(),1);assert.equal(await page.getByText('[object Object]',{exact:false}).count(),0);}
   report.checks.push('all pages render without object labels or script errors');
   const clean=await browser.newContext({viewport:{width:1280,height:960},colorScheme:'light'});

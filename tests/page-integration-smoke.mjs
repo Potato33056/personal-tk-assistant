@@ -66,7 +66,7 @@ try {
         self.fetch=async(value,options)=>{
           const url=new URL(value);
           if(url.hostname!=='seller-us.tiktok.com')return new Response(null,{status:403});
-          if(url.pathname==='/api/v3/seller/common/get')return new Response('{"code":0,"data":{"global_seller":{"global_seller_id":"17"},"seller":{"seller_id":1234567890123456789,"shop_region":"US","seller_type":2}}}');
+          if(url.pathname==='/api/v3/seller/common/get')return new Response(`{"code":0,"data":{"global_seller":{"global_seller_id":"17"},"seller":{"seller_id":${self.changedOpportunitySeller?'1234567890123456790':'1234567890123456789'},"shop_region":"US","seller_type":2}}}`);
           const query=Object.fromEntries(url.searchParams);
           if(url.pathname===opportunityCategoryPath){
             if(options.method!=='GET'||query.require_image!=='true'||query.need_deactive_categories!=='false'||query.fp!=='verify_fixture')return Response.json({code:99});
@@ -79,6 +79,7 @@ try {
           const body=JSON.parse(options.body);
           self.opportunityCalls.push({body,query,region:options.headers['x-tt-oec-region']});
           if(self.requireOpportunityVerification)return Response.json({code:0,data:{code:10000}},{status:403});
+          if(self.partialExportFixture&&body.page_number===2)return Response.json({code:314159});
           if(query.fp!=='verify_fixture')return Response.json({code:314159});
           if(body.search_text==='无结果')return Response.json({code:'0',message:'success',data:null,total_product_count:'0'});
           if(body.search_text==='接口拒绝')return Response.json({code:314159,message:'test backend text'});
@@ -232,6 +233,9 @@ try {
       await frame.locator('[data-page-tool="showPluginWindowLite"]').check();await seller.locator('#tk-personal-page-root [data-page-tool="products"]').waitFor();report.tests.livePageToolSwitch=true;
       await frame.locator('[data-page-tool="showTikTokSellerBtn"]').uncheck();await seller.locator('#tk-personal-page-root [data-open-main]').waitFor({state:'detached'});await frame.locator('[data-page-tool="showTikTokSellerBtn"]').check();await seller.locator('#tk-personal-page-root [data-open-main]').waitFor();report.tests.liveLogoSwitch=true;
       await frame.getByRole('button',{name:'折叠菜单',exact:true}).click();if(!await frame.locator('.shell').evaluate(node=>node.classList.contains('nav-collapsed')))throw Error('Navigation did not collapse');await frame.getByRole('button',{name:'折叠菜单',exact:true}).click();report.tests.navigationCollapse=true;
+      await seller.evaluate(()=>fetch('/api/v1/product/local/products/list?oec_seller_id=1234567890123456789'));
+      assert.equal(await seller.locator('#tk-personal-page-root .overlay').isVisible(),true);
+      report.tests.sameShopHeaderlessRequestPreservesPanel=true;
       await seller.screenshot({path:path.join(reports,'page-integration-fixed-layout.png'),fullPage:true});
       await installOpportunityFixture();
       await seller.evaluate(()=>history.pushState({},'', '/product/opportunity?oec_seller_id=1234567890123456789'));
@@ -252,6 +256,12 @@ try {
       const opportunityFrame=await openOpportunities(opportunityToolbar.getByRole('button',{name:'查看商品机会'}));
       await opportunityFrame.getByText('离线商机 精选 / 1',{exact:true}).waitFor();
       assert.deepEqual((await lastLead()).body.theme_code,['most_wanted','global_best_seller']);
+      await opportunityFrame.locator('[data-nav="settings"]').click();
+      await seller.evaluate(()=>document.getElementById('tk-personal-page-root').shadowRoot.querySelector('[data-open-main]').click());
+      await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'hidden'});
+      await opportunityToolbar.getByRole('button',{name:'查看商品机会'}).click();
+      await opportunityFrame.getByRole('heading',{name:'商品机会',exact:true}).waitFor();
+      report.tests.existingPanelExplicitView=true;
       await opportunityFrame.getByRole('button',{name:'消费者热搜',exact:true}).click();
       await opportunityFrame.getByText('离线商机 2 / 1',{exact:true}).waitFor();
       const secondType=await lastLead();
@@ -288,7 +298,7 @@ try {
       await seller.screenshot({path:path.join(reports,`opportunity-list-${manifest.version}.png`)});
       const exportStart=(await leads()).length;
       await worker.evaluate(()=>{self.exportFixture=true;});
-      const opportunityDownload=seller.waitForEvent('download');
+      const opportunityDownload=seller.waitForEvent('download',{timeout:10000});
       await opportunityFrame.getByRole('button',{name:'导出商机',exact:true}).click();
       const downloaded=await opportunityDownload;
       await worker.evaluate(()=>{self.exportFixture=false;});
@@ -301,6 +311,15 @@ try {
       assert.match(opportunityCsv,/"12","未提报"/);
       assert.equal(opportunityCsv.split('\r\n').length,200);
       await opportunityFrame.getByRole('dialog').waitFor({state:'hidden'});
+      await worker.evaluate(()=>{self.exportFixture=true;self.partialExportFixture=true;});
+      const partialDownload=seller.waitForEvent('download',{timeout:10000});
+      await opportunityFrame.getByRole('button',{name:'导出商机',exact:true}).click();
+      const partial=await partialDownload;
+      assert.match(partial.suggestedFilename(),/商机数据_部分_/);
+      assert.equal((await fs.readFile(await partial.path(),'utf8')).split('\r\n').length,101);
+      await worker.evaluate(()=>{self.exportFixture=false;self.partialExportFixture=false;});
+      await opportunityFrame.getByRole('dialog').waitFor({state:'hidden'});
+      report.tests.opportunityPartialExport=true;
       await opportunityFrame.getByRole('button',{name:'下一页'}).click();
       await opportunityFrame.getByText('离线商机 2 / 2',{exact:true}).waitFor();
       await opportunityFrame.getByLabel('每页商机数量').selectOption('20');
@@ -330,9 +349,15 @@ try {
       assert.equal(await opportunityFrame.getByRole('columnheader',{name:'搜索次数'}).count(),0);
       assert.deepEqual((await lastLead()).body.exclude_theme_code,['top_picks','holiday_trends','global_best_seller']);
       await opportunityFrame.getByText('搜索：1,234 次',{exact:true}).waitFor();
+      await worker.evaluate(()=>{self.changedOpportunitySeller=true;});
+      await opportunityFrame.getByRole('button',{name:'搜索',exact:true}).click();
+      await opportunityFrame.getByText('请在已登录的商家后台打开商品机会。',{exact:true}).waitFor();
+      assert.equal(await opportunityFrame.getByText('离线商机 3 / 1',{exact:true}).count(),0);
+      await worker.evaluate(()=>{self.changedOpportunitySeller=false;});
+      report.tests.sameUrlOpportunitySellerChangeDropsRows=true;
       report.tests.opportunityReadOnly={sourcePath:opportunityPath,exactId:true,searchAndPagination:true,verificationAndRetry:true,regionTypeSwitch:true,nativeFp:true,explicitEmptySuccess:true,businessErrorCode:true,categoryFilters:true,numericSortAndPageJump:true,filteredExport:true};
       await seller.evaluate(()=>history.replaceState({},'', '/product/manage?oec_seller_id=1234567890123456789'));await seller.locator('#tk-personal-page-root [data-page-tool="products"]').waitFor();await seller.locator('#tk-personal-page-root [data-open-main]').click();
-      const reopened=seller.frames().find(candidate=>candidate.url().includes('/app.html?'));if(reopened)await reopened.locator('main').waitFor();await seller.evaluate(()=>history.pushState({},'', '/product/manage?oec_seller_id=999999999999999999'));await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.shopSwitchClosesOldFrame=true;await seller.evaluate(()=>history.replaceState({},'', '/product/manage'));await seller.locator('#tk-personal-page-root [data-page-tool="products"]').waitFor();await seller.locator('#tk-personal-page-root [data-open-main]').click();await seller.waitForFunction(()=>document.getElementById('tk-personal-page-root')?.shadowRoot.querySelector('iframe'));await seller.evaluate(async()=>{await fetch('/api/v1/product/local/products/list?oec_seller_id=1234567890123456789&aid=6556',{headers:{'x-tt-oec-region':'GB','agw-js-conv':'str'}});});await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.sameUrlRegionChangeInvalidates=true;let closeNavigation=seller.waitForEvent('framenavigated',{predicate:f=>f.url().includes('/app.html?')});await seller.locator('#tk-personal-page-root [data-open-main]').click();const closingFrame=await closeNavigation;await closingFrame.locator('main').waitFor();report.tests.closePanelId=await closingFrame.evaluate(()=>({panel:new URLSearchParams(location.search).get('panel'),extension:chrome.runtime.id,modal:document.querySelector('dialog').open}));await seller.keyboard.press('Escape');await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.escapeClosesPanel=true;closeNavigation=seller.waitForEvent('framenavigated',{predicate:f=>f.url().includes('/app.html?')});await seller.locator('#tk-personal-page-root [data-open-main]').click();await closeNavigation;if(await seller.locator('#tk-personal-page-root iframe').count()!==1)throw Error('Duplicate iframe');await seller.locator('#tk-personal-page-root .overlay').click({position:{x:10,y:120}});await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.maskClosesAndReopenSingleton=true;
+      const reopened=seller.frames().find(candidate=>candidate.url().includes('/app.html?'));if(reopened)await reopened.locator('main').waitFor();await seller.evaluate(()=>history.pushState({},'', '/product/manage?oec_seller_id=999999999999999999'));await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.shopSwitchClosesOldFrame=true;await seller.evaluate(()=>history.replaceState({},'', '/product/manage'));await seller.locator('#tk-personal-page-root [data-page-tool="products"]').waitFor();await seller.locator('#tk-personal-page-root [data-open-main]').click();await seller.waitForFunction(()=>document.getElementById('tk-personal-page-root')?.shadowRoot.querySelector('iframe'));await seller.evaluate(async()=>{await fetch('/api/v1/product/local/products/list?oec_seller_id=1234567890123456789&aid=6556',{headers:{'x-tt-oec-region':'GB','agw-js-conv':'str'}});});await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.sameUrlRegionChangeInvalidates=true;let closeNavigation=seller.waitForEvent('framenavigated',{predicate:f=>f.url().includes('/app.html?')});await seller.locator('#tk-personal-page-root [data-open-main]').click();const closingFrame=await closeNavigation;await closingFrame.locator('main').waitFor();await closingFrame.locator('[data-nav="products"]').click();report.tests.closePanelId=await closingFrame.evaluate(()=>({panel:new URLSearchParams(location.search).get('panel'),extension:chrome.runtime.id,modal:document.querySelector('dialog').open}));await seller.keyboard.press('Escape');await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.escapeClosesPanel=true;closeNavigation=seller.waitForEvent('framenavigated',{predicate:f=>f.url().includes('/app.html?')});await seller.locator('#tk-personal-page-root [data-open-main]').click();await closeNavigation;if(await seller.locator('#tk-personal-page-root iframe').count()!==1)throw Error('Duplicate iframe');await seller.locator('#tk-personal-page-root .overlay').click({position:{x:10,y:120}});await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.maskClosesAndReopenSingleton=true;
       await context.route('https://www.tiktok.com/**',route=>route.fulfill({contentType:'text/html',body:'<main>Isolated public-page fixture</main>'}));await seller.goto('https://www.tiktok.com/');if(await seller.locator('#tk-personal-page-root').count())throw Error('Main entry leaked onto a public page');report.tests.unsupportedPublicPageClean=true;
       report.tests.pendingToolsRemainDisabled=true;
       await seller.screenshot({path:path.join(reports,'extension-mock-title-workbench.png'),fullPage:true});
@@ -703,10 +728,10 @@ try {
       assert.equal(partialWrites[0].flash_sale_products[0].product_id,'9007199254740993200');
       assert.equal(partialWrites[0].flash_sale_products[0].skus[0].flash_sale_price,'39.75');
       report.tests.flashPartialAndFractional={loaded:1000,total:1001,selected:1,price:'39.75',singleWrite:true};
-      await flash.getByRole('button',{name:'关闭',exact:true}).click();
       await worker.evaluate(()=>{self.flashPartialFinish=true;});
-      await flash.getByRole('button',{name:'重试读取',exact:true}).click();
+      await flash.getByRole('button',{name:'关闭',exact:true}).click();
       await flash.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
+      report.tests.flashRefreshAfterCreate=true;
       await worker.evaluate(()=>{self.flashPartial=false;});
       for(const scenario of ['price','partial','delay','custom','priceUnknown']){
         await worker.evaluate(scenario=>{self.flashPermissionDenied=false;self.flashScenario=scenario;self.scenarioCreates=0;self.fixtureRequests=[];},scenario);
@@ -750,6 +775,7 @@ try {
         report.tests.flashSaleRecovery=recoveryReport;
         if(scenario==='price'||scenario==='delay')await flashSeller.screenshot({path:path.join(reports,`flash-sale-recovery-${scenario}.png`),fullPage:true});
         await flash.getByRole('button',{name:'关闭',exact:true}).click();
+        if(['price','partial','delay'].includes(scenario))await flash.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor();
         if(scenario==='priceUnknown'){
           await flash.getByRole('button',{name:'重新加载',exact:true}).click();
           await flash.getByRole('alert').getByText(/创建结果待确认/).waitFor();
@@ -955,7 +981,11 @@ try {
             user_purchase_limit:{limit_dimension:4,purchase_max_quantity:2},
             skus:[{sku_id:thaiSkuId,product_id:thaiProductId,discount_percentage:'20',total_purchase_limit:{limit_dimension:100,purchase_max_quantity:3},
               user_purchase_limit:{limit_dimension:-1,purchase_max_quantity:-1}}]}]);
-          report.tests.productDiscount={endpoint:writes[0].path,separateFields:true,shopTimeZone:true,skuAndProductLimits:true,exactId:true};
+          const readsBeforeClose=thaiPageSizes.length;
+          await thai.getByRole('button',{name:'关闭',exact:true}).click();
+          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+          assert.deepEqual(thaiPageSizes.slice(readsBeforeClose),[1000]);
+          report.tests.productDiscount={endpoint:writes[0].path,separateFields:true,shopTimeZone:true,skuAndProductLimits:true,exactId:true,refreshAfterCreate:true};
         }
         await thaiSeller.close();
       }

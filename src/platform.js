@@ -28,7 +28,7 @@ export async function readCurrencyRegion(contextEpoch){
 export async function readProducts(options){
   if(!extension)throw new Error('店铺读取需加载扩展，并在商家后台点击网页内的 TK极光入口。当前为本地试运行。');
   const response=await chrome.runtime.sendMessage({type:'READ_PRODUCTS',options});
-  if(!response?.ok)throw new Error(response?.error||'读取失败');return response.data;
+  if(!response?.ok)throw Object.assign(new Error(response?.error||'读取失败'),{scopeChanged:response?.scopeChanged===true});return response.data;
 }
 export async function readProductMetrics(token){
   const response=await chrome.runtime.sendMessage({type:'READ_PRODUCT_METRICS',token});
@@ -83,14 +83,14 @@ export async function openOfficialEditor(productId,expected,contextEpoch){
 }
 export async function readOpportunities(options){
   const result=await chrome.runtime.sendMessage({type:'READ_OPPORTUNITIES',options});
-  if(!result?.ok)throw new Error(result?.error||'商品机会读取失败。');
+  if(!result?.ok)throw Object.assign(new Error(result?.error||'商品机会读取失败。'),{scopeChanged:result?.scopeChanged===true});
   return result.data;
 }
 export async function callAI(operation,config,input,signal){
   if(extension){const providers=await import('./providers.js');return providers[operation](config,{...input,signal});}
   if(!token){const r=await fetch('/api/bootstrap',{cache:'no-store'});if(!r.ok)throw new Error('请使用“启动试用.cmd”打开本地试运行。');token=(await r.json()).token;}
   const response=await fetch('/api/ai',{method:'POST',headers:{'Content-Type':'application/json','X-Trial-Token':token},body:JSON.stringify({operation,config,input}),signal});
-  const result=await response.json();if(!response.ok)throw new Error(result.error||'AI 请求失败');return result;
+  const result=await response.json();if(!response.ok)throw Object.assign(new Error(result.error||'AI 请求失败'),{code:result.code});return result;
 }
 export function download(content,name,type){
   const blob=content instanceof Blob?content:new Blob([content],{type});const url=URL.createObjectURL(blob);

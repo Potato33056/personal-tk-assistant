@@ -4,7 +4,7 @@ import {presets} from './providers.js';
 import {filterProducts,sortProducts,formatMetric,metricNumber,selectMetric} from './model.js';
 import {prepareProductCache,saveProductPages,discardProductCache,getMetricCache,saveMetricCache,clearProductSnapshots} from './product-cache.js';
 import {OPPORTUNITIES_PAGE_SIZE,OPPORTUNITY_PAGE_SIZE_OPTIONS,opportunityColumns,sortOpportunityRows,opportunityCsv,opportunityCategorySelection} from './opportunity-model.js';
-import {FLASH_PAGE_SIZE,FLASH_GROUP_SIZE,FLASH_MAX_GROUP_SIZE,DISCOUNT_GROUP_SIZE,filterFlashSaleProducts,previewFlashPrices,
+import {FLASH_PAGE_SIZE,FLASH_GROUP_SIZE,FLASH_MAX_GROUP_SIZE,DISCOUNT_GROUP_SIZE,filterFlashSaleProducts,previewFlashPrices,previewDiscountPrices,
   buildFlashSaleProducts,buildDiscountProducts,flashSaleSchedule,discountSchedule} from './flash-sale-model.js';
 import {runFlashSaleBatch} from './flash-sale-task.js';
 import {mountCurrencyWorkspace,clearCurrencyRateCache} from './currency-rates.js';
@@ -45,7 +45,7 @@ const productFetchPageSize=50;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.26';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.27';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||productWriteBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -206,6 +206,7 @@ async function loadOpportunities({page=1,pageSize=opportunities.pageSize,
     notifyPanel();
   }catch(error){
     if(o===opportunities){
+      if(error.scopeChanged){invalidateContext(ctx.epoch);return;}
       Object.assign(o,{error:error.message,failedRequest:{page,pageSize,keyword,categoryInfos,opportunityType}});
     }
   }finally{
@@ -256,6 +257,7 @@ async function exportOpportunities(){
   const pages=Math.ceil(o.total/OPPORTUNITIES_PAGE_SIZE);
   const {keyword,categoryDraft:categoryInfos,opportunityType}=o;
   const items=[];
+  let rejectedPages=0;
   modal.innerHTML=`<div class="modal-head"><h2>导出商机数据</h2>${btn('取消导出','cancel-opportunity-export')}</div>
     <p id="opportunity-export-progress" role="status"></p>`;
   modal.showModal();
@@ -264,14 +266,19 @@ async function exportOpportunities(){
       modal.querySelector('#opportunity-export-progress').textContent=`正在读取第 ${page} / ${pages} 页`;
       const data=await requestOpportunity(o,{page,pageSize:OPPORTUNITIES_PAGE_SIZE,keyword,categoryInfos,opportunityType,exportPage:true});
       if(task.cancelled||o!==opportunities)return;
+      if(data.businessRejected){rejectedPages++;continue;}
       if(data.readError)throw new Error(data.readError);
       items.push(...data.opportunities);
     }
     if(task.cancelled||o!==opportunities)return;
     if(!items.length){toast('没有获取到商机数据');return;}
-    platform.download(opportunityCsv(items,o.typeConfig),`商机数据_${Date.now()}.csv`,'text/csv;charset=utf-8');
-    toast(`已导出 ${items.length} 条商机`);
-  }catch(error){if(!task.cancelled&&o===opportunities)toast(error.message);}
+    platform.download(opportunityCsv(items,o.typeConfig),`商机数据${rejectedPages?'_部分':''}_${Date.now()}.csv`,'text/csv;charset=utf-8');
+    toast(`已导出 ${items.length} 条商机${rejectedPages?`，有 ${rejectedPages} 页被平台拒绝。`:''}`);
+  }catch(error){
+    if(!task.cancelled&&o===opportunities){
+      if(error.scopeChanged)invalidateContext(ctx.epoch);else toast(error.message);
+    }
+  }
   finally{
     if(opportunityExport===task){opportunityExport=null;if(modal.querySelector('#opportunity-export-progress')&&modal.open)modal.close();}
   }
@@ -351,7 +358,7 @@ function flashSaleWorkspace(){
   const scrollTop=scrollPositions.get(state.view)?.tableTop??0;
   flashTableWindow=current.length?{state:f,rows:current,start:flashWindowStart(current,scrollTop)}:null;
   const complete=f.total!==null&&f.items.length===f.total&&!f.error;
-  const creatable=f.showExcluded||f.loading||f.cached||f.query.categoryId&&!complete?[]:flashCreationRows(f);
+  const creatable=f.showExcluded||f.loading||f.cached||f.refreshBeforeCreate||f.query.categoryId&&!complete?[]:flashCreationRows(f);
   const excludedCount=f.showExcluded?rows.length:filterFlashSaleProducts(f.items,{...f.query,excluded:f.excluded,promotionTypes:f.promotionTypes,showExcluded:true}).length;
   const activeCount=f.showExcluded?filterFlashSaleProducts(f.items,{...f.query,excluded:f.excluded,promotionTypes:f.promotionTypes}).length:rows.length;
   const filters={...f.query,...f.draft};
@@ -526,14 +533,14 @@ function showFlashSalePreview(product){
   const discount=f.kind==='discounts',label=discount?'商品折扣':'秒杀';
   const products=product?[product]:flashCreationRows(f);
   const groups=Math.ceil(products.length/Number(config.groupSize));
-  const prices=products.flatMap(row=>previewFlashPrices(row,config,f.context?.region));
+  const prices=products.flatMap(row=>discount?previewDiscountPrices(row,config):previewFlashPrices(row,config,f.context?.region));
   const count=prices.filter(row=>row.price!==null).length;
   const missing=products.filter(row=>!row.skus?.length).length;
   flashPlan=null;
   let schedule=[],issue='';
   if(!product){
     try{
-      if(!products.length||f.showExcluded||f.loading||f.cached||f.query.categoryId&&(f.error||f.items.length!==f.total))throw new Error('请先读取可参与活动的商品。');
+      if(!products.length||f.showExcluded||f.loading||f.cached||f.refreshBeforeCreate||f.query.categoryId&&(f.error||f.items.length!==f.total))throw new Error('请先读取可参与活动的商品。');
       schedule=discount?discountSchedule(config,f.context?.timeZone):flashSaleSchedule(config,f.context?.timeZone);
       const payload=discount?buildDiscountProducts(products,config):buildFlashSaleProducts(products,config,f.context.region);
       const size=Number(config.groupSize),batches=[];
@@ -672,7 +679,8 @@ async function submitFlashPlan(){
   if(!plan||plan.scope!==flashSale||flashTask?.running)return;
   const prefix=modal.querySelector('#flash-title-prefix').value.trim()||(plan.discount?'极光折扣':'极光秒杀');
   const nameClock=new Intl.DateTimeFormat('sv-SE',{timeZone:decodeURIComponent(plan.expected.timeZone),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-  const task={total:plan.schedule.length*plan.batches.length,results:[],running:true,stop:false,timeZone:plan.expected.timeZone,discount:plan.discount};
+  const task={total:plan.schedule.length*plan.batches.length,results:[],running:true,stop:false,timeZone:plan.expected.timeZone,discount:plan.discount,
+    scope:plan.scope,submitted:false,refresh:false};
   flashPlan=null;flashTask=task;notifyPanel();renderFlashTask(task);
   try{
     for(const [windowIndex,window] of plan.schedule.entries()){
@@ -684,7 +692,7 @@ async function submitFlashPlan(){
         const name=`${nameForWindow(slot)} - ${crypto.randomUUID().slice(0,5)}`;
         let result,lastRequest={name,start:slot.start,end:slot.end,products,expected:plan.expected,kind:plan.scope.kind};
         task.currentAttempt=0;
-        const create=options=>{lastRequest=options;task.currentAttempt++;if(plan.scope===flashSale)renderFlashTask(task);
+        const create=options=>{lastRequest=options;task.currentAttempt++;task.submitted=true;if(plan.scope===flashSale)renderFlashTask(task);
           return platform.createFlashSaleBatch(options,ctx.epoch);};
         try{result=plan.discount?{name,start:slot.start,end:slot.end,...await create(lastRequest)}:await runFlashSaleBatch(lastRequest,plan.recovery,{
           create,
@@ -702,7 +710,11 @@ async function submitFlashPlan(){
     }
   }finally{
     task.running=false;
-    if(flashTask===task&&plan.scope===flashSale){render();renderFlashTask(task);}
+    task.refresh=plan.discount?task.submitted:task.results.some(result=>result.status==='created');
+    if(flashTask===task&&plan.scope===flashSale){
+      if(task.refresh)plan.scope.refreshBeforeCreate=true;
+      render();renderFlashTask(task);
+    }
   }
 }
 function infringementFilters(page){
@@ -931,7 +943,11 @@ async function clearSelectedCaches(form){
   if(kinds.has('metrics'))productMetricsSerial++;
   try{
     if(kinds.has('currency'))clearCurrencyRateCache();
-    if(kinds.has('promotion'))await platform.clearFlashSnapshots();
+    if(kinds.has('promotion')){
+      await platform.clearFlashSnapshots();
+      const {kind,config,query,draft,groupSizeDraft,promotionTypes,sort,showExcluded}=flashSale;
+      flashSale={...newFlashSaleState(kind),config,query,draft,groupSizeDraft,promotionTypes,sort,showExcluded};
+    }
     if(kinds.has('products')||kinds.has('metrics'))await clearProductSnapshots(kinds);
     if(kinds.has('products')){
       productListLoading=false;
@@ -1032,7 +1048,7 @@ async function loadProducts({force=false}={}){
       state.products=[...new Map(items.map(product=>[product.id,productWithMetrics(product)])).values()];
       refreshProductMetricsView(true);
     };
-    showPages();
+    if(loadedPages.size>1)showPages();
     const missingPages=Array.from({length:Math.max(0,pageCount-1)},(_,index)=>index+2).filter(page=>!loadedPages.has(page));
     for(let offset=0;offset<missingPages.length&&stillCurrent();offset+=2){
       const pages=missingPages.slice(offset,offset+2);
@@ -1042,7 +1058,10 @@ async function loadProducts({force=false}={}){
       let firstError;
       for(const [index,batch] of batches.entries()){
         const page=pages[index];
-        if(batch.status==='rejected'){firstError??=`第 ${page} 页加载失败：${batch.reason.message}`;continue;}
+        if(batch.status==='rejected'){
+          if(batch.reason.scopeChanged)throw batch.reason;
+          firstError??=`第 ${page} 页加载失败：${batch.reason.message}`;continue;
+        }
         if(batch.value.total!==data.total||batch.value.pageSize!==data.pageSize){
           if(cached)await discardProductCache(data.context,cached.generation).catch(()=>{});
           throw new Error('加载期间商品总量或接口分页发生变化，请重新加载。');
@@ -1059,7 +1078,10 @@ async function loadProducts({force=false}={}){
       throw new Error('商品列表没有加载完整，请重新加载。');
     }
   }catch(error){
-    if(stillCurrent()){state.error=error.message;render();}
+    if(stillCurrent()){
+      if(error.scopeChanged)invalidateContext(ctx.epoch);
+      else{state.error=error.message;render();}
+    }
   }finally{
     if(stillCurrent()){state.loading=false;productListLoading=false;refreshProductMetricsView(true);}
   }
@@ -1079,7 +1101,17 @@ function invalidateContext(epoch){
   Object.assign(state,{products:[],selected:new Set(),total:null,loading:false,context:null,metricsLoaded:false,loadedAt:null,titleProduct:null,titleResult:'',error:'页面或店铺已切换，旧页面数据已清除。请从网页内入口重新打开。',warnings:[]});
   if(modal.open)modal.close();render();
 }
-if(platform.isExtension)chrome.runtime.onMessage.addListener((message,sender)=>{if(sender.id===chrome.runtime.id&&message?.type==='PAGE_CONTEXT_INVALIDATED'&&ui&&message.epoch>ctx.epoch)invalidateContext(message.epoch);});
+if(platform.isExtension)chrome.runtime.onMessage.addListener((message,sender)=>{
+  if(sender.id!==chrome.runtime.id||!ui)return;
+  if(message?.type==='PAGE_CONTEXT_INVALIDATED'&&message.epoch>ctx.epoch)invalidateContext(message.epoch);
+  if(message?.type==='PANEL_OPEN_VIEW'&&embeddedPanelId&&message.panelId===embeddedPanelId&&message.view==='opportunities'&&
+    ctx.canReadOpportunities&&!productWriteBusy&&!flashTask?.running&&!active.size){
+    state.view='opportunities';state.titleProduct=null;
+    render();
+    void persistPreferences().catch(()=>{});
+    if(!opportunities.loaded&&!opportunities.error)void loadOpportunities();
+  }
+});
 
 function showColumns(){
   modal.innerHTML='<div class="modal-head"><h2>商品数据列显示设置</h2>'+btn('取消','close-modal')+'</div><div class="group-head"><span>自定义显示列</span><span id="metric-count">已选 '+state.selectedMetrics.length+' 项</span></div>'+[['basic','基础数据'],['video','视频数据'],['card','商品卡数据']].map(([key,label])=>'<div class="column-group"><div class="group-head"><h3>'+label+'</h3><div class="actions">'+btn('全选','metric-all','data-group="'+key+'"')+btn('取消全选','metric-none','data-group="'+key+'"')+'</div></div><div class="columns">'+metrics.options.filter(item=>item.category===key).map(item=>'<label class="metric-label"><input type="checkbox" data-metric="'+item.key+'" '+(state.selectedMetrics.includes(item.key)?'checked':'')+'>'+esc(item.label)+'</label>').join('')+'</div></div>').join('')+'<p class="warning" id="metric-warning" role="status"></p>';if(!modal.open)modal.showModal();
@@ -1231,7 +1263,7 @@ async function runTask(kind,input,model){
       if(state.titleProduct?.id===task.productId&&state.context?.sellerId===task.sellerId)state.titleResult=task.text;
     }
     return result;
-  }catch(error){task.status=controller.signal.aborted?'待核对':'生成失败';task.error=error.message;throw error;}
+  }catch(error){task.status=controller.signal.aborted||error.code==='TIMEOUT'?'待核对':'生成失败';task.error=error.message;throw error;}
   finally{active.delete(id);try{await persistTasks();}catch{task.error=(task.error?task.error+'；':'')+'结果较大，未能保存到本机，请及时下载。';}render();}
 }
 async function generateTitle(){
@@ -1504,7 +1536,13 @@ modal.addEventListener('cancel',event=>{
   if(flashTask?.running)event.preventDefault();
   if(modal.querySelector('#opportunity-export-progress')&&opportunityExport)opportunityExport.cancelled=true;
 });
-modal.addEventListener('close',()=>{if(state.view==='opportunities'&&modal.querySelector('#opportunity-category-options'))render();});
+modal.addEventListener('close',()=>{
+  if(state.view==='opportunities'&&modal.querySelector('#opportunity-category-options'))render();
+  const task=flashTask;
+  if(!task?.refresh||task.scope!==flashSale||state.view!==flashSale.kind)return;
+  task.refresh=false;
+  void loadFlashSale({reload:true});
+});
 modal.addEventListener('change',async event=>{if(event.target.dataset.metric){try{await changeMetrics(selectMetric(state.selectedMetrics,event.target.dataset.metric,event.target.checked));}catch(error){document.getElementById('metric-warning').textContent=error.message;event.target.checked=state.selectedMetrics.includes(event.target.dataset.metric);}}});
 root.addEventListener('change',async event=>{
   const input=event.target;

@@ -23,22 +23,32 @@ function Resolve-Folder([string]$Path, [string]$Label) {
     return $folder.FullName
 }
 
-function Read-ExtensionManifest([string]$Folder) {
-    foreach ($name in $requiredFiles) {
-        if (!(Test-Path -LiteralPath (Join-Path $Folder $name) -PathType Leaf)) { throw "扩展缺少文件 $name。" }
-    }
+function Read-ExtensionManifest([string]$Folder, [switch]$IdentityOnly) {
     $info = Get-Content -LiteralPath (Join-Path $Folder 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($info.name -cne $extensionName -or $info.manifest_version -ne 3 -or
         $info.background.service_worker -cne 'background.js' -or $info.version -notmatch '^\d+\.\d+\.\d+(?:\.\d+)?$') {
         throw '所选目录或更新包不是 TK 极光个人版。'
     }
-    $references = @($info.background.service_worker)
+    if ($IdentityOnly) { return $info }
+    $references = $requiredFiles + @($info.background.service_worker)
     foreach ($script in $info.content_scripts) { $references += @($script.js) + @($script.css) }
     foreach ($group in $info.web_accessible_resources) { $references += @($group.resources) }
-    foreach ($name in $references | Where-Object { $_ } | Select-Object -Unique) {
+    $pending = [Collections.Generic.Queue[string]]::new()
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in $references | Where-Object { $_ }) { $pending.Enqueue($name) }
+    $importPattern = '(?m)(?:^\s*(?:import\s*|(?:import|export)\s+[^''";]*?\bfrom\s*)|(?<![\w.])import\s*\(\s*)[''"]\./([A-Za-z0-9][A-Za-z0-9_.-]*\.js)[''"]'
+    while ($pending.Count) {
+        $name = $pending.Dequeue()
+        if (!$seen.Add($name)) { continue }
         if ($name -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]*$' -or
             !(Test-Path -LiteralPath (Join-Path $Folder $name) -PathType Leaf)) {
-            throw "扩展声明了缺失或不支持的文件 $name。"
+            throw "扩展缺少或引用了不支持的文件 $name。"
+        }
+        if ($name.EndsWith('.js', [StringComparison]::OrdinalIgnoreCase)) {
+            $sourceText = Get-Content -LiteralPath (Join-Path $Folder $name) -Raw -Encoding UTF8
+            foreach ($module in [regex]::Matches($sourceText, $importPattern)) {
+                $pending.Enqueue($module.Groups[1].Value)
+            }
         }
     }
     return $info
@@ -137,7 +147,7 @@ try {
     catch { throw '无法锁定更新目录。请关闭其他更新窗口，检查目录写入权限后重试。' }
     $stage = Join-Path $parent ('.tk-stage-' + [guid]::NewGuid().ToString('N'))
     try {
-        $oldInfo = Read-ExtensionManifest $InstallPath
+        $oldInfo = Read-ExtensionManifest -Folder $InstallPath -IdentityOnly
         [void][IO.Directory]::CreateDirectory($stage)
         $newInfo = Read-Release $release $stage
         if ([version]$newInfo.version -le [version]$oldInfo.version) {

@@ -54,6 +54,7 @@ export function previewFlashPrices(product,config,region){
 }
 
 export function buildFlashSaleProducts(products,config,region){
+  validatePresentSkuOverrides(products,config);
   return products.map(product=>{
     const prices=previewFlashPrices(product,config,region);
     if(!prices.length)throw new Error(`商品 ${product.id} 缺少 SKU 数据，请刷新商品后重试。`);
@@ -67,7 +68,31 @@ export function buildFlashSaleProducts(products,config,region){
   });
 }
 
+function validatePresentSkuOverrides(products,config){
+  for(const product of products){
+    const overrides=config.skuOverrides?.[product.id];
+    if(!overrides)continue;
+    const ids=new Set((product.skus??[]).map(sku=>String(sku.sku_id)));
+    for(const id of Object.keys(overrides)){
+      if(!ids.has(id))throw new Error(`商品 ${product.id} 的 SKU ${id} 已不在当前商品快照中，请重新设置 SKU。`);
+    }
+  }
+}
+
+export function previewDiscountPrices(product,config){
+  const overrides=config.skuOverrides?.[product.id];
+  return previewFlashPrices(product,{...config,mode:'discount'}).map(row=>{
+    const original=Number(row.sku.sale_price_range?.lowest_price_value);
+    const override=overrides?.[row.sku.sku_id]?.price;
+    const rate=Number(override?.value??(row.lowest?config.lowestSkuDiscount:config.otherSkuDiscount));
+    if(!(original>0&&Number.isFinite(original)&&rate>=1&&rate<=89)||override&&override.mode!=='discount')return {...row,price:null};
+    const amount=original*((100-rate)/100);
+    return {...row,price:(Math.round((amount+Number.EPSILON*Math.max(1,amount))*100)/100).toFixed(2)};
+  });
+}
+
 export function buildDiscountProducts(products,config){
+  validatePresentSkuOverrides(products,config);
   const rate=value=>{
     const number=Number(value);
     if(!Number.isFinite(number)||number<1||number>89)throw new Error('商品折扣须为 1–89% OFF。');

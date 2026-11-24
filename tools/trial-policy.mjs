@@ -1,0 +1,1 @@
+export const trialContentSecurityPolicy="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https://cdn.jsdelivr.net; frame-src https://aibuy.1688.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";

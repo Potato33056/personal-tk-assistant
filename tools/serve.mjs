@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
 import * as providers from '../src/providers.js';
+import {trialContentSecurityPolicy} from './trial-policy.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../dist');
 const {version}=JSON.parse(await fs.readFile(path.join(root,'../package.json'),'utf8'));
 const token=crypto.randomBytes(32).toString('hex');
@@ -25,14 +26,14 @@ const server=http.createServer(async(req,res)=>{
       const {operation,config,input}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if(!['generateText','generateImage','listModels'].includes(operation))throw new Error('不支持的请求');
       const result=await providers[operation](config,{...input,signal:controller.signal});send(200,result);
-    }catch(error){send(400,{error:error.message});}return;
+    }catch(error){send(400,{error:error.message,code:error.code==='TIMEOUT'?'TIMEOUT':undefined});}return;
   }
   if(req.method!=='GET'){send(405,{error:'方法不支持'});return;}
   try{
     const file=path.resolve(root,'.'+decodeURIComponent(url.pathname==='/'?'/app.html':url.pathname));
     if(!file.startsWith(root+path.sep))throw new Error('路径无效');
     const content=await fs.readFile(file);
-    res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"});res.end(content);
+    res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':trialContentSecurityPolicy});res.end(content);
   }catch{res.writeHead(404);res.end('Not found');}
 });
 server.listen(port,'127.0.0.1',()=>{

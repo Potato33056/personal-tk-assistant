@@ -197,7 +197,7 @@ function checkBusinessCode(payload,label){
   }
   const codes=businessCodes(payload);
   const errorCode = codes.find(code=>code!==null&&code!==0&&code!==10000);
-  if (errorCode!==undefined) throw new Error(`TikTok Shop 拒绝读取${label}（错误码 ${errorCode}）。请确认商家原生列表能正常加载。`);
+  if (errorCode!==undefined) throw Object.assign(new Error(`TikTok Shop 拒绝读取${label}（错误码 ${errorCode}）。请确认商家原生列表能正常加载。`),{businessRejected:true});
   if (codes[0]!==0) throw new Error(`${label}接口缺少有效的状态码，请确认商家原生列表能正常加载。`);
 }
 

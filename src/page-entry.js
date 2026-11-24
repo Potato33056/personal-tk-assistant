@@ -4,7 +4,7 @@
   globalThis.__tkPersonalEntryInstalled=true;
   const rootId='tk-personal-page-root';
   let flags={},policy,root,shadow,frame,drawer,entry,toolbox,lastUrl='',busy=false,epoch=0,sellerId='',retiring=false,stopped=false,mini=false;
-  let storedOverflow=null,timer,entryPosition=null,sellerScope='',panelId='';
+  let storedOverflow=null,timer,entryPosition=null,sellerScope=null,panelId='';
   const styles=`:host {
       color-scheme: light dark;
       --surface: light-dark(#fff, #161f2c);
@@ -141,7 +141,13 @@
     if(!policy.canOpenMain)return;
     if(retiring)return;
     ensureRoot();
-    if(frame){drawer.hidden=!drawer.hidden;if(drawer.hidden)unlockPage();else lockPage();entry?.setAttribute('aria-expanded',String(!drawer.hidden));return;}
+    if(frame){
+      drawer.hidden=view?false:!drawer.hidden;
+      if(drawer.hidden)unlockPage();else lockPage();
+      entry?.setAttribute('aria-expanded',String(!drawer.hidden));
+      if(view&&!busy)void send({type:'PANEL_OPEN_VIEW',panelId,view});
+      return;
+    }
     drawer=document.createElement('div');drawer.className='overlay';drawer.id='personal-tk-aurora-panel';
     const panel=document.createElement('section');panel.className='drawer';panel.setAttribute('role','dialog');panel.setAttribute('aria-label','TK极光');
     frame=document.createElement('iframe');panelId=crypto.randomUUID();const url=new URL(chrome.runtime.getURL('app.html'));url.searchParams.set('embedded','1');url.searchParams.set('epoch',String(epoch));url.searchParams.set('panel',panelId);if(view||policy.defaultView==='opportunities')url.searchParams.set('view',view||policy.defaultView);frame.src=url.href;frame.title='TK极光 · 个人试用版';
@@ -193,13 +199,28 @@
     if(frame&&message.panelId===panelId){
       if(message.type==='PANEL_CLOSE'){close();return;}
       if(message.type==='PANEL_STATE'){
-        busy=message.busy===true;if(!sellerId&&/^\d+$/.test(message.sellerId||''))sellerId=message.sellerId;if(!sellerScope&&message.sellerId&&message.apiOrigin)sellerScope=[message.sellerId,message.apiOrigin,message.region||''].join('|');if(retiring&&!busy)destroyFrame();
+        busy=message.busy===true;
+        if(!sellerId&&/^\d+$/.test(message.sellerId||''))sellerId=message.sellerId;
+        if(message.sellerId&&message.apiOrigin&&(!sellerScope||sellerScope.sellerId===message.sellerId&&sellerScope.origin===message.apiOrigin&&!sellerScope.region))
+          sellerScope={sellerId:message.sellerId,origin:message.apiOrigin,region:String(message.region||'').toUpperCase()};
+        if(retiring&&!busy)destroyFrame();
       }
     }
   });
   window.addEventListener('popstate',()=>reconcile());window.addEventListener('hashchange',()=>reconcile());
   window.addEventListener('keydown',event=>{if(event.key==='Escape'&&frame&&drawer&&!drawer.hidden){event.preventDefault();event.stopPropagation();close();}});
-  window.addEventListener('tk-personal-seller-context',event=>{try{const detail=JSON.parse(event.detail);if(!/^\d+$/.test(detail.sellerId))return;const nextScope=[detail.sellerId,detail.origin,detail.region||''].join('|');if(sellerScope&&sellerScope!==nextScope||sellerId&&sellerId!==detail.sellerId){invalidate();reconcile(true);}sellerId=detail.sellerId;sellerScope=nextScope;}catch{}});
+  window.addEventListener('tk-personal-seller-context',event=>{
+    try{
+      const detail=JSON.parse(event.detail);
+      if(!/^\d+$/.test(detail.sellerId))return;
+      const region=String(detail.region||'').toUpperCase();
+      const changed=!!(sellerId&&sellerId!==detail.sellerId||sellerScope&&(
+        sellerScope.sellerId!==detail.sellerId||sellerScope.origin!==detail.origin||region&&sellerScope.region&&sellerScope.region!==region));
+      if(changed){invalidate();reconcile(true);}
+      sellerId=detail.sellerId;
+      sellerScope={sellerId,origin:detail.origin,region:region||(!changed&&sellerScope?.region)||''};
+    }catch{}
+  });
   window.addEventListener('resize',()=>{if(entry?.style.left){entry.style.left=Math.max(0,Math.min(innerWidth-entry.offsetWidth,parseFloat(entry.style.left)))+'px';entry.style.top=Math.max(0,Math.min(innerHeight-entry.offsetHeight,parseFloat(entry.style.top)))+'px';}});
   window.addEventListener('pagehide',()=>{stopped=true;clearInterval(timer);unlockPage();});
   window.addEventListener('pageshow',()=>{if(stopped){stopped=false;timer=setInterval(()=>reconcile(),500);reconcile(true);}});

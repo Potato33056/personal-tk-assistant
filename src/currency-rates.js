@@ -235,7 +235,7 @@ export function mountCurrencyWorkspace(host,region){
     const getHistory=rates.history(base,target,days).then(points=>{
       if(!valid())return;
       if(!points.length){history.textContent='暂无历史数据';return;}
-      history.innerHTML='<canvas width="720" height="215" role="img" aria-label="历史汇率走势" style="width:100%;max-width:720px;height:auto"></canvas><p class="muted"></p>';
+      history.innerHTML='<canvas class="currency-chart" width="720" height="215" role="img" aria-label="历史汇率走势"></canvas><p class="muted"></p>';
       drawHistory(history.firstElementChild,points);
     });
     await Promise.all([getCurrent,getHistory]);
@@ -246,7 +246,7 @@ export function mountCurrencyWorkspace(host,region){
       <div class="split"><section><div data-rate-calculator-results></div></section><section>
       <p aria-live="polite" data-rate-calculator-output></p>
       <p role="alert" data-rate-calculator-error></p>
-      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem" aria-label="计算器键盘">
+      <div class="currency-keypad" aria-label="计算器键盘">
       ${keys.map(key=>`<button type="button" data-rate-key="${key}" ${key==='='?'class="primary"':''}>${key}</button>`).join('')}</div>
       <div data-rate-calculations></div></section></div>`;
   }

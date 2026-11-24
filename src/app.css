@@ -342,6 +342,8 @@ tbody tr:last-child td { border-bottom: 0 }
 #flash-activity [hidden] { display: none }
 .flash-workspace { container: flash / inline-size }
 .hotsale-frame { display: block; width: 100%; height: max(420px, calc(100dvh - 165px)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface) }
+.currency-chart { width: 100%; max-width: 720px; height: auto }
+.currency-keypad { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem }
 .surface.flash-config { padding: 0 }
 .flash-config-head, .flash-results-head {
   display: flex;

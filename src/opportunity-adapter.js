@@ -8,6 +8,7 @@ const southeastAsia=['MY','VN','PH','SG','TH'];
 
 export async function readOpportunities(options, pageUrl, pageContext) {
   const fail = text => Object.assign(new Error(text), {opportunityReadMessage:text});
+  const changed=text=>Object.assign(fail(text),{scopeChanged:true});
   let listControls;
   try {
     const categories=options.categories===true;
@@ -19,7 +20,7 @@ export async function readOpportunities(options, pageUrl, pageContext) {
     const {sellerId,region,local}=merchant;
     const origin=merchantApiOrigin(merchant);
     const explicitSeller=page.searchParams.get('oec_seller_id');
-    if(explicitSeller&&explicitSeller!==sellerId||options.expectedSellerId&&options.expectedSellerId!==sellerId||options.expectedRegion&&options.expectedRegion!==region||options.expectedOrigin&&options.expectedOrigin!==origin)throw fail('店铺或地区正在切换，请重新打开商机页面。');
+    if(explicitSeller&&explicitSeller!==sellerId||options.expectedSellerId&&options.expectedSellerId!==sellerId||options.expectedRegion&&options.expectedRegion!==region||options.expectedOrigin&&options.expectedOrigin!==origin)throw changed('店铺或地区正在切换，请重新打开商机页面。');
     const pageNumber=options.page??1,pageSize=options.pageSize??100;
     const categoryInfos=options.categoryInfos??[];
     if(!Array.isArray(categoryInfos)||!categoryInfos.every(item=>Number.isSafeInteger(item?.cate_id)&&item.cate_id>0&&[1,2,3].includes(item.level)))throw fail('商机类目参数无效。');
@@ -67,14 +68,14 @@ export async function readOpportunities(options, pageUrl, pageContext) {
       if(parseError)throw fail('商机响应不是有效数据，请检查商家页面是否跳到了登录或验证页。');
     }finally{clearTimeout(timer);}
     const current=await readMerchantIdentity(page,parseKeepingIntegers);
-    if(current.sellerId!==sellerId||current.region!==region||current.local!==local)throw fail('店铺或地区正在切换，本次旧商机结果已丢弃。');
+    if(current.sellerId!==sellerId||current.region!==region||current.local!==local)throw changed('店铺或地区正在切换，本次旧商机结果已丢弃。');
     if(categories)return {ok:true,data:{payload}};
     return {ok:true,data:{payload,page:pageNumber,pageSize,
       categoryInfos,
       keyword:typeof body.search_text==='string'?body.search_text:'',
       ...listControls,
       context:{sellerId,origin,region,pageUrl:page.origin+page.pathname}}};
-  }catch(error){return {ok:false,listControls,error:error?.opportunityReadMessage||error?.productReadMessage||'商机读取未完成，请检查网络及商家后台登录状态后重试。'};}
+  }catch(error){return {ok:false,listControls,scopeChanged:error?.scopeChanged===true,error:error?.opportunityReadMessage||error?.productReadMessage||'商机读取未完成，请检查网络及商家后台登录状态后重试。'};}
 
   function parseKeepingIntegers(text){
     let output='',inString=false,escaped=false;
