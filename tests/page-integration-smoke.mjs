@@ -427,6 +427,17 @@ try {
           const expectedSellerId=url.hostname==='seller-us.tiktok.com'?'1234567890123456789':'9007199254740993123';
           if(!['seller-us.tiktok.com','seller.us.tiktokshopglobalselling.com'].includes(url.hostname)||region!=='US'||url.searchParams.get('oec_seller_id')!==expectedSellerId)throw Error('unexpected regional request');
           if(url.pathname==='/api/v1/product/local/products/list'){
+            if(self.opportunityProductCandidatesFixture){
+              if(url.searchParams.get('page_size')!=='50'||url.searchParams.get('tab_id')!=='2')throw Error('Unexpected opportunity candidate request');
+              const product=(id,product_name,total_available_stock,categoryId)=>({
+                product_id:id,product_name,total_available_stock,categories:[{id:categoryId,name:'候选类目',level:3}]
+              });
+              return Response.json({code:0,data:{total_product_count:3,page_size:50,products:[
+                product('9007199254740993290','模拟同类目在售商品',8,'77'),
+                product('9007199254740993291','模拟同类目缺货商品',0,'77'),
+                product('9007199254740993292','模拟其他类目商品',12,'88')
+              ]}});
+            }
             if(url.searchParams.get('page_size')==='1'){
               if(self.holdProductCount)await self.holdProductCount;
               return Response.json({code:0,data:{total_product_count:self.resumeProducts?101:self.multiPageProducts&&!self.deactivatedFixtureSecond?51:50,page_size:1}});
@@ -456,7 +467,7 @@ try {
           }
           if(url.pathname===opportunityPath){
             if(JSON.parse(options.body).theme_code?.[0]!=='most_wanted')throw Error('Missing default LOCAL-US source parameters');
-            return Response.json({code:0,data:[{lead_id:'overview-opportunity',lead_name:'首页商机',opportunity_type:2}],total_product_count:1});
+            return Response.json({code:0,data:[{lead_id:'overview-opportunity',lead_name:'首页商机',opportunity_type:2,level3_cate_name_key:'magellan_77'}],total_product_count:1});
           }
           if(url.pathname==='/api/v1/product/product_creation/preload_all_categories')return Response.json({code:0,categories:[
             {id:'1',parent_id:'0',name:'一级类目'},{id:'2',parent_id:'1',name:'二级类目'},{id:'77',parent_id:'2',name:'配件'}]});
@@ -502,16 +513,48 @@ try {
       assert.equal(overviewRead[0].hasToken,false);
       assert.equal(intercepted.filter(entry=>entry.path.endsWith('/products/list')).length,nativeRequestsBeforeOverview);
       report.tests.overviewProductRead=overviewCalls;
+      await overviewFrame.evaluate(async()=>{
+        const {addCollectionRecords}=await import(chrome.runtime.getURL('collection-workspace.js'));
+        const current={sellerId:'1234567890123456789',region:'US',origin:'https://seller-us.tiktok.com'};
+        const source_opportunity_id='overview-opportunity';
+        await addCollectionRecords(current,[{id:'overview-1688',platform:'1688',source_opportunity_id}]);
+        await addCollectionRecords({...current,sellerId:'1234567890123456790'},[{id:'overview-amazon',platform:'amazon',source_opportunity_id}]);
+      });
       await worker.evaluate(()=>{self.fixtureRequests=[];});
       await overviewFrame.locator('[data-nav="opportunities"]').click();
       await overviewFrame.getByText('首页商机',{exact:true}).waitFor();
       await overviewFrame.getByRole('columnheader',{name:'搜索次数'}).waitFor();
+      const collected=overviewFrame.locator('[data-lead-id="overview-opportunity"] [data-opportunity-collections]');
+      await collected.getByText('1688',{exact:true}).waitFor();
+      assert.equal(await collected.locator('[data-opportunity-source="amazon"]').count(),0);
+      assert.equal(await overviewFrame.getByRole('button',{name:'已采集（1688）',exact:true}).isDisabled(),true);
       const overviewOpportunityCalls=await worker.evaluate(()=>self.fixtureRequests);
       assert.deepEqual(overviewOpportunityCalls.map(call=>call.path),['/api/v3/seller/common/get',opportunityPath,'/api/v3/seller/common/get']);
       assert.equal(overviewOpportunityCalls[1].fp,'overview-stub');
       assert.equal(overviewOpportunityCalls[1].hasToken,false);
       report.tests.overviewOpportunityRead=overviewOpportunityCalls;
-      await worker.evaluate(()=>{self.fixtureRequests=[];self.multiPageProducts=true;});
+      await overviewFrame.evaluate(async()=>{
+        const {removeCollectionRecords}=await import(chrome.runtime.getURL('collection-workspace.js'));
+        await removeCollectionRecords({sellerId:'1234567890123456789',region:'US',origin:'https://seller-us.tiktok.com'},'1688',['overview-1688']);
+      });
+      await overviewFrame.locator('[data-nav="products"]').click();
+      await overviewFrame.locator('[data-nav="opportunities"]').click();
+      await collected.getByText('-',{exact:true}).waitFor();
+      report.tests.opportunityCollectionBadgesFollowCurrentShopAndRemoval=true;
+      await worker.evaluate(()=>{self.fixtureRequests=[];self.opportunityProductCandidatesFixture=true;});
+      await overviewFrame.getByRole('button',{name:'店内匹配预览',exact:true}).click();
+      const match=overviewFrame.getByRole('dialog');
+      await match.getByText('同类目有库存商品 1 件',{exact:true}).waitFor();
+      await match.getByText('模拟同类目在售商品',{exact:true}).waitFor();
+      await match.getByText('ID: 9007199254740993290',{exact:true}).waitFor();
+      assert.equal(await match.getByText('模拟同类目缺货商品',{exact:true}).count(),0);
+      assert.equal(await match.getByText('模拟其他类目商品',{exact:true}).count(),0);
+      const candidateCalls=await worker.evaluate(()=>self.fixtureRequests);
+      assert.equal(candidateCalls.filter(call=>call.path.endsWith('/products/list')).length,1);
+      assert.ok(candidateCalls.every(call=>call.method==='GET'));
+      await match.getByRole('button',{name:'关闭',exact:true}).click();
+      report.tests.opportunityCurrentShopProductMatch={readOnly:true,category:true,positiveStock:true,exactLongId:true};
+      await worker.evaluate(()=>{self.fixtureRequests=[];self.multiPageProducts=true;self.opportunityProductCandidatesFixture=false;});
       await overviewFrame.locator('[data-nav="products"]').click();
       await overviewFrame.getByRole('button',{name:'重新加载商品数据',exact:true}).click();
       await overviewFrame.getByText('商品 51/51',{exact:true}).waitFor();

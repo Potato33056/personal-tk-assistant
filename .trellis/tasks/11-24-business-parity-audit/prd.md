@@ -49,3 +49,7 @@
 ## 0.2.30 checkpoint
 
 使用自有 AI 服务继续接通图片流程和任务记录，原作者账号暂缓。[自有 AI 对照与验收](research/0.2.30-own-ai.md)。
+
+## 0.2.31 checkpoint
+
+用户确认商品机会真实店铺列表读取正常。接续已采集标记与店内匹配预览，见 [商品机会确认与匹配预览](research/0.2.31-opportunity-matching.md)。

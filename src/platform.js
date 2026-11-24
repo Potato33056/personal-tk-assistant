@@ -104,6 +104,11 @@ export async function readOpportunities(options){
   if(!result?.ok)throw Object.assign(new Error(result?.error||'商品机会读取失败。'),{scopeChanged:result?.scopeChanged===true});
   return result.data;
 }
+export async function readOpportunityProductCandidates(options){
+  const result=await chrome.runtime.sendMessage({type:'READ_OPPORTUNITY_PRODUCT_CANDIDATES',options});
+  if(!result?.ok)throw Object.assign(new Error(result?.error||'匹配商品读取失败。'),{scopeChanged:result?.scopeChanged===true});
+  return result.data;
+}
 export async function callAI(operation,config,input,signal){
   if(extension){const providers=await import('./providers.js');return providers[operation](config,{...input,signal});}
   if(!token){const r=await fetch('/api/bootstrap',{cache:'no-store'});if(!r.ok)throw new Error('请使用“启动试用.cmd”打开本地试运行。');token=(await r.json()).token;}

@@ -1,5 +1,5 @@
 import {readProducts,readSellerPageQuery,readMerchantIdentity,merchantApiOrigin} from './product-adapter.js';
-import {readOpportunities} from './opportunity-adapter.js';
+import {readOpportunities,readOpportunityProductCandidates} from './opportunity-adapter.js';
 import {parseOpportunityCategories,readOpportunityListPayload} from './opportunity-model.js';
 import {performProductAction,parseSellerJson,fetchTitleRequestInPage} from './product-actions.js';
 import {normalizeProductMedia,productMediaRequestUrl} from './product-media.js';
@@ -219,22 +219,29 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));
     return true;
   }
-  if(message?.type==='READ_OPPORTUNITIES'){
+  if(message?.type==='READ_OPPORTUNITIES'||message?.type==='READ_OPPORTUNITY_PRODUCT_CANDIDATES'){
     (async()=>{
       const before=await currentScope(sender);
       if(!before.canReadOpportunities)throw new Error('请在已登录的 TikTok Shop 商家后台打开商品机会。');
-      const {contextEpoch,page,pageSize,keyword,categoryInfos,opportunityType,expectedSellerId,expectedRegion,expectedOrigin,categories,exportPage}=message.options||{};
+      const {contextEpoch,page,pageSize,keyword,categoryInfos,opportunityType,expectedSellerId,expectedRegion,expectedOrigin,categories,exportPage,opportunities,context}=message.options||{};
       if(contextEpoch!==before.epoch)throw scopeError('页面或店铺已切换，请重新打开网页内的 TK极光入口。');
+      const assertCurrent=async()=>{
+        const current=await currentScope(sender);
+        if(current.epoch!==before.epoch||current.url!==before.url)throw scopeError('页面或店铺已切换，本次旧商机结果已丢弃。');
+      };
       let pageContext;
       try{
         const [result]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:readSellerPageQuery,args:[before.url]});
         pageContext=result?.result;
       }catch{/* Store identity can be resolved without optional page parameters. */}
-      const current=await currentScope(sender);
-      if(current.epoch!==before.epoch||current.url!==before.url)throw scopeError('页面或店铺已切换，本次旧商机结果已丢弃。');
+      await assertCurrent();
+      if(message.type==='READ_OPPORTUNITY_PRODUCT_CANDIDATES'){
+        const {productFetchSize}=await chrome.storage.local.get('productFetchSize');
+        await assertCurrent();
+        return readOpportunityProductCandidates({opportunities,context,productFetchSize},before.url,pageContext,assertCurrent);
+      }
       const response=await readOpportunities({page,pageSize,keyword,categoryInfos,opportunityType,expectedSellerId,expectedRegion,expectedOrigin,categories},before.url,pageContext);
-      const after=await currentScope(sender);
-      if(after.epoch!==before.epoch||after.url!==before.url)throw scopeError('页面或店铺已切换，本次旧商机结果已丢弃。');
+      await assertCurrent();
       if(response.ok!==true){
         if(response.scopeChanged)throw scopeError(response.error);
         if(response.listControls)return {...response.listControls,readError:response.error};

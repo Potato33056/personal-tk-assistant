@@ -54,6 +54,17 @@ export function readCollectionRecords(scope){
     get.onsuccess=()=>done(get.result.map(item=>item.record));
   });
 }
+export function collectedOpportunityPlatforms(records,leadIds){
+  const wanted=new Set(leadIds);
+  const result=new Map();
+  for(const {source_opportunity_id:id,platform} of records){
+    const lead=typeof id==='string'?id.trim():Number.isSafeInteger(id)?String(id):'';
+    if(!lead||!wanted.has(lead)||!sourceName(platform))continue;
+    if(!result.has(lead))result.set(lead,new Set());
+    result.get(lead).add(platform);
+  }
+  return result;
+}
 
 export function addCollectionRecords(scope,records){
   if(!Array.isArray(records)||records.some(record=>typeof record?.id!=='string'||!record.id||!sourceName(record.platform))){

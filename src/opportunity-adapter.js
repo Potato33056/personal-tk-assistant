@@ -1,10 +1,67 @@
-import {merchantApiOrigin,readMerchantIdentity} from './product-adapter.js';
+import {merchantApiOrigin,readMerchantIdentity,readProducts} from './product-adapter.js';
 import {buildOpportunityListRequest,OPPORTUNITY_LIST_PATH,opportunityVerificationRequired} from './opportunity-model.js';
 import {opportunityTypesForRegion} from './opportunity-types.js';
 
 const browserKeys=['cookie_enabled','screen_width','screen_height','browser_language','browser_platform',
   'browser_name','browser_version','browser_online','timezone_name'];
 const southeastAsia=['MY','VN','PH','SG','TH'];
+const inventoryConcurrency=2;
+
+export async function readOpportunityProductCandidates(options, pageUrl, pageContext, assertCurrent) {
+  const {opportunities,context,productFetchSize}=options;
+  const page=new URL(pageUrl);
+  if(!/^\d+$/.test(context?.sellerId??'')||typeof context.region!=='string'||!context.region||
+    typeof context.origin!=='string'||!context.origin||context.pageUrl!==page.origin+page.pathname){
+    throw Object.assign(new Error('店铺或地区已切换，请重新读取商品机会。'),{scopeChanged:true});
+  }
+  if(!Array.isArray(opportunities)||!opportunities.length){
+    throw new Error('请先选择要查看匹配商品的商机。');
+  }
+  const leads=opportunities.map(row=>{
+    const id=row?.lead_id;
+    const key=row?.level3_cate_name_key??'';
+    if(!(typeof id==='string'&&id.trim()||typeof id==='number'&&Number.isSafeInteger(id))||typeof key!=='string'){
+      throw new Error('所选商机的 ID 或类目无效，请重新读取商品机会。');
+    }
+    return {id:String(id),categoryId:key.replace(/^magellan_/, '')};
+  });
+
+  // The original fresh path uses the shop inventory, without category request parameters.
+  const {sellerId,region,origin}=context;
+  const load=async(page,pageSize)=>{
+    const result=await readProducts({page,pageSize,expectedSellerId:sellerId,expectedRegion:region,
+      expectedOrigin:origin,includeMetrics:false,storeList:true,opportunityCandidates:true},pageUrl,pageContext);
+    if(!result.ok)throw Object.assign(new Error(result.error),{scopeChanged:result.scopeChanged===true});
+    return result.data;
+  };
+  const first=await load(1,productFetchSize===100?100:50);
+  await assertCurrent();
+  const {total,pageSize}=first;
+  const products=new Map();
+  const add=batch=>{
+    if(batch.total!==total||batch.pageSize!==pageSize){
+      throw new Error('读取期间商品总数或分页发生变化，请重新查看匹配。');
+    }
+    for(const product of batch.products)products.set(product.id,product);
+  };
+  add(first);
+  const lastPage=Math.ceil(total/pageSize);
+  for(let page=2;page<=lastPage;page+=inventoryConcurrency){
+    const numbers=Array.from({length:Math.min(inventoryConcurrency,lastPage-page+1)},(_,offset)=>page+offset);
+    const batches=await Promise.all(numbers.map(number=>load(number,pageSize)));
+    await assertCurrent();
+    for(const batch of batches)add(batch);
+  }
+  if(products.size!==total)throw new Error(`店铺商品读取不完整（${products.size}/${total}），请重新查看匹配。`);
+
+  // Aurora v3.2.2 filters stock before matching on the fresh inventory path.
+  const available=[...products.values()].filter(product=>product.stock>0);
+  return {total,matches:leads.map(({id,categoryId})=>{
+    const narrowed=categoryId?available.filter(product=>(product.categoryId||product.secondCategoryId)===categoryId):[];
+    return {opportunityId:id,matchByCategory:narrowed.length>0,
+      products:(narrowed.length?narrowed:available).map(({id,title,image,categoryId,stock})=>({id,title,image,categoryId,stock}))};
+  })};
+}
 
 export async function readOpportunities(options, pageUrl, pageContext) {
   const fail = text => Object.assign(new Error(text), {opportunityReadMessage:text});

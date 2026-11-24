@@ -8,7 +8,7 @@ import {FLASH_PAGE_SIZE,FLASH_GROUP_SIZE,FLASH_MAX_GROUP_SIZE,DISCOUNT_GROUP_SIZ
   buildFlashSaleProducts,buildDiscountProducts,flashSaleSchedule,discountSchedule} from './flash-sale-model.js';
 import {runFlashSaleBatch} from './flash-sale-task.js';
 import {mountCurrencyWorkspace,clearCurrencyRateCache} from './currency-rates.js';
-import {mountCollectionWorkspace} from './collection-workspace.js';
+import {mountCollectionWorkspace,readCollectionRecords,collectedOpportunityPlatforms} from './collection-workspace.js';
 import {readMerchantProductMedia,resolveProductMediaTargets} from './product-media.js';
 import {openProductImageBatch} from './product-image-batch.js';
 import {openProductOriginalDownload} from './product-original-download.js';
@@ -30,9 +30,10 @@ const studioHistoryFilter={query:'',status:'',limit:8};
 let studioSubmitting=false,freeStudioModel='';
 const newOpportunityState=()=>({items:[],page:1,pageSize:OPPORTUNITIES_PAGE_SIZE,total:null,
   hasMore:false,loaded:false,loading:false,error:'',keyword:'',failedRequest:null,
-  categoryDraft:[],categories:null,types:[],opportunityType:undefined,sort:{}});
+  categoryDraft:[],categories:null,types:[],opportunityType:undefined,sort:{},collected:new Map(),collectionRead:0});
 let opportunities=newOpportunityState();
 let opportunityExport=null;
+let opportunityMatch=null;
 let productMetricsLoading=false;
 let currencyRegion=null;
 let collectionScope=null,collectionLoading=false,collectionError='';
@@ -64,7 +65,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.30';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.31';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -143,7 +144,7 @@ function opportunityWorkspace(){
     <div class="table-wrap" tabindex="0" role="region" aria-label="商品机会列表" aria-busy="${o.loading}">
       <table class="opportunity-table" style="--opportunity-columns:${columns.length}">
         <thead><tr>${columns.map(label=>opportunityHead(label,o.sort)).join('')}</tr></thead>
-        <tbody>${o.items.length?sortOpportunityRows(o.items,o.sort.key,o.sort.direction).map(row=>opportunityRow(row,type2)).join(''):`<tr><td class="empty" colspan="${columns.length}"><span class="empty-message">${esc(empty)}</span></td></tr>`}</tbody>
+        <tbody>${o.items.length?sortOpportunityRows(o.items,o.sort.key,o.sort.direction).map(row=>opportunityRow(row,type2,o.collected.get(String(row.lead_id)),!o.context||disabled)).join(''):`<tr><td class="empty" colspan="${columns.length}"><span class="empty-message">${esc(empty)}</span></td></tr>`}</tbody>
       </table>
     </div>
     <div class="pagination">
@@ -178,7 +179,15 @@ function numberedPages(current,totalPages,action,disabled){
   return `${start>1?pageButton(1)+(start>2?'<span>…</span>':''):''}${range.map(pageButton).join('')}${range.at(-1)<totalPages?(range.at(-1)<totalPages-1?'<span>…</span>':'')+pageButton(totalPages):''}`;
 }
 
-function opportunityRow(row,type2){
+const opportunityCollectionLabels={'1688':'1688',amazon:'亚马逊'};
+function opportunityCollectionTags(platforms){
+  return Object.entries(opportunityCollectionLabels).filter(([key])=>platforms?.has(key))
+    .map(([key,label])=>`<span class="pill" data-opportunity-source="${key}">${label}</span>`).join(' ');
+}
+function opportunityCollectionAction(key,platforms){
+  return platforms?.has(key)?`已采集（${opportunityCollectionLabels[key]}）`:`以图搜款(${opportunityCollectionLabels[key]})`;
+}
+function opportunityRow(row,type2,platforms,matchDisabled){
   const image=safeUrl(Array.isArray(row.pic_url)?row.pic_url[0]:'');
   const title=esc(row.lead_name);
   const metrics=[...(!type2&&row.search_volume&&row.search_volume!=='0'?[`搜索：${opportunityCount(row.search_volume)} 次`]:[]),
@@ -192,8 +201,10 @@ function opportunityRow(row,type2){
       </div></div></td>
     ${type2?`<td>${opportunityTrend(row.search_volume,row.search_volume_ring_ratio)}</td><td>${opportunityTrend(row.online_products,row.online_products_ring_ratio)}</td>`:''}
     <td>${metrics.map(value=>`<div>${esc(value)}</div>`).join('')}</td>
-    <td class="muted">-</td>
-    <td><div class="opportunity-actions">${btn('以图搜款(1688)')}${btn('以图搜款(亚马逊)')}</div></td>
+    <td data-opportunity-collections>${opportunityCollectionTags(platforms)||'-'}</td>
+    <td><div class="opportunity-actions">${btn('店内匹配预览','opportunity-match',`data-lead="${esc(row.lead_id)}" ${matchDisabled?'disabled':''}`)}
+      ${Object.keys(opportunityCollectionLabels).map(key=>
+      `<button type="button" data-opportunity-collection-action="${key}" disabled title="以图搜款待接入">${opportunityCollectionAction(key,platforms)}</button>`).join('')}</div></td>
   </tr>`;
 }
 
@@ -229,6 +240,7 @@ async function loadOpportunities({page=1,pageSize=opportunities.pageSize,
     Object.assign(o,{items:data.opportunities,page:data.page,pageSize:data.pageSize,total:data.total,
       hasMore:data.hasMore,context:data.context,keyword,categoryDraft:data.categoryInfos,loaded:true,failedRequest:null});
     notifyPanel();
+    void refreshOpportunityCollections(o);
   }catch(error){
     if(o===opportunities){
       if(error.scopeChanged){invalidateContext(ctx.epoch);return;}
@@ -239,6 +251,65 @@ async function loadOpportunities({page=1,pageSize=opportunities.pageSize,
       o.loading=false;
       if(state.view==='opportunities')render();
     }
+  }
+}
+async function refreshOpportunityCollections(o=opportunities){
+  if(!o.context||!o.items.length)return;
+  const revision=++o.collectionRead;
+  const records=await readCollectionRecords(o.context).catch(()=>null);
+  if(o!==opportunities||o.collectionRead!==revision||!records)return;
+  o.collected=collectedOpportunityPlatforms(records,o.items.map(row=>String(row.lead_id)));
+  if(state.view!=='opportunities')return;
+  for(const row of root.querySelectorAll('[data-lead-id]')){
+    const platforms=o.collected.get(row.dataset.leadId);
+    row.querySelector('[data-opportunity-collections]').innerHTML=opportunityCollectionTags(platforms)||'-';
+    for(const action of row.querySelectorAll('[data-opportunity-collection-action]')){
+      action.textContent=opportunityCollectionAction(action.dataset.opportunityCollectionAction,platforms);
+    }
+  }
+}
+const opportunityMatchPageSize=20;
+function renderOpportunityMatch(view){
+  const {lead,loading,error,products,page,matchByCategory}=view;
+  const pages=Math.max(1,Math.ceil(products.length/opportunityMatchPageSize));
+  const visible=products.slice((page-1)*opportunityMatchPageSize,page*opportunityMatchPageSize);
+  const status=loading?'正在读取当前店铺商品…':products.length?
+    (matchByCategory?`同类目有库存商品 ${products.length} 件`:`店铺有库存候选 ${products.length} 件，当前商机暂无同类目结果`):'暂无可预览的有库存商品';
+  modal.innerHTML=`<div data-opportunity-match-view>
+    <div class="modal-head"><h2>店内匹配预览</h2>${btn('关闭','close-modal')}</div>
+    <p>${esc(lead.lead_name)} <small class="muted">ID ${esc(lead.lead_id)}</small></p>
+    ${error?`<div role="alert">${notice(error,'error')}${btn('重试','opportunity-match',`data-lead="${esc(lead.lead_id)}"`)}</div>`:`<p role="status">${status}</p>`}
+    ${visible.length?`<div class="table-wrap" role="region" aria-label="匹配商品列表" tabindex="0"><table>
+      <thead><tr><th scope="col">商品信息</th><th scope="col" class="numeric">库存</th></tr></thead><tbody>
+        ${visible.map(product=>{
+          const thumbnail=safeUrl(product.image);
+          return `<tr><td><div class="product-info">${thumbnail?`<img src="${esc(thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:''}
+            <div class="product-details"><p class="product-title" title="${esc(product.title)}">${esc(product.title)}</p>
+              <small class="product-id">ID: ${esc(product.id)}</small></div></div></td><td class="numeric">${esc(product.stock)}</td></tr>`;
+        }).join('')}</tbody></table></div>`:''}
+    ${pages>1?`<div class="pagination">${btn('上一页','opportunity-match-page',`data-page="${page-1}" ${page<=1?'disabled':''}`)}
+      <span>${page} / ${pages}</span>${btn('下一页','opportunity-match-page',`data-page="${page+1}" ${page>=pages?'disabled':''}`)}</div>`:''}
+  </div>`;
+  if(!modal.open)modal.showModal();
+}
+async function openOpportunityMatch(leadId){
+  const o=opportunities,lead=o.items.find(item=>String(item.lead_id)===leadId);
+  if(!ctx.canReadOpportunities||!o.context||!lead||o.loading)return;
+  const view={lead,loading:true,error:'',products:[],page:1,matchByCategory:false};
+  opportunityMatch=view;
+  renderOpportunityMatch(view);
+  try{
+    const result=await platform.readOpportunityProductCandidates({opportunities:[lead],context:o.context,contextEpoch:ctx.epoch});
+    if(view!==opportunityMatch||o!==opportunities)return;
+    const match=result.matches.find(item=>String(item.opportunityId)===leadId);
+    if(!match)throw new Error('店内匹配结果未包含当前商机，请重试。');
+    view.products=match.products;view.matchByCategory=match.matchByCategory;
+  }catch(error){
+    if(view!==opportunityMatch||o!==opportunities)return;
+    if(error.scopeChanged){invalidateContext(ctx.epoch);return;}
+    view.error=error.message;
+  }finally{
+    if(view===opportunityMatch&&o===opportunities&&modal.open){view.loading=false;renderOpportunityMatch(view);}
   }
 }
 
@@ -1371,6 +1442,7 @@ function invalidateContext(epoch){
   currencyRegion=null;
   collectionScope=null;collectionLoading=false;collectionError='';
   opportunities=newOpportunityState();
+  opportunityMatch=null;
   flashSale=newFlashSaleState();
   flashPlan=null;flashTask=null;
   productCategories=[];productCategoryDraft=[];productCategorySelection=[];
@@ -1393,6 +1465,7 @@ if(platform.isExtension)chrome.runtime.onMessage.addListener((message,sender)=>{
     render();
     void persistPreferences().catch(()=>{});
     if(!opportunities.loaded&&!opportunities.error)void loadOpportunities();
+    else void refreshOpportunityCollections();
   }
 });
 
@@ -1755,7 +1828,10 @@ async function handleClick(event){
         if(!state.loadedAt)await loadProducts();
         else if(reloadMetrics)await reloadProductMetrics();
       }
-      if(state.view==='opportunities'&&!opportunities.loaded&&!opportunities.error)await loadOpportunities();
+      if(state.view==='opportunities'){
+        if(!opportunities.loaded&&!opportunities.error)await loadOpportunities();
+        else await refreshOpportunityCollections();
+      }
       if(state.view==='collections')await loadCollectionScope();
       if(promotionView()&&flashSale.total===null&&!flashSale.error)await loadFlashSale();
       if(state.view==='exchange')await loadCurrencyRegion();
@@ -1832,6 +1908,14 @@ async function handleClick(event){
         break;
       }
       case 'retry-opportunities':await loadOpportunities(opportunities.failedRequest||{});break;
+      case 'opportunity-match':await openOpportunityMatch(button.dataset.lead);break;
+      case 'opportunity-match-page':{
+        const view=opportunityMatch,page=Number(button.dataset.page);
+        if(view&&page>=1&&page<=Math.ceil(view.products.length/opportunityMatchPageSize)){
+          view.page=page;renderOpportunityMatch(view);
+        }
+        break;
+      }
       case 'previous-opportunities':await loadOpportunities({page:opportunities.page-1});break;
       case 'next-opportunities':await loadOpportunities({page:opportunities.page+1});break;
       case 'jump-opportunity-page':await loadOpportunities({page:Number(button.dataset.page)});break;
@@ -1995,6 +2079,7 @@ modal.addEventListener('cancel',event=>{
   if(modal.querySelector('#opportunity-export-progress')&&opportunityExport)opportunityExport.cancelled=true;
 });
 modal.addEventListener('close',()=>{
+  if(!modal.open&&modal.querySelector('[data-opportunity-match-view]'))opportunityMatch=null;
   const refreshed=modal.querySelector('[data-product-write-refresh]');
   if(refreshed){
     refreshed.removeAttribute('data-product-write-refresh');

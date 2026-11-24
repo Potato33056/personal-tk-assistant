@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectionScope,collectionPage,collectionCsv,addCollectionRecords,readCollectionRecords,removeCollectionRecords} from '../src/collection-workspace.js';
+import {collectionScope,collectionPage,collectionCsv,addCollectionRecords,readCollectionRecords,removeCollectionRecords,collectedOpportunityPlatforms} from '../src/collection-workspace.js';
 
 const seller={sellerId:'9007199254740993123',region:'TH',origin:'https://seller-th.tiktok.com'};
 const rows=[
@@ -9,6 +9,22 @@ const rows=[
   {id:'third',platform:'amazon',product_name:'Rattan chair',product_id:'A3',collection_time:30,collection_status:'success',sync_to_miaoshou:true},
   {id:'fourth',platform:'1688',product_name:'Untimed',product_id:'400',collection_status:'collecting'}
 ];
+
+test('opportunity badges use exact source IDs and deduplicate each collected platform',()=>{
+  const first='9007199254740993124',second='9007199254740993125';
+  const records=[
+    {source_opportunity_id:first,platform:'1688'},
+    {source_opportunity_id:first,platform:'1688'},
+    {source_opportunity_id:first,platform:'amazon'},
+    {source_opportunity_id:second,platform:'amazon'},
+    {source_opportunity_id:second,platform:'invalid'},
+    {source_opportunity_id:Number(first),platform:'amazon'},
+    {source_opportunity_id:'other-lead',platform:'1688'}
+  ];
+  assert.deepEqual(collectedOpportunityPlatforms(records,[first,second]),new Map([
+    [first,new Set(['1688','amazon'])],[second,new Set(['amazon'])]
+  ]));
+});
 
 test('collection records require a known HTTPS shop scope and preserve precise seller IDs',async()=>{
   assert.deepEqual(JSON.parse(collectionScope(seller)),[seller.origin,'TH','9007199254740993123']);
