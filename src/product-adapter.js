@@ -140,6 +140,7 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     context.region=merchant?.region ?? listHeaders['x-tt-oec-region'] ?? '';
     if(options.expectedRegion&&context.region&&String(options.expectedRegion).toUpperCase()!==context.region.toUpperCase())throw scopeFailure('店铺地区正在切换，请重新加载商品。');
     if(metricsRead&&(context.sellerId!==metricsRead.sellerId||context.origin!==metricsRead.origin||context.region!==metricsRead.region))throw scopeFailure('店铺或地区已切换，本次曝光数据已丢弃。');
+    if(options.scopeOnly){assertScope();return {context};}
     if(!listHeaders['x-tt-oec-region'])warnings.push('尚未观察到原页面的地区请求头；跨境店铺接口兼容性待实店验证，可刷新商品列表后重试');
     // JSON numbers outside the exact IEEE754 integer range are converted from their original token to strings.
     // The scanner respects strings/escapes; numeric-looking product names are never rewritten.
@@ -251,6 +252,7 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     const rawProducts=data.products;
     const total=numeric(data.total_product_count);
     if(!Number.isSafeInteger(total)||total<0)throw failure('TikTok Shop 返回的商品总量或分页结构异常。');
+    if(options.countOnly){await confirmScope();return {total,context};}
     const reportedSize=numeric(data.page_size);
     const batchSize=Number.isSafeInteger(reportedSize)&&reportedSize>0&&reportedSize<=100?reportedSize:pageSize;
     const needsProducts=total>0&&(page-1)*batchSize<total;

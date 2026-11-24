@@ -103,6 +103,15 @@ try {
         if(url.pathname==='/product/manage')return route.fulfill({contentType:'text/html',body:'<main>Isolated extension test fixture. No real shop.</main>'});
         if(url.pathname==='/homepage')return route.fulfill({contentType:'text/html',body:'<main>Isolated seller overview fixture</main>'});
         if(url.pathname==='/api/seller-test/overview')return route.fulfill({json:{code:0}});
+        if(url.pathname==='/api/v1/product/local/product/get'&&url.searchParams.get('product_id')===fixtureId){
+          return route.fulfill({json:{code:0,data:{product:{product_id:fixtureId,product_name:fixtureTitle,
+            images:[{uri:'fixture-main',url_list:['https://seller-us.tiktok.com/fixture-reference.gif']}],
+            sale_properties:[{values:[{name:'模拟规格',image:{uri:'fixture-sku',url_list:['https://seller-us.tiktok.com/fixture-sku.gif']}}]}],
+            description:'<img src="https://seller-us.tiktok.com/fixture-description.gif">'}}}});
+        }
+        if(['/fixture-reference.gif','/fixture-sku.gif','/fixture-description.gif'].includes(url.pathname)){
+          return route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAHSMuAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAw==','base64')});
+        }
         if(url.pathname==='/api/v1/product/local/products/list'){
           if(denyExtensionRead&&url.searchParams.has('page_number'))return route.fulfill({status:403,contentType:'application/json',body:'{"code":403}'});
           return route.fulfill({contentType:'application/json',body:fixtureList});
@@ -384,7 +393,7 @@ try {
         self.fetch=async(value,options)=>{
           const url=new URL(value);
           const region=options?.headers?.['x-tt-oec-region'];
-          self.fixtureRequests.push({path:url.pathname,origin:url.origin,region,method:options?.method||'GET',fp:url.searchParams.get('fp'),hasToken:url.searchParams.has('msToken'),page:url.searchParams.get('page_number'),body:options?.body});
+          self.fixtureRequests.push({path:url.pathname,origin:url.origin,region,method:options?.method||'GET',fp:url.searchParams.get('fp'),hasToken:url.searchParams.has('msToken'),page:url.searchParams.get('page_number'),pageSize:url.searchParams.get('page_size'),body:options?.body});
           if(url.hostname==='seller.tiktokshopglobalselling.com'&&url.pathname==='/api/v3/seller/common/get'){
             return new Response('{"code":0,"data":{"seller":{"seller_id":9007199254740993123,"shop_region":"US","seller_type":1}}}');
           }
@@ -416,6 +425,10 @@ try {
           const expectedSellerId=url.hostname==='seller-us.tiktok.com'?'1234567890123456789':'9007199254740993123';
           if(!['seller-us.tiktok.com','seller.us.tiktokshopglobalselling.com'].includes(url.hostname)||region!=='US'||url.searchParams.get('oec_seller_id')!==expectedSellerId)throw Error('unexpected regional request');
           if(url.pathname==='/api/v1/product/local/products/list'){
+            if(url.searchParams.get('page_size')==='1'){
+              if(self.holdProductCount)await self.holdProductCount;
+              return Response.json({code:0,data:{total_product_count:self.resumeProducts?101:self.multiPageProducts?51:50,page_size:1}});
+            }
             if(!self.multiPageProducts)return new Response(fixtureList);
             if(url.searchParams.get('page_size')!=='50')throw Error('Unexpected transport page size');
             if(self.resumeProducts){
@@ -462,7 +475,7 @@ try {
         throw Error(`Cross-border fixture failed. Requests: ${JSON.stringify(requests)}. Panel: ${visible}`,{cause:error});
       }
       const merchantCalls=await worker.evaluate(()=>self.fixtureRequests);
-      const expectedPaths=['/api/v3/seller/common/get','/api/v1/product/local/products/list','/api/v3/seller/common/get','/api/v2/insights/seller/ttp/product/list','/api/v3/seller/common/get'];
+      const expectedPaths=['/api/v3/seller/common/get','/api/v3/seller/common/get','/api/v1/product/local/products/list','/api/v3/seller/common/get','/api/v2/insights/seller/ttp/product/list','/api/v3/seller/common/get'];
       if(JSON.stringify(merchantCalls.map(call=>call.path))!==JSON.stringify(expectedPaths))throw Error('Unexpected cross-border request sequence: '+JSON.stringify(merchantCalls));
       report.tests.crossborderProductRead=merchantCalls;
       await worker.evaluate(()=>{self.fixtureRequests=[];});
@@ -475,10 +488,12 @@ try {
       await overviewFrame.locator('[data-nav="products"]').click();
       await overviewFrame.getByText(fixtureTitle,{exact:true}).waitFor();
       await overviewFrame.locator('[data-product-summary]').getByText('曝光覆盖率 0%',{exact:true}).waitFor();
+      await overviewFrame.getByText('商品数据',{exact:true}).waitFor();
       const overviewCalls=await worker.evaluate(()=>self.fixtureRequests);
-      assert.deepEqual(overviewCalls.map(call=>call.path),expectedPaths.slice(0,3));
-      assert.equal(overviewCalls[1].fp,'overview-stub');
-      assert.equal(overviewCalls[1].hasToken,false);
+      const overviewRead=overviewCalls.filter(call=>call.path.endsWith('/products/list'));
+      assert.equal(overviewRead.length,1);
+      assert.equal(overviewRead[0].fp,'overview-stub');
+      assert.equal(overviewRead[0].hasToken,false);
       assert.equal(intercepted.filter(entry=>entry.path.endsWith('/products/list')).length,nativeRequestsBeforeOverview);
       report.tests.overviewProductRead=overviewCalls;
       await worker.evaluate(()=>{self.fixtureRequests=[];});
@@ -512,7 +527,17 @@ try {
       assert.match(completeCsv,/9007199254740993999/);
       await overviewFrame.getByRole('button',{name:'重置',exact:true}).click();
       await overviewFrame.getByRole('combobox',{name:'每页商品数量'}).selectOption('500');
+      const productTable=overviewFrame.locator('.product-table-wrap');
+      assert.equal(await productTable.locator('.product-data-row').count(),24);
+      await overviewFrame.getByRole('checkbox',{name:'选择本页商品',exact:true}).check();
+      await overviewFrame.getByText('已选 51 项 · 共 51 条',{exact:true}).waitFor();
+      await overviewFrame.getByRole('checkbox',{name:'选择本页商品',exact:true}).uncheck();
+      await productTable.evaluate(table=>{table.scrollTop=table.scrollHeight;});
       await overviewFrame.getByText('第二页商品',{exact:true}).waitFor();
+      assert.equal(await productTable.locator('.product-data-row').count(),24);
+      await productTable.evaluate(table=>{table.scrollTop=0;});
+      await overviewFrame.getByText(fixtureTitle,{exact:true}).waitFor();
+      report.tests.productVirtualRows={total:51,mounted:24,firstAndLastReachable:true};
       await worker.evaluate(()=>{self.fixtureRequests=[];});
       await overviewFrame.getByRole('button',{name:'重新加载 GMV 数据',exact:true}).click();
       await overviewFrame.getByText('曝光覆盖率 2%',{exact:true}).waitFor();
@@ -527,15 +552,24 @@ try {
       await overviewFrame.getByRole('button',{name:'搜索',exact:true}).click();
       await overviewFrame.getByText('已选 0 项 · 共 50 条',{exact:true}).waitFor();
       await overviewFrame.getByRole('button',{name:'重置',exact:true}).click();
-      await worker.evaluate(()=>{self.fixtureRequests=[];});
+      await worker.evaluate(()=>{self.fixtureRequests=[];self.holdProductCount=new Promise(resolve=>{self.releaseProductCount=resolve;});});
       const reloaded=seller.waitForEvent('framenavigated',{predicate:candidate=>candidate===overviewFrame});
       await overviewFrame.evaluate(()=>location.reload());
       await reloaded;
-      await overviewFrame.getByText('第二页商品',{exact:true}).waitFor();
+      try{
+        await overviewFrame.getByText('已显示缓存 · 正在核对数量',{exact:true}).waitFor();
+        await overviewFrame.getByText('商品 51/51',{exact:true}).waitFor();
+        await productTable.evaluate(table=>{table.scrollTop=table.scrollHeight;});
+        await overviewFrame.getByText('第二页商品',{exact:true}).waitFor();
+      }finally{
+        await worker.evaluate(()=>{self.releaseProductCount();self.holdProductCount=null;});
+      }
       await overviewFrame.getByText('曝光覆盖率 2%',{exact:true}).waitFor();
+      await overviewFrame.getByText('商品数据',{exact:true}).waitFor();
       const fromCache=await worker.evaluate(()=>self.fixtureRequests);
-      assert.deepEqual(fromCache.filter(call=>call.path.endsWith('/products/list')).map(call=>call.page),['1']);
+      assert.deepEqual(fromCache.filter(call=>call.path.endsWith('/products/list')).map(call=>[call.page,call.pageSize]),[['1','1']]);
       assert.equal(fromCache.filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
+      report.tests.productSnapshotBeforeCount=true;
       await overviewFrame.getByRole('button',{name:'清理无流量',exact:true}).click();
       await overviewFrame.locator('dialog').getByText('符合条件 50 件',{exact:true}).waitFor();
       await overviewFrame.getByRole('button',{name:'一键下架',exact:true}).click();
@@ -585,6 +619,59 @@ try {
       assert.deepEqual(afterProductClear.filter(call=>call.path.endsWith('/products/list')).map(call=>call.page).sort(),['1','2','3']);
       assert.equal(afterProductClear.filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
       report.tests.selectiveProductCacheClear=true;
+      await worker.evaluate(()=>{self.fixtureRequests=[];self.resumeProducts=false;self.multiPageProducts=false;});
+      const reloadedAfterCountChange=seller.waitForEvent('framenavigated',{predicate:candidate=>candidate===overviewFrame,timeout:10000});
+      await overviewFrame.evaluate(()=>location.reload());
+      await reloadedAfterCountChange;
+      await overviewFrame.getByText('商品 50/50',{exact:true}).waitFor();
+      await overviewFrame.getByText('商品数据',{exact:true}).waitFor();
+      const changedCount=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/products/list')));
+      assert.deepEqual(changedCount.map(call=>call.pageSize),['1','50']);
+      report.tests.changedProductCountRefreshesSnapshot=true;
+      await overviewFrame.evaluate(async()=>{
+        const {addCollectionRecords}=await import(chrome.runtime.getURL('collection-workspace.js'));
+        const scope={sellerId:'1234567890123456789',region:'US',origin:'https://seller-us.tiktok.com'};
+        await addCollectionRecords(scope,[{id:'test-collect-1',platform:'1688',product_name:'模拟采集货源',product_id:'9007199254740993990',collection_status:'success'}]);
+        await addCollectionRecords({...scope,sellerId:'1234567890123456790'},[{id:'test-collect-2',platform:'1688',product_name:'其他店货源',product_id:'9007199254740993991'}]);
+      });
+      await overviewFrame.locator('[data-nav="collections"]').click();
+      await overviewFrame.getByText('模拟采集货源',{exact:true}).waitFor();
+      assert.equal(await overviewFrame.getByText('其他店货源',{exact:true}).count(),0);
+      await overviewFrame.getByRole('button',{name:'刷新',exact:true}).click();
+      await overviewFrame.getByText('模拟采集货源',{exact:true}).waitFor();
+      report.tests.collectionWorkspaceRoutesToCurrentShop=true;
+      await overviewFrame.locator('[data-nav="products"]').click();
+      await productTable.evaluate(table=>{table.scrollTop=0;});
+      await overviewFrame.locator(`[data-action="row-image"][data-id="${fixtureId}"]`).click();
+      const imageBatch=overviewFrame.getByRole('dialog');
+      await imageBatch.getByRole('heading',{name:'AI图片优化',exact:true}).waitFor();
+      await imageBatch.getByRole('checkbox',{name:'主图 1',exact:true}).waitFor();
+      assert.equal(await imageBatch.getByRole('checkbox',{name:'主图 1',exact:true}).isChecked(),true);
+      assert.equal(await imageBatch.getByRole('checkbox',{name:'详情图 1',exact:true}).isChecked(),false);
+      await imageBatch.getByRole('button',{name:'关闭',exact:true}).click();
+      report.tests.imageBatchReadsCurrentProductMainWorld=true;
+      await overviewFrame.locator(`[data-action="download-image"][data-id="${fixtureId}"]`).click();
+      const originals=overviewFrame.getByRole('dialog');
+      await originals.getByRole('heading',{name:'下载商品原图',exact:true}).waitFor();
+      await originals.getByText('· 主图 1 张 · SKU 图 1 张',{exact:true}).waitFor();
+      const originalsDownload=seller.waitForEvent('download',{timeout:10000});
+      await originals.getByRole('button',{name:'下载 2 张原图（ZIP）',exact:true}).click();
+      const packedOriginals=await fs.readFile(await (await originalsDownload).path());
+      assert.ok(packedOriginals.includes(Buffer.from(`${fixtureId}/商品主图/主图_01.gif`)));
+      assert.ok(packedOriginals.includes(Buffer.from(`${fixtureId}/SKU图/规格_01_模拟规格.gif`)));
+      await originals.getByRole('button',{name:'关闭',exact:true}).click();
+      report.tests.originalProductImagesDownloadMainAndSkuZip=true;
+      await overviewFrame.locator('[data-nav="settings"]').click();
+      await overviewFrame.getByRole('combobox',{name:'商品管理每页数量'}).selectOption('100');
+      await overviewFrame.getByRole('button',{name:'保存商品配置'}).click();
+      await overviewFrame.getByText('已保存商品读取批次。',{exact:true}).waitFor();
+      await worker.evaluate(()=>{self.fixtureRequests=[];});
+      await overviewFrame.locator('[data-nav="products"]').click();
+      await overviewFrame.getByRole('button',{name:'重新加载商品数据',exact:true}).click();
+      await overviewFrame.getByText('商品数据',{exact:true}).waitFor();
+      const configuredBatch=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/products/list')));
+      assert.deepEqual(configuredBatch.map(call=>call.pageSize),['100']);
+      report.tests.productFetchSizeUsesSavedSetting=true;
       await overviewFrame.locator(`[data-action="optimize"][data-id="${fixtureId}"]`).click();
       assert.ok(await overviewFrame.getByRole('radio',{name:'官方AI建议（免费）'}).isChecked());
       await worker.evaluate(()=>{

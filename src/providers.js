@@ -156,18 +156,19 @@ function imagesResponse(data,model){
 }
 
 /** Never falls back to another provider or retries a potentially billable create request. */
-export async function generateImage(input,{prompt,image,size,count=1,signal}={}){
+export async function generateImage(input,{prompt,image,images,size,count=1,signal}={}){
   const config=configuration(input);const model=chosenModel(config,'image');prompt=promptText(prompt);
   count=Number(count);
   if(!Number.isSafeInteger(count)||count<1)throw new ProviderError('生成数量必须为正整数。','INVALID_COUNT');
   if(config.type==='anthropic')throw new ProviderError('Claude Messages 接口不提供图片生成。请选择图片服务。','UNSUPPORTED_CAPABILITY');
   if(config.type==='compatible'&&config.imageProtocol!=='openai-images')throw new ProviderError('兼容文字接口不代表支持图片生成。请在配置中明确选择 OpenAI Images 图片协议。','UNSUPPORTED_CAPABILITY');
-  const reference=image?await imageReference(image):null;
+  if(images!==undefined&&!Array.isArray(images))throw new ProviderError('参考图参数格式无效。','INVALID_IMAGE');
+  const references=await Promise.all((images??(image?[image]:[])).map(imageReference));
   if(config.type==='gemini'){
     if(count!==1)throw new ProviderError('当前 Gemini 图片协议未接入生成数量参数。','UNSUPPORTED_CAPABILITY');
-    if(reference&&!reference.startsWith('data:'))throw new ProviderError('Gemini 图片编辑请上传本机参考图。','INVALID_IMAGE');
+    if(references.some(reference=>!reference.startsWith('data:')))throw new ProviderError('Gemini 图片编辑请上传本机参考图。','INVALID_IMAGE');
     const parts=[{type:'text',text:prompt}];
-    if(reference){const parsed=reference.match(/^data:([^;]+);base64,(.*)$/s);parts.push({type:'image',mime_type:parsed[1],data:parsed[2]});}
+    for(const reference of references){const parsed=reference.match(/^data:([^;]+);base64,(.*)$/s);parts.push({type:'image',mime_type:parsed[1],data:parsed[2]});}
     const responseFormat={type:'image'};
     if(size&&size!=='auto'){
       const dimensions=String(size).match(/^(\d+)x(\d+)$/);
@@ -187,10 +188,10 @@ export async function generateImage(input,{prompt,image,size,count=1,signal}={})
     return {images,text:data.output_text||text.join('\n'),model:data.model||model,id:data.id||null,usage:data.usage||null};
   }
   const body={model,prompt,n:count,...(size?{size:String(size)}:{})};
-  if(reference){
+  if(references.length){
     // Current official endpoint supports JSON image references. Compatible gateways may differ.
-    body.images=[{image_url:reference}];
+    body.images=references.map(image_url=>({image_url}));
   }
-  const data=await request(config,reference?'images/edits':'images/generations',{signal,timeoutMs:300000,body});
+  const data=await request(config,references.length?'images/edits':'images/generations',{signal,timeoutMs:300000,body});
   return imagesResponse(data,model);
 }

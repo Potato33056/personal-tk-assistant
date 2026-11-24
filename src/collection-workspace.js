@@ -1,0 +1,296 @@
+import {download} from './platform.js';
+
+const sources={1688:'国内货源',amazon:'亚马逊货源'};
+const statuses={pending:'待采集',collecting:'采集中',success:'成功',failed:'失败'};
+const pageSizes=[20,50,100];
+const columns=['商品信息','货源价','店铺','货源销量','来源商机','采集状态','妙手同步','采集时间','操作'];
+const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+const sourceName=source=>typeof source==='string'&&Object.hasOwn(sources,source)?sources[source]:'';
+const rowDate=(record,locale)=>record.collection_time?new Date(record.collection_time).toLocaleString(locale):'';
+
+export function collectionScope(scope){
+  const {origin,region,sellerId}=scope??{};
+  if(typeof sellerId!=='string'||!/^\d+$/.test(sellerId)||typeof region!=='string'||!region)return '';
+  try{
+    const url=new URL(origin);
+    if(url.protocol==='https:'&&url.origin===origin)return JSON.stringify([origin,region.toUpperCase(),sellerId]);
+  }catch{/* No verified merchant origin. */}
+  return '';
+}
+
+let opening;
+function database(){
+  if(!opening){
+    opening=new Promise((resolve,reject)=>{
+      const request=indexedDB.open('tk-personal-collections',1);
+      request.onupgradeneeded=()=>{
+        const store=request.result.createObjectStore('records',{keyPath:['scope','id']});
+        store.createIndex('scope','scope');
+      };
+      request.onsuccess=()=>resolve(request.result);
+      request.onerror=()=>reject(request.error);
+    }).catch(error=>{opening=null;throw error;});
+  }
+  return opening;
+}
+
+async function transaction(scope,mode,operation){
+  const key=collectionScope(scope);
+  if(!key)throw new Error('未确认当前店铺，无法访问采集数据。');
+  const db=await database();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('records',mode);
+    let result;
+    tx.oncomplete=()=>resolve(result);
+    tx.onabort=()=>reject(tx.error??new Error('采集数据事务已取消。'));
+    try{operation(tx.objectStore('records'),key,value=>{result=value;});}
+    catch(error){tx.abort();reject(error);}
+  });
+}
+
+export function readCollectionRecords(scope){
+  return transaction(scope,'readonly',(store,key,done)=>{
+    const get=store.index('scope').getAll(key);
+    get.onsuccess=()=>done(get.result.map(item=>item.record));
+  });
+}
+
+export function addCollectionRecords(scope,records){
+  if(!Array.isArray(records)||records.some(record=>typeof record?.id!=='string'||!record.id||!sourceName(record.platform))){
+    return Promise.reject(new Error('采集记录缺少有效的记录 ID 或货源。'));
+  }
+  return transaction(scope,'readwrite',(store,key)=>{
+    for(const record of records)store.add({scope:key,id:record.id,record});
+  });
+}
+
+export function removeCollectionRecords(scope,platform,ids){
+  if(!sourceName(platform))return Promise.reject(new Error('无法识别采集货源。'));
+  if(ids!==undefined&&!Array.isArray(ids))return Promise.reject(new Error('缺少要删除的记录 ID。'));
+  const selected=ids===undefined?null:new Set(ids);
+  return transaction(scope,'readwrite',(store,key,done)=>{
+    const request=store.index('scope').openCursor(key);
+    let removed=0;
+    request.onsuccess=()=>{
+      const cursor=request.result;
+      if(!cursor){done(removed);return;}
+      const {record,id}=cursor.value;
+      if(record.platform===platform&&(!selected||selected.has(id))){
+        cursor.delete();
+        removed++;
+      }
+      cursor.continue();
+    };
+  });
+}
+
+export function collectionPage(records,{platform='1688',keyword='',page=1,pageSize=20}={}){
+  const stats={total:records.length,success:0,failed:0,synced:0,1688:0,amazon:0};
+  const needle=keyword.toLowerCase(),matching=[];
+  for(const row of records){
+    if(row.collection_status==='success')stats.success++;
+    if(row.collection_status==='failed')stats.failed++;
+    if(row.sync_to_miaoshou)stats.synced++;
+    if(sourceName(row.platform))stats[row.platform]++;
+    if(row.platform===platform&&(!needle||[row.product_name,row.product_id,row.shop_name].some(value=>String(value??'').toLowerCase().includes(needle))))matching.push(row);
+  }
+  matching.sort((left,right)=>(right.collection_time||0)-(left.collection_time||0));
+  const pages=Math.max(1,Math.ceil(matching.length/pageSize)),current=Math.min(Math.max(1,page),pages);
+  return {stats,matching,rows:matching.slice((current-1)*pageSize,current*pageSize),page:current,pages};
+}
+
+export function collectionCsv(records){
+  const header=['商品链接','名称','图片链接','最低价格','最高价格','店铺名称','店铺ID','商品ID','国家','平台','销量','一级类目','二级类目','三级类目','品牌','评分','评论数','来源商机','采集时间'];
+  const quote=value=>{
+    const text=String(value??'');
+    const formula=/^\s*[=+\-@]/.test(text)&&!/^[-+]?(?:\d[\d,]*\.?\d*|\.\d+)%?$/.test(text);
+    return '"'+(formula?"'"+text:text).replaceAll('"','""')+'"';
+  };
+  const rows=records.map(row=>[row.product_link,row.product_name,Array.isArray(row.product_images)?row.product_images.join('|'):'',row.min_price,row.max_price,
+    row.shop_name,row.shop_id,row.product_id,row.country,row.platform,row.sales_count,row.category_1,row.category_2,row.category_3,
+    row.brand_name,row.rating||'',row.review_count||'',row.source_opportunity_id,rowDate(row)]);
+  return '\ufeff'+[header,...rows].map(row=>row.map(quote).join(',')).join('\r\n');
+}
+
+function imageSource(record){
+  try{
+    const url=new URL(record.product_images?.[0]);
+    return ['http:','https:'].includes(url.protocol)?url.href:'';
+  }catch{return '';}
+}
+
+function rowMarkup(record,disabled){
+  const {id,product_name:name,product_id:productId,min_price:min,max_price:max,shop_name:shop,sales_count:sales,source_opportunity_id:opportunity,
+    collection_status:status,sync_to_miaoshou:synced}=record;
+  const image=imageSource(record);
+  const price=min!==''&&min!=null&&Number.isFinite(Number(min))?'¥'+Number(min).toFixed(2):'—';
+  const priceRange=Number.isFinite(Number(max))&&Number(max)>Number(min)?'<small>– ¥'+Number(max).toFixed(2)+'</small>':'';
+  return `<tr><td><input type="checkbox" data-collection-id="${esc(id)}" aria-label="选择商品 ${esc(productId||name)}" ${disabled}></td>
+    <td><div class="product-info">${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:''}<div class="product-details">
+      <span class="product-title" title="${esc(name)}">${esc(name||'—')}</span><small>ID: ${esc(productId)}</small></div></div></td>
+    <td class="numeric"><div class="product-price">${price}${priceRange}</div></td><td>${esc(shop||'—')}</td><td class="numeric">${esc(sales||0)}</td>
+    <td>${esc(opportunity||'—')}</td><td><span class="pill">${esc(Object.hasOwn(statuses,status)?statuses[status]:statuses.pending)}</span></td>
+    <td>${synced?'已同步':'未同步'}</td><td>${esc(rowDate(record,'zh-CN')||'—')}</td>
+    <td><div class="actions">${synced?'':'<button type="button" disabled title="妙手同步待接入">同步妙手</button>'}
+      <button type="button" data-collection-action="delete" data-id="${esc(id)}" ${disabled}>删除</button></div></td></tr>`;
+}
+
+function choose(modal,controller,title,message,choices){
+  if(!modal||modal.open)return Promise.resolve('');
+  const form=document.createElement('form');
+  form.method='dialog';
+  form.innerHTML=`<div class="modal-head"><h2>${esc(title)}</h2></div><p>${esc(message)}</p>
+    <div class="modal-foot"><button value="">取消</button>${choices.map(([id,label])=>`<button class="primary" value="${esc(id)}">${esc(label)}</button>`).join('')}</div>`;
+  modal.replaceChildren(form);
+  modal.returnValue='';
+  modal.showModal();
+  return new Promise(resolve=>{
+    const finish=()=>{
+      controller.signal.removeEventListener('abort',cancel);
+      resolve(controller.signal.aborted?'':modal.returnValue);
+    };
+    const cancel=()=>{if(modal.open&&modal.contains(form))modal.close('');};
+    modal.addEventListener('close',finish,{once:true});
+    controller.signal.addEventListener('abort',cancel,{once:true});
+  });
+}
+
+let openWorkspace;
+export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,error='',modal}={}){
+  const previous=openWorkspace;
+  previous?.controller.abort();
+  openWorkspace=null;
+  if(!host)return;
+  const key=collectionScope(scope);
+  if(!key&&!trial){
+    host.innerHTML=`<p class="notice${error?' error':''}" role="${error?'alert':'status'}">${esc(error||(loading?'正在读取店铺身份…':'请在已登录的商家后台打开采集管理。'))}</p>`;
+    return;
+  }
+  const workspace=previous?.key===key?previous.workspace:{platform:'1688',keyword:'',page:1,pageSize:20,selected:new Set(),records:[],busy:false,loaded:false,message:'',error:''};
+  const controller=new AbortController(),{signal}=controller;
+  openWorkspace={key,workspace,controller};
+  host.innerHTML=`<form class="toolbar" data-collection-search>
+    <input type="search" aria-label="搜索商品名称/ID/店铺" placeholder="搜索商品名称/ID/店铺" value="${esc(workspace.keyword)}">
+    <button class="primary" type="submit">搜索</button><button type="button" data-collection-action="refresh">刷新</button></form><div data-collection-results></div>`;
+  const results=host.querySelector('[data-collection-results]');
+  let page;
+  function updateSelection(){
+    const count=workspace.selected.size,all=results.querySelector('[data-collection-all]');
+    all.checked=!!page.rows.length&&page.rows.every(row=>workspace.selected.has(row.id));
+    all.indeterminate=count>0&&!all.checked;
+    results.querySelectorAll('[data-collection-id]').forEach(input=>{input.checked=workspace.selected.has(input.dataset.collectionId);});
+    results.querySelector('[data-collection-count]').textContent=count?`已选择 ${count} 项`:'';
+    results.querySelector('[data-collection-action="delete-selected"]').disabled=workspace.busy||!count;
+    results.querySelector('[data-collection-sync]').textContent=count?'同步选中到妙手':'同步全部到妙手';
+  }
+  function draw({top=false}={}){
+    const {platform,records,busy}=workspace;
+    page=collectionPage(records,workspace);
+    workspace.page=page.page;
+    const visible=new Set(page.rows.map(row=>row.id));
+    for(const id of workspace.selected){if(!visible.has(id))workspace.selected.delete(id);}
+    const oldTable=results.querySelector('.table-wrap');
+    const scrollTop=top?0:(oldTable?.scrollTop||0),scrollLeft=oldTable?.scrollLeft||0;
+    const disabled=busy?'disabled':'',stats=page.stats;
+    const alert=workspace.error||workspace.message;
+    const empty=busy&&!workspace.loaded?'正在读取采集数据…':`暂无${sourceName(platform)}采集数据`;
+    results.innerHTML=`<div class="toolbar" aria-label="货源">
+      ${Object.entries(sources).map(([source,label])=>`<button type="button" data-collection-action="platform" data-source="${source}" aria-pressed="${platform===source}" ${disabled}>${label} (${stats[source]})</button>`).join('')}
+      <span class="muted" role="status">总计 ${stats.total} · 成功 ${stats.success} · 失败 ${stats.failed} · 已同步 ${stats.synced}</span></div>
+      ${alert?`<p class="notice ${workspace.error?'error':'success'}" role="${workspace.error?'alert':'status'}">${esc(alert)}</p>`:''}
+      <div class="toolbar"><span data-collection-count class="select-count"></span>
+      <button type="button" data-collection-sync disabled title="妙手同步待接入">同步全部到妙手</button>
+      <button type="button" data-collection-action="delete-selected">批量删除</button>
+      <button type="button" data-collection-action="export" ${busy||!page.matching.length?'disabled':''}>导出数据</button>
+      <button type="button" data-collection-action="clear" ${busy||!stats[platform]?'disabled':''}>清空${sourceName(platform)}</button></div>
+      <div class="table-wrap" tabindex="0" aria-label="采集商品列表"><table class="collection-table">
+        <thead><tr><th scope="col"><input type="checkbox" data-collection-all aria-label="选择当前页商品" ${busy||!page.rows.length?'disabled':''}></th>
+        ${columns.map(name=>`<th scope="col">${name}</th>`).join('')}</tr></thead>
+        <tbody>${page.rows.map(row=>rowMarkup(row,disabled)).join('')||`<tr><td colspan="10" class="empty"><span class="empty-message">${empty}${busy?'':'<br><small>商品机会采集待接入</small>'}</span></td></tr>`}</tbody></table></div>
+      <div class="pagination"><span>共 ${page.matching.length} 条</span>
+        <button type="button" data-collection-action="prev" ${busy||page.page===1?'disabled':''}>上一页</button>
+        <span>${page.page} / ${page.pages}</span><button type="button" data-collection-action="next" ${busy||page.page===page.pages?'disabled':''}>下一页</button>
+        <label>每页 <select aria-label="每页采集商品数量" data-collection-size ${disabled}>${pageSizes.map(size=>`<option value="${size}" ${size===workspace.pageSize?'selected':''}>${size}</option>`).join('')}</select> 条</label></div>`;
+    const table=results.querySelector('.table-wrap');
+    table.scrollTop=scrollTop;
+    table.scrollLeft=scrollLeft;
+    host.querySelector('[data-collection-action="refresh"]').disabled=busy;
+    updateSelection();
+  }
+  async function load(){
+    workspace.busy=true;workspace.error='';
+    draw();
+    try{
+      const records=key?await readCollectionRecords(scope):[];
+      if(!signal.aborted){workspace.records=records;workspace.loaded=true;}
+    }catch{if(!signal.aborted)workspace.error='加载采集数据失败，请刷新重试。';}
+    finally{if(!signal.aborted){workspace.busy=false;draw();}}
+  }
+  async function deleteRows(action,id){
+    const platform=workspace.platform;
+    const rows=action==='delete'?page.rows.filter(row=>row.id===id):page.rows.filter(row=>workspace.selected.has(row.id));
+    const clear=action==='clear';
+    const count=clear?page.stats[platform]:rows.length;
+    if(!count)return;
+    const title=clear?'确认清空':action==='delete'?'确认删除':'确认批量删除';
+    const prompt=clear?`确定清空${sourceName(platform)}的 ${count} 条采集数据吗？`:
+      action==='delete'?`确定要删除商品“${rows[0].product_name||rows[0].product_id}”吗？`:`确定要删除选中的 ${count} 个商品吗？`;
+    if(await choose(modal,controller,title,prompt,[['confirm',clear?'清空数据':'确认删除']])!=='confirm'||signal.aborted)return;
+    workspace.busy=true;workspace.error='';workspace.message='';draw();
+    try{
+      const removed=await removeCollectionRecords(scope,platform,clear?undefined:rows.map(row=>row.id));
+      if(signal.aborted)return;
+      workspace.selected.clear();
+      workspace.message=`已删除 ${removed} 条采集记录`;
+      await load();
+    }catch{if(!signal.aborted){workspace.busy=false;workspace.error='删除采集数据失败，请重试。';draw();}}
+  }
+  async function exportRows(){
+    let rows=page.matching;
+    const platform=workspace.platform,selected=page.rows.filter(row=>workspace.selected.has(row.id));
+    if(selected.length){
+      const result=await choose(modal,controller,'选择导出范围',`当前搜索匹配 ${rows.length} 项，已选 ${selected.length} 项。`,
+        [['selected',`仅导出选中项 (${selected.length}条)`],['all',`导出全部 (${rows.length}条)`]]);
+      if(!result||signal.aborted)return;
+      if(result==='selected')rows=selected;
+    }
+    if(!rows.length)return;
+    try{
+      download(collectionCsv(rows),`${sourceName(platform)}_采集数据_${Date.now()}.csv`,'text/csv;charset=utf-8');
+      workspace.error='';workspace.message=`已导出 ${rows.length} 条采集数据`;
+    }catch{workspace.message='';workspace.error='导出采集数据失败，请重试。';}
+    draw();
+  }
+  const search=host.querySelector('[data-collection-search]'),input=search.querySelector('input');
+  const searchByKeyword=()=>{
+    workspace.keyword=input.value;workspace.page=1;workspace.selected.clear();workspace.message='';draw({top:true});
+  };
+  input.addEventListener('input',searchByKeyword,{signal});
+  search.addEventListener('submit',event=>{event.preventDefault();searchByKeyword();},{signal});
+  host.addEventListener('click',event=>{
+    const button=event.target.closest('[data-collection-action]');
+    if(!button||workspace.busy)return;
+    const action=button.dataset.collectionAction;
+    if(action==='refresh'){workspace.message='';void load();}
+    if(action==='export')void exportRows();
+    if(['clear','delete','delete-selected'].includes(action))void deleteRows(action,button.dataset.id);
+    if(action==='platform'||action==='prev'||action==='next'){
+      if(action==='platform'){workspace.platform=button.dataset.source;workspace.page=1;}
+      else workspace.page+=action==='next'?1:-1;
+      workspace.selected.clear();workspace.message='';draw({top:true});
+    }
+  },{signal});
+  results.addEventListener('change',event=>{
+    const field=event.target;
+    if(field.matches('[data-collection-size]')){
+      workspace.pageSize=Number(field.value);workspace.page=1;workspace.selected.clear();draw({top:true});
+    }else if(field.matches('[data-collection-all]')){
+      workspace.selected=new Set(field.checked?page.rows.map(row=>row.id):[]);updateSelection();
+    }else if(field.matches('[data-collection-id]')){
+      const id=field.dataset.collectionId;
+      if(field.checked)workspace.selected.add(id);else workspace.selected.delete(id);
+      updateSelection();
+    }
+  },{signal});
+  void load();
+}

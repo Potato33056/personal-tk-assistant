@@ -2,7 +2,7 @@ const extension=!!globalThis.chrome?.runtime?.id;
 let token='';
 export const isExtension=extension;
 export async function loadSaved(){
-  if(extension){const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','tasks','cache','pageTools','flashGroupSize','discountGroupSize']),chrome.storage.session.get('apiKey')]);return {...local,apiKey:session.apiKey||''};}
+  if(extension){const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','tasks','cache','pageTools','flashGroupSize','discountGroupSize','productFetchSize']),chrome.storage.session.get('apiKey')]);return {...local,apiKey:session.apiKey||''};}
   let data={};try{data=JSON.parse(localStorage.getItem('personal-tk-v1')||'{}');}catch{}
   return {...data,apiKey:sessionStorage.getItem('personal-tk-key')||''};
 }

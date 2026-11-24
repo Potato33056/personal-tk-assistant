@@ -36,6 +36,31 @@ const productKey=context=>['products',...scopeKey(context)];
 const metricsKey=(context,range)=>['metrics',...scopeKey(context),...range];
 const promotionKey=context=>['promotion',...scopeKey(context)];
 
+export async function hasProductCache(){
+  const db=await database();
+  return new Promise((resolve,reject)=>{
+    const transaction=db.transaction('snapshots','readonly');
+    const request=transaction.objectStore('snapshots').openKeyCursor(IDBKeyRange.lowerBound(['products']));
+    request.onsuccess=()=>resolve(request.result?.key[0]==='products');
+    request.onerror=()=>reject(request.error);
+  });
+}
+
+export async function getCachedProducts(context){
+  if(!context?.region)return null;
+  const cached=await access(productKey(context));
+  if(!(cached?.pages instanceof Map)||!cached.pages.has(1))return null;
+  // Older releases stored the list size and page size in the first-page fingerprint.
+  const [total,pageSize]=JSON.parse(cached.fingerprint);
+  if(!Number.isSafeInteger(total)||total<0||!Number.isInteger(pageSize)||pageSize<1)return null;
+  const pageCount=Math.max(1,Math.ceil(total/pageSize));
+  const pages=[...cached.pages].sort(([a],[b])=>a-b);
+  if(pages.some(([page,products])=>page<1||page>pageCount||!Array.isArray(products)))return null;
+  const products=pages.flatMap(([,items])=>items);
+  if(products.length>total||new Set(products.map(product=>product.id)).size!==products.length)return null;
+  return {products,total,complete:pages.length===pageCount&&products.length===total};
+}
+
 export async function prepareProductCache(data,force){
   const fingerprint=JSON.stringify([data.total,data.pageSize,data.products.map(({id,update_time})=>[id,update_time])]);
   return access(productKey(data.context),cached=>{

@@ -312,6 +312,20 @@ tbody tr:last-child td { border-bottom: 0 }
 .product-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface) 65%, var(--canvas)) }
 .product-table tbody tr:hover td { background: var(--canvas) }
 .product-table tbody tr:has([data-select]:checked) td { background: var(--accent-wash) }
+.virtual-products { --product-row-height: 152px; overflow-anchor: none }
+.virtual-products .product-data-row { height: var(--product-row-height) }
+.product-table .product-virtual-spacer td { padding: 0; border: 0; background: transparent }
+.virtual-products :is(.product-category, .product-id, .product-dates span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.virtual-products .product-price > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.virtual-products .metric-value { overflow-wrap: normal }
+[data-image-batch-items] { display: grid; gap: 8px; margin-block: 12px }
+[data-image-batch-item] { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px }
+[data-image-batch-item] summary { cursor: pointer; overflow-wrap: anywhere; font-weight: 600 }
+[data-image-batch-item] fieldset { min-width: 0; padding: 8px 0; border: 0 }
+[data-image-batch-item] textarea { display: block; width: 100%; margin-top: 4px }
+[data-image-batch-item] img { flex: none; object-fit: contain; border-radius: 4px; background: var(--soft) }
+[data-original-products] { display: grid; gap: 8px; padding-inline-start: 20px; overflow-wrap: anywhere }
+[data-original-products] .check { display: inline-flex }
 .product-info { display: flex; gap: 10px; min-width: 0; align-items: flex-start }
 .product-info img { width: 52px; height: 52px; flex: none; object-fit: contain; border-radius: 6px; background: var(--soft) }
 .product-details { min-width: 0; overflow-wrap: anywhere }
@@ -499,6 +513,7 @@ dialog::backdrop { background: #0b152980 }
   .columns, .fields:has(.exposure-row), .split { grid-template-columns: minmax(0, 1fr) }
 }
 @media (max-width: 600px) {
+  .virtual-products { --product-row-height: 216px }
   .layout, .shell.nav-collapsed .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) }
   .sidebar, .shell.nav-collapsed .sidebar { padding: 5px 9px; border-inline-end: 0; border-bottom: 1px solid var(--nav-line) }
   .nav-items { flex-direction: row; overflow-y: hidden }

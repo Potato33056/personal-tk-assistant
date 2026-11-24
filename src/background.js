@@ -1,7 +1,8 @@
 import {readProducts,readSellerPageQuery,readMerchantIdentity,merchantApiOrigin} from './product-adapter.js';
 import {readOpportunities} from './opportunity-adapter.js';
 import {parseOpportunityCategories,readOpportunityListPayload} from './opportunity-model.js';
-import {performProductAction,parseSellerJson} from './product-actions.js';
+import {performProductAction,parseSellerJson,fetchTitleRequestInPage} from './product-actions.js';
+import {normalizeProductMedia,productMediaRequestUrl} from './product-media.js';
 import {createFlashSaleBatch,fetchFlashSaleProductsInPage,readFlashSalePage,verifyFlashSaleSeller} from './flash-sale-adapter.js';
 import {getPromotionSnapshot,savePromotionSnapshot,invalidatePromotionSnapshot,clearProductSnapshots} from './product-cache.js';
 import './page-policy.js';
@@ -207,7 +208,11 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
           pageContext=result?.result;
         }catch{/* Optional query parameters can be absent. */}
         await assertPage();
-        const result=await performProductAction(message.options,before.url,pageContext,assertPage);
+        const requestTitleInPage=async(...args)=>{
+          const [execution]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:fetchTitleRequestInPage,args});
+          return execution?.result;
+        };
+        const result=await performProductAction(message.options,before.url,pageContext,assertPage,requestTitleInPage);
         await assertPage();
         return result;
       }finally{activeProductWrites.delete(lock);}
@@ -250,13 +255,13 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       if(!before.canReadProducts)throw new Error('请在已登录的 TikTok Shop 商家后台打开 TK极光。');
       if(message.options?.contextEpoch!==before.epoch)throw scopeError('页面或店铺已切换，请重新打开网页内的 TK极光入口。');
       const key=metricKey(sender);
-      const {page,pageSize,dateRange,expectedSellerId,expectedRegion,expectedOrigin,includeMetrics,storeList,storeMetrics,metricsOnly}=message.options;
+      const {page,pageSize,dateRange,expectedSellerId,expectedRegion,expectedOrigin,includeMetrics,storeList,storeMetrics,metricsOnly,scopeOnly,countOnly}=message.options;
       const deferMetrics=includeMetrics!==false&&metricsOnly!==true;
       if(deferMetrics||metricsOnly===true)pendingMetrics.delete(key);
       const options={page,pageSize,dateRange,expectedSellerId,expectedRegion,expectedOrigin,includeMetrics,storeList:storeList===true,
-        storeMetrics:storeMetrics===true,metricsOnly:metricsOnly===true,waitForList:false,deferMetrics};
+        storeMetrics:storeMetrics===true,metricsOnly:metricsOnly===true,scopeOnly:scopeOnly===true,countOnly:countOnly===true,waitForList:false,deferMetrics};
       const route=TKPagePolicy.resolve(before.url);
-      const hasNativeListRoute=route.tools.some(tool=>tool.id==='products')&&new URL(before.url).origin!=='https://seller.tiktokshopglobalselling.com';
+      const hasNativeListRoute=!options.scopeOnly&&route.tools.some(tool=>tool.id==='products')&&new URL(before.url).origin!=='https://seller.tiktokshopglobalselling.com';
       let response;
       let pageContext;
       if(hasNativeListRoute){
@@ -284,6 +289,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       const after=await currentScope(sender);
       if(after.epoch!==before.epoch||after.scopeKey!==before.scopeKey)throw scopeError('页面或店铺已切换，本次旧页面结果已丢弃。');
       if(response?.ok===false)throw response.scopeChanged?scopeError(response.error):new Error(response.error);
+      if((options.scopeOnly||options.countOnly)&&response?.ok===true&&response.data?.context)return response.data;
       if(options.metricsOnly&&response?.ok===true&&Array.isArray(response.data?.stats))return response.data;
       if(response?.ok!==true||!Array.isArray(response.data?.products)){
         throw new Error('商品读取脚本未能返回数据。请重新加载扩展并刷新商家页面。');
@@ -296,6 +302,42 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         dateRange:data.dateRange,pageContext,expiresAt:Date.now()+60000});
       return {...data,metricsToken:token};
     })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true}));return true;
+  }
+  if(message?.type==='READ_PRODUCT_MEDIA'){
+    (async()=>{
+      const {productId,expected,contextEpoch,verifyOnly}=message;
+      if(verifyOnly!==true&&(typeof productId!=='string'||!/^\d+$/.test(productId)||!/[1-9]/.test(productId)))throw new Error('商品 ID 无效。');
+      const before=await currentScope(sender);
+      const changed=()=>scopeError('店铺或地区已切换，请重新打开当前商品管理。');
+      if(!before.canReadProducts||before.epoch!==contextEpoch)throw changed();
+      const assertScope=async()=>{
+        const merchant=await readMerchantIdentity(before.url,parseSellerJson);
+        const explicitSeller=new URL(before.url).searchParams.get('oec_seller_id');
+        const current=await currentScope(sender);
+        if(current.epoch!==before.epoch||current.url!==before.url||
+          merchant.sellerId!==expected?.sellerId||merchant.region!==expected.region||
+          merchantApiOrigin(merchant)!==expected.origin||explicitSeller&&explicitSeller!==merchant.sellerId)throw changed();
+      };
+      await assertScope();
+      if(verifyOnly===true)return null;
+      const target={tabId:sender.tab.id};
+      let pageContext;
+      try{
+        [pageContext]=await chrome.scripting.executeScript({target,world:'MAIN',func:readSellerPageQuery,args:[before.url]});
+      }catch{/* Optional browsing query fields. */}
+      const url=productMediaRequestUrl(expected,before.url,pageContext?.result,productId);
+      const [execution]=await chrome.scripting.executeScript({target,world:'MAIN',func:fetchTitleRequestInPage,args:[before.url,url,expected.region,null]});
+      const result=execution?.result;
+      await assertScope();
+      let payload;
+      try{payload=parseSellerJson(result?.text);}catch{/* Check explicit challenge and HTTP codes first. */}
+      if(result?.headerChallenge||[payload?.code,payload?.data?.code,payload?.base_resp?.code].some(code=>String(code)==='10000')){
+        throw new Error('请在商家后台完成人工验证，再重新读取商品详情。');
+      }
+      if(!result?.ok)throw new Error(result?.status?`读取商品详情失败（HTTP ${result.status}）。`:'商家页面未返回商品详情。');
+      return normalizeProductMedia(payload,productId);
+    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true}));
+    return true;
   }
   if(message?.type==='READ_PRODUCT_METRICS'){
     (async()=>{

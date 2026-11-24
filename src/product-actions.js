@@ -18,10 +18,34 @@ const verificationMessage='商家后台要求人工验证，请在平台完成�
 const readKeys=['locale','language','aid','app_name','device_platform','cookie_enabled','screen_width','screen_height',
   'browser_language','browser_platform','browser_name','browser_version','browser_online','timezone_name','fp'];
 
-export async function performProductAction({action,productIds,expected,title,previousTitle},pageUrl,pageContext,assertPage){
+// The detail, schema, edit and readback requests run in the merchant tab's MAIN world.
+export async function fetchTitleRequestInPage(pageUrl,url,region,bodyText){
+  if(location.href!==pageUrl)return null;
+  const controller=new AbortController();
+  let timer;
+  const deadline=new Promise((_,reject)=>{
+    timer=setTimeout(()=>{reject(new Error('商品编辑请求超时。'));controller.abort();},120000);
+  });
+  try{
+    const response=await Promise.race([window.fetch(url,{method:bodyText===null?'GET':'POST',mode:'cors',
+      credentials:'include',redirect:'error',headers:{accept:'application/json, text/plain, */*','content-type':'application/json',
+        'agw-js-conv':'str','x-tt-oec-region':region},
+      ...(bodyText===null?{}:{body:bodyText}),signal:controller.signal}),deadline]);
+    const text=await Promise.race([response.text().catch(()=>''),deadline]);
+    if(location.href!==pageUrl)return null;
+    return {ok:response.ok,status:response.status,text,
+      headerChallenge:!!(response.headers.get('bdturing-verify')||response.headers.get('x-vc-bdturing-parameters'))};
+  }finally{clearTimeout(timer);}
+}
+
+export async function performProductAction({action,productIds,expected,title,previousTitle},pageUrl,pageContext,assertPage,requestTitleInPage){
   if(action!=='title'&&!Object.hasOwn(endpoints,action))throw new Error('商品操作无效。');
   if(!Array.isArray(productIds)||!productIds.length||productIds.some(id=>typeof id!=='string'||!/^\d+$/.test(id)||!/[1-9]/.test(id)))throw new Error('商品 ID 无效。');
   const ids=[...new Set(productIds)];
+  if(action==='title'){
+    if(ids.length!==1)throw new Error('每次确认修改一个商品的标题。');
+    if(typeof requestTitleInPage!=='function')throw new Error('请在当前商家页面打开商品管理后修改标题。');
+  }
   const page=new URL(pageUrl);
   const explicitSeller=page.searchParams.get('oec_seller_id');
   const verifyMerchant=async()=>{
@@ -48,18 +72,28 @@ export async function performProductAction({action,productIds,expected,title,pre
     const url=new URL(path,origin),search=new URLSearchParams(params);
     for(const [key,value] of Object.entries(query))search.set(key,value);
     url.search=search;
-    const response=await fetch(url.href,{method:body?'POST':'GET',credentials:'include',redirect:'error',
-      headers:{accept:'application/json, text/plain, */*','content-type':'application/json','agw-js-conv':'str','x-tt-oec-region':region},
-      ...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(action==='title'?120000:25000)});
+    let response,headerChallenge,text;
+    if(action==='title'){
+      response=await requestTitleInPage(pageUrl,url.href,region,body?JSON.stringify(body):null);
+      if(!response||typeof response.ok!=='boolean'||!Number.isInteger(response.status)||typeof response.text!=='string'){
+        throw new Error('商家页面未返回商品编辑响应，请重新打开商品管理。');
+      }
+      await assertPage();
+      ({text,headerChallenge}=response);
+    }else{
+      response=await fetch(url.href,{method:body?'POST':'GET',credentials:'include',redirect:'error',
+        headers:{accept:'application/json, text/plain, */*','content-type':'application/json','agw-js-conv':'str','x-tt-oec-region':region},
+        ...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(25000)});
+      text=await response.text().catch(()=>'');
+      headerChallenge=verificationHeaders.some(name=>response.headers.get(name));
+    }
     let payload=null;
-    try{payload=parseSellerJson(await response.text());}catch{/* Check HTTP and verification signals first. */}
+    try{payload=parseSellerJson(text);}catch{/* Check HTTP and verification signals first. */}
     const code=readCode(payload?.code);
     const codes=[code,readCode(payload?.data?.code),readCode(payload?.base_resp?.code)].filter(value=>value!==null);
-    const headerChallenge=verificationHeaders.some(name=>response.headers.get(name));
     return {response,payload,code,codes,headerChallenge};
   }
   if(action==='title'){
-    if(ids.length!==1)throw new Error('每次确认修改一个商品的标题。');
     return editTitle({id:ids[0],title,previousTitle,sellerId,request,verifyMerchant});
   }
   const succeeded=[],failed=[];
