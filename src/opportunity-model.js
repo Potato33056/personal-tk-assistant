@@ -9,19 +9,17 @@ export const OPPORTUNITY_PAGE_SIZE_OPTIONS = Object.freeze([20, 50, 100]);
 // The original uses exact equality for val. Never infer a type from its label.
 export function resolveOpportunityType(globalConfig, opportunityType) {
   const list = globalConfig?.op?.list;
-  const entry = opportunityType && Array.isArray(list) && list.find(item => item?.val === opportunityType);
-  if (!entry) throw new Error('缺少当前地区已核对的商机类型配置，暂不能构造商机请求。');
-  return entry;
+  return Array.isArray(list)?list.find(item => item?.val === opportunityType):undefined;
 }
 
 export function buildOpportunityListRequest({page = 1, pageSize = OPPORTUNITIES_PAGE_SIZE,
   opportunityType, categoryInfos, keyword} = {}, globalConfig) {
   if (!Number.isSafeInteger(page) || page < 1) throw new Error('商机页码必须为正整数。');
-  if (!OPPORTUNITY_PAGE_SIZE_OPTIONS.includes(pageSize)) throw new Error('商机每页数量仅支持 20、50、100。');
+  if (!Number.isSafeInteger(pageSize)||pageSize<1) throw new Error('商机每页数量必须为正整数。');
   if (keyword != null && typeof keyword !== 'string') throw new Error('商机关键词必须为文本。');
   if (categoryInfos != null && !Array.isArray(categoryInfos)) throw new Error('商机类目必须为已转换的 category_infos 数组。');
   const type = resolveOpportunityType(globalConfig, opportunityType);
-  if (type.extraGet != null && (typeof type.extraGet !== 'object' || Array.isArray(type.extraGet))) {
+  if (type?.extraGet != null && (typeof type.extraGet !== 'object' || Array.isArray(type.extraGet))) {
     throw new Error('商机类型请求配置格式异常。');
   }
   const body = {use_like: false, sort_field: 1, page_number: page,
@@ -29,7 +27,7 @@ export function buildOpportunityListRequest({page = 1, pageSize = OPPORTUNITIES_
   if (keyword && keyword !== 'null') body.search_text = keyword;
   if (categoryInfos?.length) body.category_infos = structuredClone(categoryInfos);
   // Source order matters: region configuration is applied after search/pagination.
-  Object.assign(body, structuredClone(type.extraGet || {}));
+  Object.assign(body, structuredClone(type?.extraGet || {}));
   return {path: OPPORTUNITY_LIST_PATH, method: 'POST', body};
 }
 

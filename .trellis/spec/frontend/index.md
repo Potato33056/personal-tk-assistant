@@ -21,6 +21,7 @@ This directory contains guidelines for frontend development. Fill in each file w
 | [Quality Guidelines](./quality-guidelines.md) | Code standards, forbidden patterns | To fill |
 | [Type Safety](./type-safety.md) | Type patterns, validation | To fill |
 | [Flash Sale Recovery](./flash-sale-recovery.md) | Source-backed retries, pending results and simulation boundary | Active |
+| [Business Preconditions](./business-restrictions.md) | Original evidence for gates, optional fields and partial reads | Active |
 
 ---
 

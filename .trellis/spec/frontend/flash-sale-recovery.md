@@ -35,6 +35,8 @@ Base: successful first request returns one created result. Good recovery: failur
 
 Run offline runner/adapter tests plus browser integration for RPC/UI changes. Assert exact long IDs, unchanged SKU prices/limits, finite retry cap, actual shifted endpoints, custom no-shift, pending persistence and stop behavior. Simulations and real-shop acceptance are separate records.
 
+Original partial snapshots are usable: a later-page failure does not invalidate validated earlier pages in the same scope. Keep the failed count/message and allow preview/create from loaded rows after loading stops; never submit unvalidated failed-page data. Original global discount/reduction inputs permit decimals, so do not impose HTML's default integer step on them.
+
 ## Wrong vs Correct
 
 Wrong: HTTP 502 causes automatic smaller-group retries, or a later RPC error erases exclusions. Correct: preserve pending and stop on ambiguity; preserve cumulative progress on the exception.

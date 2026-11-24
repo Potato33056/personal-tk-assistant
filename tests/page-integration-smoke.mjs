@@ -91,7 +91,7 @@ try {
       },{opportunityPath,opportunityCategoryPath});
       await context.route('https://seller-us.tiktok.com/**',async route=>{
         const url=new URL(route.request().url());intercepted.push({path:url.pathname,method:route.request().method()});
-        if(url.pathname===`/product/edit/${fixtureId}`)return route.fulfill({contentType:'text/html; charset=utf-8',body:`
+        if([`/product/edit/${fixtureId}`,`/product/local/edit/${fixtureId}`].includes(url.pathname))return route.fulfill({contentType:'text/html; charset=utf-8',body:`
           <form onsubmit="document.querySelector('#saved').textContent='已提交';return false">
             <div id="product-title"><label>标题</label><input id="current-title" value="原标题">
               <button type="button" class="core-btn-secondary core-btn-size-small" onclick="if(this.textContent==='AI 建议'){this.textContent='应用'}else{document.querySelector('#current-title').value='官方建议标题';this.remove()}">AI 建议</button></div>
@@ -345,7 +345,7 @@ try {
           const region=options?.headers?.['x-tt-oec-region'];
           self.fixtureRequests.push({path:url.pathname,origin:url.origin,region,method:options?.method||'GET',fp:url.searchParams.get('fp'),hasToken:url.searchParams.has('msToken'),page:url.searchParams.get('page_number'),body:options?.body});
           if(url.hostname==='seller.tiktokshopglobalselling.com'&&url.pathname==='/api/v3/seller/common/get'){
-            return new Response('{"code":0,"data":{"global_seller":{"global_seller_id":"17"},"seller":{"seller_id":9007199254740993123,"shop_region":"US","seller_type":1}}}');
+            return new Response('{"code":0,"data":{"seller":{"seller_id":9007199254740993123,"shop_region":"US","seller_type":1}}}');
           }
           if(url.hostname==='seller-us.tiktok.com'&&url.pathname==='/api/v3/seller/common/get'){
             return new Response('{"code":0,"data":{"global_seller":{"global_seller_id":"17"},"seller":{"seller_id":1234567890123456789,"shop_region":"US","seller_type":2}}}');
@@ -355,6 +355,14 @@ try {
           }
           if(url.hostname==='seller-de.tiktok.com'&&url.pathname==='/api/v2/promotion/search_products'){
             if(self.badFlashSale)return Response.json({code:0,data:{total_count:1}});
+            if(self.flashPartial){
+              const offset=JSON.parse(options.body).page_index;
+              if(offset&&!self.flashPartialFinish)return Response.json({code:503},{status:503});
+              return Response.json({code:0,data:{total_count:1001,products:Array.from({length:offset?1:1000},(_,localIndex)=>{const index=offset+localIndex;return {
+                product_id:String(9007199254740993200n+BigInt(index)*10n),product_name:`部分加载商品 ${index}`,inventory_quantity:10,
+                skus:[{sku_id:String(9007199254740993201n+BigInt(index)*10n),sale_price_range:{lowest_price_value:'50'},inventory_quantity:10}]
+              };})}});
+            }
             if(self.flashScenario)return Response.json({code:0,data:{total_count:3,products:Array.from({length:3},(_,index)=>({
               product_id:String(9007199254740993111n+BigInt(index)*10n),product_name:`离线恢复商品 ${index+1}`,inventory_quantity:10,
               skus:[{sku_id:String(9007199254740993112n+BigInt(index)*10n),sale_price_range:{lowest_price_value:'50'},inventory_quantity:10}]
@@ -363,6 +371,7 @@ try {
           }
           if(url.hostname==='seller-de.tiktok.com'&&url.pathname==='/api/v1/promotion/flash_sale/create'){
             if(self.flashPermissionDenied)return Response.json({code:17003134,message:'无创建新活动的权限'});
+            if(self.flashPartial)return new Response('{"code":0,"data":{"promotion_id":9007199254740993113}}');
             if(self.flashScenario){
               self.scenarioCreates=(self.scenarioCreates??0)+1;
               const products=JSON.parse(options.body).flash_sale_products;
@@ -521,6 +530,10 @@ try {
       await overviewFrame.getByRole('button',{name:'重新加载商品数据',exact:true}).click();
       await overviewFrame.getByRole('alert').getByText(/第 2 页加载失败/).waitFor();
       await overviewFrame.getByText('商品 51/101',{exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'清理无流量',exact:true}).click();
+      await overviewFrame.locator('dialog output').filter({hasText:/符合条件 \d+ 件/}).waitFor();
+      await overviewFrame.getByRole('button',{name:'关闭',exact:true}).click();
+      report.tests.partialProductTrafficPreview=true;
       await worker.evaluate(()=>{self.fixtureRequests=[];self.failProductPage=false;});
       await overviewFrame.getByRole('button',{name:'重试',exact:true}).click();
       await overviewFrame.getByText('商品 101/101',{exact:true}).waitFor();
@@ -550,10 +563,17 @@ try {
       report.tests.selectiveProductCacheClear=true;
       await overviewFrame.locator(`[data-action="optimize"][data-id="${fixtureId}"]`).click();
       assert.ok(await overviewFrame.getByRole('radio',{name:'官方AI建议（免费）'}).isChecked());
+      await worker.evaluate(()=>{
+        self.originalTabsUpdate=chrome.tabs.update.bind(chrome.tabs);
+        chrome.tabs.update=(tabId,options)=>{
+          const url=options?.url;
+          return self.originalTabsUpdate(tabId,{...options,...(url?.includes('/product/edit/')?{url:url.replace('/product/edit/','/product/local/edit/')+'?fixture=platform-redirect'}:{})});
+        };
+      });
       const editorOpened=context.waitForEvent('page');
       await overviewFrame.getByRole('button',{name:'确认并继续',exact:true}).click();
       const editor=await editorOpened;
-      await editor.waitForURL(`https://seller-us.tiktok.com/product/edit/${fixtureId}`);
+      await editor.waitForURL(`https://seller-us.tiktok.com/product/local/edit/${fixtureId}?fixture=platform-redirect`);
       const editorStatus=editor.locator('.official-editor-status [role="status"]');
       try{await editorStatus.filter({hasText:/已触发 1 项官方建议/}).waitFor({timeout:18000});}
       catch(error){
@@ -565,7 +585,9 @@ try {
       assert.equal(await editor.locator('#unrelated button').innerText(),'应用');
       assert.equal(await editor.locator('#saved').innerText(),'尚未提交');
       await editor.close();
-      report.tests.officialEditor={recommendationApplied:true,brandSkipped:true,nativeSavePending:true};
+      await worker.evaluate(()=>{chrome.tabs.update=self.originalTabsUpdate;});
+      report.tests.officialEditor={recommendationApplied:true,brandSkipped:true,nativeSavePending:true,localRouteRedirect:true};
+      report.tests.merchantWithoutGlobalSeller=true;
       await overviewFrame.getByRole('button',{name:'秒杀引流',exact:true}).click();
       await overviewFrame.getByRole('button',{name:'前往秒杀管理'}).click();
       await overviewFrame.getByText('暂无符合条件的秒杀候选商品',{exact:true}).waitFor();
@@ -628,6 +650,36 @@ try {
         skuOverrides:true,platformRequest:true,unknownStopsAndPersists:true,permissionDenial:true};
       await flash.getByRole('button',{name:'关闭',exact:true}).click();
       const recoveryReport={};
+      await worker.evaluate(()=>{self.flashPermissionDenied=false;self.flashPartial=true;self.fixtureRequests=[];});
+      await flash.getByRole('button',{name:'重新加载',exact:true}).click();
+      await flash.getByRole('alert').getByText(/HTTP 503/).waitFor();
+      await flash.getByText('部分加载商品 0',{exact:true}).waitFor();
+      await flash.getByLabel('勾选商品 9007199254740993200',{exact:true}).check();
+      await flash.locator('[name="mode"]').selectOption('price_cut');
+      await flash.locator('[name="lowestSkuReduction"]').fill('0.25');
+      await flash.locator('[name="otherSkuReduction"]').fill('1.25');
+      assert.equal(await flash.locator('#flash-activity').evaluate(form=>form.checkValidity()),true);
+      await flash.locator('[name="mode"]').selectOption('discount');
+      await flash.locator('[name="lowestSkuDiscount"]').fill('20.5');
+      await flash.locator('[name="otherSkuDiscount"]').fill('21.25');
+      await flash.locator('[name="extensionCount"]').fill('0');
+      assert.equal(await flash.locator('#flash-activity').evaluate(form=>form.checkValidity()),true);
+      await flash.getByRole('button',{name:'预览活动（已选 1 件）',exact:true}).click();
+      await flash.getByText(/共 1 件商品，分 1 组.*预计 1 场/).waitFor();
+      await flash.getByRole('button',{name:'确认创建活动',exact:true}).click();
+      await flash.getByRole('heading',{name:'秒杀活动结果',exact:true}).waitFor();
+      await flash.getByText('已创建 · 9007199254740993113',{exact:true}).waitFor();
+      const partialWrites=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).map(call=>JSON.parse(call.body)));
+      assert.equal(partialWrites.length,1);
+      assert.equal(partialWrites[0].flash_sale_products.length,1);
+      assert.equal(partialWrites[0].flash_sale_products[0].product_id,'9007199254740993200');
+      assert.equal(partialWrites[0].flash_sale_products[0].skus[0].flash_sale_price,'39.75');
+      report.tests.flashPartialAndFractional={loaded:1000,total:1001,selected:1,price:'39.75',singleWrite:true};
+      await flash.getByRole('button',{name:'关闭',exact:true}).click();
+      await worker.evaluate(()=>{self.flashPartialFinish=true;});
+      await flash.getByRole('button',{name:'重试读取',exact:true}).click();
+      await flash.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
+      await worker.evaluate(()=>{self.flashPartial=false;});
       for(const scenario of ['price','partial','delay','custom','priceUnknown']){
         await worker.evaluate(scenario=>{self.flashPermissionDenied=false;self.flashScenario=scenario;self.scenarioCreates=0;self.fixtureRequests=[];},scenario);
         await flash.getByRole('button',{name:'重新加载',exact:true}).click();

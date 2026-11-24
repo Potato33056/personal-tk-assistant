@@ -57,6 +57,20 @@ test('下架使用原版地区平台值，部分失败保留精确的字符串 I
   assert.equal(result.failed[0].id,otherId);
 });
 
+test('原版允许空销售方式组件，保留其原值而不阻止标题修改',()=>{
+  for(const value of ['null','{}','{"id":null}']){
+    const input={...schema,components:schema.components.map(field=>field.id==='selling_method'?{...field,value}:field)};
+    const request=buildTitleEditRequest(product,input,'标题更新测试');
+    assert.equal(request.product_name,'标题更新测试');
+    assert.equal(request.components.some(field=>field.id==='selling_method'),false);
+    if(hasSourceReference){
+      const factory=vm.runInNewContext(readSourceReference('modules/d0c7994e6006c277ff7e.js'),{a3_0x147ff1(){},a3_0x10f8(){}},{timeout:1000});
+      const original={};factory(()=>({defineInteropFlag(){},export(target,key,getter){Object.defineProperty(target,key,{get:getter});}}),{},original);
+      assert.deepEqual(JSON.parse(JSON.stringify(request)),JSON.parse(JSON.stringify(original.buildProductTitleEditRequest(product,input,'标题更新测试'))));
+    }
+  }
+});
+
 test('删除遇人工验证时不重发，也不报告已删除',async()=>{
   const writes=[];
   globalThis.fetch=async(value,options)=>{

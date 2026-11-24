@@ -14,7 +14,7 @@ const btn=(label,action='',extra='')=>'<button type="button" '+(action?'data-act
 const notice=(text,type='')=>'<p class="notice '+type+'">'+esc(text)+'</p>';
 const option=(value,label,selected)=>'<option value="'+esc(value)+'"'+(String(value)===String(selected)?' selected':'')+'>'+esc(label)+'</option>';
 let ui,metrics,saved,ctx={connected:false};
-let state={view:'products',products:[],selected:new Set(),selectedMetrics:[],page:1,pageSize:50,total:null,hasMore:false,loading:false,error:'',warnings:[],context:null,metricsLoaded:false,loadedAt:null,showFilters:false,showExposure:false,filters:{keyword:'',categoryId:'',days:'',updateDays:'',duplicateTitleOnly:false,exposure:[]},sort:{},settings:{preset:'openai',type:'openai',baseUrl:presets[0].baseUrl,textModel:'',imageModel:'',imageProtocol:''},apiKey:'',tasks:[],models:[],studioType:'',studioPrompt:'',studioImage:'',studioSize:'1024x1024',titleProduct:null,titlePrompt:'',titleResult:''};
+let state={view:'products',products:[],selected:new Set(),selectedMetrics:[],page:1,pageSize:50,total:null,hasMore:false,loading:false,error:'',warnings:[],context:null,metricsLoaded:false,loadedAt:null,showFilters:false,showExposure:false,filters:{keyword:'',categoryId:'',days:'',updateDays:'',duplicateTitleOnly:false,exposure:[]},sort:{},settings:{preset:'openai',type:'openai',baseUrl:presets[0].baseUrl,textModel:'',imageModel:'',imageProtocol:''},apiKey:'',tasks:[],models:[],studioType:'',studioPrompt:'',studioImage:'',studioSize:'1024x1024',studioCount:1,titleProduct:null,titlePrompt:'',titleResult:''};
 const active=new Map();
 const newOpportunityState=()=>({items:[],page:1,pageSize:OPPORTUNITIES_PAGE_SIZE,total:null,
   hasMore:false,loaded:false,loading:false,error:'',keyword:'',failedRequest:null,
@@ -36,7 +36,7 @@ const productFetchPageSize=50;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.21';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.22';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:state.view==='flashsales'?flashSale.context:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||productWriteBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -303,7 +303,7 @@ function flashSaleWorkspace(){
       <label class="field">开始<input type="datetime-local" name="start" value="${esc(f.config.start)}" required ${hidden?'disabled':''}></label>
       <label class="field">结束<input type="datetime-local" name="end" value="${esc(f.config.end)}" required ${hidden?'disabled':''}></label></fieldset>`;
     return `<label class="field" ${attributes}>${esc(field.label)}<input name="${field.key}" type="number" value="${esc(value)}"
-      ${field.min!=null?`min="${field.min}"`:''} ${field.max!=null?`max="${field.max}"`:''} step="${field.step??1}"
+      ${field.min!=null?`min="${field.min}"`:''} ${field.max!=null?`max="${field.max}"`:''} step="${field.step??(['lowestSkuDiscount','otherSkuDiscount','lowestSkuReduction','otherSkuReduction'].includes(field.key)?'any':1)}"
       ${field.default!=null?'required':''} ${hidden?'disabled':''}></label>`;
   }).join('');
   const all=current.length>0&&current.every(row=>f.selected.has(row.id));
@@ -315,7 +315,7 @@ function flashSaleWorkspace(){
       <span role="status" class="muted">${esc(status)}</span></form>
     <form id="flash-activity" class="surface"><div class="fields">${fields}
       <label class="field">每组商品数<input name="groupSize" type="number" min="10" max="${FLASH_MAX_GROUP_SIZE}" value="${esc(f.config.groupSize)}" required></label></div>
-      <div class="actions"><button class="primary" type="submit" ${complete&&rows.length?'':'disabled'}>预览活动${f.selected.size?`（已选 ${f.selected.size} 件）`:''}</button>
+      <div class="actions"><button class="primary" type="submit" ${!f.loading&&rows.length?'':'disabled'}>预览活动${f.selected.size?`（已选 ${f.selected.size} 件）`:''}</button>
       <span class="muted">${f.context?.timeZone?`店铺时区 ${esc(f.context.timeZone)}`:'读取到店铺时区后可提交创建'}</span></div></form>
     <div class="table-wrap" tabindex="0" role="region" aria-label="秒杀候选商品"><table><thead><tr>
       <th><input type="checkbox" data-flash-all aria-label="勾选本页商品" ${all?'checked':''} ${current.length?'':'disabled'}></th>
@@ -718,7 +718,7 @@ function studio(){
   const supported=/自由创作/.test(currentLabel||'');
   return notice('初版接通自己的 AI 图片生成；套图、A+、批量套图等原流程仍待接通。视频任务暂未接入。')+
     '<div class="toolbar">'+btn('图片创作','studio-image','class="primary"')+btn('视频创作')+'</div><div class="type-list">'+types.map(item=>{const value=typeof item==='string'?item:item.value||item.key;const label=typeof item==='string'?item:item.label;return '<button data-studio-type="'+esc(value)+'" aria-pressed="'+(state.studioType===value)+'">'+esc(label)+'</button>';}).join('')+'</div>'+
-    '<div class="studio-workspace"><form id="image-form" class="studio-fields surface">'+(!supported?notice('此创作类型的原参数及生成流程尚未接通。可切换自由创作试用图片生成。'):'')+'<div class="fields"><label class="field">模型<input name="model" value="'+esc(state.settings.imageModel)+'" placeholder="请先选择模型"></label><label class="field">参考图<input name="image" type="file" accept="image/png,image/jpeg,image/webp" '+(!supported?'disabled':'')+'></label></div>'+(state.studioImage?'<img class="preview-image" src="'+esc(state.studioImage)+'" alt="已选参考图">':'')+'<label class="field"><span>提示词</span><textarea name="prompt" placeholder="'+esc(page.fields?.find(field=>field.key==='prompt')?.placeholder||'')+'" '+(!supported?'disabled':'')+'>'+esc(state.studioPrompt)+'</textarea></label><div class="parameters"><label>尺寸<select name="size">'+['1024x1024','1024x1536','1536x1024'].map(size=>option(size,size,state.studioSize)).join('')+'</select></label><label>生成数量<input type="number" value="1" min="1" max="1" disabled class="quantity"></label></div><div class="actions"><button type="submit" class="primary" '+(!supported?'disabled':'')+'>提交任务</button>'+'</div></form><section class="studio-history surface"><h2>任务记录</h2><div class="task-list">'+(state.tasks.filter(task=>task.kind==='image').length?state.tasks.filter(task=>task.kind==='image').map(taskCard).join(''):'<p class="empty">还没有任务记录，提交任务后会显示在这里</p>')+'</div></section></div>';
+    '<div class="studio-workspace"><form id="image-form" class="studio-fields surface">'+(!supported?notice('此创作类型的原参数及生成流程尚未接通。可切换自由创作试用图片生成。'):'')+'<div class="fields"><label class="field">模型<input name="model" value="'+esc(state.settings.imageModel)+'" placeholder="请先选择模型"></label><label class="field">参考图<input name="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" '+(!supported?'disabled':'')+'></label></div>'+(state.studioImage?'<img class="preview-image" src="'+esc(state.studioImage)+'" alt="已选参考图">':'')+'<label class="field"><span>提示词</span><textarea name="prompt" placeholder="'+esc(page.fields?.find(field=>field.key==='prompt')?.placeholder||'')+'" '+(!supported?'disabled':'')+'>'+esc(state.studioPrompt)+'</textarea></label><div class="parameters"><label>尺寸<input name="size" list="image-size-options" value="'+esc(state.studioSize)+'" placeholder="auto 或服务商支持的尺寸"><datalist id="image-size-options">'+['auto','1024x1024','1024x1536','1536x1024'].map(size=>'<option value="'+size+'"></option>').join('')+'</datalist></label><label>生成数量<input name="count" type="number" value="'+esc(state.settings.type==='gemini'?1:state.studioCount)+'" min="1" step="1" '+(state.settings.type==='gemini'?'disabled title="当前 Gemini 图片协议未接入数量参数"':'')+' class="quantity"></label></div><div class="actions"><button type="submit" class="primary" '+(!supported?'disabled':'')+'>提交任务</button>'+'</div></form><section class="studio-history surface"><h2>任务记录</h2><div class="task-list">'+(state.tasks.filter(task=>task.kind==='image').length?state.tasks.filter(task=>task.kind==='image').map(taskCard).join(''):'<p class="empty">还没有任务记录，提交任务后会显示在这里</p>')+'</div></section></div>';
 }
 function taskCard(task){return '<article class="task"><div class="task-title"><span>'+esc(task.prompt.slice(0,100))+'</span><span class="pill">'+esc(task.status)+'</span></div><small>'+esc(task.model)+' · '+esc(new Date(task.createdAt).toLocaleString())+'</small>'+(task.error?notice(task.error,'error'):'')+(task.text?'<div class="result">'+esc(task.text)+'</div>':'')+(task.images||[]).map((img,index)=>'<div class="image-result"><img src="'+esc(img.url)+'" alt="生成结果" loading="lazy">'+btn('下载','download-result','data-task="'+esc(task.id)+'" data-index="'+index+'"')+'</div>').join('')+(active.has(task.id)?'<div class="footer">'+btn('停止','stop-task','data-task="'+esc(task.id)+'"')+'</div>':'')+'</article>';}
 function titleWorkspace(){
@@ -906,7 +906,7 @@ async function readTrafficRange(days){
   finally{if(view===trafficFilter){view.loading=false;refreshTrafficPreview();}}
 }
 async function openTrafficFilter(){
-  if(productWriteDisabled()||state.total!==state.products.length)throw new Error('请先加载完整商品列表。');
+  if(productWriteDisabled())throw new Error('请等当前商品数据加载或操作完成。');
   trafficFilter={days:7,stats:null,error:'',loading:false};
   const choices=[7,15,30].map(days=>btn(days+'天','traffic-range',`data-days="${days}"`)).join('');
   modal.innerHTML=`<div class="modal-head"><h2>清理无流量商品</h2>${btn('关闭','close-modal')}</div>
@@ -1046,8 +1046,9 @@ root.addEventListener('submit',async event=>{
     if(event.target.id==='exposure-filters'){const f=new FormData(event.target);state.filters.exposure=exposureOptions().map(field=>{const key=field.key||field.field;return {key,operator:f.get('op:'+key),value:f.get('val:'+key)};}).filter(item=>item.value!=='');setProductPage(1);return;}
     if(event.target.id==='image-form'){
       const f=new FormData(event.target);state.studioPrompt=String(f.get('prompt')||'');state.studioSize=String(f.get('size'));
+      state.studioCount=Number(f.get('count')??1);
       const model=String(f.get('model')||'').trim();
-      await runTask('image',{prompt:state.studioPrompt,image:state.studioImage||undefined,size:state.studioSize},model);
+      await runTask('image',{prompt:state.studioPrompt,image:state.studioImage||undefined,size:state.studioSize,count:state.studioCount},model);
     }
   }catch(error){toast(error.message);}
 });
@@ -1146,7 +1147,7 @@ async function handleClick(event){
       case 'reset-exposure':state.filters.exposure=[];setProductPage(1);break;
       case 'export':exportProducts();break;
       case 'ai-settings':state.view='settings';render();break;
-      case 'models':readSettingsForm();await platform.allowProvider(state.settings.baseUrl);toast('正在获取模型列表…');{const result=await platform.callAI('listModels',config(),{});state.models=result.models;render();toast('已获取 '+result.models.length+' 个模型。列表不代表全部能力可用。');}break;
+      case 'models':readSettingsForm();await platform.allowProvider(state.settings.baseUrl);toast('正在获取模型列表…');{const result=await platform.callAI('listModels',config(),{});state.models=result.models;render();toast('已获取 '+result.models.length+' 个模型。'+(result.hasMore?'当前服务还有后续结果，可手动填写模型 ID。':'列表不代表全部能力可用。'));}break;
       case 'clear-key':state.apiKey='';await platform.saveKey('');render();toast('Key 已清除。');break;
       case 'infringement-info':{
         modal.innerHTML=`<div class="modal-head"><h2>侵权检测</h2>${btn('关闭','close-modal')}</div><p>检测及结果筛选已保留入口。原版通过极光账号和配额调用检测服务，授权暂缓接入。</p>`;
@@ -1244,8 +1245,10 @@ root.addEventListener('change',async event=>{
     try{if(new URL(input.value).origin!==new URL(state.settings.baseUrl).origin){state.apiKey='';await platform.saveKey('');document.querySelector('[name="apiKey"]').value='';toast('服务地址已切换，请填写对应服务的 Key。');}}catch{}
   }
   if(input.name==='image'){
-    const file=input.files?.[0];if(!file)return;if(!['image/png','image/jpeg','image/webp'].includes(file.type)){toast('请选择 PNG、JPEG 或 WebP 图片。');input.value='';return;}if(file.size>15*1024*1024){toast('初版参考图请控制在 15 MB 以内。');input.value='';return;}
+    const file=input.files?.[0];if(!file)return;if(!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type)){toast('请选择 PNG、JPEG、WebP 或 GIF 图片。');input.value='';return;}
     state.studioPrompt=document.querySelector('#image-form textarea')?.value||state.studioPrompt;
+    state.studioSize=document.querySelector('#image-form [name="size"]')?.value||state.studioSize;
+    state.studioCount=Number(document.querySelector('#image-form [name="count"]')?.value??1);
     state.studioImage=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('图片读取失败'));reader.readAsDataURL(file);});render();
   }
 });

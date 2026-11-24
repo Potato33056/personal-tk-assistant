@@ -67,6 +67,15 @@ test('cross-border reads stop on unavailable identities and discard a switched s
   await assert.rejects(switched.read({includeMetrics:false},merchantPage),/店铺正在切换/);
 });
 
+test('valid shop identity does not require author merchant-binding metadata',async()=>{
+  const {read,calls}=setup({entries:[],onFetch:({url})=>new URL(url).pathname===identityPath?
+    Response.json({code:0,data:{seller:{seller_id:sellerId,shop_region:'TH',seller_type:2}}}):undefined});
+  const result=await read({includeMetrics:false},'https://seller-th.tiktok.com/homepage');
+  assert.equal(result.context.sellerId,sellerId);
+  assert.equal(result.context.region,'TH');
+  assert.equal(new URL(calls[1].url).origin,'https://seller-th.tiktok.com');
+});
+
 test('merchant identity reads on an overview page with no native product-list request',async()=>{
   const overview='https://seller-us.tiktok.com/homepage';
   for(const contextId of [sellerId,'123']){

@@ -67,14 +67,22 @@ test('商机请求保留已核对的默认分页、配置覆盖和原始关键�
     use_like:false,sort_field:1,page_number:1,page_size:100,traffic_source:'seller_organic',search_text:'  linen shirt  ',opportunity_type:2,fixture_only:true}});
 });
 
-test('没有地区配置或类型不匹配就停止，不能猜类型编号', () => {
+test('配置缺失或类型不匹配沿用原版基础请求，不猜类型编号', () => {
   for (const config of [null, {}, {op: {list: {}}}, {op: {list: []}}]) {
-    assert.throws(() => buildOpportunityListRequest({opportunityType: 1}, config), /缺少/);
+    const request=buildOpportunityListRequest({opportunityType: 1}, config);
+    assert.deepEqual(request.body,{use_like:false,sort_field:1,page_number:1,page_size:100,traffic_source:'seller_organic'});
   }
-  assert.throws(() => resolveOpportunityType({op: {list: [{val: 2}]}}, '2'), /缺少/);
-  assert.throws(() => resolveOpportunityType({op: {list: [{}]}}, undefined), /缺少/);
-  for (const options of [{page: 0}, {page: 1.5}, {pageSize: 500}, {keyword: {}}, {categoryInfos: {}}]) {
+  assert.equal(resolveOpportunityType({op: {list: [{val: 2}]}}, '2'),undefined);
+  assert.equal(resolveOpportunityType({op: {list: [{val:0,extraGet:{opportunity_type:2}}]}},0).extraGet.opportunity_type,2);
+  for (const options of [{page: 0}, {page: 1.5}, {pageSize: 0}, {pageSize: 1.5}, {keyword: {}}, {categoryInfos: {}}]) {
     assert.throws(() => buildOpportunityListRequest({...options, opportunityType: 'fixture-type'}, syntheticConfig));
+  }
+});
+
+test('原版可选配置和请求分页不受菜单选项门槛限制',sourceOnly,async()=>{
+  for(const config of [null,{}, {op:{list:[]}},syntheticConfig,{op:{list:[{val:0,extraGet:{opportunity_type:2}}]}}]){
+    for(const options of [{pageSize:1},{pageSize:25,opportunityType:'missing-type'},{pageSize:500,opportunityType:0}])
+      assert.deepEqual(buildOpportunityListRequest(options,config),await originalRequest(options,config));
   }
 });
 

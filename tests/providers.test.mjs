@@ -82,6 +82,15 @@ test('explicitly enabled compatible Images uses its gateway without changing pro
   assert.equal(calls[0].url,'https://offline.example/proxy/version/images/generations');
 });
 
+test('image count is forwarded once to the implemented Images protocol instead of fixed to one',async t=>{
+  const calls=stub(t,()=>json({data:[{b64_json:'aA=='},{b64_json:'aQ=='}]}));
+  const result=await generateImage(base,{prompt:'input',count:2});
+  assert.equal(calls.length,1);assert.equal(calls[0].body.n,2);assert.equal(result.images.length,2);
+  await assert.rejects(generateImage({...base,type:'gemini'},{prompt:'input',count:2}),error=>error.code==='UNSUPPORTED_CAPABILITY');
+  for(const count of [0,1.5,-1])await assert.rejects(generateImage(base,{prompt:'input',count}),error=>error.code==='INVALID_COUNT');
+  assert.equal(calls.length,1);
+});
+
 test('unsupported image protocols and unsafe reference inputs never send requests',async t=>{
   const calls=stub(t,()=>assert.fail('unsupported capability must not contact any service'));
   for(const type of ['compatible','anthropic'])await assert.rejects(generateImage({...base,type},{prompt:'input'}),error=>error.code==='UNSUPPORTED_CAPABILITY');
@@ -120,6 +129,35 @@ test('model lookup paginates Gemini and Claude and does not imply image support'
     assert.ok(calls.every(call=>call.options.method==='GET'&&call.body===null));
     assert.ok(result.models.every(model=>model.capabilities===undefined));
   });
+});
+
+test('model lookup follows more than ten real pages and rejects repeated cursors',async t=>{
+  let page=0;
+  const calls=stub(t,()=>json({models:[{name:`models/page-${++page}`}],...(page<12?{nextPageToken:`cursor-${page}`}:{})}));
+  const result=await listModels({...base,type:'gemini'});
+  assert.equal(result.models.length,12);assert.equal(result.hasMore,false);assert.equal(calls.length,12);
+  t.mock.restoreAll();
+  const repeated=stub(t,()=>json({data:[{id:'same'}],has_more:true,last_id:'same'}));
+  await assert.rejects(listModels({...base,type:'anthropic'}),error=>error.code==='INVALID_RESPONSE'&&error.message.includes('游标重复'));
+  assert.equal(repeated.length,2);
+});
+
+test('explicit model and token budget are not silently truncated by personal caps',async t=>{
+  const calls=stub(t,()=>json({content:[{type:'text',text:'output'}]}));
+  const model='configured-model-'+ 'x'.repeat(250);
+  await generateText({...base,type:'anthropic',model,maxTokens:65536},{prompt:'input'});
+  assert.equal(calls[0].body.model,model);assert.equal(calls[0].body.max_tokens,65536);
+});
+
+test('image reference Blob and data URL share format support without a personal file-size gate',async t=>{
+  const calls=stub(t,()=>json({data:[{b64_json:'aGVsbG8='}]}));
+  const image=new Blob([new Uint8Array(21*1024*1024)],{type:'image/png'});
+  await generateImage(base,{prompt:'input',image,size:'auto'});
+  assert.ok(calls[0].body.images[0].image_url.startsWith('data:image/png;base64,'));
+  assert.equal(calls[0].body.size,'auto');
+  await generateImage(base,{prompt:'input',image:'data:image/gif;base64,aGVsbG8=',size:'768x1024'});
+  assert.equal(calls[1].body.images[0].image_url,'data:image/gif;base64,aGVsbG8=');
+  assert.equal(calls[1].body.size,'768x1024');
 });
 
 test('HTTP errors redact the supplied Key, encoded Key, and bearer values without retries',async t=>{

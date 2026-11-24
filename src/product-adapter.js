@@ -15,7 +15,7 @@ export async function readMerchantIdentity(pageUrl, parseResponse) {
     const seller = payload?.data?.seller;
     const sellerId = String(seller?.seller_id ?? '');
     const region = String(seller?.shop_region ?? '').trim().toUpperCase();
-    if (String(payload?.code) !== '0' || !payload?.data?.global_seller?.global_seller_id || !/^\d+$/.test(sellerId) || !region) {
+    if (String(payload?.code) !== '0' || !/^\d+$/.test(sellerId) || !region) {
       throw fail('未能从商家后台确认当前店铺和地区，请切到对应店铺后点击重试。');
     }
     const sellerType = Number(seller.seller_type);

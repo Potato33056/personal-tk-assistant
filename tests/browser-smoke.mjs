@@ -41,8 +41,25 @@ try{
   report.checks.push('Key absent from persistent settings; changing provider clears old Key/models');
   await page.locator('#provider-preset').selectOption('openai');
   await page.locator('[name="apiKey"]').fill('offline-test-key');await page.locator('[name="textModel"]').fill('offline-text-model');await page.locator('[name="imageModel"]').fill('offline-image-model');await page.getByRole('button',{name:'保存',exact:true}).click();
-  await page.route('**/api/ai',route=>route.fulfill({json:{images:[{url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=',mimeType:'image/png'}],id:'offline-fixture'}}));
+  const aiInputs=[],pixel='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=';
+  await page.route('**/api/ai',route=>{const {input}=route.request().postDataJSON();aiInputs.push(input);return route.fulfill({json:{
+    images:Array.from({length:input.count??1},()=>({url:'data:image/png;base64,'+pixel,mimeType:'image/png'})),id:'offline-fixture'}});});
   await page.getByRole('button',{name:'AI智能体',exact:true}).click();await page.locator('#image-form textarea').fill('仅供自动化检查的输入，不是真实商品');await page.getByRole('button',{name:'提交任务',exact:true}).click();await page.locator('.task img').waitFor();assert.match(await page.locator('.task .pill').textContent(),/已完成/);report.checks.push('image generation UI handles local stub result without real AI call');
+  await page.locator('#image-form [name="image"]').setInputFiles({name:'reference.gif',mimeType:'image/gif',buffer:Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64')});
+  await page.waitForFunction(()=>document.querySelector('.preview-image')?.src.startsWith('data:image/gif;'));
+  await page.locator('#image-form [name="size"]').fill('auto');
+  await page.locator('#image-form [name="count"]').fill('2');
+  await page.getByRole('button',{name:'提交任务',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelectorAll('.task img').length===3);
+  assert.deepEqual([aiInputs.at(-1).size,aiInputs.at(-1).count],['auto',2]);
+  assert.ok(aiInputs.at(-1).image.startsWith('data:image/gif;'));
+  await page.locator('#image-form [name="size"]').fill('768x1024');
+  await page.locator('#image-form [name="image"]').setInputFiles({name:'large-reference.png',mimeType:'image/png',buffer:Buffer.concat([Buffer.from(pixel,'base64'),Buffer.alloc(16*1024*1024)])});
+  await page.waitForFunction(()=>document.querySelector('.preview-image')?.src.startsWith('data:image/png;')&&document.querySelector('.preview-image').src.length>20*1024*1024);
+  assert.equal(await page.locator('#image-form [name="size"]').inputValue(),'768x1024');
+  assert.equal(await page.locator('#image-form [name="count"]').inputValue(),'2');
+  assert.equal(aiInputs.length,2);
+  report.checks.push('GIF and reference above 15MB accepted; free size/count forwarded once; file changes preserve chosen fields');
   for(const id of ['opportunities','collections','flashsales','discounts','violations','reviews','hotsale','rankings','exchange','resources','updates']){await page.locator('[data-nav="'+id+'"]').click();assert.equal(await page.locator('main h1').count(),1);assert.equal(await page.getByText('[object Object]',{exact:false}).count(),0);}
   report.checks.push('all pages render without object labels or script errors');
   const clean=await browser.newContext({viewport:{width:1280,height:960},colorScheme:'light'});

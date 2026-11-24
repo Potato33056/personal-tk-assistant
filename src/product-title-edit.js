@@ -81,7 +81,10 @@ export function buildTitleEditRequest(product,schema,title){
     if(type==='MAX_LENGTH')requireEdit(title.length<=Number(limit),`标题不能超过 ${limit} 个字符`);
   }
   const sellingMethod=components.find(field=>field.id==='selling_method')?.value;
-  if(typeof sellingMethod==='string')requireEdit([undefined,'FixedPrice'].includes(JSON.parse(sellingMethod)?.id),'目前仅支持固定价格商品');
+  if(typeof sellingMethod==='string'){
+    const methodId=JSON.parse(sellingMethod)?.id;
+    requireEdit(methodId==null||methodId==='FixedPrice','目前仅支持固定价格商品');
+  }
   const propertyValue=components.find(field=>field.id==='product_property_normal')?.value;
   const schemaProperties=typeof propertyValue==='string'?JSON.parse(propertyValue):null;
   requireEdit(schemaProperties==null||object(schemaProperties),'商品属性组件格式无效');

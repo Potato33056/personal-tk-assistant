@@ -56,7 +56,8 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       const intent=(await chrome.storage.session.get(key))[key];
       if(!intent||sender.url!==sender.tab.url)return null;
       const actual=new URL(sender.url),target=new URL(intent.url);
-      if(actual.origin!==target.origin||actual.pathname!==target.pathname)return null;
+      const editId=url=>url.pathname.match(/^\/product\/(?:local\/)?edit\/(\d+)$/)?.[1];
+      if(actual.origin!==target.origin||!editId(actual)||editId(actual)!==editId(target))return null;
       await chrome.storage.session.remove(key);
       if(Date.now()-intent.startedAt>120000)throw new Error('官方建议入口已过期，请从商品管理重新打开。');
       await assertOfficialSeller(actual.href,intent.expected);

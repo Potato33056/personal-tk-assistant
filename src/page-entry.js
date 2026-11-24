@@ -87,7 +87,7 @@
     root=document.createElement('div');root.id=rootId;shadow=root.attachShadow({mode:'open'});const style=document.createElement('style');style.textContent=styles;shadow.append(style);document.documentElement.append(root);
   }
   async function applyOfficialEditorSuggestions(){
-    if(!/^\/product\/edit\/\d+$/.test(location.pathname))return;
+    if(!/^\/product\/(?:local\/)?edit\/\d+$/.test(location.pathname))return;
     const editorEpoch=epoch;
     const claimed=await send({type:'CLAIM_OFFICIAL_EDITOR'});
     if(epoch!==editorEpoch||!claimed||claimed.ok&&!claimed.data)return;

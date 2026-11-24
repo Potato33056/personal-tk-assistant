@@ -80,7 +80,7 @@ async function request(config,path,{body,method=body?'POST':'GET',signal,timeout
 function chosenModel(config,capability){
   const model=String((capability==='image'?config.imageModel:config.textModel)||config.model||'').trim();
   if(!model)throw new ProviderError('请填写本次使用的模型 ID。','MISSING_MODEL');
-  if(model.length>240||/[\r\n]/.test(model))throw new ProviderError('模型 ID 格式无效。','INVALID_MODEL');
+  if(/[\r\n]/.test(model))throw new ProviderError('模型 ID 格式无效。','INVALID_MODEL');
   return model;
 }
 function promptText(value){const prompt=String(value||'').trim();if(!prompt)throw new ProviderError('请输入提示词。','MISSING_PROMPT');return prompt;}
@@ -89,8 +89,8 @@ function requireText(text){if(!text.trim())throw new ProviderError('该模型未
 
 /** Read-only model lookup; it never submits a generation request. */
 export async function listModels(input,{signal}={}){
-  const config=configuration(input);const models=[];let cursor='';let hasMore=false;
-  for(let page=0;page<10;page++){
+  const config=configuration(input);const models=[],seenCursors=new Set();let cursor='';let hasMore=false;
+  for(;;){
     const query=new URLSearchParams();
     if(config.type==='gemini'){query.set('pageSize','1000');if(cursor)query.set('pageToken',cursor);}
     if(config.type==='anthropic'){query.set('limit','100');if(cursor)query.set('after_id',cursor);}
@@ -102,6 +102,8 @@ export async function listModels(input,{signal}={}){
     else if(config.type==='anthropic'){hasMore=Boolean(data.has_more);cursor=hasMore?data.last_id||rows.at(-1)?.id||'':'';}
     else{hasMore=Boolean(data.has_more);cursor=data.last_id||'';break;}
     if(!hasMore||!cursor)break;
+    if(seenCursors.has(cursor))throw new ProviderError('模型列表分页游标重复，已停止读取。','INVALID_RESPONSE');
+    seenCursors.add(cursor);
   }
   return {models:[...new Map(models.map(model=>[model.id,model])).values()],hasMore,nextPageToken:hasMore?cursor:null};
 }
@@ -116,7 +118,8 @@ export async function generateText(input,{prompt,system='',signal}={}){
     data=await request(config,'chat/completions',{signal,body:{model,messages:[...(system?[{role:'system',content:String(system)}]:[]),{role:'user',content:prompt}],stream:false}});
     const content=data.choices?.[0]?.message?.content;text=typeof content==='string'?content:textContent(Array.isArray(content)?content:[]);
   }else if(config.type==='anthropic'){
-    data=await request(config,'messages',{signal,body:{model,max_tokens:Math.min(32768,Math.max(256,Number(config.maxTokens)||4096)),messages:[{role:'user',content:prompt}],...(system?{system:String(system)}:{})}});
+    const maxTokens=Number(config.maxTokens);
+    data=await request(config,'messages',{signal,body:{model,max_tokens:Number.isSafeInteger(maxTokens)&&maxTokens>0?maxTokens:4096,messages:[{role:'user',content:prompt}],...(system?{system:String(system)}:{})}});
     text=textContent(data.content);
   }else{
     const id=model.replace(/^models\//,'');
@@ -133,7 +136,7 @@ async function imageReference(image){
     throw new ProviderError('参考图应为 HTTPS 图片地址或本机图片。','INVALID_IMAGE');
   }
   if(typeof Blob!=='undefined'&&image instanceof Blob){
-    if(!['image/png','image/jpeg','image/webp','image/gif'].includes(image.type)||image.size>20*1024*1024)throw new ProviderError('参考图需为 PNG、JPEG、WebP 或 GIF，且不超过 20 MB。','INVALID_IMAGE');
+    if(!['image/png','image/jpeg','image/webp','image/gif'].includes(image.type))throw new ProviderError('参考图需为 PNG、JPEG、WebP 或 GIF。','INVALID_IMAGE');
     const bytes=new Uint8Array(await image.arrayBuffer());let binary='';for(let offset=0;offset<bytes.length;offset+=32768)binary+=String.fromCharCode(...bytes.subarray(offset,offset+32768));
     return 'data:'+image.type+';base64,'+btoa(binary);
   }
@@ -153,12 +156,15 @@ function imagesResponse(data,model){
 }
 
 /** Never falls back to another provider or retries a potentially billable create request. */
-export async function generateImage(input,{prompt,image,size,signal}={}){
+export async function generateImage(input,{prompt,image,size,count=1,signal}={}){
   const config=configuration(input);const model=chosenModel(config,'image');prompt=promptText(prompt);
+  count=Number(count);
+  if(!Number.isSafeInteger(count)||count<1)throw new ProviderError('生成数量必须为正整数。','INVALID_COUNT');
   if(config.type==='anthropic')throw new ProviderError('Claude Messages 接口不提供图片生成。请选择图片服务。','UNSUPPORTED_CAPABILITY');
   if(config.type==='compatible'&&config.imageProtocol!=='openai-images')throw new ProviderError('兼容文字接口不代表支持图片生成。请在配置中明确选择 OpenAI Images 图片协议。','UNSUPPORTED_CAPABILITY');
   const reference=image?await imageReference(image):null;
   if(config.type==='gemini'){
+    if(count!==1)throw new ProviderError('当前 Gemini 图片协议未接入生成数量参数。','UNSUPPORTED_CAPABILITY');
     if(reference&&!reference.startsWith('data:'))throw new ProviderError('Gemini 图片编辑请上传本机参考图。','INVALID_IMAGE');
     const parts=[{type:'text',text:prompt}];
     if(reference){const parsed=reference.match(/^data:([^;]+);base64,(.*)$/s);parts.push({type:'image',mime_type:parsed[1],data:parsed[2]});}
@@ -180,7 +186,7 @@ export async function generateImage(input,{prompt,image,size,signal}={}){
     if(!images.length)throw new ProviderError('Gemini 没有返回图片。请核对模型是否支持 Interactions 图片生成；本次不会自动换接口重复提交。','EMPTY_IMAGE');
     return {images,text:data.output_text||text.join('\n'),model:data.model||model,id:data.id||null,usage:data.usage||null};
   }
-  const body={model,prompt,n:1,...(size?{size:String(size)}:{})};
+  const body={model,prompt,n:count,...(size?{size:String(size)}:{})};
   if(reference){
     // Current official endpoint supports JSON image references. Compatible gateways may differ.
     body.images=[{image_url:reference}];
