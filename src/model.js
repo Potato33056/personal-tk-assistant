@@ -14,15 +14,30 @@ export function metricNumber(value){
 // Original EXPOSURE_FIELD_MAPPING: project/components/utils__chance__bCu0e.js:20.
 export const exposureMapping={exposureCount:'impression_cnt',viewCount:'pv',salesCount:'unit_sold_cnt',videoExposureCount:'video_listing_impression_cnt',videoViewCount:'video_pv',videoUniqueViewCount:'video_uv',videoCustomerCount:'video_buyer_cnt',videoOrderCount:'video_order_cnt',videoClickRate:'video_ctr',videoConversionRate:'video_cvr',videoGMV:'video_gmv',videoSalesCount:'video_unit_sold_cnt',cardExposureCount:'product_card_listing_impression_cnt',cardViewCount:'product_card_pv',cardUniqueViewCount:'product_card_uv',cardCustomerCount:'product_card_buyer_cnt',cardClickRate:'product_card_ctr',cardConversionRate:'product_card_cvr',cardGMV:'product_card_gmv',cardSalesCount:'product_card_unit_sold_cnt'};
 const rateFields=new Set(['videoClickRate','videoConversionRate','cardClickRate','cardConversionRate']);
+const normalizedProductTitle=product=>String(product.title||'').trim();
+function duplicateProductTitles(products){
+  const counts=new Map();
+  for(const product of products){
+    const title=normalizedProductTitle(product);
+    if(title)counts.set(title,(counts.get(title)||0)+1);
+  }
+  return counts;
+}
+export function countDuplicateProducts(products){
+  let count=0;
+  for(const occurrences of duplicateProductTitles(products).values())if(occurrences>1)count+=occurrences;
+  return count;
+}
 export function filterProducts(products,filters={},now=Date.now()){
+  const search=String(filters.keyword||'').trim(),keyword=search.toLowerCase();
+  const categories=new Set((filters.categoryIds||[filters.categoryId].filter(Boolean)).map(String));
+  const days=Number(filters.days),updateDays=Number(filters.updateDays);
+  const age=value=>Math.ceil(Math.abs(now-value*1000)/86400000);
   const filtered=products.filter(p=>{
-    const keyword=String(filters.keyword||'').trim().toLocaleLowerCase();
-    if(keyword&&!String(p.title||'').toLocaleLowerCase().includes(keyword)&&String(p.id)!==String(filters.keyword||'').trim())return false;
-    const categories=filters.categoryIds||[filters.categoryId].filter(Boolean);
-    if(categories.length&&!categories.map(String).includes(String(p.categoryId)))return false;
-    const age=value=>Math.ceil(Math.abs(now-value*1000)/86400000);
-    if(Number(filters.days)&&age(p.create_time)<Number(filters.days))return false;
-    if(Number(filters.updateDays)&&(!p.update_time||age(p.update_time)<Number(filters.updateDays)))return false;
+    if(keyword&&!String(p.title||'').toLowerCase().includes(keyword)&&String(p.id)!==search)return false;
+    if(categories.size&&!categories.has(String(p.categoryId??'').trim()))return false;
+    if(days&&age(p.create_time)<days)return false;
+    if(updateDays&&(!p.update_time||age(p.update_time)<updateDays))return false;
     for(const condition of filters.exposure||[]){
       const threshold=metricNumber(condition.value);
       if(threshold===null)continue;
@@ -37,13 +52,32 @@ export function filterProducts(products,filters={},now=Date.now()){
     return true;
   });
   if(!filters.duplicateTitleOnly)return filtered;
-  const counts=new Map();for(const p of filtered){const title=String(p.title||'').trim();if(title)counts.set(title,(counts.get(title)||0)+1);}
-  return filtered.filter(p=>(counts.get(String(p.title||'').trim())||0)>1).sort((a,b)=>String(a.title||'').trim().localeCompare(String(b.title||'').trim()));
+  const counts=duplicateProductTitles(filtered);
+  return filtered.filter(p=>counts.get(normalizedProductTitle(p))>1)
+    .sort((a,b)=>normalizedProductTitle(a).localeCompare(normalizedProductTitle(b)));
 }
 export function sortProducts(products,sort={}){
   if(!sort.key)return products;
-  const value=p=>sort.key==='stock'?metricNumber(p.stock):sort.key==='product'?metricNumber(p.update_time):metricNumber(p.gmvInfos?.stats?.[sort.key]);
-  return [...products].sort((a,b)=>{const av=value(a),bv=value(b);if(av===null)return bv===null?0:1;if(bv===null)return -1;return(av-bv)*(sort.direction==='desc'?-1:1);});
+  const value=product=>{
+    if(sort.key==='stock')return metricNumber(product.stock)??0;
+    if(sort.key==='product')return metricNumber(product.update_time)??0;
+    // The original column sorter treats missing metrics as zero while their cells remain blank.
+    const metric=product.gmvInfos?.stats?.[sort.key];
+    const parsed=typeof metric==='object'?parseFloat(metric?.amount):parseFloat(metric);
+    return Number.isFinite(parsed)?parsed:0;
+  };
+  const direction=sort.direction==='desc'?-1:1;
+  return [...products].sort((a,b)=>(value(a)-value(b))*direction);
+}
+export function selectTitleOptimizeDefaultCandidates(products,now=Date.now()){
+  const week=7*86400000;
+  return products.filter(product=>{
+    const updatedAt=1000*Number(product.update_time);
+    const exposure=product.gmvInfos?.stats?.impression_cnt;
+    if(!Number.isFinite(updatedAt)||updatedAt<=0||now-updatedAt<week||exposure==null||exposure==='')return false;
+    const count=Number(typeof exposure==='string'?exposure.replaceAll(',','').trim():exposure);
+    return Number.isFinite(count)&&count<=5;
+  });
 }
 export function selectMetric(current,key,checked,minimum=4){
   const next=checked?[...new Set([...current,key])]:current.filter(item=>item!==key);

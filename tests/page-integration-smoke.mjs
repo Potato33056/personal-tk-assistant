@@ -139,11 +139,13 @@ try {
         const viewportRight=bounds.left+wrap.clientLeft+wrap.clientWidth;
         const header=wrap.querySelector('th:last-child').getBoundingClientRect();
         const body=wrap.querySelector('tbody tr').getBoundingClientRect();
-        return {width:wrap.clientWidth,headerGap:viewportRight-header.right,bodyGap:viewportRight-body.right};
+        return {width:wrap.clientWidth,headerGap:viewportRight-header.right,bodyGap:viewportRight-body.right,
+          productColumn:wrap.querySelector('th.cell-product').getBoundingClientRect().width,actionColumn:header.width};
       });
       await alert.getByText(/无法读取当前店铺身份（HTTP 403）/).waitFor({timeout:8000});
       const emptyLayout=await productTableBounds();
       if(emptyLayout.width<1800||Math.abs(emptyLayout.headerGap)>2||Math.abs(emptyLayout.bodyGap)>2)throw Error('Wide empty table does not reach its border: '+JSON.stringify(emptyLayout));
+      assert.ok(emptyLayout.productColumn>emptyLayout.width*0.45&&emptyLayout.actionColumn<=160);
       report.tests.wideEmptyProductLayout=emptyLayout;
       if(intercepted.filter(entry=>entry.path.endsWith('/products/list')).length!==0)throw Error('Unexpected read without seller page context');
       report.tests.missingContextShowsReason=true;
@@ -427,9 +429,9 @@ try {
           if(url.pathname==='/api/v1/product/local/products/list'){
             if(url.searchParams.get('page_size')==='1'){
               if(self.holdProductCount)await self.holdProductCount;
-              return Response.json({code:0,data:{total_product_count:self.resumeProducts?101:self.multiPageProducts?51:50,page_size:1}});
+              return Response.json({code:0,data:{total_product_count:self.resumeProducts?101:self.multiPageProducts&&!self.deactivatedFixtureSecond?51:50,page_size:1}});
             }
-            if(!self.multiPageProducts)return new Response(fixtureList);
+            if(!self.multiPageProducts||self.deactivatedFixtureSecond&&!self.resumeProducts)return new Response(fixtureList);
             if(url.searchParams.get('page_size')!=='50')throw Error('Unexpected transport page size');
             if(self.resumeProducts){
               const common={total_product_count:101,page_size:50};
@@ -445,6 +447,7 @@ try {
               new Response(fixtureList.replace('"total_product_count":50','"total_product_count":51'));
           }
           if(url.pathname==='/api/v2/insights/seller/ttp/product/list'){
+            if(self.failProductMetricRange)return new Response(null,{status:503});
             if(!self.multiPageProducts)return new Response(fixtureMetrics);
             const request=JSON.parse(options.body).request;
             if('product_ids' in request.filter)throw Error('Shop metrics were limited to the first product page');
@@ -457,7 +460,10 @@ try {
           }
           if(url.pathname==='/api/v1/product/product_creation/preload_all_categories')return Response.json({code:0,categories:[
             {id:'1',parent_id:'0',name:'一级类目'},{id:'2',parent_id:'1',name:'二级类目'},{id:'77',parent_id:'2',name:'配件'}]});
-          if(url.pathname==='/api/v1/product/products/deactivate'||url.pathname==='/api/v1/product/products/delete')return Response.json({code:0,data:{failed_product_ids:[]}});
+          if(url.pathname==='/api/v1/product/products/deactivate'||url.pathname==='/api/v1/product/products/delete'){
+            self.deactivatedFixtureSecond=true;
+            return Response.json({code:0,data:{failed_product_ids:[]}});
+          }
           throw Error('unexpected fixture endpoint');
         };
       },{fixtureList,fixtureMetrics,opportunityPath});
@@ -514,10 +520,29 @@ try {
       assert.equal(listReload.filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
       await overviewFrame.getByRole('button',{name:'重新加载 GMV 数据',exact:true}).click();
       await overviewFrame.getByText('曝光覆盖率 2%',{exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'批量优化激活',exact:true}).click();
+      await overviewFrame.getByText('没有符合批量优化条件的商品。',{exact:true}).waitFor();
       await overviewFrame.getByRole('button',{name:'第 2 页',exact:true}).click();
-      await overviewFrame.getByText('第二页商品',{exact:true}).waitFor();
+      await overviewFrame.locator('.product-table').getByText('第二页商品',{exact:true}).waitFor();
+      await overviewFrame.getByRole('checkbox',{name:'选择商品 9007199254740993999',exact:true}).check();
+      await overviewFrame.getByRole('button',{name:'批量优化激活',exact:true}).click();
+      await overviewFrame.getByRole('heading',{name:'选择标题优化方式',exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'取消',exact:true}).click();
+      await overviewFrame.getByRole('checkbox',{name:'选择商品 9007199254740993999',exact:true}).uncheck();
+      report.tests.productTitleBatchRespectsExplicitSelection=true;
       await overviewFrame.getByRole('button',{name:'筛选商品',exact:true}).click();
       await overviewFrame.locator('#product-filters input[name="keyword"]').fill('第二页商品');
+      const basicFilters=overviewFrame.locator('#product-filters');
+      const originalStart=await basicFilters.locator('[name="dateStart"]').inputValue();
+      await basicFilters.getByRole('button',{name:'近15天',exact:true}).click();
+      await worker.evaluate(()=>{self.failProductMetricRange=true;});
+      await basicFilters.getByRole('button',{name:'搜索',exact:true}).click();
+      await overviewFrame.getByText(/加载曝光数据失败/).waitFor();
+      await overviewFrame.getByText('已选 0 项 · 共 51 条',{exact:true}).waitFor();
+      assert.equal(await basicFilters.locator('[name="keyword"]').inputValue(),'第二页商品');
+      await worker.evaluate(()=>{self.failProductMetricRange=false;});
+      await basicFilters.locator('[name="dateStart"]').fill(originalStart);
+      report.tests.productDateFilterFailurePreservesAppliedList=true;
       await overviewFrame.getByRole('button',{name:'搜索',exact:true}).click();
       await overviewFrame.getByText('已选 0 项 · 共 1 条',{exact:true}).waitFor();
       const completeDownload=seller.waitForEvent('download');
@@ -533,7 +558,7 @@ try {
       await overviewFrame.getByText('已选 51 项 · 共 51 条',{exact:true}).waitFor();
       await overviewFrame.getByRole('checkbox',{name:'选择本页商品',exact:true}).uncheck();
       await productTable.evaluate(table=>{table.scrollTop=table.scrollHeight;});
-      await overviewFrame.getByText('第二页商品',{exact:true}).waitFor();
+      await overviewFrame.locator('.product-table').getByText('第二页商品',{exact:true}).waitFor();
       assert.equal(await productTable.locator('.product-data-row').count(),24);
       await productTable.evaluate(table=>{table.scrollTop=0;});
       await overviewFrame.getByText(fixtureTitle,{exact:true}).waitFor();
@@ -560,7 +585,7 @@ try {
         await overviewFrame.getByText('已显示缓存 · 正在核对数量',{exact:true}).waitFor();
         await overviewFrame.getByText('商品 51/51',{exact:true}).waitFor();
         await productTable.evaluate(table=>{table.scrollTop=table.scrollHeight;});
-        await overviewFrame.getByText('第二页商品',{exact:true}).waitFor();
+        await overviewFrame.locator('.product-table').getByText('第二页商品',{exact:true}).waitFor();
       }finally{
         await worker.evaluate(()=>{self.releaseProductCount();self.holdProductCount=null;});
       }
@@ -572,6 +597,7 @@ try {
       report.tests.productSnapshotBeforeCount=true;
       await overviewFrame.getByRole('button',{name:'清理无流量',exact:true}).click();
       await overviewFrame.locator('dialog').getByText('符合条件 50 件',{exact:true}).waitFor();
+      assert.equal((await worker.evaluate(()=>self.fixtureRequests)).filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
       await overviewFrame.getByRole('button',{name:'一键下架',exact:true}).click();
       await overviewFrame.getByRole('heading',{name:'确认下架',exact:true}).waitFor();
       await overviewFrame.getByRole('button',{name:'取消',exact:true}).click();
@@ -582,6 +608,8 @@ try {
       await overviewFrame.getByText('成功 1 件',{exact:true}).waitFor();
       await overviewFrame.getByRole('button',{name:'关闭',exact:true}).click();
       await second.waitFor({state:'detached'});
+      await overviewFrame.getByText('商品 50/50',{exact:true}).waitFor();
+      await overviewFrame.getByText('商品数据',{exact:true}).waitFor();
       const deactivate=(await worker.evaluate(()=>self.fixtureRequests)).find(call=>call.path.endsWith('/deactivate'));
       assert.deepEqual(JSON.parse(deactivate.body),{product_ids:['9007199254740993999'],sale_platforms:[0]});
       await worker.evaluate(()=>{self.fixtureRequests=[];self.resumeProducts=true;self.failProductPage=true;});
@@ -709,11 +737,17 @@ try {
       };
       await context.route('https://seller-us.tiktok.com'+flashReadPath+'?*',route=>{
         assertPageFlashRequest(route.request(),'1234567890123456789');
-        return route.fulfill({json:{code:0,data:{total_count:0,products:[]}}});
+        return route.fulfill({json:{code:0,data:{total_count:2,products:[
+          {product_id:fixtureId,product_name:'秒杀引流已选商品'},
+          {product_id:'9007199254740993111',product_name:'其他秒杀候选'}
+        ]}}});
       });
+      await overviewFrame.locator(`[data-select="${fixtureId}"]`).check();
       await overviewFrame.getByRole('button',{name:'秒杀引流',exact:true}).click();
-      await overviewFrame.getByRole('button',{name:'前往秒杀管理'}).click();
-      await overviewFrame.getByText('暂无符合条件的秒杀候选商品',{exact:true}).waitFor();
+      await overviewFrame.getByText('秒杀引流已选商品',{exact:true}).waitFor();
+      assert.equal(await overviewFrame.locator('#flash-search [name="productIds"]').inputValue(),fixtureId);
+      assert.equal(await overviewFrame.getByText('其他秒杀候选',{exact:true}).count(),0);
+      report.tests.flashLeadCarriesSelectedExactId=true;
       assert.ok(!(await worker.evaluate(()=>self.fixtureRequests)).some(call=>call.path===flashReadPath));
       await context.route('https://seller-de.tiktok.com/homepage',route=>route.fulfill({contentType:'text/html',body:'<main>Isolated German seller fixture</main>'}));
       await context.route('https://seller-de.tiktok.com/api/timezone-fixture?*',route=>route.fulfill({json:{code:0}}));

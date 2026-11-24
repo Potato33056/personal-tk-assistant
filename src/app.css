@@ -191,9 +191,22 @@ textarea { resize: vertical; width: 100%; min-height: 124px }
 }
 .toolbar, .notice { margin-block-end: 14px }
 .product-status-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,320px),1fr)); gap: 12px }
-.product-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px }
+.product-status.surface { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px }
 .product-status [role=status] { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px }
 .product-status span { color: var(--muted) }
+.product-status span b { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums }
+.product-panel { min-width: 0; margin-top: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface) }
+.product-command-bar { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 8px 16px; padding: 12px 14px }
+.product-command-bar .actions { gap: 6px }
+.product-command-actions { justify-content: end }
+.product-table-actions { padding-inline-start: 9px; border-inline-start: 1px solid var(--line) }
+.product-command-secondary { border-top: 1px solid var(--line) }
+.product-panel .filter { margin: 0 14px 12px }
+.product-filter-toggle::after { content: '⌄'; margin-inline-start: 6px; color: var(--muted) }
+.product-filter-toggle[aria-expanded=true]::after { content: '⌃' }
+.product-filter-toggle[aria-expanded=true], .product-command { color: var(--accent); background: var(--accent-wash) }
+.product-panel .product-table-wrap { border: 0; border-radius: 0; border-block: 1px solid var(--line) }
+.product-panel .product-page-bar { justify-content: center; margin-top: 0; padding: 8px 14px }
 .product-category-tree { max-block-size: min(55vh, 430px); overflow: auto; padding-inline: .5rem }
 .product-category-tree details > div { padding-inline-start: 1.25rem }
 .product-category-tree label { display: inline-flex; align-items: center; gap: .4rem; padding-block: .25rem }
@@ -312,6 +325,7 @@ tbody tr:last-child td { border-bottom: 0 }
 .product-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface) 65%, var(--canvas)) }
 .product-table tbody tr:hover td { background: var(--canvas) }
 .product-table tbody tr:has([data-select]:checked) td { background: var(--accent-wash) }
+.product-table .product-data-row > td { vertical-align: middle }
 .virtual-products { --product-row-height: 152px; overflow-anchor: none }
 .virtual-products .product-data-row { height: var(--product-row-height) }
 .product-table .product-virtual-spacer td { padding: 0; border: 0; background: transparent }
@@ -333,14 +347,35 @@ tbody tr:last-child td { border-bottom: 0 }
 .product-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 650; line-height: 1.35 }
 .product-id, .product-dates { font-variant-numeric: tabular-nums }
 .product-dates { display: grid; gap: 2px; margin-top: 5px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere }
+.product-table .product-dates { justify-items: start; gap: 4px }
+.product-table .product-dates span { max-width: 100%; padding-inline: 5px; border-radius: 4px; background: var(--soft) }
+.product-table [data-product-date=published] { color: var(--good); background: color-mix(in srgb, var(--good) 9%, var(--surface)) }
+.product-table [data-product-date=modified] { color: var(--accent); background: var(--accent-wash) }
 .product-price { display: grid; gap: 4px; justify-items: start; overflow-wrap: anywhere }
 .price-regular, .stock-value { font-weight: 650 }
 .stock-positive { color: var(--good) }
 .stock-low, .error-text { color: var(--danger) }
+.product-table .metric-value, .product-table .stock-value { display: inline-block; max-width: 100%; padding: 2px 5px; border-radius: 5px; background: var(--soft) }
+.product-table [data-metric-tone=count] { color: var(--accent); background: var(--accent-wash) }
+.product-table [data-metric-tone=rate] { color: var(--ink); background: color-mix(in srgb, var(--accent) 6%, var(--soft)) }
+.product-table .stock-positive, .product-table [data-metric-tone=money] { color: var(--good); background: color-mix(in srgb, var(--good) 9%, var(--surface)) }
 .metric-value { overflow-wrap: anywhere }
 .pill { display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 5px; background: var(--accent-wash); color: var(--accent); font-size: 12px }
 .row-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; max-width: 220px }
 .row-actions button { min-height: 28px; padding: 3px 4px; font-size: 12px }
+@media (min-width: 1200px) {
+  .product-table { --table-units: calc(724 + var(--metric-count) * 96) }
+  .product-table .col-price { width: 184px }
+  .product-table .col-stock { width: 72px }
+  .product-table .col-metric { width: 96px }
+  .product-table .col-actions { width: 126px }
+  .virtual-products { --product-row-height: 200px }
+  .product-table .row-actions { grid-template-columns: minmax(0, 1fr); max-width: 108px }
+  .product-table .row-actions button { min-height: 24px; padding-block: 2px }
+}
+@media (min-width: 1200px) and (min-height: 1000px) {
+  .product-panel .product-table-wrap { max-height: calc(100dvh - 410px) }
+}
 @media (min-width: 900px) {
   .product-table :is(.cell-select, .cell-product) { position: sticky; z-index: 1 }
   .product-table .cell-select { left: 0 }

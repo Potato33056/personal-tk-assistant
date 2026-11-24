@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {formatMetric,metricNumber,filterProducts,selectMetric} from '../src/model.js';
+import {formatMetric,metricNumber,filterProducts,sortProducts,countDuplicateProducts,selectTitleOptimizeDefaultCandidates,selectMetric} from '../src/model.js';
 
 const mapping={exposureCount:'impression_cnt',viewCount:'pv',salesCount:'unit_sold_cnt',videoExposureCount:'video_listing_impression_cnt',videoViewCount:'video_pv',videoUniqueViewCount:'video_uv',videoCustomerCount:'video_buyer_cnt',videoOrderCount:'video_order_cnt',videoClickRate:'video_ctr',videoConversionRate:'video_cvr',videoGMV:'video_gmv',videoSalesCount:'video_unit_sold_cnt',cardExposureCount:'product_card_listing_impression_cnt',cardViewCount:'product_card_pv',cardUniqueViewCount:'product_card_uv',cardCustomerCount:'product_card_buyer_cnt',cardClickRate:'product_card_ctr',cardConversionRate:'product_card_cvr',cardGMV:'product_card_gmv',cardSalesCount:'product_card_unit_sold_cnt'};
 const rates=new Set(['videoClickRate','videoConversionRate','cardClickRate','cardConversionRate']);
@@ -57,6 +57,31 @@ test('重复标题忽略空标题；类目多选与天数边界保持原行为',
   assert.deepEqual(filterProducts(data,{categoryIds:['1','2']},now).map(p=>p.id),['a','b']);
   assert.deepEqual(filterProducts(data,{categoryIds:['1'],days:7},now).map(p=>p.id),['a']);
   assert.deepEqual(filterProducts(data,{categoryIds:['1'],days:8},now),[]);
+});
+
+test('重复数统计参与重复的商品，忽略空白但保留大小写',()=>{
+  const data=[product('1',{}, {title:'Same'}),product('2',{}, {title:' Same '}),product('3',{}, {title:'same'}),product('4',{}, {title:''})];
+  assert.equal(countDuplicateProducts(data),2);
+  assert.equal(countDuplicateProducts(data.slice(1)),0);
+});
+
+test('商品列和指标列按源排序语义处理零值、空值及数值前缀',()=>{
+  const data=[product('positive',{gmv:{amount:'12.50 USD'}},{update_time:100,stock:3}),
+    product('empty'),product('zero',{gmv:'0'},{update_time:0,stock:0}),product('negative',{gmv:'-1.25'},{stock:-2})];
+  assert.deepEqual(sortProducts(data,{key:'gmv',direction:'asc'}).map(row=>row.id),['negative','empty','zero','positive']);
+  assert.deepEqual(sortProducts(data,{key:'product',direction:'desc'}).map(row=>row.id),['positive','empty','zero','negative']);
+  assert.deepEqual(sortProducts(data,{key:'stock',direction:'asc'}).map(row=>row.id),['negative','empty','zero','positive']);
+});
+
+test('标题批量优化默认候选需要有效修改日期和真实曝光，含恰好 7 天及 5 次曝光',()=>{
+  const now=Date.UTC(2026,10,24),week=7*86400000,at=(now-week)/1000;
+  const data=[product('boundary',{impression_cnt:' 5 '},{update_time:at}),
+    product('zero',{impression_cnt:0},{update_time:at-100}),
+    product('yesterday',{impression_cnt:0},{update_time:at+1}),
+    product('popular',{impression_cnt:'1,000'},{update_time:at}),
+    product('no-metrics',{}, {update_time:at}),
+    product('no-edit',{impression_cnt:1},{update_time:0})];
+  assert.deepEqual(selectTitleOptimizeDefaultCandidates(data,now).map(row=>row.id),['boundary','zero']);
 });
 
 test('列至少四项，增加第五项后可以替换原默认项，重复添加不重复',()=>{

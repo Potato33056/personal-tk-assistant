@@ -35,6 +35,15 @@ const scopeKey=({sellerId,region,origin})=>[origin,region,sellerId];
 const productKey=context=>['products',...scopeKey(context)];
 const metricsKey=(context,range)=>['metrics',...scopeKey(context),...range];
 const promotionKey=context=>['promotion',...scopeKey(context)];
+const optimizedTitlesKey=context=>['titleOptimized',...scopeKey(context)];
+
+export async function getOptimizedTitleIds(context){
+  return (await access(optimizedTitlesKey(context)))??new Set();
+}
+
+export function saveOptimizedTitleIds(context,ids){
+  return access(optimizedTitlesKey(context),current=>new Set([...(current??[]),...ids]));
+}
 
 export async function hasProductCache(){
   const db=await database();

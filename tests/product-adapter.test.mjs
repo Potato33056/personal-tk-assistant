@@ -100,6 +100,18 @@ test('single page retains exact IDs, zero inventory/sales, and decimal price uni
   assert.equal(result.context.sellerId,sellerId);assert.equal(JSON.stringify(result.context).includes('private-'),false);
 });
 
+test('product list uses the original zero defaults and trims exact IDs before joining exposure',async()=>{
+  const {read}=setup({listText:JSON.stringify({code:0,data:{total_product_count:1,products:[{
+    product_id:' '+productId+' ',product_name:'默认测试商品',categories:[{id:' 077 ',name:'类目',level:3}]
+  }]}})});
+  const {products:[item]}=await read();
+  assert.deepEqual(plain(item),{
+    id:productId,title:'默认测试商品',image:'',price:'',minPrice:'0',maxPrice:'0',promotionPrice:'',discount_ratio:'',
+    display_promotion:'',stock:0,categoryId:'077',categoryName:'类目',create_time:0,update_time:0,product_status:0,
+    gmvInfos:{stats:{impression_cnt:42,product_card_ctr:0.125,pv:20,unit_sold_cnt:0}}
+  });
+});
+
 test('page size caps at original 100 and uses no more than one product page',async()=>{
   const {read,calls}=setup();const result=await read({pageSize:900,includeMetrics:false});
   assert.equal(result.pageSize,100);assert.equal(calls.length,1);assert.equal(new URL(calls[0].url).searchParams.get('page_size'),'100');
