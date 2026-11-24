@@ -2,7 +2,7 @@ const extension=!!globalThis.chrome?.runtime?.id;
 let token='';
 export const isExtension=extension;
 export async function loadSaved(){
-  if(extension){const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','tasks','cache','pageTools']),chrome.storage.session.get('apiKey')]);return {...local,apiKey:session.apiKey||''};}
+  if(extension){const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','tasks','cache','pageTools','flashGroupSize','discountGroupSize']),chrome.storage.session.get('apiKey')]);return {...local,apiKey:session.apiKey||''};}
   let data={};try{data=JSON.parse(localStorage.getItem('personal-tk-v1')||'{}');}catch{}
   return {...data,apiKey:sessionStorage.getItem('personal-tk-key')||''};
 }
@@ -21,6 +21,10 @@ export async function allowProvider(baseUrl){
   if(extension){const ok=await chrome.permissions.request({origins:[url.origin+'/*']});if(!ok)throw new Error('未授予该 AI 服务地址的访问权限。');}
 }
 export async function context(){if(!extension)return {connected:false};const response=await chrome.runtime.sendMessage({type:'CONTEXT'});return response?.data||{connected:false};}
+export async function readCurrencyRegion(contextEpoch){
+  const response=await chrome.runtime.sendMessage({type:'READ_CURRENCY_REGION',contextEpoch});
+  return response?.ok?response.region:'';
+}
 export async function readProducts(options){
   if(!extension)throw new Error('店铺读取需加载扩展，并在商家后台点击网页内的 TK极光入口。当前为本地试运行。');
   const response=await chrome.runtime.sendMessage({type:'READ_PRODUCTS',options});
@@ -31,10 +35,25 @@ export async function readProductMetrics(token){
   if(!response?.ok)throw Object.assign(new Error(response?.error||'曝光数据读取失败。'),{scopeChanged:response?.scopeChanged===true});
   return response.data;
 }
-export async function readFlashSaleProducts(page,expected,contextEpoch){
-  const response=await chrome.runtime.sendMessage({type:'READ_FLASH_SALE_PRODUCTS',page,expected,contextEpoch});
+export async function readFlashSaleProducts(page,expected,contextEpoch,categoryId){
+  const response=await chrome.runtime.sendMessage({type:'READ_FLASH_SALE_PRODUCTS',page,expected,contextEpoch,categoryId});
   if(!response?.ok)throw Object.assign(new Error(response?.error||'秒杀商品读取失败。'),{scopeChanged:response?.scopeChanged===true});
   return response.data;
+}
+const flashExclusionPrefix=({sellerId,region})=>`flash-excluded:${region}:${sellerId}:`;
+export async function readFlashExclusions(context){
+  const prefix=flashExclusionPrefix(context);
+  const keys=await chrome.storage.local.getKeys?.();
+  const values=await chrome.storage.local.get(keys?keys.filter(key=>key.startsWith(prefix)):null);
+  return new Map(Object.entries(values).filter(([key,value])=>key.startsWith(prefix)&&value?.id===key.slice(prefix.length))
+    .map(([,product])=>[product.id,product]));
+}
+export async function excludeFlashProduct(context,product){
+  await chrome.storage.local.set({[flashExclusionPrefix(context)+product.id]:product});
+}
+export async function restoreFlashProducts(context,ids){
+  const prefix=flashExclusionPrefix(context);
+  await chrome.storage.local.remove(ids.map(id=>prefix+id));
 }
 export async function createFlashSaleBatch(options,contextEpoch){
   const response=await chrome.runtime.sendMessage({type:'CREATE_FLASH_SALE_BATCH',...options,contextEpoch}).catch(()=>null);

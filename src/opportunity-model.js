@@ -181,20 +181,28 @@ export function readOpportunityListPayload(payload, {deduplicate = true} = {}) {
   return {opportunities,...summary};
 }
 
+function businessCodes(payload) {
+  return [payload?.code,payload?.data?.code,payload?.base_resp?.code].map(businessCode);
+}
+
+export function opportunityVerificationRequired(payload,headers) {
+  const codes=businessCodes(payload);
+  return Boolean(headers?.get('bdturing-verify')||headers?.get('x-vc-bdturing-parameters'))||
+    codes.includes(10000)&&codes.every(code=>code===null||code===0||code===10000);
+}
+
 function checkBusinessCode(payload,label){
-  const code = businessCode(payload?.code);
-  const codes = [code, businessCode(payload?.data?.code), businessCode(payload?.base_resp?.code)]
-    .filter(value => value !== null);
-  if (codes.includes('10000') && codes.every(value => value === '0' || value === '10000')) {
+  if (opportunityVerificationRequired(payload)) {
     throw new Error('商家后台要求人工验证（错误码 10000）。请在商家页面完成验证后点击重试。');
   }
-  const errorCode = codes.find(value => value !== '0');
-  if (errorCode) throw new Error(`TikTok Shop 拒绝读取${label}（错误码 ${errorCode}）。请确认商家原生列表能正常加载。`);
-  if (code !== '0') throw new Error(`${label}接口缺少有效的状态码，请确认商家原生列表能正常加载。`);
+  const codes=businessCodes(payload);
+  const errorCode = codes.find(code=>code!==null&&code!==0&&code!==10000);
+  if (errorCode!==undefined) throw new Error(`TikTok Shop 拒绝读取${label}（错误码 ${errorCode}）。请确认商家原生列表能正常加载。`);
+  if (codes[0]!==0) throw new Error(`${label}接口缺少有效的状态码，请确认商家原生列表能正常加载。`);
 }
 
 function businessCode(value) {
-  if (typeof value !== 'number' && typeof value !== 'string') return null;
-  const text = String(value);
-  return /^-?\d{1,12}$/.test(text) ? text : null;
+  if (typeof value!=='number'&&(typeof value!=='string'||!value.trim())) return null;
+  const code=Number(value);
+  return Number.isSafeInteger(code)?code:null;
 }

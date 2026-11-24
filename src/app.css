@@ -341,6 +341,7 @@ tbody tr:last-child td { border-bottom: 0 }
 .field :is(input, select, textarea) { width: 100%; font-weight: 400 }
 #flash-activity [hidden] { display: none }
 .flash-workspace { container: flash / inline-size }
+.hotsale-frame { display: block; width: 100%; height: max(420px, calc(100dvh - 165px)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface) }
 .surface.flash-config { padding: 0 }
 .flash-config-head, .flash-results-head {
   display: flex;
@@ -370,7 +371,8 @@ tbody tr:last-child td { border-bottom: 0 }
 .flash-date-range legend { padding: 0; font-size: 13px }
 .flash-date-range input { max-width: 16rem }
 .surface.flash-search { align-items: end; padding: 10px 16px }
-.flash-search .field { flex: 0 1 23rem; gap: 4px; font-size: 13px }
+.flash-search .field { flex: 0 1 15rem; gap: 4px; font-size: 13px }
+.flash-search .field:has(select) { flex-basis: 10rem }
 .flash-search input { min-height: 36px; padding-block: 6px; font-size: 14px }
 .flash-search [role=status] { align-self: end; padding-block: 7px; font-size: 13px }
 .flash-results-head { margin-bottom: 8px }
@@ -381,7 +383,11 @@ tbody tr:last-child td { border-bottom: 0 }
 .flash-stock-col { width: 90px }
 .flash-price-col { width: 166px }
 .flash-sku-col { width: 56px }
-.flash-action-col { width: 108px }
+.flash-action-col { width: 155px }
+.flash-row-actions { display: flex; gap: 5px; align-items: center; flex-wrap: wrap }
+.flash-row-actions button { padding-inline: 7px }
+.flash-candidate-tabs { margin-bottom: 8px }
+.flash-candidate-tabs button[aria-pressed=true] { background: var(--accent-wash); color: var(--accent); border-color: var(--accent) }
 .flash-table td { vertical-align: middle; padding-block: 8px }
 .flash-table :is(th, td):first-child { text-align: center }
 .flash-table input[type=checkbox] { vertical-align: middle }

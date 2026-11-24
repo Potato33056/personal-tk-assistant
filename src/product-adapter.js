@@ -7,11 +7,12 @@ export async function readMerchantIdentity(pageUrl, parseResponse) {
     const response = await fetch(new URL('/api/v3/seller/common/get', pageUrl).href, {
       credentials:'include', redirect:'error', signal:controller.signal
     });
-    if(response.headers.get('x-tt-verify-id')||response.headers.get('x-ware-csrf-token')==='required') {
+    if(response.headers.get('bdturing-verify')||response.headers.get('x-vc-bdturing-parameters')) {
       throw fail('请先在 TikTok Shop 商家后台完成人工验证，再点击重试。');
     }
     if (!response.ok) throw fail(`无法读取当前店铺身份（HTTP ${response.status}）。请确认商家后台已登录，再点击重试。`);
     const payload = parseResponse(await response.text());
+    if (String(payload?.code)==='10000') throw fail('请先在 TikTok Shop 商家后台完成人工验证，再点击重试。');
     const seller = payload?.data?.seller;
     const sellerId = String(seller?.seller_id ?? '');
     const region = String(seller?.shop_region ?? '').trim().toUpperCase();
@@ -64,6 +65,8 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
   async function read() {
     const listPath = '/api/v1/product/local/products/list';
     const metricsPath = '/api/v2/insights/seller/ttp/product/list';
+    const record = value => value!==null&&typeof value==='object'&&!Array.isArray(value);
+    const numeric = value => typeof value==='number'||typeof value==='string'&&value.trim()?Number(value):NaN;
     const allowedHost = host => /(^|\.)(tiktok\.com|tiktokglobalshop\.com|tiktokshop\.com|tiktokshopglobalselling\.com|tokopedia\.com)$/.test(host);
     const warnings = [];
     const page = Math.max(1, Math.floor(Number(options.page) || 1));
@@ -117,7 +120,7 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     if (merchant && pageContext?.sellerId===sellerId && [pageUrl.origin,origin].includes(pageContext.origin)) {
       for (const key of queryKeys) {
         const value=pageContext.query?.[key];
-        if(key!=='oec_seller_id'&&typeof value==='string'&&value.length>0&&value.length<=300)params.set(key,value);
+        if(key!=='oec_seller_id'&&typeof value==='string'&&value.trim())params.set(key,value.trim());
       }
     }
     const context = {sellerId,origin,pageUrl:pageUrl.origin+pageUrl.pathname};
@@ -186,17 +189,25 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
       const fetchPage=async page=>{
         const response=await request(metricsPath,{request:{time_descriptor:{start:range[0],end},search:{},
           filter:productIds.length?{product_ids:productIds}:{},list_control:{rules:[{direction:2,field:'gmv'}],pagination:{size:100,page}}}},{use_content_type_definition:1});
-        if(!Array.isArray(response?.data?.items))throw failure('曝光数据响应格式无效');
-        return response.data;
+        const data=response?.data;
+        if(!record(data))throw failure('曝光数据响应格式无效');
+        const items=data.items??[];
+        if(!Array.isArray(items)||items.some(item=>!record(item)||!record(item.meta)||!String(item.meta.product_id??'').trim()||!record(item.stats))){
+          throw failure('曝光数据响应格式无效');
+        }
+        const {list_control:control}=data;
+        const pagination=control?.next_pagination;
+        const totalPages=numeric(pagination?.total_page??1);
+        if(control!=null&&!record(control)||pagination!=null&&!record(pagination)||!Number.isSafeInteger(totalPages)||totalPages<0){
+          throw failure('曝光数据分页格式无效');
+        }
+        return {stats:items.map(item=>[id(item.meta.product_id),item.stats]),totalPages:totalPages||1};
       };
-      const first=await fetchPage(0);
-      const stats=first.items.map(item=>[id(item?.meta?.product_id),item.stats]);
-      const totalPages=Number(first.list_control?.next_pagination?.total_page??1);
-      if(!Number.isSafeInteger(totalPages)||totalPages<0)throw failure('曝光数据分页格式无效');
+      const {stats,totalPages}=await fetchPage(0);
       for(let page=1;page<totalPages;page+=2){
         const pages=page+1<totalPages?[page,page+1]:[page];
         const batches=await Promise.all(pages.map(fetchPage));
-        for(const batch of batches)stats.push(...batch.items.map(item=>[id(item?.meta?.product_id),item.stats]));
+        for(const batch of batches)stats.push(...batch.stats);
       }
       return {stats,warnings:[]};
     }
@@ -207,11 +218,15 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
       const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
       try {
         const response=await fetch(u.href,{method:body?'POST':'GET',headers:{...headers,...(body?metricsHeaders:listHeaders)},credentials:'include',...(merchant?{redirect:'error'}:{}),...(body?{body:JSON.stringify(body)}:{}),signal:controller.signal});
-        if(response.headers.get('x-tt-verify-id')||response.headers.get('x-ware-csrf-token')==='required')throw failure('请先在 TikTok Shop 商家后台完成人工验证，再点击重试。');
-        if(!response.ok)throw failure(response.status===401||response.status===403?`TikTok Shop 拒绝读取商品（HTTP ${response.status}）。请确认商家后台已登录且有权限查看商品，再点击重试。`:'获取商品数据失败（HTTP '+response.status+'）。');
+        const verification=()=>failure('请先在 TikTok Shop 商家后台完成人工验证，再点击重试。');
+        if(response.headers.get('bdturing-verify')||response.headers.get('x-vc-bdturing-parameters'))throw verification();
         const raw=await response.text();
         let payload;
-        try {payload=parseKeepingIntegers(raw);} catch {throw failure('TikTok Shop 返回的商品数据格式异常。请确认商家后台没有跳到登录或验证页面，再点击重试。');}
+        try{payload=parseKeepingIntegers(raw);}catch{/* HTTP failures may return HTML. */}
+        const codes=[payload?.code,payload?.data?.code,payload?.base_resp?.code].map(numeric).filter(Number.isSafeInteger);
+        if(codes.includes(10000)&&codes.every(code=>code===0||code===10000))throw verification();
+        if(!response.ok)throw failure(response.status===401||response.status===403?`TikTok Shop 拒绝读取商品（HTTP ${response.status}）。请确认商家后台已登录且有权限查看商品，再点击重试。`:'获取商品数据失败（HTTP '+response.status+'）。');
+        if(!record(payload))throw failure('TikTok Shop 返回的商品数据格式异常。请确认商家后台没有跳到登录或验证页面，再点击重试。');
         const code=payload?.code;
         if(String(code)!=='0'){
           const safeCode=/^-?\d{1,12}$/.test(String(code))?String(code):'未知';
@@ -231,13 +246,18 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
       return result;
     }
     const payload=await request(listPath,null,{page_number:page,page_size:pageSize,sku_number:'0',is_need_target_stock:'true',same_product_page_size:'3',product_sort_fields:3,product_sort_types:0,tab_id:2});
-    const rawProducts=payload?.data?.products;
-    const total=payload?.data?.total_product_count==null?NaN:Number(payload.data.total_product_count);
-    if(!Array.isArray(rawProducts)&&total!==0)throw failure('TikTok Shop 返回的商品列表结构异常。');
-    if(options.storeList&&(!Number.isSafeInteger(total)||total<0||total>0&&rawProducts.length===0))throw failure('TikTok Shop 返回的商品总量或分页结构异常。');
-    const reportedSize=Number(payload?.data?.page_size);
+    const data=payload.data;
+    if(!record(data))throw failure('TikTok Shop 返回的商品列表结构异常。');
+    const rawProducts=data.products;
+    const total=numeric(data.total_product_count);
+    if(!Number.isSafeInteger(total)||total<0)throw failure('TikTok Shop 返回的商品总量或分页结构异常。');
+    const reportedSize=numeric(data.page_size);
     const batchSize=Number.isSafeInteger(reportedSize)&&reportedSize>0&&reportedSize<=100?reportedSize:pageSize;
+    const needsProducts=total>0&&(page-1)*batchSize<total;
+    if(rawProducts==null?needsProducts:!Array.isArray(rawProducts))throw failure('TikTok Shop 返回的商品列表结构异常。');
+    if(needsProducts&&!rawProducts.length&&(page===1||options.storeList))throw failure('TikTok Shop 返回的商品总量或分页结构异常。');
     const products=(rawProducts||[]).map(product=>{
+      if(!record(product)||!String(product.product_id??'').trim()||typeof product.product_name!=='string')throw failure('TikTok Shop 返回的商品数据格式无效。');
       const range=product.price_range||{};
       const category=product.categories?.find(item=>item.level===3)||product.categories?.find(item=>item.is_leaf)||product.categories?.at(-1);
       const price=range.min_sale_price===range.max_sale_price?range.min_sale_price_display:[range.min_sale_price_display,range.max_sale_price_display].filter(Boolean).join(' ~ ');
@@ -261,7 +281,7 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
       } catch(error){warnings.push('加载曝光数据失败：'+(error.name==='AbortError'?'请求超时':error.message));}
     }
     await confirmScope();
-    return {products,total:Number.isFinite(total)?total:products.length,page,pageSize:batchSize,hasMore:Number.isFinite(total)?page*batchSize<total:products.length===batchSize,context,warnings,metricsLoaded,dateRange:range,
+    return {products,total,page,pageSize:batchSize,hasMore:page*batchSize<total,context,warnings,metricsLoaded,dateRange:range,
       ...(options.deferMetrics&&products.length?{metricsRead:{...context,pageUrl:startingPage,merchant,productIds:options.storeMetrics?[]:productIds}}:{})};
   }
 

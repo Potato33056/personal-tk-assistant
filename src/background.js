@@ -73,6 +73,16 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(message?.type==='CONTEXT'){
     currentScope(sender).then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));return true;
   }
+  if(message?.type==='READ_CURRENCY_REGION'){
+    (async()=>{
+      const before=await currentScope(sender);
+      if(!before.canReadProducts||before.epoch!==message.contextEpoch)return '';
+      const merchant=await readMerchantIdentity(before.url,parseSellerJson);
+      const after=await currentScope(sender);
+      return after.epoch===before.epoch&&after.url===before.url?merchant.region:'';
+    })().then(region=>respond({ok:true,region}),()=>respond({ok:false}));
+    return true;
+  }
   if(['READ_FLASH_SALE_PRODUCTS','CREATE_FLASH_SALE_BATCH','ACK_FLASH_SALE_RESULT'].includes(message?.type)){
     (async()=>{
       const before=await currentScope(sender);
@@ -93,7 +103,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
           const [result]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:fetchFlashSaleProductsInPage,args});
           return result?.result;
         };
-        const data=await readFlashSalePage({page:message.page,expected:message.expected},before.url,pageContext,assertPage,readInPage);
+        const data=await readFlashSalePage({page:message.page,expected:message.expected,categoryId:message.categoryId},before.url,pageContext,assertPage,readInPage);
         if(!data.context)return data;
         const key=flashWriteKey(data.context);
         return {...data,pending:(await chrome.storage.local.get(key))[key]??null};

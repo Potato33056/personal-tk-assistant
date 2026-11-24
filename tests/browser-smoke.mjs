@@ -10,6 +10,12 @@ const trialFiles=new Set(await fs.readdir(path.resolve('dist')));
 function routeTrial(context){
   return context.route('**/*',route=>{
     const url=new URL(route.request().url());
+    if(url.href==='https://aibuy.1688.com/landingpage/home/inventory/products.html?bizType=cbu&customerId=cbu')
+      return route.fulfill({contentType:'text/html; charset=utf-8',body:'<main>原货盘入口模拟</main>'});
+    if(url.origin==='https://cdn.jsdelivr.net'&&url.pathname.startsWith('/npm/@fawazahmed0/currency-api@')){
+      const currency=url.pathname.split('/').at(-1).split('.')[0];
+      return route.fulfill({headers:{'access-control-allow-origin':'*'},json:{[currency]:{cny:1,usd:.14,eur:.13,thb:4.76}}});
+    }
     if(url.origin!==trialOrigin){report.externalRequests++;return route.abort();}
     if(url.pathname==='/api/bootstrap')return route.fulfill({json:{token:'test-token'}});
     const filename=url.pathname.slice(1);
@@ -86,6 +92,16 @@ try{
   assert.equal(await shot.locator('.nav-collapse').getAttribute('aria-expanded'),'true');
   assert.equal(await shot.locator('[data-nav="products"] .nav-label').isVisible(),true);
   report.checks.push('14 distinct local SVG icons; collapsed navigation keeps icons, accessible names and tooltips; selection and collapse persist after reload');
+  await shot.locator('[data-nav="exchange"]').click();
+  await shot.getByRole('img',{name:'历史汇率走势'}).waitFor();
+  await shot.getByText('1.00 人民币 = 0.14000000 美元',{exact:true}).waitFor();
+  await shot.getByRole('button',{name:'计算器模式',exact:true}).click();
+  for(const key of ['清空','2','+','3','='])await shot.locator(`[data-rate-key="${key}"]`).click();
+  await shot.getByText('人民币 5',{exact:true}).waitFor();
+  report.checks.push('currency workspace loads an isolated CDN fixture and calculates with original keyboard operations');
+  await shot.locator('[data-nav="hotsale"]').click();
+  await shot.frameLocator('.hotsale-frame').getByText('原货盘入口模拟',{exact:true}).waitFor();
+  report.checks.push('cross-border inventory uses the original embedded 1688 route with a local stub');
   const menus=await shot.locator('[data-nav]').evaluateAll(links=>links.map(link=>link.dataset.nav));
   const sizes=[];
   for(const [width,height] of [[1440,900],[1024,768],[820,1180],[768,1024],[390,844],[320,720]]){

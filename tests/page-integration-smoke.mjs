@@ -78,7 +78,7 @@ try {
           if(url.pathname!==opportunityPath)return new Response(null,{status:403});
           const body=JSON.parse(options.body);
           self.opportunityCalls.push({body,query,region:options.headers['x-tt-oec-region']});
-          if(self.requireOpportunityVerification)return Response.json({code:1},{headers:{'x-tt-verify-id':'test-verification'}});
+          if(self.requireOpportunityVerification)return Response.json({code:0,data:{code:10000}},{status:403});
           if(query.fp!=='verify_fixture')return Response.json({code:314159});
           if(body.search_text==='无结果')return Response.json({code:'0',message:'success',data:null,total_product_count:'0'});
           if(body.search_text==='接口拒绝')return Response.json({code:314159,message:'test backend text'});
@@ -761,18 +761,19 @@ try {
         await context.route(shopOrigin+'/homepage',route=>route.fulfill({contentType:'text/html',body:'<main>Isolated Thai merchant fixture</main>'}));
         await context.route(shopOrigin+'/api/timezone-fixture?*',route=>route.fulfill({json:{code:0}}));
         await context.route(thumbnail,route=>route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAHSMuAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==','base64')}));
-        let thaiReadVerification=local;
+        let thaiReadVerification=local,readCategory;
         await context.route(apiOrigin+flashReadPath+'?*',route=>{
           const headers={'access-control-allow-origin':shopOrigin,'access-control-allow-credentials':'true',
             'access-control-allow-methods':'POST','access-control-allow-headers':'content-type'};
           if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
           assertPageFlashRequest(route.request(),thaiSellerId);
+          readCategory=route.request().postDataJSON().category_id;
           Object.assign(headers,{'x-tt-verify-id':'fixture-only','x-ware-csrf-token':'required','bdturing-verify':'',
             'access-control-expose-headers':'x-tt-verify-id,x-ware-csrf-token,bdturing-verify'});
           if(thaiReadVerification)return route.fulfill({headers,json:{code:0,data:{code:10000}}});
           return route.fulfill({headers,json:{code:0,data:{total_count:1,products:[{product_id:thaiProductId,product_name:title,
             image:{thumb_url_list:[thumbnail]},inventory_quantity:10,sale_price_range:{lowest_price:'฿50.00',highest_price:'฿50.00'},
-            product_abnormal_info:{abnormal_infos:[{overlap_promotion_list:[{seller_promotion_infos:[{name:'[TH] 店铺折扣活动'},{name:'另一项活动'}]}]}]},
+            product_abnormal_info:{abnormal_infos:[{overlap_promotion_list:[{seller_promotion_infos:[{name:'[TH] 店铺折扣活动',promotion_detail_type:11},{name:'另一项活动'}]}]}]},
             skus:[{sku_id:thaiSkuId,sku_name:'模拟 SKU',inventory_quantity:10,sale_price_range:{lowest_price:'฿50.00',lowest_price_value:'50'}}]}]}}});
         });
         await worker.evaluate(({local,apiOrigin,thaiSellerId})=>{
@@ -783,9 +784,13 @@ try {
               seller_id:thaiSellerId,shop_region:'TH',seller_type:local?2:1}}});
             if(url.origin!==apiOrigin||options?.headers?.['x-tt-oec-region']!=='TH'||url.searchParams.get('oec_seller_id')!==thaiSellerId)
               throw Error('Unexpected Thai merchant request');
+            if(url.pathname==='/api/v1/product/product_creation/preload_all_categories')
+              return Response.json({code:0,categories:[{id:'77',parent_id:'0',name:'配件'}]});
             self.thaiRequests.push({path:url.pathname,origin:url.origin,timezone:url.searchParams.get('timezone_name'),body:JSON.parse(options.body)});
             if(url.pathname==='/api/v1/promotion/flash_sale/create')return self.thaiCreateDenied?
               Response.json({code:17003134,message:'无创建新活动的权限'}):new Response('{"code":0,"data":{"promotion_id":9007199254740993773}}');
+            if(url.pathname==='/api/v1/promotion/discount/create')
+              return new Response('{"code":0,"data":{"promotion_id":9007199254740993774}}');
             throw Error('Unexpected Thai fixture endpoint');
           };
         },{local,apiOrigin,thaiSellerId});
@@ -824,6 +829,45 @@ try {
           assert.deepEqual(narrow,{columns:1,titleClamped:true,panelFits:true,tableScrolls:true});
           report.tests.flashSaleLayout={wide,narrow,merchantImageAndPromotion:true};
           await thaiSeller.setViewportSize({width:1280,height:900});
+          const row=thai.getByText(title,{exact:true});
+          await thai.locator('[name=productIds]').fill(`999,${thaiSkuId}`);
+          await thai.locator('#flash-search [name=keyword]').fill('模拟 SKU');
+          await thai.getByRole('button',{name:'搜索',exact:true}).click();
+          await row.waitFor();
+          await thai.locator('[name=promotionFilter]').selectOption('11');
+          await row.waitFor({state:'detached'});
+          await thai.getByRole('button',{name:'已排除（1）',exact:true}).click();
+          await thai.getByText('存在活动已排除',{exact:true}).waitFor();
+          await thai.getByRole('button',{name:'重置',exact:true}).click();
+          await row.waitFor();
+          await thai.getByRole('button',{name:'排除',exact:true}).click();
+          await row.waitFor({state:'detached'});
+          await thai.getByRole('button',{name:'重新加载',exact:true}).click();
+          await thai.getByRole('button',{name:'已排除（1）',exact:true}).click();
+          await thai.getByRole('button',{name:'恢复',exact:true}).click();
+          await thai.getByRole('button',{name:'商品（1）',exact:true}).click();
+          await row.waitFor();
+          await thai.getByRole('button',{name:'选择类目',exact:true}).click();
+          await thai.locator('#flash-category-picker').selectOption('77',{timeout:10000});
+          await thai.getByRole('button',{name:'完成',exact:true}).click();
+          await thai.getByRole('button',{name:'搜索',exact:true}).click();
+          await row.waitFor();
+          assert.equal(readCategory,'77');
+          await thai.getByLabel('每组商品数').fill('71');
+          await thai.getByRole('button',{name:'保存分组',exact:true}).click();
+          await thai.getByText('秒杀分组配置已保存。',{exact:true}).waitFor();
+          assert.equal(await worker.evaluate(async()=>(await chrome.storage.local.get('flashGroupSize')).flashGroupSize),71);
+          await thai.getByRole('button',{name:'批量设置 SKU',exact:true}).click();
+          await thai.getByRole('checkbox',{name:`选择 SKU ${thaiSkuId}`}).check();
+          await thai.getByLabel('批量优惠数值',{exact:true}).fill('18.5');
+          await thai.getByLabel('批量总限购量',{exact:true}).fill('0');
+          await thai.getByRole('button',{name:'应用',exact:true}).click();
+          await thai.getByText('折扣 (% OFF) 18.5 · 限购 不限',{exact:true}).waitFor();
+          await thai.getByRole('button',{name:'恢复默认',exact:true}).click();
+          await thai.getByRole('cell',{name:'沿用活动设置',exact:true}).waitFor();
+          await thai.getByRole('button',{name:'关闭',exact:true}).click();
+          report.tests.flashSaleBusinessFilters={skuIdAndName:true,promotionExclusion:true,persistentExclusionAndRestore:true,serverCategory:readCategory,savedGroupSize:71};
+          report.tests.flashSaleBatchSku={applyAndRestore:true,discount:18.5,unlimited:0};
         }
         await thai.getByRole('button',{name:'预览 SKU',exact:true}).click();
         await thai.getByLabel(`SKU ${thaiSkuId} 价格模式`).selectOption('fixed_price');
@@ -860,6 +904,34 @@ try {
         await thai.getByRole('heading',{name:'秒杀活动结果',exact:true}).waitFor();
         assert.equal(await worker.evaluate(async sellerId=>(await chrome.storage.local.get(`flash-sale-pending:TH:${sellerId}`))[`flash-sale-pending:TH:${sellerId}`]),undefined);
         report.tests.flashSaleThai[local?'local':'crossborder']={origin:apiOrigin,timezone:'Asia/Bangkok',pageContextRead:true,readWithUnrelatedHeaders:true,skuPriceAndLimit:true,create:true,permissionDenied:true,verificationRetry:local};
+        if(local){
+          await thai.getByRole('button',{name:'关闭',exact:true}).click();
+          await thai.locator('[data-nav="discounts"]').click();
+          await thai.getByText(title,{exact:true}).waitFor();
+          assert.equal(await thai.locator('[name="timeType"]').count(),0);
+          assert.equal(await thai.locator('[name="mode"]').count(),0);
+          assert.equal(await thai.getByLabel('每组商品数').inputValue(),'1000');
+          await thai.locator('[name="start"]').fill(thaiTime(Date.now()+86400000));
+          await thai.locator('[name="end"]').fill(thaiTime(Date.now()+90000000));
+          await thai.getByLabel('总限购量',{exact:true}).fill('3');
+          await thai.getByLabel('客户限购',{exact:true}).fill('2');
+          await thai.getByRole('button',{name:'预览活动',exact:true}).click();
+          await thai.getByRole('heading',{name:'商品折扣活动预览'}).waitFor();
+          await thai.getByLabel('活动名称前缀').fill('模拟折扣');
+          await thai.getByRole('button',{name:'确认创建活动',exact:true}).click();
+          await thai.getByText('已创建 · 9007199254740993774',{exact:true}).waitFor();
+          const writes=await worker.evaluate(()=>self.thaiRequests.filter(call=>call.path.endsWith('/discount/create')));
+          assert.equal(writes.length,1);
+          const body=writes[0].body;
+          assert.equal(body.check_overlap,true);
+          assert.equal(body.check_strikethrough_price,true);
+          assert.equal(body.flash_sale_products,undefined);
+          assert.deepEqual(body.products_single_discount,[{product_id:thaiProductId,discount_percentage:'0',
+            user_purchase_limit:{limit_dimension:4,purchase_max_quantity:2},
+            skus:[{sku_id:thaiSkuId,product_id:thaiProductId,discount_percentage:'20',total_purchase_limit:{limit_dimension:100,purchase_max_quantity:3},
+              user_purchase_limit:{limit_dimension:-1,purchase_max_quantity:-1}}]}]);
+          report.tests.productDiscount={endpoint:writes[0].path,separateFields:true,shopTimeZone:true,skuAndProductLimits:true,exactId:true};
+        }
         await thaiSeller.close();
       }
       if(!report.tests.documentStartMainObserver||!report.tests.mockReadExactId||!report.tests.mockZeroAndRate||report.tests.selectedCsv.headerCount!==27||!report.tests.selectedCsv.exactId||sellerErrors.length)throw Error('Mock extension integration check failed');

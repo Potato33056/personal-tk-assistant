@@ -116,3 +116,20 @@ test('改标题按原版读取详情和 schema，写入后检查实际读取结�
   assert.equal(written.product_name,title);
   assert.deepEqual(result,{succeeded:[id],failed:[],unknown:[],status:'updated'});
 });
+
+test('原版顶层编辑 schema 可用，接受写入后读回未更新保留已提交状态',async t=>{
+  const title='还未在商家页反映的新标题';
+  t.mock.method(globalThis,'fetch',async value=>{
+    const url=new URL(value);
+    if(url.pathname.endsWith('/seller/common/get'))return fixture('US');
+    if(url.pathname.endsWith('/product/get'))return Response.json({code:0,data:{product}});
+    if(url.pathname.endsWith('/get_schema_v2'))return Response.json({code:0,...schema});
+    return Response.json({code:0,data:{product_id:id,is_in_audit:false,sale_platform_statuses:[{code:0}]}},
+      {headers:{'x-tt-verify-id':'ordinary','x-ware-csrf-token':'required'}});
+  });
+  const result=await performProductAction({action:'title',productIds:[id],expected,title,previousTitle:product.product_name},origin+'/homepage',null,async()=>{});
+  assert.deepEqual(result.succeeded,[id]);
+  assert.deepEqual(result.unknown,[]);
+  assert.equal(result.status,'updated');
+  assert.equal(result.verification,'unconfirmed');
+});

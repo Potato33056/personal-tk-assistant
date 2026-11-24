@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {hasSourceReference,readSourceReference as source,sourceOnly} from './source-reference.mjs';
 import {buildOpportunityListRequest, convertSEAOpportunityData, opportunityColumns,
-  readOpportunityListPayload, resolveOpportunityType, opportunityCsv, opportunityCategorySelection, OPPORTUNITIES_PAGE_SIZE,
+  readOpportunityListPayload, resolveOpportunityType, opportunityCsv, opportunityCategorySelection, opportunityVerificationRequired, OPPORTUNITIES_PAGE_SIZE,
   OPPORTUNITY_PAGE_SIZE_OPTIONS} from '../src/opportunity-model.js';
+import {readOpportunities} from '../src/opportunity-adapter.js';
 
 const helpers = {
   defineInteropFlag() {}, interopDefault: value => ({default: value}),
@@ -179,11 +180,78 @@ test('识别字符串成功码和原版明确成功的空列表', () => {
 });
 
 test('人工验证、拒绝和列表异常分别提示，服务端原始文本不进入提示', () => {
-  for (const payload of [{code:'10000'}, {code:0,data:{code:10000}}, {base_resp:{code:10000}}]) {
+  for (const payload of [{code:'10000'}, {code:0,data:{code:10000}}, {base_resp:{code:' 10000 '}}]) {
     assert.throws(()=>readOpportunityListPayload(payload),/人工验证.*10000/);
   }
+  assert.throws(()=>readOpportunityListPayload({code:10000,data:{code:314159}}),/错误码 314159/);
   assert.throws(()=>readOpportunityListPayload({code:314159,message:'不应显示的文字'}),
     error=>error.message.includes('错误码 314159')&&!error.message.includes('不应显示的文字'));
   assert.throws(()=>readOpportunityListPayload({code:0,data:{items:[]}}),/data 为 object/);
   assert.throws(()=>readOpportunityListPayload({code:0}),/缺少 data/);
+});
+
+test('商机验证信号与原识别函数一致', sourceOnly, () => {
+  const text=source('modules/e7d15fa7a53b53e1121f.js');
+  const verificationSource=text.match(/function _0x2aa8bd[\s\S]*?(?=async function _0x305395)/)?.[0];
+  assert.ok(verificationSource);
+  const original=vm.runInNewContext(verificationSource+'\n_0x41448e',{_0x4a5dbf(){}},{timeout:1000});
+  for(const [payload,headers] of [
+    [{code:0,data:[]},new Headers({'x-tt-verify-id':'trace','x-ware-csrf-token':'required','bdturing-verify':''})],
+    [{code:0,data:{code:' 10000 '}},new Headers()],
+    [{code:10000,base_resp:{code:99}},new Headers()],
+    [null,new Headers({'x-vc-bdturing-parameters':'challenge'})]
+  ]) assert.equal(opportunityVerificationRequired(payload,headers),original(payload,headers).challengeRequired);
+});
+
+test('读取商机按真实挑战信号判断，允许成功响应的普通响应头', async t => {
+  const page='https://seller-th.tiktok.com/product/manage';
+  const seller='9012345678901234567';
+  const success={code:0,data:[],total_product_count:0};
+  let opportunityResponse=()=>Response.json(success,{headers:{
+    'x-tt-verify-id':'trace','x-ware-csrf-token':'required','bdturing-verify':''
+  }});
+  t.mock.method(globalThis,'fetch',async url=>new URL(url).pathname.endsWith('/seller/common/get')?
+    Response.json({code:0,data:{seller:{seller_id:seller,shop_region:'TH',seller_type:2}}}):opportunityResponse());
+  assert.equal((await readOpportunities({},page)).ok,true);
+  opportunityResponse=()=>Response.json({code:0,base_resp:{code:'10000'}},{status:403});
+  assert.match((await readOpportunities({},page)).error,/完成人工验证/);
+  opportunityResponse=()=>new Response('challenge',{status:403,headers:{'bdturing-verify':'challenge'}});
+  assert.match((await readOpportunities({},page)).error,/完成人工验证/);
+  opportunityResponse=()=>Response.json({code:403},{status:403,headers:{'x-tt-verify-id':'trace'}});
+  assert.match((await readOpportunities({},page)).error,/HTTP 403/);
+});
+
+test('商机及类目查询保留原地区参数范围，忽略其他店铺参数', async t => {
+  const page='https://seller.tiktokshopglobalselling.com/product/manage',origin=new URL(page).origin,seller='123';
+  const scoped={sellerId:seller,origin,query:{app_name:'other-app',device_platform:'other-platform',screen_width:'1920',browser_version:'A (B)',
+    timezone_name:'Asia/Bangkok',timezone_offset:'420',fp:'native-fingerprint',msToken:'fixture'}};
+  let identity={seller_id:seller,shop_region:'DE',seller_type:1};
+  let request;
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    const target=new URL(url);
+    if(target.pathname.endsWith('/seller/common/get'))return Response.json({code:0,data:{seller:identity}});
+    request={query:target.searchParams,headers:options.headers,method:options.method};
+    return Response.json({code:0,data:[]});
+  });
+  assert.equal((await readOpportunities({},page,scoped)).ok,true);
+  assert.equal(request.query.get('app_name'),'i18n_ecom_shop');
+  assert.equal(request.query.get('device_platform'),'web');
+  assert.equal(request.query.get('timezone_offset'),'420');
+  assert.equal(request.query.get('fp'),'native-fingerprint');
+  assert.equal(request.query.get('browser_version'),null);
+  assert.equal(request.query.get('msToken'),null);
+  assert.equal(request.headers['accept-language'],'zh-CN,zh;q=0.9');
+  identity={...identity,shop_region:'TH'};
+  assert.equal((await readOpportunities({categories:true},page,scoped)).ok,true);
+  assert.equal(request.method,'GET');
+  assert.equal(request.query.get('timezone_name'),'Asia/Bangkok');
+  assert.equal(request.query.get('browser_version'),null);
+  assert.equal(request.query.get('require_image'),'true');
+  assert.equal((await readOpportunities({},page,scoped)).ok,true);
+  assert.equal(request.query.get('browser_version'),'A (B)');
+  identity={...identity,shop_region:'US'};
+  assert.equal((await readOpportunities({},page,scoped)).ok,true);
+  assert.equal(request.query.get('timezone_offset'),null);
+  assert.equal((await readOpportunities({},page,{...scoped,sellerId:'another'})).ok,true);
+  assert.equal(request.query.get('fp'),null);
 });

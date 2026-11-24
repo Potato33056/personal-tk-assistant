@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TK极光 · 个人试用版",
-  "version": "0.2.24",
+  "version": "0.2.25",
   "description": "按 TK极光 v3.2.2 核对的自用初版：商品只读查询、指标列和本人 AI 服务接入。",
   "minimum_chrome_version": "120",
   "permissions": [
@@ -69,7 +69,8 @@
         "product-cache.js",
         "flash-sale-model.js",
         "flash-sale-task.js",
-        "opportunity-model.js"
+        "opportunity-model.js",
+        "currency-rates.js"
       ],
       "matches": [
         "https://*.tiktok.com/*",

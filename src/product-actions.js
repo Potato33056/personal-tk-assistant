@@ -8,7 +8,12 @@ export function parseSellerJson(text){
 
 const endpoints={deactivate:'/api/v1/product/products/deactivate',delete:'/api/v1/product/products/delete'};
 const operationLabels={deactivate:'下架商品',delete:'删除商品'};
-const verificationHeaders=['x-tt-verify-id','bdturing-verify','x-vc-bdturing-parameters'];
+const verificationHeaders=['bdturing-verify','x-vc-bdturing-parameters'];
+const readCode=value=>{
+  if(typeof value!=='number'&&(typeof value!=='string'||!value.trim()))return null;
+  const code=Number(value);
+  return Number.isSafeInteger(code)?code:null;
+};
 const verificationMessage='商家后台要求人工验证，请在平台完成验证并核验本次操作结果。';
 const readKeys=['locale','language','aid','app_name','device_platform','cookie_enabled','screen_width','screen_height',
   'browser_language','browser_platform','browser_name','browser_version','browser_online','timezone_name','fp'];
@@ -48,9 +53,10 @@ export async function performProductAction({action,productIds,expected,title,pre
       ...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(action==='title'?120000:25000)});
     let payload=null;
     try{payload=parseSellerJson(await response.text());}catch{/* Check HTTP and verification signals first. */}
-    const code=/^-?\d+$/.test(String(payload?.code))?Number(payload.code):null;
-    const challenge=code===10000||verificationHeaders.some(name=>response.headers.get(name))||response.headers.get('x-ware-csrf-token')==='required';
-    return {response,payload,code,challenge};
+    const code=readCode(payload?.code);
+    const codes=[code,readCode(payload?.data?.code),readCode(payload?.base_resp?.code)].filter(value=>value!==null);
+    const headerChallenge=verificationHeaders.some(name=>response.headers.get(name));
+    return {response,payload,code,codes,headerChallenge};
   }
   if(action==='title'){
     if(ids.length!==1)throw new Error('每次确认修改一个商品的标题。');
@@ -68,11 +74,15 @@ export async function performProductAction({action,productIds,expected,title,pre
     }catch{
       return {succeeded,failed,unknown:group,reason:`${operationLabels[action]}结果未确认，请在商家后台核验。`};
     }
-    const {response,payload,code,challenge}=result;
-    if(challenge)return {succeeded,failed,unknown:group,reason:verificationMessage};
+    const {response,payload,code,codes,headerChallenge}=result;
+    const confirmed=response.ok&&code===0&&codes.every(value=>value===0);
+    const challenge=headerChallenge||codes.includes(10000)&&codes.every(value=>value===0||value===10000);
+    if(!confirmed&&challenge)return {succeeded,failed,unknown:group,reason:verificationMessage};
     if(!response.ok||code===null)return {succeeded,failed,unknown:group,reason:`${operationLabels[action]}结果未确认（HTTP ${response.status}），请在商家后台核验。`};
-    if(code!==0){
-      for(const id of group)failed.push({id,reason:`TikTok Shop 错误码 ${code}`});
+    if(!confirmed){
+      const failureCode=codes.find(value=>value!==0&&value!==10000)??code;
+      const reason=typeof payload.message==='string'&&payload.message.trim()?payload.message:`TikTok Shop 错误码 ${failureCode}`;
+      for(const id of group)failed.push({id,reason});
       continue;
     }
     const denied=new Set(Array.isArray(payload.data?.failed_product_ids)?payload.data.failed_product_ids.map(String):[]);
@@ -89,34 +99,37 @@ async function editTitle({id,title,previousTitle,sellerId,request,verifyMerchant
   const detailQuery={product_id:id,seller_id:sellerId};
   const read=async(path,body,query)=>{
     const result=await request(path,body,query);
-    if(result.challenge)throw new Error('请在商家后台完成人工验证后重新读取商品。');
+    if(result.headerChallenge||result.codes.includes(10000))throw new Error('请在商家后台完成人工验证后重新读取商品。');
     if(!result.response.ok||result.code!==0)throw new Error('无法读取完整商品编辑数据。');
-    return result.payload.data;
+    return result.payload;
   };
-  const {product}=await read(detailPath,null,detailQuery)??{};
+  const {product}=(await read(detailPath,null,detailQuery)).data??{};
   if(product?.product_id!==id||product.product_name!==previousTitle)throw new Error('商品标题已变化，请重新读取商品后再修改。');
   const schema=await read('/api/v1/product/comp/get_schema_v2',{
     schema_context:{page:3,product_id:id,get_audit_version:false},components:[],scene_param:{product_type_add_list:['ProductType_Normal']}
   },{seller_id:sellerId});
-  const body=buildTitleEditRequest(product,schema,title);
+  const body=buildTitleEditRequest(product,schema.data?.schema_context?schema.data:schema,title);
   await verifyMerchant();
   const unconfirmed=reason=>({succeeded:[],failed:[],unknown:[id],reason});
   let result;
   try{result=await request('/api/v1/product/local/product/edit',body,{seller_id:sellerId});}
   catch{return unconfirmed('标题修改结果未确认，请在商家后台核验。');}
-  if(result.challenge)return unconfirmed(verificationMessage);
-  if(result.response.ok&&result.code!==null&&result.code!==0){
-    return {succeeded:[],failed:[{id,reason:`TikTok Shop 错误码 ${result.code}`}],unknown:[]};
-  }
   const data=result.payload?.data;
-  if(!result.response.ok||result.code!==0||data?.product_id!==id||typeof data.is_in_audit!=='boolean'||
-    !Array.isArray(data.sale_platform_statuses)||!data.sale_platform_statuses.length||!data.sale_platform_statuses.every(status=>String(status?.code)==='0')){
+  const accepted=result.response.ok&&result.code===0&&data?.product_id===id&&typeof data.is_in_audit==='boolean'&&
+    Array.isArray(data.sale_platform_statuses)&&data.sale_platform_statuses.length>0&&data.sale_platform_statuses.every(status=>readCode(status?.code)===0);
+  if(!accepted){
+    if(result.headerChallenge||result.codes.includes(10000))return unconfirmed(verificationMessage);
+    if(result.response.ok&&result.code!==null&&result.code!==0){
+      return {succeeded:[],failed:[{id,reason:`TikTok Shop 错误码 ${result.code}`}],unknown:[]};
+    }
     return unconfirmed('标题修改返回结果未确认，请检查商家后台。');
   }
+  const submitted={succeeded:[id],failed:[],unknown:[],status:data.is_in_audit?'pending_review':'updated'};
+  const verifyLater=reason=>({...submitted,verification:'unconfirmed',reason});
   try{
     await verifyMerchant();
-    const refreshed=await read(data.is_in_audit?'/api/v1/product/audit/product/get':detailPath,null,detailQuery);
-    if(refreshed?.product?.product_id!==id||refreshed.product.product_name!==title)return unconfirmed('已提交修改，待商家后台显示新标题。');
-  }catch{return unconfirmed('已提交修改，读回核验未完成。');}
-  return {succeeded:[id],failed:[],unknown:[],status:data.is_in_audit?'pending_review':'updated'};
+    const refreshed=(await read(data.is_in_audit?'/api/v1/product/audit/product/get':detailPath,null,detailQuery)).data;
+    if(refreshed?.product?.product_id!==id||refreshed.product.product_name!==title)return verifyLater('待商家后台显示新标题，请稍后刷新核验。');
+  }catch{return verifyLater('读回核验未完成，请稍后在商家后台查看。');}
+  return submitted;
 }

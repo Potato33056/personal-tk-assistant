@@ -1,6 +1,10 @@
 import {merchantApiOrigin,readMerchantIdentity} from './product-adapter.js';
-import {buildOpportunityListRequest,OPPORTUNITY_LIST_PATH} from './opportunity-model.js';
+import {buildOpportunityListRequest,OPPORTUNITY_LIST_PATH,opportunityVerificationRequired} from './opportunity-model.js';
 import {opportunityTypesForRegion} from './opportunity-types.js';
+
+const browserKeys=['cookie_enabled','screen_width','screen_height','browser_language','browser_platform',
+  'browser_name','browser_version','browser_online','timezone_name'];
+const southeastAsia=['MY','VN','PH','SG','TH'];
 
 export async function readOpportunities(options, pageUrl, pageContext) {
   const fail = text => Object.assign(new Error(text), {opportunityReadMessage:text});
@@ -35,11 +39,12 @@ export async function readOpportunities(options, pageUrl, pageContext) {
     // Original API's non-dynamic query defaults; no copied signatures or tokens.
     const query=pageContext?.sellerId===sellerId&&[page.origin,origin].includes(pageContext.origin)?pageContext.query:null;
     const params=new URLSearchParams({locale:'zh-CN',language:'zh-CN',oec_seller_id:sellerId,aid:'6556',app_name:'i18n_ecom_shop',device_platform:'web'});
-    for(const key of ['locale','language','aid','app_name','device_platform','cookie_enabled','screen_width','screen_height','browser_language','browser_platform','browser_name','browser_version','browser_online','timezone_name','timezone_offset']){
-      if((key!=='timezone_offset'||region!=='US'||local)&&typeof query?.[key]==='string'&&query[key])params.set(key,query[key]);
+    const queryKeys=['locale','language','aid','fp'];
+    if(region!=='US'||local)queryKeys.push('timezone_offset');
+    if(local||region==='US'||southeastAsia.includes(region))queryKeys.push(...browserKeys);
+    for(const key of queryKeys){
+      if(typeof query?.[key]==='string'&&query[key])params.set(key,query[key]);
     }
-    const fp=query?.fp;
-    if(typeof fp==='string'&&/^[A-Za-z0-9_.-]{1,300}$/.test(fp))params.set('fp',fp);
     if(categories){
       const categoryKeys=['aid','oec_seller_id','fp','locale','language','app_name','timezone_name'];
       for(const key of [...params.keys()])if(!categoryKeys.includes(key))params.delete(key);
@@ -47,17 +52,19 @@ export async function readOpportunities(options, pageUrl, pageContext) {
       params.set('need_deactive_categories','false');
     }
     url.search=params;
-    const headers={accept:'application/json, text/plain, */*','content-type':'application/json','agw-js-conv':'str'};
+    const headers={accept:'application/json, text/plain, */*','accept-language':'zh-CN,zh;q=0.9',
+      'content-type':'application/json',priority:'u=1, i','agw-js-conv':'str'};
     if(region&&/^[a-zA-Z-]{2,12}$/.test(region))headers['x-tt-oec-region']=region;
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
     let payload;
     try{
       const response=await fetch(url.href,{method:categories?'GET':'POST',headers,credentials:'include',redirect:'error',
         ...(categories?{}:{body:JSON.stringify(body)}),signal:controller.signal});
-      const verificationRequired=['x-tt-verify-id','bdturing-verify','x-vc-bdturing-parameters'].some(name=>response.headers.get(name));
-      if(verificationRequired||response.headers.get('x-ware-csrf-token')==='required')throw fail('请先在商家后台完成人工验证，再重试读取商机。');
+      let parseError=false;
+      try{payload=parseKeepingIntegers(await response.text());}catch{parseError=true;}
+      if(opportunityVerificationRequired(payload,response.headers))throw fail('请先在商家后台完成人工验证，再重试读取商机。');
       if(!response.ok)throw fail('商机读取失败（HTTP '+response.status+'）。请检查店铺登录和查看权限后重试。');
-      try{payload=parseKeepingIntegers(await response.text());}catch{throw fail('商机响应不是有效数据，请检查商家页面是否跳到了登录或验证页。');}
+      if(parseError)throw fail('商机响应不是有效数据，请检查商家页面是否跳到了登录或验证页。');
     }finally{clearTimeout(timer);}
     const current=await readMerchantIdentity(page,parseKeepingIntegers);
     if(current.sellerId!==sellerId||current.region!==region||current.local!==local)throw fail('店铺或地区正在切换，本次旧商机结果已丢弃。');

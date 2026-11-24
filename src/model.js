@@ -20,17 +20,19 @@ export function filterProducts(products,filters={},now=Date.now()){
     if(keyword&&!String(p.title||'').toLocaleLowerCase().includes(keyword)&&String(p.id)!==String(filters.keyword||'').trim())return false;
     const categories=filters.categoryIds||[filters.categoryId].filter(Boolean);
     if(categories.length&&!categories.map(String).includes(String(p.categoryId)))return false;
-    for(const [filter,key] of [['days','create_time'],['updateDays','update_time']]){
-      if(Number(filters[filter])){const time=Number(p[key]);if(!time||Math.ceil(Math.abs(now-time*1000)/86400000)<Number(filters[filter]))return false;}
-    }
+    const age=value=>Math.ceil(Math.abs(now-value*1000)/86400000);
+    if(Number(filters.days)&&age(p.create_time)<Number(filters.days))return false;
+    if(Number(filters.updateDays)&&(!p.update_time||age(p.update_time)<Number(filters.updateDays)))return false;
     for(const condition of filters.exposure||[]){
-      if(condition.value==null||String(condition.value).trim()==='')continue;
+      const threshold=metricNumber(condition.value);
+      if(threshold===null)continue;
       const key=exposureMapping[condition.key];if(!key)return false;
-      let value=metricNumber(p.gmvInfos?.stats?.[key]);const threshold=Number(condition.value);
-      if(value===null||!Number.isFinite(threshold))return false;
+      let value=metricNumber(p.gmvInfos?.stats?.[key]);
+      if(value===null)return false;
       if(rateFields.has(condition.key))value=Number((100*value).toFixed(2));
-      if(!['lt','gt','eq'].includes(condition.operator))return false;
-      if(condition.operator==='lt'&&!(value<threshold)||condition.operator==='gt'&&!(value>threshold)||condition.operator==='eq'&&value!==threshold)return false;
+      const operator=typeof condition.operator==='string'&&condition.operator?condition.operator:'lt';
+      if(!['lt','gt','eq'].includes(operator))return false;
+      if(operator==='lt'&&!(value<threshold)||operator==='gt'&&!(value>threshold)||operator==='eq'&&value!==threshold)return false;
     }
     return true;
   });

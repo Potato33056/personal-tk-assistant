@@ -1,6 +1,28 @@
 export const FLASH_PAGE_SIZE=1000;
 export const FLASH_GROUP_SIZE=70;
 export const FLASH_MAX_GROUP_SIZE=2000;
+export const DISCOUNT_GROUP_SIZE=1000;
+
+export function filterFlashSaleProducts(products,{productIds='',keyword='',excluded=new Set(),promotionTypes=[],showExcluded=false,sort=''}={}){
+  const ids=new Set(String(productIds).split(',').map(value=>value.trim()).filter(Boolean));
+  const term=String(keyword).trim();
+  const lowered=term.toLocaleLowerCase();
+  const types=new Set(promotionTypes);
+  const price=product=>Number.parseFloat(product.priceRange?.lowest_price_value);
+  const rows=products.filter(product=>{
+    const skus=product.skus??[];
+    if(ids.size&&!ids.has(product.id)&&!skus.some(sku=>ids.has(String(sku.sku_id).trim())))return false;
+    if(term&&!String(product.name??'').toLocaleLowerCase().includes(lowered)&&!skus.some(sku=>String(sku.sku_name??'').trim()===term))return false;
+    return (excluded.has(product.id)||product.activityTypes?.some(type=>types.has(type))===true)===showExcluded;
+  });
+  if(sort)rows.sort((left,right)=>{
+    const a=price(left),b=price(right);
+    if(!Number.isFinite(a))return Number.isFinite(b)?1:0;
+    if(!Number.isFinite(b))return -1;
+    return sort==='asc'?a-b:b-a;
+  });
+  return rows;
+}
 
 export function previewFlashPrices(product,config,region){
   if(!Array.isArray(product.skus))return [];
@@ -45,6 +67,41 @@ export function buildFlashSaleProducts(products,config,region){
   });
 }
 
+export function buildDiscountProducts(products,config){
+  const rate=value=>{
+    const number=Number(value);
+    if(!Number.isFinite(number)||number<1||number>89)throw new Error('商品折扣须为 1–89% OFF。');
+    return String(number);
+  };
+  const limit=value=>{
+    const number=Number(value??0);
+    if(!Number.isInteger(number)||number<0||number>999)throw new Error('商品折扣限购量须为 0–999 的整数。');
+    return number;
+  };
+  const userLimit=limit(config.limitUser),totalLimit=limit(config.limitTotal);
+  const lowestDiscount=rate(config.lowestSkuDiscount),otherDiscount=rate(config.otherSkuDiscount);
+  return products.map(product=>{
+    if(!product.skus?.length)throw new Error(`商品 ${product.id} 缺少 SKU，请刷新商品后重试。`);
+    const prices=product.skus.map(sku=>{
+      const price=Number(sku.sale_price_range?.lowest_price_value);
+      if(!Number.isFinite(price)||price<=0)throw new Error(`商品 ${product.id} 的 SKU ${sku.sku_id} 价格无效。`);
+      return price;
+    });
+    const lowest=prices.reduce((index,price,current)=>price<prices[index]?current:index,0);
+    return {product_id:product.id,discount_percentage:'0',
+      ...(userLimit?{user_purchase_limit:{limit_dimension:4,purchase_max_quantity:userLimit}}:{}),
+      skus:product.skus.map((sku,index)=>{
+        const override=config.skuOverrides?.[product.id]?.[sku.sku_id];
+        if(override?.price&&override.price.mode!=='discount')throw new Error('商品折扣的 SKU 仅支持折扣设置。');
+        const discount=override?.price?rate(override.price.value):index===lowest?lowestDiscount:otherDiscount;
+        const quantity=override?.limitTotal==null?totalLimit:limit(override.limitTotal);
+        return {sku_id:String(sku.sku_id),product_id:product.id,discount_percentage:discount,
+          ...(quantity?{total_purchase_limit:{limit_dimension:100,purchase_max_quantity:quantity}}:{}),
+          ...(userLimit?{user_purchase_limit:{limit_dimension:-1,purchase_max_quantity:-1}}:{})};
+      })};
+  });
+}
+
 function storeClock(zone){
   if(!zone)throw new Error('未获取到店铺时区，请刷新商家后台后重新读取。');
   try{
@@ -57,8 +114,8 @@ function wallTime(clock,seconds){
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`;
 }
 function parseStoreTime(clock,value,now){
-  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value??''))throw new Error('活动时间无效，请重新选择起止时间。');
-  const text=`${value}:00`,naive=Date.parse(`${text}Z`)/1000;
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value??''))throw new Error('活动时间无效，请重新选择起止时间。');
+  const text=value.length===16?`${value}:00`:value,naive=Date.parse(`${text}Z`)/1000;
   if(!Number.isFinite(naive))throw new Error('活动时间无效，请重新选择起止时间。');
   const offset=seconds=>Date.parse(`${wallTime(clock,seconds)}Z`)/1000-seconds;
   for(const probe of [now,naive-86400,naive+86400]){
@@ -66,6 +123,20 @@ function parseStoreTime(clock,value,now){
     if(wallTime(clock,candidate)===text)return candidate;
   }
   throw new Error('活动时间在店铺时区中无效，请重新选择起止时间。');
+}
+
+export function validateDiscountPeriod(start,end,now=Math.floor(Date.now()/1000)){
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<=now)throw new Error('商品折扣开始时间已过，请重新选择未来时间。');
+  if(end-start<=600||end-start>=7776000)throw new Error('促销期必须长于 10 分钟，少于 90 天。');
+}
+
+export function discountSchedule(config,zone,now=Math.floor(Date.now()/1000)){
+  const clock=storeClock(zone);
+  const requested=parseStoreTime(clock,config.start,now);
+  const start=requested<=now?now+60:requested,end=parseStoreTime(clock,config.end,now);
+  validateDiscountPeriod(start,end,now);
+  const label=seconds=>wallTime(clock,seconds).replace('T',' ');
+  return [{start,end,label:label(start),endLabel:label(end)}];
 }
 
 export function flashSaleSchedule(config,zone,now=Math.floor(Date.now()/1000)){

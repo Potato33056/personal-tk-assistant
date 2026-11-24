@@ -128,6 +128,8 @@ test('ambiguous create responses remain unknown, verification/permission stop ex
     [()=>new Response('not JSON'),'unknown',true],
     [()=>{throw new Error('network lost');},'unknown',true],
     [()=>Response.json({code:10000}),'failed',true],
+    [()=>Response.json({code:0,base_resp:{code:10000}}),'failed',true],
+    [()=>Response.json({code:0,data:{promotion_id:'123'}},{headers:{'x-tt-verify-id':'fixture','x-ware-csrf-token':'required','bdturing-verify':'retained'}}),'created',undefined],
     [()=>Response.json({code:17003134,message:'无创建新活动的权限'}),'failed',true]
   ]){
     const mock=t.mock.method(globalThis,'fetch',async url=>new URL(url).pathname==='/api/v3/seller/common/get'?identity():response());
