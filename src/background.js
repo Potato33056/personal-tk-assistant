@@ -2,7 +2,7 @@ import {readProducts,readSellerPageQuery,readMerchantIdentity,merchantApiOrigin}
 import {readOpportunities} from './opportunity-adapter.js';
 import {parseOpportunityCategories,readOpportunityListPayload} from './opportunity-model.js';
 import {performProductAction,parseSellerJson} from './product-actions.js';
-import {createFlashSaleBatch,readFlashSalePage,verifyFlashSaleSeller} from './flash-sale-adapter.js';
+import {createFlashSaleBatch,fetchFlashSaleProductsInPage,readFlashSalePage,verifyFlashSaleSeller} from './flash-sale-adapter.js';
 import './page-policy.js';
 const epochs=new Map();
 const pendingMetrics=new Map();
@@ -89,7 +89,11 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         pageContext=result?.result;
       }catch{/* Page parameters are optional. */}
       if(message.type==='READ_FLASH_SALE_PRODUCTS'){
-        const data=await readFlashSalePage({page:message.page,expected:message.expected},before.url,pageContext,assertPage);
+        const readInPage=async(...args)=>{
+          const [result]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:fetchFlashSaleProductsInPage,args});
+          return result?.result;
+        };
+        const data=await readFlashSalePage({page:message.page,expected:message.expected},before.url,pageContext,assertPage,readInPage);
         if(!data.context)return data;
         const key=flashWriteKey(data.context);
         return {...data,pending:(await chrome.storage.local.get(key))[key]??null};

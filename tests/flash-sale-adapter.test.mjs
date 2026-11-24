@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readFlashSalePage,createFlashSaleBatch} from '../src/flash-sale-adapter.js';
+import {readFlashSalePage,fetchFlashSaleProductsInPage,createFlashSaleBatch} from '../src/flash-sale-adapter.js';
 
 const sellerId='9007199254740993123',productId='9007199254740993124',skuId='9007199254740993125';
 const pageUrl='https://seller-de.tiktok.com/homepage';
@@ -9,6 +9,12 @@ const context={sellerId,origin:expected.origin,query:{timezone_name:expected.tim
 const request=()=>({name:'模拟秒杀',start:Math.floor(Date.now()/1000)+600,end:Math.floor(Date.now()/1000)+4200,
   products:[{product_id:productId,skus:[{product_id:productId,sku_id:skuId,flash_sale_price:'35.00'}]}],expected});
 const identity=(region='DE',local=true)=>Response.json({code:0,data:{global_seller:{global_seller_id:'17'},seller:{seller_id:sellerId,shop_region:region,seller_type:local?2:1}}});
+const read=(input,url,context)=>readFlashSalePage(input,url,context,async()=>{},async(...args)=>{
+  const previous=globalThis.location;
+  globalThis.location={href:url};
+  try{return await fetchFlashSaleProductsInPage(...args);}
+  finally{if(previous===undefined)delete globalThis.location;else globalThis.location=previous;}
+});
 
 test('flash reads use original merchant routing without an author-menu country precondition',async t=>{
   for(const [region,local,origin] of [
@@ -24,10 +30,12 @@ test('flash reads use original merchant routing without an author-menu country p
       calls.push({url:new URL(url),options});
       return Response.json({code:0,data:{total_count:0,products:[]}});
     });
-    const result=await readFlashSalePage({page:1},pageUrl,null,async()=>{});
+    const result=await read({page:1},pageUrl,null);
     assert.equal(result.availability,'available',`${region}/${local}`);
     assert.equal(calls.length,1);
-    assert.equal(calls[0].url.origin,origin);assert.equal(calls[0].options.headers['x-tt-oec-region'],region);
+    assert.equal(calls[0].url.origin,origin);
+    assert.deepEqual(calls[0].options.headers,{'content-type':'application/json'});
+    assert.equal(calls[0].options.credentials,'include');
     mock.mock.restore();
   }
 });
@@ -38,7 +46,7 @@ test('unknown merchant region remains rejected before any promotion request',asy
     if(new URL(url).pathname==='/api/v3/seller/common/get')return identity('ZZ');
     calls++;throw new Error('Unexpected request');
   });
-  await assert.rejects(readFlashSalePage({page:1},pageUrl,null,async()=>{}),/不在原版商品接口支持范围/);
+  await assert.rejects(read({page:1},pageUrl,null),/不在原版商品接口支持范围/);
   assert.equal(calls,0);
 });
 
@@ -55,26 +63,38 @@ test('Thai local and cross-border identities can read and create with exact SKU,
         Response.json({code:0,data:{total_count:1,products:[{product_id:productId,skus:[{sku_id:skuId}]}]}}):
         new Response('{"code":0,"data":{"promotion_id":9007199254740993999}}');
     });
-    const data=await readFlashSalePage({page:1},shopPage,pageContext,async()=>{});
+    const data=await read({page:1},shopPage,pageContext);
     assert.deepEqual(data.context,{sellerId,region:'TH',origin,timeZone:'Asia/Bangkok'});
     const input={...request(),expected:data.context};
     input.products[0].skus[0].total_purchase_limit={limit_dimension:100,purchase_max_quantity:1};
     const result=await createFlashSaleBatch(input,shopPage,pageContext,async()=>{},async()=>{});
     assert.deepEqual(result,{status:'created',id:'9007199254740993999'});
     assert.equal(calls.length,2);
-    assert.ok(calls.every(call=>call.url.origin===origin&&call.options.headers['x-tt-oec-region']==='TH'&&
+    assert.ok(calls.every(call=>call.url.origin===origin&&
       call.url.searchParams.get('oec_seller_id')===sellerId&&call.url.searchParams.get('timezone_name')==='Asia/Bangkok'));
+    assert.equal(calls[1].options.headers['x-tt-oec-region'],'TH');
     assert.deepEqual(JSON.parse(calls[1].options.body).flash_sale_products,input.products);
     mock.mock.restore();
   }
 });
 
-test('Thai platform read permission errors and verification remain visible',async t=>{
-  for(const payload of [{code:17003134,message:'permission denied'},{code:10000}]){
+test('Thai reads distinguish the original challenge signals from normal headers, HTTP errors and denial',async t=>{
+  const unrelatedHeaders={'x-tt-verify-id':'unrelated','x-ware-csrf-token':'required','bdturing-verify':''};
+  for(const [payload,init,error] of [
+    [{code:0,data:{total_count:'0',products:null}},{headers:unrelatedHeaders},null],
+    [{code:1},{status:403,headers:unrelatedHeaders},/HTTP 403/],
+    [{code:0,data:{code:17003134}},{headers:unrelatedHeaders},/17003134/],
+    [{code:17003134,data:{code:10000}},undefined,/17003134/],
+    [{code:10000},undefined,/完成人工验证/],
+    [{code:0,data:{code:'10000'}},undefined,/完成人工验证/],
+    [{code:0,base_resp:{code:'10000'}},undefined,/完成人工验证/],
+    [{code:1},{headers:{'x-vc-bdturing-parameters':'challenge'}},/完成人工验证/]
+  ]){
     const mock=t.mock.method(globalThis,'fetch',async url=>new URL(url).pathname==='/api/v3/seller/common/get'?
-      identity('TH'):Response.json(payload));
-    await assert.rejects(readFlashSalePage({page:1},'https://seller-th.tiktok.com/homepage',null,async()=>{}),
-      payload.code===10000?/完成人工验证/:/17003134/);
+      identity('TH'):Response.json(payload,init));
+    const promise=read({page:1},'https://seller-th.tiktok.com/homepage',null);
+    if(error)await assert.rejects(promise,error);
+    else assert.deepEqual((await promise).products,[]);
     mock.mock.restore();
   }
 });

@@ -1,5 +1,12 @@
 # 商品管理对接
 
+## 0.2.23 秒杀候选读取与人工验证（2026-11-24）
+
+- TK 极光 v3.2.2 的 `project/components/api__chance__6jBIZ.js:292–315` 将基础模式交给 `fetchPromotionProductsInContent`。 `productDataContentClient__chance__03hcE.js:101–134,242–245,880–919` 再通过商家页 MAIN world 发起查询。个人版候选查询改用同一路径，沿用已确认的店铺、地区、分页及查询参数。
+- 原版 `productDataContentClient__chance__03hcE.js:432–448` 和 `tiktokApi__background__cp2NQ.js:390–431` 在非空挑战头或相应业务码时判断人工验证。个人版读取移除对 `x-tt-verify-id`、CSRF 标记和空挑战头的判定，独立报告 HTTP 和业务错误。平台真实挑战继续提示在商家后台完成人工验证。
+- 模拟验证通过 130 项单测和两套浏览器检查。泰国本地与跨境均从商家页面读取，成功响应带普通响应头仍显示商品；本地模拟收到嵌套 10000 时提示人工验证，信号清除后重试成功。未发送真实商家 API 请求。
+- 真实店铺：用户反馈原生页面正常，0.2.22 个人版仍提示人工验证。当前未取得该店铺的响应内容，0.2.23 的实际读取待验收。
+
 ## 0.2.22 已实现功能前置条件复查（2026-11-24）
 
 对 19 个源 JS 文件及使用中的原控件字段完成限制排查。仅修正有明确源码／已接通协议依据的差异；详细逐项证据在 Trellis 的 business-restriction-audit 任务 research.md。

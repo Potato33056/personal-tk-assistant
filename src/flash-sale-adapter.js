@@ -18,7 +18,7 @@ function fetchPromotion(path,origin,region,query,body){
     headers:{accept:'application/json, text/plain, */*','content-type':'application/json','agw-js-conv':'str','x-tt-oec-region':region},
     body:JSON.stringify(body)});
 }
-async function readPromotionResponse(response){
+async function readCreateResponse(response){
   let payload;
   try{payload=parseSellerJson(await response.text());}catch{/* Inspect verification headers on non-JSON responses as well. */}
   const requiresVerification=String(payload?.code)==='10000'||['x-tt-verify-id','bdturing-verify','x-vc-bdturing-parameters'].some(name=>response.headers.has(name))||
@@ -26,14 +26,32 @@ async function readPromotionResponse(response){
   return {payload,requiresVerification};
 }
 
-export async function readFlashSalePage({page,expected},pageUrl,pageContext,assertPage){
+// Runs in the current merchant tab's MAIN world, like Aurora's basic read.
+export async function fetchFlashSaleProductsInPage(pageUrl,origin,query,body){
+  if(location.href!==pageUrl)return null;
+  const url=new URL('/api/v2/promotion/search_products',origin);
+  url.search=query;
+  const response=await fetch(url.href,{method:'POST',mode:'cors',credentials:'include',redirect:'error',
+    signal:AbortSignal.timeout(25000),headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  const text=await response.text();
+  if(location.href!==pageUrl)return null;
+  return {ok:response.ok,status:response.status,text,
+    challenge:!!(response.headers.get('bdturing-verify')||response.headers.get('x-vc-bdturing-parameters'))};
+}
+
+function readCode(value){
+  if(typeof value!=='number'&&(typeof value!=='string'||!value.trim()))return null;
+  const code=Number(value);
+  return Number.isSafeInteger(code)?code:null;
+}
+
+export async function readFlashSalePage({page,expected},pageUrl,pageContext,assertPage,readInPage){
   if(!Number.isSafeInteger(page)||page<1||(page>1&&!expected))throw new Error('秒杀商品页码无效。');
   const merchant=await readMerchantIdentity(pageUrl,parseSellerJson);
   const {sellerId,region}=merchant;
   const source=new URL(pageUrl);
   const explicitSeller=source.searchParams.get('oec_seller_id');
   if(explicitSeller&&explicitSeller!==sellerId)throw changed();
-  // Aurora's author-config flag controls menu visibility, not merchant API access.
   await assertPage();
   const origin=merchantApiOrigin(merchant);
   if(expected&&(expected.sellerId!==sellerId||expected.region!==region||expected.origin!==origin))throw changed();
@@ -44,13 +62,24 @@ export async function readFlashSalePage({page,expected},pageUrl,pageContext,asse
     search_options:{with_abnormal_check:{seller_promotion_template:3,
       period:{start_time:String(now),end_time:String(now+172800)},need_warning_info:true}},
     promotion_type_detail:9,search_scenario:1};
-  const response=await fetchPromotion('/api/v2/promotion/search_products',origin,region,query,body);
-  const {payload,requiresVerification}=await readPromotionResponse(response);
-  if(requiresVerification)throw new Error('请在商家后台完成人工验证，再重新读取秒杀商品。');
+  let response;
+  try{response=await readInPage(pageUrl,origin,query.toString(),body);}
+  catch{/* Check for navigation before reporting a transport error. */}
+  await assertPage();
+  if(response===null)throw changed();
+  if(!response)throw new Error('商家页面未能完成秒杀商品请求，请在当前店铺重试读取。');
+  let payload;
+  try{payload=parseSellerJson(response.text);}catch{/* A challenge may return a non-JSON body. */}
+  const codes=[payload?.code,payload?.data?.code,payload?.base_resp?.code].map(readCode);
+  const hasChallengeCode=codes.includes(10000)&&codes.every(code=>code===null||code===0||code===10000);
+  if(response.challenge||hasChallengeCode)throw new Error('请在商家后台完成人工验证，再重新读取秒杀商品。');
   if(!response.ok)throw new Error(`读取秒杀商品失败（HTTP ${response.status}）。`);
-  if(!payload||!Object.hasOwn(payload,'code'))throw new Error('秒杀商品响应格式异常。');
-  if(String(payload.code)!=='0')throw new Error(`读取秒杀商品失败（平台错误码 ${String(payload.code)}）。`);
-  const {products,total_count:total,product_abnormal_info:abnormal}=payload.data??{};
+  if(codes[0]===null)throw new Error('秒杀商品响应格式异常。');
+  const businessCode=codes.find(code=>code!==null&&code!==0&&code!==10000);
+  if(businessCode!==undefined)throw new Error(`读取秒杀商品失败（平台错误码 ${businessCode}）。`);
+  const {products:rawProducts,total_count:rawTotal,product_abnormal_info:abnormal}=payload.data??{};
+  const total=readCode(rawTotal);
+  const products=total===0&&rawProducts==null?[]:rawProducts;
   if(!Number.isSafeInteger(total)||total<0||!Array.isArray(products)||products.length!==Math.min(FLASH_PAGE_SIZE,Math.max(0,total-body.page_index)))
     throw new Error('秒杀商品响应不完整，商品数量与平台总数不符。');
   const ids=new Set();
@@ -98,7 +127,7 @@ export async function createFlashSaleBatch({name,start,end,products,expected},pa
   const unknown=(message='创建结果待确认。请先到商家后台核对活动记录。')=>({status:'unknown',message,stop:true});
   try{
     const response=await fetchPromotion('/api/v1/promotion/flash_sale/create',origin,region,query,body);
-    const {payload,requiresVerification}=await readPromotionResponse(response);
+    const {payload,requiresVerification}=await readCreateResponse(response);
     if(requiresVerification){
       const message='商家后台要求人工验证。请在平台完成验证并核对活动记录。';
       return response.ok&&String(payload?.code)==='10000'?{status:'failed',message,stop:true}:unknown(message);
