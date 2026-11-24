@@ -35,10 +35,17 @@ export async function readProductMetrics(token){
   if(!response?.ok)throw Object.assign(new Error(response?.error||'曝光数据读取失败。'),{scopeChanged:response?.scopeChanged===true});
   return response.data;
 }
-export async function readFlashSaleProducts(page,expected,contextEpoch,categoryId){
-  const response=await chrome.runtime.sendMessage({type:'READ_FLASH_SALE_PRODUCTS',page,expected,contextEpoch,categoryId});
+export async function readFlashSaleProducts(page,expected,contextEpoch,categoryId,options={}){
+  const response=await chrome.runtime.sendMessage({type:'READ_FLASH_SALE_PRODUCTS',page,expected,contextEpoch,categoryId,...options});
   if(!response?.ok)throw Object.assign(new Error(response?.error||'秒杀商品读取失败。'),{scopeChanged:response?.scopeChanged===true});
   return response.data;
+}
+export async function saveFlashSnapshot(context,products,total,startedAt,contextEpoch){
+  await chrome.runtime.sendMessage({type:'SAVE_FLASH_SNAPSHOT',contextEpoch,context,products,total,startedAt});
+}
+export async function clearFlashSnapshots(){
+  const response=await chrome.runtime.sendMessage({type:'CLEAR_FLASH_SNAPSHOTS'});
+  if(!response?.ok)throw new Error('清除秒杀与商品折扣缓存失败。');
 }
 const flashExclusionPrefix=({sellerId,region})=>`flash-excluded:${region}:${sellerId}:`;
 export async function readFlashExclusions(context){

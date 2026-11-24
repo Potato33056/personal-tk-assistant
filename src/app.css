@@ -389,6 +389,9 @@ tbody tr:last-child td { border-bottom: 0 }
 .flash-candidate-tabs { margin-bottom: 8px }
 .flash-candidate-tabs button[aria-pressed=true] { background: var(--accent-wash); color: var(--accent); border-color: var(--accent) }
 .flash-table td { vertical-align: middle; padding-block: 8px }
+.flash-candidate-row { height: 72px }
+.flash-table .flash-virtual-spacer td { padding: 0; border: 0 }
+.flash-table-wrap { overflow-anchor: none }
 .flash-table :is(th, td):first-child { text-align: center }
 .flash-table input[type=checkbox] { vertical-align: middle }
 .flash-table .product-info { align-items: center }

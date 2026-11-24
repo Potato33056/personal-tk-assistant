@@ -34,6 +34,7 @@ async function access(key,update){
 const scopeKey=({sellerId,region,origin})=>[origin,region,sellerId];
 const productKey=context=>['products',...scopeKey(context)];
 const metricsKey=(context,range)=>['metrics',...scopeKey(context),...range];
+const promotionKey=context=>['promotion',...scopeKey(context)];
 
 export async function prepareProductCache(data,force){
   const fingerprint=JSON.stringify([data.total,data.pageSize,data.products.map(({id,update_time})=>[id,update_time])]);
@@ -59,6 +60,15 @@ export function discardProductCache(context,generation){
 }
 export function getMetricCache(context,range){return access(metricsKey(context,range));}
 export function saveMetricCache(context,range,stats){return access(metricsKey(context,range),()=>stats);}
+export async function getPromotionSnapshot(context){return (await access(promotionKey(context)))?.snapshot;}
+export function savePromotionSnapshot(context,snapshot){
+  return access(promotionKey(context),current=>
+    Math.max(current?.invalidatedAt??0,current?.snapshot?.startedAt??0)>=snapshot.startedAt?
+      undefined:{snapshot});
+}
+export function invalidatePromotionSnapshot(context){
+  return access(promotionKey(context),()=>({invalidatedAt:Date.now()}));
+}
 
 export async function clearProductSnapshots(kinds){
   const db=await database();

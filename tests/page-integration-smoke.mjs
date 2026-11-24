@@ -674,6 +674,14 @@ try {
       await flash.getByRole('button',{name:'重新加载',exact:true}).click();
       await flash.getByRole('alert').getByText(/HTTP 503/).waitFor();
       await flash.getByText('部分加载商品 0',{exact:true}).waitFor();
+      const virtualTable=flash.locator('.flash-table-wrap');
+      assert.equal(await virtualTable.locator('.flash-candidate-row').count(),24);
+      await virtualTable.evaluate(table=>{table.scrollTop=table.scrollHeight;});
+      await flash.getByText('部分加载商品 999',{exact:true}).waitFor();
+      assert.equal(await virtualTable.locator('.flash-candidate-row').count(),24);
+      await virtualTable.evaluate(table=>{table.scrollTop=0;});
+      await flash.getByText('部分加载商品 0',{exact:true}).waitFor();
+      report.tests.flashVirtualRows={total:1000,mounted:24,firstAndLastReachable:true};
       await flash.getByLabel('勾选商品 9007199254740993200',{exact:true}).check();
       await flash.locator('[name="mode"]').selectOption('price_cut');
       await flash.locator('[name="lowestSkuReduction"]').fill('0.25');
@@ -761,13 +769,16 @@ try {
         await context.route(shopOrigin+'/homepage',route=>route.fulfill({contentType:'text/html',body:'<main>Isolated Thai merchant fixture</main>'}));
         await context.route(shopOrigin+'/api/timezone-fixture?*',route=>route.fulfill({json:{code:0}}));
         await context.route(thumbnail,route=>route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAHSMuAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==','base64')}));
-        let thaiReadVerification=local,readCategory;
-        await context.route(apiOrigin+flashReadPath+'?*',route=>{
+        let thaiReadVerification=local,readCategory,heldCountProbe;
+        const thaiPageSizes=[];
+        await context.route(apiOrigin+flashReadPath+'?*',async route=>{
           const headers={'access-control-allow-origin':shopOrigin,'access-control-allow-credentials':'true',
             'access-control-allow-methods':'POST','access-control-allow-headers':'content-type'};
           if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
           assertPageFlashRequest(route.request(),thaiSellerId);
-          readCategory=route.request().postDataJSON().category_id;
+          const {category_id:categoryId,page_size:pageSize}=route.request().postDataJSON();
+          readCategory=categoryId;thaiPageSizes.push(pageSize);
+          if(pageSize===1&&heldCountProbe)await heldCountProbe;
           Object.assign(headers,{'x-tt-verify-id':'fixture-only','x-ware-csrf-token':'required','bdturing-verify':'',
             'access-control-expose-headers':'x-tt-verify-id,x-ware-csrf-token,bdturing-verify'});
           if(thaiReadVerification)return route.fulfill({headers,json:{code:0,data:{code:10000}}});
@@ -808,6 +819,20 @@ try {
         await thai.getByText(title,{exact:true}).waitFor();
         await thai.getByText('店铺时区 Asia/Bangkok',{exact:true}).waitFor();
         if(local){
+          let release;
+          heldCountProbe=new Promise(resolve=>{release=resolve;});
+          const beforeWarm=thaiPageSizes.length;
+          try{
+            await thai.locator('[data-nav="discounts"]').click();
+            await thai.getByText('已显示 1 件缓存商品 · 正在核对数量',{exact:true}).waitFor({timeout:10000});
+            await thai.getByText(title,{exact:true}).waitFor();
+            assert.equal(await thai.getByRole('button',{name:'预览活动',exact:true}).isEnabled(),false);
+          }finally{release();heldCountProbe=null;}
+          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+          assert.deepEqual(thaiPageSizes.slice(beforeWarm),[1]);
+          await thai.locator('[data-nav="flashsales"]').click();
+          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+          report.tests.flashWarmCache={rowsBeforeProbe:true,pageSizes:[1],verifiedBeforePreview:true};
           const panel=thai.locator('.flash-workspace');
           await thai.locator('.flash-table img').evaluate(img=>img.decode());
           assert.equal(await thai.getByText('[TH] 店铺折扣活动',{exact:true}).getAttribute('title'),'[TH] 店铺折扣活动、另一项活动');

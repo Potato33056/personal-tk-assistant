@@ -46,7 +46,7 @@ function readCode(value){
 const promotionCodes=payload=>[payload?.code,payload?.data?.code,payload?.base_resp?.code].map(readCode);
 const hasChallengeCode=codes=>codes.includes(10000)&&codes.every(code=>code===null||code===0||code===10000);
 
-export async function readFlashSalePage({page,expected,categoryId},pageUrl,pageContext,assertPage,readInPage){
+export async function readFlashSalePage({page,expected,categoryId,countOnly=false},pageUrl,pageContext,assertPage,readInPage,readSnapshot){
   if(!Number.isSafeInteger(page)||page<1||(page>1&&!expected))throw new Error('秒杀商品页码无效。');
   if(categoryId&&!(typeof categoryId==='string'&&/^\d+$/.test(categoryId)))throw new Error('秒杀商品类目无效。');
   const merchant=await readMerchantIdentity(pageUrl,parseSellerJson);
@@ -59,8 +59,13 @@ export async function readFlashSalePage({page,expected,categoryId},pageUrl,pageC
   if(expected&&(expected.sellerId!==sellerId||expected.region!==region||expected.origin!==origin))throw changed();
   const query=boundQuery(sellerId,source,origin,pageContext);
   const context={sellerId,region,origin,timeZone:query.get('timezone_name')};
+  if(readSnapshot&&page===1&&!categoryId&&!countOnly){
+    const cached=await readSnapshot(context).catch(()=>null);
+    await assertPage();
+    if(cached)return {availability:'available',context,total:cached.total,local:merchant.local,products:cached.products,cached:true};
+  }
   const now=Math.floor(Date.now()/1000);
-  const body={page_index:(page-1)*FLASH_PAGE_SIZE,page_size:FLASH_PAGE_SIZE,promotion_type:5,pagination_type:0,
+  const body={page_index:(page-1)*FLASH_PAGE_SIZE,page_size:countOnly?1:FLASH_PAGE_SIZE,promotion_type:5,pagination_type:0,
     ...(categoryId?{category_id:categoryId}:{}),
     search_options:{with_abnormal_check:{seller_promotion_template:3,
       period:{start_time:String(now),end_time:String(now+172800)},need_warning_info:true}},
@@ -82,10 +87,10 @@ export async function readFlashSalePage({page,expected,categoryId},pageUrl,pageC
   const {products:rawProducts,total_count:rawTotal,product_abnormal_info:abnormal}=payload.data??{};
   const total=readCode(rawTotal);
   const products=total===0&&rawProducts==null?[]:rawProducts;
-  if(!Number.isSafeInteger(total)||total<0||!Array.isArray(products)||products.length!==Math.min(FLASH_PAGE_SIZE,Math.max(0,total-body.page_index)))
+  if(!Number.isSafeInteger(total)||total<0||!countOnly&&(!Array.isArray(products)||products.length!==Math.min(FLASH_PAGE_SIZE,Math.max(0,total-body.page_index))))
     throw new Error('秒杀商品响应不完整，商品数量与平台总数不符。');
   const ids=new Set();
-  for(const product of products){
+  for(const product of countOnly?[]:products){
     const id=String(product?.product_id??'');
     if(!/^\d+$/.test(id)||ids.has(id))throw new Error('秒杀商品响应中存在无效或重复的商品 ID。');
     ids.add(id);
@@ -93,7 +98,7 @@ export async function readFlashSalePage({page,expected,categoryId},pageUrl,pageC
   const current=await readMerchantIdentity(pageUrl,parseSellerJson);
   if(current.sellerId!==sellerId||current.region!==region||current.local!==merchant.local)throw changed();
   await assertPage();
-  return {availability:'available',context,total,local:merchant.local,products:products.map(product=>{
+  return {availability:'available',context,total,local:merchant.local,products:(countOnly?[]:products).map(product=>{
     const info=abnormal?.[product.product_id]??product.product_abnormal_info;
     const overlaps=Array.isArray(info?.abnormal_infos)?info.abnormal_infos.flatMap(item=>
       Array.isArray(item?.overlap_promotion_list)?item.overlap_promotion_list:[]):[];

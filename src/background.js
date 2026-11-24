@@ -3,6 +3,7 @@ import {readOpportunities} from './opportunity-adapter.js';
 import {parseOpportunityCategories,readOpportunityListPayload} from './opportunity-model.js';
 import {performProductAction,parseSellerJson} from './product-actions.js';
 import {createFlashSaleBatch,fetchFlashSaleProductsInPage,readFlashSalePage,verifyFlashSaleSeller} from './flash-sale-adapter.js';
+import {getPromotionSnapshot,savePromotionSnapshot,invalidatePromotionSnapshot,clearProductSnapshots} from './product-cache.js';
 import './page-policy.js';
 const epochs=new Map();
 const pendingMetrics=new Map();
@@ -83,6 +84,20 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     })().then(region=>respond({ok:true,region}),()=>respond({ok:false}));
     return true;
   }
+  if(message?.type==='SAVE_FLASH_SNAPSHOT'){
+    (async()=>{
+      const before=await currentScope(sender);
+      if(!before.canReadProducts||before.epoch!==message.contextEpoch)return;
+      const {context,products,total,startedAt}=message;
+      if(!context||!Number.isSafeInteger(startedAt)||!Array.isArray(products)||products.length!==total)return;
+      await savePromotionSnapshot(context,{products,total,startedAt});
+    })().then(()=>respond({ok:true}),()=>respond({ok:false}));
+    return true;
+  }
+  if(message?.type==='CLEAR_FLASH_SNAPSHOTS'){
+    clearProductSnapshots(new Set(['promotion'])).then(()=>respond({ok:true}),()=>respond({ok:false}));
+    return true;
+  }
   if(['READ_FLASH_SALE_PRODUCTS','CREATE_FLASH_SALE_BATCH','ACK_FLASH_SALE_RESULT'].includes(message?.type)){
     (async()=>{
       const before=await currentScope(sender);
@@ -103,7 +118,8 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
           const [result]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:fetchFlashSaleProductsInPage,args});
           return result?.result;
         };
-        const data=await readFlashSalePage({page:message.page,expected:message.expected,categoryId:message.categoryId},before.url,pageContext,assertPage,readInPage);
+        const data=await readFlashSalePage({page:message.page,expected:message.expected,categoryId:message.categoryId,countOnly:message.countOnly===true},
+          before.url,pageContext,assertPage,readInPage,message.preferSnapshot===true?getPromotionSnapshot:null);
         if(!data.context)return data;
         const key=flashWriteKey(data.context);
         return {...data,pending:(await chrome.storage.local.get(key))[key]??null};
@@ -123,7 +139,9 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         if(pending)return {status:'unknown',message:'有一笔创建结果待确认，请先核对活动记录。',pending,stop:true};
         const marker={name:message.name,start:message.start,end:message.end};
         const result=await createFlashSaleBatch(message,before.url,pageContext,assertPage,async()=>{
-          await assertPage();await chrome.storage.local.set({[key]:marker});
+          await assertPage();
+          await invalidatePromotionSnapshot(message.expected).catch(()=>{});
+          await chrome.storage.local.set({[key]:marker});
           try{await assertPage();}catch(error){await chrome.storage.local.remove(key);throw error;}
         });
         if(result.status==='unknown')return {...result,pending:marker};
