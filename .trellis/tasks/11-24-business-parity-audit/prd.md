@@ -45,3 +45,7 @@
 ## 0.2.29 checkpoint
 
 完善商品管理的状态、筛选、工具栏、表格、分页和关键联动。见 [商品管理对照](research/0.2.29-product-management.md)。
+
+## 0.2.30 checkpoint
+
+使用自有 AI 服务继续接通图片流程和任务记录，原作者账号暂缓。[自有 AI 对照与验收](research/0.2.30-own-ai.md)。

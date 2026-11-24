@@ -1,6 +1,6 @@
 import * as platform from './platform.js';
 import {navIcon} from './nav-icons.js';
-import {presets} from './providers.js';
+import {normalizeBaseUrl,presets} from './providers.js';
 import {filterProducts,sortProducts,formatMetric,metricNumber,selectMetric,countDuplicateProducts,selectTitleOptimizeDefaultCandidates} from './model.js';
 import {hasProductCache,getCachedProducts,prepareProductCache,saveProductPages,discardProductCache,getMetricCache,saveMetricCache,clearProductSnapshots,getOptimizedTitleIds,saveOptimizedTitleIds} from './product-cache.js';
 import {OPPORTUNITIES_PAGE_SIZE,OPPORTUNITY_PAGE_SIZE_OPTIONS,opportunityColumns,sortOpportunityRows,opportunityCsv,opportunityCategorySelection} from './opportunity-model.js';
@@ -12,6 +12,8 @@ import {mountCollectionWorkspace} from './collection-workspace.js';
 import {readMerchantProductMedia,resolveProductMediaTargets} from './product-media.js';
 import {openProductImageBatch} from './product-image-batch.js';
 import {openProductOriginalDownload} from './product-original-download.js';
+import {studioWorkflow,studioMarketLanguage,buildStudioRequests} from './studio-workflows.js';
+import {loadAiHistory,putAiTask,deleteAiTask} from './ai-history.js';
 
 const root=document.getElementById('app'),modal=document.getElementById('modal');
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -22,6 +24,10 @@ const option=(value,label,selected)=>'<option value="'+esc(value)+'"'+(String(va
 let ui,metrics,saved,ctx={connected:false};
 let state={view:'products',products:[],selected:new Set(),selectedMetrics:[],page:1,pageSize:50,total:null,hasMore:false,loading:false,error:'',warnings:[],context:null,metricsLoaded:false,loadedAt:null,showFilters:false,showExposure:false,filters:{keyword:'',categoryId:'',days:'',updateDays:'',duplicateTitleOnly:false,exposure:[]},sort:{},settings:{preset:'openai',type:'openai',baseUrl:presets[0].baseUrl,textModel:'',imageModel:'',imageProtocol:''},apiKey:'',tasks:[],models:[],studioType:'',studioPrompt:'',studioImage:'',studioSize:'1024x1024',studioCount:1,titleProduct:null,titlePrompt:'',titleResult:''};
 const active=new Map();
+let settingsDraft=null;
+const studioDrafts=new Map(),unsavedTasks=new Set();
+const studioHistoryFilter={query:'',status:'',limit:8};
+let studioSubmitting=false,freeStudioModel='';
 const newOpportunityState=()=>({items:[],page:1,pageSize:OPPORTUNITIES_PAGE_SIZE,total:null,
   hasMore:false,loaded:false,loading:false,error:'',keyword:'',failedRequest:null,
   categoryDraft:[],categories:null,types:[],opportunityType:undefined,sort:{}});
@@ -58,7 +64,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.29';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.30';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -68,7 +74,10 @@ function rows(){return sortProducts(filterProducts(state.products,state.filters)
 function productPage(data=rows()){const start=(state.page-1)*state.pageSize;return data.slice(start,start+state.pageSize);}
 function preferences(){return {view:state.view,selectedMetrics:state.selectedMetrics,pageSize:state.pageSize,navCollapsed};}
 async function persistPreferences(){await platform.saveLocal({preferences:preferences()});}
-async function persistTasks(){await platform.saveLocal({tasks:state.tasks.slice(0,30)});}
+async function persistTask(task){
+  try{await putAiTask(task);unsavedTasks.delete(task.id);}
+  catch(error){unsavedTasks.add(task.id);throw error;}
+}
 function headings(){return ui.pages[state.view]||{};}
 function metricLabel(key){return metrics.options.find(item=>item.key===key)?.label||key;}
 function recentProductDates(days=7){
@@ -1040,8 +1049,8 @@ function renderOriginalFields(fields){return '<div class="fields">'+fields.map(f
   return '<label class="field"><span>'+esc(label)+'</span>'+(field.options?.length?'<select disabled>'+field.options.map(item=>typeof item==='string'?option(item,item,field.default):option(item.value??item.key,item.label??item.name??item.value,field.default)).join('')+'</select>':'<input type="'+(['number','date','datetime-local'].includes(type)?type:'text')+'" disabled value="'+esc(field.default??'')+'" placeholder="'+esc(field.placeholder||'')+'">')+'</label>';
 }).join('')+'</div>';}
 function settings(){
-  const s=state.settings,page=headings();
-  return '<div class="settings-block"><section class="surface"><h2>AI 服务配置</h2>'+notice('使用你自己的服务地址和 Key。Key 仅保留在本次浏览器会话；保存配置不会发送生成请求。')+'<form id="ai-settings"><div class="fields"><label class="field">服务商<select name="preset" id="provider-preset">'+presets.map(p=>option(p.id,p.name,s.preset)).join('')+'</select></label><label class="field">接口地址<input name="baseUrl" type="url" required value="'+esc(s.baseUrl)+'" placeholder="https://api.openai.com/v1"></label><label class="field">API Key<input type="password" name="apiKey" autocomplete="off" spellcheck="false" value="'+esc(state.apiKey)+'"></label><label class="field">文字模型 ID<input name="textModel" value="'+esc(s.textModel)+'" list="model-options" placeholder="填写服务商提供的模型 ID"></label><label class="field">图片模型 ID<input name="imageModel" value="'+esc(s.imageModel)+'" list="model-options" placeholder="填写图片生成模型 ID"></label>'+(s.type==='compatible'?'<label class="field">图片接口协议<select name="imageProtocol">'+option('','不启用（仅文字）',s.imageProtocol)+option('openai-images','服务商明确支持 OpenAI Images',s.imageProtocol)+'</select></label>':'')+'</div><datalist id="model-options">'+state.models.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</datalist><div class="actions"><button type="submit" class="primary">保存</button>'+btn('获取模型列表','models')+btn('清除 Key','clear-key')+'</div></form></section><section class="surface"><h2>原插件配置</h2>'+productFetchSettings()+renderOriginalFields((page.fields||[]).filter(field=>field.key!=='pageSize'))+(page.controls||[]).map(control=>'<label class="settings-row"><span>'+esc(control.label)+'</span><input type="checkbox" data-page-tool="'+esc(control.key)+'" '+(state.pageTools?.[control.key]!==false?'checked':'')+'></label>').join('')+'</section></div>';
+  const s=settingsDraft?.settings??state.settings,key=settingsDraft?.key??state.apiKey,page=headings();
+  return '<div class="settings-block"><section class="surface"><h2>AI 服务配置</h2>'+notice('使用你自己的服务地址和 Key。Key 仅保留在本次浏览器会话；保存配置不会发送生成请求。')+'<form id="ai-settings"><div class="fields"><label class="field">服务商<select name="preset" id="provider-preset">'+presets.map(p=>option(p.id,p.name,s.preset)).join('')+'</select></label><label class="field">接口地址<input name="baseUrl" type="url" required value="'+esc(s.baseUrl)+'" placeholder="https://api.openai.com/v1"></label><label class="field">API Key<input type="password" name="apiKey" autocomplete="off" spellcheck="false" value="'+esc(key)+'"></label><label class="field">文字模型 ID<input name="textModel" value="'+esc(s.textModel)+'" list="model-options" placeholder="填写服务商提供的模型 ID"></label><label class="field">图片模型 ID<input name="imageModel" value="'+esc(s.imageModel)+'" list="model-options" placeholder="填写图片生成模型 ID"></label>'+(s.type==='compatible'?'<label class="field">图片接口协议<select name="imageProtocol">'+option('','不启用（仅文字）',s.imageProtocol)+option('openai-images','服务商明确支持 OpenAI Images',s.imageProtocol)+'</select></label>':'')+'</div><datalist id="model-options">'+state.models.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</datalist><div class="actions"><button type="submit" class="primary">保存</button>'+btn('获取模型列表','models')+btn('清除 Key','clear-key')+'</div></form></section><section class="surface"><h2>原插件配置</h2>'+productFetchSettings()+renderOriginalFields((page.fields||[]).filter(field=>field.key!=='pageSize'))+(page.controls||[]).map(control=>'<label class="settings-row"><span>'+esc(control.label)+'</span><input type="checkbox" data-page-tool="'+esc(control.key)+'" '+(state.pageTools?.[control.key]!==false?'checked':'')+'></label>').join('')+'</section></div>';
 }
 function productFetchSettings(){
   return `<form id="product-fetch-settings" class="toolbar">
@@ -1091,13 +1100,120 @@ function studioTypes(){return ui.pages.studio?.fields?.find(field=>field.key==='
 function studio(){
   const page=ui.pages.studio||{},types=studioTypes();
   if(!state.studioType&&types.length)state.studioType=typeof types[0]==='string'?types[0]:types[0].value||types[0].key;
-  const currentLabel=types.map(item=>typeof item==='string'?{value:item,label:item}:item).find(item=>(item.value||item.key)===state.studioType)?.label||state.studioType;
-  const supported=/自由创作/.test(currentLabel||'');
-  return notice('初版接通自己的 AI 图片生成；套图、A+、批量套图等原流程仍待接通。视频任务暂未接入。')+
-    '<div class="toolbar">'+btn('图片创作','studio-image','class="primary"')+btn('视频创作')+'</div><div class="type-list">'+types.map(item=>{const value=typeof item==='string'?item:item.value||item.key;const label=typeof item==='string'?item:item.label;return '<button data-studio-type="'+esc(value)+'" aria-pressed="'+(state.studioType===value)+'">'+esc(label)+'</button>';}).join('')+'</div>'+
-    '<div class="studio-workspace"><form id="image-form" class="studio-fields surface">'+(!supported?notice('此创作类型的原参数及生成流程尚未接通。可切换自由创作试用图片生成。'):'')+'<div class="fields"><label class="field">模型<input name="model" value="'+esc(state.settings.imageModel)+'" placeholder="请先选择模型"></label><label class="field">参考图<input name="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" '+(!supported?'disabled':'')+'></label></div>'+(state.studioImage?'<img class="preview-image" src="'+esc(state.studioImage)+'" alt="已选参考图">':'')+'<label class="field"><span>提示词</span><textarea name="prompt" placeholder="'+esc(page.fields?.find(field=>field.key==='prompt')?.placeholder||'')+'" '+(!supported?'disabled':'')+'>'+esc(state.studioPrompt)+'</textarea></label><div class="parameters"><label>尺寸<input name="size" list="image-size-options" value="'+esc(state.studioSize)+'" placeholder="auto 或服务商支持的尺寸"><datalist id="image-size-options">'+['auto','1024x1024','1024x1536','1536x1024'].map(size=>'<option value="'+size+'"></option>').join('')+'</datalist></label><label>生成数量<input name="count" type="number" value="'+esc(state.settings.type==='gemini'?1:state.studioCount)+'" min="1" step="1" '+(state.settings.type==='gemini'?'disabled title="当前 Gemini 图片协议未接入数量参数"':'')+' class="quantity"></label></div><div class="actions"><button type="submit" class="primary" '+(!supported?'disabled':'')+'>提交任务</button>'+'</div></form><section class="studio-history surface"><h2>任务记录</h2><div class="task-list">'+(state.tasks.filter(task=>task.kind==='image').length?state.tasks.filter(task=>task.kind==='image').map(taskCard).join(''):'<p class="empty">还没有任务记录，提交任务后会显示在这里</p>')+'</div></section></div>';
+  const workflow=studioWorkflow(page,state.studioType,state.context?.region);
+  const form=workflow?structuredStudioFields(page,workflow):state.studioType==='free'?freeStudioFields(page):
+    notice('此创作类型的多图规划或生成流程待接入。')+'<button type="submit" disabled>提交任务</button>';
+  return '<div class="toolbar">'+btn('图片创作','studio-image','class="primary"')+btn('视频创作')+'</div><div class="type-list">'+
+    types.map(item=>{const value=typeof item==='string'?item:item.value||item.key;const label=typeof item==='string'?item:item.label;
+      return '<button data-studio-type="'+esc(value)+'" aria-pressed="'+(state.studioType===value)+'">'+esc(label)+'</button>';}).join('')+'</div>'+
+    `<div class="studio-workspace"><form id="image-form" class="studio-fields surface">${form}</form>${studioHistory()}</div>`;
 }
-function taskCard(task){return '<article class="task"><div class="task-title"><span>'+esc(task.prompt.slice(0,100))+'</span><span class="pill">'+esc(task.status)+'</span></div><small>'+esc(task.model)+' · '+esc(new Date(task.createdAt).toLocaleString())+'</small>'+(task.error?notice(task.error,'error'):'')+(task.text?'<div class="result">'+esc(task.text)+'</div>':'')+(task.images||[]).map((img,index)=>'<div class="image-result"><img src="'+esc(img.url)+'" alt="生成结果" loading="lazy">'+btn('下载','download-result','data-task="'+esc(task.id)+'" data-index="'+index+'"')+'</div>').join('')+(active.has(task.id)?'<div class="footer">'+btn('停止','stop-task','data-task="'+esc(task.id)+'"')+'</div>':'')+'</article>';}
+function studioModelInput(value){
+  return `<label class="field">模型<input name="model" value="${esc(value||state.settings.imageModel)}" placeholder="填写图片模型 ID"></label>`;
+}
+const acceptedStudioImages='image/png,image/jpeg,image/webp,image/gif';
+function studioSizes(value){
+  return `<label>尺寸 <input name="size" list="image-size-options" value="${esc(value)}" placeholder="auto 或服务商支持的尺寸"></label>
+    <datalist id="image-size-options">${['auto','1024x1024','1024x1536','1536x1024'].map(size=>option(size,size,'')).join('')}</datalist>`;
+}
+function freeStudioFields(page){
+  const single=state.settings.type==='gemini';
+  return `<div class="fields">${studioModelInput(freeStudioModel)}<label class="field">参考图<input name="image" type="file" accept="${acceptedStudioImages}"></label></div>
+    ${state.studioImage?`<img class="preview-image" src="${esc(state.studioImage)}" alt="已选参考图">`:''}
+    <label class="field"><span>提示词</span><textarea name="prompt" placeholder="${esc(page.fields?.find(field=>field.key==='prompt')?.placeholder||'')}">${esc(state.studioPrompt)}</textarea></label>
+    <div class="parameters">${studioSizes(state.studioSize)}<label>生成数量 <input name="count" type="number" value="${single?1:state.studioCount}" min="1" step="1" ${single?'disabled':''} class="quantity"></label></div>
+    <div class="actions"><button type="submit" class="primary" ${studioSubmitting?'disabled':''}>提交任务</button></div>`;
+}
+function getStudioDraft(workflow){
+  if(!studioDrafts.has(workflow.id))studioDrafts.set(workflow.id,
+    {...workflow.defaults,options:{...workflow.defaults.options},size:'1024x1024',images:[],styleReference:'',description:''});
+  return studioDrafts.get(workflow.id);
+}
+function structuredStudioFields(page,workflow){
+  const draft=getStudioDraft(workflow),single=state.settings.type==='gemini';
+  const fields=workflow.fields.map(field=>{
+    const {key,label}=field,value=draft.options[key]??'';
+    if(field.type==='textarea')return `<label class="field">${esc(label)}<textarea name="option:${esc(key)}" maxlength="${field.maxLength}" placeholder="${esc(field.placeholder)}">${esc(value)}</textarea></label>`;
+    if(field.type==='radio')return `<fieldset><legend>${esc(label)}</legend>${field.options.map(choice=>
+      `<label class="check"><input type="radio" name="option:${esc(key)}" value="${esc(choice.value)}" ${value===choice.value?'checked':''}>${esc(choice.label)}</label>`).join('')}</fieldset>`;
+    return `<label class="field">${esc(label)}<select name="option:${esc(key)}">${field.options.map(choice=>option(choice.value,choice.label,value)).join('')}</select></label>`;
+  }).join('');
+  const locationField=(name,label,items)=>`<label class="field">${label}<select name="${name}">${items.map(item=>option(item.value,item.label,draft[name])).join('')}</select></label>`;
+  const thumb=(ref,label)=>`<img class="studio-reference" src="${esc(ref)}" alt="${label}">`;
+  return `<div class="fields">${studioModelInput(draft.model)}
+    <label class="field">${esc(workflow.uploadTitle)}<input name="workflowImages" type="file" accept="${acceptedStudioImages}" ${workflow.maxImages>1?'multiple':''}>
+    <small class="muted">${esc(workflow.uploadHint)}</small></label>
+    ${workflow.requiresStyleReference?`<label class="field">风格参考图<input name="styleReference" type="file" accept="${acceptedStudioImages}"></label>`:''}</div>
+    <div class="studio-references">${draft.images.map((ref,index)=>thumb(ref,`商品参考图 ${index+1}`)).join('')}${draft.styleReference?thumb(draft.styleReference,'风格参考图'):''}</div>
+    <div class="fields">${workflow.showMarket?locationField('country','国家 / 市场',page.studioCountries):''}
+    ${workflow.showLanguage?locationField('language','图片语言',page.studioLanguages):''}
+    ${fields}</div>
+    <label class="field">${esc(workflow.descriptionTitle)}<textarea name="description" maxlength="2000" placeholder="${esc(workflow.descriptionPlaceholder)}">${esc(draft.description)}</textarea></label>
+    <div class="parameters">${studioSizes(draft.size)}<label>${esc(workflow.countTitle)} <select name="count" ${single?'aria-describedby="studio-count-limit"':''}>${(single?[1]:workflow.counts).map(value=>option(value,value,single?1:draft.count)).join('')}</select></label></div>
+    ${single?'<p class="muted" id="studio-count-limit">当前 Gemini 图片协议每次生成 1 张。</p>':''}
+    <p class="muted">提交后由已配置的图片服务生成，使用服务额度。</p>
+    <div class="actions"><button type="submit" class="primary" ${studioSubmitting?'disabled':''}>提交任务</button></div>`;
+}
+function studioHistory(){
+  return `<section class="studio-history surface"><div class="group-head"><h2>任务记录</h2>${btn('刷新','refresh-ai-history')}</div>
+    <div class="actions studio-history-filters"><input type="search" data-studio-history-query aria-label="按商品 ID 或提示词筛选" placeholder="商品 ID 或提示词" value="${esc(studioHistoryFilter.query)}">
+    <select data-studio-history-status aria-label="按生成状态筛选">${[['','全部状态'],['生成中','生成中'],['已完成','已完成'],['生成失败','生成失败'],['待核对','待核对']].map(([value,label])=>option(value,label,studioHistoryFilter.status)).join('')}</select></div>
+    <div class="task-list" data-studio-history-list>${studioHistoryContents()}</div></section>`;
+}
+function studioHistoryContents(){
+  const {query,status,limit}=studioHistoryFilter,keyword=query.trim().toLowerCase();
+  const images=state.tasks.filter(task=>task.kind==='image');
+  const matching=images.filter(task=>(!status||task.status===status)&&
+    (!keyword||[task.productId,task.prompt,task.workflow].some(value=>String(value??'').toLowerCase().includes(keyword))));
+  if(!matching.length)return `<p class="empty">${images.length?'没有符合筛选条件的任务':'还没有任务记录，提交任务后会显示在这里'}</p>`;
+  return matching.slice(0,limit).map(taskCard).join('')+(matching.length>limit?btn('加载更多任务','more-ai-history'):'');
+}
+function refreshStudioHistoryView(){
+  const list=root.querySelector('[data-studio-history-list]');
+  if(list)list.innerHTML=studioHistoryContents();
+}
+async function refreshAiHistory(){
+  const stored=await loadAiHistory(saved.tasks??[]);
+  const local=state.tasks.filter(task=>active.has(task.id)||unsavedTasks.has(task.id));
+  state.tasks=[...new Map([...stored,...local].map(task=>[task.id,task])).values()].sort((a,b)=>b.createdAt-a.createdAt);
+  refreshStudioHistoryView();
+}
+function taskCard(task){
+  const attrs=`data-task="${esc(task.id)}"`;
+  const title=task.workflow||String(task.prompt??'').slice(0,100);
+  const images=(task.images||[]).map((img,index)=>`<div class="image-result"><img src="${esc(img.url)}" alt="生成结果" loading="lazy">
+    <div class="actions">${btn('预览','preview-ai-result',`${attrs} data-index="${index}"`)}${btn('下载','download-result',`${attrs} data-index="${index}"`)}</div></div>`).join('');
+  return `<article class="task"><div class="task-title"><span>${esc(title)}</span><span class="pill">${esc(task.status)}</span></div>
+    <small>${esc(task.model)} · ${esc(new Date(task.createdAt).toLocaleString())}${task.productId?` · 商品 ${esc(task.productId)}`:''}</small>
+    ${task.error?notice(task.error,'error'):''}${task.text?`<div class="result">${esc(task.text)}</div>`:''}${images}
+    <div class="actions">${active.has(task.id)?btn('停止','stop-task',attrs):task.status==='生成中'?'':btn('删除本机记录','delete-ai-history',attrs)}</div></article>`;
+}
+function captureStudioForm(form,workflow){
+  const values=new FormData(form);
+  const model=String(values.get('model')??'').trim(),override=model===state.settings.imageModel?'':model;
+  if(!workflow){
+    freeStudioModel=override;
+    state.studioPrompt=String(values.get('prompt')??'');
+    state.studioSize=String(values.get('size')??'1024x1024');
+    state.studioCount=Number(values.get('count')??1);
+    return;
+  }
+  const draft=getStudioDraft(workflow);
+  draft.model=override;
+  for(const key of ['size','country','language','description']){
+    if(values.has(key))draft[key]=String(values.get(key));
+  }
+  draft.count=Number(values.get('count')??draft.count);
+  for(const field of workflow.fields)if(values.has('option:'+field.key))draft.options[field.key]=String(values.get('option:'+field.key));
+}
+function readStudioImage(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result);
+    reader.onerror=()=>reject(new Error('图片读取失败。'));
+    reader.readAsDataURL(file);
+  });
+}
 function titleWorkspace(){
   const p=state.titleProduct;
   const picker=titleQueue.length>1?`<select data-title-product aria-label="选择待优化商品" ${state.titleBusy||productWriteBusy?'disabled':''}>${titleQueue.map(id=>{
@@ -1429,8 +1545,49 @@ async function commitProductAction(button){
   }finally{if(scopeGeneration===generation){productWriteBusy=false;render();}}
 }
 function defaultTitlePrompt(){return ui.titleWorkspace?.defaultPrompt||ui.pages.products?.titleWorkspace?.defaultPrompt||'';}
-function readSettingsForm(){const form=document.getElementById('ai-settings');if(!form)return;const values=Object.fromEntries(new FormData(form));const preset=presets.find(item=>item.id===values.preset)||presets[0];state.settings={preset:preset.id,type:preset.type,baseUrl:values.baseUrl.trim(),textModel:values.textModel.trim(),imageModel:values.imageModel.trim(),imageProtocol:values.imageProtocol||''};state.apiKey=values.apiKey.trim();}
-async function saveSettings(){readSettingsForm();await platform.allowProvider(state.settings.baseUrl);await platform.saveLocal({settings:state.settings});await platform.saveKey(state.apiKey);toast('配置已保存；Key 仅保留在本次浏览器会话。');}
+function readSettingsForm(){
+  const values=new FormData(document.getElementById('ai-settings'));
+  const preset=presets.find(item=>item.id===values.get('preset'))??presets[0];
+  return {settings:{preset:preset.id,type:preset.type,baseUrl:String(values.get('baseUrl')??'').trim(),
+    textModel:String(values.get('textModel')??'').trim(),imageModel:String(values.get('imageModel')??'').trim(),imageProtocol:values.get('imageProtocol')||''},
+    key:String(values.get('apiKey')??'').trim()};
+}
+async function saveSettings(){
+  const {settings,key}=readSettingsForm();
+  settings.baseUrl=normalizeBaseUrl(settings.baseUrl);
+  await platform.allowProvider(settings.baseUrl);
+  await platform.saveLocal({settings});
+  await platform.saveKey(key,settings);
+  freeStudioModel='';
+  for(const draft of studioDrafts.values())draft.model='';
+  state.settings=settings;state.apiKey=key;settingsDraft=null;
+  if(state.view==='settings')render();
+  toast('配置已保存，Key 仅保留在本次浏览器会话。');
+}
+function editProviderAddress(input){
+  const draft=readSettingsForm(),previous=settingsDraft?.settings??state.settings;
+  let changed;
+  try{changed=platform.providerScope(draft.settings)!==platform.providerScope(previous);}
+  catch{changed=draft.settings.baseUrl!==previous.baseUrl;}
+  if(changed){
+    draft.key='';input.form.elements.apiKey.value='';state.models=[];
+    root.querySelector('#model-options').replaceChildren();
+  }
+  settingsDraft=draft;
+}
+async function loadProviderModels(button){
+  const draft=readSettingsForm(),scope=platform.providerScope(draft.settings);
+  button.disabled=true;
+  try{
+    await platform.allowProvider(draft.settings.baseUrl);
+    const result=await platform.callAI('listModels',{...draft.settings,apiKey:draft.key},{});
+    if(!button.isConnected)return;
+    const current=readSettingsForm();
+    if(platform.providerScope(current.settings)!==scope)return;
+    settingsDraft=current;state.models=result.models;render();
+    toast(`已获取 ${result.models.length} 个模型。${result.hasMore?'服务还有后续结果，可手动填写模型 ID。':''}`);
+  }finally{button.disabled=false;}
+}
 function config(){return {...state.settings,apiKey:state.apiKey};}
 async function productMediaDialogOptions(id){
   const epoch=ctx.epoch,generation=scopeGeneration;
@@ -1466,7 +1623,7 @@ async function showProductImageBatch(id){
     onSave:async task=>{
       const index=state.tasks.findIndex(savedTask=>savedTask.id===task.id);
       if(index===-1)state.tasks.unshift(task);else state.tasks[index]=task;
-      await persistTasks();
+      await persistTask(task);
     }
   });
 }
@@ -1474,13 +1631,15 @@ async function showProductOriginalDownload(id){
   const options=await productMediaDialogOptions(id);
   if(options)openProductOriginalDownload(modal,{...options,download:platform.download});
 }
-async function runTask(kind,input,model){
+async function runTask(kind,input,model,workflow){
   if(!state.apiKey)throw new Error('请先在插件配置中填写 API Key。');if(!model)throw new Error('请先在插件配置中填写本次使用的模型 ID。');
   await platform.allowProvider(state.settings.baseUrl);
   const id=crypto.randomUUID(),controller=new AbortController();
-  const task={id,kind,prompt:input.prompt,model,status:'生成中',createdAt:Date.now(),...(kind==='title'?{productId:state.titleProduct?.id,sellerId:state.context?.sellerId}: {})};state.tasks.unshift(task);active.set(id,controller);render();
+  const task={id,kind,prompt:input.prompt,model,status:'生成中',createdAt:Date.now(),...(workflow?{workflow}:{}),
+    ...(kind==='title'?{productId:state.titleProduct?.id,sellerId:state.context?.sellerId}:{})};
+  state.tasks.unshift(task);active.set(id,controller);render();
   try{
-    try{await persistTasks();}catch{toast('本地记录存储已满；本次生成完成后请及时下载。');}
+    try{await persistTask(task);}catch{toast('本地任务记录暂时无法保存，生成完成后可立即下载。');}
       const result=await platform.callAI(kind==='image'?'generateImage':'generateText',{...config(),model,...(kind==='image'?{imageModel:model}:{textModel:model})},input,controller.signal);
     task.status='已完成';task.text=result.text||'';task.images=result.images||[];task.remoteId=result.id||'';
     if(kind==='title'){
@@ -1489,8 +1648,13 @@ async function runTask(kind,input,model){
       if(state.titleProduct?.id===task.productId&&state.context?.sellerId===task.sellerId)state.titleResult=task.text;
     }
     return result;
-  }catch(error){task.status=controller.signal.aborted||error.code==='TIMEOUT'?'待核对':'生成失败';task.error=error.message;throw error;}
-  finally{active.delete(id);try{await persistTasks();}catch{task.error=(task.error?task.error+'；':'')+'结果较大，未能保存到本机，请及时下载。';}render();}
+  }catch(error){
+    const status=Number(error.status),unconfirmed=controller.signal.aborted||
+      ['TIMEOUT','NETWORK_ERROR','EMPTY_IMAGE'].includes(error.code)||status>=500||
+      (error.code==='INVALID_RESPONSE'&&(!status||status<400));
+    task.status=unconfirmed?'待核对':'生成失败';task.error=error.message;throw error;
+  }
+  finally{try{await persistTask(task);}catch{task.error=(task.error?task.error+'；':'')+'任务未能保存到本机，请及时下载。';}active.delete(id);render();}
 }
 async function generateTitle(){
   if(state.titleBusy)return;
@@ -1555,10 +1719,26 @@ root.addEventListener('submit',async event=>{
     }
     if(event.target.id==='exposure-filters'){const f=new FormData(event.target);state.filters.exposure=exposureOptions().map(field=>{const key=field.key||field.field;return {key,operator:f.get('op:'+key),value:f.get('val:'+key)};}).filter(item=>item.value!=='');setProductPage(1,{clearSelection:false});return;}
     if(event.target.id==='image-form'){
-      const f=new FormData(event.target);state.studioPrompt=String(f.get('prompt')||'');state.studioSize=String(f.get('size'));
-      state.studioCount=Number(f.get('count')??1);
-      const model=String(f.get('model')||'').trim();
-      await runTask('image',{prompt:state.studioPrompt,image:state.studioImage||undefined,size:state.studioSize,count:state.studioCount},model);
+      if(studioSubmitting)return;
+      studioSubmitting=true;
+      const submit=event.target.querySelector('[type="submit"]');
+      submit.disabled=true;
+      const page=ui.pages.studio,workflow=studioWorkflow(page,state.studioType,state.context?.region);
+      captureStudioForm(event.target,workflow);
+      const model=String(event.target.elements.model?.value??'').trim();
+      try{
+        if(workflow){
+          const draft=getStudioDraft(workflow),supportsCount=state.settings.type!=='gemini';
+          const [request]=buildStudioRequests(page,{...draft,mode:workflow.id,model},{supportsCount});
+          await runTask('image',request.input,model,request.label);
+        }else if(state.studioType==='free'){
+          await runTask('image',{prompt:state.studioPrompt,image:state.studioImage||undefined,size:state.studioSize,count:state.studioCount},model);
+        }
+      }finally{
+        studioSubmitting=false;
+        const current=root.querySelector('#image-form [type="submit"]');
+        if(current&&(state.studioType==='free'||studioWorkflow(page,state.studioType)))current.disabled=false;
+      }
     }
   }catch(error){toast(error.message);}
 });
@@ -1566,6 +1746,7 @@ async function handleClick(event){
   const button=event.target.closest('button');if(!button||button.disabled)return;
   try{
     if(button.dataset.nav){
+      if(state.view==='settings')settingsDraft=readSettingsForm();
       state.view=button.dataset.nav;state.titleProduct=null;
       if(state.view==='collections')collectionScope=null;
       await persistPreferences();render();
@@ -1581,7 +1762,11 @@ async function handleClick(event){
       return;
     }
     if(button.dataset.sort){state.sort={key:button.dataset.sort,direction:state.sort.key===button.dataset.sort&&state.sort.direction==='asc'?'desc':'asc'};render();return;}
-    if(button.dataset.studioType){state.studioPrompt=document.querySelector('#image-form textarea')?.value||state.studioPrompt;state.studioType=button.dataset.studioType;render();return;}
+    if(button.dataset.studioType){
+      const form=root.querySelector('#image-form');
+      if(form?.elements.model)captureStudioForm(form,studioWorkflow(ui.pages.studio,state.studioType,state.context?.region));
+      state.studioType=button.dataset.studioType;render();return;
+    }
     switch(button.dataset.action){
       case 'nav-collapse':navCollapsed=!navCollapsed;await persistPreferences();render();break;
       case 'load-products':await loadProducts({force:button.dataset.force==='true'});break;
@@ -1688,8 +1873,11 @@ async function handleClick(event){
       case 'reset-exposure':state.filters.exposure=[];setProductPage(1,{clearSelection:false});break;
       case 'export':exportProducts();break;
       case 'ai-settings':state.view='settings';render();break;
-      case 'models':readSettingsForm();await platform.allowProvider(state.settings.baseUrl);toast('正在获取模型列表…');{const result=await platform.callAI('listModels',config(),{});state.models=result.models;render();toast('已获取 '+result.models.length+' 个模型。'+(result.hasMore?'当前服务还有后续结果，可手动填写模型 ID。':'列表不代表全部能力可用。'));}break;
-      case 'clear-key':state.apiKey='';await platform.saveKey('');render();toast('Key 已清除。');break;
+      case 'models':await loadProviderModels(button);break;
+      case 'clear-key':{
+        await platform.saveKey('');
+        settingsDraft={...readSettingsForm(),key:''};state.apiKey='';render();toast('Key 已清除。');break;
+      }
       case 'infringement-info':{
         modal.innerHTML=`<div class="modal-head"><h2>侵权检测</h2>${btn('关闭','close-modal')}</div><p>检测及结果筛选已保留入口。原版通过极光账号和配额调用检测服务，授权暂缓接入。</p>`;
         modal.showModal();break;
@@ -1721,6 +1909,28 @@ async function handleClick(event){
       case 'row-image':await showProductImageBatch(button.dataset.id);break;
       case 'open-image':await showProductImageBatch();break;
       case 'studio-image':break;
+      case 'refresh-ai-history':await refreshAiHistory();break;
+      case 'more-ai-history':studioHistoryFilter.limit+=8;refreshStudioHistoryView();break;
+      case 'preview-ai-result':{
+        const task=state.tasks.find(item=>item.id===button.dataset.task),image=task?.images?.[Number(button.dataset.index)];
+        if(!image)return;
+        modal.innerHTML=`<div class="modal-head"><h2>生成结果</h2>${btn('关闭','close-modal')}</div><img class="studio-result-preview" src="${esc(image.url)}" alt="生成结果">`;
+        modal.showModal();break;
+      }
+      case 'delete-ai-history':{
+        const task=state.tasks.find(item=>item.id===button.dataset.task);
+        if(!task||active.has(task.id)||task.status==='生成中')return;
+        modal.innerHTML=`<div class="modal-head"><h2>删除本机任务记录</h2>${btn('取消','close-modal')}</div>
+          <p>删除本机保存的记录及结果图片。</p><div class="modal-foot">${btn('确认删除','confirm-delete-ai-history',`data-task="${esc(task.id)}"`)}</div>`;
+        modal.showModal();break;
+      }
+      case 'confirm-delete-ai-history':{
+        button.disabled=true;
+        try{await deleteAiTask(button.dataset.task);state.tasks=state.tasks.filter(task=>task.id!==button.dataset.task);
+          unsavedTasks.delete(button.dataset.task);modal.close();refreshStudioHistoryView();
+        }finally{button.disabled=false;}
+        break;
+      }
       case 'clear-studio':state.studioImage='';state.studioPrompt='';render();break;
       case 'download-image':await showProductOriginalDownload(button.dataset.id);break;
       case 'download-product-batch':await showProductOriginalDownload();break;
@@ -1751,7 +1961,14 @@ modal.addEventListener('change',event=>{
   else modal.querySelector('[data-batch-mode]')?.focus();
 });
 modal.addEventListener('close',()=>{flashSkuBatch=null;});
-root.addEventListener('input',event=>{if(event.target.matches('#opportunity-search input[name="keyword"]'))opportunities.keyword=event.target.value;});
+root.addEventListener('input',event=>{
+  const input=event.target;
+  if(input.matches('#opportunity-search input[name="keyword"]'))opportunities.keyword=input.value;
+  if(input.matches('#ai-settings [name="baseUrl"]'))editProviderAddress(input);
+  if(input.hasAttribute('data-studio-history-query')){
+    studioHistoryFilter.query=input.value;studioHistoryFilter.limit=8;refreshStudioHistoryView();
+  }
+});
 modal.addEventListener('input',event=>{
   if(event.target.id==='opportunity-category-search')renderOpportunityCategories();
 });
@@ -1831,16 +2048,34 @@ root.addEventListener('change',async event=>{
   if(input.hasAttribute('data-select')){input.checked?state.selected.add(input.dataset.select):state.selected.delete(input.dataset.select);render();}
   if(input.hasAttribute('data-select-all')){for(const p of productPage())input.checked?state.selected.add(p.id):state.selected.delete(p.id);render();}
   if(input.hasAttribute('data-page-size')){state.pageSize=Number(input.value);setProductPage(1);await persistPreferences();}
-  if(input.id==='provider-preset'){readSettingsForm();const p=presets.find(p=>p.id===input.value);state.settings={...state.settings,preset:p.id,type:p.type,baseUrl:p.baseUrl,imageProtocol:'',textModel:'',imageModel:''};state.apiKey='';await platform.saveKey('');state.models=[];render();}
-  if(input.name==='baseUrl'&&state.apiKey){
-    try{if(new URL(input.value).origin!==new URL(state.settings.baseUrl).origin){state.apiKey='';await platform.saveKey('');document.querySelector('[name="apiKey"]').value='';toast('服务地址已切换，请填写对应服务的 Key。');}}catch{}
+  if(input.id==='provider-preset'){
+    const preset=presets.find(item=>item.id===input.value)??presets[0];
+    settingsDraft={settings:{preset:preset.id,type:preset.type,baseUrl:preset.baseUrl,imageProtocol:'',textModel:'',imageModel:''},key:''};
+    state.models=[];render();
   }
-  if(input.name==='image'){
-    const file=input.files?.[0];if(!file)return;if(!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type)){toast('请选择 PNG、JPEG、WebP 或 GIF 图片。');input.value='';return;}
-    state.studioPrompt=document.querySelector('#image-form textarea')?.value||state.studioPrompt;
-    state.studioSize=document.querySelector('#image-form [name="size"]')?.value||state.studioSize;
-    state.studioCount=Number(document.querySelector('#image-form [name="count"]')?.value??1);
-    state.studioImage=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('图片读取失败'));reader.readAsDataURL(file);});render();
+  if(input.hasAttribute('data-studio-history-status')){
+    studioHistoryFilter.status=input.value;studioHistoryFilter.limit=8;refreshStudioHistoryView();
+  }
+  if(input.form?.id==='image-form'){
+    const mode=state.studioType,page=ui.pages.studio,workflow=studioWorkflow(page,mode,state.context?.region);
+    if(workflow&&input.name==='country'){
+      const language=input.form.elements.language;
+      if(language)language.value=studioMarketLanguage(page,input.value);
+    }
+    if(!['image','workflowImages','styleReference'].includes(input.name))return;
+    const draft=workflow?getStudioDraft(workflow):null,files=[...input.files];
+    const limit=input.name==='workflowImages'?workflow.maxImages:1;
+    if(files.length>limit||files.some(file=>!acceptedStudioImages.split(',').includes(file.type))){
+      toast(files.length>limit?`此项最多添加 ${limit} 张参考图。`:'请选择 PNG、JPEG、WebP 或 GIF 图片。');input.value='';return;
+    }
+    captureStudioForm(input.form,workflow);
+    try{
+      const refs=await Promise.all(files.map(readStudioImage));
+      if(input.name==='image')state.studioImage=refs[0]??'';
+      else if(input.name==='styleReference')draft.styleReference=refs[0]??'';
+      else draft.images=refs;
+      if(state.view==='studio'&&state.studioType===mode)render();
+    }catch(error){toast(error.message);}
   }
 });
 root.addEventListener('input',event=>{
@@ -1865,7 +2100,11 @@ async function boot(){
   state.pageTools=Object.fromEntries((ui.pages.settings.controls||[]).map(control=>[control.key,typeof saved.pageTools?.[control.key]==='boolean'?saved.pageTools[control.key]:control.default]));
   navCollapsed=saved.preferences?.navCollapsed===true;
   const requestedView=new URLSearchParams(location.search).get('view');if(ui.menu.some(item=>item.id===requestedView))state.view=requestedView;
-  state.tasks=(saved.tasks||[]).map(task=>task.status==='生成中'?{...task,status:'待核对',error:'页面已关闭或重载，生成结果未核对；请先检查服务商记录，避免重复提交。'}:task);
+  try{await refreshAiHistory();}
+  catch{
+    state.tasks=(saved.tasks||[]).map(task=>task.status==='生成中'?
+      {...task,status:'待核对',error:'页面已关闭或重载，请先检查服务商记录。'}:task);
+  }
   render();
   if(ctx.canReadProducts&&state.view==='products')await loadProducts();
   if(state.view==='opportunities')await loadOpportunities();

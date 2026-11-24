@@ -360,6 +360,12 @@ tbody tr:last-child td { border-bottom: 0 }
 .product-table [data-metric-tone=rate] { color: var(--ink); background: color-mix(in srgb, var(--accent) 6%, var(--soft)) }
 .product-table .stock-positive, .product-table [data-metric-tone=money] { color: var(--good); background: color-mix(in srgb, var(--good) 9%, var(--surface)) }
 .metric-value { overflow-wrap: anywhere }
+.studio-references { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px }
+.studio-references:empty { display: none }
+.studio-reference { width: 64px; height: 64px; object-fit: contain; border-radius: 6px; background: var(--soft) }
+.studio-history-filters { margin-block: 8px 12px }
+.studio-history-filters input { flex: 1 1 160px; min-width: 0 }
+.studio-result-preview { display: block; max-width: 100%; max-height: 65dvh; object-fit: contain; margin-inline: auto }
 .pill { display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 5px; background: var(--accent-wash); color: var(--accent); font-size: 12px }
 .row-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; max-width: 220px }
 .row-actions button { min-height: 28px; padding: 3px 4px; font-size: 12px }

@@ -26,7 +26,12 @@ const server=http.createServer(async(req,res)=>{
       const {operation,config,input}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if(!['generateText','generateImage','listModels'].includes(operation))throw new Error('不支持的请求');
       const result=await providers[operation](config,{...input,signal:controller.signal});send(200,result);
-    }catch(error){send(400,{error:error.message,code:error.code==='TIMEOUT'?'TIMEOUT':undefined});}return;
+    }catch(error){
+      const {code,status}=error;
+      send(400,{error:error.message,
+        code:['TIMEOUT','NETWORK_ERROR','EMPTY_IMAGE','INVALID_RESPONSE'].includes(code)?code:undefined,
+        upstreamStatus:Number.isInteger(status)&&status>=100&&status<=599?status:undefined});
+    }return;
   }
   if(req.method!=='GET'){send(405,{error:'方法不支持'});return;}
   try{

@@ -40,7 +40,8 @@ try{
   await page.getByRole('button',{name:'曝光筛选',exact:true}).click();report.checks.push('20 distinct original exposure filters');
   await page.getByRole('button',{name:'AI智能体',exact:true}).click();assert.equal(await page.locator('[data-studio-type]').count(),10);assert.equal(await page.getByRole('button',{name:'提交任务',exact:true}).isEnabled(),true);
   await page.locator('[data-studio-type="product-set"]').click();assert.equal(await page.getByRole('button',{name:'提交任务',exact:true}).isEnabled(),false);
-  await page.locator('[data-studio-type="free"]').click();report.checks.push('10 original creation types; only implemented mode enabled');
+  await page.locator('[data-studio-type="retouch"]').click();assert.equal(await page.getByRole('button',{name:'提交任务',exact:true}).isEnabled(),true);
+  await page.locator('[data-studio-type="free"]').click();report.checks.push('10 original creation types; supported own-provider modes enabled');
   await page.getByRole('button',{name:'插件配置',exact:true}).first().click();
   await page.locator('[name="apiKey"]').fill('offline-test-key');await page.locator('[name="textModel"]').fill('offline-text-model');
   await page.getByRole('button',{name:'保存',exact:true}).click();
@@ -49,13 +50,24 @@ try{
   report.checks.push('Key absent from persistent settings; changing provider clears old Key/models');
   await page.locator('#provider-preset').selectOption('openai');
   await page.locator('[name="apiKey"]').fill('offline-test-key');await page.locator('[name="textModel"]').fill('offline-text-model');await page.locator('[name="imageModel"]').fill('offline-image-model');await page.getByRole('button',{name:'保存',exact:true}).click();
-  const aiInputs=[],pixel='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=';
+  const aiInputs=[],generationBases=[],pixel='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=';
   let aiTimeout=false;
-  await page.route('**/api/ai',route=>{const {input}=route.request().postDataJSON();aiInputs.push(input);
+  await page.route('**/api/ai',route=>{const {operation,input,config}=route.request().postDataJSON();
+    if(operation==='listModels')return route.fulfill({status:404,json:{error:'夹具网关未提供模型目录'}});
+    aiInputs.push(input);generationBases.push(config.baseUrl);
     if(aiTimeout)return route.fulfill({status:400,json:{code:'TIMEOUT',error:'已提交，结果暂未确认'}});
     return route.fulfill({json:{
     images:Array.from({length:input.count??1},()=>({url:'data:image/png;base64,'+pixel,mimeType:'image/png'})),id:'offline-fixture'}});});
+  const savedBase=await page.locator('[name="baseUrl"]').inputValue();
+  await page.locator('[name="baseUrl"]').fill(savedBase+'/other-gateway-prefix');
+  assert.equal(await page.locator('[name="apiKey"]').inputValue(),'');
+  await page.locator('[name="apiKey"]').fill('offline-draft-key');
+  await page.getByRole('button',{name:'获取模型列表',exact:true}).click();
+  await page.getByText('夹具网关未提供模型目录',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('personal-tk-v1')).settings.baseUrl),savedBase);
   await page.getByRole('button',{name:'AI智能体',exact:true}).click();await page.locator('#image-form textarea').fill('仅供自动化检查的输入，不是真实商品');await page.getByRole('button',{name:'提交任务',exact:true}).click();await page.locator('.task img').waitFor();assert.match(await page.locator('.task .pill').textContent(),/已完成/);report.checks.push('image generation UI handles local stub result without real AI call');
+  assert.equal(generationBases[0],savedBase);
+  report.checks.push('failed model discovery with a different gateway prefix does not change active configuration');
   await page.locator('#image-form [name="image"]').setInputFiles({name:'reference.gif',mimeType:'image/gif',buffer:Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64')});
   await page.waitForFunction(()=>document.querySelector('.preview-image')?.src.startsWith('data:image/gif;'));
   await page.locator('#image-form [name="size"]').fill('auto');
@@ -75,8 +87,40 @@ try{
   await page.locator('#image-form [name="image"]').setInputFiles([]);
   await page.locator('#image-form textarea').fill('超时状态测试');
   await page.getByRole('button',{name:'提交任务',exact:true}).click();
-  await page.getByText('待核对',{exact:true}).waitFor();
+  await page.locator('.task .pill').filter({hasText:'待核对'}).waitFor();
   report.checks.push('a timed-out paid request is shown as unconfirmed');
+  aiTimeout=false;
+  await page.locator('[data-studio-type="retouch"]').click();
+  await page.locator('#image-form [name="workflowImages"]').setInputFiles({name:'retouch.png',mimeType:'image/png',buffer:Buffer.from(pixel,'base64')});
+  await page.locator('.studio-reference').waitFor();
+  await page.locator('#image-form [name="description"]').fill('保留原商品刻字');
+  await page.getByRole('button',{name:'提交任务',exact:true}).click();
+  const retouch=page.locator('.task').filter({hasText:'商品精修图'});
+  try{await retouch.locator('img').waitFor({timeout:6000});}
+  catch(error){throw new Error(`Retouch did not produce a result. Requests: ${aiInputs.length}. UI: ${await page.locator('main').innerText()}. Toast: ${await page.locator('#toast').textContent()}`,{cause:error});}
+  assert.ok(aiInputs.at(-1).images[0].startsWith('data:image/png;'));
+  assert.match(aiInputs.at(-1).prompt,/保留原商品刻字/);
+  assert.equal(aiInputs.length,4);
+  await page.reload();
+  await retouch.locator('img').waitFor();
+  await page.getByRole('searchbox',{name:'按商品 ID 或提示词筛选'}).fill('商品精修图');
+  assert.equal(await page.locator('.task').count(),1);
+  await retouch.getByRole('button',{name:'预览',exact:true}).click();
+  await page.getByRole('dialog').locator('.studio-result-preview').waitFor();
+  await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
+  await retouch.getByRole('button',{name:'删除本机记录',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'确认删除',exact:true}).click();
+  await page.getByText('没有符合筛选条件的任务',{exact:true}).waitFor();
+  report.checks.push('retouch sends one request and local history survives reload, filters, previews and deletes');
+  await page.evaluate(()=>{
+    const saved=JSON.parse(localStorage.getItem('personal-tk-v1'));
+    saved.settings.baseUrl+='/changed-after-save';
+    localStorage.setItem('personal-tk-v1',JSON.stringify(saved));
+  });
+  await page.reload();
+  await page.locator('[data-nav="settings"]').click();
+  assert.equal(await page.locator('[name="apiKey"]').inputValue(),'');
+  report.checks.push('a reloaded session never pairs a key with a different saved API path');
   for(const id of ['opportunities','collections','flashsales','discounts','violations','reviews','hotsale','rankings','exchange','resources','updates']){await page.locator('[data-nav="'+id+'"]').click();assert.equal(await page.locator('main h1').count(),1);assert.equal(await page.getByText('[object Object]',{exact:false}).count(),0);}
   report.checks.push('all pages render without object labels or script errors');
   const clean=await browser.newContext({viewport:{width:1280,height:960},colorScheme:'light'});

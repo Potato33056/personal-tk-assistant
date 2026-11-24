@@ -1,24 +1,42 @@
+import {normalizeBaseUrl} from './providers.js';
+
 const extension=!!globalThis.chrome?.runtime?.id;
 let token='';
 export const isExtension=extension;
+export function providerScope(settings){
+  return JSON.stringify([settings.type,normalizeBaseUrl(settings.baseUrl)]);
+}
+function scopedKey(settings,credential){
+  try{return credential?.scope===providerScope(settings)?String(credential.key??''):'';}catch{return '';}
+}
 export async function loadSaved(){
-  if(extension){const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','tasks','cache','pageTools','flashGroupSize','discountGroupSize','productFetchSize']),chrome.storage.session.get('apiKey')]);return {...local,apiKey:session.apiKey||''};}
+  if(extension){
+    const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','tasks','cache','pageTools','flashGroupSize','discountGroupSize','productFetchSize']),chrome.storage.session.get('aiCredential')]);
+    return {...local,apiKey:scopedKey(local.settings,session.aiCredential)};
+  }
   let data={};try{data=JSON.parse(localStorage.getItem('personal-tk-v1')||'{}');}catch{}
-  return {...data,apiKey:sessionStorage.getItem('personal-tk-key')||''};
+  let credential;try{credential=JSON.parse(sessionStorage.getItem('personal-tk-credential')||'null');}catch{}
+  return {...data,apiKey:scopedKey(data.settings,credential)};
 }
 export async function saveLocal(data){
   if(extension)return chrome.storage.local.set(data);
   let previous={};try{previous=JSON.parse(localStorage.getItem('personal-tk-v1')||'{}');}catch{}
   localStorage.setItem('personal-tk-v1',JSON.stringify({...previous,...data}));
 }
-export async function saveKey(apiKey){
-  if(extension)return chrome.storage.session.set({apiKey});
-  sessionStorage.setItem('personal-tk-key',apiKey);
+export async function saveKey(apiKey,settings){
+  const credential=apiKey?{scope:providerScope(settings),key:apiKey}:null;
+  if(extension){
+    if(credential)await chrome.storage.session.set({aiCredential:credential});
+    await chrome.storage.session.remove(credential?'apiKey':['aiCredential','apiKey']);
+    return;
+  }
+  if(credential)sessionStorage.setItem('personal-tk-credential',JSON.stringify(credential));
+  else sessionStorage.removeItem('personal-tk-credential');
+  sessionStorage.removeItem('personal-tk-key');
 }
 export async function allowProvider(baseUrl){
-  const url=new URL(baseUrl);
-  if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))throw new Error('AI 地址请使用 HTTPS；本地服务可使用 localhost。');
-  if(extension){const ok=await chrome.permissions.request({origins:[url.origin+'/*']});if(!ok)throw new Error('未授予该 AI 服务地址的访问权限。');}
+  const url=new URL(normalizeBaseUrl(baseUrl));
+  if(extension){const ok=await chrome.permissions.request({origins:[url.protocol+'//'+url.hostname+'/*']});if(!ok)throw new Error('未授予该 AI 服务地址的访问权限。');}
 }
 export async function context(){if(!extension)return {connected:false};const response=await chrome.runtime.sendMessage({type:'CONTEXT'});return response?.data||{connected:false};}
 export async function readCurrencyRegion(contextEpoch){
@@ -90,7 +108,7 @@ export async function callAI(operation,config,input,signal){
   if(extension){const providers=await import('./providers.js');return providers[operation](config,{...input,signal});}
   if(!token){const r=await fetch('/api/bootstrap',{cache:'no-store'});if(!r.ok)throw new Error('请使用“启动试用.cmd”打开本地试运行。');token=(await r.json()).token;}
   const response=await fetch('/api/ai',{method:'POST',headers:{'Content-Type':'application/json','X-Trial-Token':token},body:JSON.stringify({operation,config,input}),signal});
-  const result=await response.json();if(!response.ok)throw Object.assign(new Error(result.error||'AI 请求失败'),{code:result.code});return result;
+  const result=await response.json();if(!response.ok)throw Object.assign(new Error(result.error||'AI 请求失败'),{code:result.code,status:result.upstreamStatus});return result;
 }
 export function download(content,name,type){
   const blob=content instanceof Blob?content:new Blob([content],{type});const url=URL.createObjectURL(blob);
