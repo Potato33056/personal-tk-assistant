@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 3
-- **Last Active**: 2026-11-23
+- **Total Sessions**: 4
+- **Last Active**: 2026-11-24
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~112 | Active |
+| `journal-1.md` | ~148 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 4 | 2026-11-24 | v0.2.22 audit personal business preconditions | `d320f23` | `codex/flash-sale-recovery` |
 | 3 | 2026-11-23 | v0.2.21 correct flash sale region precondition | `d82ab74` | `codex/flash-sale-recovery` |
 | 2 | 2026-11-23 | v0.2.20 package and GitHub publication | `78ebbf6`, `83fd9ac` | `codex/flash-sale-recovery` |
 | 1 | 2026-11-23 | v0.2.20 flash sale recovery | `83fd9ac` | `codex/flash-sale-recovery` |

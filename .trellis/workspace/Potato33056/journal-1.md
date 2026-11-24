@@ -110,3 +110,39 @@ Original source recheck after user Thai screenshot: author-menu visibility was w
 ### Next Steps
 
 - Install latest ZIP, reload extension and test current-shop candidate reads then one intended activity; actual CLF only needed for original menu visibility comparison.
+
+
+## Session 4: v0.2.22 audit personal business preconditions
+<!-- trellis-session: v=2 fp=eb834f6e5483e918 -->
+
+**Date**: 2026-11-24
+**Task**: v0.2.22 audit personal business preconditions
+**Branch**: `codex/flash-sale-recovery`
+
+### Summary
+
+Audited all19 source modules and business field gates against original owners; corrected confirmed personal-only preconditions and documented retained original controls.
+
+### Main Changes
+
+- Fixed partial flash and traffic operations, decimal prices, local edit redirect, optional opportunity config/page request, unrelated global seller requirement and nullable selling method.
+- Removed own-AI personal file/size/count/model-list/model-ID/token-budget caps where the implemented protocol already supports the chosen input; no new backend or author-account workflows.
+- ZIP25 files match dist; SHA25650042ac4047c874d9a84f09ba6d308e9a138ed5059cd10e889cbce9afbdafd2f. main/feature/v0.2.22 pushed.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d320f23` | fix: remove unsupported personal business preconditions |
+
+### Testing
+
+- [OK] Build0.2.22, 130 offline tests and both browser suites pass. Exact original-function comparisons and positive regressions. Real network0, no merchant or paid AI actions.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Personal real-shop and own paid-AI acceptance remain separate; use verified update ZIP and retain platform login, verification, permissions and shop isolation.

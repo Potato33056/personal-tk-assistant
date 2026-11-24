@@ -13,10 +13,10 @@ Audit implemented business gates against TK Aurora v3.2.2 and remove all confirm
 
 ## Acceptance Criteria
 
-- [ ] All 19 source JS files and business-field schema restrictions triaged; implemented restriction groups have source evidence or a concrete correction.
-- [ ] Confirmed mismatches fixed and regression-tested without removing legitimate platform/protocol controls.
-- [ ] Build, offline and affected browser simulations pass; simulated versus real acceptance remains explicit.
-- [ ] Updated package matches dist; task evidence and code committed/pushed.
+- [x] All 19 source JS files and business-field schema restrictions triaged; implemented restriction groups have source evidence or a concrete correction.
+- [x] Confirmed mismatches fixed and regression-tested without removing legitimate platform/protocol controls.
+- [x] Build, offline and affected browser simulations pass; simulated versus real acceptance remains explicit.
+- [x] Updated package matches dist; task evidence and code committed/pushed.
 
 ## Notes
 
