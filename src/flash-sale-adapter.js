@@ -93,10 +93,15 @@ export async function readFlashSalePage({page,expected},pageUrl,pageContext,asse
   await assertPage();
   return {availability:'available',context,total,products:products.map(product=>{
     const info=abnormal?.[product.product_id]??product.product_abnormal_info;
+    const overlaps=Array.isArray(info?.abnormal_infos)?info.abnormal_infos.flatMap(item=>
+      Array.isArray(item?.overlap_promotion_list)?item.overlap_promotion_list:[]):[];
+    const activities=overlaps.flatMap(overlap=>Array.isArray(overlap?.seller_promotion_infos)?overlap.seller_promotion_infos:[])
+      .map(activity=>activity?.name||activity?.id||(activity?.promotion_detail_type!=null?`活动类型 ${activity.promotion_detail_type}`:''))
+      .filter(name=>typeof name==='string'&&name.trim());
     const skus=product.skus;
     const validSkus=Array.isArray(skus)&&skus.every(sku=>/^\d+$/.test(String(sku?.sku_id??'')));
     return {id:String(product.product_id),name:product.product_name,status:product.product_status,priceRange:product.sale_price_range,stock:product.inventory_quantity,
-      skus:validSkus?skus:null,overlapping:Array.isArray(info?.abnormal_infos)&&info.abnormal_infos.some(item=>Array.isArray(item?.overlap_promotion_list)&&item.overlap_promotion_list.length>0)};
+      image:product.image?.thumb_url_list?.[0],activities:[...new Set(activities)],skus:validSkus?skus:null,overlapping:overlaps.length>0};
   })};
 }
 

@@ -756,8 +756,11 @@ try {
       for(const local of [true,false]){
         const label=local?'本地':'跨境',shopOrigin=local?'https://seller-th.tiktok.com':merchantOrigin;
         const apiOrigin=local?shopOrigin:'https://api16-normal-sg.tiktokshopglobalselling.com';
+        const title=`泰国${label}模拟商品 · `+'ของเล่นเสริมพัฒนาการสำหรับเด็ก ตัวต่อสีสันสดใส พร้อมชุดเรียนรู้และฝึกทักษะ '.repeat(5).trim();
+        const thumbnail=shopOrigin+'/flash-thumb.gif';
         await context.route(shopOrigin+'/homepage',route=>route.fulfill({contentType:'text/html',body:'<main>Isolated Thai merchant fixture</main>'}));
         await context.route(shopOrigin+'/api/timezone-fixture?*',route=>route.fulfill({json:{code:0}}));
+        await context.route(thumbnail,route=>route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAHSMuAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==','base64')}));
         let thaiReadVerification=local;
         await context.route(apiOrigin+flashReadPath+'?*',route=>{
           const headers={'access-control-allow-origin':shopOrigin,'access-control-allow-credentials':'true',
@@ -767,8 +770,9 @@ try {
           Object.assign(headers,{'x-tt-verify-id':'fixture-only','x-ware-csrf-token':'required','bdturing-verify':'',
             'access-control-expose-headers':'x-tt-verify-id,x-ware-csrf-token,bdturing-verify'});
           if(thaiReadVerification)return route.fulfill({headers,json:{code:0,data:{code:10000}}});
-          return route.fulfill({headers,json:{code:0,data:{total_count:1,products:[{product_id:thaiProductId,product_name:`泰国${label}模拟商品`,
-            inventory_quantity:10,sale_price_range:{lowest_price:'฿50.00',highest_price:'฿50.00'},
+          return route.fulfill({headers,json:{code:0,data:{total_count:1,products:[{product_id:thaiProductId,product_name:title,
+            image:{thumb_url_list:[thumbnail]},inventory_quantity:10,sale_price_range:{lowest_price:'฿50.00',highest_price:'฿50.00'},
+            product_abnormal_info:{abnormal_infos:[{overlap_promotion_list:[{seller_promotion_infos:[{name:'[TH] 店铺折扣活动'},{name:'另一项活动'}]}]}]},
             skus:[{sku_id:thaiSkuId,sku_name:'模拟 SKU',inventory_quantity:10,sale_price_range:{lowest_price:'฿50.00',lowest_price_value:'50'}}]}]}}});
         });
         await worker.evaluate(({local,apiOrigin,thaiSellerId})=>{
@@ -796,8 +800,31 @@ try {
           thaiReadVerification=false;
           await thai.getByRole('button',{name:'重试读取',exact:true}).click();
         }
-        await thai.getByText(`泰国${label}模拟商品`,{exact:true}).waitFor();
+        await thai.getByText(title,{exact:true}).waitFor();
         await thai.getByText('店铺时区 Asia/Bangkok',{exact:true}).waitFor();
+        if(local){
+          const panel=thai.locator('.flash-workspace');
+          await thai.locator('.flash-table img').evaluate(img=>img.decode());
+          assert.equal(await thai.getByText('[TH] 店铺折扣活动',{exact:true}).getAttribute('title'),'[TH] 店铺折扣活动、另一项活动');
+          assert.equal(await thai.getByRole('link',{name:'查看店铺活动'}).getAttribute('href'),shopOrigin+'/promotion/marketing-tools/management?tab=3');
+          const measure=()=>panel.evaluate(node=>{
+            const table=node.querySelector('.flash-table-wrap'),groups=node.querySelector('.flash-config-groups'),product=node.querySelector('.product-title');
+            return {columns:getComputedStyle(groups).gridTemplateColumns.split(' ').length,
+              titleClamped:product.scrollHeight>product.clientHeight,
+              panelFits:node.scrollWidth===node.clientWidth,
+              tableScrolls:table.scrollWidth>table.clientWidth};
+          });
+          await thaiSeller.setViewportSize({width:1440,height:900});
+          await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-desktop.png')});
+          const wide=await measure();
+          assert.deepEqual(wide,{columns:3,titleClamped:true,panelFits:true,tableScrolls:false});
+          await thaiSeller.setViewportSize({width:390,height:844});
+          await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-mobile.png')});
+          const narrow=await measure();
+          assert.deepEqual(narrow,{columns:1,titleClamped:true,panelFits:true,tableScrolls:true});
+          report.tests.flashSaleLayout={wide,narrow,merchantImageAndPromotion:true};
+          await thaiSeller.setViewportSize({width:1280,height:900});
+        }
         await thai.getByRole('button',{name:'预览 SKU',exact:true}).click();
         await thai.getByLabel(`SKU ${thaiSkuId} 价格模式`).selectOption('fixed_price');
         await thai.getByLabel(`SKU ${thaiSkuId} 价格数值`).fill('35');

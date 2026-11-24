@@ -36,7 +36,7 @@ const productFetchPageSize=50;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.23';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.24';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:state.view==='flashsales'?flashSale.context:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||productWriteBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -292,44 +292,68 @@ function flashSaleWorkspace(){
   const complete=f.total!==null&&f.items.length===f.total&&!f.error;
   const status=f.loading?`正在读取秒杀商品${f.total===null?'':` · ${f.items.length}/${f.total}`}`:
     f.total===null?'尚未读取秒杀商品':`已读取 ${f.items.length}/${f.total} 件候选商品`;
-  const fields=headings().fields.map(field=>{
-    if(field.key==='limitUser')return '<label class="field">客户限购<input type="number" disabled><small>v3.2.2 秒杀创建请求只提交 SKU 总限购量。</small></label>';
+  const fields=Object.fromEntries(headings().fields.map(field=>[field.key,renderField(field)]));
+  function renderField(field){
+    if(field.key==='limitUser')return '<label class="field">客户限购<input type="number" disabled aria-describedby="flash-limit-help"></label>';
     const value=f.config[field.key]??field.default??'';
     const dependency=Object.entries(field.visibleWhen||{})[0];
     const hidden=dependency&&dependency[1]!==f.config[dependency[0]];
     const attributes=dependency?`data-flash-dependency="${esc(dependency[0])}" data-flash-value="${esc(dependency[1])}" ${hidden?'hidden':''}`:'';
-    if(field.options)return `<label class="field">${esc(field.label)}<select name="${field.key}">${field.options.map(item=>option(item.value,item.label,value)).join('')}</select></label>`;
-    if(field.type==='datetime-range')return `<fieldset class="fields" ${attributes}><legend>${esc(field.label)}</legend>
+    if(field.options)return `<label class="field flash-mode">${esc(field.label)}<select name="${field.key}">${field.options.map(item=>option(item.value,item.label,value)).join('')}</select></label>`;
+    if(field.type==='datetime-range')return `<fieldset class="flash-date-range" ${attributes}><legend>${esc(field.label)}</legend>
       <label class="field">开始<input type="datetime-local" name="start" value="${esc(f.config.start)}" required ${hidden?'disabled':''}></label>
       <label class="field">结束<input type="datetime-local" name="end" value="${esc(f.config.end)}" required ${hidden?'disabled':''}></label></fieldset>`;
     return `<label class="field" ${attributes}>${esc(field.label)}<input name="${field.key}" type="number" value="${esc(value)}"
       ${field.min!=null?`min="${field.min}"`:''} ${field.max!=null?`max="${field.max}"`:''} step="${field.step??(['lowestSkuDiscount','otherSkuDiscount','lowestSkuReduction','otherSkuReduction'].includes(field.key)?'any':1)}"
       ${field.default!=null?'required':''} ${hidden?'disabled':''}></label>`;
-  }).join('');
+  }
   const all=current.length>0&&current.every(row=>f.selected.has(row.id));
-  return `${f.error?`<div role="alert">${notice(f.error,'error')}</div>`:''}
+  return `<div class="flash-workspace">${f.error?`<div role="alert">${notice(f.error,'error')}</div>`:''}
     ${f.pending?`<div class="surface" role="alert"><p>「${esc(f.pending.name)}」创建结果待确认。</p><div class="actions">
       <a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">查看商家活动记录</a>${btn('我已核对活动记录','ack-flash')}</div></div>`:''}
-    <form id="flash-search" class="toolbar"><label class="field">商品标题、商品 ID 或 SKU ID<input name="keyword" value="${esc(f.keyword)}"></label>
+    <form id="flash-activity" class="surface flash-config" aria-labelledby="flash-config-title">
+      <div class="flash-config-head"><h2 id="flash-config-title">秒杀活动配置</h2>
+        <label class="flash-group-size">每组商品数<input name="groupSize" type="number" min="10" max="${FLASH_MAX_GROUP_SIZE}" value="${esc(f.config.groupSize)}" required></label></div>
+      <div class="flash-config-groups">
+        <section class="flash-config-group" aria-labelledby="flash-time-title"><h3 id="flash-time-title">时间设置</h3>
+          <div class="flash-controls">${fields.timeType}${fields.timeRange}${fields.hours}${fields.extensionCount}</div></section>
+        <section class="flash-config-group" aria-labelledby="flash-price-title"><h3 id="flash-price-title">价格模式</h3>
+          <div class="flash-controls">${fields.mode}${fields.lowestSkuDiscount}${fields.otherSkuDiscount}${fields.lowestSkuReduction}${fields.otherSkuReduction}</div></section>
+        <section class="flash-config-group" aria-labelledby="flash-limit-title"><h3 id="flash-limit-title">限购设置</h3>
+          <div class="flash-controls">${fields.limitTotal}${fields.limitUser}</div>
+          <small id="flash-limit-help">当前创建仅提交 SKU 总限购量。</small></section>
+      </div>
+    </form>
+    <form id="flash-search" class="surface toolbar flash-search"><label class="field">商品标题、商品 ID 或 SKU ID
+      <input type="search" name="keyword" value="${esc(f.keyword)}"></label>
       <button type="submit">搜索</button>${btn(f.error?'重试读取':'重新加载','load-flash',f.loading?'disabled':'')}
       <span role="status" class="muted">${esc(status)}</span></form>
-    <form id="flash-activity" class="surface"><div class="fields">${fields}
-      <label class="field">每组商品数<input name="groupSize" type="number" min="10" max="${FLASH_MAX_GROUP_SIZE}" value="${esc(f.config.groupSize)}" required></label></div>
-      <div class="actions"><button class="primary" type="submit" ${!f.loading&&rows.length?'':'disabled'}>预览活动${f.selected.size?`（已选 ${f.selected.size} 件）`:''}</button>
-      <span class="muted">${f.context?.timeZone?`店铺时区 ${esc(f.context.timeZone)}`:'读取到店铺时区后可提交创建'}</span></div></form>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="秒杀候选商品"><table><thead><tr>
+    <section class="flash-results" aria-labelledby="flash-results-title">
+      <div class="flash-results-head"><div><h2 id="flash-results-title">候选商品</h2>
+        <small>${f.context?.timeZone?`店铺时区 ${esc(f.context.timeZone)}`:'读取到店铺时区后可提交创建'}</small></div>
+        <div class="actions"><a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">查看店铺活动</a>
+        <button class="primary" type="submit" form="flash-activity" ${!f.loading&&rows.length?'':'disabled'}>预览活动${f.selected.size?`（已选 ${f.selected.size} 件）`:''}</button></div></div>
+    <div class="table-wrap flash-table-wrap" tabindex="0" role="region" aria-label="秒杀候选商品"><table class="flash-table">
+      <colgroup><col class="flash-select-col"><col class="flash-product-col"><col class="flash-stock-col"><col class="flash-price-col"><col class="flash-sku-col"><col><col class="flash-action-col"></colgroup>
+      <thead><tr>
       <th><input type="checkbox" data-flash-all aria-label="勾选本页商品" ${all?'checked':''} ${current.length?'':'disabled'}></th>
-      <th>商品信息</th><th>当前价格</th><th>库存</th><th>SKU</th><th>活动提示</th><th>操作</th></tr></thead><tbody>
+      <th>商品信息</th><th class="numeric">库存</th><th>原价</th><th class="numeric">SKU</th><th>关联活动</th><th>操作</th></tr></thead><tbody>
       ${current.length?current.map(product=>{
         const {lowest_price:low,highest_price:high}=product.priceRange??{};
+        const image=safeUrl(product.image),title=esc(product.name||'未知商品');
+        const activities=product.activities??[];
         return `<tr><td><input type="checkbox" data-flash-select="${product.id}" aria-label="勾选商品 ${product.id}" ${f.selected.has(product.id)?'checked':''}></td>
-          <td><strong>${esc(product.name||'未知商品')}</strong> <small>${product.id}</small></td><td>${esc(low?high&&low!==high?`${low} ~ ${high}`:low:'—')}</td>
-          <td>${esc(product.stock??'—')}</td><td>${Array.isArray(product.skus)?product.skus.length:'—'}</td>
-          <td>${product.overlapping?'存在重叠活动':'—'}</td>
+          <td><div class="product-info">${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:''}
+            <div class="product-details"><p class="product-title" title="${title}">${title}</p>
+            <small class="product-id">ID: <span>${product.id}</span></small></div></div></td>
+          <td class="numeric">${esc(product.stock??'—')}</td><td>${esc(low?high&&low!==high?`${low} ~ ${high}`:low:'—')}</td>
+          <td class="numeric">${Array.isArray(product.skus)?product.skus.length:'—'}</td>
+          <td>${activities.length?`<span class="pill flash-promotion-name" title="${esc(activities.join('、'))}">${esc(activities[0])}</span>${activities.length>1?` <small>+${activities.length-1}</small>`:''}`:
+            product.overlapping?'<span class="pill">存在重叠活动</span>':'—'}</td>
           <td>${btn('预览 SKU','preview-flash-skus',`data-id="${product.id}" ${product.skus?.length?'':'disabled'}`)}</td></tr>`;
-      }).join(''):`<tr><td class="empty" colspan="7">${f.error?'读取失败':f.loading?'正在读取…':complete?(f.keyword?'没有符合搜索条件的商品':'暂无符合条件的秒杀候选商品'):'尚未读取'}</td></tr>`}
+      }).join(''):`<tr><td class="empty" colspan="7"><span class="empty-message">${f.error?'读取失败':f.loading?'正在读取…':complete?(f.keyword?'没有符合搜索条件的商品':'暂无符合条件的秒杀候选商品'):'尚未读取'}</span></td></tr>`}
     </tbody></table></div><div class="pagination">${btn('上一页','flash-page',`data-page="${f.page-1}" ${f.page<=1?'disabled':''}`)}
-      <span>${f.page} / ${pageCount}</span>${btn('下一页','flash-page',`data-page="${f.page+1}" ${f.page>=pageCount?'disabled':''}`)}</div>`;
+      <span>${f.page} / ${pageCount}</span>${btn('下一页','flash-page',`data-page="${f.page+1}" ${f.page>=pageCount?'disabled':''}`)}</div></section></div>`;
 }
 async function loadFlashSale({reload=false}={}){
   if(!ctx.canReadProducts||flashSale.loading)return;
