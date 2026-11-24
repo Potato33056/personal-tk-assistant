@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TK极光 · 个人试用版",
-  "version": "0.2.31",
+  "version": "0.2.32",
   "description": "按 TK极光 v3.2.2 核对的自用初版：商品只读查询、指标列和本人 AI 服务接入。",
   "minimum_chrome_version": "120",
   "permissions": [

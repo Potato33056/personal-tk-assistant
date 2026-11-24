@@ -1,1 +1,3 @@
 {"file": ".trellis/spec/frontend/business-restrictions.md", "reason": "Source-backed business prerequisites and shop scope"}
+{"file": ".trellis/spec/frontend/flash-sale-recovery.md", "reason": "Flash category transactions, sync, partial reads and pending outcomes"}
+{"file": ".trellis/tasks/11-24-business-parity-audit/research/0.2.32-flash-source-review.md", "reason": "Source owners for flash query, sync, help and selection scope"}

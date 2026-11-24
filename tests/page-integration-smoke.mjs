@@ -959,19 +959,35 @@ try {
         await context.route(shopOrigin+'/homepage',route=>route.fulfill({contentType:'text/html',body:'<main>Isolated Thai merchant fixture</main>'}));
         await context.route(shopOrigin+'/api/timezone-fixture?*',route=>route.fulfill({json:{code:0}}));
         await context.route(thumbnail,route=>route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAHSMuAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==','base64')}));
-        let thaiReadVerification=local,readCategory,heldCountProbe;
+        let thaiReadVerification=local,readCategory,heldCountProbe,heldCategoryRead,categoryScenario='',fullSyncFailure=false;
         const thaiPageSizes=[];
+        const thaiCandidateReads=[];
         await context.route(apiOrigin+flashReadPath+'?*',async route=>{
           const headers={'access-control-allow-origin':shopOrigin,'access-control-allow-credentials':'true',
             'access-control-allow-methods':'POST','access-control-allow-headers':'content-type'};
           if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
           assertPageFlashRequest(route.request(),thaiSellerId);
-          const {category_id:categoryId,page_size:pageSize}=route.request().postDataJSON();
+          const {category_id:categoryId,page_size:pageSize,page_index:pageIndex}=route.request().postDataJSON();
           readCategory=categoryId;thaiPageSizes.push(pageSize);
+          thaiCandidateReads.push({categoryId,pageSize,pageIndex});
           if(pageSize===1&&heldCountProbe)await heldCountProbe;
           Object.assign(headers,{'x-tt-verify-id':'fixture-only','x-ware-csrf-token':'required','bdturing-verify':'',
             'access-control-expose-headers':'x-tt-verify-id,x-ware-csrf-token,bdturing-verify'});
           if(thaiReadVerification)return route.fulfill({headers,json:{code:0,data:{code:10000}}});
+          if(!categoryId&&fullSyncFailure)return route.fulfill({headers,json:{code:17009998,message:'模拟全店同步失败'}});
+          if(categoryId&&categoryScenario){
+            if(heldCategoryRead)await heldCategoryRead;
+            if(categoryScenario==='partial'&&pageIndex===1000)return route.fulfill({headers,json:{code:17009999,message:'模拟类目第二页失败'}});
+            const products=Array.from({length:Math.min(pageSize,1001-pageIndex)},(_,offset)=>{
+              const index=pageIndex+offset,variant=categoryScenario==='replace'&&index===1000?1001:index;
+              return {product_id:String(BigInt(thaiProductId)+1000n+BigInt(variant)),product_name:`类目分页模拟商品 ${variant}`,
+                image:{thumb_url_list:[thumbnail]},inventory_quantity:10,
+                sale_price_range:{lowest_price:'฿50.00',highest_price:'฿50.00',lowest_price_value:'50'},
+                skus:[{sku_id:String(BigInt(thaiSkuId)+10000n+BigInt(variant)),sku_name:`类目模拟 SKU ${variant}`,
+                  inventory_quantity:10,sale_price_range:{lowest_price:'฿50.00',lowest_price_value:'50'}}]};
+            });
+            return route.fulfill({headers,json:{code:0,data:{total_count:1001,products}}});
+          }
           return route.fulfill({headers,json:{code:0,data:{total_count:1,products:[{product_id:thaiProductId,product_name:title,
             image:{thumb_url_list:[thumbnail]},inventory_quantity:10,sale_price_range:{lowest_price:'฿50.00',highest_price:'฿50.00'},
             product_abnormal_info:{abnormal_infos:[{overlap_promotion_list:[{seller_promotion_infos:[{name:'[TH] 店铺折扣活动',promotion_detail_type:11},{name:'另一项活动'}]}]}]},
@@ -986,7 +1002,7 @@ try {
             if(url.origin!==apiOrigin||options?.headers?.['x-tt-oec-region']!=='TH'||url.searchParams.get('oec_seller_id')!==thaiSellerId)
               throw Error('Unexpected Thai merchant request');
             if(url.pathname==='/api/v1/product/product_creation/preload_all_categories')
-              return Response.json({code:0,categories:[{id:'77',parent_id:'0',name:'配件'}]});
+              return Response.json({code:0,categories:[{id:'77',parent_id:'0',name:'配件'},{id:'88',parent_id:'0',name:'另一类目'}]});
             self.thaiRequests.push({path:url.pathname,origin:url.origin,timezone:url.searchParams.get('timezone_name'),body:JSON.parse(options.body)});
             if(url.pathname==='/api/v1/promotion/flash_sale/create')return self.thaiCreateDenied?
               Response.json({code:17003134,message:'无创建新活动的权限'}):new Response('{"code":0,"data":{"promotion_id":9007199254740993773}}');
@@ -1016,7 +1032,7 @@ try {
             await thai.locator('[data-nav="discounts"]').click();
             await thai.getByText('已显示 1 件缓存商品 · 正在核对数量',{exact:true}).waitFor({timeout:10000});
             await thai.getByText(title,{exact:true}).waitFor();
-            assert.equal(await thai.getByRole('button',{name:'预览活动',exact:true}).isEnabled(),false);
+            assert.equal(await thai.locator('button[form="flash-activity"]').isEnabled(),false);
           }finally{release();heldCountProbe=null;}
           await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
           assert.deepEqual(thaiPageSizes.slice(beforeWarm),[1]);
@@ -1044,6 +1060,128 @@ try {
           assert.deepEqual(narrow,{columns:1,titleClamped:true,panelFits:true,tableScrolls:true});
           report.tests.flashSaleLayout={wide,narrow,merchantImageAndPromotion:true};
           await thaiSeller.setViewportSize({width:1280,height:900});
+          await thai.getByRole('button',{name:'注意事项',exact:true}).click();
+          await thai.getByText('1. 秒杀价必须低于该商品过去 14 天内的最低价。',{exact:true}).waitFor();
+          await thai.getByText('2. 若该时间段内无成交记录，则秒杀价仅需低于原价。',{exact:true}).waitFor();
+          await thai.getByRole('button',{name:'知道了',exact:true}).click();
+          await thai.locator(`[data-flash-select="${thaiProductId}"]`).check();
+          await thai.locator('[data-flash-scope]').getByText('创建范围：已选 1 件商品',{exact:true}).waitFor();
+          fullSyncFailure=true;
+          await thai.getByRole('button',{name:'同步商品',exact:true}).click();
+          await thai.getByRole('alert').filter({hasText:'17009998'}).waitFor();
+          await thai.getByText(title,{exact:true}).waitFor();
+          assert.equal(await thai.locator(`[data-flash-select="${thaiProductId}"]`).isChecked(),true);
+          fullSyncFailure=false;
+          await thai.getByRole('button',{name:'重试读取',exact:true}).click();
+          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+          assert.equal(await thai.locator(`[data-flash-select="${thaiProductId}"]`).isChecked(),true);
+          fullSyncFailure=true;
+          await thai.getByRole('button',{name:'同步商品',exact:true}).click();
+          await thai.getByRole('alert').filter({hasText:'17009998'}).waitFor();
+          fullSyncFailure=false;
+          await thai.getByRole('button',{name:'同步商品',exact:true}).click();
+          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+          assert.equal(await thai.locator(`[data-flash-select="${thaiProductId}"]`).isChecked(),true);
+          await thai.locator('[data-action="choose-flash-category"]').click();
+          await thai.locator('#flash-category-picker').selectOption('77');
+          await thai.getByRole('button',{name:'完成',exact:true}).click();
+          categoryScenario='partial';
+          let releaseCategoryRead;
+          heldCategoryRead=new Promise(resolve=>{releaseCategoryRead=resolve;});
+          try{
+            await thai.getByRole('button',{name:'搜索',exact:true}).click();
+            await thai.getByText(title,{exact:true}).waitFor();
+            assert.equal(await thai.locator('button[form="flash-activity"]').isEnabled(),false);
+            assert.equal(await thai.locator(`[data-flash-select="${thaiProductId}"]`).isChecked(),true);
+          }finally{releaseCategoryRead();heldCategoryRead=null;}
+          await thai.getByRole('alert').filter({hasText:'类目筛选未完成'}).waitFor();
+          await thai.getByText(title,{exact:true}).waitFor();
+          assert.equal(await thai.locator('.flash-table .product-title').count(),1);
+          assert.equal(await thai.locator(`[data-flash-select="${thaiProductId}"]`).isChecked(),true);
+          assert.equal(await thai.locator('button[form="flash-activity"]').isEnabled(),false);
+          assert.equal(await worker.evaluate(()=>self.thaiRequests.filter(call=>call.path.endsWith('/create')).length),0);
+          const beforeFailureReset=thaiCandidateReads.length;
+          await thai.getByRole('button',{name:'重置',exact:true}).click();
+          await thai.getByText(title,{exact:true}).waitFor();
+          assert.equal(thaiCandidateReads.length,beforeFailureReset);
+          assert.equal(await thai.locator('button[form="flash-activity"]').isEnabled(),true);
+          assert.equal(await thai.getByRole('alert').filter({hasText:'类目筛选未完成'}).count(),0);
+          await thai.locator(`[data-flash-select="${thaiProductId}"]`).check();
+          await thai.locator('[data-action="choose-flash-category"]').click();
+          await thai.locator('#flash-category-picker').selectOption('77');
+          await thai.getByRole('button',{name:'完成',exact:true}).click();
+          await thai.getByRole('button',{name:'搜索',exact:true}).click();
+          await thai.getByRole('alert').filter({hasText:'类目筛选未完成'}).waitFor();
+          categoryScenario='complete';
+          let releaseRetryCategory;
+          heldCategoryRead=new Promise(resolve=>{releaseRetryCategory=resolve;});
+          const retryCategoryRequest=thaiSeller.waitForRequest(request=>new URL(request.url()).pathname===flashReadPath&&request.method()==='POST');
+          try{
+            await thai.locator('[data-action="retry-flash-category"]').click();
+            await retryCategoryRequest;
+            await thai.locator('#flash-search [name=keyword]').fill('尚未查询的草稿');
+          }finally{releaseRetryCategory();heldCategoryRead=null;}
+          await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
+          assert.equal(await thai.locator('#flash-search [name=keyword]').inputValue(),'尚未查询的草稿');
+          await thai.locator('[data-flash-scope]').getByText('创建范围：筛选后全部 1001 件商品',{exact:true}).waitFor();
+          assert.equal(await thai.locator('.flash-table input:checked').count(),0);
+          const beforeSameCategorySearch=thaiCandidateReads.length;
+          await thai.locator('#flash-search [name=keyword]').fill('类目分页模拟商品');
+          await thai.getByRole('button',{name:'搜索',exact:true}).click();
+          await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
+          assert.equal(thaiCandidateReads.length,beforeSameCategorySearch);
+          await thai.locator('[data-action="flash-page"][data-page="2"]').click();
+          const categoryLastId=String(BigInt(thaiProductId)+2000n);
+          await thai.getByText('类目分页模拟商品 1000',{exact:true}).waitFor();
+          await thai.locator(`[data-flash-select="${categoryLastId}"]`).check();
+          await thai.locator('[data-action="choose-flash-category"]').click();
+          await thai.locator('#flash-category-picker').selectOption('88');
+          await thai.getByRole('button',{name:'完成',exact:true}).click();
+          const beforeSync=thaiCandidateReads.length;
+          await thai.getByRole('button',{name:'同步商品',exact:true}).click();
+          await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
+          assert.deepEqual(thaiCandidateReads.slice(beforeSync).map(read=>[read.categoryId,read.pageIndex]),[['77',0],['77',1000]]);
+          assert.equal(await thai.locator(`[data-flash-select="${categoryLastId}"]`).isChecked(),true);
+          await thai.locator('[data-flash-scope]').getByText('创建范围：已选 1 件商品',{exact:true}).waitFor();
+          await thai.locator('.flash-results .pagination').getByText('2 / 2',{exact:true}).waitFor();
+          categoryScenario='replace';
+          await thai.getByRole('button',{name:'同步商品',exact:true}).click();
+          await thai.getByText('类目分页模拟商品 1001',{exact:true}).waitFor();
+          assert.equal(await thai.locator('.flash-table input:checked').count(),0);
+          await thai.locator('.flash-results .pagination').getByText('2 / 2',{exact:true}).waitFor();
+          const beforeReset=thaiCandidateReads.length;
+          await thai.getByRole('button',{name:'重置',exact:true}).click();
+          await thai.getByText(title,{exact:true}).waitFor();
+          await thai.locator('[data-flash-scope]').getByText('创建范围：全店 1 件商品',{exact:true}).waitFor();
+          assert.equal(thaiCandidateReads.length,beforeReset);
+          assert.equal(await thai.getByRole('alert').filter({hasText:'类目筛选未完成'}).count(),0);
+          assert.equal(await thai.locator('button[form="flash-activity"]').isEnabled(),true);
+          await thai.locator('[data-action="choose-flash-category"]').click();
+          await thai.locator('#flash-category-picker').selectOption('77');
+          await thai.getByRole('button',{name:'完成',exact:true}).click();
+          let releaseCancelledCategory,cancelledRequest;
+          heldCategoryRead=new Promise(resolve=>{releaseCancelledCategory=resolve;});
+          const cancelledCategoryRequest=thaiSeller.waitForRequest(request=>new URL(request.url()).pathname===flashReadPath&&request.method()==='POST');
+          try{
+            await thai.getByRole('button',{name:'搜索',exact:true}).click();
+            cancelledRequest=await cancelledCategoryRequest;
+            const beforeInFlightReset=thaiCandidateReads.length;
+            await thai.getByRole('button',{name:'重置',exact:true}).click();
+            await thai.getByText(title,{exact:true}).waitFor();
+            assert.equal(thaiCandidateReads.length,beforeInFlightReset);
+            assert.equal(await thai.locator('button[form="flash-activity"]').isEnabled(),true);
+          }finally{releaseCancelledCategory();heldCategoryRead=null;}
+          const cancelledResponse=await cancelledRequest.response();
+          if(cancelledResponse)await cancelledResponse.finished();
+          await thai.getByText(title,{exact:true}).waitFor();
+          assert.equal(await thai.locator('.flash-table .product-title').count(),1);
+          categoryScenario='';
+          report.tests.flashCategoryQuery={atomicCompleteOnly:true,failedQueryKeepsRowsAndSelection:true,
+            failedQueryBlocksCreate:true,resetAfterFailure:true,retry:true,reusesCompleteCategory:true,syncUsesAppliedCategory:true,
+            syncPreservesPageAndValidSelection:true,syncPrunesMissingSelection:true,resetUsesFullSnapshotWithoutRequests:true,
+            inFlightDraftPreserved:true,inFlightResetDropsOldResult:true};
+          report.tests.flashFullShopSync={failedFirstPageKeepsRowsAndSelection:true,retryReadAndSync:true};
+          report.tests.flashSaleHelp={originalPriceRequirements:true,scopeSummary:true};
           const row=thai.getByText(title,{exact:true});
           await thai.locator('[name=productIds]').fill(`999,${thaiSkuId}`);
           await thai.locator('#flash-search [name=keyword]').fill('模拟 SKU');
@@ -1123,6 +1261,12 @@ try {
           await thai.getByRole('button',{name:'关闭',exact:true}).click();
           await thai.locator('[data-nav="discounts"]').click();
           await thai.getByText(title,{exact:true}).waitFor();
+          assert.equal(await thai.getByRole('link',{name:'查看店铺活动',exact:true}).getAttribute('href'),shopOrigin+'/promotion/marketing-tools/management');
+          await thai.getByRole('button',{name:'注意事项',exact:true}).click();
+          await thai.getByText('促销期必须长于 10 分钟，少于 90 天。',{exact:true}).waitFor();
+          await thai.getByText('输入 30 表示减免 30%，即按原价的 70% 销售。',{exact:true}).waitFor();
+          await thai.getByRole('button',{name:'知道了',exact:true}).click();
+          report.tests.flashSaleHelp.productDiscountRequirements=true;
           assert.equal(await thai.locator('[name="timeType"]').count(),0);
           assert.equal(await thai.locator('[name="mode"]').count(),0);
           assert.equal(await thai.getByLabel('每组商品数').inputValue(),'1000');
@@ -1150,6 +1294,23 @@ try {
           await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
           assert.deepEqual(thaiPageSizes.slice(readsBeforeClose),[1000]);
           report.tests.productDiscount={endpoint:writes[0].path,separateFields:true,shopTimeZone:true,skuAndProductLimits:true,exactId:true,refreshAfterCreate:true};
+          await thai.locator('[data-action="choose-flash-category"]').click();
+          await thai.locator('#flash-category-picker').selectOption('77');
+          await thai.getByRole('button',{name:'完成',exact:true}).click();
+          categoryScenario='complete';
+          let releaseStaleCategory;
+          heldCategoryRead=new Promise(resolve=>{releaseStaleCategory=resolve;});
+          const categoryRequest=thaiSeller.waitForRequest(request=>new URL(request.url()).pathname===flashReadPath&&request.method()==='POST');
+          await thai.getByRole('button',{name:'搜索',exact:true}).click();
+          const staleRequest=await categoryRequest;
+          try{
+            await thaiSeller.evaluate(()=>history.pushState({},'', '/product/manage'));
+            await thaiSeller.locator('#tk-personal-page-root iframe').waitFor({state:'detached'});
+          }finally{releaseStaleCategory();heldCategoryRead=null;}
+          const staleResponse=await staleRequest.response();
+          if(staleResponse)await staleResponse.finished();
+          assert.equal(await thaiSeller.locator('#tk-personal-page-root iframe').count(),0);
+          report.tests.flashCategoryQuery.inFlightPageChangeDropsOldPanel=true;
         }
         await thaiSeller.close();
       }

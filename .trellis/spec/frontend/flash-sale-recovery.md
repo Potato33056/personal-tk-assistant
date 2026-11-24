@@ -37,6 +37,14 @@ Run offline runner/adapter tests plus browser integration for RPC/UI changes. As
 
 Original partial snapshots are usable: a later-page failure does not invalidate validated earlier pages in the same scope. Keep the failed count/message and allow preview/create from loaded rows after loading stops; never submit unvalidated failed-page data. Original global discount/reduction inputs permit decimals, so do not impose HTML's default integer step on them.
 
+Category queries have a different contract (`a5515a6e7f731bed0e9e:1463–1550`). Stage all pages and commit the category, applied query, rows, and selection only after a complete read. On failure retain the previous applied rows and selection, retain the failed query separately, show its error, and block activity creation until successful retry or reset. Never roll back old-shop data after scope invalidation.
+
+Keep the full-shop dataset separate from category results. Reset clears category/error/filter/selection state and restores that existing full-shop dataset without a new read. Explicit sync reads the applied query, not an unsubmitted draft category, preserves the current page (clamped to the result), and keeps only still-present, eligible selected IDs. A failed first sync page must not erase an existing same-shop dataset; later full-shop partial reads retain the existing partial-read behavior. A new category clears selection only when it commits.
+
+Browser checks must cover a held category request, failure on a later page with no partial category rows exposed, creation blocked during/error after the query, retry/reset recovery, no-network reset, local same-category search, sync despite a different draft category, preserved page/selection, pruning missing IDs, and in-flight page invalidation. Help and preview-scope UI must not send merchant writes. Source help text is versioned reference behavior, not a fresh verification of current platform policy.
+
+When a failed full-shop sync retains rows with `nextPage=1`, both retry entrances must start a replacement dataset; they must not append page one to the retained ID set and report duplicates. Preserve later-page continuation when `nextPage>1`. Category text inputs stay editable during reads; consume only draft values actually applied by the completed request. Reset invalidates the category revision, and stale success/error/finally callbacks must not overwrite a newer task or clear its loading state.
+
 ## Wrong vs Correct
 
 Wrong: HTTP 502 causes automatic smaller-group retries, or a later RPC error erases exclusions. Correct: preserve pending and stop on ambiguity; preserve cumulative progress on the exception.
