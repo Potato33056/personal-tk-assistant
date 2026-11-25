@@ -185,13 +185,13 @@ export function prepareDiscountConfirmation(config,zone,now=Math.floor(Date.now(
   return {config:{...config,start:wallTime(clock,start),end:wallTime(clock,end)},schedule};
 }
 
-export function createFlashSaleTimeline(config,zone,now=Math.floor(Date.now()/1000)){
+export function createFlashSaleTimeline(config,zone,now=Date.now()/1000){
   const clock=storeClock(zone);
   const label=seconds=>wallTime(clock,seconds).slice(0,16).replace('T',' ');
   if(config.timeType==='hours'){
-    const duration=Math.round(Number(config.hours)*3600),count=Number(config.extensionCount);
-    if(!Number.isSafeInteger(duration)||duration<720||!Number.isInteger(count)||count<0||count>48)throw new Error('活动时长或顺延次数无效。');
-    return {timeType:'hours',count:1+count,duration,zone};
+    const hours=Number(config.hours),duration=hours*3600,count=Number(config.extensionCount);
+    if(!Number.isFinite(duration)||duration<720||!Number.isFinite(count)||count<0||count>48)throw new Error('活动时长或顺延次数无效。');
+    return {timeType:'hours',count:1+count,hours,duration,zone};
   }
   const chosen=parseStoreTime(clock,config.start,now),end=parseStoreTime(clock,config.end,now);
   const start=chosen<now?Math.floor(now)+60:chosen;
@@ -204,16 +204,23 @@ export function createFlashSaleTimeline(config,zone,now=Math.floor(Date.now()/10
   return {timeType:'custom',count:schedule.length,windows:schedule};
 }
 
-export function flashSaleTimelineWindow(timeline,index,now=Math.floor(Date.now()/1000)){
+export function flashSaleTimelineWindow(timeline,index,now=Date.now()/1000){
   if(!Number.isInteger(index)||index<0||index>=timeline.count)throw new RangeError('活动场次超出任务范围。');
   if(timeline.timeType==='custom')return {...timeline.windows[index]};
   // Sample once per outer activity, not once before confirmation or per product batch.
-  const start=Math.floor(now)+600+index*timeline.duration,end=start+timeline.duration-60;
+  // Match dayjs.add(..., 'hour').unix(): preserve milliseconds through both adds,
+  // then floor each endpoint separately, rather than rounding the duration first.
+  const hours=timeline.hours??timeline.duration/3600,base=new Date(now*1000).getTime();
+  const startMilliseconds=new Date(base+600000+index*hours*3600000).getTime();
+  const endMilliseconds=new Date(startMilliseconds+hours*3600000).getTime();
+  const start=Math.floor(startMilliseconds/1000),end=Math.floor(endMilliseconds/1000)-60;
   const clock=storeClock(timeline.zone),label=seconds=>wallTime(clock,seconds).slice(0,16).replace('T',' ');
   return {start,end,label:label(start),endLabel:label(end)};
 }
 
-export function flashSaleSchedule(config,zone,now=Math.floor(Date.now()/1000)){
+export function flashSaleSchedule(config,zone,now=Date.now()/1000){
   const timeline=createFlashSaleTimeline(config,zone,now);
-  return Array.from({length:timeline.count},(_,index)=>flashSaleTimelineWindow(timeline,index,now));
+  const schedule=[];
+  for(let index=0;index<timeline.count;index++)schedule.push(flashSaleTimelineWindow(timeline,index,now));
+  return schedule;
 }

@@ -411,20 +411,44 @@ tbody tr:last-child td { border-bottom: 0 }
 .flash-config-head { padding: 10px 16px; border-bottom: 1px solid var(--line) }
 .flash-group-size { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted) }
 .flash-group-size input { width: 82px; padding-block: 6px }
+.flash-group-help { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; border: 1px solid currentColor; border-radius: 50%; color: var(--accent); font-size: 10px; cursor: help }
 .flash-config-groups { display: grid; gap: 12px 20px; padding: 14px 16px 16px }
 .flash-config-group { min-width: 0 }
 .flash-config-group h3 { margin-bottom: 9px }
 .flash-config-group small { display: block; margin-top: 6px }
 .flash-controls {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 10rem));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 9px 10px;
   align-items: end;
 }
 .flash-controls .field { gap: 4px; font-size: 13px }
 .flash-controls :is(input, select) { min-height: 36px; padding-block: 6px; font-size: 14px }
 .flash-mode, .flash-date-range { grid-column: 1 / -1 }
-.flash-mode select { max-width: 14rem }
+.flash-mode { min-width: 0; margin: 0; padding: 0; border: 0 }
+.flash-mode legend { padding: 0; margin-bottom: 6px; font-size: 13px }
+.required-mark { color: var(--danger, #c23c50); margin-inline-end: 5px }
+.flash-segments { display: flex; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden }
+.flash-segments label { position: relative; min-width: 0; cursor: pointer }
+.flash-segments input[type=radio] { position: absolute; inset: 0; z-index: 1; opacity: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; cursor: pointer }
+.flash-segments label > span { display: block; padding: 7px 9px; font-size: 12px; white-space: nowrap; background: var(--canvas) }
+.flash-segments label + label > span { border-inline-start: 1px solid var(--line) }
+.flash-segments input:checked + span { color: var(--accent); background: var(--accent-wash); font-weight: 600 }
+.flash-segments input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px }
+.flash-number { display: flex; align-items: center; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden }
+.flash-number:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
+.flash-number input { flex: 1; width: 100%; border: 0; background: transparent; appearance: textfield; outline: none }
+.flash-number input::-webkit-inner-spin-button, .flash-number input::-webkit-outer-spin-button { appearance: none; margin: 0 }
+.flash-number .number-unit { flex: none; padding-inline: 8px; font-size: 12px; color: var(--muted); white-space: nowrap }
+.flash-number-controls { display: flex; flex-direction: column; align-self: stretch; opacity: 0 }
+.flash-number:is(:hover,:focus-within) .flash-number-controls { opacity: 1 }
+.flash-config .flash-number-controls button { flex: 1; min-height: 0; width: 18px; padding: 0 2px; border: 0; border-radius: 0; line-height: 1 }
+.flash-group-size .flash-number { width: 140px }
+.flash-group-size .flash-number input { width: 50px }
+.flash-low-price { color: #278348; background: #eef8f0; font-size: 11px; padding: 1px 4px }
+.flash-controls .flash-field-help { margin-top: 1px; font-size: 11px; line-height: 1.5; color: var(--muted) }
+.flash-limit-controls { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px }
+.flash-limit-controls .flash-number { max-width: 10rem }
 .flash-date-range { display: grid; gap: 9px; min-width: 0; margin: 0; padding: 0; border: 0 }
 .flash-date-range legend { padding: 0; font-size: 13px }
 .flash-date-range input { max-width: 16rem }
@@ -465,7 +489,7 @@ tbody tr:last-child td { border-bottom: 0 }
   .flash-config-groups { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 }
 @container flash (min-width: 875px) {
-  .flash-config-groups { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, .78fr) }
+  .flash-config-groups { grid-template-columns: minmax(0, 8fr) minmax(0, 10fr) minmax(0, 6fr) }
   .flash-config-group + .flash-config-group { border-inline-start: 1px solid var(--line); padding-inline-start: 16px }
 }
 @container flash (max-width: 619px) {

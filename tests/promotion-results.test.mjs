@@ -18,6 +18,19 @@ test('live progress uses the actual started counter and name, never inventing th
   assert.equal(summarizePromotionTask({total:4,running:true,results:task.results}).currentActivityName,'');
 });
 
+test('progress preserves the original fractional planned total independently from completed loop iterations',()=>{
+  const task={total:2.5,current:1,running:true,results:[{status:'created'}]};
+  const summary=summarizePromotionTask(task);
+  assert.equal(summary.total,2.5);
+  assert.equal(summary.unsubmitted,1.5);
+  assert.equal(summary.percent,40);
+  const completed=summarizePromotionTask({...task,current:3,running:false,results:Array.from({length:3},()=>({status:'created'}))});
+  assert.equal(completed.total,2.5);
+  assert.equal(completed.processed,3);
+  assert.equal(completed.percent,120);
+  assert.equal(completed.unsubmitted,0);
+});
+
 test('flash records classify only explicit price/conflict exclusions and successful delayed batches',()=>{
   const task={results:[
     {status:'created',name:'顺延成功',id:'9007199254740993001',start:200,end:300,delayCount:2,

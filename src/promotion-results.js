@@ -2,7 +2,7 @@
 // These are display projections only. Never truncate execution targets or change a result status.
 export const PROMOTION_RESULT_DISPLAY_LIMIT=50;
 const rows=task=>Array.isArray(task?.results)?task.results:[];
-const count=value=>Number.isSafeInteger(value)&&value>=0;
+const count=value=>Number.isFinite(value)&&value>=0;
 const recent=records=>({count:records.length,records:records.slice(-PROMOTION_RESULT_DISPLAY_LIMIT),
   truncated:records.length>PROMOTION_RESULT_DISPLAY_LIMIT});
 const complete=records=>({count:records.length,records,truncated:false});

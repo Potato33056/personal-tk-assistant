@@ -1095,11 +1095,11 @@ try {
       await flash.getByText('部分加载商品 0',{exact:true}).waitFor();
       report.tests.flashVirtualRows={total:1000,mounted:24,firstAndLastReachable:true};
       await flash.getByLabel('勾选商品 9007199254740993200',{exact:true}).check();
-      await flash.locator('[name="mode"]').selectOption('price_cut');
+      await flash.getByRole('radio',{name:'立减模式 (金额)',exact:true}).check();
       await flash.locator('[name="lowestSkuReduction"]').fill('0.25');
       await flash.locator('[name="otherSkuReduction"]').fill('1.25');
       assert.equal(await flash.locator('#flash-activity').evaluate(form=>form.checkValidity()),true);
-      await flash.locator('[name="mode"]').selectOption('discount');
+      await flash.getByRole('radio',{name:'折扣模式 (% OFF)',exact:true}).check();
       await flash.locator('[name="lowestSkuDiscount"]').fill('20.5');
       await flash.locator('[name="otherSkuDiscount"]').fill('21.25');
       await flash.locator('[name="extensionCount"]').fill('0');
@@ -1146,7 +1146,7 @@ try {
         await worker.evaluate(scenario=>{self.flashPermissionDenied=false;self.flashScenario=scenario;self.scenarioCreates=0;self.fixtureRequests=[];},scenario);
         await flash.getByRole('button',{name:'同步商品',exact:true}).click();
         await flash.getByText('离线恢复商品 3',{exact:true}).waitFor();
-        await flash.locator('[name="timeType"]').selectOption(scenario==='custom'?'custom':'hours');
+        await flash.getByRole('radio',{name:scenario==='custom'?'自定义时间':'按小时顺延',exact:true}).check();
         if(scenario==='custom'){
           const format=seconds=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(seconds)).replace(' ','T');
           await flash.locator('[name="start"]').fill(format(Date.now()+86400000));
@@ -1493,7 +1493,7 @@ try {
         await thai.getByRole('cell',{name:'35.00',exact:true}).waitFor();
         assert.equal(await thai.getByLabel(`SKU ${thaiSkuId} 总限购量`).inputValue(),'1');
         await thai.getByRole('button',{name:'完成设置',exact:true}).click();
-        await thai.locator('[name="timeType"]').selectOption('custom');
+        await thai.getByRole('radio',{name:'自定义时间',exact:true}).check();
         const thaiTime=milliseconds=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
           .format(new Date(milliseconds)).replace(' ','T');
         const thaiStart=thaiTime(Date.now()+86400000),thaiEnd=thaiTime(Date.now()+90000000);

@@ -18,6 +18,7 @@ import {loadAiHistory,putAiTask,deleteAiTask} from './ai-history.js';
 import {renderPendingPage} from './pending-pages.js';
 import {promotionPreferenceKey,restorePromotionPreferences} from './promotion-preferences.js';
 import {summarizePromotionTask,promotionResultRecords} from './promotion-results.js';
+import {normalizePromotionNumber,stepPromotionNumber} from './promotion-number.js';
 
 const root=document.getElementById('app'),modal=document.getElementById('modal');
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -61,6 +62,7 @@ let flashSale=newFlashSaleState();
 let flashPlan=null,flashTask=null,flashSkuBatch=null;
 const flashRowHeight=72,flashWindowSize=24;
 let flashTableWindow=null,flashScrollFrame=0;
+let flashNumberHold=null;
 let stopFlashExclusionWatch=null,flashExclusionWatchContext='';
 const flashExclusionReads=new Set();
 const productPageSizes=[50,100,500,1000];
@@ -73,7 +75,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.35';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.36';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -96,6 +98,8 @@ function recentProductDates(days=7){
 }
 let dateRange=recentProductDates();
 function render(){
+  const focused=document.activeElement;
+  const configFocus=focused?.form?.id==='flash-activity'&&lastRenderedView===state.view?{name:focused.name,value:focused.value,type:focused.type}:null;
   const oldMain=root.querySelector('.main'),oldSidebar=root.querySelector('.nav-items'),oldTable=root.querySelector('.table-wrap');
   if(oldMain&&lastRenderedView)scrollPositions.set(lastRenderedView,{top:oldMain.scrollTop,tableTop:oldTable?.scrollTop||0,tableLeft:oldTable?.scrollLeft||0});
   const sidebarTop=oldSidebar?.scrollTop||0,sidebarLeft=oldSidebar?.scrollLeft||0;
@@ -108,6 +112,11 @@ function render(){
   mountCollectionWorkspace(root.querySelector('[data-collection-workspace]'),{scope:collectionScope,trial:!platform.isExtension,
     loading:collectionLoading,error:collectionError,modal});
   const position=scrollPositions.get(state.view);const main=root.querySelector('.main');if(position&&main)main.scrollTop=position.top;const side=root.querySelector('.nav-items');if(side){side.scrollTop=sidebarTop;side.scrollLeft=sidebarLeft;}const table=root.querySelector('.table-wrap');if(position&&table){table.scrollTop=position.tableTop;table.scrollLeft=position.tableLeft;}lastRenderedView=state.view;notifyPanel();
+  for(const control of root.querySelectorAll('#flash-activity [data-config-number]'))refreshFlashNumberControls(control);
+  if(configFocus){
+    const target=[...root.querySelectorAll('#flash-activity input')].find(input=>input.name===configFocus.name&&(configFocus.type!=='radio'||input.value===configFocus.value));
+    if(target&&!target.disabled&&!target.closest('[hidden]'))target.focus({preventScroll:true});
+  }
 }
 function renderBody(){
   if(state.view==='products')return state.titleProduct?titleWorkspace():products();
@@ -482,6 +491,43 @@ root.addEventListener('scroll',event=>{
     table.querySelector('tbody').innerHTML=renderFlashTableWindow(view);
   });
 },true);
+function flashNumberControls(name,label,disabled=false){
+  return `<span class="flash-number-controls">${[[1,'增加','M4 8l4-4 4 4'],[-1,'减少','M4 4l4 4 4-4']].map(([direction,action,d])=>`<button type="button" data-action="step-flash-number" data-number-field="${name}" data-direction="${direction}" tabindex="-1" aria-label="${action}${esc(label)}" ${disabled?'disabled':''}><svg viewBox="0 0 16 12" width="12" height="10" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>`).join('')}</span>`;
+}
+function flashNumberOptions(input){
+  return {step:input.dataset.numberStep??1,...(input.min!==''?{min:input.min}:{}),...(input.max!==''?{max:input.max}:{}),
+    ...(input.hasAttribute('data-number-precision')?{precision:Number(input.dataset.numberPrecision)}:{})};
+}
+function captureFlashConfigInput(input){
+  if(input.form?.id!=='flash-activity'||!input.name||input.type==='radio'&&!input.checked)return;
+  if(input.name==='groupSize'){
+    flashSale.groupSizeDraft=input.value;
+    const save=root.querySelector('[data-action="save-flash-group"]');
+    if(save)save.disabled=flashGroupUnchanged()||flashSale.groupSizeSaving===true||flashTask?.running===true;
+  }else flashSale.config={...flashSale.config,[input.name]:input.value};
+  refreshFlashNumberControls(input);
+}
+function refreshFlashNumberControls(input){
+  if(!input.hasAttribute?.('data-config-number'))return;
+  const current=normalizePromotionNumber(input.value,flashNumberOptions(input));
+  const value=current===''?NaN:Number(current);
+  for(const button of input.closest('.flash-number').querySelectorAll('[data-action="step-flash-number"]')){
+    const boundary=Number(button.dataset.direction)>0?input.max:input.min;
+    button.disabled=input.disabled||boundary!==''&&Number.isFinite(value)&&(Number(button.dataset.direction)>0?value>=Number(boundary):value<=Number(boundary));
+  }
+}
+function stopFlashNumberHold(){if(flashNumberHold)clearTimeout(flashNumberHold.timer);flashNumberHold=null;}
+function normalizeFlashNumber(input){
+  if(!input.matches?.('#flash-activity [data-config-number]'))return;
+  input.value=normalizePromotionNumber(input.value,flashNumberOptions(input));
+  captureFlashConfigInput(input);
+}
+function stepFlashNumber(input,direction){
+  if(!input||input.disabled)return;
+  const options=flashNumberOptions(input);
+  input.value=stepPromotionNumber(normalizePromotionNumber(input.value,options),options,direction);
+  captureFlashConfigInput(input);input.focus({preventScroll:true});
+}
 function flashSaleWorkspace(){
   const f=flashSale;
   const discount=f.kind==='discounts',label=discount?'商品折扣':'秒杀';
@@ -506,13 +552,21 @@ function flashSaleWorkspace(){
     const dependency=Object.entries(field.visibleWhen||{})[0];
     const hidden=dependency&&dependency[1]!==f.config[dependency[0]];
     const attributes=dependency?`data-flash-dependency="${esc(dependency[0])}" data-flash-value="${esc(dependency[1])}" ${hidden?'hidden':''}`:'';
-    if(field.options)return `<label class="field flash-mode">${esc(field.label)}<select name="${field.key}">${field.options.map(item=>option(item.value,item.label,value)).join('')}</select></label>`;
-    if(field.type==='datetime-range')return `<fieldset class="flash-date-range" ${attributes}><legend>${esc(field.label)}</legend>
+    if(field.options)return `<fieldset class="flash-mode"><legend><span class="required-mark" aria-hidden="true">*</span>${esc(field.label)}</legend><div class="flash-segments">${field.options.map(item=>`<label><input type="radio" name="${field.key}" value="${esc(item.value)}" ${item.value===value?'checked':''} required><span>${esc(item.label)}</span></label>`).join('')}</div></fieldset>`;
+    if(field.type==='datetime-range')return `<fieldset class="flash-date-range" ${attributes}><legend><span class="required-mark" aria-hidden="true">*</span>${esc(field.label)}</legend>
       <label class="field">开始<input type="datetime-local" name="start" ${discount?'step="1"':''} value="${esc(f.config.start)}" required ${hidden?'disabled':''}></label>
       <label class="field">结束<input type="datetime-local" name="end" ${discount?'step="1"':''} value="${esc(f.config.end)}" required ${hidden?'disabled':''}></label></fieldset>`;
-    return `<label class="field" ${attributes}>${esc(field.label)}<input name="${field.key}" type="number" value="${esc(value)}"
-      ${field.min!=null?`min="${field.min}"`:''} ${field.max!=null?`max="${field.max}"`:''} step="${field.step??(['lowestSkuDiscount','otherSkuDiscount','lowestSkuReduction','otherSkuReduction'].includes(field.key)?'any':1)}"
-      ${field.default!=null?'required':''} ${hidden?'disabled':''}></label>`;
+    const unit={hours:'h',extensionCount:'次',lowestSkuDiscount:'% OFF',otherSkuDiscount:'% OFF',limitTotal:'件',limitUser:'件'}[field.key];
+    const prefix=field.key.endsWith('Reduction')?'$':'';
+    const hint=field.key==='lowestSkuDiscount'?'例: 输入 20 代表减免 20% (即8折)':field.key==='otherSkuDiscount'?'例: 输入 10 代表减免 10% (即9折)':
+      discount&&field.key==='limitTotal'?'每个 SKU 的总限购量，0 或不填则不限制':discount&&field.key==='limitUser'?'每位客户对每个商品的限购量，0 或不填则不限制':'';
+    const required=field.default!=null,low=field.key==='lowestSkuDiscount'||field.key==='lowestSkuReduction';
+    const precision=discount&&['limitTotal','limitUser'].includes(field.key)?'data-number-precision="0"':'';
+    return `<label class="field" ${attributes}>${['limitTotal','limitUser'].includes(field.key)?'':`<span>${required?'<span class="required-mark" aria-hidden="true">*</span>':''}${esc(field.label)}${low?' <span class="pill flash-low-price" aria-hidden="true">低价引流</span>':''}</span>`}
+      <span class="flash-number">${prefix?`<span class="number-unit" aria-hidden="true">${prefix}</span>`:''}<input name="${field.key}" aria-label="${esc(field.label)}" type="number" value="${esc(value)}"
+      ${field.min!=null?`min="${field.min}"`:''} ${field.max!=null?`max="${field.max}"`:''} step="any" data-config-number data-number-step="${field.step??1}" ${precision}
+      ${required?'required':''} ${hidden?'disabled':''} ${['limitTotal','limitUser'].includes(field.key)?`placeholder="${esc(field.label)}"`:''}>
+      ${flashNumberControls(field.key,field.label,hidden)}${unit?`<span class="number-unit" aria-hidden="true">${unit}</span>`:''}</span>${hint?`<small class="flash-field-help">${esc(hint)}</small>`:''}</label>`;
   }
   const all=current.length>0&&current.every(row=>f.selected.has(row.id));
   return `<div class="flash-workspace">${f.error?`<div role="alert">${notice(f.error,'error')}</div>`:''}
@@ -522,16 +576,15 @@ function flashSaleWorkspace(){
       <a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">查看商家活动记录</a>${btn('我已核对活动记录','ack-flash')}</div></div>`:''}
     <form id="flash-activity" class="surface flash-config" aria-labelledby="flash-config-title">
       <div class="flash-config-head"><h2 id="flash-config-title">${label}活动配置</h2>
-        <div class="actions"><label class="flash-group-size">每个活动最多<input name="groupSize" type="number" step="any" value="${esc(f.groupSizeDraft??f.config.groupSize)}">个商品</label>
-        ${btn('保存','save-flash-group',`aria-label="保存${label}分组配置" ${flashGroupUnchanged(f)||f.groupSizeSaving?'disabled':''}`)}</div></div>
+        <div class="actions"><label class="flash-group-size">每个活动最多<span class="flash-group-help" tabindex="0" role="img" aria-label="分组数量说明" title="默认每个活动 ${discount?DISCOUNT_GROUP_SIZE:FLASH_GROUP_SIZE} 件，可设置 10–${FLASH_MAX_GROUP_SIZE} 件。每组创建一个活动，超出自动拆分；因为如果1个活动里面太多商品，TK平台会创建失败">?</span><span class="flash-number"><input name="groupSize" aria-label="${label}每组商品数" type="number" min="10" max="${FLASH_MAX_GROUP_SIZE}" step="any" data-config-number data-number-step="1" data-number-precision="0" value="${esc(f.groupSizeDraft??f.config.groupSize)}" ${flashTask?.running||f.groupSizeSaving?'disabled':''}>${flashNumberControls('groupSize',label+'每组商品数',flashTask?.running||f.groupSizeSaving)}<span class="number-unit" aria-hidden="true">个品</span></span></label>
+        ${btn('保存','save-flash-group',`aria-label="保存${label}分组配置" ${flashGroupUnchanged(f)||f.groupSizeSaving||flashTask?.running?'disabled':''}`)}</div></div>
       <div class="flash-config-groups">
         <section class="flash-config-group" aria-labelledby="flash-time-title"><h3 id="flash-time-title">时间设置</h3>
           <div class="flash-controls">${fields.timeType??''}${fields.timeRange}${fields.hours??''}${fields.extensionCount??''}</div></section>
-        <section class="flash-config-group" aria-labelledby="flash-price-title"><h3 id="flash-price-title">价格模式</h3>
+        <section class="flash-config-group" aria-labelledby="flash-price-title"><h3 id="flash-price-title">${discount?'折扣设置':'价格模式'}</h3>
           <div class="flash-controls">${fields.mode??''}${fields.lowestSkuDiscount}${fields.otherSkuDiscount}${fields.lowestSkuReduction??''}${fields.otherSkuReduction??''}</div></section>
         <section class="flash-config-group" aria-labelledby="flash-limit-title"><h3 id="flash-limit-title">限购设置</h3>
-          <div class="flash-controls">${fields.limitTotal}${fields.limitUser}</div>
-          ${discount?'<small>总限购按 SKU，客户限购按商品。</small>':''}</section>
+          <div class="flash-controls flash-limit-controls">${fields.limitTotal}${fields.limitUser}</div></section>
       </div>
     </form>
     <form id="flash-search" class="surface toolbar flash-search">
@@ -569,7 +622,7 @@ function flashDataset(f){
     pending:f.pending,local:f.local,cached:f.cached,error:f.error,startedAt:f.startedAt,refreshBeforeCreate:f.refreshBeforeCreate,
     snapshotReady:f.snapshotReady,snapshotError:f.snapshotError};
 }
-function flashGroupUnchanged(f=flashSale){return Number(f.groupSizeDraft??f.config.groupSize)===Number(f.config.groupSize);}
+function flashGroupUnchanged(f=flashSale){return normalizePromotionNumber(f.groupSizeDraft??f.config.groupSize,{min:10,max:FLASH_MAX_GROUP_SIZE,precision:0,step:1})===Number(f.config.groupSize);}
 function watchFlashExclusions(context){
   const key=JSON.stringify([context.region,context.sellerId]);
   if(key===flashExclusionWatchContext)return;
@@ -2122,6 +2175,10 @@ async function handleClick(event){
         finally{f.groupSizeSaving=false;if(f===flashSale)render();}
         toast(`${f.kind==='discounts'?'商品折扣':'秒杀'}分组配置已保存。`);break;
       }
+      case 'step-flash-number':
+        if(button.flashPointerStepped)button.flashPointerStepped=false;
+        else stepFlashNumber(root.querySelector(`#flash-activity [name="${button.dataset.numberField}"]`),Number(button.dataset.direction));
+        break;
       case 'flash-page':flashSale.page=Number(button.dataset.page);render();break;
       case 'preview-flash-skus':{
         const product=flashSale.items.find(item=>item.id===button.dataset.id);
@@ -2373,11 +2430,13 @@ root.addEventListener('change',async event=>{
     flashSale.page=1;render();return;
   }
   if(input.form?.id==='flash-activity'){
+    normalizeFlashNumber(input);
     flashSale.config=flashFormValues(input.form);
     for(const field of input.form.querySelectorAll('[data-flash-dependency]')){
       field.hidden=flashSale.config[field.dataset.flashDependency]!==field.dataset.flashValue;
-      for(const control of field.querySelectorAll('input'))control.disabled=field.hidden;
+      for(const control of field.querySelectorAll('input,button[data-action="step-flash-number"]'))control.disabled=field.hidden;
     }
+    for(const control of input.form.querySelectorAll('[data-config-number]'))refreshFlashNumberControls(control);
   }
   if(input.hasAttribute('data-flash-select')){
     if(input.checked)flashSale.selected.add(input.dataset.flashSelect);else flashSale.selected.delete(input.dataset.flashSelect);
@@ -2438,12 +2497,29 @@ root.addEventListener('change',async event=>{
 root.addEventListener('input',event=>{
   const input=event.target;
   if(input.form?.id==='flash-search'&&input.type==='search')flashSale.draft[input.name]=input.value;
-  if(input.form?.id==='flash-activity'&&input.name==='groupSize'){
-    flashSale.groupSizeDraft=input.value;
-    const save=root.querySelector('[data-action="save-flash-group"]');
-    if(save)save.disabled=flashGroupUnchanged()||flashSale.groupSizeSaving===true;
-  }
+  captureFlashConfigInput(input);
 });
+root.addEventListener('focusout',event=>normalizeFlashNumber(event.target));
+root.addEventListener('keydown',event=>{
+  const input=event.target;
+  if(!input.matches?.('#flash-activity [data-config-number]'))return;
+  if(event.key==='ArrowUp'||event.key==='ArrowDown'){
+    event.preventDefault();event.stopPropagation();stepFlashNumber(input,event.key==='ArrowUp'?1:-1);
+  }else if(event.key==='Enter')normalizeFlashNumber(input);
+});
+root.addEventListener('mousedown',event=>{
+  const button=event.target.closest?.('[data-action="step-flash-number"]');
+  if(!button||button.disabled||event.button!==0)return;
+  event.preventDefault();stopFlashNumberHold();button.flashPointerStepped=true;
+  const step=()=>stepFlashNumber(root.querySelector(`#flash-activity [name="${button.dataset.numberField}"]`),Number(button.dataset.direction));
+  step();
+  const hold={button,timer:null};flashNumberHold=hold;
+  const repeat=()=>{if(flashNumberHold!==hold)return;if(!button.isConnected||button.disabled){stopFlashNumberHold();return;}step();hold.timer=setTimeout(repeat,200);};
+  hold.timer=setTimeout(repeat,1000);
+});
+root.addEventListener('mouseout',event=>{const button=flashNumberHold?.button;if(button&&button.contains(event.target)&&!button.contains(event.relatedTarget))stopFlashNumberHold();});
+window.addEventListener('mouseup',stopFlashNumberHold);
+window.addEventListener('blur',stopFlashNumberHold);
 window.addEventListener('beforeunload',event=>{if(active.size){event.preventDefault();event.returnValue='';}});
 window.addEventListener('keydown',event=>{if(!event.defaultPrevented&&event.key==='Escape'&&!modal.open&&platform.isExtension&&embeddedPanelId){event.preventDefault();chrome.runtime.sendMessage({type:'PANEL_CLOSE',panelId:embeddedPanelId}).catch(()=>{});}});
 

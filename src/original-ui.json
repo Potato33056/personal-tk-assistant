@@ -2081,7 +2081,7 @@
         {
           "key": "timeType",
           "label": "活动时间类型",
-          "type": "select",
+          "type": "radio",
           "default": "hours",
           "options": [
             {
@@ -2152,7 +2152,7 @@
         {
           "key": "mode",
           "label": "活动模式",
-          "type": "select",
+          "type": "radio",
           "default": "discount",
           "options": [
             {
