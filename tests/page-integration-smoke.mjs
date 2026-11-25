@@ -47,7 +47,7 @@ try {
         const promoPrice=i===2?'1.25':'1.00';
         const prices={min_sale_price:'1.25',max_sale_price:'1.25',min_sale_price_display:'USD 1.25',max_sale_price_display:'USD 1.25'};
         if(i!==1)Object.assign(prices,{min_promotion_price:promoPrice,max_promotion_price:promoPrice,min_promotion_price_display:'USD '+promoPrice,max_promotion_price_display:'USD '+promoPrice});
-        const props={product_name:name,total_available_stock:0,price_range:prices,
+        const props={product_name:name,total_available_stock:0,price_range:prices,image:{thumb_url_list:['https://seller-us.tiktok.com/fixture-reference.gif']},
           categories:[{id:'77',name:'配件',level:3}],edit_time:{create_time:1750000000,update_time:1755000000},
           effective_promotions:[{promotion_name:'测试促销 A'},{promotion_name:'测试促销 B'}]};
         return '{"product_id":'+(BigInt(fixtureId)+BigInt(i))+','+JSON.stringify(props).slice(1);
@@ -84,7 +84,7 @@ try {
           if(body.search_text==='无结果')return Response.json({code:'0',message:'success',data:null,total_product_count:'0'});
           if(body.search_text==='接口拒绝')return Response.json({code:314159,message:'test backend text'});
           const title='离线商机 '+(body.opportunity_type??'精选')+' / '+body.page_number;
-          const lead='{"lead_id":'+(9007199254740993124n+BigInt(body.page_number-1))+',"lead_name":'+JSON.stringify(title)+',"level1_cate_name":"服饰","level2_cate_name":"衬衫","lead_tag":[{"desc":"测试标签"}],"search_volume":"1,234","search_volume_ring_ratio":"-0.25","online_products":"30","l30d_sales_volume":"12"}';
+          const lead='{"lead_id":'+(9007199254740993124n+BigInt(body.page_number-1))+',"lead_name":'+JSON.stringify(title)+',"pic_url":["https://seller-us.tiktok.com/fixture-reference.gif"],"level1_cate_name":"服饰","level2_cate_name":"衬衫","lead_tag":[{"desc":"测试标签"}],"search_volume":"1,234","search_volume_ring_ratio":"-0.25","online_products":"30","l30d_sales_volume":"12"}';
           const rows=self.exportFixture?[lead,...Array.from({length:body.page_number===3?0:98},(_,i)=>JSON.stringify({lead_id:`fixture-${body.page_number}-${i}`,lead_name:'测试导出'}))]:[lead,'{"lead_id":"example-second","lead_name":"较低搜索量","search_volume":"2","online_products":"10"}'];
           const total=self.exportFixture?199:201;
           return new Response(`{"code":"0","data":[${rows.join(',')}],"total_product_count":"${total}"}`);
@@ -186,6 +186,10 @@ try {
       if((await prices.nth(2).textContent()).includes('折扣比例')||!(await prices.nth(2).textContent()).includes('关联促销'))throw Error('Equal prices incorrectly show a discount');
       if(!/上架：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}｜/.test(await row.locator('.product-dates').textContent()))throw Error('Original product date/time format missing');
       report.tests.originalPromotionPresentation=true;
+      await row.getByRole('button',{name:'预览商品图片',exact:true}).click();
+      assert.equal(await frame.locator('dialog img[alt="商品图片"]').getAttribute('src'),'https://seller-us.tiktok.com/fixture-reference.gif');
+      await frame.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
+      report.tests.originalProductImagePreview=true;
       const wideLayout=await productTableBounds();
       if(Math.abs(wideLayout.headerGap)>2||Math.abs(wideLayout.bodyGap)>2)throw Error('Wide populated table does not reach its border: '+JSON.stringify(wideLayout));
       report.tests.wideProductLayout=wideLayout;
@@ -283,6 +287,10 @@ try {
       assert.equal(secondType.query.locale,'en-US');
       assert.equal(secondType.region,'US');
       assert.equal(await opportunityFrame.locator('[data-lead-id]').first().getAttribute('data-lead-id'),'9007199254740993124');
+      await opportunityFrame.getByRole('button',{name:'预览商品图片',exact:true}).click();
+      assert.equal(await opportunityFrame.locator('dialog img[alt="商品图片"]').getAttribute('src'),'https://seller-us.tiktok.com/fixture-reference.gif');
+      await opportunityFrame.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
+      report.tests.originalOpportunityImagePreview=true;
       await opportunityFrame.getByRole('columnheader',{name:'搜索次数'}).waitFor();
       await opportunityFrame.getByText('▼ 25.00%',{exact:true}).waitFor();
       await opportunityFrame.getByRole('button',{name:'按搜索次数排序'}).click();
@@ -640,6 +648,12 @@ try {
       report.tests.productSnapshotBeforeCount=true;
       await overviewFrame.getByRole('button',{name:'清理无流量',exact:true}).click();
       await overviewFrame.locator('dialog').getByText('符合条件 50 件',{exact:true}).waitFor();
+      for(const [name,value] of [['days','1.5'],['updated','1.5'],['limit','0.5']]){
+        const input=overviewFrame.locator(`#traffic-filters [name="${name}"]`);
+        await input.fill(value);assert.equal(await input.evaluate(element=>element.checkValidity()),true);
+      }
+      await overviewFrame.locator('dialog').getByText('符合条件 50 件',{exact:true}).waitFor();
+      report.tests.originalFractionalTrafficFilters=true;
       assert.equal((await worker.evaluate(()=>self.fixtureRequests)).filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
       await overviewFrame.getByRole('button',{name:'一键下架',exact:true}).click();
       await overviewFrame.getByRole('heading',{name:'确认下架',exact:true}).waitFor();
@@ -1108,7 +1122,7 @@ try {
           }
           return route.fulfill({headers,json:{code:0,data:{total_count:1,products:[{product_id:thaiProductId,product_name:title,
             image:{thumb_url_list:[thumbnail]},inventory_quantity:10,sale_price_range:{lowest_price:'฿50.00',highest_price:'฿50.00'},
-            product_abnormal_info:{abnormal_infos:[{overlap_promotion_list:[{seller_promotion_infos:[{name:'[TH] 店铺折扣活动',promotion_detail_type:11},{name:'另一项活动'}]}]}]},
+            product_abnormal_info:{abnormal_infos:[{overlap_promotion_list:[{seller_promotion_infos:[{id:'9007199254740993881',name:'[TH] 店铺折扣活动',promotion_detail_type:11},{id:'9007199254740993882',name:'另一项活动',promotion_detail_type:11}]}]}]},
             skus:[{sku_id:thaiSkuId,sku_name:'模拟 SKU',inventory_quantity:10,sale_price_range:{lowest_price:'฿50.00',lowest_price_value:'50'}}]}]}}});
         });
         await worker.evaluate(({local,apiOrigin,thaiSellerId})=>{
@@ -1149,6 +1163,10 @@ try {
             await thai.locator('[data-nav="discounts"]').click();
             await thai.getByText('已显示 1 件缓存商品 · 正在核对数量',{exact:true}).waitFor({timeout:10000});
             await thai.getByText(title,{exact:true}).waitFor();
+            const defaultStart=await thai.locator('[name="start"]').inputValue(),defaultEnd=await thai.locator('[name="end"]').inputValue();
+            const startSeconds=Date.parse(defaultStart+'Z')/1000-7*3600;
+            assert.ok(startSeconds-Math.floor(Date.now()/1000)>270&&startSeconds-Math.floor(Date.now()/1000)<=300);
+            assert.equal(Date.parse(defaultEnd+'Z')-Date.parse(defaultStart+'Z'),7603200*1000);
             assert.equal(await thai.locator('button[form="flash-activity"]').isEnabled(),false);
           }finally{release();heldCountProbe=null;}
           await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
@@ -1159,6 +1177,12 @@ try {
           const panel=thai.locator('.flash-workspace');
           await thai.locator('.flash-table img').evaluate(img=>img.decode());
           assert.equal(await thai.getByText('[TH] 店铺折扣活动',{exact:true}).getAttribute('title'),'[TH] 店铺折扣活动、另一项活动');
+          await thai.getByRole('button',{name:'（+2个活动）',exact:true}).click();
+          await thai.getByRole('dialog').getByText('ID: 9007199254740993881 · type: 11',{exact:true}).waitFor();
+          await thai.getByRole('dialog').getByText('ID: 9007199254740993882 · type: 11',{exact:true}).waitFor();
+          assert.equal(await worker.evaluate(()=>self.thaiRequests.filter(call=>call.path.endsWith('/create')).length),0);
+          await thai.getByRole('button',{name:'知道了',exact:true}).click();
+          report.tests.flashActivityDetails={readOnly:true,exactLongIds:true,typeMapping:true};
         await openNativePromotionPage(thai,shopOrigin+'/promotion/marketing-tools/management?tab=3',thaiSeller);
           assert.equal(await thai.locator('.flash-workspace [data-flash-scope]').count(),0);
           const measure=()=>panel.evaluate(node=>{
@@ -1388,6 +1412,11 @@ try {
           await thai.getByRole('button',{name:'关闭',exact:true}).click();
           await thai.locator('[data-nav="discounts"]').click();
           await thai.getByText(title,{exact:true}).waitFor();
+          await thai.locator('[name="start"]').fill('');
+          await thai.getByRole('button',{name:'同步商品',exact:true}).click();
+          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+          assert.equal(await thai.locator('[name="start"]').inputValue(),'');
+          report.tests.productDiscountDefaults={fiveMinuteStart:true,eightyEightDays:true,clearedDraftSurvivesSync:true};
           await openNativePromotionPage(thai,shopOrigin+'/promotion/marketing-tools/management',thaiSeller);
           await thai.getByRole('button',{name:'全店创建商品折扣活动',exact:true}).waitFor();
           await thai.locator('#flash-search [name=keyword]').fill('泰国本地模拟商品');

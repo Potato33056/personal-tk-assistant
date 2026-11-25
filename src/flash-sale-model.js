@@ -163,6 +163,13 @@ export function validateDiscountPeriod(start,end,now=Math.floor(Date.now()/1000)
   if(end-start<=600||end-start>=7776000)throw new Error('促销期必须长于 10 分钟，少于 90 天。');
 }
 
+export function applyDiscountTimeDefaults(config,zone,now=Math.floor(Date.now()/1000)){
+  // Aurora initializes a new shop's discount window once; an edited/cleared field is a draft.
+  if(Object.hasOwn(config,'start')||Object.hasOwn(config,'end'))return config;
+  const clock=storeClock(zone),start=Math.floor(now)+300;
+  return {...config,start:wallTime(clock,start),end:wallTime(clock,start+7603200)};
+}
+
 export function discountSchedule(config,zone,now=Math.floor(Date.now()/1000)){
   const clock=storeClock(zone);
   const requested=parseStoreTime(clock,config.start,now);

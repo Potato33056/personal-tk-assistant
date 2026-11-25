@@ -5,15 +5,16 @@ import {filterProducts,sortProducts,formatMetric,metricNumber,selectMetric,count
 import {hasProductCache,getCachedProducts,prepareProductCache,saveProductPages,discardProductCache,getMetricCache,saveMetricCache,clearProductSnapshots,getOptimizedTitleIds,saveOptimizedTitleIds} from './product-cache.js';
 import {OPPORTUNITIES_PAGE_SIZE,OPPORTUNITY_PAGE_SIZE_OPTIONS,opportunityColumns,sortOpportunityRows,opportunityCsv,opportunityCategorySelection} from './opportunity-model.js';
 import {FLASH_PAGE_SIZE,FLASH_GROUP_SIZE,FLASH_MAX_GROUP_SIZE,DISCOUNT_GROUP_SIZE,filterFlashSaleProducts,previewFlashPrices,previewDiscountPrices,
-  buildFlashSaleProducts,buildDiscountProducts,flashSaleSchedule,discountSchedule} from './flash-sale-model.js';
-import {runFlashSaleBatch} from './flash-sale-task.js';
+  buildFlashSaleProducts,buildDiscountProducts,flashSaleSchedule,discountSchedule,applyDiscountTimeDefaults} from './flash-sale-model.js';
+import {runFlashSaleBatch,waitForNextPromotionBatch} from './flash-sale-task.js';
 import {mountCurrencyWorkspace,clearCurrencyRateCache} from './currency-rates.js';
 import {mountCollectionWorkspace,readCollectionRecords,collectedOpportunityPlatforms} from './collection-workspace.js';
-import {readMerchantProductMedia,resolveProductMediaTargets} from './product-media.js';
+import {readMerchantProductMedia,resolveProductMediaTargets,clearProductImage} from './product-media.js';
 import {openProductImageBatch} from './product-image-batch.js';
 import {openProductOriginalDownload} from './product-original-download.js';
 import {studioWorkflow,studioMarketLanguage,buildStudioRequests} from './studio-workflows.js';
 import {loadAiHistory,putAiTask,deleteAiTask} from './ai-history.js';
+import {renderPendingPage} from './pending-pages.js';
 
 const root=document.getElementById('app'),modal=document.getElementById('modal');
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -66,7 +67,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.33';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.34';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -195,7 +196,7 @@ function opportunityRow(row,type2,platforms,matchDisabled){
     ...(row.l30d_sales_volume&&row.l30d_sales_volume!=='0'?[`30天销量：${opportunityCount(row.l30d_sales_volume)}`]:[])];
   return `<tr data-lead-id="${esc(row.lead_id)}">
     <td><div class="product-info">
-      ${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:''}
+      ${image?productImagePreview(image):''}
       <div class="product-details"><p class="product-title" title="${title}">${title}</p>
         ${row.category_path?`<small>${esc(row.category_path)}</small>`:''}
         <div class="opportunity-tags">${row.clue_tag_info_list.map(tag=>tag.tag_name?`<span class="pill">${esc(tag.tag_name)}</span>`:'').join('')}</div>
@@ -456,7 +457,7 @@ function renderFlashTableWindow({state:f,rows,start}){
         <div class="product-details"><p class="product-title" title="${title}">${title}</p>
         <small class="product-id">ID: <span>${product.id}</span></small></div></div></td>
       <td class="numeric">${esc(product.stock??'—')}</td><td>${esc(low?high&&low!==high?`${low} ~ ${high}`:low:'—')}</td>
-      <td>${activities.length?`<span class="pill flash-promotion-name" title="${esc(activities.join('、'))}">${esc(activities[0])}</span>${activities.length>1?` <small>+${activities.length-1}</small>`:''}`:
+      <td>${activities.length?`<span class="pill flash-promotion-name" title="${esc(activities.join('、'))}">${esc(activities[0])}</span>${product.activityDetails?.length>1?btn(`（+${product.activityDetails.length}个活动）`,'flash-activity-details',`data-id="${product.id}" class="flash-activity-more"`):''}`:
         product.overlapping?'<span class="pill">存在重叠活动</span>':'—'}</td>
       <td><div class="flash-row-actions">${f.showExcluded?(f.excluded.has(product.id)?btn('恢复','flash-restore',`data-id="${product.id}"`):'<small>存在活动已排除</small>'):
         btn(`SKU 设置${Object.keys(f.config.skuOverrides?.[product.id]??{}).length?' · 已设置':''}`,'preview-flash-skus',`data-id="${product.id}" ${f.loading?'disabled':''}`)+btn('排除','flash-exclude',`data-id="${product.id}" ${f.context?'':'disabled'}`)}</div></td></tr>`;
@@ -560,6 +561,10 @@ function flashDataset(f){
   return {items:[...f.items],ids:new Set(f.ids),total:f.total,nextPage:f.nextPage,context:f.context,
     pending:f.pending,local:f.local,cached:f.cached,error:f.error,startedAt:f.startedAt,refreshBeforeCreate:f.refreshBeforeCreate};
 }
+function configureDiscountDefaults(f){
+  if(f.kind!=='discounts'||!f.context?.timeZone)return;
+  try{f.config=applyDiscountTimeDefaults(f.config,f.context.timeZone);}catch{/* Wait for a valid shop timezone. */}
+}
 function pruneFlashSelection(f){
   const available=new Set(filterFlashSaleProducts(f.items,{excluded:f.excluded,promotionTypes:f.promotionTypes}).map(product=>product.id));
   f.selected=new Set([...f.selected].filter(id=>available.has(id)));
@@ -592,6 +597,7 @@ async function loadFlashCategory(query,{preservePage=false,preserveDraft=false}=
     }while(staged.total===null||staged.items.length<staged.total);
     if(!isCurrent())return;
     Object.assign(f,staged,{query:requested,categoryError:'',failedCategoryQuery:null});
+    configureDiscountDefaults(f);
     if(!preserveDraft)f.draft=Object.fromEntries(Object.entries(f.draft).filter(([key,value])=>value!==requested[key]));
     if(previousCategory!==requested.categoryId)f.selected.clear();
     if(!preservePage)f.page=1;
@@ -642,11 +648,13 @@ async function loadFlashSale({reload=false,query=flashSale.query,handoff,preserv
       if(data.cached){
         Object.assign(f,{items:data.products,ids:new Set(data.products.map(product=>product.id)),context:data.context,
           total:data.total,pending:data.pending,local:data.local,cached:true});
+        configureDiscountDefaults(f);
         redraw();
         const check=await platform.readFlashSaleProducts(1,f.context,ctx.epoch,'',{countOnly:true});
         if(f!==flashSale)return;
         if(check.total===f.total){
           Object.assign(f,{cached:false,pending:check.pending,context:check.context,nextPage:Math.ceil(f.total/FLASH_PAGE_SIZE)+1});
+          configureDiscountDefaults(f);
           return;
         }
         Object.assign(f,{items:[],ids:new Set(),total:null,cached:false,startedAt:Date.now()});
@@ -657,6 +665,7 @@ async function loadFlashSale({reload=false,query=flashSale.query,handoff,preserv
       if(f.total!==null&&f.total!==data.total)throw new Error('平台商品总数已变化，请重新加载候选商品。');
       if(data.products.some(product=>f.ids.has(product.id)))throw new Error('平台返回跨页重复商品，请重新加载候选商品。');
       f.context=data.context;f.total=data.total;f.pending=data.pending;f.local=data.local;
+      configureDiscountDefaults(f);
       for(const product of data.products){f.ids.add(product.id);f.items.push(product);}
       f.nextPage++;
       if(f.items.length<f.total)redraw();
@@ -747,8 +756,8 @@ async function changeFlashExclusion(button,id,remove=false){
       await platform.restoreFlashProducts(f.context,ids);
       for(const item of ids)f.excluded.delete(item);
     }else{
-      const {name,image,id,priceRange,stock,activities,activityTypes,overlapping}=product;
-      const snapshot={id,name,image,priceRange,stock,activities,activityTypes,overlapping};
+      const {name,image,id,priceRange,stock,activities,activityDetails,activityTypes,overlapping}=product;
+      const snapshot={id,name,image,priceRange,stock,activities,activityDetails,activityTypes,overlapping};
       await platform.excludeFlashProduct(f.context,snapshot);
       f.excluded.set(id,snapshot);f.selected.delete(id);
     }
@@ -763,6 +772,14 @@ function showFlashHelp(){
     <p>每组商品创建一个折扣活动，超过分组数量时自动拆分，可在当前活动配置中调整每组商品数。</p>
     <p>活动类型筛选依据当前候选商品的活动标记，所选时间段的最终冲突以平台创建校验结果为准。</p>`:
     '<p>1. 秒杀价必须低于该商品过去 14 天内的最低价。</p><p>2. 若该时间段内无成交记录，则秒杀价仅需低于原价。</p>'}`;
+  if(!modal.open)modal.showModal();
+}
+function showFlashActivityDetails(id){
+  const product=flashSale.items.find(item=>item.id===id)||flashSale.excluded.get(id);
+  if(!product?.activityDetails?.length)return;
+  modal.innerHTML=`<div class="modal-head"><h2>${esc(product.name||'商品')}的关联活动</h2>${btn('知道了','close-modal')}</div>
+    ${product.activityDetails.map(activity=>`<p>${esc(activity.name||activity.id||`活动类型 ${activity.promotionDetailType}`)}</p>
+      <p class="muted">ID: ${esc(activity.id||'-')} · type: ${esc(activity.promotionDetailType??'-')}</p>`).join('')}`;
   if(!modal.open)modal.showModal();
 }
 function flashConfirmationDetails(f,products){
@@ -946,9 +963,12 @@ async function submitFlashPlan(){
     scope:plan.scope,submitted:false,refresh:false};
   flashPlan=null;flashTask=task;notifyPanel();renderFlashTask(task);
   try{
+    let hasPreviousBatch=false;
     for(const [windowIndex,window] of plan.schedule.entries()){
       for(const [batchIndex,products] of plan.batches.entries()){
         if(task.stop||plan.scope!==flashSale)return;
+        if(hasPreviousBatch&&!await waitForNextPromotionBatch({local:plan.local,shouldStop:()=>task.stop||plan.scope!==flashSale}))return;
+        hasPreviousBatch=true;
         const batchLabel=(plan.discount?'':`活动${windowIndex+1}/${plan.schedule.length}-`)+`批次${batchIndex+1}/${plan.batches.length}`;
         const nameForWindow=({start})=>`${prefix}-${nameClock.format(new Date(start*1000)).slice(5)} (${batchLabel})`;
         const slot=plan.discount?discountSchedule(plan.discountPeriod,plan.expected.timeZone)[0]:window;
@@ -959,7 +979,8 @@ async function submitFlashPlan(){
           return platform.createFlashSaleBatch(options,ctx.epoch);};
         try{result=plan.discount?{name,start:slot.start,end:slot.end,...await create(lastRequest)}:await runFlashSaleBatch(lastRequest,plan.recovery,{
           create,
-          shouldStop:()=>task.stop||plan.scope!==flashSale,nameForWindow
+          shouldStop:()=>task.stop||plan.scope!==flashSale,nameForWindow,
+          wait:()=>waitForNextPromotionBatch({local:plan.local,shouldStop:()=>task.stop||plan.scope!==flashSale})
         });}
         catch(error){result={...error.flashSaleRecovery,name:lastRequest.name,start:lastRequest.start,end:lastRequest.end,
           status:error.outcomeUnknown?'unknown':'failed',message:error.message,stop:true,
@@ -968,7 +989,6 @@ async function submitFlashPlan(){
         if(result.pending)plan.scope.pending=result.pending;
         task.results.push(result);renderFlashTask(task);
         if(result.stop||result.status==='stopped')return;
-        if(plan.discount&&plan.local&&batchIndex+1<plan.batches.length)await new Promise(resolve=>setTimeout(resolve,5000));
       }
     }
   }finally{
@@ -1133,6 +1153,9 @@ function dateLabel(value) {
   const time=[date.getHours(),date.getMinutes(),date.getSeconds()].map(two).join(':');
   return day+' '+time+'｜'+Math.ceil((Date.now()-timestamp)/86400000)+'天';
 }
+function productImagePreview(image){
+  return `<button type="button" class="product-image-preview" data-action="preview-product-image" data-image="${esc(image)}" aria-label="预览商品图片"><img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`;
+}
 function productRow(product,rowIndex) {
   const image=safeUrl(product.image);
   const title=esc(product.title);
@@ -1143,7 +1166,7 @@ function productRow(product,rowIndex) {
     <td class="cell-select"><input type="checkbox" data-select="${productId}" aria-label="选择商品 ${productId}" ${state.selected.has(product.id)?'checked':''}></td>
     <td class="cell-product">
       <div class="product-info">
-        ${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:''}
+        ${image?productImagePreview(image):''}
         <div class="product-details">
           <p class="product-title" title="${title}">${title}</p>
           ${product.categoryName?`<small class="product-category" title="${esc(product.categoryName)}">${esc(product.categoryName)}</small>`:''}
@@ -1181,7 +1204,7 @@ function metricTone(key){
 function productFilters(){
   const shortcuts=[7,15,30].map(days=>btn('近'+days+'天','product-date-shortcut',`data-days="${days}"`)).join('');
   const duplicateCount=productDuplicateCount();
-  return '<form id="product-filters" class="filter"><div class="fields"><label class="field"><span>商品名称 / 商品 ID</span><input name="keyword" placeholder="请输入商品名称 / 商品 ID" value="'+esc(state.filters.keyword)+'"></label><div class="field"><span>商品类目</span><div data-product-category-picker>'+productCategoryPicker()+'</div></div><label class="field"><span>上架超过（天）</span><input name="days" type="number" min="0" value="'+esc(state.filters.days)+'"></label><label class="field"><span>修改超过（天）</span><input name="updateDays" type="number" min="0" value="'+esc(state.filters.updateDays)+'"></label><label class="field"><span>曝光数据时间：</span><input type="date" name="dateStart" value="'+esc(dateRange[0])+'"></label><label class="field"><span>至</span><input type="date" name="dateEnd" value="'+esc(dateRange[1])+'"></label></div><div class="filter-actions">'+shortcuts+'<label class="check"><input name="duplicateTitleOnly" type="checkbox" '+(state.filters.duplicateTitleOnly?'checked':'')+'>筛选重复商品</label><span class="muted" data-product-duplicate-count>重复商品 '+duplicateCount+' 件</span><button type="submit" class="primary" '+(productMetricsLoading?'disabled':'')+'>搜索</button>'+btn('重置','reset-filter')+'</div></form>';
+  return '<form id="product-filters" class="filter"><div class="fields"><label class="field"><span>商品名称 / 商品 ID</span><input name="keyword" placeholder="请输入商品名称 / 商品 ID" value="'+esc(state.filters.keyword)+'"></label><div class="field"><span>商品类目</span><div data-product-category-picker>'+productCategoryPicker()+'</div></div><label class="field"><span>上架超过（天）</span><input name="days" type="number" min="0" step="any" value="'+esc(state.filters.days)+'"></label><label class="field"><span>修改超过（天）</span><input name="updateDays" type="number" min="0" step="any" value="'+esc(state.filters.updateDays)+'"></label><label class="field"><span>曝光数据时间：</span><input type="date" name="dateStart" value="'+esc(dateRange[0])+'"></label><label class="field"><span>至</span><input type="date" name="dateEnd" value="'+esc(dateRange[1])+'"></label></div><div class="filter-actions">'+shortcuts+'<label class="check"><input name="duplicateTitleOnly" type="checkbox" '+(state.filters.duplicateTitleOnly?'checked':'')+'>筛选重复商品</label><span class="muted" data-product-duplicate-count>重复商品 '+duplicateCount+' 件</span><button type="submit" class="primary" '+(productMetricsLoading?'disabled':'')+'>搜索</button>'+btn('重置','reset-filter')+'</div></form>';
 }
 function productDuplicateCount(){
   return countDuplicateProducts(filterProducts(state.products,{...state.filters,duplicateTitleOnly:false}));
@@ -1235,6 +1258,8 @@ function exposureFilters(){
 }
 function originalPage(){
   const page=headings();
+  const pending=renderPendingPage(page,{esc,btn,fields:renderOriginalFields,version:trialVersion});
+  if(pending!==null)return pending;
   return '<div class="original-view">'+notice('初版尚未接通此页业务。以下按原代码展示已核对的控件；没有读取到记录，不能作为真实空列表。')+
     (page.headings||[]).map(label=>'<h2 class="section">'+esc(label)+'</h2>').join('')+
     '<div class="toolbar">'+(page.buttons||[]).map(label=>btn(label)).join('')+'</div>'+renderOriginalFields(page.fields||[])+
@@ -1327,7 +1352,7 @@ function freeStudioFields(page){
 }
 function getStudioDraft(workflow){
   if(!studioDrafts.has(workflow.id))studioDrafts.set(workflow.id,
-    {...workflow.defaults,options:{...workflow.defaults.options},size:'1024x1024',images:[],styleReference:'',description:''});
+    {...workflow.defaults,options:{...workflow.defaults.options},size:'1024x1024',images:[],styleReference:'',description:'',productCategory:''});
   return studioDrafts.get(workflow.id);
 }
 function structuredStudioFields(page,workflow){
@@ -1348,8 +1373,8 @@ function structuredStudioFields(page,workflow){
     <div class="studio-references">${draft.images.map((ref,index)=>thumb(ref,`商品参考图 ${index+1}`)).join('')}${draft.styleReference?thumb(draft.styleReference,'风格参考图'):''}</div>
     <div class="fields">${workflow.showMarket?locationField('country','国家 / 市场',page.studioCountries):''}
     ${workflow.showLanguage?locationField('language','图片语言',page.studioLanguages):''}
-    ${fields}</div>
-    <label class="field">${esc(workflow.descriptionTitle)}<textarea name="description" maxlength="2000" placeholder="${esc(workflow.descriptionPlaceholder)}">${esc(draft.description)}</textarea></label>
+    ${fields}<label class="field">商品类目（选填）<input name="productCategory" maxlength="80" placeholder="例如：耳机、连衣裙" value="${esc(draft.productCategory)}"></label></div>
+    <label class="field">${esc(workflow.descriptionTitle)}<textarea name="description" placeholder="${esc(workflow.descriptionPlaceholder)}">${esc(draft.description)}</textarea></label>
     <div class="parameters">${studioSizes(draft.size)}<label>${esc(workflow.countTitle)} <select name="count" ${single?'aria-describedby="studio-count-limit"':''}>${(single?[1]:workflow.counts).map(value=>option(value,value,single?1:draft.count)).join('')}</select></label></div>
     ${single?'<p class="muted" id="studio-count-limit">当前 Gemini 图片协议每次生成 1 张。</p>':''}
     <p class="muted">提交后由已配置的图片服务生成，使用服务额度。</p>
@@ -1401,7 +1426,7 @@ function captureStudioForm(form,workflow){
   }
   const draft=getStudioDraft(workflow);
   draft.model=override;
-  for(const key of ['size','country','language','description']){
+  for(const key of ['size','country','language','description','productCategory']){
     if(values.has(key))draft[key]=String(values.get(key));
   }
   draft.count=Number(values.get('count')??draft.count);
@@ -1423,7 +1448,7 @@ function titleWorkspace(){
   }).join('')}</select>`:'';
   return '<div class="workspace-stack"><div class="toolbar">'+btn('返回商品管理','back-products')+picker+btn('生成新标题','generate-title','class="primary" '+(state.titleBusy?'disabled':''))+btn('清除生成的标题','clear-title')+'</div><div class="split"><section><h2>商品信息</h2><div class="result">'+esc(p.title)+'<br><small>ID: '+esc(p.id)+'</small></div></section><section><h2>AI 生成新标题</h2><div class="result">'+esc(state.titleResult||'点击开始生成标题预览')+'</div><p class="muted">中文意思: '+esc(ui.titleWorkspace.labels.noTranslation)+'</p><div class="footer">'+btn('立即修改','write-title',state.titleResult&&state.titleResult!==p.title?productWriteDisabled():'disabled')+'</div></section></div><div class="surface title-instructions"><label class="field"><span>自定义AI优化指令</span><textarea id="title-prompt" placeholder="输入标题优化指令">'+esc(state.titlePrompt)+'</textarea></label><div class="footer">'+btn('恢复默认','restore-title')+'</div></div></div>';
 }
-function updates(){return notice('初版尚未接通原版更新信息源，未编写替代的极光更新记录。')+'<p class="surface empty">'+esc(ui.pages.updates?.empty||'暂无版本信息')+'</p>';}
+function updates(){return renderPendingPage(ui.pages.updates,{esc,btn,fields:renderOriginalFields,version:trialVersion});}
 function productReadOptions(){
   return {dateRange,expectedSellerId:state.context?.sellerId,expectedRegion:state.context?.region,expectedOrigin:state.context?.origin,contextEpoch:ctx.epoch};
 }
@@ -1682,9 +1707,9 @@ function openTrafficFilter(){
   const choices=[7,15,30].map(days=>btn(days+'天','traffic-range',`data-days="${days}"`)).join('');
   modal.innerHTML=`<div class="modal-head"><h2>清理无流量商品</h2>${btn('关闭','close-modal')}</div>
     <form id="traffic-filters"><div class="fields">
-      <label class="field">上架超过（天）<input name="days" type="number" min="1" value="${esc(trafficInputs.days)}" required></label>
-      <label class="field">修改超过（天）<input name="updated" type="number" min="1" value="${esc(trafficInputs.updated)}" required></label>
-      <label class="field">总曝光（小于等于）<input name="limit" type="number" min="0" value="${esc(trafficInputs.limit)}" required></label>
+      <label class="field">上架超过（天）<input name="days" type="number" min="1" step="any" value="${esc(trafficInputs.days)}" required></label>
+      <label class="field">修改超过（天）<input name="updated" type="number" min="1" step="any" value="${esc(trafficInputs.updated)}" required></label>
+      <label class="field">总曝光（小于等于）<input name="limit" type="number" min="0" step="any" value="${esc(trafficInputs.limit)}" required></label>
     </div><div class="toolbar" role="group" aria-label="统计天数">${choices}</div><output role="status"></output>
     <div class="modal-foot">${btn('一键下架','traffic-deactivate','data-traffic-action disabled')}${btn('一键激活','traffic-optimize','data-traffic-action disabled')}</div></form>`;
   modal.showModal();
@@ -1984,6 +2009,7 @@ async function handleClick(event){
         if(flashSale.failedCategoryQuery)await loadFlashCategory(flashSale.failedCategoryQuery,{preservePage:flashSale.failedCategoryQuery.categoryId===flashSale.query.categoryId});
         break;
       case 'flash-help':showFlashHelp();break;
+      case 'flash-activity-details':showFlashActivityDetails(button.dataset.id);break;
       case 'choose-flash-category':await chooseFlashCategory();break;
       case 'confirm-flash-category':{
         flashSale.draft.categoryId=modal.querySelector('#flash-category-picker').value;
@@ -2127,6 +2153,12 @@ async function handleClick(event){
       case 'row-image':await showProductImageBatch(button.dataset.id);break;
       case 'open-image':await showProductImageBatch();break;
       case 'studio-image':break;
+      case 'preview-product-image':{
+        const image=safeUrl(button.dataset.image);
+        if(!image)return;
+        modal.innerHTML=`<div class="modal-head"><h2>图片预览</h2>${btn('关闭','close-modal')}</div><img class="studio-result-preview" src="${esc(clearProductImage(image))}" alt="商品图片" referrerpolicy="no-referrer">`;
+        if(!modal.open)modal.showModal();break;
+      }
       case 'refresh-ai-history':await refreshAiHistory();break;
       case 'more-ai-history':studioHistoryFilter.limit+=8;refreshStudioHistoryView();break;
       case 'preview-ai-result':{

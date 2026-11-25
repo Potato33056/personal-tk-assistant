@@ -23,14 +23,16 @@ export function productMediaUrl(value){
   }catch{return '';}
 }
 
-function clearProductImage(value){
-  const url=new URL(value);
-  if(/(^|\.)(ibyteimg\.com|tiktokcdn\.com|tiktokcdn-us\.com|tiktokcdn-eu\.com)$/i.test(url.hostname)&&
-    /\/tos-[^/]+\/[^/]+~tplv-[^/]+/i.test(url.pathname)){
-    url.pathname=url.pathname.replace(/:(\d+):(\d+)(?=\.[a-z0-9]+$|$)/i,(size,width,height)=>
-      Number(width)>0&&Number(height)>0&&Number(width)<=800&&Number(height)<=800?':800:800':size);
-  }
-  return url.href;
+export function clearProductImage(value){
+  if(typeof value!=='string'||!/^https:\/\//i.test(value))return value;
+  try{
+    const url=new URL(value);
+    if(url.username||url.password||!/(^|\.)(ibyteimg\.com|tiktokcdn\.com|tiktokcdn-us\.com|tiktokcdn-eu\.com)$/i.test(url.hostname)||
+      !/\/tos-[^/]+\/[^/]+~tplv-[^/]+/i.test(url.pathname))return value;
+    const suffix=value.search(/[?#]/),base=suffix<0?value:value.slice(0,suffix);
+    return base.replace(/:(\d+):(\d+)(?=\.[a-z0-9]+$|$)/i,(size,width,height)=>
+      Number(width)>0&&Number(height)>0&&Number(width)<=800&&Number(height)<=800?':800:800':size)+(suffix<0?'':value.slice(suffix));
+  }catch{return value;}
 }
 
 export function normalizeProductMedia(payload,productId){

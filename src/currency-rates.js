@@ -144,6 +144,13 @@ try{storage=globalThis.localStorage;}catch{/* The extension can run without pers
 const rates=createCurrencyRateClient({storage});
 export const clearCurrencyRateCache=()=>rates.clear();
 
+export function currencyTrendSummary(points){
+  if(!points.length)return '';
+  const first=points[0].rate,last=points.at(-1).rate,change=last-first;
+  const sign=change>=0?'+':'';
+  return `${sign}${change.toFixed(6)} (${sign}${(first?change/first*100:0).toFixed(2)}%)`;
+}
+
 function drawHistory(canvas,points){
   const context=canvas.getContext('2d');
   const width=canvas.width,height=canvas.height,gutter=44;
@@ -235,8 +242,8 @@ export function mountCurrencyWorkspace(host,region){
     const getHistory=rates.history(base,target,days).then(points=>{
       if(!valid())return;
       if(!points.length){history.textContent='暂无历史数据';return;}
-      history.innerHTML='<canvas class="currency-chart" width="720" height="215" role="img" aria-label="历史汇率走势"></canvas><p class="muted"></p>';
-      drawHistory(history.firstElementChild,points);
+      history.innerHTML=`<p data-rate-trend>${base}→${target} · 涨跌幅 ${currencyTrendSummary(points)}</p><canvas class="currency-chart" width="720" height="215" role="img" aria-label="历史汇率走势"></canvas><p class="muted"></p>`;
+      drawHistory(history.querySelector('canvas'),points);
     });
     await Promise.all([getCurrent,getHistory]);
   }

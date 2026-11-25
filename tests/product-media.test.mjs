@@ -1,12 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseSellerJson} from '../src/product-actions.js';
-import {normalizeProductMedia,productMediaRequestUrl,resolveProductMediaTargets} from '../src/product-media.js';
+import {clearProductImage,normalizeProductMedia,productMediaRequestUrl,resolveProductMediaTargets} from '../src/product-media.js';
+import vm from 'node:vm';
+import {readSourceReference,sourceOnly} from './source-reference.mjs';
 import {submitProductImageBatch} from '../src/product-image-batch.js';
 import {generateImage} from '../src/providers.js';
 
 const productId='9007199254740993124';
 const sellerId='9007199254740993125';
+
+test('clear image preview matches the original helper without rewriting URL signatures',sourceOnly,()=>{
+  const original={};
+  const factory=vm.runInNewContext(readSourceReference('project/common/productImageUrl__chance__llJqR.js'),{URL,a3_0x147ff1:()=>{},a3_0x10f8:()=>{}});
+  factory(()=>({defineInteropFlag(){},export(target,key,get){Object.defineProperty(target,key,{get});}}),{},original);
+  const base='https://p.tiktokcdn.com/tos-sg/token~tplv-image';
+  for(const value of [undefined,null,3,'',base+':200:300.png?signature=a%2fb+z#Keep%2f',base+':900:200.png',
+    base+':0:200.png',base+':200:200',base+':800:800.webp','https://other.example/tos-sg/token~tplv-image:200:200.png',
+    base.replace('https:','http:')+':200:200.png',base.replace('p.tiktokcdn.com','user:secret@p.tiktokcdn.com')+':200:200.png']){
+    assert.equal(clearProductImage(value),original.toClearProductImageUrl(value));
+  }
+  assert.equal(clearProductImage(base+':200:300.png?signature=a%2fb+z#Keep%2f'),base+':800:800.png?signature=a%2fb+z#Keep%2f');
+});
 
 test('image batches use the selected order or sorted current page with the original 100-product limit',()=>{
   const rows=Array.from({length:102},(_,index)=>({id:String(BigInt(productId)+BigInt(index))}));

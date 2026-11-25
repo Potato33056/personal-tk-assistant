@@ -38,6 +38,13 @@ try{
   await page.locator('[data-metric="order_cnt"]').click();await page.getByRole('button',{name:'取消',exact:true}).click();report.checks.push('23 column options; minimum guard; actual header updates');
   await page.getByRole('button',{name:'曝光筛选',exact:true}).click();assert.equal(await page.locator('#exposure-filters input').count(),20);
   await page.getByRole('button',{name:'曝光筛选',exact:true}).click();report.checks.push('20 distinct original exposure filters');
+  await page.getByRole('button',{name:'筛选商品',exact:true}).click();
+  for(const name of ['days','updateDays']){
+    const input=page.locator(`#product-filters [name="${name}"]`);
+    await input.fill('4.5');assert.equal(await input.evaluate(element=>element.checkValidity()),true);
+  }
+  await page.getByRole('button',{name:'筛选商品',exact:true}).click();
+  report.checks.push('original fractional product age filters remain valid');
   await page.getByRole('button',{name:'AI智能体',exact:true}).click();assert.equal(await page.locator('[data-studio-type]').count(),10);assert.equal(await page.getByRole('button',{name:'提交任务',exact:true}).isEnabled(),true);
   await page.locator('[data-studio-type="product-set"]').click();assert.equal(await page.getByRole('button',{name:'提交任务',exact:true}).isEnabled(),false);
   await page.locator('[data-studio-type="retouch"]').click();assert.equal(await page.getByRole('button',{name:'提交任务',exact:true}).isEnabled(),true);
@@ -93,13 +100,18 @@ try{
   await page.locator('[data-studio-type="retouch"]').click();
   await page.locator('#image-form [name="workflowImages"]').setInputFiles({name:'retouch.png',mimeType:'image/png',buffer:Buffer.from(pixel,'base64')});
   await page.locator('.studio-reference').waitFor();
-  await page.locator('#image-form [name="description"]').fill('保留原商品刻字');
+  await page.locator('#image-form [name="productCategory"]').fill('玻璃杯');
+  const description='保留原商品刻字'+'😀'.repeat(1100);
+  await page.locator('#image-form [name="description"]').fill(description);
+  assert.equal(await page.locator('#image-form [name="description"]').inputValue(),description);
   await page.getByRole('button',{name:'提交任务',exact:true}).click();
   const retouch=page.locator('.task').filter({hasText:'商品精修图'});
   try{await retouch.locator('img').waitFor({timeout:6000});}
   catch(error){throw new Error(`Retouch did not produce a result. Requests: ${aiInputs.length}. UI: ${await page.locator('main').innerText()}. Toast: ${await page.locator('#toast').textContent()}`,{cause:error});}
   assert.ok(aiInputs.at(-1).images[0].startsWith('data:image/png;'));
   assert.match(aiInputs.at(-1).prompt,/保留原商品刻字/);
+  assert.match(aiInputs.at(-1).prompt,/商品类目：玻璃杯/);
+  assert.ok(aiInputs.at(-1).prompt.includes('😀'.repeat(1100)));
   assert.equal(aiInputs.length,4);
   await page.reload();
   await retouch.locator('img').waitFor();

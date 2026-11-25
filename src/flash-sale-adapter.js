@@ -100,16 +100,20 @@ export async function readFlashSalePage({page,expected,categoryId,countOnly=fals
   await assertPage();
   return {availability:'available',context,total,local:merchant.local,products:(countOnly?[]:products).map(product=>{
     const info=abnormal?.[product.product_id]??product.product_abnormal_info;
-    const overlaps=Array.isArray(info?.abnormal_infos)?info.abnormal_infos.flatMap(item=>
-      Array.isArray(item?.overlap_promotion_list)?item.overlap_promotion_list:[]):[];
+    // The original owner reads the first abnormal-info record only (a551...:96–103).
+    const overlaps=Array.isArray(info?.abnormal_infos?.[0]?.overlap_promotion_list)?info.abnormal_infos[0].overlap_promotion_list:[];
     const promotions=overlaps.flatMap(overlap=>Array.isArray(overlap?.seller_promotion_infos)?overlap.seller_promotion_infos:[]);
+    const activityDetails=promotions.filter(activity=>activity&&typeof activity==='object').map(activity=>({
+      id:typeof activity.id==='string'||typeof activity.id==='number'?String(activity.id):'',
+      name:typeof activity.name==='string'?activity.name:'',promotionDetailType:activity.promotion_detail_type
+    }));
     const activities=promotions
-      .map(activity=>activity?.name||activity?.id||(activity?.promotion_detail_type!=null?`活动类型 ${activity.promotion_detail_type}`:''))
-      .filter(name=>typeof name==='string'&&name.trim());
+      .map(activity=>String(activity?.name||activity?.id||(activity?.promotion_detail_type!=null?`活动类型 ${activity.promotion_detail_type}`:'')))
+      .filter(name=>name.trim());
     const skus=product.skus;
     const validSkus=Array.isArray(skus)&&skus.every(sku=>/^\d+$/.test(String(sku?.sku_id??'')));
     return {id:String(product.product_id),name:product.product_name,status:product.product_status,priceRange:product.sale_price_range,stock:product.inventory_quantity,
-      image:product.image?.thumb_url_list?.[0],activities:[...new Set(activities)],
+      image:product.image?.thumb_url_list?.[0],activities,activityDetails,
       activityTypes:[...new Set(promotions.map(activity=>activity?.promotion_detail_type).filter(Number.isInteger))],
       skus:validSkus?skus:null,overlapping:overlaps.length>0};
   })};

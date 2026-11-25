@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createCurrencyRateClient,currencyDefaults,currenciesForRegion,evaluateCurrencyExpression} from '../src/currency-rates.js';
+import {createCurrencyRateClient,currencyDefaults,currenciesForRegion,evaluateCurrencyExpression,currencyTrendSummary} from '../src/currency-rates.js';
 
 const response=rates=>({ok:true,json:async()=>({cny:rates})});
 function testStorage(){
@@ -64,4 +64,11 @@ test('calculator preserves original operator order and percentage semantics',()=
   assert.equal(evaluateCurrencyExpression('10-6/3'),8);
   assert.equal(evaluateCurrencyExpression(' - 2 + 3 '),1);
   assert.throws(()=>evaluateCurrencyExpression('10/0'),/除数不能为0/);
+});
+
+test('trend reports the original last-minus-first change and percentage, including one-point histories',()=>{
+  assert.equal(currencyTrendSummary([{rate:2},{rate:3}]),'+1.000000 (+50.00%)');
+  assert.equal(currencyTrendSummary([{rate:4},{rate:3}]),'-1.000000 (-25.00%)');
+  assert.equal(currencyTrendSummary([{rate:3}]),'+0.000000 (+0.00%)');
+  assert.equal(currencyTrendSummary([]),'');
 });

@@ -3035,8 +3035,29 @@
         "达人口播",
         "场景演绎"
       ],
-      "imageOptions": [],
+      "videoLinks": [
+        {"label":"制作带货视频","url":"https://vi.91jiguang.com/video-generator","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":177}},
+        {"label":"AI 智能体","url":"https://vi.91jiguang.com/video-studio","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":189}},
+        {"label":"视频转提示词","url":"https://vi.91jiguang.com/video-to-prompt","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":197}}
+      ],
+      "imageWorkspaceUrl": "https://vi.91jiguang.com/image-studio",
+      "siteOriginSource": {"file":"project/common/brand__chance__aFaV8.js","line":15},
+      "imageOptions": [
+        {"title":"AI商品套图","description":"上传商品图，一次生成整套电商图片。","url":"https://vi.91jiguang.com/image-studio/product-set","mode":"product-set","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":47}},
+        {"title":"A+详情页","description":"生成独立详情模块图，清晰呈现商品卖点。","url":"https://vi.91jiguang.com/image-studio/a-plus","mode":"a-plus","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":53}},
+        {"title":"爆款图复制","description":"参考构图与光影，为自己的商品重建画面。","url":"https://vi.91jiguang.com/image-studio/style-copy","mode":"style-copy","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":59}},
+        {"title":"批量套图","description":"多款商品各自成套，统一视觉风格。","url":"https://vi.91jiguang.com/image-studio/batch-set","mode":"batch-set","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":65}},
+        {"title":"AI商品六宫格","description":"保持产品外观，生成一张六角度产品图。","url":"https://vi.91jiguang.com/image-studio/six-grid","mode":"six-grid","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":71}},
+        {"title":"AI商品精修","description":"清理灰尘与背景，保留商品真实质感。","url":"https://vi.91jiguang.com/image-studio/retouch","mode":"retouch","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":77}}
+      ],
       "toolOptions": [
+        {
+          "name": "站斧浏览器",
+          "category": "指纹浏览器",
+          "description": "独立浏览环境，轻松管理多个店铺。",
+          "url": "https://www.zhanfubrowser.com/register?code=8588",
+          "source": {"file":"modules/2f69c77d3a3a76bb527a.js","line":84}
+        },
         {
           "name": "TK SOU",
           "category": "跨境导航",
@@ -3333,7 +3354,13 @@
         "modules/d651eb65228b7a63ab50.js"
       ],
       "kind": "update-log",
-      "types": [],
+      "types": [
+        {"value":"feature","label":"新功能","source":{"file":"modules/d651eb65228b7a63ab50.js","line":35}},
+        {"value":"fix","label":"修复","source":{"file":"modules/d651eb65228b7a63ab50.js","line":42}},
+        {"value":"improve","label":"优化","source":{"file":"modules/d651eb65228b7a63ab50.js","line":49}},
+        {"value":"optimize","label":"性能","source":{"file":"modules/d651eb65228b7a63ab50.js","line":56}},
+        {"value":"breaking","label":"重要","source":{"file":"modules/d651eb65228b7a63ab50.js","line":63}}
+      ],
       "badges": [
         "最新",
         "当前"

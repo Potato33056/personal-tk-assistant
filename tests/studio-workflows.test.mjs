@@ -65,3 +65,9 @@ test('ad and social image modes carry selected market, language and only the req
   assert.throws(()=>buildStudioRequests(studio,{...base,mode:'ad-creative',images:['http://example.org/image.png']}),/HTTPS/);
   assert.throws(()=>buildStudioRequests(studio,{...base,mode:'ad-creative',options:{overlayText:'x'.repeat(301)}}),/最多 300 字/);
 });
+
+test('description limit counts original Unicode characters rather than UTF-16 units',()=>{
+  const draft={...base,mode:'retouch',description:'😀'.repeat(2000)};
+  assert.ok(buildStudioRequests(studio,draft)[0].input.prompt.includes(draft.description));
+  assert.throws(()=>buildStudioRequests(studio,{...draft,description:draft.description+'😀'}),/最多 2000 字/);
+});

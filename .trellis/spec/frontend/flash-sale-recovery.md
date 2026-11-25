@@ -56,3 +56,11 @@ Live SKU edits are local until activity creation. Source `flashSaleSkuSettings:4
 Wrong: HTTP 502 causes automatic smaller-group retries, or a later RPC error erases exclusions. Correct: preserve pending and stop on ambiguity; preserve cumulative progress on the exception.
 
 Region host mappings do not prove platform availability, but author-menu flags are not merchant API preconditions. Original flash.oepnRegion/European fallback controls menu rendering only. Do not add a European whitelist or require CLF before reading/creating in the personal edition. Resolve the current merchant's supported API route and keep seller/region/origin, verification and platform permissions. Actual CLF remains unknown and relevant only to reproducing author-menu visibility. Regression fixtures must cover Thai local/cross-border routing and permission denials; user screenshots of original Thai data are separate from personal real-shop acceptance. This corrects the 0.2.20 interpretation.
+
+## 0.2.34 audit corrections
+
+The activity consumer (`a551...:96–104`) owns only `abnormal_infos[0].overlap_promotion_list`; do not combine later abnormal records and widen exclusion. Preserve each seller promotion's ID/name/type together, including same-name distinct IDs. The source More activities action is read-only. Older caches missing detail IDs cannot have IDs invented.
+
+Local merchants wait 5000ms between promotion batches and before known-error recovery; cross-border merchants do not add a fixed delay (`a551...:1111–1143,1223`, `d8...:247,277,286,444`). Pass the same wait dependency to the runner and recheck stop/scope after it. A new discount configuration initializes at now+300 seconds through start+7603200 seconds, formatting both instants in the verified shop timezone. Do not restore old discount dates or overwrite explicitly edited/cleared drafts during sync.
+
+The current full audit is `research/0.2.34-project-audit.md` in the active parity task. It explicitly retains unresolved form persistence, SKU editor interactions, exclusion snapshot refresh, cache failure visibility and confirmation-time differences. Do not represent the covered fixes as complete parity.

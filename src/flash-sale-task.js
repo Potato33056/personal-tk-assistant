@@ -1,7 +1,13 @@
 // Recovery rules: Aurora v3.2.2 modules/d8a6edb4a296381631ba.js:226-295.
 // Transport/unknown outcomes keep the personal edition's pending-result stop policy.
+export async function waitForNextPromotionBatch({local,shouldStop=()=>false,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}){
+  if(shouldStop())return false;
+  if(local)await wait(5000);
+  return !shouldStop();
+}
+
 export async function runFlashSaleBatch(options,config,{create,shouldStop=()=>false,onAttempt,nameForWindow,
-  wait=()=>new Promise(resolve=>setTimeout(resolve,300))}){
+  wait=()=>Promise.resolve()}){
   let products=options.products,start=options.start,end=options.end,delayCount=0,isRetry=false;
   const excluded=[],attempts=[];
   const activityName=()=>delayCount?(nameForWindow?.({start,end,delayCount})??`${options.name} · 顺延${delayCount}`):options.name;
