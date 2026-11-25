@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import vm from 'node:vm';
+import {readSourceReference,sourceOnly} from './source-reference.mjs';
 import {createMiaoshouImageHistory,miaoshouHistoryPlans,miaoshouHistoryStatus,filterMiaoshouHistory} from '../src/miaoshou-page-tools-history.js';
 import {createMiaoshouPageClient} from '../src/miaoshou-page-tools-adapter.js';
 import {installMiaoshouPageToolsBridge} from '../src/miaoshou-page-tools-bridge.js';
@@ -36,8 +36,8 @@ function erpFixture({images=original,source='public',scope,transfer,id=productId
 }
 async function write(f,erp,key,slotKeys,restore=false,current=account){const prepared=await f.history.prepareWrite(key,slotKeys,restore,current),context=prepared.entry.context,result=await erp.client.replaceImages(context.source,context.productId,prepared.replacements,context.scope);await f.history.applyWrite(prepared,result,restore);return {prepared,result,entry:await f.history.get(key)};}
 
-test('studio replace/append slot layout agrees with the recovered fnH1N owner, independent of provider task grouping',async()=>{
-  const source=await fs.readFile(new URL('../../tk-aurora-analysis/project/components/imageTasks__chance__fnH1N.js',import.meta.url),'utf8');
+test('studio replace/append slot layout agrees with the recovered fnH1N owner, independent of provider task grouping',sourceOnly,async()=>{
+  const source=readSourceReference('project/components/imageTasks__chance__fnH1N.js');
   const body=source.slice(source.indexOf('function _0x5b02c1('),source.indexOf('let _0x134ca4'));
   const oracle=vm.runInNewContext('('+body.trim()+')',{_0x4c97ba:()=>'',_0x2082dc:{main:'主图',detail:'详情图'}});
   const fields=plans=>Array.from(plans,({key,kind,index,mode,originalUrl})=>({key,kind,index,mode,originalUrl}));
