@@ -1,6 +1,6 @@
 # Personal TK Assistant
 
-面向自用的 TikTok Shop 商家后台浏览器扩展。当前版本为 **0.2.34**，业务行为以已核对的 TK 极光 v3.2.2 为参考，界面沿用本项目的 Taste 版。
+面向自用的 TikTok Shop 商家后台浏览器扩展。当前版本为 **0.2.35**，业务行为以已核对的 TK 极光 v3.2.2 为参考，界面沿用本项目的 Taste 版。
 
 ## 快速开始
 
@@ -14,7 +14,7 @@
 - [维护约定](AGENTS.md) · [开发、测试与发布](CONTRIBUTING.md)
 - [商品管理与秒杀](notes/product-adapter.md) · [商品机会](notes/opportunity-adapter.md) · [AI 服务接入](notes/ai-providers.md)
 - [页面联动](notes/page-integration.md) · [界面覆盖](notes/ui-coverage.md) · [远程更新助手](tools/更新助手使用说明.md)
-- [0.2.34 全项目源码复查与剩余差异](.trellis/tasks/11-24-business-parity-audit/research/0.2.34-project-audit.md) · [商品管理完善与验收记录](.trellis/tasks/11-24-business-parity-audit/research/0.2.29-product-management.md)
+- [0.2.35 已确认促销差异修复与验收](.trellis/tasks/11-24-business-parity-audit/research/0.2.35-promotion-differences.md) · [全项目审计](.trellis/tasks/11-24-business-parity-audit/research/0.2.34-project-audit.md)
 
 ## 立即试用界面与 AI
 
@@ -76,7 +76,7 @@ Key 只在本次浏览器会话生效，并绑定所选协议和完整 API 基�
 
 原业务内容来源与缺口见 [界面覆盖](notes/ui-coverage.md)。本地 HTTP 代理服务本机试用。扩展中的 AI 请求直接发送到本人配置的服务。
 
-0.2.34 修正了原活动排除范围被扩大、商品数字控件隐含整数门槛，以及默认日期、等待和只读详情等遗漏。促销统一表单持久化、SKU 编辑器部分交互、排除快照更新及确认时刻刷新仍有差异，未宣称与原版完全等价。当前店铺违规、评价的商家会话读取也尚未实现，不能全部归因于原作者账号暂缓。
+0.2.35 修复审计中六组已确认促销差异：确认后保存统一配置、单／批 SKU 共用逐行编辑及 20 条分页、排除快照刷新与多面板联动、缓存失败和部分快照恢复、确认／发送时钟，以及分组保存、在途重置、进度和分类记录。SKU 临时设置及折扣日期不持久化。当前店铺违规／评价、机会采集／提报、完整 AI 与页内工具等未接业务继续单列，不宣称全项目完全等价。
 
 ## 构建与检查
 

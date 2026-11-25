@@ -150,7 +150,7 @@ function parseStoreTime(clock,value,now){
   if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value??''))throw new Error('活动时间无效，请重新选择起止时间。');
   const text=value.length===16?`${value}:00`:value,naive=Date.parse(`${text}Z`)/1000;
   if(!Number.isFinite(naive))throw new Error('活动时间无效，请重新选择起止时间。');
-  const offset=seconds=>Date.parse(`${wallTime(clock,seconds)}Z`)/1000-seconds;
+  const offset=seconds=>{const point=Math.floor(seconds);return Date.parse(`${wallTime(clock,point)}Z`)/1000-point;};
   for(const probe of [now,naive-86400,naive+86400]){
     const candidate=naive-offset(probe);
     if(wallTime(clock,candidate)===text)return candidate;
@@ -173,30 +173,47 @@ export function applyDiscountTimeDefaults(config,zone,now=Math.floor(Date.now()/
 export function discountSchedule(config,zone,now=Math.floor(Date.now()/1000)){
   const clock=storeClock(zone);
   const requested=parseStoreTime(clock,config.start,now);
-  const start=requested<=now?now+60:requested,end=parseStoreTime(clock,config.end,now);
+  const start=requested<=now?Math.floor(now)+60:requested,end=parseStoreTime(clock,config.end,now);
   validateDiscountPeriod(start,end,now);
   const label=seconds=>wallTime(clock,seconds).replace('T',' ');
   return [{start,end,label:label(start),endLabel:label(end)}];
 }
 
-export function flashSaleSchedule(config,zone,now=Math.floor(Date.now()/1000)){
+export function prepareDiscountConfirmation(config,zone,now=Math.floor(Date.now()/1000)){
+  const schedule=discountSchedule(config,zone,now),clock=storeClock(zone),[{start,end}]=schedule;
+  // Aurora writes the resolved period into its form before opening the confirmation.
+  return {config:{...config,start:wallTime(clock,start),end:wallTime(clock,end)},schedule};
+}
+
+export function createFlashSaleTimeline(config,zone,now=Math.floor(Date.now()/1000)){
   const clock=storeClock(zone);
   const label=seconds=>wallTime(clock,seconds).slice(0,16).replace('T',' ');
   if(config.timeType==='hours'){
     const duration=Math.round(Number(config.hours)*3600),count=Number(config.extensionCount);
     if(!Number.isSafeInteger(duration)||duration<720||!Number.isInteger(count)||count<0||count>48)throw new Error('活动时长或顺延次数无效。');
-    return Array.from({length:1+count},(_,index)=>{
-      const start=now+600+index*duration,end=start+duration-60;
-      return {start,end,label:label(start),endLabel:label(end)};
-    });
+    return {timeType:'hours',count:1+count,duration,zone};
   }
   const chosen=parseStoreTime(clock,config.start,now),end=parseStoreTime(clock,config.end,now);
-  const start=chosen<now?now+60:chosen;
+  const start=chosen<now?Math.floor(now)+60:chosen;
   if(end<=start)throw new Error('结束时间应晚于开始时间。');
   const schedule=[];
   for(let cursor=start;cursor<end;cursor+=259200){
     const boundary=cursor+259200,finish=boundary<end?boundary-60:end;
     schedule.push({start:cursor,end:finish,label:label(cursor),endLabel:label(finish)});
   }
-  return schedule;
+  return {timeType:'custom',count:schedule.length,windows:schedule};
+}
+
+export function flashSaleTimelineWindow(timeline,index,now=Math.floor(Date.now()/1000)){
+  if(!Number.isInteger(index)||index<0||index>=timeline.count)throw new RangeError('活动场次超出任务范围。');
+  if(timeline.timeType==='custom')return {...timeline.windows[index]};
+  // Sample once per outer activity, not once before confirmation or per product batch.
+  const start=Math.floor(now)+600+index*timeline.duration,end=start+timeline.duration-60;
+  const clock=storeClock(timeline.zone),label=seconds=>wallTime(clock,seconds).slice(0,16).replace('T',' ');
+  return {start,end,label:label(start),endLabel:label(end)};
+}
+
+export function flashSaleSchedule(config,zone,now=Math.floor(Date.now()/1000)){
+  const timeline=createFlashSaleTimeline(config,zone,now);
+  return Array.from({length:timeline.count},(_,index)=>flashSaleTimelineWindow(timeline,index,now));
 }

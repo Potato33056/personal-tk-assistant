@@ -97,7 +97,7 @@ export function saveMetricCache(context,range,stats){return access(metricsKey(co
 export async function getPromotionSnapshot(context){return (await access(promotionKey(context)))?.snapshot;}
 export function savePromotionSnapshot(context,snapshot){
   return access(promotionKey(context),current=>
-    Math.max(current?.invalidatedAt??0,current?.snapshot?.startedAt??0)>=snapshot.startedAt?
+    (current?.invalidatedAt??0)>=snapshot.startedAt||(current?.snapshot?.startedAt??0)>snapshot.startedAt?
       undefined:{snapshot});
 }
 export function invalidatePromotionSnapshot(context){

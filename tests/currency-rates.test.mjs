@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createCurrencyRateClient,currencyDefaults,currenciesForRegion,evaluateCurrencyExpression,currencyTrendSummary} from '../src/currency-rates.js';
+import {createCurrencyRateClient,currencyDefaults,currenciesForRegion,currencyInfoForRegion,evaluateCurrencyExpression,currencyTrendSummary} from '../src/currency-rates.js';
 
 const response=rates=>({ok:true,json:async()=>({cny:rates})});
 function testStorage(){
@@ -16,6 +16,9 @@ test('currency choices and defaults follow the original SEA and local-region rul
   assert.deepEqual(currenciesForRegion('TH').map(({code})=>code).slice(0,8),['CNY','THB','SGD','MYR','VND','PHP','IDR','USD']);
   assert.deepEqual(currenciesForRegion('LOCAL-NO').map(({code})=>code).slice(0,3),['CNY','NOK','USD']);
   assert.equal(currenciesForRegion('US').length,23);
+  assert.equal(currencyInfoForRegion('TH').code,'THB');
+  assert.equal(currencyInfoForRegion('LOCAL-DE').symbol,'€');
+  assert.equal(currencyInfoForRegion('unknown'),undefined);
 });
 
 test('chart history uses original dated CDN files, omits missing days and appends the current rate',async()=>{

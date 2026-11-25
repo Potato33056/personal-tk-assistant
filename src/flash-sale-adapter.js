@@ -62,7 +62,7 @@ export async function readFlashSalePage({page,expected,categoryId,countOnly=fals
   if(readSnapshot&&page===1&&!categoryId&&!countOnly){
     const cached=await readSnapshot(context).catch(()=>null);
     await assertPage();
-    if(cached)return {availability:'available',context,total:cached.total,local:merchant.local,products:cached.products,cached:true};
+    if(cached)return {availability:'available',context,total:cached.total,local:merchant.local,products:cached.products,cached:true,readError:cached.readError||''};
   }
   const now=Math.floor(Date.now()/1000);
   const body={page_index:(page-1)*FLASH_PAGE_SIZE,page_size:countOnly?1:FLASH_PAGE_SIZE,promotion_type:5,pagination_type:0,

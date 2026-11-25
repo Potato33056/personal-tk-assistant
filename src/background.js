@@ -5,11 +5,13 @@ import {performProductAction,parseSellerJson,fetchTitleRequestInPage} from './pr
 import {normalizeProductMedia,productMediaRequestUrl} from './product-media.js';
 import {createFlashSaleBatch,fetchFlashSaleProductsInPage,readFlashSalePage,verifyFlashSaleSeller} from './flash-sale-adapter.js';
 import {getPromotionSnapshot,savePromotionSnapshot,invalidatePromotionSnapshot,clearProductSnapshots} from './product-cache.js';
+import {createPromotionExclusionStore} from './promotion-exclusions.js';
 import './page-policy.js';
 const epochs=new Map();
 const pendingMetrics=new Map();
 const activeProductWrites=new Set();
 const activeFlashWrites=new Set();
+const updatePromotionExclusions=createPromotionExclusionStore(chrome.storage.local);
 let clearedFlashSnapshotsAt=0;
 const flashWriteKey=({region,sellerId})=>`flash-sale-pending:${region}:${sellerId}`;
 const officialEditorKey=id=>`official-editor:${id}`;
@@ -96,11 +98,29 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(message?.type==='SAVE_FLASH_SNAPSHOT'){
     (async()=>{
       const before=await currentScope(sender);
-      if(!before.canReadProducts||before.epoch!==message.contextEpoch)return;
+      if(!before.canReadProducts||before.epoch!==message.contextEpoch)throw scopeError('商家页面已切换，本次快照未保存。');
       const {context,products,total,startedAt}=message;
-      if(!context||!Number.isSafeInteger(startedAt)||startedAt<=clearedFlashSnapshotsAt||!Array.isArray(products)||products.length!==total)return;
-      await savePromotionSnapshot(context,{products,total,startedAt});
-    })().then(()=>respond({ok:true}),()=>respond({ok:false}));
+      if(!context||!Number.isSafeInteger(startedAt)||startedAt<=clearedFlashSnapshotsAt||!Array.isArray(products)||!Number.isSafeInteger(total)||total<products.length)throw new Error('商品快照已失效，请重新同步。');
+      const saved=await savePromotionSnapshot(context,{products,total,startedAt,readError:message.readError||''});
+      if(!saved)throw new Error('商品快照已被更新或清除，请重新同步。');
+      const after=await currentScope(sender);
+      if(after.epoch!==before.epoch||after.scopeKey!==before.scopeKey)throw scopeError('商家页面已切换，本次快照结果已丢弃。');
+    })().then(()=>respond({ok:true}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true}));
+    return true;
+  }
+  if(message?.type==='UPDATE_FLASH_EXCLUSIONS'){
+    (async()=>{
+      const before=await currentScope(sender);
+      const assertCurrent=async()=>{
+        const current=await currentScope(sender);
+        if(!current.canReadProducts||current.epoch!==message.contextEpoch||current.scopeKey!==before.scopeKey)throw scopeError('商家页面已切换，排除列表未更新。');
+      };
+      const {context,action,products,ids}=message;
+      if(!context||!/^\d+$/.test(context.sellerId)||!['exclude','restore','refresh'].includes(action)||
+        !Array.isArray(products)||products.some(product=>typeof product?.id!=='string'||!/^\d+$/.test(product.id))||
+        !Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!/^\d+$/.test(id)))throw new Error('排除列表更新参数无效。');
+      await updatePromotionExclusions(context,{action,products,ids},assertCurrent);
+    })().then(()=>respond({ok:true}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true}));
     return true;
   }
   if(message?.type==='CLEAR_FLASH_SNAPSHOTS'){

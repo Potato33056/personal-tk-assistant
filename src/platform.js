@@ -1,4 +1,5 @@
 import {normalizeBaseUrl} from './providers.js';
+import {PROMOTION_PREFERENCE_KEYS,promotionPreferenceKey,serializePromotionPreferences,restorePromotionPreferences} from './promotion-preferences.js';
 
 const extension=!!globalThis.chrome?.runtime?.id;
 let token='';
@@ -11,7 +12,7 @@ function scopedKey(settings,credential){
 }
 export async function loadSaved(){
   if(extension){
-    const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','tasks','cache','pageTools','flashGroupSize','discountGroupSize','productFetchSize']),chrome.storage.session.get('aiCredential')]);
+    const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','tasks','cache','pageTools','flashGroupSize','discountGroupSize','productFetchSize',...Object.values(PROMOTION_PREFERENCE_KEYS)]),chrome.storage.session.get('aiCredential')]);
     return {...local,apiKey:scopedKey(local.settings,session.aiCredential)};
   }
   let data={};try{data=JSON.parse(localStorage.getItem('personal-tk-v1')||'{}');}catch{}
@@ -22,6 +23,16 @@ export async function saveLocal(data){
   if(extension)return chrome.storage.local.set(data);
   let previous={};try{previous=JSON.parse(localStorage.getItem('personal-tk-v1')||'{}');}catch{}
   localStorage.setItem('personal-tk-v1',JSON.stringify({...previous,...data}));
+}
+export async function readPromotionPreferences(kind){
+  const key=promotionPreferenceKey(kind);
+  const data=extension?await chrome.storage.local.get(key):await loadSaved();
+  return restorePromotionPreferences(kind,data[key]);
+}
+export async function savePromotionPreferences(kind,config){
+  const data=serializePromotionPreferences(kind,config);
+  await saveLocal({[promotionPreferenceKey(kind)]:data});
+  return data;
 }
 export async function saveKey(apiKey,settings){
   const credential=apiKey?{scope:providerScope(settings),key:apiKey}:null;
@@ -58,8 +69,9 @@ export async function readFlashSaleProducts(page,expected,contextEpoch,categoryI
   if(!response?.ok)throw Object.assign(new Error(response?.error||'秒杀商品读取失败。'),{scopeChanged:response?.scopeChanged===true});
   return response.data;
 }
-export async function saveFlashSnapshot(context,products,total,startedAt,contextEpoch){
-  await chrome.runtime.sendMessage({type:'SAVE_FLASH_SNAPSHOT',contextEpoch,context,products,total,startedAt});
+export async function saveFlashSnapshot(context,products,total,startedAt,contextEpoch,readError=''){
+  const response=await chrome.runtime.sendMessage({type:'SAVE_FLASH_SNAPSHOT',contextEpoch,context,products,total,startedAt,readError});
+  if(!response?.ok)throw Object.assign(new Error(response?.error||'本地商品缓存保存失败，请重新同步。'),{scopeChanged:response?.scopeChanged===true});
 }
 export async function clearFlashSnapshots(){
   const response=await chrome.runtime.sendMessage({type:'CLEAR_FLASH_SNAPSHOTS'});
@@ -73,12 +85,18 @@ export async function readFlashExclusions(context){
   return new Map(Object.entries(values).filter(([key,value])=>key.startsWith(prefix)&&value?.id===key.slice(prefix.length))
     .map(([,product])=>[product.id,product]));
 }
-export async function excludeFlashProduct(context,product){
-  await chrome.storage.local.set({[flashExclusionPrefix(context)+product.id]:product});
+async function changeFlashExclusions(context,action,products,ids,contextEpoch){
+  const response=await chrome.runtime.sendMessage({type:'UPDATE_FLASH_EXCLUSIONS',context,action,products,ids,contextEpoch});
+  if(!response?.ok)throw Object.assign(new Error(response?.error||'保存排除列表失败，请重试。'),{scopeChanged:response?.scopeChanged===true});
 }
-export async function restoreFlashProducts(context,ids){
+export function excludeFlashProduct(context,product,contextEpoch){return changeFlashExclusions(context,'exclude',[product],[],contextEpoch);}
+export function restoreFlashProducts(context,ids,contextEpoch){return changeFlashExclusions(context,'restore',[],ids,contextEpoch);}
+export function refreshFlashExclusions(context,products,contextEpoch){return changeFlashExclusions(context,'refresh',products,[],contextEpoch);}
+export function watchFlashExclusions(context,callback){
   const prefix=flashExclusionPrefix(context);
-  await chrome.storage.local.remove(ids.map(id=>prefix+id));
+  const listener=(changes,area)=>{if(area==='local')callback(Object.entries(changes).filter(([key])=>key.startsWith(prefix)).map(([key,change])=>[key.slice(prefix.length),change.newValue]));};
+  chrome.storage.onChanged.addListener(listener);
+  return ()=>chrome.storage.onChanged.removeListener(listener);
 }
 export async function createFlashSaleBatch(options,contextEpoch){
   const response=await chrome.runtime.sendMessage({type:'CREATE_FLASH_SALE_BATCH',...options,contextEpoch}).catch(()=>null);

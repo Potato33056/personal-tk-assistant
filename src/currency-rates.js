@@ -26,6 +26,10 @@ export function currencyDefaults(region){
   const currency=Object.hasOwn(regionCurrencies,code)?regionCurrencies[code]:undefined;
   return {chart:currency&&currency!=='CNY'?currency:'USD',calculator:currency||'CNY'};
 }
+export function currencyInfoForRegion(region){
+  const code=regionCurrencies[String(region||'').toUpperCase().replace(/^LOCAL-/,'')];
+  return currencies.find(currency=>currency.code===code);
+}
 
 export function currenciesForRegion(region){
   const preferred=currencyDefaults(region).chart;

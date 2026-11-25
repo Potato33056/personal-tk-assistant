@@ -4,10 +4,11 @@ import {normalizeBaseUrl,presets} from './providers.js';
 import {filterProducts,sortProducts,formatMetric,metricNumber,selectMetric,countDuplicateProducts,selectTitleOptimizeDefaultCandidates} from './model.js';
 import {hasProductCache,getCachedProducts,prepareProductCache,saveProductPages,discardProductCache,getMetricCache,saveMetricCache,clearProductSnapshots,getOptimizedTitleIds,saveOptimizedTitleIds} from './product-cache.js';
 import {OPPORTUNITIES_PAGE_SIZE,OPPORTUNITY_PAGE_SIZE_OPTIONS,opportunityColumns,sortOpportunityRows,opportunityCsv,opportunityCategorySelection} from './opportunity-model.js';
-import {FLASH_PAGE_SIZE,FLASH_GROUP_SIZE,FLASH_MAX_GROUP_SIZE,DISCOUNT_GROUP_SIZE,filterFlashSaleProducts,previewFlashPrices,previewDiscountPrices,
-  buildFlashSaleProducts,buildDiscountProducts,flashSaleSchedule,discountSchedule,applyDiscountTimeDefaults} from './flash-sale-model.js';
+import {FLASH_PAGE_SIZE,FLASH_GROUP_SIZE,FLASH_MAX_GROUP_SIZE,DISCOUNT_GROUP_SIZE,filterFlashSaleProducts,
+  buildFlashSaleProducts,buildDiscountProducts,discountSchedule,applyDiscountTimeDefaults,prepareDiscountConfirmation,createFlashSaleTimeline,flashSaleTimelineWindow} from './flash-sale-model.js';
 import {runFlashSaleBatch,waitForNextPromotionBatch} from './flash-sale-task.js';
-import {mountCurrencyWorkspace,clearCurrencyRateCache} from './currency-rates.js';
+import {FLASH_SKU_MODES,flashSkuEntries,flashSkuPage,resolveFlashSkuSetting,validFlashSkuValue,flashSkuPrice,editFlashSkuEntry,applyFlashSkuChanges} from './flash-sku-editor.js';
+import {mountCurrencyWorkspace,clearCurrencyRateCache,currencyInfoForRegion} from './currency-rates.js';
 import {mountCollectionWorkspace,readCollectionRecords,collectedOpportunityPlatforms} from './collection-workspace.js';
 import {readMerchantProductMedia,resolveProductMediaTargets,clearProductImage} from './product-media.js';
 import {openProductImageBatch} from './product-image-batch.js';
@@ -15,6 +16,8 @@ import {openProductOriginalDownload} from './product-original-download.js';
 import {studioWorkflow,studioMarketLanguage,buildStudioRequests} from './studio-workflows.js';
 import {loadAiHistory,putAiTask,deleteAiTask} from './ai-history.js';
 import {renderPendingPage} from './pending-pages.js';
+import {promotionPreferenceKey,restorePromotionPreferences} from './promotion-preferences.js';
+import {summarizePromotionTask,promotionResultRecords} from './promotion-results.js';
 
 const root=document.getElementById('app'),modal=document.getElementById('modal');
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -49,14 +52,17 @@ const promotionView=()=>['flashsales','discounts'].includes(state.view);
 const groupSizeKey=kind=>kind==='discounts'?'discountGroupSize':'flashGroupSize';
 const newFlashSaleState=(kind='flashsales')=>({kind,items:[],ids:new Set(),selected:new Set(),excluded:new Map(),showExcluded:false,
   total:null,nextPage:1,page:1,query:{keyword:'',productIds:'',categoryId:''},draft:{},sort:'',promotionTypes:[],loading:false,
-  error:'',context:null,pending:null,fullShop:null,categoryError:'',failedCategoryQuery:null,categoryLoading:false,categoryProgress:null,
+  error:'',context:null,pending:null,fullShop:null,snapshotReady:false,snapshotError:'',categoryError:'',failedCategoryQuery:null,categoryLoading:false,categoryProgress:null,
   config:{groupSize:saved?.[groupSizeKey(kind)]??(kind==='discounts'?DISCOUNT_GROUP_SIZE:FLASH_GROUP_SIZE),
     skuOverrides:{},timeType:'custom',mode:'discount',...Object.fromEntries(
-    (ui?.pages[kind].fields??[]).filter(field=>field.default!=null).map(field=>[field.key,field.default]))}});
+    (ui?.pages[kind].fields??[]).filter(field=>field.default!=null).map(field=>[field.key,field.default])),
+    ...restorePromotionPreferences(kind,saved?.[promotionPreferenceKey(kind)])}});
 let flashSale=newFlashSaleState();
 let flashPlan=null,flashTask=null,flashSkuBatch=null;
 const flashRowHeight=72,flashWindowSize=24;
 let flashTableWindow=null,flashScrollFrame=0;
+let stopFlashExclusionWatch=null,flashExclusionWatchContext='';
+const flashExclusionReads=new Set();
 const productPageSizes=[50,100,500,1000];
 const productFetchSizes=[50,100];
 let productFetchPageSize=50;
@@ -67,7 +73,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.34';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.35';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -486,7 +492,7 @@ function flashSaleWorkspace(){
   const scrollTop=scrollPositions.get(state.view)?.tableTop??0;
   flashTableWindow=current.length?{state:f,rows:current,start:flashWindowStart(current,scrollTop)}:null;
   const complete=f.total!==null&&f.items.length===f.total&&!f.error;
-  const creatable=f.loading||f.cached||f.refreshBeforeCreate||f.categoryError||f.query.categoryId&&!complete?[]:flashCreationRows(f);
+  const creatable=f.loading||f.cached||f.refreshBeforeCreate||f.categoryError||(!f.query.categoryId&&!f.snapshotReady)||f.query.categoryId&&!complete?[]:flashCreationRows(f);
   const excludedCount=f.showExcluded?rows.length:filterFlashSaleProducts(f.items,{...f.query,excluded:f.excluded,promotionTypes:f.promotionTypes,showExcluded:true}).length;
   const activeCount=f.showExcluded?filterFlashSaleProducts(f.items,{...f.query,excluded:f.excluded,promotionTypes:f.promotionTypes}).length:rows.length;
   const filters={...f.query,...f.draft};
@@ -510,13 +516,14 @@ function flashSaleWorkspace(){
   }
   const all=current.length>0&&current.every(row=>f.selected.has(row.id));
   return `<div class="flash-workspace">${f.error?`<div role="alert">${notice(f.error,'error')}</div>`:''}
+    ${f.snapshotError?`<div role="alert">${notice(f.snapshotError,'error')}</div>`:''}
     ${f.categoryError?`<div role="alert">${notice(`类目筛选未完成：${f.categoryError}。当前保留上次查询结果，请重新查询或重置筛选。`,'error')}${btn('重试类目查询','retry-flash-category',f.loading?'disabled':'')}</div>`:''}
     ${f.pending?`<div class="surface" role="alert"><p>「${esc(f.pending.name)}」创建结果待确认。</p><div class="actions">
       <a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">查看商家活动记录</a>${btn('我已核对活动记录','ack-flash')}</div></div>`:''}
     <form id="flash-activity" class="surface flash-config" aria-labelledby="flash-config-title">
       <div class="flash-config-head"><h2 id="flash-config-title">${label}活动配置</h2>
         <div class="actions"><label class="flash-group-size">每个活动最多<input name="groupSize" type="number" step="any" value="${esc(f.groupSizeDraft??f.config.groupSize)}">个商品</label>
-        ${btn('保存','save-flash-group',`aria-label="保存${label}分组配置"`)}</div></div>
+        ${btn('保存','save-flash-group',`aria-label="保存${label}分组配置" ${flashGroupUnchanged(f)||f.groupSizeSaving?'disabled':''}`)}</div></div>
       <div class="flash-config-groups">
         <section class="flash-config-group" aria-labelledby="flash-time-title"><h3 id="flash-time-title">时间设置</h3>
           <div class="flash-controls">${fields.timeType??''}${fields.timeRange}${fields.hours??''}${fields.extensionCount??''}</div></section>
@@ -537,7 +544,7 @@ function flashSaleWorkspace(){
       </div>
       ${f.showExcluded?'':`<label class="field">排除活动<select name="promotionFilter" ${f.loading?'disabled':''}>
         ${[[0,'不限'],[11,'排除折扣活动'],[9,'排除秒杀活动'],[20,'排除折扣和秒杀']].map(([value,label])=>option(value,label,f.promotionTypes.reduce((sum,type)=>sum+type,0))).join('')}</select></label>`}
-      ${btn('重置','reset-flash-filters',f.loading&&!f.categoryLoading?'disabled':'')}<button type="submit" ${f.loading?'disabled':''}>查询</button>
+      ${btn('重置','reset-flash-filters')}<button type="submit" ${f.loading?'disabled':''}>查询</button>
       <span role="status" class="muted">${esc(status)}</span></form>
     <section class="flash-results" aria-label="${label}商品">
       <div class="flash-results-head"><div class="actions">${f.showExcluded?'':btn('批量设置 SKU','open-flash-sku-batch',creatable.some(product=>product.skus?.length)?'':'disabled')}
@@ -559,7 +566,41 @@ function flashSaleWorkspace(){
 }
 function flashDataset(f){
   return {items:[...f.items],ids:new Set(f.ids),total:f.total,nextPage:f.nextPage,context:f.context,
-    pending:f.pending,local:f.local,cached:f.cached,error:f.error,startedAt:f.startedAt,refreshBeforeCreate:f.refreshBeforeCreate};
+    pending:f.pending,local:f.local,cached:f.cached,error:f.error,startedAt:f.startedAt,refreshBeforeCreate:f.refreshBeforeCreate,
+    snapshotReady:f.snapshotReady,snapshotError:f.snapshotError};
+}
+function flashGroupUnchanged(f=flashSale){return Number(f.groupSizeDraft??f.config.groupSize)===Number(f.config.groupSize);}
+function watchFlashExclusions(context){
+  const key=JSON.stringify([context.region,context.sellerId]);
+  if(key===flashExclusionWatchContext)return;
+  stopFlashExclusionWatch?.();flashExclusionWatchContext=key;
+  stopFlashExclusionWatch=platform.watchFlashExclusions(context,changes=>{
+    const f=flashSale;
+    if(!f.context||JSON.stringify([f.context.region,f.context.sellerId])!==key||!changes.length)return;
+    for(const read of flashExclusionReads)if(read.key===key)for(const change of changes)read.changes.set(...change);
+    for(const [id,value] of changes){if(value?.id===id)f.excluded.set(id,value);else f.excluded.delete(id);}
+    pruneFlashSelection(f);
+    if(flashPlan){flashPlan=null;if(modal.querySelector('#flash-title-prefix'))modal.close();}
+    if(promotionView())render();
+  });
+}
+async function readCurrentFlashExclusions(f,context=f.context){
+  if(f!==flashSale)return;
+  watchFlashExclusions(context);
+  const read={key:JSON.stringify([context.region,context.sellerId]),changes:new Map()};
+  flashExclusionReads.add(read);
+  try{
+    const excluded=await platform.readFlashExclusions(context);
+    for(const [id,value] of read.changes){if(value?.id===id)excluded.set(id,value);else excluded.delete(id);}
+    if(f===flashSale)f.excluded=excluded;
+  }finally{flashExclusionReads.delete(read);}
+}
+async function refreshFlashExclusions(f,products){
+  if(!f.context)return;
+  watchFlashExclusions(f.context);
+  await platform.refreshFlashExclusions(f.context,products,ctx.epoch);
+  if(f!==flashSale)return;
+  await readCurrentFlashExclusions(f);
 }
 function configureDiscountDefaults(f){
   if(f.kind!=='discounts'||!f.context?.timeZone)return;
@@ -598,6 +639,8 @@ async function loadFlashCategory(query,{preservePage=false,preserveDraft=false}=
     if(!isCurrent())return;
     Object.assign(f,staged,{query:requested,categoryError:'',failedCategoryQuery:null});
     configureDiscountDefaults(f);
+    try{await refreshFlashExclusions(f,staged.items);}catch(error){if(error.scopeChanged)throw error;toast('保存排除列表失败，请重试');}
+    if(!isCurrent())return;
     if(!preserveDraft)f.draft=Object.fromEntries(Object.entries(f.draft).filter(([key,value])=>value!==requested[key]));
     if(previousCategory!==requested.categoryId)f.selected.clear();
     if(!preservePage)f.page=1;
@@ -628,15 +671,17 @@ async function loadFlashSale({reload=false,query=flashSale.query,handoff,preserv
   }
   const f=flashSale;
   let preferSnapshot=allowSnapshot;
+  let receivedPages=false,previousUsable=null;
   if(f.nextPage===1)f.startedAt=Date.now();
-  f.loading=true;f.error='';
+  f.loading=true;f.error='';f.snapshotError='';
   const redraw=()=>{if(f===flashSale&&state.view===f.kind)render();};
   redraw();
   try{
     do{
       const data=await platform.readFlashSaleProducts(f.nextPage,f.context,ctx.epoch,f.query.categoryId,{preferSnapshot});
+      if(f!==flashSale)return;
       preferSnapshot=false;
-      if(f.nextPage===1)f.excluded=await platform.readFlashExclusions(data.context);
+      if(f.nextPage===1){f.context=data.context;await readCurrentFlashExclusions(f,data.context);}
       if(f!==flashSale)return;
       if(handoff){
         const {source,ids}=handoff;
@@ -647,8 +692,14 @@ async function loadFlashSale({reload=false,query=flashSale.query,handoff,preserv
       }
       if(data.cached){
         Object.assign(f,{items:data.products,ids:new Set(data.products.map(product=>product.id)),context:data.context,
-          total:data.total,pending:data.pending,local:data.local,cached:true});
+          total:data.total,pending:data.pending,local:data.local,cached:true,snapshotReady:true});
         configureDiscountDefaults(f);
+        watchFlashExclusions(f.context);
+        if(f.items.length<f.total){
+          Object.assign(f,{cached:false,nextPage:Math.ceil(f.items.length/FLASH_PAGE_SIZE)+1,error:data.readError||'部分商品尚未加载，可同步商品后继续。'});
+          return;
+        }
+        previousUsable={...flashDataset(f),cached:false};
         redraw();
         const check=await platform.readFlashSaleProducts(1,f.context,ctx.epoch,'',{countOnly:true});
         if(f!==flashSale)return;
@@ -661,22 +712,40 @@ async function loadFlashSale({reload=false,query=flashSale.query,handoff,preserv
         continue;
       }
       // Keep the previous same-shop rows until the first replacement page has succeeded.
-      if(restart&&f.nextPage===1){Object.assign(f,{items:[],ids:new Set(),total:null,cached:false,refreshBeforeCreate:false});restart=false;}
+      if(restart&&f.nextPage===1){Object.assign(f,{items:[],ids:new Set(),total:null,cached:false,refreshBeforeCreate:false,snapshotReady:false});restart=false;}
       if(f.total!==null&&f.total!==data.total)throw new Error('平台商品总数已变化，请重新加载候选商品。');
       if(data.products.some(product=>f.ids.has(product.id)))throw new Error('平台返回跨页重复商品，请重新加载候选商品。');
       f.context=data.context;f.total=data.total;f.pending=data.pending;f.local=data.local;
       configureDiscountDefaults(f);
       for(const product of data.products){f.ids.add(product.id);f.items.push(product);}
+      receivedPages=true;
+      try{await refreshFlashExclusions(f,data.products);}catch(error){if(error.scopeChanged)throw error;toast('保存排除列表失败，请重试');}
+      if(f!==flashSale)return;
       f.nextPage++;
       if(f.items.length<f.total)redraw();
     }while(f.total===null||f.items.length<f.total);
-    if(!f.query.categoryId)void platform.saveFlashSnapshot(f.context,f.items,f.total,f.startedAt,ctx.epoch).catch(()=>{});
   }catch(error){
     if(f!==flashSale)return;
     if(error.scopeChanged){invalidateContext(ctx.epoch);return;}
+    if(previousUsable&&!receivedPages){
+      Object.assign(f,previousUsable);f.snapshotError='商品列表后台更新失败，继续使用上一份可创建商品快照：'+error.message;
+      return;
+    }
     if(/重新加载候选商品/.test(error.message))Object.assign(f,newFlashSaleState(f.kind),{config:{...f.config,skuOverrides:{}},query:f.query,draft:f.draft});
     f.error=error.message;
   }finally{
+    if(f===flashSale&&receivedPages&&f.total!==null&&!f.query.categoryId){
+      try{
+        await platform.saveFlashSnapshot(f.context,f.items,f.total,f.startedAt,ctx.epoch,f.error);
+        if(f===flashSale){f.snapshotReady=true;f.snapshotError='';}
+      }catch(error){
+        if(f===flashSale){
+          if(error.scopeChanged)invalidateContext(ctx.epoch);
+          else if(previousUsable){Object.assign(f,previousUsable);f.snapshotError='商品列表后台更新失败，继续使用上一份可创建商品快照：'+error.message;}
+          else{f.snapshotReady=false;f.snapshotError='商品已加载，但本地缓存保存失败：'+error.message+'，请同步商品重试。';}
+        }
+      }
+    }
     f.loading=false;
     if(f===flashSale){pruneFlashSelection(f);f.fullShop=flashDataset(f);}
     redraw();
@@ -724,14 +793,15 @@ async function chooseFlashCategory(){
 }
 async function applyFlashFilters(reset=false){
   const f=flashSale;
-  if(f.loading&&!(reset&&f.categoryLoading))return;
+  if(f.loading&&!reset)return;
   const query=reset?{keyword:'',productIds:'',categoryId:''}:{...f.query,...f.draft};
   const changedCategory=query.categoryId!==f.query.categoryId;
   if(reset){
+    const keepReading=f.loading&&!f.categoryLoading;
     f.categoryRevision=(f.categoryRevision??0)+1;
-    if(f.fullShop)Object.assign(f,flashDataset(f.fullShop),{pending:f.pending});
+    if(!keepReading&&f.fullShop)Object.assign(f,flashDataset(f.fullShop),{pending:f.pending});
     Object.assign(f,{query,draft:{},page:1,showExcluded:false,categoryError:'',failedCategoryQuery:null,
-      loading:false,categoryLoading:false,categoryProgress:null});
+      loading:keepReading,categoryLoading:false,categoryProgress:null});
     f.promotionTypes=[];f.selected.clear();flashPlan=null;render();return;
   }
   if(query.categoryId&&(changedCategory||f.categoryError||f.items.length!==f.total)){
@@ -753,14 +823,14 @@ async function changeFlashExclusion(button,id,remove=false){
   button.disabled=true;
   try{
     if(remove){
-      await platform.restoreFlashProducts(f.context,ids);
-      for(const item of ids)f.excluded.delete(item);
+      await platform.restoreFlashProducts(f.context,ids,ctx.epoch);
     }else{
       const {name,image,id,priceRange,stock,activities,activityDetails,activityTypes,overlapping}=product;
-      const snapshot={id,name,image,priceRange,stock,activities,activityDetails,activityTypes,overlapping};
-      await platform.excludeFlashProduct(f.context,snapshot);
-      f.excluded.set(id,snapshot);f.selected.delete(id);
+      const snapshot={id,name,image,priceRange,stock,activities,activityDetails,activityTypes,overlapping,excludedAt:Date.now()};
+      await platform.excludeFlashProduct(f.context,snapshot,ctx.epoch);
+      f.selected.delete(id);
     }
+    await readCurrentFlashExclusions(f);
     if(f===flashSale)render();
   }finally{button.disabled=false;}
 }
@@ -801,15 +871,16 @@ function flashConfirmationDetails(f,products){
     <dl class="flash-confirm-details">${fields.map(([label,value])=>`<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join('')}</dl>`;
 }
 function showFlashSalePreview(product){
+  if(product){openFlashSkuEditor([product],false);return;}
   const f=flashSale,config=f.config;
   const discount=f.kind==='discounts',label=discount?'商品折扣':'秒杀';
   const products=product?[product]:flashCreationRows(f);
-  const prices=product?(discount?previewDiscountPrices(product,config):previewFlashPrices(product,config,f.context?.region)):[];
   flashPlan=null;
   let schedule=[],issue='';
   if(!product){
     try{
       if(f.categoryError)throw new Error('请先完成类目查询后再创建活动。');
+      if(!f.query.categoryId&&!f.snapshotReady)throw new Error('当前商品快照尚未保存完成，请同步商品后再创建活动。');
       if(!products.length||f.loading||f.cached||f.refreshBeforeCreate||f.query.categoryId&&(f.error||f.items.length!==f.total))throw new Error('请先读取可参与活动的商品。');
       if(f.selected.size){
         const present=new Set(f.items.map(item=>item.id)),available=new Set(products.map(item=>item.id));
@@ -818,139 +889,147 @@ function showFlashSalePreview(product){
         const excluded=[...f.selected].filter(id=>!available.has(id));
         if(excluded.length)throw new Error('所选商品当前不可参与活动：'+excluded.join(', '));
       }
-      schedule=discount?discountSchedule(config,f.context?.timeZone):flashSaleSchedule(config,f.context?.timeZone);
+      if(discount){
+        const prepared=prepareDiscountConfirmation(config,f.context?.timeZone);
+        Object.assign(config,prepared.config);schedule=prepared.schedule;
+        for(const name of ['start','end']){const input=root.querySelector(`#flash-activity [name="${name}"]`);if(input)input.value=config[name];}
+      }
       const payload=discount?buildDiscountProducts(products,config):buildFlashSaleProducts(products,config,f.context.region);
       const size=Number(config.groupSize),batches=[];
       for(let index=0;index<payload.length;index+=size)batches.push(payload.slice(index,index+size));
       if(f.pending)throw new Error('请先到商家后台核对上一笔创建结果。');
-      flashPlan={scope:f,expected:f.context,schedule,batches,discount,local:f.local,
+      flashPlan={scope:f,expected:f.context,config:structuredClone(config),batches,discount,local:f.local,
         ...(discount?{discountPeriod:{start:schedule[0].label.replace(' ','T'),end:schedule[0].endLabel.replace(' ','T')}}:{}),
         recovery:{timeType:config.timeType,hours:Number(config.hours)}};
     }catch(error){issue=error.message;}
   }
   if(!product&&issue){toast(issue);return;}
-  const editOptions=[['','沿用活动设置'],['discount','折扣 (% OFF)'],...(discount?[]:[['price_cut','立减金额'],['fixed_price','指定秒杀价']])];
-  modal.innerHTML=`<div class="modal-head"><h2>${product?'SKU 设置':'创建'+label+'活动'}</h2>${btn(product?'关闭':'取消','close-modal')}</div>
-    ${product?`<p>${esc(product.name||product.id)}</p>`:`<p data-flash-scope>${esc(flashCreationScope(f,products))}</p>`}
-    ${product?`<form id="flash-sku-settings" data-product-id="${esc(product.id)}" class="table-wrap" tabindex="0" aria-label="SKU 价格"><table><thead><tr><th>SKU</th><th>原价</th><th>库存</th><th>预计${discount?'折后价':'秒杀价'}</th><th>价格设置</th><th>SKU 总限购量</th></tr></thead><tbody>
-      ${prices.map(({sku,lowest,price,limitTotal})=>{const override=config.skuOverrides?.[product.id]?.[sku.sku_id];
-        return `<tr data-flash-sku="${esc(sku.sku_id)}"><td>${esc(sku.sku_name||sku.sku_id)} <small>${esc(sku.sku_id)}${lowest?' · 最低价 SKU':''}</small></td>
-        <td>${esc(sku.sale_price_range?.lowest_price??sku.sale_price_range?.lowest_price_value??'—')}</td><td>${esc(sku.inventory_quantity??'—')}</td>
-        <td data-flash-sku-preview>${esc(price??'价格数据缺失')}</td><td><select aria-label="SKU ${esc(sku.sku_id)} 价格模式" data-flash-sku-mode>
-          ${editOptions.map(([value,label])=>option(value,label,override?.price?.mode??'')).join('')}</select>
-          <input type="number" step="any" min="0" data-flash-sku-price aria-label="SKU ${esc(sku.sku_id)} 价格数值" value="${esc(override?.price?.value??'')}" ${override?.price?'required':'disabled'}></td>
-        <td><input type="number" data-flash-sku-limit min="0" max="999" placeholder="${esc(limitTotal||'不限购')}" aria-label="SKU ${esc(sku.sku_id)} 总限购量" value="${esc(override?.limitTotal??'')}"></td></tr>`;
-      }).join('')}</tbody></table></form><div class="modal-foot">${btn('完成设置','close-modal','class="primary"')}</div>`:
-      `<label class="field">活动标题前缀<input id="flash-title-prefix" maxlength="30" required value="${esc(config.titlePrefix??(discount?'极光折扣':'极光秒杀'))}" placeholder="例如：${discount?'极光折扣':'极光秒杀'}"></label>
+  modal.innerHTML=`<div class="modal-head"><h2>创建${label}活动</h2>${btn('取消','close-modal')}</div>
+    <p data-flash-scope>${esc(flashCreationScope(f,products))}</p>
+      <label class="field">活动标题前缀<input id="flash-title-prefix" maxlength="30" required value="${esc(config.titlePrefix??(discount?'极光折扣':'极光秒杀'))}" placeholder="例如：${discount?'极光折扣':'极光秒杀'}"></label>
         <p class="muted">最终活动名格式：{前缀}-MM-DD HH:mm (${discount?'批次x/y':'活动x/y-批次x/y'}) - 随机码</p>
-        ${flashConfirmationDetails(f,products)}<div class="modal-foot">${btn('确定','confirm-flash','class="primary"')}</div>`}`;
+        ${flashConfirmationDetails(f,products)}<div class="modal-foot">${btn('确定','confirm-flash','class="primary"')}</div>`;
   if(!modal.open)modal.showModal();
 }
 function updateFlashSkuSettings(row,control){
-  const form=modal.querySelector('#flash-sku-settings');
-  const product=flashSale.items.find(item=>item.id===form?.dataset.productId);
-  if(!product||!row)return;
-  const config=flashSale.config,overrides={...config.skuOverrides?.[product.id]},id=row.dataset.flashSku;
-  const mode=row.querySelector('[data-flash-sku-mode]').value,value=row.querySelector('[data-flash-sku-price]').value;
-  const limit=row.querySelector('[data-flash-sku-limit]').value;
-  const entry={...overrides[id]};
-  if(control?.hasAttribute('data-flash-sku-mode')||control?.hasAttribute('data-flash-sku-price')){
-    if(mode)entry.price={mode,value:value===''?undefined:Number(value)};else delete entry.price;
-  }
-  if(control?.hasAttribute('data-flash-sku-limit'))entry.limitTotal=limit===''?0:Number(limit);
-  if(Object.keys(entry).length)overrides[id]=entry;else delete overrides[id];
-  const skuOverrides={...config.skuOverrides};
-  if(Object.keys(overrides).length)skuOverrides[product.id]=overrides;else delete skuOverrides[product.id];
-  flashSale.config={...config,skuOverrides};
-  const prices=flashSale.kind==='discounts'?previewDiscountPrices(product,flashSale.config):previewFlashPrices(product,flashSale.config,flashSale.context.region);
-  for(const item of form.querySelectorAll('[data-flash-sku]')){
-    const price=prices.find(({sku})=>String(sku.sku_id)===item.dataset.flashSku)?.price;
-    item.querySelector('[data-flash-sku-preview]').textContent=price??'价格数据缺失';
-  }
+  const batch=flashSkuBatch;
+  if(!batch||batch.scope!==flashSale||!row||flashSkuEditorDisabled())return;
+  const entry=batch.entries.find(entry=>entry.key===row.dataset.skuEntryKey);
+  const field=control.hasAttribute('data-flash-sku-mode')?'mode':control.hasAttribute('data-flash-sku-price')?'price':control.hasAttribute('data-flash-sku-limit')?'limit':'';
+  if(!entry||!field)return;
+  flashSale.config=editFlashSkuEntry(flashSale.config,entry,field,control.value,flashSale.kind==='discounts');
+  refreshFlashSkuRow(row,entry,field==='mode');
 }
 function openFlashSkuBatch(){
-  const entries=flashCreationRows(flashSale).flatMap(product=>(product.skus??[]).map(sku=>({
-    product,sku,key:`${product.id}:${sku.sku_id}`
-  })));
-  flashSkuBatch={scope:flashSale,entries,selected:new Set(),page:1,mode:'discount',price:'',limit:''};
+  openFlashSkuEditor(flashCreationRows(flashSale),true);
+}
+function openFlashSkuEditor(products,batchView){
+  flashSkuBatch={scope:flashSale,entries:flashSkuEntries(products),batchView,product:products[0],selected:new Set(),page:1,mode:'discount',price:'',limit:''};
   renderFlashSkuBatch();
   if(!modal.open)modal.showModal();
 }
+function flashSkuEditorDisabled(){return flashSkuBatch?.scope.loading||!!flashTask?.running;}
+function flashSkuRowStatus(entry){
+  const f=flashSkuBatch.scope,discount=f.kind==='discounts';
+  const setting=resolveFlashSkuSetting(entry.product,entry.sku,f.config,discount);
+  const mode=discount?'discount':setting.mode;
+  const valid=validFlashSkuValue(mode,setting.value);
+  const error=valid?'':mode==='discount'?'请填写 1–89% OFF':mode==='fixed_price'?'请填写大于 0 的秒杀价':'请填写非负立减金额';
+  let preview='待填写';
+  if(valid){
+    try{
+      const price=flashSkuPrice(entry.product,entry.sku,f.config,discount,f.context?.region);
+      const original=Number(entry.sku.sale_price_range?.lowest_price_value);
+      preview=!Number.isFinite(Number(price))||!discount&&(Number(price)<=0||Number(price)>=original)?'须大于 0 且低于原价':price;
+    }catch{preview='参数无效';}
+  }
+  return {...setting,mode,error,preview};
+}
+function refreshFlashSkuRow(row,entry,replaceValue=false){
+  const setting=flashSkuRowStatus(entry),input=row.querySelector('[data-flash-sku-price]');
+  if(replaceValue)input.value=setting.value??'';
+  input.min=setting.mode==='discount'?'1':'0';
+  input.step=setting.mode==='discount'?'1':'0.01';
+  if(setting.mode==='discount')input.max='89';else input.removeAttribute('max');
+  row.querySelector('[data-flash-sku-preview]').textContent=setting.preview;
+  row.querySelector('[data-flash-sku-error]').textContent=setting.error;
+  row.querySelector('[data-flash-sku-meta]').textContent=`ID: ${entry.skuId}${setting.customized?' · 已修改':''}`;
+  row.querySelector('[data-action="reset-flash-sku"]').disabled=flashSkuEditorDisabled()||!flashSkuBatch.scope.config.skuOverrides?.[entry.productId]?.[entry.skuId];
+}
+function refreshFlashSkuApply(){
+  const batch=flashSkuBatch,button=modal.querySelector('[data-action="apply-flash-sku-batch"]');
+  if(button)button.disabled=flashSkuEditorDisabled()||!batch.selected.size||batch.price===''&&batch.limit==='';
+}
 function renderFlashSkuBatch(){
   const batch=flashSkuBatch;
-  const pageCount=Math.max(1,Math.ceil(batch.entries.length/20));
-  const entries=batch.entries.slice((batch.page-1)*20,batch.page*20);
-  const modes=[['discount','折扣 (% OFF)'],['price_cut','立减金额'],['fixed_price','指定秒杀价']];
-  modal.innerHTML=`<div data-flash-sku-batch><div class="modal-head"><h2>批量设置 SKU</h2>${btn('关闭','close-modal')}</div>
-    <div class="toolbar"><span>已选 ${batch.selected.size} / ${batch.entries.length} 个 SKU</span>
-      ${batch.entries.length>20?btn(batch.selected.size===batch.entries.length?'取消跨页全选':'跨页全选','flash-sku-batch-all'):''}
-      ${batch.scope.kind==='discounts'?'':`<label class="field">批量价格模式<select data-batch-mode>${modes.map(([value,label])=>option(value,label,batch.mode)).join('')}</select></label>`}
-      <label class="field">批量优惠数值<input type="number" min="0" step="any" data-batch-price placeholder="留空不改" value="${esc(batch.price)}"></label>
-      <label class="field">批量总限购量<input type="number" min="0" max="999" data-batch-limit placeholder="留空不改，0 为不限购" value="${esc(batch.limit)}"></label>
-      ${btn('应用','apply-flash-sku-batch',batch.selected.size?'class="primary"':'disabled')}
-      ${btn('恢复默认','reset-flash-sku-batch',batch.selected.size?'':'disabled')}</div>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="批量 SKU 列表"><table><thead><tr><th>${btn(entries.every(entry=>batch.selected.has(entry.key))?'取消本页':'全选本页','flash-sku-batch-page-all')}</th><th>商品 / SKU</th><th>原价</th><th>单独设置</th></tr></thead><tbody>
-      ${entries.map(({product,sku,key})=>{
-        const value=batch.scope.config.skuOverrides?.[product.id]?.[sku.sku_id];
-        const price=value?.price,limit=value?.limitTotal;
-        const override=[price&&`${modes.find(([mode])=>mode===price.mode)?.[1]} ${price.value}`,limit!=null&&`限购 ${limit||'不限'}`].filter(Boolean).join(' · ');
-        return `<tr><td><input type="checkbox" data-sku-batch-key="${esc(key)}" aria-label="选择 SKU ${esc(sku.sku_id)}" ${batch.selected.has(key)?'checked':''}></td>
-          <td>${esc(product.name||product.id)}<br><small>${esc(sku.sku_name||sku.sku_id)}</small></td><td>${esc(sku.sale_price_range?.lowest_price??sku.sale_price_range?.lowest_price_value??'—')}</td>
-          <td>${esc(override||'沿用活动设置')}</td></tr>`;
-      }).join('')}</tbody></table></div>
-    <div class="pagination">${btn('上一页','flash-sku-batch-page',`data-page="${batch.page-1}" ${batch.page===1?'disabled':''}`)}
-      <span>${batch.page} / ${pageCount}</span>${btn('下一页','flash-sku-batch-page',`data-page="${batch.page+1}" ${batch.page===pageCount?'disabled':''}`)}</div>
+  if(!batch||batch.scope!==flashSale)return;
+  const {entries,page,pageCount}=flashSkuPage(batch.entries,batch.page);batch.page=page;
+  const disabled=flashSkuEditorDisabled()?'disabled':'',discount=batch.scope.kind==='discounts';
+  const currency=currencyInfoForRegion(batch.scope.context?.region);
+  modal.innerHTML=`<div data-flash-sku-batch class="flash-sku-editor"><div class="modal-head"><h2>${batch.batchView?'批量设置 SKU':'SKU 设置'}</h2>${btn('关闭','close-modal')}</div>
+    ${batch.batchView?'':`<p>${esc(batch.product?.name||batch.product?.id)}</p>`}
+    ${batch.entries.length?`<div class="toolbar"><span>批量设置</span><span>已选 ${batch.selected.size}</span>
+      ${batch.entries.length>20?`<label class="check"><input type="checkbox" data-sku-all aria-label="选择所有页的全部 ${batch.entries.length} 个 SKU" ${batch.selected.size===batch.entries.length?'checked':''} ${disabled}>跨页全选</label>`:''}
+      ${discount?'':`<label class="field">批量价格模式<select data-batch-mode ${disabled}>${FLASH_SKU_MODES.map(([value,label])=>option(value,label,batch.mode)).join('')}</select></label>`}
+      <label class="field">批量优惠数值<input type="number" min="${batch.mode==='discount'?1:0}" ${batch.mode==='discount'?'max="89"':''} step="${batch.mode==='discount'?1:0.01}" data-batch-price placeholder="留空不改" value="${esc(batch.price)}" ${disabled}></label>
+      <label class="field">批量总限购量<input type="number" min="0" max="999" step="1" data-batch-limit placeholder="留空不改，0 为不限购" value="${esc(batch.limit)}" ${disabled}></label>
+      ${btn('应用','apply-flash-sku-batch','class="primary"')}
+      ${btn('恢复默认','reset-flash-sku-batch',!batch.selected.size||disabled?'disabled':'')}</div>`:''}
+    <form id="flash-sku-settings" class="table-wrap" tabindex="0" aria-label="${batch.batchView?'批量 SKU 列表':'SKU 价格'}"><table><thead><tr>
+      <th><label class="check"><input type="checkbox" data-sku-page-all aria-label="选择本页全部 SKU" ${entries.length&&entries.every(entry=>batch.selected.has(entry.key))?'checked':''} ${disabled}>${batch.entries.length>20?'本页':'全选'}</label></th>
+      <th>${batch.batchView?'商品 / SKU':'SKU'}</th><th>原价 / 库存</th><th>优惠设置</th><th>${discount?'预估折扣价':'秒杀价'} (${esc(currency?.code||'店铺币种')})</th><th>总限购量</th><th>操作</th></tr></thead><tbody>
+      ${entries.map(entry=>{const {product,sku,key,skuId}=entry,setting=flashSkuRowStatus(entry);
+        return `<tr data-flash-sku="${esc(skuId)}" data-sku-entry-key="${esc(key)}"><td><input type="checkbox" data-sku-batch-key="${esc(key)}" aria-label="选择 SKU ${esc(sku.sku_name||skuId)}" ${batch.selected.has(key)?'checked':''} ${disabled}></td>
+          <td>${batch.batchView?`<div class="flash-sku-product">${safeUrl(product.image)?`<img src="${esc(safeUrl(product.image))}" alt="">`:''}<span>${esc(product.name||product.id)}</span></div>`:''}${esc(sku.sku_name||'未命名 SKU')}<small data-flash-sku-meta>ID: ${esc(skuId)}${setting.customized?' · 已修改':''}</small></td>
+          <td>${esc(sku.sale_price_range?.lowest_price||(currency?.symbol||'')+(sku.sale_price_range?.lowest_price_value??'—'))}<small>库存：${esc(sku.inventory_quantity??'—')}</small></td>
+          <td>${discount?'':`<select aria-label="SKU ${esc(skuId)} 价格模式" data-flash-sku-mode ${disabled}>${FLASH_SKU_MODES.map(([value,label])=>option(value,label,setting.mode)).join('')}</select>`}
+            <input type="number" min="${setting.mode==='discount'?1:0}" ${setting.mode==='discount'?'max="89"':''} step="${setting.mode==='discount'?1:0.01}" data-flash-sku-price aria-label="SKU ${esc(skuId)} 价格数值" value="${esc(setting.value??'')}" ${disabled}>
+            <small class="warning" data-flash-sku-error>${esc(setting.error)}</small></td>
+          <td data-flash-sku-preview>${esc(setting.preview)}</td>
+          <td><input type="number" data-flash-sku-limit min="0" max="999" step="1" placeholder="不限购" aria-label="SKU ${esc(skuId)} 总限购量，0 表示不限购" value="${esc(setting.limitTotal||'')}" ${disabled}></td>
+          <td>${btn('恢复默认','reset-flash-sku',`data-sku-key="${esc(key)}" ${disabled||(!batch.scope.config.skuOverrides?.[entry.productId]?.[skuId]?'disabled':'')}`)}</td></tr>`;
+      }).join('')||'<tr><td colspan="7" class="empty">暂无 SKU</td></tr>'}</tbody></table></form>
+    ${batch.entries.length>20?`<div class="pagination">${btn('上一页','flash-sku-batch-page',`data-page="${batch.page-1}" ${batch.page===1||disabled?'disabled':''}`)}
+      <span>${batch.page} / ${pageCount}</span>${btn('下一页','flash-sku-batch-page',`data-page="${batch.page+1}" ${batch.page===pageCount||disabled?'disabled':''}`)}</div>`:''}
     <div class="modal-foot">${btn('完成设置','close-modal','class="primary"')}</div></div>`;
+  const pageSelected=entries.filter(entry=>batch.selected.has(entry.key)).length;
+  modal.querySelector('[data-sku-page-all]').indeterminate=pageSelected>0&&pageSelected<entries.length;
+  const all=modal.querySelector('[data-sku-all]');if(all)all.indeterminate=batch.selected.size>0&&batch.selected.size<batch.entries.length;
+  refreshFlashSkuApply();
 }
 function applyFlashSkuBatch(reset=false){
   const batch=flashSkuBatch;
-  if(!batch||batch.scope!==flashSale||!batch.selected.size)return;
-  const mode=batch.mode,price=Number(batch.price),limit=Number(batch.limit);
-  if(!reset){
-    if(batch.price===''&&batch.limit==='')throw new Error('请填写优惠数值或总限购量。');
-    if(batch.price!==''&&(!Number.isFinite(price)||price<0||mode==='discount'&&(price<1||price>89)))throw new Error('批量优惠数值无效。');
-    if(batch.limit!==''&&(!Number.isInteger(limit)||limit<0||limit>999))throw new Error('总限购量请输入 0 到 999 的整数。');
-  }
-  const overrides={...flashSale.config.skuOverrides},affected=new Map();
-  for(const {key,product,sku} of batch.entries){
-    if(!batch.selected.has(key))continue;
-    if(!affected.has(product.id)){
-      affected.set(product.id,product);
-      overrides[product.id]={...overrides[product.id]};
-    }
-    if(reset)delete overrides[product.id][sku.sku_id];
-    else overrides[product.id][sku.sku_id]={...overrides[product.id][sku.sku_id],
-      ...(batch.price!==''?{price:{mode,value:price}}:{}),...(batch.limit!==''?{limitTotal:limit}:{})};
-  }
-  for(const id of affected.keys())if(!Object.keys(overrides[id]).length)delete overrides[id];
-  const next={...flashSale.config,skuOverrides:overrides};
-  if(!reset&&batch.price!==''){
-    if(flashSale.kind==='discounts')buildDiscountProducts([...affected.values()],next);
-    else for(const product of affected.values()){
-      const invalid=previewFlashPrices(product,next,flashSale.context.region).find(({sku,price})=>price===null&&batch.selected.has(`${product.id}:${sku.sku_id}`));
-      if(invalid)throw new Error(`SKU ${invalid.sku.sku_id} 的秒杀价取整后须大于 0 且低于原价。`);
-    }
-  }
-  flashSale.config=next;
+  if(!batch||batch.scope!==flashSale||!batch.selected.size||flashSkuEditorDisabled())return;
+  flashSale.config=applyFlashSkuChanges(flashSale.config,batch.entries.filter(entry=>batch.selected.has(entry.key)),{
+    mode:batch.mode,value:batch.price===''?undefined:Number(batch.price),limitTotal:batch.limit===''?undefined:Number(batch.limit),
+    reset,discount:flashSale.kind==='discounts',region:flashSale.context?.region});
   renderFlashSkuBatch();
+  toast(reset?`已恢复 ${batch.selected.size} 个 SKU 的统一配置`:`已更新 ${batch.selected.size} 个 SKU`);
 }
 function renderFlashTask(task){
-  const counts={created:0,failed:0,unknown:0,stopped:0};
-  for(const row of task.results)counts[row.status]++;
+  const counts=summarizePromotionTask(task),records=promotionResultRecords(task);
   const clock=new Intl.DateTimeFormat('sv-SE',{timeZone:decodeURIComponent(task.timeZone),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const time=value=>clock.format(new Date(value*1000));
   const label=task.discount?'商品折扣':'秒杀';
+  const resultRow=result=>`<tr><td>${esc(result.name)}<div>${esc(time(result.start))} — ${esc(time(result.end))}（${esc(task.timeZone)}）</div></td>
+    <td>${esc(result.status==='created'?`已创建${result.id?` · ${result.id}`:''}`:result.message||'已停止后续请求')}
+    ${result.recoveryMessage?`<div>${esc(result.recoveryMessage)}</div>`:''}${(result.details??[]).map(item=>`<div>${esc(item.id)} ${esc(item.message)}</div>`).join('')}</td></tr>`;
+  const section=(group,title,row)=>group?.count?`<section class="section"><h3>${esc(title)}（${group.count}）</h3>${group.truncated?'<p class="muted">仅显示最近 50 条记录。</p>':''}
+    <div class="table-wrap" tabindex="0" role="region" aria-label="${esc(title)}"><table><thead><tr><th>活动</th><th>结果</th></tr></thead><tbody>${group.records.map(row).join('')}</tbody></table></div></section>`:'';
+  const excludedRow=item=>`<tr><td>${esc(item.name)}</td><td>已排除 ${esc(item.id)} · ${esc(item.type==='price'?'价格异常':'活动冲突')}：${esc(item.message)}</td></tr>`;
   modal.innerHTML=`<div class="modal-head"><h2>${task.running?`正在创建${label}活动`:`${label}活动结果`}</h2>
     ${task.running?btn('停止后续批次','stop-flash',task.stop?'disabled':''):btn('关闭','close-modal')}</div>
-    <p role="status">成功 ${counts.created}，失败 ${counts.failed}，待确认 ${counts.unknown}，未提交 ${task.total-task.results.length+counts.stopped}。</p>
+    <p>进度：${counts.current}/${counts.total} · 成功：${counts.created} · 失败：${counts.failed}</p>
+    ${counts.currentActivityName?`<p>当前: ${esc(counts.currentActivityName)}</p>`:''}
+    <p role="status">成功 ${counts.created}，失败 ${counts.failed}，待确认 ${counts.unknown}，${task.running?'未完成':'未提交'} ${counts.unsubmitted}。</p>
+    ${task.error?notice(task.error,'error'):''}
     ${task.currentAttempt?`<p>本批已请求 ${task.currentAttempt} 次。</p>`:''}
     ${counts.unknown?`<p><a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">查看商家活动记录</a></p>`:''}
-    <div class="table-wrap" tabindex="0" role="region" aria-label="秒杀批次结果"><table><thead><tr><th>活动</th><th>结果</th></tr></thead><tbody>
-    ${task.results.map(result=>`<tr><td>${esc(result.name)}<div>${esc(time(result.start))} — ${esc(time(result.end))}（${esc(task.timeZone)}）</div>
-    ${result.delayCount?`<div>冲突后顺延 ${result.delayCount} 次</div>`:''}</td><td>${esc(result.status==='created'?`已创建${result.id?` · ${result.id}`:''}`:result.message||'已停止后续请求')}
-    ${result.recoveryMessage?`<div>${esc(result.recoveryMessage)}</div>`:''}
-    ${(result.excluded??[]).map(item=>`<div>已排除 ${esc(item.id)} · ${esc(item.type==='price'?'价格异常':'活动冲突')}：${esc(item.message)}</div>`).join('')}
-    ${(result.details??[]).map(item=>`<div>${esc(item.id)} ${esc(item.message)}</div>`).join('')}</td></tr>`).join('')}</tbody></table></div>`;
+    ${section(records.created,'已创建活动',resultRow)}${section(records.failed,'创建失败活动',resultRow)}${section(records.uncertain,'结果待确认活动',resultRow)}
+    ${section(records.priceExcluded,'价格异常商品已被自动排除',excludedRow)}${section(records.conflictExcluded,'商品因已参加其他促销活动被排除',excludedRow)}
+    ${section(records.delayed,'批次因时段冲突已自动顺延',item=>`<tr><td>${esc(item.name)}</td><td><div>冲突后顺延 ${item.delayCount} 次</div>
+      ${item.originalStart!==undefined?`<div>原时间：${esc(time(item.originalStart))} — ${esc(time(item.originalEnd))}</div>`:''}
+      <div>实际时间：${esc(time(item.start))} — ${esc(time(item.end))}（${esc(task.timeZone)}）</div></td></tr>`)}`;
 }
 async function submitFlashPlan(){
   const plan=flashPlan;
@@ -959,23 +1038,32 @@ async function submitFlashPlan(){
   if(!prefix)throw new Error('请输入活动标题前缀');
   plan.scope.config.titlePrefix=prefix;
   const nameClock=new Intl.DateTimeFormat('sv-SE',{timeZone:decodeURIComponent(plan.expected.timeZone),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-  const task={total:plan.schedule.length*plan.batches.length,results:[],running:true,stop:false,timeZone:plan.expected.timeZone,discount:plan.discount,
+  const task={total:plan.batches.length,results:[],current:0,currentActivityName:'',running:true,stop:false,timeZone:plan.expected.timeZone,discount:plan.discount,
     scope:plan.scope,submitted:false,refresh:false};
   flashPlan=null;flashTask=task;notifyPanel();renderFlashTask(task);
   try{
+    try{
+      const preferences=await platform.savePromotionPreferences(plan.scope.kind,{...plan.config,titlePrefix:prefix,timezoneName:plan.expected.timeZone});
+      saved[promotionPreferenceKey(plan.scope.kind)]=preferences;
+    }catch(error){toast('活动配置保存失败：'+error.message);}
+    if(task.stop||plan.scope!==flashSale)return;
+    const timeline=plan.discount?{count:1}:createFlashSaleTimeline(plan.config,plan.expected.timeZone);
+    task.total=timeline.count*plan.batches.length;
     let hasPreviousBatch=false;
-    for(const [windowIndex,window] of plan.schedule.entries()){
+    for(let windowIndex=0;windowIndex<timeline.count;windowIndex++){
+      let window;
       for(const [batchIndex,products] of plan.batches.entries()){
         if(task.stop||plan.scope!==flashSale)return;
         if(hasPreviousBatch&&!await waitForNextPromotionBatch({local:plan.local,shouldStop:()=>task.stop||plan.scope!==flashSale}))return;
         hasPreviousBatch=true;
-        const batchLabel=(plan.discount?'':`活动${windowIndex+1}/${plan.schedule.length}-`)+`批次${batchIndex+1}/${plan.batches.length}`;
+        if(!plan.discount&&batchIndex===0)window=flashSaleTimelineWindow(timeline,windowIndex);
+        const batchLabel=(plan.discount?'':`活动${windowIndex+1}/${timeline.count}-`)+`批次${batchIndex+1}/${plan.batches.length}`;
         const nameForWindow=({start})=>`${prefix}-${nameClock.format(new Date(start*1000)).slice(5)} (${batchLabel})`;
         const slot=plan.discount?discountSchedule(plan.discountPeriod,plan.expected.timeZone)[0]:window;
         const name=`${nameForWindow(slot)} - ${crypto.randomUUID().slice(0,5)}`;
         let result,lastRequest={name,start:slot.start,end:slot.end,products,expected:plan.expected,kind:plan.scope.kind};
         task.currentAttempt=0;
-        const create=options=>{lastRequest=options;task.currentAttempt++;task.submitted=true;if(plan.scope===flashSale)renderFlashTask(task);
+        const create=options=>{lastRequest=options;task.currentAttempt++;task.submitted=true;task.current=task.results.length+1;task.currentActivityName=options.name;if(plan.scope===flashSale)renderFlashTask(task);
           return platform.createFlashSaleBatch(options,ctx.epoch);};
         try{result=plan.discount?{name,start:slot.start,end:slot.end,...await create(lastRequest)}:await runFlashSaleBatch(lastRequest,plan.recovery,{
           create,
@@ -991,7 +1079,8 @@ async function submitFlashPlan(){
         if(result.stop||result.status==='stopped')return;
       }
     }
-  }finally{
+  }catch(error){task.error=error.message;toast(error.message);}
+  finally{
     task.running=false;
     task.refresh=plan.discount?task.submitted:task.results.some(result=>result.status==='created');
     if(flashTask===task&&plan.scope===flashSale){
@@ -1593,6 +1682,7 @@ async function loadProducts({force=false,keepSelection=false}={}){
   }
 }
 function invalidateContext(epoch){
+  stopFlashExclusionWatch?.();stopFlashExclusionWatch=null;flashExclusionWatchContext='';
   scopeGeneration++;loadSerial++;ctx={...ctx,epoch,connected:false,canReadProducts:false,canReadOpportunities:false};
   currencyRegion=null;
   collectionScope=null;collectionLoading=false;collectionError='';
@@ -2025,10 +2115,11 @@ async function handleClick(event){
         const f=flashSale,field=root.querySelector('#flash-activity [name="groupSize"]');
         const groupSize=Number(field.value);
         if(!Number.isInteger(groupSize)||groupSize<10||groupSize>FLASH_MAX_GROUP_SIZE)throw new Error(`每组商品数须为 10–${FLASH_MAX_GROUP_SIZE} 的整数。`);
+        if(flashGroupUnchanged(f)||f.groupSizeSaving)break;
         const key=groupSizeKey(f.kind);
-        await platform.saveLocal({[key]:groupSize});
-        saved[key]=groupSize;f.config.groupSize=groupSize;
-        if(f===flashSale)render();
+        f.groupSizeSaving=true;button.disabled=true;
+        try{await platform.saveLocal({[key]:groupSize});saved[key]=groupSize;f.config.groupSize=groupSize;}
+        finally{f.groupSizeSaving=false;if(f===flashSale)render();}
         toast(`${f.kind==='discounts'?'商品折扣':'秒杀'}分组配置已保存。`);break;
       }
       case 'flash-page':flashSale.page=Number(button.dataset.page);render();break;
@@ -2039,6 +2130,13 @@ async function handleClick(event){
       case 'open-flash-sku-batch':openFlashSkuBatch();break;
       case 'apply-flash-sku-batch':applyFlashSkuBatch();break;
       case 'reset-flash-sku-batch':applyFlashSkuBatch(true);break;
+      case 'reset-flash-sku':{
+        const batch=flashSkuBatch,entry=batch?.entries.find(entry=>entry.key===button.dataset.skuKey);
+        if(entry&&batch.scope===flashSale&&!flashSkuEditorDisabled()){
+          flashSale.config=editFlashSkuEntry(flashSale.config,entry,'reset');renderFlashSkuBatch();
+        }
+        break;
+      }
       case 'flash-sku-batch-page':flashSkuBatch.page=Number(button.dataset.page);renderFlashSkuBatch();break;
       case 'flash-sku-batch-all':
       case 'flash-sku-batch-page-all':{
@@ -2191,7 +2289,7 @@ async function handleClick(event){
 }
 root.addEventListener('click',handleClick);modal.addEventListener('click',handleClick);
 modal.addEventListener('input',event=>{
-  if(event.target.closest('#flash-sku-settings'))updateFlashSkuSettings(event.target.closest('[data-flash-sku]'),event.target);
+  if(event.target.closest('#flash-sku-settings')&&!event.target.hasAttribute('data-flash-sku-mode'))updateFlashSkuSettings(event.target.closest('[data-flash-sku]'),event.target);
   if(event.target.form?.id==='traffic-filters'&&Object.hasOwn(trafficInputs,event.target.name)){
     trafficInputs[event.target.name]=event.target.value;
     refreshTrafficPreview();
@@ -2200,15 +2298,22 @@ modal.addEventListener('input',event=>{
   const input=event.target;
   if(input.hasAttribute('data-batch-price'))flashSkuBatch.price=input.value;
   if(input.hasAttribute('data-batch-limit'))flashSkuBatch.limit=input.value;
+  refreshFlashSkuApply();
 });
 modal.addEventListener('change',event=>{
   if(!flashSkuBatch||!event.target.closest('[data-flash-sku-batch]'))return;
   const input=event.target,key=input.dataset.skuBatchKey;
   if(key)input.checked?flashSkuBatch.selected.add(key):flashSkuBatch.selected.delete(key);
+  else if(input.hasAttribute('data-sku-all')||input.hasAttribute('data-sku-page-all')){
+    const entries=input.hasAttribute('data-sku-all')?flashSkuBatch.entries:flashSkuPage(flashSkuBatch.entries,flashSkuBatch.page).entries;
+    for(const entry of entries)input.checked?flashSkuBatch.selected.add(entry.key):flashSkuBatch.selected.delete(entry.key);
+  }
   else if(input.hasAttribute('data-batch-mode')){flashSkuBatch.mode=input.value;flashSkuBatch.price='';}
   else return;
   renderFlashSkuBatch();
   if(key)[...modal.querySelectorAll('[data-sku-batch-key]')].find(row=>row.dataset.skuBatchKey===key)?.focus();
+  else if(input.hasAttribute('data-sku-all'))modal.querySelector('[data-sku-all]')?.focus();
+  else if(input.hasAttribute('data-sku-page-all'))modal.querySelector('[data-sku-page-all]')?.focus();
   else modal.querySelector('[data-batch-mode]')?.focus();
 });
 modal.addEventListener('close',()=>{flashSkuBatch=null;});
@@ -2226,8 +2331,6 @@ modal.addEventListener('input',event=>{
 modal.addEventListener('submit',event=>event.preventDefault());
 modal.addEventListener('change',event=>{
   if(event.target.hasAttribute('data-flash-sku-mode')){
-    const input=event.target.closest('tr').querySelector('[data-flash-sku-price]');
-    input.value='';input.disabled=!event.target.value;input.required=!!event.target.value;
     updateFlashSkuSettings(event.target.closest('[data-flash-sku]'),event.target);
   }
   if(event.target.dataset.productCategory){
@@ -2335,7 +2438,11 @@ root.addEventListener('change',async event=>{
 root.addEventListener('input',event=>{
   const input=event.target;
   if(input.form?.id==='flash-search'&&input.type==='search')flashSale.draft[input.name]=input.value;
-  if(input.form?.id==='flash-activity'&&input.name==='groupSize')flashSale.groupSizeDraft=input.value;
+  if(input.form?.id==='flash-activity'&&input.name==='groupSize'){
+    flashSale.groupSizeDraft=input.value;
+    const save=root.querySelector('[data-action="save-flash-group"]');
+    if(save)save.disabled=flashGroupUnchanged()||flashSale.groupSizeSaving===true;
+  }
 });
 window.addEventListener('beforeunload',event=>{if(active.size){event.preventDefault();event.returnValue='';}});
 window.addEventListener('keydown',event=>{if(!event.defaultPrevented&&event.key==='Escape'&&!modal.open&&platform.isExtension&&embeddedPanelId){event.preventDefault();chrome.runtime.sendMessage({type:'PANEL_CLOSE',panelId:embeddedPanelId}).catch(()=>{});}});
@@ -2343,6 +2450,10 @@ window.addEventListener('keydown',event=>{if(!event.defaultPrevented&&event.key=
 async function boot(){
   const [schema,fields,data,context]=await Promise.all([fetch('./original-ui.json').then(r=>r.json()),fetch('./product-metrics.json').then(r=>r.json()),platform.loadSaved(),platform.context()]);
   ui=schema;metrics=fields;saved=data;ctx=context;
+  const discountKey=promotionPreferenceKey('discounts');
+  if(saved[discountKey]?.timeRange!==undefined){
+    try{saved[discountKey]=await platform.savePromotionPreferences('discounts',saved[discountKey]);}catch{/* Old dates are never restored, even when cleanup cannot persist. */}
+  }
   flashSale=newFlashSaleState();
   state.selectedMetrics=Array.isArray(saved.preferences?.selectedMetrics)?[...new Set(saved.preferences.selectedMetrics)].filter(key=>metrics.options.some(item=>item.key===key)):[];
   if(state.selectedMetrics.length<4)state.selectedMetrics=[...metrics.defaultMetrics];
