@@ -2,7 +2,7 @@ import {spawnSync} from 'node:child_process';
 
 // Every surface runs in the isolated Chrome for Testing runtime; no user's profile is used.
 const scripts=[
-  'browser-smoke','page-integration-smoke','page-tools-integration-smoke','ai-history-smoke','flash-config-smoke',
+  'browser-smoke','page-integration-smoke','page-tools-integration-smoke','ai-history-smoke','flash-config-smoke','promotion-progress-smoke','promotion-filter-controls-smoke','promotion-layout-diagnostic','promotion-loading-smoke',
   'image-studio-form-smoke','image-studio-picker-smoke','image-studio-upload-smoke','studio-set-workflows-smoke',
   'parity-workspaces-smoke','title-workspace-smoke','title-app-integration-smoke','miaoshou-workspace-smoke',
   'flash-sale-end-smoke','product-ranking-tools-smoke','video-download-smoke','creator-tools-smoke','native-product-tools-smoke',
@@ -11,7 +11,7 @@ const scripts=[
 ];
 for(const script of scripts){
   console.log('\nBrowser check: '+script);
-  const result=spawnSync(process.execPath,['tests/'+script+'.mjs'],{stdio:'inherit'});
+  const result=spawnSync(process.execPath,['tests/'+script+'.mjs',...(script==='promotion-layout-diagnostic'?['--assert']:[])],{stdio:'inherit'});
   if(result.error)throw result.error;
   if(result.status!==0)process.exit(result.status??1);
 }

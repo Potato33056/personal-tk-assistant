@@ -24,6 +24,7 @@ test('single and batch entry lists share twenty-SKU pages and unambiguous keys',
   assert.equal(batch.length,3);
   assert.equal(new Set(batch.map(entry=>entry.key)).size,3);
   assert.deepEqual(FLASH_SKU_MODES.map(([mode])=>mode),['discount','price_cut','fixed_price']);
+  assert.deepEqual(flashSkuEntries([{id:'empty',skus:{}},{id:'mixed',skus:[null,undefined,sku('kept',1)]}]).map(entry=>entry.skuId),['kept']);
 });
 
 test('effective row settings match the source owner including lowest ties and invalid-price fallback',sourceOnly,()=>{

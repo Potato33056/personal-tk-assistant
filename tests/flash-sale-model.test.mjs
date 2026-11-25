@@ -20,6 +20,27 @@ test('flash candidates match lists of product or SKU IDs and exact SKU names, th
   assert.deepEqual(filterFlashSaleProducts(products,{...exclusions,showExcluded:true}),[a,b]);
 });
 
+test('promotion sorting does not invent a product price from SKU values or formatted currency strings',()=>{
+  const products=[9,2,7,1,8,3,6,4,5].map((price,index)=>({id:String(index),priceRange:{lowest_price:`฿${price}.00`},skus:[{sku_id:`s${index}`,sale_price_range:{lowest_price_value:String(price)}}]}));
+  for(const sort of ['asc','desc'])assert.deepEqual(filterFlashSaleProducts(products,{sort}).map(product=>product.id),products.map(product=>product.id));
+  const mixed=[products[0],{id:'high',priceRange:{lowest_price_value:'30'},skus:[{sale_price_range:{lowest_price_value:'1'}}]},products[1],{id:'low',priceRange:{lowest_price_value:'10'},skus:[{sale_price_range:{lowest_price_value:'100'}}]},products[2]];
+  assert.deepEqual(filterFlashSaleProducts(mixed,{sort:'asc'}).map(product=>product.id),['low','high','0','1','2']);
+  assert.deepEqual(filterFlashSaleProducts(mixed,{sort:'desc'}).map(product=>product.id),['high','low','0','1','2']);
+  assert.deepEqual(mixed.map(product=>product.id),['0','high','1','low','2']);
+});
+
+test('promotion sorting agrees with the original comparator when product numeric prices are absent but SKU prices exist',sourceOnly,()=>{
+  const source=readSourceReference('modules/a5515a6e7f731bed0e9e.js'),definitions=source.match(/(_0x35db4d = [\s\S]*?),\n    _0x3f3ef4 =/);
+  assert.ok(definitions,'original numeric price reader and comparator are present');
+  const original=vm.runInNewContext(`(()=>{const ${definitions[1]};return _0x511011;})()`,{_0x2abdbd:()=>''});
+  const missing=[9,2,7,1,8,3,6,4,5].map((price,index)=>({product_id:String(index),sale_price_range:{lowest_price:`฿${price}.00`},skus:[{sku_id:`s${index}`,sale_price_range:{lowest_price_value:String(price)}}]}));
+  const mixed=[missing[0],{product_id:'high',sale_price_range:{lowest_price_value:'30'}},missing[1],{product_id:'low',sale_price_range:{lowest_price_value:'10'}},...missing.slice(2),{product_id:'invalid',sale_price_range:{lowest_price_value:'Infinity'}}];
+  for(const raw of [missing,mixed])for(const sort of ['asc','desc']){
+    const normalized=raw.map(product=>({...product,id:product.product_id,priceRange:product.sale_price_range}));
+    assert.deepEqual(filterFlashSaleProducts(normalized,{sort}).map(product=>product.id),Array.from(original(raw,sort==='asc'?'ascend':'descend'),product=>product.product_id));
+  }
+});
+
 test('custom flash sale windows use the shop timezone and split after 72 hours',()=>{
   const now=Date.parse('2026-03-20T00:00:00Z')/1000;
   const schedule=flashSaleSchedule({timeType:'custom',start:'2026-03-27T10:00',end:'2026-03-31T10:00'},'Europe/Berlin',now);

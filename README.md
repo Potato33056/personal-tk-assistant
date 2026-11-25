@@ -1,6 +1,6 @@
 # Personal TK Assistant
 
-面向自用的 TikTok Shop 商家后台浏览器扩展。当前版本为 **0.2.37**，业务行为按 TK 极光 v3.2.2 源码核对，界面沿用本项目的 Taste。作者账号、支付和私有授权暂缓，AI 使用本人配置的服务。
+面向自用的 TikTok Shop 商家后台浏览器扩展。当前版本为 **0.2.38**，业务行为按 TK 极光 v3.2.2 源码核对，界面沿用本项目的 Taste。作者账号、支付和私有授权暂缓，AI 使用本人配置的服务。
 
 ## 快速开始
 
@@ -17,6 +17,7 @@
 - [0.2.35 已确认促销差异修复与验收](.trellis/tasks/11-24-business-parity-audit/research/0.2.35-promotion-differences.md) · [全项目审计](.trellis/tasks/11-24-business-parity-audit/research/0.2.34-project-audit.md)
 - [0.2.36 活动配置修正与验收](.trellis/tasks/11-24-business-parity-audit/research/0.2.36-activity-config.md)
 - [0.2.37 全项目对齐交付表](.trellis/tasks/11-24-business-parity-audit/research/0.2.37-parity-delivery.md) · [更新与实店验收步骤](notes/0.2.37-real-checklist.md)
+- [0.2.38 秒杀截图与源码差异修正](.trellis/tasks/11-24-business-parity-audit/research/0.2.38-promotion-parity.md) · [本轮自行验收步骤](notes/0.2.38-real-checklist.md)
 
 ## 立即试用界面与 AI
 
@@ -82,7 +83,7 @@ Key 只在本次浏览器会话生效，并绑定所选协议和完整 API 基�
 
 原业务内容来源与缺口见 [界面覆盖](notes/ui-coverage.md)。本地 HTTP 代理服务本机试用。扩展中的 AI 请求直接发送到本人配置的服务。
 
-0.2.35／36 的活动配置修复继续保留。0.2.37 补齐其余可从本地源码确认的业务。未知写入／生成结果会保存实际待核对记录并停止，核对后才能继续；不会因重载自动重发。原作者账号、云数据和未提供的本人视频协议仍未恢复，实店验收继续独立进行。
+0.2.35／36 的活动配置修复继续保留。0.2.37 补齐其余可从本地源码确认的业务；0.2.38 按截图继续修正促销列表、筛选、进度、SKU 和并行读取。未知写入／生成结果会保存实际待核对记录并停止，核对后才能继续；不会因重载自动重发。原作者账号、云数据和未提供的本人视频协议仍未恢复，实店验收继续独立进行。
 
 ## 构建与检查
 

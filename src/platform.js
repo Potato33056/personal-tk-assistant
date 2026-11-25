@@ -12,7 +12,7 @@ function scopedKey(settings,credential){
 }
 export async function loadSaved(){
   if(extension){
-    const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','tasks','cache','pageTools','flashGroupSize','discountGroupSize','productFetchSize','hotSales',...Object.values(PROMOTION_PREFERENCE_KEYS)]),chrome.storage.session.get('aiCredential')]);
+    const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','tasks','cache','pageTools','flashGroupSize','discountGroupSize','productFetchSize','hotSales','jg_flash_sale_advantage_closed',...Object.values(PROMOTION_PREFERENCE_KEYS)]),chrome.storage.session.get('aiCredential')]);
     return {...local,apiKey:scopedKey(local.settings,session.aiCredential)};
   }
   let data={};try{data=JSON.parse(localStorage.getItem('personal-tk-v1')||'{}');}catch{}

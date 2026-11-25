@@ -71,12 +71,15 @@ export function buildFlashSaleProducts(products,config,region){
 function validatePresentSkuOverrides(products,config,discount=false){
   for(const product of products){
     const overrides=config.skuOverrides?.[product.id];
-    if(!overrides)continue;
-    const ids=new Set((product.skus??[]).map(sku=>String(sku.sku_id)));
+    if(discount){
+      if(overrides===undefined)continue;
+      if(!overrides||typeof overrides!=='object'||Array.isArray(overrides))throw new Error(`商品 ${product.id} 的 SKU 设置无效。`);
+    }else if(!overrides)continue;
+    const ids=new Set((Array.isArray(product.skus)?product.skus:[]).map(sku=>String(sku?.sku_id)));
     for(const [id,settings] of Object.entries(overrides)){
       if(!ids.has(id))throw new Error(`商品 ${product.id} 的 SKU ${id} 已不在当前商品快照中，请重新设置 SKU。`);
       const name=`商品 ${product.id} 的 SKU ${id}`;
-      if(!settings||typeof settings!=='object')throw new Error(`${name} 设置无效。`);
+      if(!settings||typeof settings!=='object'||discount&&Array.isArray(settings))throw new Error(`${name} 设置无效。`);
       if(settings.limitTotal!==undefined&&(!Number.isInteger(settings.limitTotal)||settings.limitTotal<0||settings.limitTotal>999))throw new Error(`${name} 总限购量须为 0 到 999 的整数。`);
       if(settings.price===undefined)continue;
       const {mode,value}=settings.price??{};
@@ -100,8 +103,8 @@ export function previewDiscountPrices(product,config){
 }
 
 export function buildDiscountProducts(products,config){
-  validatePresentSkuOverrides(products,config,true);
   const rate=value=>{
+    // HTML form drafts are strings; Aurora's InputNumber supplies the same numeric value.
     const number=Number(value);
     if(!Number.isFinite(number)||number<1||number>89)throw new Error('商品折扣须为 1–89% OFF。');
     return String(number);
@@ -111,24 +114,31 @@ export function buildDiscountProducts(products,config){
     if(!Number.isInteger(number)||number<0||number>999)throw new Error('商品折扣限购量须为 0–999 的整数。');
     return number;
   };
-  const userLimit=limit(config.limitUser),totalLimit=limit(config.limitTotal);
+  const requiredId=(value,label)=>{
+    if(typeof value!=='string'||!value.trim())throw new Error(`${label} 缺失或无效，请刷新商品后重试。`);
+    return value;
+  };
   const lowestDiscount=rate(config.lowestSkuDiscount),otherDiscount=rate(config.otherSkuDiscount);
+  const totalLimit=limit(config.limitTotal),userLimit=limit(config.limitUser);
+  validatePresentSkuOverrides(products,config,true);
   return products.map(product=>{
-    if(!product.skus?.length)throw new Error(`商品 ${product.id} 缺少 SKU，请刷新商品后重试。`);
+    const productId=requiredId(product.id,'商品 ID');
+    if(!Array.isArray(product.skus)||!product.skus.length)throw new Error(`商品 ${product.id} 缺少 SKU，请刷新商品后重试。`);
     const prices=product.skus.map(sku=>{
+      requiredId(sku?.sku_id,`商品 ${productId} 的 SKU ID`);
       const price=Number(sku.sale_price_range?.lowest_price_value);
       if(!Number.isFinite(price)||price<=0)throw new Error(`商品 ${product.id} 的 SKU ${sku.sku_id} 价格无效。`);
       return price;
     });
     const lowest=prices.reduce((index,price,current)=>price<prices[index]?current:index,0);
-    return {product_id:product.id,discount_percentage:'0',
+    return {product_id:productId,discount_percentage:'0',
       ...(userLimit?{user_purchase_limit:{limit_dimension:4,purchase_max_quantity:userLimit}}:{}),
       skus:product.skus.map((sku,index)=>{
         const override=config.skuOverrides?.[product.id]?.[sku.sku_id];
         if(override?.price&&override.price.mode!=='discount')throw new Error('商品折扣的 SKU 仅支持折扣设置。');
         const discount=override?.price?rate(override.price.value):index===lowest?lowestDiscount:otherDiscount;
         const quantity=override?.limitTotal==null?totalLimit:limit(override.limitTotal);
-        return {sku_id:String(sku.sku_id),product_id:product.id,discount_percentage:discount,
+        return {sku_id:sku.sku_id,product_id:productId,discount_percentage:discount,
           ...(quantity?{total_purchase_limit:{limit_dimension:100,purchase_max_quantity:quantity}}:{}),
           ...(userLimit?{user_purchase_limit:{limit_dimension:-1,purchase_max_quantity:-1}}:{})};
       })};

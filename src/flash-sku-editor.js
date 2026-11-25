@@ -4,7 +4,7 @@ const number=value=>value==null||value===''?undefined:Number(value);
 const productId=product=>String(product.id??product.product_id);
 
 export function flashSkuEntries(products){
-  return products.flatMap(product=>(product.skus??[]).filter(sku=>sku.sku_id!==undefined&&sku.sku_id!==null&&sku.sku_id!=='').map(sku=>({
+  return products.flatMap(product=>(Array.isArray(product.skus)?product.skus:[]).filter(sku=>sku?.sku_id!==undefined&&sku?.sku_id!==null&&String(sku.sku_id)!=='').map(sku=>({
     product,sku,productId:productId(product),skuId:String(sku.sku_id),key:JSON.stringify([productId(product),String(sku.sku_id)])
   })));
 }
