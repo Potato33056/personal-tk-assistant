@@ -38,7 +38,7 @@ export function previewFlashPrices(product,config,region){
     const override=config.skuOverrides?.[product.id]?.[sku.sku_id];
     const mode=override?.price?.mode??config.mode;
     const discount=mode==='discount';
-    const value=override?.price?.value??(discount?(lowest?config.lowestSkuDiscount:config.otherSkuDiscount):
+    const value=override?.price?override.price.value:(discount?(lowest?config.lowestSkuDiscount:config.otherSkuDiscount):
       (lowest?config.lowestSkuReduction:config.otherSkuReduction));
     if(value==null||String(value).trim()===''||!Number.isFinite(Number(value)))return {sku,lowest,price:null};
     const cents=100*(discount?original*(1-value/100):mode==='fixed_price'?Number(value):original-value);
@@ -68,13 +68,21 @@ export function buildFlashSaleProducts(products,config,region){
   });
 }
 
-function validatePresentSkuOverrides(products,config){
+function validatePresentSkuOverrides(products,config,discount=false){
   for(const product of products){
     const overrides=config.skuOverrides?.[product.id];
     if(!overrides)continue;
     const ids=new Set((product.skus??[]).map(sku=>String(sku.sku_id)));
-    for(const id of Object.keys(overrides)){
+    for(const [id,settings] of Object.entries(overrides)){
       if(!ids.has(id))throw new Error(`商品 ${product.id} 的 SKU ${id} 已不在当前商品快照中，请重新设置 SKU。`);
+      const name=`商品 ${product.id} 的 SKU ${id}`;
+      if(!settings||typeof settings!=='object')throw new Error(`${name} 设置无效。`);
+      if(settings.limitTotal!==undefined&&(!Number.isInteger(settings.limitTotal)||settings.limitTotal<0||settings.limitTotal>999))throw new Error(`${name} 总限购量须为 0 到 999 的整数。`);
+      if(settings.price===undefined)continue;
+      const {mode,value}=settings.price??{};
+      if(!(discount?mode==='discount':['discount','price_cut','fixed_price'].includes(mode))||!Number.isFinite(value))throw new Error(`${name} 价格设置无效，请填写有效数值。`);
+      if(mode==='discount'&&(value<1||value>89))throw new Error(`${name} 折扣须为 1% 到 89% OFF。`);
+      if(value<0||mode==='fixed_price'&&value===0)throw new Error(`${name} ${mode==='fixed_price'?'优惠价须大于 0':'立减金额不能小于 0'}。`);
     }
   }
 }
@@ -84,7 +92,7 @@ export function previewDiscountPrices(product,config){
   return previewFlashPrices(product,{...config,mode:'discount'}).map(row=>{
     const original=Number(row.sku.sale_price_range?.lowest_price_value);
     const override=overrides?.[row.sku.sku_id]?.price;
-    const rate=Number(override?.value??(row.lowest?config.lowestSkuDiscount:config.otherSkuDiscount));
+    const rate=Number(override?override.value:row.lowest?config.lowestSkuDiscount:config.otherSkuDiscount);
     if(!(original>0&&Number.isFinite(original)&&rate>=1&&rate<=89)||override&&override.mode!=='discount')return {...row,price:null};
     const amount=original*((100-rate)/100);
     return {...row,price:(Math.round((amount+Number.EPSILON*Math.max(1,amount))*100)/100).toFixed(2)};
@@ -92,7 +100,7 @@ export function previewDiscountPrices(product,config){
 }
 
 export function buildDiscountProducts(products,config){
-  validatePresentSkuOverrides(products,config);
+  validatePresentSkuOverrides(products,config,true);
   const rate=value=>{
     const number=Number(value);
     if(!Number.isFinite(number)||number<1||number>89)throw new Error('商品折扣须为 1–89% OFF。');

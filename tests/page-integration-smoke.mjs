@@ -771,6 +771,33 @@ try {
       report.tests.officialEditor={recommendationApplied:true,brandSkipped:true,nativeSavePending:true,localRouteRedirect:true};
       report.tests.merchantWithoutGlobalSeller=true;
       const flashReadPath='/api/v2/promotion/search_products';
+      const openNativePromotionPage=async(frame,expectedUrl,owner)=>{
+        const matches=url=>url.href===expectedUrl;
+        const fulfill=route=>route.fulfill({contentType:'text/html; charset=utf-8',body:'<main>隔离模拟店铺活动页</main>'});
+        await context.route(matches,fulfill);
+        let opened;
+        try{
+          const button=frame.getByRole('button',{name:'查看店铺活动',exact:true});
+          assert.equal(await button.getAttribute('data-action'),'open-flash-activities');
+          assert.ok((await button.getAttribute('class')).split(/\s+/).includes('primary'));
+          const before=context.pages().length;
+          [opened]=await Promise.all([context.waitForEvent('page'),button.click()]);
+          await opened.waitForURL(expectedUrl);
+          await opened.getByText('隔离模拟店铺活动页',{exact:true}).waitFor();
+          assert.equal(opened.url(),expectedUrl);
+          assert.equal(context.pages().length,before+1);
+        }catch(error){
+          if(opened){
+            await opened.screenshot({path:path.join(reports,'flash-activity-popup-failure.png')});
+            report.activityPopupFailure={url:opened.url(),html:(await opened.content()).slice(0,1800)};
+          }
+          throw error;
+        }finally{
+          if(opened)await opened.close();
+          await owner.bringToFront();
+          await context.unroute(matches,fulfill);
+        }
+      };
       const assertPageFlashRequest=(request,sellerId)=>{
         assert.equal(request.method(),'POST');
         assert.equal(request.headers()['content-type'],'application/json');
@@ -813,26 +840,88 @@ try {
       const flash=flashSeller.frameLocator('#tk-personal-page-root iframe');
       await flash.getByRole('alert').getByText(/响应不完整/).waitFor();
       await worker.evaluate(()=>{self.badFlashSale=false;});
-      await flash.getByRole('button',{name:'重试读取'}).click();
+      await flash.getByRole('button',{name:'同步商品'}).click();
       const flashRow=flash.getByRole('row').filter({hasText:'离线秒杀商品'});
       await flashRow.getByText('9007199254740993111',{exact:true}).waitFor();
       assert.equal(await flashRow.getByRole('cell',{name:'0',exact:true}).count(),1);
-      await flash.getByRole('button',{name:'预览 SKU'}).click();
+      assert.deepEqual((await flash.locator('.flash-table th').allTextContents()).map(value=>value.trim()),['','商品信息','库存','原价 ↕','关联活动','操作']);
+      for(const label of ['预览活动','重新加载','重试读取','保存分组','预览 SKU'])assert.equal(await flash.getByRole('button',{name:label,exact:true}).count(),0);
+      assert.equal(await flash.locator('.flash-workspace [data-flash-scope]').count(),0);
+      await flash.getByRole('button',{name:'全店创建秒杀活动',exact:true}).waitFor();
+      await openNativePromotionPage(flash,'https://seller-de.tiktok.com/promotion/marketing-tools/management?tab=3',flashSeller);
+      await flash.locator('#flash-search [name=keyword]').fill('离线秒杀');
+      await flash.getByRole('button',{name:'查询',exact:true}).click();
+      await flash.getByRole('button',{name:'筛选后全部创建秒杀活动',exact:true}).waitFor();
+      await flash.getByRole('button',{name:'重置',exact:true}).click();
+      await flash.locator('[data-flash-select="9007199254740993111"]').check();
+      await flash.getByRole('button',{name:'(1)个创建秒杀活动',exact:true}).waitFor();
+      await flash.locator('[data-flash-select="9007199254740993111"]').uncheck();
+      await flash.getByLabel('客户限购',{exact:true}).fill('7');
+      assert.equal(await flash.getByLabel('客户限购',{exact:true}).isEnabled(),true);
+      await flash.getByRole('button',{name:/^SKU 设置(?: · 已设置)?$/}).click();
+      await flash.getByRole('heading',{name:'SKU 设置',exact:true}).waitFor();
       await flash.getByRole('cell',{name:'40.00',exact:true}).waitFor();
       await flash.getByText(/9007199254740993112/).waitFor();
       await flash.getByLabel('SKU 9007199254740993112 价格模式').selectOption('fixed_price');
       await flash.getByLabel('SKU 9007199254740993112 价格数值').fill('35');
       await flash.getByLabel('SKU 9007199254740993112 总限购量').fill('12');
-      await flash.getByRole('button',{name:'保存 SKU 设置',exact:true}).click();
       await flash.getByRole('cell',{name:'35.00',exact:true}).waitFor();
-      await flash.getByRole('button',{name:'关闭',exact:true}).click();
-      await flash.getByRole('button',{name:'预览活动',exact:true}).click();
-      await flash.getByText(/共 1 件商品，分 1 组.*预计 6 场/).waitFor();
+      assert.equal(await flash.getByRole('button',{name:'保存 SKU 设置',exact:true}).count(),0);
+      await flash.getByRole('button',{name:'完成设置',exact:true}).click();
+      await flash.getByRole('button',{name:'SKU 设置 · 已设置',exact:true}).click();
+      assert.equal(await flash.getByLabel('SKU 9007199254740993112 总限购量').inputValue(),'12');
+      await flash.getByRole('cell',{name:'35.00',exact:true}).waitFor();
+      await flash.getByRole('button',{name:'完成设置',exact:true}).click();
+      await flashSeller.screenshot({path:path.join(reports,'flash-sale-original-entries.png'),fullPage:true});
+      const beforeIncompleteSku=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).length);
+      await flash.getByRole('button',{name:'SKU 设置 · 已设置',exact:true}).click();
+      await flash.getByLabel('SKU 9007199254740993112 价格数值').fill('');
+      await flash.getByRole('cell',{name:'价格数据缺失',exact:true}).waitFor();
+      await flash.getByRole('button',{name:'完成设置',exact:true}).click();
+      await flash.getByRole('button',{name:'全店创建秒杀活动',exact:true}).click();
+      await flash.getByText(/价格设置无效，请填写有效数值/).waitFor();
+      assert.equal(await flash.getByRole('heading',{name:'创建秒杀活动',exact:true}).count(),0);
+      await flash.getByRole('button',{name:'SKU 设置 · 已设置',exact:true}).click();
+      await flash.getByLabel('SKU 9007199254740993112 价格数值').fill('35');
+      await flash.getByLabel('SKU 9007199254740993112 价格模式').selectOption('discount');
+      assert.equal(await flash.getByLabel('SKU 9007199254740993112 价格数值').inputValue(),'');
+      await flash.getByRole('cell',{name:'价格数据缺失',exact:true}).waitFor();
+      await flash.getByRole('button',{name:'完成设置',exact:true}).click();
+      await flash.getByRole('button',{name:'全店创建秒杀活动',exact:true}).click();
+      await flash.getByText(/价格设置无效，请填写有效数值/).waitFor();
+      assert.equal(await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).length),beforeIncompleteSku);
+      await flash.getByLabel('总限购量',{exact:true}).fill('3');
+      await flash.getByRole('button',{name:'SKU 设置 · 已设置',exact:true}).click();
+      await flash.getByLabel('SKU 9007199254740993112 价格模式').selectOption('fixed_price');
+      await flash.getByLabel('SKU 9007199254740993112 价格数值').fill('35');
+      await flash.getByLabel('SKU 9007199254740993112 总限购量').fill('');
+      await flash.getByRole('button',{name:'完成设置',exact:true}).click();
+      await flash.getByRole('button',{name:'SKU 设置 · 已设置',exact:true}).click();
+      assert.equal(await flash.getByLabel('SKU 9007199254740993112 总限购量').inputValue(),'0');
+      await flash.getByLabel('SKU 9007199254740993112 总限购量').fill('12');
+      await flash.getByRole('button',{name:'完成设置',exact:true}).click();
+      await flash.getByLabel('总限购量',{exact:true}).fill('');
+      await flash.getByRole('button',{name:'全店创建秒杀活动',exact:true}).click();
+      await flash.getByRole('heading',{name:'创建秒杀活动',exact:true}).waitFor();
+      await flash.locator('.flash-confirm-details dd').filter({hasText:/^5 次$/}).waitFor();
+      await flash.getByText('当前 1 个商品参与秒杀活动',{exact:true}).waitFor();
+      await flash.getByText('1 个 SKU 优先使用单独设置，其余跟随统一配置',{exact:true}).waitFor();
+      await flash.getByText('单用户限购',{exact:true}).waitFor();
+      await flash.locator('.flash-confirm-details dd').filter({hasText:/^7 件$/}).waitFor();
+      assert.equal(await flash.getByLabel('活动标题前缀').inputValue(),'极光秒杀');
+      const beforeConfirm=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).length);
+      await flash.getByRole('button',{name:'取消',exact:true}).click();
+      assert.equal(await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).length),beforeConfirm);
+      await flash.getByRole('button',{name:'全店创建秒杀活动',exact:true}).click();
+      await flash.getByLabel('活动标题前缀').fill('');
+      await flash.getByRole('button',{name:'确定',exact:true}).click();
+      await flash.getByText('请输入活动标题前缀',{exact:true}).waitFor();
+      assert.equal(await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).length),beforeConfirm);
       assert.equal(flashCalls.length,2);
       const flashBody=flashCalls.at(-1);
       assert.deepEqual([flashBody.page_index,flashBody.page_size,flashBody.promotion_type,flashBody.promotion_type_detail],[0,1000,5,9]);
-      await flash.getByLabel('活动名称前缀').fill('模拟秒杀');
-      await flash.getByRole('button',{name:'确认创建活动',exact:true}).click();
+      await flash.getByLabel('活动标题前缀').fill('模拟秒杀');
+      await flash.getByRole('button',{name:'确定',exact:true}).click();
       await flash.getByText('成功 1，失败 0，待确认 1，未提交 4。',{exact:true}).waitFor();
       await flash.getByText('已创建 · 9007199254740993113',{exact:true}).waitFor();
       const writes=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path==='/api/v1/promotion/flash_sale/create'));
@@ -845,14 +934,21 @@ try {
       assert.deepEqual([promotionProduct.product_id,promotionSku.sku_id,promotionSku.flash_sale_price,promotionSku.priceDiscountValue],
         ['9007199254740993111','9007199254740993112','35.00','30']);
       assert.deepEqual(promotionSku.total_purchase_limit,{limit_dimension:100,purchase_max_quantity:12});
+      assert.equal(promotionSku.user_purchase_limit,undefined);
+      assert.equal(promotionProduct.user_purchase_limit,undefined);
+      assert.equal(body.user_purchase_limit,undefined);
+      report.tests.flashOriginalEntrances={nativeActivityPopup:true,dynamicCreateNames:true,sourceTableColumns:true,noDuplicateReloadOrPreview:true,
+        confirmationBeforeWrite:true,cancelDoesNotWrite:true,emptyPrefixDoesNotWrite:true,configurationAndOverrideSummary:true,
+        customerLimitEditableWithoutInventedPayload:true,liveSingleSkuSettings:true,emptySkuPriceBlocksWrites:true,
+        changingSkuModeClearsValue:true,clearingSkuLimitMeansUnlimited:true};
       await flash.getByRole('button',{name:'关闭',exact:true}).click();
-      await flash.getByRole('button',{name:'重新加载',exact:true}).click();
+      await flash.getByRole('button',{name:'同步商品',exact:true}).click();
       await flash.getByRole('alert').getByText(/创建结果待确认/).waitFor();
       await flash.getByRole('button',{name:'我已核对活动记录',exact:true}).click();
       await flash.getByRole('alert').getByText(/创建结果待确认/).waitFor({state:'hidden'});
       await worker.evaluate(()=>{self.flashPermissionDenied=true;});
-      await flash.getByRole('button',{name:'预览活动',exact:true}).click();
-      await flash.getByRole('button',{name:'确认创建活动',exact:true}).click();
+      await flash.locator('button[form="flash-activity"]').click();
+      await flash.getByRole('button',{name:'确定',exact:true}).click();
       await flash.getByText('成功 0，失败 1，待确认 0，未提交 5。',{exact:true}).waitFor();
       await flash.getByText('无创建新活动的权限',{exact:true}).waitFor();
       report.tests.flashSale={authorMenuNotRequired:true,malformedRetry:true,exactSkuId:true,defaultPriceAndSessions:true,
@@ -860,7 +956,7 @@ try {
       await flash.getByRole('button',{name:'关闭',exact:true}).click();
       const recoveryReport={};
       await worker.evaluate(()=>{self.flashPermissionDenied=false;self.flashPartial=true;self.fixtureRequests=[];});
-      await flash.getByRole('button',{name:'重新加载',exact:true}).click();
+      await flash.getByRole('button',{name:'同步商品',exact:true}).click();
       await flash.getByRole('alert').getByText(/HTTP 503/).waitFor();
       await flash.getByText('部分加载商品 0',{exact:true}).waitFor();
       const virtualTable=flash.locator('.flash-table-wrap');
@@ -881,9 +977,9 @@ try {
       await flash.locator('[name="otherSkuDiscount"]').fill('21.25');
       await flash.locator('[name="extensionCount"]').fill('0');
       assert.equal(await flash.locator('#flash-activity').evaluate(form=>form.checkValidity()),true);
-      await flash.getByRole('button',{name:'预览活动（已选 1 件）',exact:true}).click();
-      await flash.getByText(/共 1 件商品，分 1 组.*预计 1 场/).waitFor();
-      await flash.getByRole('button',{name:'确认创建活动',exact:true}).click();
+      await flash.locator('button[form="flash-activity"]').click();
+      await flash.getByText('1个商品参与秒杀活动',{exact:true}).waitFor();
+      await flash.getByRole('button',{name:'确定',exact:true}).click();
       await flash.getByRole('heading',{name:'秒杀活动结果',exact:true}).waitFor();
       await flash.getByText('已创建 · 9007199254740993113',{exact:true}).waitFor();
       const partialWrites=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).map(call=>JSON.parse(call.body)));
@@ -897,9 +993,31 @@ try {
       await flash.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
       report.tests.flashRefreshAfterCreate=true;
       await worker.evaluate(()=>{self.flashPartial=false;});
+      await worker.evaluate(()=>{self.flashScenario='entry';self.scenarioCreates=1;self.fixtureRequests=[];});
+      await flash.getByRole('button',{name:'同步商品',exact:true}).click();
+      await flash.getByText('离线恢复商品 3',{exact:true}).waitFor();
+      await flash.getByRole('row').filter({hasText:'离线恢复商品 1'}).getByRole('button',{name:'排除',exact:true}).click();
+      await flash.getByRole('button',{name:'已排除（1）',exact:true}).click();
+      assert.equal(await flash.getByRole('button',{name:'同步商品',exact:true}).isEnabled(),false);
+      assert.equal(await flash.getByRole('button',{name:'批量设置 SKU',exact:true}).count(),0);
+      await flash.getByRole('button',{name:'全店创建秒杀活动',exact:true}).click();
+      await flash.getByText('当前 2 个商品参与秒杀活动',{exact:true}).waitFor();
+      await flash.getByText('排除 1 个商品',{exact:true}).waitFor();
+      assert.equal(await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).length),0);
+      await flash.getByRole('button',{name:'确定',exact:true}).click();
+      await flash.getByText('已创建 · 9007199254740993113',{exact:true}).waitFor();
+      const excludedViewWrites=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).map(call=>JSON.parse(call.body)));
+      assert.equal(excludedViewWrites.length,1);
+      assert.deepEqual(excludedViewWrites[0].flash_sale_products.map(product=>product.product_id),['9007199254740993121','9007199254740993131']);
+      await flash.getByRole('button',{name:'关闭',exact:true}).click();
+      await flash.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor();
+      await flash.getByRole('button',{name:'已排除（1）',exact:true}).click();
+      await flash.getByRole('button',{name:'恢复',exact:true}).click();
+      await flash.getByRole('button',{name:'商品（3）',exact:true}).click();
+      report.tests.flashOriginalEntrances.excludedViewCreatesAvailableOnly=true;
       for(const scenario of ['price','partial','delay','custom','priceUnknown']){
         await worker.evaluate(scenario=>{self.flashPermissionDenied=false;self.flashScenario=scenario;self.scenarioCreates=0;self.fixtureRequests=[];},scenario);
-        await flash.getByRole('button',{name:'重新加载',exact:true}).click();
+        await flash.getByRole('button',{name:'同步商品',exact:true}).click();
         await flash.getByText('离线恢复商品 3',{exact:true}).waitFor();
         await flash.locator('[name="timeType"]').selectOption(scenario==='custom'?'custom':'hours');
         if(scenario==='custom'){
@@ -910,9 +1028,9 @@ try {
           await flash.locator('[name="hours"]').fill('2');
           await flash.locator('[name="extensionCount"]').fill('0');
         }
-        await flash.getByRole('button',{name:'预览活动',exact:true}).click();
-        await flash.getByText(scenario==='custom'?/指定时间模式不自动顺延/:/每次顺延 2 小时，最多 5 次/).waitFor();
-        await flash.getByRole('button',{name:'确认创建活动',exact:true}).click();
+        await flash.locator('button[form="flash-activity"]').click();
+        await flash.getByRole('heading',{name:'创建秒杀活动',exact:true}).waitFor();
+        await flash.getByRole('button',{name:'确定',exact:true}).click();
         const summary=scenario==='custom'?'成功 0，失败 1，待确认 0，未提交 0。':scenario==='priceUnknown'?
           '成功 0，失败 0，待确认 1，未提交 0。':'成功 1，失败 0，待确认 0，未提交 0。';
         await flash.getByText(summary,{exact:true}).waitFor();
@@ -941,7 +1059,7 @@ try {
         await flash.getByRole('button',{name:'关闭',exact:true}).click();
         if(['price','partial','delay'].includes(scenario))await flash.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor();
         if(scenario==='priceUnknown'){
-          await flash.getByRole('button',{name:'重新加载',exact:true}).click();
+          await flash.getByRole('button',{name:'同步商品',exact:true}).click();
           await flash.getByRole('alert').getByText(/创建结果待确认/).waitFor();
           const pending=await worker.evaluate(async()=>Object.entries(await chrome.storage.local.get(null)).filter(([key])=>key.startsWith('flash-sale-pending:')));
           assert.equal(pending.length,1);
@@ -959,7 +1077,7 @@ try {
         await context.route(shopOrigin+'/homepage',route=>route.fulfill({contentType:'text/html',body:'<main>Isolated Thai merchant fixture</main>'}));
         await context.route(shopOrigin+'/api/timezone-fixture?*',route=>route.fulfill({json:{code:0}}));
         await context.route(thumbnail,route=>route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAHSMuAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==','base64')}));
-        let thaiReadVerification=local,readCategory,heldCountProbe,heldCategoryRead,categoryScenario='',fullSyncFailure=false;
+        let thaiReadVerification=local,readCategory,heldCountProbe,heldCategoryRead,categoryReadEntered,categoryScenario='',fullSyncFailure=false;
         const thaiPageSizes=[];
         const thaiCandidateReads=[];
         await context.route(apiOrigin+flashReadPath+'?*',async route=>{
@@ -976,7 +1094,7 @@ try {
           if(thaiReadVerification)return route.fulfill({headers,json:{code:0,data:{code:10000}}});
           if(!categoryId&&fullSyncFailure)return route.fulfill({headers,json:{code:17009998,message:'模拟全店同步失败'}});
           if(categoryId&&categoryScenario){
-            if(heldCategoryRead)await heldCategoryRead;
+            if(heldCategoryRead){categoryReadEntered?.();await heldCategoryRead;}
             if(categoryScenario==='partial'&&pageIndex===1000)return route.fulfill({headers,json:{code:17009999,message:'模拟类目第二页失败'}});
             const products=Array.from({length:Math.min(pageSize,1001-pageIndex)},(_,offset)=>{
               const index=pageIndex+offset,variant=categoryScenario==='replace'&&index===1000?1001:index;
@@ -1020,10 +1138,9 @@ try {
         if(local){
           await thai.getByRole('alert').getByText(/完成人工验证/).waitFor();
           thaiReadVerification=false;
-          await thai.getByRole('button',{name:'重试读取',exact:true}).click();
+          await thai.getByRole('button',{name:'同步商品',exact:true}).click();
         }
         await thai.getByText(title,{exact:true}).waitFor();
-        await thai.getByText('店铺时区 Asia/Bangkok',{exact:true}).waitFor();
         if(local){
           let release;
           heldCountProbe=new Promise(resolve=>{release=resolve;});
@@ -1042,7 +1159,8 @@ try {
           const panel=thai.locator('.flash-workspace');
           await thai.locator('.flash-table img').evaluate(img=>img.decode());
           assert.equal(await thai.getByText('[TH] 店铺折扣活动',{exact:true}).getAttribute('title'),'[TH] 店铺折扣活动、另一项活动');
-          assert.equal(await thai.getByRole('link',{name:'查看店铺活动'}).getAttribute('href'),shopOrigin+'/promotion/marketing-tools/management?tab=3');
+        await openNativePromotionPage(thai,shopOrigin+'/promotion/marketing-tools/management?tab=3',thaiSeller);
+          assert.equal(await thai.locator('.flash-workspace [data-flash-scope]').count(),0);
           const measure=()=>panel.evaluate(node=>{
             const table=node.querySelector('.flash-table-wrap'),groups=node.querySelector('.flash-config-groups'),product=node.querySelector('.product-title');
             return {columns:getComputedStyle(groups).gridTemplateColumns.split(' ').length,
@@ -1051,10 +1169,12 @@ try {
               tableScrolls:table.scrollWidth>table.clientWidth};
           });
           await thaiSeller.setViewportSize({width:1440,height:900});
+          await thai.locator('.flash-workspace').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
           await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-desktop.png')});
           const wide=await measure();
           assert.deepEqual(wide,{columns:3,titleClamped:true,panelFits:true,tableScrolls:false});
           await thaiSeller.setViewportSize({width:390,height:844});
+          await thai.locator('.flash-workspace').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
           await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-mobile.png')});
           const narrow=await measure();
           assert.deepEqual(narrow,{columns:1,titleClamped:true,panelFits:true,tableScrolls:true});
@@ -1065,14 +1185,14 @@ try {
           await thai.getByText('2. 若该时间段内无成交记录，则秒杀价仅需低于原价。',{exact:true}).waitFor();
           await thai.getByRole('button',{name:'知道了',exact:true}).click();
           await thai.locator(`[data-flash-select="${thaiProductId}"]`).check();
-          await thai.locator('[data-flash-scope]').getByText('创建范围：已选 1 件商品',{exact:true}).waitFor();
+          await thai.getByRole('button',{name:'(1)个创建秒杀活动',exact:true}).waitFor();
           fullSyncFailure=true;
           await thai.getByRole('button',{name:'同步商品',exact:true}).click();
           await thai.getByRole('alert').filter({hasText:'17009998'}).waitFor();
           await thai.getByText(title,{exact:true}).waitFor();
           assert.equal(await thai.locator(`[data-flash-select="${thaiProductId}"]`).isChecked(),true);
           fullSyncFailure=false;
-          await thai.getByRole('button',{name:'重试读取',exact:true}).click();
+          await thai.getByRole('button',{name:'同步商品',exact:true}).click();
           await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
           assert.equal(await thai.locator(`[data-flash-select="${thaiProductId}"]`).isChecked(),true);
           fullSyncFailure=true;
@@ -1089,7 +1209,7 @@ try {
           let releaseCategoryRead;
           heldCategoryRead=new Promise(resolve=>{releaseCategoryRead=resolve;});
           try{
-            await thai.getByRole('button',{name:'搜索',exact:true}).click();
+            await thai.getByRole('button',{name:'查询',exact:true}).click();
             await thai.getByText(title,{exact:true}).waitFor();
             assert.equal(await thai.locator('button[form="flash-activity"]').isEnabled(),false);
             assert.equal(await thai.locator(`[data-flash-select="${thaiProductId}"]`).isChecked(),true);
@@ -1110,7 +1230,7 @@ try {
           await thai.locator('[data-action="choose-flash-category"]').click();
           await thai.locator('#flash-category-picker').selectOption('77');
           await thai.getByRole('button',{name:'完成',exact:true}).click();
-          await thai.getByRole('button',{name:'搜索',exact:true}).click();
+          await thai.getByRole('button',{name:'查询',exact:true}).click();
           await thai.getByRole('alert').filter({hasText:'类目筛选未完成'}).waitFor();
           categoryScenario='complete';
           let releaseRetryCategory;
@@ -1123,11 +1243,11 @@ try {
           }finally{releaseRetryCategory();heldCategoryRead=null;}
           await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
           assert.equal(await thai.locator('#flash-search [name=keyword]').inputValue(),'尚未查询的草稿');
-          await thai.locator('[data-flash-scope]').getByText('创建范围：筛选后全部 1001 件商品',{exact:true}).waitFor();
+          await thai.getByRole('button',{name:'筛选后全部创建秒杀活动',exact:true}).waitFor();
           assert.equal(await thai.locator('.flash-table input:checked').count(),0);
           const beforeSameCategorySearch=thaiCandidateReads.length;
           await thai.locator('#flash-search [name=keyword]').fill('类目分页模拟商品');
-          await thai.getByRole('button',{name:'搜索',exact:true}).click();
+          await thai.getByRole('button',{name:'查询',exact:true}).click();
           await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
           assert.equal(thaiCandidateReads.length,beforeSameCategorySearch);
           await thai.locator('[data-action="flash-page"][data-page="2"]').click();
@@ -1142,7 +1262,7 @@ try {
           await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
           assert.deepEqual(thaiCandidateReads.slice(beforeSync).map(read=>[read.categoryId,read.pageIndex]),[['77',0],['77',1000]]);
           assert.equal(await thai.locator(`[data-flash-select="${categoryLastId}"]`).isChecked(),true);
-          await thai.locator('[data-flash-scope]').getByText('创建范围：已选 1 件商品',{exact:true}).waitFor();
+          await thai.getByRole('button',{name:'(1)个创建秒杀活动',exact:true}).waitFor();
           await thai.locator('.flash-results .pagination').getByText('2 / 2',{exact:true}).waitFor();
           categoryScenario='replace';
           await thai.getByRole('button',{name:'同步商品',exact:true}).click();
@@ -1152,7 +1272,7 @@ try {
           const beforeReset=thaiCandidateReads.length;
           await thai.getByRole('button',{name:'重置',exact:true}).click();
           await thai.getByText(title,{exact:true}).waitFor();
-          await thai.locator('[data-flash-scope]').getByText('创建范围：全店 1 件商品',{exact:true}).waitFor();
+          await thai.getByRole('button',{name:'全店创建秒杀活动',exact:true}).waitFor();
           assert.equal(thaiCandidateReads.length,beforeReset);
           assert.equal(await thai.getByRole('alert').filter({hasText:'类目筛选未完成'}).count(),0);
           assert.equal(await thai.locator('button[form="flash-activity"]').isEnabled(),true);
@@ -1161,16 +1281,18 @@ try {
           await thai.getByRole('button',{name:'完成',exact:true}).click();
           let releaseCancelledCategory,cancelledRequest;
           heldCategoryRead=new Promise(resolve=>{releaseCancelledCategory=resolve;});
+          const categoryEntered=new Promise(resolve=>{categoryReadEntered=resolve;});
           const cancelledCategoryRequest=thaiSeller.waitForRequest(request=>new URL(request.url()).pathname===flashReadPath&&request.method()==='POST');
           try{
-            await thai.getByRole('button',{name:'搜索',exact:true}).click();
+            await thai.getByRole('button',{name:'查询',exact:true}).click();
             cancelledRequest=await cancelledCategoryRequest;
+            await categoryEntered;
             const beforeInFlightReset=thaiCandidateReads.length;
             await thai.getByRole('button',{name:'重置',exact:true}).click();
             await thai.getByText(title,{exact:true}).waitFor();
             assert.equal(thaiCandidateReads.length,beforeInFlightReset);
             assert.equal(await thai.locator('button[form="flash-activity"]').isEnabled(),true);
-          }finally{releaseCancelledCategory();heldCategoryRead=null;}
+          }finally{releaseCancelledCategory();heldCategoryRead=null;categoryReadEntered=null;}
           const cancelledResponse=await cancelledRequest.response();
           if(cancelledResponse)await cancelledResponse.finished();
           await thai.getByText(title,{exact:true}).waitFor();
@@ -1180,12 +1302,12 @@ try {
             failedQueryBlocksCreate:true,resetAfterFailure:true,retry:true,reusesCompleteCategory:true,syncUsesAppliedCategory:true,
             syncPreservesPageAndValidSelection:true,syncPrunesMissingSelection:true,resetUsesFullSnapshotWithoutRequests:true,
             inFlightDraftPreserved:true,inFlightResetDropsOldResult:true};
-          report.tests.flashFullShopSync={failedFirstPageKeepsRowsAndSelection:true,retryReadAndSync:true};
+          report.tests.flashFullShopSync={failedFirstPageKeepsRowsAndSelection:true,syncRetryAfterFailedRead:true};
           report.tests.flashSaleHelp={originalPriceRequirements:true,scopeSummary:true};
           const row=thai.getByText(title,{exact:true});
           await thai.locator('[name=productIds]').fill(`999,${thaiSkuId}`);
           await thai.locator('#flash-search [name=keyword]').fill('模拟 SKU');
-          await thai.getByRole('button',{name:'搜索',exact:true}).click();
+          await thai.getByRole('button',{name:'查询',exact:true}).click();
           await row.waitFor();
           await thai.locator('[name=promotionFilter]').selectOption('11');
           await row.waitFor({state:'detached'});
@@ -1195,7 +1317,7 @@ try {
           await row.waitFor();
           await thai.getByRole('button',{name:'排除',exact:true}).click();
           await row.waitFor({state:'detached'});
-          await thai.getByRole('button',{name:'重新加载',exact:true}).click();
+          await thai.getByRole('button',{name:'同步商品',exact:true}).click();
           await thai.getByRole('button',{name:'已排除（1）',exact:true}).click();
           await thai.getByRole('button',{name:'恢复',exact:true}).click();
           await thai.getByRole('button',{name:'商品（1）',exact:true}).click();
@@ -1203,11 +1325,11 @@ try {
           await thai.getByRole('button',{name:'选择类目',exact:true}).click();
           await thai.locator('#flash-category-picker').selectOption('77',{timeout:10000});
           await thai.getByRole('button',{name:'完成',exact:true}).click();
-          await thai.getByRole('button',{name:'搜索',exact:true}).click();
+          await thai.getByRole('button',{name:'查询',exact:true}).click();
           await row.waitFor();
           assert.equal(readCategory,'77');
-          await thai.getByLabel('每组商品数').fill('71');
-          await thai.getByRole('button',{name:'保存分组',exact:true}).click();
+          await thai.locator('[name="groupSize"]').fill('71');
+          await thai.getByRole('button',{name:'保存秒杀分组配置',exact:true}).click();
           await thai.getByText('秒杀分组配置已保存。',{exact:true}).waitFor();
           assert.equal(await worker.evaluate(async()=>(await chrome.storage.local.get('flashGroupSize')).flashGroupSize),71);
           await thai.getByRole('button',{name:'批量设置 SKU',exact:true}).click();
@@ -1222,22 +1344,27 @@ try {
           report.tests.flashSaleBusinessFilters={skuIdAndName:true,promotionExclusion:true,persistentExclusionAndRestore:true,serverCategory:readCategory,savedGroupSize:71};
           report.tests.flashSaleBatchSku={applyAndRestore:true,discount:18.5,unlimited:0};
         }
-        await thai.getByRole('button',{name:'预览 SKU',exact:true}).click();
+        await thai.getByRole('button',{name:/^SKU 设置(?: · 已设置)?$/}).click();
         await thai.getByLabel(`SKU ${thaiSkuId} 价格模式`).selectOption('fixed_price');
         await thai.getByLabel(`SKU ${thaiSkuId} 价格数值`).fill('35');
         await thai.getByLabel(`SKU ${thaiSkuId} 总限购量`).fill('1');
-        await thai.getByRole('button',{name:'保存 SKU 设置',exact:true}).click();
         await thai.getByRole('cell',{name:'35.00',exact:true}).waitFor();
-        await thai.getByRole('button',{name:'关闭',exact:true}).click();
+        await thai.getByRole('button',{name:'完成设置',exact:true}).click();
+        await thai.getByRole('button',{name:'SKU 设置 · 已设置',exact:true}).click();
+        await thai.getByRole('cell',{name:'35.00',exact:true}).waitFor();
+        assert.equal(await thai.getByLabel(`SKU ${thaiSkuId} 总限购量`).inputValue(),'1');
+        await thai.getByRole('button',{name:'完成设置',exact:true}).click();
         await thai.locator('[name="timeType"]').selectOption('custom');
         const thaiTime=milliseconds=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
           .format(new Date(milliseconds)).replace(' ','T');
-        await thai.locator('[name="start"]').fill(thaiTime(Date.now()+86400000));
-        await thai.locator('[name="end"]').fill(thaiTime(Date.now()+90000000));
-        await thai.getByRole('button',{name:'预览活动',exact:true}).click();
-        await thai.getByText(/共 1 件商品，分 1 组.*预计 1 场/).waitFor();
-        await thai.getByLabel('活动名称前缀').fill(`泰国${label}模拟验收`);
-        await thai.getByRole('button',{name:'确认创建活动',exact:true}).click();
+        const thaiStart=thaiTime(Date.now()+86400000),thaiEnd=thaiTime(Date.now()+90000000);
+        await thai.locator('[name="start"]').fill(thaiStart);
+        await thai.locator('[name="end"]').fill(thaiEnd);
+        await thai.locator('button[form="flash-activity"]').click();
+        await thai.getByRole('heading',{name:'创建秒杀活动',exact:true}).waitFor();
+        await thai.locator('.flash-confirm-details').getByText(`${thaiStart.replace('T',' ')} ~ ${thaiEnd.replace('T',' ')}`,{exact:true}).waitFor();
+        await thai.getByLabel('活动标题前缀').fill(`泰国${label}模拟验收`);
+        await thai.getByRole('button',{name:'确定',exact:true}).click();
         await thai.getByRole('heading',{name:'秒杀活动结果',exact:true}).waitFor();
         await thai.getByText('已创建 · 9007199254740993773',{exact:true}).waitFor();
         const thaiCalls=await worker.evaluate(()=>self.thaiRequests);
@@ -1251,8 +1378,8 @@ try {
         await thaiSeller.screenshot({path:path.join(reports,`flash-sale-thai-${local?'local':'crossborder'}.png`),fullPage:true});
         await thai.getByRole('button',{name:'关闭',exact:true}).click();
         await worker.evaluate(()=>{self.thaiCreateDenied=true;});
-        await thai.getByRole('button',{name:'预览活动',exact:true}).click();
-        await thai.getByRole('button',{name:'确认创建活动',exact:true}).click();
+        await thai.locator('button[form="flash-activity"]').click();
+        await thai.getByRole('button',{name:'确定',exact:true}).click();
         await thai.getByText('无创建新活动的权限',{exact:true}).waitFor();
         await thai.getByRole('heading',{name:'秒杀活动结果',exact:true}).waitFor();
         assert.equal(await worker.evaluate(async sellerId=>(await chrome.storage.local.get(`flash-sale-pending:TH:${sellerId}`))[`flash-sale-pending:TH:${sellerId}`]),undefined);
@@ -1261,7 +1388,15 @@ try {
           await thai.getByRole('button',{name:'关闭',exact:true}).click();
           await thai.locator('[data-nav="discounts"]').click();
           await thai.getByText(title,{exact:true}).waitFor();
-          assert.equal(await thai.getByRole('link',{name:'查看店铺活动',exact:true}).getAttribute('href'),shopOrigin+'/promotion/marketing-tools/management');
+          await openNativePromotionPage(thai,shopOrigin+'/promotion/marketing-tools/management',thaiSeller);
+          await thai.getByRole('button',{name:'全店创建商品折扣活动',exact:true}).waitFor();
+          await thai.locator('#flash-search [name=keyword]').fill('泰国本地模拟商品');
+          await thai.getByRole('button',{name:'查询',exact:true}).click();
+          await thai.getByRole('button',{name:'筛选后全部创建商品折扣活动',exact:true}).waitFor();
+          await thai.locator(`[data-flash-select="${thaiProductId}"]`).check();
+          await thai.getByRole('button',{name:'(1)个创建商品折扣活动',exact:true}).waitFor();
+          await thai.getByRole('button',{name:'重置',exact:true}).click();
+          await thai.getByRole('button',{name:'全店创建商品折扣活动',exact:true}).waitFor();
           await thai.getByRole('button',{name:'注意事项',exact:true}).click();
           await thai.getByText('促销期必须长于 10 分钟，少于 90 天。',{exact:true}).waitFor();
           await thai.getByText('输入 30 表示减免 30%，即按原价的 70% 销售。',{exact:true}).waitFor();
@@ -1269,15 +1404,27 @@ try {
           report.tests.flashSaleHelp.productDiscountRequirements=true;
           assert.equal(await thai.locator('[name="timeType"]').count(),0);
           assert.equal(await thai.locator('[name="mode"]').count(),0);
-          assert.equal(await thai.getByLabel('每组商品数').inputValue(),'1000');
+          assert.equal(await thai.locator('[name="groupSize"]').inputValue(),'1000');
           await thai.locator('[name="start"]').fill(thaiTime(Date.now()+86400000));
           await thai.locator('[name="end"]').fill(thaiTime(Date.now()+90000000));
           await thai.getByLabel('总限购量',{exact:true}).fill('3');
           await thai.getByLabel('客户限购',{exact:true}).fill('2');
-          await thai.getByRole('button',{name:'预览活动',exact:true}).click();
-          await thai.getByRole('heading',{name:'商品折扣活动预览'}).waitFor();
-          await thai.getByLabel('活动名称前缀').fill('模拟折扣');
-          await thai.getByRole('button',{name:'确认创建活动',exact:true}).click();
+          await thai.locator('button[form="flash-activity"]').click();
+          await thai.getByRole('heading',{name:'创建商品折扣活动',exact:true}).waitFor();
+          await thai.getByText('当前 1 个商品参与商品折扣活动',{exact:true}).waitFor();
+          await thai.getByText('每个 SKU 总限购',{exact:true}).waitFor();
+          await thai.getByText('每个商品客户限购量',{exact:true}).waitFor();
+          assert.equal(await thai.getByLabel('活动标题前缀').inputValue(),'极光折扣');
+          assert.equal(await worker.evaluate(()=>self.thaiRequests.filter(call=>call.path.endsWith('/discount/create')).length),0);
+          await thai.getByRole('button',{name:'取消',exact:true}).click();
+          assert.equal(await worker.evaluate(()=>self.thaiRequests.filter(call=>call.path.endsWith('/discount/create')).length),0);
+          await thai.getByRole('button',{name:'全店创建商品折扣活动',exact:true}).click();
+          await thai.getByLabel('活动标题前缀').fill('');
+          await thai.getByRole('button',{name:'确定',exact:true}).click();
+          await thai.getByText('请输入活动标题前缀',{exact:true}).waitFor();
+          assert.equal(await worker.evaluate(()=>self.thaiRequests.filter(call=>call.path.endsWith('/discount/create')).length),0);
+          await thai.getByLabel('活动标题前缀').fill('模拟折扣');
+          await thai.getByRole('button',{name:'确定',exact:true}).click();
           await thai.getByText('已创建 · 9007199254740993774',{exact:true}).waitFor();
           const writes=await worker.evaluate(()=>self.thaiRequests.filter(call=>call.path.endsWith('/discount/create')));
           assert.equal(writes.length,1);
@@ -1290,10 +1437,13 @@ try {
             skus:[{sku_id:thaiSkuId,product_id:thaiProductId,discount_percentage:'20',total_purchase_limit:{limit_dimension:100,purchase_max_quantity:3},
               user_purchase_limit:{limit_dimension:-1,purchase_max_quantity:-1}}]}]);
           const readsBeforeClose=thaiPageSizes.length;
+          const discountRefresh=thaiSeller.waitForRequest(request=>new URL(request.url()).pathname===flashReadPath&&request.method()==='POST'&&request.postDataJSON().page_size===1000);
           await thai.getByRole('button',{name:'关闭',exact:true}).click();
+          await discountRefresh;
           await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
           assert.deepEqual(thaiPageSizes.slice(readsBeforeClose),[1000]);
           report.tests.productDiscount={endpoint:writes[0].path,separateFields:true,shopTimeZone:true,skuAndProductLimits:true,exactId:true,refreshAfterCreate:true};
+          report.tests.flashOriginalEntrances.productDiscount={nativeActivityPopup:true,dynamicCreateNames:true,confirmationSummary:true,cancelAndEmptyPrefixDoNotWrite:true};
           await thai.locator('[data-action="choose-flash-category"]').click();
           await thai.locator('#flash-category-picker').selectOption('77');
           await thai.getByRole('button',{name:'完成',exact:true}).click();
@@ -1301,7 +1451,7 @@ try {
           let releaseStaleCategory;
           heldCategoryRead=new Promise(resolve=>{releaseStaleCategory=resolve;});
           const categoryRequest=thaiSeller.waitForRequest(request=>new URL(request.url()).pathname===flashReadPath&&request.method()==='POST');
-          await thai.getByRole('button',{name:'搜索',exact:true}).click();
+          await thai.getByRole('button',{name:'查询',exact:true}).click();
           const staleRequest=await categoryRequest;
           try{
             await thaiSeller.evaluate(()=>history.pushState({},'', '/product/manage'));

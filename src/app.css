@@ -433,14 +433,16 @@ tbody tr:last-child td { border-bottom: 0 }
 .flash-search input { min-height: 36px; padding-block: 6px; font-size: 14px }
 .flash-search [role=status] { align-self: end; padding-block: 7px; font-size: 13px }
 .flash-results-head { margin-bottom: 8px }
-.flash-results-head a { margin-inline: 4px; padding: 7px 4px; text-underline-offset: 3px }
-.flash-table { table-layout: fixed; min-width: 820px }
+.flash-confirm-details { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: 7px 16px; margin-block: 14px }
+.flash-confirm-details dt { color: var(--muted) }
+.flash-confirm-details dd { margin: 0; overflow-wrap: anywhere }
+.flash-table { table-layout: fixed; min-width: 1000px }
 .flash-select-col { width: 40px }
-.flash-product-col { width: clamp(255px, 39cqi, 480px) }
+.flash-product-col { width: clamp(255px, 30cqi, 360px) }
 .flash-stock-col { width: 90px }
 .flash-price-col { width: 166px }
-.flash-sku-col { width: 56px }
-.flash-action-col { width: 155px }
+.flash-activity-col { width: 180px }
+.flash-action-col { width: 220px }
 .flash-row-actions { display: flex; gap: 5px; align-items: center; flex-wrap: wrap }
 .flash-row-actions button { padding-inline: 7px }
 .flash-candidate-tabs { margin-bottom: 8px }

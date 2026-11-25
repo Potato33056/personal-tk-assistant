@@ -43,7 +43,13 @@ Keep the full-shop dataset separate from category results. Reset clears category
 
 Browser checks must cover a held category request, failure on a later page with no partial category rows exposed, creation blocked during/error after the query, retry/reset recovery, no-network reset, local same-category search, sync despite a different draft category, preserved page/selection, pruning missing IDs, and in-flight page invalidation. Help and preview-scope UI must not send merchant writes. Source help text is versioned reference behavior, not a fresh verification of current platform policy.
 
-When a failed full-shop sync retains rows with `nextPage=1`, both retry entrances must start a replacement dataset; they must not append page one to the retained ID set and report duplicates. Preserve later-page continuation when `nextPage>1`. Category text inputs stay editable during reads; consume only draft values actually applied by the completed request. Reset invalidates the category revision, and stale success/error/finally callbacks must not overwrite a newer task or clear its loading state.
+When a failed full-shop sync retains rows with `nextPage=1`, the sync retry must start a replacement dataset; they must not append page one to the retained ID set and report duplicates. Preserve later-page continuation when `nextPage>1`. Category text inputs stay editable during reads; consume only draft values actually applied by the completed request. Reset invalidates the category revision, and stale success/error/finally callbacks must not overwrite a newer task or clear its loading state.
+
+## Source entrance and confirmation parity
+
+The original `a5515a6e7f731bed0e9e:2439–2456` has a primary View shop activities button that opens the current merchant activity URL, and a dynamic Create activity button: whole shop, filtered all, or `(N)` selected. Do not replace this with a generic preview button or a plain link. The original already has one confirmation (`:893–1058`); keep its summary, default required title prefix, and confirm/cancel semantics. Verify actual popup navigation, all three labels, and zero writes before confirmation or after cancellation/blank prefix. Tests must follow the source controls; never retain renamed controls merely to avoid changing test locators.
+
+Live SKU edits are local until activity creation. Source `flashSaleSkuSettings:48–75` validates overrides at creation, not at an extra Save SKU step. A present price override with an empty value stays invalid in previews and builders; it never inherits the global value. Switching price mode clears the prior number. An explicit limit-input clear means `limitTotal:0`; editing price alone must not alter a limit override or its inheritance. No new flash payload field may be inferred from an editable but unused original form field.
 
 ## Wrong vs Correct
 

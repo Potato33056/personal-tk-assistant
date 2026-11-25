@@ -1,3 +1,4 @@
 {"file": ".trellis/tasks/11-24-business-parity-audit/research/source-audit.md", "reason": "Original source and current feature gaps"}
 {"file": ".trellis/spec/frontend/flash-sale-recovery.md", "reason": "Flash category/sync regression and unknown-write boundaries"}
 {"file": ".trellis/tasks/11-24-business-parity-audit/research/0.2.32-flash-source-review.md", "reason": "Source-backed behavior for the current flash workspace changes"}
+{"file": ".trellis/tasks/11-24-business-parity-audit/research/0.2.33-flash-entry-parity.md", "reason": "Check screenshot control names, actual popup, confirmation and no invented payload fields"}
