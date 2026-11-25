@@ -1,0 +1,1907 @@
+{
+  "fetchedAt": "2026-11-25T03:55:22.456Z",
+  "version": "3.2.2",
+  "source": "https://vi.91jiguang.com/api/plugin/clf?token=0&region={region}&version=3.2.2",
+  "regions": {
+    "GB": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=GB&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "UK": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=UK&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "IE": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=IE&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "NO": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=NO&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "AT": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=AT&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "BE": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=BE&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "CZ": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=CZ&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "DE": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=DE&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "ES": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=ES&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "FR": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=FR&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "GR": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=GR&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "HU": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=HU&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "IT": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=IT&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "NL": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=NL&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "PL": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=PL&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "PT": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=PT&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "JP": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=JP&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "ID": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=ID&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "SA": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=SA&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "BR": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=BR&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "MX": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=MX&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "US": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=US&version=3.2.2",
+      "sha256": "718e9e4ae50c2e5a80184cd4114c07249a3c6429b8d0b1304c026111d201a77e",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2,
+            "tab_code_filter": [
+              "trending_keywords"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3,
+            "tab_code_filter": [
+              "high_potential_products"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "MY": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=MY&version=3.2.2",
+      "sha256": "718e9e4ae50c2e5a80184cd4114c07249a3c6429b8d0b1304c026111d201a77e",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2,
+            "tab_code_filter": [
+              "trending_keywords"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3,
+            "tab_code_filter": [
+              "high_potential_products"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "VN": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=VN&version=3.2.2",
+      "sha256": "718e9e4ae50c2e5a80184cd4114c07249a3c6429b8d0b1304c026111d201a77e",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2,
+            "tab_code_filter": [
+              "trending_keywords"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3,
+            "tab_code_filter": [
+              "high_potential_products"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "PH": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=PH&version=3.2.2",
+      "sha256": "718e9e4ae50c2e5a80184cd4114c07249a3c6429b8d0b1304c026111d201a77e",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2,
+            "tab_code_filter": [
+              "trending_keywords"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3,
+            "tab_code_filter": [
+              "high_potential_products"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "SG": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=SG&version=3.2.2",
+      "sha256": "718e9e4ae50c2e5a80184cd4114c07249a3c6429b8d0b1304c026111d201a77e",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2,
+            "tab_code_filter": [
+              "trending_keywords"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3,
+            "tab_code_filter": [
+              "high_potential_products"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "TH": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=TH&version=3.2.2",
+      "sha256": "718e9e4ae50c2e5a80184cd4114c07249a3c6429b8d0b1304c026111d201a77e",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2,
+            "tab_code_filter": [
+              "trending_keywords"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3,
+            "tab_code_filter": [
+              "high_potential_products"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-GB": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-GB&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-UK": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-UK&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-IE": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-IE&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-NO": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-NO&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-AT": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-AT&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-BE": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-BE&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-CZ": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-CZ&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-DE": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-DE&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-ES": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-ES&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-FR": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-FR&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-GR": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-GR&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-HU": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-HU&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-IT": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-IT&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-NL": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-NL&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-PL": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-PL&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-PT": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-PT&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-JP": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-JP&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-ID": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-ID&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-SA": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-SA&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-BR": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-BR&version=3.2.2",
+      "sha256": "718e9e4ae50c2e5a80184cd4114c07249a3c6429b8d0b1304c026111d201a77e",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2,
+            "tab_code_filter": [
+              "trending_keywords"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3,
+            "tab_code_filter": [
+              "high_potential_products"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-MX": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-MX&version=3.2.2",
+      "sha256": "c09778876f753941e1710e018c00fcaad6ee0698d8174bfb8a2d2675922d1434",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-US": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-US&version=3.2.2",
+      "sha256": "83034e61a49617e0a3a9adf3dec5699f3d7d42cdad46445906f43b69476f73e8",
+      "list": [
+        {
+          "name": "精选产品",
+          "val": 111111,
+          "extraGet": {
+            "theme_code": [
+              "most_wanted",
+              "global_best_seller"
+            ]
+          },
+          "extraPost": {
+            "user_action": "most_wanted"
+          },
+          "isUpdateTitle": false
+        },
+        {
+          "name": "消费者热搜",
+          "val": 222222,
+          "extraGet": {
+            "lead_source": [
+              "SEARCH_OUT_STOCK",
+              "SEARCH_BLUE_OCEAN",
+              "SEARCH_HOT_SEARCH",
+              "SEARCH_HOT_TRENDING",
+              "SEARCH_BLUE_OCEAN_NEW",
+              "SEASONAL",
+              "FESTIVAL",
+              "PRODUCT_TO_WORD_SEARCH"
+            ],
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "user_action": "search_keyword"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "高爆短视频",
+          "val": 333333,
+          "extraGet": {
+            "exclude_lead_source": [
+              "SEARCH_OUT_STOCK",
+              "SEARCH_BLUE_OCEAN",
+              "SEARCH_HOT_SEARCH",
+              "SEARCH_HOT_TRENDING",
+              "SEARCH_BLUE_OCEAN_NEW",
+              "SEASONAL",
+              "FESTIVAL",
+              "PRODUCT_TO_WORD_SEARCH"
+            ],
+            "opportunity_type": 2
+          },
+          "extraPost": {
+            "user_action": "trending_hashtags"
+          },
+          "isUpdateTitle": false
+        },
+        {
+          "name": "潜力机会",
+          "val": 444444,
+          "extraGet": {
+            "exclude_theme_code": [
+              "top_picks",
+              "holiday_trends",
+              "global_best_seller"
+            ],
+            "opportunity_type": 3
+          },
+          "extraPost": {
+            "user_action": "potential_opportunity"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-MY": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-MY&version=3.2.2",
+      "sha256": "718e9e4ae50c2e5a80184cd4114c07249a3c6429b8d0b1304c026111d201a77e",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2,
+            "tab_code_filter": [
+              "trending_keywords"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3,
+            "tab_code_filter": [
+              "high_potential_products"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-VN": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-VN&version=3.2.2",
+      "sha256": "718e9e4ae50c2e5a80184cd4114c07249a3c6429b8d0b1304c026111d201a77e",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2,
+            "tab_code_filter": [
+              "trending_keywords"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3,
+            "tab_code_filter": [
+              "high_potential_products"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-PH": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-PH&version=3.2.2",
+      "sha256": "718e9e4ae50c2e5a80184cd4114c07249a3c6429b8d0b1304c026111d201a77e",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2,
+            "tab_code_filter": [
+              "trending_keywords"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3,
+            "tab_code_filter": [
+              "high_potential_products"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-SG": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-SG&version=3.2.2",
+      "sha256": "718e9e4ae50c2e5a80184cd4114c07249a3c6429b8d0b1304c026111d201a77e",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2,
+            "tab_code_filter": [
+              "trending_keywords"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3,
+            "tab_code_filter": [
+              "high_potential_products"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    },
+    "LOCAL-TH": {
+      "status": 200,
+      "url": "https://vi.91jiguang.com/api/plugin/clf?token=0&region=LOCAL-TH&version=3.2.2",
+      "sha256": "718e9e4ae50c2e5a80184cd4114c07249a3c6429b8d0b1304c026111d201a77e",
+      "list": [
+        {
+          "name": "热搜词",
+          "val": 111111,
+          "extraGet": {
+            "tab": "trending_keywords",
+            "opportunity_type": 2,
+            "tab_code_filter": [
+              "trending_keywords"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 2,
+            "user_action": "trending_keywords"
+          },
+          "isUpdateTitle": true
+        },
+        {
+          "name": "热门商品",
+          "val": 222222,
+          "extraGet": {
+            "tab": "high_potential_products",
+            "opportunity_type": 3,
+            "tab_code_filter": [
+              "high_potential_products"
+            ]
+          },
+          "extraPost": {
+            "opportunity_type": 3,
+            "user_action": "high_potential_products"
+          },
+          "isUpdateTitle": false
+        }
+      ]
+    }
+  }
+}

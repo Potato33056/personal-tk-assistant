@@ -17,6 +17,7 @@ function routeTrial(context){
       const currency=url.pathname.split('/').at(-1).split('.')[0];
       return route.fulfill({headers:{'access-control-allow-origin':'*'},json:{[currency]:{cny:1,usd:.14,eur:.13,thb:4.76}}});
     }
+    if(['https://vi.91jiguang.com','https://vi2.91jiguang.com'].includes(url.origin)&&url.pathname==='/api/plugin/version-list')return route.fulfill({json:{list:[{version:'3.2.2',date:'2026-01-01',highlight:'原版公开版本夹具',logs:[{type:'fix',content:'离线更新记录'}]}]}});
     if(url.origin!==trialOrigin){report.externalRequests++;return route.abort();}
     if(url.pathname==='/api/bootstrap')return route.fulfill({json:{token:'test-token'}});
     const filename=url.pathname.slice(1);
@@ -46,17 +47,18 @@ try{
   await page.getByRole('button',{name:'筛选商品',exact:true}).click();
   report.checks.push('original fractional product age filters remain valid');
   await page.getByRole('button',{name:'AI智能体',exact:true}).click();assert.equal(await page.locator('[data-studio-type]').count(),10);assert.equal(await page.getByRole('button',{name:'提交任务',exact:true}).isEnabled(),true);
-  await page.locator('[data-studio-type="product-set"]').click();assert.equal(await page.getByRole('button',{name:'提交任务',exact:true}).isEnabled(),false);
-  await page.locator('[data-studio-type="retouch"]').click();assert.equal(await page.getByRole('button',{name:'提交任务',exact:true}).isEnabled(),true);
+  await page.locator('[data-studio-type="product-set"]').click();assert.equal(await page.locator('[data-image-studio-form] [type="submit"]').isEnabled(),true);
+  assert.equal(await page.locator('[data-image-studio-form] [name="modelCode"]').count(),1);
+  await page.locator('[data-studio-type="retouch"]').click();assert.equal(await page.locator('[data-image-studio-form] [type="submit"]').isEnabled(),true);
   await page.locator('[data-studio-type="free"]').click();report.checks.push('10 original creation types; supported own-provider modes enabled');
   await page.getByRole('button',{name:'插件配置',exact:true}).first().click();
   await page.locator('[name="apiKey"]').fill('offline-test-key');await page.locator('[name="textModel"]').fill('offline-text-model');
-  await page.getByRole('button',{name:'保存',exact:true}).click();
+  await page.locator('#ai-settings').getByRole('button',{name:'保存',exact:true}).click();
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('personal-tk-v1')).settings.apiKey),undefined);
   await page.locator('#provider-preset').selectOption('deepseek');assert.equal(await page.locator('[name="apiKey"]').inputValue(),'');assert.equal(await page.locator('[name="textModel"]').inputValue(),'');
   report.checks.push('Key absent from persistent settings; changing provider clears old Key/models');
   await page.locator('#provider-preset').selectOption('openai');
-  await page.locator('[name="apiKey"]').fill('offline-test-key');await page.locator('[name="textModel"]').fill('offline-text-model');await page.locator('[name="imageModel"]').fill('offline-image-model');await page.getByRole('button',{name:'保存',exact:true}).click();
+  await page.locator('[name="apiKey"]').fill('offline-test-key');await page.locator('[name="textModel"]').fill('offline-text-model');await page.locator('[name="imageModel"]').fill('offline-image-model');await page.locator('#ai-settings').getByRole('button',{name:'保存',exact:true}).click();
   const aiInputs=[],generationBases=[],pixel='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=';
   let aiTimeout=false;
   await page.route('**/api/ai',route=>{const {operation,input,config}=route.request().postDataJSON();
@@ -98,13 +100,13 @@ try{
   report.checks.push('a timed-out paid request is shown as unconfirmed');
   aiTimeout=false;
   await page.locator('[data-studio-type="retouch"]').click();
-  await page.locator('#image-form [name="workflowImages"]').setInputFiles({name:'retouch.png',mimeType:'image/png',buffer:Buffer.from(pixel,'base64')});
+  await page.locator('[data-image-studio-form] [name="sourceImages"]').setInputFiles({name:'retouch.png',mimeType:'image/png',buffer:Buffer.from(pixel,'base64')});
   await page.locator('.studio-reference').waitFor();
-  await page.locator('#image-form [name="productCategory"]').fill('玻璃杯');
+  await page.locator('[data-image-studio-form] [name="productCategory"]').fill('玻璃杯');
   const description='保留原商品刻字'+'😀'.repeat(1100);
-  await page.locator('#image-form [name="description"]').fill(description);
-  assert.equal(await page.locator('#image-form [name="description"]').inputValue(),description);
-  await page.getByRole('button',{name:'提交任务',exact:true}).click();
+  await page.locator('[data-image-studio-form] [name="description"]').fill(description);
+  assert.equal(await page.locator('[data-image-studio-form] [name="description"]').inputValue(),description);
+  await page.locator('[data-image-studio-form] [type="submit"]').click();
   const retouch=page.locator('.task').filter({hasText:'商品精修图'});
   try{await retouch.locator('img').waitFor({timeout:6000});}
   catch(error){throw new Error(`Retouch did not produce a result. Requests: ${aiInputs.length}. UI: ${await page.locator('main').innerText()}. Toast: ${await page.locator('#toast').textContent()}`,{cause:error});}
@@ -113,6 +115,26 @@ try{
   assert.match(aiInputs.at(-1).prompt,/商品类目：玻璃杯/);
   assert.ok(aiInputs.at(-1).prompt.includes('😀'.repeat(1100)));
   assert.equal(aiInputs.length,4);
+  for(const mode of ['product-set','a-plus','multi-angle']){
+    await page.locator(`[data-studio-type="${mode}"]`).click();
+    await page.locator('[data-image-studio-form] [name="count"][value="3"]').check();
+    const before=aiInputs.length;
+    await page.locator('[data-image-studio-form] [type="submit"]').click();
+    for(let attempt=0;attempt<300&&aiInputs.length<before+1;attempt++)await new Promise(resolve=>setTimeout(resolve,10));
+    await page.waitForFunction(()=>![...document.querySelectorAll('.task .pill')].some(node=>node.textContent==='生成中')&&!document.querySelector('[data-image-studio-form] [type="submit"]').disabled);
+    assert.equal(aiInputs.length,before+1);assert.equal(aiInputs.at(-1).count,3);assert.equal(aiInputs.at(-1).images.length,1);
+    assert.equal(aiInputs.at(-1).size,'1024x1024');
+  }
+  await page.locator('[data-studio-type="batch-set"]').click();
+  await page.locator('[data-image-studio-form] [name="sourceImages"]').setInputFiles({name:'second-product.png',mimeType:'image/png',buffer:Buffer.concat([Buffer.from(pixel,'base64'),Buffer.from([2])])});
+  await page.locator('[name="productName:0"]').fill('模拟款一');await page.locator('[name="productName:1"]').fill('模拟款二');
+  const beforeBatch=aiInputs.length;
+  await page.locator('[data-image-studio-form] [type="submit"]').click();
+  for(let attempt=0;attempt<300&&aiInputs.length<beforeBatch+2;attempt++)await new Promise(resolve=>setTimeout(resolve,10));
+  await page.waitForFunction(()=>![...document.querySelectorAll('.task .pill')].some(node=>node.textContent==='生成中')&&!document.querySelector('[data-image-studio-form] [type="submit"]').disabled);
+  assert.equal(aiInputs.length,beforeBatch+2);assert.ok(aiInputs.slice(-2).every(input=>input.count===3&&input.images.length===1));
+  assert.notEqual(aiInputs.at(-1).images[0],aiInputs.at(-2).images[0]);
+  report.checks.push('all four set modes call the configured own provider; three-image counts and separate batch product references reach real app task/history wiring');
   await page.reload();
   await retouch.locator('img').waitFor();
   await page.getByRole('searchbox',{name:'按商品 ID 或提示词筛选'}).fill('商品精修图');

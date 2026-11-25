@@ -16,7 +16,7 @@ async function runPool(items,work,stopped){
 
 export async function submitProductImageBatch(items,{prepare,generate,saveTask,flushed=()=>{},isCurrent=()=>true,
   signal,markPending,clearPending,update,verifyScope=()=>{},withItem=(item,operation)=>operation(),createId=()=>crypto.randomUUID()}){
-  await prepare();
+  await prepare(items);
   let halted=false;
   let saving=Promise.resolve();
   const record=task=>{
@@ -26,7 +26,7 @@ export async function submitProductImageBatch(items,{prepare,generate,saveTask,f
   const stopped=()=>halted||signal.aborted||!isCurrent();
   await runPool(items,item=>withItem(item,async()=>{
     if(stopped())return;
-    const task={id:createId(),kind:'image',productId:item.id,sellerId:item.sellerId,region:item.region,
+    const task={id:createId(),kind:'image',productId:item.id,sellerId:item.sellerId,region:item.region,origin:item.origin,sourceImages:item.sourceImages,
       model:item.model,prompt:item.input.prompt,createdAt:Date.now(),status:'生成中'};
     let entered=false,marked=false;
     try{
@@ -96,7 +96,7 @@ export function openProductImageBatch(dialog,{targets,total,model,expected,conte
   dialog.innerHTML=`<div class="modal-head"><h2>AI图片优化</h2><button type="button" data-image-batch="close">关闭</button></div>
     ${total>targets.length?`<p role="status">单次最多获取 ${targets.length} 个商品，已按当前顺序选取前 ${targets.length} 个（共 ${total} 个）。</p>`:''}
     <p class="notice">使用已配置的图片服务生成。确认后才会发送提示词和参考图，按服务商规则计费。</p>
-    ${providerType==='gemini'?'<p>当前 Gemini 协议只接收本机参考图，每次生成 1 张。</p>':''}
+    ${providerType==='gemini'?'<p>当前 Gemini 协议每次生成 1 张。</p>':''}
     <form data-image-batch-form>
       <div class="parameters">
         <label>图片尺寸 <input type="text" name="size" value="auto" placeholder="宽x高或 auto"></label>
@@ -126,7 +126,7 @@ export function openProductImageBatch(dialog,{targets,total,model,expected,conte
         <label class="check"><input type="checkbox" data-image-batch-selected ${item.selected?'checked':''}>加入本次生成</label>
         <label>商品提示词 <textarea rows="2" data-image-batch-prompt>${esc(item.prompt)}</textarea></label>
         <fieldset><legend>参考图</legend>${item.images.length?item.images.map((image,index)=>`<label class="check">
-          <input type="checkbox" aria-label="${esc(image.label)}" data-image-batch-ref="${index}" ${item.refs.has(image.url)?'checked':''} ${providerType==='gemini'?'disabled':''}>
+          <input type="checkbox" aria-label="${esc(image.label)}" data-image-batch-ref="${index}" ${item.refs.has(image.url)?'checked':''}>
           <img src="${esc(image.url)}" referrerpolicy="no-referrer" alt="" loading="lazy" width="32" height="32"> ${esc(image.label)}</label>`).join(''):'<p>该商品没有可用图片。</p>'}
           <label>上传本机参考图 <input type="file" data-image-batch-files multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>
           ${item.files.length?`<p>已选 ${item.files.length} 张本机图片。</p>`:''}
@@ -153,7 +153,7 @@ export function openProductImageBatch(dialog,{targets,total,model,expected,conte
       if(!live())return;
       const images=detail.images.filter(image=>productMediaUrl(image.url));
       Object.assign(item,{title:detail.productName||item.title,prompt:detail.productName||item.prompt,images,
-        refs:new Set(images[0]&&providerType!=='gemini'?[images[0].url]:[])});
+        refs:new Set(images[0]?[images[0].url]:[])});
       set(item,'ready');
     }catch(problem){
       if(!live())return;
@@ -217,7 +217,8 @@ export function openProductImageBatch(dialog,{targets,total,model,expected,conte
     view.forEach(renderRow);
     renderStatus();
     try{
-      await submitProductImageBatch(chosen.map(row=>({id:row.id,row,sellerId:expected.sellerId,region:expected.region,model,
+      await submitProductImageBatch(chosen.map(row=>({id:row.id,row,sellerId:expected.sellerId,region:expected.region,origin:expected.origin,model,
+        sourceImages:row.images.filter(image=>row.refs.has(image.url)).map(image=>({...image,productId:row.id,sellerId:expected.sellerId,region:expected.region})),
         input:{prompt:row.prompt.trim(),images:[...row.refs,...row.files],size,count}})),{
         prepare,generate,saveTask:onSave,isCurrent:live,signal:controller.signal,
         verifyScope:()=>assertMerchantProductMediaScope(expected,contextEpoch),

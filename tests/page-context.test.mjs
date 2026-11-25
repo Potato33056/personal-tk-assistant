@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const listeners={};let currentUrl='https://seller-us.tiktok.com/product/manage',runScript;
+const listeners={storage:[]};let currentUrl='https://seller-us.tiktok.com/product/manage',runScript;
 let session={pageEpochs:{42:7}},local={pageTools:{showTikTokSellerBtn:false,apiKey:'must-not-leave-private-settings'}};
 const messages=[];
-globalThis.chrome={runtime:{id:'test-extension',getURL:path=>'chrome-extension://test-extension/'+path,onInstalled:{addListener(){}},onMessage:{addListener:fn=>listeners.message=fn}},action:{onClicked:{addListener(){}}},tabs:{onRemoved:{addListener(){}},get:async id=>({id,url:currentUrl}),query:async()=>[{id:42}],sendMessage:async(...args)=>messages.push(args)},storage:{onChanged:{addListener:fn=>listeners.storage=fn},local:{get:async()=>local,setAccessLevel:async()=>{}},session:{get:async()=>session,set:async value=>{session={...session,...value};},setAccessLevel:async()=>{}}},scripting:{executeScript:async()=>runScript()}};
+globalThis.chrome={runtime:{id:'test-extension',getURL:path=>'chrome-extension://test-extension/'+path,onInstalled:{addListener(){}},onMessage:{addListener:fn=>listeners.message=fn}},action:{onClicked:{addListener(){}}},tabs:{onRemoved:{addListener(){}},get:async id=>({id,url:currentUrl}),query:async()=>[{id:42}],sendMessage:async(...args)=>messages.push(args)},storage:{onChanged:{addListener:fn=>listeners.storage.push(fn)},local:{get:async()=>local,setAccessLevel:async()=>{}},session:{get:async()=>session,set:async value=>{session={...session,...value};},setAccessLevel:async()=>{}}},scripting:{executeScript:async()=>runScript()}};
 await import('../src/background.js?context-tests');
 const frame={id:'test-extension',url:'chrome-extension://test-extension/app.html?embedded=1',frameId:4,tab:{id:42}};
 function message(input,sender=frame){return new Promise(resolve=>listeners.message(input,sender,resolve));}
@@ -27,7 +27,7 @@ test('页面主动失效使epoch递增，旧面板代次不能再读',async()=>{
 test('页面控制器仅能取得九个布尔开关，私有设置不外传',async()=>{
   const result=await message({type:'GET_PAGE_TOOLS'},{...frame,url:currentUrl,frameId:0});
   assert.equal(Object.keys(result.flags).length,9);assert.equal(result.flags.showTikTokSellerBtn,false);assert.equal(JSON.stringify(result).includes('must-not'),false);
-  listeners.storage({pageTools:{newValue:local.pageTools}},'local');await new Promise(resolve=>setImmediate(resolve));
+  for(const listener of listeners.storage)listener({pageTools:{newValue:local.pageTools}},'local');await new Promise(resolve=>setImmediate(resolve));
   const broadcast=messages.find(item=>item[1]?.type==='PAGE_TOOLS_CHANGED');assert.ok(broadcast);assert.equal(JSON.stringify(broadcast).includes('must-not'),false);
 });
 

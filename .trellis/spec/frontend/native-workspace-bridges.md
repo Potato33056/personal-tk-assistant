@@ -1,0 +1,32 @@
+# Native Workspace Bridges
+
+## Scope
+
+Applies to merchant page tools, registered native editor tabs, public video/creator pages, ERP workspaces and own-provider generation initiated from them.
+
+## Contracts
+
+- Compare the original entry, defaults, conditional fields, selection, paging, confirmations, transport and result. A declared background endpoint is insufficient evidence for inventing a new visible action.
+- Keep main-menu cloud rankings distinct from the merchant's native product ranking page. Likewise, local collections, ERP synchronization, ERP native editing, and Mercado editing are different flows.
+- Bind every content RPC to the extension ID, top frame, actual tab/document, route and epoch. Merchant identity includes the real seller, region and API origin; the editor frontend origin may differ from the API origin. Preserve same-product `/product/edit/` and `/product/local/edit/` redirects on first claim, then pin the claimed document.
+- Chrome may retain the initial document URL in `sender.url` after SPA navigation. Check its origin, then validate the current tab route against the pinned document's MAIN `location.href`; do not use the stale sender path as the current route. Wait for the context-epoch handshake before mounting a replacement tool. Cover same-document navigation in real MV3 tests, including seller and ERP pages.
+- Public creator/FastMoss tools require document and route verification without pretending they have a merchant identity. ERP writes and paid ERP workflows require the source's real `accountId`; a document ID is not an account ID.
+- Keep privileged settings and credentials in trusted contexts. Safe defaults may expose model IDs and original prompts, never a Key, cookie, temporary upload credential or arbitrary storage dictionary.
+- Read real committed React selection or the original DOM fields. Revalidate visible IDs before opening a workspace or granting a native submission. Do not infer a target from a title, deduplicated media index or absent URI.
+- A registered native editor claim is required for automation. Opening the ordinary native editor from a title row must not implicitly run the registered automation.
+
+## Writes and Unknown Outcomes
+
+- Persist a unique operation claim before authorizing native Submit/Update, uploading ERP changes, or sending a paid request. Keep confirmed, known-unsent, known-rejected and unknown outcomes separate.
+- Serialize shared merchant writes and pending acknowledgements. Stop before authorization is known unsent; after authorization, a lost response remains unknown. A stale acknowledgement must not erase a newer operation.
+- Unknown paid outcomes survive modal closure, worker restart and history/cache clearing. Recover only actual compatible local task results; never simulate the author's query-only recovery, refund, quota or cloud metadata.
+- Queue technical permission retries only when no merchant edit or paid request was sent. Derive origins from the configured provider or actual image/upload response. Do not guess CDN families or grant all HTTPS hosts as required permissions.
+- Store compact references and receipts in Chrome local storage. Bitmap results live in IndexedDB. An image replacement submits only trusted task ID/result index plus an explicit current product/slot; the worker reconstructs URLs and uploaded assets.
+- Apply asynchronous results only after rechecking generation, epoch and identity. Clearing the old shop's UI before an await is insufficient if a late result can assign its records afterwards.
+- Serialize every title-cache mutation under the same origin-wide Web Lock, including generation/apply claims and manual uncertainty acknowledgements. Compare the durable request ID inside that lock before clearing or replacing a claim. A read followed by a separate awaited storage write is not a compare-and-set operation. Keep worker operation/caller IDs correlated for native-write acknowledgements.
+
+## Validation
+
+Use original factory comparisons for protocol and field semantics. Add real isolated MV3 checks for scripting argument serialization, resource availability, MAIN hooks, sender/document routing and registered editor lifecycles; mocks alone cannot establish those contracts. Reject `undefined` entries in `chrome.scripting.executeScript` argument arrays.
+
+Fixture requests, fixture saves, actual browser decoding and real shop acceptance are separate facts. Public configuration evidence does not establish a merchant write, ERP save, paid model capability or download completion.

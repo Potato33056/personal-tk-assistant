@@ -4,18 +4,47 @@ import {parseOpportunityCategories,readOpportunityListPayload} from './opportuni
 import {performProductAction,parseSellerJson,fetchTitleRequestInPage} from './product-actions.js';
 import {normalizeProductMedia,productMediaRequestUrl} from './product-media.js';
 import {createFlashSaleBatch,fetchFlashSaleProductsInPage,readFlashSalePage,verifyFlashSaleSeller} from './flash-sale-adapter.js';
-import {getPromotionSnapshot,savePromotionSnapshot,invalidatePromotionSnapshot,clearProductSnapshots} from './product-cache.js';
+import {getPromotionSnapshot,savePromotionSnapshot,invalidatePromotionSnapshot,clearProductSnapshots,discardProductCache} from './product-cache.js';
 import {createPromotionExclusionStore} from './promotion-exclusions.js';
+import {readShopHealth,fetchShopHealthRequestInPage} from './shop-health-adapter.js';
+import {searchOpportunityCollection,searchDomesticCollectionProductsRaw,saveOpportunitySubmittedIds,saveOpportunitySubmissionRecord} from './opportunity-actions.js';
+import {submitOpportunityRelation,fetchOpportunityRelationInPage} from './opportunity-write-adapter.js';
+import {listFlashSalesPage,destroyFlashSale} from './flash-sale-end-adapter.js';
+import {readMiaoshouAccount,syncMiaoshouRecords} from './miaoshou-collection.js';
+import {readOriginalVersions} from './version-updates.js';
+import {installProductRankingBridge} from './product-ranking-bridge.js';
+import {installVideoDownloadBridge} from './video-download-bridge.js';
+import {installCreatorBridge} from './creator-bridge.js';
+import {installNativeProductBridge} from './native-product-bridge.js';
+import {installProductImageReplacementBridge} from './product-image-replacement-bridge.js';
+import {installMiaoshouPageToolsBridge} from './miaoshou-page-tools-bridge.js';
+import {createOwnToolAi} from './own-tool-ai.js';
+import {installQualificationToolsBridge} from './qualification-tools-bridge.js';
+import {installMercadoToolsBridge} from './mercado-tools-bridge.js';
+import {installNativeOpportunityToolsBridge} from './native-opportunity-tools-bridge.js';
+import {collectNativeOpportunitySimilar} from './native-opportunity-collection.js';
+import {resolveAffiliateWorkspaceIdentity} from './affiliate-workspace.js';
 import './page-policy.js';
 const epochs=new Map();
 const pendingMetrics=new Map();
 const activeProductWrites=new Set();
 const activeFlashWrites=new Set();
+const activeMiaoshouWrites=new Set();
+const toolPermissionChallenges=new Map();
+let videoToolsBridge,creatorToolsBridge;
 const updatePromotionExclusions=createPromotionExclusionStore(chrome.storage.local);
 let clearedFlashSnapshotsAt=0;
 const flashWriteKey=({region,sellerId})=>`flash-sale-pending:${region}:${sellerId}`;
 const officialEditorKey=id=>`official-editor:${id}`;
+function pendingMatches(value,token){
+  if(typeof token!=='string')return false;
+  let supplied;try{supplied=JSON.parse(token);}catch{return !!value?.operationId&&value.operationId===token;}
+  if(value?.operationId)return supplied?.operationId===value.operationId;
+  const canonical=item=>Array.isArray(item)?item.map(canonical):item&&typeof item==='object'?Object.fromEntries(Object.keys(item).sort().map(key=>[key,canonical(item[key])])):item;
+  return JSON.stringify(canonical(value))===JSON.stringify(canonical(supplied));
+}
 const scopeError=message=>Object.assign(new Error(message),{scopeChanged:true});
+const samePageOrigin=(left,right)=>{try{return new URL(left).origin===new URL(right).origin;}catch{return false;}};
 const metricKey=sender=>`${sender.tab?.id}:${sender.frameId}`;
 function dropMetrics(tabId){for(const [key,entry] of pendingMetrics)if(entry.tabId===tabId)pendingMetrics.delete(key);}
 const epochsReady=chrome.storage.session.get('pageEpochs').then(data=>{for(const [id,epoch] of Object.entries(data.pageEpochs||{}))epochs.set(Number(id),epoch);});
@@ -23,7 +52,7 @@ chrome.runtime.onInstalled.addListener(()=>{
   chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
   chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
 });
-chrome.tabs.onRemoved.addListener(tabId=>{epochs.delete(tabId);dropMetrics(tabId);chrome.storage.session.set({pageEpochs:Object.fromEntries(epochs)});void chrome.storage.session.remove(officialEditorKey(tabId));});
+chrome.tabs.onRemoved.addListener(tabId=>{void videoToolsBridge?.cancelTab?.(tabId);void creatorToolsBridge?.cancelTab?.(tabId);epochs.delete(tabId);dropMetrics(tabId);chrome.storage.session.set({pageEpochs:Object.fromEntries(epochs)});void chrome.storage.session.remove(officialEditorKey(tabId));});
 function publicPageTools(value={}){return Object.fromEntries(Object.entries(TKPagePolicy.defaults).map(([key,fallback])=>[key,typeof value[key]==='boolean'?value[key]:fallback]));}
 chrome.storage.onChanged.addListener((changes,area)=>{
   if(area==='local'&&changes.pageTools)chrome.tabs.query({}).then(tabs=>{for(const tab of tabs)if(tab.id)chrome.tabs.sendMessage(tab.id,{type:'PAGE_TOOLS_CHANGED',flags:publicPageTools(changes.pageTools.newValue)},{frameId:0}).catch(()=>{});});
@@ -48,39 +77,266 @@ async function assertOfficialSeller(url,expected){
     throw new Error('店铺或地区已切换，请从当前商品管理重新打开。');
   }
 }
+async function runMiaoshouSync(options,assertCurrent){
+  const expected=options.expected,key=`miaoshou-sync-pending:${expected.region}:${expected.sellerId}`;
+  if(activeMiaoshouWrites.has(key))throw Object.assign(new Error('当前店铺正在同步妙手，请等待当前操作完成。'),{requestNotSent:true});
+  activeMiaoshouWrites.add(key);
+  try{
+    const pending=(await chrome.storage.local.get(key))[key];
+    if(pending)return {status:'unknown',stop:true,pending,message:'上次妙手同步仍有待核对记录，请先查看妙手采集箱。'};
+    let marker,result;
+    try{result=await syncMiaoshouRecords(options,{assertCurrent,signal:AbortSignal.timeout(120000),markPending:async({urls,runId})=>{
+      await assertCurrent();marker={operationId:crypto.randomUUID(),startedAt:Date.now(),count:urls.length,runId,
+        ...(Array.isArray(options.recordIds)?{recordIds:options.recordIds.filter(id=>typeof id==='string')}:{} )};
+      await chrome.storage.local.set({[key]:marker});
+    }});}catch(error){if(error.requestNotSent&&marker)await chrome.storage.local.remove(key);throw error;}
+    if(result.status==='unknown')return {...result,pending:marker};
+    if(result.status==='synced'){
+      const receipt={...marker,status:'synced',syncedCount:result.syncedCount};
+      try{await chrome.storage.local.set({[key]:receipt});return {...result,pending:receipt};}
+      catch{return {...result,pending:marker,stop:true,message:'妙手已确认同步，但本地回执保存失败，请核对采集箱和本地同步记录。'};}
+    }
+    try{if(marker)await chrome.storage.local.remove(key);return result;}
+    catch{return {...result,pending:marker,stop:true};}
+  }finally{activeMiaoshouWrites.delete(key);}
+}
+async function ackMiaoshouSync(expected,pendingToken,assertCurrent){
+  await assertCurrent();
+  const key=`miaoshou-sync-pending:${expected.region}:${expected.sellerId}`;
+  if(activeMiaoshouWrites.has(key))throw new Error('当前店铺正在同步妙手，请等待当前操作完成。');
+  activeMiaoshouWrites.add(key);
+  try{
+    const pending=(await chrome.storage.local.get(key))[key];
+    if(pending&&!pendingMatches(pending,pendingToken))throw new Error('同步核对记录已更新，请重新读取后核对。');
+    await assertCurrent();await chrome.storage.local.remove(key);
+  }finally{activeMiaoshouWrites.delete(key);}
+}
+async function withProductWriteLock(expected,operation){
+  const key=JSON.stringify(expected?.sellerId);
+  while(activeProductWrites.has(key))await new Promise(resolve=>setTimeout(resolve,25));
+  activeProductWrites.add(key);
+  try{return await operation();}finally{activeProductWrites.delete(key);}
+}
+async function bindAppMerchantScope(sender,epoch,expected){
+  const before=await currentScope(sender);
+  if(sender.id!==chrome.runtime.id||!sender.url?.startsWith(chrome.runtime.getURL('app.html'))||!sender.tab?.id||!before.canReadProducts||before.epoch!==epoch)throw scopeError('请在当前商家后台重新打开面板。');
+  const [top]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id,frameIds:[0]},world:'MAIN',func:()=>location.href});
+  if(top?.result!==before.url)throw scopeError('原商家页面已切换。');
+  const target={tabId:sender.tab.id,...(top.documentId?{documentIds:[top.documentId]}:{frameIds:[0]})};
+  const assertCurrent=async()=>{
+    const current=await currentScope(sender);
+    if(!current.canReadProducts||current.epoch!==epoch||current.url!==before.url)throw scopeError('页面或店铺已切换，本次图片任务已停止。');
+    let result;try{[result]=await chrome.scripting.executeScript({target,world:'MAIN',func:url=>location.href===url,args:[before.url]});}catch{throw scopeError('原商家文档已关闭或刷新。');}
+    if(result?.result!==true)throw scopeError('原商家页面已切换。');
+  };
+  const merchant=await readMerchantIdentity(before.url,parseSellerJson),context={sellerId:merchant.sellerId,region:merchant.region,origin:merchantApiOrigin(merchant)};
+  const verifyCurrent=async()=>{
+    await assertCurrent();const actual=await readMerchantIdentity(before.url,parseSellerJson);
+    if(actual.sellerId!==context.sellerId||actual.region!==context.region||merchantApiOrigin(actual)!==context.origin)throw scopeError('店铺或地区已切换。');
+    await assertCurrent();
+  };
+  const explicit=new URL(before.url).searchParams.get('oec_seller_id');
+  if(!expected||expected.sellerId!==context.sellerId||expected.region!==context.region||expected.origin!==context.origin||explicit&&explicit!==context.sellerId)throw scopeError('图片所属店铺与当前商家会话不符。');
+  await verifyCurrent();return {context,target,assertCurrent,verifyCurrent,scope:{...context,tabId:sender.tab.id,documentId:top.documentId,epoch,contextEpoch:epoch,pageUrl:before.url}};
+}
+async function bindNativeMerchantTool(sender,epoch,toolId,expected){
+  const before=await currentScope(sender);
+  const allowed=current=>current.canReadProducts&&TKPagePolicy.resolve(current.url).tools.some(tool=>tool.id===toolId);
+  // Chrome retains the document's initial sender.url after a same-document SPA navigation.
+  if(!sender.tab?.id||sender.frameId!==0||!samePageOrigin(sender.url,before.url)||before.epoch!==epoch||!allowed(before))throw scopeError('页面或店铺已切换，请在对应商家页面重新打开工具。');
+  const target={tabId:sender.tab.id,...(sender.documentId?{documentIds:[sender.documentId]}:{frameIds:[0]})};
+  const assertCurrent=async()=>{
+    const after=await currentScope(sender);
+    if(after.epoch!==epoch||after.url!==before.url||!allowed(after))throw scopeError('页面或店铺已切换，本次工具任务已停止。');
+    let result;try{[result]=await chrome.scripting.executeScript({target,world:'MAIN',func:pageUrl=>location.href===pageUrl,args:[before.url]});}catch{throw scopeError('原商家文档已关闭或刷新，请重新打开工具。');}
+    if(result?.result!==true)throw scopeError('原商家页面已切换，请重新打开工具。');
+  };
+  const merchant=await readMerchantIdentity(before.url,parseSellerJson),context={sellerId:merchant.sellerId,region:merchant.region,origin:merchantApiOrigin(merchant)};
+  const check=identity=>identity.sellerId===context.sellerId&&identity.region===context.region&&merchantApiOrigin(identity)===context.origin;
+  const explicit=new URL(before.url).searchParams.get('oec_seller_id');
+  if(expected&&(expected.sellerId!==context.sellerId||expected.region!==context.region||expected.origin!==context.origin)||explicit&&explicit!==context.sellerId)throw scopeError('店铺或地区已切换，请重新读取。');
+  await assertCurrent();
+  const verifyCurrent=async()=>{await assertCurrent();if(!check(await readMerchantIdentity(before.url,parseSellerJson)))throw scopeError('店铺或地区已切换，请重新读取。');await assertCurrent();};
+  return {context,target,assertCurrent,verifyCurrent,scope:{tabId:sender.tab.id,documentId:sender.documentId,epoch,pageUrl:before.url,origin:new URL(before.url).origin,apiOrigin:context.origin,sellerId:context.sellerId,region:context.region}};
+}
+async function bindNativePublicTool(sender,epoch,toolId){
+  const before=await currentScope(sender);
+  const allowed=current=>TKPagePolicy.resolve(current.url).tools.some(tool=>tool.id===toolId);
+  if(!sender.tab?.id||sender.frameId!==0||!samePageOrigin(sender.url,before.url)||before.epoch!==epoch||!allowed(before))throw scopeError('页面已切换，请在对应页面重新打开工具。');
+  const target={tabId:sender.tab.id,...(sender.documentId?{documentIds:[sender.documentId]}:{frameIds:[0]})};
+  const assertCurrent=async()=>{
+    const after=await currentScope(sender);
+    if(after.epoch!==epoch||after.url!==before.url||!allowed(after))throw scopeError('页面已切换，下载任务已停止。');
+    let result;try{[result]=await chrome.scripting.executeScript({target,world:'MAIN',func:pageUrl=>location.href===pageUrl,args:[before.url]});}catch{throw scopeError('原页面已关闭或刷新。');}
+    if(result?.result!==true)throw scopeError('原页面已切换。');
+  };
+  await assertCurrent();
+  return {target,assertCurrent,verifyCurrent:assertCurrent,scope:{tabId:sender.tab.id,documentId:sender.documentId,epoch,pageUrl:before.url,origin:new URL(before.url).origin}};
+}
+installProductRankingBridge({bindTool:bindNativeMerchantTool,runMiaoshouSync,ackMiaoshouSync,pendingMatches});
+videoToolsBridge=installVideoDownloadBridge({bindMerchantTool:bindNativeMerchantTool,bindPublicTool:bindNativePublicTool});
+creatorToolsBridge=installCreatorBridge({bindPublicTool:bindNativePublicTool});
+installProductImageReplacementBridge({bindAppScope:bindAppMerchantScope,withProductWriteLock,invalidateProducts:async(_ids,expected)=>{await discardProductCache(expected);await invalidatePromotionSnapshot(expected);}});
+let packagedUiPromise;
+const packagedUi=()=>packagedUiPromise??=(async()=>{const response=await fetch(chrome.runtime.getURL('original-ui.json'));if(!response.ok)throw new Error('原控件配置读取失败。');return response.json();})();
+const toolAi=createOwnToolAi({defaultTitlePrompt:async()=>(await packagedUi()).titleWorkspace.defaultPrompt,readStudioPage:async()=>(await packagedUi()).pages.studio});
+async function callNativeToolAi(operation,input,bound){
+  try{return await toolAi[operation](input,bound);}catch(error){
+    if(error.code==='MISSING_PERMISSION'&&error.requestNotSent&&Array.isArray(error.origins)&&error.origins.length){
+      const permissionToken=crypto.randomUUID();
+      toolPermissionChallenges.set(permissionToken,{...bound.scope,origins:[...error.origins],createdAt:Date.now()});error.permissionToken=permissionToken;
+    }throw error;
+  }
+}
+const qualificationToolsBridge=installQualificationToolsBridge({bindMerchantTool:bindNativeMerchantTool,assertOfficialSeller,withMerchantWrite:withProductWriteLock,
+  resolveTitle:async(input,bound)=>{
+    const titleConfig=(await packagedUi()).titleWorkspace,prompt=input.config.enableCustomPrompt?input.config.customPrompt:titleConfig.defaultPrompt;
+    const result=await toolAi.generateText({prompt:input.originalTitle,system:[prompt,`目标市场：${input.titleRegion||input.expected.region}`,input.config.removeBrand?titleConfig.brandRemovalPrompt||'移除品牌词。':'',
+      '仅输出优化后的商品标题，不要 JSON 或解释。长度为 30～255 个字符，不增加未提供的商品事实。'].filter(Boolean).join('\n'),
+      product:{source:'tiktok-merchant',id:input.productId,...input.expected},workflow:'商家编辑页标题优化'},bound);
+    return {title:result.text.trim(),taskId:result.taskId};
+  }});
+installMiaoshouPageToolsBridge({bindPublicTool:bindNativePublicTool,generateTitle:(input,bound)=>callNativeToolAi('generateTitle',input,bound),generateImage:(input,bound)=>callNativeToolAi('generateImage',input,bound),generateStudio:(input,bound)=>callNativeToolAi('generateStudio',input,bound),
+  getAiDefaults:async()=>{const [ui,local]=await Promise.all([packagedUi(),chrome.storage.local.get('settings')]);return {titlePrompt:ui.titleWorkspace.defaultPrompt,studioPage:ui.pages.studio,imageModel:String(local.settings?.imageModel||'')};}});
+installMercadoToolsBridge({bindPublicTool:bindNativePublicTool,generateText:(input,bound)=>callNativeToolAi('generateText',input,bound),
+  getAiDefaults:async()=>({textModel:String((await chrome.storage.local.get('settings')).settings?.textModel||'')})});
+installNativeOpportunityToolsBridge({bindMerchantTool:bindNativeMerchantTool,withMerchantWrite:withProductWriteLock,
+  openWorkspace:async(sender,bound,intent)=>{await bound.verifyCurrent();const result=await chrome.tabs.sendMessage(sender.tab.id,{type:'TOGGLE_PANEL',...intent},{frameId:0,documentId:sender.documentId});if(!result?.ok)throw Object.assign(new Error(result?.error||'商品机会面板未打开。'),{requestNotSent:true});return {opened:true};},
+  detectBannedWords:async(input,bound)=>{const result=await callNativeToolAi('generateText',{prompt:input.query,system:'检查这些商品标题中的违禁词和品牌词。仅返回 JSON 字符串数组，每项为实际出现的词；没有则返回 []。',workflow:'商品机会违禁词检测'},bound);let words;try{words=JSON.parse(result.text.trim().replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,''));}catch{}if(!Array.isArray(words)||words.some(word=>typeof word!=='string'))throw Object.assign(new Error('本人 AI 未返回违禁词字符串数组，请核对任务实际输出。'),{knownResult:true,taskId:result.taskId});return words;},
+  collectSimilar:(input,bound)=>collectNativeOpportunitySimilar(input,bound,{storage:chrome.storage.local,readAccount:readMiaoshouAccount,searchRaw:searchDomesticCollectionProductsRaw,sync:runMiaoshouSync,acknowledge:ackMiaoshouSync}),
+  acknowledgeCollection:(pending,bound)=>ackMiaoshouSync(bound.context,JSON.stringify(pending),bound.verifyCurrent)});
+installNativeProductBridge({bindTool:bindNativeMerchantTool,getConfigDefaults:async()=>({customPrompt:(await packagedUi()).titleWorkspace.defaultPrompt}),
+  getPending:bound=>qualificationToolsBridge.getPending(bound.context),acknowledge:(_sender,bound,token)=>qualificationToolsBridge.acknowledge(bound.context,token,bound),
+  stopWorkspace:(_sender,bound)=>qualificationToolsBridge.stopGroup(bound),openWorkspace:async(sender,bound,intent)=>{
+  if(intent.action==='title')return qualificationToolsBridge.enqueueOfficialEditor({productIds:intent.targetIds,config:intent.config,titleRegion:intent.titleRegion,waitForResult:true},bound);
+  await bound.verifyCurrent();const intentToken=crypto.randomUUID(),key='native-workspace:'+intentToken;
+  await chrome.storage.session.set({[key]:{...intent,tabId:sender.tab.id,documentId:sender.documentId,epoch:bound.scope.epoch,pageUrl:bound.scope.pageUrl,createdAt:Date.now()}});
+  try{await bound.verifyCurrent();const result=await chrome.tabs.sendMessage(sender.tab.id,{type:'TOGGLE_PANEL',view:'products',intentToken},{frameId:0,documentId:sender.documentId});
+    if(!result?.ok)throw new Error(result?.error||'商品工作台未打开，请重试。');return {opened:true};
+  }catch(error){await chrome.storage.session.remove(key);throw error;}
+}});
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
+  if(message?.type==='AFFILIATE_WORKSPACE_IDENTITY'){
+    (async()=>{const bound=await bindNativePublicTool(sender,message.contextEpoch,'affiliate');await bound.assertCurrent();
+      const [result]=await chrome.scripting.executeScript({target:bound.target,world:'MAIN',func:resolveAffiliateWorkspaceIdentity,args:[bound.scope.pageUrl,null,true]});
+      await bound.assertCurrent();return result?.result??null;})().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:!!error.scopeChanged}));return true;
+  }
+  if(message?.type==='REQUEST_NATIVE_TOOL_PERMISSION'){
+    const challenge=toolPermissionChallenges.get(message.permissionToken);
+    if(!challenge||challenge.tabId!==sender.tab?.id||challenge.documentId!==sender.documentId||sender.frameId!==0||challenge.pageUrl!==sender.tab.url||!samePageOrigin(sender.url,challenge.pageUrl)||challenge.epoch!==message.contextEpoch||(epochs.get(sender.tab.id)||0)!==challenge.epoch||Date.now()-challenge.createdAt>300000){respond({ok:false,error:'授权请求已失效，请重新执行尚未发送的操作。'});return;}
+    // This call begins directly in the fresh permission button's message event; no paid or merchant request is retried here.
+    chrome.permissions.request({origins:challenge.origins}).then(granted=>{if(granted)toolPermissionChallenges.delete(message.permissionToken);respond({ok:true,data:{granted}});},error=>respond({ok:false,error:error.message}));return true;
+  }
   if(message?.type==='GET_PAGE_TOOLS'&&sender.tab?.id&&sender.frameId===0&&/^https:/.test(sender.url||'')){
-    chrome.storage.local.get('pageTools').then(value=>respond({ok:true,flags:publicPageTools(value.pageTools)}));return true;
+    Promise.all([chrome.storage.local.get('pageTools'),epochsReady]).then(([value])=>respond({ok:true,flags:publicPageTools(value.pageTools),epoch:epochs.get(sender.tab.id)||0}));return true;
   }
   if(message?.type==='PAGE_CONTEXT_CHANGED'&&sender.tab?.id&&sender.frameId===0&&/^https:/.test(sender.url||'')){
-    epochsReady.then(()=>{const epoch=(epochs.get(sender.tab.id)||0)+1;epochs.set(sender.tab.id,epoch);dropMetrics(sender.tab.id);chrome.storage.session.set({pageEpochs:Object.fromEntries(epochs)});chrome.tabs.sendMessage(sender.tab.id,{type:'PAGE_CONTEXT_INVALIDATED',epoch}).catch(()=>{});respond({ok:true});});return true;
+    epochsReady.then(()=>{const previous=epochs.get(sender.tab.id)||0;void videoToolsBridge?.cancelTab?.(sender.tab.id,previous);void creatorToolsBridge?.cancelTab?.(sender.tab.id,previous);const epoch=previous+1;epochs.set(sender.tab.id,epoch);dropMetrics(sender.tab.id);chrome.storage.session.set({pageEpochs:Object.fromEntries(epochs)});chrome.tabs.sendMessage(sender.tab.id,{type:'PAGE_CONTEXT_INVALIDATED',epoch}).catch(()=>{});respond({ok:true,epoch});});return true;
   }
   if(message?.type==='PANEL_OPEN_VIEW'&&sender.tab?.id&&sender.frameId===0&&
     TKPagePolicy.resolve(sender.url||'').canOpenMain&&message.view==='opportunities'&&typeof message.panelId==='string'){
-    chrome.runtime.sendMessage({type:'PANEL_OPEN_VIEW',panelId:message.panelId,view:message.view})
+    chrome.runtime.sendMessage({type:'PANEL_OPEN_VIEW',panelId:message.panelId,view:message.view,highlightCollect:message.highlightCollect===true})
       .then(()=>respond({ok:true}),()=>respond({ok:false}));
     return true;
   }
-  if(message?.type==='CLAIM_OFFICIAL_EDITOR'&&sender.tab?.id&&sender.frameId===0&&/^https:/.test(sender.url||'')){
+  if(message?.type==='PANEL_NATIVE_INTENT'&&sender.tab?.id&&sender.frameId===0&&TKPagePolicy.resolve(sender.url||'').canOpenMain&&typeof message.panelId==='string'&&typeof message.intentToken==='string'){
+    chrome.runtime.sendMessage({type:'PANEL_NATIVE_INTENT',panelId:message.panelId,intentToken:message.intentToken}).then(()=>respond({ok:true}),()=>respond({ok:false}));return true;
+  }
+  if(['FLASH_END_LIST','FLASH_END_ONE','FLASH_END_PENDING','FLASH_END_ACK','FLASH_END_SAVE_KEYWORD'].includes(message?.type)){
     (async()=>{
-      const key=officialEditorKey(sender.tab.id);
-      const intent=(await chrome.storage.session.get(key))[key];
-      if(!intent||sender.url!==sender.tab.url)return null;
-      const actual=new URL(sender.url),target=new URL(intent.url);
-      const editId=url=>url.pathname.match(/^\/product\/(?:local\/)?edit\/(\d+)$/)?.[1];
-      if(actual.origin!==target.origin||!editId(actual)||editId(actual)!==editId(target))return null;
-      await chrome.storage.session.remove(key);
-      if(Date.now()-intent.startedAt>120000)throw new Error('官方建议入口已过期，请从商品管理重新打开。');
-      await assertOfficialSeller(actual.href,intent.expected);
-      return {url:actual.href};
-    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));
-    return true;
+      const bound=await bindNativeMerchantTool(sender,message.contextEpoch,'flashsales',message.options?.expected);
+      const before={url:bound.scope.pageUrl,epoch:bound.scope.epoch},assertPage=bound.assertCurrent,context=bound.context;
+      const expected=message.options?.expected,explicit=new URL(before.url).searchParams.get('oec_seller_id');
+      if(explicit&&explicit!==context.sellerId||expected&&(expected.sellerId!==context.sellerId||expected.region!==context.region||expected.origin!==context.origin))throw scopeError('店铺或地区已切换。');
+      await assertPage();
+      const key=flashWriteKey(context),keywordKey='jg_flash_sale_end_title_keyword';
+      if(message.type==='FLASH_END_SAVE_KEYWORD'){
+        if(typeof message.keyword!=='string'||message.keyword.length>30)throw new Error('标题关键词无效。');
+        await chrome.storage.local.set({[keywordKey]:message.keyword});return null;
+      }
+      if(message.type==='FLASH_END_PENDING'){
+        const values=await chrome.storage.local.get([key,keywordKey]);await assertPage();
+        return {context,pending:values[key]??null,keyword:values[keywordKey]};
+      }
+      if(message.type==='FLASH_END_ACK'){
+        if(activeFlashWrites.has(key))throw new Error('请等待当前活动操作完成。');
+        activeFlashWrites.add(key);
+        try{
+          const pending=(await chrome.storage.local.get(key))[key];await assertPage();
+          if(pending&&!pendingMatches(pending,message.options?.pendingToken))throw new Error('活动核对记录已更新，请重新读取后核对。');
+          await chrome.storage.local.remove(key);return null;
+        }finally{activeFlashWrites.delete(key);}
+      }
+      let pageContext;
+      try{const [execution]=await chrome.scripting.executeScript({target:bound.target,world:'MAIN',func:readSellerPageQuery,args:[before.url]});pageContext=execution?.result;}catch{}
+      const requestInPage=async(...args)=>{
+        const [execution]=await chrome.scripting.executeScript({target:bound.target,world:'MAIN',func:fetchTitleRequestInPage,args});return execution?.result;
+      };
+      if(message.type==='FLASH_END_LIST'){
+        const pending=(await chrome.storage.local.get(key))[key];
+        if(pending)return {context,promotions:[],total:0,pending};
+        return listFlashSalesPage({...message.options,expected:context},before.url,pageContext,assertPage,requestInPage);
+      }
+      if(activeFlashWrites.has(key))throw Object.assign(new Error('当前店铺有活动操作正在进行。'),{outcomeUnknown:false});
+      activeFlashWrites.add(key);
+      try{
+        const pending=(await chrome.storage.local.get(key))[key];
+        if(pending)return {status:'unknown',message:'有一笔活动操作结果待确认，请先核对活动记录。',pending,stop:true};
+        const marker={operationId:crypto.randomUUID(),kind:'end',id:message.options?.promotionId,name:message.options?.name||'',startedAt:Date.now()};
+        let intentSaved=false,preflightError;
+        const endRequest=async(...args)=>{
+          try{await chrome.storage.local.set({[key]:marker});intentSaved=true;await assertPage();}
+          catch(error){preflightError=error;throw error;}
+          await invalidatePromotionSnapshot(context).catch(()=>{});
+          return requestInPage(...args);
+        };
+        const result=await destroyFlashSale({...message.options,expected:context},before.url,pageContext,assertPage,endRequest);
+        if(preflightError){if(intentSaved)await chrome.storage.local.remove(key);throw Object.assign(preflightError,{outcomeUnknown:false});}
+        if(result.status==='unknown')return {...result,pending:marker};
+        try{if(intentSaved)await chrome.storage.local.remove(key);return result;}
+        catch{return {...result,pending:marker,stop:true};}
+      }finally{activeFlashWrites.delete(key);}
+    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true,outcomeUnknown:error.outcomeUnknown===true}));return true;
   }
   const ownPage=sender.url?.startsWith(chrome.runtime.getURL('app.html'));
   if(!ownPage)return;
+  if(message?.type==='READ_VERSION_LIST'){
+    readOriginalVersions().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));return true;
+  }
+  if(['READ_MIAOSHOU_ACCOUNT','SYNC_MIAOSHOU_RECORDS','ACK_MIAOSHOU_SYNC'].includes(message?.type)){
+    (async()=>{
+      const before=await currentScope(sender),expected=message.options?.expected??message.expected;
+      const assertCurrent=async()=>{
+        const current=await currentScope(sender);
+        if(!current.canReadProducts||current.epoch!==message.contextEpoch||current.url!==before.url)throw scopeError('页面或店铺已切换，请重新打开采集管理。');
+        const merchant=await readMerchantIdentity(before.url,parseSellerJson);
+        if(merchant.sellerId!==expected?.sellerId||merchant.region!==expected.region||merchantApiOrigin(merchant)!==expected.origin)throw scopeError('店铺或地区已切换，本次同步已停止。');
+        const after=await currentScope(sender);
+        if(after.epoch!==current.epoch||after.url!==current.url)throw scopeError('商家页面已切换。');
+      };
+      await assertCurrent();
+      const key=`miaoshou-sync-pending:${expected.region}:${expected.sellerId}`;
+      if(message.type==='READ_MIAOSHOU_ACCOUNT'){
+        const account=await readMiaoshouAccount({assertCurrent,signal:AbortSignal.timeout(120000)});
+        const values=await chrome.storage.local.get(key);await assertCurrent();return {...account,pending:values[key]??null};
+      }
+      if(message.type==='SYNC_MIAOSHOU_RECORDS')return runMiaoshouSync(message.options||{},assertCurrent);
+      return ackMiaoshouSync(expected,message.pendingToken,assertCurrent);
+    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true,code:error.code,requestNotSent:error.requestNotSent===true}));return true;
+  }
   if((message?.type==='PANEL_STATE'||message?.type==='PANEL_CLOSE')&&sender.tab?.id){
     chrome.tabs.sendMessage(sender.tab.id,{type:message.type,panelId:message.panelId,busy:message.busy===true,sellerId:message.sellerId||'',apiOrigin:message.apiOrigin||'',region:message.region||''},{frameId:0}).then(()=>respond({ok:true}),()=>respond({ok:false}));return true;
+  }
+  if(message?.type==='CLAIM_NATIVE_WORKSPACE'){
+    (async()=>{
+      if(typeof message.intentToken!=='string'||!/^[-a-f0-9]{36}$/.test(message.intentToken))throw new Error('商品工作台入口无效。');
+      const key='native-workspace:'+message.intentToken,intent=(await chrome.storage.session.get(key))[key];
+      if(!intent||intent.tabId!==sender.tab?.id||Date.now()-intent.createdAt>120000)throw new Error('商品工作台入口已失效，请重新打开。');
+      const bound=await bindAppMerchantScope(sender,message.contextEpoch,intent.expected);
+      if(bound.scope.epoch!==intent.epoch||bound.scope.pageUrl!==intent.pageUrl||intent.documentId&&bound.scope.documentId!==intent.documentId)throw scopeError('原商品页面已切换，请重新打开。');
+      await chrome.storage.session.remove(key);return intent;
+    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:!!error.scopeChanged}));return true;
   }
   if(message?.type==='CONTEXT'){
     currentScope(sender).then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));return true;
@@ -93,6 +349,94 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       const after=await currentScope(sender);
       return after.epoch===before.epoch&&after.url===before.url?merchant.region:'';
     })().then(region=>respond({ok:true,region}),()=>respond({ok:false}));
+    return true;
+  }
+  if(message?.type==='SUBMIT_OPPORTUNITY_RELATION'){
+    (async()=>{
+      const before=await currentScope(sender);
+      if(!before.canReadOpportunities||before.epoch!==message.contextEpoch)throw scopeError('页面或店铺已切换，请重新打开商品机会。');
+      const expected=message.options?.expected,lock=JSON.stringify(expected?.sellerId),key=`opportunity-pending:${expected?.region}:${expected?.sellerId}`;
+      if(activeProductWrites.has(lock))throw new Error('当前店铺有商品操作正在处理。');
+      activeProductWrites.add(lock);
+      try{
+        if((await chrome.storage.local.get(key))[key])throw new Error('上次提报结果待确认，请在商家后台核对。');
+        const assertCurrent=async()=>{
+          const current=await currentScope(sender);
+          if(current.epoch!==before.epoch||current.url!==before.url)throw scopeError('商家页面已切换。');
+        };
+        let pageContext;
+        try{const [execution]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:readSellerPageQuery,args:[before.url]});pageContext=execution?.result;}catch{}
+        const requestInPage=async(...args)=>{
+          const [execution]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:fetchOpportunityRelationInPage,args});return execution?.result;
+        };
+        const result=await submitOpportunityRelation(message.options,before.url,pageContext,assertCurrent,requestInPage,
+          ()=>chrome.storage.local.set({[key]:{operationId:crypto.randomUUID(),startedAt:Date.now(),clueId:message.options.clueId}}));
+        if(result.status==='submitted'){
+          try{await saveOpportunitySubmittedIds(expected,message.options.clueId,message.options.productItems.map(product=>product.product_id),chrome.storage.local);}
+          catch{return {status:'unknown',stop:true,message:'平台已确认提交，但去重记录保存失败，请在商家后台核对后继续。'};}
+        }
+        if(result.status!=='unknown')await chrome.storage.local.remove(key);
+        return result;
+      }finally{activeProductWrites.delete(lock);}
+    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true}));
+    return true;
+  }
+  if(message?.type==='ACK_OPPORTUNITY_RESULT'||message?.type==='SAVE_OPPORTUNITY_SUBMISSION_RECORD'){
+    (async()=>{
+      const before=await currentScope(sender),expected=message.expected;
+      if(!before.canReadOpportunities||before.epoch!==message.contextEpoch)throw scopeError('页面或店铺已切换，请重新打开商品机会。');
+      const merchant=await readMerchantIdentity(before.url,parseSellerJson);
+      if(merchant.sellerId!==expected?.sellerId||merchant.region!==expected.region||merchantApiOrigin(merchant)!==expected.origin)throw scopeError('店铺或地区已切换。');
+      const after=await currentScope(sender);
+      if(after.url!==before.url||after.epoch!==before.epoch)throw scopeError('商家页面已切换。');
+      if(message.type==='ACK_OPPORTUNITY_RESULT'){
+        const lock=JSON.stringify(expected.sellerId),key=`opportunity-pending:${expected.region}:${expected.sellerId}`;
+        if(activeProductWrites.has(lock))throw new Error('请等待当前商品操作完成。');
+        activeProductWrites.add(lock);
+        try{
+          const pending=(await chrome.storage.local.get(key))[key];
+          if(pending&&!pendingMatches(pending,message.pendingToken))throw new Error('提报核对记录已更新，请重新读取后核对。');
+          await chrome.storage.local.remove(key);
+        }finally{activeProductWrites.delete(lock);}
+      }else await saveOpportunitySubmissionRecord(expected,message.record,chrome.storage.local);
+    })().then(()=>respond({ok:true}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true}));return true;
+  }
+  if(message?.type==='READ_SHOP_HEALTH'||message?.type==='SEARCH_OPPORTUNITY_COLLECTION'){
+    (async()=>{
+      const before=await currentScope(sender);
+      if(!before.canReadProducts||before.epoch!==message.contextEpoch)throw scopeError('页面或店铺已切换，请从当前商家后台重新打开。');
+      const assertPage=async()=>{
+        const current=await currentScope(sender);
+        if(current.epoch!==before.epoch||current.url!==before.url)throw scopeError('页面或店铺已切换，本次读取结果已丢弃。');
+      };
+      let pageContext;
+      try{
+        const [execution]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:readSellerPageQuery,args:[before.url]});
+        pageContext=execution?.result;
+      }catch{/* Optional merchant query fields. */}
+      await assertPage();
+      if(message.type==='READ_SHOP_HEALTH'){
+        const readInPage=async(...args)=>{
+          const [execution]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:fetchShopHealthRequestInPage,args});
+          return execution?.result;
+        };
+        return readShopHealth(message.options||{},before.url,pageContext,assertPage,readInPage);
+      }
+      const expected=message.expected;
+      const verify=async()=>{
+        await assertPage();
+        const merchant=await readMerchantIdentity(before.url,parseSellerJson);
+        if(merchant.sellerId!==expected?.sellerId||merchant.region!==expected.region||merchantApiOrigin(merchant)!==expected.origin)throw scopeError('店铺或地区已切换，本次采集结果已丢弃。');
+        await assertPage();
+      };
+      await verify();
+      const options=message.options||{};
+      let imageUrl;try{imageUrl=new URL(options.imageUrl);}catch{throw new Error('商机图片地址无效。');}
+      if(imageUrl.protocol!=='https:'||imageUrl.username||imageUrl.password||!Number.isFinite(options.maxResults)||options.maxResults<1||options.maxResults>50)throw new Error('商机图片或采集数量无效。');
+      const data=await searchOpportunityCollection(options,{signal:AbortSignal.timeout(120000),
+        fetchImpl:(url,init={})=>fetch(url,{...init,credentials:'omit'})});
+      await verify();return data;
+    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true}));
     return true;
   }
   if(message?.type==='SAVE_FLASH_SNAPSHOT'){
@@ -162,12 +506,14 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       try{
         if(message.type==='ACK_FLASH_SALE_RESULT'){
           await verifyFlashSaleSeller(message.expected,before.url,assertPage);
+          const pending=(await chrome.storage.local.get(key))[key];await assertPage();
+          if(pending&&!pendingMatches(pending,message.pendingToken))throw new Error('活动核对记录已更新，请重新读取后核对。');
           await chrome.storage.local.remove(key);
           return null;
         }
         const pending=(await chrome.storage.local.get(key))[key];
-        if(pending)return {status:'unknown',message:'有一笔创建结果待确认，请先核对活动记录。',pending,stop:true};
-        const marker={name:message.name,start:message.start,end:message.end};
+        if(pending)return {status:'unknown',message:'有一笔活动操作结果待确认，请先核对活动记录。',pending,stop:true};
+        const marker={operationId:crypto.randomUUID(),name:message.name,start:message.start,end:message.end};
         let result,writeStarted=false;
         try{
           result=await createFlashSaleBatch(message,before.url,pageContext,assertPage,async()=>{
@@ -189,26 +535,24 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   }
   if(message?.type==='OPEN_OFFICIAL_EDITOR'){
     (async()=>{
-      const before=await currentScope(sender);
-      const {productId,expected,contextEpoch}=message;
-      if(!before.canReadProducts||before.epoch!==contextEpoch)throw new Error('请在当前店铺的商品管理中打开。');
-      if(typeof productId!=='string'||!/^\d+$/.test(productId))throw new Error('商品 ID 无效。');
-      await assertOfficialSeller(before.url,expected);
-      const after=await currentScope(sender);
-      if(after.epoch!==before.epoch||after.url!==before.url)throw new Error('页面或店铺已切换，请重新打开商品管理。');
-      const url=new URL(`/product/edit/${productId}`,before.url).href;
-      const tab=await chrome.tabs.create({active:false,openerTabId:sender.tab.id});
-      const key=officialEditorKey(tab.id);
-      try{
-        await chrome.storage.session.set({[key]:{url,expected,startedAt:Date.now()}});
-        await chrome.tabs.update(tab.id,{url,active:true});
-      }catch(error){
-        await chrome.storage.session.remove(key).catch(()=>{});
-        await chrome.tabs.remove(tab.id).catch(()=>{});
-        throw error;
-      }
-    })().then(()=>respond({ok:true}),error=>respond({ok:false,error:error.message}));
+      const {expected,contextEpoch}=message,bound=await bindAppMerchantScope(sender,contextEpoch,expected);
+      const productIds=Array.isArray(message.productIds)?message.productIds:[message.productId];
+      return qualificationToolsBridge.enqueueOfficialEditor({productIds,config:{isAiTitle:false,nativeAi:true,closeSizeTable:true,enableCustomPrompt:false},persistConfig:true,waitForResult:message.waitForResult===true},bound);
+    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:!!error.scopeChanged}));
     return true;
+  }
+  if(message?.type==='ACK_NATIVE_EDITOR'){
+    (async()=>{const bound=await bindAppMerchantScope(sender,message.contextEpoch,message.expected);await qualificationToolsBridge.acknowledge(message.expected,message.pendingToken,bound,message.correlation);})()
+      .then(()=>respond({ok:true}),error=>respond({ok:false,error:error.message,scopeChanged:!!error.scopeChanged}));return true;
+  }
+  if(message?.type==='APPLY_TITLE_PREVIEW'){
+    (async()=>{const {productId,title,promptConfig={},expected,requestId}=message.options??{},bound=await bindAppMerchantScope(sender,message.contextEpoch,expected);
+      if(typeof productId!=='string'||!/^\d+$/.test(productId)||typeof title!=='string'||title.length<30||title.length>255)throw Object.assign(new Error('预览标题或商品ID无效，请重新生成预览。'),{requestNotSent:true});
+      const result=await qualificationToolsBridge.enqueueOfficialEditor({productIds:[productId],previewTitles:{[productId]:title},config:{isAiTitle:true,nativeAi:false,closeSizeTable:true,
+        enableCustomPrompt:promptConfig.enableCustomPrompt===true,...(typeof promptConfig.customPrompt==='string'?{customPrompt:promptConfig.customPrompt}:{}),...(typeof promptConfig.removeBrand==='boolean'?{removeBrand:promptConfig.removeBrand}:{})},callerRequestId:requestId,persistConfig:true},bound);
+      if(result.succeededIds.length||result.pending)await discardProductCache(expected).catch(()=>{});
+      return {status:result.pending?'unknown':result.succeededIds.includes(productId)?'applied':result.stop?'stopped':'failed',succeeded:result.succeededIds,failed:result.failCount?[{id:productId,reason:'原生编辑页修改失败。'}]:[],unknown:result.pending?[productId]:[],pending:result.pending??null,stop:result.stop};
+    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:!!error.scopeChanged,requestNotSent:!!error.requestNotSent,outcomeUnknown:!!error.outcomeUnknown}));return true;
   }
   if(message?.type==='WRITE_PRODUCTS'){
     (async()=>{
@@ -239,7 +583,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));
     return true;
   }
-  if(message?.type==='READ_OPPORTUNITIES'||message?.type==='READ_OPPORTUNITY_PRODUCT_CANDIDATES'){
+  if(['READ_OPPORTUNITIES','READ_OPPORTUNITY_PRODUCT_CANDIDATES','READ_OPPORTUNITY_SUBMISSION_PRODUCTS'].includes(message?.type)){
     (async()=>{
       const before=await currentScope(sender);
       if(!before.canReadOpportunities)throw new Error('请在已登录的 TikTok Shop 商家后台打开商品机会。');
@@ -255,10 +599,10 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         pageContext=result?.result;
       }catch{/* Store identity can be resolved without optional page parameters. */}
       await assertCurrent();
-      if(message.type==='READ_OPPORTUNITY_PRODUCT_CANDIDATES'){
+      if(message.type==='READ_OPPORTUNITY_PRODUCT_CANDIDATES'||message.type==='READ_OPPORTUNITY_SUBMISSION_PRODUCTS'){
         const {productFetchSize}=await chrome.storage.local.get('productFetchSize');
         await assertCurrent();
-        return readOpportunityProductCandidates({opportunities,context,productFetchSize},before.url,pageContext,assertCurrent);
+        return readOpportunityProductCandidates({opportunities,context,productFetchSize,submissionInventory:message.type==='READ_OPPORTUNITY_SUBMISSION_PRODUCTS'},before.url,pageContext,assertCurrent);
       }
       const response=await readOpportunities({page,pageSize,keyword,categoryInfos,opportunityType,expectedSellerId,expectedRegion,expectedOrigin,categories},before.url,pageContext);
       await assertCurrent();
@@ -268,7 +612,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         throw new Error(response.error);
       }
       const {payload,...data}=response.data;
-      if(categories===true)return {categories:parseOpportunityCategories(payload)};
+      if(categories===true)return {categories:parseOpportunityCategories(payload),nativeCategories:payload.categories.map(({id,parent_id,level,name})=>({id,parent_id,level,name}))};
       try{
         const {receivedCount,...list}=readOpportunityListPayload(payload,{deduplicate:exportPage!==true});
         return {...data,...list,receivedCount,hasMore:list.total===null?receivedCount>=data.pageSize:data.page*data.pageSize<list.total};

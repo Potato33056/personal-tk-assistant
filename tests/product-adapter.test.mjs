@@ -188,5 +188,5 @@ test('observer preserves XHR open/header/send results without retaining auth, UR
 test('observer cache keeps one record per read endpoint and no extra product metadata',()=>{
   const {sandbox}=setup();sandbox.fetch=()=>Promise.resolve();vm.runInContext(observerSource,sandbox);
   for(let i=1;i<=30;i++)sandbox.fetch(requestUrl(String(i)),{headers:{'agw-js-conv':'str','x-tt-oec-region':'US'}});
-  const cache=plain(sandbox[marker]);assert.equal(cache.list.sellerId,'30');assert.deepEqual(Object.keys(cache).sort(),['installed','list','metrics','opportunities']);assert.deepEqual(Object.keys(cache.list).sort(),['at','headers','origin','sellerId']);assert.equal(cache.metrics,null);assert.equal(cache.opportunities,null);
+  const cache=plain(sandbox[marker]);assert.equal(cache.list.sellerId,'30');assert.deepEqual(Object.keys(cache).sort(),['fastMossVideos','installed','list','metrics','opportunities','rankings','videos']);assert.deepEqual(Object.keys(cache.list).sort(),['at','headers','origin','sellerId']);for(const key of ['metrics','opportunities','rankings','videos','fastMossVideos'])assert.equal(cache[key],null);
 });

@@ -270,7 +270,7 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
       const promotions=Array.isArray(product.effective_promotions)?product.effective_promotions:[];
       const displayPromotion=promotions.length?'关联促销: '+String(promotions[0].promotion_name||'')+' '+(promotions.length>1?'...+'+(promotions.length-1):''):'';
       return {id:id(product.product_id),title:product.product_name,image:product.image?.thumb_url_list?.[0]||product.image?.url_list?.[0]||'',price:price||'',minPrice:range.min_sale_price||'0',maxPrice:range.max_sale_price||'0',promotionPrice:promotionPrice||'',discount_ratio:discountRatio,display_promotion:displayPromotion,stock:product.total_available_stock||0,categoryId:id(category?.id),categoryName:String(category?.name||''),create_time:product.edit_time?.create_time||0,update_time:product.edit_time?.update_time||0,product_status:product.product_status||0,gmvInfos:{stats:{}},
-        ...(options.opportunityCandidates?{secondCategoryId:id(product.categories?.[1]?.id)}:{})};
+        ...(options.opportunityCandidates?{leafLevel:category?.level,secondCategoryId:id(product.categories?.[1]?.id),secondCategoryName:String(product.categories?.[1]?.name||'')}:{})};
     });
     let metricsLoaded=false;
     const productIds=products.map(product=>product.id);

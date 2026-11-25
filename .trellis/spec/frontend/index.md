@@ -22,6 +22,7 @@ This directory contains guidelines for frontend development. Fill in each file w
 | [Type Safety](./type-safety.md) | Type patterns, validation | To fill |
 | [Flash Sale Recovery](./flash-sale-recovery.md) | Source-backed retries, pending results and simulation boundary | Active |
 | [Business Preconditions](./business-restrictions.md) | Original evidence for gates, optional fields and partial reads | Active |
+| [Native Workspace Bridges](./native-workspace-bridges.md) | Typed document/account scope, real task references and durable outcomes | Active |
 
 ---
 

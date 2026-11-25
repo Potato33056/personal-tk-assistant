@@ -63,6 +63,12 @@ try {
       const lastLead=async()=>(await leads()).at(-1);
       const installOpportunityFixture=()=>worker.evaluate(({opportunityPath,opportunityCategoryPath})=>{
         self.opportunityCalls=[];
+        self.nativeOpportunitySenders=[];
+        if(!self.nativeOpportunityAuditInstalled){self.nativeOpportunityAuditInstalled=true;chrome.runtime.onMessage.addListener((message,sender)=>{
+          if(message?.type!=='NATIVE_OPPORTUNITY_REQUEST')return;
+          const entry={action:message.options?.action,url:sender.url,tabUrl:sender.tab?.url,frameId:sender.frameId,epoch:message.contextEpoch};self.nativeOpportunitySenders.push(entry);
+          void chrome.tabs.get(sender.tab.id).then(tab=>entry.actualTabUrl=tab.url);void chrome.storage.session.get('pageEpochs').then(value=>entry.storedEpoch=value.pageEpochs?.[sender.tab.id]);
+        });}
         self.fetch=async(value,options)=>{
           const url=new URL(value);
           if(url.hostname!=='seller-us.tiktok.com')return new Response(null,{status:403});
@@ -93,8 +99,9 @@ try {
       await context.route('https://seller-us.tiktok.com/**',async route=>{
         const url=new URL(route.request().url());intercepted.push({path:url.pathname,method:route.request().method()});
         if([`/product/edit/${fixtureId}`,`/product/local/edit/${fixtureId}`].includes(url.pathname))return route.fulfill({contentType:'text/html; charset=utf-8',body:`
-          <form onsubmit="document.querySelector('#saved').textContent='已提交';return false">
-            <div id="product-title"><label>标题</label><input id="current-title" value="原标题">
+          <form onsubmit="document.querySelector('#saved').textContent='已提交';localStorage.setItem('native-editor-fixture-save',JSON.stringify({title:document.querySelector('#current-title').value,brand:document.querySelector('#product-brand button').textContent,submitted:true}));this.querySelector('button[type=submit]').remove();return false">
+            <div contenteditable="true">原商品描述</div>
+            <div id="product-title"><label>标题</label><input id="current-title" data-id="product.publish.product_name" value="原标题">
               <button type="button" class="core-btn-secondary core-btn-size-small" onclick="if(this.textContent==='AI 建议'){this.textContent='应用'}else{document.querySelector('#current-title').value='官方建议标题';this.remove()}">AI 建议</button></div>
             <div id="product-brand"><label>品牌</label><button type="button" class="core-btn-secondary core-btn-size-small" onclick="this.textContent='已误触'">AI 建议</button></div>
             <div id="unrelated"><label>其他设置</label><button type="button" class="core-btn-secondary core-btn-size-small" onclick="this.textContent='已误触'">应用</button></div>
@@ -230,11 +237,11 @@ try {
       const downloadPromise=seller.waitForEvent('download',{timeout:10000});await frame.getByRole('button',{name:'数据导出',exact:true}).click();const download=await downloadPromise;
       const exported=path.join(reports,'extension-fixture-export.csv');await download.saveAs(exported);const csv=await fs.readFile(exported,'utf8');
       report.tests.selectedCsv={file:path.basename(exported),headerCount:csv.split(/\r?\n/)[0].split(',').length,exactId:csv.includes(fixtureId),zeroPercent:csv.includes('0.00%')};
-      await frame.locator('[data-action="optimize"][data-id="'+fixtureId+'"]').click();await frame.locator('[name="mode"][value="ai"]').check();await frame.getByRole('button',{name:'确认并继续',exact:true}).click();await frame.getByRole('heading',{name:'AI 标题优化工作台',exact:true}).waitFor();
-      report.tests.titleWorkbenchOpened=true;report.tests.sellerPageErrors=sellerErrors;report.mockRequests=intercepted;
+      await frame.locator('[data-action="optimize"][data-id="'+fixtureId+'"]').click();await frame.locator('[name="mode"][value="ai"]').check();await frame.getByRole('button',{name:'确认并继续',exact:true}).click();await frame.locator('#toast').filter({hasText:'填写 API Key'}).waitFor();
+      report.tests.titleOwnAiRequiresConfiguredProvider=true;report.tests.sellerPageErrors=sellerErrors;report.mockRequests=intercepted;
       await rootCdp.send('Extensions.triggerAction',{id:extensionId,targetId:tabTarget.targetId});await seller.waitForFunction(()=>document.getElementById('tk-personal-page-root')?.shadowRoot.querySelector('.overlay')?.hidden===true);
       await rootCdp.send('Extensions.triggerAction',{id:extensionId,targetId:tabTarget.targetId});await seller.waitForFunction(()=>document.getElementById('tk-personal-page-root')?.shadowRoot.querySelector('.overlay')?.hidden===false);report.tests.toolbarToggle=true;
-      await frame.getByRole('button',{name:'返回商品管理',exact:true}).click();
+      await frame.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
       await frame.locator('.product-table-wrap').waitFor();
       const geometry=await frame.evaluate(()=>{
         const main=document.querySelector('.main'),side=document.querySelector('.sidebar'),head=document.querySelector('.chrome'),table=document.querySelector('.table-wrap');
@@ -259,7 +266,9 @@ try {
       await opportunityToolbar.waitFor();
       assert.equal(await seller.locator('#tk-personal-page-root [data-page-tool="products"]').count(),0);
       report.tests.spaRouteCleanup=true;
-      assert.ok(await opportunityToolbar.getByRole('button',{name:'采集页面商品同款'}).isDisabled());
+      const nativeCollectMenu=opportunityToolbar.locator('[data-native-op-action="open-collect"]');
+      try{await nativeCollectMenu.waitFor();}catch(error){report.tests.nativeOpportunityMount={text:await opportunityToolbar.textContent(),pageErrors:sellerErrors,messages:await worker.evaluate(()=>self.nativeOpportunitySenders)};throw error;}
+      assert.equal(await nativeCollectMenu.isEnabled(),true);
       const openOpportunities=async button=>{
         const navigation=seller.waitForEvent('framenavigated',{predicate:frame=>frame.url().includes('view=opportunities')});
         await button.click();
@@ -268,13 +277,16 @@ try {
         return frame;
       };
       await seller.evaluate(()=>fetch('/api/seller-test/overview?oec_seller_id=1234567890123456789&aid=6556&locale=en-US&fp=verify_fixture&msToken=do-not-copy'));
-      const opportunityFrame=await openOpportunities(opportunityToolbar.getByRole('button',{name:'查看商品机会'}));
+      const opportunityFrame=await openOpportunities(nativeCollectMenu);
+      await opportunityFrame.locator('.opportunity-collect-menu[open]').waitFor();
+      assert.equal((await worker.evaluate(()=>self.nativeOpportunitySenders)).some(message=>['collect','brand'].includes(message.action)),false);
+      report.tests.nativeOpportunityCollectionNavigationOnly=true;
       await opportunityFrame.getByText('离线商机 精选 / 1',{exact:true}).waitFor();
       assert.deepEqual((await lastLead()).body.theme_code,['most_wanted','global_best_seller']);
       await opportunityFrame.locator('[data-nav="settings"]').click();
       await seller.evaluate(()=>document.getElementById('tk-personal-page-root').shadowRoot.querySelector('[data-open-main]').click());
       await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'hidden'});
-      await opportunityToolbar.getByRole('button',{name:'查看商品机会'}).click();
+      await nativeCollectMenu.click();
       await opportunityFrame.getByRole('heading',{name:'商品机会',exact:true}).waitFor();
       report.tests.existingPanelExplicitView=true;
       await opportunityFrame.getByRole('button',{name:'消费者热搜',exact:true}).click();
@@ -378,7 +390,6 @@ try {
       await seller.evaluate(()=>history.replaceState({},'', '/product/manage?oec_seller_id=1234567890123456789'));await seller.locator('#tk-personal-page-root [data-page-tool="products"]').waitFor();await seller.locator('#tk-personal-page-root [data-open-main]').click();
       const reopened=seller.frames().find(candidate=>candidate.url().includes('/app.html?'));if(reopened)await reopened.locator('main').waitFor();await seller.evaluate(()=>history.pushState({},'', '/product/manage?oec_seller_id=999999999999999999'));await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.shopSwitchClosesOldFrame=true;await seller.evaluate(()=>history.replaceState({},'', '/product/manage'));await seller.locator('#tk-personal-page-root [data-page-tool="products"]').waitFor();await seller.locator('#tk-personal-page-root [data-open-main]').click();await seller.waitForFunction(()=>document.getElementById('tk-personal-page-root')?.shadowRoot.querySelector('iframe'));await seller.evaluate(async()=>{await fetch('/api/v1/product/local/products/list?oec_seller_id=1234567890123456789&aid=6556',{headers:{'x-tt-oec-region':'GB','agw-js-conv':'str'}});});await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.sameUrlRegionChangeInvalidates=true;let closeNavigation=seller.waitForEvent('framenavigated',{predicate:f=>f.url().includes('/app.html?')});await seller.locator('#tk-personal-page-root [data-open-main]').click();const closingFrame=await closeNavigation;await closingFrame.locator('main').waitFor();await closingFrame.locator('[data-nav="products"]').click();report.tests.closePanelId=await closingFrame.evaluate(()=>({panel:new URLSearchParams(location.search).get('panel'),extension:chrome.runtime.id,modal:document.querySelector('dialog').open}));await closingFrame.evaluate(()=>{setTimeout(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',cancelable:true})),0);});await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.escapeClosesPanel=true;closeNavigation=seller.waitForEvent('framenavigated',{predicate:f=>f.url().includes('/app.html?')});await seller.locator('#tk-personal-page-root [data-open-main]').click();await closeNavigation;if(await seller.locator('#tk-personal-page-root iframe').count()!==1)throw Error('Duplicate iframe');await seller.locator('#tk-personal-page-root .overlay').click({position:{x:10,y:120}});await seller.locator('#tk-personal-page-root .overlay').waitFor({state:'detached'});report.tests.maskClosesAndReopenSingleton=true;
       await context.route('https://www.tiktok.com/**',route=>route.fulfill({contentType:'text/html',body:'<main>Isolated public-page fixture</main>'}));await seller.goto('https://www.tiktok.com/');if(await seller.locator('#tk-personal-page-root').count())throw Error('Main entry leaked onto a public page');report.tests.unsupportedPublicPageClean=true;
-      report.tests.pendingToolsRemainDisabled=true;
       await seller.screenshot({path:path.join(reports,'extension-mock-title-workbench.png'),fullPage:true});
       const merchantOrigin='https://seller.tiktokshopglobalselling.com';
       await context.route(merchantOrigin+'/product/manage',route=>route.fulfill({contentType:'text/html',body:'<main>Cross-border fixture</main>'}));
@@ -505,8 +516,8 @@ try {
         throw Error(`Cross-border fixture failed. Requests: ${JSON.stringify(requests)}. Panel: ${visible}`,{cause:error});
       }
       const merchantCalls=await worker.evaluate(()=>self.fixtureRequests);
-      const expectedPaths=['/api/v3/seller/common/get','/api/v3/seller/common/get','/api/v1/product/local/products/list','/api/v3/seller/common/get','/api/v2/insights/seller/ttp/product/list','/api/v3/seller/common/get'];
-      if(JSON.stringify(merchantCalls.map(call=>call.path))!==JSON.stringify(expectedPaths))throw Error('Unexpected cross-border request sequence: '+JSON.stringify(merchantCalls));
+      assert.deepEqual(merchantCalls.filter(call=>call.path!=='/api/v3/seller/common/get').map(call=>call.path),['/api/v1/product/local/products/list','/api/v2/insights/seller/ttp/product/list']);
+      assert.ok(merchantCalls.filter(call=>call.path==='/api/v3/seller/common/get').length>=4,'panel and native tool retain before/after merchant verification');
       report.tests.crossborderProductRead=merchantCalls;
       await worker.evaluate(()=>{self.fixtureRequests=[];});
       const nativeRequestsBeforeOverview=intercepted.filter(entry=>entry.path.endsWith('/products/list')).length;
@@ -540,7 +551,7 @@ try {
       const collected=overviewFrame.locator('[data-lead-id="overview-opportunity"] [data-opportunity-collections]');
       await collected.getByText('1688',{exact:true}).waitFor();
       assert.equal(await collected.locator('[data-opportunity-source="amazon"]').count(),0);
-      assert.equal(await overviewFrame.getByRole('button',{name:'已采集（1688）',exact:true}).isDisabled(),true);
+      assert.equal(await overviewFrame.getByRole('button',{name:'已采集（1688）',exact:true}).isEnabled(),true);
       const overviewOpportunityCalls=await worker.evaluate(()=>self.fixtureRequests);
       assert.deepEqual(overviewOpportunityCalls.map(call=>call.path),['/api/v3/seller/common/get',opportunityPath,'/api/v3/seller/common/get']);
       assert.equal(overviewOpportunityCalls[1].fp,'overview-stub');
@@ -752,9 +763,9 @@ try {
       await originals.getByRole('button',{name:'关闭',exact:true}).click();
       report.tests.originalProductImagesDownloadMainAndSkuZip=true;
       await overviewFrame.locator('[data-nav="settings"]').click();
-      await overviewFrame.getByRole('combobox',{name:'商品管理每页数量'}).selectOption('100');
-      await overviewFrame.getByRole('button',{name:'保存商品配置'}).click();
-      await overviewFrame.getByText('已保存商品读取批次。',{exact:true}).waitFor();
+      await overviewFrame.getByRole('spinbutton',{name:'商品管理每页数量',exact:true}).fill('100');
+      await overviewFrame.locator('button[form="product-fetch-settings"]').click();
+      await overviewFrame.getByText('配置保存成功',{exact:true}).waitFor();
       await worker.evaluate(()=>{self.fixtureRequests=[];});
       await overviewFrame.locator('[data-nav="products"]').click();
       await overviewFrame.getByRole('button',{name:'重新加载商品数据',exact:true}).click();
@@ -772,22 +783,21 @@ try {
         };
       });
       const editorOpened=context.waitForEvent('page');
+      await seller.evaluate(()=>localStorage.removeItem('native-editor-fixture-save'));
       await overviewFrame.getByRole('button',{name:'确认并继续',exact:true}).click();
       const editor=await editorOpened;
       await editor.waitForURL(`https://seller-us.tiktok.com/product/local/edit/${fixtureId}?fixture=platform-redirect`);
       const editorStatus=editor.locator('.official-editor-status [role="status"]');
-      try{await editorStatus.filter({hasText:/已触发 1 项官方建议/}).waitFor({timeout:18000});}
+      try{await editor.waitForEvent('close',{timeout:30000});}
       catch(error){
-        report.tests.officialEditor={status:await editorStatus.allTextContents(),requests:await worker.evaluate(()=>self.fixtureRequests.map(call=>call.path).slice(-6)),pendingIntents:await worker.evaluate(async()=>Object.keys(await chrome.storage.session.get(null)).filter(key=>key.startsWith('official-editor:')).length)};
+        report.tests.officialEditor={status:await editorStatus.allTextContents(),requests:await worker.evaluate(()=>self.fixtureRequests.map(call=>call.path).slice(-6)),pendingIntents:await worker.evaluate(async()=>Object.keys(await chrome.storage.session.get(null)).filter(key=>key.startsWith('merchant-editor-intent:')).length)};
         throw error;
       }
-      assert.equal(await editor.locator('#current-title').inputValue(),'官方建议标题');
-      assert.equal(await editor.locator('#product-brand button').innerText(),'AI 建议');
-      assert.equal(await editor.locator('#unrelated button').innerText(),'应用');
-      assert.equal(await editor.locator('#saved').innerText(),'尚未提交');
-      await editor.close();
+      const actualSave=await seller.evaluate(()=>JSON.parse(localStorage.getItem('native-editor-fixture-save')||'null'));
+      assert.deepEqual(actualSave,{title:'官方建议标题',brand:'AI 建议',submitted:true});
+      await overviewFrame.getByText(/商品优化已处理：成功 1，失败 0，待确认 0/).waitFor();
       await worker.evaluate(()=>{chrome.tabs.update=self.originalTabsUpdate;});
-      report.tests.officialEditor={recommendationApplied:true,brandSkipped:true,nativeSavePending:true,localRouteRedirect:true};
+      report.tests.officialEditor={recommendationApplied:true,brandSkipped:true,registeredNativeUpdate:true,localRouteRedirect:true,sourceBatchResult:true};
       report.tests.merchantWithoutGlobalSeller=true;
       const flashReadPath='/api/v2/promotion/search_products';
       const openNativePromotionPage=async(frame,expectedUrl,owner)=>{
@@ -1059,14 +1069,14 @@ try {
         changingSkuModeClearsValue:true,clearingSkuLimitMeansUnlimited:true};
       await flash.getByRole('button',{name:'关闭',exact:true}).click();
       await flash.locator('body').evaluate(()=>location.reload());
-      await flash.getByRole('alert').getByText(/创建结果待确认/).waitFor();
+      await flash.getByRole('alert').getByText(/活动操作结果待确认/).waitFor();
       assert.equal(await flash.getByLabel('客户限购',{exact:true}).inputValue(),'7');
       await flash.getByRole('button',{name:'SKU 设置',exact:true}).waitFor();
       report.tests.promotionPreferencesRestore=true;
       await flash.getByRole('button',{name:'同步商品',exact:true}).click();
-      await flash.getByRole('alert').getByText(/创建结果待确认/).waitFor();
+      await flash.getByRole('alert').getByText(/活动操作结果待确认/).waitFor();
       await flash.getByRole('button',{name:'我已核对活动记录',exact:true}).click();
-      await flash.getByRole('alert').getByText(/创建结果待确认/).waitFor({state:'hidden'});
+      await flash.getByRole('alert').getByText(/活动操作结果待确认/).waitFor({state:'hidden'});
       await worker.evaluate(()=>{self.flashPermissionDenied=true;});
       await flash.locator('button[form="flash-activity"]').click();
       await flash.getByRole('button',{name:'确定',exact:true}).click();
@@ -1187,7 +1197,7 @@ try {
         if(['price','partial','delay'].includes(scenario))await flash.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor();
         if(scenario==='priceUnknown'){
           await flash.getByRole('button',{name:'同步商品',exact:true}).click();
-          await flash.getByRole('alert').getByText(/创建结果待确认/).waitFor();
+          await flash.getByRole('alert').getByText(/活动操作结果待确认/).waitFor();
           const pending=await worker.evaluate(async()=>Object.entries(await chrome.storage.local.get(null)).filter(([key])=>key.startsWith('flash-sale-pending:')));
           assert.equal(pending.length,1);
           assert.deepEqual([pending[0][1].start,pending[0][1].end],[Number(attempts[1].period.start_time),Number(attempts[1].period.end_time)]);

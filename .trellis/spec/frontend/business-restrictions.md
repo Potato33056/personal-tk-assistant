@@ -10,7 +10,7 @@ Apply to any new disabled control, early return, throw, region/type list, size/c
 
 ## Contracts
 
-Source menu visibility and UI option lists are not automatically API authorization/validation. Preserve the original owner's semantics, including optional/null fields. No invented region/type values are necessary to send an original base request. Validated current-scope partial product pages may be used after loading stops; keep error/count visibility and exclude failed-page data. Own AI Images forwards positive count once, dimensions stay service-defined; unsupported Gemini quantity remains explicitly unimplemented. Known model-list protocols follow cursors, not a personal page cap.
+Source menu visibility and UI option lists are not automatically API authorization/validation. Preserve the original owner's semantics, including optional/null fields. No invented region/type values are necessary to send an original base request. Validated current-scope partial product pages may be used after loading stops; keep error/count visibility and exclude failed-page data. Own AI Images forwards positive count once and dimensions stay service-defined. The direct Gemini adapter accepts one image per request; source named workflows translate their visible count into explicit sequential one-image requests, preserve per-product references and stop on unknown outcomes. Do not invent a Gemini quantity parameter. Known model-list protocols follow cursors, not a personal page cap.
 
 ## Validation & Error Matrix
 

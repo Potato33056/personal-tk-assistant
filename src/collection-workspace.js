@@ -1,4 +1,6 @@
 import {download} from './platform.js';
+import * as platform from './platform.js';
+import {selectMiaoshouSyncRecords,MIAOSHOU_LOGIN_URL,MIAOSHOU_COLLECT_BOX_URL} from './miaoshou-collection.js';
 
 const sources={1688:'国内货源',amazon:'亚马逊货源'};
 const statuses={pending:'待采集',collecting:'采集中',success:'成功',failed:'失败'};
@@ -74,6 +76,21 @@ export function addCollectionRecords(scope,records){
     for(const record of records)store.add({scope:key,id:record.id,record});
   });
 }
+export function markCollectionRecordsSynced(scope,ids){
+  return transaction(scope,'readwrite',(store,key,done)=>{
+    let updated=0;
+    for(const id of ids){
+      const request=store.get([key,id]);
+      request.onsuccess=()=>{
+        const current=request.result;
+        // Refreshing a successful sync must never resurrect a concurrently deleted local record.
+        if(current){store.put({...current,record:{...current.record,sync_to_miaoshou:true}});updated++;}
+        done(updated);
+      };
+    }
+    done(0);
+  });
+}
 
 export function removeCollectionRecords(scope,platform,ids){
   if(!sourceName(platform))return Promise.reject(new Error('无法识别采集货源。'));
@@ -130,7 +147,7 @@ function imageSource(record){
   }catch{return '';}
 }
 
-function rowMarkup(record,disabled){
+function rowMarkup(record,disabled,syncDisabled){
   const {id,product_name:name,product_id:productId,min_price:min,max_price:max,shop_name:shop,sales_count:sales,source_opportunity_id:opportunity,
     collection_status:status,sync_to_miaoshou:synced}=record;
   const image=imageSource(record);
@@ -142,8 +159,24 @@ function rowMarkup(record,disabled){
     <td class="numeric"><div class="product-price">${price}${priceRange}</div></td><td>${esc(shop||'—')}</td><td class="numeric">${esc(sales||0)}</td>
     <td>${esc(opportunity||'—')}</td><td><span class="pill">${esc(Object.hasOwn(statuses,status)?statuses[status]:statuses.pending)}</span></td>
     <td>${synced?'已同步':'未同步'}</td><td>${esc(rowDate(record,'zh-CN')||'—')}</td>
-    <td><div class="actions">${synced?'':'<button type="button" disabled title="妙手同步待接入">同步妙手</button>'}
+    <td><div class="actions">${synced?'':`<button type="button" data-collection-action="sync-one" data-id="${esc(id)}" ${syncDisabled?'disabled':''}>同步妙手</button>`}
       <button type="button" data-collection-action="delete" data-id="${esc(id)}" ${disabled}>删除</button></div></td></tr>`;
+}
+
+function syncCompletion(modal,controller,count,single,name){
+  if(!modal||modal.open)return Promise.resolve('keep');
+  const form=document.createElement('form');form.method='dialog';
+  form.innerHTML=`<div class="modal-head"><h2>同步完成</h2></div><p>${single?'已成功同步商品到妙手':`已成功同步 ${count} 个商品到妙手`}</p>
+    ${single?`<p class="muted">${esc(name)}</p>`:''}
+    <p><a href="${MIAOSHOU_COLLECT_BOX_URL}" target="_blank" rel="noopener noreferrer">查看妙手采集箱 →</a></p>
+    <p>${single?'是否删除此商品数据？':'是否删除已同步的商品数据？'}</p><p>注意：删除后无法恢复</p>
+    <div class="modal-foot"><button value="keep">保留数据</button><button value="delete">${single?'删除商品':'删除已同步商品'}</button></div>`;
+  modal.replaceChildren(form);modal.returnValue='';modal.showModal();
+  return new Promise(resolve=>{
+    const cancel=()=>{if(modal.open&&modal.contains(form))modal.close('keep');};
+    modal.addEventListener('close',()=>{controller.signal.removeEventListener('abort',cancel);resolve(controller.signal.aborted?'keep':modal.returnValue||'keep');},{once:true});
+    controller.signal.addEventListener('abort',cancel,{once:true});
+  });
 }
 
 function choose(modal,controller,title,message,choices){
@@ -167,7 +200,7 @@ function choose(modal,controller,title,message,choices){
 }
 
 let openWorkspace;
-export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,error='',modal}={}){
+export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,error='',modal,epoch,onBusy=()=>{},onScopeChanged=()=>{},miaoshou}={}){
   const previous=openWorkspace;
   previous?.controller.abort();
   openWorkspace=null;
@@ -179,6 +212,8 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
   }
   const workspace=previous?.key===key?previous.workspace:{platform:'1688',keyword:'',page:1,pageSize:20,selected:new Set(),records:[],busy:false,loaded:false,message:'',error:''};
   const controller=new AbortController(),{signal}=controller;
+  const canSync=!!key&&(typeof miaoshou?.sync==='function'||platform.isExtension&&typeof platform.syncMiaoshouRecords==='function');
+  const pendingKey=scope?`miaoshou-sync-pending:${scope.region}:${scope.sellerId}`:'';
   openWorkspace={key,workspace,controller};
   host.innerHTML=`<form class="toolbar" data-collection-search>
     <input type="search" aria-label="搜索商品名称/ID/店铺" placeholder="搜索商品名称/ID/店铺" value="${esc(workspace.keyword)}">
@@ -192,7 +227,9 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
     results.querySelectorAll('[data-collection-id]').forEach(input=>{input.checked=workspace.selected.has(input.dataset.collectionId);});
     results.querySelector('[data-collection-count]').textContent=count?`已选择 ${count} 项`:'';
     results.querySelector('[data-collection-action="delete-selected"]').disabled=workspace.busy||!count;
-    results.querySelector('[data-collection-sync]').textContent=count?'同步选中到妙手':'同步全部到妙手';
+    const sync=results.querySelector('[data-collection-sync]');
+    sync.textContent=count?'同步选中到妙手':'同步全部到妙手';
+    sync.disabled=workspace.busy||!canSync||!!workspace.pending||workspace.syncUnknown===true||!page.matching.length;
   }
   function draw({top=false}={}){
     const {platform,records,busy}=workspace;
@@ -209,15 +246,17 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
       ${Object.entries(sources).map(([source,label])=>`<button type="button" data-collection-action="platform" data-source="${source}" aria-pressed="${platform===source}" ${disabled}>${label} (${stats[source]})</button>`).join('')}
       <span class="muted" role="status">总计 ${stats.total} · 成功 ${stats.success} · 失败 ${stats.failed} · 已同步 ${stats.synced}</span></div>
       ${alert?`<p class="notice ${workspace.error?'error':'success'}" role="${workspace.error?'alert':'status'}">${esc(alert)}</p>`:''}
+      ${workspace.loginRequired?`<p><a href="${MIAOSHOU_LOGIN_URL}" target="_blank" rel="noopener noreferrer">打开妙手ERP登录账户</a></p>`:''}
+      ${workspace.pending||workspace.syncUnknown?`<p role="status">妙手同步结果待确认，请先查看采集箱，勿重复提交。 <a href="${MIAOSHOU_COLLECT_BOX_URL}" target="_blank" rel="noopener noreferrer">查看妙手采集箱</a></p><button type="button" data-collection-action="ack-sync" ${disabled}>已在妙手采集箱核对</button>`:''}
       <div class="toolbar"><span data-collection-count class="select-count"></span>
-      <button type="button" data-collection-sync disabled title="妙手同步待接入">同步全部到妙手</button>
+      <button type="button" data-collection-sync data-collection-action="sync-all">同步全部到妙手</button>
       <button type="button" data-collection-action="delete-selected">批量删除</button>
       <button type="button" data-collection-action="export" ${busy||!page.matching.length?'disabled':''}>导出数据</button>
       <button type="button" data-collection-action="clear" ${busy||!stats[platform]?'disabled':''}>清空${sourceName(platform)}</button></div>
       <div class="table-wrap" tabindex="0" aria-label="采集商品列表"><table class="collection-table">
         <thead><tr><th scope="col"><input type="checkbox" data-collection-all aria-label="选择当前页商品" ${busy||!page.rows.length?'disabled':''}></th>
         ${columns.map(name=>`<th scope="col">${name}</th>`).join('')}</tr></thead>
-        <tbody>${page.rows.map(row=>rowMarkup(row,disabled)).join('')||`<tr><td colspan="10" class="empty"><span class="empty-message">${empty}${busy?'':'<br><small>商品机会采集待接入</small>'}</span></td></tr>`}</tbody></table></div>
+        <tbody>${page.rows.map(row=>rowMarkup(row,disabled,busy||!canSync||!!workspace.pending||workspace.syncUnknown)).join('')||`<tr><td colspan="10" class="empty"><span class="empty-message">${empty}</span></td></tr>`}</tbody></table></div>
       <div class="pagination"><span>共 ${page.matching.length} 条</span>
         <button type="button" data-collection-action="prev" ${busy||page.page===1?'disabled':''}>上一页</button>
         <span>${page.page} / ${page.pages}</span><button type="button" data-collection-action="next" ${busy||page.page===page.pages?'disabled':''}>下一页</button>
@@ -232,10 +271,79 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
     workspace.busy=true;workspace.error='';
     draw();
     try{
-      const records=key?await readCollectionRecords(scope):[];
-      if(!signal.aborted){workspace.records=records;workspace.loaded=true;}
-    }catch{if(!signal.aborted)workspace.error='加载采集数据失败，请刷新重试。';}
+      let records=key?await readCollectionRecords(scope):[];
+      const pending=miaoshou?.readPending?await miaoshou.readPending():key&&typeof platform.readLocal==='function'?
+        (await platform.readLocal([pendingKey]))[pendingKey]:null;
+      if(signal.aborted)return;
+      workspace.records=records;workspace.loaded=true;workspace.pending=pending??null;
+      if(pending?.status==='synced'&&Array.isArray(pending.recordIds)){
+        workspace.syncUnknown=true;
+        await markCollectionRecordsSynced(scope,pending.recordIds);
+        if(signal.aborted)return;
+        await acknowledgeReceipt(pending);
+        if(signal.aborted)return;
+        workspace.pending=null;workspace.syncUnknown=false;records=await readCollectionRecords(scope);
+        workspace.records=records;workspace.message='已恢复妙手同步标记。';
+      }
+    }catch(error){
+      if(error.scopeChanged)onScopeChanged(error);
+      if(!signal.aborted)workspace.error=workspace.pending?.status==='synced'?`妙手已同步，本地标记恢复未完成：${error.message}。请先核对采集箱，勿重复提交。`:'加载采集数据失败，请刷新重试。';
+    }
     finally{if(!signal.aborted){workspace.busy=false;draw();}}
+  }
+  async function syncRows(id){
+    if(!canSync||workspace.pending||workspace.syncUnknown)return;
+    const source=workspace.platform,keyword=workspace.keyword,selected=new Set(workspace.selected);
+    let confirmedUpload=false;
+    workspace.busy=true;workspace.error='';workspace.message='';workspace.loginRequired=false;draw();onBusy(true);
+    try{
+      if(platform.isExtension&&!miaoshou&&chrome.permissions?.request){
+        if(!await chrome.permissions.request({origins:['https://erp.91miaoshou.com/*']}))throw new Error('未授予妙手ERP访问权限。');
+      }
+      if(signal.aborted)return;
+      const fresh=await readCollectionRecords(scope);
+      if(signal.aborted)return;
+      const target=selectMiaoshouSyncRecords(fresh,{platform:source,keyword,selected,id});
+      if(!target.urls.length)throw new Error(target.missingLinks?'没有有效的商品链接可以同步':selected.size?'选中的商品已全部同步':'当前货源没有需要同步的商品（全部已同步）');
+      workspace.message=`正在同步 ${target.records.length} 个商品到妙手…`;draw();
+      const sync=miaoshou?.sync??(options=>platform.syncMiaoshouRecords(options,epoch));
+      const result=await sync({urls:target.urls,recordIds:target.records.map(record=>record.id),expected:scope,runId:crypto.randomUUID()});
+      if(result?.status==='synced'){
+        confirmedUpload=true;workspace.syncUnknown=true;workspace.pending=result.pending??null;
+        await markCollectionRecordsSynced(scope,target.records.map(record=>record.id));
+        if(signal.aborted)return;
+        if(result.pending)await acknowledgeReceipt(result.pending);
+        if(signal.aborted)return;
+        workspace.pending=null;workspace.syncUnknown=false;
+        workspace.message=`成功同步 ${target.records.length} 个商品${target.missingLinks?`，另有 ${target.missingLinks} 条记录缺少有效链接`:''}`;
+        workspace.records=await readCollectionRecords(scope);draw();
+        if(await syncCompletion(modal,controller,target.records.length,!!id,target.records[0]?.product_name)==='delete'&&!signal.aborted){
+          await removeCollectionRecords(scope,source,target.records.map(record=>record.id));
+          workspace.message=`已删除 ${target.records.length} 条已同步数据`;
+        }
+        workspace.selected.clear();
+      }else if(result?.status==='unknown'){
+        workspace.error=result.message||'妙手同步结果待确认，请先查看采集箱。';
+        workspace.syncUnknown=true;
+        workspace.pending=result.pending??(typeof platform.readLocal==='function'?(await platform.readLocal([pendingKey]))[pendingKey]:null);
+      }else throw Object.assign(new Error(result?.message||'同步失败'),{code:result?.code});
+      if(!signal.aborted)workspace.records=await readCollectionRecords(scope);
+    }catch(error){
+      if(error.scopeChanged)onScopeChanged(error);
+      if(!signal.aborted){workspace.error=confirmedUpload?`妙手已同步，本地采集记录未能更新：${error.message}。请先核对采集箱，勿重复提交。`:error.message;workspace.message='';workspace.loginRequired=error.code==='miaoshou-login';}
+    }finally{workspace.busy=false;onBusy(false);if(!signal.aborted)draw();}
+  }
+  async function acknowledgeReceipt(pending){
+    const acknowledge=miaoshou?.acknowledge??(marker=>platform.acknowledgeMiaoshouSync(scope,epoch,marker));
+    await acknowledge(pending);
+  }
+  async function acknowledgeSync(){
+    workspace.busy=true;workspace.error='';draw();onBusy(true);
+    try{
+      await acknowledgeReceipt(workspace.pending);
+      if(!signal.aborted){workspace.pending=null;workspace.syncUnknown=false;workspace.message='已核对妙手同步结果。';}
+    }catch(error){if(error.scopeChanged)onScopeChanged(error);if(!signal.aborted)workspace.error=error.message;}
+    finally{workspace.busy=false;onBusy(false);if(!signal.aborted)draw();}
   }
   async function deleteRows(action,id){
     const platform=workspace.platform;
@@ -284,6 +392,8 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
     const action=button.dataset.collectionAction;
     if(action==='refresh'){workspace.message='';void load();}
     if(action==='export')void exportRows();
+    if(action==='sync-one'||action==='sync-all')void syncRows(action==='sync-one'?button.dataset.id:undefined);
+    if(action==='ack-sync')void acknowledgeSync();
     if(['clear','delete','delete-selected'].includes(action))void deleteRows(action,button.dataset.id);
     if(action==='platform'||action==='prev'||action==='next'){
       if(action==='platform'){workspace.platform=button.dataset.source;workspace.page=1;}

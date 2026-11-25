@@ -314,6 +314,12 @@ tbody tr:last-child td { border-bottom: 0 }
 .opportunity-tags:not(:empty) { margin-top: 4px }
 .opportunity-trend { display: block; margin-top: 3px }
 .opportunity-actions { display: grid; justify-items: start; gap: 4px }
+.opportunity-global-actions { display: contents; min-width: 0; border: 0; padding: 0; margin: 0 }
+.opportunity-collect-menu { position: relative }
+.opportunity-collect-menu summary { cursor: pointer; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius) }
+.opportunity-collect-options { position: absolute; top: 100%; left: 0; z-index: 3; min-width: 230px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface) }
+.image-studio-material { display: grid; align-content: start; gap: 6px; max-width: 180px; min-width: 0 }
+.image-studio-material > button { padding: 0; border: 0; background: transparent }
 .opportunity-actions button { min-height: 30px; font-size: 12px }
 .opportunity-table th button { white-space: nowrap }
 #opportunity-category-status { margin: 8px 0 }
@@ -442,7 +448,7 @@ tbody tr:last-child td { border-bottom: 0 }
 .flash-number .number-unit { flex: none; padding-inline: 8px; font-size: 12px; color: var(--muted); white-space: nowrap }
 .flash-number-controls { display: flex; flex-direction: column; align-self: stretch; opacity: 0 }
 .flash-number:is(:hover,:focus-within) .flash-number-controls { opacity: 1 }
-.flash-config .flash-number-controls button { flex: 1; min-height: 0; width: 18px; padding: 0 2px; border: 0; border-radius: 0; line-height: 1 }
+.flash-number .flash-number-controls button { flex: 1; min-height: 0; width: 18px; padding: 0 2px; border: 0; border-radius: 0; line-height: 1 }
 .flash-group-size .flash-number { width: 140px }
 .flash-group-size .flash-number input { width: 50px }
 .flash-low-price { color: #278348; background: #eef8f0; font-size: 11px; padding: 1px 4px }

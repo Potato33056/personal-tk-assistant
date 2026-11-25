@@ -1,0 +1,148 @@
+// Source: Aurora v3.2.2 tiktokShopViolationUtils / tiktokShopReviewUtils and ShopManagement.
+const text=value=>value==null?'':Array.isArray(value)?value.map(text).filter(Boolean).join('；'):typeof value==='object'?JSON.stringify(value):String(value).trim();
+const number=(value,fallback=0)=>Number.isFinite(Number(value))?Number(value):fallback;
+const integer=(value,fallback=0)=>Math.floor(number(value,fallback));
+const optionalInteger=value=>value==null||value===''?undefined:Number.isFinite(Number(value))?Math.floor(Number(value)):undefined;
+const uniqueText=values=>[...new Set(values.map(text).filter(Boolean))];
+const boolean=value=>typeof value==='boolean'?value:typeof value==='number'?value===1:['true','1'].includes(text(value).toLowerCase());
+
+export function normalizeViolationRecord(raw){
+  const id=text(raw?.record_id);
+  if(!id)return null;
+  const expression=raw.static_expression||{},enforcement=expression.enforcement_expression||{},appeal=raw.state?.appeal_state||{},strategy=raw.strategy_information||{};
+  const descriptions=Array.isArray(enforcement.enforcement_descriptions)?enforcement.enforcement_descriptions:[];
+  const actions=Array.isArray(enforcement.action_informations)?enforcement.action_informations:[];
+  const punishment=uniqueText(descriptions).join('；')||uniqueText([...descriptions,...actions.flatMap(action=>[action?.action_title,action?.action_detail])]).join('；');
+  const status=typeof appeal.appeal_status==='number'||typeof appeal.appeal_status==='string'&&appeal.appeal_status.trim()?Number(appeal.appeal_status):null;
+  const objectId=text(strategy.object_id),objectType=optionalInteger(strategy.object_type),deadline=optionalInteger(appeal.appeal_deadline);
+  const countries=Array.isArray(strategy.affected_countries)?uniqueText(strategy.affected_countries.map(value=>text(value).toUpperCase())):[];
+  const punishmentTypes=Array.isArray(enforcement.punishment_types)?[...new Set(enforcement.punishment_types.map(optionalInteger).filter(value=>value!==undefined))]:[];
+  const actionIds=uniqueText(actions.map(action=>action?.action_id));
+  return {record_id:id,enforcement_plan_id:text(strategy.enforcement_plan_id),label_code:text(strategy.label_code),
+    ...([...descriptions,...actions.map(action=>action?.action_title)].some(value=>text(value)==='每日订单创建数量已受限')?{order_limited:true}:{}),
+    ...(objectId?{object_id:objectId}:{}),...(objectType!==undefined?{object_type:objectType}:{}),...(deadline>0?{appeal_deadline:deadline}:{}),
+    ...(typeof appeal.can_appeal==='boolean'?{can_appeal:appeal.can_appeal}:{}),...(countries.length?{affected_countries:countries}:{}),
+    ...(punishmentTypes.length?{punishment_types:punishmentTypes}:{}),...(actionIds.length?{action_ids:actionIds}:{}),
+    type:text(expression.type),reason:text(expression.reason),punishment,suggestion:text(expression.SuggestionWithoutSor)||text(expression.suggestion),
+    appeal_status:status!==null&&Number.isInteger(status)&&status>=0?status:null,create_time:integer(raw.create_time),raw_record:raw};
+}
+export function normalizeViolationResponse(payload){
+  const records=(Array.isArray(payload?.data?.records)?payload.data.records:[]).map(normalizeViolationRecord).filter(Boolean);
+  return {records,total:integer(payload?.data?.total,records.length)};
+}
+
+function imageUrls(raw){
+  const urls=[],seen=new Set();
+  const add=value=>{const url=text(value);if(url&&!seen.has(url)){seen.add(url);urls.push(url);}};
+  function visit(value){
+    if(value==null)return;
+    if(typeof value==='string'||typeof value==='number'){add(value);return;}
+    if(Array.isArray(value)){value.forEach(visit);return;}
+    if(typeof value!=='object')return;
+    for(const key of ['url','uri','url_key','image_url','image_uri','thumb_url','origin_url','display_url','src'])add(value[key]);
+    for(const key of ['image','img','media','image_info','media_info','url_list','uri_list','thumb_url_list','origin_url_list','display_url_list','image_url_list'])visit(value[key]);
+  }
+  for(const key of ['review_image_list','review_img_list','review_images','review_image_infos','review_media_list','media_list','media_infos','image_list','images','img_list','attachments'])visit(raw?.[key]);
+  return urls;
+}
+export function reviewRatingLevel(value){const star=integer(value);return star===1||star===2?'negative':star===3?'neutral':star===4||star===5?'positive':'unknown';}
+export function normalizeReviewRecord(raw){
+  const id=text(raw?.main_review_id||raw?.review_id);
+  if(!id)return null;
+  const product=raw.product_info||{},image=product.img||{},images=imageUrls(raw);
+  return {review_id:id,main_review_id:id,star_level:integer(raw.star_level),rating_level:reviewRatingLevel(raw.star_level),review_text:text(raw.review_text),
+    reply_text:text(raw.reply_text),reply_count:integer(raw.reply_count),is_replied:boolean(raw.is_replied)||!!text(raw.reply_text)||integer(raw.reply_count)>0,
+    review_time:integer(raw.review_time),product_id:text(product.product_id),product_name:text(product.product_name),sku_id:text(product.sku_id),sku_specification:text(product.sku_specification),
+    product_image_url:[image.thumb_url_list?.[0],image.url_list?.[0],image.thumb_url,image.url].map(text).find(Boolean)||'',review_image_urls:images,
+    order_id:text(raw.order_id),user_name:text(raw.user_name),has_imgs:boolean(raw.has_imgs)||images.length>0,can_reply:boolean(raw.can_reply),raw_review:raw};
+}
+export function normalizeReviewResponse(payload){
+  const reviews=(Array.isArray(payload?.data?.list)?payload.data.list:[]).map(normalizeReviewRecord).filter(Boolean);
+  return {reviews,total:integer(payload?.data?.total,reviews.length)};
+}
+export function normalizeNegativeReviewStats(payload){
+  const segment=Array.isArray(payload?.data?.segments)?payload.data.segments[0]:null;
+  const timed=Array.isArray(segment?.timed_stats)?segment.timed_stats[0]:null,stats=timed?.stats;
+  if(!stats)return null;
+  const result={};
+  const known=value=>value!==null&&value!==undefined&&value!==''&&['string','number'].includes(typeof value)&&Number.isFinite(Number(value));
+  for(const name of ['total','service','product','other']){
+    const count=stats[`negative_review_core_${name}_cnt`],rate=stats[`negative_review_core_${name}_rate`];
+    result[`negative_review_core_${name}_cnt`]=known(count)?integer(count):null;
+    result[`negative_review_core_${name}_rate`]=known(rate)?number(rate):null;
+  }
+  return {...result,negative_review_core_violation_cnt:known(stats.negative_review_core_violation_cnt)?integer(stats.negative_review_core_violation_cnt):null,
+    stats_start_time:integer(timed.start_timestamp||segment.time_selector?.start_timestamp),stats_end_time:integer(timed.end_timestamp||segment.time_selector?.end_timestamp),raw_stats:stats};
+}
+export function normalizeHealthScore(payload){
+  if(!payload?.data||!Object.hasOwn(payload.data,'score'))throw new Error('健康分响应缺失');
+  const value=payload.data.score;
+  if(value===null||value===''||value==='--')return {score:null};
+  if(!['number','string'].includes(typeof value)||!Number.isFinite(Number(value))||Number(value)<0)throw new Error('健康分格式无效');
+  return {score:Number(value)};
+}
+
+export const shopHealthKey=shop=>`${shop.shop_id||shop.seller_key}__${shop.region_code||''}`;
+export const shopHealthName=shop=>shop.seller_shop_name||shop.shop_name||shop.seller_key||shop.shop_id;
+const healthCountries={US:'美国',GB:'英国',JP:'日本',DE:'德国',ES:'西班牙',FR:'法国',IT:'意大利',IE:'爱尔兰',MY:'马来西亚',VN:'越南',PH:'菲律宾',SG:'新加坡',TH:'泰国',ID:'印度尼西亚',SA:'沙特阿拉伯',NO:'挪威',UK:'英国',BR:'巴西',MX:'墨西哥',PL:'波兰',NL:'荷兰',BE:'比利时',CZ:'捷克',AT:'奥地利',GR:'希腊',PT:'葡萄牙',HU:'匈牙利'};
+export function healthCountryName(region){const local=region?.startsWith('LOCAL-'),code=local?region.slice(6):region;return healthCountries[code]?healthCountries[code]+(local?'本地':''):region;}
+export function healthScoreGroup(score){return score==null||!Number.isFinite(Number(score))?'unknown':Number(score)===0?'zero':Number(score)<=80?'danger':Number(score)<180?'warning':'normal';}
+export function formatHealthRate(rate){if(rate==null||!Number.isFinite(Number(rate)))return '—';const value=100*Number(rate);return value===0?'0%':(value<1?value.toFixed(2):value.toFixed(1))+'%';}
+export function filterHealthShops(shops,{mode='violations',country='',ignoreStatus='active',shopStatus='all',replyStatus='all',minNegativeReviewCount,minHealthScore,keyword=''}={}){
+  const term=keyword.trim().toLowerCase();
+  return shops.filter(shop=>{
+    const region=shop.seller_shop_region||shop.region_code||'-',ignored=!!shop.ignored;
+    if(country&&region!==country||shopStatus==='normal'&&shop.shop_status===3||shopStatus==='banned'&&shop.shop_status!==3||ignoreStatus==='active'&&ignored||ignoreStatus==='ignored'&&!ignored)return false;
+    if(mode==='negativeReviews'){
+      if(typeof minNegativeReviewCount==='number'&&(shop.negative_review_count??0)<minNegativeReviewCount)return false;
+      if(replyStatus==='unreplied'&&!((shop.unreplied_negative_review_count??0)>0)||replyStatus==='replied'&&!shop.all_negative_reviews_replied)return false;
+    }else if(typeof minHealthScore==='number'&&!((shop.health_score??-Infinity)>minHealthScore))return false;
+    return !term||`${shopHealthName(shop)} ${region} ${shop.country_name||region} ${shop.shop_id||''}`.toLowerCase().includes(term);
+  });
+}
+export function sortHealthShops(shops,{mode='violations',sortBy=mode==='negativeReviews'?'basic_negative_review_rate':'health_score',direction='desc',currentKey=''}={}){
+  const value=shop=>mode==='negativeReviews'?sortBy==='negative_review_count'?shop.negative_review_count??0:shop[sortBy]:shop.health_score;
+  const rows=[...shops].sort((a,b)=>{const left=value(a),right=value(b);return left==null&&right==null?0:left==null?1:right==null?-1:direction==='desc'?right-left:left-right;});
+  const index=rows.findIndex(shop=>shopHealthKey(shop)===currentKey);
+  if(index>0)rows.unshift(rows.splice(index,1)[0]);
+  return rows;
+}
+
+export function currentHealthShop(context,{violations,reviews,score,stats},now=Date.now()){
+  const records=violations?.records??null,allReviews=reviews?.reviews??null,negative=allReviews?.filter(review=>review.rating_level==='negative')??null;
+  const last=values=>values?.length?Math.max(...values):null;
+  const categories=stats?{total_count:stats.negative_review_core_total_cnt,total_rate:stats.negative_review_core_total_rate,
+    service_count:stats.negative_review_core_service_cnt,service_rate:stats.negative_review_core_service_rate,product_count:stats.negative_review_core_product_cnt,
+    product_rate:stats.negative_review_core_product_rate,other_count:stats.negative_review_core_other_cnt,other_rate:stats.negative_review_core_other_rate}:null;
+  return {shop_id:context.sellerId,seller_key:context.sellerId,region_code:context.region,seller_shop_region:context.region,country_name:healthCountryName(context.region),
+    shop_name:context.shopName||'',shop_status:context.shopStatus??null,health_score:score?.score??null,
+    violation_count:violations?.total??null,actionable_record_count:null,recent_records:records?.map(record=>({...record,violation_type:record.type,violation_create_time:record.create_time}))??null,
+    latest_violation_time:last(records?.map(record=>record.create_time)),negative_review_count:negative?.length??null,
+    neutral_review_count:allReviews?.filter(review=>review.rating_level==='neutral').length??null,positive_review_count:allReviews?.filter(review=>review.rating_level==='positive').length??null,
+    basic_negative_review_rate:null,negative_review_rate:categories?.total_rate??null,negative_review_stats:categories,recent_negative_reviews:negative,
+    unreplied_negative_review_count:negative?.filter(review=>!review.is_replied).length??null,all_negative_reviews_replied:reviews?.complete&&negative?negative.every(review=>review.is_replied):null,
+    latest_negative_review_time:last(negative?.map(review=>review.review_time)),latest_sync_time:now,read_source:'current-merchant-session',
+    violations_complete:violations?.complete??false,reviews_complete:reviews?.complete??false};
+}
+
+export const healthSummaryFields=['店铺名称','国家/地区','店铺状态','健康分','违规记录数','待处理/可申诉','近30天差评数','差评率','商责差评率','服务问题','商品问题','其他问题','绑定时间','最近违规时间','最近差评时间','最近同步时间'];
+export const healthViolationFields=['店铺名称','国家/地区','违规类型','原因','处罚','建议','申诉状态','违规时间','执法ID','记录ID'];
+export const healthReviewFields=['店铺名称','国家/地区','星级分类','评价内容','是否已回复','回复内容','评价时间','商品名称','商品图片','买家评论图片','SKU','买家','订单ID','评价ID'];
+export function healthExportSheets(shops,mode,{selected=new Set(),formatDate=value=>value??'-'}={}){
+  const chosen=selected.size?shops.filter(shop=>selected.has(shopHealthKey(shop))):shops;
+  const summary=chosen.map(shop=>({
+    '店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||shop.region_code,'店铺状态':shop.shop_status===2?'正常':shop.shop_status===3?'关店':'-',
+    '健康分':shop.health_score??'-','违规记录数':shop.violation_count??'-','待处理/可申诉':shop.actionable_record_count??'-','近30天差评数':shop.negative_review_count??'-',
+    '差评率':formatHealthRate(shop.basic_negative_review_rate),'商责差评率':formatHealthRate(shop.negative_review_rate),
+    '服务问题':shop.negative_review_stats?.service_count??'-','商品问题':shop.negative_review_stats?.product_count??'-','其他问题':shop.negative_review_stats?.other_count??'-',
+    '绑定时间':formatDate(shop.bind_time),'最近违规时间':formatDate(shop.latest_violation_time),'最近差评时间':formatDate(shop.latest_negative_review_time),'最近同步时间':formatDate(shop.latest_sync_time)}));
+  const details=chosen.flatMap(shop=>mode==='negativeReviews'?(shop.recent_negative_reviews||[]).map(review=>({
+    '店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||shop.region_code,'星级分类':review.star_level>0?review.star_level+'星'+(review.star_level<=2?'差评':review.star_level===3?'中评':'好评'):'-',
+    '评价内容':review.review_text||'-','是否已回复':review.is_replied?'已回复':'未回复','回复内容':review.reply_text||'-','评价时间':formatDate(review.review_time),
+    '商品名称':review.product_name||'-','商品图片':review.product_image_url||'-','买家评论图片':(review.review_image_urls||[]).join('\n')||'-',
+    SKU:review.sku_specification||review.sku_id||'-','买家':review.user_name||'-','订单ID':review.order_id||'-','评价ID':review.review_id||'-'})):
+    (shop.recent_records||[]).map(record=>({'店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||shop.region_code,'违规类型':record.violation_type||record.reason||'-',
+      '原因':record.reason||'-','处罚':record.punishment||'-','建议':record.suggestion||'-','申诉状态':record.appeal_status_label??(record.appeal_status==null?'-':String(record.appeal_status)),
+      '违规时间':formatDate(record.violation_create_time),'执法ID':record.enforcement_plan_id||'-','记录ID':record.record_id||'-'})));
+  return [{name:'店铺汇总',fields:healthSummaryFields,data:summary},{name:mode==='negativeReviews'?'差评明细':'违规明细',fields:mode==='negativeReviews'?healthReviewFields:healthViolationFields,data:details}];
+}

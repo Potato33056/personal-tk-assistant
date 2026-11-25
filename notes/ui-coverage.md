@@ -1,6 +1,6 @@
 # 初版原版 UI schema 的范围与依据
 
-当前覆盖和未完成项见 [0.2.34 全项目复查](../.trellis/tasks/11-24-business-parity-audit/research/0.2.34-project-audit.md)。[0.2.10 逐页核对](page-coverage-0.2.10.md) 及下文表格记录历史提取范围，不能当作当前业务状态。
+当前覆盖和未完成依赖见 [0.2.37 对齐交付表](../.trellis/tasks/11-24-business-parity-audit/research/0.2.37-parity-delivery.md)。[0.2.34 全项目复查](../.trellis/tasks/11-24-business-parity-audit/research/0.2.34-project-audit.md)、[0.2.10 逐页核对](page-coverage-0.2.10.md) 及下文表格记录历史提取范围，不能当作当前业务状态。0.2.37 已集成标题工作台、九种图片工作流、实际图片替换、机会操作、健康／评价及原生页工具，不能沿用初版“全部待接入”的结论。
 
 `src/original-ui.json` 为原包静态模块提取的部分 UI 结构，不代表已经接通或完整实现原版。未填充任何商品、统计、任务或 AI 生成结果。
 

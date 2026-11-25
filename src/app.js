@@ -9,16 +9,27 @@ import {FLASH_PAGE_SIZE,FLASH_GROUP_SIZE,FLASH_MAX_GROUP_SIZE,DISCOUNT_GROUP_SIZ
 import {runFlashSaleBatch,waitForNextPromotionBatch} from './flash-sale-task.js';
 import {FLASH_SKU_MODES,flashSkuEntries,flashSkuPage,resolveFlashSkuSetting,validFlashSkuValue,flashSkuPrice,editFlashSkuEntry,applyFlashSkuChanges} from './flash-sku-editor.js';
 import {mountCurrencyWorkspace,clearCurrencyRateCache,currencyInfoForRegion} from './currency-rates.js';
-import {mountCollectionWorkspace,readCollectionRecords,collectedOpportunityPlatforms} from './collection-workspace.js';
-import {readMerchantProductMedia,resolveProductMediaTargets,clearProductImage} from './product-media.js';
+import {mountCollectionWorkspace,readCollectionRecords,collectedOpportunityPlatforms,addCollectionRecords} from './collection-workspace.js';
+import {readMerchantProductMedia,assertMerchantProductMediaScope,resolveProductMediaTargets,clearProductImage} from './product-media.js';
 import {openProductImageBatch} from './product-image-batch.js';
 import {openProductOriginalDownload} from './product-original-download.js';
-import {studioWorkflow,studioMarketLanguage,buildStudioRequests} from './studio-workflows.js';
-import {loadAiHistory,putAiTask,deleteAiTask} from './ai-history.js';
+import {buildStudioRequests} from './studio-workflows.js';
+import {loadAiHistory,putAiTask,readAiHistoryTask,deleteAiTask} from './ai-history.js';
 import {renderPendingPage} from './pending-pages.js';
 import {promotionPreferenceKey,restorePromotionPreferences} from './promotion-preferences.js';
 import {summarizePromotionTask,promotionResultRecords} from './promotion-results.js';
 import {normalizePromotionNumber,stepPromotionNumber} from './promotion-number.js';
+import {mountShopHealthWorkspace} from './shop-health-workspace.js';
+import {createImageStudioDraft,transitionImageStudioMode,renderImageStudioForm,mountImageStudioForm,IMAGE_STUDIO_MODES} from './image-studio-form.js';
+import {buildSourceStudioSetRequests,sourceStudioAspectSize,SOURCE_STUDIO_SET_MODES} from './studio-set-workflows.js';
+import {openImageStudioResource} from './image-studio-resources.js';
+import {mountImageStudioPicker} from './image-studio-picker.js';
+import {mountOriginalVersions} from './version-updates.js';
+import {mountTitleWorkspace,normalizeTitleWorkspaceResult} from './title-workspace.js';
+import {mountProductImageReplacementDialog} from './product-image-replacement.js';
+import {merchantEditorPendingStorageKey} from './merchant-editor-tools.js';
+import {renderOpportunityActions,bindOpportunityActions,readOpportunitySubmissionState,applyOpportunitySubmissionRecords,
+  runOpportunitySubmission,runOpportunityCollection,collectOpportunityProducts,OPPORTUNITY_SKIP_REPEAT_KEY} from './opportunity-actions.js';
 
 const root=document.getElementById('app'),modal=document.getElementById('modal');
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -30,25 +41,38 @@ let ui,metrics,saved,ctx={connected:false};
 let state={view:'products',products:[],selected:new Set(),selectedMetrics:[],page:1,pageSize:50,total:null,hasMore:false,loading:false,error:'',warnings:[],context:null,metricsLoaded:false,loadedAt:null,showFilters:false,showExposure:false,filters:{keyword:'',categoryId:'',days:'',updateDays:'',duplicateTitleOnly:false,exposure:[]},sort:{},settings:{preset:'openai',type:'openai',baseUrl:presets[0].baseUrl,textModel:'',imageModel:'',imageProtocol:''},apiKey:'',tasks:[],models:[],studioType:'',studioPrompt:'',studioImage:'',studioSize:'1024x1024',studioCount:1,titleProduct:null,titlePrompt:'',titleResult:''};
 const active=new Map();
 let settingsDraft=null;
-const studioDrafts=new Map(),unsavedTasks=new Set();
+const unsavedTasks=new Set();
+const studioSourceDrafts=new Map(),studioSourceModes=new Set(IMAGE_STUDIO_MODES);
+let sharedStudioDraft=null;
+const structuredUploads=new Map();
+function structuredUploadStatus(token,phase,kind='images',count=1){
+  if(phase==='start')structuredUploads.set(token,{kind,count});else structuredUploads.delete(token);
+  const submit=root.querySelector('[data-image-studio-form] [type="submit"]');
+  if(submit&&state.studioType!=='free')submit.disabled=studioSubmitting||structuredUploads.size>0;
+}
+const pendingStructuredCount=kind=>[...structuredUploads.values()].filter(task=>task.kind===kind).reduce((total,task)=>total+task.count,0);
 const studioHistoryFilter={query:'',status:'',limit:8};
 let studioSubmitting=false,freeStudioModel='';
 const newOpportunityState=()=>({items:[],page:1,pageSize:OPPORTUNITIES_PAGE_SIZE,total:null,
   hasMore:false,loaded:false,loading:false,error:'',keyword:'',failedRequest:null,
-  categoryDraft:[],categories:null,types:[],opportunityType:undefined,sort:{},collected:new Map(),collectionRead:0});
+  categoryDraft:[],categories:null,types:[],opportunityType:undefined,sort:{},collected:new Map(),collectionRead:0,
+  actions:{skipRepeat:true,submissionRunning:false,collectionRunning:false,pending:false,stop:false,progress:null,logs:[],results:[]}});
 let opportunities=newOpportunityState();
 let opportunityExport=null;
 let opportunityMatch=null;
 let productMetricsLoading=false;
 let currencyRegion=null;
-let collectionScope=null,collectionLoading=false,collectionError='';
+let collectionScope=null,collectionLoading=false,collectionError='',collectionBusy=false;
 let productListLoading=false,checkingProductCount=false,productMetricsSerial=0,productStats=new Map(),reloadClearedMetrics=false;
 let productCategories=[],productCategoryDraft=[],productCategorySelection=[];
 let productWrite=null,productWriteBusy=false,titleQueue=[],trafficFilter=null;
+let titleWorkspaceController=null,titleWorkspaceHost=null,titleWorkspaceIdentity='',titleWorkspaceBusy=false;
 let trafficInputs={days:7,updated:7,limit:0};
 let optimizedTitleIds=new Set();
 let productMediaBusy=false;
-let officialQueue=[];
+let replacementState={records:[],pending:null},replacementExpected=null;
+let healthBusy=false;
+let nativeEditorPending=null;
 const promotionView=()=>['flashsales','discounts'].includes(state.view);
 const groupSizeKey=kind=>kind==='discounts'?'discountGroupSize':'flashGroupSize';
 const newFlashSaleState=(kind='flashsales')=>({kind,items:[],ids:new Set(),selected:new Set(),excluded:new Map(),showExcluded:false,
@@ -68,6 +92,7 @@ const flashExclusionReads=new Set();
 const productPageSizes=[50,100,500,1000];
 const productFetchSizes=[50,100];
 let productFetchPageSize=50;
+let hotSales=1,pluginConfigDraft=null;
 const productWindowSize=24;
 const mobileProducts=matchMedia('(max-width: 600px)');
 const wideProducts=matchMedia('(min-width: 1200px)');
@@ -75,10 +100,10 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.36';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.37';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
-  if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
+  if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
 }
 function toast(text){const node=document.getElementById('toast');node.textContent=text;node.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.classList.remove('visible'),5000);}
 function rows(){return sortProducts(filterProducts(state.products,state.filters),state.sort);}
@@ -98,8 +123,12 @@ function recentProductDates(days=7){
 }
 let dateRange=recentProductDates();
 function render(){
+  const studioForm=root.querySelector('#image-form');
+  if(state.view==='studio'&&lastRenderedView==='studio'&&studioForm?.dataset.studioFormMode===state.studioType)captureStudioForm(studioForm);
   const focused=document.activeElement;
-  const configFocus=focused?.form?.id==='flash-activity'&&lastRenderedView===state.view?{name:focused.name,value:focused.value,type:focused.type}:null;
+  const titleFocus=titleWorkspaceHost?.contains(focused)?{node:focused,start:focused.selectionStart,end:focused.selectionEnd}:null;
+  const formSelector=['flash-activity','product-fetch-settings','image-form'].includes(focused?.form?.id)?'#'+focused.form.id:focused?.form?.matches('[data-image-studio-form]')?'[data-image-studio-form]':null;
+  const configFocus=formSelector&&lastRenderedView===state.view?{form:formSelector,name:focused.name,value:focused.value,type:focused.type,selection:focused.selectionStart,end:focused.selectionEnd}:null;
   const oldMain=root.querySelector('.main'),oldSidebar=root.querySelector('.nav-items'),oldTable=root.querySelector('.table-wrap');
   if(oldMain&&lastRenderedView)scrollPositions.set(lastRenderedView,{top:oldMain.scrollTop,tableTop:oldTable?.scrollTop||0,tableLeft:oldTable?.scrollLeft||0});
   const sidebarTop=oldSidebar?.scrollTop||0,sidebarLeft=oldSidebar?.scrollLeft||0;
@@ -109,19 +138,38 @@ function render(){
   flashTableWindow=null;productTableWindow=null;
   root.innerHTML='<div class="shell'+(navCollapsed?' nav-collapsed':'')+(embeddedPanelId?' embedded':'')+'"><header class="chrome"><a class="skip-link" href="#workspace">跳到当前页面内容</a><div class="brand"><span class="logo" aria-hidden="true">极</span>'+esc(ui.brand||'TK极光')+'<span class="version">个人试用版 '+esc(trialVersion)+'</span></div><div class="connection" data-connected="'+ctx.connected+'">'+esc(ctx.connected?(state.context?'店铺 '+state.context.sellerId:'商家页面已连接'):'本地试运行 · 店铺未连接')+'</div></header><div class="layout"><nav class="sidebar" aria-label="主菜单"><div class="nav-items">'+nav+'</div>'+'<button type="button" class="nav-collapse" data-action="nav-collapse" aria-label="折叠菜单" title="'+(navCollapsed?'展开菜单':'收起菜单')+'" aria-expanded="'+(!navCollapsed)+'">'+navIcon(navCollapsed?'expand':'collapse')+'<span class="nav-label">收起菜单</span></button>'+'</nav><main class="main" id="workspace" tabindex="-1"><div class="heading"><h1>'+esc(state.titleProduct&&state.view==='products'?'AI 标题优化工作台':item.label)+'</h1>'+'</div>'+renderBody()+'</main></div></div>';
   mountCurrencyWorkspace(root.querySelector('[data-currency-workspace]'),currencyRegion||'');
+  mountCurrentTitleWorkspace();
+  if(titleFocus?.node.isConnected&&!titleFocus.node.disabled){titleFocus.node.focus({preventScroll:true});if(typeof titleFocus.start==='number')try{titleFocus.node.setSelectionRange(titleFocus.start,titleFocus.end);}catch{}}
+  const generation=scopeGeneration,healthEpoch=ctx.epoch;
   mountCollectionWorkspace(root.querySelector('[data-collection-workspace]'),{scope:collectionScope,trial:!platform.isExtension,
-    loading:collectionLoading,error:collectionError,modal});
+    loading:collectionLoading,error:collectionError,modal,epoch:ctx.epoch,onBusy:busy=>{if(generation===scopeGeneration){collectionBusy=busy;notifyPanel();}},
+    onScopeChanged:()=>{if(generation===scopeGeneration)invalidateContext(ctx.epoch);}});
+  mountShopHealthWorkspace(root.querySelector('[data-shop-health-workspace]'),{mode:state.view==='reviews'?'negativeReviews':'violations',canRead:ctx.canReadProducts,
+    epoch:healthEpoch,download:platform.download,read:async options=>{
+      try{return await platform.readShopHealth(options,healthEpoch);}catch(error){if(error.scopeChanged&&generation===scopeGeneration)invalidateContext(ctx.epoch);throw error;}
+    },onBusy:busy=>{if(generation===scopeGeneration){healthBusy=busy;notifyPanel();}}});
+  if(state.view==='studio'&&studioSourceModes.has(state.studioType)){
+    const mode=state.studioType,form=root.querySelector('[data-image-studio-form]');
+    mountImageStudioForm(root,{page:ui.pages.studio,draft:studioSourceDrafts.get(mode),canSubmit:!studioSubmitting,onSubmit:submitSourceStudioDraft,
+      isCurrent:()=>scopeGeneration===generation&&state.view==='studio'&&state.studioType!=='free',
+      hasPendingUploads:()=>structuredUploads.size>0,onUploadStatus:structuredUploadStatus,getPendingImageCount:()=>pendingStructuredCount('images'),getPendingStyleCount:()=>pendingStructuredCount('style'),
+      onChange:()=>{if(root.querySelector('[data-image-studio-form]')!==form)render();},onPickImages:pickStudioImages,
+      onPreview:(images,index)=>showImagePreview(images[index]?.url),onError:error=>toast(error.message||String(error))});
+  }
+  bindCurrentOpportunityActions();
+  mountOriginalVersions(root.querySelector('[data-original-versions]'),{version:trialVersion,read:platform.readVersionList});
   const position=scrollPositions.get(state.view);const main=root.querySelector('.main');if(position&&main)main.scrollTop=position.top;const side=root.querySelector('.nav-items');if(side){side.scrollTop=sidebarTop;side.scrollLeft=sidebarLeft;}const table=root.querySelector('.table-wrap');if(position&&table){table.scrollTop=position.tableTop;table.scrollLeft=position.tableLeft;}lastRenderedView=state.view;notifyPanel();
-  for(const control of root.querySelectorAll('#flash-activity [data-config-number]'))refreshFlashNumberControls(control);
+  for(const control of root.querySelectorAll('[data-config-number]'))refreshFlashNumberControls(control);
   if(configFocus){
-    const target=[...root.querySelectorAll('#flash-activity input')].find(input=>input.name===configFocus.name&&(configFocus.type!=='radio'||input.value===configFocus.value));
-    if(target&&!target.disabled&&!target.closest('[hidden]'))target.focus({preventScroll:true});
+    const target=[...root.querySelectorAll(`${configFocus.form} [name]`)].find(input=>input.name===configFocus.name&&(configFocus.type!=='radio'||input.value===configFocus.value));
+    if(target&&!target.disabled&&!target.closest('[hidden]')){target.focus({preventScroll:true});if(typeof configFocus.selection==='number')try{target.setSelectionRange(configFocus.selection,configFocus.end);}catch{}}
   }
 }
 function renderBody(){
-  if(state.view==='products')return state.titleProduct?titleWorkspace():products();
+  if(state.view==='products')return state.titleProduct?titleWorkspace():(nativeEditorPending?notice('商品更新结果待确认，请先在商家后台核对。')+btn('已在商家后台核对','ack-native-editor'):'')+products();
   if(state.view==='opportunities')return opportunityWorkspace();
   if(state.view==='collections')return '<div data-collection-workspace></div>'+(collectionError?btn('重试读取店铺','load-collection-scope'):'');
+  if(state.view==='violations'||state.view==='reviews')return '<div data-shop-health-workspace></div>';
   if(promotionView()){
     if(flashSale.kind!==state.view)flashSale=newFlashSaleState(state.view);
     return flashSaleWorkspace();
@@ -154,10 +202,10 @@ function opportunityWorkspace(){
         const selected=type.val===o.opportunityType;
         return btn(type.name,'switch-opportunity-type',`data-type-index="${index}" aria-pressed="${selected}" ${selected?'class="primary"':''} ${disabled?'disabled':''}`);
       }).join('')}</div>`:''}
-      ${btn('提报功能说明','opportunity-help')}${btn('提报记录')}
-      <label class="check" title="提报功能待接入"><input type="checkbox" checked disabled>不重复提报</label>
-      ${btn('一键提报全店商品')}${btn('批量采集')}${btn('导出商机','export-opportunities',disabled?'disabled':'')}
+      ${btn('提报功能说明','opportunity-help')}<fieldset class="opportunity-global-actions" data-opportunity-actions ${disabled||!o.context?'disabled':''}>${renderOpportunityActions(o.actions)}</fieldset>
+      ${btn('导出商机','export-opportunities',disabled?'disabled':'')}
     </div>
+    <div data-opportunity-action-progress>${opportunityActionProgress(o)}</div>
     <div class="table-wrap" tabindex="0" role="region" aria-label="商品机会列表" aria-busy="${o.loading}">
       <table class="opportunity-table" style="--opportunity-columns:${columns.length}">
         <thead><tr>${columns.map(label=>opportunityHead(label,o.sort)).join('')}</tr></thead>
@@ -182,6 +230,100 @@ function opportunityHead(label,sort){
   return `<th scope="col" aria-sort="${direction==='asc'?'ascending':direction==='desc'?'descending':'none'}">
     ${btn(label+(direction==='asc'?' ↑':direction==='desc'?' ↓':' ↕'),'sort-opportunities',`data-key="${key}" aria-label="按${label}排序"`)}
   </th>`;
+}
+
+const opportunityStorage={get:keys=>platform.readLocal(keys),set:data=>platform.saveLocal(data)};
+function appendOpportunityLog(actions,message){actions.logs.push(message);actions.logs=actions.logs.slice(-50);}
+function opportunityActionProgress(o=opportunities){
+  const a=o.actions,p=a.progress;
+  if(!p&&!a.logs.length)return '';
+  const summary=p?.processedOpportunities!==undefined?`已处理商机 ${p.processedOpportunities} / ${p.totalOpportunities} · 提报成功 ${p.successCount} · 失败 ${p.failedCount} · 已确认商品 ${p.totalSubmittedProducts}`:
+    p?`已处理 ${p.current} / ${p.total} · 采集成功 ${p.success} · 失败 ${p.failed} · 商品 ${p.totalProducts}`:'';
+  return `<section class="surface" aria-live="polite"><p role="status">${esc(summary)}</p>${p?.currentCategoryName?`<p>${esc(p.currentCategoryName)}</p>`:''}
+    <div class="result">${a.logs.map(log=>`<p>${esc(log)}</p>`).join('')}</div></section>`;
+}
+function refreshOpportunityActionProgress(o){
+  if(o!==opportunities||state.view!=='opportunities')return;
+  const host=root.querySelector('[data-opportunity-action-progress]');if(host)host.innerHTML=opportunityActionProgress(o);
+  notifyPanel();
+}
+function assertOpportunityActionCurrent(o,epoch){
+  if(o!==opportunities||epoch!==ctx.epoch||!ctx.canReadOpportunities)throw Object.assign(new Error('页面或店铺已切换，任务已停止。'),{scopeChanged:true});
+}
+async function refreshOpportunitySubmission(o){
+  if(!o.context||!platform.readLocal)return;
+  const local=await readOpportunitySubmissionState(o.context,opportunityStorage);
+  const key=`opportunity-pending:${o.context.region}:${o.context.sellerId}`,pending=(await platform.readLocal([key]))[key];
+  if(o!==opportunities)return;
+  o.actions.skipRepeat=local.skipRepeat;o.actions.pending=!!pending;o.actions.pendingRecord=pending??null;o.submittedIds=local.submittedIds;o.submissionRecords=local.records;
+  o.items=applyOpportunitySubmissionRecords(o.items,local.records);
+}
+function bindCurrentOpportunityActions(){
+  const host=root.querySelector('[data-opportunity-actions]');if(!host)return;
+  const o=opportunities;
+  bindOpportunityActions(host,{onSubmit:()=>startOpportunitySubmission(o),onStopSubmission:()=>{o.actions.stop=true;},
+    onCollect:source=>startOpportunityCollection(o,source),onStopCollection:()=>{o.actions.stop=true;},
+    onSkipRepeat:async value=>{await platform.saveLocal({[OPPORTUNITY_SKIP_REPEAT_KEY]:value});o.actions.skipRepeat=value;},
+    onAcknowledge:async()=>{await platform.acknowledgeOpportunityResult(o.context,ctx.epoch,o.actions.pendingRecord);if(o===opportunities){o.actions.pending=false;o.actions.pendingRecord=null;render();}},
+    onError:error=>toast(error.message)});
+}
+async function startOpportunitySubmission(o){
+  if(o!==opportunities||!o.context||o.actions.submissionRunning||o.actions.collectionRunning)return;
+  const epoch=ctx.epoch,a=o.actions,expected=o.context;
+  Object.assign(a,{submissionRunning:true,stop:false,logs:[],results:[],progress:null});render();
+  const check=()=>assertOpportunityActionCurrent(o,epoch);
+  try{
+    await refreshOpportunitySubmission(o);check();
+    if(a.pending)throw new Error('上次提报结果待确认，请先在商家后台核对。');
+    const categories=await requestOpportunity(o,{categories:true});check();
+    const result=await runOpportunitySubmission({opportunityType:o.opportunityType,nativeCategories:categories.nativeCategories,
+      skipRepeat:a.skipRepeat,submittedIds:o.submittedIds??{}},{
+      loadProducts:async()=>{const data=await platform.readOpportunitySubmissionProducts({context:expected,contextEpoch:epoch});check();return data.products;},
+      listOpportunities:async options=>{const data=await requestOpportunity(o,options);check();if(data.readError)throw new Error(data.readError);return data.opportunities;},
+      submit:options=>platform.submitOpportunityRelation({...options,expected},epoch),assertCurrent:check,shouldStop:()=>a.stop||state.view!=='opportunities',
+      saveRecord:record=>platform.saveOpportunitySubmissionRecord(expected,record,epoch),
+      // Confirmed product IDs are persisted by the background before acknowledging success to any panel.
+      saveSubmittedIds:()=>{},onProgress:progress=>{a.progress=progress;refreshOpportunityActionProgress(o);},
+      onLog:(_type,message)=>{appendOpportunityLog(a,message);refreshOpportunityActionProgress(o);}});
+    check();a.results=result.results;a.pending=!!result.pending;
+    if(result.stopReason)appendOpportunityLog(a,result.stopReason);
+    if(result.stopped)appendOpportunityLog(a,'提报已停止');
+    await refreshOpportunitySubmission(o);
+  }catch(error){if(o===opportunities){appendOpportunityLog(a,error.message);if(error.scopeChanged)invalidateContext(ctx.epoch);}}
+  finally{a.submissionRunning=false;if(o===opportunities){if(state.view==='opportunities')render();notifyPanel();}}
+}
+async function allowOpportunityCollection(o,source){
+  if(!platform.isExtension)return;
+  const origins=new Set([source==='amazon'?'https://www.amazon.com/*':'https://www.temaishuju.com/*']);
+  for(const row of o.items){try{const url=new URL(row.pic_url?.[0]);if(url.protocol==='https:'&&!url.username&&!url.password)origins.add(url.origin+'/*');}catch{}}
+  if(!await chrome.permissions.request({origins:[...origins]}))throw new Error('未授予搜图服务和商机图片的访问权限。');
+}
+async function startOpportunityCollection(o,source,opportunity){
+  if(o!==opportunities||!o.context||o.actions.submissionRunning||o.actions.collectionRunning)return;
+  await allowOpportunityCollection(o,source);
+  const epoch=ctx.epoch,a=o.actions,scope=o.context;
+  const check=()=>assertOpportunityActionCurrent(o,epoch);check();
+  Object.assign(a,{collectionRunning:true,stop:false,logs:[],results:[],progress:null});render();
+  const search=options=>platform.searchOpportunityCollection(options,scope,epoch);
+  try{
+    if(opportunity){
+      const result=await collectOpportunityProducts({scope,platform:source,opportunity,maxResults:hotSales},{search,saveRecords:addCollectionRecords,assertCurrent:check,shouldStop:()=>a.stop});
+      appendOpportunityLog(a,result.success?`已采集 ${result.productCount} 件商品`:result.message||'采集已停止');
+    }else{
+      if(!Number.isSafeInteger(o.total))throw new Error('商机总数尚未读取，请重新搜索。');
+      const records=await readCollectionRecords(scope);check();
+      const collected=new Set(records.filter(record=>record.platform===source).map(record=>String(record.source_opportunity_id)));
+      const result=await runOpportunityCollection({scope,platform:source,total:o.total,keyword:o.keyword,categoryInfos:o.categoryDraft,opportunityType:o.opportunityType,
+        maxResults:hotSales,collectedIds:collected},{search,saveRecords:addCollectionRecords,assertCurrent:check,shouldStop:()=>a.stop||state.view!=='opportunities',
+        listOpportunities:async options=>{const data=await requestOpportunity(o,options);check();if(data.readError)throw new Error(data.readError);return data.opportunities;},
+        onProgress:progress=>{a.progress=progress;refreshOpportunityActionProgress(o);},
+        onCollected:async()=>{await refreshOpportunityCollections(o);}});
+      a.results=result.results;
+      appendOpportunityLog(a,result.stopped?'采集已停止':`采集完成：成功 ${result.progress.success}，失败 ${result.progress.failed}`);
+    }
+    check();await refreshOpportunityCollections(o);
+  }catch(error){if(o===opportunities){appendOpportunityLog(a,error.message);if(error.scopeChanged)invalidateContext(ctx.epoch);}}
+  finally{a.collectionRunning=false;if(o===opportunities){if(state.view==='opportunities')render();notifyPanel();}}
 }
 
 function opportunityPages(o,disabled){
@@ -221,7 +363,7 @@ function opportunityRow(row,type2,platforms,matchDisabled){
     <td data-opportunity-collections>${opportunityCollectionTags(platforms)||'-'}</td>
     <td><div class="opportunity-actions">${btn('店内匹配预览','opportunity-match',`data-lead="${esc(row.lead_id)}" ${matchDisabled?'disabled':''}`)}
       ${Object.keys(opportunityCollectionLabels).map(key=>
-      `<button type="button" data-opportunity-collection-action="${key}" disabled title="以图搜款待接入">${opportunityCollectionAction(key,platforms)}</button>`).join('')}</div></td>
+      `<button type="button" data-action="collect-opportunity" data-lead="${esc(row.lead_id)}" data-opportunity-collection-action="${key}" ${matchDisabled?'disabled':''}>${opportunityCollectionAction(key,platforms)}</button>`).join('')}</div></td>
   </tr>`;
 }
 
@@ -256,6 +398,7 @@ async function loadOpportunities({page=1,pageSize=opportunities.pageSize,
     if(data.readError)throw new Error(data.readError);
     Object.assign(o,{items:data.opportunities,page:data.page,pageSize:data.pageSize,total:data.total,
       hasMore:data.hasMore,context:data.context,keyword,categoryDraft:data.categoryInfos,loaded:true,failedRequest:null});
+    await refreshOpportunitySubmission(o);if(o!==opportunities)return;
     notifyPanel();
     void refreshOpportunityCollections(o);
   }catch(error){
@@ -499,6 +642,10 @@ function flashNumberOptions(input){
     ...(input.hasAttribute('data-number-precision')?{precision:Number(input.dataset.numberPrecision)}:{})};
 }
 function captureFlashConfigInput(input){
+  if(input.form?.id==='product-fetch-settings'){
+    pluginConfigDraft??={hotSales,fetchSize:productFetchPageSize};pluginConfigDraft[input.name]=input.value;
+    refreshFlashNumberControls(input);return;
+  }
   if(input.form?.id!=='flash-activity'||!input.name||input.type==='radio'&&!input.checked)return;
   if(input.name==='groupSize'){
     flashSale.groupSizeDraft=input.value;
@@ -518,7 +665,7 @@ function refreshFlashNumberControls(input){
 }
 function stopFlashNumberHold(){if(flashNumberHold)clearTimeout(flashNumberHold.timer);flashNumberHold=null;}
 function normalizeFlashNumber(input){
-  if(!input.matches?.('#flash-activity [data-config-number]'))return;
+  if(!input.matches?.('[data-config-number]'))return;
   input.value=normalizePromotionNumber(input.value,flashNumberOptions(input));
   captureFlashConfigInput(input);
 }
@@ -572,7 +719,7 @@ function flashSaleWorkspace(){
   return `<div class="flash-workspace">${f.error?`<div role="alert">${notice(f.error,'error')}</div>`:''}
     ${f.snapshotError?`<div role="alert">${notice(f.snapshotError,'error')}</div>`:''}
     ${f.categoryError?`<div role="alert">${notice(`类目筛选未完成：${f.categoryError}。当前保留上次查询结果，请重新查询或重置筛选。`,'error')}${btn('重试类目查询','retry-flash-category',f.loading?'disabled':'')}</div>`:''}
-    ${f.pending?`<div class="surface" role="alert"><p>「${esc(f.pending.name)}」创建结果待确认。</p><div class="actions">
+    ${f.pending?`<div class="surface" role="alert"><p>「${esc(f.pending.name)}」活动操作结果待确认。</p><div class="actions">
       <a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">查看商家活动记录</a>${btn('我已核对活动记录','ack-flash')}</div></div>`:''}
     <form id="flash-activity" class="surface flash-config" aria-labelledby="flash-config-title">
       <div class="flash-config-head"><h2 id="flash-config-title">${label}活动配置</h2>
@@ -1298,6 +1445,12 @@ function dateLabel(value) {
 function productImagePreview(image){
   return `<button type="button" class="product-image-preview" data-action="preview-product-image" data-image="${esc(image)}" aria-label="预览商品图片"><img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`;
 }
+function showImagePreview(value){
+  const image=/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/.test(value??'')?value:safeUrl(value);
+  if(!image)return;
+  modal.innerHTML=`<div class="modal-head"><h2>图片预览</h2>${btn('关闭','close-modal')}</div><img class="studio-result-preview" src="${esc(clearProductImage(image))}" alt="商品图片" referrerpolicy="no-referrer">`;
+  if(!modal.open)modal.showModal();
+}
 function productRow(product,rowIndex) {
   const image=safeUrl(product.image);
   const title=esc(product.title);
@@ -1400,7 +1553,7 @@ function exposureFilters(){
 }
 function originalPage(){
   const page=headings();
-  const pending=renderPendingPage(page,{esc,btn,fields:renderOriginalFields,version:trialVersion});
+  const pending=renderPendingPage(page,{esc,btn,fields:renderOriginalFields,version:trialVersion,onOpenImageStudio:true});
   if(pending!==null)return pending;
   return '<div class="original-view">'+notice('初版尚未接通此页业务。以下按原代码展示已核对的控件；没有读取到记录，不能作为真实空列表。')+
     (page.headings||[]).map(label=>'<h2 class="section">'+esc(label)+'</h2>').join('')+
@@ -1413,23 +1566,26 @@ function renderOriginalFields(fields){return '<div class="fields">'+fields.map(f
   if(typeof field==='string')return '<label class="field">'+esc(field)+'<input disabled></label>';
   const type=field.type||'text';
   const label=field.label||field.placeholder||field.key;
+  if(['productDataLoadMode','submitVerifyMode'].includes(field.key))return `<fieldset disabled><legend>${esc(label)}</legend><div class="radio-group">${field.options.map(item=>`<label class="radio-option"><input type="radio" name="${esc(field.key)}" value="${esc(item.value)}" ${item.value===field.default?'checked':''}>${esc(item.label)}</label>`).join('')}</div><small class="muted">原线路授权暂缓，此项尚未生效。</small></fieldset>`;
   if(type==='checkbox'||type==='switch')return '<label class="check"><input type="checkbox" disabled '+(field.default?'checked':'')+'>'+esc(label)+'</label>';
   return '<label class="field"><span>'+esc(label)+'</span>'+(field.options?.length?'<select disabled>'+field.options.map(item=>typeof item==='string'?option(item,item,field.default):option(item.value??item.key,item.label??item.name??item.value,field.default)).join('')+'</select>':'<input type="'+(['number','date','datetime-local'].includes(type)?type:'text')+'" disabled value="'+esc(field.default??'')+'" placeholder="'+esc(field.placeholder||'')+'">')+'</label>';
 }).join('')+'</div>';}
 function settings(){
   const s=settingsDraft?.settings??state.settings,key=settingsDraft?.key??state.apiKey,page=headings();
-  return '<div class="settings-block"><section class="surface"><h2>AI 服务配置</h2>'+notice('使用你自己的服务地址和 Key。Key 仅保留在本次浏览器会话；保存配置不会发送生成请求。')+'<form id="ai-settings"><div class="fields"><label class="field">服务商<select name="preset" id="provider-preset">'+presets.map(p=>option(p.id,p.name,s.preset)).join('')+'</select></label><label class="field">接口地址<input name="baseUrl" type="url" required value="'+esc(s.baseUrl)+'" placeholder="https://api.openai.com/v1"></label><label class="field">API Key<input type="password" name="apiKey" autocomplete="off" spellcheck="false" value="'+esc(key)+'"></label><label class="field">文字模型 ID<input name="textModel" value="'+esc(s.textModel)+'" list="model-options" placeholder="填写服务商提供的模型 ID"></label><label class="field">图片模型 ID<input name="imageModel" value="'+esc(s.imageModel)+'" list="model-options" placeholder="填写图片生成模型 ID"></label>'+(s.type==='compatible'?'<label class="field">图片接口协议<select name="imageProtocol">'+option('','不启用（仅文字）',s.imageProtocol)+option('openai-images','服务商明确支持 OpenAI Images',s.imageProtocol)+'</select></label>':'')+'</div><datalist id="model-options">'+state.models.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</datalist><div class="actions"><button type="submit" class="primary">保存</button>'+btn('获取模型列表','models')+btn('清除 Key','clear-key')+'</div></form></section><section class="surface"><h2>原插件配置</h2>'+productFetchSettings()+renderOriginalFields((page.fields||[]).filter(field=>field.key!=='pageSize'))+(page.controls||[]).map(control=>'<label class="settings-row"><span>'+esc(control.label)+'</span><input type="checkbox" data-page-tool="'+esc(control.key)+'" '+(state.pageTools?.[control.key]!==false?'checked':'')+'></label>').join('')+'</section></div>';
+  return '<div class="settings-block"><section class="surface"><h2>AI 服务配置</h2>'+notice('使用你自己的服务地址和 Key。Key 仅保留在本次浏览器会话；保存配置不会发送生成请求。')+'<form id="ai-settings"><div class="fields"><label class="field">服务商<select name="preset" id="provider-preset">'+presets.map(p=>option(p.id,p.name,s.preset)).join('')+'</select></label><label class="field">接口地址<input name="baseUrl" type="url" required value="'+esc(s.baseUrl)+'" placeholder="https://api.openai.com/v1"></label><label class="field">API Key<input type="password" name="apiKey" autocomplete="off" spellcheck="false" value="'+esc(key)+'"></label><label class="field">文字模型 ID<input name="textModel" value="'+esc(s.textModel)+'" list="model-options" placeholder="填写服务商提供的模型 ID"></label><label class="field">图片模型 ID<input name="imageModel" value="'+esc(s.imageModel)+'" list="model-options" placeholder="填写图片生成模型 ID"></label>'+(s.type==='compatible'?'<label class="field">图片接口协议<select name="imageProtocol">'+option('','不启用（仅文字）',s.imageProtocol)+option('openai-images','服务商明确支持 OpenAI Images',s.imageProtocol)+'</select></label>':'')+'</div><datalist id="model-options">'+state.models.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</datalist><div class="actions"><button type="submit" class="primary">保存</button>'+btn('获取模型列表','models')+btn('清除 Key','clear-key')+'</div></form></section><section class="surface"><h2>原插件配置</h2>'+productFetchSettings()+renderOriginalFields((page.fields||[]).filter(field=>!['pageSize','hotSales'].includes(field.key)))+'<h3>页面按钮控制</h3><p class="hint">控制各页面浮窗/工具条的显示隐藏，修改后立即生效</p>'+(page.controls||[]).map(control=>'<label class="settings-row"><span>'+esc(control.label)+'</span><input type="checkbox" data-page-tool="'+esc(control.key)+'" '+(state.pageTools?.[control.key]!==false?'checked':'')+'></label>').join('')+'</section></div>';
 }
 function productFetchSettings(){
-  return `<form id="product-fetch-settings" class="toolbar">
-    <label>商品管理每页数量 <select name="fetchSize">${productFetchSizes.map(size=>option(size,size,productFetchPageSize)).join('')}</select></label>
-    <button type="submit">保存商品配置</button></form>`;
+  const draft=pluginConfigDraft??{hotSales,fetchSize:productFetchPageSize};
+  return `<h3>基础配置</h3><p class="hint">采集与商品管理相关参数，保存后生效</p><form id="product-fetch-settings" class="fields">
+    <label class="field">热销同款数量<span class="flash-number"><input name="hotSales" aria-label="热销同款数量" type="number" min="1" max="50" step="any" data-config-number data-number-step="1" value="${esc(draft.hotSales)}" placeholder="1-50">${flashNumberControls('hotSales','热销同款数量')}</span><small>1688 / 亚马逊采集热销同款数量</small></label>
+    <label class="field">商品管理每页数量<span class="flash-number"><input name="fetchSize" aria-label="商品管理每页数量" type="number" min="50" max="100" step="any" data-config-number data-number-step="50" value="${esc(draft.fetchSize)}" placeholder="50或100">${flashNumberControls('fetchSize','商品管理每页数量')}</span><small>商品管理页每页加载数量（50 或 100）</small></label></form>`;
 }
 const cacheKinds={productList:'products',metrics:'metrics',currency:'currency',flashSaleProducts:'promotion'};
 function cacheSettings(page){
   return `<section class="surface"><h2>清除缓存</h2><form id="cache-settings"><div class="fields">${(page.cacheOptions||[]).map(item=>
     `<label class="check"><input type="checkbox" name="cache" value="${esc(item.key)}" ${platform.isExtension&&Object.hasOwn(cacheKinds,item.key)?'':'disabled'}> ${esc(item.label)}</label>`).join('')}</div>
-    <div class="footer"><button type="submit" disabled>清除选中缓存</button></div></form></section>`;
+    <div class="footer"><button type="button" data-action="select-all-caches" ${platform.isExtension?'':'disabled'}>全选</button><button type="submit" disabled>清除选中缓存</button></div></form></section>
+    <div class="actions"><button type="submit" form="product-fetch-settings" class="primary">保存</button>${btn('重置','reset-plugin-config')}</div>`;
 }
 async function clearSelectedCaches(form){
   const keys=new FormData(form).getAll('cache');
@@ -1465,16 +1621,24 @@ async function clearSelectedCaches(form){
   }
 }
 function studioTypes(){return ui.pages.studio?.fields?.find(field=>field.key==='feature')?.options||[];}
+function changeStudioMode(nextMode){
+  const page=ui.pages.studio,previousMode=state.studioType;
+  if(studioSourceModes.has(previousMode))sharedStudioDraft=studioSourceDrafts.get(previousMode)??sharedStudioDraft;
+  if(page.studioFeatures?.[nextMode]){
+    if(sharedStudioDraft)Object.assign(sharedStudioDraft,transitionImageStudioMode(page,sharedStudioDraft,nextMode));
+    else sharedStudioDraft=createImageStudioDraft(page,nextMode,{region:state.context?.region,modelCode:state.settings.imageModel});
+    studioSourceDrafts.set(nextMode,sharedStudioDraft);
+  }
+  state.studioType=nextMode;
+}
 function studio(){
   const page=ui.pages.studio||{},types=studioTypes();
   if(!state.studioType&&types.length)state.studioType=typeof types[0]==='string'?types[0]:types[0].value||types[0].key;
-  const workflow=studioWorkflow(page,state.studioType,state.context?.region);
-  const form=workflow?structuredStudioFields(page,workflow):state.studioType==='free'?freeStudioFields(page):
-    notice('此创作类型的多图规划或生成流程待接入。')+'<button type="submit" disabled>提交任务</button>';
+  if(studioSourceModes.has(state.studioType)&&!studioSourceDrafts.has(state.studioType)){sharedStudioDraft??=createImageStudioDraft(page,state.studioType,{region:state.context?.region,modelCode:state.settings.imageModel});studioSourceDrafts.set(state.studioType,sharedStudioDraft);}
   return '<div class="toolbar">'+btn('图片创作','studio-image','class="primary"')+btn('视频创作')+'</div><div class="type-list">'+
     types.map(item=>{const value=typeof item==='string'?item:item.value||item.key;const label=typeof item==='string'?item:item.label;
       return '<button data-studio-type="'+esc(value)+'" aria-pressed="'+(state.studioType===value)+'">'+esc(label)+'</button>';}).join('')+'</div>'+
-    `<div class="studio-workspace"><form id="image-form" class="studio-fields surface">${form}</form>${studioHistory()}</div>`;
+    `<div class="studio-workspace"><div>${studioSourceModes.has(state.studioType)?renderImageStudioForm(page,studioSourceDrafts.get(state.studioType),{canSubmit:!studioSubmitting,canPickImages:true,pendingImages:pendingStructuredCount('images'),pendingStyle:pendingStructuredCount('style'),hasPendingUploads:structuredUploads.size>0}):`<form id="image-form" data-studio-form-mode="free" class="studio-fields surface">${freeStudioFields(page)}</form>`}<p class="muted">提交后由本人配置的图片服务生成，使用该服务额度。</p></div>${studioHistory()}</div>`;
 }
 function studioModelInput(value){
   return `<label class="field">模型<input name="model" value="${esc(value||state.settings.imageModel)}" placeholder="填写图片模型 ID"></label>`;
@@ -1492,40 +1656,11 @@ function freeStudioFields(page){
     <div class="parameters">${studioSizes(state.studioSize)}<label>生成数量 <input name="count" type="number" value="${single?1:state.studioCount}" min="1" step="1" ${single?'disabled':''} class="quantity"></label></div>
     <div class="actions"><button type="submit" class="primary" ${studioSubmitting?'disabled':''}>提交任务</button></div>`;
 }
-function getStudioDraft(workflow){
-  if(!studioDrafts.has(workflow.id))studioDrafts.set(workflow.id,
-    {...workflow.defaults,options:{...workflow.defaults.options},size:'1024x1024',images:[],styleReference:'',description:'',productCategory:''});
-  return studioDrafts.get(workflow.id);
-}
-function structuredStudioFields(page,workflow){
-  const draft=getStudioDraft(workflow),single=state.settings.type==='gemini';
-  const fields=workflow.fields.map(field=>{
-    const {key,label}=field,value=draft.options[key]??'';
-    if(field.type==='textarea')return `<label class="field">${esc(label)}<textarea name="option:${esc(key)}" maxlength="${field.maxLength}" placeholder="${esc(field.placeholder)}">${esc(value)}</textarea></label>`;
-    if(field.type==='radio')return `<fieldset><legend>${esc(label)}</legend>${field.options.map(choice=>
-      `<label class="check"><input type="radio" name="option:${esc(key)}" value="${esc(choice.value)}" ${value===choice.value?'checked':''}>${esc(choice.label)}</label>`).join('')}</fieldset>`;
-    return `<label class="field">${esc(label)}<select name="option:${esc(key)}">${field.options.map(choice=>option(choice.value,choice.label,value)).join('')}</select></label>`;
-  }).join('');
-  const locationField=(name,label,items)=>`<label class="field">${label}<select name="${name}">${items.map(item=>option(item.value,item.label,draft[name])).join('')}</select></label>`;
-  const thumb=(ref,label)=>`<img class="studio-reference" src="${esc(ref)}" alt="${label}">`;
-  return `<div class="fields">${studioModelInput(draft.model)}
-    <label class="field">${esc(workflow.uploadTitle)}<input name="workflowImages" type="file" accept="${acceptedStudioImages}" ${workflow.maxImages>1?'multiple':''}>
-    <small class="muted">${esc(workflow.uploadHint)}</small></label>
-    ${workflow.requiresStyleReference?`<label class="field">风格参考图<input name="styleReference" type="file" accept="${acceptedStudioImages}"></label>`:''}</div>
-    <div class="studio-references">${draft.images.map((ref,index)=>thumb(ref,`商品参考图 ${index+1}`)).join('')}${draft.styleReference?thumb(draft.styleReference,'风格参考图'):''}</div>
-    <div class="fields">${workflow.showMarket?locationField('country','国家 / 市场',page.studioCountries):''}
-    ${workflow.showLanguage?locationField('language','图片语言',page.studioLanguages):''}
-    ${fields}<label class="field">商品类目（选填）<input name="productCategory" maxlength="80" placeholder="例如：耳机、连衣裙" value="${esc(draft.productCategory)}"></label></div>
-    <label class="field">${esc(workflow.descriptionTitle)}<textarea name="description" placeholder="${esc(workflow.descriptionPlaceholder)}">${esc(draft.description)}</textarea></label>
-    <div class="parameters">${studioSizes(draft.size)}<label>${esc(workflow.countTitle)} <select name="count" ${single?'aria-describedby="studio-count-limit"':''}>${(single?[1]:workflow.counts).map(value=>option(value,value,single?1:draft.count)).join('')}</select></label></div>
-    ${single?'<p class="muted" id="studio-count-limit">当前 Gemini 图片协议每次生成 1 张。</p>':''}
-    <p class="muted">提交后由已配置的图片服务生成，使用服务额度。</p>
-    <div class="actions"><button type="submit" class="primary" ${studioSubmitting?'disabled':''}>提交任务</button></div>`;
-}
 function studioHistory(){
   return `<section class="studio-history surface"><div class="group-head"><h2>任务记录</h2>${btn('刷新','refresh-ai-history')}</div>
     <div class="actions studio-history-filters"><input type="search" data-studio-history-query aria-label="按商品 ID 或提示词筛选" placeholder="商品 ID 或提示词" value="${esc(studioHistoryFilter.query)}">
     <select data-studio-history-status aria-label="按生成状态筛选">${[['','全部状态'],['生成中','生成中'],['已完成','已完成'],['生成失败','生成失败'],['待核对','待核对']].map(([value,label])=>option(value,label,studioHistoryFilter.status)).join('')}</select></div>
+    ${replacementState.pending?notice('商品图片替换结果待核对，请先检查商家商品。')+btn('已在商家后台核对','ack-image-replacement'):''}
     <div class="task-list" data-studio-history-list>${studioHistoryContents()}</div></section>`;
 }
 function studioHistoryContents(){
@@ -1541,38 +1676,84 @@ function refreshStudioHistoryView(){
   if(list)list.innerHTML=studioHistoryContents();
 }
 async function refreshAiHistory(){
+  const generation=scopeGeneration,epoch=ctx.epoch,expected=state.context||replacementExpected;
   const stored=await loadAiHistory(saved.tasks??[]);
   const local=state.tasks.filter(task=>active.has(task.id)||unsavedTasks.has(task.id));
   state.tasks=[...new Map([...stored,...local].map(task=>[task.id,task])).values()].sort((a,b)=>b.createdAt-a.createdAt);
+  if(platform.isExtension&&ctx.canReadProducts&&expected&&generation===scopeGeneration){try{const snapshot=await imageReplacementRequest('state',{},expected);if(generation===scopeGeneration&&epoch===ctx.epoch)replacementState=snapshot;}catch{/* Scope checks remain authoritative when opening or submitting a replacement. */}}
   refreshStudioHistoryView();
 }
 function taskCard(task){
   const attrs=`data-task="${esc(task.id)}"`;
   const title=task.workflow||String(task.prompt??'').slice(0,100);
   const images=(task.images||[]).map((img,index)=>`<div class="image-result"><img src="${esc(img.url)}" alt="生成结果" loading="lazy">
-    <div class="actions">${btn('预览','preview-ai-result',`${attrs} data-index="${index}"`)}${btn('下载','download-result',`${attrs} data-index="${index}"`)}</div></div>`).join('');
+    <div class="actions">${btn('预览','preview-ai-result',`${attrs} data-index="${index}"`)}${btn('下载','download-result',`${attrs} data-index="${index}"`)}</div>${replacementState.records.filter(record=>(record.taskId||record.sourceId)===task.id&&record.resultIndex===index).map(record=>`<small>${esc(({updated:'已替换',pending_review:'已提交审核',verification_required:'需要平台验证',failed:'替换失败',unknown:'替换待核对',submitting:'替换中'})[record.status]||record.status)}${record.message?' · '+esc(record.message):''}</small>`).join('')}</div>`).join('');
   return `<article class="task"><div class="task-title"><span>${esc(title)}</span><span class="pill">${esc(task.status)}</span></div>
     <small>${esc(task.model)} · ${esc(new Date(task.createdAt).toLocaleString())}${task.productId?` · 商品 ${esc(task.productId)}`:''}</small>
     ${task.error?notice(task.error,'error'):''}${task.text?`<div class="result">${esc(task.text)}</div>`:''}${images}
-    <div class="actions">${active.has(task.id)?btn('停止','stop-task',attrs):task.status==='生成中'?'':btn('删除本机记录','delete-ai-history',attrs)}</div></article>`;
+    <div class="actions">${active.has(task.id)?btn('停止','stop-task',attrs):task.status==='生成中'?'':btn('删除本机记录','delete-ai-history',attrs)}${task.images?.length&&task.status!=='生成中'?btn('替换商品图片','replace-ai-images',attrs+(platform.isExtension&&ctx.canReadProducts?'':' disabled title="请在已登录的商家后台打开面板"')):''}</div></article>`;
 }
-function captureStudioForm(form,workflow){
+async function imageReplacementRequest(action,options={},expected=replacementExpected||state.context){
+  const response=await chrome.runtime.sendMessage({type:'PRODUCT_IMAGE_REPLACEMENT',action,options:{...options,expected},contextEpoch:ctx.epoch});
+  if(!response?.ok)throw Object.assign(new Error(response?.error||'商品图片替换请求未完成。'),{code:response?.code,origins:response?.origins,requestNotSent:response?.requestNotSent,scopeChanged:response?.scopeChanged});
+  return response.data;
+}
+async function showAiImageReplacement(taskId){
+  if(!platform.isExtension||!ctx.canReadProducts)throw new Error('请在已登录的商家后台打开面板。');
+  const task=state.tasks.find(task=>task.id===taskId);if(!task?.images?.length||task.status==='生成中')return;
+  const generation=scopeGeneration,epoch=ctx.epoch;
+  const expected=(await platform.readProducts({contextEpoch:epoch,scopeOnly:true,includeMetrics:false})).context;
+  const isCurrent=()=>generation===scopeGeneration&&ctx.epoch===epoch;
+  if(!isCurrent())return;
+  replacementExpected=expected;
+  const initialReplacement=await imageReplacementRequest('state',{},expected);if(!isCurrent())return;replacementState=initialReplacement;
+  if(replacementState.pending){render();toast('上次商品图片替换结果待核对，请先检查商家商品。');return;}
+  const sources=task.sourceImages??[],ids=[...new Set(sources.map(source=>source.productId).filter(Boolean))];
+  const source=ids.length===1?sources.find(source=>source.productId===ids[0]):null;
+  const binding=task.productId&&task.sellerId&&task.region?{productId:task.productId,sellerId:task.sellerId,region:task.region}:source;
+  const same=binding?.sellerId===expected.sellerId&&binding?.region===expected.region;
+  const candidates=task.images.map((image,index)=>({key:task.id+':'+index,groupId:task.groupId||task.id,sourceId:task.id,resultIndex:index,resultUrl:image.url,
+    ...(same?{productId:binding.productId,productName:task.productName||source?.productName,sellerId:expected.sellerId,region:expected.region,...(sources.length===1&&source?.productId===binding.productId?{sourceImage:sources[0]}:{})}:{})}));
+  const assertScope=async scope=>{
+    if(!isCurrent())throw new Error('页面或店铺已切换，图片替换已停止。');
+    if(scope.sellerId!==expected.sellerId||scope.region!==expected.region)throw new Error('目标商品所属店铺与当前店铺不符。');
+    await assertMerchantProductMediaScope(expected,epoch);if(!isCurrent())throw new Error('页面或店铺已切换。');
+  };
+  const pickProduct=()=>new Promise(resolve=>{
+    const dialog=document.createElement('dialog');dialog.className='modal';document.body.append(dialog);let chosen=null;
+    const picker=mountImageStudioPicker(dialog,{mode:'product',maxCount:1,expected,products:state.products,categories:productCategories,isCurrent,
+      readProducts:async()=>{await assertScope(expected);if(state.products.length&&state.context?.sellerId===expected.sellerId&&state.context?.region===expected.region)return state.products;
+        const data=await platform.readProducts({contextEpoch:epoch,expectedSellerId:expected.sellerId,expectedRegion:expected.region,expectedOrigin:expected.origin,storeList:true,page:1,pageSize:productFetchPageSize,includeMetrics:false});
+        const products=[...data.products];for(let page=2;products.length<data.total;page++){const next=await platform.readProducts({contextEpoch:epoch,expectedSellerId:expected.sellerId,expectedRegion:expected.region,expectedOrigin:expected.origin,storeList:true,page,pageSize:data.pageSize,includeMetrics:false});await assertScope(expected);if(next.total!==data.total||!next.products.length)throw new Error('读取期间商品列表发生变化，请重试。');products.push(...next.products);}return products;},
+      assertScope,onConfirm:product=>{chosen=product;},onClose:()=>dialog.close()});
+    dialog.addEventListener('close',()=>{picker.dispose();dialog.remove();resolve(chosen);},{once:true});dialog.showModal();
+  });
+  const container=document.createElement('div');document.body.append(container);let controller;
+  controller=mountProductImageReplacementDialog(container,{candidates,isCurrent,assertScope,
+    readSnapshot:productId=>imageReplacementRequest('snapshot',{productId},expected),readDetail:productId=>imageReplacementRequest('detail',{productId},expected),onPickProduct:pickProduct,
+    onProductChosen:(_sources,product)=>{Object.assign(task,{productId:product.productId,productName:product.productName,sellerId:product.sellerId,region:product.region,origin:expected.origin});void persistTask(task).catch(()=>toast('商品关联未能保存到本机，确认前请核对目标商品。'));},
+    onClose:()=>setTimeout(()=>{controller?.dispose();container.remove();},0),onError:error=>toast(error.message),
+    onSubmit:async jobs=>{
+      productMediaBusy=true;notifyPanel();
+      const payload=jobs.map(job=>({productId:job.productId,items:job.items.map(item=>({taskId:item.sourceId,resultIndex:item.resultIndex,target:item.target}))}));
+      try{
+        let data;const granted=new Set();
+        for(;;){try{await assertScope(expected);data=await imageReplacementRequest('submit',{jobs:payload},expected);break;}catch(error){
+          if(error.code!=='PERMISSION_REQUIRED'||error.requestNotSent!==true||!Array.isArray(error.origins)||!error.origins.length||error.origins.every(origin=>granted.has(origin)))throw error;
+          const allowed=await chrome.permissions.request({origins:error.origins});if(!allowed)throw new Error('图片上传所需地址未获授权，本次尚未修改商品。');
+          for(const origin of error.origins)granted.add(origin);
+        }}
+        if(isCurrent()){const snapshot=data?.records?data:await imageReplacementRequest('state',{},expected);if(!isCurrent())return;replacementState=snapshot;if(state.view==='studio')render();toast(replacementState.pending?'图片替换结果待核对，请检查商家商品。':'图片替换已处理，结果已记录。');}
+      }finally{if(isCurrent()){productMediaBusy=false;notifyPanel();}}
+    }});
+}
+function captureStudioForm(form){
   const values=new FormData(form);
   const model=String(values.get('model')??'').trim(),override=model===state.settings.imageModel?'':model;
-  if(!workflow){
-    freeStudioModel=override;
-    state.studioPrompt=String(values.get('prompt')??'');
-    state.studioSize=String(values.get('size')??'1024x1024');
-    state.studioCount=Number(values.get('count')??1);
-    return;
-  }
-  const draft=getStudioDraft(workflow);
-  draft.model=override;
-  for(const key of ['size','country','language','description','productCategory']){
-    if(values.has(key))draft[key]=String(values.get(key));
-  }
-  draft.count=Number(values.get('count')??draft.count);
-  for(const field of workflow.fields)if(values.has('option:'+field.key))draft.options[field.key]=String(values.get('option:'+field.key));
+  freeStudioModel=override;
+  state.studioPrompt=String(values.get('prompt')??'');
+  state.studioSize=String(values.get('size')??'1024x1024');
+  state.studioCount=Number(values.get('count')??1);
 }
 function readStudioImage(file){
   return new Promise((resolve,reject)=>{
@@ -1582,15 +1763,173 @@ function readStudioImage(file){
     reader.readAsDataURL(file);
   });
 }
-function titleWorkspace(){
-  const p=state.titleProduct;
-  const picker=titleQueue.length>1?`<select data-title-product aria-label="选择待优化商品" ${state.titleBusy||productWriteBusy?'disabled':''}>${titleQueue.map(id=>{
-    const product=state.products.find(item=>item.id===id);
-    return product?option(id,product.title,p.id):'';
-  }).join('')}</select>`:'';
-  return '<div class="workspace-stack"><div class="toolbar">'+btn('返回商品管理','back-products')+picker+btn('生成新标题','generate-title','class="primary" '+(state.titleBusy?'disabled':''))+btn('清除生成的标题','clear-title')+'</div><div class="split"><section><h2>商品信息</h2><div class="result">'+esc(p.title)+'<br><small>ID: '+esc(p.id)+'</small></div></section><section><h2>AI 生成新标题</h2><div class="result">'+esc(state.titleResult||'点击开始生成标题预览')+'</div><p class="muted">中文意思: '+esc(ui.titleWorkspace.labels.noTranslation)+'</p><div class="footer">'+btn('立即修改','write-title',state.titleResult&&state.titleResult!==p.title?productWriteDisabled():'disabled')+'</div></section></div><div class="surface title-instructions"><label class="field"><span>自定义AI优化指令</span><textarea id="title-prompt" placeholder="输入标题优化指令">'+esc(state.titlePrompt)+'</textarea></label><div class="footer">'+btn('恢复默认','restore-title')+'</div></div></div>';
+async function pickStudioImages({kind='images',selectedUrls=[],maxCount=6}={}){
+  const expected=state.context,generation=scopeGeneration,epoch=ctx.epoch,mode=state.studioType;
+  const current=()=>scopeGeneration===generation&&ctx.epoch===epoch&&state.view==='studio'&&state.studioType===mode;
+  if(!current())return null;
+  return new Promise(resolve=>{
+    let chosen=null,controller;
+    const finish=()=>{controller?.dispose();resolve(chosen);};
+    modal.addEventListener('close',finish,{once:true});
+    if(!modal.open)modal.showModal();
+    controller=mountImageStudioPicker(modal,{products:state.products,categories:productCategories,expected,maxCount,existingUrls:selectedUrls,
+      isCurrent:()=>current()&&modal.open,readProducts:async()=>state.products,
+      readMedia:productId=>readMerchantProductMedia(productId,expected,epoch),
+      assertScope:()=>assertMerchantProductMediaScope(expected,epoch),onConfirm:images=>{chosen=images;},onClose:()=>modal.close()});
+  });
 }
-function updates(){return renderPendingPage(ui.pages.updates,{esc,btn,fields:renderOriginalFields,version:trialVersion});}
+function titleWorkspace(){return '<div data-title-workspace></div>';}
+function currentTitleWorkspaceIdentity(){
+  const context=state.context;
+  return state.view==='products'&&state.titleProduct&&context?JSON.stringify([scopeGeneration,context.origin,context.region,context.sellerId,
+    state.settings.type,normalizeBaseUrl(state.settings.baseUrl),state.settings.textModel,state.apiKey,titleQueue]):'';
+}
+function disposeTitleWorkspace(){
+  titleWorkspaceIdentity='';titleWorkspaceController?.destroy();titleWorkspaceController=null;titleWorkspaceHost=null;titleWorkspaceBusy=false;
+}
+async function enterOwnTitleWorkspace(ids){
+  if(titleWorkspaceBusy)throw new Error('请先停止标题预览，再离开工作台');
+  if(!ctx.canReadProducts||!state.context)throw new Error('请先读取当前商家店铺商品。');
+  if(!state.apiKey)throw new Error('请先在插件配置中填写 API Key。');
+  if(!state.settings.textModel)throw new Error('请先在插件配置中填写本次使用的模型 ID。');
+  normalizeBaseUrl(state.settings.baseUrl);
+  const selected=ids.map(id=>state.products.find(product=>product.id===id)).filter(Boolean);
+  if(!selected.length)throw new Error('请先选择要优化的商品。');
+  disposeTitleWorkspace();titleQueue=selected.map(product=>product.id);state.titleProduct=selected[0];state.view='products';
+  if(modal.open)modal.close();render();
+}
+function mountCurrentTitleWorkspace(){
+  const placeholder=root.querySelector('[data-title-workspace]'),identity=currentTitleWorkspaceIdentity();
+  if(!placeholder||!identity){disposeTitleWorkspace();return;}
+  if(titleWorkspaceController&&titleWorkspaceIdentity===identity&&titleWorkspaceHost){placeholder.replaceWith(titleWorkspaceHost);return;}
+  disposeTitleWorkspace();titleWorkspaceIdentity=identity;titleWorkspaceHost=placeholder;
+  const expected={...state.context},epoch=ctx.epoch,generation=scopeGeneration,provider={...state.settings,apiKey:state.apiKey};
+  const selected=titleQueue.map(id=>state.products.find(product=>product.id===id)).filter(Boolean);
+  const isCurrent=()=>titleWorkspaceIdentity===identity&&currentTitleWorkspaceIdentity()===identity;
+  const prefsKey='jg_product_manage_config-new-2';
+  const cache=(async()=>{
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(provider.apiKey));
+    const credentialScope=[...new Uint8Array(hash)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+    const cacheScope=JSON.stringify([expected.origin,expected.region,expected.sellerId,provider.type,normalizeBaseUrl(provider.baseUrl),provider.textModel,credentialScope]);
+    return {key:'jg_title_optimize_result_cache:'+cacheScope,cacheScope};
+  })();
+  let savedRows={};
+  const assertScope=async()=>{
+    if(!isCurrent())throw Object.assign(new Error('店铺或地区已变化，请返回商品管理后重新进入。'),{scopeChanged:true,requestNotSent:true});
+    try{
+      const result=await platform.readProducts({scopeOnly:true,includeMetrics:false,expectedSellerId:expected.sellerId,expectedRegion:expected.region,expectedOrigin:expected.origin,contextEpoch:epoch});
+      const scope=result?.context;
+      if(!isCurrent()||!scope||scope.sellerId!==expected.sellerId||scope.region!==expected.region||scope.origin!==expected.origin)
+        throw Object.assign(new Error('店铺或地区已变化，请返回商品管理后重新进入。'),{scopeChanged:true});
+      return scope;
+    }catch(error){throw Object.assign(error,{requestNotSent:true});}
+  };
+  titleWorkspaceController=mountTitleWorkspace(placeholder,{products:selected,scope:expected,region:expected.region,
+    exposureDays:Math.max(1,Math.round((new Date(dateRange[1])-new Date(dateRange[0]))/86400000)+1),autoGenerate:true,
+    defaultPrompt:defaultTitlePrompt(),modal,isCurrent,
+    loadRows:async()=>{
+      const {key,cacheScope}=await cache,data=(await platform.readLocal([key]))[key];
+      savedRows=data?.version===1&&data.cacheScope===cacheScope&&data.items&&typeof data.items==='object'?data.items:{};
+      return structuredClone(savedRows);
+    },
+    saveRows:async rows=>{
+      const {key,cacheScope}=await cache;
+      return navigator.locks.request('personal-tk-title-cache:'+key,async()=>{
+      const data=(await platform.readLocal([key]))[key];
+      const previous=data?.version===1&&data.cacheScope===cacheScope&&data.items&&typeof data.items==='object'?data.items:{};
+      const changes=Object.fromEntries(Object.entries(rows).filter(([id,row])=>JSON.stringify(savedRows[id])!==JSON.stringify(row)));
+      for(const [id,row]of Object.entries(changes))for(const field of ['previewRequestId','applyRequestId']){
+        const actual=previous[id]?.[field],old=savedRows[id]?.[field];if(actual!==old&&row[field]!==actual)throw new Error('另一面板已更新这条标题任务，请重新读取，未覆盖实际任务。');
+      }
+      for(const [id,row]of Object.entries(changes)){const acknowledgement=row.uncertainAcknowledgements?.at(-1),old=savedRows[id]?.uncertainAcknowledgements?.at(-1);
+        if(acknowledgement&&JSON.stringify(acknowledgement)!==JSON.stringify(old)&&previous[id]?.[acknowledgement.kind==='preview'?'previewRequestId':'applyRequestId']!==acknowledgement.requestId)throw new Error('核对前任务已变化，未清除新的标题任务。');}
+      await platform.saveLocal({[key]:{version:1,cacheScope,items:{...previous,...changes}}});savedRows=structuredClone(rows);
+      });
+    },
+    loadPreferences:async()=>{
+      const data=(await platform.readLocal([prefsKey]))[prefsKey]??{};
+      return {enableCustomPrompt:data.enableCustomPrompt??false,customPrompt:data.customPrompt||defaultTitlePrompt(),removeBrand:data.removeBrand??true};
+    },
+    savePreferences:async preferences=>{
+      const previous=(await platform.readLocal([prefsKey]))[prefsKey]??{};
+      await platform.saveLocal({[prefsKey]:{...previous,enableCustomPrompt:preferences.enableCustomPrompt,
+        customPrompt:preferences.customPrompt.trim()||defaultTitlePrompt(),removeBrand:preferences.removeBrand}});
+    },
+    generate:async request=>{
+      await assertScope();
+      try{await platform.allowProvider(provider.baseUrl);}catch(error){throw Object.assign(error,{requestNotSent:true});}
+      await assertScope();
+      const controller=new AbortController(),task={id:request.requestId,requestId:request.requestId,kind:'title',productId:request.product.id,
+        sellerId:expected.sellerId,region:expected.region,origin:expected.origin,prompt:request.originalTitle,model:provider.textModel,status:'生成中',createdAt:Date.now()};
+      try{await persistTask(task);await assertScope();}catch(error){
+        task.status='生成失败';task.error=error.message;await persistTask(task).catch(()=>{});throw Object.assign(error,{requestNotSent:true});
+      }
+      state.tasks.unshift(task);active.set(task.id,controller);notifyPanel();
+      try{
+        const instructions=request.promptConfig.enableCustomPrompt?request.promptConfig.customPrompt:defaultTitlePrompt();
+        const system=instructions+(request.promptConfig.removeBrand?ui.titleWorkspace.brandRemovalPrompt||'':'')+
+          '\n\n本次按工作台格式仅返回一个 JSON 对象，不要 Markdown 或其他说明：{"t":"优化后的商品标题，保持原标题语言","zh":"该优化标题的中文意思"}。JSON 的 t 字段遵守前述标题规则；zh 单独提供中文释义，不把中文混入 t。只依据用户真实原标题，不虚构商品属性。';
+        const result=await platform.callAI('generateText',provider,{system,prompt:request.originalTitle},controller.signal);
+        let value;
+        try{value=JSON.parse(String(result.text??'').trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1'));}
+        catch{throw Object.assign(new Error('AI 返回的工作台数据格式错误，请检查本人服务返回的 t / zh JSON。'),{knownResult:true});}
+        const output=normalizeTitleWorkspaceResult(value);task.status='已完成';task.text=output.t;task.titleZh=output.zh;task.remoteId=result.id||'';return output;
+      }catch(error){
+        task.status=!error.knownResult&&!error.requestNotSent&&(controller.signal.aborted||['TIMEOUT','NETWORK_ERROR','INVALID_RESPONSE'].includes(error.code)||!Number.isFinite(Number(error.status))||Number(error.status)>=500)?'待核对':'生成失败';
+        task.error=error.message;throw error;
+      }finally{
+        try{await persistTask(task);}catch{task.error=(task.error?task.error+'；':'')+'任务未能保存到本机。';toast(task.error);}
+        active.delete(task.id);notifyPanel();
+      }
+    },
+    apply:async({productId,title,previousTitle,requestId})=>{
+      await assertScope();productWriteBusy=true;notifyPanel();
+      try{
+        const result=await platform.applyTitlePreview({productId,title,previousTitle,requestId,promptConfig:{...titleWorkspaceController.state.preferences},expected},epoch);
+        if(isCurrent())nativeEditorPending=result.pending??null;
+        if(result.succeeded?.length||result.unknown?.length)await discardProductCache(expected).catch(()=>{});
+        return result;
+      }finally{if(generation===scopeGeneration){productWriteBusy=false;notifyPanel();}}
+    },
+    acknowledgeUncertain:async({productId,kind,requestId,workerPendingToken})=>{
+      if(typeof productId!=='string'||typeof requestId!=='string'||!requestId)throw new Error('缺少实际标题任务标识，不能核对其他记录。');
+      await assertScope();const {key,cacheScope}=await cache;let preview;
+      const check=async()=>{await assertScope();const stored=(await platform.readLocal([key]))[key],row=stored?.version===1&&stored.cacheScope===cacheScope?stored.items?.[productId]:null;
+        if(!row||!['preview','apply'].includes(kind)||row[kind==='preview'?'previewRequestId':'applyRequestId']!==requestId)throw Object.assign(new Error('这条标题任务已变化，请重新读取后核对。'),{requestNotSent:true});return row;};
+      await check();
+      if(kind==='apply'){
+        const pendingKey=merchantEditorPendingStorageKey(expected),pending=(await platform.readLocal([pendingKey]))[pendingKey];
+        if(pending){if(pending.productId!==productId||pending.callerRequestId!==requestId||workerPendingToken?.operationId&&pending.operationId!==workerPendingToken.operationId)throw new Error('当前回执属于另一条商品修改任务，不能用此记录核对。');
+          await platform.acknowledgeNativeEditor(expected,epoch,pending,{productId,requestId});}
+        if(isCurrent())nativeEditorPending=null;
+      }else{
+        const task=await readAiHistoryTask(requestId);
+        if(task){if(task.id!==requestId||task.productId!==productId||task.sellerId!==expected.sellerId||task.region!==expected.region||task.origin!==expected.origin||task.model!==provider.textModel)throw new Error('这条本人AI记录与当前商品范围不符。');
+          if(task.status==='已完成'){try{preview=normalizeTitleWorkspaceResult({t:task.text,zh:task.titleZh});}catch{/* Keep malformed actual output for audit; never substitute a generated title. */}}
+          await putAiTask({...task,uncertaintyAcknowledgedAt:Date.now(),acknowledgedUnknownRequestId:requestId});}
+      }
+      await check();return preview?{preview}:undefined;
+    },
+    openEditor:async productId=>{
+      const scope=await assertScope();const origin=new URL(scope.pageUrl||expected.pageUrl||expected.origin).origin;
+      window.open(origin+'/product/edit/'+encodeURIComponent(productId),'_blank','noopener');
+    },
+    onProductSettled:({productId,result})=>{
+      if(!isCurrent()||!result?.succeeded?.includes(productId))return;
+      const confirmed=result.status==='applied'||result.status==='updated'&&result.verification!=='unconfirmed';
+      if(confirmed){const title=titleWorkspaceController.state.rows[productId].optimizedTitle;
+        state.products=state.products.map(product=>product.id===productId?{...product,title}:product);
+        if(state.titleProduct?.id===productId)state.titleProduct=state.products.find(product=>product.id===productId);
+      }
+      if(confirmed||result.status==='pending_review'){optimizedTitleIds.add(productId);void saveOptimizedTitleIds(expected,new Set([productId])).catch(()=>{});}
+      state.selected.delete(productId);
+    },
+    onBack:()=>{if(titleWorkspaceBusy)return;disposeTitleWorkspace();state.titleProduct=null;titleQueue=[];render();},
+    onBusy:busy=>{if(titleWorkspaceIdentity===identity){titleWorkspaceBusy=busy;notifyPanel();}},
+    onScopeChanged:()=>{if(generation===scopeGeneration)invalidateContext(epoch);},onError:error=>toast(error.message)
+  });
+}
+function updates(){return '<div data-original-versions></div>';}
 function productReadOptions(){
   return {dateRange,expectedSellerId:state.context?.sellerId,expectedRegion:state.context?.region,expectedOrigin:state.context?.origin,contextEpoch:ctx.epoch};
 }
@@ -1634,6 +1973,12 @@ async function restoreProductTitleMarkers(context){
     refreshProductMetricsView(true);
   }
 }
+async function restoreNativeEditorPending(context){
+  if(!context?.sellerId||!platform.isExtension)return;
+  const generation=scopeGeneration,key=merchantEditorPendingStorageKey(context);
+  const value=await platform.readLocal([key]).catch(()=>null);if(!value||generation!==scopeGeneration||context!==state.context)return;
+  const marker=value[key]??null;if(JSON.stringify(marker)!==JSON.stringify(nativeEditorPending)){nativeEditorPending=marker;if(state.view==='products'&&!state.titleProduct)render();}
+}
 async function loadProducts({force=false,keepSelection=false}={}){
   if(productListLoading||productWriteBusy||!ctx.canReadProducts)return;
   const serial=++loadSerial,generation=scopeGeneration;
@@ -1657,6 +2002,7 @@ async function loadProducts({force=false,keepSelection=false}={}){
       if(snapshot){
         Object.assign(state,{products:snapshot.products.map(productWithMetrics),total:snapshot.total,context,loadedAt:Date.now(),loading:false});
         void restoreProductTitleMarkers(context);
+        void restoreNativeEditorPending(context);
         checkingProductCount=snapshot.complete;
         notifyPanel();
         refreshProductMetricsView(true);
@@ -1683,6 +2029,7 @@ async function loadProducts({force=false,keepSelection=false}={}){
     if(!Array.isArray(data.products))throw new Error('商品返回格式无效');
     Object.assign(state,{products:data.products.map(productWithMetrics),total:data.total,context:data.context,warnings:data.warnings||[],loadedAt:Date.now(),loading:false});
     void restoreProductTitleMarkers(data.context);
+    void restoreNativeEditorPending(data.context);
     if(data.metricsToken)void loadStoreMetrics(()=>platform.readProductMetrics(data.metricsToken));
     else if(data.total===0)state.metricsLoaded=true;
     notifyPanel();
@@ -1735,10 +2082,15 @@ async function loadProducts({force=false,keepSelection=false}={}){
   }
 }
 function invalidateContext(epoch){
+  replacementState={records:[],pending:null};
+  replacementExpected=null;
+  disposeTitleWorkspace();
   stopFlashExclusionWatch?.();stopFlashExclusionWatch=null;flashExclusionWatchContext='';
   scopeGeneration++;loadSerial++;ctx={...ctx,epoch,connected:false,canReadProducts:false,canReadOpportunities:false};
   currencyRegion=null;
-  collectionScope=null;collectionLoading=false;collectionError='';
+  collectionScope=null;collectionLoading=false;collectionError='';collectionBusy=false;
+  structuredUploads.clear();
+  healthBusy=false;
   opportunities=newOpportunityState();
   opportunityMatch=null;
   flashSale=newFlashSaleState();
@@ -1747,25 +2099,52 @@ function invalidateContext(epoch){
   productWrite=null;productWriteBusy=false;productMediaBusy=false;titleQueue=[];trafficFilter=null;
   trafficInputs={days:7,updated:7,limit:0};
   optimizedTitleIds=new Set();
-  officialQueue=[];
+  nativeEditorPending=null;
   productMetricsSerial++;
   productMetricsLoading=false;productListLoading=false;checkingProductCount=false;productStats=new Map();reloadClearedMetrics=false;
   for(const controller of active.values())controller.abort();
   Object.assign(state,{products:[],selected:new Set(),total:null,loading:false,context:null,metricsLoaded:false,loadedAt:null,titleProduct:null,titleResult:'',error:'页面或店铺已切换，旧页面数据已清除。请从网页内入口重新打开。',warnings:[]});
   if(modal.open)modal.close();render();
 }
+function highlightOpportunityCollection(){
+  if(state.view!=='opportunities')return;
+  const menu=document.querySelector('.opportunity-collect-menu');
+  if(menu){menu.open=true;menu.scrollIntoView({block:'center',behavior:'instant'});menu.querySelector('summary')?.focus();}
+}
 if(platform.isExtension)chrome.runtime.onMessage.addListener((message,sender)=>{
   if(sender.id!==chrome.runtime.id||!ui)return;
   if(message?.type==='PAGE_CONTEXT_INVALIDATED'&&message.epoch>ctx.epoch)invalidateContext(message.epoch);
   if(message?.type==='PANEL_OPEN_VIEW'&&embeddedPanelId&&message.panelId===embeddedPanelId&&message.view==='opportunities'&&
-    ctx.canReadOpportunities&&!productWriteBusy&&!productMediaBusy&&!flashTask?.running&&!active.size){
+    ctx.canReadOpportunities&&!titleWorkspaceBusy&&!productWriteBusy&&!productMediaBusy&&!flashTask?.running&&!active.size){
     state.view='opportunities';state.titleProduct=null;
     render();
+    if(message.highlightCollect)highlightOpportunityCollection();
     void persistPreferences().catch(()=>{});
-    if(!opportunities.loaded&&!opportunities.error)void loadOpportunities();
-    else void refreshOpportunityCollections();
+    const loaded=!opportunities.loaded&&!opportunities.error?loadOpportunities():refreshOpportunityCollections();
+    if(message.highlightCollect)void loaded.then(()=>highlightOpportunityCollection());
   }
+  if(message?.type==='PANEL_NATIVE_INTENT'&&embeddedPanelId&&message.panelId===embeddedPanelId)void consumeNativeWorkspaceIntent(message.intentToken).catch(error=>toast(error.message));
 });
+let nativeWorkspaceBusy=false;
+async function consumeNativeWorkspaceIntent(intentToken){
+  if(!intentToken||nativeWorkspaceBusy)return;
+  if(active.size||titleWorkspaceBusy||productWriteBusy||productMediaBusy||flashTask?.running)throw new Error('当前任务尚未结束，请完成后重新打开商品工具。');
+  nativeWorkspaceBusy=true;const generation=scopeGeneration;
+  try{
+    const reply=await chrome.runtime.sendMessage({type:'CLAIM_NATIVE_WORKSPACE',intentToken,contextEpoch:ctx.epoch});
+    if(!reply?.ok)throw Object.assign(new Error(reply?.error||'商品工具入口未完成。'),{scopeChanged:!!reply?.scopeChanged});
+    const intent=reply.data;state.view='products';state.titleProduct=null;render();
+    while(productListLoading&&generation===scopeGeneration)await new Promise(resolve=>setTimeout(resolve,50));
+    if(!state.loadedAt)await loadProducts();
+    if(generation!==scopeGeneration)return;
+    const current=(await platform.readProducts({...productReadOptions(),scopeOnly:true,includeMetrics:false})).context;
+    if(current.sellerId!==intent.expected.sellerId||current.region!==intent.expected.region||current.origin!==intent.expected.origin)throw new Error('当前店铺与商品工具的来源不符，请重新打开。');
+    const targets=intent.targetIds.map(id=>state.products.find(product=>product.id===id));
+    if(!targets.length||targets.some(product=>!product))throw new Error('部分商品未能从当前店铺读取，请同步商品后重试。');
+    if(intent.action==='download')await showProductOriginalDownload(null,intent.targetIds);
+    else if(intent.action==='image')await showProductImageBatch(null,intent.targetIds);
+  }finally{nativeWorkspaceBusy=false;}
+}
 
 function showColumns(){
   modal.innerHTML='<div class="modal-head"><h2>商品数据列显示设置</h2>'+btn('取消','close-modal')+'</div><div class="group-head"><span>自定义显示列</span><span id="metric-count">已选 '+state.selectedMetrics.length+' 项</span></div>'+[['basic','基础数据'],['video','视频数据'],['card','商品卡数据']].map(([key,label])=>'<div class="column-group"><div class="group-head"><h3>'+label+'</h3><div class="actions">'+btn('全选','metric-all','data-group="'+key+'"')+btn('取消全选','metric-none','data-group="'+key+'"')+'</div></div><div class="columns">'+metrics.options.filter(item=>item.category===key).map(item=>'<label class="metric-label"><input type="checkbox" data-metric="'+item.key+'" '+(state.selectedMetrics.includes(item.key)?'checked':'')+'>'+esc(item.label)+'</label>').join('')+'</div></div>').join('')+'<p class="warning" id="metric-warning" role="status"></p>';if(!modal.open)modal.showModal();
@@ -1776,7 +2155,7 @@ function optimize(ids){
   if(!selected.length)throw new Error('请先选择要优化的商品。');
   titleQueue=selected.map(item=>item.id);
   const selection=selected.length===1?selected[0].title:`已选择 ${selected.length} 件商品`;
-  modal.innerHTML='<div class="modal-head"><h2>选择标题优化方式</h2>'+btn('取消','close-modal')+'</div><p class="muted">'+esc(selection)+'</p><div class="parameters"><label class="check"><input type="radio" name="mode" value="native" checked>官方AI建议（免费）</label><label class="check"><input type="radio" name="mode" value="ai">AI优化标题（消耗AI额度）</label></div>'+notice('官方建议在商家编辑页应用，检查后可点更新。AI 优化标题进入预览工作台。')+'<div class="modal-foot">'+btn('确认并继续','enter-title','data-id="'+esc(titleQueue[0])+'" class="primary"')+'</div>';
+  modal.innerHTML='<div class="modal-head"><h2>选择标题优化方式</h2>'+btn('取消','close-modal')+'</div><p class="muted">'+esc(selection)+'</p><div class="parameters"><label class="check"><input type="radio" name="mode" value="native" checked>官方AI建议（免费）</label><label class="check"><input type="radio" name="mode" value="ai">AI优化标题（消耗AI额度）</label></div>'+notice('官方建议在商家编辑页按原流程应用并更新。AI 优化标题进入预览工作台。')+'<div class="modal-foot">'+btn('确认并继续','enter-title','data-id="'+esc(titleQueue[0])+'" class="primary"')+'</div>';
   if(!modal.open)modal.showModal();
 }
 async function optimizeProductBatch(){
@@ -1789,24 +2168,17 @@ async function optimizeProductBatch(){
   if(!eligible.length)throw new Error('没有符合批量优化条件的商品。');
   optimize(eligible.map(product=>product.id));
 }
-async function openNextOfficialEditor(button){
-  if(!officialQueue.length||!state.context)return;
-  const generation=scopeGeneration,productId=officialQueue[0];
-  button.disabled=true;
+async function runOfficialTitleBatch(ids){
+  if(!ids.length||!state.context)return;
+  const generation=scopeGeneration,expected=state.context;productWriteBusy=true;notifyPanel();modal.close();render();
   try{
-    await platform.openOfficialEditor(productId,state.context,ctx.epoch);
-    if(scopeGeneration!==generation)return;
-    officialQueue.shift();
-    if(!officialQueue.length){modal.close();return;}
-    modal.innerHTML=`<div class="modal-head"><h2>官方 AI 建议</h2>${btn('关闭','close-modal')}</div>
-      <p>已打开商品编辑页。检查完当前商品后可继续，还剩 ${officialQueue.length} 件。</p>
-      <div class="modal-foot">${btn('打开下一件','official-next','class="primary"')}</div>`;
-  }finally{if(button.isConnected)button.disabled=false;}
-}
-function selectTitleProduct(id){
-  state.titleProduct=state.products.find(p=>p.id===id);
-  state.titlePrompt=defaultTitlePrompt();
-  state.titleResult=state.tasks.find(task=>task.kind==='title'&&task.productId===id&&task.sellerId===state.context?.sellerId&&task.status==='已完成')?.text||'';
+    const result=await platform.openOfficialEditorBatch(ids,expected,ctx.epoch);if(generation!==scopeGeneration)return;
+    nativeEditorPending=result.pending??null;
+    const succeeded=new Set(result.succeededIds??[]);for(const id of succeeded){optimizedTitleIds.add(id);state.selected.delete(id);}
+    if(succeeded.size)await saveOptimizedTitleIds(expected,succeeded).catch(()=>toast('商品已更新，优化记录未能保存到本机。'));
+    if(generation!==scopeGeneration)return;
+    toast(`商品优化已处理：成功 ${result.successCount}，失败 ${result.failCount}，待确认 ${result.pendingCount}。请刷新商品数据。`);
+  }finally{if(generation===scopeGeneration){productWriteBusy=false;notifyPanel();render();}}
 }
 function trafficItems(){
   if(!trafficFilter||!state.metricsLoaded||trafficFilter.loading||productMetricsLoading)return [];
@@ -1930,7 +2302,7 @@ async function saveSettings(){
   await platform.saveLocal({settings});
   await platform.saveKey(key,settings);
   freeStudioModel='';
-  for(const draft of studioDrafts.values())draft.model='';
+  for(const draft of studioSourceDrafts.values())draft.modelCode=settings.imageModel;
   state.settings=settings;state.apiKey=key;settingsDraft=null;
   if(state.view==='settings')render();
   toast('配置已保存，Key 仅保留在本次浏览器会话。');
@@ -1960,7 +2332,19 @@ async function loadProviderModels(button){
   }finally{button.disabled=false;}
 }
 function config(){return {...state.settings,apiKey:state.apiKey};}
-async function productMediaDialogOptions(id){
+async function prepareOwnImageInput(provider,input,signal){
+  if(provider.type!=='gemini')return input;
+  const references=input.images??(input.image?[input.image]:[]);
+  const images=await Promise.all(references.map(async reference=>{
+    if(typeof reference!=='string'||!reference.startsWith('https:'))return reference instanceof Blob?readStudioImage(reference):reference;
+    const response=await fetch(reference,{credentials:'omit',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(25000)]):AbortSignal.timeout(25000)});
+    if(!response.ok)throw new Error('参考图下载失败（HTTP '+response.status+'）');
+    const blob=await response.blob();if(!acceptedStudioImages.split(',').includes(blob.type))throw new Error('参考图没有返回支持的图片，请检查图片地址或平台验证。');
+    return readStudioImage(blob);
+  }));
+  return {...input,images,image:undefined};
+}
+async function productMediaDialogOptions(id,nativeIds){
   const epoch=ctx.epoch,generation=scopeGeneration;
   if(!ctx.canReadProducts||!state.context)throw new Error('请在已登录的商家后台读取商品后再次打开。');
   let expected=state.context;
@@ -1970,7 +2354,7 @@ async function productMediaDialogOptions(id){
   }
   if(generation!==scopeGeneration||state.view!=='products')return null;
   const filtered=rows();
-  const selection=id?resolveProductMediaTargets(state.products,new Set([id]),[]):resolveProductMediaTargets(filtered,state.selected,productPage(filtered));
+  const selection=nativeIds?resolveProductMediaTargets(state.products,new Set(nativeIds),[]):id?resolveProductMediaTargets(state.products,new Set([id]),[]):resolveProductMediaTargets(filtered,state.selected,productPage(filtered));
   return {...selection,expected,contextEpoch:epoch,
     readDetail:async productId=>{
       try{return await readMerchantProductMedia(productId,expected,epoch);}
@@ -1980,17 +2364,17 @@ async function productMediaDialogOptions(id){
     onBusy:busy=>{productMediaBusy=busy&&generation===scopeGeneration;notifyPanel();}
   };
 }
-async function showProductImageBatch(id){
-  const options=await productMediaDialogOptions(id);
+async function showProductImageBatch(id,nativeIds){
+  const options=await productMediaDialogOptions(id,nativeIds);
   if(!options)return;
   const provider=config(),model=provider.imageModel;
   openProductImageBatch(modal,{...options,model,providerType:provider.type,
-    prepare:async()=>{
+    prepare:async items=>{
       if(!provider.apiKey)throw new Error('请先在插件配置中填写 API Key。');
       if(!model)throw new Error('请先在插件配置中填写图片模型 ID。');
-      await platform.allowProvider(provider.baseUrl);
+      await platform.allowProvider(provider.baseUrl,provider.type==='gemini'?items.flatMap(item=>item.input.images).filter(image=>typeof image==='string'&&image.startsWith('https:')):[]);
     },
-    generate:(input,signal)=>platform.callAI('generateImage',provider,input,signal),
+    generate:async(input,signal)=>platform.callAI('generateImage',provider,await prepareOwnImageInput(provider,input,signal),signal),
     onSave:async task=>{
       const index=state.tasks.findIndex(savedTask=>savedTask.id===task.id);
       if(index===-1)state.tasks.unshift(task);else state.tasks[index]=task;
@@ -1998,21 +2382,55 @@ async function showProductImageBatch(id){
     }
   });
 }
-async function showProductOriginalDownload(id){
-  const options=await productMediaDialogOptions(id);
+async function showProductOriginalDownload(id,nativeIds){
+  const options=await productMediaDialogOptions(id,nativeIds);
   if(options)openProductOriginalDownload(modal,{...options,download:platform.download});
 }
-async function runTask(kind,input,model,workflow){
-  if(!state.apiKey)throw new Error('请先在插件配置中填写 API Key。');if(!model)throw new Error('请先在插件配置中填写本次使用的模型 ID。');
-  await platform.allowProvider(state.settings.baseUrl);
+async function submitSourceStudioDraft(draft){
+  if(studioSubmitting||structuredUploads.size)return;
+  const snapshot=structuredClone(draft),provider=config(),generation=scopeGeneration;
+  const current=()=>generation===scopeGeneration&&state.view==='studio'&&platform.providerScope(config())===platform.providerScope(provider)&&state.apiKey===provider.apiKey;
+  let requests;
+  if(SOURCE_STUDIO_SET_MODES.includes(snapshot.mode))requests=buildSourceStudioSetRequests(ui.pages.studio,snapshot,{supportsCount:provider.type!=='gemini'});
+  else{
+    requests=buildStudioRequests(ui.pages.studio,{mode:snapshot.mode,model:snapshot.modelCode,size:sourceStudioAspectSize(snapshot.aspectRatio),count:snapshot.count,
+      country:snapshot.country,language:snapshot.language,description:snapshot.description,productCategory:snapshot.productCategory,options:snapshot.creativeOptions,
+      images:snapshot.images.map(image=>image.url),styleReference:snapshot.styleReference?.url});
+    if(provider.type==='gemini')requests=requests.flatMap(request=>Array.from({length:request.input.count},(_,index)=>({...request,
+      label:request.label+` · ${index+1}/${request.input.count}`,input:{...request.input,count:1,prompt:request.input.prompt+`\n本次生成第 ${index+1} / ${request.input.count} 张，只输出 1 张独立图片。`}})));
+  }
+  const groupId=crypto.randomUUID();studioSubmitting=true;render();
+  try{
+    for(const request of requests){
+      if(!current())throw new Error('页面或 AI 服务配置已变化，尚未发送的任务已停止。');
+      const sourceImages=request.product?[snapshot.images[request.product.index]]:snapshot.images;
+      await runTask('image',request.input,snapshot.modelCode,request.label,{groupId,studioMode:snapshot.mode,sourceImages:structuredClone(sourceImages),
+        ...(request.product?{batchProduct:request.product}:{}),isCurrent:current});
+    }
+  }finally{studioSubmitting=false;render();}
+}
+async function runTask(kind,input,model,workflow,metadata={}){
+  const provider={...config(),model,...(kind==='image'?{imageModel:model}:{textModel:model})};
+  if(!provider.apiKey)throw new Error('请先在插件配置中填写 API Key。');if(!model)throw new Error('请先在插件配置中填写本次使用的模型 ID。');
+  await platform.allowProvider(provider.baseUrl,kind==='image'&&provider.type==='gemini'?(input.images??(input.image?[input.image]:[])).filter(value=>typeof value==='string'&&value.startsWith('https:')):[]);
+  if(metadata.isCurrent&&!metadata.isCurrent())throw new Error('页面或 AI 服务配置已变化，任务尚未发送。');
   const id=crypto.randomUUID(),controller=new AbortController();
-  const task={id,kind,prompt:input.prompt,model,status:'生成中',createdAt:Date.now(),...(workflow?{workflow}:{}),
+  const {isCurrent,...savedMetadata}=metadata;
+  const task={id,kind,prompt:input.prompt,model,status:'生成中',createdAt:Date.now(),...savedMetadata,...(workflow?{workflow}:{}),
     ...(kind==='title'?{productId:state.titleProduct?.id,sellerId:state.context?.sellerId}:{})};
   state.tasks.unshift(task);active.set(id,controller);render();
+  let submitted=false;
   try{
     try{await persistTask(task);}catch{toast('本地任务记录暂时无法保存，生成完成后可立即下载。');}
-      const result=await platform.callAI(kind==='image'?'generateImage':'generateText',{...config(),model,...(kind==='image'?{imageModel:model}:{textModel:model})},input,controller.signal);
+      const requestInput=kind==='image'?await prepareOwnImageInput(provider,input,controller.signal):input;
+      if(controller.signal.aborted)throw new DOMException('任务已停止','AbortError');
+      if(isCurrent&&!isCurrent())throw new Error('页面或 AI 服务配置已变化，任务尚未发送。');
+      submitted=true;
+      const result=await platform.callAI(kind==='image'?'generateImage':'generateText',provider,requestInput,controller.signal);
     task.status='已完成';task.text=result.text||'';task.images=result.images||[];task.remoteId=result.id||'';
+    if(kind==='image'&&Number.isInteger(input.count)&&task.images.length!==input.count){
+      task.status='待核对';throw Object.assign(new Error(`服务返回 ${task.images.length} 张图片，请求为 ${input.count} 张；已保存实际结果，请核对后再操作。`),{outcomeUnknown:true});
+    }
     if(kind==='title'){
       task.text=String(result.text||'').trim().slice(0,ui.titleWorkspace?.titleMaxLength||255);
       if(task.text.length<(ui.titleWorkspace?.titleMinLength||30))throw new Error('生成的新标题少于30个字符，请核对生成结果后再决定是否重试。');
@@ -2020,19 +2438,15 @@ async function runTask(kind,input,model,workflow){
     }
     return result;
   }catch(error){
-    const status=Number(error.status),unconfirmed=controller.signal.aborted||
+    const status=Number(error.status),unconfirmed=submitted&&(error.outcomeUnknown===true||controller.signal.aborted||
       ['TIMEOUT','NETWORK_ERROR','EMPTY_IMAGE'].includes(error.code)||status>=500||
-      (error.code==='INVALID_RESPONSE'&&(!status||status<400));
+      (error.code==='INVALID_RESPONSE'&&(!status||status<400)));
     task.status=unconfirmed?'待核对':'生成失败';task.error=error.message;throw error;
   }
   finally{try{await persistTask(task);}catch{task.error=(task.error?task.error+'；':'')+'任务未能保存到本机，请及时下载。';}active.delete(id);render();}
 }
 async function generateTitle(){
-  if(state.titleBusy)return;
-  state.titlePrompt=document.getElementById('title-prompt')?.value||state.titlePrompt;
-  if(!state.titlePrompt.trim())throw new Error('请输入标题优化指令。');
-  state.titleBusy=true;
-  try{await runTask('title',{system:state.titlePrompt,prompt:state.titleProduct.title},state.settings.textModel);}finally{state.titleBusy=false;render();}
+  await titleWorkspaceController?.generate();
 }
 const csvHeaders=['商品ID','商品名称','类目','最低价','最高价','总库存','总曝光','商品卡曝光','浏览量','商品卡点击率(%)','销量','商品卡GMV','商品卡销售件数','商品卡转化率(%)','视频曝光','视频浏览','视频独立访客','视频购买人数','视频订单数','视频点击率(%)','视频转化率(%)','视频GMV','视频销售件数','商品卡浏览','商品卡独立访客','商品卡购买人数','加入购物车用户数'];
 const csvMetricKeys=['impression_cnt','product_card_listing_impression_cnt','pv','product_card_ctr','unit_sold_cnt','product_card_gmv','product_card_unit_sold_cnt','product_card_cvr','video_listing_impression_cnt','video_pv','video_uv','video_buyer_cnt','video_order_cnt','video_ctr','video_cvr','video_gmv','video_unit_sold_cnt','product_card_pv','product_card_uv','product_card_buyer_cnt','add_to_cart_users_cnt'];
@@ -2055,11 +2469,12 @@ root.addEventListener('submit',async event=>{
   try{
     if(event.target.id==='ai-settings'){await saveSettings();return;}
     if(event.target.id==='product-fetch-settings'){
-      const size=Number(new FormData(event.target).get('fetchSize'));
+      const values=new FormData(event.target),size=Number(values.get('fetchSize')),count=Number(values.get('hotSales'));
+      if(!Number.isFinite(count)||count<1||count>50)throw new Error('热销同款数量范围：1-50');
       if(!productFetchSizes.includes(size))throw new Error('商品管理每页数量只能选择 50 或 100。');
-      await platform.saveLocal({productFetchSize:size});
-      productFetchPageSize=size;
-      toast('已保存商品读取批次。');
+      await platform.saveLocal({productFetchSize:size,hotSales:count});
+      productFetchPageSize=size;hotSales=count;pluginConfigDraft=null;
+      toast('配置保存成功');
       return;
     }
     if(event.target.id==='cache-settings'){await clearSelectedCaches(event.target);return;}
@@ -2094,21 +2509,16 @@ root.addEventListener('submit',async event=>{
       studioSubmitting=true;
       const submit=event.target.querySelector('[type="submit"]');
       submit.disabled=true;
-      const page=ui.pages.studio,workflow=studioWorkflow(page,state.studioType,state.context?.region);
-      captureStudioForm(event.target,workflow);
+      captureStudioForm(event.target);
       const model=String(event.target.elements.model?.value??'').trim();
       try{
-        if(workflow){
-          const draft=getStudioDraft(workflow),supportsCount=state.settings.type!=='gemini';
-          const [request]=buildStudioRequests(page,{...draft,mode:workflow.id,model},{supportsCount});
-          await runTask('image',request.input,model,request.label);
-        }else if(state.studioType==='free'){
+        if(state.studioType==='free'){
           await runTask('image',{prompt:state.studioPrompt,image:state.studioImage||undefined,size:state.studioSize,count:state.studioCount},model);
         }
       }finally{
         studioSubmitting=false;
         const current=root.querySelector('#image-form [type="submit"]');
-        if(current&&(state.studioType==='free'||studioWorkflow(page,state.studioType)))current.disabled=false;
+        if(current&&state.studioType==='free')current.disabled=false;
       }
     }
   }catch(error){toast(error.message);}
@@ -2117,6 +2527,7 @@ async function handleClick(event){
   const button=event.target.closest('button');if(!button||button.disabled)return;
   try{
     if(button.dataset.nav){
+      if(titleWorkspaceBusy){toast(titleWorkspaceController?.state.phase==='apply'?'标题正在修改，完成后才能离开工作台':'请先停止标题预览，再离开工作台');return;}
       if(state.view==='settings')settingsDraft=readSettingsForm();
       state.view=button.dataset.nav;state.titleProduct=null;
       if(state.view==='collections')collectionScope=null;
@@ -2138,10 +2549,28 @@ async function handleClick(event){
     if(button.dataset.sort){state.sort={key:button.dataset.sort,direction:state.sort.key===button.dataset.sort&&state.sort.direction==='asc'?'desc':'asc'};render();return;}
     if(button.dataset.studioType){
       const form=root.querySelector('#image-form');
-      if(form?.elements.model)captureStudioForm(form,studioWorkflow(ui.pages.studio,state.studioType,state.context?.region));
-      state.studioType=button.dataset.studioType;render();return;
+      if(form?.elements.model)captureStudioForm(form);
+      changeStudioMode(button.dataset.studioType);render();return;
     }
     switch(button.dataset.action){
+      case 'collect-opportunity':{
+        const row=opportunities.items.find(item=>String(item.lead_id)===button.dataset.lead);
+        if(row)await startOpportunityCollection(opportunities,button.dataset.opportunityCollectionAction,row);break;
+      }
+      case 'open-resource-studio':openImageStudioResource(button.dataset.mode,mode=>{changeStudioMode(mode);state.view='studio';render();});break;
+      case 'reset-plugin-config':{
+        pluginConfigDraft={hotSales:1,fetchSize:50};
+        const pageTools=Object.fromEntries(ui.pages.settings.controls.map(control=>[control.key,control.default]));
+        await platform.saveLocal({pageTools});state.pageTools=pageTools;
+        settingsDraft=readSettingsForm();render();toast('已重置为默认值');break;
+      }
+      case 'select-all-caches':{
+        const form=root.querySelector('#cache-settings'),inputs=[...form.querySelectorAll('input[name="cache"]:enabled')];
+        const checked=!inputs.every(input=>input.checked);
+        inputs.forEach(input=>input.checked=checked);
+        form.querySelector('[type="submit"]').disabled=!checked||!inputs.length;
+        button.textContent=checked?'取消全选':'全选';break;
+      }
       case 'nav-collapse':navCollapsed=!navCollapsed;await persistPreferences();render();break;
       case 'load-products':await loadProducts({force:button.dataset.force==='true'});break;
       case 'load-collection-scope':await loadCollectionScope();break;
@@ -2177,7 +2606,7 @@ async function handleClick(event){
       }
       case 'step-flash-number':
         if(button.flashPointerStepped)button.flashPointerStepped=false;
-        else stepFlashNumber(root.querySelector(`#flash-activity [name="${button.dataset.numberField}"]`),Number(button.dataset.direction));
+        else stepFlashNumber(button.closest('form')?.elements.namedItem(button.dataset.numberField),Number(button.dataset.direction));
         break;
       case 'flash-page':flashSale.page=Number(button.dataset.page);render();break;
       case 'preview-flash-skus':{
@@ -2208,7 +2637,7 @@ async function handleClick(event){
       case 'ack-flash':{
         const f=flashSale;
         button.disabled=true;
-        try{await platform.acknowledgeFlashSale(f.context,ctx.epoch);if(f===flashSale){f.pending=null;render();}}
+        try{await platform.acknowledgeFlashSale(f.context,ctx.epoch,f.pending);if(f===flashSale){f.pending=null;render();}}
         finally{button.disabled=false;}
         break;
       }
@@ -2251,8 +2680,8 @@ async function handleClick(event){
       case 'cancel-opportunity-export':if(opportunityExport)opportunityExport.cancelled=true;modal.close();break;
       case 'opportunity-help':{
         modal.innerHTML=`<div class="modal-head"><h2>提报功能说明</h2>${btn('知道了','close-modal')}</div>
-          <h3>提报逻辑</h3><p>原版根据全店商品匹配商机，也支持提报选中的商机。热门商品和热门关键词分别提报，并可勾选“不重复提报”。部分类型的提报会同时更新商品标题。</p>
-          <p>提报、提报记录和同款采集保留入口，原版账号或服务授权暂缓接入。</p>`;
+          <h3>提报逻辑</h3><p>根据全店商品的类目匹配商机，热门商品和热门关键词分别处理，可勾选“不重复提报”。部分地区类型的提报会同时更新商品标题。</p>
+          <p>提报和以图搜款使用当前商家会话。处理结果保存在本机；原作者云端的提报历史记录仍待接入。</p>`;
         modal.showModal();break;
       }
       case 'columns':showColumns();break;
@@ -2291,28 +2720,32 @@ async function handleClick(event){
         if(button.dataset.kind==='delete'&&ids.length!==state.selected.size)throw new Error('部分勾选商品已不在当前筛选结果中，请重新勾选。');
         confirmProductAction(button.dataset.kind,ids);break;
       }
-      case 'write-title':confirmProductAction('title',[state.titleProduct.id],state.titleResult);break;
       case 'confirm-product-write':await commitProductAction(button);break;
       case 'optimize':optimize([button.dataset.id]);break;
       case 'optimize-selected':await optimizeProductBatch();break;
       case 'enter-title':
         if(modal.querySelector('[name="mode"]:checked')?.value==='native'){
-          officialQueue=titleQueue.slice();await openNextOfficialEditor(button);
-        }else{selectTitleProduct(button.dataset.id);modal.close();render();}
+          await runOfficialTitleBatch(titleQueue.slice());
+        }else await enterOwnTitleWorkspace(titleQueue.slice());
         break;
-      case 'official-next':await openNextOfficialEditor(button);break;
-      case 'back-products':state.titleProduct=null;titleQueue=[];render();break;
-      case 'restore-title':state.titlePrompt=defaultTitlePrompt();render();break;
-      case 'clear-title':state.titleResult='';render();break;
+      case 'replace-ai-images':await showAiImageReplacement(button.dataset.task);break;
+      case 'ack-image-replacement':{
+        if(!replacementState.pending)break;
+        const generation=scopeGeneration,epoch=ctx.epoch,expected=replacementExpected||state.context;
+        await imageReplacementRequest('ack',{pendingToken:replacementState.pending},expected);
+        if(generation!==scopeGeneration||epoch!==ctx.epoch)break;
+        const snapshot=await imageReplacementRequest('state',{},expected);
+        if(generation!==scopeGeneration||epoch!==ctx.epoch)break;
+        replacementState=snapshot;render();break;
+      }
+      case 'ack-native-editor':{const generation=scopeGeneration;await platform.acknowledgeNativeEditor(state.context,ctx.epoch,nativeEditorPending);if(generation===scopeGeneration){nativeEditorPending=null;render();}break;}
+      case 'back-products':if(!titleWorkspaceBusy){disposeTitleWorkspace();state.titleProduct=null;titleQueue=[];render();}break;
       case 'generate-title':await generateTitle();break;
       case 'row-image':await showProductImageBatch(button.dataset.id);break;
       case 'open-image':await showProductImageBatch();break;
       case 'studio-image':break;
       case 'preview-product-image':{
-        const image=safeUrl(button.dataset.image);
-        if(!image)return;
-        modal.innerHTML=`<div class="modal-head"><h2>图片预览</h2>${btn('关闭','close-modal')}</div><img class="studio-result-preview" src="${esc(clearProductImage(image))}" alt="商品图片" referrerpolicy="no-referrer">`;
-        if(!modal.open)modal.showModal();break;
+        showImagePreview(button.dataset.image);break;
       }
       case 'refresh-ai-history':await refreshAiHistory();break;
       case 'more-ai-history':studioHistoryFilter.limit+=8;refreshStudioHistoryView();break;
@@ -2451,8 +2884,11 @@ root.addEventListener('change',async event=>{
     }
     render();return;
   }
-  if(input.name==='cache'&&input.form?.id==='cache-settings')input.form.querySelector('[type="submit"]').disabled=!input.form.querySelector('input[name="cache"]:checked');
-  if(input.hasAttribute('data-title-product')){selectTitleProduct(input.value);render();}
+  if(input.name==='cache'&&input.form?.id==='cache-settings'){
+    const form=input.form,inputs=[...form.querySelectorAll('input[name="cache"]:enabled')];
+    form.querySelector('[type="submit"]').disabled=!inputs.some(input=>input.checked);
+    form.querySelector('[data-action="select-all-caches"]').textContent=inputs.length&&inputs.every(input=>input.checked)?'取消全选':'全选';
+  }
   if(input.form?.id==='product-filters'&&input.name==='duplicateTitleOnly'){
     state.filters.duplicateTitleOnly=input.checked;state.page=1;
     const table=root.querySelector('.product-table-wrap');
@@ -2473,24 +2909,18 @@ root.addEventListener('change',async event=>{
     studioHistoryFilter.status=input.value;studioHistoryFilter.limit=8;refreshStudioHistoryView();
   }
   if(input.form?.id==='image-form'){
-    const mode=state.studioType,page=ui.pages.studio,workflow=studioWorkflow(page,mode,state.context?.region);
-    if(workflow&&input.name==='country'){
-      const language=input.form.elements.language;
-      if(language)language.value=studioMarketLanguage(page,input.value);
+    if(input.name!=='image')return;
+    const files=[...input.files];
+    if(files.length>1||files.some(file=>!acceptedStudioImages.split(',').includes(file.type))){
+      toast(files.length>1?'此项最多添加 1 张参考图。':'请选择 PNG、JPEG、WebP 或 GIF 图片。');input.value='';return;
     }
-    if(!['image','workflowImages','styleReference'].includes(input.name))return;
-    const draft=workflow?getStudioDraft(workflow):null,files=[...input.files];
-    const limit=input.name==='workflowImages'?workflow.maxImages:1;
-    if(files.length>limit||files.some(file=>!acceptedStudioImages.split(',').includes(file.type))){
-      toast(files.length>limit?`此项最多添加 ${limit} 张参考图。`:'请选择 PNG、JPEG、WebP 或 GIF 图片。');input.value='';return;
-    }
-    captureStudioForm(input.form,workflow);
+    captureStudioForm(input.form);
+    const generation=scopeGeneration;
     try{
       const refs=await Promise.all(files.map(readStudioImage));
-      if(input.name==='image')state.studioImage=refs[0]??'';
-      else if(input.name==='styleReference')draft.styleReference=refs[0]??'';
-      else draft.images=refs;
-      if(state.view==='studio'&&state.studioType===mode)render();
+      if(generation!==scopeGeneration)return;
+      state.studioImage=refs[0]??'';
+      if(state.view==='studio')render();
     }catch(error){toast(error.message);}
   }
 });
@@ -2502,7 +2932,7 @@ root.addEventListener('input',event=>{
 root.addEventListener('focusout',event=>normalizeFlashNumber(event.target));
 root.addEventListener('keydown',event=>{
   const input=event.target;
-  if(!input.matches?.('#flash-activity [data-config-number]'))return;
+  if(!input.matches?.('[data-config-number]'))return;
   if(event.key==='ArrowUp'||event.key==='ArrowDown'){
     event.preventDefault();event.stopPropagation();stepFlashNumber(input,event.key==='ArrowUp'?1:-1);
   }else if(event.key==='Enter')normalizeFlashNumber(input);
@@ -2511,7 +2941,7 @@ root.addEventListener('mousedown',event=>{
   const button=event.target.closest?.('[data-action="step-flash-number"]');
   if(!button||button.disabled||event.button!==0)return;
   event.preventDefault();stopFlashNumberHold();button.flashPointerStepped=true;
-  const step=()=>stepFlashNumber(root.querySelector(`#flash-activity [name="${button.dataset.numberField}"]`),Number(button.dataset.direction));
+  const step=()=>stepFlashNumber(button.closest('form')?.elements.namedItem(button.dataset.numberField),Number(button.dataset.direction));
   step();
   const hold={button,timer:null};flashNumberHold=hold;
   const repeat=()=>{if(flashNumberHold!==hold)return;if(!button.isConnected||button.disabled){stopFlashNumberHold();return;}step();hold.timer=setTimeout(repeat,200);};
@@ -2520,8 +2950,8 @@ root.addEventListener('mousedown',event=>{
 root.addEventListener('mouseout',event=>{const button=flashNumberHold?.button;if(button&&button.contains(event.target)&&!button.contains(event.relatedTarget))stopFlashNumberHold();});
 window.addEventListener('mouseup',stopFlashNumberHold);
 window.addEventListener('blur',stopFlashNumberHold);
-window.addEventListener('beforeunload',event=>{if(active.size){event.preventDefault();event.returnValue='';}});
-window.addEventListener('keydown',event=>{if(!event.defaultPrevented&&event.key==='Escape'&&!modal.open&&platform.isExtension&&embeddedPanelId){event.preventDefault();chrome.runtime.sendMessage({type:'PANEL_CLOSE',panelId:embeddedPanelId}).catch(()=>{});}});
+window.addEventListener('beforeunload',event=>{if(active.size||titleWorkspaceBusy){event.preventDefault();event.returnValue='';}});
+window.addEventListener('keydown',event=>{if(!event.defaultPrevented&&event.key==='Escape'&&!modal.open&&!titleWorkspaceBusy&&platform.isExtension&&embeddedPanelId){event.preventDefault();chrome.runtime.sendMessage({type:'PANEL_CLOSE',panelId:embeddedPanelId}).catch(()=>{});}});
 
 async function boot(){
   const [schema,fields,data,context]=await Promise.all([fetch('./original-ui.json').then(r=>r.json()),fetch('./product-metrics.json').then(r=>r.json()),platform.loadSaved(),platform.context()]);
@@ -2536,6 +2966,7 @@ async function boot(){
   if(ui.menu.some(item=>item.id===saved.preferences?.view))state.view=saved.preferences.view;
   if(productPageSizes.includes(saved.preferences?.pageSize))state.pageSize=saved.preferences.pageSize;
   if(productFetchSizes.includes(saved.productFetchSize))productFetchPageSize=saved.productFetchSize;
+  if(typeof saved.hotSales==='number'&&Number.isFinite(saved.hotSales)&&saved.hotSales>=1&&saved.hotSales<=50)hotSales=saved.hotSales;
   if(saved.settings){const {apiKey,key,...settings}=saved.settings;state.settings={...state.settings,...settings};}
   state.apiKey=saved.apiKey||'';
   state.pageTools=Object.fromEntries((ui.pages.settings.controls||[]).map(control=>[control.key,typeof saved.pageTools?.[control.key]==='boolean'?saved.pageTools[control.key]:control.default]));
@@ -2552,6 +2983,8 @@ async function boot(){
   if(state.view==='collections')await loadCollectionScope();
   if(promotionView())await loadFlashSale();
   if(state.view==='exchange')await loadCurrencyRegion();
+  if(new URLSearchParams(location.search).get('highlightCollect')==='1')highlightOpportunityCollection();
+  const nativeIntent=new URLSearchParams(location.search).get('intent');if(nativeIntent)await consumeNativeWorkspaceIntent(nativeIntent);
 }
 async function loadCollectionScope(){
   if(!ctx.canReadProducts||collectionLoading)return;

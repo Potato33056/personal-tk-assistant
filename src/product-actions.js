@@ -1,10 +1,7 @@
 import {merchantApiOrigin,readMerchantIdentity} from './product-adapter.js';
 import {buildTitleEditRequest} from './product-title-edit.js';
-
-export function parseSellerJson(text){
-  return JSON.parse(text.replace(/"(?:[^"\\]|\\[\s\S])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g,token=>
-    /^-?\d+$/.test(token)&&!Number.isSafeInteger(Number(token))?JSON.stringify(token):token));
-}
+import {parseSellerJson} from './seller-json.js';
+export {parseSellerJson} from './seller-json.js';
 
 const endpoints={deactivate:'/api/v1/product/products/deactivate',delete:'/api/v1/product/products/delete'};
 const operationLabels={deactivate:'下架商品',delete:'删除商品'};

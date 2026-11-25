@@ -78,6 +78,8 @@ async function readTasks(ids){
     done(results);
   });
 }
+// Background consumers need a readonly lookup, without treating another page's active request as interrupted.
+export async function readAiHistoryTask(id){validateId(id);return (await readTasks([id])).get(id)??null;}
 
 async function runningIds(){
   const ids=new Set(activeTasks.keys());

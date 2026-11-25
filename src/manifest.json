@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "TK极光 · 个人试用版",
-  "version": "0.2.36",
-  "description": "按 TK极光 v3.2.2 核对的自用初版：商品只读查询、指标列和本人 AI 服务接入。",
+  "version": "0.2.37",
+  "description": "按 TK极光 v3.2.2 核对的个人版：商品、商机、促销、店铺数据、原生页面工具及本人 AI 服务。",
   "minimum_chrome_version": "120",
   "permissions": [
     "storage",
     "scripting",
-    "activeTab"
+    "activeTab",
+    "downloads"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -23,15 +24,23 @@
   },
   "content_scripts": [
     {
+      "matches": ["https://erp.91miaoshou.com/*"],
+      "js": ["mercado-hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
       "matches": [
         "https://*.tiktok.com/*",
         "https://*.tiktokglobalshop.com/*",
         "https://*.tiktokshopglobalselling.com/*",
         "https://*.tokopedia.com/*",
-        "https://*.tiktokshop.com/*"
+        "https://*.tiktokshop.com/*",
+        "https://*.fastmoss.com/*"
       ],
       "js": [
-        "request-observer.js"
+        "request-observer.js",
+        "creator-hook.js"
       ],
       "run_at": "document_start",
       "world": "MAIN"
@@ -82,14 +91,45 @@
         "promotion-preferences.js",
         "promotion-results.js",
         "promotion-number.js",
-        "flash-sku-editor.js"
+        "flash-sku-editor.js",
+        "shop-health-workspace.js",
+        "shop-health-model.js",
+        "shop-health-export.js",
+        "image-studio-form.js",
+        "image-studio-picker.js",
+        "image-studio-resources.js",
+        "opportunity-actions.js",
+        "flash-sale-end.js",
+        "version-updates.js",
+        "miaoshou-collection.js",
+        "product-ranking-tools.js",
+        "video-download-tools.js",
+        "fastmoss-video-download.js",
+        "creator-tools.js",
+        "seller-json.js",
+        "native-product-tools.js",
+        "native-opportunity-tools.js",
+        "affiliate-workspace.js",
+        "title-workspace.js",
+        "studio-set-workflows.js",
+        "product-image-replacement.js",
+        "product-image-replacement-model.js",
+        "miaoshou-page-tools.js",
+        "miaoshou-page-tools-ai.js",
+        "miaoshou-page-tools-history.js",
+        "qualification-tools.js",
+        "merchant-editor-tools.js",
+        "mercado-tools.js",
+        "mercado-tools-model.js"
       ],
       "matches": [
         "https://*.tiktok.com/*",
         "https://*.tiktokglobalshop.com/*",
         "https://*.tiktokshopglobalselling.com/*",
         "https://*.tokopedia.com/*",
-        "https://*.tiktokshop.com/*"
+        "https://*.tiktokshop.com/*",
+        "https://*.fastmoss.com/*",
+        "https://erp.91miaoshou.com/*"
       ]
     }
   ],
@@ -101,6 +141,16 @@
     "https://*.tiktokglobalshop.com/*",
     "https://*.tiktokshopglobalselling.com/*",
     "https://*.tokopedia.com/*",
-    "https://*.tiktokshop.com/*"
+    "https://*.tiktokshop.com/*",
+    "https://erp.91miaoshou.com/*",
+    "https://www.temaishuju.com/*",
+    "https://www.amazon.com/*",
+    "https://*.ibyteimg.com/*",
+    "https://*.tiktokcdn.com/*",
+    "https://*.tiktokcdn-us.com/*",
+    "https://*.tiktokcdn-eu.com/*",
+    "https://vi.91jiguang.com/*",
+    "https://vi2.91jiguang.com/*",
+    "https://*.fastmoss.com/*"
   ]
 }
