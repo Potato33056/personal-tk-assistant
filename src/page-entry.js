@@ -54,19 +54,20 @@
     .tool input { accent-color: var(--accent) }
     .tool input[type=number] { width: 70px }
     .close-tool { padding: 1px 8px; font-size: 18px }
-    .overlay { position: fixed; inset: 0; z-index: 2147483600; display: flex; justify-content: flex-end; background: #0a152773 }
-    .drawer { position: relative; width: 90vw; height: 100dvh; background: var(--surface); box-shadow: -12px 0 38px #0a152733 }
+    .overlay { position: fixed; inset: 0; z-index: 2147483600; display: flex; justify-content: flex-end; overflow: hidden; overscroll-behavior: contain; background: #0a152773 }
+    .drawer { position: relative; flex: none; min-width: 0; width: max(90vw, min(680px, 100vw)); max-width: 100vw; height: 100dvh; background: var(--surface); box-shadow: -12px 0 38px #0a152733 }
     .drawer iframe { display: block; width: 100%; height: 100%; border: 0 }
     .close {
-      position: absolute; top: 11px; right: 13px; z-index: 2;
-      width: 40px; height: 40px; padding: 0; font-size: 24px; line-height: 1;
+      position: absolute; top: max(11px, env(safe-area-inset-top)); right: max(13px, env(safe-area-inset-right)); z-index: 2;
+      width: 44px; height: 44px; padding: 0; font-size: 24px; line-height: 1; touch-action: manipulation;
     }
     .overlay[hidden], .tool.collapsed .tool-controls, .tool.collapsed small { display: none }
     .official-editor-status { position: fixed; z-index: 2147483599; bottom: 18px; right: 18px; max-width: min(330px,calc(100vw - 36px)); padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 6px 20px #0a15272a }
     .official-editor-status p { margin: 0 0 8px }
+    @media (max-width: 719px) {
+      .close { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)) }
+    }
     @media (max-width: 540px) {
-      .drawer { width: 100vw }
-      .close { top: 8px; right: 8px; width: 44px; height: 44px }
       .entry { right: 12px; padding: 5px }
       .entry .name { display: none }
       .tools { left: 12px; bottom: 12px; max-width: calc(100vw - 24px) }

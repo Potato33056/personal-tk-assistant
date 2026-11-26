@@ -6,14 +6,18 @@ const origin='http://127.0.0.1:4414',files=new Set(await fs.readdir('src'));
 const browser=await chromium.launch({executablePath:testChromeExecutable(path.resolve('reports')),headless:true});
 const report={realNetworkRequests:0,realStore:false,realAI:false,realERP:false,checks:[],screenshots:[]};
 const cover='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#e4edf8"/><rect x="100" y="38" width="120" height="120" rx="12" fill="#80a1d6"/></svg>');
+const viewports=process.env.TK_NATIVE_DIALOG_VIEWPORTS?JSON.parse(process.env.TK_NATIVE_DIALOG_VIEWPORTS):[
+  {width:1440,height:900},{width:390,height:600},{width:320,height:568},{width:844,height:390}
+];
+const hasTouch=process.env.TK_NATIVE_DIALOG_TOUCH==='1';
 try{
-  const context=await browser.newContext();
+  const context=await browser.newContext({hasTouch});
   await context.route('**/*',route=>{
     const url=new URL(route.request().url());if(url.origin!==origin){report.realNetworkRequests++;return route.abort();}
     if(url.pathname==='/fixture.html')return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#edf2f8;font:14px system-ui}main{padding:18px}</style><main></main><div id="surface"></div>'});
     const file=url.pathname.slice(1);return files.has(file)?route.fulfill({path:path.resolve('src',file)}):route.fulfill({status:404});
   });
-  for(const viewport of [{width:1440,height:900},{width:390,height:600}]){
+  for(const viewport of viewports){
     const page=await context.newPage(),errors=[];await page.setViewportSize(viewport);page.on('pageerror',error=>errors.push(error.message));
     for(const name of ['product-settings','product-prompt','product-no-traffic','opportunity-settings','flash-end','ranking-choice','ranking-login','video-select','affiliate']){
       await page.goto(origin+'/fixture.html');
@@ -71,6 +75,8 @@ try{
       assert.equal(info.background,'rgb(255, 255, 255)');assert.equal(info.color,'rgb(23, 46, 82)');assert.equal(info.bodyCount,1);assert.equal(info.bodyOverflow,'auto');
       assert.ok(info.x>=-1&&info.right<=viewport.width+1&&info.top>=-1&&info.bottom<=viewport.height+1,JSON.stringify({name,viewport,info}));
       assert.ok(info.headBottom<=info.bodyTop+1);if(info.footerTop!==undefined){assert.ok(info.bodyBottom<=info.footerTop+1);assert.ok(info.footerBottom<=info.bottom+1);}
+      assert.ok(info.bodyBottom-info.bodyTop>=20,'short viewports must retain a usable scroll body');
+      if((viewport.width<720||hasTouch)&&name!=='affiliate')assert.ok(await dialog.locator('.native-dialog-head button,.native-dialog-foot button').evaluateAll(buttons=>buttons.every(button=>button.getBoundingClientRect().height>=44)),'narrow or touch dialog close and footer controls retain 44px touch targets');
       if(!['affiliate','product-no-traffic'].includes(name))assert.equal(info.autofocus,true,'original initial control must retain focus instead of a newly added header X: '+name);
       const before=await dialog.locator('.native-dialog-head').boundingBox();await dialog.locator('.native-dialog-body').evaluate(body=>body.scrollTop=body.scrollHeight);
       assert.deepEqual(await dialog.locator('.native-dialog-head').boundingBox(),before);

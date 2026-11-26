@@ -18,6 +18,7 @@ dialog:has(> :is(.product-image-batch-dialog, .product-original-dialog, .product
 .module-confirm-dialog .modal-body p { overflow-wrap: anywhere }
 .module-confirm-dialog .warning { color: #9e3e1a }
 .module-confirm-dialog .modal-body > p + p { margin-block-start: 2px }
+:is(.product-image-batch-dialog, .product-original-dialog, .product-replacement-dialog, .product-media-picker) .modal-body :is(p, li) { overflow-wrap: anywhere }
 .product-image-batch-dialog [hidden], .product-original-dialog [hidden] { display: none !important }
 .product-image-batch-dialog .modal-body > .notice, .product-original-dialog [data-original-status] {
   padding: 11px 13px;
@@ -209,4 +210,9 @@ button[aria-pressed=true] > .picker-selection-check::after { content: '✓' }
   .replacement-confirm-summary { flex-basis: 100% }
   .product-replacement-dialog .modal-foot > .actions, .product-media-picker .modal-foot > .actions { width: 100%; justify-content: flex-end }
   .product-media-picker [data-picker-preview] { min-height: 44px }
+}
+@media(max-height: 520px) {
+  .product-replacement-dialog .replacement-confirm-summary { flex: 1 1 180px; min-width: 0 }
+  .product-replacement-dialog .modal-foot > .actions,
+  .product-media-picker .modal-foot > .actions { flex: 0 0 auto; width: auto; margin-inline-start: auto }
 }

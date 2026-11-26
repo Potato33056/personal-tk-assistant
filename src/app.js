@@ -105,12 +105,13 @@ let productFetchPageSize=50;
 let hotSales=1,pluginConfigDraft=null;
 const productWindowSize=24;
 const mobileProducts=matchMedia('(max-width: 600px)');
+const compactNavigation=matchMedia('(max-width: 680px)');
 const productRowHeight=128,productTouchRowHeight=168;
 let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.40';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.41';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -142,6 +143,8 @@ function render(){
   const oldMain=root.querySelector('.main'),oldSidebar=root.querySelector('.nav-items'),oldTable=root.querySelector('.table-wrap');
   if(oldMain&&lastRenderedView)scrollPositions.set(lastRenderedView,{top:oldMain.scrollTop,tableTop:oldTable?.scrollTop||0,tableLeft:oldTable?.scrollLeft||0});
   const sidebarTop=oldSidebar?.scrollTop||0,sidebarLeft=oldSidebar?.scrollLeft||0;
+  const menuWasOpen=compactNavigation.matches&&lastRenderedView===state.view&&oldSidebar?.matches(':popover-open');
+  const menuFocus=menuWasOpen&&oldSidebar.contains(focused)?focused.dataset.nav:null;
   let previous='';
   const nav=ui.menu.map(item=>{const group=item.group===previous?'':'<div class="caption">'+esc(item.group)+'</div>';previous=item.group;return group+'<button type="button" class="nav" data-nav="'+esc(item.id)+'" '+(state.view===item.id?'aria-current="page"':'')+' title="'+esc(item.label)+'" aria-label="'+esc(item.label)+'">' +navIcon(item.id)+'<span class="nav-label">'+esc(item.label)+'</span></button>';}).join('');
   const item=ui.menu.find(item=>item.id===state.view)||ui.menu[0];
@@ -159,8 +162,9 @@ function render(){
             <span class="logo" aria-hidden="true">极</span>
             <div class="brand-copy"><strong>${esc(ui.brand||'TK极光')}</strong><span class="version">个人试用版 ${esc(trialVersion)}</span></div>
           </div>
+          <button type="button" class="nav-toggle" popovertarget="workspace-nav" aria-label="主菜单">菜单</button>
         </header>
-        <nav class="nav-items" aria-label="主菜单">${nav}</nav>
+        <nav id="workspace-nav" class="nav-items" aria-label="主菜单"${compactNavigation.matches?' popover="auto"':''}>${nav}</nav>
         <button type="button" class="nav-collapse" data-action="nav-collapse" aria-label="折叠菜单" title="${navCollapsed?'展开菜单':'收起菜单'}" aria-expanded="${!navCollapsed}">${navIcon(navCollapsed?'expand':'collapse')}<span class="nav-label">收起菜单</span></button>
       </aside>
       <main class="main" id="workspace" tabindex="-1">
@@ -172,6 +176,10 @@ function render(){
       </main>
     </div>
   </div>`;
+  const productGrid=root.querySelector('.product-table');
+  if(productGrid)applyProductGeometry(productGrid);
+  const opportunityGrid=root.querySelector('.opportunity-table');
+  if(opportunityGrid)opportunityGrid.style.setProperty('--opportunity-columns',opportunityGrid.tHead.rows[0].cells.length);
   mountCurrencyWorkspace(root.querySelector('[data-currency-workspace]'),currencyRegion||'');
   mountCurrentTitleWorkspace();
   mountPromotionControls();
@@ -195,12 +203,23 @@ function render(){
   bindCurrentOpportunityActions();
   mountOriginalVersions(root.querySelector('[data-original-versions]'),{version:trialVersion,read:platform.readVersionList});
   const position=scrollPositions.get(state.view);const main=root.querySelector('.main');if(position&&main)main.scrollTop=position.top;const side=root.querySelector('.nav-items');if(side){side.scrollTop=sidebarTop;side.scrollLeft=sidebarLeft;}const table=root.querySelector('.table-wrap');if(position&&table){table.scrollTop=position.tableTop;table.scrollLeft=position.tableLeft;}lastRenderedView=state.view;notifyPanel();
+  if(menuWasOpen&&side){
+    side.showPopover();
+    if(menuFocus)Array.from(side.querySelectorAll('[data-nav]')).find(button=>button.dataset.nav===menuFocus)?.focus({preventScroll:true});
+    side.scrollTop=sidebarTop;
+  }
   for(const control of root.querySelectorAll('[data-config-number]'))refreshFlashNumberControls(control);
   if(configFocus){
     const target=[...root.querySelectorAll(`${configFocus.form} [name]`)].find(input=>input.name===configFocus.name&&(configFocus.type!=='radio'||input.value===configFocus.value));
     if(target&&!target.disabled&&!target.closest('[hidden]')){target.focus({preventScroll:true});if(typeof configFocus.selection==='number')try{target.setSelectionRange(configFocus.selection,configFocus.end);}catch{}}
   }
 }
+compactNavigation.addEventListener('change',event=>{
+  const menu=root.querySelector('#workspace-nav');
+  if(!menu)return;
+  if(event.matches)menu.setAttribute('popover','auto');
+  else menu.removeAttribute('popover');
+});
 function renderBody(){
   if(state.view==='products')return state.titleProduct?titleWorkspace():(nativeEditorPending?notice('商品更新结果待确认，请先在商家后台核对。')+btn('已在商家后台核对','ack-native-editor'):'')+products();
   if(state.view==='opportunities')return opportunityWorkspace();
@@ -245,7 +264,7 @@ function opportunityWorkspace(){
     </form>
     <div data-opportunity-action-progress>${opportunityActionProgress(o)}</div>
     <div class="table-wrap" tabindex="0" role="region" aria-label="商品机会列表" aria-busy="${o.loading}">
-      <table class="opportunity-table" style="--opportunity-columns:${columns.length}">
+      <table class="opportunity-table">
         <thead><tr>${columns.map(label=>opportunityHead(label,o.sort)).join('')}</tr></thead>
         <tbody>${o.items.length?sortOpportunityRows(o.items,o.sort.key,o.sort.direction).map(row=>opportunityRow(row,type2,o.collected.get(String(row.lead_id)),!o.context||disabled)).join(''):`<tr><td class="empty" colspan="${columns.length}"><span class="empty-message">${esc(empty)}</span></td></tr>`}</tbody>
       </table>
@@ -1498,6 +1517,7 @@ function refreshProductMetricsView(listChanged=false){
   const grid=table.querySelector('.product-table'),nextGrid=template.content.querySelector('.product-table');
   grid.classList.toggle('virtual-products',nextGrid.classList.contains('virtual-products'));
   grid.setAttribute('aria-rowcount',nextGrid.getAttribute('aria-rowcount'));
+  applyProductGeometry(grid);
   table.querySelector('[data-select-all]').checked=template.content.querySelector('[data-select-all]').checked;
   table.querySelector('[data-select-all]').disabled=template.content.querySelector('[data-select-all]').disabled;
   restoreProductTableFocus(table,focusKey);
@@ -1507,9 +1527,17 @@ function productWindowStart(count,scrollTop){
   const rowHeight=mobileProducts.matches?productTouchRowHeight:productRowHeight;
   return Math.min(Math.max(0,count-productWindowSize),Math.max(0,Math.floor(scrollTop/rowHeight)-5));
 }
+function applyProductGeometry(table){
+  table.style.setProperty('--metric-count',state.selectedMetrics.length);
+  table.style.setProperty('--row-height',productRowHeight+'px');
+  table.style.setProperty('--touch-row-height',productTouchRowHeight+'px');
+  for(const cell of table.querySelectorAll('[data-product-spacer-rows]')){
+    cell.style.height=`calc(${cell.dataset.productSpacerRows} * var(--product-row-height))`;
+  }
+}
 function renderProductWindow({products,start}){
   const end=Math.min(products.length,start+productWindowSize);
-  const spacer=count=>count?`<tr class="product-virtual-spacer" aria-hidden="true"><td colspan="${5+state.selectedMetrics.length}" style="height:calc(${count} * var(--product-row-height))"></td></tr>`:'';
+  const spacer=count=>count?`<tr class="product-virtual-spacer" aria-hidden="true"><td colspan="${5+state.selectedMetrics.length}" data-product-spacer-rows="${count}"></td></tr>`:'';
   return spacer(start)+products.slice(start,end).map((product,index)=>productRow(product,start+index+2)).join('')+spacer(products.length-end);
 }
 function refreshProductWindow(view,table){
@@ -1519,6 +1547,7 @@ function refreshProductWindow(view,table){
   const focusKey=productTableFocus(table);
   view.start=start;
   table.querySelector('tbody').innerHTML=renderProductWindow(view);
+  applyProductGeometry(table.querySelector('.product-table'));
   restoreProductTableFocus(table,focusKey);
 }
 root.addEventListener('scroll',event=>{
@@ -1540,7 +1569,7 @@ function productTable(products,scrollTop=scrollPositions.get('products')?.tableT
   productTableWindow=products.length>productWindowSize?{products,start:productWindowStart(products.length,scrollTop)}:null;
   const visible=productTableWindow?renderProductWindow(productTableWindow):products.map((product,index)=>productRow(product,index+2)).join('');
   return `<div class="table-wrap product-table-wrap" tabindex="0" role="region" aria-label="商品列表">
-    <table class="product-table${productTableWindow?' virtual-products':''}" style="--metric-count:${metricColumns.length};--row-height:${productRowHeight}px;--touch-row-height:${productTouchRowHeight}px" aria-rowcount="${products.length+1}">
+    <table class="product-table${productTableWindow?' virtual-products':''}" aria-rowcount="${products.length+1}">
       <colgroup>
         <col class="col-select"><col><col class="col-price"><col class="col-stock">
         ${metricColumns.map(()=>'<col class="col-metric">').join('')}
@@ -2675,10 +2704,13 @@ async function handleClick(event){
     if(flashTask?.running&&['sync-flash','retry-flash-category','reset-flash-filters','flash-list','flash-sort','flash-exclude','flash-restore','flash-restore-all','save-flash-group','flash-page','preview-flash-skus','open-flash-sku-batch'].includes(action))return;
     if(button.dataset.nav){
       if(titleWorkspaceBusy){toast(titleWorkspaceController?.state.phase==='apply'?'标题正在修改，完成后才能离开工作台':'请先停止标题预览，再离开工作台');return;}
+      const popover=button.closest(':popover-open');
+      if(popover)popover.hidePopover();
       if(state.view==='settings')settingsDraft=readSettingsForm();
       state.view=button.dataset.nav;state.titleProduct=null;
       if(state.view==='collections')collectionScope=null;
       await persistPreferences();render();
+      if(popover)root.querySelector('#workspace')?.focus({preventScroll:true});
       if(state.view==='products'&&ctx.canReadProducts){
         const reloadMetrics=reloadClearedMetrics;reloadClearedMetrics=false;
         if(!state.loadedAt)await loadProducts();

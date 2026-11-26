@@ -36,6 +36,8 @@ dialog.tk-native-dialog[open],.tk-native-dialog>.native-dialog-form{display:flex
 .tk-native-dialog .native-dialog-section+.native-dialog-section{margin-top:18px}
 .tk-native-dialog a{color:#285ed1}
 @media(max-width:540px){dialog.tk-native-dialog{width:calc(100vw - 20px);max-width:calc(100vw - 20px);max-height:calc(100dvh - 24px);border-radius:10px}.tk-native-dialog .native-dialog-head{padding:15px 16px}.tk-native-dialog .native-dialog-head :is(h2,h3){font-size:18px}.tk-native-dialog .native-dialog-body{padding:16px}.tk-native-dialog .native-dialog-foot{padding:12px 16px}.tk-native-dialog .native-dialog-grid{grid-template-columns:minmax(0,1fr)}.tk-native-dialog .native-dialog-foot button{min-height:40px}}
+@media(max-width:719px),(pointer:coarse){.tk-native-dialog button,.tk-native-dialog :is(input:not([type=checkbox],[type=radio]),select){min-height:44px}.tk-native-dialog .native-dialog-close{width:44px;min-height:44px}.tk-native-dialog label:has(>input[type=checkbox]),.tk-native-dialog label:has(>input[type=radio]){min-height:36px}.tk-native-dialog .native-dialog-foot button{min-height:44px}}
+@media(max-height:480px){dialog.tk-native-dialog{max-height:calc(100dvh - 16px)}.tk-native-dialog .native-dialog-head{padding-block:10px}.tk-native-dialog .native-dialog-foot{padding-block:10px}.tk-native-dialog .native-dialog-body{padding-block:12px}}
 `;
 
 // Move existing controls without cloning them: form ownership, listeners and data selectors survive.

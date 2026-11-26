@@ -193,31 +193,54 @@ try{
   report.checks.push('cross-border inventory uses the original embedded 1688 route with a local stub');
   const menus=await shot.locator('[data-nav]').evaluateAll(links=>links.map(link=>link.dataset.nav));
   const sizes=[];
-  for(const [width,height] of [[1440,900],[1024,768],[820,1180],[768,1024],[390,844],[320,720]]){
+  const menuToggle=shot.getByRole('button',{name:'主菜单',exact:true});
+  for(const [width,height] of [[1920,1080],[1440,900],[1024,768],[820,1180],[768,1024],[844,390],[681,600],[680,600],[390,844],[320,568],[480,320]]){
     await shot.setViewportSize({width,height});
+    const compact=width<=680;
+    await shot.waitForFunction(compact=>document.querySelector('#workspace-nav').hasAttribute('popover')===compact,compact);
+    if(compact){
+      assert.equal(await menuToggle.isVisible(),true);
+      await menuToggle.focus();
+      await shot.keyboard.press('Enter');
+      await shot.locator('#workspace-nav:popover-open').waitFor();
+      assert.equal(await shot.locator('#workspace-nav [data-nav]').count(),14);
+      const menu=await shot.locator('#workspace-nav').boundingBox();
+      assert.ok(menu.x>=0&&menu.y>=0&&menu.x+menu.width<=width&&menu.y+menu.height<=height);
+      await shot.keyboard.press('Escape');
+      await shot.locator('#workspace-nav:popover-open').waitFor({state:'hidden'});
+      assert.equal(await menuToggle.evaluate(button=>button===document.activeElement),true);
+    }
     for(const id of menus){
       const nav=shot.locator('[data-nav="'+id+'"]');
+      if(compact)await menuToggle.click();
       await nav.click();
       assert.equal(await nav.getAttribute('aria-current'),'page');
+      if(compact)await shot.locator('#workspace-nav:popover-open').waitFor({state:'hidden'});
       const bounds=await shot.locator('main').evaluate(main=>({
         viewport:innerWidth,document:document.documentElement.scrollWidth,content:main.scrollWidth,available:main.clientWidth
       }));
       assert.equal(bounds.document,bounds.viewport,`${id} document overflow at ${width}`);
       assert.ok(bounds.content<=bounds.available+1,`${id} content overflow at ${width}: ${JSON.stringify(bounds)}`);
       if(id==='products'){
-        const emptyVisible=await shot.locator('.empty-message').evaluate(message=>{
+        const catalog=await shot.locator('.empty-message').evaluate(message=>{
           const text=new Range();text.selectNodeContents(message);
-          const bounds=message.closest('.table-wrap').getBoundingClientRect();
+          const wrap=message.closest('.table-wrap'),bounds=wrap.getBoundingClientRect();
           const label=text.getBoundingClientRect();
-          return label.left>=bounds.left&&label.right<=bounds.right;
+          return {emptyVisible:label.left>=bounds.left&&label.right<=bounds.right,canScroll:wrap.scrollWidth>wrap.clientWidth};
         });
-        assert.ok(emptyVisible,`product empty message should appear without scrolling at ${width}`);
+        assert.ok(catalog.emptyVisible,`product empty message should appear without scrolling at ${width}`);
+        if(width<=680)assert.ok(catalog.canScroll,`product headers should retain their widths under trial CSP at ${width}`);
       }
       if(width===1440&&['products','studio','settings','flashsales'].includes(id)){
         await shot.screenshot({path:path.join(reportDir,`taste-${id}-desktop.png`)});
       }
-      if(width===390&&id==='products'){
-        await shot.screenshot({path:path.join(reportDir,'taste-products-mobile.png')});
+      if([390,768,844].includes(width)&&id==='products'){
+        await shot.screenshot({path:path.join(reportDir,`0.2.41-products-${width}x${height}.png`)});
+        if(width===390){
+          await menuToggle.click();
+          await shot.screenshot({path:path.join(reportDir,'0.2.41-mobile-navigation.png')});
+          await shot.keyboard.press('Escape');
+        }
       }
     }
     sizes.push({width,height,views:menus.length});

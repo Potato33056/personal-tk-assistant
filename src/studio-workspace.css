@@ -1,5 +1,5 @@
 /* AI main workspaces: approved v6 compose/history hierarchy, using the app palette. */
-.ai-studio-page { display: grid; gap: 16px; min-width: 0; }
+.ai-studio-page { display: grid; gap: 16px; min-width: 0; container: studio / inline-size; }
 .ai-studio-page .studio-mode-panel,
 .ai-studio-page .studio-compose,
 .ai-studio-page .studio-task-panel,
@@ -85,7 +85,7 @@
 .ai-studio-page .studio-task-row .notice { margin-block: 10px; font-size: 12px; }
 .ai-studio-page .studio-task-panel .empty { margin: 0; padding: 40px 12px; text-align: center; color: var(--muted); font-size: 13px; }
 
-.title-workspace { display: grid; gap: 14px; max-width: none; min-width: 0; }
+.title-workspace { display: grid; gap: 14px; max-width: none; min-width: 0; container: title / inline-size; }
 .title-workspace .title-workspace-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 18px; }
 .title-workspace .title-workspace-header h2 { margin: 0; font-size: 17px; }
 .title-workspace .title-workspace-actions,
@@ -113,8 +113,8 @@
 .title-workspace .title-workspace-prompt .toolbar { justify-content: space-between; margin: 0; }
 .title-workspace .title-workspace-prompt h2 { margin: 0; font-size: 14px; }
 .title-workspace .title-workspace-prompt textarea { min-height: 160px; line-height: 1.7; }
-@media (max-width: 1050px) { .ai-studio-page .studio-main-panes { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 600px) {
+@container studio (max-width: 1050px) { .ai-studio-page .studio-main-panes { grid-template-columns: minmax(0, 1fr); } }
+@container studio (max-width: 600px) {
   .ai-studio-page .studio-compose-top,
   .ai-studio-page .studio-compose-pair { grid-template-columns: minmax(0, 1fr); }
   .ai-studio-page .studio-compose-body { max-height: none; padding: 15px; }
@@ -123,6 +123,8 @@
   .ai-studio-page .studio-compose-foot { flex-wrap: wrap; padding-inline: 15px; }
   .ai-studio-page .studio-compose-foot button { margin-left: auto; }
   .ai-studio-page .studio-task-panel > .task-list { max-height: 620px; }
+}
+@container title (max-width: 600px) {
   .title-workspace .title-workspace-header { align-items: start; }
   .title-workspace .title-workspace-actions { width: 100%; }
   .title-workspace .title-workspace-catalog > .table-wrap { max-height: 560px; }

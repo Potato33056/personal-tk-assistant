@@ -12,6 +12,7 @@
   color: var(--ink);
   max-width: 1130px;
   min-width: 0;
+  container: settings / inline-size;
 }
 .settings-workspace .settings-card,
 .settings-cache-workspace .settings-card {
@@ -164,11 +165,11 @@
 .settings-cache-workspace .settings-cache-grid .check:has(input:disabled) { background: #f8fafc; color: #77869a; }
 .settings-cache-workspace .settings-cache .footer { margin-top: 18px; padding-top: 16px; }
 .settings-cache-workspace .settings-save-actions { justify-content: flex-end; padding-bottom: 8px; }
-@media (max-width: 960px) {
+@container settings (max-width: 960px) {
   .settings-workspace .settings-switch-grid,
   .settings-cache-workspace .settings-cache-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 600px) {
+@container settings (max-width: 600px) {
   .settings-workspace .settings-card-head,
   .settings-cache-workspace .settings-card-head { padding-inline: 16px; }
   .settings-workspace .settings-card-body,

@@ -76,6 +76,21 @@ try{
   for(const offset of [500,5000,20000,69000]){await wrap.evaluate((node,offset)=>node.scrollTop=offset,offset);await page.waitForTimeout(50);const sample=await measure();report.scrollSamples.push(sample);if(assertMode){assert.ok(sample.rowHeights.every(height=>Math.abs(height-84)<.1));const start=Number(sample.rowIndexes[0])-2;if(start)assert.ok(Math.abs(sample.spacers[0].inlineHeight-start*84)<1);assert.equal(sample.main.scrollTop,report.afterMainScroll.main.scrollTop);}}
   await wrap.evaluate(node=>node.scrollTop=0);await page.waitForTimeout(50);
   if(assertMode){
+    await page.setViewportSize({width:320,height:568});
+    await page.getByRole('button',{name:'商品类目',exact:true}).click();
+    const categorySearch=page.getByRole('searchbox',{name:'搜索商品类目',exact:true});
+    await categorySearch.fill('模型');
+    const categoryBounds=await categorySearch.boundingBox();
+    assert.ok(categoryBounds.x>=0&&categoryBounds.x+categoryBounds.width<=320);
+    await categorySearch.fill('');
+    await categorySearch.press('Escape');
+    const skuAction=page.locator('[data-action=preview-flash-skus]').first();
+    await skuAction.scrollIntoViewIfNeeded();
+    await wrap.evaluate(node=>node.scrollLeft=node.scrollWidth);
+    await skuAction.click({trial:true});
+    report.narrowActionReachable=true;
+    await wrap.evaluate(node=>node.scrollLeft=0);
+    await page.setViewportSize({width:2081,height:878});
     await page.getByRole('button',{name:'商品类目',exact:true}).click();await page.getByRole('treeitem',{name:'模型玩具',exact:true}).waitFor();await page.getByRole('searchbox',{name:'搜索商品类目',exact:true}).fill('模型');await page.locator('[data-promotion-category-id="77"]').click();
     report.controls={categoryText:await page.getByRole('button',{name:'商品类目',exact:true}).textContent(),categoryModalCount:await page.locator('dialog[open]').count()};assert.equal(report.controls.categoryModalCount,0);assert.ok(report.controls.categoryText.includes('玩具'));
     await page.getByRole('button',{name:'清空商品类目',exact:true}).click();await page.getByRole('button',{name:'排除活动',exact:true}).click();
@@ -87,14 +102,16 @@ try{
   if(assertMode){
     const dialog=page.locator('dialog[open]');
     report.sku.layouts=[];
-    for(const viewport of [{width:1440,height:900},{width:768,height:740},{width:390,height:736}]){
+    for(const viewport of [{width:1440,height:900},{width:768,height:740},{width:640,height:360},{width:390,height:736},{width:320,height:568}]){
       await page.setViewportSize(viewport);
       const layout=await dialog.evaluate(node=>{
         const header=node.querySelector('.modal-head'),footer=node.querySelector('.modal-foot');
         const batch=node.querySelector('.flash-sku-sidebar'),list=node.querySelector('#flash-sku-settings');
         const bounds=node.getBoundingClientRect(),headerBox=header.getBoundingClientRect(),footerBox=footer.getBoundingClientRect();
         const listBox=list.getBoundingClientRect(),batchBox=batch.getBoundingClientRect(),before=footerBox.top;
-        const batchButtonsFit=batch.querySelector('.toolbar').getBoundingClientRect().bottom<=batchBox.bottom;
+        batch.scrollTop=batch.scrollHeight;
+        const batchButtonsFit=batch.querySelector('.toolbar').getBoundingClientRect().bottom<=batchBox.bottom+1;
+        batch.scrollTop=0;
         list.scrollTop=200;
         const layout={width:innerWidth,boundsFit:bounds.left>=0&&bounds.right<=innerWidth&&bounds.bottom<=innerHeight,
           headerFits:headerBox.top>=bounds.top&&headerBox.left>=bounds.left,footerFits:footerBox.bottom<=bounds.bottom,
@@ -105,9 +122,9 @@ try{
       });
       report.sku.layouts.push(layout);
       assert.ok(layout.boundsFit&&layout.headerFits&&layout.footerFits&&layout.tableScrolled&&layout.footerFixed&&layout.batchButtonsFit,JSON.stringify(layout));
-      assert.equal(layout.sideBySide,viewport.width>800);
+      assert.equal(layout.sideBySide,viewport.width>800||viewport.width>=640&&viewport.height<=520);
       assert.equal(layout.tableHasHorizontalOverflow,viewport.width<=800);
-      await page.screenshot({path:path.join(reports,'0.2.39-sku-'+viewport.width+'.png')});
+      await page.screenshot({path:path.join(reports,'0.2.41-sku-'+viewport.width+'x'+viewport.height+'.png')});
     }
     await page.setViewportSize({width:2081,height:878});
   }

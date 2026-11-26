@@ -43,3 +43,7 @@ Use the approved ecommerce gallery for the visual hierarchy. Keep source-backed 
 ## 0.2.40 workspace layout
 
 Apply the approved commerce palette to the main shell, catalog and opportunity tables, AI workspaces, configuration, and secondary navigation views. Keep the current region and store status visible in the page heading. Preserve existing inputs, fieldsets, actions, accessibility names and persistence. Limit wide table overflow to the table region, to preserve action reachability and modal alignment. Derive the catalog's CSS row heights and virtual-window arithmetic from the same values and measure desktop and touch rows against browser fixtures.
+
+## 0.2.41 responsive layout
+
+Adapt the navigation to the panel viewport and the form layouts to the actual workspace widths. Keep the merchant drawer width nondecreasing when the host window grows. On narrow panels, preserve access to trailing table actions by reducing the frozen area and keeping horizontal overflow inside each table. Test short landscape slots separately from tall phone widths so that reachable controls and scroll regions are verified.

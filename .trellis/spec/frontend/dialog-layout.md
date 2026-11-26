@@ -7,3 +7,5 @@ Injected tools use `src/native-dialog-style.js`. Scope the stylesheet to plugin 
 Keep table overflow local to the table container. Use a browser fixture to check long text, narrow and desktop widths, keyboard dismissal and access to the original buttons. App styles and manifest resources ship in the same build.
 
 App workspaces use a scrollable navigation region, sticky page heading, and contained table overflow. Page-level export sits in the heading. For the virtual product table, pass the desktop and touch row heights from the same values used to calculate the row window. Test measured rows and table controls at desktop, tablet and phone widths.
+
+Use the panel viewport for shell navigation and the workspace's available width for form and column layout. Test narrow tables by reaching an actual trailing action after horizontal scrolling. Test short viewports with the modal open and verify that the header, scrolling content and footer stay usable.

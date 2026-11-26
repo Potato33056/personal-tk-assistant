@@ -160,6 +160,8 @@ textarea { resize: vertical; width: 100%; min-height: 124px }
 .nav[aria-current=page] { background: var(--nav-current); color: #fff; font-weight: 670 }
 .nav[aria-current=page]::before { content: ""; position: absolute; inset: 8px auto 8px 0; width: 2px; border-radius: 2px; background: var(--nav-accent) }
 .nav-collapse { justify-content: flex-start; gap: 12px; min-height: 40px; padding-inline: 12px; margin-top: 12px; border-color: var(--nav-line); color: var(--nav-text) }
+.nav-toggle { display: none }
+.nav-items[popover]:not(:popover-open) { display: none }
 .shell.nav-collapsed .layout { grid-template-columns: 68px minmax(0, 1fr) }
 .shell.nav-collapsed .sidebar { padding-inline: 10px }
 .shell.nav-collapsed .chrome { padding-inline: 0 }
@@ -653,6 +655,11 @@ tbody tr:last-child td { border-bottom: 0 }
 }
 @container flash (max-width: 619px) {
   .flash-config-group + .flash-config-group { border-top: 1px solid var(--line); padding-top: 10px }
+  .flash-search > :is([data-promotion-category], [data-promotion-exclusions]) { flex: 1 1 180px; min-width: 0 }
+  .flash-search :is(.promotion-category-dropdown[open], .promotion-exclusions-dropdown[open]) { width: 100% }
+  .flash-search :is(.promotion-category-popup, .promotion-exclusions-options) { position: static; width: 100%; max-width: none; margin-top: 5px; box-shadow: none }
+  .flash-table th:nth-child(2) { left: auto }
+  .flash-table td:nth-child(2) { position: static }
   .flash-search .field { flex-basis: 100% }
 }
 .check, .parameters label, .metric-label { display: flex; align-items: center; gap: 8px; min-width: 0 }
@@ -849,7 +856,7 @@ button.danger-primary, button.danger-primary:hover:enabled {
 .flash-sku-product img { width: 40px; height: 40px; object-fit: contain; flex: none; border-radius: 4px }
 .flash-sku-product :is(strong, span) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
 .flash-sku-product + small { margin: 0 }
-@media (max-width: 800px) {
+@media (max-width: 639px), (max-width: 800px) and (min-height: 521px) {
   .flash-sku-editor {
     grid-template:
       "header" auto "batch" max-content "list" minmax(180px, 1fr) "footer" auto / minmax(0, 1fr);
@@ -871,8 +878,14 @@ button.danger-primary, button.danger-primary:hover:enabled {
 }
 @media (max-width: 600px) {
   .modal-layout > :is(.modal-head, .modal-body, .modal-foot) { padding-inline: 14px }
+  .modal-layout > .modal-foot { gap: 6px }
   .modal-layout > .modal-head { gap: 8px; padding-block: 10px }
   .modal-layout > .modal-head button { min-height: 44px }
+}
+@media (max-height: 520px) {
+  .modal-layout > :is(.modal-head, .modal-body, .modal-foot) { padding-block: 9px }
+  .heading { position: relative; padding-block: 10px; margin-bottom: 10px }
+  .flash-sku-sidebar { padding: 10px 12px; gap: 8px }
 }
 .warning { min-height: 18px; margin-top: 9px; color: var(--danger) }
 #toast {
@@ -897,31 +910,57 @@ button.danger-primary, button.danger-primary:hover:enabled {
 @media (max-width: 1050px) {
   .studio-workspace { grid-template-columns: minmax(0, 1fr) }
 }
-@media (max-width: 800px) {
-  .layout { grid-template-columns: 160px minmax(0, 1fr) }
-  .sidebar { padding-inline: 8px }
-  .nav { gap: 10px; padding-inline: 10px }
+@media (max-width: 900px) {
+  .layout, .shell.nav-collapsed .layout { grid-template-columns: 76px minmax(0, 1fr) }
+  .sidebar, .shell.nav-collapsed .sidebar { padding-inline: 6px }
+  .sidebar .chrome { padding-inline: 0 }
+  .sidebar .brand { justify-content: center }
+  .sidebar .brand-copy, .nav-collapse { display: none }
+  .sidebar :is(.nav, .shell.nav-collapsed .nav) { flex-direction: column; justify-content: center; gap: 3px; min-height: 48px; padding: 4px 3px; line-height: 1.2 }
+  .sidebar .nav-label { display: inline; max-width: 100%; font-size: 10px }
+  .nav-items .caption { height: 8px; overflow: hidden; padding: 0; color: transparent }
   .columns, .fields:has(.exposure-row), .split { grid-template-columns: minmax(0, 1fr) }
 }
 @media (max-width: 940px) {
   .product-status-grid { grid-template-columns: minmax(0, 1fr) }
 }
+@media (max-width: 680px) {
+  .layout, .shell.nav-collapsed .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) }
+  .sidebar, .shell.nav-collapsed .sidebar { padding: 5px 10px; border-inline-end: 0; border-bottom: 1px solid var(--nav-line) }
+  .sidebar .chrome, .shell.nav-collapsed .chrome { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 0; border-bottom: 0 }
+  .shell.embedded .sidebar .chrome { padding-inline-end: 52px }
+  .sidebar .brand, .shell.nav-collapsed .brand { justify-content: flex-start }
+  .sidebar .brand-copy, .shell.nav-collapsed .brand-copy { display: grid; gap: 2px }
+  .nav-toggle { display: inline-flex; min-height: 44px; border-color: var(--nav-line); background: transparent; color: var(--nav-text) }
+  .nav-toggle:hover:enabled { background: var(--nav-current); border-color: var(--nav-line) }
+  .nav-items[popover] {
+    position: fixed;
+    inset: calc(59px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 3px 6px;
+    width: min(360px, calc(100% - 16px));
+    max-height: calc(100dvh - 67px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    margin: 0;
+    padding: 8px;
+    border: 1px solid var(--nav-line);
+    border-radius: 10px;
+    color: var(--nav-text);
+    background: var(--nav);
+    box-shadow: 0 12px 36px #0d1b3690;
+  }
+  .nav-items[popover]::backdrop { background: #0b152952 }
+  .nav-items[popover] .caption { grid-column: 1 / -1; height: auto; padding: 4px 8px 1px; color: var(--nav-muted) }
+  .sidebar .nav-items[popover] .nav { flex-direction: row; justify-content: flex-start; gap: 6px; min-height: 44px; padding-inline: 8px }
+  .sidebar .nav-items[popover] .nav-label { display: inline; font-size: 12px }
+  .shell.embedded .heading { padding-inline-end: var(--gutter) }
+  .main { --gutter: clamp(10px, 3vw, 18px) }
+  .heading { margin-bottom: 12px; padding-block: 12px 10px }
+}
 @media (max-width: 600px) {
   .product-table { --product-row-height: var(--touch-row-height) }
   .product-table .row-actions { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .layout, .shell.nav-collapsed .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) }
-  .sidebar, .shell.nav-collapsed .sidebar { padding: 5px 9px; border-inline-end: 0; border-bottom: 1px solid var(--nav-line) }
-  .nav-items { flex-direction: row; overflow-y: hidden }
-  .nav, .shell.nav-collapsed .nav { min-height: 44px; gap: 8px; padding-inline: 10px }
-  .nav[aria-current=page]::before { inset: auto 8px 2px; width: auto; height: 2px }
-  .caption, .nav-collapse { display: none }
-  .shell.nav-collapsed .nav-label { display: inline }
-  .chrome, .shell.nav-collapsed .chrome { margin: 0; padding: 2px 4px 6px; border-bottom: 0 }
-  .shell.nav-collapsed .brand { justify-content: flex-start }
-  .brand-copy, .shell.nav-collapsed .brand-copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px }
-  .shell.embedded .heading { padding-inline-end: var(--gutter) }
-  .main { --gutter: 12px }
-  .heading { margin-bottom: 12px; padding-block: 12px 10px }
   .fields, .columns { grid-template-columns: minmax(0, 1fr) }
   :is(.toolbar, .actions, .filter-actions, .footer, .pagination, .type-list, .modal-foot, .retry-notice) button { min-height: 44px }
   .main :is(select, input:not([type=checkbox], [type=radio]), .row-actions button) { min-height: 44px }
