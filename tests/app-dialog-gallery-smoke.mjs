@@ -28,7 +28,9 @@ export const readProducts=async options=>options.scopeOnly?{context:scope}:{
 const lead={lead_id:'7702437620249171764',lead_name:'gantz figure',pic_url:[],clue_tag_info_list:[],level3_cate_name_key:'magellan_78'};
 const type={name:'热搜词',val:111111};
 export const readOpportunities=async options=>options.categories?{
-  categories:[{id:'77',path:['77'],label:'玩具',name:'玩具',parentId:'0'},{id:'78',path:['77','78'],label:'玩具 / 模型玩具',name:'模型玩具',parentId:'77'},{id:'79',path:['77','79'],label:'玩具 / 拼图',name:'拼图',parentId:'77'}],
+  categories:[{id:'77',path:['77'],label:'玩具',name:'玩具',parentId:'0'},{id:'78',path:['77','78'],label:'玩具 / 模型玩具',name:'模型玩具',parentId:'77'},{id:'79',path:['77','79'],label:'玩具 / 拼图',name:'拼图',parentId:'77'},
+    {id:'80',path:['80'],label:'อุปกรณ์งานอดิเรกและของสะสมสำหรับตกแต่งบ้าน'.repeat(3)},
+    ...Array.from({length:15},(_,index)=>({id:String(100+index),path:[String(100+index)],label:'示例类目 '+(index+1)}))],
 }:{
   opportunities:[lead],total:1,page:1,pageSize:100,hasMore:false,context:scope,keyword:options.keyword??'',
   categoryInfos:options.categoryInfos??[],types:[type],opportunityType:type.val,typeConfig:type,
@@ -77,7 +79,7 @@ try{
  await page.locator('[data-action=columns]').click();assert.equal(await modal.locator('[data-metric]').count(),23);await capture('product-columns');await modal.locator('[data-action=close-modal]').click();
  await page.getByRole('button',{name:'筛选商品',exact:true}).click();
  const categoryTrigger=page.locator('[data-action=choose-product-categories]'),category=page.getByRole('group',{name:'商品类目选项'});
- for(const [width,height] of [[1440,900],[1024,768],[768,740],[390,844],[320,568],[640,360]]){
+ for(const [width,height] of [[2560,1305],[1440,900],[1024,768],[768,740],[390,844],[320,568],[640,360]]){
   await page.setViewportSize({width,height});await categoryTrigger.click();
   const branch=category.locator('summary').first();await branch.waitFor({timeout:3500});
   if(!await branch.evaluate(node=>node.parentElement.open))await branch.getByText('玩具',{exact:true}).click();
@@ -85,6 +87,24 @@ try{
   assert.equal(await categoryTrigger.textContent(),'玩具 / 模型玩具');
   const bounds=await category.boundingBox();
   assert.ok(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=width+1&&bounds.y+bounds.height<=height+1,JSON.stringify(bounds));
+  assert.ok(bounds.width<=360.5,'category popup must stay compact at '+width);
+  const menuGeometry=await category.evaluate(menu=>{
+   const first=menu.querySelector('summary'),input=first.querySelector('input').getBoundingClientRect();
+   const text=first.querySelector('.product-category-name').getBoundingClientRect();
+   const longName=menu.querySelector('[data-product-category="80"]').nextElementSibling;
+   return {overflow:menu.scrollWidth-menu.clientWidth,offset:input.left-first.getBoundingClientRect().left,
+    labelWidth:text.width,gap:text.left-input.right,wrap:longName.getBoundingClientRect().height>text.height};
+  });
+  assert.ok(menuGeometry.overflow<=1&&menuGeometry.offset<=36&&menuGeometry.labelWidth>100&&menuGeometry.gap>=6&&menuGeometry.wrap,JSON.stringify(menuGeometry));
+  if(width>=1440){
+   const layout=await page.locator('#product-filters').evaluate(form=>{
+    const fields=[...form.querySelectorAll('.product-filter-fields > .field')].map(node=>node.getBoundingClientRect());
+    const start=form.elements.dateStart.getBoundingClientRect(),shortcut=form.querySelector('.product-filter-shortcuts button').getBoundingClientRect();
+    const search=form.querySelector('[type="submit"]').getBoundingClientRect(),duplicates=form.querySelector('[name="duplicateTitleOnly"]').getBoundingClientRect();
+    return {tops:fields.map(field=>field.top),fieldWidths:fields.map(field=>field.width),dateLine:Math.abs((start.top+start.bottom-shortcut.top-shortcut.bottom)/2),footer:search.left-duplicates.right};
+   });
+   assert.ok(Math.max(...layout.tops)-Math.min(...layout.tops)<=1&&layout.fieldWidths[0]>layout.fieldWidths[1]&&layout.fieldWidths[1]>layout.fieldWidths[2]&&layout.dateLine<=1&&layout.footer>100,JSON.stringify(layout));
+  }
   const file=`gallery-actual-product-category-${width}x${height}.png`;
   await page.screenshot({path:path.join(reports,file)});report.screenshots.push(file);
   await page.keyboard.press('Escape');await category.waitFor({state:'hidden'});
@@ -109,7 +129,7 @@ try{
  assert.equal(await categoryTrigger.textContent(),'选择类目');
  await page.locator('#product-filters [type="submit"]').click();
  assert.ok(await page.locator('.product-data-row').count()>0);
- report.checks.push('category tree opens after a promotion has populated the shared cache; selected paths and centered exposure date range fit six widths');
+ report.checks.push('category tree opens after a promotion has populated the shared cache; names wrap without horizontal scroll, selected paths and date layout fit seven viewports');
  await page.goto(origin+'/app.html?view=flashsales');await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor({state:'attached'});await page.locator('[data-action=preview-flash-skus]').first().click();await modal.locator('[data-flash-sku]').first().waitFor();await modal.locator('[data-sku-batch-key]').first().check();await capture('single-sku');await modal.getByRole('button',{name:'下一页',exact:true}).click();assert.equal(await modal.locator('[data-flash-sku]').count(),5);await modal.getByRole('button',{name:'完成设置',exact:true}).click();
  await page.locator('[data-action=open-flash-sku-batch]').click();
  const skuTable=modal.locator('#flash-sku-settings');
