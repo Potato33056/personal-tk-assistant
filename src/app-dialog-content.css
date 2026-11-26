@@ -1,0 +1,212 @@
+/* Module-owned dialogs. Shared frame, controls and light palette are supplied by app.css. */
+dialog:has(> :is(.product-image-batch-dialog, .product-original-dialog, .product-media-picker, .product-replacement-dialog)) {
+  --dialog-width: 900px;
+}
+.modal-layout .modal-close {
+  min-width: 34px;
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-color: #dce5f0;
+  background: #f2f6fc;
+  color: #476a9a;
+  font-size: 23px;
+  font-weight: 400;
+  line-height: 1;
+}
+.module-confirm-dialog .modal-body { line-height: 1.75 }
+.module-confirm-dialog .modal-body p { overflow-wrap: anywhere }
+.module-confirm-dialog .warning { color: #9e3e1a }
+.module-confirm-dialog .modal-body > p + p { margin-block-start: 2px }
+.product-image-batch-dialog [hidden], .product-original-dialog [hidden] { display: none !important }
+.product-image-batch-dialog .modal-body > .notice, .product-original-dialog [data-original-status] {
+  padding: 11px 13px;
+  border: 1px solid #cfdef7;
+  border-radius: 8px;
+  background: #edf3ff;
+  color: #355580;
+}
+.product-image-batch-dialog .parameters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.product-image-batch-dialog .parameters label,
+.image-batch-prompt,
+.image-batch-upload {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: #455d80;
+  font-weight: 600;
+}
+.product-image-batch-dialog :is(input, textarea) { font-weight: 400 }
+.product-image-batch-dialog :is(input:not([type=checkbox]), textarea) { width: 100%; min-width: 0 }
+.product-image-batch-dialog [data-image-batch-items] { display: grid; gap: 12px; margin: 0 }
+.product-image-batch-dialog [data-image-batch-item] {
+  padding: 0;
+  border: 1px solid #dce5f0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.product-image-batch-dialog [data-image-batch-item] > summary {
+  padding: 13px 14px;
+  color: #172e52;
+  background: #f5f8fd;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.product-image-batch-dialog [data-image-batch-item] > :is(p, button) { margin: 12px 14px }
+.product-image-batch-dialog [data-image-batch-item] > fieldset {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 14px;
+  border: 0;
+  min-width: 0;
+}
+.product-image-batch-dialog .image-batch-references { margin: 0; padding: 0; border: 0; min-width: 0 }
+.image-batch-prompt textarea { min-height: 76px; resize: vertical }
+.product-image-batch-dialog .image-batch-references legend { margin-block-end: 8px; color: #455d80; font-weight: 600 }
+.image-batch-reference-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px }
+.product-image-batch-dialog .image-batch-reference {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 14px 10px 10px;
+  border: 1px solid #dce5f0;
+  border-radius: 8px;
+  background: #f6f9fe;
+  text-align: center;
+  font-size: 12px;
+  color: #455d80;
+}
+.image-batch-reference:has(input:checked) { border-color: #afc6f6; background: #edf3ff }
+.image-batch-reference input { position: absolute; top: 9px; right: 9px; margin: 0; accent-color: #285ed1 }
+.image-batch-reference img { width: 96px; height: 96px; max-width: 100%; object-fit: contain; border-radius: 6px }
+.image-batch-reference span { overflow-wrap: anywhere }
+.image-batch-upload { margin-block-start: 12px }
+.product-image-batch-dialog [role=alert]:empty { display: none }
+.product-original-dialog .original-table-head {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 180px;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #dce5f0;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: #edf2f8;
+  color: #455d80;
+  font-size: 12px;
+  font-weight: 600;
+}
+.product-original-dialog .modal-body { gap: 0 }
+.product-original-dialog [data-original-products] {
+  display: block;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #dce5f0;
+  border-radius: 0 0 8px 8px;
+  list-style: none;
+}
+.original-download-row { display: grid; grid-template-columns: minmax(0, 1fr) 180px; align-items: center; gap: 12px; padding: 9px 12px }
+.original-download-row + .original-download-row { border-top: 1px solid #e5ecf5 }
+.product-original-dialog .original-download-row > label { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 12px; min-width: 0 }
+.original-download-row input { margin: 0; accent-color: #285ed1 }
+.original-product-identity { display: flex; align-items: center; gap: 10px; min-width: 0 }
+.original-product-identity > span { min-width: 0 }
+.original-product-identity img { width: 40px; height: 40px; flex: none; object-fit: contain; border-radius: 6px; background: #edf2f8 }
+.original-product-identity strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: #172e52; font-size: 13px; line-height: 1.4 }
+.original-product-identity small { display: block; margin-top: 3px; font-size: 11px; overflow-wrap: anywhere }
+.original-file-count { color: #455d80; font-size: 13px; overflow-wrap: anywhere }
+.original-download-row > :is(ul, button) { grid-column: 1 / -1 }
+.product-original-dialog [data-original-status] { margin-top: 14px }
+.product-original-dialog [data-original-error] { margin-top: 8px; color: #9e3e1a }
+.product-original-dialog [data-original-error]:empty { display: none }
+.product-replacement-dialog .modal-head h3 { margin: 0; color: #172e52; font-size: 18px }
+.product-replacement-dialog .modal-head p { margin: 4px 0 0; font-size: 12px }
+.replacement-grid { display: grid; gap: 20px; min-width: 0 }
+.replacement-product { display: grid; gap: 10px; min-width: 0 }
+.replacement-product + .replacement-product { padding-top: 16px; border-top: 1px solid #dce5f0 }
+.replacement-product-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid #e5ecf5 }
+.replacement-product-identity { display: flex; align-items: center; gap: 10px; min-width: 0 }
+.replacement-product-identity > div { min-width: 0 }
+.replacement-product-identity strong { display: block; color: #172e52; overflow-wrap: anywhere }
+.replacement-product-identity small { display: block; margin-top: 4px; overflow-wrap: anywhere }
+.replacement-product-thumbnail { width: 48px; height: 48px; flex: none; object-fit: contain; border-radius: 6px; background: #edf2f8 }
+.replacement-product-head > button { flex: none }
+.replacement-product > [role=status]:empty { display: none }
+.replacement-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 1fr); align-items: center; gap: 18px; padding: 12px; border: 1px solid #dce5f0; border-radius: 8px; background: #f6f9fe }
+.replacement-target { display: grid; gap: 7px; color: #455d80; font-size: 13px; font-weight: 600; min-width: 0 }
+.replacement-target select { width: 100%; max-width: 300px; min-width: 0; font-weight: 400; background: #fff }
+.replacement-comparison { display: grid; grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0 }
+.replacement-picture { display: grid; justify-items: center; gap: 5px; min-width: 0; text-align: center }
+.replacement-picture > button, .replacement-empty { display: grid; place-items: center; width: 112px; max-width: 100%; min-height: 90px; padding: 5px; border: 1px solid #dce5f0; border-radius: 7px; background: #edf2f8 }
+.replacement-picture > button img { display: block; width: 78px; height: 78px; max-width: 100%; object-fit: contain; border-radius: 5px }
+.replacement-picture small { display: block; font-size: 12px; color: #455d80; overflow-wrap: anywhere }
+.replacement-empty { font-size: 12px; color: #667c9a }
+.replacement-direction { align-self: center; padding-bottom: 16px; text-align: center; color: #285ed1; font-size: 28px; line-height: 1 }
+.replacement-confirm-summary { display: grid; gap: 4px; flex: 1; min-width: 180px }
+.replacement-confirm-summary small { max-width: 480px; line-height: 1.6 }
+.product-replacement-dialog [role=alert] { color: #9e3e1a }
+.product-media-picker .picker-steps { display: flex; align-items: center; gap: 7px; color: #455d80; font-size: 13px }
+.picker-steps > span:not(.picker-step-arrow) { padding: 6px 9px; border: 1px solid #dce5f0; border-radius: 5px; background: #f6f9fe }
+.picker-steps > .current { color: #285ed1; border-color: #b8cdf8; background: #eaf1ff; font-weight: 600 }
+.picker-step-arrow { color: #7c91ad }
+.product-media-picker .picker-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 12px; margin: 0 }
+.product-media-picker .picker-filters > label { width: auto; min-width: 0 }
+.product-media-picker .picker-filters :is(input, select) { width: 100% }
+.product-media-picker .picker-product-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px }
+.picker-product-grid > button { position: relative; display: flex; align-items: center; justify-content: flex-start; gap: 10px; min-width: 0; padding: 12px 29px 12px 10px; text-align: left; background: #fff; border-color: #dce5f0 }
+.picker-product-grid > button[aria-pressed=true] { background: #edf3ff; border-color: #afc6f6 }
+.picker-product-grid .studio-reference { width: 64px; height: 64px; flex: none; object-fit: contain; border-radius: 6px; background: #edf2f8 }
+.picker-product-info { display: grid; gap: 4px; min-width: 0; white-space: normal }
+.picker-product-info strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: #172e52; font-size: 13px; line-height: 1.5 }
+.picker-product-info small { display: block; font-size: 10px; overflow-wrap: anywhere }
+.picker-selection-check { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 15px; height: 15px; border: 1px solid #9cb4d7; border-radius: 4px; background: #fff; color: #fff; font-size: 12px }
+button[aria-pressed=true] > .picker-selection-check { border-color: #285ed1; background: #285ed1 }
+button[aria-pressed=true] > .picker-selection-check::after { content: '✓' }
+.product-media-picker .pagination { justify-content: flex-end; margin: 0; font-size: 12px }
+.product-media-picker .pagination > span:first-child { margin-right: auto }
+.product-media-picker .modal-body > section { min-width: 0 }
+.product-media-picker .modal-body > section h3 { margin-bottom: 10px; color: #172e52; overflow-wrap: anywhere }
+.product-media-picker .modal-body > section h3 small { display: block; margin-top: 4px; font-weight: 400 }
+.product-media-picker .modal-body > section h4 { margin: 12px 0 8px; color: #455d80 }
+.product-media-picker .studio-references { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px }
+.product-media-picker .image-studio-picker-image { display: grid; gap: 0; min-width: 0; border: 1px solid #dce5f0; border-radius: 8px; overflow: hidden; background: #f6f9fe }
+.image-studio-picker-image:has([aria-pressed=true]) { border-color: #afc6f6; background: #edf3ff }
+.product-media-picker .picker-image-select { position: relative; display: grid; justify-items: center; gap: 7px; width: 100%; min-width: 0; padding: 12px 8px 5px; border: 0; border-radius: 0; background: transparent }
+.product-media-picker .picker-image-select .studio-reference { width: 88px; height: 88px; max-width: 100%; object-fit: contain; background: #edf2f8; border-radius: 6px }
+.product-media-picker [data-picker-preview] { min-height: 32px; border: 0; border-radius: 0; padding: 4px 8px 8px; background: transparent; font-size: 12px; color: #28558f }
+.product-media-picker .modal-foot > span { font-size: 13px; color: #455d80 }
+.product-media-picker .modal-foot .actions { margin-left: auto }
+.module-image-preview > .modal-body { display: grid; place-items: center; padding: 18px; background: #edf2f8 }
+.module-image-preview > .modal-body > img { display: block; max-width: 100%; max-height: calc(100dvh - 150px); object-fit: contain; border-radius: 6px }
+.module-image-preview .modal-head h3 { color: #172e52; font-size: 18px; min-width: 0; overflow-wrap: anywhere }
+@media(max-width: 700px) {
+  .image-batch-reference-grid, .product-media-picker .studio-references { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .product-media-picker .picker-product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .replacement-row { grid-template-columns: minmax(0, 1fr); gap: 12px }
+  .replacement-target select { max-width: none }
+  .replacement-comparison { max-width: 360px; width: 100%; justify-self: center }
+}
+@media(max-width: 480px) {
+  .product-image-batch-dialog .parameters, .product-media-picker .picker-filters, .product-media-picker .picker-product-grid { grid-template-columns: minmax(0, 1fr) }
+  .image-batch-reference-grid, .product-media-picker .studio-references { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .image-batch-reference img { width: 84px; height: 84px }
+  .product-original-dialog .original-table-head { grid-template-columns: 20px minmax(0, 1fr); gap: 8px }
+  .original-table-head > span:last-child { display: none }
+  .original-download-row { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 10px }
+  .product-original-dialog .original-download-row > label { grid-template-columns: 20px minmax(0, 1fr); gap: 8px }
+  .original-file-count { margin-left: 28px }
+  .replacement-product-head { align-items: flex-start }
+  .replacement-product-thumbnail { width: 40px; height: 40px }
+  .replacement-comparison { gap: 6px; grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr) }
+  .replacement-confirm-summary { flex-basis: 100% }
+  .product-replacement-dialog .modal-foot > .actions, .product-media-picker .modal-foot > .actions { width: 100%; justify-content: flex-end }
+  .product-media-picker [data-picker-preview] { min-height: 44px }
+}

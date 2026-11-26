@@ -23,6 +23,7 @@ This directory contains guidelines for frontend development. Fill in each file w
 | [Flash Sale Recovery](./flash-sale-recovery.md) | Source-backed retries, pending results and simulation boundary | Active |
 | [Business Preconditions](./business-restrictions.md) | Original evidence for gates, optional fields and partial reads | Active |
 | [Native Workspace Bridges](./native-workspace-bridges.md) | Typed document/account scope, real task references and durable outcomes | Active |
+| [Dialog Layout](./dialog-layout.md) | Responsive dialog regions and form ownership | Active |
 
 ---
 

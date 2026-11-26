@@ -97,11 +97,11 @@ export function openProductOriginalDownload(dialog,{targets,total,expected,conte
   const rows=targets.map(product=>({id:product.id,title:product.title,files:[],status:'loading',selected:true}));
   let controller,running=false,scopeFailed=false,started=false;
   const live=()=>!listeners.signal.aborted&&isCurrent();
-  dialog.innerHTML=`<div class="modal-head"><h2>下载商品原图</h2><button type="button" data-product-original="close">关闭</button></div>
+  dialog.innerHTML=`<div class="modal-layout modal-layout--wide product-original-dialog"><div class="modal-head"><h2>下载商品原图</h2><button type="button" class="modal-close" aria-label="关闭" data-product-original="close"><span aria-hidden="true">×</span></button></div><div class="modal-body">
     ${total>targets.length?`<p role="status">单次最多获取 ${targets.length} 个商品，已按当前顺序选取前 ${targets.length} 个（共 ${total} 个）。</p>`:''}
-    <ul data-original-products></ul><p role="status" data-original-status></p><p role="alert" data-original-error></p>
+    <div class="original-table-head" aria-hidden="true"><span>选择</span><span>商品</span><span>原图明细</span></div><ul data-original-products></ul><p role="status" class="notice" data-original-status></p><p role="alert" data-original-error></p></div>
     <div class="modal-foot"><button type="button" data-product-original="stop" hidden>取消剩余下载</button>
-      <button type="button" class="primary" data-product-original="confirm">下载原图</button></div>`;
+      <button type="button" class="primary" data-product-original="confirm">下载原图</button></div></div>`;
   const list=dialog.querySelector('[data-original-products]');
   const status=dialog.querySelector('[data-original-status]');
   const error=dialog.querySelector('[data-original-error]');
@@ -115,9 +115,9 @@ export function openProductOriginalDownload(dialog,{targets,total,expected,conte
       const main=row.files.filter(file=>file.source==='main').length;
       const failed=row.files.filter(file=>file.status==='下载失败');
       const label=row.status==='loading'?'正在读取商品图片…':row.status==='error'?row.error:`主图 ${main} 张 · SKU 图 ${row.files.length-main} 张`;
-      return `<li>
-        <label class="check"><input type="checkbox" data-product-original-select="${index}" ${running||started||row.status!=='ready'?'disabled':''} ${row.selected?'checked':''}>
-        ${escapeText(row.title||row.id)}</label><span> · ${escapeText(label)}</span>
+      return `<li class="original-download-row">
+        <label class="check"><input type="checkbox" aria-label="${escapeText(row.title||row.id)}" data-product-original-select="${index}" ${running||started||row.status!=='ready'?'disabled':''} ${row.selected?'checked':''}>
+        <span class="original-product-identity">${row.files[0]?.url?`<img src="${escapeText(row.files[0].url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:''}<span><strong>${escapeText(row.title||row.id)}</strong><small>ID: ${escapeText(row.id)}</small></span></span></label><span class="original-file-count"> · ${escapeText(label)}</span>
         ${row.status==='error'&&!running&&!started&&!scopeFailed?`<button type="button" data-product-original="retry-detail" data-row="${index}">重读商品详情</button>`:''}
         ${failed.length?`<ul>${failed.map(file=>`<li>${escapeText(file.stem.split('/').at(-1))} · ${escapeText(file.error)}</li>`).join('')}</ul>`:''}
       </li>`;

@@ -68,6 +68,7 @@ test('ranking state validates real live capture first and restores12h only withi
 });
 
 test('ranking READ wires real adapter into MAIN replay, preserves opaque selectors, and surfaces storage failure',async t=>{
+  t.mock.method(Date,'now',()=>now);
   const f=fixture();t.mock.method(globalThis,'fetch',async url=>{assert.equal(new URL(url).pathname,'/api/v3/seller/common/get');return new Response(`{"code":0,"data":{"seller":{"seller_id":${originalContext.sellerId},"shop_region":"TH","seller_type":2}}}`);});
   try{
     const result=await f.rpc('RANKING_READ',{start:49,end:52,expected:originalContext});assert.equal(result.ok,true);assert.deepEqual(result.data.items.map(item=>item.rank),[49,50,51,52]);assert.equal(f.readCalls.length,2);

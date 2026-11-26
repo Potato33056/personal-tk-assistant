@@ -1,0 +1,7 @@
+# Dialog layout
+
+Extension panels use `dialog > .modal-layout` with `.modal-head`, `.modal-body`, and an optional `.modal-foot` in `src/app.css`. The body owns scrolling. For the matching preview and SKU editor, the table region owns scrolling so its header and the pagination stay in view. Long product names may wrap or clamp with the full value still in the document.
+
+Injected tools use `src/native-dialog-style.js`. Scope the stylesheet to plugin dialogs, including within a shadow root. `nativeDialogLayout` moves existing nodes into the appropriate regions, preserving their handlers and form ownership. Keep the close/cancel path, default action and persistence timing when moving controls.
+
+Keep table overflow local to the table container. Use a browser fixture to check long text, narrow and desktop widths, keyboard dismissal and access to the original buttons. App styles and manifest resources ship in the same build.

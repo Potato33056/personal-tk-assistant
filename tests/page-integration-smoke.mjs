@@ -1386,7 +1386,9 @@ try {
           assert.equal(await thai.locator('.flash-workspace [data-flash-scope]').count(),0);
           const measure=()=>panel.evaluate(node=>{
             const table=node.querySelector('.flash-table-wrap'),groups=node.querySelector('.flash-config-groups'),product=node.querySelector('.product-title');
-            return {columns:getComputedStyle(groups).gridTemplateColumns.split(' ').length,
+            const config=node.querySelector('.flash-config').getBoundingClientRect(),list=node.querySelector('.flash-results').getBoundingClientRect();
+            return {sideBySide:config.left>=list.right&&Math.abs(config.top-list.top)<1,
+              columns:getComputedStyle(groups).gridTemplateColumns.split(' ').length,
               titleClamped:product.scrollHeight>product.clientHeight,
               panelFits:node.scrollWidth===node.clientWidth,
               tableScrolls:table.scrollWidth>table.clientWidth};
@@ -1395,12 +1397,12 @@ try {
           await thai.locator('.flash-workspace').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
           await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-desktop.png')});
           const wide=await measure();
-          assert.deepEqual(wide,{columns:3,titleClamped:true,panelFits:true,tableScrolls:false});
+          assert.deepEqual(wide,{sideBySide:true,columns:1,titleClamped:true,panelFits:true,tableScrolls:false});
           await thaiSeller.setViewportSize({width:390,height:844});
           await thai.locator('.flash-workspace').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
           await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-mobile.png')});
           const narrow=await measure();
-          assert.deepEqual(narrow,{columns:1,titleClamped:true,panelFits:true,tableScrolls:true});
+          assert.deepEqual(narrow,{sideBySide:false,columns:1,titleClamped:true,panelFits:true,tableScrolls:true});
           report.tests.flashSaleLayout={wide,narrow,merchantImageAndPromotion:true};
           await thaiSeller.setViewportSize({width:1280,height:900});
           await thai.getByRole('button',{name:'注意事项',exact:true}).click();

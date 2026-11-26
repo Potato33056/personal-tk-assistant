@@ -222,7 +222,7 @@ export function createTitleWorkspaceRunner(options={}){
 const statusNames={idle:'待预览',previewing:'生成中',ready:'等待修改',stale:'已失效',failed:'生成失败'};
 function originalConfirm(modal,title,message,ok){
   if(!modal||modal.open)return Promise.resolve(false);
-  const form=document.createElement('form');form.method='dialog';form.innerHTML=`<div class="modal-head"><h2>${esc(title)}</h2></div><p>${esc(message)}</p><div class="modal-foot"><button value="cancel">取消</button><button value="ok">${esc(ok)}</button></div>`;
+  const form=document.createElement('form');form.method='dialog';form.className='modal-layout modal-layout--compact module-confirm-dialog title-confirm-dialog';form.innerHTML=`<div class="modal-head"><h2>${esc(title)}</h2></div><div class="modal-body"><p>${esc(message)}</p></div><div class="modal-foot"><button value="cancel">取消</button><button class="danger-primary" value="ok">${esc(ok)}</button></div>`;
   modal.replaceChildren(form);modal.returnValue='';modal.showModal();return new Promise(resolve=>modal.addEventListener('close',()=>resolve(modal.returnValue==='ok'),{once:true}));
 }
 export function mountTitleWorkspace(host,options={}){

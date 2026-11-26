@@ -5,7 +5,7 @@ import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 
 const merchantOrigin='https://seller-th.tiktok.com',moduleOrigin='https://tk-flash-end-fixture.invalid';
 const route=merchantOrigin+'/promotion/marketing-tools/management?tab=3';
-const files=new Set(['page-policy.js','page-entry.js','flash-sale-end.js','native-product-tools.js']);
+const files=new Set(['page-policy.js','page-entry.js','flash-sale-end.js','native-product-tools.js','native-dialog-style.js']);
 const browser=await chromium.launch({executablePath:testChromeExecutable(path.resolve('reports')),headless:true});
 const report={realNetworkRequests:0,realStore:false,realWrites:false,workerBridge:'isolated mock; real background tested separately',checks:[],screenshots:[]};
 try{

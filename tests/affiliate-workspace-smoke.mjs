@@ -15,7 +15,7 @@ const browser=await chromium.launch({executablePath:testChromeExecutable(path.re
 try{
   const context=await browser.newContext({viewport:{width:1440,height:900}});await context.route('**/*',route=>{const url=new URL(route.request().url());
     if(url.origin!==origin){report.realNetworkRequests++;if(/jiguang|jufeng|affiliate-crm/.test(url.href))report.privateServerRequests++;return route.abort();}
-    if(url.pathname==='/affiliate-workspace.js')return route.fulfill({path:path.resolve('src/affiliate-workspace.js')});return route.fulfill({contentType:'text/html',body:fixture});});
+    if(['/affiliate-workspace.js','/native-dialog-style.js'].includes(url.pathname))return route.fulfill({path:path.resolve('src',url.pathname.slice(1))});return route.fulfill({contentType:'text/html',body:fixture});});
   const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/platform/homepage');await page.waitForFunction(()=>self.ready);
   assert.equal(await page.locator('dialog').isVisible(),false);assert.equal(await page.locator('[data-affiliate-open]').textContent(),'极TK极光 | 达人邀约');
   await page.locator('[data-affiliate-open]').click();await page.getByRole('heading',{name:'还没有读到当前 Affiliate 店铺信息',exact:true}).waitFor();

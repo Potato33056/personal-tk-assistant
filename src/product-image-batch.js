@@ -93,18 +93,17 @@ export function openProductImageBatch(dialog,{targets,total,model,expected,conte
   let controller,loading=true,running=false,readBlocked=false;
   const live=()=>!listeners.signal.aborted&&isCurrent();
   const busy=()=>onBusy?.(running);
-  dialog.innerHTML=`<div class="modal-head"><h2>AI图片优化</h2><button type="button" data-image-batch="close">关闭</button></div>
+  dialog.innerHTML=`<form data-image-batch-form class="modal-layout modal-layout--wide product-image-batch-dialog"><div class="modal-head"><h2>AI图片优化</h2><button type="button" class="modal-close" aria-label="关闭" data-image-batch="close"><span aria-hidden="true">×</span></button></div><div class="modal-body">
     ${total>targets.length?`<p role="status">单次最多获取 ${targets.length} 个商品，已按当前顺序选取前 ${targets.length} 个（共 ${total} 个）。</p>`:''}
     <p class="notice">使用已配置的图片服务生成。确认后才会发送提示词和参考图，按服务商规则计费。</p>
     ${providerType==='gemini'?'<p>当前 Gemini 协议每次生成 1 张。</p>':''}
-    <form data-image-batch-form>
       <div class="parameters">
         <label>图片尺寸 <input type="text" name="size" value="auto" placeholder="宽x高或 auto"></label>
         <label>每件图片数 <input type="number" name="count" min="1" step="1" value="1" required></label>
       </div>
       <div data-image-batch-items>${view.map((item,index)=>`<details data-image-batch-item="${index}" ${view.length===1?'open':''}></details>`).join('')}</div>
       <p role="status" data-image-batch-status></p>
-      <p role="alert" data-image-batch-error></p>
+      <p role="alert" data-image-batch-error></p></div>
       <div class="modal-foot"><button type="button" data-image-batch="stop" hidden>停止生成</button>
         <button type="submit" class="primary">确认生成</button></div>
     </form>`;
@@ -124,11 +123,11 @@ export function openProductImageBatch(dialog,{targets,total,model,expected,conte
       ${item.status==='detailError'?'<button type="button" data-image-batch="retry-detail">重读商品详情</button>':''}
       ${item.status==='ready'?`<fieldset ${editable?'':'disabled'}>
         <label class="check"><input type="checkbox" data-image-batch-selected ${item.selected?'checked':''}>加入本次生成</label>
-        <label>商品提示词 <textarea rows="2" data-image-batch-prompt>${esc(item.prompt)}</textarea></label>
-        <fieldset><legend>参考图</legend>${item.images.length?item.images.map((image,index)=>`<label class="check">
+        <label class="image-batch-prompt">商品提示词 <textarea rows="2" data-image-batch-prompt>${esc(item.prompt)}</textarea></label>
+        <fieldset class="image-batch-references"><legend>参考图</legend><div class="image-batch-reference-grid">${item.images.length?item.images.map((image,index)=>`<label class="check image-batch-reference">
           <input type="checkbox" aria-label="${esc(image.label)}" data-image-batch-ref="${index}" ${item.refs.has(image.url)?'checked':''}>
-          <img src="${esc(image.url)}" referrerpolicy="no-referrer" alt="" loading="lazy" width="32" height="32"> ${esc(image.label)}</label>`).join(''):'<p>该商品没有可用图片。</p>'}
-          <label>上传本机参考图 <input type="file" data-image-batch-files multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>
+          <img src="${esc(image.url)}" referrerpolicy="no-referrer" alt="" loading="lazy" width="96" height="96"><span>${esc(image.label)}</span></label>`).join(''):'<p>该商品没有可用图片。</p>'}</div>
+          <label class="image-batch-upload">上传本机参考图 <input type="file" data-image-batch-files multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>
           ${item.files.length?`<p>已选 ${item.files.length} 张本机图片。</p>`:''}
         </fieldset>
       </fieldset>`:''}`;

@@ -45,7 +45,16 @@ try{
   for(const viewport of [{width:2081,height:878},{width:2560,height:1305},{width:1440,height:900},{width:1024,height:768}]){
     await page.setViewportSize(viewport);await page.waitForTimeout(60);const layout=await measure();report.layouts.push(layout);
     await page.screenshot({path:path.join(reports,shotPrefix+'-'+viewport.width+'x'+viewport.height+'.png')});
-    if(assertMode){const width=label=>layout.columns.find(column=>column.text.includes(label))?.width;for(const [label,expected]of [['商品信息',300],['库存',100],['原价',180],['操作',220]])assert.ok(Math.abs(width(label)-expected)<1,label+': '+width(label));for(const field of ['title','stock','price'])assert.equal(layout.fonts[field].size,'14px');assert.equal(layout.image.width,60);assert.equal(layout.image.height,60);assert.ok(layout.rowHeights.every(height=>Math.abs(height-84)<.1));assert.equal(layout.documentWidth,viewport.width);}
+    if(assertMode){
+      const width=label=>layout.columns.find(column=>column.text.includes(label))?.width;
+      const expectedWidths=viewport.width===1440?[234,78,149,127]:[300,100,180,220];
+      for(const [index,label] of ['商品信息','库存','原价','操作'].entries())assert.ok(Math.abs(width(label)-expectedWidths[index])<1,label+': '+width(label));
+      for(const field of ['title','stock','price'])assert.equal(layout.fonts[field].size,'14px');
+      assert.equal(layout.image.width,60);assert.equal(layout.image.height,60);
+      assert.ok(layout.rowHeights.every(height=>Math.abs(height-84)<.1));
+      assert.equal(layout.documentWidth,viewport.width);
+      if(viewport.width>=1440)assert.ok(layout.table.width<=layout.wrap.width,'desktop candidate columns fit the left pane');
+    }
   }
   await page.setViewportSize({width:2081,height:878});
   await page.locator('.main').evaluate(node=>node.scrollTop=node.scrollHeight);report.afterMainScroll=await measure();
@@ -75,6 +84,33 @@ try{
   }
   const id=await page.locator('[data-flash-select]').first().getAttribute('data-flash-select');await page.locator('[data-flash-select]').first().check();await page.locator('[data-action=preview-flash-skus]').first().click();
   report.sku={visibleRows:await page.locator('[data-flash-sku]').count(),dialogText:(await page.locator('dialog[open]').textContent()).slice(0,450)};
+  if(assertMode){
+    const dialog=page.locator('dialog[open]');
+    report.sku.layouts=[];
+    for(const viewport of [{width:1440,height:900},{width:768,height:740},{width:390,height:736}]){
+      await page.setViewportSize(viewport);
+      const layout=await dialog.evaluate(node=>{
+        const header=node.querySelector('.modal-head'),footer=node.querySelector('.modal-foot');
+        const batch=node.querySelector('.flash-sku-sidebar'),list=node.querySelector('#flash-sku-settings');
+        const bounds=node.getBoundingClientRect(),headerBox=header.getBoundingClientRect(),footerBox=footer.getBoundingClientRect();
+        const listBox=list.getBoundingClientRect(),batchBox=batch.getBoundingClientRect(),before=footerBox.top;
+        const batchButtonsFit=batch.querySelector('.toolbar').getBoundingClientRect().bottom<=batchBox.bottom;
+        list.scrollTop=200;
+        const layout={width:innerWidth,boundsFit:bounds.left>=0&&bounds.right<=innerWidth&&bounds.bottom<=innerHeight,
+          headerFits:headerBox.top>=bounds.top&&headerBox.left>=bounds.left,footerFits:footerBox.bottom<=bounds.bottom,
+          sideBySide:batchBox.right<=listBox.left,tableScrolled:list.scrollTop>0,batchButtonsFit,
+          tableHasHorizontalOverflow:list.scrollWidth>list.clientWidth,footerFixed:footer.getBoundingClientRect().top===before};
+        list.scrollTop=0;
+        return layout;
+      });
+      report.sku.layouts.push(layout);
+      assert.ok(layout.boundsFit&&layout.headerFits&&layout.footerFits&&layout.tableScrolled&&layout.footerFixed&&layout.batchButtonsFit,JSON.stringify(layout));
+      assert.equal(layout.sideBySide,viewport.width>800);
+      assert.equal(layout.tableHasHorizontalOverflow,viewport.width<=800);
+      await page.screenshot({path:path.join(reports,'0.2.39-sku-'+viewport.width+'.png')});
+    }
+    await page.setViewportSize({width:2081,height:878});
+  }
   await page.locator('[data-flash-sku-price]').first().fill('15');report.sku.livePreview=await page.locator('[data-flash-sku-preview]').first().textContent();
   await page.getByRole('dialog').getByRole('button',{name:'下一页',exact:true}).click();report.sku.secondPageRows=await page.locator('[data-flash-sku]').count();await page.getByRole('dialog').getByRole('button',{name:'上一页',exact:true}).click();report.sku.returnedValue=await page.locator('[data-flash-sku-price]').first().inputValue();
   if(assertMode){assert.equal(report.sku.visibleRows,20);assert.equal(report.sku.secondPageRows,5);assert.equal(report.sku.returnedValue,'15');}

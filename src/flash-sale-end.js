@@ -1,3 +1,4 @@
+import {nativeDialogCSS,nativeDialogLayout} from './native-dialog-style.js';
 export const FLASH_END_DEFAULT_KEYWORD='极光秒杀';
 const idle=()=>({phase:'idle',total:0,current:0,success:0,failed:0,unknown:0,currentActivityName:'',summary:'',results:[]});
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -66,6 +67,7 @@ export function mountFlashSaleEnd(host,{bridge,isCurrent=()=>true,onBusy=()=>{}}
   const status=document.createElement('div'),button=document.createElement('button'),dialog=document.createElement('dialog'),style=document.createElement('style');
   button.type='button';dialog.className='tk-flash-end-dialog';
   style.textContent='.tk-flash-end-dialog{width:min(560px,calc(100vw - 40px));max-height:85vh;overflow:auto;border:1px solid var(--line,#dce3ed);border-radius:12px;padding:22px;background:var(--surface,#fff);color:var(--ink,#142236);font:inherit}.tk-flash-end-dialog::backdrop{background:#0a152773}.tk-flash-end-dialog h3{margin:0 0 18px}.tk-flash-end-dialog label{display:flex;gap:8px;margin:12px 0}.tk-flash-end-dialog input[type=text]{display:block;box-sizing:border-box;width:100%;padding:9px;border:1px solid var(--line,#dce3ed);border-radius:7px;color:inherit;background:var(--surface,#fff);font:inherit}.tk-flash-end-dialog footer{display:flex;justify-content:flex-end;gap:9px;margin-top:20px}.tk-flash-end-progress progress{width:100%;accent-color:var(--accent,#1954c9)}.tk-flash-end-progress p{margin:6px 0}.tk-flash-end-progress ul{max-height:180px;overflow:auto;padding-left:20px}';
+  style.textContent+=nativeDialogCSS+'dialog.tk-flash-end-dialog{--native-dialog-width:620px}.tk-native-dialog [data-flash-end-error]:empty{display:none}.tk-native-dialog [data-flash-end-error]{color:#9e3e1a}';
   host.append(style,status,button,dialog);
   const active=()=>!disposed&&host.isConnected&&isCurrent();
   function render(){
@@ -92,8 +94,9 @@ export function mountFlashSaleEnd(host,{bridge,isCurrent=()=>true,onBusy=()=>{}}
     if(running){stop();return;}
     if(!active()||!await refreshPending()||!active())return;
     const initial=String(keyword||FLASH_END_DEFAULT_KEYWORD).trim()||FLASH_END_DEFAULT_KEYWORD;
-    dialog.innerHTML=`<form><h3>批量结束秒杀活动</h3><p>结束标题包含以下关键词的活动</p><input type="text" name="keyword" aria-label="标题关键词" placeholder="例如：极光秒杀" maxlength="30" value="${esc(initial)}">
-      <label><input type="checkbox" name="closeAll">全部关闭</label><p data-flash-end-note>仅终止未开始，并且活动标题中包含所填关键词的秒杀活动</p><p role="alert" data-flash-end-error></p><footer><button type="button" data-flash-end-cancel>取消</button><button type="submit">确认结束</button></footer></form>`;
+    dialog.innerHTML=`<form><header><h3>批量结束秒杀活动</h3><button type="button" class="native-dialog-close" tabindex="-1" aria-label="关闭" data-flash-end-close>×</button></header><label>标题关键词<input type="text" name="keyword" autofocus aria-label="标题关键词" placeholder="例如：极光秒杀" maxlength="30" value="${esc(initial)}"></label>
+      <label><input type="checkbox" name="closeAll">全部关闭</label><p class="native-dialog-warning" data-flash-end-note>仅终止未开始，并且活动标题中包含所填关键词的秒杀活动</p><p role="alert" data-flash-end-error></p><footer><button type="button" data-flash-end-cancel>取消</button><button type="submit" class="native-dialog-danger">确认结束</button></footer></form>`;
+    nativeDialogLayout(dialog,{form:true});
     dialog.showModal();
   }
   button.addEventListener('click',()=>{void open();},{signal});
@@ -107,7 +110,7 @@ export function mountFlashSaleEnd(host,{bridge,isCurrent=()=>true,onBusy=()=>{}}
       catch(error){if(active()){state={...state,error:error.message};if(/核对记录已更新/.test(error.message))await refreshPending();else render();}}
     }
   },{signal});
-  dialog.addEventListener('click',event=>{if(event.target.closest('[data-flash-end-cancel]'))dialog.close();},{signal});
+  dialog.addEventListener('click',event=>{if(event.target.closest('[data-flash-end-cancel],[data-flash-end-close]'))dialog.close();},{signal});
   dialog.addEventListener('change',event=>{
     if(event.target.name!=='closeAll')return;
     const field=dialog.querySelector('[name=keyword]');field.disabled=event.target.checked;if(event.target.checked)field.value='';

@@ -165,12 +165,12 @@ function rowMarkup(record,disabled,syncDisabled){
 
 function syncCompletion(modal,controller,count,single,name){
   if(!modal||modal.open)return Promise.resolve('keep');
-  const form=document.createElement('form');form.method='dialog';
-  form.innerHTML=`<div class="modal-head"><h2>同步完成</h2></div><p>${single?'已成功同步商品到妙手':`已成功同步 ${count} 个商品到妙手`}</p>
+  const form=document.createElement('form');form.method='dialog';form.className='modal-layout modal-layout--compact module-confirm-dialog collection-confirm-dialog';
+  form.innerHTML=`<div class="modal-head"><h2>同步完成</h2></div><div class="modal-body"><p>${single?'已成功同步商品到妙手':`已成功同步 ${count} 个商品到妙手`}</p>
     ${single?`<p class="muted">${esc(name)}</p>`:''}
     <p><a href="${MIAOSHOU_COLLECT_BOX_URL}" target="_blank" rel="noopener noreferrer">查看妙手采集箱 →</a></p>
-    <p>${single?'是否删除此商品数据？':'是否删除已同步的商品数据？'}</p><p>注意：删除后无法恢复</p>
-    <div class="modal-foot"><button value="keep">保留数据</button><button value="delete">${single?'删除商品':'删除已同步商品'}</button></div>`;
+    <p>${single?'是否删除此商品数据？':'是否删除已同步的商品数据？'}</p><p class="warning">注意：删除后无法恢复</p></div>
+    <div class="modal-foot"><button value="keep">保留数据</button><button class="danger-primary" value="delete">${single?'删除商品':'删除已同步商品'}</button></div>`;
   modal.replaceChildren(form);modal.returnValue='';modal.showModal();
   return new Promise(resolve=>{
     const cancel=()=>{if(modal.open&&modal.contains(form))modal.close('keep');};
@@ -183,8 +183,9 @@ function choose(modal,controller,title,message,choices){
   if(!modal||modal.open)return Promise.resolve('');
   const form=document.createElement('form');
   form.method='dialog';
-  form.innerHTML=`<div class="modal-head"><h2>${esc(title)}</h2></div><p>${esc(message)}</p>
-    <div class="modal-foot"><button value="">取消</button>${choices.map(([id,label])=>`<button class="primary" value="${esc(id)}">${esc(label)}</button>`).join('')}</div>`;
+  form.className='modal-layout modal-layout--compact module-confirm-dialog collection-confirm-dialog';
+  form.innerHTML=`<div class="modal-head"><h2>${esc(title)}</h2></div><div class="modal-body"><p>${esc(message)}</p></div>
+    <div class="modal-foot"><button value="">取消</button>${choices.map(([id,label])=>`<button class="${id==='confirm'?'danger-primary':id==='all'?'primary':''}" value="${esc(id)}">${esc(label)}</button>`).join('')}</div>`;
   modal.replaceChildren(form);
   modal.returnValue='';
   modal.showModal();
