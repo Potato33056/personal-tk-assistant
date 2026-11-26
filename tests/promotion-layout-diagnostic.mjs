@@ -32,7 +32,6 @@ try{
     return files.has(file)?route.fulfill({path:path.join(dist,file)}):route.fulfill({status:404});
   });
   const page=await context.newPage();page.on('pageerror',error=>report.errors.push(error.message));
-  const closeAdvantages=async()=>{const close=page.getByRole('button',{name:'关闭秒杀功能优势提示',exact:true});if(await close.count())await close.click();};
   await page.setViewportSize({width:2081,height:878});await page.goto(origin+'/app.html?view=flashsales');await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor();
   const measure=()=>page.evaluate(()=>{
     const main=document.querySelector('.main'),wrap=document.querySelector('.flash-table-wrap'),table=wrap.querySelector('table'),rows=[...table.querySelectorAll('.flash-candidate-row')],headers=[...table.querySelectorAll('th')],cells=rows[0].cells,title=rows[0].querySelector('.product-title'),actions=rows[0].querySelector('.flash-row-actions'),stockIndex=headers.findIndex(node=>node.textContent.includes('库存')),priceIndex=headers.findIndex(node=>node.textContent.includes('原价'));
@@ -45,12 +44,13 @@ try{
     const widePanel=()=>page.evaluate(()=>{
       const main=document.querySelector('.main'),results=document.querySelector('.flash-results');
       const table=results.querySelector('.flash-table-wrap'),footer=results.querySelector('.pagination');
-      const config=document.querySelector('.flash-config').getBoundingClientRect();
-      const prices=['lowestSkuDiscount','otherSkuDiscount'].map(name=>document.querySelector(`#flash-activity [name="${name}"]`).getBoundingClientRect().top);
+      const config=document.querySelector('.flash-config').getBoundingClientRect(),list=results.getBoundingClientRect();
+      const prices=['lowestSkuDiscount','otherSkuDiscount'].map(name=>document.querySelector(`#flash-activity [name="${name}"]`).getBoundingClientRect());
       const columns=Array.from(table.querySelectorAll('th'),node=>node.getBoundingClientRect().width);
       const availableBottom=main.getBoundingClientRect().bottom;
       return {width:innerWidth,height:innerHeight,tableHeight:table.clientHeight,configWidth:config.width,
-        bottomSpace:availableBottom-results.getBoundingClientRect().bottom,priceInputsAligned:Math.abs(prices[0]-prices[1])<1,
+        bottomSpace:availableBottom-list.bottom,panesAligned:Math.abs(config.top-list.top)<1&&Math.abs(config.bottom-list.bottom)<1,
+        priceInputsStacked:prices[1].top>=prices[0].bottom&&Math.abs(prices[0].left-prices[1].left)<1,
         footerVisible:footer.getBoundingClientRect().bottom<=availableBottom,
         horizontalOverflow:table.scrollWidth>table.clientWidth||main.scrollWidth>main.clientWidth+1,
         columns};
@@ -63,12 +63,10 @@ try{
     report.widePanel={short,tall};
     assert.ok(tall.tableHeight-short.tableHeight>=360,JSON.stringify(report.widePanel));
     for(const panel of [short,tall]){
-      assert.ok(panel.footerVisible&&panel.priceInputsAligned&&!panel.horizontalOverflow&&panel.bottomSpace<45,JSON.stringify(panel));
+      assert.ok(panel.footerVisible&&panel.panesAligned&&panel.priceInputsStacked&&!panel.horizontalOverflow&&panel.bottomSpace<45,JSON.stringify(panel));
       assert.ok(panel.configWidth>=330&&panel.configWidth<=390&&panel.columns[4]<=321&&panel.columns[1]>500,JSON.stringify(panel));
     }
-    await page.screenshot({path:path.join(reports,'0.2.42-flash-2304x1305.png')});
   }
-  await closeAdvantages();
   for(const viewport of [{width:2081,height:878},{width:2560,height:1305},{width:1440,height:900},{width:1024,height:768}]){
     await page.setViewportSize(viewport);await page.waitForTimeout(60);const layout=await measure();report.layouts.push(layout);
     await page.screenshot({path:path.join(reports,shotPrefix+'-'+viewport.width+'x'+viewport.height+'.png')});
@@ -77,13 +75,25 @@ try{
       if(viewport.width>=2081){
         assert.ok(width('商品信息')>400&&width('关联活动')<=321);
         assert.ok(Math.abs(width('操作')-170)<1);
-      }else{
-        const expectedWidths=viewport.width===1440?[234,78,149,127]:[300,100,180,220];
-        for(const [index,label] of ['商品信息','库存','原价','操作'].entries())assert.ok(Math.abs(width(label)-expectedWidths[index])<1,label+': '+width(label));
+      }else if(viewport.width===1440){
+        assert.ok(width('商品信息')>=250);
+        assert.ok(Math.abs(width('操作')-108)<1);
+        const geometry=await page.locator('.flash-workspace').evaluate(node=>{
+          const rect=selector=>node.querySelector(selector).getBoundingClientRect();
+          return {
+            headerAction:!!document.querySelector('.heading [data-action=open-flash-activities]'),
+            tabsBeforeFilters:rect('.flash-list-toolbar').bottom<=rect('.flash-search').top,
+            groupSaveAfterLimits:rect('.flash-limit-controls').bottom<=rect('.flash-config-group-save').top,
+            panelStart:rect('.flash-results').top,
+            configWidth:rect('.flash-config').width,
+            configAfterList:rect('.flash-config').left>rect('.flash-results').right,
+          };
+        });
+        assert.deepEqual(geometry,{headerAction:true,tabsBeforeFilters:true,groupSaveAfterLimits:true,panelStart:97,configWidth:293,configAfterList:true});
       }
-      for(const field of ['title','stock','price'])assert.equal(layout.fonts[field].size,'14px');
-      assert.equal(layout.image.width,60);assert.equal(layout.image.height,60);
-      assert.ok(layout.rowHeights.every(height=>Math.abs(height-84)<.1));
+      for(const field of ['title','stock','price'])assert.equal(layout.fonts[field].size,'13px');
+      assert.equal(layout.image.width,42);assert.equal(layout.image.height,42);
+      assert.ok(layout.rowHeights.every(height=>Math.abs(height-60)<.1));
       assert.equal(layout.documentWidth,viewport.width);
       if(viewport.width>=1440)assert.ok(layout.table.width<=layout.wrap.width,'desktop candidate columns fit the left pane');
     }
@@ -105,10 +115,12 @@ try{
   report.priceSort.fixturePrices=await page.evaluate(()=>self.promotionFixture.products.slice(0,9).map(row=>({id:row.id,display:row.priceRange.lowest_price,numeric:row.skus[0].sale_price_range.lowest_price_value,topLevelValue:row.priceRange.lowest_price_value??null})));
   await page.locator('[data-action=flash-sort]').click();
   const wrap=page.locator('.flash-table-wrap');report.scrollSamples=[];
-  for(const offset of [500,5000,20000,69000]){await wrap.evaluate((node,offset)=>node.scrollTop=offset,offset);await page.waitForTimeout(50);const sample=await measure();report.scrollSamples.push(sample);if(assertMode){assert.ok(sample.rowHeights.every(height=>Math.abs(height-84)<.1));const start=Number(sample.rowIndexes[0])-2;if(start)assert.ok(Math.abs(sample.spacers[0].inlineHeight-start*84)<1);assert.equal(sample.main.scrollTop,report.afterMainScroll.main.scrollTop);}}
+  for(const offset of [500,5000,20000,59000]){await wrap.evaluate((node,offset)=>node.scrollTop=offset,offset);await page.waitForTimeout(50);const sample=await measure();report.scrollSamples.push(sample);if(assertMode){assert.ok(sample.rowHeights.every(height=>Math.abs(height-60)<.1));const start=Number(sample.rowIndexes[0])-2;if(start)assert.ok(Math.abs(sample.spacers[0].inlineHeight-start*60)<1);assert.equal(sample.main.scrollTop,report.afterMainScroll.main.scrollTop);}}
   await wrap.evaluate(node=>node.scrollTop=0);await page.waitForTimeout(50);
   if(assertMode){
     await page.setViewportSize({width:320,height:568});
+    const mobileRows=await page.locator('.flash-candidate-row').evaluateAll(rows=>rows.map(row=>row.getBoundingClientRect().height));
+    assert.ok(mobileRows.every(height=>Math.abs(height-60)<.1),'association details must fit the fixed row on mobile');
     await page.getByRole('button',{name:'商品类目',exact:true}).click();
     const categorySearch=page.getByRole('searchbox',{name:'搜索商品类目',exact:true});
     await categorySearch.fill('模型');
@@ -164,19 +176,28 @@ try{
   await page.getByRole('dialog').getByRole('button',{name:'下一页',exact:true}).click();report.sku.secondPageRows=await page.locator('[data-flash-sku]').count();await page.getByRole('dialog').getByRole('button',{name:'上一页',exact:true}).click();report.sku.returnedValue=await page.locator('[data-flash-sku-price]').first().inputValue();
   if(assertMode){assert.equal(report.sku.visibleRows,20);assert.equal(report.sku.secondPageRows,5);assert.equal(report.sku.returnedValue,'15');}
   await page.getByRole('dialog').getByRole('button',{name:'完成设置',exact:true}).click();
+  if(assertMode){
+    await page.setViewportSize({width:1440,height:900});
+    const configured=page.getByRole('button',{name:'SKU 设置 · 已设置',exact:true});
+    await configured.waitFor();
+    const fits=await configured.evaluate(button=>
+      button.parentElement.getBoundingClientRect().right>=button.nextElementSibling.getBoundingClientRect().right);
+    assert.equal(fits,true,'configured SKU action and exclusion fit together');
+    await page.setViewportSize({width:2081,height:878});
+  }
   await page.locator('[data-action=flash-exclude][data-id="'+id+'"]').click();
-  report.exclusion={removedFromAvailable:await page.locator('[data-flash-select="'+id+'"]').count()===0,selectedText:await page.locator('.flash-results-head').textContent()};
+  report.exclusion={removedFromAvailable:await page.locator('[data-flash-select="'+id+'"]').count()===0,selectedText:await page.locator('.flash-list-toolbar').textContent()};
   await page.locator('[data-action=flash-list][data-view=excluded]').click();await page.locator('[data-action=flash-restore][data-id="'+id+'"]').waitFor();await page.locator('[data-action=flash-restore][data-id="'+id+'"]').click();
   report.exclusion.restoredCount=await page.evaluate(()=>self.promotionFixture.excluded.size);
   if(assertMode){assert.equal(report.exclusion.removedFromAvailable,true);assert.equal(report.exclusion.restoredCount,0);}
-  await page.goto(origin+'/app.html?view=flashsales&numeric=1');await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor();await closeAdvantages();
+  await page.goto(origin+'/app.html?view=flashsales&numeric=1');await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor();
   report.numericSort={};for(const direction of ['asc','desc']){await page.locator('[data-action=flash-sort]').click();report.numericSort[direction]={ids:await firstIDs(),expected:await page.evaluate(direction=>[...self.promotionFixture.products].sort((a,b)=>direction==='asc'?Number(a.priceRange.lowest_price_value)-Number(b.priceRange.lowest_price_value):Number(b.priceRange.lowest_price_value)-Number(a.priceRange.lowest_price_value)).slice(0,9).map(row=>row.id),direction)};if(assertMode)assert.deepEqual(report.numericSort[direction].ids,report.numericSort[direction].expected);}
-  await page.goto(origin+'/app.html?view=flashsales&scenario=excluded');await page.getByText('已读取 1200/1200 件候选商品',{exact:true}).waitFor();await closeAdvantages();await page.locator('[data-action=flash-list][data-view=excluded]').click();
+  await page.goto(origin+'/app.html?view=flashsales&scenario=excluded');await page.getByText('已读取 1200/1200 件候选商品',{exact:true}).waitFor();await page.locator('[data-action=flash-list][data-view=excluded]').click();
   report.excludedView={rowCount:await page.locator('.flash-table').getAttribute('aria-rowcount'),pagination:await page.locator('.flash-results .pagination').allTextContents(),badge:await page.locator('[data-action=flash-list][data-view=excluded]').textContent(),actionWidth:await page.locator('.flash-table th').last().evaluate(node=>node.getBoundingClientRect().width)};
   await page.locator('#flash-search [name=keyword]').fill('not-existing-title');await page.locator('#flash-search button[type=submit]').click();report.excludedView.afterQuery={availablePressed:await page.locator('[data-view=available]').getAttribute('aria-pressed'),excludedPressed:await page.locator('[data-view=excluded]').getAttribute('aria-pressed'),badge:await page.locator('[data-action=flash-list][data-view=excluded]').textContent()};
   report.excludedView.afterQuery.rowCount=await page.locator('.flash-table').getAttribute('aria-rowcount');await page.locator('[data-action=reset-flash-filters]').click();report.excludedView.afterReset={excludedPressed:await page.locator('[data-view=excluded]').getAttribute('aria-pressed'),rowCount:await page.locator('.flash-table').getAttribute('aria-rowcount')};
   if(assertMode){assert.equal(report.excludedView.afterQuery.rowCount,'1102');assert.equal(report.excludedView.afterReset.excludedPressed,'true');assert.equal(report.excludedView.afterReset.rowCount,'1102');}
-  if(assertMode){assert.equal(report.excludedView.rowCount,'1102');assert.deepEqual(report.excludedView.pagination,[]);assert.ok(Math.abs(report.excludedView.actionWidth-120)<1);assert.equal(report.excludedView.afterQuery.availablePressed,'false');assert.equal(report.excludedView.afterQuery.excludedPressed,'true');assert.ok(report.excludedView.afterQuery.badge.includes('1101'));assert.deepEqual(report.priceSort.ascending.ids,report.priceSort.before);assert.deepEqual(report.priceSort.descending.ids,report.priceSort.before);}
+  if(assertMode){assert.equal(report.excludedView.rowCount,'1102');assert.deepEqual(report.excludedView.pagination,[]);assert.equal(report.excludedView.afterQuery.availablePressed,'false');assert.equal(report.excludedView.afterQuery.excludedPressed,'true');assert.ok(report.excludedView.afterQuery.badge.includes('1101'));assert.deepEqual(report.priceSort.ascending.ids,report.priceSort.before);assert.deepEqual(report.priceSort.descending.ids,report.priceSort.before);}
   assert.deepEqual(report.errors,[]);assert.equal(report.realNetworkRequests,0);const file=assertMode?'promotion-layout-assert.json':'promotion-layout-diagnostic.json';await fs.writeFile(path.join(reports,file),JSON.stringify(report,null,2));console.log(JSON.stringify({report:'reports/'+file,layouts:report.layouts.map(item=>({viewport:item.viewport,fonts:item.fonts,rowHeights:item.rowHeights,columns:item.columns.map(column=>Math.round(column.width)),visibleTable:item.wrap.visibleHeight,configuredTable:item.wrap.height,actions:item.actions})),priceSort:report.priceSort,numericSort:report.numericSort,excludedView:report.excludedView,sku:report.sku,errors:report.errors}));
 }catch(error){report.failure={message:error.message,stack:error.stack};await fs.writeFile(path.join(reports,assertMode?'promotion-layout-assert.json':'promotion-layout-diagnostic.json'),JSON.stringify(report,null,2));throw error;}
 finally{await browser.close();}

@@ -1434,10 +1434,11 @@ try {
         await openNativePromotionPage(thai,shopOrigin+'/promotion/marketing-tools/management?tab=3',thaiSeller);
           assert.equal(await thai.locator('.flash-workspace [data-flash-scope]').count(),0);
           const measure=()=>panel.evaluate(node=>{
-            const table=node.querySelector('.flash-table-wrap'),groups=node.querySelector('.flash-config-groups'),product=node.querySelector('.product-title');
+            const table=node.querySelector('.flash-table-wrap'),product=node.querySelector('.product-title');
+            const groups=[...node.querySelectorAll('.flash-config-group')].map(group=>group.getBoundingClientRect());
             const config=node.querySelector('.flash-config').getBoundingClientRect(),list=node.querySelector('.flash-results').getBoundingClientRect();
             return {sideBySide:config.left>=list.right&&Math.abs(config.top-list.top)<1,
-              columns:getComputedStyle(groups).gridTemplateColumns.split(' ').length,
+              groupsStacked:groups.slice(1).every((group,index)=>group.top>=groups[index].bottom),
               titleClamped:product.scrollHeight>product.clientHeight,
               panelFits:node.scrollWidth===node.clientWidth,
               tableScrolls:table.scrollWidth>table.clientWidth};
@@ -1448,12 +1449,12 @@ try {
             await thai.locator('.flash-workspace').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
             await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-desktop.png')});
             const wide=await measure();
-            assert.deepEqual(wide,{sideBySide:true,columns:1,titleClamped:true,panelFits:true,tableScrolls:false});
+            assert.deepEqual(wide,{sideBySide:true,groupsStacked:true,titleClamped:true,panelFits:true,tableScrolls:false});
             await thaiSeller.setViewportSize({width:390,height:844});
             await thai.locator('.flash-workspace').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
             await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-mobile.png')});
             const narrow=await measure();
-            assert.deepEqual(narrow,{sideBySide:false,columns:1,titleClamped:true,panelFits:true,tableScrolls:true});
+            assert.deepEqual(narrow,{sideBySide:false,groupsStacked:true,titleClamped:true,panelFits:true,tableScrolls:true});
             report.tests.flashSaleLayout={wide,narrow,merchantImageAndPromotion:true};
             // This native Thai fixture intentionally remains one product. The 972-row
             // promotion diagnostic proves populated-table height growth; here verify
@@ -1496,6 +1497,13 @@ try {
           await thai.getByRole('button',{name:'注意事项',exact:true}).click();
           await thai.getByText('1. 秒杀价必须低于该商品过去 14 天内的最低价。',{exact:true}).waitFor();
           await thai.getByText('2. 若该时间段内无成交记录，则秒杀价仅需低于原价。',{exact:true}).waitFor();
+          await thai.getByRole('dialog').getByRole('heading',{name:'秒杀功能优势',exact:true}).waitFor();
+          await thai.getByRole('button',{name:'关闭秒杀功能优势提示',exact:true}).click();
+          assert.equal(await thai.getByRole('heading',{name:'秒杀功能优势',exact:true}).count(),0);
+          await thai.getByText('1. 秒杀价必须低于该商品过去 14 天内的最低价。',{exact:true}).waitFor();
+          await thai.getByRole('button',{name:'知道了',exact:true}).click();
+          await thai.getByRole('button',{name:'注意事项',exact:true}).click();
+          assert.equal(await thai.getByRole('dialog').getByRole('heading',{name:'秒杀功能优势',exact:true}).count(),0);
           await thai.getByRole('button',{name:'知道了',exact:true}).click();
           await thai.locator(`[data-flash-select="${thaiProductId}"]`).check();
           await thai.getByRole('button',{name:'(1)个创建秒杀活动',exact:true}).waitFor();
@@ -1619,7 +1627,8 @@ try {
           await promotionExclusions.locator('[data-promotion-exclusion-type][value="11"]').check();
           assert.equal(await promotionExclusions.locator('[data-promotion-exclusion-type]').count(),2);
           assert.equal(await promotionExclusions.locator('[data-promotion-exclusion-type][value="9"]').isChecked(),false);
-          await promotionExclusions.locator('summary[aria-label="排除活动"]').click();
+          await promotionExclusions.locator('[data-promotion-exclusion-type][value="11"]').press('Escape');
+          assert.equal(await promotionExclusions.locator('[data-promotion-exclusions-dropdown]').evaluate(element=>element.open),false);
           await row.waitFor({state:'detached'});
           await thai.getByRole('button',{name:'已排除（1）',exact:true}).click();
           await thai.getByText('存在活动已排除',{exact:true}).waitFor();
