@@ -11,3 +11,5 @@ App workspaces use a scrollable navigation region, sticky page heading, and cont
 Use the panel viewport for shell navigation and the workspace's available width for form and column layout. Test narrow tables by reaching an actual trailing action after horizontal scrolling. Test short viewports with the modal open and verify that the header, scrolling content and footer stay usable.
 
 Use the light commerce palette for the shell, both promotion workspaces and dialog surfaces. Keep individual discount and flash form contracts when sharing the layout. Candidate tables use 60px flash and 84px discount rows. The product table uses 80px desktop and 168px touch rows. Keep product IDs and dates in the measured row when adjusting density.
+
+Size product metric columns for the source label and both sort arrows. On small viewports, keep the heading intact and scroll inside the table region. The opportunity table uses an explicit column group matching the current type's header set. Its optional search and online counts appear together. Platform error messages may contain unbroken strings, so keep the alert within the dialog body.

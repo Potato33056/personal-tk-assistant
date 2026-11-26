@@ -127,7 +127,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.44';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.45';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -195,8 +195,6 @@ function render(){
   </div>`;
   const productGrid=root.querySelector('.product-table');
   if(productGrid)applyProductGeometry(productGrid);
-  const opportunityGrid=root.querySelector('.opportunity-table');
-  if(opportunityGrid)opportunityGrid.style.setProperty('--opportunity-columns',opportunityGrid.tHead.rows[0].cells.length);
   mountCurrencyWorkspace(root.querySelector('[data-currency-workspace]'),currencyRegion||'');
   mountCurrentTitleWorkspace();
   mountPromotionControls();
@@ -264,7 +262,9 @@ function opportunityWorkspace(){
   const actions=document.createElement('template');actions.innerHTML=renderOpportunityActions(o.actions);
   const submitOptions=document.createElement('div'),listActions=document.createElement('div');
   for(const node of [...actions.content.children]){
-    (node.matches('label,[data-op-action="submit"],[data-op-action="stop-submit"],[data-op-action="acknowledge"]')?submitOptions:listActions).append(node);
+    if(node.matches('label,[data-op-action="submit"],[data-op-action="stop-submit"],[data-op-action="acknowledge"]'))submitOptions.append(node);
+    else if(node.matches('[data-op-action="records"]'))listActions.prepend(node);
+    else listActions.append(node);
   }
   const actionDisabled=disabled||!o.context?'disabled':'';
   return `${status}
@@ -288,8 +288,12 @@ function opportunityWorkspace(){
       </div><fieldset class="opportunity-global-actions opportunity-submit-options" ${actionDisabled}>${submitOptions.innerHTML}</fieldset>
     </form>
     <div data-opportunity-action-progress>${opportunityActionProgress(o)}</div>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="商品机会列表" aria-busy="${o.loading}">
-      <table class="opportunity-table">
+    <div class="table-wrap opportunity-table-wrap" tabindex="0" role="region" aria-label="商品机会列表" aria-busy="${o.loading}">
+      <table class="opportunity-table${type2?' opportunity-table--search-metrics':''}">
+        <colgroup><col class="opportunity-product-col">
+          ${type2?'<col class="opportunity-search-col"><col class="opportunity-online-col">':''}
+          <col class="opportunity-metrics-col"><col class="opportunity-source-col"><col>
+        </colgroup>
         <thead><tr>${columns.map(label=>opportunityHead(label,o.sort)).join('')}</tr></thead>
         <tbody>${o.items.length?sortOpportunityRows(o.items,o.sort.key,o.sort.direction).map(row=>opportunityRow(row,type2,o.collected.get(String(row.lead_id)),!o.context||disabled)).join(''):`<tr><td class="empty" colspan="${columns.length}"><span class="empty-message">${esc(empty)}</span></td></tr>`}</tbody>
       </table>
@@ -1557,8 +1561,12 @@ function productWindowStart(count,scrollTop){
   const rowHeight=mobileProducts.matches?productTouchRowHeight:productRowHeight;
   return Math.min(Math.max(0,count-productWindowSize),Math.max(0,Math.floor(scrollTop/rowHeight)-5));
 }
+function productMetricColumnUnits(key){
+  // Keep the source label and sort arrow on one line, including the longer optional metrics.
+  return Math.max(84,Array.from(metricLabel(key)).length*12+36);
+}
 function applyProductGeometry(table){
-  table.style.setProperty('--metric-count',state.selectedMetrics.length);
+  table.style.setProperty('--metric-total-units',state.selectedMetrics.reduce((sum,key)=>sum+productMetricColumnUnits(key),0));
   table.style.setProperty('--row-height',productRowHeight+'px');
   table.style.setProperty('--touch-row-height',productTouchRowHeight+'px');
   for(const cell of table.querySelectorAll('[data-product-spacer-rows]')){
@@ -1602,7 +1610,7 @@ function productTable(products,scrollTop=scrollPositions.get('products')?.tableT
     <table class="product-table${productTableWindow?' virtual-products':''}" aria-rowcount="${products.length+1}">
       <colgroup>
         <col class="col-select"><col><col class="col-price"><col class="col-stock">
-        ${metricColumns.map(()=>'<col class="col-metric">').join('')}
+        ${metricColumns.map(key=>`<col class="col-metric" style="--metric-column-units:${productMetricColumnUnits(key)}">`).join('')}
         <col class="col-actions">
       </colgroup>
       <thead><tr>

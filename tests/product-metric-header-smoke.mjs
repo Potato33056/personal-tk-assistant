@@ -1,0 +1,84 @@
+// Actual build and column controls with an isolated merchant adapter.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {chromium,testChromeExecutable} from './browser-runtime.mjs';
+
+const origin='http://127.0.0.1:4491',reports=path.resolve('reports');
+const dist=path.resolve('dist'),files=new Set(await fs.readdir(dist));
+const metricSchema=JSON.parse(await fs.readFile(path.join(dist,'product-metrics.json'),'utf8'));
+const report={passed:false,realStore:false,realAI:false,unexpectedRequests:[],errors:[],layouts:[]};
+const platform=`export const isExtension=false;
+export const download=async()=>{};export const allowProvider=async()=>{};
+export const callAI=async()=>{throw Error('No provider calls in product header fixture');};
+export const context=async()=>({connected:true,canReadProducts:true,epoch:0,url:'https://seller-th.tiktok.com/homepage'});
+export const loadSaved=async()=>({});export const readLocal=async()=>({});
+export const saveLocal=async()=>{};export const providerScope=()=>'';
+const shop={sellerId:'1234567890123456789',region:'TH',origin:'https://seller-th.tiktok.com'};
+const products=Array.from({length:3},(_,index)=>({
+  id:String(9007199254740993001n+BigInt(index)),title:'ของเล่นเสริมพัฒนาการเด็ก '+index,price:'100',stock:10,
+}));
+export const readProducts=async options=>options.scopeOnly?{context:shop}:{
+  products:options.countOnly?[]:products,total:products.length,pageSize:50,context:shop,metricsToken:'fixture',warnings:[],
+};
+const keys=${JSON.stringify(metricSchema.options.map(item=>item.key))};
+export const readProductMetrics=async()=>({
+  stats:products.map((row,index)=>[row.id,Object.fromEntries(keys.map(key=>[key,index+1]))]),warnings:[],
+});`;
+await fs.mkdir(reports,{recursive:true});
+const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true});
+try{
+  const context=await browser.newContext({viewport:{width:1440,height:900}});
+  await context.route('**/*',async route=>{
+    const url=new URL(route.request().url()),name=url.pathname.slice(1);
+    if(url.origin!==origin){report.unexpectedRequests.push(url.href);return route.abort();}
+    if(name==='platform.js')return route.fulfill({contentType:'text/javascript; charset=utf-8',body:platform});
+    return files.has(name)?route.fulfill({path:path.join(dist,name)}):route.fulfill({status:404});
+  });
+  const page=await context.newPage();page.on('pageerror',error=>report.errors.push(error.message));
+  await page.goto(origin+'/app.html?view=products');
+  await page.locator('.product-data-row').first().waitFor();
+  assert.deepEqual(await page.locator('.metric-data button').evaluateAll(nodes=>nodes.map(node=>node.dataset.sort)),metricSchema.defaultMetrics);
+  await page.locator('[data-sort=product_card_ctr]').click();
+  assert.match(await page.locator('[data-sort=product_card_ctr]').textContent(),/ ↑$/);
+  await page.locator('[data-sort=product_card_ctr]').click();
+  assert.match(await page.locator('[data-sort=product_card_ctr]').textContent(),/ ↓$/);
+
+  async function measure(kind,width,containerWidth){
+    await page.setViewportSize({width,height:900});
+    await page.locator('.main').evaluate((node,value)=>{node.style.width=value?value+'px':'';},containerWidth);
+    const data=await page.locator('.product-table-wrap').evaluate(wrap=>{
+      const table=wrap.querySelector('table'),main=wrap.closest('.main');
+      return {viewport:innerWidth,container:wrap.clientWidth,table:table.getBoundingClientRect().width,mainWidth:main.clientWidth,mainScroll:main.scrollWidth,
+        headers:[...table.querySelectorAll('thead th')].map(th=>{
+          const button=th.querySelector('button'),range=document.createRange();range.selectNodeContents(button||th);
+          const textLines=new Set([...range.getClientRects()].map(rect=>Math.round(rect.top)));
+          const style=getComputedStyle(th),label=button||th;
+          return {text:label.textContent,width:th.getBoundingClientRect().width,contentWidth:th.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight),textWidth:range.getBoundingClientRect().width,lines:textLines.size,whiteSpace:getComputedStyle(label).whiteSpace};
+        })};
+    });
+    for(const header of data.headers){
+      assert.ok(header.lines<=1,`${kind}/${width}: wrapped ${header.text}`);
+      assert.ok(header.textWidth<=header.contentWidth+1,`${kind}/${width}: clipped ${header.text}`);
+    }
+    assert.ok(data.mainScroll<=data.mainWidth+1,`${kind}/${width}: main overflow`);
+    const before=await page.locator('.cell-select,.cell-product').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().x));
+    await page.locator('.product-table-wrap').evaluate(node=>node.scrollLeft=node.scrollWidth);
+    const after=await page.locator('.cell-select,.cell-product').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().x));
+    if(width>=900)assert.deepEqual(after,before,`${kind}/${width}: frozen columns moved`);
+    assert.equal(await page.locator('.product-table-wrap').evaluate(node=>node.scrollLeft>0),data.table>data.container+1);
+    await page.locator('.product-table-wrap').evaluate(node=>node.scrollLeft=0);
+    report.layouts.push({kind,...data});
+  }
+  for(const [width,container] of [[1440,null],[1024,null],[390,null],[1440,480]])await measure('default',width,container);
+  await page.setViewportSize({width:1440,height:900});await page.locator('.main').evaluate(node=>node.style.width='');
+  await page.getByRole('button',{name:'列',exact:true}).click();
+  for(const item of metricSchema.options)await page.locator(`[data-metric="${item.key}"]`).check();
+  assert.equal(await page.locator('[data-metric]:checked').count(),23);
+  await page.getByRole('button',{name:'取消',exact:true}).click();
+  assert.equal(await page.locator('.metric-data').count(),23);
+  for(const [width,container] of [[1440,null],[1024,null],[390,null],[1440,480]])await measure('all-23',width,container);
+  assert.deepEqual(report.errors,[]);assert.deepEqual(report.unexpectedRequests,[]);
+  report.passed=true;console.log(JSON.stringify({passed:true,layouts:report.layouts.length,metrics:23,realStore:false,realAI:false}));
+}catch(error){report.failure={message:error.message,stack:error.stack};throw error;}
+finally{await fs.writeFile(path.join(reports,'product-metric-header-check.json'),JSON.stringify(report,null,2));await browser.close();}

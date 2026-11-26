@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 const dist=path.resolve('dist'),reports=path.resolve('reports'),origin='http://127.0.0.1:4394',files=new Set(await fs.readdir(dist));
+const longUnsentError='平台读取失败，未发送修改：https://fixture.invalid/'+'UnbrokenPath'.repeat(22);
 const platform=`
 export const isExtension=false;
 export const download=async()=>{};
@@ -43,6 +44,8 @@ export const watchFlashExclusions=()=>()=>{};
 export const refreshFlashExclusions=async()=>{};
 export const saveFlashSnapshot=async()=>{};
 export const savePromotionPreferences=async(_kind,value)=>value;
+self.mockRejectedOperations=0;
+export const writeProducts=async()=>{self.mockRejectedOperations++;throw Object.assign(new Error(${JSON.stringify(longUnsentError)}),{requestNotSent:true});};
 self.promotionFixture={calls:[]};
 export const createFlashSaleBatch=async()=>{self.promotionFixture.calls.push({kind:'mock-create'});throw Error('Fixture does not permit creation');};
 `;
@@ -73,5 +76,6 @@ try{
  await page.locator('#flash-activity [type=submit]').click();await modal.locator('#flash-title-prefix').waitFor();assert.equal(await modal.locator('[data-action=confirm-flash]').count(),1);await capture('create-flash');await modal.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>promotionFixture.calls.some(call=>call.kind==='mock-create')),false);report.checks.push('single/batch SKU original selections and 20-page size; flash confirmation cancels with zero create calls');
  await page.goto(origin+'/app.html?view=discounts');await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor();for(const [name,offset] of [['start',3600000],['end',7200000]])await page.locator('#flash-activity [name='+name+']').fill(new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(Date.now()+offset)).replace(' ','T'));await page.locator('[data-flash-select]').first().check();await page.locator('#flash-activity [type=submit]').click();await modal.locator('#flash-title-prefix').waitFor();await capture('create-discount');await modal.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>promotionFixture.calls.some(call=>call.kind==='mock-create')),false);report.checks.push('independent discount confirmation keeps original period/value summary and cancel sends nothing');
  await page.goto(origin+'/app.html?view=opportunities');await page.getByText('gantz figure',{exact:true}).waitFor();await page.locator('[data-action=opportunity-match]').first().click();await modal.getByText('同类目有库存商品 524 件',{exact:true}).waitFor();assert.equal(await modal.locator('tbody tr').count(),20);await capture('in-store-match');await modal.getByRole('button',{name:'下一页',exact:true}).click();assert.equal(await modal.locator('tbody tr').count(),20);await modal.locator('[data-action=close-modal]').click();report.checks.push('actual matching read fixture keeps 524 candidates and original 20-row pagination/table scroll');
+ await page.goto(origin+'/app.html');await page.locator('[data-action=write-product][data-kind=deactivate]').first().click();await modal.locator('[data-action=confirm-product-write]').click();await modal.getByRole('heading',{name:'商品操作未完成',exact:true}).waitFor();assert.equal(await modal.locator('[role=alert]').textContent(),longUnsentError);await capture('long-operation-error');await modal.getByRole('button',{name:'关闭',exact:true}).click();assert.equal(await page.evaluate(()=>self.mockRejectedOperations),1);assert.equal(await page.locator('[data-select="1737520807745127561"]').count(),1);report.checks.push('unsent operation failure keeps its full long service error in the real modal at six sizes, with no request or product removal');
  assert.deepEqual(report.errors,[]);assert.equal(report.realNetworkRequests,0);report.passed=true;await fs.writeFile(path.join(reports,'app-dialog-gallery-check.json'),JSON.stringify(report,null,2));console.log(JSON.stringify({passed:true,checks:report.checks.length,screenshots:report.screenshots.length}));
 }catch(error){report.failure={message:error.message,stack:error.stack,page:await page?.locator('body').innerText()};await fs.writeFile(path.join(reports,'app-dialog-gallery-check.json'),JSON.stringify(report,null,2));throw error;}finally{await browser.close();}

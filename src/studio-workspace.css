@@ -124,10 +124,20 @@
   .ai-studio-page .studio-compose-foot { flex-wrap: wrap; padding-inline: 15px; }
   .ai-studio-page .studio-compose-foot button { margin-left: auto; }
   .ai-studio-page .studio-task-panel > .task-list { max-height: 620px; }
+  .ai-studio-page :is(button, input:not([type=checkbox], [type=radio]), select),
+  .ai-studio-page .studio-compose-body :is(input:not([type=checkbox], [type=radio]), select) { min-height: 44px; }
 }
 @container title (max-width: 600px) {
   .title-workspace .title-workspace-header { align-items: start; }
   .title-workspace .title-workspace-actions { width: 100%; }
   .title-workspace .title-workspace-catalog > .table-wrap { max-height: 560px; }
   .title-workspace .title-workspace-catalog > .pagination { justify-content: flex-start; }
+  .title-workspace :is(button, input:not([type=checkbox], [type=radio]), select),
+  .title-workspace .title-preview-table .actions button { min-height: 44px; }
+}
+@media (pointer: coarse) {
+  .ai-studio-page :is(button, input:not([type=checkbox], [type=radio]), select),
+  .ai-studio-page .studio-compose-body :is(input:not([type=checkbox], [type=radio]), select),
+  .title-workspace :is(button, input:not([type=checkbox], [type=radio]), select),
+  .title-workspace .title-preview-table .actions button { min-height: 44px; }
 }

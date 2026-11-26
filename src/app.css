@@ -353,8 +353,7 @@ tbody tr:last-child td { border-bottom: 0 }
 
 .product-table {
   --select-width: 38px;
-  --metric-units: 80;
-  --table-units: calc(670 + var(--metric-count) * var(--metric-units));
+  --table-units: calc(670 + var(--metric-total-units, 336));
   --product-row-height: var(--row-height);
   table-layout: fixed;
   min-width: calc(var(--table-units) * 1px);
@@ -362,60 +361,105 @@ tbody tr:last-child td { border-bottom: 0 }
 .product-table .col-select { width: var(--select-width) }
 .product-table .col-price { width: calc(100% * 140 / var(--table-units)) }
 .product-table .col-stock { width: calc(100% * 70 / var(--table-units)) }
-.product-table .col-metric { width: calc(100% * var(--metric-units) / var(--table-units)) }
+.product-table .col-metric { width: calc(100% * var(--metric-column-units) / var(--table-units)) }
 .product-table .col-actions { width: calc(100% * 200 / var(--table-units)) }
 .product-table :is(th, td).cell-select { padding-inline: 0; text-align: center }
 .product-table th { line-height: 1.35 }
-.opportunity-topline { align-items: stretch; min-height: 50px; padding-block: 0; border-bottom: 1px solid var(--line) }
+.product-table th, .product-table th button { white-space: nowrap }
+.opportunity-panel { container: opportunity / inline-size }
+.opportunity-topline { align-items: stretch; min-height: 45px; padding-block: 0; border-bottom: 1px solid var(--line) }
 .opportunity-topline > .actions { align-self: center; padding-block: 6px }
 .opportunity-topline > .actions :is(button, summary) { min-height: 32px; font-size: 12px }
+.opportunity-topline :is([data-action=opportunity-help], [data-op-action=records]) { border-color: transparent; background: transparent }
+.opportunity-topline :is([data-action=opportunity-help], [data-op-action=records]):enabled { color: var(--accent) }
 .opportunity-types { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch }
 .opportunity-types button { min-height: 38px; padding-inline: 2px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 13px }
 .opportunity-types button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: transparent; font-weight: 650 }
-.opportunity-search.toolbar { justify-content: space-between; margin: 0; padding: 7px 14px }
+.opportunity-search.toolbar { justify-content: space-between; margin: 0; padding: 5px 14px }
 .opportunity-search .actions { min-width: 0 }
 .opportunity-search input[type=search], .opportunity-search input[name=keyword] { width: min(100%, 215px); background: var(--panel-edge) }
 .opportunity-query-fields, .opportunity-search .opportunity-submit-options { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0 }
 .opportunity-query-fields { flex: 1 1 min(100%, 435px) }
 .opportunity-submit-options .check { font-size: 12px }
 .opportunity-search :is(button, input:not([type=checkbox])) { min-height: 32px; padding-block: 4px; font-size: 12px }
+.opportunity-search [data-action=choose-opportunity-categories] { min-width: 140px; justify-content: space-between }
+.opportunity-search [data-action=choose-opportunity-categories]::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border: solid var(--muted);
+  border-width: 0 1px 1px 0;
+  rotate: 45deg;
+  translate: 0 -2px;
+}
+.opportunity-search [data-action=clear-opportunities]:enabled { border-color: transparent; background: transparent; color: var(--accent) }
+.opportunity-search [data-action=clear-opportunities]:hover:enabled { background: var(--soft) }
 .opportunity-panel [data-opportunity-action-progress]:not(:empty) { padding: 0 14px 10px }
-.opportunity-table { min-width: calc(480px + var(--opportunity-columns) * 70px) }
+.opportunity-table { table-layout: fixed; min-width: 680px }
+.opportunity-table--search-metrics { min-width: 900px }
+.opportunity-product-col { width: 35% }
+.opportunity-search-col { width: 105px }
+.opportunity-online-col { width: 90px }
+.opportunity-metrics-col { width: 120px }
+.opportunity-source-col { width: 105px }
 .opportunity-table th { white-space: nowrap }
-.opportunity-table :is(td, th):first-child:not(.empty) { width: 37%; padding-inline-start: 14px }
+.opportunity-table :is(td, th):first-child:not(.empty) { padding-inline-start: 14px }
 .opportunity-table tbody tr:hover td { background: var(--panel-edge) }
 .opportunity-table td { vertical-align: middle }
-.opportunity-table .numeric { min-width: 92px }
-.opportunity-table .product-info { align-items: center }
+.opportunity-table .numeric { white-space: nowrap }
+.opportunity-table .product-info { align-items: center; gap: 8px }
 .opportunity-table .product-info img { width: 46px; height: 46px }
-.opportunity-table th { padding-block: 7px }
-.opportunity-table td:not(.empty) { padding-block: 6px }
+.opportunity-table th { height: 35px; padding-block: 6px; color: var(--muted) }
+.opportunity-table td:not(.empty) { height: 78px; padding-block: 9px }
 .opportunity-metrics { color: var(--muted); font-size: 12px }
-.opportunity-metrics div + div { margin-top: 5px }
+.opportunity-metrics div + div { margin-top: 3px }
 .opportunity-metrics span { display: block; white-space: nowrap }
 .opportunity-metrics strong { color: var(--ink); font-weight: 600 }
-.opportunity-value { font-weight: 640 }
+.opportunity-value { font-size: 13px; font-weight: 650 }
+.opportunity-table .product-title { font-size: 13px }
 .opportunity-table .product-details { overflow-wrap: anywhere }
 .opportunity-tags { display: flex; flex-wrap: wrap; gap: 4px }
 .opportunity-tags:not(:empty) { margin-top: 4px }
 .opportunity-trend { display: block; margin-top: 3px; font-weight: 500 }
-.opportunity-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px }
+.opportunity-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px }
 .opportunity-match-action { flex-basis: 100% }
-.opportunity-actions [data-action=opportunity-match]:enabled { background: var(--accent-wash); color: var(--accent) }
+.opportunity-actions button { min-height: 24px; padding: 2px 0; border-color: transparent; background: transparent; color: var(--muted); font-size: 12px }
+.opportunity-actions button:disabled { background: transparent }
+.opportunity-actions button:hover:enabled { border-color: transparent; background: transparent; color: var(--accent); text-decoration: underline }
+.opportunity-actions [data-action=opportunity-match]:enabled { color: var(--accent); font-weight: 650 }
+.opportunity-actions [data-opportunity-collection-action] { font-size: 11px }
 .opportunity-global-actions { display: contents; min-width: 0; border: 0; padding: 0; margin: 0 }
 .opportunity-collect-menu { position: relative }
 .opportunity-collect-menu summary { cursor: pointer; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius) }
 .opportunity-collect-options { position: absolute; top: 100%; inset-inline-end: 0; z-index: 4; width: max-content; max-width: calc(100vw - 28px); padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--panel-shadow) }
 .image-studio-material { display: grid; align-content: start; gap: 6px; max-width: 180px; min-width: 0 }
 .image-studio-material > button { padding: 0; border: 0; background: transparent }
-.opportunity-actions button { min-height: 30px; font-size: 12px }
-.opportunity-actions button[data-opportunity-collection-action] { padding-inline: 7px; font-size: 11px }
 .opportunity-table th button { white-space: nowrap }
 #opportunity-category-status { margin: 8px 0 }
 #opportunity-category-options { max-height: min(340px, 48dvh); overflow: auto; padding: 3px }
 #opportunity-category-options label { padding: 6px 4px; cursor: pointer }
 [data-action="jump-opportunity-page"][aria-current="page"] { background: var(--accent-wash); color: var(--accent); opacity: 1 }
 @media (max-width: 640px) { .pagination:has([data-opportunity-size]) .page-steps { flex-wrap: wrap } }
+@container opportunity (max-width: 950px) {
+  .opportunity-product-col { width: 32% }
+  .opportunity-metrics-col { width: 105px }
+  .opportunity-source-col { width: 100px }
+}
+@container opportunity (min-width: 1600px) {
+  .opportunity-search-col { width: 140px }
+  .opportunity-online-col { width: 120px }
+  .opportunity-metrics-col { width: 160px }
+  .opportunity-source-col { width: 145px }
+}
+@container opportunity (max-width: 520px) {
+  .opportunity-query-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100% }
+  .opportunity-search .opportunity-query-fields input[name=keyword] { width: 100% }
+  .opportunity-search [data-action=choose-opportunity-categories] { min-width: 0 }
+  .opportunity-search :is(button, input:not([type=checkbox])),
+  .opportunity-topline > .actions :is(button, summary),
+  .opportunity-actions button { min-height: 44px }
+}
 .product-table td { background: var(--surface) }
 .product-table tbody tr:hover td { background: var(--panel-edge) }
 .product-table tbody tr:has([data-select]:checked) td { background: var(--accent-wash) }
@@ -474,7 +518,7 @@ tbody tr:last-child td { border-bottom: 0 }
 @media (min-width: 1200px) {
   .product-table .col-price { width: 144px }
   .product-table .col-stock { width: 72px }
-  .product-table .col-metric { width: 84px }
+  .product-table .col-metric { width: calc(var(--metric-column-units) * 1px) }
   .product-table .col-actions { width: 200px }
 }
 @media (min-width: 960px) and (min-height: 620px) {
@@ -742,6 +786,7 @@ dialog:has([data-product-category-tree]) { --dialog-width: 610px }
   overscroll-behavior: contain;
 }
 .modal-body > :is(p, h3, dl, .notice) { margin: 0 }
+.modal-body > p[role=alert] { overflow-wrap: anywhere }
 .modal-body > .table-wrap { max-height: none }
 .modal-body :is(.product-category-tree, .product-action-list) { max-block-size: none; overflow: visible }
 .modal-layout > .modal-foot {
@@ -1228,6 +1273,11 @@ button.danger-primary, button.danger-primary:hover:enabled {
 @media (max-width: 600px) {
   .flash-advantage-head button { min-height: 44px; min-width: 44px }
   .flash-workspace .flash-list-actions { justify-content: flex-start }
+  .flash-workspace .flash-search { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch }
+  .flash-workspace .flash-search > :is(input[name=productIds], input[name=keyword], [data-promotion-category], [data-promotion-exclusions]) { min-width: 0; width: 100% }
+  .flash-workspace .flash-search:not(:has([data-promotion-exclusions])) > [data-promotion-category] { grid-column: 1 / -1 }
+  .flash-workspace .flash-search > [data-action=reset-flash-filters] { grid-column: 1 }
+  .flash-workspace .flash-search > button[type=submit] { grid-column: 2 }
   .flash-workspace .flash-list-actions button,
   .flash-workspace .flash-search :is(button, summary),
   .flash-workspace .pagination button { min-height: 44px }

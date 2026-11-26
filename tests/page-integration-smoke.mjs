@@ -361,15 +361,30 @@ try {
       await opportunityFrame.getByRole('button',{name:'导出商机',exact:true}).waitFor();
       await opportunityFrame.getByText('离线商机 2 / 1',{exact:true}).waitFor();
       assert.ok((await lastLead()).body.category_infos.some(item=>item.cate_id===124&&item.level===2));
+      await seller.setViewportSize({width:1440,height:900});
+      await opportunityFrame.waitForFunction(()=>innerWidth===1296);
+      const desktopOpportunity=await opportunityFrame.locator('.opportunity-table').evaluate(table=>{
+        const columnWidths=Array.from(table.tHead.rows[0].cells,cell=>Math.round(cell.getBoundingClientRect().width));
+        const sourceButtons=table.querySelectorAll('tbody tr:first-child [data-opportunity-collection-action]');
+        return {columnWidths,collectionAligned:sourceButtons[0].offsetTop===sourceButtons[1].offsetTop};
+      });
+      assert.deepEqual(desktopOpportunity.columnWidths.slice(1,5),[105,90,120,105]);
+      assert.equal(desktopOpportunity.collectionAligned,true);
+      report.tests.desktopOpportunityLayout=desktopOpportunity;
       await seller.screenshot({path:path.join(reports,`opportunity-list-${manifest.version}.png`)});
       await seller.setViewportSize({width:390,height:844});
       await opportunityFrame.waitForFunction(()=>innerWidth===390);
       const narrowOpportunity=await opportunityFrame.locator('.opportunity-panel').evaluate(panel=>{
-        const table=panel.querySelector('.table-wrap'),head=panel.querySelector('.opportunity-topline');
+        const table=panel.querySelector('.table-wrap'),head=panel.querySelector('.opportunity-topline'),filters=panel.querySelector('.opportunity-query-fields');
         const before=table.scrollLeft;
         table.scrollLeft=table.scrollWidth;
+        const filterBoxes=Array.from(filters.children,node=>node.getBoundingClientRect());
+        const match=table.querySelector('[data-action=opportunity-match]').getBoundingClientRect(),viewport=table.getBoundingClientRect();
         const layout={documentFits:document.documentElement.scrollWidth===innerWidth,scrolls:table.scrollLeft>before,
-          controlsFit:head.scrollWidth<=head.clientWidth+1,footerFits:panel.querySelector('footer').scrollWidth<=panel.clientWidth+1};
+          controlsFit:head.scrollWidth<=head.clientWidth+1&&filters.scrollWidth<=filters.clientWidth+1,
+          pairedFilters:Math.abs(filterBoxes[0].top-filterBoxes[1].top)<1&&Math.abs(filterBoxes[2].top-filterBoxes[3].top)<1,
+          matchReachable:match.left>=viewport.left&&match.right<=viewport.right&&match.height>=44,
+          footerFits:panel.querySelector('footer').scrollWidth<=panel.clientWidth+1};
         table.scrollLeft=before;
         return layout;
       });
