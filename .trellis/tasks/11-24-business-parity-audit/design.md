@@ -47,3 +47,7 @@ Apply the approved commerce palette to the main shell, catalog and opportunity t
 ## 0.2.41 responsive layout
 
 Adapt the navigation to the panel viewport and the form layouts to the actual workspace widths. Keep the merchant drawer width nondecreasing when the host window grows. On narrow panels, preserve access to trailing table actions by reducing the frozen area and keeping horizontal overflow inside each table. Test short landscape slots separately from tall phone widths so that reachable controls and scroll regions are verified.
+
+## 0.2.42 wide promotion layout
+
+Use the available block size for long candidate lists in the wide promotion pane. Keep pagination outside the inner table scroll region. Short lists retain their natural height. Allocate the extra column width to product information and give activity and action columns bounded widths. Check the 2304px embedded app width represented by the 2560px merchant viewport.

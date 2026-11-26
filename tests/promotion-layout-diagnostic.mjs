@@ -34,7 +34,6 @@ try{
   const page=await context.newPage();page.on('pageerror',error=>report.errors.push(error.message));
   const closeAdvantages=async()=>{const close=page.getByRole('button',{name:'关闭秒杀功能优势提示',exact:true});if(await close.count())await close.click();};
   await page.setViewportSize({width:2081,height:878});await page.goto(origin+'/app.html?view=flashsales');await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor();
-  await closeAdvantages();
   const measure=()=>page.evaluate(()=>{
     const main=document.querySelector('.main'),wrap=document.querySelector('.flash-table-wrap'),table=wrap.querySelector('table'),rows=[...table.querySelectorAll('.flash-candidate-row')],headers=[...table.querySelectorAll('th')],cells=rows[0].cells,title=rows[0].querySelector('.product-title'),actions=rows[0].querySelector('.flash-row-actions'),stockIndex=headers.findIndex(node=>node.textContent.includes('库存')),priceIndex=headers.findIndex(node=>node.textContent.includes('原价'));
     const rectangle=node=>{const box=node.getBoundingClientRect();return {x:box.x,y:box.y,width:box.width,height:box.height,bottom:box.bottom,right:box.right};};
@@ -42,13 +41,46 @@ try{
     const rowActions=[...actions.querySelectorAll('button')].map(rectangle),wrapBox=rectangle(wrap),mainBox=rectangle(main);
     return {viewport:[innerWidth,innerHeight],main:{...mainBox,scrollTop:main.scrollTop,scrollHeight:main.scrollHeight},wrap:{...wrapBox,clientHeight:wrap.clientHeight,scrollHeight:wrap.scrollHeight,scrollTop:wrap.scrollTop,visibleHeight:Math.max(0,Math.min(wrapBox.bottom,mainBox.bottom)-Math.max(wrapBox.y,mainBox.y))},table:rectangle(table),columns:headers.map(node=>({text:node.textContent.trim(),...rectangle(node)})),fonts:{title:font(title),id:font(rows[0].querySelector('.product-id')),stock:font(cells[stockIndex]),price:font(cells[priceIndex]),actions:font(actions.querySelector('button'))},image:rectangle(rows[0].querySelector('img')),rowHeights:[...new Set(rows.map(row=>row.getBoundingClientRect().height))],rowIndexes:rows.map(row=>row.getAttribute('aria-rowindex')),spacers:[...table.querySelectorAll('.flash-virtual-spacer td')].map(node=>({inlineHeight:parseFloat(node.style.height),height:node.getBoundingClientRect().height})),activities:cells[priceIndex+1].textContent,title:{clientHeight:title.clientHeight,scrollHeight:title.scrollHeight,columns:title.closest('td').getBoundingClientRect().width},actions:{columnWidth:cells[cells.length-1].getBoundingClientRect().width,usedWidth:Math.max(...rowActions.map(box=>box.right))-Math.min(...rowActions.map(box=>box.x))},documentWidth:document.documentElement.scrollWidth};
   });
+  if(assertMode){
+    const widePanel=()=>page.evaluate(()=>{
+      const main=document.querySelector('.main'),results=document.querySelector('.flash-results');
+      const table=results.querySelector('.flash-table-wrap'),footer=results.querySelector('.pagination');
+      const config=document.querySelector('.flash-config').getBoundingClientRect();
+      const prices=['lowestSkuDiscount','otherSkuDiscount'].map(name=>document.querySelector(`#flash-activity [name="${name}"]`).getBoundingClientRect().top);
+      const columns=Array.from(table.querySelectorAll('th'),node=>node.getBoundingClientRect().width);
+      const availableBottom=main.getBoundingClientRect().bottom;
+      return {width:innerWidth,height:innerHeight,tableHeight:table.clientHeight,configWidth:config.width,
+        bottomSpace:availableBottom-results.getBoundingClientRect().bottom,priceInputsAligned:Math.abs(prices[0]-prices[1])<1,
+        footerVisible:footer.getBoundingClientRect().bottom<=availableBottom,
+        horizontalOverflow:table.scrollWidth>table.clientWidth||main.scrollWidth>main.clientWidth+1,
+        columns};
+    });
+    // The embedded panel is 90% of the 2560px merchant window in the reported screenshot.
+    await page.setViewportSize({width:2304,height:900});
+    const short=await widePanel();
+    await page.setViewportSize({width:2304,height:1305});
+    const tall=await widePanel();
+    report.widePanel={short,tall};
+    assert.ok(tall.tableHeight-short.tableHeight>=360,JSON.stringify(report.widePanel));
+    for(const panel of [short,tall]){
+      assert.ok(panel.footerVisible&&panel.priceInputsAligned&&!panel.horizontalOverflow&&panel.bottomSpace<45,JSON.stringify(panel));
+      assert.ok(panel.configWidth>=330&&panel.configWidth<=390&&panel.columns[4]<=321&&panel.columns[1]>500,JSON.stringify(panel));
+    }
+    await page.screenshot({path:path.join(reports,'0.2.42-flash-2304x1305.png')});
+  }
+  await closeAdvantages();
   for(const viewport of [{width:2081,height:878},{width:2560,height:1305},{width:1440,height:900},{width:1024,height:768}]){
     await page.setViewportSize(viewport);await page.waitForTimeout(60);const layout=await measure();report.layouts.push(layout);
     await page.screenshot({path:path.join(reports,shotPrefix+'-'+viewport.width+'x'+viewport.height+'.png')});
     if(assertMode){
       const width=label=>layout.columns.find(column=>column.text.includes(label))?.width;
-      const expectedWidths=viewport.width===1440?[234,78,149,127]:[300,100,180,220];
-      for(const [index,label] of ['商品信息','库存','原价','操作'].entries())assert.ok(Math.abs(width(label)-expectedWidths[index])<1,label+': '+width(label));
+      if(viewport.width>=2081){
+        assert.ok(width('商品信息')>400&&width('关联活动')<=321);
+        assert.ok(Math.abs(width('操作')-170)<1);
+      }else{
+        const expectedWidths=viewport.width===1440?[234,78,149,127]:[300,100,180,220];
+        for(const [index,label] of ['商品信息','库存','原价','操作'].entries())assert.ok(Math.abs(width(label)-expectedWidths[index])<1,label+': '+width(label));
+      }
       for(const field of ['title','stock','price'])assert.equal(layout.fonts[field].size,'14px');
       assert.equal(layout.image.width,60);assert.equal(layout.image.height,60);
       assert.ok(layout.rowHeights.every(height=>Math.abs(height-84)<.1));

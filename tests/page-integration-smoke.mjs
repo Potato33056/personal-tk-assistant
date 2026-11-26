@@ -1442,18 +1442,57 @@ try {
               panelFits:node.scrollWidth===node.clientWidth,
               tableScrolls:table.scrollWidth>table.clientWidth};
           });
-          await thaiSeller.setViewportSize({width:1440,height:900});
-          await thai.locator('.flash-workspace').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-          await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-desktop.png')});
-          const wide=await measure();
-          assert.deepEqual(wide,{sideBySide:true,columns:1,titleClamped:true,panelFits:true,tableScrolls:false});
-          await thaiSeller.setViewportSize({width:390,height:844});
-          await thai.locator('.flash-workspace').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-          await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-mobile.png')});
-          const narrow=await measure();
-          assert.deepEqual(narrow,{sideBySide:false,columns:1,titleClamped:true,panelFits:true,tableScrolls:true});
-          report.tests.flashSaleLayout={wide,narrow,merchantImageAndPromotion:true};
-          await thaiSeller.setViewportSize({width:1280,height:900});
+          const previousThaiViewport=thaiSeller.viewportSize();
+          try{
+            await thaiSeller.setViewportSize({width:1440,height:900});
+            await thai.locator('.flash-workspace').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+            await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-desktop.png')});
+            const wide=await measure();
+            assert.deepEqual(wide,{sideBySide:true,columns:1,titleClamped:true,panelFits:true,tableScrolls:false});
+            await thaiSeller.setViewportSize({width:390,height:844});
+            await thai.locator('.flash-workspace').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+            await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-mobile.png')});
+            const narrow=await measure();
+            assert.deepEqual(narrow,{sideBySide:false,columns:1,titleClamped:true,panelFits:true,tableScrolls:true});
+            report.tests.flashSaleLayout={wide,narrow,merchantImageAndPromotion:true};
+            // This native Thai fixture intentionally remains one product. The 972-row
+            // promotion diagnostic proves populated-table height growth; here verify
+            // the actual extension drawer/iframe and short-list pagination geometry.
+            const wideIframe=[];
+            const createsBeforeGeometry=await worker.evaluate(()=>self.thaiRequests.filter(call=>call.path.endsWith('/create')).length);
+            for(const height of [900,1305]){
+              await thaiSeller.setViewportSize({width:2560,height});
+              await thai.locator('.main').evaluate(node=>node.scrollTop=0);
+              await panel.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+              const frameBox=await thaiSeller.locator('#tk-personal-page-root iframe').boundingBox();
+              const geometry=await panel.evaluate(node=>{
+                const box=element=>{const bounds=element.getBoundingClientRect();return {x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height,right:bounds.right,bottom:bounds.bottom};};
+                const main=document.querySelector('.main'),wrap=node.querySelector('.flash-table-wrap'),table=wrap.querySelector('table'),pager=node.querySelector('.flash-results > .pagination');
+                const columns=[...table.querySelectorAll('th')].map(element=>({label:element.textContent.trim(),...box(element)}));
+                const mainBox=box(main),pagerBox=box(pager),buttons=[...pager.querySelectorAll('button')].map(button=>{const bounds=button.getBoundingClientRect();return document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2)===button;});
+                return {viewport:{width:innerWidth,height:innerHeight},documentWidth:document.documentElement.scrollWidth,
+                  main:{...mainBox,clientWidth:main.clientWidth,scrollWidth:main.scrollWidth,scrollTop:main.scrollTop},
+                  panel:box(node),list:box(node.querySelector('.flash-results')),config:box(node.querySelector('.flash-config')),table:box(table),tableWrap:{...box(wrap),clientWidth:wrap.clientWidth,scrollWidth:wrap.scrollWidth},
+                  columns,rowCount:table.getAttribute('aria-rowcount'),pager:{...pagerBox,visible:pagerBox.y>=mainBox.y&&pagerBox.bottom<=mainBox.bottom,buttonsUncovered:buttons.every(Boolean)}};
+              });
+              wideIframe.push({hostViewport:{width:2560,height},frame:frameBox,...geometry});
+              assert.ok(frameBox&&Math.abs(frameBox.width-2304)<2&&Math.abs(frameBox.x+frameBox.width-2560)<2,'2560px host keeps the real 90vw drawer at 2304px');
+              assert.ok(Math.abs(geometry.viewport.width-2304)<2&&geometry.viewport.height===height,'extension iframe uses the drawer viewport');
+              assert.equal(geometry.documentWidth,geometry.viewport.width);assert.equal(geometry.main.scrollWidth,geometry.main.clientWidth);
+              assert.equal(geometry.main.scrollTop,0);assert.equal(geometry.rowCount,'2');
+              assert.ok(geometry.table.width<=geometry.tableWrap.clientWidth+1,'wide Thai table fits its own region');
+              assert.ok(geometry.pager.visible&&geometry.pager.buttonsUncovered,'short fixture pagination remains visible and uncovered at main scrollTop0');
+              const activity=geometry.columns.find(column=>column.label==='关联活动'),productColumn=geometry.columns.find(column=>column.label==='商品信息');
+              assert.ok(activity.width<=320&&productColumn.width>activity.width,'wide activity column stays bounded and narrower than product information');
+              assert.ok(geometry.config.width>=330&&geometry.config.width<=390,'wide configuration pane uses the approved readable width');
+              if(height===1305)await thaiSeller.screenshot({path:path.join(reports,'flash-sale-layout-wide-tall.png')});
+            }
+            assert.ok(wideIframe[1].main.height>wideIframe[0].main.height+300,'same-width real iframe exposes the extra tall-host workspace height');
+            assert.equal(await worker.evaluate(()=>self.thaiRequests.filter(call=>call.path.endsWith('/create')).length),createsBeforeGeometry);
+            report.tests.flashSaleWideIframe={fixtureRows:1,readOnly:true,populatedHeightGrowth:'promotion-layout-diagnostic.mjs --assert (972-row fixture)',samples:wideIframe};
+          }finally{
+            if(previousThaiViewport)await thaiSeller.setViewportSize(previousThaiViewport);
+          }
           await thai.getByRole('button',{name:'注意事项',exact:true}).click();
           await thai.getByText('1. 秒杀价必须低于该商品过去 14 天内的最低价。',{exact:true}).waitFor();
           await thai.getByText('2. 若该时间段内无成交记录，则秒杀价仅需低于原价。',{exact:true}).waitFor();

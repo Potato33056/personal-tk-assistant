@@ -1,6 +1,6 @@
 # Personal TK Assistant
 
-面向自用的 TikTok Shop 商家后台浏览器扩展。当前版本为 **0.2.41**，业务行为按 TK 极光 v3.2.2 源码核对，界面沿用本项目的 Taste。作者账号、支付和私有授权暂缓，AI 使用本人配置的服务。
+面向自用的 TikTok Shop 商家后台浏览器扩展。当前版本为 **0.2.42**，业务行为按 TK 极光 v3.2.2 源码核对，界面沿用本项目的 Taste。作者账号、支付和私有授权暂缓，AI 使用本人配置的服务。
 
 ## 快速开始
 
@@ -21,6 +21,7 @@
 - [0.2.39 弹框与促销布局验收](.trellis/tasks/11-24-business-parity-audit/research/0.2.39-dialog-layout.md)
 - [0.2.40 主界面与验收步骤](.trellis/tasks/11-24-business-parity-audit/research/0.2.40-workspace-layout.md)
 - [0.2.41 自适应布局与验收步骤](.trellis/tasks/11-24-business-parity-audit/research/0.2.41-responsive-layout.md)
+- [0.2.42 秒杀宽屏验收](.trellis/tasks/11-24-business-parity-audit/research/0.2.42-promotion-wide-layout.md)
 
 ## 立即试用界面与 AI
 
