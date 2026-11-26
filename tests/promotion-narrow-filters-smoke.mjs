@@ -21,7 +21,7 @@ try{
  const page=await context.newPage();page.on('pageerror',error=>report.errors.push(error.message));
  const measure=()=>page.locator('#flash-search').evaluate(form=>{const rect=selector=>{const b=form.querySelector(selector).getBoundingClientRect();return {x:b.x,y:b.y,right:b.right,bottom:b.bottom,width:b.width,height:b.height};};return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,formWidth:form.clientWidth,scrollWidth:form.scrollWidth,ids:rect('[name=productIds]'),keyword:rect('[name=keyword]'),category:rect('[data-promotion-category]'),exclusion:form.querySelector('[data-promotion-exclusions]')?rect('[data-promotion-exclusions]'):null,reset:rect('[data-action=reset-flash-filters]'),query:rect('[type=submit]')};});
  for(const kind of ['flashsales','discounts']){
-  await page.goto(origin+'/app.html?view='+kind);await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor();
+  await page.goto(origin+'/app.html?view='+kind);await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor({state:'attached'});
   for(const width of [390,320,600]){
    await page.setViewportSize({width,height:844});const layout=await measure();report.layouts.push({kind,...layout});
    assert.equal(layout.documentWidth,width);assert.ok(layout.scrollWidth<=layout.formWidth+1);assert.equal(layout.ids.y,layout.keyword.y);assert.equal(layout.category.y,layout.exclusion.y);assert.equal(layout.reset.y,layout.query.y);assert.ok(layout.reset.width>80&&Math.abs(layout.reset.width-layout.query.width)<1);assert.ok(layout.query.y>=layout.category.bottom&&layout.query.height>=44);

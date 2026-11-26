@@ -82,9 +82,14 @@ export function mountPromotionCategory(host,{categories=[],value='',disabled=fal
       options[next]?.focus();event.preventDefault();
     }
   };
+  const outside=event=>{if(current()&&!event.composedPath().includes(host))host.querySelector('details').open=false;};
   host.addEventListener('click',click);host.addEventListener('input',input);host.addEventListener('toggle',toggle,true);host.addEventListener('keydown',keydown);draw();
-  return {update(next={}){if(disposed)return;revision++;loading=false;if(next.categories){loaded=true;}state={...state,...next};draw(host.querySelector('details')?.open);},
-    destroy(){disposed=true;revision++;host.removeEventListener('click',click);host.removeEventListener('input',input);host.removeEventListener('toggle',toggle,true);host.removeEventListener('keydown',keydown);host.replaceChildren();}};
+  host.ownerDocument.addEventListener('click',outside);
+  return {update(next={}){
+    if(disposed||Object.keys(next).every(key=>state[key]===next[key]))return;
+    revision++;loading=false;if(next.categories)loaded=true;
+    state={...state,...next};draw(host.querySelector('details')?.open);
+  },destroy(){disposed=true;revision++;host.ownerDocument.removeEventListener('click',outside);host.removeEventListener('click',click);host.removeEventListener('input',input);host.removeEventListener('toggle',toggle,true);host.removeEventListener('keydown',keydown);host.replaceChildren();}};
 }
 export function renderPromotionExclusions({value=[],disabled=false}={}){
   const selected=types(value);
@@ -118,7 +123,12 @@ export function mountPromotionExclusions(host,{value=[],disabled=false,onChange,
   const input=event=>{if(event.target.matches('[data-promotion-exclusion-type]'))void change([...host.querySelectorAll('[data-promotion-exclusion-type]:checked')].map(input=>Number(input.value)));};
   const toggle=event=>{if(event.target.matches('details')&&current()){if(state.disabled)event.target.open=false;event.target.querySelector('summary').setAttribute('aria-expanded',String(event.target.open));}};
   const keydown=event=>{if(event.key==='Escape'&&current()){host.querySelector('details').open=false;host.querySelector('summary').focus();event.preventDefault();}};
+  const outside=event=>{if(current()&&!event.composedPath().includes(host))host.querySelector('details').open=false;};
   host.addEventListener('click',click);host.addEventListener('change',input);host.addEventListener('toggle',toggle,true);host.addEventListener('keydown',keydown);draw(false);
-  return {update(next={}){if(!disposed){state={...state,...next,value:types(next.value??state.value)};draw(host.querySelector('details')?.open);}},
-    destroy(){disposed=true;host.removeEventListener('click',click);host.removeEventListener('change',input);host.removeEventListener('toggle',toggle,true);host.removeEventListener('keydown',keydown);host.replaceChildren();}};
+  host.ownerDocument.addEventListener('click',outside);
+  return {update(next={}){
+    const value=types(next.value??state.value),disabled=next.disabled??state.disabled;
+    if(disposed||disabled===state.disabled&&value.join()===state.value.join())return;
+    state={value,disabled};draw(host.querySelector('details')?.open);
+  },destroy(){disposed=true;host.ownerDocument.removeEventListener('click',outside);host.removeEventListener('click',click);host.removeEventListener('change',input);host.removeEventListener('toggle',toggle,true);host.removeEventListener('keydown',keydown);host.replaceChildren();}};
 }

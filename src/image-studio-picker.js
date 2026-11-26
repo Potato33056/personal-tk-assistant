@@ -1,5 +1,6 @@
 // AiAgentProductImagePicker owner 3a70:83–186,231–559. Reads cached products, then their real media.
 import {clearProductImage} from './product-media.js';
+import {afterPointerClick} from './pointer-update.js';
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const id=product=>String(product.product_id??product.id);
 const name=product=>String(product.product_name??product.title??product.name??'');
@@ -73,6 +74,8 @@ export function mountImageStudioPicker(container,{products=[],categories=[],expe
   const state={products:[],categories,expected,maxCount,existingUrls,disabled,mode,step:'products',keyword:'',categoryId:'',page:1,
     selectedProducts:new Set(),selectedImages:[],groups:[],ready:false,loadingProducts:false,loadingImages:false,confirming:false,productsError:'',error:''};
   let revision=0,disposed=false,painting=false,categorySearch='';
+  const pointerController=new AbortController();
+  const afterClick=afterPointerClick(container,{signal:pointerController.signal});
   const current=()=>!disposed&&isCurrent(),validScope=()=>!!expected?.sellerId&&!!expected?.region;
   const categoryMenu=()=>container.querySelector('[data-picker-category-menu]');
   const filterCategories=()=>{
@@ -103,7 +106,7 @@ export function mountImageStudioPicker(container,{products=[],categories=[],expe
     if(!validScope()){state.productsError='请先在商品管理加载当前店铺的商品';state.loadingProducts=false;paint();return;}
     try{const loaded=await readProducts();if(!current()||run!==revision)return;state.products=loaded;state.ready=true;}
     catch(error){if(current()&&run===revision)state.productsError=error.message;}
-    finally{if(current()&&run===revision){state.loadingProducts=false;paint();}}
+    finally{if(current()&&run===revision){state.loadingProducts=false;afterClick(paint);}}
   };
   const loadImages=async()=>{
     if(state.confirming||disabled||!state.ready||!state.selectedProducts.size||!current())return;
@@ -115,9 +118,9 @@ export function mountImageStudioPicker(container,{products=[],categories=[],expe
         try{return imageStudioPickerMediaGroup(product,await readMedia(id(product),expected),expected);}
         catch(error){return {productId:id(product),productName:name(product),images:[],error:error.message};}
       }));
-      if(!current()||run!==revision)return;state.groups.push(...groups);paint();
+      if(!current()||run!==revision)return;state.groups.push(...groups);afterClick(paint);
     }
-    if(current()&&run===revision){state.loadingImages=false;paint();}
+    if(current()&&run===revision){state.loadingImages=false;afterClick(paint);}
   };
   const filter=event=>{
     const input=event.target;
@@ -210,6 +213,6 @@ export function mountImageStudioPicker(container,{products=[],categories=[],expe
   const cancel=event=>{if(state.confirming)event.preventDefault();};
   container.addEventListener('click',click);container.addEventListener('input',filter);container.addEventListener('compositionend',filter);container.addEventListener('cancel',cancel);
   container.addEventListener('toggle',categoryToggle,true);container.addEventListener('keydown',categoryKeydown);container.addEventListener('pointerdown',closeCategoryOnOutside);
-  const controller={state,ready:loadProducts(),dispose(){disposed=true;revision++;container.removeEventListener('click',click);container.removeEventListener('input',filter);container.removeEventListener('compositionend',filter);container.removeEventListener('cancel',cancel);container.removeEventListener('toggle',categoryToggle,true);container.removeEventListener('keydown',categoryKeydown);container.removeEventListener('pointerdown',closeCategoryOnOutside);}};
+  const controller={state,ready:loadProducts(),dispose(){disposed=true;revision++;pointerController.abort();container.removeEventListener('click',click);container.removeEventListener('input',filter);container.removeEventListener('compositionend',filter);container.removeEventListener('cancel',cancel);container.removeEventListener('toggle',categoryToggle,true);container.removeEventListener('keydown',categoryKeydown);container.removeEventListener('pointerdown',closeCategoryOnOutside);}};
   return controller;
 }

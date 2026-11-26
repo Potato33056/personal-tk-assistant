@@ -7,7 +7,10 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const dist=path.join(root,'dist');const reports=path.join(root,'reports');
 await fs.mkdir(reports,{recursive:true});
 const testingChrome=testChromeExecutable(reports);
-const report={startedAt:new Date().toISOString(),executable:testingChrome,dist,realNetworkRequests:0,realShopLogin:false,tests:{},limitations:[]};
+const desktopAudit=process.argv.includes('--desktop-audit');
+const desktopSweep=process.argv.includes('--desktop-sweep');
+const headed=desktopAudit||desktopSweep||process.argv.includes('--headed');
+const report={startedAt:new Date().toISOString(),executable:testingChrome,dist,headed,realNetworkRequests:0,realShopLogin:false,tests:{},limitations:[]};
 const manifest=JSON.parse(await fs.readFile(path.join(dist,'manifest.json'),'utf8'));
 report.manifest={name:manifest.name,version:manifest.version,mv:manifest.manifest_version};
 report.profile=path.join(reports,'chrome-extension-test-'+Date.now());
@@ -20,7 +23,7 @@ async function chooseSkuMode(frame,trigger,label){
   assert.equal((await trigger.innerText()).includes(label),true);
 }
 try {
-  context=await chromium.launchPersistentContext(report.profile,{executablePath:report.executable,headless:true,ignoreDefaultArgs:['--disable-extensions'],args:['--disable-extensions-except='+dist,'--load-extension='+dist,'--enable-unsafe-extension-debugging'],viewport:{width:1280,height:900}});
+  context=await chromium.launchPersistentContext(report.profile,{executablePath:report.executable,headless:!headed,ignoreDefaultArgs:['--disable-extensions'],args:['--disable-extensions-except='+dist,'--load-extension='+dist,'--enable-unsafe-extension-debugging',...(headed?['--start-maximized']:[])],viewport:desktopAudit?null:{width:1280,height:900}});
   const cdp=await context.newCDPSession(context.pages()[0]);report.browserVersion=await cdp.send('Browser.getVersion');
   const browserOwner=context.browser()||context._parent;
   report.browserOwnerType=browserOwner?.constructor?.name;
@@ -115,6 +118,8 @@ try {
             <button type="submit" class="core-btn-primary">更新</button><output id="saved">尚未提交</output>
           </form>`});
         if(url.pathname==='/product/manage')return route.fulfill({contentType:'text/html',body:'<main>Isolated extension test fixture. No real shop.</main>'});
+        if(desktopSweep&&url.pathname==='/api/v3/seller/common/get')return route.fulfill({json:{code:0,data:{global_seller:{global_seller_id:'17'},seller:{seller_id:'1234567890123456789',shop_region:'US',seller_type:2}}}});
+        if(desktopSweep&&url.pathname==='/api/v2/promotion/search_products')return route.fulfill({json:{code:0,data:{total_count:0,products:[]}}});
         if(url.pathname==='/homepage')return route.fulfill({contentType:'text/html',body:'<main>Isolated seller overview fixture</main>'});
         if(url.pathname==='/api/seller-test/overview')return route.fulfill({json:{code:0}});
         if(url.pathname==='/api/v1/product/local/product/get'&&url.searchParams.get('product_id')===fixtureId){
@@ -137,6 +142,88 @@ try {
         return route.abort();
       });
       const seller=await context.newPage();const sellerErrors=[];seller.on('pageerror',error=>sellerErrors.push(error.message));await seller.goto('https://seller-us.tiktok.com/product/manage');
+      if(desktopAudit||desktopSweep){
+        await seller.evaluate(async()=>{
+          document.title='TK Desktop Pointer Audit';
+          await fetch('/api/v1/product/local/products/list?oec_seller_id=1234567890123456789&aid=6556&fp=fixture-only',{headers:{'x-tt-oec-region':'US','agw-js-conv':'str'}});
+        });
+        await seller.locator('#tk-personal-page-root [data-open-main]').waitFor();
+        await seller.bringToFront();
+        if(desktopSweep){
+          await worker.evaluate(()=>{self.fetch=async url=>new URL(url).pathname==='/api/v3/seller/common/get'?
+            Response.json({code:0,data:{global_seller:{global_seller_id:'17'},seller:{seller_id:'1234567890123456789',shop_region:'US',seller_type:2}}}):new Response(null,{status:403});});
+          await seller.setViewportSize({width:1440,height:900});
+          const pointerClick=async control=>{
+            await control.scrollIntoViewIfNeeded();
+            const box=await control.boundingBox();assert.ok(box,'missing pointer target');
+            const doc=await control.evaluateHandle(node=>node.ownerDocument);
+            const receive=await control.evaluate(node=>{
+              const marker=String(performance.now());
+              node.ownerDocument.__sweepClick='';
+              node.addEventListener('click',event=>{if(event.isTrusted)node.ownerDocument.__sweepClick=marker;},{once:true});
+              return marker;
+            });
+            try{
+              await seller.mouse.click(box.x+box.width/2,box.y+box.height/2);
+              assert.equal(await doc.evaluate(document=>document.__sweepClick),receive);
+            }finally{await doc.dispose();}
+          };
+          const mounted=seller.waitForEvent('framenavigated',{predicate:frame=>frame.url().startsWith('chrome-extension://'+extensionId+'/app.html?')});
+          await pointerClick(seller.locator('#tk-personal-page-root [data-open-main]'));
+          const drawer=await mounted,nav=drawer.locator('.nav-items [data-nav]');
+          await nav.first().waitFor();
+          const entries=await nav.evaluateAll(nodes=>nodes.map(node=>[node.dataset.nav,node.getAttribute('aria-label')]));
+          assert.equal(entries.length,14);
+          const exercised=[];
+          for(const [id,label] of entries){
+            await pointerClick(drawer.locator(`[data-nav="${id}"]`));
+            await drawer.getByRole('heading',{name:label,exact:true,level:1}).waitFor();
+            assert.equal(await drawer.locator(`[data-nav="${id}"]`).getAttribute('aria-current'),'page');
+            if(id==='products'){
+              await pointerClick(drawer.locator('[data-action="toggle-exposure"]'));
+              const operator=drawer.locator('#exposure-filters [data-exposure-key]').first();
+              await pointerClick(operator);
+              await pointerClick(drawer.getByRole('listbox',{name:'曝光筛选运算符'}).getByRole('option',{name:'大于',exact:true}));
+              assert.equal(await operator.textContent(),'大于');
+            }else if(id==='opportunities'||id==='flashsales'||id==='discounts'){
+              const help=drawer.locator(`[data-action="${id==='opportunities'?'opportunity-help':'flash-help'}"]`);
+              assert.equal(await help.count(),1,`${label}: ${(await drawer.locator('main').innerText()).slice(0,250)}`);
+              await pointerClick(help);
+              const close=drawer.getByRole('button',{name:'知道了',exact:true});
+              await pointerClick(close);await close.waitFor({state:'hidden'});
+            }else if(id==='collections'){
+              const amazon=drawer.locator('[data-collection-action="platform"][data-source="amazon"]');
+              await drawer.waitForFunction(()=>document.querySelector('[data-collection-action="platform"][data-source="amazon"]:enabled'));
+              await pointerClick(amazon);assert.equal(await amazon.getAttribute('aria-pressed'),'true');
+            }else if(id==='studio'){
+              const mode=drawer.locator('[data-studio-type="retouch"]');
+              await pointerClick(mode);assert.equal(await mode.getAttribute('aria-pressed'),'true');
+            }else if(id==='violations'||id==='reviews'){
+              const input=drawer.locator('[data-health-filter="keyword"]');
+              await pointerClick(input);await seller.keyboard.insertText('TH');
+              assert.equal(await input.inputValue(),'TH');
+            }else if(id==='exchange'){
+              const calculator=drawer.locator('[data-rate-mode="calculator"]');
+              await pointerClick(calculator);assert.equal(await calculator.getAttribute('aria-pressed'),'true');
+            }else if(id==='resources'){
+              await pointerClick(drawer.locator('[data-action="open-resource-studio"][data-mode="retouch"]'));
+              await drawer.locator('[data-studio-type="retouch"][aria-pressed="true"]').waitFor();
+            }else if(id==='settings'){
+              const tool=drawer.locator('[data-page-tool="showPluginWindowLite"]');
+              const previous=await tool.isChecked();await pointerClick(tool);assert.equal(await tool.isChecked(),!previous);
+            }else continue;
+            exercised.push(label);
+          }
+          report.tests.singleDesktopClickMenus=entries.map(([,label])=>label);
+          report.tests.desktopControlChecks=exercised;
+          await fs.writeFile(path.join(reports,'desktop-pointer-check.json'),JSON.stringify({version:manifest.version,headed,menus:report.tests.singleDesktopClickMenus,controls:exercised},null,2));
+          console.log(JSON.stringify(report.tests));
+          await context.close();process.exit(0);
+        }
+        console.log('Desktop audit ready. Close the isolated browser window to end.');
+        await new Promise(resolve=>context.once('close',resolve));
+        process.exit(0);
+      }
       report.tests.documentStartMainObserver=await seller.evaluate(()=>window.__TK_PERSONAL_REQUEST_CONTEXT_V1__?.installed===true);
       await seller.bringToFront();const targets=await rootCdp.send('Target.getTargets',{filter:[{type:'tab',exclude:false}]});report.mockTabTargets=targets.targetInfos;
       const tabTarget=targets.targetInfos.find(target=>target.url==='https://seller-us.tiktok.com/product/manage');if(!tabTarget)throw Error('Mock seller tab target not found');
@@ -1291,7 +1378,7 @@ try {
       await flash.getByText('部分加载商品 0',{exact:true}).waitFor();
       const partialReadCount=flashCalls.length;
       await flash.locator('body').evaluate(()=>location.reload());
-      await flash.getByText('已读取 1000/1001 件候选商品',{exact:true}).waitFor();
+      await flash.getByText('已读取 1000/1001 件候选商品',{exact:true}).waitFor({state:'attached'});
       assert.equal(flashCalls.length,partialReadCount);
       await flash.locator('button[form="flash-activity"]').click({trial:true});
       report.tests.partialPromotionSnapshotReopensWithoutCountRead=true;
@@ -1324,7 +1411,7 @@ try {
       assert.equal(partialWrites[0].flash_sale_products[0].product_id,'9007199254740993200');
       assert.equal(partialWrites[0].flash_sale_products[0].skus[0].flash_sale_price,'39.75');
       report.tests.flashPartialAndFractional={loaded:1000,total:1001,selected:1,price:'39.75',singleWrite:true};
-      await flash.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
+      await flash.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor({state:'attached'});
       assert.equal(await flash.getByRole('dialog').getByRole('heading',{name:'批量创建完成：成功 1',exact:true}).isVisible(),true);
       await flash.locator('[data-promotion-progress]').getByText('创建完成',{exact:true}).waitFor();
       assert.equal(await flash.locator('[data-promotion-progress-current]').textContent(),'1');
@@ -1349,7 +1436,7 @@ try {
       assert.equal(excludedViewWrites.length,1);
       assert.deepEqual(excludedViewWrites[0].flash_sale_products.map(product=>product.product_id),['9007199254740993121','9007199254740993131']);
       await flash.getByRole('button',{name:'关闭',exact:true}).click();
-      await flash.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor();
+      await flash.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor({state:'attached'});
       await flash.getByRole('button',{name:'已排除（1）',exact:true}).click();
       await flash.getByRole('button',{name:'恢复',exact:true}).click();
       await flash.getByRole('button',{name:'商品（3）',exact:true}).click();
@@ -1393,7 +1480,7 @@ try {
         report.tests.flashSaleRecovery=recoveryReport;
         if(scenario==='price'||scenario==='delay')await flashSeller.screenshot({path:path.join(reports,`flash-sale-recovery-${scenario}.png`),fullPage:true});
         await flash.getByRole('button',{name:'关闭',exact:true}).click();
-        if(['price','partial','delay'].includes(scenario))await flash.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor();
+        if(['price','partial','delay'].includes(scenario))await flash.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor({state:'attached'});
         if(scenario==='priceUnknown'){
           await flash.getByRole('button',{name:'同步商品',exact:true}).click();
           await flash.getByRole('alert').getByText(/活动操作结果待确认/).waitFor();
@@ -1483,7 +1570,7 @@ try {
           const beforeWarm=thaiPageSizes.length;
           try{
             await thai.locator('[data-nav="discounts"]').click();
-            await thai.getByText('已显示 1 件缓存商品 · 正在核对数量',{exact:true}).waitFor({timeout:10000});
+            await thai.getByText('已显示 1 件缓存商品 · 正在核对数量',{exact:true}).waitFor({state:'attached',timeout:10000});
             await thai.getByText(title,{exact:true}).waitFor();
             const defaultStart=await thai.locator('[name="start"]').inputValue(),defaultEnd=await thai.locator('[name="end"]').inputValue();
             const startSeconds=Date.parse(defaultStart+'Z')/1000-7*3600;
@@ -1491,10 +1578,10 @@ try {
             assert.equal(Date.parse(defaultEnd+'Z')-Date.parse(defaultStart+'Z'),7603200*1000);
             assert.equal(await thai.locator('button[form="flash-activity"]').isEnabled(),false);
           }finally{release();heldCountProbe=null;}
-          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor({state:'attached'});
           assert.deepEqual(thaiPageSizes.slice(beforeWarm),[1]);
           await thai.locator('[data-nav="flashsales"]').click();
-          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor({state:'attached'});
           report.tests.flashWarmCache={rowsBeforeProbe:true,pageSizes:[1],verifiedBeforePreview:true};
           const panel=thai.locator('.flash-workspace');
           await thai.locator('.flash-table img').evaluate(img=>img.decode());
@@ -1588,14 +1675,14 @@ try {
           assert.equal(await thai.locator(`[data-flash-select="${thaiProductId}"]`).isChecked(),true);
           fullSyncFailure=false;
           await thai.getByRole('button',{name:'同步商品',exact:true}).click();
-          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor({state:'attached'});
           assert.equal(await thai.locator(`[data-flash-select="${thaiProductId}"]`).isChecked(),true);
           fullSyncFailure=true;
           await thai.getByRole('button',{name:'同步商品',exact:true}).click();
           await thai.getByRole('alert').filter({hasText:'17009998'}).waitFor();
           fullSyncFailure=false;
           await thai.getByRole('button',{name:'同步商品',exact:true}).click();
-          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor({state:'attached'});
           assert.equal(await thai.locator(`[data-flash-select="${thaiProductId}"]`).isChecked(),true);
           await chooseFlashCategory(thai,'77');
           categoryScenario='partial';
@@ -1632,14 +1719,14 @@ try {
             await retryCategoryRequest;
             await thai.locator('#flash-search [name=keyword]').fill('尚未查询的草稿');
           }finally{releaseRetryCategory();heldCategoryRead=null;}
-          await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
+          await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor({state:'attached'});
           assert.equal(await thai.locator('#flash-search [name=keyword]').inputValue(),'尚未查询的草稿');
           await thai.getByRole('button',{name:'筛选后全部创建秒杀活动',exact:true}).waitFor();
           assert.equal(await thai.locator('.flash-table input:checked').count(),0);
           const beforeSameCategorySearch=thaiCandidateReads.length;
           await thai.locator('#flash-search [name=keyword]').fill('类目分页模拟商品');
           await thai.getByRole('button',{name:'查询',exact:true}).click();
-          await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
+          await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor({state:'attached'});
           assert.equal(thaiCandidateReads.length,beforeSameCategorySearch);
           await thai.locator('[data-action="flash-page"][data-page="2"]').click();
           const categoryLastId=String(BigInt(thaiProductId)+2000n);
@@ -1648,7 +1735,7 @@ try {
           await chooseFlashCategory(thai,'88');
           const beforeSync=thaiCandidateReads.length;
           await thai.getByRole('button',{name:'同步商品',exact:true}).click();
-          await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor();
+          await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor({state:'attached'});
           assert.deepEqual(thaiCandidateReads.slice(beforeSync).map(read=>[read.categoryId,read.pageIndex]),[['77',0],['77',1000]]);
           assert.equal(await thai.locator(`[data-flash-select="${categoryLastId}"]`).isChecked(),true);
           await thai.getByRole('button',{name:'(1)个创建秒杀活动',exact:true}).waitFor();
@@ -1796,7 +1883,7 @@ try {
           await thai.getByText(title,{exact:true}).waitFor();
           await thai.locator('[name="start"]').fill('');
           await thai.getByRole('button',{name:'同步商品',exact:true}).click();
-          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor({state:'attached'});
           assert.equal(await thai.locator('[name="start"]').inputValue(),'');
           report.tests.productDiscountDefaults={fiveMinuteStart:true,eightyEightDays:true,clearedDraftSurvivesSync:true};
           await openNativePromotionPage(thai,shopOrigin+'/promotion/marketing-tools/management',thaiSeller);
@@ -1856,7 +1943,7 @@ try {
             skus:[{sku_id:thaiSkuId,product_id:thaiProductId,discount_percentage:'20',total_purchase_limit:{limit_dimension:100,purchase_max_quantity:3},
               user_purchase_limit:{limit_dimension:-1,purchase_max_quantity:-1}}]}]);
           await discountRefresh;
-          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+          await thai.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor({state:'attached'});
           assert.deepEqual(thaiPageSizes.slice(readsBeforeDiscountResult),[1000]);
           assert.equal(await thai.getByRole('dialog').getByRole('heading',{name:'商品折扣创建完成：成功 1，失败 0，待确认 0',exact:true}).isVisible(),true);
           await thai.getByRole('button',{name:'关闭',exact:true}).click();

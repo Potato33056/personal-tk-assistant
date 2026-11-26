@@ -52,10 +52,17 @@ try{
   await page.evaluate(()=>self.deferReads=true);
   await page.getByRole('button',{name:'下一步：选择图片',exact:true}).click();
   await page.waitForFunction(()=>self.reads.length===3);
-  await page.evaluate(()=>{self.deferReads=false;for(const resolve of self.readResolvers)resolve();});
+  await page.evaluate(()=>{for(const resolve of self.readResolvers.splice(0))resolve();});
+  const firstImage=page.getByRole('button',{name:'选择图片 真实商品 100 main 100',exact:true});
+  await firstImage.hover();await page.mouse.down();
+  await firstImage.evaluate(button=>{self.pressedImage=button;self.deferReads=false;self.readResolvers.shift()();});
+  await page.waitForFunction(()=>self.activeReads===0);
+  const retainedImage=await firstImage.evaluate(button=>button===self.pressedImage);
+  await page.mouse.up();
+  assert.ok(retainedImage,'arrival of the next image group removed the pressed image');
   await page.getByText('真实商品 103',{exact:false}).waitFor();
+  assert.equal(await firstImage.getAttribute('aria-pressed'),'true');
   assert.equal(await page.evaluate(()=>self.reads.length),4);assert.equal(await page.evaluate(()=>self.maxActiveReads),3);
-  await page.getByRole('button',{name:'选择图片 真实商品 100 main 100',exact:true}).click();
   await page.getByRole('button',{name:'选择图片 真实商品 100 sale 100',exact:true}).click();
   // Existing URL is unrelated to the fixture images, so the three-slot task has two remaining places.
   assert.equal(await page.getByRole('button',{name:'选择图片 真实商品 100 detail 100',exact:true}).isDisabled(),true);

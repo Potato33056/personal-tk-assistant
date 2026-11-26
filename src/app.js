@@ -1,4 +1,5 @@
 import * as platform from './platform.js';
+import {afterPointerClick} from './pointer-update.js';
 import {navIcon} from './nav-icons.js';
 import {normalizeBaseUrl,presets} from './providers.js';
 import {filterProducts,sortProducts,formatMetric,metricNumber,selectMetric,countDuplicateProducts,selectTitleOptimizeDefaultCandidates} from './model.js';
@@ -129,7 +130,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.50';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.51';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -276,7 +277,7 @@ function opportunityWorkspace(){
   }
   const actionDisabled=disabled||!o.context?'disabled':'';
   return `${status}
-    ${o.error?`<div class="retry-notice" role="alert">${notice(o.error,'error')}${canRead?btn('重试','retry-opportunities'):''}</div>`:''}
+    <div data-opportunity-error>${o.error?`<div class="retry-notice" role="alert">${notice(o.error,'error')}${canRead?btn('重试','retry-opportunities'):''}</div>`:''}</div>
     <section class="opportunity-panel" data-opportunity-actions aria-label="商品机会数据">
     <div class="opportunity-topline">
       ${o.types.length?`<div class="opportunity-types" role="group" aria-label="商机类型">${o.types.map((type,index)=>{
@@ -315,6 +316,31 @@ function opportunityWorkspace(){
         ${btn('下一页','next-opportunities',disabled||!o.hasMore?'disabled':'')}
       </div>
     </footer></section>`;
+}
+
+function updateWorkspaceContent(current,next,selector){
+  const target=current.querySelector(selector),source=next.querySelector(selector);
+  if(target&&source&&target.innerHTML!==source.innerHTML)target.innerHTML=source.innerHTML;
+}
+function refreshOpportunityList(){
+  const main=root.querySelector('.main'),panel=main?.querySelector('.opportunity-panel');
+  if(!panel){render();return;}
+  const template=document.createElement('template');template.innerHTML=opportunityWorkspace();
+  const next=template.content;
+  for(const selector of ['[data-opportunity-error]','.opportunity-topline>.opportunity-types',
+    '.opportunity-topline fieldset','.opportunity-submit-options','[data-opportunity-action-progress]',
+    '.opportunity-table-wrap','.opportunity-page-bar'])updateWorkspaceContent(main,next,selector);
+  const top=panel.querySelector('.opportunity-topline');
+  if(!top.querySelector('.opportunity-types')){
+    const types=next.querySelector('.opportunity-types');if(types)top.prepend(types);
+  }
+  const table=panel.querySelector('.opportunity-table-wrap');
+  table.setAttribute('aria-busy',next.querySelector('.opportunity-table-wrap').getAttribute('aria-busy'));
+  const fields=['#opportunity-search [type="submit"]','[data-action="clear-opportunities"]','.opportunity-topline fieldset','.opportunity-submit-options'];
+  for(const selector of fields)panel.querySelector(selector).disabled=next.querySelector(selector).disabled;
+  const exportButton=root.querySelector('[data-action="export-opportunities"]');
+  if(exportButton)exportButton.disabled=!ctx.canReadOpportunities||opportunities.loading;
+  notifyPanel();
 }
 
 function opportunityHead(label,sort){
@@ -504,7 +530,7 @@ async function loadOpportunities({page=1,pageSize=opportunities.pageSize,
   }finally{
     if(o===opportunities){
       o.loading=false;
-      if(state.view==='opportunities')render();
+      if(state.view==='opportunities')refreshOpportunityList();
     }
   }
 }
@@ -563,8 +589,14 @@ async function openOpportunityMatch(leadId){
     if(error.scopeChanged){invalidateContext(ctx.epoch);return;}
     view.error=error.message;
   }finally{
-    if(view===opportunityMatch&&o===opportunities&&modal.open){view.loading=false;renderOpportunityMatch(view);}
+    if(view===opportunityMatch&&o===opportunities){view.loading=false;finishOpportunityMatch(view);}
   }
+}
+
+function finishOpportunityMatch(view){
+  updateMatchAfterClick(()=>{
+    if(view===opportunityMatch&&modal.open&&modal.querySelector('[data-opportunity-match-view]'))renderOpportunityMatch(view);
+  });
 }
 
 async function openOpportunityCategories(){
@@ -805,7 +837,7 @@ function stepFlashNumber(input,direction){
   input.value=stepPromotionNumber(normalizePromotionNumber(input.value,options),options,direction);
   captureFlashConfigInput(input);input.focus({preventScroll:true});
 }
-function flashSaleWorkspace(){
+function flashSaleWorkspace(scrollTop=scrollPositions.get(state.view)?.tableTop??0){
   const f=flashSale;
   const discount=f.kind==='discounts',label=discount?'商品折扣':'秒杀';
   if(!ctx.canReadProducts)return notice(`请在已登录的商家后台打开${discount?'商品折扣':'秒杀管理'}。`);
@@ -813,7 +845,6 @@ function flashSaleWorkspace(){
   const rows=flashSaleRows(),pageCount=f.showExcluded?1:Math.max(1,Math.ceil(rows.length/FLASH_PAGE_SIZE));
   const page=Math.min(f.page,pageCount);
   const current=f.showExcluded?rows:rows.slice((page-1)*FLASH_PAGE_SIZE,page*FLASH_PAGE_SIZE);
-  const scrollTop=scrollPositions.get(state.view)?.tableTop??0;
   flashTableWindow=current.length?{state:f,rows:current,start:flashWindowStart(current,scrollTop)}:null;
   const complete=f.total!==null&&f.items.length===f.total&&!f.error;
   const creatable=busy||f.loading||f.cached||f.refreshBeforeCreate||f.categoryError||(!f.query.categoryId&&!f.snapshotReady)||f.query.categoryId&&!complete?[]:flashCreationRows(f);
@@ -861,11 +892,11 @@ function flashSaleWorkspace(){
     ${!f.loading&&f.total!==null&&f.items.length<f.total?`<span class="pill warning">当前为部分商品：已加载 ${f.items.length}/${f.total} 个商品</span>`:''}
     ${f.showExcluded&&f.excluded.size?btn('全部恢复','flash-restore-all',busy?'disabled':''):''}
     ${f.selected.size?`<span>已选 ${f.selected.size} 个商品</span>`:''}`;
-  return `<div class="flash-workspace ${discount?'flash-workspace--discount':'flash-workspace--flash'}" style="--flash-row-height:${flashRowHeight(f)}px">${f.error?`<div role="alert">${notice(f.error,'error')}</div>`:''}
+  return `<div class="flash-workspace ${discount?'flash-workspace--discount':'flash-workspace--flash'}" style="--flash-row-height:${flashRowHeight(f)}px"><div data-flash-notices>${f.error?`<div role="alert">${notice(f.error,'error')}</div>`:''}
     ${f.snapshotError?`<div role="alert">${notice(f.snapshotError,'error')}</div>`:''}
     ${f.categoryError?`<div role="alert">${notice(`类目筛选未完成：${f.categoryError}。当前保留上次查询结果，请重新查询或重置筛选。`,'error')}${btn('重试类目查询','retry-flash-category',f.loading?'disabled':'')}</div>`:''}
     ${f.pending?`<div class="surface" role="alert"><p>「${esc(f.pending.name)}」活动操作结果待确认。</p><div class="actions">
-      <a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">查看商家活动记录</a>${btn('我已核对活动记录','ack-flash')}</div></div>`:''}
+      <a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">查看商家活动记录</a>${btn('我已核对活动记录','ack-flash')}</div></div>`:''}</div>
     <div data-promotion-progress-host>${flashTask?.scope===f?renderPromotionProgress(flashProgressState(flashTask)):''}</div>
     <div class="flash-panes">
     <form id="flash-activity" class="surface flash-config" aria-labelledby="flash-config-title">
@@ -900,6 +931,45 @@ function flashSaleWorkspace(){
     </tbody></table></div>${f.showExcluded?'':`<div class="pagination">${flashPageButton('上一页',page-1,page<=1||listBusy,'collapse')}
       <span>${page} / ${pageCount}</span>${flashPageButton('下一页',page+1,page>=pageCount||listBusy,'expand')}</div>`}</section></div></div>`;
 }
+
+function refreshFlashList(){
+  const current=root.querySelector('.flash-workspace'),table=current?.querySelector('.flash-table-wrap');
+  if(!table){render();return;}
+  const template=document.createElement('template');template.innerHTML=flashSaleWorkspace(table.scrollTop);
+  const next=template.content;
+  for(const selector of ['[data-flash-notices]','#flash-search [role="status"]','.flash-list-status','.flash-table-wrap','.flash-results>.pagination']){
+    updateWorkspaceContent(current,next,selector);
+  }
+  const currentStatus=current.querySelector('.flash-list-status'),nextStatus=next.querySelector('.flash-list-status');
+  if(currentStatus&&!nextStatus)currentStatus.remove();
+  if(!currentStatus&&nextStatus)table.before(nextStatus);
+  const master=table.querySelector('[data-flash-all]');
+  if(master)master.indeterminate=!master.checked&&!!flashTableWindow?.rows.some(product=>flashSale.selected.has(product.id));
+  const selectors=['.flash-list-toolbar button','#flash-search [type="submit"]','.flash-config-footer button','.flash-config-group-save [data-action="save-flash-group"]'];
+  for(const selector of selectors){
+    const buttons=current.querySelectorAll(selector),updated=next.querySelectorAll(selector);
+    for(const [index,button] of buttons.entries()){
+      const fresh=updated[index];if(!fresh)continue;
+      button.disabled=fresh.disabled;
+      if(button.innerHTML!==fresh.innerHTML)button.innerHTML=fresh.innerHTML;
+      for(const attribute of ['aria-label','aria-pressed','title']){
+        if(fresh.hasAttribute(attribute))button.setAttribute(attribute,fresh.getAttribute(attribute));
+      }
+    }
+  }
+  for(const name of ['start','end']){
+    const input=current.querySelector(`#flash-activity [name="${name}"]`);
+    if(input!==document.activeElement)input.value=next.querySelector(`#flash-activity [name="${name}"]`).value;
+  }
+  for(const name of ['productIds','keyword']){
+    const selector=`#flash-search [name="${name}"]`,input=current.querySelector(selector),value=next.querySelector(selector).value;
+    if(input.value!==value)input.value=value;
+  }
+  const f=flashSale,busy=!!flashTask?.running;
+  promotionFilterControllers[0]?.update({value:f.draft.categoryId??f.query.categoryId,disabled:busy||f.categoryLoading});
+  promotionFilterControllers[1]?.update({value:f.promotionTypes,disabled:busy||f.loading});
+  notifyPanel();
+}
 function flashDataset(f){
   return {items:[...f.items],ids:new Set(f.ids),total:f.total,nextPage:f.nextPage,context:f.context,
     pending:f.pending,local:f.local,cached:f.cached,error:f.error,startedAt:f.startedAt,refreshBeforeCreate:f.refreshBeforeCreate,
@@ -917,7 +987,7 @@ function watchFlashExclusions(context){
     for(const [id,value] of changes){if(value?.id===id)f.excluded.set(id,value);else f.excluded.delete(id);}
     pruneFlashSelection(f);
     if(flashPlan){flashPlan=null;if(modal.querySelector('#flash-title-prefix'))modal.close();}
-    if(promotionView())render();
+    if(promotionView())refreshFlashList();
   });
 }
 async function readCurrentFlashExclusions(f,context=f.context){
@@ -963,8 +1033,8 @@ async function loadFlashCategory(query,{preservePage=false,preserveDraft=false}=
   if(!previousCategory&&f.fullShop!==flashFullRead)f.fullShop=flashDataset(f);
   f.loading=true;f.categoryLoading=true;f.categoryProgress=null;f.categoryError='';
   flashPlan=null;
-  const redraw=()=>{if(isCurrent()&&state.view===f.kind)render();};
-  redraw();
+  const redraw=()=>{if(isCurrent()&&state.view===f.kind)refreshFlashList();};
+  if(state.view===f.kind)render();
   try{
     const staged={items:[],ids:new Set(),total:null,nextPage:1,context:f.context,error:'',cached:false,refreshBeforeCreate:false};
     do{
@@ -1033,9 +1103,9 @@ async function loadFlashSale({reload=false,query=flashSale.query,handoff,preserv
     if(f!==flashSale&&flashSale.fullShop===f&&!flashSale.query.categoryId){
       Object.assign(flashSale,flashDataset(f));flashSale.loading=f.loading||flashSale.categoryLoading;
     }
-    if(isCurrent()&&state.view===f.kind)render();
+    if(isCurrent()&&state.view===f.kind)refreshFlashList();
   };
-  redraw();
+  if(!background&&state.view===f.kind)render();else redraw();
   try{
     do{
       const data=await platform.readFlashSaleProducts(f.nextPage,f.context,ctx.epoch,f.query.categoryId,{preferSnapshot});
@@ -3339,6 +3409,7 @@ async function handleClick(event){
   }catch(error){toast(error.message);}
 }
 root.addEventListener('click',handleClick);modal.addEventListener('click',handleClick);
+const updateMatchAfterClick=afterPointerClick(modal,{accept:target=>!!target.closest('[data-opportunity-match-view] [data-action="close-modal"]')});
 document.addEventListener('pointerdown',event=>{
   const open=productFilterPopup;
   if(open&&!open.trigger.contains(event.target)&&!open.popup.contains(event.target))closeProductFilterPopup();

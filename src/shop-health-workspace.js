@@ -14,7 +14,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   const state=previous?.epoch===epoch&&canRead?previous.state:{data:null,error:'',loading:false,filters:{},selected:new Set(),selectedShop:''};
   if(!state.filters[mode])state.filters[mode]=defaults(mode);
   const controller=new AbortController(),signal=controller.signal;
-  workspace={state,epoch,controller,render:()=>{if(current())render();}};
+  workspace={state,epoch,controller,render:options=>{if(current())render(options);}};
   const reviews=mode==='negativeReviews';
   const current=()=>!signal.aborted&&host.isConnected;
   const scopeCurrent=()=>workspace?.state===state&&workspace.epoch===epoch;
@@ -39,7 +39,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     host.querySelector('[data-health-action="export"]').disabled=exportDisabled(all);
   }
   let rendering=false,pendingFocus=null;
-  function render(){
+  function render({preserveFilters=false}={}){
     if(rendering)return;
     const focused=host.ownerDocument?.activeElement;
     const focusAttribute=focused&&host.contains(focused)&&['data-health-filter','data-health-action','data-health-select-all','data-health-select','data-health-shop'].find(attribute=>focused.hasAttribute(attribute));
@@ -52,10 +52,10 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     const stats=reviews?[['已绑定店铺',null],['差评率',null],['近30天差评',loaded?.negative_review_count],['有差评店铺',loaded?.negative_review_count==null?null:loaded.negative_review_count>0?1:0],['商品问题',loaded?.negative_review_stats?.product_count]]:
       [['已绑定店铺',null],['有违规店铺',loaded?.violation_count==null?null:loaded.violation_count>0?1:0],['关店',null],['违规记录',loaded?.violation_count],['待处理/可申诉',null]];
     rendering=true;
-    try{host.innerHTML=`<div class="workspace-stack secondary-workspace health-workspace"><p class="notice">当前店铺只读：从已登录商家会话读取。原作者跨店绑定、忽略和健康统计设置暂未接入。</p>
+    try{
+      const markup=`<div class="workspace-stack secondary-workspace health-workspace"><p class="notice">当前店铺只读：从已登录商家会话读取。原作者跨店绑定、忽略和健康统计设置暂未接入。</p>
       ${!canRead?'<p role="status">请在已登录的商家后台打开此页。</p>':''}
-      ${state.error?`<p class="notice error" role="alert">${esc(state.error)}</p>`:''}
-      ${(state.data?.warnings||[]).map(warning=>`<p class="notice error" role="alert">${esc(warning)}</p>`).join('')}
+      <div data-health-notices>${state.error?`<p class="notice error" role="alert">${esc(state.error)}</p>`:''}${(state.data?.warnings||[]).map(warning=>`<p class="notice error" role="alert">${esc(warning)}</p>`).join('')}</div>
       <div class="health-command-head"><div class="toolbar"><button type="button" data-health-action="export" ${exportDisabled(all)?'disabled':''}>${state.selected.size?'导出 ('+state.selected.size+')':'导出'}</button>
       <button type="button" class="primary" data-health-action="read" ${!canRead||state.loading?'disabled':''}>同步当前店铺</button><button type="button" data-health-action="read" ${!canRead||state.loading?'disabled':''}>刷新</button></div>
       <p class="health-read-status" role="status">${state.loading?'正在加载店铺健康数据…':state.data?'当前店铺 ID '+esc(loaded.shop_id)+' · 最近读取 '+esc(dateLabel(state.data.finishedAt)):'尚未读取店铺健康数据'}</p></div>
@@ -69,7 +69,19 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       ${reviews?select('replyStatus','回复状态',[['all','回复:全部'],['unreplied','有未回复'],['replied','已全回复']])+select('sortBy','排序字段',[['basic_negative_review_rate','差评率'],['negative_review_rate','商责差评率'],['negative_review_count','差评数排序']]):''}
       <label class="field">${reviews?'差评数>=':'健康分>'}<input type="number" step="any" min="0" placeholder="不限" data-health-filter="${reviews?'minNegativeReviewCount':'minHealthScore'}" value="${esc(filter[reviews?'minNegativeReviewCount':'minHealthScore']??'')}"></label>
       <label class="field">搜索店铺名 / 地区<input type="search" data-health-filter="keyword" value="${esc(keywordDraft)}" placeholder="搜索店铺名 / 地区"></label></div></section>
-      <div class="split health-master-detail">${drawnResults}</div></div>`;}finally{rendering=false;}
+      <div class="split health-master-detail">${drawnResults}</div></div>`;
+      if(preserveFilters&&host.querySelector?.('.health-filters')){
+        const next=host.ownerDocument.createElement('template');next.innerHTML=markup;
+        for(const selector of ['[data-health-notices]','.health-read-status','.health-stat-grid','.health-distribution-items',
+          '.health-master-detail','[data-health-action="export"]','[data-health-filter="country"]']){
+          const control=host.querySelector(selector),fresh=next.content.querySelector(selector);
+          if(control.innerHTML!==fresh.innerHTML)control.innerHTML=fresh.innerHTML;
+        }
+        const buttons=host.querySelectorAll('[data-health-action="read"],[data-health-action="export"],[data-health-filter="shopStatus"]');
+        const updated=next.content.querySelectorAll('[data-health-action="read"],[data-health-action="export"],[data-health-filter="shopStatus"]');
+        for(const [index,control] of buttons.entries())control.disabled=updated[index].disabled;
+      }else host.innerHTML=markup;
+    }finally{rendering=false;}
     if(focus){
       const control=[...host.querySelectorAll(`[${focus.attribute}]`)].filter(node=>node.getAttribute(focus.attribute)===focus.value)[focus.index];
       if(control?.disabled)pendingFocus=focus;
@@ -103,10 +115,10 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   }
   async function load(){
     if(!canRead||state.loading)return;
-    state.loading=true;state.error='';onBusy(true);render();
+    state.loading=true;state.error='';onBusy(true);render({preserveFilters:true});
     try{const data=await read({expected:state.data?.context});if(!scopeCurrent())return;state.data=data;state.selected.clear();state.selectedShop=shopHealthKey(data.shop);}
     catch(error){if(scopeCurrent()){state.data=null;state.selected.clear();state.error=error.message;}}
-    finally{state.loading=false;onBusy(false);if(scopeCurrent())workspace.render();}
+    finally{state.loading=false;onBusy(false);if(scopeCurrent())workspace.render({preserveFilters:true});}
   }
   host.addEventListener('click',async event=>{
     const target=event.target.closest('button');if(!target)return;
