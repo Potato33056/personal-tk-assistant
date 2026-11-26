@@ -155,8 +155,8 @@ export function renderImageStudioForm(page,draft,{disabled=false,models=[],model
     return (field.type==='radio'?radio(`creative:${field.key}`,field.label,field.options,value):select(`creative:${field.key}`,field.label,field.options,value))+(field.hint?`<small class="muted">${esc(field.hint)}</small>`:'');
   }).join('');
   const overlayFields=workflow.fields.filter(field=>field.type==='textarea').map(field=>`<label class="field">${esc(field.label)}<textarea name="creative:${esc(field.key)}" maxlength="${field.maxLength}" placeholder="${esc(field.placeholder)}" ${off}>${esc(draft.creativeOptions[field.key]??'')}</textarea><small class="muted">${esc(field.hint??'')}</small></label>`).join('');
-  return `<form data-image-studio-form class="studio-fields surface" novalidate>
-    <h2>${esc(workflow.title)}</h2><p class="muted">${esc(workflow.description)}</p>
+  return `<form data-image-studio-form class="studio-fields surface studio-compose" novalidate>
+    <header class="studio-compose-head"><h2>${esc(workflow.title)}</h2></header><div class="studio-compose-body"><p class="muted studio-workflow-description">${esc(workflow.description)}</p>
     <div class="group-head"><h3>${esc(workflow.uploadTitle)}</h3><small>${imageCount} / ${bounds.max}${draft.mode==='batch-set'?' 款':' 张'}</small></div>
     <div class="studio-references">${draft.images.map((image,index)=>`<div class="image-studio-material"><button type="button" data-studio-preview="${index}" aria-label="预览 ${esc(image.label)}"><img class="studio-reference" src="${esc(image.url)}" alt="${esc(image.label)}"></button><button type="button" data-studio-remove="${index}" aria-label="移除 ${esc(image.label)}" ${off}>移除</button>
       ${draft.mode==='batch-set'?`<label class="field">商品 ${index+1} 名称<input name="productName:${index}" aria-label="商品 ${index+1} 名称" placeholder="商品 ${index+1} 名称" maxlength="80" value="${esc(image.productName||'')}" ${off}></label>`:''}</div>`).join('')}</div>
@@ -172,8 +172,8 @@ export function renderImageStudioForm(page,draft,{disabled=false,models=[],model
     ${radio('count',workflow.countTitle,workflow.counts.map(value=>({value,label:`${value} 张`})),draft.count)}
     ${overlayFields}<label class="field">${esc(workflow.descriptionTitle)}<textarea name="description" placeholder="${esc(workflow.descriptionPlaceholder)}" ${off}>${esc(draft.description)}</textarea><small class="muted"><span data-studio-description-count>${[...draft.description].length}</span> / 2000 字</small></label>
     ${pendingMessage?`<p class="notice" data-studio-planning-pending>${esc(pendingMessage)}</p>`:''}
-    <div class="actions"><button type="submit" class="primary" ${disabled||!canSubmit||(typeof hasPendingUploads==='function'?hasPendingUploads():hasPendingUploads)?'disabled':''}>生成${esc(workflow.outputTitle)}</button></div>
-    <p class="muted" data-studio-draft-status role="status">${esc(imageStudioDraftError(page,draft,model))}</p><p class="warning" data-studio-form-error role="alert"></p></form>`;
+    <p class="muted" data-studio-draft-status role="status">${esc(imageStudioDraftError(page,draft,model))}</p><p class="warning" data-studio-form-error role="alert"></p></div>
+    <footer class="studio-compose-foot"><small>提交后由本人配置的图片服务生成，使用该服务额度。</small><button type="submit" class="primary" ${disabled||!canSubmit||(typeof hasPendingUploads==='function'?hasPendingUploads():hasPendingUploads)?'disabled':''}>生成${esc(workflow.outputTitle)}</button></footer></form>`;
 }
 
 const mounted=new WeakMap();

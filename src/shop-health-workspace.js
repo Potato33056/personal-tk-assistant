@@ -27,28 +27,28 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     const loaded=state.data?.shop;
     const stats=reviews?[['已绑定店铺',null],['差评率',null],['近30天差评',loaded?.negative_review_count],['有差评店铺',loaded?.negative_review_count==null?null:loaded.negative_review_count>0?1:0],['商品问题',loaded?.negative_review_stats?.product_count]]:
       [['已绑定店铺',null],['有违规店铺',loaded?.violation_count==null?null:loaded.violation_count>0?1:0],['关店',null],['违规记录',loaded?.violation_count],['待处理/可申诉',null]];
-    host.innerHTML=`<div class="workspace-stack"><p class="notice">当前店铺只读：从已登录商家会话读取。原作者跨店绑定、忽略和健康统计设置暂未接入。</p>
+    host.innerHTML=`<div class="workspace-stack secondary-workspace health-workspace"><p class="notice">当前店铺只读：从已登录商家会话读取。原作者跨店绑定、忽略和健康统计设置暂未接入。</p>
       ${!canRead?'<p role="status">请在已登录的商家后台打开此页。</p>':''}
       ${state.error?`<p class="notice error" role="alert">${esc(state.error)}</p>`:''}
       ${(state.data?.warnings||[]).map(warning=>`<p class="notice error" role="alert">${esc(warning)}</p>`).join('')}
-      <div class="toolbar"><button type="button" data-health-action="export" ${!all.length&&!state.selected.size||state.loading?'disabled':''}>${state.selected.size?'导出 ('+state.selected.size+')':'导出'}</button>
-      <button type="button" data-health-action="read" ${!canRead||state.loading?'disabled':''}>同步当前店铺</button><button type="button" data-health-action="read" ${!canRead||state.loading?'disabled':''}>刷新</button></div>
-      <p role="status">${state.loading?'正在加载店铺健康数据…':state.data?'当前店铺 ID '+esc(loaded.shop_id)+' · 最近读取 '+esc(dateLabel(state.data.finishedAt)):'尚未读取店铺健康数据'}</p>
-      <div class="fields">${stats.map(([label,value])=>`<section class="surface"><span>${esc(label)}</span><p>${esc(display(value))}</p></section>`).join('')}</div>
-      <p class="muted">已绑定店铺、关店及待处理汇总属于原作者服务；普通差评率的原服务计算口径未提供，显示 —。近30天差评按本次已读取的1–2星记录计数。</p>
-      <section class="surface"><h2>${reviews?'差评问题分布':'健康分分布'}</h2>${distribution(loaded)}</section>
-      <section class="surface"><h2>筛选</h2><div class="fields">
+      <div class="health-command-head"><div class="toolbar"><button type="button" data-health-action="export" ${!all.length&&!state.selected.size||state.loading?'disabled':''}>${state.selected.size?'导出 ('+state.selected.size+')':'导出'}</button>
+      <button type="button" class="primary" data-health-action="read" ${!canRead||state.loading?'disabled':''}>同步当前店铺</button><button type="button" data-health-action="read" ${!canRead||state.loading?'disabled':''}>刷新</button></div>
+      <p class="health-read-status" role="status">${state.loading?'正在加载店铺健康数据…':state.data?'当前店铺 ID '+esc(loaded.shop_id)+' · 最近读取 '+esc(dateLabel(state.data.finishedAt)):'尚未读取店铺健康数据'}</p></div>
+      <div class="fields health-stat-grid">${stats.map(([label,value])=>`<section class="surface health-stat"><span>${esc(label)}</span><p>${esc(display(value))}</p></section>`).join('')}</div>
+      <p class="muted health-metric-note">已绑定店铺、关店及待处理汇总属于原作者服务；普通差评率的原服务计算口径未提供，显示 —。近30天差评按本次已读取的1–2星记录计数。</p>
+      <section class="surface health-distribution"><h2>${reviews?'差评问题分布':'健康分分布'}</h2><div class="health-distribution-items">${distribution(loaded)}</div></section>
+      <section class="surface health-filters"><h2>筛选</h2><div class="fields">
       ${select('country','全部国家',[['','全部国家'],...(loaded?[[loaded.seller_shop_region,loaded.country_name||loaded.seller_shop_region]]:[])])}
       ${select('ignoreStatus','忽略状态',[['active','未忽略'],['ignored','已忽略'],['all','忽略:全部']],{pending:true})}
       ${select('shopStatus','店铺状态',[['all','全部状态'],['normal','正常'],['banned','关店']],{pending:loaded?.shop_status==null})}
       ${reviews?select('replyStatus','回复状态',[['all','回复:全部'],['unreplied','有未回复'],['replied','已全回复']])+select('sortBy','排序字段',[['basic_negative_review_rate','差评率'],['negative_review_rate','商责差评率'],['negative_review_count','差评数排序']]):''}
       <label class="field">${reviews?'差评数>=':'健康分>'}<input type="number" step="any" min="0" placeholder="不限" data-health-filter="${reviews?'minNegativeReviewCount':'minHealthScore'}" value="${esc(filter[reviews?'minNegativeReviewCount':'minHealthScore']??'')}"></label>
       <label class="field">搜索店铺名 / 地区<input type="search" data-health-filter="keyword" value="${esc(filter.keyword)}" placeholder="搜索店铺名 / 地区"></label></div></section>
-      <div class="split"><section class="surface"><div class="toolbar"><label class="check"><input type="checkbox" data-health-select-all ${all.length&&all.every(shop=>state.selected.has(shopHealthKey(shop)))?'checked':''} ${!all.length?'disabled':''}>全选</label>
+      <div class="split health-master-detail"><section class="surface health-shops"><div class="toolbar health-shop-head"><label class="check"><input type="checkbox" data-health-select-all ${all.length&&all.every(shop=>state.selected.has(shopHealthKey(shop)))?'checked':''} ${!all.length?'disabled':''}>全选</label>
       <button type="button" data-health-action="sort">${esc((reviews?{basic_negative_review_rate:'差评率',negative_review_rate:'商责差评率',negative_review_count:'差评数'}[filter.sortBy]:'健康分')+' '+(filter.direction==='desc'?'高→低':'低→高'))}</button></div>
-      ${all.length?all.map(shop=>`<div class="toolbar"><input type="checkbox" data-health-select="${esc(shopHealthKey(shop))}" aria-label="选择当前店铺" ${state.selected.has(shopHealthKey(shop))?'checked':''}><button type="button" data-health-shop="${esc(shopHealthKey(shop))}">${esc(shopHealthName(shop))} · 当前 · ${esc(shop.region_code)}</button></div>`).join(''):`<p>${state.data?'没有符合条件的店铺':'尚未读取店铺列表'}</p>`}
-      <div class="toolbar">${disabled('忽略')}${disabled('移除忽略')}${disabled('开启店铺健康统计')}</div></section>
-      <section class="surface">${shop?details(shop):'<p>选择一个店铺查看健康明细</p>'}</section></div></div>`;
+      ${all.length?all.map(shop=>`<div class="toolbar health-shop-row"><input type="checkbox" data-health-select="${esc(shopHealthKey(shop))}" aria-label="选择当前店铺" ${state.selected.has(shopHealthKey(shop))?'checked':''}><button type="button" data-health-shop="${esc(shopHealthKey(shop))}">${esc(shopHealthName(shop))} · 当前 · ${esc(shop.region_code)}</button></div>`).join(''):`<p class="secondary-empty">${state.data?'没有符合条件的店铺':'尚未读取店铺列表'}</p>`}
+      <div class="toolbar health-shop-actions">${disabled('忽略')}${disabled('移除忽略')}${disabled('开启店铺健康统计')}</div></section>
+      <section class="surface health-details">${shop?details(shop):'<p class="secondary-empty">选择一个店铺查看健康明细</p>'}</section></div></div>`;
   }
   function distribution(shop){
     if(!shop)return '<p>尚未读取统计</p>';
@@ -57,7 +57,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   }
   function image(value,label){const url=safeImage(value);return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(url)}" alt="${esc(label)}" loading="lazy" referrerpolicy="no-referrer" width="72" height="72"></a>`:'';}
   function details(shop){
-    const head=`<h2>${esc(shopHealthName(shop))}</h2><p>店铺 ID：${esc(shop.shop_id)} · ${esc(shop.region_code)}</p><p>健康分：${esc(display(shop.health_score))}</p>`;
+    const head=`<div class="health-detail-head"><h2>${esc(shopHealthName(shop))}</h2><p>店铺 ID：${esc(shop.shop_id)} · ${esc(shop.region_code)}</p><p>健康分：${esc(display(shop.health_score))}</p></div>`;
     if(reviews){
       const list=shop.recent_negative_reviews;
       return head+`<p>差评率：— · 商责差评率：${esc(formatHealthRate(shop.negative_review_rate))}</p><p>近30天差评：${esc(display(shop.negative_review_count))} · 中评：${esc(display(shop.neutral_review_count))} · 好评：${esc(display(shop.positive_review_count))}</p>`+

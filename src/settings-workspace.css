@@ -1,0 +1,184 @@
+/* Plugin settings: preserve the existing forms and immediate page-tool switches. */
+.settings-workspace,
+.settings-cache-workspace {
+  --surface: #fff;
+  --soft: #edf2f8;
+  --ink: #172e52;
+  --muted: #596b83;
+  --line: #dce5f0;
+  --accent: #285ed1;
+  --accent-wash: #edf3ff;
+  color-scheme: light;
+  color: var(--ink);
+  max-width: 1130px;
+  min-width: 0;
+}
+.settings-workspace .settings-card,
+.settings-cache-workspace .settings-card {
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  margin-bottom: 18px;
+}
+.settings-workspace .settings-card-head,
+.settings-cache-workspace .settings-card-head {
+  padding: 17px 22px;
+  border-bottom: 1px solid var(--line);
+  background: #f7f9fc;
+}
+.settings-workspace .settings-card-head h2,
+.settings-cache-workspace .settings-card-head h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 650;
+  color: var(--ink);
+}
+.settings-workspace .settings-ai .settings-card-head {
+  border-top: 3px solid var(--accent);
+  padding-top: 14px;
+}
+.settings-workspace .settings-card-body,
+.settings-cache-workspace .settings-card-body { padding: 20px 22px; }
+.settings-workspace .fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+  margin: 0;
+}
+.settings-workspace #ai-settings .fields { margin-top: 20px; }
+.settings-workspace .settings-field-wide { grid-column: 1 / -1; }
+.settings-workspace .field { gap: 8px; font-size: 13px; }
+.settings-workspace .field :is(input, select) {
+  min-height: 40px;
+  border-color: var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+}
+.settings-workspace :is(input, select, button):focus-visible,
+.settings-cache-workspace :is(input, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.settings-workspace .field small,
+.settings-workspace .hint,
+.settings-workspace .muted { color: var(--muted); font-size: 12px; font-weight: 400; }
+.settings-workspace .notice {
+  margin: 0;
+  padding: 11px 14px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid #8eabd7;
+  color: var(--muted);
+}
+.settings-workspace .settings-card-actions {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.settings-workspace button,
+.settings-cache-workspace button {
+  min-height: 38px;
+  border-color: var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+}
+.settings-workspace button.primary,
+.settings-cache-workspace button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.settings-workspace button:not(:disabled):hover,
+.settings-cache-workspace button:not(:disabled):hover { border-color: #8aa9e5; }
+.settings-workspace .settings-group h3 { margin: 0 0 5px; font-size: 14px; font-weight: 650; }
+.settings-workspace .settings-group .hint { margin: 0 0 18px; }
+.settings-workspace .settings-foundation .flash-number { max-width: 260px; }
+.settings-workspace .settings-foundation .flash-number input { padding-inline-end: 30px; }
+.settings-workspace .settings-foundation .flash-number button { min-height: 0; border-radius: 0; }
+.settings-workspace .settings-original-fields {
+  margin-top: 24px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+.settings-workspace .settings-original-fields fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.settings-workspace .settings-original-fields legend { padding-inline: 5px; font-size: 13px; font-weight: 600; }
+.settings-workspace .settings-original-fields .radio-group { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 9px; }
+.settings-workspace .settings-original-fields .radio-option { display: inline-flex; align-items: center; gap: 6px; }
+.settings-workspace .settings-page-tools { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--line); }
+.settings-workspace .settings-switch-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.settings-workspace .settings-row {
+  padding: 13px 14px;
+  min-height: 54px;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+}
+.settings-workspace .settings-row:hover { background: #f7f9fc; border-color: #b8cae4; }
+.settings-workspace .settings-row input {
+  appearance: none;
+  position: relative;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #bdcadb;
+  border-radius: 20px;
+  background: #ced8e5;
+  cursor: pointer;
+}
+.settings-workspace .settings-row input::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  top: 2px;
+  left: 2px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px #172e5226;
+}
+.settings-workspace .settings-row input:checked { background: var(--accent); border-color: var(--accent); }
+.settings-workspace .settings-row input:checked::after { left: 16px; }
+.settings-cache-workspace .settings-cache-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.settings-cache-workspace .settings-cache-grid .check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 43px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 13px;
+}
+.settings-cache-workspace .settings-cache-grid .check:has(input:disabled) { background: #f8fafc; color: #77869a; }
+.settings-cache-workspace .settings-cache .footer { margin-top: 18px; padding-top: 16px; }
+.settings-cache-workspace .settings-save-actions { justify-content: flex-end; padding-bottom: 8px; }
+@media (max-width: 960px) {
+  .settings-workspace .settings-switch-grid,
+  .settings-cache-workspace .settings-cache-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .settings-workspace .settings-card-head,
+  .settings-cache-workspace .settings-card-head { padding-inline: 16px; }
+  .settings-workspace .settings-card-body,
+  .settings-cache-workspace .settings-card-body { padding: 18px 16px; }
+  .settings-workspace .fields,
+  .settings-workspace .settings-switch-grid,
+  .settings-cache-workspace .settings-cache-grid { grid-template-columns: minmax(0, 1fr); }
+  .settings-workspace .settings-card-actions,
+  .settings-cache-workspace .settings-save-actions { gap: 8px; }
+  .settings-workspace button,
+  .settings-cache-workspace button { min-height: 42px; }
+  .settings-workspace .settings-foundation .flash-number { max-width: none; }
+}

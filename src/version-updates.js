@@ -22,11 +22,11 @@ export async function readOriginalVersions({fetchImpl=fetch,signal}={}){
 }
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 export function renderOriginalVersions({items=[],loading=false,error='',version=''}){
-  return `<div class="workspace-stack"><p>当前个人版 v${esc(version)}</p><p class="muted">以下为原版公开更新记录；个人版版本记录见项目 CHANGELOG。</p>
+  return `<div class="workspace-stack secondary-workspace versions-workspace"><div class="versions-context"><p>当前个人版 v${esc(version)}</p><p class="muted">以下为原版公开更新记录；个人版版本记录见项目 CHANGELOG。</p></div>
     ${error?`<p class="notice error" role="alert">${esc(error)}</p>`:''}
-    ${loading?'<p role="status">加载中...</p>':!items.length?'<p class="surface empty">暂无版本信息</p>':items.map((item,index)=>`<section class="surface">
-      <div class="group-head"><h2>v${esc(item.version)} ${index===0?'<span class="pill">最新</span>':''}${item.version===version?'<span class="pill">当前</span>':''}</h2><time>${esc(item.date)}</time></div>
-      ${item.highlight?`<p>${esc(item.highlight)}</p>`:''}<div>${(Array.isArray(item.logs)?item.logs:[]).map(log=>`<p><span class="pill">${esc(VERSION_LOG_TYPES[log.type]||'')}</span> ${esc(log.content)}</p>`).join('')}</div></section>`).join('')}</div>`;
+    ${loading?'<p class="surface secondary-empty" role="status">加载中...</p>':!items.length?'<p class="surface empty">暂无版本信息</p>':items.map((item,index)=>`<section class="surface version-card">
+      <div class="group-head version-card-head"><h2>v${esc(item.version)} ${index===0?'<span class="pill">最新</span>':''}${item.version===version?'<span class="pill">当前</span>':''}</h2><time>${esc(item.date)}</time></div>
+      ${item.highlight?`<p class="version-highlight">${esc(item.highlight)}</p>`:''}<div class="version-logs">${(Array.isArray(item.logs)?item.logs:[]).map(log=>`<p><span class="pill">${esc(VERSION_LOG_TYPES[log.type]||'')}</span> <span>${esc(log.content)}</span></p>`).join('')}</div></section>`).join('')}</div>`;
 }
 let mounted;
 export function mountOriginalVersions(host,{read=readOriginalVersions,version=''}={}){

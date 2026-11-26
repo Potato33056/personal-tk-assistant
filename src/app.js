@@ -105,12 +105,12 @@ let productFetchPageSize=50;
 let hotSales=1,pluginConfigDraft=null;
 const productWindowSize=24;
 const mobileProducts=matchMedia('(max-width: 600px)');
-const wideProducts=matchMedia('(min-width: 1200px)');
+const productRowHeight=128,productTouchRowHeight=168;
 let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.39';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.40';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -145,8 +145,33 @@ function render(){
   let previous='';
   const nav=ui.menu.map(item=>{const group=item.group===previous?'':'<div class="caption">'+esc(item.group)+'</div>';previous=item.group;return group+'<button type="button" class="nav" data-nav="'+esc(item.id)+'" '+(state.view===item.id?'aria-current="page"':'')+' title="'+esc(item.label)+'" aria-label="'+esc(item.label)+'">' +navIcon(item.id)+'<span class="nav-label">'+esc(item.label)+'</span></button>';}).join('');
   const item=ui.menu.find(item=>item.id===state.view)||ui.menu[0];
+  const title=state.titleProduct&&state.view==='products'?'AI 标题优化工作台':item.label;
+  const connection=ctx.connected?(state.context?'店铺 '+state.context.sellerId:'商家页面已连接'):'本地试运行 · 店铺未连接';
+  const actions=state.view==='products'&&!state.titleProduct?btn('数据导出','export',state.products.length?'':'disabled'):
+    state.view==='opportunities'?btn('导出商机','export-opportunities',!ctx.canReadOpportunities||opportunities.loading?'disabled':''):'';
   flashTableWindow=null;productTableWindow=null;
-  root.innerHTML='<div class="shell'+(navCollapsed?' nav-collapsed':'')+(embeddedPanelId?' embedded':'')+'"><header class="chrome"><a class="skip-link" href="#workspace">跳到当前页面内容</a><div class="brand"><span class="logo" aria-hidden="true">极</span>'+esc(ui.brand||'TK极光')+'<span class="version">个人试用版 '+esc(trialVersion)+'</span></div><div class="connection" data-connected="'+ctx.connected+'">'+esc(ctx.connected?(state.context?'店铺 '+state.context.sellerId:'商家页面已连接'):'本地试运行 · 店铺未连接')+'</div></header><div class="layout"><nav class="sidebar" aria-label="主菜单"><div class="nav-items">'+nav+'</div>'+'<button type="button" class="nav-collapse" data-action="nav-collapse" aria-label="折叠菜单" title="'+(navCollapsed?'展开菜单':'收起菜单')+'" aria-expanded="'+(!navCollapsed)+'">'+navIcon(navCollapsed?'expand':'collapse')+'<span class="nav-label">收起菜单</span></button>'+'</nav><main class="main" id="workspace" tabindex="-1"><div class="heading"><h1>'+esc(state.titleProduct&&state.view==='products'?'AI 标题优化工作台':item.label)+'</h1>'+'</div>'+renderBody()+'</main></div></div>';
+  root.innerHTML=`<div class="shell${navCollapsed?' nav-collapsed':''}${embeddedPanelId?' embedded':''}">
+    <a class="skip-link" href="#workspace">跳到当前页面内容</a>
+    <div class="layout">
+      <aside class="sidebar">
+        <header class="chrome">
+          <div class="brand" title="${esc(ui.brand||'TK极光')} ${esc(trialVersion)}">
+            <span class="logo" aria-hidden="true">极</span>
+            <div class="brand-copy"><strong>${esc(ui.brand||'TK极光')}</strong><span class="version">个人试用版 ${esc(trialVersion)}</span></div>
+          </div>
+        </header>
+        <nav class="nav-items" aria-label="主菜单">${nav}</nav>
+        <button type="button" class="nav-collapse" data-action="nav-collapse" aria-label="折叠菜单" title="${navCollapsed?'展开菜单':'收起菜单'}" aria-expanded="${!navCollapsed}">${navIcon(navCollapsed?'expand':'collapse')}<span class="nav-label">收起菜单</span></button>
+      </aside>
+      <main class="main" id="workspace" tabindex="-1">
+        <header class="heading">
+          <div class="heading-title"><h1>${esc(title)}</h1><div class="connection" data-connected="${ctx.connected}">${esc(connection)}</div></div>
+          ${actions?'<div class="heading-actions">'+actions+'</div>':''}
+        </header>
+        ${renderBody()}
+      </main>
+    </div>
+  </div>`;
   mountCurrencyWorkspace(root.querySelector('[data-currency-workspace]'),currencyRegion||'');
   mountCurrentTitleWorkspace();
   mountPromotionControls();
@@ -202,20 +227,22 @@ function opportunityWorkspace(){
   const status=canRead?'':notice('请在已登录的商家后台打开商品机会。');
   return `${status}
     ${o.error?`<div class="retry-notice" role="alert">${notice(o.error,'error')}${canRead?btn('重试','retry-opportunities'):''}</div>`:''}
-    <form id="opportunity-search" class="toolbar">
+    <section class="opportunity-panel" aria-label="商品机会数据">
+    <div class="opportunity-topline">
+      ${o.types.length?`<div class="opportunity-types" role="group" aria-label="商机类型">${o.types.map((type,index)=>{
+        const selected=type.val===o.opportunityType;
+        return btn(type.name,'switch-opportunity-type',`data-type-index="${index}" aria-pressed="${selected}" ${disabled?'disabled':''}`);
+      }).join('')}</div>`:''}
+      <div class="actions" aria-label="商机操作">
+        ${btn('提报功能说明','opportunity-help')}<fieldset class="opportunity-global-actions" data-opportunity-actions ${disabled||!o.context?'disabled':''}>${renderOpportunityActions(o.actions)}</fieldset>
+      </div>
+    </div>
+    <form id="opportunity-search" class="toolbar opportunity-search">
       <input name="keyword" aria-label="商机名称" placeholder="请输入商机名称" value="${esc(o.keyword)}" ${disabled?'disabled':''}>
       ${btn(o.categoryDraft.length?'商机类目（'+o.categoryDraft.length+'）':'选择商机类目','choose-opportunity-categories',disabled?'disabled':'')}
       <button type="submit" class="primary" ${disabled?'disabled':''}>搜索</button>
       ${btn('清空','clear-opportunities',disabled?'disabled':'')}
     </form>
-    <div class="toolbar" aria-label="商机操作">
-      ${o.types.length?`<div class="page-steps" role="group" aria-label="商机类型">${o.types.map((type,index)=>{
-        const selected=type.val===o.opportunityType;
-        return btn(type.name,'switch-opportunity-type',`data-type-index="${index}" aria-pressed="${selected}" ${selected?'class="primary"':''} ${disabled?'disabled':''}`);
-      }).join('')}</div>`:''}
-      ${btn('提报功能说明','opportunity-help')}<fieldset class="opportunity-global-actions" data-opportunity-actions ${disabled||!o.context?'disabled':''}>${renderOpportunityActions(o.actions)}</fieldset>
-      ${btn('导出商机','export-opportunities',disabled?'disabled':'')}
-    </div>
     <div data-opportunity-action-progress>${opportunityActionProgress(o)}</div>
     <div class="table-wrap" tabindex="0" role="region" aria-label="商品机会列表" aria-busy="${o.loading}">
       <table class="opportunity-table" style="--opportunity-columns:${columns.length}">
@@ -223,7 +250,7 @@ function opportunityWorkspace(){
         <tbody>${o.items.length?sortOpportunityRows(o.items,o.sort.key,o.sort.direction).map(row=>opportunityRow(row,type2,o.collected.get(String(row.lead_id)),!o.context||disabled)).join(''):`<tr><td class="empty" colspan="${columns.length}"><span class="empty-message">${esc(empty)}</span></td></tr>`}</tbody>
       </table>
     </div>
-    <div class="pagination">
+    <footer class="pagination opportunity-page-bar">
       <span class="select-count">${o.total===null?'':'共 '+esc(o.total)+' 条商机'}</span>
       <select data-opportunity-size aria-label="每页商机数量" ${disabled?'disabled':''}>${OPPORTUNITY_PAGE_SIZE_OPTIONS.map(size=>option(size,size+' / 页',o.pageSize)).join('')}</select>
       <div class="page-steps">
@@ -231,14 +258,14 @@ function opportunityWorkspace(){
         ${opportunityPages(o,disabled)}
         ${btn('下一页','next-opportunities',disabled||!o.hasMore?'disabled':'')}
       </div>
-    </div>`;
+    </footer></section>`;
 }
 
 function opportunityHead(label,sort){
   const key={'搜索次数':'search_volume','在售商品':'online_products'}[label];
   if(!key)return `<th scope="col">${esc(label)}</th>`;
   const direction=sort.key===key?sort.direction:null;
-  return `<th scope="col" aria-sort="${direction==='asc'?'ascending':direction==='desc'?'descending':'none'}">
+  return `<th scope="col" class="numeric" aria-sort="${direction==='asc'?'ascending':direction==='desc'?'descending':'none'}">
     ${btn(label+(direction==='asc'?' ↑':direction==='desc'?' ↓':' ↕'),'sort-opportunities',`data-key="${key}" aria-label="按${label}排序"`)}
   </th>`;
 }
@@ -360,8 +387,9 @@ function opportunityCollectionAction(key,platforms){
 function opportunityRow(row,type2,platforms,matchDisabled){
   const image=safeUrl(Array.isArray(row.pic_url)?row.pic_url[0]:'');
   const title=esc(row.lead_name);
-  const metrics=[...(!type2&&row.search_volume&&row.search_volume!=='0'?[`搜索：${opportunityCount(row.search_volume)} 次`]:[]),
-    ...(row.l30d_sales_volume&&row.l30d_sales_volume!=='0'?[`30天销量：${opportunityCount(row.l30d_sales_volume)}`]:[])];
+  const metrics=[];
+  if(!type2&&row.search_volume&&row.search_volume!=='0')metrics.push(['搜索',`${opportunityCount(row.search_volume)} 次`]);
+  if(row.l30d_sales_volume&&row.l30d_sales_volume!=='0')metrics.push(['30天销量',opportunityCount(row.l30d_sales_volume)]);
   return `<tr data-lead-id="${esc(row.lead_id)}">
     <td><div class="product-info">
       ${image?productImagePreview(image):''}
@@ -369,10 +397,10 @@ function opportunityRow(row,type2,platforms,matchDisabled){
         ${row.category_path?`<small>${esc(row.category_path)}</small>`:''}
         <div class="opportunity-tags">${row.clue_tag_info_list.map(tag=>tag.tag_name?`<span class="pill">${esc(tag.tag_name)}</span>`:'').join('')}</div>
       </div></div></td>
-    ${type2?`<td>${opportunityTrend(row.search_volume,row.search_volume_ring_ratio)}</td><td>${opportunityTrend(row.online_products,row.online_products_ring_ratio)}</td>`:''}
-    <td>${metrics.map(value=>`<div>${esc(value)}</div>`).join('')}</td>
+    ${type2?`<td class="numeric opportunity-value">${opportunityTrend(row.search_volume,row.search_volume_ring_ratio)}</td><td class="numeric opportunity-value">${opportunityTrend(row.online_products,row.online_products_ring_ratio)}</td>`:''}
+    <td class="opportunity-metrics">${metrics.map(([label,value])=>`<div><span>${esc(label)}：</span><strong>${esc(value)}</strong></div>`).join('')}</td>
     <td data-opportunity-collections>${opportunityCollectionTags(platforms)||'-'}</td>
-    <td><div class="opportunity-actions">${btn('店内匹配预览','opportunity-match',`data-lead="${esc(row.lead_id)}" ${matchDisabled?'disabled':''}`)}
+    <td><div class="opportunity-actions"><div class="opportunity-match-action">${btn('店内匹配预览','opportunity-match',`data-lead="${esc(row.lead_id)}" ${matchDisabled?'disabled':''}`)}</div>
       ${Object.keys(opportunityCollectionLabels).map(key=>
       `<button type="button" data-action="collect-opportunity" data-lead="${esc(row.lead_id)}" data-opportunity-collection-action="${key}" ${matchDisabled?'disabled':''}>${opportunityCollectionAction(key,platforms)}</button>`).join('')}</div></td>
   </tr>`;
@@ -569,9 +597,7 @@ function products(){
       ${btn('清理无流量','open-traffic-filter','class="product-command"')}
       ${btn('秒杀引流','flash-lead','class="product-command"')}
       ${btn('批量优化激活','optimize-selected',`class="product-command" ${state.products.length?'':'disabled'}`)}
-      <div class="actions product-table-actions" role="group" aria-label="数据和列">
-        ${btn('数据导出','export',state.products.length?'':'disabled')}${btn('列','columns')}
-      </div>
+      ${btn('列','columns','class="product-columns-button"')}
     </div>
   </div>`;
   const batch=`<div class="actions" role="group" aria-label="批量操作">
@@ -589,7 +615,7 @@ function products(){
       <div id="product-exposure-filters" ${state.showExposure?'':'hidden'}>${state.showExposure?exposureFilters():''}</div>
       <div class="product-command-bar product-command-secondary">${infringementFilters(page)}${batch}</div>
       ${productTable(productPage(data))}
-      <div class="pagination product-page-bar" data-product-pagination>${productPagination(data.length)}</div>
+      <footer class="pagination product-page-bar" data-product-pagination>${productPagination(data.length)}</footer>
     </section>`;
 }
 function flashSaleRows(f=flashSale){
@@ -1397,11 +1423,11 @@ function productSummary(){
   const withExposure=state.products.filter(product=>(metricNumber(product.gmvInfos?.stats?.impression_cnt)??0)>0).length;
   const partial=!productListLoading&&loaded>0&&loaded<total;
   const coverage=state.metricsLoaded?(loaded>0?Math.round(withExposure/loaded*100):0)+'%':'-';
-  return `<section class="surface product-status"><div role="status"><strong>${checkingProductCount?'已显示缓存 · 正在核对数量':productListLoading?'商品加载中':partial?'部分商品数据':'商品数据'}</strong>
-    <span>商品 <b>${loaded}/${total??'-'}</b></span><span>完成 <b>${completion}</b></span></div>
+  return `<section class="product-status"><div role="status"><h2>${checkingProductCount?'已显示缓存 · 正在核对数量':productListLoading?'商品加载中':partial?'部分商品数据':'商品数据'}</h2>
+    <div class="product-status-values"><span>商品 <b>${loaded}/${total??'-'}</b></span><span>完成 <b>${completion}</b></span></div></div>
     ${btn('重新加载','load-products',`data-force="${!partial}" aria-label="重新加载商品数据" ${productListLoading?'disabled':''}`)}</section>
-    <section class="surface product-status"><div role="status"><strong>${productMetricsLoading?'GMV加载中':'GMV数据'}</strong>
-    <span>总数 <b>${loaded}</b></span><span>有数据 <b>${state.metricsLoaded?withExposure:'-'}</b></span><span>曝光覆盖率 <b>${coverage}</b></span></div>
+    <section class="product-status"><div role="status"><h2>${productMetricsLoading?'GMV加载中':'GMV数据'}</h2>
+    <div class="product-status-values"><span>总数 <b>${loaded}</b></span><span>有数据 <b>${state.metricsLoaded?withExposure:'-'}</b></span><span>曝光覆盖率 <b>${coverage}</b></span></div></div>
     ${btn('重新加载','reload-product-metrics',`aria-label="重新加载 GMV 数据" ${productMetricsLoading||!state.context?'disabled':''}`)}</section>`;
 }
 function productPagination(count){
@@ -1478,7 +1504,7 @@ function refreshProductMetricsView(listChanged=false){
 }
 function sortButton(label,key){return '<button data-sort="'+esc(key)+'">'+esc(label)+(state.sort.key===key?(state.sort.direction==='asc'?' ↑':' ↓'):'')+'</button>';}
 function productWindowStart(count,scrollTop){
-  const rowHeight=mobileProducts.matches?216:wideProducts.matches?200:152;
+  const rowHeight=mobileProducts.matches?productTouchRowHeight:productRowHeight;
   return Math.min(Math.max(0,count-productWindowSize),Math.max(0,Math.floor(scrollTop/rowHeight)-5));
 }
 function renderProductWindow({products,start}){
@@ -1486,20 +1512,27 @@ function renderProductWindow({products,start}){
   const spacer=count=>count?`<tr class="product-virtual-spacer" aria-hidden="true"><td colspan="${5+state.selectedMetrics.length}" style="height:calc(${count} * var(--product-row-height))"></td></tr>`:'';
   return spacer(start)+products.slice(start,end).map((product,index)=>productRow(product,start+index+2)).join('')+spacer(products.length-end);
 }
+function refreshProductWindow(view,table){
+  if(view!==productTableWindow||!table.isConnected)return;
+  const start=productWindowStart(view.products.length,table.scrollTop);
+  if(start===view.start)return;
+  const focusKey=productTableFocus(table);
+  view.start=start;
+  table.querySelector('tbody').innerHTML=renderProductWindow(view);
+  restoreProductTableFocus(table,focusKey);
+}
 root.addEventListener('scroll',event=>{
   const table=event.target,view=productTableWindow;
   if(!view||!table.classList?.contains('product-table-wrap')||productScrollFrame)return;
   productScrollFrame=requestAnimationFrame(()=>{
     productScrollFrame=0;
-    if(view!==productTableWindow||!table.isConnected)return;
-    const start=productWindowStart(view.products.length,table.scrollTop);
-    if(start===view.start)return;
-    const focusKey=productTableFocus(table);
-    view.start=start;
-    table.querySelector('tbody').innerHTML=renderProductWindow(view);
-    restoreProductTableFocus(table,focusKey);
+    refreshProductWindow(view,table);
   });
 },true);
+mobileProducts.addEventListener('change',()=>{
+  const table=root.querySelector('.product-table-wrap');
+  if(productTableWindow&&table)refreshProductWindow(productTableWindow,table);
+});
 function productTable(products,scrollTop=scrollPositions.get('products')?.tableTop??0) {
   const metricColumns=state.selectedMetrics;
   const allSelected=products.length>0&&products.every(product=>state.selected.has(product.id));
@@ -1507,7 +1540,7 @@ function productTable(products,scrollTop=scrollPositions.get('products')?.tableT
   productTableWindow=products.length>productWindowSize?{products,start:productWindowStart(products.length,scrollTop)}:null;
   const visible=productTableWindow?renderProductWindow(productTableWindow):products.map((product,index)=>productRow(product,index+2)).join('');
   return `<div class="table-wrap product-table-wrap" tabindex="0" role="region" aria-label="商品列表">
-    <table class="product-table${productTableWindow?' virtual-products':''}" style="--metric-count:${metricColumns.length}" aria-rowcount="${products.length+1}">
+    <table class="product-table${productTableWindow?' virtual-products':''}" style="--metric-count:${metricColumns.length};--row-height:${productRowHeight}px;--touch-row-height:${productTouchRowHeight}px" aria-rowcount="${products.length+1}">
       <colgroup>
         <col class="col-select"><col><col class="col-price"><col class="col-stock">
         ${metricColumns.map(()=>'<col class="col-metric">').join('')}
@@ -1664,20 +1697,20 @@ function renderOriginalFields(fields){return '<div class="fields">'+fields.map(f
 }).join('')+'</div>';}
 function settings(){
   const s=settingsDraft?.settings??state.settings,key=settingsDraft?.key??state.apiKey,page=headings();
-  return '<div class="settings-block"><section class="surface"><h2>AI 服务配置</h2>'+notice('使用你自己的服务地址和 Key。Key 仅保留在本次浏览器会话；保存配置不会发送生成请求。')+'<form id="ai-settings"><div class="fields"><label class="field">服务商<select name="preset" id="provider-preset">'+presets.map(p=>option(p.id,p.name,s.preset)).join('')+'</select></label><label class="field">接口地址<input name="baseUrl" type="url" required value="'+esc(s.baseUrl)+'" placeholder="https://api.openai.com/v1"></label><label class="field">API Key<input type="password" name="apiKey" autocomplete="off" spellcheck="false" value="'+esc(key)+'"></label><label class="field">文字模型 ID<input name="textModel" value="'+esc(s.textModel)+'" list="model-options" placeholder="填写服务商提供的模型 ID"></label><label class="field">图片模型 ID<input name="imageModel" value="'+esc(s.imageModel)+'" list="model-options" placeholder="填写图片生成模型 ID"></label>'+(s.type==='compatible'?'<label class="field">图片接口协议<select name="imageProtocol">'+option('','不启用（仅文字）',s.imageProtocol)+option('openai-images','服务商明确支持 OpenAI Images',s.imageProtocol)+'</select></label>':'')+'</div><datalist id="model-options">'+state.models.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</datalist><div class="actions"><button type="submit" class="primary">保存</button>'+btn('获取模型列表','models')+btn('清除 Key','clear-key')+'</div></form></section><section class="surface"><h2>原插件配置</h2>'+productFetchSettings()+renderOriginalFields((page.fields||[]).filter(field=>!['pageSize','hotSales'].includes(field.key)))+'<h3>页面按钮控制</h3><p class="hint">控制各页面浮窗/工具条的显示隐藏，修改后立即生效</p>'+(page.controls||[]).map(control=>'<label class="settings-row"><span>'+esc(control.label)+'</span><input type="checkbox" data-page-tool="'+esc(control.key)+'" '+(state.pageTools?.[control.key]!==false?'checked':'')+'></label>').join('')+'</section></div>';
+  return '<div class="settings-block settings-workspace"><section class="surface settings-card settings-ai"><header class="settings-card-head"><h2>AI 服务配置</h2></header><div class="settings-card-body">'+notice('使用你自己的服务地址和 Key。Key 仅保留在本次浏览器会话；保存配置不会发送生成请求。')+'<form id="ai-settings"><div class="fields"><label class="field">服务商<select name="preset" id="provider-preset">'+presets.map(p=>option(p.id,p.name,s.preset)).join('')+'</select></label><label class="field">接口地址<input name="baseUrl" type="url" required value="'+esc(s.baseUrl)+'" placeholder="https://api.openai.com/v1"></label><label class="field settings-field-wide">API Key<input type="password" name="apiKey" autocomplete="off" spellcheck="false" value="'+esc(key)+'"></label><label class="field">文字模型 ID<input name="textModel" value="'+esc(s.textModel)+'" list="model-options" placeholder="填写服务商提供的模型 ID"></label><label class="field">图片模型 ID<input name="imageModel" value="'+esc(s.imageModel)+'" list="model-options" placeholder="填写图片生成模型 ID"></label>'+(s.type==='compatible'?'<label class="field settings-field-wide">图片接口协议<select name="imageProtocol">'+option('','不启用（仅文字）',s.imageProtocol)+option('openai-images','服务商明确支持 OpenAI Images',s.imageProtocol)+'</select></label>':'')+'</div><datalist id="model-options">'+state.models.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</datalist><div class="actions settings-card-actions"><button type="submit" class="primary">保存</button>'+btn('获取模型列表','models')+btn('清除 Key','clear-key')+'</div></form></div></section><section class="surface settings-card settings-original"><header class="settings-card-head"><h2>原插件配置</h2></header><div class="settings-card-body">'+productFetchSettings()+'<div class="settings-original-fields">'+renderOriginalFields((page.fields||[]).filter(field=>!['pageSize','hotSales'].includes(field.key)))+'</div><section class="settings-group settings-page-tools"><h3>页面按钮控制</h3><p class="hint">控制各页面浮窗/工具条的显示隐藏，修改后立即生效</p><div class="settings-switch-grid">'+(page.controls||[]).map(control=>'<label class="settings-row"><span>'+esc(control.label)+'</span><input type="checkbox" data-page-tool="'+esc(control.key)+'" '+(state.pageTools?.[control.key]!==false?'checked':'')+'></label>').join('')+'</div></section></div></section></div>';
 }
 function productFetchSettings(){
   const draft=pluginConfigDraft??{hotSales,fetchSize:productFetchPageSize};
-  return `<h3>基础配置</h3><p class="hint">采集与商品管理相关参数，保存后生效</p><form id="product-fetch-settings" class="fields">
+  return `<section class="settings-group settings-foundation"><h3>基础配置</h3><p class="hint">采集与商品管理相关参数，保存后生效</p><form id="product-fetch-settings" class="fields">
     <label class="field">热销同款数量<span class="flash-number"><input name="hotSales" aria-label="热销同款数量" type="number" min="1" max="50" step="any" data-config-number data-number-step="1" value="${esc(draft.hotSales)}" placeholder="1-50">${flashNumberControls('hotSales','热销同款数量')}</span><small>1688 / 亚马逊采集热销同款数量</small></label>
-    <label class="field">商品管理每页数量<span class="flash-number"><input name="fetchSize" aria-label="商品管理每页数量" type="number" min="50" max="100" step="any" data-config-number data-number-step="50" value="${esc(draft.fetchSize)}" placeholder="50或100">${flashNumberControls('fetchSize','商品管理每页数量')}</span><small>商品管理页每页加载数量（50 或 100）</small></label></form>`;
+    <label class="field">商品管理每页数量<span class="flash-number"><input name="fetchSize" aria-label="商品管理每页数量" type="number" min="50" max="100" step="any" data-config-number data-number-step="50" value="${esc(draft.fetchSize)}" placeholder="50或100">${flashNumberControls('fetchSize','商品管理每页数量')}</span><small>商品管理页每页加载数量（50 或 100）</small></label></form></section>`;
 }
 const cacheKinds={productList:'products',metrics:'metrics',currency:'currency',flashSaleProducts:'promotion'};
 function cacheSettings(page){
-  return `<section class="surface"><h2>清除缓存</h2><form id="cache-settings"><div class="fields">${(page.cacheOptions||[]).map(item=>
+  return `<div class="settings-cache-workspace"><section class="surface settings-card settings-cache"><header class="settings-card-head"><h2>清除缓存</h2></header><div class="settings-card-body"><form id="cache-settings"><div class="fields settings-cache-grid">${(page.cacheOptions||[]).map(item=>
     `<label class="check"><input type="checkbox" name="cache" value="${esc(item.key)}" ${platform.isExtension&&Object.hasOwn(cacheKinds,item.key)?'':'disabled'}> ${esc(item.label)}</label>`).join('')}</div>
-    <div class="footer"><button type="button" data-action="select-all-caches" ${platform.isExtension?'':'disabled'}>全选</button><button type="submit" disabled>清除选中缓存</button></div></form></section>
-    <div class="actions"><button type="submit" form="product-fetch-settings" class="primary">保存</button>${btn('重置','reset-plugin-config')}</div>`;
+    <div class="footer"><button type="button" data-action="select-all-caches" ${platform.isExtension?'':'disabled'}>全选</button><button type="submit" disabled>清除选中缓存</button></div></form></div></section>
+    <div class="actions settings-save-actions"><button type="submit" form="product-fetch-settings" class="primary">保存</button>${btn('重置','reset-plugin-config')}</div></div>`;
 }
 async function clearSelectedCaches(form){
   const keys=new FormData(form).getAll('cache');
@@ -1727,10 +1760,10 @@ function studio(){
   const page=ui.pages.studio||{},types=studioTypes();
   if(!state.studioType&&types.length)state.studioType=typeof types[0]==='string'?types[0]:types[0].value||types[0].key;
   if(studioSourceModes.has(state.studioType)&&!studioSourceDrafts.has(state.studioType)){sharedStudioDraft??=createImageStudioDraft(page,state.studioType,{region:state.context?.region,modelCode:state.settings.imageModel});studioSourceDrafts.set(state.studioType,sharedStudioDraft);}
-  return '<div class="toolbar">'+btn('图片创作','studio-image','class="primary"')+btn('视频创作')+'</div><div class="type-list">'+
+  return '<section class="ai-studio-page"><div class="studio-mode-panel"><div class="toolbar studio-media-tabs">'+btn('图片创作','studio-image','class="primary"')+btn('视频创作')+'</div><div class="type-list studio-workflow-tabs">'+
     types.map(item=>{const value=typeof item==='string'?item:item.value||item.key;const label=typeof item==='string'?item:item.label;
-      return '<button data-studio-type="'+esc(value)+'" aria-pressed="'+(state.studioType===value)+'">'+esc(label)+'</button>';}).join('')+'</div>'+
-    `<div class="studio-workspace"><div>${studioSourceModes.has(state.studioType)?renderImageStudioForm(page,studioSourceDrafts.get(state.studioType),{canSubmit:!studioSubmitting,canPickImages:true,pendingImages:pendingStructuredCount('images'),pendingStyle:pendingStructuredCount('style'),hasPendingUploads:structuredUploads.size>0}):`<form id="image-form" data-studio-form-mode="free" class="studio-fields surface">${freeStudioFields(page)}</form>`}<p class="muted">提交后由本人配置的图片服务生成，使用该服务额度。</p></div>${studioHistory()}</div>`;
+      return '<button data-studio-type="'+esc(value)+'" aria-pressed="'+(state.studioType===value)+'">'+esc(label)+'</button>';}).join('')+'</div></div>'+
+    `<div class="studio-workspace studio-main-panes"><div class="studio-compose-pane">${studioSourceModes.has(state.studioType)?renderImageStudioForm(page,studioSourceDrafts.get(state.studioType),{canSubmit:!studioSubmitting,canPickImages:true,pendingImages:pendingStructuredCount('images'),pendingStyle:pendingStructuredCount('style'),hasPendingUploads:structuredUploads.size>0}):`<form id="image-form" data-studio-form-mode="free" class="studio-fields surface studio-compose studio-free-compose">${freeStudioFields(page)}</form>`}</div>${studioHistory()}</div></section>`;
 }
 function studioModelInput(value){
   return `<label class="field">模型<input name="model" value="${esc(value||state.settings.imageModel)}" placeholder="填写图片模型 ID"></label>`;
@@ -1742,17 +1775,16 @@ function studioSizes(value){
 }
 function freeStudioFields(page){
   const single=state.settings.type==='gemini';
-  return `<div class="fields">${studioModelInput(freeStudioModel)}<label class="field">参考图<input name="image" type="file" accept="${acceptedStudioImages}"></label></div>
-    ${state.studioImage?`<img class="preview-image" src="${esc(state.studioImage)}" alt="已选参考图">`:''}
+  return `<header class="studio-compose-head"><h2>自由创作</h2></header><div class="studio-compose-body"><div class="fields studio-compose-top">${studioModelInput(freeStudioModel)}<label class="field studio-free-upload">参考图<span class="studio-upload-control">${state.studioImage?`<img class="preview-image" src="${esc(state.studioImage)}" alt="已选参考图">`:''}<input name="image" type="file" accept="${acceptedStudioImages}"></span></label></div>
     <label class="field"><span>提示词</span><textarea name="prompt" placeholder="${esc(page.fields?.find(field=>field.key==='prompt')?.placeholder||'')}">${esc(state.studioPrompt)}</textarea></label>
-    <div class="parameters">${studioSizes(state.studioSize)}<label>生成数量 <input name="count" type="number" value="${single?1:state.studioCount}" min="1" step="1" ${single?'disabled':''} class="quantity"></label></div>
-    <div class="actions"><button type="submit" class="primary" ${studioSubmitting?'disabled':''}>提交任务</button></div>`;
+    <div class="parameters studio-compose-pair">${studioSizes(state.studioSize)}<label>生成数量 <input name="count" type="number" value="${single?1:state.studioCount}" min="1" step="1" ${single?'disabled':''} class="quantity"></label></div></div>
+    <footer class="studio-compose-foot"><small>提交后由本人配置的图片服务生成，使用该服务额度。</small><button type="submit" class="primary" ${studioSubmitting?'disabled':''}>提交任务</button></footer>`;
 }
 function studioHistory(){
-  return `<section class="studio-history surface"><div class="group-head"><h2>任务记录</h2>${btn('刷新','refresh-ai-history')}</div>
+  return `<section class="studio-history surface studio-task-panel"><header class="group-head studio-task-head"><h2>任务记录</h2>${btn('刷新','refresh-ai-history')}</header>
     <div class="actions studio-history-filters"><input type="search" data-studio-history-query aria-label="按商品 ID 或提示词筛选" placeholder="商品 ID 或提示词" value="${esc(studioHistoryFilter.query)}">
     <select data-studio-history-status aria-label="按生成状态筛选">${[['','全部状态'],['生成中','生成中'],['已完成','已完成'],['生成失败','生成失败'],['待核对','待核对']].map(([value,label])=>option(value,label,studioHistoryFilter.status)).join('')}</select></div>
-    ${replacementState.pending?notice('商品图片替换结果待核对，请先检查商家商品。')+btn('已在商家后台核对','ack-image-replacement'):''}
+    ${replacementState.pending?`<div class="studio-history-pending">${notice('商品图片替换结果待核对，请先检查商家商品。')}${btn('已在商家后台核对','ack-image-replacement')}</div>`:''}
     <div class="task-list" data-studio-history-list>${studioHistoryContents()}</div></section>`;
 }
 function studioHistoryContents(){
@@ -1778,12 +1810,13 @@ async function refreshAiHistory(){
 function taskCard(task){
   const attrs=`data-task="${esc(task.id)}"`;
   const title=task.workflow||String(task.prompt??'').slice(0,100);
-  const images=(task.images||[]).map((img,index)=>`<div class="image-result"><img src="${esc(img.url)}" alt="生成结果" loading="lazy">
+  const thumbnail=task.images?.[0]?.url;
+  const images=(task.images||[]).map((img,index)=>`<div class="image-result">${index?`<img src="${esc(img.url)}" alt="生成结果" loading="lazy">`:`<small class="studio-result-label">结果 1</small>`}
     <div class="actions">${btn('预览','preview-ai-result',`${attrs} data-index="${index}"`)}${btn('下载','download-result',`${attrs} data-index="${index}"`)}</div>${replacementState.records.filter(record=>(record.taskId||record.sourceId)===task.id&&record.resultIndex===index).map(record=>`<small>${esc(({updated:'已替换',pending_review:'已提交审核',verification_required:'需要平台验证',failed:'替换失败',unknown:'替换待核对',submitting:'替换中'})[record.status]||record.status)}${record.message?' · '+esc(record.message):''}</small>`).join('')}</div>`).join('');
-  return `<article class="task"><div class="task-title"><span>${esc(title)}</span><span class="pill">${esc(task.status)}</span></div>
-    <small>${esc(task.model)} · ${esc(new Date(task.createdAt).toLocaleString())}${task.productId?` · 商品 ${esc(task.productId)}`:''}</small>
-    ${task.error?notice(task.error,'error'):''}${task.text?`<div class="result">${esc(task.text)}</div>`:''}${images}
-    <div class="actions">${active.has(task.id)?btn('停止','stop-task',attrs):task.status==='生成中'?'':btn('删除本机记录','delete-ai-history',attrs)}${task.images?.length&&task.status!=='生成中'?btn('替换商品图片','replace-ai-images',attrs+(platform.isExtension&&ctx.canReadProducts?'':' disabled title="请在已登录的商家后台打开面板"')):''}</div></article>`;
+  return `<article class="task studio-task-row"><div class="studio-task-overview">${thumbnail?`<img class="studio-task-thumbnail" src="${esc(thumbnail)}" alt="生成结果" loading="lazy">`:'<span class="studio-task-placeholder" aria-hidden="true">AI</span>'}<div class="studio-task-info"><div class="task-title"><span title="${esc(title)}">${esc(title)}</span><span class="pill">${esc(task.status)}</span></div>
+    <small class="studio-task-meta">${esc(task.model)} · ${esc(new Date(task.createdAt).toLocaleString())}${task.productId?` · 商品 ${esc(task.productId)}`:''}</small></div></div>
+    ${task.error?notice(task.error,'error'):''}${task.text?`<div class="result">${esc(task.text)}</div>`:''}${images?`<div class="studio-task-results">${images}</div>`:''}
+    <div class="actions studio-task-actions">${active.has(task.id)?btn('停止','stop-task',attrs):task.status==='生成中'?'':btn('删除本机记录','delete-ai-history',attrs)}${task.images?.length&&task.status!=='生成中'?btn('替换商品图片','replace-ai-images',attrs+(platform.isExtension&&ctx.canReadProducts?'':' disabled title="请在已登录的商家后台打开面板"')):''}</div></article>`;
 }
 async function imageReplacementRequest(action,options={},expected=replacementExpected||state.context){
   const response=await chrome.runtime.sendMessage({type:'PRODUCT_IMAGE_REPLACEMENT',action,options:{...options,expected},contextEpoch:ctx.epoch});

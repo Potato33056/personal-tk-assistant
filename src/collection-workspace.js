@@ -157,10 +157,10 @@ function rowMarkup(record,disabled,syncDisabled){
     <td><div class="product-info">${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:''}<div class="product-details">
       <span class="product-title" title="${esc(name)}">${esc(name||'—')}</span><small>ID: ${esc(productId)}</small></div></div></td>
     <td class="numeric"><div class="product-price">${price}${priceRange}</div></td><td>${esc(shop||'—')}</td><td class="numeric">${esc(sales||0)}</td>
-    <td>${esc(opportunity||'—')}</td><td><span class="pill">${esc(Object.hasOwn(statuses,status)?statuses[status]:statuses.pending)}</span></td>
+    <td>${esc(opportunity||'—')}</td><td><span class="pill collection-state collection-state--${esc(Object.hasOwn(statuses,status)?status:'pending')}">${esc(Object.hasOwn(statuses,status)?statuses[status]:statuses.pending)}</span></td>
     <td>${synced?'已同步':'未同步'}</td><td>${esc(rowDate(record,'zh-CN')||'—')}</td>
     <td><div class="actions">${synced?'':`<button type="button" data-collection-action="sync-one" data-id="${esc(id)}" ${syncDisabled?'disabled':''}>同步妙手</button>`}
-      <button type="button" data-collection-action="delete" data-id="${esc(id)}" ${disabled}>删除</button></div></td></tr>`;
+      <button type="button" class="secondary-danger" data-collection-action="delete" data-id="${esc(id)}" ${disabled}>删除</button></div></td></tr>`;
 }
 
 function syncCompletion(modal,controller,count,single,name){
@@ -208,7 +208,7 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
   if(!host)return;
   const key=collectionScope(scope);
   if(!key&&!trial){
-    host.innerHTML=`<p class="notice${error?' error':''}" role="${error?'alert':'status'}">${esc(error||(loading?'正在读取店铺身份…':'请在已登录的商家后台打开采集管理。'))}</p>`;
+    host.innerHTML=`<div class="secondary-workspace collection-workspace"><p class="notice${error?' error':''}" role="${error?'alert':'status'}">${esc(error||(loading?'正在读取店铺身份…':'请在已登录的商家后台打开采集管理。'))}</p></div>`;
     return;
   }
   const workspace=previous?.key===key?previous.workspace:{platform:'1688',keyword:'',page:1,pageSize:20,selected:new Set(),records:[],busy:false,loaded:false,message:'',error:''};
@@ -216,9 +216,9 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
   const canSync=!!key&&(typeof miaoshou?.sync==='function'||platform.isExtension&&typeof platform.syncMiaoshouRecords==='function');
   const pendingKey=scope?`miaoshou-sync-pending:${scope.region}:${scope.sellerId}`:'';
   openWorkspace={key,workspace,controller};
-  host.innerHTML=`<form class="toolbar" data-collection-search>
+  host.innerHTML=`<div class="secondary-workspace collection-workspace"><form class="toolbar secondary-search" data-collection-search>
     <input type="search" aria-label="搜索商品名称/ID/店铺" placeholder="搜索商品名称/ID/店铺" value="${esc(workspace.keyword)}">
-    <button class="primary" type="submit">搜索</button><button type="button" data-collection-action="refresh">刷新</button></form><div data-collection-results></div>`;
+    <button class="primary" type="submit">搜索</button><button type="button" data-collection-action="refresh">刷新</button></form><div class="collection-results" data-collection-results></div></div>`;
   const results=host.querySelector('[data-collection-results]');
   let page;
   function updateSelection(){
@@ -243,17 +243,17 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
     const disabled=busy?'disabled':'',stats=page.stats;
     const alert=workspace.error||workspace.message;
     const empty=busy&&!workspace.loaded?'正在读取采集数据…':`暂无${sourceName(platform)}采集数据`;
-    results.innerHTML=`<div class="toolbar" aria-label="货源">
+    results.innerHTML=`<div class="toolbar collection-source-bar" aria-label="货源">
       ${Object.entries(sources).map(([source,label])=>`<button type="button" data-collection-action="platform" data-source="${source}" aria-pressed="${platform===source}" ${disabled}>${label} (${stats[source]})</button>`).join('')}
-      <span class="muted" role="status">总计 ${stats.total} · 成功 ${stats.success} · 失败 ${stats.failed} · 已同步 ${stats.synced}</span></div>
+      <span class="muted collection-statline" role="status">总计 ${stats.total} · 成功 ${stats.success} · 失败 ${stats.failed} · 已同步 ${stats.synced}</span></div>
       ${alert?`<p class="notice ${workspace.error?'error':'success'}" role="${workspace.error?'alert':'status'}">${esc(alert)}</p>`:''}
       ${workspace.loginRequired?`<p><a href="${MIAOSHOU_LOGIN_URL}" target="_blank" rel="noopener noreferrer">打开妙手ERP登录账户</a></p>`:''}
       ${workspace.pending||workspace.syncUnknown?`<p role="status">妙手同步结果待确认，请先查看采集箱，勿重复提交。 <a href="${MIAOSHOU_COLLECT_BOX_URL}" target="_blank" rel="noopener noreferrer">查看妙手采集箱</a></p><button type="button" data-collection-action="ack-sync" ${disabled}>已在妙手采集箱核对</button>`:''}
-      <div class="toolbar"><span data-collection-count class="select-count"></span>
-      <button type="button" data-collection-sync data-collection-action="sync-all">同步全部到妙手</button>
-      <button type="button" data-collection-action="delete-selected">批量删除</button>
+      <div class="collection-data-panel"><div class="toolbar collection-command-bar"><span data-collection-count class="select-count"></span>
+      <button type="button" class="primary" data-collection-sync data-collection-action="sync-all">同步全部到妙手</button>
+      <button type="button" class="secondary-danger" data-collection-action="delete-selected">批量删除</button>
       <button type="button" data-collection-action="export" ${busy||!page.matching.length?'disabled':''}>导出数据</button>
-      <button type="button" data-collection-action="clear" ${busy||!stats[platform]?'disabled':''}>清空${sourceName(platform)}</button></div>
+      <button type="button" class="secondary-danger" data-collection-action="clear" ${busy||!stats[platform]?'disabled':''}>清空${sourceName(platform)}</button></div>
       <div class="table-wrap" tabindex="0" aria-label="采集商品列表"><table class="collection-table">
         <thead><tr><th scope="col"><input type="checkbox" data-collection-all aria-label="选择当前页商品" ${busy||!page.rows.length?'disabled':''}></th>
         ${columns.map(name=>`<th scope="col">${name}</th>`).join('')}</tr></thead>
@@ -261,7 +261,7 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
       <div class="pagination"><span>共 ${page.matching.length} 条</span>
         <button type="button" data-collection-action="prev" ${busy||page.page===1?'disabled':''}>上一页</button>
         <span>${page.page} / ${page.pages}</span><button type="button" data-collection-action="next" ${busy||page.page===page.pages?'disabled':''}>下一页</button>
-        <label>每页 <select aria-label="每页采集商品数量" data-collection-size ${disabled}>${pageSizes.map(size=>`<option value="${size}" ${size===workspace.pageSize?'selected':''}>${size}</option>`).join('')}</select> 条</label></div>`;
+        <label>每页 <select aria-label="每页采集商品数量" data-collection-size ${disabled}>${pageSizes.map(size=>`<option value="${size}" ${size===workspace.pageSize?'selected':''}>${size}</option>`).join('')}</select> 条</label></div></div>`;
     const table=results.querySelector('.table-wrap');
     table.scrollTop=scrollTop;
     table.scrollLeft=scrollLeft;

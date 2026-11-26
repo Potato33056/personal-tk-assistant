@@ -39,3 +39,7 @@ Use the screenshot to reproduce stretched fixed columns and variable row heights
 ## 0.2.39 dialog layout
 
 Use the approved ecommerce gallery for the visual hierarchy. Keep source-backed fields and actions attached to their existing handlers. In the extension app, use a modal layout with header, scrollable body, and optional footer. Plugin dialogs on merchant and ERP pages use their own scoped stylesheet. Keep host-page controls outside those styles. In promotions, show the list and configuration side by side when both fit. Keep the candidate table's virtual row geometry and provide local horizontal scrolling when needed. The SKU editor uses a batch sidebar, a scrollable table and a persistent pagination/action footer. Check narrow and wide layouts against fixtures and record real-shop evidence separately.
+
+## 0.2.40 workspace layout
+
+Apply the approved commerce palette to the main shell, catalog and opportunity tables, AI workspaces, configuration, and secondary navigation views. Keep the current region and store status visible in the page heading. Preserve existing inputs, fieldsets, actions, accessibility names and persistence. Limit wide table overflow to the table region, to preserve action reachability and modal alignment. Derive the catalog's CSS row heights and virtual-window arithmetic from the same values and measure desktop and touch rows against browser fixtures.

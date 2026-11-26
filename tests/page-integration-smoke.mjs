@@ -152,7 +152,7 @@ try {
       await alert.getByText(/无法读取当前店铺身份（HTTP 403）/).waitFor({timeout:8000});
       const emptyLayout=await productTableBounds();
       if(emptyLayout.width<1800||Math.abs(emptyLayout.headerGap)>2||Math.abs(emptyLayout.bodyGap)>2)throw Error('Wide empty table does not reach its border: '+JSON.stringify(emptyLayout));
-      assert.ok(emptyLayout.productColumn>emptyLayout.width*0.45&&emptyLayout.actionColumn<=160);
+      assert.ok(emptyLayout.productColumn>emptyLayout.width*0.45&&emptyLayout.actionColumn>=190&&emptyLayout.actionColumn<=204);
       report.tests.wideEmptyProductLayout=emptyLayout;
       if(intercepted.filter(entry=>entry.path.endsWith('/products/list')).length!==0)throw Error('Unexpected read without seller page context');
       report.tests.missingContextShowsReason=true;
@@ -201,6 +201,40 @@ try {
       if(Math.abs(wideLayout.headerGap)>2||Math.abs(wideLayout.bodyGap)>2)throw Error('Wide populated table does not reach its border: '+JSON.stringify(wideLayout));
       report.tests.wideProductLayout=wideLayout;
       await seller.screenshot({path:path.join(reports,`product-list-${manifest.version}.png`)});
+      report.tests.catalogLayouts=[];
+      for(const width of [1440,1024,768,390]){
+        await seller.setViewportSize({width,height:900});
+        await frame.waitForFunction(expected=>Math.abs(innerWidth-expected)<2,width===390?width:width*.9);
+        const layout=await frame.locator('.product-table-wrap').evaluate(wrap=>{
+          const table=wrap.querySelector('table'),main=wrap.closest('.main');
+          const command=table.querySelector('.row-actions'),header=main.querySelector('.heading'),exportButton=main.querySelector('[data-action=export]');
+          const tableBounds=wrap.getBoundingClientRect(),mainBounds=main.getBoundingClientRect(),exportBounds=exportButton.getBoundingClientRect();
+          return {width:innerWidth,rowHeight:parseInt(getComputedStyle(table).getPropertyValue('--product-row-height'),10),
+            rows:[...table.querySelectorAll('.product-data-row')].map(row=>row.getBoundingClientRect().height),
+            columnCount:getComputedStyle(command).gridTemplateColumns.split(' ').length,
+            documentFits:document.documentElement.scrollWidth===innerWidth,
+            tableFits:tableBounds.left>=mainBounds.left&&tableBounds.right<=mainBounds.right,
+            exportFits:header.contains(exportButton)&&exportBounds.right<=mainBounds.right,
+            horizontalScroll:wrap.scrollWidth>wrap.clientWidth};
+        });
+        report.tests.catalogLayouts.push(layout);
+        assert.ok(layout.documentFits&&layout.tableFits&&layout.exportFits,JSON.stringify(layout));
+        assert.ok(layout.rows.length&&layout.rows.every(height=>Math.abs(height-layout.rowHeight)<1),JSON.stringify(layout));
+        assert.equal(layout.columnCount,width===390?2:3);
+        if(width===390)assert.equal(layout.horizontalScroll,true);
+        if(width===1440||width===390)await seller.screenshot({path:path.join(reports,`product-list-${manifest.version}-${width}.png`)});
+      }
+      await seller.setViewportSize({width:1440,height:900});
+      await frame.waitForFunction(()=>innerWidth===1296);
+      await frame.locator('.product-table-wrap').evaluate(wrap=>wrap.scrollTop=2800);
+      const readRenderWindow=()=>frame.locator('.product-data-row').first().getAttribute('aria-rowindex');
+      await frame.waitForFunction(()=>document.querySelector('.product-data-row')?.ariaRowIndex==='18');
+      const wideWindowStart=await readRenderWindow();
+      await seller.setViewportSize({width:390,height:900});
+      await frame.waitForFunction(()=>innerWidth===390&&document.querySelector('.product-data-row')?.ariaRowIndex==='13');
+      report.tests.catalogWindowAfterResize={wide:wideWindowStart,narrow:await readRenderWindow()};
+      await frame.locator('.product-table-wrap').evaluate(wrap=>wrap.scrollTop=0);
+      await seller.setViewportSize({width:2560,height:1305});
       await frame.getByRole('button',{name:'列',exact:true}).click();
       await frame.locator('[data-action="metric-all"][data-group="video"]').click();
       await frame.locator('[data-action="metric-all"][data-group="card"]').click();
@@ -327,6 +361,21 @@ try {
       await opportunityFrame.getByText('离线商机 2 / 1',{exact:true}).waitFor();
       assert.ok((await lastLead()).body.category_infos.some(item=>item.cate_id===124&&item.level===2));
       await seller.screenshot({path:path.join(reports,`opportunity-list-${manifest.version}.png`)});
+      await seller.setViewportSize({width:390,height:844});
+      await opportunityFrame.waitForFunction(()=>innerWidth===390);
+      const narrowOpportunity=await opportunityFrame.locator('.opportunity-panel').evaluate(panel=>{
+        const table=panel.querySelector('.table-wrap'),head=panel.querySelector('.opportunity-topline');
+        const before=table.scrollLeft;
+        table.scrollLeft=table.scrollWidth;
+        const layout={documentFits:document.documentElement.scrollWidth===innerWidth,scrolls:table.scrollLeft>before,
+          controlsFit:head.scrollWidth<=head.clientWidth+1,footerFits:panel.querySelector('footer').scrollWidth<=panel.clientWidth+1};
+        table.scrollLeft=before;
+        return layout;
+      });
+      assert.ok(Object.values(narrowOpportunity).every(Boolean),JSON.stringify(narrowOpportunity));
+      report.tests.narrowOpportunityLayout=narrowOpportunity;
+      await seller.screenshot({path:path.join(reports,`opportunity-list-${manifest.version}-390.png`)});
+      await seller.setViewportSize({width:1280,height:900});
       const exportStart=(await leads()).length;
       await worker.evaluate(()=>{self.exportFixture=true;});
       const opportunityDownload=seller.waitForEvent('download',{timeout:10000});

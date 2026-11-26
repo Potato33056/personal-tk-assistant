@@ -202,23 +202,23 @@ export function mountCurrencyWorkspace(host,region){
     `<option value="${code}" ${selected===code?'selected':''}>${flag} ${name} (${code})</option>`).join('');
   let revision=0,activeRate=null,calculatorRates=null;
   function render(){
-    host.innerHTML=`<div class="toolbar" aria-label="汇率模式">
+    host.innerHTML=`<div class="secondary-workspace currency-workspace"><div class="toolbar currency-mode-tabs" aria-label="汇率模式">
       <button type="button" data-rate-mode="chart" aria-pressed="${state.mode==='chart'}">图表模式</button>
       <button type="button" data-rate-mode="calculator" aria-pressed="${state.mode==='calculator'}">计算器模式</button>
-      </div><section class="surface" aria-label="汇率计算">${state.mode==='chart'?chartMarkup():calculatorMarkup()}</section>`;
+      </div><section class="surface currency-panel" aria-label="汇率计算">${state.mode==='chart'?chartMarkup():calculatorMarkup()}</section></div>`;
     if(state.mode==='chart')void loadChart();
     else void loadCalculator();
   }
   function chartMarkup(){
-    return `<div class="fields">
-      <div class="field"><label class="field">源货币<select data-rate-base>${options(state.base)}</select></label>
+    return `<div class="fields currency-amounts">
+      <div class="field currency-amount"><label class="field">源货币<select data-rate-base>${options(state.base)}</select></label>
         <input type="number" step="any" aria-label="源货币金额" data-rate-amount="from"></div>
-      <div class="field"><label class="field">目标货币<select data-rate-target>${options(state.target)}</select></label>
+      <div class="field currency-amount"><label class="field">目标货币<select data-rate-target>${options(state.target)}</select></label>
         <input type="number" step="any" aria-label="目标货币金额" data-rate-amount="to"></div>
-      </div><div class="toolbar"><button type="button" data-rate-swap>交换货币</button><p role="status" data-rate-current></p></div>
-      <h2>汇率走势</h2><div class="toolbar" aria-label="走势时间"><button type="button" data-rate-days="7" aria-pressed="${state.days===7}">近一周</button>
-      <button type="button" data-rate-days="30" aria-pressed="${state.days===30}">近一个月</button></div>
-      <div data-rate-history></div>`;
+      </div><div class="toolbar currency-conversion"><button type="button" data-rate-swap>交换货币</button><p role="status" data-rate-current></p></div>
+      <div class="currency-history"><div class="currency-history-head"><h2>汇率走势</h2><div class="toolbar" aria-label="走势时间"><button type="button" data-rate-days="7" aria-pressed="${state.days===7}">近一周</button>
+      <button type="button" data-rate-days="30" aria-pressed="${state.days===30}">近一个月</button></div></div>
+      <div data-rate-history></div></div>`;
   }
   function convert(){
     if(validRate(activeRate)){
@@ -253,8 +253,8 @@ export function mountCurrencyWorkspace(host,region){
   }
   function calculatorMarkup(){
     const keys=['⌫','清空','%','/','7','8','9','*','4','5','6','-','1','2','3','+','0','.','='];
-    return `<label class="field">基础货币<select data-rate-calc-base>${options(state.calculatorBase)}</select></label>
-      <div class="split"><section><div data-rate-calculator-results></div></section><section>
+    return `<label class="field currency-calculator-base">基础货币<select data-rate-calc-base>${options(state.calculatorBase)}</select></label>
+      <div class="split currency-calculator"><section class="currency-rate-list"><div class="table-wrap" data-rate-calculator-results></div></section><section class="currency-calculator-pad">
       <p aria-live="polite" data-rate-calculator-output></p>
       <p role="alert" data-rate-calculator-error></p>
       <div class="currency-keypad" aria-label="计算器键盘">

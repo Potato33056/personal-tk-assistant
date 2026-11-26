@@ -5,3 +5,5 @@ Extension panels use `dialog > .modal-layout` with `.modal-head`, `.modal-body`,
 Injected tools use `src/native-dialog-style.js`. Scope the stylesheet to plugin dialogs, including within a shadow root. `nativeDialogLayout` moves existing nodes into the appropriate regions, preserving their handlers and form ownership. Keep the close/cancel path, default action and persistence timing when moving controls.
 
 Keep table overflow local to the table container. Use a browser fixture to check long text, narrow and desktop widths, keyboard dismissal and access to the original buttons. App styles and manifest resources ship in the same build.
+
+App workspaces use a scrollable navigation region, sticky page heading, and contained table overflow. Page-level export sits in the heading. For the virtual product table, pass the desktop and touch row heights from the same values used to calculate the row window. Test measured rows and table controls at desktop, tablet and phone widths.
