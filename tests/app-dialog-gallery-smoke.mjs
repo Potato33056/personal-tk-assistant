@@ -69,13 +69,17 @@ try{
   }
   await page.setViewportSize({width:1440,height:900});
  };
- await page.goto(origin+'/app.html');await page.locator('.product-table [data-select]').first().waitFor();
+ await page.goto(origin+'/app.html?view=flashsales');
+ await page.locator('[data-promotion-category] summary').click();
+ await page.locator('[data-promotion-category-id="78"]').waitFor();
+ await page.locator('[data-nav=products]').click();
+ await page.locator('.product-table [data-select]').first().waitFor();
  await page.locator('[data-action=columns]').click();assert.equal(await modal.locator('[data-metric]').count(),23);await capture('product-columns');await modal.locator('[data-action=close-modal]').click();
  await page.getByRole('button',{name:'筛选商品',exact:true}).click();
  const categoryTrigger=page.locator('[data-action=choose-product-categories]'),category=page.getByRole('group',{name:'商品类目选项'});
  for(const [width,height] of [[1440,900],[1024,768],[768,740],[390,844],[320,568],[640,360]]){
   await page.setViewportSize({width,height});await categoryTrigger.click();
-  const branch=category.locator('summary').first();await branch.waitFor();
+  const branch=category.locator('summary').first();await branch.waitFor({timeout:3500});
   if(!await branch.evaluate(node=>node.parentElement.open))await branch.getByText('玩具',{exact:true}).click();
   await category.getByRole('checkbox',{name:'模型玩具',exact:true}).setChecked(true);
   assert.equal(await categoryTrigger.textContent(),'玩具 / 模型玩具');
@@ -84,6 +88,14 @@ try{
   const file=`gallery-actual-product-category-${width}x${height}.png`;
   await page.screenshot({path:path.join(reports,file)});report.screenshots.push(file);
   await page.keyboard.press('Escape');await category.waitFor({state:'hidden'});
+  const geometry=await page.getByRole('group',{name:'曝光数据时间'}).evaluate(group=>{
+   const [start,separator,end]=group.querySelector('.product-date-pair').children;
+   const a=start.getBoundingClientRect(),b=separator.getBoundingClientRect(),c=end.getBoundingClientRect();
+   return {text:separator.textContent,gaps:[b.left-a.right,c.left-b.right],centers:[a,b,c].map(box=>box.top+box.height/2),widths:[a.width,c.width],fits:c.right<=group.getBoundingClientRect().right+1};
+  });
+  assert.equal(geometry.text,'至');assert.ok(geometry.fits&&geometry.widths.every(value=>value>=100),JSON.stringify(geometry));
+  assert.ok(geometry.gaps.every(value=>value>=8)&&Math.max(...geometry.centers)-Math.min(...geometry.centers)<=1,JSON.stringify(geometry));
+  if(width===1440)await page.locator('#product-filters').screenshot({path:path.join(reports,'product-date-range-1440.png')});
  }
  await page.setViewportSize({width:1440,height:900});
  await categoryTrigger.click();
@@ -91,9 +103,13 @@ try{
  assert.equal(await categoryTrigger.textContent(),'玩具 / 模型玩具+1');
  await page.getByRole('button',{name:'移除当前类目',exact:true}).click();
  assert.equal(await categoryTrigger.textContent(),'玩具 / 拼图');
+ await page.locator('#product-filters [type="submit"]').click();
+ assert.equal(await page.locator('.product-data-row').count(),0);
  await page.getByRole('button',{name:'清空商品类目',exact:true}).click();
  assert.equal(await categoryTrigger.textContent(),'选择类目');
- report.checks.push('original 23 metric controls/group operations and category hierarchy/selected path fit six widths');
+ await page.locator('#product-filters [type="submit"]').click();
+ assert.ok(await page.locator('.product-data-row').count()>0);
+ report.checks.push('category tree opens after a promotion has populated the shared cache; selected paths and centered exposure date range fit six widths');
  await page.goto(origin+'/app.html?view=flashsales');await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor({state:'attached'});await page.locator('[data-action=preview-flash-skus]').first().click();await modal.locator('[data-flash-sku]').first().waitFor();await modal.locator('[data-sku-batch-key]').first().check();await capture('single-sku');await modal.getByRole('button',{name:'下一页',exact:true}).click();assert.equal(await modal.locator('[data-flash-sku]').count(),5);await modal.getByRole('button',{name:'完成设置',exact:true}).click();
  await page.locator('[data-action=open-flash-sku-batch]').click();
  const skuTable=modal.locator('#flash-sku-settings');

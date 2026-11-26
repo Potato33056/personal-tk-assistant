@@ -271,9 +271,17 @@ textarea { resize: vertical; width: 100%; min-height: 124px }
 [data-product-category-picker] .product-filter-trigger { flex: 1; min-width: 0 }
 .product-filter-trigger::after { content: '⌄'; color: var(--muted); flex: none }
 .product-filter-trigger > span:first-child { overflow: hidden; text-overflow: ellipsis; min-width: 0 }
-.product-date-control input { flex: 1; border-start-end-radius: 0; border-end-end-radius: 0 }
+.product-date-range { grid-column: 1 / -1; min-inline-size: 0; margin: 0; padding: 0; border: 0 }
+.product-date-range legend { padding: 0; margin-block-end: 7px; font-weight: 580 }
+.product-date-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: clamp(8px, 1vw, 16px); max-width: 31rem }
+.product-date-pair > span { color: var(--muted) }
+.product-date-control input { flex: 1; inline-size: 0; border-start-end-radius: 0; border-end-end-radius: 0 }
 .product-date-control input::-webkit-calendar-picker-indicator { display: none }
 .product-date-control button { border-inline-start: 0; border-start-start-radius: 0; border-end-start-radius: 0; padding-inline: 9px }
+@media (max-width: 420px) {
+  .product-date-control input { padding-inline: 4px; font-size: 12px }
+  .product-date-control button { padding-inline: 5px }
+}
 .product-action-list { max-block-size: min(35vh, 260px); overflow: auto; padding-inline-start: 1.5rem }
 .toolbar button[aria-pressed=true], .type-list button[aria-pressed=true] {
   border-color: var(--accent);

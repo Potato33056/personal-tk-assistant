@@ -150,8 +150,18 @@ try {
         await seller.locator('#tk-personal-page-root [data-open-main]').waitFor();
         await seller.bringToFront();
         if(desktopSweep){
-          await worker.evaluate(()=>{self.fetch=async url=>new URL(url).pathname==='/api/v3/seller/common/get'?
-            Response.json({code:0,data:{global_seller:{global_seller_id:'17'},seller:{seller_id:'1234567890123456789',shop_region:'US',seller_type:2}}}):new Response(null,{status:403});});
+          await worker.evaluate(()=>{
+            self.desktopCategoryReads=0;
+            self.fetch=async url=>{
+              const pathname=new URL(url).pathname;
+              if(pathname==='/api/v3/seller/common/get')return Response.json({code:0,data:{global_seller:{global_seller_id:'17'},seller:{seller_id:'1234567890123456789',shop_region:'US',seller_type:2}}});
+              if(pathname==='/api/v1/product/product_creation/preload_all_categories'){
+                self.desktopCategoryReads++;
+                return Response.json({code:0,categories:[{id:'1',parent_id:'0',name:'一级类目'},{id:'77',parent_id:'1',name:'配件'}]});
+              }
+              return new Response(null,{status:403});
+            };
+          });
           await seller.setViewportSize({width:1440,height:900});
           const pointerClick=async control=>{
             await control.scrollIntoViewIfNeeded();
@@ -165,7 +175,14 @@ try {
             });
             try{
               await seller.mouse.click(box.x+box.width/2,box.y+box.height/2);
-              assert.equal(await doc.evaluate(document=>document.__sweepClick),receive);
+              const actual=await doc.evaluate(document=>document.__sweepClick);
+              if(actual!==receive){
+                const target=await control.evaluate(node=>{
+                  const rect=node.getBoundingClientRect(),hit=node.ownerDocument.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+                  return {disabled:node.disabled,hit:hit?.outerHTML.slice(0,180),target:node.outerHTML.slice(0,180)};
+                });
+                assert.equal(actual,receive,JSON.stringify(target));
+              }
             }finally{await doc.dispose();}
           };
           const mounted=seller.waitForEvent('framenavigated',{predicate:frame=>frame.url().startsWith('chrome-extension://'+extensionId+'/app.html?')});
@@ -185,12 +202,31 @@ try {
               await pointerClick(operator);
               await pointerClick(drawer.getByRole('listbox',{name:'曝光筛选运算符'}).getByRole('option',{name:'大于',exact:true}));
               assert.equal(await operator.textContent(),'大于');
+              await pointerClick(drawer.locator('[data-action="toggle-exposure"]'));
             }else if(id==='opportunities'||id==='flashsales'||id==='discounts'){
               const help=drawer.locator(`[data-action="${id==='opportunities'?'opportunity-help':'flash-help'}"]`);
               assert.equal(await help.count(),1,`${label}: ${(await drawer.locator('main').innerText()).slice(0,250)}`);
               await pointerClick(help);
               const close=drawer.getByRole('button',{name:'知道了',exact:true});
               await pointerClick(close);await close.waitFor({state:'hidden'});
+              if(id==='flashsales'){
+                const promotionCategory=drawer.locator('[data-promotion-category] summary');
+                await pointerClick(promotionCategory);
+                await pointerClick(drawer.locator('[data-promotion-category-id="77"]'));
+                assert.equal(await promotionCategory.textContent(),'一级类目 / 配件');
+                await pointerClick(drawer.locator('[data-nav="products"]'));
+                await drawer.getByRole('heading',{name:'商品管理',exact:true,level:1}).waitFor();
+                await pointerClick(drawer.locator('[data-action="toggle-filter"]'));
+                const productCategory=drawer.locator('[data-action="choose-product-categories"]');
+                await pointerClick(productCategory);
+                const categoryOptions=drawer.getByRole('group',{name:'商品类目选项'});
+                await pointerClick(categoryOptions.getByText('一级类目',{exact:true}));
+                await pointerClick(categoryOptions.getByRole('checkbox',{name:'配件',exact:true}));
+                assert.equal(await productCategory.textContent(),'一级类目 / 配件');
+                assert.equal(await worker.evaluate(()=>self.desktopCategoryReads),1);
+                await pointerClick(productCategory);
+                report.tests.productCategoryAfterPromotion=true;
+              }
             }else if(id==='collections'){
               const amazon=drawer.locator('[data-collection-action="platform"][data-source="amazon"]');
               await drawer.waitForFunction(()=>document.querySelector('[data-collection-action="platform"][data-source="amazon"]:enabled'));
@@ -216,7 +252,7 @@ try {
           }
           report.tests.singleDesktopClickMenus=entries.map(([,label])=>label);
           report.tests.desktopControlChecks=exercised;
-          await fs.writeFile(path.join(reports,'desktop-pointer-check.json'),JSON.stringify({version:manifest.version,headed,menus:report.tests.singleDesktopClickMenus,controls:exercised},null,2));
+          await fs.writeFile(path.join(reports,'desktop-pointer-check.json'),JSON.stringify({version:manifest.version,headed,menus:report.tests.singleDesktopClickMenus,controls:exercised,productCategoryAfterPromotion:report.tests.productCategoryAfterPromotion},null,2));
           console.log(JSON.stringify(report.tests));
           await context.close();process.exit(0);
         }

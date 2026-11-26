@@ -2,7 +2,7 @@
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const choices=[[11,'排除折扣活动'],[9,'排除秒杀活动']];
 const types=value=>[...new Set((Array.isArray(value)?value:[]).map(Number).filter(type=>choices.some(([id])=>id===type)))];
-function categoryRows(categories=[]){
+export function normalizeProductCategories(categories=[]){
   const entries=categories.filter(item=>item&&item.id!=null).map(item=>({...item,id:String(item.id),label:String(item.label??item.name??item.id)}));
   const index=new Map(entries.map(item=>[item.id,item]));
   return entries.map(item=>{
@@ -11,17 +11,17 @@ function categoryRows(categories=[]){
       while(parent&&parent!=='0'&&index.has(parent)&&!seen.has(parent)){path.unshift(parent);seen.add(parent);const next=index.get(parent);parent=String(next.parentId??next.parent_id??'');}}
     const parts=item.label.split(' / '),name=item.name??(parts.length===path.length?parts.at(-1):item.label);
     const label=parts.length===path.length?item.label:path.map(id=>index.get(id)?.name??index.get(id)?.label??id).join(' / ');
-    return {...item,path,name:String(name),label};
+    return {...item,path,name:String(name),label,level:path.length};
   });
 }
 function categoryOptions(categories,term,value){
-  const rows=categoryRows(categories),wanted=new Set(),query=term.trim().toLocaleLowerCase();
+  const rows=normalizeProductCategories(categories),wanted=new Set(),query=term.trim().toLocaleLowerCase();
   for(const row of rows)if(!query||row.label.toLocaleLowerCase().includes(query))for(const id of row.path)wanted.add(id);
   const shown=rows.filter(row=>wanted.has(row.id));
   return shown.length?shown.map(row=>`<li role="none"><button type="button" role="treeitem" aria-level="${row.path.length}" aria-selected="${row.id===String(value??'')}" data-promotion-category-id="${esc(row.id)}" class="promotion-category-option" style="--promotion-category-depth:${row.path.length-1}"><span>${esc(row.name)}</span>${query&&row.path.length>1?`<small class="promotion-category-path">${esc(row.label)}</small>`:''}</button></li>`).join(''):'<li role="none"><span role="status">暂无符合条件的类目</span></li>';
 }
 export function renderPromotionCategory({categories=[],value='',disabled=false}={}){
-  const selected=categoryRows(categories).find(item=>item.id===String(value??''));
+  const selected=normalizeProductCategories(categories).find(item=>item.id===String(value??''));
   return `<div class="promotion-category-control"><details class="promotion-category-dropdown" data-promotion-category-dropdown>
     <summary role="button" aria-label="商品类目" aria-expanded="false" aria-disabled="${!!disabled}" ${disabled?'tabindex="-1"':''}>${esc(selected?.label||'选择类目')}</summary>
     <div class="promotion-category-popup"><input type="search" data-promotion-category-search aria-label="搜索商品类目" placeholder="搜索商品类目" ${disabled?'disabled':''}>

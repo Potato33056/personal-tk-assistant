@@ -21,7 +21,7 @@ import {promotionPreferenceKey,restorePromotionPreferences} from './promotion-pr
 import {summarizePromotionTask,promotionResultRecords} from './promotion-results.js';
 import {normalizePromotionNumber,stepPromotionNumber} from './promotion-number.js';
 import {renderPromotionProgress,mountPromotionProgress} from './promotion-progress.js';
-import {mountPromotionCategory,mountPromotionExclusions} from './promotion-filter-controls.js';
+import {mountPromotionCategory,mountPromotionExclusions,normalizeProductCategories} from './promotion-filter-controls.js';
 import {mountShopHealthWorkspace} from './shop-health-workspace.js';
 import {createImageStudioDraft,transitionImageStudioMode,renderImageStudioForm,mountImageStudioForm,IMAGE_STUDIO_MODES} from './image-studio-form.js';
 import {buildSourceStudioSetRequests,sourceStudioAspectSize,SOURCE_STUDIO_SET_MODES} from './studio-set-workflows.js';
@@ -130,7 +130,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.51';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.52';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -748,7 +748,7 @@ function mountPromotionControls(){
     onReset:()=>{if(!flashTask?.running){flashTask=null;render();}}});
   promotionFilterControllers.push(mountPromotionCategory(root.querySelector('[data-promotion-category]'),{
     categories:productCategories,value:f.draft.categoryId??f.query.categoryId,disabled:!!flashTask?.running||f.categoryLoading,isCurrent,
-    loadCategories:async()=>{if(!productCategories.length){const data=await platform.readOpportunities({...productReadOptions(),categories:true});if(isCurrent())productCategories=data.categories;}return productCategories;},
+    loadCategories:readProductCategories,
     onChange:value=>{if(isCurrent()&&!flashTask?.running&&!f.categoryLoading)f.draft.categoryId=value;}}));
   promotionFilterControllers.push(mountPromotionExclusions(root.querySelector('[data-promotion-exclusions]'),{
     value:f.promotionTypes,disabled:!!flashTask?.running||f.loading,isCurrent,onChange:value=>{
@@ -1863,10 +1863,10 @@ function metricTone(key){
   return 'traffic';
 }
 function productDateField(name,label,value,pickerLabel){
-  return `<div class="field"><label for="product-${name}">${label}</label><div class="product-date-control">
-    <input id="product-${name}" type="date" name="${name}" value="${esc(value)}">
+  return `<div class="product-date-control">
+    <input type="date" name="${name}" aria-label="${label}" value="${esc(value)}">
     <button type="button" data-action="open-product-date" data-date-field="${name}" aria-label="${pickerLabel}" aria-haspopup="dialog" aria-controls="product-date-picker" aria-expanded="false"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" aria-hidden="true"><rect x="2.5" y="4" width="11" height="10" rx="1.5"/><path d="M5 2v4m6-4v4M3 7h10"/></svg></button>
-  </div></div>`;
+  </div>`;
 }
 function productFilters(){
   const shortcuts=[7,15,30].map(days=>btn('近'+days+'天','product-date-shortcut',`data-days="${days}"`)).join('');
@@ -1877,8 +1877,11 @@ function productFilters(){
     <div class="field"><span>商品类目</span><div data-product-category-picker>${productCategoryPicker()}</div></div>
     <label class="field"><span>上架超过（天）</span><input name="days" type="number" min="0" step="any" value="${esc(draft.days)}"></label>
     <label class="field"><span>修改超过（天）</span><input name="updateDays" type="number" min="0" step="any" value="${esc(draft.updateDays)}"></label>
-    ${productDateField('dateStart','曝光数据时间：',draft.dateStart,'选择曝光开始日期')}
-    ${productDateField('dateEnd','至',draft.dateEnd,'选择曝光结束日期')}
+    <fieldset class="product-date-range"><legend>曝光数据时间</legend><div class="product-date-pair">
+      ${productDateField('dateStart','曝光开始日期',draft.dateStart,'选择曝光开始日期')}
+      <span aria-hidden="true">至</span>
+      ${productDateField('dateEnd','曝光结束日期',draft.dateEnd,'选择曝光结束日期')}
+    </div></fieldset>
     </div><div class="filter-actions">${shortcuts}<label class="check"><input name="duplicateTitleOnly" type="checkbox" ${state.filters.duplicateTitleOnly?'checked':''}>筛选重复商品</label>
     <span class="muted" data-product-duplicate-count>重复商品 ${duplicateCount} 件</span><button type="submit" class="primary">搜索</button>${btn('重置','reset-filter')}</div>
     <div id="product-date-picker" popover="manual" class="product-control-popup product-date-popup" role="dialog" aria-label="曝光数据日期"></div>
@@ -1978,25 +1981,31 @@ function productCategoryBranch(parent){
     return productCategoryChildren.has(item.id)?`<details data-category-parent="${esc(item.id)}"><summary>${input}<span>${name}</span></summary><div></div></details>`:`<div><label class="check">${input}${name}</label></div>`;
   }).join('');
 }
+async function readProductCategories(){
+  if(productCategories.length)return productCategories;
+  const generation=scopeGeneration;
+  const request=productCategoryRequest??=platform.readOpportunities({...productReadOptions(),categories:true}).then(response=>{
+    if(generation!==scopeGeneration)return [];
+    if(!Array.isArray(response.categories))throw new Error('商品类目返回格式错误');
+    const categories=normalizeProductCategories(response.categories),children=new Map();
+    for(const item of categories){
+      const parent=item.path.at(-2);
+      if(!children.has(parent))children.set(parent,[]);
+      children.get(parent).push(item);
+    }
+    productCategoryChildren=children;
+    productCategories=categories;
+    return productCategories;
+  });
+  try{return await request;}finally{if(productCategoryRequest===request)productCategoryRequest=null;}
+}
 async function chooseProductCategories(trigger,popup){
   const generation=scopeGeneration;
   if(!productCategories.length)popup.textContent='正在读取类目…';
   openProductFilterPopup(trigger,popup,240);
   try{
-    if(!productCategories.length){
-      const request=productCategoryRequest??=platform.readOpportunities({...productReadOptions(),categories:true});
-      let response;
-      try{response=await request;}finally{if(productCategoryRequest===request)productCategoryRequest=null;}
-      if(generation!==scopeGeneration)return;
-      productCategories=response.categories;
-      productCategoryChildren=new Map();
-      for(const item of productCategories){
-        const parent=item.path.at(-2);
-        if(!productCategoryChildren.has(parent))productCategoryChildren.set(parent,[]);
-        productCategoryChildren.get(parent).push(item);
-      }
-    }
-    if(popup!==productFilterPopup?.popup||!popup.matches(':popover-open'))return;
+    await readProductCategories();
+    if(generation!==scopeGeneration||popup!==productFilterPopup?.popup||!popup.matches(':popover-open'))return;
     if(!popup.querySelector('[data-product-category]'))popup.innerHTML=productCategoryBranch()||'<p>暂无类目</p>';
     refreshProductCategoryPicker();
   }catch(error){
