@@ -12,6 +12,13 @@ const manifest=JSON.parse(await fs.readFile(path.join(dist,'manifest.json'),'utf
 report.manifest={name:manifest.name,version:manifest.version,mv:manifest.manifest_version};
 report.profile=path.join(reports,'chrome-extension-test-'+Date.now());
 let context;
+async function chooseSkuMode(frame,trigger,label){
+  await trigger.click();
+  const menu=frame.getByRole('listbox',{name:'价格模式选项',exact:true});
+  await menu.getByRole('option',{name:label,exact:true}).click();
+  await menu.waitFor({state:'hidden'});
+  assert.equal((await trigger.innerText()).includes(label),true);
+}
 try {
   context=await chromium.launchPersistentContext(report.profile,{executablePath:report.executable,headless:true,ignoreDefaultArgs:['--disable-extensions'],args:['--disable-extensions-except='+dist,'--load-extension='+dist,'--enable-unsafe-extension-debugging'],viewport:{width:1280,height:900}});
   const cdp=await context.newCDPSession(context.pages()[0]);report.browserVersion=await cdp.send('Browser.getVersion');
@@ -1052,12 +1059,11 @@ try {
       await flash.getByRole('button',{name:'完成设置',exact:true}).click();
       await flash.getByRole('button',{name:'批量设置 SKU',exact:true}).click();
       assert.equal(await flash.locator('[data-flash-sku]').count(),20);
-      for(const select of [flash.locator('[data-batch-mode]'),flash.locator('[data-flash-sku-mode]').first()]){
-        await select.click();
-        assert.equal(await select.evaluate(node=>node.matches(':open')),true,'mouse click opens the price mode inside the extension iframe');
-        await flashSeller.keyboard.press('ArrowDown');
-        await flashSeller.keyboard.press('Enter');
-        assert.equal(await select.inputValue(),'price_cut');
+      for(const trigger of [flash.locator('[data-batch-mode]'),flash.locator('[data-flash-sku-mode]').first()]){
+        await chooseSkuMode(flash,trigger,'指定秒杀价');
+        await chooseSkuMode(flash,trigger,'折扣 % OFF');
+        await chooseSkuMode(flash,trigger,'立减金额');
+        assert.equal(await trigger.getAttribute('value'),'price_cut');
       }
       const batchValue=flash.locator('[data-batch-price]');
       const rowValue=flash.locator('[data-flash-sku-price]').first();
@@ -1073,7 +1079,7 @@ try {
       await worker.evaluate(()=>{self.largeSkuFixture=false;});
       await flash.getByRole('button',{name:'同步商品',exact:true}).click();
       await flash.getByRole('button',{name:'全店创建秒杀活动',exact:true}).click({trial:true});
-      report.tests.promotionSkuEditor={singleAndBulkPageSize:20,secondPage:1,editPersistsAcrossPages:true,bulkRowsEditable:true,noInheritedMode:true,pointerOpenedModes:true,pointerFocusedNumericFields:true};
+      report.tests.promotionSkuEditor={singleAndBulkPageSize:20,secondPage:1,editPersistsAcrossPages:true,bulkRowsEditable:true,noInheritedMode:true,pointerSelectedAllThreeModes:true,pointerFocusedNumericFields:true};
       const completedSnapshotReads=flashCalls.length;
       await openNativePromotionPage(flash,'https://seller-de.tiktok.com/promotion/marketing-tools/management?tab=3',flashSeller);
       await flash.locator('#flash-search [name=keyword]').fill('离线秒杀');
@@ -1096,7 +1102,7 @@ try {
       await flash.getByLabel('SKU 9007199254740993112 价格数值').press('ArrowDown');
       assert.equal(await flash.getByLabel('SKU 9007199254740993112 价格数值').inputValue(),'20.56');
       assert.equal(await flash.locator('[data-flash-sku-unit]').textContent(),'% OFF');
-      await flash.getByLabel('SKU 9007199254740993112 价格模式').selectOption('fixed_price');
+      await chooseSkuMode(flash,flash.getByLabel('SKU 9007199254740993112 价格模式'),'指定秒杀价');
       assert.equal(await flash.locator('[data-flash-sku-unit]').textContent(),'€');
       await flash.getByLabel('SKU 9007199254740993112 价格数值').fill('35.125');
       await flash.getByLabel('SKU 9007199254740993112 价格数值').press('Tab');
@@ -1124,7 +1130,7 @@ try {
       assert.equal(await flash.getByRole('heading',{name:'创建秒杀活动',exact:true}).count(),0);
       await flash.getByRole('button',{name:'SKU 设置 · 已设置',exact:true}).click();
       await flash.getByLabel('SKU 9007199254740993112 价格数值').fill('35');
-      await flash.getByLabel('SKU 9007199254740993112 价格模式').selectOption('discount');
+      await chooseSkuMode(flash,flash.getByLabel('SKU 9007199254740993112 价格模式'),'折扣 % OFF');
       assert.equal(await flash.getByLabel('SKU 9007199254740993112 价格数值').inputValue(),'');
       await flash.getByRole('cell',{name:'待填写',exact:true}).waitFor();
       await flash.getByRole('button',{name:'完成设置',exact:true}).click();
@@ -1133,7 +1139,7 @@ try {
       assert.equal(await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).length),beforeIncompleteSku);
       await flash.getByLabel('总限购量',{exact:true}).fill('3');
       await flash.getByRole('button',{name:'SKU 设置 · 已设置',exact:true}).click();
-      await flash.getByLabel('SKU 9007199254740993112 价格模式').selectOption('fixed_price');
+      await chooseSkuMode(flash,flash.getByLabel('SKU 9007199254740993112 价格模式'),'指定秒杀价');
       await flash.getByLabel('SKU 9007199254740993112 价格数值').fill('35');
       await flash.getByLabel('SKU 9007199254740993112 总限购量').fill('');
       await flash.getByRole('button',{name:'完成设置',exact:true}).click();
@@ -1703,7 +1709,7 @@ try {
           report.tests.flashSaleBatchSku={applyAndRestore:true,discount:18.5,unlimited:0,rowAndBatchPricePrecision:2,rowAndBatchLimitPrecision:0,units:true};
         }
         await thai.getByRole('button',{name:/^SKU 设置(?: · 已设置)?$/}).click();
-        await thai.getByLabel(`SKU ${thaiSkuId} 价格模式`).selectOption('fixed_price');
+        await chooseSkuMode(thai,thai.getByLabel(`SKU ${thaiSkuId} 价格模式`),'指定秒杀价');
         await thai.getByLabel(`SKU ${thaiSkuId} 价格数值`).fill('35');
         await thai.getByLabel(`SKU ${thaiSkuId} 总限购量`).fill('1');
         await thai.getByRole('cell',{name:/^฿\s*35\.00$/}).waitFor();

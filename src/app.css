@@ -944,9 +944,24 @@ button.danger-primary, button.danger-primary:hover:enabled {
 .flash-sku-editor td:last-child button { border: 0; background: transparent; color: var(--accent); padding-inline: 4px; font-size: 12px }
 .flash-sku-editor td:last-child button:disabled { color: var(--muted) }
 .flash-sku-price-controls { display: grid; gap: 6px }
-.flash-sku-price-controls :is(input, select) { padding: 6px 7px; min-height: 34px }
+.flash-sku-price-controls :is(input, .flash-sku-mode-trigger) { padding: 6px 7px; min-height: 34px }
 .flash-sku-price-controls .number-unit { padding-inline: 5px }
-.flash-sku-price-controls:has(select) { grid-template-columns: minmax(108px, 1fr) minmax(75px, 1fr) }
+.flash-sku-price-controls:has(.flash-sku-mode-trigger) { grid-template-columns: minmax(108px, 1fr) minmax(75px, 1fr) }
+.flash-sku-mode-trigger { width: 100%; justify-content: space-between; padding-inline: 10px; font-weight: 400 }
+.flash-sku-mode-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+.flash-sku-mode-popup button { width: 100%; justify-content: flex-start; padding-inline: 8px; border-color: transparent }
+.flash-sku-mode-popup [aria-selected="true"] { background: var(--accent-wash); color: var(--accent) }
 .flash-sku-preview-cell :is([data-flash-sku-preview], [data-flash-sku-preview-unit]) { color: var(--accent); font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums }
 .flash-sku-limit-control .number-unit { padding-inline: 5px }
 .flash-sku-product { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere }

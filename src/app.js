@@ -127,7 +127,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.47';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.48';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -1277,6 +1277,52 @@ function openFlashSkuEditor(products,batchView){
   if(!modal.open)modal.showModal();
 }
 function flashSkuEditorDisabled(){return flashSkuBatch?.scope.loading||!!flashTask?.running;}
+const flashSkuModeLabel=mode=>FLASH_SKU_MODES.find(([value])=>value===mode)?.[1]||FLASH_SKU_MODES[0][1];
+function flashSkuModeButton(mode,label,attribute,disabled){
+  return `<button type="button" role="combobox" class="flash-sku-mode-trigger" data-sku-mode-trigger ${attribute} value="${esc(mode)}" aria-label="${esc(label)}" aria-controls="flash-sku-mode-options" aria-haspopup="listbox" aria-expanded="false" ${disabled}><span>${esc(flashSkuModeLabel(mode))}</span><span aria-hidden="true">⌄</span></button>`;
+}
+function closeFlashSkuModes(restoreFocus=false){
+  const popup=modal.querySelector('#flash-sku-mode-options:popover-open');
+  const trigger=modal.querySelector('[data-sku-mode-trigger][aria-expanded="true"]');
+  popup?.hidePopover();
+  trigger?.setAttribute('aria-expanded','false');
+  if(restoreFocus)trigger?.focus({preventScroll:true});
+}
+function openFlashSkuModes(trigger,keyboard=false){
+  if(!flashSkuBatch||trigger.disabled||flashSkuEditorDisabled())return;
+  const popup=modal.querySelector('#flash-sku-mode-options');
+  const alreadyOpen=popup.matches(':popover-open')&&trigger.getAttribute('aria-expanded')==='true';
+  if(!alreadyOpen||!keyboard)closeFlashSkuModes();
+  if(alreadyOpen&&!keyboard)return;
+  if(!alreadyOpen){
+    const box=trigger.getBoundingClientRect();
+    const width=Math.min(Math.max(box.width,132),window.innerWidth-16);
+    popup.style.width=`${width}px`;
+    popup.style.left=`${Math.max(8,Math.min(box.left,window.innerWidth-width-8))}px`;
+    for(const option of popup.children)option.setAttribute('aria-selected',String(option.value===trigger.value));
+    popup.showPopover();
+    const height=popup.offsetHeight;
+    const top=box.bottom+4+height<=window.innerHeight-8?box.bottom+4:box.top-height-4;
+    popup.style.top=`${Math.max(8,top)}px`;
+    trigger.setAttribute('aria-expanded','true');
+  }
+  popup.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});
+}
+function selectFlashSkuMode(mode){
+  const trigger=modal.querySelector('[data-sku-mode-trigger][aria-expanded="true"]');
+  if(!trigger||!flashSkuBatch||flashSkuEditorDisabled())return;
+  closeFlashSkuModes(true);
+  if(mode===trigger.value)return;
+  if(trigger.hasAttribute('data-batch-mode')){
+    flashSkuBatch.mode=mode;flashSkuBatch.price='';
+    renderFlashSkuBatch();
+    modal.querySelector('[data-batch-mode]').focus({preventScroll:true});
+  }else{
+    trigger.value=mode;
+    trigger.firstElementChild.textContent=flashSkuModeLabel(mode);
+    updateFlashSkuSettings(trigger.closest('[data-flash-sku]'),trigger);
+  }
+}
 function flashSkuRowStatus(entry){
   const f=flashSkuBatch.scope,discount=f.kind==='discounts';
   const setting=resolveFlashSkuSetting(entry.product,entry.sku,f.config,discount);
@@ -1354,7 +1400,7 @@ function renderFlashSkuBatch(){
       ${batch.batchView?'':`<div class="dialog-summary"><div class="flash-sku-product">${thumbnail?`<img src="${esc(thumbnail)}" alt="">`:''}<strong title="${esc(batch.product?.name||batch.product?.id)}">${esc(batch.product?.name||batch.product?.id)}</strong></div><small class="muted">ID: ${esc(batch.product?.id)}</small></div>`}
       <div class="group-head sku-batch-heading"><h3>批量设置</h3><span class="muted">已选 ${batch.selected.size}</span></div>
       ${batch.entries.length>20?`<label class="check"><input type="checkbox" data-sku-all aria-label="选择所有页的全部 ${batch.entries.length} 个 SKU" ${batch.selected.size===batch.entries.length?'checked':''} ${disabled}>跨页全选</label>`:''}
-      ${discount?'':`<label class="field">批量价格模式<select data-batch-mode ${disabled}>${FLASH_SKU_MODES.map(([value,label])=>option(value,label,batch.mode)).join('')}</select></label>`}
+      ${discount?'':`<div class="field">批量价格模式${flashSkuModeButton(batch.mode,'批量价格模式','data-batch-mode',disabled)}</div>`}
       <label class="field">批量优惠数值<span class="flash-number">${batch.mode!=='discount'?`<span class="number-unit">${esc(currency?.symbol||'')}</span>`:''}<input type="number" min="${batch.mode==='discount'?1:0}" ${batch.mode==='discount'?'max="89"':''} step="${batch.mode==='discount'?1:0.01}" data-batch-price placeholder="留空不改" value="${esc(batch.price)}" ${disabled}>${batch.mode==='discount'?'<span class="number-unit">% OFF</span>':''}</span></label>
       <label class="field">批量总限购量<span class="flash-number flash-sku-limit-control"><input type="text" inputmode="numeric" role="spinbutton" aria-valuemin="0" aria-valuemax="999" aria-label="批量总限购量，留空不修改，0 表示不限购" min="0" max="999" step="1" data-batch-limit placeholder="留空不改" value="${batch.limit==='0'?'不限购':esc(batch.limit)}" ${disabled}><span class="number-unit" data-batch-limit-unit>件</span></span></label>
       <div class="toolbar">${btn('应用','apply-flash-sku-batch','class="primary"')}
@@ -1366,7 +1412,7 @@ function renderFlashSkuBatch(){
         return `<tr data-flash-sku="${esc(skuId)}" data-sku-entry-key="${esc(key)}"><td><input type="checkbox" data-sku-batch-key="${esc(key)}" aria-label="选择 SKU ${esc(sku.sku_name||skuId)}" ${batch.selected.has(key)?'checked':''} ${disabled}></td>
           <td><div class="flash-sku-product">${batch.batchView?(safeUrl(product.image)?`<img src="${esc(safeUrl(product.image))}" alt="">`:'<span class="flash-sku-image-placeholder" role="img" aria-label="暂无商品图片">暂无图</span>'):''}<div class="flash-sku-identity">${batch.batchView?`<div class="flash-sku-product-name" title="${esc(product.name||product.id)}">${esc(product.name||product.id)}</div>`:''}<div class="flash-sku-name">${esc(sku.sku_name||'未命名 SKU')}</div><small data-flash-sku-meta>ID: ${esc(skuId)}${setting.customized?' · 已修改':''}</small></div></div></td>
           <td><span class="flash-sku-original-price">${esc(sku.sale_price_range?.lowest_price||(currency?.symbol||'')+(sku.sale_price_range?.lowest_price_value??'—'))}</span><small class="flash-sku-stock">库存：${esc(sku.inventory_quantity??'—')}</small></td>
-          <td><div class="flash-sku-price-controls">${discount?'':`<select aria-label="SKU ${esc(skuId)} 价格模式" data-flash-sku-mode ${disabled}>${FLASH_SKU_MODES.map(([value,label])=>option(value,label,setting.mode)).join('')}</select>`}
+          <td><div class="flash-sku-price-controls">${discount?'':flashSkuModeButton(setting.mode,`SKU ${skuId} 价格模式`,'data-flash-sku-mode',disabled)}
             <span class="flash-number">${setting.mode!=='discount'?`<span class="number-unit" data-flash-sku-unit>${esc(currency?.symbol||'')}</span>`:''}<input type="number" min="${setting.mode==='discount'?1:0}" ${setting.mode==='discount'?'max="89"':''} step="${setting.mode==='discount'?1:0.01}" data-flash-sku-price aria-label="SKU ${esc(skuId)} 价格数值" value="${esc(setting.value??'')}" ${disabled}>${setting.mode==='discount'?'<span class="number-unit" data-flash-sku-unit>% OFF</span>':''}</span></div>
             <small class="warning" data-flash-sku-error>${esc(setting.error)}</small></td>
           <td class="flash-sku-preview-cell"><span data-flash-sku-preview-unit ${Number.isFinite(Number(setting.preview))?'':'hidden'}>${esc(currency?.symbol||'')}</span><strong data-flash-sku-preview>${esc(setting.preview)}</strong></td>
@@ -1376,7 +1422,8 @@ function renderFlashSkuBatch(){
     <footer class="modal-foot ${batch.entries.length>20?'modal-foot-split':''}">
       ${batch.entries.length>20?`<div class="pagination flash-sku-pagination"><span class="flash-sku-total">共 ${batch.entries.length} 条</span><div class="page-steps">${btn('上一页','flash-sku-batch-page',`data-page="${batch.page-1}" ${batch.page===1||disabled?'disabled':''}`)}
       ${flashSkuPageButtons(batch.page,pageCount,disabled)}${btn('下一页','flash-sku-batch-page',`data-page="${batch.page+1}" ${batch.page===pageCount||disabled?'disabled':''}`)}</div></div>`:''}
-      ${btn('完成设置','close-modal','class="primary"')}</footer></section>`;
+      ${btn('完成设置','close-modal','class="primary"')}</footer>
+    ${discount?'':`<div id="flash-sku-mode-options" class="flash-sku-mode-popup" role="listbox" aria-label="价格模式选项" popover="manual">${FLASH_SKU_MODES.map(([value,label])=>`<button type="button" role="option" tabindex="-1" value="${esc(value)}" aria-selected="false" data-sku-mode-option>${esc(label)}</button>`).join('')}</div>`}</section>`;
   const pageSelected=entries.filter(entry=>batch.selected.has(entry.key)).length;
   modal.querySelector('[data-sku-page-all]').indeterminate=pageSelected>0&&pageSelected<entries.length;
   const all=modal.querySelector('[data-sku-all]');if(all)all.indeterminate=batch.selected.size>0&&batch.selected.size<batch.entries.length;
@@ -3032,6 +3079,19 @@ async function handleClick(event){
   }catch(error){toast(error.message);}
 }
 root.addEventListener('click',handleClick);modal.addEventListener('click',handleClick);
+modal.addEventListener('click',event=>{
+  const trigger=event.target.closest('[data-sku-mode-trigger]');
+  if(trigger)openFlashSkuModes(trigger);
+  const option=event.target.closest('[data-sku-mode-option]');
+  if(option)selectFlashSkuMode(option.value);
+});
+modal.addEventListener('pointerdown',event=>{
+  if(!event.target.closest('[data-sku-mode-trigger],#flash-sku-mode-options'))closeFlashSkuModes();
+});
+modal.addEventListener('scroll',event=>{
+  if(event.target.matches('#flash-sku-settings,.flash-sku-editor'))closeFlashSkuModes(true);
+},true);
+window.addEventListener('resize',()=>closeFlashSkuModes());
 for(const type of ['mousedown','click'])modal.addEventListener(type,event=>{
   if(event.button!==0||event.target.matches('input')||flashSkuEditorDisabled())return;
   const input=event.target.closest('.flash-sku-editor .flash-number')?.querySelector('input:enabled');
@@ -3039,7 +3099,7 @@ for(const type of ['mousedown','click'])modal.addEventListener(type,event=>{
   if(type==='mousedown')event.preventDefault();else input.focus();
 });
 modal.addEventListener('input',event=>{
-  if(event.target.closest('#flash-sku-settings')&&!event.target.hasAttribute('data-flash-sku-mode'))updateFlashSkuSettings(event.target.closest('[data-flash-sku]'),event.target);
+  if(event.target.closest('#flash-sku-settings'))updateFlashSkuSettings(event.target.closest('[data-flash-sku]'),event.target);
   if(event.target.form?.id==='traffic-filters'&&Object.hasOwn(trafficInputs,event.target.name)){
     trafficInputs[event.target.name]=event.target.value;
     refreshTrafficPreview();
@@ -3062,6 +3122,21 @@ function normalizeFlashSkuInput(input,formatLimit=false){
 modal.addEventListener('focusout',event=>normalizeFlashSkuInput(event.target,true));
 modal.addEventListener('keydown',event=>{
   const input=event.target;
+  if(input.matches('[data-sku-mode-trigger]')&&['ArrowDown','ArrowUp'].includes(event.key)){
+    event.preventDefault();openFlashSkuModes(input,true);return;
+  }
+  const popup=modal.querySelector('#flash-sku-mode-options:popover-open');
+  if(popup){
+    if(event.key==='Escape'||event.key==='Tab'){
+      if(event.key==='Escape')event.preventDefault();
+      closeFlashSkuModes(true);return;
+    }
+    const options=[...popup.children],index=options.indexOf(input);
+    if(index>=0&&['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
+      const next=event.key==='Home'?0:event.key==='End'?options.length-1:(index+(event.key==='ArrowDown'?1:-1)+options.length)%options.length;
+      event.preventDefault();options[next].focus({preventScroll:true});return;
+    }
+  }
   if(!input.matches?.('[data-flash-sku-price],[data-flash-sku-limit],[data-batch-price],[data-batch-limit]')||input.disabled||flashSkuEditorDisabled())return;
   if(['ArrowUp','ArrowDown'].includes(event.key)){
     event.preventDefault();
@@ -3079,13 +3154,11 @@ modal.addEventListener('change',event=>{
     const entries=input.hasAttribute('data-sku-all')?flashSkuBatch.entries:flashSkuPage(flashSkuBatch.entries,flashSkuBatch.page).entries;
     for(const entry of entries)input.checked?flashSkuBatch.selected.add(entry.key):flashSkuBatch.selected.delete(entry.key);
   }
-  else if(input.hasAttribute('data-batch-mode')){flashSkuBatch.mode=input.value;flashSkuBatch.price='';}
   else return;
   renderFlashSkuBatch();
   if(key)[...modal.querySelectorAll('[data-sku-batch-key]')].find(row=>row.dataset.skuBatchKey===key)?.focus({preventScroll:true});
   else if(input.hasAttribute('data-sku-all'))modal.querySelector('[data-sku-all]')?.focus({preventScroll:true});
   else if(input.hasAttribute('data-sku-page-all'))modal.querySelector('[data-sku-page-all]')?.focus({preventScroll:true});
-  else modal.querySelector('[data-batch-mode]')?.focus({preventScroll:true});
 });
 modal.addEventListener('close',()=>{flashSkuBatch=null;});
 root.addEventListener('input',event=>{
@@ -3101,9 +3174,6 @@ modal.addEventListener('input',event=>{
 });
 modal.addEventListener('submit',event=>event.preventDefault());
 modal.addEventListener('change',event=>{
-  if(event.target.hasAttribute('data-flash-sku-mode')){
-    updateFlashSkuSettings(event.target.closest('[data-flash-sku]'),event.target);
-  }
   if(event.target.dataset.productCategory){
     productCategoryDraft=opportunityCategorySelection(productCategories,productCategoryDraft,{id:event.target.dataset.productCategory,checked:event.target.checked});
     updateProductCategoryMarks();return;
