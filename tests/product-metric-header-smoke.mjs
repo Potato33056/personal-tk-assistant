@@ -18,8 +18,9 @@ const shop={sellerId:'1234567890123456789',region:'TH',origin:'https://seller-th
 const products=Array.from({length:3},(_,index)=>({
   id:String(9007199254740993001n+BigInt(index)),title:'ของเล่นเสริมพัฒนาการเด็ก '+index,price:'100',stock:10,
 }));
-export const readProducts=async options=>options.scopeOnly?{context:shop}:{
-  products:options.countOnly?[]:products,total:products.length,pageSize:50,context:shop,metricsToken:'fixture',warnings:[],
+export const readProducts=async options=>{
+  if(self.failNextProductList&&!options.scopeOnly){self.failNextProductList=false;await new Promise(resolve=>self.releaseListFailure=resolve);throw Error('隔离测试商品读取失败');}
+  return options.scopeOnly?{context:shop}:{products:options.countOnly?[]:products,total:products.length,pageSize:50,context:shop,metricsToken:'fixture',warnings:[]};
 };
 const keys=${JSON.stringify(metricSchema.options.map(item=>item.key))};
 export const readProductMetrics=async()=>({
@@ -47,18 +48,38 @@ try{
   assert.equal(await page.locator('[data-sort=product_card_ctr]').textContent(),'商品卡点击率');
   assert.equal(await page.locator('[data-sort=product_card_ctr]').evaluate(node=>document.activeElement===node),true);
 
+  await page.getByRole('button',{name:'筛选商品',exact:true}).click();
+  await page.evaluate(()=>self.failNextProductList=true);
+  await page.getByRole('button',{name:'重新加载商品数据',exact:true}).click();
+  await page.waitForFunction(()=>typeof self.releaseListFailure==='function');
+  const search=page.locator('#product-filters [name=keyword]');
+  assert.equal(await page.locator('#product-filters [type=submit]').isDisabled(),true);
+  assert.equal(await page.locator('[data-action=reset-filter]').isEnabled(),true);
+  await search.click();await page.keyboard.type('unsent');
+  await search.evaluate(input=>{self.editingProductKeyword=input;input.setSelectionRange(2,4);self.releaseListFailure();});
+  await page.getByText('隔离测试商品读取失败',{exact:true}).waitFor();
+  assert.deepEqual(await search.evaluate(input=>[input===self.editingProductKeyword,document.activeElement===input,input.selectionStart,input.selectionEnd]),[true,true,2,4]);
+  await page.keyboard.type('XYZ');assert.equal(await search.inputValue(),'unXYZnt');
+  await page.locator('[data-action=reset-filter]').click();
+  await page.getByRole('button',{name:'重新加载商品数据',exact:true}).click();
+  await page.getByText('隔离测试商品读取失败',{exact:true}).waitFor({state:'hidden'});
+
   for(const width of [1440,390]){
     await page.setViewportSize({width,height:900});
-    if(!await page.locator('#product-filters').count())await page.getByRole('button',{name:'筛选商品',exact:true}).click();
-    if(!await page.locator('#exposure-filters').count())await page.getByRole('button',{name:'曝光筛选',exact:true}).click();
+    if(!await page.locator('#product-filters').isVisible())await page.getByRole('button',{name:'筛选商品',exact:true}).click();
+    if(!await page.locator('#exposure-filters').isVisible())await page.getByRole('button',{name:'曝光筛选',exact:true}).click();
     const keyword=page.locator('#product-filters [name=keyword]'),age=page.locator('#product-filters [name=days]');
-    const exposure=page.locator('#exposure-filters input').first(),operator=page.locator('#exposure-filters select').first();
-    await keyword.click();await keyword.pressSequentially('unsent draft');await age.fill('4.5');
-    await exposure.fill('1.5');await operator.selectOption('gt');
+    const exposure=page.locator('#exposure-filters input[type=number]').first();
+    const operator=page.locator('#exposure-filters').getByRole('combobox').first();
+    await keyword.click();await page.keyboard.type('unsent draft');
+    await age.click();await page.keyboard.type('4.5');
+    await exposure.click();await page.keyboard.type('1.5');
+    await operator.click();
+    await page.getByRole('listbox').getByRole('option',{name:'大于',exact:true}).click({timeout:2000});
     assert.equal(await keyword.inputValue(),'unsent draft','typing must enter the draft before selection');
     const first=page.locator('[data-select]').first(),master=page.locator('[data-select-all]');
     await first.click();assert.equal(await keyword.inputValue(),'unsent draft');assert.equal(await age.inputValue(),'4.5');
-    assert.equal(await exposure.inputValue(),'1.5');assert.equal(await operator.inputValue(),'gt');
+    assert.equal(await exposure.inputValue(),'1.5');assert.equal(await operator.textContent(),'大于');
     assert.equal(await first.evaluate(node=>document.activeElement===node),true);
     assert.equal(await master.evaluate(node=>node.indeterminate),true);
     await first.press('Space');assert.equal(await first.isChecked(),false);assert.equal(await first.evaluate(node=>document.activeElement===node),true);
@@ -73,6 +94,22 @@ try{
     await page.locator('[data-action=reset-exposure]').click();assert.equal(await page.locator('.product-data-row').count(),3);
     assert.equal(await exposure.inputValue(),'');
   }
+  const exposureForm=page.locator('#exposure-filters'),exposureMenu=page.getByRole('listbox',{name:'曝光筛选运算符'});
+  assert.equal(await exposureForm.getByRole('combobox').count(),20);
+  for(const [index,trigger] of (await exposureForm.getByRole('combobox').all()).entries()){
+    const id=await trigger.getAttribute('data-exposure-key'),input=exposureForm.locator(`[name="val:${id}"]`);
+    await trigger.click();await exposureMenu.getByRole('option',{name:'等于',exact:true}).click();
+    assert.equal(await trigger.textContent(),'等于');
+    await input.click();await page.keyboard.type(`${index}.5`);assert.equal(await input.inputValue(),`${index}.5`);
+  }
+  const firstOperator=exposureForm.getByRole('combobox').first();
+  await firstOperator.press('ArrowDown');await page.keyboard.press('Home');await page.keyboard.press('Enter');
+  assert.equal(await firstOperator.textContent(),'大于');
+  await firstOperator.click();await exposureMenu.getByRole('option',{name:'小于',exact:true}).click();
+  assert.equal(await firstOperator.textContent(),'小于');
+  await firstOperator.click();await page.keyboard.press('Escape');assert.equal(await firstOperator.getAttribute('aria-expanded'),'false');
+  await exposureForm.getByRole('button',{name:'重置',exact:true}).click();
+  assert.ok((await exposureForm.locator('input[type=number]').evaluateAll(inputs=>inputs.every(input=>input.value===''))));
   await page.setViewportSize({width:1440,height:900});
   await page.getByRole('button',{name:'列',exact:true}).click();
   await page.evaluate(()=>self.holdPreferenceSave=true);

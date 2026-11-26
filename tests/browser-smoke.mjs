@@ -38,7 +38,7 @@ try{
   await page.locator('[data-metric="pv"]').click();assert.equal(await page.locator('[data-metric="pv"]').isChecked(),true);assert.match(await page.locator('#metric-warning').textContent(),/至少需要选择 4/);
   await page.locator('[data-metric="order_cnt"]').click();assert.equal(await page.locator('thead th').filter({hasText:'订单数'}).count(),1);
   await page.locator('[data-metric="order_cnt"]').click();await page.getByRole('button',{name:'取消',exact:true}).click();report.checks.push('23 column options; minimum guard; actual header updates');
-  await page.getByRole('button',{name:'曝光筛选',exact:true}).click();assert.equal(await page.locator('#exposure-filters input').count(),20);
+  await page.getByRole('button',{name:'曝光筛选',exact:true}).click();assert.equal(await page.locator('#exposure-filters input[type=number]').count(),20);
   await page.getByRole('button',{name:'曝光筛选',exact:true}).click();report.checks.push('20 distinct original exposure filters');
   await page.getByRole('button',{name:'筛选商品',exact:true}).click();
   for(const name of ['days','updateDays']){

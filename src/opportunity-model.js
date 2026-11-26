@@ -88,9 +88,8 @@ export function parseOpportunityCategories(payload) {
   return categories;
 }
 
-// The original cascader uses checkedStrategy="parent". A child can be unchecked
-// under a selected parent, and a fully selected branch is sent as its parent.
-export function opportunityCategorySelection(categories, values, change) {
+// Opportunity search uses the parent strategy. Product search uses Arco's default leaf strategy.
+export function opportunityCategorySelection(categories, values, change, {strategy='parent'}={}) {
   const byId=new Map(categories.map(item=>[item.id,item]));
   const children=new Map();
   for(const item of categories){
@@ -121,7 +120,8 @@ export function opportunityCategorySelection(categories, values, change) {
   if(!change)return marks;
   const next=values.filter(item=>!byId.has(String(item.cate_id)));
   for(const item of categories){
-    if(marks.get(item.id)==='checked'&&!item.path.slice(0,-1).some(id=>marks.get(id)==='checked')){
+    const included=strategy==='child'?!children.has(item.id):!item.path.slice(0,-1).some(id=>marks.get(id)==='checked');
+    if(marks.get(item.id)==='checked'&&included){
       next.push({cate_id:Number(item.id),level:item.level});
     }
   }

@@ -28,7 +28,7 @@ export const readProducts=async options=>options.scopeOnly?{context:scope}:{
 const lead={lead_id:'7702437620249171764',lead_name:'gantz figure',pic_url:[],clue_tag_info_list:[],level3_cate_name_key:'magellan_78'};
 const type={name:'热搜词',val:111111};
 export const readOpportunities=async options=>options.categories?{
-  categories:[{id:'77',path:['77'],label:'玩具',name:'玩具',parentId:'0'},{id:'78',path:['77','78'],label:'玩具 / 模型玩具',name:'模型玩具',parentId:'77'}],
+  categories:[{id:'77',path:['77'],label:'玩具',name:'玩具',parentId:'0'},{id:'78',path:['77','78'],label:'玩具 / 模型玩具',name:'模型玩具',parentId:'77'},{id:'79',path:['77','79'],label:'玩具 / 拼图',name:'拼图',parentId:'77'}],
 }:{
   opportunities:[lead],total:1,page:1,pageSize:100,hasMore:false,context:scope,keyword:options.keyword??'',
   categoryInfos:options.categoryInfos??[],types:[type],opportunityType:type.val,typeConfig:type,
@@ -71,7 +71,29 @@ try{
  };
  await page.goto(origin+'/app.html');await page.locator('.product-table [data-select]').first().waitFor();
  await page.locator('[data-action=columns]').click();assert.equal(await modal.locator('[data-metric]').count(),23);await capture('product-columns');await modal.locator('[data-action=close-modal]').click();
- await page.getByRole('button',{name:'筛选商品',exact:true}).click();await page.locator('[data-action=choose-product-categories]').click();await modal.locator('[data-product-category="77"]').waitFor();await modal.locator('summary').first().click({position:{x:4,y:12}});await modal.locator('[data-product-category="78"]').check();await capture('product-category');await modal.locator('[data-action=close-modal]').click();report.checks.push('original 23 metric controls/group operations and category hierarchy/selected path fit six widths');
+ await page.getByRole('button',{name:'筛选商品',exact:true}).click();
+ const categoryTrigger=page.locator('[data-action=choose-product-categories]'),category=page.getByRole('group',{name:'商品类目选项'});
+ for(const [width,height] of [[1440,900],[1024,768],[768,740],[390,844],[320,568],[640,360]]){
+  await page.setViewportSize({width,height});await categoryTrigger.click();
+  const branch=category.locator('summary').first();await branch.waitFor();
+  if(!await branch.evaluate(node=>node.parentElement.open))await branch.getByText('玩具',{exact:true}).click();
+  await category.getByRole('checkbox',{name:'模型玩具',exact:true}).setChecked(true);
+  assert.equal(await categoryTrigger.textContent(),'玩具 / 模型玩具');
+  const bounds=await category.boundingBox();
+  assert.ok(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=width+1&&bounds.y+bounds.height<=height+1,JSON.stringify(bounds));
+  const file=`gallery-actual-product-category-${width}x${height}.png`;
+  await page.screenshot({path:path.join(reports,file)});report.screenshots.push(file);
+  await page.keyboard.press('Escape');await category.waitFor({state:'hidden'});
+ }
+ await page.setViewportSize({width:1440,height:900});
+ await categoryTrigger.click();
+ await category.getByRole('checkbox',{name:'拼图',exact:true}).click();
+ assert.equal(await categoryTrigger.textContent(),'玩具 / 模型玩具+1');
+ await page.getByRole('button',{name:'移除当前类目',exact:true}).click();
+ assert.equal(await categoryTrigger.textContent(),'玩具 / 拼图');
+ await page.getByRole('button',{name:'清空商品类目',exact:true}).click();
+ assert.equal(await categoryTrigger.textContent(),'选择类目');
+ report.checks.push('original 23 metric controls/group operations and category hierarchy/selected path fit six widths');
  await page.goto(origin+'/app.html?view=flashsales');await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor();await page.locator('[data-action=preview-flash-skus]').first().click();await modal.locator('[data-flash-sku]').first().waitFor();await modal.locator('[data-sku-batch-key]').first().check();await capture('single-sku');await modal.getByRole('button',{name:'下一页',exact:true}).click();assert.equal(await modal.locator('[data-flash-sku]').count(),5);await modal.getByRole('button',{name:'完成设置',exact:true}).click();
  await page.locator('[data-action=open-flash-sku-batch]').click();
  const skuTable=modal.locator('#flash-sku-settings');

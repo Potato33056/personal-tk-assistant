@@ -671,9 +671,25 @@ try {
       await overviewFrame.getByRole('checkbox',{name:'选择商品 9007199254740993999',exact:true}).uncheck();
       report.tests.productTitleBatchRespectsExplicitSelection=true;
       await overviewFrame.getByRole('button',{name:'筛选商品',exact:true}).click();
-      await overviewFrame.locator('#product-filters input[name="keyword"]').fill('第二页商品');
       const basicFilters=overviewFrame.locator('#product-filters');
+      const keyword=basicFilters.locator('[name=keyword]');
+      await keyword.click();assert.equal(await keyword.evaluate(node=>document.activeElement===node),true);
+      await seller.keyboard.insertText('第二页商品');assert.equal(await keyword.inputValue(),'第二页商品');
+      for(const key of ['days','updateDays']){
+        const input=basicFilters.locator(`[name=${key}]`);
+        await input.click();await seller.keyboard.type('4.5');assert.equal(await input.inputValue(),'4.5');
+        await seller.keyboard.press('ControlOrMeta+a');await seller.keyboard.press('Backspace');
+      }
       const originalStart=await basicFilters.locator('[name="dateStart"]').inputValue();
+      const originalEnd=await basicFilters.locator('[name="dateEnd"]').inputValue();
+      for(const [field,label,date] of [['dateStart','选择曝光开始日期',originalStart],['dateEnd','选择曝光结束日期',originalEnd]]){
+        await basicFilters.getByRole('button',{name:label,exact:true}).click();
+        const calendar=basicFilters.getByRole('dialog',{name:'曝光数据日期'});
+        await calendar.getByRole('button',{name:'上个月',exact:true}).click();
+        await calendar.getByRole('button',{name:'下个月',exact:true}).click();
+        await calendar.getByRole('button',{name:date,exact:true}).click();
+        assert.equal(await basicFilters.locator(`[name=${field}]`).inputValue(),date);
+      }
       await basicFilters.getByRole('button',{name:'近15天',exact:true}).click();
       await worker.evaluate(()=>{self.failProductMetricRange=true;});
       await basicFilters.getByRole('button',{name:'搜索',exact:true}).click();
@@ -710,13 +726,35 @@ try {
       assert.equal(metricsReload.filter(call=>call.path.endsWith('/products/list')).length,0);
       assert.equal(metricsReload.filter(call=>call.path.endsWith('/ttp/product/list')).length,2);
       report.tests.storeWideProducts={listCount:51,coverage:2,localPagination:true,crossPageFilter:true,fullExport:true,independentMetricsReload:true};
-      await overviewFrame.getByRole('button',{name:'选择类目',exact:true}).click();
-      const tierOne=overviewFrame.locator('dialog').getByRole('checkbox',{name:'一级类目',exact:true});
-      await tierOne.check();
-      await overviewFrame.getByRole('button',{name:'完成',exact:true}).click();
+      const categoryTrigger=basicFilters.locator('[data-action=choose-product-categories]');
+      await categoryTrigger.click();
+      const categoryOptions=basicFilters.getByRole('group',{name:'商品类目选项'});
+      await categoryOptions.getByText('一级类目',{exact:true}).click();
+      await categoryOptions.getByText('二级类目',{exact:true}).click();
+      await categoryOptions.getByRole('checkbox',{name:'配件',exact:true}).click();
+      assert.equal(await categoryTrigger.textContent(),'一级类目 / 二级类目 / 配件');
+      await seller.keyboard.press('Escape');await categoryOptions.waitFor({state:'hidden'});
       await overviewFrame.getByRole('button',{name:'搜索',exact:true}).click();
       await overviewFrame.getByText('已选 0 项 · 共 50 条',{exact:true}).waitFor();
-      await overviewFrame.getByRole('button',{name:'重置',exact:true}).click();
+      await categoryTrigger.click();assert.equal(await categoryOptions.getByRole('checkbox',{name:'一级类目',exact:true}).isChecked(),true);
+      await basicFilters.getByRole('button',{name:'清空商品类目',exact:true}).click();
+      assert.equal(await categoryTrigger.textContent(),'选择类目');
+      await basicFilters.getByRole('button',{name:'搜索',exact:true}).click();
+      await overviewFrame.getByText('已选 0 项 · 共 51 条',{exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'曝光筛选',exact:true}).click();
+      const exposure=overviewFrame.locator('#exposure-filters');
+      const comparison=exposure.getByRole('combobox').first();
+      await comparison.click();
+      await exposure.getByRole('listbox',{name:'曝光筛选运算符'}).getByRole('option',{name:'大于',exact:true}).click();
+      assert.equal(await comparison.textContent(),'大于');
+      const threshold=exposure.locator('input[type=number]').first();
+      await threshold.click();await seller.keyboard.type('7.5');assert.equal(await threshold.inputValue(),'7.5');
+      await exposure.getByRole('button',{name:'应用筛选',exact:true}).click();
+      await overviewFrame.getByText('已选 0 项 · 共 1 条',{exact:true}).waitFor();
+      await exposure.getByRole('button',{name:'重置',exact:true}).click();
+      await overviewFrame.getByText('已选 0 项 · 共 51 条',{exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'曝光筛选',exact:true}).click();
+      report.tests.productFilterControls={actualDrawer:true,keyboardTextAndNumbers:true,calendarPointer:true,categoryPathAndClear:true,exposureOptionPointerAndApply:true};
       await worker.evaluate(()=>{self.fixtureRequests=[];self.holdProductCount=new Promise(resolve=>{self.releaseProductCount=resolve;});});
       const reloaded=seller.waitForEvent('framenavigated',{predicate:candidate=>candidate===overviewFrame});
       await overviewFrame.evaluate(()=>location.reload());
