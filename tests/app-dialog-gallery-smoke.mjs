@@ -17,9 +17,9 @@ const products=Array.from({length:972},(_,index)=>({
   id:String(1737520807745127561n+BigInt(index)),name:name+' '+index,title:name+' '+index,
   image:'${origin}/fixture-image.gif',stock:89991,categoryId:'78',categoryName:'模型玩具',priceRange,
   activities:['[W-TH] 折扣50%'],gmvInfos:{stats:{}},
-  skus:Array.from({length:25},(_,sku)=>({
+  skus:Array.from({length:index===0?25:index<=678?8:7},(_,sku)=>({
     sku_id:String(1737520807746129001n+BigInt(index*25+sku)),sku_name:'สีแดง รุ่นโมเดลมีข้อต่อ '+sku,
-    inventory_quantity:1000,sale_price_range:priceRange,
+    inventory_quantity:sku===0?0:1000,sale_price_range:priceRange,
   })),
 }));
 export const readProducts=async options=>options.scopeOnly?{context:scope}:{
@@ -36,9 +36,10 @@ export const readOpportunities=async options=>options.categories?{
 export const readOpportunityProductCandidates=async()=>({
   matches:[{opportunityId:lead.lead_id,matchByCategory:true,products:products.slice(0,524)}],
 });
-export const readFlashSaleProducts=async(_page,_expected,_epoch,_category,options={})=>({
-  products:options.countOnly?[]:products,total:products.length,local:true,pending:null,context:scope,
-});
+export const readFlashSaleProducts=async(_page,_expected,_epoch,_category,options={})=>{
+  const rows=new URLSearchParams(location.search).has('noSku')?[{...products[0],skus:[]}]:products;
+  return {products:options.countOnly?[]:rows,total:rows.length,local:true,pending:null,context:scope};
+};
 export const readFlashExclusions=async()=>new Map();
 export const watchFlashExclusions=()=>()=>{};
 export const refreshFlashExclusions=async()=>{};
@@ -57,8 +58,8 @@ try{
  await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin){report.realNetworkRequests++;return route.abort();}const file=url.pathname.slice(1);if(file==='platform.js')return route.fulfill({contentType:'text/javascript; charset=utf-8',body:platform});if(file==='fixture-image.gif')return route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAHSMuAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==','base64')});return files.has(file)?route.fulfill({path:path.join(dist,file)}):route.fulfill({status:404});});
  page=await context.newPage();page.on('pageerror',error=>report.errors.push(error.message));
  const modal=page.locator('#modal');
- const capture=async name=>{
-  for(const [width,height] of [[1440,900],[1024,768],[768,740],[390,844],[320,568],[640,360]]){
+ const capture=async (name,additionalSizes=[])=>{
+  for(const [width,height] of [[1440,900],[1024,768],[768,740],[390,844],[320,568],[640,360],...additionalSizes]){
    await page.setViewportSize({width,height});
    const geometry=await modal.evaluate(node=>{const b=node.getBoundingClientRect(),layout=node.querySelector(':scope > .modal-layout'),body=layout.querySelector('.modal-body')||layout.querySelector('#flash-sku-settings'),foot=layout.querySelector(':scope > .modal-foot');return {left:b.left,right:b.right,top:b.top,bottom:b.bottom,bodyHeight:body.clientHeight,bodyWidth:body.clientWidth,bodyScrollWidth:body.scrollWidth,documentWidth:document.documentElement.scrollWidth,footer:foot?{bottom:foot.getBoundingClientRect().bottom,top:foot.getBoundingClientRect().top}:null};});
    assert.ok(geometry.left>=0&&geometry.right<=width+.5&&geometry.top>=0&&geometry.bottom<=height+.5,name+JSON.stringify(geometry));assert.equal(geometry.documentWidth,width);assert.ok(geometry.bodyHeight>0,name);
@@ -72,9 +73,77 @@ try{
  await page.locator('[data-action=columns]').click();assert.equal(await modal.locator('[data-metric]').count(),23);await capture('product-columns');await modal.locator('[data-action=close-modal]').click();
  await page.getByRole('button',{name:'筛选商品',exact:true}).click();await page.locator('[data-action=choose-product-categories]').click();await modal.locator('[data-product-category="77"]').waitFor();await modal.locator('summary').first().click({position:{x:4,y:12}});await modal.locator('[data-product-category="78"]').check();await capture('product-category');await modal.locator('[data-action=close-modal]').click();report.checks.push('original 23 metric controls/group operations and category hierarchy/selected path fit six widths');
  await page.goto(origin+'/app.html?view=flashsales');await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor();await page.locator('[data-action=preview-flash-skus]').first().click();await modal.locator('[data-flash-sku]').first().waitFor();await modal.locator('[data-sku-batch-key]').first().check();await capture('single-sku');await modal.getByRole('button',{name:'下一页',exact:true}).click();assert.equal(await modal.locator('[data-flash-sku]').count(),5);await modal.getByRole('button',{name:'完成设置',exact:true}).click();
- await page.locator('[data-flash-select]').first().check();await page.locator('[data-action=open-flash-sku-batch]').click();await capture('batch-sku');await modal.getByRole('button',{name:'完成设置',exact:true}).click();
+ await page.locator('[data-action=open-flash-sku-batch]').click();
+ const skuTable=modal.locator('#flash-sku-settings');
+ const skuPage=number=>modal.locator(`[data-action=flash-sku-batch-page][data-page="${number}"]`).filter({hasText:new RegExp('^'+number+'$')});
+ const skuRows=modal.locator('[data-flash-sku]');
+ await modal.getByText('共 7500 条',{exact:true}).waitFor();
+ await modal.getByText('已选 0',{exact:true}).waitFor();
+ assert.equal(await skuRows.count(),20);
+ const firstSku=skuRows.first();
+ assert.match(await firstSku.locator('td').nth(2).innerText(),/库存[：:]?\s*0/);
+ assert.match(await firstSku.locator('td').nth(4).innerText(),/^฿/);
+ assert.equal(await firstSku.getByRole('button',{name:'恢复默认'}).isDisabled(),true);
+ await capture('batch-sku-all',[[2560,1305]]);
+ await page.setViewportSize({width:390,height:844});
+ const pinned=await skuTable.evaluate(node=>{
+  const action=node.querySelector('thead th:last-child');
+  const start=action.getBoundingClientRect().right;
+  node.scrollLeft=node.scrollWidth;
+  const result={stable:Math.abs(action.getBoundingClientRect().right-start)<2,scrolled:node.scrollLeft>0};
+  node.scrollLeft=0;
+  return result;
+ });
+ assert.deepEqual(pinned,{stable:true,scrolled:true});
+ await page.setViewportSize({width:1440,height:900});
+ await skuPage(375).click();
+ await modal.locator('[aria-current=page]').filter({hasText:'375'}).waitFor();
+ assert.equal(await skuRows.count(),20);
+ await modal.getByRole('button',{name:'下一页',exact:true}).waitFor();
+ assert.equal(await modal.getByRole('button',{name:'下一页',exact:true}).isDisabled(),true);
+ const lastSkuId=String(1737520807746129001n+BigInt(971*25+6));
+ assert.equal(await skuRows.last().getAttribute('data-flash-sku'),lastSkuId);
+ const skuToCheck=skuRows.nth(10).getByRole('checkbox');
+ await skuToCheck.scrollIntoViewIfNeeded();
+ const beforeSelection=await skuTable.evaluate(node=>node.scrollTop);
+ assert.ok(beforeSelection>0);
+ await skuToCheck.check();
+ assert.ok(Math.abs(await skuTable.evaluate(node=>node.scrollTop)-beforeSelection)<2);
+ await modal.getByText('已选 1',{exact:true}).waitFor();
+ assert.equal(await modal.getByRole('button',{name:'应用',exact:true}).isDisabled(),true);
+ await modal.locator('[data-batch-limit]').fill('7');
+ await modal.getByRole('button',{name:'应用',exact:true}).click();
+ assert.equal(await skuRows.nth(10).locator('[data-flash-sku-limit]').inputValue(),'7');
+ assert.equal(await skuRows.nth(9).locator('[data-flash-sku-limit]').inputValue(),'');
+ const batchLimit=modal.locator('[data-batch-limit]');
+ await batchLimit.fill('0');
+ await batchLimit.press('Tab');
+ assert.equal(await batchLimit.inputValue(),'不限购');
+ assert.equal(await modal.locator('[data-batch-limit-unit]').isHidden(),true);
+ await modal.getByRole('button',{name:'应用',exact:true}).click();
+ assert.equal(await skuRows.nth(10).locator('[data-flash-sku-limit]').inputValue(),'');
+ assert.equal(await skuRows.nth(10).getByRole('button',{name:'恢复默认'}).isEnabled(),true);
+ await modal.locator('[data-action=reset-flash-sku-batch]').click();
+ assert.equal(await skuRows.nth(10).locator('[data-flash-sku-limit]').inputValue(),'');
+ await modal.locator('[data-sku-all]').check();
+ await modal.getByText('已选 7500',{exact:true}).waitFor();
+ await modal.locator('[data-sku-all]').uncheck();
+ await skuPage(1).click();
+ await modal.getByText('已选 0',{exact:true}).waitFor();
+ assert.equal(await skuRows.first().getAttribute('data-flash-sku'),'1737520807746129001');
+ await modal.getByRole('button',{name:'完成设置',exact:true}).click();
+ await page.locator('[data-flash-select]').first().check();await page.locator('[data-action=open-flash-sku-batch]').click();
+ await modal.getByText('共 25 条',{exact:true}).waitFor();await capture('batch-sku');await modal.getByRole('button',{name:'完成设置',exact:true}).click();
+ report.checks.push('unselected product scope opens 7,500 SKUs with none selected; direct last page, selection scroll, per-SKU limits, reset and cross-page selection match source');
  await page.locator('#flash-activity [type=submit]').click();await modal.locator('#flash-title-prefix').waitFor();assert.equal(await modal.locator('[data-action=confirm-flash]').count(),1);await capture('create-flash');await modal.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>promotionFixture.calls.some(call=>call.kind==='mock-create')),false);report.checks.push('single/batch SKU original selections and 20-page size; flash confirmation cancels with zero create calls');
  await page.goto(origin+'/app.html?view=discounts');await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor();for(const [name,offset] of [['start',3600000],['end',7200000]])await page.locator('#flash-activity [name='+name+']').fill(new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(Date.now()+offset)).replace(' ','T'));await page.locator('[data-flash-select]').first().check();await page.locator('#flash-activity [type=submit]').click();await modal.locator('#flash-title-prefix').waitFor();await capture('create-discount');await modal.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>promotionFixture.calls.some(call=>call.kind==='mock-create')),false);report.checks.push('independent discount confirmation keeps original period/value summary and cancel sends nothing');
+ await page.goto(origin+'/app.html?view=flashsales&noSku=1');
+ await page.getByText('已读取 1/1 件候选商品',{exact:true}).waitFor();
+ await page.locator('[data-action=open-flash-sku-batch]').click();
+ await modal.getByText('该范围暂无可设置的 SKU',{exact:true}).waitFor();
+ assert.equal(await modal.locator('table').count(),0);
+ await modal.getByRole('button',{name:'完成设置',exact:true}).click();
+ report.checks.push('a nonempty product scope with no valid SKU opens the original empty state');
  await page.goto(origin+'/app.html?view=opportunities');await page.getByText('gantz figure',{exact:true}).waitFor();await page.locator('[data-action=opportunity-match]').first().click();await modal.getByText('同类目有库存商品 524 件',{exact:true}).waitFor();assert.equal(await modal.locator('tbody tr').count(),20);await capture('in-store-match');await modal.getByRole('button',{name:'下一页',exact:true}).click();assert.equal(await modal.locator('tbody tr').count(),20);await modal.locator('[data-action=close-modal]').click();report.checks.push('actual matching read fixture keeps 524 candidates and original 20-row pagination/table scroll');
  await page.goto(origin+'/app.html');await page.locator('[data-action=write-product][data-kind=deactivate]').first().click();await modal.locator('[data-action=confirm-product-write]').click();await modal.getByRole('heading',{name:'商品操作未完成',exact:true}).waitFor();assert.equal(await modal.locator('[role=alert]').textContent(),longUnsentError);await capture('long-operation-error');await modal.getByRole('button',{name:'关闭',exact:true}).click();assert.equal(await page.evaluate(()=>self.mockRejectedOperations),1);assert.equal(await page.locator('[data-select="1737520807745127561"]').count(),1);report.checks.push('unsent operation failure keeps its full long service error in the real modal at six sizes, with no request or product removal');
  assert.deepEqual(report.errors,[]);assert.equal(report.realNetworkRequests,0);report.passed=true;await fs.writeFile(path.join(reports,'app-dialog-gallery-check.json'),JSON.stringify(report,null,2));console.log(JSON.stringify({passed:true,checks:report.checks.length,screenshots:report.screenshots.length}));

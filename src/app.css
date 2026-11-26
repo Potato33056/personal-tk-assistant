@@ -884,6 +884,11 @@ button.danger-primary, button.danger-primary:hover:enabled {
 }
 .flash-sku-editor > .modal-head { grid-area: header }
 .flash-sku-editor > .modal-foot { grid-area: footer }
+.flash-sku-editor .flash-sku-pagination { justify-content: flex-start; margin: 0; min-width: 0 }
+.flash-sku-pagination .page-steps { flex-wrap: wrap; gap: 4px }
+.flash-sku-pagination .page-steps button { min-width: 32px; padding-inline: 8px }
+.flash-sku-pagination button[aria-current=page] { color: var(--accent); background: var(--accent-wash); opacity: 1 }
+.flash-sku-total { color: var(--muted); font-size: 12px; white-space: nowrap }
 .flash-sku-sidebar {
   grid-area: batch;
   display: flex;
@@ -917,7 +922,12 @@ button.danger-primary, button.danger-primary:hover:enabled {
   overscroll-behavior: contain;
 }
 .flash-sku-editor table { min-width: 755px }
-.flash-sku-editor th:first-child { min-width: 65px; white-space: nowrap }
+.flash-sku-editor th { white-space: nowrap }
+.flash-sku-editor th:first-child { min-width: 65px }
+.flash-sku-editor th:nth-child(3) { min-width: 100px }
+.flash-sku-editor :is(th, td):last-child { position: sticky; right: 0; box-shadow: -1px 0 0 var(--line) }
+.flash-sku-editor th:last-child { z-index: 3 }
+.flash-sku-editor td:last-child { z-index: 1; background: var(--surface) }
 .flash-sku-editor td:nth-child(2) { min-width: 135px; max-width: 250px; overflow-wrap: anywhere }
 .flash-sku-editor td:nth-child(4) { min-width: 150px }
 .flash-sku-editor td:nth-child(6) { width: 105px }
@@ -928,18 +938,24 @@ button.danger-primary, button.danger-primary:hover:enabled {
 .flash-sku-editor td { vertical-align: middle; font-size: 13px }
 .flash-sku-editor td:nth-child(2) { font-weight: 600 }
 .flash-sku-editor td:nth-child(2) small { font-weight: 400 }
-.flash-sku-editor td[data-flash-sku-preview] { background: color-mix(in srgb, var(--accent) 7%, var(--surface)) }
+.flash-sku-editor .flash-sku-preview-cell { background: color-mix(in srgb, var(--accent) 7%, var(--surface)) }
 .flash-sku-editor tr[data-flash-sku]:has([data-sku-batch-key]:checked) td { background: var(--accent-wash) }
-.flash-sku-editor tr[data-flash-sku]:has([data-sku-batch-key]:checked) td[data-flash-sku-preview] { background: color-mix(in srgb, var(--accent) 14%, var(--surface)) }
+.flash-sku-editor tr[data-flash-sku]:has([data-sku-batch-key]:checked) .flash-sku-preview-cell { background: color-mix(in srgb, var(--accent) 14%, var(--surface)) }
 .flash-sku-editor td:last-child button { border: 0; background: transparent; color: var(--accent); padding-inline: 4px; font-size: 12px }
+.flash-sku-editor td:last-child button:disabled { color: var(--muted) }
 .flash-sku-price-controls { display: grid; gap: 6px }
 .flash-sku-price-controls :is(input, select) { padding: 6px 7px; min-height: 34px }
 .flash-sku-price-controls .number-unit { padding-inline: 5px }
-.flash-sku-price-controls:has(select) { grid-template-columns: minmax(91px, 1fr) minmax(75px, 1fr) }
-.flash-sku-editor [data-flash-sku-preview] { color: var(--accent); font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums }
+.flash-sku-price-controls:has(select) { grid-template-columns: minmax(108px, 1fr) minmax(75px, 1fr) }
+.flash-sku-preview-cell :is([data-flash-sku-preview], [data-flash-sku-preview-unit]) { color: var(--accent); font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums }
+.flash-sku-limit-control .number-unit { padding-inline: 5px }
 .flash-sku-product { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere }
-.flash-sku-product img { width: 40px; height: 40px; object-fit: contain; flex: none; border-radius: 4px }
-.flash-sku-product :is(strong, span) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
+.flash-sku-product :is(img, .flash-sku-image-placeholder) { width: 40px; height: 40px; object-fit: contain; flex: none; border-radius: 4px }
+.flash-sku-image-placeholder { display: grid; place-items: center; background: var(--soft); color: var(--muted); font-size: 10px }
+.flash-sku-product :is(strong, .flash-sku-product-name) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
+.flash-sku-identity { min-width: 0 }
+.flash-sku-product .flash-sku-product-name { -webkit-line-clamp: 2 }
+.flash-sku-editor .flash-sku-stock { white-space: nowrap }
 .flash-sku-product + small { margin: 0 }
 @media (max-width: 639px), (max-width: 800px) and (min-height: 521px) {
   .flash-sku-editor {

@@ -1073,7 +1073,7 @@ try {
       assert.equal(await flash.getByLabel('客户限购',{exact:true}).isEnabled(),true);
       await flash.getByRole('button',{name:/^SKU 设置(?: · 已设置)?$/}).click();
       await flash.getByRole('heading',{name:'SKU 设置',exact:true}).waitFor();
-      await flash.getByRole('cell',{name:'40.00',exact:true}).waitFor();
+      await flash.getByRole('cell',{name:/^€\s*40\.00$/}).waitFor();
       await flash.getByText(/9007199254740993112/).waitFor();
       await flash.getByLabel('SKU 9007199254740993112 价格数值').fill('20.56');
       await flash.getByLabel('SKU 9007199254740993112 价格数值').press('Tab');
@@ -1092,12 +1092,12 @@ try {
       assert.equal(await flash.getByLabel('SKU 9007199254740993112 总限购量').inputValue(),'13');
       await flash.getByLabel('SKU 9007199254740993112 价格数值').fill('35');
       await flash.getByLabel('SKU 9007199254740993112 总限购量').fill('12');
-      await flash.getByRole('cell',{name:'35.00',exact:true}).waitFor();
+      await flash.getByRole('cell',{name:/^€\s*35\.00$/}).waitFor();
       assert.equal(await flash.getByRole('button',{name:'保存 SKU 设置',exact:true}).count(),0);
       await flash.getByRole('button',{name:'完成设置',exact:true}).click();
       await flash.getByRole('button',{name:'SKU 设置 · 已设置',exact:true}).click();
       assert.equal(await flash.getByLabel('SKU 9007199254740993112 总限购量').inputValue(),'12');
-      await flash.getByRole('cell',{name:'35.00',exact:true}).waitFor();
+      await flash.getByRole('cell',{name:/^€\s*35\.00$/}).waitFor();
       await flash.getByRole('button',{name:'完成设置',exact:true}).click();
       await flashSeller.screenshot({path:path.join(reports,'flash-sale-original-entries.png'),fullPage:true});
       const beforeIncompleteSku=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).length);
@@ -1692,10 +1692,10 @@ try {
         await thai.getByLabel(`SKU ${thaiSkuId} 价格模式`).selectOption('fixed_price');
         await thai.getByLabel(`SKU ${thaiSkuId} 价格数值`).fill('35');
         await thai.getByLabel(`SKU ${thaiSkuId} 总限购量`).fill('1');
-        await thai.getByRole('cell',{name:'35.00',exact:true}).waitFor();
+        await thai.getByRole('cell',{name:/^฿\s*35\.00$/}).waitFor();
         await thai.getByRole('button',{name:'完成设置',exact:true}).click();
         await thai.getByRole('button',{name:'SKU 设置 · 已设置',exact:true}).click();
-        await thai.getByRole('cell',{name:'35.00',exact:true}).waitFor();
+        await thai.getByRole('cell',{name:/^฿\s*35\.00$/}).waitFor();
         assert.equal(await thai.getByLabel(`SKU ${thaiSkuId} 总限购量`).inputValue(),'1');
         await thai.getByRole('button',{name:'完成设置',exact:true}).click();
         await thai.getByRole('radio',{name:'自定义时间',exact:true}).check();
