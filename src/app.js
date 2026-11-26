@@ -127,7 +127,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.46';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.47';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -1295,14 +1295,16 @@ function flashSkuRowStatus(entry){
 }
 function refreshFlashSkuRow(row,entry,replaceValue=false){
   const setting=flashSkuRowStatus(entry),input=row.querySelector('[data-flash-sku-price]');
-  if(replaceValue)input.value=setting.value??'';
-  input.min=setting.mode==='discount'?'1':'0';
-  input.step=setting.mode==='discount'?'1':'0.01';
-  if(setting.mode==='discount')input.max='89';else input.removeAttribute('max');
-  const currency=currencyInfoForRegion(flashSkuBatch.scope.context?.region);
-  const unit=row.querySelector('[data-flash-sku-unit]');
-  unit.textContent=setting.mode==='discount'?'% OFF':currency?.symbol||'';
-  if(setting.mode==='discount')input.after(unit);else input.before(unit);
+  if(replaceValue){
+    input.value=setting.value??'';
+    input.min=setting.mode==='discount'?'1':'0';
+    input.step=setting.mode==='discount'?'1':'0.01';
+    if(setting.mode==='discount')input.max='89';else input.removeAttribute('max');
+    const currency=currencyInfoForRegion(flashSkuBatch.scope.context?.region);
+    const unit=row.querySelector('[data-flash-sku-unit]');
+    unit.textContent=setting.mode==='discount'?'% OFF':currency?.symbol||'';
+    if(setting.mode==='discount')input.after(unit);else input.before(unit);
+  }
   row.querySelector('[data-flash-sku-preview]').textContent=setting.preview;
   row.querySelector('[data-flash-sku-preview-unit]').hidden=!Number.isFinite(Number(setting.preview));
   row.querySelector('[data-flash-sku-error]').textContent=setting.error;
@@ -3030,6 +3032,12 @@ async function handleClick(event){
   }catch(error){toast(error.message);}
 }
 root.addEventListener('click',handleClick);modal.addEventListener('click',handleClick);
+for(const type of ['mousedown','click'])modal.addEventListener(type,event=>{
+  if(event.button!==0||event.target.matches('input')||flashSkuEditorDisabled())return;
+  const input=event.target.closest('.flash-sku-editor .flash-number')?.querySelector('input:enabled');
+  if(!input)return;
+  if(type==='mousedown')event.preventDefault();else input.focus();
+});
 modal.addEventListener('input',event=>{
   if(event.target.closest('#flash-sku-settings')&&!event.target.hasAttribute('data-flash-sku-mode'))updateFlashSkuSettings(event.target.closest('[data-flash-sku]'),event.target);
   if(event.target.form?.id==='traffic-filters'&&Object.hasOwn(trafficInputs,event.target.name)){
@@ -3048,7 +3056,6 @@ function normalizeFlashSkuInput(input,formatLimit=false){
   input.value=normalizePromotionNumber(input.value==='不限购'?'0':input.value,{min:input.min,max:input.max,step:input.step,precision:limit?0:2});
   if(input.hasAttribute('data-batch-price'))flashSkuBatch.price=input.value;
   else if(input.hasAttribute('data-batch-limit'))flashSkuBatch.limit=input.value;
-  else updateFlashSkuSettings(input.closest('[data-flash-sku]'),input);
   if(formatLimit&&limit&&input.value==='0')input.value=input.hasAttribute('data-batch-limit')?'不限购':'';
   refreshFlashSkuApply();
 }
@@ -3059,6 +3066,7 @@ modal.addEventListener('keydown',event=>{
   if(['ArrowUp','ArrowDown'].includes(event.key)){
     event.preventDefault();
     input.value=stepPromotionNumber(input.value==='不限购'?'0':input.value,{min:input.min,max:input.max,step:input.step,precision:input.matches('[data-flash-sku-limit],[data-batch-limit]')?0:2},event.key==='ArrowUp'?1:-1);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
     normalizeFlashSkuInput(input);
   }else if(event.key==='Enter')normalizeFlashSkuInput(input);
 });

@@ -84,6 +84,15 @@ try{
  assert.match(await firstSku.locator('td').nth(2).innerText(),/库存[：:]?\s*0/);
  assert.match(await firstSku.locator('td').nth(4).innerText(),/^฿/);
  assert.equal(await firstSku.getByRole('button',{name:'恢复默认'}).isDisabled(),true);
+ await page.setViewportSize({width:2560,height:1305});
+ await firstSku.locator('[data-flash-sku-unit]').click();
+ assert.equal(await firstSku.locator('[data-flash-sku-price]').evaluate(node=>document.activeElement===node),true,'the visible discount suffix focuses its input');
+ await firstSku.locator('.flash-sku-limit-control .number-unit').click();
+ assert.equal(await firstSku.locator('[data-flash-sku-limit]').evaluate(node=>document.activeElement===node),true,'the visible purchase-limit suffix focuses its input');
+ assert.equal(await firstSku.getByRole('button',{name:'恢复默认'}).isDisabled(),true,'moving focus does not create an override');
+ await modal.locator('[data-batch-limit-unit]').click();
+ assert.equal(await modal.locator('[data-batch-limit]').evaluate(node=>document.activeElement===node),true);
+ assert.equal(await firstSku.getByRole('button',{name:'恢复默认'}).isDisabled(),true);
  await capture('batch-sku-all',[[2560,1305]]);
  await page.setViewportSize({width:390,height:844});
  const pinned=await skuTable.evaluate(node=>{

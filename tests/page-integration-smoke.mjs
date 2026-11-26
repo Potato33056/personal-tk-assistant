@@ -1052,14 +1052,28 @@ try {
       await flash.getByRole('button',{name:'完成设置',exact:true}).click();
       await flash.getByRole('button',{name:'批量设置 SKU',exact:true}).click();
       assert.equal(await flash.locator('[data-flash-sku]').count(),20);
-      await flash.locator('[data-flash-sku-price]').first().fill('16');
-      assert.equal(await flash.locator('[data-flash-sku-price]').first().inputValue(),'16');
+      for(const select of [flash.locator('[data-batch-mode]'),flash.locator('[data-flash-sku-mode]').first()]){
+        await select.click();
+        assert.equal(await select.evaluate(node=>node.matches(':open')),true,'mouse click opens the price mode inside the extension iframe');
+        await flashSeller.keyboard.press('ArrowDown');
+        await flashSeller.keyboard.press('Enter');
+        assert.equal(await select.inputValue(),'price_cut');
+      }
+      const batchValue=flash.locator('[data-batch-price]');
+      const rowValue=flash.locator('[data-flash-sku-price]').first();
+      for(const [value,unit] of [[batchValue,batchValue.locator('..').locator('.number-unit')],[rowValue,flash.locator('[data-flash-sku-unit]').first()]]){
+        await unit.click();
+        assert.equal(await value.evaluate(node=>document.activeElement===node),true);
+        await flashSeller.keyboard.type('16');
+        assert.equal(await value.inputValue(),'16');
+      }
+      assert.equal(await flash.getByRole('button',{name:'应用',exact:true}).isDisabled(),true,'batch entry is allowed without selection; applying still requires it');
       await flash.locator('[data-action="reset-flash-sku"]').first().click();
       await flash.getByRole('button',{name:'完成设置',exact:true}).click();
       await worker.evaluate(()=>{self.largeSkuFixture=false;});
       await flash.getByRole('button',{name:'同步商品',exact:true}).click();
       await flash.getByRole('button',{name:'全店创建秒杀活动',exact:true}).click({trial:true});
-      report.tests.promotionSkuEditor={singleAndBulkPageSize:20,secondPage:1,editPersistsAcrossPages:true,bulkRowsEditable:true,noInheritedMode:true};
+      report.tests.promotionSkuEditor={singleAndBulkPageSize:20,secondPage:1,editPersistsAcrossPages:true,bulkRowsEditable:true,noInheritedMode:true,pointerOpenedModes:true,pointerFocusedNumericFields:true};
       const completedSnapshotReads=flashCalls.length;
       await openNativePromotionPage(flash,'https://seller-de.tiktok.com/promotion/marketing-tools/management?tab=3',flashSeller);
       await flash.locator('#flash-search [name=keyword]').fill('离线秒杀');
@@ -1757,6 +1771,12 @@ try {
           report.tests.flashSaleHelp.productDiscountRequirements=true;
           assert.equal(await thai.locator('[name="timeType"]').count(),0);
           assert.equal(await thai.locator('[name="mode"]').count(),0);
+          await thai.getByRole('button',{name:'批量设置 SKU',exact:true}).click();
+          assert.equal(await thai.locator('[data-batch-mode],[data-flash-sku-mode]').count(),0);
+          const discountValue=thai.locator('[data-flash-sku-price]').first();
+          await thai.locator('[data-flash-sku-unit]').first().click();
+          assert.equal(await discountValue.evaluate(node=>document.activeElement===node),true);
+          await thai.getByRole('button',{name:'完成设置',exact:true}).click();
           assert.equal(await thai.locator('[name="groupSize"]').inputValue(),'1000');
           await thai.locator('[name="start"]').fill(thaiTime(Date.now()+86400000));
           await thai.locator('[name="end"]').fill(thaiTime(Date.now()+90000000));
