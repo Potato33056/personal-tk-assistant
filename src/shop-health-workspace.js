@@ -21,13 +21,21 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   const rows=()=>sortHealthShops(filterHealthShops(state.data?[state.data.shop]:[],state.filters[mode]),{...state.filters[mode],currentKey:state.data?shopHealthKey(state.data.shop):''});
   const choice=(value,label,selected)=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(label)}</option>`;
   const select=(key,label,options,{pending=false}={})=>`<label class="field">${esc(label)}<select data-health-filter="${key}" ${pending?'disabled title="原作者跨店服务暂未接入"':''}>${options.map(([value,label])=>choice(value,label,state.filters[mode][key])).join('')}</select></label>`;
+  let rendering=false,pendingFocus=null;
   function render(){
+    if(rendering)return;
+    const focused=host.ownerDocument?.activeElement;
+    const focusAttribute=focused&&host.contains(focused)&&['data-health-filter','data-health-action','data-health-select-all','data-health-select','data-health-shop'].find(attribute=>focused.hasAttribute(attribute));
+    const focus=focusAttribute?{attribute:focusAttribute,value:focused.getAttribute(focusAttribute),index:[...host.querySelectorAll(`[${focusAttribute}]`)].filter(node=>node.getAttribute(focusAttribute)===focused.getAttribute(focusAttribute)).indexOf(focused),start:focused.selectionStart,end:focused.selectionEnd,
+      draft:focused.matches('input[type=search]')?focused.value:null}:focused&&focused===host.ownerDocument?.body?pendingFocus:null;
+    pendingFocus=null;
     const all=rows(),shop=all.find(shop=>shopHealthKey(shop)===state.selectedShop)||all[0],filter=state.filters[mode];
     if(shop)state.selectedShop=shopHealthKey(shop);
     const loaded=state.data?.shop;
     const stats=reviews?[['已绑定店铺',null],['差评率',null],['近30天差评',loaded?.negative_review_count],['有差评店铺',loaded?.negative_review_count==null?null:loaded.negative_review_count>0?1:0],['商品问题',loaded?.negative_review_stats?.product_count]]:
       [['已绑定店铺',null],['有违规店铺',loaded?.violation_count==null?null:loaded.violation_count>0?1:0],['关店',null],['违规记录',loaded?.violation_count],['待处理/可申诉',null]];
-    host.innerHTML=`<div class="workspace-stack secondary-workspace health-workspace"><p class="notice">当前店铺只读：从已登录商家会话读取。原作者跨店绑定、忽略和健康统计设置暂未接入。</p>
+    rendering=true;
+    try{host.innerHTML=`<div class="workspace-stack secondary-workspace health-workspace"><p class="notice">当前店铺只读：从已登录商家会话读取。原作者跨店绑定、忽略和健康统计设置暂未接入。</p>
       ${!canRead?'<p role="status">请在已登录的商家后台打开此页。</p>':''}
       ${state.error?`<p class="notice error" role="alert">${esc(state.error)}</p>`:''}
       ${(state.data?.warnings||[]).map(warning=>`<p class="notice error" role="alert">${esc(warning)}</p>`).join('')}
@@ -48,7 +56,16 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       <button type="button" data-health-action="sort">${esc((reviews?{basic_negative_review_rate:'差评率',negative_review_rate:'商责差评率',negative_review_count:'差评数'}[filter.sortBy]:'健康分')+' '+(filter.direction==='desc'?'高→低':'低→高'))}</button></div>
       ${all.length?all.map(shop=>`<div class="toolbar health-shop-row"><input type="checkbox" data-health-select="${esc(shopHealthKey(shop))}" aria-label="选择当前店铺" ${state.selected.has(shopHealthKey(shop))?'checked':''}><button type="button" data-health-shop="${esc(shopHealthKey(shop))}">${esc(shopHealthName(shop))} · 当前 · ${esc(shop.region_code)}</button></div>`).join(''):`<p class="secondary-empty">${state.data?'没有符合条件的店铺':'尚未读取店铺列表'}</p>`}
       <div class="toolbar health-shop-actions">${disabled('忽略')}${disabled('移除忽略')}${disabled('开启店铺健康统计')}</div></section>
-      <section class="surface health-details">${shop?details(shop):'<p class="secondary-empty">选择一个店铺查看健康明细</p>'}</section></div></div>`;
+      <section class="surface health-details">${shop?details(shop):'<p class="secondary-empty">选择一个店铺查看健康明细</p>'}</section></div></div>`;}finally{rendering=false;}
+    if(focus){
+      const control=[...host.querySelectorAll(`[${focus.attribute}]`)].filter(node=>node.getAttribute(focus.attribute)===focus.value)[focus.index];
+      if(control?.disabled)pendingFocus=focus;
+      else if(control){
+        if(focus.draft!==null)control.value=focus.draft;
+        control.focus({preventScroll:true});
+        if(typeof focus.start==='number')try{control.setSelectionRange(focus.start,focus.end);}catch{}
+      }
+    }
   }
   function distribution(shop){
     if(!shop)return '<p>尚未读取统计</p>';

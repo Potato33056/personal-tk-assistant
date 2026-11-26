@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {chromium,testChromeExecutable} from './browser-runtime.mjs';
+const dist=path.resolve('dist'),reports=path.resolve('reports'),origin='http://127.0.0.1:4394',files=new Set(await fs.readdir(dist));
+const platform=`
+export const isExtension=false;
+export const download=async()=>{};
+export const loadSaved=async()=>({});
+export const saveLocal=async()=>{};
+export const context=async()=>({connected:true,canReadProducts:true,canReadOpportunities:true,epoch:0,url:'https://seller-th.tiktok.com/homepage'});
+const scope={sellerId:'1234567890123456789',region:'TH',origin:'https://seller-th.tiktok.com',timeZone:'Asia/Bangkok'};
+const name='ของเล่นเสริมพัฒนาการเด็กต่อบล็อก ตัวต่อสีสันสดใสแบบ Morandi ขนาด 2x2 3x3 4x4 5x5';
+const priceRange={lowest_price:'฿372.93',highest_price:'฿549.40',lowest_price_value:'372.93'};
+const products=Array.from({length:972},(_,index)=>({
+  id:String(1737520807745127561n+BigInt(index)),name:name+' '+index,title:name+' '+index,
+  image:'${origin}/fixture-image.gif',stock:89991,categoryId:'78',categoryName:'模型玩具',priceRange,
+  activities:['[W-TH] 折扣50%'],gmvInfos:{stats:{}},
+  skus:Array.from({length:25},(_,sku)=>({
+    sku_id:String(1737520807746129001n+BigInt(index*25+sku)),sku_name:'สีแดง รุ่นโมเดลมีข้อต่อ '+sku,
+    inventory_quantity:1000,sale_price_range:priceRange,
+  })),
+}));
+export const readProducts=async options=>options.scopeOnly?{context:scope}:{
+  products:products.slice(0,30),total:30,page:1,pageSize:50,hasMore:false,context:scope,warnings:[],
+};
+const lead={lead_id:'7702437620249171764',lead_name:'gantz figure',pic_url:[],clue_tag_info_list:[],level3_cate_name_key:'magellan_78'};
+const type={name:'热搜词',val:111111};
+export const readOpportunities=async options=>options.categories?{
+  categories:[{id:'77',path:['77'],label:'玩具',name:'玩具',parentId:'0'},{id:'78',path:['77','78'],label:'玩具 / 模型玩具',name:'模型玩具',parentId:'77'}],
+}:{
+  opportunities:[lead],total:1,page:1,pageSize:100,hasMore:false,context:scope,keyword:options.keyword??'',
+  categoryInfos:options.categoryInfos??[],types:[type],opportunityType:type.val,typeConfig:type,
+};
+export const readOpportunityProductCandidates=async()=>({
+  matches:[{opportunityId:lead.lead_id,matchByCategory:true,products:products.slice(0,524)}],
+});
+export const readFlashSaleProducts=async(_page,_expected,_epoch,_category,options={})=>({
+  products:options.countOnly?[]:products,total:products.length,local:true,pending:null,context:scope,
+});
+export const readFlashExclusions=async()=>new Map();
+export const watchFlashExclusions=()=>()=>{};
+export const refreshFlashExclusions=async()=>{};
+export const saveFlashSnapshot=async()=>{};
+export const savePromotionPreferences=async(_kind,value)=>value;
+self.promotionFixture={calls:[]};
+export const createFlashSaleBatch=async()=>{self.promotionFixture.calls.push({kind:'mock-create'});throw Error('Fixture does not permit creation');};
+`;
+const report={realNetworkRequests:0,realStore:false,realWrites:false,realAI:false,errors:[],checks:[],screenshots:[]};
+const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true});
+let page;
+try{
+ const context=await browser.newContext({viewport:{width:1440,height:900},colorScheme:'light'});
+ await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin){report.realNetworkRequests++;return route.abort();}const file=url.pathname.slice(1);if(file==='platform.js')return route.fulfill({contentType:'text/javascript; charset=utf-8',body:platform});if(file==='fixture-image.gif')return route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAHSMuAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==','base64')});return files.has(file)?route.fulfill({path:path.join(dist,file)}):route.fulfill({status:404});});
+ page=await context.newPage();page.on('pageerror',error=>report.errors.push(error.message));
+ const modal=page.locator('#modal');
+ const capture=async name=>{
+  for(const [width,height] of [[1440,900],[1024,768],[768,740],[390,844],[320,568],[640,360]]){
+   await page.setViewportSize({width,height});
+   const geometry=await modal.evaluate(node=>{const b=node.getBoundingClientRect(),layout=node.querySelector(':scope > .modal-layout'),body=layout.querySelector('.modal-body')||layout.querySelector('#flash-sku-settings'),foot=layout.querySelector(':scope > .modal-foot');return {left:b.left,right:b.right,top:b.top,bottom:b.bottom,bodyHeight:body.clientHeight,bodyWidth:body.clientWidth,bodyScrollWidth:body.scrollWidth,documentWidth:document.documentElement.scrollWidth,footer:foot?{bottom:foot.getBoundingClientRect().bottom,top:foot.getBoundingClientRect().top}:null};});
+   assert.ok(geometry.left>=0&&geometry.right<=width+.5&&geometry.top>=0&&geometry.bottom<=height+.5,name+JSON.stringify(geometry));assert.equal(geometry.documentWidth,width);assert.ok(geometry.bodyHeight>0,name);
+   if(geometry.footer)assert.ok(geometry.footer.bottom<=geometry.bottom+.5,name);
+   if(!name.includes('sku'))assert.ok(geometry.bodyScrollWidth<=geometry.bodyWidth+1,name+' horizontal body overflow: '+JSON.stringify(geometry));
+   const file='gallery-actual-'+name+'-'+width+'x'+height+'.png';await page.screenshot({path:path.join(reports,file)});report.screenshots.push(file);
+  }
+  await page.setViewportSize({width:1440,height:900});
+ };
+ await page.goto(origin+'/app.html');await page.locator('.product-table [data-select]').first().waitFor();
+ await page.locator('[data-action=columns]').click();assert.equal(await modal.locator('[data-metric]').count(),23);await capture('product-columns');await modal.locator('[data-action=close-modal]').click();
+ await page.getByRole('button',{name:'筛选商品',exact:true}).click();await page.locator('[data-action=choose-product-categories]').click();await modal.locator('[data-product-category="77"]').waitFor();await modal.locator('summary').first().click({position:{x:4,y:12}});await modal.locator('[data-product-category="78"]').check();await capture('product-category');await modal.locator('[data-action=close-modal]').click();report.checks.push('original 23 metric controls/group operations and category hierarchy/selected path fit six widths');
+ await page.goto(origin+'/app.html?view=flashsales');await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor();await page.locator('[data-action=preview-flash-skus]').first().click();await modal.locator('[data-flash-sku]').first().waitFor();await modal.locator('[data-sku-batch-key]').first().check();await capture('single-sku');await modal.getByRole('button',{name:'下一页',exact:true}).click();assert.equal(await modal.locator('[data-flash-sku]').count(),5);await modal.getByRole('button',{name:'完成设置',exact:true}).click();
+ await page.locator('[data-flash-select]').first().check();await page.locator('[data-action=open-flash-sku-batch]').click();await capture('batch-sku');await modal.getByRole('button',{name:'完成设置',exact:true}).click();
+ await page.locator('#flash-activity [type=submit]').click();await modal.locator('#flash-title-prefix').waitFor();assert.equal(await modal.locator('[data-action=confirm-flash]').count(),1);await capture('create-flash');await modal.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>promotionFixture.calls.some(call=>call.kind==='mock-create')),false);report.checks.push('single/batch SKU original selections and 20-page size; flash confirmation cancels with zero create calls');
+ await page.goto(origin+'/app.html?view=discounts');await page.getByText('已读取 972/972 件候选商品',{exact:true}).waitFor();for(const [name,offset] of [['start',3600000],['end',7200000]])await page.locator('#flash-activity [name='+name+']').fill(new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(Date.now()+offset)).replace(' ','T'));await page.locator('[data-flash-select]').first().check();await page.locator('#flash-activity [type=submit]').click();await modal.locator('#flash-title-prefix').waitFor();await capture('create-discount');await modal.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>promotionFixture.calls.some(call=>call.kind==='mock-create')),false);report.checks.push('independent discount confirmation keeps original period/value summary and cancel sends nothing');
+ await page.goto(origin+'/app.html?view=opportunities');await page.getByText('gantz figure',{exact:true}).waitFor();await page.locator('[data-action=opportunity-match]').first().click();await modal.getByText('同类目有库存商品 524 件',{exact:true}).waitFor();assert.equal(await modal.locator('tbody tr').count(),20);await capture('in-store-match');await modal.getByRole('button',{name:'下一页',exact:true}).click();assert.equal(await modal.locator('tbody tr').count(),20);await modal.locator('[data-action=close-modal]').click();report.checks.push('actual matching read fixture keeps 524 candidates and original 20-row pagination/table scroll');
+ assert.deepEqual(report.errors,[]);assert.equal(report.realNetworkRequests,0);report.passed=true;await fs.writeFile(path.join(reports,'app-dialog-gallery-check.json'),JSON.stringify(report,null,2));console.log(JSON.stringify({passed:true,checks:report.checks.length,screenshots:report.screenshots.length}));
+}catch(error){report.failure={message:error.message,stack:error.stack,page:await page?.locator('body').innerText()};await fs.writeFile(path.join(reports,'app-dialog-gallery-check.json'),JSON.stringify(report,null,2));throw error;}finally{await browser.close();}

@@ -219,6 +219,7 @@ try {
         });
         report.tests.catalogLayouts.push(layout);
         assert.ok(layout.documentFits&&layout.tableFits&&layout.exportFits,JSON.stringify(layout));
+        assert.equal(layout.rowHeight,width===390?168:80);
         assert.ok(layout.rows.length&&layout.rows.every(height=>Math.abs(height-layout.rowHeight)<1),JSON.stringify(layout));
         assert.equal(layout.columnCount,width===390?2:3);
         if(width===390)assert.equal(layout.horizontalScroll,true);
@@ -228,7 +229,7 @@ try {
       await frame.waitForFunction(()=>innerWidth===1296);
       await frame.locator('.product-table-wrap').evaluate(wrap=>wrap.scrollTop=2800);
       const readRenderWindow=()=>frame.locator('.product-data-row').first().getAttribute('aria-rowindex');
-      await frame.waitForFunction(()=>document.querySelector('.product-data-row')?.ariaRowIndex==='18');
+      await frame.waitForFunction(()=>document.querySelector('.product-data-row')?.ariaRowIndex==='28');
       const wideWindowStart=await readRenderWindow();
       await seller.setViewportSize({width:390,height:900});
       await frame.waitForFunction(()=>innerWidth===390&&document.querySelector('.product-data-row')?.ariaRowIndex==='13');

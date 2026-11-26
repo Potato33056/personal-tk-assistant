@@ -9,3 +9,5 @@ Keep table overflow local to the table container. Use a browser fixture to check
 App workspaces use a scrollable navigation region, sticky page heading, and contained table overflow. Page-level export sits in the heading. For the virtual product table, pass the desktop and touch row heights from the same values used to calculate the row window. Test measured rows and table controls at desktop, tablet and phone widths.
 
 Use the panel viewport for shell navigation and the workspace's available width for form and column layout. Test narrow tables by reaching an actual trailing action after horizontal scrolling. Test short viewports with the modal open and verify that the header, scrolling content and footer stay usable.
+
+Use the light commerce palette for the shell, both promotion workspaces and dialog surfaces. Keep individual discount and flash form contracts when sharing the layout. Candidate tables use 60px flash and 84px discount rows. The product table uses 80px desktop and 168px touch rows. Keep product IDs and dates in the measured row when adjusting density.

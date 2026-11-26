@@ -8,7 +8,7 @@ const scripts=[
   'flash-sale-end-smoke','product-ranking-tools-smoke','video-download-smoke','creator-tools-smoke','native-product-tools-smoke',
   'product-image-replacement-smoke','product-image-replacement-worker-smoke','product-image-replacement-app-smoke','extra-tools-integration-smoke',
   'miaoshou-page-tools-smoke','miaoshou-image-history-smoke','mercado-tools-smoke','merchant-editor-tools-smoke','native-opportunity-tools-smoke','native-product-config-smoke','affiliate-workspace-smoke',
-  'erp-dialogs-smoke','module-dialog-visual-smoke','native-dialog-gallery-smoke'
+  'erp-dialogs-smoke','module-dialog-visual-smoke','native-dialog-gallery-smoke','app-dialog-gallery-smoke'
 ];
 for(const script of scripts){
   console.log('\nBrowser check: '+script);

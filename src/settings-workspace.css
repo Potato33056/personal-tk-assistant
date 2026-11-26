@@ -180,6 +180,7 @@
   .settings-workspace .settings-card-actions,
   .settings-cache-workspace .settings-save-actions { gap: 8px; }
   .settings-workspace button,
-  .settings-cache-workspace button { min-height: 42px; }
+  .settings-cache-workspace button,
+  .settings-workspace .field :is(input, select) { min-height: 44px; }
   .settings-workspace .settings-foundation .flash-number { max-width: none; }
 }

@@ -224,6 +224,18 @@
   .versions-workspace .version-card { padding: 0 }
   .versions-workspace :is(.version-card-head, .version-logs, .versions-context) { padding: 16px }
   .versions-workspace .version-highlight { margin-inline: 16px }
+  .secondary-workspace :is(button, input:not([type=checkbox], [type=radio]), select),
+  .collection-workspace .collection-table .actions button,
+  .health-workspace :is(.health-command-head .toolbar, .health-shop-head, .health-shop-actions) button,
+  .currency-workspace :is(.currency-mode-tabs, .currency-history-head) button,
+  .resources-workspace :is(.resource-video-links a, .resource-card-actions button) { min-height: 44px }
+}
+@media (pointer: coarse) {
+  .secondary-workspace :is(button, input:not([type=checkbox], [type=radio]), select),
+  .collection-workspace .collection-table .actions button,
+  .health-workspace :is(.health-command-head .toolbar, .health-shop-head, .health-shop-actions) button,
+  .currency-workspace :is(.currency-mode-tabs, .currency-history-head) button,
+  .resources-workspace :is(.resource-video-links a, .resource-card-actions button) { min-height: 44px }
 }
 @media (prefers-reduced-motion: no-preference) {
   .resources-workspace .resource-video-links a { transition: background-color 140ms, border-color 140ms }
