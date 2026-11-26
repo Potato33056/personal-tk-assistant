@@ -90,6 +90,7 @@ let currencyRegion=null;
 let collectionScope=null,collectionLoading=false,collectionError='',collectionBusy=false;
 let productListLoading=false,checkingProductCount=false,productMetricsSerial=0,productStats=new Map(),reloadClearedMetrics=false;
 let productCategories=[],productCategoryDraft=[],productCategorySelection=[];
+let productSearchDraft=null,productExposureDraft=null;
 let productWrite=null,productWriteBusy=false,titleQueue=[],trafficFilter=null;
 let titleWorkspaceController=null,titleWorkspaceHost=null,titleWorkspaceIdentity='',titleWorkspaceBusy=false;
 let trafficInputs={days:7,updated:7,limit:0};
@@ -127,7 +128,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.48';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.49';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -154,7 +155,7 @@ function render(){
   if(state.view==='studio'&&lastRenderedView==='studio'&&studioForm?.dataset.studioFormMode===state.studioType)captureStudioForm(studioForm);
   const focused=document.activeElement;
   const titleFocus=titleWorkspaceHost?.contains(focused)?{node:focused,start:focused.selectionStart,end:focused.selectionEnd}:null;
-  const formSelector=['flash-activity','flash-search','product-fetch-settings','image-form'].includes(focused?.form?.id)?'#'+focused.form.id:focused?.form?.matches('[data-image-studio-form]')?'[data-image-studio-form]':null;
+  const formSelector=['flash-activity','flash-search','product-filters','exposure-filters','opportunity-search','product-fetch-settings','image-form'].includes(focused?.form?.id)?'#'+focused.form.id:focused?.form?.matches('[data-image-studio-form]')?'[data-image-studio-form]':null;
   const configFocus=formSelector&&lastRenderedView===state.view?{form:formSelector,name:focused.name,value:focused.value,type:focused.type,selection:focused.selectionStart,end:focused.selectionEnd}:null;
   const oldMain=root.querySelector('.main'),oldSidebar=root.querySelector('.nav-items'),oldTable=root.querySelector('.table-wrap');
   if(oldMain&&lastRenderedView)scrollPositions.set(lastRenderedView,{top:oldMain.scrollTop,tableTop:oldTable?.scrollTop||0,tableLeft:oldTable?.scrollLeft||0});
@@ -195,6 +196,8 @@ function render(){
   </div>`;
   const productGrid=root.querySelector('.product-table');
   if(productGrid)applyProductGeometry(productGrid);
+  const flashMaster=root.querySelector('[data-flash-all]');
+  if(flashMaster)flashMaster.indeterminate=!flashMaster.checked&&!!flashTableWindow?.rows.some(product=>flashSale.selected.has(product.id));
   mountCurrencyWorkspace(root.querySelector('[data-currency-workspace]'),currencyRegion||'');
   mountCurrentTitleWorkspace();
   mountPromotionControls();
@@ -257,6 +260,7 @@ function opportunityWorkspace(){
   const columns=opportunityColumns(o.typeConfig,o.items);
   const type2=columns.includes('搜索次数');
   const disabled=!canRead||o.loading;
+  const queryDisabled=!canRead||o.actions.submissionRunning;
   const empty=o.loading?'正在读取商机…':o.loaded?'暂无商机数据':'尚未读取商机';
   const status=canRead?'':notice('请在已登录的商家后台打开商品机会。');
   const actions=document.createElement('template');actions.innerHTML=renderOpportunityActions(o.actions);
@@ -273,7 +277,7 @@ function opportunityWorkspace(){
     <div class="opportunity-topline">
       ${o.types.length?`<div class="opportunity-types" role="group" aria-label="商机类型">${o.types.map((type,index)=>{
         const selected=type.val===o.opportunityType;
-        return btn(type.name,'switch-opportunity-type',`data-type-index="${index}" aria-pressed="${selected}" ${disabled?'disabled':''}`);
+        return btn(type.name,'switch-opportunity-type',`data-type-index="${index}" aria-pressed="${selected}" ${disabled||queryDisabled?'disabled':''}`);
       }).join('')}</div>`:''}
       <div class="actions" aria-label="商机操作">
         ${btn('提报功能说明','opportunity-help')}<fieldset class="opportunity-global-actions" ${actionDisabled}>${listActions.innerHTML}</fieldset>
@@ -281,10 +285,10 @@ function opportunityWorkspace(){
     </div>
     <form id="opportunity-search" class="toolbar opportunity-search">
       <div class="opportunity-query-fields">
-      <input name="keyword" aria-label="商机名称" placeholder="请输入商机名称" value="${esc(o.keyword)}" ${disabled?'disabled':''}>
-      ${btn(o.categoryDraft.length?'商机类目（'+o.categoryDraft.length+'）':'选择商机类目','choose-opportunity-categories',disabled?'disabled':'')}
-      <button type="submit" class="primary" ${disabled?'disabled':''}>搜索</button>
-      ${btn('清空','clear-opportunities',disabled?'disabled':'')}
+      <input name="keyword" aria-label="商机名称" placeholder="请输入商机名称" value="${esc(o.keyword)}" ${queryDisabled?'disabled':''}>
+      ${btn(o.categoryDraft.length?'商机类目（'+o.categoryDraft.length+'）':'选择商机类目','choose-opportunity-categories',queryDisabled?'disabled':'')}
+      <button type="submit" class="primary" ${disabled||queryDisabled?'disabled':''}>搜索</button>
+      ${btn('清空','clear-opportunities',disabled||queryDisabled?'disabled':'')}
       </div><fieldset class="opportunity-global-actions opportunity-submit-options" ${actionDisabled}>${submitOptions.innerHTML}</fieldset>
     </form>
     <div data-opportunity-action-progress>${opportunityActionProgress(o)}</div>
@@ -474,7 +478,7 @@ function requestOpportunity(o,options){
 async function loadOpportunities({page=1,pageSize=opportunities.pageSize,
   keyword=opportunities.keyword,categoryInfos=opportunities.categoryDraft,opportunityType=opportunities.opportunityType}={}){
   const o=opportunities;
-  if(!ctx.canReadOpportunities||o.loading)return;
+  if(!ctx.canReadOpportunities||o.loading||o.actions.submissionRunning)return;
   o.loading=true;
   o.error='';
   render();
@@ -484,7 +488,7 @@ async function loadOpportunities({page=1,pageSize=opportunities.pageSize,
     Object.assign(o,{types:data.types,typeConfig:data.typeConfig,opportunityType:data.opportunityType});
     if(data.readError)throw new Error(data.readError);
     Object.assign(o,{items:data.opportunities,page:data.page,pageSize:data.pageSize,total:data.total,
-      hasMore:data.hasMore,context:data.context,keyword,categoryDraft:data.categoryInfos,loaded:true,failedRequest:null});
+      hasMore:data.hasMore,context:data.context,loaded:true,failedRequest:null});
     await refreshOpportunitySubmission(o);if(o!==opportunities)return;
     notifyPanel();
     void refreshOpportunityCollections(o);
@@ -1647,6 +1651,8 @@ function applyProductGeometry(table){
   table.style.setProperty('--metric-total-units',state.selectedMetrics.reduce((sum,key)=>sum+productMetricColumnUnits(key),0));
   table.style.setProperty('--row-height',productRowHeight+'px');
   table.style.setProperty('--touch-row-height',productTouchRowHeight+'px');
+  const master=table.querySelector('[data-select-all]'),page=productPage();
+  if(master){const selected=page.filter(product=>state.selected.has(product.id)).length;master.indeterminate=selected>0&&selected<page.length;}
   for(const cell of table.querySelectorAll('[data-product-spacer-rows]')){
     cell.style.height=`calc(${cell.dataset.productSpacerRows} * var(--product-row-height))`;
   }
@@ -1771,7 +1777,13 @@ function metricTone(key){
 function productFilters(){
   const shortcuts=[7,15,30].map(days=>btn('近'+days+'天','product-date-shortcut',`data-days="${days}"`)).join('');
   const duplicateCount=productDuplicateCount();
-  return '<form id="product-filters" class="filter"><div class="fields"><label class="field"><span>商品名称 / 商品 ID</span><input name="keyword" placeholder="请输入商品名称 / 商品 ID" value="'+esc(state.filters.keyword)+'"></label><div class="field"><span>商品类目</span><div data-product-category-picker>'+productCategoryPicker()+'</div></div><label class="field"><span>上架超过（天）</span><input name="days" type="number" min="0" step="any" value="'+esc(state.filters.days)+'"></label><label class="field"><span>修改超过（天）</span><input name="updateDays" type="number" min="0" step="any" value="'+esc(state.filters.updateDays)+'"></label><label class="field"><span>曝光数据时间：</span><input type="date" name="dateStart" value="'+esc(dateRange[0])+'"></label><label class="field"><span>至</span><input type="date" name="dateEnd" value="'+esc(dateRange[1])+'"></label></div><div class="filter-actions">'+shortcuts+'<label class="check"><input name="duplicateTitleOnly" type="checkbox" '+(state.filters.duplicateTitleOnly?'checked':'')+'>筛选重复商品</label><span class="muted" data-product-duplicate-count>重复商品 '+duplicateCount+' 件</span><button type="submit" class="primary" '+(productMetricsLoading?'disabled':'')+'>搜索</button>'+btn('重置','reset-filter')+'</div></form>';
+  const draft={...state.filters,dateStart:dateRange[0],dateEnd:dateRange[1],...productSearchDraft};
+  return '<form id="product-filters" class="filter"><div class="fields"><label class="field"><span>商品名称 / 商品 ID</span><input name="keyword" placeholder="请输入商品名称 / 商品 ID" value="'+esc(draft.keyword)+'"></label><div class="field"><span>商品类目</span><div data-product-category-picker>'+productCategoryPicker()+'</div></div><label class="field"><span>上架超过（天）</span><input name="days" type="number" min="0" step="any" value="'+esc(draft.days)+'"></label><label class="field"><span>修改超过（天）</span><input name="updateDays" type="number" min="0" step="any" value="'+esc(draft.updateDays)+'"></label><label class="field"><span>曝光数据时间：</span><input type="date" name="dateStart" value="'+esc(draft.dateStart)+'"></label><label class="field"><span>至</span><input type="date" name="dateEnd" value="'+esc(draft.dateEnd)+'"></label></div><div class="filter-actions">'+shortcuts+'<label class="check"><input name="duplicateTitleOnly" type="checkbox" '+(state.filters.duplicateTitleOnly?'checked':'')+'>筛选重复商品</label><span class="muted" data-product-duplicate-count>重复商品 '+duplicateCount+' 件</span><button type="submit" class="primary" '+(productMetricsLoading?'disabled':'')+'>搜索</button>'+btn('重置','reset-filter')+'</div></form>';
+}
+function captureProductFilterDraft(input){
+  const form=input.form;
+  if(form?.id==='product-filters')productSearchDraft=Object.fromEntries(['keyword','days','updateDays','dateStart','dateEnd'].map(name=>[name,form.elements.namedItem(name).value]));
+  if(form?.id==='exposure-filters')productExposureDraft=Object.fromEntries(exposureOptions().map(field=>{const key=field.key||field.field;return [key,{key,operator:form.elements.namedItem('op:'+key).value,value:form.elements.namedItem('val:'+key).value}];}));
 }
 function productDuplicateCount(){
   return countDuplicateProducts(filterProducts(state.products,{...state.filters,duplicateTitleOnly:false}));
@@ -1821,7 +1833,7 @@ function exposureOptions(){
 }
 function exposureFilters(){
   const fields=exposureOptions();
-  return '<form id="exposure-filters" class="filter"><h2>曝光筛选</h2><div class="fields">'+fields.map(field=>{const key=field.key||field.field;const current=state.filters.exposure.find(item=>item.key===key)||{operator:'lt',value:''};return '<label class="exposure-row"><span>'+esc(field.label)+(field.unit?' ('+esc(field.unit)+')':'')+'</span><select name="op:'+esc(key)+'">'+option('lt','小于',current.operator)+option('gt','大于',current.operator)+option('eq','等于',current.operator)+'</select><input aria-label="'+esc(field.label)+'" name="val:'+esc(key)+'" type="number" step="any" value="'+esc(current.value)+'"></label>';}).join('')+'</div><div class="filter-actions"><button type="submit" class="primary">筛选</button>'+btn('重置','reset-exposure')+'</div></form>';
+  return '<form id="exposure-filters" class="filter"><h2>曝光筛选</h2><div class="fields">'+fields.map(field=>{const key=field.key||field.field;const current=productExposureDraft?.[key]||state.filters.exposure.find(item=>item.key===key)||{operator:'lt',value:''};return '<label class="exposure-row"><span>'+esc(field.label)+(field.unit?' ('+esc(field.unit)+')':'')+'</span><select name="op:'+esc(key)+'">'+option('lt','小于',current.operator)+option('gt','大于',current.operator)+option('eq','等于',current.operator)+'</select><input aria-label="'+esc(field.label)+'" name="val:'+esc(key)+'" type="number" step="any" value="'+esc(current.value)+'"></label>';}).join('')+'</div><div class="filter-actions"><button type="submit" class="primary">筛选</button>'+btn('重置','reset-exposure')+'</div></form>';
 }
 function originalPage(){
   const page=headings();
@@ -1852,44 +1864,89 @@ function productFetchSettings(){
     <label class="field">热销同款数量<span class="flash-number"><input name="hotSales" aria-label="热销同款数量" type="number" min="1" max="50" step="any" data-config-number data-number-step="1" value="${esc(draft.hotSales)}" placeholder="1-50">${flashNumberControls('hotSales','热销同款数量')}</span><small>1688 / 亚马逊采集热销同款数量</small></label>
     <label class="field">商品管理每页数量<span class="flash-number"><input name="fetchSize" aria-label="商品管理每页数量" type="number" min="50" max="100" step="any" data-config-number data-number-step="50" value="${esc(draft.fetchSize)}" placeholder="50或100">${flashNumberControls('fetchSize','商品管理每页数量')}</span><small>商品管理页每页加载数量（50 或 100）</small></label></form></section>`;
 }
-const cacheKinds={productList:'products',metrics:'metrics',currency:'currency',flashSaleProducts:'promotion'};
+const titleResultCachePrefix='jg_title_optimize_result_cache:';
+const cacheKinds={productList:'products',metrics:'metrics',currency:'currency',flashSaleProducts:'promotion',product:'title',submit:'submission'};
+const selectedCaches=new Set();
+let clearingCaches=false;
+const canClearCache=key=>platform.isExtension&&Object.hasOwn(cacheKinds,key);
 function cacheSettings(page){
+  const supported=page.cacheOptions.filter(item=>canClearCache(item.key));
+  const allSelected=supported.length&&supported.every(item=>selectedCaches.has(item.key));
   return `<div class="settings-cache-workspace"><section class="surface settings-card settings-cache"><header class="settings-card-head"><h2>清除缓存</h2></header><div class="settings-card-body"><form id="cache-settings"><div class="fields settings-cache-grid">${(page.cacheOptions||[]).map(item=>
-    `<label class="check"><input type="checkbox" name="cache" value="${esc(item.key)}" ${platform.isExtension&&Object.hasOwn(cacheKinds,item.key)?'':'disabled'}> ${esc(item.label)}</label>`).join('')}</div>
-    <div class="footer"><button type="button" data-action="select-all-caches" ${platform.isExtension?'':'disabled'}>全选</button><button type="submit" disabled>清除选中缓存</button></div></form></div></section>
+    `<label class="check"><input type="checkbox" name="cache" value="${esc(item.key)}" ${selectedCaches.has(item.key)?'checked':''} ${!canClearCache(item.key)||clearingCaches?'disabled':''}> ${esc(item.label)}</label>`).join('')}</div>
+    <div class="footer"><button type="button" data-action="select-all-caches" ${!supported.length||clearingCaches?'disabled':''}>${allSelected?'取消全选':'全选'}</button><button type="submit" ${!selectedCaches.size||clearingCaches?'disabled':''}>清除选中缓存</button></div></form></div></section>
     <div class="actions settings-save-actions"><button type="submit" form="product-fetch-settings" class="primary">保存</button>${btn('重置','reset-plugin-config')}</div></div>`;
 }
-async function clearSelectedCaches(form){
-  const keys=new FormData(form).getAll('cache');
-  const kinds=new Set(keys.filter(key=>Object.hasOwn(cacheKinds,key)).map(key=>cacheKinds[key]));
-  if(!kinds.size)return;
-  const submit=form.querySelector('[type="submit"]');
-  submit.disabled=true;
-  if(kinds.has('products'))loadSerial++;
-  if(kinds.has('metrics'))productMetricsSerial++;
+function updateCacheControls(form=root.querySelector('#cache-settings')){
+  if(!form)return;
+  const inputs=[...form.querySelectorAll('input[name="cache"]')];
+  const supported=inputs.filter(input=>canClearCache(input.value));
+  for(const input of inputs){input.checked=selectedCaches.has(input.value);input.disabled=clearingCaches||!canClearCache(input.value);}
+  const all=form.querySelector('[data-action="select-all-caches"]');
+  all.disabled=clearingCaches||!supported.length;
+  all.textContent=supported.length&&supported.every(input=>input.checked)?'取消全选':'全选';
+  form.querySelector('[type="submit"]').disabled=clearingCaches||!selectedCaches.size;
+}
+async function removeSavedResultCaches(kind){
+  const storage=chrome.storage.local;
+  const keys=typeof storage.getKeys==='function'?await storage.getKeys():Object.keys(await storage.get(null));
+  if(kind==='submission'){
+    const records=keys.filter(key=>key.startsWith('product_opportunity_submit_records:')||key.startsWith('jg_submit_records:'));
+    if(records.length)await storage.remove(records);
+    return;
+  }
+  let retained=0;
+  for(const key of keys.filter(key=>key.startsWith(titleResultCachePrefix)))await navigator.locks.request('personal-tk-title-cache:'+key,async()=>{
+    const data=(await storage.get(key))[key];
+    if(data===undefined)return;
+    if(data?.version!==1||key!==titleResultCachePrefix+data.cacheScope||!data.items||typeof data.items!=='object'||Array.isArray(data.items))
+      throw new Error('存在无法识别的标题结果，请到 AI 标题工作台检查后再清除');
+    const items=Object.fromEntries(Object.entries(data.items).filter(([,row])=>row?.previewRequestId||row?.applyRequestId||row?.uncertainAcknowledgements?.length||['pending','applying'].includes(row?.applyStatus)));
+    const pending=Object.keys(items).length;
+    retained+=pending;
+    if(pending===0)await storage.remove(key);
+    else if(pending!==Object.keys(data.items).length)await storage.set({[key]:{...data,items}});
+  });
+  return retained;
+}
+async function clearCacheKind(kind){
+  if(kind==='currency'){clearCurrencyRateCache();return;}
+  if(kind==='title'||kind==='submission')return removeSavedResultCaches(kind);
+  if(kind==='promotion'){
+    await platform.clearFlashSnapshots();
+    const {kind,config,query,draft,groupSizeDraft,promotionTypes,sort,showExcluded}=flashSale;
+    flashSale={...newFlashSaleState(kind),config,query,draft,groupSizeDraft,promotionTypes,sort,showExcluded};
+    return;
+  }
+  if(kind==='products'&&productListLoading)throw new Error('商品列表仍在加载，请加载完成后再清除');
+  if(kind==='metrics')productMetricsSerial++;
   try{
-    if(kinds.has('currency'))clearCurrencyRateCache();
-    if(kinds.has('promotion')){
-      await platform.clearFlashSnapshots();
-      const {kind,config,query,draft,groupSizeDraft,promotionTypes,sort,showExcluded}=flashSale;
-      flashSale={...newFlashSaleState(kind),config,query,draft,groupSizeDraft,promotionTypes,sort,showExcluded};
-    }
-    if(kinds.has('products')||kinds.has('metrics'))await clearProductSnapshots(kinds);
-    if(kinds.has('products')){
-      productListLoading=false;
+    await clearProductSnapshots(new Set([kind]));
+    if(kind==='products'){
       Object.assign(state,{products:[],loadedAt:null,total:null,page:1,loading:false,error:''});
       state.selected.clear();
-    }
-    if(kinds.has('metrics')){
-      productMetricsLoading=false;productStats=new Map();reloadClearedMetrics=true;
+    }else{
+      productStats=new Map();reloadClearedMetrics=true;
       state.metricsLoaded=false;state.products=state.products.map(productWithMetrics);
     }
-    form.reset();
-    toast('已清除 '+(ui.pages.settings.cacheOptions||[]).filter(item=>keys.includes(item.key)).map(item=>item.label).join('、'));
   }finally{
-    if(kinds.has('products')){productListLoading=false;state.loading=false;}
-    if(kinds.has('metrics'))productMetricsLoading=false;
-    submit.disabled=!form.querySelector('input[name="cache"]:checked');
+    if(kind==='metrics')productMetricsLoading=false;
+  }
+}
+async function clearSelectedCaches(){
+  if(clearingCaches||!selectedCaches.size)return;
+  clearingCaches=true;updateCacheControls();
+  const cleared=[],failed=[];
+  let retained=0;
+  try{
+    for(const {key,label} of ui.pages.settings.cacheOptions){
+      if(!selectedCaches.has(key)||!canClearCache(key))continue;
+      try{retained+=await clearCacheKind(cacheKinds[key])||0;selectedCaches.delete(key);cleared.push(label);}
+      catch(error){failed.push(`${label}：${error.message}`);}
+    }
+    toast([cleared.length?'已清除：'+cleared.join('、'):'',retained?`已保留 ${retained} 条待核对或已核对的标题任务`:'',...failed].filter(Boolean).join('　'));
+  }finally{
+    clearingCaches=false;updateCacheControls();
   }
 }
 function studioTypes(){return ui.pages.studio?.fields?.find(field=>field.key==='feature')?.options||[];}
@@ -2083,7 +2140,7 @@ function mountCurrentTitleWorkspace(){
     const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(provider.apiKey));
     const credentialScope=[...new Uint8Array(hash)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
     const cacheScope=JSON.stringify([expected.origin,expected.region,expected.sellerId,provider.type,normalizeBaseUrl(provider.baseUrl),provider.textModel,credentialScope]);
-    return {key:'jg_title_optimize_result_cache:'+cacheScope,cacheScope};
+    return {key:titleResultCachePrefix+cacheScope,cacheScope};
   })();
   let savedRows={};
   const assertScope=async()=>{
@@ -2368,6 +2425,7 @@ function invalidateContext(epoch){
   flashSale=newFlashSaleState();
   flashPlan=null;flashTask=null;flashFullRead=null;
   productCategories=[];productCategoryDraft=[];productCategorySelection=[];
+  productSearchDraft=null;productExposureDraft=null;
   productWrite=null;productWriteBusy=false;productMediaBusy=false;titleQueue=[];trafficFilter=null;
   trafficInputs={days:7,updated:7,limit:0};
   optimizedTitleIds=new Set();
@@ -2434,7 +2492,20 @@ function showColumns(){
   });
   if(!modal.open)modal.showModal();
 }
-async function changeMetrics(next){if(next.length<4){document.getElementById('metric-warning').textContent='至少需要选择 4 个字段';modal.querySelectorAll('[data-metric]').forEach(input=>input.checked=state.selectedMetrics.includes(input.dataset.metric));return;}state.selectedMetrics=next;await persistPreferences();render();showColumns();}
+async function changeMetrics(next){
+  if(next.length<4){document.getElementById('metric-warning').textContent='至少需要选择 4 个字段';modal.querySelectorAll('[data-metric]').forEach(input=>input.checked=state.selectedMetrics.includes(input.dataset.metric));return;}
+  const open=modal.open&&!!modal.querySelector('#metric-count'),focused=document.activeElement;
+  const focus=focused?.hasAttribute('data-metric')?`[data-metric="${CSS.escape(focused.dataset.metric)}"]`:
+    focused?.matches('[data-action="metric-all"],[data-action="metric-none"]')?`[data-action="${focused.dataset.action}"][data-group="${CSS.escape(focused.dataset.group)}"]`:null;
+  const body=modal.querySelector('.modal-body'),scroll=body?{top:body.scrollTop,left:body.scrollLeft}:null;
+  state.selectedMetrics=next;render();
+  if(open){
+    showColumns();
+    if(scroll){const body=modal.querySelector('.modal-body');body.scrollTop=scroll.top;body.scrollLeft=scroll.left;}
+    if(focus)modal.querySelector(focus)?.focus({preventScroll:true});
+  }
+  await persistPreferences();
+}
 function optimize(ids){
   const selected=ids.map(id=>state.products.find(item=>item.id===id)).filter(Boolean);
   if(!selected.length)throw new Error('请先选择要优化的商品。');
@@ -2769,7 +2840,7 @@ root.addEventListener('submit',async event=>{
       toast('配置保存成功');
       return;
     }
-    if(event.target.id==='cache-settings'){await clearSelectedCaches(event.target);return;}
+    if(event.target.id==='cache-settings'){await clearSelectedCaches();return;}
     if(event.target.id==='flash-search'){
       await applyFlashFilters();return;
     }
@@ -2845,7 +2916,10 @@ async function handleClick(event){
       if(state.view==='exchange')await loadCurrencyRegion();
       return;
     }
-    if(button.dataset.sort){state.sort={key:button.dataset.sort,direction:state.sort.key===button.dataset.sort&&state.sort.direction==='asc'?'desc':'asc'};render();return;}
+    if(button.dataset.sort){
+      const key=button.dataset.sort,direction=state.sort.key!==key?'asc':state.sort.direction==='asc'?'desc':state.sort.direction==='desc'?'':'asc';
+      state.sort=direction?{key,direction}:{};render();root.querySelector(`[data-sort="${CSS.escape(key)}"]`)?.focus({preventScroll:true});return;
+    }
     if(button.dataset.studioType){
       const form=root.querySelector('#image-form');
       if(form?.elements.model)captureStudioForm(form);
@@ -2864,11 +2938,11 @@ async function handleClick(event){
         settingsDraft=readSettingsForm();render();toast('已重置为默认值');break;
       }
       case 'select-all-caches':{
+        if(clearingCaches)break;
         const form=root.querySelector('#cache-settings'),inputs=[...form.querySelectorAll('input[name="cache"]:enabled')];
-        const checked=!inputs.every(input=>input.checked);
-        inputs.forEach(input=>input.checked=checked);
-        form.querySelector('[type="submit"]').disabled=!checked||!inputs.length;
-        button.textContent=checked?'取消全选':'全选';break;
+        if(inputs.every(input=>input.checked))selectedCaches.clear();
+        else for(const input of inputs)selectedCaches.add(input.value);
+        updateCacheControls(form);break;
       }
       case 'nav-collapse':navCollapsed=!navCollapsed;await persistPreferences();render();break;
       case 'load-products':await loadProducts({force:button.dataset.force==='true'});break;
@@ -2949,6 +3023,7 @@ async function handleClick(event){
         const [start,end]=recentProductDates(Number(button.dataset.days));
         const form=button.closest('form');
         form.elements.dateStart.value=start;form.elements.dateEnd.value=end;
+        captureProductFilterDraft(form.elements.dateStart);
         break;
       }
       case 'retry-opportunities':await loadOpportunities(opportunities.failedRequest||{});break;
@@ -2970,8 +3045,9 @@ async function handleClick(event){
       }
       case 'sort-opportunities':{
         const key=button.dataset.key,sort=opportunities.sort;
-        opportunities.sort={key,direction:sort.key===key&&sort.direction==='asc'?'desc':'asc'};
-        render();root.querySelector(`[data-action="sort-opportunities"][data-key="${key}"]`)?.focus();break;
+        const direction=sort.key!==key?'asc':sort.direction==='asc'?'desc':sort.direction==='desc'?'':'asc';
+        opportunities.sort=direction?{key,direction}:{key:'',direction:''};
+        render();root.querySelector(`[data-action="sort-opportunities"][data-key="${key}"]`)?.focus({preventScroll:true});break;
       }
       case 'clear-opportunities':opportunities.keyword='';opportunities.categoryDraft=[];render();root.querySelector('#opportunity-search input')?.focus();break;
       case 'choose-opportunity-categories':await openOpportunityCategories();break;
@@ -2997,8 +3073,8 @@ async function handleClick(event){
         modal.close();break;
       }
       case 'toggle-exposure':state.showExposure=!state.showExposure;render();break;
-      case 'reset-filter':productCategorySelection=[];state.filters={...state.filters,keyword:'',categoryId:'',categoryIds:[],days:'',updateDays:'',duplicateTitleOnly:false};setProductPage(1,{clearSelection:false});break;
-      case 'reset-exposure':state.filters.exposure=[];setProductPage(1,{clearSelection:false});break;
+      case 'reset-filter':productSearchDraft=null;productCategorySelection=[];state.filters={...state.filters,keyword:'',categoryId:'',categoryIds:[],days:'',updateDays:'',duplicateTitleOnly:false};setProductPage(1,{clearSelection:false});break;
+      case 'reset-exposure':productExposureDraft=null;state.filters.exposure=[];setProductPage(1,{clearSelection:false});break;
       case 'export':exportProducts();break;
       case 'ai-settings':state.view='settings';render();break;
       case 'models':await loadProviderModels(button);break;
@@ -3199,9 +3275,10 @@ modal.addEventListener('close',()=>{
   }
   if(state.view==='opportunities'&&modal.querySelector('#opportunity-category-options'))render();
 });
-modal.addEventListener('change',async event=>{if(event.target.dataset.metric){try{await changeMetrics(selectMetric(state.selectedMetrics,event.target.dataset.metric,event.target.checked));}catch(error){document.getElementById('metric-warning').textContent=error.message;event.target.checked=state.selectedMetrics.includes(event.target.dataset.metric);}}});
+modal.addEventListener('change',async event=>{if(event.target.dataset.metric){try{await changeMetrics(selectMetric(state.selectedMetrics,event.target.dataset.metric,event.target.checked));}catch(error){const warning=document.getElementById('metric-warning');if(warning)warning.textContent=error.message;else toast(error.message);event.target.checked=state.selectedMetrics.includes(event.target.dataset.metric);}}});
 root.addEventListener('change',async event=>{
   const input=event.target;
+  captureProductFilterDraft(input);
   if(input.form?.id==='flash-activity'){
     normalizeFlashNumber(input);
     flashSale.config=flashFormValues(input.form);
@@ -3214,7 +3291,7 @@ root.addEventListener('change',async event=>{
   if(input.hasAttribute('data-flash-select')){
     if(flashTask?.running)return;
     if(input.checked)flashSale.selected.add(input.dataset.flashSelect);else flashSale.selected.delete(input.dataset.flashSelect);
-    render();return;
+    render();root.querySelector(`[data-flash-select="${CSS.escape(input.dataset.flashSelect)}"]`)?.focus({preventScroll:true});return;
   }
   if(input.hasAttribute('data-flash-all')){
     if(flashTask?.running)return;
@@ -3224,12 +3301,13 @@ root.addEventListener('change',async event=>{
     for(const row of products.slice(start,start+FLASH_PAGE_SIZE)){
       if(input.checked)flashSale.selected.add(row.id);else flashSale.selected.delete(row.id);
     }
-    render();return;
+    render();root.querySelector('[data-flash-all]')?.focus({preventScroll:true});return;
   }
   if(input.name==='cache'&&input.form?.id==='cache-settings'){
-    const form=input.form,inputs=[...form.querySelectorAll('input[name="cache"]:enabled')];
-    form.querySelector('[type="submit"]').disabled=!inputs.some(input=>input.checked);
-    form.querySelector('[data-action="select-all-caches"]').textContent=inputs.length&&inputs.every(input=>input.checked)?'取消全选':'全选';
+    if(!clearingCaches&&canClearCache(input.value)){
+      if(input.checked)selectedCaches.add(input.value);else selectedCaches.delete(input.value);
+      updateCacheControls(input.form);
+    }
   }
   if(input.form?.id==='product-filters'&&input.name==='duplicateTitleOnly'){
     state.filters.duplicateTitleOnly=input.checked;state.page=1;
@@ -3239,8 +3317,8 @@ root.addEventListener('change',async event=>{
   }
   if(input.hasAttribute('data-opportunity-size'))await loadOpportunities({page:1,pageSize:Number(input.value)});
   if(input.dataset.pageTool){state.pageTools={...state.pageTools,[input.dataset.pageTool]:input.checked};await platform.saveLocal({pageTools:state.pageTools});}
-  if(input.hasAttribute('data-select')){input.checked?state.selected.add(input.dataset.select):state.selected.delete(input.dataset.select);render();}
-  if(input.hasAttribute('data-select-all')){for(const p of productPage())input.checked?state.selected.add(p.id):state.selected.delete(p.id);render();}
+  if(input.hasAttribute('data-select')){input.checked?state.selected.add(input.dataset.select):state.selected.delete(input.dataset.select);render();root.querySelector(`[data-select="${CSS.escape(input.dataset.select)}"]`)?.focus({preventScroll:true});}
+  if(input.hasAttribute('data-select-all')){for(const p of productPage())input.checked?state.selected.add(p.id):state.selected.delete(p.id);render();root.querySelector('[data-select-all]')?.focus({preventScroll:true});}
   if(input.hasAttribute('data-page-size')){state.pageSize=Number(input.value);setProductPage(1);await persistPreferences();}
   if(input.id==='provider-preset'){
     const preset=presets.find(item=>item.id===input.value)??presets[0];
@@ -3268,6 +3346,7 @@ root.addEventListener('change',async event=>{
 });
 root.addEventListener('input',event=>{
   const input=event.target;
+  captureProductFilterDraft(input);
   if(input.form?.id==='flash-search'&&input.type==='search')flashSale.draft[input.name]=input.value;
   captureFlashConfigInput(input);
 });

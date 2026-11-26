@@ -23,7 +23,8 @@ export const saveOpportunitySubmissionRecord=async(expected,record)=>saveRecord(
 export const acknowledgeOpportunityResult=async()=>{delete self.fixtureStorage['opportunity-pending:TH:'+scope.sellerId];};
 export const searchOpportunityCollection=async options=>{self.fixtureSearches.push(options);return [{product_id:'9007199254740993129',product_name:options.platform+' 模拟货源',product_images:[],product_link:'https://example.test/item',min_price:12,max_price:15}];};
 export const download=async(content,name)=>{const bytes=content instanceof Blob?new Uint8Array(await content.arrayBuffer()):new Uint8Array(content);self.fixtureDownloads.push({name,bytes:[...bytes]});};
-export const readShopHealth=async()=>({context:scope,finishedAt:Date.now(),warnings:[],shop:currentHealthShop(scope,{violations:{records:[{record_id:'9007199254740993127',type:'模拟违规',reason:'模拟原因',create_time:1700000000,appeal_status:1,can_appeal:true}],total:1,complete:true},score:{score:188},reviews:{reviews:[{review_id:'9007199254740993128',rating_level:'negative',star_level:1,review_time:Date.now(),review_text:'模拟差评内容',is_replied:false,review_image_urls:[],product_name:'模拟商品'}],total:1,complete:true},stats:null})});`;
+self.fixtureHealthReads=0;
+export const readShopHealth=async()=>{self.fixtureHealthReads++;return {context:scope,finishedAt:Date.now(),warnings:[],shop:currentHealthShop(scope,{violations:{records:[{record_id:'9007199254740993127',type:'模拟违规',reason:'模拟原因',create_time:1700000000,appeal_status:1,can_appeal:true}],total:1,complete:true},score:{score:188},reviews:{reviews:[{review_id:'9007199254740993128',rating_level:'negative',star_level:1,review_time:Date.now(),review_text:'模拟差评内容',is_replied:false,review_image_urls:[],product_name:'模拟商品'}],total:1,complete:true},stats:null})};};`;
 const browser=await chromium.launch({executablePath:testChromeExecutable(path.resolve('reports')),headless:true});
 const report={realNetworkRequests:0,realStore:false,realAI:false,checks:[]};
 try{
@@ -57,6 +58,20 @@ try{
   await page.locator('button[form="product-fetch-settings"]').click();
   report.checks.push('source settings save/reset, decimal hot-sales, steps and immediate nine-switch reset');
   await page.locator('[data-nav="violations"]').click();await page.getByText('模拟违规',{exact:true}).waitFor();
+  const refreshHealth=page.getByRole('button',{name:'刷新',exact:true}),minimumHealth=page.locator('[data-health-filter="minHealthScore"]');
+  const clickHealthRefresh=async()=>{await refreshHealth.scrollIntoViewIfNeeded();const box=await refreshHealth.boundingBox();await page.mouse.click(box.x+box.width/2,box.y+box.height/2);};
+  await minimumHealth.click();await page.keyboard.type('188');
+  await page.getByText('没有符合条件的店铺',{exact:true}).waitFor();
+  let reads=await page.evaluate(()=>self.fixtureHealthReads);
+  await clickHealthRefresh();assert.equal(await page.evaluate(()=>self.fixtureHealthReads),reads+1);
+  assert.equal(await minimumHealth.inputValue(),'188');
+  await minimumHealth.click();await page.keyboard.press('Control+a');await page.keyboard.press('Backspace');
+  await page.getByText('模拟违规',{exact:true}).waitFor();
+  const keywordHealth=page.locator('[data-health-filter="keyword"]');
+  await keywordHealth.click();await page.keyboard.type('TH');
+  reads=await page.evaluate(()=>self.fixtureHealthReads);
+  await clickHealthRefresh();assert.equal(await page.evaluate(()=>self.fixtureHealthReads),reads+1);
+  assert.equal(await keywordHealth.inputValue(),'TH');
   await page.locator('[data-health-action="export"]').click();
   await page.waitForFunction(()=>self.fixtureDownloads.length===1);
   const xlsx=await page.evaluate(()=>self.fixtureDownloads[0]);
@@ -65,7 +80,12 @@ try{
   await page.locator('[data-nav="reviews"]').click();await page.getByText('模拟差评内容',{exact:true}).waitFor();
   await page.locator('[data-health-filter="replyStatus"]').selectOption('replied');await page.getByText('没有符合条件的店铺',{exact:true}).waitFor();
   await page.locator('[data-health-filter="replyStatus"]').selectOption('unreplied');await page.getByText('模拟差评内容',{exact:true}).waitFor();
-  report.checks.push('current-store health and reviews render real normalized fixture details, filters and two-sheet XLSX');
+  const minimumReviews=page.locator('[data-health-filter="minNegativeReviewCount"]');
+  await minimumReviews.click();await page.keyboard.type('2');
+  await page.getByText('没有符合条件的店铺',{exact:true}).waitFor();
+  reads=await page.evaluate(()=>self.fixtureHealthReads);
+  await clickHealthRefresh();assert.equal(await page.evaluate(()=>self.fixtureHealthReads),reads+1);
+  report.checks.push('current-store health and reviews filter without replacing the active input, accept the first Refresh click after typing, and export two-sheet XLSX');
   await page.locator('[data-nav="studio"]').click();await page.locator('[data-studio-type="batch-set"]').click();
   await page.getByRole('button',{name:'选择商品图片',exact:true}).click();
   const picker=page.getByRole('dialog');await picker.getByRole('button',{name:'选择商品 模拟商品 1',exact:true}).click();

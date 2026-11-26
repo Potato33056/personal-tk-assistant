@@ -2,7 +2,9 @@
 export const ORIGINAL_VERSION_URLS=['https://vi.91jiguang.com/api/plugin/version-list','https://vi2.91jiguang.com/api/plugin/version-list'];
 export const VERSION_LOG_TYPES={feature:'新功能',fix:'修复',improve:'优化',optimize:'性能',breaking:'重要'};
 export function sortOriginalVersions(payload){
-  const list=Array.isArray(payload)?payload:Array.isArray(payload?.list)?payload.list:Array.isArray(payload?.data)?payload.data:[];
+  if(payload&&Object.hasOwn(payload,'code')&&(payload.code!==0||!payload.data))throw new Error('原版服务未返回版本数据');
+  const data=payload&&Object.hasOwn(payload,'code')?payload.data:payload;
+  const list=Array.isArray(data)?data:Array.isArray(data?.list)?data.list:Array.isArray(data?.data)?data.data:[];
   return [...list].sort((left,right)=>{
     const a=String(left.version).split('.').map(Number),b=String(right.version).split('.').map(Number);
     for(let i=0;i<Math.max(a.length,b.length);i++){const difference=(b[i]||0)-(a[i]||0);if(difference)return difference;}

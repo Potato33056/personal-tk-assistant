@@ -21,6 +21,23 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   const rows=()=>sortHealthShops(filterHealthShops(state.data?[state.data.shop]:[],state.filters[mode]),{...state.filters[mode],currentKey:state.data?shopHealthKey(state.data.shop):''});
   const choice=(value,label,selected)=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(label)}</option>`;
   const select=(key,label,options,{pending=false}={})=>`<label class="field">${esc(label)}<select data-health-filter="${key}" ${pending?'disabled title="原作者跨店服务暂未接入"':''}>${options.map(([value,label])=>choice(value,label,state.filters[mode][key])).join('')}</select></label>`;
+  const exportDisabled=all=>state.loading||(!all.length&&!state.selected.size);
+  let keywordDraft=state.filters[mode].keyword,drawnResults='';
+  function resultsMarkup(all){
+    const filter=state.filters[mode],shop=all.find(shop=>shopHealthKey(shop)===state.selectedShop)||all[0];
+    if(shop)state.selectedShop=shopHealthKey(shop);
+    return `<section class="surface health-shops"><div class="toolbar health-shop-head"><label class="check"><input type="checkbox" data-health-select-all ${all.length&&all.every(shop=>state.selected.has(shopHealthKey(shop)))?'checked':''} ${!all.length?'disabled':''}>全选</label>
+      <button type="button" data-health-action="sort">${esc((reviews?{basic_negative_review_rate:'差评率',negative_review_rate:'商责差评率',negative_review_count:'差评数'}[filter.sortBy]:'健康分')+' '+(filter.direction==='desc'?'高→低':'低→高'))}</button></div>
+      ${all.length?all.map(shop=>`<div class="toolbar health-shop-row"><input type="checkbox" data-health-select="${esc(shopHealthKey(shop))}" aria-label="选择当前店铺" ${state.selected.has(shopHealthKey(shop))?'checked':''}><button type="button" data-health-shop="${esc(shopHealthKey(shop))}">${esc(shopHealthName(shop))} · 当前 · ${esc(shop.region_code)}</button></div>`).join(''):`<p class="secondary-empty">${state.data?'没有符合条件的店铺':'尚未读取店铺列表'}</p>`}
+      <div class="toolbar health-shop-actions">${disabled('忽略')}${disabled('移除忽略')}${disabled('开启店铺健康统计')}</div></section>
+      <section class="surface health-details">${shop?details(shop):'<p class="secondary-empty">选择一个店铺查看健康明细</p>'}</section>`;
+  }
+  function refreshResults(){
+    const all=rows(),results=host.querySelector('.health-master-detail');
+    const markup=resultsMarkup(all);
+    if(drawnResults!==markup){results.innerHTML=markup;drawnResults=markup;}
+    host.querySelector('[data-health-action="export"]').disabled=exportDisabled(all);
+  }
   let rendering=false,pendingFocus=null;
   function render(){
     if(rendering)return;
@@ -29,8 +46,8 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     const focus=focusAttribute?{attribute:focusAttribute,value:focused.getAttribute(focusAttribute),index:[...host.querySelectorAll(`[${focusAttribute}]`)].filter(node=>node.getAttribute(focusAttribute)===focused.getAttribute(focusAttribute)).indexOf(focused),start:focused.selectionStart,end:focused.selectionEnd,
       draft:focused.matches('input[type=search]')?focused.value:null}:focused&&focused===host.ownerDocument?.body?pendingFocus:null;
     pendingFocus=null;
-    const all=rows(),shop=all.find(shop=>shopHealthKey(shop)===state.selectedShop)||all[0],filter=state.filters[mode];
-    if(shop)state.selectedShop=shopHealthKey(shop);
+    const all=rows(),filter=state.filters[mode];
+    drawnResults=resultsMarkup(all);
     const loaded=state.data?.shop;
     const stats=reviews?[['已绑定店铺',null],['差评率',null],['近30天差评',loaded?.negative_review_count],['有差评店铺',loaded?.negative_review_count==null?null:loaded.negative_review_count>0?1:0],['商品问题',loaded?.negative_review_stats?.product_count]]:
       [['已绑定店铺',null],['有违规店铺',loaded?.violation_count==null?null:loaded.violation_count>0?1:0],['关店',null],['违规记录',loaded?.violation_count],['待处理/可申诉',null]];
@@ -39,7 +56,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       ${!canRead?'<p role="status">请在已登录的商家后台打开此页。</p>':''}
       ${state.error?`<p class="notice error" role="alert">${esc(state.error)}</p>`:''}
       ${(state.data?.warnings||[]).map(warning=>`<p class="notice error" role="alert">${esc(warning)}</p>`).join('')}
-      <div class="health-command-head"><div class="toolbar"><button type="button" data-health-action="export" ${!all.length&&!state.selected.size||state.loading?'disabled':''}>${state.selected.size?'导出 ('+state.selected.size+')':'导出'}</button>
+      <div class="health-command-head"><div class="toolbar"><button type="button" data-health-action="export" ${exportDisabled(all)?'disabled':''}>${state.selected.size?'导出 ('+state.selected.size+')':'导出'}</button>
       <button type="button" class="primary" data-health-action="read" ${!canRead||state.loading?'disabled':''}>同步当前店铺</button><button type="button" data-health-action="read" ${!canRead||state.loading?'disabled':''}>刷新</button></div>
       <p class="health-read-status" role="status">${state.loading?'正在加载店铺健康数据…':state.data?'当前店铺 ID '+esc(loaded.shop_id)+' · 最近读取 '+esc(dateLabel(state.data.finishedAt)):'尚未读取店铺健康数据'}</p></div>
       <div class="fields health-stat-grid">${stats.map(([label,value])=>`<section class="surface health-stat"><span>${esc(label)}</span><p>${esc(display(value))}</p></section>`).join('')}</div>
@@ -51,12 +68,8 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       ${select('shopStatus','店铺状态',[['all','全部状态'],['normal','正常'],['banned','关店']],{pending:loaded?.shop_status==null})}
       ${reviews?select('replyStatus','回复状态',[['all','回复:全部'],['unreplied','有未回复'],['replied','已全回复']])+select('sortBy','排序字段',[['basic_negative_review_rate','差评率'],['negative_review_rate','商责差评率'],['negative_review_count','差评数排序']]):''}
       <label class="field">${reviews?'差评数>=':'健康分>'}<input type="number" step="any" min="0" placeholder="不限" data-health-filter="${reviews?'minNegativeReviewCount':'minHealthScore'}" value="${esc(filter[reviews?'minNegativeReviewCount':'minHealthScore']??'')}"></label>
-      <label class="field">搜索店铺名 / 地区<input type="search" data-health-filter="keyword" value="${esc(filter.keyword)}" placeholder="搜索店铺名 / 地区"></label></div></section>
-      <div class="split health-master-detail"><section class="surface health-shops"><div class="toolbar health-shop-head"><label class="check"><input type="checkbox" data-health-select-all ${all.length&&all.every(shop=>state.selected.has(shopHealthKey(shop)))?'checked':''} ${!all.length?'disabled':''}>全选</label>
-      <button type="button" data-health-action="sort">${esc((reviews?{basic_negative_review_rate:'差评率',negative_review_rate:'商责差评率',negative_review_count:'差评数'}[filter.sortBy]:'健康分')+' '+(filter.direction==='desc'?'高→低':'低→高'))}</button></div>
-      ${all.length?all.map(shop=>`<div class="toolbar health-shop-row"><input type="checkbox" data-health-select="${esc(shopHealthKey(shop))}" aria-label="选择当前店铺" ${state.selected.has(shopHealthKey(shop))?'checked':''}><button type="button" data-health-shop="${esc(shopHealthKey(shop))}">${esc(shopHealthName(shop))} · 当前 · ${esc(shop.region_code)}</button></div>`).join(''):`<p class="secondary-empty">${state.data?'没有符合条件的店铺':'尚未读取店铺列表'}</p>`}
-      <div class="toolbar health-shop-actions">${disabled('忽略')}${disabled('移除忽略')}${disabled('开启店铺健康统计')}</div></section>
-      <section class="surface health-details">${shop?details(shop):'<p class="secondary-empty">选择一个店铺查看健康明细</p>'}</section></div></div>`;}finally{rendering=false;}
+      <label class="field">搜索店铺名 / 地区<input type="search" data-health-filter="keyword" value="${esc(keywordDraft)}" placeholder="搜索店铺名 / 地区"></label></div></section>
+      <div class="split health-master-detail">${drawnResults}</div></div>`;}finally{rendering=false;}
     if(focus){
       const control=[...host.querySelectorAll(`[${focus.attribute}]`)].filter(node=>node.getAttribute(focus.attribute)===focus.value)[focus.index];
       if(control?.disabled)pendingFocus=focus;
@@ -108,12 +121,23 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   },{signal});
   host.addEventListener('change',event=>{
     const target=event.target,key=target.dataset.healthFilter;
-    if(key){state.filters[mode][key]=key.startsWith('min')?target.value===''?undefined:Number(target.value):target.value;render();}
+    if(key&&target.matches('select')){state.filters[mode][key]=target.value;refreshResults();}
+    if(key&&target.matches('input[type="number"]'))target.value=state.filters[mode][key]??'';
     if(target.hasAttribute('data-health-select-all')){state.selected=target.checked?new Set(rows().map(shopHealthKey)):new Set();render();}
     if(target.dataset.healthSelect){if(target.checked)state.selected.add(target.dataset.healthSelect);else state.selected.delete(target.dataset.healthSelect);render();}
   },{signal});
   let debounce;
-  host.addEventListener('input',event=>{if(event.target.dataset.healthFilter!=='keyword')return;const value=event.target.value;clearTimeout(debounce);debounce=setTimeout(()=>{if(current()){state.filters[mode].keyword=value;render();}},300);},{signal});
+  host.addEventListener('input',event=>{
+    const input=event.target,key=input.dataset.healthFilter;
+    if(key==='keyword'){
+      keywordDraft=input.value;
+      clearTimeout(debounce);
+      debounce=setTimeout(()=>{if(current()){state.filters[mode].keyword=keywordDraft;refreshResults();}},300);
+    }else if(key&&input.matches('input[type="number"]')&&!input.validity.badInput){
+      state.filters[mode][key]=input.value===''?undefined:Math.max(0,input.valueAsNumber);
+      refreshResults();
+    }
+  },{signal});
   signal.addEventListener('abort',()=>clearTimeout(debounce),{once:true});
   render();if(canRead&&!state.data&&!state.loading)void load();
 }

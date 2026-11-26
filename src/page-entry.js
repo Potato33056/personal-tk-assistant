@@ -212,6 +212,7 @@
         const call=options=>request('QUALIFICATION_REQUEST',options);options.bridge={state:()=>call({action:'state'}),editProducts:options=>call({action:'edit',...options}),stop:()=>call({action:'stop'}),acknowledge:pending=>call({action:'ack',pendingToken:pending})};
       }else if(id==='creator'){
         ({mountCreatorTools:mount}=await import(chrome.runtime.getURL('creator-tools.js')));status.textContent='当前达人主页视频';options.bridge={getState:()=>request('CREATOR_STATE'),download:options=>request('CREATOR_DOWNLOAD',options),cancel:()=>request('CREATOR_CANCEL')};
+        options.onClose=()=>{const section=host.closest('[data-page-tool="creator"]');if(!section)return;section.classList.add('collapsed');const toggle=section.querySelector('.close-tool');if(toggle)toggle.textContent='⌃';};
       }else if(id==='miaoshou'){
         ({mountMiaoshouPageTools:mount}=await import(chrome.runtime.getURL('miaoshou-page-tools.js')));status.textContent='当前妙手会话';
         options.request=options=>request('MIAOSHOU_PAGE_REQUEST',options);

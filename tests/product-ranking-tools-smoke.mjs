@@ -43,8 +43,10 @@ try{
   await page.locator('[data-ranking-action=collect]').click();await page.getByRole('dialog',{name:'选择采集方式'}).waitFor();
   assert.equal(await page.locator('[data-ranking-count]').inputValue(),'3');assert.equal(await page.locator('[data-ranking-speed="2"]').getAttribute('aria-pressed'),'true');
   await page.locator('[data-ranking-action=cancel]').click();assert.equal(await page.evaluate(()=>fixture.collectCalls.length),0);checks.push('原默认名次/模式/同款数/速度，取消无采集');
-  await page.locator('[data-ranking-action=export]').click();await page.waitForFunction(()=>fixture.downloads.length===1);
-  const download=await page.evaluate(()=>fixture.downloads[0]);assert.ok(download.filename.endsWith('第1-50名.xlsx'));assert.deepEqual(download.signature,[80,75,3,4]);checks.push('原Excel文件名与真实OOXML ZIP下载');
+  await page.locator('[data-ranking-end]').fill('25');
+  const exportBox=await page.locator('[data-ranking-action=export]').boundingBox();await page.mouse.click(exportBox.x+exportBox.width/2,exportBox.y+exportBox.height/2);
+  await page.waitForFunction(()=>fixture.downloads.length===1,{},{timeout:1000});
+  const download=await page.evaluate(()=>fixture.downloads[0]);assert.ok(download.filename.endsWith('第1-25名.xlsx'));assert.deepEqual(download.signature,[80,75,3,4]);checks.push('原Excel文件名与真实OOXML ZIP下载；编辑名次后首次真实指针点击即导出最新范围');
   await page.evaluate(()=>{const start=document.querySelector('[data-ranking-start]'),end=document.querySelector('[data-ranking-end]');start.value='250';end.value='-2';start.dispatchEvent(new Event('change',{bubbles:true}));});
   assert.equal(await page.locator('[data-ranking-start]').inputValue(),'1');assert.equal(await page.locator('[data-ranking-end]').inputValue(),'200');
   await page.locator('[data-ranking-action=collect]').click();await page.locator('[data-ranking-mode=miaoshou_link]').click();

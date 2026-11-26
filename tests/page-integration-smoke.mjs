@@ -776,7 +776,7 @@ try {
       await overviewFrame.locator('[data-nav="settings"]').click();
       await overviewFrame.locator('#cache-settings input[value="metrics"]').check();
       await overviewFrame.getByRole('button',{name:'清除选中缓存',exact:true}).click();
-      await overviewFrame.getByText('已清除 GMV/曝光统计缓存',{exact:true}).waitFor();
+      await overviewFrame.getByText('已清除：GMV/曝光统计缓存',{exact:true}).waitFor();
       await overviewFrame.locator('[data-nav="products"]').click();
       await overviewFrame.getByText('曝光覆盖率 0%',{exact:true}).waitFor();
       const afterMetricsClear=await worker.evaluate(()=>self.fixtureRequests);
@@ -786,7 +786,7 @@ try {
       await overviewFrame.locator('[data-nav="settings"]').click();
       await overviewFrame.locator('#cache-settings input[value="productList"]').check();
       await overviewFrame.getByRole('button',{name:'清除选中缓存',exact:true}).click();
-      await overviewFrame.getByText('已清除 商品列表缓存',{exact:true}).waitFor();
+      await overviewFrame.getByText('已清除：商品列表缓存',{exact:true}).waitFor();
       await overviewFrame.locator('[data-nav="products"]').click();
       await overviewFrame.getByText('商品 101/101',{exact:true}).waitFor();
       const afterProductClear=await worker.evaluate(()=>self.fixtureRequests);
@@ -1844,6 +1844,43 @@ try {
       }
       if(!report.tests.documentStartMainObserver||!report.tests.mockReadExactId||!report.tests.mockZeroAndRate||report.tests.selectedCsv.headerCount!==27||!report.tests.selectedCsv.exactId||sellerErrors.length)throw Error('Mock extension integration check failed');
     }
+    await page.locator('[data-nav="settings"]').click();
+    const cache=page.locator('#cache-settings'),selectCaches=cache.getByRole('button',{name:'全选',exact:true});
+    const clearCaches=cache.getByRole('button',{name:'清除选中缓存',exact:true});
+    await selectCaches.click();
+    assert.equal(await cache.locator('input:checked').count(),6);
+    assert.equal(await cache.locator('[value="global"]').isDisabled(),true);
+    await cache.getByRole('button',{name:'取消全选',exact:true}).click();
+    assert.equal(await clearCaches.isDisabled(),true);
+    const cacheScope='isolated-settings-clear-fixture',titleKey='jg_title_optimize_result_cache:'+cacheScope;
+    const recordKey='jg_submit_records:settings-clear-fixture',pendingKey='opportunity-pending:TH:settings-clear-fixture';
+    await page.evaluate(async ({cacheScope,titleKey,recordKey,pendingKey})=>{
+      await chrome.storage.local.set({[titleKey]:{version:1,cacheScope,items:{complete:{optimizedTitle:'old result'},pending:{previewRequestId:'retained-request'}}},[recordKey]:{'clue':['old-result']},[pendingKey]:{operationId:'retained-submission'}});
+      const send=chrome.runtime.sendMessage.bind(chrome.runtime);
+      chrome.runtime.sendMessage=(message,...args)=>message.type==='CLEAR_FLASH_SNAPSHOTS'?new Promise(resolve=>{
+        self.releaseCacheClear=ok=>resolve({ok});
+      }):send(message,...args);
+    },{cacheScope,titleKey,recordKey,pendingKey});
+    for(const key of ['flashSaleProducts','product','submit'])await cache.locator(`[value="${key}"]`).check();
+    await clearCaches.click();
+    await page.waitForFunction(()=>!!self.releaseCacheClear);
+    assert.equal(await clearCaches.isDisabled(),true);
+    assert.equal(await selectCaches.isDisabled(),true);
+    assert.equal(await cache.locator('[value="product"]').isDisabled(),true);
+    await page.evaluate(()=>self.releaseCacheClear(false));
+    await page.getByText(/已清除.*AI 标题结果缓存.*提报记录缓存.*清除秒杀与商品折扣缓存失败/).waitFor();
+    assert.deepEqual(await cache.locator('input:checked').evaluateAll(inputs=>inputs.map(input=>input.value)),['flashSaleProducts']);
+    const afterClear=await page.evaluate(keys=>chrome.storage.local.get(keys),[titleKey,recordKey,pendingKey]);
+    assert.deepEqual(afterClear[titleKey].items,{pending:{previewRequestId:'retained-request'}});
+    assert.equal(afterClear[recordKey],undefined);
+    assert.equal(afterClear[pendingKey].operationId,'retained-submission');
+    await page.evaluate(()=>{self.releaseCacheClear=null;});
+    await clearCaches.click();await page.waitForFunction(()=>!!self.releaseCacheClear);
+    await page.evaluate(()=>self.releaseCacheClear(true));
+    await page.waitForFunction(()=>!document.querySelector('#cache-settings input:checked'));
+    assert.equal(await selectCaches.isEnabled(),true);
+    assert.equal(await clearCaches.isDisabled(),true);
+    report.tests.settingsCacheControls={supportedOptions:6,sourceSelectionAndBusyGate:true,partialFailureRetried:true,resultOnlyClearing:true,pendingPreserved:true};
     report.limitations.push('All seller responses are isolated route fixtures; no actual shop account, live API or AI generation was exercised.');
     if(!report.tests.standaloneNotConnected||!report.tests.appRendered||errors.length)throw Error('Loaded extension failed standalone app/context check');
   }

@@ -43,7 +43,11 @@ try{
   const dialog=page.locator('[data-product-image-replacement]');await dialog.locator('[data-replacement-target="a"]:enabled').waitFor();
   assert.equal(await dialog.locator('[data-replacement-target="a"]').inputValue(),'main:replace:1');assert.equal(await dialog.locator('[data-replacement-target="b"]').inputValue(),'');
   await dialog.locator('[data-replacement-preview="current"][data-result-key="a"]').click();assert.ok((await page.evaluate(()=>self.previews[0][0])).endsWith('/main1.png'));
-  await dialog.locator('[data-replacement-target="b"]').selectOption('main:replace:1');assert.equal(await dialog.locator('[data-replacement-target="a"]').inputValue(),'');
+  const target=dialog.locator('[data-replacement-target="b"]');await target.focus();
+  await page.keyboard.press('ArrowDown');assert.equal(await target.inputValue(),'main:replace:0');
+  assert.equal(await target.evaluate(input=>input===document.activeElement),true);
+  await page.keyboard.press('ArrowDown');assert.equal(await target.inputValue(),'main:replace:1');
+  assert.equal(await dialog.locator('[data-replacement-target="a"]').inputValue(),'');
   await dialog.getByRole('button',{name:'确认替换 (1)',exact:true}).click();await page.waitForFunction(()=>self.closedCount===1);await page.evaluate(()=>self.task);
   assert.equal(await page.evaluate(()=>self.submitted[0][0].items[0].sourceId),'source1');assert.equal(await page.evaluate(()=>self.lastBody.images[1].uri),'uploaded-uri');assert.equal(await page.evaluate(()=>self.lastBody.images[0].uri),'main0');
   assert.equal(await page.evaluate(()=>self.records.at(-1).status),'updated');assert.equal(await page.evaluate(()=>self.records.at(-1).verification),'confirmed');assert.equal(await page.evaluate(()=>self.uploaded.length),3);

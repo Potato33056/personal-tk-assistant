@@ -282,7 +282,7 @@ export function mountCurrencyWorkspace(host,region){
     results.innerHTML=`<table aria-label="各币种金额"><thead><tr><th>货币</th><th>金额</th><th>汇率</th></tr></thead>
       <tbody>${list.map(({code,name,symbol,flag})=>{
         const rate=code===state.calculatorBase?1:calculatorRates[code.toLowerCase()];
-        return `<tr><td><button type="button" data-rate-currency="${code}" aria-pressed="${code===state.calculatorBase}">${flag} ${name}</button></td>
+        return `<tr data-rate-currency="${code}"><td><button type="button" aria-pressed="${code===state.calculatorBase}">${flag} ${name}</button></td>
           <td>${validRate(rate)?(amount*rate).toFixed(2):'0.00'} ${symbol}</td>
           <td>${code!==state.calculatorBase&&validRate(rate)?rate.toFixed(4):'—'}</td></tr>`;
       }).join('')}</tbody></table>`;
@@ -323,6 +323,13 @@ export function mountCurrencyWorkspace(host,region){
     if(target.hasAttribute('data-rate-calc-base')){state.calculatorBase=target.value;void loadCalculator();}
   },{signal});
   host.addEventListener('click',event=>{
+    const currency=event.target.closest('[data-rate-currency]');
+    if(currency){
+      state.calculatorBase=currency.dataset.rateCurrency;
+      host.querySelector('[data-rate-calc-base]').value=state.calculatorBase;
+      void loadCalculator();
+      return;
+    }
     const button=event.target.closest('button');
     if(!button)return;
     const action=button.dataset;
@@ -334,7 +341,6 @@ export function mountCurrencyWorkspace(host,region){
       host.querySelector(`[data-rate-mode="${state.mode}"]`)?.focus();
     }else if(action.rateSwap!==undefined){[state.base,state.target]=[state.target,state.base];render();}
     else if(action.rateDays&&Number(action.rateDays)!==state.days){state.days=Number(action.rateDays);render();}
-    else if(action.rateCurrency){state.calculatorBase=action.rateCurrency;render();}
     else if(action.rateKey)applyKey(action.rateKey);
     else if(action.rateClear!==undefined){state.calculations=[];renderCalculation();}
     else if(action.rateCalculation!==undefined){state.expression=state.calculations[Number(action.rateCalculation)].result;renderCalculation();}

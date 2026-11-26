@@ -25,17 +25,23 @@ export function imageStudioPickerMediaGroup(product,detail,expected){
     images:detail.images.map(image=>({...image,url:clearProductImage(image.url)})).filter(image=>image.url&&!seen.has(image.url)&&seen.add(image.url))};
 }
 export function imageStudioPickerCapacity(maxCount,existingUrls){return Math.max(0,Math.floor(maxCount)-new Set(existingUrls).size);}
+function manualPickerProductId(state){
+  const keyword=state.keyword.trim();
+  return state.mode==='product'&&/^\d{8,}$/.test(keyword)&&!state.products.some(product=>id(product)===keyword)?keyword:'';
+}
 export function renderImageStudioPicker(state){
   const existing=new Set(state.existingUrls),capacity=imageStudioPickerCapacity(state.maxCount,state.existingUrls);
   const selected=state.selectedImages.filter(image=>!existing.has(image.url)),busy=state.disabled||state.confirming;
   const matches=filterImageStudioPickerProducts(state.products,{keyword:state.keyword,categoryId:state.categoryId,categories:state.categories});
   const pages=Math.max(1,Math.ceil(matches.length/12)),page=Math.min(state.page,pages),products=matches.slice((page-1)*12,page*12);
+  const manualId=manualPickerProductId(state);
   const known=new Map(state.categories.map(item=>[String(item.id),item.name??item.label??String(item.id)])),used=new Set();
   for(const product of state.products){
     for(const [key,label] of [[category(product),product.category_name??product.categoryName],[secondCategory(product),product.second_category_name??product.secondCategoryName]]){
       if(key){used.add(key);if(!known.has(key))known.set(key,label||key);}
     }
   }
+  const categoryOptions=[['','全部类目'],...[...known].filter(([key])=>used.has(key))];
   const image=(group,item,index)=>{
     const added=existing.has(item.url),checked=selected.some(value=>value.url===item.url);
     return `<div class="image-studio-picker-image"><button type="button" class="picker-image-select" data-picker-image="${esc(item.url)}" aria-label="选择图片 ${esc(group.productName)} ${esc(item.label)}" aria-pressed="${checked}" ${busy||added||!checked&&selected.length>=capacity?'disabled':''}><span class="picker-selection-check" aria-hidden="true"></span><img class="studio-reference" src="${esc(item.url)}" alt="${esc(item.label)}"><small>${added?'已添加':esc(item.label)}</small></button><button type="button" data-picker-preview="${esc(group.productId)}:${esc(item.source)}:${index}" aria-label="预览图片 ${esc(item.label)}">预览</button></div>`;
@@ -43,7 +49,11 @@ export function renderImageStudioPicker(state){
   return `<div data-image-studio-picker class="modal-layout modal-layout--wide product-media-picker"><div class="modal-head"><h2>${state.mode==='product'?'选择要替换的商品':'选择商品图片'}</h2></div><div class="modal-body">${state.mode==='product'?'':`<p class="picker-steps"><span class="${state.step==='products'?'current':''}">1 选择商品</span><span class="picker-step-arrow" aria-hidden="true">→</span><span class="${state.step==='images'?'current':''}">2 选择图片</span></p>`}
     ${capacity===0?'<p class="notice">当前任务的参考图片已达上限，请先移除图片再添加。</p>':''}
     ${state.step==='products'?`<div class="toolbar picker-filters"><label class="field">搜索商品名称或 ID<input type="search" data-picker-search value="${esc(state.keyword)}" placeholder="搜索商品名称 / 商品 ID"></label>
-      <label class="field">筛选商品类目<select data-picker-category><option value="">全部类目</option>${[...known].filter(([key])=>used.has(key)).map(([key,label])=>`<option value="${esc(key)}" ${key===state.categoryId?'selected':''}>${esc(label)}</option>`).join('')}</select></label></div>
+      <div class="field">筛选商品类目<details class="promotion-category-control promotion-category-dropdown" data-picker-category-menu>
+        <summary role="combobox" data-picker-category aria-label="筛选商品类目" aria-haspopup="listbox" aria-expanded="false" aria-controls="picker-category-options">${esc(known.get(state.categoryId)||'全部类目')}</summary>
+        <div class="promotion-category-popup"><input type="search" data-picker-category-search aria-label="搜索商品类目" placeholder="搜索商品类目">
+          <ul id="picker-category-options" class="promotion-category-options" role="listbox" aria-label="商品类目选项">${categoryOptions.map(([key,label])=>`<li role="none"><button type="button" class="promotion-category-option" role="option" aria-selected="${key===state.categoryId}" data-picker-category-option="${esc(key)}">${esc(label)}</button></li>`).join('')}</ul></div></details></div></div>
+      ${manualId?`<div class="toolbar">按商品 ID 使用：<strong>${manualId}</strong><button type="button" data-picker-action="manual-product" ${busy||!state.expected?.sellerId||!state.expected?.region?'disabled':''}>使用这个 ID</button></div>`:''}
       ${state.loadingProducts?'<p role="status">正在读取当前店铺商品</p>':state.productsError?`<p class="warning" role="alert">${esc(state.productsError)}</p><button type="button" data-picker-action="reload">重试</button>`:
         !state.products.length?'<p>还没有可选商品</p><p class="muted">请先在商品管理加载商品，再回来选择图片。</p><button type="button" data-picker-action="reload">重新读取</button>':!products.length?'<p>没有符合条件的商品</p>':`
       <div class="fields picker-product-grid">${products.map(product=>`<button type="button" data-picker-product="${esc(id(product))}" aria-label="选择商品 ${esc(name(product))}" aria-pressed="${state.selectedProducts.has(id(product))}" ${busy?'disabled':''}>
@@ -62,9 +72,31 @@ export function mountImageStudioPicker(container,{products=[],categories=[],expe
   readMedia,assertScope,isCurrent=()=>container.isConnected,disabled=false,onConfirm=()=>{},onClose=()=>{},onPreview,mode='images'}={}){
   const state={products:[],categories,expected,maxCount,existingUrls,disabled,mode,step:'products',keyword:'',categoryId:'',page:1,
     selectedProducts:new Set(),selectedImages:[],groups:[],ready:false,loadingProducts:false,loadingImages:false,confirming:false,productsError:'',error:''};
-  let revision=0,disposed=false,painting=false;
+  let revision=0,disposed=false,painting=false,categorySearch='';
   const current=()=>!disposed&&isCurrent(),validScope=()=>!!expected?.sellerId&&!!expected?.region;
-  const paint=()=>{if(current()&&!painting){painting=true;try{container.innerHTML=renderImageStudioPicker(state);}finally{painting=false;}}};
+  const categoryMenu=()=>container.querySelector('[data-picker-category-menu]');
+  const filterCategories=()=>{
+    const term=categorySearch.trim().toLocaleLowerCase();
+    for(const option of container.querySelectorAll('[data-picker-category-option]'))option.parentElement.hidden=!option.textContent.toLocaleLowerCase().includes(term);
+  };
+  const paint=()=>{
+    if(!current()||painting)return;
+    const focused=container.ownerDocument.activeElement;
+    const attr=container.contains(focused)&&['data-picker-search','data-picker-category','data-picker-category-search','data-picker-product','data-picker-image','data-picker-preview'].find(name=>focused.hasAttribute(name));
+    const selection=attr&&focused.matches('input[type="search"]')?[focused.selectionStart,focused.selectionEnd]:null;
+    const categoryOpen=categoryMenu()?.open;
+    painting=true;
+    try{container.innerHTML=renderImageStudioPicker(state);}finally{painting=false;}
+    if(categoryOpen&&categoryMenu()){
+      categoryMenu().open=true;
+      categoryMenu().querySelector('input').value=categorySearch;
+      filterCategories();
+    }
+    if(!attr)return;
+    const next=[...container.querySelectorAll(`[${attr}]:not(:disabled)`)].find(node=>node.getAttribute(attr)===focused.getAttribute(attr));
+    next?.focus({preventScroll:true});
+    if(selection&&next)next.setSelectionRange(...selection);
+  };
   const fail=message=>{state.error=message;paint();};
   const loadProducts=async()=>{
     const run=++revision;state.loadingProducts=true;state.ready=false;state.productsError='';state.products=[];paint();
@@ -89,15 +121,42 @@ export function mountImageStudioPicker(container,{products=[],categories=[],expe
   };
   const filter=event=>{
     const input=event.target;
-    if(painting||!container.contains(input))return;
-    if(input.hasAttribute('data-picker-search')&&event.type==='input'){
-      const start=input.selectionStart,end=input.selectionEnd;state.keyword=input.value;state.page=1;paint();
-      const next=container.querySelector('[data-picker-search]');next?.focus();if(next&&start!==null)next.setSelectionRange(start,end);
-    }else if(input.hasAttribute('data-picker-category')&&event.type==='change'){state.categoryId=input.value;state.page=1;paint();container.querySelector('[data-picker-category]')?.focus();}
+    if(painting||event.isComposing||!container.contains(input))return;
+    if(input.hasAttribute('data-picker-search')&&state.keyword!==input.value){
+      state.keyword=input.value;state.page=1;paint();
+    }else if(input.hasAttribute('data-picker-category-search')){categorySearch=input.value;filterCategories();}
+  };
+  const categoryToggle=event=>{
+    if(!event.target.hasAttribute?.('data-picker-category-menu'))return;
+    const menu=event.target;
+    menu.querySelector('summary').setAttribute('aria-expanded',String(menu.open));
+    if(menu.open&&menu.contains(menu.ownerDocument.activeElement))menu.querySelector('input').focus({preventScroll:true});
+  };
+  const categoryKeydown=event=>{
+    const menu=categoryMenu();if(!menu?.open||!menu.contains(event.target))return;
+    if(event.key==='Escape'){
+      menu.open=false;menu.querySelector('summary').focus();event.preventDefault();return;
+    }
+    if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+    const options=[...menu.querySelectorAll('li:not([hidden]) [data-picker-category-option]')],index=options.indexOf(event.target);
+    const next=event.key==='Home'?0:event.key==='End'?options.length-1:Math.max(0,Math.min(options.length-1,index+(event.key==='ArrowDown'?1:-1)));
+    if(options[next]){options[next].focus();event.preventDefault();}
+  };
+  const closeCategoryOnOutside=event=>{
+    const menu=categoryMenu();if(menu?.open&&!menu.contains(event.target))menu.open=false;
   };
   const click=async event=>{
     const button=event.target.closest?.('button');if(!button||button.disabled||!container.contains(button))return;
-    if(button.dataset.pickerProduct){const key=button.dataset.pickerProduct;if(state.mode==='product')state.selectedProducts=new Set([key]);else state.selectedProducts.has(key)?state.selectedProducts.delete(key):state.selectedProducts.add(key);paint();return;}
+    if(button.hasAttribute('data-picker-category-option')){
+      categoryMenu().open=false;categorySearch='';state.categoryId=button.dataset.pickerCategoryOption;state.page=1;
+      paint();categoryMenu().querySelector('summary').focus({preventScroll:true});return;
+    }
+    if(button.dataset.pickerProduct){
+      const key=button.dataset.pickerProduct;
+      if(state.selectedProducts.has(key))state.selectedProducts.delete(key);
+      else{if(state.mode==='product')state.selectedProducts.clear();state.selectedProducts.add(key);}
+      paint();return;
+    }
     if(button.hasAttribute('data-picker-page')){state.page=Number(button.dataset.pickerPage);paint();return;}
     if(button.hasAttribute('data-picker-image')){
       const url=button.dataset.pickerImage,index=state.selectedImages.findIndex(image=>image.url===url);
@@ -115,11 +174,14 @@ export function mountImageStudioPicker(container,{products=[],categories=[],expe
     switch(button.dataset.pickerAction){
       case 'cancel':revision++;onClose();break;
       case 'reload':await loadProducts();break;
-      case 'confirm-product':{
-        if(state.confirming||disabled||!state.ready||state.selectedProducts.size!==1)return;
-        const product=state.products.find(product=>state.selectedProducts.has(id(product)));if(!product)return;
+      case 'manual-product':case 'confirm-product':{
+        if(state.confirming||disabled||!validScope())return;
+        const manual=button.dataset.pickerAction==='manual-product';
+        const product=!manual&&state.ready&&state.products.find(product=>state.selectedProducts.has(id(product)));
+        const productId=manual?manualPickerProductId(state):product?id(product):'';
+        if(!productId)return;
         state.confirming=true;state.error='';paint();
-        try{await assertScope(expected);if(!current())return;await onConfirm({productId:id(product),productName:name(product),sellerId:expected.sellerId,region:expected.region});if(current())onClose();}
+        try{await assertScope(expected);if(!current())return;await onConfirm({productId,productName:product?name(product):'',sellerId:expected.sellerId,region:expected.region});if(current())onClose();}
         catch(error){if(current())fail(error.message);}finally{if(current()){state.confirming=false;paint();}}break;
       }
       case 'next':case 'retry-images':await loadImages();break;
@@ -146,7 +208,8 @@ export function mountImageStudioPicker(container,{products=[],categories=[],expe
   if(typeof existingUrls==='function')state.existingUrls=existingUrls();
   if(typeof maxCount==='function')state.maxCount=maxCount();
   const cancel=event=>{if(state.confirming)event.preventDefault();};
-  container.addEventListener('click',click);container.addEventListener('input',filter);container.addEventListener('change',filter);container.addEventListener('cancel',cancel);
-  const controller={state,ready:loadProducts(),dispose(){disposed=true;revision++;container.removeEventListener('click',click);container.removeEventListener('input',filter);container.removeEventListener('change',filter);container.removeEventListener('cancel',cancel);}};
+  container.addEventListener('click',click);container.addEventListener('input',filter);container.addEventListener('compositionend',filter);container.addEventListener('cancel',cancel);
+  container.addEventListener('toggle',categoryToggle,true);container.addEventListener('keydown',categoryKeydown);container.addEventListener('pointerdown',closeCategoryOnOutside);
+  const controller={state,ready:loadProducts(),dispose(){disposed=true;revision++;container.removeEventListener('click',click);container.removeEventListener('input',filter);container.removeEventListener('compositionend',filter);container.removeEventListener('cancel',cancel);container.removeEventListener('toggle',categoryToggle,true);container.removeEventListener('keydown',categoryKeydown);container.removeEventListener('pointerdown',closeCategoryOnOutside);}};
   return controller;
 }

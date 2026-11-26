@@ -2912,7 +2912,8 @@
       "kind": "remote-iframe",
       "remotePath": "/embed/tiktok-selection?country=",
       "requiresOriginalService": true,
-      "fallbackLabel": "点击跳转查看"
+      "fallbackLabel": "点击跳转查看",
+      "fallbackUrl": "https://vi.91jiguang.com/tiktok-selection"
     },
     "exchange": {
       "id": "exchange",

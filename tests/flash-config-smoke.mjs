@@ -8,14 +8,24 @@ const report={realNetworkRequests:0,realStore:false,realAI:false,checks:[]};
 const platform=`export const isExtension=false;
   export const download=async()=>{};
   export const loadSaved=async()=>({});
-  export const context=async()=>({connected:true,canReadProducts:true,epoch:0});
-  const result={products:[],total:0,local:true,context:{sellerId:'1234567890123456789',region:'TH',origin:'https://seller-th.tiktok.com',timeZone:'Asia/Bangkok'}};
-  export const readFlashSaleProducts=async()=>{if(!self.startedConfigRead){self.startedConfigRead=true;await new Promise(resolve=>{self.finishConfigRead=resolve;});}return result;};
-  export const readFlashExclusions=async()=>new Map();
+  export const context=async()=>({connected:true,canReadProducts:true,epoch:0,url:'https://seller-th.tiktok.com/homepage'});
+  const controls=new URLSearchParams(location.search).has('controls');
+  const products=Array.from({length:3},(_,index)=>({id:String(9007199254740993001n+BigInt(index)),name:'Actual product '+index,stock:100,priceRange:{lowest_price:'100',highest_price:'100'},
+    skus:[{sku_id:String(9100000000000000001n+BigInt(index)),sku_name:'Actual SKU '+index,inventory_quantity:100,sale_price_range:{lowest_price_value:'100',lowest_price:'฿100'}}]}));
+  const result={products:controls?products:[],total:controls?3:0,local:true,context:{sellerId:'1234567890123456789',region:'TH',origin:'https://seller-th.tiktok.com',timeZone:'Asia/Bangkok'}};
+  self.controlCalls={saved:{},creates:[],popups:[]};const exclusions=new Map();
+  if(controls)self.open=url=>{self.controlCalls.popups.push(url);return null;};
+  export const readFlashSaleProducts=async()=>{if(!controls&&!self.startedConfigRead){self.startedConfigRead=true;await new Promise(resolve=>{self.finishConfigRead=resolve;});}return result;};
+  export const readFlashExclusions=async()=>new Map(exclusions);
+  export const excludeFlashProduct=async(_scope,product)=>exclusions.set(product.id,product);
+  export const restoreFlashProducts=async(_scope,ids)=>ids.forEach(id=>exclusions.delete(id));
   export const watchFlashExclusions=()=>()=>{};
   export const refreshFlashExclusions=async()=>{};
   export const saveFlashSnapshot=async()=>{};
-  export const saveLocal=async()=>{};`;
+  export const saveLocal=async data=>Object.assign(self.controlCalls.saved,data);
+  export const readLocal=async()=>self.controlCalls.saved;
+  export const savePromotionPreferences=async(_kind,preferences)=>preferences;
+  export const createFlashSaleBatch=async request=>{self.controlCalls.creates.push(request);throw Object.assign(new Error('Offline first-confirm fixture rejection'),{requestNotSent:true});};`;
 try{
   const context=await browser.newContext({viewport:{width:1440,height:900}});
   await context.route('**/*',route=>{
@@ -91,6 +101,43 @@ try{
   await page.screenshot({path:'reports/flash-config-mobile.png'});
   assert.deepEqual(errors,[]);assert.equal(report.realNetworkRequests,0);
   report.checks.push('source radio groups, units/hints, arbitrary decimal input, step controls/hold/release/bounds and hidden values');
+  for(const kind of ['flashsales','discounts'])for(const width of [1440,390]){
+    await page.setViewportSize({width,height:900});await page.goto(origin+'/app.html?view='+kind+'&controls=1');
+    await page.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor();
+    const first=page.locator('[data-flash-select]').first(),master=page.locator('[data-flash-all]');
+    await first.click();assert.equal(await first.evaluate(node=>document.activeElement===node),true);assert.equal(await master.evaluate(node=>node.indeterminate),true);
+    await first.press('Space');assert.equal(await first.isChecked(),false);assert.equal(await first.evaluate(node=>document.activeElement===node),true);
+    await master.focus();await master.press('Space');assert.equal(await page.locator('[data-flash-select]:checked').count(),3);assert.equal(await master.evaluate(node=>node.indeterminate),false);
+    await master.press('Space');assert.equal(await page.locator('[data-flash-select]:checked').count(),0);
+    const query=page.locator('#flash-search [name=keyword]');await query.click();await query.pressSequentially('Actual product 1');
+    await first.click();assert.equal(await query.inputValue(),'Actual product 1');
+    await page.locator('#flash-search [type=submit]').click();assert.equal(await page.locator('.flash-candidate-row').count(),1);
+    await page.locator('[data-action=reset-flash-filters]').click();assert.equal(await page.locator('.flash-candidate-row').count(),3);
+    const group=form.locator('[name=groupSize]');await group.fill('80');
+    await form.getByRole('button',{name:kind==='discounts'?'保存商品折扣分组配置':'保存秒杀分组配置',exact:true}).click();
+    assert.equal(await page.evaluate(kind=>self.controlCalls.saved[kind==='discounts'?'discountGroupSize':'flashGroupSize'],kind),80);
+    await page.locator('[data-action=open-flash-activities]').click();
+    assert.equal(await page.evaluate(()=>self.controlCalls.popups.at(-1)),kind==='discounts'?'https://seller-th.tiktok.com/promotion/marketing-tools/management':'https://seller-th.tiktok.com/promotion/marketing-tools/management?tab=3');
+    await page.locator('[data-action=flash-help]').click();await page.getByRole('button',{name:'知道了',exact:true}).click();
+    await page.locator('[data-action=flash-exclude]').first().click();assert.equal(await page.locator('.flash-candidate-row').count(),2);
+    await page.locator('[data-action=flash-list][data-view=excluded]').click();assert.equal(await page.locator('.flash-candidate-row').count(),1);
+    await page.locator('[data-action=flash-restore]').click();assert.equal(await page.locator('.flash-candidate-row').count(),0);
+    await page.locator('[data-action=flash-list][data-view=available]').click();assert.equal(await page.locator('.flash-candidate-row').count(),3);
+    if(kind==='flashsales')await form.locator('[name=extensionCount]').fill('0');
+    await form.locator('[name=lowestSkuDiscount]').fill('18.5');
+    await form.locator('[type=submit]').click();await page.locator('#flash-title-prefix').waitFor();
+    assert.equal(await page.evaluate(()=>self.controlCalls.creates.length),0);
+    await page.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>self.controlCalls.creates.length),0);
+    await form.locator('[type=submit]').click();await page.locator('#flash-title-prefix').fill('');
+    await page.getByRole('button',{name:'确定',exact:true}).click();assert.equal(await page.evaluate(()=>self.controlCalls.creates.length),0);
+    await page.locator('#flash-title-prefix').pressSequentially('Actual prefix');
+    await page.getByRole('button',{name:'确定',exact:true}).click();
+    await page.waitForFunction(()=>self.controlCalls.creates.length===1);
+    assert.match(await page.evaluate(()=>self.controlCalls.creates[0].name),/^Actual prefix-/);
+    assert.equal(await page.evaluate(()=>self.controlCalls.creates[0].products.length),3);
+    report.checks.push(kind+' '+width+': real pointer/text/focus selection, draft/search/reset, group first save, popup/help, exclude/restore and one-confirm request guard');
+  }
+  assert.deepEqual(errors,[]);assert.equal(report.realNetworkRequests,0);
   await fs.writeFile('reports/flash-config-check.json',JSON.stringify(report,null,2));
   console.log(JSON.stringify(report));
 }finally{await browser.close();}

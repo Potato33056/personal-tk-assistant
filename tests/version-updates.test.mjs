@@ -5,7 +5,10 @@ import {readSourceReference,sourceOnly} from './source-reference.mjs';
 
 test('version list accepts the three original envelopes and sorts numeric versions',()=>{
   const versions=[{version:'3.2.2'},{version:'3.10.0'},{version:'3.2.12'}];
-  for(const payload of [versions,{list:versions},{data:versions}])assert.deepEqual(sortOriginalVersions(payload).map(item=>item.version),['3.10.0','3.2.12','3.2.2']);
+  for(const data of [versions,{list:versions},{data:versions}]){
+    for(const payload of [data,{code:0,data}])assert.deepEqual(sortOriginalVersions(payload).map(item=>item.version),['3.10.0','3.2.12','3.2.2']);
+  }
+  assert.throws(()=>sortOriginalVersions({code:1,data:{list:versions}}),/未返回版本数据/);
   assert.deepEqual(versions.map(item=>item.version),['3.2.2','3.10.0','3.2.12']);
 });
 test('public source endpoint is GET without author credentials and uses its configured fallback',async()=>{

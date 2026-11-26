@@ -30,7 +30,10 @@ test('resource links preserve all original paths, partner query and safe new-tab
 });
 
 test('pending rankings and updates do not fabricate remote state or author version records',()=>{
-  assert.match(renderPendingPage(ui.pages.rankings,helpers),/JWT/);
+  const rankings=renderPendingPage(ui.pages.rankings,helpers);
+  assert.match(rankings,/销量榜单在当前浏览器加载失败/);
+  assert.match(rankings,/href="https:\/\/vi\.91jiguang\.com\/tiktok-selection" target="_blank" rel="noopener noreferrer">点击跳转查看/);
+  assert.doesNotMatch(rankings,/<iframe|token=/);
   const updates=renderPendingPage(ui.pages.updates,helpers);
   assert.match(updates,/当前个人版 v0.2.34/);
   assert.match(updates,/新功能 · 修复 · 优化 · 性能 · 重要/);

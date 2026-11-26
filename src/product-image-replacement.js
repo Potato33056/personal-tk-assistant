@@ -65,7 +65,13 @@ export function mountProductImageReplacementDialog(container,{candidates,readSna
     if(button.hasAttribute('data-replacement-confirm')){const jobs=buildProductImageReplacementJobs(state);if(!jobs.length)return;for(const job of jobs)await assertScope({sellerId:job.sellerId,region:job.region});if(!current())return;
       const task=onSubmit(jobs);close();void Promise.resolve(task).catch(onError);}
   }catch(error){if(current()){state.error=error.message;paint();}}};
-  const change=event=>{const key=event.target.dataset.replacementTarget;if(!key)return;try{assignReplacementTarget(state,key,event.target.value);state.error='';}catch(error){state.error=error.message;}paint();};
+  const change=event=>{
+    const input=event.target,key=input.dataset.replacementTarget;if(!key)return;
+    const focused=input===dialog.ownerDocument.activeElement;
+    try{assignReplacementTarget(state,key,input.value);state.error='';}catch(error){state.error=error.message;}
+    paint();
+    if(focused)[...dialog.querySelectorAll('[data-replacement-target]:enabled')].find(control=>control.dataset.replacementTarget===key)?.focus({preventScroll:true});
+  };
   const cancel=event=>{event.preventDefault();if(!preview?.open)close();};dialog.addEventListener('click',click);dialog.addEventListener('change',change);dialog.addEventListener('cancel',cancel);paint();dialog.showModal();
   for(const id of new Set(state.candidates.filter(completeBinding).map(candidate=>candidate.productId)))void load(id);
   return {state,load,dispose(){disposed=true;revision++;preview?.remove();dialog.close();dialog.remove();}};

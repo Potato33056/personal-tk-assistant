@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 
 const origin='http://127.0.0.1:4491',reports=path.resolve('reports');
-const dist=path.resolve('dist'),files=new Set(await fs.readdir(dist));
+const dist=path.resolve(process.argv.includes('--source')?'src':'dist'),files=new Set(await fs.readdir(dist));
 const metricSchema=JSON.parse(await fs.readFile(path.join(dist,'product-metrics.json'),'utf8'));
 const report={passed:false,realStore:false,realAI:false,unexpectedRequests:[],errors:[],layouts:[]};
 const platform=`export const isExtension=false;
@@ -13,7 +13,7 @@ export const download=async()=>{};export const allowProvider=async()=>{};
 export const callAI=async()=>{throw Error('No provider calls in product header fixture');};
 export const context=async()=>({connected:true,canReadProducts:true,epoch:0,url:'https://seller-th.tiktok.com/homepage'});
 export const loadSaved=async()=>({});export const readLocal=async()=>({});
-export const saveLocal=async()=>{};export const providerScope=()=>'';
+self.preferenceGates=[];export const saveLocal=async()=>{if(self.holdPreferenceSave)await new Promise(resolve=>self.preferenceGates.push(resolve));};export const providerScope=()=>'';
 const shop={sellerId:'1234567890123456789',region:'TH',origin:'https://seller-th.tiktok.com'};
 const products=Array.from({length:3},(_,index)=>({
   id:String(9007199254740993001n+BigInt(index)),title:'ของเล่นเสริมพัฒนาการเด็ก '+index,price:'100',stock:10,
@@ -43,6 +43,46 @@ try{
   assert.match(await page.locator('[data-sort=product_card_ctr]').textContent(),/ ↑$/);
   await page.locator('[data-sort=product_card_ctr]').click();
   assert.match(await page.locator('[data-sort=product_card_ctr]').textContent(),/ ↓$/);
+  await page.locator('[data-sort=product_card_ctr]').press('Enter');
+  assert.equal(await page.locator('[data-sort=product_card_ctr]').textContent(),'商品卡点击率');
+  assert.equal(await page.locator('[data-sort=product_card_ctr]').evaluate(node=>document.activeElement===node),true);
+
+  for(const width of [1440,390]){
+    await page.setViewportSize({width,height:900});
+    if(!await page.locator('#product-filters').count())await page.getByRole('button',{name:'筛选商品',exact:true}).click();
+    if(!await page.locator('#exposure-filters').count())await page.getByRole('button',{name:'曝光筛选',exact:true}).click();
+    const keyword=page.locator('#product-filters [name=keyword]'),age=page.locator('#product-filters [name=days]');
+    const exposure=page.locator('#exposure-filters input').first(),operator=page.locator('#exposure-filters select').first();
+    await keyword.click();await keyword.pressSequentially('unsent draft');await age.fill('4.5');
+    await exposure.fill('1.5');await operator.selectOption('gt');
+    assert.equal(await keyword.inputValue(),'unsent draft','typing must enter the draft before selection');
+    const first=page.locator('[data-select]').first(),master=page.locator('[data-select-all]');
+    await first.click();assert.equal(await keyword.inputValue(),'unsent draft');assert.equal(await age.inputValue(),'4.5');
+    assert.equal(await exposure.inputValue(),'1.5');assert.equal(await operator.inputValue(),'gt');
+    assert.equal(await first.evaluate(node=>document.activeElement===node),true);
+    assert.equal(await master.evaluate(node=>node.indeterminate),true);
+    await first.press('Space');assert.equal(await first.isChecked(),false);assert.equal(await first.evaluate(node=>document.activeElement===node),true);
+    await master.focus();await master.press('Space');assert.equal(await page.locator('[data-select]:checked').count(),3);
+    assert.equal(await master.evaluate(node=>node.indeterminate),false);assert.equal(await master.evaluate(node=>document.activeElement===node),true);
+    await master.press('Space');assert.equal(await page.locator('[data-select]:checked').count(),0);
+    await keyword.click();await keyword.press('End');await keyword.pressSequentially(' applied');
+    await page.locator('#product-filters [type=submit]').click();assert.equal(await page.locator('.product-data-row').count(),0);
+    await page.locator('[data-action=reset-filter]').click();assert.equal(await page.locator('.product-data-row').count(),3);
+    assert.equal(await keyword.inputValue(),'');assert.equal(await age.inputValue(),'');assert.equal(await exposure.inputValue(),'1.5');
+    await exposure.click();await page.locator('#exposure-filters [type=submit]').click();assert.equal(await page.locator('.product-data-row').count(),2);
+    await page.locator('[data-action=reset-exposure]').click();assert.equal(await page.locator('.product-data-row').count(),3);
+    assert.equal(await exposure.inputValue(),'');
+  }
+  await page.setViewportSize({width:1440,height:900});
+  await page.getByRole('button',{name:'列',exact:true}).click();
+  await page.evaluate(()=>self.holdPreferenceSave=true);
+  await page.locator('[data-metric=order_cnt]').click();
+  assert.equal(await page.locator('.metric-data').count(),5,'column changes must update immediately while preference persistence is pending');
+  assert.equal(await page.locator('[data-metric=order_cnt]').evaluate(node=>document.activeElement===node),true);
+  await page.getByRole('button',{name:'取消',exact:true}).click();
+  await page.evaluate(()=>{self.holdPreferenceSave=false;self.preferenceGates.splice(0).forEach(resolve=>resolve());});
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('dialog[open]').count(),0,'a late preference save must not reopen the closed column dialog');
 
   async function measure(kind,width,containerWidth){
     await page.setViewportSize({width,height:900});

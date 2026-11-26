@@ -34,10 +34,13 @@ export function mountPromotionCategory(host,{categories=[],value='',disabled=fal
   const current=()=>!disposed&&host.isConnected&&isCurrent();
   const draw=(open=false)=>{
     if(!current())return;
+    const previousSearch=host.querySelector('[data-promotion-category-search]');
+    const focus=previousSearch===host.ownerDocument.activeElement?{start:previousSearch.selectionStart,end:previousSearch.selectionEnd}:null;
     host.innerHTML=renderPromotionCategory(state);const details=host.querySelector('details');
     details.open=open&&!state.disabled;details.querySelector('summary').setAttribute('aria-expanded',String(details.open));
     const search=host.querySelector('[data-promotion-category-search]');search.value=query;
     host.querySelector('[data-promotion-category-options]').innerHTML=loading?'<li role="none"><span role="status">正在读取类目…</span></li>':error?`<li role="none"><span role="alert">${esc(error)}</span></li>`:categoryOptions(state.categories,query,state.value);
+    if(focus&&details.open&&!state.disabled){search.focus({preventScroll:true});search.setSelectionRange(focus.start,focus.end);}
   };
   const load=async()=>{
     if(loaded||loading||state.disabled||typeof loadCategories!=='function')return;
