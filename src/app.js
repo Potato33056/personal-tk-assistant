@@ -130,7 +130,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.54';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.55';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -1872,23 +1872,29 @@ function productFilters(){
   const shortcuts=[7,15,30].map(days=>btn('近'+days+'天','product-date-shortcut',`data-days="${days}"`)).join('');
   const duplicateCount=productDuplicateCount();
   const draft={...state.filters,dateStart:dateRange[0],dateEnd:dateRange[1],...productSearchDraft};
-  return `<form id="product-filters" class="filter"><div class="product-filter-fields">
-    <label class="field"><span>商品名称 / 商品 ID</span><input type="search" name="keyword" placeholder="请输入商品名称 / 商品 ID" value="${esc(draft.keyword)}"></label>
-    <div class="field"><span>商品类目</span><div data-product-category-picker>${productCategoryPicker()}</div></div>
-    <label class="field"><span>上架超过</span><span class="product-filter-number"><input name="days" type="number" min="0" step="any" value="${esc(draft.days)}"><span>天</span></span></label>
-    <label class="field"><span>修改超过</span><span class="product-filter-number"><input name="updateDays" type="number" min="0" step="any" value="${esc(draft.updateDays)}"><span>天</span></span></label>
-    <div class="product-filter-dates">
-      <fieldset class="product-date-range"><legend>曝光数据时间</legend><div class="product-date-pair">
-        ${productDateField('dateStart','曝光开始日期',draft.dateStart,'选择曝光开始日期')}
-        <span aria-hidden="true">至</span>
-        ${productDateField('dateEnd','曝光结束日期',draft.dateEnd,'选择曝光结束日期')}
-      </div></fieldset>
-      <div class="product-filter-shortcuts">${shortcuts}</div>
-    </div></div>
-    <div class="filter-actions product-filter-actions">
-      <div class="actions"><label class="check"><input name="duplicateTitleOnly" type="checkbox" ${state.filters.duplicateTitleOnly?'checked':''}>筛选重复商品</label>
-        <span class="muted" data-product-duplicate-count>重复商品 ${duplicateCount} 件</span></div>
-      <div class="actions"><button type="submit" class="primary">搜索</button>${btn('重置','reset-filter')}</div>
+  return `<form id="product-filters" class="filter">
+    <div class="product-filter-layout">
+      <div class="product-filter-fields">
+        <label class="field"><span>商品名称 / 商品 ID</span><input type="search" name="keyword" placeholder="请输入商品名称 / 商品 ID" value="${esc(draft.keyword)}"></label>
+        <div class="field"><span>商品类目</span><div data-product-category-picker>${productCategoryPicker()}</div></div>
+        <label class="field"><span>上架超过</span><span class="product-filter-number"><input name="days" type="number" min="0" step="any" value="${esc(draft.days)}"><span>天</span></span></label>
+        <label class="field"><span>修改超过</span><span class="product-filter-number"><input name="updateDays" type="number" min="0" step="any" value="${esc(draft.updateDays)}"><span>天</span></span></label>
+      </div>
+      <div class="product-filter-controls">
+        <div class="product-filter-dates">
+          <fieldset class="product-date-range"><legend>曝光数据时间</legend><div class="product-date-pair">
+            ${productDateField('dateStart','曝光开始日期',draft.dateStart,'选择曝光开始日期')}
+            <span aria-hidden="true">至</span>
+            ${productDateField('dateEnd','曝光结束日期',draft.dateEnd,'选择曝光结束日期')}
+          </div></fieldset>
+          <div class="product-filter-shortcuts">${shortcuts}</div>
+        </div>
+        <div class="filter-actions product-filter-actions">
+          <div class="actions"><label class="check"><input name="duplicateTitleOnly" type="checkbox" ${state.filters.duplicateTitleOnly?'checked':''}>筛选重复商品</label>
+            <span class="muted" data-product-duplicate-count>重复商品 ${duplicateCount} 件</span></div>
+          <div class="actions"><button type="submit" class="primary">搜索</button>${btn('重置','reset-filter')}</div>
+        </div>
+      </div>
     </div>
     <div id="product-date-picker" popover="manual" class="product-control-popup product-date-popup" role="dialog" aria-label="曝光数据日期"></div>
     </form>`;
