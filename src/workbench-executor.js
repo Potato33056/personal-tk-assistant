@@ -1,0 +1,312 @@
+import {erpPage} from './workbench-page-erp.js';
+import {claimProduct} from './workbench-page-claim.js';
+import {inspectPage} from './workbench-page-collector.js';
+import {readSupplierProduct} from './workbench-page-source.js';
+import {readWorkbenchPageContext,readWorkbenchListing} from './workbench-page-context.js';
+
+export const WORKBENCH_ERP='https://erp.91miaoshou.com';
+export const WORKBENCH_TIKTOK=WORKBENCH_ERP+'/tiktok/collect_box/items';
+export const WORKBENCH_COMMON=WORKBENCH_ERP+'/common_collect_box/items';
+export const WORKBENCH_HISTORY=WORKBENCH_ERP+'/tiktok/move_collect/history';
+export const WORKBENCH_SEARCH='https://www.shein.com.mx/pdsearch/funda/';
+const fail=(message,flags={})=>Object.assign(new Error(message),flags);
+const unsent=message=>fail(message,{requestNotSent:true});
+const changed=message=>fail(message,{requestNotSent:true,scopeChanged:true});
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const clone=value=>structuredClone(value);
+const writable=new Set(['prepareShop','template','fill','save','publishDialog','publishSubmit','cancelOwnEdit']);
+export function workbenchSourceId(value){
+  let url;try{url=new URL(value);}catch{throw unsent('请填写希音墨西哥站商品详情链接。');}
+  const sid=url.pathname.match(/(?:-p-|\/p-p-)([0-9]{1,20})\.html$/)?.[1];
+  if(url.protocol!=='https:'||url.port||url.username||url.password||!['shein.com.mx','www.shein.com.mx'].includes(url.hostname)||!sid)throw unsent('请使用希音墨西哥站商品详情链接。');
+  return sid;
+}
+const sourceUrl=sid=>'https://www.shein.com.mx/p-p-'+sid+'.html';
+const sourceClean=value=>{workbenchSourceId(value);const url=new URL(value);url.search='';url.hash='';return url.href;};
+export function workbenchSalesValue(text){
+  if(!/sold|vendid[oa]s?|销量|已售/i.test(String(text??'')))return null;
+  const value=String(text??'').match(/(\d[\d,.]*\s*[km万]?)\s*(?:\+|[-–]\s*\d[\d,.]*\s*[km万]?)?\s*(?:sold|vendid[oa]s?|件)/i)?.[1] ??
+    String(text??'').match(/(?:销量|已售出?|sold|vendid[oa]s?)\s*[:：]?\s*(\d[\d,.]*\s*[km万]?)/i)?.[1];
+  if(!value)return null;const token=value.replace(/\s/g,'').toLowerCase(),factor={k:1000,m:1000000,'万':10000}[token.at(-1)];
+  if(!factor&&/[,.]/.test(token)&&!/^\d{1,3}(?:[,.]\d{3})+$/.test(token))return null;
+  const number=factor?Number(token.slice(0,-1).replace(',','.'))*factor:Number(token.replace(/[,.]/g,''));
+  return Number.isFinite(number)?number:null;
+}
+const normalized=value=>String(value??'').normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').match(/[a-z0-9]+/g)?.join(' ')||'';
+export function workbenchProductImage(value){
+  try{const url=new URL(value);if(url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&
+    ['ltwebstatic.com','91miaoshou.com'].some(domain=>url.hostname===domain||url.hostname.endsWith('.'+domain)))return url.href;}catch{}
+  return '';
+}
+const PHONE=/\b(?:movil(?:es)?|celular(?:es)?|telefono(?:s)?|phone|smartphone|iphone|galaxy|redmi|xiaomi|huawei|pixel|motorola|oppo|honor|oneplus|poco)\b/;
+const CASE=/\b(?:fundas?|carcasas?|estuches?|case|cases)\b/;
+const OTHER=/\b(?:lenceria|brasier(?:es)?|sosten(?:es)?|bragas?|panties|panty|trusas?|ropa interior|calzoncillos?|boxers?|bralettes?|bikinis?|camisetas?|blusas?|pantalon(?:es)?|vestidos?|leggings|faldas?|chaquetas?|sueter(?:es)?|sudaderas?|ropa(?: de)? (?:mujer|hombre|ninos)|lingerie|underwear|bra|shirt|t shirt|blouse|pants|dress|swimwear|clothing|tablet|ipad|airpods|auriculares|laptop|laptops|almohadas?|cojines?|edredon|protector(?:es)? (?:de |para )?(?:pantalla|lente|camara)|screen protector|tempered glass protector|correa(?:s)? para reloj|watch band|bolso(?:s)? para celular)\b/;
+const FEATURES=[
+ [/\btpu\b|termoplastico de poliuretano|thermoplastic polyurethane/,['TPU']],
+ [/\b(?:acrilico|acrylic|policarbonato|polycarbonate|pc)\b/,['亚克力','PC']],
+ [/\b(?:magnetica|magnetico|magsafe|magnetic)\b/,['磁吸']],
+ [/\b(?:transparente|transparent|clear)\b/,['透明']],
+ [/\b(?:con soporte|kickstand|with stand)\b/,['支架']],
+ [/\b(?:con tarjetero|billetera|card holder|wallet case)\b/,['卡包']],
+ [/\b(?:cuero|piel sintetica|piel artificial|pu leather|leather)\b/,['皮壳','贴皮']],
+ [/\b(?:esquinas reforzadas|reinforced corners|air cushion)\b/,['四角防摔','气囊']],
+ [/\b(?:pedreria|rhinestones|cristales decorativos)\b/,['闪钻','水钻']],
+ [/\b(?:ondulada|wavy|bordes ondulados)\b/,['波浪','波漾']],
+ [/\b(?:electrochapad[oa]|galvanizad[oa]|electroplated)\b/,['电镀']]
+];
+export function screenWorkbenchSource(evidence,catalog){
+  const title=String(evidence?.title??'').trim().slice(0,400),category=String(evidence?.category??'').trim().slice(0,700),
+    features=String(evidence?.features??'').trim().slice(0,4000),image=workbenchProductImage(evidence?.image),snapshot={...evidence,title,category,features,image};
+  const reject=reason=>({...snapshot,accepted:false,reason});
+  if(!title||!image)return reject('来源详情缺少商品标题或可核对的主图。');
+  const heading=normalized(title),productName=heading.split(/\b(?:con|incluye|with|includes|y|and)\b/)[0],
+    imageLabel=normalized(evidence?.imageLabel).split(/\b(?:con|incluye|with|includes|y|and)\b/)[0];
+  if([productName,normalized(category),imageLabel].some(value=>OTHER.test(value)))return reject('来源详情显示为服装、其他设备或配件，已跳过。');
+  if(!CASE.test(heading)||!PHONE.test(heading+' '+normalized(category+' '+features)))return reject('来源详情未能确认是手机保护壳，已跳过。');
+  if(/^(?:(?:\d+|una?|pieza|set|pcs) )*(?:cordon|correa|colgante|bolso|strap|lanyard)\b/.test(heading))return reject('来源商品是挂绳或收纳配件，已跳过。');
+  const refs=(catalog?.entries??[]).map(entry=>entry.name).filter(name=>typeof name==='string'&&!name.includes('平板'));
+  if(!refs.length)return reject('工艺参考目录尚未加载，无法核对商品材质。');
+  const detail=normalized([title,category,features].join(' '));
+  return FEATURES.some(([pattern,families])=>pattern.test(detail)&&refs.some(name=>families.some(family=>name.includes(family))))
+    ? {...snapshot,accepted:true,reason:''}:reject('来源详情的材质或壳型无法对应到参考表，已跳过。');
+}
+const sameProof=(before,after)=>['sourceId','title','category','features','imageLabel','image'].every(key=>String(before?.[key]??'')===String(after?.[key]??''));
+export async function waitForWorkbenchCollection(read,{checkpoint=async()=>{},onAttention=()=>{},now=Date.now,sleep=delay,startTimeout=90000,resultTimeout=90000}={}){
+  const clicked=now();let started=null;
+  try{while(true){
+    await checkpoint();const result=await read(),status=result?.status,at=now();
+    if(status==='collectionFailed')throw fail('妙手采集插件提示：'+String(result.message||'采集失败').slice(0,240)+'。可按货源 ID 核验入箱。',{outcomeUnknown:true});
+    if(['collectionSucceeded','collectionDuplicate','collectionQuiet'].includes(status))return status;
+    if(started===null&&['collectionLoading','collectionAwaitingResult'].includes(status))started=at;
+    const elapsed=at-(started===null?clicked:started),timeout=started===null?startTimeout:resultTimeout;
+    if(elapsed>=timeout)throw fail(started===null?'已点击采集，未观察到插件开始或返回结果。请等插件结束后点「核验入箱」。':'插件已开始采集，等待后仍未确认完成。请等插件结束后点「核验入箱」。',{outcomeUnknown:true});
+    const unavailable=['collectionUnavailable','sourceChanged','verification','sheinOther','unsupported'].includes(status),
+      message=unavailable?'暂时读不到采集插件状态':started===null?'已点击采集 · 等待插件开始':status==='collectionLoading'?'采集插件处理中':'等待插件返回采集结果';
+    await onAttention(message+' · 已等待 '+Math.floor(elapsed/1000)+' 秒');await sleep(Math.min(1000,timeout-elapsed));
+  }}finally{await onAttention('');}
+}
+function assertArgs(value){
+  if(value===undefined||typeof value==='function'||typeof value==='symbol')throw unsent('网页执行参数无法序列化。');
+  if(Array.isArray(value))value.forEach(assertArgs);
+  else if(value&&typeof value==='object')Object.values(value).forEach(assertArgs);
+}
+export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=async()=>{},context={},onAttention=()=>{},catalog,fetchImpl=globalThis.fetch,now=Date.now,sleep=delay}={}){
+  const stored=context?.runtime??context??{},runtime={tabs:{...(stored.tabs??{})},documents:{...(stored.documents??{})},accountId:String(stored.accountId??context?.erp?.accountId??'')};
+  let boundAccount=runtime.accountId,referencePromise;
+  const ready=()=>checkpoint();
+  const references=async()=>catalog??(await(referencePromise??=fetchImpl(chromeApi.runtime.getURL('workbench-assets/catalog.json')).then(response=>{if(!response.ok)throw unsent('工艺参考目录读取失败。');return response.json();})));
+  const tabsGet=id=>chromeApi.tabs.get(id).catch(()=>null);
+  const scopePayload=binding=>({url:binding.url,accountId:binding.accountId||''});
+  async function probe(tab,includeShops=false,expectedAccountId=''){
+    if(!tab?.id||!tab.url)throw changed('目标网页尚未就绪。');
+    const args=[{expectedUrl:tab.url,includeShops,expectedAccountId}];assertArgs(args);
+    let result;try{[result]=await chromeApi.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'ISOLATED',func:readWorkbenchPageContext,args});}
+    catch{throw unsent('无法读取目标网页，请检查登录、验证或扩展权限。');}
+    if(!result?.result)throw unsent('目标网页未返回可核对的连接状态。');
+    if(result.result.error)throw fail(result.result.error,{requestNotSent:true,scopeChanged:!!result.result.scopeChanged});
+    const actual=await tabsGet(tab.id);
+    if(!actual||actual.url!==tab.url||actual.pendingUrl)throw changed('目标网页已导航，请核对后重试。');
+    return {...result.result,tabId:tab.id,url:tab.url,documentId:result.documentId??''};
+  }
+  async function binding(kind,account=true){
+    const tab=await tabsGet(runtime.tabs[kind]);if(!tab||tab.pendingUrl||tab.status!=='complete')throw changed('执行标签已关闭或正在导航。');
+    const previous=runtime.documents[kind];
+    if(previous?.url&&tab.url!==previous.url)throw changed('执行标签已被切换，任务已暂停。');
+    const current=await probe(tab,false,account?boundAccount:'');
+    if(previous?.documentId&&current.documentId!==previous.documentId)throw changed('执行文档已刷新，请核对未完成的步骤。');
+    if(!current.connected)throw fail(current.verification?'网页要求登录或安全验证，请处理后重试。':'妙手尚未登录，请完成登录后重试。',{requestNotSent:true,verification:!!current.verification});
+    if(account){
+      if(!current.accountId)throw unsent('妙手未返回真实账号标识，本次尚未授权写入。');
+      if(boundAccount&&boundAccount!==current.accountId)throw changed('妙手账号已切换。');
+      boundAccount=runtime.accountId=current.accountId;
+    }
+    runtime.documents[kind]={url:current.url,documentId:current.documentId};
+    return current;
+  }
+  async function open(kind,url,refresh=false){
+    await ready();let tab=runtime.tabs[kind]!=null?await tabsGet(runtime.tabs[kind]):null;
+    if(tab){
+      const previous=runtime.documents[kind];
+      if(previous?.url&&tab.url!==previous.url)throw changed('执行标签已被手动切换，请核对任务后重试。');
+      if(refresh||tab.url!==url){
+        tab=await chromeApi.tabs.update(tab.id,{url});delete runtime.documents[kind];
+      }
+    }else{tab=await chromeApi.tabs.create({url,active:false});runtime.tabs[kind]=tab.id;delete runtime.documents[kind];}
+    const deadline=now()+22000;
+    while(true){await ready();tab=await tabsGet(tab.id);if(!tab)throw changed('执行标签已关闭。');if(tab.status==='complete'&&!tab.pendingUrl)break;if(now()>=deadline)throw unsent('网页加载超时，请检查对应标签页。');await sleep(160);}
+    if(tab.url!==url)throw changed('网页已跳转到登录或验证页面，请处理后重试。');
+    return binding(kind,new URL(url).origin===WORKBENCH_ERP);
+  }
+  async function verify(bindingValue,account=true){
+    await ready();const tab=await tabsGet(bindingValue.tabId);
+    if(!tab||tab.url!==bindingValue.url||tab.pendingUrl)throw changed('执行页面已变化，任务已暂停。');
+    const target={tabId:bindingValue.tabId,...(bindingValue.documentId?{documentIds:[bindingValue.documentId]}:{frameIds:[0]})};
+    const args=[{expectedUrl:bindingValue.url,expectedAccountId:account?bindingValue.accountId||boundAccount:'',includeShops:false}];
+    assertArgs(args);
+    let result;try{[result]=await chromeApi.scripting.executeScript({target,world:'ISOLATED',func:readWorkbenchPageContext,args});}
+    catch{throw changed('执行文档已关闭或刷新，请核对未完成步骤。');}
+    if(!result?.result||result.result.error||result.result.connected!==true||result.documentId&&bindingValue.documentId&&result.documentId!==bindingValue.documentId)throw changed(result?.result?.error||'执行文档或登录会话已变化。');
+    if(account&&(!result.result.accountId||result.result.accountId!==bindingValue.accountId))throw changed('妙手账号已切换。');
+  }
+  async function invoke(bound,func,args,{mutation=false,account=new URL(bound.url).origin===WORKBENCH_ERP}={}){
+    assertArgs(args);await verify(bound,account);
+    if(mutation&&!bound.documentId)throw unsent('Chrome 未返回可绑定的文档标识，本次操作尚未提交。');
+    const target={tabId:bound.tabId,...(bound.documentId?{documentIds:[bound.documentId]}:{frameIds:[0]})};
+    let result;
+    try{[result]=await chromeApi.scripting.executeScript({target,world:'ISOLATED',func,args});}
+    catch{throw fail('网页执行未返回明确结果，请先核对对应商品。',{outcomeUnknown:mutation,requestNotSent:!mutation});}
+    const value=result?.result;
+    if(value===undefined||value===null)throw fail('网页未返回可核对的结果。',{outcomeUnknown:mutation,requestNotSent:!mutation});
+    if(value.error)throw fail(value.error,{scopeChanged:!!value.scopeChanged,requestNotSent:value.requestNotSent===true||!mutation,outcomeUnknown:mutation&&value.requestNotSent!==true||value.outcomeUnknown===true});
+    try{await verify(bound,account);}catch(error){if(mutation){error.requestNotSent=false;error.outcomeUnknown=true;}throw error;}
+    return value;
+  }
+  async function connection(){
+    let tabs;try{tabs=await chromeApi.tabs.query({});}catch{return {erp:{connected:false,accountId:'',shops:[]},source:{connected:false},message:'无法读取浏览器标签页。',runtime:clone(runtime)};}
+    const erpTabs=tabs.filter(tab=>{try{return new URL(tab.url).origin===WORKBENCH_ERP;}catch{return false;}});
+    let erp={connected:false,accountId:'',shops:[]},source={connected:false},message='';
+    for(const tab of erpTabs){try{const result=await probe(tab,true);if(result.connected){erp={connected:true,accountId:result.accountId||'',shops:result.shops||[]};message=result.message||(!erp.accountId?'妙手未返回真实账号标识，写入暂不可用。':'');break;}}catch(error){message=error.message;}}
+    const sourceTab=tabs.find(tab=>{try{return ['https://www.shein.com.mx','https://shein.com.mx'].includes(new URL(tab.url).origin);}catch{return false;}});
+    if(sourceTab)try{const result=await probe(sourceTab);source={connected:result.connected===true,verification:result.verification===true};}catch{}
+    if(!erp.connected)message='请先在当前浏览器登录妙手，随后刷新工作台连接。';
+    return {erp,source,message,runtime:clone({...runtime,accountId:boundAccount||erp.accountId})};
+  }
+  async function erp(action,details={}){
+    if(!['lookup','candidates','prepareShop','source','template','fill','save','verifySaved','cancelOwnEdit','publishDialog','publishSubmit','publishResult'].includes(action))throw unsent('未知的工作台 ERP 操作。');
+    if(action!=='candidates'&&!/^\d{1,20}$/.test(String(details.sourceId??'')))throw unsent('货源 ID 无效。');
+    if(!['lookup','candidates'].includes(action)&&!(typeof details.shop==='string'&&details.shop.trim()))throw unsent('请选择明确的妙手店铺。');
+    const box=details.box||'tiktok';
+    if(action==='lookup'&&(!['common','tiktok'].includes(box)||!(box==='common'?['noClaimed','claimed','collectFail']:['notPublished','published']).includes(details.status)))throw unsent('未知的采集箱查询状态。');
+    const kind=action==='publishResult'?'history':box==='common'?'common':'erp',url=kind==='history'?WORKBENCH_HISTORY:kind==='common'?WORKBENCH_COMMON:WORKBENCH_TIKTOK;
+    const bound=await open(kind,url,details.refresh===true||action==='verifySaved');
+    if(details.accountId&&String(details.accountId)!==bound.accountId)throw changed('商品记录所属妙手账号与当前账号不一致。');
+    const {box:_box,refresh:_refresh,...cleanDetails}=details;
+    return invoke(bound,erpPage,[{...cleanDetails,action,scope:scopePayload(bound)}],{mutation:writable.has(action)});
+  }
+  async function sourceDetails(item){
+    const url=sourceClean(typeof item==='string'?item:item.url),sid=workbenchSourceId(url);
+    if(typeof item==='object'&&item.sid&&String(item.sid)!==sid)throw unsent('货源 ID 与商品链接不一致。');
+    const bound=await open('shein',url),proof=await invoke(bound,readSupplierProduct,[sid,{expectedUrl:bound.url}],{account:false});
+    return screenWorkbenchSource(proof,await references());
+  }
+  async function discover(workflow,quantity,skip=new Set()){
+    if(!['collect','collect_edit','edit'].includes(workflow)||!Number.isSafeInteger(quantity)||quantity<1)throw unsent('处理流程或数量无效。');
+    if(workflow==='edit'){
+      const {ids}=await erp('candidates',{limit:quantity,skip:[...skip].filter(id=>/^\d{1,20}$/.test(id))});
+      return ids.map(sid=>({sid,url:sourceUrl(sid)}));
+    }
+    const bound=await open('listing',WORKBENCH_SEARCH,true),candidates=new Map(),visited=new Set();
+    let page=await invoke(bound,readWorkbenchListing,[{turn:false,previous:'',expectedUrl:bound.url}],{account:false});
+    while(page.cards.length&&!visited.has(page.cards[0].url)){
+      visited.add(page.cards[0].url);
+      for(const card of page.cards){
+        let sid;try{sid=workbenchSourceId(card.url);}catch{continue;}
+        const sales=workbenchSalesValue(card.text);
+        if(sales!==null&&!skip.has(sid)&&!candidates.has(sid))candidates.set(sid,{sid,url:sourceClean(card.url),title:card.title,sales,salesEvidence:card.text.split('\n').find(line=>workbenchSalesValue(line)!==null)||card.text});
+      }
+      if(!page.next||candidates.size>=quantity*3)break;
+      page=await invoke(bound,readWorkbenchListing,[{turn:true,previous:page.cards[0].url,expectedUrl:bound.url}],{account:false});
+    }
+    const result=[];
+    for(const candidate of [...candidates.values()].sort((a,b)=>b.sales-a.sales)){
+      await ready();const proof=await sourceDetails(candidate);
+      if(proof.accepted)result.push({...candidate,sourceProof:proof,sourceTitle:proof.title,image:proof.image});
+      else await onAttention(proof.reason);
+      if(result.length>=quantity)break;
+    }
+    return result;
+  }
+  async function lookup(sid,status,box='tiktok',refresh=false){
+    return erp('lookup',{sourceId:sid,status,box,refresh});
+  }
+  async function verifyCollection(row){
+    if(row.accountId){if(boundAccount&&String(row.accountId)!==boundAccount)throw changed('商品所属妙手账号与本次任务不一致。');boundAccount=runtime.accountId=String(row.accountId);}
+    const sid=String(row.sid);
+    if((await lookup(sid,'notPublished','tiktok',true)).found)return {found:true,collected:true,collectionCheck:'tiktok_pending',status:'collected',accountId:boundAccount};
+    if((await lookup(sid,'published')).found)return {found:true,collectionCheck:'tiktok_published',status:'published',accountId:boundAccount};
+    if((await lookup(sid,'noClaimed','common',true)).found)return {found:true,collectionCheck:'common_unclaimed',status:'needs_review',accountId:boundAccount};
+    const claimed=await lookup(sid,'claimed','common');
+    if(claimed.found)return {found:true,collectionCheck:claimed.tiktok?'common_claimed_tiktok':'common_claimed',status:'needs_review',accountId:boundAccount};
+    return {found:false,collectionCheck:'missing',status:'needs_review',accountId:boundAccount};
+  }
+  async function collect(row,mark=async()=>{}){
+    const sid=String(row.sid),url=sourceClean(row.url);
+    if(workbenchSourceId(url)!==sid)throw unsent('货源 ID 与商品链接不一致。');
+    let unresolvedIntent=false;
+    try {
+    const priorConfirmed=row.collectorConfirmed||row.collector_confirmed||row.collectionVerified||row.collection_verified||
+      ['common_unclaimed','common_claimed','common_claimed_tiktok','tiktok_pending'].includes(row.collectionCheck??row.collection_check);
+    if((row.collectIntent||row.collect_intent)&&!priorConfirmed)throw fail('上次已发出采集请求，尚未确认插件结果。请等插件结束后点「核验入箱」。',{outcomeUnknown:true});
+    if(row.accountId){if(boundAccount&&String(row.accountId)!==boundAccount)throw changed('商品所属妙手账号已变化。');boundAccount=runtime.accountId=String(row.accountId);}
+    if((await lookup(sid,'notPublished')).found)return {collected:true,accountId:boundAccount};
+    if((await lookup(sid,'published')).found)throw unsent('妙手已有该货源的发布记录。');
+    let common=(await lookup(sid,'noClaimed','common')).found,claimStatus='noClaimed';
+    if(!common){const claimed=await lookup(sid,'claimed','common');if(claimed.tiktok)throw fail('公用采集箱显示已认领到 TikTok，请核对待发布与发布记录。',{outcomeUnknown:true});if(claimed.found){common=true;claimStatus='claimed';}}
+    if(!common){
+      if((await lookup(sid,'collectFail','common')).found)throw unsent('妙手显示该货源采集失败，请查看失败原因。');
+      if(row.collectIntent||row.collect_intent)throw fail('此前已触发采集，等待妙手确认入箱，避免重复提交。',{outcomeUnknown:true});
+      const proof=await sourceDetails(row);if(!proof.accepted)throw unsent(proof.reason);
+      if(row.sourceProof&&(!row.sourceProof.accepted||!sameProof(row.sourceProof,proof)))throw changed('希音商品详情已变化，需重新核对后才能采集。');
+      await mark({sourceProof:proof,sourceTitle:proof.title,image:proof.image,accountId:boundAccount});
+      const bound=await binding('shein',false),readyResult=await invoke(bound,inspectPage,[null,false,scopePayload(bound)],{account:false});
+      if(!['collectReady','collectionTriggered','collectionLoading'].includes(readyResult.status)||readyResult.sourceId!==sid)throw unsent('未找到当前商品的妙手采集按钮，请核对当前浏览器的采集插件。');
+      const actual=screenWorkbenchSource(await invoke(bound,readSupplierProduct,[sid,{expectedUrl:bound.url}],{account:false}),await references());
+      if(!actual.accepted||!sameProof(proof,actual))throw changed('希音商品详情已变化，需重新核对后才能采集。');
+      await mark({collectIntent:true,pending:{kind:'collect',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now()}});
+      unresolvedIntent=true;
+      const triggered=await invoke(bound,inspectPage,[sid,false,scopePayload(bound)],{mutation:true,account:false});
+      if(!['collectionTriggered','collectionLoading'].includes(triggered.status)){await mark({collectIntent:false,pending:null});unresolvedIntent=false;throw unsent('妙手未触发采集，请检查当前商品页。');}
+      const outcome=await waitForWorkbenchCollection(()=>invoke(bound,inspectPage,[sid,true,scopePayload(bound)],{account:false}),
+        {checkpoint,onAttention,now,sleep});
+      if(outcome!=='collectionQuiet')await mark({collectorConfirmed:true});
+      common=(await lookup(sid,'noClaimed','common',true)).found;
+      if(!common){
+        if((await lookup(sid,'notPublished','tiktok',true)).found){await mark({collectorConfirmed:true,collectionVerified:true,pending:null});return {collected:true,accountId:boundAccount};}
+        if((await lookup(sid,'collectFail','common')).found)throw fail('妙手公用采集箱显示采集失败，请按货源 ID 查看原因。',{outcomeUnknown:true});
+        throw fail('已按货源 ID 核验，采集箱暂未查到。可稍后点「核验入箱」。',{outcomeUnknown:true});
+      }
+      await mark({collectorConfirmed:true,collectionCheck:'common_unclaimed',pending:null});unresolvedIntent=false;
+    }
+    if(row.claimIntent||row.claim_intent)throw fail('此前已发起认领，等待 TikTok 采集箱确认，避免重复提交。',{outcomeUnknown:true});
+    const bound=await open('common',WORKBENCH_COMMON);
+    await mark({claimIntent:true,pending:{kind:'claim',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now()}});
+    unresolvedIntent=true;
+    const claimed=await invoke(bound,claimProduct,[sid,claimStatus,scopePayload(bound)],{mutation:true});
+    if(claimed.status!=='claimTriggered'){await mark({claimIntent:false,pending:null});unresolvedIntent=false;throw unsent('妙手未触发 TikTok 认领，请核对该货源记录。');}
+    for(let attempt=0;attempt<5;attempt++){await ready();await sleep(1200);if((await lookup(sid,'notPublished','tiktok',true)).found){await mark({collectionVerified:true,pending:null});return {collected:true,accountId:boundAccount};}}
+    throw fail('已发起认领，等待 TikTok 未发布列表确认。',{outcomeUnknown:true});
+    } catch (error) {
+      // A later read failure or pause is not proof that the earlier collection/claim was unsent.
+      if(unresolvedIntent){error.requestNotSent=false;error.outcomeUnknown=true;}
+      throw error;
+    }
+  }
+  async function publish(row,shop,mark=async()=>{}){
+    if(!row.verified||!row.temporaryShop||!shop)throw unsent('商品尚未保存核验，不能提交上架。');
+    if(row.accountId){if(boundAccount&&String(row.accountId)!==boundAccount)throw changed('待上架商品所属妙手账号不一致。');boundAccount=runtime.accountId=String(row.accountId);}
+    const sourceId=String(row.sid),expected=row.verified;
+    const assertApprovedShop=async()=>{
+      const current=await connection(),matches=current.erp.shops.filter(item=>item.name===shop&&item.site==='MX');
+      if(!row.approvedShopId||!current.erp.accountId||current.erp.accountId!==boundAccount||matches.length!==1||String(matches[0].id)!==String(row.approvedShopId))throw unsent('上架店铺与本次确认的真实店铺不一致，请重新预览确认。');
+    };
+    await assertApprovedShop();
+    if(row.temporaryShop!==shop){
+      await mark({pending:{kind:'prepareShop',sid:sourceId,shop,accountId:boundAccount,startedAt:now()}});
+      await erp('prepareShop',{sourceId,shop});
+      const {sku}=await erp('template',{sourceId,shop,template:row.template});
+      if(JSON.stringify(sku)!==JSON.stringify(expected.sku))throw unsent('最终店铺的模板 SKU 与已保存商品不一致，请在妙手核对。');
+      const filled=await erp('fill',{sourceId,shop,draft:expected,expected:{sku,urls:row.sourceImages}});
+      await mark({pending:{kind:'save',sid:sourceId,shop,expected:filled,accountId:boundAccount,startedAt:now()}});
+      await erp('save',{sourceId,shop,expected:filled});
+    }else await erp('verifySaved',{sourceId,shop,expected});
+    await erp('publishDialog',{sourceId,shop});
+    await assertApprovedShop();
+    await mark({status:'publish_unknown',finalShop:shop,pending:{kind:'publish',sid:sourceId,shop,accountId:boundAccount,startedAt:now()}});
+    await erp('publishSubmit',{sourceId,shop});
+    await mark({status:'submitted',finalShop:shop,pending:{kind:'publication',sid:sourceId,shop,accountId:boundAccount,startedAt:now()}});
+    return {status:'submitted',accountId:boundAccount,finalShop:shop};
+  }
+  async function publication(row){return erp('publishResult',{sourceId:String(row.sid),shop:row.finalShop||row.temporaryShop,accountId:String(row.accountId||boundAccount)});}
+  async function cleanup(row){if(row.temporaryShop&&!row.pending&&!row.saveExpected&&runtime.tabs.erp!==undefined)return erp('cancelOwnEdit',{sourceId:String(row.sid),shop:row.temporaryShop});}
+  return {runtime,context:connection,discover,sourceDetails,collect,erp,publish,publication,cleanup,verifyCollection};
+}

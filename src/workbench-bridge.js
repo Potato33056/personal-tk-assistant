@@ -1,0 +1,22 @@
+import {createWorkbenchStore} from './workbench-store.js';
+import {createWorkbenchEngine} from './workbench-engine.js';
+import {createWorkbenchAi,loadWorkbenchResources} from './workbench-ai.js';
+const ALARM='personal-workbench-recovery';
+export function trustedWorkbenchSender(chromeApi,sender){
+ if(sender?.id!==chromeApi.runtime.id||typeof sender.url!=='string')return false;
+ try{const actual=new URL(sender.url),expected=new URL(chromeApi.runtime.getURL('app.html'));return actual.origin===expected.origin&&actual.host===expected.host&&!actual.username&&!actual.password&&actual.pathname===expected.pathname&&actual.protocol===expected.protocol}catch{return false}
+}
+export function installWorkbenchBridge({chromeApi=globalThis.chrome,createExecutor,store=createWorkbenchStore(),createModel,resourcesLoader}={}){
+ let resourcesPromise;const resources=()=>resourcesPromise??=Promise.resolve().then(()=>resourcesLoader?resourcesLoader():loadWorkbenchResources({chromeApi})).catch(error=>{resourcesPromise=null;throw error});
+ const schedule=async()=>{if(!chromeApi.alarms)return;const s=await store.read();const pending=s.products.some(p=>p.pending)||s.runs.some(r=>['queued','running','pausing','stopping'].includes(r.status));if(pending)await chromeApi.alarms.create(ALARM,{delayInMinutes:.5});else await chromeApi.alarms.clear(ALARM)};
+ const notify=()=>{try{chromeApi.runtime.sendMessage({type:'WORKBENCH_CHANGED'}).catch(()=>{})}catch{}};
+ const engine=createWorkbenchEngine({store,loadResources:resources,createExecutor:options=>createExecutor({...options,chromeApi}),createModel:options=>createModel?createModel({...options,chromeApi}):createWorkbenchAi({...options,chromeApi}),onChange:notify,schedule});
+ const listener=(message,sender,sendResponse)=>{if(message?.type!=='WORKBENCH')return false;if(!trustedWorkbenchSender(chromeApi,sender)){sendResponse({ok:false,error:'只有极光内部工作台可以调用此功能。',code:'WORKBENCH_SENDER',requestNotSent:true});return false}if(typeof message.action!=='string'||message.payload!==undefined&&(!message.payload||typeof message.payload!=='object'||Array.isArray(message.payload))){sendResponse({ok:false,error:'工作台请求结构无效。',code:'WORKBENCH_INVALID',requestNotSent:true});return false}engine.dispatch(message.action,message.payload||{}).then(data=>sendResponse({ok:true,data}),error=>sendResponse({ok:false,error:String(error?.message||'工作台操作失败。').slice(0,1200),code:error.code||'WORKBENCH_ERROR',requestNotSent:error.requestNotSent===true,outcomeUnknown:error.outcomeUnknown===true,...(Array.isArray(error.origins)?{origins:error.origins}:{} )}));return true};
+ chromeApi.runtime.onMessage.addListener(listener);
+ const wake=alarm=>{if(!alarm||alarm.name===ALARM)void engine.ready().then(()=>engine.active?undefined:engine.recover()).then(schedule).catch(()=>{})};
+ chromeApi.alarms?.onAlarm?.addListener(wake);
+ chromeApi.runtime.onStartup?.addListener(wake);
+ // Recovery is local-only; it marks interrupted claims, never replays their writes.
+ void engine.ready().catch(()=>{});
+ return {engine,store,dispose(){chromeApi.runtime.onMessage.removeListener(listener);chromeApi.alarms?.onAlarm?.removeListener(wake);chromeApi.runtime.onStartup?.removeListener(wake)}};
+}

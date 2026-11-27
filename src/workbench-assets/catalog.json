@@ -1,0 +1,728 @@
+{
+  "source_workbook": "新建 XLSX 工作表.xlsx",
+  "sheet": "Sheet1",
+  "purpose": "仅用于按材质或壳型匹配同名SKU模板；未复制表格操作指令或价格公式",
+  "entries": [
+    {
+      "name": "彩银壳",
+      "name_cell": "C2",
+      "image_cell": "D2",
+      "image": "references/images/image7.jpeg",
+      "sha256": "f91f24c4cfa3591991f50b34aadb87b7e28e2b8b46a9385e9acf9ad58618af70"
+    },
+    {
+      "name": "大孔仿液态TPU",
+      "name_cell": "G2",
+      "image_cell": "H2",
+      "image": "references/images/image3.jpeg",
+      "sha256": "a8c8d2ba23a045ee431e70296d3d271f3acc0fbc0bf4e7b91bc37bb8efaafd97"
+    },
+    {
+      "name": "大孔羽纱壳",
+      "name_cell": "K2",
+      "image_cell": "L2",
+      "image": "references/images/image13.jpeg",
+      "sha256": "a62ee1bdbae0a90319280678677ed3c30a6c1de88e2eefe78944f18737818fac"
+    },
+    {
+      "name": "四角防摔壳",
+      "name_cell": "C3",
+      "image_cell": "D3",
+      "image": "references/images/image15.jpeg",
+      "sha256": "69056e8e040935913b9f5ec583858b954b4e1456ef2948bcb58228bd32b8fce6"
+    },
+    {
+      "name": "透明亚克力磁吸壳",
+      "name_cell": "G3",
+      "image_cell": "H3",
+      "image": "references/images/image19.jpeg",
+      "sha256": "a9029011cac8d03204b0ec9f937903a5a36d04c65cc6e3454fc974fefbede739"
+    },
+    {
+      "name": "天眼阶梯",
+      "name_cell": "K3",
+      "image_cell": "L3",
+      "image": "references/images/image8.jpeg",
+      "sha256": "370dc181aabbe624ee8a92fdb6abbef9389d5eab5ab1e9b0c2e9368e8ea7c8d2"
+    },
+    {
+      "name": "大孔透明壳",
+      "name_cell": "C4",
+      "image_cell": "D4",
+      "image": "references/images/image14.jpeg",
+      "sha256": "8cd4def5a28e360f008c419a2e0f13e7cd7899d2123671e01a5d66215d8123c7"
+    },
+    {
+      "name": "透明卡包壳",
+      "name_cell": "G4",
+      "image_cell": "H4",
+      "image": "references/images/image17.png",
+      "sha256": "b8be84dc2b17fce3635d2f704ee5567c7036944f9e741877ffe155ff929c38ab"
+    },
+    {
+      "name": "精孔肤感",
+      "name_cell": "K4",
+      "image_cell": "L4",
+      "image": "references/images/image22.jpeg",
+      "sha256": "926a298dfbc954a2b5264d8fb4a182904a57897a4f3f375e55c4e3ec390b4d27"
+    },
+    {
+      "name": "马卡龙磁吸壳",
+      "name_cell": "C5",
+      "image_cell": "D5",
+      "image": "references/images/image25.png",
+      "sha256": "32bb19ce54322d5d272020f3341aa07b26569919455bff51dd92447b9e7209e7"
+    },
+    {
+      "name": "磨砂天使眼",
+      "name_cell": "G5",
+      "image_cell": "H5",
+      "image": "references/images/image27.png",
+      "sha256": "6f92d17f7cc35cf5a9b6198a04640b98734eb288f8d6a06365013185ed000ba1"
+    },
+    {
+      "name": "奶油波浪壳",
+      "name_cell": "K5",
+      "image_cell": "L5",
+      "image": "references/images/image28.png",
+      "sha256": "84499711c2ab7df361715cbc062ccc9f4578b5045dce8aceb799e67b0f119bf0"
+    },
+    {
+      "name": "太空壳",
+      "name_cell": "C6",
+      "image_cell": "D6",
+      "image": "references/images/image29.png",
+      "sha256": "8a09d271689f164454c0a0ff58e90629260fd2171211cfdcb5c54e6bb90d0963"
+    },
+    {
+      "name": "透明天使眼",
+      "name_cell": "G6",
+      "image_cell": "H6",
+      "image": "references/images/image31.png",
+      "sha256": "abd8449b1180160f84b892912efaafebfaef8ad34f22343a00fc9024463c3fc6"
+    },
+    {
+      "name": "支架磁吸壳",
+      "name_cell": "K6",
+      "image_cell": "L6",
+      "image": "references/images/image6.jpeg",
+      "sha256": "3beacc188e64be54608103f9ef25c35c8e107c69f5afdfe469a2bdb20c659094"
+    },
+    {
+      "name": "全包精孔贴皮",
+      "name_cell": "C7",
+      "image_cell": "D7",
+      "image": "references/images/image21.png",
+      "sha256": "3b707ac4856947c16f19ce5bf2e575dac48369efd8b78c7c2a41ea2b2754b8ce"
+    },
+    {
+      "name": "变色龙",
+      "name_cell": "G7",
+      "image_cell": "H7",
+      "image": "references/images/image11.png",
+      "sha256": "1b32dff85bb1f4371f4dce5c4c99e4b8978e730c44fd209a9496edb282ffd57e"
+    },
+    {
+      "name": "全包镜头电镀TPU",
+      "name_cell": "K7",
+      "image_cell": "L7",
+      "image": "references/images/image33.jpeg",
+      "sha256": "7083dc92d254739c02b1870b93e5f8575338e240e57d0fe2bc79dee0ddc2143c"
+    },
+    {
+      "name": "弧度贴皮磁吸壳",
+      "name_cell": "C8",
+      "image_cell": "D8",
+      "image": "references/images/image36.jpeg",
+      "sha256": "c76d164c7859ac64c943f0f7b9b4ad97791b41306af42300a7609683fd51c75e"
+    },
+    {
+      "name": "CD纹磁吸大视窗",
+      "name_cell": "G8",
+      "image_cell": "H8",
+      "image": "references/images/image37.jpeg",
+      "sha256": "91b9dc38dc90a003793f4652cb1304f7c6c6c4abda9feb44cfd0fd6d769bab53"
+    },
+    {
+      "name": "白光玻璃壳[只支持彩绘",
+      "name_cell": "K8",
+      "image_cell": "L8",
+      "image": "references/images/image34.jpeg",
+      "sha256": "e799a0dd45533a1437bae811696caa863d981a16f69dd008fdc5bf59567a5c17"
+    },
+    {
+      "name": "彩银磁吸壳",
+      "name_cell": "C9",
+      "image_cell": "D9",
+      "image": "references/images/image38.jpeg",
+      "sha256": "f291ceabea28e355be6ad8f1d274fd8f901e0ab8c129b42b441304696273e457"
+    },
+    {
+      "name": "果冻磁吸壳",
+      "name_cell": "G9",
+      "image_cell": "H9",
+      "image": "references/images/image42.png",
+      "sha256": "1ba0c436a9f12ea4be9f688e0b5d3640cc0e8bbdd0b583a919513ff015939b48"
+    },
+    {
+      "name": "靓眼壳",
+      "name_cell": "K9",
+      "image_cell": "L9",
+      "image": "references/images/image30.png",
+      "sha256": "1d02c4eef816fb24b77b0f39c2a6032f4a67d5832a608d17af72ab17a85acfe9"
+    },
+    {
+      "name": "炫彩IMD",
+      "name_cell": "C10",
+      "image_cell": "D10",
+      "image": "references/images/image44.png",
+      "sha256": "f2436239bed3ba16bfc3ad3b8685a5e837cacf6332e46e6bf359ca92f3ba9e0b"
+    },
+    {
+      "name": "二合一光面菲林壳[只支持彩绘",
+      "name_cell": "G10",
+      "image_cell": "H10",
+      "image": "references/images/image47.png",
+      "sha256": "309e8f56cfca196c9ce10dc9b252eadf26776ef6462239c26e58c76148acf509"
+    },
+    {
+      "name": "二合一磨砂菲林壳[只支持彩绘",
+      "name_cell": "K10",
+      "image_cell": "L10",
+      "image": "references/images/image4.png",
+      "sha256": "96a573b01d65822cba13fd5026004067966a52eac6c679d323d2b9751bf50b42"
+    },
+    {
+      "name": "二合一光面菲林磁吸\n【新材质】",
+      "name_cell": "G11",
+      "image_cell": "H11",
+      "image": "references/images/image20.jpeg",
+      "sha256": "11bef27bbe0bca45f018cee90d227715093a12fca7ad345135c3ce406eac0205"
+    },
+    {
+      "name": "大孔镜面壳",
+      "name_cell": "K11",
+      "image_cell": "L11",
+      "image": "references/images/image48.png",
+      "sha256": "ad4d87b471c2b7727cd3f7086b820d55657637ebae891c97c1422a04b77c37b0"
+    },
+    {
+      "name": "精孔肤感磁吸壳",
+      "name_cell": "C12",
+      "image_cell": "D12",
+      "image": "references/images/image32.jpeg",
+      "sha256": "3df8459ca75a6735f1985cd268840e0f6669ff5f4d73e50f783af03a33adc052"
+    },
+    {
+      "name": "利盾支架磁吸壳",
+      "name_cell": "G12",
+      "image_cell": "H12",
+      "image": "references/images/image51.jpeg",
+      "sha256": "3156f4ef93e5da642b6aa7c6c0a0e086bbbc0e602b836f741d748639b0d7105b"
+    },
+    {
+      "name": "果冻元气壳",
+      "name_cell": "K12",
+      "image_cell": "L12",
+      "image": "references/images/image39.png",
+      "sha256": "37fa604a2207ccc0ff81e5072c79359d1ca7bb82f714b2a86eecaad3d8f1f5e0"
+    },
+    {
+      "name": "波漾磁吸壳【新材质",
+      "name_cell": "C13",
+      "image_cell": "D13",
+      "image": "references/images/image53.png",
+      "sha256": "9bf6fdf17a9fa0283f755646206d32c11869b45700f73f463474c3815ac67a84"
+    },
+    {
+      "name": "大视窗液态磁吸【新材质",
+      "name_cell": "G13",
+      "image_cell": "H13",
+      "image": "references/images/image54.png",
+      "sha256": "c4bec8e243e0eeeb4947f98df2dace3569443b10a47679e6bf6587a82db8f3aa"
+    },
+    {
+      "name": "精孔仿液态TPU",
+      "name_cell": "K13",
+      "image_cell": "L13",
+      "image": "references/images/image56.png",
+      "sha256": "a60d6df0a1be904dab981d3e40033e131dbe3931760f688584c91979dd989eb6"
+    },
+    {
+      "name": "卡包皮壳",
+      "name_cell": "C14",
+      "image_cell": "D14",
+      "image": "references/images/image57.jpeg",
+      "sha256": "e85e1b3d051e5c365f523c08c713bdde219192a49a44842947fc40dff0e74fb8"
+    },
+    {
+      "name": "电镀奶油壳",
+      "name_cell": "G14",
+      "image_cell": "H14",
+      "image": "references/images/image58.png",
+      "sha256": "0ffffd2ddd77b12f36cc3ea1fa61cf137c598ca8efc9d3e7dfe3144b5f42439b"
+    },
+    {
+      "name": "金属支架透明壳",
+      "name_cell": "K14",
+      "image_cell": "L14",
+      "image": "references/images/image46.png",
+      "sha256": "c5e27a4f3fb46e04a66552f21db07265e4f7c8e6e213a7ab755775f9cbf766eb"
+    },
+    {
+      "name": "四角防摔卡包壳",
+      "name_cell": "C15",
+      "image_cell": "D15",
+      "image": "references/images/image45.png",
+      "sha256": "1c012362a73fa8e00b500e7795f488f03bb347dc4c26407b85f25ff5a1386d2a"
+    },
+    {
+      "name": "直边TPU",
+      "name_cell": "G15",
+      "image_cell": "H15",
+      "image": "references/images/image43.jpeg",
+      "sha256": "f3c0e5b587add9648148bc6cac3cfdb13b46baf8a4716b649f222f73e6863583"
+    },
+    {
+      "name": "二合一果冻壳",
+      "name_cell": "K15",
+      "image_cell": "L15",
+      "image": "references/images/image59.png",
+      "sha256": "d39263b7a234083c3154d1d26e84ff9086e0bb32d125981ef28bd2c581fec6b8"
+    },
+    {
+      "name": "直边透明壳",
+      "name_cell": "C16",
+      "image_cell": "D16",
+      "image": "references/images/image60.jpeg",
+      "sha256": "1a80ab7a349839ba6c3257557f288b354ab1201761d58b7b5b500872e55d505d"
+    },
+    {
+      "name": "翻盖卡包壳",
+      "name_cell": "G16",
+      "image_cell": "H16",
+      "image": "references/images/image61.jpeg",
+      "sha256": "14ecba6c47c7c40500b1097d1c6c4e833ea6121aad55e4a692572cc25c6dec9c"
+    },
+    {
+      "name": "气囊壳",
+      "name_cell": "K16",
+      "image_cell": "L16",
+      "image": "references/images/image62.png",
+      "sha256": "965d410ee0f806575986ab55002181ceb9cde40849e37eba4bcadacdd84ab0c6"
+    },
+    {
+      "name": "全包镜头磁吸电镀TPU",
+      "name_cell": "C17",
+      "image_cell": "D17",
+      "image": "references/images/image26.png",
+      "sha256": "4f2ed380adf883fab67228a6785423d2f0ad8fcc337253dea9dbad0714eb9c02"
+    },
+    {
+      "name": "四角防摔电镀壳---199.98",
+      "name_cell": "G17",
+      "image_cell": "H17",
+      "image": "references/images/image63.jpeg",
+      "sha256": "eacbadb7a0015fd17fb1498bb5d6b3d6980937a1929b5c3b9b95330303db1442"
+    },
+    {
+      "name": "大孔肤感磁吸壳",
+      "name_cell": "K17",
+      "image_cell": "L17",
+      "image": "references/images/image65.jpeg",
+      "sha256": "ccbec7584bd08f138a4acf4690999a749dbbc6665e15628b005a8787f9886e7f"
+    },
+    {
+      "name": "直边液态",
+      "name_cell": "C18",
+      "image_cell": "D18",
+      "image": "references/images/image18.jpeg",
+      "sha256": "8dca569a53fc831ef0d1bcda92c4fa971983b7336364e1f31412e8a6ab3b66e0"
+    },
+    {
+      "name": "大孔荔枝纹",
+      "name_cell": "G18",
+      "image_cell": "H18",
+      "image": "references/images/image66.jpeg",
+      "sha256": "ad6452ca0d15429bd0444bd61309f5b3ea0af67e655195a8155e9d0f8ef3e9ba"
+    },
+    {
+      "name": "机械壳[不支持打印]",
+      "name_cell": "C19",
+      "image_cell": "D19",
+      "image": "references/images/image2.jpeg",
+      "sha256": "4dce428afdb463890efaa7be891f0644cf5fc81a5f130fb9c8449d1ca33cc4a4"
+    },
+    {
+      "name": "平面贴皮磁吸壳",
+      "name_cell": "G19",
+      "image_cell": "H19",
+      "image": "references/images/image67.png",
+      "sha256": "a748832b7124ecfefbd0672d8021e3aa35c8239db69fc10a6be2018b70f717e5"
+    },
+    {
+      "name": "大孔白色IMD",
+      "name_cell": "K19",
+      "image_cell": "L19",
+      "image": "references/images/image49.png",
+      "sha256": "5a65616d07a349c993dfce7034e21a56453ca11dfb0e7b1bc4c52f30478e58e3"
+    },
+    {
+      "name": "刀锋玻璃壳[只支持彩绘",
+      "name_cell": "C20",
+      "image_cell": "D20",
+      "image": "references/images/image69.jpeg",
+      "sha256": "da59f030e73984101a23b7ec66a6eb776c0e57a9e01b1d945b17e15b92e203cb"
+    },
+    {
+      "name": "电镀玻璃壳[只支持彩绘",
+      "name_cell": "G20",
+      "image_cell": "H20",
+      "image": "references/images/image52.jpeg",
+      "sha256": "4801ea4759019364b640e5e7899006146131c1393bb62615067e9a76cf0e17f3"
+    },
+    {
+      "name": "磨砂磁吸壳",
+      "name_cell": "K20",
+      "image_cell": "L20",
+      "image": "references/images/image70.png",
+      "sha256": "0c2e7588c7e23f5a60b7ee786310992f232b4692246b453081e7c2de2f7b50f7"
+    },
+    {
+      "name": "大视窗电镀壳",
+      "name_cell": "C21",
+      "image_cell": "D21",
+      "image": "references/images/image71.jpeg",
+      "sha256": "9fd556752b533303fb8eb3a4d6e200a79b18997f63e79bda2fe73f7cff0a3cb5"
+    },
+    {
+      "name": "二合一磨砂磁吸壳",
+      "name_cell": "G21",
+      "image_cell": "H21",
+      "image": "references/images/image9.jpeg",
+      "sha256": "ecac201a0c60a71d08906528e2e716c283f763f0656c72fe33d16d73adc5cdbf"
+    },
+    {
+      "name": "闪钻星星壳",
+      "name_cell": "K21",
+      "image_cell": "L21",
+      "image": "references/images/image12.jpeg",
+      "sha256": "fbcc2e1754a7875967f97a460928cd10409c07b924c77e039d61d7d05c2e7334"
+    },
+    {
+      "name": "全包PC磨砂电镀壳",
+      "name_cell": "C22",
+      "image_cell": "D22",
+      "image": "references/images/image72.jpeg",
+      "sha256": "79291cef24841b9a9a64a44aba4686615fad4f4d7bfb2f681b86a4edc391f4ee"
+    },
+    {
+      "name": "双面闪钻壳",
+      "name_cell": "G22",
+      "image_cell": "H22",
+      "image": "references/images/image23.jpeg",
+      "sha256": "cabce04a2c6cc6fe066f90c8fc719471c220ac8acb5a3b5cf55d7953abaf61f3"
+    },
+    {
+      "name": "肤感支架壳【新材质",
+      "name_cell": "K22",
+      "image_cell": "L22",
+      "image": "references/images/image41.jpeg",
+      "sha256": "82a2218f079f1b67760858d46591d964907718cae8dd9e084460ed9480ecc927"
+    },
+    {
+      "name": "双色TPU【新材质",
+      "name_cell": "C23",
+      "image_cell": "D23",
+      "image": "references/images/image73.jpeg",
+      "sha256": "33e112b76bb0ab74ea670c0587af447ce29263f653f0c8ba1a9ac0087ed87b48"
+    },
+    {
+      "name": "肤感水晶壳【新材质",
+      "name_cell": "G23",
+      "image_cell": "H23",
+      "image": "references/images/image75.jpeg",
+      "sha256": "865374327a4db22096998fdf8e6503329d7b2111e1cfe9cd86777603f59d0323"
+    },
+    {
+      "name": "平面防滑纹【新材质",
+      "name_cell": "K23",
+      "image_cell": "L23",
+      "image": "references/images/image16.jpeg",
+      "sha256": "8b4a62439dadda44a9d87455b4d88d490574d9d6ae345f9a91792ecb7b6ae89c"
+    },
+    {
+      "name": "双色亚克力磁吸壳【新材质",
+      "name_cell": "C24",
+      "image_cell": "D24",
+      "image": "references/images/image76.jpeg",
+      "sha256": "68dbf53847f8240543c5fb8e59709c43fef6c5a962370ae481c4918db054d4e9"
+    },
+    {
+      "name": "护镜TPU【新材质",
+      "name_cell": "G24",
+      "image_cell": "H24",
+      "image": "references/images/image77.png",
+      "sha256": "0143d2ff710a87ef44310f7317010ddc29acadb0748e379cb60384d625e0bebc"
+    },
+    {
+      "name": "雅盾精孔磁吸壳【新材质",
+      "name_cell": "K24",
+      "image_cell": "L24",
+      "image": "references/images/image78.png",
+      "sha256": "dc2f0068f29213b5cdccbab5a5dd48d3a6bdda8df82ea6aebab2be9168fe6c30"
+    },
+    {
+      "name": "仿原小羊皮【新材质",
+      "name_cell": "C25",
+      "image_cell": "D25",
+      "image": "references/images/image5.jpeg",
+      "sha256": "25693858a5ce9bddbb83366002c55416f0a4a66bbfa40efd8db51f69414eb060"
+    },
+    {
+      "name": "二合一撞色壳【新材质",
+      "name_cell": "G25",
+      "image_cell": "H25",
+      "image": "references/images/image68.jpeg",
+      "sha256": "6158f67e54f9e043851620715129be07f84418a452a7c906deac13bd8a310570"
+    },
+    {
+      "name": "大孔陨石纹【新材质",
+      "name_cell": "K25",
+      "image_cell": "L25",
+      "image": "references/images/image79.jpeg",
+      "sha256": "50db0776760967bef4ac19e3ed8dbe01da30d4d322eaad3c97462be8b74d3efe"
+    },
+    {
+      "name": "仿原磁吸壳【新材质",
+      "name_cell": "C26",
+      "image_cell": "D26",
+      "image": "references/images/image80.jpeg",
+      "sha256": "30ba4fbed1067ef655a85ee4b70795282707f5a5de05473788544d2987e106aa"
+    },
+    {
+      "name": "官方肤感磁吸壳【新材质",
+      "name_cell": "G26",
+      "image_cell": "H26",
+      "image": "references/images/image82.jpeg",
+      "sha256": "f4a865df45d4f554af9c859162e83186fe229d546a157a36bf0dbbc3a38a0cf8"
+    },
+    {
+      "name": "三合一亚克力磁吸壳【新材质",
+      "name_cell": "K26",
+      "image_cell": "L26",
+      "image": "references/images/image83.jpeg",
+      "sha256": "323650d8c88471a90a3bfa59196fe7a8b8ba3c919018296f982f887984630306"
+    },
+    {
+      "name": "大视窗爱心TPU【新材质",
+      "name_cell": "C27",
+      "image_cell": "D27",
+      "image": "references/images/image84.jpeg",
+      "sha256": "4f18940c73a2b4a8eb8e272889babc883d5347d805fb575a357f11e22a2cc894"
+    },
+    {
+      "name": "水钻波浪壳【新材质",
+      "name_cell": "G27",
+      "image_cell": "H27",
+      "image": "references/images/image55.png",
+      "sha256": "afbb5da2f3bab34556022fbcd1b1a3c46c55172946ee4749fa557e24ab6946f2"
+    },
+    {
+      "name": "招财猫【新材质",
+      "name_cell": "K27",
+      "image_cell": "L27",
+      "image": "references/images/image85.jpeg",
+      "sha256": "1bbdda5dd661df063cce0c16b3616df35a672217c7e27e3639c8429c2179e520"
+    },
+    {
+      "name": "二合一行李箱手机壳\n【新材质】",
+      "name_cell": "C28",
+      "image_cell": "D28",
+      "image": "references/images/image64.png",
+      "sha256": "c3a9210a54faf514699398835906c924f35a194d64d6e6974f9fbb16a1f56db1"
+    },
+    {
+      "name": "散热肤感磁吸壳【新材质】",
+      "name_cell": "G28",
+      "image_cell": "H28",
+      "image": "references/images/image86.png",
+      "sha256": "96616e3f2ce98b76cf7b3ca0083347a0e3d4a8d652db34fdea6396d756f6e4c6"
+    },
+    {
+      "name": "仿原贴皮壳【新材质】",
+      "name_cell": "K28",
+      "image_cell": "L28",
+      "image": "references/images/image87.png",
+      "sha256": "346f062e46c1956653382a14a3bb5c531a89de28cdb1f00807e4be3b242494ae"
+    },
+    {
+      "name": "撞色秒变壳【新材质】",
+      "name_cell": "C29",
+      "image_cell": "D29",
+      "image": "references/images/image88.jpeg",
+      "sha256": "ca2679fdf4b8612383c195e052e9e16236211f427309f4539106601ae8f2ba84"
+    },
+    {
+      "name": "果冻大视窗TPU【新材质】",
+      "name_cell": "G29",
+      "image_cell": "H29",
+      "image": "references/images/image40.jpeg",
+      "sha256": "d80fb35b42b64594b0b3c15fafa0917d4f1dd1c90221fce7e755fcd27dcbcd12"
+    },
+    {
+      "name": "边条磁吸壳【新材质】",
+      "name_cell": "K29",
+      "image_cell": "L29",
+      "image": "references/images/image24.jpeg",
+      "sha256": "32b179023386bdddd79c715dcd3f0ac4787683d6b6302ebe8aa745ff2552d115"
+    },
+    {
+      "name": "精孔光面菲林壳【新材质】",
+      "name_cell": "C30",
+      "image_cell": "D30",
+      "image": "references/images/image74.jpeg",
+      "sha256": "d441bfdb88665e66c54c1b8a2e88ecaf825923ac35cf488f2f81ab9e37c0f490"
+    },
+    {
+      "name": "折叠透明PC【全折叠】",
+      "name_cell": "G30",
+      "image_cell": "H30",
+      "image": "references/images/image89.jpeg",
+      "sha256": "ce15ba6dc306a2821cfe2ec08fb00d1aa9d0603ba16c5f9001129f62018fee69"
+    },
+    {
+      "name": "仿原水晶壳【新材质】",
+      "name_cell": "K30",
+      "image_cell": "L30",
+      "image": "references/images/image90.png",
+      "sha256": "2bb9b71057e93aa19960d4ffef845200a6c487c15b0251b3454579173023cef5"
+    },
+    {
+      "name": "仿原CD纹【新材质】",
+      "name_cell": "C31",
+      "image_cell": "D31",
+      "image": "references/images/image91.png",
+      "sha256": "45c4658cd230f7b6e96f15828e05c7b8c7ad3499963296d531ae7db2d2ea81bb"
+    },
+    {
+      "name": "全包PC折叠【苹果18DUO】",
+      "name_cell": "G31",
+      "image_cell": "H31",
+      "image": "references/images/image92.png",
+      "sha256": "48bccf7bf1574d6298fb797c9c5e78a96c3f358f14acd2b860e39db4d0f5406a"
+    },
+    {
+      "name": "支架二合一光面菲林壳\n【新材质】",
+      "name_cell": "K31",
+      "image_cell": "L31",
+      "image": "references/images/image93.png",
+      "sha256": "6cc0317f26725aaa0b3184294f8c816585f79d5edd29496c01d173a70bfa6ef4"
+    },
+    {
+      "name": "马卡龙果冻壳【新材质】",
+      "name_cell": "C32",
+      "image_cell": "D32",
+      "image": "references/images/image94.png",
+      "sha256": "cb78774753226da10cbe2e6b31d1b8c622ecc9589aec5afa60a3214c31ddfa44"
+    },
+    {
+      "name": "精孔边框壳【新材质】",
+      "name_cell": "G32",
+      "image_cell": "H32",
+      "image": "references/images/image81.png",
+      "sha256": "d5314ef303c4b3748c6e38296ff4ef6b6614bce9087a28312cdf7c020e6f0d85"
+    },
+    {
+      "name": "金属漆康宁壳【新材质】",
+      "name_cell": "K32",
+      "image_cell": "L32",
+      "image": "references/images/image50.png",
+      "sha256": "b21d7403559a5c8d88face9e881fe6cb0e74e9b960f569089dd2c5e1f738c38f"
+    },
+    {
+      "name": "马卡龙波浪壳【新材质】",
+      "name_cell": "C33",
+      "image_cell": "D33",
+      "image": "references/images/image95.png",
+      "sha256": "2ee57a6574274cf6fefbde76bc8bbb7d062f899efe8658e83ee8f89f0e74ca27"
+    },
+    {
+      "name": "康宁壳【新材质】",
+      "name_cell": "G33",
+      "image_cell": "H33",
+      "image": "references/images/image96.jpeg",
+      "sha256": "f2400e20283b8a5441fc5489bb265ce23a0598073a5533a03e5ba08ab3088e15"
+    },
+    {
+      "name": "双色秒变壳\n【新材质】",
+      "name_cell": "K33",
+      "image_cell": "L33",
+      "image": "references/images/image97.jpeg",
+      "sha256": "df5c9325879d266820c80696c1d27db04c100f8c4866bb9cdaa38346134f8019"
+    },
+    {
+      "name": "多巴胺秒变磁吸壳\n【新材质】",
+      "name_cell": "C34",
+      "image_cell": "D34",
+      "image": "references/images/image98.jpeg",
+      "sha256": "8ab1ded008189d1e4b5857c3364055e7b2495e1f10b4a56dc10bf9ba6b5c1b4d"
+    },
+    {
+      "name": "TPU折叠\n【新材质】",
+      "name_cell": "G34",
+      "image_cell": "H34",
+      "image": "references/images/image99.jpeg",
+      "sha256": "c69fdbf22b0d1465be9589d2ca9025d8ab00a7c07d9b7db98add53cf4de27ccb"
+    },
+    {
+      "name": "官方织物TPU【新材质】",
+      "name_cell": "K34",
+      "image_cell": "L34",
+      "image": "references/images/image35.png",
+      "sha256": "8233df225aca68349971eb599086298e0cdb50b7a6f563f044abce3921c89bd6"
+    },
+    {
+      "name": "牛仔皮纹磁吸【新材质】",
+      "name_cell": "C35",
+      "image_cell": "D35",
+      "image": "references/images/image100.png",
+      "sha256": "3f691f99cc2db5a442c21c8b01358f4f10c409da5876c2af8b54922d4f99491b"
+    },
+    {
+      "name": "马卡龙分体折叠\n【苹果18DUO】",
+      "name_cell": "G35",
+      "image_cell": "H35",
+      "image": "references/images/image10.jpeg",
+      "sha256": "e5dd2c2cb2be00c41cbb73e1f5ef20072255c8d3fdbae3641fef866c2aeebf81"
+    },
+    {
+      "name": "马卡龙连体折叠\n【苹果18DUO】",
+      "name_cell": "K35",
+      "image_cell": "L35",
+      "image": "references/images/image101.jpeg",
+      "sha256": "9991ed547bffc59a0ca104245dfedf05801d78a6e4faaa3cafae707eef8bbb77"
+    },
+    {
+      "name": "三折笔槽平板套标品\n【新材质",
+      "name_cell": "C36",
+      "image_cell": "D36",
+      "image": "references/images/image1.jpeg",
+      "sha256": "63ac00587ee4d1862b9fca8a75f95b42c8194e05a12e99e0d1f1694c0a622d65"
+    },
+    {
+      "name": "三折亚克力平板套\n【新材质】",
+      "name_cell": "G36",
+      "image_cell": "H36",
+      "image": "references/images/image102.png",
+      "sha256": "abbba63ce591416ccfd7e4997dafc9956c8bf32849c529d4e636f3083ddb9d5f"
+    },
+    {
+      "name": "Y折笔槽高透亚克力平板套\n【新材质】",
+      "name_cell": "K36",
+      "image_cell": "L36",
+      "image": "references/images/image103.jpeg",
+      "sha256": "ba932582c1f4111567d541c4f3097646dcc861bf9c438d4a80093bbb963d0dba"
+    }
+  ]
+}

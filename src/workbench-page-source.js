@@ -1,0 +1,194 @@
+// Also loaded by the original workbench's Playwright adapter.
+export async function readSupplierProduct(expectedId, options = {}) {
+  if (location.href !== options.expectedUrl) return {error: '希音商品文档已变化。', requestNotSent: true, scopeChanged: true};
+  const {origin, pathname} = location;
+  const sourceId = pathname.match(/(?:-p-|\/p-p-)(\d+)\.html$/)?.[1];
+  if (!["https://www.shein.com.mx", "https://shein.com.mx"].includes(origin) || sourceId !== expectedId) {
+    return {error: "当前网页不是指定的希音墨西哥站商品详情。"};
+  }
+  const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible";
+  const safeText = value => typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  const publicImage = value => {
+    try {
+      const url = new URL(value, origin);
+      if (url.protocol === "https:" && !url.username && !url.password &&
+          /(?:^|\.)ltwebstatic\.com$/.test(url.hostname)) return url.href;
+    } catch { /* Page does not provide a supported image. */ }
+    return "";
+  };
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const publicCount = value => {
+    const match = String(value ?? "").trim().match(/^(\d+|\d{1,3}(?:[,. ]\d{3})+)\s*(\+)?$/);
+    if (!match) return null;
+    const number = Number(match[1].replace(/[,. ]/g, ""));
+    return Number.isSafeInteger(number) ? {number, capped: Boolean(match[2])} : null;
+  };
+  const query = (selector, root = document) => [...root.querySelectorAll(selector)].filter(visible);
+  const reviewHeading = /^(?:opiniones de los clientes|comentarios de (?:los )?clientes|customer reviews|valoraciones)(?:\s*\([\d,. +]+\))?(?:\s*ver m[aá]s)?$/i;
+  const reviewSections = '.product-comment,.product-intro__comment,.product-review,.product-detail__comment,[data-testid="product-reviews"],[id="product-review"]';
+  const reviewRow = '[itemprop="review"],[data-review-id],[data-testid="review-item"],.product-comment__item,.product-review__item,.j-expose__product-review';
+  const headingNode = () => query('h2,h3,[role="heading"],[class*="comment__title"],[class*="comment-title"]')
+    .find(el => reviewHeading.test(safeText(el.innerText)));
+  function reviewScope() {
+    const heading = headingNode();
+    const known = query(reviewSections).filter(el => heading && el.contains(heading) || el.querySelector(reviewRow));
+    if (known.length) return known.at(-1);
+    return heading?.closest("section") || heading?.parentElement?.parentElement;
+  }
+  function readReviewRows(root) {
+    if (!root) return [];
+    const rows = query(reviewRow, root);
+    return rows.flatMap(row => {
+      const star = row.querySelector('[itemprop="ratingValue"],[data-rating],[aria-label*="estrella" i],[title*="estrella" i],[aria-label*="out of" i]');
+      const value = star?.getAttribute("content") || star?.getAttribute("data-rating") ||
+        star?.getAttribute("aria-label") || star?.title || star?.innerText;
+      const explicit = String(value || row.dataset?.rating || "").match(/^(?:rating:\s*)?([1-5])(?:[.,]0)?(?:\s|$|\/)/i);
+      const selected = query('.sui-rate__icon--active,.sui-rate__icon.is-active,.rate-star.is-active,.product-comment__star--active', row).length;
+      const stars = explicit ? Number(explicit[1]) : selected;
+      const body = row.querySelector('[itemprop="reviewBody"],[data-testid="review-text"],.product-comment__item-content,.product-comment__content,.product-review__content,[class*="comment__item-content"]');
+      const reviewText = safeText(body?.innerText || body?.getAttribute("content"));
+      return stars >= 1 && stars <= 5 && reviewText ? [{stars, text: reviewText.slice(0, 240)}] : [];
+    });
+  }
+  async function negativeReviews(product, count) {
+    if (count?.number === 0) return {reviews: [], access: "none"};
+    const rows = [];
+    let sawRatedReview = false;
+    const gather = input => {
+      for (const row of input) {
+        sawRatedReview = true;
+        if (row.stars <= 3 && !rows.some(previous => previous.text === row.text) && rows.length < 20) rows.push(row);
+      }
+    };
+    gather([product?.review].flat().flatMap(review => {
+      const stars = Number(review?.reviewRating?.ratingValue);
+      const text = safeText(review?.reviewBody).slice(0, 240);
+      return Number.isInteger(stars) && stars >= 1 && stars <= 5 && text ? [{stars, text}] : [];
+    }));
+    let scope = reviewScope();
+    if (scope) {
+      scope.scrollIntoView({block: "center", behavior: "instant"});
+      await pause(350);
+      scope = reviewScope() || scope;
+      gather(readReviewRows(scope));
+      const more = query('button,[role="button"],a,[class*="view-more"]', scope).filter(el =>
+        /^(?:ver (?:m[aá]s|todas? las opiniones)|view all (?:reviews)?|see all reviews)$/i.test(safeText(el.innerText)) &&
+        (!el.matches("a[href]") || /^#/.test(el.getAttribute("href"))));
+      if (more.length === 1 && rows.length < 20) {
+        more[0].click();
+        await pause(420);
+      }
+      const expanded = query('[role="dialog"],.sui-dialog,.sui-drawer').find(el =>
+        query('h2,h3,[role="heading"],[class*="title"]', el).some(label => reviewHeading.test(safeText(label.innerText))));
+      scope = expanded || reviewScope() || scope;
+      gather(readReviewRows(scope));
+      const trigger = query('button,[role="button"],[role="combobox"],.sui-select__input', scope)
+        .filter(el => /^(?:estrellas|calificaci[oó]n|rating|stars)$/i.test(safeText(el.innerText || el.getAttribute("aria-label"))));
+      const native = query("select", scope).find(el => [...el.options].some(option => /^1\s*(?:estrella|star)/i.test(option.text)));
+      for (const stars of [1, 2, 3]) {
+        if (rows.length >= 20) break;
+        const target = new RegExp("^" + stars + "\\s*(?:estrellas?|stars?)(?:\\s*\\([\\d,. +]+\\))?$", "i");
+        if (native) {
+          const option = [...native.options].find(el => target.test(safeText(el.text)));
+          if (!option) continue;
+          native.value = option.value;
+          native.dispatchEvent(new Event("change", {bubbles: true}));
+        } else {
+          let choices = query('button,[role="option"],[role="radio"],label', scope)
+            .filter(el => target.test(safeText(el.innerText || el.getAttribute("aria-label"))));
+          if (!choices.length && trigger.length === 1) {
+            trigger[0].click();
+            await pause(150);
+            const panel = query('[role="listbox"],.sui-select__dropdown,.sui-select__popper');
+            choices = panel.flatMap(el => query('[role="option"],li,button', el))
+              .filter(el => target.test(safeText(el.innerText || el.getAttribute("aria-label"))));
+          }
+          if (choices.length !== 1 || choices[0].matches(':disabled,[aria-disabled="true"]')) continue;
+          choices[0].click();
+        }
+        await pause(380);
+        gather(readReviewRows(reviewScope() || scope));
+        if (expanded) gather(readReviewRows(expanded));
+      }
+    }
+    return {reviews: rows, access: sawRatedReview ? "sampled" : "unavailable"};
+  }
+  async function marketFields(product, structuredImages) {
+    const rawOffers = [product?.offers].flat().filter(Boolean);
+    const offers = rawOffers.length === 1 ? rawOffers[0] : null;
+    const shop = query('a[href*="store-home"],a[href*="storeHome"],[data-testid="store-name"],.product-intro__store-name,.product-intro__shop-name,.product-intro__vendor-name')[0];
+    const seller = offers?.seller || product?.seller;
+    const sellerName = safeText(seller?.name) || safeText(shop?.innerText || shop?.title).replace(/^vendido por\s*:?\s*/i, "");
+    const sellerLink = typeof seller?.url === "string" ? seller.url : (shop?.href || shop?.closest("a[href]")?.href || "");
+    const sellerId = safeText(seller?.identifier?.value || seller?.identifier) ||
+      sellerLink.match(/(?:storeCode|storeId|store_code)=([\w-]+)/i)?.[1] || "";
+    const rawPrice = query('.product-intro__head-price .from,.product-intro__head-price [class*="sale"],.product-intro__head-price,[itemprop="price"]')[0];
+    const priceText = safeText(rawPrice?.innerText);
+    const displayPrice = priceText.match(/^(?:desde\s+)?(?:\$?\s*MXN\s*\$?|\$)\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(?![\d.])/i)?.[1];
+    const priceValue = offers?.priceCurrency === "MXN" ? (offers.price ?? offers.lowPrice) : displayPrice?.replaceAll(",", "");
+    const price = /^\d+(?:\.\d+)?$/.test(String(priceValue || "")) ? Number(priceValue) : null;
+    const priceFrom = Boolean(price !== null && (/desde|\d\s*[-–~]\s*\$?\d/i.test(priceText) ||
+      (offers?.price == null && offers?.lowPrice != null && offers?.lowPrice !== offers?.highPrice)));
+    const reported = publicCount(product?.aggregateRating?.reviewCount);
+    const heading = safeText(headingNode()?.innerText);
+    const count = reported || publicCount(heading.match(/\(([\d,. +]+)\)/)?.[1]);
+    const gallery = query('.product-intro__thumbs img,.product-intro__thumbnail img,.product-intro__main-thumbs img,[data-testid="gallery-thumbnail"] img');
+    const distinct = new Set(gallery.map(el => publicImage(el.currentSrc || el.src || el.getAttribute("data-src")))
+      .filter(Boolean).map(url => new URL(url).pathname));
+    const schemaImages = new Set(structuredImages.map(publicImage).filter(Boolean).map(url => new URL(url).pathname));
+    const result = {seller: sellerName.slice(0, 150) || null, seller_id: sellerId.slice(0, 100) || null,
+      price, price_from: price === null ? null : priceFrom,
+      review_count: count?.number ?? null, review_count_lower_bound: count?.capped ?? null,
+      gallery_count: distinct.size || (schemaImages.size > 1 ? schemaImages.size : null)};
+    if (options.reviews) {
+      const {reviews, access} = await negativeReviews(product, count);
+      result.negative_reviews = reviews;
+      result.review_access = access;
+    }
+    return result;
+  }
+  const deadline = Date.now() + 7500;
+  do {
+    if (location.href !== options.expectedUrl) return {error: '希音商品文档已变化。', requestNotSent: true, scopeChanged: true};
+    if (/\/risk\/challenge|\/captcha/.test(location.pathname)
+        || [...document.querySelectorAll("iframe[src*=captcha],input[type=password]")].some(visible)) {
+      return {error: "希音要求登录或安全验证，请在网页处理后重试。"};
+    }
+    const metadata = [];
+    for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try {
+        const entries = JSON.parse(script.textContent);
+        metadata.push(...[entries].flat().flatMap(entry => entry?.["@graph"] || [entry]).filter(Boolean));
+      } catch { /* Missing or invalid structured data. */ }
+    }
+    const product = metadata.find(entry => [entry["@type"]].flat().includes("Product"));
+    const crumbs = metadata.find(entry => [entry["@type"]].flat().includes("BreadcrumbList"));
+    const heading = [...document.querySelectorAll(".product-intro__head-name,[data-testid=product-title],h1")].find(visible);
+    const meta = name => document.querySelector('meta[property="' + name + '"]')?.content;
+    const title = safeText(heading?.innerText) || safeText(product?.name) || safeText(meta("og:title")).split(/\s+\|\s+SHEIN/i)[0];
+    const category = [
+      ...(Array.isArray(crumbs?.itemListElement) ? crumbs.itemListElement.map(item => item.name || item.item?.name) : []),
+      product?.category,
+      ...[...document.querySelectorAll(".product-intro__breadcrumb,.breadcrumb,[aria-label*=breadcrumb i]")].filter(visible).map(el => el.innerText)
+    ].map(safeText).filter(Boolean).join(" / ");
+    const main = [...document.querySelectorAll("img.crop-image-container__img:not(.fsp-element),.product-intro__main img,[data-testid=product-image] img")]
+      .find(el => visible(el) && publicImage(el.currentSrc || el.src));
+    const images = [product?.image].flat().map(item => typeof item === "object" ? item?.url : item);
+    const image = [main?.currentSrc || main?.src, ...images, meta("og:image")].map(publicImage).find(Boolean) || "";
+    const attributes = [...document.querySelectorAll(".product-intro__attr,.product-intro__attr-wrap,.product-intro__description,[data-testid=product-description]")]
+      .filter(visible).map(el => el.innerText);
+    const properties = (Array.isArray(product?.additionalProperty) ? product.additionalProperty : [])
+      .map(item => [item.name, item.value].map(safeText).join(": "));
+    const features = [product?.material, product?.description, ...properties, ...attributes]
+      .flatMap(value => typeof value === "string" ? value.split("\n") : [])
+      .map(safeText).filter(Boolean).join("\n").slice(0, 4500);
+    const imageLabel = safeText(main?.alt).slice(0, 400);
+    if (title && image) {
+      const result = {sourceId, title: title.slice(0, 400), category: category.slice(0, 750), image, imageLabel, features};
+      if (options.market) result.market = await marketFields(product, images);
+      return result;
+    }
+    await new Promise(resolve => setTimeout(resolve, 180));
+  } while (Date.now() < deadline);
+  return {sourceId, title: "", category: "", image: "", features: ""};
+}

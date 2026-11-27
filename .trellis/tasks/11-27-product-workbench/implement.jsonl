@@ -1,0 +1,4 @@
+{"file":".trellis/spec/frontend/native-workspace-bridges.md","reason":"Trusted app/document/account scoping and durable outcomes"}
+{"file":".trellis/spec/frontend/business-restrictions.md","reason":"No invented gates or silent implementation gaps"}
+{"file":".trellis/spec/frontend/dialog-layout.md","reason":"Internal dialogs, input retention and responsive tables"}
+{"file":".trellis/spec/frontend/product-workbench.md","reason":"Approved workbench rules and migration-specific contracts"}

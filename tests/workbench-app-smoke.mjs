@@ -1,0 +1,109 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import assert from 'node:assert/strict';
+import {chromium,testChromeExecutable} from './browser-runtime.mjs';
+
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const reports=path.join(root,'reports'),dist=path.join(root,'dist');
+await fs.mkdir(reports,{recursive:true});
+const report={simulated:true,realShopLogin:false,paidRequests:0,tests:{},screenshots:[],errors:[]};
+const profile=path.join(reports,'chrome-workbench-'+Date.now());
+let context;
+try{
+  context=await chromium.launchPersistentContext(profile,{executablePath:testChromeExecutable(reports),headless:true,ignoreDefaultArgs:['--disable-extensions'],args:['--disable-extensions-except='+dist,'--load-extension='+dist,'--enable-unsafe-extension-debugging'],viewport:{width:1600,height:1300}});
+  await context.route('https://**/*',route=>route.abort());
+  let worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:2000}).catch(()=>null);
+  if(!worker){const cdp=await context.newCDPSession(context.pages()[0]);await cdp.send('Extensions.loadUnpacked',{path:dist});worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:8000});}
+  assert.ok(worker,'installed MV3 worker loaded');
+  const extensionId=new URL(worker.url()).hostname,base='chrome-extension://'+extensionId+'/';
+  await worker.evaluate(()=>{const originalFetch=self.fetch.bind(self);self.workbenchNetwork=[];self.fetch=(url,options)=>{const parsed=new URL(typeof url==='string'?url:url.url,self.location.href);if(parsed.protocol==='chrome-extension:')return originalFetch(url,options);self.workbenchNetwork.push(parsed.href);return Promise.resolve(new Response(null,{status:403}));};});
+  const app=await context.newPage();app.on('pageerror',error=>report.errors.push(error.message));
+  await app.goto(base+'app.html?view=workbench');
+  await app.locator('[data-wb="rows"] .wb-empty').waitFor();
+  const rpc=(action,payload={})=>app.evaluate(({action,payload})=>chrome.runtime.sendMessage({type:'WORKBENCH',action,payload}),{action,payload});
+  const initial=await rpc('state');report.initialRpc=initial;assert.equal(initial.ok,true,initial.error);assert.deepEqual(initial.data.products,[]);assert.deepEqual(initial.data.runs,[]);
+  await app.waitForFunction(()=>document.querySelector('[data-wb="rows"]')?.textContent.includes('暂无商品记录'));
+  assert.equal(initial.data.connection.erp.connected,false);assert.equal(initial.data.connection.erp.accountId,'');
+  const tabsBefore=await worker.evaluate(()=>chrome.tabs.query({}));
+  await rpc('state');await rpc('state');
+  const tabsAfter=await worker.evaluate(()=>chrome.tabs.query({}));
+  assert.deepEqual(tabsAfter.map(x=>[x.id,x.url,x.active]),tabsBefore.map(x=>[x.id,x.url,x.active]),'state reads do not open, navigate or activate tabs');
+  report.tests.emptyRealStore=true;
+  for(const [view,label] of [['workbench-publish','上架管理'],['workbench-tasks','任务记录'],['workbench','采集改品']]){await app.locator('[data-nav="'+view+'"]').click();await app.locator('h1').filter({hasText:label}).waitFor();assert.equal(new URL(app.url()).protocol,'chrome-extension:');}
+  assert.equal(await app.locator('iframe').count(),0,'workbench uses native extension UI');report.tests.internalNavigation=true;
+  const updated=await rpc('settings',{settings:{...initial.data.settings,maxApiCalls:17}});assert.equal(updated.ok,true,updated.error);
+  await app.reload();await app.locator('[data-wb-action="settings"]').click();
+  await app.locator('dialog[open] [name="maxApiCalls"]').waitFor();assert.equal(await app.locator('dialog[open] [name="maxApiCalls"]').inputValue(),'17');
+  await app.keyboard.press('Escape');assert.equal(await app.locator('dialog[open]').count(),0);report.tests.settingsPersistAcrossReload=true;
+  const assets=await app.evaluate(async()=>{const catalog=await fetch('./workbench-assets/catalog.json').then(x=>x.json());const first=catalog.entries[0];const response=await fetch('./workbench-assets/'+first.image.replace(/^references\//,''));const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await response.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');return {count:catalog.entries.length,match:hash===first.sha256};});
+  assert.deepEqual(assets,{count:103,match:true});report.tests.installedReferenceAssetGraph=true;
+  const rejected=await rpc('start',{workflow:'collect',quantity:1,urls:[]});assert.equal(rejected.ok,false,'missing real session blocks before external collection');
+  const after=await rpc('state');assert.equal(after.data.products.length,0);report.tests.noSessionNoCollection=true;
+
+  // Exercise actual serialized chrome.scripting functions against controlled HTTPS pages.
+  let fixtureAccount='fixture-actual-account';const endpointRequests=[];
+  await context.route('https://erp.91miaoshou.com/**',async route=>{
+    const url=new URL(route.request().url());endpointRequests.push({path:url.pathname,method:route.request().method()});
+    if(url.pathname==='/api/auth/account/getAccountInfo')return route.fulfill({json:{result:'success',accountId:fixtureAccount}});
+    if(url.pathname==='/api/platform/tiktok/move/collect_box/getAccountShopList')return route.fulfill({json:{data:{shopList:[{shopId:'fixture-shop-id',platformShopName:'模拟授权墨西哥店',site:'MX'},{shopId:'other-site',platformShopName:'模拟美国店',site:'US'}]}}});
+    return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="zh"><title>OFFLINE WORKBENCH ERP FIXTURE</title><body><main>离线妙手页面夹具</main></body></html>'});
+  });
+  const erp=await context.newPage();await erp.goto('https://erp.91miaoshou.com/tiktok/collect_box/items');await erp.waitForLoadState('load');
+  const connected=await rpc('state');assert.equal(connected.ok,true,connected.error);
+  assert.equal(connected.data.connection.erp.accountId,fixtureAccount);assert.deepEqual(connected.data.connection.erp.shops,[{id:'fixture-shop-id',name:'模拟授权墨西哥店',site:'MX'}]);
+  assert.ok(endpointRequests.some(x=>x.path==='/api/platform/tiktok/move/collect_box/getAccountShopList'&&x.method==='POST'));
+  const unauthorized=await app.evaluate(async()=>{const tab=(await chrome.tabs.query({})).find(tab=>tab.url==='https://erp.91miaoshou.com/tiktok/collect_box/items');const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'ISOLATED',func:async()=>chrome.runtime.sendMessage({type:'WORKBENCH',action:'settings',payload:{settings:{maxApiCalls:999}}})});return result.result;});
+  assert.equal(unauthorized.ok,false);assert.equal(unauthorized.code,'WORKBENCH_SENDER');assert.equal((await rpc('state')).data.settings.maxApiCalls,17);report.tests.installedContentScriptSenderRejected=true;
+  const importResult=await rpc('import',{data:{format:'personal-tk-workbench',version:1,products:[{sid:'900000009',url:'https://www.shein.com.mx/p-p-900000009.html',title:'OFFLINE IMPORT FIXTURE',status:'saved_verified'}]}});assert.equal(importResult.ok,true,importResult.error);
+  const own=await rpc('state');assert.equal(own.data.products.length,1);assert.equal(own.data.products[0].status,'needs_review');assert.equal(Boolean(own.data.products[0].verified),false);
+  fixtureAccount='fixture-switched-account';const switched=await rpc('state');assert.equal(switched.data.connection.erp.accountId,fixtureAccount);assert.equal(switched.data.products.length,0,'rows from previous real account are hidden');
+  fixtureAccount='fixture-actual-account';report.tests.installedExecutorAccountShopIsolation=true;
+  await erp.close();
+  const sourceUrl='https://www.shein.com.mx/p-p-900000007.html';
+  await context.route(sourceUrl,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>OFFLINE SOURCE FIXTURE</title><h1>Funda de TPU transparente para teléfono iPhone</h1><script type="application/ld+json">'+JSON.stringify({'@type':'Product',name:'Funda de TPU transparente para teléfono iPhone',category:'Accesorios / Fundas para celular',image:'https://img.ltwebstatic.com/fixture-only-phonecase.jpg',material:'TPU transparente'})+'</script>'}));
+  const sourceTab=await context.newPage();await sourceTab.goto(sourceUrl);await app.bringToFront();
+  const sourceTabId=await app.evaluate(async url=>(await chrome.tabs.query({})).find(tab=>tab.url===url).id,sourceUrl);
+  const foreground=await worker.evaluate(async()=> (await chrome.tabs.query({active:true})).map(tab=>tab.id));
+  const source=await app.evaluate(async ({url,tabId})=>{const {createWorkbenchExecutor}=await import('./workbench-executor.js');window.offlineExecutor=createWorkbenchExecutor({chromeApi:chrome,context:{tabs:{shein:tabId}}});return window.offlineExecutor.sourceDetails({sid:'900000007',url});},{url:sourceUrl,tabId:sourceTabId});
+  assert.equal(source.error,undefined,JSON.stringify(source));
+  assert.equal(source.accepted,true,source.reason);assert.equal(source.sourceId,'900000007');
+  assert.deepEqual(await worker.evaluate(async()=> (await chrome.tabs.query({active:true})).map(tab=>tab.id)),foreground,'source reader keeps current foreground');
+  await sourceTab.reload();
+  const drift=await app.evaluate(async url=>{try{await window.offlineExecutor.sourceDetails({sid:'900000007',url});return {blocked:false};}catch(error){return {blocked:true,scopeChanged:error.scopeChanged,requestNotSent:error.requestNotSent};}},sourceUrl);
+  assert.deepEqual(drift,{blocked:true,scopeChanged:true,requestNotSent:true});await sourceTab.close();report.tests.installedSourceDocumentBinding=true;
+
+  // Rich UI fixtures are confined to this test, never shipped with production state.
+  const catalog=JSON.parse(await fs.readFile(path.join(dist,'workbench-assets/catalog.json'),'utf8'));
+  const image=base+'workbench-assets/images/image7.jpeg',now=Date.now();
+  const products=[
+    {id:'fixture-ready',sid:'90000001',title:'Funda protectora transparente para teléfono',template:'彩银壳',status:'saved_verified',verified:{title:'Funda protectora transparente para teléfono'},evidence:'模拟：与参考图的材质及壳型一致',draft:{title:'Funda protectora transparente para teléfono',description:'Funda protectora de uso diario. Comprueba el modelo antes de comprar.'}},
+    {id:'fixture-review',sid:'90000002',title:'Funda suave con diseño de textura para teléfono',template:'大孔仿液态TPU',status:'needs_review',error:'模拟：材质证据不足，请复核工艺匹配。'},
+    {id:'fixture-collected',sid:'90000003',title:'Funda ligera de color sólido para teléfono',status:'collected'},
+    {id:'fixture-unknown',sid:'90000004',title:'Funda con borde protector para teléfono',status:'publish_unknown',error:'模拟：提交后尚未取得明确结果，请查询上架状态。'},
+    {id:'fixture-published',sid:'90000005',title:'Funda protectora de acabado mate para teléfono',template:'彩银壳',status:'published'}
+  ].map((row,i)=>({...row,image,sourceImages:[image],sourceTitle:row.title,updatedAt:now-i*60000,temporaryShop:'模拟改品店铺',accountId:'fixture-account',version:1}));
+  const fixture={settings:{...initial.data.settings,temporaryShop:'模拟改品店铺'},products,runs:[{id:'fixture-run',workflow:'collect_edit',status:'paused',quantity:8,completed:3,stage:'等待核对来源商品',createdAt:now-600000,updatedAt:now,events:[{at:now-10000,productId:'fixture-ready',stage:'verify',message:'模拟：保存后重开核验通过。'}]}],connection:{erp:{connected:true,accountId:'fixture-account',shops:[{id:'fixture-shop',name:'模拟改品店铺',site:'MX'}]},source:{connected:true}},catalog,capability:null};
+  const preview=await context.newPage();preview.on('pageerror',error=>report.errors.push(error.message));
+  await preview.addInitScript(({fixture})=>{const send=chrome.runtime.sendMessage.bind(chrome.runtime);window.fixtureRequests=[];chrome.runtime.sendMessage=async function(message,...rest){if(message?.type!=='WORKBENCH')return send(message,...rest);window.fixtureRequests.push(message);if(message.action==='state')return {ok:true,data:fixture};if(message.action==='previewPublish')return {ok:true,data:{token:'fixture-token',shop:'模拟改品店铺',site:'MX',products:fixture.products.filter(x=>message.payload.ids.includes(x.id)),expiresAt:Date.now()+600000}};return {ok:true,data:{}};};},{fixture});
+  await preview.goto(base+'app.html?view=workbench');await preview.locator('[data-wb-row="fixture-ready"]').waitFor();
+  async function shot(name){const file=path.join(reports,name);await preview.screenshot({path:file,fullPage:true,animations:'disabled'});report.screenshots.push(file);}
+  async function noOverflow(){const dimensions=await preview.evaluate(()=>({width:innerWidth,document:document.documentElement.scrollWidth,main:document.querySelector('main')?.getBoundingClientRect().right}));assert.ok(dimensions.document<=dimensions.width+1,JSON.stringify(dimensions));}
+  await noOverflow();await shot('0.2.60-workbench-full-1600x1300.png');
+  await preview.locator('[data-wb-row="fixture-ready"] [data-wb-action="detail"]').click();await preview.locator('dialog[open] h2').filter({hasText:'改品详情'}).waitFor();
+  await shot('0.2.60-workbench-detail-1600x1300.png');await preview.keyboard.press('Escape');
+  await preview.locator('[data-nav="workbench-publish"]').click();await preview.locator('[data-wb-select="fixture-ready"]').check();await preview.locator('[data-wb-action="preview-publish"]').click();
+  await preview.locator('dialog[open] [data-wb-publish-shop]').selectOption('模拟改品店铺');await preview.locator('dialog[open] [data-wb-action="load-publish"]').click();
+  await preview.locator('dialog[open] [data-wb-confirm-text]').waitFor();await preview.locator('[data-wb-confirm-text]').fill('发布到 模拟改品店铺');assert.equal(await preview.locator('[data-wb-action="confirm-publish"]').isEnabled(),true);
+  await shot('0.2.60-workbench-publish-1600x1300.png');await preview.keyboard.press('Escape');
+  await preview.locator('[data-nav="workbench-tasks"]').click();await preview.locator('[data-wb="tasks"]').waitFor();assert.ok((await preview.locator('[data-wb="tasks"]').innerText()).includes('已暂停'));
+  await shot('0.2.60-workbench-tasks-1600x1300.png');
+  await preview.locator('[data-nav="workbench"]').click();
+  for(const [width,height] of [[1100,900],[680,900],[390,844]]){await preview.setViewportSize({width,height});await noOverflow();await shot('0.2.60-workbench-'+width+'x'+height+'.png');}
+  assert.equal((await preview.evaluate(()=>window.fixtureRequests)).filter(x=>['start','confirmPublish','probe'].includes(x.action)).length,0,'screenshots never execute paid/write actions');
+  report.tests.fixtureLayoutsAndDialogs=true;
+  report.network=await worker.evaluate(()=>self.workbenchNetwork);assert.deepEqual(report.network,[],'no outbound service requests during offline checks');
+  assert.deepEqual(report.errors,[]);report.passed=true;
+}catch(error){report.failure=error.stack;throw error;}
+finally{if(context)await context.close();await fs.writeFile(path.join(reports,'workbench-app-smoke.json'),JSON.stringify(report,null,2));}
+console.log('Installed workbench UI/RPC/resources smoke passed; fixture screenshots only, no paid/real shop actions.');

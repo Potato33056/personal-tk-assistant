@@ -4,7 +4,10 @@ import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const destination=path.join(root,'dist');await fs.mkdir(destination,{recursive:true});
 for(const entry of await fs.readdir(path.join(root,'src'),{withFileTypes:true}))if(entry.isFile())await fs.copyFile(path.join(root,'src',entry.name),path.join(destination,entry.name));
+// Product-workbench reference resources are source assets, never runtime data.
+await fs.cp(path.join(root,'src/workbench-assets'),path.join(destination,'workbench-assets'),{recursive:true});
 const metrics=JSON.parse(await fs.readFile(path.join(root,'src/product-metrics.json'),'utf8'));
 await fs.writeFile(path.join(destination,'product-metrics.json'),JSON.stringify(metrics,null,2));
 for(const name of ['app.html','app.js','app.css','app-dialog-content.css','settings-workspace.css','studio-workspace.css','secondary-workspaces.css','native-dialog-style.js','nav-icons.js','icon-credits.txt','background.js','product-adapter.js','product-cache.js','product-actions.js','product-title-edit.js','flash-sale-adapter.js','flash-sale-model.js','flash-sale-task.js','opportunity-adapter.js','opportunity-model.js','opportunity-types.js','original-ui.json','providers.js','currency-rates.js','model.js','page-policy.js','page-entry.js','request-observer.js'])await fs.access(path.join(destination,name));
+for(const name of ['workbench-client.js','workbench-workspace.js','workbench-workspace.css','workbench-model.js','workbench-store.js','workbench-engine.js','workbench-ai.js','workbench-bridge.js','workbench-executor.js','workbench-page-source.js','workbench-page-context.js','workbench-page-collector.js','workbench-page-claim.js','workbench-page-erp.js','workbench-assets/catalog.json','workbench-assets/rules.json','workbench-assets/data.json'])await fs.access(path.join(destination,name));
 console.log('构建完成：'+destination);

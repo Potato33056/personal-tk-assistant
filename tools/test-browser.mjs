@@ -9,7 +9,7 @@ const scripts=[
   'product-image-replacement-smoke','product-image-replacement-worker-smoke','product-image-replacement-app-smoke','extra-tools-integration-smoke',
   'miaoshou-page-tools-smoke','miaoshou-image-history-smoke','mercado-tools-smoke','merchant-editor-tools-smoke','native-opportunity-tools-smoke','native-product-config-smoke','native-page-entry-controls-smoke','affiliate-workspace-smoke',
   'erp-dialogs-smoke','module-dialog-visual-smoke','native-dialog-gallery-smoke','app-dialog-gallery-smoke',
-  'product-metric-header-smoke','opportunity-controls-smoke','promotion-narrow-filters-smoke'
+  'product-metric-header-smoke','opportunity-controls-smoke','promotion-narrow-filters-smoke','workbench-workspace-smoke','workbench-app-smoke'
 ];
 for(const script of scripts){
   console.log('\nBrowser check: '+script);

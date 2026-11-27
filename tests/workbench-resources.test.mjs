@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+
+const resources=new URL('../src/workbench-assets/',import.meta.url);
+test('workbench retains all 103 catalog references with original image digests',async()=>{
+  const catalog=JSON.parse(await fs.readFile(new URL('catalog.json',resources),'utf8'));
+  assert.equal(catalog.entries.length,103);
+  assert.equal(new Set(catalog.entries.map(item=>item.name)).size,103);
+  for(const item of catalog.entries){
+    assert.match(item.image,/^references\/images\/[a-zA-Z0-9_.-]+$/);
+    const data=await fs.readFile(new URL(item.image.replace(/^references\//,''),resources));
+    assert.equal(createHash('sha256').update(data).digest('hex'),item.sha256,item.name);
+  }
+  const sheets=JSON.parse(await fs.readFile(new URL('data.json',resources),'utf8'));
+  assert.equal(sheets.sheets.length,6);
+  for(const filename of sheets.sheets)assert.ok((await fs.stat(new URL('sheets/'+filename,resources))).size>0);
+});
+test('workbench resources ship no historical machine verification or private data',async()=>{
+  assert.deepEqual((await fs.readdir(resources)).sort(),['catalog.json','data.json','images','rules.json','sheets']);
+  const manifest=JSON.parse(await fs.readFile(new URL('../src/manifest.json',import.meta.url),'utf8'));
+  assert.ok(manifest.permissions.includes('alarms'));
+  assert.ok(manifest.host_permissions.includes('https://www.shein.com.mx/*'));
+  assert.ok(!manifest.host_permissions.includes('https://*/*'));
+  const exposed=manifest.web_accessible_resources.flatMap(group=>group.resources);
+  assert.ok(exposed.includes('workbench-workspace.js'));
+  for(const name of ['workbench-bridge.js','workbench-ai.js','workbench-engine.js','workbench-executor.js'])assert.ok(!exposed.includes(name));
+});

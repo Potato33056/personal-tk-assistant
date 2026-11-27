@@ -33,7 +33,8 @@ try{
   const page=await context.newPage();page.on('pageerror',e=>report.errors.push(e.message));
   await page.goto('http://127.0.0.1:4320/app.html');await page.getByRole('heading',{name:'商品管理',exact:true}).waitFor();
   assert.deepEqual(await page.locator('thead th').allTextContents(),['','商品信息','价格/促销价','库存','总曝光','商品卡点击率','浏览次数','销量','操作']);
-  assert.equal(await page.locator('[data-nav]').count(),14);report.checks.push('14 menus; original four default metrics; no fabricated records');
+  assert.equal(await page.locator('[data-nav]:not([data-nav^="workbench"])').count(),14);
+  assert.deepEqual(await page.locator('[data-nav^="workbench"]').evaluateAll(nodes=>nodes.map(node=>node.dataset.nav)),['workbench','workbench-publish','workbench-tasks']);report.checks.push('14 original menus plus 3 workbench pages; original four default metrics; no fabricated records');
   await page.getByRole('button',{name:'列',exact:true}).click();assert.equal(await page.locator('[data-metric]').count(),23);
   await page.locator('[data-metric="pv"]').click();assert.equal(await page.locator('[data-metric="pv"]').isChecked(),true);assert.match(await page.locator('#metric-warning').textContent(),/至少需要选择 4/);
   await page.locator('[data-metric="order_cnt"]').click();assert.equal(await page.locator('thead th').filter({hasText:'订单数'}).count(),1);
@@ -166,9 +167,9 @@ try{
   await shot.keyboard.press('Enter');
   assert.equal(await shot.locator(':focus').getAttribute('id'),'workspace');
   report.checks.push('keyboard skip link reaches the active workspace');
-  assert.equal(await shot.locator('[data-nav] > svg.nav-icon').count(),14);
+  assert.equal(await shot.locator('[data-nav] > svg.nav-icon').count(),17);
   const iconShapes=await shot.locator('[data-nav] > svg').evaluateAll(icons=>icons.map(icon=>icon.innerHTML));
-  assert.equal(new Set(iconShapes).size,14);
+  assert.equal(new Set(iconShapes).size,17);
   await shot.locator('[data-action="nav-collapse"]').click();
   assert.equal(await shot.locator('.nav-collapse').getAttribute('aria-expanded'),'false');
   assert.equal(await shot.locator('[data-nav="products"] .nav-label').isVisible(),false);
@@ -241,7 +242,7 @@ try{
       await menuToggle.focus();
       await shot.keyboard.press('Enter');
       await shot.locator('#workspace-nav:popover-open').waitFor();
-      assert.equal(await shot.locator('#workspace-nav [data-nav]').count(),14);
+      assert.equal(await shot.locator('#workspace-nav [data-nav]').count(),17);
       const menu=await shot.locator('#workspace-nav').boundingBox();
       assert.ok(menu.x>=0&&menu.y>=0&&menu.x+menu.width<=width&&menu.y+menu.height<=height);
       await shot.keyboard.press('Escape');

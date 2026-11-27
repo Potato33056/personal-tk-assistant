@@ -31,6 +31,8 @@ import {mountOriginalVersions} from './version-updates.js';
 import {mountTitleWorkspace,normalizeTitleWorkspaceResult} from './title-workspace.js';
 import {mountProductImageReplacementDialog} from './product-image-replacement.js';
 import {merchantEditorPendingStorageKey} from './merchant-editor-tools.js';
+import {mountProductWorkbench} from './workbench-workspace.js';
+import {WORKBENCH_MENU,isWorkbenchView,requestWorkbench,grantWorkbenchPermissions} from './workbench-client.js';
 import {renderOpportunityActions,bindOpportunityActions,readOpportunitySubmissionState,applyOpportunitySubmissionRecords,
   runOpportunitySubmission,runOpportunityCollection,collectOpportunityProducts,OPPORTUNITY_SKIP_REPEAT_KEY} from './opportunity-actions.js';
 
@@ -128,9 +130,10 @@ const compactNavigation=matchMedia('(max-width: 680px)');
 const productRowHeight=80,productTouchRowHeight=168;
 let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
+let workbenchController=null;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.59';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.60';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -154,6 +157,7 @@ function recentProductDates(days=7){
 let dateRange=recentProductDates();
 function render(){
   closeProductFilterPopup();
+  workbenchController?.destroy();workbenchController=null;
   const studioForm=root.querySelector('#image-form');
   if(state.view==='studio'&&lastRenderedView==='studio'&&studioForm?.dataset.studioFormMode===state.studioType)captureStudioForm(studioForm);
   const focused=document.activeElement;
@@ -169,7 +173,8 @@ function render(){
   const nav=ui.menu.map(item=>{const group=item.group===previous?'':'<div class="caption">'+esc(item.group)+'</div>';previous=item.group;return group+'<button type="button" class="nav" data-nav="'+esc(item.id)+'" '+(state.view===item.id?'aria-current="page"':'')+' title="'+esc(item.label)+'" aria-label="'+esc(item.label)+'">' +navIcon(item.id)+'<span class="nav-label">'+esc(item.label)+'</span></button>';}).join('');
   const item=ui.menu.find(item=>item.id===state.view)||ui.menu[0];
   const title=state.titleProduct&&state.view==='products'?'AI 标题优化工作台':item.label;
-  const connection=ctx.connected?(state.context?'店铺 '+state.context.sellerId:'商家页面已连接'):'本地试运行 · 店铺未连接';
+  const connection=isWorkbenchView(state.view)?(platform.isExtension?'希音墨西哥站 / 妙手 · 连接状态见下方工作台':'本地试用 · 真实任务请加载扩展'):
+    ctx.connected?(state.context?'店铺 '+state.context.sellerId:'商家页面已连接'):'本地试运行 · 店铺未连接';
   const actions=state.view==='products'&&!state.titleProduct?btn('数据导出','export',state.products.length?'':'disabled'):
     state.view==='opportunities'?btn('导出商机','export-opportunities',!ctx.canReadOpportunities||opportunities.loading?'disabled':''):
     ['flashsales','discounts'].includes(state.view)?flashActionButton('查看店铺活动','open-flash-activities',`class="primary" ${ctx.canReadProducts?'':'disabled'}`):'';
@@ -225,6 +230,12 @@ function render(){
   }
   bindCurrentOpportunityActions();
   mountOriginalVersions(root.querySelector('[data-original-versions]'),{version:trialVersion,read:platform.readVersionList});
+  if(isWorkbenchView(state.view))workbenchController=mountProductWorkbench(root.querySelector('[data-product-workbench]'),{
+    view:state.view,modal,notify:toast,onGrantPermissions:grantWorkbenchPermissions,
+    request:(action,payload)=>requestWorkbench(action,payload,state.settings),
+    onNavigate:view=>{if(!isWorkbenchView(view))return;state.view=view;void persistPreferences();render();},
+    onOpenAiSettings:()=>{state.view='settings';void persistPreferences();render();}
+  });
   const position=scrollPositions.get(state.view);const main=root.querySelector('.main');if(position&&main)main.scrollTop=position.top;const side=root.querySelector('.nav-items');if(side){side.scrollTop=sidebarTop;side.scrollLeft=sidebarLeft;}const table=root.querySelector('.table-wrap');if(position&&table){table.scrollTop=position.tableTop;table.scrollLeft=position.tableLeft;}lastRenderedView=state.view;notifyPanel();
   if(menuWasOpen&&side){
     side.showPopover();
@@ -244,6 +255,7 @@ compactNavigation.addEventListener('change',event=>{
   else menu.removeAttribute('popover');
 });
 function renderBody(){
+  if(isWorkbenchView(state.view))return '<div data-product-workbench></div>';
   if(state.view==='products')return state.titleProduct?titleWorkspace():products();
   if(state.view==='opportunities')return opportunityWorkspace();
   if(state.view==='collections')return '<div data-collection-workspace></div>'+(collectionError?btn('重试读取店铺','load-collection-scope'):'');
@@ -3692,6 +3704,8 @@ window.addEventListener('keydown',event=>{if(!event.defaultPrevented&&event.key=
 async function boot(){
   const [schema,fields,data,context]=await Promise.all([fetch('./original-ui.json').then(r=>r.json()),fetch('./product-metrics.json').then(r=>r.json()),platform.loadSaved(),platform.context()]);
   ui=schema;metrics=fields;saved=data;ctx=context;
+  const workbenchIndex=ui.menu.findIndex(item=>item.group==='店铺管理');
+  ui.menu.splice(workbenchIndex<0?ui.menu.length:workbenchIndex,0,...WORKBENCH_MENU);
   const discountKey=promotionPreferenceKey('discounts');
   if(saved[discountKey]?.timeRange!==undefined){
     try{saved[discountKey]=await platform.savePromotionPreferences('discounts',saved[discountKey]);}catch{/* Old dates are never restored, even when cleanup cannot persist. */}

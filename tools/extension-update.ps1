@@ -15,6 +15,14 @@ $releaseName = 'TK-assistant-latest.zip'
 $extensionName = 'TK极光 · 个人试用版'
 $requiredFiles = @('manifest.json', 'app.html', 'app.js', 'app.css', 'background.js', 'original-ui.json', 'product-metrics.json')
 
+function Test-ExtensionFile([string]$Name) {
+    if ($Name -notmatch '^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*|workbench-assets/(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*|(?:images|sheets)/[a-zA-Z0-9][a-zA-Z0-9_.-]*))$') { return $false }
+    foreach ($part in $Name.Split('/')) {
+        if ($part.EndsWith('.') -or $part -match '^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)') { return $false }
+    }
+    return $true
+}
+
 function Resolve-Folder([string]$Path, [string]$Label) {
     $folder = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
     if (!$folder -or !$folder.PSIsContainer -or $folder.PSProvider.Name -ne 'FileSystem') {
@@ -35,12 +43,19 @@ function Read-ExtensionManifest([string]$Folder, [switch]$IdentityOnly) {
     foreach ($group in $info.web_accessible_resources) { $references += @($group.resources) }
     $pending = [Collections.Generic.Queue[string]]::new()
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($name in $references | Where-Object { $_ }) { $pending.Enqueue($name) }
+    foreach ($name in $references | Where-Object { $_ }) {
+        if ($name -in @('workbench-assets/*', 'workbench-assets/images/*', 'workbench-assets/sheets/*')) {
+            $relative = $name.Substring(0, $name.Length - 2)
+            $directory = Join-Path $Folder $relative
+            if (!(Test-Path -LiteralPath $directory -PathType Container)) { throw "扩展缺少资源目录 $relative。" }
+            foreach ($asset in Get-ChildItem -LiteralPath $directory -File -Force) { $pending.Enqueue($relative + '/' + $asset.Name) }
+        } else { $pending.Enqueue($name) }
+    }
     $importPattern = '(?m)(?:^\s*(?:import\s*|(?:import|export)\s+[^''";]*?\bfrom\s*)|(?<![\w.])import\s*\(\s*)[''"]\./([A-Za-z0-9][A-Za-z0-9_.-]*\.js)[''"]'
     while ($pending.Count) {
         $name = $pending.Dequeue()
         if (!$seen.Add($name)) { continue }
-        if ($name -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]*$' -or
+        if (!(Test-ExtensionFile $name) -or
             !(Test-Path -LiteralPath (Join-Path $Folder $name) -PathType Leaf)) {
             throw "扩展缺少或引用了不支持的文件 $name。"
         }
@@ -62,14 +77,17 @@ function Read-Release([string]$ArchivePath, [string]$Stage) {
         foreach ($entry in $archive.Entries) {
             $name = $entry.FullName.Replace('\', '/')
             if ($name -eq 'dist/' -and $entry.Length -eq 0) { continue }
-            if ($name -notmatch '^dist/([a-zA-Z0-9][a-zA-Z0-9_.-]*)$') { throw '更新包包含不支持的文件路径。' }
-            $file = $Matches[1]
-            if ($file.EndsWith('.') -or $file -match '^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)' -or !$names.Add($file)) {
+            if (!$name.StartsWith('dist/', [StringComparison]::Ordinal)) { throw '更新包包含不支持的文件路径。' }
+            $file = $name.Substring(5)
+            if (!(Test-ExtensionFile $file) -or !$names.Add($file)) {
                 throw '更新包包含重复或无效文件名。'
             }
             $bytes += $entry.Length
-            if ($names.Count -gt 200 -or $bytes -gt 50MB) { throw '更新包大小超出预期。' }
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $Stage $file))
+            if ($names.Count -gt 512 -or $bytes -gt 128MB) { throw '更新包大小超出预期。' }
+            $destination = [IO.Path]::GetFullPath((Join-Path $Stage $file))
+            if (!$destination.StartsWith([IO.Path]::GetFullPath($Stage).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw '资源路径超出更新目录。' }
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destination)
         }
     } finally { $archive.Dispose() }
     return Read-ExtensionManifest $Stage
@@ -114,10 +132,15 @@ try {
         try {
             $archive = [IO.Compression.ZipFile]::Open($temporary, [IO.Compression.ZipArchiveMode]::Create)
             try {
-                foreach ($file in Get-ChildItem -LiteralPath $source -Force) {
-                    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-                        $file.Name -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]*$') { throw '构建输出应为当前个人版的普通扩展文件。' }
-                    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, ('dist/' + $file.Name))
+                foreach ($file in Get-ChildItem -LiteralPath $source -Force -Recurse) {
+                    $relative = $file.FullName.Substring($source.TrimEnd('\', '/').Length + 1).Replace('\', '/')
+                    if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '构建输出不能包含符号链接。' }
+                    if ($file.PSIsContainer) {
+                        if ($relative -notin @('workbench-assets', 'workbench-assets/images', 'workbench-assets/sheets')) { throw '构建输出包含不支持的资源目录。' }
+                        continue
+                    }
+                    if (!(Test-ExtensionFile $relative)) { throw '构建输出应为当前个人版的普通扩展文件。' }
+                    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, ('dist/' + $relative))
                 }
             } finally { $archive.Dispose() }
             if (Test-Path -LiteralPath $release) { [IO.File]::Replace($temporary, $release, [NullString]::Value) }
@@ -156,6 +179,8 @@ try {
             exit 0
         }
         $backup = $InstallPath + '.backup-' + $oldInfo.version + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
+        if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($backup)) -ne $parent -or
+            [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($stage)) -ne $parent) { throw '更新目标目录不在安装目录的同级位置。' }
         [IO.Directory]::Move($InstallPath, $backup)
         try { [IO.Directory]::Move($stage, $InstallPath) }
         catch {
