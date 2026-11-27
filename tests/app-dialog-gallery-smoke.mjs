@@ -107,18 +107,21 @@ try{
     const center=box=>box.top+box.height/2;
     return {tops:fields.map(field=>field.top),fieldWidths:fields.map(field=>field.width),
      cardInsets:[card.left-panel.left,panel.right-card.right],resetAlignment:Math.abs(reset.right-fields.at(-1).right),
-     fieldInsets:[fields[0].left-card.left,card.right-fields.at(-1).right],
+     fieldStart:fields[0].left-card.left-form.clientLeft-parseFloat(getComputedStyle(form).paddingLeft),
+     dateStartAlignment:dates.left-fields[0].left,
      dateLine:Math.abs(center(start)-center(shortcut)),dateGap:shortcut.left-dates.right,
      actionOffsets:[duplicates,search,reset].map(action=>center(action)-center(start)),
      actionGaps:[duplicates.left-shortcuts.getBoundingClientRect().right,search.left-form.querySelector('[data-product-duplicate-count]').getBoundingClientRect().right],
      footer:search.left-duplicates.right};
    });
    assert.ok(Math.max(...layout.tops)-Math.min(...layout.tops)<=1&&layout.fieldWidths[0]>layout.fieldWidths[1]&&layout.fieldWidths[1]>layout.fieldWidths[2],JSON.stringify(layout));
-   assert.ok(Math.abs(layout.cardInsets[0]-layout.cardInsets[1])<=1&&Math.abs(layout.fieldInsets[0]-layout.fieldInsets[1])<=1&&layout.resetAlignment<=1,JSON.stringify(layout));
+   assert.ok(Math.abs(layout.cardInsets[0]-layout.cardInsets[1])<=1&&Math.abs(layout.fieldStart)<=1&&Math.abs(layout.dateStartAlignment)<=1&&layout.resetAlignment<=1,JSON.stringify(layout));
    assert.ok(layout.fieldWidths.every((value,index)=>value<=[520,380,220.5,220.5][index])&&layout.footer>100,JSON.stringify(layout));
    assert.ok(layout.dateLine<=1&&layout.dateGap>=12&&layout.dateGap<=24,JSON.stringify(layout));
-   if(width>=1920)assert.ok(layout.actionOffsets.every(offset=>Math.abs(offset)<=1)&&layout.actionGaps.every(gap=>gap>=24)&&Math.abs(layout.actionGaps[0]-layout.actionGaps[1])<=20,JSON.stringify(layout));
-   else assert.ok(layout.actionOffsets.every(offset=>offset>=40),JSON.stringify(layout));
+   if(width>=1920){
+    assert.ok(Math.abs(layout.fieldWidths[0]-502)<=1&&Math.abs(layout.fieldWidths[1]-358)<=1,JSON.stringify(layout));
+    assert.ok(layout.actionOffsets.every(offset=>Math.abs(offset)<=1)&&layout.actionGaps.every(gap=>gap>=24)&&Math.abs(layout.actionGaps[0]-layout.actionGaps[1])<=1,JSON.stringify(layout));
+   }else assert.ok(layout.actionOffsets.every(offset=>offset>=40),JSON.stringify(layout));
   }
   const file=`gallery-actual-product-category-${width}x${height}.png`;
   await page.screenshot({path:path.join(reports,file)});report.screenshots.push(file);

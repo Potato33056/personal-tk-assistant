@@ -268,7 +268,7 @@ textarea { resize: vertical; width: 100%; min-height: 124px }
 :is(.product-page-bar, .opportunity-page-bar) .select-count { margin-inline-end: auto }
 [data-product-category-picker], .product-date-control { display: flex; min-width: 0 }
 #product-filters { container: product-filters / inline-size }
-.product-filter-layout { max-inline-size: 1360px; margin-inline: auto }
+.product-filter-layout { max-inline-size: 1360px }
 .product-filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px }
 .product-filter-layout :is(.field > input, .product-filter-number, [data-product-category-picker], .product-date-control, .product-filter-shortcuts button) { block-size: 40px }
 .product-filter-number { display: flex; align-items: stretch; min-width: 0 }
@@ -296,8 +296,8 @@ textarea { resize: vertical; width: 100%; min-height: 124px }
 }
 @container product-filters (min-width: 1200px) {
   .product-filter-fields { column-gap: 20px }
-  .product-filter-controls { display: flex; align-items: flex-end; gap: 24px }
-  .product-filter-actions { flex: 1; min-block-size: 40px; margin-block-start: 0 }
+  .product-filter-controls { display: flex; align-items: flex-end; gap: 16px }
+  .product-filter-actions { flex: 1; min-block-size: 40px; margin-block-start: 0; column-gap: 16px }
   .product-filter-actions > .actions:first-child { margin-inline: auto }
   .product-filter-actions > .actions:last-child { margin-inline-start: 0 }
 }
