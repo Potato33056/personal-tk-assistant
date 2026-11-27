@@ -146,3 +146,37 @@ Audited all19 source modules and business field gates against original owners; c
 ### Next Steps
 
 - Personal real-shop and own paid-AI acceptance remain separate; use verified update ZIP and retain platform login, verification, permissions and shop isolation.
+
+
+## Session 5: Integrate product workbench 0.2.60
+<!-- trellis-session: v=2 fp=95b415bbf067f8c2 -->
+
+**Date**: 2026-11-27
+**Task**: Integrate product workbench 0.2.60
+**Branch**: `codex/product-workbench`
+
+### Summary
+
+Added native collection/editing, publishing and task pages; documented source/runtime contracts and real acceptance boundaries. 587 offline tests and 46 isolated browser scripts passed; full package and temporary installation matched 226 files.
+
+### Main Changes
+
+- Independent account-bound task runtimes, durable unknown outcomes, manual-copy preservation and one-use shop-ID publication confirmation.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9307457` | feat: integrate native product workbench in v0.2.60 |
+
+### Testing
+
+- [OK] Final MV3 fixture verified privileged sender, actual account/shop/source scripting and account/document isolation; no paid or real-shop writes.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Separately authorize and record one real collection, own-AI edit/save and MX publish; legacy Python record conversion remains unsupported.
