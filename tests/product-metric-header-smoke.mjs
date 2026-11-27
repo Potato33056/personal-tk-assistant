@@ -24,7 +24,7 @@ export const readProducts=async options=>{
 };
 const keys=${JSON.stringify(metricSchema.options.map(item=>item.key))};
 export const readProductMetrics=async()=>({
-  stats:products.map((row,index)=>[row.id,Object.fromEntries(keys.map(key=>[key,index+1]))]),warnings:[],
+  stats:products.map((row,index)=>[row.id,Object.fromEntries(keys.map(key=>[key,key==='product_card_ctr'?(index+1)/100:index+1]))]),warnings:[],
 });`;
 await fs.mkdir(reports,{recursive:true});
 const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true});
@@ -118,29 +118,41 @@ try{
     assert.equal(await group.getByRole('spinbutton').count(),[3,8,9][index]);
   }
   const desktopPhotos=[[2560,1305],[1920,1080],[1440,900]];
-  for(const [width,height,columns] of [...desktopPhotos.map(size=>[...size,3]),[1024,768,2],[390,844,1],[320,568,1]]){
+  for(const [width,height,columns,groupColumns] of [[2560,1305,3,2],[2200,1080,3,2],[1920,1080,3,1],[1440,900,3,1],[1024,768,2,1],[390,844,1,1],[320,568,1,1]]){
     await page.setViewportSize({width,height});
     const geometry=await exposureForm.evaluate(form=>{
       const panel=form.getBoundingClientRect(),layout=form.querySelector('.exposure-groups').getBoundingClientRect();
-      const productLayout=document.querySelector('#product-filters .product-filter-layout').getBoundingClientRect();
-      const groups=[...form.querySelectorAll('.exposure-group')].map(group=>group.getBoundingClientRect());
+      const productFilter=document.querySelector('#product-filters').getBoundingClientRect();
+      const groupNodes=[...form.querySelectorAll('.exposure-group')];
+      const groups=groupNodes.map(group=>group.getBoundingClientRect());
+      const groupColumns=groupNodes.map(group=>new Set([...group.querySelectorAll('.exposure-row')].map(row=>Math.round(row.getBoundingClientRect().left))).size);
       const reset=form.querySelector('[data-action="reset-exposure"]').getBoundingClientRect();
       const rowsFit=[...form.querySelectorAll('.exposure-row')].every(row=>{
         const label=row.querySelector('label').getBoundingClientRect(),operator=row.querySelector('button').getBoundingClientRect();
         const value=row.querySelector('[type="number"]').getBoundingClientRect(),unit=row.querySelector('.exposure-value > span').getBoundingClientRect();
         return label.right<=operator.left&&operator.right<=value.left&&value.width>=64&&value.right<=unit.left&&unit.right<=row.getBoundingClientRect().right+1;
       });
-      return {columns:new Set(groups.map(group=>Math.round(group.left))).size,width:layout.width,rowsFit,
+      return {columns:new Set(groups.map(group=>Math.round(group.left))).size,groupColumns,rowsFit,
         panelInsets:[layout.left-panel.left,panel.right-layout.right],
-        leftDifference:layout.left-productLayout.left,rightDifference:layout.right-productLayout.right,
+        leftDifference:panel.left-productFilter.left,rightDifference:panel.right-productFilter.right,
         groupWidths:groups.map(group=>group.width),columnGaps:groups.slice(1).map((group,index)=>group.left-groups[index].right),
+        rightGroupInset:layout.right-groups.at(-1).right,
         actionsAligned:Math.abs(reset.right-layout.right)<=1,overflow:form.scrollWidth-form.clientWidth};
     });
     assert.equal(geometry.columns,columns,JSON.stringify(geometry));
-    assert.ok(geometry.rowsFit&&geometry.width<=1360.5&&geometry.overflow<=1,JSON.stringify(geometry));
+    assert.deepEqual(geometry.groupColumns,[1,groupColumns,groupColumns],JSON.stringify(geometry));
+    assert.ok(geometry.rowsFit&&geometry.overflow<=1,JSON.stringify(geometry));
     assert.ok(Math.abs(geometry.panelInsets[0]-geometry.panelInsets[1])<=1&&Math.abs(geometry.leftDifference)<=1&&Math.abs(geometry.rightDifference)<=1,JSON.stringify(geometry));
-    if(columns===3)assert.ok(geometry.actionsAligned,JSON.stringify(geometry));
-    if(width>=1920)assert.ok(geometry.groupWidths.every(value=>Math.abs(value-440)<=1)&&geometry.columnGaps.every(value=>Math.abs(value-20)<=1),JSON.stringify(geometry));
+    if(columns===3)assert.ok(geometry.actionsAligned&&Math.abs(geometry.rightGroupInset)<=1,JSON.stringify(geometry));
+    if(groupColumns===2)assert.ok(Math.abs(geometry.groupWidths[0]-440)<=1&&Math.abs(geometry.groupWidths[1]-geometry.groupWidths[2])<=1&&geometry.columnGaps.every(value=>Math.abs(value-20)<=1),JSON.stringify(geometry));
+    if(width===2560){
+      await page.locator('.main').evaluate(node=>node.scrollTop=0);
+      await page.mouse.move(5,5);
+      assert.ok((await page.locator('.product-table').boundingBox()).y<height);
+      const png=await page.screenshot({path:path.join(reports,'0.2.59-product-filters-full-2560x1305.png'),animations:'disabled'});
+      assert.equal(png.readUInt32BE(16),width);
+      assert.equal(png.readUInt32BE(20),height);
+    }
   }
   await page.getByRole('button',{name:'筛选商品',exact:true}).click();
   for(const [width,height] of desktopPhotos){
