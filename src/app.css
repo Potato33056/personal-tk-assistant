@@ -267,7 +267,7 @@ textarea { resize: vertical; width: 100%; min-height: 124px }
 }
 :is(.product-page-bar, .opportunity-page-bar) .select-count { margin-inline-end: auto }
 [data-product-category-picker], .product-date-control { display: flex; min-width: 0 }
-#product-filters { container: product-filters / inline-size; max-inline-size: 1240px }
+#product-filters { container: product-filters / inline-size }
 .product-filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px }
 .product-filter-fields :is(.field > input, .product-filter-number, [data-product-category-picker], .product-date-control, .product-filter-shortcuts button) { block-size: 40px }
 .product-filter-number { display: flex; align-items: stretch; min-width: 0 }
@@ -283,13 +283,14 @@ textarea { resize: vertical; width: 100%; min-height: 124px }
   color: var(--muted);
   font-weight: 400;
 }
-.product-filter-shortcuts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1 }
+.product-filter-dates { display: grid; grid-column: 1 / -1; gap: 14px 16px }
+.product-filter-shortcuts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
 .product-filter-actions { justify-content: space-between; margin-block-start: 16px }
 .product-filter-actions > .actions:last-child { margin-inline-start: auto }
 @container product-filters (min-width: 880px) {
-  .product-filter-fields { grid-template-columns: minmax(320px, 2.1fr) minmax(255px, 1.5fr) repeat(2, minmax(105px, 1fr)) }
-  .product-filter-fields .product-date-range { grid-column: 1 }
-  .product-filter-shortcuts { grid-column: 3 / -1; align-self: end }
+  .product-filter-fields { grid-template-columns: minmax(320px, 2.1fr) minmax(255px, 1.5fr) repeat(2, minmax(105px, min(17cqi, 240px))) }
+  .product-filter-dates { display: flex; align-items: flex-end }
+  .product-filter-dates .product-date-range { flex: 0 1 clamp(320px, 36cqi, 31rem) }
 }
 @container product-filters (max-width: 420px) {
   .product-filter-fields > .field:nth-child(-n+2) { grid-column: 1 / -1 }

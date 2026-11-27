@@ -99,11 +99,18 @@ try{
   if(width>=1440){
    const layout=await page.locator('#product-filters').evaluate(form=>{
     const fields=[...form.querySelectorAll('.product-filter-fields > .field')].map(node=>node.getBoundingClientRect());
-    const start=form.elements.dateStart.getBoundingClientRect(),shortcut=form.querySelector('.product-filter-shortcuts button').getBoundingClientRect();
-    const search=form.querySelector('[type="submit"]').getBoundingClientRect(),duplicates=form.querySelector('[name="duplicateTitleOnly"]').getBoundingClientRect();
-    return {tops:fields.map(field=>field.top),fieldWidths:fields.map(field=>field.width),dateLine:Math.abs((start.top+start.bottom-shortcut.top-shortcut.bottom)/2),footer:search.left-duplicates.right};
+    const panel=form.closest('.product-panel').getBoundingClientRect(),card=form.getBoundingClientRect();
+    const start=form.elements.dateStart.getBoundingClientRect(),dates=form.querySelector('.product-date-pair').getBoundingClientRect();
+    const shortcut=form.querySelector('.product-filter-shortcuts button').getBoundingClientRect();
+    const search=form.querySelector('[type="submit"]').getBoundingClientRect(),reset=form.querySelector('[data-action="reset-filter"]').getBoundingClientRect();
+    const duplicates=form.elements.duplicateTitleOnly.getBoundingClientRect();
+    return {tops:fields.map(field=>field.top),fieldWidths:fields.map(field=>field.width),
+     cardInsets:[card.left-panel.left,panel.right-card.right],resetAlignment:Math.abs(reset.right-fields.at(-1).right),
+     dateLine:Math.abs((start.top+start.bottom-shortcut.top-shortcut.bottom)/2),dateGap:shortcut.left-dates.right,footer:search.left-duplicates.right};
    });
-   assert.ok(Math.max(...layout.tops)-Math.min(...layout.tops)<=1&&layout.fieldWidths[0]>layout.fieldWidths[1]&&layout.fieldWidths[1]>layout.fieldWidths[2]&&layout.dateLine<=1&&layout.footer>100,JSON.stringify(layout));
+   assert.ok(Math.max(...layout.tops)-Math.min(...layout.tops)<=1&&layout.fieldWidths[0]>layout.fieldWidths[1]&&layout.fieldWidths[1]>layout.fieldWidths[2],JSON.stringify(layout));
+   assert.ok(Math.abs(layout.cardInsets[0]-layout.cardInsets[1])<=1&&layout.resetAlignment<=1&&layout.fieldWidths[2]<=240.5&&layout.footer>100,JSON.stringify(layout));
+   assert.ok(layout.dateLine<=1&&layout.dateGap>=12&&layout.dateGap<=24,JSON.stringify(layout));
   }
   const file=`gallery-actual-product-category-${width}x${height}.png`;
   await page.screenshot({path:path.join(reports,file)});report.screenshots.push(file);
@@ -115,7 +122,7 @@ try{
   });
   assert.equal(geometry.text,'至');assert.ok(geometry.fits&&geometry.widths.every(value=>value>=100),JSON.stringify(geometry));
   assert.ok(geometry.gaps.every(value=>value>=8)&&Math.max(...geometry.centers)-Math.min(...geometry.centers)<=1,JSON.stringify(geometry));
-  if(width===1440)await page.locator('#product-filters').screenshot({path:path.join(reports,'product-date-range-1440.png')});
+  if(width>=1440)await page.locator('#product-filters').screenshot({path:path.join(reports,`product-date-range-${width}.png`)});
  }
  await page.setViewportSize({width:1440,height:900});
  await categoryTrigger.click();
