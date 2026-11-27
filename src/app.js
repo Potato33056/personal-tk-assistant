@@ -130,7 +130,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.56';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.57';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -2038,16 +2038,25 @@ function updateExposureOperator(trigger,value){
   trigger.firstElementChild.textContent=exposureOperatorLabel(value);
 }
 function exposureFilters(){
-  const fields=exposureOptions().map(field=>{
+  const rows={basic:[],card:[],video:[]};
+  for(const field of exposureOptions()){
     const fieldKey=field.key||field.field,key=esc(fieldKey),label=esc(field.label);
     const current=productExposureDraft?.[fieldKey]||state.filters.exposure.find(item=>item.key===fieldKey)||{operator:'lt',value:''};
-    return `<div class="exposure-row"><label for="exposure-value-${key}">${label}${field.unit?' ('+esc(field.unit)+')':''}</label>
+    const group=fieldKey.startsWith('card')?'card':fieldKey.startsWith('video')?'video':'basic';
+    const unit=field.unit?`<span id="exposure-unit-${key}">${esc(field.unit)}</span>`:'';
+    rows[group].push(`<div class="exposure-row"><label for="exposure-value-${key}">${label}</label>
       <input type="hidden" name="op:${key}" value="${esc(current.operator)}">
       <button type="button" class="product-filter-trigger" role="combobox" aria-label="${label}运算符" aria-expanded="false" aria-controls="product-exposure-operators" data-action="open-exposure-operators" data-exposure-key="${key}"><span>${exposureOperatorLabel(current.operator)}</span></button>
-      <input id="exposure-value-${key}" aria-label="${label}" name="val:${key}" type="number" step="any" placeholder="输入生效" value="${esc(current.value)}"></div>`;
-  }).join('');
-  return `<form id="exposure-filters" class="filter"><h2>曝光筛选</h2><div class="fields">${fields}</div>
-    <div class="filter-actions"><button type="submit" class="primary">应用筛选</button>${btn('重置','reset-exposure')}</div>
+      <div class="exposure-value"><input id="exposure-value-${key}" ${unit?`aria-describedby="exposure-unit-${key}"`:''} name="val:${key}" type="number" step="any" placeholder="输入生效" value="${esc(current.value)}">${unit}</div></div>`);
+  }
+  const groups=[['basic','基础指标'],['card','商品卡'],['video','视频指标']].map(([key,title])=>`
+    <section class="exposure-group" aria-labelledby="exposure-group-${key}">
+      <h3 id="exposure-group-${key}">${title}</h3>${rows[key].join('')}
+    </section>`).join('');
+  return `<form id="exposure-filters" class="filter"><div class="exposure-layout">
+    <div class="exposure-heading"><h2>曝光筛选</h2>
+      <div class="actions"><button type="submit" class="primary">应用筛选</button>${btn('重置','reset-exposure')}</div>
+    </div><div class="exposure-groups">${groups}</div></div>
     <div id="product-exposure-operators" popover="manual" class="product-control-popup" role="listbox" aria-label="曝光筛选运算符">${exposureOperators.map(([value,label])=>`<button type="button" role="option" data-action="pick-exposure-operator" value="${value}">${label}</button>`).join('')}</div></form>`;
 }
 function applyProductFilters(){

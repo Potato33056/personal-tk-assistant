@@ -110,6 +110,37 @@ try{
   await firstOperator.click();await page.keyboard.press('Escape');assert.equal(await firstOperator.getAttribute('aria-expanded'),'false');
   await exposureForm.getByRole('button',{name:'重置',exact:true}).click();
   assert.ok((await exposureForm.locator('input[type=number]').evaluateAll(inputs=>inputs.every(input=>input.value===''))));
+  const groups=['基础指标','商品卡','视频指标'];
+  assert.deepEqual(await exposureForm.getByRole('heading',{level:3}).allTextContents(),groups);
+  for(const [index,name] of groups.entries()){
+    const group=exposureForm.getByRole('region',{name,exact:true});
+    assert.equal(await group.getByRole('combobox').count(),[3,8,9][index]);
+    assert.equal(await group.getByRole('spinbutton').count(),[3,8,9][index]);
+  }
+  await page.getByRole('button',{name:'筛选商品',exact:true}).click();
+  for(const [width,height,columns] of [[2560,1305,3],[1440,900,3],[1024,768,2],[390,844,1],[320,568,1]]){
+    await page.setViewportSize({width,height});
+    const geometry=await exposureForm.evaluate(form=>{
+      const panel=form.getBoundingClientRect(),layout=form.querySelector('.exposure-layout').getBoundingClientRect();
+      const groups=[...form.querySelectorAll('.exposure-group')].map(group=>group.getBoundingClientRect());
+      const reset=form.querySelector('[data-action="reset-exposure"]').getBoundingClientRect();
+      const rowsFit=[...form.querySelectorAll('.exposure-row')].every(row=>{
+        const label=row.querySelector('label').getBoundingClientRect(),operator=row.querySelector('button').getBoundingClientRect();
+        const value=row.querySelector('[type="number"]').getBoundingClientRect(),unit=row.querySelector('.exposure-value > span').getBoundingClientRect();
+        return label.right<=operator.left&&operator.right<=value.left&&value.width>=64&&value.right<=unit.left&&unit.right<=row.getBoundingClientRect().right+1;
+      });
+      return {columns:new Set(groups.map(group=>Math.round(group.left))).size,width:layout.width,rowsFit,
+        leftGap:layout.left-panel.left-form.clientLeft-parseFloat(getComputedStyle(form).paddingLeft),
+        actionsAligned:Math.abs(reset.right-layout.right)<=1,overflow:form.scrollWidth-form.clientWidth};
+    });
+    assert.equal(geometry.columns,columns,JSON.stringify(geometry));
+    assert.ok(geometry.rowsFit&&geometry.width<=1120.5&&Math.abs(geometry.leftGap)<=1&&geometry.overflow<=1,JSON.stringify(geometry));
+    if(columns===3){
+      assert.ok(geometry.actionsAligned,JSON.stringify(geometry));
+      await page.locator('.main').evaluate(node=>node.scrollTop=0);
+      await exposureForm.screenshot({path:path.join(reports,`exposure-filter-${width}x${height}.png`)});
+    }
+  }
   await page.setViewportSize({width:1440,height:900});
   await page.getByRole('button',{name:'列',exact:true}).click();
   await page.evaluate(()=>self.holdPreferenceSave=true);
