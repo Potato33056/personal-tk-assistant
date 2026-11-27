@@ -130,7 +130,7 @@ let productTableWindow=null,productScrollFrame=0;
 let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed=false;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.57';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.58';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -2053,10 +2053,10 @@ function exposureFilters(){
     <section class="exposure-group" aria-labelledby="exposure-group-${key}">
       <h3 id="exposure-group-${key}">${title}</h3>${rows[key].join('')}
     </section>`).join('');
-  return `<form id="exposure-filters" class="filter"><div class="exposure-layout">
+  return `<form id="exposure-filters" class="filter">
     <div class="exposure-heading"><h2>曝光筛选</h2>
       <div class="actions"><button type="submit" class="primary">应用筛选</button>${btn('重置','reset-exposure')}</div>
-    </div><div class="exposure-groups">${groups}</div></div>
+    </div><div class="exposure-groups">${groups}</div>
     <div id="product-exposure-operators" popover="manual" class="product-control-popup" role="listbox" aria-label="曝光筛选运算符">${exposureOperators.map(([value,label])=>`<button type="button" role="option" data-action="pick-exposure-operator" value="${value}">${label}</button>`).join('')}</div></form>`;
 }
 function applyProductFilters(){

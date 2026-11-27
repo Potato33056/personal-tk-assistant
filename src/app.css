@@ -750,7 +750,7 @@ tbody tr:last-child td { border-bottom: 0 }
 }
 .filter, .surface, .section { margin-bottom: 14px }
 .surface > h2, .section > h2 { margin-bottom: 9px }
-.exposure-layout { max-inline-size: 1120px }
+#exposure-filters { box-sizing: content-box; max-inline-size: 1360px; container: exposure-filters / inline-size }
 .exposure-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-block-end: 14px }
 .exposure-heading h2 { font-size: 16px }
 .exposure-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); align-items: start; gap: 16px }
@@ -761,6 +761,10 @@ tbody tr:last-child td { border-bottom: 0 }
 .exposure-row :is(input, .product-filter-trigger) { padding-inline: 6px }
 .exposure-value { display: grid; grid-template-columns: minmax(0, 1fr) 1em; align-items: center; gap: 6px }
 .exposure-value > span { color: var(--muted); text-align: center }
+@container exposure-filters (min-width: 1200px) {
+  .exposure-groups { column-gap: 20px }
+  .exposure-row { grid-template-columns: minmax(0, 1fr) 72px minmax(104px, 138px); column-gap: 10px }
+}
 .settings-block, .workspace-stack { max-width: 1130px }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 10px; min-height: 46px; border-bottom: 1px solid var(--line); cursor: pointer }
 .settings-row:last-child { border-bottom: 0 }
