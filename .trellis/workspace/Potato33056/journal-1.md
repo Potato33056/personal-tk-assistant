@@ -329,3 +329,25 @@ The original live field error did not consistently reproduce after reread. 0.2.6
 ### Status
 
 [OK] **Completed**
+
+
+## Session 12: Duohong iPhone 16e and 17e compatibility v0.2.67
+<!-- trellis-session: v=2 fp=8dccd28302ec3f2b -->
+
+**Date**: 2026-11-29
+**Task**: Duohong iPhone 16e and 17e compatibility v0.2.67
+**Branch**: `codex/duohong-compatible-models`
+
+### Summary
+
+User confirmed the 16e/17e pair shares a production model. An exact factory option now prepares the confirmation without manual entry. Verified 16E on the same live order without a submission, fallback to 17E and fixed approval in isolation, 614 offline tests, 53 browser scripts and package upgrade.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e31a899` | feat: resolve compatible Duohong iPhone 16e and 17e |
+
+### Status
+
+[OK] **Completed**
