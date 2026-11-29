@@ -241,3 +241,25 @@ Added V6 read-only order loading and pagination, an in-workbench matching previe
 ### Status
 
 [OK] **Completed**
+
+
+## Session 8: Duohong V6 live read-only retest 0.2.63
+<!-- trellis-session: v=2 fp=839da4b7dc665305 -->
+
+**Date**: 2026-11-29
+**Task**: Duohong V6 live read-only retest 0.2.63
+**Branch**: `codex/duohong-v6-live-compat`
+
+### Summary
+
+Verified signed-in V6 status, mirrored pagination, nested item counts, and matching preview. Actual installed build and ZIP match across all 233 files. No ERP save or push was performed.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f960eb6` | fix: read live Duohong V6 order rows and paginators in v0.2.63 |
+
+### Status
+
+[OK] **Completed**
