@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
-import {recognizeDuohongModel} from '../src/duohong-model-page.js';
+import {recognizeDuohongModels} from '../src/duohong-model-page.js';
+
+const recognizeDuohongModel = attributes => {
+  const models = recognizeDuohongModels(attributes);
+  return models.length === 1 ? models[0] : '';
+};
 
 assert.equal(recognizeDuohongModel('Rosa, Samsung Galaxy A55'),'三星GALAXYA55');
 assert.equal(recognizeDuohongModel('Plata【No pendant, phone case only】, iPhone 16 pro'),'苹果16PRO');
@@ -22,6 +27,11 @@ assert.equal(recognizeDuohongModel('OPPO A55 A57'),'');
 assert.equal(recognizeDuohongModel('OPPO VIVO A55'),'');
 assert.equal(recognizeDuohongModel('OPPO 5G'),'');
 assert.equal(recognizeDuohongModel('Verde, OPPO A55 4G'),'OPPO A55 4G');
+assert.deepEqual(recognizeDuohongModels('[A, iPhone 16e/17e'),['苹果16E','苹果17E']);
+assert.deepEqual(recognizeDuohongModels('17e／16e'),['苹果16E','苹果17E']);
+assert.deepEqual(recognizeDuohongModels('iPhone 17e / iPhone 16E'),['苹果16E','苹果17E']);
+assert.deepEqual(recognizeDuohongModels('iPhone 16e/17e, Samsung A55'),[]);
+assert.deepEqual(recognizeDuohongModels('beige, iPhone 17 Pro Máx./iPhone 18 Pro Máx'),[]);
 
 const origin='https://fx.obrase.com';
 const nativeUrl=origin+'/hpiApp/web-shell/home2.html#/orderV6';
@@ -110,6 +120,7 @@ function editorFixture() {
     '<li class="el-select-dropdown__item"><span>苹果17PROMAX</span> <span>苹果17PROMAX</span></li>'+
     '<li class="el-select-dropdown__item"><span>苹果17PRO</span> <span>苹果17PRO</span></li>'+
     '<li class="el-select-dropdown__item"><span>三星GALAXYA55</span><span>三星GALAXYA55</span></li>'+
+    (fixture.sharedOptions ?? []).map(name=>'<li class="el-select-dropdown__item"><span>'+name+'</span><span>'+name+'</span></li>').join('')+
     '</ul></div></div><input class="el-input__inner" placeholder="材质" readonly value="'+material+'">'+
     '<input class="el-input__inner" placeholder="颜色" readonly value="'+color+'">'+
     '<input placeholder="图片" value="'+image+'"><input type="number" value="'+quantity+'"></div></div>';
@@ -196,6 +207,7 @@ try{
   assert.equal(initial.ok,true,initial.error);
   assert.equal((await counters()).clicks,0);
   assert.equal((await prepare(initial.data.connection,{model:'苹果17PRO'})).ok,false,'caller-supplied models cannot replace the purchased variant');
+  assert.equal((await prepare(initial.data.connection,{models:['苹果17PRO']})).ok,false);
   await native.evaluate(()=>{erpFixture.order.attributes='Rosa, iPhone 17 Pro, Samsung Galaxy A55';erpFixture.draw();});
   const ambiguous=await prepare(initial.data.connection);
   assert.equal(ambiguous.code,'DUOHONG_MODEL_ATTRIBUTES');
@@ -204,6 +216,18 @@ try{
   const galaxy=await prepare(initial.data.connection);
   assert.equal(galaxy.data?.model,'三星GALAXYA55',galaxy.detail);
   assert.equal(galaxy.data.afterCode,'520005--三星GALAXYA55--6');
+  await native.evaluate(()=>{erpFixture.order.attributes='[A, iPhone 16e/17e';erpFixture.sharedOptions=['苹果16E','苹果17E'];erpFixture.draw();});
+  const bothShared=await prepare(initial.data.connection);
+  assert.equal(bothShared.data?.model,'苹果16E',bothShared.detail);
+  assert.equal(bothShared.data.afterCode,'520005--苹果16E--6');
+  await native.evaluate(()=>{erpFixture.sharedOptions=['苹果17E'];});
+  const only17e=await prepare(initial.data.connection);
+  assert.equal(only17e.data?.model,'苹果17E',only17e.detail);
+  assert.equal(only17e.data.afterCode,'520005--苹果17E--6');
+  await native.evaluate(()=>{erpFixture.sharedOptions=['苹果16E'];});
+  const staleShared=await rpc('saveModel',{approvalId:only17e.data.approvalId});
+  assert.equal(staleShared.data?.outcome,'unsent','an approved model cannot silently switch to another compatible model');
+  assert.equal((await counters()).clicks,0);
   await native.evaluate(()=>{erpFixture.order.attributes='Negro, iPhone 17 Plus';erpFixture.draw();});
   const unavailable=await prepare(initial.data.connection);
   assert.equal(unavailable.ok,false,'a recognized model with no exact factory entry cannot be approved');

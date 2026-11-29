@@ -1,5 +1,5 @@
 import {readDuohongPage} from './duohong-page.js';
-import {operateDuohongModel, recognizeDuohongModel} from './duohong-model-page.js';
+import {operateDuohongModel, recognizeDuohongModels} from './duohong-model-page.js';
 import {trustedWorkbenchSender} from './workbench-bridge.js';
 
 const permission = {origins: ['https://fx.obrase.com/*']};
@@ -155,7 +155,7 @@ export function installDuohongBridge({chromeApi = globalThis.chrome} = {}) {
       if (preparing && (!validConnection(payload.connection)
         || !sameConnection(issued.get(payload.connection.tabId), payload.connection)
         || ![payload.orderId, payload.skuId, payload.productId].every(nativeId)
-        || Object.hasOwn(payload, 'model'))) return failure('DUOHONG_CHANGED');
+        || Object.hasOwn(payload, 'model') || Object.hasOwn(payload, 'models'))) return failure('DUOHONG_CHANGED');
       if (action === 'saveModel' && (!savedApproval || savedApproval.id !== payload.approvalId
         || savedApproval.owner.tabId !== owner.tabId
         || savedApproval.owner.documentId !== owner.documentId)) return failure('DUOHONG_CHANGED');
@@ -195,17 +195,19 @@ export function installDuohongBridge({chromeApi = globalThis.chrome} = {}) {
 
       if (preparing) {
         if (pending.some(record => sameTarget(record.target, target))) return failure('DUOHONG_PENDING');
-        const model = recognizeDuohongModel(found.line.attributes);
-        if (!validModel(model)) return failure('DUOHONG_MODEL_ATTRIBUTES');
+        const models = recognizeDuohongModels(found.line.attributes);
+        if (!models.length || !models.every(validModel)) return failure('DUOHONG_MODEL_ATTRIBUTES');
         const result = await execute(tab, probeResult.documentId, operateDuohongModel, {action: 'prepare', target,
-          model, viewProof: probeResult.result.data.viewProof, salt: binding.salt});
+          models, viewProof: probeResult.result.data.viewProof, salt: binding.salt});
         const prepared = result?.result;
-        if (!prepared?.ok || prepared.before.code !== found.line.code || recognizeDuohongModel(prepared.before.attributes) !== model) {
+        const verifiedModels = recognizeDuohongModels(prepared?.before?.attributes);
+        if (!prepared?.ok || prepared.before.code !== found.line.code || !models.includes(prepared.model)
+          || verifiedModels.length !== models.length || !verifiedModels.every((name, index) => name === models[index])) {
           const detail = Object.hasOwn(preparationDetails, prepared?.reason) ? preparationDetails[prepared.reason] : undefined;
           return {...failure('DUOHONG_MODEL'), detail};
         }
         const approval = {id: crypto.randomUUID(), owner, target, ...binding, createdAt: Date.now(),
-          model, before: prepared.before, afterCode: prepared.afterCode};
+          model: prepared.model, before: prepared.before, afterCode: prepared.afterCode};
         await chromeApi.storage.session.set({[approvalKey]: approval});
         return {ok: true, data: {approvalId: approval.id, orderId: target.orderId, skuId: target.skuId,
           before: publicFields(approval.before), afterCode: approval.afterCode, model: approval.model}};

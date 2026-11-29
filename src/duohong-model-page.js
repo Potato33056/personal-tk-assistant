@@ -1,18 +1,24 @@
 // Match complete model fragments from the purchased variant. Short names such
 // as A55 are shared by several brands and cannot identify a device on their own.
-export function recognizeDuohongModel(attributes) {
-  if (typeof attributes !== 'string' || !attributes || attributes.length > 1000) return '';
+export function recognizeDuohongModels(attributes) {
+  if (typeof attributes !== 'string' || !attributes || attributes.length > 1000) return [];
   const brands = /IPHONE|APPLE|苹果|SAMSUNG|三星|GALAXY|OPPO|VIVO|REDMI|XIAOMI|MOTOROLA|MOTO|PIXEL|HONOR|HUAWEI|ONEPLUS|REALME|INFINIX|TECNO|ZTE|NOKIA|POCO/;
   const modelLabel = /^(?:MODELO?|DEVICE|机型|型号)\s*[:：]\s*/;
   const models = new Set();
+  let shared16e17e = false;
   const variants = attributes.normalize('NFKD').replace(/\p{M}/gu, '').toUpperCase().split(/[,，;；|\n]+/);
   for (const field of variants) {
     const trimmed = field.trim();
     const name = trimmed.replace(modelLabel, '').replace(/\.$/, '').replace(/\s+/g, ' ');
+    const shared = name.match(/^(?:(?:APPLE\s*)?(?:IPHONE|苹果)\s*)?(16|17)\s*E\s*\/\s*(?:(?:APPLE\s*)?(?:IPHONE|苹果)\s*)?(16|17)\s*E$/);
+    if (shared && shared[1] !== shared[2]) {
+      shared16e17e = true;
+      continue;
+    }
     if (!brands.test(name)) {
       if (modelLabel.test(trimmed) || /^(?:\d{2}|[ESCX]|XS|XR|SE|\+)$/.test(name)
         || /^(?:PRO(?:[ _-]*(?:MAX|PLUS))?|MAX|PLUS|ULTRA|MINI|AIR|FE|LTE)(?:\b|_)/.test(name)
-        || (/\p{L}/u.test(name) && /\d/.test(name))) return '';
+        || (/\p{L}/u.test(name) && /\d/.test(name))) return [];
       continue;
     }
     const apple = name.match(/^(?:APPLE\s*)?(?:IPHONE|苹果)\s*(\d{1,2}|XS|XR|X|SE)\s*(PRO\s*MAX|PRO|PLUS|MINI|MAX|AIR|E|S|C)?$/);
@@ -21,15 +27,17 @@ export function recognizeDuohongModel(attributes) {
     if (apple) models.add('苹果' + apple.slice(1).join('').replaceAll(' ', ''));
     else if (galaxy) models.add('三星GALAXY' + galaxy.slice(1).join('').replaceAll(' ', ''));
     else if (other && !brands.test(other[1] + other[2]) && !/^[45]G$/.test(other[2])) models.add(name);
-    else return '';
+    else return [];
   }
-  return models.size === 1 ? models.values().next().value : '';
+  if (shared16e17e) return models.size ? [] : ['苹果16E', '苹果17E'];
+  return models.size === 1 ? [...models] : [];
 }
 
 // Chrome serializes this function into the isolated world of the native order tab.
 export async function operateDuohongModel(command) {
   const origin = 'https://fx.obrase.com';
-  const {action, target, model, before, afterCode, viewProof, salt} = command ?? {};
+  const {action, target, model, models, before, afterCode, viewProof, salt} = command ?? {};
+  const candidates = action === 'prepare' ? models : [model];
   const normalize = value => String(value ?? '').replace(/\s+/g, ' ').trim();
   const comparableAttributes = value => normalize(value).replace(/\s*([,，])\s*/g, '$1');
   const content = node => normalize(node?.innerText ?? node?.textContent);
@@ -58,7 +66,8 @@ export async function operateDuohongModel(command) {
     resume = resolve;
     polling.port2.postMessage(null);
   });
-  const deadline = Date.now() + (action === 'prepare' ? 30000 : 24000);
+  const preparationBudget = candidates?.length === 2 ? 35000 : 30000;
+  const deadline = Date.now() + (action === 'prepare' ? preparationBudget : 24000);
   let submitted = false;
   let owned = null;
   let submittedFrame = null;
@@ -343,26 +352,30 @@ export async function operateDuohongModel(command) {
     editorIssue = 'catalogue-option';
     modelInput.focus({preventScroll: true});
     const inputValue = Object.getOwnPropertyDescriptor(doc.defaultView.HTMLInputElement.prototype, 'value');
-    inputValue.set.call(modelInput, model);
-    modelInput.dispatchEvent(new doc.defaultView.Event('input', {bubbles: true}));
-    let previousOption = null;
-    let optionSince = 0;
-    const option = await until(() => {
-      if (editorDocument(active) !== doc || !visible(dropdown) || !modelInput.isConnected || modelInput.value !== model) return null;
-      const matches = find(dropdown, '.el-select-dropdown__item').filter(node => {
-        const text = content(node);
-        return text === model || text === model + model || text === model + ' ' + model;
-      });
-      const candidate = exact(matches);
-      const available = candidate && !candidate.closest('[aria-disabled="true"],.is-disabled,.disabled')
-        && !candidate.querySelector('a,button,input') ? candidate : null;
-      if (available !== previousOption) {
-        previousOption = available;
-        optionSince = Date.now();
-      }
-      return Date.now() - optionSince >= 500 ? available : null;
-    }, 5000);
-    return option ? {option, dropdown, doc} : null;
+    for (const name of candidates) {
+      if (editorDocument(active) !== doc || !visible(dropdown) || !modelInput.isConnected || modelInput.readOnly) return null;
+      inputValue.set.call(modelInput, name);
+      modelInput.dispatchEvent(new doc.defaultView.Event('input', {bubbles: true}));
+      let previousOption = null;
+      let optionSince = 0;
+      const option = await until(() => {
+        if (editorDocument(active) !== doc || !visible(dropdown) || !modelInput.isConnected || modelInput.value !== name) return null;
+        const matches = find(dropdown, '.el-select-dropdown__item').filter(node => {
+          const text = content(node);
+          return text === name || text === name + name || text === name + ' ' + name;
+        });
+        const candidate = exact(matches);
+        const available = candidate && !candidate.closest('[aria-disabled="true"],.is-disabled,.disabled')
+          && !candidate.querySelector('a,button,input') ? candidate : null;
+        if (available !== previousOption) {
+          previousOption = available;
+          optionSince = Date.now();
+        }
+        return Date.now() - optionSince >= 500 ? available : null;
+      }, 5000);
+      if (option) return {option, dropdown, doc, model: name};
+    }
+    return null;
   }
 
   async function selectModel(active, catalogue) {
@@ -408,7 +421,8 @@ export async function operateDuohongModel(command) {
     if (!['prepare', 'save', 'verify'].includes(action) || !target
       || !['orderId', 'skuId', 'productId'].every(field => typeof target[field] === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(target[field]))
       || typeof target.shop !== 'string' || !target.shop || target.shop.length > 140
-      || typeof model !== 'string' || !/^[\p{L}\p{N}][\p{L}\p{N}()（） .+/_]{0,79}$/u.test(model) || model !== model.trim()
+      || !Array.isArray(candidates) || !candidates.length || candidates.length > 2
+      || !candidates.every(name => typeof name === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}()（） .+/_]{0,79}$/u.test(name) && name === name.trim())
       || typeof salt !== 'string' || !/^[a-f0-9-]{36}$/.test(salt) || typeof viewProof !== 'string' || !/^[a-f0-9]{64}$/.test(viewProof)
       || (action !== 'prepare' && (!before || !expectedCode(before, model) || expectedCode(before, model) !== afterCode
         || typeof before.childKey !== 'string' || !/^[a-f0-9]{64}$/.test(before.editables)))) {
@@ -428,7 +442,7 @@ export async function operateDuohongModel(command) {
       return closed && sameFields(initialProtected, {...before, model, code: afterCode})
         ? result('verified', null, initialProtected) : failure('readback-fields');
     }
-    const expected = expectedCode(initial.state, model);
+    const expected = expectedCode(initial.state, candidates[0]);
     if (!expected || (action === 'save' && (!sameFields(initialProtected, before) || expected !== afterCode))) return failure('editor-changed');
     const catalogue = await findCatalogueOption(owned, initial);
     if (!catalogue) return failure(editorIssue);
@@ -439,7 +453,7 @@ export async function operateDuohongModel(command) {
       if (!lookup || !sameFields(lookup.state, {...initial.state, model: lookup.state.model})) return failure('catalogue-fields');
       if (!await closeEditor(owned)) return failure('editor-close');
       owned = null;
-      return {ok: true, before: initialProtected, afterCode: expected};
+      return {ok: true, before: initialProtected, model: catalogue.model, afterCode: expectedCode(initial.state, catalogue.model)};
     }
     const selected = await selectModel(owned, catalogue);
     if (!selected) return failure(editorIssue);
