@@ -2,7 +2,7 @@
 // Chrome serializes the function body, so its helpers stay inside it.
 export async function readDuohongPage(command) {
   const origin = 'https://fx.obrase.com';
-  const statuses = ['全部', '待审核', '待推送', '推送中', '推送失败', '已推工厂', '生产中', '已发货', '已完成', '已取消', '待入云仓', '已入云仓'];
+  const statuses = ['全部', '待审核', '待推送', '推送中', '推送失败', '已推工厂', '生产中', '已发货', '已完成', '已取消', '待推送云仓', '待入云仓', '已入云仓'];
   const orderStatuses = new Set([...statuses.slice(1), '待付款', '已付款', '待发货', '已签收', '已退款', '退款中', '部分退款', '交易关闭', '交易成功']);
   const rowSelector = 'tr,[role="row"]';
   const tableSelector = 'table,[role="table"]';
@@ -25,6 +25,7 @@ export async function readDuohongPage(command) {
     && location.pathname === '/hpiApp/web-shell/home2.html' && /^#\/orderV6(?:\?|$)/.test(location.hash);
   const busy = () => find(document, '.el-loading-mask,.layui-layer-loading,[aria-busy="true"],.ant-spin-spinning,.loading-mask').length > 0;
   const overlay = () => find(document, '[aria-modal="true"],dialog[open],.el-dialog__wrapper,.layui-layer-dialog,.layui-layer-iframe,.modal.show').length > 0;
+  const nativeRoot = document.getElementById('orderV2');
 
   function markers(root, label) {
     const nodes = find(root, markerSelector).filter(element => Array.from(element.attributes)
@@ -51,7 +52,21 @@ export async function readDuohongPage(command) {
 
   function currentStatus() {
     const tabSelector = '[role="tab"],button,a,[onclick],li,span,div';
-    const statusOf = element => statuses.find(label => new RegExp('^' + label + '\\s*[（(]?\\s*\\d*\\s*[）)]?$').test(content(element)));
+    const statusNamed = text => statuses.find(label => new RegExp('^' + label + '\\s*[（(]?\\s*\\d*\\s*[）)]?$').test(text));
+    const statusOf = element => statusNamed(content(element));
+    const nativeGroups = nativeRoot ? find(nativeRoot, 'div.btn-group.statusTab.status-wp') : [];
+    if (nativeGroups.length) {
+      if (nativeGroups.length !== 1) return null;
+      const labels = find(nativeGroups[0], ':scope > label.btn.btn-default');
+      const candidates = labels.map(label => ({
+        label,
+        status: statusNamed(normalize(content(label).replaceAll('\uF059', '')))
+      }));
+      const selected = candidates.filter(({label}) => label.matches('.active'));
+      return candidates.some(({status}) => status === '待审核') && candidates.some(({status}) => status === '待推送')
+        && selected.length === 1 && selected[0].label.matches('.buttons_bgc')
+        ? selected[0].status : null;
+    }
     const active = element => element.matches('[aria-selected="true"],[aria-current="true"],.active,.selected,.current,.layui-this,.is-active,.ant-tabs-tab-active');
     const groups = new Set();
     const matches = [];
@@ -82,11 +97,15 @@ export async function readDuohongPage(command) {
     return matches.length === 1 ? matches[0] : null;
   }
 
-  function pageControls() {
+  function pageControls(table) {
     const prev = '.btn-prev,.layui-laypage-prev,.ant-pagination-prev,[aria-label="上一页"],[title="上一页"],[aria-label="Previous page"],[title="Previous page"]';
     const next = '.btn-next,.layui-laypage-next,.ant-pagination-next,[aria-label="下一页"],[title="下一页"],[aria-label="Next page"],[title="Next page"]';
     const number = '[aria-current="page"],.number.active,.pagination .active,.el-pager .active,.layui-laypage-curr,.ant-pagination-item-active';
     const groups = find(document, '.el-pagination,.pagination,.layui-laypage,.ant-pagination,[aria-label="分页"]');
+    const nativePager = group => table && nativeRoot?.contains(table.root) && nativeRoot.contains(group)
+      && group.matches('div.pull-right.el-pagination.is-background')
+      && !group.contains(table.root) && !table.root.contains(group)
+      && find(group, ':scope > ul.el-pager').length === 1;
     const controls = [];
     for (const group of groups) {
       const buttons = selector => {
@@ -98,8 +117,22 @@ export async function readDuohongPage(command) {
       const pages = find(group, number).map(content).filter(value => /^\d+$/.test(value));
       if (new Set(pages).size > 1 || previous.length > 1 || nextButtons.length > 1) return {page: null};
       const page = countOf(pages[0]);
-      if (page > 0 && (previous.length || nextButtons.length))
-        controls.push({page, previousButton: previous[0], nextButton: nextButtons[0]});
+      if (nativePager(group) || (page > 0 && (previous.length || nextButtons.length)))
+        controls.push({group, page, previousButton: previous[0], nextButton: nextButtons[0]});
+    }
+    if (controls.length === 2 && controls.every(({group}) => nativePager(group))) {
+      const [upper, lower] = controls;
+      const precedes = (first, second) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+      if (precedes(upper.group, table.root) && precedes(table.root, lower.group)) {
+        if (!upper.page || upper.page !== lower.page) return {page: null, pending: true};
+        const safeMirror = ({previousButton, nextButton}) =>
+          previousButton?.matches('button.btn-prev') && nextButton?.matches('button.btn-next')
+          && safePageControl(previousButton, true) && safePageControl(nextButton, true);
+        if (!controls.every(safeMirror)) return {page: upper.page};
+        if (safePageControl(upper.previousButton) !== safePageControl(lower.previousButton)
+          || safePageControl(upper.nextButton) !== safePageControl(lower.nextButton)) return {page: null, pending: true};
+        return upper;
+      }
     }
     if (!controls.length || new Set(controls.map(control => control.page)).size > 1) return {page: null};
     const [{page}] = controls;
@@ -110,9 +143,9 @@ export async function readDuohongPage(command) {
     return {page, previousButton: uniqueControl('previousButton'), nextButton: uniqueControl('nextButton')};
   }
 
-  function safePageControl(control) {
+  function safePageControl(control, allowDisabled = false) {
     if (!control?.isConnected || !visible(control) || control.checkVisibility?.({checkOpacity: true}) === false
-      || control.closest(':disabled,[aria-disabled="true"],.disabled,.is-disabled')) return false;
+      || (!allowDisabled && control.closest(':disabled,[aria-disabled="true"],.disabled,.is-disabled'))) return false;
     if (control.matches('button')) return !control.form || control.type === 'button';
     if (control.matches('a')) {
       if (control.hasAttribute('download') || (control.target && control.target !== '_self')) return false;
@@ -120,7 +153,7 @@ export async function readDuohongPage(command) {
     }
     if (control.matches('li.ant-pagination-prev,li.ant-pagination-next')) {
       const children = find(control, 'button');
-      return children.length === 1 && safePageControl(children[0]) && !control.querySelector('a,input');
+      return children.length === 1 && safePageControl(children[0], allowDisabled) && !control.querySelector('a,input');
     }
     return control.matches('[role="button"]') && !control.closest('a,button,form') && !control.querySelector('a,button,input');
   }
@@ -220,10 +253,28 @@ export async function readDuohongPage(command) {
 
   function ordersFrom(table) {
     const {root, indexes} = table;
+    const nativeTable = nativeRoot?.contains(root) && root.matches('table.table.table-condensed.table-responsive');
+    const nativeChildTable = ':scope > td[colspan] > div.box-body.no-padding > table';
     const orders = [];
     let current;
     for (const row of find(root, rowSelector)) {
       if (row.closest('.el-table__fixed,.el-table__fixed-right,.ant-table-fixed-left,.ant-table-fixed-right')) continue;
+      if (nativeTable) {
+        const wrapper = row.parentElement.closest('tr');
+        if (wrapper && root.contains(wrapper)) {
+          if (!Array.from(wrapper.querySelectorAll(nativeChildTable + ' > tbody > tr.dropDiv')).includes(row)) continue;
+        } else {
+          const nested = find(row, nativeChildTable);
+          if (nested.length) {
+            const children = find(nested[0], ':scope > tbody > tr');
+            if (nested.length !== 1 || !children.length || children.some(child => !child.matches('tr.dropDiv'))
+              || markers(row, '复制订单号').length
+              || markers(row, '复制商品ID').some(marker => !children.includes(marker.closest('tr')))) return null;
+            // The native wrapper and its child rows expose the same product markers.
+            continue;
+          }
+        }
+      }
       const handles = markers(row, '复制订单号');
       if (handles.length) {
         if (handles.length !== 1 || (current && !current.lines.length)) return null;
@@ -276,8 +327,9 @@ export async function readDuohongPage(command) {
     const status = currentStatus();
     if (!status) return fail('DUOHONG_PARSE');
     const {pages, total, pageSize} = totals();
-    const pager = pageControls();
     const table = listRoot();
+    const pager = pageControls(table);
+    if (pager.pending) return fail('DUOHONG_BUSY');
     const orders = table ? ordersFrom(table) : [];
     if (!orders) return fail('DUOHONG_PARSE');
     if (!orders.length && !emptyMessage.test(content(document.body))) return fail('DUOHONG_PARSE');
