@@ -5,7 +5,8 @@
 
 .dh-source,
 .dh-order-meta,
-.dh-detail-actions {
+.dh-detail-actions,
+.dh-match-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -144,8 +145,23 @@
 }
 
 .dh-match-status { margin: 9px 0 0; font-size: 11px; }
+.dh-match-actions { justify-content: space-between; margin-top: 8px; }
+.dh-match-actions .dh-match-status { margin: 0; }
 .dh-review { color: #936122; }
 .dh-detail-actions { justify-content: space-between; font-size: 12px; }
+
+.dh-model-identity,
+.dh-modal .modal-body > .dh-match-values { margin-top: 0; }
+.dh-model-field {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dh-model-field input { min-width: 0; width: 100%; }
+.dh-model-field small { font-weight: 400; }
+.dh-model-change h3 { margin: 0; }
+.dh-model-change .dh-match-values { margin-top: 8px; }
 
 @container workbench (max-width: 630px) {
   .dh-order-head { display: none; }

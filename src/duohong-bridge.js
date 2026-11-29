@@ -1,8 +1,35 @@
 import {readDuohongPage} from './duohong-page.js';
+import {operateDuohongModel} from './duohong-model-page.js';
 import {trustedWorkbenchSender} from './workbench-bridge.js';
 
 const permission = {origins: ['https://fx.obrase.com/*']};
 const orderUrl = 'https://fx.obrase.com/hpiApp/web-shell/home2.html*';
+const modelActions = new Set(['prepareModel', 'saveModel', 'verifyModel', 'pendingModels']);
+const pendingKey = 'duohong.model.pending.v1';
+const approvalKey = 'duohong.model.approval.v1';
+const approvalAge = 3 * 60 * 1000;
+const preparationDetails = {
+  'order-scope': '请回到与工作台相同的待审核订单页。',
+  'order-table': '未能识别当前多鸿订单表。',
+  'order-payment': '未能在同一订单行核对已付款状态。',
+  'order-child': '未能在同一订单中唯一核对商品和 SKU。',
+  'order-fields': '未能核对该商品行的生产编码和数量。',
+  'editor-trigger': '未能在该商品行确认原生编辑入口。',
+  'editor-obstructed': '多鸿订单范围已变化，或原生页面有弹窗。',
+  'editor-open': '未定位到同一子订单的原生编辑器。',
+  'editor-method': '未能确认原生编辑器已选择方式1。',
+  'editor-child': '原生编辑器中的商品、SKU 或购买规格无法与列表核对。',
+  'editor-fields': '未能核对原生方式1的子订单字段。',
+  'editor-code-conflict': '同一子订单的列表编码与方式1中的当前编码不同。请在多鸿核对生产字段后重新读取。',
+  'editor-changed': '生产字段不符合本次型号补填的范围。',
+  'catalogue-open': '未能打开当前工厂的原生型号目录。',
+  'catalogue-option': '原生工厂目录未找到唯一匹配的型号。',
+  'catalogue-selected': '未能确认原生编辑器已选中该型号。',
+  'catalogue-document': '原生编辑器页面在选择型号时已变化。',
+  'catalogue-settle': '原生编辑器选中型号后的生产字段尚未稳定。',
+  'catalogue-fields': '核对目录时，原生编码或其他生产字段发生变化。',
+  'editor-close': '原生编辑弹窗尚未关闭，请回多鸿核对。'
+};
 const messages = {
   DUOHONG_PERMISSION: '请授权读取多鸿订单页。',
   DUOHONG_TAB: '请打开一个多鸿「我的订单（V6）」标签页。',
@@ -10,7 +37,10 @@ const messages = {
   DUOHONG_SCOPE: '多鸿订单页面或查询范围已变化，请重新读取。',
   DUOHONG_PARSE: '未能识别完整的多鸿订单列表。',
   DUOHONG_PAGE: '未能确认多鸿翻页结果，请重新读取。',
-  DUOHONG_BUSY: '多鸿订单正在读取或翻页，请稍候。'
+  DUOHONG_BUSY: '多鸿订单正在读取、翻页或保存，请稍候。',
+  DUOHONG_MODEL: '不能核实该子订单或工厂型号，请检查多鸿原生编辑页。',
+  DUOHONG_CHANGED: '订单字段或确认已变化，请重新核对。',
+  DUOHONG_PENDING: '这笔订单有待核对的保存结果。'
 };
 
 function failure(code) {
@@ -41,18 +71,182 @@ function sameConnection(first, second) {
     && first.scope === second.scope && first.page === second.page && first.token === second.token);
 }
 
+const nativeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+const uuid = value => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(value);
+const validModel = value => typeof value === 'string' && /^[\p{L}\p{N}#.+/()（） _-]{1,80}$/u.test(value);
+const sameTarget = (a, b) => a.orderId === b.orderId && a.skuId === b.skuId && a.productId === b.productId && a.shop === b.shop;
+const currentOwner = sender => ({tabId: sender.tab?.id, documentId: sender.documentId});
+
+function confirmedLine(snapshot, target) {
+  if (snapshot?.status !== '待审核') return null;
+  const orders = snapshot.orders.filter(order => order.id === target.orderId);
+  if (orders.length !== 1) return null;
+  const [order] = orders;
+  const [line] = order.lines;
+  if (!order.shop || order.status !== '已付款' || order.lines.length !== 1
+    || line.skuId !== target.skuId || line.productId !== target.productId
+    || (target.shop && order.shop !== target.shop)) return null;
+  return {order, line};
+}
+
+function publicFields(fields) {
+  if (!fields) return undefined;
+  const {model, code, factory, material, color, image, quantity, attributes} = fields;
+  return {model, code, factory, material, color, image, quantity, attributes};
+}
+
 export function installDuohongBridge({chromeApi = globalThis.chrome} = {}) {
   const locks = new Set();
   const issued = new Map();
   const invalidated = new Set();
+  let modelBusy = false;
   // The random salt makes the opaque account/filter scope useful only in this worker.
   const salt = crypto.randomUUID();
 
+  async function orderTabFor(sender, tabId) {
+    const windowId = sender.tab?.windowId;
+    if (Number.isInteger(tabId)) {
+      const tab = await chromeApi.tabs.get(tabId).catch(() => null);
+      return isOrderTab(tab) && (!Number.isInteger(windowId) || windowId === tab.windowId) ? tab : null;
+    }
+    const tabs = await chromeApi.tabs.query({url: orderUrl, ...(Number.isInteger(windowId) ? {windowId} : {})});
+    const matches = tabs.filter(isOrderTab);
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  async function execute(tab, documentId, func, command) {
+    const target = documentId ? {tabId: tab.id, documentIds: [documentId]} : {tabId: tab.id, frameIds: [0]};
+    const results = await chromeApi.scripting.executeScript({target, world: 'ISOLATED', func, args: [command]});
+    const result = results[0];
+    if (results.length !== 1 || result.frameId !== 0 || typeof result.documentId !== 'string'
+      || (documentId && result.documentId !== documentId)) return null;
+    const latest = await chromeApi.tabs.get(tab.id);
+    return !invalidated.has(tab.id) && isOrderTab(latest) && latest.url === tab.url ? result : null;
+  }
+
+  async function probe(tab, documentId, binding) {
+    const result = await execute(tab, documentId, readDuohongPage, {
+      action: 'read', salt: binding.salt, scope: binding.connection.scope, page: binding.connection.page, modelBinding: true
+    });
+    return result?.result?.ok && result.result.data?.viewProof ? result : null;
+  }
+
+  async function changeModel(action, payload, sender) {
+    const owner = currentOwner(sender);
+    if (!Number.isSafeInteger(owner.tabId) || typeof owner.documentId !== 'string' || !owner.documentId) return failure('DUOHONG_SCOPE');
+    if (!await chromeApi.permissions.contains(permission)) return failure('DUOHONG_PERMISSION');
+    if (modelBusy) return failure('DUOHONG_BUSY');
+    modelBusy = true;
+    let lockedTab = null;
+    let receiptId;
+    try {
+      const records = (await chromeApi.storage.local.get(pendingKey))[pendingKey] ?? [];
+      const pending = records.filter(record => record.outcome !== 'verified' && record.outcome !== 'unsent');
+      const savedApproval = action === 'saveModel' && uuid(payload.approvalId)
+        ? (await chromeApi.storage.session.get(approvalKey))[approvalKey] : null;
+      const receipt = action === 'verifyModel' && uuid(payload.receiptId)
+        ? records.find(record => record.id === payload.receiptId) : null;
+      const preparing = action === 'prepareModel';
+      if (preparing && (!validConnection(payload.connection)
+        || !sameConnection(issued.get(payload.connection.tabId), payload.connection)
+        || ![payload.orderId, payload.skuId, payload.productId].every(nativeId)
+        || !validModel(payload.model) || payload.model.trim() !== payload.model)) return failure('DUOHONG_CHANGED');
+      if (action === 'saveModel' && (!savedApproval || savedApproval.id !== payload.approvalId
+        || savedApproval.owner.tabId !== owner.tabId
+        || savedApproval.owner.documentId !== owner.documentId)) return failure('DUOHONG_CHANGED');
+      if (savedApproval && Date.now() - savedApproval.createdAt > approvalAge) {
+        await chromeApi.storage.session.remove(approvalKey);
+        return {ok: true, data: {outcome: 'unsent', receiptId: savedApproval.id, reason: 'DUOHONG_CHANGED'}};
+      }
+      if (action === 'verifyModel' && !receipt) return failure('DUOHONG_CHANGED');
+      if (action === 'pendingModels' && !pending.length) return {ok: true, data: {pending: []}};
+      const binding = preparing ? {connection: payload.connection, salt} : savedApproval ?? receipt;
+      const tab = await orderTabFor(sender, preparing || savedApproval ? binding.connection.tabId : undefined);
+      if (!tab) return failure('DUOHONG_TAB');
+      if (locks.has(tab.id)) return failure('DUOHONG_BUSY');
+      locks.add(tab.id);
+      lockedTab = tab.id;
+
+      if (action === 'pendingModels') {
+        const visible = [];
+        for (const record of pending) {
+          const snapshot = await probe(tab, undefined, record);
+          if (confirmedLine(snapshot?.result.data, record.target)) {
+            const {orderId, skuId} = record.target;
+            visible.push({receiptId: record.id, orderId, skuId, model: record.model});
+          }
+        }
+        return {ok: true, data: {pending: visible}};
+      }
+
+      const probeResult = await probe(tab, receipt ? undefined : binding.connection.documentId, binding);
+      const savedTarget = savedApproval?.target ?? receipt?.target;
+      const found = confirmedLine(probeResult?.result.data, savedTarget ?? payload);
+      if (!found) return failure('DUOHONG_CHANGED');
+      const target = {orderId: found.order.id, skuId: found.line.skuId, productId: found.line.productId, shop: found.order.shop};
+      if (preparing && !sameConnection(issued.get(tab.id), payload.connection)) return failure('DUOHONG_CHANGED');
+
+      if (receipt?.outcome === 'unsent') return {ok: true, data: {outcome: 'unsent', receiptId: receipt.id}};
+
+      if (preparing) {
+        if (pending.some(record => sameTarget(record.target, target))) return failure('DUOHONG_PENDING');
+        const result = await execute(tab, probeResult.documentId, operateDuohongModel, {action: 'prepare', target,
+          model: payload.model, viewProof: probeResult.result.data.viewProof, salt: binding.salt});
+        const prepared = result?.result;
+        if (!prepared?.ok || prepared.before.code !== found.line.code) {
+          const detail = Object.hasOwn(preparationDetails, prepared?.reason) ? preparationDetails[prepared.reason] : undefined;
+          return {...failure('DUOHONG_MODEL'), detail};
+        }
+        const approval = {id: crypto.randomUUID(), owner, target, ...binding, createdAt: Date.now(),
+          model: payload.model, before: prepared.before, afterCode: prepared.afterCode};
+        await chromeApi.storage.session.set({[approvalKey]: approval});
+        return {ok: true, data: {approvalId: approval.id, orderId: target.orderId, skuId: target.skuId,
+          before: publicFields(approval.before), afterCode: approval.afterCode, model: approval.model}};
+      }
+
+      if (savedApproval) {
+        // Consume the approval and durably record the uncertain operation before granting a native click.
+        if (pending.some(record => sameTarget(record.target, target))) return failure('DUOHONG_PENDING');
+        if (savedApproval.before.code !== found.line.code) return failure('DUOHONG_CHANGED');
+        await chromeApi.storage.session.remove(approvalKey);
+        const {owner: ignoredOwner, ...entry} = savedApproval;
+        await chromeApi.storage.local.set({[pendingKey]: [...records, entry]});
+        receiptId = entry.id;
+      } else {
+        receiptId = receipt.id;
+      }
+      const command = {action: receipt ? 'verify' : 'save', target, before: binding.before, model: binding.model,
+        afterCode: binding.afterCode, viewProof: probeResult.result.data.viewProof, salt: binding.salt};
+      const result = await execute(tab, probeResult.documentId, operateDuohongModel, command);
+      const {outcome, observed, reason} = result?.result ?? {};
+      if (outcome === 'verified' || (savedApproval && outcome === 'unsent')) {
+        const completed = records.filter(record => record.id !== receiptId && ['verified', 'unsent'].includes(record.outcome));
+        const {owner: ignoredOwner, ...retained} = binding;
+        completed.push({...retained, id: receiptId, outcome});
+        await chromeApi.storage.local.set({[pendingKey]: [
+          ...pending.filter(record => record.id !== receiptId), ...completed.slice(-20)
+        ]});
+      }
+      return {ok: true, data: {outcome: ['verified', 'unsent'].includes(outcome) ? outcome : 'unknown',
+        receiptId, observed: publicFields(observed), reason}};
+    } catch {
+      if (receiptId) return {ok: true, data: {outcome: 'unknown', receiptId}};
+      return failure('DUOHONG_MODEL');
+    } finally {
+      if (lockedTab !== null) {
+        locks.delete(lockedTab);
+        invalidated.delete(lockedTab);
+      }
+      modelBusy = false;
+    }
+  }
+
   async function handle(message, sender) {
     const action = message.action;
-    if (action !== 'read' && action !== 'page') return failure('DUOHONG_SCOPE');
     const payload = message.payload ?? {};
     if (typeof payload !== 'object' || Array.isArray(payload)) return failure('DUOHONG_SCOPE');
+    if (modelActions.has(action)) return changeModel(action, payload, sender);
+    if (action !== 'read' && action !== 'page') return failure('DUOHONG_SCOPE');
     const {connection, direction} = payload;
     if (connection !== undefined && !validConnection(connection)) return failure('DUOHONG_SCOPE');
     if (connection && !sameConnection(issued.get(connection.tabId), connection)) return failure('DUOHONG_SCOPE');

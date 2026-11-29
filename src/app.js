@@ -150,7 +150,7 @@ let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed
 let workbenchController=null;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.63';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.64';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
@@ -190,7 +190,7 @@ function render(){
   const nav=ui.menu.map(item=>{const group=item.group===previous?'':'<div class="caption">'+esc(item.group)+'</div>';previous=item.group;return group+'<button type="button" class="nav" data-nav="'+esc(item.id)+'" '+(state.view===item.id?'aria-current="page"':'')+' title="'+esc(item.label)+'" aria-label="'+esc(item.label)+'">' +navIcon(item.id)+'<span class="nav-label">'+esc(item.label)+'</span></button>';}).join('');
   const item=ui.menu.find(item=>item.id===state.view)||ui.menu[0];
   const title=state.titleProduct&&state.view==='products'?'AI 标题优化工作台':item.label;
-  const connection=state.view==='workbench-orders'?'多鸿 ERP · 当前页只读':isWorkbenchView(state.view)?(platform.isExtension?'希音墨西哥站 / 妙手 · 连接状态见下方工作台':'本地试用 · 真实任务请加载扩展'):
+  const connection=state.view==='workbench-orders'?'多鸿 ERP · 型号保存与回读':isWorkbenchView(state.view)?(platform.isExtension?'希音墨西哥站 / 妙手 · 连接状态见下方工作台':'本地试用 · 真实任务请加载扩展'):
     ctx.connected?(state.context?'店铺 '+state.context.sellerId:'商家页面已连接'):'本地试运行 · 店铺未连接';
   const actions=state.view==='products'&&!state.titleProduct?btn('数据导出','export',state.products.length?'':'disabled'):
     state.view==='opportunities'?btn('导出商机','export-opportunities',!ctx.canReadOpportunities||opportunities.loading?'disabled':''):

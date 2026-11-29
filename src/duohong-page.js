@@ -339,7 +339,15 @@ export async function readDuohongPage(command) {
     ) && !element.matches('[type="hidden"],[type="password"],[type="button"],[type="submit"],[type="file"]'))
       .map(element => [element.tagName, element.name, element.type, element.value, element.checked]);
     const scopeKey = JSON.stringify([account, location.href, status, pageSize, filters]);
-    return {ok: true, scopeKey, pager, data: {status, page: orders.length ? pager.page : null,
+    let modelView = '';
+    if (command.modelBinding && nativeRoot && pager.page) {
+      const productionFilters = find(document, 'input,select').filter(node => !node.closest(
+        'table,.el-pagination,[aria-modal="true"],dialog[open],.el-dialog__wrapper,.layui-layer-dialog,.layui-layer-iframe,.modal.show'
+      ) && !node.matches('[type="hidden"],[type="password"],[type="button"],[type="submit"],[type="file"]'))
+        .map(node => [node.tagName, node.name, node.type, node.value, node.checked]);
+      modelView = JSON.stringify([location.href, account, String(pager.page), productionFilters]);
+    }
+    return {ok: true, scopeKey, pager, modelView, data: {status, page: orders.length ? pager.page : null,
       pages: orders.length ? pages : null, total: orders.length ? total : 0,
       pageSize: orders.length ? pageSize : null, orders}};
   }
@@ -362,6 +370,13 @@ export async function readDuohongPage(command) {
       || orderKey(before) !== orderKey(initial)) return fail('DUOHONG_SCOPE');
     if (command.action === 'read') {
       if (command.scope && (scope !== command.scope || before.data.page !== command.page)) return fail('DUOHONG_SCOPE');
+      if (command.modelBinding && before.modelView) {
+        const viewProof = await hash(before.modelView);
+        const check = read();
+        if (!check.ok || check.scopeKey !== before.scopeKey || check.modelView !== before.modelView
+          || orderKey(check) !== orderKey(before)) return fail('DUOHONG_SCOPE');
+        return result({...check, data: {...check.data, viewProof}}, scope);
+      }
       return result(before, scope);
     }
     if (command.action !== 'page' || !['next', 'previous'].includes(command.direction)) return fail('DUOHONG_PAGE');

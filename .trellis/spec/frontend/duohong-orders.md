@@ -1,15 +1,17 @@
-# Duohong Order Reads
+# Duohong Order Workbench
 
 ## 1. Scope and trigger
 
-Apply this contract to the `workbench-orders` tab in Product Workbench. It reads `https://fx.obrase.com/hpiApp/web-shell/home2.html#/orderV6` in an existing signed-in Chrome tab and uses the native paginator. The working view follows the active order scope in Duohong. Keep the gallery entry available as an informational dialog. Real writes require separate evidence for saving, reopening the same child order and obtaining the production receipt.
+Apply this contract to the `workbench-orders` tab in Product Workbench. Read the signed-in V6 order page, use its native paginator and support the verified native model-only change. Keep the gallery entry informational. Any production push needs its own protocol and receipt evidence.
 
 ## 2. Signatures
 
 - `mountDuohongWorkspace(host, {modal, isolated})` returns `{destroy()}`. The app owns the host and shared modal.
 - `requestDuohong('read', {})` loads the current page. A read with `{connection}` checks the previously loaded page before opening its preview.
-- `requestDuohong('page', {direction, connection})` accepts `'next'` or `'previous'`. The background bridge accepts the two RPC actions from the extension's `app.html` document and targets the native order page's top frame.
+- `requestDuohong('page', {direction, connection})` accepts `'next'` or `'previous'`. The background bridge accepts the RPC actions from the extension's `app.html` document and targets the native order page's top frame.
 - Successful responses use `{ok: true, data: {connection, status, page, pages, total, pageSize, orders}}`. Failures use `{ok: false, code}`.
+- `prepareModel({connection, orderId, skuId, productId, model})` returns a single-use `approvalId`, the exact identifiers and model, a protected subset of before fields, and the expected `afterCode`. Preparation checks one stable, enabled, exact catalogue entry and the preserved fields, then cancels the draft. Preparation leaves catalogue selection and native confirmation to the separate save action.
+- `saveModel({approvalId})` accepts approval from the same app document for three minutes. The worker persists the intent before releasing the native click. Save outcomes are `verified`, `unsent` or `unknown`. `pendingModels({})` lists pending receipts for the matching current view, and `verifyModel({receiptId})` reopens the child without submitting.
 
 ## 3. Data and behavior
 
@@ -19,7 +21,11 @@ Apply this contract to the `workbench-orders` tab in Product Workbench. It reads
 - In the live V6 layout, read the active native status label in `#orderV2 .statusTab.status-wp`, accounting for the help icon and count. Keep warehouse and factory statuses distinct.
 - The two verified Element UI paginators may bracket the same V6 order table. Require their page numbers and control states to agree, then click only the upper adjacent-page button. Wait for a transient mismatch during paging. Reject ambiguous, hidden, or unsafe controls. Confirm the expected page and fresh order IDs once the extracted order and line fields stabilize under the same scope.
 - For the live V6 table, parse each child `tr.dropDiv` inside the native nested product table once and take its quantity from that row. A malformed child cannot fall back to parsing the aggregate wrapper as another product. Keep separate child rows even when their SKU matches.
+- To locate the native editor, identify the outer table by the headers it owns. Read the paid control from the parent row and the purchased quantity from the child’s quantity cell. The parent paid control can be offset from the status heading, and the child may also contain a separate outbound quantity control.
 - Render values as text and keep the current snapshot in memory. Exclude buyer and shipping fields. A source thumbnail uses an eligible same-origin image if available. The matching preview reports the evidence in the source order and marks production matching as pending.
+- The native save contract covers a paid, pending-review order with one child, blank model/material/color, and an existing numeric factory/image code in the observed shape. Bind the same account, filter, document, order, platform identifiers, and native child before approving and immediately before clicking. Change only the model chosen from the native catalogue.
+- The catalogue popup can be appended to the editor document body. Require the only newly opened catalogue in that document and a stable exact enabled option. Schedule repeated polling timers from separate message tasks so Chrome's background timer chaining does not stall a verification. Save checks that the option is selected and the search is closed before it can confirm.
+- Keep unknown intent in extension-local storage. Never show a submitted operation as verified unless the same native child can be reopened and the full saved code, model and preserved values agree. Keep the child identifier and comparison signature internal.
 
 ## 4. Validation and error handling
 
@@ -31,6 +37,9 @@ Apply this contract to the `workbench-orders` tab in Product Workbench. It reads
 | Partial or unfamiliar order markup | Show a read error and allow retry |
 | Disabled or ambiguous paginator, loading, or transition timeout | Return no next-page records and read again before retrying |
 | A request completes after unmount or dialog close | Discard the response |
+| Invalid, expired or mismatched model approval | Stop before clicking the native button |
+| The same native child displays a production code different from its list row | Close the native draft, report the code conflict and issue no approval |
+| The native confirmation is clicked but exact readback is unavailable | Keep the pending receipt and permit read-only reconciliation |
 
 ## 5. Examples
 
@@ -40,11 +49,11 @@ Apply this contract to the `workbench-orders` tab in Product Workbench. It reads
 | Current code is incomplete, such as `520005----无图` | Show the original source value and keep production matching pending |
 | Company changed after a read | Reject bound preview and pagination through the prior connection |
 | An extension content script requests `DUOHONG_ORDERS` | Reject the sender |
-| Save or push is requested over the bridge | Reject the operation |
+| Arbitrary save fields or a push are requested over the bridge | Reject the operation |
 
 ## 6. Verification
 
-`tests/duohong-orders-smoke.mjs` drives the built MV3 extension against an isolated V6 fixture. Cover current-page reads, adjacent native page transitions, multi-line IDs, account and stale-page rejection, the matching dialog, layout, and zero write interactions. Fixture data and screenshot evidence describe simulated verification. Record signed-in page observations and installed extension verification against real orders in [the V6 verification record](../../../notes/duohong-order-v6-verification.md).
+`tests/duohong-orders-smoke.mjs` covers passive reads and paging. `tests/duohong-model-save-smoke.mjs` exercises the built MV3 workbench against native-shaped simulated order and editor pages, including preflight, approval, exact readback and unknown result recovery. Record real native or extension actions, fixture evidence and remaining coverage in [the V6 verification record](../../../notes/duohong-order-v6-verification.md).
 
 ## 7. Correct and incorrect patterns
 
@@ -53,4 +62,4 @@ Apply this contract to the `workbench-orders` tab in Product Workbench. It reads
 | Recheck the document and scope before using the snapshot | Continue from a stale tab, account or page |
 | Keep an order grouped with its original product lines | Flatten lines or convert a long ID to a number |
 | Show source fields and any evidence gaps | Generate a factory code or present a successful match from a nonempty code |
-| Use the known native pagination controls | Guess a network endpoint or click a search, save, push or upload control |
+| Use the known native paginators and the exact approved confirmation | Guess an endpoint or click a push, gallery or upload control |
