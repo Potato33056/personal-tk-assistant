@@ -180,3 +180,42 @@ Added native collection/editing, publishing and task pages; documented source/ru
 ### Next Steps
 
 - Separately authorize and record one real collection, own-AI edit/save and MX publish; legacy Python record conversion remains unsupported.
+
+
+## Session 6: Optimize workbench recovery and core loading in 0.2.61
+<!-- trellis-session: v=2 fp=8c733c4a0e2c138a -->
+
+**Date**: 2026-11-29
+**Task**: Optimize workbench recovery and core loading in 0.2.61
+**Branch**: `codex/workbench-core-optimization`
+
+### Summary
+
+Completed all approved workbench and core optimizations, indexed migrations, verification race guards, 614 tests and 51 isolated browser scripts, package/install equality.
+
+### Main Changes
+
+Implemented the user's approval of all eight workbench and five core data optimizations in 0.2.61.
+
+- Added manual verification continuation bound to the actual owned source/document/ERP account; preserve unknown paid/write outcomes and explicit publication approvals.
+- Added issue actions, selected issue recovery, discovery/stage counters, source/copy/evidence/save-difference review and explainable AI provenance/reuse.
+- Normalized schema-4 workbench summaries, records and calls; paged default lists and unchanged polling. Independent review found and fixed late verification results overwriting a new engine.start intent; atomic row fingerprint/revision/idle CAS now guards all query writes.
+- Added two-slot deduplicated read scheduling, target-page/visible-metric priority, page-level cache generations and genuine content revalidation, memoized/batched rendering. Preserve original business request sizes, partial-result operations and missing metric semantics.
+- Indexed/paged collection records and opportunity badges; separated compact AI summaries from heavy visible task reads and preserved cross-tab lock/unknown behavior.
+- Added the seven-section data-loading and workbench code contracts and Chinese 0.2.61 recovery/performance/migration guide. Documents disclose explicit full-state actions, searchable summary scans, partial-cache switching and backward DB compatibility limits.
+- Unrelated AGENTS.md, .gitattributes and Trellis initialization remain untouched by the business commits.
+
+Verification: 614/614 local tests; clean staged-source build plus 532 independent passes and 82 optional reference skips; all51 isolated browser scripts passed. Real MV3 sender/document/challenge, IndexedDB migrations, cross-account/date/query races, 1k/5k/10k and pointer/layout coverage. Package and temporary updater installation each match all228 built files; actual0.2.60 backup preserved. ZIP SHA2565095e1dd6528c86a6a69c252b1728d1c096cb65726be46441aa5cf1e07b2053e.
+
+Next: separately verify real supplier challenge recovery, paid own-provider output/cost, same-name SKU, actual ERP save/reopen and explicit publication/result query. Preserve previous opportunity/flash-sale real acceptance boundaries and remote ranking authorization gap. Observe actual GitHub Actions after pushing main and v0.2.61.
+
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5bf3ac4` | feat: optimize workbench recovery and core loading in v0.2.61 |
+
+### Status
+
+[OK] **Completed**
