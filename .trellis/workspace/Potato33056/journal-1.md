@@ -307,3 +307,25 @@ Removed manual model entry. Authoritative purchase specs and exact enabled facto
 ### Status
 
 [OK] **Completed**
+
+
+## Session 11: Duohong native editor readiness v0.2.66
+<!-- trellis-session: v=2 fp=5fbc37d964ead3f8 -->
+
+**Date**: 2026-11-29
+**Task**: Duohong native editor readiness v0.2.66
+**Branch**: `codex/duohong-editor-readiness`
+
+### Summary
+
+The original live field error did not consistently reproduce after reread. 0.2.66 distinguishes editor readiness from field errors and passes the delayed fixture and same live A55 order confirmation with no submission. Passed 614 offline tests, 53 isolated browser scripts, and upgrade verification.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9adb5ae` | fix: wait for Duohong model editor readiness |
+
+### Status
+
+[OK] **Completed**
