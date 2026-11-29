@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 12
+- **Total Sessions**: 13
 - **Last Active**: 2026-11-29
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~353 | Active |
+| `journal-1.md` | ~375 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 13 | 2026-11-29 | Duohong slash model groups v0.2.68 | `89ac5be` | `codex/duohong-slash-models` |
 | 12 | 2026-11-29 | Duohong iPhone 16e and 17e compatibility v0.2.67 | `e31a899` | `codex/duohong-compatible-models` |
 | 11 | 2026-11-29 | Duohong native editor readiness v0.2.66 | `9adb5ae` | `codex/duohong-editor-readiness` |
 | 10 | 2026-11-29 | Duohong purchase attribute model recognition v0.2.65 | `dc33b03` | `codex/duohong-attribute-model` |

@@ -351,3 +351,25 @@ User confirmed the 16e/17e pair shares a production model. An exact factory opti
 ### Status
 
 [OK] **Completed**
+
+
+## Session 13: Duohong slash model groups v0.2.68
+<!-- trellis-session: v=2 fp=f9fecf54209aae58 -->
+
+**Date**: 2026-11-29
+**Task**: Duohong slash model groups v0.2.68
+**Branch**: `codex/duohong-slash-models`
+
+### Summary
+
+User clarified that slash-separated purchase models denote compatibility. First exact available factory model now reaches confirmation in source order, with verified series shorthand. The live 17/18 Pro Max order reached Apple17PROMAX confirmation without submitting. Passed 614 offline tests, 53 browser scripts and package upgrade.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `89ac5be` | feat: match slash-separated Duohong model groups |
+
+### Status
+
+[OK] **Completed**
