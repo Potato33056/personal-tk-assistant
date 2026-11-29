@@ -58,7 +58,7 @@ export async function operateDuohongModel(command) {
     resume = resolve;
     polling.port2.postMessage(null);
   });
-  const deadline = Date.now() + 24000;
+  const deadline = Date.now() + (action === 'prepare' ? 30000 : 24000);
   let submitted = false;
   let owned = null;
   let submittedFrame = null;
@@ -259,7 +259,9 @@ export async function operateDuohongModel(command) {
       return null;
     };
     const doc = editorDocument(active);
-    if (!doc?.body || find(doc, 'input[type="password"],.el-loading-mask,[aria-busy="true"]').length) return incomplete('editor-fields');
+    if (!doc?.body) return incomplete(viewKey() === originalView ? 'editor-loading' : 'order-scope');
+    if (find(doc, 'input[type="password"]').length) return incomplete('editor-login');
+    if (doc.readyState === 'loading' || find(doc, '.el-loading-mask,[aria-busy="true"]').length) return incomplete('editor-loading');
     const methodGroup = exact(find(doc, 'div.el-radio-group[role="radiogroup"]').filter(group => {
       const choices = find(group, ':scope > label.el-radio-button[role="radio"]').map(content);
       return choices.length === 2 && choices.includes('方式1') && choices.includes('方式2');
@@ -297,7 +299,8 @@ export async function operateDuohongModel(command) {
     if (!selector || !factory || !material || !color || !image || !quantity) return incomplete('editor-fields');
     const factoryCode = factory.value.match(/^(\d{1,24})\s*\/\s*$/)?.[1];
     const count = /^[1-9]\d{0,6}$/.test(quantity.value) ? Number(quantity.value) : null;
-    if (!factoryCode || count !== active.line.quantity) return incomplete('editor-fields');
+    if (!factoryCode) return incomplete('editor-factory');
+    if (count !== active.line.quantity) return incomplete('editor-quantity');
     // Capture the production controls other than the model selector. They must
     // remain stable through preparation, confirmation and readback.
     const controls = find(group, editableSelector)
@@ -309,7 +312,7 @@ export async function operateDuohongModel(command) {
     return {doc, state, selector, modelInput};
   }
 
-  async function stableEditor(active, accept) {
+  async function stableEditor(active, accept, waitMs) {
     let previous = null;
     let stableSince = 0;
     return until(() => {
@@ -324,7 +327,7 @@ export async function operateDuohongModel(command) {
         return null;
       }
       return Date.now() - stableSince >= 200 ? next : null;
-    });
+    }, waitMs);
   }
 
   async function findCatalogueOption(active, snapshot) {
@@ -415,7 +418,7 @@ export async function operateDuohongModel(command) {
     if (!originalView || await digest(salt + ':' + originalView) !== viewProof || viewKey() !== originalView) return failure('order-scope');
     owned = await openEditor(before?.childKey);
     if (!owned) return failure(editorIssue);
-    const initial = await stableEditor(owned, () => true);
+    const initial = await stableEditor(owned, () => true, action === 'prepare' ? 12000 : 5000);
     if (!initial) return failure(editorIssue);
     if (initial.state.code !== owned.line.code) return failure('editor-code-conflict');
     const initialProtected = await protectedState(initial.state);

@@ -81,6 +81,18 @@ function nativeFixture(initial) {
 
 function editorFixture() {
   const fixture=parent.erpFixture;
+  if(fixture.loadingDelay && !document.body.hasAttribute('data-ready')){
+    const loading=document.createElement('div');
+    loading.className='el-loading-mask';
+    loading.textContent='正在加载';
+    document.body.append(loading);
+    setTimeout(()=>{
+      loading.remove();
+      document.body.setAttribute('data-ready','');
+      editorFixture();
+    },fixture.loadingDelay);
+    return;
+  }
   if(fixture.editorMethod===2){
     const [one,two]=document.querySelectorAll('.el-radio-button');
     one.classList.remove('is-active');
@@ -212,7 +224,9 @@ try{
   assert.equal(await native.locator('.edit-trade-layer').count(),0,'the conflicting draft is cancelled');
   assert.equal((await counters()).clicks,0,'conflicting production fields cannot issue approval or trigger native confirmation');
   await native.evaluate(()=>{delete erpFixture.editorValues;});
+  await native.evaluate(()=>{erpFixture.loadingDelay=5800;});
   const stale=await prepare(initial.data.connection);
+  await native.evaluate(()=>{delete erpFixture.loadingDelay;});
   assert.equal(stale.ok,true,stale.error);
   assert.equal(stale.data.before.code,baseOrder.code);
   assert.equal(stale.data.afterCode,newCode);
