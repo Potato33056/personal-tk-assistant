@@ -285,3 +285,25 @@ Verified the installed workbench confirmation on a paid pending-review single-it
 ### Status
 
 [OK] **Completed**
+
+
+## Session 10: Duohong purchase attribute model recognition v0.2.65
+<!-- trellis-session: v=2 fp=e5917d0fe54da203 -->
+
+**Date**: 2026-11-29
+**Task**: Duohong purchase attribute model recognition v0.2.65
+**Branch**: `codex/duohong-attribute-model`
+
+### Summary
+
+Removed manual model entry. Authoritative purchase specs and exact enabled factory catalogue matches now drive the guarded confirmation. Passed 614 offline tests and 53 isolated browser scripts. The revised flow has no new live-order acceptance.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `dc33b03` | feat: infer Duohong models from purchase specs |
+
+### Status
+
+[OK] **Completed**

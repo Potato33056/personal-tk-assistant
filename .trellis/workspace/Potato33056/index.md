@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 9
+- **Total Sessions**: 10
 - **Last Active**: 2026-11-29
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~287 | Active |
+| `journal-1.md` | ~309 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 10 | 2026-11-29 | Duohong purchase attribute model recognition v0.2.65 | `dc33b03` | `codex/duohong-attribute-model` |
 | 9 | 2026-11-29 | Duohong model confirmation v0.2.64 | `770c0bb` | `codex/duohong-model-save` |
 | 8 | 2026-11-29 | Duohong V6 live read-only retest 0.2.63 | `f960eb6` | `codex/duohong-v6-live-compat` |
 | 7 | 2026-11-29 | Duohong order workbench read-only 0.2.62 | `1658b49` | `codex/duohong-order-readonly` |
