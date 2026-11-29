@@ -263,3 +263,25 @@ Verified signed-in V6 status, mirrored pagination, nested item counts, and match
 ### Status
 
 [OK] **Completed**
+
+
+## Session 9: Duohong model confirmation v0.2.64
+<!-- trellis-session: v=2 fp=f6a15a24e958f429 -->
+
+**Date**: 2026-11-29
+**Task**: Duohong model confirmation v0.2.64
+**Branch**: `codex/duohong-model-save`
+
+### Summary
+
+Verified the installed workbench confirmation on a paid pending-review single-item order without submitting. The production code stayed unchanged. Passed 614 offline tests and 53 isolated browser scripts. Live automated selection and actual save remain a separate acceptance step.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `770c0bb` | feat: add confirmed Duohong model saves in v0.2.64 |
+
+### Status
+
+[OK] **Completed**
