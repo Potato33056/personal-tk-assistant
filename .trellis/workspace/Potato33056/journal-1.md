@@ -219,3 +219,25 @@ Next: separately verify real supplier challenge recovery, paid own-provider outp
 ### Status
 
 [OK] **Completed**
+
+
+## Session 7: Duohong order workbench read-only 0.2.62
+<!-- trellis-session: v=2 fp=514f055985168290 -->
+
+**Date**: 2026-11-29
+**Task**: Duohong order workbench read-only 0.2.62
+**Branch**: `codex/duohong-order-readonly`
+
+### Summary
+
+Added V6 read-only order loading and pagination, an in-workbench matching preview, and a gallery entry. Passed 614 unit tests, 52 isolated browser scripts and a 233-file package and update check. Real V6 installation and write receipts remain pending.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1658b49` | feat: add read-only Duohong order workbench in v0.2.62 |
+
+### Status
+
+[OK] **Completed**
