@@ -25,6 +25,7 @@ This directory contains guidelines for frontend development. Fill in each file w
 | [Native Workspace Bridges](./native-workspace-bridges.md) | Typed document/account scope, real task references and durable outcomes | Active |
 | [Dialog Layout](./dialog-layout.md) | Responsive dialog regions and form ownership | Active |
 | [Product Workbench](./product-workbench.md) | Own-workbench source, queue, account binding, recovery and publication contracts | Active |
+| [Duohong Order Reads](./duohong-orders.md) | Native V6 page binding, pagination, preview and data minimization | Active |
 | [Data Loading Performance](./data-loading-performance.md) | Scoped priority reads, indexed pages, partial data and measured large-data validation | Active |
 
 ---

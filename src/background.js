@@ -25,10 +25,12 @@ import {installNativeOpportunityToolsBridge} from './native-opportunity-tools-br
 import {collectNativeOpportunitySimilar} from './native-opportunity-collection.js';
 import {resolveAffiliateWorkspaceIdentity} from './affiliate-workspace.js';
 import {installWorkbenchBridge} from './workbench-bridge.js';
+import {installDuohongBridge} from './duohong-bridge.js';
 import {createWorkbenchExecutor} from './workbench-executor.js';
 import './page-policy.js';
 const epochs=new Map();
 installWorkbenchBridge({chromeApi:chrome,createExecutor:createWorkbenchExecutor});
+installDuohongBridge({chromeApi:chrome});
 const pendingMetrics=new Map();
 const activeProductWrites=new Set();
 const activeFlashWrites=new Set();

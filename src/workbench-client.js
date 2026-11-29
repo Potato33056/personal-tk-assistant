@@ -4,6 +4,7 @@ import * as platform from './platform.js';
 export const WORKBENCH_MENU=[
   {id:'workbench',label:'采集改品',group:'商品工作台'},
   {id:'workbench-publish',label:'上架管理',group:'商品工作台'},
+  {id:'workbench-orders',label:'订单匹配与推工',group:'商品工作台'},
   {id:'workbench-tasks',label:'任务记录',group:'商品工作台'}
 ];
 export const isWorkbenchView=view=>WORKBENCH_MENU.some(item=>item.id===view);
