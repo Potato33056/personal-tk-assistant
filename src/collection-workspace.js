@@ -21,15 +21,18 @@ export function collectionScope(scope){
 }
 
 let opening;
+const wrapRecord=(scope,record)=>({scope,id:record.id,record,platformKey:record.platform,sortTime:Number.isFinite(Number(record.collection_time))?Number(record.collection_time):0,statusKey:String(record.collection_status||''),syncKey:record.sync_to_miaoshou?1:0,leadKey:String(record.source_opportunity_id??'').trim()});
 function database(){
   if(!opening){
     opening=new Promise((resolve,reject)=>{
-      const request=indexedDB.open('tk-personal-collections',1);
-      request.onupgradeneeded=()=>{
-        const store=request.result.createObjectStore('records',{keyPath:['scope','id']});
-        store.createIndex('scope','scope');
+      const request=indexedDB.open('tk-personal-collections',2);
+      request.onupgradeneeded=event=>{
+        const store=event.oldVersion?request.transaction.objectStore('records'):request.result.createObjectStore('records',{keyPath:['scope','id']});
+        if(!store.indexNames.contains('scope'))store.createIndex('scope','scope');
+        for(const [name,path] of [['scopePlatformTime',['scope','platformKey','sortTime','id']],['scopeStatus',['scope','statusKey']],['scopeSynced',['scope','syncKey']],['scopeLeadPlatform',['scope','leadKey','platformKey']]])if(!store.indexNames.contains(name))store.createIndex(name,path);
+        if(event.oldVersion){const cursor=store.openCursor();cursor.onsuccess=()=>{const entry=cursor.result;if(entry){entry.update(wrapRecord(entry.value.scope,entry.value.record));entry.continue();}};}
       };
-      request.onsuccess=()=>resolve(request.result);
+      request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>{db.close();opening=null;};resolve(db);};
       request.onerror=()=>reject(request.error);
     }).catch(error=>{opening=null;throw error;});
   }
@@ -56,6 +59,34 @@ export function readCollectionRecords(scope){
     get.onsuccess=()=>done(get.result.map(item=>item.record));
   });
 }
+// Normal browsing returns one indexed page; explicit export/sync keeps the full-reader API.
+export function readCollectionPage(scope,{platform='1688',keyword='',page=1,pageSize=20}={}){
+  if(!sourceName(platform))return Promise.reject(new Error('无法识别采集货源。'));
+  const size=pageSizes.includes(Number(pageSize))?Number(pageSize):20,requested=Math.max(1,Math.floor(Number(page)||1)),needle=String(keyword).toLowerCase();
+  return transaction(scope,'readonly',(store,key,done)=>{
+    const stats={total:0,success:0,failed:0,synced:0,1688:0,amazon:0};
+    const result={stats,rows:[],total:0,page:1,pages:1,pageSize:size};done(result);
+    const count=(index,range,field)=>{const request=index.count(range);request.onsuccess=()=>{stats[field]=request.result;};};
+    const bySource=store.index('scopePlatformTime'),range=source=>IDBKeyRange.bound([key,source,-Infinity],[key,source,Infinity,[]]);
+    count(store.index('scope'),key,'total');count(store.index('scopeStatus'),[key,'success'],'success');count(store.index('scopeStatus'),[key,'failed'],'failed');count(store.index('scopeSynced'),[key,1],'synced');
+    count(bySource,range('1688'),'1688');count(bySource,range('amazon'),'amazon');
+    const applyTotal=total=>{result.total=total;result.pages=Math.max(1,Math.ceil(total/size));result.page=Math.min(requested,result.pages);};
+    if(!needle){
+      const total=bySource.count(range(platform));total.onsuccess=()=>{
+        applyTotal(total.result);if(!total.result)return;
+        const request=bySource.openCursor(range(platform),'prev');let advanced=false;
+        request.onsuccess=()=>{const cursor=request.result;if(!cursor)return;if(!advanced){advanced=true;const offset=(result.page-1)*size;if(offset){cursor.advance(offset);return;}}result.rows.push(cursor.value.record);if(result.rows.length<size)cursor.continue();};
+      };
+    }else{
+      const request=bySource.openCursor(range(platform),'prev');let total=0,last=[];
+      request.onsuccess=()=>{const cursor=request.result;if(!cursor){applyTotal(total);if(result.page<requested)result.rows=last;return;}const row=cursor.value.record;if([row.product_name,row.product_id,row.shop_name].some(value=>String(value??'').toLowerCase().includes(needle))){if(total%size===0)last=[];last.push(row);if(total>=(requested-1)*size&&total<requested*size)result.rows.push(row);total++;}cursor.continue();};
+    }
+  });
+}
+export function readCollectedOpportunityPlatforms(scope,leadIds){
+  const wanted=[...new Set(leadIds.map(id=>String(id).trim()).filter(Boolean))];
+  return transaction(scope,'readonly',(store,key,done)=>{const result=new Map();done(result);for(const id of wanted)for(const source of Object.keys(sources)){const request=store.index('scopeLeadPlatform').getKey([key,id,source]);request.onsuccess=()=>{if(request.result!==undefined){if(!result.has(id))result.set(id,new Set());result.get(id).add(source);}};}});
+}
 export function collectedOpportunityPlatforms(records,leadIds){
   const wanted=new Set(leadIds);
   const result=new Map();
@@ -73,7 +104,7 @@ export function addCollectionRecords(scope,records){
     return Promise.reject(new Error('采集记录缺少有效的记录 ID 或货源。'));
   }
   return transaction(scope,'readwrite',(store,key)=>{
-    for(const record of records)store.add({scope:key,id:record.id,record});
+    for(const record of records)store.add(wrapRecord(key,record));
   });
 }
 export function markCollectionRecordsSynced(scope,ids){
@@ -84,7 +115,7 @@ export function markCollectionRecordsSynced(scope,ids){
       request.onsuccess=()=>{
         const current=request.result;
         // Refreshing a successful sync must never resurrect a concurrently deleted local record.
-        if(current){store.put({...current,record:{...current.record,sync_to_miaoshou:true}});updated++;}
+        if(current){store.put(wrapRecord(key,{...current.record,sync_to_miaoshou:true}));updated++;}
         done(updated);
       };
     }
@@ -220,7 +251,8 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
     <input type="search" aria-label="搜索商品名称/ID/店铺" placeholder="搜索商品名称/ID/店铺" value="${esc(workspace.keyword)}">
     <button class="primary" type="submit">搜索</button><button type="button" data-collection-action="refresh">刷新</button></form><div class="collection-results" data-collection-results></div></div>`;
   const results=host.querySelector('[data-collection-results]');
-  let page;
+  let page,querySerial=0,searchTimer;
+  signal.addEventListener('abort',()=>clearTimeout(searchTimer),{once:true});
   function updateSelection(){
     const count=workspace.selected.size,all=results.querySelector('[data-collection-all]');
     all.checked=!!page.rows.length&&page.rows.every(row=>workspace.selected.has(row.id));
@@ -230,11 +262,13 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
     results.querySelector('[data-collection-action="delete-selected"]').disabled=workspace.busy||!count;
     const sync=results.querySelector('[data-collection-sync]');
     sync.textContent=count?'同步选中到妙手':'同步全部到妙手';
-    sync.disabled=workspace.busy||!canSync||!!workspace.pending||workspace.syncUnknown===true||!page.matching.length;
+    sync.disabled=workspace.busy||!canSync||!!workspace.pending||workspace.syncUnknown===true||!page.total;
   }
   function draw({top=false}={}){
     const {platform,records,busy}=workspace;
-    page=collectionPage(records,workspace);
+    page=workspace.pageData||collectionPage(records,workspace);
+    page.total??=page.matching?.length??0;
+    if(!workspace.pageData&&workspace.stats)page.stats=workspace.stats;
     workspace.page=page.page;
     const visible=new Set(page.rows.map(row=>row.id));
     for(const id of workspace.selected){if(!visible.has(id))workspace.selected.delete(id);}
@@ -252,13 +286,13 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
       <div class="collection-data-panel"><div class="toolbar collection-command-bar"><span data-collection-count class="select-count"></span>
       <button type="button" class="primary" data-collection-sync data-collection-action="sync-all">同步全部到妙手</button>
       <button type="button" class="secondary-danger" data-collection-action="delete-selected">批量删除</button>
-      <button type="button" data-collection-action="export" ${busy||!page.matching.length?'disabled':''}>导出数据</button>
+      <button type="button" data-collection-action="export" ${busy||!page.total?'disabled':''}>导出数据</button>
       <button type="button" class="secondary-danger" data-collection-action="clear" ${busy||!stats[platform]?'disabled':''}>清空${sourceName(platform)}</button></div>
       <div class="table-wrap" tabindex="0" aria-label="采集商品列表"><table class="collection-table">
         <thead><tr><th scope="col"><input type="checkbox" data-collection-all aria-label="选择当前页商品" ${busy||!page.rows.length?'disabled':''}></th>
         ${columns.map(name=>`<th scope="col">${name}</th>`).join('')}</tr></thead>
         <tbody>${page.rows.map(row=>rowMarkup(row,disabled,busy||!canSync||!!workspace.pending||workspace.syncUnknown)).join('')||`<tr><td colspan="10" class="empty"><span class="empty-message">${empty}</span></td></tr>`}</tbody></table></div>
-      <div class="pagination"><span>共 ${page.matching.length} 条</span>
+      <div class="pagination"><span>${busy&&!workspace.loaded?'正在读取记录…':`共 ${page.total} 条`}</span>
         <button type="button" data-collection-action="prev" ${busy||page.page===1?'disabled':''}>上一页</button>
         <span>${page.page} / ${page.pages}</span><button type="button" data-collection-action="next" ${busy||page.page===page.pages?'disabled':''}>下一页</button>
         <label>每页 <select aria-label="每页采集商品数量" data-collection-size ${disabled}>${pageSizes.map(size=>`<option value="${size}" ${size===workspace.pageSize?'selected':''}>${size}</option>`).join('')}</select> 条</label></div></div>`;
@@ -268,29 +302,31 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
     host.querySelector('[data-collection-action="refresh"]').disabled=busy;
     updateSelection();
   }
-  async function load(){
+  async function load({top=false}={}){
+    const revision=++querySerial,query={platform:workspace.platform,keyword:workspace.keyword,page:workspace.page,pageSize:workspace.pageSize};
     workspace.busy=true;workspace.error='';
-    draw();
+    draw({top});
     try{
-      let records=key?await readCollectionRecords(scope):[];
+      let data=key?await readCollectionPage(scope,query):{...collectionPage([],query),total:0};
       const pending=miaoshou?.readPending?await miaoshou.readPending():key&&typeof platform.readLocal==='function'?
         (await platform.readLocal([pendingKey]))[pendingKey]:null;
-      if(signal.aborted)return;
-      workspace.records=records;workspace.loaded=true;workspace.pending=pending??null;
+      if(signal.aborted||revision!==querySerial)return;
+      workspace.records=data.rows;workspace.pageData=data;workspace.stats=data.stats;workspace.loaded=true;workspace.pending=pending??null;
       if(pending?.status==='synced'&&Array.isArray(pending.recordIds)){
         workspace.syncUnknown=true;
         await markCollectionRecordsSynced(scope,pending.recordIds);
-        if(signal.aborted)return;
+        if(signal.aborted||revision!==querySerial)return;
         await acknowledgeReceipt(pending);
-        if(signal.aborted)return;
-        workspace.pending=null;workspace.syncUnknown=false;records=await readCollectionRecords(scope);
-        workspace.records=records;workspace.message='已恢复妙手同步标记。';
+        if(signal.aborted||revision!==querySerial)return;
+        workspace.pending=null;workspace.syncUnknown=false;data=await readCollectionPage(scope,query);
+        if(signal.aborted||revision!==querySerial)return;
+        workspace.records=data.rows;workspace.pageData=data;workspace.stats=data.stats;workspace.message='已恢复妙手同步标记。';
       }
     }catch(error){
-      if(error.scopeChanged)onScopeChanged(error);
-      if(!signal.aborted)workspace.error=workspace.pending?.status==='synced'?`妙手已同步，本地标记恢复未完成：${error.message}。请先核对采集箱，勿重复提交。`:'加载采集数据失败，请刷新重试。';
+      if(!signal.aborted&&error.scopeChanged)onScopeChanged(error);
+      if(!signal.aborted&&revision===querySerial)workspace.error=workspace.pending?.status==='synced'?`妙手已同步，本地标记恢复未完成：${error.message}。请先核对采集箱，勿重复提交。`:'加载采集数据失败，请刷新重试。';
     }
-    finally{if(!signal.aborted){workspace.busy=false;draw();}}
+    finally{if(!signal.aborted&&revision===querySerial){workspace.busy=false;draw({top});}}
   }
   async function syncRows(id){
     if(!canSync||workspace.pending||workspace.syncUnknown)return;
@@ -317,7 +353,7 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
         if(signal.aborted)return;
         workspace.pending=null;workspace.syncUnknown=false;
         workspace.message=`成功同步 ${target.records.length} 个商品${target.missingLinks?`，另有 ${target.missingLinks} 条记录缺少有效链接`:''}`;
-        workspace.records=await readCollectionRecords(scope);draw();
+        const refreshed=await readCollectionPage(scope,workspace);if(signal.aborted)return;workspace.pageData=refreshed;workspace.stats=refreshed.stats;workspace.records=refreshed.rows;draw();
         if(await syncCompletion(modal,controller,target.records.length,!!id,target.records[0]?.product_name)==='delete'&&!signal.aborted){
           await removeCollectionRecords(scope,source,target.records.map(record=>record.id));
           workspace.message=`已删除 ${target.records.length} 条已同步数据`;
@@ -328,9 +364,9 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
         workspace.syncUnknown=true;
         workspace.pending=result.pending??(typeof platform.readLocal==='function'?(await platform.readLocal([pendingKey]))[pendingKey]:null);
       }else throw Object.assign(new Error(result?.message||'同步失败'),{code:result?.code});
-      if(!signal.aborted)workspace.records=await readCollectionRecords(scope);
+      if(!signal.aborted){const data=await readCollectionPage(scope,workspace);if(!signal.aborted){workspace.pageData=data;workspace.stats=data.stats;workspace.records=data.rows;}}
     }catch(error){
-      if(error.scopeChanged)onScopeChanged(error);
+      if(!signal.aborted&&error.scopeChanged)onScopeChanged(error);
       if(!signal.aborted){workspace.error=confirmedUpload?`妙手已同步，本地采集记录未能更新：${error.message}。请先核对采集箱，勿重复提交。`:error.message;workspace.message='';workspace.loginRequired=error.code==='miaoshou-login';}
     }finally{workspace.busy=false;onBusy(false);if(!signal.aborted)draw();}
   }
@@ -343,7 +379,7 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
     try{
       await acknowledgeReceipt(workspace.pending);
       if(!signal.aborted){workspace.pending=null;workspace.syncUnknown=false;workspace.message='已核对妙手同步结果。';}
-    }catch(error){if(error.scopeChanged)onScopeChanged(error);if(!signal.aborted)workspace.error=error.message;}
+    }catch(error){if(!signal.aborted&&error.scopeChanged)onScopeChanged(error);if(!signal.aborted)workspace.error=error.message;}
     finally{workspace.busy=false;onBusy(false);if(!signal.aborted)draw();}
   }
   async function deleteRows(action,id){
@@ -366,27 +402,31 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
     }catch{if(!signal.aborted){workspace.busy=false;workspace.error='删除采集数据失败，请重试。';draw();}}
   }
   async function exportRows(){
-    let rows=page.matching;
-    const platform=workspace.platform,selected=page.rows.filter(row=>workspace.selected.has(row.id));
+    let rows;
+    const source=workspace.platform,query={platform:source,keyword:workspace.keyword,page:1,pageSize:workspace.pageSize},total=page.total,selected=page.rows.filter(row=>workspace.selected.has(row.id));
     if(selected.length){
-      const result=await choose(modal,controller,'选择导出范围',`当前搜索匹配 ${rows.length} 项，已选 ${selected.length} 项。`,
-        [['selected',`仅导出选中项 (${selected.length}条)`],['all',`导出全部 (${rows.length}条)`]]);
+      const result=await choose(modal,controller,'选择导出范围',`当前搜索匹配 ${total} 项，已选 ${selected.length} 项。`,
+        [['selected',`仅导出选中项 (${selected.length}条)`],['all',`导出全部 (${total}条)`]]);
       if(!result||signal.aborted)return;
       if(result==='selected')rows=selected;
     }
-    if(!rows.length)return;
     try{
-      download(collectionCsv(rows),`${sourceName(platform)}_采集数据_${Date.now()}.csv`,'text/csv;charset=utf-8');
+      if(!rows)rows=collectionPage(await readCollectionRecords(scope),query).matching;
+      if(signal.aborted||!rows.length)return;
+      download(collectionCsv(rows),`${sourceName(source)}_采集数据_${Date.now()}.csv`,'text/csv;charset=utf-8');
       workspace.error='';workspace.message=`已导出 ${rows.length} 条采集数据`;
     }catch{workspace.message='';workspace.error='导出采集数据失败，请重试。';}
     draw();
   }
   const search=host.querySelector('[data-collection-search]'),input=search.querySelector('input');
-  const searchByKeyword=()=>{
-    workspace.keyword=input.value;workspace.page=1;workspace.selected.clear();workspace.message='';draw({top:true});
+  const changeQuery=()=>{workspace.pageData=null;workspace.records=[];workspace.loaded=false;workspace.selected.clear();workspace.message='';};
+  const searchByKeyword=(immediate=false)=>{
+    clearTimeout(searchTimer);querySerial++;workspace.keyword=input.value;workspace.page=1;changeQuery();
+    workspace.busy=true;draw({top:true});
+    if(immediate)void load({top:true});else searchTimer=setTimeout(()=>void load({top:true}),150);
   };
-  input.addEventListener('input',searchByKeyword,{signal});
-  search.addEventListener('submit',event=>{event.preventDefault();searchByKeyword();},{signal});
+  input.addEventListener('input',()=>searchByKeyword(),{signal});
+  search.addEventListener('submit',event=>{event.preventDefault();searchByKeyword(true);},{signal});
   host.addEventListener('click',event=>{
     const button=event.target.closest('[data-collection-action]');
     if(!button||workspace.busy)return;
@@ -399,13 +439,13 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
     if(action==='platform'||action==='prev'||action==='next'){
       if(action==='platform'){workspace.platform=button.dataset.source;workspace.page=1;}
       else workspace.page+=action==='next'?1:-1;
-      workspace.selected.clear();workspace.message='';draw({top:true});
+      changeQuery();void load({top:true});
     }
   },{signal});
   results.addEventListener('change',event=>{
     const field=event.target;
     if(field.matches('[data-collection-size]')){
-      workspace.pageSize=Number(field.value);workspace.page=1;workspace.selected.clear();draw({top:true});
+      workspace.pageSize=Number(field.value);workspace.page=1;changeQuery();void load({top:true});
     }else if(field.matches('[data-collection-all]')){
       workspace.selected=new Set(field.checked?page.rows.map(row=>row.id):[]);updateSelection();
     }else if(field.matches('[data-collection-id]')){

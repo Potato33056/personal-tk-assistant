@@ -1,0 +1,29 @@
+{
+  "id": "workbench-core-optimization",
+  "name": "workbench-core-optimization",
+  "title": "Optimize product workbench and core data loading",
+  "description": "Implement all approved workbench flow and large-data core optimizations with scope-safe recovery and measurable acceptance.",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Potato33056",
+  "assignee": "Potato33056",
+  "createdAt": "2026-11-27",
+  "completedAt": null,
+  "branch": "codex/workbench-core-optimization",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-27-workbench-flow-optimization",
+    "11-27-core-data-performance"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

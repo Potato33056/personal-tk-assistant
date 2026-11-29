@@ -139,8 +139,14 @@ try{
   report.checks.push('all four set modes call the configured own provider; three-image counts and separate batch product references reach real app task/history wiring');
   await page.reload();
   await retouch.locator('img').waitFor();
+  assert.equal(await page.locator('.task').count(),8,'history initially loads only the visible eight complete records');
+  assert.equal(await page.getByRole('button',{name:'加载更多任务',exact:true}).count(),1,'older stored records remain available through paging');
   await page.getByRole('searchbox',{name:'按商品 ID 或提示词筛选'}).fill('商品精修图');
+  // History search reads the compact index after a debounce, then fetches only
+  // matching full records. Wait for that result before asserting its contents.
+  await page.waitForFunction(()=>document.querySelectorAll('.task').length===1&&document.querySelector('.task')?.textContent.includes('商品精修图'));
   assert.equal(await page.locator('.task').count(),1);
+  assert.equal(await page.getByRole('button',{name:'加载更多任务',exact:true}).count(),0,'a one-record filtered result does not advertise unrelated pages');
   await retouch.getByRole('button',{name:'预览',exact:true}).click();
   await page.getByRole('dialog').locator('.studio-result-preview').waitFor();
   await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();

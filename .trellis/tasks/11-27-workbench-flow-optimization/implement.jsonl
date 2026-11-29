@@ -1,0 +1,5 @@
+{"file":".trellis/spec/frontend/native-workspace-bridges.md","reason":"Scope, original business, UI retention and recovery contracts"}
+{"file":".trellis/spec/frontend/business-restrictions.md","reason":"Scope, original business, UI retention and recovery contracts"}
+{"file":".trellis/spec/frontend/dialog-layout.md","reason":"Scope, original business, UI retention and recovery contracts"}
+{"file":".trellis/spec/frontend/product-workbench.md","reason":"Scope, original business, UI retention and recovery contracts"}
+{"file":".trellis/spec/frontend/data-loading-performance.md","reason":"Bounded indexes, scoped priority reads and deterministic large-data measurement"}

@@ -19,7 +19,53 @@ This is an explicitly requested additional module, sourced from the user's phone
 - Publication approval is ten-minute, one-use and bound to content, selected products, ERP account and explicit shop/site. submitted is not published. Recovery preserves publish_unknown until actual result is checked.
 - Import is explicit, schema checked and cannot manufacture live verification. Do not import credentials, historical machine through-flags or raw screenshots as authority.
 - Version-1 exports contain current-account source records and sanitized historical copy, not a full task database backup. Imported copy is readonly reference, settings are not applied, and legacy Python/SQLite conversion is a separate unsupported path.
+- Verification continuation must match the current waiting ID and task state, freshly validate the actual account/source/site/document, and rebind only after explicit continuation. Open only the owned verification tab on explicit action. If ERP identity is unavailable, expose redacted verification attention without old-account rows or shops.
+- Query-only collection, save and publication checks apply atomically against the captured full row fingerprint and revision, with an indexed idle check in the same transaction. An intervening run or changed pending intent makes the result stale; it must not overwrite products, differences or runtime.
+- Schema-4 workbench storage keeps heavy records separate from indexed summaries, events and calls. Default product/run/history pages use bounded cursors/counts; keyword/issue scans may inspect summaries. Normal paged polling/history are bounded; selected explicit actions, previews, query-check snapshots and task initialization may still load full state. The migration path supports v1/v2/v3 and must preserve account ownership, pending intent, receipts, calls and approvals; current real IndexedDB migration evidence covers v1/v2.
+- Reuse analysis/copy only with compatible source and image evidence, provider/base/protocol/model, rules and catalog. Display provenance and invalidation reasons. Selected retries retain successful rows and accumulated call audit/budget. Report processed separately from succeeded, review and skipped.
 
 ## Validation
 
 Use independent functional tests for durable queue recovery and mutation correlation, real installed MV3 fixtures for sender/document and asset availability, and pointer-driven internal dialog/layout tests. Record actual supplier/ERP/provider acceptance separately. Shipping reference subdirectories requires the build, manifest, updater and package hash verification to agree on allowed relative paths; reject traversal, links and duplicate names.
+
+## Scenario: paged state and manual verification recovery
+
+### 1. Scope / Trigger
+
+The schema-4 store, privileged RPC and explicit verification continuation cross the UI, background engine and owned website documents.
+
+### 2. Signatures
+
+`{type:'WORKBENCH',action,payload}` returns `{ok:true,data}` or `{ok:false,error,code,requestNotSent,outcomeUnknown}`. Actions include `state`, `detail`, `records`, `catalog`, `openVerification`, `resumeVerification` and `retryIssues`.
+
+### 3. Contracts
+
+- `state({query,selectedIds,knownRevision,knownQueryKey,refreshConnection})`: query contains view/filter/issueKind/keyword/sort/page/pageSize/recycle. Allowed page sizes are 20/50/100. Returns compact products/runs, counts, selection, pageInfo/runPageInfo, connection, revision and queryKey. Matching revision and queryKey may return unchanged without lists.
+- `detail({id})` reads one actual-account product, including source/draft/evidence/differences and compatible/missing/invalidated/unknown AI reuse metadata. `records({id,runId,page,pageSize})` returns independent bounded event/call pages and totals. `catalog` is lazy.
+- `openVerification({runId})` and `resumeVerification({runId})` resolve the current persisted waiting ID; the caller cannot supply a new source or authority. Resume rechecks the waiting ID after fresh website probes before changing runtime.
+- `retryIssues({runId,ids})` reuses the original run and call audit; unknown pending operations require reconciliation. Publication failures use result queries and a fresh explicit approval rather than this retry path.
+
+### 4. Validation & Error Matrix
+
+| Condition | Required result |
+| --- | --- |
+| Website/content sender calls privileged RPC | WORKBENCH_SENDER, requestNotSent |
+| Invalid message payload | WORKBENCH_INVALID, requestNotSent |
+| Different ERP account/source/document | Reject scope; do not retarget old work |
+| Changed row/revision or new run during query | WORKBENCH_STALE; no product/difference/runtime write |
+| Challenge still visible | Keep waiting; do not launch or replay writes |
+| ERP logged out | Redacted verificationAttention only; no old rows/shops |
+
+### 5. Good / Base / Bad Cases
+
+Good: manual verification reloads the same source and explicit continue freshly binds its new document. Base: unchanged polling omits heavy lists. Bad: a late idle query clears a new run's collection pending, or history exposes another account's product.
+
+### 6. Tests Required
+
+`workbench-stale-query.test.mjs` holds query results across actual engine.start and verifies the newer pending and save differences survive. `workbench-store-smoke.mjs` checks legacy migrations, account-owned history, indexed pages and transactional idle rejection. Installed `workbench-app-smoke.mjs` checks real sender/document binding and challenge recovery; `workbench-flow-ui-smoke.mjs` checks paging, lazy detail, explicit verification and selected issue flows at 1k/5k/10k.
+
+### 7. Wrong vs Correct
+
+Wrong: check idle, await a remote query, then clear pending unconditionally.
+
+Correct: capture row fingerprint and revision, await the query, then compare both and recheck indexed idle state inside the same readwrite transaction before applying the result and runtime.

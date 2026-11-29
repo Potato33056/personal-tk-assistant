@@ -4,18 +4,20 @@ import {navIcon} from './nav-icons.js';
 import {normalizeBaseUrl,presets} from './providers.js';
 import {filterProducts,sortProducts,formatMetric,metricNumber,selectMetric,countDuplicateProducts,selectTitleOptimizeDefaultCandidates} from './model.js';
 import {hasProductCache,getCachedProducts,prepareProductCache,saveProductPages,discardProductCache,getMetricCache,saveMetricCache,clearProductSnapshots,getOptimizedTitleIds,saveOptimizedTitleIds} from './product-cache.js';
+import {createReadScheduler,createPagedProductDataset,createMemoizedProductRows,createBatchedRefresh} from './core-data-pipeline.js';
 import {OPPORTUNITIES_PAGE_SIZE,OPPORTUNITY_PAGE_SIZE_OPTIONS,opportunityColumns,sortOpportunityRows,opportunityCsv,opportunityCategorySelection} from './opportunity-model.js';
 import {FLASH_PAGE_SIZE,FLASH_GROUP_SIZE,FLASH_MAX_GROUP_SIZE,DISCOUNT_GROUP_SIZE,filterFlashSaleProducts,
   buildFlashSaleProducts,buildDiscountProducts,discountSchedule,applyDiscountTimeDefaults,prepareDiscountConfirmation,createFlashSaleTimeline,flashSaleTimelineWindow} from './flash-sale-model.js';
 import {runFlashSaleBatch,waitForNextPromotionBatch} from './flash-sale-task.js';
 import {FLASH_SKU_MODES,flashSkuEntries,flashSkuPage,resolveFlashSkuSetting,validFlashSkuValue,flashSkuPrice,editFlashSkuEntry,applyFlashSkuChanges} from './flash-sku-editor.js';
 import {mountCurrencyWorkspace,clearCurrencyRateCache,currencyInfoForRegion} from './currency-rates.js';
-import {mountCollectionWorkspace,readCollectionRecords,collectedOpportunityPlatforms,addCollectionRecords} from './collection-workspace.js';
+import {mountCollectionWorkspace,readCollectionRecords,collectedOpportunityPlatforms,readCollectedOpportunityPlatforms,addCollectionRecords} from './collection-workspace.js';
 import {readMerchantProductMedia,assertMerchantProductMediaScope,resolveProductMediaTargets,clearProductImage} from './product-media.js';
 import {openProductImageBatch} from './product-image-batch.js';
 import {openProductOriginalDownload} from './product-original-download.js';
 import {buildStudioRequests} from './studio-workflows.js';
 import {loadAiHistory,putAiTask,readAiHistoryTask,deleteAiTask} from './ai-history.js';
+import * as aiHistory from './ai-history.js';
 import {renderPendingPage} from './pending-pages.js';
 import {promotionPreferenceKey,restorePromotionPreferences} from './promotion-preferences.js';
 import {summarizePromotionTask,promotionResultRecords} from './promotion-results.js';
@@ -80,6 +82,8 @@ function structuredUploadStatus(token,phase,kind='images',count=1){
 }
 const pendingStructuredCount=kind=>[...structuredUploads.values()].filter(task=>task.kind===kind).reduce((total,task)=>total+task.count,0);
 const studioHistoryFilter={query:'',status:'',limit:8};
+let studioHistoryPage={hasMore:false,imageCount:0},studioHistorySerial=0,studioHistoryTimer;
+const paintStudioHistory=afterPointerClick(root,{accept:node=>!!node.closest?.('[data-studio-history-list]')});
 let studioSubmitting=false,freeStudioModel='';
 const newOpportunityState=()=>({items:[],page:1,pageSize:OPPORTUNITIES_PAGE_SIZE,total:null,
   hasMore:false,loaded:false,loading:false,error:'',keyword:'',failedRequest:null,
@@ -92,6 +96,18 @@ let productMetricsLoading=false;
 let currencyRegion=null;
 let collectionScope=null,collectionLoading=false,collectionError='',collectionBusy=false;
 let productListLoading=false,checkingProductCount=false,productMetricsSerial=0,productStats=new Map(),reloadClearedMetrics=false;
+const coreReads=createReadScheduler();
+let productDataset=null,productPageLoader=null,productSnapshotAt=0,productCacheRevalidating=false;
+let productLookupSource=null,productLookup=new Map(),pendingProductPaint=false,productPointerDown=false;
+let pendingMetricsPaint=false,visibleMetricsSession=null;
+const derivedProductRows=createMemoizedProductRows(filterProducts,sortProducts);
+const productPaint=createBatchedRefresh(()=>{if(productPageLoader?.commit)productPageLoader.commit();if(pendingMetricsPaint){pendingMetricsPaint=false;state.products=state.products.map(productWithMetrics);}const changed=pendingProductPaint;pendingProductPaint=false;refreshProductMetricsView(changed);});
+function scheduleProductPaint(changed=false){pendingProductPaint||=changed;productPaint.request();}
+function readScope(){return JSON.stringify([scopeGeneration,ctx.epoch,state.context?.origin,state.context?.region,state.context?.sellerId]);}
+function scheduledProductRead(options,priority=0,scope=readScope()){return coreReads.run(['products',options],()=>platform.readProducts(options),{scope,priority});}
+function productById(){if(productLookupSource!==state.products){productLookupSource=state.products;productLookup=new Map(state.products.map(product=>[product.id,product]));}return productLookup;}
+function sourcePageView(){const f=state.filters;return !!productDataset&&!state.sort.key&&!String(f.keyword||'').trim()&&!f.categoryId&&!f.categoryIds?.length&&!Number(f.days)&&!Number(f.updateDays)&&!f.duplicateTitleOnly&&!f.exposure?.length;}
+function productDisplayCount(fallback=rows().length){return sourcePageView()?productDataset.total:fallback;}
 let productCategories=[],productCategoryChildren=new Map(),productCategorySelection=[],productCategoryRequest=null;
 let productFilterPopup=null;
 let productSearchDraft=null,productExposureDraft=null;
@@ -133,14 +149,14 @@ let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed
 let workbenchController=null;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.60';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.61';
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
 }
 function toast(text){const node=document.getElementById('toast');node.textContent=text;node.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.classList.remove('visible'),5000);}
-function rows(){return sortProducts(filterProducts(state.products,state.filters),state.sort);}
-function productPage(data=rows()){const start=(state.page-1)*state.pageSize;return data.slice(start,start+state.pageSize);}
+function rows(){return derivedProductRows(state.products,state.filters,state.sort);}
+function productPage(data=rows()){if(sourcePageView()){const lookup=productById();return productDataset.window(state.page,state.pageSize).items.map(product=>lookup.get(product.id)||productWithMetrics(product));}const start=(state.page-1)*state.pageSize;return data.slice(start,start+state.pageSize);}
 function preferences(){return {view:state.view,selectedMetrics:state.selectedMetrics,pageSize:state.pageSize,navCollapsed};}
 async function persistPreferences(){await platform.saveLocal({preferences:preferences()});}
 async function persistTask(task){
@@ -513,8 +529,12 @@ function opportunityTrend(value,trend){
 }
 
 function requestOpportunity(o,options){
-  return platform.readOpportunities({...options,contextEpoch:ctx.epoch,
-    expectedSellerId:o.context?.sellerId,expectedRegion:o.context?.region,expectedOrigin:o.context?.origin});
+  const request={...options,contextEpoch:ctx.epoch,expectedSellerId:o.context?.sellerId,expectedRegion:o.context?.region,expectedOrigin:o.context?.origin};
+  return coreReads.run(['opportunities',request],()=>platform.readOpportunities(request),{scope:readScope(),priority:options.exportPage?0:100});
+}
+function readPromotionPage(page,expected,epoch,categoryId,options={}){
+  const args=[page,expected,epoch,categoryId,options];
+  return coreReads.run(['promotion',args],()=>platform.readFlashSaleProducts(...args),{scope:readScope(),priority:promotionView()?75:0});
 }
 
 async function loadOpportunities({page=1,pageSize=opportunities.pageSize,
@@ -549,9 +569,9 @@ async function loadOpportunities({page=1,pageSize=opportunities.pageSize,
 async function refreshOpportunityCollections(o=opportunities){
   if(!o.context||!o.items.length)return;
   const revision=++o.collectionRead;
-  const records=await readCollectionRecords(o.context).catch(()=>null);
-  if(o!==opportunities||o.collectionRead!==revision||!records)return;
-  o.collected=collectedOpportunityPlatforms(records,o.items.map(row=>String(row.lead_id)));
+  const collected=await readCollectedOpportunityPlatforms(o.context,o.items.map(row=>String(row.lead_id))).catch(()=>null);
+  if(o!==opportunities||o.collectionRead!==revision||!collected)return;
+  o.collected=collected;
   if(state.view!=='opportunities')return;
   for(const row of root.querySelectorAll('[data-lead-id]')){
     const platforms=o.collected.get(row.dataset.leadId);
@@ -720,8 +740,10 @@ function products(){
     </section>`;
 }
 function flashSaleRows(f=flashSale){
+  const key=JSON.stringify([f.items.length,f.query,f.promotionTypes,f.sort,f.showExcluded,[...f.excluded.keys()]]);
+  if(!f.showExcluded&&f.rowMemo?.items===f.items&&f.rowMemo.key===key)return f.rowMemo.rows;
   const options={excluded:f.excluded,promotionTypes:f.promotionTypes,sort:f.sort,showExcluded:f.showExcluded};
-  if(!f.showExcluded)return filterFlashSaleProducts(f.items,{...options,...f.query});
+  if(!f.showExcluded){const rows=filterFlashSaleProducts(f.items,{...options,...f.query});f.rowMemo={items:f.items,key,rows};return rows;}
   const products=[...f.excluded.values(),...f.items.filter(product=>!f.excluded.has(product.id))];
   return filterFlashSaleProducts(products,options);
 }
@@ -1050,7 +1072,7 @@ async function loadFlashCategory(query,{preservePage=false,preserveDraft=false}=
   try{
     const staged={items:[],ids:new Set(),total:null,nextPage:1,context:f.context,error:'',cached:false,refreshBeforeCreate:false};
     do{
-      const data=await platform.readFlashSaleProducts(staged.nextPage,staged.context,ctx.epoch,requested.categoryId,{preferSnapshot:false});
+      const data=await readPromotionPage(staged.nextPage,staged.context,ctx.epoch,requested.categoryId,{preferSnapshot:false});
       if(!isCurrent())return;
       if(staged.total!==null&&staged.total!==data.total)throw new Error('平台商品总数已变化，请重新查询类目。');
       if(data.products.some(product=>staged.ids.has(product.id)))throw new Error('平台返回跨页重复商品，请重新查询类目。');
@@ -1120,7 +1142,7 @@ async function loadFlashSale({reload=false,query=flashSale.query,handoff,preserv
   if(!background&&state.view===f.kind)render();else redraw();
   try{
     do{
-      const data=await platform.readFlashSaleProducts(f.nextPage,f.context,ctx.epoch,f.query.categoryId,{preferSnapshot});
+      const data=await readPromotionPage(f.nextPage,f.context,ctx.epoch,f.query.categoryId,{preferSnapshot});
       if(!isCurrent())return;
       preferSnapshot=false;
       if(f.nextPage===1){f.context=data.context;await readCurrentFlashExclusions(f,data.context);}
@@ -1143,7 +1165,7 @@ async function loadFlashSale({reload=false,query=flashSale.query,handoff,preserv
         }
         previousUsable={...flashDataset(f),cached:false};
         redraw();
-        const check=await platform.readFlashSaleProducts(1,f.context,ctx.epoch,'',{countOnly:true});
+        const check=await readPromotionPage(1,f.context,ctx.epoch,'',{countOnly:true});
         if(!isCurrent())return;
         if(check.total===f.total){
           Object.assign(f,{cached:false,pending:check.pending,context:check.context,nextPage:Math.ceil(f.total/FLASH_PAGE_SIZE)+1});
@@ -1641,9 +1663,12 @@ function productSummary(){
   const coverage=state.metricsLoaded?(loaded>0?Math.round(withExposure/loaded*100):0)+'%':'-';
   return `<section class="product-status"><div role="status"><h2>${checkingProductCount?'已显示缓存 · 正在核对数量':productListLoading?'商品加载中':partial?'部分商品数据':'商品数据'}</h2>
     <div class="product-status-values"><span>商品 <b>${loaded}/${total??'-'}</b></span><span>完成 <b>${completion}</b></span></div></div>
+    ${state.revalidationProgress?`<small>本轮内容核对 ${state.revalidationProgress.loaded}/${state.revalidationProgress.total} 条</small>`:''}
+    ${total!==null&&loaded<total?'<small>筛选、统计和导出仅基于当前已读取商品</small>':''}
+    ${productSnapshotAt||productCacheRevalidating?`<small>${productCacheRevalidating?(productListLoading?'缓存快照 · 正在读取或补齐商品内容':'缓存快照 · 部分内容尚未重新核对'):'最近读取'} ${productSnapshotAt?esc(new Date(productSnapshotAt).toLocaleTimeString()):'时间未记录'}</small>`:''}
     ${btn('重新加载','load-products',`data-force="${!partial}" aria-label="重新加载商品数据" ${productListLoading?'disabled':''}`)}</section>
     <section class="product-status"><div role="status"><h2>${productMetricsLoading?'GMV加载中':'GMV数据'}</h2>
-    <div class="product-status-values"><span>总数 <b>${loaded}</b></span><span>有数据 <b>${state.metricsLoaded?withExposure:'-'}</b></span><span>曝光覆盖率 <b>${coverage}</b></span></div></div>
+    <div class="product-status-values"><span>总数 <b>${loaded}</b></span><span>有数据 <b>${state.metricsLoaded?withExposure:'-'}</b></span><span>曝光覆盖率 <b>${coverage}</b></span></div>${state.metricsProgress?`<small>全店指标 ${state.metricsProgress.loaded}/${state.metricsProgress.total} 页${state.metricsLoaded?'':' · 未读取的指标暂留空'}</small>`:''}</div>
     ${btn('重新加载','reload-product-metrics',`aria-label="重新加载 GMV 数据" ${productMetricsLoading||!state.context?'disabled':''}`)}</section>`;
 }
 function productErrorNotice(){
@@ -1654,25 +1679,28 @@ function productPendingNotice(){
 }
 function refreshProductFilterActions(){
   const search=root.querySelector('#product-filters [type="submit"]');
-  if(search)search.disabled=state.loading||productMetricsLoading;
+  if(search)search.disabled=state.loading;
   const reset=root.querySelector('#product-filters [data-action="reset-filter"]');
-  if(reset)reset.disabled=productMetricsLoading;
+  if(reset)reset.disabled=false;
   const apply=root.querySelector('#exposure-filters [type="submit"]');
   if(apply)apply.disabled=state.loading;
 }
 function productPagination(count){
+  const loaded=count;count=productDisplayCount(count);
   const totalPages=Math.max(1,Math.ceil(count/state.pageSize));
-  return `<span class="select-count">已选 ${state.selected.size} 项 · 共 ${count} 条</span>
+  return `<span class="select-count">已选 ${state.selected.size} 项 · 共 ${count} 条</span>${loaded<count?`<small>当前已读取 ${state.products.length} 条${sourcePageView()?'，可优先跳转目标页':'，筛选仅作用于已读商品'}</small>`:''}
     <div class="page-steps">${btn('上一页','previous',state.page<=1?'disabled':'')}
     ${numberedPages(state.page,totalPages,'jump-product-page',false)}${btn('下一页','next',state.page>=totalPages?'disabled':'')}</div>
     <select data-page-size aria-label="每页商品数量">${productPageSizes.map(size=>option(size,size+' 条/页',state.pageSize)).join('')}</select>`;
 }
 function setProductPage(page,{clearSelection=true}={}){
-  state.page=Math.max(1,Math.min(page,Math.ceil(rows().length/state.pageSize)));
+  state.page=Math.max(1,Math.min(page,Math.max(1,Math.ceil(productDisplayCount()/state.pageSize))));
   if(clearSelection)state.selected.clear();
   const table=root.querySelector('.product-table-wrap');
   if(table)table.scrollTop=0;
   render();
+  if(sourcePageView())productPageLoader?.prioritize(state.page,state.pageSize);
+  if(productMetricsLoading)prioritizeVisibleProductMetrics();
 }
 function productTableFocus(table){
   const focused=document.activeElement;
@@ -1686,6 +1714,7 @@ function restoreProductTableFocus(table,key){
   (control||table).focus({preventScroll:true});
 }
 function refreshProductMetricsView(listChanged=false){
+  if(productPointerDown){scheduleProductPaint(listChanged);return;}
   if(state.view!=='products'||state.titleProduct)return;
   const error=root.querySelector('[data-product-error]');
   if(error&&error.dataset.message!==(state.error||'')){error.dataset.message=state.error||'';error.innerHTML=productErrorNotice();}
@@ -1709,7 +1738,7 @@ function refreshProductMetricsView(listChanged=false){
   const table=root.querySelector('.product-table-wrap');
   if(!table)return;
   if(!listChanged&&!state.filters.exposure.length&&!state.selectedMetrics.includes(state.sort.key)){
-    const byId=new Map(state.products.map(product=>[product.id,product]));
+    const byId=productById();
     for(const row of table.querySelectorAll('tbody tr')){
       const product=byId.get(row.querySelector('[data-select]')?.dataset.select);
       if(!product)continue;
@@ -1724,7 +1753,7 @@ function refreshProductMetricsView(listChanged=false){
   // Refresh rows and metric-based sort/filter without resetting any open search fields.
   const template=document.createElement('template');
   const filtered=rows();
-  state.page=Math.max(1,Math.min(state.page,Math.ceil(filtered.length/state.pageSize)));
+  state.page=Math.max(1,Math.min(state.page,Math.max(1,Math.ceil(productDisplayCount(filtered.length)/state.pageSize))));
   const pageProducts=productPage(filtered);
   template.innerHTML=productTable(pageProducts,table.scrollTop);
   root.querySelector('[data-product-pagination]').innerHTML=productPagination(filtered.length);
@@ -1780,6 +1809,9 @@ root.addEventListener('scroll',event=>{
     refreshProductWindow(view,table);
   });
 },true);
+root.addEventListener('pointerdown',()=>{productPointerDown=true;productPaint.setBlocked(true);},true);
+const releaseProductPointer=()=>{if(!productPointerDown)return;productPointerDown=false;setTimeout(()=>productPaint.setBlocked(false),0);};
+window.addEventListener('pointerup',releaseProductPointer,true);window.addEventListener('pointercancel',releaseProductPointer,true);
 mobileProducts.addEventListener('change',()=>{
   const table=root.querySelector('.product-table-wrap');
   if(productTableWindow&&table)refreshProductWindow(productTableWindow,table);
@@ -1787,7 +1819,7 @@ mobileProducts.addEventListener('change',()=>{
 function productTable(products,scrollTop=scrollPositions.get('products')?.tableTop??0) {
   const metricColumns=state.selectedMetrics;
   const allSelected=products.length>0&&products.every(product=>state.selected.has(product.id));
-  const empty=state.loading?'加载中...':state.loadedAt?'暂无数据':'尚未读取店铺商品';
+  const empty=sourcePageView()&&productDataset.window(state.page,state.pageSize).missing.length?'正在优先读取第 '+state.page+' 页…':state.loading?'加载中...':state.loadedAt?'暂无数据':'尚未读取店铺商品';
   productTableWindow=products.length>productWindowSize?{products,start:productWindowStart(products.length,scrollTop)}:null;
   const visible=productTableWindow?renderProductWindow(productTableWindow):products.map((product,index)=>productRow(product,index+2)).join('');
   return `<div class="table-wrap product-table-wrap" tabindex="0" role="region" aria-label="商品列表">
@@ -2238,16 +2270,20 @@ function studioHistoryContents(){
   const images=state.tasks.filter(task=>task.kind==='image');
   const matching=images.filter(task=>(!status||task.status===status)&&
     (!keyword||[task.productId,task.prompt,task.workflow].some(value=>String(value??'').toLowerCase().includes(keyword))));
-  if(!matching.length)return `<p class="empty">${images.length?'没有符合筛选条件的任务':'还没有任务记录，提交任务后会显示在这里'}</p>`;
-  return matching.slice(0,limit).map(taskCard).join('')+(matching.length>limit?btn('加载更多任务','more-ai-history'):'');
+  if(!matching.length)return `<p class="empty">${images.length||studioHistoryPage.imageCount?'没有符合筛选条件的任务':'还没有任务记录，提交任务后会显示在这里'}</p>`;
+  return matching.slice(0,limit).map(taskCard).join('')+(matching.length>limit||studioHistoryPage.hasMore?btn('加载更多任务','more-ai-history'):'');
 }
 function refreshStudioHistoryView(){
   const list=root.querySelector('[data-studio-history-list]');
-  if(list)list.innerHTML=studioHistoryContents();
+  if(list)paintStudioHistory(()=>{if(list.isConnected)list.innerHTML=studioHistoryContents();});
 }
 async function refreshAiHistory(){
+  const serial=++studioHistorySerial,query={...studioHistoryFilter};
   const generation=scopeGeneration,epoch=ctx.epoch,expected=state.context||replacementExpected;
-  const stored=await loadAiHistory(saved.tasks??[]);
+  const page=typeof aiHistory.loadAiHistoryPage==='function'?await aiHistory.loadAiHistoryPage(saved.tasks??[],{kind:'image',...query,offset:0}):null;
+  const stored=page?.tasks??await loadAiHistory(saved.tasks??[]);
+  if(serial!==studioHistorySerial||JSON.stringify(query)!==JSON.stringify(studioHistoryFilter))return;
+  studioHistoryPage=page||{hasMore:false,imageCount:stored.filter(task=>task.kind==='image').length};
   const local=state.tasks.filter(task=>active.has(task.id)||unsavedTasks.has(task.id));
   state.tasks=[...new Map([...stored,...local].map(task=>[task.id,task])).values()].sort((a,b)=>b.createdAt-a.createdAt);
   if(platform.isExtension&&ctx.canReadProducts&&expected&&generation===scopeGeneration){try{const snapshot=await imageReplacementRequest('state',{},expected);if(generation===scopeGeneration&&epoch===ctx.epoch)replacementState=snapshot;}catch{/* Scope checks remain authoritative when opening or submitting a replacement. */}}
@@ -2507,16 +2543,38 @@ function productReadOptions(){
 function productWithMetrics(product){
   return {...product,gmvInfos:{stats:productStats.get(product.id)??{}}};
 }
-async function loadStoreMetrics(read,{force=false,range=[...dateRange]}={}){
+function prioritizeVisibleProductMetrics(){if(visibleMetricsSession?.current())void visibleMetricsSession.prioritize().catch(()=>{});}
+async function progressiveProductMetrics({token,range,revision,context,allowedProductIds}){
+  const scope=readScope(),current=()=>revision===productMetricsSerial&&context===state.context;
+  const collected=new Map(),priorities=new Set(),applies=()=>range.join()===dateRange.join();
+  const append=data=>{if(!current())return;for(const [id,stats] of data.stats||[]){collected.set(id,stats);if(applies())productStats.set(id,stats);}if(applies())pendingMetricsPaint=true;scheduleProductPaint();};
+  const readPage=(page,ids)=>coreReads.run(['metrics',range,page,ids||null],()=>token?platform.readProductMetricsPage(token,{page,...(ids?.length?{productIds:ids}:{})}):platform.readProducts({...productReadOptions(),dateRange:range,metricsOnly:true,metricsPage:page,...(ids?.length?{metricsProductIds:ids}:{})}),{scope,priority:ids?.length?150:0});
+  const session={current,prioritize:async()=>{const ids=productPage().slice(0,100).map(product=>product.id).filter(id=>!allowedProductIds||allowedProductIds.has(id)),key=ids.join(',');if(ids.length&&current()&&!priorities.has(key)){priorities.add(key);append(await readPage(0,ids));}}};
+  visibleMetricsSession=session;
+  try{
+    await session.prioritize();if(!current())return null;
+    const first=await readPage(0);if(!current())return null;append(first);
+    const total=Number.isSafeInteger(first.totalPages)&&first.totalPages>0?first.totalPages:1;
+    state.metricsProgress={loaded:1,total};scheduleProductPaint();
+    const pending=[];let error;
+    for(let page=1;page<total;page++)pending.push(readPage(page).then(data=>{if(!current())return;append(data);state.metricsProgress.loaded++;scheduleProductPaint();},cause=>{error??=cause;coreReads.cancelScope(scope,cause,cause.scopeChanged||cause.readBlocked?undefined:key=>key[0]==='metrics');}));
+    await Promise.all(pending);if(error)throw error;
+    return current()?{stats:[...collected],warnings:[]}:null;
+  }finally{if(visibleMetricsSession===session)visibleMetricsSession=null;}
+}
+async function loadStoreMetrics(read,{force=false,range=[...dateRange],token,allowedProductIds}={}){
   const revision=++productMetricsSerial;
   const context=state.context;
   productMetricsLoading=true;
+  state.metricsLoaded=false;state.metricsProgress=null;
   refreshProductMetricsView();
   try{
     const cached=force?null:await getMetricCache(context,range).catch(()=>null);
     if(revision!==productMetricsSerial)return;
-    const data=cached?{stats:cached,warnings:[]}:await read();
+    const data=cached?{stats:cached,warnings:[]}:typeof platform.readProductMetricsPage==='function'?
+      await progressiveProductMetrics({token,range,revision,context,allowedProductIds}):await read();
     if(revision!==productMetricsSerial)return;
+    if(!data)return false;
     productStats=new Map(data.stats);
     state.products=state.products.map(productWithMetrics);
     state.metricsLoaded=true;
@@ -2529,11 +2587,12 @@ async function loadStoreMetrics(read,{force=false,range=[...dateRange]}={}){
     if(error.scopeChanged){invalidateContext(ctx.epoch);return;}
     state.warnings.push('加载曝光数据失败：'+error.message);
   }finally{
-    if(revision===productMetricsSerial){productMetricsLoading=false;refreshProductMetricsView();}
+    if(revision===productMetricsSerial){productMetricsLoading=false;pendingMetricsPaint=false;productPaint.flush();refreshProductMetricsView();}
   }
 }
 async function reloadProductMetrics(range=[...dateRange]){
-  if(!ctx.canReadProducts||!state.context||productMetricsLoading)return false;
+  if(!ctx.canReadProducts||!state.context)return false;
+  if(productMetricsLoading)coreReads.cancelScope(readScope(),new Error('曝光日期或读取已更新，旧结果已丢弃。'),key=>key[0]==='metrics');
   return loadStoreMetrics(()=>platform.readProducts({...productReadOptions(),dateRange:range,metricsOnly:true}),{force:true,range});
 }
 async function restoreProductTitleMarkers(context){
@@ -2555,90 +2614,101 @@ async function loadProducts({force=false,keepSelection=false}={}){
   const serial=++loadSerial,generation=scopeGeneration;
   const stillCurrent=()=>serial===loadSerial&&generation===scopeGeneration;
   const initialLoad=state.loadedAt===null;
-  let metricsStarted=false;
+  let metricsStarted=false,cached=null,cacheContext=null,cachedView=null,cachedSnapshot=null,cacheHydration=Promise.resolve(),freshDataset=null,dirty=false,loadScope=readScope(),firstError,metricsAllowedProductIds;
+  const cachePages=new Map();let cacheWrites=Promise.resolve();
+  const flushCache=()=>{if(!cached||!cachePages.size)return cacheWrites;const pages=[...cachePages];cachePages.clear();cacheWrites=cacheWrites.then(()=>saveProductPages(cacheContext,cached.generation,pages)).catch(()=>{});return cacheWrites;};
+  const commit=()=>{if(dirty&&stillCurrent()){dirty=false;const preserve=cachedView&&(!freshDataset||!freshDataset.complete&&cachedView.total===freshDataset.total&&cachedView.count>=freshDataset.count);productDataset=preserve?cachedView:freshDataset;state.products=productDataset.all().map(productWithMetrics);state.total=productDataset.total;if(preserve){productCacheRevalidating=true;if(freshDataset)state.revalidationProgress={loaded:freshDataset.count,total:freshDataset.total};}else{state.revalidationProgress=null;productCacheRevalidating=false;productSnapshotAt=Date.now();}}};
   productListLoading=true;
+  productPageLoader=null;
+  productCacheRevalidating=false;
+  state.revalidationProgress=null;
   Object.assign(state,{loading:true,error:'',page:1});
   if(!keepSelection)state.selected.clear();
   refreshProductMetricsView(true);
   try{
     if(initialLoad&&!force&&await hasProductCache().catch(()=>false)){
       if(!stillCurrent())return;
-      const verified=await platform.readProducts({...productReadOptions(),scopeOnly:true,includeMetrics:false}).catch(error=>{
+      const verified=await scheduledProductRead({...productReadOptions(),scopeOnly:true,includeMetrics:false},200).catch(error=>{
         if(error.scopeChanged)throw error;
         return null;
       });
       const context=verified?.context;
-      const snapshot=await getCachedProducts(context).catch(()=>null);
+      const snapshot=await getCachedProducts(context,{pages:[1]}).catch(()=>null);
       if(!stillCurrent())return;
       if(snapshot){
+        cachedSnapshot=snapshot;cachedView=createPagedProductDataset({total:snapshot.total,pageSize:snapshot.pageSize,pages:snapshot.pages});productDataset=cachedView;
+        productSnapshotAt=snapshot.snapshotAt;productCacheRevalidating=true;
         Object.assign(state,{products:snapshot.products.map(productWithMetrics),total:snapshot.total,context,loadedAt:Date.now(),loading:false});
         void restoreProductTitleMarkers(context);
         void restoreNativeEditorPending(context);
-        checkingProductCount=snapshot.complete;
+        checkingProductCount=snapshot.recordedComplete;
         notifyPanel();
         refreshProductMetricsView(true);
-        if(snapshot.complete){
+        const loadingCache=new Map();
+        const readCachePages=pages=>{const wanted=pages.filter(page=>!cachedView.pages.has(page)&&snapshot.knownPages.includes(page));if(!wanted.length)return Promise.resolve();const key=wanted.join(',');if(loadingCache.has(key))return loadingCache.get(key);const read=getCachedProducts(context,{pages:wanted,generation:snapshot.generation}).then(chunk=>{if(!chunk||!stillCurrent())return;for(const [page,products] of chunk.pages)cachedView.set(page,products);dirty=true;scheduleProductPaint(true);});loadingCache.set(key,read);return read;};
+        productPageLoader={commit,prioritize:(page,size)=>void readCachePages(cachedView.window(page,size).missing)};
+        cacheHydration=(async()=>{const missing=snapshot.knownPages.filter(page=>!cachedView.pages.has(page));for(let start=0;start<missing.length&&stillCurrent();start+=8){await readCachePages(missing.slice(start,start+8));await new Promise(resolve=>setTimeout(resolve,0));}if(stillCurrent()){dirty=true;commit();refreshProductMetricsView(true);}})().catch(()=>{});
+        if(snapshot.recordedComplete){
           if(snapshot.total){
             metricsStarted=true;
             void loadStoreMetrics(()=>platform.readProducts({...productReadOptions(),metricsOnly:true}));
           }
-          const {total}=await platform.readProducts({...productReadOptions(),page:1,pageSize:1,countOnly:true,includeMetrics:false});
+          const {total}=await scheduledProductRead({...productReadOptions(),page:1,pageSize:1,countOnly:true,includeMetrics:false},200);
           if(!stillCurrent())return;
           checkingProductCount=false;
-          if(total===snapshot.total){
-            if(!total)state.metricsLoaded=true;
-            return;
-          }
+          // Equal counts do not prove unchanged stock/title/price. Keep the snapshot
+          // usable while fresh source pages are read in the background.
+          if(!total)state.metricsLoaded=true;
           force=true;
           refreshProductMetricsView();
         }
       }
     }
-    const data=await platform.readProducts({...productReadOptions(),page:1,pageSize:productFetchPageSize,
-      storeList:true,storeMetrics:true,includeMetrics:initialLoad&&!metricsStarted});
+    const data=await scheduledProductRead({...productReadOptions(),page:1,pageSize:productFetchPageSize,
+      storeList:true,storeMetrics:true,includeMetrics:initialLoad&&!metricsStarted},200);
     if(!stillCurrent())return;
     if(!Array.isArray(data.products))throw new Error('商品返回格式无效');
-    Object.assign(state,{products:data.products.map(productWithMetrics),total:data.total,context:data.context,warnings:data.warnings||[],loadedAt:Date.now(),loading:false});
+    const currentContext=state.context&&['origin','region','sellerId'].every(key=>state.context[key]===data.context[key])?state.context:data.context;
+    freshDataset=createPagedProductDataset({total:data.total,pageSize:data.pageSize,pages:new Map([[1,data.products]])});
+    Object.assign(state,{context:currentContext,warnings:data.warnings||[],loadedAt:Date.now(),loading:false});dirty=true;commit();
     void restoreProductTitleMarkers(data.context);
     void restoreNativeEditorPending(data.context);
-    if(data.metricsToken)void loadStoreMetrics(()=>platform.readProductMetrics(data.metricsToken));
+    if(data.metricsToken){metricsAllowedProductIds=new Set(data.products.map(product=>product.id));void loadStoreMetrics(()=>platform.readProductMetrics(data.metricsToken),{token:data.metricsToken,allowedProductIds:metricsAllowedProductIds});}
     else if(data.total===0)state.metricsLoaded=true;
     notifyPanel();
     refreshProductMetricsView(true);
-    const cached=await prepareProductCache(data,force).catch(()=>null);
+    await cacheHydration;if(!stillCurrent())return;
+    cacheContext=data.context;cached=await prepareProductCache(data,force,cachedSnapshot&&cachedView?{...cachedSnapshot,pages:cachedView.pages}:undefined).catch(()=>null);
     if(!stillCurrent())return;
+    if(cached?.inheritedPages?.length){productCacheRevalidating=true;productSnapshotAt=cached.snapshotAt;if(!cachedView)cachedView=createPagedProductDataset({total:data.total,pageSize:data.pageSize,pages:cached.pages});}
     const loadedPages=cached?.pages??new Map([[1,data.products]]);
     const pageCount=Math.ceil(data.total/data.pageSize);
-    const showPages=()=>{
-      const items=[...loadedPages].sort(([a],[b])=>a-b).flatMap(([,products])=>products);
-      state.products=[...new Map(items.map(product=>[product.id,productWithMetrics(product)])).values()];
-      refreshProductMetricsView(true);
+    if(loadedPages.size>1){dirty=true;commit();refreshProductMetricsView(true);}
+    // Cached pages remain a usable snapshot, but only responses from this read
+    // belong to the fresh dataset. A matching fingerprint does not verify stock.
+    const missingPages=Array.from({length:Math.max(0,pageCount-1)},(_,index)=>index+2).filter(page=>!freshDataset.pages.has(page));
+    loadScope=readScope();
+    const optionsFor=page=>({...productReadOptions(),page,pageSize:data.pageSize,storeList:true,includeMetrics:false});
+    const jobs=new Map();
+    const readPage=(page,priority=0)=>{
+      const options=optionsFor(page),existing=jobs.get(page);
+      if(existing){coreReads.promote(['products',options],loadScope,priority);return existing;}
+      const job=scheduledProductRead(options,priority,loadScope).then(value=>{
+        if(!stillCurrent())return;
+        if(value.total!==data.total||value.pageSize!==data.pageSize)throw new Error('加载期间商品总量或接口分页发生变化，请重新加载。');
+        freshDataset.set(page,value.products);loadedPages.set(page,value.products);cachePages.set(page,value.products);
+        for(const product of value.products)metricsAllowedProductIds?.add(product.id);
+        prioritizeVisibleProductMetrics();
+        dirty=true;scheduleProductPaint(true);if(cachePages.size>=10)void flushCache();
+      }).catch(error=>{if(!firstError){firstError=Object.assign(new Error(`第 ${page} 页加载失败：${error.message}`),{scopeChanged:error.scopeChanged===true,readBlocked:error.readBlocked===true});coreReads.cancelScope(loadScope,firstError,error.scopeChanged||error.readBlocked?undefined:key=>key[0]==='products');}});
+      jobs.set(page,job);return job;
     };
-    if(loadedPages.size>1)showPages();
-    const missingPages=Array.from({length:Math.max(0,pageCount-1)},(_,index)=>index+2).filter(page=>!loadedPages.has(page));
-    for(let offset=0;offset<missingPages.length&&stillCurrent();offset+=2){
-      const pages=missingPages.slice(offset,offset+2);
-      const batches=await Promise.allSettled(pages.map(batch=>platform.readProducts({...productReadOptions(),page:batch,pageSize:data.pageSize,storeList:true,includeMetrics:false})));
-      if(!stillCurrent())return;
-      const successful=[];
-      let firstError;
-      for(const [index,batch] of batches.entries()){
-        const page=pages[index];
-        if(batch.status==='rejected'){
-          if(batch.reason.scopeChanged)throw batch.reason;
-          firstError??=`第 ${page} 页加载失败：${batch.reason.message}`;continue;
-        }
-        if(batch.value.total!==data.total||batch.value.pageSize!==data.pageSize){
-          if(cached)await discardProductCache(data.context,cached.generation).catch(()=>{});
-          throw new Error('加载期间商品总量或接口分页发生变化，请重新加载。');
-        }
-        loadedPages.set(page,batch.value.products);
-        successful.push([page,batch.value.products]);
-      }
-      showPages();
-      if(cached&&successful.length)await saveProductPages(data.context,cached.generation,successful).catch(()=>{});
-      if(firstError)throw new Error(firstError);
-    }
+    productPageLoader={commit,prioritize:(page,size)=>{for(const source of freshDataset.window(page,size).missing)void readPage(source,100);}};
+    const pending=missingPages.map(page=>readPage(page));
+    productPageLoader.prioritize(state.page,state.pageSize);
+    await Promise.all(pending);if(!stillCurrent())return;
+    await flushCache();commit();productPaint.flush();
+    if(firstError)throw firstError;
     if(stillCurrent()&&state.products.length!==data.total){
       if(cached)await discardProductCache(data.context,cached.generation).catch(()=>{});
       throw new Error('商品列表没有加载完整，请重新加载。');
@@ -2649,10 +2719,12 @@ async function loadProducts({force=false,keepSelection=false}={}){
       else{state.error=checkingProductCount?'商品数量核对失败：'+error.message:error.message;}
     }
   }finally{
-    if(stillCurrent()){state.loading=false;productListLoading=false;checkingProductCount=false;refreshProductMetricsView(true);}
+    await flushCache();
+    if(stillCurrent()){commit();productPaint.flush();state.loading=false;productListLoading=false;checkingProductCount=false;refreshProductMetricsView(true);}
   }
 }
 function invalidateContext(epoch){
+  coreReads.cancelScope(readScope());productPaint.cancel();productDataset=null;productPageLoader=null;visibleMetricsSession=null;productSnapshotAt=0;productCacheRevalidating=false;
   replacementState={records:[],pending:null};
   replacementExpected=null;
   disposeTitleWorkspace();
@@ -2870,6 +2942,7 @@ async function commitProductAction(button){
     state.products=operation.action==='title'?
       state.products.map(p=>succeeded.has(p.id)&&titleUpdated?{...p,title:operation.title}:p):
       state.products.filter(p=>!succeeded.has(p.id));
+    if(operation.action!=='title'){productDataset=null;productPageLoader=null;}
     if(operation.action!=='title')state.total-=succeeded.size;
     else if(succeeded.has(state.titleProduct?.id)&&titleUpdated)state.titleProduct=state.products.find(p=>p.id===state.titleProduct.id);
     for(const id of succeeded)state.selected.delete(id);
@@ -3097,7 +3170,7 @@ root.addEventListener('submit',async event=>{
       return;
     }
     if(event.target.id==='product-filters'){
-      if(state.loading||productMetricsLoading)return;
+      if(state.loading)return;
       const f=new FormData(event.target),range=[f.get('dateStart'),f.get('dateEnd')];
       if(!range[0]||!range[1]||range[0]>range[1])throw new Error('请选择有效的曝光数据时间。');
       const categoryIds=new Set(productCategorySelection.map(item=>String(item.cate_id)));
@@ -3421,7 +3494,7 @@ async function handleClick(event){
         showImagePreview(button.dataset.image);break;
       }
       case 'refresh-ai-history':await refreshAiHistory();break;
-      case 'more-ai-history':studioHistoryFilter.limit+=8;refreshStudioHistoryView();break;
+      case 'more-ai-history':studioHistoryFilter.limit+=8;await refreshAiHistory();break;
       case 'preview-ai-result':{
         const task=state.tasks.find(item=>item.id===button.dataset.task),image=task?.images?.[Number(button.dataset.index)];
         if(!image)return;
@@ -3439,7 +3512,7 @@ async function handleClick(event){
       case 'confirm-delete-ai-history':{
         button.disabled=true;
         try{await deleteAiTask(button.dataset.task);state.tasks=state.tasks.filter(task=>task.id!==button.dataset.task);
-          unsavedTasks.delete(button.dataset.task);modal.close();refreshStudioHistoryView();
+          unsavedTasks.delete(button.dataset.task);modal.close();await refreshAiHistory();
         }finally{button.disabled=false;}
         break;
       }
@@ -3557,7 +3630,7 @@ root.addEventListener('input',event=>{
   if(input.matches('#opportunity-search input[name="keyword"]'))opportunities.keyword=input.value;
   if(input.matches('#ai-settings [name="baseUrl"]'))editProviderAddress(input);
   if(input.hasAttribute('data-studio-history-query')){
-    studioHistoryFilter.query=input.value;studioHistoryFilter.limit=8;refreshStudioHistoryView();
+    studioHistoryFilter.query=input.value;studioHistoryFilter.limit=8;clearTimeout(studioHistoryTimer);studioHistoryTimer=setTimeout(()=>void refreshAiHistory().catch(error=>toast(error.message)),150);
   }
 });
 modal.addEventListener('input',event=>{
@@ -3641,7 +3714,7 @@ root.addEventListener('change',async event=>{
     state.models=[];render();
   }
   if(input.hasAttribute('data-studio-history-status')){
-    studioHistoryFilter.status=input.value;studioHistoryFilter.limit=8;refreshStudioHistoryView();
+    studioHistoryFilter.status=input.value;studioHistoryFilter.limit=8;clearTimeout(studioHistoryTimer);void refreshAiHistory().catch(error=>toast(error.message));
   }
   if(input.form?.id==='image-form'){
     if(input.name!=='image')return;

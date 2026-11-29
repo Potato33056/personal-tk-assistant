@@ -1,6 +1,6 @@
 # Personal TK Assistant
 
-面向自用的 TikTok Shop 商家后台浏览器扩展。当前版本为 **0.2.60**，原有业务按 TK 极光 v3.2.2 源码核对，新增商品工作台按本人 phonecase-workbench 规则迁移，界面沿用本项目的 Taste。作者账号、支付和私有授权暂缓，AI 使用本人配置的服务。
+面向自用的 TikTok Shop 商家后台浏览器扩展。当前版本为 **0.2.61**，原有业务按 TK 极光 v3.2.2 源码核对，新增商品工作台按本人 phonecase-workbench 规则迁移，界面沿用本项目的 Taste。作者账号、支付和私有授权暂缓，AI 使用本人配置的服务。
 
 ## 快速开始
 
@@ -15,6 +15,7 @@
 - [商品管理与秒杀](notes/product-adapter.md) · [商品机会](notes/opportunity-adapter.md) · [AI 服务接入](notes/ai-providers.md)
 - [页面联动](notes/page-integration.md) · [界面覆盖](notes/ui-coverage.md) · [远程更新助手](tools/更新助手使用说明.md)
 - [商品工作台：使用、接入与验收规范](notes/product-workbench.md)
+- [0.2.61 大数据加载、验证恢复与维护规范](notes/0.2.61-performance-and-recovery.md)
 - [0.2.35 已确认促销差异修复与验收](.trellis/tasks/11-24-business-parity-audit/research/0.2.35-promotion-differences.md) · [全项目审计](.trellis/tasks/11-24-business-parity-audit/research/0.2.34-project-audit.md)
 - [0.2.36 活动配置修正与验收](.trellis/tasks/11-24-business-parity-audit/research/0.2.36-activity-config.md)
 - [0.2.37 全项目对齐交付表](.trellis/tasks/11-24-business-parity-audit/research/0.2.37-parity-delivery.md) · [更新与实店验收步骤](notes/0.2.37-real-checklist.md)
@@ -58,7 +59,7 @@ Key 只在本次浏览器会话生效，并绑定所选协议和完整 API 基�
 
 这是 Chrome 官方支持的本地开发加载方式：[加载未打包扩展](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)。扩展安装后访问原有页面须刷新，才能运行 `document_start` 内容脚本。
 
-商品列表接口默认每批 50 条，可在插件配置改为 100 条。面板每页可显示 50、100、500 或 1000 条。再次打开时，核验店铺身份后先显示该店缓存。完整缓存用一条后台请求核对总数，数量变化后自动刷新。列表每次最多挂载 24 行，筛选、排序、勾选和导出使用已读数据。切换页面、店铺或已观察到的地区后，旧面板和旧请求会失效，请从网页内入口重新打开。
+商品列表接口默认每批 50 条，可在插件配置改为 100 条。面板每页可显示 50、100、500 或 1000 条。当前页和可见指标优先，两路继续读取其余数据；未知指标保持空值。再次打开时，核验店铺身份后先显示该店缓存，同时分页重新核对内容；数量相同的完整缓存保留到新数据完整后替换，数量变化或部分缓存按新读取进度切换视图。列表每次最多挂载 24 行，筛选、排序、勾选和导出使用已读数据。切换页面、店铺或已观察到的地区后，旧面板和旧请求会失效，请从网页内入口重新打开。
 
 商品管理默认指标顺序为总曝光、商品卡点击率、浏览次数、销量。“列”中有23个原指标，至少保留4项。曝光筛选有20个独立原条件，率按百分比比较，缺失值按空值处理。CSV沿用原版27个字段，包括视频订单数等与表头不同的导出字段。点击数据导出，有勾选时导出勾选项，否则导出已加载的全店商品。长 ID 以原字符串输出，表格软件打开 CSV 时可能采用其自动数字格式。
 

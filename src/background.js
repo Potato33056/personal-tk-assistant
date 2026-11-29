@@ -629,11 +629,12 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       if(!before.canReadProducts)throw new Error('请在已登录的 TikTok Shop 商家后台打开 TK极光。');
       if(message.options?.contextEpoch!==before.epoch)throw scopeError('页面或店铺已切换，请重新打开网页内的 TK极光入口。');
       const key=metricKey(sender);
-      const {page,pageSize,dateRange,expectedSellerId,expectedRegion,expectedOrigin,includeMetrics,storeList,storeMetrics,metricsOnly,scopeOnly,countOnly}=message.options;
+      const {page,pageSize,dateRange,expectedSellerId,expectedRegion,expectedOrigin,includeMetrics,storeList,storeMetrics,metricsOnly,scopeOnly,countOnly,metricsPage,metricsProductIds}=message.options;
       const deferMetrics=includeMetrics!==false&&metricsOnly!==true;
       if(deferMetrics||metricsOnly===true)pendingMetrics.delete(key);
       const options={page,pageSize,dateRange,expectedSellerId,expectedRegion,expectedOrigin,includeMetrics,storeList:storeList===true,
-        storeMetrics:storeMetrics===true,metricsOnly:metricsOnly===true,scopeOnly:scopeOnly===true,countOnly:countOnly===true,waitForList:false,deferMetrics};
+        storeMetrics:storeMetrics===true,metricsOnly:metricsOnly===true,scopeOnly:scopeOnly===true,countOnly:countOnly===true,waitForList:false,deferMetrics,
+        ...(metricsPage!==undefined?{metricsPage}:{}),...(metricsProductIds!==undefined?{metricsProductIds}:{})};
       const route=TKPagePolicy.resolve(before.url);
       const hasNativeListRoute=!options.scopeOnly&&route.tools.some(tool=>tool.id==='products')&&new URL(before.url).origin!=='https://seller.tiktokshopglobalselling.com';
       let response;
@@ -662,20 +663,20 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       }
       const after=await currentScope(sender);
       if(after.epoch!==before.epoch||after.scopeKey!==before.scopeKey)throw scopeError('页面或店铺已切换，本次旧页面结果已丢弃。');
-      if(response?.ok===false)throw response.scopeChanged?scopeError(response.error):new Error(response.error);
+      if(response?.ok===false)throw response.scopeChanged?scopeError(response.error):Object.assign(new Error(response.error),{readBlocked:response.readBlocked===true});
       if((options.scopeOnly||options.countOnly)&&response?.ok===true&&response.data?.context)return response.data;
       if(options.metricsOnly&&response?.ok===true&&Array.isArray(response.data?.stats))return response.data;
       if(response?.ok!==true||!Array.isArray(response.data?.products)){
         throw new Error('商品读取脚本未能返回数据。请重新加载扩展并刷新商家页面。');
       }
       const {metricsRead,...data}=response.data;
-      if(!metricsRead)return data;
+      if(!metricsRead){const ticket=pendingMetrics.get(key);if(ticket&&ticket.documentId===sender.documentId&&ticket.scope.epoch===before.epoch&&data.context?.sellerId===ticket.metricsRead.sellerId)for(const product of data.products)ticket.allowedProductIds.add(product.id);return data;}
       for(const [oldKey,entry] of pendingMetrics)if(entry.expiresAt<Date.now())pendingMetrics.delete(oldKey);
       const token=crypto.randomUUID();
       pendingMetrics.set(key,{token,tabId:sender.tab.id,documentId:sender.documentId,scope:before,metricsRead,
-        dateRange:data.dateRange,pageContext,expiresAt:Date.now()+60000});
+        dateRange:data.dateRange,pageContext,allowedProductIds:new Set(data.products.map(product=>product.id)),completedMetricPages:new Set(),expiresAt:Date.now()+60000});
       return {...data,metricsToken:token};
-    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true}));return true;
+    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true,readBlocked:error.readBlocked===true}));return true;
   }
   if(message?.type==='READ_PRODUCT_MEDIA'){
     (async()=>{
@@ -713,13 +714,17 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true}));
     return true;
   }
-  if(message?.type==='READ_PRODUCT_METRICS'){
+  if(message?.type==='READ_PRODUCT_METRICS'||message?.type==='READ_PRODUCT_METRICS_PAGE'){
     (async()=>{
       const key=metricKey(sender),ticket=pendingMetrics.get(key);
       if(!ticket||ticket.token!==message.token||ticket.documentId!==sender.documentId||ticket.expiresAt<Date.now()){
         throw new Error('曝光读取已过期，请重新加载本页商品。');
       }
-      pendingMetrics.delete(key);
+      const progressive=message.type==='READ_PRODUCT_METRICS_PAGE';
+      if(progressive){
+        if(!Number.isSafeInteger(message.page)||message.page<0)throw new Error('曝光数据分页无效。');
+        if(message.productIds!==undefined&&(!Array.isArray(message.productIds)||!message.productIds.length||message.productIds.some(id=>typeof id!=='string'||!ticket.allowedProductIds.has(id))))throw new Error('曝光优先读取仅适用于本次实际加载的商品。');
+      }else pendingMetrics.delete(key);
       const assertScope=async()=>{
         const current=await currentScope(sender);
         if(current.epoch!==ticket.scope.epoch||current.url!==ticket.scope.url){
@@ -727,7 +732,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         }
       };
       await assertScope();
-      const options={metricsRead:ticket.metricsRead,dateRange:ticket.dateRange};
+      const options={metricsRead:ticket.metricsRead,dateRange:ticket.dateRange,...(progressive?{metricsPage:message.page,...(message.productIds?{metricsProductIds:message.productIds}:{})}:{})};
       let result;
       if(ticket.metricsRead.merchant){
         result=await readProducts(options,ticket.scope.url,ticket.pageContext);
@@ -736,9 +741,10 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         result=execution?.result;
       }
       await assertScope();
-      if(!result?.ok)throw Object.assign(new Error(result?.error||'曝光接口未返回结果。'),{scopeChanged:result?.scopeChanged===true});
+      if(!result?.ok)throw Object.assign(new Error(result?.error||'曝光接口未返回结果。'),{scopeChanged:result?.scopeChanged===true,readBlocked:result?.readBlocked===true});
+      if(progressive){ticket.expiresAt=Date.now()+60000;if(!message.productIds){ticket.completedMetricPages.add(message.page);if(ticket.completedMetricPages.size>=result.data.totalPages&&Array.from({length:result.data.totalPages},(_,page)=>page).every(page=>ticket.completedMetricPages.has(page))&&pendingMetrics.get(key)===ticket)pendingMetrics.delete(key);}}
       return result.data;
-    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true}));
+    })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true,readBlocked:error.readBlocked===true}));
     return true;
   }
 });

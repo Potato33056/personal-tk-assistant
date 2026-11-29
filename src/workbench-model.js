@@ -23,3 +23,18 @@ export function validateAnalysis(a,s,c,settings,review){if(!a||!c.entries.some(x
 export function validateDraft(d,models,sku,settings,rules){if(!d||typeof d.title!=='string'||!d.title.trim()||typeof d.description!=='string'||!d.description.trim()||!Array.isArray(d.models)||!d.models.length||new Set(d.models).size!==d.models.length)throw fail('文案结果不完整。');if(d.title.length>Math.min(300,rules.title_max_characters||300))throw fail('标题超过 300 字符。');if(d.description.length>6000)throw fail('描述超过原工作台支持范围。');for(const text of [d.title,d.description,sku.join('\n')])if((rules.forbidden_terms||[]).some(term=>compact(text).includes(compact(term))))throw fail('文案或 SKU 含禁用词，请复核。');const supported=models.filter(m=>hasModel(expandModels(sku.join('\n')),m));if(!d.models.every(m=>supported.includes(m)&&hasModel(d.title,m)))throw fail('文案机型未同时得到来源与当前 SKU 支持。');for(const token of (d.title+'\n'+d.description).matchAll(/(?:iphone|galaxy|pixel)\s*[a-z]*\d+(?:\s*(?:pro\s*max|pro|plus|ultra|mini|fe|air|a|e))?/gi))if(!supported.some(x=>words(x)===words(token[0])))throw fail('文案出现未核实的机型。');if(!d.models.some(m=>settings.latestModels.includes(m)&&supported.includes(m)))throw fail('没有覆盖已配置的最新且实际支持的机型。');return d;}
 export function productFingerprint(products,shop,accountId){return fingerprint({products:products.map(x=>({id:x.id,sid:x.sid,version:x.version,verified:x.verified,draft:x.draft,template:x.template,sourceImages:x.sourceImages,accountId:x.accountId})),shop,site:'MX',accountId});}
 export function initialWorkbenchState(){return {version:WORKBENCH_VERSION,revision:0,settings:clone(WORKBENCH_DEFAULTS),products:[],runs:[],approvals:[],capability:null,events:[],runtime:{}};}
+export function classifyWorkbenchIssue(error,row={},stage='',runId=''){
+  const message=cleanText(error?.message||'操作未完成，请核对当前商品。',1200),code=String(error?.code||'WORKBENCH_ERROR');
+  let kind='failure';
+  if(error?.verification||error?.waiting)kind='verification';
+  else if(row.pending||error?.outcomeUnknown||['submitted','publish_unknown'].includes(row.status))kind='unknown';
+  else if(code==='WORKBENCH_SOURCE_REVIEW')kind='skip';
+  else if(code==='WORKBENCH_PERMISSION'||error?.origins?.length)kind='permission';
+  else if(/REVIEW|SOURCE_CHANGED|AI_RESPONSE|SCOPE|BUDGET|CAPABILITY|AI_CONFIG/.test(code))kind='review';
+  return {kind,code,stage,message,runId,retryable:['failure','permission','review'].includes(kind)&&!row.pending};
+}
+export function verificationDifferences(actual,expected){
+  return ['title','description','images','sku'].filter(field=>fingerprint(actual?.[field])!==fingerprint(expected?.[field]));
+}
+export function workbenchAnalysisProvenance(source,signature,settings,resources){return fingerprint({version:2,source:{text:source.text,urls:source.urls,sku:source.sku,imageHashes:source.imageHashes||[]},signature,latestModels:settings.latestModels,catalog:resources.catalog.entries.map(entry=>[entry.name,entry.sha256]),rules:resources.rules});}
+export function workbenchCopyProvenance(analysis,source,sku,signature,settings,resources){return fingerprint({version:2,analysis:analysisFingerprint(analysis,source,resources.catalog),sku,signature,latestModels:settings.latestModels,rules:resources.rules});}

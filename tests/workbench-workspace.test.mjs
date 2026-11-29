@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workbenchProductState,workbenchProductPage,workbenchPublishableIds} from '../src/workbench-workspace.js';
+import {workbenchProductState,workbenchProductPage,workbenchPublishableIds,workbenchRunProgress} from '../src/workbench-workspace.js';
 
 test('workbench UI distinguishes verified saves, live writes and uncertain publications',()=>{
   assert.equal(workbenchProductState({status:'candidate'}).label,'待采集');
@@ -34,4 +34,15 @@ test('publication selection excludes missing proofs, removed products and uncert
     {id:'unknown',status:'publish_unknown',verified:{}},{id:'draft',status:'collected'}];
   assert.deepEqual(workbenchPublishableIds(rows,rows.map(row=>row.id)),['ready']);
   assert.deepEqual(workbenchPublishableIds(rows,['no-such-record']),[]);
+});
+test('workbench progress keeps processed, successful, review and skipped outcomes distinct',()=>{
+  const progress=workbenchRunProgress({quantity:20,done:Array.from({length:12},(_,i)=>String(i)),succeeded:7,issues:3,progress:{processed:12,succeeded:7,review:3,skipped:2,discovery:{scanned:40,eligible:20,duplicate:8,skipped:12}}});
+  assert.deepEqual(progress,{processed:12,succeeded:7,review:3,skipped:2,discovery:{scanned:40,eligible:20,duplicate:8,skipped:12}});
+  assert.equal(workbenchRunProgress({done:['failed'],succeeded:0,issues:1}).succeeded,0);
+});
+test('workbench issue filtering preserves unknowns and never changes publication eligibility',()=>{
+  const rows=Array.from({length:10000},(_,i)=>({id:String(i),sid:String(i+1),status:'needs_review',updatedAt:i,issue:{kind:i%2?'unknown':'review',retryable:i%2===0}}));
+  const result=workbenchProductPage(rows,{issueKind:'unknown',page:2,pageSize:20});
+  assert.equal(result.matches.length,5000);assert.equal(result.rows.length,20);assert.ok(result.rows.every(row=>row.issue.kind==='unknown'));
+  assert.deepEqual(workbenchPublishableIds(result.rows,result.rows.map(row=>row.id)),[]);
 });

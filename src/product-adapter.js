@@ -55,6 +55,7 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     return {ok:true,data:await read()};
   } catch(error) {
     return {ok:false,error:error?.productReadMessage || '处理商品数据时出错，请重试。',
+      ...(/人工验证|HTTP 401|HTTP 403|拒绝读取/.test(error?.productReadMessage||'')?{readBlocked:true}:{}),
       ...(error?.missingListContext?{missingListContext:true}:{}),...(error?.scopeChanged?{scopeChanged:true}:{})};
   }
 
@@ -204,6 +205,7 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
         }
         return {stats:items.map(item=>[id(item.meta.product_id),item.stats]),totalPages:totalPages||1};
       };
+      if(options.metricsPage!==undefined){const page=Number(options.metricsPage);if(!Number.isSafeInteger(page)||page<0)throw failure('曝光数据分页无效。');const data=await fetchPage(page);return {...data,page,complete:page+1>=data.totalPages,warnings:[]};}
       const {stats,totalPages}=await fetchPage(0);
       for(let page=1;page<totalPages;page+=2){
         const pages=page+1<totalPages?[page,page+1]:[page];
@@ -242,7 +244,9 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     }
     const range=metricRange();
     if(metricsRead||options.metricsOnly){
-      const result=await loadMetrics(metricsRead?.productIds??[],range);
+      const supplied=options.metricsProductIds;
+      if(supplied!==undefined&&(!Array.isArray(supplied)||supplied.some(value=>typeof value!=='string'||!/^\d+$/.test(value))))throw failure('曝光商品 ID 无效。');
+      const result=await loadMetrics(supplied??metricsRead?.productIds??[],range);
       await confirmScope();
       return result;
     }

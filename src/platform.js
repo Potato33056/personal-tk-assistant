@@ -65,11 +65,16 @@ export async function readCurrencyRegion(contextEpoch){
 export async function readProducts(options){
   if(!extension)throw new Error('店铺读取需加载扩展，并在商家后台点击网页内的 TK极光入口。当前为本地试运行。');
   const response=await chrome.runtime.sendMessage({type:'READ_PRODUCTS',options});
-  if(!response?.ok)throw Object.assign(new Error(response?.error||'读取失败'),{scopeChanged:response?.scopeChanged===true});return response.data;
+  if(!response?.ok)throw Object.assign(new Error(response?.error||'读取失败'),{scopeChanged:response?.scopeChanged===true,readBlocked:response?.readBlocked===true});return response.data;
 }
 export async function readProductMetrics(token){
   const response=await chrome.runtime.sendMessage({type:'READ_PRODUCT_METRICS',token});
   if(!response?.ok)throw Object.assign(new Error(response?.error||'曝光数据读取失败。'),{scopeChanged:response?.scopeChanged===true});
+  return response.data;
+}
+export async function readProductMetricsPage(token,options={}){
+  const response=await chrome.runtime.sendMessage({type:'READ_PRODUCT_METRICS_PAGE',token,...options});
+  if(!response?.ok)throw Object.assign(new Error(response?.error||'曝光数据读取失败。'),{scopeChanged:response?.scopeChanged===true,readBlocked:response?.readBlocked===true});
   return response.data;
 }
 export async function readFlashSaleProducts(page,expected,contextEpoch,categoryId,options={}){

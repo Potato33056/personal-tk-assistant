@@ -57,7 +57,8 @@ export async function readWorkbenchListing({turn = false, previous = '', expecte
       card.querySelector('img[alt]')?.alt || link.title || '';
     return [{url:link.href,title:title.trim(),text:card.innerText.slice(0,1200)}];
   });
-  if (blocked()) return {error:'希音需要登录或安全验证，请在网页处理后重试。',requestNotSent:true};
+  const blockedResult=()=>!allowed()?{error:'希音选品页面已变化。',scopeChanged:true,requestNotSent:true}:{error:'希音需要登录或安全验证，请在网页处理后重试。',verification:true,requestNotSent:true};
+  if (blocked()) return blockedResult();
   const nextButtons = () => [...document.querySelectorAll('.sui-pagination__next')].filter(el =>
     visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true' &&
     !/(^|[\s_-])(?:is-)?disabled(?:$|\s)/.test(el.className));
@@ -69,7 +70,7 @@ export async function readWorkbenchListing({turn = false, previous = '', expecte
   }
   const end = Date.now()+11000;
   do {
-    if (blocked()) return {error:'希音页面变化或要求验证，请先处理后重试。',requestNotSent:true};
+    if (blocked()) return blockedResult();
     const cards = read();
     if (cards.length && (!turn || cards[0].url !== previous)) return {cards,next:nextButtons().length===1};
     await new Promise(resolve=>setTimeout(resolve,180));

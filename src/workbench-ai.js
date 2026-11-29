@@ -44,7 +44,7 @@ export function createWorkbenchAi({chromeApi=globalThis.chrome,fetcher=globalThi
   let response;try{response=await fetcher(config.baseUrl+'/'+prepared.path,{method:'POST',headers:prepared.headers,body:JSON.stringify(prepared.body),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(90000)})}catch(error){throw Object.assign(new Error('AI 请求结果待核对，请先查看服务商记录。'),{code:'WORKBENCH_AI_UNKNOWN',outcomeUnknown:true})}
   let data;try{data=await response.json()}catch{throw Object.assign(new Error('AI 响应无法读取，请先核对服务商记录。'),{code:'WORKBENCH_AI_UNKNOWN',outcomeUnknown:true})}
   const receipt=requestReceipt(data,config);
-  if(!response.ok||data.error)throw Object.assign(new Error('AI 服务拒绝了本次请求（HTTP '+response.status+'）：'+redactKey(data.error?.message||'请检查配置',config.apiKey)),{code:'WORKBENCH_AI_REJECTED',requestNotSent:false,outcomeUnknown:false,responseKnown:true,receipt});
+  if(!response.ok||data.error)throw Object.assign(new Error('AI 服务拒绝了本次请求（HTTP '+response.status+'）：'+redactKey(data.error?.message||'请检查配置',config.apiKey)),{code:response.status===429?'WORKBENCH_THROTTLED':response.status>=500?'WORKBENCH_SERVICE':'WORKBENCH_AI_REJECTED',requestNotSent:false,outcomeUnknown:false,responseKnown:true,receipt});
   let value;try{value=parseWorkbenchResponse(data,config.type,spec)}catch(error){throw Object.assign(error,{requestNotSent:false,outcomeUnknown:false,responseKnown:true,receipt})}
   return {value,receipt};
  }

@@ -15,6 +15,15 @@ const listText=`{"code":0,"data":{"total_product_count":101,"products":[{"produc
 const metricsText=`{"code":0,"data":{"items":[{"meta":{"product_id":${productId}},"stats":{"impression_cnt":42,"product_card_ctr":0.125,"pv":20,"unit_sold_cnt":0}}]}}`;
 const plain=value=>JSON.parse(JSON.stringify(value));
 
+test('progressive metrics read one original page and keep the explicit visible IDs precise',async()=>{
+  const {read,calls}=setup({metricsText:JSON.stringify({code:0,data:{items:[{meta:{product_id:productId},stats:{impression_cnt:0}}],list_control:{next_pagination:{total_page:4}}}})});
+  const result=await read({metricsOnly:true,metricsPage:2,metricsProductIds:[productId]});
+  assert.equal(calls.length,1);const request=JSON.parse(calls[0].init.body).request;
+  assert.deepEqual(request.filter,{product_ids:[productId]});assert.deepEqual(request.list_control.pagination,{size:100,page:2});
+  assert.equal(result.totalPages,4);assert.equal(result.page,2);assert.equal(result.complete,false);assert.deepEqual(plain(result.stats),[[productId,{impression_cnt:0}]]);
+  await assert.rejects(()=>read({metricsOnly:true,metricsPage:0,metricsProductIds:[123]}),/ID 无效/);
+});
+
 function setup(options={}){
   const calls=[];
   const entries=options.entries??[{name:requestUrl(),startTime:1}];

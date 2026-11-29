@@ -59,19 +59,48 @@ try{
   const own=await rpc('state');assert.equal(own.data.products.length,1);assert.equal(own.data.products[0].status,'needs_review');assert.equal(Boolean(own.data.products[0].verified),false);
   fixtureAccount='fixture-switched-account';const switched=await rpc('state');assert.equal(switched.data.connection.erp.accountId,fixtureAccount);assert.equal(switched.data.products.length,0,'rows from previous real account are hidden');
   fixtureAccount='fixture-actual-account';report.tests.installedExecutorAccountShopIsolation=true;
-  await erp.close();
   const sourceUrl='https://www.shein.com.mx/p-p-900000007.html';
   await context.route(sourceUrl,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>OFFLINE SOURCE FIXTURE</title><h1>Funda de TPU transparente para teléfono iPhone</h1><script type="application/ld+json">'+JSON.stringify({'@type':'Product',name:'Funda de TPU transparente para teléfono iPhone',category:'Accesorios / Fundas para celular',image:'https://img.ltwebstatic.com/fixture-only-phonecase.jpg',material:'TPU transparente'})+'</script>'}));
   const sourceTab=await context.newPage();await sourceTab.goto(sourceUrl);await app.bringToFront();
   const sourceTabId=await app.evaluate(async url=>(await chrome.tabs.query({})).find(tab=>tab.url===url).id,sourceUrl);
   const foreground=await worker.evaluate(async()=> (await chrome.tabs.query({active:true})).map(tab=>tab.id));
-  const source=await app.evaluate(async ({url,tabId})=>{const {createWorkbenchExecutor}=await import('./workbench-executor.js');window.offlineExecutor=createWorkbenchExecutor({chromeApi:chrome,context:{tabs:{shein:tabId}}});return window.offlineExecutor.sourceDetails({sid:'900000007',url});},{url:sourceUrl,tabId:sourceTabId});
+  const source=await app.evaluate(async ({url,tabId})=>{const {createWorkbenchExecutor}=await import('./workbench-executor.js');window.offlineExecutor=createWorkbenchExecutor({chromeApi:chrome,context:{accountId:'fixture-actual-account',tabs:{shein:tabId}}});window.offlineSource=await window.offlineExecutor.sourceDetails({sid:'900000007',url});return window.offlineSource;},{url:sourceUrl,tabId:sourceTabId});
   assert.equal(source.error,undefined,JSON.stringify(source));
   assert.equal(source.accepted,true,source.reason);assert.equal(source.sourceId,'900000007');
   assert.deepEqual(await worker.evaluate(async()=> (await chrome.tabs.query({active:true})).map(tab=>tab.id)),foreground,'source reader keeps current foreground');
+  await context.route('https://www.shein.com.mx/captcha-fixture',route=>route.fulfill({contentType:'text/html',body:'<title>OFFLINE CAPTCHA PLACEHOLDER</title>'}));
+  await sourceTab.evaluate(()=>{const iframe=document.createElement('iframe');iframe.src='/captcha-fixture';iframe.style.cssText='width:200px;height:100px';document.body.append(iframe);});
+  const challenge=await app.evaluate(async url=>{try{await window.offlineExecutor.sourceDetails({sid:'900000007',url});return {blocked:false};}catch(error){window.offlineWaiting=error.waiting;return {blocked:true,verification:error.verification,waiting:error.waiting};}},sourceUrl);
+  assert.equal(challenge.verification,true);assert.equal(challenge.waiting.tabId,sourceTabId);assert.equal(challenge.waiting.accountId,'fixture-actual-account');assert.equal(challenge.waiting.sourceId,'900000007');
+  const notYet=await app.evaluate(async()=>{try{await window.offlineExecutor.resumeVerification(window.offlineWaiting,window.offlineSource);return false;}catch(error){return error.verification===true;}});assert.equal(notYet,true);
+  await app.evaluate(()=>window.offlineExecutor.openVerification(window.offlineWaiting));assert.deepEqual(await worker.evaluate(async()=> (await chrome.tabs.query({active:true})).map(tab=>tab.id)),[sourceTabId],'only explicit validation command activates source');await app.bringToFront();
+  const wrongSource='https://www.shein.com.mx/p-p-900000008.html';await context.route(wrongSource,route=>route.fulfill({contentType:'text/html',body:'<h1>OFFLINE WRONG SOURCE</h1>'}));await sourceTab.goto(wrongSource);
+  const wrong=await app.evaluate(async()=>{try{await window.offlineExecutor.resumeVerification(window.offlineWaiting,window.offlineSource);return false;}catch(error){return error.scopeChanged===true;}});assert.equal(wrong,true);
+  await sourceTab.goto(sourceUrl);fixtureAccount='fixture-switched-account';
+  const wrongAccount=await app.evaluate(async()=>{try{await window.offlineExecutor.resumeVerification(window.offlineWaiting,window.offlineSource);return false;}catch(error){return error.scopeChanged===true;}});assert.equal(wrongAccount,true);fixtureAccount='fixture-actual-account';
+  const resumed=await app.evaluate(()=>window.offlineExecutor.resumeVerification(window.offlineWaiting,{sourceProof:window.offlineSource}));assert.equal(resumed.verified,true);
+  assert.equal((await app.evaluate(url=>window.offlineExecutor.sourceDetails({sid:'900000007',url}),sourceUrl)).accepted,true);report.tests.installedManualVerificationRecovery=true;
   await sourceTab.reload();
   const drift=await app.evaluate(async url=>{try{await window.offlineExecutor.sourceDetails({sid:'900000007',url});return {blocked:false};}catch(error){return {blocked:true,scopeChanged:error.scopeChanged,requestNotSent:error.requestNotSent};}},sourceUrl);
   assert.deepEqual(drift,{blocked:true,scopeChanged:true,requestNotSent:true});await sourceTab.close();report.tests.installedSourceDocumentBinding=true;
+
+  report.largeData=[];
+  for(const count of [1000,5000,10000]){
+    await app.evaluate(async count=>{const {createWorkbenchStore}=await import('./workbench-store.js');const store=createWorkbenchStore();await store.change(state=>{state.products=state.products.filter(row=>!row.id.startsWith('perf-'));for(let i=0;i<count;i++)state.products.push({id:'perf-'+i,sid:String(800000000+i),url:'https://www.shein.com.mx/p-p-'+(800000000+i)+'.html',title:'Offline performance product '+i,status:'collected',accountId:'fixture-actual-account',version:1,updatedAt:i,source:{text:'HEAVY_SOURCE_FIXTURE '+'.'.repeat(4096),urls:[]},draft:{title:'Fixture draft',description:'.'.repeat(2048)}});state.runs=state.runs.filter(run=>run.id!=='perf-run');state.runs.push({id:'perf-run',accountId:'fixture-actual-account',workflow:'collect',status:'finished',quantity:count,productIds:[],done:[],calls:[],events:Array.from({length:1000},(_,i)=>({id:'perf-event-'+i,at:i,productId:'perf-0',stage:'fixture',message:'Heavy event '+i})),createdAt:1,updatedAt:1});});await store.close();},count);
+    const query={view:'workbench',filter:'all',keyword:'Offline performance',sort:'newest',page:1,pageSize:20,recycle:false};
+    const began=performance.now(),response=await rpc('state',{query});const elapsedMs=performance.now()-began;
+    assert.equal(response.ok,true,response.error);assert.equal(response.data.products.length,20);assert.equal(response.data.pageInfo.total,count);assert.equal(response.data.counts.all,count+1);
+    const bytes=Buffer.byteLength(JSON.stringify(response),'utf8');assert.ok(bytes<100000);assert.equal(JSON.stringify(response).includes('HEAVY_SOURCE_FIXTURE'),false);
+    const unchanged=await rpc('state',{query,knownRevision:response.data.revision,knownQueryKey:response.data.queryKey});assert.equal(unchanged.data.unchanged,true);assert.equal(unchanged.data.products,undefined);
+    const detail=await rpc('detail',{id:'perf-0'});assert.equal(detail.ok,true,detail.error);assert.ok(detail.data.source.text.includes('HEAVY_SOURCE_FIXTURE'));
+    const records=await rpc('records',{runId:'perf-run',page:1,pageSize:20});assert.equal(records.ok,true,records.error);assert.equal(records.data.events.length,20);
+    const defaultBegan=performance.now(),defaultResponse=await rpc('state',{query:{...query,keyword:''}}),defaultElapsedMs=performance.now()-defaultBegan;
+    assert.equal(defaultResponse.ok,true,defaultResponse.error);assert.equal(defaultResponse.data.products.length,20);assert.equal(defaultResponse.data.pageInfo.total,count+1);
+    const defaultStateBytes=Buffer.byteLength(JSON.stringify(defaultResponse),'utf8');assert.ok(defaultStateBytes<100000);assert.equal(JSON.stringify(defaultResponse).includes('HEAVY_SOURCE_FIXTURE'),false);
+    report.largeData.push({count,elapsedMs,stateBytes:bytes,rows:response.data.products.length,eventRows:records.data.events.length,defaultElapsedMs,defaultStateBytes,defaultRows:defaultResponse.data.products.length});
+  }
+  fixtureAccount='fixture-switched-account';const isolated=await rpc('state',{query:{view:'workbench',pageSize:20}});assert.equal(isolated.data.products.length,0);fixtureAccount='fixture-actual-account';
+  report.tests.installedBoundedWorkbenchState=true;await erp.close();
 
   // Rich UI fixtures are confined to this test, never shipped with production state.
   const catalog=JSON.parse(await fs.readFile(path.join(dist,'workbench-assets/catalog.json'),'utf8'));
@@ -83,23 +112,23 @@ try{
     {id:'fixture-unknown',sid:'90000004',title:'Funda con borde protector para teléfono',status:'publish_unknown',error:'模拟：提交后尚未取得明确结果，请查询上架状态。'},
     {id:'fixture-published',sid:'90000005',title:'Funda protectora de acabado mate para teléfono',template:'彩银壳',status:'published'}
   ].map((row,i)=>({...row,image,sourceImages:[image],sourceTitle:row.title,updatedAt:now-i*60000,temporaryShop:'模拟改品店铺',accountId:'fixture-account',version:1}));
-  const fixture={settings:{...initial.data.settings,temporaryShop:'模拟改品店铺'},products,runs:[{id:'fixture-run',workflow:'collect_edit',status:'paused',quantity:8,completed:3,stage:'等待核对来源商品',createdAt:now-600000,updatedAt:now,events:[{at:now-10000,productId:'fixture-ready',stage:'verify',message:'模拟：保存后重开核验通过。'}]}],connection:{erp:{connected:true,accountId:'fixture-account',shops:[{id:'fixture-shop',name:'模拟改品店铺',site:'MX'}]},source:{connected:true}},catalog,capability:null};
+  const fixture={settings:{...initial.data.settings,temporaryShop:'模拟改品店铺'},products,runs:[{id:'fixture-run',workflow:'collect_edit',status:'paused',quantity:8,completed:3,succeeded:1,issues:1,progress:{processed:3,succeeded:1,review:1,skipped:1,discovery:{scanned:30,eligible:8,duplicate:4,skipped:18}},stageKey:'collect_wait',stage:'等待采集插件返回',sourceId:'90000006',stageStartedAt:now-23000,createdAt:now-600000,updatedAt:now,events:[{at:now-10000,productId:'fixture-ready',stage:'verify',message:'模拟：保存后重开核验通过。'}]}],connection:{erp:{connected:true,accountId:'fixture-account',shops:[{id:'fixture-shop',name:'模拟改品店铺',site:'MX'}]},source:{connected:true}},catalog,capability:null};
   const preview=await context.newPage();preview.on('pageerror',error=>report.errors.push(error.message));
   await preview.addInitScript(({fixture})=>{const send=chrome.runtime.sendMessage.bind(chrome.runtime);window.fixtureRequests=[];chrome.runtime.sendMessage=async function(message,...rest){if(message?.type!=='WORKBENCH')return send(message,...rest);window.fixtureRequests.push(message);if(message.action==='state')return {ok:true,data:fixture};if(message.action==='previewPublish')return {ok:true,data:{token:'fixture-token',shop:'模拟改品店铺',site:'MX',products:fixture.products.filter(x=>message.payload.ids.includes(x.id)),expiresAt:Date.now()+600000}};return {ok:true,data:{}};};},{fixture});
   await preview.goto(base+'app.html?view=workbench');await preview.locator('[data-wb-row="fixture-ready"]').waitFor();
   async function shot(name){const file=path.join(reports,name);await preview.screenshot({path:file,fullPage:true,animations:'disabled'});report.screenshots.push(file);}
   async function noOverflow(){const dimensions=await preview.evaluate(()=>({width:innerWidth,document:document.documentElement.scrollWidth,main:document.querySelector('main')?.getBoundingClientRect().right}));assert.ok(dimensions.document<=dimensions.width+1,JSON.stringify(dimensions));}
-  await noOverflow();await shot('0.2.60-workbench-full-1600x1300.png');
+  await noOverflow();await shot('0.2.61-workbench-full-1600x1300.png');
   await preview.locator('[data-wb-row="fixture-ready"] [data-wb-action="detail"]').click();await preview.locator('dialog[open] h2').filter({hasText:'改品详情'}).waitFor();
-  await shot('0.2.60-workbench-detail-1600x1300.png');await preview.keyboard.press('Escape');
+  await shot('0.2.61-workbench-detail-1600x1300.png');await preview.keyboard.press('Escape');
   await preview.locator('[data-nav="workbench-publish"]').click();await preview.locator('[data-wb-select="fixture-ready"]').check();await preview.locator('[data-wb-action="preview-publish"]').click();
   await preview.locator('dialog[open] [data-wb-publish-shop]').selectOption('模拟改品店铺');await preview.locator('dialog[open] [data-wb-action="load-publish"]').click();
   await preview.locator('dialog[open] [data-wb-confirm-text]').waitFor();await preview.locator('[data-wb-confirm-text]').fill('发布到 模拟改品店铺');assert.equal(await preview.locator('[data-wb-action="confirm-publish"]').isEnabled(),true);
-  await shot('0.2.60-workbench-publish-1600x1300.png');await preview.keyboard.press('Escape');
+  await shot('0.2.61-workbench-publish-1600x1300.png');await preview.keyboard.press('Escape');
   await preview.locator('[data-nav="workbench-tasks"]').click();await preview.locator('[data-wb="tasks"]').waitFor();assert.ok((await preview.locator('[data-wb="tasks"]').innerText()).includes('已暂停'));
-  await shot('0.2.60-workbench-tasks-1600x1300.png');
+  await shot('0.2.61-workbench-tasks-1600x1300.png');
   await preview.locator('[data-nav="workbench"]').click();
-  for(const [width,height] of [[1100,900],[680,900],[390,844]]){await preview.setViewportSize({width,height});await noOverflow();await shot('0.2.60-workbench-'+width+'x'+height+'.png');}
+  for(const [width,height] of [[1100,900],[680,900],[390,844]]){await preview.setViewportSize({width,height});await noOverflow();await shot('0.2.61-workbench-'+width+'x'+height+'.png');}
   assert.equal((await preview.evaluate(()=>window.fixtureRequests)).filter(x=>['start','confirmPublish','probe'].includes(x.action)).length,0,'screenshots never execute paid/write actions');
   report.tests.fixtureLayoutsAndDialogs=true;
   report.network=await worker.evaluate(()=>self.workbenchNetwork);assert.deepEqual(report.network,[],'no outbound service requests during offline checks');

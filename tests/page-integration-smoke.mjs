@@ -681,7 +681,12 @@ try {
             if(self.failProductMetricRange)return new Response(null,{status:503});
             if(!self.multiPageProducts)return new Response(fixtureMetrics);
             const request=JSON.parse(options.body).request;
-            if('product_ids' in request.filter)throw Error('Shop metrics were limited to the first product page');
+            if('product_ids' in request.filter){
+              if(request.list_control.pagination.page!==0||request.filter.product_ids.some(id=>typeof id!=='string'))throw Error('Visible metric priority changed the source protocol');
+              // The filtered endpoint returns the same real subset as the full
+              // endpoint; absent source rows must not gain synthetic zero stats.
+              return Response.json({code:0,data:{items:request.filter.product_ids.filter(id=>id==='9007199254740993999').map(id=>({meta:{product_id:id},stats:{impression_cnt:8}}))}});
+            }
             if(request.list_control.pagination.page===1)return Response.json({code:0,data:{items:[{meta:{product_id:'9007199254740993999'},stats:{impression_cnt:8}}]}});
             return Response.json({code:0,data:{items:[],list_control:{next_pagination:{total_page:2}}}});
           }
@@ -712,7 +717,9 @@ try {
         throw Error(`Cross-border fixture failed. Requests: ${JSON.stringify(requests)}. Panel: ${visible}`,{cause:error});
       }
       const merchantCalls=await worker.evaluate(()=>self.fixtureRequests);
-      assert.deepEqual(merchantCalls.filter(call=>call.path!=='/api/v3/seller/common/get').map(call=>call.path),['/api/v1/product/local/products/list','/api/v2/insights/seller/ttp/product/list']);
+      assert.deepEqual(merchantCalls.filter(call=>call.path!=='/api/v3/seller/common/get').map(call=>call.path),['/api/v1/product/local/products/list','/api/v2/insights/seller/ttp/product/list','/api/v2/insights/seller/ttp/product/list']);
+      assert.ok(merchantCalls.some(call=>call.path.endsWith('/ttp/product/list')&&JSON.parse(call.body).request.filter.product_ids));
+      assert.ok(merchantCalls.some(call=>call.path.endsWith('/ttp/product/list')&&!JSON.parse(call.body).request.filter.product_ids));
       assert.ok(merchantCalls.filter(call=>call.path==='/api/v3/seller/common/get').length>=4,'panel and native tool retain before/after merchant verification');
       report.tests.crossborderProductRead=merchantCalls;
       await worker.evaluate(()=>{self.fixtureRequests=[];});
@@ -728,7 +735,7 @@ try {
       await overviewFrame.getByText('商品数据',{exact:true}).waitFor();
       const overviewCalls=await worker.evaluate(()=>self.fixtureRequests);
       const overviewRead=overviewCalls.filter(call=>call.path.endsWith('/products/list'));
-      assert.equal(overviewRead.length,1);
+      assert.equal(overviewRead.length,2,'cached content is revalidated even when the store count is unchanged');
       assert.equal(overviewRead[0].fp,'overview-stub');
       assert.equal(overviewRead[0].hasToken,false);
       assert.equal(intercepted.filter(entry=>entry.path.endsWith('/products/list')).length,nativeRequestsBeforeOverview);
@@ -783,6 +790,10 @@ try {
       assert.equal(listReload.filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
       await overviewFrame.getByRole('button',{name:'重新加载 GMV 数据',exact:true}).click();
       await overviewFrame.getByText('曝光覆盖率 2%',{exact:true}).waitFor();
+      // Visible metrics arrive before the full unfiltered range is complete.
+      await overviewFrame.getByRole('button',{name:'重新加载 GMV 数据',exact:true}).waitFor();
+      await overviewFrame.waitForFunction(()=>!document.querySelector('[data-action="reload-product-metrics"]').disabled);
+      assert.ok((await overviewFrame.locator('.product-table tbody tr').first().locator('.metric-value').allTextContents()).every(value=>value==='-'),'missing source metrics remain unknown after both priority and full reads');
       await overviewFrame.getByRole('button',{name:'批量优化激活',exact:true}).click();
       await overviewFrame.getByText('没有符合批量优化条件的商品。',{exact:true}).waitFor();
       await overviewFrame.getByRole('button',{name:'第 2 页',exact:true}).click();
@@ -847,7 +858,8 @@ try {
       await overviewFrame.getByText('曝光覆盖率 2%',{exact:true}).waitFor();
       const metricsReload=await worker.evaluate(()=>self.fixtureRequests);
       assert.equal(metricsReload.filter(call=>call.path.endsWith('/products/list')).length,0);
-      assert.equal(metricsReload.filter(call=>call.path.endsWith('/ttp/product/list')).length,2);
+      assert.equal(metricsReload.filter(call=>call.path.endsWith('/ttp/product/list')).length,3);
+      assert.equal(metricsReload.filter(call=>call.path.endsWith('/ttp/product/list')&&!JSON.parse(call.body).request.filter.product_ids).length,2);
       report.tests.storeWideProducts={listCount:51,coverage:2,localPagination:true,crossPageFilter:true,fullExport:true,independentMetricsReload:true};
       const categoryTrigger=basicFilters.locator('[data-action=choose-product-categories]');
       await categoryTrigger.click();
@@ -893,7 +905,7 @@ try {
       await overviewFrame.getByText('曝光覆盖率 2%',{exact:true}).waitFor();
       await overviewFrame.getByText('商品数据',{exact:true}).waitFor();
       const fromCache=await worker.evaluate(()=>self.fixtureRequests);
-      assert.deepEqual(fromCache.filter(call=>call.path.endsWith('/products/list')).map(call=>[call.page,call.pageSize]),[['1','1']]);
+      assert.deepEqual(fromCache.filter(call=>call.path.endsWith('/products/list')).map(call=>[call.page,call.pageSize]),[['1','1'],['1','50'],['2','50']]);
       assert.equal(fromCache.filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
       report.tests.productSnapshotBeforeCount=true;
       await overviewFrame.getByRole('button',{name:'清理无流量',exact:true}).click();
@@ -922,7 +934,9 @@ try {
       await worker.evaluate(()=>{self.fixtureRequests=[];self.resumeProducts=true;self.failProductPage=true;});
       await overviewFrame.getByRole('button',{name:'重新加载商品数据',exact:true}).click();
       await overviewFrame.getByRole('alert').getByText(/第 2 页加载失败/).waitFor();
-      await overviewFrame.getByText('商品 51/101',{exact:true}).waitFor();
+      await overviewFrame.getByText('部分商品数据',{exact:true}).waitFor();
+      const partialCount=await overviewFrame.locator('.product-status-values').first().innerText();
+      assert.match(partialCount,/商品\s+(?:50|51)\/101/,'failed page stops pending reads; only already settled source pages remain usable');
       await overviewFrame.getByRole('button',{name:'清理无流量',exact:true}).click();
       await overviewFrame.locator('dialog output').filter({hasText:/符合条件 \d+ 件/}).waitFor();
       await overviewFrame.getByRole('button',{name:'关闭',exact:true}).click();
@@ -931,7 +945,7 @@ try {
       await overviewFrame.getByRole('button',{name:'重试',exact:true}).click();
       await overviewFrame.getByText('商品 101/101',{exact:true}).waitFor();
       const resumed=await worker.evaluate(()=>self.fixtureRequests);
-      assert.deepEqual(resumed.filter(call=>call.path.endsWith('/products/list')).map(call=>call.page),['1','2']);
+      assert.deepEqual(resumed.filter(call=>call.path.endsWith('/products/list')).map(call=>call.page).sort(),['1','2','3']);
       report.tests.productManagementCompletion={categoryAncestors:true,persistentCache:true,resumeFailedPage:true,zeroTrafficPreview:true,confirmedDeactivate:true};
       await worker.evaluate(()=>{self.fixtureRequests=[];});
       await overviewFrame.locator('[data-nav="settings"]').click();
@@ -941,7 +955,8 @@ try {
       await overviewFrame.locator('[data-nav="products"]').click();
       await overviewFrame.getByText('曝光覆盖率 0%',{exact:true}).waitFor();
       const afterMetricsClear=await worker.evaluate(()=>self.fixtureRequests);
-      assert.equal(afterMetricsClear.filter(call=>call.path.endsWith('/ttp/product/list')).length,2);
+      assert.equal(afterMetricsClear.filter(call=>call.path.endsWith('/ttp/product/list')).length,3);
+      assert.equal(afterMetricsClear.filter(call=>call.path.endsWith('/ttp/product/list')&&!('product_ids' in JSON.parse(call.body).request.filter)).length,2);
       assert.equal(afterMetricsClear.filter(call=>call.path.endsWith('/products/list')).length,0);
       await worker.evaluate(()=>{self.fixtureRequests=[];});
       await overviewFrame.locator('[data-nav="settings"]').click();

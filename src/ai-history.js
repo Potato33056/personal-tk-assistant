@@ -1,22 +1,27 @@
 const tasksStore='tasks';
 const metadataStore='metadata';
+const summariesStore='summaries';
 const migrationKey='legacy-snapshot-imported';
 const lockPrefix='tk-personal-ai-task:';
 const interruptedMessage='页面已关闭或重载，生成结果未核对；请先检查服务商记录，避免重复提交。';
 const activeTasks=new Map();
-let opening;
+let opening,legacyImported=false;
+const taskSummary=task=>({id:task.id,createdAt:Number.isFinite(Number(task.createdAt))?Number(task.createdAt):0,kind:String(task.kind||''),status:String(task.status||''),search:[task.productId,task.prompt,task.workflow].map(value=>String(value??'').toLowerCase()).join('\n')});
+function writeTask(tx,task){tx.objectStore(tasksStore).put(task);tx.objectStore(summariesStore).put(taskSummary(task));}
 
 function database(){
   if(!opening){
     opening=new Promise((resolve,reject)=>{
-      const request=indexedDB.open('tk-personal-ai-history',1);
-      request.onupgradeneeded=()=>{
-        request.result.createObjectStore(tasksStore,{keyPath:'id'});
-        request.result.createObjectStore(metadataStore);
+      const request=indexedDB.open('tk-personal-ai-history',2);
+      request.onupgradeneeded=event=>{
+        if(!event.oldVersion){request.result.createObjectStore(tasksStore,{keyPath:'id'});request.result.createObjectStore(metadataStore);}
+        const summaries=request.result.createObjectStore(summariesStore,{keyPath:'id'});
+        summaries.createIndex('created',['createdAt','id']);summaries.createIndex('kind','kind');summaries.createIndex('kindCreated',['kind','createdAt','id']);
+        if(event.oldVersion){const cursor=request.transaction.objectStore(tasksStore).openCursor();cursor.onsuccess=()=>{const entry=cursor.result;if(entry){summaries.put(taskSummary(entry.value));entry.continue();}};}
       };
       request.onsuccess=()=>{
         const db=request.result;
-        db.onversionchange=()=>{db.close();opening=null;};
+        db.onversionchange=()=>{db.close();opening=null;legacyImported=false;};
         resolve(db);
       };
       request.onerror=()=>reject(request.error);
@@ -43,11 +48,12 @@ function validateId(id){
 }
 
 async function importLegacyTasks(legacyTasks){
+  if(legacyImported)return;
   const byId=new Map();
   for(const task of legacyTasks){
     if(validId(task?.id)&&!byId.has(task.id))byId.set(task.id,task);
   }
-  return transaction([tasksStore,metadataStore],'readwrite',tx=>{
+  await transaction([tasksStore,metadataStore,summariesStore],'readwrite',tx=>{
     const metadata=tx.objectStore(metadataStore);
     const imported=metadata.get(migrationKey);
     imported.onsuccess=()=>{
@@ -55,11 +61,12 @@ async function importLegacyTasks(legacyTasks){
       const tasks=tx.objectStore(tasksStore);
       for(const [id,task] of byId){
         const existing=tasks.get(id);
-        existing.onsuccess=()=>{if(existing.result===undefined)tasks.add(task);};
+        existing.onsuccess=()=>{if(existing.result===undefined){tasks.add(task);tx.objectStore(summariesStore).put(taskSummary(task));}};
       }
       metadata.put(true,migrationKey);
     };
   });
+  legacyImported=true;
 }
 
 async function readTasks(ids){
@@ -90,6 +97,8 @@ async function runningIds(){
       if(lock.name.startsWith(lockPrefix))ids.add(lock.name.slice(lockPrefix.length));
     }
   }
+  // A task can start while the cross-document lock snapshot is pending.
+  for(const id of activeTasks.keys())ids.add(id);
   return ids;
 }
 
@@ -137,6 +146,41 @@ export async function loadAiHistory(legacyTasks){
   }).sort(newestFirst);
 }
 
+// Summary indexes are separate from bitmap/task payloads; ordinary history reads
+// fetch full data only for explicitly requested visible cards.
+export async function loadAiHistoryPage(legacyTasks,options={}){return readAiHistoryPage(legacyTasks,options,0);}
+async function readAiHistoryPage(legacyTasks,{kind='image',query='',status='',limit=8,offset=0}={},attempt){
+  if(Array.isArray(legacyTasks))await importLegacyTasks(legacyTasks);
+  const size=Number.isSafeInteger(Number(limit))&&Number(limit)>0?Number(limit):8,start=Number.isSafeInteger(Number(offset))&&Number(offset)>=0?Number(offset):0;
+  const needle=String(query).trim().toLowerCase(),wantedKind=String(kind),wantedStatus=String(status),simple=!needle&&!wantedStatus;
+  const snapshot=await transaction(summariesStore,'readonly',(tx,done)=>{
+    const summaries=tx.objectStore(summariesStore),result={summaries:[],total:0,imageCount:0};done(result);
+    const images=summaries.index('kind').count('image');images.onsuccess=()=>{result.imageCount=images.result;};
+    const index=wantedKind?summaries.index('kindCreated'):summaries.index('created'),range=wantedKind?IDBKeyRange.bound([wantedKind,-Infinity],[wantedKind,Infinity,[]]):undefined;
+    if(simple){
+      const count=wantedKind?summaries.index('kind').count(wantedKind):summaries.count();
+      count.onsuccess=()=>{result.total=count.result;if(start>=result.total)return;const request=index.openCursor(range,'prev');let advanced=false;request.onsuccess=()=>{const cursor=request.result;if(!cursor)return;if(!advanced){advanced=true;if(start){cursor.advance(start);return;}}result.summaries.push(cursor.value);if(result.summaries.length<size)cursor.continue();};};
+    }else{
+      const request=index.openCursor(range,'prev');request.onsuccess=()=>{const cursor=request.result;if(!cursor)return;if(!needle||cursor.value.search.includes(needle))result.summaries.push(cursor.value);cursor.continue();};
+    }
+  });
+  // Read the task snapshot before checking locks, then fetch only visible full
+  // records afterwards. A newly committed running task cannot be mistaken for
+  // an interrupted one using an older lock snapshot; concurrent completions
+  // also return their latest saved status without writing recovery statuses.
+  const running=await runningIds();
+  const effective=task=>task.status==='生成中'&&!running.has(task.id)?'待核对':task.status;
+  const matching=simple?snapshot.summaries:snapshot.summaries.filter(summary=>!wantedStatus||effective(summary)===wantedStatus);
+  const selected=simple?matching:matching.slice(start,start+size),total=simple?snapshot.total:matching.length;
+  const full=selected.length?await readTasks(selected.map(summary=>summary.id)):new Map();
+  const changed=selected.some(summary=>{const task=full.get(summary.id);return !task||JSON.stringify(taskSummary(task))!==JSON.stringify(summary);});
+  // One compact rescan keeps filtered totals/pages coherent when a completion
+  // or deletion committed between the summary snapshot and visible-card read.
+  if(changed&&attempt===0)return readAiHistoryPage(undefined,{kind,query,status,limit,offset},1);
+  const tasks=selected.flatMap(summary=>{const task=full.get(summary.id);if(!task)return [];return [effective(task)==='待核对'&&task.status==='生成中'?{...task,status:'待核对',error:interruptedMessage}:task];});
+  return {tasks,total,imageCount:snapshot.imageCount,hasMore:start+size<total,offset:start,limit:size};
+}
+
 function newestFirst(a,b){
   return (Number(b.createdAt)||0)-(Number(a.createdAt)||0);
 }
@@ -147,7 +191,7 @@ export async function putAiTask(task){
   const running=task.status==='生成中';
   try{
     if(running&&!await holdTask(id))throw new Error('AI 任务正在其他页面运行。');
-    await transaction(tasksStore,'readwrite',tx=>{tx.objectStore(tasksStore).put(task);});
+    await transaction([tasksStore,summariesStore],'readwrite',tx=>{writeTask(tx,task);});
   }catch(error){
     await releaseTask(id);
     throw error;
@@ -157,7 +201,7 @@ export async function putAiTask(task){
 
 export async function deleteAiTask(id){
   validateId(id);
-  const remove=()=>transaction(tasksStore,'readwrite',tx=>{tx.objectStore(tasksStore).delete(id);});
+  const remove=()=>transaction([tasksStore,summariesStore],'readwrite',tx=>{tx.objectStore(tasksStore).delete(id);tx.objectStore(summariesStore).delete(id);});
   if(activeTasks.has(id))throw new Error('生成中的任务不能删除。');
   const locks=globalThis.navigator?.locks;
   if(!locks)return remove();

@@ -75,6 +75,7 @@ export async function waitForWorkbenchCollection(read,{checkpoint=async()=>{},on
   const clicked=now();let started=null;
   try{while(true){
     await checkpoint();const result=await read(),status=result?.status,at=now();
+    if(status==='verification')throw fail('采集页面要求人工验证，请完成后核对入箱。',{verification:true,outcomeUnknown:true});
     if(status==='collectionFailed')throw fail('妙手采集插件提示：'+String(result.message||'采集失败').slice(0,240)+'。可按货源 ID 核验入箱。',{outcomeUnknown:true});
     if(['collectionSucceeded','collectionDuplicate','collectionQuiet'].includes(status))return status;
     if(started===null&&['collectionLoading','collectionAwaitingResult'].includes(status))started=at;
@@ -90,13 +91,22 @@ function assertArgs(value){
   if(Array.isArray(value))value.forEach(assertArgs);
   else if(value&&typeof value==='object')Object.values(value).forEach(assertArgs);
 }
-export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=async()=>{},context={},onAttention=()=>{},catalog,fetchImpl=globalThis.fetch,now=Date.now,sleep=delay}={}){
+export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=async()=>{},context={},onAttention=()=>{},onProgress=async()=>{},catalog,fetchImpl=globalThis.fetch,now=Date.now,sleep=delay}={}){
   const stored=context?.runtime??context??{},runtime={tabs:{...(stored.tabs??{})},documents:{...(stored.documents??{})},accountId:String(stored.accountId??context?.erp?.accountId??'')};
   let boundAccount=runtime.accountId,referencePromise;
   const ready=()=>checkpoint();
   const references=async()=>catalog??(await(referencePromise??=fetchImpl(chromeApi.runtime.getURL('workbench-assets/catalog.json')).then(response=>{if(!response.ok)throw unsent('工艺参考目录读取失败。');return response.json();})));
   const tabsGet=id=>chromeApi.tabs.get(id).catch(()=>null);
   const scopePayload=binding=>({url:binding.url,accountId:binding.accountId||''});
+  const kindFor=tabId=>Object.keys(runtime.tabs).find(kind=>runtime.tabs[kind]===tabId)||'';
+  function verification(tab,kind,expectedUrl,phase='页面核对'){
+    let sid='';try{sid=workbenchSourceId(expectedUrl);}catch{}
+    return fail('网页要求登录或安全验证，请在对应页面完成后继续。',{code:'WORKBENCH_VERIFICATION',verification:true,requestNotSent:true,waiting:{kind,tabId:tab.id,url:tab.url,expectedUrl,sourceId:sid,accountId:boundAccount,site:new URL(expectedUrl).origin===WORKBENCH_ERP?'妙手':'希音',phase,startedAt:now()}});
+  }
+  async function throwIfChallenge(tab,kind,expectedUrl,phase){
+    let result;try{result=await probe(tab,false);}catch{return;}
+    if(result.verification||!result.connected)throw verification(tab,kind,expectedUrl,phase);
+  }
   async function probe(tab,includeShops=false,expectedAccountId=''){
     if(!tab?.id||!tab.url)throw changed('目标网页尚未就绪。');
     const args=[{expectedUrl:tab.url,includeShops,expectedAccountId}];assertArgs(args);
@@ -111,10 +121,10 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
   async function binding(kind,account=true){
     const tab=await tabsGet(runtime.tabs[kind]);if(!tab||tab.pendingUrl||tab.status!=='complete')throw changed('执行标签已关闭或正在导航。');
     const previous=runtime.documents[kind];
-    if(previous?.url&&tab.url!==previous.url)throw changed('执行标签已被切换，任务已暂停。');
+    if(previous?.url&&tab.url!==previous.url){await throwIfChallenge(tab,kind,previous.url);throw changed('执行标签已被切换，任务已暂停。');}
     const current=await probe(tab,false,account?boundAccount:'');
+    if(!current.connected)throw verification(tab,kind,previous?.url||tab.url);
     if(previous?.documentId&&current.documentId!==previous.documentId)throw changed('执行文档已刷新，请核对未完成的步骤。');
-    if(!current.connected)throw fail(current.verification?'网页要求登录或安全验证，请处理后重试。':'妙手尚未登录，请完成登录后重试。',{requestNotSent:true,verification:!!current.verification});
     if(account){
       if(!current.accountId)throw unsent('妙手未返回真实账号标识，本次尚未授权写入。');
       if(boundAccount&&boundAccount!==current.accountId)throw changed('妙手账号已切换。');
@@ -127,24 +137,25 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     await ready();let tab=runtime.tabs[kind]!=null?await tabsGet(runtime.tabs[kind]):null;
     if(tab){
       const previous=runtime.documents[kind];
-      if(previous?.url&&tab.url!==previous.url)throw changed('执行标签已被手动切换，请核对任务后重试。');
+      if(previous?.url&&tab.url!==previous.url){await throwIfChallenge(tab,kind,previous.url);throw changed('执行标签已被手动切换，请核对任务后重试。');}
       if(refresh||tab.url!==url){
         tab=await chromeApi.tabs.update(tab.id,{url});delete runtime.documents[kind];
       }
     }else{tab=await chromeApi.tabs.create({url,active:false});runtime.tabs[kind]=tab.id;delete runtime.documents[kind];}
     const deadline=now()+22000;
     while(true){await ready();tab=await tabsGet(tab.id);if(!tab)throw changed('执行标签已关闭。');if(tab.status==='complete'&&!tab.pendingUrl)break;if(now()>=deadline)throw unsent('网页加载超时，请检查对应标签页。');await sleep(160);}
-    if(tab.url!==url)throw changed('网页已跳转到登录或验证页面，请处理后重试。');
+    if(tab.url!==url){await throwIfChallenge(tab,kind,url);throw changed('执行网页已跳转，请核对来源后重试。');}
     return binding(kind,new URL(url).origin===WORKBENCH_ERP);
   }
   async function verify(bindingValue,account=true){
     await ready();const tab=await tabsGet(bindingValue.tabId);
-    if(!tab||tab.url!==bindingValue.url||tab.pendingUrl)throw changed('执行页面已变化，任务已暂停。');
+    if(!tab||tab.url!==bindingValue.url||tab.pendingUrl){if(tab&&!tab.pendingUrl)await throwIfChallenge(tab,kindFor(tab.id),bindingValue.url);throw changed('执行页面已变化，任务已暂停。');}
     const target={tabId:bindingValue.tabId,...(bindingValue.documentId?{documentIds:[bindingValue.documentId]}:{frameIds:[0]})};
     const args=[{expectedUrl:bindingValue.url,expectedAccountId:account?bindingValue.accountId||boundAccount:'',includeShops:false}];
     assertArgs(args);
     let result;try{[result]=await chromeApi.scripting.executeScript({target,world:'ISOLATED',func:readWorkbenchPageContext,args});}
-    catch{throw changed('执行文档已关闭或刷新，请核对未完成步骤。');}
+    catch{await throwIfChallenge(tab,kindFor(tab.id),bindingValue.url);throw changed('执行文档已关闭或刷新，请核对未完成步骤。');}
+    if(result?.result?.verification||result?.result?.connected===false)throw verification(tab,kindFor(tab.id),bindingValue.url);
     if(!result?.result||result.result.error||result.result.connected!==true||result.documentId&&bindingValue.documentId&&result.documentId!==bindingValue.documentId)throw changed(result?.result?.error||'执行文档或登录会话已变化。');
     if(account&&(!result.result.accountId||result.result.accountId!==bindingValue.accountId))throw changed('妙手账号已切换。');
   }
@@ -156,16 +167,17 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     try{[result]=await chromeApi.scripting.executeScript({target,world:'ISOLATED',func,args});}
     catch{throw fail('网页执行未返回明确结果，请先核对对应商品。',{outcomeUnknown:mutation,requestNotSent:!mutation});}
     const value=result?.result;
+    if(value?.status==='verification'||value?.verification){const error=verification(await tabsGet(bound.tabId)||{id:bound.tabId,url:bound.url},kindFor(bound.tabId),bound.url);error.requestNotSent=value.requestNotSent!==false&&!value.outcomeUnknown;error.outcomeUnknown=value.outcomeUnknown===true;throw error;}
     if(value===undefined||value===null)throw fail('网页未返回可核对的结果。',{outcomeUnknown:mutation,requestNotSent:!mutation});
-    if(value.error)throw fail(value.error,{scopeChanged:!!value.scopeChanged,requestNotSent:value.requestNotSent===true||!mutation,outcomeUnknown:mutation&&value.requestNotSent!==true||value.outcomeUnknown===true});
+    if(value.error){const tab=await tabsGet(bound.tabId);if(tab)try{await throwIfChallenge(tab,kindFor(bound.tabId),bound.url);}catch(error){error.requestNotSent=value.requestNotSent===true||!mutation;error.outcomeUnknown=value.outcomeUnknown===true||mutation&&value.requestNotSent!==true;throw error;}throw fail(value.error,{code:value.code||undefined,scopeChanged:!!value.scopeChanged,requestNotSent:value.requestNotSent===true||!mutation,outcomeUnknown:mutation&&value.requestNotSent!==true||value.outcomeUnknown===true,...(Array.isArray(value.differences)?{verificationDifferences:value.differences}:{})});}
     try{await verify(bound,account);}catch(error){if(mutation){error.requestNotSent=false;error.outcomeUnknown=true;}throw error;}
     return value;
   }
-  async function connection(){
+  async function connection({includeShops=true}={}){
     let tabs;try{tabs=await chromeApi.tabs.query({});}catch{return {erp:{connected:false,accountId:'',shops:[]},source:{connected:false},message:'无法读取浏览器标签页。',runtime:clone(runtime)};}
     const erpTabs=tabs.filter(tab=>{try{return new URL(tab.url).origin===WORKBENCH_ERP;}catch{return false;}});
     let erp={connected:false,accountId:'',shops:[]},source={connected:false},message='';
-    for(const tab of erpTabs){try{const result=await probe(tab,true);if(result.connected){erp={connected:true,accountId:result.accountId||'',shops:result.shops||[]};message=result.message||(!erp.accountId?'妙手未返回真实账号标识，写入暂不可用。':'');break;}}catch(error){message=error.message;}}
+    for(const tab of erpTabs){try{const result=await probe(tab,includeShops);if(result.connected){erp={connected:true,accountId:result.accountId||'',shops:result.shops||[]};message=result.message||(!erp.accountId?'妙手未返回真实账号标识，写入暂不可用。':'');break;}}catch(error){message=error.message;}}
     const sourceTab=tabs.find(tab=>{try{return ['https://www.shein.com.mx','https://shein.com.mx'].includes(new URL(tab.url).origin);}catch{return false;}});
     if(sourceTab)try{const result=await probe(sourceTab);source={connected:result.connected===true,verification:result.verification===true};}catch{}
     if(!erp.connected)message='请先在当前浏览器登录妙手，随后刷新工作台连接。';
@@ -195,23 +207,28 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       const {ids}=await erp('candidates',{limit:quantity,skip:[...skip].filter(id=>/^\d{1,20}$/.test(id))});
       return ids.map(sid=>({sid,url:sourceUrl(sid)}));
     }
-    const bound=await open('listing',WORKBENCH_SEARCH,true),candidates=new Map(),visited=new Set();
+    const bound=await open('listing',WORKBENCH_SEARCH,true),candidates=new Map(),visited=new Set(),progress={scanned:0,eligible:0,duplicate:0,skipped:0};
+    await onProgress({stage:'discovery',label:'正在扫描希音选款',discovery:progress});
     let page=await invoke(bound,readWorkbenchListing,[{turn:false,previous:'',expectedUrl:bound.url}],{account:false});
     while(page.cards.length&&!visited.has(page.cards[0].url)){
       visited.add(page.cards[0].url);
       for(const card of page.cards){
+        progress.scanned++;
         let sid;try{sid=workbenchSourceId(card.url);}catch{continue;}
         const sales=workbenchSalesValue(card.text);
+        if(skip.has(sid)||candidates.has(sid))progress.duplicate++;
         if(sales!==null&&!skip.has(sid)&&!candidates.has(sid))candidates.set(sid,{sid,url:sourceClean(card.url),title:card.title,sales,salesEvidence:card.text.split('\n').find(line=>workbenchSalesValue(line)!==null)||card.text});
       }
+      await onProgress({stage:'discovery',label:'正在扫描希音选款',discovery:progress});
       if(!page.next||candidates.size>=quantity*3)break;
       page=await invoke(bound,readWorkbenchListing,[{turn:true,previous:page.cards[0].url,expectedUrl:bound.url}],{account:false});
     }
     const result=[];
     for(const candidate of [...candidates.values()].sort((a,b)=>b.sales-a.sales)){
       await ready();const proof=await sourceDetails(candidate);
-      if(proof.accepted)result.push({...candidate,sourceProof:proof,sourceTitle:proof.title,image:proof.image});
-      else await onAttention(proof.reason);
+      if(proof.accepted){result.push({...candidate,sourceProof:proof,sourceTitle:proof.title,image:proof.image});progress.eligible++;}
+      else{progress.skipped++;await onAttention(proof.reason);}
+      await onProgress({stage:'discovery',label:'核对选款材质与壳型',sourceId:candidate.sid,discovery:progress});
       if(result.length>=quantity)break;
     }
     return result;
@@ -233,6 +250,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const sid=String(row.sid),url=sourceClean(row.url);
     if(workbenchSourceId(url)!==sid)throw unsent('货源 ID 与商品链接不一致。');
     let unresolvedIntent=false;
+    await onProgress({stage:'box',label:'核对采集箱记录',sourceId:String(row.sid)});
     try {
     const priorConfirmed=row.collectorConfirmed||row.collector_confirmed||row.collectionVerified||row.collection_verified||
       ['common_unclaimed','common_claimed','common_claimed_tiktok','tiktok_pending'].includes(row.collectionCheck??row.collection_check);
@@ -257,7 +275,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       const triggered=await invoke(bound,inspectPage,[sid,false,scopePayload(bound)],{mutation:true,account:false});
       if(!['collectionTriggered','collectionLoading'].includes(triggered.status)){await mark({collectIntent:false,pending:null});unresolvedIntent=false;throw unsent('妙手未触发采集，请检查当前商品页。');}
       const outcome=await waitForWorkbenchCollection(()=>invoke(bound,inspectPage,[sid,true,scopePayload(bound)],{account:false}),
-        {checkpoint,onAttention,now,sleep});
+        {checkpoint,onAttention:async message=>{await onAttention(message);if(message)await onProgress({stage:'collect_wait',label:message.split(' · ')[0],sourceId:sid,attention:message});},now,sleep});
       if(outcome!=='collectionQuiet')await mark({collectorConfirmed:true});
       common=(await lookup(sid,'noClaimed','common',true)).found;
       if(!common){
@@ -269,6 +287,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     }
     if(row.claimIntent||row.claim_intent)throw fail('此前已发起认领，等待 TikTok 采集箱确认，避免重复提交。',{outcomeUnknown:true});
     const bound=await open('common',WORKBENCH_COMMON);
+    await onProgress({stage:'claim',label:'认领到 TikTok 采集箱',sourceId:sid});
     await mark({claimIntent:true,pending:{kind:'claim',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now()}});
     unresolvedIntent=true;
     const claimed=await invoke(bound,claimProduct,[sid,claimStatus,scopePayload(bound)],{mutation:true});
@@ -307,6 +326,39 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     return {status:'submitted',accountId:boundAccount,finalShop:shop};
   }
   async function publication(row){return erp('publishResult',{sourceId:String(row.sid),shop:row.finalShop||row.temporaryShop,accountId:String(row.accountId||boundAccount)});}
+  async function waitingTab(waiting){
+    if(!waiting||!waiting.kind||runtime.tabs[waiting.kind]!==waiting.tabId||waiting.accountId!==boundAccount)throw changed('待验证任务的执行环境已变化。');
+    const tab=await tabsGet(waiting.tabId);if(!tab||tab.pendingUrl)throw changed('待验证页面已关闭或正在导航。');
+    const expected=new URL(waiting.expectedUrl),actual=new URL(tab.url);
+    if(actual.origin!==expected.origin||![WORKBENCH_ERP,'https://www.shein.com.mx','https://shein.com.mx'].includes(actual.origin))throw changed('待验证页面已离开授权网站。');
+    const current=await probe(tab,false);
+    if(!current.verification){
+      if(waiting.sourceId){let sid;try{sid=workbenchSourceId(tab.url);}catch{}if(sid!==waiting.sourceId)throw changed('验证页面已切换到其他货源。');}
+      else if(actual.pathname!==expected.pathname)throw changed('验证页面未返回本次授权路由。');
+    }
+    return {tab,current};
+  }
+  async function openVerification(waiting){const {tab}=await waitingTab(waiting),live=await connection({includeShops:false});if(live.erp.connected&&live.erp.accountId!==waiting.accountId)throw changed('当前妙手账号与待验证任务不同。');await chromeApi.tabs.update(tab.id,{active:true});return {opened:true,tabId:tab.id};}
+  async function resumeVerification(waiting,row){
+    const {tab,current}=await waitingTab(waiting);
+    if(!current.connected||current.verification)throw verification(tab,waiting.kind,waiting.expectedUrl,waiting.phase);
+    const live=await connection();
+    if(!live.erp.connected||live.erp.accountId!==waiting.accountId)throw changed('请恢复原妙手账号后再继续此任务。');
+    if(waiting.sourceId){
+      const target={tabId:tab.id,...(current.documentId?{documentIds:[current.documentId]}:{frameIds:[0]})};
+      const [read]=await chromeApi.scripting.executeScript({target,world:'ISOLATED',func:readSupplierProduct,args:[waiting.sourceId,{expectedUrl:tab.url}]});
+      if(read?.result?.verification)throw verification(tab,waiting.kind,waiting.expectedUrl,waiting.phase);
+      const proof=screenWorkbenchSource(read?.result,await references());
+      if(!proof.accepted||row?.sourceProof&&!sameProof(row.sourceProof,proof))throw changed('验证后的来源商品与原依据不一致，请重新核对。');
+    }
+    const actual=await tabsGet(tab.id);if(!actual||actual.url!==tab.url||actual.pendingUrl)throw changed('核对期间验证页面再次变化。');
+    const final=await probe(actual,false,new URL(tab.url).origin===WORKBENCH_ERP?waiting.accountId:'');
+    if(!final.connected||final.verification)throw verification(actual,waiting.kind,waiting.expectedUrl,waiting.phase);
+    if(final.documentId!==current.documentId)throw changed('核对期间验证文档再次刷新。');
+    // Only this explicit user command grants a replacement document.
+    runtime.documents[waiting.kind]={url:tab.url,documentId:current.documentId};
+    return {verified:true,runtime:clone(runtime),sourceId:waiting.sourceId||''};
+  }
   async function cleanup(row){if(row.temporaryShop&&!row.pending&&!row.saveExpected&&runtime.tabs.erp!==undefined)return erp('cancelOwnEdit',{sourceId:String(row.sid),shop:row.temporaryShop});}
-  return {runtime,context:connection,discover,sourceDetails,collect,erp,publish,publication,cleanup,verifyCollection};
+  return {runtime,context:connection,discover,sourceDetails,collect,erp,publish,publication,cleanup,verifyCollection,openVerification,resumeVerification};
 }

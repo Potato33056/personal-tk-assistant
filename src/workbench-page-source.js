@@ -152,7 +152,7 @@ export async function readSupplierProduct(expectedId, options = {}) {
     if (location.href !== options.expectedUrl) return {error: '希音商品文档已变化。', requestNotSent: true, scopeChanged: true};
     if (/\/risk\/challenge|\/captcha/.test(location.pathname)
         || [...document.querySelectorAll("iframe[src*=captcha],input[type=password]")].some(visible)) {
-      return {error: "希音要求登录或安全验证，请在网页处理后重试。"};
+      return {error: "希音要求登录或安全验证，请在网页处理后重试。",verification:true,requestNotSent:true};
     }
     const metadata = [];
     for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {

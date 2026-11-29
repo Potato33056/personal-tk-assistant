@@ -10,9 +10,10 @@ export async function erpPage({action, sourceId, status, shop, template, draft, 
   async function account() {
     if (!routeMatches()) throw Object.assign(new Error('妙手页面已切换，操作已停止。'), {scopeChanged: true});
     const response = await fetch('/api/auth/account/getAccountInfo', {credentials: 'include', redirect: 'error', cache: 'no-store'});
-    if (!response.ok) throw new Error('妙手登录状态读取失败。');
+    if (!response.ok) throw Object.assign(new Error('妙手登录状态读取失败。'),{verification:[401,403].includes(response.status),code:response.status===429?'WORKBENCH_THROTTLED':response.status>=500?'WORKBENCH_SERVICE':'WORKBENCH_ACCOUNT'});
     const current = await response.json();
-    if (current?.result !== 'success' || String(current.accountId ?? '') !== scope.accountId || !routeMatches()) {
+    if(current?.result!=='success')throw Object.assign(new Error('请恢复妙手登录或完成页面验证。'),{verification:true});
+    if (String(current.accountId ?? '') !== scope.accountId || !routeMatches()) {
       throw Object.assign(new Error('妙手账号或文档已变化，请核对任务。'), {scopeChanged: true});
     }
   }
@@ -258,11 +259,12 @@ export async function erpPage({action, sourceId, status, shop, template, draft, 
     const title = one(field("产品标题", editor), "未找到产品标题。").value;
     const images = richImages(rich);
     const values = sku(editor);
-    if (title !== want.title || clean(rich.innerText) !== clean(want.description)
-        || JSON.stringify(images) !== JSON.stringify(want.images)
-        || (want.sku && JSON.stringify(values) !== JSON.stringify(want.sku))) {
-      throw new Error("重新读取的文案、来源图或 SKU 与本次草稿不一致。");
-    }
+    const differences=[];
+    if(title!==want.title)differences.push('title');
+    if(clean(rich.innerText)!==clean(want.description))differences.push('description');
+    if(JSON.stringify(images)!==JSON.stringify(want.images))differences.push('images');
+    if(want.sku&&JSON.stringify(values)!==JSON.stringify(want.sku))differences.push('sku');
+    if(differences.length)throw Object.assign(new Error("重新读取的文案、来源图或 SKU 与本次草稿不一致。"),{differences});
     return {title, description: want.description, images, sku: values};
   }
 
@@ -449,8 +451,8 @@ export async function erpPage({action, sourceId, status, shop, template, draft, 
     }
     throw new Error("未知的妙手操作。");
   } catch (error) {
-    return {error: error.message, scopeChanged: error.scopeChanged === true,
-      requestNotSent: !mutated, outcomeUnknown: mutated};
+    return {error: error.message, scopeChanged: error.scopeChanged === true,verification:error.verification===true,code:error.code||'',
+      requestNotSent: !mutated, outcomeUnknown: mutated,...(Array.isArray(error.differences)?{differences:error.differences}:{})};
   }
 
   function getScroll(row) {

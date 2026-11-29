@@ -114,7 +114,7 @@ try{
 
   await page.evaluate(()=>self.mount('workbench-tasks'));await page.getByText('暂无任务记录',{exact:true}).waitFor();
   await page.evaluate(()=>{self.state.runs=[{id:'run-fixture',workflow:'collect',status:'paused',quantity:3,done:['700001'],updatedAt:10,events:[{at:10,message:'Fixture source verified'}]}];return self.runner.refresh();});
-  await page.getByRole('button',{name:'继续任务',exact:true}).click();await page.waitForFunction(()=>self.calls.some(call=>call.action==='control'));
+  await page.locator('[data-wb=tasks]').getByRole('button',{name:'继续任务',exact:true}).click();await page.waitForFunction(()=>self.calls.some(call=>call.action==='control'));
   assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='control').payload),{runId:'run-fixture',command:'resume'});
   await page.getByRole('button',{name:'查看记录',exact:true}).click();await page.getByText('Fixture source verified',{exact:true}).waitFor();await page.getByRole('button',{name:'关闭弹窗',exact:true}).click();
   report.checks.push('task page displays durable events and addresses pause/resume to the correct run');

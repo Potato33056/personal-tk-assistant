@@ -77,3 +77,17 @@ test('曝光阶段使用本次列表凭据，旧页面或其他面板无法使�
   }finally{currentUrl='https://seller-us.tiktok.com/product/manage';}
   assert.equal((await message(input,documentFrame)).ok,false);
 });
+
+test('progressive metric tickets bind loaded IDs and document, then consume after every full page',async()=>{
+  const documentFrame={...frame,documentId:'progressive-panel'},id='9007199254740993124';let calls=0;
+  runScript=async()=>[{result:{ok:true,data:{products:[{id}],dateRange:['2026-11-16','2026-11-23'],metricsRead:{sellerId:'123',productIds:[]}}}}];
+  const listing=await message({type:'READ_PRODUCTS',options:{contextEpoch:8}},documentFrame),token=listing.data.metricsToken;
+  runScript=async()=>{calls++;return [{result:{ok:true,data:{stats:[[id,{pv:0}]],totalPages:2}}}];};
+  assert.equal((await message({type:'READ_PRODUCT_METRICS_PAGE',token,page:0,productIds:['foreign']},documentFrame)).ok,false);
+  assert.equal((await message({type:'READ_PRODUCT_METRICS_PAGE',token,page:0},{...documentFrame,documentId:'other'})).ok,false);
+  assert.equal(calls,0);
+  assert.equal((await message({type:'READ_PRODUCT_METRICS_PAGE',token,page:0,productIds:[id]},documentFrame)).ok,true);
+  assert.equal((await message({type:'READ_PRODUCT_METRICS_PAGE',token,page:0},documentFrame)).ok,true);
+  assert.equal((await message({type:'READ_PRODUCT_METRICS_PAGE',token,page:1},documentFrame)).ok,true);
+  assert.equal((await message({type:'READ_PRODUCT_METRICS_PAGE',token,page:0},documentFrame)).ok,false);assert.equal(calls,3);
+});
