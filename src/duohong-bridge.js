@@ -28,6 +28,7 @@ const preparationDetails = {
   'editor-changed': '生产字段不符合本次型号补填的范围。',
   'catalogue-open': '未能打开当前工厂的原生型号目录。',
   'catalogue-option': '原生工厂目录未找到唯一匹配的型号。',
+  'catalogue-timeout': '工厂目录未在时限内核对完通用型号，请重新识别。',
   'catalogue-selected': '未能确认原生编辑器已选中该型号。',
   'catalogue-document': '原生编辑器页面在选择型号时已变化。',
   'catalogue-settle': '原生编辑器选中型号后的生产字段尚未稳定。',

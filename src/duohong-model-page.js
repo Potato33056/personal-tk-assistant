@@ -4,33 +4,51 @@ export function recognizeDuohongModels(attributes) {
   if (typeof attributes !== 'string' || !attributes || attributes.length > 1000) return [];
   const brands = /IPHONE|APPLE|苹果|SAMSUNG|三星|GALAXY|OPPO|VIVO|REDMI|XIAOMI|MOTOROLA|MOTO|PIXEL|HONOR|HUAWEI|ONEPLUS|REALME|INFINIX|TECNO|ZTE|NOKIA|POCO/;
   const modelLabel = /^(?:MODELO?|DEVICE|机型|型号)\s*[:：]\s*/;
-  const models = new Set();
-  let shared16e17e = false;
+  function parseModel(fragment) {
+    const apple = fragment.match(/^(?:APPLE\s*)?(?:IPHONE|苹果)\s*(\d{1,2}|XS|XR|X|SE)\s*(PRO\s*MAX|PRO|PLUS|MINI|MAX|AIR|E|S|C)?$/);
+    if (apple) return {name: '苹果' + apple.slice(1).join('').replaceAll(' ', ''), family: 'IPHONE'};
+    const galaxy = fragment.match(/^(?:(?:SAMSUNG|三星)\s*(?:GALAXY\s*)?|GALAXY\s*)([ASMF]\s*\d{1,3}|NOTE\s*\d{1,2}|Z\s*(?:FLIP|FOLD)\s*\d{1,2})\s*(ULTRA|PLUS|PRO|FE|\+)?\s*(LTE|[45]G)?$/);
+    if (galaxy) return {name: '三星GALAXY' + galaxy.slice(1).join('').replaceAll(' ', ''),
+      family: 'SAMSUNG GALAXY', series: galaxy[1].match(/^[A-Z ]+(?=\d)/)?.[0]};
+    const other = fragment.match(/^(OPPO|VIVO|REDMI|XIAOMI|MOTOROLA|MOTO|GOOGLE PIXEL|HONOR|HUAWEI|ONEPLUS|REALME|INFINIX|TECNO|ZTE|POCO)\s+((?:[A-Z]+\s+){0,2})([A-Z]*\d{1,4}[A-Z]*)(?:\s+(?:PRO\s+(?:MAX|PLUS)|PRO|MAX|PLUS|ULTRA|NEO|LITE))?(?:\s+(?:LTE|[45]G))?$/);
+    if (!other || brands.test(other[2] + other[3]) || /^[45]G$/.test(other[3])) return null;
+    return {name: fragment, family: other[1], series: other[2] + (other[3].match(/^[A-Z]+/)?.[0] ?? '')};
+  }
+
+  let models = [];
   const variants = attributes.normalize('NFKD').replace(/\p{M}/gu, '').toUpperCase().split(/[,，;；|\n]+/);
   for (const field of variants) {
     const trimmed = field.trim();
     const name = trimmed.replace(modelLabel, '').replace(/\.$/, '').replace(/\s+/g, ' ');
-    const shared = name.match(/^(?:(?:APPLE\s*)?(?:IPHONE|苹果)\s*)?(16|17)\s*E\s*\/\s*(?:(?:APPLE\s*)?(?:IPHONE|苹果)\s*)?(16|17)\s*E$/);
-    if (shared && shared[1] !== shared[2]) {
-      shared16e17e = true;
-      continue;
-    }
-    if (!brands.test(name)) {
+    // Preserve the already confirmed shorthand even when neither side names Apple.
+    const shared = name.match(/^(16|17)\s*E\s*\/\s*(16|17)\s*E\.?$/);
+    const bareApplePair = shared && shared[1] !== shared[2];
+    if (!bareApplePair && !brands.test(name)) {
       if (modelLabel.test(trimmed) || /^(?:\d{2}|[ESCX]|XS|XR|SE|\+)$/.test(name)
         || /^(?:PRO(?:[ _-]*(?:MAX|PLUS))?|MAX|PLUS|ULTRA|MINI|AIR|FE|LTE)(?:\b|_)/.test(name)
         || (/\p{L}/u.test(name) && /\d/.test(name))) return [];
       continue;
     }
-    const apple = name.match(/^(?:APPLE\s*)?(?:IPHONE|苹果)\s*(\d{1,2}|XS|XR|X|SE)\s*(PRO\s*MAX|PRO|PLUS|MINI|MAX|AIR|E|S|C)?$/);
-    const galaxy = name.match(/^(?:(?:SAMSUNG|三星)\s*(?:GALAXY\s*)?|GALAXY\s*)([ASMF]\s*\d{1,3}|NOTE\s*\d{1,2}|Z\s*(?:FLIP|FOLD)\s*\d{1,2})\s*(ULTRA|PLUS|PRO|FE|\+)?\s*(LTE|[45]G)?$/);
-    const other = name.match(/^(?:OPPO|VIVO|REDMI|XIAOMI|MOTOROLA|MOTO|GOOGLE PIXEL|HONOR|HUAWEI|ONEPLUS|REALME|INFINIX|TECNO|ZTE|POCO)\s+((?:[A-Z]+\s+){0,2})([A-Z]*\d{1,4}[A-Z]*)(?:\s+(?:PRO\s+(?:MAX|PLUS)|PRO|MAX|PLUS|ULTRA|NEO|LITE))?(?:\s+(?:LTE|[45]G))?$/);
-    if (apple) models.add('苹果' + apple.slice(1).join('').replaceAll(' ', ''));
-    else if (galaxy) models.add('三星GALAXY' + galaxy.slice(1).join('').replaceAll(' ', ''));
-    else if (other && !brands.test(other[1] + other[2]) && !/^[45]G$/.test(other[2])) models.add(name);
-    else return [];
+    const fragments = name.split('/').map(part => part.trim().replace(/^(?:PARA|FOR)\s+/, '').replace(/\.$/, ''));
+    if (fragments.some(fragment => !fragment)) return [];
+    const explicit = fragments.map(parseModel);
+    const first = explicit.find(Boolean);
+    const sharedContext = first && explicit.every((model, index) => model
+      ? model.family === first.family && model.series === first.series
+      : !brands.test(fragments[index]));
+    let inherited = bareApplePair ? {family: 'IPHONE'} : sharedContext ? first : null;
+    const group = new Set();
+    for (const [index, fragment] of fragments.entries()) {
+      const series = /^\d/.test(fragment) ? inherited?.series ?? '' : '';
+      const model = explicit[index] ?? (inherited && !brands.test(fragment) && parseModel(inherited.family + ' ' + series + fragment));
+      inherited = model || null;
+      if (model) group.add(model.name);
+    }
+    if (!group.size) return [];
+    if (models.length && (group.size !== models.length || models.some(model => !group.has(model)))) return [];
+    if (!models.length) models = [...group];
   }
-  if (shared16e17e) return models.size ? [] : ['苹果16E', '苹果17E'];
-  return models.size === 1 ? [...models] : [];
+  return models;
 }
 
 // Chrome serializes this function into the isolated world of the native order tab.
@@ -66,7 +84,7 @@ export async function operateDuohongModel(command) {
     resume = resolve;
     polling.port2.postMessage(null);
   });
-  const preparationBudget = candidates?.length === 2 ? 35000 : 30000;
+  const preparationBudget = 25000 + Math.min(candidates?.length ?? 1, 13) * 5000;
   const deadline = Date.now() + (action === 'prepare' ? preparationBudget : 24000);
   let submitted = false;
   let owned = null;
@@ -353,6 +371,10 @@ export async function operateDuohongModel(command) {
     modelInput.focus({preventScroll: true});
     const inputValue = Object.getOwnPropertyDescriptor(doc.defaultView.HTMLInputElement.prototype, 'value');
     for (const name of candidates) {
+      if (Date.now() >= deadline) {
+        editorIssue = 'catalogue-timeout';
+        return null;
+      }
       if (editorDocument(active) !== doc || !visible(dropdown) || !modelInput.isConnected || modelInput.readOnly) return null;
       inputValue.set.call(modelInput, name);
       modelInput.dispatchEvent(new doc.defaultView.Event('input', {bubbles: true}));
@@ -375,6 +397,7 @@ export async function operateDuohongModel(command) {
       }, 5000);
       if (option) return {option, dropdown, doc, model: name};
     }
+    if (Date.now() >= deadline) editorIssue = 'catalogue-timeout';
     return null;
   }
 
@@ -421,7 +444,7 @@ export async function operateDuohongModel(command) {
     if (!['prepare', 'save', 'verify'].includes(action) || !target
       || !['orderId', 'skuId', 'productId'].every(field => typeof target[field] === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(target[field]))
       || typeof target.shop !== 'string' || !target.shop || target.shop.length > 140
-      || !Array.isArray(candidates) || !candidates.length || candidates.length > 2
+      || !Array.isArray(candidates) || !candidates.length
       || !candidates.every(name => typeof name === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}()（） .+/_]{0,79}$/u.test(name) && name === name.trim())
       || typeof salt !== 'string' || !/^[a-f0-9-]{36}$/.test(salt) || typeof viewProof !== 'string' || !/^[a-f0-9]{64}$/.test(viewProof)
       || (action !== 'prepare' && (!before || !expectedCode(before, model) || expectedCode(before, model) !== afterCode

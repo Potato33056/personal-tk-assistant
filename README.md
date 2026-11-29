@@ -1,6 +1,6 @@
 # Personal TK Assistant
 
-面向自用的 TikTok Shop 商家后台浏览器扩展。当前版本为 **0.2.67**，原有业务按 TK 极光 v3.2.2 源码核对，新增商品工作台按本人 phonecase-workbench 规则迁移，界面沿用本项目的 Taste。作者账号、支付和私有授权暂缓，AI 使用本人配置的服务。
+面向自用的 TikTok Shop 商家后台浏览器扩展。当前版本为 **0.2.68**，原有业务按 TK 极光 v3.2.2 源码核对，新增商品工作台按本人 phonecase-workbench 规则迁移，界面沿用本项目的 Taste。作者账号、支付和私有授权暂缓，AI 使用本人配置的服务。
 
 ## 快速开始
 
