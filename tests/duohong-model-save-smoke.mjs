@@ -2,6 +2,26 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
+import {recognizeDuohongModel} from '../src/duohong-model-page.js';
+
+assert.equal(recognizeDuohongModel('Rosa, Samsung Galaxy A55'),'三星GALAXYA55');
+assert.equal(recognizeDuohongModel('Plata【No pendant, phone case only】, iPhone 16 pro'),'苹果16PRO');
+assert.equal(recognizeDuohongModel('Negro, Modelo: iPhone 17 Pro Máx.'),'苹果17PROMAX');
+assert.equal(recognizeDuohongModel('Galaxy A55 5G'),'三星GALAXYA555G');
+assert.equal(recognizeDuohongModel('iPhone 16 Pro, iPhone 16 Pro Max'),'');
+assert.equal(recognizeDuohongModel('Samsung Galaxy A55 / A35'),'');
+assert.equal(recognizeDuohongModel('Rosa, A55'),'');
+assert.equal(recognizeDuohongModel('1, iPhone 17, Pro Max'),'');
+assert.equal(recognizeDuohongModel('1, iPhone 17, PROMAX'),'');
+assert.equal(recognizeDuohongModel('Rosa, iPhone 17, E'),'');
+assert.equal(recognizeDuohongModel('Rosa, Samsung A55, 5G'),'');
+assert.equal(recognizeDuohongModel('iPhone 17 Pro Max, A5'),'');
+assert.equal(recognizeDuohongModel('iPhone 17 Pro Max, Nokia G42'),'');
+assert.equal(recognizeDuohongModel('iPhone 17 Pro Max, Modelo: no identificado'),'');
+assert.equal(recognizeDuohongModel('OPPO A55 A57'),'');
+assert.equal(recognizeDuohongModel('OPPO VIVO A55'),'');
+assert.equal(recognizeDuohongModel('OPPO 5G'),'');
+assert.equal(recognizeDuohongModel('Verde, OPPO A55 4G'),'OPPO A55 4G');
 
 const origin='https://fx.obrase.com';
 const nativeUrl=origin+'/hpiApp/web-shell/home2.html#/orderV6';
@@ -16,19 +36,20 @@ manifest.host_permissions.push(origin+'/*');
 await fs.writeFile(manifestPath,JSON.stringify(manifest));
 
 const baseOrder={id:'987654321098765437',sku:'17380111585089275504',product:'17380115589408818800',
-  shop:'TikTok_TEST-1_墨西哥',child:'hpi.DAO.itao_utf8.Order.C123T20261129S123test',code:'520005----6',model:'',image:'6',quantity:1};
+  shop:'TikTok_TEST-1_墨西哥',child:'hpi.DAO.itao_utf8.Order.C123T20261129S123test',code:'520005----6',model:'',image:'6',quantity:1,
+  attributes:'1, iPhone 17 Pro Máx.'};
 const newModel='苹果17PROMAX';
 const newCode='520005--苹果17PROMAX--6';
 
 function nativeFixture(initial) {
   const fixture=window.erpFixture={order:initial,clicks:0,pushes:0,opens:0,selections:0,mode:'persist'};
   const draw=()=>{
-    const {id,shop,sku,product,code,quantity,child}=fixture.order;
+    const {id,shop,sku,product,code,quantity,child,attributes}=fixture.order;
     document.querySelector('#fixture-root').innerHTML='<tr><td colspan="2">'+shop+' '+id+
       ' <img title="复制订单号" alt="复制订单号" width="9" height="10"></td><td>合计：1</td>'+
       '<td>PRIVATE-BUYER-FIXTURE</td><td><button>已付款</button></td></tr>'+
       '<tr><td colspan="99"><div class="box-body no-padding"><table><tbody><tr class="dropDiv" data-moid="'+child+'">'+
-      '<td></td><td><a>Funda simulada</a><input type="text" value="'+code+'"> 1, iPhone 17 Pro Máx. '+
+      '<td></td><td><a>Funda simulada</a><input type="text" value="'+code+'"> '+attributes+' '+
       '<span>SKUID:'+sku+'</span> <span>商品ID:'+product+'</span> <img title="复制商品ID" alt="复制商品ID" width="9" height="10"></td>'+
       '<td><input type="number" value="'+quantity+'"></td>'+
       '<td><img title="修改子订单New" alt="修改子订单New" width="12" height="12"><button>已付款</button></td>'+
@@ -67,15 +88,16 @@ function editorFixture() {
     two.classList.add('is-active');
     two.setAttribute('aria-checked','true');
   }
-  const {child,sku,product,model,image,quantity,code,material='',color=''}={...fixture.order,...fixture.editorValues};
+  const {child,sku,product,model,image,quantity,code,attributes,material='',color=''}={...fixture.order,...fixture.editorValues};
   document.querySelector('.overflow-auto').innerHTML='<div class="mb-2 bg-blue-100" data-moid="'+child+'"><div class="goodsItem">'+
-    '<div>属性: <span>1 ,iPhone 17 Pro Máx.</span></div><div>编码: <span>'+code+'</span></div><div>平台编码: <span></span></div>'+
+    '<div>属性: <span>'+attributes.replace(', ',' ,')+'</span></div><div>编码: <span>'+code+'</span></div><div>平台编码: <span></span></div>'+
     '<div>商品ID: <span>'+product+'</span> skuID: <span>'+sku+'</span> 一级编码: <span>TEST-10</span></div></div>'+
     '<div class="flex items-center px-4 mt-1"><div class="el-select"><input class="el-input__inner" placeholder="请选择工厂" readonly value="520005 /"></div>'+
     '<div class="el-select custom-select"><div class="el-input"><input class="el-input__inner" placeholder="型号" readonly value="'+model+'"></div>'+
     '<div class="el-select-dropdown el-popper popper-wrapper" hidden><ul>'+
     '<li class="el-select-dropdown__item"><span>苹果17PROMAX</span> <span>苹果17PROMAX</span></li>'+
     '<li class="el-select-dropdown__item"><span>苹果17PRO</span> <span>苹果17PRO</span></li>'+
+    '<li class="el-select-dropdown__item"><span>三星GALAXYA55</span><span>三星GALAXYA55</span></li>'+
     '</ul></div></div><input class="el-input__inner" placeholder="材质" readonly value="'+material+'">'+
     '<input class="el-input__inner" placeholder="颜色" readonly value="'+color+'">'+
     '<input placeholder="图片" value="'+image+'"><input type="number" value="'+quantity+'"></div></div>';
@@ -156,11 +178,26 @@ try{
   const rpc=(action,payload={})=>app.evaluate(args=>chrome.runtime.sendMessage({type:'DUOHONG_ORDERS',...args}),{action,payload});
   const counters=()=>native.evaluate(()=>({clicks:erpFixture.clicks,pushes:erpFixture.pushes,opens:erpFixture.opens}));
   const read=()=>rpc('read');
-  const prepare=(connection,model=newModel)=>rpc('prepareModel',{connection,orderId:baseOrder.id,skuId:baseOrder.sku,productId:baseOrder.product,model});
+  const prepare=(connection,extra={})=>rpc('prepareModel',{connection,orderId:baseOrder.id,skuId:baseOrder.sku,productId:baseOrder.product,...extra});
   assert.equal((await rpc('saveModel',{approvalId:'00000000-0000-0000-0000-000000000000'})).ok,false);
   const initial=await read();
   assert.equal(initial.ok,true,initial.error);
   assert.equal((await counters()).clicks,0);
+  assert.equal((await prepare(initial.data.connection,{model:'苹果17PRO'})).ok,false,'caller-supplied models cannot replace the purchased variant');
+  await native.evaluate(()=>{erpFixture.order.attributes='Rosa, iPhone 17 Pro, Samsung Galaxy A55';erpFixture.draw();});
+  const ambiguous=await prepare(initial.data.connection);
+  assert.equal(ambiguous.code,'DUOHONG_MODEL_ATTRIBUTES');
+  assert.equal((await counters()).opens,0,'ambiguous attributes do not open a native draft');
+  await native.evaluate(()=>{erpFixture.order.attributes='Rosa, Samsung Galaxy A55';erpFixture.draw();});
+  const galaxy=await prepare(initial.data.connection);
+  assert.equal(galaxy.data?.model,'三星GALAXYA55',galaxy.detail);
+  assert.equal(galaxy.data.afterCode,'520005--三星GALAXYA55--6');
+  await native.evaluate(()=>{erpFixture.order.attributes='Negro, iPhone 17 Plus';erpFixture.draw();});
+  const unavailable=await prepare(initial.data.connection);
+  assert.equal(unavailable.ok,false,'a recognized model with no exact factory entry cannot be approved');
+  assert.match(unavailable.detail,/未找到唯一匹配/);
+  assert.equal(await native.locator('.edit-trade-layer').count(),0);
+  await native.evaluate(attributes=>{erpFixture.order.attributes=attributes;erpFixture.draw();},baseOrder.attributes);
 
   await native.evaluate(()=>{erpFixture.editorMethod=2;});
   assert.equal((await prepare(initial.data.connection)).ok,false,'unverified native method fails closed');
@@ -193,10 +230,9 @@ try{
   await app.getByText(baseOrder.id,{exact:true}).waitFor();
   await app.locator('[data-duohong-action="preview"]').first().click();
   await app.locator('[data-duohong-action="model"]').click();
-  await app.locator('input[name="duohong-model"]').fill(newModel);
-  await app.locator('[data-duohong-action="prepare-model"]').click();
   const save=app.locator('[data-duohong-action="save-model"]');
   await save.waitFor();
+  assert.equal(await app.locator('dialog[open] input').count(),0,'recognition goes directly to review without a model input');
   const successfulId=await app.evaluate(async()=>{
     const key='duohong.model.approval.v1';
     return (await chrome.storage.session.get(key))[key].id;

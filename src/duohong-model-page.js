@@ -1,3 +1,31 @@
+// Match complete model fragments from the purchased variant. Short names such
+// as A55 are shared by several brands and cannot identify a device on their own.
+export function recognizeDuohongModel(attributes) {
+  if (typeof attributes !== 'string' || !attributes || attributes.length > 1000) return '';
+  const brands = /IPHONE|APPLE|苹果|SAMSUNG|三星|GALAXY|OPPO|VIVO|REDMI|XIAOMI|MOTOROLA|MOTO|PIXEL|HONOR|HUAWEI|ONEPLUS|REALME|INFINIX|TECNO|ZTE|NOKIA|POCO/;
+  const modelLabel = /^(?:MODELO?|DEVICE|机型|型号)\s*[:：]\s*/;
+  const models = new Set();
+  const variants = attributes.normalize('NFKD').replace(/\p{M}/gu, '').toUpperCase().split(/[,，;；|\n]+/);
+  for (const field of variants) {
+    const trimmed = field.trim();
+    const name = trimmed.replace(modelLabel, '').replace(/\.$/, '').replace(/\s+/g, ' ');
+    if (!brands.test(name)) {
+      if (modelLabel.test(trimmed) || /^(?:\d{2}|[ESCX]|XS|XR|SE|\+)$/.test(name)
+        || /^(?:PRO(?:[ _-]*(?:MAX|PLUS))?|MAX|PLUS|ULTRA|MINI|AIR|FE|LTE)(?:\b|_)/.test(name)
+        || (/\p{L}/u.test(name) && /\d/.test(name))) return '';
+      continue;
+    }
+    const apple = name.match(/^(?:APPLE\s*)?(?:IPHONE|苹果)\s*(\d{1,2}|XS|XR|X|SE)\s*(PRO\s*MAX|PRO|PLUS|MINI|MAX|AIR|E|S|C)?$/);
+    const galaxy = name.match(/^(?:(?:SAMSUNG|三星)\s*(?:GALAXY\s*)?|GALAXY\s*)([ASMF]\s*\d{1,3}|NOTE\s*\d{1,2}|Z\s*(?:FLIP|FOLD)\s*\d{1,2})\s*(ULTRA|PLUS|PRO|FE|\+)?\s*(LTE|[45]G)?$/);
+    const other = name.match(/^(?:OPPO|VIVO|REDMI|XIAOMI|MOTOROLA|MOTO|GOOGLE PIXEL|HONOR|HUAWEI|ONEPLUS|REALME|INFINIX|TECNO|ZTE|POCO)\s+((?:[A-Z]+\s+){0,2})([A-Z]*\d{1,4}[A-Z]*)(?:\s+(?:PRO\s+(?:MAX|PLUS)|PRO|MAX|PLUS|ULTRA|NEO|LITE))?(?:\s+(?:LTE|[45]G))?$/);
+    if (apple) models.add('苹果' + apple.slice(1).join('').replaceAll(' ', ''));
+    else if (galaxy) models.add('三星GALAXY' + galaxy.slice(1).join('').replaceAll(' ', ''));
+    else if (other && !brands.test(other[1] + other[2]) && !/^[45]G$/.test(other[2])) models.add(name);
+    else return '';
+  }
+  return models.size === 1 ? models.values().next().value : '';
+}
+
 // Chrome serializes this function into the isolated world of the native order tab.
 export async function operateDuohongModel(command) {
   const origin = 'https://fx.obrase.com';

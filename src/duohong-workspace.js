@@ -12,7 +12,8 @@ const statusMessages = {
   DUOHONG_PARSE: ['当前订单列表读取失败', '请确认多鸿已显示完整列表，再重新读取。'],
   DUOHONG_PAGE: ['翻页结果未确认', '请回到多鸿核对当前页，再重新读取。'],
   DUOHONG_BUSY: ['多鸿正在处理请求', '等当前操作完成后重新操作。'],
-  DUOHONG_MODEL: ['无法准备保存型号', '请按工厂目录核对型号和当前生产编码，再重试。'],
+  DUOHONG_MODEL: ['无法准备保存型号', '请核对购买规格、工厂目录和当前生产编码。'],
+  DUOHONG_MODEL_ATTRIBUTES: ['型号待复核', '购买规格中没有可唯一识别的机型。'],
   DUOHONG_CHANGED: ['订单商品字段已变化', '请重新读取订单，再核对目标商品。'],
   DUOHONG_PENDING: ['该商品有待核对的保存结果', '请先核对上次保存的结果。']
 };
@@ -78,8 +79,8 @@ function matchDetails(order, orderScope) {
       <div><dt>当前生产编码</dt><dd>${toText(line.code)}</dd></div>
     </dl>
     <div class="dh-match-actions">
-      <p class="dh-match-status ${!editable && line.attributes && line.code ? 'muted' : 'dh-review'}">${editable ? '型号空白 · 待填写' : line.attributes && line.code ? '已读取原始值 · 匹配待确认' : '规格或生产编码缺失 · 待复核'}</p>
-      ${editable ? button('补填型号', 'model', `class="wb-link" data-index="${index}" aria-label="SKU ${escape(line.skuId)} 补填型号"`) : ''}
+      <p class="dh-match-status ${!editable && line.attributes && line.code ? 'muted' : 'dh-review'}">${editable ? '可按购买规格识别型号' : line.attributes && line.code ? '已读取原始值 · 匹配待确认' : '规格或生产编码缺失 · 待复核'}</p>
+      ${editable ? button('识别型号', 'model', `class="wb-link" data-index="${index}" aria-label="SKU ${escape(line.skuId)} 识别型号"`) : ''}
     </div>
   </article>`;
   }).join('');
@@ -100,7 +101,6 @@ export function mountDuohongWorkspace(host, {
   let dialogTrigger = null;
   let previewContext = null;
   let modelTarget = null;
-  let typedModel = '';
   let approval = null;
   let modelBusy = false;
   let pendingModels = [];
@@ -137,7 +137,7 @@ export function mountDuohongWorkspace(host, {
         <ol class="wb-stage-timeline" aria-label="处理流程">
           <li class="wb-stage-done">读取订单</li><li class="wb-stage-done">匹配预览</li><li>保存核验</li><li>推工</li><li>查询结果</li>
         </ol>
-        <p class="wb-note">可在匹配预览中补填空白型号，确认保存后核对结果。推工待实单核验。</p>
+        <p class="wb-note">根据购买规格识别空白型号，确认保存后核对结果。推工待实单核验。</p>
       </section>
       <section class="surface wb-products dh-orders" aria-labelledby="dh-orders-title" aria-busy="${busy}">
         <div class="wb-product-head"><h2 id="dh-orders-title">订单列表</h2><span class="muted">${snapshot?.status ? `多鸿当前状态 · ${escape(snapshot.status)}` : '以多鸿当前页面为准'}</span></div>
@@ -211,7 +211,7 @@ export function mountDuohongWorkspace(host, {
   function displayPreview() {
     const {order, orderScope} = previewContext;
     showDialog('preview', '匹配预览', `<p class="dh-detail-meta"><strong>订单 ${escape(order.id)}</strong> <span class="muted">${toText(order.shop)}</span></p>
-      <p class="wb-note">逐行对照购买规格与现有编码。型号按工厂目录填写。</p>${matchDetails(order, orderScope)}
+      <p class="wb-note">识别型号时使用购买规格，并核对工厂目录。</p>${matchDetails(order, orderScope)}
       <div class="dh-detail-actions">${button('图库', 'gallery', 'class="wb-link"')}<span class="muted">推工待实单核验</span></div>`);
   }
 
@@ -241,17 +241,6 @@ export function mountDuohongWorkspace(host, {
     showDialog('gallery', '图库', '<p class="notice">图库入口已保留，待核对图库关联和实单回执后开放。</p>');
   }
 
-  function modelDraft() {
-    const {line} = modelTarget;
-    showDialog('model-input', '补填型号', `${identity(modelTarget)}
-      <dl class="dh-match-values">${field('购买规格', line.attributes)}${field('当前生产编码', line.code)}</dl>
-      <label class="dh-model-field">型号
-        <input type="text" name="duohong-model" value="${escape(typedModel)}" maxlength="80" autocomplete="off" aria-describedby="dh-model-hint" required>
-        <small class="muted" id="dh-model-hint">按工厂目录原样填写，下一步核对保存内容。</small>
-      </label>`, {focus: '[name="duohong-model"]', footer:
-      button('返回预览', 'back-preview') + button('准备保存确认', 'prepare-model', 'class="primary"')});
-  }
-
   function startModel(index) {
     const line = previewContext?.order.lines[index];
     if (!previewContext || !canFillModel(previewContext.order, line, previewContext.orderScope)) return;
@@ -263,9 +252,8 @@ export function mountDuohongWorkspace(host, {
       return;
     }
     approval = null;
-    typedModel = '';
-    modelTarget = {orderId: order.id, skuId: line.skuId, productId: line.productId, connection, line};
-    modelDraft();
+    modelTarget = {orderId: order.id, skuId: line.skuId, productId: line.productId, connection};
+    void prepareModel();
   }
 
   function confirmModel(ready) {
@@ -274,34 +262,27 @@ export function mountDuohongWorkspace(host, {
       <dl class="dh-match-values">${field('购买规格', before.attributes)}</dl>
       <section class="dh-model-change" aria-labelledby="dh-model-change-title">
         <h3 id="dh-model-change-title">本次变更</h3>
-        <dl class="dh-match-values">${field('原型号', before.model)}${field('新型号', ready.model)}
+        <dl class="dh-match-values">${field('原型号', before.model)}${field('识别型号', ready.model)}
           ${field('原生产编码', before.code)}${field('预期生产编码', ready.afterCode)}</dl>
       </section>
       <section class="dh-model-change" aria-labelledby="dh-model-preserve-title">
         <h3 id="dh-model-preserve-title">保留原值</h3>
         <dl class="dh-match-values">${field('数量', before.quantity)}${field('工厂', before.factory)}
           ${field('颜色', before.color)}${field('材质', before.material)}${field('图片', before.image)}</dl>
-      </section>`, {footer: button('返回填写', 'model-draft') + button('确认保存型号', 'save-model', 'class="primary"')});
+      </section>`, {footer: button('返回预览', 'back-preview') + button('确认保存型号', 'save-model', 'class="primary"')});
   }
 
   async function prepareModel() {
-    const input = dialog.querySelector('[name="duohong-model"]');
-    if (modelBusy || !input || !modelTarget) return;
-    if (!input.value.trim()) {
-      input.setCustomValidity('请输入工厂目录中的型号。');
-      input.reportValidity();
-      return;
-    }
-    const model = typedModel = input.value.trim();
+    if (modelBusy || !modelTarget) return;
     const {connection, orderId, skuId, productId} = modelTarget;
     const current = ++dialogVersion;
     modelBusy = true;
-    showDialog('model-wait', '正在准备保存确认', '<p class="muted" role="status" tabindex="-1">正在读取工厂型号和子订单字段…</p>',
+    showDialog('model-wait', '正在识别型号', '<p class="muted" role="status" tabindex="-1">正在核对购买规格和工厂型号目录…</p>',
       {footer: '', focus: '[role="status"]'});
     try {
-      const ready = await request('prepareModel', {connection, orderId, skuId, productId, model});
+      const ready = await request('prepareModel', {connection, orderId, skuId, productId});
       if (signal.aborted || current !== dialogVersion || !dialog.open) return;
-      if (!ready?.approvalId || ready.orderId !== orderId || ready.skuId !== skuId || ready.model !== model || !ready.before || !ready.afterCode) {
+      if (!ready?.approvalId || ready.orderId !== orderId || ready.skuId !== skuId || !ready.model || !ready.before || !ready.afterCode) {
         throw Object.assign(new Error(), {code: 'DUOHONG_CHANGED'});
       }
       modelBusy = false;
@@ -311,9 +292,8 @@ export function mountDuohongWorkspace(host, {
       if (signal.aborted || current !== dialogVersion || !dialog.open) return;
       modelBusy = false;
       const issue = statusMessages[caught?.code] ?? ['型号确认未生成', '请核对多鸿的当前订单，再重新准备。'];
-      const retry = !['DUOHONG_CHANGED', 'DUOHONG_SCOPE', 'DUOHONG_PENDING'].includes(caught?.code);
-      showDialog('model-error', '准备保存型号', `<p class="notice" role="alert"><strong>${issue[0]}</strong> ${escape(caught?.detail || issue[1])}</p>`,
-        retry ? {footer: button('返回填写', 'model-draft', 'class="primary"')} : {});
+      showDialog('model-error', '识别型号', `<p class="notice" role="alert"><strong>${issue[0]}</strong> ${escape(caught?.detail || issue[1])}</p>`,
+        {footer: button('返回预览', 'back-preview')});
     }
   }
 
@@ -331,7 +311,7 @@ export function mountDuohongWorkspace(host, {
     const issue = ['unsent', 'unknown'].includes(record.outcome) ? statusMessages[record.reason] : null;
     const fields = record.observed && record.outcome === 'verified'
       ? field('已核验型号', record.observed.model) + field('已核验生产编码', record.observed.code)
-      : field('本次填写型号', record.model);
+      : field('本次识别型号', record.model);
     showDialog('model-result', title, `${identity(record)}
       <dl class="dh-match-values">${fields}</dl>
       <p class="notice" role="status" tabindex="-1">${issue ? `${issue[0]}。 ${issue[1]}` : text}</p>`, {
@@ -404,12 +384,7 @@ export function mountDuohongWorkspace(host, {
     else if (action === 'model') startModel(Number(index));
     else if (action === 'back-preview') {
       modelTarget = approval = null;
-      typedModel = '';
       displayPreview();
-    } else if (action === 'prepare-model') void prepareModel();
-    else if (action === 'model-draft') {
-      approval = null;
-      modelDraft();
     } else if (action === 'save-model' && approval && modelTarget) {
       const {approvalId, orderId, skuId, model} = approval;
       approval = null;
@@ -423,22 +398,12 @@ export function mountDuohongWorkspace(host, {
   dialog.addEventListener('cancel', event => {
     if (modelBusy && dialog.querySelector('[data-duohong-panel]')) event.preventDefault();
   }, {signal});
-  dialog.addEventListener('input', event => {
-    if (event.target.matches('[name="duohong-model"]')) event.target.setCustomValidity('');
-  }, {signal});
-  dialog.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !event.isComposing && event.target.matches('[name="duohong-model"]')) {
-      event.preventDefault();
-      void prepareModel();
-    }
-  }, {signal});
   dialog.addEventListener('close', () => {
     if (dialog.open || !dialog.querySelector('[data-duohong-panel]')) return;
     ++dialogVersion;
     dialog.classList.remove('wb-modal', 'dh-modal');
     dialog.replaceChildren();
     previewContext = modelTarget = approval = displayedResult = null;
-    typedModel = '';
     listedResults = [];
     if (dialogTrigger?.isConnected) dialogTrigger.focus({preventScroll: true});
     else if (dialogTrigger) restoreFocus('read');

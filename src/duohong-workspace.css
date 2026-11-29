@@ -152,14 +152,6 @@
 
 .dh-model-identity,
 .dh-modal .modal-body > .dh-match-values { margin-top: 0; }
-.dh-model-field {
-  display: grid;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.dh-model-field input { min-width: 0; width: 100%; }
-.dh-model-field small { font-weight: 400; }
 .dh-model-change h3 { margin: 0; }
 .dh-model-change .dh-match-values { margin-top: 8px; }
 
