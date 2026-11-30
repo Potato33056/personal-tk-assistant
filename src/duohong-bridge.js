@@ -106,8 +106,22 @@ export function installDuohongBridge({chromeApi = globalThis.chrome} = {}) {
   const issued = new Map();
   const invalidated = new Set();
   let modelBusy = false;
-  // The random salt makes the opaque account/filter scope useful only in this worker.
-  const salt = crypto.randomUUID();
+  let saltReady;
+
+  function scopeSalt() {
+    const key = 'duohongScopeSalt';
+    // A read-only scope remains comparable when Chrome restarts the worker.
+    saltReady ??= chromeApi.storage.session.get(key).then(async records => {
+      if (uuid(records[key])) return records[key];
+      const salt = crypto.randomUUID();
+      await chromeApi.storage.session.set({[key]: salt});
+      return salt;
+    }).catch(error => {
+      saltReady = undefined;
+      throw error;
+    });
+    return saltReady;
+  }
 
   async function orderTabFor(sender, tabId) {
     const windowId = sender.tab?.windowId;
@@ -166,7 +180,7 @@ export function installDuohongBridge({chromeApi = globalThis.chrome} = {}) {
       }
       if (action === 'verifyModel' && !receipt) return failure('DUOHONG_CHANGED');
       if (action === 'pendingModels' && !pending.length) return {ok: true, data: {pending: []}};
-      const binding = preparing ? {connection: payload.connection, salt} : savedApproval ?? receipt;
+      const binding = preparing ? {connection: payload.connection, salt: await scopeSalt()} : savedApproval ?? receipt;
       const tab = await orderTabFor(sender, preparing || savedApproval ? binding.connection.tabId : undefined);
       if (!tab) return failure('DUOHONG_TAB');
       if (locks.has(tab.id)) return failure('DUOHONG_BUSY');
@@ -256,10 +270,12 @@ export function installDuohongBridge({chromeApi = globalThis.chrome} = {}) {
     const payload = message.payload ?? {};
     if (typeof payload !== 'object' || Array.isArray(payload)) return failure('DUOHONG_SCOPE');
     if (modelActions.has(action)) return changeModel(action, payload, sender);
-    if (action !== 'read' && action !== 'page') return failure('DUOHONG_SCOPE');
+    const rechecking = action === 'recheck';
+    if (action !== 'read' && action !== 'page' && !rechecking) return failure('DUOHONG_SCOPE');
     const {connection, direction} = payload;
     if (connection !== undefined && !validConnection(connection)) return failure('DUOHONG_SCOPE');
-    if (connection && !sameConnection(issued.get(connection.tabId), connection)) return failure('DUOHONG_SCOPE');
+    if (rechecking && !connection) return failure('DUOHONG_SCOPE');
+    if (connection && !rechecking && !sameConnection(issued.get(connection.tabId), connection)) return failure('DUOHONG_SCOPE');
     if (action === 'page' && (!connection?.page || !['next', 'previous'].includes(direction))) return failure('DUOHONG_SCOPE');
     if (!await chromeApi.permissions.contains(permission)) return failure('DUOHONG_PERMISSION');
 
@@ -277,12 +293,13 @@ export function installDuohongBridge({chromeApi = globalThis.chrome} = {}) {
     locks.add(tab.id);
     // Consume the current page capability before clicking. A retry must first read the visible page.
     try {
-      if (connection && !sameConnection(issued.get(tab.id), connection)) return failure('DUOHONG_SCOPE');
+      if (connection && !rechecking && !sameConnection(issued.get(tab.id), connection)) return failure('DUOHONG_SCOPE');
       if (action === 'page') issued.delete(tab.id);
       const target = connection
         ? {tabId: tab.id, documentIds: [connection.documentId]}
         : {tabId: tab.id, frameIds: [0]};
-      const command = {action, salt, ...(connection ? {page: connection.page, scope: connection.scope} : {}),
+      const command = {action: rechecking ? 'read' : action, salt: await scopeSalt(),
+        ...(connection ? {page: connection.page, scope: connection.scope} : {}),
         ...(action === 'page' ? {direction} : {})};
       const results = await chromeApi.scripting.executeScript({target, world: 'ISOLATED', func: readDuohongPage, args: [command]});
       const result = results[0];
@@ -292,11 +309,13 @@ export function installDuohongBridge({chromeApi = globalThis.chrome} = {}) {
       if (invalidated.has(tab.id) || !isOrderTab(latest) || latest.url !== tab.url) return failure('DUOHONG_SCOPE');
       const reply = result.result;
       if (!reply?.ok) {
-        if (reply?.code !== 'DUOHONG_BUSY') issued.delete(tab.id);
+        if (reply?.code !== 'DUOHONG_BUSY' && !rechecking) issued.delete(tab.id);
         return failure(Object.hasOwn(messages, reply?.code) ? reply.code : 'DUOHONG_PARSE');
       }
       const {scope, ...data} = reply.data;
-      const token = action === 'read' && connection ? connection.token : crypto.randomUUID();
+      const present = issued.get(tab.id);
+      const sameView = present?.documentId === result.documentId && present.scope === scope && present.page === data.page;
+      const token = rechecking && sameView ? present.token : action === 'read' && connection ? connection.token : crypto.randomUUID();
       const nextConnection = {tabId: tab.id, documentId: result.documentId, scope, page: data.page, token};
       if (!validConnection(nextConnection)) return failure('DUOHONG_PARSE');
       issued.set(tab.id, nextConnection);

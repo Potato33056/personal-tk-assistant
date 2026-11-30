@@ -219,7 +219,47 @@ export async function readDuohongPage(command) {
     });
   }
 
-  function product(scope, row, quantityCell, single) {
+  function productImage(scope, productCell, row, titleLink, single) {
+    function imageUrl(value) {
+      if (!value || value.length > 4096) return '';
+      try {
+        const url = new URL(value, origin);
+        const cdn = /(?:^|\.)(?:ibyteimg\.com|tiktokcdn(?:-us|-eu)?\.com)$/.test(url.hostname);
+        return url.protocol === 'https:' && !url.username && !url.password && !url.port && !url.hash
+          && (cdn || url.origin === origin) ? url.href : '';
+      } catch {
+        return '';
+      }
+    }
+
+    function imagesIn(root, beforeTitle) {
+      const urls = new Set();
+      for (const element of find(root, 'img,[style*="background" i]')) {
+        if (element.closest(rowSelector) !== row || (beforeTitle && !(element.compareDocumentPosition(titleLink) & Node.DOCUMENT_POSITION_FOLLOWING))) continue;
+        const {width, height} = element.getBoundingClientRect();
+        if (width < 24 || height < 24 || /复制|修改|删除|调整|赠品/.test((element.title || '') + (element.getAttribute('alt') || ''))) continue;
+        const background = element instanceof HTMLImageElement
+          ? ''
+          : getComputedStyle(element).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1];
+        const sources = [element.currentSrc, element.getAttribute('src'), element.getAttribute('data-src'), background];
+        const image = sources.map(imageUrl).find(Boolean);
+        if (image) urls.add(image);
+      }
+      return urls;
+    }
+
+    const local = imagesIn(scope, false);
+    if (local.size) return local.size === 1 ? [...local][0] : '';
+    if (!single) return '';
+    // In V6 the SKU/title container can be a sibling of the thumbnail.
+    // Expand only inside the same native child, even if its SKU repeats.
+    const inCell = imagesIn(productCell, false);
+    if (inCell.size) return inCell.size === 1 ? [...inCell][0] : '';
+    const inRow = imagesIn(row, true);
+    return inRow.size === 1 ? [...inRow][0] : '';
+  }
+
+  function product(scope, productCell, row, quantityCell, single) {
     const text = content(scope);
     const links = find(scope, 'a').filter(link => {
       const label = content(link);
@@ -240,14 +280,7 @@ export async function readDuohongPage(command) {
     const controls = find(quantityScope, 'input[type="number"],[role="spinbutton"]');
     const rawQuantity = controls.length === 1 ? controls[0].value ?? controls[0].getAttribute('aria-valuenow') : content(quantityScope);
     const quantity = countOf(rawQuantity);
-    let image = '';
-    const thumbnail = find(scope, 'img').find(node => (node.currentSrc || node.getAttribute('src')) && !/复制|修改/.test(node.title + node.alt));
-    if (thumbnail) {
-      try {
-        const url = new URL(thumbnail.currentSrc || thumbnail.src, origin);
-        if (url.origin === origin && !url.username && !url.password && !url.search && !url.hash) image = url.href;
-      } catch { /* An optional thumbnail can be unavailable. */ }
-    }
+    const image = productImage(scope, productCell, row, titleLink, single);
     return {productId, skuId, title: title.slice(0, 500), attributes, code, quantity, image};
   }
 
@@ -309,7 +342,7 @@ export async function readDuohongPage(command) {
       if (scopes.length !== marked.length || scopes.some(scope => !scope)) return null;
       const quantityCell = cellAt(indexes.quantity)?.cell;
       for (const scope of scopes) {
-        const item = product(scope, row, quantityCell === productCell ? undefined : quantityCell, scopes.length === 1);
+        const item = product(scope, productCell, row, quantityCell === productCell ? undefined : quantityCell, scopes.length === 1);
         if (!item) return null;
         current.lines.push(item);
       }

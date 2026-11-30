@@ -8,6 +8,8 @@ const url=origin+'/hpiApp/web-shell/home2.html#/orderV6';
 const reports=path.resolve('reports');
 const temp=await fs.mkdtemp(path.join(reports,'duohong-test-'));
 const extension=path.join(temp,'extension');
+const artwork = ['image13.jpeg','image12.jpeg'].map(name=>path.join('src','workbench-assets','images',name));
+const designImages = await Promise.all(artwork.map(async file => (await fs.readFile(file)).toString('base64')));
 const manifest=JSON.parse(await fs.readFile('dist/manifest.json','utf8'));
 assert.ok(!manifest.host_permissions.includes(origin+'/*'));
 // Pregrant the test origin in this isolated manifest copy.
@@ -17,8 +19,8 @@ await fs.writeFile(path.join(extension,'manifest.json'),JSON.stringify(manifest)
 
 const orders=[
   ['987654321098765431','TikTok_TEST-1_墨西哥',[
-    ['Funda simulada A','17380111585089275504','[A, iPhone 15 Pro Max','520005-四角防摔壳[全屏]-苹果15PROMAX-透明[0]-DEMO',1],
-    ['Funda simulada B','17380111585089275505','Blanco, iPhone 17','520005----无图',2]
+    ['Funda simulada A','17380111585089275504','[A, iPhone 15 Pro Max','520005-二合一光面菲林壳-苹果15PROMAX-透明[0]-DEMO',1],
+    ['Funda simulada B','17380111585089275505','Blanco con puntos negros, Galaxia S23FE','520005----无图',2]
   ]],
   ['987654321098765432','TikTok_TEST-2_墨西哥',[
     ['Funda simulada C','17380111585089275506','Rosa, iPhone 16','520005----6',3]
@@ -38,11 +40,14 @@ function script(orders){
   };
   const draw=(page,delayLines=false)=>{
     const [id,shop,products]=orders[page-1];
-    const rows=products.map(([title,sku,attributes,code,quantity])=>
-      '<tr class="dropDiv"><td></td><td><div class="product"><a title="'+title+'">'+title+'</a><input type="text" value="'+code+'"> <span>'+attributes+'</span> '+
+    const rows=products.map(([title,sku,attributes,code,quantity],index)=>{
+      const productImage = index === 0 ? '<img alt="款式图" width="48" height="48" src="/fixture-artwork-0.jpeg">' : '';
+      const rowImage = index === 1 ? '<span data-fixture-thumbnail style="display:block;width:48px;height:48px;background-image:url(/fixture-artwork-1.jpeg?variant=1)"></span>' : '';
+      return '<tr class="dropDiv"><td>'+rowImage+'</td><td>'+productImage+'<div class="product"><a title="'+title+'">'+title+'</a><input type="text" value="'+code+'"> <span>'+attributes+'</span> '+
       '<span title="'+sku+'">SKUID:'+sku+'</span><span title="17380115589408818800">商品ID:17380115589408818800</span>'+
       '<img alt="复制商品ID" title="复制商品ID"></div></td><td><div title="数量"><input type="number" min="1" value="'+quantity+'"></div></td>'+
-      '<td><img alt="修改子订单New" title="修改子订单New"><button class="write">修改并推送</button></td><td>已付款</td></tr>').join('');
+      '<td><img alt="修改子订单New" title="修改子订单New"><button class="write">修改并推送</button></td><td>已付款</td></tr>';
+    }).join('');
     const tbody=document.querySelector('#fixture-order');
     const oldLines=tbody.querySelector('.box-body > table > tbody')?.innerHTML;
     tbody.innerHTML='<tr><td colspan="2"><input type="checkbox"><a>'+shop+'</a> '+id+
@@ -90,9 +95,13 @@ try{
     args:['--disable-extensions-except='+extension,'--load-extension='+extension,'--enable-unsafe-extension-debugging'],
     viewport:{width:1600,height:1100}
   });
-  await context.route('https://**/*',route=>new URL(route.request().url()).origin===origin&&route.request().isNavigationRequest()
-    ? route.fulfill({contentType:'text/html',body:fixture})
-    : route.abort());
+  await context.route('https://**/*',route=>{
+    const src=new URL(route.request().url());
+    if(src.origin!==origin)return route.abort();
+    const index=/^\/fixture-artwork-(0|1)\.jpeg$/.exec(src.pathname)?.[1];
+    if(index!==undefined)return route.fulfill({path:artwork[Number(index)],contentType:'image/jpeg'});
+    return route.request().isNavigationRequest()?route.fulfill({contentType:'text/html',body:fixture}):route.abort();
+  });
   let worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:2000}).catch(()=>null);
   if(!worker){
     const cdp=await context.newCDPSession(context.pages()[0]);
@@ -103,6 +112,60 @@ try{
   const app=await context.newPage();
   app.on('pageerror',error=>report.errors.push(error.message));
   await app.goto(base+'app.html');
+  const vision=await app.evaluate(async ()=>{
+    const {describeImage,rankShells,rankPrints,confirmedPrint}=await import('./duohong-vision.js');
+    const describe=async (purpose,{rim='#332433',camera='compact',pattern='tiles',ring=false}={})=>{
+      const canvas=new OffscreenCanvas(180,248);
+      const target=canvas.getContext('2d');
+      target.fillStyle='#fcfcfc';
+      target.fillRect(0,0,180,248);
+      target.fillStyle=rim;
+      target.beginPath();
+      target.roundRect(31,16,118,214,16);
+      target.fill();
+      target.fillStyle='#eeba8b';
+      target.fillRect(43,31,94,183);
+      for(let y=80;y<209;y+=12){
+        for(let x=47;x<133;x+=12){
+          const alternate=((x-47)/12+(y-80)/12)%2;
+          target.fillStyle=pattern==='tiles'?(alternate?'#391640':'#fabf91'):(alternate?'#7599cb':'#e4edea');
+          target.fillRect(x,y,pattern==='tiles'?12:4,12);
+        }
+      }
+      target.fillStyle='#181921';
+      target.fillRect(44,31,camera==='compact'?34:79,camera==='compact'?35:50);
+      for(const x of camera==='compact'?[54,67]:[55,81,108]){
+        target.fillStyle='#a4a8ad';
+        target.beginPath();
+        target.arc(x,44,5,0,2*Math.PI);
+        target.fill();
+      }
+      if(ring){
+        target.strokeStyle='#ffffef';
+        target.lineWidth=5;
+        target.beginPath();
+        target.arc(90,132,33,0,2*Math.PI);
+        target.stroke();
+      }
+      return describeImage(await canvas.convertToBlob(),purpose);
+    };
+    const order=await describe('order');
+    const references=[
+      {name:'同印花但开孔不同',descriptor:await describe('material',{camera:'wide',ring:true})},
+      {name:'同壳体但印花不同',descriptor:await describe('material',{pattern:'stripes'})}
+    ];
+    const designs=[
+      {name:'同壳体不同印花.jpg',descriptor:await describe('design',{pattern:'stripes'})},
+      {name:'同印花设计稿.jpg',descriptor:await describe('design',{rim:'#b46b56',camera:'wide'})}
+    ];
+    const materialRank=rankShells(order,references);
+    const printRank=rankPrints(order,designs);
+    const tie=rankPrints(order,[designs[1],{...designs[1],name:'重复印花.png'}]);
+    return {material:materialRank[0].entry.name,print:printRank[0].entry.name,
+      chosen:confirmedPrint(order,printRank)?.name,tie:confirmedPrint(order,tie)?.name??null};
+  });
+  assert.deepEqual(vision,{material:'同壳体但印花不同',print:'同印花设计稿.jpg',chosen:'同印花设计稿.jpg',tie:null});
+  report.checks.push('structural ranking ignores a competing identical print; print ranking ignores different rim and camera; unique file name and tied-result review');
   const rpc=(action,payload={})=>app.evaluate(({action,payload})=>chrome.runtime.sendMessage({type:'DUOHONG_ORDERS',action,payload}),{action,payload});
   assert.equal((await rpc('read')).ok,false,'missing tab is distinct from an empty list');
   const native=await context.newPage();
@@ -126,6 +189,9 @@ try{
   assert.equal(first.data.orders[0].status,'已付款');
   assert.deepEqual(first.data.orders[0].lines.map(line=>line.skuId),orders[0][2].map(line=>line[1]));
   assert.deepEqual(first.data.orders[0].lines.map(line=>line.quantity),[1,2]);
+  assert.deepEqual(first.data.orders[0].lines.map(line=>line.image),[
+    origin+'/fixture-artwork-0.jpeg',origin+'/fixture-artwork-1.jpeg?variant=1'
+  ],'each child has its own sibling thumbnail, including a signed style URL');
   assert.doesNotMatch(JSON.stringify(first),/PRIVATE-FIXTURE-/);
   const second=await rpc('page',{direction:'next',connection:first.data.connection});
   assert.equal(second.ok,true,second.error);
@@ -187,6 +253,7 @@ try{
   const read=app.locator('[data-duohong-action="read"]');
   await read.click();
   await app.getByText(orders[0][0],{exact:true}).waitFor();
+  await native.evaluate(()=>{document.querySelector('[data-fixture-thumbnail]').style.visibility='hidden';});
   await app.locator('[data-duohong-action="preview"]').first().click();
   const dialog=app.locator('dialog[open]');
   await dialog.waitFor();
@@ -196,9 +263,163 @@ try{
   assert.equal(await dialog.locator('.dh-match-line').count(),2,'each native nested line appears exactly once');
   assert.equal(await dialog.getByRole('button',{name:/^(保存|推工|记住)/}).count(),0);
   await app.screenshot({path:path.join(reports,'duohong-matching-readonly.png')});
+  await dialog.getByRole('button',{name:'自动录单',exact:true}).click();
+  // Exercise real Chromium directory handles, storage and traversal. Only the desktop picker is replaced.
+  await app.evaluate(async ([flowers,stars])=>{
+    const root=await navigator.storage.getDirectory();
+    const designs=await root.getDirectoryHandle('designs',{create:true});
+    const sub=await designs.getDirectoryHandle('sub',{create:true});
+    for(const [folder,name,bytes] of [[designs,'flower.jpeg',flowers],[sub,'stars-a.jpeg',stars],[sub,'stars-b.jpeg',stars]]){
+      const file=await folder.getFileHandle(name,{create:true});
+      const stream=await file.createWritable();
+      await stream.write(Uint8Array.from(atob(bytes),character=>character.charCodeAt(0)));
+      await stream.close();
+    }
+    window.showDirectoryPicker=async options=>{
+      window.fixturePickerOptions=options;
+      return designs;
+    };
+  },designImages);
+  await dialog.getByRole('button',{name:'管理图库范围',exact:true}).click();
+  await dialog.getByRole('button',{name:'添加目录',exact:true}).click();
+  await dialog.getByText('designs',{exact:true}).waitFor();
+  assert.equal(await app.evaluate(()=>window.fixturePickerOptions.mode),'read');
+  const recursive=dialog.getByRole('checkbox',{name:'包含子文件夹'});
+  assert.equal(await recursive.isChecked(),true);
+  await recursive.uncheck();
+  await dialog.getByRole('button',{name:'同步图库',exact:true}).click();
+  await dialog.getByText('已同步 1 张图片。',{exact:true}).waitFor();
+  await recursive.check();
+  await dialog.getByRole('button',{name:'同步图库',exact:true}).click();
+  await dialog.getByText('已同步 3 张图片。',{exact:true}).waitFor();
+  await dialog.getByRole('button',{name:'返回',exact:true}).click();
+  await dialog.getByRole('article',{name:'子单 2',exact:true}).getByText('暂无预览',{exact:true}).waitFor();
+  await native.evaluate(()=>{document.querySelector('[data-fixture-thumbnail]').style.visibility='visible';});
+  const rotated=await rpc('read');
+  assert.equal(rotated.ok,true,'another workbench read can rotate the current connection');
+  await native.evaluate(()=>{document.querySelector('#shop-filter').selectedIndex=1;});
+  await dialog.getByRole('button',{name:'自动匹配并填入'}).click();
+  await dialog.getByRole('alert').filter({hasText:'多鸿订单页已变化'}).waitFor();
+  await dialog.getByRole('button',{name:'刷新订单',exact:true}).waitFor();
+  assert.equal(await dialog.locator('.dh-entry-candidates').count(),0,'changed filter does not populate any draft');
+  await native.evaluate(()=>{document.querySelector('#shop-filter').selectedIndex=0;});
+  const cdp=await context.newCDPSession(app);
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.stopAllWorkers');
+  await cdp.detach();
+  const stale=await rpc('read',{connection:rotated.data.connection});
+  assert.equal(stale.code,'DUOHONG_SCOPE','worker restart drops the original in-memory connection');
+  assert.equal((await rpc('page',{connection:rotated.data.connection,direction:'next'})).code,'DUOHONG_SCOPE');
+  await app.evaluate(()=>{
+    let granted=false;
+    FileSystemDirectoryHandle.prototype.queryPermission=async ()=>granted?'granted':'prompt';
+    FileSystemDirectoryHandle.prototype.requestPermission=async options=>{
+      if(options.mode!=='read')throw new Error('unexpected permission request');
+      granted=true;
+      return 'granted';
+    };
+    const decode=window.createImageBitmap;
+    const pause=new Promise(resolve=>{window.fixtureResumeMatchingImages=resolve;});
+    window.createImageBitmap=async (...args)=>{
+      window.fixtureMatchingImagesStarted=true;
+      await pause;
+      return decode(...args);
+    };
+  });
+  await dialog.getByRole('button',{name:'自动匹配并填入'}).click();
+  await app.waitForFunction(()=>window.fixtureMatchingImagesStarted);
+  const secondModel=dialog.getByRole('article',{name:'子单 2',exact:true}).locator('[data-entry-field="model"]');
+  assert.equal(await secondModel.inputValue(),'三星GALAXYS23FE','the same click fills the model before image matching finishes');
+  assert.equal(await secondModel.getAttribute('readonly'),'');
+  await app.evaluate(()=>window.fixtureResumeMatchingImages());
+  await dialog.getByRole('button',{name:'授权读取图库',exact:true}).waitFor({timeout:30000});
+  assert.match(await dialog.locator('[data-entry-progress]').innerText(),/待读取授权/);
+  assert.equal(await dialog.locator('[data-entry-field="design"]').first().inputValue(),'');
+  await app.evaluate(()=>{
+    const read=FileSystemFileHandle.prototype.getFile;
+    const pause=new Promise(resolve=>{window.fixtureResumeDesignFiles=resolve;});
+    FileSystemFileHandle.prototype.getFile=async function(){
+      await pause;
+      return read.call(this);
+    };
+  });
+  await dialog.getByRole('button',{name:'授权读取图库',exact:true}).click();
+  const child2=dialog.getByRole('article',{name:'子单 2',exact:true});
+  const peer=child2.locator('[data-kind="recordedMaterials"]').first();
+  await peer.waitFor();
+  assert.match(await peer.innerText(),/二合一光面菲林壳/);
+  assert.equal(await peer.isEnabled(),true,'material references are available before the design directory finishes');
+  await app.evaluate(()=>window.fixtureResumeDesignFiles());
+  await dialog.getByRole('button',{name:'自动匹配并填入'}).waitFor({timeout:30000});
+  assert.match(await dialog.locator('[data-entry-progress]').innerText(),/匹配完成 · 已搜索 3 张/);
+  const child1=dialog.getByRole('article',{name:'子单 1',exact:true});
+  const value=(row,field)=>row.locator('[data-entry-field="'+field+'"]').inputValue();
+  assert.equal(await value(child1,'material'),'二合一光面菲林壳','existing production material wins over image suggestions');
+  assert.equal(await value(child2,'material'),'闪钻星星壳');
+  assert.equal(await value(child1,'design'),'flower.jpeg');
+  assert.equal(await value(child2,'design'),'','same-looking files remain review candidates');
+  assert.equal(await child2.getByRole('button',{name:'stars-a.jpeg',exact:true}).getAttribute('title'),'designs/sub/stars-a.jpeg');
+  await child2.getByRole('button',{name:'stars-a.jpeg',exact:true}).click();
+  assert.equal(await value(child2,'design'),'stars-a.jpeg');
+  assert.equal(await value(child1,'design'),'flower.jpeg','candidate only fills the selected child');
+  assert.equal(await value(child2,'quantity'),'2');
+  assert.equal(await child2.locator('.dh-thumbnail img').getAttribute('src'),origin+'/fixture-artwork-1.jpeg?variant=1');
+  await child2.getByRole('button',{name:'查全部广墨材质',exact:true}).click();
+  const search=dialog.getByRole('searchbox',{name:'搜索材质'});
+  await search.fill('透明天使眼');
+  await dialog.getByRole('button',{name:'透明天使眼',exact:true}).click();
+  assert.equal(await value(child2,'material'),'透明天使眼','an unranked catalogue entry can be chosen for this row');
+  assert.equal(await value(child1,'material'),'二合一光面菲林壳');
+  assert.equal(await native.evaluate(()=>window.fixtureWrites),0);
+  await app.screenshot({path:path.join(reports,'duohong-auto-entry-trial.png')});
+  await app.setViewportSize({width:390,height:844});
+  assert.equal(await dialog.locator('.modal-body').evaluate(body=>body.scrollWidth<=body.clientWidth+1),true);
+  await app.setViewportSize({width:1600,height:1100});
+  report.checks.push('local recursive folder, independent child images, distinct materials and filenames, ambiguous filename review, zero native writes');
+  report.checks.push('original material stays intact, same-product reference arrives before the design library, full catalogue correction stays within the child');
+  report.checks.push('matching preview recovers after worker restart and token rotation, changed query offers refresh');
+  report.checks.push('a remembered directory with a missing read grant offers authorization and automatically resumes matching on grant');
+  report.checks.push('Galaxia model resolved and rendered during the same matching click before images finish');
   await app.keyboard.press('Escape');
   await app.locator('[data-duohong-workbench] [data-duohong-action="gallery"]').click();
-  await app.getByText(/图库入口已保留/).waitFor();
+  await dialog.getByText('designs',{exact:true}).waitFor();
+  await app.keyboard.press('Escape');
+  await app.goto(base+'app.html?view=workbench-orders&gallery=1');
+  await dialog.getByText('designs',{exact:true}).waitFor();
+  const counters=await app.evaluate(async ()=>{
+    const {loadDesignScopes,loadDesignIndex}=await import('./duohong-library.js');
+    const [scope]=await loadDesignScopes();
+    const cached=await loadDesignIndex(scope.id);
+    return {recursive:scope.recursive,entries:cached.images.length,hasFile:'file' in cached.images[0]};
+  });
+  assert.deepEqual(counters,{recursive:true,entries:3,hasFile:false});
+  await app.evaluate(()=>{
+    const decode=window.createImageBitmap;
+    window.fixtureDesignDecodes=0;
+    window.createImageBitmap=(...args)=>{
+      window.fixtureDesignDecodes++;
+      return decode(...args);
+    };
+    window.showDirectoryPicker=async ()=>{throw new DOMException('Cancelled','AbortError');};
+  });
+  await dialog.getByRole('button',{name:'添加目录',exact:true}).click();
+  await dialog.getByText('designs',{exact:true}).waitFor();
+  await dialog.getByRole('button',{name:'同步图库',exact:true}).click();
+  await dialog.getByText('已同步 3 张图片。',{exact:true}).waitFor();
+  assert.equal(await app.evaluate(()=>window.fixtureDesignDecodes),0,'reopened library reuses unchanged descriptors');
+  await app.evaluate(async bytes=>{
+    const root=await navigator.storage.getDirectory();
+    const designs=await root.getDirectoryHandle('designs');
+    const sub=await designs.getDirectoryHandle('sub');
+    const file=await sub.getFileHandle('new.jpeg',{create:true});
+    const stream=await file.createWritable();
+    await stream.write(Uint8Array.from(atob(bytes),character=>character.charCodeAt(0)));
+    await stream.close();
+  },designImages[0]);
+  await dialog.getByRole('button',{name:'同步图库',exact:true}).click();
+  await dialog.getByText('已同步 4 张图片。',{exact:true}).waitFor();
+  assert.equal(await app.evaluate(()=>window.fixtureDesignDecodes),1,'only a newly added design is decoded');
+  report.checks.push('read-only directory picker, recursive toggle, cancel keeps scope, restart restores scope, incremental local index');
   await app.keyboard.press('Escape');
   await app.locator('[data-duohong-action="next"]').click();
   await app.getByText(orders[1][0],{exact:true}).waitFor();

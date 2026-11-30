@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 import {recognizeDuohongModels} from '../src/duohong-model-page.js';
+import {entryModelCandidates} from '../src/duohong-auto-entry.js';
 
 const recognizeDuohongModel = attributes => {
   const models = recognizeDuohongModels(attributes);
@@ -10,6 +11,12 @@ const recognizeDuohongModel = attributes => {
 };
 
 assert.equal(recognizeDuohongModel('Rosa, Samsung Galaxy A55'),'三星GALAXYA55');
+assert.equal(recognizeDuohongModel('Blanco con puntos negros, Galaxia S23FE'),'三星GALAXYS23FE');
+assert.deepEqual(entryModelCandidates({attributes:'iPhone 17 / Nokia G42'}),[]);
+assert.deepEqual(entryModelCandidates({attributes:'Galaxia A15 4G/5G'}),[]);
+assert.deepEqual(entryModelCandidates({attributes:'Galaxia A15, Versión global'}),[]);
+assert.deepEqual(entryModelCandidates({attributes:'Galaxia A55 5G'}),['三星GALAXYA555G']);
+assert.deepEqual(entryModelCandidates({attributes:'beige, iPhone 17 Pro Máx./iPhone 18 Pro Máx'}),['苹果17PROMAX','苹果18PROMAX']);
 assert.equal(recognizeDuohongModel('Plata【No pendant, phone case only】, iPhone 16 pro'),'苹果16PRO');
 assert.equal(recognizeDuohongModel('Negro, Modelo: iPhone 17 Pro Máx.'),'苹果17PROMAX');
 assert.equal(recognizeDuohongModel('Galaxy A55 5G'),'三星GALAXYA555G');

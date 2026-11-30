@@ -1,9 +1,10 @@
 // Match complete model fragments from the purchased variant. Short names such
 // as A55 are shared by several brands and cannot identify a device on their own.
-export function recognizeDuohongModels(attributes) {
+export function recognizeDuohongModels(attributes, {requireCompleteAlternatives = false} = {}) {
   if (typeof attributes !== 'string' || !attributes || attributes.length > 1000) return [];
   const brands = /IPHONE|APPLE|苹果|SAMSUNG|三星|GALAXY|OPPO|VIVO|REDMI|XIAOMI|MOTOROLA|MOTO|PIXEL|HONOR|HUAWEI|ONEPLUS|REALME|INFINIX|TECNO|ZTE|NOKIA|POCO/;
   const modelLabel = /^(?:MODELO?|DEVICE|机型|型号)\s*[:：]\s*/;
+  const standaloneVersion = /^(?:(?:[45]\s*G|LTE)(?:\s*\/\s*(?:[45]\s*G|LTE))*|(?:(?:VERSION|EDICION)\s+)?(?:CHINA|CHINESE|CN|GLOBAL|INTERNATIONAL|NACIONAL|INTERNACIONAL)(?:\s+(?:VERSION|EDICION))?|国内版?|国外版?|中国版|国行|国际版?)$/;
   function parseModel(fragment) {
     const apple = fragment.match(/^(?:APPLE\s*)?(?:IPHONE|苹果)\s*(\d{1,2}|XS|XR|X|SE)\s*(PRO\s*MAX|PRO|PLUS|MINI|MAX|AIR|E|S|C)?$/);
     if (apple) return {name: '苹果' + apple.slice(1).join('').replaceAll(' ', ''), family: 'IPHONE'};
@@ -16,7 +17,8 @@ export function recognizeDuohongModels(attributes) {
   }
 
   let models = [];
-  const variants = attributes.normalize('NFKD').replace(/\p{M}/gu, '').toUpperCase().split(/[,，;；|\n]+/);
+  const variants = attributes.normalize('NFKD').replace(/\p{M}/gu, '').toUpperCase()
+    .replace(/\bGALAXIA\b/g, 'GALAXY').split(/[,，;；|\n]+/);
   for (const field of variants) {
     const trimmed = field.trim();
     const name = trimmed.replace(modelLabel, '').replace(/\.$/, '').replace(/\s+/g, ' ');
@@ -24,6 +26,7 @@ export function recognizeDuohongModels(attributes) {
     const shared = name.match(/^(16|17)\s*E\s*\/\s*(16|17)\s*E\.?$/);
     const bareApplePair = shared && shared[1] !== shared[2];
     if (!bareApplePair && !brands.test(name)) {
+      if (requireCompleteAlternatives && standaloneVersion.test(name)) return [];
       if (modelLabel.test(trimmed) || /^(?:\d{2}|[ESCX]|XS|XR|SE|\+)$/.test(name)
         || /^(?:PRO(?:[ _-]*(?:MAX|PLUS))?|MAX|PLUS|ULTRA|MINI|AIR|FE|LTE)(?:\b|_)/.test(name)
         || (/\p{L}/u.test(name) && /\d/.test(name))) return [];
@@ -41,6 +44,7 @@ export function recognizeDuohongModels(attributes) {
     for (const [index, fragment] of fragments.entries()) {
       const series = /^\d/.test(fragment) ? inherited?.series ?? '' : '';
       const model = explicit[index] ?? (inherited && !brands.test(fragment) && parseModel(inherited.family + ' ' + series + fragment));
+      if (!model && requireCompleteAlternatives) return [];
       inherited = model || null;
       if (model) group.add(model.name);
     }

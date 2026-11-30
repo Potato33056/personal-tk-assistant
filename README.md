@@ -1,6 +1,6 @@
 # Personal TK Assistant
 
-面向自用的 TikTok Shop 商家后台浏览器扩展。当前版本为 **0.2.68**，原有业务按 TK 极光 v3.2.2 源码核对，新增商品工作台按本人 phonecase-workbench 规则迁移，界面沿用本项目的 Taste。作者账号、支付和私有授权暂缓，AI 使用本人配置的服务。
+面向自用的 TikTok Shop 商家后台浏览器扩展。当前构建为 **0.2.75 本地试用版**，原有业务按 TK 极光 v3.2.2 源码核对，新增商品工作台按本人 phonecase-workbench 规则迁移，界面沿用本项目的 Taste。作者账号、支付和私有授权暂缓，AI 使用本人配置的服务。
 
 ## 快速开始
 
@@ -16,7 +16,7 @@
 - [页面联动](notes/page-integration.md) · [界面覆盖](notes/ui-coverage.md) · [远程更新助手](tools/更新助手使用说明.md)
 - [商品工作台：使用、接入与验收规范](notes/product-workbench.md)
 - [0.2.61 大数据加载、验证恢复与维护规范](notes/0.2.61-performance-and-recovery.md)
-- [多鸿订单 V6 只读核对及验收](notes/duohong-order-v6-verification.md)
+- [多鸿订单 V6 核对及验收](notes/duohong-order-v6-verification.md) · [广墨全材质目录与多鸿录单规范](notes/guangmo-catalog-spec.md)
 - [0.2.35 已确认促销差异修复与验收](.trellis/tasks/11-24-business-parity-audit/research/0.2.35-promotion-differences.md) · [全项目审计](.trellis/tasks/11-24-business-parity-audit/research/0.2.34-project-audit.md)
 - [0.2.36 活动配置修正与验收](.trellis/tasks/11-24-business-parity-audit/research/0.2.36-activity-config.md)
 - [0.2.37 全项目对齐交付表](.trellis/tasks/11-24-business-parity-audit/research/0.2.37-parity-delivery.md) · [更新与实店验收步骤](notes/0.2.37-real-checklist.md)
@@ -78,7 +78,7 @@ Key 只在本次浏览器会话生效，并绑定所选协议和完整 API 基�
 | --- | --- |
 | 14个原主功能入口 | 逐项对照及本轮交付范围见 0.2.37 交付表；私有服务依赖单列 |
 | 商品工作台 | 采集改品、上架管理和任务记录在扩展内运行；实店采集、付费 AI、ERP 保存和上架另验，见专项规范 |
-| 订单匹配与推工 | 复用已登录的多鸿订单 V6 标签加载、翻页和匹配预览。按购买规格识别单商品订单的空白型号，验证工厂目录后显示保存确认。扩展提交与回读通过模拟。图库保留入口，推工待接入 |
+| 订单匹配与推工 | 复用已登录的多鸿订单 V6 标签加载、翻页和匹配预览。自动录单试用支持逐子单匹配材质参考图和本地图片文件，填入工作台草稿。原型号补填与回读仍可使用，原生图库关联与推工待接入 |
 | 固定导航、顶部、独立滚动与表头 | 已接通；导航过长在导航内滚动，收起/展开按钮始终可用 |
 | 自动网页入口及页面工具 | 原路由、九项显示开关；商品勾选／曝光／优化、机会原生提报、合规编辑、活动结束、榜单、视频、达人、妙手和美客多工具已接通对应本地流程 |
 | 商品读取与指标 | 已在模拟商家首页和商品管理页联调，通过店铺身份和地区映射或已有列表上下文取数，真实店铺待复测 |

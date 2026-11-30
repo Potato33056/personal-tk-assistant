@@ -1,0 +1,100 @@
+const databaseName = 'tk-duohong-design-library';
+const extensions = /\.(?:avif|bmp|gif|jpe?g|png|webp)$/i;
+const readOnly = {mode: 'read'};
+
+function openLibrary() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(databaseName, 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('scopes', {keyPath: 'id'});
+      request.result.createObjectStore('indices');
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function libraryTransaction(stores, mode, action) {
+  const db = await openLibrary();
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = db.transaction(stores, mode);
+      transaction.oncomplete = () => resolve(request?.result);
+      transaction.onabort = () => reject(transaction.error || new Error('图库设置操作中断'));
+      const request = action(transaction);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export function loadDesignScopes() {
+  return libraryTransaction('scopes', 'readonly', tx => tx.objectStore('scopes').getAll());
+}
+
+export function saveDesignScope(scope) {
+  return libraryTransaction('scopes', 'readwrite', tx => tx.objectStore('scopes').put(scope));
+}
+
+export function removeDesignScope(id) {
+  return libraryTransaction(['scopes', 'indices'], 'readwrite', tx => {
+    tx.objectStore('scopes').delete(id);
+    return tx.objectStore('indices').delete(id);
+  });
+}
+
+export function loadDesignIndex(id) {
+  return libraryTransaction('indices', 'readonly', tx => tx.objectStore('indices').get(id));
+}
+
+export function saveDesignIndex(id, index) {
+  return libraryTransaction(['scopes', 'indices'], 'readwrite', tx => {
+    const scope = tx.objectStore('scopes').get(id);
+    scope.onsuccess = () => {
+      if (scope.result?.recursive === index.recursive) tx.objectStore('indices').put(index, id);
+    };
+    return scope;
+  });
+}
+
+export async function scopePermission(scope) {
+  try {
+    return await scope.handle.queryPermission(readOnly);
+  } catch {
+    return 'denied';
+  }
+}
+
+export function requestScopePermission(scope) {
+  return scope.handle.requestPermission(readOnly);
+}
+
+export function isDesignFilename(name) {
+  return extensions.test(name);
+}
+
+export async function listDesignImages(scope, signal) {
+  const directories = [{handle: scope.handle, path: ''}];
+  const entries = [];
+  let skipped = 0;
+  while (directories.length) {
+    signal.throwIfAborted();
+    const {handle, path} = directories.pop();
+    try {
+      for await (const child of handle.values()) {
+        signal.throwIfAborted();
+        const relative = path ? path + '/' + child.name : child.name;
+        if (child.kind === 'directory' && scope.recursive) {
+          directories.push({handle: child, path: relative});
+        } else if (child.kind === 'file' && isDesignFilename(child.name)) {
+          entries.push({name: child.name, relative, path: scope.handle.name + '/' + relative, handle: child});
+        }
+      }
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!path) throw error;
+      skipped++;
+    }
+  }
+  return {entries, skipped};
+}
