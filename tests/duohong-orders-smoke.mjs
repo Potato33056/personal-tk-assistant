@@ -114,7 +114,8 @@ try{
   await app.goto(base+'app.html');
   const vision=await app.evaluate(async ()=>{
     const {describeImage,rankShells,rankPrints,confirmedPrint}=await import('./duohong-vision.js');
-    const describe=async (purpose,{rim='#332433',camera='compact',pattern='tiles',ring=false}={})=>{
+    const {matchEntryMaterials}=await import('./duohong-auto-entry.js');
+    const describe=async (purpose,{rim='#332433',camera='compact',pattern='tiles',ring=false,inset=false}={})=>{
       const canvas=new OffscreenCanvas(180,248);
       const target=canvas.getContext('2d');
       target.fillStyle='#fcfcfc';
@@ -126,7 +127,7 @@ try{
       target.fillStyle='#eeba8b';
       target.fillRect(43,31,94,183);
       for(let y=80;y<209;y+=12){
-        for(let x=47;x<133;x+=12){
+        for(let x=47;x<(inset?122:133);x+=12){
           const alternate=((x-47)/12+(y-80)/12)%2;
           target.fillStyle=pattern==='tiles'?(alternate?'#391640':'#fabf91'):(alternate?'#7599cb':'#e4edea');
           target.fillRect(x,y,pattern==='tiles'?12:4,12);
@@ -161,11 +162,42 @@ try{
     const materialRank=rankShells(order,references);
     const printRank=rankPrints(order,designs);
     const tie=rankPrints(order,[designs[1],{...designs[1],name:'重复印花.png'}]);
-    return {material:materialRank[0].entry.name,print:printRank[0].entry.name,
+    const insetOrder=await describe('order',{inset:true});
+    const insetReference={name:references[1].name,descriptor:await describe('material',{pattern:'stripes',inset:true})};
+    const matchingShell=matchEntryMaterials(insetOrder,[insetReference,references[0]]).matchedMaterial?.name;
+    const ambiguousShell=matchEntryMaterials(insetOrder,[insetReference,{...insetReference,name:'同结构另一种表面工艺'}]).matchedMaterial;
+    return {material:materialRank[0].entry.name,matchingShell,ambiguousShell,print:printRank[0].entry.name,
       chosen:confirmedPrint(order,printRank)?.name,tie:confirmedPrint(order,tie)?.name??null};
   });
-  assert.deepEqual(vision,{material:'同壳体但印花不同',print:'同印花设计稿.jpg',chosen:'同印花设计稿.jpg',tie:null});
+  assert.deepEqual(vision,{material:'同壳体但印花不同',matchingShell:'同壳体但印花不同',ambiguousShell:null,
+    print:'同印花设计稿.jpg',chosen:'同印花设计稿.jpg',tie:null});
   report.checks.push('structural ranking ignores a competing identical print; print ranking ignores different rim and camera; unique file name and tied-result review');
+  const croppedReferences=await app.evaluate(async()=>{
+    const {loadMaterialCatalogue,indexMaterials,matchEntryMaterials}=await import('./duohong-auto-entry.js');
+    const {describeImage}=await import('./duohong-vision.js');
+    const signal=new AbortController().signal;
+    const catalogue=await loadMaterialCatalogue(signal);
+    const references=await indexMaterials(catalogue,signal);
+    const results=[];
+    for(const [name,box] of [['透明卡包壳',[0.205,0.064,0.61,0.87]],['彩银壳',[0.07,0.073,0.46,0.90]]]){
+      const ref=catalogue.find(r=>r.name===name);
+      const bitmap=await createImageBitmap(await (await fetch(ref.url)).blob());
+      const canvas=new OffscreenCanvas(120,205);
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='white';
+      ctx.fillRect(0,0,120,205);
+      ctx.drawImage(bitmap,box[0]*bitmap.width,box[1]*bitmap.height,box[2]*bitmap.width,box[3]*bitmap.height,10,12,100,181);
+      bitmap.close();
+      const source=await describeImage(await canvas.convertToBlob({type:'image/jpeg',quality:0.85}),'order');
+      results.push(matchEntryMaterials(source,references).materials.map(r=>r.name));
+    }
+    return {count:references.length,annotated:catalogue.filter(r=>r.shellFrame?.length===6).length,results};
+  });
+  assert.equal(croppedReferences.count,103);
+  assert.equal(croppedReferences.annotated,103);
+  assert.ok(croppedReferences.results[0].includes('透明卡包壳'),croppedReferences.results[0].join(','));
+  assert.ok(croppedReferences.results[1].includes('彩银壳'),croppedReferences.results[1].join(','));
+  report.checks.push('103 reviewed shell frames decode; isolated wallet and plain shell crops retrieve their catalogue entries');
   const rpc=(action,payload={})=>app.evaluate(({action,payload})=>chrome.runtime.sendMessage({type:'DUOHONG_ORDERS',action,payload}),{action,payload});
   assert.equal((await rpc('read')).ok,false,'missing tab is distinct from an empty list');
   const native=await context.newPage();
@@ -269,7 +301,7 @@ try{
     const root=await navigator.storage.getDirectory();
     const designs=await root.getDirectoryHandle('designs',{create:true});
     const sub=await designs.getDirectoryHandle('sub',{create:true});
-    for(const [folder,name,bytes] of [[designs,'flower.print.JPEG',flowers],[sub,'stars-a.jpeg',stars],[sub,'stars-b.jpeg',stars]]){
+    for(const [folder,name,bytes] of [[designs,'flower.print.JPEG',flowers],[sub,'flower.print.jpg',flowers],[sub,'stars-a.jpeg',stars],[sub,'stars-b.jpeg',stars]]){
       const file=await folder.getFileHandle(name,{create:true});
       const stream=await file.createWritable();
       await stream.write(Uint8Array.from(atob(bytes),character=>character.charCodeAt(0)));
@@ -291,7 +323,7 @@ try{
   await dialog.getByText('已同步 1 张图片。',{exact:true}).waitFor();
   await recursive.check();
   await dialog.getByRole('button',{name:'同步图库',exact:true}).click();
-  await dialog.getByText('已同步 3 张图片。',{exact:true}).waitFor();
+  await dialog.getByText('已同步 4 张图片。',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'返回',exact:true}).click();
   await dialog.getByRole('article',{name:'子单 2',exact:true}).getByText('暂无预览',{exact:true}).waitFor();
   await native.evaluate(()=>{document.querySelector('[data-fixture-thumbnail]').style.visibility='visible';});
@@ -351,7 +383,7 @@ try{
   assert.equal(await peer.isEnabled(),true,'material references are available before the design directory finishes');
   await app.evaluate(()=>window.fixtureResumeDesignFiles());
   await dialog.getByRole('button',{name:'自动匹配并填入'}).waitFor({timeout:30000});
-  assert.match(await dialog.locator('[data-entry-progress]').innerText(),/匹配完成 · 已搜索 3 张/);
+  assert.match(await dialog.locator('[data-entry-progress]').innerText(),/匹配完成 · 已搜索 4 张/);
   const child1=dialog.getByRole('article',{name:'子单 1',exact:true});
   const value=(row,field)=>row.locator('[data-entry-field="'+field+'"]').inputValue();
   assert.equal(await value(child1,'material'),'二合一光面菲林壳','existing production material wins over image suggestions');
@@ -436,7 +468,7 @@ try{
     const cached=await loadDesignIndex(scope.id);
     return {recursive:scope.recursive,entries:cached.images.length,hasFile:'file' in cached.images[0]};
   });
-  assert.deepEqual(counters,{recursive:true,entries:3,hasFile:false});
+  assert.deepEqual(counters,{recursive:true,entries:4,hasFile:false});
   await app.evaluate(()=>{
     const decode=window.createImageBitmap;
     window.fixtureDesignDecodes=0;
@@ -449,7 +481,7 @@ try{
   await dialog.getByRole('button',{name:'添加目录',exact:true}).click();
   await dialog.getByText('designs',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'同步图库',exact:true}).click();
-  await dialog.getByText('已同步 3 张图片。',{exact:true}).waitFor();
+  await dialog.getByText('已同步 4 张图片。',{exact:true}).waitFor();
   assert.equal(await app.evaluate(()=>window.fixtureDesignDecodes),0,'reopened library reuses unchanged descriptors');
   await app.evaluate(async bytes=>{
     const root=await navigator.storage.getDirectory();
@@ -461,7 +493,7 @@ try{
     await stream.close();
   },designImages[0]);
   await dialog.getByRole('button',{name:'同步图库',exact:true}).click();
-  await dialog.getByText('已同步 4 张图片。',{exact:true}).waitFor();
+  await dialog.getByText('已同步 5 张图片。',{exact:true}).waitFor();
   assert.equal(await app.evaluate(()=>window.fixtureDesignDecodes),1,'only a newly added design is decoded');
   report.checks.push('read-only directory picker, recursive toggle, cancel keeps scope, restart restores scope, incremental local index');
   await app.keyboard.press('Escape');

@@ -529,6 +529,7 @@ export function mountDuohongWorkspace(host, {
       ${candidates(result?.recordedMaterials, 'recordedMaterials', '同店铺、同工厂 · 已录单材质参考')}
       ${candidates(result?.materials, 'materials', '广墨材质候选 · 按壳体结构')}
       ${candidates(result?.designs, 'designs', '本地设计稿候选 · 按印花')}
+      ${result?.designs?.length && !result.matchedDesign && !values.design ? '<p class="wb-note">尚未唯一匹配图案和配色。点候选稿对照本行图片，可用「使用此图」填入名称。</p>' : ''}
     </article>`;
   }
 
@@ -671,6 +672,14 @@ export function mountDuohongWorkspace(host, {
       previewContext = {order, connection: latest.connection, orderScope: latest.status};
       acceptMatchingSnapshot(latest);
       for (const [index, row] of entryRows.entries()) {
+        if (!row.file && row.line.image !== order.lines[index].image) {
+          const previous = row.result;
+          if (previous?.matchedMaterial && row.values.material === materialDraftName(previous.matchedMaterial.name)) {
+            row.values.material = productionDraft(order.lines[index]).material;
+          }
+          if (previous?.matchedDesign && row.values.design === designStem(previous.matchedDesign.name)) row.values.design = '';
+          row.result = null;
+        }
         row.line = order.lines[index];
         row.models = entryModelCandidates(row.line);
         if (row.models.length === 1 && !row.values.model && !row.modelEdited) row.values.model = row.models[0];
@@ -685,22 +694,22 @@ export function mountDuohongWorkspace(host, {
       if (!current()) return;
       materialIndex ??= hasImage && catalogue.length ? await indexMaterials(catalogue, task.signal) : undefined;
       if (!current()) return;
-      const photos = [];
-      for (const [index, row] of entryRows.entries()) {
+      const photos = new Map();
+      for (const row of entryRows) {
         const photo = await describeEntryPhoto(row.line, row.file, task.signal);
         if (!current()) return;
-        photos.push(photo);
+        photos.set(row, photo);
         const materials = matchEntryMaterials(photo.source, materialIndex ?? []);
         const recordedMaterials = recordedMaterialReferences(order.shop, row.line, latest.orders, catalogue);
         row.result = {...materials, recordedMaterials, designs: [], error: photo.error};
-        if (!row.values.material && materials.exactMaterial) row.values.material = materialDraftName(materials.exactMaterial.name);
+        if (!row.values.material && materials.matchedMaterial) row.values.material = materialDraftName(materials.matchedMaterial.name);
       }
       displayEntry();
       const {images: designs, warning} = await libraryReady;
       if (!current()) return;
       for (const [index, row] of entryRows.entries()) {
         progress('正在匹配子单 ' + (index + 1) + ' / ' + entryRows.length);
-        const result = matchEntryDesigns(photos[index].source, designs);
+        const result = matchEntryDesigns(photos.get(row).source, designs);
         row.result = {...row.result, ...result};
         if (!row.values.design && result.matchedDesign) row.values.design = designStem(result.matchedDesign.name);
       }

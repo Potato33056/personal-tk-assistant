@@ -87,7 +87,7 @@ async function indexEntries(entries, read, purpose, signal, onProgress = () => {
         const entry = entries[position];
         const previous = saved.get(entry.relative);
         const unchanged = previous && previous.size === blob.size && previous.modified === blob.lastModified;
-        const descriptor = unchanged ? previous.descriptor : await describeImage(blob, purpose);
+        const descriptor = unchanged ? previous.descriptor : await describeImage(blob, purpose, entry.shellFrame);
         indexed[position] = entry.handle ? {...entry, file: blob, descriptor} : {...entry, descriptor};
       } catch {
         signal.throwIfAborted();
@@ -127,10 +127,10 @@ export async function loadMaterialCatalogue(signal) {
   const response = await fetch(new URL('catalog.json', root), {signal});
   if (!response.ok) throw new Error('广墨材质参考图未加载');
   const catalog = await response.json();
-  return catalog.entries.flatMap(({name, image}) => {
+  return catalog.entries.flatMap(({name, image, shellFrame, visibleAccessories}) => {
     const filename = /^references\/images\/(image\d+\.(?:jpe?g|png))$/i.exec(image)?.[1];
     return typeof name === 'string' && filename
-      ? [{name, url: new URL('images/' + filename, root).href}]
+      ? [{name, shellFrame, visibleAccessories, url: new URL('images/' + filename, root).href}]
       : [];
   });
 }
@@ -145,11 +145,6 @@ async function orderDescriptor(line, file, signal) {
   const url = duohongOrderImage(line.image);
   if (!url) throw new Error('当前子单没有可用图片');
   return describeImage(await imageBlob(url, signal), 'order');
-}
-
-function uniqueExact(candidates) {
-  const [first, second] = candidates;
-  return first?.exact && !second?.exact ? first.entry : null;
 }
 
 export async function describeEntryPhoto(line, file, signal) {
@@ -168,7 +163,12 @@ export async function describeEntryPhoto(line, file, signal) {
 
 export function matchEntryMaterials(source, references) {
   const ranked = source ? rankShells(source, references) : [];
-  return {materials: ranked.map(({entry}) => entry), exactMaterial: uniqueExact(ranked)};
+  const [first, second] = ranked;
+  const clearStructure = first?.agreement >= 0.90 && second &&
+    first.agreement - second.agreement >= 0.10 && second.distance - first.distance >= 0.035;
+  const confirmed = first && !second?.exact && (first.exact ||
+    (first.samePhoto && !second?.samePhoto) || (!second?.samePhoto && clearStructure));
+  return {materials: ranked.map(({entry}) => entry), matchedMaterial: confirmed ? first.entry : null};
 }
 
 export function matchEntryDesigns(source, designs) {

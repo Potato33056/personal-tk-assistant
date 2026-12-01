@@ -1,3 +1,5 @@
+import {designStem} from './duohong-library.js';
+
 // Local visual features. Production references and artwork use different parts of the photo.
 const cameraSize = [28, 24];
 const shellSize = [36, 54];
@@ -164,6 +166,15 @@ function shellFeatures(draw, box, aspect) {
   const [w, h] = shellSize;
   const shell = gray(draw(box, w, h));
   const edges = gradients(shell, w, h);
+  // Keep signed contours from two independent parts of the shell. Exclude the printed back.
+  const lensOutline = [], rimOutline = [];
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const zone = y < h * 0.265 && x > 2 && x < w - 3 ? lensOutline :
+        y > h * 0.32 && (x < 3 || x >= w - 3 || y >= h - 3) ? rimOutline : null;
+      if (zone) zone.push(edges.horizontal[y * w + x], edges.vertical[y * w + x]);
+    }
+  }
   const [cw, ch] = cameraSize;
   const camera = [0.03, 0.47].map(x => {
     const pixels = gray(draw(region(box, x, 0.025, 0.5, 0.32), cw, ch));
@@ -172,6 +183,7 @@ function shellFeatures(draw, box, aspect) {
   return {
     aspect,
     camera,
+    lensOutline, rimOutline,
     rim: edgeCells(edges, w, h, 6, 8, (x, y) => x === 0 || x === 5 || y === 7 ? 1 : 0),
     ring: circularSupport(edges, w, h),
     ...rectangularSupport(edges, w, h)
@@ -200,6 +212,21 @@ function printFeatures(draw, box) {
   return {rgb, histogram, means, contrast, texture: edgeCells(gradients(luminance, w, h), w, h, 4, 5)};
 }
 
+// WPS reference photographs often show several overlapping shells held at an angle.
+// Rectify the reviewed shell using its top-left, top-right and bottom-left corners.
+function reviewedShell(bitmap, frame) {
+  const [x, y, rightX, rightY, bottomX, bottomY] = frame.map((v, i) => v * (i % 2 ? bitmap.height : bitmap.width));
+  const ux = rightX - x, uy = rightY - y, vx = bottomX - x, vy = bottomY - y;
+  const determinant = ux * vy - uy * vx;
+  const canvas = new OffscreenCanvas(144, 216);
+  const ctx = canvas.getContext('2d');
+  const a = canvas.width * vy / determinant, c = -canvas.width * vx / determinant;
+  const b = -canvas.height * uy / determinant, d = canvas.height * ux / determinant;
+  ctx.setTransform(a, b, c, d, -a * x - c * y, -b * x - d * y);
+  ctx.drawImage(bitmap, 0, 0);
+  return shellFeatures(rasterize(canvas), blankBox, Math.hypot(ux, uy) / Math.hypot(vx, vy));
+}
+
 function boxesForReference(draw, aspect, fullBounds) {
   const boxes = [fullBounds];
   const visibleAspect = aspect * fullBounds[2] / fullBounds[3];
@@ -216,14 +243,16 @@ function boxesForReference(draw, aspect, fullBounds) {
   })];
 }
 
-export async function describeImage(blob, purpose) {
+export async function describeImage(blob, purpose, shellFrame) {
   const bitmap = await createImageBitmap(blob, {resizeQuality: 'high'});
   try {
     const draw = rasterize(bitmap);
     const aspect = bitmap.width / bitmap.height;
     const bounds = foreground(draw(blankBox, 64, 64), 64);
     const descriptor = {aspect, exact: draw(blankBox, 24, 24)};
-    if (purpose !== 'design') {
+    if (purpose === 'material' && shellFrame) {
+      descriptor.shells = [reviewedShell(bitmap, shellFrame)];
+    } else if (purpose !== 'design') {
       const boxes = purpose === 'material' ? boxesForReference(draw, aspect, bounds) : [bounds];
       descriptor.shells = boxes.map(box => shellFeatures(draw, box, aspect * box[2] / box[3]));
     }
@@ -250,7 +279,7 @@ function sameImage(first, second) {
     && first.exact.every((value, i) => value === second.exact[i]);
 }
 
-function shellDistance(source, target, name) {
+function shellDistance(source, target, accessories = []) {
   const [cameraWeight, rimWeight, accessoryWeight] = frameWeight;
   const camera = Math.min(
     (meanDifference(source.camera[0], target.camera[0]) + meanDifference(source.camera[1], target.camera[1])) / 2,
@@ -261,11 +290,25 @@ function shellDistance(source, target, name) {
     Math.max(0, source[feature] - threshold) - Math.max(0, target[feature] - threshold)
   ) / (1 - threshold);
   const accessory = 0.60 * cueDistance('ring', 0.56) + 0.20 * cueDistance('stand', 0.55) + 0.20 * cueDistance('wallet', 0.60);
-  const catalogueCue = (source.ring > 0.72 && name.includes('磁吸') ? 0.085 : 0) +
-    (source.stand > 0.65 && name.includes('支架') ? 0.055 : 0) +
-    (source.wallet > 0.73 && /卡包|卡槽/.test(name) ? 0.055 : 0);
+  // A catalogue name may say magnetic even when its photo shows no ring.
+  // Use only accessories visible in the reviewed sample and supported by this child's pixels.
+  const catalogueCue = (source.ring > 0.72 && accessories.includes('ring') ? 0.085 : 0) +
+    (source.stand > 0.65 && accessories.includes('stand') ? 0.055 : 0) +
+    (source.wallet > 0.73 && accessories.includes('wallet') ? 0.055 : 0);
   const aspect = Math.min(Math.abs(Math.log(source.aspect / target.aspect)), 0.75);
   return cameraWeight * camera + rimWeight * rim + accessoryWeight * accessory + 0.045 * aspect - catalogueCue;
+}
+
+function contourAgreement(left, right) {
+  let xy = 0, xx = 0, yy = 0;
+  for (let i = 0; i < left.length; i++) {
+    xy += left[i] * right[i];
+    xx += left[i] ** 2;
+    yy += right[i] ** 2;
+  }
+  // Two nearly blank regions are uninformative even when they are identical.
+  if (Math.min(xx, yy) < left.length * 64) return 0;
+  return Math.max(0, xy / Math.sqrt(xx * yy));
 }
 
 function printDistance(source, target) {
@@ -300,8 +343,25 @@ function rank(entries, distance, source, limit) {
 }
 
 export function rankShells(source, references) {
-  return rank(references, entry => Math.min(...entry.descriptor.shells.map(shell =>
-    shellDistance(source.shells[0], shell, entry.name))), source, 6);
+  const ranked = references.map(entry => {
+    const target = entry.descriptor;
+    const exact = sameImage(source, target);
+    // The full reference may also arrive as a resized or recompressed product thumbnail.
+    const samePhoto = exact || (Math.abs(Math.log(source.aspect / target.aspect)) < 0.035 &&
+      Math.max(...source.prints.map(print => print.contrast)) >= 8 &&
+      meanDifference(source.exact, target.exact) < 0.012);
+    const query = source.shells[0];
+    const samples = target.shells.map(shell => {
+      const agreement = Math.min(contourAgreement(query.lensOutline, shell.lensOutline),
+        contourAgreement(query.rimOutline, shell.rimOutline));
+      const distance = shellDistance(query, shell, entry.visibleAccessories) - agreement * 0.14;
+      return {distance, agreement};
+    });
+    const best = samples.reduce((a, b) => a.distance <= b.distance ? a : b);
+    return {entry, exact, samePhoto, ...best};
+  });
+  return ranked.sort((a, b) => Number(b.exact) - Number(a.exact) ||
+    Number(b.samePhoto) - Number(a.samePhoto) || a.distance - b.distance).slice(0, 6);
 }
 
 export function rankPrints(source, designs) {
@@ -311,9 +371,25 @@ export function rankPrints(source, designs) {
     const coarse = exact ? 0 : Math.min(...source.prints.flatMap(query => entry.descriptor.prints.map(target =>
       0.65 * meanDifference(query.texture, target.texture) + 0.35 * meanDifference(query.histogram, target.histogram))));
     return {entry, exact, coarse};
-  }).sort((first, second) => Number(second.exact) - Number(first.exact) || first.coarse - second.coarse).slice(0, 50);
-  return rank(shortlist.map(({entry}) => entry), entry => Math.min(...source.prints.flatMap(query =>
-    entry.descriptor.prints.map((target, index) => printDistance(query, target) + (index === 2 ? 0.012 : 0)))), source, 5);
+  }).sort((first, second) => Number(second.exact) - Number(first.exact) || first.coarse - second.coarse);
+  // A design can occur in several folders. Keep competing output names in the shortlist.
+  const stems = new Set();
+  const pool = [];
+  for (const {entry} of shortlist) {
+    const stem = designStem(entry.name);
+    if (pool.length >= 50 && (stems.has(stem) || stems.size >= 50)) continue;
+    stems.add(stem);
+    pool.push(entry);
+  }
+  const ranked = rank(pool, entry => Math.min(...source.prints.flatMap(query =>
+    entry.descriptor.prints.map((target, index) => printDistance(query, target) + (index === 2 ? 0.012 : 0)))), source, pool.length);
+  stems.clear();
+  return ranked.filter(({entry}) => {
+    const stem = designStem(entry.name);
+    if (stems.has(stem)) return false;
+    stems.add(stem);
+    return true;
+  }).slice(0, 5);
 }
 
 export function confirmedPrint(source, candidates) {
@@ -321,6 +397,9 @@ export function confirmedPrint(source, candidates) {
   if (!first || second?.exact) return null;
   if (first.exact) return first.entry;
   const contrast = Math.max(...source.prints.map(print => print.contrast));
-  // Flat colors and repetitive lookalikes require review unless the source thumbnail itself matches.
-  return contrast >= 20 && first.distance <= 0.027 && (second?.distance ?? 1) - first.distance >= 0.024 ? first.entry : null;
+  const gap = (second?.distance ?? 1) - first.distance;
+  // Compression, scaling and pastel patterns can have a small but repeatable lead.
+  const distinctive = contrast >= 8 && first.distance <= 0.055 &&
+    gap >= Math.max(0.004, first.distance * 0.35);
+  return distinctive ? first.entry : null;
 }
