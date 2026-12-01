@@ -4,7 +4,7 @@ import {
   indexMaterials, loadMaterialCatalogue, matchEntryDesigns, matchEntryMaterials, materialDraftName,
   productionDraft, recordedMaterialReferences
 } from './duohong-auto-entry.js';
-import {loadDesignScopes, removeDesignScope, requestScopePermission, saveDesignScope, scopePermission} from './duohong-library.js';
+import {designStem, loadDesignScopes, removeDesignScope, requestScopePermission, saveDesignScope, scopePermission} from './duohong-library.js';
 
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const button = (label, action, attributes = '') => `<button type="button" data-duohong-action="${action}" ${attributes}>${label}</button>`;
@@ -40,6 +40,40 @@ const identity = ({orderId, skuId}) => `<dl class="dh-match-values dh-model-iden
 function thumbnail(line) {
   const image = duohongOrderImage(line.image);
   return `<span class="dh-thumbnail"><span class="wb-no-image" ${image ? 'hidden' : ''}>暂无预览</span>${image ? `<img alt="" src="${escape(image)}" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>`;
+}
+
+function photoFigure(source, label) {
+  return `<figure class="dh-photo-figure">
+    <figcaption><strong>${escape(label)}</strong>
+      <div class="dh-photo-tools">
+        <button type="button" data-photo-zoom="-1" aria-label="缩小${escape(label)}">−</button>
+        <button type="button" data-photo-zoom="0" aria-label="${escape(label)}适应窗口">100%</button>
+        <button type="button" data-photo-zoom="1" aria-label="放大${escape(label)}">+</button>
+      </div>
+    </figcaption>
+    <div class="dh-photo-stage" data-zoom="1" tabindex="0" role="region" aria-label="${escape(label)}预览">
+      <div class="dh-photo-canvas"><img src="${escape(source)}" alt="${escape(label)}" referrerpolicy="no-referrer" draggable="false"></div>
+      <p class="wb-note dh-photo-error" role="status" hidden>图片读取失败。</p>
+    </div>
+  </figure>`;
+}
+
+function zoomPhoto(figure, step, pointer) {
+  const stage = figure.querySelector('.dh-photo-stage');
+  if (!stage.querySelector('img')) return;
+  const previous = Number(stage.dataset.zoom);
+  const zoom = step ? Math.min(4, Math.max(1, previous + step * 0.25)) : 1;
+  if (zoom === previous) return;
+  const bounds = stage.getBoundingClientRect();
+  const x = pointer ? pointer.clientX - bounds.left : stage.clientWidth / 2;
+  const y = pointer ? pointer.clientY - bounds.top : stage.clientHeight / 2;
+  const ratio = zoom / previous;
+  const left = (stage.scrollLeft + x) * ratio - x;
+  const top = (stage.scrollTop + y) * ratio - y;
+  stage.dataset.zoom = zoom;
+  stage.style.setProperty('--photo-size', zoom * 100 + '%');
+  figure.querySelector('[data-photo-zoom="0"]').textContent = zoom * 100 + '%';
+  stage.scrollTo(left, top);
 }
 
 function lineLabel(line) {
@@ -93,6 +127,7 @@ export function mountDuohongWorkspace(host, {
   const {signal} = listeners;
   const dialog = modal || host.ownerDocument.createElement('dialog');
   if (!modal) host.ownerDocument.body.append(dialog);
+  const photoDialog = host.ownerDocument.createElement('dialog');
   let operation = 0;
   let dialogVersion = 0;
   let snapshot = null;
@@ -125,6 +160,7 @@ export function mountDuohongWorkspace(host, {
   let entryJob;
   let entryMessage = '';
   let entryError = '';
+  let photoView = null;
   const filePreviews = new Map();
 
   const entryLabels = {
@@ -142,6 +178,7 @@ export function mountDuohongWorkspace(host, {
   }
 
   function resetEntry() {
+    if (photoDialog.open) photoDialog.close();
     entryJob?.abort();
     entryJob = null;
     entryRunning = false;
@@ -340,7 +377,7 @@ export function mountDuohongWorkspace(host, {
   function invalidateDesigns() {
     folderIndex = null;
     for (const row of entryRows) {
-      if (row.result?.designs.some(design => design.name === row.values.design)) row.values.design = '';
+      if (row.result?.designs.some(design => designStem(design.name) === row.values.design)) row.values.design = '';
       if (row.result) row.result = {...row.result, designs: []};
     }
   }
@@ -459,6 +496,10 @@ export function mountDuohongWorkspace(host, {
 
   function entryCard(row, index) {
     const {line, file, values, result, models} = row;
+    const photo = file ? `<span class="dh-thumbnail"><img src="${escape(filePreview(file))}" alt=""></span>` : thumbnail(line);
+    const preview = file || duohongOrderImage(line.image) || result?.designs?.length
+      ? button(photo, 'entry-photo-preview', `class="dh-entry-photo-trigger" data-index="${index}" title="查看大图" aria-label="预览子单 ${index + 1} 图片" ${entryRunning ? 'disabled' : ''}`)
+      : photo;
     const fields = Object.entries(entryLabels).map(([key, label]) => {
       const locked = entryRunning || key === 'quantity';
       const choices = key === 'model' && models?.length > 1 ? 'list="dh-entry-models-' + index + '"' : '';
@@ -467,10 +508,11 @@ export function mountDuohongWorkspace(host, {
     }).join('');
     function candidates(entries, kind, title) {
       if (!entries?.length) return '';
-      return `<div class="dh-entry-candidates"><strong>${title}</strong><div>${entries.map((entry, choice) => `<button type="button" data-duohong-action="entry-candidate" data-index="${index}" data-choice="${choice}" data-kind="${kind}" title="${escape(entry.path || entry.name)}" ${entryRunning && kind === 'designs' ? 'disabled' : ''}><img src="${escape(entry.url || filePreview(entry.file))}" alt="" loading="lazy"><span>${escape(entry.name)}${kind === 'recordedMaterials' ? `<small>${entry.sameSku ? '同 SKU' : '同商品其他 SKU'}</small>` : ''}</span></button>`).join('')}</div></div>`;
+      const action = kind === 'designs' ? 'entry-photo-preview' : 'entry-candidate';
+      return `<div class="dh-entry-candidates"><strong>${title}</strong><div>${entries.map((entry, choice) => `<button type="button" data-duohong-action="${action}" data-index="${index}" data-choice="${choice}" data-kind="${kind}" title="${escape(entry.path || entry.name)}" ${entryRunning && kind === 'designs' ? 'disabled' : ''}><img src="${escape(entry.url || filePreview(entry.file))}" alt="" loading="lazy"><span>${escape(entry.name)}${kind === 'recordedMaterials' ? `<small>${entry.sameSku ? '同 SKU' : '同商品其他 SKU'}</small>` : ''}</span></button>`).join('')}</div></div>`;
     }
     return `<article class="dh-match-line dh-entry-line" aria-label="子单 ${index + 1}">
-      <div class="wb-detail-product">${file ? `<span class="dh-thumbnail"><img src="${escape(filePreview(file))}" alt=""></span>` : thumbnail(line)}<div>
+      <div class="wb-detail-product">${preview}<div>
         <h3>子单 ${index + 1} · ${escape(lineLabel(line))}</h3>
         <p>${toText(line.attributes)} · SKU ${toText(line.skuId)}</p>
       </div></div>
@@ -488,6 +530,48 @@ export function mountDuohongWorkspace(host, {
       ${candidates(result?.materials, 'materials', '广墨材质候选 · 按壳体结构')}
       ${candidates(result?.designs, 'designs', '本地设计稿候选 · 按印花')}
     </article>`;
+  }
+
+  function showEntryPhoto(control) {
+    const index = Number(control.dataset.index);
+    const row = entryRows[index];
+    if (!row || entryRunning || photoDialog.open) return;
+    const source = row.file ? filePreview(row.file) : duohongOrderImage(row.line.image);
+    const designs = row.result?.designs ?? [];
+    if (!source && !designs.length) return;
+    photoView = {row, designs, trigger: control};
+    if (!photoDialog.isConnected) dialog.after(photoDialog);
+    photoDialog.className = 'wb-modal dh-modal dh-photo-modal';
+    photoDialog.setAttribute('aria-labelledby', 'dh-photo-title');
+    photoDialog.innerHTML = `<section class="modal-layout wb-dialog" data-duohong-photo-view>
+      <header class="modal-head"><h2 id="dh-photo-title">子单 ${index + 1} · 图片预览</h2>
+        <button type="button" class="modal-close" data-photo-close aria-label="关闭图片预览" autofocus>×</button></header>
+      <div class="modal-body">
+        ${designs.length ? `<label class="dh-photo-picker">对照设计稿<select data-photo-design>
+          <option value="">选择候选稿</option>${designs.map((item, choice) => `<option value="${choice}" title="${escape(item.path || item.name)}">${escape(item.name)}</option>`).join('')}
+        </select></label>` : ''}
+        <div class="dh-photo-pair">
+          ${source ? photoFigure(source, '订单图') : '<p class="wb-note dh-photo-missing">本行暂无可预览的订单图。</p>'}
+          <div data-photo-comparison hidden></div>
+        </div>
+      </div>
+      <footer class="modal-foot"><button type="button" data-photo-close>返回录单</button>
+        ${designs.length ? '<button type="button" class="primary" data-photo-use disabled>使用此图</button>' : ''}</footer>
+    </section>`;
+    const picker = photoDialog.querySelector('[data-photo-design]');
+    if (picker && control.dataset.choice != null) {
+      picker.value = control.dataset.choice;
+      updatePhotoComparison(picker.value);
+    }
+    photoDialog.showModal();
+  }
+
+  function updatePhotoComparison(value) {
+    const choice = value === '' ? null : photoView?.designs[Number(value)];
+    const comparison = photoDialog.querySelector('[data-photo-comparison]');
+    comparison.hidden = !choice;
+    comparison.innerHTML = choice ? photoFigure(filePreview(choice.file), '本地设计稿') : '';
+    photoDialog.querySelector('[data-photo-use]').disabled = !choice;
   }
 
   function materialCatalogue() {
@@ -618,7 +702,7 @@ export function mountDuohongWorkspace(host, {
         progress('正在匹配子单 ' + (index + 1) + ' / ' + entryRows.length);
         const result = matchEntryDesigns(photos[index].source, designs);
         row.result = {...row.result, ...result};
-        if (!row.values.design && result.matchedDesign) row.values.design = result.matchedDesign.name;
+        if (!row.values.design && result.matchedDesign) row.values.design = designStem(result.matchedDesign.name);
       }
       const failed = entryRows.filter(row => row.result.error).length;
       entryMessage = failed === entryRows.length
@@ -676,12 +760,11 @@ export function mountDuohongWorkspace(host, {
     const {index, kind, choice} = control.dataset;
     const row = entryRows[Number(index)];
     const candidate = row?.result?.[kind]?.[Number(choice)];
-    if (!candidate?.name || !['materials', 'recordedMaterials', 'designs'].includes(kind)) return;
-    const key = kind === 'designs' ? 'design' : 'material';
-    const name = key === 'material' ? materialDraftName(candidate.name) : candidate.name;
-    row.values[key] = name;
+    if (!candidate?.name || !['materials', 'recordedMaterials'].includes(kind)) return;
+    const name = materialDraftName(candidate.name);
+    row.values.material = name;
     const card = control.closest('.dh-entry-line');
-    const input = card.querySelector('[data-entry-field="' + key + '"]');
+    const input = card.querySelector('[data-entry-field="material"]');
     input.value = name;
     input.focus({preventScroll: true});
   }
@@ -854,6 +937,7 @@ export function mountDuohongWorkspace(host, {
       void load('read', {}, {focus: 'read'});
     }
     else if (action === 'entry-image') dialog.querySelector('[data-entry-image][data-index="' + Number(index) + '"]')?.click();
+    else if (action === 'entry-photo-preview') showEntryPhoto(control);
     else if (action === 'entry-candidate') applyEntryCandidate(control);
     else if (action === 'entry-material-catalog') void openMaterialCatalogue(Number(index));
     else if (action === 'entry-catalog-back' || action === 'entry-catalog-choice') {
@@ -882,6 +966,10 @@ export function mountDuohongWorkspace(host, {
   }, {signal});
   dialog.addEventListener('change', event => {
     if (event.target.matches('[data-entry-folder],[data-entry-image]')) selectEntryFile(event.target);
+    if (event.target.matches('[data-entry-field="design"]') && !event.target.readOnly) {
+      const row = entryRows[Number(event.target.dataset.index)];
+      if (row) event.target.value = row.values.design = designStem(event.target.value.trim());
+    }
     const id = event.target.dataset.libraryRecursive;
     const scope = designScopes.find(item => item.id === id);
     if (scope && !libraryBusy) {
@@ -906,6 +994,46 @@ export function mountDuohongWorkspace(host, {
   }, {signal});
   dialog.addEventListener('cancel', event => {
     if (modelBusy && dialog.querySelector('[data-duohong-panel]')) event.preventDefault();
+  }, {signal});
+  photoDialog.addEventListener('change', event => {
+    if (event.target.matches('[data-photo-design]')) updatePhotoComparison(event.target.value);
+  }, {signal});
+  photoDialog.addEventListener('click', event => {
+    const control = event.target.closest('button');
+    if (!control || !photoView) return;
+    if (control.hasAttribute('data-photo-close')) photoDialog.close();
+    else if (control.hasAttribute('data-photo-zoom')) zoomPhoto(control.closest('figure'), Number(control.dataset.photoZoom));
+    else if (control.hasAttribute('data-photo-use')) {
+      const {row, designs} = photoView;
+      const value = photoDialog.querySelector('[data-photo-design]').value;
+      const choice = value === '' ? null : designs[Number(value)];
+      const index = entryRows.indexOf(row);
+      const field = dialog.querySelector(`[data-entry-field="design"][data-index="${index}"]`);
+      if (!choice || !row.result?.designs.includes(choice) || !field) return;
+      row.values.design = designStem(choice.name);
+      field.value = row.values.design;
+      photoDialog.close();
+    }
+  }, {signal});
+  photoDialog.addEventListener('wheel', event => {
+    const stage = event.target.closest('.dh-photo-stage');
+    if (!stage || !event.deltaY || event.ctrlKey) return;
+    event.preventDefault();
+    zoomPhoto(stage.closest('figure'), -Math.sign(event.deltaY), event);
+  }, {passive: false, signal});
+  photoDialog.addEventListener('error', event => {
+    if (!event.target.matches('.dh-photo-canvas > img')) return;
+    const figure = event.target.closest('figure');
+    figure.querySelector('.dh-photo-error').hidden = false;
+    figure.querySelector('.dh-photo-tools').hidden = true;
+    event.target.parentElement.remove();
+    if (figure.closest('[data-photo-comparison]')) photoDialog.querySelector('[data-photo-use]').disabled = true;
+  }, {capture: true, signal});
+  photoDialog.addEventListener('close', () => {
+    if (photoDialog.open) return;
+    photoView?.trigger.focus({preventScroll: true});
+    photoView = null;
+    photoDialog.replaceChildren();
   }, {signal});
   dialog.addEventListener('close', () => {
     if (dialog.open || !dialog.querySelector('[data-duohong-panel]')) return;
@@ -956,6 +1084,7 @@ export function mountDuohongWorkspace(host, {
         dialog.replaceChildren();
       }
       if (!modal) dialog.remove();
+      photoDialog.remove();
       host.replaceChildren();
     }
   };

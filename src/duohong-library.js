@@ -73,6 +73,10 @@ export function isDesignFilename(name) {
   return extensions.test(name);
 }
 
+export function designStem(name) {
+  return name.replace(extensions, '');
+}
+
 export async function listDesignImages(scope, signal) {
   const directories = [{handle: scope.handle, path: ''}];
   const entries = [];
