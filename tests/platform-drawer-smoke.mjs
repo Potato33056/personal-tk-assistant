@@ -186,7 +186,7 @@ try {
   const persisted = await openDrawer(first,'workbench-orders',count);
   await persisted.locator('[data-duohong-action="list-mode"][data-mode="compact"][aria-pressed="true"]').waitFor();
   await closeDrawer(first,orderUrl,count);
-  report.checks.push('小屏自动紧凑，计数仅包含完整可见父单，按单展开录入与收起保留草稿，跨视口重开保留手选布局');
+  report.checks.push('各尺寸默认显示全字段订单列表，计数包含完整父单和所有子单，单内表单与总览共享草稿，跨视口重开保留手选布局');
   report.checks.push('独立订单卡显示本单旗标和买家留言，后续子单可原位查看，390px 可完整换行；六项录单字段、页内选材和原行撤销通过');
 
   const secondPanel=await openDrawer(second,'workbench-orders',count);

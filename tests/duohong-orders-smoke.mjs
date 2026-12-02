@@ -404,6 +404,25 @@ try{
   assert.equal(await dialog.locator('[data-duohong-action="entry-copy"]').count(),0);
   await child1.locator('[data-entry-field="color"]').fill('核对颜色[0]');
   await app.keyboard.press('Escape');
+  const activeOrder=app.locator('article.dh-order').first();
+  const openForm=activeOrder.locator('[data-duohong-action="order-toggle"][aria-expanded="false"]');
+  if(await openForm.count())await openForm.click();
+  const secondListChild=activeOrder.locator('[data-order-line]').nth(1);
+  const inlineDesign=secondListChild.locator('[data-list-field="design"]');
+  await clickOrderAction(app,'line-design',{index:0,child:1});
+  await picker.selectOption({label:'stars-b.jpeg'});
+  await applyDesign.click();
+  await viewer.waitFor({state:'hidden'});
+  assert.equal(await inlineDesign.inputValue(),'stars-b');
+  assert.equal(await activeOrder.locator('[data-list-field="design"]').first().inputValue(),'flower.print');
+  for (const [width,height] of [[1366,768],[1080,540]]) {
+    await app.setViewportSize({width,height});
+    await app.locator('.dh-scroll').evaluate(list=>list.scrollTop=0);
+    await app.screenshot({path:path.join(reports,'duohong-entry-inline-'+manifest.version+'-'+width+'x'+height+'.png')});
+  }
+  await app.setViewportSize({width:1600,height:1100});
+  await inlineDesign.fill('stars-a');
+  await inlineDesign.press('Tab');
   await app.reload();
   await clickOrderAction(app,'order-draft');
   await dialog.getByText('已恢复本次浏览会话核对过的录单字段。',{exact:true}).waitFor();
@@ -421,7 +440,7 @@ try{
   assert.equal(await native.evaluate(()=>window.fixtureWrites),0);
   report.checks.push('manual edits survive reload; resetting one child removes only that draft; draft fields have no copy controls');
   await app.keyboard.press('Escape');
-  await app.locator('[data-duohong-workbench] [data-duohong-action="gallery"]').click();
+  await app.locator('[data-duohong-workbench] .wb-toolbar [data-duohong-action="gallery"]').click();
   await dialog.getByText('designs',{exact:true}).waitFor();
   await app.keyboard.press('Escape');
   await app.goto(base+'app.html?view=workbench-orders&gallery=1');

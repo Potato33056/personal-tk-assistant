@@ -68,6 +68,10 @@
       position: absolute; top: max(11px, env(safe-area-inset-top)); right: max(13px, env(safe-area-inset-right)); z-index: 2;
       width: 44px; height: 44px; padding: 0; font-size: 24px; line-height: 1; touch-action: manipulation;
     }
+    @media (min-width: 681px) {
+      .drawer--orders .close { top: max(3px, env(safe-area-inset-top)); right: max(9px, env(safe-area-inset-right)); width: 32px; height: 32px; font-size: 20px }
+    }
+    @media (max-width: 1400px) { .drawer--orders { width: 100vw } }
     .overlay[hidden], .tool.collapsed .tool-controls, .tool.collapsed small { display: none }
     .official-editor-status { position: fixed; z-index: 2147483599; bottom: 18px; right: 18px; max-width: min(330px,calc(100vw - 36px)); padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 6px 20px #0a15272a }
     .official-editor-status p { margin: 0 0 8px }
@@ -132,6 +136,7 @@
     }
     drawer=document.createElement('div');drawer.className='overlay';drawer.id='personal-tk-aurora-panel';
     const panel=document.createElement('section');panel.className='drawer';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','星轨工作台');
+    if(policy.platform==='duohong')panel.classList.add('drawer--orders');
     frame=document.createElement('iframe');panelId=crypto.randomUUID();panelProof=crypto.randomUUID();
     const url=new URL(chrome.runtime.getURL('app.html'));url.searchParams.set('embedded','1');url.searchParams.set('epoch',String(epoch));url.searchParams.set('panel',panelId);
     if(policy.platform)url.searchParams.set('platform',policy.platform);

@@ -32,6 +32,8 @@ export async function addDrawerOrders(page) {
       flag.nextElementSibling.textContent = text.flag ?? '';
       buyer.querySelector('.fa-commenting').nextSibling.textContent = text.buyer ? ' ' + text.buyer : '';
     }
+    const title = body.rows[last * 2 + 1].querySelector('.product a');
+    title.title = title.textContent = 'Funda personalizada con iniciales, diseño de cuadros beige, marco reforzado y acabado transparente para smartphone';
   }, {last:lastOrder, notes:orderNotes});
 }
 
@@ -73,21 +75,21 @@ export async function expandDrawerOrder(panel, index) {
 export async function checkOrderGroups(page, panel, reports) {
   const {width} = page.viewportSize();
   const cards = panel.locator('article.dh-order');
-  const parentNotes = card => card.locator(':scope > .dh-order-notes');
+  const parentNotes = card => card.locator(':scope > .dh-order-band > .dh-order-notes');
   const first = cards.nth(0), second = cards.nth(1);
   const firstHead = first.locator('.dh-order-meta'), secondHead = second.locator('.dh-order-meta');
   await secondHead.waitFor();
-  const compact = width < 1920;
   const mode = value => panel.locator('[data-duohong-action="list-mode"][data-mode="' + value + '"]');
-  assert.equal(await mode(compact ? 'compact' : 'full').getAttribute('aria-pressed'),'true');
-  if (compact) {
-    assert.equal(await panel.locator('[data-list-field]').count(),0,'folded orders render no hidden editors');
-    const overview = await measureOrderOverview(page,panel,reports);
-    const minimum = width === 390 ? 2 : width === 1080 ? 3 : 5;
-    assert.ok(overview.complete >= minimum,width + 'px must show ' + minimum + ' complete orders, got ' + JSON.stringify(overview));
-  } else {
-    assert.equal(await first.locator('[data-order-line]').count(),1);
-    assert.equal(await second.locator('[data-order-line]').count(),2);
+  assert.equal(await mode('compact').getAttribute('aria-pressed'),'true');
+  const visibleRows = panel.locator('[data-order-line]:visible');
+  assert.equal(await visibleRows.count(),15,'all purchased children appear on first open');
+  assert.equal(await first.locator('[data-order-line]').count(),1);
+  assert.equal(await second.locator('[data-order-line]').count(),2);
+  assert.equal(await panel.locator('[data-list-field]').count(),15 * 6);
+  const overview = await measureOrderOverview(page,panel,reports);
+  if (width >= 1080) {
+    const minimum = width === 1080 || width === 1536 ? 3 : 4;
+    assert.ok(overview.complete >= minimum,width + 'px full-field overview: ' + JSON.stringify(overview));
   }
   assert.match(await firstHead.innerText(),/987654321098765431/);
   assert.match(await secondHead.innerText(),/987654321098765432/);
@@ -120,17 +122,19 @@ export async function checkOrderGroups(page, panel, reports) {
     assert.ok(positions.bothHeads,'two separate native order headings are visible in the overview');
     await page.screenshot({path:path.join(reports,'duohong-order-notes-' + width + '.png')});
   }
-  if (compact) {
+  {
     await first.locator('[data-order-select]').check();
     assert.equal(await first.locator('[data-duohong-action="order-toggle"]').getAttribute('aria-expanded'),'false');
     await first.locator('[data-order-select]').uncheck();
     await expandDrawerOrder(panel,1);
-    assert.equal(await panel.locator('[data-order-line]').count(),2,'expanding one parent reveals only its own children');
+    assert.equal(await panel.locator('.dh-order--form').count(),1);
+    assert.equal(await visibleRows.count(),15,'opening a form keeps other children visible');
     const field = second.locator('[data-list-field="design"]').first();
     await field.fill('字母定制稿');
     const toggle = second.locator('[data-duohong-action="order-toggle"]');
     await toggle.click();
-    assert.equal(await second.locator('[data-list-field]').count(),0);
+    assert.equal(await second.locator('[data-list-field]').count(),12);
+    assert.equal(await field.inputValue(),'字母定制稿');
     await expandDrawerOrder(panel,1);
     assert.equal(await field.inputValue(),'字母定制稿');
   }
@@ -145,6 +149,13 @@ export async function checkOrderGroups(page, panel, reports) {
   }
   await reference.locator('summary').click();
   if (width === 390) {
+    const sourceTitle=cards.nth(lastOrder).locator('.dh-product-title').first();
+    assert.ok(await sourceTitle.evaluate(el => {
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      const box=el.getBoundingClientRect();
+      return [...range.getClientRects()].every(part=>part.right<=box.right+1 && part.bottom<=box.bottom+1);
+    }),'the full product title wraps within its cell');
     const longFlag = parentNotes(cards.nth(2)).locator('.dh-order-note--flag');
     await longFlag.scrollIntoViewIfNeeded();
     assert.ok((await longFlag.innerText()).includes(orderNotes[2].flag));
@@ -159,10 +170,24 @@ export async function checkOrderGroups(page, panel, reports) {
     assert.ok(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   }
   if (width === 1366) {
+    const longDesign = 'SombraFresca_买家字母SY_米色格纹_印花与边框核对_生产确认稿';
+    const cell = first.locator('[data-field="design"]');
+    const input = cell.locator('input');
+    await input.fill(longDesign);
+    await input.press('Tab');
+    const display = cell.locator('[data-field-display]');
+    assert.equal(await display.innerText(),longDesign);
+    assert.ok(await display.evaluate(el => {
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      const box=el.closest('.dh-field-control').getBoundingClientRect();
+      return [...range.getClientRects()].every(part=>part.right<=box.right+1 && part.bottom<=box.bottom+1);
+    }),'the unfocused overview shows the entire design name');
     await mode('full').click();
     assert.equal(await cards.nth(lastOrder).locator('[data-order-line]').count(),2);
     await mode('compact').click();
-    assert.equal(await cards.nth(lastOrder).locator('[data-order-line]').count(),0);
+    assert.equal(await panel.locator('.dh-order--form').count(),0);
+    assert.equal(await visibleRows.count(),15);
   }
 }
 

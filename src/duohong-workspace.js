@@ -179,9 +179,8 @@ export function mountDuohongWorkspace(host, {
   let rows = new Map();
   const selected = new Set();
   const expandedOrders = new Set();
-  const compactViewport = window.matchMedia('(max-width: 1250px), (max-height: 800px)');
-  const listModeKey = 'duohong-order-list-mode';
-  let preferredMode;
+  const listModeKey = 'duohong-order-field-layout-v1';
+  let preferredMode = 'compact';
   try {
     const saved = sessionStorage.getItem(listModeKey);
     if (saved === 'compact' || saved === 'full') preferredMode = saved;
@@ -264,8 +263,8 @@ export function mountDuohongWorkspace(host, {
   const draftRowKey = row => row.draftKey + ':' + row.lineIndex;
   const orderKey = order => JSON.stringify([order.shop, order.id]);
   const needsReview = row => Boolean(row?.generated && !row.values.material?.trim());
-  const compact = () => preferredMode ? preferredMode === 'compact' : compactViewport.matches;
-  const isOrderExpanded = order => expandedOrders.has(orderKey(order)) || snapshot?.orders[editor?.index] === order;
+  const compact = () => preferredMode === 'compact';
+  const isOrderExpanded = order => expandedOrders.has(orderKey(order));
 
   function listContext() {
     const results = availableModelResults();
@@ -277,7 +276,7 @@ export function mountDuohongWorkspace(host, {
 
   function render() {
     const active = host.ownerDocument.activeElement;
-    const action = host.contains(active) && active.matches('[data-duohong-action],[data-order-select],[data-order-status]') ? {...active.dataset} : null;
+    const action = host.contains(active) && active.matches('[data-duohong-action],[data-order-select],[data-order-select-all],[data-order-status]') ? {...active.dataset} : null;
     const field = host.contains(active) && active.dataset.listField;
     const fieldRow = field && active.closest('[data-draft-row]')?.dataset.draftRow;
     const openNotes = Array.from(host.querySelectorAll('.dh-child-notes[open]'), details =>
@@ -286,6 +285,8 @@ export function mountDuohongWorkspace(host, {
     const outer = host.closest('main, .main');
     const outerTop = outer?.scrollTop;
     host.innerHTML = renderOrderList(listContext());
+    const partialSelection = host.querySelector('[data-order-select-all][aria-checked="mixed"]');
+    if (partialSelection) partialSelection.indeterminate = true;
     for (const rowKey of openNotes) {
       const details = host.querySelector('[data-draft-row="' + CSS.escape(rowKey) + '"] .dh-child-notes');
       if (details) details.open = true;
@@ -301,7 +302,7 @@ export function mountDuohongWorkspace(host, {
         input.setSelectionRange(active.selectionStart,active.selectionEnd,active.selectionDirection);
       }
     } else if (action) {
-      const match = [...host.querySelectorAll('[data-duohong-action]:not(:disabled),[data-order-select]:not(:disabled),[data-order-status]:not(:disabled)')]
+      const match = [...host.querySelectorAll('[data-duohong-action]:not(:disabled),[data-order-select]:not(:disabled),[data-order-select-all]:not(:disabled),[data-order-status]:not(:disabled)')]
         .find(control => Object.entries(action).every(([key,value]) => control.dataset[key] === value));
       match?.focus({preventScroll:true});
     }
@@ -455,7 +456,10 @@ export function mountDuohongWorkspace(host, {
     const current = ++operation;
     const previous = snapshot;
     editor = null;
-    if (action === 'page' || action === 'status') selected.clear();
+    if (action === 'page' || action === 'status') {
+      selected.clear();
+      expandedOrders.clear();
+    }
     batchKeys = [];
     batchMessage = '';
     busy = true;
@@ -724,23 +728,24 @@ export function mountDuohongWorkspace(host, {
 
   function showEntryPhoto(control) {
     const index = Number(control.dataset.index);
-    const inList = control.dataset.duohongAction === 'line-photo';
+    const compareDesigns = control.dataset.duohongAction === 'line-design';
+    const inList = compareDesigns || control.dataset.duohongAction === 'line-photo';
     const row = inList ? rows.get(lineKey(index,Number(control.dataset.child))) : entryRows[index];
     if (!row?.line || entryRunning || photoDialog.open) return;
     const source = row.file ? filePreview(row.file) : duohongOrderImage(row.line.image);
-    const designs = inList ? [] : row.result?.designs ?? [];
-    if (!source && !designs.length) return;
-    photoView = {row, designs, trigger: control};
+    const designs = !inList || compareDesigns ? row.result?.designs ?? [] : [];
+    if (!source && !designs.length && !compareDesigns) return;
+    photoView = {row, designs, trigger: control, inList};
     if (!photoDialog.isConnected) dialog.after(photoDialog);
     photoDialog.className = 'wb-modal dh-modal dh-photo-modal';
     photoDialog.setAttribute('aria-labelledby', 'dh-photo-title');
     photoDialog.innerHTML = `<section class="modal-layout wb-dialog" data-duohong-photo-view>
-      <header class="modal-head"><h2 id="dh-photo-title">子单 ${row.lineIndex + 1} · 图片预览</h2>
+      <header class="modal-head"><h2 id="dh-photo-title">子单 ${row.lineIndex + 1} · ${compareDesigns ? '对照图稿' : '图片预览'}</h2>
         <button type="button" class="modal-close" data-photo-close aria-label="关闭图片预览" autofocus>×</button></header>
       <div class="modal-body">
         ${designs.length ? `<label class="dh-photo-picker">对照设计稿<select data-photo-design>
           <option value="">选择候选稿</option>${designs.map((item, choice) => `<option value="${choice}" title="${escape(item.path || item.name)}">${escape(item.name)}</option>`).join('')}
-        </select></label>` : ''}
+        </select></label>` : compareDesigns ? '<p class="wb-note">暂无设计稿候选。可在图库中选择本地设计稿目录，再对本行自动录单。</p>' : ''}
         <div class="dh-photo-pair">
           ${source ? photoFigure(source, '订单图') : '<p class="wb-note dh-photo-missing">本行暂无可预览的订单图。</p>'}
           <div data-photo-comparison hidden></div>
@@ -750,8 +755,9 @@ export function mountDuohongWorkspace(host, {
         ${designs.length ? '<button type="button" class="primary" data-photo-use disabled>使用此图</button>' : ''}</footer>
     </section>`;
     const picker = photoDialog.querySelector('[data-photo-design]');
-    if (picker && control.dataset.choice != null) {
-      picker.value = control.dataset.choice;
+    if (picker && (control.dataset.choice != null || compareDesigns)) {
+      const current = designs.findIndex(item => designStem(item.name) === row.values.design);
+      picker.value = control.dataset.choice ?? String(Math.max(0,current));
       updatePhotoComparison(picker.value);
     }
     photoDialog.showModal();
@@ -841,6 +847,7 @@ export function mountDuohongWorkspace(host, {
     if (!targets.length || !connection || busy || entryRunning || batchRunning || signal.aborted) return;
     const task = new AbortController();
     let originalRows = entryRows;
+    let completedTarget;
     const valid = () => !signal.aborted && !task.signal.aborted && entryJob === task && (!inDialog || dialog.open);
     entryJob = task;
     entryRunning = inDialog;
@@ -898,6 +905,8 @@ export function mountDuohongWorkspace(host, {
         entryRows = finalRows.map(item => item.row);
         entryMessage = result.message;
       } else {
+        completedTarget = finish.bound[0];
+        if (compact()) expandedOrders.add(orderKey(completedTarget.order));
         const pending = finalRows.filter(({row}) => needsReview(row)).length;
         batchMessage = '本次已生成 ' + finalRows.length + ' 条子单草稿' + (pending ? '，其中 ' + pending + ' 条材质待核对。' : '。');
         if (result.failed) batchMessage += ' ' + result.failed + ' 条子单原图待读取。';
@@ -924,6 +933,7 @@ export function mountDuohongWorkspace(host, {
         if (!signal.aborted) {
           render();
           if (inDialog && dialog.open) displayEntry();
+          else if (completedTarget) revealOrderDraft(completedTarget.index,completedTarget.child);
         }
       }
     }
@@ -941,13 +951,12 @@ export function mountDuohongWorkspace(host, {
   function orderScrollArea() {
     const list = host.querySelector('.dh-scroll');
     if (!list) return null;
-    return getComputedStyle(list).overflowY === 'visible' ? host.closest('.main') : list;
+    return getComputedStyle(list).overflowY === 'visible' ? host.closest('main, .main') : list;
   }
 
   function renderListMode() {
     const active = host.ownerDocument.activeElement;
     const focusedRow = host.contains(active) && active.closest('[data-order-line]');
-    if (focusedRow && compact()) expandedOrders.add(orderKey(snapshot.orders[Number(focusedRow.dataset.index)]));
     const area = orderScrollArea();
     const top = area?.getBoundingClientRect().top ?? 0;
     const anchor = focusedRow || (area?.scrollTop > 0 && [...host.querySelectorAll('.dh-order')].find(card => card.getBoundingClientRect().bottom > top));
@@ -977,12 +986,21 @@ export function mountDuohongWorkspace(host, {
       if (editor?.index === index) editor = null;
     } else expandedOrders.add(key);
     render();
+    revealOrderDraft(index);
+  }
+
+  function revealOrderDraft(index, child = null) {
     const area = orderScrollArea();
     const card = host.querySelector('.dh-order[data-index="' + index + '"]');
     if (!area || !card) return;
-    const start = card.getBoundingClientRect().top - area.getBoundingClientRect().top;
-    const end = (card.querySelector('[data-order-line]') || card).getBoundingClientRect().bottom;
-    area.scrollTop += Math.min(start, Math.max(0,end - area.getBoundingClientRect().bottom));
+    const item = card.querySelector(child == null ? '[data-order-line]' : '[data-order-line][data-child="' + child + '"]') || card;
+    const itemBounds = item.getBoundingClientRect();
+    const cardBounds = card.getBoundingClientRect();
+    const top = area.getBoundingClientRect().top + area.clientTop;
+    const height = area.clientHeight;
+    const start = child != null && itemBounds.bottom - cardBounds.top > height ? itemBounds.top : cardBounds.top;
+    const end = cardBounds.height <= height ? cardBounds.bottom : child == null ? start + height : itemBounds.bottom;
+    area.scrollTop += Math.min(start - top, Math.max(0,end - top - height));
   }
 
   function revealEditor(index, child, {editing = false, returnScroll} = {}) {
@@ -1049,7 +1067,6 @@ export function mountDuohongWorkspace(host, {
 
   function closeReview() {
     const current = editor;
-    if (compact()) expandedOrders.add(orderKey(snapshot.orders[current.index]));
     editor = null;
     render();
     revealEditor(current.index,current.child,{returnScroll:current.scrollTop});
@@ -1110,7 +1127,6 @@ export function mountDuohongWorkspace(host, {
       const [i,c] = remaining[0][0].split(':').map(Number);
       void reviewMaterial(i,c,true,current.queue);
     } else {
-      if (compact()) expandedOrders.add(orderKey(snapshot.orders[bound.index]));
       render();
       revealEditor(bound.index,child,{returnScroll:undoing ? undefined : current.scrollTop});
     }
@@ -1118,23 +1134,46 @@ export function mountDuohongWorkspace(host, {
 
 
   function selectEntryFile(input) {
-    if (entryRunning) return;
+    if (entryRunning || batchRunning || busy) return;
     if (input.hasAttribute('data-entry-folder')) {
       if (!input.files.length) return;
       setTemporaryFolder(input.files[0].webkitRelativePath.split('/')[0] || '所选目录', designFiles(input.files));
       if (dialog.querySelector('[data-duohong-panel="entry"]')) displayEntry();
       else showLibrary();
-    } else if (input.hasAttribute('data-entry-image') && input.files[0]) {
-      const row = entryRows[Number(input.dataset.index)];
-      if (!row) return;
-      releasePreviews();
+    } else if (input.files[0]) {
+      const inList = input.hasAttribute('data-list-image');
+      const row = inList ? rows.get(lineKey(input.dataset.index,input.dataset.child)) : entryRows[Number(input.dataset.index)];
+      if (!row || (inList && input.closest('[data-draft-row]')?.dataset.draftRow !== draftRowKey(row))) return;
+      const previousUrl = filePreviews.get(row.file);
+      if (previousUrl) {
+        URL.revokeObjectURL(previousUrl);
+        filePreviews.delete(row.file);
+      }
       row.file = input.files[0];
       row.result = null;
+      row.generated = false;
+      delete row.materialUndo;
       if (!Object.hasOwn(row.edited, 'material')) row.values.material = productionDraft(row.line).material;
       if (!Object.hasOwn(row.edited, 'design')) row.values.design = '';
-      entryMessage = '';
-      displayEntry();
+      if (inList) {
+        batchMessage = '已更换子单 ' + (row.lineIndex + 1) + ' 的订单图。';
+        render();
+      } else {
+        entryMessage = '';
+        displayEntry();
+      }
     }
+  }
+
+  function restoreOriginalFields(row) {
+    row.edited = {};
+    row.values = productionDraft(row.line);
+    row.colorNotice = false;
+    row.generated = false;
+    delete row.materialUndo;
+    delete row.modelNotice;
+    delete row.catalogueModel;
+    saveEntryEdits(row);
   }
   function setTemporaryFolder(name, files, paths) {
     folderFiles = files;
@@ -1283,7 +1322,8 @@ export function mountDuohongWorkspace(host, {
     if (action === 'list-mode') {
       const mode = control.dataset.mode;
       if (mode !== 'compact' && mode !== 'full') return;
-      const changed = (mode === 'compact') !== compact();
+      const changed = mode !== preferredMode || (mode === 'compact' && expandedOrders.size > 0);
+      if (mode === 'compact') expandedOrders.clear();
       preferredMode = mode;
       try { sessionStorage.setItem(listModeKey,mode); } catch {}
       if (changed) renderListMode();
@@ -1299,7 +1339,15 @@ export function mountDuohongWorkspace(host, {
     } else if (action === 'line-draft' || action === 'order-draft' || action === 'line-model') {
       dialogTrigger = control;
       void openDraft(index,child,action === 'line-model');
-    } else if (action === 'line-photo') showEntryPhoto(control);
+    } else if (action === 'line-photo' || action === 'line-design') showEntryPhoto(control);
+    else if (action === 'line-image') control.closest('[data-order-line]')?.querySelector('[data-list-image]')?.click();
+    else if (action === 'line-reset') {
+      const row = rows.get(lineKey(index,child));
+      if (!row || control.closest('[data-draft-row]')?.dataset.draftRow !== draftRowKey(row)) return;
+      restoreOriginalFields(row);
+      batchMessage = '已恢复子单 ' + (child + 1) + ' 的原字段。';
+      render();
+    }
     else if (action === 'line-review') void reviewMaterial(index,child);
     else if (action === 'review-first') {
       const pending = pendingRows();
@@ -1339,6 +1387,14 @@ export function mountDuohongWorkspace(host, {
     const control = event.target;
     if (control.matches('[data-list-field]')) {
       editListField(control, true);
+    } else if (control.matches('[data-list-image]')) {
+      selectEntryFile(control);
+    } else if (control.matches('[data-order-select-all]')) {
+      selected.clear();
+      if (control.checked) snapshot.orders.forEach((order, index) => {
+        if (order.lines.length) selected.add(index);
+      });
+      render();
     } else if (control.matches('[data-order-select]')) {
       const index = Number(control.dataset.orderSelect);
       if (!snapshot.orders[index]?.lines.length) return;
@@ -1367,17 +1423,20 @@ export function mountDuohongWorkspace(host, {
     if (!row || draftRowKey(row) !== line?.dataset.draftRow) return;
     const value = key === 'design' ? designStem(input.value.trim()) : input.value;
     if (commit && input.value !== value) input.value = value;
-    if (Object.hasOwn(row.edited,key) && row.values[key] === value) return;
+    if (Object.hasOwn(row.edited,key) && row.values[key] === value) {
+      if (commit) syncListEdit(host,line,listContext(),{field:key,refreshTotals:false});
+      return;
+    }
     const firstEdit = !Object.hasOwn(row.edited,key);
+    const wasEmpty = !row.values[key]?.trim();
     const priorMaterial = row.values.material;
     const priorNotice = row.colorNotice;
     const priorUndo = row.materialUndo;
     const priorMessage = batchMessage;
     editEntryField(row,key,value);
-    if (firstEdit || Boolean(priorMaterial?.trim()) !== Boolean(row.values.material?.trim()) ||
-        priorNotice !== row.colorNotice || priorUndo !== row.materialUndo || priorMessage !== batchMessage) {
-      syncListEdit(host,line,listContext());
-    }
+    const refreshTotals = firstEdit || wasEmpty !== !value.trim() || priorNotice !== row.colorNotice ||
+      priorUndo !== row.materialUndo || priorMessage !== batchMessage;
+    syncListEdit(host,line,listContext(),{field:key,refreshTotals});
     if (key === 'material' && editor?.rowKey === draftRowKey(row) && editor.entries.some(item => {
       const name = materialDraftName(item.name);
       return name === value || name === priorMaterial;
@@ -1420,13 +1479,11 @@ export function mountDuohongWorkspace(host, {
     else if (action === 'entry-reset') {
       const row = entryRows[Number(index)];
       if (!row) return;
-      row.edited = {};
-      delete row.materialUndo;
-      row.values = productionDraft(row.line);
-      saveEntryEdits(row);
-      const card = control.closest('.dh-entry-line');
-      for (const input of card.querySelectorAll('[data-entry-field]')) input.value = row.values[input.dataset.entryField];
+      restoreOriginalFields(row);
+      displayEntry();
+      const card = dialog.querySelector('[data-entry-field][data-index="' + Number(index) + '"]').closest('.dh-entry-line');
       card.querySelector('[data-entry-row-status]').textContent = '已恢复此子单的原字段。';
+      card.querySelector('[data-duohong-action="entry-reset"]').focus({preventScroll:true});
     }
     else if (action === 'entry-photo-preview') showEntryPhoto(control);
     else if (action === 'entry-candidate') applyEntryCandidate(control);
@@ -1516,14 +1573,18 @@ export function mountDuohongWorkspace(host, {
     if (control.hasAttribute('data-photo-close')) photoDialog.close();
     else if (control.hasAttribute('data-photo-zoom')) zoomPhoto(control.closest('figure'), Number(control.dataset.photoZoom));
     else if (control.hasAttribute('data-photo-use')) {
-      const {row, designs} = photoView;
+      const {row, designs, inList, trigger} = photoView;
       const value = photoDialog.querySelector('[data-photo-design]').value;
       const choice = value === '' ? null : designs[Number(value)];
-      const index = entryRows.indexOf(row);
-      const field = dialog.querySelector(`[data-entry-field="design"][data-index="${index}"]`);
-      if (!choice || !row.result?.designs.includes(choice) || !field) return;
+      if (!choice || !row.result?.designs?.includes(choice)) return;
+      if (inList && rows.get(lineKey(trigger.dataset.index,trigger.dataset.child)) !== row) return;
+      const line = inList && host.querySelector('[data-draft-row="' + CSS.escape(draftRowKey(row)) + '"]');
+      const field = inList ? line?.querySelector('[data-list-field="design"]')
+        : dialog.querySelector(`[data-entry-field="design"][data-index="${entryRows.indexOf(row)}"]`);
+      if (!field) return;
       editEntryField(row, 'design', designStem(choice.name));
       field.value = row.values.design;
+      if (inList) syncListEdit(host,line,listContext());
       photoDialog.close();
     }
   }, {signal});
@@ -1543,7 +1604,12 @@ export function mountDuohongWorkspace(host, {
   }, {capture: true, signal});
   photoDialog.addEventListener('close', () => {
     if (photoDialog.open) return;
-    photoView?.trigger.focus({preventScroll: true});
+    if (photoView?.trigger.isConnected) photoView.trigger.focus({preventScroll:true});
+    else if (photoView?.inList) {
+      const {row, trigger} = photoView;
+      const live = host.querySelector('[data-draft-row="' + CSS.escape(draftRowKey(row)) + '"]');
+      live?.querySelector('[data-duohong-action="' + CSS.escape(trigger.dataset.duohongAction) + '"]')?.focus({preventScroll:true});
+    }
     photoView = null;
     photoDialog.replaceChildren();
   }, {signal});
@@ -1576,7 +1642,6 @@ export function mountDuohongWorkspace(host, {
     event.target.remove();
   }
   host.addEventListener('error', hideMissingImage, {capture: true, signal});
-  compactViewport.addEventListener('change', () => { if (!preferredMode) renderListMode(); }, {signal});
   dialog.addEventListener('error', hideMissingImage, {capture: true, signal});
   modelEvents.addEventListener('change', event => {
     if (event.detail === host || !snapshot) return;

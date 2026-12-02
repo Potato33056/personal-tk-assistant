@@ -56,6 +56,15 @@ export async function checkListDrafts(app, native, reports) {
   assert.equal(await field(0,0,'design').inputValue(),manual.design,'a full-draft correction is visible in the list');
   assert.deepEqual(await Promise.all(keys.map(key => field(0,1,key).inputValue())),siblingValues,'manual edits stay in their child');
   assert.equal(await batch.isDisabled(), true);
+  const selectAll = app.getByRole('checkbox',{name:'全选本页'});
+  await select.nth(0).check();
+  assert.equal(await selectAll.evaluate(input => input.indeterminate),true);
+  await selectAll.check();
+  assert.equal(await app.locator('[data-order-select]:checked').count(),3);
+  assert.match(await batch.innerText(),/3 单/);
+  await selectAll.uncheck();
+  assert.equal(await app.locator('[data-order-select]:checked').count(),0);
+  assert.equal(await batch.isDisabled(),true);
   await select.nth(0).check();
   await select.nth(1).check();
   await batch.click();
@@ -64,11 +73,12 @@ export async function checkListDrafts(app, native, reports) {
     return control && !control.disabled && document.querySelectorAll('[data-order-line]').length === 4;
   }, null, {timeout:60_000});
   assert.equal(await app.locator('dialog[open]').count(), 0);
+  assert.equal(await row(0,0).locator('xpath=ancestor::article[1]').evaluate(el => el.classList.contains('dh-order--form')), true, 'batch results open in the first selected order');
   assert.equal(await material(0,0),'二合一光面菲林壳');
   assert.match(await row(0,1).innerText(), /待核对/);
   assert.match(await row(1,0).innerText(), /待核对/);
   assert.ok(await row(2,0).getByRole('button',{name:'自动录单',exact:true}).isVisible());
-  assert.doesNotMatch(await row(2,0).innerText(), /待核对/);
+  assert.equal(await row(2,0).locator('[data-line-status]').innerText(),'');
   await app.screenshot({path:path.join(reports,'duohong-list-drafts.png')});
   await clickOrderAction(app,'line-review',{index:0,child:0});
   const editor = app.locator('.dh-material-editor');
@@ -94,7 +104,7 @@ export async function checkListDrafts(app, native, reports) {
 
   // The earlier single draft must not join the next selected batch's confirmation sequence.
   await clickOrderAction(app,'line-entry',{index:2,child:0});
-  await row(2,0).getByText('待核对',{exact:true}).waitFor({timeout:60_000});
+  await row(2,0).locator('[data-material-feedback]').getByText('待核对',{exact:true}).waitFor({timeout:60_000});
   await batch.click();
   await app.waitForFunction(() => {
     const b = document.querySelector('[data-duohong-action="batch-entry"]');
@@ -102,11 +112,12 @@ export async function checkListDrafts(app, native, reports) {
   }, null, {timeout:60_000});
   const mode = value => app.locator('[data-duohong-action="list-mode"][data-mode="' + value + '"]');
   await mode('compact').click();
-  assert.equal(await app.locator('[data-list-field]').count(),0,'a batch can start review while every order is folded');
+  assert.equal(await app.locator('[data-list-field]').count(),24,'every field stays in the list during batch review');
   await app.locator('[data-duohong-action="review-first"]').click();
   await search.fill('透明天使眼');
   await choice('透明天使眼').waitFor();
-  assert.equal(await row(1,0).count(),0,'the other parent remains folded until its turn');
+  assert.equal(await row(1,0).count(),1,'the other parent keeps its fields visible');
+  assert.equal(await editor.count(),1,'only one child is under material review');
   await row(0,1).locator('[data-duohong-action="review-cancel"]').click();
   assert.equal(await material(0,1),'');
   await app.locator('[data-duohong-action="review-first"]').click();
@@ -120,7 +131,7 @@ export async function checkListDrafts(app, native, reports) {
   await app.screenshot({path:path.join(reports,'duohong-list-material.png')});
   await choice('透明天使眼').click();
   await app.getByRole('region',{name:'纠正子单 1 的材质',exact:true}).waitFor();
-  assert.equal(await row(1,0).isVisible(),true,'batch review opens the next folded parent');
+  assert.equal(await row(1,0).isVisible(),true,'batch review reaches the next parent');
   await search.fill('彩银壳');
   await choice('彩银壳').click();
   await search.waitFor({state:'hidden'});
@@ -148,5 +159,17 @@ export async function checkListDrafts(app, native, reports) {
   assert.equal(await field(0,0,'color').inputValue(),'','an intentionally cleared field stays empty after reload');
   assert.equal(await field(0,0,'design').inputValue(),manual.design);
   assert.equal(await material(1,0),'彩银壳','the other child with the same SKU keeps its material');
+  const firstCard=row(0,0).locator('xpath=ancestor::article[1]');
+  const openForm=firstCard.locator('[data-duohong-action="order-toggle"][aria-expanded="false"]');
+  if(await openForm.count())await openForm.click();
+  const chooserPromise=app.waitForEvent('filechooser');
+  await clickOrderAction(app,'line-image',{index:0,child:1});
+  await (await chooserPromise).setFiles(path.resolve('src/workbench-assets/images/image12.jpeg'));
+  await row(0,1).locator('img[alt="本行补选订单图"]').waitFor();
+  await field(0,1,'material').fill('待恢复的材质');
+  await clickOrderAction(app,'line-reset',{index:0,child:1});
+  assert.equal(await material(0,1),'');
+  assert.equal(await field(0,1,'quantity').inputValue(),'2');
+  assert.equal(await material(0,0),'手填材质','resetting one child preserves the sibling edits');
   assert.equal(await native.evaluate(() => window.fixtureWrites), 0);
 }
