@@ -2,7 +2,7 @@
 // Chrome serializes the function body, so its helpers stay inside it.
 export async function readDuohongPage(command) {
   const origin = 'https://fx.obrase.com';
-  const statuses = ['全部', '待审核', '待推送', '推送中', '推送失败', '已推工厂', '生产中', '已发货', '已完成', '已取消', '待推送云仓', '待入云仓', '已入云仓'];
+  const statuses = ['全部', '待审核', '待推送', '推送中', '推送失败', '已推工厂', '生产中', '已发货', '已完成', '已取消', '待推送云仓', '待入云仓', '已入云仓', '待确认', '售后完成'];
   const orderStatuses = new Set([...statuses.slice(1), '待付款', '已付款', '待发货', '已签收', '已退款', '退款中', '部分退款', '交易关闭', '交易成功']);
   const rowSelector = 'tr,[role="row"]';
   const tableSelector = 'table,[role="table"]';
@@ -63,9 +63,15 @@ export async function readDuohongPage(command) {
         status: statusNamed(normalize(content(label).replaceAll('\uF059', '')))
       }));
       const selected = candidates.filter(({label}) => label.matches('.active'));
-      return candidates.some(({status}) => status === '待审核') && candidates.some(({status}) => status === '待推送')
-        && selected.length === 1 && selected[0].label.matches('.buttons_bgc')
-        ? selected[0].status : null;
+      if (!candidates.some(item => item.status === '待审核') || !candidates.some(item => item.status === '待推送')
+        || selected.length !== 1 || !selected[0].status || !selected[0].label.matches('.buttons_bgc')) return null;
+      const controls = new Map();
+      for (const {label, status} of candidates) {
+        if (status && candidates.filter(item => item.status === status).length === 1 && safeStatusControl(label))
+          controls.set(status, label);
+      }
+      return {status: selected[0].status, statusOptions: candidates.filter(({status, label}) =>
+        status && (label === selected[0].label || controls.has(status))).map(item => item.status), controls};
     }
     const active = element => element.matches('[aria-selected="true"],[aria-current="true"],.active,.selected,.current,.layui-this,.is-active,.ant-tabs-tab-active');
     const groups = new Set();
@@ -94,7 +100,18 @@ export async function readDuohongPage(command) {
       });
       if (colored.length === 1) matches.push(statusOf(colored[0]));
     }
-    return matches.length === 1 ? matches[0] : null;
+    return matches.length === 1 ? {status: matches[0], statusOptions: [matches[0]], controls: new Map()} : null;
+  }
+
+  function safeStatusControl(label) {
+    const group = label.parentElement;
+    if (!nativeRoot?.contains(group) || !group.matches('div.btn-group.statusTab.status-wp')
+      || !label.matches('label.btn.btn-default') || !visible(label)
+      || label.closest('a,button,[disabled],[aria-disabled="true"],.disabled,.is-disabled')
+      || label.checkVisibility?.({checkOpacity: true}) === false
+      || label.querySelector('a,button,select,textarea,input:not([type="radio"])')) return false;
+    const control = label.control;
+    return !control || (control.matches('input[type="radio"]:enabled') && group.contains(control));
   }
 
   function pageControls(table) {
@@ -189,7 +206,8 @@ export async function readDuohongPage(command) {
       if (!header) return null;
       const root = table.closest('.el-table,.ant-table') ?? table;
       const labels = Array.from(header.children).map(content);
-      return {root, indexes: {product: labels.indexOf('商品信息'), quantity: labels.indexOf('数量'), status: labels.indexOf('订单状态')}};
+      return {root, indexes: {product: labels.indexOf('商品信息'), quantity: labels.indexOf('数量'), status: labels.indexOf('订单状态'),
+        buyer: labels.indexOf('买家信息') === labels.lastIndexOf('买家信息') ? labels.indexOf('买家信息') : -1}};
     }).filter(Boolean);
     return new Set(candidates.map(candidate => candidate.root)).size === 1 ? candidates[0] : null;
   }
@@ -204,7 +222,7 @@ export async function readDuohongPage(command) {
     const id = rawId || visibleId;
     const shop = text.match(/(?:TikTok|Shopee|Lazada|AliExpress|Temu|Shein|Amazon)[_-][^\s|，,]{1,140}/i)?.[0]
       ?? text.match(/(?:店铺名称|店铺)\s*[:：]\s*(.{1,100}?)(?=\s+[\d￥¥]|[，,|]|$)/)?.[1] ?? '';
-    return id && (marker || firstId || shop) ? {id, shop, status: '', lines: []} : null;
+    return id && (marker || firstId || shop) ? {id, shop, status: '', notes: [], lines: []} : null;
   }
 
   function lineScopes(cell) {
@@ -284,6 +302,34 @@ export async function readDuohongPage(command) {
     return {productId, skuId, title: title.slice(0, 500), attributes, code, quantity, image};
   }
 
+  function collectOrderNotes(order, cell, row) {
+    const flag = '.fa-flag,.fa-flag-o,.glyphicon-flag,[data-icon="flag"]';
+    const message = '.fa-comment,.fa-commenting,.fa-comment-dots,.fa-commenting-o,.glyphicon-comment,[data-icon="comment-dots"]';
+    const icons = new Map();
+    for (const icon of find(cell, 'i,span,svg,img,.fa,.glyphicon,[role="img"],[data-icon],[aria-label],[title],[alt],[data-original-title]')) {
+      if (icon.closest(rowSelector) !== row) continue;
+      const labels = ['title', 'alt', 'aria-label', 'data-original-title'].map(key => normalize(icon.getAttribute(key)));
+      const glyph = icon.firstChild?.nodeType === Node.TEXT_NODE ? icon.firstChild.data.trimStart()[0] : '';
+      if (icon.matches(flag) || glyph === '\uF024' || labels.some(label => /^(?:旗标备注|卖家备注|订单备注|红旗)$/u.test(label))) icons.set(icon, 'flag');
+      else if (icon.matches(message) || ['\uF075', '\uF27A', '\uF4AD'].includes(glyph)
+        || labels.some(label => label === '买家留言')) icons.set(icon, 'buyer');
+    }
+    for (const [icon, kind] of icons) {
+      // Only text on this icon's own line may leave the native buyer-information cell.
+      // In particular, never fall back to a parent div, an address tooltip or the cell text.
+      const parts = [icon.matches('i,span') && !icon.children.length ? icon.innerText.replace(/[\uE000-\uF8FF]/gu, '') : ''];
+      for (let sibling = icon.nextSibling; sibling; sibling = sibling.nextSibling) {
+        if (sibling.nodeType === Node.TEXT_NODE) { parts.push(sibling.nodeValue); continue; }
+        if (sibling.nodeType !== Node.ELEMENT_NODE) continue;
+        if (!sibling.matches('span,b,strong,em,small') || !visible(sibling) || !getComputedStyle(sibling).display.startsWith('inline')
+          || sibling.querySelector('i,svg,img,a,input,button,br,[role="img"],[data-icon]') || icons.has(sibling)) break;
+        parts.push(sibling.innerText);
+      }
+      const text = parts.join('').trim();
+      if (text && !order.notes.some(note => note.kind === kind && note.text === text)) order.notes.push({kind, text});
+    }
+  }
+
   function ordersFrom(table) {
     const {root, indexes} = table;
     const nativeTable = nativeRoot?.contains(root) && root.matches('table.table.table-condensed.table-responsive');
@@ -292,6 +338,15 @@ export async function readDuohongPage(command) {
     let current;
     for (const row of find(root, rowSelector)) {
       if (row.closest('.el-table__fixed,.el-table__fixed-right,.ant-table-fixed-left,.ant-table-fixed-right')) continue;
+      const cells = Array.from(row.children);
+      let column = 0;
+      const columns = cells.map(cell => {
+        const start = column;
+        column += cell.colSpan || 1;
+        return {cell, start, end: column};
+      });
+      const cellAt = index => columns.find(item => item.start <= index && item.end > index);
+      const buyer = cellAt(indexes.buyer);
       if (nativeTable) {
         const wrapper = row.parentElement.closest('tr');
         if (wrapper && root.contains(wrapper)) {
@@ -304,6 +359,7 @@ export async function readDuohongPage(command) {
               || markers(row, '复制订单号').length
               || markers(row, '复制商品ID').some(marker => !children.includes(marker.closest('tr')))) return null;
             // The native wrapper and its child rows expose the same product markers.
+            if (current && buyer?.end === buyer?.start + 1) collectOrderNotes(current, buyer.cell, row);
             continue;
           }
         }
@@ -315,18 +371,16 @@ export async function readDuohongPage(command) {
         if (!current) return null;
         orders.push(current);
       }
-      const cells = Array.from(row.children);
-      let column = 0;
-      const columns = cells.map(cell => {
-        const start = column;
-        column += cell.colSpan || 1;
-        return {cell, start, end: column};
-      });
-      const cellAt = index => columns.find(item => item.start <= index && item.end > index);
+      if (current && buyer && buyer.end === buyer.start + 1) collectOrderNotes(current, buyer.cell, row);
       const statusCell = cellAt(indexes.status);
       if (current && !current.status && statusCell?.end === statusCell?.start + 1) {
         const candidates = [statusCell.cell, ...find(statusCell.cell, 'button,[role="status"],span')];
         const labels = new Set(candidates.map(content).filter(label => orderStatuses.has(label)));
+        if (labels.size === 1) [current.status] = labels;
+      }
+      if (handles.length && !current.status && nativeTable) {
+        const labels = new Set(find(row, 'button').filter(node => node.closest(rowSelector) === row)
+          .map(content).filter(label => orderStatuses.has(label)));
         if (labels.size === 1) [current.status] = labels;
       }
       const marked = markers(row, '复制商品ID');
@@ -335,7 +389,7 @@ export async function readDuohongPage(command) {
       const skuLabels = detailText.match(/SKU\s*ID\s*[:：]\s*[A-Za-z0-9_-]/gi) ?? [];
       const productLabels = detailText.match(/商品\s*ID\s*[:：]\s*[A-Za-z0-9_-]/gi) ?? [];
       if (skuLabels.length !== marked.length || productLabels.length !== marked.length) return null;
-      if (!handles.length && !marked.length && cells.some(cell => orderHeader(cell))) return null;
+      if (!handles.length && !marked.length && cells.some(cell => cell !== buyer?.cell && orderHeader(cell))) return null;
       if (!marked.length) continue;
       if (!current || !productCell || !marked.every(marker => productCell.contains(marker))) return null;
       const scopes = lineScopes(productCell);
@@ -357,8 +411,9 @@ export async function readDuohongPage(command) {
     if (busy() || overlay()) return fail('DUOHONG_BUSY');
     const account = welcome();
     if (!account) return fail('DUOHONG_LOGIN');
-    const status = currentStatus();
-    if (!status) return fail('DUOHONG_PARSE');
+    const tabs = currentStatus();
+    if (!tabs) return fail('DUOHONG_PARSE');
+    const {status, statusOptions} = tabs;
     const {pages, total, pageSize} = totals();
     const table = listRoot();
     const pager = pageControls(table);
@@ -367,11 +422,13 @@ export async function readDuohongPage(command) {
     if (!orders) return fail('DUOHONG_PARSE');
     if (!orders.length && !emptyMessage.test(content(document.body))) return fail('DUOHONG_PARSE');
     if (orders.length && (!table || pager.page === null || total === 0 || (pages !== null && pager.page > pages))) return fail('DUOHONG_PARSE');
-    const filters = find(document, 'input,select').filter(element => !element.closest(
+    const filterFields = find(document, 'input,select').filter(element => !element.closest(
       tableSelector + ',.el-pagination,.pagination,.layui-laypage,.ant-pagination,[aria-label="分页"],[aria-modal="true"],dialog'
-    ) && !element.matches('[type="hidden"],[type="password"],[type="button"],[type="submit"],[type="file"]'))
-      .map(element => [element.tagName, element.name, element.type, element.value, element.checked]);
-    const scopeKey = JSON.stringify([account, location.href, status, pageSize, filters]);
+    ) && !element.matches('[type="hidden"],[type="password"],[type="button"],[type="submit"],[type="file"]'));
+    const filterValue = element => [element.tagName, element.name, element.type, element.value, element.checked];
+    const scopeKey = JSON.stringify([account, location.href, status, pageSize, filterFields.map(filterValue)]);
+    const transitionKey = command.action === 'status' ? JSON.stringify([account, location.href,
+      filterFields.filter(node => !node.closest('.statusTab.status-wp')).map(filterValue)]) : '';
     let modelView = '';
     if (command.modelBinding && nativeRoot && pager.page) {
       const productionFilters = find(document, 'input,select').filter(node => !node.closest(
@@ -380,7 +437,7 @@ export async function readDuohongPage(command) {
         .map(node => [node.tagName, node.name, node.type, node.value, node.checked]);
       modelView = JSON.stringify([location.href, account, String(pager.page), productionFilters]);
     }
-    return {ok: true, scopeKey, pager, modelView, data: {status, page: orders.length ? pager.page : null,
+    return {ok: true, scopeKey, transitionKey, tabs, tableRoot: table?.root, pager, modelView, data: {status, statusOptions, page: orders.length ? pager.page : null,
       pages: orders.length ? pages : null, total: orders.length ? total : 0,
       pageSize: orders.length ? pageSize : null, orders}};
   }
@@ -394,15 +451,58 @@ export async function readDuohongPage(command) {
   const result = (snapshot, scope) => ({ok: true, data: {...snapshot.data, scope}});
   const sleep = () => new Promise(resolve => setTimeout(resolve, 140));
 
+  async function switchStatus(before) {
+    const target = command.status;
+    const control = before.tabs.controls.get(target);
+    if (before.data.status === target || !control || !safeStatusControl(control) || overlay()) return fail('DUOHONG_STATUS');
+    let rendered = false;
+    const observer = new MutationObserver(records => {
+      if (records.some(record => record.target.parentElement?.closest('tbody') || record.target.nodeName === 'TBODY')) rendered = true;
+    });
+    if (before.tableRoot) observer.observe(before.tableRoot, {subtree: true, childList: true, characterData: true});
+    try {
+      control.click();
+      const deadline = Date.now() + 5600;
+      let stable, stableSince;
+      while (Date.now() < deadline) {
+        await sleep();
+        if (!route() || overlay()) return fail('DUOHONG_SCOPE');
+        if (busy()) { rendered = true; stable = undefined; continue; }
+        const after = read();
+        if (!after.ok) {
+          if (after.code === 'DUOHONG_LOGIN' || after.code === 'DUOHONG_SCOPE') return after;
+          stable = undefined;
+          continue;
+        }
+        if (after.transitionKey !== before.transitionKey || ![before.data.status, target].includes(after.data.status)) return fail('DUOHONG_SCOPE');
+        const freshRows = before.tableRoot !== after.tableRoot || rendered || orderKey(before) !== orderKey(after);
+        if (after.data.status !== target || !freshRows) { stable = undefined; continue; }
+        const signature = JSON.stringify(after.data);
+        if (signature !== stable) { stable = signature; stableSince = Date.now(); continue; }
+        if (Date.now() - stableSince >= 350) {
+          const scope = await hash(after.scopeKey);
+          const check = read();
+          if (!check.ok || check.scopeKey !== after.scopeKey || JSON.stringify(check.data) !== signature) return fail('DUOHONG_SCOPE');
+          return result(check, scope);
+        }
+      }
+      return fail('DUOHONG_STATUS');
+    } finally {
+      observer.disconnect();
+    }
+  }
+
   try {
     const initial = read();
     if (!initial.ok) return initial;
     const scope = await hash(initial.scopeKey);
+    // Chrome's scripting serialization can omit a null command property on verified empty lists.
+    const expectedPage = command.page ?? null;
     const before = read();
     if (!before.ok || before.scopeKey !== initial.scopeKey || before.data.page !== initial.data.page
       || orderKey(before) !== orderKey(initial)) return fail('DUOHONG_SCOPE');
     if (command.action === 'read') {
-      if (command.scope && (scope !== command.scope || before.data.page !== command.page)) return fail('DUOHONG_SCOPE');
+      if (command.scope && (scope !== command.scope || before.data.page !== expectedPage)) return fail('DUOHONG_SCOPE');
       if (command.modelBinding && before.modelView) {
         const viewProof = await hash(before.modelView);
         const check = read();
@@ -412,8 +512,9 @@ export async function readDuohongPage(command) {
       }
       return result(before, scope);
     }
+    if (scope !== command.scope || before.data.page !== expectedPage) return fail('DUOHONG_SCOPE');
+    if (command.action === 'status') return await switchStatus(before);
     if (command.action !== 'page' || !['next', 'previous'].includes(command.direction)) return fail('DUOHONG_PAGE');
-    if (scope !== command.scope || before.data.page !== command.page) return fail('DUOHONG_SCOPE');
     const button = before.pager[command.direction + 'Button'];
     const target = before.data.page + (command.direction === 'next' ? 1 : -1);
     if (!safePageControl(button) || overlay() || target < 1

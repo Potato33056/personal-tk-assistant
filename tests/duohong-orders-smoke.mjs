@@ -3,6 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 import {duohongOrders as orders,makeDuohongOrderPage} from './fixtures/duohong-orders-page.mjs';
+import {checkNativeOrderStatus} from './fixtures/check-duohong-status.mjs';
+import {clickOrderAction} from './fixtures/duohong-list-actions.mjs';
+import {checkListDrafts} from './fixtures/duohong-list-checks.mjs';
 
 const origin='https://fx.obrase.com';
 const url=origin+'/hpiApp/web-shell/home2.html#/orderV6';
@@ -176,6 +179,7 @@ try{
   assert.equal(back.ok,true,back.error);
   assert.equal(await pageClicks(),2,'dual paginators click exactly once on previous');
   assert.equal((await rpc('page',{direction:'next',connection:first.data.connection})).ok,false,'returning to page 1 does not revive its old connection');
+  await checkNativeOrderStatus(native,rpc);
   assert.equal((await rpc('save')).ok,false);
   assert.equal((await rpc('push')).ok,false);
   await native.evaluate(()=>{
@@ -219,33 +223,22 @@ try{
   const read=app.locator('[data-duohong-action="read"]');
   await read.click();
   await app.getByText(orders[0][0],{exact:true}).waitFor();
-  const secondChild = app.locator('[data-duohong-action="preview"][data-child="1"]');
-  await secondChild.click();
-  const selectedPreview = app.locator('dialog[open]:has([data-duohong-panel])');
-  await selectedPreview.getByText(/子单 2 · Funda simulada B/).waitFor();
-  assert.equal(await selectedPreview.locator('.dh-match-line').count(),1);
-  await selectedPreview.getByRole('button',{name:'预览子单 2 原图'}).click();
+  await clickOrderAction(app,'line-photo',{child:1});
   const childImage = app.locator('dialog[open] [data-duohong-photo-view] img');
   assert.match(await childImage.getAttribute('src'),/fixture-artwork-1\.jpeg/);
   await app.locator('[data-photo-close]').first().click();
-  await selectedPreview.getByRole('button',{name:'自动录单',exact:true}).click();
-  assert.equal(await selectedPreview.locator('.dh-entry-line').count(),1);
-  await selectedPreview.getByRole('article',{name:'子单 2',exact:true}).waitFor();
-  assert.equal(await selectedPreview.locator('[data-entry-field="quantity"]').inputValue(),'2');
-  await selectedPreview.getByRole('button',{name:'关闭',exact:true}).last().click();
-  await app.waitForFunction(()=>document.activeElement?.matches('[data-duohong-action="preview"][data-child="1"]'));
-  report.checks.push('second child preview, its original photo, child-only entry, quantities and focus restoration');
-  await native.evaluate(()=>{document.querySelector('[data-fixture-thumbnail]').style.visibility='hidden';});
-  await app.locator('[data-duohong-action="preview"]').first().click();
+  await app.waitForFunction(()=>document.activeElement?.matches('[data-duohong-action="line-photo"][data-child="1"]'));
+  await clickOrderAction(app,'line-draft',{child:1});
   const dialog=app.locator('dialog[open]:has([data-duohong-panel])');
-  await dialog.waitFor();
+  await dialog.getByRole('article',{name:'子单 2',exact:true}).waitFor();
+  assert.equal(await dialog.locator('.dh-entry-line').count(),1);
+  assert.equal(await dialog.locator('[data-entry-field="quantity"]').inputValue(),'2');
+  await app.keyboard.press('Escape');
+  report.checks.push('list opens child 2 original photo and full draft directly, preserving identity, quantity and photo focus');
+  await native.evaluate(()=>{document.querySelector('[data-fixture-thumbnail]').style.visibility='hidden';});
+  await clickOrderAction(app,'order-draft');
   await dialog.getByText(/iPhone 15 Pro Max/).first().waitFor();
-  assert.match(await dialog.innerText(),/iPhone 15 Pro Max/);
-  assert.match(await dialog.innerText(),/520005-/);
-  assert.equal(await dialog.locator('.dh-match-line').count(),2,'each native nested line appears exactly once');
-  assert.equal(await dialog.getByRole('button',{name:/^(保存|推工|记住)/}).count(),0);
-  await app.screenshot({path:path.join(reports,'duohong-matching-readonly.png')});
-  await dialog.getByRole('button',{name:'自动录单',exact:true}).click();
+  assert.equal(await dialog.locator('.dh-entry-line').count(),2,'each native nested line appears exactly once');
   // Exercise real Chromium directory handles, storage and traversal. Only the desktop picker is replaced.
   await app.evaluate(async ([flowers,stars])=>{
     const root=await navigator.storage.getDirectory();
@@ -410,8 +403,7 @@ try{
   await child1.locator('[data-entry-field="color"]').fill('核对颜色[0]');
   await app.keyboard.press('Escape');
   await app.reload();
-  await app.locator('[data-duohong-action="preview"][data-index="0"]:not([data-child])').click();
-  await dialog.getByRole('button',{name:'自动录单',exact:true}).click();
+  await clickOrderAction(app,'order-draft');
   await dialog.getByText('已恢复本次浏览会话核对过的录单字段。',{exact:true}).waitFor();
   assert.equal(await value(child1,'color'),'核对颜色[0]');
   assert.equal(await value(child2,'design'),'stars-a');
@@ -421,8 +413,7 @@ try{
   assert.equal(await value(child2,'design'),'');
   assert.equal(await value(child1,'color'),'核对颜色[0]');
   await app.keyboard.press('Escape');
-  await app.locator('[data-duohong-action="preview"][data-index="0"]:not([data-child])').click();
-  await dialog.getByRole('button',{name:'自动录单',exact:true}).click();
+  await clickOrderAction(app,'order-draft');
   assert.equal(await value(child2,'design'),'','reset also removes saved edits for that line');
   assert.equal(await value(child1,'color'),'核对颜色[0]');
   assert.equal(await native.evaluate(()=>window.fixtureWrites),0);
@@ -546,6 +537,8 @@ try{
   report.pageChanges=await pageClicks();
   assert.equal(report.writes,0);
   assert.equal(report.pageChanges,4);
+  await checkListDrafts(app,native,reports);
+  report.checks.push('selected orders, isolated child drafts, inline full-catalogue search, cancel and confirm-next, responsive list and protected corrections after retry');
   assert.deepEqual(report.errors,[]);
   report.checks.push('installed UI, preview, gallery entry, one click per hop across mirrored native paginators, disagreement and unsafe controls rejected, narrow layout, zero writes');
   report.passed=true;

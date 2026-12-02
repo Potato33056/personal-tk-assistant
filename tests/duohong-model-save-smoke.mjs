@@ -4,6 +4,7 @@ import path from 'node:path';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 import {recognizeDuohongModels} from '../src/duohong-model-page.js';
 import {entryModelCandidates} from '../src/duohong-auto-entry.js';
+import {clickOrderAction} from './fixtures/duohong-list-actions.mjs';
 
 const recognizeDuohongModel = attributes => {
   const models = recognizeDuohongModels(attributes);
@@ -317,8 +318,7 @@ try{
   assert.deepEqual((await rpc('lookupModel',lookupPayload)).data,{model:'苹果17PRO',factory:'520005'});
   await native.evaluate(()=>{erpFixture.sharedOptions=['苹果18PRO'];erpFixture.disabledOptions=['苹果17PRO'];});
   await app.locator('[data-nav="workbench-orders"]').click();
-  await app.locator('[data-duohong-action="preview"]').first().click();
-  await app.getByRole('button',{name:'自动录单',exact:true}).click();
+  await clickOrderAction(app,'order-draft');
   assert.equal(await app.locator('[data-duohong-action="entry-copy"]').count(),0);
   await app.getByRole('button',{name:'自动匹配并填入',exact:true}).click();
   await app.getByRole('button',{name:'自动匹配并填入',exact:true}).waitFor();
@@ -341,8 +341,7 @@ try{
 
   await app.getByRole('button',{name:'刷新订单',exact:true}).click();
   await app.getByText(baseOrder.id,{exact:true}).waitFor();
-  await app.locator('[data-duohong-action="preview"]').first().click();
-  await app.locator('[data-duohong-action="model"]').click();
+  await clickOrderAction(app,'line-model',{child:0});
   const save=app.locator('[data-duohong-action="save-model"]');
   await save.waitFor();
   assert.equal(await app.locator('dialog[open] input').count(),0,'recognition goes directly to review without a model input');

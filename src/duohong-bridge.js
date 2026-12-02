@@ -42,6 +42,7 @@ const messages = {
   DUOHONG_SCOPE: '多鸿订单页面或查询范围已变化，请重新读取。',
   DUOHONG_PARSE: '未能识别完整的多鸿订单列表。',
   DUOHONG_PAGE: '未能确认多鸿翻页结果，请重新读取。',
+  DUOHONG_STATUS: '未能确认多鸿订单状态切换，请核对原页后重新读取。',
   DUOHONG_BUSY: '多鸿订单正在读取、翻页或保存，请稍候。',
   DUOHONG_MODEL: '不能核实该子订单或工厂型号，请检查多鸿原生编辑页。',
   DUOHONG_MODEL_ATTRIBUTES: '购买规格中没有可唯一识别的机型。',
@@ -287,12 +288,14 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
     if (typeof payload !== 'object' || Array.isArray(payload)) return failure('DUOHONG_SCOPE');
     if (modelActions.has(action)) return changeModel(action, payload, sender);
     const rechecking = action === 'recheck';
-    if (action !== 'read' && action !== 'page' && !rechecking) return failure('DUOHONG_SCOPE');
-    const {connection, direction} = payload;
+    const switching = action === 'status';
+    if (action !== 'read' && action !== 'page' && !switching && !rechecking) return failure('DUOHONG_SCOPE');
+    const {connection, direction, status} = payload;
     if (connection !== undefined && !validConnection(connection)) return failure('DUOHONG_SCOPE');
     if (rechecking && !connection) return failure('DUOHONG_SCOPE');
     if (connection && !rechecking && !sameConnection(issued.get(connection.tabId), connection)) return failure('DUOHONG_SCOPE');
     if (action === 'page' && (!connection?.page || !['next', 'previous'].includes(direction))) return failure('DUOHONG_SCOPE');
+    if (switching && (!connection || typeof status !== 'string' || !status || status.length > 20)) return failure('DUOHONG_SCOPE');
     if (!await chromeApi.permissions.contains(permission)) return failure('DUOHONG_PERMISSION');
 
     const tab = await orderTabFor(sender, connection?.tabId);
@@ -302,13 +305,13 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
     // Consume the current page capability before clicking. A retry must first read the visible page.
     try {
       if (connection && !rechecking && !sameConnection(issued.get(tab.id), connection)) return failure('DUOHONG_SCOPE');
-      if (action === 'page') issued.delete(tab.id);
+      if (action === 'page' || switching) issued.delete(tab.id);
       const target = connection
         ? {tabId: tab.id, documentIds: [connection.documentId]}
         : {tabId: tab.id, frameIds: [0]};
       const command = {action: rechecking ? 'read' : action, salt: await scopeSalt(),
         ...(connection ? {page: connection.page, scope: connection.scope} : {}),
-        ...(action === 'page' ? {direction} : {})};
+        ...(action === 'page' ? {direction} : {}), ...(switching ? {status} : {})};
       const results = await chromeApi.scripting.executeScript({target, world: 'ISOLATED', func: readDuohongPage, args: [command]});
       const result = results[0];
       if (results.length !== 1 || result.frameId !== 0 || typeof result.documentId !== 'string' || !result.documentId

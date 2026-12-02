@@ -1,8 +1,9 @@
 import {grantDuohongReadPermission, requestDuohong} from './duohong-client.js';
+import {renderOrderList, renderReviewChoices} from './duohong-list-view.js';
+import {matchDraftRows} from './duohong-draft-match.js';
 import {
-  describeEntryPhoto, designFiles, duohongOrderImage, entryModelCandidates, indexDesignFiles, indexDesignScope,
-  indexMaterials, loadMaterialCatalogue, matchEntryDesigns, matchEntryMaterials, materialDraftName,
-  productionDraft, recordedMaterialReferences
+  designFiles, duohongOrderImage, indexDesignFiles, indexDesignScope, indexMaterials, loadMaterialCatalogue,
+  materialDraftName, productionDraft
 } from './duohong-auto-entry.js';
 import {designStem, isDesignFilename, loadDesignScopes, removeDesignScope, requestScopePermission, saveDesignScope, scopePermission} from './duohong-library.js';
 
@@ -17,6 +18,7 @@ const statusMessages = {
   DUOHONG_SCOPE: ['多鸿订单页已变化', '请确认店铺、订单状态和当前页，再重新读取。'],
   DUOHONG_PARSE: ['当前订单列表读取失败', '请确认多鸿已显示完整列表，再重新读取。'],
   DUOHONG_PAGE: ['翻页结果未确认', '请回到多鸿核对当前页，再重新读取。'],
+  DUOHONG_STATUS: ['订单状态切换未确认', '请核对多鸿当前显示的订单状态，再重新读取。'],
   DUOHONG_BUSY: ['多鸿正在处理请求', '等多鸿列表加载完成。如原页开着编辑或图库弹窗，请先关闭，再重试。'],
   DUOHONG_MODEL: ['无法准备保存型号', '请核对购买规格、工厂目录和当前生产编码。'],
   DUOHONG_MODEL_ATTRIBUTES: ['型号待复核', '购买规格中没有可唯一识别的机型。'],
@@ -133,49 +135,6 @@ async function readDroppedDesigns(directory, signal) {
   return {files, paths, skipped};
 }
 
-function orderCards(orders, busy) {
-  return orders.map((order, index) => `<article class="dh-order">
-    <header class="dh-order-meta">
-      <strong>订单 <span>${escape(order.id)}</span></strong><span>${toText(order.shop)}</span>
-      ${order.status ? `<span class="wb-state">${escape(order.status)}</span>` : ''}
-      ${order.lines.length > 1 ? button('整单预览', 'preview', `class="wb-link" data-index="${index}" aria-label="订单 ${escape(order.id)} 整单预览" ${busy ? 'disabled' : ''}`) : ''}
-    </header>
-    <div class="dh-order-grid">
-      ${order.lines.length ? order.lines.map((line, child) => `<div class="dh-order-line">
-        <div class="wb-product">${thumbnail(line)}<div><strong>${escape(lineLabel(line))}</strong>
-          <small class="muted">子单 ${child + 1}${line.skuId ? ` · SKU ${escape(line.skuId)}` : ''}</small>
-          ${line.quantity != null ? `<small class="muted">数量 ${escape(line.quantity)}</small>` : ''}
-        </div></div>
-        <div class="dh-order-value"><span class="dh-narrow-label">购买规格</span>${toText(line.attributes)}</div>
-        <div class="dh-order-value"><span class="dh-narrow-label">当前生产编码</span>${toText(line.code)}</div>
-        ${button('匹配预览', 'preview', `class="wb-link dh-preview" data-index="${index}" data-child="${child}" aria-label="订单 ${escape(order.id)} 子单 ${child + 1} 匹配预览" ${busy ? 'disabled' : ''}`)}
-      </div>`).join('') : '<p class="dh-missing muted">当前订单行未读取到商品信息。</p>'}
-    </div>
-  </article>`).join('');
-}
-
-function matchDetails(order, orderScope, child) {
-  if (!order.lines.length) return '<p class="notice">当前订单行未读取到商品信息，匹配待确认。</p>';
-  return order.lines.map((line, index) => {
-    if (child != null && index !== child) return '';
-    const editable = canFillModel(order, line, orderScope);
-    const photo = duohongOrderImage(line.image) ? button(thumbnail(line), 'preview-photo', `class="dh-entry-photo-trigger" data-index="${index}" aria-label="预览子单 ${index + 1} 原图"`) : thumbnail(line);
-    return `<article class="dh-match-line">
-    <div class="wb-detail-product">${photo}<div><h3>子单 ${index + 1} · ${escape(lineLabel(line))}</h3>
-      <p>${line.skuId ? `SKU ${escape(line.skuId)}` : 'SKU 未读取'}${line.quantity != null ? ` · 数量 ${escape(line.quantity)}` : ''}</p>
-    </div></div>
-    <dl class="dh-match-values">
-      <div><dt>购买规格</dt><dd>${toText(line.attributes)}</dd></div>
-      <div><dt>当前生产编码</dt><dd>${toText(line.code)}</dd></div>
-    </dl>
-    <div class="dh-match-actions">
-      <p class="dh-match-status ${line.attributes && line.code ? 'muted' : 'dh-review'}">${line.attributes && line.code ? '自动录单会按购买规格带出型号' : '规格或生产编码缺失 · 待复核'}</p>
-      ${editable ? button('仅补填型号', 'model', `class="wb-link" data-index="${index}" aria-label="SKU ${escape(line.skuId)} 仅补填型号"`) : ''}
-    </div>
-  </article>`;
-  }).join('');
-}
-
 export function mountDuohongWorkspace(host, {
   modal, isolated = false, request = requestDuohong, grant = grantDuohongReadPermission
 } = {}) {
@@ -217,6 +176,13 @@ export function mountDuohongWorkspace(host, {
   let entryJob;
   let entryMessage = '';
   let entryError = '';
+  let rows = new Map();
+  const selected = new Set();
+  const draftCache = new Map();
+  let editor = null;
+  let batchMessage = '';
+  let batchKeys = [];
+  let batchRunning = false;
   let photoView = null;
   const filePreviews = new Map();
 
@@ -231,13 +197,21 @@ export function mountDuohongWorkspace(host, {
   } catch {}
 
   function editEntryField(row, key, value) {
+    if (key === 'material' && row.values.material !== value && row.values.color) row.colorNotice = true;
+    if (key === 'color') row.colorNotice = false;
     row.values[key] = value;
     row.edited[key] = value;
+    const committed = draftCache.get(row.draftKey)?.[row.lineIndex];
+    if (committed && committed !== row) {
+      committed.values[key] = committed.edited[key] = value;
+      committed.colorNotice = row.colorNotice;
+    }
+    if (key === 'material') batchMessage = '';
     saveEntryEdits(row);
   }
 
   function saveEntryEdits(row) {
-    const draftKey = previewContext?.draftKey;
+    const draftKey = row.draftKey;
     if (!draftKey) return;
     const drafts = {...entryDrafts[draftKey]};
     if (Object.keys(row.edited).length) drafts[row.lineIndex] = row.edited;
@@ -276,46 +250,161 @@ export function mountDuohongWorkspace(host, {
     return inScope ? [modelResult, ...pendingModels.filter(record => record.receiptId !== modelResult.receiptId)] : pendingModels;
   }
 
+  const lineKey = (index, child) => index + ':' + child;
+  const draftRowKey = row => row.draftKey + ':' + row.lineIndex;
+  const orderKey = order => JSON.stringify([order.shop, order.id]);
+  const needsReview = row => Boolean(row?.generated && !row.values.material?.trim());
+
   function render() {
-    const previousAction = host.contains(host.ownerDocument.activeElement) ? host.ownerDocument.activeElement.dataset.duohongAction : '';
-    const issue = error ? statusMessages[error] ?? genericError : null;
-    const count = value => Number.isInteger(value) ? escape(value.toLocaleString('zh-CN')) : '—';
-    const total = snapshot?.total;
-    const pageInfo = snapshot?.pages > 0 ? `第 ${escape(snapshot.page)} / ${escape(snapshot.pages)} 页` : '—';
-    const lineCount = snapshot?.orders.reduce((sum, order) => sum + order.lines.length, 0);
-    const readAction = error === 'DUOHONG_PERMISSION' ? 'authorize' : 'read';
-    const readLabel = error === 'DUOHONG_PERMISSION' ? '授权读取' : busy ? '读取中…' : snapshot ? '刷新订单' : '读取订单';
+    const active = host.ownerDocument.activeElement;
+    const action = host.contains(active) && active.matches('[data-duohong-action],[data-order-select],[data-order-status]') ? {...active.dataset} : null;
+    const scrollTop = host.querySelector('.dh-scroll')?.scrollTop ?? 0;
+    const outer = host.closest('main, .main');
+    const outerTop = outer?.scrollTop;
     const results = availableModelResults();
-    const hasPending = results.some(record => ['unknown', 'saving', 'checking'].includes(record.outcome));
-    host.innerHTML = `<div class="wb-workspace dh-workspace">
-      <div class="wb-toolbar"><p class="dh-source"><strong>多鸿 ERP</strong><span class="muted">我的订单（V6）</span><span class="wb-state${snapshot ? ' wb-state--good' : ''}">${snapshot ? '已读取' : '待读取'}</span></p>
-        <div>${button('图库', 'gallery', 'class="wb-link"')}${results.length && !isolated ? button(hasPending ? '核对保存结果' : '查看保存结果', 'model-result', 'class="wb-link"') : ''}${button(readLabel, readAction, `class="primary" ${busy || isolated ? 'disabled' : ''}`)}</div>
-      </div>
-      ${libraryTopLevel ? `<section class="surface wb-stats" aria-label="订单统计">
-        <div><small>订单总数</small><strong>${count(total)}</strong></div>
-        <div><small>当前页订单</small><strong>${count(snapshot?.orders.length)}</strong></div>
-        <div><small>当前页商品行</small><strong>${count(lineCount)}</strong></div>
-      </section>
-      <section class="surface dh-automation" aria-labelledby="dh-automation-title">
-        <div class="wb-section-head"><h2 id="dh-automation-title">自动处理</h2><span class="wb-state">录单试用</span></div>
-        <ol class="wb-stage-timeline" aria-label="处理流程">
-          <li class="wb-stage-done">读取订单</li><li class="wb-stage-done">匹配预览</li><li>保存核验</li><li>推工</li><li>查询结果</li>
-        </ol>
-        <p class="wb-note">打开子单的匹配预览可以查看原图与自动录单。多条子单也可通过「整单预览」一起核对。</p>
-      </section>` : ''}
-      <section class="surface wb-products dh-orders" aria-labelledby="dh-orders-title" aria-busy="${busy}">
-        <div class="wb-product-head"><h2 id="dh-orders-title">${!libraryTopLevel && snapshot?.status ? escape(snapshot.status) + '订单' : '订单列表'}</h2><span class="muted">${!libraryTopLevel && snapshot ? `${count(snapshot.orders.length)} 笔订单 · ${count(lineCount)} 条子单` : snapshot?.status ? `多鸿当前状态 · ${escape(snapshot.status)}` : '以多鸿当前页面为准'}</span></div>
-        ${snapshot?.orders.length ? `<div class="dh-order-head" aria-hidden="true"><span>订单商品</span><span>购买规格</span><span>当前生产编码</span><span>操作</span></div><div class="dh-scroll">${orderCards(snapshot.orders, busy)}</div>` : `<div class="wb-empty">
-          <strong role="${issue && !busy ? 'alert' : 'status'}">${busy ? '正在读取多鸿订单…' : issue ? issue[0] : '当前订单条件下没有记录'}</strong>
-          ${issue && !busy ? `<p>${issue[1]}</p>` : ''}</div>`}
-        <div class="wb-pagination"><span>${Number.isInteger(total) ? `共 ${count(total)} 单${Number.isInteger(snapshot.pageSize) && snapshot.pageSize > 0 ? ` · 每页 ${count(snapshot.pageSize)} 单` : ''}` : '订单总数待读取'}</span>
-          <div>${button('上一页', 'previous', `${!snapshot || snapshot.page <= 1 || busy ? 'disabled' : ''}`)}
-            <span aria-live="polite">${pageInfo}</span>${button('下一页', 'next', `${!snapshot || snapshot.page >= snapshot.pages || busy ? 'disabled' : ''}`)}</div>
-        </div>
-      </section>
-    </div>`;
-    if (previousAction && !busy) restoreFocus(previousAction);
+    host.innerHTML = renderOrderList({snapshot, busy:busy || entryRunning, isolated, issue:error ? statusMessages[error] ?? genericError : null,
+      hasResults:results.length > 0, hasPending:results.some(row => ['unknown','saving','checking'].includes(row.outcome)),
+      permissionRequired:error === 'DUOHONG_PERMISSION', selected, rows, editor, batchMessage, running:batchRunning,
+      escape, button, toText, lineLabel, canFillModel, thumbnail, filePreview, needsReview, materialDraftName});
+    const list = host.querySelector('.dh-scroll');
+    if (list) list.scrollTop = scrollTop;
+    if (outer && outerTop != null) outer.scrollTop = outerTop;
+    if (action) {
+      const match = [...host.querySelectorAll('[data-duohong-action]:not(:disabled),[data-order-select]:not(:disabled),[data-order-status]:not(:disabled)')]
+        .find(control => Object.entries(action).every(([key,value]) => control.dataset[key] === value));
+      match?.focus({preventScroll:true});
+    }
   }
+
+  function originalRow(line, lineIndex, draftKey) {
+    const values = productionDraft(line), edited = {};
+    for (const key of Object.keys(entryLabels)) {
+      const value = entryDrafts[draftKey]?.[lineIndex]?.[key];
+      if (key !== 'quantity' && typeof value === 'string') values[key] = edited[key] = value.slice(0,240);
+    }
+    return {line, lineIndex, draftKey, values, edited, generated:false};
+  }
+
+  async function bindSnapshot(data, previous, valid) {
+    const keys = await Promise.all(data.orders.map(order => entryDraftKey({order, connection:data.connection})));
+    if (!valid()) return false;
+    const sameScope = previous && ['scope','tabId','documentId'].every(k => data.connection[k] === previous.connection[k]);
+    const oldOrders = new Map(sameScope ? previous.orders.map((order,i) => [orderKey(order),i]) : []);
+    const selectedIds = new Set(sameScope ? [...selected].map(i => previous.orders[i]).filter(Boolean).map(orderKey) : []);
+    selected.clear();
+    const nextRows = new Map();
+    data.orders.forEach((order,index) => {
+      const key = keys[index], oldIndex = oldOrders.get(orderKey(order));
+      const oldOrder = oldIndex == null ? null : previous.orders[oldIndex];
+      const sameLines = oldOrder && sameOrderLines(oldOrder.lines, order.lines);
+      if (sameLines && selectedIds.has(orderKey(order))) selected.add(index);
+      const cached = draftCache.get(key);
+      const next = order.lines.map((line,child) => {
+        const prior = sameLines ? rows.get(lineKey(oldIndex,child)) : null;
+        let row = cached?.[child];
+        if (!row && prior && prior.line.image === line.image) row = prior;
+        if (!row) {
+          row = originalRow(line, child, key);
+          if (prior && !prior.line.image) {
+            row.file = prior.file;
+            Object.assign(row.edited, prior.edited);
+            Object.assign(row.values, prior.edited);
+          }
+        }
+        const changedKey = row.draftKey !== key;
+        row.line = line;
+        row.draftKey = key;
+        if ((changedKey || (!cached && prior)) && Object.keys(row.edited).length) saveEntryEdits(row);
+        nextRows.set(lineKey(index,child),row);
+        return row;
+      });
+      draftCache.delete(key);
+      draftCache.set(key,next);
+    });
+    while (draftCache.size > Math.max(48,data.orders.length)) draftCache.delete(draftCache.keys().next().value);
+    rows = nextRows;
+    snapshot = data;
+    if (editor) {
+      const matches = [...rows].filter(([,row]) => draftRowKey(row) === editor.rowKey);
+      if (matches.length === 1) [editor.index,editor.child] = matches[0][0].split(':').map(Number);
+      else editor = null;
+    }
+    return true;
+  }
+
+  function targetFor(index, child = null) {
+    const order = snapshot?.orders[index];
+    return order && (child == null || order.lines[child]) ? {order, child} : null;
+  }
+
+  async function recheckTargets(targets, connection, valid, {exactImages = false} = {}) {
+    const data = await request('recheck', {connection});
+    if (!valid()) return null;
+    const bound = targets.map(target => {
+      const matches = data.orders.filter(o => o.id === target.order.id && o.shop === target.order.shop);
+      const order = matches[0];
+      if (matches.length !== 1 || !sameOrderLines(target.order.lines,order.lines) ||
+          (exactImages && target.order.lines.some((line,i) => line.image !== order.lines[i].image))) {
+        throw Object.assign(new Error(), {code:'DUOHONG_CHANGED'});
+      }
+      return {order, index:data.orders.indexOf(order), child:target.child};
+    });
+    if (!await bindSnapshot(data,snapshot,valid)) return null;
+    return {data, bound};
+  }
+
+  function targetRows(target) {
+    return target.order.lines.flatMap((line, i) => (target.child == null || target.child === i)
+      ? [{order:target.order, row:rows.get(lineKey(target.index,i))}] : []);
+  }
+
+  function startEntry() {
+    if (!previewContext) return;
+    entryRows = targetRows(previewContext).map(item => item.row);
+    entryMessage = entryRows.some(row => Object.keys(row.edited).length) ? '已恢复本次浏览会话核对过的录单字段。' : '';
+    entryError = '';
+    displayEntry();
+  }
+
+  function staleCode(code) {
+    return ['DUOHONG_TAB','DUOHONG_SCOPE','DUOHONG_CHANGED','DUOHONG_LOGIN','DUOHONG_PERMISSION'].includes(code);
+  }
+
+  function invalidateSnapshot(code) {
+    snapshot = null;
+    rows = new Map();
+    selected.clear();
+    batchKeys = [];
+    batchMessage = '';
+    editor = null;
+    error = code || 'DUOHONG_UNKNOWN';
+    render();
+  }
+
+  async function openDraft(index, child, model = false) {
+    const target = targetFor(index,child);
+    if (!target || busy || batchRunning || dialog.open) return;
+    const version = ++dialogVersion;
+    const connection = snapshot.connection;
+    const valid = () => !signal.aborted && dialogVersion === version && dialog.open;
+    showDialog('entry-loading','核对当前订单','<p role="status">正在读取当前子单…</p>');
+    try {
+      const latest = await recheckTargets([target],connection,valid);
+      if (!latest) return;
+      const bound = latest.bound[0];
+      previewContext = {...bound,connection:latest.data.connection,orderScope:latest.data.status};
+      render();
+      if (model && !canFillModel(bound.order,bound.order.lines[child],latest.data.status)) throw Object.assign(new Error(), {code:'DUOHONG_CHANGED'});
+      if (model) startModel(child);
+      else startEntry();
+    } catch (err) {
+      if (!valid()) return;
+      const issue = statusMessages[err?.code] || genericError;
+      invalidateSnapshot(err?.code);
+      showDialog('entry-error','订单需要重新读取','<p class="notice" role="alert">'+issue.join('。')+'</p>');
+    }
+  }
+
 
   function restoreFocus(action) {
     const controls = Array.from(host.querySelectorAll('button:not(:disabled)[data-duohong-action]'));
@@ -325,8 +414,13 @@ export function mountDuohongWorkspace(host, {
   }
 
   async function load(action = 'read', payload = {}, {permission = false, focus = ''} = {}) {
-    if (isolated || busy || signal.aborted) return;
+    if (isolated || busy || entryRunning || batchRunning || signal.aborted) return;
     const current = ++operation;
+    const previous = snapshot;
+    editor = null;
+    if (action === 'page' || action === 'status') selected.clear();
+    batchKeys = [];
+    batchMessage = '';
     busy = true;
     snapshot = null;
     pendingModels = [];
@@ -340,7 +434,7 @@ export function mountDuohongWorkspace(host, {
       if (signal.aborted) return;
       const data = await request(action, payload);
       if (signal.aborted || current !== operation) return;
-      snapshot = data;
+      if (!await bindSnapshot(data, previous, () => !signal.aborted && current === operation)) return;
       try {
         const result = await request('pendingModels');
         if (!signal.aborted && current === operation && Array.isArray(result?.pending)) {
@@ -348,7 +442,7 @@ export function mountDuohongWorkspace(host, {
         }
       } catch {}
     } catch (caught) {
-      if (!signal.aborted && current === operation) error = caught?.code || 'DUOHONG_UNKNOWN';
+      if (!signal.aborted && current === operation) invalidateSnapshot(caught?.code);
     } finally {
       if (!signal.aborted && current === operation) {
         busy = false;
@@ -372,56 +466,10 @@ export function mountDuohongWorkspace(host, {
     dialog.querySelector(focus)?.focus({preventScroll: true});
   }
 
-  function displayPreview() {
-    const {order, orderScope, child} = previewContext;
-    showDialog('preview', '匹配预览', `<p class="dh-detail-meta"><strong>订单 ${escape(order.id)}</strong> <span class="muted">${toText(order.shop)}</span></p>
-      ${matchDetails(order, orderScope, child)}
-      <div class="dh-detail-actions">${button('图库', 'gallery', 'class="wb-link"')}${order.lines.length ? button('自动录单', 'entry', 'class="primary"') : ''}</div>`);
-  }
-
-  function acceptMatchingSnapshot(latest) {
-    const scroll = host.querySelector('.dh-scroll')?.scrollTop ?? 0;
-    snapshot = latest;
-    error = '';
-    render();
-    const list = host.querySelector('.dh-scroll');
-    if (list) list.scrollTop = scroll;
-    const {order, child} = previewContext;
-    const orderIndex = latest.orders.indexOf(order);
-    const childSelector = child == null ? ':not([data-child])' : `[data-child="${child}"]`;
-    dialogTrigger = host.querySelector(`[data-duohong-action="preview"][data-index="${orderIndex}"]${childSelector}`);
-  }
-
-  async function preview(order, connection, child) {
-    const current = ++dialogVersion;
-    previewContext = null;
-    showDialog('preview', '匹配预览', '<p class="muted" role="status">正在核对当前订单…</p>');
-    try {
-      const latest = await request('recheck', {connection});
-      if (signal.aborted || current !== dialogVersion || !dialog.open) return;
-      const matches = latest.orders.filter(item => item.id === order.id && item.shop === order.shop);
-      if (matches.length !== 1) throw Object.assign(new Error(), {code: 'DUOHONG_SCOPE'});
-      if (child != null && !sameOrderLines(order.lines, matches[0].lines)) throw Object.assign(new Error(), {code: 'DUOHONG_CHANGED'});
-      const context = {order: matches[0], connection: latest.connection, orderScope: latest.status, child};
-      context.draftKey = await entryDraftKey(context).catch(() => '');
-      if (signal.aborted || current !== dialogVersion || !dialog.open) return;
-      previewContext = context;
-      acceptMatchingSnapshot(latest);
-      displayPreview();
-    } catch (caught) {
-      if (signal.aborted || current !== dialogVersion || !dialog.open) return;
-      const issue = statusMessages[caught?.code] ?? genericError;
-      snapshot = null;
-      error = caught?.code || 'DUOHONG_UNKNOWN';
-      render();
-      showDialog('preview', '匹配预览', `<p class="notice" role="alert"><strong>${issue[0]}</strong> ${issue[1]}</p>`);
-    }
-  }
-
   function gallery() {
     ++dialogVersion;
     const source = dialog.querySelector('[data-duohong-panel]')?.dataset.duohongPanel;
-    galleryReturn = source === 'entry' ? 'entry' : previewContext ? 'preview' : '';
+    galleryReturn = source === 'entry' ? 'entry' : '';
     if (!isolated) void updateLibrary(() => {});
     else showLibrary();
   }
@@ -469,7 +517,7 @@ export function mountDuohongWorkspace(host, {
 
   function invalidateDesigns() {
     folderIndex = null;
-    for (const row of entryRows) {
+    for (const row of new Set([...draftCache.values()].flat().concat(entryRows))) {
       if (!Object.hasOwn(row.edited, 'design') &&
           row.result?.designs?.some(design => designStem(design.name) === row.values.design)) row.values.design = '';
       if (row.result) row.result = {...row.result, designs: []};
@@ -577,24 +625,6 @@ export function mountDuohongWorkspace(host, {
     return result;
   }
 
-  function startEntry() {
-    if (!previewContext) return;
-    if (!entryRows.length) {
-      const saved = entryDrafts[previewContext.draftKey];
-      entryRows = previewContext.order.lines.map((line, lineIndex) => {
-        const values = productionDraft(line);
-        const edited = {};
-        for (const key of Object.keys(entryLabels)) {
-          const value = saved?.[lineIndex]?.[key];
-          if (key !== 'quantity' && typeof value === 'string') values[key] = edited[key] = value.slice(0, 240);
-        }
-        return {line, lineIndex, values, edited};
-      }).filter(row => previewContext.child == null || row.lineIndex === previewContext.child);
-      if (entryRows.some(row => Object.keys(row.edited).length)) entryMessage = '已恢复本次浏览会话核对过的录单字段。';
-    }
-    displayEntry();
-  }
-
   function displayEntry() {
     const {order} = previewContext;
     const scroll = dialog.querySelector('[data-duohong-panel="entry"] .modal-body')?.scrollTop ?? 0;
@@ -607,7 +637,7 @@ export function mountDuohongWorkspace(host, {
       <div class="dh-entry-feedback" ${entryMessage ? '' : 'hidden'}><p class="wb-note${entryError ? ' dh-review' : ''}" data-entry-progress role="${entryError ? 'alert' : 'status'}">${escape(entryMessage)}</p>
       ${['DUOHONG_SCOPE', 'DUOHONG_CHANGED', 'DUOHONG_TAB'].includes(entryError) ? button('刷新订单', 'entry-refresh') : ''}</div>
       ${entryRows.map((row, index) => entryCard(row, index)).join('')}`;
-    showDialog('entry', '自动录单', body, {footer: button('返回匹配预览', 'back-preview', disabled) + button('关闭', 'close', 'class="primary"')});
+    showDialog('entry', '录单草稿', body, {footer: button('关闭', 'close', 'class="primary"')});
     dialog.querySelector('.modal-body').scrollTop = scroll;
   }
 
@@ -634,6 +664,7 @@ export function mountDuohongWorkspace(host, {
         <p>${toText(line.attributes)} · SKU ${toText(line.skuId)}</p>
       </div></div>
       <p class="wb-note">原生产编码 ${toText(line.code)}</p>
+      ${row.colorNotice ? '<p class="wb-note dh-review">材质已修改，请核对所选材质的颜色。</p>' : ''}
       <div class="dh-entry-fields">${fields}</div>
       ${models?.length > 1 ? `<datalist id="dh-entry-models-${index}">${models.map(model => `<option value="${escape(model)}"></option>`).join('')}</datalist>` : ''}
       ${row.modelNotice ? `<p class="wb-note dh-review">${escape(row.modelNotice)}</p>` : ''}
@@ -655,11 +686,11 @@ export function mountDuohongWorkspace(host, {
 
   function showEntryPhoto(control) {
     const index = Number(control.dataset.index);
-    const inPreview = control.dataset.duohongAction === 'preview-photo';
-    const row = inPreview ? {line: previewContext?.order.lines[index], lineIndex: index} : entryRows[index];
+    const inList = control.dataset.duohongAction === 'line-photo';
+    const row = inList ? rows.get(lineKey(index,Number(control.dataset.child))) : entryRows[index];
     if (!row?.line || entryRunning || photoDialog.open) return;
     const source = row.file ? filePreview(row.file) : duohongOrderImage(row.line.image);
-    const designs = row.result?.designs ?? [];
+    const designs = inList ? [] : row.result?.designs ?? [];
     if (!source && !designs.length) return;
     photoView = {row, designs, trigger: control};
     if (!photoDialog.isConnected) dialog.after(photoDialog);
@@ -677,7 +708,7 @@ export function mountDuohongWorkspace(host, {
           <div data-photo-comparison hidden></div>
         </div>
       </div>
-      <footer class="modal-foot"><button type="button" data-photo-close>${inPreview ? '返回匹配预览' : '返回录单'}</button>
+      <footer class="modal-foot"><button type="button" data-photo-close>${inList ? '返回订单列表' : '返回录单'}</button>
         ${designs.length ? '<button type="button" class="primary" data-photo-use disabled>使用此图</button>' : ''}</footer>
     </section>`;
     const picker = photoDialog.querySelector('[data-photo-design]');
@@ -762,136 +793,219 @@ export function mountDuohongWorkspace(host, {
     displayEntry();
   }
 
-  async function matchEntry() {
-    if (!previewContext || entryRunning) return;
-    const context = previewContext;
+  function matchEntry() {
+    if (!previewContext) return;
+    return runTargets([previewContext], true);
+  }
+
+  async function runTargets(targets, inDialog = false) {
+    const connection = inDialog ? previewContext?.connection : snapshot?.connection;
+    if (!targets.length || !connection || busy || entryRunning || batchRunning || signal.aborted) return;
     const task = new AbortController();
+    let originalRows = entryRows;
+    const valid = () => !signal.aborted && !task.signal.aborted && entryJob === task && (!inDialog || dialog.open);
     entryJob = task;
-    entryRunning = true;
+    entryRunning = inDialog;
+    batchRunning = !inDialog;
+    editor = null;
     entryError = '';
-    entryMessage = '正在核对当前订单…';
-    displayEntry();
-    const current = () => !task.signal.aborted && !signal.aborted && entryJob === task && dialog.open;
-    function progress(text) {
-      if (!current()) return;
-      entryMessage = text;
-      const output = dialog.querySelector('[data-entry-progress]');
+    const paint = () => { if (inDialog && valid()) displayEntry(); };
+    function progress(message) {
+      if (!valid()) return;
+      if (inDialog) entryMessage = message;
+      else batchMessage = message;
+      const output = inDialog ? dialog.querySelector('[data-entry-progress]') : host.querySelector('.dh-batch-message');
       if (output) {
-        output.parentElement.hidden = false;
-        output.textContent = text;
+        if (inDialog) output.parentElement.hidden = false;
+        output.textContent = message;
       }
     }
+    progress('正在核对当前订单…');
+    render();
+    paint();
     try {
-      const latest = await request('recheck', {connection: context.connection});
-      if (!current()) return;
-      const order = latest.orders.find(order => order.id === context.order.id && order.shop === context.order.shop);
-      if (!order || !sameOrderLines(order.lines, context.order.lines)) {
-        throw Object.assign(new Error(), {code: 'DUOHONG_CHANGED'});
+      const start = await recheckTargets(targets,connection,valid);
+      if (!start) return;
+      const items = start.bound.flatMap(targetRows);
+      if (!items.length) throw Object.assign(new Error(), {code:'DUOHONG_CHANGED'});
+      originalRows = items.map(item => item.row);
+      for (const item of items) item.row = {...item.row,values:{...item.row.values},edited:{...item.row.edited}};
+      if (inDialog) {
+        previewContext = {...start.bound[0],connection:start.data.connection,orderScope:start.data.status};
+        entryRows = items.map(item => item.row);
       }
-      const next = {...context, order, connection: latest.connection, orderScope: latest.status};
-      const refreshedImages = order.lines.some((line, index) => line.image !== context.order.lines[index].image);
-      if (refreshedImages) next.draftKey = await entryDraftKey(next).catch(() => '');
-      if (!current()) return;
-      previewContext = next;
-      acceptMatchingSnapshot(latest);
-      for (const row of entryRows) {
-        const line = order.lines[row.lineIndex];
-        if (!row.file && row.line.image !== line.image) {
-          const previous = row.result;
-          if (row.line.image) {
-            row.edited = {};
-            row.values = productionDraft(line);
-          }
-          if (!Object.hasOwn(row.edited, 'material') && previous?.matchedMaterial &&
-              row.values.material === materialDraftName(previous.matchedMaterial.name)) {
-            row.values.material = productionDraft(line).material;
-          }
-          if (!Object.hasOwn(row.edited, 'design') &&
-              previous?.matchedDesign && row.values.design === designStem(previous.matchedDesign.name)) row.values.design = '';
-          row.result = null;
+      const result = await matchDraftRows(items,start.data,{
+        signal:task.signal, request, progress, paint,
+        readCatalogue:materialCatalogue, readDesigns:readDesignLibrary,
+        readMaterials:async (catalogue, jobSignal) => {
+          if (materialIndex) return materialIndex;
+          const index = await indexMaterials(catalogue,jobSignal);
+          jobSignal.throwIfAborted();
+          return materialIndex = index;
         }
-        row.line = line;
-        row.models = entryModelCandidates(row.line);
-        row.modelNotice = '';
-        if (row.catalogueModel === row.values.model && !Object.hasOwn(row.edited, 'model')) row.values.model = '';
-        row.catalogueModel = undefined;
-        if (row.models.length === 1 && !row.values.model && !Object.hasOwn(row.edited, 'model')) row.values.model = row.models[0];
-        if (refreshedImages && Object.keys(row.edited).length) saveEntryEdits(row);
+      });
+      if (!valid()) return;
+      const finish = await recheckTargets(start.bound,start.data.connection,valid,{exactImages:true});
+      if (!finish) return;
+      const finalRows = finish.bound.flatMap(targetRows);
+      for (const [i,{row}] of finalRows.entries()) {
+        const matched = items[i].row;
+        Object.assign(row,{values:matched.values, edited:matched.edited, models:matched.models, modelNotice:matched.modelNotice,
+          catalogueModel:matched.catalogueModel, result:matched.result, generated:true});
       }
-      for (const row of entryRows) {
-        if (row.models.length < 2 || row.values.model || Object.hasOwn(row.edited, 'model')) continue;
-        progress('正在查询多鸿型号目录 · 子单 ' + (row.lineIndex + 1));
-        try {
-          const {skuId, productId} = row.line;
-          const {model, factory} = await request('lookupModel', {connection: latest.connection, orderId: order.id, skuId, productId});
-          if (!current()) return;
-          if (!row.models.includes(model) || !factory || (row.values.factory && row.values.factory !== factory)) {
-            row.modelNotice = '当前工厂型号未核实，型号待核对。';
-            continue;
-          }
-          if (!Object.hasOwn(row.edited, 'factory')) row.values.factory ||= factory;
-          row.values.model = row.catalogueModel = model;
-        } catch (error) {
-          if (!current()) return;
-          if (['DUOHONG_CHANGED', 'DUOHONG_SCOPE', 'DUOHONG_TAB'].includes(error?.code)) throw error;
-          row.modelNotice = error?.detail || '多鸿目录未确认可选的通用型号，请核对原生下拉。';
-        }
+      batchKeys = finalRows.map(({row}) => draftRowKey(row));
+      if (inDialog) {
+        previewContext = {...finish.bound[0],connection:finish.data.connection,orderScope:finish.data.status};
+        entryRows = finalRows.map(item => item.row);
+        entryMessage = result.message;
+      } else {
+        const pending = finalRows.filter(({row}) => needsReview(row)).length;
+        batchMessage = '本次已生成 ' + finalRows.length + ' 条子单草稿' + (pending ? '，其中 ' + pending + ' 条材质待核对。' : '。');
+        if (result.failed) batchMessage += ' ' + result.failed + ' 条子单原图待读取。';
+        if (result.warning) batchMessage += ' 图库提示 ' + result.warning + '。';
       }
-      entryMessage = '已核对购买规格，正在准备材质和图库…';
-      displayEntry();
-      const hasImage = entryRows.some(row => row.file || duohongOrderImage(row.line.image));
-      const libraryReady = hasImage
-        ? readDesignLibrary(task.signal, progress).catch(() => ({images: [], warning: '图库读取失败'}))
-        : Promise.resolve({images: [], warning: ''});
-      const catalogue = await materialCatalogue().catch(() => []);
-      if (!current()) return;
-      materialIndex ??= hasImage && catalogue.length ? await indexMaterials(catalogue, task.signal) : undefined;
-      if (!current()) return;
-      const photos = new Map();
-      for (const [index, row] of entryRows.entries()) {
-        progress('正在核对壳体 · 子单 ' + (index + 1) + ' / ' + entryRows.length);
-        const photo = await describeEntryPhoto(row.line, row.file, task.signal);
-        if (!current()) return;
-        photos.set(row, photo);
-        const materials = matchEntryMaterials(photo.source, materialIndex ?? []);
-        const recordedMaterials = recordedMaterialReferences(order.shop, row.line, latest.orders, catalogue);
-        row.result = {...materials, recordedMaterials, designs: [], error: photo.error};
-        if (!row.values.material && !Object.hasOwn(row.edited, 'material') && materials.matchedMaterial) {
-          row.values.material = materialDraftName(materials.matchedMaterial.name);
-        }
-      }
-      displayEntry();
-      const {images: designs, warning} = await libraryReady;
-      if (!current()) return;
-      for (const [index, row] of entryRows.entries()) {
-        progress('正在匹配子单 ' + (index + 1) + ' / ' + entryRows.length);
-        const result = matchEntryDesigns(photos.get(row).source, designs);
-        row.result = {...row.result, ...result};
-        if (!row.values.design && !Object.hasOwn(row.edited, 'design') && result.matchedDesign) row.values.design = designStem(result.matchedDesign.name);
-      }
-      const failed = entryRows.filter(row => row.result.error).length;
-      entryMessage = failed === entryRows.length
-        ? '本单未取得可用于匹配的子单图片。'
-        : (designs.length ? '匹配完成 · 已搜索 ' + designs.length + ' 张设计稿，请核对每行候选。'
-          : '已生成材质候选 · 读取图库目录后可搜索设计稿。')
-          + (failed ? ' 有 ' + failed + ' 条子单图片待处理。' : '');
-      if (warning) entryMessage += ' 图库提示 ' + warning + '。';
-      if (!catalogue.length) entryMessage += ' 广墨图册暂未读取。';
-    } catch (caught) {
-      if (current()) {
-        entryError = caught?.code || 'DUOHONG_UNKNOWN';
-        const issue = statusMessages[entryError];
-        entryMessage = issue ? issue.join('。') : '匹配中断，请重新匹配。';
-      }
+    } catch (err) {
+      if (!valid()) return;
+      const code = err?.code || 'DUOHONG_UNKNOWN';
+      const issue = statusMessages[code];
+      const message = issue ? issue.join('。') : '匹配中断，请重新匹配。';
+      if (staleCode(code)) invalidateSnapshot(code);
+      if (inDialog) {
+        entryRows = originalRows;
+        entryMessage = message;
+        entryError = code;
+      } else batchMessage = message;
     } finally {
-      if (current()) {
+      if (entryJob === task) {
+        const stopped = task.signal.aborted;
         task.abort();
         entryJob = null;
-        entryRunning = false;
-        displayEntry();
+        entryRunning = batchRunning = false;
+        if (stopped && !inDialog) batchMessage = '已停止本次录单。';
+        if (!signal.aborted) {
+          render();
+          if (inDialog && dialog.open) displayEntry();
+        }
       }
     }
   }
+
+  function pendingRows(scopeKeys) {
+    const pending = [...rows.entries()].filter(([,row]) => needsReview(row));
+    if (scopeKeys) return pending.filter(([,row]) => scopeKeys.includes(draftRowKey(row)));
+    if (!batchKeys.length) return pending;
+    const recent = new Set(batchKeys);
+    const inBatch = ([,row]) => recent.has(draftRowKey(row));
+    return pending.filter(inBatch).concat(pending.filter(item => !inBatch(item)));
+  }
+
+  function revealEditor(index, child, focus = true) {
+    const row = host.querySelector('[data-order-line][data-index="' + index + '"][data-child="' + child + '"]');
+    if (focus) {
+      const control = [...row?.querySelectorAll('[data-duohong-action]:not(:disabled)') ?? []].find(el => !el.closest('details:not([open])') && el.getClientRects().length);
+      control?.focus({preventScroll:true});
+    }
+    row?.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+
+  function fitEditor(index,child) {
+    const panel = host.querySelector('.dh-material-editor');
+    const list = host.querySelector('.dh-scroll');
+    const row = host.querySelector('[data-order-line][data-index="' + index + '"][data-child="' + child + '"]');
+    if (!panel || !row || !list) return;
+    const bounds = list.getBoundingClientRect();
+    if (panel.getBoundingClientRect().bottom > Math.min(bounds.bottom,innerHeight) || row.getBoundingClientRect().top < bounds.top) {
+      row.scrollIntoView({block:'start',inline:'nearest'});
+    }
+  }
+
+  async function reviewMaterial(index, child, scroll = false, scopeKeys) {
+    const row = rows.get(lineKey(index,child));
+    if (!row || busy || entryRunning || batchRunning) return;
+    const rowKey = draftRowKey(row);
+    const queue = scopeKeys ?? (batchKeys.includes(rowKey) ? batchKeys : [rowKey]);
+    const next = {index, child, rowKey, queue, search:'', page:0, choice:'', loading:true, entries:[], candidates:[],
+      scrollTop:host.querySelector('.dh-scroll')?.scrollTop ?? 0,
+      hasNext:pendingRows(queue).some(([key]) => key !== lineKey(index,child))};
+    editor = next;
+    render();
+    if (scroll) revealEditor(index,child);
+    host.querySelector('[data-review-search]')?.focus({preventScroll:true});
+    try {
+      const entries = await materialCatalogue();
+      if (signal.aborted || editor !== next) return;
+      next.entries = entries;
+      const candidates = [...(row.result?.recordedMaterials ?? []), ...(row.result?.materials ?? [])];
+      next.candidates = candidates.slice(0,6);
+      next.choice = entries.find(item => materialDraftName(item.name) === row.values.material)?.name || '';
+    } catch {
+      if (editor !== next) return;
+      next.error = '材质图册暂时无法读取，请收起后重试。';
+    } finally {
+      if (!signal.aborted && editor === next) {
+        next.loading = false;
+        updateReviewChoices();
+        const search = host.querySelector('[data-review-search]');
+        if (search && next.entries.length) search.placeholder = '搜索全部 ' + next.entries.length + ' 款材质';
+        fitEditor(next.index,next.child);
+      }
+    }
+  }
+
+  function updateReviewChoices() {
+    if (!editor) return;
+    const output = host.querySelector('[data-review-results]');
+    if (output) output.innerHTML = renderReviewChoices(editor,rows.get(lineKey(editor.index, editor.child)),escape,button);
+    const label = host.querySelector('[data-review-selection]');
+    if (label) {
+      label.hidden = !editor.choice;
+      label.querySelector('strong').textContent = materialDraftName(editor.choice || '');
+    }
+    const apply = host.querySelector('[data-duohong-action="review-apply"]');
+    if (apply) apply.disabled = !editor.choice || editor.loading || busy || entryRunning || batchRunning;
+  }
+
+  async function applyReview() {
+    if (!editor || busy || entryRunning || batchRunning) return;
+    const {index, child, choice, entries} = editor;
+    const target = targetFor(index,child);
+    const match = entries.find(item => item.name === choice);
+    const currentRow = rows.get(lineKey(index,child));
+    if (!target || !match || !currentRow || draftRowKey(currentRow) !== editor.rowKey) return;
+    const value = materialDraftName(match.name);
+    const current = editor;
+    const valid = () => !signal.aborted && current === editor;
+    busy = true;
+    render();
+    let bound;
+    let row;
+    try {
+      const verified = await recheckTargets([target],snapshot.connection,valid,{exactImages:true});
+      if (!verified) return;
+      bound = verified.bound[0];
+      row = rows.get(lineKey(bound.index,child));
+      if (!valid() || !row || draftRowKey(row) !== current.rowKey) return;
+      editEntryField(row,'material',value);
+    } catch (err) {
+      if (valid()) invalidateSnapshot(err?.code);
+      return;
+    } finally {
+      busy = false;
+      if (!signal.aborted) render();
+    }
+    const remaining = pendingRows(current.queue);
+    editor = null;
+    batchMessage = '已确认子单 ' + (child + 1) + ' 的材质「' + value + '」。'
+      + (row.colorNotice ? '请核对该子单的颜色。' : '');
+    if (remaining.length) {
+      const [i,c] = remaining[0][0].split(':').map(Number);
+      void reviewMaterial(i,c,true,current.queue);
+    } else {
+      render();
+      revealEditor(bound.index,child);
+    }
+  }
+
 
   function selectEntryFile(input) {
     if (entryRunning) return;
@@ -963,7 +1077,7 @@ export function mountDuohongWorkspace(host, {
         <h3 id="dh-model-preserve-title">保留原值</h3>
         <dl class="dh-match-values">${field('数量', before.quantity)}${field('工厂', before.factory)}
           ${field('颜色', before.color)}${field('材质', before.material)}${field('图片', before.image)}</dl>
-      </section>`, {footer: button('返回预览', 'back-preview') + button('确认保存型号', 'save-model', 'class="primary"')});
+      </section>`, {footer: button('返回订单列表', 'close') + button('确认保存型号', 'save-model', 'class="primary"')});
   }
 
   async function prepareModel() {
@@ -987,7 +1101,7 @@ export function mountDuohongWorkspace(host, {
       modelBusy = false;
       const issue = statusMessages[caught?.code] ?? ['型号确认未生成', '请核对多鸿的当前订单，再重新准备。'];
       showDialog('model-error', '识别型号', `<p class="notice" role="alert"><strong>${issue[0]}</strong> ${escape(caught?.detail || issue[1])}</p>`,
-        {footer: button('返回预览', 'back-preview')});
+        {footer: button('返回订单列表', 'close')});
     }
   }
 
@@ -1052,16 +1166,44 @@ export function mountDuohongWorkspace(host, {
     const control = event.target.closest('[data-duohong-action]');
     if (!control || control.disabled) return;
     const action = control.dataset.duohongAction;
+    const index = Number(control.dataset.index);
+    const child = control.hasAttribute('data-child') ? Number(control.dataset.child) : null;
+    if (action === 'stop-entry' && batchRunning) { entryJob?.abort(); return; }
+    if (busy || entryRunning || batchRunning) return;
     if (action === 'read' || action === 'authorize') void load('read', {}, {permission: action === 'authorize', focus: action});
     else if ((action === 'previous' || action === 'next') && snapshot) {
       void load('page', {direction: action, connection: snapshot.connection}, {focus: action});
-    } else if (action === 'preview' && snapshot && !busy) {
-      const order = snapshot.orders[Number(control.dataset.index)];
-      if (!order) return;
+    } else if (action === 'batch-entry' || action === 'line-entry' || action === 'order-entry') {
+      const targets = action === 'batch-entry'
+        ? [...selected].sort((a,b) => a-b).map(i => targetFor(i))
+        : [targetFor(index,child)];
+      void runTargets(targets.filter(Boolean));
+    } else if (action === 'line-draft' || action === 'order-draft' || action === 'line-model') {
       dialogTrigger = control;
-      const child = control.hasAttribute('data-child') ? Number(control.dataset.child) : null;
-      if (child != null && !order.lines[child]) return;
-      void preview(order, snapshot.connection, child);
+      void openDraft(index,child,action === 'line-model');
+    } else if (action === 'line-photo') showEntryPhoto(control);
+    else if (action === 'line-review') void reviewMaterial(index,child);
+    else if (action === 'review-first') {
+      const first = pendingRows()[0];
+      if (first) void reviewMaterial(...first[0].split(':').map(Number),true);
+    } else if (action === 'review-choice' && editor) {
+      if (!editor.entries.some(item => item.name === control.dataset.name)) return;
+      editor.choice = control.dataset.name;
+      updateReviewChoices();
+      Array.from(host.querySelectorAll('[data-duohong-action="review-choice"]')).find(option => option.dataset.name === editor.choice)?.focus({preventScroll:true});
+    } else if (action === 'review-page' && editor) {
+      editor.page = Math.max(0,Number(control.dataset.page) || 0);
+      updateReviewChoices();
+      host.querySelector('[data-review-results] button:not(:disabled)')?.focus({preventScroll:true});
+    } else if (action === 'review-cancel' && editor) {
+      const current = editor;
+      editor = null;
+      render();
+      const scroll = host.querySelector('.dh-scroll');
+      if (scroll) scroll.scrollTop = current.scrollTop;
+      revealEditor(current.index,current.child);
+    } else if (action === 'review-apply') {
+      void applyReview();
     } else if (action === 'gallery') {
       dialogTrigger = control;
       gallery();
@@ -1071,19 +1213,38 @@ export function mountDuohongWorkspace(host, {
     }
   }, {signal});
 
+  host.addEventListener('change', event => {
+    if (!snapshot || busy || batchRunning || entryRunning) return;
+    const control = event.target;
+    if (control.matches('[data-order-select]')) {
+      const index = Number(control.dataset.orderSelect);
+      if (!snapshot.orders[index]?.lines.length) return;
+      if (control.checked) selected.add(index); else selected.delete(index);
+      render();
+    } else if (control.matches('[data-order-status]') && control.value !== snapshot.status && snapshot.statusOptions?.includes(control.value)) {
+      void load('status',{status:control.value,connection:snapshot.connection});
+    }
+  }, {signal});
+  host.addEventListener('input', event => {
+    if (editor && event.target.matches('[data-review-search]')) {
+      editor.search = event.target.value;
+      editor.page = 0;
+      updateReviewChoices();
+    }
+  }, {signal});
+
   dialog.addEventListener('click', event => {
     const control = event.target.closest('[data-duohong-action]');
     if (!control || control.disabled || modelBusy || !dialog.querySelector('[data-duohong-panel]')) return;
     const {duohongAction: action, index} = control.dataset;
     if (action === 'close') dialog.close();
     else if (action === 'gallery') gallery();
-    else if (action === 'entry') startEntry();
     else if (action === 'library-open') void chrome.tabs.create({url: chrome.runtime.getURL('app.html?view=workbench-orders&gallery=1')});
     else if (action === 'library-legacy') dialog.querySelector('[data-entry-folder]')?.click();
     else if (action === 'library-add') void updateLibrary(addLibraryScope);
     else if (action === 'library-back') {
       if (galleryReturn === 'entry') displayEntry();
-      else displayPreview();
+      else dialog.close();
     } else if (action === 'library-sync') {
       invalidateDesigns();
       void updateLibrary(async (signal, progress) => {
@@ -1115,7 +1276,7 @@ export function mountDuohongWorkspace(host, {
       for (const input of card.querySelectorAll('[data-entry-field]')) input.value = row.values[input.dataset.entryField];
       card.querySelector('[data-entry-row-status]').textContent = '已恢复此子单的原字段。';
     }
-    else if (action === 'entry-photo-preview' || action === 'preview-photo') showEntryPhoto(control);
+    else if (action === 'entry-photo-preview') showEntryPhoto(control);
     else if (action === 'entry-candidate') applyEntryCandidate(control);
     else if (action === 'entry-material-catalog') void openMaterialCatalogue(Number(index));
     else if (action === 'entry-catalog-back' || action === 'entry-catalog-choice') {
@@ -1128,11 +1289,7 @@ export function mountDuohongWorkspace(host, {
       catalogueRow = null;
       displayEntry();
     }
-    else if (action === 'model') startModel(Number(index));
-    else if (action === 'back-preview') {
-      modelTarget = approval = null;
-      displayPreview();
-    } else if (action === 'save-model' && approval && modelTarget) {
+    else if (action === 'save-model' && approval && modelTarget) {
       const {approvalId, orderId, skuId, model} = approval;
       approval = null;
       void receiveModelResult('saveModel', {receiptId: approvalId, orderId, skuId, model, scope: modelTarget.connection.scope});
@@ -1249,8 +1406,14 @@ export function mountDuohongWorkspace(host, {
     resetEntry();
     previewContext = modelTarget = approval = displayedResult = null;
     listedResults = [];
-    if (dialogTrigger?.isConnected) dialogTrigger.focus({preventScroll: true});
-    else if (dialogTrigger) restoreFocus('read');
+    const trigger = dialogTrigger?.dataset;
+    render();
+    if (trigger) {
+      const anchor = Array.from(host.querySelectorAll('[data-duohong-action]')).find(control =>
+        ['duohongAction','index','child'].every(key => control.dataset[key] === trigger[key]));
+      if (anchor?.offsetWidth) anchor.focus({preventScroll:true}); else if (trigger.index != null && trigger.child != null) revealEditor(Number(trigger.index),Number(trigger.child));
+      else restoreFocus('read');
+    }
     dialogTrigger = null;
   }, {signal});
 
