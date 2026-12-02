@@ -200,6 +200,7 @@ try {
   assert.equal(await second.evaluate(()=>window.fixtureWrites),0);
   report.checks.push('第二个多鸿页展示自己的订单，SPA 离开订单路由会卸载面板');
 
+  await erp.bringToFront();
   await erp.setViewportSize({width:390,height:844});
   for (let i=0; i<2; i++) {
     const panel=await openDrawer(erp,'miaoshou-native',count);
