@@ -208,7 +208,9 @@ try {
     assert.equal(await panel.locator('[data-ms-source=tiktok]').getAttribute('aria-pressed'),'true');
     assert.equal(await panel.locator('.ms-personal-row').count(),1);
     const choice=row.locator('[data-ms-row]');
-    await choice.check();
+    await choice.click();
+    // Choosing a product repaints the list and replaces the checkbox.
+    await row.locator('[data-ms-row]:checked').waitFor();
     assert.deepEqual(JSON.parse(await choice.getAttribute('data-ms-row')),[sample.id,sample.shopId]);
     await row.locator('[data-ms-single=detail]').click();
     const fields=panel.locator('dialog[open] .ms-detail-values');
