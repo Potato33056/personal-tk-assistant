@@ -154,6 +154,10 @@
 .dh-model-change .dh-match-values { margin-top: 8px; }
 
 dialog.dh-modal:has([data-duohong-panel="entry"]) { --dialog-width: 1080px; }
+/* Leave room above the inner dialog for the parent page's drawer close button. */
+body:has(.shell.embedded.erp-drawer) :is(dialog.dh-modal, dialog.dh-photo-modal) > .modal-layout {
+  max-block-size: calc(100dvh - 116px);
+}
 .dh-entry-top, .dh-entry-folder {
   display: flex;
   flex-wrap: wrap;
@@ -219,10 +223,13 @@ dialog.dh-modal:has([data-duohong-panel="entry"]) { --dialog-width: 1080px; }
 .dh-match-line .dh-entry-photo-trigger:hover:not(:disabled) { border-color: var(--accent); }
 .dh-entry-line .dh-match-actions { margin-top: 0; }
 .dh-entry-fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; }
-.dh-entry-fields > label { grid-column: span 2; }
-.dh-entry-fields > label:nth-child(5) { grid-column: span 3; }
-.dh-entry-fields > label:last-child { grid-column: span 1; }
+.dh-entry-field { grid-column: span 2; min-width: 0; }
+.dh-entry-field:nth-child(5) { grid-column: span 3; }
+.dh-entry-field:last-child { grid-column: span 1; }
+.dh-entry-field > label { display: block; }
+.dh-entry-field > button { display: block; margin-inline-start: auto; }
 .dh-entry-fields input { width: 100%; }
+[data-entry-copy-result]:empty { display: none; }
 .dh-entry-candidates {
   display: grid;
   gap: 5px;
@@ -294,7 +301,7 @@ dialog.dh-photo-modal:has(> .modal-layout) { --dialog-width: 1000px; }
 }
 @media (max-width: 760px) {
   .dh-entry-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .dh-entry-fields > label:nth-child(n) { grid-column: auto; }
+  .dh-entry-field:nth-child(n) { grid-column: auto; }
 }
 @media (max-width: 480px) {
   .dh-entry-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }

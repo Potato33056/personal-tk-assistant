@@ -137,7 +137,9 @@ try {
   assert.equal(await detail.count(),1);
   assert.ok((await detail.innerText()).includes(secondChild[2]));
   assert.ok(!(await detail.innerText()).includes(firstOrder[2][0][1]));
-  await frame.locator('[data-duohong-panel=preview] [data-duohong-action=close]').first().click();
+  await frame.getByRole('button',{name:'自动录单',exact:true}).click();
+  await frame.locator('[data-entry-field="design"]').fill('已核对稿名');
+  await frame.locator('[data-duohong-panel=entry] .modal-close').click();
   await checkBounds(first,frame);
   report.checks.push('多鸿同址双标签绑定各自的订单和 SKU，子单 2 的规格和预览独立；ERP 面板没有 TK 商家数据权限');
 
@@ -156,9 +158,18 @@ try {
   await first.setViewportSize({width:390,height:844});
   const reopened=await openDrawer(first,'workbench-orders',count);
   await reopened.getByText(firstOrder[2][0][0],{exact:true}).waitFor();
+  await reopened.locator('[data-duohong-action=preview][data-child="1"]').click();
+  await reopened.getByRole('button',{name:'自动录单',exact:true}).click();
+  assert.equal(await reopened.locator('[data-entry-field="design"]').inputValue(),'已核对稿名');
+  await reopened.locator('[data-duohong-panel=entry] .modal-close').click();
+  await first.locator('.dropDiv .product input').nth(1).evaluate(input=>{input.value='520005----7';});
+  await reopened.locator('[data-duohong-action=preview]:not([data-child])').first().click();
+  await reopened.getByRole('button',{name:'自动录单',exact:true}).click();
+  assert.equal(await reopened.locator('[data-entry-field="design"]').nth(1).inputValue(),'','changed source code invalidates the former draft');
+  await reopened.locator('[data-duohong-panel=entry] .modal-close').click();
   await checkBounds(first,reopened);
   await closeDrawer(first,orderUrl,count);
-  report.checks.push('未登记的同址面板未取得订单，正式面板可在 390px 复开，关闭归还焦点与滚动');
+  report.checks.push('未登记的同址面板未取得订单，正式面板可在 390px 复开并恢复同一子单草稿，关闭归还焦点与滚动');
 
   const secondPanel=await openDrawer(second,'workbench-orders',count);
   await secondPanel.getByText(secondOrders[0][2][0][0],{exact:true}).waitFor();

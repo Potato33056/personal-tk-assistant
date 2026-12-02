@@ -80,14 +80,24 @@ function lineLabel(line) {
   return line.title || (line.productId ? `商品 ${line.productId}` : '商品名称缺失');
 }
 
+const orderLineSignature = ({skuId, productId, title, attributes, code, quantity}) =>
+  JSON.stringify([skuId, productId, title, attributes, code, quantity]);
+
 function sameOrderLines(before, after) {
   if (before.length !== after.length) return false;
-  const signature = ({skuId, productId, title, attributes, code, quantity}) => JSON.stringify([skuId, productId, title, attributes, code, quantity]);
-  const signatures = before.map(signature);
+  const signatures = before.map(orderLineSignature);
   const counts = new Map();
   for (const key of signatures) counts.set(key, (counts.get(key) ?? 0) + 1);
-  return after.every((line, index) => signatures[index] === signature(line)
+  return after.every((line, index) => signatures[index] === orderLineSignature(line)
     && (counts.get(signatures[index]) === 1 || line.image === before[index].image));
+}
+
+async function entryDraftKey({order, connection}) {
+  const identity = [connection.scope, connection.tabId, connection.documentId, order.id, order.shop,
+    order.lines.map(line => [orderLineSignature(line), line.image])];
+  const bytes = new TextEncoder().encode(JSON.stringify(identity));
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 async function readDroppedDesigns(directory, signal) {
@@ -213,6 +223,31 @@ export function mountDuohongWorkspace(host, {
   const entryLabels = {
     factory: '工厂', model: '型号', material: '材质', color: '颜色', design: '图片名称', quantity: '数量'
   };
+  const draftStorageKey = 'duohong-entry-drafts-v1';
+  let entryDrafts = {};
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(draftStorageKey) ?? '{}');
+    if (stored && typeof stored === 'object' && !Array.isArray(stored)) entryDrafts = stored;
+  } catch {}
+
+  function editEntryField(row, key, value) {
+    row.values[key] = value;
+    row.edited[key] = value;
+    saveEntryEdits(row);
+  }
+
+  function saveEntryEdits(row) {
+    const draftKey = previewContext?.draftKey;
+    if (!draftKey) return;
+    const drafts = {...entryDrafts[draftKey]};
+    if (Object.keys(row.edited).length) drafts[row.lineIndex] = row.edited;
+    else delete drafts[row.lineIndex];
+    delete entryDrafts[draftKey];
+    if (Object.keys(drafts).length) entryDrafts[draftKey] = drafts;
+    const recent = Object.keys(entryDrafts);
+    for (const key of recent.slice(0, -24)) delete entryDrafts[key];
+    try { sessionStorage.setItem(draftStorageKey, JSON.stringify(entryDrafts)); } catch {}
+  }
 
   function filePreview(file) {
     if (!filePreviews.has(file)) filePreviews.set(file, URL.createObjectURL(file));
@@ -367,7 +402,10 @@ export function mountDuohongWorkspace(host, {
       const matches = latest.orders.filter(item => item.id === order.id && item.shop === order.shop);
       if (matches.length !== 1) throw Object.assign(new Error(), {code: 'DUOHONG_SCOPE'});
       if (child != null && !sameOrderLines(order.lines, matches[0].lines)) throw Object.assign(new Error(), {code: 'DUOHONG_CHANGED'});
-      previewContext = {order: matches[0], connection: latest.connection, orderScope: latest.status, child};
+      const context = {order: matches[0], connection: latest.connection, orderScope: latest.status, child};
+      context.draftKey = await entryDraftKey(context).catch(() => '');
+      if (signal.aborted || current !== dialogVersion || !dialog.open) return;
+      previewContext = context;
       acceptMatchingSnapshot(latest);
       displayPreview();
     } catch (caught) {
@@ -432,7 +470,8 @@ export function mountDuohongWorkspace(host, {
   function invalidateDesigns() {
     folderIndex = null;
     for (const row of entryRows) {
-      if (row.result?.designs?.some(design => designStem(design.name) === row.values.design)) row.values.design = '';
+      if (!Object.hasOwn(row.edited, 'design') &&
+          row.result?.designs?.some(design => designStem(design.name) === row.values.design)) row.values.design = '';
       if (row.result) row.result = {...row.result, designs: []};
     }
   }
@@ -540,9 +579,19 @@ export function mountDuohongWorkspace(host, {
 
   function startEntry() {
     if (!previewContext) return;
-    if (!entryRows.length) entryRows = previewContext.order.lines
-      .map((line, lineIndex) => ({line, lineIndex, values: productionDraft(line)}))
-      .filter(row => previewContext.child == null || row.lineIndex === previewContext.child);
+    if (!entryRows.length) {
+      const saved = entryDrafts[previewContext.draftKey];
+      entryRows = previewContext.order.lines.map((line, lineIndex) => {
+        const values = productionDraft(line);
+        const edited = {};
+        for (const key of Object.keys(entryLabels)) {
+          const value = saved?.[lineIndex]?.[key];
+          if (key !== 'quantity' && typeof value === 'string') values[key] = edited[key] = value.slice(0, 240);
+        }
+        return {line, lineIndex, values, edited};
+      }).filter(row => previewContext.child == null || row.lineIndex === previewContext.child);
+      if (entryRows.some(row => Object.keys(row.edited).length)) entryMessage = '已恢复本次浏览会话核对过的录单字段。';
+    }
     displayEntry();
   }
 
@@ -571,8 +620,9 @@ export function mountDuohongWorkspace(host, {
     const fields = Object.entries(entryLabels).map(([key, label]) => {
       const locked = entryRunning || key === 'quantity';
       const choices = key === 'model' && models?.length > 1 ? 'list="dh-entry-models-' + index + '"' : '';
-      return `<label>${label}<input type="text" autocomplete="off" data-entry-field="${key}" data-index="${index}" value="${escape(values[key])}" maxlength="240"
-        ${locked ? 'readonly' : ''} ${choices} placeholder="待核对"></label>`;
+      return `<div class="dh-entry-field"><label>${label}<input type="text" autocomplete="off" data-entry-field="${key}" data-index="${index}" value="${escape(values[key])}" maxlength="240"
+        ${locked ? 'readonly' : ''} ${choices} placeholder="待核对"></label>${button('复制', 'entry-copy',
+          `class="wb-link" aria-label="复制子单 ${row.lineIndex + 1} ${label}" data-index="${index}" data-field="${key}" ${entryRunning ? 'disabled' : ''}`)}</div>`;
     }).join('');
     function candidates(entries, kind, title) {
       if (!entries?.length) return '';
@@ -592,8 +642,10 @@ export function mountDuohongWorkspace(host, {
       <div class="dh-match-actions">
         ${button(file ? '换本行订单图' : '补选本行订单图', 'entry-image', `class="wb-link" data-index="${index}" ${entryRunning ? 'disabled' : ''}`)}
         ${button('查全部广墨材质', 'entry-material-catalog', `class="wb-link" data-index="${index}" ${entryRunning ? 'disabled' : ''}`)}
+        ${button('恢复原字段', 'entry-reset', `class="wb-link" data-index="${index}" aria-label="恢复子单 ${row.lineIndex + 1} 原字段" ${entryRunning ? 'disabled' : ''}`)}
         <input type="file" data-entry-image data-index="${index}" accept="image/*" hidden>
       </div>
+      <p class="wb-note" data-entry-copy-result role="status"></p>
       ${candidates(result?.recordedMaterials, 'recordedMaterials', '同店铺、同工厂 · 已录单材质参考')}
       ${candidates(result?.materials, 'materials', '广墨材质候选 · 按壳体结构')}
       ${candidates(result?.designs, 'designs', '本地设计稿候选 · 按印花')}
@@ -736,21 +788,32 @@ export function mountDuohongWorkspace(host, {
       if (!order || !sameOrderLines(order.lines, context.order.lines)) {
         throw Object.assign(new Error(), {code: 'DUOHONG_CHANGED'});
       }
-      previewContext = {...context, order, connection: latest.connection, orderScope: latest.status};
+      const next = {...context, order, connection: latest.connection, orderScope: latest.status};
+      const refreshedImages = order.lines.some((line, index) => line.image !== context.order.lines[index].image);
+      if (refreshedImages) next.draftKey = await entryDraftKey(next).catch(() => '');
+      if (!current()) return;
+      previewContext = next;
       acceptMatchingSnapshot(latest);
       for (const row of entryRows) {
         const line = order.lines[row.lineIndex];
         if (!row.file && row.line.image !== line.image) {
           const previous = row.result;
-          if (previous?.matchedMaterial && row.values.material === materialDraftName(previous.matchedMaterial.name)) {
+          if (row.line.image) {
+            row.edited = {};
+            row.values = productionDraft(line);
+          }
+          if (!Object.hasOwn(row.edited, 'material') && previous?.matchedMaterial &&
+              row.values.material === materialDraftName(previous.matchedMaterial.name)) {
             row.values.material = productionDraft(line).material;
           }
-          if (previous?.matchedDesign && row.values.design === designStem(previous.matchedDesign.name)) row.values.design = '';
+          if (!Object.hasOwn(row.edited, 'design') &&
+              previous?.matchedDesign && row.values.design === designStem(previous.matchedDesign.name)) row.values.design = '';
           row.result = null;
         }
         row.line = line;
         row.models = entryModelCandidates(row.line);
-        if (row.models.length === 1 && !row.values.model && !row.modelEdited) row.values.model = row.models[0];
+        if (row.models.length === 1 && !row.values.model && !Object.hasOwn(row.edited, 'model')) row.values.model = row.models[0];
+        if (refreshedImages && Object.keys(row.edited).length) saveEntryEdits(row);
       }
       entryMessage = '已核对购买规格，正在准备材质和图库…';
       displayEntry();
@@ -771,7 +834,9 @@ export function mountDuohongWorkspace(host, {
         const materials = matchEntryMaterials(photo.source, materialIndex ?? []);
         const recordedMaterials = recordedMaterialReferences(order.shop, row.line, latest.orders, catalogue);
         row.result = {...materials, recordedMaterials, designs: [], error: photo.error};
-        if (!row.values.material && materials.matchedMaterial) row.values.material = materialDraftName(materials.matchedMaterial.name);
+        if (!row.values.material && !Object.hasOwn(row.edited, 'material') && materials.matchedMaterial) {
+          row.values.material = materialDraftName(materials.matchedMaterial.name);
+        }
       }
       displayEntry();
       const {images: designs, warning} = await libraryReady;
@@ -780,7 +845,7 @@ export function mountDuohongWorkspace(host, {
         progress('正在匹配子单 ' + (index + 1) + ' / ' + entryRows.length);
         const result = matchEntryDesigns(photos.get(row).source, designs);
         row.result = {...row.result, ...result};
-        if (!row.values.design && result.matchedDesign) row.values.design = designStem(result.matchedDesign.name);
+        if (!row.values.design && !Object.hasOwn(row.edited, 'design') && result.matchedDesign) row.values.design = designStem(result.matchedDesign.name);
       }
       const failed = entryRows.filter(row => row.result.error).length;
       entryMessage = failed === entryRows.length
@@ -819,8 +884,8 @@ export function mountDuohongWorkspace(host, {
       releasePreviews();
       row.file = input.files[0];
       row.result = null;
-      row.values.material = productionDraft(row.line).material;
-      row.values.design = '';
+      if (!Object.hasOwn(row.edited, 'material')) row.values.material = productionDraft(row.line).material;
+      if (!Object.hasOwn(row.edited, 'design')) row.values.design = '';
       entryMessage = '';
       displayEntry();
     }
@@ -841,11 +906,36 @@ export function mountDuohongWorkspace(host, {
     const candidate = row?.result?.[kind]?.[Number(choice)];
     if (!candidate?.name || !['materials', 'recordedMaterials'].includes(kind)) return;
     const name = materialDraftName(candidate.name);
-    row.values.material = name;
+    editEntryField(row, 'material', name);
     const card = control.closest('.dh-entry-line');
     const input = card.querySelector('[data-entry-field="material"]');
     input.value = name;
     input.focus({preventScroll: true});
+  }
+
+  async function copyEntryField(control) {
+    const card = control.closest('.dh-entry-line');
+    const input = Array.from(card.querySelectorAll('[data-entry-field]'))
+      .find(field => field.dataset.entryField === control.dataset.field);
+    const status = card.querySelector('[data-entry-copy-result]');
+    const label = entryLabels[control.dataset.field];
+    const value = input.value.trim();
+    if (!value) {
+      status.textContent = label + '待核对，当前没有可复制的值。';
+      input.focus({preventScroll: true});
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(value);
+      status.textContent = '已复制' + label + '。';
+    } catch {
+      if (!input.isConnected) return;
+      input.focus({preventScroll: true});
+      input.select();
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch {}
+      status.textContent = copied ? '已复制' + label + '。' : '已选中' + label + '，按 Ctrl+C 复制。';
+    }
   }
 
   function startModel(index) {
@@ -1018,6 +1108,17 @@ export function mountDuohongWorkspace(host, {
       void load('read', {}, {focus: 'read'});
     }
     else if (action === 'entry-image') dialog.querySelector('[data-entry-image][data-index="' + Number(index) + '"]')?.click();
+    else if (action === 'entry-copy') void copyEntryField(control);
+    else if (action === 'entry-reset') {
+      const row = entryRows[Number(index)];
+      if (!row) return;
+      row.edited = {};
+      row.values = productionDraft(row.line);
+      saveEntryEdits(row);
+      const card = control.closest('.dh-entry-line');
+      for (const input of card.querySelectorAll('[data-entry-field]')) input.value = row.values[input.dataset.entryField];
+      card.querySelector('[data-entry-copy-result]').textContent = '已恢复此子单的原字段。';
+    }
     else if (action === 'entry-photo-preview' || action === 'preview-photo') showEntryPhoto(control);
     else if (action === 'entry-candidate') applyEntryCandidate(control);
     else if (action === 'entry-material-catalog') void openMaterialCatalogue(Number(index));
@@ -1025,7 +1126,7 @@ export function mountDuohongWorkspace(host, {
       if (action === 'entry-catalog-choice') {
         const match = catalogueRow?.entries[Number(control.dataset.choice)];
         if (!match) return;
-        catalogueRow.row.values.material = materialDraftName(match.name);
+        editEntryField(catalogueRow.row, 'material', materialDraftName(match.name));
       }
       ++dialogVersion;
       catalogueRow = null;
@@ -1049,7 +1150,10 @@ export function mountDuohongWorkspace(host, {
     if (event.target.matches('[data-entry-folder],[data-entry-image]')) selectEntryFile(event.target);
     if (event.target.matches('[data-entry-field="design"]') && !event.target.readOnly) {
       const row = entryRows[Number(event.target.dataset.index)];
-      if (row) event.target.value = row.values.design = designStem(event.target.value.trim());
+      if (row) {
+        event.target.value = designStem(event.target.value.trim());
+        editEntryField(row, 'design', event.target.value);
+      }
     }
     const id = event.target.dataset.libraryRecursive;
     const scope = designScopes.find(item => item.id === id);
@@ -1093,10 +1197,7 @@ export function mountDuohongWorkspace(host, {
     const key = input.dataset.entryField;
     if (!key || !Object.hasOwn(entryLabels, key) || input.readOnly) return;
     const row = entryRows[Number(input.dataset.index)];
-    if (row) {
-      row.values[key] = input.value;
-      if (key === 'model') row.modelEdited = true;
-    }
+    if (row) editEntryField(row, key, input.value);
   }, {signal});
   dialog.addEventListener('cancel', event => {
     if (modelBusy && dialog.querySelector('[data-duohong-panel]')) event.preventDefault();
@@ -1116,7 +1217,7 @@ export function mountDuohongWorkspace(host, {
       const index = entryRows.indexOf(row);
       const field = dialog.querySelector(`[data-entry-field="design"][data-index="${index}"]`);
       if (!choice || !row.result?.designs.includes(choice) || !field) return;
-      row.values.design = designStem(choice.name);
+      editEntryField(row, 'design', designStem(choice.name));
       field.value = row.values.design;
       photoDialog.close();
     }
