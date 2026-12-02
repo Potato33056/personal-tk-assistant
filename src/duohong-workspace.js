@@ -620,9 +620,8 @@ export function mountDuohongWorkspace(host, {
     const fields = Object.entries(entryLabels).map(([key, label]) => {
       const locked = entryRunning || key === 'quantity';
       const choices = key === 'model' && models?.length > 1 ? 'list="dh-entry-models-' + index + '"' : '';
-      return `<div class="dh-entry-field"><label>${label}<input type="text" autocomplete="off" data-entry-field="${key}" data-index="${index}" value="${escape(values[key])}" maxlength="240"
-        ${locked ? 'readonly' : ''} ${choices} placeholder="待核对"></label>${button('复制', 'entry-copy',
-          `class="wb-link" aria-label="复制子单 ${row.lineIndex + 1} ${label}" data-index="${index}" data-field="${key}" ${entryRunning ? 'disabled' : ''}`)}</div>`;
+      return `<label class="dh-entry-field">${label}<input type="text" autocomplete="off" data-entry-field="${key}" data-index="${index}" value="${escape(values[key])}" maxlength="240"
+        ${locked ? 'readonly' : ''} ${choices} placeholder="待核对"></label>`;
     }).join('');
     function candidates(entries, kind, title) {
       if (!entries?.length) return '';
@@ -636,7 +635,8 @@ export function mountDuohongWorkspace(host, {
       </div></div>
       <p class="wb-note">原生产编码 ${toText(line.code)}</p>
       <div class="dh-entry-fields">${fields}</div>
-      ${models?.length > 1 ? `<datalist id="dh-entry-models-${index}">${models.map(model => `<option value="${escape(model)}"></option>`).join('')}</datalist><p class="wb-note">通用型号候选 ${escape(models.join(' / '))}，请选择实际开售的型号。</p>` : ''}
+      ${models?.length > 1 ? `<datalist id="dh-entry-models-${index}">${models.map(model => `<option value="${escape(model)}"></option>`).join('')}</datalist>` : ''}
+      ${row.modelNotice ? `<p class="wb-note dh-review">${escape(row.modelNotice)}</p>` : ''}
       ${models?.length === 0 && !values.model ? '<p class="wb-note dh-review">型号待核对，请按本行购买规格确认机型和版本。</p>' : ''}
       ${result?.error ? `<p class="dh-review">${escape(result.error)}</p>` : ''}
       <div class="dh-match-actions">
@@ -645,7 +645,7 @@ export function mountDuohongWorkspace(host, {
         ${button('恢复原字段', 'entry-reset', `class="wb-link" data-index="${index}" aria-label="恢复子单 ${row.lineIndex + 1} 原字段" ${entryRunning ? 'disabled' : ''}`)}
         <input type="file" data-entry-image data-index="${index}" accept="image/*" hidden>
       </div>
-      <p class="wb-note" data-entry-copy-result role="status"></p>
+      <p class="wb-note" data-entry-row-status role="status"></p>
       ${candidates(result?.recordedMaterials, 'recordedMaterials', '同店铺、同工厂 · 已录单材质参考')}
       ${candidates(result?.materials, 'materials', '广墨材质候选 · 按壳体结构')}
       ${candidates(result?.designs, 'designs', '本地设计稿候选 · 按印花')}
@@ -812,8 +812,30 @@ export function mountDuohongWorkspace(host, {
         }
         row.line = line;
         row.models = entryModelCandidates(row.line);
+        row.modelNotice = '';
+        if (row.catalogueModel === row.values.model && !Object.hasOwn(row.edited, 'model')) row.values.model = '';
+        row.catalogueModel = undefined;
         if (row.models.length === 1 && !row.values.model && !Object.hasOwn(row.edited, 'model')) row.values.model = row.models[0];
         if (refreshedImages && Object.keys(row.edited).length) saveEntryEdits(row);
+      }
+      for (const row of entryRows) {
+        if (row.models.length < 2 || row.values.model || Object.hasOwn(row.edited, 'model')) continue;
+        progress('正在查询多鸿型号目录 · 子单 ' + (row.lineIndex + 1));
+        try {
+          const {skuId, productId} = row.line;
+          const {model, factory} = await request('lookupModel', {connection: latest.connection, orderId: order.id, skuId, productId});
+          if (!current()) return;
+          if (!row.models.includes(model) || !factory || (row.values.factory && row.values.factory !== factory)) {
+            row.modelNotice = '当前工厂型号未核实，型号待核对。';
+            continue;
+          }
+          if (!Object.hasOwn(row.edited, 'factory')) row.values.factory ||= factory;
+          row.values.model = row.catalogueModel = model;
+        } catch (error) {
+          if (!current()) return;
+          if (['DUOHONG_CHANGED', 'DUOHONG_SCOPE', 'DUOHONG_TAB'].includes(error?.code)) throw error;
+          row.modelNotice = error?.detail || '多鸿目录未确认可选的通用型号，请核对原生下拉。';
+        }
       }
       entryMessage = '已核对购买规格，正在准备材质和图库…';
       displayEntry();
@@ -911,31 +933,6 @@ export function mountDuohongWorkspace(host, {
     const input = card.querySelector('[data-entry-field="material"]');
     input.value = name;
     input.focus({preventScroll: true});
-  }
-
-  async function copyEntryField(control) {
-    const card = control.closest('.dh-entry-line');
-    const input = Array.from(card.querySelectorAll('[data-entry-field]'))
-      .find(field => field.dataset.entryField === control.dataset.field);
-    const status = card.querySelector('[data-entry-copy-result]');
-    const label = entryLabels[control.dataset.field];
-    const value = input.value.trim();
-    if (!value) {
-      status.textContent = label + '待核对，当前没有可复制的值。';
-      input.focus({preventScroll: true});
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(value);
-      status.textContent = '已复制' + label + '。';
-    } catch {
-      if (!input.isConnected) return;
-      input.focus({preventScroll: true});
-      input.select();
-      let copied = false;
-      try { copied = document.execCommand('copy'); } catch {}
-      status.textContent = copied ? '已复制' + label + '。' : '已选中' + label + '，按 Ctrl+C 复制。';
-    }
   }
 
   function startModel(index) {
@@ -1108,7 +1105,6 @@ export function mountDuohongWorkspace(host, {
       void load('read', {}, {focus: 'read'});
     }
     else if (action === 'entry-image') dialog.querySelector('[data-entry-image][data-index="' + Number(index) + '"]')?.click();
-    else if (action === 'entry-copy') void copyEntryField(control);
     else if (action === 'entry-reset') {
       const row = entryRows[Number(index)];
       if (!row) return;
@@ -1117,7 +1113,7 @@ export function mountDuohongWorkspace(host, {
       saveEntryEdits(row);
       const card = control.closest('.dh-entry-line');
       for (const input of card.querySelectorAll('[data-entry-field]')) input.value = row.values[input.dataset.entryField];
-      card.querySelector('[data-entry-copy-result]').textContent = '已恢复此子单的原字段。';
+      card.querySelector('[data-entry-row-status]').textContent = '已恢复此子单的原字段。';
     }
     else if (action === 'entry-photo-preview' || action === 'preview-photo') showEntryPhoto(control);
     else if (action === 'entry-candidate') applyEntryCandidate(control);

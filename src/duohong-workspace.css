@@ -226,10 +226,8 @@ body:has(.shell.embedded.erp-drawer) :is(dialog.dh-modal, dialog.dh-photo-modal)
 .dh-entry-field { grid-column: span 2; min-width: 0; }
 .dh-entry-field:nth-child(5) { grid-column: span 3; }
 .dh-entry-field:last-child { grid-column: span 1; }
-.dh-entry-field > label { display: block; }
-.dh-entry-field > button { display: block; margin-inline-start: auto; }
 .dh-entry-fields input { width: 100%; }
-[data-entry-copy-result]:empty { display: none; }
+[data-entry-row-status]:empty { display: none; }
 .dh-entry-candidates {
   display: grid;
   gap: 5px;

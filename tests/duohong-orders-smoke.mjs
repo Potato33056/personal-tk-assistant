@@ -406,12 +406,7 @@ try{
   report.checks.push('matching preview recovers after worker restart and token rotation, changed query offers refresh');
   report.checks.push('a remembered directory with a missing read grant offers authorization and automatically resumes matching on grant');
   report.checks.push('Galaxia model resolved and rendered during the same matching click before images finish');
-  await app.evaluate(()=>{
-    navigator.clipboard.writeText=async text=>{window.fixtureClipboard=text;};
-  });
-  await child2.getByRole('button',{name:'复制子单 2 图片名称',exact:true}).click();
-  await child2.getByText('已复制图片名称。',{exact:true}).waitFor();
-  assert.equal(await app.evaluate(()=>window.fixtureClipboard),'stars-a');
+  assert.equal(await dialog.locator('[data-duohong-action="entry-copy"]').count(),0);
   await child1.locator('[data-entry-field="color"]').fill('核对颜色[0]');
   await app.keyboard.press('Escape');
   await app.reload();
@@ -431,7 +426,7 @@ try{
   assert.equal(await value(child2,'design'),'','reset also removes saved edits for that line');
   assert.equal(await value(child1,'color'),'核对颜色[0]');
   assert.equal(await native.evaluate(()=>window.fixtureWrites),0);
-  report.checks.push('copy uses the selected child field; manual edits survive reload; resetting one child removes only that draft');
+  report.checks.push('manual edits survive reload; resetting one child removes only that draft; draft fields have no copy controls');
   await app.keyboard.press('Escape');
   await app.locator('[data-duohong-workbench] [data-duohong-action="gallery"]').click();
   await dialog.getByText('designs',{exact:true}).waitFor();

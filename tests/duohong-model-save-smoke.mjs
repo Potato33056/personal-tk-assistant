@@ -13,7 +13,8 @@ const recognizeDuohongModel = attributes => {
 assert.equal(recognizeDuohongModel('Rosa, Samsung Galaxy A55'),'三星GALAXYA55');
 assert.equal(recognizeDuohongModel('Blanco con puntos negros, Galaxia S23FE'),'三星GALAXYS23FE');
 assert.deepEqual(entryModelCandidates({attributes:'iPhone 17 / Nokia G42'}),[]);
-assert.deepEqual(entryModelCandidates({attributes:'Galaxia A15 4G/5G'}),[]);
+assert.deepEqual(entryModelCandidates({attributes:'Galaxia A15 4G/5G'}),['三星GALAXYA15#4G','三星GALAXYA15#5G']);
+assert.deepEqual(entryModelCandidates({attributes:'[C], iPhone 17 Pro/18 Pro'}),['苹果17PRO','苹果18PRO']);
 assert.deepEqual(entryModelCandidates({attributes:'Galaxia A15, Versión global'}),[]);
 assert.deepEqual(entryModelCandidates({attributes:'Galaxia A55 5G'}),['三星GALAXYA555G']);
 assert.deepEqual(entryModelCandidates({attributes:'beige, iPhone 17 Pro Máx./iPhone 18 Pro Máx'}),['苹果17PROMAX','苹果18PROMAX']);
@@ -145,6 +146,12 @@ function editorFixture() {
     '<input class="el-input__inner" placeholder="颜色" readonly value="'+color+'">'+
     '<input placeholder="图片" value="'+image+'"><input type="number" value="'+quantity+'"></div></div>';
   const select=document.querySelector('.custom-select');
+  if(fixture.otherChild){
+    const other=select.closest('[data-moid]').cloneNode(true);
+    other.setAttribute('data-moid','another-child');
+    other.querySelector('.goodsItem').textContent='另一个子单';
+    document.querySelector('.overflow-auto').prepend(other);
+  }
   const input=select.querySelector('input');
   const dropdown=select.querySelector('.el-select-dropdown');
   document.body.append(dropdown);
@@ -160,6 +167,7 @@ function editorFixture() {
     dropdown.hidden=true;
   };
   for(const option of dropdown.querySelectorAll('li')){
+    if(fixture.disabledOptions?.includes(option.firstElementChild.textContent)) option.classList.add('is-disabled');
     option.onmousedown=e=>e.preventDefault();
     option.onclick=()=>{
       fixture.selections++;
@@ -291,7 +299,47 @@ try{
   await native.evaluate(()=>{erpFixture.order.image='6';});
   assert.equal((await rpc('saveModel',{approvalId:stale.data.approvalId})).ok,false,'confirmation cannot replay');
 
+  await native.evaluate(()=>{
+    erpFixture.order.attributes='[C], iPhone 17 Pro/18 Pro';
+    erpFixture.draw();
+    erpFixture.otherChild=true;
+    const first=document.querySelector('tr.dropDiv');
+    const second=first.cloneNode(true);
+    second.setAttribute('data-moid','another-child');
+    const sku=Array.from(second.querySelectorAll('span')).find(node=>node.textContent.startsWith('SKUID:'));
+    sku.textContent='SKUID:10000000000000000001';
+    first.after(second);
+  });
+  const multi=await read();
+  assert.equal(multi.data.orders[0].lines.length,2);
+  const lookupPayload={connection:multi.data.connection,orderId:baseOrder.id,skuId:baseOrder.sku,productId:baseOrder.product};
+  const beforeLookup=await counters();
+  assert.deepEqual((await rpc('lookupModel',lookupPayload)).data,{model:'苹果17PRO',factory:'520005'});
+  await native.evaluate(()=>{erpFixture.sharedOptions=['苹果18PRO'];erpFixture.disabledOptions=['苹果17PRO'];});
   await app.locator('[data-nav="workbench-orders"]').click();
+  await app.locator('[data-duohong-action="preview"]').first().click();
+  await app.getByRole('button',{name:'自动录单',exact:true}).click();
+  assert.equal(await app.locator('[data-duohong-action="entry-copy"]').count(),0);
+  await app.getByRole('button',{name:'自动匹配并填入',exact:true}).click();
+  await app.getByRole('button',{name:'自动匹配并填入',exact:true}).waitFor();
+  assert.equal(await app.getByRole('article',{name:'子单 1',exact:true}).locator('[data-entry-field="model"]').inputValue(),'苹果18PRO','disabled first option falls through to the next available exact model');
+  await app.keyboard.press('Escape');
+  await native.evaluate(()=>{erpFixture.sharedOptions=[];});
+  const none=await read();
+  const noAvailableModel=await rpc('lookupModel',{...lookupPayload,connection:none.data.connection});
+  assert.equal(noAvailableModel.code,'DUOHONG_MODEL','no enabled exact alternative leaves the draft unresolved');
+  assert.equal(await native.locator('.edit-trade-layer').count(),0,'a missing candidate still closes the native editor');
+  assert.equal((await counters()).clicks,beforeLookup.clicks,'draft lookup never writes to native orders');
+  assert.equal(await native.evaluate(()=>erpFixture.selections),0,'draft lookup never selects a native option');
+  await native.evaluate(()=>{
+    erpFixture.otherChild=false;
+    erpFixture.disabledOptions=[];
+    erpFixture.sharedOptions=[];
+    erpFixture.order.attributes='1, iPhone 17 Pro Máx.';
+    erpFixture.draw();
+  });
+
+  await app.getByRole('button',{name:'刷新订单',exact:true}).click();
   await app.getByText(baseOrder.id,{exact:true}).waitFor();
   await app.locator('[data-duohong-action="preview"]').first().click();
   await app.locator('[data-duohong-action="model"]').click();

@@ -4,7 +4,7 @@ import {trustedWorkbenchSender} from './workbench-bridge.js';
 
 const permission = {origins: ['https://fx.obrase.com/*']};
 const orderUrl = 'https://fx.obrase.com/hpiApp/web-shell/home2.html*';
-const modelActions = new Set(['prepareModel', 'saveModel', 'verifyModel', 'pendingModels']);
+const modelActions = new Set(['lookupModel', 'prepareModel', 'saveModel', 'verifyModel', 'pendingModels']);
 const pendingKey = 'duohong.model.pending.v1';
 const approvalKey = 'duohong.model.approval.v1';
 const approvalAge = 3 * 60 * 1000;
@@ -83,16 +83,14 @@ const validModel = value => typeof value === 'string' && /^[\p{L}\p{N}#.+/()（�
 const sameTarget = (a, b) => a.orderId === b.orderId && a.skuId === b.skuId && a.productId === b.productId && a.shop === b.shop;
 const currentOwner = sender => ({tabId: sender.tab?.id, documentId: sender.documentId});
 
-function confirmedLine(snapshot, target) {
-  if (snapshot?.status !== '待审核') return null;
-  const orders = snapshot.orders.filter(order => order.id === target.orderId);
+function confirmedLine(snapshot, target, lookup = false) {
+  if (!snapshot || (!lookup && snapshot.status !== '待审核')) return null;
+  const orders = snapshot.orders.filter(order => order.id === target.orderId && (!target.shop || order.shop === target.shop));
   if (orders.length !== 1) return null;
   const [order] = orders;
-  const [line] = order.lines;
-  if (!order.shop || order.status !== '已付款' || order.lines.length !== 1
-    || line.skuId !== target.skuId || line.productId !== target.productId
-    || (target.shop && order.shop !== target.shop)) return null;
-  return {order, line};
+  if (!order.shop || (!lookup && (order.status !== '已付款' || order.lines.length !== 1))) return null;
+  const lines = order.lines.filter(line => line.skuId === target.skuId && line.productId === target.productId);
+  return lines.length === 1 ? {order, line: lines[0]} : null;
 }
 
 function publicFields(fields) {
@@ -170,8 +168,10 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
         ? (await chromeApi.storage.session.get(approvalKey))[approvalKey] : null;
       const receipt = action === 'verifyModel' && uuid(payload.receiptId)
         ? records.find(record => record.id === payload.receiptId) : null;
+      const lookup = action === 'lookupModel';
       const preparing = action === 'prepareModel';
-      if (preparing && (!validConnection(payload.connection)
+      const bindingNew = lookup || preparing;
+      if (bindingNew && (!validConnection(payload.connection)
         || !sameConnection(issued.get(payload.connection.tabId), payload.connection)
         || ![payload.orderId, payload.skuId, payload.productId].every(nativeId)
         || Object.hasOwn(payload, 'model') || Object.hasOwn(payload, 'models'))) return failure('DUOHONG_CHANGED');
@@ -184,8 +184,8 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
       }
       if (action === 'verifyModel' && !receipt) return failure('DUOHONG_CHANGED');
       if (action === 'pendingModels' && !pending.length) return {ok: true, data: {pending: []}};
-      const binding = preparing ? {connection: payload.connection, salt: await scopeSalt()} : savedApproval ?? receipt;
-      const tab = await orderTabFor(sender, preparing || savedApproval ? binding.connection.tabId : undefined);
+      const binding = bindingNew ? {connection: payload.connection, salt: await scopeSalt()} : savedApproval ?? receipt;
+      const tab = await orderTabFor(sender, bindingNew || savedApproval ? binding.connection.tabId : undefined);
       if (!tab) return failure('DUOHONG_TAB');
       if (locks.has(tab.id)) return failure('DUOHONG_BUSY');
       locks.add(tab.id);
@@ -205,26 +205,34 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
 
       const probeResult = await probe(tab, receipt ? undefined : binding.connection.documentId, binding);
       const savedTarget = savedApproval?.target ?? receipt?.target;
-      const found = confirmedLine(probeResult?.result.data, savedTarget ?? payload);
+      const nativeSnapshot = probeResult?.result.data;
+      const found = confirmedLine(nativeSnapshot, savedTarget ?? payload, lookup);
       if (!found) return failure('DUOHONG_CHANGED');
       const target = {orderId: found.order.id, skuId: found.line.skuId, productId: found.line.productId, shop: found.order.shop};
-      if (preparing && !sameConnection(issued.get(tab.id), payload.connection)) return failure('DUOHONG_CHANGED');
+      if (bindingNew && !sameConnection(issued.get(tab.id), payload.connection)) return failure('DUOHONG_CHANGED');
 
       if (receipt?.outcome === 'unsent') return {ok: true, data: {outcome: 'unsent', receiptId: receipt.id}};
 
-      if (preparing) {
+      if (bindingNew) {
         if (pending.some(record => sameTarget(record.target, target))) return failure('DUOHONG_PENDING');
-        const models = recognizeDuohongModels(found.line.attributes);
+        const options = {requireCompleteAlternatives: lookup};
+        const models = recognizeDuohongModels(found.line.attributes, options);
         if (!models.length || !models.every(validModel)) return failure('DUOHONG_MODEL_ATTRIBUTES');
-        const result = await execute(tab, probeResult.documentId, operateDuohongModel, {action: 'prepare', target,
-          models, viewProof: probeResult.result.data.viewProof, salt: binding.salt});
+        const result = await execute(tab, probeResult.documentId, operateDuohongModel, {
+          action: lookup ? 'lookup' : 'prepare', target, models, status: nativeSnapshot.status,
+          viewProof: nativeSnapshot.viewProof, salt: binding.salt
+        });
         const prepared = result?.result;
-        const verifiedModels = recognizeDuohongModels(prepared?.before?.attributes);
+        const verifiedModels = recognizeDuohongModels(prepared?.before?.attributes, options);
         if (!prepared?.ok || prepared.before.code !== found.line.code || !models.includes(prepared.model)
           || verifiedModels.length !== models.length || !verifiedModels.every((name, index) => name === models[index])) {
+          if (lookup && ['order-scope', 'editor-code-conflict', 'catalogue-fields'].includes(prepared?.reason)) {
+            return failure('DUOHONG_CHANGED');
+          }
           const detail = Object.hasOwn(preparationDetails, prepared?.reason) ? preparationDetails[prepared.reason] : undefined;
           return {...failure('DUOHONG_MODEL'), detail};
         }
+        if (lookup) return {ok: true, data: {model: prepared.model, factory: prepared.before.factory}};
         const approval = {id: crypto.randomUUID(), owner, target, ...binding, createdAt: Date.now(),
           model: prepared.model, before: prepared.before, afterCode: prepared.afterCode};
         await chromeApi.storage.session.set({[approvalKey]: approval});

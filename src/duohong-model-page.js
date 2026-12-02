@@ -8,7 +8,7 @@ export function recognizeDuohongModels(attributes, {requireCompleteAlternatives 
   function parseModel(fragment) {
     const apple = fragment.match(/^(?:APPLE\s*)?(?:IPHONE|苹果)\s*(\d{1,2}|XS|XR|X|SE)\s*(PRO\s*MAX|PRO|PLUS|MINI|MAX|AIR|E|S|C)?$/);
     if (apple) return {name: '苹果' + apple.slice(1).join('').replaceAll(' ', ''), family: 'IPHONE'};
-    const galaxy = fragment.match(/^(?:(?:SAMSUNG|三星)\s*(?:GALAXY\s*)?|GALAXY\s*)([ASMF]\s*\d{1,3}|NOTE\s*\d{1,2}|Z\s*(?:FLIP|FOLD)\s*\d{1,2})\s*(ULTRA|PLUS|PRO|FE|\+)?\s*(LTE|[45]G)?$/);
+    const galaxy = fragment.match(/^(?:(?:SAMSUNG|三星)\s*(?:GALAXY\s*)?|GALAXY\s*)([ASMF]\s*\d{1,3}|NOTE\s*\d{1,2}|Z\s*(?:FLIP|FOLD)\s*\d{1,2})\s*(ULTRA|PLUS|PRO|FE|\+)?\s*(#?\s*(?:LTE|[45]G))?$/);
     if (galaxy) return {name: '三星GALAXY' + galaxy.slice(1).join('').replaceAll(' ', ''),
       family: 'SAMSUNG GALAXY', series: galaxy[1].match(/^[A-Z ]+(?=\d)/)?.[0]};
     const other = fragment.match(/^(OPPO|VIVO|REDMI|XIAOMI|MOTOROLA|MOTO|GOOGLE PIXEL|HONOR|HUAWEI|ONEPLUS|REALME|INFINIX|TECNO|ZTE|POCO)\s+((?:[A-Z]+\s+){0,2})([A-Z]*\d{1,4}[A-Z]*)(?:\s+(?:PRO\s+(?:MAX|PLUS)|PRO|MAX|PLUS|ULTRA|NEO|LITE))?(?:\s+(?:LTE|[45]G))?$/);
@@ -41,9 +41,16 @@ export function recognizeDuohongModels(attributes, {requireCompleteAlternatives 
       : !brands.test(fragments[index]));
     let inherited = bareApplePair ? {family: 'IPHONE'} : sharedContext ? first : null;
     const group = new Set();
+    const sharedNetwork = fragments.length > 1 && fragments.slice(1).every(part => /^[45]G$/.test(part));
     for (const [index, fragment] of fragments.entries()) {
       const series = /^\d/.test(fragment) ? inherited?.series ?? '' : '';
-      const model = explicit[index] ?? (inherited && !brands.test(fragment) && parseModel(inherited.family + ' ' + series + fragment));
+      let model = explicit[index] ?? (inherited && !brands.test(fragment) && parseModel(inherited.family + ' ' + series + fragment));
+      if (sharedNetwork && (model ?? inherited)?.family === 'SAMSUNG GALAXY') {
+        const base = model ?? inherited;
+        const name = index === 0 ? base.name.replace(/#?([45]G)$/, '#$1')
+          : base.name.replace(/#([45]G)$/, '#' + fragment);
+        if (/#(?:4|5)G$/.test(name)) model = {...base, name};
+      }
       if (!model && requireCompleteAlternatives) return [];
       inherited = model || null;
       if (model) group.add(model.name);
@@ -58,8 +65,10 @@ export function recognizeDuohongModels(attributes, {requireCompleteAlternatives 
 // Chrome serializes this function into the isolated world of the native order tab.
 export async function operateDuohongModel(command) {
   const origin = 'https://fx.obrase.com';
-  const {action, target, model, models, before, afterCode, viewProof, salt} = command ?? {};
-  const candidates = action === 'prepare' ? models : [model];
+  const {action, target, model, models, before, afterCode, viewProof, salt, status: expectedStatus} = command ?? {};
+  const lookup = action === 'lookup';
+  const readOnly = lookup || action === 'prepare';
+  const candidates = readOnly ? models : [model];
   const normalize = value => String(value ?? '').replace(/\s+/g, ' ').trim();
   const comparableAttributes = value => normalize(value).replace(/\s*([,，])\s*/g, '$1');
   const content = node => normalize(node?.innerText ?? node?.textContent);
@@ -73,7 +82,7 @@ export async function operateDuohongModel(command) {
   const fields = ['model', 'code', 'factory', 'material', 'color', 'image', 'quantity', 'childKey', 'attributes', 'editables'];
   const sameFields = (actual, expected) => Boolean(actual && expected && fields.every(field => actual[field] === expected[field]));
   const result = (outcome, reason, observed) => ({outcome, ...(reason ? {reason} : {}), ...(observed ? {observed} : {})});
-  const failure = reason => action === 'prepare' ? {ok: false, reason} : result(action === 'save' && !submitted ? 'unsent' : 'unknown', reason);
+  const failure = reason => readOnly ? {ok: false, reason} : result(action === 'save' && !submitted ? 'unsent' : 'unknown', reason);
   const safeButton = button => visible(button) && button.matches('button') && (!button.form || button.type === 'button')
     && !button.closest(':disabled,[aria-disabled="true"],.disabled,.is-disabled');
   const popupSelector = '[aria-modal="true"],dialog[open],.el-dialog__wrapper,.layui-layer-dialog,.layui-layer-iframe,.modal.show';
@@ -89,7 +98,7 @@ export async function operateDuohongModel(command) {
     polling.port2.postMessage(null);
   });
   const preparationBudget = 25000 + Math.min(candidates?.length ?? 1, 13) * 5000;
-  const deadline = Date.now() + (action === 'prepare' ? preparationBudget : 24000);
+  const deadline = Date.now() + (readOnly ? preparationBudget : 24000);
   let submitted = false;
   let owned = null;
   let submittedFrame = null;
@@ -124,7 +133,9 @@ export async function operateDuohongModel(command) {
     const statusText = normalize(content(status).replaceAll('\uF059', ''));
     const pages = find(root, 'div.pull-right.el-pagination.is-background').map(pager =>
       content(exact(find(pager, ':scope > ul.el-pager > li.number.active'))));
-    if (!account || !/^待审核(?:\s*\d+)?$/.test(statusText)
+    const correctStatus = lookup ? Boolean(expectedStatus && statusText.replace(/\s*\d+$/, '') === expectedStatus)
+      : /^待审核(?:\s*\d+)?$/.test(statusText);
+    if (!account || !correctStatus
       || pages.length !== 2 || pages[0] !== pages[1] || !/^[1-9]\d*$/.test(pages[0])) return '';
     const filters = find(document, 'input,select').filter(node => !node.closest('table,.el-pagination,' + popupSelector)
       && !node.matches('[type="hidden"],[type="password"],[type="button"],[type="submit"],[type="file"]'))
@@ -168,7 +179,7 @@ export async function operateDuohongModel(command) {
         if (orderMatches) {
           matchingParents++;
           const paid = exact(find(row, 'button').filter(button => button.closest('tr') === row && content(button) === '已付款'));
-          if (!paid) {
+          if (!lookup && !paid) {
             editorIssue = 'order-payment';
             return null;
           }
@@ -177,7 +188,7 @@ export async function operateDuohongModel(command) {
       if (!orderMatches) continue;
       const children = find(row, ':scope > td[colspan] > div.box-body.no-padding > table > tbody > tr.dropDiv');
       childCount += children.length;
-      if (childCount > 1) return null;
+      if (!lookup && childCount > 1) return null;
       for (const child of children) {
         const marker = exact(markers(child, '复制商品ID').filter(node => node.closest('tr') === child));
         if (!marker) continue;
@@ -210,7 +221,7 @@ export async function operateDuohongModel(command) {
         candidates.push({editor, attributes, code: codeField.value, quantity, childKey: child.getAttribute('data-moid')});
       }
     }
-    const result = matchingParents === 1 && childCount === 1 ? exact(candidates) : null;
+    const result = matchingParents === 1 && (lookup || childCount === 1) ? exact(candidates) : null;
     if (!result) editorIssue = 'order-child';
     return result;
   }
@@ -299,7 +310,8 @@ export async function operateDuohongModel(command) {
     }));
     const method = methodGroup && exact(find(methodGroup, ':scope > label.el-radio-button.is-active[aria-checked="true"]'));
     if (content(method) !== '方式1') return incomplete('editor-method');
-    const group = exact(find(doc, 'div.middle .overflow-auto > div[data-moid]'));
+    const groups = find(doc, 'div.middle .overflow-auto > div[data-moid]');
+    const group = exact(lookup ? groups.filter(node => node.getAttribute('data-moid') === active.childKey) : groups);
     if (!group || group.getAttribute('data-moid') !== active.childKey) return incomplete('editor-child');
     const header = exact([...(group.matches('.goodsItem') ? [group] : []), ...find(group, '.goodsItem')]);
     if (!header) return incomplete('editor-child');
@@ -386,13 +398,11 @@ export async function operateDuohongModel(command) {
       let optionSince = 0;
       const option = await until(() => {
         if (editorDocument(active) !== doc || !visible(dropdown) || !modelInput.isConnected || modelInput.value !== name) return null;
-        const matches = find(dropdown, '.el-select-dropdown__item').filter(node => {
+        const available = exact(find(dropdown, '.el-select-dropdown__item').filter(node => {
+          if (node.closest('[aria-disabled="true"],.is-disabled,.disabled') || node.querySelector('a,button,input')) return false;
           const text = content(node);
           return text === name || text === name + name || text === name + ' ' + name;
-        });
-        const candidate = exact(matches);
-        const available = candidate && !candidate.closest('[aria-disabled="true"],.is-disabled,.disabled')
-          && !candidate.querySelector('a,button,input') ? candidate : null;
+        }));
         if (available !== previousOption) {
           previousOption = available;
           optionSince = Date.now();
@@ -445,13 +455,13 @@ export async function operateDuohongModel(command) {
     editables: await digest(JSON.stringify([originalView, snapshot.editables]))});
 
   try {
-    if (!['prepare', 'save', 'verify'].includes(action) || !target
+    if (!['lookup', 'prepare', 'save', 'verify'].includes(action) || !target
       || !['orderId', 'skuId', 'productId'].every(field => typeof target[field] === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(target[field]))
       || typeof target.shop !== 'string' || !target.shop || target.shop.length > 140
       || !Array.isArray(candidates) || !candidates.length
-      || !candidates.every(name => typeof name === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}()（） .+/_]{0,79}$/u.test(name) && name === name.trim())
+      || !candidates.every(name => typeof name === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}()（） .+/_#-]{0,79}$/u.test(name) && name === name.trim())
       || typeof salt !== 'string' || !/^[a-f0-9-]{36}$/.test(salt) || typeof viewProof !== 'string' || !/^[a-f0-9]{64}$/.test(viewProof)
-      || (action !== 'prepare' && (!before || !expectedCode(before, model) || expectedCode(before, model) !== afterCode
+      || (!readOnly && (!before || !expectedCode(before, model) || expectedCode(before, model) !== afterCode
         || typeof before.childKey !== 'string' || !/^[a-f0-9]{64}$/.test(before.editables)))) {
       return failure('invalid-target');
     }
@@ -459,7 +469,7 @@ export async function operateDuohongModel(command) {
     if (!originalView || await digest(salt + ':' + originalView) !== viewProof || viewKey() !== originalView) return failure('order-scope');
     owned = await openEditor(before?.childKey);
     if (!owned) return failure(editorIssue);
-    const initial = await stableEditor(owned, () => true, action === 'prepare' ? 12000 : 5000);
+    const initial = await stableEditor(owned, () => true, readOnly ? 12000 : 5000);
     if (!initial) return failure(editorIssue);
     if (initial.state.code !== owned.line.code) return failure('editor-code-conflict');
     const initialProtected = await protectedState(initial.state);
@@ -470,16 +480,17 @@ export async function operateDuohongModel(command) {
         ? result('verified', null, initialProtected) : failure('readback-fields');
     }
     const expected = expectedCode(initial.state, candidates[0]);
-    if (!expected || (action === 'save' && (!sameFields(initialProtected, before) || expected !== afterCode))) return failure('editor-changed');
+    if ((!lookup && !expected) || (action === 'save' && (!sameFields(initialProtected, before) || expected !== afterCode))) return failure('editor-changed');
     const catalogue = await findCatalogueOption(owned, initial);
     if (!catalogue) return failure(editorIssue);
-    if (action === 'prepare') {
+    if (readOnly) {
       // The search input temporarily holds the query. The preview only needs
       // the exact catalogue entry and the unchanged production fields.
       const lookup = parseEditor(owned);
       if (!lookup || !sameFields(lookup.state, {...initial.state, model: lookup.state.model})) return failure('catalogue-fields');
       if (!await closeEditor(owned)) return failure('editor-close');
       owned = null;
+      if (lookup && (viewKey() !== originalView || lineTarget()?.code !== initial.state.code)) return failure('order-scope');
       return {ok: true, before: initialProtected, model: catalogue.model, afterCode: expectedCode(initial.state, catalogue.model)};
     }
     const selected = await selectModel(owned, catalogue);
