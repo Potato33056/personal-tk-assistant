@@ -37,6 +37,8 @@ Apply this contract to the `workbench-orders` tab in Product Workbench. Read the
 
 A material choice immediately changes the bound local child draft. A row-level correction returns to that row and supports undo of its latest change, restoring the prior value and manual override state. Only a review started from the pending batch continues to another child. In the embedded drawer, keep the page header, sidebar and footer inside the viewport when opening or closing a correction on a long list.
 
+Show all six production draft fields on each list row as soon as the child is read. The list and full draft share editable factory, model, material, colour and design name values. Keep purchased quantity read-only. Typing or explicitly clearing a field in either surface must affect only that child and survive rerunning automatic entry.
+
 | Condition | Expected behavior |
 | --- | --- |
 | Missing optional host grant | Show an explicit authorization control |

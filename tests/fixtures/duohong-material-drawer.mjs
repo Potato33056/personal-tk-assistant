@@ -59,7 +59,23 @@ export async function checkMaterialDrawer(page, panel, reports) {
     return node.scrollTop > 0 && node.scrollTop + node.clientHeight >= node.scrollHeight - 1;
   }, scrollOwner);
   const action = last.locator('[data-duohong-action="line-review"]');
-  if (!await action.count()) await clickOrderAction(panel,'line-entry',{index:lastOrder,child:1});
+  await clickOrderAction(panel,'line-entry',{index:lastOrder,child:1});
+  await panel.waitForFunction(index => {
+    const button = document.querySelector('[data-duohong-action="line-entry"][data-index="' + index + '"][data-child="1"]');
+    return button && !button.disabled;
+  }, lastOrder, {timeout:60000});
+  const field = key => last.locator('[data-list-field="' + key + '"]');
+  await field('factory').fill('520005');
+  await field('color').fill('透明[0]');
+  await field('design').fill('星光格纹-SY');
+  await last.locator('.wb-product strong').click();
+  assert.equal(await field('quantity').inputValue(),'2');
+  assert.equal(await field('quantity').isEditable(),false);
+  for (const key of ['factory','model','material','color','design','quantity']) {
+    assert.ok(await field(key).isVisible(),'the ' + key + ' field is visible directly in the order list');
+  }
+  await panel.locator(scrollOwner).evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await page.screenshot({path:path.join(reports,'duohong-order-fields-' + width + '.png')});
   await action.waitFor({timeout:60000});
   const before = await geometry(page,panel);
   await action.click();
@@ -88,11 +104,11 @@ export async function checkMaterialDrawer(page, panel, reports) {
   assert.equal(await choice.evaluate(node => node === document.activeElement),true,'the first suggestion is reachable from search using Tab');
   await page.keyboard.press('Enter');
   await panel.locator('.dh-material-editor').waitFor({state:'detached'});
-  await last.getByText(name,{exact:true}).waitFor();
+  assert.equal(await field('material').inputValue(),name);
   stableDrawer(before,await geometry(page,panel),short);
   const undo = last.locator('[data-duohong-action="review-undo"]');
   await undo.click();
-  await undo.waitFor({state:'detached'});
+  await undo.waitFor({state:'hidden'});
   await action.waitFor();
   stableDrawer(before,await geometry(page,panel),short);
   assert.equal(await last.evaluate(row => row.contains(document.activeElement)),true,'undo returns keyboard focus to the edited row');

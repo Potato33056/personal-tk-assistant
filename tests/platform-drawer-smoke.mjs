@@ -178,7 +178,7 @@ try {
     await checkMaterialDrawer(first, panel, reports);
     await closeDrawer(first, orderUrl, count);
   }
-  report.checks.push('长列表末条子单改材质时桌面页头、侧栏和分页稳定，矮窗口只滚动工作区；滚轮、键盘选材和原行撤销可用');
+  report.checks.push('长列表末条可直接核对六个录单字段，点选材质和撤销只作用本行；三个尺寸下页内滚动与焦点可用');
 
   const secondPanel=await openDrawer(second,'workbench-orders',count);
   await secondPanel.getByText(secondOrders[0][2][0][0],{exact:true}).waitFor();

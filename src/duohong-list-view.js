@@ -75,46 +75,56 @@ function reviewPanel(ctx, line, row, attrs) {
   </section>`;
 }
 
+function materialFeedback(ctx, row) {
+  if (ctx.needsReview(row)) {
+    const suggested = row?.result?.materials?.[0]?.name;
+    const hint = suggested ? ` title="参考候选：${ctx.escape(materialDraftName(suggested))}"` : '';
+    return `<span class="wb-state wb-state--warning"${hint}>待核对</span>`;
+  }
+  return row?.edited?.material?.trim() ? '<span class="wb-state wb-state--good">人工已确认</span>' : '';
+}
+
+function draftFields(ctx, row, index, child, attrs, opened) {
+  const {button, escape} = ctx;
+  return `<div class="dh-line-fields" role="group" aria-label="子单 ${child + 1} 录单草稿">${Object.entries(ctx.entryLabels).map(([key, label]) => {
+    const id = `dh-line-${index}-${child}-${key}`;
+    let tools = '';
+    let options = '';
+    if (key === 'material') {
+      const toggle = button(opened ? '收起' : '改材质', opened ? 'review-cancel' : 'line-review', `class="wb-link" ${attrs} aria-expanded="${opened}"`);
+      const undo = button('撤销', 'review-undo', `class="wb-link" ${attrs} ${row?.materialUndo && !opened ? '' : 'hidden'} aria-label="撤销子单 ${child + 1} 上次材质修改"`);
+      tools = `<span data-material-feedback>${materialFeedback(ctx, row)}</span><span class="dh-field-tools">${toggle}${undo}</span>`;
+    } else if (key === 'color') {
+      tools = `<small data-color-feedback ${row?.colorNotice ? '' : 'hidden'}>需核对</small>`;
+    } else if (key === 'model' && row?.models?.length > 1) {
+      options = `<datalist id="${id}-options">${row.models.map(model => `<option value="${escape(model)}"></option>`).join('')}</datalist>`;
+    }
+    return `<div class="dh-line-field"><div class="dh-field-caption"><label for="${id}">${label}</label>${tools}</div>
+      <input id="${id}" type="text" autocomplete="off" maxlength="240" data-list-field="${key}" ${attrs} value="${escape(row?.values[key])}" ${key === 'quantity' ? 'readonly' : ''} ${options ? `list="${id}-options"` : ''}>${options}</div>`;
+  }).join('')}</div>`;
+}
+
 function lineCard(ctx, order, index, line, child) {
-  const {button, escape, toText, lineLabel, canFillModel, needsReview, editor} = ctx;
+  const {button, escape, toText, lineLabel, canFillModel, editor} = ctx;
   const row = ctx.rows.get(`${index}:${child}`);
-  const hasDraft = row && (row.generated || Object.keys(row.edited ?? {}).length > 0);
-  const review = hasDraft && needsReview(row);
   const opened = editor?.index === index && editor.child === child;
   const locked = ctx.busy || ctx.running ? 'disabled' : '';
   const attrs = `data-index="${index}" data-child="${child}" ${locked}`;
   const link = (label, action) => button(label, action, `class="wb-link" ${attrs}`);
-  const material = row?.values.material;
-  const suggested = !material && row?.result?.materials?.[0]?.name;
-  const materialLabel = material || (suggested ? materialDraftName(suggested) : '');
-  const materialText = hasDraft && materialLabel && !review && !opened
-    ? button(escape(materialLabel), 'line-review', `class="dh-material-link" aria-label="修改子单 ${child + 1} 材质：${escape(materialLabel)}" ${attrs}`)
-    : `<strong>${escape(materialLabel || '—')}</strong>`;
-  const actions = [];
-  let primary;
-  if (opened) primary = link('收起', 'review-cancel');
-  else if (!hasDraft) primary = link('自动录单', 'line-entry');
-  else if (review) primary = link('改材质', 'line-review');
-  else primary = link('查看草稿', 'line-draft');
-  if (!hasDraft || review || opened) actions.push(link(hasDraft ? '查看草稿' : '手动录单', 'line-draft'));
-  if (hasDraft && !review && !materialLabel && !opened) actions.push(link('改材质', 'line-review'));
-  if (hasDraft) actions.push(link('重新自动录单', 'line-entry'));
+  const primary = link(row?.generated ? '重新自动录单' : '自动录单', 'line-entry');
+  const actions = [link('查看草稿', 'line-draft')];
   if (canFillModel(order, line, ctx.snapshot.status)) actions.push(link('仅补填型号', 'line-model'));
-  const undo = row?.materialUndo && !opened
-    ? button('撤销', 'review-undo', `class="wb-link" title="撤销上次材质修改" aria-label="撤销子单 ${child + 1} 上次材质修改" ${attrs}`)
-    : '';
   const image = rowPhoto(ctx, line, row);
   const photo = row?.file || duohongOrderImage(line.image)
     ? button(image, 'line-photo', `class="dh-list-photo" aria-label="预览子单 ${child + 1} 原图" ${attrs}`)
     : image;
-  return `<div class="dh-order-line" data-order-line data-index="${index}" data-child="${child}">
+  return `<div class="dh-order-line" data-order-line data-index="${index}" data-child="${child}" data-draft-row="${row ? escape(ctx.draftRowKey(row)) : ''}">
     <div class="wb-product">${photo}<div><strong title="${escape(lineLabel(line))}">${escape(lineLabel(line))}</strong>
-      <small class="muted">子单 ${child + 1}${line.skuId ? ' · SKU ' + escape(line.skuId) : ''}${line.quantity != null ? ' · 数量 ' + escape(line.quantity) : ''}</small></div></div>
+      <small class="muted">子单 ${child + 1}${line.skuId ? ' · SKU ' + escape(line.skuId) : ''}</small></div></div>
     <div class="dh-order-value"><span class="dh-narrow-label">购买规格</span>${toText(line.attributes)}</div>
     <div class="dh-order-value"><span class="dh-narrow-label">当前生产编码</span>${toText(line.code)}</div>
-    <div class="dh-order-material"><span class="dh-narrow-label">草稿材质</span>${suggested ? '<small class="muted">参考候选</small>' : ''}${materialText}
-      ${review ? '<span class="wb-state wb-state--warning">待核对</span>' : row?.edited?.material ? '<span class="wb-state wb-state--good">人工已确认</span>' : ''}</div>
-    <div class="dh-row-actions">${primary}${undo}<details class="dh-extra"><summary aria-label="子单 ${child + 1} 更多操作" title="更多操作">⋯</summary><div>${actions.join('')}</div></details></div>
+    <div class="dh-row-actions">${primary}<details class="dh-extra"><summary aria-label="子单 ${child + 1} 更多操作" title="更多操作">⋯</summary><div>${actions.join('')}</div></details></div>
+    ${draftFields(ctx, row, index, child, attrs, opened)}
   </div>${opened ? reviewPanel(ctx, line, row, attrs) : ''}`;
 }
 
@@ -138,8 +148,6 @@ export function renderOrderList(ctx) {
   const {snapshot, busy, isolated, permissionRequired, hasPending, hasResults, running, selected, issue, button, escape} = ctx;
   const orders = snapshot?.orders ?? [];
   const readLabel = permissionRequired ? '授权读取' : busy ? '读取中…' : snapshot ? '刷新订单' : '读取订单';
-  const drafts = [...ctx.rows.values()].filter(row => row.generated || Object.keys(row.edited ?? {}).length);
-  const pending = drafts.filter(ctx.needsReview).length;
   const locked = busy || running;
   return `<div class="wb-workspace dh-workspace">
     <div class="wb-toolbar"><p class="dh-source"><strong>多鸿 ERP</strong><span class="muted">我的订单（V6）</span><span class="wb-state${snapshot ? ' wb-state--good' : ''}">${snapshot ? '已读取' : '待读取'}</span>
@@ -150,16 +158,34 @@ export function renderOrderList(ctx) {
     <section class="surface wb-products dh-orders" aria-labelledby="dh-orders-title" aria-busy="${busy}">
       <div class="wb-product-head"><h2 id="dh-orders-title">订单列表</h2>${statusControl(ctx)}
         ${orders.length ? `<div class="dh-batch-actions">
-          ${drafts.length ? `<span class="dh-draft-count">${count(drafts.length)} 条草稿</span>` : ''}
-          ${pending ? button(`${count(pending)} 条材质待核对`, 'review-first', `class="wb-link dh-pending" ${locked ? 'disabled' : ''}`) : ''}
+          <span data-draft-totals>${draftTotals(ctx)}</span>
           ${running ? button('停止录单', 'stop-entry') : button('自动录单（' + selected.size + ' 单）', 'batch-entry', `class="primary" ${!selected.size || busy ? 'disabled' : ''}`)}
         </div>` : ''}</div>
       ${ctx.batchMessage ? `<p class="dh-batch-message" role="status">${escape(ctx.batchMessage)}</p>` : ''}
-      ${orders.length ? `<div class="dh-order-head" aria-hidden="true"><span>订单商品</span><span>购买规格</span><span>当前生产编码</span><span>草稿材质</span><span>操作</span></div>
+      ${orders.length ? `<div class="dh-order-head" aria-hidden="true"><span>订单商品</span><span>购买规格</span><span>当前生产编码</span><span>操作</span></div>
         <div class="dh-scroll" role="region" aria-label="订单和子单" tabindex="0">${orders.map((order, index) => orderCard(ctx, order, index)).join('')}</div>`
       : `<div class="wb-empty"><strong role="${issue && !busy ? 'alert' : 'status'}">${busy ? '正在读取多鸿订单…' : issue ? escape(issue[0]) : '当前订单条件下没有记录'}</strong>${issue && !busy ? `<p>${escape(issue[1])}</p>` : ''}</div>`}
       <div class="wb-pagination"><span>${Number.isInteger(snapshot?.total) ? `共 ${count(snapshot.total)} 单${snapshot.pageSize > 0 ? ' · 每页 ' + count(snapshot.pageSize) + ' 单' : ''}` : '订单总数待读取'}</span>
         <div>${button('上一页', 'previous', `${!snapshot || snapshot.page <= 1 || locked ? 'disabled' : ''}`)}<span aria-live="polite">${snapshot?.pages > 0 ? `第 ${count(snapshot.page)} / ${count(snapshot.pages)} 页` : '—'}</span>
         ${button('下一页', 'next', `${!snapshot || snapshot.page >= snapshot.pages || locked ? 'disabled' : ''}`)}</div></div>
     </section></div>`;
+}
+
+function draftTotals(ctx) {
+  const drafts = [...ctx.rows.values()].filter(row => row.generated || Object.keys(row.edited ?? {}).length);
+  const pending = drafts.filter(ctx.needsReview).length;
+  const status = drafts.length ? `<span class="dh-draft-count">${count(drafts.length)} 条草稿</span>` : '';
+  const review = pending ? ctx.button(`${count(pending)} 条材质待核对`, 'review-first', `class="wb-link dh-pending" ${ctx.busy || ctx.running ? 'disabled' : ''}`) : '';
+  return status + review;
+}
+
+export function syncListEdit(host, line, ctx) {
+  const row = ctx.rows.get(`${line.dataset.index}:${line.dataset.child}`);
+  if (!row) return;
+  line.querySelector('[data-material-feedback]').innerHTML = materialFeedback(ctx, row);
+  line.querySelector('[data-color-feedback]').hidden = !row.colorNotice;
+  const editing = ctx.editor?.index === Number(line.dataset.index) && ctx.editor.child === Number(line.dataset.child);
+  line.querySelector('[data-duohong-action="review-undo"]').hidden = !row.materialUndo || editing;
+  host.querySelector('[data-draft-totals]').innerHTML = draftTotals(ctx);
+  if (!ctx.batchMessage) host.querySelector('.dh-batch-message')?.remove();
 }

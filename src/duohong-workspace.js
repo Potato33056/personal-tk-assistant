@@ -1,5 +1,5 @@
 import {grantDuohongReadPermission, requestDuohong} from './duohong-client.js';
-import {renderOrderList, renderReviewChoices} from './duohong-list-view.js';
+import {renderOrderList, renderReviewChoices, syncListEdit} from './duohong-list-view.js';
 import {matchDraftRows} from './duohong-draft-match.js';
 import {
   designFiles, duohongOrderImage, indexDesignFiles, indexDesignScope, indexMaterials, loadMaterialCatalogue,
@@ -257,21 +257,34 @@ export function mountDuohongWorkspace(host, {
   const orderKey = order => JSON.stringify([order.shop, order.id]);
   const needsReview = row => Boolean(row?.generated && !row.values.material?.trim());
 
+  function listContext() {
+    const results = availableModelResults();
+    return {snapshot, busy:busy || entryRunning, isolated, issue:error ? statusMessages[error] ?? genericError : null,
+      hasResults:results.length > 0, hasPending:results.some(row => ['unknown','saving','checking'].includes(row.outcome)),
+      permissionRequired:error === 'DUOHONG_PERMISSION', selected, rows, editor, batchMessage, running:batchRunning,
+      escape, button, toText, lineLabel, canFillModel, thumbnail, filePreview, needsReview, materialDraftName, entryLabels, draftRowKey};
+  }
+
   function render() {
     const active = host.ownerDocument.activeElement;
     const action = host.contains(active) && active.matches('[data-duohong-action],[data-order-select],[data-order-status]') ? {...active.dataset} : null;
+    const field = host.contains(active) && active.dataset.listField;
+    const fieldRow = field && active.closest('[data-draft-row]')?.dataset.draftRow;
     const scrollTop = host.querySelector('.dh-scroll')?.scrollTop ?? 0;
     const outer = host.closest('main, .main');
     const outerTop = outer?.scrollTop;
-    const results = availableModelResults();
-    host.innerHTML = renderOrderList({snapshot, busy:busy || entryRunning, isolated, issue:error ? statusMessages[error] ?? genericError : null,
-      hasResults:results.length > 0, hasPending:results.some(row => ['unknown','saving','checking'].includes(row.outcome)),
-      permissionRequired:error === 'DUOHONG_PERMISSION', selected, rows, editor, batchMessage, running:batchRunning,
-      escape, button, toText, lineLabel, canFillModel, thumbnail, filePreview, needsReview, materialDraftName});
+    host.innerHTML = renderOrderList(listContext());
     const list = host.querySelector('.dh-scroll');
     if (list) list.scrollTop = scrollTop;
     if (outer && outerTop != null) outer.scrollTop = outerTop;
-    if (action) {
+    if (fieldRow) {
+      const input = host.querySelector('[data-draft-row="' + CSS.escape(fieldRow) + '"] [data-list-field="' + CSS.escape(field) + '"]:not(:disabled)');
+      if (input) {
+        if (field === 'design' && input.value === designStem(active.value.trim())) input.value = active.value;
+        input.focus({preventScroll:true});
+        input.setSelectionRange(active.selectionStart,active.selectionEnd,active.selectionDirection);
+      }
+    } else if (action) {
       const match = [...host.querySelectorAll('[data-duohong-action]:not(:disabled),[data-order-select]:not(:disabled),[data-order-status]:not(:disabled)')]
         .find(control => Object.entries(action).every(([key,value]) => control.dataset[key] === value));
       match?.focus({preventScroll:true});
@@ -915,10 +928,12 @@ export function mountDuohongWorkspace(host, {
     if (returnScroll != null) area.scrollTop = returnScroll;
     const panel = editing && host.querySelector('.dh-material-editor');
     const top = area.getBoundingClientRect().top + area.clientTop;
-    const start = row.getBoundingClientRect().top;
-    const end = (panel || row).getBoundingClientRect().bottom;
+    const rowBounds = row.getBoundingClientRect();
+    const bounds = panel ? panel.getBoundingClientRect() : rowBounds;
+    // Keep the choices visible when the child and its open editor cannot fit together.
+    const start = bounds.bottom - rowBounds.top > area.clientHeight ? bounds.top : rowBounds.top;
     // Move only the surface that owns these orders, even inside the native ERP iframe.
-    area.scrollTop += Math.min(start - top, Math.max(0, end - (top + area.clientHeight)));
+    area.scrollTop += Math.min(start - top, Math.max(0, bounds.bottom - (top + area.clientHeight)));
     if (!editing) {
       const controls = [...row.querySelectorAll('[data-duohong-action]:not(:disabled)')].filter(control =>
         !control.closest('details:not([open])') && control.getClientRects().length);
@@ -1248,7 +1263,9 @@ export function mountDuohongWorkspace(host, {
   host.addEventListener('change', event => {
     if (!snapshot || busy || batchRunning || entryRunning) return;
     const control = event.target;
-    if (control.matches('[data-order-select]')) {
+    if (control.matches('[data-list-field]')) {
+      editListField(control, true);
+    } else if (control.matches('[data-order-select]')) {
       const index = Number(control.dataset.orderSelect);
       if (!snapshot.orders[index]?.lines.length) return;
       if (control.checked) selected.add(index); else selected.delete(index);
@@ -1258,12 +1275,40 @@ export function mountDuohongWorkspace(host, {
     }
   }, {signal});
   host.addEventListener('input', event => {
-    if (editor && event.target.matches('[data-review-search]')) {
+    if (event.target.matches('[data-list-field]')) {
+      editListField(event.target, false);
+    } else if (editor && event.target.matches('[data-review-search]')) {
       editor.search = event.target.value;
       editor.page = 0;
       updateReviewChoices();
     }
   }, {signal});
+
+  function editListField(input, commit) {
+    const {listField:key, index, child} = input.dataset;
+    if (!snapshot || busy || entryRunning || batchRunning || input.readOnly || input.disabled ||
+        !Object.hasOwn(entryLabels,key) || key === 'quantity') return;
+    const line = input.closest('[data-order-line]');
+    const row = rows.get(lineKey(index,child));
+    if (!row || draftRowKey(row) !== line?.dataset.draftRow) return;
+    const value = key === 'design' ? designStem(input.value.trim()) : input.value;
+    if (commit && input.value !== value) input.value = value;
+    if (Object.hasOwn(row.edited,key) && row.values[key] === value) return;
+    const firstEdit = !Object.hasOwn(row.edited,key);
+    const priorMaterial = row.values.material;
+    const priorNotice = row.colorNotice;
+    const priorUndo = row.materialUndo;
+    const priorMessage = batchMessage;
+    editEntryField(row,key,value);
+    if (firstEdit || Boolean(priorMaterial?.trim()) !== Boolean(row.values.material?.trim()) ||
+        priorNotice !== row.colorNotice || priorUndo !== row.materialUndo || priorMessage !== batchMessage) {
+      syncListEdit(host,line,listContext());
+    }
+    if (key === 'material' && editor?.rowKey === draftRowKey(row) && editor.entries.some(item => {
+      const name = materialDraftName(item.name);
+      return name === value || name === priorMaterial;
+    })) updateReviewChoices();
+  }
 
   dialog.addEventListener('click', event => {
     const control = event.target.closest('[data-duohong-action]');

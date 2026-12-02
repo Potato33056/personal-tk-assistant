@@ -29,8 +29,32 @@ export async function checkListDrafts(app, native, reports) {
   const select = app.locator('[data-order-select]');
   const batch = app.locator('[data-duohong-action="batch-entry"]');
   const row = (order, child) => app.locator(`[data-order-line][data-index="${order}"][data-child="${child}"]`);
+  const field = (order, child, key) => row(order,child).locator(`[data-list-field="${key}"]`);
+  const material = (order, child) => field(order,child,'material').inputValue();
+  const keys = ['factory','model','material','color','design','quantity'];
+  const manual = {factory:'520005',model:'苹果15PROMAX',color:'透明[0]',design:'雏菊格纹-A'};
   const homepage = app.locator('.dh-orders');
   await row(1,0).waitFor();
+  const siblingValues = await Promise.all(keys.map(key => field(0,1,key).inputValue()));
+  for (const key of keys) {
+    const input = field(0,0,key);
+    assert.ok(await input.isVisible(),key + ' is visible on a fresh child');
+    assert.equal(await input.isEditable(),key !== 'quantity',key + ' respects the draft editing rules');
+  }
+  assert.equal(await field(0,1,'quantity').inputValue(),'2');
+  for (const [key,value] of Object.entries(manual)) await field(0,0,key).fill(value);
+  await clickOrderAction(app,'line-draft',{index:0,child:0});
+  const detail = app.locator('dialog[open] [data-duohong-panel=entry]');
+  await detail.waitFor();
+  for (const [key,value] of Object.entries(manual)) {
+    assert.equal(await detail.locator(`[data-entry-field="${key}"]`).inputValue(),value);
+  }
+  manual.design = '雏菊格纹-B';
+  await detail.locator('[data-entry-field="design"]').fill(manual.design);
+  await detail.locator('.modal-close').click();
+  await app.locator('dialog [data-duohong-panel=entry]').waitFor({state:'detached'});
+  assert.equal(await field(0,0,'design').inputValue(),manual.design,'a full-draft correction is visible in the list');
+  assert.deepEqual(await Promise.all(keys.map(key => field(0,1,key).inputValue())),siblingValues,'manual edits stay in their child');
   assert.equal(await batch.isDisabled(), true);
   await select.nth(0).check();
   await select.nth(1).check();
@@ -40,7 +64,7 @@ export async function checkListDrafts(app, native, reports) {
     return control && !control.disabled && document.querySelectorAll('[data-order-line]').length === 4;
   }, null, {timeout:60_000});
   assert.equal(await app.locator('dialog[open]').count(), 0);
-  assert.match(await row(0,0).innerText(), /二合一光面菲林壳/);
+  assert.equal(await material(0,0),'二合一光面菲林壳');
   assert.match(await row(0,1).innerText(), /待核对/);
   assert.match(await row(1,0).innerText(), /待核对/);
   assert.ok(await row(2,0).getByRole('button',{name:'自动录单',exact:true}).isVisible());
@@ -57,7 +81,7 @@ export async function checkListDrafts(app, native, reports) {
   await editor.waitFor({state:'hidden'});
   const undo = row(0,0).locator('[data-duohong-action="review-undo"]');
   await undo.waitFor();
-  assert.match(await row(0,0).innerText(), /透明天使眼/);
+  assert.equal(await material(0,0),'透明天使眼');
   // Undo restores the last manual value, then a later undo restores an automatic draft.
   await clickOrderAction(app,'line-review',{index:0,child:0});
   await search.fill('彩银壳');
@@ -65,7 +89,7 @@ export async function checkListDrafts(app, native, reports) {
   await editor.waitFor({state:'hidden'});
   await undo.click();
   await undo.waitFor({state:'hidden'});
-  assert.match(await row(0,0).innerText(), /透明天使眼/);
+  assert.equal(await material(0,0),'透明天使眼');
   assert.match(await row(0,0).innerText(), /人工已确认/);
 
   // The earlier single draft must not join the next selected batch's confirmation sequence.
@@ -79,9 +103,9 @@ export async function checkListDrafts(app, native, reports) {
   await app.locator('[data-duohong-action="review-first"]').click();
   await search.fill('透明天使眼');
   await choice('透明天使眼').waitFor();
-  assert.doesNotMatch(await row(1,0).innerText(), /透明天使眼/);
+  assert.equal(await material(1,0),'');
   await row(0,1).locator('[data-duohong-action="review-cancel"]').click();
-  assert.doesNotMatch(await row(0,1).innerText(), /透明天使眼/);
+  assert.equal(await material(0,1),'');
   await app.locator('[data-duohong-action="review-first"]').click();
   await search.fill('透明天使眼');
   for (const width of [390, 1024, 1600]) {
@@ -93,23 +117,32 @@ export async function checkListDrafts(app, native, reports) {
   await app.screenshot({path:path.join(reports,'duohong-list-material.png')});
   await choice('透明天使眼').click();
   await app.getByRole('region',{name:'纠正子单 1 的材质',exact:true}).waitFor();
-  assert.match(await row(0,1).innerText(), /透明天使眼/);
+  assert.equal(await material(0,1),'透明天使眼');
   await search.fill('彩银壳');
   await choice('彩银壳').click();
   await search.waitFor({state:'hidden'});
-  assert.match(await row(1,0).innerText(), /彩银壳/);
-  assert.match(await row(0,1).innerText(), /透明天使眼/);
+  assert.equal(await material(1,0),'彩银壳');
+  assert.equal(await material(0,1),'透明天使眼');
   assert.match(await row(2,0).innerText(), /待核对/);
   const undoPending = row(0,1).locator('[data-duohong-action="review-undo"]');
   await undoPending.click();
   await undoPending.waitFor({state:'hidden'});
   assert.match(await row(0,1).innerText(), /待核对/);
   assert.doesNotMatch(await row(0,1).innerText(), /人工已确认/);
-  assert.match(await row(1,0).innerText(), /彩银壳/);
+  assert.equal(await material(1,0),'彩银壳');
   await batch.click();
   await app.waitForFunction(() => !document.querySelector('[data-duohong-action="batch-entry"]')?.disabled, null, {timeout:60_000});
-  assert.match(await row(1,0).innerText(), /彩银壳/);
+  assert.equal(await material(1,0),'彩银壳');
   assert.match(await row(0,1).innerText(), /待核对/);
-  assert.match(await row(0,0).innerText(), /透明天使眼/);
+  assert.equal(await material(0,0),'透明天使眼');
+  for (const [key,value] of Object.entries(manual)) assert.equal(await field(0,0,key).inputValue(),value);
+  await field(0,0,'material').fill('手填材质');
+  await field(0,0,'color').fill('');
+  await app.reload();
+  await row(0,0).waitFor();
+  assert.equal(await material(0,0),'手填材质');
+  assert.equal(await field(0,0,'color').inputValue(),'','an intentionally cleared field stays empty after reload');
+  assert.equal(await field(0,0,'design').inputValue(),manual.design);
+  assert.equal(await material(1,0),'彩银壳','the other child with the same SKU keeps its material');
   assert.equal(await native.evaluate(() => window.fixtureWrites), 0);
 }
