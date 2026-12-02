@@ -178,6 +178,14 @@ export function mountDuohongWorkspace(host, {
   let entryError = '';
   let rows = new Map();
   const selected = new Set();
+  const expandedOrders = new Set();
+  const compactViewport = window.matchMedia('(max-width: 1250px), (max-height: 800px)');
+  const listModeKey = 'duohong-order-list-mode';
+  let preferredMode;
+  try {
+    const saved = sessionStorage.getItem(listModeKey);
+    if (saved === 'compact' || saved === 'full') preferredMode = saved;
+  } catch {}
   const draftCache = new Map();
   let editor = null;
   let batchMessage = '';
@@ -256,12 +264,14 @@ export function mountDuohongWorkspace(host, {
   const draftRowKey = row => row.draftKey + ':' + row.lineIndex;
   const orderKey = order => JSON.stringify([order.shop, order.id]);
   const needsReview = row => Boolean(row?.generated && !row.values.material?.trim());
+  const compact = () => preferredMode ? preferredMode === 'compact' : compactViewport.matches;
+  const isOrderExpanded = order => expandedOrders.has(orderKey(order)) || snapshot?.orders[editor?.index] === order;
 
   function listContext() {
     const results = availableModelResults();
     return {snapshot, busy:busy || entryRunning, isolated, issue:error ? statusMessages[error] ?? genericError : null,
       hasResults:results.length > 0, hasPending:results.some(row => ['unknown','saving','checking'].includes(row.outcome)),
-      permissionRequired:error === 'DUOHONG_PERMISSION', selected, rows, editor, batchMessage, running:batchRunning,
+      permissionRequired:error === 'DUOHONG_PERMISSION', selected, rows, editor, batchMessage, running:batchRunning, compact:compact(), isOrderExpanded,
       escape, button, toText, lineLabel, canFillModel, thumbnail, filePreview, needsReview, materialDraftName, entryLabels, draftRowKey};
   }
 
@@ -310,6 +320,11 @@ export function mountDuohongWorkspace(host, {
     const keys = await Promise.all(data.orders.map(order => entryDraftKey({order, connection:data.connection})));
     if (!valid()) return false;
     const sameScope = previous && ['scope','tabId','documentId'].every(k => data.connection[k] === previous.connection[k]);
+    if (!sameScope) expandedOrders.clear();
+    else if (expandedOrders.size) {
+      const visibleOrders = new Set(data.orders.map(orderKey));
+      for (const key of expandedOrders) if (!visibleOrders.has(key)) expandedOrders.delete(key);
+    }
     const oldOrders = new Map(sameScope ? previous.orders.map((order,i) => [orderKey(order),i]) : []);
     const selectedIds = new Set(sameScope ? [...selected].map(i => previous.orders[i]).filter(Boolean).map(orderKey) : []);
     selected.clear();
@@ -395,6 +410,7 @@ export function mountDuohongWorkspace(host, {
     snapshot = null;
     rows = new Map();
     selected.clear();
+    expandedOrders.clear();
     batchKeys = [];
     batchMessage = '';
     editor = null;
@@ -928,6 +944,47 @@ export function mountDuohongWorkspace(host, {
     return getComputedStyle(list).overflowY === 'visible' ? host.closest('.main') : list;
   }
 
+  function renderListMode() {
+    const active = host.ownerDocument.activeElement;
+    const focusedRow = host.contains(active) && active.closest('[data-order-line]');
+    if (focusedRow && compact()) expandedOrders.add(orderKey(snapshot.orders[Number(focusedRow.dataset.index)]));
+    const area = orderScrollArea();
+    const top = area?.getBoundingClientRect().top ?? 0;
+    const anchor = focusedRow || (area?.scrollTop > 0 && [...host.querySelectorAll('.dh-order')].find(card => card.getBoundingClientRect().bottom > top));
+    const offset = anchor && anchor.getBoundingClientRect().top - top;
+    render();
+    if (editor) {
+      revealEditor(editor.index,editor.child,{editing:true});
+      if (active?.matches('[data-review-search]')) {
+        const search = host.querySelector('[data-review-search]');
+        search?.focus({preventScroll:true});
+        search?.setSelectionRange(active.selectionStart,active.selectionEnd);
+      }
+    } else if (anchor) {
+      const nextArea = orderScrollArea();
+      const selector = focusedRow ? '[data-draft-row="' + CSS.escape(focusedRow.dataset.draftRow) + '"]' : '.dh-order[data-index="' + anchor.dataset.index + '"]';
+      const next = host.querySelector(selector);
+      if (nextArea && next) nextArea.scrollTop += next.getBoundingClientRect().top - nextArea.getBoundingClientRect().top - Math.max(0,offset);
+    }
+  }
+
+  function toggleOrder(index) {
+    const order = snapshot?.orders[index];
+    if (!order || !compact()) return;
+    const key = orderKey(order);
+    if (isOrderExpanded(order)) {
+      expandedOrders.delete(key);
+      if (editor?.index === index) editor = null;
+    } else expandedOrders.add(key);
+    render();
+    const area = orderScrollArea();
+    const card = host.querySelector('.dh-order[data-index="' + index + '"]');
+    if (!area || !card) return;
+    const start = card.getBoundingClientRect().top - area.getBoundingClientRect().top;
+    const end = (card.querySelector('[data-order-line]') || card).getBoundingClientRect().bottom;
+    area.scrollTop += Math.min(start, Math.max(0,end - area.getBoundingClientRect().bottom));
+  }
+
   function revealEditor(index, child, {editing = false, returnScroll} = {}) {
     const area = orderScrollArea();
     const row = host.querySelector('[data-order-line][data-index="' + index + '"][data-child="' + child + '"]');
@@ -992,6 +1049,7 @@ export function mountDuohongWorkspace(host, {
 
   function closeReview() {
     const current = editor;
+    if (compact()) expandedOrders.add(orderKey(snapshot.orders[current.index]));
     editor = null;
     render();
     revealEditor(current.index,current.child,{returnScroll:current.scrollTop});
@@ -1052,6 +1110,7 @@ export function mountDuohongWorkspace(host, {
       const [i,c] = remaining[0][0].split(':').map(Number);
       void reviewMaterial(i,c,true,current.queue);
     } else {
+      if (compact()) expandedOrders.add(orderKey(snapshot.orders[bound.index]));
       render();
       revealEditor(bound.index,child,{returnScroll:undoing ? undefined : current.scrollTop});
     }
@@ -1221,7 +1280,15 @@ export function mountDuohongWorkspace(host, {
     const child = control.hasAttribute('data-child') ? Number(control.dataset.child) : null;
     if (action === 'stop-entry' && batchRunning) { entryJob?.abort(); return; }
     if (busy || entryRunning || batchRunning) return;
-    if (action === 'read' || action === 'authorize') void load('read', {}, {permission: action === 'authorize', focus: action});
+    if (action === 'list-mode') {
+      const mode = control.dataset.mode;
+      if (mode !== 'compact' && mode !== 'full') return;
+      const changed = (mode === 'compact') !== compact();
+      preferredMode = mode;
+      try { sessionStorage.setItem(listModeKey,mode); } catch {}
+      if (changed) renderListMode();
+    } else if (action === 'order-toggle') toggleOrder(index);
+    else if (action === 'read' || action === 'authorize') void load('read', {}, {permission: action === 'authorize', focus: action});
     else if ((action === 'previous' || action === 'next') && snapshot) {
       void load('page', {direction: action, connection: snapshot.connection}, {focus: action});
     } else if (action === 'batch-entry' || action === 'line-entry' || action === 'order-entry') {
@@ -1509,6 +1576,7 @@ export function mountDuohongWorkspace(host, {
     event.target.remove();
   }
   host.addEventListener('error', hideMissingImage, {capture: true, signal});
+  compactViewport.addEventListener('change', () => { if (!preferredMode) renderListMode(); }, {signal});
   dialog.addEventListener('error', hideMissingImage, {capture: true, signal});
   modelEvents.addEventListener('change', event => {
     if (event.detail === host || !snapshot) return;

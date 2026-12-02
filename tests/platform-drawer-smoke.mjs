@@ -4,7 +4,7 @@ import path from 'node:path';
 import {chromium, testChromeExecutable} from './browser-runtime.mjs';
 import {duohongOrders, makeDuohongOrderPage} from './fixtures/duohong-orders-page.mjs';
 import {clickOrderAction} from './fixtures/duohong-list-actions.mjs';
-import {addDrawerOrders, checkMaterialDrawer, checkOrderGroups} from './fixtures/duohong-material-drawer.mjs';
+import {addDrawerOrders, checkMaterialDrawer, checkOrderGroups, expandDrawerOrder} from './fixtures/duohong-material-drawer.mjs';
 
 const reports = path.resolve('reports');
 const duohong = 'https://fx.obrase.com';
@@ -124,6 +124,7 @@ try {
   context.on('page', () => openedTabs++);
   const frame = await openDrawer(first, 'workbench-orders', count);
   const firstOrder = duohongOrders[0], secondChild=firstOrder[2][1];
+  await expandDrawerOrder(frame,0);
   await frame.locator('[data-order-line][data-child="1"]').waitFor();
   assert.ok((await frame.locator('body').innerText()).includes(firstOrder[0]));
   await second.bringToFront();
@@ -158,12 +159,14 @@ try {
   await closeDrawer(first, orderUrl, count);
   await first.setViewportSize({width:390,height:844});
   const reopened=await openDrawer(first,'workbench-orders',count);
+  await expandDrawerOrder(reopened,0);
   await reopened.getByText(firstOrder[2][0][0],{exact:true}).waitFor();
   await clickOrderAction(reopened,'line-draft',{child:1});
   assert.equal(await reopened.locator('[data-entry-field="design"]').inputValue(),'已核对稿名');
   await reopened.locator('[data-duohong-panel=entry] .modal-close').click();
   await first.locator('.dropDiv .product input').nth(1).evaluate(input=>{input.value='520005----7';});
   await reopened.locator('[data-duohong-action=read]').click();
+  await expandDrawerOrder(reopened,0);
   await clickOrderAction(reopened,'order-draft');
   assert.equal(await reopened.locator('[data-entry-field="design"]').nth(1).inputValue(),'','changed source code invalidates the former draft');
   await reopened.locator('[data-duohong-panel=entry] .modal-close').click();
@@ -172,16 +175,22 @@ try {
   report.checks.push('未登记的同址面板未取得订单，正式面板可在 390px 复开并恢复同一子单草稿，关闭归还焦点与滚动');
 
   await addDrawerOrders(first);
-  for (const size of [{width:1920,height:869}, {width:1536,height:695}, {width:1080,height:540}, {width:390,height:844}]) {
+  for (const size of [{width:1920,height:869}, {width:1536,height:695}, {width:1080,height:540}, {width:390,height:844}, {width:1366,height:768}]) {
     await first.setViewportSize(size);
     const panel = await openDrawer(first, 'workbench-orders', count);
     await checkOrderGroups(first, panel, reports);
-    if (size.width > 390) await checkMaterialDrawer(first, panel, reports);
+    if (size.width > 390 && size.width !== 1366) await checkMaterialDrawer(first, panel, reports);
     await closeDrawer(first, orderUrl, count);
   }
+  await first.setViewportSize({width:1920,height:869});
+  const persisted = await openDrawer(first,'workbench-orders',count);
+  await persisted.locator('[data-duohong-action="list-mode"][data-mode="compact"][aria-pressed="true"]').waitFor();
+  await closeDrawer(first,orderUrl,count);
+  report.checks.push('小屏自动紧凑，计数仅包含完整可见父单，按单展开录入与收起保留草稿，跨视口重开保留手选布局');
   report.checks.push('独立订单卡显示本单旗标和买家留言，后续子单可原位查看，390px 可完整换行；六项录单字段、页内选材和原行撤销通过');
 
   const secondPanel=await openDrawer(second,'workbench-orders',count);
+  await expandDrawerOrder(secondPanel,0);
   await secondPanel.getByText(secondOrders[0][2][0][0],{exact:true}).waitFor();
   assert.ok(!(await secondPanel.locator('body').innerText()).includes(firstOrder[0]));
   await second.evaluate(() => {location.hash='/fixture-not-orders';});

@@ -100,10 +100,13 @@ export async function checkListDrafts(app, native, reports) {
     const b = document.querySelector('[data-duohong-action="batch-entry"]');
     return b && !b.disabled;
   }, null, {timeout:60_000});
+  const mode = value => app.locator('[data-duohong-action="list-mode"][data-mode="' + value + '"]');
+  await mode('compact').click();
+  assert.equal(await app.locator('[data-list-field]').count(),0,'a batch can start review while every order is folded');
   await app.locator('[data-duohong-action="review-first"]').click();
   await search.fill('透明天使眼');
   await choice('透明天使眼').waitFor();
-  assert.equal(await material(1,0),'');
+  assert.equal(await row(1,0).count(),0,'the other parent remains folded until its turn');
   await row(0,1).locator('[data-duohong-action="review-cancel"]').click();
   assert.equal(await material(0,1),'');
   await app.locator('[data-duohong-action="review-first"]').click();
@@ -117,10 +120,11 @@ export async function checkListDrafts(app, native, reports) {
   await app.screenshot({path:path.join(reports,'duohong-list-material.png')});
   await choice('透明天使眼').click();
   await app.getByRole('region',{name:'纠正子单 1 的材质',exact:true}).waitFor();
-  assert.equal(await material(0,1),'透明天使眼');
+  assert.equal(await row(1,0).isVisible(),true,'batch review opens the next folded parent');
   await search.fill('彩银壳');
   await choice('彩银壳').click();
   await search.waitFor({state:'hidden'});
+  await mode('full').click();
   assert.equal(await material(1,0),'彩银壳');
   assert.equal(await material(0,1),'透明天使眼');
   assert.match(await row(2,0).innerText(), /待核对/);

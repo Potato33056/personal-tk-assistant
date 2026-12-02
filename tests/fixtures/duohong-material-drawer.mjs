@@ -8,7 +8,11 @@ const orderNotes = [
   {flag:'待买家确认字母'},
   {flag:'定制款，按买家留言排版', buyer:'La personalización sería: S.Y'},
   {flag:'买家要求先核对字母与原图。第一件使用透明底，第二件沿用订单照片的花纹。排版确认前先保留草稿，买家回复后分别核对两件的图片名称、边框颜色和相机开孔，再按确认稿生产。'},
-  {}
+  {},
+  {flag:'12.3 下午未回复则按原图发货'},
+  {buyer:'Iniciales: KL'},
+  {flag:'待买家回复'},
+  {flag:'字母 “KL”', buyer:'Fondo transparente, por favor.'}
 ];
 
 export async function addDrawerOrders(page) {
@@ -31,6 +35,41 @@ export async function addDrawerOrders(page) {
   }, {last:lastOrder, notes:orderNotes});
 }
 
+export async function measureOrderOverview(page, panel, reports) {
+  const {width, height} = page.viewportSize();
+  await panel.locator('.dh-order').nth(lastOrder).waitFor();
+  const result = await panel.evaluate(() => {
+    const area = document.querySelector('.dh-scroll');
+    const main = document.querySelector('.main');
+    main.scrollTop = area.scrollTop = 0;
+    const listBox = area.getBoundingClientRect();
+    const mainBox = main.getBoundingClientRect();
+    const top = Math.max(0, mainBox.top, listBox.top);
+    const bottom = Math.min(innerHeight, mainBox.bottom, listBox.bottom);
+    const fits = box => box.top >= top - 1 && box.bottom <= bottom + 1;
+    const orders = [...area.querySelectorAll('article.dh-order')];
+    return {
+      complete:orders.filter(card => fits(card.getBoundingClientRect())).length,
+      headings:orders.filter(card => fits(card.querySelector('.dh-order-meta').getBoundingClientRect())).length,
+      total:orders.length,
+      listHeight:Math.round(bottom - top)
+    };
+  });
+  const version = await panel.evaluate(() => chrome.runtime.getManifest().version);
+  const base = path.join(reports,'duohong-overview-' + version + '-' + width + 'x' + height);
+  await fs.writeFile(base + '.json',JSON.stringify(result,null,2));
+  await page.screenshot({path:base + '.png'});
+  return result;
+}
+
+export async function expandDrawerOrder(panel, index) {
+  const card = panel.locator('article.dh-order').nth(index);
+  await card.waitFor();
+  const folded = card.locator('[data-duohong-action="order-toggle"][aria-expanded="false"]');
+  if (await folded.count()) await folded.click();
+  await card.locator('[data-order-line]').first().waitFor();
+}
+
 export async function checkOrderGroups(page, panel, reports) {
   const {width} = page.viewportSize();
   const cards = panel.locator('article.dh-order');
@@ -38,8 +77,18 @@ export async function checkOrderGroups(page, panel, reports) {
   const first = cards.nth(0), second = cards.nth(1);
   const firstHead = first.locator('.dh-order-meta'), secondHead = second.locator('.dh-order-meta');
   await secondHead.waitFor();
-  assert.equal(await first.locator('[data-order-line]').count(),1);
-  assert.equal(await second.locator('[data-order-line]').count(),2);
+  const compact = width < 1920;
+  const mode = value => panel.locator('[data-duohong-action="list-mode"][data-mode="' + value + '"]');
+  assert.equal(await mode(compact ? 'compact' : 'full').getAttribute('aria-pressed'),'true');
+  if (compact) {
+    assert.equal(await panel.locator('[data-list-field]').count(),0,'folded orders render no hidden editors');
+    const overview = await measureOrderOverview(page,panel,reports);
+    const minimum = width === 390 ? 2 : width === 1080 ? 3 : 5;
+    assert.ok(overview.complete >= minimum,width + 'px must show ' + minimum + ' complete orders, got ' + JSON.stringify(overview));
+  } else {
+    assert.equal(await first.locator('[data-order-line]').count(),1);
+    assert.equal(await second.locator('[data-order-line]').count(),2);
+  }
   assert.match(await firstHead.innerText(),/987654321098765431/);
   assert.match(await secondHead.innerText(),/987654321098765432/);
   const flag = parentNotes(first).locator('.dh-order-note--flag');
@@ -71,6 +120,20 @@ export async function checkOrderGroups(page, panel, reports) {
     assert.ok(positions.bothHeads,'two separate native order headings are visible in the overview');
     await page.screenshot({path:path.join(reports,'duohong-order-notes-' + width + '.png')});
   }
+  if (compact) {
+    await first.locator('[data-order-select]').check();
+    assert.equal(await first.locator('[data-duohong-action="order-toggle"]').getAttribute('aria-expanded'),'false');
+    await first.locator('[data-order-select]').uncheck();
+    await expandDrawerOrder(panel,1);
+    assert.equal(await panel.locator('[data-order-line]').count(),2,'expanding one parent reveals only its own children');
+    const field = second.locator('[data-list-field="design"]').first();
+    await field.fill('字母定制稿');
+    const toggle = second.locator('[data-duohong-action="order-toggle"]');
+    await toggle.click();
+    assert.equal(await second.locator('[data-list-field]').count(),0);
+    await expandDrawerOrder(panel,1);
+    assert.equal(await field.inputValue(),'字母定制稿');
+  }
   const reference = second.locator('[data-order-line]').nth(1).locator('.dh-child-notes');
   await reference.locator('summary').click();
   const selected = second.locator('[data-order-select]');
@@ -94,6 +157,12 @@ export async function checkOrderGroups(page, panel, reports) {
     });
     assert.ok(fullNoteFits,'a long native note wraps completely at 390px');
     assert.ok(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  }
+  if (width === 1366) {
+    await mode('full').click();
+    assert.equal(await cards.nth(lastOrder).locator('[data-order-line]').count(),2);
+    await mode('compact').click();
+    assert.equal(await cards.nth(lastOrder).locator('[data-order-line]').count(),0);
   }
 }
 
@@ -130,8 +199,9 @@ export async function checkMaterialDrawer(page, panel, reports) {
   const {width,height} = page.viewportSize();
   const short = height <= 560;
   const last = panel.locator('[data-order-line][data-index="' + lastOrder + '"][data-child="1"]');
+  await expandDrawerOrder(panel,lastOrder);
   await last.waitFor();
-  const scrollOwner = short ? '.main' : '.dh-scroll';
+  const scrollOwner = await panel.locator('.dh-scroll').evaluate(list => getComputedStyle(list).overflowY === 'visible' ? '.main' : '.dh-scroll');
   const box = await panel.locator(scrollOwner).boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, 6000);

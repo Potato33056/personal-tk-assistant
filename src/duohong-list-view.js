@@ -132,22 +132,40 @@ function lineCard(ctx, order, index, line, child, notes) {
   </div>${opened ? reviewPanel(ctx, line, row, attrs) : ''}`;
 }
 
+function compactProduct(ctx, order, index) {
+  const line = order.lines[0];
+  if (!line) return '';
+  const row = ctx.rows.get(`${index}:0`);
+  const photo = row?.file || duohongOrderImage(line.image) ? rowPhoto(ctx, line, row) : '';
+  const title = ctx.lineLabel(line);
+  const spec = line.attributes || row?.values.model || title;
+  return `<span class="dh-compact-product" title="${ctx.escape([title, line.attributes].filter(Boolean).join(' · '))}">${photo}<span>${ctx.escape(spec)}</span></span>`;
+}
+
 function orderCard(ctx, order, index) {
   const {button, toText, escape, selected, busy, running} = ctx;
   const locked = busy || running || !order.lines.length ? 'disabled' : '';
   const notes = orderNotes(order.notes, escape);
-  const orderActions = order.lines.length > 1 ? `<details class="dh-extra dh-parent-extra"><summary aria-label="订单 ${escape(order.id)} 整单操作">整单操作</summary><div>
+  const expanded = !ctx.compact || ctx.isOrderExpanded(order);
+  let body = '';
+  if (expanded) {
+    body = order.lines.length ? order.lines.map((line, child) => lineCard(ctx, order, index, line, child, notes)).join('')
+      : '<p class="dh-missing muted">当前订单行未读取到商品信息。</p>';
+  }
+  const toggle = ctx.compact && order.lines.length ? button(expanded ? '收起录单' : '展开录单', 'order-toggle',
+    `class="dh-order-toggle" data-index="${index}" aria-expanded="${expanded}" aria-controls="dh-order-body-${index}" ${locked}`) : '';
+  const orderActions = expanded && order.lines.length > 1 ? `<details class="dh-extra dh-parent-extra"><summary aria-label="订单 ${escape(order.id)} 整单操作">整单操作</summary><div>
     ${button('整单自动录单', 'order-entry', `class="wb-link" data-index="${index}" ${locked}`)}${button('整单草稿', 'order-draft', `class="wb-link" data-index="${index}" ${locked}`)}</div></details>` : '';
-  return `<article class="dh-order" aria-labelledby="dh-order-title-${index}">
+  return `<article class="dh-order${expanded ? '' : ' dh-order--collapsed'}" data-index="${index}" aria-labelledby="dh-order-title-${index}">
     <header class="dh-order-meta"><input type="checkbox" data-order-select="${index}" aria-label="选择订单 ${escape(order.id)}" ${selected.has(index) ? 'checked' : ''} ${locked}>
       <h3 id="dh-order-title-${index}">订单 ${escape(order.id)}</h3>
       ${order.status ? `<span class="wb-state dh-order-status">${escape(order.status)}</span>` : ''}
-      <span class="dh-order-shop">${toText(order.shop)}</span>
-      ${!notes ? '<small class="dh-empty-notes">未读取到备注</small>' : ''}${orderActions}</header>
+      ${!expanded ? compactProduct(ctx, order, index) : ''}
+      <span class="dh-order-shop" title="${escape(order.shop)}">${toText(order.shop)}</span>
+      ${ctx.compact ? `<span class="dh-compact-count">${count(order.lines.length)} 条子单</span>` : ''}
+      ${!notes ? '<small class="dh-empty-notes">未读取到备注</small>' : ''}${orderActions}${toggle}</header>
     ${notes}
-    <div class="dh-order-grid">${order.lines.length
-      ? order.lines.map((line, child) => lineCard(ctx, order, index, line, child, notes)).join('')
-      : '<p class="dh-missing muted">当前订单行未读取到商品信息。</p>'}</div>
+    <div id="dh-order-body-${index}"${expanded ? ' class="dh-order-grid"' : ' hidden'}>${body}</div>
   </article>`;
 }
 
@@ -156,7 +174,7 @@ export function renderOrderList(ctx) {
   const orders = snapshot?.orders ?? [];
   const readLabel = permissionRequired ? '授权读取' : busy ? '读取中…' : snapshot ? '刷新订单' : '读取订单';
   const locked = busy || running;
-  return `<div class="wb-workspace dh-workspace">
+  return `<div class="wb-workspace dh-workspace${ctx.compact ? ' dh-workspace--compact' : ''}">
     <div class="wb-toolbar"><p class="dh-source"><strong>多鸿 ERP</strong><span class="muted">我的订单（V6）</span><span class="wb-state${snapshot ? ' wb-state--good' : ''}">${snapshot ? '已读取' : '待读取'}</span>
       ${snapshot ? `<span class="dh-counts"><span>订单总数 <b>${count(snapshot.total)}</b></span><span>当前页 <b>${count(orders.length)} 单</b></span><span>子单 <b>${count(orders.reduce((sum, order) => sum + order.lines.length, 0))} 条</b></span></span>` : ''}</p>
       <div>${button('图库', 'gallery', `class="wb-link" ${locked ? 'disabled' : ''}`)}
@@ -164,6 +182,10 @@ export function renderOrderList(ctx) {
       ${button(readLabel, permissionRequired ? 'authorize' : 'read', `class="primary" ${locked || isolated ? 'disabled' : ''}`)}</div></div>
     <section class="surface wb-products dh-orders" aria-labelledby="dh-orders-title" aria-busy="${busy}">
       <div class="wb-product-head"><h2 id="dh-orders-title">订单列表</h2>${statusControl(ctx)}
+        ${orders.length ? `<div class="dh-list-mode" role="group" aria-label="订单列表布局">
+          ${button('紧凑', 'list-mode', `data-mode="compact" aria-pressed="${Boolean(ctx.compact)}" ${locked ? 'disabled' : ''}`)}
+          ${button('展开', 'list-mode', `data-mode="full" aria-pressed="${!ctx.compact}" ${locked ? 'disabled' : ''}`)}
+        </div>` : ''}
         ${orders.length ? `<div class="dh-batch-actions">
           <span data-draft-totals>${draftTotals(ctx)}</span>
           ${running ? button('停止录单', 'stop-entry') : button('自动录单（' + selected.size + ' 单）', 'batch-entry', `class="primary" ${!selected.size || busy ? 'disabled' : ''}`)}

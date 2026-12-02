@@ -55,6 +55,9 @@
 
 .dh-orders .wb-product-head h2 { margin: 0; font-size: 16px; }
 .dh-orders select[data-order-status] { min-height: 30px; padding: 3px 8px; font-size: 12px; }
+.dh-list-mode { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); }
+.dh-list-mode button { min-height: 25px; padding: 2px 9px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 12px; }
+.dh-list-mode button[aria-pressed=true] { background: var(--surface); color: var(--ink); font-weight: 650; box-shadow: 0 0 0 1px var(--line); }
 .dh-batch-actions { margin-inline-start: auto; font-size: 12px; }
 .dh-batch-actions button { min-height: 32px; }
 .dh-batch-actions .dh-pending { color: #845619; }
@@ -113,6 +116,58 @@
 .dh-order-note p + p { margin-top: 2px; }
 .dh-order-note--flag dt { color: light-dark(#9d3c29, #ffb7a0); }
 .dh-order-note--buyer dt { color: light-dark(#805721, #f1cd91); }
+.main:has(> [data-duohong-workbench] .dh-workspace--compact) > .heading {
+  min-height: 0;
+  margin-bottom: 0;
+  padding-block: 8px;
+}
+.main:has(> [data-duohong-workbench] .dh-workspace--compact) .heading-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.main:has(> [data-duohong-workbench] .dh-workspace--compact) .heading h1 { font-size: 21px; }
+.dh-workspace--compact { gap: 7px; }
+.dh-workspace--compact > .wb-toolbar { align-items: center; gap: 3px 10px; }
+.dh-workspace--compact > .wb-toolbar button { min-height: 30px; padding-block: 3px; }
+.dh-workspace--compact .wb-product-head { min-height: 39px; padding-block: 4px; }
+.dh-workspace--compact .wb-pagination { align-items: center; gap: 4px 8px; padding-block: 5px; }
+.dh-workspace--compact .dh-scroll { padding: 7px; }
+.dh-workspace--compact .dh-order + .dh-order { margin-top: 6px; }
+.dh-workspace--compact .dh-order-meta { gap: 3px 9px; padding: 3px 10px; min-height: 35px; }
+.dh-workspace--compact .dh-order-meta h3 { font-size: 14px; }
+.dh-workspace--compact .dh-order-shop { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dh-order--collapsed .dh-order-shop { flex: 0 1 auto; max-width: 20ch; }
+.dh-compact-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dh-order-toggle { min-height: 26px; padding: 2px 7px; border-color: transparent; background: transparent; color: var(--accent); white-space: nowrap; font-size: 12px; }
+.dh-order-toggle::after { content: ''; width: 6px; height: 6px; margin: -3px 1px 0 3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.dh-order-toggle[aria-expanded=true]::after { transform: rotate(225deg); margin-top: 3px; }
+.dh-compact-product { display: flex; flex: 1 1 12ch; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--ink); }
+.dh-compact-product > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dh-compact-product .dh-thumbnail { flex: none; }
+.dh-compact-product .dh-thumbnail > * { display: block; width: 25px; height: 25px; object-fit: contain; border-radius: 3px; }
+.dh-compact-product .wb-no-image { display: none; }
+.dh-workspace--compact .dh-order > .dh-order-notes { display: flex; flex-wrap: wrap; gap: 2px 20px; padding: 3px 10px; }
+.dh-workspace--compact .dh-order-note { max-width: 100%; min-width: 0; gap: 7px; }
+.dh-order--collapsed > .dh-order-notes:last-of-type { border-radius: 0 0 7px 7px; border-bottom: 0; }
+.dh-order--collapsed:not(:has(> .dh-order-notes)) .dh-order-meta { border-bottom: 0; border-radius: 7px; }
+@container workbench (max-width: 660px) {
+  .dh-order--collapsed .dh-order-meta {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: 'check number number toggle' '. status product count';
+    gap: 2px 6px;
+  }
+  .dh-order--collapsed input[data-order-select] { grid-area: check; }
+  .dh-order--collapsed .dh-order-meta h3 { grid-area: number; }
+  .dh-order--collapsed .dh-order-status { grid-area: status; }
+  .dh-order--collapsed .dh-order-toggle { grid-area: toggle; }
+  .dh-order--collapsed .dh-compact-product { grid-area: product; }
+  .dh-order--collapsed .dh-compact-count { grid-area: count; justify-self: end; }
+  .dh-order--collapsed .dh-order-shop { display: none; }
+  .dh-order--collapsed .dh-empty-notes { grid-column: 2 / -1; }
+}
 .dh-order-line {
   display: grid;
   grid-template-columns: var(--dh-columns) var(--dh-action);
