@@ -80,7 +80,11 @@ try{
       },args:[{type,options,extra}]});return result.result;
     },{url,type,options,extra});
   };
-  await page.goto(erp+'/common_collect_box/items');
+  // The standalone native surface remains on store inventory; the collect-box drawer
+  // is exercised in platform-drawer-smoke against the same page-bound bridge.
+  await page.goto(erp+'/tiktok/item/item');
+  await tool('miaoshou').getByText('共 1 件',{exact:true}).waitFor();
+  await tool('miaoshou').locator('[data-ms-source=public]').click();
   await tool('miaoshou').getByText('共 1 件',{exact:true}).waitFor();
   assert.ok((await tool('miaoshou').locator('[data-ms-row]').first().getAttribute('data-ms-row')).includes(id));
   const publicState=await rpc(page,'MIAOSHOU_PAGE_REQUEST',{action:'state',source:'public'});
@@ -104,6 +108,7 @@ try{
   unknownDelete=true;await tool('miaoshou').locator('[data-ms-row]').first().check();await tool('miaoshou').locator('[data-ms-action=delete]').click();await tool('miaoshou').locator('[data-ms-action=confirm-mutation]').click();
   await tool('miaoshou').getByText('妙手操作结果待核对，请先查看对应商品。',{exact:true}).waitFor();
   const deletes=report.calls.filter(call=>call.url.endsWith('/deleteItemByDetailIds')).length;await page.reload();await tool('miaoshou').getByText('妙手操作结果待核对，请先查看对应商品。',{exact:true}).waitFor();
+  await tool('miaoshou').locator('[data-ms-source=public]').click();
   assert.equal(await tool('miaoshou').locator('[data-ms-action=ai-title]').isDisabled(),true);assert.equal(report.calls.filter(call=>call.url.endsWith('/deleteItemByDetailIds')).length,deletes);
   await tool('miaoshou').locator('[data-ms-action=ack]').click();
   await tool('miaoshou').getByText('妙手操作结果待核对，请先查看对应商品。',{exact:true}).waitFor({state:'hidden'});
@@ -136,7 +141,9 @@ try{
   assert.ok(report.calls.some(call=>call.url.endsWith(listPath)&&new URLSearchParams(call.body).get('pageSize')==='100'&&new URLSearchParams(call.body).get('pageNo')==='8'));
   await tool('mercado').locator('[data-mercado-action=config]').click();assert.equal(await page.getByRole('switch',{name:'品牌填充'}).getAttribute('aria-checked'),'false');
   await page.locator('[name=mercadoBrandName]').fill('实际本地品牌');await page.getByRole('button',{name:'保存并关闭',exact:true}).click();
-  await page.reload();await tool('mercado').locator('[data-mercado-action=config]').click();assert.equal(await page.locator('[name=mercadoBrandName]').inputValue(),'实际本地品牌');await page.getByRole('button',{name:'保存并关闭',exact:true}).click();
+  await page.locator('[data-mercado-dialog][open]').waitFor({state:'hidden'});
+  await page.reload();await tool('mercado').getByText(/已捕获妙手采集箱请求/).waitFor();
+  await tool('mercado').locator('[data-mercado-action=config]').click();assert.equal(await page.locator('[name=mercadoBrandName]').inputValue(),'实际本地品牌');await page.getByRole('button',{name:'保存并关闭',exact:true}).click();
   await tool('mercado').locator('[data-mercado-action=start]').click();await tool('mercado').getByText('全部完成',{exact:false}).first().waitFor();
   assert.ok(report.calls.some(call=>call.url.endsWith(listPath)&&new URLSearchParams(call.body).get('pageSize')==='20'&&new URLSearchParams(call.body).get('pageNo')==='1'));
   report.checks.push('document_start real MAIN Mercado fetch capture reaches actual bridge/state, strips query/event payload, replays native page20, and persists original config via real storage without AI');

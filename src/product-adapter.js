@@ -95,13 +95,13 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
       return latest;
     }
     const startingPage = pageUrl.href;
-    if(metricsRead&&metricsRead.pageUrl!==startingPage)throw scopeFailure('商品页面已切换，请重新打开网页内的 TK极光入口。');
+    if(metricsRead&&metricsRead.pageUrl!==startingPage)throw scopeFailure('商品页面已切换，请重新打开网页内的 星轨入口。');
     const merchant = useMerchantIdentity ? metricsRead?.merchant??await readMerchantIdentity(pageUrl, parseKeepingIntegers) : null;
     let captured = merchant ? null : latestListRequest();
     if (!merchant && options.waitForList === true) {
       for (let attempt=0; !captured && attempt<12; attempt++) {
         await new Promise(resolve=>setTimeout(resolve,200));
-        if (location.href!==startingPage) throw failure('商品页面已切换，请重新打开网页内的 TK极光入口。');
+        if (location.href!==startingPage) throw failure('商品页面已切换，请重新打开网页内的 星轨入口。');
         captured = latestListRequest();
       }
     }
@@ -163,7 +163,7 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     }
     function assertScope() {
       if (merchant) return;
-      if(location.href!==startingPage)throw scopeFailure('商品页面已切换，请重新打开网页内的 TK极光入口。');
+      if(location.href!==startingPage)throw scopeFailure('商品页面已切换，请重新打开网页内的 星轨入口。');
       if(context.region&&observedHeaders('list')['x-tt-oec-region']?.toUpperCase()!==context.region.toUpperCase())throw scopeFailure('店铺地区正在切换，请重新加载商品。');
       const latest=latestListRequest()?.url;
       if(latest&&(latest.searchParams.get('oec_seller_id')!==sellerId||latest.origin!==context.origin))throw scopeFailure('店铺正在切换，请重新加载商品。');

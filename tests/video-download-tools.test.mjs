@@ -9,7 +9,7 @@ import {normalizeCapturedVideoRequest,buildShoppableVideoPageRequest,parseShoppa
 const plain=value=>JSON.parse(JSON.stringify(value));
 const source=file=>{
   const exports={},factory=vm.runInNewContext(readSourceReference(file),{a3_0x147ff1(){},a3_0x10f8(){},URL,URLSearchParams},{timeout:1000});
-  factory(name=>name.includes('esmodule-helpers')?{defineInteropFlag(){},export(target,key,getter){Object.defineProperty(target,key,{get:getter});}}:{BRAND:{name:'TK极光'}},{},exports);return exports;
+  factory(name=>name.includes('esmodule-helpers')?{defineInteropFlag(){},export(target,key,getter){Object.defineProperty(target,key,{get:getter});}}:{BRAND:{name:'星轨'}},{},exports);return exports;
 };
 const origin='https://seller-th.tiktok.com',pageUrl=origin+'/shoppable-videos/inspiration?oec_seller_id=123';
 const scope={tabId:1,documentId:'one',epoch:7,origin,sellerId:'123',pageUrl};
@@ -70,7 +70,7 @@ test('merchant worker detects captured page then scans two pages concurrently, d
   const current=await worker.handle({action:'fetchCurrent'},scope);assert.equal(current.video.itemId,'9015');
   const result=await worker.handle({action:'downloadBatch',runId:'run',limit:300,minViews:17},scope);
   assert.equal(maximum,2);assert.deepEqual(reads,[15,0,15,30]);assert.equal(result.downloadedCount,28);
-  assert.equal(downloads[0].url,'https://cdn.example.invalid/17.mp4?native-signature=keep');assert.equal(downloads.at(-1).filename,'TK极光视频_shoppable_videos/9044.mp4');
+  assert.equal(downloads[0].url,'https://cdn.example.invalid/17.mp4?native-signature=keep');assert.equal(downloads.at(-1).filename,'星轨视频_shoppable_videos/9044.mp4');
   assert.ok(downloads.every(request=>request.saveAs===false&&request.conflictAction==='uniquify'));
   assert.equal(progress[0].phase,'collecting');assert.equal(progress.at(-1).phase,'done');assert.equal(progress.at(-1).completed,28);
 });

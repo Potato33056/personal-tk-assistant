@@ -103,8 +103,8 @@ async function indexEntries(entries, read, purpose, signal, onProgress = () => {
   return indexed.filter(Boolean);
 }
 
-export function indexDesignFiles(files, signal, onProgress) {
-  const entries = files.map(file => ({name: file.name, path: file.webkitRelativePath || file.name, file}));
+export function indexDesignFiles(files, signal, onProgress, paths) {
+  const entries = files.map(file => ({name: file.name, path: paths?.get(file) || file.webkitRelativePath || file.name, file}));
   return indexEntries(entries, entry => entry.file, 'design', signal, onProgress);
 }
 

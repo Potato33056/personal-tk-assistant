@@ -66,7 +66,7 @@ export function waitForVideoDownloadComplete(id,downloads=globalThis.chrome?.dow
     downloads.search({id}).then(items=>{const item=items[0];if(item?.state==='complete')done();else if(item?.state==='interrupted')done(new Error(item.error?'Chrome 下载中断：'+item.error:'Chrome 下载中断'));}).catch(()=>{});
   });
 }
-export function buildFastMossVideoFileName(video,brand='TK极光'){
+export function buildFastMossVideoFileName(video,brand='星轨'){
   const safe=value=>String(value||'').replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'').slice(0,80)||'video';
   return `${brand}视频_fastmoss/${safe(video.authorUniqueId||'author')}_${safe(video.videoId||video.itemId||'video')}.mp4`;
 }
@@ -105,7 +105,7 @@ export function parseFastMossVideoList(response){
   return extractFastMossVideos(payload);
 }
 export function createFastMossVideoWorker({readCapture,readList,assertCurrent,fetch:fetcher=globalThis.fetch,download,cancelDownload,waitDownload,
-  onProgress=()=>{},now=()=>Date.now(),brand='TK极光'}={}){
+  onProgress=()=>{},now=()=>Date.now(),brand='星轨'}={}){
   const runs=new Map(),progress=new Map(),earlyCancelled=new Set();
   const key=scope=>JSON.stringify([scope.tabId,scope.documentId??'',scope.epoch]);
   const emit=async(scope,value)=>{if(runs.has(key(scope))&&runs.get(key(scope)).runId!==value.runId)return;progress.set(key(scope),{...value,updatedAt:now()});await onProgress(scope,progress.get(key(scope)));};

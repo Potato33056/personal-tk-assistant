@@ -24,13 +24,16 @@ import {installMercadoToolsBridge} from './mercado-tools-bridge.js';
 import {installNativeOpportunityToolsBridge} from './native-opportunity-tools-bridge.js';
 import {collectNativeOpportunitySimilar} from './native-opportunity-collection.js';
 import {resolveAffiliateWorkspaceIdentity} from './affiliate-workspace.js';
-import {installWorkbenchBridge} from './workbench-bridge.js';
+import {installWorkbenchBridge,trustedWorkbenchSender} from './workbench-bridge.js';
 import {installDuohongBridge} from './duohong-bridge.js';
 import {createWorkbenchExecutor} from './workbench-executor.js';
+import {createErpPanelBinding} from './erp-panel-binding.js';
 import './page-policy.js';
 const epochs=new Map();
-installWorkbenchBridge({chromeApi:chrome,createExecutor:createWorkbenchExecutor});
-installDuohongBridge({chromeApi:chrome});
+const erpPanels=createErpPanelBinding(chrome,currentScope);
+installWorkbenchBridge({chromeApi:chrome,createExecutor:createWorkbenchExecutor,validatePanel:erpPanels.check});
+installDuohongBridge({chromeApi:chrome,validatePanel:erpPanels.check});
+chrome.tabs.onRemoved.addListener(tabId=>{void erpPanels.clear(tabId);});
 const pendingMetrics=new Map();
 const activeProductWrites=new Set();
 const activeFlashWrites=new Set();
@@ -59,22 +62,54 @@ chrome.runtime.onInstalled.addListener(()=>{
 });
 chrome.tabs.onRemoved.addListener(tabId=>{void videoToolsBridge?.cancelTab?.(tabId);void creatorToolsBridge?.cancelTab?.(tabId);epochs.delete(tabId);dropMetrics(tabId);chrome.storage.session.set({pageEpochs:Object.fromEntries(epochs)});void chrome.storage.session.remove(officialEditorKey(tabId));});
 function publicPageTools(value={}){return Object.fromEntries(Object.entries(TKPagePolicy.defaults).map(([key,fallback])=>[key,typeof value[key]==='boolean'?value[key]:fallback]));}
+// This host is optional. Register the launcher only while the user's site grant exists.
+const orderSite={origins:['https://fx.obrase.com/*']};
+const orderEntry={id:'duohong-workbench-entry',matches:['https://fx.obrase.com/hpiApp/web-shell/home2.html*'],js:['page-policy.js','page-entry.js'],runAt:'document_idle'};
+let registrationQueue=Promise.resolve();
+function syncOrderEntry(){
+  if(!chrome.scripting?.getRegisteredContentScripts)return;
+  registrationQueue=registrationQueue.then(async()=>{
+    const granted=await chrome.permissions.contains(orderSite);
+    const registered=await chrome.scripting.getRegisteredContentScripts({ids:[orderEntry.id]});
+    if(!granted){
+      if(registered.length){
+        await chrome.scripting.unregisterContentScripts({ids:[orderEntry.id]});
+        // Revocation removes URLs from query results, but existing content scripts may still be alive.
+        const tabs=await chrome.tabs.query({});
+        await Promise.allSettled(tabs.map(tab=>chrome.tabs.sendMessage(tab.id,{type:'DUOHONG_ENTRY_GRANT',granted:false},{frameId:0})));
+      }
+      return;
+    }
+    if(registered.length)return;
+    await chrome.scripting.registerContentScripts([orderEntry]);
+    const existing=await chrome.tabs.query({url:orderEntry.matches});
+    await Promise.allSettled(existing.map(tab=>chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},files:orderEntry.js})));
+    await Promise.allSettled(existing.map(tab=>chrome.tabs.sendMessage(tab.id,{type:'DUOHONG_ENTRY_GRANT',granted:true},{frameId:0})));
+  }).catch(error=>console.warn('星轨：多鸿页面入口注册失败',error.message));
+  return registrationQueue;
+}
+chrome.runtime.onInstalled.addListener(syncOrderEntry);
+chrome.runtime.onStartup?.addListener(syncOrderEntry);
+chrome.permissions?.onAdded?.addListener(syncOrderEntry);
+chrome.permissions?.onRemoved?.addListener(syncOrderEntry);
 chrome.storage.onChanged.addListener((changes,area)=>{
   if(area==='local'&&changes.pageTools)chrome.tabs.query({}).then(tabs=>{for(const tab of tabs)if(tab.id)chrome.tabs.sendMessage(tab.id,{type:'PAGE_TOOLS_CHANGED',flags:publicPageTools(changes.pageTools.newValue)},{frameId:0}).catch(()=>{});});
 });
 chrome.action.onClicked.addListener(async tab=>{
   if(!tab.id)return;
-  if(!TKPagePolicy.resolve(tab.url||'').canOpenMain){await chrome.tabs.create({url:chrome.runtime.getURL('app.html')});return;}
+  const route=TKPagePolicy.resolve(tab.url||'');
+  if(!route.canOpenMain){await chrome.tabs.create({url:chrome.runtime.getURL('app.html')});return;}
   try{
+    if(route.platform==='duohong'&&!await chrome.permissions.request(orderSite))return;
     try{await chrome.tabs.sendMessage(tab.id,{type:'TOGGLE_PANEL'},{frameId:0});}
     catch{await chrome.scripting.executeScript({target:{tabId:tab.id},files:['page-policy.js','page-entry.js']});await chrome.tabs.sendMessage(tab.id,{type:'TOGGLE_PANEL'},{frameId:0});}
-  }catch{await chrome.tabs.create({url:chrome.runtime.getURL('app.html')});}
+  }catch{await chrome.action.setTitle({tabId:tab.id,title:'星轨未能连接当前页面，请刷新页面后再打开'}).catch(()=>{});}
 });
 async function currentScope(sender){
   await epochsReady;
   if(!sender.tab?.id)return {connected:false,canReadProducts:false,epoch:0};
   const tab=await chrome.tabs.get(sender.tab.id);const route=TKPagePolicy.resolve(tab.url||'');
-  return {connected:!!route.canOpenMain,canReadProducts:!!route.canOpenMain,canReadOpportunities:!!route.canReadOpportunities,epoch:epochs.get(tab.id)||0,scopeKey:route.contextKey,url:tab.url||''};
+  return {connected:!!route.canOpenMain,platform:route.platform,canReadProducts:!!route.canReadProducts,canReadOpportunities:!!route.canReadOpportunities,epoch:epochs.get(tab.id)||0,scopeKey:route.contextKey,url:tab.url||''};
 }
 async function assertOfficialSeller(url,expected){
   const merchant=await readMerchantIdentity(url,parseSellerJson);
@@ -167,16 +202,28 @@ async function bindNativeMerchantTool(sender,epoch,toolId,expected){
 async function bindNativePublicTool(sender,epoch,toolId){
   const before=await currentScope(sender);
   const allowed=current=>TKPagePolicy.resolve(current.url).tools.some(tool=>tool.id===toolId);
-  if(!sender.tab?.id||sender.frameId!==0||!samePageOrigin(sender.url,before.url)||before.epoch!==epoch||!allowed(before))throw scopeError('页面已切换，请在对应页面重新打开工具。');
-  const target={tabId:sender.tab.id,...(sender.documentId?{documentIds:[sender.documentId]}:{frameIds:[0]})};
+  const embedded=sender.frameId>0&&toolId==='miaoshou'&&before.platform==='miaoshou'&&trustedWorkbenchSender(chrome,sender);
+  if(!sender.tab?.id||!(embedded||sender.frameId===0&&samePageOrigin(sender.url,before.url))||before.epoch!==epoch||!allowed(before))throw scopeError('页面已切换，请在对应页面重新打开工具。');
+  let documentId=sender.documentId;
+  if(embedded){
+    const binding=await erpPanels.check(sender,'miaoshou');
+    if(!binding)throw scopeError('妙手工作台已关闭，请从当前采集箱重新打开。');
+    documentId=binding.topId;
+  }
+  const target={tabId:sender.tab.id,...(documentId?{documentIds:[documentId]}:{frameIds:[0]})};
   const assertCurrent=async()=>{
     const after=await currentScope(sender);
     if(after.epoch!==epoch||after.url!==before.url||!allowed(after))throw scopeError('页面已切换，下载任务已停止。');
+    if(embedded){
+      const result=await chrome.tabs.sendMessage(sender.tab.id,{type:'VERIFY_ERP_PANEL',panel:new URL(sender.url).searchParams.get('panel'),epoch},{documentId});
+      if(!result?.ok)throw scopeError('妙手工作台已关闭。');
+    }
     let result;try{[result]=await chrome.scripting.executeScript({target,world:'MAIN',func:pageUrl=>location.href===pageUrl,args:[before.url]});}catch{throw scopeError('原页面已关闭或刷新。');}
     if(result?.result!==true)throw scopeError('原页面已切换。');
   };
   await assertCurrent();
-  return {target,assertCurrent,verifyCurrent:assertCurrent,scope:{tabId:sender.tab.id,documentId:sender.documentId,epoch,pageUrl:before.url,origin:new URL(before.url).origin}};
+  return {target,assertCurrent,verifyCurrent:assertCurrent,scope:{tabId:sender.tab.id,documentId,epoch,pageUrl:before.url,origin:new URL(before.url).origin,
+    ...(embedded?{panelDocumentId:sender.documentId}:{})}};
 }
 installProductRankingBridge({bindTool:bindNativeMerchantTool,runMiaoshouSync,ackMiaoshouSync,pendingMatches});
 videoToolsBridge=installVideoDownloadBridge({bindMerchantTool:bindNativeMerchantTool,bindPublicTool:bindNativePublicTool});
@@ -222,6 +269,9 @@ installNativeProductBridge({bindTool:bindNativeMerchantTool,getConfigDefaults:as
 }});
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
+  if(message?.type==='ATTACH_ERP_PANEL'&&trustedWorkbenchSender(chrome,sender)){
+    erpPanels.attach(sender,message).then(ok=>respond({ok}),()=>respond({ok:false}));return true;
+  }
   if(message?.type==='AFFILIATE_WORKSPACE_IDENTITY'){
     (async()=>{const bound=await bindNativePublicTool(sender,message.contextEpoch,'affiliate');await bound.assertCurrent();
       const [result]=await chrome.scripting.executeScript({target:bound.target,world:'MAIN',func:resolveAffiliateWorkspaceIdentity,args:[bound.scope.pageUrl,null,true]});
@@ -229,7 +279,10 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   }
   if(message?.type==='REQUEST_NATIVE_TOOL_PERMISSION'){
     const challenge=toolPermissionChallenges.get(message.permissionToken);
-    if(!challenge||challenge.tabId!==sender.tab?.id||challenge.documentId!==sender.documentId||sender.frameId!==0||challenge.pageUrl!==sender.tab.url||!samePageOrigin(sender.url,challenge.pageUrl)||challenge.epoch!==message.contextEpoch||(epochs.get(sender.tab.id)||0)!==challenge.epoch||Date.now()-challenge.createdAt>300000){respond({ok:false,error:'授权请求已失效，请重新执行尚未发送的操作。'});return;}
+    const owner=challenge?.panelDocumentId
+      ? sender.frameId>0&&sender.documentId===challenge.panelDocumentId&&trustedWorkbenchSender(chrome,sender)
+      : sender.frameId===0&&sender.documentId===challenge?.documentId&&samePageOrigin(sender.url,challenge?.pageUrl);
+    if(!challenge||!owner||challenge.tabId!==sender.tab?.id||challenge.pageUrl!==sender.tab.url||challenge.epoch!==message.contextEpoch||(epochs.get(sender.tab.id)||0)!==challenge.epoch||Date.now()-challenge.createdAt>300000){respond({ok:false,error:'授权请求已失效，请重新执行尚未发送的操作。'});return;}
     // This call begins directly in the fresh permission button's message event; no paid or merchant request is retried here.
     chrome.permissions.request({origins:challenge.origins}).then(granted=>{if(granted)toolPermissionChallenges.delete(message.permissionToken);respond({ok:true,data:{granted}});},error=>respond({ok:false,error:error.message}));return true;
   }
@@ -240,12 +293,12 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     epochsReady.then(()=>{const previous=epochs.get(sender.tab.id)||0;void videoToolsBridge?.cancelTab?.(sender.tab.id,previous);void creatorToolsBridge?.cancelTab?.(sender.tab.id,previous);const epoch=previous+1;epochs.set(sender.tab.id,epoch);dropMetrics(sender.tab.id);chrome.storage.session.set({pageEpochs:Object.fromEntries(epochs)});chrome.tabs.sendMessage(sender.tab.id,{type:'PAGE_CONTEXT_INVALIDATED',epoch}).catch(()=>{});respond({ok:true,epoch});});return true;
   }
   if(message?.type==='PANEL_OPEN_VIEW'&&sender.tab?.id&&sender.frameId===0&&
-    TKPagePolicy.resolve(sender.url||'').canOpenMain&&message.view==='opportunities'&&typeof message.panelId==='string'){
+    TKPagePolicy.resolve(sender.url||'').canReadProducts&&message.view==='opportunities'&&typeof message.panelId==='string'){
     chrome.runtime.sendMessage({type:'PANEL_OPEN_VIEW',panelId:message.panelId,view:message.view,highlightCollect:message.highlightCollect===true})
       .then(()=>respond({ok:true}),()=>respond({ok:false}));
     return true;
   }
-  if(message?.type==='PANEL_NATIVE_INTENT'&&sender.tab?.id&&sender.frameId===0&&TKPagePolicy.resolve(sender.url||'').canOpenMain&&typeof message.panelId==='string'&&typeof message.intentToken==='string'){
+  if(message?.type==='PANEL_NATIVE_INTENT'&&sender.tab?.id&&sender.frameId===0&&TKPagePolicy.resolve(sender.url||'').canReadProducts&&typeof message.panelId==='string'&&typeof message.intentToken==='string'){
     chrome.runtime.sendMessage({type:'PANEL_NATIVE_INTENT',panelId:message.panelId,intentToken:message.intentToken}).then(()=>respond({ok:true}),()=>respond({ok:false}));return true;
   }
   if(['FLASH_END_LIST','FLASH_END_ONE','FLASH_END_PENDING','FLASH_END_ACK','FLASH_END_SAVE_KEYWORD'].includes(message?.type)){
@@ -304,7 +357,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       }finally{activeFlashWrites.delete(key);}
     })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true,outcomeUnknown:error.outcomeUnknown===true}));return true;
   }
-  const ownPage=sender.url?.startsWith(chrome.runtime.getURL('app.html'));
+  const ownPage=trustedWorkbenchSender(chrome,sender);
   if(!ownPage)return;
   if(message?.type==='READ_VERSION_LIST'){
     readOriginalVersions().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));return true;
@@ -331,7 +384,11 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:error.scopeChanged===true,code:error.code,requestNotSent:error.requestNotSent===true}));return true;
   }
   if((message?.type==='PANEL_STATE'||message?.type==='PANEL_CLOSE')&&sender.tab?.id){
-    chrome.tabs.sendMessage(sender.tab.id,{type:message.type,panelId:message.panelId,busy:message.busy===true,sellerId:message.sellerId||'',apiOrigin:message.apiOrigin||'',region:message.region||''},{frameId:0}).then(()=>respond({ok:true}),()=>respond({ok:false}));return true;
+    (async()=>{
+      const binding=await erpPanels.check(sender);
+      if(binding&&binding.panel!==message.panelId)throw scopeError('工作台已切换。');
+      await chrome.tabs.sendMessage(sender.tab.id,{type:message.type,panelId:message.panelId,busy:message.busy===true,sellerId:message.sellerId||'',apiOrigin:message.apiOrigin||'',region:message.region||''},binding?{documentId:binding.topId}:{frameId:0});
+    })().then(()=>respond({ok:true}),()=>respond({ok:false}));return true;
   }
   if(message?.type==='CLAIM_NATIVE_WORKSPACE'){
     (async()=>{
@@ -344,7 +401,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:!!error.scopeChanged}));return true;
   }
   if(message?.type==='CONTEXT'){
-    currentScope(sender).then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));return true;
+    (async()=>{const data=await currentScope(sender);if(['duohong','miaoshou'].includes(data.platform))await erpPanels.check(sender);return data;})().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));return true;
   }
   if(message?.type==='READ_CURRENCY_REGION'){
     (async()=>{
@@ -593,7 +650,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       const before=await currentScope(sender);
       if(!before.canReadOpportunities)throw new Error('请在已登录的 TikTok Shop 商家后台打开商品机会。');
       const {contextEpoch,page,pageSize,keyword,categoryInfos,opportunityType,expectedSellerId,expectedRegion,expectedOrigin,categories,exportPage,opportunities,context}=message.options||{};
-      if(contextEpoch!==before.epoch)throw scopeError('页面或店铺已切换，请重新打开网页内的 TK极光入口。');
+      if(contextEpoch!==before.epoch)throw scopeError('页面或店铺已切换，请重新打开网页内的 星轨入口。');
       const assertCurrent=async()=>{
         const current=await currentScope(sender);
         if(current.epoch!==before.epoch||current.url!==before.url)throw scopeError('页面或店铺已切换，本次旧商机结果已丢弃。');
@@ -628,8 +685,8 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(message?.type==='READ_PRODUCTS'){
     (async()=>{
       const before=await currentScope(sender);
-      if(!before.canReadProducts)throw new Error('请在已登录的 TikTok Shop 商家后台打开 TK极光。');
-      if(message.options?.contextEpoch!==before.epoch)throw scopeError('页面或店铺已切换，请重新打开网页内的 TK极光入口。');
+      if(!before.canReadProducts)throw new Error('请在已登录的 TikTok Shop 商家后台打开 星轨。');
+      if(message.options?.contextEpoch!==before.epoch)throw scopeError('页面或店铺已切换，请重新打开网页内的 星轨入口。');
       const key=metricKey(sender);
       const {page,pageSize,dateRange,expectedSellerId,expectedRegion,expectedOrigin,includeMetrics,storeList,storeMetrics,metricsOnly,scopeOnly,countOnly,metricsPage,metricsProductIds}=message.options;
       const deferMetrics=includeMetrics!==false&&metricsOnly!==true;
@@ -660,7 +717,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
           pageContext=result?.result;
         }catch{/* Store identity can be resolved without optional page parameters. */}
         const current=await currentScope(sender);
-        if(current.epoch!==before.epoch||current.scopeKey!==before.scopeKey)throw scopeError('页面或店铺已切换，请重新打开网页内的 TK极光入口。');
+        if(current.epoch!==before.epoch||current.scopeKey!==before.scopeKey)throw scopeError('页面或店铺已切换，请重新打开网页内的 星轨入口。');
         response=await readProducts(options,before.url,pageContext);
       }
       const after=await currentScope(sender);

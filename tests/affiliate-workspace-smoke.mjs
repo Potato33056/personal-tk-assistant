@@ -17,7 +17,7 @@ try{
     if(url.origin!==origin){report.realNetworkRequests++;if(/jiguang|jufeng|affiliate-crm/.test(url.href))report.privateServerRequests++;return route.abort();}
     if(['/affiliate-workspace.js','/native-dialog-style.js'].includes(url.pathname))return route.fulfill({path:path.resolve('src',url.pathname.slice(1))});return route.fulfill({contentType:'text/html',body:fixture});});
   const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/platform/homepage');await page.waitForFunction(()=>self.ready);
-  assert.equal(await page.locator('dialog').isVisible(),false);assert.equal(await page.locator('[data-affiliate-open]').textContent(),'极TK极光 | 达人邀约');
+  assert.equal(await page.locator('dialog').isVisible(),false);assert.equal(await page.locator('[data-affiliate-open]').textContent(),'✦星轨 | 达人邀约');
   await page.locator('[data-affiliate-open]').click();await page.getByRole('heading',{name:'还没有读到当前 Affiliate 店铺信息',exact:true}).waitFor();
   assert.equal(await page.locator('dialog').evaluate(node=>Math.round(node.getBoundingClientRect().width)),1296);assert.equal(await page.locator('dialog iframe,dialog table,dialog form').count(),0);assert.match(await page.locator('[data-affiliate-dependency]').textContent(),/未加载远程达人、邀约或消息数据/);
   await page.evaluate(()=>localStorage.setItem('ecom_seller_base_account_info',JSON.stringify({value:{data:{shop:{shop_id:'9007199254740993123',region:'US'}}}})));

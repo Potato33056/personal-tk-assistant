@@ -13,11 +13,12 @@ const readLog=key=>JSON.parse(localStorage.getItem(key)||'[]');const log=(key,it
 self.fixtureAICalls=readLog('title-fixture-ai');self.fixtureWrites=readLog('title-fixture-writes');self.fixtureHolds=[];self.fixtureOfficial=0;self.fixtureNativeAcks=[];self.fixtureCacheHolds=[];
 self.fixtureAiMode=self.initialTitleAiMode||'success';self.fixtureHoldAI=false;
 export const loadSaved=async()=>({settings:{preset:'openai',type:'openai',baseUrl:'https://own-ai.example.invalid/v1',textModel:'own-text',imageModel:'own-images'},apiKey:'fixture-private-key-not-on-disk',preferences:{view:'products'}});
-export const readLocal=async keys=>{const data=values();return Object.fromEntries(keys.filter(key=>key in data).map(key=>[key,data[key]]));};
+export const readLocal=async keys=>{const data=self.fixtureReadSharedStorage?await self.fixtureReadSharedStorage():values();return Object.fromEntries(keys.filter(key=>key in data).map(key=>[key,data[key]]));};
 export const saveLocal=async data=>{const cacheWrite=Object.keys(data).some(key=>key.startsWith('jg_title_optimize_result_cache:'));
 if(self.fixtureFailCache&&cacheWrite)throw new Error('模拟标题缓存保存失败');
 if(self.fixtureHoldCache&&cacheWrite){self.fixtureCacheSaveWaiting=true;await new Promise(resolve=>self.fixtureCacheHolds.push(resolve));}
-localStorage.setItem('title-fixture-storage',JSON.stringify({...values(),...data}));};
+if(self.fixtureWriteSharedStorage)await self.fixtureWriteSharedStorage(data);
+else localStorage.setItem('title-fixture-storage',JSON.stringify({...values(),...data}));};
 export const context=async()=>({connected:true,canReadProducts:true,canReadOpportunities:true,epoch:0});
 export const readProducts=async options=>{const current=scope();if(options.scopeOnly)return {context:current};
 const titles=values()['fixture-titles:'+current.sellerId]||{};
@@ -46,8 +47,15 @@ export const download=()=>{};export const readVersionList=async()=>[];`;
 const browser=await chromium.launch({executablePath:testChromeExecutable(path.resolve('reports')),headless:true});
 const report={realNetworkRequests:0,realAI:false,realStore:false,checks:[]};
 const files=new Set(await fs.readdir('src'));
-async function environment({mode='success',failCache=false}={}){
+async function environment({mode='success',failCache=false,sharedStorage=false}={}){
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
+  if(sharedStorage){
+    // chrome.storage.local resolves after the central store has committed the change.
+    // A renderer-local localStorage snapshot may still be stale when another tab acquires the Web Lock.
+    const storage={};
+    await context.exposeBinding('fixtureReadSharedStorage',()=>structuredClone(storage));
+    await context.exposeBinding('fixtureWriteSharedStorage',(_sender,data)=>{Object.assign(storage,data);});
+  }
   await context.addInitScript(({mode,failCache})=>{
     self.initialTitleAiMode=mode;self.fixtureFailCache=failCache;self.fixtureListeners=[];self.fixturePanelStates=[];
     self.chrome={runtime:{id:'title-app-fixture',getManifest:()=>({version:'0.2.37-fixture'}),getURL:path=>'chrome-extension://title-app-fixture/'+path,
@@ -198,11 +206,11 @@ try{
   assert.equal(await completedPreview.page.locator('[data-title-action="apply"]').isEnabled(),true);
   assert.deepEqual(completedPreview.errors,[]);report.checks.push('same-scope actual completed IDB output is restored by manual review with t/zh validation, without another paid request, fabricated result or automatic merchant write');await completedPreview.context.close();
 
-  const racing=await environment({mode:'unknown'});
+  const racing=await environment({mode:'unknown',sharedStorage:true});
   await racing.page.goto(origin+'/app.html?panel=title-fixture');await racing.page.getByText('模拟原标题 1',{exact:true}).first().waitFor();
   await racing.page.locator('[data-select="'+ids[0]+'"]').check();await openOwn(racing.page);
   await racing.page.getByRole('button',{name:'已核对本人服务记录',exact:true}).waitFor();
-  const raceKey=await racing.page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('title-fixture-storage'))).find(key=>key.startsWith('jg_title_optimize_result_cache:')));
+  const raceKey=await racing.page.evaluate(async()=>Object.keys(await self.fixtureReadSharedStorage()).find(key=>key.startsWith('jg_title_optimize_result_cache:')));
   const oldClaim=await racing.page.locator('[data-title-action="ack-preview"]').getAttribute('data-request-id'),newClaim='title-preview-new-cooperative-panel-claim';
   await racing.page.evaluate(()=>self.fixtureHoldCache=true);
   await racing.page.getByRole('button',{name:'已核对本人服务记录',exact:true}).click();
@@ -227,7 +235,7 @@ try{
   await racing.page.waitForFunction(()=>!document.querySelector('[data-title-action="ack-preview"]'));
   await writer.waitForFunction(()=>self.fixtureWriterFinished);
   assert.equal(await writer.evaluate(()=>self.fixtureWriterObservedClaim),null,'the next writer must read the committed acknowledgement under the same lock');
-  const finalRaceRow=await writer.evaluate(({key,id})=>JSON.parse(localStorage.getItem('title-fixture-storage'))[key].items[id],{key:raceKey,id:ids[0]});
+  const finalRaceRow=await writer.evaluate(async({key,id})=>(await self.fixtureReadSharedStorage())[key].items[id],{key:raceKey,id:ids[0]});
   assert.equal(finalRaceRow.previewRequestId,newClaim,'the newer claim remains after the older ACK finishes');
   assert.equal(finalRaceRow.uncertainAcknowledgements.at(-1).requestId,oldClaim);assert.equal(finalRaceRow.uncertainAcknowledgements.length,1);
   assert.equal(await racing.page.evaluate(()=>self.fixtureAICalls.length),1);assert.equal(await writer.evaluate(()=>self.fixtureAICalls.length),1);

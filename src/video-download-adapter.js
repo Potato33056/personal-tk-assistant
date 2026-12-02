@@ -63,7 +63,7 @@ export function parseShoppableVideoPage(response){
   const videos=extractShoppableVideos(payload),page=payload.data?.page||payload.pagination,total=Number(page?.total??page?.total_count);
   return {payload,videos,page,total:Number.isFinite(total)?total:undefined};
 }
-export function createVideoDownloadWorker({readCapture,readPage,assertCurrent,download,cancelDownload,onProgress=()=>{},now=()=>Date.now(),brand='TK极光'}={}){
+export function createVideoDownloadWorker({readCapture,readPage,assertCurrent,download,cancelDownload,onProgress=()=>{},now=()=>Date.now(),brand='星轨'}={}){
   const progress=new Map(),runs=new Map(),cancelledBeforeStart=new Set();
   const emit=async(scope,state)=>{const key=scopeKey(scope);if(runs.has(key)&&runs.get(key).runId!==state.runId)return;progress.set(key,{...state,updatedAt:now()});await onProgress(scope,progress.get(key));};
   const capture=async scope=>{await assertCurrent(scope);const data=normalizeCapturedVideoRequest(await readCapture(scope),scope,now());await assertCurrent(scope);return data;};

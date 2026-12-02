@@ -23,6 +23,35 @@ try{
     f.mount=()=>f.ui=module.mountMiaoshouPageTools(document.querySelector('#host'),{request:f.request,isCurrent:()=>f.valid,onBusy:value=>f.busy=value,requestPermission:async token=>{f.permissionToken=token;f.permissionMode=false;return {granted:true};}});f.mount();
   },pixel);
   await page.getByText('共 3 件',{exact:true}).waitFor();assert.equal(await page.locator('[data-ms-size]').inputValue(),'100');assert.equal(await page.locator('[data-ms-groups]').count(),1);assert.equal(await page.locator('[data-ms-action=delete]').isDisabled(),true);assert.equal(await page.locator('[data-ms-action=ai-title]').isEnabled(),true);checks.push('原三个数据源/100默认/真实分组/未选本页AI与已选删除规则');
+  await page.evaluate(()=>{
+    const f=fixture;f.ui.destroy();
+    f.ui=f.module.mountMiaoshouPageTools(document.querySelector('#host'),{request:f.request,pageUrl:'https://erp.91miaoshou.com/#/tiktok/collect_box',openAi:options=>{f.singleEdit=options;}});
+  });
+  await page.locator('[data-ms-source=tiktok][aria-pressed=true]').waitFor();
+  await page.locator('[data-ms-single=detail]').nth(1).click();
+  const detail=page.locator('dialog[open] .ms-detail-values');
+  assert.equal(await detail.locator('dd').nth(1).textContent(),'2');
+  assert.equal(await page.locator('dialog[open] .ms-detail-image').getAttribute('src'),'https://images.example.test/b.png');
+  await page.locator('[data-ms-detail-edit=ai-title]').click();
+  assert.deepEqual(await page.evaluate(()=>fixture.singleEdit.items.map(row=>row.id)),['2']);
+  assert.equal(await page.evaluate(()=>fixture.singleEdit.source),'tiktok');
+  await page.evaluate(()=>{
+    const f=fixture; f.ui.destroy();
+    f.ui=f.module.mountMiaoshouPageTools(document.querySelector('#host'),{
+      request:message=>message.action==='aiPrefs'?new Promise(resolve=>{f.finishPreferences=()=>resolve({});}):f.request(message)
+    });
+  });
+  await page.locator('[data-ms-single=ai-title]').nth(1).click();
+  await page.waitForFunction(()=>typeof fixture.finishPreferences==='function');
+  await page.evaluate(async()=>{
+    fixture.ui.destroy();
+    fixture.finishPreferences();
+    await new Promise(resolve=>setTimeout(resolve,0));
+    if(document.querySelector('dialog.ms-ai-dialog'))throw new Error('stale editor opened after unmount');
+    fixture.mount();
+  });
+  await page.locator('[data-ms-source=public][aria-pressed=true]').waitFor();
+  checks.push('按来源页面 URL 定位采集箱，重名商品的详情、图片、改标题只绑定所点的第二行');
   await page.locator('[data-ms-row]').first().check();await page.locator('[data-ms-action=delete]').click();await page.locator('[data-ms-action=cancel]').click();assert.equal(await page.evaluate(()=>fixture.requests.filter(item=>item.action==='delete').length),0);await page.locator('[data-ms-action=delete]').click();await page.locator('[data-ms-action=confirm-mutation]').click();await page.waitForFunction(()=>fixture.requests.some(item=>item.action==='ack'));checks.push('原删除确认取消零写入，已知回执内部ACK后刷新');
   await page.locator('[data-ms-source=store]').click();await page.locator('[data-ms-shops]').waitFor();assert.equal(await page.locator('[data-ms-action=ai-title]').isDisabled(),true);assert.equal(await page.locator('[data-ms-action=offsale]').count(),1);assert.equal(await page.locator('[data-ms-action=delete]').count(),0);await page.locator('[data-ms-source=tiktok]').click();assert.equal(await page.locator('[data-ms-groups]').count(),0);await page.locator('[data-ms-source=public]').click();checks.push('店铺源实际店铺筛选/下架入口；不添加无客户端证据的调价/上架/直接AI编辑');
   await page.locator('[data-ms-duplicates]').check();assert.equal(await page.locator('.ms-personal-row').count(),2);await page.locator('[data-ms-action=duplicate-mutation]').click();assert.equal(await page.locator('[data-ms-strategy]').inputValue(),'keep-one-per-shop');await page.locator('[data-ms-action=cancel]').click();await page.locator('[data-ms-duplicates]').uncheck();checks.push('原trim区分大小写重复组与默认同店保留一个策略');

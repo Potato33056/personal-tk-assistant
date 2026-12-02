@@ -35,6 +35,7 @@ import {mountProductImageReplacementDialog} from './product-image-replacement.js
 import {merchantEditorPendingStorageKey} from './merchant-editor-tools.js';
 import {mountProductWorkbench} from './workbench-workspace.js';
 import {mountDuohongWorkspace} from './duohong-workspace.js';
+import {mountMiaoshouPageTools} from './miaoshou-page-tools.js';
 import {WORKBENCH_MENU,isWorkbenchView,requestWorkbench,grantWorkbenchPermissions} from './workbench-client.js';
 import {renderOpportunityActions,bindOpportunityActions,readOpportunitySubmissionState,applyOpportunitySubmissionRecords,
   runOpportunitySubmission,runOpportunityCollection,collectOpportunityProducts,OPPORTUNITY_SKIP_REPEAT_KEY} from './opportunity-actions.js';
@@ -150,16 +151,25 @@ let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed
 let workbenchController=null;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.77';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.78';
+const erpDrawers={
+  duohong:{label:'多鸿 ERP',view:'workbench-orders'},
+  miaoshou:{label:'妙手 ERP',view:'miaoshou-native'}
+};
+function currentErpDrawer(){return embeddedPanelId && Object.hasOwn(erpDrawers,ctx.platform) ? erpDrawers[ctx.platform] : null;}
+let miaoshouBusy=false;
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
-  if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
+  if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||miaoshouBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
 }
 function toast(text){const node=document.getElementById('toast');node.textContent=text;node.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.classList.remove('visible'),5000);}
 function rows(){return derivedProductRows(state.products,state.filters,state.sort);}
 function productPage(data=rows()){if(sourcePageView()){const lookup=productById();return productDataset.window(state.page,state.pageSize).items.map(product=>lookup.get(product.id)||productWithMetrics(product));}const start=(state.page-1)*state.pageSize;return data.slice(start,start+state.pageSize);}
 function preferences(){return {view:state.view,selectedMetrics:state.selectedMetrics,pageSize:state.pageSize,navCollapsed};}
-async function persistPreferences(){await platform.saveLocal({preferences:preferences()});}
+async function persistPreferences(){
+  if(currentErpDrawer())await platform.saveLocal({[ctx.platform+'NavCollapsed']:navCollapsed});
+  else await platform.saveLocal({preferences:preferences()});
+}
 async function persistTask(task){
   try{await putAiTask(task);unsavedTasks.delete(task.id);}
   catch(error){unsavedTasks.add(task.id);throw error;}
@@ -174,7 +184,7 @@ function recentProductDates(days=7){
 let dateRange=recentProductDates();
 function render(){
   closeProductFilterPopup();
-  workbenchController?.destroy();workbenchController=null;
+  workbenchController?.destroy();workbenchController=null;miaoshouBusy=false;
   const studioForm=root.querySelector('#image-form');
   if(state.view==='studio'&&lastRenderedView==='studio'&&studioForm?.dataset.studioFormMode===state.studioType)captureStudioForm(studioForm);
   const focused=document.activeElement;
@@ -187,23 +197,26 @@ function render(){
   const menuWasOpen=compactNavigation.matches&&lastRenderedView===state.view&&oldSidebar?.matches(':popover-open');
   const menuFocus=menuWasOpen&&oldSidebar.contains(focused)?focused.dataset.nav:null;
   let previous='';
-  const nav=ui.menu.map(item=>{const group=item.group===previous?'':'<div class="caption">'+esc(item.group)+'</div>';previous=item.group;return group+'<button type="button" class="nav" data-nav="'+esc(item.id)+'" '+(state.view===item.id?'aria-current="page"':'')+' title="'+esc(item.label)+'" aria-label="'+esc(item.label)+'">' +navIcon(item.id)+'<span class="nav-label">'+esc(item.label)+'</span></button>';}).join('');
+  const erpDrawer=currentErpDrawer();
+  const menu=erpDrawer?ui.menu.filter(item=>[erpDrawer.view,'workbench-tasks','settings',state.view].includes(item.id)):ui.menu;
+  const nav=menu.map(item=>{const group=item.group===previous?'':'<div class="caption">'+esc(item.group)+'</div>';previous=item.group;return group+'<button type="button" class="nav" data-nav="'+esc(item.id)+'" '+(state.view===item.id?'aria-current="page"':'')+' title="'+esc(item.label)+'" aria-label="'+esc(item.label)+'">' +navIcon(item.id)+'<span class="nav-label">'+esc(item.label)+'</span></button>';}).join('');
   const item=ui.menu.find(item=>item.id===state.view)||ui.menu[0];
   const title=state.titleProduct&&state.view==='products'?'AI 标题优化工作台':item.label;
-  const connection=state.view==='workbench-orders'?'多鸿 ERP · 自动录单与型号核对':isWorkbenchView(state.view)?(platform.isExtension?'希音墨西哥站 / 妙手 · 连接状态见下方工作台':'本地试用 · 真实任务请加载扩展'):
+  const connection=state.view==='miaoshou-native'?'妙手 ERP · 当前页面商品':state.view==='workbench-orders'?'多鸿 ERP · 自动录单与型号核对':isWorkbenchView(state.view)?(platform.isExtension?'希音墨西哥站 / 妙手 · 连接状态见下方工作台':'本地试用 · 真实任务请加载扩展'):
     ctx.connected?(state.context?'店铺 '+state.context.sellerId:'商家页面已连接'):'本地试运行 · 店铺未连接';
   const actions=state.view==='products'&&!state.titleProduct?btn('数据导出','export',state.products.length?'':'disabled'):
     state.view==='opportunities'?btn('导出商机','export-opportunities',!ctx.canReadOpportunities||opportunities.loading?'disabled':''):
     ['flashsales','discounts'].includes(state.view)?flashActionButton('查看店铺活动','open-flash-activities',`class="primary" ${ctx.canReadProducts?'':'disabled'}`):'';
   flashTableWindow=null;productTableWindow=null;
-  root.innerHTML=`<div class="shell${navCollapsed?' nav-collapsed':''}${embeddedPanelId?' embedded':''}${['flashsales','discounts'].includes(state.view)?' flash-page':''}">
+  root.innerHTML=`<div class="shell${navCollapsed?' nav-collapsed':''}${embeddedPanelId?' embedded':''}${erpDrawer?' erp-drawer':''}${['flashsales','discounts'].includes(state.view)?' flash-page':''}">
     <a class="skip-link" href="#workspace">跳到当前页面内容</a>
+    ${erpDrawer?'<header class="erp-drawer-bar"><span class="logo" aria-hidden="true">✦</span><strong>星轨</strong><span>'+esc(erpDrawer.label)+'</span></header>':''}
     <div class="layout">
       <aside class="sidebar">
         <header class="chrome">
-          <div class="brand" title="${esc(ui.brand||'TK极光')} ${esc(trialVersion)}">
-            <span class="logo" aria-hidden="true">极</span>
-            <div class="brand-copy"><strong>${esc(ui.brand||'TK极光')}</strong><span class="version">个人试用版 ${esc(trialVersion)}</span></div>
+          <div class="brand" title="星轨 ${esc(trialVersion)}">
+            <span class="logo" aria-hidden="true">✦</span>
+            <div class="brand-copy"><strong>星轨</strong><span class="version">个人试用版 ${esc(trialVersion)}</span></div>
           </div>
           <button type="button" class="nav-toggle" popovertarget="workspace-nav" aria-label="主菜单">菜单</button>
         </header>
@@ -247,7 +260,25 @@ function render(){
   }
   bindCurrentOpportunityActions();
   mountOriginalVersions(root.querySelector('[data-original-versions]'),{version:trialVersion,read:platform.readVersionList});
-  if(state.view==='workbench-orders')workbenchController=mountDuohongWorkspace(root.querySelector('[data-duohong-workbench]'),{modal,isolated:!platform.isExtension});
+  if(state.view==='miaoshou-native'&&erpDrawer&&ctx.connected){
+    const host=root.querySelector('[data-miaoshou-native]'), epoch=ctx.epoch;
+    const isCurrent=()=>host.isConnected&&scopeGeneration===generation&&ctx.epoch===epoch&&ctx.connected;
+    const send=async message=>{
+      if(!isCurrent())throw new Error('妙手页面已切换，请重新打开星轨。');
+      const result=await chrome.runtime.sendMessage({...message,contextEpoch:epoch,panelId:embeddedPanelId});
+      if(!result?.ok){
+        const {error,...details}=result||{};
+        throw Object.assign(new Error(error||'妙手请求未确认，请回到当前商品核对。'),details);
+      }
+      if(!isCurrent())throw new Error('妙手页面已切换，请重新打开星轨。');
+      return result.data;
+    };
+    workbenchController=mountMiaoshouPageTools(host,{pageUrl:ctx.url,isCurrent,
+      request:options=>send({type:'MIAOSHOU_PAGE_REQUEST',options}),
+      requestPermission:permissionToken=>send({type:'REQUEST_NATIVE_TOOL_PERMISSION',permissionToken}),
+      onBusy:value=>{if(isCurrent()){miaoshouBusy=value;notifyPanel();}}});
+  }
+  else if(state.view==='workbench-orders')workbenchController=mountDuohongWorkspace(root.querySelector('[data-duohong-workbench]'),{modal,isolated:!platform.isExtension});
   else if(isWorkbenchView(state.view))workbenchController=mountProductWorkbench(root.querySelector('[data-product-workbench]'),{
     view:state.view,modal,notify:toast,onGrantPermissions:grantWorkbenchPermissions,
     request:(action,payload)=>requestWorkbench(action,payload,state.settings),
@@ -273,6 +304,7 @@ compactNavigation.addEventListener('change',event=>{
   else menu.removeAttribute('popover');
 });
 function renderBody(){
+  if(state.view==='miaoshou-native')return ctx.connected?'<div data-miaoshou-native></div>':notice('妙手页面已切换，请从当前采集箱重新打开星轨。');
   if(state.view==='workbench-orders')return '<div data-duohong-workbench></div>';
   if(isWorkbenchView(state.view))return '<div data-product-workbench></div>';
   if(state.view==='products')return state.titleProduct?titleWorkspace():products();
@@ -729,7 +761,7 @@ function products(){
     ${state.selected.size?`${btn('批量删除','write-selected',`data-kind="delete" ${productWriteDisabled()}`)}
       ${btn('批量下架','write-selected',`data-kind="deactivate" ${productWriteDisabled()}`)}`:''}
   </div>`;
-  return (!ctx.connected?notice('本地试运行可检查界面和配置 AI。读取真实商品时，请在已登录的商家后台打开网页内的 TK极光。'):'')+
+  return (!ctx.connected?notice('本地试运行可检查界面和配置 AI。读取真实商品时，请在已登录的商家后台打开网页内的 星轨。'):'')+
     `<div data-product-pending ${nativeEditorPending?'data-pending':''}>${productPendingNotice()}</div>`+
     `<div data-product-error data-message="${esc(state.error||'')}">${productErrorNotice()}</div>`+
     '<div data-product-warnings>'+state.warnings.map(w=>notice(w)).join('')+'</div>'+
@@ -3220,6 +3252,7 @@ async function handleClick(event){
     if(flashTask?.running&&['sync-flash','retry-flash-category','reset-flash-filters','flash-list','flash-sort','flash-exclude','flash-restore','flash-restore-all','save-flash-group','flash-page','preview-flash-skus','open-flash-sku-batch'].includes(action))return;
     if(state.view==='flashsales'&&flashSale.loading&&!flashSale.categoryLoading&&['flash-list','flash-page'].includes(action))return;
     if(button.dataset.nav){
+      if(miaoshouBusy){toast('妙手正在处理当前商品，请稍候。');return;}
       if(titleWorkspaceBusy){toast(titleWorkspaceController?.state.phase==='apply'?'标题正在修改，完成后才能离开工作台':'请先停止标题预览，再离开工作台');return;}
       const popover=button.closest(':popover-open');
       if(popover)popover.hidePopover();
@@ -3775,13 +3808,15 @@ root.addEventListener('mouseout',event=>{const button=flashNumberHold?.button;if
 window.addEventListener('mouseup',stopFlashNumberHold);
 window.addEventListener('blur',stopFlashNumberHold);
 window.addEventListener('beforeunload',event=>{if(active.size||titleWorkspaceBusy){event.preventDefault();event.returnValue='';}});
-window.addEventListener('keydown',event=>{if(!event.defaultPrevented&&event.key==='Escape'&&!modal.open&&!titleWorkspaceBusy&&platform.isExtension&&embeddedPanelId){event.preventDefault();chrome.runtime.sendMessage({type:'PANEL_CLOSE',panelId:embeddedPanelId}).catch(()=>{});}});
+window.addEventListener('keydown',event=>{if(!event.defaultPrevented&&event.key==='Escape'&&!document.querySelector('dialog[open],:popover-open')&&!titleWorkspaceBusy&&platform.isExtension&&embeddedPanelId){event.preventDefault();chrome.runtime.sendMessage({type:'PANEL_CLOSE',panelId:embeddedPanelId}).catch(()=>{});}});
 
 async function boot(){
   const [schema,fields,data,context]=await Promise.all([fetch('./original-ui.json').then(r=>r.json()),fetch('./product-metrics.json').then(r=>r.json()),platform.loadSaved(),platform.context()]);
   ui=schema;metrics=fields;saved=data;ctx=context;
   const workbenchIndex=ui.menu.findIndex(item=>item.group==='店铺管理');
   ui.menu.splice(workbenchIndex<0?ui.menu.length:workbenchIndex,0,...WORKBENCH_MENU);
+  const erp=currentErpDrawer();
+  if(erp&&ctx.platform==='miaoshou')ui.menu.unshift({id:erp.view,label:'采集箱改品',group:'商品工作台'});
   const discountKey=promotionPreferenceKey('discounts');
   if(saved[discountKey]?.timeRange!==undefined){
     try{saved[discountKey]=await platform.savePromotionPreferences('discounts',saved[discountKey]);}catch{/* Old dates are never restored, even when cleanup cannot persist. */}
@@ -3796,8 +3831,9 @@ async function boot(){
   if(saved.settings){const {apiKey,key,...settings}=saved.settings;state.settings={...state.settings,...settings};}
   state.apiKey=saved.apiKey||'';
   state.pageTools=Object.fromEntries((ui.pages.settings.controls||[]).map(control=>[control.key,typeof saved.pageTools?.[control.key]==='boolean'?saved.pageTools[control.key]:control.default]));
-  navCollapsed=saved.preferences?.navCollapsed===true;
-  const requestedView=new URLSearchParams(location.search).get('view');if(ui.menu.some(item=>item.id===requestedView))state.view=requestedView;
+  navCollapsed=erp?saved[ctx.platform+'NavCollapsed']===true:saved.preferences?.navCollapsed===true;
+  if(erp)state.view=erp.view;
+  const requestedView=new URLSearchParams(location.search).get('view');if(!erp&&ui.menu.some(item=>item.id===requestedView))state.view=requestedView;
   try{await refreshAiHistory();}
   catch{
     state.tasks=(saved.tasks||[]).map(task=>task.status==='生成中'?

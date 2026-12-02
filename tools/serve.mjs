@@ -42,7 +42,7 @@ const server=http.createServer(async(req,res)=>{
   }catch{res.writeHead(404);res.end('Not found');}
 });
 server.listen(port,'127.0.0.1',()=>{
-  console.log('TK极光个人版试用：'+origin);
+  console.log('星轨个人版试用：'+origin);
   if(process.argv.includes('--open'))spawn('cmd.exe',['/c','start','',origin],{windowsHide:true,stdio:'ignore'}).unref();
 });
 server.on('error',error=>{console.error(error.code==='EADDRINUSE'?'试用端口已被使用：'+origin:error.message);process.exitCode=1;});

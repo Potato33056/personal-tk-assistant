@@ -101,7 +101,7 @@ function publicFields(fields) {
   return {model, code, factory, material, color, image, quantity, attributes};
 }
 
-export function installDuohongBridge({chromeApi = globalThis.chrome} = {}) {
+export function installDuohongBridge({chromeApi = globalThis.chrome, validatePanel} = {}) {
   const locks = new Set();
   const issued = new Map();
   const invalidated = new Set();
@@ -125,6 +125,10 @@ export function installDuohongBridge({chromeApi = globalThis.chrome} = {}) {
 
   async function orderTabFor(sender, tabId) {
     const windowId = sender.tab?.windowId;
+    if (sender.pinnedOrderTab !== undefined) {
+      if (Number.isInteger(tabId) && tabId !== sender.pinnedOrderTab) return null;
+      tabId = sender.pinnedOrderTab;
+    }
     if (Number.isInteger(tabId)) {
       const tab = await chromeApi.tabs.get(tabId).catch(() => null);
       return isOrderTab(tab) && (!Number.isInteger(windowId) || windowId === tab.windowId) ? tab : null;
@@ -266,6 +270,10 @@ export function installDuohongBridge({chromeApi = globalThis.chrome} = {}) {
   }
 
   async function handle(message, sender) {
+    try {
+      const binding=await validatePanel?.(sender,'duohong');
+      if(binding)sender={...sender,pinnedOrderTab:binding.tabId};
+    } catch { return failure('DUOHONG_SCOPE'); }
     const action = message.action;
     const payload = message.payload ?? {};
     if (typeof payload !== 'object' || Array.isArray(payload)) return failure('DUOHONG_SCOPE');
@@ -279,16 +287,8 @@ export function installDuohongBridge({chromeApi = globalThis.chrome} = {}) {
     if (action === 'page' && (!connection?.page || !['next', 'previous'].includes(direction))) return failure('DUOHONG_SCOPE');
     if (!await chromeApi.permissions.contains(permission)) return failure('DUOHONG_PERMISSION');
 
-    const windowId = sender.tab?.windowId;
-    let tab;
-    if (connection) {
-      tab = await chromeApi.tabs.get(connection.tabId).catch(() => null);
-      if (!isOrderTab(tab) || (Number.isInteger(windowId) && windowId !== tab.windowId)) return failure('DUOHONG_SCOPE');
-    } else {
-      const matches = (await chromeApi.tabs.query({url: orderUrl, ...(Number.isInteger(windowId) ? {windowId} : {})})).filter(isOrderTab);
-      if (matches.length !== 1) return failure('DUOHONG_TAB');
-      [tab] = matches;
-    }
+    const tab = await orderTabFor(sender, connection?.tabId);
+    if (!tab) return failure(connection?'DUOHONG_SCOPE':'DUOHONG_TAB');
     if (locks.has(tab.id)) return failure('DUOHONG_BUSY');
     locks.add(tab.id);
     // Consume the current page capability before clicking. A retry must first read the visible page.

@@ -7,7 +7,7 @@ import {extractTikTokVideoDownloadInfo,isDirectTikTokVideoDownloadUrl,buildFastM
   createFastMossVideoWorker,fetchFastMossVideoListInPage} from '../src/fastmoss-video-download.js';
 const plain=value=>JSON.parse(JSON.stringify(value));
 function original(file){const exports={},factory=vm.runInNewContext(readSourceReference(file),{_0x61643e(){},_0x18aadf(){},a0_0x59b2(){},a3_0x147ff1(){},a3_0x10f8(){},URL},{timeout:1000});
-  factory(name=>name.includes('esmodule-helpers')?{defineInteropFlag(){},export(target,key,getter){Object.defineProperty(target,key,{get:getter});}}:{BRAND:{name:'TK极光'}},{},exports);return exports;}
+  factory(name=>name.includes('esmodule-helpers')?{defineInteropFlag(){},export(target,key,getter){Object.defineProperty(target,key,{get:getter});}}:{BRAND:{name:'星轨'}},{},exports);return exports;}
 const html=(id='123')=>`<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">${JSON.stringify({scope:{item:{id,video:{cover:'cover',downloadAddr:'https://cdn.example.invalid/'+id+'.mp4?signature=keep',playAddr:'https://www.tiktok.com/aweme/v1/play?item_id='+id}}}})}</script>`;
 const mp4=Uint8Array.from([0,0,0,32,...Buffer.from('ftypisom'),0,0,0,0]);
 const probeResponse=(url,status=206,total=200000)=>({url,status,headers:new Headers({'content-range':`bytes 0-15/${total}`}),body:new ReadableStream({start(controller){controller.enqueue(mp4);controller.close();}})});
@@ -67,7 +67,7 @@ test('FastMoss worker reads captured current filter then resolves HTML, probes c
   assert.equal((await worker.handle({action:'fetchCurrent'},scope)).video.videoId,'123');
   const result=await worker.handle({action:'downloadBatch',runId:'fast',limit:30},scope);
   assert.equal(reads.length,2);assert.equal(result.downloadedCount,2);assert.equal(result.failedCount,1);assert.deepEqual(waited,[1,2]);assert.equal(progress.at(-1).completed,3);assert.equal(progress.at(-1).phase,'done');
-  assert.equal(queued[0].url,'https://www.tiktok.com/aweme/v1/play?item_id=123');assert.equal(queued[0].filename,'TK极光视频_fastmoss/name_123.mp4');
+  assert.equal(queued[0].url,'https://www.tiktok.com/aweme/v1/play?item_id=123');assert.equal(queued[0].filename,'星轨视频_fastmoss/name_123.mp4');
   assert.ok(fetched.every(({options})=>!('fm-sign' in options.headers)));assert.ok(fetched.filter(({url})=>url.includes('/aweme/')).every(({options})=>options.credentials==='omit'));
   assert.ok(queued.every(request=>request.saveAs===false&&request.conflictAction==='uniquify'));
 });

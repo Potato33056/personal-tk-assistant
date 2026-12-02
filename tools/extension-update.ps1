@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $releaseName = 'TK-assistant-latest.zip'
-$extensionName = 'TK极光 · 个人试用版'
+$extensionNames = @('星轨 · 个人试用版', 'TK极光 · 个人试用版')
 $requiredFiles = @('manifest.json', 'app.html', 'app.js', 'app.css', 'background.js', 'original-ui.json', 'product-metrics.json')
 
 function Test-ExtensionFile([string]$Name) {
@@ -33,9 +33,9 @@ function Resolve-Folder([string]$Path, [string]$Label) {
 
 function Read-ExtensionManifest([string]$Folder, [switch]$IdentityOnly) {
     $info = Get-Content -LiteralPath (Join-Path $Folder 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($info.name -cne $extensionName -or $info.manifest_version -ne 3 -or
+    if ($info.name -cnotin $extensionNames -or $info.manifest_version -ne 3 -or
         $info.background.service_worker -cne 'background.js' -or $info.version -notmatch '^\d+\.\d+\.\d+(?:\.\d+)?$') {
-        throw '所选目录或更新包不是 TK 极光个人版。'
+        throw '请选择星轨或旧版 TK 极光个人版的安装目录与更新包。'
     }
     if ($IdentityOnly) { return $info }
     $references = $requiredFiles + @($info.background.service_worker)

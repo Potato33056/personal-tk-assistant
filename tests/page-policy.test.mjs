@@ -35,3 +35,24 @@ test('上下文指纹包含店铺和原页面路由，不保留无关凭据参�
   assert.equal(first.contextKey.includes('private'),false);
   assert.notEqual(first.contextKey,resolve(seller+'product/opportunity?oec_seller_id=1').contextKey);
 });
+
+test('平台入口只在多鸿 V6 和妙手采集箱开放，不授予 TK 卖家数据权限',()=>{
+  const duohong='https://fx.obrase.com/hpiApp/web-shell/home2.html';
+  for(const [url,platform,view] of [
+    [duohong+'#/orderV6?from=menu','duohong','workbench-orders'],
+    ['https://erp.91miaoshou.com/tiktok/collect_box/items','miaoshou','miaoshou-native'],
+    ['https://erp.91miaoshou.com/#/tiktok/collect_box','miaoshou','miaoshou-native'],
+    ['https://erp.91miaoshou.com/#/common_collect_box/items','miaoshou','miaoshou-native']
+  ]){
+    const route=resolve(url);
+    assert.equal(route.platform,platform);
+    assert.equal(route.mainEntry,true);assert.equal(route.canOpenMain,true);
+    assert.equal(route.canReadProducts,false);assert.equal(route.canReadOpportunities,false);
+    assert.equal(route.defaultView,view);
+  }
+  for(const url of [duohong+'#/orderV6other',duohong.replace('fx.obrase.com','fx.obrase.com.invalid')+'#/orderV6',
+    'https://erp.91miaoshou.com/tiktok/item/item','https://erp.91miaoshou.com/tiktok/collect_box/items/other'])
+    assert.equal(resolve(url).canOpenMain,false,url);
+  const hidden=resolve('https://erp.91miaoshou.com/tiktok/collect_box/items',{showMiaoshouDrawerBtn:false});
+  assert.equal(hidden.mainEntry,false);assert.equal(hidden.canOpenMain,true);
+});

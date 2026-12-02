@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
+import {duohongOrders as orders,makeDuohongOrderPage} from './fixtures/duohong-orders-page.mjs';
 
 const origin='https://fx.obrase.com';
 const url=origin+'/hpiApp/web-shell/home2.html#/orderV6';
@@ -17,74 +18,7 @@ manifest.host_permissions.push(origin+'/*');
 await fs.cp('dist',extension,{recursive:true});
 await fs.writeFile(path.join(extension,'manifest.json'),JSON.stringify(manifest));
 
-const orders=[
-  ['987654321098765431','TikTok_TEST-1_墨西哥',[
-    ['Funda simulada A','17380111585089275504','[A, iPhone 15 Pro Max','520005-二合一光面菲林壳-苹果15PROMAX-透明[0]-DEMO',1],
-    ['Funda simulada B','17380111585089275505','Blanco con puntos negros, Galaxia S23FE','520005----无图',2]
-  ]],
-  ['987654321098765432','TikTok_TEST-2_墨西哥',[
-    ['Funda simulada C','17380111585089275506','Rosa, iPhone 16','520005----6',3]
-  ]]
-];
-function script(orders){
-  window.fixtureWrites=0;
-  window.fixturePages=0;
-  const paginators=Array.from(document.querySelectorAll('#orderV2 .el-pagination'));
-  for(const button of document.querySelectorAll('.write'))button.onclick=()=>window.fixtureWrites++;
-  const updatePaginator=(paginator,page)=>{
-    for(const number of paginator.querySelectorAll('.el-pager li')){
-      number.classList.toggle('active',Number(number.textContent)===page);
-    }
-    paginator.querySelector('.btn-prev').disabled=page===1;
-    paginator.querySelector('.btn-next').disabled=page===2;
-  };
-  const draw=(page,delayLines=false)=>{
-    const [id,shop,products]=orders[page-1];
-    const rows=products.map(([title,sku,attributes,code,quantity],index)=>{
-      const productImage = index === 0 ? '<img alt="款式图" width="48" height="48" src="/fixture-artwork-0.jpeg">' : '';
-      const rowImage = index === 1 ? '<span data-fixture-thumbnail style="display:block;width:48px;height:48px;background-image:url(/fixture-artwork-1.jpeg?variant=1)"></span>' : '';
-      return '<tr class="dropDiv"><td>'+rowImage+'</td><td>'+productImage+'<div class="product"><a title="'+title+'">'+title+'</a><input type="text" value="'+code+'"> <span>'+attributes+'</span> '+
-      '<span title="'+sku+'">SKUID:'+sku+'</span><span title="17380115589408818800">商品ID:17380115589408818800</span>'+
-      '<img alt="复制商品ID" title="复制商品ID"></div></td><td><div title="数量"><input type="number" min="1" value="'+quantity+'"></div></td>'+
-      '<td><img alt="修改子订单New" title="修改子订单New"><button class="write">修改并推送</button></td><td>已付款</td></tr>';
-    }).join('');
-    const tbody=document.querySelector('#fixture-order');
-    const oldLines=tbody.querySelector('.box-body > table > tbody')?.innerHTML;
-    tbody.innerHTML='<tr><td colspan="2"><input type="checkbox"><a>'+shop+'</a> '+id+
-      '<img title="复制订单号" alt="复制订单号"></td><td>合计：3</td><td><button>已付款</button></td>'+
-      '<td>PRIVATE-FIXTURE-RECIPIENT</td></tr><tr><td colspan="99"><div class="box-body no-padding"><table><tbody>'+
-      (delayLines?oldLines:rows)+'</tbody></table></div></td></tr>';
-    const attachWriteChecks=()=>document.querySelectorAll('.dropDiv .write').forEach(button=>button.onclick=()=>window.fixtureWrites++);
-    attachWriteChecks();
-    if(delayLines)setTimeout(()=>{
-      tbody.querySelector('.box-body > table > tbody').innerHTML=rows;
-      attachWriteChecks();
-    },260);
-    updatePaginator(paginators[0],page);
-    if(delayLines)setTimeout(()=>updatePaginator(paginators[1],page),120);
-    else updatePaginator(paginators[1],page);
-  };
-  for(const paginator of paginators){
-    paginator.querySelector('.btn-next').onclick=()=>{window.fixturePages++;setTimeout(()=>draw(2,true),180);};
-    paginator.querySelector('.btn-prev').onclick=()=>{window.fixturePages++;setTimeout(()=>draw(1),180);};
-  }
-  draw(1);
-}
-const paginator='<div class="pull-right el-pagination is-background">'+
-  '<button type="button" class="btn-prev"><i class="el-icon el-icon-arrow-left"></i></button>'+
-  '<ul class="el-pager"><li class="number active">1</li><li class="number">2</li></ul>'+
-  '<button type="button" class="btn-next"><i class="el-icon el-icon-arrow-right"></i></button></div>';
-const fixture='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>我的订单(新版本V6)</title></head><body>'+
-  '<header><span>欢迎您,</span><span>TEST_ACCOUNT</span><span id="company">公司id:654321</span></header>'+
-  '<div id="orderV2"><div class="btn-group statusTab status-wp">'+
-  ['全部','待审核','待推送','待推送云仓','推送中','推送失败','已推工厂'].map(label=>
-    '<label class="btn btn-default buttons_bgc'+(label==='待审核'?' active':'')+'"><span>'+label+
-    (label==='待审核'?' <i title="待审核订单">&#xf059;</i> <span class="badge">16</span>':'')+'</span></label>').join('')+'</div>'+
-  '<label>筛选店铺<select id="shop-filter"><option>全部店铺</option><option>模拟店铺</option></select></label>'+
-  '<div>全部 总共 2 页, 16 条记录, 已选：0 条记录，每页 <select aria-label="每页"><option selected>15</option></select> 条记录</div>'+paginator+
-  '<table class="table table-condensed table-responsive"><thead><tr><th></th><th>商品信息</th><th>数量</th><th>订单状态</th><th>买家信息</th></tr></thead><tbody id="fixture-order" class="no-translate"></tbody></table>'+
-  paginator+'<button class="write">订单推送</button><button class="write">保存</button></div>'+
-  '<script>('+script.toString()+')('+JSON.stringify(orders)+')</script></body></html>';
+const fixture=makeDuohongOrderPage();
 
 const report={simulated:true,checks:[],errors:[]};
 let context;
@@ -285,6 +219,22 @@ try{
   const read=app.locator('[data-duohong-action="read"]');
   await read.click();
   await app.getByText(orders[0][0],{exact:true}).waitFor();
+  const secondChild = app.locator('[data-duohong-action="preview"][data-child="1"]');
+  await secondChild.click();
+  const selectedPreview = app.locator('dialog[open]:has([data-duohong-panel])');
+  await selectedPreview.getByText(/子单 2 · Funda simulada B/).waitFor();
+  assert.equal(await selectedPreview.locator('.dh-match-line').count(),1);
+  await selectedPreview.getByRole('button',{name:'预览子单 2 原图'}).click();
+  const childImage = app.locator('dialog[open] [data-duohong-photo-view] img');
+  assert.match(await childImage.getAttribute('src'),/fixture-artwork-1\.jpeg/);
+  await app.locator('[data-photo-close]').first().click();
+  await selectedPreview.getByRole('button',{name:'自动录单',exact:true}).click();
+  assert.equal(await selectedPreview.locator('.dh-entry-line').count(),1);
+  await selectedPreview.getByRole('article',{name:'子单 2',exact:true}).waitFor();
+  assert.equal(await selectedPreview.locator('[data-entry-field="quantity"]').inputValue(),'2');
+  await selectedPreview.getByRole('button',{name:'关闭',exact:true}).last().click();
+  await app.waitForFunction(()=>document.activeElement?.matches('[data-duohong-action="preview"][data-child="1"]'));
+  report.checks.push('second child preview, its original photo, child-only entry, quantities and focus restoration');
   await native.evaluate(()=>{document.querySelector('[data-fixture-thumbnail]').style.visibility='hidden';});
   await app.locator('[data-duohong-action="preview"]').first().click();
   const dialog=app.locator('dialog[open]:has([data-duohong-panel])');
@@ -495,6 +445,18 @@ try{
   await dialog.getByRole('button',{name:'同步图库',exact:true}).click();
   await dialog.getByText('已同步 5 张图片。',{exact:true}).waitFor();
   assert.equal(await app.evaluate(()=>window.fixtureDesignDecodes),1,'only a newly added design is decoded');
+  await dialog.locator('[data-library-drop]').evaluate((node,bytes)=>{
+    const data=Uint8Array.from(atob(bytes),c=>c.charCodeAt(0));
+    const child={isFile:true,name:'print.jpg',fullPath:'/临时设计稿/子目录/print.jpg',file:resolve=>resolve(new File([data],'print.jpg',{type:'image/jpeg'}))};
+    const folder=(name,items)=>({isDirectory:true,name,createReader(){const entries=[...items];return {readEntries(resolve){resolve(entries.splice(0,1));}};}});
+    const root=folder('临时设计稿',[folder('子目录',[child])]);
+    const event=new Event('drop',{bubbles:true,cancelable:true});
+    Object.defineProperty(event,'dataTransfer',{value:{items:[{webkitGetAsEntry:()=>root}]}});
+    node.dispatchEvent(event);
+  },designImages[1]);
+  await dialog.getByText(/临时目录 临时设计稿 · 1 张图片/).waitFor();
+  await dialog.getByRole('button',{name:'同步图库',exact:true}).click();
+  await dialog.getByText('已同步 6 张图片。',{exact:true}).waitFor();
   report.checks.push('read-only directory picker, recursive toggle, cancel keeps scope, restart restores scope, incremental local index');
   await app.keyboard.press('Escape');
   await app.locator('[data-duohong-action="next"]').click();

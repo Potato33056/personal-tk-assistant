@@ -57,18 +57,117 @@ export async function ensureNativeProductRowsRendered(shouldStop,{document:doc=g
 export async function waitNativeProductPageReady(shouldStop,{document:doc=globalThis.document,now=Date.now,wait=nativeWait}={}){const deadline=now()+30000,check=()=>{if(now()>=deadline)throw new Error('等待商品页面加载超时，请等待页面加载完成后重新开始优化');};for(;;){if(await shouldStop())return false;check();const before=nativeProductPageSnapshot(doc);if((before.hasProducts||before.pendingRows)&&!nativePageLoading(before.main)){if(!await ensureNativeProductRowsRendered(async()=>{const stop=await shouldStop();if(!stop)check();return stop;},{document:doc,now,wait})||await shouldStop())return false;check();const after=nativeProductPageSnapshot(doc);if(after.hasProducts&&!after.pendingRows&&after.page===before.page&&!nativePageLoading(after.main))return true;}await wait(100);}}
 export async function advanceNativeProductPage(shouldStop,{document:doc=globalThis.document,now=Date.now,wait=nativeWait}={}){if(!await waitNativeProductPageReady(shouldStop,{document:doc,now,wait})||await shouldStop())return 'stopped';const before=nativeProductPageSnapshot(doc),next=before.main?.querySelector(paginationPrefixes.map(prefix=>'.'+prefix+'-pagination-item.'+prefix+'-pagination-item-next').join(','));if(!next)throw new Error('未找到商品列表的下一页按钮，请等待页面加载完成后重试');if(paginationPrefixes.some(prefix=>next.classList.contains(prefix+'-pagination-item-disabled'))||next.hasAttribute('disabled')||next.getAttribute('aria-disabled')==='true')return 'end';if(!before.page||!before.hasProducts)throw new Error('无法识别当前商品页码，请等待页面加载完成后重试');next.click();const deadline=now()+30000,changed=snapshot=>[...snapshot.ids].some(id=>!before.ids.has(id)),check=()=>{if(now()>=deadline)throw new Error('等待商品页面加载超时，请等待页面加载完成后重新开始优化');};for(;;){if(await shouldStop())return 'stopped';check();const current=nativeProductPageSnapshot(doc);if(current.page&&current.page!==before.page&&(changed(current)||current.pendingRows)&&!nativePageLoading(current.main)){if(!await ensureNativeProductRowsRendered(async()=>{const stop=await shouldStop();if(!stop)check();return stop;},{document:doc,now,wait})||await shouldStop())return 'stopped';check();const after=nativeProductPageSnapshot(doc);if(after.page===current.page&&!after.pendingRows&&changed(after)&&!nativePageLoading(after.main))return 'advanced';}await wait(100);}}
 
-export function mountNativeProductTools(host,{bridge,isCurrent=()=>host.isConnected,onBusy=()=>{}}={}){
+const productToolbarStyle = `
+  .tool[data-page-tool="products"] {
+    width:min(476px,calc(100vw - 48px)); max-width:100%; padding:0;
+    border:1px solid #526c83; border-radius:12px; color:#eaf5fe;
+    background:radial-gradient(ellipse at 100% 0,#2c3356,transparent 48%),linear-gradient(112deg,#152b3a,#172539 65%);
+    box-shadow:0 7px 22px #10243d37,inset 0 1px #a5d9e74a;
+  }
+  .tool[data-page-tool="products"] .tool-head { justify-content:start; gap:9px; padding:7px 11px; }
+  .tool[data-page-tool="products"] .tool-head h3 { display:flex; align-items:center; gap:8px; font-size:13px; color:#e5faff; }
+  .tool[data-page-tool="products"] .tool-head h3::before {
+    content:""; display:block; width:16px; height:16px; flex:none;
+    background:linear-gradient(135deg,#b6fff1,#82cfff 65%,#cbbaff);
+    clip-path:polygon(50% 0,62% 36%,100% 50%,62% 63%,50% 100%,38% 63%,0 50%,38% 37%);
+  }
+  .tool[data-page-tool="products"] .tk-native-selection { display:inline; min-width:0; color:#c3d4e0; font-size:12px; }
+  .tool[data-page-tool="products"] .close-tool {
+    flex:none; margin-left:auto; min-height:28px; padding:3px 7px;
+    border:1px solid transparent; color:#b1e5f4; background:transparent; font-size:12px;
+  }
+  .tool[data-page-tool="products"] .close-tool:hover { color:#effbff; border-color:#627a92; background:#283e52; }
+  .tool[data-page-tool="products"] .tool-controls { margin:0; border-top:1px solid #3e5164; padding:7px 11px 10px; }
+  .tk-native-controls { width:100%; min-width:0; }
+  .tk-native-controls .tk-native-toolbar { display:flex; flex-wrap:wrap; gap:6px 9px; align-items:center; }
+  .tk-native-controls label { display:inline-flex; align-items:center; gap:6px; }
+  .tk-native-controls .tk-native-options { gap:8px 16px; margin-bottom:8px; }
+  .tk-native-options label { font-size:12px; cursor:pointer; }
+  .tk-native-options [role="switch"] {
+    appearance:none; box-sizing:border-box; display:inline-grid; align-items:center; flex:none;
+    width:28px; height:17px; margin:0; padding:2px; border:1px solid #73879c; border-radius:10px; background:#526579; cursor:pointer;
+  }
+  .tk-native-options [role="switch"]::before { content:""; display:block; width:11px; height:11px; border-radius:50%; background:#f8fcff; }
+  .tk-native-options [role="switch"]:checked { justify-content:end; background:#8ce0e7; border-color:#b5f4fc; }
+  .tk-native-options [role="switch"]:checked::before { background:#173543; }
+  .tk-native-controls .tk-native-actions { display:flex; flex-wrap:wrap; gap:6px; }
+  .tk-native-controls .tk-native-actions button {
+    display:inline-flex; flex:1 1 auto; align-items:center; justify-content:center; gap:5px;
+    min-height:30px; padding:4px 8px; border:1px solid #53657c; border-radius:7px; background:#29394d; color:#eff6fc;
+    font:inherit; font-size:12px; line-height:1.4; white-space:nowrap;
+  }
+  .tk-native-controls .tk-native-actions button[data-native-action="download"] {
+    border-color:#bdeef0; background:linear-gradient(110deg,#99f2ec,#9cd9ff); color:#132d40; font-weight:650;
+  }
+  .tk-native-controls .tk-native-actions svg { width:14px; height:14px; flex:none; }
+  .tk-native-controls .tk-native-actions button:enabled:hover { filter:brightness(1.13); }
+  .tk-native-controls .tk-native-actions button:disabled { opacity:.66; cursor:default; }
+  .tk-native-controls .tk-native-ai-settings { margin-top:10px; padding-top:9px; border-top:1px solid #506075; }
+  .tk-native-controls .tk-native-ai-settings h3 { margin:0 0 6px; font-size:13px; }
+  .tk-native-controls .tk-native-ai-settings .tk-native-toolbar + .tk-native-toolbar { margin-top:8px; }
+  .tool[data-page-tool="products"] .tk-native-controls :is(select, input:not([type="checkbox"]), .tk-native-ai-settings button, [data-native-action="ack"]) {
+    color-scheme:dark; color:#eff6fc; background:#25374b; border:1px solid #596d81; border-radius:6px; font:inherit; font-size:12px; padding:4px 7px; max-width:100%;
+  }
+  .tool[data-page-tool="products"] .tk-native-controls label { max-width:100%; }
+  .tool[data-page-tool="products"] .tk-native-controls [data-native-region] { width:86px; min-width:0; }
+  .tool[data-page-tool="products"] .tk-native-controls p { margin:8px 0 0; font-size:12px; overflow-wrap:anywhere; }
+  .tool[data-page-tool="products"] :is(button,input,select):focus-visible { outline:2px solid #9fe6ff; outline-offset:2px; }
+  @media(max-width:540px) { .tool[data-page-tool="products"] { width:min(476px,calc(100vw - 24px)); } }
+  @media(forced-colors:active) { .tk-native-options [role="switch"] { appearance:auto; } .tk-native-options [role="switch"]::before { display:none; } }
+`;
+
+const productActionIcons = {
+  download: '<path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.3"/><path d="m4 17 5-5 3 3 3-4 5 6"/>',
+  video: '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M3 7V5l17-3 1 4-18 3m5-5 3 3m3-4 3 3"/>',
+  cleanup: '<path d="M3 6h18M6 12h12m-8 6h4"/>',
+};
+function productActionIcon(action) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${productActionIcons[action]}</svg>`;
+}
+
+export function mountNativeProductTools(host,{bridge,isCurrent=()=>host.isConnected,onBusy=()=>{},selectionStatus}={}){
   const doc=host.ownerDocument,win=doc.defaultView,controller=new AbortController(),signal=controller.signal,toolbar=doc.createElement('section'),dialog=doc.createElement('dialog'),style=doc.createElement('style'),pageStyle=doc.createElement('style');let state={},snapshot={status:'loading',products:[],selectedProductIds:[]},showExposure=false,showAi=false,showDay=30,filter={isShowDetailConfigs:false,impression_cnt_range_min:0,impression_cnt_range_max:0},config=cleanNativeProductConfig(),titleRegion='',busy=false,titleRunning=false,stopRequested=false,disposed=false,message='',revision=0,refreshing=false,refreshAgain=false,timer,dialogKind='',promptDraft='',pending=null,pointerGesture=null,paintQueued=false,settingsRefreshQueued=false;
   style.textContent='.tk-native-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.tk-native-toolbar label{display:flex;gap:6px;align-items:center}.tk-native-cleanup{box-sizing:border-box;width:min(650px,calc(100vw - 32px));max-height:85vh;overflow:auto;padding:22px;border:1px solid var(--line,#dce3ed);border-radius:12px;background:var(--surface,#fff);color:var(--ink,#142236);font:inherit}.tk-native-ranges{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.tk-native-ranges label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.tk-native-ranges input{width:70px}.tk-native-cleanup footer{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}.tk-native-cleanup button{white-space:nowrap}';
   style.textContent+=nativeDialogCSS+'dialog.tk-native-cleanup{--native-dialog-width:680px}.tk-native-dialog .tk-native-ranges{display:grid;grid-template-columns:1fr;gap:14px}.tk-native-dialog .tk-native-ranges fieldset{min-width:0;margin:0;padding:0;border:0}.tk-native-dialog .tk-native-ranges legend{font-size:13px;color:#365276}.tk-native-dialog .tk-native-ranges label{margin:6px 0 0}.tk-native-dialog .tk-native-ranges input{width:100%}.tk-native-dialog [data-native-prompt]{min-height:180px}';
+  style.textContent+=productToolbarStyle;
+  const selectionLabel=selectionStatus||doc.createElement('small');
+  selectionLabel.classList.add('tk-native-selection');
+  selectionLabel.setAttribute('aria-live','polite');
+  toolbar.className='tk-native-controls';
+  if(!selectionStatus)host.append(selectionLabel);
   pageStyle.textContent='.tk-native-exposure{padding:12px;background:#f5f8ff;color:#142236;font:12px system-ui}.tk-native-exposure>div{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:8px}.tk-native-exposure span{white-space:nowrap}';host.append(style,toolbar,dialog);doc.head.append(pageStyle);
   const active=()=>!disposed&&isCurrent(),sameContext=value=>!state.context||value&&['sellerId','region','origin'].every(key=>value[key]===state.context[key]);
-  function paint(){if(!active())return;if(pointerGesture){paintQueued=true;return;}const ready=snapshot.status==='ready',selection=ready?snapshot.selectedProductIds.length?'勾选'+snapshot.selectedProductIds.length+'个商品':'可勾选页面商品':snapshot.status==='loading'?'正在读取商品…':'商品列表未就绪';
-    toolbar.innerHTML=`<div class="tk-native-toolbar">${showExposure?`<label>天数<select data-native-day ${busy?'disabled':''}>${NATIVE_PRODUCT_DAYS.map(([label,value])=>`<option value="${value}" ${showDay===value?'selected':''}>${label}</option>`).join('')}</select></label>`:''}<label><input type="checkbox" data-native-exposure ${showExposure?'checked':''} ${busy?'disabled':''}>显示曝光</label><label><input type="checkbox" data-native-ai ${showAi?'checked':''}>显示AI优化</label><button type="button" data-native-action="download" ${busy||!ready?'disabled':''}>下载商品原图</button><button type="button" data-native-action="cleanup" ${busy?'disabled':''}>清理无流量</button>${state.materialImportEnabled===true?'<button type="button" data-native-action="material" disabled title="原作者素材库服务待接入">存入素材库</button>':''}<button type="button" data-native-action="video" disabled title="原AI视频服务待接入">生成AI带货视频</button><button type="button" data-native-action="image" ${busy||!ready?'disabled':''}>AI图片优化</button><span aria-live="polite">${selection}</span></div>
+  let previousMarkup='';
+  function paint(){if(!active())return;if(pointerGesture){paintQueued=true;return;}const ready=snapshot.status==='ready';
+    const selection=ready?`已选 ${snapshot.selectedProductIds.length} 件`:snapshot.status==='loading'?'正在读取商品…':'商品列表未就绪';
+    if(selectionLabel.textContent!==selection)selectionLabel.textContent=selection;
+    const markup=`<div class="tk-native-toolbar tk-native-options">
+        <label><input type="checkbox" role="switch" data-native-exposure ${showExposure?'checked':''} ${busy?'disabled':''}>显示曝光</label>
+        <label><input type="checkbox" role="switch" data-native-ai ${showAi?'checked':''}>显示AI优化</label>
+        ${showExposure?`<label>天数<select data-native-day ${busy?'disabled':''}>${NATIVE_PRODUCT_DAYS.map(([label,value])=>`<option value="${value}" ${showDay===value?'selected':''}>${label}</option>`).join('')}</select></label>`:''}
+      </div>
+      <div class="tk-native-actions">
+        <button type="button" data-native-action="download" ${busy||!ready?'disabled':''}>${productActionIcon('download')}下载商品原图</button>
+        <button type="button" data-native-action="image" ${busy||!ready?'disabled':''}>${productActionIcon('image')}AI图片优化</button>
+        <button type="button" data-native-action="video" disabled title="原AI视频服务待接入">${productActionIcon('video')}生成AI带货视频</button>
+        <button type="button" data-native-action="cleanup" ${busy?'disabled':''}>${productActionIcon('cleanup')}清理无流量</button>
+        ${state.materialImportEnabled===true?'<button type="button" data-native-action="material" disabled title="原作者素材库服务待接入">存入素材库</button>':''}
+      </div>
       ${showAi?`<section class="tk-native-ai-settings" aria-label="AI商品优化"><h3>AI商品优化</h3><div class="tk-native-toolbar">${NATIVE_PRODUCT_TOGGLES.map(([key,label])=>`<label><input type="checkbox" data-native-config="${key}" ${config[key]?'checked':''}>${label}</label>`).join('')}<label>当前地区<input data-native-region list="tk-native-regions" value="${esc(titleRegion)}" placeholder="选择搜索"></label><datalist id="tk-native-regions">${Object.entries(NATIVE_PRODUCT_REGIONS).map(([value,label])=>`<option value="${value}" label="${label}"></option>`).join('')}</datalist></div>
       ${config.isAiTitle?`<div class="tk-native-toolbar"><label><input type="checkbox" data-native-config="enableCustomPrompt" ${config.enableCustomPrompt?'checked':''}>自定义AI指令</label>${config.enableCustomPrompt?'<button type="button" data-native-action="prompt">配置</button>':''}</div>`:''}
       <div class="tk-native-toolbar">${titleRunning?`<button type="button" data-native-action="stop" ${state.canStop===false||!bridge.stop?'disabled':''}>结束优化</button>`:`<button type="button" data-native-action="start" ${busy||!ready||pending?'disabled':''}>开始优化页面商品</button>`}<button type="button" disabled title="原作者优化记录接口待接入">清除缓存</button><button type="button" disabled title="原版提示功能开发中，暂未开放">数据导出</button><button type="button" data-native-action="settings" aria-label="AI商品优化设置">设置</button></div></section>`:''}
       ${pending?`<p role="alert">商品 ${esc(pending.productId)} 更新结果待核对。</p><button type="button" data-native-action="ack" ${busy?'disabled':''}>我已核对商品更新</button>`:''}${message?`<p role="status">${esc(message)}</p>`:''}`;
+    if(markup!==previousMarkup){
+      const focused=toolbar.getRootNode().activeElement;
+      const focusKey=toolbar.contains(focused)&&focused.getAttributeNames().find(key=>key.startsWith('data-native-'));
+      toolbar.innerHTML=markup;
+      previousMarkup=markup;
+      if(focusKey){
+        const selector='['+focusKey+'="'+CSS.escape(focused.getAttribute(focusKey))+'"]';
+        toolbar.querySelector(selector)?.focus({preventScroll:true});
+      }
+    }
   }
   function applyState(value){if(value.context&&!sameContext(value.context))throw new Error('店铺已切换，请重新打开商品管理工具');state={...state,...value};if(value.config)config=cleanNativeProductConfig(value.config);if([1,7,15,30].includes(value.showDay))showDay=value.showDay;if(value.filter)filter={...value.filter};if(value.titleRegion!==undefined)titleRegion=value.titleRegion;if(value.pending!==undefined)pending=value.pending;showExposure=config.showExposureInfo;showAi=config.showAiTitle;}
   async function refreshState(){const value=await bridge.getState();if(!active())return;if(!value?.context)throw new Error('未取得当前店铺身份，请刷新后重试');if(state.context&&!sameContext(value.context))throw new Error('店铺已切换，请重新打开商品管理工具');const previous=showExposure,day=showDay;applyState(value);if(previous&&!showExposure||day!==showDay)removeNativeExposure(doc);paint();if(dialog.open&&dialogKind==='settings'){if(pointerGesture)settingsRefreshQueued=true;else showSettings();}if(showExposure&&snapshot.status==='ready')await refresh();}
@@ -98,10 +197,10 @@ export function mountNativeProductTools(host,{bridge,isCurrent=()=>host.isConnec
   host.addEventListener('pointerdown',event=>{const button=event.target.closest?.('button');if(event.button===0&&button&&!button.disabled)pointerGesture={};},{signal});
   const finishPointer=()=>{const gesture=pointerGesture;if(!gesture)return;win.setTimeout(()=>{if(pointerGesture!==gesture)return;pointerGesture=null;if(paintQueued){paintQueued=false;paint();}if(settingsRefreshQueued){settingsRefreshQueued=false;if(active()&&dialog.open&&dialogKind==='settings')showSettings();}},0);};
   win.addEventListener('pointerup',finishPointer,{signal});win.addEventListener('pointercancel',finishPointer,{signal});win.addEventListener('blur',finishPointer,{signal});
-  function showSettings(){dialogKind='settings';dialog.className='tk-native-cleanup';dialog.setAttribute('aria-label','AI商品优化设置');dialog.innerHTML=`<h3>TK极光 - AI商品优化设置</h3><h4>勾选设置</h4><label><input type="checkbox" data-native-config="autoSelect" ${config.autoSelect?'checked':''}>属性自动填充</label><p>优化商品时，自动填充系统算法推荐的完善属性（原版内测中）</p><label>原产地<input data-native-origin list="tk-native-origins" value="${esc(config.originPreset)}" placeholder="选择或输入原产地"></label><datalist id="tk-native-origins">${NATIVE_PRODUCT_ORIGINS.map(value=>`<option value="${esc(value)}"></option>`).join('')}</datalist><footer><button type="button" data-native-action="cancel">取消</button><button type="button" data-native-action="save-settings">保存设置</button></footer>`;layoutDialog();if(!dialog.open)dialog.showModal();}
+  function showSettings(){dialogKind='settings';dialog.className='tk-native-cleanup';dialog.setAttribute('aria-label','AI商品优化设置');dialog.innerHTML=`<h3>星轨 · AI商品优化设置</h3><h4>勾选设置</h4><label><input type="checkbox" data-native-config="autoSelect" ${config.autoSelect?'checked':''}>属性自动填充</label><p>优化商品时，自动填充系统算法推荐的完善属性（原版内测中）</p><label>原产地<input data-native-origin list="tk-native-origins" value="${esc(config.originPreset)}" placeholder="选择或输入原产地"></label><datalist id="tk-native-origins">${NATIVE_PRODUCT_ORIGINS.map(value=>`<option value="${esc(value)}"></option>`).join('')}</datalist><footer><button type="button" data-native-action="cancel">取消</button><button type="button" data-native-action="save-settings">保存设置</button></footer>`;layoutDialog();if(!dialog.open)dialog.showModal();}
   function showPrompt(){dialogKind='prompt';promptDraft=config.customPrompt;dialog.className='tk-native-cleanup';dialog.setAttribute('aria-label','AI标题优化 - Prompt设置');dialog.innerHTML=`<h3>AI标题优化 - Prompt设置</h3><label><input type="checkbox" data-native-config="removeBrand" ${config.removeBrand?'checked':''}>去除品牌信息</label><p>开启后，AI会自动移除标题中的品牌名称和商标</p><h4>自定义AI提示词指令 - Prompt</h4><textarea data-native-prompt maxlength="1500" rows="12" style="width:100%;box-sizing:border-box" placeholder="输入自定义Prompt...">${esc(promptDraft)}</textarea><p>可以直接在Prompt中添加关键词。</p><footer><button type="button" data-native-action="save-prompt">保存并关闭</button></footer>`;layoutDialog();if(!dialog.open)dialog.showModal();}
   async function closeDialog(){if(dialogKind==='prompt')await save({config:{customPrompt:promptDraft}});dialog.close();dialogKind='';}
-  function showCleanup(){dialogKind='cleanup';dialog.innerHTML=`<h3>TK极光 - 筛选无流量商品</h3><p>默认勾选没有曝光和订单的商品，可自行定义筛选条件</p><h4>勾选设置</h4><label><input type="checkbox" data-native-detail ${filter.isShowDetailConfigs?'checked':''}>显示详细设置</label><div class="tk-native-ranges">${Object.entries(NATIVE_PRODUCT_STAT_LABELS).filter(([key])=>filter.isShowDetailConfigs||['order_cnt','impression_cnt'].includes(key)).map(([key,label])=>`<fieldset><legend>${label}</legend><div class="native-dialog-grid"><label>最小${label}<input type="number" data-native-range="${key}_range_min" value="${esc(filter[key+'_range_min']??'')}" placeholder="最小${label}" step="${/ctr|cvr/.test(key)?'.01':'1'}"></label><label>最大${label}<input type="number" data-native-range="${key}_range_max" value="${esc(filter[key+'_range_max']??'')}" placeholder="最大${label}" step="${/ctr|cvr/.test(key)?'.01':'1'}"></label></div></fieldset>`).join('')}</div><p><button type="button" data-native-action="clear-filter">清空选项</button></p><label>天数阈值<select data-native-cleanup-day>${NATIVE_PRODUCT_DAYS.map(([label,value])=>`<option value="${value}" ${showDay===value?'selected':''}>${label}</option>`).join('')}</select></label><p>筛选 ${showDay} 天之内的流量数据</p><footer><button type="button" data-native-action="cancel">取消</button><button type="button" data-native-action="confirm-cleanup">确认勾选</button></footer>`;dialog.className='tk-native-cleanup';dialog.setAttribute('aria-label','筛选无流量商品');layoutDialog();if(!dialog.open)dialog.showModal();}
+  function showCleanup(){dialogKind='cleanup';dialog.innerHTML=`<h3>星轨 · 筛选无流量商品</h3><p>默认勾选没有曝光和订单的商品，可自行定义筛选条件</p><h4>勾选设置</h4><label><input type="checkbox" data-native-detail ${filter.isShowDetailConfigs?'checked':''}>显示详细设置</label><div class="tk-native-ranges">${Object.entries(NATIVE_PRODUCT_STAT_LABELS).filter(([key])=>filter.isShowDetailConfigs||['order_cnt','impression_cnt'].includes(key)).map(([key,label])=>`<fieldset><legend>${label}</legend><div class="native-dialog-grid"><label>最小${label}<input type="number" data-native-range="${key}_range_min" value="${esc(filter[key+'_range_min']??'')}" placeholder="最小${label}" step="${/ctr|cvr/.test(key)?'.01':'1'}"></label><label>最大${label}<input type="number" data-native-range="${key}_range_max" value="${esc(filter[key+'_range_max']??'')}" placeholder="最大${label}" step="${/ctr|cvr/.test(key)?'.01':'1'}"></label></div></fieldset>`).join('')}</div><p><button type="button" data-native-action="clear-filter">清空选项</button></p><label>天数阈值<select data-native-cleanup-day>${NATIVE_PRODUCT_DAYS.map(([label,value])=>`<option value="${value}" ${showDay===value?'selected':''}>${label}</option>`).join('')}</select></label><p>筛选 ${showDay} 天之内的流量数据</p><footer><button type="button" data-native-action="cancel">取消</button><button type="button" data-native-action="confirm-cleanup">确认勾选</button></footer>`;dialog.className='tk-native-cleanup';dialog.setAttribute('aria-label','筛选无流量商品');layoutDialog();if(!dialog.open)dialog.showModal();}
   async function cleanup(){if(busy)return;busy=true;onBusy(true);dialog.querySelectorAll('button,input,select').forEach(node=>node.disabled=true);paint();const current=++revision;try{const rows=nativeProductRows(doc),stats=await metricRows(rows,current);if(!active()||current!==revision)return;const result=selectNativeNoTraffic(rows,stats,filter,()=>active()&&current===revision);message=`成功勾选 ${result.selectedCount} 个无流量商品`+(result.skippedCount?`，跳过 ${result.skippedCount} 个无数据产品`:'');dialog.close();await refresh();}catch(error){message=error.message;}finally{busy=false;onBusy(false);dialog.querySelectorAll('button,input,select').forEach(node=>node.disabled=false);paint();}}
   host.addEventListener('click',async event=>{const button=event.target.closest('button');if(!button||button.disabled)return;const action=button.dataset.nativeAction;if(['download','image'].includes(action))await open(action);if(action==='start')await startTitle();if(action==='stop')await stopTitle();if(action==='settings')showSettings();if(action==='prompt')showPrompt();if(['cancel','close-dialog','save-settings','save-prompt'].includes(action))await closeDialog();if(action==='cleanup')showCleanup();if(action==='confirm-cleanup')await cleanup();if(action==='clear-filter'){for(const key of Object.keys(filter))if(key.includes('_range_'))delete filter[key];void save({filter});showCleanup();}if(action==='ack'){if(!bridge.ackPending){message='商品更新核对入口尚未接入';paint();return;}try{await bridge.ackPending({expected:state.context,pendingToken:JSON.stringify(pending)});pending=null;await refreshState();}catch(error){message=error.message;paint();}}},{signal});
   host.addEventListener('input',event=>{if(event.target.hasAttribute('data-native-prompt'))promptDraft=event.target.value;},{signal});
@@ -111,5 +210,5 @@ export function mountNativeProductTools(host,{bridge,isCurrent=()=>host.isConnec
   const schedule=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(active()&&!busy)void refresh();},250);};doc.addEventListener('change',event=>{if(event.target.closest?.('#product-table-container'))schedule();},{signal});
   const observer=new MutationObserver(records=>{if(records.some(record=>{const node=record.target.nodeType===1?record.target:record.target.parentElement,changes=[...record.addedNodes,...record.removedNodes];if(changes.length&&changes.every(node=>node.nodeType===1&&node.matches(ownPanel+','+ownRow)))return false;return node&&!node.closest?.(ownPanel+','+ownRow)&&!host.contains(node)&&(node.closest?.('#product-table-container')||changes.some(node=>node.nodeType===1&&(node.id==='product-table-container'||node.querySelector?.('#product-table-container'))));}))schedule();});observer.observe(doc.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','aria-busy','aria-checked','checked'],characterData:true});
   paint();void(async()=>{try{await refreshState();await refresh();}catch(error){if(active()){message=error.message;paint();}}})();
-  return {refresh,refreshState,get busy(){return busy;},destroy(){if(titleRunning)void Promise.resolve(bridge.stop?.({expected:state.context})).catch(()=>{});disposed=true;stopRequested=true;revision++;clearTimeout(timer);controller.abort();observer.disconnect();if(dialog.open)dialog.close();removeNativeExposure(doc);pageStyle.remove();style.remove();toolbar.remove();dialog.remove();}};
+  return {refresh,refreshState,get busy(){return busy;},destroy(){if(titleRunning)void Promise.resolve(bridge.stop?.({expected:state.context})).catch(()=>{});disposed=true;stopRequested=true;revision++;clearTimeout(timer);controller.abort();observer.disconnect();if(dialog.open)dialog.close();removeNativeExposure(doc);pageStyle.remove();style.remove();toolbar.remove();dialog.remove();if(!selectionStatus)selectionLabel.remove();}};
 }

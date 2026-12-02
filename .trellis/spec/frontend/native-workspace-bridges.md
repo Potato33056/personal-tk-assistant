@@ -27,6 +27,8 @@ Applies to merchant page tools, registered native editor tabs, public video/crea
 
 ## Validation
 
+For ERP drawers, bind the extension frame to its launcher before loading the workspace. The registered frame, parent document, tab, route and epoch must agree on each ERP call. Restore the original seller workspace preference independently of ERP opens. In MV3 fixtures, open two same-URL order tabs with different orders, verify each child against its own SKU and image, and exercise close/reopen and SPA invalidation.
+
 Use original factory comparisons for protocol and field semantics. Add real isolated MV3 checks for scripting argument serialization, resource availability, MAIN hooks, sender/document routing and registered editor lifecycles; mocks alone cannot establish those contracts. Reject `undefined` entries in `chrome.scripting.executeScript` argument arrays.
 
 Recovered author source is an optional local audit input, not a repository dependency. All such unit-test reads must use `tests/source-reference.mjs` and its `sourceOnly` / `hasSourceReference` guard; prefer loading inside the guarded test callback. Never load an external factory unconditionally at module scope before the skip guard runs. Keep independent functional assertions unconditional, and verify build/tests from a clean tracked-file copy without the sibling analysis directory. An explicitly configured invalid reference path must still fail rather than hide a configuration error. After pushing, wait for the actual GitHub Actions conclusion; local success and a successful push do not establish CI success.

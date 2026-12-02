@@ -12,7 +12,7 @@ function scopedKey(settings,credential){
 }
 export async function loadSaved(){
   if(extension){
-    const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','tasks','cache','pageTools','flashGroupSize','discountGroupSize','productFetchSize','hotSales','jg_flash_sale_advantage_closed',...Object.values(PROMOTION_PREFERENCE_KEYS)]),chrome.storage.session.get('aiCredential')]);
+    const [local,session]=await Promise.all([chrome.storage.local.get(['settings','preferences','duohongNavCollapsed','miaoshouNavCollapsed','tasks','cache','pageTools','flashGroupSize','discountGroupSize','productFetchSize','hotSales','jg_flash_sale_advantage_closed',...Object.values(PROMOTION_PREFERENCE_KEYS)]),chrome.storage.session.get('aiCredential')]);
     return {...local,apiKey:scopedKey(local.settings,session.aiCredential)};
   }
   let data={};try{data=JSON.parse(localStorage.getItem('personal-tk-v1')||'{}');}catch{}
@@ -63,7 +63,7 @@ export async function readCurrencyRegion(contextEpoch){
   return response?.ok?response.region:'';
 }
 export async function readProducts(options){
-  if(!extension)throw new Error('店铺读取需加载扩展，并在商家后台点击网页内的 TK极光入口。当前为本地试运行。');
+  if(!extension)throw new Error('店铺读取需加载扩展，并在商家后台点击网页内的 星轨入口。当前为本地试运行。');
   const response=await chrome.runtime.sendMessage({type:'READ_PRODUCTS',options});
   if(!response?.ok)throw Object.assign(new Error(response?.error||'读取失败'),{scopeChanged:response?.scopeChanged===true,readBlocked:response?.readBlocked===true});return response.data;
 }

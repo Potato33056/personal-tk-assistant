@@ -62,7 +62,7 @@ export function filterShoppableVideos(videos,{minViews,minLikes}={}){
   const likes=Number(minLikes)>0&&Number.isFinite(Number(minLikes))?Number(minLikes):undefined;
   return videos.filter(video=>!(views!=null&&metric(video.vv)<views||likes!=null&&metric(video.likeCnt)<likes));
 }
-export function buildShoppableVideoFileName(video,brand='TK极光'){
+export function buildShoppableVideoFileName(video,brand='星轨'){
   const id=String(video.itemId||'video').replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'').slice(0,80)||'video';
   return `${brand}视频_shoppable_videos/${id}.mp4`;
 }

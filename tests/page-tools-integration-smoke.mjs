@@ -54,7 +54,22 @@ try{
   assert.equal(scriptAbi[0].accepted,false);assert.equal(scriptAbi[1].accepted,true);assert.equal(scriptAbi[1].result.hasNested,false);
   report.checks.push('actual Chrome scripting ABI rejects undefined argument values and strips nested undefined object fields, matching the Mercado fakeChrome regression harness');
   const tool=key=>page.locator(`[data-page-tool="${key}"]`);
-  await tool('products').getByText('可勾选页面商品',{exact:true}).waitFor();
+  await tool('products').getByText('已选 0 件',{exact:true}).waitFor();
+  const productTool=tool('products'),collapse=productTool.locator('.close-tool');
+  assert.equal(await productTool.locator('.tool-head .tk-native-selection').innerText(),'已选 0 件');
+  await collapse.click();
+  assert.equal(await collapse.getAttribute('aria-expanded'),'false');
+  assert.equal(await productTool.getByText('已选 0 件',{exact:true}).isVisible(),true);
+  assert.equal(await productTool.locator('[data-native-exposure]').isVisible(),false);
+  await collapse.click();
+  assert.equal(await collapse.getAttribute('aria-expanded'),'true');
+  await page.setViewportSize({width:390,height:844});
+  for(const control of await productTool.locator('.close-tool, [role="switch"], .tk-native-actions button').all()){
+    const box=await control.boundingBox();
+    assert.ok(box && box.x>=0 && box.x+box.width<=391);
+  }
+  await page.setViewportSize({width:1440,height:900});
+  report.checks.push('商品计数随工具条折叠保留，390px 下原生按钮与开关完整可见');
   assert.equal(await tool('products').getByRole('button',{name:'AI图片优化',exact:true}).isEnabled(),true);
   await tool('products').getByRole('button',{name:'清理无流量',exact:true}).click();
   await tool('products').getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();

@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {chromium, testChromeExecutable} from './browser-runtime.mjs';
+import {duohongOrders, makeDuohongOrderPage} from './fixtures/duohong-orders-page.mjs';
+
+const reports = path.resolve('reports');
+const duohong = 'https://fx.obrase.com';
+const miaoshou = 'https://erp.91miaoshou.com';
+const orderUrl = duohong + '/hpiApp/web-shell/home2.html#/orderV6';
+const collectionUrl = miaoshou + '/tiktok/collect_box/items';
+const sample = {id:'9007199254740993459', shopId:'s-mx', title:'蓝色水波纹样品', source:'离线货源', site:'MX'};
+const report = {checks:[], pageErrors:[], unexpectedRequests:[], realStore:false, paidRequests:0};
+const calls = [];
+let context;
+
+function miaoshouResponse(pathname) {
+  if (pathname === '/api/auth/account/getAccountInfo') return {result:'success', accountId:'fixture-mx', accountName:'Offline Account'};
+  if (pathname.endsWith('/getGroupList')) return {result:'success', group:[]};
+  if (pathname.endsWith('/getGroupIdAndDetailCountMap')) return {result:'success', groupIdAndDetailCountMap:{}};
+  if (pathname.endsWith('/getAccountShopList')) return {result:'success', shopList:[{shopId:sample.shopId, siteName:'墨西哥', platformShopName:'离线店铺'}]};
+  if (pathname.endsWith('/searchCollectBoxDetail')) return {result:'success', total:1, detailList:[{
+    collectBoxDetailId:sample.id, authShopId:sample.shopId, title:sample.title, source:sample.source,
+    price:20, stock:1, collectBoxDetailShopList:[{site:sample.site, shopId:sample.shopId}]
+  }]};
+  return null;
+}
+
+const host = page => page.locator('#tk-personal-page-root');
+async function openDrawer(page, view, beforeCount) {
+  const entry = host(page).locator('[data-open-main]');
+  await entry.click();
+  const iframe = host(page).locator('iframe');
+  await iframe.waitFor();
+  assert.equal(await host(page).locator('iframe').count(), 1);
+  assert.equal(await entry.getAttribute('aria-expanded'), 'true');
+  const frame = await (await iframe.elementHandle()).contentFrame();
+  await frame.waitForURL(url => url.protocol === 'chrome-extension:' && url.pathname === '/app.html');
+  assert.equal(new URL(frame.url()).searchParams.get('view'), view);
+  assert.equal(context.pages().length, beforeCount, 'opening the embedded app stays in the host tab');
+  return frame;
+}
+async function closeDrawer(page, originalUrl, beforeCount) {
+  await host(page).locator('.close').click();
+  await host(page).locator('iframe').waitFor({state:'detached'});
+  assert.equal(await host(page).locator('[data-open-main]').evaluate(node => node === node.getRootNode().activeElement), true);
+  assert.equal(await page.evaluate(() => document.documentElement.style.overflow), '');
+  assert.equal(page.url(), originalUrl);
+  assert.equal(context.pages().length, beforeCount);
+}
+async function checkBounds(page, frame) {
+  const size = page.viewportSize();
+  const rect = await host(page).locator('.drawer').boundingBox();
+  assert.ok(rect && rect.x >= -1 && rect.x + rect.width <= size.width + 1 && rect.width >= size.width * .89);
+  assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+}
+
+try {
+  await fs.mkdir(reports, {recursive:true});
+  const temp = await fs.mkdtemp(path.join(reports, 'platform-drawer-'));
+  const dist = path.resolve('dist');
+  const extension = path.join(temp, 'extension');
+  await fs.cp(dist, extension, {recursive:true});
+  const manifestFile = path.join(extension, 'manifest.json');
+  const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8'));
+  assert.ok(!manifest.host_permissions.includes(duohong + '/*'), 'production retains optional access');
+  // Match an installation after the user has allowed the optional origin. Only this profile receives the grant.
+  manifest.host_permissions.push(duohong + '/*');
+  await fs.writeFile(manifestFile, JSON.stringify(manifest));
+  context = await chromium.launchPersistentContext(path.join(temp, 'chrome'), {
+    executablePath:testChromeExecutable(reports), headless:true, ignoreDefaultArgs:['--disable-extensions'],
+    args:['--disable-extensions-except=' + extension, '--load-extension=' + extension, '--enable-unsafe-extension-debugging'],
+    viewport:{width:1380,height:920}
+  });
+  context.setDefaultTimeout(20000);
+  context.setDefaultNavigationTimeout(20000);
+  context.on('page', page => page.on('pageerror', error => report.pageErrors.push(error.message)));
+  await context.route('https://**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin === miaoshou) {
+      if (url.pathname.startsWith('/api/')) {
+        const json = miaoshouResponse(url.pathname);
+        if (json) { calls.push(url.pathname); return route.fulfill({json}); }
+      } else if (route.request().isNavigationRequest()) {
+        return route.fulfill({contentType:'text/html; charset=utf-8', body:'<!doctype html><title>妙手采集箱</title><main>离线采集箱</main>'});
+      }
+    }
+    if (url.origin === duohong && url.pathname.startsWith('/fixture-artwork-')) {
+      const name = url.pathname.endsWith('0.jpeg') ? 'image13.jpeg' : 'image12.jpeg';
+      return route.fulfill({contentType:'image/jpeg', path:path.join(dist, 'workbench-assets', 'images', name)});
+    }
+    if (url.pathname === '/favicon.ico') return route.fulfill({status:204});
+    report.unexpectedRequests.push(url.origin+url.pathname);
+    return route.abort();
+  });
+  let worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker',{timeout:2000}).catch(() => null);
+  if (!worker) {
+    const cdp = await context.newCDPSession(context.pages()[0]);
+    await cdp.send('Extensions.loadUnpacked', {path:extension});
+    worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  }
+  assert.ok(await worker.evaluate(async origin => chrome.permissions.contains({origins:[origin+'/*']}), duohong));
+  let scripts;
+  for (let i=0; i<40; i++) {
+    scripts=await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts());
+    if (scripts.some(script => script.id === 'duohong-workbench-entry')) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(scripts.some(script => script.id === 'duohong-workbench-entry' && script.matches.includes(duohong+'/hpiApp/web-shell/home2.html*')));
+
+  const secondOrders = structuredClone(duohongOrders);
+  secondOrders[0][0]='987654321098765499';
+  secondOrders[0][2][0][0]='第二标签专属子单';
+  const [first, second, erp] = await Promise.all([context.newPage(),context.newPage(),context.newPage()]);
+  for (const [page, orders] of [[first,duohongOrders], [second,secondOrders]]) {
+    await page.route(duohong+'/hpiApp/web-shell/home2.html', route => route.fulfill({contentType:'text/html; charset=utf-8', body:makeDuohongOrderPage(orders)}));
+    await page.goto(orderUrl);
+  }
+  await erp.goto(collectionUrl);
+  const count = context.pages().length;
+  let openedTabs = 0;
+  context.on('page', () => openedTabs++);
+  const frame = await openDrawer(first, 'workbench-orders', count);
+  const firstOrder = duohongOrders[0], secondChild=firstOrder[2][1];
+  await frame.locator('[data-duohong-action=preview][data-child="1"]').waitFor();
+  assert.ok((await frame.locator('body').innerText()).includes(firstOrder[0]));
+  await second.bringToFront();
+  const linked = await frame.evaluate(() => chrome.runtime.sendMessage({type:'DUOHONG_ORDERS', action:'read', payload:{}}));
+  assert.ok(linked.ok, linked.error || linked.code);
+  assert.equal(linked.data.orders[0].id, firstOrder[0], 'a background panel keeps its own source among two identical URLs');
+  const scope = await frame.evaluate(() => chrome.runtime.sendMessage({type:'CONTEXT'}));
+  assert.equal(scope.data.canReadProducts,false);
+  await first.bringToFront();
+  await frame.locator('[data-duohong-action=preview][data-child="1"]').click();
+  const detail = frame.locator('[data-duohong-panel=preview] .dh-match-line');
+  await detail.getByText('SKU '+secondChild[1], {exact:false}).waitFor();
+  assert.equal(await detail.count(),1);
+  assert.ok((await detail.innerText()).includes(secondChild[2]));
+  assert.ok(!(await detail.innerText()).includes(firstOrder[2][0][1]));
+  await frame.locator('[data-duohong-panel=preview] [data-duohong-action=close]').first().click();
+  await checkBounds(first,frame);
+  report.checks.push('多鸿同址双标签绑定各自的订单和 SKU，子单 2 的规格和预览独立；ERP 面板没有 TK 商家数据权限');
+
+  // The host can embed the public application URL twice. Only the drawer opened by the extension should initialize.
+  await first.evaluate(url => {
+    const secondFrame = document.createElement('iframe');
+    secondFrame.id='fixture-unattached-frame'; secondFrame.src=url; document.body.append(secondFrame);
+  },frame.url());
+  const unattached = await (await first.locator('#fixture-unattached-frame').elementHandle()).contentFrame();
+  await unattached.getByText(/入口已失效/).waitFor({timeout:12000});
+  const unauthorized=await unattached.evaluate(() => chrome.runtime.sendMessage({type:'DUOHONG_ORDERS',action:'read',payload:{}}));
+  assert.equal(unauthorized.ok,false);
+  assert.equal(unauthorized.data,undefined);
+  await first.locator('#fixture-unattached-frame').evaluate(node => node.remove());
+  await closeDrawer(first, orderUrl, count);
+  await first.setViewportSize({width:390,height:844});
+  const reopened=await openDrawer(first,'workbench-orders',count);
+  await reopened.getByText(firstOrder[2][0][0],{exact:true}).waitFor();
+  await checkBounds(first,reopened);
+  await closeDrawer(first,orderUrl,count);
+  report.checks.push('未登记的同址面板未取得订单，正式面板可在 390px 复开，关闭归还焦点与滚动');
+
+  const secondPanel=await openDrawer(second,'workbench-orders',count);
+  await secondPanel.getByText(secondOrders[0][2][0][0],{exact:true}).waitFor();
+  assert.ok(!(await secondPanel.locator('body').innerText()).includes(firstOrder[0]));
+  await second.evaluate(() => {location.hash='/fixture-not-orders';});
+  await host(second).locator('iframe').waitFor({state:'detached'});
+  assert.equal(await second.evaluate(()=>document.documentElement.style.overflow),'');
+  assert.equal(await first.evaluate(()=>window.fixtureWrites),0);
+  assert.equal(await second.evaluate(()=>window.fixtureWrites),0);
+  report.checks.push('第二个多鸿页展示自己的订单，SPA 离开订单路由会卸载面板');
+
+  await erp.setViewportSize({width:390,height:844});
+  for (let i=0; i<2; i++) {
+    const panel=await openDrawer(erp,'miaoshou-native',count);
+    const row=panel.locator('.ms-personal-row').filter({hasText:sample.title});
+    await row.waitFor();
+    assert.equal(await panel.locator('[data-ms-source=tiktok]').getAttribute('aria-pressed'),'true');
+    assert.equal(await panel.locator('.ms-personal-row').count(),1);
+    const choice=row.locator('[data-ms-row]');
+    await choice.check();
+    assert.deepEqual(JSON.parse(await choice.getAttribute('data-ms-row')),[sample.id,sample.shopId]);
+    await row.locator('[data-ms-single=detail]').click();
+    const fields=panel.locator('dialog[open] .ms-detail-values');
+    for(const value of [sample.title,sample.id,sample.shopId,sample.site,sample.source]) {
+      await fields.getByText(value,{exact:true}).waitFor();
+    }
+    await checkBounds(erp,panel);
+    await closeDrawer(erp,collectionUrl,count);
+  }
+  assert.ok(calls.some(pathname=>pathname.endsWith('/getAccountInfo')));
+  assert.ok(calls.some(pathname=>pathname.endsWith('/searchCollectBoxDetail')));
+  assert.deepEqual(report.pageErrors,[]);
+  assert.deepEqual(report.unexpectedRequests,[]);
+  assert.equal(openedTabs,0);
+  report.checks.push('妙手原 TikTok 采集箱选中商品与详情的 ID、店铺及站点相符，窄屏重复打开始终留在原标签');
+  report.calls=[...new Set(calls)];
+  await fs.writeFile(path.join(reports,'platform-drawer-check.json'),JSON.stringify(report,null,2));
+  console.log(JSON.stringify(report));
+} finally {
+  await context?.close();
+}

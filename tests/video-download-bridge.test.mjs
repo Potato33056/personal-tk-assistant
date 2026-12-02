@@ -49,7 +49,7 @@ test('bridge uses bound actual SPA route rather than Chrome initial-document sen
 test('FastMoss bridge replays real signed current list and routes only its completed downloads/progress to source document',async()=>{
   const fixture=setup('fastmoss'),{calls,send,scope}=fixture;
   const result=await send({action:'downloadBatch',runId:'fast-run',limit:1,selectedItemIds:['forged'],url:'https://evil.invalid',headers:{'fm-sign':'forged'}});
-  assert.equal(result.ok,true);assert.equal(result.data.downloadedCount,1);assert.equal(calls.downloads[0].filename,'TK极光视频_fastmoss/native-author_123.mp4');assert.equal(calls.scripts[1].args[0].headers['fm-sign'],'native-sign');
+  assert.equal(result.ok,true);assert.equal(result.data.downloadedCount,1);assert.equal(calls.downloads[0].filename,'星轨视频_fastmoss/native-author_123.mp4');assert.equal(calls.scripts[1].args[0].headers['fm-sign'],'native-sign');
   assert.equal(calls.scripts[1].args[0].url,'https://www.fastmoss.com/api/video/hotGoodsVideoGroupByProduct?page=5');assert.equal(fixture.changes.size,0);
   assert.ok(calls.progress.every(([id,message,options])=>id===scope.tabId&&message.kind==='fastmoss'&&message.contextEpoch===scope.epoch&&options.documentId===scope.documentId));
   assert.equal(calls.progress.at(-1)[1].progress.phase,'done');assert.equal((await send({action:'downloadCurrent'})).ok,false);fixture.bridge.dispose();
