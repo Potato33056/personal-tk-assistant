@@ -1,5 +1,5 @@
 import {grantDuohongReadPermission, requestDuohong} from './duohong-client.js';
-import {renderOrderList, renderReviewChoices, syncListEdit} from './duohong-list-view.js';
+import {orderNotes, renderOrderList, renderReviewChoices, syncListEdit} from './duohong-list-view.js';
 import {matchDraftRows} from './duohong-draft-match.js';
 import {
   designFiles, duohongOrderImage, indexDesignFiles, indexDesignScope, indexMaterials, loadMaterialCatalogue,
@@ -270,10 +270,16 @@ export function mountDuohongWorkspace(host, {
     const action = host.contains(active) && active.matches('[data-duohong-action],[data-order-select],[data-order-status]') ? {...active.dataset} : null;
     const field = host.contains(active) && active.dataset.listField;
     const fieldRow = field && active.closest('[data-draft-row]')?.dataset.draftRow;
+    const openNotes = Array.from(host.querySelectorAll('.dh-child-notes[open]'), details =>
+      details.closest('[data-draft-row]').dataset.draftRow);
     const scrollTop = host.querySelector('.dh-scroll')?.scrollTop ?? 0;
     const outer = host.closest('main, .main');
     const outerTop = outer?.scrollTop;
     host.innerHTML = renderOrderList(listContext());
+    for (const rowKey of openNotes) {
+      const details = host.querySelector('[data-draft-row="' + CSS.escape(rowKey) + '"] .dh-child-notes');
+      if (details) details.open = true;
+    }
     const list = host.querySelector('.dh-scroll');
     if (list) list.scrollTop = scrollTop;
     if (outer && outerTop != null) outer.scrollTop = outerTop;
@@ -648,6 +654,7 @@ export function mountDuohongWorkspace(host, {
     const body = `<div class="dh-entry-top"><p class="dh-detail-meta"><strong>订单 ${escape(order.id)}</strong> <span class="muted">${previewContext.child == null ? order.lines.length + ' 条子单' : '子单 ' + (previewContext.child + 1)}</span></p>
       ${folderControl()}${button(entryRunning ? '匹配中…' : '自动匹配并填入', 'entry-match', `class="primary" ${disabled}`)}
       <p class="wb-note">型号取自购买规格，材质对照广墨壳体结构，图片名称按本地印花匹配。广墨开售状态待核对。</p></div>
+      ${orderNotes(order.notes, escape)}
       ${needsLibraryGrant ? `<div class="dh-entry-feedback"><p class="wb-note dh-review">图库目录待读取授权。</p>${button('授权读取图库', 'entry-authorize-library')}</div>` : ''}
       <div class="dh-entry-feedback" ${entryMessage ? '' : 'hidden'}><p class="wb-note${entryError ? ' dh-review' : ''}" data-entry-progress role="${entryError ? 'alert' : 'status'}">${escape(entryMessage)}</p>
       ${['DUOHONG_SCOPE', 'DUOHONG_CHANGED', 'DUOHONG_TAB'].includes(entryError) ? button('刷新订单', 'entry-refresh') : ''}</div>

@@ -340,7 +340,7 @@ try{
   });
 
   await app.getByRole('button',{name:'刷新订单',exact:true}).click();
-  await app.getByText(baseOrder.id,{exact:true}).waitFor();
+  await app.getByRole('heading',{name:'订单 ' + baseOrder.id,exact:true}).waitFor();
   await clickOrderAction(app,'line-model',{child:0});
   const save=app.locator('[data-duohong-action="save-model"]');
   await save.waitFor();

@@ -39,6 +39,8 @@ A material choice immediately changes the bound local child draft. A row-level c
 
 Show all six production draft fields on each list row as soon as the child is read. The list and full draft share editable factory, model, material, colour and design name values. Keep purchased quantity read-only. Typing or explicitly clearing a field in either surface must affect only that child and survive rerunning automatic entry.
 
+Group children under a clearly identified parent order. Present each native flag note and buyer message with its visible source label and full text. Later children and the full draft must expose the same parent’s notes, including when another order shares the SKU.
+
 | Condition | Expected behavior |
 | --- | --- |
 | Missing optional host grant | Show an explicit authorization control |

@@ -4,7 +4,7 @@ import path from 'node:path';
 import {chromium, testChromeExecutable} from './browser-runtime.mjs';
 import {duohongOrders, makeDuohongOrderPage} from './fixtures/duohong-orders-page.mjs';
 import {clickOrderAction} from './fixtures/duohong-list-actions.mjs';
-import {addDrawerOrders, checkMaterialDrawer} from './fixtures/duohong-material-drawer.mjs';
+import {addDrawerOrders, checkMaterialDrawer, checkOrderGroups} from './fixtures/duohong-material-drawer.mjs';
 
 const reports = path.resolve('reports');
 const duohong = 'https://fx.obrase.com';
@@ -172,13 +172,14 @@ try {
   report.checks.push('未登记的同址面板未取得订单，正式面板可在 390px 复开并恢复同一子单草稿，关闭归还焦点与滚动');
 
   await addDrawerOrders(first);
-  for (const size of [{width:1920,height:869}, {width:1536,height:695}, {width:1080,height:540}]) {
+  for (const size of [{width:1920,height:869}, {width:1536,height:695}, {width:1080,height:540}, {width:390,height:844}]) {
     await first.setViewportSize(size);
     const panel = await openDrawer(first, 'workbench-orders', count);
-    await checkMaterialDrawer(first, panel, reports);
+    await checkOrderGroups(first, panel, reports);
+    if (size.width > 390) await checkMaterialDrawer(first, panel, reports);
     await closeDrawer(first, orderUrl, count);
   }
-  report.checks.push('长列表末条可直接核对六个录单字段，点选材质和撤销只作用本行；三个尺寸下页内滚动与焦点可用');
+  report.checks.push('独立订单卡显示本单旗标和买家留言，后续子单可原位查看，390px 可完整换行；六项录单字段、页内选材和原行撤销通过');
 
   const secondPanel=await openDrawer(second,'workbench-orders',count);
   await secondPanel.getByText(secondOrders[0][2][0][0],{exact:true}).waitFor();

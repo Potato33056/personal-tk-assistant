@@ -4,8 +4,15 @@ import path from 'node:path';
 import {clickOrderAction} from './duohong-list-actions.mjs';
 
 const lastOrder = 7;
+const orderNotes = [
+  {flag:'待买家确认字母'},
+  {flag:'定制款，按买家留言排版', buyer:'La personalización sería: S.Y'},
+  {flag:'买家要求先核对字母与原图。第一件使用透明底，第二件沿用订单照片的花纹。排版确认前先保留草稿，买家回复后分别核对两件的图片名称、边框颜色和相机开孔，再按确认稿生产。'},
+  {}
+];
+
 export async function addDrawerOrders(page) {
-  await page.evaluate(last => {
+  await page.evaluate(({last,notes}) => {
     const body = document.getElementById('fixture-order');
     const [head, lines] = body.rows;
     for (let index = 1; index <= last; index++) {
@@ -13,7 +20,81 @@ export async function addDrawerOrders(page) {
       copy.querySelector('a').nextSibling.textContent = ' ' + String(987654321098765430n + BigInt(index + 1));
       body.append(copy, lines.cloneNode(true));
     }
-  }, lastOrder);
+    lines.querySelectorAll('tr.dropDiv')[1].remove();
+    for (const [index, text] of notes.entries()) {
+      const header = body.rows[index * 2];
+      const buyer = header.cells[header.cells.length - 1];
+      const flag = buyer.querySelector('.fa-flag');
+      flag.nextElementSibling.textContent = text.flag ?? '';
+      buyer.querySelector('.fa-commenting').nextSibling.textContent = text.buyer ? ' ' + text.buyer : '';
+    }
+  }, {last:lastOrder, notes:orderNotes});
+}
+
+export async function checkOrderGroups(page, panel, reports) {
+  const {width} = page.viewportSize();
+  const cards = panel.locator('article.dh-order');
+  const parentNotes = card => card.locator(':scope > .dh-order-notes');
+  const first = cards.nth(0), second = cards.nth(1);
+  const firstHead = first.locator('.dh-order-meta'), secondHead = second.locator('.dh-order-meta');
+  await secondHead.waitFor();
+  assert.equal(await first.locator('[data-order-line]').count(),1);
+  assert.equal(await second.locator('[data-order-line]').count(),2);
+  assert.match(await firstHead.innerText(),/987654321098765431/);
+  assert.match(await secondHead.innerText(),/987654321098765432/);
+  const flag = parentNotes(first).locator('.dh-order-note--flag');
+  const buyer = parentNotes(second).locator('.dh-order-note--buyer');
+  for (const [note,label,value] of [[flag,'旗标备注',orderNotes[0].flag],[buyer,'买家留言',orderNotes[1].buyer]]) {
+    assert.ok((await note.innerText()).includes(value));
+    const labelElement = note.getByText(label,{exact:true});
+    const bounds = await labelElement.boundingBox();
+    assert.ok(bounds && bounds.width > 20 && bounds.height > 8,'the native note type has a visible text label');
+  }
+  assert.doesNotMatch(await first.innerText(),/按买家留言排版|S\.Y/);
+  assert.doesNotMatch(await second.innerText(),/待买家确认字母/);
+  assert.ok((await cards.nth(3).innerText()).includes('未读取到备注'));
+
+  if (width >= 1536) {
+    const positions = await panel.evaluate(() => {
+      const [first, second] = document.querySelectorAll('article.dh-order');
+      const bounds = element => element.getBoundingClientRect();
+      const list = bounds(document.querySelector('.dh-scroll'));
+      return {
+        gap:bounds(second).top - bounds(first).bottom,
+        bothHeads:[first,second].every(card => {
+          const heading = bounds(card.querySelector('.dh-order-meta'));
+          return heading.top >= list.top - 1 && heading.bottom <= list.bottom + 1;
+        })
+      };
+    });
+    assert.ok(positions.gap > 0,'the two parent cards have a visible separation');
+    assert.ok(positions.bothHeads,'two separate native order headings are visible in the overview');
+    await page.screenshot({path:path.join(reports,'duohong-order-notes-' + width + '.png')});
+  }
+  const reference = second.locator('[data-order-line]').nth(1).locator('.dh-child-notes');
+  await reference.locator('summary').click();
+  const selected = second.locator('[data-order-select]');
+  for (const checked of [true, false]) {
+    await selected.setChecked(checked);
+    assert.ok(await reference.evaluate(element => element.open),'the current child keeps its note open when selecting orders');
+    assert.match(await reference.innerText(),/按买家留言排版/);
+    assert.doesNotMatch(await reference.innerText(),/待买家确认字母/);
+  }
+  await reference.locator('summary').click();
+  if (width === 390) {
+    const longFlag = parentNotes(cards.nth(2)).locator('.dh-order-note--flag');
+    await longFlag.scrollIntoViewIfNeeded();
+    assert.ok((await longFlag.innerText()).includes(orderNotes[2].flag));
+    const fullNoteFits = await longFlag.getByText(orderNotes[2].flag,{exact:true}).evaluate(note => {
+      const range = document.createRange();
+      range.selectNodeContents(note);
+      const lines = [...range.getClientRects()];
+      const noteBox = note.getBoundingClientRect();
+      return lines.length >= 2 && lines.every(line => line.top >= noteBox.top - 1 && line.bottom <= noteBox.bottom + 1 && line.right <= noteBox.right + 1);
+    });
+    assert.ok(fullNoteFits,'a long native note wraps completely at 390px');
+    assert.ok(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  }
 }
 
 async function geometry(page, panel) {

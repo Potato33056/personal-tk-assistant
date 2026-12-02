@@ -222,7 +222,7 @@ try{
   await app.getByRole('heading',{name:'订单匹配与推工',exact:true}).waitFor();
   const read=app.locator('[data-duohong-action="read"]');
   await read.click();
-  await app.getByText(orders[0][0],{exact:true}).waitFor();
+  await app.getByRole('heading',{name:'订单 ' + orders[0][0],exact:true}).waitFor();
   await clickOrderAction(app,'line-photo',{child:1});
   const childImage = app.locator('dialog[open] [data-duohong-photo-view] img');
   assert.match(await childImage.getAttribute('src'),/fixture-artwork-1\.jpeg/);
@@ -233,6 +233,8 @@ try{
   await dialog.getByRole('article',{name:'子单 2',exact:true}).waitFor();
   assert.equal(await dialog.locator('.dh-entry-line').count(),1);
   assert.equal(await dialog.locator('[data-entry-field="quantity"]').inputValue(),'2');
+  assert.deepEqual(await dialog.locator('.dh-order-notes dd p').allTextContents(),
+    first.data.orders[0].notes.map(note => note.text), 'a child draft shows the notes of its parent order');
   await app.keyboard.press('Escape');
   report.checks.push('list opens child 2 original photo and full draft directly, preserving identity, quantity and photo focus');
   await native.evaluate(()=>{document.querySelector('[data-fixture-thumbnail]').style.visibility='hidden';});
@@ -472,10 +474,10 @@ try{
   report.checks.push('read-only directory picker, recursive toggle, cancel keeps scope, restart restores scope, incremental local index');
   await app.keyboard.press('Escape');
   await app.locator('[data-duohong-action="next"]').click();
-  await app.getByText(orders[1][0],{exact:true}).waitFor();
+  await app.getByRole('heading',{name:'订单 ' + orders[1][0],exact:true}).waitFor();
   assert.equal(await pageClicks(),3);
   await app.locator('[data-duohong-action="previous"]').click();
-  await app.getByText(orders[0][0],{exact:true}).waitFor();
+  await app.getByRole('heading',{name:'订单 ' + orders[0][0],exact:true}).waitFor();
   assert.equal(await pageClicks(),4);
   await app.screenshot({path:path.join(reports,'duohong-orders-readonly.png')});
   for(const [width,height] of [[1024,768],[390,844]]){
