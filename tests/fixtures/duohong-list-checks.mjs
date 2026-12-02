@@ -48,11 +48,25 @@ export async function checkListDrafts(app, native, reports) {
   await app.screenshot({path:path.join(reports,'duohong-list-drafts.png')});
   await clickOrderAction(app,'line-review',{index:0,child:0});
   const editor = app.locator('.dh-material-editor');
-  await editor.locator('[data-review-search]').fill('二合一');
-  await editor.locator('[data-duohong-action="review-choice"]').filter({hasText:'二合一光面菲林壳'}).first().click();
-  await editor.locator('[data-review-selection]').getByText('二合一光面菲林壳',{exact:true}).waitFor();
+  const search = editor.locator('[data-review-search]');
+  const choice = name => editor.locator('[data-duohong-action="review-choice"]').filter({hasText:name}).first();
+  await choice('二合一光面菲林壳').waitFor();
   await app.screenshot({path:path.join(reports,'duohong-list-material-with-photo.png')});
-  await editor.locator('[data-duohong-action="review-cancel"]').click();
+  await search.fill('透明天使眼');
+  await choice('透明天使眼').click();
+  await editor.waitFor({state:'hidden'});
+  const undo = row(0,0).locator('[data-duohong-action="review-undo"]');
+  await undo.waitFor();
+  assert.match(await row(0,0).innerText(), /透明天使眼/);
+  // Undo restores the last manual value, then a later undo restores an automatic draft.
+  await clickOrderAction(app,'line-review',{index:0,child:0});
+  await search.fill('彩银壳');
+  await choice('彩银壳').click();
+  await editor.waitFor({state:'hidden'});
+  await undo.click();
+  await undo.waitFor({state:'hidden'});
+  assert.match(await row(0,0).innerText(), /透明天使眼/);
+  assert.match(await row(0,0).innerText(), /人工已确认/);
 
   // The earlier single draft must not join the next selected batch's confirmation sequence.
   await clickOrderAction(app,'line-entry',{index:2,child:0});
@@ -63,39 +77,39 @@ export async function checkListDrafts(app, native, reports) {
     return b && !b.disabled;
   }, null, {timeout:60_000});
   await app.locator('[data-duohong-action="review-first"]').click();
-  const search = app.locator('[data-review-search]');
-  const choice = name => app.locator('[data-duohong-action="review-choice"]').filter({hasText:name});
-  const apply = app.locator('[data-duohong-action="review-apply"]');
   await search.fill('透明天使眼');
-  await choice('透明天使眼').first().click();
+  await choice('透明天使眼').waitFor();
   assert.doesNotMatch(await row(1,0).innerText(), /透明天使眼/);
-  await app.locator('.dh-material-editor [data-duohong-action="review-cancel"]').click();
+  await row(0,1).locator('[data-duohong-action="review-cancel"]').click();
   assert.doesNotMatch(await row(0,1).innerText(), /透明天使眼/);
   await app.locator('[data-duohong-action="review-first"]').click();
   await search.fill('透明天使眼');
-  await choice('透明天使眼').first().click();
   for (const width of [390, 1024, 1600]) {
     await app.setViewportSize({width,height:width === 390 ? 844 : 1000});
-    await apply.scrollIntoViewIfNeeded();
     assert.ok(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1), 'page fits '+width);
     assert.ok(await homepage.evaluate(el => el.scrollWidth <= el.clientWidth+2), 'list fits '+width);
-    assert.ok(await apply.isVisible());
+    assert.ok(await choice('透明天使眼').isVisible());
   }
   await app.screenshot({path:path.join(reports,'duohong-list-material.png')});
-  await apply.click();
+  await choice('透明天使眼').click();
   await app.getByRole('region',{name:'纠正子单 1 的材质',exact:true}).waitFor();
   assert.match(await row(0,1).innerText(), /透明天使眼/);
   await search.fill('彩银壳');
-  await choice('彩银壳').first().click();
-  await apply.click();
+  await choice('彩银壳').click();
   await search.waitFor({state:'hidden'});
   assert.match(await row(1,0).innerText(), /彩银壳/);
   assert.match(await row(0,1).innerText(), /透明天使眼/);
   assert.match(await row(2,0).innerText(), /待核对/);
-  await batch.click();
-  await batch.waitFor({state:'visible',timeout:60_000});
-  assert.equal(await batch.isEnabled(), true);
+  const undoPending = row(0,1).locator('[data-duohong-action="review-undo"]');
+  await undoPending.click();
+  await undoPending.waitFor({state:'hidden'});
+  assert.match(await row(0,1).innerText(), /待核对/);
+  assert.doesNotMatch(await row(0,1).innerText(), /人工已确认/);
   assert.match(await row(1,0).innerText(), /彩银壳/);
-  assert.match(await row(0,1).innerText(), /透明天使眼/);
+  await batch.click();
+  await app.waitForFunction(() => !document.querySelector('[data-duohong-action="batch-entry"]')?.disabled, null, {timeout:60_000});
+  assert.match(await row(1,0).innerText(), /彩银壳/);
+  assert.match(await row(0,1).innerText(), /待核对/);
+  assert.match(await row(0,0).innerText(), /透明天使眼/);
   assert.equal(await native.evaluate(() => window.fixtureWrites), 0);
 }

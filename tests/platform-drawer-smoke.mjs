@@ -4,6 +4,7 @@ import path from 'node:path';
 import {chromium, testChromeExecutable} from './browser-runtime.mjs';
 import {duohongOrders, makeDuohongOrderPage} from './fixtures/duohong-orders-page.mjs';
 import {clickOrderAction} from './fixtures/duohong-list-actions.mjs';
+import {addDrawerOrders, checkMaterialDrawer} from './fixtures/duohong-material-drawer.mjs';
 
 const reports = path.resolve('reports');
 const duohong = 'https://fx.obrase.com';
@@ -169,6 +170,15 @@ try {
   await checkBounds(first,reopened);
   await closeDrawer(first,orderUrl,count);
   report.checks.push('未登记的同址面板未取得订单，正式面板可在 390px 复开并恢复同一子单草稿，关闭归还焦点与滚动');
+
+  await addDrawerOrders(first);
+  for (const size of [{width:1920,height:869}, {width:1536,height:695}, {width:1080,height:540}]) {
+    await first.setViewportSize(size);
+    const panel = await openDrawer(first, 'workbench-orders', count);
+    await checkMaterialDrawer(first, panel, reports);
+    await closeDrawer(first, orderUrl, count);
+  }
+  report.checks.push('长列表末条子单改材质时桌面页头、侧栏和分页稳定，矮窗口只滚动工作区；滚轮、键盘选材和原行撤销可用');
 
   const secondPanel=await openDrawer(second,'workbench-orders',count);
   await secondPanel.getByText(secondOrders[0][2][0][0],{exact:true}).waitFor();

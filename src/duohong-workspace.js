@@ -197,12 +197,14 @@ export function mountDuohongWorkspace(host, {
   } catch {}
 
   function editEntryField(row, key, value) {
+    if (key === 'material' || key === 'color') delete row.materialUndo;
     if (key === 'material' && row.values.material !== value && row.values.color) row.colorNotice = true;
     if (key === 'color') row.colorNotice = false;
     row.values[key] = value;
     row.edited[key] = value;
     const committed = draftCache.get(row.draftKey)?.[row.lineIndex];
     if (committed && committed !== row) {
+      if (key === 'material' || key === 'color') delete committed.materialUndo;
       committed.values[key] = committed.edited[key] = value;
       committed.colorNotice = row.colorNotice;
     }
@@ -850,6 +852,7 @@ export function mountDuohongWorkspace(host, {
       const finalRows = finish.bound.flatMap(targetRows);
       for (const [i,{row}] of finalRows.entries()) {
         const matched = items[i].row;
+        delete row.materialUndo;
         Object.assign(row,{values:matched.values, edited:matched.edited, models:matched.models, modelNotice:matched.modelNotice,
           catalogueModel:matched.catalogueModel, result:matched.result, generated:true});
       }
@@ -899,23 +902,28 @@ export function mountDuohongWorkspace(host, {
     return pending.filter(inBatch).concat(pending.filter(item => !inBatch(item)));
   }
 
-  function revealEditor(index, child, focus = true) {
-    const row = host.querySelector('[data-order-line][data-index="' + index + '"][data-child="' + child + '"]');
-    if (focus) {
-      const control = [...row?.querySelectorAll('[data-duohong-action]:not(:disabled)') ?? []].find(el => !el.closest('details:not([open])') && el.getClientRects().length);
-      control?.focus({preventScroll:true});
-    }
-    row?.scrollIntoView({block:'nearest',inline:'nearest'});
+  function orderScrollArea() {
+    const list = host.querySelector('.dh-scroll');
+    if (!list) return null;
+    return getComputedStyle(list).overflowY === 'visible' ? host.closest('.main') : list;
   }
 
-  function fitEditor(index,child) {
-    const panel = host.querySelector('.dh-material-editor');
-    const list = host.querySelector('.dh-scroll');
+  function revealEditor(index, child, {editing = false, returnScroll} = {}) {
+    const area = orderScrollArea();
     const row = host.querySelector('[data-order-line][data-index="' + index + '"][data-child="' + child + '"]');
-    if (!panel || !row || !list) return;
-    const bounds = list.getBoundingClientRect();
-    if (panel.getBoundingClientRect().bottom > Math.min(bounds.bottom,innerHeight) || row.getBoundingClientRect().top < bounds.top) {
-      row.scrollIntoView({block:'start',inline:'nearest'});
+    if (!area || !row) return;
+    if (returnScroll != null) area.scrollTop = returnScroll;
+    const panel = editing && host.querySelector('.dh-material-editor');
+    const top = area.getBoundingClientRect().top + area.clientTop;
+    const start = row.getBoundingClientRect().top;
+    const end = (panel || row).getBoundingClientRect().bottom;
+    // Move only the surface that owns these orders, even inside the native ERP iframe.
+    area.scrollTop += Math.min(start - top, Math.max(0, end - (top + area.clientHeight)));
+    if (!editing) {
+      const controls = [...row.querySelectorAll('[data-duohong-action]:not(:disabled)')].filter(control =>
+        !control.closest('details:not([open])') && control.getClientRects().length);
+      const trigger = controls.find(control => control.dataset.duohongAction === 'line-review') ?? controls[0];
+      trigger?.focus({preventScroll:true});
     }
   }
 
@@ -923,21 +931,23 @@ export function mountDuohongWorkspace(host, {
     const row = rows.get(lineKey(index,child));
     if (!row || busy || entryRunning || batchRunning) return;
     const rowKey = draftRowKey(row);
-    const queue = scopeKeys ?? (batchKeys.includes(rowKey) ? batchKeys : [rowKey]);
-    const next = {index, child, rowKey, queue, search:'', page:0, choice:'', loading:true, entries:[], candidates:[],
-      scrollTop:host.querySelector('.dh-scroll')?.scrollTop ?? 0,
+    const queue = scopeKeys ?? [rowKey];
+    const next = {index, child, rowKey, queue, search:'', page:0, loading:true, entries:[], candidates:[],
+      scrollTop:orderScrollArea()?.scrollTop ?? 0,
       hasNext:pendingRows(queue).some(([key]) => key !== lineKey(index,child))};
     editor = next;
     render();
-    if (scroll) revealEditor(index,child);
-    host.querySelector('[data-review-search]')?.focus({preventScroll:true});
+    if (scroll) {
+      revealEditor(index,child,{editing:true});
+      next.scrollTop = orderScrollArea()?.scrollTop ?? 0;
+    }
+    host.querySelector('.dh-material-editor')?.focus({preventScroll:true});
     try {
       const entries = await materialCatalogue();
       if (signal.aborted || editor !== next) return;
       next.entries = entries;
       const candidates = [...(row.result?.recordedMaterials ?? []), ...(row.result?.materials ?? [])];
-      next.candidates = candidates.slice(0,6);
-      next.choice = entries.find(item => materialDraftName(item.name) === row.values.material)?.name || '';
+      next.candidates = [...new Map(candidates.map(item => [item.name,item])).values()].slice(0,6);
     } catch {
       if (editor !== next) return;
       next.error = '材质图册暂时无法读取，请收起后重试。';
@@ -947,7 +957,7 @@ export function mountDuohongWorkspace(host, {
         updateReviewChoices();
         const search = host.querySelector('[data-review-search]');
         if (search && next.entries.length) search.placeholder = '搜索全部 ' + next.entries.length + ' 款材质';
-        fitEditor(next.index,next.child);
+        revealEditor(next.index,next.child,{editing:true});
       }
     }
   }
@@ -956,53 +966,72 @@ export function mountDuohongWorkspace(host, {
     if (!editor) return;
     const output = host.querySelector('[data-review-results]');
     if (output) output.innerHTML = renderReviewChoices(editor,rows.get(lineKey(editor.index, editor.child)),escape,button);
-    const label = host.querySelector('[data-review-selection]');
-    if (label) {
-      label.hidden = !editor.choice;
-      label.querySelector('strong').textContent = materialDraftName(editor.choice || '');
-    }
-    const apply = host.querySelector('[data-duohong-action="review-apply"]');
-    if (apply) apply.disabled = !editor.choice || editor.loading || busy || entryRunning || batchRunning;
   }
 
-  async function applyReview() {
-    if (!editor || busy || entryRunning || batchRunning) return;
-    const {index, child, choice, entries} = editor;
-    const target = targetFor(index,child);
-    const match = entries.find(item => item.name === choice);
-    const currentRow = rows.get(lineKey(index,child));
-    if (!target || !match || !currentRow || draftRowKey(currentRow) !== editor.rowKey) return;
-    const value = materialDraftName(match.name);
+  function closeReview() {
     const current = editor;
+    editor = null;
+    render();
+    revealEditor(current.index,current.child,{returnScroll:current.scrollTop});
+  }
+
+  async function changeReviewMaterial(index, child, name) {
+    if (busy || entryRunning || batchRunning) return;
+    const current = editor;
+    const undoing = name === undefined;
+    const target = targetFor(index,child);
+    const currentRow = rows.get(lineKey(index,child));
+    if (!target || !currentRow) return;
+    const rowKey = draftRowKey(currentRow);
+    const undo = currentRow.materialUndo;
+    if (undoing) {
+      if (!undo || undo.rowKey !== rowKey || currentRow.values.material !== undo.applied) return;
+    } else if (current?.rowKey !== rowKey || current.loading || !current.entries.some(item => item.name === name)) return;
     const valid = () => !signal.aborted && current === editor;
     busy = true;
     render();
     let bound;
     let row;
+    let changed = false;
     try {
       const verified = await recheckTargets([target],snapshot.connection,valid,{exactImages:true});
       if (!verified) return;
       bound = verified.bound[0];
       row = rows.get(lineKey(bound.index,child));
-      if (!valid() || !row || draftRowKey(row) !== current.rowKey) return;
-      editEntryField(row,'material',value);
+      if (!valid() || !row || draftRowKey(row) !== rowKey) return;
+      if (undoing) {
+        if (row.materialUndo !== undo || row.values.material !== undo.applied) return;
+        row.values.material = undo.value;
+        if (undo.hadEdit) row.edited.material = undo.edit;
+        else delete row.edited.material;
+        row.colorNotice = undo.colorNotice;
+        delete row.materialUndo;
+        saveEntryEdits(row);
+      } else {
+        const applied = materialDraftName(name);
+        const previous = {rowKey, applied, value:row.values.material, edit:row.edited.material,
+          hadEdit:Object.hasOwn(row.edited,'material'), colorNotice:row.colorNotice};
+        editEntryField(row,'material',applied);
+        row.materialUndo = previous;
+      }
+      changed = true;
     } catch (err) {
       if (valid()) invalidateSnapshot(err?.code);
       return;
     } finally {
       busy = false;
-      if (!signal.aborted) render();
+      if (!changed && !signal.aborted) render();
     }
-    const remaining = pendingRows(current.queue);
+    const remaining = undoing ? [] : pendingRows(current.queue);
     editor = null;
-    batchMessage = '已确认子单 ' + (child + 1) + ' 的材质「' + value + '」。'
+    batchMessage = undoing ? '已撤销这条子单的材质修改。' : '子单 ' + (child + 1) + ' 草稿已改为「' + row.values.material + '」。'
       + (row.colorNotice ? '请核对该子单的颜色。' : '');
     if (remaining.length) {
       const [i,c] = remaining[0][0].split(':').map(Number);
       void reviewMaterial(i,c,true,current.queue);
     } else {
       render();
-      revealEditor(bound.index,child);
+      revealEditor(bound.index,child,{returnScroll:undoing ? undefined : current.scrollTop});
     }
   }
 
@@ -1184,26 +1213,22 @@ export function mountDuohongWorkspace(host, {
     } else if (action === 'line-photo') showEntryPhoto(control);
     else if (action === 'line-review') void reviewMaterial(index,child);
     else if (action === 'review-first') {
-      const first = pendingRows()[0];
-      if (first) void reviewMaterial(...first[0].split(':').map(Number),true);
+      const pending = pendingRows();
+      const first = pending[0];
+      if (first) {
+        const queue = batchKeys.includes(draftRowKey(first[1])) ? batchKeys : pending.map(([,row]) => draftRowKey(row));
+        void reviewMaterial(...first[0].split(':').map(Number),true,queue);
+      }
     } else if (action === 'review-choice' && editor) {
-      if (!editor.entries.some(item => item.name === control.dataset.name)) return;
-      editor.choice = control.dataset.name;
-      updateReviewChoices();
-      Array.from(host.querySelectorAll('[data-duohong-action="review-choice"]')).find(option => option.dataset.name === editor.choice)?.focus({preventScroll:true});
+      void changeReviewMaterial(editor.index,editor.child,control.dataset.name);
     } else if (action === 'review-page' && editor) {
       editor.page = Math.max(0,Number(control.dataset.page) || 0);
       updateReviewChoices();
       host.querySelector('[data-review-results] button:not(:disabled)')?.focus({preventScroll:true});
     } else if (action === 'review-cancel' && editor) {
-      const current = editor;
-      editor = null;
-      render();
-      const scroll = host.querySelector('.dh-scroll');
-      if (scroll) scroll.scrollTop = current.scrollTop;
-      revealEditor(current.index,current.child);
-    } else if (action === 'review-apply') {
-      void applyReview();
+      closeReview();
+    } else if (action === 'review-undo') {
+      void changeReviewMaterial(index,child);
     } else if (action === 'gallery') {
       dialogTrigger = control;
       gallery();
@@ -1211,6 +1236,13 @@ export function mountDuohongWorkspace(host, {
       dialogTrigger = control;
       showModelResults();
     }
+  }, {signal});
+
+  host.ownerDocument.addEventListener('keydown', event => {
+    if (!editor || event.key !== 'Escape' || event.defaultPrevented || event.isComposing
+      || host.ownerDocument.querySelector('dialog[open], :popover-open')) return;
+    event.preventDefault();
+    if (!busy && !entryRunning && !batchRunning) closeReview();
   }, {signal});
 
   host.addEventListener('change', event => {
@@ -1270,6 +1302,7 @@ export function mountDuohongWorkspace(host, {
       const row = entryRows[Number(index)];
       if (!row) return;
       row.edited = {};
+      delete row.materialUndo;
       row.values = productionDraft(row.line);
       saveEntryEdits(row);
       const card = control.closest('.dh-entry-line');

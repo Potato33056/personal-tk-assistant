@@ -538,7 +538,7 @@ try{
   assert.equal(report.writes,0);
   assert.equal(report.pageChanges,4);
   await checkListDrafts(app,native,reports);
-  report.checks.push('selected orders, isolated child drafts, inline full-catalogue search, cancel and confirm-next, responsive list and protected corrections after retry');
+  report.checks.push('selected orders, isolated child drafts, inline full-catalogue search, one-click correction and undo, batch-only advance, responsive list and protected corrections after retry');
   assert.deepEqual(report.errors,[]);
   report.checks.push('installed UI, preview, gallery entry, one click per hop across mirrored native paginators, disagreement and unsafe controls rejected, narrow layout, zero writes');
   report.passed=true;

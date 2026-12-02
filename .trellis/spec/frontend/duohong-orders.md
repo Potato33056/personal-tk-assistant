@@ -35,6 +35,8 @@ Apply this contract to the `workbench-orders` tab in Product Workbench. Read the
 
 ## 4. Validation and error handling
 
+A material choice immediately changes the bound local child draft. A row-level correction returns to that row and supports undo of its latest change, restoring the prior value and manual override state. Only a review started from the pending batch continues to another child. In the embedded drawer, keep the page header, sidebar and footer inside the viewport when opening or closing a correction on a long list.
+
 | Condition | Expected behavior |
 | --- | --- |
 | Missing optional host grant | Show an explicit authorization control |

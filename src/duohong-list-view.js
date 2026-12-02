@@ -29,27 +29,24 @@ export function renderReviewChoices(editor, row, escape, button) {
   const entries = editor.entries ?? [];
   const current = row?.values.material;
   const currentEntry = current && entries.find(item => materialDraftName(item.name) === current);
-  let choices;
-  let pageSize = 6;
-  if (query) {
-    choices = entries.filter(item => normalize(item.name).includes(query));
-  } else {
-    const candidates = [...(currentEntry ? [currentEntry] : []), ...(editor.candidates ?? [])];
-    if (candidates.length) pageSize = 3;
-    choices = candidates.length ? [...new Map(candidates.map(item => [item.name, item])).values()] : entries;
-  }
+  const byName = new Map(entries.map(item => [item.name, item]));
+  const rankedNames = new Set((editor.candidates ?? []).map(item => item.name));
+  const ranked = [...rankedNames].map(name => byName.get(name)).filter(Boolean);
+  if (ranked.length && currentEntry && !rankedNames.has(currentEntry.name)) ranked.push(currentEntry);
+  const showRanked = !query && ranked.length > 0;
+  const choices = showRanked ? ranked : entries.filter(item => normalize(item.name).includes(query));
   const error = editor.error ? `<p class="wb-note dh-review" role="alert">${escape(editor.error)}</p>` : '';
   if (!choices.length) return error || `<p class="wb-note" role="status">${query ? '没有匹配的材质。' : '暂无材质候选。'}</p>`;
+  const pageSize = showRanked ? ranked.length : 6;
   const pages = Math.ceil(choices.length / pageSize);
   const page = Math.min(Math.max(0, editor.page || 0), pages - 1);
   const visible = choices.slice(page * pageSize, (page + 1) * pageSize);
-  return error + `<div class="dh-review-choices">${visible.map(item => {
+  return error + `<div class="dh-review-choices${visible.length > 6 ? ' dh-review-choices--extra' : ''}">${visible.map(item => {
     const name = materialDraftName(item.name);
-    const chosen = item.name === editor.choice;
-    const label = chosen ? '✓ 已选择' : name === current ? '当前草稿' : '候选材质';
-    const image = item.url ? `<img src="${escape(item.url)}" alt="" loading="lazy">` : '';
-    return button(`${image}<span><small>${label}</small><strong>${escape(name)}</strong></span>`, 'review-choice',
-      `class="dh-material-choice" data-name="${escape(item.name)}" title="${escape(item.name)}" aria-pressed="${chosen}"`);
+    const active = name === current;
+    const image = item.url ? `<img src="${escape(item.url)}" alt="">` : '<span class="dh-choice-no-photo">暂无图</span>';
+    return button(`${image}<span class="dh-choice-name">${active ? '<small>当前</small>' : ''}${escape(name)}</span>`, 'review-choice',
+      `class="dh-material-choice" data-name="${escape(item.name)}" title="应用${escape(name)}" aria-label="将${escape(name)}用于当前子单"${active ? ' aria-current="true"' : ''}`);
   }).join('')}</div>` + (pages > 1 ? `<div class="dh-choice-pages" aria-label="材质候选翻页">
     <span>共 ${count(choices.length)} 款 · ${page + 1} / ${pages}</span>
     ${button('上一组', 'review-page', `class="wb-link" data-page="${page - 1}" ${page ? '' : 'disabled'}`)}
@@ -65,14 +62,16 @@ function rowPhoto(ctx, line, row) {
 function reviewPanel(ctx, line, row, attrs) {
   const {editor, button, escape} = ctx;
   const searchHint = editor.entries?.length ? `搜索全部 ${count(editor.entries.length)} 款材质` : '搜索材质';
-  return `<section class="dh-material-editor" aria-label="纠正子单 ${editor.child + 1} 的材质">
-    <div class="dh-review-head"><h3>改材质</h3><input type="search" data-review-search aria-label="搜索材质" autocomplete="off" value="${escape(editor.search)}" placeholder="${searchHint}"></div>
+  const photo = rowPhoto(ctx, line, row);
+  const source = row?.file || duohongOrderImage(line.image)
+    ? button(`${photo}<span>放大${row?.file ? '补选图' : '原图'}</span>`, 'line-photo', `class="dh-review-photo" ${attrs}`)
+    : `${photo}<span>子单原图</span>`;
+  return `<section class="dh-material-editor" tabindex="-1" aria-label="纠正子单 ${editor.child + 1} 的材质" ${ctx.busy || ctx.running ? 'inert aria-busy="true"' : ''}>
+    <div class="dh-review-head"><h3>改材质</h3><span>点选即保存到草稿${editor.hasNext ? '，并核对下一条' : ''}</span><input type="search" data-review-search aria-label="搜索材质" autocomplete="off" value="${escape(editor.search)}" placeholder="${searchHint}"></div>
     <div class="dh-review-compare">
-      <div class="dh-review-source">${rowPhoto(ctx, line, row)}<div><strong>${row?.file ? '本行补选图' : '子单原图'}</strong>${row?.values.model ? `<span>型号　${escape(row.values.model)}</span>` : ''}
-        ${row?.file || duohongOrderImage(line.image) ? button('放大原图', 'line-photo', `class="wb-link" ${attrs}`) : ''}</div></div>
+      <div class="dh-review-source">${source}${row?.values.model ? `<small>${escape(row.values.model)}</small>` : ''}</div>
       <div data-review-results>${renderReviewChoices(editor, row, escape, button)}</div>
     </div>
-    <div class="dh-review-foot"><span data-review-selection ${editor.choice ? '' : 'hidden'}>已选择　<strong>${editor.choice ? escape(materialDraftName(editor.choice)) : ''}</strong></span>${button('取消', 'review-cancel', attrs)}${button(editor.hasNext ? '确认并看下一条' : '确认材质', 'review-apply', `class="primary" ${attrs} ${editor.choice && !editor.loading ? '' : 'disabled'}`)}</div>
   </section>`;
 }
 
@@ -101,6 +100,9 @@ function lineCard(ctx, order, index, line, child) {
   if (hasDraft && !review && !materialLabel && !opened) actions.push(link('改材质', 'line-review'));
   if (hasDraft) actions.push(link('重新自动录单', 'line-entry'));
   if (canFillModel(order, line, ctx.snapshot.status)) actions.push(link('仅补填型号', 'line-model'));
+  const undo = row?.materialUndo && !opened
+    ? button('撤销', 'review-undo', `class="wb-link" title="撤销上次材质修改" aria-label="撤销子单 ${child + 1} 上次材质修改" ${attrs}`)
+    : '';
   const image = rowPhoto(ctx, line, row);
   const photo = row?.file || duohongOrderImage(line.image)
     ? button(image, 'line-photo', `class="dh-list-photo" aria-label="预览子单 ${child + 1} 原图" ${attrs}`)
@@ -112,7 +114,7 @@ function lineCard(ctx, order, index, line, child) {
     <div class="dh-order-value"><span class="dh-narrow-label">当前生产编码</span>${toText(line.code)}</div>
     <div class="dh-order-material"><span class="dh-narrow-label">草稿材质</span>${suggested ? '<small class="muted">参考候选</small>' : ''}${materialText}
       ${review ? '<span class="wb-state wb-state--warning">待核对</span>' : row?.edited?.material ? '<span class="wb-state wb-state--good">人工已确认</span>' : ''}</div>
-    <div class="dh-row-actions">${primary}<details class="dh-extra"><summary aria-label="子单 ${child + 1} 更多操作" title="更多操作">⋯</summary><div>${actions.join('')}</div></details></div>
+    <div class="dh-row-actions">${primary}${undo}<details class="dh-extra"><summary aria-label="子单 ${child + 1} 更多操作" title="更多操作">⋯</summary><div>${actions.join('')}</div></details></div>
   </div>${opened ? reviewPanel(ctx, line, row, attrs) : ''}`;
 }
 
