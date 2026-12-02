@@ -1,4 +1,7 @@
 import {designStem} from './duohong-library.js';
+import {referencePhotoAgreement, referencePhotoPixels} from './duohong-reference-photo.js';
+import {apertureDistance, lensDistance, readShellGeometry} from './duohong-shell-geometry.js';
+import {analyzeTrim, adjustTrimScores} from './duohong-shell-trim.js';
 
 // Local visual features. Production references and artwork use different parts of the photo.
 const cameraSize = [28, 24];
@@ -243,29 +246,44 @@ function boxesForReference(draw, aspect, fullBounds) {
   })];
 }
 
-export async function describeImage(blob, purpose, shellFrame) {
+export async function describeImage(blob, purpose, shellFrame, accessories = [], measured = null) {
   const bitmap = await createImageBitmap(blob, {resizeQuality: 'high'});
   try {
-    const draw = rasterize(bitmap);
-    const aspect = bitmap.width / bitmap.height;
-    const bounds = foreground(draw(blankBox, 64, 64), 64);
-    const descriptor = {aspect, exact: draw(blankBox, 24, 24)};
-    if (purpose === 'material' && shellFrame) {
-      descriptor.shells = [reviewedShell(bitmap, shellFrame)];
-    } else if (purpose !== 'design') {
-      const boxes = purpose === 'material' ? boxesForReference(draw, aspect, bounds) : [bounds];
-      descriptor.shells = boxes.map(box => shellFeatures(draw, box, aspect * box[2] / box[3]));
+    return describeBitmap(bitmap, purpose, shellFrame, accessories, measured);
+  } finally { bitmap.close(); }
+}
+
+export function describeBitmap(bitmap, purpose, shellFrame, accessories = [], measured = null) {
+  const draw = rasterize(bitmap);
+  const aspect = bitmap.width / bitmap.height;
+  const bounds = foreground(draw(blankBox, 64, 64), 64);
+  const descriptor = {aspect, exact: draw(blankBox, 24, 24)};
+  if (purpose === 'material' && shellFrame) {
+    descriptor.casePhoto = referencePhotoPixels(bitmap, shellFrame);
+    descriptor.shells = [reviewedShell(bitmap, shellFrame)];
+    descriptor.geometry = measured ?? readShellGeometry(bitmap, shellFrame);
+    if (!measured) descriptor.geometry.trim = analyzeTrim(bitmap, shellFrame, descriptor.geometry, false, accessories);
+  } else if (purpose !== 'design') {
+    const boxes = purpose === 'material' ? boxesForReference(draw, aspect, bounds) : [bounds];
+    descriptor.shells = boxes.map(box => shellFeatures(draw, box, aspect * box[2] / box[3]));
+    if (purpose === 'order') {
+      const [x, y, w, h] = bounds;
+      descriptor.casePhoto = referencePhotoPixels(bitmap, [x, y, x + w, y, x, y + h]);
+      const geometry = readShellGeometry(bitmap, null, bounds);
+      descriptor.geometry = geometry;
+      if (geometry) {
+        geometry.trim = analyzeTrim(bitmap, geometry.frame, geometry, true);
+        descriptor.subject = reviewedShell(bitmap, geometry.frame);
+      }
     }
-    if (purpose !== 'material') {
-      const print = region(bounds, 0.15, 0.34, 0.70, 0.50);
-      const deep = region(bounds, 0.22, 0.43, 0.56, 0.38);
-      const boxes = purpose === 'design' ? [print, deep, region(bounds, 0.07, 0.07, 0.86, 0.86)] : [print, deep];
-      descriptor.prints = boxes.map(box => printFeatures(draw, box));
-    }
-    return descriptor;
-  } finally {
-    bitmap.close();
   }
+  if (purpose !== 'material') {
+    const print = region(bounds, 0.15, 0.34, 0.70, 0.50);
+    const deep = region(bounds, 0.22, 0.43, 0.56, 0.38);
+    const boxes = purpose === 'design' ? [print, deep, region(bounds, 0.07, 0.07, 0.86, 0.86)] : [print, deep];
+    descriptor.prints = boxes.map(box => printFeatures(draw, box));
+  }
+  return descriptor;
 }
 
 function meanDifference(left, right) {
@@ -342,7 +360,7 @@ function rank(entries, distance, source, limit) {
   }).sort((first, second) => Number(second.exact) - Number(first.exact) || first.distance - second.distance).slice(0, limit);
 }
 
-export function rankShells(source, references) {
+export function rankShells(source, references, limit = 6) {
   const ranked = references.map(entry => {
     const target = entry.descriptor;
     const exact = sameImage(source, target);
@@ -358,10 +376,72 @@ export function rankShells(source, references) {
       return {distance, agreement};
     });
     const best = samples.reduce((a, b) => a.distance <= b.distance ? a : b);
-    return {entry, exact, samePhoto, ...best};
+    const cropAgreement = referencePhotoAgreement(source.casePhoto, target.casePhoto);
+    return {entry, exact, samePhoto, referenceCrop: cropAgreement >= 0.85 ? cropAgreement : 0, ...best};
   });
-  return ranked.sort((a, b) => Number(b.exact) - Number(a.exact) ||
-    Number(b.samePhoto) - Number(a.samePhoto) || a.distance - b.distance).slice(0, 6);
+  const photoFirst = (a, b) => Number(b.exact) - Number(a.exact) || Number(b.samePhoto) - Number(a.samePhoto);
+  ranked.sort((a, b) => photoFirst(a, b) || a.distance - b.distance);
+  const [first, second] = ranked;
+  if (first && second && first.agreement >= .90 && first.agreement - second.agreement >= .10 &&
+      second.distance - first.distance >= .035) first.confirmedOutline = true;
+  const {geometry, subject} = source;
+  if (!geometry || !subject || !ranked.length || ranked.some(item => !item.entry.descriptor.geometry)) {
+    return ranked.slice(0, limit);
+  }
+  const absent = ['ring', 'stand', 'wallet'].filter(key => source.shells[0][key] < .30);
+  for (const row of ranked) {
+    const {geometry: shape, shells: [shell]} = row.entry.descriptor;
+    const position = apertureDistance(geometry.window, shape.window);
+    const strength = Math.abs(geometry.window.strength - shape.window.strength);
+    const accessoryMismatch = row.entry.visibleAccessories?.some(key => absent.includes(key));
+    row.measures = {
+      camera: (meanDifference(subject.camera[0], shell.camera[0]) + meanDifference(subject.camera[1], shell.camera[1])) / 2,
+      rim: meanDifference(subject.rim, shell.rim),
+      window: position + .4 * strength,
+      outline: 1 - contourAgreement(subject.rimOutline, shell.rimOutline),
+      lenses: lensDistance(geometry.lenses, shape.lenses),
+      flat: position + strength + (accessoryMismatch ? .2 : 0)
+    };
+  }
+  // Bring unlike measurements onto the same scale. Identical evidence receives
+  // the same percentile, independent of catalogue order.
+  for (const key of Object.keys(first.measures)) {
+    const sorted = ranked.map(row => row.measures[key]).sort((a, b) => a - b);
+    const percentiles = new Map();
+    sorted.forEach((value, i) => {
+      if (!percentiles.has(value)) percentiles.set(value, i / Math.max(1, sorted.length - 1));
+    });
+    for (const row of ranked) row.measures[key] = percentiles.get(row.measures[key]);
+  }
+  const ringEvidence = Math.max(0, Math.min(1, (geometry.ring - .30) / .22));
+  const ringWeight = .75 * ringEvidence * ringEvidence * (3 - 2 * ringEvidence);
+  for (const row of ranked) {
+    const m = row.measures;
+    const accessories = row.entry.visibleAccessories ?? [];
+    const shellScore = geometry.clean ? m.flat : .25 * m.camera + .20 * m.rim + .35 * m.window + .20 * m.outline;
+    row.structureScore = (1 - geometry.lensWeight) * shellScore + geometry.lensWeight * m.lenses
+      - (geometry.wallet && accessories.includes('wallet') ? .95 : 0)
+      - (accessories.includes('ring') ? ringWeight : 0);
+  }
+  const refined = adjustTrimScores(geometry, ranked.map(row => row.entry.descriptor.geometry),
+    ranked.map(row => row.entry.visibleAccessories ?? []), ranked.map(row => row.structureScore));
+  ranked.forEach((row, i) => { row.structureScore = refined[i]; });
+  ranked.sort((a, b) => photoFirst(a, b) || Number(!!b.confirmedOutline) - Number(!!a.confirmedOutline) ||
+    b.referenceCrop - a.referenceCrop || a.structureScore - b.structureScore || a.distance - b.distance);
+  // A cluttered scene can send the pose detector to a neighboring object. Keep one
+  // independent whole-frame lead on review if the runner-up is distinctly farther
+  // away and the lead agrees with any clearly visible physical attachment.
+  const attachments = first.entry.visibleAccessories ?? [];
+  const accessoryConflict = (geometry.wallet && !attachments.includes('wallet')) ||
+    ((ringWeight >= .45 || geometry.trim?.band?.supported) && !attachments.includes('ring'));
+  if (second && !geometry.clean && !accessoryConflict && first.distance < .85 * second.distance) {
+    const position = ranked.indexOf(first);
+    if (position > 5 && !ranked[5].samePhoto && !ranked[5].referenceCrop) {
+      ranked.splice(position, 1);
+      ranked.splice(5, 0, first);
+    }
+  }
+  return ranked.slice(0, limit);
 }
 
 export function rankPrints(source, designs) {

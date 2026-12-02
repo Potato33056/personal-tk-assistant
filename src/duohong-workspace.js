@@ -763,7 +763,8 @@ export function mountDuohongWorkspace(host, {
       materialIndex ??= hasImage && catalogue.length ? await indexMaterials(catalogue, task.signal) : undefined;
       if (!current()) return;
       const photos = new Map();
-      for (const row of entryRows) {
+      for (const [index, row] of entryRows.entries()) {
+        progress('正在核对壳体 · 子单 ' + (index + 1) + ' / ' + entryRows.length);
         const photo = await describeEntryPhoto(row.line, row.file, task.signal);
         if (!current()) return;
         photos.set(row, photo);

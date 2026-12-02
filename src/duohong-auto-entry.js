@@ -1,6 +1,7 @@
 import {recognizeDuohongModels} from './duohong-model-page.js';
 import {isDesignFilename, listDesignImages, loadDesignIndex, saveDesignIndex} from './duohong-library.js';
 import {confirmedPrint, describeImage, rankPrints, rankShells} from './duohong-vision.js';
+import {cachedGeometry, shellIndexVersion} from './duohong-shell-index.js';
 
 const cdn = /(?:^|\.)(?:ibyteimg\.com|tiktokcdn(?:-us|-eu)?\.com)$/;
 const designIndexVersion = 2;
@@ -74,7 +75,7 @@ async function imageBlob(url, signal) {
   return response.blob();
 }
 
-async function indexEntries(entries, read, purpose, signal, onProgress = () => {}, saved = new Map()) {
+async function indexEntries(entries, read, purpose, signal, onProgress = () => {}, saved = new Map(), catalogueIndex) {
   const indexed = new Array(entries.length);
   let cursor = 0;
   let scanned = 0;
@@ -87,7 +88,9 @@ async function indexEntries(entries, read, purpose, signal, onProgress = () => {
         const entry = entries[position];
         const previous = saved.get(entry.relative);
         const unchanged = previous && previous.size === blob.size && previous.modified === blob.lastModified;
-        const descriptor = unchanged ? previous.descriptor : await describeImage(blob, purpose, entry.shellFrame);
+        const measured = catalogueIndex ? await cachedGeometry(entry, blob, catalogueIndex) : null;
+        const descriptor = unchanged ? previous.descriptor :
+          await describeImage(blob, purpose, entry.shellFrame, entry.visibleAccessories, measured);
         indexed[position] = entry.handle ? {...entry, file: blob, descriptor} : {...entry, descriptor};
       } catch {
         signal.throwIfAborted();
@@ -135,16 +138,61 @@ export async function loadMaterialCatalogue(signal) {
   });
 }
 
-export function indexMaterials(catalogue, signal) {
-  return indexEntries(catalogue, entry => imageBlob(entry.url, signal), 'material', signal);
+export async function indexMaterials(catalogue, signal) {
+  let measurements;
+  try {
+    const response = await fetch(new URL('./workbench-assets/shell-geometry.json', import.meta.url), {signal});
+    if (response.ok) {
+      const index = await response.json();
+      if (index.version === shellIndexVersion) measurements = index.images;
+    }
+  } catch {
+    signal.throwIfAborted();
+  }
+  return indexEntries(catalogue, entry => imageBlob(entry.url, signal), 'material', signal, undefined, undefined, measurements);
+}
+
+// Each child owns its worker so leaving a draft can stop its active CPU work.
+async function analyzeOrderBlob(blob, signal) {
+  if (typeof Worker !== 'function') return describeImage(blob, 'order');
+  const bitmap = await createImageBitmap(blob, {resizeQuality: 'high'});
+  let worker;
+  try {
+    signal.throwIfAborted();
+    worker = new Worker(new URL('./duohong-vision-worker.js', import.meta.url), {type: 'module'});
+    return await new Promise((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      const cleanup = () => signal.removeEventListener('abort', abort);
+      signal.addEventListener('abort', abort, {once: true});
+      worker.onmessage = ({data}) => {
+        cleanup();
+        if (data.error) reject(new Error(data.error));
+        else resolve(data.descriptor);
+      };
+      worker.onerror = event => {
+        cleanup();
+        event.preventDefault();
+        reject(new Error('壳体图像工作线程未加载'));
+      };
+      try { worker.postMessage(bitmap, [bitmap]); }
+      catch (error) { cleanup(); reject(error); }
+    });
+  } catch {
+    signal.throwIfAborted();
+    // A host that blocks module workers can still run the identical measurements.
+    return describeImage(blob, 'order');
+  } finally {
+    worker?.terminate();
+    bitmap.close();
+  }
 }
 
 async function orderDescriptor(line, file, signal) {
   signal.throwIfAborted();
-  if (file) return describeImage(file, 'order');
+  if (file) return analyzeOrderBlob(file, signal);
   const url = duohongOrderImage(line.image);
   if (!url) throw new Error('当前子单没有可用图片');
-  return describeImage(await imageBlob(url, signal), 'order');
+  return analyzeOrderBlob(await imageBlob(url, signal), signal);
 }
 
 export async function describeEntryPhoto(line, file, signal) {
@@ -164,10 +212,8 @@ export async function describeEntryPhoto(line, file, signal) {
 export function matchEntryMaterials(source, references) {
   const ranked = source ? rankShells(source, references) : [];
   const [first, second] = ranked;
-  const clearStructure = first?.agreement >= 0.90 && second &&
-    first.agreement - second.agreement >= 0.10 && second.distance - first.distance >= 0.035;
   const confirmed = first && !second?.exact && (first.exact ||
-    (first.samePhoto && !second?.samePhoto) || (!second?.samePhoto && clearStructure));
+    (first.samePhoto && !second?.samePhoto) || (!second?.samePhoto && first.confirmedOutline));
   return {materials: ranked.map(({entry}) => entry), matchedMaterial: confirmed ? first.entry : null};
 }
 
