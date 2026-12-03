@@ -15,12 +15,15 @@ const sample = {id:'9007199254740993459', shopId:'s-mx', title:'蓝色水波纹�
 const report = {checks:[], pageErrors:[], unexpectedRequests:[], realStore:false, paidRequests:0};
 const calls = [];
 let context;
+let groupsReady = false;
 
 function miaoshouResponse(pathname) {
   if (pathname === '/api/auth/account/getAccountInfo') return {result:'success', accountId:'fixture-mx', accountName:'Offline Account'};
-  if (pathname.endsWith('/getGroupList')) return {result:'success', group:[]};
+  if (pathname.endsWith('/getGroupList')) return groupsReady ? {result:'success', group:[{commonCollectBoxGroupId:'g-mx',name:'样品分组'}]} : {result:'success'};
   if (pathname.endsWith('/getGroupIdAndDetailCountMap')) return {result:'success', groupIdAndDetailCountMap:{}};
   if (pathname.endsWith('/getAccountShopList')) return {result:'success', shopList:[{shopId:sample.shopId, siteName:'墨西哥', platformShopName:'离线店铺'}]};
+  if (pathname.endsWith('/searchDetailList')) return {result:'success', total:0, detailList:[]};
+  if (pathname.endsWith('/searchItemList')) return {result:'success', total:0, itemList:[]};
   if (pathname.endsWith('/searchCollectBoxDetail')) return {result:'success', total:1, detailList:[{
     collectBoxDetailId:sample.id, authShopId:sample.shopId, title:sample.title, source:sample.source,
     price:20, stock:1, collectBoxDetailShopList:[{site:sample.site, shopId:sample.shopId}]
@@ -259,11 +262,37 @@ try {
   report.checks.push('第二个多鸿页展示自己的订单，SPA 离开订单路由会卸载面板');
 
   await erp.bringToFront();
-  await erp.setViewportSize({width:390,height:844});
   for (let i=0; i<2; i++) {
+    if(i===1)await erp.setViewportSize({width:390,height:844});
     const panel=await openDrawer(erp,'miaoshou-native',count);
     const row=panel.locator('.ms-personal-row').filter({hasText:sample.title});
     await row.waitFor();
+    if(i===0){
+      assert.ok(!calls.some(pathname=>/getGroupList|getGroupIdAndDetailCountMap|getAccountShopList/.test(pathname)));
+      await panel.locator('[data-ms-source=public]').click();
+      await panel.getByText('公用采集箱分组未就绪，请刷新后重试',{exact:true}).waitFor();
+      groupsReady=true;
+      await panel.locator('[data-ms-action=refresh]').click();
+      await panel.getByText('共 0 件',{exact:true}).waitFor();
+      await panel.locator('[data-ms-groups] option[value=g-mx]').waitFor({state:'attached'});
+      await panel.locator('[data-ms-source=store]').click();
+      await panel.getByText('共 0 件',{exact:true}).waitFor();
+      assert.deepEqual(await panel.locator('[data-ms-shops]').evaluate(select=>Array.from(select.selectedOptions,option=>option.value)),[sample.shopId]);
+      for(const [view,label] of [['workbench','采集改品'],['workbench-publish','上架管理'],['workbench-tasks','任务记录'],['miaoshou-native','采集箱改品']]){
+        await panel.locator('[data-nav="'+view+'"]').click();
+        await panel.getByRole('heading',{name:label,exact:true,level:1}).waitFor();
+        assert.equal(await panel.locator('[data-nav=workbench-publish]').count(),1);
+      }
+      await row.waitFor();
+      report.checks.push('妙手页内可切换采集改品、上架管理和任务记录；各数据源独立读取，公用分组失败后可刷新');
+    }else{
+      for(const name of ['上架管理','采集箱改品']){
+        await panel.getByRole('button',{name:'主菜单',exact:true}).click();
+        await panel.getByRole('button',{name,exact:true}).click();
+        await panel.getByRole('heading',{name,exact:true,level:1}).waitFor();
+      }
+      await row.waitFor();
+    }
     assert.equal(await panel.locator('[data-ms-source=tiktok]').getAttribute('aria-pressed'),'true');
     assert.equal(await panel.locator('.ms-personal-row').count(),1);
     const choice=row.locator('[data-ms-row]');

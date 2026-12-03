@@ -50,7 +50,24 @@ export function installMiaoshouPageToolsBridge({bindPublicTool,openAiWorkspace,g
       }
     }finally{generationLocks.delete(storageKey);}
   }
-  async function readSupport(bound,account){const request=(path,body)=>post(path,body,bound,account),[groupData,countData,shopData]=await Promise.all([request('/move/common_collect_box/getGroupList'),request('/move/common_collect_box/getGroupIdAndDetailCountMap'),request('/platform/tiktok/move/collect_box/getAccountShopList','')]);const data=shopData.data??shopData;if(!Array.isArray(groupData.group)||!record(countData.groupIdAndDetailCountMap)||!Array.isArray(data.shopList??data))throw fail('妙手分组或店铺列表格式未就绪，请刷新后重试');const groups=groupData.group.map(group=>({...group,name:group.name+'【'+(countData.groupIdAndDetailCountMap[group.commonCollectBoxGroupId]??0)+'】'})),shops=(data.shopList??data).filter(shop=>shop.siteName!=='全球');return {groups,shops};}
+  async function readSupport(bound,account,source){
+    if(source==='public'){
+      const [groupData,countData]=await Promise.all([
+        post('/move/common_collect_box/getGroupList',undefined,bound,account),
+        post('/move/common_collect_box/getGroupIdAndDetailCountMap',undefined,bound,account)
+      ]);
+      if(!Array.isArray(groupData.group)||!record(countData.groupIdAndDetailCountMap))throw fail('公用采集箱分组未就绪，请刷新后重试');
+      const groups=groupData.group.map(group=>({...group,name:group.name+'【'+(countData.groupIdAndDetailCountMap[group.commonCollectBoxGroupId]??0)+'】'}));
+      return {groups};
+    }
+    if(source==='store'){
+      const shopData=await post('/platform/tiktok/move/collect_box/getAccountShopList','',bound,account);
+      const data=shopData.data??shopData,shops=data.shopList??data;
+      if(!Array.isArray(shops))throw fail('妙手店铺列表未就绪，请刷新后重试');
+      return {shops:shops.filter(shop=>shop.siteName!=='全球')};
+    }
+    return {};
+  }
   const within=(items,rows)=>{if(!Array.isArray(items))throw fail('请选择当前列表中的商品');return items.map(item=>{const found=rows.get(miaoshouRowKey(item));if(!found)throw fail('商品已不在当前妙手列表，请刷新后重试');return found;});};
   const releaseReceipt=key=>{const gate=receiptGates.get(key);if(gate){receiptGates.delete(key);clearTimeout(gate.timer);gate.release();}};
   const changed=(changes,area)=>{if(area==='local')for(const [key,gate] of receiptGates)if(Object.hasOwn(changes,key)&&changes[key].newValue?.operationId!==gate.marker.operationId)releaseReceipt(key);};chromeApi.storage.onChanged?.addListener(changed);
@@ -69,7 +86,7 @@ export function installMiaoshouPageToolsBridge({bindPublicTool,openAiWorkspace,g
       if(action==='clearHistory'){const result=await imageHistory.clearCompleted();await bound.assertCurrent();return result;}
       const account=await fetchAccount(bound);if(options.expected?.accountScope&&options.expected.accountScope!==account.accountScope)throw Object.assign(fail('妙手账号已切换，请刷新工具'),{scopeChanged:true});
       const key=documentKey(bound.scope)+':'+account.accountScope+':'+source,rows=registry.get(key)||new Map(),pendingStorageKey=pendingKey(account);
-      if(action==='state'){const defaults=await getAiDefaults();return {account,pending:(await chromeApi.storage.local.get(pendingStorageKey))[pendingStorageKey]??null,generationPending:await generationPending(account),aiDefaults:{titlePrompt:String(defaults.titlePrompt||''),imageModel:String(defaults.imageModel||''),studioPage:defaults.studioPage},...await readSupport(bound,account)};}
+      if(action==='state'){const defaults=await getAiDefaults();return {account,pending:(await chromeApi.storage.local.get(pendingStorageKey))[pendingStorageKey]??null,generationPending:await generationPending(account),aiDefaults:{titlePrompt:String(defaults.titlePrompt||''),imageModel:String(defaults.imageModel||''),studioPage:defaults.studioPage},...await readSupport(bound,account,source)};}
       if(action==='ackGeneration'){const storageKey=String(options.storageKey||'');if(!storageKey.startsWith(generationPrefix(account)))throw fail('本人服务任务核对范围无效');if(generationLocks.has(storageKey))throw fail('本人服务任务仍在进行，请等待实际结果');generationLocks.add(storageKey);try{const marker=(await chromeApi.storage.local.get(storageKey))[storageKey];if(marker&&JSON.stringify(marker)!==options.pendingToken)throw fail('本人服务任务记录已更新，请重新读取后核对');await verify(bound,account);await chromeApi.storage.local.remove(storageKey);return null;}finally{generationLocks.delete(storageKey);}}
       if(action==='aiPrefs'||action==='saveAiPrefs'){if(!['title','image'].includes(options.kind))throw fail('未知AI工具');const prefKey='personal:miaoshouAi:'+options.kind,previous=(await chromeApi.storage.local.get(prefKey))[prefKey];const value=normalizeMiaoshouAiPrefs(options.kind,action==='saveAiPrefs'?options.value:previous);if(action==='saveAiPrefs'){await verify(bound,account);await chromeApi.storage.local.set({[prefKey]:value});}return value;}
       if(action==='ack'){if(locks.has(pendingStorageKey))throw fail('妙手操作仍在进行，请等待完成');locks.add(pendingStorageKey);try{const pending=(await chromeApi.storage.local.get(pendingStorageKey))[pendingStorageKey];if(pending){let token;try{token=JSON.parse(options.pendingToken);}catch{}if(token?.operationId!==pending.operationId)throw fail('妙手核对记录已更新，请刷新后重试');}await verify(bound,account);if(pending?.historyKey)await imageHistory.reveal(pending.historyKey,account);await chromeApi.storage.local.remove(pendingStorageKey);releaseReceipt(pendingStorageKey);return null;}finally{locks.delete(pendingStorageKey);}}

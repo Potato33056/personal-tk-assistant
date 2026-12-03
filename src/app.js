@@ -151,10 +151,10 @@ let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed
 let workbenchController=null;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.94';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.95';
 const erpDrawers={
   duohong:{label:'多鸿 ERP',view:'workbench-orders'},
-  miaoshou:{label:'妙手 ERP',view:'miaoshou-native'}
+  miaoshou:{label:'妙手 ERP',view:'miaoshou-native',additionalViews:['workbench','workbench-publish']}
 };
 function currentErpDrawer(){return embeddedPanelId && Object.hasOwn(erpDrawers,ctx.platform) ? erpDrawers[ctx.platform] : null;}
 let miaoshouBusy=false;
@@ -198,7 +198,8 @@ function render(){
   const menuFocus=menuWasOpen&&oldSidebar.contains(focused)?focused.dataset.nav:null;
   let previous='';
   const erpDrawer=currentErpDrawer();
-  const menu=erpDrawer?ui.menu.filter(item=>[erpDrawer.view,'workbench-tasks','settings',state.view].includes(item.id)):ui.menu;
+  const drawerViews=erpDrawer&&[erpDrawer.view,...(erpDrawer.additionalViews||[]),'workbench-tasks','settings',state.view];
+  const menu=drawerViews?ui.menu.filter(item=>drawerViews.includes(item.id)):ui.menu;
   const nav=menu.map(item=>{const group=item.group===previous?'':'<div class="caption">'+esc(item.group)+'</div>';previous=item.group;return group+'<button type="button" class="nav" data-nav="'+esc(item.id)+'" '+(state.view===item.id?'aria-current="page"':'')+' title="'+esc(item.label)+'" aria-label="'+esc(item.label)+'">' +navIcon(item.id)+'<span class="nav-label">'+esc(item.label)+'</span></button>';}).join('');
   const item=ui.menu.find(item=>item.id===state.view)||ui.menu[0];
   const title=state.titleProduct&&state.view==='products'?'AI 标题优化工作台':item.label;
