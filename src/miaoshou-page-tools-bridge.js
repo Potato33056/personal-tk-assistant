@@ -1,5 +1,5 @@
 import {createMiaoshouPageClient} from './miaoshou-page-tools-adapter.js';
-import {MIAOSHOU_PAGE_SOURCES,miaoshouRowKey,resolveMiaoshouSelectedScopes} from './miaoshou-page-tools.js';
+import {MIAOSHOU_PAGE_SOURCES,miaoshouRowKey,resolveMiaoshouSelectedScopes,readAllMiaoshouPages} from './miaoshou-page-tools.js';
 import {parseSellerJson} from './product-actions.js';
 import {buildMiaoshouStudioDraft,normalizeMiaoshouAiPrefs,miaoshouStudioConfig,MIAOSHOU_EDIT_PRESETS} from './miaoshou-page-tools-ai.js';
 import {readAiHistoryTask} from './ai-history.js';
@@ -82,23 +82,61 @@ export function installMiaoshouPageToolsBridge({bindPublicTool,openAiWorkspace,g
     void(async()=>{
       if(sender.id!==chromeApi.runtime.id)throw fail('妙手工具来源无效');const options=message.options||{},bound=await bindPublicTool(sender,message.contextEpoch,'miaoshou'),source=options.source,action=options.action;if(!Object.hasOwn(MIAOSHOU_PAGE_SOURCES,source))throw fail('当前数据源不支持');await bound.assertCurrent();
       if(action==='historyImage'){const result=await imageHistory.image(options.historyKey,options.slotKey,options.pick);await bound.assertCurrent();return result;}
-      if(action==='historyChoose'){await imageHistory.choose(options.historyKey,options.slotKey,{pick:options.pick,selected:options.selected});await bound.assertCurrent();return imageHistory.get(options.historyKey);}
       if(action==='clearHistory'){const result=await imageHistory.clearCompleted();await bound.assertCurrent();return result;}
       const account=await fetchAccount(bound);if(options.expected?.accountScope&&options.expected.accountScope!==account.accountScope)throw Object.assign(fail('妙手账号已切换，请刷新工具'),{scopeChanged:true});
       const key=documentKey(bound.scope)+':'+account.accountScope+':'+source,rows=registry.get(key)||new Map(),pendingStorageKey=pendingKey(account);
+      const titleKey=(id,site)=>'personal:miaoshouTitleResult:'+JSON.stringify([account.accountScope,source,id,site||'']);
+      async function rememberTitle(id,site,originalTitle,optimizedTitle,saved){
+        const key=titleKey(id,site),previous=(await chromeApi.storage.local.get(key))[key];
+        await chromeApi.storage.local.set({[key]:{originalTitle:previous?.originalTitle||originalTitle,
+          optimizedTitle,titleOptimized:saved,site:site||''}});
+      }
+      async function attachTitles(products){
+        if(!account.identityKnown||source==='store'||!products.length)return;
+        const keysFor=row=>(source==='public'?['']:row.titleSites||[]).map(site=>titleKey(row.id,site));
+        const saved=await chromeApi.storage.local.get(products.flatMap(keysFor));
+        for(const row of products){
+          const entries=keysFor(row).map(key=>saved[key]).filter(Boolean);
+          const entry=entries.length===1?entries[0]:entries.find(item=>item.optimizedTitle===row.title);
+          if(entry){row.originalTitle??=entry.originalTitle;row.optimizedTitle??=entry.optimizedTitle;row.titleOptimized??=entry.titleOptimized;}
+        }
+      }
       if(action==='state'){const defaults=await getAiDefaults();return {account,pending:(await chromeApi.storage.local.get(pendingStorageKey))[pendingStorageKey]??null,generationPending:await generationPending(account),aiDefaults:{titlePrompt:String(defaults.titlePrompt||''),imageModel:String(defaults.imageModel||''),studioPage:defaults.studioPage},...await readSupport(bound,account,source)};}
       if(action==='ackGeneration'){const storageKey=String(options.storageKey||'');if(!storageKey.startsWith(generationPrefix(account)))throw fail('本人服务任务核对范围无效');if(generationLocks.has(storageKey))throw fail('本人服务任务仍在进行，请等待实际结果');generationLocks.add(storageKey);try{const marker=(await chromeApi.storage.local.get(storageKey))[storageKey];if(marker&&JSON.stringify(marker)!==options.pendingToken)throw fail('本人服务任务记录已更新，请重新读取后核对');await verify(bound,account);await chromeApi.storage.local.remove(storageKey);return null;}finally{generationLocks.delete(storageKey);}}
       if(action==='aiPrefs'||action==='saveAiPrefs'){if(!['title','image'].includes(options.kind))throw fail('未知AI工具');const prefKey='personal:miaoshouAi:'+options.kind,previous=(await chromeApi.storage.local.get(prefKey))[prefKey];const value=normalizeMiaoshouAiPrefs(options.kind,action==='saveAiPrefs'?options.value:previous);if(action==='saveAiPrefs'){await verify(bound,account);await chromeApi.storage.local.set({[prefKey]:value});}return value;}
       if(action==='ack'){if(locks.has(pendingStorageKey))throw fail('妙手操作仍在进行，请等待完成');locks.add(pendingStorageKey);try{const pending=(await chromeApi.storage.local.get(pendingStorageKey))[pendingStorageKey];if(pending){let token;try{token=JSON.parse(options.pendingToken);}catch{}if(token?.operationId!==pending.operationId)throw fail('妙手核对记录已更新，请刷新后重试');}await verify(bound,account);if(pending?.historyKey)await imageHistory.reveal(pending.historyKey,account);await chromeApi.storage.local.remove(pendingStorageKey);releaseReceipt(pendingStorageKey);return null;}finally{locks.delete(pendingStorageKey);}}
       const client=operation=>createMiaoshouPageClient({assertCurrent:()=>verify(bound,account),request:(path,body,flags)=>post(path,body,bound,account,{...flags,operation})});
+      async function verifyRemoval(ids){
+        const {products,total}=await readAllMiaoshouPages(value=>client().list(value),{source:'tiktok'});
+        const known=new Set(products.map(row=>row.id));
+        if(products.length!==total||known.has('')||known.size!==total)throw fail('采集箱分页结果已变化，请重新核对删除结果');
+        const remaining=ids.filter(id=>known.has(id));
+        return {verified:remaining.length===0,remaining,count:ids.length,message:remaining.length?
+          '以下妙手 ID 仍在采集箱：'+remaining.join('、'):'已核对 '+ids.length+' 个妙手 ID 均已移出采集箱'};
+      }
+      if(action==='verifyRemoval'){
+        const marker=(await chromeApi.storage.local.get(pendingStorageKey))[pendingStorageKey];
+        if(!account.identityKnown||source!=='tiktok'||marker?.source!==source||marker.action!=='delete'||marker.accountId!==account.accountId||
+          JSON.stringify(marker)!==options.pendingToken||!marker.productIds?.length)throw fail('请刷新当前账号的删除记录后再核对');
+        return verifyRemoval(marker.productIds);
+      }
       if(action==='history')return {entries:await imageHistory.list(),account,pending:(await chromeApi.storage.local.get(pendingStorageKey))[pendingStorageKey]??null};
-      if(action==='list'){if(!Number.isSafeInteger(Number(options.page))||Number(options.page)<1||!Number.isSafeInteger(Number(options.pageSize))||Number(options.pageSize)<1)throw fail('妙手分页参数无效');const result=await client().list({...options,page:Number(options.page),pageSize:Number(options.pageSize)});for(const row of result.products)if(row.id)rows.set(miaoshouRowKey(row),row);registry.set(key,rows);await verify(bound,account);return result;}
+      if(action==='historyChoose'){
+        if(options.mode!==undefined){
+          const entry=await imageHistory.get(options.historyKey);
+          if(entry.accountScope!==account.accountScope||locks.has(pendingStorageKey)||(await chromeApi.storage.local.get(pendingStorageKey))[pendingStorageKey])throw fail('当前账号或写入状态已变化，请先核对再设置图片位置');
+        }
+        await imageHistory.choose(options.historyKey,options.slotKey,{pick:options.pick,selected:options.selected,mode:options.mode});
+        await bound.assertCurrent();return imageHistory.get(options.historyKey);
+      }
+      if(action==='list'){if(!Number.isSafeInteger(Number(options.page))||Number(options.page)<1||!Number.isSafeInteger(Number(options.pageSize))||Number(options.pageSize)<1)throw fail('妙手分页参数无效');const result=await client().list({...options,page:Number(options.page),pageSize:Number(options.pageSize)});await attachTitles(result.products);for(const row of result.products)if(row.id)rows.set(miaoshouRowKey(row),row);registry.set(key,rows);await verify(bound,account);return result;}
       if(!account.identityKnown)throw fail('无法确认当前妙手账号，列表可以查看；生成和商品写入需先重新打开妙手并读取真实账号 ID');
       if(action==='writeHistory'){
         if(options.restore!==undefined&&typeof options.restore!=='boolean')throw fail('原图还原参数无效');const prepared=await imageHistory.prepareWrite(options.historyKey,options.slotKeys,!!options.restore,account),context=prepared.entry.context;
         if(!options.restore&&(!record(options.expectedRefs)||prepared.picked.some(slot=>options.expectedRefs[slot.key]!==slot.candidates[slot.pick].ref)))throw fail('本机图片方案已变化，请重新读取后写入');
+        if(options.expectedPositions&&prepared.picked.some(slot=>options.expectedPositions[slot.key]!==JSON.stringify([slot.kind,slot.index,slot.mode])))throw fail('写回位置已变化，请重新核对所选图片');
         if(!prepared.replacements.length)return {status:'success',results:[],history:await imageHistory.get(options.historyKey)};
-        return queuedTransaction(bound,account,action,context.source,async operation=>{const current=await imageHistory.prepareWrite(options.historyKey,options.slotKeys,!!options.restore,account);if(!current.replacements.length)return {status:'success',results:[],history:await imageHistory.get(options.historyKey)};if(!options.restore&&current.picked.some(slot=>{const previous=prepared.picked.find(item=>item.key===slot.key);return !previous||previous.candidates[previous.pick].ref!==slot.candidates[slot.pick].ref;}))throw fail('本机图片方案已变化，请重新读取后写入');const result=await client(operation).replaceImages(context.source,context.productId,current.replacements,context.scope);await imageHistory.applyWrite(current,result,!!options.restore);return {...result,status:result.results.every(item=>item.ok)?'success':result.results.some(item=>item.ok)?'partial':'failed',history:await imageHistory.get(options.historyKey)};},{productIds:[context.productId],scope:context.scope,historyKey:options.historyKey});
+        return queuedTransaction(bound,account,action,context.source,async operation=>{const current=await imageHistory.prepareWrite(options.historyKey,options.slotKeys,!!options.restore,account);if(!current.replacements.length)return {status:'success',results:[],history:await imageHistory.get(options.historyKey)};if(!options.restore&&current.picked.some(slot=>{const previous=prepared.picked.find(item=>item.key===slot.key);return !previous||previous.mode!==slot.mode||previous.index!==slot.index||previous.candidates[previous.pick].ref!==slot.candidates[slot.pick].ref;}))throw fail('本机图片方案已变化，请重新读取后写入');const result=await client(operation).replaceImages(context.source,context.productId,current.replacements,context.scope);await imageHistory.applyWrite(current,result,!!options.restore);return {...result,status:result.results.every(item=>item.ok)?'success':result.results.some(item=>item.ok)?'partial':'failed',history:await imageHistory.get(options.historyKey)};},{productIds:[context.productId],scope:context.scope,historyKey:options.historyKey});
       }
       const items=within(options.items||[],rows);
       const aiBound={...bound,scope:{...bound.scope,accountScope:account.accountScope},verifyCurrent:()=>verify(bound,account)};
@@ -106,7 +144,9 @@ export function installMiaoshouPageToolsBridge({bindPublicTool,openAiWorkspace,g
       if(action==='generateTitle'){
         if(source==='store'||!items.length)throw fail('当前数据源不支持编辑');if(!generateTitle)throw fail('本人文字服务尚未接入');const row=items[0],region=String(options.region||''),site=source==='tiktok'?(row.titleSites.includes('TIKTOKGLOBAL')?'TIKTOKGLOBAL':row.titleSites.includes(region)?region:''):undefined;if(source==='tiktok'&&!site)throw fail('该商品未绑定当前站点，请选择已绑定站点');
         const actual=(await client().readItems(source,[row.id],'title',site)).filter(item=>item.id===row.id&&(source!=='tiktok'||item.raw.site===site));if(!actual.length)throw fail('妙手中找不到该商品，可能已删除');await verify(bound,account);
-        return generation(bound,account,source,row,action,['title',site||''],()=>generateTitle({title:actual[0].title,region,removeBrand:options.removeBrand!==false,enableCustomPrompt:!!options.enableCustomPrompt,customPrompt:String(options.customPrompt||'').slice(0,1500),product:{source,id:row.id,title:actual[0].title,...(site?{site}:{})}},aiBound),{job:'title',title:actual[0].title,source,productId:row.id,region,...(site?{site}:{})});
+        const result=await generation(bound,account,source,row,action,['title',site||''],()=>generateTitle({title:actual[0].title,region,removeBrand:options.removeBrand!==false,enableCustomPrompt:!!options.enableCustomPrompt,customPrompt:String(options.customPrompt||'').slice(0,1500),product:{source,id:row.id,title:actual[0].title,...(site?{site}:{})}},aiBound),{job:'title',title:actual[0].title,source,productId:row.id,region,...(site?{site}:{})});
+        if(result.t)await rememberTitle(row.id,site,actual[0].title,result.t,false);
+        return result;
       }
       if(action==='generateImage'){
         if(source==='store'||!items.length)throw fail('当前数据源不支持编辑');if(!generateImage)throw fail('本人图片服务尚未接入');const row=items[0],kind=options.kind,scope=assertSelectedImageScope(row);if(!['main','sku','detail'].includes(kind)||!Number.isInteger(options.index)||options.index<0)throw fail('图片位置无效');if(source==='tiktok'&&!row.imageTargets.some(target=>target.site===scope.site&&(target.shopId||'')===(scope.shopId||'')))throw fail('妙手图片目标店铺已变化，请重新读取');
@@ -123,13 +163,13 @@ export function installMiaoshouPageToolsBridge({bindPublicTool,openAiWorkspace,g
       if(action==='images'){if(source==='store')throw fail('当前数据源不支持编辑');const scopes=source==='tiktok'?resolveMiaoshouSelectedScopes(items,options.selectedScopes):undefined,ids=source==='tiktok'?scopes.map(scope=>scope.id):items.map(row=>row.id),result=ids.length?await client().images(source,ids,options.kinds||['main'],scopes):[];if(source==='tiktok'){const selections=imageSelections.get(key)||new Map();for(const row of items)selections.delete(row.id);for(const scope of scopes)selections.set(scope.id,scope);imageSelections.set(key,selections);}return {items:result};}
       if(action==='saveTitles'){
         const changes=(options.items||[]).map((item,index)=>{const row=items[index];if(source==='tiktok'&&!row.titleSites.includes(item.site))throw fail('妙手标题站点已变化，请重新读取');return {id:row.id,title:item.title,...(source==='tiktok'?{site:item.site}:{})};});
-        return queuedTransaction(bound,account,action,source,async operation=>{const results=await client(operation).saveTitles(source,changes);return {status:results.every(item=>item.ok)?'success':results.some(item=>item.ok)?'partial':'failed',results};},{productIds:changes.map(item=>item.id)});
+        return queuedTransaction(bound,account,action,source,async operation=>{const results=await client(operation).saveTitles(source,changes);for(const [index,change] of changes.entries())if(results.some(result=>result.id===change.id&&result.ok))await rememberTitle(change.id,change.site,items[index].title,change.title.trim().slice(0,255),true);return {status:results.every(item=>item.ok)?'success':results.some(item=>item.ok)?'partial':'failed',results};},{productIds:changes.map(item=>item.id)});
       }
       if(action==='replaceImages'){
         const row=items[0];if(!row)throw fail('请选择需要修图的商品');assertSelectedImageScope(row);if(source==='tiktok'&&!row.imageTargets.some(scope=>scope.site===options.scope?.site&&(scope.shopId||'')===(options.scope.shopId||'')))throw fail('妙手图片目标店铺已变化，请重新读取');
         return queuedTransaction(bound,account,action,source,async operation=>{const result=await client(operation).replaceImages(source,row.id,options.replacements,options.scope);return {...result,status:result.results.every(item=>item.ok)?'success':result.results.some(item=>item.ok)?'partial':'failed'};},{productIds:[row.id],scope:assertSelectedImageScope(row)});
       }
-      if(action==='delete'||action==='offsale'){if(!items.length)throw fail('请先勾选要处理的商品');if(action==='offsale'&&source!=='store')throw fail('仅店铺产品支持下架');return queuedTransaction(bound,account,action,source,operation=>action==='delete'?client(operation).remove(source,items):client(operation).offsale(items),{productIds:items.map(item=>item.id)});}
+      if(action==='delete'||action==='offsale'){if(!items.length)throw fail('请先勾选要处理的商品');if(action==='offsale'&&source!=='store')throw fail('仅店铺产品支持下架');return queuedTransaction(bound,account,action,source,async operation=>{if(action==='offsale')return client(operation).offsale(items);const result=await client(operation).remove(source,items);if(source==='tiktok'&&result.status==='success'){const check=await verifyRemoval(items.map(item=>item.id));if(!check.verified)throw new Error(check.message);return {...result,message:check.message};}return result;},{productIds:items.map(item=>item.id)});}
       throw fail('未知的妙手工具操作');
     })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,code:error.code,origins:error.origins,permissionToken:error.permissionToken,knownResult:!!error.knownResult,taskId:error.taskId,scopeChanged:!!error.scopeChanged,requestNotSent:!!error.requestNotSent,outcomeUnknown:!!error.outcomeUnknown}));return true;};
   chromeApi.runtime.onMessage.addListener(listener);return ()=>{chromeApi.runtime.onMessage.removeListener?.(listener);chromeApi.storage.onChanged?.removeListener?.(changed);for(const key of receiptGates.keys())releaseReceipt(key);};

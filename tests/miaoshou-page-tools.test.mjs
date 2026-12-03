@@ -2,9 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readSourceReference,sourceOnly} from './source-reference.mjs';
-import {buildMiaoshouPageList,miaoshouDuplicateTargets,miaoshouPaginationPages,normalizeMiaoshouPageList,readAllMiaoshouPages} from '../src/miaoshou-page-tools.js';
+import {buildMiaoshouPageList,miaoshouDuplicateTargets,miaoshouPaginationPages,normalizeMiaoshouPageList,readAllMiaoshouPages,miaoshouSelectedItem,miaoshouExportWorkbook,miaoshouExportSheet} from '../src/miaoshou-page-tools.js';
 import {buildMiaoshouItemInfoBody,buildMiaoshouSaveBody,miaoshouSkuImages,miaoshouDetailImages,applyMiaoshouImageEdits,createMiaoshouPageClient} from '../src/miaoshou-page-tools-adapter.js';
 const clone=value=>JSON.parse(JSON.stringify(value));
+test('TikTok selection pins supplier, ERP ID and unique shop without guessing from authShopId',()=>{
+  const row={id:'90071992547409999',sourceId:'00123',itemUrl:'https://www.shein.com.mx/p-p-00123.html',shopId:'authorized-owner',
+    imageTargets:[{site:'MX',shopId:'actual-shop',shopName:'Store MX'}]},account={accountId:'acct'};
+  assert.deepEqual([miaoshouSelectedItem(row,account).id,miaoshouSelectedItem(row,account).sid,miaoshouSelectedItem(row,account).shopId],[row.id,'00123','actual-shop']);
+  assert.match(miaoshouSelectedItem({...row,sourceId:'999'}).reason,/不一致/);
+  assert.match(miaoshouSelectedItem({...row,itemUrl:'https://other.example/p-p-00123.html'}).reason,/链接/);
+  assert.equal(miaoshouSelectedItem({...row,imageTargets:[{site:'TIKTOKGLOBAL'}]}).shopId,'');
+  assert.match(miaoshouSelectedItem({...row,imageTargets:[...row.imageTargets,{site:'US',shopId:'other'}]}).reason,/多个/);
+});
+test('exports preserve distinct ERP rows, supplier ID, actual currency, zero and false in XLSX',async()=>{
+  const raw={collectBoxDetailId:'90071992547409999',sourceItemId:'000123',title:'同名手机壳',currency:'MXN',price:0,stock:0,
+    originalTitle:'原始标题',optimizedTitle:'新标题',titleOptimized:false,InfringementInfo:{imageInfringement:false},gmtCreate:'2026-12-03 10:00:00'};
+  const rows=normalizeMiaoshouPageList({total:2,detailList:[raw,{...raw,collectBoxDetailId:'99',currency:undefined}]},'tiktok').products;
+  const sheet=miaoshouExportSheet(rows,'tiktok');
+  assert.equal(sheet.data.length,2);assert.equal(sheet.data[0]['妙手商品 ID'],raw.collectBoxDetailId);assert.equal(sheet.data[0]['货源 ID'],'000123');
+  assert.equal(sheet.data[0].货币,'MXN');assert.equal(sheet.data[1].货币,'');assert.equal(sheet.data[0].库存,0);assert.equal(sheet.data[0].是否已优化,false);assert.equal(sheet.data[0].图片是否侵权,false);
+  const xml=await miaoshouExportWorkbook(rows,'tiktok').text();assert.match(xml,/<row r="3">/);assert.match(xml,/90071992547409999/);assert.match(xml,/MXN/);assert.match(xml,/>false<\/t>/);
+  const store=normalizeMiaoshouPageList({total:1,itemList:[{platformItemId:'1',sellCnt:19,stock:0,gmtPlatformCreate:'created',gmtModify:'updated'}]},'store').products;
+  const exported=miaoshouExportSheet(store,'store').data[0];assert.equal(exported.销量,19);assert.equal(exported.库存,0);assert.equal(exported.发布时间,'created');assert.equal(exported.更新时间,'updated');
+});
 function original(relative,dependencies={}){const exports={};vm.runInNewContext(readSourceReference(relative),{a3_0x147ff1(){},a3_0x10f8(){},_0x61643e(){},_0x18aadf(){},a14_0x38d6(){},a0_0x59b2(){},URL,URLSearchParams})(name=>name.includes('esmodule-helpers')?{defineInteropFlag(){},export(target,key,getter){Object.defineProperty(target,key,{get:getter});},interopDefault:value=>({default:value})}:dependencies[name]||{}, {},exports);return exports;}
 const owner='project/background/miaoshouItemEdit__background__f0wjX.js';
 test('Miaoshou source list queries match original jRJx7 including fixed unpublished/onsale and real group/shop filters',sourceOnly,()=>{

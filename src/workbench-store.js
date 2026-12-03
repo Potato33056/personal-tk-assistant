@@ -13,14 +13,23 @@ const storedRun=run=>{const {events,calls,...rest}=run;return rest;};
 const uniqueCalls=state=>(state.runs||[]).flatMap(run=>(run.calls||[]).map(call=>({...call,runId:run.id,accountId:run.accountId||''})));
 const productView=row=>({...productSummary(row),bucket:productBucket(row),removedFlag:row.removed?1:0,updatedAt:Number(row.updatedAt||0),descendingUpdatedAt:-Number(row.updatedAt||0)});
 const runView=run=>({...runSummary(run),visibility:run.workflow==='probe'?'probe':'account:'+run.accountId,hasRuntime:run.runtime?1:0,updatedAt:Number(run.updatedAt||run.createdAt||0),descendingUpdatedAt:-Number(run.updatedAt||run.createdAt||0)});
-function recordsPage(state,{accountId,id,runId,page=1,pageSize=20}={}){
+function itemPage(run,options){
+ const ids=run?.productIds||[],pageSize=[20,50,100].includes(Number(options.pageSize))?Number(options.pageSize):20,pages=Math.max(1,Math.ceil(ids.length/pageSize)),page=Math.min(pages,Math.max(1,Math.floor(Number(options.itemPage)||1)));
+ return {ids:ids.slice((page-1)*pageSize,page*pageSize),itemPageInfo:{page,pageSize,pages,total:ids.length}};
+}
+function recordItem(run,id,row){
+ const saved=run.items?.[id],outcome=run.results?.[id]||saved?.outcome||(run.done?.includes(id)?'processed':'pending');
+ return {...(saved||{id,sid:row?.sid||'',title:row?.title||row?.sourceTitle||'',status:'',stage:'',error:'',updatedAt:run.updatedAt}),outcome};
+}
+function recordsPage(state,{accountId,id,runId,page=1,pageSize=20,itemPage:pageNumber=1}={}){
   const run=runId?state.runs.find(item=>item.id===runId):null;
   if(runId&&(!run||run.workflow!=='probe'&&run.accountId!==accountId))throw fail('任务不属于当前账号。','WORKBENCH_SCOPE');
   if(id&&!state.products.some(row=>row.id===id&&row.accountId===accountId))throw fail('商品不属于当前账号。','WORKBENCH_SCOPE');
   const events=uniqueEvents(state).filter(event=>runId?event.runId===runId:event.productId===id).sort((a,b)=>b.at-a.at||String(a.id).localeCompare(String(b.id)));
   const calls=state.runs.filter(item=>item.workflow==='probe'||item.accountId===accountId).flatMap(item=>(item.calls||[]).filter(call=>runId?item.id===runId:call.productId===id).map(call=>({...call,runId:item.id}))).sort((a,b)=>(b.startedAt||0)-(a.startedAt||0));
   const size=[20,50,100].includes(Number(pageSize))?Number(pageSize):20,pages=Math.max(1,Math.ceil(Math.max(events.length,calls.length)/size)),current=Math.max(1,Math.min(Math.floor(Number(page)||1),pages));
-  return {events:events.slice((current-1)*size,current*size),calls:calls.slice((current-1)*size,current*size),run:run?runSummary(run):null,pageInfo:{page:current,pageSize:size,pages,total:events.length},callTotal:calls.length};
+  const rows=itemPage(run,{pageSize,itemPage:pageNumber});
+  return {items:rows.ids.map(id=>recordItem(run,id,state.products.find(row=>row.id===id))),itemPageInfo:rows.itemPageInfo,events:events.slice((current-1)*size,current*size),calls:calls.slice((current-1)*size,current*size),run:run?runSummary(run):null,pageInfo:{page:current,pageSize:size,pages,total:events.length},callTotal:calls.length};
 }
 
 /** Normalized v2 keeps heavy details out of polling and single-product checkpoints. */
@@ -29,7 +38,7 @@ export function createWorkbenchStore({indexedDB=globalThis.indexedDB,name=NAME}=
   const requestValue=request=>new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
   const open=()=>opening??=new Promise((resolve,reject)=>{
     if(!indexedDB)return reject(fail('此浏览器无法使用商品工作台数据库。'));
-    const request=indexedDB.open(name,4);
+    const request=indexedDB.open(name,5);
     request.onupgradeneeded=event=>{
       const db=request.result,tx=request.transaction;
       if(!db.objectStoreNames.contains('state'))db.createObjectStore('state');
@@ -135,7 +144,8 @@ export function createWorkbenchStore({indexedDB=globalThis.indexedDB,name=NAME}=
       const pageSize=[20,50,100].includes(Number(options.pageSize))?Number(options.pageSize):20,pages=Math.max(1,Math.ceil(Math.max(total,callTotal)/pageSize)),page=Math.max(1,Math.min(Math.floor(Number(options.page)||1),pages));
       const readPage=name=>new Promise((resolve,reject)=>{const values=[],request=tx.objectStore(name).index(index).openCursor(range,'prev');let skipped=false;request.onerror=()=>reject(request.error);request.onsuccess=()=>{const cursor=request.result;if(!cursor)return resolve(values);if(!skipped&&(page-1)*pageSize){skipped=true;cursor.advance((page-1)*pageSize);return;}values.push(cursor.value);if(values.length>=pageSize)resolve(values);else cursor.continue();};});
       const [events,calls,run]=await Promise.all([readPage('events'),readPage('calls'),runId?requestValue(tx.objectStore('runViews').get(runId)):null]);
-      return {events,calls,run,pageInfo:{page,pageSize,pages,total},callTotal};
+      const rows=itemPage(runId?owner:null,options),items=await Promise.all(rows.ids.map(async id=>recordItem(owner,id,owner.items?.[id]?null:await requestValue(tx.objectStore('products').get(id)))));
+      return {events,calls,run,items,itemPageInfo:rows.itemPageInfo,pageInfo:{page,pageSize,pages,total},callTotal};
     }),
     change:mutator=>mutate(mutator),update:(scope,mutator)=>mutate(mutator,scope),
     recover:mutator=>mutate(mutator,async tx=>{

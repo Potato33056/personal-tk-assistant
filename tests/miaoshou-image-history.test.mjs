@@ -22,6 +22,20 @@ const edit=(extra={})=>({job:'edit',source:'public',productId,title:'Original ac
 async function record(f,key,context,taskIds,current=account,more={}){return f.history.record({key,account:current,context,taskIds,outcome:'completed',...more});}
 
 // The fixture simulates actual native ERP GET/upload/save/GET; it never fabricates a history receipt.
+test('studio choices persist a different placement per original image and lock it after verified write',async()=>{
+  const f=historyFixture(),context=studio();
+  f.tasks.set('set',task('set',[generated(0),generated(1),generated(2)],context));
+  const entry=await record(f,'slot-modes',context,['set']);
+  await f.history.choose(entry.key,'studio:0',{mode:'replace'});
+  await f.history.choose(entry.key,'studio:2',{selected:false});
+  await assert.rejects(f.history.choose(entry.key,'studio:2',{mode:'replace'}),/位置/);
+  const draft=await f.history.prepareWrite(entry.key,entry.slots.map(slot=>slot.key),false,account);
+  assert.deepEqual(draft.replacements.map(edit=>[edit.mode,edit.sourceUrl]),[['replace',original[0]],['append',undefined]]);
+  await f.history.applyWrite(draft,{results:draft.replacements.map((edit,index)=>({kind:edit.kind,index:edit.index,mode:edit.mode,ok:true,url:uploaded(index),targetIndex:index}))},false);
+  await assert.rejects(f.history.choose(entry.key,'studio:0',{mode:'append'}),/位置/);
+  const undo=await f.history.prepareWrite(entry.key,['studio:0','studio:1'],true,account);
+  assert.deepEqual(undo.replacements.map(edit=>[edit.mode,edit.resultUrl]),[['replace',original[0]],['remove','']]);
+});
 function erpFixture({images=original,source='public',scope,transfer,id=productId}={}){
   const state={raw:{...(source==='public'?{commonCollectBoxDetailId:id}:{detailId:id,...scope}),title:'Original actual product',imgUrls:[...images],notes:images.map(url=>'<p><img src="'+url+'" /></p>').join(''),opaque:{retain:'native raw field'}},calls:[],saves:[],uploads:[],loseSave:false};
   const request=async(path,body,flags={})=>{

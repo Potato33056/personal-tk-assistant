@@ -125,8 +125,10 @@ test('a newly authorized task can use account B after persisted executor runtime
   assert.ok(events.some(x=>x[0]==='erp'&&x[2]==='account-B'));
   assert.ok(events.filter(x=>x[0]==='erp').every(x=>x[3]!==1),'new account cannot reuse the old account execution document');
   assert.deepEqual(state.products.find(p=>p.id==='old-A-product').pending,{...oldPending,unknown:true});
-  await engine.control({runId:'old-A-run',command:'retry'});await engine.drain();
-  const after=await store.read();assert.equal(after.runs.find(r=>r.id==='old-A-run').status,'blocked','old account A task stays bound to A');
+  const previous=state.runs.find(r=>r.id==='old-A-run');
+  for(const command of ['retry','resume','pause','stop'])await assert.rejects(engine.control({runId:'old-A-run',command}),error=>error.code==='WORKBENCH_SCOPE');
+  await engine.drain();
+  const after=await store.read();assert.deepEqual(after.runs.find(r=>r.id==='old-A-run'),previous,'old account A task stays unchanged when controlled from B');
   assert.equal(events.filter(x=>x[0]==='erp').length,1,'old A retry cannot execute against B');
 });
 

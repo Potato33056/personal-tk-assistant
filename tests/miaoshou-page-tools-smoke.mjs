@@ -25,9 +25,30 @@ try{
   await page.getByText('共 3 件',{exact:true}).waitFor();assert.equal(await page.locator('[data-ms-size]').inputValue(),'100');assert.equal(await page.locator('[data-ms-groups]').count(),1);assert.equal(await page.locator('[data-ms-action=delete]').isDisabled(),true);assert.equal(await page.locator('[data-ms-action=ai-title]').isEnabled(),true);checks.push('原三个数据源/100默认/真实分组/未选本页AI与已选删除规则');
   await page.evaluate(()=>{
     const f=fixture;f.ui.destroy();
-    f.ui=f.module.mountMiaoshouPageTools(document.querySelector('#host'),{request:f.request,pageUrl:'https://erp.91miaoshou.com/#/tiktok/collect_box',openAi:options=>{f.singleEdit=options;}});
+    f.ui=f.module.mountMiaoshouPageTools(document.querySelector('#host'),{request:f.request,pageUrl:'https://erp.91miaoshou.com/#/tiktok/collect_box',
+      onSelectionChange:snapshot=>{f.selection=snapshot;},onEditSelection:snapshot=>{f.workbenchSelection=snapshot;},openAi:options=>{f.singleEdit=options;}});
   });
   await page.locator('[data-ms-source=tiktok][aria-pressed=true]').waitFor();
+  await page.locator('[data-ms-row]').nth(1).check();
+  assert.deepEqual(await page.evaluate(()=>[fixture.selection.total,fixture.selection.ready,fixture.selection.items.map(row=>row.id)]),[3,false,['2']]);
+  await page.locator('[data-ms-duplicates]').check();
+  assert.equal(await page.evaluate(()=>fixture.ui.getSelection().count),0);
+  await page.locator('[data-ms-action=export]').click();
+  assert.match(await page.locator('.ms-export-preview').innerText(),/2 行/);
+  const downloading=page.waitForEvent('download');await page.locator('[data-ms-action=export-current]').click();
+  const download=await downloading;assert.match(download.suggestedFilename(),/筛选结果_2件.xlsx$/);
+  const xlsx=fs.readFileSync(await download.path()).toString();assert.match(xlsx,/<row r="3">/);assert.doesNotMatch(xlsx,/<row r="4">/);
+  await page.locator('[data-ms-row]').nth(1).check();await page.locator('[data-ms-action=duplicate-mutation]').click();
+  assert.match(await page.locator('.ms-preview-table tbody tr').first().innerText(),/保留/);
+  assert.match(await page.locator('.ms-preview-table tbody tr').last().innerText(),/将删除/);
+  await page.locator('[data-ms-action=cancel]').click();await page.locator('[data-ms-duplicates]').uncheck();
+  await page.locator('[data-ms-search]').fill('Different');await page.locator('[data-ms-search]').press('Enter');
+  assert.equal(await page.locator('[data-ms-row]').count(),1);
+  await page.locator('[data-ms-single=detail]').click();await page.locator('[data-ms-detail-edit=workbench]').click();
+  assert.deepEqual(await page.evaluate(()=>fixture.workbenchSelection.items.map(row=>row.id)),['3']);
+  await page.evaluate(()=>fixture.ui.clearSelection());assert.equal(await page.locator('[data-ms-row]:checked').count(),0);
+  await page.locator('[data-ms-action=clear-filter]').click();
+  checks.push('当前筛选两件的实际 XLSX 两行；删除重复项展示保留与删除清单；缺失来源的明确勾选仍保留并阻断改品；清空与单行范围同步');
   await page.locator('[data-ms-single=detail]').nth(1).click();
   const detail=page.locator('dialog[open] .ms-detail-values');
   assert.equal(await detail.locator('dd').nth(1).textContent(),'2');
@@ -35,6 +56,18 @@ try{
   await page.locator('[data-ms-detail-edit=ai-title]').click();
   assert.deepEqual(await page.evaluate(()=>fixture.singleEdit.items.map(row=>row.id)),['2']);
   assert.equal(await page.evaluate(()=>fixture.singleEdit.source),'tiktok');
+  await page.locator('[data-ms-search]').fill('Different');await page.locator('[data-ms-search]').press('Enter');
+  await page.locator('[data-ms-row]').first().check();
+  await page.evaluate(async()=>{
+    const f=fixture,offset=f.requests.length;f.account.accountId='erp-b';f.account.accountScope='scope-b';
+    await f.ui.refresh({refreshState:true});
+    const requests=f.requests.slice(offset),state=requests.find(request=>request.action==='state'),list=requests.find(request=>request.action==='list');
+    if(state.expected!==undefined||list.expected.accountId!=='erp-b')throw new Error('重新绑定使用了旧账号');
+    const snapshot=f.ui.getSelection();if(snapshot.count||snapshot.total!==3||snapshot.accountId!=='erp-b')throw new Error('切换账号时未重置选择');
+    f.account.accountId='erp-a';f.account.accountScope='real-fixture-hash';await f.ui.refresh({refreshState:true});
+  });
+  assert.equal(await page.locator('[data-ms-search]').inputValue(),'');assert.equal(await page.locator('[data-ms-row]').count(),3);
+  checks.push('切换妙手账号后重新获取身份，清空旧选择和筛选，后续列表请求绑定新账号');
   await page.evaluate(()=>{
     const f=fixture; f.ui.destroy();
     f.ui=f.module.mountMiaoshouPageTools(document.querySelector('#host'),{

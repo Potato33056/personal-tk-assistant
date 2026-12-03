@@ -9,7 +9,7 @@ export async function readWorkbenchPageContext({expectedUrl, expectedAccountId =
   const blocked = /\/risk\/challenge|\/captcha|\/login(?:\/|$)/.test(location.pathname) ||
     [...document.querySelectorAll('input[type=password],iframe[src*=captcha]')].some(visible);
   if (blocked) return {href:location.href,connected:false,verification:true,kind:erp?'erp':'source'};
-  if (source) return {href:location.href,connected:true,kind:'source'};
+  if (source) return {href:location.href,connected:true,kind:'source',readyState:document.readyState};
   try {
     const response = await fetch('/api/auth/account/getAccountInfo',{credentials:'include',redirect:'error',cache:'no-store'});
     if (!response.ok) return {href:location.href,connected:false,kind:'erp'};
@@ -19,7 +19,7 @@ export async function readWorkbenchPageContext({expectedUrl, expectedAccountId =
     const rawId = data.accountId;
     const accountId = typeof rawId === 'string' ? rawId.trim() : Number.isSafeInteger(rawId) ? String(rawId) : '';
     if (expectedAccountId && expectedAccountId !== accountId) return changed();
-    const result = {href:location.href,connected:true,kind:'erp',accountId,shops:[]};
+    const result = {href:location.href,connected:true,kind:'erp',accountId,shops:[],readyState:document.readyState};
     if (includeShops && accountId) {
       const response = await fetch('/api/platform/tiktok/move/collect_box/getAccountShopList',{
         method:'POST',body:'',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8'},
@@ -45,7 +45,7 @@ export async function readWorkbenchPageContext({expectedUrl, expectedAccountId =
   }
 }
 
-export async function readWorkbenchListing({turn = false, previous = '', expectedUrl}) {
+export async function readWorkbenchListing({turn = false, previous = '', expectedUrl, observation = false}) {
   const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible';
   const allowed = () => location.href === expectedUrl && ['https://www.shein.com.mx','https://shein.com.mx'].includes(location.origin);
   const blocked = () => !allowed() || /\/risk\/challenge|\/captcha/.test(location.pathname) ||
@@ -57,6 +57,9 @@ export async function readWorkbenchListing({turn = false, previous = '', expecte
       card.querySelector('img[alt]')?.alt || link.title || '';
     return [{url:link.href,title:title.trim(),text:card.innerText.slice(0,1200)}];
   });
+  const signature = cards => cards.map(card=>{
+    try{return new URL(card.url).pathname.match(/-p-(\d{1,20})\.html$/)?.[1]||'-';}catch{return '-';}
+  }).join(',');
   const blockedResult=()=>!allowed()?{error:'希音选品页面已变化。',scopeChanged:true,requestNotSent:true}:{error:'希音需要登录或安全验证，请在网页处理后重试。',verification:true,requestNotSent:true};
   if (blocked()) return blockedResult();
   const nextButtons = () => [...document.querySelectorAll('.sui-pagination__next')].filter(el =>
@@ -64,16 +67,75 @@ export async function readWorkbenchListing({turn = false, previous = '', expecte
     !/(^|[\s_-])(?:is-)?disabled(?:$|\s)/.test(el.className));
   if (turn) {
     const next = nextButtons();
-    if (next.length !== 1) return {cards:[],next:false};
-    if (!allowed()) return {error:'希音选品页面已变化。',scopeChanged:true,requestNotSent:true};
-    next[0].click();
+    if (next.length !== 1 || !previous || signature(read()) !== previous) return {error:'希音下一页按钮或商品列表已变化，请重新核对选款。',scopeChanged:true,requestNotSent:true};
+    // Return the click authorization before a full navigation destroys this document.
+    setTimeout(() => {
+      const [current,...others]=nextButtons();
+      if(allowed()&&next[0].isConnected&&current===next[0]&&!others.length&&signature(read())===previous){
+        globalThis.__tkWorkbenchLastPageTurn=previous;
+        next[0].click();
+      }
+    }, 0);
+    return {scheduled:true};
   }
   const end = Date.now()+11000;
   do {
     if (blocked()) return blockedResult();
     const cards = read();
-    if (cards.length && (!turn || cards[0].url !== previous)) return {cards,next:nextButtons().length===1};
+    const key=signature(cards);
+    if (cards.length && key !== previous) {
+      const count = nextButtons().length;
+      return count > 1 ? {error:'希音出现多个下一页按钮，请核对选款页面。',requestNotSent:true} :
+        {cards,signature:key,next:count===1,clicked:!!previous&&globalThis.__tkWorkbenchLastPageTurn===previous};
+    }
+    if (observation) return {waiting:true};
     await new Promise(resolve=>setTimeout(resolve,180));
   } while(Date.now()<end);
-  return turn ? {cards:[],next:false} : {error:'希音尚未加载可核对的商品卡片。',requestNotSent:true};
+  return {error:'希音尚未加载可核对的商品卡片。',requestNotSent:true};
+}
+
+// Read the same unpublished rows shown by the native TikTok box. Return only
+// identifiers and the requested records across the isolated-world boundary.
+export async function readWorkbenchNativePage({pageNo,items,expectedUrl}) {
+  if(location.href!==expectedUrl||expectedUrl!=='https://erp.91miaoshou.com/tiktok/collect_box/items')
+    return {error:'原生商品核对页已切换。',scopeChanged:true,requestNotSent:true};
+  const response=await fetch('/api/platform/tiktok/move/collect_box/searchCollectBoxDetail',{
+    method:'POST',credentials:'include',redirect:'error',cache:'no-store',
+    headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8'},
+    body:new URLSearchParams({claimPublishShopStatus:'published',titleType:'multi',remarkType:'multi',status:'notPublished',
+      pageNo:String(pageNo),pageSize:'1000',filterCidSite:'TIKTOKGLOBAL'}).toString()
+  });
+  if(!response.ok)return {error:'无法读取妙手 TikTok 待发布记录。',verification:[401,403].includes(response.status),requestNotSent:true};
+  // This function is injected into an isolated document. Preserve the original
+  // JSON integer token before converting native product/shop/source IDs to strings.
+  const raw=JSON.parse(await response.text(),(_key,value,context)=>
+    typeof value==='number'&&!Number.isSafeInteger(value)&&/^-?\d+$/.test(context?.source||'')?context.source:value);
+  const outer=raw?.data??raw,data=outer?.data??outer,count=outer?.total??data?.total;
+  if(location.href!==expectedUrl||raw?.result&&raw.result!=='success'||outer?.result&&outer.result!=='success'||
+     !Array.isArray(data?.detailList)||count==null||count===''||!Number.isSafeInteger(Number(count))||Number(count)<0)
+    return {error:'妙手没有返回可核对的原生商品列表及总数。',requestNotSent:true};
+  const ids=[],matches=[];
+  const identity=value=>typeof value==='string'?value.trim():Number.isSafeInteger(value)?String(value):'';
+  for(const row of data.detailList){
+    const id=identity(row?.collectBoxDetailId);
+    if(!/^\d{1,20}$/.test(id))return {error:'妙手列表返回的商品 ID 无法精确核对。',requestNotSent:true};
+    ids.push(id);
+    let sid='',sourceUrl='';
+    try{
+      const url=new URL(row.sourceItemUrl);
+      if(['https://www.shein.com.mx','https://shein.com.mx'].includes(url.origin)&&!url.username&&!url.password){
+        sid=url.pathname.match(/-p-(\d{1,20})\.html$/)?.[1]||'';
+        url.search='';url.hash='';sourceUrl=sid?url.href:'';
+      }
+    }catch{}
+    if(!items.some(item=>item.id===id||item.sid===sid||item.sid===identity(row.sourceItemId)))continue;
+    if(row.sourceItemId!=null&&identity(row.sourceItemId)!==sid)return {error:'妙手商品的货源 ID 与来源链接不一致。',scopeChanged:true,requestNotSent:true};
+    const shops=Array.isArray(row.collectBoxDetailShopList)?row.collectBoxDetailShopList:[],
+      scopes=shops.map(shop=>({shopId:identity(shop?.shopId),site:String(shop?.site||'').toUpperCase(),
+        shopName:String(shop?.shopName||shop?.platformShopName||'').trim()}));
+    if(!shops.length&&row.editModel!=='shop')scopes.push({shopId:'',shopName:'',site:String(row.site||'TIKTOKGLOBAL').toUpperCase()});
+    matches.push({id,sid,sourceUrl,scopes,title:typeof row.title==='string'?row.title.trim().slice(0,400):'',
+      image:typeof row.listThumbnail==='string'?row.listThumbnail:''});
+  }
+  return {total:Number(count),ids,matches};
 }

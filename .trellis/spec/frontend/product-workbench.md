@@ -24,6 +24,10 @@ This is an explicitly requested additional module, sourced from the user's phone
 - Schema-4 workbench storage keeps heavy records separate from indexed summaries, events and calls. Default product/run/history pages use bounded cursors/counts; keyword/issue scans may inspect summaries. Normal paged polling/history are bounded; selected explicit actions, previews, query-check snapshots and task initialization may still load full state. The migration path supports v1/v2/v3 and must preserve account ownership, pending intent, receipts, calls and approvals; current real IndexedDB migration evidence covers v1/v2.
 - Reuse analysis/copy only with compatible source and image evidence, provider/base/protocol/model, rules and catalog. Display provenance and invalidation reasons. Selected retries retain successful rows and accumulated call audit/budget. Report processed separately from succeeded, review and skipped.
 
+- Edit-only runs use the exact selected record IDs or native pending-box references. Revalidate each native ERP ID, supplier ID, shop and account. A native binding or proof mismatch is a visible stop.
+- Treat a manual-only save as an explicit execution constraint. A changed source, draft or SKU invalidates it before any paid operation. Preserve targeted-retry and remaining-work counts separately.
+- Apply source link deduplication by supplier ID before enforcing the requested quantity. Accept owned navigation only within the same supplier item or expected search page; retain both plugin waiting phases.
+
 ## Validation
 
 Use independent functional tests for durable queue recovery and mutation correlation, real installed MV3 fixtures for sender/document and asset availability, and pointer-driven internal dialog/layout tests. Record actual supplier/ERP/provider acceptance separately. Shipping reference subdirectories requires the build, manifest, updater and package hash verification to agree on allowed relative paths; reject traversal, links and duplicate names.

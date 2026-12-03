@@ -22,7 +22,7 @@ function miaoshouResponse(pathname) {
   if (pathname.endsWith('/searchItemList')) return {result:'success', total:0, itemList:[]};
   if (pathname.endsWith('/searchCollectBoxDetail')) return {result:'success', total:1, detailList:[{
     collectBoxDetailId:sample.id, authShopId:sample.shopId, title:sample.title, source:sample.source,
-    price:20, stock:0, gmtCreate:sample.time, collectBoxDetailShopList:[{site:sample.site, shopId:sample.shopId, shopName:'离线店铺'}]
+    price:20, currency:'CNY', stock:0, sourceItemId:'1234567', sourceItemUrl:'https://www.shein.com.mx/p-p-1234567.html', gmtCreate:sample.time, collectBoxDetailShopList:[{site:sample.site, shopId:sample.shopId, shopName:'离线店铺'}]
   }]};
   return null;
 }
@@ -271,14 +271,23 @@ try {
       await panel.locator('[data-wb-action=settings]').click();
       await panel.getByRole('heading',{name:'工作台设置',exact:true}).waitFor();
       await panel.locator('dialog[open] [data-wb-action=close-dialog]').first().click();
-      await panel.locator('[data-wb-action=links]').click();
-      await panel.locator('[name=urls]').waitFor();
+      await panel.locator('[data-wb=source-mode]').selectOption('links');
+      await panel.locator('[name=urls]').fill('https://www.shein.com.mx/p-p-1234567.html\nhttps://www.shein.com.mx/p-p-1234567.html?share=1');
+      assert.match(await panel.locator('[data-wb=mode-help]').innerText(),/有效货源 1 件 · 重复 1 条/);
       await panel.locator('[data-wb-action=links]').click();
       await panel.locator('[name=urls]').waitFor({state:'hidden'});
       await panel.getByText('仅采集',{exact:true}).click();
       assert.equal(await panel.locator('[data-wb=shop]').isDisabled(),true);
       await panel.getByText('仅改品',{exact:true}).click();
+      assert.ok(await panel.locator('[data-wb=start]').isDisabled());
+      assert.ok(await row.isVisible());
+      await row.locator('[data-ms-row]').check();
+      assert.equal(await panel.locator('[name=quantity]').inputValue(),'1');
+      assert.match(await panel.locator('[data-wb=mode-help]').innerText(),/已选 1 件/);
+      await panel.locator('[data-wb-filter=all]').click();
       await panel.locator('#wb-records').waitFor();
+      assert.equal(await panel.locator('[name=quantity]').inputValue(),'0');
+      assert.ok(await panel.locator('[data-wb=start]').isDisabled());
       assert.equal(await panel.locator('[data-ms-source=tiktok]').getAttribute('aria-selected'),'true');
       assert.equal(await panel.locator('[data-wb-filter=all]').getAttribute('aria-selected'),'true');
       await panel.locator('[data-wb=search]').waitFor();
@@ -317,7 +326,7 @@ try {
     assert.equal(await title.getAttribute('title'),sample.title);
     assert.ok(await title.evaluate(node=>node.scrollWidth>node.clientWidth&&getComputedStyle(node).textOverflow==='ellipsis'));
     assert.ok(await panel.locator('.wb-unified').evaluate(node=>node.scrollWidth<=node.clientWidth+1),'wide table scroll stays inside the list');
-    for(const value of ['¥ 20','0',sample.time,'离线店铺'])await row.getByText(value,{exact:true}).waitFor();
+    for(const value of ['CNY 20','0',sample.time,'离线店铺'])await row.getByText(value,{exact:true}).waitFor();
     if(i===0)await panel.locator('.wb-unified').screenshot({path:path.join(reports,'miaoshou-unified-workbench.png')});
     const choice=row.locator('[data-ms-row]');
     await choice.click();
@@ -326,7 +335,7 @@ try {
     assert.deepEqual(JSON.parse(await choice.getAttribute('data-ms-row')),[sample.id,sample.shopId]);
     await row.locator('[data-ms-single=detail]').click();
     const fields=panel.locator('dialog[open] .ms-detail-values');
-    for(const value of [sample.title,sample.id,sample.shopId,sample.site,sample.source,sample.time,'离线店铺','¥ 20','0']) {
+    for(const value of [sample.title,sample.id,sample.shopId,sample.site,sample.source,sample.time,'离线店铺','CNY','20','0']) {
       await fields.getByText(value,{exact:true}).waitFor();
     }
     await checkBounds(erp,panel);

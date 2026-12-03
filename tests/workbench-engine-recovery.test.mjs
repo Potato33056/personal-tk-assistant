@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createWorkbenchEngine} from '../src/workbench-engine.js';
+import {createMemoryWorkbenchStore} from '../src/workbench-store.js';
+import {initialWorkbenchState,sourceUrl} from '../src/workbench-model.js';
+
+const now=Date.parse('2026-12-02T12:00:00Z');
+const proof={title:'Funda TPU para iPhone 16 Pro',category:'Fundas para móviles',features:'TPU',image:'https://img.ltwebstatic.com/case.jpg'};
+const catalog={entries:[{name:'大孔仿液态TPU',sha256:'fixture'}]};
+const source={text:proof.title,urls:[proof.image],sku:['iPhone 16 Pro']};
+function fixture(){
+ const state=initialWorkbenchState(),calls=[];
+ Object.assign(state.settings,{temporaryShop:'MX',latestModels:['iPhone 16 Pro'],modelsReviewedOn:'2026-12-02',modelsReferenceUrl:'https://example.test/models'});
+ state.capability={passed:true,signature:'sig'};
+ const store=createMemoryWorkbenchStore(state),exec={
+  runtime:{accountId:'A'},context:async()=>({erp:{connected:true,accountId:'A',shops:[{id:'shop',name:'MX',site:'MX'}]}}),
+  discover:async()=>{calls.push('discover');return [];},
+  sourceDetails:async p=>({...proof,sourceId:p.sid}),collect:async p=>{calls.push(p.sid);return {collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'new'};},
+  verifyCollection:async()=>({found:true,collected:true,collectionOrigin:'verified',collectionCheck:'tiktok_pending'}),
+  resolveNativeItems:async items=>items.map(row=>({...row,url:sourceUrl(row.sid),accountId:'A'})),
+  erp:async(action,args)=>{calls.push([action,args.expectedItemId]);if(action==='source')return source;if(action==='template')return {sku:source.sku};if(action==='fill')return {...args.draft,images:source.urls,sku:source.sku};if(action==='save'||action==='verifySaved')return args.expected;return {};}
+ };
+ const model={signature:async()=> 'sig',analyze:async(s,settings,before)=>{await before({signature:'sig'});calls.push('analyze');return {template_name:'大孔仿液态TPU',confidence:1,needs_review:false,image_issues:[],material_evidence:'TPU',case_type:'funda',supported_models:[{name:'iPhone 16 Pro',evidence:'iPhone 16 Pro'}]};},copy:async(a,s,sku,settings,before)=>{await before({signature:'sig'});calls.push('copy');return {title:proof.title,description:'TPU flexible',models:['iPhone 16 Pro']};}};
+ let seq=0;
+ const build=()=>createWorkbenchEngine({store,createExecutor:()=>exec,createModel:()=>model,loadResources:async()=>({catalog,rules:{}}),id:()=>String(++seq),now:()=>now});
+ return {engine:build(),store,exec,model,calls,build};
+}
+test('empty edit fails before discovery and native selections retain the ERP id through every write',async()=>{
+ const {engine,store,calls,exec}=fixture();await engine.ready();
+ await assert.rejects(engine.start({workflow:'edit',quantity:1,ids:[]}),/勾选/);
+ await assert.rejects(engine.start({workflow:'edit',quantity:1,urls:[sourceUrl('99')]}),/勾选/);
+ const selected=[{sid:'99',id:'erp-B',accountId:'A'}];
+ await store.change(s=>s.products.push({id:'another',accountId:'A',erpId:'erp-A',sid:'99',draft:{title:'unrelated'},status:'saved_verified'}));
+ const resolve=exec.resolveNativeItems;exec.resolveNativeItems=async()=>[{sid:'99',id:'erp-C',accountId:'A'}];
+ await assert.rejects(engine.start({workflow:'edit',quantity:1,nativeItems:selected}),/已变化/);
+ assert.equal((await store.read()).runs.length,0);
+ exec.resolveNativeItems=resolve;await engine.start({workflow:'edit',quantity:1,nativeItems:selected});await engine.drain();
+ const raw=await store.read(),row=raw.products.find(p=>p.erpId==='erp-B');assert.equal(row.status,'saved_verified',row.error);
+ assert.deepEqual(raw.products.find(p=>p.erpId==='erp-A').draft,{title:'unrelated'});
+ assert.ok(!calls.includes('discover'));assert.ok(calls.filter(Array.isArray).every(([,id])=>id==='erp-B'));
+});
+test('source urls deduplicate by SID before applying quantity, preserving independent per-item receipts',async()=>{
+ const {engine,calls,store}=fixture();const {runId}=await engine.start({workflow:'collect',quantity:2,urls:[sourceUrl('91'),'https://www.shein.com.mx/Case-p-91.html?x=1',sourceUrl('92'),sourceUrl('93')]});
+ await engine.drain();assert.deepEqual(calls,['91','92']);
+ const record=await engine.dispatch('records',{runId});assert.equal(record.itemPageInfo.total,2);assert.deepEqual(record.items.map(p=>[p.sid,p.outcome]),[['91','success'],['92','success']]);
+ assert.equal(record.run.progress.collection.new,2);await store.change(s=>{s.products[0].title='from a later run';});
+ assert.equal((await engine.dispatch('records',{runId})).items[0].title,proof.title);
+});
+test('a shop-bound native selection must match the actual target, while TIKTOKGLOBAL without a shop accepts an authorized MX shop',async()=>{
+ const {engine,exec,store,calls}=fixture(),normal=exec.erp,seen=[];
+ exec.erp=async(action,args)=>{seen.push(args.expectedShopId);return normal(action,args);};
+ const first={sid:'91',id:'910',accountId:'A',shopId:'shop',site:'MX'},second={sid:'92',id:'920',accountId:'A',shopId:'another-shop',site:'MX'};
+ const input={workflow:'edit',quantity:2,nativeItems:[first,second]};
+ await assert.rejects(engine.start(input),error=>error.code==='WORKBENCH_SHOP');assert.equal((await store.read()).runs.length,0);assert.deepEqual(calls,[]);
+ const wrong=input.nativeItems.map(row=>({...row,shopId:'shop'}));exec.resolveNativeItems=async()=>[first,second];
+ await assert.rejects(engine.start({...input,nativeItems:wrong}),/绑定其他店铺/);
+ const global={...second,shopId:'',site:'TIKTOKGLOBAL'};exec.resolveNativeItems=async()=>[first,global];
+ const {runId}=await engine.start({...input,nativeItems:[first,global]});await engine.drain();
+ const run=await store.readRun(runId);assert.equal(run.succeeded,2);assert.equal(run.editShopId,'shop');assert.ok(seen.length>0&&seen.every(id=>id==='shop'));
+});
+test('retry selected failure never quietly finishes a run with unattempted siblings',async()=>{
+ const {engine,exec,store,calls}=fixture(),normal=exec.collect;let denied=true;
+ exec.collect=async p=>{if(denied)throw Object.assign(new Error('permission'),{code:'WORKBENCH_PERMISSION',requestNotSent:true});return normal(p);};
+ const {runId}=await engine.start({workflow:'collect',quantity:3,urls:['31','32','33'].map(sourceUrl)});await engine.drain();let raw=await store.read();
+ denied=false;await engine.dispatch('retryIssues',{runId,ids:[raw.products[0].id]});await engine.drain();raw=await store.read();
+ assert.equal(raw.runs[0].status,'interrupted');assert.equal(raw.runs[0].issues,0);assert.equal(raw.runs[0].remaining,2);
+ await engine.control({runId,command:'resume'});await engine.drain();raw=await store.read();assert.deepEqual(calls,['31','32','33']);assert.equal(raw.runs[0].succeeded,3);assert.equal(raw.runs[0].remaining,0);
+});
+test('unknown collection readback reconciles both records, skips a later write, and is repeatable',async()=>{
+ const {engine,exec,store}=fixture();let sends=0;exec.collect=async()=>{sends++;throw Object.assign(new Error('lost reply'),{outcomeUnknown:true});};
+ const {runId}=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('88')]});await engine.drain();
+ const id=(await store.read()).products[0].id;
+ await engine.dispatch('verifyCollection',{id});await engine.dispatch('verifyCollection',{id});
+ const records=await engine.dispatch('records',{runId});assert.equal(records.run.status,'finished');assert.equal(records.run.succeeded,1);assert.equal(records.run.issues,0);assert.equal(records.items[0].outcome,'success');assert.equal(records.items[0].stage,'已核验 TikTok 入箱');assert.equal(sends,1);
+});
+test('stopped verification loses continuation rights, concurrent controls own a single slot',async()=>{
+ const {engine,exec,store,build}=fixture();let release,entered;
+ const enteredPromise=new Promise(resolve=>entered=resolve),pause=new Promise(resolve=>release=resolve);
+ exec.collect=async()=>{throw Object.assign(new Error('verify'),{verification:true,waiting:{tabId:1,kind:'shein'},requestNotSent:true});};
+ const first=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('50')]});await engine.drain();
+ exec.resumeVerification=async()=>{entered();await pause;};
+ const resume=engine.dispatch('resumeVerification',first);await enteredPromise;await engine.control({...first,command:'stop'});release();await assert.rejects(resume,/变化/);
+ assert.equal((await store.read()).runs[0].waiting,null);const restored=build();await restored.ready();
+ let releaseSecond,started;const found=new Promise(r=>started=r);exec.discover=async()=>{started();await new Promise(r=>releaseSecond=r);return [];};
+ const second=await restored.start({workflow:'collect',quantity:1});await found;
+ await assert.rejects(restored.control({...first,command:'retry'}),/正在执行/);
+ await assert.rejects(restored.dispatch('probe'),/结束当前任务/);await restored.recover();
+ assert.equal((await store.readRun(second.runId)).status,'running');releaseSecond();await restored.drain();
+});
+test('JSON import preview and confirmation share complete validation and leave the store untouched on invalid data',async()=>{
+ const {engine,store}=fixture();const data={format:'personal-tk-workbench',version:1,products:[1,1,2].map(sid=>({sid:String(sid),url:sourceUrl(sid)}))};
+ const preview=await engine.dispatch('importPreview',{data});assert.equal(preview.importable,2);assert.equal(preview.duplicates,1);assert.equal((await store.read()).products.length,0);
+ const invalid={...data,products:[...data.products,{sid:'3',url:sourceUrl(4)}]};for(const action of ['import','importPreview'])await assert.rejects(engine.dispatch(action,{data:invalid}));
+ await assert.rejects(engine.dispatch('import',{data:{...data,accountId:'B'}}),/账号/);
+ assert.equal((await engine.dispatch('import',{data,accountId:preview.accountId})).imported,2);
+ assert.equal((await engine.dispatch('importPreview',{data})).importable,0);
+});
+test('five collected items are edited exactly once when a save response is lost and the worker restarts',async()=>{
+ const {engine,exec,store,build,calls}=fixture(),sids=['901','902','903','904','905'];
+ await engine.start({workflow:'collect',quantity:5,urls:sids.map(sourceUrl)});await engine.drain();
+ const ids=(await store.read()).products.map(p=>p.id),normal=exec.erp,sends=[];
+ exec.erp=async(action,args)=>{
+  if(action==='save'){sends.push(args.sourceId);if(args.sourceId==='903')throw Object.assign(new Error('lost save response'),{outcomeUnknown:true});}
+  return normal(action,args);
+ };
+ const {runId}=await engine.start({workflow:'edit',quantity:5,ids});await engine.drain();const restarted=build();await restarted.ready();
+ assert.equal((await store.readRun(runId)).status,'blocked');
+ await restarted.dispatch('checkSave',{id:ids[2]});
+ assert.equal((await store.readRun(runId)).remaining,2);
+ await restarted.control({runId,command:'resume'});await restarted.drain();
+ const records=await restarted.dispatch('records',{runId});
+ assert.deepEqual(sends,sids);assert.deepEqual(calls.filter(x=>typeof x==='string'&&sids.includes(x)),sids);
+ assert.deepEqual(records.items.map(row=>row.outcome),sids.map(()=>'success'));assert.equal(records.run.succeeded,5);assert.equal(records.run.issues,0);assert.equal(records.run.remaining,0);
+});
+test('manual save with verified provenance requires zero AI configuration and blocks changed evidence',async()=>{
+ const {engine,store,model,calls}=fixture();await engine.start({workflow:'collect_edit',quantity:1,urls:[sourceUrl('881')]});await engine.drain();
+ const row=(await store.read()).products[0];await engine.dispatch('saveDraft',{id:row.id,title:proof.title,description:'Mi texto manual'});
+ model.signature=async()=>{throw Error('removed key');};await store.change(s=>{s.capability=null;});
+ const expectedPaid=calls.filter(x=>x==='analyze'||x==='copy').length;
+ await engine.start({workflow:'edit',quantity:1,ids:[row.id]});await engine.drain();assert.equal((await store.readProduct(row.id)).verified.description,'Mi texto manual');
+ await engine.dispatch('saveDraft',{id:row.id,title:proof.title,description:'Segunda revisión'});
+ await store.change(s=>{s.settings.latestModels.push('iPhone 15');});
+ await engine.start({workflow:'edit',quantity:1,ids:[row.id]});await engine.drain();
+ const changed=await store.readProduct(row.id);assert.equal(changed.status,'needs_review');assert.equal(changed.manualDraft.description,'Segunda revisión');assert.match(changed.error,/依据|规则/);
+ assert.equal(calls.filter(x=>x==='analyze'||x==='copy').length,expectedPaid);
+});
+test('legacy verified row binds only when current native lookup and local history are both unique',async()=>{
+ const {engine,store}=fixture();await engine.ready();
+ const base={id:'legacy',accountId:'A',sid:'77',url:sourceUrl('77'),status:'collected',collected:true,collectionVerified:true};
+ await store.change(s=>{s.products.push({...base},{...base,id:'another'});});
+ const command={workflow:'edit',quantity:1,nativeItems:[{id:'700',sid:'77',sourceUrl:base.url,accountId:'A'}]};
+ await assert.rejects(engine.start(command),/唯一/);await store.change(s=>{s.products.pop();});
+ await engine.start(command);await engine.drain();const raw=await store.read();assert.equal(raw.products.length,1);assert.equal(raw.products[0].erpId,'700');assert.deepEqual(raw.runs[0].productIds,['legacy']);
+});
+test('explicit manual-only intent cannot be downgraded into a paid edit when the draft is missing',async()=>{
+ const {engine,store,model,calls}=fixture();await engine.ready();let signatures=0;
+ await store.change(s=>s.products.push({id:'row',sid:'82',url:sourceUrl('82'),status:'collected',accountId:'A',collectionVerified:true}));
+ model.signature=async()=>{signatures++;return 'sig';};
+ await assert.rejects(engine.start({workflow:'edit',quantity:1,ids:['row'],manualOnly:true}),/手工文案/);
+ assert.equal(signatures,0);assert.deepEqual(calls,[]);assert.equal((await store.read()).runs.length,0);
+});
+test('an old batch cannot claim a newer batch’s receipt before or after readback',async()=>{
+ const {engine,store,exec}=fixture();let reads=0;
+ exec.collect=async()=>{throw Object.assign(Error('not sent'),{requestNotSent:true});};
+ const old=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('86')]});await engine.drain();
+ const id=(await store.read()).products[0].id;
+ exec.collect=async()=>{throw Object.assign(Error('lost response'),{outcomeUnknown:true});};
+ const current=await engine.start({workflow:'collect',quantity:1,ids:[id]});await engine.drain();
+ const normal=exec.verifyCollection;exec.verifyCollection=p=>{reads++;return normal(p);};
+ const raw=await store.read(),oldBefore=raw.runs.find(run=>run.id===old.runId);
+ await assert.rejects(engine.control({...old,command:'retry'}),error=>error.code==='WORKBENCH_STALE');
+ assert.equal(reads,0);assert.deepEqual((await store.readProduct(id)).pending,raw.products[0].pending);
+ await engine.dispatch('verifyCollection',{id});
+ await assert.rejects(engine.control({...old,command:'retry'}),error=>error.code==='WORKBENCH_STALE');
+ const after=await store.read();assert.deepEqual(after.runs.find(run=>run.id===old.runId),oldBefore);
+ assert.equal(after.runs.find(run=>run.id===current.runId).succeeded,1);assert.equal(reads,1);
+});
+test('AI acknowledgement clears only the unresolved count, retains call history and appends the audit event',async()=>{
+ const {engine,store,model}=fixture();model.analyze=async(s,c,before)=>{await before({signature:'sig'});throw Object.assign(Error('lost'),{outcomeUnknown:true});};
+ const {runId}=await engine.start({workflow:'collect_edit',quantity:1,urls:[sourceUrl('79')]});await engine.drain();
+ let records=await engine.dispatch('records',{runId});assert.equal(records.run.unknownCallCount,1);
+ const row=(await store.read()).products[0];await engine.dispatch('acknowledge',{id:row.id,pendingId:row.pending.id});
+ records=await engine.dispatch('records',{runId});assert.equal(records.run.unknownCallCount,0);assert.equal(records.run.callCount,1);assert.equal(records.calls[0].wasUnknown,true);assert.ok(records.events.some(event=>event.stage==='人工核对'));
+});

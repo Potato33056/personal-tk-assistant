@@ -1,7 +1,7 @@
 "use strict";
 
 // Port of phonecase-workbench 0.9.4 ERP DOM contract; guarded by an owned document and ERP account.
-export async function erpPage({action, sourceId, status, shop, template, draft, expected, skip = [], limit = 1, scope = {}}) {
+export async function erpPage({action, sourceId, expectedItemId = '', status, shop, template, draft, expected, skip = [], limit = 1, scope = {}}) {
   const routeMatches = () => typeof scope.url === 'string' && location.href === scope.url;
   if (!routeMatches() || typeof scope.accountId !== 'string' || !scope.accountId) {
     return {error: '妙手文档或账号绑定无效，请刷新工作台连接。', requestNotSent: true, scopeChanged: true};
@@ -77,6 +77,17 @@ export async function erpPage({action, sourceId, status, shop, template, draft, 
     .flatMap(el => nodes("input.jx-input__inner", el));
   const rowSelector = ".pro-virtual-table__row";
   const sourceMatch = (node, sid) => new RegExp("货源\\s*[:：]\\s*\\(" + sid + "\\)(?!\\d)", "i").test(labelText(node));
+  const assertRowIdentity = row => {
+    if(!expectedItemId)return;
+    const visibleId = row.getAttribute('data-collect-box-detail-id') || row.getAttribute('data-detail-id') ||
+      labelText(row).match(/(?:妙手商品|商品|产品)\s*ID\s*[:：]\s*(\d+)\b/i)?.[1];
+    if(visibleId && visibleId!==String(expectedItemId))
+      throw Object.assign(new Error('当前妙手商品 ID 与原生勾选记录不一致。'),{scopeChanged:true});
+  };
+  const editorMatches = (editor,sid) => nodes('a[href*="shein.com.mx"]',editor).some(link=>{
+    try{const url=new URL(link.href);return ['https://www.shein.com.mx','https://shein.com.mx'].includes(url.origin)&&
+      !url.username&&!url.password&&url.pathname.match(/-p-(\d{1,20})\.html$/)?.[1]===sid;}catch{return false;}
+  });
   let browserState = globalThis.__tkWorkbenchEditor ??= {};
   async function setStatus(value) {
     const tab = await unique(() => nodes('label:has(input[value="' + value + '"])'), "未找到妙手列表状态，请检查登录。");
@@ -101,6 +112,7 @@ export async function erpPage({action, sourceId, status, shop, template, draft, 
       if (labels("div,span,p", "暂无数据").length) return {};
       return null;
     }, "妙手未返回明确的货源查询结果。");
+    if(result.row)assertRowIdentity(result.row);
     return result.row;
   }
   async function requireRow(sid, state = "notPublished") {
@@ -206,18 +218,16 @@ export async function erpPage({action, sourceId, status, shop, template, draft, 
     await unique(() => nodes(".shop-name", editor), "当前改品窗口没有唯一的关联店铺。");
     if (labelText(nodes(".shop-name", editor)[0]) !== name) throw new Error("编辑窗口的店铺与本次选择不一致。");
     // The selected product in the editor exposes the original SHEIN source link.
-    await wait(() => nodes('a[href*="shein.com.mx"]', editor).some(link => {
-      const path = new URL(link.href).pathname;
-      return new RegExp("(?:-p-|/p-p-)" + sid + "(?![0-9])").test(path);
-    }), "编辑器没有显示当前货源链接。");
+    await wait(() => editorMatches(editor,sid), "编辑器没有显示当前货源链接。");
     const iframe = await unique(() => nodes("iframe.tox-edit-area__iframe", editor), "未找到描述编辑器。");
     const rich = await wait(() => iframe.contentDocument?.querySelector('body[contenteditable="true"]'), "描述编辑器未就绪。");
-    browserState = globalThis.__tkWorkbenchEditor = {sid, shop: name, editor, rich};
+    browserState = globalThis.__tkWorkbenchEditor = {sid, shop: name, expectedItemId, editor, rich};
     return browserState;
   }
   function current(id, name) {
     const {sid, shop: opened, editor, rich} = browserState;
-    if (sid !== id || opened !== name || editorNodes().length !== 1 || editorNodes()[0] !== editor || !rich?.isConnected
+    if (sid !== id || opened !== name || (browserState.expectedItemId||'')!==expectedItemId || editorNodes().length !== 1 || editorNodes()[0] !== editor || !rich?.isConnected
+        || !editorMatches(editor,id)
         || nodes(".shop-name", editor).length !== 1 || labelText(nodes(".shop-name", editor)[0]) !== name) {
       throw new Error("当前编辑器与本次货源或店铺不一致，请重新运行。");
     }
@@ -264,7 +274,8 @@ export async function erpPage({action, sourceId, status, shop, template, draft, 
     if(clean(rich.innerText)!==clean(want.description))differences.push('description');
     if(JSON.stringify(images)!==JSON.stringify(want.images))differences.push('images');
     if(want.sku&&JSON.stringify(values)!==JSON.stringify(want.sku))differences.push('sku');
-    if(differences.length)throw Object.assign(new Error("重新读取的文案、来源图或 SKU 与本次草稿不一致。"),{differences});
+    if(differences.length)throw Object.assign(new Error("重新读取的文案、来源图或 SKU 与本次草稿不一致。"),{
+      differences,saveActual:{title,description:rich.innerText,images,sku:values}});
     return {title, description: want.description, images, sku: values};
   }
 
@@ -386,7 +397,8 @@ export async function erpPage({action, sourceId, status, shop, template, draft, 
     }
     if (action === "cancelOwnEdit") {
       const {editor} = browserState;
-      if (!editor || !activePanel(editor) || browserState.sid !== sourceId || browserState.shop !== shop) return {};
+      if (!editor || !activePanel(editor) || browserState.sid !== sourceId || browserState.shop !== shop ||
+          (browserState.expectedItemId||'')!==expectedItemId || !editorMatches(editor,sourceId)) return {};
       const picture = dialogs().filter(el => el.matches(".jx-dialog:has(.picture-list-box)"));
       if (picture.length === 1) await dismissPicture(picture[0]);
       if (dialogs().some(el => el.matches(".jx-overlay-message-box"))) return {};
@@ -452,7 +464,7 @@ export async function erpPage({action, sourceId, status, shop, template, draft, 
     throw new Error("未知的妙手操作。");
   } catch (error) {
     return {error: error.message, scopeChanged: error.scopeChanged === true,verification:error.verification===true,code:error.code||'',
-      requestNotSent: !mutated, outcomeUnknown: mutated,...(Array.isArray(error.differences)?{differences:error.differences}:{})};
+      requestNotSent: !mutated, outcomeUnknown: mutated,...(Array.isArray(error.differences)?{differences:error.differences,saveActual:error.saveActual}:{})};
   }
 
   function getScroll(row) {

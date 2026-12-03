@@ -12,19 +12,22 @@ export function productBucket(row){
   return 'collected';
 }
 export function productSummary(row){
-  const fields=['id','sid','url','title','sourceTitle','image','template','evidence','status','stage','error','updatedAt','createdAt','temporaryShop','accountId','removed','version','stageStartedAt','issue','reuse','verificationDifferences'];
+  const fields=['id','sid','url','erpId','shopId','shopName','site','collectionOrigin','collectionCheck','collectionCheckedAt','collected','collectionVerified','title','sourceTitle','image','template','evidence','status','stage','error','updatedAt','createdAt','temporaryShop','accountId','removed','version','stageStartedAt','issue','reuse','verificationDifferences'];
   const result=Object.fromEntries(fields.filter(key=>row[key]!==undefined).map(key=>[key,clone(row[key])]));
   result.verified=Boolean(row.verified);result.hasDraft=row.hasDraft??Boolean(row.draft);result.hasHistoricalDraft=row.hasHistoricalDraft??Boolean(row.historicalDraft);
+  result.hasManualDraft=row.hasManualDraft??Boolean(row.manualDraft);
   result.hasPending=row.pending?1:0;
   if(row.pending)result.pending={id:row.pending.id,kind:row.pending.kind,startedAt:row.pending.startedAt,unknown:row.pending.unknown===true};
   if(row.permissions)result.permissions=clone(row.permissions);
   return result;
 }
 export function runSummary(run){
-  const fields=['id','workflow','status','quantity','current','sourceId','stage','stageKey','stageStartedAt','attention','note','createdAt','updatedAt','waiting','progress','accountId','parentRunId'];
+  const fields=['id','workflow','status','quantity','current','sourceId','stage','stageKey','stageStartedAt','attention','note','createdAt','updatedAt','waiting','progress','remaining','accountId','parentRunId'];
   const result=Object.fromEntries(fields.filter(key=>run[key]!==undefined).map(key=>[key,clone(run[key])]));
   result.accountId=run.accountId||'';
   result.completed=run.done?.length??run.completed??0;result.succeeded=run.succeeded||0;result.issues=run.issues||0;result.callCount=run.calls?.length??run.callCount??0;
+  result.unknownCallCount=run.calls?.filter(call=>call.status==='unknown').length??run.unknownCallCount??0;
+  result.remaining=run.remaining??(run.productIds?Math.max(0,run.productIds.length-result.completed):null);
   if(run.pending)result.pending={id:run.pending.id,kind:run.pending.kind,startedAt:run.pending.startedAt,unknown:run.pending.unknown===true};
   return result;
 }
