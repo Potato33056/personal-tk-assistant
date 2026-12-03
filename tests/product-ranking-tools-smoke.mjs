@@ -54,6 +54,10 @@ try{
   await page.locator('[data-ranking-action=stop]').click();await page.evaluate(()=>{fixture.hold=false;fixture.release();});await page.waitForFunction(()=>!fixture.busy);
   assert.equal(await page.evaluate(()=>fixture.collectCalls.length),1);assert.equal(await page.evaluate(()=>fixture.collectCalls[0].urls.length),10);assert.match(await page.locator('#host').innerText(),/已停止 15/);checks.push('链接原10个分组，停止后在途完成不发后组');
   await page.screenshot({path:path.join(reports,'product-ranking-tools-desktop.png'),fullPage:true});
+  await page.getByRole('button',{name:'预览商品图片'}).first().click();
+  await page.getByRole('dialog',{name:'商品图片'}).locator('img').waitFor();
+  await page.getByRole('button',{name:'关闭图片预览'}).click();
+  assert.equal(page.context().pages().length,1);
   await page.locator('[data-ranking-action=close-progress]').click();await page.evaluate(()=>{fixture.collectMode='unknown';fixture.collectCalls=[];});
   await page.locator('[data-ranking-action=collect]').click();await page.locator('[data-ranking-action=start]').click();await page.waitForFunction(()=>!!fixture.pending&&!fixture.busy);
   await page.evaluate(()=>fixture.mount());await page.locator('[data-ranking-action=ack]').waitFor();assert.equal(await page.locator('[data-ranking-action=export]').isDisabled(),true);

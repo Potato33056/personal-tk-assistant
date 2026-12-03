@@ -97,7 +97,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     if(reviews){const stats=shop.negative_review_stats;if(!stats)return '<p>尚未取得差评率表现数据</p>';return `<p>按 TikTok 商责差评率表现接口统计</p>`+[['service','服务问题'],['product','商品问题'],['other','其他问题']].map(([key,label])=>`<p>${label} ${esc(display(stats[key+'_count']))} / ${esc(formatHealthRate(stats[key+'_rate']))}</p>`).join('');}
     return [['normal','正常 ≥180'],['warning','警告 80~180'],['danger','危险 1~80'],['zero','0 分'],['unknown','未同步']].map(([key,label])=>`<p>${label} ${healthScoreGroup(shop.health_score)===key?1:0}</p>`).join('');
   }
-  function image(value,label){const url=safeImage(value);return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(url)}" alt="${esc(label)}" loading="lazy" referrerpolicy="no-referrer" width="72" height="72"></a>`:'';}
+  function image(value,label){const url=safeImage(value);return url?`<button type="button" data-action="preview-product-image" data-image="${esc(url)}" aria-label="预览${esc(label)}"><img src="${esc(url)}" alt="${esc(label)}" loading="lazy" referrerpolicy="no-referrer" width="72" height="72"></button>`:'';}
   function details(shop){
     const head=`<div class="health-detail-head"><h2>${esc(shopHealthName(shop))}</h2><p>店铺 ID：${esc(shop.shop_id)} · ${esc(shop.region_code)}</p><p>健康分：${esc(display(shop.health_score))}</p></div>`;
     if(reviews){

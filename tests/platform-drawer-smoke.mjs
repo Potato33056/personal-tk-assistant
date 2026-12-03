@@ -123,6 +123,34 @@ try {
   let openedTabs = 0;
   context.on('page', () => openedTabs++);
   const frame = await openDrawer(first, 'workbench-orders', count);
+  await frame.evaluate(async () => {
+    const {saveDesignScope} = await import('./duohong-library.js');
+    const root = await navigator.storage.getDirectory();
+    const handle = await root.getDirectoryHandle('测试图库',{create:true});
+    await saveDesignScope({id:'fixture-gallery',handle,recursive:true});
+    FileSystemDirectoryHandle.prototype.queryPermission = async () => 'prompt';
+    FileSystemDirectoryHandle.prototype.requestPermission = async () => 'denied';
+  });
+  await frame.locator('[data-duohong-action=gallery]').click();
+  await frame.getByRole('button',{name:'恢复读取授权'}).click();
+  const choosing = first.waitForEvent('filechooser');
+  await frame.getByRole('button',{name:'本页选择此目录'}).click();
+  await choosing;
+  // The native folder dialog opened in the existing frame. Supply its selection in the fixture.
+  await frame.evaluate(encoded => {
+    const input = document.querySelector('dialog[open] [data-entry-folder]');
+    const file = new File([Uint8Array.from(atob(encoded),char => char.charCodeAt(0))],'设计稿.jpeg',{type:'image/jpeg'});
+    Object.defineProperty(file,'webkitRelativePath',{value:'测试图库/设计稿.jpeg'});
+    Object.defineProperty(input,'files',{value:[file]});
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+  },(await fs.readFile(path.join(dist,'workbench-assets/images/image12.jpeg'))).toString('base64'));
+  await frame.getByText('本页可读取',{exact:true}).waitFor();
+  await frame.getByRole('button',{name:'同步图库'}).click();
+  await frame.getByText('已同步 1 张图片。',{exact:true}).waitFor();
+  assert.equal(context.pages().length,count);
+  await frame.getByRole('button',{name:'从范围移除'}).click();
+  await frame.getByText('尚未添加图库目录。').waitFor();
+  await first.keyboard.press('Escape');
   const firstOrder = duohongOrders[0], secondChild=firstOrder[2][1];
   await waitForOrderLines(frame,0);
   await frame.locator('[data-order-line][data-child="1"]').waitFor();

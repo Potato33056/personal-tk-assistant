@@ -24,7 +24,7 @@ export const acknowledgeOpportunityResult=async()=>{delete self.fixtureStorage['
 export const searchOpportunityCollection=async options=>{self.fixtureSearches.push(options);return [{product_id:'9007199254740993129',product_name:options.platform+' 模拟货源',product_images:[],product_link:'https://example.test/item',min_price:12,max_price:15}];};
 export const download=async(content,name)=>{const bytes=content instanceof Blob?new Uint8Array(await content.arrayBuffer()):new Uint8Array(content);self.fixtureDownloads.push({name,bytes:[...bytes]});};
 self.fixtureHealthReads=0;
-export const readShopHealth=async()=>{self.fixtureHealthReads++;if(self.holdHealthRead)await new Promise(resolve=>self.finishHealthRead=resolve);return {context:scope,finishedAt:Date.now(),warnings:[],shop:currentHealthShop(scope,{violations:{records:[{record_id:'9007199254740993127',type:'模拟违规',reason:'模拟原因',create_time:1700000000,appeal_status:1,can_appeal:true}],total:1,complete:true},score:{score:188},reviews:{reviews:[{review_id:'9007199254740993128',rating_level:'negative',star_level:1,review_time:Date.now(),review_text:'模拟差评内容',is_replied:false,review_image_urls:[],product_name:'模拟商品'}],total:1,complete:true},stats:null})};};`;
+export const readShopHealth=async()=>{self.fixtureHealthReads++;if(self.holdHealthRead)await new Promise(resolve=>self.finishHealthRead=resolve);return {context:scope,finishedAt:Date.now(),warnings:[],shop:currentHealthShop(scope,{violations:{records:[{record_id:'9007199254740993127',type:'模拟违规',reason:'模拟原因',create_time:1700000000,appeal_status:1,can_appeal:true}],total:1,complete:true},score:{score:188},reviews:{reviews:[{review_id:'9007199254740993128',rating_level:'negative',star_level:1,review_time:Date.now(),review_text:'模拟差评内容',is_replied:false,review_image_urls:['https://images.example.test/review.png'],product_name:'模拟商品'}],total:1,complete:true},stats:null})};};`;
 const browser=await chromium.launch({executablePath:testChromeExecutable(path.resolve('reports')),headless:true});
 const report={realNetworkRequests:0,realStore:false,realAI:false,checks:[]};
 try{
@@ -37,6 +37,7 @@ try{
   },{scope,pixel});
   await context.route('**/*',route=>{
     const url=new URL(route.request().url());
+    if(url.href==='https://images.example.test/review.png')return route.fulfill({contentType:'image/png',body:Buffer.from(pixel,'base64')});
     if(url.origin!==origin){report.realNetworkRequests++;return route.abort();}
     const filename=url.pathname.slice(1);
     if(filename==='platform.js')return route.fulfill({contentType:'text/javascript',body:platform});
@@ -90,6 +91,11 @@ try{
   await page.getByText('没有符合条件的店铺',{exact:true}).waitFor();
   reads=await page.evaluate(()=>self.fixtureHealthReads);
   await clickHealthRefresh();assert.equal(await page.evaluate(()=>self.fixtureHealthReads),reads+1);
+  await minimumReviews.fill('');
+  await page.getByRole('button',{name:'预览买家评论图片'}).click();
+  await page.getByRole('dialog').locator('img[src="https://images.example.test/review.png"]').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(context.pages().length,1);
   report.checks.push('current-store health and reviews filter without replacing the active input, accept the first Refresh click after typing, and export two-sheet XLSX');
   await page.locator('[data-nav="studio"]').click();await page.locator('[data-studio-type="batch-set"]').click();
   await page.getByRole('button',{name:'选择商品图片',exact:true}).click();
