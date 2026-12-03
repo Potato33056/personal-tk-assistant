@@ -73,6 +73,29 @@ test('unknown collection readback reconciles both records, skips a later write, 
  await engine.dispatch('verifyCollection',{id});await engine.dispatch('verifyCollection',{id});
  const records=await engine.dispatch('records',{runId});assert.equal(records.run.status,'finished');assert.equal(records.run.succeeded,1);assert.equal(records.run.issues,0);assert.equal(records.items[0].outcome,'success');assert.equal(records.items[0].stage,'已核验 TikTok 入箱');assert.equal(sends,1);
 });
+test('old in-box evidence never counts as a receipt when this batch cannot read the TK row',async()=>{
+ const {engine,store,exec}=fixture();await engine.ready();
+ await store.change(s=>s.products.push({id:'history',sid:'85',url:sourceUrl('85'),accountId:'A',status:'collected',collected:true,collectionVerified:true,collectionCheck:'tiktok_pending',collectionOrigin:'new',stage:'已确认入箱'}));
+ const confirmed=exec.verifyCollection;exec.verifyCollection=async()=>{throw Error('列表状态不可读');};
+ const {runId}=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('85')]});await engine.drain();
+ let records=await engine.dispatch('records',{runId});
+ assert.equal(records.run.succeeded,0);assert.equal(records.run.issues,1);assert.equal(records.run.progress.collection?.verified||0,0);assert.equal(records.items[0].collectionOrigin,'');
+ exec.verifyCollection=async()=>({found:false,collectionCheck:'missing'});
+ await engine.dispatch('verifyCollection',{id:'history'});records=await engine.dispatch('records',{runId});
+ assert.equal(records.run.issues,1);assert.equal(records.run.succeeded,0);assert.equal(records.items[0].collectionOrigin,'');
+ exec.verifyCollection=confirmed;
+ await engine.dispatch('verifyCollection',{id:'history'});records=await engine.dispatch('records',{runId});
+ assert.deepEqual(records.run.progress.collection,{existing:0,new:0,claimed:0,verified:1});assert.equal(records.run.succeeded,1);assert.equal(records.items[0].collectionOrigin,'verified');
+});
+test('a newly confirmed collection remains counted exactly once if that batch later fails editing',async()=>{
+ const {engine,store,exec}=fixture();exec.collect=async(p,mark)=>{const receipt={collected:true,collectionVerified:true,collectionCheck:'tiktok_pending',collectionOrigin:'new',pending:null};await mark(receipt);return receipt;};
+ exec.erp=async()=>{throw Object.assign(Error('shop read failed'),{requestNotSent:true});};
+ const {runId}=await engine.start({workflow:'collect_edit',quantity:1,urls:[sourceUrl('84')]});await engine.drain();
+ const record=await engine.dispatch('records',{runId});assert.equal(record.run.issues,1);
+ assert.deepEqual(record.run.progress.collection,{existing:0,new:1,claimed:0,verified:0});assert.equal(record.items[0].collectionOrigin,'new');
+ const second=await engine.start({workflow:'collect_edit',quantity:1,ids:[(await store.read()).products[0].id]});await engine.drain();
+ const repeated=await engine.dispatch('records',second);assert.equal(repeated.run.issues,1);assert.equal(repeated.run.progress.collection?.new||0,0);
+});
 test('stopped verification loses continuation rights, concurrent controls own a single slot',async()=>{
  const {engine,exec,store,build}=fixture();let release,entered;
  const enteredPromise=new Promise(resolve=>entered=resolve),pause=new Promise(resolve=>release=resolve);

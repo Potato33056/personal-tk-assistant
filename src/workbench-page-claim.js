@@ -17,25 +17,25 @@ export async function claimProduct(sourceId, state = "noClaimed", scope = {}) {
   const submitted = globalThis.__tkWorkbenchClaims ??= new Set();
   if (submitted.has(sourceId)) return {status: "claimTriggered", sourceId};
 
-  const unclaimed = [...document.querySelectorAll('label:has(input[value="' + state + '"])')].filter(visible);
-  const sourceFields = [...document.querySelectorAll(".jx-form-item")]
-    .filter(item => [...item.querySelectorAll("label")].some(label => visible(label) && /^货源ID[:：]?$/.test(text(label))))
-    .flatMap(item => [...item.querySelectorAll("input.jx-input__inner")].filter(visible));
-  const search = findActions(document, "button,[role=button]", "搜索");
-  if (unclaimed.length !== 1 || sourceFields.length !== 1 || search.length !== 1) {
-    return {status: "claimControls", sourceId};
-  }
-
-  const tab = unclaimed[0].querySelector("input");
+  const [controls]=await waitFor(()=>{
+    const statusTabs=[...document.querySelectorAll('label:has(input[value="'+state+'"])')].filter(visible);
+    const fields=[...document.querySelectorAll(".jx-form-item")]
+      .filter(item=>[...item.querySelectorAll("label")].some(label=>visible(label)&&/^货源ID[:：]?$/.test(text(label))))
+      .flatMap(item=>[...item.querySelectorAll("input.jx-input__inner")].filter(visible));
+    const buttons=findActions(document,"button,[role=button]","搜索");
+    return statusTabs.length===1&&fields.length===1&&buttons.length===1?[{label:statusTabs[0],field:fields[0],search:buttons[0]}]:[];
+  },20000);
+  if(!controls)return {status:'claimControls',sourceId,requestNotSent:true};
+  const tab = controls.label.querySelector("input");
   if (!tab.checked) {
-    unclaimed[0].click();
+    controls.label.click();
     await new Promise(resolve => setTimeout(resolve, 600));
   }
   if (!tab.checked) return {status: "claimControls", sourceId};
-  const field = sourceFields[0];
+  const field = controls.field;
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, sourceId);
   field.dispatchEvent(new Event("input", {bubbles: true}));
-  search[0].click();
+  controls.search.click();
 
   async function waitFor(getMatches, timeout) {
     const deadline = performance.now() + timeout;

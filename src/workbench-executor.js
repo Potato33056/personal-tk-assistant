@@ -248,10 +248,10 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(!erp.connected)message='请先在当前浏览器登录妙手，随后刷新工作台连接。';
     return {erp,source,message,runtime:clone({...runtime,accountId:boundAccount||erp.accountId})};
   }
-  async function readNativeRecords(bound,items){
+  async function readNativeRecords(bound,items,query={}){
     const records=[],seen=new Set();let count;
     for(let pageNo=1;;pageNo++){
-      const page=await invoke(bound,readWorkbenchNativePage,[{expectedUrl:bound.url,pageNo,items:items.map(({id,sid})=>({id,sid}))}]);
+      const page=await invoke(bound,readWorkbenchNativePage,[{expectedUrl:bound.url,pageNo,...query,items:items.map(({id,sid})=>({id,sid}))}]);
       if(count!==undefined&&count!==page.total)throw changed('核对期间 TikTok 采集箱总数变化，请刷新后重新选择。');
       count=page.total;
       if(page.ids.some(id=>{if(seen.has(id))return true;seen.add(id);return false;}))
@@ -408,24 +408,23 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     return result;
   }
   async function lookup(sid,status,box='tiktok',refresh=false){
-    const result=await erp('lookup',{sourceId:sid,status,box,refresh});
-    if(!result.found||box!=='tiktok'||status!=='notPublished')return result;
-    const bound=await binding('erp');
+    const bound=await open(box==='common'?'common':'erp',box==='common'?WORKBENCH_COMMON:WORKBENCH_TIKTOK,refresh);
     let records;
-    try{records=await readNativeRecords(bound,[{id:'',sid}]);}catch(error){
+    try{records=await readNativeRecords(bound,[{id:'',sid}],{box,status});}catch(error){
       if(error.scopeChanged||error.verification)throw error;
-      // The unique source row was observed in the ERP UI. An unavailable
-      // detail list cannot attach a trusted ERP id for later editing.
-      await verify(bound);return result;
+      // Older ERP builds can still expose the status and a unique row through
+      // their own UI. An inconclusive API response by itself never proves absence.
+      return invoke(bound,erpPage,[{sourceId:sid,action:'lookup',status,scope:scopePayload(bound)}]);
     }
-    if(records.length!==1||records[0].sid!==sid)throw changed('TikTok 列表的商品记录与入箱回读不一致，请按货源 ID 重新核验。');
-    return {...result,erpId:records[0].id};
+    if(!records.length)return {found:false,tiktok:false};
+    if(records.length!==1||records[0].sid!==sid)throw changed('妙手列表无法唯一核对本次货源，请按货源 ID 重新核验。');
+    return {found:true,tiktok:records[0].tiktok===true,...(box==='tiktok'?{erpId:records[0].id}:{})};
   }
   async function verifyCollection(row){
     if(row.accountId){if(boundAccount&&String(row.accountId)!==boundAccount)throw changed('商品所属妙手账号与本次任务不一致。');boundAccount=runtime.accountId=String(row.accountId);}
     const sid=String(row.sid);
     const pending=await lookup(sid,'notPublished','tiktok',true);
-    if(pending.found)return {found:true,collected:true,collectionVerified:true,collectionCheck:'tiktok_pending',collectionOrigin:row.collectionOrigin||'verified',status:'collected',accountId:boundAccount,...(pending.erpId?{erpId:pending.erpId}:{})};
+    if(pending.found)return {found:true,collected:true,collectionVerified:true,collectionCheck:'tiktok_pending',collectionOrigin:'verified',status:'collected',accountId:boundAccount,...(pending.erpId?{erpId:pending.erpId}:{})};
     if((await lookup(sid,'published')).found)return {found:true,collectionCheck:'tiktok_published',status:'published',accountId:boundAccount};
     if((await lookup(sid,'noClaimed','common',true)).found)return {found:true,collectionCheck:'common_unclaimed',status:'needs_review',accountId:boundAccount};
     const claimed=await lookup(sid,'claimed','common');
@@ -435,7 +434,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
   async function collect(row,mark=async()=>{}){
     const sid=String(row.sid),url=sourceClean(row.url);
     if(workbenchSourceId(url)!==sid)throw unsent('货源 ID 与商品链接不一致。');
-    let unresolvedIntent=false,origin=row.collectionOrigin||'claimed';
+    let unresolvedIntent=false,origin='claimed';
     const confirmed=(collectionOrigin,receipt)=>({collected:true,collectionCheck:'tiktok_pending',collectionVerified:true,collectionOrigin,accountId:boundAccount,...(receipt?.erpId?{erpId:receipt.erpId}:{})});
     await onProgress({stage:'box',label:'核对采集箱记录',sourceId:String(row.sid)});
     try {
@@ -444,7 +443,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if((row.collectIntent||row.collect_intent)&&!priorConfirmed)throw fail('上次已发出采集请求，尚未确认插件结果。请等插件结束后点「核验入箱」。',{outcomeUnknown:true});
     if(row.accountId){if(boundAccount&&String(row.accountId)!==boundAccount)throw changed('商品所属妙手账号已变化。');boundAccount=runtime.accountId=String(row.accountId);}
     const existing=await lookup(sid,'notPublished');
-    if(existing.found)return confirmed(row.collectionOrigin||(row.collectIntent||row.collect_intent||row.claimIntent||row.claim_intent?'verified':'existing'),existing);
+    if(existing.found)return confirmed(row.pending?'verified':'existing',existing);
     if((await lookup(sid,'published')).found)throw unsent('妙手已有该货源的发布记录。');
     let common=(await lookup(sid,'noClaimed','common')).found,claimStatus='noClaimed';
     if(!common){const claimed=await lookup(sid,'claimed','common');if(claimed.tiktok)throw fail('公用采集箱显示已认领到 TikTok，请核对待发布与发布记录。',{outcomeUnknown:true});if(claimed.found){common=true;claimStatus='claimed';}}

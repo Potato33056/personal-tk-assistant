@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import {createWorkbenchExecutor,WORKBENCH_SEARCH,WORKBENCH_TIKTOK} from '../src/workbench-executor.js';
+import {createWorkbenchExecutor,WORKBENCH_SEARCH,WORKBENCH_TIKTOK,WORKBENCH_COMMON} from '../src/workbench-executor.js';
 import {readWorkbenchNativePage,readWorkbenchListing} from '../src/workbench-page-context.js';
 
 const detail=sid=>'https://www.shein.com.mx/p-p-'+sid+'.html';
@@ -147,6 +147,17 @@ test('原生列表中的未加引号 19 位商品、货源及店铺 ID 均按原
     fetch:async()=>({ok:true,text:async()=>body})});
   const result=await fn({expectedUrl:WORKBENCH_TIKTOK,pageNo:1,items:[{id,sid}]});
   assert.deepEqual([result.ids[0],result.matches[0].sid,result.matches[0].scopes[0].shopId],[id,sid,shop]);
+});
+test('原生读回分别查询待发布、发布、未认领、已认领与采集失败，TikTok 取实际认领平台',async()=>{
+  for(const [box,status] of [['tiktok','notPublished'],['tiktok','published'],['common','noClaimed'],['common','claimed'],['common','collectFail']]){
+    const url=box==='common'?WORKBENCH_COMMON:WORKBENCH_TIKTOK,seen=[],raw={collectBoxDetailId:'91',commonCollectBoxDetailId:'81',sourceItemUrl:detail('203'),platformList:['tiktok']};
+    const fn=vm.runInNewContext('('+readWorkbenchNativePage.toString()+')',{URL,URLSearchParams,location:new URL(url),
+      fetch:async(path,opts)=>{seen.push([path,new URLSearchParams(opts.body)]);return {ok:true,text:async()=>JSON.stringify({result:'success',total:1,detailList:[raw]})};}});
+    const args={expectedUrl:url,pageNo:1,items:[{id:'',sid:'203'}],box,status},result=await fn(args);
+    assert.equal(result.matches[0].id,box==='common'?'81':'91');assert.equal(result.matches[0].tiktok,status==='claimed');
+    assert.equal(seen[0][1].get(box==='common'?'filter[tabPaneName]':'status'),status);
+    if(status==='claimed'){delete raw.platformList;assert.ok((await fn(args)).error);}
+  }
 });
 test('分页按钮须唯一且首个商品仍与扫描页相同，延迟点击前再次核对',async()=>{
   const callbacks=[];let head=detail('101'),clicks=0;

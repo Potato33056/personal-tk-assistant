@@ -1,6 +1,17 @@
 import {clone,fingerprint} from './workbench-model.js';
 
 export const workbenchTerminal=new Set(['finished','completed','stopped','interrupted','blocked','failed']);
+export function batchCollectionOrigins(run){
+  const origins=run.collectionOrigins||{};
+  if(run.hasBatchReceipts||run.workflow!=='collect')return origins;
+  // Older collect-only runs also counted previously collected rows in their error handler.
+  return Object.fromEntries(Object.entries(origins).filter(([id])=>run.results?.[id]==='success'));
+}
+export function collectionCounts(origins){
+  const counts={existing:0,new:0,claimed:0,verified:0};
+  for(const origin of Object.values(origins))if(Object.hasOwn(counts,origin))counts[origin]++;
+  return counts;
+}
 export function productBucket(row){
   if(row.removed)return 'removed';
   if(row.status==='candidate')return 'candidate';
@@ -27,6 +38,7 @@ export function runSummary(run){
   result.accountId=run.accountId||'';
   result.completed=run.done?.length??run.completed??0;result.succeeded=run.succeeded||0;result.issues=run.issues||0;result.callCount=run.calls?.length??run.callCount??0;
   result.unknownCallCount=run.calls?.filter(call=>call.status==='unknown').length??run.unknownCallCount??0;
+  if(run.collectionOrigins)result.progress={...result.progress,collection:collectionCounts(batchCollectionOrigins(run))};
   result.remaining=run.remaining??(run.productIds?Math.max(0,run.productIds.length-result.completed):null);
   if(run.pending)result.pending={id:run.pending.id,kind:run.pending.kind,startedAt:run.pending.startedAt,unknown:run.pending.unknown===true};
   return result;

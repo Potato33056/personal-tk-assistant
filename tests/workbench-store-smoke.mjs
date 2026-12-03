@@ -45,6 +45,24 @@ try{
   });
   const r=report.result;assert.equal(r.metaPreserved,'preserved-token');assert.equal(r.pendingPreserved,'call-0');assert.equal(r.activity.pending,true);assert.equal(r.callCount,300);assert.equal(r.rowCount,20);assert.equal(r.total,1000);assert.equal(r.first,'p419');assert.equal(r.heavyInList,false);assert.ok(r.payloadBytes<40000);assert.equal(r.historyCount,20);assert.equal(r.historyTotal,3000);assert.equal(r.historyFirst,'event-1619');assert.ok(r.cursorReads<100);assert.deepEqual(r.recoveryIds,['p0']);assert.equal(r.recoveredCallStatus,'unknown');assert.equal(r.recoveredCallOwner,'A');assert.equal(r.eventOwner,'A');assert.equal(r.eventCount,3001);assert.equal(r.eventTotal,3001);assert.equal(r.newTitle,'changed one');assert.equal(r.preservedOther,true);assert.equal(report.externalRequests,0);
   assert.deepEqual(r.normalizedUpgrade,{revision:7,token:'v2-preserved',calls:1,waiting:'希音',total:1,pending:true,events:1});
+  const corrected=await page.evaluate(async()=>{
+    const {createWorkbenchStore}=await import('/workbench-store.js'),name='workbench-v5-incorrect-collection-count';
+    await new Promise((resolve,reject)=>{
+      const open=indexedDB.open(name,5);
+      open.onupgradeneeded=()=>{open.result.createObjectStore('runs',{keyPath:'id'});open.result.createObjectStore('runViews',{keyPath:'id'});};
+      open.onerror=()=>reject(open.error);
+      open.onsuccess=()=>{
+        const db=open.result,tx=db.transaction(['runs','runViews'],'readwrite');
+        const run={id:'batch',workflow:'collect',accountId:'A',status:'finished',productIds:['one','two'],results:{one:'success',two:'review'},collectionOrigins:{one:'existing',two:'verified'},items:{two:{id:'two',collectionOrigin:'verified',collectionCheck:'tiktok_pending'}},progress:{collection:{existing:1,verified:1}}};
+        tx.objectStore('runs').put(run);tx.objectStore('runViews').put({id:run.id,progress:run.progress,callCount:4,issues:1});
+        tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);
+      };
+    });
+    const store=createWorkbenchStore({name}),run=await store.readRun('batch'),summary=await store.readRunStatus('batch');await store.close();
+    return {origins:run.collectionOrigins,item:run.items.two.collectionOrigin,counts:summary.progress.collection,callCount:summary.callCount,issues:summary.issues};
+  });
+  assert.deepEqual(corrected,{origins:{one:'existing'},item:'',counts:{existing:1,new:0,claimed:0,verified:0},callCount:4,issues:1});
+  report.checks.push('actual IndexedDB v5 upgrade corrects historical collect-only false receipts and preserves unrelated summary fields');
   report.checks.push('actual IndexedDB v1 migration preserves pending, approvals and all calls/events','default deep product page uses indexes and cursor.advance rather than full summary getAll','deep event/call history page uses owner-qualified bounded cursors','recovery loads pending products only; scoped update retains every other heavy detail and appends one event');
 }finally{await browser.close();await fs.writeFile(path.join(reports,'workbench-store-smoke.json'),JSON.stringify(report,null,2));}
 console.log(JSON.stringify(report));

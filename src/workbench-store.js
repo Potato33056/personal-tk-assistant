@@ -1,5 +1,5 @@
 import {initialWorkbenchState,clone,fail,fingerprint} from './workbench-model.js';
-import {productSummary,runSummary,productBucket,normalizeWorkbenchQuery,queryWorkbenchSummaries,workbenchTerminal} from './workbench-query.js';
+import {productSummary,runSummary,productBucket,normalizeWorkbenchQuery,queryWorkbenchSummaries,workbenchTerminal,batchCollectionOrigins,collectionCounts} from './workbench-query.js';
 const NAME='personal-tk-product-workbench-v1';
 const stores=['meta','products','productViews','runs','runViews','events','calls'];
 const metadata=state=>Object.fromEntries(Object.entries(state).filter(([key])=>!['products','runs','events'].includes(key)));
@@ -38,7 +38,7 @@ export function createWorkbenchStore({indexedDB=globalThis.indexedDB,name=NAME}=
   const requestValue=request=>new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
   const open=()=>opening??=new Promise((resolve,reject)=>{
     if(!indexedDB)return reject(fail('此浏览器无法使用商品工作台数据库。'));
-    const request=indexedDB.open(name,5);
+    const request=indexedDB.open(name,6);
     request.onupgradeneeded=event=>{
       const db=request.result,tx=request.transaction;
       if(!db.objectStoreNames.contains('state'))db.createObjectStore('state');
@@ -54,6 +54,22 @@ export function createWorkbenchStore({indexedDB=globalThis.indexedDB,name=NAME}=
       if(!products.indexNames.contains('hasPending'))products.createIndex('hasPending','hasPending',{unique:false});
       const runs=tx.objectStore('runViews');for(const [index,key] of [['visibility','visibility'],['visibilityNewest',['visibility','descendingUpdatedAt','id']],['accountStatus',['accountId','status']],['needsRuntime',['accountId','hasRuntime']]])if(!runs.indexNames.contains(index))runs.createIndex(index,key,{unique:false});
       if(!runs.indexNames.contains('status'))runs.createIndex('status','status',{unique:false});
+      if(event.oldVersion===5){
+        const cursor=tx.objectStore('runs').openCursor();
+        cursor.onsuccess=()=>{
+          const entry=cursor.result;if(!entry)return;
+          const run=entry.value;
+          if(run.workflow==='collect'&&!run.hasBatchReceipts&&run.collectionOrigins){
+            run.collectionOrigins=batchCollectionOrigins(run);run.hasBatchReceipts=true;
+            run.progress={...run.progress,collection:collectionCounts(run.collectionOrigins)};
+            for(const item of Object.values(run.items||{}))if(!run.collectionOrigins[item.id]){item.collectionOrigin='';item.collectionCheck='';}
+            entry.update(run);
+            const view=runs.get(run.id);view.onsuccess=()=>{if(view.result)runs.put({...view.result,progress:run.progress});};
+          }
+          entry.continue();
+        };
+        return;
+      }
       if(event.oldVersion>=2){
         const cursor=tx.objectStore('runs').openCursor();cursor.onsuccess=()=>{const entry=cursor.result;if(!entry)return;const run=entry.value;for(const call of run.calls||[])tx.objectStore('calls').put({...call,runId:run.id,accountId:run.accountId||'',at:call.startedAt||0});const calls=tx.objectStore('calls').index('runId').getAll(run.id);calls.onsuccess=()=>tx.objectStore('runViews').put(runView({...run,calls:calls.result}));entry.update(storedRun(run));entry.continue();};
         const rows=tx.objectStore('products').openCursor();rows.onsuccess=()=>{const entry=rows.result;if(!entry)return;tx.objectStore('productViews').put(productView(entry.value));entry.continue();};

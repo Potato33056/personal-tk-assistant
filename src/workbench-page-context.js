@@ -96,14 +96,18 @@ export async function readWorkbenchListing({turn = false, previous = '', expecte
 
 // Read the same unpublished rows shown by the native TikTok box. Return only
 // identifiers and the requested records across the isolated-world boundary.
-export async function readWorkbenchNativePage({pageNo,items,expectedUrl}) {
-  if(location.href!==expectedUrl||expectedUrl!=='https://erp.91miaoshou.com/tiktok/collect_box/items')
+export async function readWorkbenchNativePage({pageNo,items,expectedUrl,box='tiktok',status='notPublished'}) {
+  const common=box==='common',route=common?'/common_collect_box/items':'/tiktok/collect_box/items';
+  if(location.href!==expectedUrl||expectedUrl!=='https://erp.91miaoshou.com'+route||
+    !(common?['noClaimed','claimed','collectFail']:['notPublished','published']).includes(status))
     return {error:'原生商品核对页已切换。',scopeChanged:true,requestNotSent:true};
-  const response=await fetch('/api/platform/tiktok/move/collect_box/searchCollectBoxDetail',{
+  const query={pageNo:String(pageNo),pageSize:'1000'};
+  const body=common?{...query,'filter[tabPaneName]':status}:{...query,claimPublishShopStatus:'published',titleType:'multi',
+    remarkType:'multi',status,filterCidSite:'TIKTOKGLOBAL'};
+  const response=await fetch(common?'/api/move/common_collect_box/searchDetailList':'/api/platform/tiktok/move/collect_box/searchCollectBoxDetail',{
     method:'POST',credentials:'include',redirect:'error',cache:'no-store',
     headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8'},
-    body:new URLSearchParams({claimPublishShopStatus:'published',titleType:'multi',remarkType:'multi',status:'notPublished',
-      pageNo:String(pageNo),pageSize:'1000',filterCidSite:'TIKTOKGLOBAL'}).toString()
+    body:new URLSearchParams(body).toString()
   });
   if(!response.ok)return {error:'无法读取妙手 TikTok 待发布记录。',verification:[401,403].includes(response.status),requestNotSent:true};
   // This function is injected into an isolated document. Preserve the original
@@ -117,7 +121,7 @@ export async function readWorkbenchNativePage({pageNo,items,expectedUrl}) {
   const ids=[],matches=[];
   const identity=value=>typeof value==='string'?value.trim():Number.isSafeInteger(value)?String(value):'';
   for(const row of data.detailList){
-    const id=identity(row?.collectBoxDetailId);
+    const id=identity(common?row?.commonCollectBoxDetailId:row?.collectBoxDetailId);
     if(!/^\d{1,20}$/.test(id))return {error:'妙手列表返回的商品 ID 无法精确核对。',requestNotSent:true};
     ids.push(id);
     let sid='',sourceUrl='';
@@ -134,7 +138,9 @@ export async function readWorkbenchNativePage({pageNo,items,expectedUrl}) {
       scopes=shops.map(shop=>({shopId:identity(shop?.shopId),site:String(shop?.site||'').toUpperCase(),
         shopName:String(shop?.shopName||shop?.platformShopName||'').trim()}));
     if(!shops.length&&row.editModel!=='shop')scopes.push({shopId:'',shopName:'',site:String(row.site||'TIKTOKGLOBAL').toUpperCase()});
-    matches.push({id,sid,sourceUrl,scopes,title:typeof row.title==='string'?row.title.trim().slice(0,400):'',
+    if(common&&status==='claimed'&&!Array.isArray(row.platformList))return {error:'认领记录未返回可核对的平台。',requestNotSent:true};
+    matches.push({id,sid,sourceUrl,scopes,tiktok:common&&status==='claimed'&&row.platformList.some(value=>String(value).toLowerCase()==='tiktok'),
+      title:typeof row.title==='string'?row.title.trim().slice(0,400):'',
       image:typeof row.listThumbnail==='string'?row.listThumbnail:''});
   }
   return {total:Number(count),ids,matches};
