@@ -85,12 +85,12 @@
 
 .dh-order {
   min-width: 0;
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--muted) 38%, var(--line));
   border-radius: var(--radius);
   background: var(--surface);
 }
-.dh-order + .dh-order { margin-top: 4px; }
-.dh-order:has([data-order-select]:checked) { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.dh-order + .dh-order { margin-top: 10px; }
+.dh-order:has([data-order-select]:checked) { border-color: var(--accent); }
 .dh-order-band {
   display: flex;
   align-items: center;
@@ -99,7 +99,8 @@
   padding: 3px 9px;
   border-bottom: 1px solid var(--line);
   border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
-  background: color-mix(in srgb, var(--accent) 7%, var(--soft));
+  background: color-mix(in srgb, var(--accent) 13%, var(--soft));
+  box-shadow: inset 4px 0 color-mix(in srgb, var(--accent) 45%, var(--muted));
 }
 .dh-order-meta { min-width: 0; gap: 3px 8px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .dh-order-meta h3 { margin: 0; color: var(--page-title); font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -206,7 +207,7 @@
 
 @container workbench (max-width: 1200px) {
   .dh-table-head, .dh-order--table .dh-order-line { --dh-table-columns: minmax(145px,1.55fr) minmax(145px,1.95fr) minmax(51px,.48fr) minmax(94px,.84fr) minmax(111px,1.04fr) minmax(46px,.50fr) minmax(53px,.75fr) 27px 66px; }
-  .dh-order + .dh-order { margin-top: 2px; }
+  .dh-order + .dh-order { margin-top: 6px; }
   .dh-order-band { padding-block: 1px; }
   .dh-table-head { padding-block: 2px; font-size: 11.5px; }
   .dh-order--table .dh-order-line { min-height: 39px; }
