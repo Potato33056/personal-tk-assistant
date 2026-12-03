@@ -538,7 +538,7 @@ export function mountDuohongWorkspace(host, {
     folderIndex = null;
     for (const row of new Set([...draftCache.values()].flat().concat(entryRows))) {
       if (!Object.hasOwn(row.edited, 'design') &&
-          row.result?.designs?.some(design => designStem(design.name) === row.values.design)) row.values.design = '';
+          row.result?.designs?.some(design => designStem(design.name) === row.values.design)) row.values.design = productionDraft(row.line).design;
       if (row.result) row.result = {...row.result, designs: []};
     }
   }
@@ -651,7 +651,7 @@ export function mountDuohongWorkspace(host, {
     const needsLibraryGrant = !entryRunning && designScopes.some(scope => scope.permission !== 'granted');
     const body = `<div class="dh-entry-top"><p class="dh-detail-meta"><strong>订单 ${escape(order.id)}</strong> <span class="muted">${previewContext.child == null ? order.lines.length + ' 条子单' : '子单 ' + (previewContext.child + 1)}</span></p>
       ${folderControl()}${button(entryRunning ? '匹配中…' : '自动匹配并填入', 'entry-match', `class="primary" ${disabled}`)}
-      <p class="wb-note">型号取自购买规格，材质对照广墨壳体结构，图片名称按本地印花匹配。广墨开售状态待核对。</p></div>
+      <p class="wb-note">型号取自购买规格，材质对照广墨壳体结构。图片名称沿用多鸿原图名，缺少时按本地印花匹配。广墨开售状态待核对。</p></div>
       ${orderNotes(order.notes, escape)}
       ${needsLibraryGrant ? `<div class="dh-entry-feedback"><p class="wb-note dh-review">图库目录待读取授权。</p>${button('授权读取图库', 'entry-authorize-library')}</div>` : ''}
       <div class="dh-entry-feedback" ${entryMessage ? '' : 'hidden'}><p class="wb-note${entryError ? ' dh-review' : ''}" data-entry-progress role="${entryError ? 'alert' : 'status'}">${escape(entryMessage)}</p>
@@ -1099,7 +1099,7 @@ export function mountDuohongWorkspace(host, {
       row.generated = false;
       delete row.materialUndo;
       if (!Object.hasOwn(row.edited, 'material')) row.values.material = productionDraft(row.line).material;
-      if (!Object.hasOwn(row.edited, 'design')) row.values.design = '';
+      if (!Object.hasOwn(row.edited, 'design')) row.values.design = productionDraft(row.line).design;
       if (inList) {
         batchMessage = '已更换子单 ' + (row.lineIndex + 1) + ' 的订单图。';
         render();

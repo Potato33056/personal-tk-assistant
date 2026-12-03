@@ -18,15 +18,17 @@ export function duohongOrderImage(value) {
 }
 
 function productionFields(code) {
-  const [, factory = '', material = '', model = '', color = ''] =
+  const [, factory = '', material = '', model = '', color = '', image = ''] =
     String(code || '').match(/^(\d{1,24})-([^-]*)-([^-]*)-([^-]*)-(.*)$/) ?? [];
-  return {factory, material, model, color};
+  const name = image.trim();
+  // The native code can also end in 无图 or a numeric image reference.
+  const design = name === '无图' || /^\d+$/.test(name) ? '' : name;
+  return {factory, material, model, color, design};
 }
 
 export function productionDraft(line) {
   return {
     ...productionFields(line.code),
-    design: '',
     quantity: Number.isSafeInteger(line.quantity) && line.quantity > 0 ? String(line.quantity) : ''
   };
 }

@@ -5,7 +5,8 @@ import {clickOrderAction} from './duohong-list-actions.mjs';
 export async function checkListDrafts(app, native, reports) {
   await native.reload();
   // Three orders share an SKU. The last one stays outside the batch.
-  await native.evaluate(() => {
+  const nativeDesign = '631003酒红色系豹纹-A';
+  await native.evaluate(name => {
     const body = document.querySelector('#fixture-order');
     const [header, items] = body.rows;
     function setId(row, id) {
@@ -22,8 +23,10 @@ export async function checkListDrafts(app, native, reports) {
     body.append(nextHeader, nextItems);
     const excluded = header.cloneNode(true);
     setId(excluded, '987654321098760003');
-    body.append(excluded, nextItems.cloneNode(true));
-  });
+    const excludedItems = nextItems.cloneNode(true);
+    excludedItems.querySelector('.product input').value = '520005----' + name;
+    body.append(excluded, excludedItems);
+  }, nativeDesign);
   await app.setViewportSize({width:1600,height:1000});
   await app.goto(new URL('app.html?view=workbench-orders', app.url()).href);
   const select = app.locator('[data-order-select]');
@@ -35,6 +38,8 @@ export async function checkListDrafts(app, native, reports) {
   const manual = {factory:'520005',model:'苹果15PROMAX',color:'透明[0]',design:'雏菊格纹-A'};
   const homepage = app.locator('.dh-orders');
   await row(1,0).waitFor();
+  assert.equal(await field(2,0,'design').inputValue(),nativeDesign);
+  assert.equal(await field(0,1,'design').inputValue(),'');
   const siblingValues = await Promise.all(keys.map(key => field(0,1,key).inputValue()));
   for (const key of keys) {
     const input = field(0,0,key);
@@ -105,6 +110,7 @@ export async function checkListDrafts(app, native, reports) {
   // The earlier single draft must not join the next selected batch's confirmation sequence.
   await clickOrderAction(app,'line-entry',{index:2,child:0});
   await row(2,0).locator('[data-material-feedback]').getByText('待核对',{exact:true}).waitFor({timeout:60_000});
+  assert.equal(await field(2,0,'design').inputValue(),nativeDesign,'matching preserves the existing native design');
   await batch.click();
   await app.waitForFunction(() => {
     const b = document.querySelector('[data-duohong-action="batch-entry"]');
@@ -165,5 +171,8 @@ export async function checkListDrafts(app, native, reports) {
   assert.equal(await material(0,1),'');
   assert.equal(await field(0,1,'quantity').inputValue(),'2');
   assert.equal(await material(0,0),'手填材质','resetting one child preserves the sibling edits');
+  await field(2,0,'design').fill('临时修改');
+  await clickOrderAction(app,'line-reset',{index:2,child:0});
+  assert.equal(await field(2,0,'design').inputValue(),nativeDesign);
   assert.equal(await native.evaluate(() => window.fixtureWrites), 0);
 }

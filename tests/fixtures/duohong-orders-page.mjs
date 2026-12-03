@@ -1,6 +1,6 @@
 export const duohongOrders=[
   ['987654321098765431','TikTok_TEST-1_墨西哥',[
-    ['Funda simulada A','17380111585089275504','[A, iPhone 15 Pro Max','520005-二合一光面菲林壳-苹果15PROMAX-透明[0]-DEMO',1],
+    ['Funda simulada A','17380111585089275504','[A, iPhone 15 Pro Max','520005-二合一光面菲林壳-苹果15PROMAX-透明[0]-无图',1],
     ['Funda simulada B','17380111585089275505','Blanco con puntos negros, Galaxia S23FE','520005----无图',2]
   ]],
   ['987654321098765432','TikTok_TEST-2_墨西哥',[

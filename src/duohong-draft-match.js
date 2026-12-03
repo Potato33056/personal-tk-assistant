@@ -59,7 +59,9 @@ export async function matchDraftRows(items, latest, {
   for (const {row} of items) {
     const result = matchEntryDesigns(photos.get(row).source, designs);
     row.result = {...row.result, ...result};
-    if (!Object.hasOwn(row.edited, 'design')) row.values.design = result.matchedDesign ? designStem(result.matchedDesign.name) : '';
+    if (!Object.hasOwn(row.edited, 'design')) {
+      row.values.design = productionDraft(row.line).design || (result.matchedDesign ? designStem(result.matchedDesign.name) : '');
+    }
   }
   const failed = items.filter(({row}) => row.result.error).length;
   const message = failed === items.length ? '本单未取得可用于匹配的子单图片。'
