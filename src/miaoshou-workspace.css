@@ -1,0 +1,123 @@
+.wb-unified { gap: 12px }
+.wb-unified > :is([data-wb="verification-attention"],[data-wb="current-task"]):empty { display: none }
+.wb-unified .wb-toolbar { align-items: center }
+.wb-unified .wb-unified-create-head,
+.wb-unified .wb-start-actions,
+.wb-unified .wb-record-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+.wb-unified .wb-unified-create-head { gap: 8px 16px }
+.wb-unified-create-head > .wb-link { margin-inline-start: auto }
+.wb-unified .wb-create { padding: 13px 16px 0 }
+.wb-unified .wb-modes {
+  display: flex; gap: 3px; flex-wrap: wrap; margin: 0; padding: 3px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--panel-edge);
+}
+.wb-unified .wb-mode { position: relative; min-height: 30px; padding: 4px 12px; border-radius: 5px; background: transparent; border-color: transparent }
+.wb-unified .wb-mode:has(:checked) { color: var(--accent); background: var(--surface); border-color: color-mix(in srgb, var(--accent) 20%, var(--line)) }
+.wb-unified .wb-mode:focus-within { outline: 2px solid var(--accent); outline-offset: -2px }
+.wb-unified .wb-mode input { position: absolute; inline-size: 1px; block-size: 1px; min-height: 0; opacity: 0 }
+.wb-unified .wb-mode strong { font-size: 12px }
+.wb-unified .wb-mode small { display: none }
+.wb-unified .wb-run-fields {
+  grid-template-columns: minmax(0, 1fr) minmax(74px, 100px) minmax(0, 1fr) auto;
+  gap: 10px; margin-top: 10px;
+}
+.wb-unified .wb-run-fields label { gap: 4px; font-size: 12px }
+.wb-unified .wb-run-fields input,
+.wb-unified .wb-run-fields select,
+.wb-unified .wb-start-actions button { min-height: 34px; padding-block: 5px }
+.wb-unified .wb-form-foot { min-height: 34px; margin-top: 10px; padding-block: 5px }
+.wb-unified .wb-current-task { padding: 11px 16px }
+.wb-unified .wb-task-actions .wb-link { display: inline-flex }
+.wb-unified .wb-recent-task > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px }
+.wb-unified .wb-recent-task .wb-progress-counts { margin: 0 }
+.wb-unified .wb-recent-task .wb-discovery { flex-basis: 100%; margin: 0 }
+.wb-unified .wb-collection-tabs { padding-inline: 16px; border-bottom: 1px solid var(--line) }
+.wb-unified .wb-collection-tabs button { padding-inline: 3px; white-space: nowrap }
+.wb-unified .wb-collection-tabs [data-wb-collection="records"] { margin-inline-start: 6px }
+.wb-unified .wb-collection-tabs [data-wb-collection="records"]::before {
+  content: ""; width: 1px; height: 17px; position: absolute;
+  margin-inline-start: -16px; background: var(--line);
+}
+.wb-unified [data-wb="records-panel"] .wb-product-head { flex-wrap: wrap }
+.wb-unified [data-wb="records-panel"] .wb-product strong {
+  display: block; max-width: 100%; white-space: nowrap; text-overflow: ellipsis;
+}
+.wb-unified [data-wb="records-panel"] .wb-note { padding: 8px 16px }
+
+.ms-collection-workspace { min-width: 0; color: var(--ink, #182742) }
+.ms-collection-workspace .ms-personal-toolbar,
+.ms-collection-workspace .ms-personal-filters,
+.ms-collection-workspace .ms-list-tools,
+.ms-collection-workspace .ms-personal-pager,
+.ms-collection-workspace .ms-personal-pager > div {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.ms-collection-workspace .ms-personal-toolbar,
+.ms-collection-workspace .ms-personal-filters,
+.ms-collection-workspace .ms-personal-pager,
+.ms-collection-workspace .ms-status { padding: 8px 16px; font-size: 12px }
+.ms-collection-workspace .ms-personal-filters {
+  gap: 8px 12px; background: var(--panel-edge, #f7faff); border-bottom: 1px solid var(--line, #dce5f0);
+}
+.ms-collection-workspace .ms-personal-filters label { flex-direction: row; align-items: center; gap: 6px; font-size: 12px; font-weight: 500 }
+.ms-collection-workspace .ms-personal-filters select { min-height: 32px; padding-block: 4px; font-size: 12px }
+.ms-collection-workspace .ms-personal-filters select[multiple] { height: 56px; max-width: 220px }
+.ms-collection-workspace .ms-personal-filters input:not([type="checkbox"]) { min-height: 32px; padding-block: 4px; font-size: 12px; max-width: 100% }
+.ms-collection-workspace .ms-list-tools { margin-inline-start: auto }
+.ms-collection-workspace :is(.ms-personal-toolbar,.ms-list-tools,.ms-personal-pager) button { min-height: 31px; padding: 4px 10px; font-size: 12px }
+.ms-collection-workspace .ms-personal-toolbar > span { color: var(--muted, #53647a); margin-inline-end: 4px }
+.ms-collection-workspace .ms-personal-toolbar [data-ms-action="ai-title"]:enabled,
+.ms-collection-workspace [aria-current="page"]:enabled { background: var(--accent-wash, #e7f4f3); color: var(--accent, #146e73) }
+.ms-collection-workspace .ms-danger:enabled,
+.ms-collection-workspace .ms-row-actions :is([data-ms-single="delete"],[data-ms-single="offsale"]):enabled { color: var(--danger, #a23546) }
+.ms-collection-workspace .ms-status { background: var(--panel-edge, #f7faff); border-bottom: 1px solid var(--line, #dce5f0); overflow-wrap: anywhere }
+.ms-collection-workspace .ms-status:has(button) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ms-table-wrap { min-width: 0; max-width: 100%; max-height: 620px; overflow: auto; overscroll-behavior: contain }
+.ms-table { width: 100%; min-width: 1020px; table-layout: fixed; border-collapse: separate; border-spacing: 0 }
+.ms-table .ms-select-col { width: 40px }
+.ms-table .ms-source-col { width: 9% }
+.ms-table .ms-shop-col { width: 13% }
+.ms-table .ms-price-col { width: 7% }
+.ms-table .ms-stock-col { width: 6% }
+.ms-table .ms-time-col { width: 12% }
+.ms-table .ms-actions-col { width: 192px }
+.ms-table :is(th,td) { padding: 9px 10px; text-align: start; vertical-align: middle; font-size: 12px; border-bottom: 1px solid var(--line, #dce5f0) }
+.ms-table th { position: sticky; top: 0; z-index: 1; border-top: 1px solid var(--line, #dce5f0); background: var(--soft, #eff4fb); color: var(--page-title, #172e52); font-weight: 650; white-space: nowrap }
+.ms-table :is(th,td):first-child { text-align: center; padding-inline: 0 }
+.ms-table tbody tr:has(input:checked) td { background: color-mix(in srgb, var(--accent, #146e73) 5%, var(--surface, white)) }
+.ms-table small { display: block; margin-top: 3px; color: var(--muted, #53647a); font-size: 11px; overflow-wrap: anywhere }
+.ms-table .ms-number { font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.ms-table .ms-personal-info { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 9px; align-items: center; min-width: 0 }
+.ms-table .ms-personal-info :is(img,.ms-no-image) {
+  display: block; width: 44px; height: 44px; object-fit: cover;
+  border: 1px solid var(--line, #dce5f0); border-radius: 6px; background: var(--panel-edge, #f7faff);
+}
+.ms-table .ms-personal-info .ms-no-image { display: grid; place-items: center; color: var(--muted, #53647a) }
+.ms-table .ms-product-title { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ms-table .ms-row-actions { display: flex; flex-wrap: wrap; column-gap: 8px; row-gap: 3px }
+.ms-table .ms-row-actions button { min-height: 28px; padding: 0; border: 0; background: transparent; color: var(--accent, #146e73); font-size: 12px }
+.ms-table .ms-row-actions button:hover:enabled { text-decoration: underline; background: transparent }
+.ms-table .ms-empty { text-align: center; height: 100px; color: var(--muted, #53647a) }
+.ms-personal-pager { justify-content: space-between }
+.ms-personal-pager select { min-height: 31px; padding-block: 4px; font-size: 12px }
+.ms-personal-pager [data-ms-jump] { width: 65px }
+dialog.ms-personal-modal:not(.ms-ai-dialog) { --native-dialog-width: 560px }
+dialog.ms-personal-modal .ms-export-options { display: flex; gap: 10px; flex-wrap: wrap }
+.ms-personal-modal .ms-detail-image { display: block; width: 100%; height: clamp(135px, 32vh, 310px); object-fit: contain; background: var(--soft, #eff4fb); border-radius: 8px }
+.ms-personal-modal .ms-detail-values { display: grid; grid-template-columns: minmax(75px, auto) minmax(0, 1fr); gap: 8px 16px; margin: 16px 0 }
+.ms-personal-modal .ms-detail-values dt { color: var(--muted, #53647a) }
+.ms-personal-modal .ms-detail-values dd { margin: 0; overflow-wrap: anywhere }
+@container workbench (max-width: 860px) {
+  .wb-unified .wb-run-fields { grid-template-columns: minmax(0, 1fr) minmax(66px, 100px) }
+  .wb-unified .wb-run-fields > label:nth-child(3) { grid-column: 1 / -1 }
+  .wb-unified .wb-start-actions { grid-column: 1 / -1 }
+  .wb-unified .ms-list-tools { margin-inline-start: 0 }
+}
+@container workbench (max-width: 480px) {
+  .wb-unified .wb-collection-tabs { flex-wrap: wrap; gap: 0 14px; padding-inline: 12px }
+  .wb-unified .wb-collection-tabs button { min-height: 40px; padding-block: 9px }
+  .wb-unified .wb-record-actions { padding-block: 5px }
+  .wb-unified .ms-personal-toolbar,
+  .wb-unified .ms-personal-filters,
+  .wb-unified .ms-personal-pager { padding-inline: 12px }
+}

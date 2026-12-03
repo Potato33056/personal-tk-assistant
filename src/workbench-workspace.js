@@ -54,7 +54,7 @@ function workbenchRunProgress(run={}){const p=run.progress||{};return {processed
 function stageKey(run={}){const text=String(run.waiting?.phase||run.stageKey||run.phase||run.stage||'').toLowerCase();if(/选款|discov/.test(text))return 'discovery';if(run.workflow==='publish'&&/结果|回查|publication|成功|失败/.test(text))return 'publication';if(run.workflow==='publish'&&/提交|publish/.test(text))return 'publish';if(/重新打开|保存|核验通过|verify|save/.test(text))return 'save';if(/填写|fill/.test(text))return 'fill';if(/模板|template/.test(text))return 'template';if(/文案|copy/.test(text))return 'copy';if(/工艺|识图|分析|analy/.test(text))return 'analysis';if(/入箱|认领|claim|box/.test(text))return 'box';if(/采集|collect/.test(text))return 'collect';return 'source';}
 function elapsed(value){const seconds=Math.max(0,Math.floor((Date.now()-Number(value))/1000));return seconds>=60?`${Math.floor(seconds/60)} 分 ${seconds%60} 秒`:`${seconds} 秒`;}
 function safeFilename(){return `商品工作台记录_${new Date().toISOString().slice(0,10)}.json`;}
-function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},onOpenAiSettings=()=>{},onGrantPermissions,modal:sharedModal,notify=()=>{}}={}){
+function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},onOpenAiSettings=()=>{},onGrantPermissions,modal:sharedModal,notify=()=>{},collection}={}){
   if(!host)return {destroy(){}};
   if(typeof request!=='function')throw new TypeError('商品工作台缺少请求接口。');
   const document=host.ownerDocument,win=document.defaultView;
@@ -65,6 +65,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   let workflow=memo.workflow||'collect_edit',quantity=memo.quantity||'',sourceMode=memo.sourceMode||'auto',urls=memo.urls||'',shop=memo.shop||'';
   let selected=new Set(),pointerDown=false,pendingPaint=false,lastListSignature='',lastTaskSignature='',dialogAbort=null,dialogToken='',ownModal=false,permissionOrigins=[];
   let lastQueryKey='',queryLoading=false,searchTimer,detailSerial=0,refreshConnectionPending=false;
+  let collectionController,activeCollection=collection?.source;
   const selectionRows=new Map();
   const modal=sharedModal||document.createElement('dialog');
   if(!sharedModal){ownModal=true;document.body.append(modal);}
@@ -95,11 +96,53 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   async function grantPermissions(origins){if(!Array.isArray(origins)||!origins.length)return;if(typeof onGrantPermissions!=='function')return alert('请在扩展中授予本次实际图片或服务地址的访问权限。');try{await onGrantPermissions([...new Set(origins)]);permissionOrigins=[];await refresh();alert('访问权限已更新，请重新核对当前任务。');}catch(cause){alert(cause?.message||'未获得访问权限。');}}
   function field(name,value,extra=''){return `<input name="${name}" value="${escapeHtml(value??'')}" ${extra}>`;}
   function pickImage(row,extra=''){const src=productImage(row);return src?`<img src="${escapeHtml(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" ${extra}>`:'<span class="wb-no-image" aria-label="尚未读取图片">—</span>';}
-  function formMarkup(){return `<section class="surface wb-create"><div class="wb-section-head"><h2>创建任务</h2><span data-wb="connection" class="muted" role="status">正在核对希音与妙手会话…</span></div>
-    <form data-wb="start-form"><fieldset class="wb-modes"><legend class="sr-only">处理方式</legend>${[['collect_edit','采集并改品','采集入箱 → AI 改品 → 保存待上架'],['collect','仅采集','采集到妙手，之后再改品'],['edit','仅改品','优化已采集商品，保存后待上架']].map(([id,title,help])=>`<label class="wb-mode"><input type="radio" name="workflow" value="${id}" ${workflow===id?'checked':''}><span><strong>${title}</strong><small>${help}</small></span></label>`).join('')}</fieldset>
-    <div class="wb-run-fields"><label><span data-wb="source-label">采集来源</span><select name="sourceMode" data-wb="source-mode"><option value="auto" ${sourceMode==='auto'?'selected':''}>希音墨西哥站 · 自动选款</option><option value="links" ${sourceMode==='links'?'selected':''}>指定商品链接</option></select></label><label>本次数量${field('quantity',quantity,'type="number" min="1" step="1" required placeholder="填写件数" inputmode="numeric"')}</label><label>改品使用店铺<select name="shop" data-wb="shop"><option value="">正在读取店铺…</option></select></label><button class="primary" type="submit" data-wb="start">开始处理</button></div>
-    <div class="wb-form-foot"><p data-wb="mode-help"></p><div>${button('粘贴商品链接','links','class="wb-link"')}${button('查看工艺模板','templates','class="wb-link"')}</div></div>
+  function formMarkup(){
+    const modes=`<fieldset class="wb-modes"><legend class="sr-only">处理方式</legend>${[['collect_edit','采集并改品','采集入箱 → AI 改品 → 保存待上架'],['collect','仅采集','采集到妙手，之后再改品'],['edit','仅改品','优化已采集商品，保存后待上架']].map(([id,title,help])=>`<label class="wb-mode"><input type="radio" name="workflow" value="${id}" ${workflow===id?'checked':''}><span><strong>${title}</strong><small>${help}</small></span></label>`).join('')}</fieldset>`;
+    const start='<button class="primary" type="submit" data-wb="start">开始处理</button>';
+    const links=button('粘贴商品链接','links',collection?'':'class="wb-link"');
+    const templates=button('查看工艺模板','templates','class="wb-link"');
+    return `<section class="surface wb-create">${collection?'':'<div class="wb-section-head"><h2>创建任务</h2><span data-wb="connection" class="muted" role="status">正在核对希音与妙手会话…</span></div>'}
+    <form data-wb="start-form">${collection?`<div class="wb-unified-create-head"><h2>创建采集改品任务</h2>${modes}${templates}</div>`:modes}
+    <div class="wb-run-fields"><label><span data-wb="source-label">采集来源</span><select name="sourceMode" data-wb="source-mode"><option value="auto" ${sourceMode==='auto'?'selected':''}>希音墨西哥站 · 自动选款</option><option value="links" ${sourceMode==='links'?'selected':''}>指定商品链接</option></select></label><label>本次数量${field('quantity',quantity,'type="number" min="1" step="1" required placeholder="填写件数" inputmode="numeric"')}</label><label>改品使用店铺<select name="shop" data-wb="shop"><option value="">正在读取店铺…</option></select></label>${collection?`<div class="wb-start-actions">${links}${start}</div>`:start}</div>
+    <div class="wb-form-foot"><p data-wb="mode-help"></p>${collection?'':`<div>${links}${templates}</div>`}</div>
     <label class="wb-urls" data-wb="url-field" ${sourceMode==='links'?'':'hidden'}>希音墨西哥站商品链接<textarea name="urls" rows="3" placeholder="粘贴商品详情链接，每行一条">${escapeHtml(urls)}</textarea></label></form></section>`;}
+  function integrateCollection(){
+    const workspace=host.querySelector('.wb-workspace');
+    workspace.classList.add('wb-unified');
+    const records=workspace.querySelector('.wb-products');
+    const panel=document.createElement('section');
+    panel.className='surface wb-products wb-unified-products';
+    panel.innerHTML=`<div class="wb-collection-tabs wb-tabs" role="tablist" aria-label="商品来源">${[...Object.entries(collection.sources),['records','改品记录']].map(([id,label])=>
+      `<button type="button" class="wb-tab" role="tab" data-wb-collection="${id}" ${id==='records'?'':'data-ms-source="'+id+'" aria-pressed="'+(id===activeCollection)+'"'} aria-selected="${id===activeCollection}" aria-controls="wb-${id==='records'?'records':'collection'}">${escapeHtml(label)}</button>`).join('')}</div><div id="wb-collection" role="tabpanel" aria-label="妙手商品" data-wb="collection"></div>`;
+    records.before(panel);
+    records.classList.remove('surface');
+    records.dataset.wb='records-panel';
+    records.id='wb-records';
+    records.setAttribute('role','tabpanel');
+    records.setAttribute('aria-label','改品记录');
+    records.hidden=true;
+    panel.append(records);
+    records.append(workspace.querySelector('.wb-note'));
+    const actions=document.createElement('div');
+    actions.className='wb-record-actions';
+    for(const action of ['import','export','recycle'])actions.append(workspace.querySelector('[data-wb-action="'+action+'"]'));
+    actions.insertAdjacentHTML('beforeend',button('刷新列表','refresh','class="wb-link"'));
+    records.querySelector('.wb-product-head').append(actions);
+    get('stats').remove();
+    workspace.querySelector('.wb-toolbar>div').insertAdjacentHTML('afterbegin',button('刷新连接','refresh'));
+    collectionController=collection.mount(get('collection'));
+  }
+  function selectCollection(source){
+    if(!collectionController||activeCollection===source)return;
+    if(source!=='records'&&!collectionController.selectSource(source))return;
+    activeCollection=source;
+    get('collection').hidden=source==='records';
+    get('records-panel').hidden=source!=='records';
+    for(const tab of host.querySelectorAll('[data-wb-collection]')){
+      tab.setAttribute('aria-selected',String(tab.dataset.wbCollection===source));
+      if(tab.hasAttribute('data-ms-source'))tab.setAttribute('aria-pressed',String(tab.dataset.wbCollection===source));
+    }
+  }
   function skeleton(){
     host.innerHTML=`<section class="wb-workspace" aria-label="商品工作台"><div class="wb-toolbar"><p data-wb="scope" class="muted">希音墨西哥站 · 妙手 TikTok 采集箱</p><div>${button('导入商品记录','import','class="wb-link"')}${button('导出商品记录','export','class="wb-link"')}${button('工作台设置','settings')}</div><input data-wb="import-file" type="file" accept=".json,application/json" hidden></div><p class="notice error wb-error" role="alert" data-wb="error" hidden></p><div class="notice wb-permissions" data-wb="permissions" hidden></div>
     <div data-wb="verification-attention"></div><div class="surface wb-stats" data-wb="stats" aria-label="商品统计"></div>${view==='workbench'?formMarkup():''}
@@ -107,6 +150,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     ${view==='workbench-tasks'?'<div data-wb="current-task"></div><section class="surface wb-history"><div class="wb-section-head"><h2>任务记录</h2>'+button('刷新记录','refresh')+'</div><div data-wb="tasks"></div><footer class="wb-pagination"><span data-wb="task-range"></span><div>'+button('上一页','task-previous','data-wb="task-previous"')+'<span data-wb="task-page"></span>'+button('下一页','task-next','data-wb="task-next"')+'</div></footer></section>':`<section class="surface wb-products"><div class="wb-product-head"><div class="wb-tabs" data-wb="tabs" role="tablist" aria-label="商品状态"></div>${button('回收站','recycle','class="wb-link" data-wb="recycle"')}</div>
     <div class="wb-list-actions"><label class="sr-only" for="wb-search-${view}">搜索商品</label><input id="wb-search-${view}" data-wb="search" type="search" placeholder="搜索商品标题、货源 ID 或模板" value="${escapeHtml(keyword)}"><select data-wb="sort" aria-label="按更新时间排序"><option value="newest" ${sort==='newest'?'selected':''}>最近更新优先</option><option value="oldest" ${sort==='oldest'?'selected':''}>最早更新优先</option></select><select data-wb="issue-kind" aria-label="按问题类型筛选"><option value="all">全部问题类型</option>${Object.entries(issueNames).filter(([id])=>id!=='known_failure').map(([id,label])=>`<option value="${id}" ${id===issueKind?'selected':''}>${label}</option>`).join('')}</select><span data-wb="selected" class="muted"></span><div class="wb-bulk" data-wb="bulk"></div></div><p class="wb-query-status" data-wb="query-status" role="status" hidden></p>
     <div class="wb-table-wrap" data-wb="table" tabindex="0" role="region" aria-label="工作台商品列表"><table class="wb-table"><colgroup><col class="wb-col-select"><col class="wb-col-product"><col class="wb-col-source"><col class="wb-col-template"><col class="wb-col-status"><col class="wb-col-time"><col class="wb-col-actions"></colgroup><thead><tr><th><input type="checkbox" data-wb="select-all" aria-label="选择当前页商品"></th><th>商品信息</th><th>来源</th><th>工艺模板</th><th>当前状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody data-wb="rows"></tbody></table></div><footer class="wb-pagination"><span data-wb="range"></span><div>${button('上一页','previous','data-wb="previous"')}<span data-wb="page"></span>${button('下一页','next','data-wb="next"')}<select data-wb="page-size" aria-label="每页数量">${[20,50,100].map(n=>`<option value="${n}" ${pageSize===n?'selected':''}>${n} 条/页</option>`).join('')}</select></div></footer></section><p class="wb-note">待上架商品已通过保存核验；点击「预览上架」选择店铺并确认提交。</p>`}</section>`;
+    if(collection)integrateCollection();
     if(view==='workbench'){updateMode();updateShops();}
     paint();
   }
@@ -117,6 +161,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     if(mode==='edit'){source.disabled=true;label.textContent='商品来源';source.options[0].textContent=selected.size?'所选的已采集商品':'妙手 TikTok 采集箱';get('url-field').hidden=true;}
     else{source.disabled=false;label.textContent='采集来源';source.options[0].textContent='希音墨西哥站 · 自动选款';source.value=sourceMode;get('url-field').hidden=sourceMode!=='links';}
     shopSelect.disabled=mode==='collect';
+    get('start-form').querySelector('[data-wb-action=links]').disabled=mode==='edit';
     const count=Number(quantity),suffix=Number.isSafeInteger(count)&&count>0?` ${count} 件`:'';
     get('start').textContent=({collect_edit:'开始处理',collect:'开始采集',edit:'开始改品'}[mode])+suffix;
     get('mode-help').textContent={collect_edit:'优先采集销量较高、工艺匹配的手机壳；改品完成后保存，等待上架确认。',collect:'采集并确认入箱，完成后进入「待改品」；本次不调用 AI。',edit:'从已采集商品生成文案、应用模板，保存核验后进入「待上架」。'}[mode];
@@ -207,7 +252,11 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const historyRows=snapshot.runPageInfo?allRuns():[...allRuns()].sort((a,b)=>updatedAt(b)-updatedAt(a)).slice((page-1)*pageSize,page*pageSize);
     const signature=JSON.stringify([run,attention,view==='workbench-tasks'?historyRows:[],info,queryLoading]);if(signature===lastTaskSignature)return;lastTaskSignature=signature;
     const attentionNode=get('verification-attention');if(attentionNode){const id=attention?.runId||attention?.id;attentionNode.innerHTML=attention&&id?`<section class="surface wb-verification-attention" role="status"><div><strong>当前任务等待登录或安全验证</strong><p>${escapeHtml(attention.site||'对应网页')}${attention.phase?' · '+escapeHtml(phaseLabel(attention.phase)):''}</p><p>请先完成对应网页的验证。继续时会重新核对原账号和商品，账号未确认前不展示历史商品。</p></div><div class="wb-task-actions">${button('前往验证页面','open-verification',`data-id="${escapeHtml(id)}"`)}${button('验证完成，继续','resume-verification',`class="primary" data-id="${escapeHtml(id)}"`)}</div></section>`:'';}
-    if(current)current.innerHTML=run?`<section class="surface wb-current-task"><div><div class="wb-current-title"><strong>当前任务 · ${escapeHtml(modeNames[run.workflow]||'商品处理')}</strong><span class="wb-state wb-state--${run.waiting?'warning':'active'}">${escapeHtml(runState(run))}</span></div>${runProgressMarkup(run)}<progress max="${Math.max(1,Number(run.quantity)||1)}" value="${workbenchRunProgress(run).processed}" aria-label="当前任务进度"></progress>${runTimeline(run)}<p class="muted">${escapeHtml(run.stage||run.note||'任务记录已保存')}${run.sourceId||run.current?' · 货源 '+escapeHtml(run.sourceId||run.current):''}${run.stageStartedAt&&!terminalRuns.has(run.status)?` · 本阶段 <span data-wb-clock="${Number(run.stageStartedAt)}">${elapsed(run.stageStartedAt)}</span>`:''}</p>${waitingMarkup(run)}</div><div class="wb-task-actions">${runButtons(run)}${button('任务详情','run-detail',`class="wb-link" data-id="${escapeHtml(run.id)}"`)}</div></section>`:'';
+    if(current){
+      const recent=collection&&run&&terminalRuns.has(run.status);
+      const title=run?`<div class="wb-current-title"><strong>${recent?'最近任务':'当前任务'} · ${escapeHtml(modeNames[run.workflow]||'商品处理')}</strong><span class="wb-state wb-state--${run.waiting?'warning':recent&&['finished','completed'].includes(run.status)?'good':'active'}">${escapeHtml(runState(run))}</span></div>`:'';
+      current.innerHTML=run?`<section class="surface wb-current-task${recent?' wb-recent-task':''}"><div>${title}${runProgressMarkup(run)}${recent?'':`<progress max="${Math.max(1,Number(run.quantity)||1)}" value="${workbenchRunProgress(run).processed}" aria-label="当前任务进度"></progress>${runTimeline(run)}<p class="muted">${escapeHtml(run.stage||run.note||'任务记录已保存')}${run.sourceId||run.current?' · 货源 '+escapeHtml(run.sourceId||run.current):''}${run.stageStartedAt&&!terminalRuns.has(run.status)?` · 本阶段 <span data-wb-clock="${Number(run.stageStartedAt)}">${elapsed(run.stageStartedAt)}</span>`:''}</p>${waitingMarkup(run)}`}</div><div class="wb-task-actions">${runButtons(run)}${button('任务详情','run-detail',`class="wb-link" data-id="${escapeHtml(run.id)}"`)}</div></section>`:'';
+    }
     const history=get('tasks');if(!history)return;
     history.innerHTML=historyRows.length?`<div class="wb-table-wrap"><table class="wb-runs-table"><thead><tr><th>任务</th><th>状态</th><th>处理结果</th><th>更新时间</th><th>操作</th></tr></thead><tbody>${historyRows.map(item=>`<tr><td><strong>${escapeHtml(modeNames[item.workflow]||'商品处理')}</strong><small>${escapeHtml(item.id)}</small>${item.note?`<small>${escapeHtml(item.note)}</small>`:''}</td><td>${escapeHtml(runState(item))}</td><td>${runProgressMarkup(item)}</td><td>${escapeHtml(timestamp(updatedAt(item)))}</td><td><div class="wb-row-actions">${runButtons(item)}${button('查看记录','run-detail',`data-id="${escapeHtml(item.id)}"`)}</div></td></tr>`).join('')}</tbody></table></div>`:'<div class="wb-empty"><strong>暂无任务记录</strong><p>采集、改品和上架任务会在这里保留步骤与实际结果。</p>'+button('创建处理任务','navigate-workbench','class="primary"')+'</div>';
     get('task-range').textContent=`共 ${Number(info.total)||0} 批任务`;get('task-page').textContent=`第 ${Number(info.page)||1} / ${Number(info.pages)||1} 页`;get('task-previous').disabled=queryLoading||Number(info.page)<=1;get('task-next').disabled=queryLoading||Number(info.page)>=Number(info.pages);
@@ -216,7 +265,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     if(!localActive())return;
     if(pointerDown){pendingPaint=true;return;}
     pendingPaint=false;paintError();
-    const scope=get('scope');scope.textContent=`希音墨西哥站 · ${snapshot.connection?.erp?.connected?'妙手会话已核对':'妙手会话待核对'}${snapshot.settings?.temporaryShop?' · 改品店铺：'+snapshot.settings.temporaryShop:''}`;
+    const scope=get('scope');scope.textContent=collection?connectionText():`希音墨西哥站 · ${snapshot.connection?.erp?.connected?'妙手会话已核对':'妙手会话待核对'}${snapshot.settings?.temporaryShop?' · 改品店铺：'+snapshot.settings.temporaryShop:''}`;
     updateShops();updateProducts();updateTasks();
     if(view==='workbench-tasks')updateStats(workbenchProductPage(allProducts()).counts);
   }
@@ -443,7 +492,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     if(el===get('sort')){sort=el.value;page=1;requestPage();}
     if(el===get('page-size')){pageSize=Number(el.value);page=1;requestPage();}
     if(el===get('issue-kind')){issueKind=el.value;page=1;requestPage();}
-    if(el.name==='workflow'){workflow=el.value;updateMode();}
+    if(el.name==='workflow'){workflow=el.value;updateMode();if(workflow==='edit'&&collection)selectCollection('records');}
     if(el===get('source-mode')){sourceMode=el.value;updateMode();}
     if(el===get('shop')){shop=el.value;remember();}
     if(el===get('import-file'))void(async()=>{
@@ -454,6 +503,8 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     })();
   },{signal});
   host.addEventListener('click',event=>{
+    const collectionTab=event.target.closest('[data-wb-collection]');
+    if(collectionTab){selectCollection(collectionTab.dataset.wbCollection);return;}
     const target=event.target.closest('[data-wb-action],[data-wb-filter]');if(!target||!host.contains(target)||target.disabled)return;
     if(target.dataset.wbFilter){filter=target.dataset.wbFilter;page=1;requestPage();return;}
     const action=target.dataset.wbAction,id=target.dataset.id;
@@ -482,7 +533,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();},{signal});
   const interval=setInterval(()=>{if(!document.hidden)void refresh();},2500);
   const clockInterval=setInterval(()=>{if(localActive())for(const node of host.querySelectorAll('[data-wb-clock]'))node.textContent=elapsed(node.dataset.wbClock);},1000);
-  return {refresh,destroy(){if(disposed)return;remember();disposed=true;detailSerial++;clearTimeout(searchTimer);clearInterval(interval);clearInterval(clockInterval);controller.abort();dialogAbort?.abort();closeModal();if(modal.dataset.workbenchOwner===dialogToken){modal.classList.remove('wb-modal','wb-modal-drawer');delete modal.dataset.workbenchOwner;}if(ownModal)modal.remove();}};
+  return {refresh,destroy(){if(disposed)return;remember();disposed=true;collectionController?.destroy();detailSerial++;clearTimeout(searchTimer);clearInterval(interval);clearInterval(clockInterval);controller.abort();dialogAbort?.abort();closeModal();if(modal.dataset.workbenchOwner===dialogToken){modal.classList.remove('wb-modal','wb-modal-drawer');delete modal.dataset.workbenchOwner;}if(ownModal)modal.remove();}};
 }
 
 export {mountProductWorkbench,workbenchProductState,workbenchProductPage,workbenchPublishableIds,workbenchRunProgress};

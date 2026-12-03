@@ -35,7 +35,7 @@ import {mountProductImageReplacementDialog} from './product-image-replacement.js
 import {merchantEditorPendingStorageKey} from './merchant-editor-tools.js';
 import {mountProductWorkbench} from './workbench-workspace.js';
 import {mountDuohongWorkspace} from './duohong-workspace.js';
-import {mountMiaoshouPageTools} from './miaoshou-page-tools.js';
+import {detectMiaoshouPageSource,MIAOSHOU_PAGE_SOURCES,mountMiaoshouPageTools} from './miaoshou-page-tools.js';
 import {WORKBENCH_MENU,isWorkbenchView,requestWorkbench,grantWorkbenchPermissions} from './workbench-client.js';
 import {renderOpportunityActions,bindOpportunityActions,readOpportunitySubmissionState,applyOpportunitySubmissionRecords,
   runOpportunitySubmission,runOpportunityCollection,collectOpportunityProducts,OPPORTUNITY_SKIP_REPEAT_KEY} from './opportunity-actions.js';
@@ -151,10 +151,10 @@ let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed
 let workbenchController=null;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.95';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.96';
 const erpDrawers={
   duohong:{label:'多鸿 ERP',view:'workbench-orders'},
-  miaoshou:{label:'妙手 ERP',view:'miaoshou-native',additionalViews:['workbench','workbench-publish']}
+  miaoshou:{label:'妙手 ERP',view:'miaoshou-native',additionalViews:['workbench-publish']}
 };
 function currentErpDrawer(){return embeddedPanelId && Object.hasOwn(erpDrawers,ctx.platform) ? erpDrawers[ctx.platform] : null;}
 let miaoshouBusy=false;
@@ -261,6 +261,16 @@ function render(){
   }
   bindCurrentOpportunityActions();
   mountOriginalVersions(root.querySelector('[data-original-versions]'),{version:trialVersion,read:platform.readVersionList});
+  const workbenchOptions={
+    modal,notify:toast,onGrantPermissions:grantWorkbenchPermissions,
+    request:(action,payload)=>requestWorkbench(action,payload,state.settings),
+    onNavigate:view=>{
+      if(!isWorkbenchView(view))return;
+      state.view=view==='workbench'&&ctx.platform==='miaoshou'&&erpDrawer?erpDrawer.view:view;
+      void persistPreferences();render();
+    },
+    onOpenAiSettings:()=>{state.view='settings';void persistPreferences();render();}
+  };
   if(state.view==='miaoshou-native'&&erpDrawer&&ctx.connected){
     const host=root.querySelector('[data-miaoshou-native]'), epoch=ctx.epoch;
     const isCurrent=()=>host.isConnected&&scopeGeneration===generation&&ctx.epoch===epoch&&ctx.connected;
@@ -274,18 +284,17 @@ function render(){
       if(!isCurrent())throw new Error('妙手页面已切换，请重新打开星轨。');
       return result.data;
     };
-    workbenchController=mountMiaoshouPageTools(host,{pageUrl:ctx.url,isCurrent,
-      request:options=>send({type:'MIAOSHOU_PAGE_REQUEST',options}),
-      requestPermission:permissionToken=>send({type:'REQUEST_NATIVE_TOOL_PERMISSION',permissionToken}),
-      onBusy:value=>{if(isCurrent()){miaoshouBusy=value;notifyPanel();}}});
+    workbenchController=mountProductWorkbench(host,{...workbenchOptions,collection:{
+      source:detectMiaoshouPageSource(ctx.url)||'public',
+      sources:MIAOSHOU_PAGE_SOURCES,
+      mount:collectionHost=>mountMiaoshouPageTools(collectionHost,{pageUrl:ctx.url,isCurrent,externalTabs:true,
+        request:options=>send({type:'MIAOSHOU_PAGE_REQUEST',options}),
+        requestPermission:permissionToken=>send({type:'REQUEST_NATIVE_TOOL_PERMISSION',permissionToken}),
+        onBusy:value=>{if(isCurrent()){miaoshouBusy=value;notifyPanel();}}})
+    }});
   }
   else if(state.view==='workbench-orders')workbenchController=mountDuohongWorkspace(root.querySelector('[data-duohong-workbench]'),{modal,isolated:!platform.isExtension});
-  else if(isWorkbenchView(state.view))workbenchController=mountProductWorkbench(root.querySelector('[data-product-workbench]'),{
-    view:state.view,modal,notify:toast,onGrantPermissions:grantWorkbenchPermissions,
-    request:(action,payload)=>requestWorkbench(action,payload,state.settings),
-    onNavigate:view=>{if(!isWorkbenchView(view))return;state.view=view;void persistPreferences();render();},
-    onOpenAiSettings:()=>{state.view='settings';void persistPreferences();render();}
-  });
+  else if(isWorkbenchView(state.view))workbenchController=mountProductWorkbench(root.querySelector('[data-product-workbench]'),{...workbenchOptions,view:state.view});
   const position=scrollPositions.get(state.view);const main=root.querySelector('.main');if(position&&main)main.scrollTop=position.top;const side=root.querySelector('.nav-items');if(side){side.scrollTop=sidebarTop;side.scrollLeft=sidebarLeft;}const table=root.querySelector('.table-wrap');if(position&&table){table.scrollTop=position.tableTop;table.scrollLeft=position.tableLeft;}lastRenderedView=state.view;notifyPanel();
   if(menuWasOpen&&side){
     side.showPopover();

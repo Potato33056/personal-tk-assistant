@@ -11,7 +11,7 @@ const duohong = 'https://fx.obrase.com';
 const miaoshou = 'https://erp.91miaoshou.com';
 const orderUrl = duohong + '/hpiApp/web-shell/home2.html#/orderV6';
 const collectionUrl = miaoshou + '/tiktok/collect_box/items';
-const sample = {id:'9007199254740993459', shopId:'s-mx', title:'蓝色水波纹样品', source:'离线货源', site:'MX'};
+const sample = {id:'9007199254740993459', shopId:'s-mx', title:'蓝色水波纹样品 · '+ '非常长的离线商品标题'.repeat(7), source:'离线货源', site:'MX', time:'2026-12-03 14:32'};
 const report = {checks:[], pageErrors:[], unexpectedRequests:[], realStore:false, paidRequests:0};
 const calls = [];
 let context;
@@ -26,7 +26,7 @@ function miaoshouResponse(pathname) {
   if (pathname.endsWith('/searchItemList')) return {result:'success', total:0, itemList:[]};
   if (pathname.endsWith('/searchCollectBoxDetail')) return {result:'success', total:1, detailList:[{
     collectBoxDetailId:sample.id, authShopId:sample.shopId, title:sample.title, source:sample.source,
-    price:20, stock:1, collectBoxDetailShopList:[{site:sample.site, shopId:sample.shopId}]
+    price:20, stock:0, gmtCreate:sample.time, collectBoxDetailShopList:[{site:sample.site, shopId:sample.shopId, shopName:'离线店铺'}]
   }]};
   return null;
 }
@@ -267,8 +267,28 @@ try {
     const panel=await openDrawer(erp,'miaoshou-native',count);
     const row=panel.locator('.ms-personal-row').filter({hasText:sample.title});
     await row.waitFor();
+    assert.equal(await panel.locator('[data-nav=workbench]').count(),0);
+    await panel.getByRole('heading',{name:'创建采集改品任务',exact:true}).waitFor();
     if(i===0){
-      assert.ok(!calls.some(pathname=>/getGroupList|getGroupIdAndDetailCountMap|getAccountShopList/.test(pathname)));
+      assert.ok(!calls.some(pathname=>/getGroupList|getGroupIdAndDetailCountMap/.test(pathname)));
+      await panel.locator('[data-wb-action=settings]').click();
+      await panel.getByRole('heading',{name:'工作台设置',exact:true}).waitFor();
+      await panel.locator('dialog[open] [data-wb-action=close-dialog]').first().click();
+      await panel.locator('[data-wb-action=links]').click();
+      await panel.locator('[name=urls]').waitFor();
+      await panel.locator('[data-wb-action=links]').click();
+      await panel.locator('[name=urls]').waitFor({state:'hidden'});
+      await panel.getByText('仅采集',{exact:true}).click();
+      assert.equal(await panel.locator('[data-wb=shop]').isDisabled(),true);
+      await panel.getByText('仅改品',{exact:true}).click();
+      await panel.locator('#wb-records').waitFor();
+      assert.equal(await panel.locator('[data-wb-collection=records]').getAttribute('aria-selected'),'true');
+      await panel.locator('[data-wb=search]').waitFor();
+      await panel.locator('.wb-note').waitFor();
+      await panel.getByText('采集并改品',{exact:true}).click();
+      await panel.locator('[data-ms-source=tiktok]').click();
+      await row.waitFor();
+      await panel.locator('.wb-note').waitFor({state:'hidden'});
       await panel.locator('[data-ms-source=public]').click();
       await panel.getByText('公用采集箱分组未就绪，请刷新后重试',{exact:true}).waitFor();
       groupsReady=true;
@@ -278,13 +298,13 @@ try {
       await panel.locator('[data-ms-source=store]').click();
       await panel.getByText('共 0 件',{exact:true}).waitFor();
       assert.deepEqual(await panel.locator('[data-ms-shops]').evaluate(select=>Array.from(select.selectedOptions,option=>option.value)),[sample.shopId]);
-      for(const [view,label] of [['workbench','采集改品'],['workbench-publish','上架管理'],['workbench-tasks','任务记录'],['miaoshou-native','采集箱改品']]){
+      for(const [view,label] of [['workbench-publish','上架管理'],['workbench-tasks','任务记录'],['miaoshou-native','采集箱改品']]){
         await panel.locator('[data-nav="'+view+'"]').click();
         await panel.getByRole('heading',{name:label,exact:true,level:1}).waitFor();
         assert.equal(await panel.locator('[data-nav=workbench-publish]').count(),1);
       }
       await row.waitFor();
-      report.checks.push('妙手页内可切换采集改品、上架管理和任务记录；各数据源独立读取，公用分组失败后可刷新');
+      report.checks.push('妙手采集改品与原生采集箱、改品记录在同一页，设置、三种任务入口和上架管理可达；公用分组失败后可刷新');
     }else{
       for(const name of ['上架管理','采集箱改品']){
         await panel.getByRole('button',{name:'主菜单',exact:true}).click();
@@ -295,6 +315,12 @@ try {
     }
     assert.equal(await panel.locator('[data-ms-source=tiktok]').getAttribute('aria-pressed'),'true');
     assert.equal(await panel.locator('.ms-personal-row').count(),1);
+    const title=row.locator('.ms-product-title');
+    assert.equal(await title.getAttribute('title'),sample.title);
+    assert.ok(await title.evaluate(node=>node.scrollWidth>node.clientWidth&&getComputedStyle(node).textOverflow==='ellipsis'));
+    assert.ok(await panel.locator('.wb-unified').evaluate(node=>node.scrollWidth<=node.clientWidth+1),'wide table scroll stays inside the list');
+    for(const value of ['¥ 20','0',sample.time,'离线店铺'])await row.getByText(value,{exact:true}).waitFor();
+    if(i===0)await panel.locator('.wb-unified').screenshot({path:path.join(reports,'miaoshou-unified-workbench.png')});
     const choice=row.locator('[data-ms-row]');
     await choice.click();
     // Choosing a product repaints the list and replaces the checkbox.
@@ -302,7 +328,7 @@ try {
     assert.deepEqual(JSON.parse(await choice.getAttribute('data-ms-row')),[sample.id,sample.shopId]);
     await row.locator('[data-ms-single=detail]').click();
     const fields=panel.locator('dialog[open] .ms-detail-values');
-    for(const value of [sample.title,sample.id,sample.shopId,sample.site,sample.source]) {
+    for(const value of [sample.title,sample.id,sample.shopId,sample.site,sample.source,sample.time,'离线店铺','¥ 20','0']) {
       await fields.getByText(value,{exact:true}).waitFor();
     }
     await checkBounds(erp,panel);

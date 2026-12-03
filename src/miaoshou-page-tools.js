@@ -33,39 +33,39 @@ export async function readAllMiaoshouPages(read,options,{isCurrent=()=>true,onPr
 
 const esc=value=>string(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const safe=value=>{try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)?url.href:'';}catch{return '';}};
-export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.location.href,isCurrent=()=>host.isConnected,onBusy=()=>{},openAi,requestPermission}={}){
+export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.location.href,isCurrent=()=>host.isConnected,onBusy=()=>{},openAi,requestPermission,externalTabs=false}={}){
   const doc=host.ownerDocument,controller=new AbortController(),signal=controller.signal,style=doc.createElement('style'),body=doc.createElement('section'),dialog=doc.createElement('dialog');let source=detectMiaoshouPageSource(pageUrl)||'public',page=1,pageSize=100,total=null,products=[],allRows=null,selected=new Set(),groups=[],shops=[],chosenGroups=[],chosenShops=[],productName='',productId='',duplicates=false,busy=false,message='',pending=null,account=null,disposed=false,revision=0,aiUi,aiDefaults={},generationPending=[];
   let loadedSource='';
-  style.textContent='.ms-personal-toolbar,.ms-personal-filters,.ms-personal-pager{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.ms-personal-row{display:flex;gap:10px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line,#dce3ed)}.ms-personal-row img{width:56px;height:64px;object-fit:contain}.ms-personal-info{min-width:0;flex:1;overflow-wrap:anywhere}.ms-personal-info p{margin:4px 0}.ms-personal-row nav{display:flex;gap:6px;flex-wrap:wrap;max-width:100px}'+nativeDialogCSS+'dialog.ms-personal-modal:not(.ms-ai-dialog){--native-dialog-width:560px}dialog.ms-personal-modal .ms-export-options{display:flex;gap:10px;flex-wrap:wrap}dialog.ms-personal-modal .ms-mutation-count{margin-top:18px;color:#496185}';host.append(style,body,dialog);
+  style.textContent=nativeDialogCSS;host.append(style,body,dialog);
   const current=()=>!disposed&&isCurrent(),options=()=>({source,page,pageSize,productName,productId,groups:chosenGroups,shops:chosenShops,expected:account}),shown=()=>duplicates?miaoshouDuplicateRows(products):products,targets=()=>selected.size?shown().filter(row=>selected.has(miaoshouRowKey(row))):shown();
   body.classList.add('ms-collection-workspace');
-  style.textContent += `
-    .ms-collection-workspace{color:var(--ink,#172e52);min-width:0}
-    .ms-collection-workspace button:not(:disabled){cursor:pointer}
-    .ms-collection-workspace .ms-personal-row{align-items:center;gap:12px;padding:12px 4px}
-    .ms-collection-workspace .ms-personal-row img{border:1px solid var(--line,#dce3ed);border-radius:6px;background:#fff}
-    .ms-collection-workspace .ms-personal-row nav{max-width:none;justify-content:flex-end}
-    .ms-collection-workspace .ms-personal-row [data-ms-single=detail]{color:var(--accent,#19685e);font-weight:650}
-    .ms-collection-workspace .ms-personal-info p:first-child{font-weight:600}
-    .ms-collection-workspace .ms-personal-info p+p{font-size:12px;color:var(--muted,#50627f)}
-    .ms-personal-modal .ms-detail-image{display:block;width:100%;height:clamp(135px,32vh,310px);object-fit:contain;background:#f5f7f9;border-radius:8px}
-    .ms-personal-modal .ms-detail-values{display:grid;grid-template-columns:minmax(75px,auto) 1fr;gap:8px 16px;margin:16px 0}
-    .ms-personal-modal .ms-detail-values dt{color:#536d90}.ms-personal-modal .ms-detail-values dd{margin:0;overflow-wrap:anywhere}
-    @media(max-width:660px){.ms-collection-workspace .ms-personal-row{flex-wrap:wrap}.ms-collection-workspace .ms-personal-row nav{flex-basis:100%}}
-  `;
+  const display=value=>esc(value==null||value===''?'—':value);
+  const isStore=()=>source==='store';
+  const price=row=>row.price==null||row.price===''?'':[(isStore()?row.currency:'¥'),row.price].filter(value=>value!=null&&value!=='').join(' ');
+  const stockLabel=()=>isStore()?'销量':'库存';
+  const timeLabel=()=>isStore()?'发布时间':'采集时间';
+  const shownTitle=row=>row.title||'未读取商品标题';
+  const sites=row=>row.titleSites?.join('、')||(isStore()?shops.find(shop=>string(shop.shopId)===string(row.shopId))?.siteName:'')||'';
+  function shopName(row){
+    if(isStore())return row.source||'';
+    const targets=row.imageTargets?.filter(target=>string(target.shopId)===string(row.shopId))||[];
+    const names=[...new Set(targets.map(target=>target.shopName).filter(Boolean))];
+    return names.length===1?names[0]:'';
+  }
   function renderProduct(row, blocked) {
     const key = esc(miaoshouRowKey(row));
     const action = (code, label) => `<button type="button" data-ms-single="${code}" data-ms-key="${key}" ${blocked && code !== 'detail' ? 'disabled' : ''}>${label}</button>`;
     const image = safe(row.image), url = safe(row.itemUrl);
-    return `<article class="ms-personal-row">
-      <input type="checkbox" data-ms-row="${key}" aria-label="选择商品 ${esc(row.id)}" ${selected.has(miaoshouRowKey(row)) ? 'checked' : ''}>
-      ${image ? `<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
-      <div class="ms-personal-info"><p>${esc(row.title)}</p><p>${esc(source === 'store' ? row.currency : '¥')}${esc(row.price)} · ${source === 'store' ? '销量' : '库存'} ${esc(row.stock ?? '-')} · ${esc(row.source)}</p>
-        ${source === 'store' ? `<p>店铺产品ID：${esc(row.platformItemId || row.id)}</p>` : ''}
-        ${url ? `<a href="${esc(url)}" target="_blank" rel="noreferrer">货源</a>` : ''}</div>
-      <nav>${action('detail', source === 'store' ? '商品详情' : '改品预览')}
-        ${source !== 'store' ? action('ai-image','修图') + action('ai-title','改标题') : ''}
-        ${source === 'store' ? action('offsale','下架产品') : action('delete','删除')}</nav></article>`;
+    const idLabel=isStore()?'店铺产品 ID':'商品 ID',name=shownTitle(row),shop=shopName(row),site=sites(row);
+    return `<tr class="ms-personal-row">
+      <td><input type="checkbox" data-ms-row="${key}" aria-label="选择商品 ${esc(row.id)}" ${selected.has(miaoshouRowKey(row))?'checked':''}></td>
+      <td><div class="ms-personal-info">${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:'<span class="ms-no-image" aria-label="无商品图">—</span>'}
+        <div><strong class="ms-product-title" title="${esc(name)}">${esc(name)}</strong><small>${idLabel}　${display(row.platformItemId||row.id)}</small></div></div></td>
+      <td>${isStore()?(url?'店铺商品':'—'):display(row.source)}${url?`<small><a href="${esc(url)}" target="_blank" rel="noreferrer">${isStore()?'查看商品':'查看货源'} ↗</a></small>`:''}</td>
+      <td><span>${display(shop||site||row.shopId)}</span>${shop&&site?`<small>${esc(site)}</small>`:''}${(shop||site)&&row.shopId?`<small>店铺 ID　${esc(row.shopId)}</small>`:''}</td>
+      <td class="ms-number">${display(price(row))}</td><td class="ms-number">${display(row.stock)}</td><td class="ms-number">${display(row.listingTime)}</td>
+      <td><div class="ms-row-actions">${action('detail',isStore()?'商品详情':'改品预览')}
+        ${isStore()?action('offsale','下架产品'):action('ai-title','改标题')+action('ai-image','修图')+action('delete','删除')}</div></td></tr>`;
   }
   function singleProduct(key) {
     const matches = shown().filter(row => miaoshouRowKey(row) === key);
@@ -73,20 +73,34 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
   }
   function showProduct(row) {
     const image = safe(row.image), key = esc(miaoshouRowKey(row));
-    const fields = [['商品名称', row.title], ['商品 ID', row.id], ['来源', row.source], ['店铺 ID', row.shopId]];
-    if (source === 'tiktok') fields.push(['目标站点',row.titleSites?.join('、')]);
+    const fields = [['商品名称',row.title],[isStore()?'店铺产品 ID':'商品 ID',row.platformItemId||row.id],['来源',row.source],
+      ['店铺名称',shopName(row)],['店铺 ID',row.shopId],['目标站点',sites(row)],['价格',price(row)],[stockLabel(),row.stock],[timeLabel(),row.listingTime]];
+    const url=safe(row.itemUrl);
     modal(`<h3>${source === 'store' ? '商品详情' : '改品预览'}</h3>
       ${image ? `<img class="ms-detail-image" src="${esc(image)}" alt="${esc(row.title || '商品原图')}" referrerpolicy="no-referrer">` : '<p>当前商品暂无原图。</p>'}
-      <dl class="ms-detail-values">${fields.map(([label,value])=>`<dt>${label}</dt><dd>${esc(value || '未读取')}</dd>`).join('')}</dl>
+      <dl class="ms-detail-values">${fields.map(([label,value])=>`<dt>${label}</dt><dd>${display(value)}</dd>`).join('')}${url?`<dt>${isStore()?'商品链接':'货源链接'}</dt><dd><a href="${esc(url)}" target="_blank" rel="noreferrer">${esc(url)}</a></dd>`:''}</dl>
       <footer><button type="button" data-ms-action="cancel">关闭</button>${source !== 'store' ? ['ai-image','ai-title'].map(action=>`<button type="button" data-ms-detail-edit="${action}" data-ms-key="${key}" ${busy || pending ? 'disabled' : ''}>${action==='ai-image'?'修图':'改标题'}</button>`).join('') : ''}</footer>`);
   }
   function paint(){if(!current())return;const rows=shown(),pages=Math.max(1,Math.ceil((total??0)/pageSize)),blocked=busy||!!pending;
-    body.innerHTML=`<div class="ms-personal-toolbar">${Object.entries(MIAOSHOU_PAGE_SOURCES).map(([value,label])=>`<button type="button" data-ms-source="${value}" aria-pressed="${source===value}" ${busy?'disabled':''}>${label}</button>`).join('')}</div><p role="status">${esc(message||(!account?'正在检查妙手登录':account.accountName||'妙手已登录'))}</p>${pending?'<p role="alert">妙手操作结果待核对，请先查看对应商品。</p><button type="button" data-ms-action="ack">我已核对妙手商品</button>':''}${generationPending.map((entry,index)=>entry.source===source?`<p role="alert">商品 ${esc(entry.productId)} 的本人服务任务结果待核对 ${esc((entry.taskIds||[]).join('、'))}</p><button type="button" data-ms-generation-ack="${index}">已核对服务商任务</button>`:'').join('')}
-      <div class="ms-personal-toolbar"><button type="button" data-ms-action="ai-title" ${source==='store'||blocked||!rows.length?'disabled':''}>AI改标题</button><button type="button" data-ms-action="ai-image" ${source==='store'||blocked?'disabled':''}>AI修图</button><button type="button" disabled title="原作者侵权检测服务待接入">AI检测侵权</button><button type="button" data-ms-action="duplicate-mutation" ${blocked||!miaoshouDuplicateRows(rows).length?'disabled':''}>${source==='store'?'下架重复':'删除重复'}</button><button type="button" data-ms-action="export" ${busy||!rows.length?'disabled':''}>导出Excel</button></div>
+    const list=body.querySelector('.ms-table-wrap'),scrollTop=list?.scrollTop||0,scrollLeft=list?.scrollLeft||0;
+    const checked=rows.filter(row=>selected.has(miaoshouRowKey(row))).length;
+    body.innerHTML=`${externalTabs?'':`<div class="ms-personal-toolbar">${Object.entries(MIAOSHOU_PAGE_SOURCES).map(([value,label])=>`<button type="button" data-ms-source="${value}" aria-pressed="${source===value}" ${busy?'disabled':''}>${label}</button>`).join('')}</div>`}
+      ${pending?'<div class="ms-status"><p role="alert">妙手操作结果待核对，请先查看对应商品。</p><button type="button" data-ms-action="ack">我已核对妙手商品</button></div>':''}
+      ${generationPending.map((entry,index)=>entry.source===source?`<div class="ms-status"><p role="alert">商品 ${esc(entry.productId)} 的本人服务任务结果待核对 ${esc((entry.taskIds||[]).join('、'))}</p><button type="button" data-ms-generation-ack="${index}">已核对服务商任务</button></div>`:'').join('')}
       <div class="ms-personal-filters">${source==='public'?`<label>分组筛选<select data-ms-groups multiple ${busy?'disabled':''}>${groups.map(group=>`<option value="${esc(group.commonCollectBoxGroupId)}" ${chosenGroups.includes(string(group.commonCollectBoxGroupId))?'selected':''}>${esc(group.name)}</option>`).join('')}</select></label>`:''}${source==='store'?`<label>请选择店铺<select data-ms-shops multiple ${busy?'disabled':''}>${shops.map(shop=>`<option value="${esc(shop.shopId)}" ${chosenShops.includes(string(shop.shopId))?'selected':''}>${esc(shop.platformShopName)} · ${esc(shop.siteName)}</option>`).join('')}</select></label><input data-ms-name placeholder="产品名称" value="${esc(productName)}"><input data-ms-id placeholder="产品ID（逗号/空格分隔）" value="${esc(productId)}"><button type="button" data-ms-action="query" ${busy?'disabled':''}>查询</button>`:''}
-      <span>侵权</span><select disabled title="原作者检测数据待接入"><option>全部</option><option>侵权</option><option>安全</option></select><select disabled title="原作者检测数据待接入">${[0,40,50,60,70,80,90].map(value=>`<option>${value?'≥ '+value+'%':'不限'}</option>`).join('')}</select><label><input type="checkbox" data-ms-duplicates ${duplicates?'checked':''}>只看本页重复</label><label><input type="checkbox" data-ms-all ${allRows?'checked':''} ${busy?'disabled':''}>查全部</label><button type="button" data-ms-action="refresh" ${busy?'disabled':''}>刷新</button></div>
-      <div class="ms-personal-toolbar"><label><input type="checkbox" data-ms-select-all ${rows.length&&rows.every(row=>selected.has(miaoshouRowKey(row)))?'checked':''}>全选当前页</label><span>${selected.size?'已选 '+selected.size:'未勾选时，上方功能处理本页全部商品'}</span>${source!=='store'?`<button type="button" data-ms-action="delete" ${blocked||!selected.size?'disabled':''}>删除</button>`:`<button type="button" data-ms-action="offsale" ${blocked||!selected.size?'disabled':''}>下架产品</button>`}</div>
-      <div>${rows.map(row=>renderProduct(row,blocked)).join('')}</div><div class="ms-personal-pager"><span>${total===null?'尚未读取总数':'共 '+total+' 件'}</span><select data-ms-size ${busy?'disabled':''}>${MIAOSHOU_PAGE_SIZES.map(size=>`<option value="${size}" ${pageSize===size?'selected':''}>${size} 条/页</option>`).join('')}</select><button type="button" data-ms-page="${page-1}" ${page<=1||busy||allRows?'disabled':''}>上一页</button>${miaoshouPaginationPages(page,pages).map(value=>value?`<button type="button" data-ms-page="${value}" ${busy||allRows?'disabled':''} aria-current="${value===page?'page':'false'}">${value}</button>`:'<span>…</span>').join('')}<button type="button" data-ms-page="${page+1}" ${page>=pages||busy||allRows?'disabled':''}>下一页</button>${pages>5?'<input data-ms-jump inputmode="numeric" placeholder="跳至" aria-label="跳至页码">':''}</div>`;
+      <span>侵权筛选</span><select aria-label="侵权筛选" disabled title="原作者检测数据待接入"><option>全部</option><option>侵权</option><option>安全</option></select><select aria-label="侵权概率" disabled title="原作者检测数据待接入">${[0,40,50,60,70,80,90].map(value=>`<option>${value?'≥ '+value+'%':'概率不限'}</option>`).join('')}</select><label><input type="checkbox" data-ms-duplicates ${duplicates?'checked':''}>只看本页重复</label><label><input type="checkbox" data-ms-all ${allRows?'checked':''} ${busy?'disabled':''}>查全部</label>
+      <div class="ms-list-tools">${account?.accountName?`<small>${esc(account.accountName)}</small>`:''}<button type="button" data-ms-action="export" ${busy||!rows.length?'disabled':''}>导出 Excel</button><button type="button" data-ms-action="refresh" ${busy?'disabled':''}>刷新</button></div></div>
+      <div class="ms-personal-toolbar"><span>${checked?'本页已选 '+checked+' 件':isStore()?'本页未选择商品':'未勾选时，AI 改标题和修图处理本页商品'}</span>
+      <button type="button" data-ms-action="ai-title" ${isStore()||blocked||!rows.length?'disabled':''}>AI改标题</button><button type="button" data-ms-action="ai-image" ${isStore()||blocked?'disabled':''}>AI修图</button><button type="button" disabled title="原作者侵权检测服务待接入">AI检测侵权</button>
+      <button type="button" data-ms-action="duplicate-mutation" ${blocked||!miaoshouDuplicateRows(rows).length?'disabled':''}>${isStore()?'下架重复':'删除重复'}</button><button class="ms-danger" type="button" data-ms-action="${isStore()?'offsale':'delete'}" ${blocked||!checked?'disabled':''}>${isStore()?'下架所选':'删除所选'}</button></div>
+      ${rows.length&&message?`<p class="ms-status" role="status">${esc(message)}</p>`:''}
+      <div class="ms-table-wrap" tabindex="0" role="region" aria-label="妙手商品列表"><table class="ms-table">
+      <colgroup><col class="ms-select-col"><col><col class="ms-source-col"><col class="ms-shop-col"><col class="ms-price-col"><col class="ms-stock-col"><col class="ms-time-col"><col class="ms-actions-col"></colgroup>
+      <thead><tr><th scope="col"><input type="checkbox" data-ms-select-all aria-label="全选当前页" ${rows.length&&checked===rows.length?'checked':''} ${!rows.length||busy?'disabled':''}></th><th scope="col">商品信息</th><th scope="col">${isStore()?'商品链接':'货源'}</th><th scope="col">店铺 / 站点</th><th scope="col">价格</th><th scope="col">${stockLabel()}</th><th scope="col">${timeLabel()}</th><th scope="col">操作</th></tr></thead>
+      <tbody>${rows.length?rows.map(row=>renderProduct(row,blocked)).join(''):`<tr><td colspan="8" class="ms-empty"><p role="status">${esc(message||(duplicates?'本页没有重复商品':'当前列表暂无商品'))}</p></td></tr>`}</tbody></table></div>
+      <div class="ms-personal-pager"><span>${total===null?'尚未读取总数':'共 '+total+' 件'}${allRows?' · 显示 '+rows.length+' 件重复商品':''}</span><div><button type="button" data-ms-page="${page-1}" ${page<=1||busy||allRows?'disabled':''}>上一页</button>${miaoshouPaginationPages(page,pages).map(value=>value?`<button type="button" data-ms-page="${value}" ${busy||allRows?'disabled':''} aria-current="${value===page?'page':'false'}">${value}</button>`:'<span>…</span>').join('')}<button type="button" data-ms-page="${page+1}" ${page>=pages||busy||allRows?'disabled':''}>下一页</button><select aria-label="每页数量" data-ms-size ${busy?'disabled':''}>${MIAOSHOU_PAGE_SIZES.map(size=>`<option value="${size}" ${pageSize===size?'selected':''}>${size} 条/页</option>`).join('')}</select>${pages>5?'<input data-ms-jump inputmode="numeric" placeholder="跳至" aria-label="跳至页码">':''}</div></div>`;
+    body.querySelector('[data-ms-select-all]').indeterminate=checked>0&&checked<rows.length;
+    const nextList=body.querySelector('.ms-table-wrap');nextList.scrollTop=scrollTop;nextList.scrollLeft=scrollLeft;
   }
   async function call(action,extra={}){return request({action,...options(),...extra});}
   async function load({refreshState=false}={}){
@@ -157,7 +171,15 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
       if (editingCurrent()) { message = error.message; paint(); }
     }
   }
-  body.addEventListener('click',async event=>{const button=event.target.closest('button');if(!current()||!button||button.disabled)return;if(button.dataset.msSource){source=button.dataset.msSource;page=1;pageSize=100;groups=[];shops=[];chosenGroups=[];chosenShops=[];await load({refreshState:true});return;}if(button.dataset.msPage){page=Number(button.dataset.msPage);await load();return;}if(button.dataset.msSingle){const row=singleProduct(button.dataset.msKey),action=button.dataset.msSingle;if(!row)return;if(action==='detail')showProduct(row);else if(action.startsWith('ai-'))await ai(action,[row]);else confirmMutation(action,[row]);return;}
+  function selectSource(next){
+    if(!current()||!Object.hasOwn(MIAOSHOU_PAGE_SOURCES,next))return false;
+    if(source===next)return true;
+    if(busy)return false;
+    source=next;page=1;pageSize=100;groups=[];shops=[];chosenGroups=[];chosenShops=[];
+    void load({refreshState:true});
+    return true;
+  }
+  body.addEventListener('click',async event=>{const button=event.target.closest('button');if(!current()||!button||button.disabled)return;if(button.dataset.msSource){selectSource(button.dataset.msSource);return;}if(button.dataset.msPage){page=Number(button.dataset.msPage);await load();return;}if(button.dataset.msSingle){const row=singleProduct(button.dataset.msKey),action=button.dataset.msSingle;if(!row)return;if(action==='detail')showProduct(row);else if(action.startsWith('ai-'))await ai(action,[row]);else confirmMutation(action,[row]);return;}
     const action=button.dataset.msAction;if(['refresh','query'].includes(action))await load({refreshState:action==='refresh'});if(['ai-title','ai-image'].includes(action))await ai(action,targets());if(['delete','offsale'].includes(action))confirmMutation(action,shown().filter(row=>selected.has(miaoshouRowKey(row))));if(action==='duplicate-mutation')modal(`<h3>${source==='store'?'下架重复商品':'删除重复商品'}</h3><p>${source==='store'?'仅处理无销量的重复商品，已有销量的保留不动':'每组重复商品至少保留 1 个'}</p><label>策略<select data-ms-strategy><option value="keep-one-per-shop">同1个店铺只保留1个商品（默认）</option><option value="keep-one">随机只保留1个商品</option></select></label><footer><button type="button" data-ms-action="cancel">取消</button><button type="button" class="native-dialog-danger" data-ms-action="duplicate-confirm">确认${source==='store'?'下架':'删除'}</button></footer>`);
     if(action==='export')modal(`<h3>导出 Excel</h3><p>包含商品信息、AI 标题和侵权检测结果</p><div class="ms-export-options"><button type="button" class="native-dialog-primary" data-ms-action="export-current">${selected.size?'导出已勾选（'+selected.size+' 条）':'导出当前页（'+products.length+' 条）'}</button><button type="button" data-ms-action="export-all">导出${MIAOSHOU_PAGE_SOURCES[source]}全部数据</button></div><footer><button type="button" data-ms-action="cancel">取消</button></footer>`);
   },{signal});
@@ -175,5 +197,5 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
   body.addEventListener('click',async event=>{if(event.target.closest('[data-ms-action=ack]'))try{await call('ack',{pendingToken:JSON.stringify(pending)});pending=null;await load();}catch(error){message=error.message;paint();}},{signal});
   body.addEventListener('click',async event=>{const button=event.target.closest('[data-ms-generation-ack]');if(!button)return;const entry=generationPending[Number(button.dataset.msGenerationAck)];if(!entry)return;const {storageKey,...marker}=entry;try{await call('ackGeneration',{storageKey,pendingToken:JSON.stringify(marker)});generationPending=generationPending.filter(item=>item!==entry);paint();}catch(error){message=error.message;paint();}},{signal});
   void load();
-  return {refresh:load,get busy(){return busy;},destroy(){disposed=true;revision++;controller.abort();aiUi?.destroy();if(dialog.open)dialog.close();body.remove();dialog.remove();style.remove();}};
+  return {refresh:load,selectSource,get busy(){return busy;},destroy(){disposed=true;revision++;controller.abort();aiUi?.destroy();if(dialog.open)dialog.close();body.remove();dialog.remove();style.remove();}};
 }
