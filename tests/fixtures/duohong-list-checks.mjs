@@ -61,7 +61,7 @@ export async function checkListDrafts(app, native, reports) {
   assert.equal(await selectAll.evaluate(input => input.indeterminate),true);
   await selectAll.check();
   assert.equal(await app.locator('[data-order-select]:checked').count(),3);
-  assert.match(await batch.innerText(),/3 单/);
+  assert.ok(await homepage.getByText('已选 3 单',{exact:true}).isVisible());
   await selectAll.uncheck();
   assert.equal(await app.locator('[data-order-select]:checked').count(),0);
   assert.equal(await batch.isDisabled(),true);
@@ -73,11 +73,11 @@ export async function checkListDrafts(app, native, reports) {
     return control && !control.disabled && document.querySelectorAll('[data-order-line]').length === 4;
   }, null, {timeout:60_000});
   assert.equal(await app.locator('dialog[open]').count(), 0);
-  assert.equal(await row(0,0).locator('xpath=ancestor::article[1]').evaluate(el => el.classList.contains('dh-order--form')), true, 'batch results open in the first selected order');
+  assert.equal(await row(0,0).locator('xpath=ancestor::article[1]').evaluate(el => el.classList.contains('dh-order--table')), true, 'batch results stay in the continuous table');
   assert.equal(await material(0,0),'二合一光面菲林壳');
   assert.match(await row(0,1).innerText(), /待核对/);
   assert.match(await row(1,0).innerText(), /待核对/);
-  assert.ok(await row(2,0).getByRole('button',{name:'自动录单',exact:true}).isVisible());
+  assert.ok(await row(2,0).locator('xpath=ancestor::article[1]').getByRole('button',{name:'自动录单',exact:true}).isVisible());
   assert.equal(await row(2,0).locator('[data-line-status]').innerText(),'');
   await app.screenshot({path:path.join(reports,'duohong-list-drafts.png')});
   await clickOrderAction(app,'line-review',{index:0,child:0});
@@ -161,7 +161,7 @@ export async function checkListDrafts(app, native, reports) {
   assert.equal(await material(1,0),'彩银壳','the other child with the same SKU keeps its material');
   const firstCard=row(0,0).locator('xpath=ancestor::article[1]');
   const openForm=firstCard.locator('[data-duohong-action="order-toggle"][aria-expanded="false"]');
-  if(await openForm.count())await openForm.click();
+  if(await openForm.count())await clickOrderAction(app,'order-toggle');
   const chooserPromise=app.waitForEvent('filechooser');
   await clickOrderAction(app,'line-image',{index:0,child:1});
   await (await chooserPromise).setFiles(path.resolve('src/workbench-assets/images/image12.jpeg'));

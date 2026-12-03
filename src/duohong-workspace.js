@@ -906,7 +906,6 @@ export function mountDuohongWorkspace(host, {
         entryMessage = result.message;
       } else {
         completedTarget = finish.bound[0];
-        if (compact()) expandedOrders.add(orderKey(completedTarget.order));
         const pending = finalRows.filter(({row}) => needsReview(row)).length;
         batchMessage = '本次已生成 ' + finalRows.length + ' 条子单草稿' + (pending ? '，其中 ' + pending + ' 条材质待核对。' : '。');
         if (result.failed) batchMessage += ' ' + result.failed + ' 条子单原图待读取。';
@@ -933,7 +932,7 @@ export function mountDuohongWorkspace(host, {
         if (!signal.aborted) {
           render();
           if (inDialog && dialog.open) displayEntry();
-          else if (completedTarget) revealOrderDraft(completedTarget.index,completedTarget.child);
+          else if (completedTarget && !compact()) revealOrderDraft(completedTarget.index,completedTarget.child);
         }
       }
     }
@@ -1008,9 +1007,13 @@ export function mountDuohongWorkspace(host, {
     const row = host.querySelector('[data-order-line][data-index="' + index + '"][data-child="' + child + '"]');
     if (!area || !row) return;
     if (returnScroll != null) area.scrollTop = returnScroll;
-    const panel = editing && host.querySelector('.dh-material-editor');
+    const panel = editing ? host.querySelector('.dh-material-editor') : null;
     const top = area.getBoundingClientRect().top + area.clientTop;
     const rowBounds = row.getBoundingClientRect();
+    if (panel?.closest('.dh-line-field')) {
+      const cell = panel.parentElement.getBoundingClientRect();
+      panel.classList.toggle('dh-editor-above', cell.top - top > top + area.clientHeight - cell.bottom);
+    }
     const bounds = panel ? panel.getBoundingClientRect() : rowBounds;
     // Keep the choices visible when the child and its open editor cannot fit together.
     const start = bounds.bottom - rowBounds.top > area.clientHeight ? bounds.top : rowBounds.top;
@@ -1071,6 +1074,22 @@ export function mountDuohongWorkspace(host, {
     render();
     revealEditor(current.index,current.child,{returnScroll:current.scrollTop});
   }
+
+  // Dismiss the cell menu without replacing the control the user is about to click.
+  host.ownerDocument.addEventListener('pointerdown', event => {
+    if (!editor || busy || entryRunning || batchRunning) return;
+    const panel = host.querySelector('.dh-line-field .dh-material-editor');
+    const cell = panel?.closest('.dh-line-field');
+    if (!cell || cell.contains(event.target)) return;
+    const toggle = cell.querySelector('[data-duohong-action="review-cancel"]');
+    const undo = cell.querySelector('[data-duohong-action="review-undo"]');
+    toggle.dataset.duohongAction = 'line-review';
+    toggle.setAttribute('aria-expanded','false');
+    toggle.textContent = '改材质';
+    undo.hidden = !rows.get(lineKey(editor.index,editor.child))?.materialUndo;
+    editor = null;
+    panel.remove();
+  }, {signal});
 
   async function changeReviewMaterial(index, child, name) {
     if (busy || entryRunning || batchRunning) return;
@@ -1319,7 +1338,10 @@ export function mountDuohongWorkspace(host, {
     const child = control.hasAttribute('data-child') ? Number(control.dataset.child) : null;
     if (action === 'stop-entry' && batchRunning) { entryJob?.abort(); return; }
     if (busy || entryRunning || batchRunning) return;
-    if (action === 'list-mode') {
+    if (action === 'clear-selection') {
+      selected.clear();
+      render();
+    } else if (action === 'list-mode') {
       const mode = control.dataset.mode;
       if (mode !== 'compact' && mode !== 'full') return;
       const changed = mode !== preferredMode || (mode === 'compact' && expandedOrders.size > 0);

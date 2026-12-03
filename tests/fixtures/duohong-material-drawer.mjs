@@ -58,17 +58,75 @@ export async function measureOrderOverview(page, panel, reports) {
     };
   });
   const version = await panel.evaluate(() => chrome.runtime.getManifest().version);
-  const base = path.join(reports,'duohong-overview-' + version + '-' + width + 'x' + height);
+  const base = path.join(reports,'duohong-overview-' + version + '-' + result.total + 'orders-' + width + 'x' + height);
   await fs.writeFile(base + '.json',JSON.stringify(result,null,2));
   await page.screenshot({path:base + '.png'});
   return result;
+}
+
+export async function addContinuousOrders(page) {
+  await page.evaluate(() => {
+    const body = document.querySelector('#fixture-order');
+    const [head, lines] = body.rows;
+    const counts = [2,1,1,1,3,1,1,2,1,2,3,1,1,1,2,1];
+    const rows = document.createDocumentFragment();
+    for (let i = 0; i < 48; i++) {
+      const band = head.cloneNode(true);
+      band.querySelector('a').nextSibling.textContent = ' ' + String(987654321098765431n + BigInt(i));
+      band.querySelector('.fa-flag').nextElementSibling.textContent = ['按买家留言排版','字母 KL','','','三件分别核对图片和边框颜色'][i % 5];
+      band.querySelector('.fa-commenting').nextSibling.textContent = ['Iniciales: S.Y','','','Inicial: M','Fondo transparente, por favor.'][i % 5];
+      const products = lines.cloneNode(true);
+      const table = products.querySelector('tbody');
+      const child = table.querySelector('.dropDiv');
+      table.replaceChildren();
+      for (let j = 0; j < counts[i % counts.length]; j++) {
+        const item = child.cloneNode(true);
+        const product = item.querySelector('.product');
+        product.querySelector('a').title = product.querySelector('a').textContent = j ? '星纹手机壳' : '方格字母手机壳';
+        product.querySelector('input').value = '520005----6';
+        product.querySelector('span').textContent = j ? 'Azul, iPhone 14' : 'Beige, iPhone 16';
+        table.append(item);
+      }
+      rows.append(band, products);
+    }
+    body.replaceChildren(rows);
+    const size = document.querySelector('select[aria-label="每页"]');
+    size.options[0].textContent = '50';
+    size.parentNode.firstChild.textContent = '全部 总共 1 页, 48 条记录, 已选：0 条记录，每页 ';
+    document.querySelector('.statusTab .badge').textContent = '48';
+    for (const paginator of document.querySelectorAll('.el-pagination')) {
+      paginator.querySelector('.el-pager li:last-child').remove();
+      paginator.querySelector('.btn-next').disabled = true;
+    }
+  });
+}
+
+export async function checkContinuousOrders(page, panel, reports) {
+  const cards = panel.locator('.dh-order');
+  await cards.nth(47).waitFor({state:'attached'});
+  assert.equal(await panel.locator('[data-order-line]').count(),72);
+  for (const [width,height] of [[1080,540],[1440,900]]) {
+    await page.setViewportSize({width,height});
+    const view = await measureOrderOverview(page,panel,reports);
+    assert.ok(view.complete >= (width === 1080 ? 4 : 5), JSON.stringify(view));
+    const all = panel.getByRole('checkbox',{name:'全选本页'});
+    await all.check();
+    assert.equal(await panel.locator('[data-order-select]:checked').count(),48);
+    await panel.getByRole('button',{name:'取消选择'}).click();
+    assert.equal(await panel.locator('[data-order-select]:checked').count(),0);
+    const head = panel.locator('.dh-table-head');
+    const headerY = (await head.boundingBox()).y;
+    await cards.last().scrollIntoViewIfNeeded();
+    assert.equal((await head.boundingBox()).y,headerY);
+    assert.ok(await panel.locator('.dh-scroll').evaluate(el => el.scrollTop > 0 && el.scrollWidth <= el.clientWidth + 1));
+  }
 }
 
 export async function expandDrawerOrder(panel, index) {
   const card = panel.locator('article.dh-order').nth(index);
   await card.waitFor();
   const folded = card.locator('[data-duohong-action="order-toggle"][aria-expanded="false"]');
-  if (await folded.count()) await folded.click();
+  if (await folded.count()) await clickOrderAction(panel,'order-toggle',{index});
   await card.locator('[data-order-line]').first().waitFor();
 }
 
@@ -103,7 +161,7 @@ export async function checkOrderGroups(page, panel, reports) {
   }
   assert.doesNotMatch(await first.innerText(),/按买家留言排版|S\.Y/);
   assert.doesNotMatch(await second.innerText(),/待买家确认字母/);
-  assert.ok((await cards.nth(3).innerText()).includes('未读取到备注'));
+  assert.equal(await parentNotes(cards.nth(3)).count(),0);
 
   if (width >= 1536) {
     const positions = await panel.evaluate(() => {
@@ -131,8 +189,7 @@ export async function checkOrderGroups(page, panel, reports) {
     assert.equal(await visibleRows.count(),15,'opening a form keeps other children visible');
     const field = second.locator('[data-list-field="design"]').first();
     await field.fill('字母定制稿');
-    const toggle = second.locator('[data-duohong-action="order-toggle"]');
-    await toggle.click();
+    await clickOrderAction(panel,'order-toggle',{index:1});
     assert.equal(await second.locator('[data-list-field]').count(),12);
     assert.equal(await field.inputValue(),'字母定制稿');
     await expandDrawerOrder(panel,1);

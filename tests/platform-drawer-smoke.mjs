@@ -4,7 +4,7 @@ import path from 'node:path';
 import {chromium, testChromeExecutable} from './browser-runtime.mjs';
 import {duohongOrders, makeDuohongOrderPage} from './fixtures/duohong-orders-page.mjs';
 import {clickOrderAction} from './fixtures/duohong-list-actions.mjs';
-import {addDrawerOrders, checkMaterialDrawer, checkOrderGroups, expandDrawerOrder} from './fixtures/duohong-material-drawer.mjs';
+import {addDrawerOrders, addContinuousOrders, checkContinuousOrders, checkMaterialDrawer, checkOrderGroups, expandDrawerOrder} from './fixtures/duohong-material-drawer.mjs';
 
 const reports = path.resolve('reports');
 const duohong = 'https://fx.obrase.com';
@@ -174,6 +174,12 @@ try {
   await closeDrawer(first,orderUrl,count);
   report.checks.push('未登记的同址面板未取得订单，正式面板可在 390px 复开并恢复同一子单草稿，关闭归还焦点与滚动');
 
+  await addContinuousOrders(first);
+  const continuous = await openDrawer(first,'workbench-orders',count);
+  await checkContinuousOrders(first, continuous, reports);
+  await closeDrawer(first,orderUrl,count);
+  report.checks.push('48 单、72 个子单在小屏与大屏连续滚动；全选和取消选择覆盖当前页，表头保持固定');
+  await first.reload();
   await addDrawerOrders(first);
   for (const size of [{width:1920,height:869}, {width:1536,height:695}, {width:1080,height:540}, {width:390,height:844}, {width:1366,height:768}]) {
     await first.setViewportSize(size);

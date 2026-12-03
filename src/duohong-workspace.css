@@ -28,47 +28,6 @@
 .dh-workspace .wb-pagination { padding: 4px 10px; align-items: center; }
 .dh-workspace .wb-pagination button { min-height: 26px; padding-block: 2px; }
 
-@media (min-width: 681px) {
-  .erp-drawer:has([data-duohong-workbench]) .erp-drawer-bar { min-height: 38px; }
-  .erp-drawer .main:has(> [data-duohong-workbench]) > .heading:not(:has(.heading-actions)) {
-    position: fixed;
-    inset: 0 58px auto 178px;
-    height: 38px;
-    min-height: 0;
-    margin: 0;
-    padding: 0;
-    background: transparent;
-    pointer-events: none;
-  }
-  .erp-drawer .main:has(> [data-duohong-workbench]) .heading h1 { font-size: 17px; }
-}
-
-/* Keep native page controls, the heading, and the extension close button on one bar. */
-@media (min-width: 970px) and (min-height: 421px) {
-  .erp-drawer .main:has(.dh-counts):not(:has([data-duohong-action="model-result"])) .heading .connection {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .erp-drawer .dh-workspace:has(.dh-counts):not(:has([data-duohong-action="model-result"])) > .wb-toolbar {
-    position: fixed;
-    top: 0;
-    left: 378px;
-    right: 58px;
-    height: 38px;
-    z-index: 11;
-  }
-  .erp-drawer .dh-workspace:has(.dh-counts):not(:has([data-duohong-action="model-result"])) .dh-source > strong { display: none; }
-}
-@media (min-width: 681px) and (max-width: 1400px) {
-  .erp-drawer:has([data-duohong-workbench]) .layout { grid-template-columns: 54px minmax(0,1fr); }
-  .erp-drawer:has([data-duohong-workbench]) .sidebar { padding: 6px 4px; }
-  .erp-drawer:has([data-duohong-workbench]) .sidebar .nav { justify-content: center; min-height: 36px; padding: 4px; }
-  .erp-drawer:has([data-duohong-workbench]) .sidebar :is(.caption, .nav-label, .nav-collapse) { display: none; }
-}
-
 .dh-source,
 .dh-order-meta,
 .dh-detail-actions,
@@ -184,6 +143,11 @@
   font-weight: 650;
 }
 .dh-order-line { min-width: 0; }
+.dh-first-column { display:flex; align-items:center; gap:8px; }
+.dh-table-head { flex:none; }
+.dh-parent-actions > .wb-link { min-height:22px; padding-block:0; }
+.dh-parent-extra { position:relative; }
+.dh-parent-extra[open] > div { position:absolute; right:0; top:100%; z-index:5; min-width:105px; padding:5px 8px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--panel-shadow); }
 .dh-order--table .dh-order-line { min-height: 40px; padding-block: 2px; }
 .dh-order--table .dh-order-line ~ .dh-order-line { border-top: 1px solid var(--line); }
 .dh-table-long-title { grid-column: 1 / -1; min-width: 0; margin-bottom: 3px; line-height: 1.4; overflow-wrap: anywhere; }
@@ -612,4 +576,59 @@ dialog.dh-photo-modal:has(> .modal-layout) { --dialog-width: 1000px; }
 
 @media (max-width: 440px) {
   .dh-match-values { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Keep order tools outside the scrolling list in both the app and the ERP panel. */
+@media (min-height:421px) and (min-width:681px) {
+  [data-duohong-workbench] > .dh-workspace, .dh-workspace > .dh-orders, .dh-scroll { flex:1; }
+  .dh-scroll { scrollbar-gutter:auto; }
+  .main:has(> [data-duohong-workbench]) { position:relative; }
+  .main:has(> [data-duohong-workbench]) > .heading { margin-bottom:3px; min-height:40px; }
+  .shell.erp-drawer:has([data-duohong-workbench]) { grid-template-rows:minmax(0,1fr); --accent:inherit; --accent-wash:inherit; --nav:inherit; --nav-current:inherit; --nav-accent:inherit; }
+  .erp-drawer:has([data-duohong-workbench]) .erp-drawer-bar { display:none; }
+  .erp-drawer:has([data-duohong-workbench]) .sidebar .chrome { display:block; }
+  .dh-orders .dh-order-band { min-height:24px; padding-block:1px; }
+  .dh-orders .dh-order-meta { flex:none; }
+  .dh-order--table .dh-line-status { margin:0; }
+  .dh-orders .wb-product-head { min-height:33px; padding-block:2px; }
+  .dh-orders .wb-product-head :is(button,select[data-order-status]) { min-height:27px; padding-block:2px; }
+  .dh-workspace .wb-pagination { padding-block:2px; }
+  .dh-workspace .wb-pagination button { min-height:23px; padding-block:1px; }
+  .dh-workspace .wb-pagination .dh-list-mode { padding:0; }
+  .dh-order--table .dh-line-source { line-height:1.25; }
+  .dh-order--table .dh-order-value + .dh-order-value { line-height:1.25; }
+}
+@media (min-width:970px) and (min-height:421px) {
+  .main:has(.dh-counts) > .heading { padding-inline-end:310px; }
+  .main:has(.dh-counts) .dh-workspace > .wb-toolbar { position:absolute; top:4px; right:var(--gutter); z-index:11; }
+  .shell.embedded .main:has(.dh-counts) .dh-workspace > .wb-toolbar { right:58px; }
+  .main:has(.dh-counts) .dh-source { display:none; }
+}
+@container workbench (min-width:801px) {
+  .dh-order--table [data-field=material] .dh-field-control { margin-inline-end:18px; }
+  .dh-order--table .dh-field-tools [aria-expanded] { position:absolute; inset:0 0 auto auto; width:18px; height:22px; font-size:0; }
+  .dh-order--table .dh-field-tools [aria-expanded]::after { content:'⌄'; font-size:14px; }
+  .dh-order--table .dh-field-tools [aria-expanded=true]::after { content:'⌃'; }
+  .dh-order--table .dh-field-control:not(:hover, :focus-within) .dh-field-display { border-color:transparent; }
+  .dh-table-head, .dh-order--table .dh-order-line { --dh-table-columns:minmax(145px,1.55fr) minmax(148px,1.86fr) minmax(47px,.58fr) minmax(78px,.95fr) minmax(85px,1.08fr) minmax(43px,.48fr) minmax(55px,.75fr) 30px 19px; }
+  .dh-table-head { padding-inline:12px; }
+  .dh-order--table .dh-line-field { font-size:12px; }
+  .dh-order--table .dh-row-actions:has(details[open]) { position:relative; z-index:4; }
+  .dh-order--table .dh-row-actions details[open] > div { position:absolute; right:0; width:110px; background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:5px; }
+}
+@container workbench (max-width:800px) {
+  .dh-table-head { display:block; }
+  .dh-table-head > span, .dh-first-column > span { display:none; }
+}
+.dh-order--table .dh-line-field[data-field="material"] { position:relative; }
+.dh-order--table .dh-line-field .dh-material-editor { position:absolute; z-index:6; inset:auto 0 auto auto; top:100%; width:212px; margin:2px 0; padding:6px; background:var(--surface); box-shadow:0 4px 14px #1b345328; max-height:min(210px,40vh); overflow:auto; overscroll-behavior:contain; }
+.dh-order--table .dh-line-field .dh-editor-above { top:auto; bottom:100%; }
+.dh-line-field .dh-review-head :is(h3, span), .dh-line-field .dh-review-source { display:none; }
+.dh-line-field .dh-review-head input[data-review-search] { width:100%; }
+.dh-line-field .dh-review-compare, .dh-line-field .dh-review-choices { display:grid; grid-template-columns:1fr; gap:2px; }
+.dh-line-field .dh-material-choice { flex-direction:row; justify-content:flex-start; padding:2px 5px; gap:6px; text-align:left; }
+.dh-line-field .dh-material-choice :is(img,.dh-choice-no-photo) { width:24px; height:24px; }
+.dh-line-field .dh-material-choice[aria-current=true] { background:var(--accent-wash); color:var(--accent); }
+@container workbench (max-width:370px) {
+  .dh-order--table .dh-line-field .dh-material-editor { right:auto; left:0; width:min(212px,75cqw); }
 }
