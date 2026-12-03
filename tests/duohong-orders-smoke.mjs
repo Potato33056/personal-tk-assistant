@@ -405,8 +405,6 @@ try{
   await child1.locator('[data-entry-field="color"]').fill('核对颜色[0]');
   await app.keyboard.press('Escape');
   const activeOrder=app.locator('article.dh-order').first();
-  const openForm=activeOrder.locator('[data-duohong-action="order-toggle"][aria-expanded="false"]');
-  if(await openForm.count())await clickOrderAction(app,'order-toggle');
   const secondListChild=activeOrder.locator('[data-order-line]').nth(1);
   const inlineDesign=secondListChild.locator('[data-list-field="design"]');
   await clickOrderAction(app,'line-design',{index:0,child:1});

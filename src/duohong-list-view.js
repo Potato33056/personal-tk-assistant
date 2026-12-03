@@ -94,7 +94,7 @@ function lineStatus(ctx, row) {
   return row?.generated ? '<span class="wb-state wb-state--good">已生成草稿</span>' : '';
 }
 
-function draftFields(ctx, row, index, child, attrs, opened, form, line) {
+function draftFields(ctx, row, index, child, attrs, opened, line) {
   const {button, escape} = ctx;
   return `<div class="dh-line-fields" role="group" aria-label="子单 ${child + 1} 录单草稿">${Object.entries(ctx.entryLabels).map(([key, label]) => {
     const id = `dh-line-${index}-${child}-${key}`;
@@ -108,20 +108,16 @@ function draftFields(ctx, row, index, child, attrs, opened, form, line) {
       tools = `<span data-material-feedback>${materialFeedback(ctx, row)}</span><span class="dh-field-tools">${toggle}${undo}</span>`;
     } else if (key === 'color') {
       tools = `<small data-color-feedback ${colorNeedsCheck(row) ? '' : 'hidden'}>需核对</small>`;
-    } else if (key === 'design' && form) {
-      tools = button('对照图稿', 'line-design', `class="wb-link" ${attrs}`);
-    } else if (key === 'quantity' && form) {
-      tools = '<small class="muted">只读</small>';
     } else if (key === 'model' && row?.models?.length > 1) {
       options = `<datalist id="${id}-options">${row.models.map(model => `<option value="${escape(model)}"></option>`).join('')}</datalist>`;
     }
     return `<div class="dh-line-field" data-field="${key}"><div class="dh-field-caption"><label for="${id}">${label}</label>${tools}</div>
       <div class="dh-field-control${value ? '' : ' is-empty'}"><span class="dh-field-display" data-field-display aria-hidden="true">${escape(value || placeholder)}</span>
-      <input id="${id}" type="text" autocomplete="off" maxlength="240" data-list-field="${key}" ${attrs} value="${escape(value)}" placeholder="${placeholder}" ${key === 'quantity' ? 'readonly' : ''} ${options ? `list="${id}-options"` : ''}></div>${options}${opened && !form && key === 'material' ? reviewPanel(ctx, line, row, attrs) : ''}</div>`;
+      <input id="${id}" type="text" autocomplete="off" maxlength="240" data-list-field="${key}" ${attrs} value="${escape(value)}" placeholder="${placeholder}" ${key === 'quantity' ? 'readonly' : ''} ${options ? `list="${id}-options"` : ''}></div>${options}${opened && key === 'material' ? reviewPanel(ctx, line, row, attrs) : ''}</div>`;
   }).join('')}</div>`;
 }
 
-function lineCard(ctx, order, index, line, child, notes, form) {
+function lineCard(ctx, order, index, line, child) {
   const {button, escape, toText, lineLabel, canFillModel, editor} = ctx;
   const row = ctx.rows.get(`${index}:${child}`);
   const opened = editor?.index === index && editor.child === child;
@@ -129,33 +125,25 @@ function lineCard(ctx, order, index, line, child, notes, form) {
   const attrs = `data-index="${index}" data-child="${child}" ${locked}`;
   const link = (label, action) => button(label, action, `class="wb-link" ${attrs}`);
   const primary = link(row?.generated ? '重新自动录单' : '自动录单', 'line-entry');
-  const actions = [link('查看完整草稿', 'line-draft')];
-  if (!form) actions.push(link('对照图稿', 'line-design'));
+  const actions = [primary, link('查看完整草稿', 'line-draft'), link('对照图稿', 'line-design'),
+    link(row?.file ? '换本行订单图' : '补选本行订单图', 'line-image'), link('恢复原字段', 'line-reset')];
   if (canFillModel(order, line, ctx.snapshot.status)) actions.push(link('仅补填型号', 'line-model'));
   const image = rowPhoto(ctx, line, row);
   const photo = row?.file || duohongOrderImage(line.image)
     ? button(image, 'line-photo', `class="dh-list-photo" aria-label="预览子单 ${child + 1} 原图" ${attrs}`)
     : image;
   const position = `${child + 1} / ${count(order.lines.length)}`;
-  const identity = form ? `<b>子单 ${position}</b>` : `<b aria-label="子单 ${position}">${position}</b>`;
-  const childHeading = form && child && notes
-    ? `<details class="dh-child-notes"><summary class="dh-child-heading">${identity}<span class="dh-child-note-toggle">本单备注</span></summary>${notes}</details>`
-    : `<div class="dh-child-heading">${identity}</div>`;
-  const title = lineLabel(line);
+  const title = escape(lineLabel(line));
   const status = `<span data-line-status class="dh-line-status">${lineStatus(ctx, row)}</span>`;
-  const wideTitle = !form && title.length > 64;
-  const productTitle = `<strong class="dh-product-title">${escape(title)}</strong>`;
-  return `<div class="dh-order-line${wideTitle ? ' dh-order-line--long-title' : ''}" data-order-line data-index="${index}" data-child="${child}" data-draft-row="${row ? escape(ctx.draftRowKey(row)) : ''}">
-    ${wideTitle ? `<div class="dh-table-long-title"><small>商品名</small>${productTitle}</div>` : ''}
-    <div class="wb-product">${photo}<div class="dh-product-copy">${childHeading}${wideTitle ? '' : productTitle}
-      ${line.skuId ? `<small class="muted"><span class="dh-sku-label">SKU </span>${escape(line.skuId)}</small>` : ''}${form ? '' : status}</div></div>
+  return `<div class="dh-order-line" data-order-line data-index="${index}" data-child="${child}" data-draft-row="${row ? escape(ctx.draftRowKey(row)) : ''}">
+    <div class="wb-product">${photo}<div class="dh-product-copy"><div class="dh-product-heading"><span class="dh-child-heading" aria-label="子单 ${position}">${position}</span><strong class="dh-product-title" title="${title}">${title}</strong></div>
+      ${line.skuId ? `<small class="muted"><span class="dh-sku-label">SKU </span>${escape(line.skuId)}</small>` : ''}${status}</div></div>
     <div class="dh-line-source"><div class="dh-order-value"><span class="dh-value-label">购买规格</span>${toText(line.attributes)}</div>
       <div class="dh-order-value"><span class="dh-value-label">当前生产编码</span>${toText(line.code)}</div></div>
-    ${draftFields(ctx, row, index, child, attrs, opened, form, line)}
-    <div class="dh-row-actions">${form ? status + primary : ''}<details class="dh-extra"><summary aria-label="子单 ${child + 1} 更多操作" title="更多操作">⋯</summary><div>${form ? '' : primary}${actions.join('')}</div></details></div>
-    ${form ? `<div class="dh-form-tools">${link(row?.file ? '换本行订单图' : '补选本行订单图', 'line-image')}
-      <input type="file" accept="image/*" data-list-image data-index="${index}" data-child="${child}" hidden>${link('恢复原字段', 'line-reset')}</div>` : ''}
-  </div>${opened && form ? reviewPanel(ctx, line, row, attrs) : ''}`;
+    ${draftFields(ctx, row, index, child, attrs, opened, line)}
+    <div class="dh-row-actions"><details class="dh-extra"><summary aria-label="子单 ${child + 1} 更多操作" title="更多操作">⋯</summary><div>${actions.join('')}</div></details>
+      <input type="file" accept="image/*" data-list-image data-index="${index}" data-child="${child}" hidden></div>
+  </div>`;
 }
 
 function orderCard(ctx, order, index) {
@@ -163,27 +151,20 @@ function orderCard(ctx, order, index) {
   const locked = busy || running || !order.lines.length ? 'disabled' : '';
   const notes = orderNotes(order.notes, escape);
   const longNotes = order.notes?.length > 1 || order.notes?.some(note => note.text?.length > 48);
-  const form = !ctx.compact || ctx.isOrderExpanded(order);
-  const body = order.lines.length ? order.lines.map((line, child) => lineCard(ctx, order, index, line, child, notes, form)).join('')
+  const body = order.lines.length ? order.lines.map((line, child) => lineCard(ctx, order, index, line, child)).join('')
     : '<p class="dh-missing muted">当前订单行未读取到商品信息。</p>';
-  const toggle = ctx.compact && order.lines.length ? button(form ? '返回表格' : '录单草稿', 'order-toggle',
-    `class="dh-order-toggle" data-index="${index}" aria-expanded="${form}" aria-controls="dh-order-body-${index}" ${locked}`) : '';
   const orderAttrs = `data-index="${index}" ${locked}`;
   const orderActions = order.lines.length ? `<details class="dh-extra dh-parent-extra"><summary aria-label="订单 ${escape(order.id)} 更多操作">⋯</summary><div>
-    ${toggle}${button('整单完整草稿', 'order-draft', `class="wb-link" ${orderAttrs}`)}</div></details>` : '';
-  const generated = form && order.lines.filter((line, child) => ctx.rows.get(`${index}:${child}`)?.generated).length;
-  const formHeader = form && order.lines.length ? `<div class="dh-form-head"><h4>录单草稿</h4>
-    ${generated ? `<span class="wb-state wb-state--good">已生成 ${count(generated)} 条本地草稿</span>` : ''}
-    <div>${button('管理图库', 'gallery', `class="wb-link" ${orderAttrs}`)}${button('自动匹配并填入', 'order-entry', `class="primary" ${orderAttrs}`)}</div></div>` : '';
-  return `<article class="dh-order ${form ? 'dh-order--form' : 'dh-order--table'}" data-index="${index}" aria-labelledby="dh-order-title-${index}">
+    ${button('整单完整草稿', 'order-draft', `class="wb-link" ${orderAttrs}`)}</div></details>` : '';
+  return `<article class="dh-order dh-order--table" data-index="${index}" aria-labelledby="dh-order-title-${index}">
     <div class="dh-order-band${longNotes ? ' dh-order-band--long-notes' : ''}"><header class="dh-order-meta"><input type="checkbox" data-order-select="${index}" aria-label="选择订单 ${escape(order.id)}" ${selected.has(index) ? 'checked' : ''} ${locked}>
       <h3 id="dh-order-title-${index}" aria-label="订单 ${escape(order.id)}">${escape(order.id)}</h3>
       ${order.status ? `<span class="wb-state dh-order-status${order.status === '已付款' ? ' wb-state--good' : ''}">${escape(order.status)}</span>` : ''}
       <span class="dh-order-shop" title="${escape(order.shop)}">${toText(order.shop)}</span>
       <span class="dh-compact-count">${count(order.lines.length)} 条子单</span></header>
     ${notes}
-    <div class="dh-parent-actions">${!form && order.lines.length ? button('自动录单', 'order-entry', `class="wb-link" ${orderAttrs}`) : ''}${orderActions}</div></div>
-    <div id="dh-order-body-${index}" class="dh-order-grid">${formHeader}${body}</div>
+    <div class="dh-parent-actions">${order.lines.length ? button('自动录单', 'order-entry', `class="wb-link" ${orderAttrs}`) : ''}${orderActions}</div></div>
+    <div class="dh-order-grid">${body}</div>
   </article>`;
 }
 
@@ -195,9 +176,9 @@ export function renderOrderList(ctx) {
   const readLabel = permissionRequired ? '授权读取' : busy ? '读取中…' : snapshot ? '刷新订单' : '读取订单';
   const locked = busy || running;
   const selectAll = `<label class="dh-select-all"><input type="checkbox" data-order-select-all ${allSelected ? 'checked' : selected.size ? 'aria-checked="mixed"' : ''} ${locked || !selectable ? 'disabled' : ''}>全选本页</label>`;
-  const tableHead = ctx.compact && orders.some(order => !ctx.isOrderExpanded(order))
+  const tableHead = orders.length
     ? `<div class="dh-table-head"><div class="dh-first-column">${selectAll}<span>商品 / SKU</span></div>${['购买规格 / 原生产编码', ...Object.values(ctx.entryLabels), ''].map(label => `<span>${escape(label)}</span>`).join('')}</div>` : '';
-  return `<div class="wb-workspace dh-workspace${ctx.compact ? ' dh-workspace--compact' : ''}">
+  return `<div class="wb-workspace dh-workspace">
     <div class="wb-toolbar"><p class="dh-source"><strong>多鸿 ERP</strong><span class="muted">我的订单（V6）</span><span class="wb-state${snapshot ? ' wb-state--good' : ''}">${snapshot ? '已读取' : '待读取'}</span>
       ${snapshot ? `<span class="dh-counts"><span>订单总数 <b>${count(snapshot.total)}</b></span><span>当前页 <b>${count(orders.length)} 单</b></span><span>子单 <b>${count(orders.reduce((sum, order) => sum + order.lines.length, 0))} 条</b></span></span>` : ''}</p>
       <div>${button('图库', 'gallery', locked ? 'disabled' : '')}
@@ -216,7 +197,6 @@ export function renderOrderList(ctx) {
       ${tableHead}${orders.length ? `<div class="dh-scroll" role="region" aria-label="订单和子单" tabindex="0">${orders.map((order, index) => orderCard(ctx, order, index)).join('')}</div>`
       : `<div class="wb-empty"><strong role="${issue && !busy ? 'alert' : 'status'}">${busy ? '正在读取多鸿订单…' : issue ? escape(issue[0]) : '当前订单条件下没有记录'}</strong>${issue && !busy ? `<p>${escape(issue[1])}</p>` : ''}</div>`}
       <div class="wb-pagination"><span>${Number.isInteger(snapshot?.total) ? `共 ${count(snapshot.total)} 单 · 本页 ${count(orders.length)} 单 / ${count(orders.reduce((sum, order) => sum + order.lines.length, 0))} 个子单` : '订单总数待读取'}</span>
-        ${orders.length ? `<div class="dh-list-mode" role="group" aria-label="订单列表布局">${['compact','full'].map(mode => button(mode === 'compact' ? '表格' : '录单表单', 'list-mode', `data-mode="${mode}" aria-pressed="${(mode === 'compact') === ctx.compact}" ${locked ? 'disabled' : ''}`)).join('')}</div>` : ''}
         <div>${button('上一页', 'previous', `${!snapshot || snapshot.page <= 1 || locked ? 'disabled' : ''}`)}<span aria-live="polite">${snapshot?.pages > 0 ? `第 ${count(snapshot.page)} / ${count(snapshot.pages)} 页` : '—'}</span>
         ${button('下一页', 'next', `${!snapshot || snapshot.page >= snapshot.pages || locked ? 'disabled' : ''}`)}</div></div>
     </section></div>`;

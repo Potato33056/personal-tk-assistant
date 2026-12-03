@@ -110,8 +110,6 @@ export async function checkListDrafts(app, native, reports) {
     const b = document.querySelector('[data-duohong-action="batch-entry"]');
     return b && !b.disabled;
   }, null, {timeout:60_000});
-  const mode = value => app.locator('[data-duohong-action="list-mode"][data-mode="' + value + '"]');
-  await mode('compact').click();
   assert.equal(await app.locator('[data-list-field]').count(),24,'every field stays in the list during batch review');
   await app.locator('[data-duohong-action="review-first"]').click();
   await search.fill('透明天使眼');
@@ -135,7 +133,6 @@ export async function checkListDrafts(app, native, reports) {
   await search.fill('彩银壳');
   await choice('彩银壳').click();
   await search.waitFor({state:'hidden'});
-  await mode('full').click();
   assert.equal(await material(1,0),'彩银壳');
   assert.equal(await material(0,1),'透明天使眼');
   assert.match(await row(2,0).innerText(), /待核对/);
@@ -159,9 +156,6 @@ export async function checkListDrafts(app, native, reports) {
   assert.equal(await field(0,0,'color').inputValue(),'','an intentionally cleared field stays empty after reload');
   assert.equal(await field(0,0,'design').inputValue(),manual.design);
   assert.equal(await material(1,0),'彩银壳','the other child with the same SKU keeps its material');
-  const firstCard=row(0,0).locator('xpath=ancestor::article[1]');
-  const openForm=firstCard.locator('[data-duohong-action="order-toggle"][aria-expanded="false"]');
-  if(await openForm.count())await clickOrderAction(app,'order-toggle');
   const chooserPromise=app.waitForEvent('filechooser');
   await clickOrderAction(app,'line-image',{index:0,child:1});
   await (await chooserPromise).setFiles(path.resolve('src/workbench-assets/images/image12.jpeg'));

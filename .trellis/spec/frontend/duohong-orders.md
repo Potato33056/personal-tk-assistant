@@ -37,9 +37,9 @@ Apply this contract to the `workbench-orders` tab in Product Workbench. Read the
 
 A material choice immediately changes the bound local child draft. A row-level correction returns to that row and supports undo of its latest change, restoring the prior value and manual override state. Only a review started from the pending batch continues to another child. In the embedded drawer, keep the page header, sidebar and footer inside the viewport when opening or closing a correction on a long list.
 
-Keep every child and all six production fields in the default order list at every viewport size. The inline order form uses those same child drafts and leaves adjacent orders available. Selecting a parent for batch entry and opening its form are independent. Open material review on the correct child and preserve the list position when editing. The list, inline form and full draft share editable factory, model, material, colour and design name values. Keep purchased quantity read-only. Typing or explicitly clearing a field in any surface must affect only that child and survive rerunning automatic entry.
+Keep every child and all six production fields in a single editable order list at every viewport size. Ellipsize overflowing product titles on one line and expose the full title on hover. Open material review on the correct child and preserve the list position when editing. The list and full draft share editable factory, model, material, colour and design name values. Keep purchased quantity read-only. Typing or explicitly clearing a field in either surface must affect only that child and survive rerunning automatic entry.
 
-Group children under a clearly identified parent order. Present each native flag note and buyer message with its visible source label and full text. Later children and the full draft must expose the same parent’s notes, including when another order shares the SKU.
+Group children under a clearly identified parent order. Present each native flag note and buyer message in the parent header with its visible source label and full text. The full draft must expose the same parent’s notes, including when another order shares the SKU.
 
 | Condition | Expected behavior |
 | --- | --- |

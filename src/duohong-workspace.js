@@ -178,13 +178,6 @@ export function mountDuohongWorkspace(host, {
   let entryError = '';
   let rows = new Map();
   const selected = new Set();
-  const expandedOrders = new Set();
-  const listModeKey = 'duohong-order-field-layout-v1';
-  let preferredMode = 'compact';
-  try {
-    const saved = sessionStorage.getItem(listModeKey);
-    if (saved === 'compact' || saved === 'full') preferredMode = saved;
-  } catch {}
   const draftCache = new Map();
   let editor = null;
   let batchMessage = '';
@@ -263,14 +256,12 @@ export function mountDuohongWorkspace(host, {
   const draftRowKey = row => row.draftKey + ':' + row.lineIndex;
   const orderKey = order => JSON.stringify([order.shop, order.id]);
   const needsReview = row => Boolean(row?.generated && !row.values.material?.trim());
-  const compact = () => preferredMode === 'compact';
-  const isOrderExpanded = order => expandedOrders.has(orderKey(order));
 
   function listContext() {
     const results = availableModelResults();
     return {snapshot, busy:busy || entryRunning, isolated, issue:error ? statusMessages[error] ?? genericError : null,
       hasResults:results.length > 0, hasPending:results.some(row => ['unknown','saving','checking'].includes(row.outcome)),
-      permissionRequired:error === 'DUOHONG_PERMISSION', selected, rows, editor, batchMessage, running:batchRunning, compact:compact(), isOrderExpanded,
+      permissionRequired:error === 'DUOHONG_PERMISSION', selected, rows, editor, batchMessage, running:batchRunning,
       escape, button, toText, lineLabel, canFillModel, thumbnail, filePreview, needsReview, materialDraftName, entryLabels, draftRowKey};
   }
 
@@ -279,18 +270,12 @@ export function mountDuohongWorkspace(host, {
     const action = host.contains(active) && active.matches('[data-duohong-action],[data-order-select],[data-order-select-all],[data-order-status]') ? {...active.dataset} : null;
     const field = host.contains(active) && active.dataset.listField;
     const fieldRow = field && active.closest('[data-draft-row]')?.dataset.draftRow;
-    const openNotes = Array.from(host.querySelectorAll('.dh-child-notes[open]'), details =>
-      details.closest('[data-draft-row]').dataset.draftRow);
     const scrollTop = host.querySelector('.dh-scroll')?.scrollTop ?? 0;
     const outer = host.closest('main, .main');
     const outerTop = outer?.scrollTop;
     host.innerHTML = renderOrderList(listContext());
     const partialSelection = host.querySelector('[data-order-select-all][aria-checked="mixed"]');
     if (partialSelection) partialSelection.indeterminate = true;
-    for (const rowKey of openNotes) {
-      const details = host.querySelector('[data-draft-row="' + CSS.escape(rowKey) + '"] .dh-child-notes');
-      if (details) details.open = true;
-    }
     const list = host.querySelector('.dh-scroll');
     if (list) list.scrollTop = scrollTop;
     if (outer && outerTop != null) outer.scrollTop = outerTop;
@@ -321,11 +306,6 @@ export function mountDuohongWorkspace(host, {
     const keys = await Promise.all(data.orders.map(order => entryDraftKey({order, connection:data.connection})));
     if (!valid()) return false;
     const sameScope = previous && ['scope','tabId','documentId'].every(k => data.connection[k] === previous.connection[k]);
-    if (!sameScope) expandedOrders.clear();
-    else if (expandedOrders.size) {
-      const visibleOrders = new Set(data.orders.map(orderKey));
-      for (const key of expandedOrders) if (!visibleOrders.has(key)) expandedOrders.delete(key);
-    }
     const oldOrders = new Map(sameScope ? previous.orders.map((order,i) => [orderKey(order),i]) : []);
     const selectedIds = new Set(sameScope ? [...selected].map(i => previous.orders[i]).filter(Boolean).map(orderKey) : []);
     selected.clear();
@@ -411,7 +391,6 @@ export function mountDuohongWorkspace(host, {
     snapshot = null;
     rows = new Map();
     selected.clear();
-    expandedOrders.clear();
     batchKeys = [];
     batchMessage = '';
     editor = null;
@@ -458,7 +437,6 @@ export function mountDuohongWorkspace(host, {
     editor = null;
     if (action === 'page' || action === 'status') {
       selected.clear();
-      expandedOrders.clear();
     }
     batchKeys = [];
     batchMessage = '';
@@ -847,7 +825,6 @@ export function mountDuohongWorkspace(host, {
     if (!targets.length || !connection || busy || entryRunning || batchRunning || signal.aborted) return;
     const task = new AbortController();
     let originalRows = entryRows;
-    let completedTarget;
     const valid = () => !signal.aborted && !task.signal.aborted && entryJob === task && (!inDialog || dialog.open);
     entryJob = task;
     entryRunning = inDialog;
@@ -905,7 +882,6 @@ export function mountDuohongWorkspace(host, {
         entryRows = finalRows.map(item => item.row);
         entryMessage = result.message;
       } else {
-        completedTarget = finish.bound[0];
         const pending = finalRows.filter(({row}) => needsReview(row)).length;
         batchMessage = '本次已生成 ' + finalRows.length + ' 条子单草稿' + (pending ? '，其中 ' + pending + ' 条材质待核对。' : '。');
         if (result.failed) batchMessage += ' ' + result.failed + ' 条子单原图待读取。';
@@ -932,7 +908,6 @@ export function mountDuohongWorkspace(host, {
         if (!signal.aborted) {
           render();
           if (inDialog && dialog.open) displayEntry();
-          else if (completedTarget && !compact()) revealOrderDraft(completedTarget.index,completedTarget.child);
         }
       }
     }
@@ -951,55 +926,6 @@ export function mountDuohongWorkspace(host, {
     const list = host.querySelector('.dh-scroll');
     if (!list) return null;
     return getComputedStyle(list).overflowY === 'visible' ? host.closest('main, .main') : list;
-  }
-
-  function renderListMode() {
-    const active = host.ownerDocument.activeElement;
-    const focusedRow = host.contains(active) && active.closest('[data-order-line]');
-    const area = orderScrollArea();
-    const top = area?.getBoundingClientRect().top ?? 0;
-    const anchor = focusedRow || (area?.scrollTop > 0 && [...host.querySelectorAll('.dh-order')].find(card => card.getBoundingClientRect().bottom > top));
-    const offset = anchor && anchor.getBoundingClientRect().top - top;
-    render();
-    if (editor) {
-      revealEditor(editor.index,editor.child,{editing:true});
-      if (active?.matches('[data-review-search]')) {
-        const search = host.querySelector('[data-review-search]');
-        search?.focus({preventScroll:true});
-        search?.setSelectionRange(active.selectionStart,active.selectionEnd);
-      }
-    } else if (anchor) {
-      const nextArea = orderScrollArea();
-      const selector = focusedRow ? '[data-draft-row="' + CSS.escape(focusedRow.dataset.draftRow) + '"]' : '.dh-order[data-index="' + anchor.dataset.index + '"]';
-      const next = host.querySelector(selector);
-      if (nextArea && next) nextArea.scrollTop += next.getBoundingClientRect().top - nextArea.getBoundingClientRect().top - Math.max(0,offset);
-    }
-  }
-
-  function toggleOrder(index) {
-    const order = snapshot?.orders[index];
-    if (!order || !compact()) return;
-    const key = orderKey(order);
-    if (isOrderExpanded(order)) {
-      expandedOrders.delete(key);
-      if (editor?.index === index) editor = null;
-    } else expandedOrders.add(key);
-    render();
-    revealOrderDraft(index);
-  }
-
-  function revealOrderDraft(index, child = null) {
-    const area = orderScrollArea();
-    const card = host.querySelector('.dh-order[data-index="' + index + '"]');
-    if (!area || !card) return;
-    const item = card.querySelector(child == null ? '[data-order-line]' : '[data-order-line][data-child="' + child + '"]') || card;
-    const itemBounds = item.getBoundingClientRect();
-    const cardBounds = card.getBoundingClientRect();
-    const top = area.getBoundingClientRect().top + area.clientTop;
-    const height = area.clientHeight;
-    const start = child != null && itemBounds.bottom - cardBounds.top > height ? itemBounds.top : cardBounds.top;
-    const end = cardBounds.height <= height ? cardBounds.bottom : child == null ? start + height : itemBounds.bottom;
-    area.scrollTop += Math.min(start - top, Math.max(0,end - top - height));
   }
 
   function revealEditor(index, child, {editing = false, returnScroll} = {}) {
@@ -1341,16 +1267,7 @@ export function mountDuohongWorkspace(host, {
     if (action === 'clear-selection') {
       selected.clear();
       render();
-    } else if (action === 'list-mode') {
-      const mode = control.dataset.mode;
-      if (mode !== 'compact' && mode !== 'full') return;
-      const changed = mode !== preferredMode || (mode === 'compact' && expandedOrders.size > 0);
-      if (mode === 'compact') expandedOrders.clear();
-      preferredMode = mode;
-      try { sessionStorage.setItem(listModeKey,mode); } catch {}
-      if (changed) renderListMode();
-    } else if (action === 'order-toggle') toggleOrder(index);
-    else if (action === 'read' || action === 'authorize') void load('read', {}, {permission: action === 'authorize', focus: action});
+    } else if (action === 'read' || action === 'authorize') void load('read', {}, {permission: action === 'authorize', focus: action});
     else if ((action === 'previous' || action === 'next') && snapshot) {
       void load('page', {direction: action, connection: snapshot.connection}, {focus: action});
     } else if (action === 'batch-entry' || action === 'line-entry' || action === 'order-entry') {

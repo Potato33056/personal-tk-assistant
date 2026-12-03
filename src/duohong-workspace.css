@@ -63,9 +63,6 @@
 
 .dh-orders .wb-product-head h2 { margin: 0; font-size: 16px; }
 .dh-orders select[data-order-status] { min-height: 30px; padding: 3px 8px; font-size: 12px; }
-.dh-list-mode { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); }
-.dh-list-mode button { min-height: 25px; padding: 2px 9px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 12px; }
-.dh-list-mode button[aria-pressed=true] { background: var(--surface); color: var(--ink); font-weight: 650; box-shadow: 0 0 0 1px var(--line); }
 .dh-batch-actions { margin-inline-start: auto; font-size: 12px; }
 .dh-workspace label.dh-select-all { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .dh-select-all input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
@@ -110,7 +107,6 @@
 .dh-order-meta .wb-state { padding: 0 5px; font-size: 11px; }
 .dh-compact-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dh-order-shop, .dh-empty-notes { color: var(--muted); font-size: 12px; }
-.dh-order-toggle { min-height: 24px; padding: 1px 6px; font-size: 12px; color: var(--accent); }
 .dh-parent-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; margin-inline-start: auto; }
 .dh-order-notes { display: grid; gap: 3px; padding: 8px 12px; margin: 0; background: light-dark(#fff8e9, #332e25); }
 .dh-order-band .dh-order-notes { flex: 1 1 220px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 13px; padding: 0; background: transparent; }
@@ -150,22 +146,14 @@
 .dh-parent-extra[open] > div { position:absolute; right:0; top:100%; z-index:5; min-width:105px; padding:5px 8px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--panel-shadow); }
 .dh-order--table .dh-order-line { min-height: 40px; padding-block: 2px; }
 .dh-order--table .dh-order-line ~ .dh-order-line { border-top: 1px solid var(--line); }
-.dh-table-long-title { grid-column: 1 / -1; min-width: 0; margin-bottom: 3px; line-height: 1.4; overflow-wrap: anywhere; }
-.dh-table-long-title small { margin-inline-end: 7px; }
-.dh-table-long-title strong { font-size: 13px; font-weight: 600; }
 .dh-order-line .wb-product { min-width: 0; align-items: center; gap: 6px; overflow-wrap: anywhere; }
-.dh-order-line .wb-product .dh-product-title { display: inline; overflow: visible; -webkit-line-clamp: unset; white-space: pre-wrap; line-height: 1.35; font-size: 13px; font-weight: 600; }
+.dh-product-heading { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
+.dh-order-line .wb-product .dh-product-title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.35; font-size: 13px; font-weight: 600; }
 .dh-order-line .wb-product > div { min-width: 0; line-height: 1.35; }
 .dh-order-line .wb-product small { margin: 0; overflow-wrap: anywhere; }
 .dh-order--table .dh-sku-label { display: none; }
 .dh-child-heading { color: var(--muted); font-size: 11px; }
-.dh-child-heading b { font-weight: 500; }
-.dh-order--table .dh-child-heading { display: inline; margin-inline-end: 4px; }
-.dh-order--table .dh-child-notes:not([open]) { display: inline; }
-.dh-child-note-toggle { margin-left: 4px; color: var(--accent); }
-.dh-child-notes { font-size: 11px; color: var(--muted); }
-.dh-child-notes summary { color: var(--accent); cursor: pointer; }
-.dh-child-notes .dh-order-notes { padding: 3px; }
+.dh-child-heading { flex: none; white-space: nowrap; }
 .dh-order-line .wb-product :is(img,.wb-no-image) { width: 32px; height: 36px; object-fit: contain; border-radius: 4px; }
 .dh-list-photo { padding: 0; min-height: 0; border: 0; flex: none; background: transparent; cursor: zoom-in; }
 .dh-line-source { min-width: 0; font-size: 13px; line-height: 1.4; }
@@ -191,9 +179,10 @@
 .dh-field-caption .wb-state { padding: 0 3px; font-size: 10px; }
 .dh-field-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .dh-line-status:empty { display: none; }
+.dh-line-status { color: var(--muted); font-size: 12px; }
 .dh-order--table .dh-line-status { margin-inline-start: 5px; }
 .dh-order--table .dh-line-status .wb-state { padding: 0 3px; white-space: normal; }
-.dh-workspace .dh-field-tools .wb-link, .dh-workspace .dh-form-tools .wb-link, .dh-workspace .dh-row-actions .wb-link { min-height: 20px; padding: 0 1px; }
+.dh-workspace .dh-field-tools .wb-link, .dh-workspace .dh-row-actions .wb-link { min-height: 20px; padding: 0 1px; }
 .dh-order--table .dh-line-field { display: flex; flex-direction: column-reverse; font-size: 13px; }
 .dh-order--table .dh-order-value .dh-value-label, .dh-order--table .dh-field-caption label {
   position: absolute;
@@ -213,38 +202,6 @@
 .dh-order-meta .wb-link { font-size: 12px; }
 .dh-missing { margin: 6px 9px; color: var(--muted); font-size: 12px; }
 
-.dh-form-head, .dh-form-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
-.dh-form-head { padding: 5px 0; }
-.dh-form-head h4 { font-size: 16px; color: var(--page-title); }
-.dh-form-head > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-inline-start: auto; }
-.dh-form-head button { min-height: 27px; font-size: 12px; padding: 2px 8px; }
-.dh-form-head .primary { margin-inline-start: auto; }
-.dh-form-head small, .dh-line-status { color: var(--muted); font-size: 12px; }
-.dh-order--form .dh-order-grid { padding: 2px 9px 7px; }
-.dh-order--form .dh-order-band .dh-order-notes { order: 1; flex-basis: 100%; padding-block: 2px; }
-.dh-order--form .dh-order-line {
-  display: grid;
-  grid-template-columns: minmax(180px,.85fr) minmax(0,1.6fr) auto;
-  grid-template-areas: 'product source actions' 'fields fields fields' 'tools tools tools';
-  align-items: center;
-  gap: 5px 12px;
-  padding: 7px 9px;
-  margin-bottom: 5px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-.dh-order--form .wb-product { grid-area: product; }
-.dh-order--form .wb-product :is(img,.wb-no-image) { width: 41px; height: 43px; }
-.dh-order--form .dh-line-source { grid-area: source; padding-inline-start: 10px; border-inline-start: 1px solid var(--line); }
-.dh-order--form .dh-row-actions { grid-area: actions; justify-content: flex-end; }
-.dh-order--form .dh-line-fields { grid-area: fields; display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.2fr) minmax(0,1.45fr) minmax(0,.9fr) minmax(0,1.5fr) minmax(50px,.4fr); gap: 5px 9px; font-size: 14px; align-items: end; }
-.dh-order--form .dh-field-caption { min-height: 21px; margin-bottom: 2px; }
-.dh-order--form .dh-field-caption .dh-field-tools { margin-inline-start: auto; }
-.dh-order--form .dh-field-caption > .wb-link { margin-inline-start: auto; min-height: 20px; padding: 0; }
-.dh-field-caption .muted { color: var(--muted); }
-.dh-order--form .dh-field-control:has(input:placeholder-shown) .dh-field-display { border-color: light-dark(#dec69b, #866b42); background: light-dark(#fffbf2, #332d24); }
-.dh-order--form .dh-form-tools { grid-area: tools; }
-.dh-form-tools .dh-line-status { margin-inline-start: auto; }
 .dh-order--table .dh-material-editor { margin: 3px 7px 7px; }
 
 @container workbench (max-width: 1200px) {
@@ -262,15 +219,13 @@
 }
 @container workbench (max-width: 800px) {
   .dh-table-head { display: none; }
-  .dh-order--table .dh-order-line, .dh-order--form .dh-order-line {
+  .dh-order--table .dh-order-line {
     display: grid;
     grid-template-columns: minmax(0,.95fr) minmax(0,1.25fr) auto;
-    grid-template-areas: 'product source actions' 'fields fields fields' 'tools tools tools';
+    grid-template-areas: 'product source actions' 'fields fields fields';
     gap: 4px 8px;
   }
   .dh-order--table .wb-product { grid-area: product; }
-  .dh-order--table .dh-order-line--long-title { grid-template-areas: 'title title title' 'product source actions' 'fields fields fields' 'tools tools tools'; }
-  .dh-table-long-title { grid-area: title; }
   .dh-order--table .dh-line-source { grid-area: source; }
   .dh-order--table .dh-row-actions { grid-area: actions; justify-content: flex-end; }
   .dh-order--table .dh-line-fields { grid-area: fields; display: grid; grid-template-columns: minmax(0,.8fr) minmax(0,1.16fr) minmax(0,1.4fr) minmax(0,.9fr) minmax(0,1.4fr) minmax(38px,.4fr); gap: 5px; }
@@ -279,18 +234,15 @@
   .dh-order-band .dh-order-notes { flex-basis: 100%; }
 }
 @container workbench (max-width: 550px) {
-  .dh-order--form .dh-order-line, .dh-order--table .dh-order-line {
+  .dh-order--table .dh-order-line {
     grid-template-columns: minmax(0,1fr) auto;
-    grid-template-areas: 'product actions' 'source source' 'fields fields' 'tools tools';
+    grid-template-areas: 'product actions' 'source source' 'fields fields';
   }
-  .dh-order--form .dh-line-source { border: 0; padding: 0; }
-  .dh-order--table .dh-order-line--long-title { grid-template-areas: 'title title' 'product actions' 'source source' 'fields fields' 'tools tools'; }
-  .dh-order--table .dh-line-fields, .dh-order--form .dh-line-fields { grid-template-columns: repeat(3,minmax(0,1fr)); }
-  .dh-order--form .dh-order-grid { padding-inline: 5px; }
-  .dh-order--table .dh-row-actions, .dh-order--form .dh-row-actions { flex-direction: column; align-items: end; }
+  .dh-order--table .dh-line-fields { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .dh-order--table .dh-row-actions { flex-direction: column; align-items: end; }
 }
 @container workbench (max-width: 370px) {
-  .dh-order--table .dh-line-fields, .dh-order--form .dh-line-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .dh-order--table .dh-line-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 
 @media (min-width: 681px) and (max-height: 580px) {
@@ -594,7 +546,6 @@ dialog.dh-photo-modal:has(> .modal-layout) { --dialog-width: 1000px; }
   .dh-orders .wb-product-head :is(button,select[data-order-status]) { min-height:27px; padding-block:2px; }
   .dh-workspace .wb-pagination { padding-block:2px; }
   .dh-workspace .wb-pagination button { min-height:23px; padding-block:1px; }
-  .dh-workspace .wb-pagination .dh-list-mode { padding:0; }
   .dh-order--table .dh-line-source { line-height:1.25; }
   .dh-order--table .dh-order-value + .dh-order-value { line-height:1.25; }
 }

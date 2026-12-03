@@ -82,7 +82,8 @@ export async function addContinuousOrders(page) {
       for (let j = 0; j < counts[i % counts.length]; j++) {
         const item = child.cloneNode(true);
         const product = item.querySelector('.product');
-        product.querySelector('a').title = product.querySelector('a').textContent = j ? '星纹手机壳' : '方格字母手机壳';
+        const title = i === 0 && j === 0 ? 'Funda personalizada con iniciales y diseño de cuadros para smartphone' : j ? '星纹手机壳' : '方格字母手机壳';
+        product.querySelector('a').title = product.querySelector('a').textContent = title;
         product.querySelector('input').value = '520005----6';
         product.querySelector('span').textContent = j ? 'Azul, iPhone 14' : 'Beige, iPhone 16';
         table.append(item);
@@ -122,11 +123,9 @@ export async function checkContinuousOrders(page, panel, reports) {
   }
 }
 
-export async function expandDrawerOrder(panel, index) {
+export async function waitForOrderLines(panel, index) {
   const card = panel.locator('article.dh-order').nth(index);
   await card.waitFor();
-  const folded = card.locator('[data-duohong-action="order-toggle"][aria-expanded="false"]');
-  if (await folded.count()) await clickOrderAction(panel,'order-toggle',{index});
   await card.locator('[data-order-line]').first().waitFor();
 }
 
@@ -137,8 +136,7 @@ export async function checkOrderGroups(page, panel, reports) {
   const first = cards.nth(0), second = cards.nth(1);
   const firstHead = first.locator('.dh-order-meta'), secondHead = second.locator('.dh-order-meta');
   await secondHead.waitFor();
-  const mode = value => panel.locator('[data-duohong-action="list-mode"][data-mode="' + value + '"]');
-  assert.equal(await mode('compact').getAttribute('aria-pressed'),'true');
+  assert.equal(await panel.locator('[data-duohong-action="list-mode"], [data-duohong-action="order-toggle"]').count(),0);
   const visibleRows = panel.locator('[data-order-line]:visible');
   assert.equal(await visibleRows.count(),15,'all purchased children appear on first open');
   assert.equal(await first.locator('[data-order-line]').count(),1);
@@ -180,39 +178,22 @@ export async function checkOrderGroups(page, panel, reports) {
     assert.ok(positions.bothHeads,'two separate native order headings are visible in the overview');
     await page.screenshot({path:path.join(reports,'duohong-order-notes-' + width + '.png')});
   }
-  {
-    await first.locator('[data-order-select]').check();
-    assert.equal(await first.locator('[data-duohong-action="order-toggle"]').getAttribute('aria-expanded'),'false');
-    await first.locator('[data-order-select]').uncheck();
-    await expandDrawerOrder(panel,1);
-    assert.equal(await panel.locator('.dh-order--form').count(),1);
-    assert.equal(await visibleRows.count(),15,'opening a form keeps other children visible');
-    const field = second.locator('[data-list-field="design"]').first();
-    await field.fill('字母定制稿');
-    await clickOrderAction(panel,'order-toggle',{index:1});
-    assert.equal(await second.locator('[data-list-field]').count(),12);
-    assert.equal(await field.inputValue(),'字母定制稿');
-    await expandDrawerOrder(panel,1);
-    assert.equal(await field.inputValue(),'字母定制稿');
-  }
-  const reference = second.locator('[data-order-line]').nth(1).locator('.dh-child-notes');
-  await reference.locator('summary').click();
+  const field = second.locator('[data-list-field="design"]').first();
+  await field.fill('字母定制稿');
   const selected = second.locator('[data-order-select]');
   for (const checked of [true, false]) {
     await selected.setChecked(checked);
-    assert.ok(await reference.evaluate(element => element.open),'the current child keeps its note open when selecting orders');
-    assert.match(await reference.innerText(),/按买家留言排版/);
-    assert.doesNotMatch(await reference.innerText(),/待买家确认字母/);
+    assert.equal(await field.inputValue(),'字母定制稿');
+    assert.match(await parentNotes(second).innerText(),/按买家留言排版/);
+    assert.equal(await visibleRows.count(),15);
   }
-  await reference.locator('summary').click();
+  const sourceTitle=cards.nth(lastOrder).locator('.dh-product-title').first();
+  assert.ok(await sourceTitle.evaluate(el => {
+    const css = getComputedStyle(el);
+    return el.title === el.textContent && el.scrollWidth > el.clientWidth && css.whiteSpace === 'nowrap' && css.textOverflow === 'ellipsis'
+      && el.getBoundingClientRect().height <= parseFloat(css.lineHeight) + 1;
+  }),'long titles stay on one line with the full text available on hover');
   if (width === 390) {
-    const sourceTitle=cards.nth(lastOrder).locator('.dh-product-title').first();
-    assert.ok(await sourceTitle.evaluate(el => {
-      const range=document.createRange();
-      range.selectNodeContents(el);
-      const box=el.getBoundingClientRect();
-      return [...range.getClientRects()].every(part=>part.right<=box.right+1 && part.bottom<=box.bottom+1);
-    }),'the full product title wraps within its cell');
     const longFlag = parentNotes(cards.nth(2)).locator('.dh-order-note--flag');
     await longFlag.scrollIntoViewIfNeeded();
     assert.ok((await longFlag.innerText()).includes(orderNotes[2].flag));
@@ -240,10 +221,7 @@ export async function checkOrderGroups(page, panel, reports) {
       const box=el.closest('.dh-field-control').getBoundingClientRect();
       return [...range.getClientRects()].every(part=>part.right<=box.right+1 && part.bottom<=box.bottom+1);
     }),'the unfocused overview shows the entire design name');
-    await mode('full').click();
     assert.equal(await cards.nth(lastOrder).locator('[data-order-line]').count(),2);
-    await mode('compact').click();
-    assert.equal(await panel.locator('.dh-order--form').count(),0);
     assert.equal(await visibleRows.count(),15);
   }
 }
@@ -281,7 +259,7 @@ export async function checkMaterialDrawer(page, panel, reports) {
   const {width,height} = page.viewportSize();
   const short = height <= 560;
   const last = panel.locator('[data-order-line][data-index="' + lastOrder + '"][data-child="1"]');
-  await expandDrawerOrder(panel,lastOrder);
+  await waitForOrderLines(panel,lastOrder);
   await last.waitFor();
   const scrollOwner = await panel.locator('.dh-scroll').evaluate(list => getComputedStyle(list).overflowY === 'visible' ? '.main' : '.dh-scroll');
   const box = await panel.locator(scrollOwner).boundingBox();
