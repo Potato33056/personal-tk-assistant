@@ -30,15 +30,13 @@
 .wb-unified .wb-task-actions .wb-link { display: inline-flex }
 .wb-unified .wb-recent-task > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px }
 .wb-unified .wb-recent-task .wb-progress-counts { margin: 0 }
-.wb-unified .wb-recent-task .wb-discovery { flex-basis: 100%; margin: 0 }
+.wb-unified .wb-recent-task :is(.wb-discovery,.wb-run-note) { flex-basis: 100%; margin: 0 }
 .wb-unified .wb-collection-tabs { padding-inline: 16px; border-bottom: 1px solid var(--line) }
 .wb-unified .wb-collection-tabs button { padding-inline: 3px; white-space: nowrap }
-.wb-unified .wb-collection-tabs [data-wb-collection="records"] { margin-inline-start: 6px }
-.wb-unified .wb-collection-tabs [data-wb-collection="records"]::before {
-  content: ""; width: 1px; height: 17px; position: absolute;
-  margin-inline-start: -16px; background: var(--line);
-}
-.wb-unified [data-wb="records-panel"] .wb-product-head { flex-wrap: wrap }
+.wb-unified [data-wb="tk-filters"] { flex-wrap: wrap }
+.wb-unified [data-wb="tk-filters"] .wb-tabs { flex-wrap: wrap; gap: 0 16px }
+.wb-unified [data-wb="tk-filters"] .wb-tab { min-height: 42px; padding-block: 9px }
+.wb-unified [data-wb="tk-filters"] .wb-record-actions { margin-inline-start: auto }
 .wb-unified [data-wb="records-panel"] .wb-product strong {
   display: block; max-width: 100%; white-space: nowrap; text-overflow: ellipsis;
 }

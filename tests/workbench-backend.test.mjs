@@ -34,7 +34,7 @@ async function fixture(overrides={}){
   probe:async(c,before)=>{await before({signature});return {passed:true,signature,testedAt:NOW}},
   ...overrides.model
  };
- const engine=createWorkbenchEngine({store,createExecutor:()=>exec,createModel:()=>model,loadResources:async()=>resources,now:()=>NOW,id:()=>String(++count)});
+ const engine=createWorkbenchEngine({store,createExecutor:options=>{overrides.onCreateExecutor?.(options);return exec;},createModel:()=>model,loadResources:async()=>resources,now:()=>NOW,id:()=>String(++count)});
  await engine.ready();await engine.dispatch('settings',{settings});await store.change(s=>{s.capability={passed:true,signature}});
  return {engine,store,exec,model,calls,setAccount:a=>{account=a},setSignature:s=>{signature=s}};
 }
@@ -59,6 +59,23 @@ test('independent low-confidence review binds source, hashes and actual assessme
 test('collect-only uses no paid model, preserves intent before external trigger and stores only verified collection',async()=>{
  const f=await fixture();await f.engine.start({workflow:'collect',quantity:1,urls:[],ids:[]});await f.engine.drain();
  const state=await f.engine.state();assert.equal(state.products[0].status,'collected');assert.equal(state.runs[0].status,'finished');assert.equal(state.runs[0].calls.length,0);assert.deepEqual(f.calls,['collect']);assert.equal(state.products[0].pending,null);
+});
+test('retry before discovery finishes drops only the run’s read-only source bindings',async()=>{
+ const stale={accountId:'account-A',tabs:{listing:11,shein:12,erp:13},documents:{listing:{url:'old-listing'},shein:{url:'old-source'},erp:{url:'bound-erp'}}};
+ const inputs=[];let attempts=0;
+ const f=await fixture({onCreateExecutor:options=>inputs.push(structuredClone(options.context)),executor:{
+  runtime:structuredClone(stale),
+  discover:async()=>{
+   if(++attempts===1)throw Error('执行标签已被手动切换，请核对任务后重试。');
+   return [{sid:'10001',url:'https://www.shein.com.mx/Case-p-10001.html'}];
+  }
+ }});
+ const {runId}=await f.engine.start({workflow:'collect',quantity:1,urls:[],ids:[]});await f.engine.drain();
+ let state=await f.store.read();assert.equal(state.runs[0].status,'blocked');assert.deepEqual(state.runs[0].productIds,[]);
+ await f.engine.control({runId,command:'retry'});await f.engine.drain();
+ state=await f.store.read();
+ assert.deepEqual(inputs.at(-1),{accountId:'account-A',tabs:{erp:13},documents:{erp:{url:'bound-erp'}}});
+ assert.equal(state.products[0].status,'collected');assert.deepEqual(f.calls,['collect']);
 });
 test('full edit saves and reopens actual expected content before allowing ten-minute one-use publishing',async()=>{
  const f=await fixture();await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});await f.engine.drain();

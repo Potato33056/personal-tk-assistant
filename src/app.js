@@ -151,7 +151,7 @@ let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed
 let workbenchController=null;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.96';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.97';
 const erpDrawers={
   duohong:{label:'多鸿 ERP',view:'workbench-orders'},
   miaoshou:{label:'妙手 ERP',view:'miaoshou-native',additionalViews:['workbench-publish']}
@@ -284,10 +284,11 @@ function render(){
       if(!isCurrent())throw new Error('妙手页面已切换，请重新打开星轨。');
       return result.data;
     };
+    const source=detectMiaoshouPageSource(ctx.url)==='store'?'store':'tiktok';
     workbenchController=mountProductWorkbench(host,{...workbenchOptions,collection:{
-      source:detectMiaoshouPageSource(ctx.url)||'public',
-      sources:MIAOSHOU_PAGE_SOURCES,
-      mount:collectionHost=>mountMiaoshouPageTools(collectionHost,{pageUrl:ctx.url,isCurrent,externalTabs:true,
+      source,
+      sources:{tiktok:MIAOSHOU_PAGE_SOURCES.tiktok,store:MIAOSHOU_PAGE_SOURCES.store},
+      mount:collectionHost=>mountMiaoshouPageTools(collectionHost,{pageUrl:ctx.url,isCurrent,externalTabs:true,initialSource:source,
         request:options=>send({type:'MIAOSHOU_PAGE_REQUEST',options}),
         requestPermission:permissionToken=>send({type:'REQUEST_NATIVE_TOOL_PERMISSION',permissionToken}),
         onBusy:value=>{if(isCurrent()){miaoshouBusy=value;notifyPanel();}}})

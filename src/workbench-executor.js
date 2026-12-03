@@ -137,7 +137,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     await ready();let tab=runtime.tabs[kind]!=null?await tabsGet(runtime.tabs[kind]):null;
     if(tab){
       const previous=runtime.documents[kind];
-      if(previous?.url&&tab.url!==previous.url){await throwIfChallenge(tab,kind,previous.url);throw changed('执行标签已被手动切换，请核对任务后重试。');}
+      if(previous?.url&&tab.url!==previous.url){await throwIfChallenge(tab,kind,previous.url);throw changed('执行标签的网址已变化，请核对任务后重试。');}
       if(refresh||tab.url!==url){
         tab=await chromeApi.tabs.update(tab.id,{url});delete runtime.documents[kind];
       }

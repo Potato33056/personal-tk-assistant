@@ -196,7 +196,39 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   await change(s=>{if(busy(s))throw fail('已有任务正在执行。');const current=runAt(s,run.id);current.done=current.done.filter(pid=>!wanted.has(pid));current.status='queued';current.note='仅重试选定的问题商品，保留原调用记录与额度。';current.retryIds=ids;event(s,current,'','定向重试',current.note);});
   launch(run.id);return {runId:run.id,ids};
  }
- async function control(payload){await ready();const rid=payload.runId,command=payload.command;if(!['pause','resume','stop','retry'].includes(command))throw fail('未知任务操作。');await change(s=>{const r=runAt(s,rid);if(command==='pause'){if(r.status==='running'||r.status==='queued')r.status='pausing';else throw fail('当前任务不能暂停。')}else if(command==='stop'){r.status=workers.has(rid)?'stopping':'stopped'}else{if(workers.has(rid))throw fail('上一步仍在结束，请稍后继续。');if(!terminal.has(r.status)&&r.status!=='paused')throw fail('当前任务不能继续。');if(command==='retry'){r.done=r.done.filter(pid=>{const p=rowAt(s,pid);return complete.has(p.status)||r.workflow==='collect'&&p.collected});r.issues=0;}r.status='queued';r.note=''}r.updatedAt=now();event(s,r,'','任务操作',command)});if(['resume','retry'].includes(command))launch(rid);return {runId:rid};}
+ async function control(payload){
+  await ready();
+  const rid=payload.runId,command=payload.command;
+  if(!['pause','resume','stop','retry'].includes(command))throw fail('未知任务操作。');
+  await change(s=>{
+   const r=runAt(s,rid);
+   if(command==='pause'){
+    if(!['running','queued'].includes(r.status))throw fail('当前任务不能暂停。');
+    r.status='pausing';
+   }else if(command==='stop'){
+    r.status=workers.has(rid)?'stopping':'stopped';
+   }else{
+    if(workers.has(rid))throw fail('上一步仍在结束，请稍后继续。');
+    if(!terminal.has(r.status)&&r.status!=='paused')throw fail('当前任务不能继续。');
+    if(command==='retry'){
+     r.done=r.done.filter(pid=>{const p=rowAt(s,pid);return complete.has(p.status)||r.workflow==='collect'&&p.collected});
+     r.issues=0;
+     // Candidate-free discovery only reads SHEIN. Keep ERP and any product execution bindings.
+     if(['blocked','interrupted'].includes(r.status)&&['collect','collect_edit'].includes(r.workflow)&&!r.urls?.length&&!r.productIds.length){
+      r.runtime=accountRuntime(r.runtime||s.runtime,r.accountId);
+      for(const kind of ['listing','shein']){
+       delete r.runtime?.tabs?.[kind];
+       delete r.runtime?.documents?.[kind];
+      }
+     }
+    }
+    r.status='queued';r.note='';
+   }
+   r.updatedAt=now();event(s,r,'','任务操作',command);
+  });
+  if(['resume','retry'].includes(command))launch(rid);
+  return {runId:rid};
+ }
  async function dispatch(action,payload={}){
   await ready();
   if(['saveDraft','review','acknowledge','remove','restore','purge'].includes(action)){const s=await store.read();const rowIds=['remove','restore','purge'].includes(action)?[...new Set(payload.ids||[])]:payload.id?[payload.id]:[];if(rowIds.length){const a=account(await connection(await executor()));if(rowIds.some(pid=>rowAt(s,pid).accountId!==a))throw fail('商品不属于当前妙手账号。','WORKBENCH_SCOPE');}}
