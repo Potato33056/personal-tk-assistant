@@ -269,6 +269,10 @@ installNativeProductBridge({bindTool:bindNativeMerchantTool,getConfigDefaults:as
 }});
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
+  if (message?.type === 'OPEN_DESIGN_DIRECTORY' && trustedWorkbenchSender(chrome, sender) && sender.tab?.id) {
+    chrome.sidePanel.open({tabId: sender.tab.id}).then(() => respond({ok:true}), () => respond({ok:false}));
+    return true;
+  }
   if(message?.type==='ATTACH_ERP_PANEL'&&trustedWorkbenchSender(chrome,sender)){
     erpPanels.attach(sender,message).then(ok=>respond({ok}),()=>respond({ok:false}));return true;
   }

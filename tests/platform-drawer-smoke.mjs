@@ -123,46 +123,36 @@ try {
   let openedTabs = 0;
   context.on('page', () => openedTabs++);
   const frame = await openDrawer(first, 'workbench-orders', count);
-  await frame.evaluate(async () => {
-    const {saveDesignScope} = await import('./duohong-library.js');
-    const root = await navigator.storage.getDirectory();
-    const handle = await root.getDirectoryHandle('测试图库',{create:true});
-    await saveDesignScope({id:'fixture-gallery',handle,recursive:true});
-    FileSystemDirectoryHandle.prototype.queryPermission = async () => 'prompt';
-    FileSystemDirectoryHandle.prototype.requestPermission = () => new Promise(resolve => { window.finishGrantCheck = () => resolve('denied'); });
-  });
   await frame.locator('[data-duohong-action=gallery]').click();
-  await frame.getByRole('button',{name:'恢复读取授权'}).click();
-  await frame.getByText(/正在请求读取「测试图库」/).waitFor();
-  await frame.evaluate(() => window.finishGrantCheck());
-  const choosing = first.waitForEvent('filechooser');
-  await frame.getByRole('button',{name:'本页选择此目录'}).click();
-  await choosing;
-  await frame.getByText(/请在系统窗口选择「测试图库」/).waitFor();
-  await frame.locator('[data-entry-folder]').dispatchEvent('cancel',{bubbles:true});
-  await frame.getByText(/已取消选择/).waitFor();
-  const retry = first.waitForEvent('filechooser');
-  await frame.getByRole('button',{name:'本页选择此目录'}).click();
-  await retry;
-  // The native folder dialog opened in the existing frame. Supply its selection in the fixture.
-  await frame.evaluate(encoded => {
-    const input = document.querySelector('dialog[open] [data-entry-folder]');
-    const bytes = Uint8Array.from(atob(encoded),char => char.charCodeAt(0));
-    const files = Array.from({length:24}, (_,i) => {
-      const file = new File([bytes],'设计稿' + i + '.jpeg',{type:'image/jpeg'});
-      Object.defineProperty(file,'webkitRelativePath',{value:'测试图库/' + file.name});
-      return file;
-    });
-    Object.defineProperty(input,'files',{value:files});
-    input.dispatchEvent(new Event('change',{bubbles:true}));
-    if (!document.querySelector('[data-library-progress]').textContent.includes('正在准备文件清单')) throw new Error('missing selection feedback');
+  await frame.getByRole('button',{name:'选择图库目录'}).click();
+  await frame.getByText('请在浏览器侧栏点「选择文件夹」。').waitFor();
+  assert.equal(await frame.locator('input[webkitdirectory]').count(),0);
+  await frame.waitForFunction(() => chrome.extension.getViews().some(view =>
+    view.location.pathname === '/design-directory.html' && view.document.readyState === 'complete'));
+  // Substitute only the OS picker. Save the directory through the side panel's own module.
+  await frame.evaluate(async encoded => {
+    const views = chrome.extension.getViews();
+    const panel = views.find(view => view.location.pathname === '/design-directory.html');
+    if (!panel) throw new Error('未打开图库侧栏');
+    const root = await panel.navigator.storage.getDirectory();
+    const handle = await root.getDirectoryHandle('测试图库',{create:true});
+    const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+    for (let i=0; i<24; i++) {
+      const file = await handle.getFileHandle('设计稿'+i+'.jpeg',{create:true});
+      const stream = await file.createWritable();
+      await stream.write(bytes);
+      await stream.close();
+    }
+    panel.showDirectoryPicker = async () => handle;
+    panel.document.querySelector('button').click();
     const decode = window.createImageBitmap.bind(window);
     const firstImage = new Promise(resolve => { window.decodeFirstImage = resolve; });
     const blocked = new Promise(resolve => { window.resumeDecoding = resolve; });
     let started = 0;
     window.createImageBitmap = async (...args) => { await (++started === 1 ? firstImage : blocked); return decode(...args); };
   },(await fs.readFile(path.join(dist,'workbench-assets/images/image12.jpeg'))).toString('base64'));
-  await frame.getByText('本页可读取',{exact:true}).waitFor();
+  await frame.getByText('已选择「测试图库」。',{exact:true}).waitFor();
+  await frame.getByText('可读取',{exact:true}).waitFor();
   await frame.getByRole('button',{name:'同步图库'}).click();
   await frame.getByText('「测试图库」正在分析 0 / 24 张',{exact:true}).waitFor();
   await frame.evaluate(() => window.decodeFirstImage());
@@ -172,6 +162,19 @@ try {
   assert.equal(context.pages().length,count);
   await frame.getByRole('button',{name:'从范围移除'}).click();
   await frame.getByText('尚未添加图库目录。').waitFor();
+  // Drop a real OS directory through Chromium, without manufacturing a FileList.
+  const diskGallery = path.join(temp, '本地图库');
+  await fs.mkdir(diskGallery);
+  await fs.copyFile(path.join(dist,'workbench-assets/images/image12.jpeg'), path.join(diskGallery,'花纹.jpeg'));
+  const drop = await frame.locator('[data-library-drop]').boundingBox();
+  const drag = await context.newCDPSession(first);
+  const payload = {x:drop.x+drop.width/2, y:drop.y+drop.height/2, data:{items:[], files:[diskGallery], dragOperationsMask:1}};
+  for (const type of ['dragEnter','dragOver','drop']) await drag.send('Input.dispatchDragEvent',{type,...payload});
+  await drag.detach();
+  await frame.getByText(/已选择「本地图库」/).waitFor();
+  await frame.getByRole('button',{name:'同步图库'}).click();
+  await frame.getByText('已同步 1 张图片。',{exact:true}).waitFor();
+  report.checks.push('侧栏登记目录后同页可用；从磁盘拖入真实目录后，手动同步读到图片');
   await first.keyboard.press('Escape');
   const firstOrder = duohongOrders[0], secondChild=firstOrder[2][1];
   await waitForOrderLines(frame,0);

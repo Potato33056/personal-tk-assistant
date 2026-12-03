@@ -2,10 +2,10 @@ import {grantDuohongReadPermission, requestDuohong} from './duohong-client.js';
 import {orderNotes, renderOrderList, renderReviewChoices, syncListEdit} from './duohong-list-view.js';
 import {matchDraftRows} from './duohong-draft-match.js';
 import {
-  designFiles, duohongOrderImage, indexDesignFiles, indexDesignScope, indexMaterials, loadMaterialCatalogue,
+  duohongOrderImage, indexDesignFiles, indexDesignScope, indexMaterials, loadMaterialCatalogue,
   materialDraftName, productionDraft
 } from './duohong-auto-entry.js';
-import {designStem, isDesignFilename, loadDesignScopes, removeDesignScope, requestScopePermission, saveDesignScope, scopePermission} from './duohong-library.js';
+import {chooseDesignDirectory, designStem, isDesignFilename, loadDesignScopes, rememberDesignDirectory, removeDesignScope, saveDesignScope, scopePermission} from './duohong-library.js';
 
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const button = (label, action, attributes = '') => `<button type="button" data-duohong-action="${action}" ${attributes}>${label}</button>`;
@@ -156,13 +156,9 @@ export function mountDuohongWorkspace(host, {
   let pendingModels = [];
   let displayedResult = null;
   let listedResults = [];
-  let folderFiles = [];
-  let folderPaths;
-  let folderName = '';
+  let droppedDirectory;
   let folderIndex;
   let designScopes = [];
-  const pageScopeFiles = new Map();
-  const needsFolderPicker = new Set();
   let scopeSignature = '';
   let scopeRefresh = 0;
   let libraryMessage = '';
@@ -496,37 +492,35 @@ export function mountDuohongWorkspace(host, {
   }
 
   function folderControl() {
-    const label = [designScopes.length ? designScopes.length + ' 个图库目录' : '',
-      folderName ? escape(folderName) + ' · ' + folderFiles.length + ' 张图片' : ''].filter(Boolean).join(' / ') || '未设置图库范围';
+    const names = designScopes.map(scope => scope.handle.name);
+    if (droppedDirectory) names.push(droppedDirectory.name);
+    const label = names.length > 1 ? names.length + ' 个图库目录' : escape(names[0] || '未设置图库范围');
     return `<div class="dh-entry-folder"><span>${label}</span>${button('管理图库范围', 'gallery', entryRunning ? 'disabled' : '')}</div>`;
   }
 
   function showLibrary() {
     const disabled = libraryBusy || isolated ? 'disabled' : '';
-    const topAction = libraryTopLevel && typeof window.showDirectoryPicker === 'function'
-      ? button('添加目录', 'library-add', disabled)
-      : button('临时选择目录', 'library-legacy', disabled);
-    const canSync = folderFiles.length || designScopes.some(canReadScope);
+    const topAction = button('选择图库目录', 'library-add', disabled);
+    const canSync = droppedDirectory || designScopes.some(canReadScope);
     const scopes = designScopes.map(scope => `<li>
       <strong>${escape(scope.handle.name)}</strong>
       <label class="dh-library-recursive"><input type="checkbox" data-library-recursive="${escape(scope.id)}" ${scope.recursive ? 'checked' : ''} ${disabled}>包含子文件夹</label>
-      ${canReadScope(scope) ? `<span class="wb-state wb-state--good">${scope.permission === 'granted' ? '可读取' : '本页可读取'}</span>` : button(needsFolderPicker.has(scope.id) ? '本页选择此目录' : '恢复读取授权', 'library-permission', `data-scope="${escape(scope.id)}" ${disabled}`)}
+      ${canReadScope(scope) ? '<span class="wb-state wb-state--good">可读取</span>' : '<span class="dh-review">需重新选择目录</span>'}
       ${button('从范围移除', 'library-remove', `data-scope="${escape(scope.id)}" ${disabled}`)}
     </li>`).join('');
     const notice = libraryMessage || (libraryBusy ? '正在读取图库设置…' : '');
-    const legacy = folderName ? '<p class="wb-note">临时目录 ' + escape(folderName) + ' · ' + folderFiles.length + ' 张图片</p>' : '';
+    const temporary = droppedDirectory ? '<p class="wb-note">本页目录 · ' + escape(droppedDirectory.name) + '</p>' : '';
     const footer = galleryReturn ? button('返回', 'library-back', libraryBusy ? 'disabled' : '') : undefined;
     showDialog('gallery', '图库范围', `<p class="wb-note">添加设计稿总目录。图库在本机只读搜索，默认包含子文件夹。</p>
       <div class="dh-entry-folder">${topAction}${button('同步图库', 'library-sync', canSync ? disabled : 'disabled')}</div>
       <p class="wb-note" role="status" data-library-progress ${notice ? '' : 'hidden'}>${escape(notice)}</p>
-      <div class="dh-library-drop" data-library-drop>拖入设计稿目录，可在浏览器支持时记住该目录。</div>
-      ${scopes ? '<ul class="dh-library-scopes">' + scopes + '</ul>' : '<p class="muted">尚未添加图库目录。</p>'}
-      ${legacy}
-      <input type="file" data-entry-folder webkitdirectory multiple hidden>`, {footer});
+      <div class="dh-library-drop" data-library-drop>也可以把文件夹从资源管理器拖到这里。</div>
+      ${scopes ? '<ul class="dh-library-scopes">' + scopes + '</ul>' : droppedDirectory ? '' : '<p class="muted">尚未添加图库目录。</p>'}
+      ${temporary}`, {footer});
   }
 
   function canReadScope(scope) {
-    return scope.permission === 'granted' || pageScopeFiles.has(scope.id);
+    return scope.permission === 'granted';
   }
 
   async function refreshDesignScopes() {
@@ -538,9 +532,6 @@ export function mountDuohongWorkspace(host, {
     if (signature !== scopeSignature) invalidateDesigns();
     scopeSignature = signature;
     designScopes = scopes;
-    for (const id of pageScopeFiles.keys()) {
-      if (!scopes.some(scope => scope.id === id && scope.permission !== 'granted')) pageScopeFiles.delete(id);
-    }
   }
 
   function invalidateDesigns() {
@@ -574,7 +565,7 @@ export function mountDuohongWorkspace(host, {
       if (current()) {
         try { await refreshDesignScopes(); }
         catch (error) {
-          if (!folderFiles.length) throw error;
+          if (!droppedDirectory) throw error;
           progress([libraryMessage, '长期目录设置暂不可用，本次目录仍可读取。'].filter(Boolean).join(' '));
         }
       }
@@ -582,7 +573,7 @@ export function mountDuohongWorkspace(host, {
       if (current() && error?.name === 'AbortError') progress('已取消本次操作。');
       else if (current()) progress(
         error?.name === 'SecurityError' || error?.name === 'NotAllowedError'
-          ? '浏览器未授权读取此目录。可在本页重新选择或拖入目录。'
+          ? '未能读取文件夹。请重新选择，或直接拖入文件夹。'
           : '图库操作未完成，请检查目录或共享盘连接后重试。'
       );
     } finally {
@@ -596,31 +587,15 @@ export function mountDuohongWorkspace(host, {
   }
 
   async function addLibraryScope(signal, progress) {
-    if (typeof window.showDirectoryPicker !== 'function') {
-      progress('当前浏览器无法使用只读目录选择，可临时选择目录。');
+    if (!libraryTopLevel) {
+      const result = await chrome.runtime.sendMessage({type: 'OPEN_DESIGN_DIRECTORY'});
+      progress(result?.ok ? '请在浏览器侧栏点「选择文件夹」。' : '侧栏未打开。可将文件夹从资源管理器拖到下方。');
       return;
     }
     progress('请在系统窗口选择设计稿目录。');
-    const handle = await window.showDirectoryPicker({mode: 'read', id: 'tk-design-library'});
-    progress('已选中「' + handle.name + '」，正在登记图库目录…');
-    await rememberDirectory(handle, signal, progress);
-  }
-
-  async function rememberDirectory(handle, signal, progress) {
+    const name = await chooseDesignDirectory();
     signal.throwIfAborted();
-    const records = await loadDesignScopes();
-    for (const record of records) {
-      if (await record.handle.isSameEntry(handle)) {
-        signal.throwIfAborted();
-        await saveDesignScope({...record, handle});
-        needsFolderPicker.delete(record.id);
-        progress('已读取 ' + handle.name + '。');
-        return;
-      }
-    }
-    signal.throwIfAborted();
-    await saveDesignScope({id: crypto.randomUUID(), handle, recursive: true});
-    progress('已添加 ' + handle.name + '。');
+    progress('已选择「' + name + '」。');
   }
 
   async function readDesignLibrary(signal, progress) {
@@ -629,7 +604,7 @@ export function mountDuohongWorkspace(host, {
     let scopeError = false;
     try { await refreshDesignScopes(); }
     catch (error) {
-      if (!folderFiles.length) throw error;
+      if (!droppedDirectory) throw error;
       scopeError = true;
     }
     signal.throwIfAborted();
@@ -639,12 +614,7 @@ export function mountDuohongWorkspace(host, {
     for (const scope of scopeError ? [] : designScopes) {
       signal.throwIfAborted();
       if (scope.permission !== 'granted') {
-        const files = pageScopeFiles.get(scope.id);
-        if (files) {
-          const selected = scope.recursive ? files : files.filter(file => file.webkitRelativePath.split('/').length === 2);
-          const result = await indexDesignFiles(selected, signal, countProgress(scope.handle.name));
-          for (const image of result) images.push(image);
-        } else warnings.push(scope.handle.name + ' 待读取授权');
+        warnings.push(scope.handle.name + ' 需重新选择目录');
         continue;
       }
       const listing = found => progress('「' + scope.handle.name + '」正在列出文件，已找到 ' + found + ' 张图片');
@@ -660,8 +630,11 @@ export function mountDuohongWorkspace(host, {
         warnings.push(scope.handle.name + ' 暂不可访问');
       }
     }
-    if (folderFiles.length) {
-      const temporary = await indexDesignFiles(folderFiles, signal, countProgress(folderName), folderPaths);
+    if (droppedDirectory) {
+      progress('正在列出「' + droppedDirectory.name + '」中的图片…');
+      const {files, paths, skipped} = await readDroppedDesigns(droppedDirectory, signal);
+      if (skipped) warnings.push(droppedDirectory.name + ' 有 ' + skipped + ' 项无法读取');
+      const temporary = await indexDesignFiles(files, signal, countProgress(droppedDirectory.name), paths);
       for (const image of temporary) images.push(image);
     }
     signal.throwIfAborted();
@@ -674,18 +647,10 @@ export function mountDuohongWorkspace(host, {
     const {order} = previewContext;
     const scroll = dialog.querySelector('[data-duohong-panel="entry"] .modal-body')?.scrollTop ?? 0;
     const disabled = entryRunning ? 'disabled' : '';
-    const pendingScopes = designScopes.filter(scope => !canReadScope(scope));
-    const needsLibraryGrant = !entryRunning && pendingScopes.length;
-    const singleScope = pendingScopes.length === 1 ? pendingScopes[0] : null;
-    const needsSelection = singleScope && needsFolderPicker.has(singleScope.id);
-    const grantHint = singleScope
-      ? (needsSelection ? '请选择图库目录「' : '请允许读取图库目录「') + escape(singleScope.handle.name) + '」。'
-      : '请选择需要授权的图库目录。';
     const body = `<div class="dh-entry-top"><p class="dh-detail-meta"><strong>订单 ${escape(order.id)}</strong> <span class="muted">${previewContext.child == null ? order.lines.length + ' 条子单' : '子单 ' + (previewContext.child + 1)}</span></p>
       ${folderControl()}${button(entryRunning ? '匹配中…' : '自动匹配并填入', 'entry-match', `class="primary" ${disabled}`)}
       <p class="wb-note">型号取自购买规格，材质对照广墨壳体结构。图片名称沿用多鸿原图名，缺少时按本地印花匹配。广墨开售状态待核对。</p></div>
       ${orderNotes(order.notes, escape)}
-      ${needsLibraryGrant ? `<div class="dh-entry-feedback"><p class="wb-note dh-review">${grantHint}</p>${button(needsSelection ? '本页选择此目录' : '授权读取图库', 'entry-authorize-library')}<input type="file" data-entry-folder webkitdirectory multiple hidden></div>` : ''}
       <div class="dh-entry-feedback" ${entryMessage ? '' : 'hidden'}><p class="wb-note${entryError ? ' dh-review' : ''}" data-entry-progress role="${entryError ? 'alert' : 'status'}">${escape(entryMessage)}</p>
       ${['DUOHONG_SCOPE', 'DUOHONG_CHANGED', 'DUOHONG_TAB'].includes(entryError) ? button('刷新订单', 'entry-refresh') : ''}</div>
       ${entryRows.map((row, index) => entryCard(row, index)).join('')}`;
@@ -818,61 +783,6 @@ export function mountDuohongWorkspace(host, {
       if (!signal.aborted && version === dialogVersion && dialog.open) {
         showDialog('entry-catalog', '广墨全材质目录', '<p class="notice" role="alert">广墨图册读取失败，请返回后重试。</p>', options);
       }
-    }
-  }
-
-  function authorizeEntryLibrary() {
-    const pending = designScopes.filter(scope => !canReadScope(scope));
-    if (entryRunning || !pending.length) return;
-    if (pending.length !== 1) {
-      gallery();
-      return;
-    }
-    void authorizeScope(pending[0], true);
-  }
-
-  function folderNotice(input, message) {
-    const panel = input.closest('[data-duohong-panel]');
-    const inEntry = panel.dataset.duohongPanel === 'entry';
-    const region = panel.querySelector(inEntry ? '[data-entry-progress]' : '[data-library-progress]');
-    if (inEntry) {
-      entryMessage = message;
-      region.parentElement.hidden = false;
-    } else libraryMessage = message;
-    region.hidden = false;
-    region.textContent = message;
-  }
-
-  function pickScopeFolder(scope) {
-    const input = dialog.querySelector('[data-entry-folder]');
-    if (scope) input.dataset.scope = scope.id;
-    else delete input.dataset.scope;
-    const nextStep = input.closest('[data-duohong-panel="entry"]') ? '收到文件清单后会自动继续匹配。' : '收到文件清单后即可同步图库。';
-    folderNotice(input, '请在系统窗口选择' + (scope ? '「' + scope.handle.name + '」' : '设计稿目录') + '。' + nextStep);
-    input.value = '';
-    input.click();
-  }
-
-  async function authorizeScope(scope, fromEntry = false) {
-    if (needsFolderPicker.has(scope.id)) { pickScopeFolder(scope); return; }
-    const input = dialog.querySelector('[data-entry-folder]');
-    if (input.dataset.authorizing) return;
-    input.dataset.authorizing = 'true';
-    folderNotice(input, '正在请求读取「' + scope.handle.name + '」，请在浏览器提示中确认。');
-    let granted = false, blocked = false;
-    try { granted = await requestScopePermission(scope) === 'granted'; }
-    catch (error) { blocked = error.name === 'SecurityError'; }
-    delete input.dataset.authorizing;
-    if (signal.aborted || !input.isConnected || !dialog.open) return;
-    if (granted) {
-      if (fromEntry) void matchEntry();
-      else void updateLibrary(() => {});
-    } else {
-      if (blocked || !libraryTopLevel) needsFolderPicker.add(scope.id);
-      const message = needsFolderPicker.has(scope.id) ? '请选择「' + scope.handle.name + '」，供本页读取设计稿。' : '尚未取得「' + scope.handle.name + '」的读取权限。';
-      if (fromEntry) { entryMessage = message; displayEntry(); }
-      else { libraryMessage = message; showLibrary(); }
-      if (blocked && navigator.userActivation?.isActive) pickScopeFolder(scope);
     }
   }
 
@@ -1139,44 +1049,9 @@ export function mountDuohongWorkspace(host, {
   }
 
 
-  async function selectEntryFile(input) {
+  function selectEntryFile(input) {
     if (entryRunning || batchRunning || busy) return;
-    if (input.hasAttribute('data-entry-folder')) {
-      const source = input.files;
-      if (!source.length) { folderNotice(input, '未收到文件，可重新选择图库目录。'); return; }
-      const name = source[0].webkitRelativePath.split('/')[0];
-      const scope = designScopes.find(item => item.id === input.dataset.scope);
-      const fromEntry = Boolean(input.closest('[data-duohong-panel="entry"]'));
-      if (input.dataset.scope) {
-        if (!scope) return;
-        if (name !== scope.handle.name) {
-          folderNotice(input, '所选目录是「' + name + '」，请选择「' + scope.handle.name + '」。');
-          return;
-        }
-      }
-      folderNotice(input, '已选中「' + name + '」，正在准备文件清单…');
-      const files = [];
-      const panel = input.closest('[data-duohong-panel]');
-      for (const control of panel.querySelectorAll('button:not([data-duohong-action="close"]), [data-library-recursive]')) control.disabled = true;
-      // Yield before accessing file metadata and between chunks so selection feedback stays visible.
-      for (let offset = 0; offset < source.length; offset += 256) {
-        await new Promise(resolve => setTimeout(resolve, 0));
-        if (signal.aborted || !dialog.open || !input.isConnected) return;
-        if (offset) folderNotice(input, '「' + name + '」正在整理文件 ' + offset + ' / ' + source.length);
-        files.push(...designFiles(Array.prototype.slice.call(source, offset, offset + 256)));
-      }
-      if (scope) {
-        pageScopeFiles.set(scope.id, files);
-        invalidateDesigns();
-        libraryMessage = files.length ? '已选中「' + name + '」。点击「同步图库」可分析设计稿。' : '「' + name + '」中没有可读取的设计稿图片。';
-        if (fromEntry) void matchEntry();
-        else showLibrary();
-        return;
-      }
-      setTemporaryFolder(name || '所选目录', files);
-      if (dialog.querySelector('[data-duohong-panel="entry"]')) displayEntry();
-      else showLibrary();
-    } else if (input.files[0]) {
+    if (input.files[0]) {
       const inList = input.hasAttribute('data-list-image');
       const row = inList ? rows.get(lineKey(input.dataset.index,input.dataset.child)) : entryRows[Number(input.dataset.index)];
       if (!row || (inList && input.closest('[data-draft-row]')?.dataset.draftRow !== draftRowKey(row))) return;
@@ -1210,15 +1085,6 @@ export function mountDuohongWorkspace(host, {
     delete row.modelNotice;
     delete row.catalogueModel;
     saveEntryEdits(row);
-  }
-  function setTemporaryFolder(name, files, paths) {
-    folderFiles = files;
-    folderPaths = paths;
-    folderName = name;
-    invalidateDesigns();
-    releasePreviews();
-    entryMessage = '';
-    libraryMessage = files.length ? '已选中「' + name + '」，共 ' + files.length + ' 张图片。点击「同步图库」可开始分析。' : '所选目录没有可读取的设计稿图片。';
   }
 
   function applyEntryCandidate(control) {
@@ -1479,7 +1345,6 @@ export function mountDuohongWorkspace(host, {
     const {duohongAction: action, index} = control.dataset;
     if (action === 'close') dialog.close();
     else if (action === 'gallery') gallery();
-    else if (action === 'library-legacy') pickScopeFolder();
     else if (action === 'library-add') void updateLibrary(addLibraryScope);
     else if (action === 'library-back') {
       if (galleryReturn === 'entry') displayEntry();
@@ -1490,14 +1355,12 @@ export function mountDuohongWorkspace(host, {
         const {images, warning} = await readDesignLibrary(signal, progress);
         progress('已同步 ' + images.length + ' 张图片。' + (warning ? ' ' + warning + '。' : ''));
       });
-    } else if (action === 'library-remove' || action === 'library-permission') {
+    } else if (action === 'library-remove') {
       const scope = designScopes.find(item => item.id === control.dataset.scope);
       if (!scope) return;
-      if (action === 'library-permission') void authorizeScope(scope);
-      else void updateLibrary(() => removeDesignScope(scope.id));
+      void updateLibrary(() => removeDesignScope(scope.id));
     }
     else if (action === 'entry-match') void matchEntry();
-    else if (action === 'entry-authorize-library') void authorizeEntryLibrary();
     else if (action === 'entry-refresh') {
       dialog.close();
       void load('read', {}, {focus: 'read'});
@@ -1536,7 +1399,7 @@ export function mountDuohongWorkspace(host, {
     }
   }, {signal});
   dialog.addEventListener('change', event => {
-    if (event.target.matches('[data-entry-folder],[data-entry-image]')) selectEntryFile(event.target);
+    if (event.target.matches('[data-entry-image]')) selectEntryFile(event.target);
     if (event.target.matches('[data-entry-field="design"]') && !event.target.readOnly) {
       const row = entryRows[Number(event.target.dataset.index)];
       if (row) {
@@ -1572,15 +1435,17 @@ export function mountDuohongWorkspace(host, {
     void updateLibrary(async (signal, progress) => {
       const handle = await droppedHandle;
       if (handle?.kind === 'directory' && await scopePermission({handle}) === 'granted') {
-        try { await rememberDirectory(handle, signal, progress); return; }
+        try {
+          await rememberDesignDirectory(handle);
+          progress('已选择「' + handle.name + '」。');
+          return;
+        }
         catch { signal.throwIfAborted(); }
       }
-      progress('正在读取目录 ' + root.name + '…');
-      const {files, paths, skipped} = await readDroppedDesigns(root, signal);
       signal.throwIfAborted();
-      if (skipped && !files.length) { progress('此目录无法读取，请检查本地或共享盘权限。'); return; }
-      setTemporaryFolder(root.name, files, paths);
-      if (skipped) progress('已读取 ' + files.length + ' 张图片，另有 ' + skipped + ' 项无法读取。');
+      droppedDirectory = root;
+      invalidateDesigns();
+      progress('已选择「' + root.name + '」，本页可用。');
     });
   }, {signal});
   dialog.addEventListener('input', event => {
@@ -1595,10 +1460,6 @@ export function mountDuohongWorkspace(host, {
     if (row) editEntryField(row, key, input.value);
   }, {signal});
   dialog.addEventListener('cancel', event => {
-    if (event.target.matches('[data-entry-folder]')) {
-      folderNotice(event.target, '已取消选择。需要读取图库时可重新选择目录。');
-      return;
-    }
     if (modelBusy && dialog.querySelector('[data-duohong-panel]')) event.preventDefault();
   }, {signal});
   photoDialog.addEventListener('change', event => {
@@ -1690,6 +1551,19 @@ export function mountDuohongWorkspace(host, {
 
   if (isolated) render();
   else {
+    const selections = globalThis.chrome?.storage?.session?.onChanged;
+    const onSelection = async changes => {
+      const selected = changes.designDirectorySelection?.newValue;
+      if (!selected) return;
+      await refreshDesignScopes().catch(() => {});
+      if (signal.aborted || !dialog.open || libraryBusy || entryRunning) return;
+      if (dialog.querySelector('[data-duohong-panel="gallery"]')) {
+        libraryMessage = '已选择「' + selected.name + '」。';
+        showLibrary();
+      } else if (dialog.querySelector('[data-duohong-panel="entry"]')) displayEntry();
+    };
+    selections?.addListener(onSelection);
+    signal.addEventListener('abort', () => selections?.removeListener(onSelection), {once: true});
     void load();
     if (libraryTopLevel && new URLSearchParams(location.search).get('gallery') === '1') gallery();
     else void refreshDesignScopes().catch(() => {});

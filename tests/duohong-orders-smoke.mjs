@@ -258,7 +258,7 @@ try{
     };
   },designImages);
   await dialog.getByRole('button',{name:'管理图库范围',exact:true}).click();
-  await dialog.getByRole('button',{name:'添加目录',exact:true}).click();
+  await dialog.getByRole('button',{name:'选择图库目录',exact:true}).click();
   await dialog.getByText('designs',{exact:true}).waitFor();
   assert.equal(await app.evaluate(()=>window.fixturePickerOptions.mode),'read');
   const recursive=dialog.getByRole('checkbox',{name:'包含子文件夹'});
@@ -290,10 +290,10 @@ try{
   await app.evaluate(()=>{
     let granted=false;
     FileSystemDirectoryHandle.prototype.queryPermission=async ()=>granted?'granted':'prompt';
-    FileSystemDirectoryHandle.prototype.requestPermission=async options=>{
-      if(options.mode!=='read')throw new Error('unexpected permission request');
+    const pick = window.showDirectoryPicker;
+    window.showDirectoryPicker=async options=>{
       granted=true;
-      return 'granted';
+      return pick(options);
     };
     const decode=window.createImageBitmap;
     const pause=new Promise(resolve=>{window.fixtureResumeMatchingImages=resolve;});
@@ -309,8 +309,7 @@ try{
   assert.equal(await secondModel.inputValue(),'三星GALAXYS23FE','the same click fills the model before image matching finishes');
   assert.equal(await secondModel.getAttribute('readonly'),'');
   await app.evaluate(()=>window.fixtureResumeMatchingImages());
-  await dialog.getByRole('button',{name:'授权读取图库',exact:true}).waitFor({timeout:30000});
-  assert.match(await dialog.locator('[data-entry-progress]').innerText(),/待读取授权/);
+  await dialog.getByText(/designs 需重新选择目录/).waitFor({timeout:30000});
   assert.equal(await dialog.locator('[data-entry-field="design"]').first().inputValue(),'');
   await app.evaluate(()=>{
     const read=FileSystemFileHandle.prototype.getFile;
@@ -320,7 +319,12 @@ try{
       return read.call(this);
     };
   });
-  await dialog.getByRole('button',{name:'授权读取图库',exact:true}).click();
+  await dialog.getByRole('button',{name:'管理图库范围',exact:true}).click();
+  await dialog.getByRole('button',{name:'选择图库目录',exact:true}).click();
+  await dialog.getByText('可读取',{exact:true}).waitFor();
+  assert.equal(await dialog.getByText('designs',{exact:true}).count(),1);
+  await dialog.getByRole('button',{name:'返回',exact:true}).click();
+  await dialog.getByRole('button',{name:'自动匹配并填入'}).click();
   const child2=dialog.getByRole('article',{name:'子单 2',exact:true});
   const peer=child2.locator('[data-kind="recordedMaterials"]').first();
   await peer.waitFor();
@@ -399,7 +403,7 @@ try{
   report.checks.push('child photo fit and wheel zoom, responsive side-by-side design review, Escape preserves draft and scroll, explicit use fills the same child without extension');
   report.checks.push('original material stays intact, same-product reference arrives before the design library, full catalogue correction stays within the child');
   report.checks.push('matching preview recovers after worker restart and token rotation, changed query offers refresh');
-  report.checks.push('a remembered directory with a missing read grant offers authorization and automatically resumes matching on grant');
+  report.checks.push('reselecting a remembered folder preserves its ID and recursive setting, then matching reads its designs');
   report.checks.push('Galaxia model resolved and rendered during the same matching click before images finish');
   assert.equal(await dialog.locator('[data-duohong-action="entry-copy"]').count(),0);
   await child1.locator('[data-entry-field="color"]').fill('核对颜色[0]');
@@ -459,7 +463,7 @@ try{
     };
     window.showDirectoryPicker=async ()=>{throw new DOMException('Cancelled','AbortError');};
   });
-  await dialog.getByRole('button',{name:'添加目录',exact:true}).click();
+  await dialog.getByRole('button',{name:'选择图库目录',exact:true}).click();
   await dialog.getByText('designs',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'同步图库',exact:true}).click();
   await dialog.getByText('已同步 4 张图片。',{exact:true}).waitFor();
@@ -485,7 +489,7 @@ try{
     Object.defineProperty(event,'dataTransfer',{value:{items:[{webkitGetAsEntry:()=>root}]}});
     node.dispatchEvent(event);
   },designImages[1]);
-  await dialog.getByText(/临时目录 临时设计稿 · 1 张图片/).waitFor();
+  await dialog.getByText('本页目录 · 临时设计稿',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'同步图库',exact:true}).click();
   await dialog.getByText('已同步 6 张图片。',{exact:true}).waitFor();
   report.checks.push('read-only directory picker, recursive toggle, cancel keeps scope, restart restores scope, incremental local index');

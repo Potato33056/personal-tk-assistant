@@ -65,8 +65,23 @@ export async function scopePermission(scope) {
   }
 }
 
-export function requestScopePermission(scope) {
-  return scope.handle.requestPermission(readOnly);
+export async function rememberDesignDirectory(handle) {
+  return navigator.locks.request('tk-design-library-selection', async () => {
+    const scopes = await loadDesignScopes();
+    for (const scope of scopes) {
+      if (await scope.handle.isSameEntry(handle)) {
+        await saveDesignScope({...scope, handle});
+        return;
+      }
+    }
+    await saveDesignScope({id: crypto.randomUUID(), handle, recursive: true});
+  });
+}
+
+export async function chooseDesignDirectory() {
+  const handle = await window.showDirectoryPicker({mode: 'read', id: 'tk-design-library'});
+  await rememberDesignDirectory(handle);
+  return handle.name;
 }
 
 export function isDesignFilename(name) {

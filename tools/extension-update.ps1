@@ -39,6 +39,7 @@ function Read-ExtensionManifest([string]$Folder, [switch]$IdentityOnly) {
     }
     if ($IdentityOnly) { return $info }
     $references = $requiredFiles + @($info.background.service_worker)
+    if ($info.side_panel.default_path) { $references += @($info.side_panel.default_path, 'design-directory.js') }
     foreach ($script in $info.content_scripts) { $references += @($script.js) + @($script.css) }
     foreach ($group in $info.web_accessible_resources) { $references += @($group.resources) }
     $pending = [Collections.Generic.Queue[string]]::new()
