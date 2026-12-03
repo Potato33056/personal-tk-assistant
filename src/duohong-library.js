@@ -77,10 +77,11 @@ export function designStem(name) {
   return name.replace(extensions, '');
 }
 
-export async function listDesignImages(scope, signal) {
+export async function listDesignImages(scope, signal, onList) {
   const directories = [{handle: scope.handle, path: ''}];
   const entries = [];
   let skipped = 0;
+  let nextNotice = 0;
   while (directories.length) {
     signal.throwIfAborted();
     const {handle, path} = directories.pop();
@@ -92,6 +93,10 @@ export async function listDesignImages(scope, signal) {
           directories.push({handle: child, path: relative});
         } else if (child.kind === 'file' && isDesignFilename(child.name)) {
           entries.push({name: child.name, relative, path: scope.handle.name + '/' + relative, handle: child});
+        }
+        if (onList && performance.now() >= nextNotice) {
+          onList(entries.length);
+          nextNotice = performance.now() + 250;
         }
       }
     } catch (error) {

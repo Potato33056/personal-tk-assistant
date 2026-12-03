@@ -35,7 +35,12 @@ export async function matchDraftRows(items, latest, {
   progress('已核对购买规格，正在准备材质和图库…');
   paint();
   const hasImage = items.some(({row}) => row.file || duohongOrderImage(row.line.image));
-  const libraryReady = hasImage ? readDesigns(signal, progress).catch(() => ({images: [], warning:'图库读取失败'}))
+  let libraryProgress = '', materialProgress = '';
+  const paintProgress = () => progress([materialProgress, libraryProgress].filter(Boolean).join(' · '));
+  const libraryReady = hasImage ? readDesigns(signal, message => {
+    libraryProgress = message;
+    paintProgress();
+  }).catch(() => ({images: [], warning:'图库读取失败'})).finally(() => { libraryProgress = ''; })
     : Promise.resolve({images: [], warning:''});
   const catalogue = await readCatalogue().catch(() => []);
   signal.throwIfAborted();
@@ -43,7 +48,8 @@ export async function matchDraftRows(items, latest, {
   const photos = new Map();
   for (const [i, {row, order}] of items.entries()) {
     signal.throwIfAborted();
-    progress('正在核对壳体 · 子单 ' + (i + 1) + ' / ' + items.length);
+    materialProgress = '正在核对壳体 · 子单 ' + (i + 1) + ' / ' + items.length;
+    paintProgress();
     const photo = await describeEntryPhoto(row.line, row.file, signal);
     signal.throwIfAborted();
     photos.set(row, photo);
@@ -53,6 +59,8 @@ export async function matchDraftRows(items, latest, {
       || (matched.matchedMaterial ? materialDraftName(matched.matchedMaterial.name) : '');
     row.result = {...matched, recordedMaterials, designs: [], error:photo.error};
   }
+  materialProgress = '';
+  if (libraryProgress) paintProgress();
   paint();
   const {images:designs, warning} = await libraryReady;
   signal.throwIfAborted();

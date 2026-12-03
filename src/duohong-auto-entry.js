@@ -81,6 +81,7 @@ async function indexEntries(entries, read, purpose, signal, onProgress = () => {
   const indexed = new Array(entries.length);
   let cursor = 0;
   let scanned = 0;
+  let nextNotice = 0;
   async function worker() {
     while (cursor < entries.length) {
       signal.throwIfAborted();
@@ -98,8 +99,11 @@ async function indexEntries(entries, read, purpose, signal, onProgress = () => {
         signal.throwIfAborted();
       }
       scanned++;
-      if (scanned % 12 === 0 || scanned === entries.length) {
+      if (performance.now() >= nextNotice || scanned === entries.length) {
         onProgress(scanned, entries.length);
+        nextNotice = performance.now() + 200;
+      }
+      if (scanned % 12 === 0 || scanned === entries.length) {
         await yieldToPage();
       }
     }
@@ -109,12 +113,14 @@ async function indexEntries(entries, read, purpose, signal, onProgress = () => {
 }
 
 export function indexDesignFiles(files, signal, onProgress, paths) {
+  onProgress?.(0, files.length);
   const entries = files.map(file => ({name: file.name, path: paths?.get(file) || file.webkitRelativePath || file.name, file}));
   return indexEntries(entries, entry => entry.file, 'design', signal, onProgress);
 }
 
-export async function indexDesignScope(scope, signal, onProgress) {
-  const {entries, skipped} = await listDesignImages(scope, signal);
+export async function indexDesignScope(scope, signal, onProgress, onList) {
+  const {entries, skipped} = await listDesignImages(scope, signal, onList);
+  onProgress?.(0, entries.length);
   const old = await loadDesignIndex(scope.id).catch(() => null);
   const saved = new Map(old?.version === designIndexVersion ? old.images.map(image => [image.relative, image]) : []);
   const images = await indexEntries(entries, entry => entry.handle.getFile(), 'design', signal, onProgress, saved);
