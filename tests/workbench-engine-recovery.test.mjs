@@ -21,9 +21,9 @@ function fixture(){
   erp:async(action,args)=>{calls.push([action,args.expectedItemId]);if(action==='source')return source;if(action==='template')return {sku:source.sku};if(action==='fill')return {...args.draft,images:source.urls,sku:source.sku};if(action==='save'||action==='verifySaved')return args.expected;return {};}
  };
  const model={signature:async()=> 'sig',analyze:async(s,settings,before)=>{await before({signature:'sig'});calls.push('analyze');return {template_name:'大孔仿液态TPU',confidence:1,needs_review:false,image_issues:[],material_evidence:'TPU',case_type:'funda',supported_models:[{name:'iPhone 16 Pro',evidence:'iPhone 16 Pro'}]};},copy:async(a,s,sku,settings,before)=>{await before({signature:'sig'});calls.push('copy');return {title:proof.title,description:'TPU flexible',models:['iPhone 16 Pro']};}};
- let seq=0;
- const build=()=>createWorkbenchEngine({store,createExecutor:()=>exec,createModel:()=>model,loadResources:async()=>({catalog,rules:{}}),id:()=>String(++seq),now:()=>now});
- return {engine:build(),store,exec,model,calls,build};
+ let seq=0,clock=now;
+ const build=()=>createWorkbenchEngine({store,createExecutor:()=>exec,createModel:()=>model,loadResources:async()=>({catalog,rules:{}}),id:()=>String(++seq),now:()=>clock});
+ return {engine:build(),store,exec,model,calls,build,advance:ms=>{clock+=ms;}};
 }
 test('empty edit fails before discovery and native selections retain the ERP id through every write',async()=>{
  const {engine,store,calls,exec}=fixture();await engine.ready();
@@ -72,6 +72,63 @@ test('unknown collection readback reconciles both records, skips a later write, 
  const id=(await store.read()).products[0].id;
  await engine.dispatch('verifyCollection',{id});await engine.dispatch('verifyCollection',{id});
  const records=await engine.dispatch('records',{runId});assert.equal(records.run.status,'finished');assert.equal(records.run.succeeded,1);assert.equal(records.run.issues,0);assert.equal(records.items[0].outcome,'success');assert.equal(records.items[0].stage,'已核验 TikTok 入箱');assert.equal(sends,1);
+});
+test('unknown first item stays pending while the original batch continues untouched items',async()=>{
+ const {engine,exec,store,calls}=fixture(),normal=exec.collect;
+ exec.collect=async(p,mark)=>{
+  if(p.sid!=='41')return normal(p,mark);
+  calls.push(p.sid);
+  await mark({collectIntent:true,pending:{kind:'collect',tabId:1,documentId:'original'}});
+  throw Object.assign(Error('redirected to another source'),{scopeChanged:true,outcomeUnknown:true});
+ };
+ exec.findCollected=async p=>p.sid==='42'?{collected:true,collectionOrigin:'existing',collectionCheck:'tiktok_pending',erpId:'420'}:null;
+ let idle=false;
+ exec.collectionIdle=async()=>idle;
+ const {runId}=await engine.start({workflow:'collect',quantity:3,urls:['41','42','43'].map(sourceUrl)});
+ await engine.drain();assert.deepEqual(calls,['41']);
+ await engine.control({runId,command:'resume'});await engine.drain();
+ let run=await store.readRun(runId);
+ assert.equal(run.status,'interrupted');
+ assert.deepEqual([run.succeeded,run.issues,run.remaining],[1,1,1]);
+ assert.deepEqual(calls,['41']);
+ idle=true;
+ await engine.control({runId,command:'resume'});await engine.drain();
+ run=await store.readRun(runId);
+ assert.deepEqual([run.succeeded,run.issues,run.remaining],[2,1,0]);
+ assert.deepEqual(calls,['41','43']);
+ const first=(await store.read()).products.find(p=>p.sid==='41');
+ assert.equal(first.pending.kind,'collect');
+});
+test('read-only polling reconciles a delayed receipt once and a long absence stays unknown',async()=>{
+ const {engine,exec,store,advance}=fixture();
+ let writes=0,reads=0,visible=false;
+ exec.collect=async(p,mark)=>{
+  writes++;
+  await mark({collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect'}});
+  throw Object.assign(Error('lost reply'),{outcomeUnknown:true});
+ };
+ exec.verifyCollection=async p=>{
+  reads++;
+  return visible&&p.sid==='51'?{found:true,collected:true,collectionCheck:'tiktok_pending',erpId:'510'}:{found:false,collectionCheck:'missing'};
+ };
+ const first=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('51')]});await engine.drain();
+ advance(30000);await engine.pollCollection();
+ assert.equal((await store.readRun(first.runId)).issues,1);
+ advance(41000);visible=true;await Promise.all([engine.pollCollection(),engine.pollCollection()]);
+ let run=await store.readRun(first.runId);
+ assert.deepEqual([run.succeeded,run.issues,reads,writes],[1,0,2,1]);
+ const firstRow=(await store.read()).products.find(p=>p.sid==='51');
+ assert.equal(firstRow.collectionPresence,'appeared');
+ assert.equal(firstRow.collectionMethod,'readback');
+ const second=await engine.start({workflow:'collect',quantity:2,urls:['52','53'].map(sourceUrl)});await engine.drain();
+ advance(400000);await engine.pollCollection();
+ run=await store.readRun(second.runId);
+ assert.deepEqual([run.succeeded,run.issues,run.remaining,reads,writes],[0,1,1,2,2]);
+ const row=(await store.read()).products.find(p=>p.sid==='52');
+ await engine.dispatch('verifyCollection',{id:row.id});
+ assert.equal((await store.readProduct(row.id)).collectionCheck,'missing');
+ assert.equal((await store.readProduct(row.id)).pending.kind,'collect');
+ assert.equal(writes,2);
 });
 test('old in-box evidence never counts as a receipt when this batch cannot read the TK row',async()=>{
  const {engine,store,exec}=fixture();await engine.ready();

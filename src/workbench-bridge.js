@@ -1,5 +1,5 @@
 import {createWorkbenchStore} from './workbench-store.js';
-import {createWorkbenchEngine} from './workbench-engine.js';
+import {collectionReadbackWindow,createWorkbenchEngine} from './workbench-engine.js';
 import {createWorkbenchAi,loadWorkbenchResources} from './workbench-ai.js';
 const ALARM='personal-workbench-recovery';
 export function trustedWorkbenchSender(chromeApi,sender){
@@ -8,15 +8,26 @@ export function trustedWorkbenchSender(chromeApi,sender){
 }
 export function installWorkbenchBridge({chromeApi=globalThis.chrome,createExecutor,store=createWorkbenchStore(),createModel,resourcesLoader,validatePanel}={}){
  let resourcesPromise;const resources=()=>resourcesPromise??=Promise.resolve().then(()=>resourcesLoader?resourcesLoader():loadWorkbenchResources({chromeApi})).catch(error=>{resourcesPromise=null;throw error});
- const schedule=async()=>{if(!chromeApi.alarms)return;let pending;if(store.readActivity){const value=await store.readActivity();pending=value.pending||value.active;}else{const s=await store.read();pending=s.products.some(p=>p.pending)||s.runs.some(r=>['queued','running','pausing','stopping'].includes(r.status));}if(pending)await chromeApi.alarms.create(ALARM,{delayInMinutes:.5});else await chromeApi.alarms.clear(ALARM)};
+ const schedule=async()=>{
+  if(!chromeApi.alarms)return;
+  const collectionSince=Date.now()-collectionReadbackWindow;
+  let pending;
+  if(store.readActivity){const activity=await store.readActivity({collectionSince});pending=activity.pending||activity.active;}
+  else{
+    const state=await store.read();
+    pending=state.products.some(row=>['collect','claim'].includes(row.pending?.kind)&&row.pending.startedAt>=collectionSince)||
+      state.runs.some(run=>['queued','running','pausing','stopping'].includes(run.status));
+  }
+  if(pending)await chromeApi.alarms.create(ALARM,{delayInMinutes:.5});else await chromeApi.alarms.clear(ALARM);
+ };
  const notify=()=>{try{chromeApi.runtime.sendMessage({type:'WORKBENCH_CHANGED'}).catch(()=>{})}catch{}};
  const engine=createWorkbenchEngine({store,loadResources:resources,createExecutor:options=>createExecutor({...options,chromeApi}),createModel:options=>createModel?createModel({...options,chromeApi}):createWorkbenchAi({...options,chromeApi}),onChange:notify,schedule});
  const listener=(message,sender,sendResponse)=>{if(message?.type!=='WORKBENCH')return false;if(!trustedWorkbenchSender(chromeApi,sender)){sendResponse({ok:false,error:'请从星轨工作台使用此功能。',code:'WORKBENCH_SENDER',requestNotSent:true});return false}if(typeof message.action!=='string'||message.payload!==undefined&&(!message.payload||typeof message.payload!=='object'||Array.isArray(message.payload))){sendResponse({ok:false,error:'工作台请求结构无效。',code:'WORKBENCH_INVALID',requestNotSent:true});return false}Promise.resolve(validatePanel?.(sender)).then(()=>engine.dispatch(message.action,message.payload||{})).then(data=>sendResponse({ok:true,data}),error=>sendResponse({ok:false,error:String(error?.message||'工作台操作失败。').slice(0,1200),code:error.code||'WORKBENCH_ERROR',requestNotSent:error.requestNotSent===true,outcomeUnknown:error.outcomeUnknown===true,...(Array.isArray(error.origins)?{origins:error.origins}:{} )}));return true};
  chromeApi.runtime.onMessage.addListener(listener);
- const wake=alarm=>{if(!alarm||alarm.name===ALARM)void engine.ready().then(()=>engine.active?undefined:engine.recover()).then(schedule).catch(()=>{})};
+ const wake=alarm=>{if(!alarm||alarm.name===ALARM)void engine.ready().then(()=>engine.active?undefined:engine.pollCollection()).finally(schedule).catch(()=>{})};
  chromeApi.alarms?.onAlarm?.addListener(wake);
  chromeApi.runtime.onStartup?.addListener(wake);
- // Recovery is local-only; it marks interrupted claims, never replays their writes.
- void engine.ready().catch(()=>{});
+ // Startup marks interrupted requests locally. The alarm only queries their results.
+ void engine.ready().then(schedule).catch(()=>{});
  return {engine,store,dispose(){chromeApi.runtime.onMessage.removeListener(listener);chromeApi.alarms?.onAlarm?.removeListener(wake);chromeApi.runtime.onStartup?.removeListener(wake)}};
 }

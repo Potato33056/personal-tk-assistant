@@ -10,7 +10,7 @@ const card=(sid,sales)=>({url:detail(sid),title:'funda',text:sales+' vendidos'})
 const catalogs={entries:[{name:'大孔仿液态TPU'}]};
 const sourceProof=sid=>({sourceId:sid,title:['100','101','102'].includes(sid)?'Funda de iPad':'Funda TPU para iPhone',
   category:'Fundas para móviles',image:'https://img.ltwebstatic.com/test.jpg',features:'TPU'});
-function session({turn='full',redirect,prolonged=false,lateRedirect}={}){
+function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid='',onProgress}={}){
   const tabs=new Map(),reads=[],pages=[[card('100',9),card('101',8),card('102',7)],[card('100',10),card('202',2),card('203',6)]];
   let clock=0,counter=0,turns=0,stage=0,records=[],account='A';
   const nextDocument=()=>String(++counter);
@@ -31,6 +31,7 @@ function session({turn='full',redirect,prolonged=false,lateRedirect}={}){
     switch(func.name){
       case 'readWorkbenchPageContext':
         result=args.expectedUrl!==tab.url||args.expectedAccountId&&args.expectedAccountId!==account?{error:'scope',scopeChanged:true}:
+          challengeSid&&tab.url.includes('-p-'+challengeSid+'.html')?{connected:false,verification:true}:
           {connected:true,accountId:account,readyState:'interactive',shops:[{id:'12',name:'墨西哥店',site:'MX'}]};break;
       case 'readWorkbenchListing':
         if(args.turn){
@@ -56,8 +57,8 @@ function session({turn='full',redirect,prolonged=false,lateRedirect}={}){
     }
     return [{...frame,result}];
   }}};
-  const exec=createWorkbenchExecutor({chromeApi,catalog:catalogs,context:{accountId:'A'},now:()=>clock,sleep:async ms=>{clock+=ms;}});
-  return {exec,tabs,reads,setRecords:value=>{records=value;},setAccount:value=>{account=value;},get turns(){return turns;}};
+  const exec=createWorkbenchExecutor({chromeApi,catalog:catalogs,context:{accountId:'A'},onProgress,now:()=>clock,sleep:async ms=>{clock+=ms;}});
+  return {exec,tabs,reads,completeChallenge(){challengeSid='';},setRecords:value=>{records=value;},setAccount:value=>{account=value;},get turns(){return turns;}};
 }
 for(const turn of ['full','spa','unchanged']){
   test('补选直到合格件数，支持 '+turn+' 分页和同 SID 规范化',async()=>{
@@ -69,6 +70,40 @@ for(const turn of ['full','spa','unchanged']){
     assert.equal(f.exec.runtime.documents.shein.url,canonical('203'));
   });
 }
+test('人工验证后从同一候选继续，不合格件跳过且之前的计数不重复',async()=>{
+  let checkpoint,waiting;
+  const f=session({challengeSid:'101',onProgress:async value=>{checkpoint=structuredClone(value.selectionCheckpoint);}});
+  f.setRecords([]);
+  await f.exec.verifyCollection({sid:'99',accountId:'A'});
+  await assert.rejects(()=>f.exec.discover('collect',1),error=>{waiting=error.waiting;return error.verification;});
+  assert.equal(checkpoint.cursor,1);
+  assert.deepEqual(checkpoint.progress,{scanned:3,eligible:0,duplicate:0,skipped:1});
+  f.completeChallenge();
+  await f.exec.resumeVerification(waiting,null);
+  const rows=await f.exec.discover('collect',1,new Set(),checkpoint);
+  assert.deepEqual(rows.map(row=>row.sid),['203']);
+  assert.equal(f.turns,1);
+  assert.equal(f.reads.filter(sid=>sid==='100').length,1);
+  assert.deepEqual(checkpoint.progress,{scanned:6,eligible:1,duplicate:1,skipped:3});
+});
+test('跟踪参数变更可只读复核，相同货源的未知规格参数仍然暂停',async()=>{
+  const f=session();
+  await f.exec.sourceDetails(detail('203'));
+  const tab=f.tabs.get(f.exec.runtime.tabs.shein);
+  tab.url=canonical('203')+'&utm_source=fixture';
+  assert.equal((await f.exec.sourceDetails(detail('203'))).sourceId,'203');
+  tab.url=canonical('203')+'&variant=204';
+  await assert.rejects(()=>f.exec.sourceDetails(detail('203')),error=>error.scopeChanged&&/网址参数/.test(error.message)&&!error.message.includes('variant'));
+});
+test('同一妙手账号刷新后仍可核验，账号变化时停止',async()=>{
+  const f=session();f.setRecords([live]);
+  const row={sid:'203',accountId:'A',erpId:'81',shopId:'12',site:'MX'};
+  assert.equal((await f.exec.verifyCollection(row)).erpId,'81');
+  f.tabs.get(f.exec.runtime.tabs.erp).documentId='reloaded';
+  assert.equal((await f.exec.verifyCollection(row)).erpId,'81');
+  f.setAccount('B');
+  await assert.rejects(()=>f.exec.verifyCollection(row),error=>error.scopeChanged);
+});
 test('下一页仅接受当前搜索的相邻页，诊断仅含页面类别和预期页码',async()=>{
   for(const turn of [WORKBENCH_SEARCH+'?page=9',WORKBENCH_SEARCH+'?page=2&token=secret','https://other.test/?sid=secret']){
     const f=session({turn});

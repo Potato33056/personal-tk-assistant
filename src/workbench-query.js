@@ -23,7 +23,7 @@ export function productBucket(row){
   return 'collected';
 }
 export function productSummary(row){
-  const fields=['id','sid','url','erpId','shopId','shopName','site','collectionOrigin','collectionCheck','collectionCheckedAt','collected','collectionVerified','title','sourceTitle','image','template','evidence','status','stage','error','updatedAt','createdAt','temporaryShop','accountId','removed','version','stageStartedAt','issue','reuse','verificationDifferences'];
+  const fields=['id','sid','url','erpId','shopId','shopName','site','collectionOrigin','collectionCheck','collectionCheckedAt','collectionRecordAt','collectionPresence','collectionMethod','collected','collectionVerified','title','sourceTitle','image','template','evidence','status','stage','error','updatedAt','createdAt','temporaryShop','accountId','removed','version','stageStartedAt','issue','reuse','verificationDifferences'];
   const result=Object.fromEntries(fields.filter(key=>row[key]!==undefined).map(key=>[key,clone(row[key])]));
   result.verified=Boolean(row.verified);result.hasDraft=row.hasDraft??Boolean(row.draft);result.hasHistoricalDraft=row.hasHistoricalDraft??Boolean(row.historicalDraft);
   result.hasManualDraft=row.hasManualDraft??Boolean(row.manualDraft);

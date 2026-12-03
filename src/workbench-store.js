@@ -126,7 +126,15 @@ export function createWorkbenchStore({indexedDB=globalThis.indexedDB,name=NAME}=
     readRun:id=>transaction('readonly',async tx=>{const [run,calls]=await Promise.all([requestValue(tx.objectStore('runs').get(id)),requestValue(tx.objectStore('calls').index('runId').getAll(id))]);return run?{...run,calls,events:[]}:undefined;}),
     readRunStatus:id=>transaction('readonly',tx=>requestValue(tx.objectStore('runViews').get(id))),
     readWaiting:accountId=>transaction('readonly',async tx=>(await requestValue(tx.objectStore('runViews').index('accountStatus').getAll([accountId,'waiting_verification'],1)))[0]||null),
-    readActivity:()=>transaction('readonly',async tx=>{const products=tx.objectStore('productViews'),runs=tx.objectStore('runViews');const pending=products.indexNames.contains('hasPending')?await requestValue(products.index('hasPending').count(1)):(await requestValue(products.getAll())).filter(row=>row.pending).length;const active=runs.indexNames.contains('status')?(await Promise.all(['queued','running','pausing','stopping'].map(status=>requestValue(runs.index('status').count(status))))).some(Boolean):(await requestValue(runs.getAll())).some(run=>['queued','running','pausing','stopping'].includes(run.status));return {pending:pending>0,active};}),
+    readActivity:({collectionSince}={})=>transaction('readonly',async tx=>{
+      const products=tx.objectStore('productViews'),runs=tx.objectStore('runViews'),statuses=['queued','running','pausing','stopping'];
+      const index=products.indexNames.contains('hasPending')?products.index('hasPending'):null;
+      const rows=index?await requestValue(index.getAll(1)):await requestValue(products.getAll());
+      const pending=rows.some(row=>row.pending&&(collectionSince===undefined||['collect','claim'].includes(row.pending.kind)&&row.pending.startedAt>=collectionSince));
+      const active=runs.indexNames.contains('status')?(await Promise.all(statuses.map(status=>requestValue(runs.index('status').count(status))))).some(Boolean):
+        (await requestValue(runs.getAll())).some(run=>statuses.includes(run.status));
+      return {pending,active};
+    }),
     readPage:(accountId,input,selectedIds=[])=>transaction('readonly',async tx=>{
       const query=normalizeWorkbenchQuery(input),productObject=tx.objectStore('productViews'),runObject=tx.objectStore('runViews');
       if(query.keyword||query.issueKind!=='all'){

@@ -139,7 +139,8 @@ export async function readWorkbenchNativePage({pageNo,items,expectedUrl,box='tik
         shopName:String(shop?.shopName||shop?.platformShopName||'').trim()}));
     if(!shops.length&&row.editModel!=='shop')scopes.push({shopId:'',shopName:'',site:String(row.site||'TIKTOKGLOBAL').toUpperCase()});
     if(common&&status==='claimed'&&!Array.isArray(row.platformList))return {error:'认领记录未返回可核对的平台。',requestNotSent:true};
-    matches.push({id,sid,sourceUrl,scopes,tiktok:common&&status==='claimed'&&row.platformList.some(value=>String(value).toLowerCase()==='tiktok'),
+    const recordAt=typeof row.gmtCreate==='string'?row.gmtCreate.trim().slice(0,40):'';
+    matches.push({id,sid,sourceUrl,scopes,...(recordAt?{recordAt}:{}),tiktok:common&&status==='claimed'&&row.platformList.some(value=>String(value).toLowerCase()==='tiktok'),
       title:typeof row.title==='string'?row.title.trim().slice(0,400):'',
       image:typeof row.listThumbnail==='string'?row.listThumbnail:''});
   }

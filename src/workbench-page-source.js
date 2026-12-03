@@ -183,7 +183,7 @@ export async function readSupplierProduct(expectedId, options = {}) {
       .flatMap(value => typeof value === "string" ? value.split("\n") : [])
       .map(safeText).filter(Boolean).join("\n").slice(0, 4500);
     const imageLabel = safeText(main?.alt).slice(0, 400);
-    if (title && image) {
+    if (title && image && (!options.requireCategory || category)) {
       const result = {sourceId, title: title.slice(0, 400), category: category.slice(0, 750), image, imageLabel, features};
       if (options.market) result.market = await marketFields(product, images);
       return result;
