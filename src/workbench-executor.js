@@ -5,7 +5,9 @@ import {readSupplierProduct} from './workbench-page-source.js';
 import {readWorkbenchPageContext,readWorkbenchListing,readWorkbenchNativePage} from './workbench-page-context.js';
 import {resolveWorkbenchShop,workbenchShopLabel} from './workbench-shops.js';
 import {workbenchTabPool} from './workbench-tabs.js';
-import {safeProductImage} from './workbench-model.js';
+import {safeProductImage,verificationDifferences} from './workbench-model.js';
+import {createMiaoshouPageClient} from './miaoshou-page-tools-adapter.js';
+import {parseSellerJson} from './product-actions.js';
 
 export const WORKBENCH_ERP='https://erp.91miaoshou.com';
 export const WORKBENCH_TIKTOK=WORKBENCH_ERP+'/tiktok/collect_box/items';
@@ -371,6 +373,35 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(bound.accountId!==accountId)throw changed('商品记录所属妙手账号与当前账号不一致。');
     return nativeRecords(bound,items);
   }
+  async function verifyShortcutContent(scope,{title,images}){
+    const {accountId,erpId,site,shopId}=scope;
+    const bound=await open('erp',WORKBENCH_TIKTOK);
+    if(bound.accountId!==accountId)throw changed('快捷结果的妙手账号已变化。');
+    const client=createMiaoshouPageClient({
+      assertCurrent:()=>verify(bound),
+      request:async(path,body,{write})=>{
+        if(write)throw unsent('快捷结果核对仅允许读取。');
+        const response=await fetchImpl(WORKBENCH_ERP+'/api'+path,{method:'POST',body,
+          headers:{'content-type':'application/x-www-form-urlencoded; charset=UTF-8'},cache:'no-store',
+          credentials:'include',redirect:'error',signal:AbortSignal.timeout(9000)});
+        if(!response.ok)throw unsent('无法重读实际妙手商品的快捷结果。');
+        return parseSellerJson(await response.text());
+      }
+    });
+    const equalScope=(id,actualSite,actualShop)=>id===erpId&&actualSite===site&&String(actualShop||'')===shopId;
+    const conflict=message=>fail(message,{requestNotSent:true,code:'WORKBENCH_SHORTCUT_REVIEW'});
+    if(title){
+      const rows=(await client.readItems('tiktok',[erpId],'title',site)).filter(row=>equalScope(row.id,row.raw.site,row.raw.shopId));
+      if(rows.length!==1||rows[0].title.trim()!==title)throw conflict('快捷标题与妙手当前商品标题不一致，请先复核。');
+    }
+    if(images.length){
+      const kinds=[...new Set(images.map(image=>image.position))];
+      const rows=(await client.images('tiktok',[erpId],kinds,[{id:erpId,site,shopId}])).filter(row=>equalScope(row.id,row.site,row.shopId));
+      if(rows.length!==1||images.some(({position,index,url})=>rows[0].errors?.[position]||
+          (position==='sku'?rows[0].sku?.[index]?.url:rows[0][position]?.[index])!==url))
+        throw conflict('快捷修图或套图与妙手当前图位不一致，请先复核。');
+    }
+  }
   async function erp(action,details={}){
     if(!['lookup','candidates','prepareShop','source','template','fill','save','verifySaved','cancelOwnEdit','publishDialog','publishSubmit','publishResult'].includes(action))throw unsent('未知的工作台 ERP 操作。');
     if(action!=='candidates'&&!/^\d{1,20}$/.test(String(details.sourceId??'')))throw unsent('货源 ID 无效。');
@@ -653,32 +684,68 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       }
     }
   }
-  async function publish(row,shop,mark=async()=>{}){
-    if(!row.verified||!row.temporaryShop||!shop)throw unsent('商品尚未保存核验，不能提交上架。');
+  function publicationTarget(row,shop){
+    if(row.status==='published'||!row.verified||!row.temporaryShop||!shop||!row.approvedShopId)throw unsent('商品已上架或尚未具备上架核验条件。');
     if(row.accountId){if(boundAccount&&String(row.accountId)!==boundAccount)throw changed('待上架商品所属妙手账号不一致。');boundAccount=runtime.accountId=String(row.accountId);}
-    const sourceId=String(row.sid),expected=row.verified,target={sourceId,shop:String(row.approvedShopId),expectedShopId:String(row.approvedShopId)};
-    const assertApprovedShop=async()=>{
-      const current=await connection(),selected=resolveWorkbenchShop(current.erp.shops.filter(item=>item.site==='MX'),row.approvedShopId||shop),matches=selected?[selected]:[];
-      if(!row.approvedShopId||!current.erp.accountId||current.erp.accountId!==boundAccount||matches.length!==1||String(matches[0].id)!==String(row.approvedShopId))throw unsent('上架店铺与本次确认的真实店铺不一致，请重新预览确认。');
-    };
-    await assertApprovedShop();
-    if(String(row.temporaryShop)!==String(row.approvedShopId)&&row.temporaryShop!==shop){
-      await mark({pending:{kind:'prepareShop',sid:sourceId,shop,accountId:boundAccount,startedAt:now()}});
-      await erp('prepareShop',{...target});
-      const {sku}=await erp('template',{...target,template:row.template});
-      if(JSON.stringify(sku)!==JSON.stringify(expected.sku))throw unsent('最终店铺的模板 SKU 与已保存商品不一致，请在妙手核对。');
-      const filled=await erp('fill',{...target,draft:expected,expected:{sku,urls:row.sourceImages}});
-      await mark({pending:{kind:'save',sid:sourceId,shop,expected:filled,accountId:boundAccount,startedAt:now()}});
-      await erp('save',{...target,expected:filled});
-    }else await erp('verifySaved',{...target,expected});
-    await erp('publishDialog',{...target});
-    await assertApprovedShop();
-    await mark({status:'publish_unknown',finalShop:shop,pending:{kind:'publish',sid:sourceId,shop,accountId:boundAccount,startedAt:now()}});
-    await erp('publishSubmit',{...target});
-    await mark({status:'submitted',finalShop:shop,pending:{kind:'publication',sid:sourceId,shop,accountId:boundAccount,startedAt:now()}});
+    const shopId=String(row.approvedShopId);
+    return {sourceId:String(row.sid),shop:shopId,expectedShopId:shopId,expectedAccountId:row.accountId,...(row.erpId?{expectedItemId:String(row.erpId)}:{})};
+  }
+  async function assertApprovedShop(target){
+    const current=await connection(),selected=resolveWorkbenchShop(current.erp.shops.filter(item=>item.site==='MX'),target.expectedShopId);
+    if(!current.erp.accountId||current.erp.accountId!==boundAccount||String(selected?.id)!==target.expectedShopId)
+      throw unsent('上架店铺与本次确认的真实店铺不一致，请重新核对实际店铺。');
+  }
+  async function preparePublication(row,shop,mark=async()=>{}, {reprepare=false}={}){
+    const target=publicationTarget(row,shop),expected=row.verified;
+    if(typeof expected.title!=='string'||typeof expected.description!=='string'||!Array.isArray(expected.images)||!Array.isArray(expected.sku))
+      throw unsent('缺少可核对的四项商品内容。');
+    const previousShopId=row.verifiedShopId||row.editShopId;
+    const sameShop=previousShopId?String(previousShopId)===target.shop:row.temporaryShop===target.shop||row.temporaryShop===shop;
+    await assertApprovedShop(target);
+    if(sameShop&&!reprepare){
+      const actual=await erp('verifySaved',{...target,expected});
+      const differences=verificationDifferences(actual,expected);
+      if(differences.length)throw fail('发布店铺保存回读不一致。',{requestNotSent:true,verificationDifferences:differences,saveActual:actual});
+      return actual;
+    }
+    const preparation={shop,shopId:target.shop,expected};
+    const pending={sid:target.sourceId,shop,shopId:target.shop,accountId:boundAccount,startedAt:now()};
+    await mark({publishPreparation:{...preparation,phase:'prepare'},pending:{...pending,kind:'prepareShop'},stage:'核对发布使用店铺'});
+    await erp('prepareShop',target);
+    const {sku}=await erp('template',{...target,template:row.template});
+    if(JSON.stringify(sku)!==JSON.stringify(expected.sku))throw unsent('最终店铺的模板 SKU 与已保存商品不一致，请在妙手核对。');
+    const filled=await erp('fill',{...target,draft:expected,expected:{sku,urls:row.sourceImages,...(row.shortcutImageUrls?.length?{appendUrls:row.shortcutImageUrls}:{})}});
+    const preparedDifferences=verificationDifferences(filled,expected);
+    if(preparedDifferences.length)throw fail('换店填写内容与原保存核验不一致。',{requestNotSent:true,verificationDifferences:preparedDifferences,saveActual:filled});
+    await mark({publishPreparation:{...preparation,phase:'save',expected:filled},pending:{...pending,kind:'save',expected:filled},stage:'保存并重开核验发布店铺'});
+    let actual;
+    try{actual=await erp('save',{...target,expected:filled});}
+    catch(error){
+      // Keep the previous writes and expectation, but allow an explicit preparation retry if save never reached the page.
+      if(error.requestNotSent&&!error.outcomeUnknown)
+        await mark({publishPreparation:{...preparation,phase:'prepare',expected:filled},pending:{...pending,kind:'prepareShop'},stage:'发布店铺尚未提交保存'});
+      throw error;
+    }
+    const differences=verificationDifferences(actual,filled);
+    if(differences.length)throw fail('发布店铺保存回读不一致。',{outcomeUnknown:true,verificationDifferences:differences,saveActual:actual});
+    return actual;
+  }
+  async function publish(row,shop,mark=async()=>{}){
+    const target=publicationTarget(row,shop);
+    const verified=await preparePublication(row,shop,mark);
+    const pending={sid:target.sourceId,shop,shopId:target.shop,accountId:boundAccount,startedAt:now()};
+    await mark({verifiedShopId:target.shop,publishPreparation:{shop,shopId:target.shop,expected:verified,phase:'save'},pending:{...pending,kind:'save',expected:verified},stage:'核对发布窗口'});
+    await erp('publishDialog',target);
+    await assertApprovedShop(target);
+    await mark({status:'publish_unknown',finalShop:shop,finalShopId:target.shop,publishPreparation:null,pending:{...pending,kind:'publish'}},{beforeSubmit:true});
+    await erp('publishSubmit',target);
+    await mark({status:'submitted',finalShop:shop,finalShopId:target.shop,pending:{...pending,kind:'publication'}});
     return {status:'submitted',accountId:boundAccount,finalShop:shop};
   }
-  async function publication(row){return erp('publishResult',{sourceId:String(row.sid),shop:row.finalShop||row.temporaryShop,accountId:String(row.accountId||boundAccount)});}
+  async function publication(row){
+    const shopId=row.finalShopId||row.pending?.shopId;
+    return erp('publishResult',{sourceId:String(row.sid),shop:row.finalShop||row.temporaryShop,accountId:String(row.accountId||boundAccount),...(shopId?{expectedShopId:String(shopId)}:{})});
+  }
   async function waitingTab(waiting){
     if(!waiting||!waiting.kind||runtime.tabs[waiting.kind]!==waiting.tabId||waiting.accountId!==boundAccount)throw changed('待验证任务的执行环境已变化。');
     const tab=await tabsGet(waiting.tabId);
@@ -761,5 +828,5 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       return current?.connected===true&&!current.verification&&current.documentId===entry.documentId;
     },(kind,tabId)=>onTabAction({kind,tabId,action:'close'}));
   }
-  return {runtime,context:connection,discover,resolveNativeItems,sourceDetails,collect,erp,publish,publication,cleanup,findCollected,verifyCollection,collectionIdle,openVerification,resumeVerification,releaseTabs};
+  return {runtime,context:connection,discover,resolveNativeItems,verifyShortcutContent,sourceDetails,collect,erp,preparePublication,publish,publication,cleanup,findCollected,verifyCollection,collectionIdle,openVerification,resumeVerification,releaseTabs};
 }

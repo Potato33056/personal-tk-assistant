@@ -26,11 +26,15 @@ export function collectionCounts(origins,items={}){
   }
   return counts;
 }
+export function isPublishedPrecheckSlot(item){
+ return ['active','unknown'].includes(item.collectionSlot)&&item.outcome==='skip'&&
+  item.status==='published'&&item.collectionCheck==='tiktok_published'&&item.collectionPending===false;
+}
 export function collectionQuota(run){
   if(!run.collectionGoal)return null;
   const quota={target:run.quantity,success:0,active:0,unknown:0,claim:0,existing:0,failed:0};
   for(const item of Object.values(run.items||{})){
-    if(Object.hasOwn(quota,item.collectionSlot)&&item.collectionSlot!=='target')quota[item.collectionSlot]++;
+    if(!isPublishedPrecheckSlot(item)&&Object.hasOwn(quota,item.collectionSlot)&&item.collectionSlot!=='target')quota[item.collectionSlot]++;
   }
   quota.shortfall=Math.max(0,quota.target-quota.success);
   quota.available=Math.max(0,quota.shortfall-quota.active-quota.unknown-quota.claim);
@@ -40,6 +44,7 @@ export function collectionActions(run){
   const actions={verify:[],claim:[],retry:[]};
   let available=collectionQuota(run)?.available??Infinity;
   for(const item of Object.values(run.items||{})){
+    if(isPublishedPrecheckSlot(item))continue;
     if(item.collectionSlot==='unknown'||item.collectionPending)actions.verify.push(item.id);
     else if(item.collectionSlot==='claim')actions.claim.push(item.id);
     else if(item.retryable&&item.outcome==='review'){
@@ -70,7 +75,7 @@ export function productSummary(row){
   return result;
 }
 export function runSummary(run){
-  const fields=['id','workflow','status','quantity','current','sourceId','stage','stageKey','stageStartedAt','attention','note','createdAt','updatedAt','waiting','progress','remaining','accountId','parentRunId','collectionBlock','selectionExhausted','collectionFixed','collectionHold','collectionIssue','collectionReadback'];
+  const fields=['id','workflow','status','workerId','quantity','current','sourceId','stage','stageKey','stageStartedAt','attention','note','createdAt','updatedAt','waiting','progress','remaining','accountId','parentRunId','collectionBlock','selectionExhausted','collectionFixed','collectionHold','collectionIssue','collectionReadback'];
   const result=Object.fromEntries(fields.filter(key=>run[key]!==undefined).map(key=>[key,clone(run[key])]));
   result.accountId=run.accountId||'';
   result.completed=run.done?.length??run.completed??0;result.succeeded=run.succeeded||0;result.issues=run.issues||0;result.callCount=run.calls?.length??run.callCount??0;

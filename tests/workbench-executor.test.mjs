@@ -62,6 +62,9 @@ function fixture(options={}){
           return respond({found,tiktok:false});
         }
         if(options.switchOnWrite){account='account-B';return respond({});}
+        if(payload.action==='template')return respond({sku:options.templateSku});
+        if(payload.action==='fill')return respond({title:payload.draft.title,description:payload.draft.description,images:payload.expected.urls,sku:payload.expected.sku});
+        if(payload.action==='save'&&options.loseSave)return respond({error:'save receipt lost',outcomeUnknown:true});
         if(payload.action==='verifySaved'||payload.action==='save')return respond(payload.expected);
         if(payload.action==='publishDialog'){if(options.replaceShopOnDialog)shopId='replacement-shop';return respond({});}
         if(payload.action==='publishSubmit'){
@@ -75,7 +78,7 @@ function fixture(options={}){
     }}
   };
   const create=context=>createWorkbenchExecutor({chromeApi,context:context??{accountId:'account-A'},catalog,
-    checkpoint:async()=>{},now:()=>clock,sleep:async ms=>{clock+=ms;},onAttention:async message=>events.push(['attention',message])});
+    fetchImpl:options.fetchImpl,checkpoint:async()=>{},now:()=>clock,sleep:async ms=>{clock+=ms;},onAttention:async message=>events.push(['attention',message])});
   return {events,marks,tabs,chromeApi,create,mark:async changes=>marks.push(structuredClone(changes)),
     get clock(){return clock;},setAccount(value){account=value;}};
 }
@@ -119,11 +122,14 @@ test('collector has separate start and result deadlines and clears attention',as
   assert.equal(result,'collectionSucceeded');assert.equal(clock,110000);assert.equal(attention.at(-1),'');
 });
 test('unobserved start and non-ending loading never authorize an ERP lookup',async()=>{
-  for(const status of ['collectionUnavailable','collectionLoading']){
-    let clock=0;
-    await assert.rejects(()=>waitForWorkbenchCollection(async()=>({status}),
-      {now:()=>clock,sleep:async ms=>clock+=ms}),error=>error.outcomeUnknown===true);
-    assert.equal(clock,90000);
+  for(const startsAt of [Infinity,0,89000]){
+    let clock=0;const attention=[];
+    await assert.rejects(()=>waitForWorkbenchCollection(async()=>({
+      status:clock<startsAt?'collectionWaiting':'collectionLoading'
+    }),{now:()=>clock,sleep:async ms=>clock+=ms,onAttention:message=>attention.push(message)}),
+    error=>error.outcomeUnknown===true);
+    assert.equal(clock,(Number.isFinite(startsAt)?startsAt:0)+90000);
+    assert.equal(attention.at(-1),'');
   }
 });
 test('connection reads existing documents and genuine account/shop fields without creating or navigating',async()=>{
@@ -214,4 +220,52 @@ test('publishing rechecks the actual approved shop ID immediately before submiss
   await assert.rejects(()=>f.create().publish(row,'MX test shop',f.mark),error=>error.requestNotSent===true);
   assert.equal(f.events.filter(event=>event[0]==='submit').length,0);
   assert.equal(f.marks.some(mark=>mark.status==='publish_unknown'),false);
+});
+test('executor keeps a store-specific four-field snapshot when cross-store save loses its receipt',async()=>{
+  const verified={title:'Funda',description:'TPU',images:['https://img.ltwebstatic.com/case.jpg'],sku:['iPhone 16']};
+  const f=fixture({templateSku:verified.sku,loseSave:true});
+  const row={sid:'123456',accountId:'account-A',approvedShopId:'shop-1',temporaryShop:'Old shop',
+    verifiedShopId:'old-shop',template:'大孔仿液态TPU',sourceImages:verified.images,verified};
+  await assert.rejects(()=>f.create().publish(row,'MX test shop',f.mark),error=>error.outcomeUnknown);
+  const calls=f.events.filter(event=>event[0]==='script'&&event[1]==='erpPage').map(event=>event[2][0]);
+  assert.deepEqual(calls.map(call=>call.action),['prepareShop','template','fill','save']);
+  assert.ok(calls.every(call=>call.expectedShopId==='shop-1'));
+  assert.equal(f.marks.at(-1).pending.kind,'save');
+  assert.deepEqual(f.marks.at(-1).publishPreparation,{shop:'MX test shop',shopId:'shop-1',phase:'save',expected:verified});
+  assert.equal(f.events.filter(event=>event[0]==='submit').length,0);
+});
+test('executor refuses already-published items before touching the browser',async()=>{
+  const f=fixture();
+  await assert.rejects(()=>f.create().publish({status:'published'},'MX test shop',f.mark),error=>error.requestNotSent);
+  assert.equal(f.events.length,0);
+});
+test('cross-store failure re-verification saves and reads the approved shop without opening the publish dialog',async()=>{
+  const verified={title:'Funda',description:'TPU',images:['https://img.ltwebstatic.com/case.jpg'],sku:['iPhone 16']};
+  const f=fixture({templateSku:verified.sku});
+  const row={status:'publish_failed',sid:'123456',accountId:'account-A',approvedShopId:'shop-1',
+    temporaryShop:'Old shop',verifiedShopId:'old-shop',template:'大孔仿液态TPU',sourceImages:verified.images,verified};
+  assert.deepEqual(await f.create().preparePublication(row,'MX test shop',f.mark),verified);
+  const calls=f.events.filter(event=>event[0]==='script'&&event[1]==='erpPage').map(event=>event[2][0]);
+  assert.deepEqual(calls.map(call=>call.action),['prepareShop','template','fill','save']);
+  assert.ok(calls.every(call=>call.expectedShopId==='shop-1'));
+});
+test('shortcut readback compares the exact site, store and selected image position',async()=>{
+  let paths=[],images=['https://images.test/old.png','https://images.test/current.png'];
+  const title='Funda para teléfono con protección de TPU',scope={accountId:'account-A',erpId:'880001',site:'MX',shopId:'shop-1'};
+  const f=fixture({fetchImpl:async(url,options)=>{
+    paths.push(url);
+    assert.equal(options.credentials,'include');assert.equal(options.redirect,'error');
+    const body=new URLSearchParams(options.body);
+    assert.equal(body.get('siteList[0]'),'MX');assert.equal(body.get('detailIds[0]'),'880001');
+    const row={detailId:scope.erpId,site:scope.site,shopId:scope.shopId,title,imgUrls:images};
+    return Response.json({result:'success',collectItemInfoList:[{...row,shopId:'unrelated-shop',imgUrls:[images[1]]},row]});
+  }});
+  const executor=f.create();
+  const image={position:'main',index:1,url:images[1]};
+  await executor.verifyShortcutContent(scope,{title,images:[image]});
+  images.reverse();
+  await assert.rejects(()=>executor.verifyShortcutContent(scope,{title,images:[image]}),error=>error.code==='WORKBENCH_SHORTCUT_REVIEW');
+  await assert.rejects(()=>executor.verifyShortcutContent({...scope,accountId:'other-account'},{title,images:[image]}),/账号/);
+  assert.equal(paths.length,4);
+  assert.ok(paths.every(url=>url==='https://erp.91miaoshou.com/api/platform/tiktok/move/collect_box/getCollectItemInfoList'));
 });

@@ -5,6 +5,7 @@ import {createWorkbenchEngine} from '../src/workbench-engine.js';
 import {WORKBENCH_DEFAULTS,sourceId,screenPhoneCase,hasModel,validateDraft,validateAnalysis,validateEditSettings,analysisFingerprint,initialWorkbenchState} from '../src/workbench-model.js';
 import {buildWorkbenchRequest,parseWorkbenchResponse,COPY_SCHEMA,ANALYSIS_SCHEMA,aiSignature,readWorkbenchProvider,createWorkbenchAi} from '../src/workbench-ai.js';
 import {trustedWorkbenchSender,installWorkbenchBridge} from '../src/workbench-bridge.js';
+import {collectionActions,collectionQuota} from '../src/workbench-query.js';
 
 const NOW=Date.parse('2026-11-27T12:00:00Z');
 const settings={...WORKBENCH_DEFAULTS,temporaryShop:'MX Test',latestModels:['iPhone 16 Pro'],modelsReferenceUrl:'https://example.test/models',modelsReviewedOn:'2026-11-27'};
@@ -34,7 +35,7 @@ async function fixture(overrides={}){
   probe:async(c,before)=>{await before({signature});return {passed:true,signature,testedAt:NOW}},
   ...overrides.model
  };
- const engine=createWorkbenchEngine({store,createExecutor:options=>{overrides.onCreateExecutor?.(options);return exec;},createModel:()=>model,loadResources:async()=>resources,now:()=>NOW,id:()=>String(++count)});
+ const engine=createWorkbenchEngine({store,createExecutor:options=>{overrides.onCreateExecutor?.(options);return exec;},createModel:()=>model,loadResources:async()=>resources,now:overrides.now??(()=>NOW),id:()=>String(++count)});
  await engine.ready();await engine.dispatch('settings',{settings});await store.change(s=>{s.capability={passed:true,signature}});
  return {engine,store,exec,model,calls,setAccount:a=>{account=a},setSignature:s=>{signature=s}};
 }
@@ -108,6 +109,208 @@ test('per-call signature change stops before a second paid send',async()=>{
 test('published receipt is not inferred from a successful submission',async()=>{
  const f=await fixture({executor:{publication:async()=>({status:'submitted'})}});await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});await f.engine.drain();const p=(await f.engine.state()).products[0],preview=await f.engine.previewPublish({ids:[p.id],shop:'MX Test'});await f.engine.confirmPublish({token:preview.token,typed:'发布到 MX Test'});await f.engine.drain();assert.equal((await f.engine.state()).products[0].status,'submitted');
 });
+test('a pre-click published match releases its sole slot and selects the next link',async()=>{
+ const f=await fixture(),send=f.exec.collect,attempted=[];
+ f.exec.collect=async(row,mark)=>{
+  attempted.push(row.sid);
+  if(attempted.length===1){
+   const run=(await f.store.read()).runs[0];
+   assert.equal(run.items[row.id].collectionSlot,'active');
+   throw Object.assign(Error('already published'),{code:'WORKBENCH_ALREADY_PUBLISHED',requestNotSent:true});
+  }
+  return send(row,mark);
+ };
+ const urls=['41001','41002'].map(sid=>'https://www.shein.com.mx/p-p-'+sid+'.html');
+ const {runId}=await f.engine.start({workflow:'collect',quantity:1,urls,ids:[]});
+ await f.engine.drain();
+ let s=await f.store.read(),[first,second]=s.products,run=s.runs[0];
+ assert.deepEqual(attempted,['41001','41002']);
+ assert.equal(first.status,'published');assert.equal(first.pending,null);assert.equal(first.collectIntent,undefined);
+ assert.equal(run.items[first.id].collectionSlot,'');assert.equal(run.results[first.id],'skip');
+ assert.equal(run.items[second.id].collectionSlot,'success');assert.equal(run.status,'finished');
+ assert.equal(f.calls.filter(x=>x==='collect').length,1);
+ await f.engine.control({runId,command:'retry'});
+ await f.engine.drain();
+ s=await f.store.read();run=s.runs[0];
+ assert.equal(attempted.length,2);assert.equal(run.succeeded,1);assert.equal(run.progress.skipped,1);
+});
+test('a legacy blocked run can resume past a proven published skip without reconciling a phantom lock',async()=>{
+ const f=await fixture(),first='legacy-published',runId='legacy-blocked',sid='41003';
+ const url=key=>'https://www.shein.com.mx/p-p-'+key+'.html';
+ const item={id:first,sid,status:'published',collectionCheck:'tiktok_published',collectionSlot:'unknown',collectionPending:false,outcome:'skip'};
+ await f.store.change(s=>{
+  s.products.push({...item,accountId:'account-A',url:url(sid),pending:null,version:1});
+  s.runs.push({id:runId,accountId:'account-A',workflow:'collect',collectionGoal:true,quantity:1,status:'blocked',collectionHold:true,
+   urls:[url(sid),url('41004')],productIds:[first],done:[first],remaining:0,results:{[first]:'skip'},items:{[first]:item},events:[],calls:[]});
+ });
+ const legacy=await f.store.readRun(runId);
+ assert.equal(collectionQuota(legacy).available,1);assert.deepEqual(collectionActions(legacy).verify,[]);
+ await f.engine.control({runId,command:'resume'});await f.engine.drain();
+ const run=await f.store.readRun(runId);
+ assert.equal(run.status,'finished');assert.equal(run.items[first].collectionSlot,'');
+ assert.deepEqual(f.calls,['collect']);
+});
+async function savedProduct(f){
+ await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});
+ await f.engine.drain();
+ const row=(await f.store.read()).products[0];assert.equal(row.status,'saved_verified');return row;
+}
+test('publication approval expires ten minutes after preview and a valid approval can be consumed once',async()=>{
+ let clock=NOW;
+ const f=await fixture({now:()=>clock}),row=await savedProduct(f);
+ const preview=()=>f.engine.previewPublish({ids:[row.id],shop:'MX Test'});
+ const confirm=token=>f.engine.confirmPublish({token,typed:'发布到 MX Test'});
+ const expired=await preview();
+ assert.equal(expired.expiresAt-clock,600000);
+ clock=expired.expiresAt+1;
+ await assert.rejects(confirm(expired.token),/过期/);
+ assert.equal(f.calls.filter(action=>action==='publish').length,0);
+ assert.equal((await f.store.readProduct(row.id)).status,'saved_verified');
+ const fresh=await preview();
+ clock=fresh.expiresAt-1;
+ await confirm(fresh.token);await f.engine.drain();
+ await assert.rejects(confirm(fresh.token),/确认无效/);
+ assert.equal(f.calls.filter(action=>action==='publish').length,1);
+});
+async function submitProduct(f,id,shop='MX Test'){
+ const preview=await f.engine.previewPublish({ids:[id],shop});
+ const run=await f.engine.confirmPublish({token:preview.token,typed:'发布到 '+preview.shop});
+ await f.engine.drain();
+ return {...run,preview};
+}
+test('publication readback settles the original batch and subsequent retry cannot submit again',async()=>{
+ const f=await fixture();
+ const row=await savedProduct(f);
+ f.exec.publication=async()=>{throw Error('history unavailable after submitting');};
+ const {runId}=await submitProduct(f,row.id);
+ let run=await f.store.readRun(runId);
+ assert.equal(run.status,'blocked');assert.equal(run.results[row.id],'review');
+ f.exec.publication=async()=>({status:'published'});
+ await f.engine.dispatch('checkPublish',{ids:[row.id]});
+ run=await f.store.readRun(runId);
+ assert.equal(run.status,'finished');assert.equal(run.results[row.id],'success');assert.equal(run.items[row.id].status,'published');
+ assert.equal((await f.store.readProduct(row.id)).pending,null);
+ await f.engine.control({runId,command:'retry'});await f.engine.drain();
+ f.exec.publication=async()=>({status:'publish_unknown'});
+ await f.engine.dispatch('checkPublish',{ids:[row.id]});
+ assert.equal((await f.store.readProduct(row.id)).status,'published');
+ assert.equal(f.calls.filter(x=>x==='publish').length,1);
+});
+test('publish commit guard rejects a terminal status that appears while preparing the dialog',async()=>{
+ const f=await fixture(),row=await savedProduct(f);
+ let sends=0;
+ f.exec.publish=async(product,shop,mark)=>{
+  await f.store.change(s=>{Object.assign(s.products[0],{status:'published',pending:null});});
+  await mark({status:'publish_unknown',pending:{kind:'publish'}},{beforeSubmit:true});
+  sends++;
+ };
+ const {runId}=await submitProduct(f,row.id);
+ assert.equal(sends,0);
+ assert.equal((await f.store.readProduct(row.id)).status,'published');
+ assert.ok((await f.store.readRun(runId)).done.includes(row.id));
+});
+test('explicit publication failure can be reverified while preserving the receipt and requiring a new approval',async()=>{
+ const f=await fixture(),row=await savedProduct(f);
+ f.exec.publication=async()=>({status:'publish_failed'});
+ const {runId,preview}=await submitProduct(f,row.id);
+ let product=await f.store.readProduct(row.id);
+ const failed=structuredClone(product.publicationReceipt);
+ assert.equal(product.status,'publish_failed');assert.equal(failed.runId,runId);
+ await assert.rejects(()=>f.engine.previewPublish({ids:[row.id],shop:'MX Test'}));
+ let actual={...row.verified,description:'不同描述',images:[...row.verified.images,'https://example.test/other.png'],sku:['别的 SKU'],title:'不同标题'};
+ f.exec.preparePublication=async(input,shop)=>{assert.equal(input.approvedShopId,'shop-A');return actual;};
+ const rebuild=()=>f.engine.dispatch('reverifyPublish',{id:row.id,shop:'shop-A'});
+ await rebuild();await f.engine.drain();
+ product=await f.store.readProduct(row.id);
+ assert.equal(product.status,'publish_failed');
+ assert.deepEqual(product.verificationDifferences,['title','description','images','sku']);
+ assert.equal(f.calls.filter(x=>x==='publish').length,1);
+ actual=row.verified;
+ await rebuild();await f.engine.drain();
+ product=await f.store.readProduct(row.id);
+ assert.equal(product.status,'saved_verified');
+ assert.deepEqual(product.publicationReceipt,failed);
+ assert.deepEqual((await f.store.readRun(runId)).items[row.id].publicationReceipt,failed);
+ await f.engine.control({runId,command:'retry'});await f.engine.drain();
+ assert.equal(f.calls.filter(x=>x==='publish').length,1);
+ await assert.rejects(()=>f.engine.confirmPublish({token:preview.token,typed:'发布到 MX Test'}));
+ const fresh=await f.engine.previewPublish({ids:[row.id],shop:'shop-A'});
+ assert.notEqual(fresh.token,preview.token);assert.equal(fresh.expiresAt,NOW+600000);
+});
+test('cross-store lost save is verified only for the target store, including after manual ACK',async()=>{
+ const f=await fixture(),row=await savedProduct(f),baseContext=f.exec.context;
+ f.exec.context=async()=>{const c=await baseContext();return {...c,erp:{...c.erp,shops:[...c.erp.shops,{id:'shop-B',name:'MX Other',site:'MX'}]}};};
+ let preparations=0,historyReads=0,checks=0;
+ f.exec.publish=async(p,shop,mark)=>{
+  assert.equal(p.approvedShopId,'shop-B');preparations++;
+  await mark({publishPreparation:{shop,shopId:'shop-B',phase:'save',expected:p.verified},pending:{kind:'save',expected:p.verified}});
+  throw Object.assign(Error('lost target save'),{outcomeUnknown:true});
+ };
+ f.exec.publication=async()=>{historyReads++;return {status:'published'};};
+ const {runId}=await submitProduct(f,row.id,'shop-B');
+ let product=await f.store.readProduct(row.id);
+ assert.equal(product.status,'needs_review');assert.equal(product.publishPreparation.shopId,'shop-B');
+ assert.equal(product.pending.id,product.publishPreparation.actionId);
+ await assert.rejects(()=>f.engine.dispatch('checkPublish',{ids:[row.id]}),/正式上架/);
+ assert.equal(historyReads,0);
+ const saveExpected=structuredClone(product.publishPreparation.expected);
+ await f.engine.dispatch('acknowledge',{id:row.id,pendingId:product.pending.id});
+ product=await f.store.readProduct(row.id);
+ assert.equal(product.pending,null);assert.equal(product.status,'needs_review');
+ assert.deepEqual(product.publishPreparation.expected,saveExpected);
+ await assert.rejects(()=>f.engine.previewPublish({ids:[row.id],shop:'shop-A'}));
+ f.exec.erp=async(action,args)=>{
+  assert.equal(action,'verifySaved');assert.equal(args.shop,'shop-B');assert.equal(args.expectedShopId,'shop-B');
+  assert.equal(args.expectedAccountId,'account-A');assert.deepEqual(args.expected,saveExpected);
+  return ++checks===1?{...args.expected,sku:['错误规格']}:args.expected;
+ };
+ await assert.rejects(()=>f.engine.dispatch('checkSave',{id:row.id}),/不一致/);
+ product=await f.store.readProduct(row.id);
+ assert.equal(product.status,'needs_review');assert.deepEqual(product.verificationDifferences,['sku']);
+ await f.engine.dispatch('checkSave',{id:row.id});
+ product=await f.store.readProduct(row.id);
+ assert.equal(product.status,'saved_verified');assert.equal(product.verifiedShopId,'shop-B');
+ assert.equal(product.publishPreparation,null);
+ assert.equal((await f.store.readRun(runId)).results[row.id],'skip');
+ await f.engine.control({runId,command:'retry'});await f.engine.drain();
+ assert.equal(preparations,1);assert.equal(historyReads,0);
+});
+test('acknowledged pre-save preparation can be explicitly retried without submitting',async()=>{
+ const f=await fixture(),row=await savedProduct(f);
+ f.exec.publish=async(p,shop,mark)=>{
+  await mark({pending:{kind:'prepareShop'},publishPreparation:{shop,shopId:'shop-A',phase:'prepare',expected:p.verified}});
+  throw Object.assign(Error('lost prepare response'),{outcomeUnknown:true});
+ };
+ await submitProduct(f,row.id);
+ let current=await f.store.readProduct(row.id);
+ const recover=()=>f.engine.dispatch('reverifyPublish',{id:row.id,shop:'shop-A'});
+ await assert.rejects(recover);
+ await f.engine.dispatch('acknowledge',{id:row.id,pendingId:current.pending.id});
+ current=await f.store.readProduct(row.id);assert.equal(current.status,'needs_review');assert.equal(current.pending,null);
+ f.exec.preparePublication=async(p,shop,mark,{reprepare})=>{assert.equal(reprepare,true);return p.verified;};
+ await recover();await f.engine.drain();
+ assert.equal((await f.store.readProduct(row.id)).status,'saved_verified');
+});
+test('legacy pending cross-store save uses the original run shop and its nested expectation',async()=>{
+ const f=await fixture(),row=await savedProduct(f),baseContext=f.exec.context;
+ f.exec.context=async()=>{const c=await baseContext();return {...c,erp:{...c.erp,shops:[...c.erp.shops,{id:'shop-B',name:'MX Other',site:'MX'}]}};};
+ f.exec.publish=async(p,shop,mark)=>{
+  await mark({pending:{kind:'save',shop,sid:p.sid,expected:p.verified}});
+  throw Object.assign(Error('legacy save response missing'),{outcomeUnknown:true});
+ };
+ const {runId}=await submitProduct(f,row.id,'shop-B');
+ const pending=await f.store.readProduct(row.id);
+ assert.equal(pending.publishPreparation,undefined);
+ assert.equal(pending.saveExpected,null);
+ assert.deepEqual((await f.engine.dispatch('detail',{id:row.id})).publishPreparation.expected,row.verified);
+ f.exec.erp=async(action,args)=>{
+  assert.equal(action,'verifySaved');assert.equal(args.shop,'shop-B');
+  return args.expected;
+ };
+ await f.engine.dispatch('checkSave',{id:row.id});
+ assert.equal((await f.store.readProduct(row.id)).verifiedShopId,'shop-B');
+ assert.equal((await f.store.readRun(runId)).results[row.id],'skip');
+});
 test('unknown claim stays unresolved when only the common box is found',async()=>{
  const f=await fixture({executor:{collect:async(row,mark)=>{await mark({collectIntent:true,claimIntent:true,pending:{kind:'claim'}});throw Object.assign(new Error('unknown claim'),{outcomeUnknown:true})},verifyCollection:async()=>({found:true,collectionCheck:'common_unclaimed',status:'needs_review'})}});
  await f.engine.start({workflow:'collect',quantity:1,urls:[],ids:[]});await f.engine.drain();const p=(await f.engine.state()).products[0];await f.engine.dispatch('verifyCollection',{id:p.id});const current=(await f.engine.state()).products[0];assert.equal(current.pending.kind,'claim');assert.notEqual(current.status,'collected');assert.notEqual(current.collectionVerified,true);
@@ -169,10 +372,62 @@ test('the source read does not send image credentials or request protected local
  }});
  const url='https://another-cdn.test/image.png';
  assert.equal((await ai.verifySource({urls:[url]})).length,1);
- for(const unsafe of ['https://user:password@another-cdn.test/image.png','http://another-cdn.test/image.png','https://127.0.0.1/image.png','https://files.local/image.png']){
+ for(const unsafe of ['https://user:password@another-cdn.test/image.png','http://another-cdn.test/image.png','https://127.0.0.1/image.png','https://files.local/image.png','https:///','https://cdn/image.png']){
   await assert.rejects(ai.verifySource({urls:[unsafe]}),/公开 HTTPS/);
  }
  assert.deepEqual(requested,[url]);
+});
+test('source reading starts an 18-second timer and stops before paid work; full edit starts a 90-second timer after recording intent',async t=>{
+ const trace=[],config={type:'compatible',baseUrl:'https://ai.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
+ const timeout=new DOMException('fixture deadline expired','TimeoutError');
+ let signal;
+ t.mock.method(AbortSignal,'timeout',ms=>{
+  trace.push(ms);
+  signal=AbortSignal.abort(timeout);
+  return signal;
+ });
+ const ai=createWorkbenchAi({resources,providerLoader:async()=>config,chromeApi:{},fetcher:async(_url,options)=>{
+  assert.equal(options.signal,signal);
+  assert.equal(options.credentials,'omit');
+  assert.equal(options.redirect,'error');
+  trace.push(options.method==='POST'?'post':'download');
+  options.signal.throwIfAborted();
+ }});
+ const requested={...source,urls:['https://cdn.fixture.test/original.png']};
+ const claim=async()=>{trace.push('claim');};
+ await assert.rejects(ai.analyze(requested,settings,claim),{code:'WORKBENCH_IMAGE_READ'});
+ assert.deepEqual(trace.splice(0),[18000,'download']);
+ await assert.rejects(ai.copy(analysis,requested,requested.sku,settings,claim),{
+  code:'WORKBENCH_AI_UNKNOWN',outcomeUnknown:true
+ });
+ assert.deepEqual(trace,['claim',90000,'post']);
+});
+test('craft source validation accepts at most 30 originals and rejects sizes above 20 million bytes before claiming AI',async()=>{
+ const config={type:'compatible',baseUrl:'https://ai.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
+ const urls=Array.from({length:31},(_,index)=>'https://cdn.fixture.test/image-'+index+'.png');
+ let claimed=0,reads=0,posts=0,bytes=1;
+ const ai=createWorkbenchAi({resources,providerLoader:async()=>config,chromeApi:{runtime:{getURL:path=>'chrome-extension://fixture/'+path}},fetcher:async(url,options)=>{
+  if(options.method==='POST'){
+   posts++;
+   return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(analysis)}}]});
+  }
+  if(url.startsWith('https://'))reads++;
+  return new Response(new Blob([new Uint8Array(bytes)],{type:'image/png'}));
+ }});
+ const claim=async()=>{claimed++;};
+ for(const invalid of [[],urls]){
+  await assert.rejects(ai.analyze({...source,urls:invalid},settings,claim),/来源产品图/);
+ }
+ assert.deepEqual([reads,claimed,posts],[0,0,0]);
+ bytes=20000001;
+ await assert.rejects(ai.analyze({...source,urls:urls.slice(0,1)},settings,claim),/格式或大小/);
+ assert.deepEqual([reads,claimed,posts],[1,0,0]);
+ bytes=20000000;
+ assert.equal((await ai.verifySource({urls:urls.slice(0,1)})).length,1);
+ bytes=1;
+ const result=await ai.analyze({...source,urls:urls.slice(0,30)},settings,claim);
+ assert.equal(result._imageHashes.length,30);
+ assert.deepEqual([reads,claimed,posts],[32,1,1]);
 });
 test('actual sent AI validation failure retains a receipt and never claims request-not-sent',async()=>{
  let claimed=0,posted=0;const config={type:'compatible',baseUrl:'https://api.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};

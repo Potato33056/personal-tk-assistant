@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>订单自动录单 · TK极光预览</title>
+  <link rel="stylesheet" href="../../src/app.css">
+  <link rel="stylesheet" href="../../src/workbench-workspace.css">
+  <link rel="stylesheet" href="./preview.css">
+  <script src="./preview.js" defer></script>
+</head>
+<body>
+  <div class="shell" id="preview-shell">
+    <a class="skip-link" href="#workspace">跳到当前页面内容</a>
+    <div class="layout">
+      <aside class="sidebar">
+        <header class="chrome">
+          <div class="brand">
+            <span class="logo" aria-hidden="true">极</span>
+            <div class="brand-copy"><strong>TK极光</strong><span class="version">个人试用版 0.2.68</span></div>
+          </div>
+          <button type="button" class="nav-toggle" aria-controls="preview-nav" aria-expanded="false">菜单</button>
+        </header>
+        <nav id="preview-nav" class="nav-items" aria-label="主菜单"></nav>
+        <button type="button" class="nav-collapse" aria-expanded="true"><span aria-hidden="true">‹</span><span class="nav-label">收起菜单</span></button>
+      </aside>
+      <main class="main" id="workspace" tabindex="-1">
+        <header class="heading">
+          <div class="heading-title">
+            <h1>订单匹配与推工</h1>
+            <div class="connection" data-connected="false">多鸿 ERP · 录单预览</div>
+          </div>
+          <div class="heading-actions"><button type="button" id="reset-preview">重置预览</button></div>
+        </header>
+
+        <div class="wb-workspace ae-workspace">
+          <section class="surface ae-settings" aria-label="匹配设置">
+            <div class="ae-settings-copy">
+              <div class="ae-title-line"><h2>自动录单</h2><span class="wb-state wb-state--active">演示数据</span></div>
+              <p>逐个子单用自己的订单图片匹配广墨材质和本地图稿。</p>
+            </div>
+            <div class="ae-settings-actions">
+              <div class="ae-folder-setting">
+                <span class="ae-label">设计稿目录</span>
+                <div class="ae-folder-line">
+                  <span id="folder-path" class="ae-folder-path">D:\印花图库</span>
+                  <button type="button" id="change-folder">更换</button>
+                </div>
+              </div>
+              <button type="button" class="primary" id="run-match">自动匹配并填入</button>
+            </div>
+          </section>
+
+          <section class="surface ae-order" aria-labelledby="order-title">
+            <header class="ae-order-head">
+              <div>
+                <h2 id="order-title">修改商品 / 赠品</h2>
+                <div class="ae-order-meta"><span>订单 <strong>DEMO-0008</strong></span><span>墨西哥店铺</span><span>2 条子单</span></div>
+              </div>
+              <span class="wb-state wb-state--warning">待审核</span>
+            </header>
+            <div id="order-lines"></div>
+            <footer class="ae-order-footer">
+              <div id="match-summary" role="status" aria-live="polite"></div>
+              <button type="button" class="primary" id="confirm-order" disabled>确定</button>
+            </footer>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <dialog class="wb-modal ae-modal" id="review-dialog" aria-labelledby="review-title">
+    <header><h2 id="review-title">核对图片名称</h2><button type="button" class="ae-close" data-close aria-label="关闭">×</button></header>
+    <div class="ae-modal-body">
+      <div id="review-source" class="ae-review-source"></div>
+      <fieldset class="ae-review-list">
+        <legend>选择匹配的设计稿</legend>
+        <div id="review-candidates"></div>
+      </fieldset>
+    </div>
+    <footer><button type="button" data-close>取消</button><button type="button" class="primary" id="apply-candidate" disabled>确认填入</button></footer>
+  </dialog>
+
+  <dialog class="wb-modal ae-modal ae-folder-modal" id="folder-dialog" aria-labelledby="folder-title">
+    <header><h2 id="folder-title">更换设计稿目录</h2><button type="button" class="ae-close" data-close aria-label="关闭">×</button></header>
+    <div class="ae-modal-body">
+      <label class="ae-folder-field">目录路径<input type="text" id="folder-input" maxlength="180" required></label>
+      <p class="muted">目录仅用于预览展示。</p>
+    </div>
+    <footer><button type="button" data-close>取消</button><button type="button" class="primary" id="apply-folder">使用此目录</button></footer>
+  </dialog>
+</body>
+</html>

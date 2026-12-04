@@ -7,7 +7,7 @@ await fs.mkdir(reports,{recursive:true});
 const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true});
 const report={externalRequests:0,checks:[]};
 try{
-  const context=await browser.newContext();await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin){report.externalRequests++;return route.abort();}const file=url.pathname.slice(1);if(['workbench-store.js','workbench-model.js','workbench-query.js'].includes(file))return route.fulfill({contentType:'text/javascript',path:path.resolve('src',file)});return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Offline store fixture</title>'});});
+  const context=await browser.newContext();await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin){report.externalRequests++;return route.abort();}const file=url.pathname.slice(1);if(['workbench-store.js','workbench-model.js','workbench-query.js','workbench-engine.js','workbench-phone-models.js','workbench-shops.js','workbench-shortcuts.js','miaoshou-page-tools-history.js'].includes(file))return route.fulfill({contentType:'text/javascript',path:path.resolve('src',file)});return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Offline store fixture</title>'});});
   const page=await context.newPage();await page.goto(origin);
   report.result=await page.evaluate(async()=>{
     const {createWorkbenchStore}=await import('/workbench-store.js'),{initialWorkbenchState}=await import('/workbench-model.js');
@@ -62,6 +62,42 @@ try{
     return {origins:run.collectionOrigins,item:run.items.two.collectionOrigin,counts:summary.progress.collection,callCount:summary.callCount,issues:summary.issues};
   });
   assert.deepEqual(corrected,{origins:{one:'existing'},item:'',counts:{existing:1,new:0,claimed:0,verified:0},callCount:4,issues:1});
+  const stale=await page.evaluate(async()=>{
+    const {createWorkbenchStore}=await import('/workbench-store.js'),{createWorkbenchEngine}=await import('/workbench-engine.js');
+    const {collectionQuota}=await import('/workbench-query.js');
+    const store=createWorkbenchStore({name:'workbench-v6-stale-receipt-fence'});
+    const peer=createWorkbenchStore({name:'workbench-v6-stale-receipt-fence'});
+    const sid='561234',itemId='case';
+    await store.change(s=>{s.products.push({id:itemId,sid,url:'https://www.shein.com.mx/p-p-'+sid+'.html',accountId:'A',status:'candidate',version:1});});
+    let enter,resume;
+    const entered=new Promise(resolve=>{enter=resolve;});
+    const release=new Promise(resolve=>{resume=resolve;});
+    const executor={
+      context:async()=>({erp:{accountId:'A',connected:true,shops:[]}}),
+      sourceDetails:async()=>({sourceId:sid,title:'Funda de TPU para iPhone 16',category:'Fundas para móviles',features:'TPU',image:'https://images.test/case.png'}),
+      collect:async(_row,mark)=>{
+        enter();await release;
+        await mark({status:'collected',collectionCheck:'tiktok_pending',collectionOrigin:'new',collected:true,pending:null});
+        return {collected:true};
+      }
+    };
+    const engine=createWorkbenchEngine({store,createExecutor:()=>executor,loadResources:async()=>({catalog:{entries:[{name:'Fixture TPU'}]},rules:{}})});
+    const {runId}=await engine.start({workflow:'collect',quantity:1,ids:[itemId],urls:[]});
+    await entered;
+    const before=await peer.readProduct(itemId),runBefore=await peer.readRun(runId);
+    await peer.update({productIds:[itemId]},s=>{
+      const row=s.products[0];row.version++;row.pending={id:'newer-id',runId:'newer-batch',kind:'claim',unknown:true};row.status='needs_review';
+    });
+    const latest=await peer.readProduct(itemId);
+    resume();await engine.drain();
+    const after=await store.readProduct(itemId),run=await store.readRun(runId);
+    await store.close();await peer.close();
+    return {durable:before.receiptFence.actionId===before.pending.id&&before.receiptFence.version===before.version&&
+      JSON.stringify(before.receiptFence)===JSON.stringify(runBefore.receiptFence),
+      same:JSON.stringify(after)===JSON.stringify(latest),success:collectionQuota(run).success,done:run.done.length};
+  });
+  assert.deepEqual(stale,{durable:true,same:true,success:0,done:0});
+  report.checks.push('two IndexedDB connections commit the four-field fence and reject a stale collection callback without changing the newer lock or settling the quota');
   report.checks.push('actual IndexedDB v5 upgrade corrects historical collect-only false receipts and preserves unrelated summary fields');
   report.checks.push('actual IndexedDB v1 migration preserves pending, approvals and all calls/events','default deep product page uses indexes and cursor.advance rather than full summary getAll','deep event/call history page uses owner-qualified bounded cursors','recovery loads pending products only; scoped update retains every other heavy detail and appends one event');
 }finally{await browser.close();await fs.writeFile(path.join(reports,'workbench-store-smoke.json'),JSON.stringify(report,null,2));}

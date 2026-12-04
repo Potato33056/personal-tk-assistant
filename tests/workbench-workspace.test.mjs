@@ -31,7 +31,8 @@ test('workbench filtering, sorting and pagination include real loaded records wi
 test('publication selection excludes missing proofs, removed products and uncertain operations',()=>{
   const rows=[{id:'ready',status:'saved_verified',verified:{title:'valid'}},{id:'no-proof',status:'saved_verified'},
     {id:'old',status:'saved_verified',verified:{},removed:true},{id:'pending',status:'saved_verified',verified:{},pending:{id:'new-claim'}},
-    {id:'unknown',status:'publish_unknown',verified:{}},{id:'draft',status:'collected'}];
+    {id:'unknown',status:'publish_unknown',verified:{}},{id:'draft',status:'collected'},
+    {id:'preparation',status:'saved_verified',verified:{},publishPreparation:{phase:'save'}}];
   assert.deepEqual(workbenchPublishableIds(rows,rows.map(row=>row.id)),['ready']);
   assert.deepEqual(workbenchPublishableIds(rows,['no-such-record']),[]);
 });

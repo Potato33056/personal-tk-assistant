@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createMemoryWorkbenchStore} from '../src/workbench-store.js';
 import {createWorkbenchEngine} from '../src/workbench-engine.js';
 import {initialWorkbenchState} from '../src/workbench-model.js';
+import {collectionQuota} from '../src/workbench-query.js';
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
@@ -40,4 +41,106 @@ test('collection verification started while idle cannot clear a subsequently sta
   f.response.resolve({found:true,collected:true,status:'collected',collectionCheck:'tiktok_pending'});
   try{await assert.rejects(stale,/变化|更新|执行|任务/);assert.equal((await f.store.readProduct('p')).pending.id,current.pending.id);assert.equal(reads,1);}
   finally{collect.resolve({collected:true});await f.engine.drain();await tick();}
+});
+
+function liveTask({erp={},model={}}={}){
+ const state=initialWorkbenchState();
+ state.settings={...state.settings,temporaryShop:'mx',modelsMode:'manual',latestModels:['iPhone 16 Pro'],modelsReferenceUrl:'https://example.test/models',modelsReviewedOn:'2026-12-01'};
+ state.capability={passed:true,signature:'signature'};
+ state.products=[{id:'p',sid:'12345',url:'https://www.shein.com.mx/p-p-12345.html',accountId:'A',status:'collected',collected:true,version:1}];
+ const source={text:'Funda para iPhone 16 Pro',urls:['https://example.test/p.png'],sku:['iPhone 16 Pro']};
+ const draft={title:'Funda protectora para iPhone 16 Pro',description:'TPU flexible.',models:['iPhone 16 Pro']};
+ const actual={...draft,images:source.urls,sku:source.sku};
+ const analysis={template_name:'大孔仿液态TPU',confidence:1,material_evidence:'TPU',case_type:'Funda',image_issues:[],needs_review:false,supported_models:[{name:'iPhone 16 Pro',evidence:'iPhone 16 Pro'}]};
+ const store=createMemoryWorkbenchStore(state),clock=()=>Date.parse('2026-12-04T12:00:00Z');
+ const executor={runtime:{accountId:'A'},context:async()=>({erp:{connected:true,accountId:'A',shops:[{id:'mx',name:'MX',site:'MX'}]}}),
+  sourceDetails:async row=>({sourceId:row.sid,title:'Funda TPU',category:'Fundas para móviles',features:'TPU',image:source.urls[0]}),
+  erp:async(action,args)=>erp[action]?erp[action](args):({source,template:{sku:source.sku},fill:actual,save:actual})[action]||{}};
+ const engine=createWorkbenchEngine({store,createExecutor:()=>executor,createModel:()=>({
+  signature:async()=>'signature',
+  analyze:async(_source,_settings,before)=>{await before({signature:'signature'});return analysis;},
+  copy:async(_analysis,_source,_sku,_settings,before)=>{await before({signature:'signature'});return draft;},
+  ...model
+ }),loadResources:async()=>({catalog:{entries:[{name:analysis.template_name,sha256:'fixture'}]},rules:{}}),now:clock});
+ return {store,engine,executor,analysis,actual};
+}
+
+for(const takeover of ['same-action-new-version','new-action','different-item','new-batch','settled-batch-item'])test('late AI success cannot replace '+takeover,async()=>{
+ const entered=deferred(),response=deferred();
+ const f=liveTask({model:{analyze:async(_source,_settings,before)=>{await before({signature:'signature'});entered.resolve();return response.promise;}}});
+ const {runId}=await f.engine.start({workflow:'edit',quantity:1,ids:['p'],urls:[]});
+ await entered.promise;
+ const sent=await f.store.readProduct('p');
+ assert.equal(sent.receiptFence.batchId,runId);assert.equal(sent.receiptFence.itemId,'p');
+ assert.equal(sent.receiptFence.actionId,sent.pending.id);assert.equal(sent.receiptFence.version,sent.version);
+ await f.store.change(s=>{
+  const row=s.products[0];
+  if(takeover==='same-action-new-version')row.version++;
+  if(takeover==='new-action')row.pending={id:'new-action',runId,kind:'save'};
+  if(takeover==='different-item')row.receiptFence={...row.receiptFence,itemId:'different-item'};
+  if(takeover==='new-batch'){
+   row.pending={id:sent.pending.id,runId:'new-run',kind:'ai'};
+   row.receiptFence={...row.receiptFence,batchId:'new-run'};
+  }
+  if(takeover==='settled-batch-item')s.runs[0].results={p:'review'};
+  row.title='new local title';row.status='needs_review';
+ });
+ const current=await f.store.readProduct('p');
+ response.resolve({...f.analysis,material_evidence:'stale analysis'});
+ await f.engine.drain();
+ assert.deepEqual(await f.store.readProduct('p'),current);
+ const run=await f.store.readRun(runId);
+ assert.equal(run.calls[0].status,'sending');
+ assert.equal(run.done.length,0);
+});
+
+test('late save with the same action ID cannot clear a newer lock version or grant publish readiness',async()=>{
+ const entered=deferred(),response=deferred();
+ const f=liveTask({erp:{save:async()=>{entered.resolve();return response.promise;}}});
+ const {runId}=await f.engine.start({workflow:'edit',quantity:1,ids:['p'],urls:[]});
+ await entered.promise;
+ await f.store.change(s=>{const row=s.products[0];row.version++;row.pending.unknown=true;row.status='needs_review';row.error='new save evidence';});
+ const pending=await f.store.readProduct('p');
+ response.resolve(f.actual);await f.engine.drain();
+ assert.deepEqual(await f.store.readProduct('p'),pending);
+ assert.equal((await f.store.readRun(runId)).done.length,0);
+ await assert.rejects(()=>f.engine.previewPublish({ids:['p'],shop:'mx'}));
+});
+
+test('late AI rejection cannot change an acknowledged or superseded call or a newer pending operation',async()=>{
+ const entered=deferred(),response=deferred();
+ const f=liveTask({model:{analyze:async(_source,_settings,before)=>{await before({signature:'signature'});entered.resolve();return response.promise;}}});
+ const {runId}=await f.engine.start({workflow:'edit',quantity:1,ids:['p'],urls:[]});
+ await entered.promise;
+ await f.store.change(s=>{
+  const row=s.products[0],run=s.runs.find(value=>value.id===runId);
+  run.calls[0].status='acknowledged';
+  row.pending={id:'new-paid',runId:'other',kind:'ai'};row.version++;row.status='needs_review';
+ });
+ const current=await f.store.readProduct('p');
+ response.reject(Object.assign(Error('old timeout'),{outcomeUnknown:true}));
+ await f.engine.drain();
+ assert.deepEqual(await f.store.readProduct('p'),current);
+ assert.equal((await f.store.readRun(runId)).calls[0].status,'acknowledged');
+});
+
+test('late collection callback cannot move the reserved slot or clear a claim owned by another operation',async()=>{
+ const f=liveTask(),entered=deferred(),resume=deferred();
+ await f.store.change(s=>{s.products[0].status='candidate';s.products[0].collected=false;});
+ f.executor.collect=async(_row,mark)=>{
+  entered.resolve();
+  await resume.promise;
+  await mark({collected:true,status:'collected',collectionOrigin:'new',collectionCheck:'tiktok_pending',pending:null});
+  return {collected:true};
+ };
+ const {runId}=await f.engine.start({workflow:'collect',quantity:1,ids:['p'],urls:[]});
+ await entered.promise;
+ await f.store.change(s=>{const row=s.products[0];row.version++;row.pending={id:'new-claim',runId:'other-run',kind:'claim',unknown:true};});
+ const current=await f.store.readProduct('p');
+ resume.resolve();await f.engine.drain();
+ assert.deepEqual(await f.store.readProduct('p'),current);
+ const run=await f.store.readRun(runId);
+ assert.equal(collectionQuota(run).success,0);
+ assert.equal(run.items.p.collectionSlot,'active');
+ assert.deepEqual(run.done,[]);
 });

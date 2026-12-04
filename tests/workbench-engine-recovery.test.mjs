@@ -4,6 +4,7 @@ import {createWorkbenchEngine} from '../src/workbench-engine.js';
 import {createMemoryWorkbenchStore} from '../src/workbench-store.js';
 import {initialWorkbenchState,sourceUrl} from '../src/workbench-model.js';
 import {runSummary} from '../src/workbench-query.js';
+import {installWorkbenchBridge} from '../src/workbench-bridge.js';
 
 const now=Date.parse('2026-12-02T12:00:00Z');
 const proof={title:'Funda TPU para iPhone 16 Pro',category:'Fundas para móviles',features:'TPU',image:'https://img.ltwebstatic.com/case.jpg'};
@@ -176,6 +177,48 @@ test('read-only polling reconciles a delayed receipt once and a long absence sta
  assert.equal((await store.readProduct(row.id)).collectionCheck,'missing');
  assert.equal((await store.readProduct(row.id)).pending.kind,'collect');
  assert.equal(writes,2);
+});
+test('automatic collection readback is due at the minimum spacing and ends five minutes after the original intent',async()=>{
+ const {engine,exec,store,advance}=fixture();
+ let sends=0,reads=0;
+ exec.collect=async(_row,mark)=>{
+  sends++;
+  await mark({collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect'}});
+  throw Object.assign(new Error('fixture collection timeout'),{outcomeUnknown:true});
+ };
+ exec.verifyCollection=async()=>{reads++;return {found:false,collectionCheck:'missing'};};
+ const {runId}=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('731')]});
+ await engine.drain();
+ const {id,pending}=(await store.read()).products[0];
+ assert.equal(pending.startedAt,now);
+ for(const [delta,expected] of [[24999,0],[1,1],[24999,1],[1,2],[250000,3],[1,3]]){
+  advance(delta);await engine.pollCollection();assert.equal(reads,expected);
+ }
+ const row=await store.readProduct(id),run=await store.readRun(runId);
+ assert.equal(row.pending.id,pending.id);
+ assert.equal(row.pending.startedAt,pending.startedAt);
+ assert.equal(run.items[id].collectionSlot,'unknown');
+ assert.equal(run.succeeded,0);
+ await engine.dispatch('verifyCollection',{id});
+ assert.equal(reads,4);assert.equal(sends,1);
+ assert.equal((await store.readProduct(id)).pending.id,pending.id);
+});
+test('an unresolved collection schedules the next background check in half a minute', {timeout:2000}, async t=>{
+ const store=createMemoryWorkbenchStore(initialWorkbenchState());
+ const scheduled=Promise.withResolvers();
+ const {promise,resolve}=scheduled;
+ store.readActivity=async()=>({pending:true,active:false});
+ const bridge=installWorkbenchBridge({
+  store,resourcesLoader:async()=>({}),
+  chromeApi:{
+   runtime:{onMessage:{addListener(){},removeListener(){}}},
+   alarms:{create:(name,options)=>resolve({name,options}),clear:()=>resolve(null)}
+  }
+ });
+ t.after(()=>bridge.dispose());
+ const alarm=await promise;
+ assert.ok(alarm?.name);
+ assert.deepEqual(alarm.options,{delayInMinutes:0.5});
 });
 test('old in-box evidence never counts as a receipt when this batch cannot read the TK row',async()=>{
  const {engine,store,exec}=fixture();await engine.ready();

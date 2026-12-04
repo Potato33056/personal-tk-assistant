@@ -21,11 +21,12 @@ self.request=async(action,payload={})=>{self.calls.push({action,payload});
  if(action==='catalog')return {entries:[{name:'TPU'}]};
  if(action==='records')return {run:structuredClone(self.run),items:self.batchItems,events:self.batchEvents||Array.from({length:20},(_,i)=>payload.runId&&i===0?{at:Date.now(),stage:'任务操作',message:'retry'}:{at:Date.now(),stage:'save',message:'模拟步骤 '+((payload.page-1)*20+i)}),calls:[{id:'call-safe',kind:'analysis',status:'completed',model:'fixture-model',receipt:{usage:{total_tokens:123}}}],pageInfo:{page:payload.page,pageSize:20,pages:5,total:100}};
  if(action==='verifyCollectionBatch')return {results:[{collectionCheck:'missing'}]};
+ if(action==='shortcutChoices')return {choices:[{kind:'title',title:'Funda verificada para iPhone 16',ref:{kind:'title',site:'MX',receipt:'saved-title'}}]};
  if(action==='previewPublish'){const result={token:'fixture-publish-token',shop:payload.shop,site:'MX',expiresAt:Date.now()+600000,products:self.rows.filter(row=>payload.ids.includes(row.id))};if(self.holdPreview)await new Promise(resolve=>self.releasePreview=resolve);return result;}
  if(action==='resumeVerification'){self.run.status='queued';self.run.waiting=null;self.revision++;}
  return {accepted:true};
 };
-self.mount=view=>{self.runner?.destroy();self.runner=mountProductWorkbench(document.querySelector('#host'),{view,request:self.request,modal:document.querySelector('dialog'),notify:message=>self.notifications.push(message)});};self.mount('workbench');self.ready=true;
+self.mount=(view,collection)=>{self.runner?.destroy();self.runner=mountProductWorkbench(document.querySelector('#host'),{view,collection,request:self.request,modal:document.querySelector('dialog'),notify:message=>self.notifications.push(message)});};self.mount('workbench');self.ready=true;
 </script>`;
 const report={realShop:false,realAI:false,externalRequests:0,checks:[],benchmarks:[]};
 const browser=await chromium.launch({executablePath:testChromeExecutable(path.resolve('reports')),headless:true});
@@ -54,6 +55,31 @@ try{
  report.checks.push('canceling an in-flight publication preview prevents a late confirmation from reopening');
  await page.evaluate(()=>{self.detailOverride={status:'needs_review',pending:{id:'save-unknown',kind:'save'},saveExpected:{title:'Saved title'}};});await page.locator('[data-wb-row="row-0"] [data-wb-action=detail]').click();await page.locator('[data-wb-action=detail-check-save]').click();await page.waitForFunction(()=>self.calls.some(call=>call.action==='checkSave'));assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='checkSave').payload),{id:'row-0'});assert.equal(await page.evaluate(()=>self.calls.some(call=>['saveDraft','start'].includes(call.action))),false);await page.keyboard.press('Escape');await page.evaluate(()=>{self.detailOverride=null;});
  report.checks.push('unknown save offers its exact readonly result check without triggering AI or another save');
+ await page.evaluate(()=>{
+   self.shops=[{id:'old-shop',name:'Original shop',site:'MX'},{id:'final-shop',name:'Release shop',site:'MX'}];
+   self.detailOverride={status:'publish_failed',verified:{title:'Saved title'},finalShopId:'final-shop',version:7};
+   self.revision++;return self.runner.refresh();
+ });
+ await page.locator('[data-wb-row="row-0"] [data-wb-action=detail]').click();
+ await page.locator('[data-wb-action=detail-reverify-publish]').click();
+ assert.equal(await page.locator('[data-wb-reverify-shop]').inputValue(),'final-shop');
+ await page.locator('[data-wb-reverify-shop]').selectOption('old-shop');
+ await page.locator('[data-wb-action=confirm-reverify]').click();
+ await page.waitForFunction(()=>self.calls.some(call=>call.action==='reverifyPublish'));
+ assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='reverifyPublish').payload),{id:'row-0',shop:'old-shop',version:7});
+ assert.equal(await page.evaluate(()=>self.calls.some(call=>call.action==='confirmPublish')),false);
+ await page.locator('dialog[open]').waitFor({state:'hidden'});
+ await page.evaluate(()=>{
+   self.detailOverride={status:'needs_review',pending:{id:'prep-save',kind:'save'},publishPreparation:{phase:'save',shop:'Release shop',shopId:'final-shop',expected:{images:['https://fixture.test/photo.png']}}};
+ });
+ await page.locator('[data-wb-row="row-0"] [data-wb-action=detail]').click();
+ await page.getByText('核验发布店铺保存结果',{exact:true}).waitFor();
+ assert.equal(await page.locator('[data-wb-action=detail-check-publish]').count(),0);
+ assert.equal(await page.locator('[data-wb-action=ack-erp]').count(),1);
+ assert.match(await page.locator('dialog[open]').innerText(),/发布准备核对店铺：Release shop/);
+ await page.keyboard.press('Escape');
+ await page.evaluate(()=>{self.detailOverride=null;self.shops=null;self.revision++;return self.runner.refresh();});
+ report.checks.push('failure re-verification binds the chosen store and version, and cross-store recovery exposes save readback rather than publishing');
  await page.locator('[name=quantity]').fill('7');await page.evaluate(()=>{self.holdState=true;void self.runner.refresh();});await page.waitForFunction(()=>self.pendingStates.length===1);const startBox=await page.locator('[data-wb=start]').boundingBox();await page.mouse.move(startBox.x+startBox.width/2,startBox.y+startBox.height/2);await page.mouse.down();await page.evaluate(()=>{self.revision++;self.holdState=false;self.pendingStates.splice(0).forEach(resolve=>resolve());});await page.mouse.up();await page.waitForFunction(()=>self.calls.filter(call=>call.action==='start').length===1);assert.equal(await page.locator('[name=quantity]').inputValue(),'7');
  report.checks.push('paged state arrival between pointer down/up preserves the adjacent submit and dispatches once');
  await page.evaluate(()=>{self.run.status='waiting_verification';self.run.stage='等待采集结果';self.run.stageKey='collect';self.run.waiting={site:'SHEIN',url:'https://www.shein.com.mx/risk/challenge',sourceId:'900001',phase:'collect_result',startedAt:Date.now()-12000};self.revision++;return self.runner.refresh();});await page.getByText('等待你完成安全验证',{exact:true}).waitFor();assert.match(await page.locator('.wb-progress-counts').first().innerText(),/目标 50\s+已选 50\s+已尝试 18 件/);assert.match(await page.locator('.wb-progress-counts').first().innerText(),/成功 15/);await page.screenshot({path:'reports/workbench-flow-ui-waiting.png',animations:'disabled'});await page.locator('[data-wb-action=open-verification]').click();await page.waitForFunction(()=>self.calls.some(call=>call.action==='openVerification'));await page.locator('[data-wb-action=resume-verification]').click();await page.waitForFunction(()=>self.calls.some(call=>call.action==='resumeVerification'));assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='resumeVerification').payload),{runId:'run-original'});
@@ -124,6 +150,28 @@ try{
  assert.equal(saved.temporaryShop,'id-b');assert.deepEqual(saved.latestModels,['iPhone 17 Pro']);
  assert.equal(await page.evaluate(()=>self.calls.filter(call=>call.action==='start'||call.action==='probe').length),before);
  report.checks.push('automatic official catalogue hides manual fields, preserves overrides and saves actual nickname-selected shop ID without starting paid work');
+ await page.locator('dialog[open]').waitFor({state:'hidden'});
+ await page.evaluate(()=>{
+   const item={id:'777001',sid:'888001',accountId:self.account,site:'MX',shopId:'id-b',sourceUrl:'https://www.shein.com.mx/p-p-888001.html'};
+   const selection={items:[item],ready:true,accountId:self.account,source:'tiktok'};
+   self.mount('workbench',{source:'tiktok',sources:{tiktok:'TikTok 采集箱',store:'店铺产品'},mount(host,_change,select){
+     const button=document.createElement('button');button.textContent='复用快捷结果';button.type='button';
+     button.addEventListener('click',()=>select(selection,{reuseShortcuts:true}));host.append(button);
+     return {getSelection:()=>selection,selectSource:()=>true,destroy:()=>button.remove(),refresh:async()=>{}};
+   }});
+ });
+ await page.getByRole('button',{name:'复用快捷结果',exact:true}).click();
+ await page.locator('[data-wb-shortcut-ref]').waitFor();
+ assert.equal(await page.locator('[data-wb-shortcut-shop]').inputValue(),'id-b');
+ await page.locator('[data-wb-shortcut-ref]').check();
+ await page.getByRole('button',{name:'开始完整改品',exact:true}).click();
+ await page.waitForFunction(()=>self.calls.some(call=>call.action==='start'&&call.payload.shortcutRefs));
+ const promotion=await page.evaluate(()=>self.calls.find(call=>call.action==='start'&&call.payload.shortcutRefs).payload);
+ assert.equal(promotion.workflow,'edit');assert.equal(promotion.quantity,1);assert.equal(promotion.temporaryShop,'id-b');
+ assert.equal(promotion.nativeItems[0].id,'777001');
+ assert.deepEqual(promotion.shortcutRefs,[{kind:'title',site:'MX',receipt:'saved-title'}]);
+ assert.equal(await page.evaluate(()=>self.calls.some(call=>call.action==='confirmPublish')),false);
+ report.checks.push('shortcut promotion submits only selected receipt references, native identity and actual shop to complete edit');
 report.passed=true;
 }catch(error){report.failure=error.stack;throw error;}finally{await browser.close();await fs.mkdir('reports',{recursive:true});await fs.writeFile('reports/workbench-flow-ui-smoke.json',JSON.stringify(report,null,2));}
 console.log(JSON.stringify(report));

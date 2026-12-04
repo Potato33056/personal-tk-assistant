@@ -43,6 +43,24 @@ test('unknown provider outcomes are durably marked, returned with taskId and nev
   await assert.rejects(()=>f.ai.generateTitle({title:'实际标题',region:'TH'},f.bound),error=>error.outcomeUnknown&&error.taskId==='actual-task');
   assert.equal(paid,1);assert.equal(f.tasks.at(-1).status,'待核对');assert.equal(JSON.stringify(f.tasks).includes('fixture-secret'),false);
 });
+test('quick image timeout starts after the task is saved and preserves a single unknown receipt',async t=>{
+ const trace=[],product={source:'tiktok',id:'81327'};
+ const timeout=new DOMException('fixture image timeout','TimeoutError');
+ const signal=AbortSignal.abort(timeout);
+ t.mock.method(AbortSignal,'timeout',ms=>{trace.push(ms);return signal;});
+ const f=fixture({
+  saveTask:async task=>trace.push(task.status),
+  image:async(_config,input)=>{
+   trace.push('image request');
+   assert.equal(input.signal,signal);
+   input.signal.throwIfAborted();
+  }
+ });
+ f.bound.verifyCurrent=async()=>{trace.push('account checked');};
+ await assert.rejects(f.ai.generateImage({prompt:'修图',images:['https://cdn.fixture.test/image.png'],count:1,product},f.bound),
+  {taskId:'actual-task',requestNotSent:false,outcomeUnknown:true});
+ assert.deepEqual(trace,['account checked','生成中',120000,'account checked','image request','待核对']);
+});
 test('actual ProviderError 401 is a known rejection; HTTP408 and malformed successful response retain unknown paid outcomes',async t=>{
   for(const [status,body,unknown] of [[401,'{"error":{"message":"fixture denied"}}',false],[408,'{"error":{"message":"request timeout"}}',true],[200,'not-json',true]]){
     let requests=0;const oldFetch=globalThis.fetch;

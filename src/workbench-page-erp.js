@@ -326,13 +326,14 @@ export async function erpPage({action, sourceId, expectedItemId = '', status, sh
     if (action === "source") {
       const {editor, rich} = await getEditor(sourceId, shop);
       const title = one(field("产品标题", editor), "无法确认来源标题。").value;
+      const detailImages=richImages(rich);
       const values = sku(editor);
       const text = [title, rich.innerText, ...values].join("\n").slice(0, 22000);
       const {dialog, images} = await sourceImages(editor);
       const urls = images.map(el => el.src);
       await dismissPicture(dialog);
       await closeEditor(editor);
-      return {text, urls, sku: values};
+      return {text, title, urls, sku: values, detailImages};
     }
     if (action === "template") {
       const {editor} = await getEditor(sourceId, shop);
@@ -353,6 +354,16 @@ export async function erpPage({action, sourceId, expectedItemId = '', status, sh
       const state = current(sourceId, shop);
       const {editor, rich} = state;
       const title = one(field("产品标题", editor), "未找到产品标题。");
+      const append=expected.appendUrls||[];
+      if(!Array.isArray(append)||expected.urls.length+append.length>30||append.some(value=>{
+        try{
+          const url=new URL(value),host=url.hostname.replace(/\.$/,'');
+          return url.protocol!=="https:"||url.username||url.password||!host.includes(".")||/^\d+(?:\.\d+){3}$/.test(host);
+        }catch{return true;}
+      }))throw new Error("快捷结果图不符合图片规则，请先复核。");
+      if(expected.shortcutTitle&&title.value.trim()!==expected.shortcutTitle||
+         expected.detailSlots?.some(item=>richImages(rich)[item.index]!==item.url))
+        throw new Error("快捷结果与当前编辑器内容或图位不一致，请先复核。");
       change(title, draft.title);
       rich.focus();
       const range = rich.ownerDocument.createRange();
@@ -372,7 +383,23 @@ export async function erpPage({action, sourceId, expectedItemId = '', status, sh
       if (!check.querySelector("input[type=checkbox]")?.checked) throw new Error("产品图分组未完成全选。");
       click(await button("确定", dialog));
       await wait(() => !activePanel(dialog) && richImages(rich).length === images.length, "描述的来源图插入未核验。");
-      const wanted = {title: draft.title, description: draft.description, images: images.map(el => el.getAttribute("src")), sku: expected.sku};
+      if(append.length){
+        rich.focus();
+        const end=rich.ownerDocument.createRange();
+        end.selectNodeContents(rich);
+        end.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(end);
+        const markup=append.map(url=>{
+          const node=rich.ownerDocument.createElement("p"),image=rich.ownerDocument.createElement("img");
+          image.setAttribute("src",url);
+          node.append(image);
+          return node.outerHTML;
+        }).join("");
+        if(!rich.ownerDocument.execCommand("insertHTML",false,markup))throw new Error("无法插入已核对的快捷结果图。");
+        rich.dispatchEvent(new Event("input",{bubbles:true}));
+      }
+      const wanted = {title: draft.title, description: draft.description, images: [...images.map(el => el.getAttribute("src")),...append], sku: expected.sku};
       return verifyValues(state, wanted);
     }
     if (action === "save") {

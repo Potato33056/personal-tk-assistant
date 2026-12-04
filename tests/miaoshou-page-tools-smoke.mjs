@@ -26,7 +26,7 @@ try{
   await page.evaluate(()=>{
     const f=fixture;f.ui.destroy();
     f.ui=f.module.mountMiaoshouPageTools(document.querySelector('#host'),{request:f.request,pageUrl:'https://erp.91miaoshou.com/#/tiktok/collect_box',
-      onSelectionChange:snapshot=>{f.selection=snapshot;},onEditSelection:snapshot=>{f.workbenchSelection=snapshot;},openAi:options=>{f.singleEdit=options;}});
+      onSelectionChange:snapshot=>{f.selection=snapshot;},onEditSelection:(snapshot,options)=>{f.workbenchSelection=snapshot;f.workbenchOptions=options;},openAi:options=>{f.singleEdit=options;}});
   });
   await page.locator('[data-ms-source=tiktok][aria-pressed=true]').waitFor();
   await page.locator('[data-ms-row]').nth(1).check();
@@ -46,6 +46,8 @@ try{
   assert.equal(await page.locator('[data-ms-row]').count(),1);
   await page.locator('[data-ms-single=detail]').click();await page.locator('[data-ms-detail-edit=workbench]').click();
   assert.deepEqual(await page.evaluate(()=>fixture.workbenchSelection.items.map(row=>row.id)),['3']);
+  await page.locator('[data-ms-single=detail]').click();await page.locator('[data-ms-detail-edit=promote]').click();
+  assert.deepEqual(await page.evaluate(()=>({items:fixture.workbenchSelection.items.map(row=>row.id),...fixture.workbenchOptions})),{items:['3'],reuseShortcuts:true});
   await page.evaluate(()=>fixture.ui.clearSelection());assert.equal(await page.locator('[data-ms-row]:checked').count(),0);
   await page.locator('[data-ms-action=clear-filter]').click();
   checks.push('当前筛选两件的实际 XLSX 两行；删除重复项展示保留与删除清单；缺失来源的明确勾选仍保留并阻断改品；清空与单行范围同步');

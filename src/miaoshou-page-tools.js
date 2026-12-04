@@ -166,7 +166,7 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
     modal(`<h3>${source === 'store' ? '商品详情' : '改品预览'}</h3>
       ${image ? `<img class="ms-detail-image" src="${esc(image)}" alt="${esc(row.title || '商品原图')}" referrerpolicy="no-referrer">` : '<p>当前商品暂无原图。</p>'}
       <dl class="ms-detail-values">${fields.map(([label,value])=>`<dt>${label}</dt><dd>${display(label==='AI 优化标题'&&row.titleOptimized===false&&!value?'尚未生成':value==null||value===''?'来源未提供':value)}</dd>`).join('')}${url?`<dt>${isStore()?'商品链接':'货源链接'}</dt><dd><a href="${esc(url)}" target="_blank" rel="noreferrer">${esc(url)}</a></dd>`:''}</dl>
-      <footer><button type="button" data-ms-action="cancel">关闭</button>${source==='tiktok'&&onEditSelection?`<button type="button" class="native-dialog-primary" data-ms-detail-edit="workbench" data-ms-key="${key}" ${busy||pending?'disabled':''}>改这件商品</button>`:''}${source !== 'store' ? ['ai-image','ai-title'].map(action=>`<button type="button" data-ms-detail-edit="${action}" data-ms-key="${key}" ${busy || pending ? 'disabled' : ''}>${action==='ai-image'?'修图':'改标题'}</button>`).join('') : ''}</footer>`);
+      <footer><button type="button" data-ms-action="cancel">关闭</button>${source==='tiktok'&&onEditSelection?`<button type="button" class="native-dialog-primary" data-ms-detail-edit="workbench" data-ms-key="${key}" ${busy||pending?'disabled':''}>改这件商品</button><button type="button" data-ms-detail-edit="promote" data-ms-key="${key}" ${busy||pending?'disabled':''}>复用快捷结果</button>`:''}${source !== 'store' ? ['ai-image','ai-title'].map(action=>`<button type="button" data-ms-detail-edit="${action}" data-ms-key="${key}" ${busy || pending ? 'disabled' : ''}>${action==='ai-image'?'修图':'改标题'}</button>`).join('') : ''}</footer>`);
   }
   function paint(){if(!current())return;const rows=shown(),pages=Math.max(1,Math.ceil((total??0)/pageSize)),blocked=busy||!!pending||!!selectionIssue;
     const list=body.querySelector('.ms-table-wrap'),scrollTop=list?.scrollTop||0,scrollLeft=list?.scrollLeft||0;
@@ -363,7 +363,7 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
     const row=singleProduct(control.dataset.msKey);
     if(!row)return;
     dialog.close();
-    if(control.dataset.msDetailEdit==='workbench'){selected=new Set([miaoshouRowKey(row)]);paint();onEditSelection?.(getSelection());return;}
+    if(['workbench','promote'].includes(control.dataset.msDetailEdit)){selected=new Set([miaoshouRowKey(row)]);paint();onEditSelection?.(getSelection(),{reuseShortcuts:control.dataset.msDetailEdit==='promote'});return;}
     await ai(control.dataset.msDetailEdit,[row]);
   },{signal});
   dialog.addEventListener('click',async event=>{
