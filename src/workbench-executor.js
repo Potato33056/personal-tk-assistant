@@ -117,7 +117,7 @@ export async function waitForWorkbenchCollection(read,{checkpoint=async()=>{},on
   try{while(true){
     await checkpoint();const result=await read(),status=result?.status,at=now();
     if(status==='verification')throw fail('采集页面要求人工验证，请完成后核对入箱。',{verification:true,outcomeUnknown:true});
-    if(status==='collectionFailed')throw fail('妙手采集插件提示：'+String(result.message||'采集失败').slice(0,240)+'。可按货源 ID 核验入箱。',{outcomeUnknown:true});
+    if(status==='collectionFailed')throw fail('妙手采集插件提示：'+String(result.message||'采集失败').slice(0,240)+'。可按货源 ID 核验入箱。',{outcomeUnknown:true,collectorFailed:true});
     if(['collectionSucceeded','collectionDuplicate','collectionQuiet'].includes(status))return status;
     if(started===null&&['collectionLoading','collectionAwaitingResult'].includes(status))started=at;
     const elapsed=at-(started===null?clicked:started),timeout=started===null?startTimeout:resultTimeout;
@@ -134,7 +134,7 @@ function assertArgs(value){
 }
 export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=async()=>{},context={},onAttention=()=>{},onProgress=async()=>{},catalog,fetchImpl=globalThis.fetch,now=Date.now,sleep=delay}={}){
   const stored=context?.runtime??context??{},runtime={tabs:{...(stored.tabs??{})},documents:{...(stored.documents??{})},accountId:String(stored.accountId??context?.erp?.accountId??'')};
-  let boundAccount=runtime.accountId,referencePromise;
+  let boundAccount=runtime.accountId,referencePromise,sourceNavigation;
   const ready=()=>checkpoint();
   const references=async()=>catalog??(await(referencePromise??=fetchImpl(chromeApi.runtime.getURL('workbench-assets/catalog.json')).then(response=>{if(!response.ok)throw unsent('工艺参考目录读取失败。');return response.json();})));
   const tabsGet=id=>chromeApi.tabs.get(id).catch(()=>null);
@@ -207,6 +207,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         tab=await chromeApi.tabs.update(tab.id,{url});delete runtime.documents[kind];
       }
     }else{navigating=true;tab=await chromeApi.tabs.create({url,active:false});runtime.tabs[kind]=tab.id;delete runtime.documents[kind];}
+    if(navigating&&kind==='shein')sourceNavigation={sourceId:workbenchSourceId(url),tabId:tab.id,previousDocumentId:oldDocument||'',at:now()};
     const deadline=now()+22000;
     while(true){
       await ready();tab=await tabsGet(tab.id);if(!tab)throw changed('执行标签已关闭。');
@@ -422,7 +423,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     }
     let pageNumber=saved.pageNumber||1;
     const seen=new Set(saved.seen),visited=new Set(saved.visited),result=saved.result||[];
-    const progress=saved.progress||{scanned:0,eligible:0,duplicate:0,skipped:0};
+    const progress={scanned:0,checked:0,eligible:0,duplicate:0,skipped:0,...saved.progress};
     if(result.length>=quantity)return result;
     let bound=await open('listing',saved.url||WORKBENCH_SEARCH,!saved.signature,{readOnly:true});
     let page=await invoke(bound,readWorkbenchListing,[{turn:false,previous:'',expectedUrl:bound.url}],{account:false});
@@ -433,9 +434,16 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     });
     if(resume&&page.signature!==resume.signature){
       for(const candidate of (resume.candidates||[]).slice(resume.cursor||0))seen.delete(candidate.sid);
-      await onProgress({stage:'discovery',label:'选款列表已变化',discovery:progress,
-        selectionCheckpoint:{pageNumber,url:bound.url,seen:[...seen],visited:[...visited],result,progress}});
-      throw changed('希音第 '+pageNumber+' 页选款内容已变化。已保留核对结果，点「继续选款」核对这一页的新候选。');
+      if(resume.betweenWaves){
+        // A completed wave may have left the list open long enough for its cards to reorder.
+        // Previous decisions still belong to the batch; only unexamined cards are reconsidered.
+        visited.delete(page.signature);
+        resume=null;
+      }else{
+        await onProgress({stage:'discovery',label:'选款列表已变化',discovery:progress,
+          selectionCheckpoint:{pageNumber,url:bound.url,seen:[...seen],visited:[...visited],result,progress}});
+        throw changed('希音第 '+pageNumber+' 页选款内容已变化。已保留核对结果，请继续选款以核对这一页的新候选。');
+      }
     }
     while(page.cards.length){
       if(!page.signature||!resume&&visited.has(page.signature))throw unsent('希音重复返回已扫描的页面，请核对分页后继续。');
@@ -456,6 +464,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       for(let index=cursor;index<candidates.length;index++){
         await ready();
         const candidate=candidates[index],proof=await sourceDetails(candidate);
+        progress.checked++;
         if(proof.accepted){result.push({...candidate,sourceProof:proof,sourceTitle:proof.title,image:proof.image});progress.eligible++;}
         else{progress.skipped++;await onAttention(proof.reason);}
         await persist(candidates,index+1,candidate.sid);
@@ -497,7 +506,13 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const claimed=await lookup(sid,'claimed','common');
     if(claimed.found)return {found:true,collectionCheck:claimed.tiktok?'common_claimed_tiktok':'common_claimed',status:'needs_review',accountId:boundAccount};
     const failed=await lookup(sid,'collectFail','common');
-    if(failed.found)return {found:true,collectionCheck:'common_failed',status:'needs_review',accountId:boundAccount};
+    if(failed.found){
+      const pending=row.pending;
+      const failureKey=failed.erpId&&failed.recordAt?failed.erpId+' '+failed.recordAt:'';
+      const currentFailure=pending?.kind==='collect'&&pending.clicked===true&&pending.failureObserved===true&&
+        pending.failureBaseline!==undefined&&pending.failureBaseline!==failureKey&&pending.sid===sid&&pending.accountId===boundAccount&&Boolean(failureKey);
+      return {found:true,collectionCheck:currentFailure?'failed_current':'common_failed',status:'needs_review',accountId:boundAccount,...(currentFailure?{failureKey}:{})};
+    }
     return {found:false,collectionCheck:'missing',status:'needs_review',accountId:boundAccount};
   }
   async function collect(row,mark=async()=>{}){
@@ -515,26 +530,35 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(existing.found)return confirmed(row.pending?'verified':'existing',existing);
     if((await lookup(sid,'published')).found)throw fail('妙手已有该货源的发布记录。',{code:'WORKBENCH_ALREADY_PUBLISHED',requestNotSent:true});
     let common=(await lookup(sid,'noClaimed','common')).found,claimStatus='noClaimed';
-    if(!common){const claimed=await lookup(sid,'claimed','common');if(claimed.tiktok)throw fail('公用采集箱显示已认领到 TikTok，请核对待发布与发布记录。',{outcomeUnknown:true});if(claimed.found){common=true;claimStatus='claimed';}}
     if(!common){
-      if((await lookup(sid,'collectFail','common')).found)throw unsent('妙手显示该货源采集失败，请查看失败原因。');
+      const claimed=await lookup(sid,'claimed','common');
+      if(claimed.tiktok){
+        await mark({pending:{kind:'claim',sid,accountId:boundAccount,startedAt:now(),external:true}});
+        throw fail('公用采集箱显示已认领到 TikTok，请核对待发布与发布记录。',{outcomeUnknown:true});
+      }
+      if(claimed.found){common=true;claimStatus='claimed';}
+    }
+    if(!common){
+      const failedBefore=await lookup(sid,'collectFail','common');
+      const failureBaseline=failedBefore.found?(failedBefore.erpId&&failedBefore.recordAt?failedBefore.erpId+' '+failedBefore.recordAt:null):'';
+      if(failedBefore.found&&(!failureBaseline||row.collectionFailureKey!==failureBaseline))throw fail('妙手已有该货源的历史采集失败记录，已跳过。',{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
       if(row.collectIntent||row.collect_intent)throw fail('此前已触发采集，等待妙手确认入箱，避免重复提交。',{outcomeUnknown:true});
       const proof=await sourceDetails(row);if(!proof.accepted)throw unsent(proof.reason);
       if(row.sourceProof&&(!row.sourceProof.accepted||!sameProof(row.sourceProof,proof)))throw changed('希音商品详情已变化，需重新核对后才能采集。');
       await mark({sourceProof:proof,sourceTitle:proof.title,image:proof.image,accountId:boundAccount});
       const bound=await binding('shein',false),readyResult=await invoke(bound,inspectPage,[null,false,scopePayload(bound)],{account:false});
-      if(readyResult.status==='collectionLoading')throw unsent('妙手采集插件正在处理，请等待空闲后再核对。');
-      if(readyResult.status!=='collectReady'||readyResult.sourceId!==sid)throw unsent('未找到当前商品的妙手采集按钮，请核对当前浏览器的采集插件。');
+      if(readyResult.status==='collectionLoading')throw fail('妙手采集插件正在处理，请等待空闲后再核对。',{requestNotSent:true,code:'WORKBENCH_SERVICE'});
+      if(readyResult.status!=='collectReady'||readyResult.sourceId!==sid)throw fail('未找到当前商品的妙手采集按钮，请核对当前浏览器的采集插件。',{requestNotSent:true,code:'WORKBENCH_SERVICE'});
       const actual=screenWorkbenchSource(await invoke(bound,readSupplierProduct,[sid,{expectedUrl:bound.url}],{account:false}),await references());
       if(!actual.accepted||!sameProof(proof,actual))throw changed('希音商品详情已变化，需重新核对后才能采集。');
       await binding('erp',true);
-      await mark({collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now()}});
+      await mark({collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now(),failureBaseline,...(sourceNavigation?.sourceId===sid?{sourceNavigation}: {})},stage:'已登记采集操作'});
       unresolvedIntent=true;
       const triggered=await dispatchCollection(bound,inspectPage,[sid,false,scopePayload(bound)],'collect',false,result=>result.sourceId===sid&&result.status==='collectionTriggered');
       if(!['collectionTriggered','collectionLoading'].includes(triggered.status)){await mark({collectIntent:false,pending:null});unresolvedIntent=false;throw unsent('妙手未触发采集，请检查当前商品页。');}
       const outcome=await waitForWorkbenchCollection(()=>invoke(bound,inspectPage,[sid,true,scopePayload(bound)],{account:false}),
         {checkpoint,onAttention:async message=>{await onAttention(message);if(message)await onProgress({stage:'collect_wait',label:message.split(' · ')[0],sourceId:sid,attention:message});},now,sleep});
-      origin=outcome==='collectionDuplicate'?'verified':'new';
+      origin=outcome==='collectionDuplicate'?'existing':'new';
       if(outcome!=='collectionQuiet')await mark({collectorConfirmed:true});
       common=(await lookup(sid,'noClaimed','common',true)).found;
       if(!common){
@@ -554,12 +578,13 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(claimed.status!=='claimTriggered'){await mark({claimIntent:false,pending:null});unresolvedIntent=false;throw unsent('妙手未触发 TikTok 认领，请核对该货源记录。');}
     for(let attempt=0;attempt<5;attempt++){
       await ready();await sleep(1200);const pending=await lookup(sid,'notPublished','tiktok',true);
-      if(pending.found){const result=confirmed(origin,pending);await mark({...result,pending:null});return result;}
+      if(pending.found){const result=confirmed(origin==='existing'?'claimed':origin,pending);await mark({...result,pending:null});return result;}
     }
     throw fail('已发起认领，等待 TikTok 未发布列表确认。',{outcomeUnknown:true});
     } catch (error) {
       // A later read failure or pause is not proof that the earlier collection/claim was unsent.
       if(unresolvedIntent){
+        if(error.collectorFailed)await mark({collectionFailureObserved:true});
         error.requestNotSent=false;error.outcomeUnknown=true;
         if(error.scopeChanged&&!error.message.includes('意图已登记')){
           const tab=await tabsGet(runtime.tabs.shein);
@@ -572,7 +597,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     async function dispatchCollection(bound,func,args,kind,account,isTriggered){
       try{
         const result=await invoke(bound,func,args,{mutation:true,account,onResult:async value=>{
-          if(isTriggered(value))await mark({stage:kind==='collect'?'采集按钮已触发':'认领按钮已触发'});
+          if(isTriggered(value))await mark({collectionClick:kind,stage:kind==='collect'?'采集按钮已触发':'认领按钮已触发'});
         }});
         if(result.requestNotSent===true)throw changed('执行页在操作前已变化，请重新核对货源 '+sid+'。');
         return result;
@@ -673,6 +698,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const tab=await tabsGet(pending.tabId);
     // A closed execution document cannot be reused. Keep its receipt unresolved
     // and let the new, independently checked document report its own collector state.
+    if(pending.external)return true;
     if(!tab)return now()-pending.startedAt>5*60*1000;
     if(pending.kind==='collect'&&pending.documentId&&!tab.pendingUrl&&!sameSourceNavigation(tab.url,row.url)&&now()-pending.startedAt>5*60*1000){
       try{return (await probe(tab)).documentId!==pending.documentId;}catch{return false;}

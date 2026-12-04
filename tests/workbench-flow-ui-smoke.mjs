@@ -19,7 +19,8 @@ self.request=async(action,payload={})=>{self.calls.push({action,payload});
  }
  if(action==='detail'){const result={...self.detail(payload.id),...(self.detailOverride||{})};if(self.holdDetail)await new Promise(resolve=>self.pendingDetails.push(resolve));return result;}
  if(action==='catalog')return {entries:[{name:'TPU'}]};
- if(action==='records')return {run:structuredClone(self.run),events:Array.from({length:20},(_,i)=>payload.runId&&i===0?{at:Date.now(),stage:'任务操作',message:'retry'}:{at:Date.now(),stage:'save',message:'模拟步骤 '+((payload.page-1)*20+i)}),calls:[{id:'call-safe',kind:'analysis',status:'completed',model:'fixture-model',receipt:{usage:{total_tokens:123}}}],pageInfo:{page:payload.page,pageSize:20,pages:5,total:100}};
+ if(action==='records')return {run:structuredClone(self.run),items:self.batchItems,events:self.batchEvents||Array.from({length:20},(_,i)=>payload.runId&&i===0?{at:Date.now(),stage:'任务操作',message:'retry'}:{at:Date.now(),stage:'save',message:'模拟步骤 '+((payload.page-1)*20+i)}),calls:[{id:'call-safe',kind:'analysis',status:'completed',model:'fixture-model',receipt:{usage:{total_tokens:123}}}],pageInfo:{page:payload.page,pageSize:20,pages:5,total:100}};
+ if(action==='verifyCollectionBatch')return {results:[{collectionCheck:'missing'}]};
  if(action==='previewPublish'){const result={token:'fixture-publish-token',shop:payload.shop,site:'MX',expiresAt:Date.now()+600000,products:self.rows.filter(row=>payload.ids.includes(row.id))};if(self.holdPreview)await new Promise(resolve=>self.releasePreview=resolve);return result;}
  if(action==='resumeVerification'){self.run.status='queued';self.run.waiting=null;self.revision++;}
  return {accepted:true};
@@ -57,11 +58,34 @@ try{
  report.checks.push('paged state arrival between pointer down/up preserves the adjacent submit and dispatches once');
  await page.evaluate(()=>{self.run.status='waiting_verification';self.run.stage='等待采集结果';self.run.stageKey='collect';self.run.waiting={site:'SHEIN',url:'https://www.shein.com.mx/risk/challenge',sourceId:'900001',phase:'collect_result',startedAt:Date.now()-12000};self.revision++;return self.runner.refresh();});await page.getByText('等待你完成安全验证',{exact:true}).waitFor();assert.match(await page.locator('.wb-progress-counts').first().innerText(),/目标 50\s+已选 50\s+已尝试 18 件/);assert.match(await page.locator('.wb-progress-counts').first().innerText(),/成功 15/);await page.screenshot({path:'reports/workbench-flow-ui-waiting.png',animations:'disabled'});await page.locator('[data-wb-action=open-verification]').click();await page.waitForFunction(()=>self.calls.some(call=>call.action==='openVerification'));await page.locator('[data-wb-action=resume-verification]').click();await page.waitForFunction(()=>self.calls.some(call=>call.action==='resumeVerification'));assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='resumeVerification').payload),{runId:'run-original'});
  report.checks.push('manual validation buttons bind exact task, and processed/success/review/skipped counters remain distinct');
- await page.evaluate(()=>{self.run.status='finished';self.revision++;return self.runner.refresh();});await page.locator('[data-wb-select="row-1"]').check();await page.locator('[data-wb-action=retry-selected]').click();await page.getByRole('button',{name:'处理这些问题',exact:true}).click();await page.waitForFunction(()=>self.calls.some(call=>call.action==='retryIssues'));assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='retryIssues').payload),{runId:'run-original',ids:['row-1']});
+ await page.evaluate(()=>{self.run.status='finished';self.revision++;return self.runner.refresh();});await page.locator('[data-wb-select="row-1"]').check();await page.locator('[data-wb-action=retry-selected]').click();await page.getByRole('button',{name:'重新核对并重试',exact:true}).click();await page.waitForFunction(()=>self.calls.some(call=>call.action==='retryIssues'));assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='retryIssues').payload),{runId:'run-original',ids:['row-1']});
  report.checks.push('selected issue recovery sends only the eligible issue IDs and its original task, retaining successful selections');
+ await page.evaluate(()=>{
+   const now=Date.now();
+   Object.assign(self.run,{workflow:'collect',status:'blocked',quantity:2,remaining:0,collectionQuota:{target:2,success:1,shortfall:1,active:0,unknown:1,claim:0,available:0,failed:0},collectionActions:{verify:1,claim:0,retry:0}});
+   self.batchItems=[{id:'row-1',sid:'900001',title:'Título muy largo '.repeat(70),outcome:'review',collectionPending:true,collectionSlot:'unknown',collectionStartedAt:now-360000,collectionQueryCount:4}];
+   self.batchEvents=Array.from({length:4},(_,i)=>({productId:'row-1',at:now-i*30000,stage:'入箱结果核验',message:'尚未在当前账号确认入箱。'}));
+   self.revision++;return self.runner.refresh();
+ });
+ await page.locator('[data-wb-action=verify-run-collection]').click();
+ await page.waitForFunction(()=>self.calls.some(call=>call.action==='verifyCollectionBatch'));
+ assert.equal(await page.locator('[data-wb-action=retry-run-issues]').count(),0);
+ await page.locator('[data-wb-action=run-detail]').click();
+ await page.getByText('自动核验已结束，结果仍未确认 · 已查 4 次',{exact:true}).waitFor();
+ assert.equal(await page.locator('dialog .wb-record-summary + .wb-batch-items').count(),1);
+ assert.equal(await page.locator('dialog .wb-events > li').count(),1);
+ await page.locator('dialog .wb-batch-title summary').click();
+ assert.match(await page.locator('dialog .wb-batch-title[open] p').textContent(),/Título muy largo/);
+ await page.keyboard.press('Escape');
+ await page.locator('label.wb-mode').filter({hasText:'仅采集'}).click();
+ assert.equal(await page.locator('[name=shop]').isVisible(),false);
+ await page.locator('label.wb-mode').filter({hasText:'采集并改品'}).click();
+ await page.evaluate(()=>{delete self.run.collectionQuota;delete self.run.collectionActions;self.run.workflow='collect_edit';self.run.status='finished';self.revision++;return self.runner.refresh();});
+ report.checks.push('full collection quota offers only readback, shows expired automatic checks and retains collapsible item titles and audit events');
  await page.evaluate(()=>{self.holdDetail=true;});await page.locator('[data-wb-row="row-0"] [data-wb-action=detail]').click();await page.waitForFunction(()=>self.pendingDetails.length===1);await page.evaluate(()=>{self.account='other-fixture-account';self.revision++;return self.runner.refresh();});await page.evaluate(()=>{self.holdDetail=false;self.pendingDetails.splice(0).forEach(resolve=>resolve());});assert.equal(await page.locator('dialog[open]').count(),0);
  report.checks.push('a deferred old-account detail response cannot reopen its modal');
- await page.evaluate(()=>{self.holdState=true;void self.runner.refresh();});await page.waitForFunction(()=>self.pendingStates.length===1);await page.locator('[data-wb=stats] [data-wb-action=refresh]').click();await page.evaluate(()=>{self.holdState=false;self.pendingStates.splice(0).forEach(resolve=>resolve());});await page.waitForFunction(()=>self.calls.filter(call=>call.action==='state').at(-1).payload.refreshConnection===true);
+ const refreshFrom=await page.evaluate(()=>{self.holdState=true;void self.runner.refresh();return self.calls.length;});
+ await page.waitForFunction(()=>self.pendingStates.length===1);await page.locator('[data-wb=stats] [data-wb-action=refresh]').click();await page.evaluate(()=>{self.holdState=false;self.pendingStates.splice(0).forEach(resolve=>resolve());});await page.waitForFunction(from=>self.calls.slice(from).some(call=>call.action==='state'&&call.payload.refreshConnection===true),refreshFrom);
  report.checks.push('an explicit connection refresh is retained even when an ordinary state read is already pending');
  for(const viewport of [{width:1100,height:900},{width:700,height:650},{width:390,height:844}]){await page.setViewportSize(viewport);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);await page.locator('[data-wb-row="row-0"] [data-wb-action=detail]').click();await page.locator('[data-wb-detail-form]').waitFor();assert.equal(await page.locator('[data-wb-action=save-detail]').isVisible(),true);assert.equal(await page.locator('dialog[open]').evaluate(node=>node.scrollWidth<=node.clientWidth+1),true);await page.keyboard.press('Escape');}
  report.checks.push('wide/tablet/mobile summary, stage panel and comparison drawer stay contained with usable footer');assert.deepEqual(errors,[]);assert.equal(report.externalRequests,0);

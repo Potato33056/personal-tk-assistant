@@ -100,3 +100,11 @@ dialog.wb-modal:has(>.modal-layout){--dialog-width:760px}dialog.wb-modal.wb-moda
   body:has(.shell.embedded) dialog.wb-modal:has(.wb-settings-form){margin:64px auto 12px;max-block-size:calc(100dvh - 76px)}
   body:has(.shell.embedded) dialog.wb-modal:has(.wb-settings-form)>.modal-layout{max-block-size:calc(100dvh - 76px)}
 }
+.wb-run-fields label[hidden]{display:none}
+.wb-batch-title{margin:.2rem 0;min-width:0}
+.wb-batch-title summary{cursor:pointer}
+.wb-batch-title summary span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.wb-batch-title[open] summary{display:list-item}
+.wb-batch-title[open] summary span{display:none}
+.wb-batch-title[open] summary::after{content:'收起标题';color:var(--wb-accent, #11676b)}
+.wb-batch-title p{overflow-wrap:anywhere;margin:.3rem 0}

@@ -1,6 +1,6 @@
 import {clone,fingerprint} from './workbench-model.js';
 
-export const workbenchTerminal=new Set(['finished','completed','stopped','interrupted','blocked','failed']);
+export const workbenchTerminal=new Set(['finished','completed','stopped','interrupted','blocked','failed','incomplete']);
 // Discovery has not acquired any product or issued a write. Preserve its checkpoint
 // while allowing independent editing; actual workers and unknown writes remain exclusive.
 export function workbenchWaitingForSource(run){
@@ -26,6 +26,29 @@ export function collectionCounts(origins,items={}){
   }
   return counts;
 }
+export function collectionQuota(run){
+  if(!run.collectionGoal)return null;
+  const quota={target:run.quantity,success:0,active:0,unknown:0,claim:0,existing:0,failed:0};
+  for(const item of Object.values(run.items||{})){
+    if(Object.hasOwn(quota,item.collectionSlot)&&item.collectionSlot!=='target')quota[item.collectionSlot]++;
+  }
+  quota.shortfall=Math.max(0,quota.target-quota.success);
+  quota.available=Math.max(0,quota.shortfall-quota.active-quota.unknown-quota.claim);
+  return quota;
+}
+export function collectionActions(run){
+  const actions={verify:[],claim:[],retry:[]};
+  let available=collectionQuota(run)?.available??Infinity;
+  for(const item of Object.values(run.items||{})){
+    if(item.collectionSlot==='unknown'||item.collectionPending)actions.verify.push(item.id);
+    else if(item.collectionSlot==='claim')actions.claim.push(item.id);
+    else if(item.retryable&&item.outcome==='review'){
+      if(item.collectionSlot==='success')actions.retry.push(item.id);
+      else if(available>0){actions.retry.push(item.id);available--;}
+    }
+  }
+  return actions;
+}
 export function productBucket(row){
   if(row.removed)return 'removed';
   if(row.status==='candidate')return 'candidate';
@@ -47,12 +70,18 @@ export function productSummary(row){
   return result;
 }
 export function runSummary(run){
-  const fields=['id','workflow','status','quantity','current','sourceId','stage','stageKey','stageStartedAt','attention','note','createdAt','updatedAt','waiting','progress','remaining','accountId','parentRunId','collectionBlock'];
+  const fields=['id','workflow','status','quantity','current','sourceId','stage','stageKey','stageStartedAt','attention','note','createdAt','updatedAt','waiting','progress','remaining','accountId','parentRunId','collectionBlock','selectionExhausted','collectionFixed','collectionHold','collectionIssue','collectionReadback'];
   const result=Object.fromEntries(fields.filter(key=>run[key]!==undefined).map(key=>[key,clone(run[key])]));
   result.accountId=run.accountId||'';
   result.completed=run.done?.length??run.completed??0;result.succeeded=run.succeeded||0;result.issues=run.issues||0;result.callCount=run.calls?.length??run.callCount??0;
   result.unknownCallCount=run.calls?.filter(call=>call.status==='unknown').length??run.unknownCallCount??0;
   if(run.collectionOrigins)result.progress={...result.progress,collection:collectionCounts(batchCollectionOrigins(run),run.items)};
+  const quota=collectionQuota(run);
+  if(quota||run.collectionQuota)result.collectionQuota=clone(quota||run.collectionQuota);
+  if(run.items){
+    const actions=collectionActions(run);
+    result.collectionActions={verify:actions.verify.length,claim:actions.claim.length,retry:actions.retry.length};
+  }else if(run.collectionActions)result.collectionActions=clone(run.collectionActions);
   result.remaining=run.remaining??(run.productIds?Math.max(0,run.productIds.length-result.completed):null);
   if(run.pending)result.pending={id:run.pending.id,kind:run.pending.kind,startedAt:run.pending.startedAt,unknown:run.pending.unknown===true};
   return result;

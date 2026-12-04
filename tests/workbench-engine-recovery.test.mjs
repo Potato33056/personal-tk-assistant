@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createWorkbenchEngine} from '../src/workbench-engine.js';
 import {createMemoryWorkbenchStore} from '../src/workbench-store.js';
 import {initialWorkbenchState,sourceUrl} from '../src/workbench-model.js';
+import {runSummary} from '../src/workbench-query.js';
 
 const now=Date.parse('2026-12-02T12:00:00Z');
 const proof={title:'Funda TPU para iPhone 16 Pro',category:'Fundas para móviles',features:'TPU',image:'https://img.ltwebstatic.com/case.jpg'};
@@ -111,12 +112,12 @@ test('unknown first item stays pending while the original batch continues untouc
  await engine.control({runId,command:'resume'});await engine.drain();
  let run=await store.readRun(runId);
  assert.equal(run.status,'interrupted');
- assert.deepEqual([run.succeeded,run.issues,run.remaining],[1,1,1]);
+ assert.deepEqual([run.succeeded,run.issues,run.remaining],[0,1,1]);
  assert.deepEqual(calls,['41']);
  idle=true;
  await engine.control({runId,command:'resume'});await engine.drain();
  run=await store.readRun(runId);
- assert.deepEqual([run.succeeded,run.issues,run.remaining],[2,1,0]);
+ assert.deepEqual([run.succeeded,run.issues,run.remaining],[1,1,0]);
  assert.deepEqual(calls,['41','43']);
  const first=(await store.read()).products.find(p=>p.sid==='41');
  assert.equal(first.pending.kind,'collect');
@@ -188,7 +189,7 @@ test('old in-box evidence never counts as a receipt when this batch cannot read 
  assert.equal(records.run.issues,1);assert.equal(records.run.succeeded,0);assert.equal(records.items[0].collectionOrigin,'');
  exec.verifyCollection=confirmed;
  await engine.dispatch('verifyCollection',{id:'history'});records=await engine.dispatch('records',{runId});
- assert.deepEqual(records.run.progress.collection,{existing:0,new:0,claimed:0,verified:1});assert.equal(records.run.succeeded,1);assert.equal(records.items[0].collectionOrigin,'verified');
+ assert.deepEqual(records.run.progress.collection,{existing:1,new:0,claimed:0,verified:1});assert.equal(records.run.succeeded,0);assert.equal(records.items[0].collectionOrigin,'existing');
 });
 test('a newly confirmed collection remains counted exactly once if that batch later fails editing',async()=>{
  const {engine,store,exec}=fixture();exec.collect=async(p,mark)=>{const receipt={collected:true,collectionVerified:true,collectionCheck:'tiktok_pending',collectionOrigin:'new',pending:null};await mark(receipt);return receipt;};
@@ -197,7 +198,98 @@ test('a newly confirmed collection remains counted exactly once if that batch la
  const record=await engine.dispatch('records',{runId});assert.equal(record.run.issues,1);
  assert.deepEqual(record.run.progress.collection,{existing:0,new:1,claimed:0,verified:0});assert.equal(record.items[0].collectionOrigin,'new');
  const second=await engine.start({workflow:'collect_edit',quantity:1,ids:[(await store.read()).products[0].id]});await engine.drain();
- const repeated=await engine.dispatch('records',second);assert.equal(repeated.run.issues,1);assert.equal(repeated.run.progress.collection?.new||0,0);
+ const repeated=await engine.dispatch('records',second);assert.equal(repeated.run.issues,0);assert.equal(repeated.run.collectionQuota.success,0);assert.equal(repeated.run.progress.collection?.new||0,0);
+});
+for(const target of [1,2,3])test(`collection goal ${target} skips duplicates and failures and resumes discovery at the saved cursor`,async()=>{
+ const {store,model,exec,calls}=fixture(),normal=exec.collect;
+ let cursor=0;
+ exec.discover=async(_,limit,skip,saved)=>{
+  assert.equal(saved?.cursor||0,cursor);
+  const candidates=['91','92','93','94','95','96'].filter(sid=>!skip.has(sid)).slice(0,limit).map(sid=>({sid,url:sourceUrl(sid)}));
+  cursor+=candidates.length;
+  return candidates;
+ };
+ exec.findCollected=async p=>p.sid==='91'?{collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'existing',erpId:'910'}:null;
+ exec.collect=async p=>{
+  if(p.sid==='92'){calls.push(p.sid);throw Object.assign(new Error('fixture explicitly not sent'),{requestNotSent:true});}
+  return normal(p);
+ };
+ // Emit a production-style checkpoint on each discovery slice.
+ const runner=createWorkbenchEngine({store,createExecutor:({onProgress})=>({...exec,discover:async(...args)=>{
+  const candidates=await exec.discover(...args);
+  await onProgress({selectionCheckpoint:{cursor:(args[3]?.cursor||0)+candidates.length,result:candidates}});
+  return candidates;
+ }}),createModel:()=>model,loadResources:async()=>({catalog,rules:{}}),now:()=>now});
+ const run=await runner.start({workflow:'collect',quantity:target});
+ await runner.drain();
+ const record=await runner.dispatch('records',run);
+ assert.equal(record.run.status,'finished');
+ assert.equal(record.run.collectionQuota.success,target);
+ assert.deepEqual(calls,['92',...['93','94','95'].slice(0,target)]);
+ assert.equal(record.run.collectionQuota.existing,1);
+ assert.equal(record.run.collectionQuota.failed,1);
+});
+test('full quota offers verification only, then a confirmed failure releases exactly one slot',async()=>{
+ const {engine,exec,store,calls}=fixture(),normal=exec.collect;
+ exec.collect=async(p,mark)=>{
+  if(p.sid!=='97')return normal(p);
+  calls.push(p.sid);await mark({collectIntent:true,pending:{kind:'collect'}});
+  throw Object.assign(Error('source document changed after clicking'),{outcomeUnknown:true,scopeChanged:true});
+ };
+ const run=await engine.start({workflow:'collect',quantity:2,urls:['96','97','98','99'].map(sourceUrl)});
+ await engine.drain();
+ let records=await engine.dispatch('records',run);
+ assert.deepEqual(records.run.collectionActions,{verify:1,claim:0,retry:0});
+ assert.deepEqual(runSummary(records.run).collectionActions,records.run.collectionActions);
+ assert.deepEqual(runSummary(records.run).collectionQuota,records.run.collectionQuota);
+ assert.deepEqual([records.run.collectionQuota.success,records.run.collectionQuota.available],[1,0]);
+ const pending=(await store.read()).products.find(row=>row.sid==='97').pending.id;
+ exec.verifyCollection=async()=>({found:false,collectionCheck:'missing'});
+ await engine.dispatch('verifyCollectionBatch',run);
+ assert.deepEqual(calls,['96','97']);
+ assert.equal((await store.read()).products.find(row=>row.sid==='97').pending.id,pending);
+ exec.verifyCollection=async()=>({found:true,collectionCheck:'failed_current',failureKey:'fixture-97'});
+ await engine.dispatch('verifyCollectionBatch',run);await engine.drain();
+ records=await engine.dispatch('records',run);
+ assert.deepEqual(calls,['96','97','98']);
+ assert.deepEqual([records.run.status,records.run.collectionQuota.success,records.run.collectionQuota.unknown],['finished',2,0]);
+});
+test('stopping a blocked goal preserves intent and late receipts without starting replacements',async()=>{
+ const {engine,exec,store,calls}=fixture();
+ exec.collect=async(p,mark)=>{calls.push(p.sid);await mark({collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect'}});throw Object.assign(Error('lost'),{outcomeUnknown:true});};
+ const run=await engine.start({workflow:'collect',quantity:2,urls:['71','72','73'].map(sourceUrl)});await engine.drain();
+ await engine.control({...run,command:'stop'});
+ await engine.dispatch('verifyCollectionBatch',run);await engine.drain();
+ assert.deepEqual(calls,['71']);
+ const record=await engine.dispatch('records',run);
+ assert.equal(record.run.status,'stopped');
+ assert.equal(record.run.collectionQuota.success,1);
+ assert.equal((await store.read()).products[0].pending,null);
+});
+test('verified common-box receipt keeps its slot until the original item is claimed',async()=>{
+ const {engine,exec,calls}=fixture(),normal=exec.collect;
+ exec.collect=async(p,mark)=>{
+  if(p.sid!=='61')return normal(p);
+  if(p.collectorConfirmed){
+   calls.push('claim:'+p.sid);
+   return {collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'claimed',erpId:'610'};
+  }
+  calls.push('collect:'+p.sid);
+  await mark({collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect'}});
+  throw Object.assign(Error('lost'),{outcomeUnknown:true});
+ };
+ const run=await engine.start({workflow:'collect',quantity:1,urls:['61','62'].map(sourceUrl)});
+ await engine.drain();
+ exec.verifyCollection=async()=>({found:true,collectionCheck:'common_unclaimed'});
+ await engine.dispatch('verifyCollectionBatch',run);
+ let {run:current}=await engine.dispatch('records',run);
+ assert.deepEqual(current.collectionActions,{verify:0,claim:1,retry:0});
+ assert.equal(current.collectionQuota.available,0);
+ await engine.dispatch('retryIssues',{...run,claim:true});await engine.drain();
+ current=(await engine.dispatch('records',run)).run;
+ assert.deepEqual(calls,['collect:61','claim:61']);
+ assert.equal(current.collectionQuota.success,1);
+ assert.equal(current.progress.collection.claimed,1);
 });
 for(const count of [1,2,3])test(`source discovery verification preserves checkpoint while ${count} selected products are edited`,async()=>{
  const {engine,exec,store}=fixture();

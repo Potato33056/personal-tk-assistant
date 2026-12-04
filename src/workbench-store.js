@@ -14,7 +14,15 @@ const uniqueCalls=state=>(state.runs||[]).flatMap(run=>(run.calls||[]).map(call=
 const productView=row=>({...productSummary(row),bucket:productBucket(row),removedFlag:row.removed?1:0,updatedAt:Number(row.updatedAt||0),descendingUpdatedAt:-Number(row.updatedAt||0)});
 const runView=run=>({...runSummary(run),visibility:run.workflow==='probe'?'probe':'account:'+run.accountId,hasRuntime:run.runtime?1:0,updatedAt:Number(run.updatedAt||run.createdAt||0),descendingUpdatedAt:-Number(run.updatedAt||run.createdAt||0)});
 function itemPage(run,options){
- const ids=run?.productIds||[],pageSize=[20,50,100].includes(Number(options.pageSize))?Number(options.pageSize):20,pages=Math.max(1,Math.ceil(ids.length/pageSize)),page=Math.min(pages,Math.max(1,Math.floor(Number(options.itemPage)||1)));
+ const priority=id=>{
+  const item=run.items?.[id],outcome=run.results?.[id]||item?.outcome;
+  if(item?.collectionPending||['unknown','claim'].includes(item?.collectionSlot))return 0;
+  if(outcome==='pending'||outcome==='review'&&item?.collectionSlot!=='failed')return 1;
+  return outcome==='success'?2:3;
+ };
+ const ids=[...(run?.productIds||[])];
+ if(run?.collectionGoal)ids.sort((a,b)=>priority(a)-priority(b));
+ const pageSize=[20,50,100].includes(Number(options.pageSize))?Number(options.pageSize):20,pages=Math.max(1,Math.ceil(ids.length/pageSize)),page=Math.min(pages,Math.max(1,Math.floor(Number(options.itemPage)||1)));
  return {ids:ids.slice((page-1)*pageSize,page*pageSize),itemPageInfo:{page,pageSize,pages,total:ids.length}};
 }
 function recordItem(run,id,row){

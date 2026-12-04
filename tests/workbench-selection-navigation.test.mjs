@@ -77,14 +77,14 @@ test('人工验证后从同一候选继续，不合格件跳过且之前的计�
   await f.exec.verifyCollection({sid:'99',accountId:'A'});
   await assert.rejects(()=>f.exec.discover('collect',1),error=>{waiting=error.waiting;return error.verification;});
   assert.equal(checkpoint.cursor,1);
-  assert.deepEqual(checkpoint.progress,{scanned:3,eligible:0,duplicate:0,skipped:1});
+  assert.deepEqual(checkpoint.progress,{scanned:3,checked:1,eligible:0,duplicate:0,skipped:1});
   f.completeChallenge();
   await f.exec.resumeVerification(waiting,null);
   const rows=await f.exec.discover('collect',1,new Set(),checkpoint);
   assert.deepEqual(rows.map(row=>row.sid),['203']);
   assert.equal(f.turns,1);
   assert.equal(f.reads.filter(sid=>sid==='100').length,1);
-  assert.deepEqual(checkpoint.progress,{scanned:6,eligible:1,duplicate:1,skipped:3});
+  assert.deepEqual(checkpoint.progress,{scanned:6,checked:4,eligible:1,duplicate:1,skipped:3});
 });
 test('跟踪参数变更可只读复核，相同货源的未知规格参数仍然暂停',async()=>{
   const f=session();
