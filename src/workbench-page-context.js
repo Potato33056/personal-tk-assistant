@@ -31,8 +31,9 @@ export async function readWorkbenchPageContext({expectedUrl, expectedAccountId =
         const rawId = shop?.shopId;
         const id = typeof rawId === 'string' ? rawId.trim() : Number.isSafeInteger(rawId) ? String(rawId) : '';
         const name = typeof shop?.platformShopName === 'string' ? shop.platformShopName.trim() : '';
+        const nick = typeof shop?.shopNick === 'string' ? shop.shopNick.trim() : '';
         const mx = shop?.site === 'MX' || shop?.siteName === '墨西哥';
-        return id && name && mx ? [{id,name,site:'MX'}] : [];
+        return id && (name||nick) && mx ? [{id,name:name||nick,nick,label:nick||name,site:'MX'}] : [];
       });
       // Re-check the account after the independently awaited shop request.
       const again = await fetch('/api/auth/account/getAccountInfo',{credentials:'include',redirect:'error',cache:'no-store'});

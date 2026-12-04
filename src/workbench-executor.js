@@ -3,6 +3,7 @@ import {claimProduct} from './workbench-page-claim.js';
 import {inspectPage} from './workbench-page-collector.js';
 import {readSupplierProduct} from './workbench-page-source.js';
 import {readWorkbenchPageContext,readWorkbenchListing,readWorkbenchNativePage} from './workbench-page-context.js';
+import {resolveWorkbenchShop,workbenchShopLabel} from './workbench-shops.js';
 
 export const WORKBENCH_ERP='https://erp.91miaoshou.com';
 export const WORKBENCH_TIKTOK=WORKBENCH_ERP+'/tiktok/collect_box/items';
@@ -335,10 +336,11 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const kind=action==='publishResult'?'history':box==='common'?'common':'erp',url=kind==='history'?WORKBENCH_HISTORY:kind==='common'?WORKBENCH_COMMON:WORKBENCH_TIKTOK;
     const bound=await open(kind,url,details.refresh===true||action==='verifySaved');
     if([details.accountId,details.expectedAccountId].some(value=>value&&String(value)!==bound.accountId))throw changed('商品记录所属妙手账号与当前账号不一致。');
-    if(details.expectedShopId){
+    let targetShop;
+    if(details.shop){
       const active=await probe(await tabsGet(bound.tabId),true,bound.accountId);
-      const shops=(active.shops||[]).filter(item=>item.name===details.shop&&item.site==='MX');
-      if(active.documentId!==bound.documentId||active.url!==bound.url||shops.length!==1||shops[0].id!==String(details.expectedShopId))
+      targetShop=resolveWorkbenchShop((active.shops||[]).filter(item=>item.site==='MX'),details.expectedShopId||details.shop);
+      if(active.documentId!==bound.documentId||active.url!==bound.url||!targetShop||details.expectedShopId&&String(targetShop.id)!==String(details.expectedShopId))
         throw changed('妙手墨西哥目标店铺或文档已变化，请重新核对实际店铺。');
     }
     if(details.expectedItemId){
@@ -347,6 +349,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         {checkShop:false,expectedShopId:details.expectedShopId});
     }
     const {box:_box,refresh:_refresh,...cleanDetails}=details;
+    if(targetShop)cleanDetails.shop=workbenchShopLabel(targetShop);
     return invoke(bound,erpPage,[{...cleanDetails,action,scope:scopePayload(bound)}],{mutation:writable.has(action)});
   }
   async function sourceDetails(item){
@@ -585,25 +588,25 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
   async function publish(row,shop,mark=async()=>{}){
     if(!row.verified||!row.temporaryShop||!shop)throw unsent('商品尚未保存核验，不能提交上架。');
     if(row.accountId){if(boundAccount&&String(row.accountId)!==boundAccount)throw changed('待上架商品所属妙手账号不一致。');boundAccount=runtime.accountId=String(row.accountId);}
-    const sourceId=String(row.sid),expected=row.verified;
+    const sourceId=String(row.sid),expected=row.verified,target={sourceId,shop:String(row.approvedShopId),expectedShopId:String(row.approvedShopId)};
     const assertApprovedShop=async()=>{
-      const current=await connection(),matches=current.erp.shops.filter(item=>item.name===shop&&item.site==='MX');
+      const current=await connection(),selected=resolveWorkbenchShop(current.erp.shops.filter(item=>item.site==='MX'),row.approvedShopId||shop),matches=selected?[selected]:[];
       if(!row.approvedShopId||!current.erp.accountId||current.erp.accountId!==boundAccount||matches.length!==1||String(matches[0].id)!==String(row.approvedShopId))throw unsent('上架店铺与本次确认的真实店铺不一致，请重新预览确认。');
     };
     await assertApprovedShop();
-    if(row.temporaryShop!==shop){
+    if(String(row.temporaryShop)!==String(row.approvedShopId)&&row.temporaryShop!==shop){
       await mark({pending:{kind:'prepareShop',sid:sourceId,shop,accountId:boundAccount,startedAt:now()}});
-      await erp('prepareShop',{sourceId,shop});
-      const {sku}=await erp('template',{sourceId,shop,template:row.template});
+      await erp('prepareShop',{...target});
+      const {sku}=await erp('template',{...target,template:row.template});
       if(JSON.stringify(sku)!==JSON.stringify(expected.sku))throw unsent('最终店铺的模板 SKU 与已保存商品不一致，请在妙手核对。');
-      const filled=await erp('fill',{sourceId,shop,draft:expected,expected:{sku,urls:row.sourceImages}});
+      const filled=await erp('fill',{...target,draft:expected,expected:{sku,urls:row.sourceImages}});
       await mark({pending:{kind:'save',sid:sourceId,shop,expected:filled,accountId:boundAccount,startedAt:now()}});
-      await erp('save',{sourceId,shop,expected:filled});
-    }else await erp('verifySaved',{sourceId,shop,expected});
-    await erp('publishDialog',{sourceId,shop});
+      await erp('save',{...target,expected:filled});
+    }else await erp('verifySaved',{...target,expected});
+    await erp('publishDialog',{...target});
     await assertApprovedShop();
     await mark({status:'publish_unknown',finalShop:shop,pending:{kind:'publish',sid:sourceId,shop,accountId:boundAccount,startedAt:now()}});
-    await erp('publishSubmit',{sourceId,shop});
+    await erp('publishSubmit',{...target});
     await mark({status:'submitted',finalShop:shop,pending:{kind:'publication',sid:sourceId,shop,accountId:boundAccount,startedAt:now()}});
     return {status:'submitted',accountId:boundAccount,finalShop:shop};
   }

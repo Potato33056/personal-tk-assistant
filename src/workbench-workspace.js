@@ -1,5 +1,7 @@
 const escapeHtml=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 import {sourceId,validateEditSettings} from './workbench-model.js';
+import {effectiveModelSettings,usableModelSources} from './workbench-phone-models.js';
+import {resolveWorkbenchShop,workbenchShopValue,workbenchShopLabel} from './workbench-shops.js';
 import {workbenchWaitingForSource,workbenchDisplayTitle} from './workbench-query.js';
 const terminalRuns=new Set(['finished','completed','stopped','blocked','failed','interrupted']);
 function linkedProducts(input){
@@ -130,7 +132,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     if(!shop)gaps.push('选择已授权的墨西哥改品店铺');
     if(readiness&&!readiness.providerReady)gaps.push(readiness.message||'配置本人 AI 服务、模型与会话密钥');
     else if(readiness&&!readiness.capabilityReady)gaps.push('测试当前模型的看图与结构化输出能力');
-    if(snapshot.settings){try{validateEditSettings({...snapshot.settings,temporaryShop:shop||'MX'});}catch(cause){gaps.push(cause.message);}}
+    if(snapshot.settings){try{const settings=snapshot.modelCatalog?effectiveModelSettings(snapshot.settings,snapshot.modelCatalog):snapshot.settings;validateEditSettings({...settings,temporaryShop:shop||'MX'});}catch(cause){gaps.push(cause.message);}}
     return gaps;
   }
   let inspectedRun='',batchFilter='all';
@@ -141,6 +143,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   const allProducts=()=>Array.isArray(snapshot.products)?snapshot.products:[];
   const allRuns=()=>Array.isArray(snapshot.runs)?snapshot.runs:[];
   const shops=()=>Array.isArray(snapshot.connection?.erp?.shops)?snapshot.connection.erp.shops:[];
+  const shopLabel=value=>{const selected=resolveWorkbenchShop(shops(),value);return selected?workbenchShopLabel(selected):String(value||'');};
   const catalog=()=>Array.isArray(snapshot.catalog?.entries)?snapshot.catalog.entries:Array.isArray(snapshot.catalog)?snapshot.catalog:[];
   const selectedProducts=()=>[...new Map([...selectionRows.values(),...allProducts()].filter(row=>selected.has(toId(row))).map(row=>[toId(row),row])).values()];
   const currentRun=()=>snapshot.currentRun||allRuns().find(run=>!terminalRuns.has(run.status))||allRuns()[0];
@@ -208,7 +211,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const heading=host.closest('.main')?.querySelector('.collection-heading');
     if(heading){heading.querySelector('.connection')?.remove();host.prepend(heading);heading.append(toolbar);}
     toolbar.querySelector('div').insertAdjacentHTML('afterbegin',button('刷新连接','refresh'));
-    collectionController=collection.mount(get('collection'),()=>{if(localActive()){updateMode();updateActions();updateBoxCount();}},selectEditMode,()=>shops().some(item=>String(item.name??item.id)===shop&&String(item.site).toUpperCase()==='MX')?'MX':'');
+    collectionController=collection.mount(get('collection'),()=>{if(localActive()){updateMode();updateActions();updateBoxCount();}},selectEditMode,()=>shops().some(item=>workbenchShopValue(item)===shop&&String(item.site).toUpperCase()==='MX')?'MX':'');
   }
   function updateBoxCount(){
     const button=host.querySelector('[data-wb-in-box]'),selection=collectionController?.getSelection?.();
@@ -280,10 +283,9 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const select=get('shop');if(!select)return;
     if(document.activeElement===select||pointerDown)return;
     const list=shops().filter(item=>!item.site||String(item.site).toUpperCase()==='MX');
-    const valid=new Set(list.map(item=>String(item.name??item.id)));
-    if(!shop&&valid.has(snapshot.settings?.temporaryShop))shop=snapshot.settings.temporaryShop;
-    if(shop&&!valid.has(shop))shop='';
-    const html='<option value="">选择改品店铺</option>'+list.map(item=>`<option value="${escapeHtml(item.name??item.id)}" ${String(item.name??item.id)===shop?'selected':''}>${escapeHtml(item.name??item.id)}${item.site?' · '+escapeHtml(item.site):''}</option>`).join('');
+    const selected=resolveWorkbenchShop(list,shop||snapshot.settings?.temporaryShop);
+    shop=selected?workbenchShopValue(selected):'';
+    const html='<option value="">选择改品店铺</option>'+list.map(item=>`<option value="${escapeHtml(workbenchShopValue(item))}" ${workbenchShopValue(item)===shop?'selected':''}>${escapeHtml(workbenchShopLabel(item))}${item.site?' · '+escapeHtml(item.site):''}</option>`).join('');
     setMarkup(select,html);select.value=shop;
     const text=get('connection');if(text)text.textContent=connectionText();
   }
@@ -302,6 +304,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   }
   function updateActions(){
     if(!localActive())return;
+    for(const control of host.querySelectorAll('[data-wb-action="settings"],[data-wb-action="prepare-settings"]'))control.disabled=!received;
     const ids=[...selected],ready=selectionIds('readyIds'),pending=selectionIds('pendingIds'),retryable=selectionIds('issueIds');
     if(get('selected'))get('selected').textContent=`已选 ${selected.size} 件`;
     const container=get('bulk');if(container){
@@ -328,7 +331,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       return `<tr data-wb-row="${escapeHtml(id)}" class="${selected.has(id)?'wb-selected-row':''}"><td><input type="checkbox" data-wb-select="${escapeHtml(id)}" aria-label="选择商品 ${escapeHtml(row.sid||title)}" ${selected.has(id)?'checked':''}></td>
         <td><div class="wb-product">${pickImage(row)}<div><strong title="${escapeHtml(title)}">${escapeHtml(title)}</strong><small>货源 ID：${escapeHtml(row.sid||'—')}</small></div></div></td>
         <td><span>SHEIN<small>墨西哥站 · MX</small></span></td><td>${escapeHtml(row.template||'待匹配')}<small>${escapeHtml(row.evidence||'')}</small></td><td><span class="wb-state wb-state--${status.tone}">${escapeHtml(row.issue?.kind==='skip'?'已跳过':status.label)}</span>${row.issue?.kind&&row.issue.kind!=='skip'?`<small class="wb-issue-label">${escapeHtml(issueNames[row.issue.kind]||'待核对')}</small>`:''}${note?`<small class="wb-row-note" title="${escapeHtml(note)}">${escapeHtml(note)}</small>`:''}</td>
-        <td>${escapeHtml(timestamp(updatedAt(row)))}<small>${escapeHtml(row.temporaryShop||'')}</small></td><td><div class="wb-row-actions">${button(recycle?'查看详情':action,'detail',`data-id="${escapeHtml(id)}"`)}${button('处理记录','product-records',`data-id="${escapeHtml(id)}"`)}${recycle?button('恢复','restore-one',`data-id="${escapeHtml(id)}"`):''}</div></td></tr>`;
+        <td>${escapeHtml(timestamp(updatedAt(row)))}<small>${escapeHtml(shopLabel(row.temporaryShop)||'')}</small></td><td><div class="wb-row-actions">${button(recycle?'查看详情':action,'detail',`data-id="${escapeHtml(id)}"`)}${button('处理记录','product-records',`data-id="${escapeHtml(id)}"`)}${recycle?button('恢复','restore-one',`data-id="${escapeHtml(id)}"`):''}</div></td></tr>`;
     }).join('');
   }
   function updateProducts(force=false){
@@ -412,7 +415,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     if(!localActive())return;
     if(pointerDown){pendingPaint=true;return;}
     pendingPaint=false;paintError();
-    const scope=get('scope');scope.textContent=collection?[connectionText(),snapshot.connection?.erp?.accountName||account].filter(Boolean).join(' · '):`希音墨西哥站 · ${snapshot.connection?.erp?.connected?'妙手会话已核对':'妙手会话待核对'}${snapshot.settings?.temporaryShop?' · 改品店铺：'+snapshot.settings.temporaryShop:''}`;
+    const scope=get('scope');scope.textContent=collection?[connectionText(),snapshot.connection?.erp?.accountName||account].filter(Boolean).join(' · '):`希音墨西哥站 · ${snapshot.connection?.erp?.connected?'妙手会话已核对':'妙手会话待核对'}${snapshot.settings?.temporaryShop?' · 改品店铺：'+shopLabel(snapshot.settings.temporaryShop):''}`;
     updateShops();updateMode();updateProducts();updateTasks();
     if(view==='workbench-tasks')updateStats(snapshot.counts||workbenchProductPage(allProducts()).counts);
   }
@@ -484,18 +487,46 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     });
   }
   function renderConnectionNotice(){return snapshot.connection?.erp?.connected?'':`<p class="notice">尚未确认妙手登录会话。请在当前浏览器登录妙手后刷新工作台；店铺选项来自实际授权会话。</p>`;}
-  function showSettings(){
-    const settings=snapshot.settings||{},capability=snapshot.capability;
+
+  function renderModelSettings(settings){
+    const mode=settings.modelsMode||(settings.latestModels?.length?'manual':'auto');
+    const sources=snapshot.modelCatalog?.sources||[],usable=usableModelSources(snapshot.modelCatalog);
+    const names=new Set(usable.flatMap(source=>source.models));
+    return `<section><div class="wb-section-head"><h3>机型资料</h3>${button('更新资料','refresh-models','class="wb-link"')}</div>
+      <label>机型获取方式<select name="modelsMode"><option value="auto" ${mode==='auto'?'selected':''}>自动获取</option><option value="manual" ${mode==='manual'?'selected':''}>人工指定</option></select></label>
+      <p class="muted">${names.size?'已核对 '+names.size+' 个官方机型；每件商品按来源规格和妙手 SKU 共同支持的机型处理。':'正在读取官方机型资料，可点击更新资料重试。'}</p>
+      <details><summary>查看机型与核对来源</summary>${sources.map(source=>`<article class="wb-model-source"><a href="${escapeHtml(source.url)}" target="_blank" rel="noreferrer">${escapeHtml(source.name)}</a><p>${usable.includes(source)?'已核对 '+source.models.length+' 个':'资料待核对'} · ${source.checkedAt?escapeHtml(new Date(source.checkedAt).toLocaleString('zh-CN',{hour12:false})):'尚无成功记录'}${source.error?' · 本次更新失败，保留上次成功资料':''}</p><p class="muted">${escapeHtml((source.models||[]).join('、'))}</p></article>`).join('')}</details>
+      <fieldset data-wb-manual-models ${mode==='manual'?'':'hidden disabled'}><label>优先处理的机型<textarea name="latestModels" rows="3" placeholder="每行一个完整机型名称">${escapeHtml((settings.latestModels||[]).join('\n'))}</textarea></label><div class="wb-two-fields"><label>机型核对来源${field('modelsReferenceUrl',settings.modelsReferenceUrl,'type="url" placeholder="https://"')}</label><label>最近核对日期${field('modelsReviewedOn',settings.modelsReviewedOn,'type="date"')}</label></div></fieldset>
+      <label>默认改品店铺<select name="temporaryShop"><option value="">选择店铺</option>${shops().filter(item=>String(item.site||'MX').toUpperCase()==='MX').map(item=>`<option value="${escapeHtml(workbenchShopValue(item))}" ${resolveWorkbenchShop(shops(),settings.temporaryShop)?.id===item.id?'selected':''}>${escapeHtml(workbenchShopLabel(item))}</option>`).join('')}</select></label>
+      <details><summary>高级设置</summary><label>图片匹配置信度${field('minimumConfidence',settings.minimumConfidence??.9,'type="number" min="0.5" max="1" step="0.01" required')}</label></details>
+    </section>`;
+  }
+  function settingsDraft(form){
+    const values=Object.fromEntries(new FormData(form));
+    return {...snapshot.settings,...values,
+      latestModels:form.elements.latestModels.value.split(/[\n,，]+/).map(value=>value.trim()).filter(Boolean),
+      modelsReferenceUrl:form.elements.modelsReferenceUrl.value,modelsReviewedOn:form.elements.modelsReviewedOn.value,
+      minimumConfidence:Number(values.minimumConfidence),maxApiCalls:Number(values.maxApiCalls),maxCallsPerProduct:Number(values.maxCallsPerProduct)};
+  }
+  function showSettings(draftSettings){
+    if(!received)return alert('正在读取工作台设置，请稍候。');
+    const settings=draftSettings||snapshot.settings||{};
     const context=openModal('工作台设置',`${renderConnectionNotice()}<form data-wb-settings class="wb-settings-form"><section><div class="wb-section-head"><h3>本人 AI</h3>${button('打开 AI 配置','ai-settings','class="wb-link"')}</div><p class="muted">沿用插件配置中的服务地址、模型与本次会话密钥。</p><div class="wb-settings-actions">${button('测试看图与结构化输出','probe')}<span>${snapshot.readiness?.capabilityReady?'当前服务和模型已通过能力测试。':escapeHtml(snapshot.readiness?.message||'尚未完成当前配置的能力测试。')}</span></div></section>
-    <section><h3>机型与规则</h3><label>最新且实际支持的机型<textarea name="latestModels" rows="3" placeholder="每行一个完整机型名称">${escapeHtml((settings.latestModels||[]).join('\n'))}</textarea></label><div class="wb-two-fields"><label>机型核对来源${field('modelsReferenceUrl',settings.modelsReferenceUrl,'type="url" placeholder="https://"')}</label><label>最近核对日期${field('modelsReviewedOn',settings.modelsReviewedOn,'type="date"')}</label></div><div class="wb-two-fields"><label>图片匹配置信度${field('minimumConfidence',settings.minimumConfidence??.9,'type="number" min="0.5" max="1" step="0.01" required')}</label><label>改品使用店铺<select name="temporaryShop"><option value="">选择店铺</option>${shops().filter(item=>String(item.site||'MX').toUpperCase()==='MX').map(item=>`<option value="${escapeHtml(item.name??item.id)}" ${String(item.name??item.id)===settings.temporaryShop?'selected':''}>${escapeHtml(item.name??item.id)}</option>`).join('')}</select></label></div></section>
-    <section><h3>AI 调用额度</h3><div class="wb-two-fields"><label>每批最多调用次数${field('maxApiCalls',settings.maxApiCalls??30,'type="number" min="1" max="1000" step="1" required')}</label><label>每件最多调用次数${field('maxCallsPerProduct',settings.maxCallsPerProduct??4,'type="number" min="1" max="10" step="1" required')}</label></div><p class="muted">调用次数会持久保存；未知结果不自动重发。费用以本人服务商的实际账单为准。</p></section></form>`,button('取消','close-dialog')+button('保存设置','save-settings','class="primary"'),{wide:true});
+    ${renderModelSettings(settings)}
+    <section><details><summary>AI 调用额度</summary><div class="wb-two-fields"><label>每批最多调用次数${field('maxApiCalls',settings.maxApiCalls??30,'type="number" min="1" max="1000" step="1" required')}</label><label>每件最多调用次数${field('maxCallsPerProduct',settings.maxCallsPerProduct??4,'type="number" min="1" max="10" step="1" required')}</label></div><p class="muted">调用次数会持久保存；未知结果不自动重发。费用以本人服务商的实际账单为准。</p></details></section></form>`,button('取消','close-dialog')+button('保存设置','save-settings','class="primary"'),{wide:true});
     if(!context)return;
+    context.node.addEventListener('change',event=>{if(event.target.name==='modelsMode'){const manual=context.node.querySelector('[data-wb-manual-models]');manual.hidden=manual.disabled=event.target.value!=='manual';}},{signal:context.signal});
     context.node.addEventListener('click',event=>{const action=event.target.closest('[data-wb-action]')?.dataset.wbAction;
       if(action==='ai-settings'){closeModal();onOpenAiSettings();}
       if(action==='probe')void probe();
+      if(action==='refresh-models'){
+        const draft=settingsDraft(context.node.querySelector('[data-wb-settings]'));
+        const button=event.target.closest('button');button.disabled=true;button.textContent='更新中…';
+        void command('refreshModels',{},'机型资料读取已完成。').then(()=>{if(dialogActive(context))showSettings(draft);}).catch(()=>{}).finally(()=>{if(dialogActive(context)){button.disabled=false;button.textContent='更新资料';}});
+      }
       if(action==='save-settings')void (async()=>{
         const form=context.node.querySelector('[data-wb-settings]');if(!form.reportValidity())return;
-        const values=Object.fromEntries(new FormData(form));const next={...snapshot.settings,...values,latestModels:String(values.latestModels||'').split(/[\n,，]+/).map(x=>x.trim()).filter(Boolean),minimumConfidence:Number(values.minimumConfidence),maxApiCalls:Number(values.maxApiCalls),maxCallsPerProduct:Number(values.maxCallsPerProduct)};
+        const next=settingsDraft(form);
         try{await command('settings',{settings:next},'工作台设置已保存。');if(dialogActive(context)){shop=next.temporaryShop;closeModal();updateShops();}}catch{}
       })();
     },{signal:context.signal});
@@ -582,7 +613,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const context=openModal('改品详情',`<div class="wb-detail-product">${pickImage(row)}<div><h3>${escapeHtml(displayTitle(row))}</h3><p>妙手 ID：${escapeHtml(row.erpId||'尚未核对')} · 货源 ID：${escapeHtml(row.sid||'—')} ${sourceLink}</p><span class="wb-state wb-state--${status.tone}">${escapeHtml(status.label)}</span></div></div>
       ${row.collectionCheckedAt?`<p class="muted">${escapeHtml(collectionReceiptLabel(row))}</p>`:''}
       ${row.error?`<p class="notice error">${escapeHtml(row.error)}</p>`:''}${row.pending?`<p class="notice">上次${{ai:' AI 请求',collect:'采集',claim:'认领',save:'保存',publish:'发布'}[pendingKind]||'操作'}结果需要核对，请先处理下方核验操作。</p>`:''}
-      <section class="wb-detail-section"><div class="wb-section-head"><h3>工艺与 SKU 模板</h3>${button('查看匹配依据','detail-basis','class="wb-link"')}</div><strong>${escapeHtml(row.template||analysis.template||analysis.template_name||'待匹配')}</strong><p class="muted">${escapeHtml(row.evidence||analysis.evidence||analysis.material_evidence||'尚未取得工艺判断依据。')}</p><div class="wb-two-fields"><div><small>改品使用店铺</small><p>${escapeHtml(row.temporaryShop||'尚未选择')}</p></div><div><small>已核对适配机型</small><p>${escapeHtml((analysis.models||analysis.supported_models||[]).map(item=>typeof item==='string'?item:item.name).join(' / ')||'尚未核对')}</p></div></div>${Array.isArray(analysis.supported_models)&&analysis.supported_models.some(item=>item.evidence)?`<ul class="wb-model-evidence">${analysis.supported_models.filter(item=>item.evidence).map(item=>`<li><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.evidence)}</span></li>`).join('')}</ul>`:''}${issues.length?`<p class="notice error">来源图片问题：${escapeHtml(issues.map(item=>typeof item==='string'?item:item.message||item.type||'待核对').join('；'))}</p>`:''}</section>
+      <section class="wb-detail-section"><div class="wb-section-head"><h3>工艺与 SKU 模板</h3>${button('查看匹配依据','detail-basis','class="wb-link"')}</div><strong>${escapeHtml(row.template||analysis.template||analysis.template_name||'待匹配')}</strong><p class="muted">${escapeHtml(row.evidence||analysis.evidence||analysis.material_evidence||'尚未取得工艺判断依据。')}</p><div class="wb-two-fields"><div><small>改品使用店铺</small><p>${escapeHtml(shopLabel(row.temporaryShop)||'尚未选择')}</p></div><div><small>已核对适配机型</small><p>${escapeHtml((analysis.models||analysis.supported_models||[]).map(item=>typeof item==='string'?item:item.name).join(' / ')||'尚未核对')}</p></div></div>${Array.isArray(analysis.supported_models)&&analysis.supported_models.some(item=>item.evidence)?`<ul class="wb-model-evidence">${analysis.supported_models.filter(item=>item.evidence).map(item=>`<li><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.evidence)}</span></li>`).join('')}</ul>`:''}${issues.length?`<p class="notice error">来源图片问题：${escapeHtml(issues.map(item=>typeof item==='string'?item:item.message||item.type||'待核对').join('；'))}</p>`:''}</section>
       <section class="wb-copy-comparison"><section class="wb-detail-section wb-original-copy"><h3>来源商品</h3>${imageSource(images[0]||productImage(row))?`<img class="wb-source-hero" src="${escapeHtml(imageSource(images[0]||productImage(row)))}" alt="来源商品主图" referrerpolicy="no-referrer">`:''}<small>完整原标题</small><strong>${escapeHtml(row.sourceTitle||row.source?.title||'尚未读取来源标题')}</strong><pre>${escapeHtml(row.source?.text||row.sourceProof?.features||'尚未取得可核对的来源原文。')}</pre></section><form data-wb-detail-form><section class="wb-detail-section"><h3>西班牙语文案</h3><label>西语标题 · 上限 300 字符<textarea name="title" maxlength="300" rows="2" required ${locked?'disabled':''}>${escapeHtml(draft.title||(historicalDraft?'':row.title)||'')}</textarea></label><label>西语描述 · 上限 6000 字符<textarea name="description" maxlength="6000" rows="5" required ${locked?'disabled':''}>${escapeHtml(draft.description||'')}</textarea></label></section></form></section>
       ${reuseMarkup(row)}${mismatchMarkup(row)}
       ${historicalDraft?`<section class="wb-detail-section" data-wb-historical-draft><h3>导入的历史文案（仅供参考）</h3><p class="muted">历史内容未应用到当前商品，也不代表本次已保存或通过核验。</p><label>历史西语标题<textarea rows="2" readonly>${escapeHtml(historicalDraft.title||'')}</textarea></label><label>历史西语描述<textarea rows="5" readonly>${escapeHtml(historicalDraft.description||'')}</textarea></label></section>`:''}
@@ -632,7 +663,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   async function previewPublish(){
     const ids=selectionIds('readyIds');if(!ids.length)return alert('请先选择已通过保存核验的商品。');
     const list=shops().filter(item=>!item.site||String(item.site).toUpperCase()==='MX');
-    const context=openModal('选择上架店铺',`${renderConnectionNotice()}<p>本次预览 ${ids.length} 件商品。</p><label>上架店铺<select data-wb-publish-shop><option value="">请选择上架店铺</option>${list.map(item=>`<option value="${escapeHtml(item.name??item.id)}">${escapeHtml(item.name??item.id)}</option>`).join('')}</select></label>`,button('返回列表','close-dialog')+button('核对上架清单','load-publish','class="primary"'));
+    const context=openModal('选择上架店铺',`${renderConnectionNotice()}<p>本次预览 ${ids.length} 件商品。</p><label>上架店铺<select data-wb-publish-shop><option value="">请选择上架店铺</option>${list.map(item=>`<option value="${escapeHtml(workbenchShopValue(item))}">${escapeHtml(workbenchShopLabel(item))}</option>`).join('')}</select></label>`,button('返回列表','close-dialog')+button('核对上架清单','load-publish','class="primary"'));
     if(!context)return;
     context.node.addEventListener('click',event=>{if(event.target.closest('[data-wb-action=load-publish]'))void(async()=>{
       const value=context.node.querySelector('[data-wb-publish-shop]').value;if(!value)return alert('请选择实际授权的上架店铺。');

@@ -1,6 +1,6 @@
 /* Own-provider vision/JSON requests. Credentials are read only in the worker. */
 import {normalizeBaseUrl,redactKey} from './providers.js';
-import {fail,fingerprint,safeProductImage,validateAnalysis,validateDraft,hasModel,expandModels} from './workbench-model.js';
+import {fail,fingerprint,safeProductImage,validateAnalysis,validateDraft,hasModel,expandModels,preferredSupportedModels} from './workbench-model.js';
 const STR={type:'string'},STRS={type:'array',items:STR};
 const schema=properties=>({type:'object',additionalProperties:false,properties,required:Object.keys(properties)});
 export const ANALYSIS_SCHEMA=schema({template_name:STR,confidence:{type:'number'},material_evidence:STR,case_type:STR,image_issues:STRS,needs_review:{type:'boolean'},supported_models:{type:'array',items:schema({name:STR,evidence:STR})}});
@@ -63,7 +63,7 @@ export function createWorkbenchAi({chromeApi=globalThis.chrome,fetcher=globalThi
    return {...result.value,_receipt:result.receipt,_imageHashes:await Promise.all(photos.map(imageHash))};
   },
   async copy(analysis,source,sku,settings,beforeSend){
-   const config=await provider(),models=validateAnalysis(analysis,source,resources.catalog,settings,analysis._review),supported=models.filter(m=>hasModel(expandModels(sku.join('\n')),m)),latest=supported.filter(m=>settings.latestModels.includes(m));if(!latest.length)throw fail('来源和当前 SKU 未共同支持配置的最新机型。');
+   const config=await provider(),models=validateAnalysis(analysis,source,resources.catalog,settings,analysis._review),supported=models.filter(m=>hasModel(expandModels(sku.join('\n')),m)),latest=preferredSupportedModels(supported,settings);if(!latest.length)throw fail('来源和当前 SKU 未共同支持配置的最新机型。');
    const result=await ask(config,'用墨西哥西班牙语生成手机壳标题和纯文本描述。标题最多300字符，尽量覆盖实际支持的机型，至少包含一款 latest_supported。每个机型写完整名称，不用区间。models 列出标题中的所有机型。描述自然清晰，不写未核实的性能，不返回HTML或图片地址。',{material_evidence:analysis.material_evidence,case_type:analysis.case_type,supported_models:supported,latest_supported:latest,forbidden_terms:resources.rules.forbidden_terms},[],COPY_SCHEMA,beforeSend);
    try{validateDraft(result.value,models,sku,settings,resources.rules)}catch(error){throw Object.assign(error,{requestNotSent:false,outcomeUnknown:false,responseKnown:true,receipt:result.receipt})}return {...result.value,_receipt:result.receipt};
   }

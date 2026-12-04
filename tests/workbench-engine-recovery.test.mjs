@@ -8,6 +8,17 @@ const now=Date.parse('2026-12-02T12:00:00Z');
 const proof={title:'Funda TPU para iPhone 16 Pro',category:'Fundas para móviles',features:'TPU',image:'https://img.ltwebstatic.com/case.jpg'};
 const catalog={entries:[{name:'大孔仿液态TPU',sha256:'fixture'}]};
 const source={text:proof.title,urls:[proof.image],sku:['iPhone 16 Pro']};
+test('automatic models need no manual fields and are pinned per run without changing defaults',async()=>{
+ const f=fixture();await f.store.change(s=>{s.settings.latestModels=[];s.settings.modelsReferenceUrl='';s.settings.modelsReviewedOn='';s.settings.modelsMode='auto';});
+ const catalog={version:1,sources:[{id:'apple',name:'Apple',url:'https://support.apple.com/en-us/108044',checkedAt:now,models:['iPhone 18 Pro','iPhone 17 Pro','iPhone 16 Pro']}]};
+ const engine=createWorkbenchEngine({store:f.store,createExecutor:()=>f.exec,createModel:()=>f.model,loadResources:async()=>({catalog:{entries:[{name:'大孔仿液态TPU',sha256:'fixture'}]},rules:{}}),loadModels:async()=>catalog,now:()=>now});
+ await engine.start({workflow:'edit',quantity:1,nativeItems:[{sid:'99',id:'erp-B',accountId:'A'}]});await engine.drain();
+ const state=await f.store.read();assert.equal(state.products[0].status,'saved_verified',state.products[0].error);
+ assert.deepEqual(state.settings.latestModels,[]);assert.equal(state.settings.modelsReferenceUrl,'');
+ assert.deepEqual(state.runs[0].settings.latestModels,catalog.sources[0].models);
+ assert.equal(state.runs[0].modelSources[0].url,catalog.sources[0].url);assert.equal(state.runs[0].modelSources[0].checkedAt,now);
+ const detail=await engine.dispatch('detail',{id:state.products[0].id});assert.equal(detail.reuse.analysis.status,'compatible');
+});
 function fixture(){
  const state=initialWorkbenchState(),calls=[];
  Object.assign(state.settings,{temporaryShop:'MX',latestModels:['iPhone 16 Pro'],modelsReviewedOn:'2026-12-02',modelsReferenceUrl:'https://example.test/models'});

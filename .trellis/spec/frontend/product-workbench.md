@@ -29,6 +29,8 @@ This is an explicitly requested additional module, sourced from the user's phone
 - Miaoshou generation receipts compare complete normalized JSON values independently of object key order. Persist recovered output before acknowledgement; read-only title recovery cannot invoke a provider. Archive acknowledged results and validate their task/account/product/site and current title before offering save. Reopening a saved result rechecks actual ERP content.
 - Treat a manual-only save as an explicit execution constraint. A changed source, draft or SKU invalidates it before any paid operation. Preserve targeted-retry and remaining-work counts separately.
 - Apply source link deduplication by supplier ID before enforcing the requested quantity. Accept owned navigation only within the same supplier item or expected search page; retain both plugin waiting phases.
+- Automatic phone models come from fixed manufacturer URLs and retain per-source successful read times. Failed refreshes preserve previous evidence and never advance those times. Pin the effective models and source snapshot to each run. Source text and actual ERP SKU must still jointly support every described model. Preserve explicit legacy manual lists and manual save behavior.
+- Keep the ERP shop ID, platform name and nickname distinct. Display the Miaoshou nickname and select by ID. Legacy names require a unique current-account match. Resolve the live nickname for native-page actions only after validating the real ID and document. Settings must finish their initial read before opening an editable form.
 
 ## Validation
 

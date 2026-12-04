@@ -18,7 +18,7 @@ test('workbench retains all 103 catalog references with original image digests',
   for(const filename of sheets.sheets)assert.ok((await fs.stat(new URL('sheets/'+filename,resources))).size>0);
 });
 test('workbench resources ship no historical machine verification or private data',async()=>{
-  assert.deepEqual((await fs.readdir(resources)).sort(),['catalog.json','data.json','images','rules.json','sheets','shell-geometry.json']);
+  assert.deepEqual((await fs.readdir(resources)).sort(),['catalog.json','data.json','images','phone-models.json','rules.json','sheets','shell-geometry.json']);
   const manifest=JSON.parse(await fs.readFile(new URL('../src/manifest.json',import.meta.url),'utf8'));
   assert.ok(manifest.permissions.includes('alarms'));
   assert.ok(manifest.host_permissions.includes('https://www.shein.com.mx/*'));

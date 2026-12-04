@@ -89,3 +89,14 @@ dialog.wb-modal:has(>.modal-layout){--dialog-width:760px}dialog.wb-modal.wb-moda
 @media(max-width:700px){.wb-copy-comparison{grid-template-columns:1fr;gap:0}.wb-original-copy pre{max-height:190px}.wb-record-page{order:2;flex-basis:100%;margin:0}.wb-dialog>.modal-foot{flex-wrap:wrap}}
 .wb-model-evidence{padding:0;list-style:none;margin:0;border:1px solid var(--line);border-radius:6px;overflow:hidden}.wb-model-evidence li{display:grid;grid-template-columns:minmax(90px,.5fr) minmax(0,1.5fr);gap:10px;padding:9px 11px;border-bottom:1px solid var(--line);font-size:11px;line-height:1.7;overflow-wrap:anywhere}.wb-model-evidence li:last-child{border:0}.wb-model-evidence span{color:var(--muted)}
 .wb-verification-attention{display:flex;gap:16px;align-items:center;padding:14px 18px;border-color:#eed5a7;background:#fff8eb}.wb-verification-attention>div:first-child{flex:1;min-width:0}.wb-verification-attention strong{font-size:13px;color:#75511c}.wb-verification-attention p{font-size:12px;line-height:1.7;margin:5px 0 0;overflow-wrap:anywhere}.wb-verification-attention .wb-task-actions{max-width:none;flex:none}@container workbench (max-width:650px){.wb-verification-attention{display:block}.wb-verification-attention .wb-task-actions{margin-top:12px;justify-content:flex-start}}
+
+.wb-settings-form [data-wb-manual-models]{border:0;padding:0;margin:12px 0;min-width:0}
+.wb-settings-form [hidden]{display:none!important}
+.wb-settings-form details{margin:12px 0}
+.wb-settings-form summary{cursor:pointer;color:var(--accent,#176c73);padding:6px 0}
+.wb-model-source{padding:10px 0;border-bottom:1px solid var(--line,#d8e3ed)}
+.wb-model-source p{margin:6px 0;overflow-wrap:anywhere}
+@media(max-width:700px){
+  body:has(.shell.embedded) dialog.wb-modal:has(.wb-settings-form){margin:64px auto 12px;max-block-size:calc(100dvh - 76px)}
+  body:has(.shell.embedded) dialog.wb-modal:has(.wb-settings-form)>.modal-layout{max-block-size:calc(100dvh - 76px)}
+}

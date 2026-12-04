@@ -1,12 +1,15 @@
 import {createWorkbenchStore} from './workbench-store.js';
 import {collectionReadbackWindow,createWorkbenchEngine} from './workbench-engine.js';
 import {createWorkbenchAi,loadWorkbenchResources} from './workbench-ai.js';
+import {createPhoneModelCatalog} from './workbench-phone-models.js';
 const ALARM='personal-workbench-recovery';
 export function trustedWorkbenchSender(chromeApi,sender){
  if(sender?.id!==chromeApi.runtime.id||typeof sender.url!=='string')return false;
  try{const actual=new URL(sender.url),expected=new URL(chromeApi.runtime.getURL('app.html'));return actual.origin===expected.origin&&actual.host===expected.host&&!actual.username&&!actual.password&&actual.pathname===expected.pathname&&actual.protocol===expected.protocol}catch{return false}
 }
-export function installWorkbenchBridge({chromeApi=globalThis.chrome,createExecutor,store=createWorkbenchStore(),createModel,resourcesLoader,validatePanel}={}){
+export function installWorkbenchBridge({chromeApi=globalThis.chrome,createExecutor,store=createWorkbenchStore(),createModel,resourcesLoader,modelsLoader,validatePanel}={}){
+ const modelCatalog=resourcesLoader?null:createPhoneModelCatalog({storage:chromeApi.storage.local,seedLoader:async()=>{const response=await fetch(chromeApi.runtime.getURL('workbench-assets/phone-models.json'));if(!response.ok)throw new Error('机型资料未完整打包。');return response.json();}});
+ const loadModels=options=>modelsLoader?modelsLoader(options):modelCatalog?modelCatalog.get(options):null;
  let resourcesPromise;const resources=()=>resourcesPromise??=Promise.resolve().then(()=>resourcesLoader?resourcesLoader():loadWorkbenchResources({chromeApi})).catch(error=>{resourcesPromise=null;throw error});
  const schedule=async()=>{
   if(!chromeApi.alarms)return;
@@ -21,7 +24,7 @@ export function installWorkbenchBridge({chromeApi=globalThis.chrome,createExecut
   if(pending)await chromeApi.alarms.create(ALARM,{delayInMinutes:.5});else await chromeApi.alarms.clear(ALARM);
  };
  const notify=()=>{try{chromeApi.runtime.sendMessage({type:'WORKBENCH_CHANGED'}).catch(()=>{})}catch{}};
- const engine=createWorkbenchEngine({store,loadResources:resources,createExecutor:options=>createExecutor({...options,chromeApi}),createModel:options=>createModel?createModel({...options,chromeApi}):createWorkbenchAi({...options,chromeApi}),onChange:notify,schedule});
+ const engine=createWorkbenchEngine({store,loadModels,loadResources:resources,createExecutor:options=>createExecutor({...options,chromeApi}),createModel:options=>createModel?createModel({...options,chromeApi}):createWorkbenchAi({...options,chromeApi}),onChange:notify,schedule});
  const listener=(message,sender,sendResponse)=>{if(message?.type!=='WORKBENCH')return false;if(!trustedWorkbenchSender(chromeApi,sender)){sendResponse({ok:false,error:'请从星轨工作台使用此功能。',code:'WORKBENCH_SENDER',requestNotSent:true});return false}if(typeof message.action!=='string'||message.payload!==undefined&&(!message.payload||typeof message.payload!=='object'||Array.isArray(message.payload))){sendResponse({ok:false,error:'工作台请求结构无效。',code:'WORKBENCH_INVALID',requestNotSent:true});return false}Promise.resolve(validatePanel?.(sender)).then(()=>engine.dispatch(message.action,message.payload||{})).then(data=>sendResponse({ok:true,data}),error=>sendResponse({ok:false,error:String(error?.message||'工作台操作失败。').slice(0,1200),code:error.code||'WORKBENCH_ERROR',requestNotSent:error.requestNotSent===true,outcomeUnknown:error.outcomeUnknown===true,...(Array.isArray(error.origins)?{origins:error.origins}:{} )}));return true};
  chromeApi.runtime.onMessage.addListener(listener);
  const wake=alarm=>{if(!alarm||alarm.name===ALARM)void engine.ready().then(()=>engine.active?undefined:engine.pollCollection()).finally(schedule).catch(()=>{})};

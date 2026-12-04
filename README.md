@@ -1,6 +1,6 @@
 # 星轨 · Personal TK Assistant
 
-星轨是用于 TikTok Shop、多鸿 ERP 和妙手的浏览器扩展。当前构建为 **0.2.102 本地试用版**。原有 TK 业务按 TK 极光 v3.2.2 源码核对，商品工作台按本人 phonecase-workbench 规则迁移。AI 使用本人配置的服务。
+星轨是用于 TikTok Shop、多鸿 ERP 和妙手的浏览器扩展。当前构建为 **0.2.103 本地试用版**。原有 TK 业务按 TK 极光 v3.2.2 源码核对，商品工作台按本人 phonecase-workbench 规则迁移。AI 使用本人配置的服务。
 
 ## 快速开始
 
@@ -58,6 +58,8 @@ Windows 下双击 `启动试用.cmd`，浏览器打开 `http://127.0.0.1:4320/ap
 文字支持 OpenAI Responses、OpenAI 兼容、Claude、Gemini；图片支持 OpenAI Images 和 Gemini Interactions。兼容图片接口需在配置中明确启用，并由网关实际支持。DeepSeek、百炼、Kimi、GLM 提供文字预设，图片不能仅通过改模型名启用。部分旧网关的 multipart 图片编辑协议尚未适配。
 
 Key 只在本次浏览器会话生效，并绑定所选协议和完整 API 基础地址。修改服务地址时需填写对应 Key；模型列表查不到也可保存手填模型 ID。0.2.29 及更早版本在首次升级后需重新填写 Key。
+
+商品工作台的机型资料默认自动获取，可查看官方来源、核对时间并更新资料，已有手工清单继续兼容。改品店铺按妙手别名显示，以实际店铺 ID 定位。详见 [自动机型与店铺名称说明](notes/0.2.103-auto-models-shops.md)。
 
 ## 在真实商家页面读取商品
 

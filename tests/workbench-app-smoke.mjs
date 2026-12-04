@@ -34,6 +34,7 @@ try{
   assert.equal(await app.locator('iframe').count(),0,'workbench uses native extension UI');report.tests.internalNavigation=true;
   const updated=await rpc('settings',{settings:{...initial.data.settings,maxApiCalls:17}});assert.equal(updated.ok,true,updated.error);
   await app.reload();await app.locator('[data-wb-action="settings"]').click();
+  await app.locator('dialog[open] summary').filter({hasText:'AI 调用额度'}).click();
   await app.locator('dialog[open] [name="maxApiCalls"]').waitFor();assert.equal(await app.locator('dialog[open] [name="maxApiCalls"]').inputValue(),'17');
   await app.keyboard.press('Escape');assert.equal(await app.locator('dialog[open]').count(),0);report.tests.settingsPersistAcrossReload=true;
   const assets=await app.evaluate(async()=>{const catalog=await fetch('./workbench-assets/catalog.json').then(x=>x.json());const first=catalog.entries[0];const response=await fetch('./workbench-assets/'+first.image.replace(/^references\//,''));const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await response.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');return {count:catalog.entries.length,match:hash===first.sha256};});
@@ -46,12 +47,12 @@ try{
   await context.route('https://erp.91miaoshou.com/**',async route=>{
     const url=new URL(route.request().url());endpointRequests.push({path:url.pathname,method:route.request().method()});
     if(url.pathname==='/api/auth/account/getAccountInfo')return route.fulfill({json:{result:'success',accountId:fixtureAccount}});
-    if(url.pathname==='/api/platform/tiktok/move/collect_box/getAccountShopList')return route.fulfill({json:{data:{shopList:[{shopId:'fixture-shop-id',platformShopName:'模拟授权墨西哥店',site:'MX'},{shopId:'other-site',platformShopName:'模拟美国店',site:'US'}]}}});
+    if(url.pathname==='/api/platform/tiktok/move/collect_box/getAccountShopList')return route.fulfill({json:{data:{shopList:[{shopId:'fixture-shop-id',platformShopName:'模拟授权墨西哥店',shopNick:'SY-71',site:'MX'},{shopId:'other-site',platformShopName:'模拟美国店',site:'US'}]}}});
     return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="zh"><title>OFFLINE WORKBENCH ERP FIXTURE</title><body><main>离线妙手页面夹具</main></body></html>'});
   });
   const erp=await context.newPage();await erp.goto('https://erp.91miaoshou.com/tiktok/collect_box/items');await erp.waitForLoadState('load');
   const connected=await rpc('state');assert.equal(connected.ok,true,connected.error);
-  assert.equal(connected.data.connection.erp.accountId,fixtureAccount);assert.deepEqual(connected.data.connection.erp.shops,[{id:'fixture-shop-id',name:'模拟授权墨西哥店',site:'MX'}]);
+  assert.equal(connected.data.connection.erp.accountId,fixtureAccount);assert.deepEqual(connected.data.connection.erp.shops,[{id:'fixture-shop-id',name:'模拟授权墨西哥店',nick:'SY-71',label:'SY-71',site:'MX'}]);
   assert.ok(endpointRequests.some(x=>x.path==='/api/platform/tiktok/move/collect_box/getAccountShopList'&&x.method==='POST'));
   const unauthorized=await app.evaluate(async()=>{const tab=(await chrome.tabs.query({})).find(tab=>tab.url==='https://erp.91miaoshou.com/tiktok/collect_box/items');const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'ISOLATED',func:async()=>chrome.runtime.sendMessage({type:'WORKBENCH',action:'settings',payload:{settings:{maxApiCalls:999}}})});return result.result;});
   assert.equal(unauthorized.ok,false);assert.equal(unauthorized.code,'WORKBENCH_SENDER');assert.equal((await rpc('state')).data.settings.maxApiCalls,17);report.tests.installedContentScriptSenderRejected=true;

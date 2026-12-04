@@ -13,7 +13,7 @@ self.run={id:'run-original',workflow:'collect_edit',status:'finished',quantity:5
 self.reset=count=>{self.rows=Array.from({length:count},(_,index)=>({id:'row-'+index,sid:String(900000+index),title:'Case '+index,status:index%4===0?'saved_verified':index%4===1?'needs_review':'collected',verified:index%4===0,updatedAt:Date.now()-index*1000,template:'TPU',issue:index%4===1?{kind:index%8===1?'review':'unknown',message:'模拟核对问题',retryable:index%8===1,runId:'run-original'}:undefined}));self.revision++;};self.reset(1000);
 self.detail=id=>{const row=self.rows.find(row=>row.id===id);return {...row,sourceTitle:'Original source '+id,source:{text:'Original product details iPhone 16\\nTPU transparent',urls:[],sku:['iPhone 16']},analysis:{template_name:'TPU',material_evidence:'透明 TPU 的来源说明',supported_models:[{name:'iPhone 16',evidence:'iPhone 16'}]},draft:{title:'Funda protectora para iPhone 16',description:'Descripción de prueba sin escritura real.'},reuse:{analysis:{status:'compatible',reason:'来源、图片与当前模型配置一致'},copy:{status:'invalidated',reason:'模板机型发生变化'},nextCalls:1},verificationDifferences:[{field:'images',message:'重开后图片数量与预期不一致'}]};};
 self.request=async(action,payload={})=>{self.calls.push({action,payload});
- if(action==='state'){const q=payload.query||{},result=workbenchProductPage(self.disconnected?[]:self.rows,q),selected=new Set(payload.selectedIds||[]),selectionRows=self.disconnected?[]:self.rows.filter(row=>selected.has(row.id)),queryKey=JSON.stringify([self.account,q,[...selected].sort()]);const base={revision:self.revision,queryKey,settings:self.settings,connection:{erp:self.disconnected?{connected:false,accountId:'',shops:[]}:{connected:true,accountId:self.account,shops:[{id:'shop-mx',name:'模拟改品店',site:'MX'}]},source:{connected:true}},currentRun:self.disconnected?null:structuredClone(self.run),verificationAttention:self.disconnected?self.verificationAttention:null};
+ if(action==='state'){const q=payload.query||{},result=workbenchProductPage(self.disconnected?[]:self.rows,q),selected=new Set(payload.selectedIds||[]),selectionRows=self.disconnected?[]:self.rows.filter(row=>selected.has(row.id)),queryKey=JSON.stringify([self.account,q,[...selected].sort()]);const base={revision:self.revision,queryKey,settings:self.settings,modelCatalog:self.modelCatalog,connection:{erp:self.disconnected?{connected:false,accountId:'',shops:[]}:{connected:true,accountId:self.account,shops:self.shops||[{id:'shop-mx',name:'模拟改品店',site:'MX'}]},source:{connected:true}},currentRun:self.disconnected?null:structuredClone(self.run),verificationAttention:self.disconnected?self.verificationAttention:null};
   const response=payload.knownRevision===self.revision&&payload.knownQueryKey===queryKey?{...base,unchanged:true}:{...base,products:result.rows,counts:result.counts,pageInfo:{page:result.page,pageSize:result.pageSize,total:result.matches.length,pages:result.pages},runs:[structuredClone(self.run)],runPageInfo:{page:1,pageSize:20,total:1,pages:1},selection:{ids:selectionRows.map(row=>row.id),readyIds:selectionRows.filter(row=>row.status==='saved_verified'&&row.verified&&!row.pending).map(row=>row.id),pendingIds:[],issueIds:selectionRows.filter(row=>row.issue?.retryable).map(row=>row.id)}};
   self.payloads.push({count:self.rows.length,bytes:JSON.stringify(response).length,rows:response.products?.length||0,unchanged:response.unchanged===true});if(self.holdState)await new Promise(resolve=>self.pendingStates.push(resolve));return structuredClone(response);
  }
@@ -66,6 +66,40 @@ try{
  for(const viewport of [{width:1100,height:900},{width:700,height:650},{width:390,height:844}]){await page.setViewportSize(viewport);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);await page.locator('[data-wb-row="row-0"] [data-wb-action=detail]').click();await page.locator('[data-wb-detail-form]').waitFor();assert.equal(await page.locator('[data-wb-action=save-detail]').isVisible(),true);assert.equal(await page.locator('dialog[open]').evaluate(node=>node.scrollWidth<=node.clientWidth+1),true);await page.keyboard.press('Escape');}
  report.checks.push('wide/tablet/mobile summary, stage panel and comparison drawer stay contained with usable footer');assert.deepEqual(errors,[]);assert.equal(report.externalRequests,0);
  await page.evaluate(()=>{self.disconnected=true;self.verificationAttention={runId:'redacted-waiting-run',site:'妙手',phase:'save',canOpen:true,canContinue:true};self.revision++;return self.runner.refresh();});await page.getByText('当前任务等待登录或安全验证',{exact:true}).waitFor();assert.equal(await page.locator('[data-wb-row]').count(),0);const attentionText=await page.locator('[data-wb=verification-attention]').innerText();assert.equal(/Case|900001|fixture-account|模拟改品店/.test(attentionText),false);await page.locator('[data-wb=verification-attention] [data-wb-action=open-verification]').click();assert.deepEqual(await page.evaluate(()=>self.calls.filter(call=>call.action==='openVerification').at(-1).payload),{runId:'redacted-waiting-run'});
- report.checks.push('disconnected ERP still exposes redacted verification recovery while account products remain hidden');assert.deepEqual(errors,[]);report.passed=true;
+ report.checks.push('disconnected ERP still exposes redacted verification recovery while account products remain hidden');assert.deepEqual(errors,[]);
+ await page.evaluate(()=>{
+   self.disconnected=false;self.settings.modelsMode='auto';self.settings.latestModels=[];self.settings.modelsReferenceUrl='';self.settings.modelsReviewedOn='';
+   self.modelCatalog={version:1,sources:[{id:'apple',name:'Apple',url:'https://support.apple.com/en-us/108044',checkedAt:Date.now(),models:['iPhone 18 Pro','iPhone 17 Pro','iPhone 16']}]};
+   self.shops=[{id:'id-a',name:'Platform A',nick:'SY-71',site:'MX'},{id:'id-b',name:'Platform B',nick:'SY-72',site:'MX'}];self.revision++;return self.runner.refresh();
+ });
+ await page.locator('[name=shop]').selectOption('id-b');
+ assert.equal(await page.locator('[name=shop]').locator('option:checked').textContent(),'SY-72 · MX');
+ await page.evaluate(()=>{const marker=document.createElement('div');marker.className='shell embedded';marker.hidden=true;document.body.append(marker);});
+ await page.locator('[data-wb-action=settings]').click();
+ const settingsBox=await page.locator('dialog[open]').boundingBox();assert.ok(settingsBox.y>=64&&settingsBox.y+settingsBox.height<=844);
+ assert.equal(await page.locator('[name=modelsMode]').inputValue(),'auto');
+ assert.equal(await page.locator('[name=latestModels]').isVisible(),false);
+ assert.equal(await page.locator('[name=latestModels]').isDisabled(),true);
+ await page.locator('summary').filter({hasText:'查看机型与核对来源'}).click();
+ await page.getByText(/已核对 3 个/).first().waitFor();
+ await page.locator('[name=modelsMode]').selectOption('manual');
+ assert.equal(await page.locator('[name=latestModels]').isVisible(),true);
+ await page.locator('[name=latestModels]').fill('iPhone 17 Pro');
+ await page.locator('[name=modelsReferenceUrl]').fill('invalid while automatic');
+ await page.locator('[name=modelsMode]').selectOption('auto');
+ await page.locator('[name=temporaryShop]').selectOption('id-b');
+ await page.locator('[data-wb-action=refresh-models]').click();
+ await page.waitForFunction(()=>self.calls.some(call=>call.action==='refreshModels'));
+ await page.locator('[data-wb-action=refresh-models]:enabled').waitFor();
+ assert.equal(await page.locator('[name=temporaryShop]').inputValue(),'id-b');
+ assert.equal(await page.locator('[name=latestModels]').inputValue(),'iPhone 17 Pro');
+ const before=await page.evaluate(()=>self.calls.filter(call=>call.action==='start'||call.action==='probe').length);
+ await page.locator('[data-wb-action=save-settings]').click();
+ await page.waitForFunction(()=>self.calls.some(call=>call.action==='settings'&&call.payload.settings.modelsMode==='auto'));
+ const saved=await page.evaluate(()=>self.calls.filter(call=>call.action==='settings').at(-1).payload.settings);
+ assert.equal(saved.temporaryShop,'id-b');assert.deepEqual(saved.latestModels,['iPhone 17 Pro']);
+ assert.equal(await page.evaluate(()=>self.calls.filter(call=>call.action==='start'||call.action==='probe').length),before);
+ report.checks.push('automatic official catalogue hides manual fields, preserves overrides and saves actual nickname-selected shop ID without starting paid work');
+report.passed=true;
 }catch(error){report.failure=error.stack;throw error;}finally{await browser.close();await fs.mkdir('reports',{recursive:true});await fs.writeFile('reports/workbench-flow-ui-smoke.json',JSON.stringify(report,null,2));}
 console.log(JSON.stringify(report));
