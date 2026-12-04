@@ -1,5 +1,6 @@
 const escapeHtml=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 import {sourceId,validateEditSettings} from './workbench-model.js';
+import {workbenchWaitingForSource,workbenchDisplayTitle} from './workbench-query.js';
 const terminalRuns=new Set(['finished','completed','stopped','blocked','failed','interrupted']);
 function linkedProducts(input){
   const unique=new Map(),invalid=[];
@@ -76,14 +77,14 @@ function runState(run){
     if(!p.succeeded)return p.skipped?'本批已跳过':'本批未处理商品';
     return p.succeeded<Number(run.quantity)?'部分完成':'已完成';
   }
-  return {queued:'等待处理',running:'处理中',pausing:'正在暂停',paused:'已暂停',waiting_verification:'等待安全验证',stopping:'正在停止',stopped:'已停止',blocked:'待处理',failed:'处理失败',interrupted:'已中断'}[run.status]||String(run.status||'等待处理');
+  return {queued:'等待处理',running:'处理中',pausing:'正在暂停',paused:'已暂停',waiting_verification:'等待安全验证',stopping:'正在停止',stopped:'已停止',blocked:'已阻塞',failed:'处理失败',interrupted:'已中断'}[run.status]||String(run.status||'等待处理');
 }
 function countDone(run){return Array.isArray(run.done)?run.done.length:Number(run.completed??run.succeeded??0)||0;}
 function workbenchRunProgress(run={}){const p=run.progress||{};return {processed:Number(p.processed??countDone(run))||0,succeeded:Number(p.succeeded??run.succeeded)||0,review:Number(p.review??run.issues)||0,skipped:Number(p.skipped??run.skipped)||0,discovery:p.discovery||run.discovery||{}};}
 function stageKey(run={}){const text=String(run.waiting?.phase||run.stageKey||run.phase||run.stage||'').toLowerCase();if(/选款|discov/.test(text))return 'discovery';if(run.workflow==='publish'&&/结果|回查|publication|成功|失败/.test(text))return 'publication';if(run.workflow==='publish'&&/提交|publish/.test(text))return 'publish';if(/重新打开|保存|核验通过|verify|save/.test(text))return 'save';if(/填写|fill/.test(text))return 'fill';if(/模板|template/.test(text))return 'template';if(/文案|copy/.test(text))return 'copy';if(/工艺|识图|分析|analy/.test(text))return 'analysis';if(/入箱|认领|claim|box/.test(text))return 'box';if(/采集|collect/.test(text))return 'collect';return 'source';}
 function elapsed(value){const seconds=Math.max(0,Math.floor((Date.now()-Number(value))/1000));return seconds>=60?`${Math.floor(seconds/60)} 分 ${seconds%60} 秒`:`${seconds} 秒`;}
 function collectionSummary(counts){
-  if(!counts||!Object.values(counts).some(Number))return '';
+  if(!counts)return '';
   const parts=[['new','新采入箱'],['existing','原已在箱'],['claimed','认领入箱'],['verified','回查确认']].map(([key,label])=>label+' '+(Number(counts[key])||0));
   return '<p class="wb-discovery">'+parts.join(' · ')+'</p>';
 }
@@ -100,6 +101,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   let selected=new Set(),pointerDown=false,pendingPaint=false,lastListSignature='',lastTaskSignature='',dialogAbort=null,dialogToken='',ownModal=false,permissionOrigins=[];
   let lastQueryKey='',queryLoading=false,searchTimer,detailSerial=0,refreshConnectionPending=false;
   let collectionController,activeCollection=collection?.source,recordScope=false,commandError='';
+  const displayTitle=row=>collectionController?.getProductTitle?.(row)||workbenchDisplayTitle(row);
   function editSelection(){
     if(!collection||recordScope){
       const ids=[...selected],rows=selectedProducts();
@@ -199,17 +201,18 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     get('collection').before(recordTools);
     get('stats').remove();
     workspace.querySelector('.wb-toolbar>div').insertAdjacentHTML('afterbegin',button('刷新连接','refresh'));
-    collectionController=collection.mount(get('collection'),()=>{if(localActive()){updateMode();updateActions();updateBoxCount();}},selectEditMode);
+    collectionController=collection.mount(get('collection'),()=>{if(localActive()){updateMode();updateActions();updateBoxCount();}},selectEditMode,()=>shops().some(item=>String(item.name??item.id)===shop&&String(item.site).toUpperCase()==='MX')?'MX':'');
   }
   function updateBoxCount(){
     const button=host.querySelector('[data-wb-in-box]'),selection=collectionController?.getSelection?.();
-    if(button)button.textContent='在箱商品'+(selection?.source==='tiktok'&&Number.isInteger(selection.total)?' '+selection.total:'');
+    if(button)button.textContent='在箱商品'+(selection?.source==='tiktok'&&Number.isInteger(selection.total)?' '+selection.total:selection?.source==='tiktok'&&collectionController.busy?' · 读取中':'');
   }
   function selectCollection(source){
     if(!collectionController)return;
     const records=source==='records',nativeSource=records?'tiktok':source;
     if(!records&&!collectionController.selectSource(nativeSource))return;
     if(recordScope!==records||nativeSource!==activeCollection){selected.clear();selectionRows.clear();collectionController.clearSelection?.();}
+    if(!records&&recordScope&&nativeSource===activeCollection&&!collectionController.busy)void collectionController.refresh({refreshState:true});
     activeCollection=nativeSource;recordScope=records;
     get('collection').hidden=records;
     get('records-panel').hidden=!records;
@@ -299,15 +302,18 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     }
     const submit=get('start');
     if(submit){
-      const run=currentRun(),active=Boolean(run&&!terminalRuns.has(run.status));
+      const run=allRuns().find(run=>!terminalRuns.has(run.status)&&!(workflow==='edit'&&workbenchWaitingForSource(run))),active=Boolean(run);
       const reason=workflow==='edit'?editSelection().reason:'';
       submit.disabled=Boolean(busy||!received||active||reason);
-      submit.title=active?'请先继续、核对或停止当前任务。':reason;
+      submit.title=active?`${modeNames[run.workflow]||'任务'} · ${run.id} · ${runState(run)}：${run.note||run.stage||'请先核对对应批次。'}`:reason;
+      let note=submit.parentElement.querySelector('[data-wb-start-blocker]');
+      if(!note){note=document.createElement('p');note.dataset.wbStartBlocker='';note.setAttribute('role','status');submit.parentElement.append(note);}
+      note.hidden=!active;note.textContent=active?submit.title:'';
     }
   }
   function productRows(rows){
     return rows.map(row=>{
-      const id=toId(row),status=workbenchProductState(row),title=row.title||row.sourceTitle||'尚未读取商品标题';
+      const id=toId(row),status=workbenchProductState(row),title=displayTitle(row);
       const action=status.key==='review'?'查看问题':status.key==='published'?'查看上架结果':status.key==='collected'?'开始改品':'查看改品';
       const note=row.issue?.message||row.error||row.stage|| (status.key==='ready'?'保存核验通过':'');
       return `<tr data-wb-row="${escapeHtml(id)}" class="${selected.has(id)?'wb-selected-row':''}"><td><input type="checkbox" data-wb-select="${escapeHtml(id)}" aria-label="选择商品 ${escapeHtml(row.sid||title)}" ${selected.has(id)?'checked':''}></td>
@@ -351,7 +357,9 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       const review=Number(run.progress?.review??run.issues);
       const action=resumable?'继续未处理 '+remaining+' 件':selecting?'继续选款':'重新核对';
       const control=resumable||selecting||!collect||!review?button(action,'run-control',`data-id="${id}" data-command="${resumable?'resume':'retry'}"`):'';
-      return control+(review?button('处理本批问题','retry-run-issues',`data-id="${id}"`):'');
+      const blocker=run.collectionBlock;
+      const blockingRecord=blocker?.runId&&blocker.runId!==run.id?button('查看阻塞批次','run-detail',`class="wb-link" data-id="${escapeHtml(blocker.runId)}"`):'';
+      return control+(review?button('处理本批问题','retry-run-issues',`data-id="${id}"`):'')+blockingRecord;
     }
     if(['finished','completed'].includes(run.status)&&Number(run.progress?.review??run.issues))return button('处理本批问题','retry-run-issues',`data-id="${id}"`);
     return '';
@@ -359,16 +367,19 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   function runProgressMarkup(run){
     const p=workbenchRunProgress(run),d=p.discovery,target=Number(run.quantity)||0;
     const remaining=Number(run.remaining??Math.max(0,target-p.processed)),selected=run.progress?.selected??p.processed+remaining;
-    const shortage=['finished','completed'].includes(run.status)&&target>selected?' · 候选不足 '+(target-selected)+' 件':'';
-    return `<div class="wb-progress-counts"><span>已尝试 <strong>${p.processed} / ${target}</strong> 件</span><span>成功 <strong>${p.succeeded}</strong></span><span>待复核 <strong>${p.review}</strong></span><span>执行跳过 <strong>${p.skipped}</strong></span><span>未处理 <strong>${remaining}</strong></span></div>${collectionSummary(p.collection||run.progress?.collection)}${Object.keys(d).length?`<p class="wb-discovery" data-wb-discovery>选款 · 已扫描 ${Number(d.scanned)||0} · 符合 ${Number(d.eligible)||0} · 重复 ${Number(d.duplicate)||0} · 选款跳过 ${Number(d.skipped)||0} · 已选 ${selected}${shortage}</p>`:''}`;
+    const collecting=['collect','collect_edit'].includes(run.workflow);
+    const shortage=Math.max(0,target-selected);
+    const selection=collecting?`<span>目标 <strong>${target}</strong></span><span>已选 <strong>${selected}</strong></span>${shortage?`<span>${['finished','completed'].includes(run.status)?'候选不足':'尚缺'} <strong>${shortage}</strong></span>`:''}`:'';
+    const checked=run.collectionBlock?.checkedAt;
+    return `<div class="wb-progress-counts">${selection}<span>已尝试 <strong>${p.processed}</strong> 件</span><span>成功 <strong>${p.succeeded}</strong></span><span>待复核 <strong>${p.review}</strong></span><span>执行跳过 <strong>${p.skipped}</strong></span><span>${collecting?'已选未处理':'未处理'} <strong>${remaining}</strong></span></div>${collectionSummary(run.progress?.collection||(collecting?{}:null))}${Object.keys(d).length?`<p class="wb-discovery" data-wb-discovery>选款 · 已扫描 ${Number(d.scanned)||0} · 符合 ${Number(d.eligible)||0} · 重复 ${Number(d.duplicate)||0} · 选款跳过 ${Number(d.skipped)||0}</p>`:''}${checked?`<p class="wb-discovery">阻塞货源最近核验 ${escapeHtml(timestamp(checked))}</p>`:''}`;
   }
   function collectionReceiptLabel(row){
-    const presence={existing:'原已在箱',appeared:'本轮首次查到',unknown:'入箱时间关系待确认'}[row.collectionPresence];
+    const presence={existing:row.stage==='原已在箱'?'':'原已在箱',appeared:'本轮首次查到',unknown:'入箱时间关系待确认'}[row.collectionPresence];
     const method={precheck:'采集前核验',direct:'执行后核验',readback:'通过回查确认'}[row.collectionMethod];
     return [row.erpId?'妙手 ID '+row.erpId:'',row.collectionRecordAt?'箱内记录 '+row.collectionRecordAt:'',presence,row.collectionCheck==='tiktok_pending'?method:null,row.collectionCheckedAt?'最近核验 '+timestamp(row.collectionCheckedAt):''].filter(Boolean).join(' · ');
   }
   function runTimeline(run){const key=stageKey(run),list=run.workflow==='collect'?stages.slice(0,4):run.workflow==='publish'?[['source','商品核对'],['save','保存核验'],['publish','提交上架'],['publication','结果回查']]:run.workflow==='probe'?[['analysis','看图测试']]:stages;const at=list.findIndex(([id])=>id===key);return `<ol class="wb-stage-timeline" aria-label="任务处理阶段">${list.map(([id,label],index)=>`<li ${id===key?'aria-current="step"':''} class="${index<at?'wb-stage-done':''}"><span>${index+1}</span>${label}</li>`).join('')}</ol>`;}
-  function waitingMarkup(run){if(run.status!=='waiting_verification')return '';const w=run.waiting||{};let site=w.site||'当前网页';try{site=new URL(w.url).hostname;}catch{}return `<div class="wb-waiting" role="status"><strong>等待你完成安全验证</strong><p>${escapeHtml(site)}${w.sourceId?' · 货源 '+escapeHtml(w.sourceId):''}${w.phase?' · '+escapeHtml(phaseLabel(w.phase)):''}</p><p>完成对应网页的验证后，点击「验证完成，继续」。已发出的采集或写入会先核对结果，等待验证不计为采集超时。</p>${w.startedAt?`<small>已等待 <span data-wb-clock="${Number(w.startedAt)}">${elapsed(w.startedAt)}</span></small>`:''}</div>`;}
+  function waitingMarkup(run){if(run.status!=='waiting_verification')return '';const w=run.waiting||{};let site=w.site||'当前网页';try{site=new URL(w.url).hostname;}catch{}return `<div class="wb-waiting" role="status"><strong>等待你完成安全验证</strong><p>${escapeHtml(site)}${w.sourceId?' · 当前验证页面货源 '+escapeHtml(w.sourceId):''}${w.phase?' · '+escapeHtml(phaseLabel(w.phase)):''}</p><p>完成对应网页的验证后，点击「验证完成，继续」。已发出的采集或写入会先核对结果，等待验证不计为采集超时。</p>${w.startedAt?`<small>已等待 <span data-wb-clock="${Number(w.startedAt)}">${elapsed(w.startedAt)}</span></small>`:''}</div>`;}
   function updateTasks(){
     const attention=snapshot.verificationAttention,current=get('current-task');
     const rawRun=view==='workbench-tasks'&&inspectedRun?allRuns().find(item=>item.id===inspectedRun)||currentRun():currentRun();
@@ -382,7 +393,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       const recent=collection&&run&&terminalRuns.has(run.status);
       const title=run?`<div class="wb-current-title"><strong>${view==='workbench-tasks'?'批次详情':recent?'最近任务':'当前任务'} · ${escapeHtml(modeNames[run.workflow]||'商品处理')}</strong><span class="wb-state wb-state--${run.status==='waiting_verification'||Number(run.progress?.review??run.issues)?'warning':runState(run)==='已完成'?'good':'active'}">${escapeHtml(runState(run))}</span></div>`:'';
       const note=run?.note?`<p class="muted wb-run-note">${escapeHtml(run.note)}</p>`:'';
-      current.innerHTML=run?`<section class="surface wb-current-task${recent?' wb-recent-task':''}"><div>${title}${runProgressMarkup(run)}${recent?note:`<progress max="${Math.max(1,Number(run.quantity)||1)}" value="${workbenchRunProgress(run).processed}" aria-label="当前任务进度"></progress>${runTimeline(run)}${run.stageKey==='collect_wait'&&!terminalRuns.has(run.status)?`<div class="wb-waiting" role="status"><strong>${escapeHtml(run.attention||run.stage)}</strong><p>插件开始和结果各等待最多 90 秒。插件已开始后静默 12 秒，将按货源 ID 核对入箱结果。</p></div>`:''}<p class="muted">${escapeHtml(run.note||run.stage||'任务记录已保存')}${run.sourceId||run.current?' · 货源 '+escapeHtml(run.sourceId||run.current):''}${run.stageStartedAt&&!terminalRuns.has(run.status)?` · 本阶段 <span data-wb-clock="${Number(run.stageStartedAt)}">${elapsed(run.stageStartedAt)}</span>`:''}</p>${waitingMarkup(run)}`}</div><div class="wb-task-actions">${runButtons(run)}${button('任务详情','run-detail',`class="wb-link" data-id="${escapeHtml(run.id)}"`)}</div></section>`:'';
+      current.innerHTML=run?`<section class="surface wb-current-task${recent?' wb-recent-task':''}"><div>${title}${runProgressMarkup(run)}${recent?note:`<progress max="${Math.max(1,Number(run.quantity)||1)}" value="${workbenchRunProgress(run).processed}" aria-label="当前任务进度"></progress>${runTimeline(run)}${run.stageKey==='collect_wait'&&!terminalRuns.has(run.status)?`<div class="wb-waiting" role="status"><strong>${escapeHtml(run.attention||run.stage)}</strong><p>插件开始和结果各等待最多 90 秒。插件已开始后静默 12 秒，将按货源 ID 核对入箱结果。</p></div>`:''}<p class="muted">${escapeHtml(run.note||run.stage||'任务记录已保存')}${run.sourceId||run.current?(run.status==='waiting_verification'?' · 上一处理货源 ':' · 货源 ')+escapeHtml(run.sourceId||run.current):''}${run.stageStartedAt&&!terminalRuns.has(run.status)?` · 本阶段 <span data-wb-clock="${Number(run.stageStartedAt)}">${elapsed(run.stageStartedAt)}</span>`:''}</p>${waitingMarkup(run)}`}</div><div class="wb-task-actions">${runButtons(run)}${button('任务详情','run-detail',`class="wb-link" data-id="${escapeHtml(run.id)}"`)}</div></section>`:'';
     }
     const history=get('tasks');if(!history)return;
     history.innerHTML=historyRows.length?`<div class="wb-table-wrap"><table class="wb-runs-table"><thead><tr><th>任务</th><th>状态</th><th>处理结果</th><th>更新时间</th><th>操作</th></tr></thead><tbody>${historyRows.map(item=>`<tr><td><strong>${escapeHtml(modeNames[item.workflow]||'商品处理')}</strong>${button(item.id,'inspect-run',`class="wb-batch-id" data-id="${escapeHtml(item.id)}" aria-pressed="${rawRun?.id===item.id}"`)}${item.note?`<small>${escapeHtml(item.note)}</small>`:''}</td><td>${escapeHtml(runState(item))}</td><td>${runProgressMarkup(item)}</td><td>${escapeHtml(timestamp(updatedAt(item)))}</td><td><div class="wb-row-actions">${runButtons(item)}${button('查看记录','run-detail',`data-id="${escapeHtml(item.id)}"`)}</div></td></tr>`).join('')}</tbody></table></div>`:'<div class="wb-empty"><strong>暂无任务记录</strong><p>采集、改品和上架任务会在这里保留步骤与实际结果。</p>'+button('创建处理任务','navigate-workbench','class="primary"')+'</div>';
@@ -410,6 +421,13 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       const nextAccount=String(next?.connection?.erp?.accountId||'');
       const accountChanged=received&&account!==nextAccount;
       if(accountChanged){accountVersion++;selected.clear();selectionRows.clear();void collectionController?.refresh?.({refreshState:true});shop='';page=1;permissionOrigins=[];detailSerial++;invalidateModal();}
+      if(received&&!accountChanged&&activeCollection==='tiktok'&&Array.isArray(next.runs)){
+        const previous=new Map(allRuns().map(run=>[run.id,run.progress?.collection]));
+        if(next.runs.some(run=>{
+          const counts=run.progress?.collection||{},before=previous.get(run.id)||{};
+          return ['new','claimed','verified'].some(key=>(counts[key]||0)>(before[key]||0));
+        }))void collectionController?.refresh?.({refreshState:true});
+      }
       account=nextAccount;snapshot=next?.unchanged&&!accountChanged?{...snapshot,...next}:{settings:{},products:[],runs:[],connection:{},...(snapshot.catalog?{catalog:snapshot.catalog}:{}),...next};
       const restartPage=accountChanged&&(next?.unchanged||Number(next?.pageInfo?.page)>1||Number(next?.runPageInfo?.page)>1);
       if(restartPage){snapshot.products=[];snapshot.runs=[];if(snapshot.pageInfo)snapshot.pageInfo={...snapshot.pageInfo,page:1};if(snapshot.runPageInfo)snapshot.runPageInfo={...snapshot.runPageInfo,page:1};refreshAgain=true;}
@@ -492,9 +510,9 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     if(!rows.length)return '';
     const items=rows.map(row=>{
       const outcome={success:'成功',review:'待复核',skip:'已跳过',skipped:'已跳过',pending:'待处理'}[row.outcome]||workbenchProductState(row).label;
-      const message=[phaseLabel(row.stage),row.error,collectionReceiptLabel(row)].filter(Boolean).join(' · ');
+      const message=[...new Set([phaseLabel(row.stage),row.error,collectionReceiptLabel(row)].filter(value=>value&&value!==outcome))].join(' · ');
       const canVerify=['collect','collect_edit'].includes(data.run?.workflow)&&row.outcome==='review'&&(row.collectionPending||!row.collectionOrigin);
-      return '<li><strong>'+escapeHtml(row.sid||row.id)+'</strong> '+escapeHtml(row.title||'尚未取得标题')+'<small>'+escapeHtml(outcome+(message?' · '+message:''))+'</small>'+
+      return '<li><strong>'+escapeHtml(row.sid||row.id)+'</strong> '+escapeHtml(/^[-+−]?\s*\d[\d.,]*\s*%$/.test(row.title||'')?'待获取商品名':row.title||'待获取商品名')+'<small>'+escapeHtml(outcome+(message?' · '+message:''))+'</small>'+
         (canVerify?button('核验这件','verify-batch-item',`data-id="${escapeHtml(row.id)}" class="wb-link"`):'')+'</li>';
     });
     const pager=info?.pages>1?button('上一页商品','item-previous',info.page<=1?'disabled':'')+' '+info.page+' / '+info.pages+' '+button('下一页商品','item-next',info.page>=info.pages?'disabled':''):'';
@@ -552,7 +570,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const saveReason=locked?'请先处理当前操作或待核对回执。':row.manualSaveReason??(row.verified||row.analysis&&row.source&&row.draft?'':'请先核对当前商品、来源图片和 SKU 模板。');
     let sourceLink='';
     try{const url=row.sourceUrl||row.url;if(sourceId(url)===String(row.sid))sourceLink='<a target="_blank" rel="noopener noreferrer" href="'+escapeHtml(url)+'">查看货源 ↗</a>';}catch{}
-    const context=openModal('改品详情',`<div class="wb-detail-product">${pickImage(row)}<div><h3>${escapeHtml(row.title||row.sourceTitle||'尚未读取商品标题')}</h3><p>妙手 ID：${escapeHtml(row.erpId||'尚未核对')} · 货源 ID：${escapeHtml(row.sid||'—')} ${sourceLink}</p><span class="wb-state wb-state--${status.tone}">${escapeHtml(status.label)}</span></div></div>
+    const context=openModal('改品详情',`<div class="wb-detail-product">${pickImage(row)}<div><h3>${escapeHtml(displayTitle(row))}</h3><p>妙手 ID：${escapeHtml(row.erpId||'尚未核对')} · 货源 ID：${escapeHtml(row.sid||'—')} ${sourceLink}</p><span class="wb-state wb-state--${status.tone}">${escapeHtml(status.label)}</span></div></div>
       ${row.collectionCheckedAt?`<p class="muted">${escapeHtml(collectionReceiptLabel(row))}</p>`:''}
       ${row.error?`<p class="notice error">${escapeHtml(row.error)}</p>`:''}${row.pending?`<p class="notice">上次${{ai:' AI 请求',collect:'采集',claim:'认领',save:'保存',publish:'发布'}[pendingKind]||'操作'}结果需要核对，请先处理下方核验操作。</p>`:''}
       <section class="wb-detail-section"><div class="wb-section-head"><h3>工艺与 SKU 模板</h3>${button('查看匹配依据','detail-basis','class="wb-link"')}</div><strong>${escapeHtml(row.template||analysis.template||analysis.template_name||'待匹配')}</strong><p class="muted">${escapeHtml(row.evidence||analysis.evidence||analysis.material_evidence||'尚未取得工艺判断依据。')}</p><div class="wb-two-fields"><div><small>改品使用店铺</small><p>${escapeHtml(row.temporaryShop||'尚未选择')}</p></div><div><small>已核对适配机型</small><p>${escapeHtml((analysis.models||analysis.supported_models||[]).map(item=>typeof item==='string'?item:item.name).join(' / ')||'尚未核对')}</p></div></div>${Array.isArray(analysis.supported_models)&&analysis.supported_models.some(item=>item.evidence)?`<ul class="wb-model-evidence">${analysis.supported_models.filter(item=>item.evidence).map(item=>`<li><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.evidence)}</span></li>`).join('')}</ul>`:''}${issues.length?`<p class="notice error">来源图片问题：${escapeHtml(issues.map(item=>typeof item==='string'?item:item.message||item.type||'待核对').join('；'))}</p>`:''}</section>
@@ -727,7 +745,12 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   win.addEventListener('blur',release,{signal});win.addEventListener('pointermove',event=>{if(!event.buttons)release();},{capture:true,signal});
   document.addEventListener('visibilitychange',release,{signal});
   skeleton();void refresh();
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();},{signal});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)return;
+    void refresh();
+    if(activeCollection==='tiktok'&&!recordScope&&!modal.open&&!collectionController?.busy)
+      void collectionController?.refresh?.({refreshState:true});
+  },{signal});
   const interval=setInterval(()=>{if(!document.hidden)void refresh();},2500);
   const clockInterval=setInterval(()=>{if(localActive())for(const node of host.querySelectorAll('[data-wb-clock]'))node.textContent=elapsed(node.dataset.wbClock);},1000);
   return {refresh,destroy(){if(disposed)return;remember();disposed=true;collectionController?.destroy();detailSerial++;clearTimeout(searchTimer);clearInterval(interval);clearInterval(clockInterval);controller.abort();dialogAbort?.abort();closeModal();if(modal.dataset.workbenchOwner===dialogToken){modal.classList.remove('wb-modal','wb-modal-drawer');delete modal.dataset.workbenchOwner;}if(ownModal)modal.remove();}};

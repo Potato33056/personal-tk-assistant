@@ -249,7 +249,7 @@ const qualificationToolsBridge=installQualificationToolsBridge({bindMerchantTool
     return {title:result.text.trim(),taskId:result.taskId};
   }});
 installMiaoshouPageToolsBridge({bindPublicTool:bindNativePublicTool,generateTitle:(input,bound)=>callNativeToolAi('generateTitle',input,bound),generateImage:(input,bound)=>callNativeToolAi('generateImage',input,bound),generateStudio:(input,bound)=>callNativeToolAi('generateStudio',input,bound),
-  getAiDefaults:async()=>{const [ui,local]=await Promise.all([packagedUi(),chrome.storage.local.get('settings')]);return {titlePrompt:ui.titleWorkspace.defaultPrompt,studioPage:ui.pages.studio,imageModel:String(local.settings?.imageModel||'')};}});
+  getAiDefaults:async()=>{const [ui,local]=await Promise.all([packagedUi(),chrome.storage.local.get('settings')]);return {titlePrompt:ui.titleWorkspace.defaultPrompt,studioPage:ui.pages.studio,imageModel:String(local.settings?.imageModel||''),imageIssue:!local.settings?.imageModel?'请在插件配置中填写图片模型。':local.settings?.type==='compatible'&&local.settings?.imageProtocol!=='openai-images'?'图片协议未启用，请在插件配置中明确选择服务商支持的 OpenAI Images 协议。':local.settings?.type==='anthropic'?'当前 Claude 协议不支持图片生成，请在插件配置中选择图片服务。':''};}});
 installMercadoToolsBridge({bindPublicTool:bindNativePublicTool,generateText:(input,bound)=>callNativeToolAi('generateText',input,bound),
   getAiDefaults:async()=>({textModel:String((await chrome.storage.local.get('settings')).settings?.textModel||'')})});
 installNativeOpportunityToolsBridge({bindMerchantTool:bindNativeMerchantTool,withMerchantWrite:withProductWriteLock,

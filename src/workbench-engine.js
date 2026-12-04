@@ -1,5 +1,5 @@
 import {clone,fail,cleanText,cleanSettings,sourceId,sourceUrl,screenPhoneCase,validateEditSettings,validateAnalysis,validateDraft,analysisFingerprint,productFingerprint,fingerprint,classifyWorkbenchIssue,verificationDifferences,workbenchAnalysisProvenance,workbenchCopyProvenance} from './workbench-model.js';
-import {runSummary,workbenchQueryKey,workbenchTerminal as terminal,batchCollectionOrigins,collectionCounts} from './workbench-query.js';
+import {runSummary,workbenchQueryKey,workbenchTerminal as terminal,batchCollectionOrigins,collectionCounts,workbenchWaitingForSource} from './workbench-query.js';
 const complete=new Set(['saved_verified','published','submitted','publish_unknown','publish_failed']);
 const publicationKind=kind=>['publish','publication'].includes(kind);
 const mutationStage={collect:'核验采集与认领',prepareShop:'核对改品店铺',template:'引用同名 SKU 模板',fill:'填写文案和来源产品图',save:'保存并重新打开核验',publish:'提交上架'};
@@ -28,7 +28,8 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
  async function update(rid,pid,fn){const result=store.update?await store.update({runIds:rid?[rid]:[],productIds:pid?[pid]:[]},fn):await store.change(fn);onChange();return result;}
  async function applyQuery(snapshot,row,mutator,exec,receipt){
   const ownerId=row.pending?.runId||row.issue?.runId||row.collectionRunId;
-  const owner=receipt&&snapshot.runs.find(r=>r.accountId===row.accountId&&r.productIds?.includes(row.id)&&(ownerId?r.id===ownerId:row.pending&&['blocked','interrupted','stopped'].includes(r.status)&&['collect','edit','collect_edit'].includes(r.workflow)));
+  const owners=receipt?snapshot.runs.filter(r=>r.accountId===row.accountId&&r.productIds?.includes(row.id)&&(ownerId?r.id===ownerId:row.pending&&['blocked','interrupted','stopped'].includes(r.status)&&['collect','edit','collect_edit'].includes(r.workflow))):[];
+  const owner=owners.length===1?owners[0]:null;
   const apply=s=>{
    const current=rowAt(s,row.id);
    if(s.revision!==snapshot.revision||busy(s)||fingerprint(current)!==fingerprint(row))throw fail('商品或任务状态已变化，请重新核对结果。','WORKBENCH_STALE');
@@ -37,7 +38,10 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
     const run=runAt(s,owner.id),resolved=receipt==='save'||confirmed;
     if(resolved){
      const more=receipt==='collection'&&run.workflow==='collect_edit'&&current.status==='collected';
-     if(receipt==='collection'&&current.collectionCheck==='tiktok_pending')recordCollection(run,current.id,current.collectionPresence==='existing'?'existing':'verified');
+     if(receipt==='collection'&&current.collectionCheck==='tiktok_pending'){
+      const origin=current.collectionPresence==='existing'?'existing':current.collectionPresence==='appeared'?'new':current.claimIntent&&current.collectorConfirmed?'claimed':'verified';
+      recordCollection(run,current.id,origin);
+     }
      run.results||={};delete run.results[row.id];run.done=run.done.filter(pid=>pid!==row.id);
      if(!more){run.results[row.id]=receipt==='collection'&&current.status==='published'?'skip':'success';run.done.push(row.id);}
      recount(run);
@@ -55,16 +59,19 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
  const readRun=async rid=>{const run=store.readRun?await store.readRun(rid):runAt(await store.read(),rid);if(!run)throw fail('任务不存在。');return run;};
  function event(s,run,pid,stage,message){const item={id:id(),at:now(),runId:run?.id||'',accountId:run?.accountId||'',productId:pid||'',stage,message:cleanText(message,1200)};s.events.push(item);if(run){run.events.push(item);run.updatedAt=now();if(run.stage!==stage)run.stageStartedAt=now();run.stage=stage;run.sourceId=run.current||'';recount(run);}}
  function busy(s){return s.runs.some(r=>!terminal.has(r.status));}
- function assertSlot(s,ownId){if(workers.size||s.runs.some(r=>r.id!==ownId&&!terminal.has(r.status)))throw fail('已有任务正在执行，请先结束当前任务。','WORKBENCH_BUSY');}
+ function assertSlot(s,ownId,allowSourceWait=false){if(workers.size||s.runs.some(r=>r.id!==ownId&&!terminal.has(r.status)&&!(allowSourceWait&&workbenchWaitingForSource(r))))throw fail('已有任务正在执行，请先核对对应批次。','WORKBENCH_BUSY');}
  function recordCollection(run,id,origin){
   const origins=batchCollectionOrigins(run);
   run.collectionOrigins={...origins,[id]:origins[id]||origin};
   run.hasBatchReceipts=true;
   run.progress={...run.progress,collection:collectionCounts(run.collectionOrigins)};
  }
- function rememberItem(run,p){
+ function sourceTitle(...values){
+  return values.map(value=>cleanText(value,400)).find(name=>name&&!/^(?:[-+−]?\s*\d[\d.,]*\s*%|(?:MXN|CNY|USD|[$¥€])?\s*\d[\d.,]*|(?:descuento|oferta|sale))$/i.test(name))||'';
+ }
+ function rememberItem(run,p,fresh=false){
   const origin=batchCollectionOrigins(run)[p.id]||'';
-  run.items||={};run.items[p.id]={id:p.id,sid:p.sid,erpId:p.erpId||'',title:p.title||p.sourceTitle||'',status:p.status,stage:p.stage,error:p.error||'',updatedAt:p.updatedAt,collectionOrigin:origin,collectionCheck:p.collectionCheck||'',collectionPresence:p.collectionPresence||'',collectionMethod:p.collectionMethod||'',collectionCheckedAt:p.collectionCheckedAt||0,collectionRecordAt:p.collectionRecordAt||'',collectionPending:['collect','claim'].includes(p.pending?.kind),outcome:run.results?.[p.id]||'pending'};
+  run.items||={};run.items[p.id]={id:p.id,sid:p.sid,title:sourceTitle(p.title,p.sourceTitle),...(fresh?{status:'candidate',stage:'待处理',outcome:'pending'}:{erpId:p.erpId||'',status:p.status,stage:p.stage,error:p.error||'',updatedAt:p.updatedAt,collectionOrigin:origin,collectionCheck:p.collectionCheck||'',collectionPresence:p.collectionPresence||'',collectionMethod:p.collectionMethod||'',collectionCheckedAt:p.collectionCheckedAt||0,collectionRecordAt:p.collectionRecordAt||'',collectionPending:['collect','claim'].includes(p.pending?.kind),outcome:run.results?.[p.id]||'pending'})};
  }
  function recordOutcome(s,run,p,outcome,message){
   if(!run.done.includes(p.id))run.done.push(p.id);
@@ -210,9 +217,10 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
       const same=s.products.filter(x=>x.sid===sid&&x.accountId===r.accountId);
       if(same.length>1||same.some(x=>x.removed||x.pending||complete.has(x.status))){if(r.urls?.length)throw fail('指定货源有多条、已处理或待核对的记录，请在 TikTok 采集箱按商品选择。');continue;}
       let p=same[0];
-      if(!p){p={id:id(),sid,url:candidate.url||sourceUrl(sid),sourceTitle:cleanText(candidate.title||candidate.sourceTitle,400),title:'',image:'',template:'',status:'candidate',stage:'待处理',error:'',updatedAt:now(),version:1,accountId:r.accountId,removed:false,pending:null};s.products.push(p);}
+      if(!p){p={id:id(),sid,url:candidate.url||sourceUrl(sid),title:'',image:'',template:'',status:'candidate',stage:'待处理',error:'',updatedAt:now(),version:1,accountId:r.accountId,removed:false,pending:null};s.products.push(p);}
+      p.sourceTitle=sourceTitle(candidate.sourceProof?.title,candidate.sourceTitle,p.sourceTitle,candidate.title);
       if(candidate.sourceProof){p.sourceProof=clone(candidate.sourceProof);p.image=candidate.image||p.image;p.sales=candidate.sales;p.salesEvidence=cleanText(candidate.salesEvidence,1000);}
-      run.productIds.push(p.id);rememberItem(run,p);
+      run.productIds.push(p.id);rememberItem(run,p,true);
      }
      delete run.selectionCheckpoint;
      event(s,run,'','选款','已读取 '+run.productIds.length+' 件候选商品。');
@@ -244,11 +252,15 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
        const receipt=await exec.verifyCollection(p);if(receipt.collectionCheck!=='tiktok_pending'||receipt.collected!==true&&receipt.status!=='collected')throw fail('当前账号的 TikTok 采集箱未找到这件商品，请核验入箱。');
        await mark(rid,pid,{collectionOrigin:'existing',collectionVerified:true,collectionCheck:receipt.collectionCheck,collectionCheckedAt:now(),...(receipt.erpId?{erpId:String(receipt.erpId)}:{}),status:p.status==='saved_verified'?'saved_verified':'collected',stage:'已核验 TikTok 入箱',error:''},'existing');
       }else if(r.workflow!=='edit'&&!p.collected){
-       if(r.continueUntouched){
+       {
         const other=(await store.read()).products.filter(row=>row.accountId===r.accountId&&row.id!==pid&&['collect','claim'].includes(row.pending?.kind));
         for(const previous of other){
-         if(!await exec.collectionIdle?.(previous))throw interruption('interrupted','货源 '+previous.sid+' 的采集插件状态待确认。可先核验入箱，再继续尚未处理的商品。');
+         if(await exec.collectionIdle?.(previous))continue;
+         const sourceRun=previous.pending?.runId||previous.issue?.runId||previous.collectionRunId||'';
+         await update(rid,null,s=>{runAt(s,rid).collectionBlock={sid:previous.sid,runId:sourceRun,checkedAt:previous.collectionCheckedAt||0};});
+         throw interruption('interrupted','货源 '+previous.sid+' 的采集插件状态待确认。可先核验入箱，再继续尚未处理的商品。');
         }
+        if(r.collectionBlock)await update(rid,null,s=>{delete runAt(s,rid).collectionBlock;});
        }
        await mark(rid,pid,{status:'collecting',stage:'核对来源商品',error:''});
        const proof=await exec.sourceDetails(p),screen=screenPhoneCase(proof,res.catalog);
@@ -331,7 +343,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   if(workflow==='edit'&&(!ids.length&&!native.length||urls.length))throw fail('仅改品需要先勾选 TikTok 采集箱商品。','WORKBENCH_SELECTION');
   if(native.length&&(workflow!=='edit'||ids.length||native.length!==payload.quantity))throw fail('仅改品的勾选范围与件数不一致。','WORKBENCH_SELECTION');
   if(ids.length&&ids.length!==payload.quantity)throw fail('所选商品与处理件数不一致。','WORKBENCH_SELECTION');
-  const s=await store.read();assertSlot(s);
+  const s=await store.read();assertSlot(s,undefined,workflow==='edit');
   const exec=await executor(),c=await connection(exec),accountId=account(c),settings=cleanSettings(s.settings);let signature;
   for(const pid of ids)checkSelection(rowAt(s,pid),accountId,workflow);
   let verified;
@@ -346,7 +358,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
    if(!manualOnly){const model=await createModel({resources:await resources(),settings,checkpoint:async()=>{}});signature=await model.signature();if(!s.capability?.passed||s.capability.signature!==signature)throw fail('当前模型尚未通过图片与结构化输出测试。','WORKBENCH_CAPABILITY');}
   }
   const commandRuntime={accountId,tabs:{},documents:{}},rid=id(),run={id:rid,status:'queued',workflow,quantity:payload.quantity,urls,productIds:ids.slice(0,payload.quantity),done:[],current:'',stage:'等待开始',note:'',succeeded:0,issues:0,settings,signature,accountId,editShopId,runtime:commandRuntime,regenerate:payload.regenerate===true,events:[],calls:[],createdAt:now(),updatedAt:now()};
-  await change(s=>{assertSlot(s);if(fingerprint(cleanSettings(s.settings))!==fingerprint(settings)||signature&&(!s.capability?.passed||s.capability.signature!==signature))throw fail('启动条件已变化，请重新核对。');if(native.length)run.productIds=nativeSelection(s,native,verified,accountId);run.manualOnly=manualOnly;for(const pid of run.productIds){const row=rowAt(s,pid);checkSelection(row,accountId,workflow);if(editShopId)checkEditShop(row,editShopId);if(manualOnly&&(!row.manualDraft||manualSaveReason(row)))throw fail('手工文案已变化，请重新核对。');rememberItem(run,row);}s.runtime=clone(commandRuntime);s.runs.unshift(run);event(s,run,'','创建任务','已创建 '+payload.quantity+' 件商品处理任务。')});launch(rid);await schedule();return {runId:rid};
+  await change(s=>{assertSlot(s,undefined,workflow==='edit');if(fingerprint(cleanSettings(s.settings))!==fingerprint(settings)||signature&&(!s.capability?.passed||s.capability.signature!==signature))throw fail('启动条件已变化，请重新核对。');if(native.length)run.productIds=nativeSelection(s,native,verified,accountId);run.manualOnly=manualOnly;for(const pid of run.productIds){const row=rowAt(s,pid);checkSelection(row,accountId,workflow);if(editShopId)checkEditShop(row,editShopId);if(manualOnly&&(!row.manualDraft||manualSaveReason(row)))throw fail('手工文案已变化，请重新核对。');rememberItem(run,row);}s.runtime=clone(commandRuntime);s.runs.unshift(run);event(s,run,'','创建任务','已创建 '+payload.quantity+' 件商品处理任务。')});launch(rid);await schedule();return {runId:rid};
  }
  async function previewPublish(payload){await ready();const s=await store.read(),ids=[...new Set(payload.ids||[])];if(!ids.length)throw fail('请先选择待上架商品。');if(busy(s))throw fail('请等待当前任务结束再预览上架。');const exec=await executor(),c=await connection(exec),accountId=account(c),selectedShop=shop(c,cleanText(payload.shop,160));const products=ids.map(pid=>rowAt(s,pid));if(products.some(p=>p.accountId!==accountId||p.removed||p.status!=='saved_verified'||!p.verified||p.pending))throw fail('部分商品尚未通过保存核验或状态已变化。');const token=id(),expiresAt=now()+600000,fp=productFingerprint(products,selectedShop.name,accountId);await change(s=>{const current=ids.map(pid=>rowAt(s,pid));if(productFingerprint(current,selectedShop.name,accountId)!==fp)throw fail('商品内容已变化，请重新预览。');s.approvals.push({token,ids,shop:selectedShop.name,shopId:selectedShop.id,site:'MX',accountId,fingerprint:fp,createdAt:now(),expiresAt,used:false})});return {token,shop:selectedShop.name,site:'MX',products:clone(products),expiresAt};}
  async function confirmPublish(payload){await ready();const s=await store.read(),approval=s.approvals.find(a=>a.token===payload.token);if(!approval||approval.used||approval.expiresAt<now()||payload.typed!=='发布到 '+approval.shop)throw fail('确认无效、过期或店铺名称不匹配。');const exec=await executor(),c=await assertAccount(exec,approval.accountId);const approvedShop=shop(c,approval.shop);if(String(approvedShop.id)!==String(approval.shopId))throw fail('确认的实际店铺已变化，请重新预览上架。','WORKBENCH_SCOPE');const commandRuntime=accountRuntime(exec.runtime||c.runtime||s.runtime,approval.accountId),rid=id();await change(s=>{assertSlot(s);const a=s.approvals.find(x=>x.token===payload.token),products=a.ids.map(pid=>rowAt(s,pid));if(a.used||a.expiresAt<now()||products.some(p=>p.status!=='saved_verified'||p.pending||p.removed)||productFingerprint(products,a.shop,a.accountId)!==a.fingerprint)throw fail('商品或确认已变化，请重新预览。');a.used=true;const run={id:rid,status:'queued',workflow:'publish',quantity:products.length,productIds:a.ids,done:[],current:'',stage:'等待上架',note:'',succeeded:0,issues:0,settings:clone(s.settings),accountId:a.accountId,shop:a.shop,shopId:a.shopId,runtime:commandRuntime,events:[],calls:[],createdAt:now(),updatedAt:now()};s.runtime=clone(commandRuntime);s.runs.unshift(run);event(s,run,'','确认上架','已确认上架店铺与 '+products.length+' 件商品。')});launch(rid);return {runId:rid};}
@@ -384,7 +396,20 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   const run=await readRun(payload.runId);if(run.status!=='waiting_verification'||!run.waiting)throw fail('此任务已不在等待验证，请刷新记录。');
   if(workers.has(run.id))throw fail('任务仍在结束，请稍候再核对。');
   const waiting=clone(run.waiting),exec=await executor(async()=>{},accountRuntime(run.runtime,run.accountId));
-  if(action==='openVerification'){const live=await connection(exec,{light:true});if(live.erp?.connected&&live.erp.accountId!==run.accountId)throw fail('当前妙手账号与待验证任务不同。','WORKBENCH_SCOPE');if(!exec.openVerification)throw fail('当前执行器不能定位验证页面。');return exec.openVerification(waiting);}
+  if(action==='openVerification'){
+   const live=await connection(exec,{light:true});
+   if(live.erp?.connected&&live.erp.accountId!==run.accountId)throw fail('当前妙手账号与待验证任务不同。','WORKBENCH_SCOPE');
+   if(!exec.openVerification)throw fail('当前执行器不能定位验证页面。');
+   const opened=await exec.openVerification(waiting);
+   if(opened.reopened)await change(s=>{
+    const current=runAt(s,run.id);
+    if(current.status!=='waiting_verification'||current.waiting?.id!==waiting.id||current.waiting.tabId!==waiting.tabId)throw fail('待验证操作已变化，请重新核对。','WORKBENCH_STALE');
+    current.waiting={...current.waiting,id:id(),tabId:opened.tabId,url:current.waiting.expectedUrl};
+    current.runtime=clone(exec.runtime);s.runtime=clone(exec.runtime);
+    event(s,current,'','等待人工验证','已重新打开原验证页面。');
+   });
+   return opened;
+  }
   if(!exec.resumeVerification)throw fail('当前执行器不能恢复验证页面。');
   const row=waiting.productId?await readProduct(waiting.productId):null;
   await exec.resumeVerification(waiting,row);
@@ -434,13 +459,14 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
       }
      }
     }
-    const newer=s.runs.slice(0,s.runs.indexOf(r)).filter(other=>other.accountId===r.accountId);
+    const newer=s.runs.filter(other=>other.id!==rid&&other.accountId===r.accountId&&other.createdAt>r.createdAt);
     const done=new Set(r.done);
     for(const pid of r.productIds||[]){
      if(done.has(pid))continue;
      const p=rowAt(s,pid),pendingOwner=p.pending&&(p.pending.runId||p.issue?.runId);
      const newerReceipt=newer.some(other=>other.id===p.issue?.runId||(other.done||[]).includes(pid)||other.results?.[pid]||p.pending?.id&&other.calls?.some(call=>call.id===p.pending.id));
-     if(pendingOwner&&pendingOwner!==rid||newerReceipt)throw fail('货源 '+p.sid+' 已有其他任务的操作记录，请到该任务核对。','WORKBENCH_STALE');
+     const receiptOwner=s.runs.find(other=>other.id===p.collectionRunId&&other.accountId===r.accountId);
+     if(pendingOwner&&pendingOwner!==rid||newerReceipt||receiptOwner&&receiptOwner.id!==rid&&receiptOwner.createdAt>=r.createdAt)throw fail('货源 '+p.sid+' 已有其他任务的操作记录，请到该任务核对。','WORKBENCH_STALE');
     }
     delete r.retryIds;
     r.continueUntouched=command==='resume'&&['collect','collect_edit'].includes(r.workflow)&&r.productIds.some(pid=>!done.has(pid));
@@ -463,7 +489,8 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   if(expectedRunId){
    const snapshot=await store.read(),row=rowAt(snapshot,pid),run=runAt(snapshot,expectedRunId);
    const owner=row.pending?.runId||row.issue?.runId||row.collectionRunId;
-   if(!run.productIds.includes(pid)||owner&&owner!==run.id||snapshot.runs.slice(0,snapshot.runs.indexOf(run)).some(other=>other.productIds?.includes(pid)))
+   const eligible=snapshot.runs.filter(other=>other.accountId===row.accountId&&other.productIds?.includes(pid));
+   if(run.accountId!==row.accountId||!run.productIds.includes(pid)||(owner?owner!==run.id:eligible.length!==1))
     throw fail('该货源已有其他批次的处理记录，请从所属批次核验。','WORKBENCH_STALE');
   }
   if(collectionQueries.has(pid))return collectionQueries.get(pid);
@@ -524,8 +551,8 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   if(action==='control')return control(payload);
   if(action==='previewPublish')return previewPublish(payload);
   if(action==='confirmPublish')return confirmPublish(payload);
-  if(action==='settings')return change(s=>{if(busy(s))throw fail('任务运行时不能修改工作台设置。');s.settings=cleanSettings(payload.settings,s.settings);return s.settings});
-  if(action==='probe'){const s=await store.read();if(busy(s))throw fail('请先结束当前任务。');if(s.runs.some(r=>r.workflow==='probe'&&r.pending?.kind==='ai'))throw fail('上次模型测试结果待核对，请登记核对后再测试。','WORKBENCH_AI_UNKNOWN');const rid=id(),r={id:rid,status:'running',workflow:'probe',quantity:0,productIds:[],done:[],current:'',events:[],calls:[],settings:clone(s.settings),createdAt:now(),updatedAt:now()};await change(s=>{assertSlot(s);s.runs.unshift(r)});try{const model=await createModel({resources:await resources(),settings:r.settings,checkpoint:async()=>{}}),task=await paid(rid,null,'probe',before=>model.probe(r.settings,before));await finishPaid(rid,null,task.operationId,{pending:null,status:'finished'},task.result.receipt);await change(s=>{s.capability=clone(task.result)});return task.result}catch(error){await change(s=>{const r=runAt(s,rid);r.status='blocked';r.note=safeError(error);s.capability={passed:false,testedAt:now(),error:safeError(error)}});throw error}}
+  if(action==='settings')return change(s=>{assertSlot(s,undefined,true);s.settings=cleanSettings(payload.settings,s.settings);return s.settings});
+  if(action==='probe'){const s=await store.read();assertSlot(s,undefined,true);if(s.runs.some(r=>r.workflow==='probe'&&r.pending?.kind==='ai'))throw fail('上次模型测试结果待核对，请登记核对后再测试。','WORKBENCH_AI_UNKNOWN');const rid=id(),r={id:rid,status:'running',workflow:'probe',quantity:0,productIds:[],done:[],current:'',events:[],calls:[],settings:clone(s.settings),createdAt:now(),updatedAt:now()};await change(s=>{assertSlot(s,undefined,true);s.runs.unshift(r)});try{const model=await createModel({resources:await resources(),settings:r.settings,checkpoint:async()=>{}}),task=await paid(rid,null,'probe',before=>model.probe(r.settings,before));await finishPaid(rid,null,task.operationId,{pending:null,status:'finished'},task.result.receipt);await change(s=>{s.capability=clone(task.result)});return task.result}catch(error){await change(s=>{const r=runAt(s,rid);r.status='blocked';r.note=safeError(error);s.capability={passed:false,testedAt:now(),error:safeError(error)}});throw error}}
   if(action==='verifyCollection')return queryCollection(payload.id,payload.runId);
   if(action==='checkPublish'){
    const snapshot=await store.read();if(busy(snapshot))throw fail('请先等待当前任务结束。');

@@ -39,6 +39,7 @@ function fixture(options={}){
       if(func.name==='inspectPage'){
         if(args[0]===null)return respond({sourceId:'123456',status:'collectReady'});
         if(!args[1]){
+          if(options.wrongBeforeClick)return respond({sourceId:'999',status:'sourceChanged',requestNotSent:true,scopeChanged:true});
           if(options.loseTrigger)throw Error('response lost');
           triggered=true;events.push(['trigger']);return respond({sourceId:'123456',status:'collectionTriggered'});
         }
@@ -78,6 +79,15 @@ function fixture(options={}){
   return {events,marks,tabs,chromeApi,create,mark:async changes=>marks.push(structuredClone(changes)),
     get clock(){return clock;},setAccount(value){account=value;}};
 }
+
+test('a page-proven mismatch before the click clears only the unsent collection intent',async()=>{
+  const f=fixture({wrongBeforeClick:true});
+  await assert.rejects(()=>f.create().collect({sid:proof.sourceId,url:'https://www.shein.com.mx/p-p-123456.html'},f.mark),
+    error=>error.requestNotSent===true&&!error.outcomeUnknown);
+  assert.ok(f.marks.some(mark=>mark.collectIntent===true));
+  assert.deepEqual(f.marks.at(-1),{collectIntent:false,pending:null});
+  assert.ok(!f.events.some(([event])=>event==='trigger'||event==='claim'));
+});
 
 test('source identity rejects wrong country, credentials, ports and look-alike hosts',()=>{
   assert.equal(workbenchSourceId('https://www.shein.com.mx/Funda-p-123456.html?q=a'),'123456');

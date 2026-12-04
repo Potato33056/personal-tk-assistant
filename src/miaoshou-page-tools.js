@@ -17,7 +17,7 @@ export function miaoshouImageTargets(raw){const shops=Array.isArray(raw.collectB
 export function normalizeMiaoshouPageList(payload,source){const outer=payload?.data??payload,data=outer?.data??outer,key=source==='store'?'itemList':'detailList';if(payload?.result&&payload.result!=='success'||outer?.result&&outer.result!=='success')throw new Error(payload.reason||outer.reason||'妙手列表读取失败');if(!Array.isArray(data?.[key]))throw new Error('妙手列表缺少真实商品数组，不能作为空列表');const count=outer?.total??data?.total,total=Number(count);if(count===null||count===undefined||!Number.isSafeInteger(total)||total<0)throw new Error('妙手列表缺少真实总数，请刷新后重试');
   return {total,products:data[key].map(raw=>{
     const common={title:raw.title,image:raw.listThumbnail,currency:raw.currency??raw.currencyCode,
-      originalTitle:raw.originalTitle,optimizedTitle:raw.optimizedTitle,titleOptimized:raw.titleOptimized,
+      originalTitle:raw.originalTitle||undefined,optimizedTitle:raw.optimizedTitle||undefined,titleOptimized:raw.titleOptimized,
       InfringementInfo:raw.InfringementInfo,sourceId:string(raw.sourceItemId),shopName:raw.shopName||raw.shopInfo?.platformShopName};
     if(source==='store')return {...common,id:string(raw.platformItemId),platformItemId:raw.platformItemId,shopId:raw.shopId,
       itemUrl:raw.itemUrl,price:raw.originalPrice,sales:raw.sellCnt,stock:raw.stock,source:raw.shopInfo?.platformShopName,site:raw.site||raw.shopInfo?.site,listingTime:raw.gmtPlatformCreate,updatedAt:raw.gmtModify||raw.gmtPlatformUpdate};
@@ -94,7 +94,7 @@ export async function readAllMiaoshouPages(read,options,{isCurrent=()=>true,onPr
 
 const esc=value=>string(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const safe=value=>{try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)?url.href:'';}catch{return '';}};
-export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.location.href,isCurrent=()=>host.isConnected,onBusy=()=>{},onSelectionChange=()=>{},onEditSelection,openAi,requestPermission,externalTabs=false,initialSource=detectMiaoshouPageSource(pageUrl)||'public'}={}){
+export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.location.href,isCurrent=()=>host.isConnected,onBusy=()=>{},onSelectionChange=()=>{},onEditSelection,targetMarket=()=>'',openAi,requestPermission,externalTabs=false,initialSource=detectMiaoshouPageSource(pageUrl)||'public'}={}){
   const doc=host.ownerDocument,controller=new AbortController(),signal=controller.signal,style=doc.createElement('style'),body=doc.createElement('section'),dialog=doc.createElement('dialog');let source=initialSource,page=1,pageSize=100,total=null,products=[],allRows=null,selected=new Set(),groups=[],shops=[],chosenGroups=[],chosenShops=[],productName='',productId='',duplicates=false,busy=false,message='',pending=null,account=null,disposed=false,revision=0,aiUi,aiDefaults={},generationPending=[];
   let loadedSource='',search='',lastSelection='',lastAccountScope='';
   style.textContent=nativeDialogCSS;host.append(style,body,dialog);
@@ -164,7 +164,7 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
     const url=safe(row.itemUrl);
     modal(`<h3>${source === 'store' ? '商品详情' : '改品预览'}</h3>
       ${image ? `<img class="ms-detail-image" src="${esc(image)}" alt="${esc(row.title || '商品原图')}" referrerpolicy="no-referrer">` : '<p>当前商品暂无原图。</p>'}
-      <dl class="ms-detail-values">${fields.map(([label,value])=>`<dt>${label}</dt><dd>${display(value)}</dd>`).join('')}${url?`<dt>${isStore()?'商品链接':'货源链接'}</dt><dd><a href="${esc(url)}" target="_blank" rel="noreferrer">${esc(url)}</a></dd>`:''}</dl>
+      <dl class="ms-detail-values">${fields.map(([label,value])=>`<dt>${label}</dt><dd>${display(label==='AI 优化标题'&&row.titleOptimized===false&&!value?'尚未生成':value==null||value===''?'来源未提供':value)}</dd>`).join('')}${url?`<dt>${isStore()?'商品链接':'货源链接'}</dt><dd><a href="${esc(url)}" target="_blank" rel="noreferrer">${esc(url)}</a></dd>`:''}</dl>
       <footer><button type="button" data-ms-action="cancel">关闭</button>${source==='tiktok'&&onEditSelection?`<button type="button" class="native-dialog-primary" data-ms-detail-edit="workbench" data-ms-key="${key}" ${busy||pending?'disabled':''}>改这件商品</button>`:''}${source !== 'store' ? ['ai-image','ai-title'].map(action=>`<button type="button" data-ms-detail-edit="${action}" data-ms-key="${key}" ${busy || pending ? 'disabled' : ''}>${action==='ai-image'?'修图':'改标题'}</button>`).join('') : ''}</footer>`);
   }
   function paint(){if(!current())return;const rows=shown(),pages=Math.max(1,Math.ceil((total??0)/pageSize)),blocked=busy||!!pending;
@@ -312,7 +312,7 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
       const {mountMiaoshouAiTools} = await import('./miaoshou-page-tools-ai.js');
       if (!editingCurrent()) return;
       const ui = await mountMiaoshouAiTools(host, {
-        kind: action === 'ai-title' ? 'title' : 'image', source, items: rows, account, aiDefaults, request, requestPermission,
+        kind: action === 'ai-title' ? 'title' : 'image', source, items: rows, account, aiDefaults:{...aiDefaults,targetMarket:targetMarket()}, request, requestPermission,
         isCurrent: editingCurrent,
         onBusy(value) {
           if (editingCurrent()) { busy = value; onBusy(value); paint(); }
@@ -370,5 +370,5 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
   body.addEventListener('click',async event=>{if(event.target.closest('[data-ms-action=ack]'))try{await call('ack',{pendingToken:JSON.stringify(pending)});pending=null;await load();}catch(error){message=error.message;paint();}},{signal});
   body.addEventListener('click',async event=>{const button=event.target.closest('[data-ms-generation-ack]');if(!button)return;const entry=generationPending[Number(button.dataset.msGenerationAck)];if(!entry)return;const {storageKey,...marker}=entry;try{await call('ackGeneration',{storageKey,pendingToken:JSON.stringify(marker)});generationPending=generationPending.filter(item=>item!==entry);paint();}catch(error){message=error.message;paint();}},{signal});
   void load();
-  return {refresh:load,selectSource,getSelection,clearSelection(){selected.clear();paint();},get busy(){return busy;},destroy(){disposed=true;revision++;controller.abort();aiUi?.destroy();if(dialog.open)dialog.close();body.remove();dialog.remove();style.remove();}};
+  return {refresh:load,selectSource,getSelection,getProductTitle(row){if(source!=='tiktok'||loadedSource!==source||!account||String(account.accountId)!==String(row.accountId))return '';const matches=products.filter(item=>String(item.sourceId)===String(row.sid)&&(!row.erpId||String(item.id)===String(row.erpId)));return matches.length===1?matches[0].title||'':'';},clearSelection(){selected.clear();paint();},get busy(){return busy;},destroy(){disposed=true;revision++;controller.abort();aiUi?.destroy();if(dialog.open)dialog.close();body.remove();dialog.remove();style.remove();}};
 }

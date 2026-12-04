@@ -12,7 +12,7 @@ const sourceProof=sid=>({sourceId:sid,title:['100','101','102'].includes(sid)?'F
   category:'Fundas para móviles',image:'https://img.ltwebstatic.com/test.jpg',features:'TPU'});
 function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid='',onProgress}={}){
   const tabs=new Map(),reads=[],pages=[[card('100',9),card('101',8),card('102',7)],[card('100',10),card('202',2),card('203',6)]];
-  let clock=0,counter=0,turns=0,stage=0,records=[],account='A';
+  let clock=0,counter=0,tabId=0,turns=0,stage=0,records=[],account='A';
   const nextDocument=()=>String(++counter);
   const navigate=(tab,url)=>{
     const sid=url.match(/-p-(\d+)\.html/)?.[1];
@@ -21,9 +21,9 @@ function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid
   const copy=tab=>({...tab});
   const chromeApi={tabs:{
     async query(){return [...tabs.values()].map(copy);},
-    async create({url}){const tab={id:tabs.size+1};navigate(tab,url);tabs.set(tab.id,tab);return copy(tab);},
-    async get(id){return copy(tabs.get(id));},
-    async update(id,{url}){const tab=tabs.get(id);navigate(tab,url);return copy(tab);}
+    async create({url}){const tab={id:++tabId};navigate(tab,url);tabs.set(tab.id,tab);return copy(tab);},
+    async get(id){if(!tabs.has(id))throw Error('Closed tab');return copy(tabs.get(id));},
+    async update(id,{url}){const tab=tabs.get(id);if(url)navigate(tab,url);return copy(tab);}
   },scripting:{async executeScript({target,func,args:[args]}){
     const tab=tabs.get(target.tabId);
     if(target.documentIds&&!target.documentIds.includes(tab.documentId))throw Error('destroyed');
@@ -32,7 +32,7 @@ function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid
       case 'readWorkbenchPageContext':
         result=args.expectedUrl!==tab.url||args.expectedAccountId&&args.expectedAccountId!==account?{error:'scope',scopeChanged:true}:
           challengeSid&&tab.url.includes('-p-'+challengeSid+'.html')?{connected:false,verification:true}:
-          {connected:true,accountId:account,readyState:'interactive',shops:[{id:'12',name:'墨西哥店',site:'MX'}]};break;
+          {connected:true,readyState:'interactive',...(tab.url.startsWith('https://erp.91miaoshou.com/')?{accountId:account,shops:[{id:'12',name:'墨西哥店',site:'MX'}]}:{})};break;
       case 'readWorkbenchListing':
         if(args.turn){
           turns++;stage++;
@@ -94,6 +94,23 @@ test('跟踪参数变更可只读复核，相同货源的未知规格参数仍�
   assert.equal((await f.exec.sourceDetails(detail('203'))).sourceId,'203');
   tab.url=canonical('203')+'&variant=204';
   await assert.rejects(()=>f.exec.sourceDetails(detail('203')),error=>error.scopeChanged&&/网址参数/.test(error.message)&&!error.message.includes('variant'));
+});
+test('验证页加载中和关闭分开提示，关闭后可按原检查点重开',async()=>{
+  let checkpoint,waiting;
+  const f=session({challengeSid:'101',onProgress:value=>{checkpoint=structuredClone(value.selectionCheckpoint);}});
+  await f.exec.verifyCollection({sid:'99',accountId:'A'});
+  await assert.rejects(()=>f.exec.discover('collect',1),error=>{waiting=error.waiting;return error.verification;});
+  const original=f.tabs.get(waiting.tabId);
+  original.pendingUrl=canonical('101');
+  await assert.rejects(()=>f.exec.resumeVerification(waiting,null),/正在加载/);
+  f.tabs.delete(waiting.tabId);
+  await assert.rejects(()=>f.exec.resumeVerification(waiting,null),/已关闭/);
+  const opened=await f.exec.openVerification(waiting);
+  assert.equal(opened.reopened,true);
+  f.completeChallenge();
+  await f.exec.resumeVerification({...waiting,tabId:opened.tabId},null);
+  assert.deepEqual((await f.exec.discover('collect',1,new Set(),checkpoint)).map(row=>row.sid),['203']);
+  assert.equal(f.reads.filter(sid=>sid==='100').length,1);
 });
 test('同一妙手账号刷新后仍可核验，账号变化时停止',async()=>{
   const f=session();f.setRecords([live]);

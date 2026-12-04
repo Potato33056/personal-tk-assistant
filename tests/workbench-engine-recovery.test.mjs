@@ -99,6 +99,30 @@ test('unknown first item stays pending while the original batch continues untouc
  const first=(await store.read()).products.find(p=>p.sid==='41');
  assert.equal(first.pending.kind,'collect');
 });
+test('a prior batch blocks only the active collector and keeps ownership of its late receipt',async()=>{
+ const {engine,exec,store,advance,calls}=fixture(),normal=exec.collect;
+ exec.collect=async(p,mark)=>{
+  if(p.sid!=='41')return normal(p,mark);
+  calls.push(p.sid);
+  await mark({collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',tabId:1,documentId:'old'}});
+  throw Object.assign(Error('old response missing'),{outcomeUnknown:true});
+ };
+ const old=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('41')]});
+ await engine.drain();advance(1000);
+ let idle=false;exec.collectionIdle=async()=>idle;
+ const fresh=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('43')]});
+ await engine.drain();
+ assert.deepEqual(calls,['41']);
+ assert.equal((await store.readRun(fresh.runId)).collectionBlock.runId,old.runId);
+ idle=true;await engine.control({...fresh,command:'resume'});await engine.drain();
+ assert.deepEqual(calls,['41','43']);
+ const prior=(await store.read()).products.find(row=>row.sid==='41');
+ assert.equal(prior.pending.runId,old.runId);
+ await engine.dispatch('verifyCollection',{id:prior.id,runId:old.runId});
+ const original=await engine.dispatch('records',old),latest=await engine.dispatch('records',fresh);
+ assert.deepEqual([original.run.progress.collection.new,original.run.progress.collection.verified],[1,1]);
+ assert.deepEqual([latest.run.progress.collection.new,latest.run.progress.collection.verified],[1,0]);
+});
 test('read-only polling reconciles a delayed receipt once and a long absence stays unknown',async()=>{
  const {engine,exec,store,advance}=fixture();
  let writes=0,reads=0,visible=false;
@@ -153,6 +177,16 @@ test('a newly confirmed collection remains counted exactly once if that batch la
  const second=await engine.start({workflow:'collect_edit',quantity:1,ids:[(await store.read()).products[0].id]});await engine.drain();
  const repeated=await engine.dispatch('records',second);assert.equal(repeated.run.issues,1);assert.equal(repeated.run.progress.collection?.new||0,0);
 });
+for(const count of [1,2,3])test(`source discovery verification preserves checkpoint while ${count} selected products are edited`,async()=>{
+ const {engine,exec,store}=fixture();
+ exec.discover=async()=>{throw Object.assign(new Error('verify'),{verification:true,waiting:{tabId:1,kind:'shein'},requestNotSent:true});};
+ const old=await engine.start({workflow:'collect',quantity:3});await engine.drain();
+ const before=await store.readRun(old.runId);assert.equal(before.status,'waiting_verification');
+ await engine.dispatch('settings',{settings:(await store.read()).settings});
+ await engine.start({workflow:'edit',quantity:count,nativeItems:Array.from({length:count},(_,i)=>({sid:String(99+i),id:'erp-'+i,accountId:'A'}))});await engine.drain();
+ assert.deepEqual(await store.readRun(old.runId),before);
+ assert.equal((await store.read()).products.length,count);assert.ok((await store.read()).products.every(row=>row.status==='saved_verified'));
+});
 test('stopped verification loses continuation rights, concurrent controls own a single slot',async()=>{
  const {engine,exec,store,build}=fixture();let release,entered;
  const enteredPromise=new Promise(resolve=>entered=resolve),pause=new Promise(resolve=>release=resolve);
@@ -164,7 +198,7 @@ test('stopped verification loses continuation rights, concurrent controls own a 
  let releaseSecond,started;const found=new Promise(r=>started=r);exec.discover=async()=>{started();await new Promise(r=>releaseSecond=r);return [];};
  const second=await restored.start({workflow:'collect',quantity:1});await found;
  await assert.rejects(restored.control({...first,command:'retry'}),/正在执行/);
- await assert.rejects(restored.dispatch('probe'),/结束当前任务/);await restored.recover();
+ await assert.rejects(restored.dispatch('probe'),/对应批次/);await restored.recover();
  assert.equal((await store.readRun(second.runId)).status,'running');releaseSecond();await restored.drain();
 });
 test('JSON import preview and confirmation share complete validation and leave the store untouched on invalid data',async()=>{

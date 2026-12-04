@@ -25,6 +25,8 @@ This is an explicitly requested additional module, sourced from the user's phone
 - Reuse analysis/copy only with compatible source and image evidence, provider/base/protocol/model, rules and catalog. Display provenance and invalidation reasons. Selected retries retain successful rows and accumulated call audit/budget. Report processed separately from succeeded, review and skipped.
 
 - Edit-only runs use the exact selected record IDs or native pending-box references. Revalidate each native ERP ID, supplier ID, shop and account. A native binding or proof mismatch is a visible stop.
+- A source-discovery challenge with zero selected products and no pending calls/writes can yield to independent edit-only work, settings and capability preparation. Preserve its runtime/checkpoint; actual workers, unresolved mutations and continuation still require exclusive execution.
+- Miaoshou generation receipts compare complete normalized JSON values independently of object key order. Persist recovered output before acknowledgement; read-only title recovery cannot invoke a provider. Archive acknowledged results and validate their task/account/product/site and current title before offering save. Reopening a saved result rechecks actual ERP content.
 - Treat a manual-only save as an explicit execution constraint. A changed source, draft or SKU invalidates it before any paid operation. Preserve targeted-retry and remaining-work counts separately.
 - Apply source link deduplication by supplier ID before enforcing the requested quantity. Accept owned navigation only within the same supplier item or expected search page; retain both plugin waiting phases.
 

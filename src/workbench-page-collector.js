@@ -34,7 +34,7 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
   const sourceId = pathname.match(/(?:-p-|\/p-p-)(\d+)/)?.[1];
   if (!sourceId) return {status: "sheinOther"};
   if (requestedSourceId !== null && requestedSourceId !== sourceId) {
-    return {status: "sourceChanged", sourceId};
+    return {status: "sourceChanged", sourceId, requestNotSent: true, scopeChanged: true};
   }
   const attempts = globalThis.__tkWorkbenchCollectorAttempts ??= new Map();
   const attempt = attempts.get(sourceId);

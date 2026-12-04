@@ -43,7 +43,8 @@
 .wb-unified [data-wb="records-panel"] .wb-note { padding: 8px 16px }
 
 .ms-collection-workspace { min-width: 0; color: var(--ink, #182742) }
-.ms-collection-workspace .ms-native-search input { width: min(265px, 100%) }
+.ms-collection-workspace .ms-native-search { flex: 1 1 17rem; min-width: 0; max-width: 23rem }
+.ms-collection-workspace .ms-native-search input { width: 100% }
 .ms-collection-workspace .ms-capability { color: var(--muted, #53647a); font-size: 11px }
 .ms-collection-workspace .ms-personal-toolbar,
 .ms-collection-workspace .ms-personal-filters,
