@@ -96,7 +96,8 @@ const esc=value=>string(value).replaceAll('&','&amp;').replaceAll('<','&lt;').re
 const safe=value=>{try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)?url.href:'';}catch{return '';}};
 export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.location.href,isCurrent=()=>host.isConnected,onBusy=()=>{},onSelectionChange=()=>{},onEditSelection,targetMarket=()=>'',openAi,requestPermission,externalTabs=false,initialSource=detectMiaoshouPageSource(pageUrl)||'public'}={}){
   const doc=host.ownerDocument,controller=new AbortController(),signal=controller.signal,style=doc.createElement('style'),body=doc.createElement('section'),dialog=doc.createElement('dialog');let source=initialSource,page=1,pageSize=100,total=null,products=[],allRows=null,selected=new Set(),groups=[],shops=[],chosenGroups=[],chosenShops=[],productName='',productId='',duplicates=false,busy=false,message='',pending=null,account=null,disposed=false,revision=0,aiUi,aiDefaults={},generationPending=[];
-  let loadedSource='',search='',lastSelection='',lastAccountScope='';
+  let loadedSource='',search='',lastSelection='',lastAccountScope='',selectionIssue='';
+  const titleCache=new Map();
   style.textContent=nativeDialogCSS;host.append(style,body,dialog);
   const current=()=>!disposed&&isCurrent(),options=()=>({source,page,pageSize,productName,productId,groups:chosenGroups,shops:chosenShops,expected:account});
   const shown=()=>{
@@ -109,11 +110,11 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
     });
   };
   const checkedRows=()=>shown().filter(row=>selected.has(miaoshouRowKey(row)));
-  const targets=()=>selected.size?checkedRows():shown();
+  const targets=()=>selectionIssue?[]:selected.size?checkedRows():shown();
   function getSelection(){
     const items=checkedRows().map(row=>miaoshouSelectedItem(row,account));
     const reason=!current()?'页面已关闭':source!=='tiktok'?'请在 TikTok 采集箱选择商品':busy?'正在读取或处理商品，请稍候':
-      pending?'上次写入结果待核对':total===null?'列表尚未成功载入':!account?.accountId||account.identityKnown===false?'当前妙手账号未核对':'';
+      selectionIssue?selectionIssue:pending?'上次写入结果待核对':total===null?'列表尚未成功载入':!account?.accountId||account.identityKnown===false?'当前妙手账号未核对':'';
     const issue=reason||items.find(item=>item.reason)?.reason||'';
     return {source,page,pageSize,total,accountId:string(account?.accountId),items,count:items.length,ready:!issue,reason:issue};
   }
@@ -167,7 +168,7 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
       <dl class="ms-detail-values">${fields.map(([label,value])=>`<dt>${label}</dt><dd>${display(label==='AI 优化标题'&&row.titleOptimized===false&&!value?'尚未生成':value==null||value===''?'来源未提供':value)}</dd>`).join('')}${url?`<dt>${isStore()?'商品链接':'货源链接'}</dt><dd><a href="${esc(url)}" target="_blank" rel="noreferrer">${esc(url)}</a></dd>`:''}</dl>
       <footer><button type="button" data-ms-action="cancel">关闭</button>${source==='tiktok'&&onEditSelection?`<button type="button" class="native-dialog-primary" data-ms-detail-edit="workbench" data-ms-key="${key}" ${busy||pending?'disabled':''}>改这件商品</button>`:''}${source !== 'store' ? ['ai-image','ai-title'].map(action=>`<button type="button" data-ms-detail-edit="${action}" data-ms-key="${key}" ${busy || pending ? 'disabled' : ''}>${action==='ai-image'?'修图':'改标题'}</button>`).join('') : ''}</footer>`);
   }
-  function paint(){if(!current())return;const rows=shown(),pages=Math.max(1,Math.ceil((total??0)/pageSize)),blocked=busy||!!pending;
+  function paint(){if(!current())return;const rows=shown(),pages=Math.max(1,Math.ceil((total??0)/pageSize)),blocked=busy||!!pending||!!selectionIssue;
     const list=body.querySelector('.ms-table-wrap'),scrollTop=list?.scrollTop||0,scrollLeft=list?.scrollLeft||0;
     const checked=rows.filter(row=>selected.has(miaoshouRowKey(row))).length;
     body.innerHTML=`${externalTabs?'':`<div class="ms-personal-toolbar">${Object.entries(MIAOSHOU_PAGE_SOURCES).map(([value,label])=>`<button type="button" data-ms-source="${value}" aria-pressed="${source===value}" ${busy?'disabled':''}>${label}</button>`).join('')}</div>`}
@@ -177,7 +178,7 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
       <div class="ms-personal-filters">${source==='public'?`<label>分组筛选<select data-ms-groups multiple ${busy?'disabled':''}>${groups.map(group=>`<option value="${esc(group.commonCollectBoxGroupId)}" ${chosenGroups.includes(string(group.commonCollectBoxGroupId))?'selected':''}>${esc(group.name)}</option>`).join('')}</select></label>`:''}${source==='store'?`<label>请选择店铺<select data-ms-shops multiple ${busy?'disabled':''}>${shops.map(shop=>`<option value="${esc(shop.shopId)}" ${chosenShops.includes(string(shop.shopId))?'selected':''}>${esc(shop.platformShopName)} · ${esc(shop.siteName)}</option>`).join('')}</select></label><input data-ms-name placeholder="产品名称" value="${esc(productName)}"><input data-ms-id placeholder="产品ID（逗号/空格分隔）" value="${esc(productId)}"><button type="button" data-ms-action="query" ${busy?'disabled':''}>查询</button>`:''}
       ${source==='tiktok'?`<label class="ms-native-search"><input type="search" data-ms-search aria-label="筛选商品" placeholder="本页商品标题、货源 ID 或妙手 ID" value="${esc(search)}" ${busy?'disabled':''}></label><button type="button" data-ms-action="filter" ${busy?'disabled':''}>筛选</button>${search?'<button type="button" data-ms-action="clear-filter">清除筛选</button>':''}`:''}<label><input type="checkbox" data-ms-duplicates ${duplicates?'checked':''} ${busy||allRows?'disabled':''}>只看本页重复</label><label><input type="checkbox" data-ms-all ${allRows?'checked':''} ${busy||!total?'disabled':''}>查全箱重复</label>
       <div class="ms-list-tools">${account?.accountName?`<small>${esc(account.accountName)}</small>`:''}<button type="button" data-ms-action="export" ${busy||!total?'disabled':''}>导出 Excel</button><button type="button" data-ms-action="refresh" ${busy?'disabled':''}>刷新</button></div></div>
-      <div class="ms-personal-toolbar"><span>${checked?'已勾选 '+checked+' 件':'未勾选商品'} · ${allRows?'全箱查重结果':search||duplicates?'本页筛选结果':'当前页'} ${rows.length} 件</span>
+      ${selectionIssue?`<p role="alert">${esc(selectionIssue)}</p>`:''}<div class="ms-personal-toolbar"><span>${checked?'已勾选 '+checked+' 件':'未勾选商品'} · ${allRows?'全箱查重结果':search||duplicates?'本页筛选结果':'当前页'} ${rows.length} 件</span>
       <button type="button" data-ms-action="ai-title" ${isStore()||blocked||!rows.length?'disabled':''}>AI改标题 · ${checked||rows.length} 件</button><button type="button" data-ms-action="ai-image" ${isStore()||blocked?'disabled':''}>${rows.length?'AI修图 · '+(checked||rows.length)+' 件':'修图记录'}</button><span class="ms-capability">侵权检测暂未接入</span>
       <button type="button" data-ms-action="duplicate-mutation" ${blocked||!miaoshouDuplicateRows(rows).length?'disabled':''}>${isStore()?'下架重复':'删除重复'}</button><button class="ms-danger" type="button" data-ms-action="${isStore()?'offsale':'delete'}" ${blocked||!checked?'disabled':''}>${isStore()?'下架所选':'删除所选'}</button></div>
       ${rows.length&&message?`<p class="ms-status" role="status">${esc(message)}</p>`:''}
@@ -191,7 +192,9 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
     notifySelection();
   }
   async function call(action,extra={}){return request({action,...options(),...extra});}
-  async function load({refreshState=false}={}){
+  async function load({refreshState=false,preserveSelection=false}={}){
+    const previousSelection=preserveSelection?new Set(selected):new Set(),previousScope=lastAccountScope,previousSource=source;
+    selectionIssue='';
     const run=++revision;
     busy=true;onBusy(true);selected.clear();products=[];total=null;allRows=null;
     if(dialog.open)dialog.close();
@@ -217,8 +220,14 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
       const result=await call('list');
       if(!current()||run!==revision)return;
       products=result.products;total=result.total;message='';
+      if(lastAccountScope===previousScope&&source===previousSource&&previousSelection.size){
+        const valid=new Set(shown().map(miaoshouRowKey));
+        selected=new Set([...previousSelection].filter(key=>valid.has(key)));
+        if(selected.size!==previousSelection.size)selectionIssue='原选商品已变化，请重新勾选并核对处理范围。';
+      }
+      if(source==='tiktok')for(const row of products)titleCache.set(lastAccountScope+'|'+row.id+'|'+row.sourceId,row.title);
     }catch(error){
-      if(current()&&run===revision)message=error.message;
+      if(current()&&run===revision){message=error.message;if(previousSelection.size)selectionIssue='商品刷新失败，请重新勾选并核对处理范围。';}
     }finally{
       if(current()&&run===revision){busy=false;onBusy(false);paint();}
     }
@@ -324,7 +333,7 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
             if (!editingCurrent()) return;
             pending = state.pending;
             generationPending = state.generationPending || [];
-            await load();
+            await load({preserveSelection:true});
           } catch (error) { if (editingCurrent()) { message = error.message; paint(); } }
         }
       });
@@ -364,11 +373,11 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
     if(action==='confirm-mutation')await mutate();
     if(action==='export-current')await exportData();
   },{signal});
-  dialog.addEventListener('change',event=>{if(busy)return;const input=event.target;if(input.hasAttribute('data-ms-strategy'))showDuplicates(input.value);if(input.hasAttribute('data-ms-export-range')){exportScope=input.value;showExport();}},{signal});
-  body.addEventListener('change',async event=>{const input=event.target;if(input.dataset.msRow){input.checked?selected.add(input.dataset.msRow):selected.delete(input.dataset.msRow);paint();}if(input.hasAttribute('data-ms-select-all')){input.checked?shown().forEach(row=>selected.add(miaoshouRowKey(row))):selected.clear();paint();}if(input.hasAttribute('data-ms-duplicates')){duplicates=input.checked;selected.clear();paint();}if(input.hasAttribute('data-ms-all')){if(input.checked)await all();else await load();}if(input.hasAttribute('data-ms-size')){pageSize=Number(input.value);page=1;await load();}if(input.hasAttribute('data-ms-name'))productName=input.value;if(input.hasAttribute('data-ms-id'))productId=input.value;if(input.hasAttribute('data-ms-groups')){chosenGroups=[...input.selectedOptions].map(option=>option.value);page=1;await load();}if(input.hasAttribute('data-ms-shops')){chosenShops=[...input.selectedOptions].map(option=>option.value);page=1;await load();}},{signal});
+  dialog.addEventListener('change',event=>{if(busy)return;const input=event.target;if(input.hasAttribute('data-ms-row')||input.hasAttribute('data-ms-select-all'))selectionIssue='';if(input.hasAttribute('data-ms-strategy'))showDuplicates(input.value);if(input.hasAttribute('data-ms-export-range')){exportScope=input.value;showExport();}},{signal});
+  body.addEventListener('change',async event=>{const input=event.target;if(input.hasAttribute('data-ms-row')||input.hasAttribute('data-ms-select-all'))selectionIssue='';if(input.dataset.msRow){input.checked?selected.add(input.dataset.msRow):selected.delete(input.dataset.msRow);paint();}if(input.hasAttribute('data-ms-select-all')){input.checked?shown().forEach(row=>selected.add(miaoshouRowKey(row))):selected.clear();paint();}if(input.hasAttribute('data-ms-duplicates')){duplicates=input.checked;selected.clear();paint();}if(input.hasAttribute('data-ms-all')){if(input.checked)await all();else await load();}if(input.hasAttribute('data-ms-size')){pageSize=Number(input.value);page=1;await load();}if(input.hasAttribute('data-ms-name'))productName=input.value;if(input.hasAttribute('data-ms-id'))productId=input.value;if(input.hasAttribute('data-ms-groups')){chosenGroups=[...input.selectedOptions].map(option=>option.value);page=1;await load();}if(input.hasAttribute('data-ms-shops')){chosenShops=[...input.selectedOptions].map(option=>option.value);page=1;await load();}},{signal});
   body.addEventListener('keydown',async event=>{if(event.key!=='Enter')return;if(event.target.hasAttribute('data-ms-search')){search=event.target.value.trim();selected.clear();message='';paint();return;}if(event.target.hasAttribute('data-ms-jump')){page=Math.min(Math.max(1,parseInt(event.target.value,10)||1),Math.max(1,Math.ceil(total/pageSize)));await load();}if(event.target.hasAttribute('data-ms-name')||event.target.hasAttribute('data-ms-id')){productName=body.querySelector('[data-ms-name]').value;productId=body.querySelector('[data-ms-id]').value;await load();}},{signal});
   body.addEventListener('click',async event=>{if(event.target.closest('[data-ms-action=ack]'))try{await call('ack',{pendingToken:JSON.stringify(pending)});pending=null;await load();}catch(error){message=error.message;paint();}},{signal});
   body.addEventListener('click',async event=>{const button=event.target.closest('[data-ms-generation-ack]');if(!button)return;const entry=generationPending[Number(button.dataset.msGenerationAck)];if(!entry)return;const {storageKey,...marker}=entry;try{await call('ackGeneration',{storageKey,pendingToken:JSON.stringify(marker)});generationPending=generationPending.filter(item=>item!==entry);paint();}catch(error){message=error.message;paint();}},{signal});
   void load();
-  return {refresh:load,selectSource,getSelection,getProductTitle(row){if(source!=='tiktok'||loadedSource!==source||!account||String(account.accountId)!==String(row.accountId))return '';const matches=products.filter(item=>String(item.sourceId)===String(row.sid)&&(!row.erpId||String(item.id)===String(row.erpId)));return matches.length===1?matches[0].title||'':'';},clearSelection(){selected.clear();paint();},get busy(){return busy;},destroy(){disposed=true;revision++;controller.abort();aiUi?.destroy();if(dialog.open)dialog.close();body.remove();dialog.remove();style.remove();}};
+  return {refresh:load,selectSource,getSelection,getProductTitle(row){if(source!=='tiktok'||loadedSource!==source||!account||String(account.accountId)!==String(row.accountId))return '';const matches=products.filter(item=>String(item.sourceId)===String(row.sid)&&(!row.erpId||String(item.id)===String(row.erpId)));if(matches.length===1)return matches[0].title||'';if(row.erpId)return titleCache.get(lastAccountScope+'|'+row.erpId+'|'+row.sid)||'';const cached=[...titleCache].filter(([key])=>key.startsWith(lastAccountScope+'|')&&key.endsWith('|'+row.sid));return cached.length===1?cached[0][1]:'';},clearSelection(){selected.clear();paint();},get busy(){return busy;},destroy(){disposed=true;revision++;controller.abort();aiUi?.destroy();if(dialog.open)dialog.close();body.remove();dialog.remove();style.remove();}};
 }

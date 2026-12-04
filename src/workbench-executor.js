@@ -60,6 +60,7 @@ const pageDiagnostic=(reason,expected,actual)=>{
     const changes=[a.origin!==b.origin?'站点':'',a.pathname!==b.pathname?'路径':'',a.search!==b.search?'网址参数':'',a.hash!==b.hash?'页面片段':''].filter(Boolean);
     if(changes.length)return reason+' '+before+'的'+changes.join('、')+'有变化。';
   }
+  if(before===after)return reason+' 商品标识相同，页面身份或导航状态需要重新核对。';
   return reason+' 预期为'+before+'，实际为'+after+'。';
 };
 export function workbenchSalesValue(text){

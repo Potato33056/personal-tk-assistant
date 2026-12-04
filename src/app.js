@@ -151,7 +151,7 @@ let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed
 let workbenchController=null;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.101';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.102';
 const erpDrawers={
   duohong:{label:'多鸿 ERP',view:'workbench-orders'},
   miaoshou:{label:'妙手 ERP',view:'miaoshou-native',additionalViews:['workbench-publish']}
@@ -225,7 +225,7 @@ function render(){
         <button type="button" class="nav-collapse" data-action="nav-collapse" aria-label="折叠菜单" title="${navCollapsed?'展开菜单':'收起菜单'}" aria-expanded="${!navCollapsed}">${navIcon(navCollapsed?'expand':'collapse')}<span class="nav-label">收起菜单</span></button>
       </aside>
       <main class="main" id="workspace" tabindex="-1">
-        <header class="heading${['flashsales','discounts'].includes(state.view)?' flash-page-heading':''}">
+        <header class="heading${state.view==='miaoshou-native'?' collection-heading':''}${['flashsales','discounts'].includes(state.view)?' flash-page-heading':''}">
           <div class="heading-title"><h1>${esc(title)}</h1><div class="connection" data-connected="${ctx.connected}">${esc(connection)}</div></div>
           ${actions?'<div class="heading-actions">'+actions+'</div>':''}
         </header>

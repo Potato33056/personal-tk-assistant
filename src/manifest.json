@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "星轨 · 个人试用版",
-  "version": "0.2.101",
+  "version": "0.2.102",
   "description": "在 TikTok Shop、多鸿和妙手当前页面管理商品、核对订单和处理采集箱。",
   "minimum_chrome_version": "120",
   "permissions": [

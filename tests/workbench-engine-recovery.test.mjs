@@ -25,6 +25,17 @@ function fixture(){
  const build=()=>createWorkbenchEngine({store,createExecutor:()=>exec,createModel:()=>model,loadResources:async()=>({catalog,rules:{}}),id:()=>String(++seq),now:()=>clock});
  return {engine:build(),store,exec,model,calls,build,advance:ms=>{clock+=ms;}};
 }
+test('per-batch shop never changes defaults on rejected or successful starts',async()=>{
+ const {engine,store}=fixture();await engine.ready();
+ const selected=[{sid:'99',id:'erp-B',accountId:'A'}];
+ await assert.rejects(engine.start({workflow:'edit',quantity:1,nativeItems:selected,temporaryShop:'unknown'}));
+ assert.equal((await store.read()).settings.temporaryShop,'MX');
+ await store.change(s=>{s.settings.temporaryShop='';});
+ await engine.start({workflow:'edit',quantity:1,nativeItems:selected,temporaryShop:'MX'});
+ await engine.drain();
+ const state=await store.read();assert.equal(state.settings.temporaryShop,'');
+ assert.equal(state.runs[0].settings.temporaryShop,'MX');assert.equal(state.products[0].status,'saved_verified');
+});
 test('empty edit fails before discovery and native selections retain the ERP id through every write',async()=>{
  const {engine,store,calls,exec}=fixture();await engine.ready();
  await assert.rejects(engine.start({workflow:'edit',quantity:1,ids:[]}),/勾选/);

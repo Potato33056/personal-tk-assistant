@@ -1,6 +1,6 @@
 # 星轨 · Personal TK Assistant
 
-星轨是用于 TikTok Shop、多鸿 ERP 和妙手的浏览器扩展。当前构建为 **0.2.101 本地试用版**。原有 TK 业务按 TK 极光 v3.2.2 源码核对，商品工作台按本人 phonecase-workbench 规则迁移。AI 使用本人配置的服务。
+星轨是用于 TikTok Shop、多鸿 ERP 和妙手的浏览器扩展。当前构建为 **0.2.102 本地试用版**。原有 TK 业务按 TK 极光 v3.2.2 源码核对，商品工作台按本人 phonecase-workbench 规则迁移。AI 使用本人配置的服务。
 
 ## 快速开始
 
