@@ -42,6 +42,37 @@ try{
   const rejected=await rpc('start',{workflow:'collect',quantity:1,urls:[]});assert.equal(rejected.ok,false,'missing real session blocks before external collection');
   const after=await rpc('state');assert.equal(after.data.products.length,0);report.tests.noSessionNoCollection=true;
 
+  const imageUrl='https://original-images.example.test/case.png';
+  const blockedImage='https://blocked-images.example.test/case.png';
+  const serviceBase='https://isolated-ai.example.test/v1';
+  const fixtureAnalysis={template_name:'大孔仿液态TPU',confidence:1,material_evidence:'TPU',case_type:'Funda',image_issues:[],needs_review:false,supported_models:[{name:'iPhone 16 Pro',evidence:'iPhone 16 Pro'}]};
+  const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'authorization,content-type'};
+  await context.route(imageUrl,route=>route.fulfill({contentType:'image/png',headers:cors,body:'image fixture payload'}));
+  await context.route(blockedImage,route=>route.fulfill({status:403,headers:cors,body:'image server denied access'}));
+  let simulatedAiPosts=0;
+  await context.route(serviceBase+'/chat/completions',route=>{
+    if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
+    simulatedAiPosts++;
+    assert.match(route.request().postData(),/data:image\/png;base64,/);
+    return route.fulfill({headers:cors,json:{id:'simulated-vision-receipt',choices:[{finish_reason:'stop',message:{content:JSON.stringify(fixtureAnalysis)}}]}});
+  });
+  const noGrant=await app.evaluate(async ({imageUrl,blockedImage,serviceBase})=>{
+    const {createWorkbenchAi}=await import('./workbench-ai.js');
+    const origins=[new URL(imageUrl).origin+'/*',new URL(serviceBase).origin+'/*'];
+    const allowed=await Promise.all(origins.map(origin=>chrome.permissions.contains({origins:[origin]})));
+    const chromeApi={permissions:{contains:()=>{throw new Error('unexpected origin check');},request:()=>{throw new Error('unexpected permission prompt');}}};
+    const ai=createWorkbenchAi({chromeApi,resources:{catalog:{entries:[]},sheets:[]},providerLoader:async()=>({type:'compatible',textModel:'fixture-vision',baseUrl:serviceBase,apiKey:'local-fixture-key'})});
+    const source={text:'Funda para iPhone 16 Pro',sku:['iPhone 16 Pro']};
+    let paid=0,blocked;
+    const result=await ai.analyze({...source,urls:[imageUrl]},{latestModels:[]},async()=>{paid++;});
+    try{await ai.analyze({...source,urls:[blockedImage]},{latestModels:[]},async()=>{paid++;});}
+    catch(error){blocked={code:error.code,origins:error.origins};}
+    return {allowed,paid,receipt:result._receipt.id,blocked};
+  },{imageUrl,blockedImage,serviceBase});
+  assert.deepEqual(noGrant,{allowed:[false,false],paid:1,receipt:'simulated-vision-receipt',blocked:{code:'WORKBENCH_IMAGE_READ',origins:undefined}});
+  assert.equal(simulatedAiPosts,1);
+  report.tests.installedOriginalImagesAndAiWithoutHostGrants=true;
+
   // Exercise actual serialized chrome.scripting functions against controlled HTTPS pages.
   let fixtureAccount='fixture-actual-account';const endpointRequests=[],fixtureCollections=[],hiddenReceipts=new Set();
   await context.route('https://erp.91miaoshou.com/**',async route=>{

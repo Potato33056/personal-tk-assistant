@@ -16,17 +16,14 @@ export function createOwnToolAi({chromeApi=globalThis.chrome,saveTask=putAiTask,
     if(!settings?.baseUrl||!credential?.key||credential.scope!==credentialScope(settings))throw notSent('请先在插件配置中保存本人 AI 服务和对应 API Key。');
     const model=kind==='image'?settings.imageModel:settings.textModel;
     if(!model)throw notSent('请先在插件配置中填写'+(kind==='image'?'图片':'文字')+'模型 ID。');
-    const config={...settings,baseUrl:normalizeBaseUrl(settings.baseUrl),apiKey:credential.key,model};
-    const serviceUrl=new URL(config.baseUrl),origin=serviceUrl.protocol+'//'+serviceUrl.hostname+'/*';
-    if(!await chromeApi.permissions.contains({origins:[origin]}))throw Object.assign(notSent('AI 服务地址尚未授权，请在插件配置重新保存。'),{origins:[origin],code:'MISSING_PERMISSION'});
-    return config;
+    return {...settings,baseUrl:normalizeBaseUrl(settings.baseUrl),apiKey:credential.key,model};
   }
   async function referenceData(url,signal){
     if(/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/.test(url))return url;
     if(typeof url!=='string'||!url.startsWith('https:'))throw notSent('参考图缺少实际 HTTPS 地址。');
-    const imageAddress=new URL(url),origin=imageAddress.protocol+'//'+imageAddress.hostname+'/*';
-    if(!await chromeApi.permissions.contains({origins:[origin]}))throw Object.assign(notSent('参考图地址尚未授权。'),{origins:[origin],code:'MISSING_PERMISSION'});
-    const response=await fetchImpl(url,{credentials:'omit',redirect:'error',signal});
+    let response;
+    try{response=await fetchImpl(url,{credentials:'omit',redirect:'error',signal});}
+    catch{throw notSent('参考图读取失败，请检查图片地址、网络或图片站点的跨域设置。');}
     if(!response.ok)throw notSent('参考图下载失败（HTTP '+response.status+'）');
     const blob=await response.blob();if(!['image/png','image/jpeg','image/webp','image/gif'].includes(blob.type))throw notSent('参考图返回的内容不是支持的图片。');
     const bytes=new Uint8Array(await blob.arrayBuffer());let binary='';

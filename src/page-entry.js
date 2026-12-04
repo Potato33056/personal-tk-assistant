@@ -211,7 +211,7 @@
         const cleanup=type==='NATIVE_PRODUCT_STOP'||type==='NATIVE_OPPORTUNITY_REQUEST'&&['stop','finish','stopCollect'].includes(options.action);
         if(!isCurrent()&&!cleanup)throw new Error('页面工具已失效，请重新打开。');
         const result=await send({type,options,...extra,contextEpoch:toolEpoch});
-        if(!result?.ok)throw Object.assign(new Error(result?.error||'工具请求未完成，请核对商家页面。'),{scopeChanged:result?.scopeChanged===true,configChanged:!!result?.configChanged,outcomeUnknown:result?result.outcomeUnknown===true:type==='FLASH_END_ONE',requestNotSent:!!result?.requestNotSent,knownResult:!!result?.knownResult,code:result?.code,origins:result?.origins,permissionToken:result?.permissionToken,taskId:result?.taskId});
+        if(!result?.ok)throw Object.assign(new Error(result?.error||'工具请求未完成，请核对商家页面。'),{scopeChanged:result?.scopeChanged===true,configChanged:!!result?.configChanged,outcomeUnknown:result?result.outcomeUnknown===true:type==='FLASH_END_ONE',requestNotSent:!!result?.requestNotSent,knownResult:!!result?.knownResult,code:result?.code,origins:result?.origins,taskId:result?.taskId});
         return result.data;
       };
       let mount,options={isCurrent};
@@ -245,7 +245,6 @@
       }else if(id==='miaoshou'){
         ({mountMiaoshouPageTools:mount}=await import(chrome.runtime.getURL('miaoshou-page-tools.js')));status.textContent='当前妙手会话';
         options.request=options=>request('MIAOSHOU_PAGE_REQUEST',options);
-        options.requestPermission=async permissionToken=>{const response=await send({type:'REQUEST_NATIVE_TOOL_PERMISSION',permissionToken,contextEpoch:toolEpoch});if(!response?.ok)throw new Error(response?.error||'图片地址授权未完成。');return response.data;};
       }else if(id==='mercado'){
         ({mountMercadoTools:mount}=await import(chrome.runtime.getURL('mercado-tools.js')));status.textContent='当前美客多采集箱';
         options={...options,request:options=>request('MERCADO_TOOL_REQUEST',options),

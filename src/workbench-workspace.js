@@ -122,7 +122,7 @@ function recordEventsMarkup(events){
   }).join('');
 }
 function safeFilename(){return `商品工作台记录_${new Date().toISOString().slice(0,10)}.json`;}
-function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},onOpenAiSettings=()=>{},onGrantPermissions,modal:sharedModal,notify=()=>{},collection}={}){
+function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},onOpenAiSettings=()=>{},modal:sharedModal,notify=()=>{},collection}={}){
   if(!host)return {destroy(){}};
   if(typeof request!=='function')throw new TypeError('商品工作台缺少请求接口。');
   const document=host.ownerDocument,win=document.defaultView;
@@ -131,7 +131,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   let snapshot={settings:{},products:[],runs:[],connection:{}},account='',accountVersion=0,received=false,disposed=false,busy=0,loading=false,refreshAgain=false,error='',page=memo.page||1;
   let filter=memo.filter||(view==='workbench-publish'?'ready':'all'),issueKind=memo.issueKind||'all',keyword=memo.keyword||'',sort=memo.sort||'newest',pageSize=memo.pageSize||20,recycle=false;
   let workflow=memo.workflow||'collect_edit',quantity=memo.quantity||'',sourceMode=memo.sourceMode||'auto',urls=memo.urls||'',shop=memo.shop||'';
-  let selected=new Set(),pointerDown=false,pendingPaint=false,lastListSignature='',lastTaskSignature='',dialogAbort=null,dialogToken='',ownModal=false,permissionOrigins=[];
+  let selected=new Set(),pointerDown=false,pendingPaint=false,lastListSignature='',lastTaskSignature='',dialogAbort=null,dialogToken='',ownModal=false;
   let lastQueryKey='',queryLoading=false,searchTimer,detailSerial=0,refreshConnectionPending=false;
   let collectionController,activeCollection=collection?.source,recordScope=false,commandError='';
   const displayTitle=row=>collectionController?.getProductTitle?.(row)||workbenchDisplayTitle(row);
@@ -189,11 +189,10 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   async function command(action,payload={},success=''){
     commandError='';setBusy(1);
     try{const result=await request(action,payload);if(!localActive())return result;if(success)alert(success);await refresh();return result;}
-    catch(cause){if(localActive()){const message=cause?.message||'操作未完成，请重试。';const origins=Array.isArray(cause?.origins)?cause.origins:Array.isArray(cause?.permissions)?cause.permissions:[];if(!['verifyCollection','verifyCollectionBatch','retryIssues','control'].includes(action)||origins.length){commandError=error=message;permissionOrigins=origins;paintError();}alert(message);}throw cause;}
+    catch(cause){if(localActive()){const message=cause?.message||'操作未完成，请重试。';if(!['verifyCollection','verifyCollectionBatch','retryIssues','control'].includes(action)){commandError=error=message;paintError();}alert(message);}throw cause;}
     finally{setBusy(-1);}
   }
-  function paintError(){if(!localActive())return;get('error').textContent=error;get('error').hidden=!error;const node=get('permissions');if(node){node.hidden=!permissionOrigins.length;node.innerHTML=permissionOrigins.length?'<span>本次操作需要访问实际返回的地址。</span>'+button('授权所需地址','grant-permissions'):'';}}
-  async function grantPermissions(origins){if(!Array.isArray(origins)||!origins.length)return;if(typeof onGrantPermissions!=='function')return alert('请在扩展中授予本次实际图片或服务地址的访问权限。');try{await onGrantPermissions([...new Set(origins)]);permissionOrigins=[];await refresh();alert('访问权限已更新，请重新核对当前任务。');}catch(cause){alert(cause?.message||'未获得访问权限。');}}
+  function paintError(){if(!localActive())return;get('error').textContent=error;get('error').hidden=!error;}
   function field(name,value,extra=''){return `<input name="${name}" value="${escapeHtml(value??'')}" ${extra}>`;}
   function pickImage(row,extra=''){const src=productImage(row);return src?`<img src="${escapeHtml(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" ${extra}>`:'<span class="wb-no-image" aria-label="尚未读取图片">—</span>';}
   function formMarkup(){
@@ -263,7 +262,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     updateMode();updateActions();
   }
   function skeleton(){
-    host.innerHTML=`<section class="wb-workspace" aria-label="商品工作台"><div class="wb-toolbar"><p data-wb="scope" class="muted">希音墨西哥站 · 妙手 TikTok 采集箱</p><div>${button('导入商品记录','import','class="wb-link"')}${button('导出商品记录','export','class="wb-link"')}${button('工作台设置','settings')}</div><input data-wb="import-file" type="file" accept=".json,application/json" hidden></div><p class="notice error wb-error" role="alert" data-wb="error" hidden></p><div class="notice wb-permissions" data-wb="permissions" hidden></div>
+    host.innerHTML=`<section class="wb-workspace" aria-label="商品工作台"><div class="wb-toolbar"><p data-wb="scope" class="muted">希音墨西哥站 · 妙手 TikTok 采集箱</p><div>${button('导入商品记录','import','class="wb-link"')}${button('导出商品记录','export','class="wb-link"')}${button('工作台设置','settings')}</div><input data-wb="import-file" type="file" accept=".json,application/json" hidden></div><p class="notice error wb-error" role="alert" data-wb="error" hidden></p>
     <div data-wb="verification-attention"></div><div class="surface wb-stats" data-wb="stats" aria-label="商品统计"></div>${view==='workbench'?formMarkup():''}
     ${view!=='workbench-tasks'?'<div data-wb="current-task"></div>':''}
     ${view==='workbench-tasks'?'<div data-wb="current-task"></div><section class="surface wb-history"><div class="wb-section-head"><h2>任务记录</h2>'+button('刷新记录','refresh')+'</div><div data-wb="tasks"></div><footer class="wb-pagination"><span data-wb="task-range"></span><div>'+button('上一页','task-previous','data-wb="task-previous"')+'<span data-wb="task-page"></span>'+button('下一页','task-next','data-wb="task-next"')+'</div></footer></section>':`<section class="surface wb-products"><div class="wb-product-head"><div class="wb-tabs" data-wb="tabs" role="tablist" aria-label="商品状态"></div>${button('回收站','recycle','class="wb-link" data-wb="recycle"')}</div>
@@ -481,7 +480,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       if(requestedKey!==queryKey()){refreshAgain=true;return;}
       const nextAccount=String(next?.connection?.erp?.accountId||'');
       const accountChanged=received&&account!==nextAccount;
-      if(accountChanged){accountVersion++;selected.clear();selectionRows.clear();void collectionController?.refresh?.({refreshState:true});shop='';page=1;permissionOrigins=[];detailSerial++;invalidateModal();}
+      if(accountChanged){accountVersion++;selected.clear();selectionRows.clear();void collectionController?.refresh?.({refreshState:true});shop='';page=1;detailSerial++;invalidateModal();}
       if(received&&!accountChanged&&activeCollection==='tiktok'&&Array.isArray(next.runs)){
         const previous=new Map(allRuns().map(run=>[run.id,run.progress?.collection]));
         if(next.runs.some(run=>{
@@ -492,8 +491,6 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       account=nextAccount;snapshot=next?.unchanged&&!accountChanged?{...snapshot,...next}:{settings:{},products:[],runs:[],connection:{},...(snapshot.catalog?{catalog:snapshot.catalog}:{}),...next};
       const restartPage=accountChanged&&(next?.unchanged||Number(next?.pageInfo?.page)>1||Number(next?.runPageInfo?.page)>1);
       if(restartPage){snapshot.products=[];snapshot.runs=[];if(snapshot.pageInfo)snapshot.pageInfo={...snapshot.pageInfo,page:1};if(snapshot.runPageInfo)snapshot.runPageInfo={...snapshot.runPageInfo,page:1};refreshAgain=true;}
-      const requiredOrigins=snapshot.origins||snapshot.permissions;
-      if(Array.isArray(requiredOrigins)&&requiredOrigins.length)permissionOrigins=requiredOrigins;
       if(!Array.isArray(snapshot.products))snapshot.products=[];
       if(!Array.isArray(snapshot.runs))snapshot.runs=[];
       const valid=snapshot.selection?.ids?new Set(snapshot.selection.ids.map(String)):snapshot.pageInfo?null:new Set(allProducts().map(toId));if(valid)selected=new Set([...selected].filter(id=>valid.has(id)));
@@ -665,7 +662,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const canReview=Boolean(row.analysis&&row.source&&!analysis.needs_review&&!issues.length);
     const images=Array.isArray(row.sourceImages)?row.sourceImages:Array.isArray(row.source?.urls)?row.source.urls:[];
     const locked=Boolean(row.removed||row.pending||uncertainStatuses.has(row.status)||['publishing','processing','collecting','saving'].includes(row.status));
-    const pendingKind=row.pending?.kind||'',rowOrigins=row.origins||row.permissions||[];
+    const pendingKind=row.pending?.kind||'';
     if(!row.collected&&!row.collectionVerified&&(['collect','claim'].includes(pendingKind)||['candidate','needs_review'].includes(row.status))&&!row.analysis&&!row.draft&&!row.historicalDraft){
       const context=openModal('采集核验',`<div class="wb-detail-product">${pickImage(row)}<div><h3>${escapeHtml(displayTitle(row))}</h3><p>货源 ID ${escapeHtml(row.sid||'—')} · 妙手 ID ${escapeHtml(row.erpId||'待核对')}</p></div></div><p>${escapeHtml(row.error||row.stage||'等待确认入箱。')}</p><p class="muted">${escapeHtml(collectionCheckProgress(row))}</p><p class="muted">确认进入 TK 采集箱后可改品。</p>`,button('返回列表','close-dialog')+button('核验入箱','verify-collection'),{wide:true,drawer:true});
       context?.node.addEventListener('click',event=>{
@@ -685,7 +682,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       ${historicalDraft?`<section class="wb-detail-section" data-wb-historical-draft><h3>导入的历史文案（仅供参考）</h3><p class="muted">历史内容未应用到当前商品，也不代表本次已保存或通过核验。</p><label>历史西语标题<textarea rows="2" readonly>${escapeHtml(historicalDraft.title||'')}</textarea></label><label>历史西语描述<textarea rows="5" readonly>${escapeHtml(historicalDraft.description||'')}</textarea></label></section>`:''}
       <section class="wb-detail-section"><div class="wb-section-head"><h3>描述图片</h3><small>来源产品图 · ${images.length} 张</small></div><div class="wb-source-images">${images.map((url,index)=>{const safe=imageSource(url);return safe?`<img src="${escapeHtml(safe)}" alt="来源产品图 ${index+1}" loading="lazy" referrerpolicy="no-referrer">`:'';}).join('')||'<p class="muted">尚未读取来源产品图。</p>'}</div></section>
       ${status.key==='ready'&&row.verified?'<div class="wb-verified"><strong>保存核验通过</strong><p>已重新打开同一商品，内容与 SKU 应用结果已核对。</p></div>':''}
-      <div class="wb-detail-recovery">${Array.isArray(rowOrigins)&&rowOrigins.length?button('授权图片访问','detail-permissions'):''}${!row.removed&&(['collect','claim'].includes(pendingKind)||!row.pending&&['needs_review','collected'].includes(row.status))?button('核验入箱','verify-collection'):''}${!row.removed&&row.saveExpected&&['save','fill'].includes(pendingKind)?button('核验保存结果','detail-check-save'):''}${!row.removed&&uncertainStatuses.has(row.status)?button('查询上架结果','detail-check-publish'):''}${pendingKind==='ai'?button('核对 AI 请求','ack-ai'):''}${['prepareShop','template','fill'].includes(pendingKind)?button('登记妙手核对','ack-erp'):''}${row.status==='needs_review'&&!row.pending&&canReview?button('复核工艺匹配','review-template'):''}${row.issue?.retryable&&!row.pending?button('处理这件问题','retry-detail'):''}</div>
+      <div class="wb-detail-recovery">${!row.removed&&(['collect','claim'].includes(pendingKind)||!row.pending&&['needs_review','collected'].includes(row.status))?button('核验入箱','verify-collection'):''}${!row.removed&&row.saveExpected&&['save','fill'].includes(pendingKind)?button('核验保存结果','detail-check-save'):''}${!row.removed&&uncertainStatuses.has(row.status)?button('查询上架结果','detail-check-publish'):''}${pendingKind==='ai'?button('核对 AI 请求','ack-ai'):''}${['prepareShop','template','fill'].includes(pendingKind)?button('登记妙手核对','ack-erp'):''}${row.status==='needs_review'&&!row.pending&&canReview?button('复核工艺匹配','review-template'):''}${row.issue?.retryable&&!row.pending?button('处理这件问题','retry-detail'):''}</div>
       <p class="wb-note">${escapeHtml(saveReason||'手工文案保存并重开核验，本次不调用 AI。')}</p>`,
       button('返回列表','close-dialog')+button('重新生成','regenerate',locked?'disabled':'')+button('保存并核验','save-detail',`class="primary" title="${escapeHtml(saveReason)}" ${saveReason?'disabled':''}`),{wide:true,drawer:true});
     if(!context)return;
@@ -709,7 +706,6 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
           templateSection.append(basis);
         }catch(cause){if(dialogActive(context))alert(cause.message);}finally{trigger.disabled=false;}
       })();
-      if(action==='detail-permissions')void grantPermissions(rowOrigins);
       if(action==='retry-detail'){closeModal();void retryIssues([toId(row)],row.issue?.runId||row.runId||row.lastRunId);}
       if(action==='review-template'){closeModal();showReview(row);}
       if(action==='verify-collection')void command('verifyCollection',{id:toId(row)},'已查询当前入箱状态。').then(reopen).catch(()=>{});
@@ -834,7 +830,6 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     if(target.dataset.wbFilter){filter=target.dataset.wbFilter;if(collection)selectCollection('records');page=1;requestPage();return;}
     const action=target.dataset.wbAction,id=target.dataset.id;
     if(action==='refresh')void refresh({refreshConnection:true});if(['settings','prepare-settings'].includes(action))showSettings();if(action==='templates')showTemplates();
-    if(action==='grant-permissions')void grantPermissions(permissionOrigins);
     if(action==='links'){sourceMode=sourceMode==='links'?'auto':'links';updateMode();if(sourceMode==='links')get('url-field').querySelector('textarea').focus();}
     if(action==='recycle'){recycle=!recycle;selected.clear();selectionRows.clear();filter='all';if(collection)selectCollection('records');issueKind='all';page=1;get('issue-kind').value='all';requestPage();}
     if(action==='previous'||action==='task-previous'){page--;requestPage();}if(action==='next'||action==='task-next'){page++;requestPage();}

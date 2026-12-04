@@ -38,7 +38,6 @@ const pendingMetrics=new Map();
 const activeProductWrites=new Set();
 const activeFlashWrites=new Set();
 const activeMiaoshouWrites=new Set();
-const toolPermissionChallenges=new Map();
 let videoToolsBridge,creatorToolsBridge;
 const updatePromotionExclusions=createPromotionExclusionStore(chrome.storage.local);
 let clearedFlashSnapshotsAt=0;
@@ -232,14 +231,7 @@ installProductImageReplacementBridge({bindAppScope:bindAppMerchantScope,withProd
 let packagedUiPromise;
 const packagedUi=()=>packagedUiPromise??=(async()=>{const response=await fetch(chrome.runtime.getURL('original-ui.json'));if(!response.ok)throw new Error('原控件配置读取失败。');return response.json();})();
 const toolAi=createOwnToolAi({defaultTitlePrompt:async()=>(await packagedUi()).titleWorkspace.defaultPrompt,readStudioPage:async()=>(await packagedUi()).pages.studio});
-async function callNativeToolAi(operation,input,bound){
-  try{return await toolAi[operation](input,bound);}catch(error){
-    if(error.code==='MISSING_PERMISSION'&&error.requestNotSent&&Array.isArray(error.origins)&&error.origins.length){
-      const permissionToken=crypto.randomUUID();
-      toolPermissionChallenges.set(permissionToken,{...bound.scope,origins:[...error.origins],createdAt:Date.now()});error.permissionToken=permissionToken;
-    }throw error;
-  }
-}
+const callNativeToolAi=(operation,input,bound)=>toolAi[operation](input,bound);
 const qualificationToolsBridge=installQualificationToolsBridge({bindMerchantTool:bindNativeMerchantTool,assertOfficialSeller,withMerchantWrite:withProductWriteLock,
   resolveTitle:async(input,bound)=>{
     const titleConfig=(await packagedUi()).titleWorkspace,prompt=input.config.enableCustomPrompt?input.config.customPrompt:titleConfig.defaultPrompt;
@@ -280,15 +272,6 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     (async()=>{const bound=await bindNativePublicTool(sender,message.contextEpoch,'affiliate');await bound.assertCurrent();
       const [result]=await chrome.scripting.executeScript({target:bound.target,world:'MAIN',func:resolveAffiliateWorkspaceIdentity,args:[bound.scope.pageUrl,null,true]});
       await bound.assertCurrent();return result?.result??null;})().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:!!error.scopeChanged}));return true;
-  }
-  if(message?.type==='REQUEST_NATIVE_TOOL_PERMISSION'){
-    const challenge=toolPermissionChallenges.get(message.permissionToken);
-    const owner=challenge?.panelDocumentId
-      ? sender.frameId>0&&sender.documentId===challenge.panelDocumentId&&trustedWorkbenchSender(chrome,sender)
-      : sender.frameId===0&&sender.documentId===challenge?.documentId&&samePageOrigin(sender.url,challenge?.pageUrl);
-    if(!challenge||!owner||challenge.tabId!==sender.tab?.id||challenge.pageUrl!==sender.tab.url||challenge.epoch!==message.contextEpoch||(epochs.get(sender.tab.id)||0)!==challenge.epoch||Date.now()-challenge.createdAt>300000){respond({ok:false,error:'授权请求已失效，请重新执行尚未发送的操作。'});return;}
-    // This call begins directly in the fresh permission button's message event; no paid or merchant request is retried here.
-    chrome.permissions.request({origins:challenge.origins}).then(granted=>{if(granted)toolPermissionChallenges.delete(message.permissionToken);respond({ok:true,data:{granted}});},error=>respond({ok:false,error:error.message}));return true;
   }
   if(message?.type==='GET_PAGE_TOOLS'&&sender.tab?.id&&sender.frameId===0&&/^https:/.test(sender.url||'')){
     Promise.all([chrome.storage.local.get('pageTools'),epochsReady]).then(([value])=>respond({ok:true,flags:publicPageTools(value.pageTools),epoch:epochs.get(sender.tab.id)||0}));return true;

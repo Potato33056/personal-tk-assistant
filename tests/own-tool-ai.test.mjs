@@ -5,8 +5,8 @@ import {generateText} from '../src/providers.js';
 const settings={type:'openai',baseUrl:'https://own.example/v1',textModel:'actual-text',imageModel:'actual-image'};
 const scope=JSON.stringify([settings.type,settings.baseUrl]);
 function fixture(patch={}){
-  const tasks=[],calls=[],state={key:'fixture-secret',credentialScope:scope,settings:{...settings},allowed:true};
-  const api={storage:{local:{get:async()=>({settings:state.settings})},session:{get:async()=>({aiCredential:{scope:state.credentialScope,key:state.key}})}},permissions:{contains:async()=>state.allowed}};
+  const tasks=[],calls=[],state={key:'fixture-secret',credentialScope:scope,settings:{...settings}};
+  const api={storage:{local:{get:async()=>({settings:state.settings})},session:{get:async()=>({aiCredential:{scope:state.credentialScope,key:state.key}})}}};
   const bound={scope:{accountScope:'actual-erp-account'},verifyCurrent:async()=>{}};
   const ai=createOwnToolAi({chromeApi:api,saveTask:async task=>tasks.push(structuredClone(task)),defaultTitlePrompt:async()=> '原默认提示词',createId:()=> 'actual-task',
     text:async(config,input)=>{calls.push({config,input});return {text:'{"t":"An actual descriptive product title","zh":"模拟中文"}'};},
@@ -21,12 +21,22 @@ test('verified ERP AI uses own scoped credentials; native text and image results
   const image=await f.ai.generateImage({prompt:'原选择的要求',images:['https://erp.91miaoshou.com/source.png'],count:1,aspectRatio:'1:1',sourceImages:[{source:'tiktok',productId:'9007199254740993123'}]},f.bound);
   assert.equal(image.images[0].url,'https://own.example/result.png');assert.equal(f.calls.at(-1).input.size,'1024x1024');assert.equal(f.tasks.at(-1).sourceImages[0].productId,'9007199254740993123');
 });
-test('missing credential/permission or a scope change during durable claim makes zero paid calls',async()=>{
-  for(const change of [f=>f.state.key='',f=>f.state.credentialScope='wrong-scope',f=>f.state.allowed=false,f=>{f.bound.verifyCurrent=async()=>{throw Object.assign(new Error('account changed'),{scopeChanged:true});};}]){
+test('missing credential or a scope change during durable claim makes zero paid calls',async()=>{
+  for(const change of [f=>f.state.key='',f=>f.state.credentialScope='wrong-scope',f=>{f.bound.verifyCurrent=async()=>{throw Object.assign(new Error('account changed'),{scopeChanged:true});};}]){
     const f=fixture();change(f);await assert.rejects(()=>f.ai.generateTitle({title:'实际标题',region:'TH'},f.bound));assert.equal(f.calls.length,0);
   }
   let paid=0;const f=fixture({saveTask:async()=>{throw new Error('disk full');},text:async()=>{paid++;}});
   await assert.rejects(()=>f.ai.generateTitle({title:'实际标题',region:'TH'},f.bound),error=>error.requestNotSent===true);assert.equal(paid,0);
+});
+test('native Gemini reads a remote reference without an origin grant and stops when it cannot read it',async()=>{
+  let requested=0;
+  const f=fixture({fetchImpl:async()=>{if(++requested===2)throw new TypeError('fixture network failure');return new Response(new Blob(['source'],{type:'image/png'}));}});
+  f.state.settings.type='gemini';f.state.credentialScope=JSON.stringify(['gemini',settings.baseUrl]);
+  const input={prompt:'修图',images:['https://cdn.example.test/remote.png'],count:1};
+  await f.ai.generateImage(input,f.bound);
+  assert.match(f.calls[0].input.images[0],/^data:image\/png;base64,/);
+  await assert.rejects(()=>f.ai.generateImage(input,f.bound),error=>error.requestNotSent===true&&/参考图读取失败/.test(error.message));
+  assert.equal(f.calls.length,1);
 });
 test('unknown provider outcomes are durably marked, returned with taskId and never automatically resent',async()=>{
   let paid=0;const f=fixture({text:async()=>{paid++;throw Object.assign(new Error('timeout'),{code:'TIMEOUT'});}});

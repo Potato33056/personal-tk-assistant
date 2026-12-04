@@ -153,10 +153,26 @@ test('memory transactions roll back a rejected batch instead of partially mutati
 test('latest-model review dates use the browser local calendar across UTC midnight',()=>{
  const previous=process.env.TZ;process.env.TZ='Asia/Shanghai';try{assert.doesNotThrow(()=>validateEditSettings(settings,Date.parse('2026-11-26T17:00:00Z')));assert.throws(()=>validateEditSettings({...settings,modelsReviewedOn:'2026-11-28'},Date.parse('2026-11-26T17:00:00Z')));}finally{if(previous===undefined)delete process.env.TZ;else process.env.TZ=previous;}
 });
-test('actual AI adapter checks image permission before claiming any paid request',async()=>{
- let claimed=0,posted=0;const config={type:'compatible',baseUrl:'https://api.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
- const ai=createWorkbenchAi({resources,providerLoader:async()=>config,chromeApi:{permissions:{contains:async({origins})=>origins[0].startsWith('https://api.fixture.test')}},fetcher:async()=>{posted++;throw new Error('must not fetch')}});
- await assert.rejects(ai.analyze(source,settings,async()=>claimed++),e=>e.requestNotSent===true&&e.origins[0]==='https://img.ltwebstatic.com/*');assert.equal(claimed,0);assert.equal(posted,0);
+test('a source image download failure stops before any paid request without asking for origin access',async()=>{
+ let claimed=0;const requests=[],url='https://cdn.another-image-source.test/original.png';
+ const config={type:'compatible',baseUrl:'https://api.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
+ const ai=createWorkbenchAi({resources,providerLoader:async()=>config,chromeApi:{},fetcher:async(address,args)=>{requests.push({address,args});return new Response(null,{status:403});}});
+ await assert.rejects(ai.analyze({...source,urls:[url]},settings,async()=>claimed++),e=>e.code==='WORKBENCH_IMAGE_READ'&&e.message.includes('403')&&!e.origins);
+ assert.equal(claimed,0);
+ assert.equal(requests.length,1);assert.equal(requests[0].address,url);
+ assert.equal(requests[0].args.credentials,'omit');assert.equal(requests[0].args.redirect,'error');
+});
+test('the source read does not send image credentials or request protected local addresses',async()=>{
+ const requested=[];
+ const ai=createWorkbenchAi({resources,providerLoader:async()=>({}),chromeApi:{},fetcher:async url=>{
+   requested.push(url);return new Response(new Blob(['fixture'],{type:'image/png'}));
+ }});
+ const url='https://another-cdn.test/image.png';
+ assert.equal((await ai.verifySource({urls:[url]})).length,1);
+ for(const unsafe of ['https://user:password@another-cdn.test/image.png','http://another-cdn.test/image.png','https://127.0.0.1/image.png','https://files.local/image.png']){
+  await assert.rejects(ai.verifySource({urls:[unsafe]}),/公开 HTTPS/);
+ }
+ assert.deepEqual(requested,[url]);
 });
 test('actual sent AI validation failure retains a receipt and never claims request-not-sent',async()=>{
  let claimed=0,posted=0;const config={type:'compatible',baseUrl:'https://api.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};

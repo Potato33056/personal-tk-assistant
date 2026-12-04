@@ -94,7 +94,7 @@ export async function readAllMiaoshouPages(read,options,{isCurrent=()=>true,onPr
 
 const esc=value=>string(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const safe=value=>{try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)?url.href:'';}catch{return '';}};
-export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.location.href,isCurrent=()=>host.isConnected,onBusy=()=>{},onSelectionChange=()=>{},onEditSelection,targetMarket=()=>'',openAi,requestPermission,externalTabs=false,initialSource=detectMiaoshouPageSource(pageUrl)||'public'}={}){
+export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.location.href,isCurrent=()=>host.isConnected,onBusy=()=>{},onSelectionChange=()=>{},onEditSelection,targetMarket=()=>'',openAi,externalTabs=false,initialSource=detectMiaoshouPageSource(pageUrl)||'public'}={}){
   const doc=host.ownerDocument,controller=new AbortController(),signal=controller.signal,style=doc.createElement('style'),body=doc.createElement('section'),dialog=doc.createElement('dialog');let source=initialSource,page=1,pageSize=100,total=null,products=[],allRows=null,selected=new Set(),groups=[],shops=[],chosenGroups=[],chosenShops=[],productName='',productId='',duplicates=false,busy=false,message='',pending=null,account=null,disposed=false,revision=0,aiUi,aiDefaults={},generationPending=[];
   let loadedSource='',search='',lastSelection='',lastAccountScope='',selectionIssue='';
   const titleCache=new Map();
@@ -321,7 +321,7 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
       const {mountMiaoshouAiTools} = await import('./miaoshou-page-tools-ai.js');
       if (!editingCurrent()) return;
       const ui = await mountMiaoshouAiTools(host, {
-        kind: action === 'ai-title' ? 'title' : 'image', source, items: rows, account, aiDefaults:{...aiDefaults,targetMarket:targetMarket()}, request, requestPermission,
+        kind: action === 'ai-title' ? 'title' : 'image', source, items: rows, account, aiDefaults:{...aiDefaults,targetMarket:targetMarket()}, request,
         isCurrent: editingCurrent,
         onBusy(value) {
           if (editingCurrent()) { busy = value; onBusy(value); paint(); }

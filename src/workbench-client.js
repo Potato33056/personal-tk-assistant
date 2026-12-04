@@ -9,27 +9,10 @@ export const WORKBENCH_MENU=[
 ];
 export const isWorkbenchView=view=>WORKBENCH_MENU.some(item=>item.id===view);
 
-export async function grantWorkbenchPermissions(origins){
-  if(!platform.isExtension)throw new Error('请在扩展中授权本次实际图片地址。');
-  if(!Array.isArray(origins)||!origins.length)throw new Error('没有待授权的实际地址。');
-  const requested=[...new Set(origins)];
-  for(const pattern of requested){
-    if(typeof pattern!=='string'||!pattern.endsWith('/*'))throw new Error('待授权地址格式无效。');
-    const url=new URL(pattern.slice(0,-1));
-    if(url.hostname.includes('*')||url.username||url.password||url.pathname!=='/'||url.search||url.hash||
-      !(url.protocol==='https:'||url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))throw new Error('只能授权本次实际服务或图片来源，不能授权所有网站。');
-  }
-  const allowed=await chrome.permissions.request({origins:requested});
-  if(!allowed)throw new Error('未授予本次图片或服务地址的访问权限。');
-}
-
-export async function requestWorkbench(action,payload={},provider){
+export async function requestWorkbench(action,payload={}){
   if(!platform.isExtension){
     if(action==='state')return {settings:{},products:[],runs:[],connection:{erp:{connected:false,accountId:'',shops:[]},source:{connected:false},message:'请加载完整扩展，在已登录的希音和妙手会话中使用商品工作台。'}};
     throw Object.assign(new Error('真实工作台任务需加载扩展；本地试用不执行采集、AI 改品或上架。'),{requestNotSent:true});
-  }
-  if(action==='probe'||action==='start'&&payload.workflow!=='collect'&&!payload.manualOnly){
-    if(provider?.baseUrl)await platform.allowProvider(provider.baseUrl);
   }
   let response;
   try{response=await chrome.runtime.sendMessage({type:'WORKBENCH',action,payload});}

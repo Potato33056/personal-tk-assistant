@@ -5,6 +5,7 @@ import {readSupplierProduct} from './workbench-page-source.js';
 import {readWorkbenchPageContext,readWorkbenchListing,readWorkbenchNativePage} from './workbench-page-context.js';
 import {resolveWorkbenchShop,workbenchShopLabel} from './workbench-shops.js';
 import {workbenchTabPool} from './workbench-tabs.js';
+import {safeProductImage} from './workbench-model.js';
 
 export const WORKBENCH_ERP='https://erp.91miaoshou.com';
 export const WORKBENCH_TIKTOK=WORKBENCH_ERP+'/tiktok/collect_box/items';
@@ -75,11 +76,7 @@ export function workbenchSalesValue(text){
   return Number.isFinite(number)?number:null;
 }
 const normalized=value=>String(value??'').normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').match(/[a-z0-9]+/g)?.join(' ')||'';
-export function workbenchProductImage(value){
-  try{const url=new URL(value);if(url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&
-    ['ltwebstatic.com','91miaoshou.com'].some(domain=>url.hostname===domain||url.hostname.endsWith('.'+domain)))return url.href;}catch{}
-  return '';
-}
+export const workbenchProductImage=safeProductImage;
 const PHONE=/\b(?:movil(?:es)?|celular(?:es)?|telefono(?:s)?|phone|smartphone|iphone|galaxy|redmi|xiaomi|huawei|pixel|motorola|oppo|honor|oneplus|poco)\b/;
 const CASE=/\b(?:fundas?|carcasas?|estuches?|case|cases)\b/;
 const OTHER=/\b(?:lenceria|brasier(?:es)?|sosten(?:es)?|bragas?|panties|panty|trusas?|ropa interior|calzoncillos?|boxers?|bralettes?|bikinis?|camisetas?|blusas?|pantalon(?:es)?|vestidos?|leggings|faldas?|chaquetas?|sueter(?:es)?|sudaderas?|ropa(?: de)? (?:mujer|hombre|ninos)|lingerie|underwear|bra|shirt|t shirt|blouse|pants|dress|swimwear|clothing|tablet|ipad|airpods|auriculares|laptop|laptops|almohadas?|cojines?|edredon|protector(?:es)? (?:de |para )?(?:pantalla|lente|camara)|screen protector|tempered glass protector|correa(?:s)? para reloj|watch band|bolso(?:s)? para celular)\b/;

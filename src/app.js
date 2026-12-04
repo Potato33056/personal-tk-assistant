@@ -36,7 +36,7 @@ import {merchantEditorPendingStorageKey} from './merchant-editor-tools.js';
 import {mountProductWorkbench} from './workbench-workspace.js';
 import {mountDuohongWorkspace} from './duohong-workspace.js';
 import {detectMiaoshouPageSource,MIAOSHOU_PAGE_SOURCES,mountMiaoshouPageTools} from './miaoshou-page-tools.js';
-import {WORKBENCH_MENU,isWorkbenchView,requestWorkbench,grantWorkbenchPermissions} from './workbench-client.js';
+import {WORKBENCH_MENU,isWorkbenchView,requestWorkbench} from './workbench-client.js';
 import {renderOpportunityActions,bindOpportunityActions,readOpportunitySubmissionState,applyOpportunitySubmissionRecords,
   runOpportunitySubmission,runOpportunityCollection,collectOpportunityProducts,OPPORTUNITY_SKIP_REPEAT_KEY} from './opportunity-actions.js';
 
@@ -151,7 +151,7 @@ let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed
 let workbenchController=null;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.105';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.106';
 const erpDrawers={
   duohong:{label:'多鸿 ERP',view:'workbench-orders'},
   miaoshou:{label:'妙手 ERP',view:'miaoshou-native',additionalViews:['workbench-publish']}
@@ -262,8 +262,8 @@ function render(){
   bindCurrentOpportunityActions();
   mountOriginalVersions(root.querySelector('[data-original-versions]'),{version:trialVersion,read:platform.readVersionList});
   const workbenchOptions={
-    modal,notify:toast,onGrantPermissions:grantWorkbenchPermissions,
-    request:(action,payload)=>requestWorkbench(action,payload,state.settings),
+    modal,notify:toast,
+    request:requestWorkbench,
     onNavigate:view=>{
       if(!isWorkbenchView(view))return;
       state.view=view==='workbench'&&ctx.platform==='miaoshou'&&erpDrawer?erpDrawer.view:view;
@@ -290,7 +290,6 @@ function render(){
       sources:{tiktok:MIAOSHOU_PAGE_SOURCES.tiktok,store:MIAOSHOU_PAGE_SOURCES.store},
       mount:(collectionHost,onSelectionChange,onEditSelection,targetMarket)=>mountMiaoshouPageTools(collectionHost,{targetMarket,pageUrl:ctx.url,isCurrent,externalTabs:true,initialSource:source,onSelectionChange,onEditSelection,
         request:options=>send({type:'MIAOSHOU_PAGE_REQUEST',options}),
-        requestPermission:permissionToken=>send({type:'REQUEST_NATIVE_TOOL_PERMISSION',permissionToken}),
         onBusy:value=>{if(isCurrent()){miaoshouBusy=value;notifyPanel();}}})
     }});
   }
@@ -2510,8 +2509,6 @@ function mountCurrentTitleWorkspace(){
     },
     generate:async request=>{
       await assertScope();
-      try{await platform.allowProvider(provider.baseUrl);}catch(error){throw Object.assign(error,{requestNotSent:true});}
-      await assertScope();
       const controller=new AbortController(),task={id:request.requestId,requestId:request.requestId,kind:'title',productId:request.product.id,
         sellerId:expected.sellerId,region:expected.region,origin:expected.origin,prompt:request.originalTitle,model:provider.textModel,status:'生成中',createdAt:Date.now()};
       try{await persistTask(task);await assertScope();}catch(error){
@@ -3022,7 +3019,6 @@ function readSettingsForm(){
 async function saveSettings(){
   const {settings,key}=readSettingsForm();
   settings.baseUrl=normalizeBaseUrl(settings.baseUrl);
-  await platform.allowProvider(settings.baseUrl);
   await platform.saveLocal({settings});
   await platform.saveKey(key,settings);
   freeStudioModel='';
@@ -3046,7 +3042,6 @@ async function loadProviderModels(button){
   const draft=readSettingsForm(),scope=platform.providerScope(draft.settings);
   button.disabled=true;
   try{
-    await platform.allowProvider(draft.settings.baseUrl);
     const result=await platform.callAI('listModels',{...draft.settings,apiKey:draft.key},{});
     if(!button.isConnected)return;
     const current=readSettingsForm();
@@ -3096,7 +3091,6 @@ async function showProductImageBatch(id,nativeIds){
     prepare:async items=>{
       if(!provider.apiKey)throw new Error('请先在插件配置中填写 API Key。');
       if(!model)throw new Error('请先在插件配置中填写图片模型 ID。');
-      await platform.allowProvider(provider.baseUrl,provider.type==='gemini'?items.flatMap(item=>item.input.images).filter(image=>typeof image==='string'&&image.startsWith('https:')):[]);
     },
     generate:async(input,signal)=>platform.callAI('generateImage',provider,await prepareOwnImageInput(provider,input,signal),signal),
     onSave:async task=>{
@@ -3136,7 +3130,6 @@ async function submitSourceStudioDraft(draft){
 async function runTask(kind,input,model,workflow,metadata={}){
   const provider={...config(),model,...(kind==='image'?{imageModel:model}:{textModel:model})};
   if(!provider.apiKey)throw new Error('请先在插件配置中填写 API Key。');if(!model)throw new Error('请先在插件配置中填写本次使用的模型 ID。');
-  await platform.allowProvider(provider.baseUrl,kind==='image'&&provider.type==='gemini'?(input.images??(input.image?[input.image]:[])).filter(value=>typeof value==='string'&&value.startsWith('https:')):[]);
   if(metadata.isCurrent&&!metadata.isCurrent())throw new Error('页面或 AI 服务配置已变化，任务尚未发送。');
   const id=crypto.randomUUID(),controller=new AbortController();
   const {isCurrent,...savedMetadata}=metadata;
@@ -3185,7 +3178,6 @@ async function downloadImage(url,name){
   if(!url)throw new Error('没有可下载的图片。');
   if(url.startsWith('data:')){const r=await fetch(url);platform.download(await r.blob(),name);return;}
   const parsed=safeUrl(url);if(!parsed)throw new Error('图片地址无效。');
-  if(platform.isExtension)await platform.allowProvider(new URL(parsed).origin);
   const response=await fetch(parsed,{credentials:'omit'});if(!response.ok)throw new Error('图片下载失败：'+response.status);platform.download(await response.blob(),name);
 }
 root.addEventListener('submit',async event=>{

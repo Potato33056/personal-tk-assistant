@@ -100,7 +100,8 @@ test('screen source requires a phone case, safe image and actual catalog materia
   assert.equal(screenWorkbenchSource({...proof,title:'Funda para iPad de TPU'},catalog).accepted,false);
   assert.equal(screenWorkbenchSource({...proof,title:'Protector de pantalla para iPhone',category:'screen protector'},catalog).accepted,false);
   assert.equal(screenWorkbenchSource({...proof,title:'Funda para iPhone',features:'Silicona'},catalog).accepted,false);
-  assert.equal(screenWorkbenchSource({...proof,image:'https://evil.test/case.jpg'},catalog).accepted,false);
+  assert.equal(screenWorkbenchSource({...proof,image:'https://another-cdn.test/case.jpg'},catalog).accepted,true);
+  assert.equal(screenWorkbenchSource({...proof,image:'https://localhost/case.jpg'},catalog).accepted,false);
   assert.equal(screenWorkbenchSource(proof,{entries:[{name:'平板TPU'}]}).accepted,false);
   assert.equal(screenWorkbenchSource({...proof,title:'Funda TPU para iPhone con protector de cámara'},catalog).accepted,true);
 });

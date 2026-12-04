@@ -35,13 +35,22 @@ export function buildWorkbenchRequest(config,{system,details,images=[],spec}){
  if(config.type==='anthropic'){headers['x-api-key']=config.apiKey;headers['anthropic-version']=config.anthropicVersion||'2023-06-01';headers['anthropic-dangerous-direct-browser-access']='true';return {path:'messages',headers,body:{model,max_tokens:4500,system,messages:[{role:'user',content:[{type:'text',text},...images.map(url=>{const x=inline(url);return {type:'image',source:{type:'base64',media_type:x.mimeType,data:x.data}}})]}],tools:[{name:'workbench_result',description:'Return the structured workbench result',input_schema:spec}],tool_choice:{type:'tool',name:'workbench_result'}}}}
  headers['x-goog-api-key']=config.apiKey;return {path:'models/'+encodeURIComponent(model.replace(/^models\//,''))+':generateContent',headers,body:{systemInstruction:{parts:[{text:system+'\n只返回符合以下结构的 JSON：'+JSON.stringify(spec)}]},contents:[{role:'user',parts:[{text},...images.map(url=>({inlineData:inline(url)}))]}],generationConfig:{responseMimeType:'application/json',maxOutputTokens:4500}}};
 }
-export function createWorkbenchAi({chromeApi=globalThis.chrome,fetcher=globalThis.fetch,resources,checkpoint=async()=>{},providerLoader=()=>readWorkbenchProvider(chromeApi)}={}){
+export function createWorkbenchAi({chromeApi=globalThis.chrome,fetcher=globalThis.fetch,resources,checkpoint=async()=>{},providerLoader:provider=()=>readWorkbenchProvider(chromeApi)}={}){
  let sheets;
- async function provider(){const p=await providerLoader();const origin=new URL(p.baseUrl).origin+'/*';if(!await chromeApi.permissions.contains({origins:[origin]}))throw Object.assign(fail('请先授权当前 AI 服务地址。','WORKBENCH_PERMISSION'),{origins:[origin]});return p;}
- async function image(url,local=false){if(!local&&!safeProductImage(url))throw fail('来源图片地址超出原工作台适配范围。');if(!local){const origin=new URL(url).origin+'/*';if(!await chromeApi.permissions.contains({origins:[origin]}))throw Object.assign(fail('需要授权这张来源图的地址后继续。','WORKBENCH_PERMISSION'),{origins:[origin]});}const response=await fetcher(url,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(18000)});if(!response.ok)throw fail('来源图读取失败，请复核当前商品。');const blob=await response.blob();if(!['image/jpeg','image/png','image/webp'].includes(blob.type)||blob.size>20000000||!blob.size)throw fail('来源图格式或大小无法用于识图。');return bytesData(await blob.arrayBuffer(),blob.type);}
+ async function image(url,local=false){
+  const address=local?url:safeProductImage(url);
+  if(!address)throw fail('来源图缺少有效的公开 HTTPS 地址。');
+  let response;
+  try{response=await fetcher(address,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(18000)});}
+  catch{throw fail('来源图读取失败（网络连接、跳转或图片站点的跨域限制），请核对原图。','WORKBENCH_IMAGE_READ');}
+  if(!response.ok)throw fail('来源图读取失败（HTTP '+response.status+'），请核对原图。','WORKBENCH_IMAGE_READ');
+  const blob=await response.blob();
+  if(!['image/jpeg','image/png','image/webp'].includes(blob.type)||blob.size>20000000||!blob.size)throw fail('来源图格式或大小无法用于识图。');
+  return bytesData(await blob.arrayBuffer(),blob.type);
+ }
  async function ask(config,instructions,details,images,spec,beforeSend=async()=>{}){
   await checkpoint();const prepared=buildWorkbenchRequest(config,{system:instruction+instructions,details,images,spec});const current=await provider();if(aiSignature(current)!==aiSignature(config)||current.apiKey!==config.apiKey)throw fail('AI 服务、模型或凭据已变化，请重新开始本次处理。','WORKBENCH_AI_SCOPE');await checkpoint();await beforeSend({signature:aiSignature(config),model:config.textModel});
-  let response;try{response=await fetcher(config.baseUrl+'/'+prepared.path,{method:'POST',headers:prepared.headers,body:JSON.stringify(prepared.body),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(90000)})}catch(error){throw Object.assign(new Error('AI 请求结果待核对，请先查看服务商记录。'),{code:'WORKBENCH_AI_UNKNOWN',outcomeUnknown:true})}
+  let response;try{response=await fetcher(config.baseUrl+'/'+prepared.path,{method:'POST',headers:prepared.headers,body:JSON.stringify(prepared.body),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(90000)})}catch(error){throw Object.assign(new Error('未收到 AI 服务响应。请检查连接和服务端跨域设置，并核对服务商记录。'),{code:'WORKBENCH_AI_UNKNOWN',outcomeUnknown:true})}
   let data;try{data=await response.json()}catch{throw Object.assign(new Error('AI 响应无法读取，请先核对服务商记录。'),{code:'WORKBENCH_AI_UNKNOWN',outcomeUnknown:true})}
   const receipt=requestReceipt(data,config);
   if(!response.ok||data.error)throw Object.assign(new Error('AI 服务拒绝了本次请求（HTTP '+response.status+'）：'+redactKey(data.error?.message||'请检查配置',config.apiKey)),{code:response.status===429?'WORKBENCH_THROTTLED':response.status>=500?'WORKBENCH_SERVICE':'WORKBENCH_AI_REJECTED',requestNotSent:false,outcomeUnknown:false,responseKnown:true,receipt});

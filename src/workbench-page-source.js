@@ -11,8 +11,7 @@ export async function readSupplierProduct(expectedId, options = {}) {
   const publicImage = value => {
     try {
       const url = new URL(value, origin);
-      if (url.protocol === "https:" && !url.username && !url.password &&
-          /(?:^|\.)ltwebstatic\.com$/.test(url.hostname)) return url.href;
+      if (url.protocol === "https:" && !url.username && !url.password) return url.href;
     } catch { /* Page does not provide a supported image. */ }
     return "";
   };

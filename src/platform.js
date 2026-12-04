@@ -49,14 +49,6 @@ export async function saveKey(apiKey,settings){
   else sessionStorage.removeItem('personal-tk-credential');
   sessionStorage.removeItem('personal-tk-key');
 }
-export async function allowProvider(baseUrl,references=[]){
-  const url=new URL(normalizeBaseUrl(baseUrl));
-  if(extension){
-    const origins=new Set([url.protocol+'//'+url.hostname+'/*']);
-    for(const reference of references){try{const image=new URL(reference);if(image.protocol==='https:'&&!image.username&&!image.password)origins.add(image.origin+'/*');}catch{}}
-    const ok=await chrome.permissions.request({origins:[...origins]});if(!ok)throw new Error('未授予本次 AI 服务或参考图地址的访问权限。');
-  }
-}
 export async function context(){if(!extension)return {connected:false};const response=await chrome.runtime.sendMessage({type:'CONTEXT'});return response?.data||{connected:false};}
 export async function readCurrencyRegion(contextEpoch){
   const response=await chrome.runtime.sendMessage({type:'READ_CURRENCY_REGION',contextEpoch});
