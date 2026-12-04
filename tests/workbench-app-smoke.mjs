@@ -11,7 +11,7 @@ const report={simulated:true,realShopLogin:false,paidRequests:0,tests:{},screens
 const profile=path.join(reports,'chrome-workbench-'+Date.now());
 let context;
 try{
-  context=await chromium.launchPersistentContext(profile,{executablePath:testChromeExecutable(reports),headless:true,ignoreDefaultArgs:['--disable-extensions'],args:['--disable-extensions-except='+dist,'--load-extension='+dist,'--enable-unsafe-extension-debugging'],viewport:{width:1600,height:1300}});
+  context=await chromium.launchPersistentContext(profile,{executablePath:testChromeExecutable(reports),headless:true,ignoreDefaultArgs:['--disable-extensions'],args:['--disable-extensions-except='+dist,'--load-extension='+dist,'--enable-unsafe-extension-debugging','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost','--no-proxy-server'],viewport:{width:1600,height:1300}});
   await context.route('https://**/*',route=>route.abort());
   let worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:2000}).catch(()=>null);
   if(!worker){const cdp=await context.newCDPSession(context.pages()[0]);await cdp.send('Extensions.loadUnpacked',{path:dist});worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:8000});}
@@ -43,11 +43,16 @@ try{
   const after=await rpc('state');assert.equal(after.data.products.length,0);report.tests.noSessionNoCollection=true;
 
   // Exercise actual serialized chrome.scripting functions against controlled HTTPS pages.
-  let fixtureAccount='fixture-actual-account';const endpointRequests=[];
+  let fixtureAccount='fixture-actual-account';const endpointRequests=[],fixtureCollections=[],hiddenReceipts=new Set();
   await context.route('https://erp.91miaoshou.com/**',async route=>{
     const url=new URL(route.request().url());endpointRequests.push({path:url.pathname,method:route.request().method()});
     if(url.pathname==='/api/auth/account/getAccountInfo')return route.fulfill({json:{result:'success',accountId:fixtureAccount}});
     if(url.pathname==='/api/platform/tiktok/move/collect_box/getAccountShopList')return route.fulfill({json:{data:{shopList:[{shopId:'fixture-shop-id',platformShopName:'模拟授权墨西哥店',shopNick:'SY-71',site:'MX'},{shopId:'other-site',platformShopName:'模拟美国店',site:'US'}]}}});
+    if(url.pathname==='/api/platform/tiktok/move/collect_box/searchCollectBoxDetail'||url.pathname==='/api/move/common_collect_box/searchDetailList'){
+      const body=new URLSearchParams(route.request().postData()||'');
+      const detailList=body.get('status')==='notPublished'?fixtureCollections.filter(sid=>!hiddenReceipts.has(sid)).map(sid=>({collectBoxDetailId:sid,sourceItemId:sid,sourceItemUrl:'https://www.shein.com.mx/p-p-'+sid+'.html'})):[];
+      return route.fulfill({json:{result:'success',data:{total:detailList.length,detailList}}});
+    }
     return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="zh"><title>OFFLINE WORKBENCH ERP FIXTURE</title><body><main>离线妙手页面夹具</main></body></html>'});
   });
   const erp=await context.newPage();await erp.goto('https://erp.91miaoshou.com/tiktok/collect_box/items');await erp.waitForLoadState('load');
@@ -85,18 +90,106 @@ try{
   const drift=await app.evaluate(async url=>{try{await window.offlineExecutor.sourceDetails({sid:'900000007',url});return {blocked:false};}catch(error){return {blocked:true,scopeChanged:error.scopeChanged,requestNotSent:error.requestNotSent};}},sourceUrl);
   assert.deepEqual(drift,{blocked:true,scopeChanged:true,requestNotSent:true});await sourceTab.close();report.tests.installedSourceDocumentBinding=true;
 
+  // Keep every platform response inside this browser fixture and count the actual Chrome tabs.
+  const ids=Array.from({length:9},(_,i)=>String(910000001+i));
+  const urlFor=sid=>'https://www.shein.com.mx/p-p-'+sid+'.html';
+  for(const sid of ids){
+    await context.route(urlFor(sid),route=>{
+      const item={ '@type':'Product',name:'Funda de TPU transparente para teléfono iPhone',category:'Fundas para celular',image:'https://img.ltwebstatic.com/fixture-only-phonecase.jpg',material:'TPU transparente' };
+      const body=`<!doctype html><meta charset="utf-8"><h1>${item.name}</h1><script type="application/ld+json">${JSON.stringify(item)}</script><button id="collect">采集此商品</button><div id="notice"></div><script>
+document.querySelector('#collect').onclick=async()=>{await fetch('/__fixture_collect/${sid}',{method:'POST'});${sid===ids[6]?"history.replaceState(null,'','/p-p-910009999.html');":""}document.querySelector('#notice').textContent='采集成功';};
+</script>`;
+      return route.fulfill({contentType:'text/html',body});
+    });
+  }
+  await context.route('https://www.shein.com.mx/__fixture_collect/**',route=>{
+    fixtureCollections.push(new URL(route.request().url()).pathname.split('/').at(-1));
+    return route.fulfill({json:{ok:true}});
+  });
+  await context.route('https://www.shein.com.mx/pdsearch/funda/',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'+ids.map((sid,i)=>`<div class="bs-product-card"><a href="${urlFor(sid)}" title="Funda de TPU para iPhone">${100-i} vendidos</a></div>`).join('')}));
+  // Attach Playwright routes before an extension-created target gets its first request.
+  await worker.evaluate(()=>{
+    const create=chrome.tabs.create.bind(chrome.tabs);
+    chrome.tabs.create=async details=>{
+      const tab=await create({...details,url:'about:blank'});
+      await new Promise(resolve=>setTimeout(resolve,300));
+      return chrome.tabs.update(tab.id,{url:details.url});
+    };
+  });
+  const initialTabs=await worker.evaluate(async()=> (await chrome.tabs.query({})).map(tab=>tab.id));
+  async function runCollection(quantity){
+    let started;
+    for(let i=0;i<20;i++){
+      started=await rpc('start',{workflow:'collect',quantity});
+      if(started.ok||started.code!=='WORKBENCH_BUSY')break;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    assert.equal(started.ok,true,started.error);
+    let records;
+    const deadline=Date.now()+30000;
+    do{
+      records=(await rpc('records',{runId:started.data.runId})).data?.run;
+      if(['finished','blocked','incomplete','interrupted','waiting_verification'].includes(records?.status))break;
+      await new Promise(resolve=>setTimeout(resolve,200));
+    }while(Date.now()<deadline);
+    return {records,runId:started.data.runId};
+  }
+  let executionTabs;
+  for(const quantity of [1,2,3]){
+    const {records,runId}=await runCollection(quantity);
+    if(records.status!=='finished'){
+      const details=await rpc('records',{runId});
+      const tabs=await worker.evaluate(async()=> (await chrome.tabs.query({})).map(({url,status})=>({url,status})));
+      assert.fail(JSON.stringify({note:records.note,stage:records.stage,waiting:records.waiting,fixtureCollections,tabs,events:details.data?.events?.map(e=>e.message),latestApi:endpointRequests.slice(-6)}));
+    }
+    assert.equal(records.collectionQuota.success,quantity);
+    const allTabs=await worker.evaluate(async()=>await chrome.tabs.query({}));
+    const created=allTabs.filter(tab=>!initialTabs.includes(tab.id));
+    assert.equal(created.length,4);
+    assert.ok(created.every(tab=>!tab.active));
+    const tabIds=created.map(tab=>tab.id);
+    if(executionTabs)assert.deepEqual(tabIds,executionTabs);
+    else executionTabs=tabIds;
+  }
+  assert.deepEqual(fixtureCollections,ids.slice(0,6));
+  report.tests.installedCollectionTabReuse={quantities:[1,2,3],triggers:6,tabsPerBatch:[4,4,4]};
+  hiddenReceipts.add(ids[6]);
+  const drifted=await runCollection(1);
+  assert.equal(drifted.records.status,'blocked',drifted.records.note);
+  assert.equal(drifted.records.collectionQuota.unknown,1);
+  assert.equal(drifted.records.collectionQuota.available,0);
+  const sourceAfterDrift=await worker.evaluate(async()=> (await chrome.tabs.query({})).find(tab=>tab.url?.endsWith('910009999.html')).id);
+  assert.ok(executionTabs.includes(sourceAfterDrift));
+  const missing=await rpc('verifyCollectionBatch',{runId:drifted.runId});
+  assert.equal(missing.data?.results[0].collectionCheck,'missing');
+  assert.equal(fixtureCollections.filter(id=>id===ids[6]).length,1);
+  hiddenReceipts.delete(ids[6]);
+  const verified=await rpc('verifyCollectionBatch',{runId:drifted.runId});
+  assert.equal(verified.data?.results[0].collectionCheck,'tiktok_pending');
+  const afterDrift=await runCollection(1);
+  assert.equal(afterDrift.records.collectionQuota.success,1,afterDrift.records.note);
+  assert.equal(await worker.evaluate(async url=> (await chrome.tabs.query({})).find(tab=>tab.url===url).id,urlFor(ids[7])),sourceAfterDrift);
+  await worker.evaluate(id=>chrome.tabs.remove(id),sourceAfterDrift);
+  const replaced=await runCollection(1);
+  assert.equal(replaced.records.collectionQuota.success,1,replaced.records.note);
+  const finalTabs=await worker.evaluate(async()=> (await chrome.tabs.query({})).map(tab=>tab.id));
+  assert.equal(finalTabs.filter(id=>!initialTabs.includes(id)).length,4);
+  assert.ok(executionTabs.filter(id=>id!==sourceAfterDrift).every(id=>finalTabs.includes(id)));
+  assert.deepEqual(fixtureCollections,ids);
+  report.tests.installedCollectionTabRecovery=true;
+
   report.largeData=[];
   for(const count of [1000,5000,10000]){
     await app.evaluate(async count=>{const {createWorkbenchStore}=await import('./workbench-store.js');const store=createWorkbenchStore();await store.change(state=>{state.products=state.products.filter(row=>!row.id.startsWith('perf-'));for(let i=0;i<count;i++)state.products.push({id:'perf-'+i,sid:String(800000000+i),url:'https://www.shein.com.mx/p-p-'+(800000000+i)+'.html',title:'Offline performance product '+i,status:'collected',accountId:'fixture-actual-account',version:1,updatedAt:i,source:{text:'HEAVY_SOURCE_FIXTURE '+'.'.repeat(4096),urls:[]},draft:{title:'Fixture draft',description:'.'.repeat(2048)}});state.runs=state.runs.filter(run=>run.id!=='perf-run');state.runs.push({id:'perf-run',accountId:'fixture-actual-account',workflow:'collect',status:'finished',quantity:count,productIds:[],done:[],calls:[],events:Array.from({length:1000},(_,i)=>({id:'perf-event-'+i,at:i,productId:'perf-0',stage:'fixture',message:'Heavy event '+i})),createdAt:1,updatedAt:1});});await store.close();},count);
     const query={view:'workbench',filter:'all',keyword:'Offline performance',sort:'newest',page:1,pageSize:20,recycle:false};
     const began=performance.now(),response=await rpc('state',{query});const elapsedMs=performance.now()-began;
-    assert.equal(response.ok,true,response.error);assert.equal(response.data.products.length,20);assert.equal(response.data.pageInfo.total,count);assert.equal(response.data.counts.all,count+1);
+    assert.equal(response.ok,true,response.error);assert.equal(response.data.products.length,20);assert.equal(response.data.pageInfo.total,count);assert.equal(response.data.counts.all,count+1+ids.length);
     const bytes=Buffer.byteLength(JSON.stringify(response),'utf8');assert.ok(bytes<100000);assert.equal(JSON.stringify(response).includes('HEAVY_SOURCE_FIXTURE'),false);
     const unchanged=await rpc('state',{query,knownRevision:response.data.revision,knownQueryKey:response.data.queryKey});assert.equal(unchanged.data.unchanged,true);assert.equal(unchanged.data.products,undefined);
     const detail=await rpc('detail',{id:'perf-0'});assert.equal(detail.ok,true,detail.error);assert.ok(detail.data.source.text.includes('HEAVY_SOURCE_FIXTURE'));
     const records=await rpc('records',{runId:'perf-run',page:1,pageSize:20});assert.equal(records.ok,true,records.error);assert.equal(records.data.events.length,20);
     const defaultBegan=performance.now(),defaultResponse=await rpc('state',{query:{...query,keyword:''}}),defaultElapsedMs=performance.now()-defaultBegan;
-    assert.equal(defaultResponse.ok,true,defaultResponse.error);assert.equal(defaultResponse.data.products.length,20);assert.equal(defaultResponse.data.pageInfo.total,count+1);
+    assert.equal(defaultResponse.ok,true,defaultResponse.error);assert.equal(defaultResponse.data.products.length,20);assert.equal(defaultResponse.data.pageInfo.total,count+1+ids.length);
     const defaultStateBytes=Buffer.byteLength(JSON.stringify(defaultResponse),'utf8');assert.ok(defaultStateBytes<100000);assert.equal(JSON.stringify(defaultResponse).includes('HEAVY_SOURCE_FIXTURE'),false);
     report.largeData.push({count,elapsedMs,stateBytes:bytes,rows:response.data.products.length,eventRows:records.data.events.length,defaultElapsedMs,defaultStateBytes,defaultRows:defaultResponse.data.products.length});
   }

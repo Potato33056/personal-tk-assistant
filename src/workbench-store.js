@@ -143,6 +143,14 @@ export function createWorkbenchStore({indexedDB=globalThis.indexedDB,name=NAME}=
         (await requestValue(runs.getAll())).some(run=>statuses.includes(run.status));
       return {pending,active};
     }),
+    readProtectedTabs:()=>transaction('readonly',async tx=>{
+      const pending=await requestValue(tx.objectStore('productViews').index('hasPending').getAllKeys(1));
+      const [rows,waiting]=await Promise.all([
+        Promise.all(pending.map(id=>requestValue(tx.objectStore('products').get(id)))),
+        requestValue(tx.objectStore('runViews').index('status').getAll('waiting_verification'))
+      ]);
+      return [...rows.map(row=>row?.pending?.tabId),...waiting.map(run=>run.waiting?.tabId)].filter(Number.isInteger);
+    }),
     readPage:(accountId,input,selectedIds=[])=>transaction('readonly',async tx=>{
       const query=normalizeWorkbenchQuery(input),productObject=tx.objectStore('productViews'),runObject=tx.objectStore('runViews');
       if(query.keyword||query.issueKind!=='all'){

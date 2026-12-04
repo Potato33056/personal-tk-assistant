@@ -4,6 +4,7 @@ import {inspectPage} from './workbench-page-collector.js';
 import {readSupplierProduct} from './workbench-page-source.js';
 import {readWorkbenchPageContext,readWorkbenchListing,readWorkbenchNativePage} from './workbench-page-context.js';
 import {resolveWorkbenchShop,workbenchShopLabel} from './workbench-shops.js';
+import {workbenchTabPool} from './workbench-tabs.js';
 
 export const WORKBENCH_ERP='https://erp.91miaoshou.com';
 export const WORKBENCH_TIKTOK=WORKBENCH_ERP+'/tiktok/collect_box/items';
@@ -132,8 +133,14 @@ function assertArgs(value){
   if(Array.isArray(value))value.forEach(assertArgs);
   else if(value&&typeof value==='object')Object.values(value).forEach(assertArgs);
 }
-export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=async()=>{},context={},onAttention=()=>{},onProgress=async()=>{},catalog,fetchImpl=globalThis.fetch,now=Date.now,sleep=delay}={}){
-  const stored=context?.runtime??context??{},runtime={tabs:{...(stored.tabs??{})},documents:{...(stored.documents??{})},accountId:String(stored.accountId??context?.erp?.accountId??'')};
+export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=async()=>{},context={},onAttention=()=>{},onProgress=async()=>{},onTabAction=async()=>{},collectionTabs=false,protectedTabs=async()=>new Set(),catalog,fetchImpl=globalThis.fetch,now=Date.now,sleep=delay}={}){
+  const stored=context?.runtime??context??{},runtime={tabs:{...(stored.tabs??{})},documents:{...(stored.documents??{})},accountId:String(stored.accountId??context?.erp?.accountId??''),...(Number.isInteger(stored.windowId)?{windowId:stored.windowId}:{}),...(stored.rebind?.length?{rebind:[...stored.rebind]}:{})};
+  const scope={accountId:runtime.accountId,windowId:runtime.windowId},lease={};
+  const pool=collectionTabs&&scope.accountId&&Number.isInteger(scope.windowId)?workbenchTabPool(chromeApi):null;
+  if(!pool&&runtime.rebind){
+    for(const kind of runtime.rebind){delete runtime.tabs[kind];delete runtime.documents[kind];}
+    delete runtime.rebind;
+  }
   let boundAccount=runtime.accountId,referencePromise,sourceNavigation;
   const ready=()=>checkpoint();
   const references=async()=>catalog??(await(referencePromise??=fetchImpl(chromeApi.runtime.getURL('workbench-assets/catalog.json')).then(response=>{if(!response.ok)throw unsent('工艺参考目录读取失败。');return response.json();})));
@@ -180,11 +187,44 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     return current;
   }
   async function open(kind,url,refresh=false,{readOnly=false}={}){
-    await ready();let tab=runtime.tabs[kind]!=null?await tabsGet(runtime.tabs[kind]):null;
+    await ready();
+    const managed=pool&&['listing','shein','erp','common'].includes(kind);
+    const roleUrl=actual=>{
+      if(kind==='erp'||kind==='common')return actual===url;
+      try{
+        const source=new URL(actual);
+        if(!['https://www.shein.com.mx','https://shein.com.mx'].includes(source.origin))return false;
+        if(/\/(?:risk\/challenge|captcha|user\/auth|login)/i.test(source.pathname))return true;
+        return kind==='listing'?listingNumber(actual)>0:Boolean(workbenchSourceId(actual));
+      }catch{return false;}
+    };
+    const target={url,active:false,...(Number.isInteger(runtime.windowId)?{windowId:runtime.windowId}:{})};
+    const original=runtime.tabs[kind];
+    const selected=managed?await pool.take(scope,lease,kind,original,roleUrl,protectedTabs,()=>chromeApi.tabs.create(target)):null;
+    let tab=selected?.tab||(original!=null?await tabsGet(original):null);
     const before=tab?.url,oldDocument=runtime.documents[kind]?.documentId;
     const destination=actual=>actual===url||kind==='shein'&&sameSourceNavigation(actual,url)||kind==='listing'&&listingNumber(actual)>0&&listingNumber(actual)===listingNumber(url);
-    let navigating=false;
-    if(tab){
+    let navigationAction='';
+    if(selected){
+      runtime.tabs[kind]=tab.id;
+      if(!selected.reused){
+        delete runtime.documents[kind];
+        navigationAction='create';
+        await onTabAction({kind,action:'create',tabId:tab.id});
+      }else if(!selected.held){
+        if(original!==tab.id||runtime.rebind?.includes(kind)||!runtime.documents[kind]){
+          const current=await probe(tab,false,kind==='erp'||kind==='common'?boundAccount:'');
+          if(!current.connected||current.verification)throw verification(tab,kind,url);
+          if(!roleUrl(tab.url)||!current.documentId)throw changed('无法核对可复用的后台标签。');
+          delete runtime.documents[kind];
+          bindCurrent(kind,tab,current,kind==='erp'||kind==='common');
+        }
+        await onTabAction({kind,action:'reuse',tabId:tab.id});
+      }
+      if(runtime.rebind)runtime.rebind=runtime.rebind.filter(role=>role!==kind);
+    }
+    let navigating=navigationAction==='create';
+    if(tab&&!navigating){
       const previous=runtime.documents[kind];
       const canReadRebind=readOnly&&!tab.pendingUrl&&tab.status==='complete'&&
         (kind==='shein'?previous?.url&&tab.url!==previous.url&&sameSourceNavigation(tab.url,previous.url):destination(tab.url));
@@ -201,13 +241,16 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         bindCurrent(kind,tab,current,requiresAccount);
       }else if(previous?.url&&tab.url!==previous.url){await throwIfChallenge(tab,kind,previous.url);throw changed(pageDiagnostic('执行标签的网址已变化，请核对任务后重试。',previous.url,tab.url));}
       if(refresh||!destination(tab.url)){
+        if(managed&&(tab.windowId!==scope.windowId||tab.active||tab.pinned))throw changed('后台标签已被移到其他窗口或正在使用，请返回工作台后继续。');
         const current=runtime.documents[kind];
         if(current)await verify({...current,tabId:tab.id,accountId:boundAccount},new URL(current.url).origin===WORKBENCH_ERP);
         navigating=true;
+        navigationAction='navigate';
         tab=await chromeApi.tabs.update(tab.id,{url});delete runtime.documents[kind];
+        if(managed&&kind==='shein')await onTabAction({kind,action:'navigate',tabId:tab.id,sourceId:workbenchSourceId(url)});
       }
-    }else{navigating=true;tab=await chromeApi.tabs.create({url,active:false});runtime.tabs[kind]=tab.id;delete runtime.documents[kind];}
-    if(navigating&&kind==='shein')sourceNavigation={sourceId:workbenchSourceId(url),tabId:tab.id,previousDocumentId:oldDocument||'',at:now()};
+    }else if(!tab){navigating=true;navigationAction='create';tab=await chromeApi.tabs.create(target);runtime.tabs[kind]=tab.id;delete runtime.documents[kind];}
+    if(navigating&&kind==='shein')sourceNavigation={sourceId:workbenchSourceId(url),tabId:tab.id,previousDocumentId:oldDocument||'',action:navigationAction,at:now()};
     const deadline=now()+22000;
     while(true){
       await ready();tab=await tabsGet(tab.id);if(!tab)throw changed('执行标签已关闭。');
@@ -221,7 +264,9 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         if(current&&(current.verification||!current.connected))throw verification(tab,kind,url);
         if(current&&(tab.status==='complete'||['interactive','complete'].includes(current.readyState))&&
            !(navigating&&refresh&&before===tab.url&&oldDocument&&oldDocument===current.documentId)){
-          return {...bindCurrent(kind,tab,current,new URL(url).origin===WORKBENCH_ERP),navigating};
+          const binding=bindCurrent(kind,tab,current,new URL(url).origin===WORKBENCH_ERP);
+          if(managed&&(navigating||!selected.held))await pool.record(scope,kind,tab.id,binding).catch(()=>{});
+          return {...binding,navigating};
         }
       } else if(!tab.pendingUrl&&tab.url&&tab.url!=='about:blank'&&tab.status==='complete'&&(!navigating||tab.url!==before||oldDocument===undefined)){
         await throwIfChallenge(tab,kind,url);throw changed(pageDiagnostic('执行网页已跳转，请核对来源后重试。',url,tab.url));
@@ -232,6 +277,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
   }
   async function verify(bindingValue,account=true){
     await ready();const tab=await tabsGet(bindingValue.tabId);
+    if(tab&&Number.isInteger(runtime.windowId)&&tab.windowId!==runtime.windowId)throw changed('执行标签所在窗口已变化，请回到原窗口核对。');
     if(!tab||tab.url!==bindingValue.url||tab.pendingUrl){if(tab&&!tab.pendingUrl)await throwIfChallenge(tab,kindFor(tab.id),bindingValue.url);throw changed(pageDiagnostic('执行页面已变化，任务已暂停。',bindingValue.url,tab?.pendingUrl||tab?.url));}
     const target={tabId:bindingValue.tabId,...(bindingValue.documentId?{documentIds:[bindingValue.documentId]}:{frameIds:[0]})};
     const args=[{expectedUrl:bindingValue.url,expectedAccountId:account?bindingValue.accountId||boundAccount:'',includeShops:false}];
@@ -278,10 +324,10 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
   }
   async function connection({includeShops=true}={}){
     let tabs;try{tabs=await chromeApi.tabs.query({});}catch{return {erp:{connected:false,accountId:'',shops:[]},source:{connected:false},message:'无法读取浏览器标签页。',runtime:clone(runtime)};}
-    const erpTabs=tabs.filter(tab=>{try{return new URL(tab.url).origin===WORKBENCH_ERP;}catch{return false;}});
+    const erpTabs=tabs.filter(tab=>{try{return (!Number.isInteger(runtime.windowId)||tab.windowId===runtime.windowId)&&new URL(tab.url).origin===WORKBENCH_ERP;}catch{return false;}});
     let erp={connected:false,accountId:'',shops:[]},source={connected:false},message='';
     for(const tab of erpTabs){try{const result=await probe(tab,includeShops);if(result.connected){erp={connected:true,accountId:result.accountId||'',shops:result.shops||[]};message=result.message||(!erp.accountId?'妙手未返回真实账号标识，写入暂不可用。':'');break;}}catch(error){message=error.message;}}
-    const sourceTab=tabs.find(tab=>{try{return ['https://www.shein.com.mx','https://shein.com.mx'].includes(new URL(tab.url).origin);}catch{return false;}});
+    const sourceTab=tabs.find(tab=>{try{return (!Number.isInteger(runtime.windowId)||tab.windowId===runtime.windowId)&&['https://www.shein.com.mx','https://shein.com.mx'].includes(new URL(tab.url).origin);}catch{return false;}});
     if(sourceTab)try{const result=await probe(sourceTab);source={connected:result.connected===true,verification:result.verification===true};}catch{}
     if(!erp.connected)message='请先在当前浏览器登录妙手，随后刷新工作台连接。';
     return {erp,source,message,runtime:clone({...runtime,accountId:boundAccount||erp.accountId})};
@@ -657,6 +703,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(live.erp.connected&&live.erp.accountId!==waiting.accountId)throw changed('当前妙手账号与待验证任务不同。');
     const current=await tabsGet(waiting.tabId);
     if(current){
+      if(Number.isInteger(runtime.windowId)&&current.windowId!==runtime.windowId)throw changed('待验证标签已不在原窗口。');
       if(!current.pendingUrl&&current.status!=='loading')await waitingTab(waiting);
       await chromeApi.tabs.update(current.id,{active:true});
       return {opened:true,tabId:current.id};
@@ -664,7 +711,8 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(!live.erp.connected||live.erp.accountId!==waiting.accountId)throw changed('请恢复原妙手账号后再打开原验证页面。');
     const expected=new URL(waiting.expectedUrl);
     if(![WORKBENCH_ERP,'https://www.shein.com.mx','https://shein.com.mx'].includes(expected.origin))throw changed('待验证页面已离开授权网站。');
-    const tab=await chromeApi.tabs.create({url:expected.href,active:true});
+    const tab=await chromeApi.tabs.create({url:expected.href,active:true,...(Number.isInteger(runtime.windowId)?{windowId:runtime.windowId}:{})});
+    if(pool)await pool.register(scope,waiting.kind,tab);
     runtime.tabs[waiting.kind]=tab.id;
     delete runtime.documents[waiting.kind];
     return {opened:true,tabId:tab.id,reopened:true};
@@ -689,6 +737,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(final.documentId!==current.documentId)throw changed('核对期间验证文档再次刷新。');
     // Only this explicit user command grants a replacement document.
     runtime.documents[waiting.kind]={url:tab.url,documentId:current.documentId};
+    if(pool)await pool.record(scope,waiting.kind,tab.id,runtime.documents[waiting.kind]).catch(()=>{});
     return {verified:true,runtime:clone(runtime),sourceId:waiting.sourceId||''};
   }
   async function cleanup(row){if(row.temporaryShop&&!row.pending&&!row.saveExpected&&runtime.tabs.erp!==undefined)return erp('cancelOwnEdit',{sourceId:String(row.sid),shop:row.temporaryShop,...(row.erpId?{expectedItemId:row.erpId}:{})});}
@@ -709,5 +758,11 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       return ['collectionSucceeded','collectionDuplicate','collectionFailed','collectionQuiet'].includes(state.status);
     }catch{return false;}
   }
-  return {runtime,context:connection,discover,resolveNativeItems,sourceDetails,collect,erp,publish,publication,cleanup,findCollected,verifyCollection,collectionIdle,openVerification,resumeVerification};
+  async function releaseTabs(){
+    await pool?.release(scope,lease,runtime.tabs,protectedTabs,async(tab,entry)=>{
+      const current=await probe(tab,false,['erp','common'].includes(entry.kind)?scope.accountId:'').catch(()=>null);
+      return current?.connected===true&&!current.verification&&current.documentId===entry.documentId;
+    },(kind,tabId)=>onTabAction({kind,tabId,action:'close'}));
+  }
+  return {runtime,context:connection,discover,resolveNativeItems,sourceDetails,collect,erp,publish,publication,cleanup,findCollected,verifyCollection,collectionIdle,openVerification,resumeVerification,releaseTabs};
 }
