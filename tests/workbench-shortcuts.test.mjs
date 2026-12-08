@@ -5,7 +5,6 @@ import {createMemoryWorkbenchStore} from '../src/workbench-store.js';
 import {createWorkbenchEngine} from '../src/workbench-engine.js';
 import {createWorkbenchShortcutReader,resolveShortcutRefs,shortcutImages,shortcutTitleKey} from '../src/workbench-shortcuts.js';
 import {createMiaoshouImageHistory} from '../src/miaoshou-page-tools-history.js';
-import {createWorkbenchAi} from '../src/workbench-ai.js';
 
 const now=()=>Date.parse('2026-12-04T12:00:00Z');
 const accountId='seller-a',erpId='810001',sid='910001',shopId='shop-a',site='MX';
@@ -29,6 +28,7 @@ function fixture({choices=[titleChoice,imageChoice],verify=()=>{},actualSave=act
  const store=createMemoryWorkbenchStore(state),operations=[];
  const executor={
   context:async()=>({erp:{connected:true,accountId,shops:[{id:shopId,name:'Mock MX',site}]}}),
+  editSource:async()=>({sourceId:sid,title:originalTitle,description:'Descripción existente',category:'Fundas',specifications:sku}),
   resolveNativeItems:async(items,account)=>{
    assert.equal(account,accountId);assert.deepEqual(items,[nativeItem]);
    return [{...nativeItem,erpId, title:originalTitle}];
@@ -39,7 +39,7 @@ function fixture({choices=[titleChoice,imageChoice],verify=()=>{},actualSave=act
   erp:async(action,args)=>{
    operations.push(action);
    assert.equal(args.expectedShopId,shopId);
-   if(action==='source')return {text:title+'\nDescripción existente\n'+sku[0],title,urls:[originalUrl],sku,detailImages:[newUrl]};
+   if(action==='source')return {text:title+'\nDescripción existente\n'+sku[0],title,description:'Descripción existente',urls:[originalUrl],sku,detailImages:[newUrl]};
    if(action==='fill')return {title:args.draft.title,description:args.draft.description,images:[...args.expected.urls,...args.expected.appendUrls],sku};
    if(action==='save')return actualSave(args.expected);
    return {};
@@ -49,13 +49,7 @@ function fixture({choices=[titleChoice,imageChoice],verify=()=>{},actualSave=act
   assert.deepEqual(actual,scope);return structuredClone(choices);
  },loadResources:async()=>({catalog:{entries:[{name:'TPU',sha256:'fixture'}]},rules}),createModel:()=>({
   signature:async()=>'vision-signature',
-  analyze:async(input,_settings,before)=>{
-   assert.deepEqual(input.urls,choices.some(item=>item.kind==='image')?[originalUrl,newUrl]:[originalUrl]);
-   if(choices.some(item=>item.kind==='title'))assert.ok(input.text.startsWith(originalTitle+'\n'));
-   operations.push('analyze');await before({signature:'vision-signature'});
-   return {template_name:'TPU',confidence:1,case_type:'Funda',material_evidence:'TPU',image_issues:[],needs_review:false,supported_models:[{name:sku[0],evidence:sku[0]}]};
-  },
-  copy:async(_a,_s,_sku,_settings,before)=>{
+  polish:async(_input,before)=>{
    operations.push('copy');await before({signature:'vision-signature'});
    return {title:'Funda de TPU flexible para iPhone 16 Pro',description:'Descripción nueva.',models:sku};
   }
@@ -71,7 +65,7 @@ test('shop-scoped saved title and image are only eligible after complete edit an
  assert.deepEqual(f.operations,[]);
  await f.start([receipt,imageRef]);await f.engine.drain();
  const product=(await f.store.read()).products[0];
- assert.deepEqual(f.operations,['shortcut-read','prepareShop','source','analyze','copy','shortcut-read','fill','save']);
+ assert.deepEqual(f.operations,['shortcut-read','prepareShop','source','copy','shortcut-read','fill','save']);
  assert.equal(product.status,'saved_verified');
  assert.deepEqual(product.verified,{title,description:'Descripción nueva.',images:[originalUrl,newUrl],sku});
  assert.deepEqual(product.sourceImages,[originalUrl]);assert.deepEqual(product.shortcutImageUrls,[newUrl]);
@@ -124,23 +118,6 @@ test('source URLs plus distinct shortcut URLs cannot exceed 30 or leave permitte
  const urls=Array.from({length:30},(_,i)=>'https://example.test/'+i+'.png');
  for(const url of [newUrl,'http://example.test/image.png','https://user@host.test/a','https://127.0.0.1/a','https://localhost/a']){
   const base=url===newUrl?urls:[originalUrl];assert.throws(()=>shortcutImages(base,[{url}]));
- }
-});
-
-test('promoted images retain the 20 MB and no-redirect gate before any AI send',async()=>{
- for(const oversized of [false,true]){
-  let registered=0,reads=0;
-  const ai=createWorkbenchAi({
-   providerLoader:async()=>({type:'openai',baseUrl:'https://ai.test/v1',apiKey:'test-fixture',textModel:'test-model'}),
-   fetcher:async(url,options)=>{
-    assert.equal(url,newUrl);reads++;
-    assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
-    if(!oversized)throw Error('redirect refused by fetch');
-    return {ok:true,blob:async()=>({type:'image/jpeg',size:20_000_001,arrayBuffer:async()=>assert.fail('oversized image bytes must be rejected')})};
-   },resources:{}
-  });
-  await assert.rejects(()=>ai.analyze({text:originalTitle,urls:[newUrl],sku},{latestModels:sku},async()=>{registered++;}),oversized?/大小/:/跳转/);
-  assert.equal(reads,1);assert.equal(registered,0);
  }
 });
 

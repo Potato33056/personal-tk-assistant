@@ -8,14 +8,16 @@ import {createWorkbenchExecutor,WORKBENCH_TIKTOK} from '../src/workbench-executo
 const NOW=Date.parse('2026-11-27T12:00:00Z');
 const resources={catalog:{entries:[{name:'大孔仿液态TPU',sha256:'reference-v1',image:'references/images/test.jpg'}]},rules:{forbidden_terms:[],title_max_characters:300},sheets:[]};
 const proof={sourceId:'12345',title:'Funda TPU para iPhone 16 Pro',category:'Fundas para móviles',features:'TPU',image:'https://img.ltwebstatic.com/case.jpg',imageLabel:'Funda'};
-const settings={...WORKBENCH_DEFAULTS,temporaryShop:'MX Test',latestModels:['iPhone 16 Pro'],modelsReferenceUrl:'https://example.test/models',modelsReviewedOn:'2026-11-27'};
-const source={text:'Funda TPU para iPhone 16 Pro',urls:[proof.image],sku:['iPhone 16 Pro']};
+const settings={...WORKBENCH_DEFAULTS,temporaryShop:'MX Test',modelsMode:'manual',latestModels:['iPhone 16 Pro'],modelsReferenceUrl:'https://example.test/models',modelsReviewedOn:'2026-11-27'};
+const source={text:'Funda TPU para iPhone 16 Pro',title:proof.title,description:'TPU flexible.',urls:[proof.image],sku:['iPhone 16 Pro']};
 const analysis={template_name:'大孔仿液态TPU',confidence:.99,material_evidence:'TPU',case_type:'Funda TPU',image_issues:[],needs_review:false,supported_models:[{name:'iPhone 16 Pro',evidence:'iPhone 16 Pro'}]};
 const draft={title:'Funda TPU para iPhone 16 Pro',description:'TPU flexible.',models:['iPhone 16 Pro']};
 function fixture(initial=initialWorkbenchState()){
   const store=createMemoryWorkbenchStore(initial);let seq=0,account='A',connected=true,clock=NOW;
   const calls=[],exec={runtime:{accountId:'A',tabs:{shein:7},documents:{shein:{url:'https://www.shein.com.mx/p-p-12345.html',documentId:'before'}}},context:async options=>{calls.push(['context',options]);return {erp:{connected,accountId:connected?account:'',shops:[{id:'mx',name:'MX Test',site:'MX'}]},source:{connected:true}};},discover:async(_workflow,quantity,skip)=>['12345','12346','12347'].filter(sid=>!skip.has(sid)).slice(0,quantity).map(sid=>({sid,url:sourceUrl(sid)})),sourceDetails:async row=>({...proof,sourceId:row.sid}),collect:async row=>{calls.push(['collect']);return {sourceId:row.sid,collected:true,collectionCheck:'tiktok_pending'};},verifyCollection:async()=>({found:true,collected:true,status:'collected',collectionCheck:'tiktok_pending'}),openVerification:async()=>({opened:true}),resumeVerification:async()=>({verified:true}),erp:async(action,args)=>{calls.push([action]);if(action==='source')return structuredClone(source);if(action==='fill')return {title:args.draft.title,description:args.draft.description,images:source.urls,sku:source.sku};if(['save','verifySaved'].includes(action))return structuredClone(args.expected);return {};}};
   const model={signature:async()=> 'sig',verifySource:async()=>['image-v1'],analyze:async(s,c,before)=>{await before({signature:'sig'});calls.push(['analyze']);return {...structuredClone(analysis),_imageHashes:['image-v1']};},copy:async(a,s,sku,c,before)=>{await before({signature:'sig'});calls.push(['copy']);return structuredClone(draft);}};
+  exec.editSource=async p=>({...proof,sourceId:p.sid,specifications:['iPhone 16 Pro']});
+  model.polish=async(_input,before)=>model.copy(null,null,null,null,before);
   const engine=createWorkbenchEngine({store,createExecutor:()=>exec,createModel:()=>model,loadResources:async()=>resources,now:()=>clock,id:()=>String(++seq)});
   return {store,engine,exec,model,calls,setAccount:value=>{account=value;},setConnected:value=>{connected=value;},advance:ms=>{clock+=ms;}};
 }
@@ -69,13 +71,13 @@ test('query-only save recovery records mismatch fields and never performs anothe
   assert.deepEqual(verificationDifferences({title:'x',images:[],sku:[]},{title:'y',description:'z',images:['a'],sku:['b']}),['title','description','images','sku']);
 });
 
-test('compatible AI analysis/copy are reused after known-unsent save failure; model/rule provenance is explicit',async()=>{
+test('compatible copy is reused after a known-unsent save failure',async()=>{
   const f=await configured(),normal=f.exec.erp;let failSave=true;
   f.exec.erp=async(action,args)=>{if(action==='save'&&failSave)throw Object.assign(new Error('save not sent'),{requestNotSent:true});return normal(action,args);};
   const {runId}=await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});await f.engine.drain();let state=await f.store.read();
-  const row=state.products[0];assert.equal(row.issue.retryable,true);assert.equal(state.runs[0].calls.length,2);
+  const row=state.products[0];assert.equal(row.issue.retryable,true);assert.equal(state.runs[0].calls.length,1);
   failSave=false;await f.engine.dispatch('retryIssues',{runId,ids:[row.id]});await f.engine.drain();state=await f.store.read();
-  assert.equal(state.products[0].status,'saved_verified');assert.equal(state.runs[0].calls.length,2);assert.equal(state.products[0].reuse.analysis.status,'reused');assert.equal(state.products[0].reuse.copy.status,'reused');assert.equal(state.products[0].reuse.nextCalls,0);
+  assert.equal(state.products[0].status,'saved_verified');assert.equal(state.runs[0].calls.length,1);assert.equal(state.products[0].reuse.copy.status,'reused');assert.equal(state.products[0].reuse.nextCalls,0);
 });
 
 test('idle polling observes real identity but reuses shops only within that freshly observed account',async()=>{
@@ -85,11 +87,11 @@ test('idle polling observes real identity but reuses shops only within that fres
   await f.engine.state({query:{},refreshConnection:true});assert.equal(f.calls.at(-1)[1].includeShops,true);
 });
 test('shared provider permission failure stops remaining items and keeps precise recovery cause',async()=>{
-  const f=await configured();f.model.analyze=async()=>{throw Object.assign(new Error('permission fixture'),{code:'WORKBENCH_PERMISSION',requestNotSent:true,origins:['https://img.ltwebstatic.com/*']});};
+  const f=await configured();f.model.polish=async()=>{throw Object.assign(new Error('permission fixture'),{code:'WORKBENCH_PERMISSION',requestNotSent:true,origins:['https://ai.example.test/*']});};
   await f.engine.start({workflow:'collect_edit',quantity:3,urls:[],ids:[]});await f.engine.drain();const state=await f.store.read();
   assert.equal(state.runs[0].status,'blocked');assert.equal(state.runs[0].done.length,1);assert.equal(state.products[0].issue.kind,'permission');assert.equal(state.products.length,1);
 });
-test('lazy detail recalculates reuse estimate after provider changes without sending AI',async()=>{
+test('lazy detail reads stored text-copy provenance without accessing the AI provider',async()=>{
   const f=await configured();await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});await f.engine.drain();const row=(await f.store.read()).products[0],before=f.calls.filter(call=>['analyze','copy'].includes(call[0])).length;
-  f.model.signature=async()=> 'new-provider-model';const detail=await f.engine.dispatch('detail',{id:row.id});assert.equal(detail.reuse.analysis.status,'invalidated');assert.equal(detail.reuse.copy.status,'invalidated');assert.equal(detail.reuse.nextCalls,2);assert.equal(f.calls.filter(call=>['analyze','copy'].includes(call[0])).length,before);
+  f.model.signature=async()=>{throw Error('detail must not call the provider');};const detail=await f.engine.dispatch('detail',{id:row.id});assert.equal(detail.reuse.copy.status,'compatible');assert.equal(detail.reuse.nextCalls,null);assert.equal(f.calls.filter(call=>['analyze','copy'].includes(call[0])).length,before);
 });

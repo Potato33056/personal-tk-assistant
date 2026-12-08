@@ -1,6 +1,6 @@
 const escapeHtml=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-import {collectionSourceId,resolveCatalogEntry,sourceId,validateEditSettings} from './workbench-model.js';
-import {effectiveModelSettings,usableModelSources} from './workbench-phone-models.js';
+import {sourceId} from './workbench-model.js';
+import {usableModelSources} from './workbench-phone-models.js';
 import {resolveWorkbenchShop,workbenchShopValue,workbenchShopLabel} from './workbench-shops.js';
 import {workbenchWaitingForSource,workbenchDisplayTitle,workbenchRecordItemPending} from './workbench-query.js';
 const terminalRuns=new Set(['finished','completed','stopped','blocked','failed','interrupted','incomplete']);
@@ -30,7 +30,7 @@ function taskEventMessage(event){
   return taskOperationNames[action]||({collect:'执行采集',edit:'执行改品',collect_edit:'执行采集并改品'}[action])||message;
 }
 const issueNames={skip:'已跳过',review:'待人工复核',permission:'待授权',verification:'待安全验证',failure:'处理失败',known_failure:'处理失败',unknown:'结果待核对'};
-const stages=[['discovery','选款'],['source','来源核对'],['collect','采集'],['box','入箱核验'],['analysis','工艺分析'],['sku','核对 SKU'],['copy','文案'],['fill','填写'],['save','保存核验']];
+const stages=[['discovery','选款'],['source','来源核对'],['collect','采集'],['box','入箱核验'],['sku','核对 SKU'],['copy','文案'],['fill','填写'],['save','保存核验']];
 const phaseLabel=value=>stages.find(([id])=>id===value)?.[1]||({collect_start:'等待采集开始',collect_result:'等待采集结果',claim:'认领入箱',verifySaved:'保存重开核验',publication:'上架结果回查',publish:'提交上架',prepareShop:'核对改品店铺',template:'SKU 模板'}[value])||String(value||'');
 const viewDrafts=new Map();
 const toId=row=>String(row?.id??row?.sid??'');
@@ -101,6 +101,7 @@ function collectionSummary(counts){
 }
 function collectionCheckProgress(row){
   if(!row.collectionPending&&!['collect','claim'].includes(row.pending?.kind))return '';
+  if(row.awaitingSubmissionNotice||row.pending?.awaitingSubmissionNotice)return '未收到本次妙手提交提示。插件处理完后可手动核验入箱。';
   if(row.collectionReadbackExhausted||row.pending?.readbackExhausted)return '本轮自动核验已结束，结果仍未确认。可手动核验入箱。';
   const started=Number(row.collectionStartedAt||row.pending?.startedAt||0);
   const deadline=started+5*60*1000,checked=Number(row.collectionCheckedAt)||0;
@@ -172,7 +173,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const liveShops=shops().filter(item=>String(item.site).toUpperCase()==='MX'&&(!nativeItem.shopId||workbenchShopValue(item)===String(nativeItem.shopId)));
     const target=resolveWorkbenchShop(liveShops,nativeItem.shopId||shop);
     const labels={main:'主图',sku:'SKU 图',detail:'详情图'};
-    const context=openModal('复用快捷结果并完整改品',`<p>货源 ${escapeHtml(nativeItem.sid)}。请选择已写回的标题或图片。选中的图片会附加到来源图之后并再次核验，完整改品仍会检查工艺和 SKU，并可能调用本人 AI。</p><label>改品店铺<select data-wb-shortcut-shop><option value="">请选择墨西哥店铺</option>${liveShops.map(item=>`<option value="${escapeHtml(workbenchShopValue(item))}" ${item===target?'selected':''}>${escapeHtml(workbenchShopLabel(item))}</option>`).join('')}</select></label><fieldset><legend>已保存的快捷结果</legend>${choices.map((item,index)=>`<label><input type="checkbox" value="${index}" data-wb-shortcut-ref> ${item.kind==='title'?escapeHtml(item.title||'空标题，需复核'):escapeHtml((item.job==='studio'?'套图':'修图')+' · '+(labels[item.position]||item.position)+' '+(item.index+1))}${item.kind==='image'&&imageSource(item.url)?` <a href="${escapeHtml(imageSource(item.url))}" target="_blank" rel="noopener noreferrer">查看图</a>`:''}</label>`).join('')}</fieldset>`,button('取消','close-dialog')+button('开始完整改品','confirm-shortcuts','class="primary"'),{wide:true});
+    const context=openModal('复用快捷结果并完整改品',`<p>货源 ${escapeHtml(nativeItem.sid)}。请选择已写回的标题或图片。选中的图片会附加到来源图之后并再次核验，完整改品仍会核对货源机型和当前 SKU，并可能调用本人 AI。</p><label>改品店铺<select data-wb-shortcut-shop><option value="">请选择墨西哥店铺</option>${liveShops.map(item=>`<option value="${escapeHtml(workbenchShopValue(item))}" ${item===target?'selected':''}>${escapeHtml(workbenchShopLabel(item))}</option>`).join('')}</select></label><fieldset><legend>已保存的快捷结果</legend>${choices.map((item,index)=>`<label><input type="checkbox" value="${index}" data-wb-shortcut-ref> ${item.kind==='title'?escapeHtml(item.title||'空标题，需复核'):escapeHtml((item.job==='studio'?'套图':'修图')+' · '+(labels[item.position]||item.position)+' '+(item.index+1))}${item.kind==='image'&&imageSource(item.url)?` <a href="${escapeHtml(imageSource(item.url))}" target="_blank" rel="noopener noreferrer">查看图</a>`:''}</label>`).join('')}</fieldset>`,button('取消','close-dialog')+button('开始完整改品','confirm-shortcuts','class="primary"'),{wide:true});
     context?.node.querySelector('[data-wb-action=confirm-shortcuts]').addEventListener('click',async event=>{
       const trigger=event.currentTarget,temporaryShop=context.node.querySelector('[data-wb-shortcut-shop]').value;
       const shortcutRefs=[...context.node.querySelectorAll('[data-wb-shortcut-ref]:checked')].map(input=>choices[Number(input.value)].ref);
@@ -183,15 +184,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     },{signal:context.signal});
   }
   function editGaps(){
-    const native=collection&&!recordScope?collectionController?.getSelection?.().items:undefined;
-    const chosen=native?native.map(item=>allProducts().find(row=>String(row.erpId)===String(item.id)&&collectionSourceId(row)===String(item.sid))):selectedProducts();
-    const manualOnly=workflow==='edit'&&chosen.length>0&&chosen.every(row=>row?.hasManualDraft);
-    const gaps=[],readiness=manualOnly?null:snapshot.readiness;
-    if(!shop)gaps.push('选择已授权的墨西哥改品店铺');
-    if(readiness&&!readiness.providerReady)gaps.push(readiness.message||'配置本人 AI 服务、模型与会话密钥');
-    else if(readiness&&!readiness.capabilityReady)gaps.push('测试当前模型的看图与结构化输出能力');
-    if(snapshot.settings){try{const settings=snapshot.modelCatalog?effectiveModelSettings(snapshot.settings,snapshot.modelCatalog):snapshot.settings;validateEditSettings({...settings,temporaryShop:shop||'MX'});}catch(cause){gaps.push(cause.message);}}
-    return gaps;
+    return shop?[]:['选择已授权的墨西哥改品店铺'];
   }
   let inspectedRun='',batchFilter='all';
   const selectionRows=new Map();
@@ -225,7 +218,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   function field(name,value,extra=''){return `<input name="${name}" value="${escapeHtml(value??'')}" ${extra}>`;}
   function pickImage(row,extra=''){const src=productImage(row);return src?`<img src="${escapeHtml(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" ${extra}>`:'<span class="wb-no-image" aria-label="尚未读取图片">—</span>';}
   function formMarkup(){
-    const modes=`<fieldset class="wb-modes"><legend class="sr-only">处理方式</legend>${[['collect_edit','采集并改品','采集入箱 → AI 改品 → 保存待上架'],['collect','仅采集','采集到妙手，之后再改品'],['edit','仅改品','优化已采集商品，保存后待上架']].map(([id,title,help])=>`<label class="wb-mode"><input type="radio" name="workflow" value="${id}" ${workflow===id?'checked':''}><span><strong>${title}</strong><small>${help}</small></span></label>`).join('')}</fieldset>`;
+    const modes=`<fieldset class="wb-modes"><legend class="sr-only">处理方式</legend>${[['collect_edit','采集并改品','采集入箱 → 核对机型与文案 → 保存待上架'],['collect','仅采集','采集到妙手，之后再改品'],['edit','仅改品','优化已采集商品，保存后待上架']].map(([id,title,help])=>`<label class="wb-mode"><input type="radio" name="workflow" value="${id}" ${workflow===id?'checked':''}><span><strong>${title}</strong><small>${help}</small></span></label>`).join('')}</fieldset>`;
     const start='<button class="primary" type="submit" data-wb="start">开始处理</button>';
     const links=button('粘贴商品链接','links',collection?'':'class="wb-link"');
     const templates=button('查看工艺模板','templates','class="wb-link"');
@@ -296,7 +289,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     ${view!=='workbench-tasks'?'<div data-wb="current-task"></div>':''}
     ${view==='workbench-tasks'?'<div data-wb="current-task"></div><section class="surface wb-history"><div class="wb-section-head"><h2>任务记录</h2>'+button('刷新记录','refresh')+'</div><div data-wb="tasks"></div><footer class="wb-pagination"><span data-wb="task-range"></span><div>'+button('上一页','task-previous','data-wb="task-previous"')+'<span data-wb="task-page"></span>'+button('下一页','task-next','data-wb="task-next"')+'</div></footer></section>':`<section class="surface wb-products"><div class="wb-product-head"><div class="wb-tabs" data-wb="tabs" role="tablist" aria-label="商品状态"></div>${button('回收站','recycle','class="wb-link" data-wb="recycle"')}</div>
     <div class="wb-list-actions"><label class="sr-only" for="wb-search-${view}">搜索商品</label><input id="wb-search-${view}" data-wb="search" type="search" placeholder="搜索商品标题、货源 ID 或模板" value="${escapeHtml(keyword)}"><select data-wb="sort" aria-label="按更新时间排序"><option value="newest" ${sort==='newest'?'selected':''}>最近更新优先</option><option value="oldest" ${sort==='oldest'?'selected':''}>最早更新优先</option></select><select data-wb="issue-kind" aria-label="按问题类型筛选"><option value="all">全部问题类型</option>${Object.entries(issueNames).filter(([id])=>id!=='known_failure').map(([id,label])=>`<option value="${id}" ${id===issueKind?'selected':''}>${label}</option>`).join('')}</select><span data-wb="selected" class="muted"></span><div class="wb-bulk" data-wb="bulk"></div></div><p class="wb-query-status" data-wb="query-status" role="status" hidden></p>
-    <div class="wb-table-wrap" data-wb="table" tabindex="0" role="region" aria-label="工作台商品列表"><table class="wb-table"><colgroup><col class="wb-col-select"><col class="wb-col-product"><col class="wb-col-source"><col class="wb-col-template"><col class="wb-col-status"><col class="wb-col-time"><col class="wb-col-actions"></colgroup><thead><tr><th><input type="checkbox" data-wb="select-all" aria-label="选择当前页商品"></th><th>商品信息</th><th>来源</th><th>工艺模板</th><th>当前状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody data-wb="rows"></tbody></table></div><footer class="wb-pagination"><span data-wb="range"></span><div>${button('上一页','previous','data-wb="previous"')}<span data-wb="page"></span>${button('下一页','next','data-wb="next"')}<select data-wb="page-size" aria-label="每页数量">${[20,50,100].map(n=>`<option value="${n}" ${pageSize===n?'selected':''}>${n} 条/页</option>`).join('')}</select></div></footer></section><p class="wb-note">待上架商品已通过保存核验；点击「预览上架」选择店铺并确认提交。</p>`}</section>`;
+    <div class="wb-table-wrap" data-wb="table" tabindex="0" role="region" aria-label="工作台商品列表"><table class="wb-table"><colgroup><col class="wb-col-select"><col class="wb-col-product"><col class="wb-col-source"><col class="wb-col-template"><col class="wb-col-status"><col class="wb-col-time"><col class="wb-col-actions"></colgroup><thead><tr><th><input type="checkbox" data-wb="select-all" aria-label="选择当前页商品"></th><th>商品信息</th><th>来源</th><th>最新机型</th><th>当前状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody data-wb="rows"></tbody></table></div><footer class="wb-pagination"><span data-wb="range"></span><div>${button('上一页','previous','data-wb="previous"')}<span data-wb="page"></span>${button('下一页','next','data-wb="next"')}<select data-wb="page-size" aria-label="每页数量">${[20,50,100].map(n=>`<option value="${n}" ${pageSize===n?'selected':''}>${n} 条/页</option>`).join('')}</select></div></footer></section><p class="wb-note">待上架商品已通过保存核验；点击「预览上架」选择店铺并确认提交。</p>`}</section>`;
     if(view==='workbench-tasks'){
       const workspace=host.querySelector('.wb-workspace'),history=workspace.querySelector('.wb-history'),current=get('current-task');
       const split=document.createElement('div');split.className='wb-task-split';history.before(split);split.append(history,current);
@@ -323,7 +316,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     if(range)quantityInput.value=String(range.count);else if(quantityInput.value!==String(quantity))quantityInput.value=quantity;
     const count=range?range.count:Number(quantity),suffix=Number.isSafeInteger(count)&&count>0?` ${count} 件`:'';
     get('start').textContent=({collect_edit:'开始处理',collect:'开始采集',edit:'开始改品'}[mode])+suffix;
-    get('mode-help').textContent={collect_edit:'按确认入箱件数补足采集目标，改品结果另计。保存核验后进入待上架。',collect:'按确认入箱件数补足目标。入箱后进入待改品，本次不调用 AI。',edit:'从已采集商品生成文案、应用模板，保存核验后进入「待上架」。'}[mode];
+    get('mode-help').textContent={collect_edit:'按确认入箱件数补足采集目标，改品结果另计。保存核验后进入待上架。',collect:'按确认入箱件数补足目标。入箱后进入待改品，本次不调用 AI。',edit:'核对货源和 SKU，整理标题与描述。保存核验后进入「待上架」。'}[mode];
     const help=get('mode-help');
     if(range){help.textContent=range.reason||('本次仅处理已选 '+range.count+' 件 · '+range.names.slice(0,2).join('、')+(range.count>2?' 等':''));help.title=range.names.join('、');help.classList.add('wb-selection-summary');}
     if(!range&&sourceMode==='links'){
@@ -389,7 +382,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       const note=row.issue?.message||row.error||row.stage|| (status.key==='ready'?'保存核验通过':'');
       return `<tr data-wb-row="${escapeHtml(id)}" class="${selected.has(id)?'wb-selected-row':''}"><td><input type="checkbox" data-wb-select="${escapeHtml(id)}" aria-label="选择商品 ${escapeHtml(row.sid||title)}" ${selected.has(id)?'checked':''}></td>
         <td><div class="wb-product">${pickImage(row)}<div><strong title="${escapeHtml(title)}">${escapeHtml(title)}</strong><small>货源 ID：${escapeHtml(row.sid||'—')}</small></div></div></td>
-        <td><span>SHEIN<small>墨西哥站 · MX</small></span></td><td>${escapeHtml(row.template||'待匹配')}<small>${escapeHtml(row.evidence||'')}</small></td><td><span class="wb-state wb-state--${status.tone}">${escapeHtml(row.issue?.kind==='skip'?'已跳过':status.label)}</span>${row.issue?.kind&&row.issue.kind!=='skip'?`<small class="wb-issue-label">${escapeHtml(issueNames[row.issue.kind]||'待核对')}</small>`:''}${note?`<small class="wb-row-note" title="${escapeHtml(note)}">${escapeHtml(note)}</small>`:''}</td>
+        <td><span>SHEIN<small>墨西哥站 · MX</small></span></td><td>${escapeHtml(row.latestVerifiedModels?.join(' / ')||row.editModelEvidence?.latest?.join(' / ')||'—')}</td><td><span class="wb-state wb-state--${status.tone}">${escapeHtml(row.issue?.kind==='skip'?'已跳过':status.label)}</span>${row.issue?.kind&&row.issue.kind!=='skip'?`<small class="wb-issue-label">${escapeHtml(issueNames[row.issue.kind]||'待核对')}</small>`:''}${note?`<small class="wb-row-note" title="${escapeHtml(note)}">${escapeHtml(note)}</small>`:''}</td>
         <td>${escapeHtml(timestamp(updatedAt(row)))}<small>${escapeHtml(shopLabel(row.temporaryShop)||'')}</small></td><td><div class="wb-row-actions">${button(recycle?'查看详情':action,'detail',`data-id="${escapeHtml(id)}"`)}${button('处理记录','product-records',`data-id="${escapeHtml(id)}"`)}${recycle?button('恢复','restore-one',`data-id="${escapeHtml(id)}"`):''}</div></td></tr>`;
     }).join('');
   }
@@ -607,24 +600,22 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const names=new Set(usable.flatMap(source=>source.models));
     return `<section><div class="wb-section-head"><h3>机型资料</h3>${button('更新资料','refresh-models','class="wb-link"')}</div>
       <label>机型获取方式<select name="modelsMode"><option value="auto" ${mode==='auto'?'selected':''}>自动获取</option><option value="manual" ${mode==='manual'?'selected':''}>人工指定</option></select></label>
-      <p class="muted">${names.size?'已核对 '+names.size+' 个官方机型；每件商品按来源规格和妙手 SKU 共同支持的机型处理。':'正在读取官方机型资料，可点击更新资料重试。'}</p>
+      <p class="muted">${names.size?'已读取 '+names.size+' 个官方机型。':'官方机型资料暂不可用。'}改品以来源规格和妙手 SKU 共同支持的机型为准。</p>
       <details><summary>查看机型与核对来源</summary>${sources.map(source=>`<article class="wb-model-source"><a href="${escapeHtml(source.url)}" target="_blank" rel="noreferrer">${escapeHtml(source.name)}</a><p>${usable.includes(source)?'已核对 '+source.models.length+' 个':'资料待核对'} · ${source.checkedAt?escapeHtml(new Date(source.checkedAt).toLocaleString('zh-CN',{hour12:false})):'尚无成功记录'}${source.error?' · 本次更新失败，保留上次成功资料':''}</p><p class="muted">${escapeHtml((source.models||[]).join('、'))}</p></article>`).join('')}</details>
-      <fieldset data-wb-manual-models ${mode==='manual'?'':'hidden disabled'}><label>优先处理的机型<textarea name="latestModels" rows="3" placeholder="每行一个完整机型名称">${escapeHtml((settings.latestModels||[]).join('\n'))}</textarea></label><div class="wb-two-fields"><label>机型核对来源${field('modelsReferenceUrl',settings.modelsReferenceUrl,'type="url" placeholder="https://"')}</label><label>最近核对日期${field('modelsReviewedOn',settings.modelsReviewedOn,'type="date"')}</label></div></fieldset>
+      <fieldset data-wb-manual-models ${mode==='manual'?'':'hidden disabled'}><label>优先处理的机型<textarea name="latestModels" rows="3" placeholder="每行一个完整机型名称">${escapeHtml((settings.latestModels||[]).join('\n'))}</textarea></label></fieldset>
       <label>默认改品店铺<select name="temporaryShop"><option value="">选择店铺</option>${shops().filter(item=>String(item.site||'MX').toUpperCase()==='MX').map(item=>`<option value="${escapeHtml(workbenchShopValue(item))}" ${resolveWorkbenchShop(shops(),settings.temporaryShop)?.id===item.id?'selected':''}>${escapeHtml(workbenchShopLabel(item))}</option>`).join('')}</select></label>
-      <details><summary>高级设置</summary><label>图片匹配置信度${field('minimumConfidence',settings.minimumConfidence??.9,'type="number" min="0.9" max="1" step="0.01" required')}</label></details>
     </section>`;
   }
   function settingsDraft(form){
     const values=Object.fromEntries(new FormData(form));
     return {...snapshot.settings,...values,
       latestModels:form.elements.latestModels.value.split(/[\n,，]+/).map(value=>value.trim()).filter(Boolean),
-      modelsReferenceUrl:form.elements.modelsReferenceUrl.value,modelsReviewedOn:form.elements.modelsReviewedOn.value,
-      minimumConfidence:Number(values.minimumConfidence),maxApiCalls:Number(values.maxApiCalls),maxCallsPerProduct:Number(values.maxCallsPerProduct)};
+      maxApiCalls:Number(values.maxApiCalls),maxCallsPerProduct:Number(values.maxCallsPerProduct)};
   }
   function showSettings(draftSettings){
     if(!received)return alert('正在读取工作台设置，请稍候。');
     const settings=draftSettings||snapshot.settings||{};
-    const context=openModal('工作台设置',`${renderConnectionNotice()}<form data-wb-settings class="wb-settings-form"><section><div class="wb-section-head"><h3>本人 AI</h3>${button('打开 AI 配置','ai-settings','class="wb-link"')}</div><p class="muted">沿用插件配置中的服务地址、模型与本次会话密钥。</p><div class="wb-settings-actions">${button('测试看图与结构化输出','probe')}<span>${snapshot.readiness?.capabilityReady?'当前服务和模型已通过能力测试。':escapeHtml(snapshot.readiness?.message||'尚未完成当前配置的能力测试。')}</span></div></section>
+    const context=openModal('工作台设置',`${renderConnectionNotice()}<form data-wb-settings class="wb-settings-form"><section><div class="wb-section-head"><h3>本人 AI</h3>${button('打开 AI 配置','ai-settings','class="wb-link"')}</div><p class="muted">沿用插件配置中的服务地址、模型与本次会话密钥。</p><div class="wb-settings-actions">${button('测试文字与结构化输出','probe')}${snapshot.readiness?.capabilityReady?'<span>当前服务和模型已通过能力测试。</span>':snapshot.readiness?.message?`<span>${escapeHtml(snapshot.readiness.message)}</span>`:''}</div></section>
     ${renderModelSettings(settings)}
     <section><details><summary>AI 调用额度</summary><div class="wb-two-fields"><label>每批最多调用次数${field('maxApiCalls',settings.maxApiCalls??30,'type="number" min="1" max="1000" step="1" required')}</label><label>每件最多调用次数${field('maxCallsPerProduct',settings.maxCallsPerProduct??4,'type="number" min="1" max="10" step="1" required')}</label></div><p class="muted">调用次数会持久保存；未知结果不自动重发。费用以本人服务商的实际账单为准。</p></details></section></form>`,button('取消','close-dialog')+button('保存设置','save-settings','class="primary"'),{wide:true});
     if(!context)return;
@@ -646,7 +637,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   }
   async function probe(){
     closeModal();
-    if(!await confirmDialog('测试本人 AI','将向插件配置中的 AI 服务发送一次看图与结构化输出测试，按该服务商规则计费。测试不会处理商品。','开始测试'))return;
+    if(!await confirmDialog('测试本人 AI','将向插件配置中的 AI 服务发送一次文字与结构化输出测试，按该服务商规则计费。测试不会处理商品。','开始测试'))return;
     try{await command('probe',{},'当前模型已通过能力测试。');showSettings();}catch{}
   }
   async function ensureCatalog(){if(catalog().length)return catalog();const data=await request('catalog',{});if(!localActive())return [];snapshot.catalog=Array.isArray(data)?{entries:data}:data;return catalog();}
@@ -785,8 +776,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     }
     if(!row)return alert('商品记录已变化，请刷新后重试。');
     const status=workbenchProductState(row),draft=row.manualDraft||row.draft||row.verified||{},historicalDraft=row.historicalDraft;
-    const analysis=row.analysis||{},issues=analysis.imageIssues||analysis.image_issues||[];
-    const canReview=Boolean(row.analysis&&row.source&&!analysis.needs_review&&!issues.length);
+    const modelEvidence=row.editModelEvidence;
     const images=Array.isArray(row.sourceImages)?row.sourceImages:Array.isArray(row.source?.urls)?row.source.urls:[];
     const preparation=row.publishPreparation;
     const canReverify=!row.removed&&!row.pending&&row.verified&&(preparation?preparation.phase==='prepare'&&preparation.acknowledgedAt:row.status==='publish_failed');
@@ -799,7 +789,6 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       pendingKind==='ai'?button('核对 AI 请求','ack-ai'):'',
       ['prepareShop','template','fill'].includes(pendingKind)||preparation&&pendingKind==='save'?button(preparation?'登记发布准备核对':'登记妙手核对','ack-erp'):'',
       canReverify?button(preparation?'重新核验发布准备':'失败重整','detail-reverify-publish'):'',
-      row.status==='needs_review'&&!row.pending&&!preparation&&canReview?button('复核工艺匹配','review-template'):'',
       row.issue?.retryable&&!row.pending&&!preparation&&row.status!=='publish_failed'?button('处理这件问题','retry-detail'):''
     ].join('');
     if(!preparation&&!row.verified&&!row.collected&&!row.collectionVerified&&(['collect','claim'].includes(pendingKind)||['candidate','needs_review'].includes(row.status))&&!row.analysis&&!row.draft&&!row.historicalDraft){
@@ -809,52 +798,33 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       },{signal:context.signal});
       return;
     }
-    const saveReason=locked?'请先处理当前操作或待核对回执。':row.manualSaveReason??(row.verified||row.analysis&&row.source&&row.draft?'':'请先核对当前商品、来源图片和现有 SKU。');
+    const saveReason=locked?'请先处理当前操作或待核对回执。':row.manualSaveReason??'';
     let sourceLink='';
     try{const url=row.sourceUrl||row.url;if(sourceId(url)===String(row.sid))sourceLink='<a target="_blank" rel="noopener noreferrer" href="'+escapeHtml(url)+'">查看货源 ↗</a>';}catch{}
     const context=openModal('改品详情',`<div class="wb-detail-product">${pickImage(row)}<div><h3>${escapeHtml(displayTitle(row))}</h3><p>妙手 ID：${escapeHtml(row.erpId||'尚未核对')} · 货源 ID：${escapeHtml(row.sid||'—')} ${sourceLink}</p><span class="wb-state wb-state--${status.tone}">${escapeHtml(status.label)}</span></div></div>
       ${row.collectionCheckedAt?`<p class="muted">${escapeHtml(collectionReceiptLabel(row))}</p>`:''}
       ${row.error?`<p class="notice error">${escapeHtml(row.error)}</p>`:''}${row.pending?`<p class="notice">上次${{ai:' AI 请求',collect:'采集',claim:'认领',save:'保存',publish:'发布'}[pendingKind]||'操作'}结果需要核对，请先处理下方核验操作。</p>`:''}
       ${preparation?`<p class="notice">发布准备核对店铺：${escapeHtml(preparation.shop||preparation.shopId)}。核验通过后需重新预览并确认上架。</p>`:''}
-      <section class="wb-detail-section"><div class="wb-section-head"><h3>工艺与当前 SKU</h3>${button('查看匹配依据','detail-basis','class="wb-link"')}</div><strong>${escapeHtml(row.template||analysis.template||analysis.template_name||'待匹配')}</strong><p class="muted">${escapeHtml(row.evidence||analysis.evidence||analysis.material_evidence||'尚未取得工艺判断依据。')}</p><div class="wb-two-fields"><div><small>改品使用店铺</small><p>${escapeHtml(shopLabel(row.temporaryShop)||'尚未选择')}</p></div><div><small>已核对适配机型</small><p>${escapeHtml((analysis.models||analysis.supported_models||[]).map(item=>typeof item==='string'?item:item.name).join(' / ')||'尚未核对')}</p></div></div>${Array.isArray(analysis.supported_models)&&analysis.supported_models.some(item=>item.evidence)?`<ul class="wb-model-evidence">${analysis.supported_models.filter(item=>item.evidence).map(item=>`<li><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.evidence)}</span></li>`).join('')}</ul>`:''}${issues.length?`<p class="notice error">来源图片问题：${escapeHtml(issues.map(item=>typeof item==='string'?item:item.message||item.type||'待核对').join('；'))}</p>`:''}</section>
-      <section class="wb-copy-comparison"><section class="wb-detail-section wb-original-copy"><h3>来源商品</h3>${imageSource(images[0]||productImage(row))?`<img class="wb-source-hero" src="${escapeHtml(imageSource(images[0]||productImage(row)))}" alt="来源商品主图" referrerpolicy="no-referrer">`:''}<small>完整原标题</small><strong>${escapeHtml(row.sourceTitle||row.source?.title||'尚未读取来源标题')}</strong><pre>${escapeHtml(row.source?.text||row.sourceProof?.features||'尚未取得可核对的来源原文。')}</pre></section><form data-wb-detail-form><section class="wb-detail-section"><h3>西班牙语文案</h3><label>西语标题 · 上限 300 字符<textarea name="title" maxlength="300" rows="2" required ${locked?'disabled':''}>${escapeHtml(draft.title||(historicalDraft?'':row.title)||'')}</textarea></label><label>西语描述 · 上限 6000 字符<textarea name="description" maxlength="6000" rows="5" required ${locked?'disabled':''}>${escapeHtml(draft.description||'')}</textarea></label></section></form></section>
+      <section class="wb-detail-section"><h3>机型核对</h3><dl>${[['货源规格',modelEvidence?.sourceModels],['妙手 SKU',modelEvidence?.sku],['共同支持',modelEvidence?.supported],['最新机型',modelEvidence?.latest]].map(([label,values])=>`<dt>${label}</dt><dd>${escapeHtml(values?.join(' / ')||'待核对')}</dd>`).join('')}</dl><p class="muted">改品店铺 ${escapeHtml(shopLabel(row.temporaryShop)||'尚未选择')}</p></section>
+      <section class="wb-copy-comparison"><section class="wb-detail-section wb-original-copy"><h3>来源商品</h3>${imageSource(images[0]||productImage(row))?`<img class="wb-source-hero" src="${escapeHtml(imageSource(images[0]||productImage(row)))}" alt="来源商品主图" referrerpolicy="no-referrer">`:''}<small>完整原标题</small><strong>${escapeHtml(row.sourceTitle||row.source?.title||'尚未读取来源标题')}</strong><pre>${escapeHtml(row.source?.text||row.sourceProof?.features||'尚未取得可核对的来源原文。')}</pre>${row.editOriginal?.description?`<small>妙手原描述</small><pre>${escapeHtml(row.editOriginal.description)}</pre>`:''}</section><form data-wb-detail-form><section class="wb-detail-section"><h3>西班牙语文案</h3><label>西语标题 · 上限 300 字符<textarea name="title" maxlength="300" rows="2" required ${locked?'disabled':''}>${escapeHtml(draft.title||(historicalDraft?'':row.title)||'')}</textarea></label><label>西语描述 · 上限 6000 字符<textarea name="description" maxlength="6000" rows="5" required ${locked?'disabled':''}>${escapeHtml(draft.description||'')}</textarea></label></section></form></section>
       ${reuseMarkup(row)}${mismatchMarkup(row)}
       ${historicalDraft?`<section class="wb-detail-section" data-wb-historical-draft><h3>导入的历史文案（仅供参考）</h3><p class="muted">历史内容未应用到当前商品，也不代表本次已保存或通过核验。</p><label>历史西语标题<textarea rows="2" readonly>${escapeHtml(historicalDraft.title||'')}</textarea></label><label>历史西语描述<textarea rows="5" readonly>${escapeHtml(historicalDraft.description||'')}</textarea></label></section>`:''}
       <section class="wb-detail-section"><div class="wb-section-head"><h3>描述图片</h3><small>来源产品图 · ${images.length} 张</small></div><div class="wb-source-images">${images.map((url,index)=>{const safe=imageSource(url);return safe?`<img src="${escapeHtml(safe)}" alt="来源产品图 ${index+1}" loading="lazy" referrerpolicy="no-referrer">`:'';}).join('')||'<p class="muted">尚未读取来源产品图。</p>'}</div></section>
       ${status.key==='ready'&&row.verified?'<div class="wb-verified"><strong>保存核验通过</strong><p>已重新打开同一商品，内容与 SKU 应用结果已核对。</p></div>':''}
       <div class="wb-detail-recovery">${recoveryActions}</div>
       <p class="wb-note">${escapeHtml(saveReason||'手工文案保存并重开核验，本次不调用 AI。')}</p>`,
-      button('返回列表','close-dialog')+button('重新生成','regenerate',locked?'disabled':'')+button('保存并核验','save-detail',`class="primary" title="${escapeHtml(saveReason)}" ${saveReason?'disabled':''}`),{wide:true,drawer:true});
+      button('返回列表','close-dialog')+button('保存并核验','save-detail',`class="primary" title="${escapeHtml(saveReason)}" ${saveReason?'disabled':''}`),{wide:true,drawer:true});
     if(!context)return;
-    const editor=context.node.querySelector('[data-wb-detail-form] .wb-detail-section');
-    const templateSection=context.node.querySelector('[data-wb-action=detail-basis]').closest('.wb-detail-section');
-    templateSection.classList.add('wb-editor-template');editor.querySelector('h3').after(templateSection);
     const detailAccount=accountVersion,reopen=()=>{if(dialogActive(context)&&detailAccount===accountVersion){closeModal();void showDetail(id);}};
     context.node.addEventListener('click',event=>{
       const action=event.target.closest('[data-wb-action]')?.dataset.wbAction;
-      if(action==='detail-basis')void(async()=>{
-        let basis=templateSection.querySelector('[data-wb-template-basis]');
-        if(basis){basis.hidden=!basis.hidden;return;}
-        const trigger=event.target.closest('button');trigger.disabled=true;
-        try{
-          const list=await ensureCatalog();if(!dialogActive(context))return;
-          const name=row.template||analysis.template_name||analysis.template;
-          const entry=resolveCatalogEntry(list,name);
-          const url=imageSource(entry?.image?.replace(/^references\//,'workbench-assets/')||'');
-          basis=document.createElement('div');basis.dataset.wbTemplateBasis='';basis.className='wb-template-basis';
-          basis.innerHTML=(url?'<img alt="同名模板参考图" src="'+escapeHtml(url)+'">':'')+'<p>'+escapeHtml(entry?'目录同名模板 · '+entry.name:'尚未核对到同名模板')+'</p><p>'+escapeHtml(analysis.material_evidence||row.evidence||'尚未取得来源证据。')+'</p>';
-          templateSection.append(basis);
-        }catch(cause){if(dialogActive(context))alert(cause.message);}finally{trigger.disabled=false;}
-      })();
       if(action==='retry-detail'){closeModal();void retryIssues([toId(row)],row.issue?.runId||row.runId||row.lastRunId);}
-      if(action==='review-template'){closeModal();showReview(row);}
       if(action==='verify-collection')void command('verifyCollection',{id:toId(row)},'已查询当前入箱状态。').then(reopen).catch(()=>{});
       if(action==='detail-check-publish')void command('checkPublish',{ids:[toId(row)]},'已查询上架结果。').then(reopen).catch(()=>{});
       if(action==='detail-check-save')void command('checkSave',{id:toId(row)},'已重新打开并查询保存结果。').then(reopen).catch(()=>{});
       if(action==='detail-reverify-publish'&&canReverify){closeModal();showPublishReverification(row);}
       if(action==='ack-ai')void (async()=>{closeModal();if(await confirmDialog('核对 AI 请求','请先在本人 AI 服务后台核对本次请求与费用。确认后只解除这条未知请求的阻断，不会自动重新生成。','我已核对服务记录'))try{await command('acknowledge',{id:toId(row),pendingId:pendingIdentifier(row),...(row.version!==undefined?{version:row.version}:{})},'核对已记录。请自行决定是否重新生成。');}catch{}})();
       if(action==='ack-erp')void (async()=>{closeModal();if(await confirmDialog('登记妙手核对',preparation?'请在本次发布准备的目标店铺核对实际内容。登记只解除本次操作锁，保存结果仍需核验。':'请先在妙手核对该货源的改品店铺、SKU 模板和编辑内容。登记后不会自动保存或发布，重新处理需手动发起。','我已核对妙手商品'))try{await command('acknowledge',{id:toId(row),pendingId:pendingIdentifier(row),...(row.version!==undefined?{version:row.version}:{})},'妙手核对已记录。');if(preparation)await showDetail(id);}catch{}})();
-      if(action==='regenerate')void (async()=>{closeModal();if(await confirmDialog('重新生成文案','将使用本人 AI 重新处理这件商品并保存核验，服务可能产生费用。','重新生成'))try{await command('start',{workflow:'edit',quantity:1,urls:[],ids:[toId(row)],regenerate:true},'已创建重新生成任务。');}catch{}})();
       if(action==='save-detail')void (async()=>{const form=context.node.querySelector('[data-wb-detail-form]');if(!form.reportValidity())return;const values=Object.fromEntries(new FormData(form)),saveButton=context.node.querySelector('[data-wb-action=save-detail]');saveButton.disabled=true;try{await command('saveDraft',{id:toId(row),title:values.title,description:values.description});if(detailAccount!==accountVersion)return;await command('start',{workflow:'edit',quantity:1,urls:[],ids:[toId(row)],manualOnly:true},'已创建保存核验任务。');if(dialogActive(context))closeModal();}catch{if(dialogActive(context))saveButton.disabled=false;}})();
     },{signal:context.signal});
   }
@@ -871,12 +841,6 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       try{await command('reverifyPublish',{id:toId(row),shop,version:row.version},'已创建发布店铺重整核验任务。');if(dialogActive(context))closeModal();}
       catch{if(dialogActive(context))trigger.disabled=false;}
     },{signal:context.signal});
-  }
-  async function showReview(row){
-    if(!catalog().length){const scopeVersion=accountVersion,loadingDialog=openModal('复核工艺匹配','<p class="wb-loading" role="status">正在读取工艺目录…</p>',button('取消','close-dialog'));if(!loadingDialog)return;try{await ensureCatalog();if(!dialogActive(loadingDialog)||scopeVersion!==accountVersion)return;}catch(cause){if(dialogActive(loadingDialog)){alert(cause?.message||'工艺目录读取失败。');closeModal();}return;}}
-    const template=resolveCatalogEntry(catalog(),row.analysis?.template_name||row.template)?.name;
-    const context=openModal('复核工艺匹配',`<p>货源 ${escapeHtml(row.sid)} · ${escapeHtml(row.sourceTitle||row.title||'')}</p><p class="muted">仅在来源与参考图能核实同名模板时填写。复核不会清除图片风险。</p><form data-wb-review><label>同名工艺模板<select name="template" required><option value="">选择模板</option>${catalog().map(entry=>{const name=entry.name||entry;return `<option value="${escapeHtml(name)}" ${name===template?'selected':''}>${escapeHtml(name)}</option>`;}).join('')}</select></label><label>复核人${field('reviewer','','required')}</label><label>复核依据<textarea name="evidence" rows="4" required></textarea></label></form>`,button('取消','close-dialog')+button('保存复核','submit-review','class="primary"'),{wide:true});
-    if(context)context.node.addEventListener('click',event=>{if(event.target.closest('[data-wb-action=submit-review]'))void(async()=>{const form=context.node.querySelector('[data-wb-review]');if(!form.reportValidity())return;try{await command('review',{id:toId(row),...Object.fromEntries(new FormData(form))},'工艺复核已保存。');closeModal();}catch{}})();},{signal:context.signal});
   }
   async function previewPublish(){
     const ids=selectionIds('readyIds');if(!ids.length)return alert('请先选择已通过保存核验的商品。');

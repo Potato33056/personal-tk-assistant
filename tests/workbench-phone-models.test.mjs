@@ -43,7 +43,8 @@ test('automatic preference intersects official catalogue, product evidence and a
   assert.deepEqual(preferredSupportedModels(['iPhone 99 Pro'],settings),[]);
   const draft={title:'Funda Galaxy S26+',description:'Protección',models:['Galaxy S26+']};
   assert.doesNotThrow(()=>validateDraft(draft,['Galaxy S26+'],['Galaxy S26+'],settings,{}));
-  assert.throws(()=>validateDraft({...draft,models:['Galaxy S26']},['Galaxy S26+'],['Galaxy S26+'],settings,{}));
+  assert.deepEqual(validateDraft({...draft,models:['Galaxy S26']},['Galaxy S26+'],['Galaxy S26+'],settings,{}).models,['Galaxy S26+']);
+  assert.doesNotThrow(()=>validateDraft({title:'Funda iPhone 17 Pro',description:'Funda flexible.'},['iPhone 17 Pro','iPhone 18 Pro'],['iPhone 17 Pro','iPhone 18 Pro'],settings,{}));
   assert.throws(()=>validateDraft({title:'Funda iPhone 18 Pro',description:'Compatible con iPhone Duo',models:['iPhone 18 Pro']},['iPhone 18 Pro'],['iPhone 18 Pro'],{...settings,latestModels:[...settings.latestModels,'iPhone Duo']},{}));
 });
 test('legacy explicit lists stay manual and automatic mode keeps their editable values',()=>{

@@ -33,6 +33,21 @@ test('manual rebind rejects another source or account and never turns an automat
   f.setChallenge(false);f.tabs.get(7).url='https://www.shein.com.mx/p-p-99999.html';await assert.rejects(()=>f.executor.resumeVerification(waiting),error=>error.scopeChanged===true);
   f.tabs.get(7).url=url;f.setAccount('B');await assert.rejects(()=>f.executor.resumeVerification(waiting),error=>error.scopeChanged===true);assert.equal(f.executor.runtime.documents.shein.documentId,'source-old');assert.deepEqual(f.activations,[]);
 });
+test('serialized edit reader returns supplier variant evidence independent of ERP SKU',async()=>{
+ const option={innerText:'iPhone 16 Pro',getClientRects:()=>[{}],matches:()=>false};
+ const heading={innerText:'Funda TPU',getClientRects:()=>[{}]};
+ const schema={textContent:JSON.stringify({'@type':'Product',name:'Funda TPU',description:'Funda flexible.',hasVariant:[{size:'iPhone 15'}]})};
+ const context=vm.createContext({URL,location:new URL(url),document:{querySelector:()=>null,querySelectorAll:selector=>{
+  if(selector==='script[type="application/ld+json"]')return [schema];
+  if(selector.includes('[data-testid=product-title]'))return [heading];
+  if(selector.includes('[data-testid="size-option"]'))return [option];
+  return [];
+ }},getComputedStyle:()=>({visibility:'visible'}),Date,setTimeout});
+ const result=await vm.runInContext('('+readSupplierProduct.toString()+')',context)('12345',{expectedUrl:url,requireImage:false,editDetails:true});
+ assert.equal(result.title,'Funda TPU');
+ assert.equal(result.description,'Funda flexible.');
+ assert.deepEqual(Array.from(result.specifications),['iPhone 16 Pro','iPhone 15']);
+});
 test('serialized listing and source readers distinguish actual challenge from route drift after preflight',async()=>{
   const password={getClientRects:()=>[{}],getAttribute:()=>null},listingUrl='https://www.shein.com.mx/pdsearch/funda/';let checks=0;
   const listingContext=vm.createContext({URL,location:new URL(listingUrl),document:{querySelectorAll:selector=>selector.includes('input[type=password]')&&++checks>=2?[password]:[]},getComputedStyle:()=>({visibility:'visible'}),Date,setTimeout});

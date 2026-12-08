@@ -18,7 +18,7 @@ function browserEvent(){
 function fixture(options={}){
   const events=[],marks=[],tabs=new Map([[1,{id:1,url:WORKBENCH_TIKTOK,status:'complete',doc:'user-erp'}],
     [2,{id:2,url:'https://www.shein.com.mx/p-p-123456.html',status:'complete',doc:'user-source'}]]);
-  let counter=100,clock=0,account='account-A',shopId='shop-1',triggered=false,readyToLookup=false,claimed=false,observation=0;
+  let counter=100,clock=0,account='account-A',shopId='shop-1',clickedAt,readyToLookup=false,claimed=false,observation=0;
   let captchaStarted=-Infinity,captchaTab,busyUntil=0,busyDispatches=0;
   const challengeUrl='https://www.shein.com.mx/risk/challenge';
   const redirectedUrl='https://www.shein.com.mx/Funda-p-123456.html?ref=fixture';
@@ -34,7 +34,7 @@ function fixture(options={}){
     }
     return tab;
   };
-  const statuses=options.statuses??['collectionLoading','collectionSucceeded'];
+  const statuses=options.statuses??['collectionLoading','collectionSubmitted'];
   const navigation={tab:browserEvent(),request:browserEvent(),redirect:browserEvent(),begin:browserEvent(),commit:browserEvent(),history:browserEvent()};
   const chromeApi={runtime:{id:'extension-fixture',getURL:path=>'chrome-extension://extension-fixture/'+path},
     webRequest:{onBeforeRequest:navigation.request,onBeforeRedirect:navigation.redirect},
@@ -85,17 +85,23 @@ function fixture(options={}){
           }
           if(options.alreadyDispatched)return respond({sourceId:'123456',status:'collectionAlreadyDispatched',clickedAt:clock-1});
           if(options.loseTrigger)throw Error('response lost');
-          triggered=true;events.push(['trigger',clock]);
+          clickedAt=clock;events.push(['trigger',clock]);
+          if(options.submitOnClick)readyToLookup=true;
           if(options.captchaAfterClick)showCaptcha(tab);
           if(options.variantAfterClick){tab.url='https://www.shein.com.mx/p-p-'+options.variantAfterClick+'.html';tab.doc+='-changed';}
           options.browserNavigation?.(navigation,tab,clock);
           if(options.loseTriggerAfterClick)throw Error('click result lost');
-          return respond({sourceId:'123456',status:'collectionTriggered',clickedAt:clock});
+          return respond({sourceId:'123456',status:'collectionTriggered',clickedAt,
+            ...(options.submitOnClick?{submittedAt:clock}:{})});
         }
         if(options.loseObservation)throw Error('read failed after trigger');
-        if(!triggered)return respond({sourceId:'123456',status:'collectionUnavailable'});
+        if(clickedAt===undefined)return respond({sourceId:'123456',status:'collectionUnavailable'});
         const status=statuses[Math.min(observation++,statuses.length-1)];
-        if(['collectionSucceeded','collectionDuplicate','collectionQuiet'].includes(status))readyToLookup=true;
+        if(status==='collectionSubmitted'){
+          readyToLookup=true;
+          events.push(['submission',clock]);
+          return respond({sourceId:'123456',status,clickedAt,submittedAt:clock});
+        }
         return respond({sourceId:'123456',status});
       }
       if(func.name==='claimProduct'){
@@ -103,7 +109,7 @@ function fixture(options={}){
         assert.equal(readyToLookup,true);claimed=true;events.push(['claim']);return respond({status:'claimTriggered'});
       }
       if(func.name==='readWorkbenchNativePage'&&options.nativeTikTokRows&&tab.url===WORKBENCH_TIKTOK&&args[0].status==='notPublished'){
-        const rows=options.nativeTikTokRows({triggered,clock});
+        const rows=options.nativeTikTokRows({triggered:clickedAt!==undefined,clock});
         return respond({total:rows.length,ids:rows.map(row=>row.id),
           matches:rows.filter(row=>args[0].items.some(item=>item.sid===row.sid)),
           ...(args[0].captureSourceIds?{sourceIds:rows.map(row=>row.sid)}:{})});
@@ -115,9 +121,9 @@ function fixture(options={}){
             return respond({found:true,erpId:'59217',recordAt:'2026-12-05 09:50:00'});
           const common=tab.url===WORKBENCH_COMMON;
           if(common&&payload.status==='collectFail'&&options.historyFailure)return respond({found:true,erpId:'801',recordAt:'2026-12-01 09:00:00'});
-          if(triggered&&payload.status==='notPublished')events.push(['receipt',clock,payload.sourceId]);
+          if(clickedAt!==undefined&&payload.status==='notPublished')events.push(['receipt',clock,payload.sourceId]);
           const found=common&&payload.status==='noClaimed'?readyToLookup&&!options.noReceipt:
-            tab.url===WORKBENCH_TIKTOK&&payload.status==='notPublished'?claimed||options.existingBefore||options.directReceipt&&triggered||options.existingAfterCaptcha&&captchaStarted!==-Infinity:false;
+            tab.url===WORKBENCH_TIKTOK&&payload.status==='notPublished'?claimed||options.existingBefore||options.directReceipt&&clickedAt!==undefined||options.existingAfterCaptcha&&captchaStarted!==-Infinity:false;
           return respond({found,tiktok:false});
         }
         if(options.switchOnWrite){account='account-B';return respond({});}
@@ -158,7 +164,7 @@ test('a page-proven mismatch before the click clears only the unsent collection 
 });
 
 test('a source URL change after the click still confirms the original TikTok receipt',async()=>{
-  const f=fixture({variantAfterClick:'372815',directReceipt:true});
+  const f=fixture({variantAfterClick:'372815',directReceipt:true,submitOnClick:true});
   delete f.chromeApi.webRequest;
   delete f.chromeApi.webNavigation;
   const receipt=await f.create().collect({sid:proof.sourceId,url:'https://www.shein.com.mx/p-p-123456.html'},f.mark);
@@ -236,7 +242,7 @@ test('a same-product URL parameter change during preparation does not delay or r
 test('a new pending-box receipt for the clicked tab’s redirect counts once, preferring the original when both exist',async()=>{
   const redirect={id:'8201',sid:'372815'},original={id:'8202',sid:proof.sourceId};
   for(const includeOriginal of [false,true]){
-    const f=fixture({variantAfterClick:redirect.sid,nativeTikTokRows:({triggered})=>
+    const f=fixture({variantAfterClick:redirect.sid,submitOnClick:true,nativeTikTokRows:({triggered})=>
       triggered?[redirect,...(includeOriginal?[original]:[])]:[]});
     const result=await f.create().collect(sourceRow,f.mark);
     assert.equal(result.sourceId,proof.sourceId);
@@ -249,7 +255,7 @@ test('a new pending-box receipt for the clicked tab’s redirect counts once, pr
 });
 test('a redirect already in the pending box before clicking cannot settle the current intent',async()=>{
   const redirect={id:'8201',sid:'372815'};
-  const f=fixture({variantAfterClick:redirect.sid,nativeTikTokRows:()=>[redirect],noReceipt:true});
+  const f=fixture({variantAfterClick:redirect.sid,submitOnClick:true,nativeTikTokRows:()=>[redirect],noReceipt:true});
   await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true);
   assert.equal(f.marks.some(mark=>mark.collected||mark.collectionTrace?.redirectReceiptCandidate),false);
   assert.equal(f.events.filter(([kind])=>kind==='trigger').length,1);
@@ -265,7 +271,7 @@ test('an ambiguous click acknowledgement cannot attribute a receipt from another
 test('a delayed redirect receipt can settle later using recorded evidence with no second click',async()=>{
   const redirect={id:'8201',sid:'372815'};
   let visible=false;
-  const f=fixture({variantAfterClick:redirect.sid,nativeTikTokRows:()=>visible?[redirect]:[],noReceipt:true});
+  const f=fixture({variantAfterClick:redirect.sid,submitOnClick:true,nativeTikTokRows:()=>visible?[redirect]:[],noReceipt:true});
   await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true);
   const row={...sourceRow,accountId:'account-A',pending:{kind:'collect',sid:sourceRow.sid,clicked:true},
     collectionTrace:Object.assign({},...f.marks.map(entry=>entry.collectionTrace||{}))};
@@ -348,6 +354,35 @@ test('Step A uses explicit material and composition fields to exclude textile ca
   }
   for(const features of ['Composición:\n','Material: Silicona\nTacto de cachemira','Material: TPU, tacto de cachemira','Suave como el algodón']){
     assert.equal(screenWorkbenchSource({...proof,features}).accepted,true,features);
+  }
+});
+test('Step A excludes explicit unusual shapes and raised decorations while retaining planar motifs',async()=>{
+  for(const [evidence,reason] of [
+    [{title:'Funda de TPU para iPhone estilo chaqueta acolchada con estampado'},/特殊壳型/],
+    [{features:'Material: TPU\nDiseño: Cremallera funcional'},/特殊壳型/],
+    [{title:'Funda para iPhone con cremallera'},/特殊壳型/],
+    [{title:'Funda para iPhone con forma de muñeco'},/特殊壳型/],
+    [{title:'Hamburger-shaped phone case for iPhone'},/特殊壳型/],
+    [{features:'Diseño: Forma de bolso\nMaterial: TPU'},/特殊壳型/],
+    [{features:'Material: TPU\nAccesorios: Ninguno',imageLabel:'Raised gold bow decoration'},/立体装饰/],
+    [{features:'Accesorios: No incluidos\nDiseño: Lazo dorado sobresaliente'},/立体装饰/]
+  ]){
+    const result=screenWorkbenchSource({...proof,...evidence});
+    assert.equal(result.accepted,false,JSON.stringify(evidence));
+    assert.match(result.reason,reason);
+    assert.ok(result.matchedTerm);
+  }
+  for(const text of ['estampado de estrellas','estampado de flores','dibujo de un perrito','estampado de un muñeco','estampado de lazo dorado','cremallera dibujada','zipper print']){
+    const result=screenWorkbenchSource({...proof,title:'Funda para iPhone con '+text,features:'Material: TPU',imageLabel:text});
+    assert.equal(result.accepted,true,text);
+  }
+  for(const blockedRead of [1,2]){
+    let reads=0;
+    const f=fixture({onSourceRead:()=>reads++,featuresAtTime:()=>reads<blockedRead?proof.features:
+      'Material: TPU\nAccesorios: Ninguno\nDiseño: Lazo dorado adherido',directReceipt:true});
+    await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.requestNotSent&&/立体装饰/.test(error.message));
+    assert.equal(f.events.some(([kind])=>kind==='trigger'||kind==='claim'),false);
+    assert.equal(f.marks.some(mark=>mark.collectIntent),false);
   }
 });
 const sourceRow={sid:proof.sourceId,url:'https://www.shein.com.mx/p-p-123456.html'};
@@ -433,21 +468,47 @@ test('a dispatch-time existing click has an unknown outcome and is never clicked
   assert.ok(!f.marks.some(mark=>mark.pending===null));
   assert.ok(!f.events.some(([kind])=>kind==='trigger'));
 });
-test('six two-second receipt rounds keep an unconfirmed click pending even when the plugin reports success',async()=>{
+test('the fresh submission notice starts six receipt rounds with an immediate first lookup',async()=>{
   const f=fixture({noReceipt:true});
   await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true&&error.requestNotSent===false);
   assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'),[['trigger',0]]);
   assert.deepEqual(f.events.filter(([kind])=>kind==='receipt').map(([,at,sid])=>[at,sid]),
-    [2000,4000,6000,8000,10000,12000].map(at=>[at,proof.sourceId]));
+    [500,2500,4500,6500,8500,10500].map(at=>[at,proof.sourceId]));
   assert.ok(f.marks.some(mark=>mark.pending?.kind==='collect'));
   assert.ok(!f.marks.some(mark=>mark.pending===null));
+});
+test('loading, generic success and the end of loading leave the click pending without looking up a receipt',async()=>{
+  for(const statuses of [['collectionLoading'],['collectionLoading','collectionSucceeded'],['collectionLoading','collectionQuiet']]){
+    const f=fixture({statuses,directReceipt:true});
+    await assert.rejects(f.create().collect(sourceRow,f.mark),
+      error=>error.outcomeUnknown===true&&error.requestNotSent===false&&/未收到本次妙手提交提示/.test(error.message));
+    assert.equal(f.clock,60000);
+    assert.deepEqual(f.events.filter(([kind])=>['trigger','receipt','claim'].includes(kind)),[['trigger',0]]);
+    const dispatched=f.events.findIndex(([kind])=>kind==='trigger');
+    assert.ok(!f.events.slice(dispatched+1).some(([kind,func,args])=>kind==='script'&&func==='erpPage'&&args[0].action==='lookup'));
+    assert.ok(f.marks.some(mark=>mark.pending?.awaitingSubmissionNotice===true));
+    assert.ok(!f.marks.some(mark=>mark.pending===null||mark.collectionTrace?.submittedAt!==undefined));
+  }
+});
+test('slow loading is followed by an immediate lookup only when the submission notice appears',async()=>{
+  const f=fixture({statuses:[...Array(60).fill('collectionLoading'),'collectionSubmitted'],directReceipt:true});
+  assert.equal((await f.create().collect(sourceRow,f.mark)).collected,true);
+  assert.deepEqual(f.events.filter(([kind])=>['trigger','submission','receipt'].includes(kind)),
+    [['trigger',0],['submission',30000],['receipt',30000,proof.sourceId]]);
+});
+test('a lost click response can be confirmed by the same document submission notice',async()=>{
+  const f=fixture({loseTriggerAfterClick:true,directReceipt:true});
+  assert.equal((await f.create().collect(sourceRow,f.mark)).collected,true);
+  assert.deepEqual(f.events.filter(([kind])=>['trigger','submission','receipt'].includes(kind)),
+    [['trigger',0],['submission',500],['receipt',500,proof.sourceId]]);
+  assert.ok(f.marks.some(mark=>mark.collectionTrace?.submittedAt===500));
 });
 test('challenge after a click waits for a stable document and only reads receipts for the original source',async()=>{
   const f=fixture({captchaAfterClick:true,flicker:true,directReceipt:true});
   assert.equal((await f.create().collect(sourceRow,f.mark)).collected,true);
   assert.deepEqual(f.events.filter(([kind])=>kind==='captcha'),[['captcha',true,0],['captcha',false,5500]]);
   assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'),[['trigger',0]]);
-  assert.deepEqual(f.events.filter(([kind])=>kind==='receipt'),[['receipt',7500,proof.sourceId]]);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='receipt'),[['receipt',6000,proof.sourceId]]);
 });
 test('a proved unsent captcha-blocked click can retry only after a fresh negative lookup',async()=>{
   for(const existingAfterCaptcha of [false,true]){
@@ -467,12 +528,12 @@ test('a changed ERP account after verification cannot check the old receipt or r
   assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'||kind==='receipt'),[['trigger',0]]);
   assert.ok(!f.marks.some(mark=>mark.pending===null));
 });
-test('verification redirects to the original product and resumes readback while Chrome is still loading',async()=>{
+test('verification redirects to the original product but does not check the inbox without the original document notice',async()=>{
   const f=fixture({captchaAfterClick:true,redirectAfterCaptcha:true,directReceipt:true,coreReadyAfterMs:4250});
   const exec=f.create();
-  assert.equal((await exec.collect(sourceRow,f.mark)).collected,true);
+  await assert.rejects(exec.collect(sourceRow,f.mark),error=>error.outcomeUnknown===true);
   assert.deepEqual(f.events.filter(([kind])=>kind==='captcha'),[['captcha',true,0],['captcha',false,4250]]);
-  assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'||kind==='receipt'),[['trigger',0],['receipt',6250,proof.sourceId]]);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'||kind==='receipt'),[['trigger',0]]);
   const tab=f.tabs.get(exec.runtime.tabs.shein);
   assert.equal(tab.status,'loading');
   assert.equal(exec.runtime.documents.shein.documentId,tab.doc);
@@ -520,7 +581,7 @@ test('serialized context resolves actual API identity and blocks a changed accou
 });
 test('a confirmed common-box receipt authorizes one claim and TikTok is then verified by source ID',async()=>{
   const f=fixture(),result=await f.create().collect({sid:'123456',url:'https://www.shein.com.mx/p-p-123456.html'},f.mark);
-  assert.equal(result.collected,true);assert.equal(result.accountId,'account-A');assert.equal(f.clock,6000);
+  assert.equal(result.collected,true);assert.equal(result.accountId,'account-A');assert.equal(f.clock,2500);
   const triggered=f.events.findIndex(event=>event[0]==='trigger'),claim=f.events.findIndex(event=>event[0]==='claim');
   assert.ok(triggered>=0&&claim>triggered);assert.ok(f.marks.some(mark=>mark.collectIntent===true));
   assert.ok(f.marks.some(mark=>mark.collectorConfirmed===true));assert.ok(f.marks.some(mark=>mark.claimIntent===true));

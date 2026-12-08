@@ -73,8 +73,11 @@ export function productSummary(row){
   const result=Object.fromEntries(fields.filter(key=>row[key]!==undefined).map(key=>[key,clone(row[key])]));
   result.title=workbenchDisplayTitle(row);result.verified=Boolean(row.verified);result.hasDraft=row.hasDraft??Boolean(row.draft);result.hasHistoricalDraft=row.hasHistoricalDraft??Boolean(row.historicalDraft);
   result.hasManualDraft=row.hasManualDraft??Boolean(row.manualDraft);
+  if(row.editModelEvidence?.latest?.length)result.latestVerifiedModels=row.editModelEvidence.latest;
+  else if(row.latestVerifiedModels)result.latestVerifiedModels=row.latestVerifiedModels;
   result.hasPending=row.pending?1:0;
   if(row.pending)result.pending={id:row.pending.id,kind:row.pending.kind,startedAt:row.pending.startedAt,unknown:row.pending.unknown===true,...(row.pending.readbackExhausted?{readbackExhausted:true}:{})};
+  if(row.pending?.awaitingSubmissionNotice)result.pending.awaitingSubmissionNotice=true;
   if(row.permissions)result.permissions=clone(row.permissions);
   return result;
 }

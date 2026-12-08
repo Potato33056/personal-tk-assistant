@@ -85,6 +85,60 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
   }
   function watch(baseline) {
     const previous = new Set(baseline.filter(entry => entry.status !== "collectionLoading").map(entry => entry.text));
+    const submissionWords = "已提交采集任务可前往采集箱查看或发布";
+    const submissionText = /^已提交采集任务[，,]?可前往采集箱查看或发布[。.]?$/;
+    const oldNotices = new Set();
+    let submittedAt;
+    function findNotice(node, accept) {
+      const checkText = textNode => {
+        const text = normalize(textNode.textContent || "").replace(/[，,。.]/g, "");
+        if (!text || !submissionWords.includes(text)) return;
+        for (let element = textNode.parentElement; element; element = element.parentElement) {
+          const content = normalize(element.textContent || "");
+          if (content.length > submissionWords.length + 2) return;
+          if (submissionText.test(content) && visibleSignal(element)) {
+            accept(element);
+            return;
+          }
+        }
+      };
+      if (node.nodeType === 3) {
+        checkText(node);
+      } else {
+        const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        while (texts.nextNode()) checkText(texts.currentNode);
+      }
+    }
+    if (document.body) findNotice(document.body, element => oldNotices.add(element));
+    function readSubmission(records) {
+      if (submittedAt !== undefined || attempts.get(sourceId)?.clickedAt === undefined || !inScope()) return;
+      for (const element of oldNotices) {
+        if (!element.isConnected || !submissionText.test(normalize(element.textContent || "")) || !visibleSignal(element))
+          oldNotices.delete(element);
+      }
+      const accept = element => {
+        for (const old of oldNotices) {
+          if (old === element || old.contains(element) || element.contains(old)) return;
+        }
+        submittedAt ??= Date.now();
+      };
+      for (const record of records) {
+        if (record.type === "childList") {
+          for (const node of record.addedNodes) findNotice(node, accept);
+        } else {
+          findNotice(record.target, accept);
+        }
+        if (submittedAt !== undefined) {
+          submissionObserver.disconnect();
+          return;
+        }
+      }
+    }
+    const submissionObserver = new MutationObserver(readSubmission);
+    if (document.body) submissionObserver.observe(document.body, {
+      subtree:true, childList:true, characterData:true, attributes:true,
+      attributeFilter:["class", "style", "hidden", "aria-hidden", "inert"]
+    });
     let pendingResult;
     let terminal;
     let started = false;
@@ -93,6 +147,7 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
     let navigationEvidence;
     const navigationApi = globalThis.navigation;
     const navigationHandler = event => {
+      readSubmission(submissionObserver.takeRecords?.() || []);
       let destination;
       try { destination = new URL(event.destination.url); } catch { return; }
       if (destination.origin !== location.origin) return;
@@ -106,9 +161,15 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
     };
     const dispose = () => {
       observer.disconnect();
+      submissionObserver.disconnect();
       navigationApi?.removeEventListener("navigate", navigationHandler);
     };
     function read() {
+      readSubmission(submissionObserver.takeRecords?.() || []);
+      if (submittedAt !== undefined) return {
+        status:"collectionSubmitted", sourceId, clickedAt:attempts.get(sourceId)?.clickedAt, submittedAt,
+        ...(navigationEvidence ? {navigation:navigationEvidence} : {})
+      };
       if (terminal) return {...terminal, sourceId};
       if (!inScope()) {
         terminal = {status: "collectionUnavailable", ...(navigationEvidence ? {navigation:navigationEvidence} : {})};
@@ -131,12 +192,11 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
       }
       if (pendingResult) {
         terminal = pendingResult;
-        dispose();
+        observer.disconnect();
         return {...terminal, sourceId};
       }
       if (!started) return {status: "collectionWaiting", sourceId};
       quietSince ??= now;
-      // A stable end of visible loading permits one ERP lookup, never a success verdict.
       const status = now - quietSince >= 12000 ? "collectionQuiet" : "collectionAwaitingResult";
       return {status, sourceId};
     }
@@ -169,7 +229,8 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
   const clickedAt = Date.now();
   attempts.get(sourceId).clickedAt = clickedAt;
   button.click();
-  attempts.get(sourceId).read();
+  const {submittedAt} = attempts.get(sourceId).read();
   const navigation = attempts.get(sourceId).navigation();
-  return {status: "collectionTriggered", sourceId, clickedAt, ...(navigation ? {navigation} : {})};
+  return {status: "collectionTriggered", sourceId, clickedAt,
+    ...(submittedAt !== undefined ? {submittedAt} : {}), ...(navigation ? {navigation} : {})};
 }

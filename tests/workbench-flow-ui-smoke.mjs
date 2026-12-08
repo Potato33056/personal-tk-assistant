@@ -13,7 +13,7 @@ self.run={id:'run-original',workflow:'collect_edit',status:'finished',quantity:5
 self.reset=count=>{self.rows=Array.from({length:count},(_,index)=>({id:'row-'+index,sid:String(900000+index),title:'Case '+index,status:index%4===0?'saved_verified':index%4===1?'needs_review':'collected',verified:index%4===0,updatedAt:Date.now()-index*1000,template:'TPU',issue:index%4===1?{kind:index%8===1?'review':'unknown',message:'模拟核对问题',retryable:index%8===1,runId:'run-original'}:undefined}));self.revision++;};self.reset(1000);
 self.detail=id=>{const row=self.rows.find(row=>row.id===id);return {...row,sourceTitle:'Original source '+id,source:{text:'Original product details iPhone 16\\nTPU transparent',urls:[],sku:['iPhone 16']},analysis:{template_name:'TPU',material_evidence:'透明 TPU 的来源说明',supported_models:[{name:'iPhone 16',evidence:'iPhone 16'}]},draft:{title:'Funda protectora para iPhone 16',description:'Descripción de prueba sin escritura real.'},reuse:{analysis:{status:'compatible',reason:'来源、图片与当前模型配置一致'},copy:{status:'invalidated',reason:'模板机型发生变化'},nextCalls:1},verificationDifferences:[{field:'images',message:'重开后图片数量与预期不一致'}]};};
 self.request=async(action,payload={})=>{self.calls.push({action,payload});
- if(action==='state'){const q=payload.query||{},result=workbenchProductPage(self.disconnected?[]:self.rows,q),selected=new Set(payload.selectedIds||[]),selectionRows=self.disconnected?[]:self.rows.filter(row=>selected.has(row.id)),queryKey=JSON.stringify([self.account,q,[...selected].sort()]);const base={revision:self.revision,queryKey,settings:self.settings,modelCatalog:self.modelCatalog,connection:{erp:self.disconnected?{connected:false,accountId:'',shops:[]}:{connected:true,accountId:self.account,shops:self.shops||[{id:'shop-mx',name:'模拟改品店',site:'MX'}]},source:{connected:true}},currentRun:self.disconnected?null:structuredClone(self.run),verificationAttention:self.disconnected?self.verificationAttention:null};
+ if(action==='state'){const q=payload.query||{},result=workbenchProductPage(self.disconnected?[]:self.rows,q),selected=new Set(payload.selectedIds||[]),selectionRows=self.disconnected?[]:self.rows.filter(row=>selected.has(row.id)),queryKey=JSON.stringify([self.account,q,[...selected].sort()]);const base={revision:self.revision,queryKey,settings:self.settings,modelCatalog:self.modelCatalog,readiness:self.readiness,connection:{erp:self.disconnected?{connected:false,accountId:'',shops:[]}:{connected:true,accountId:self.account,shops:self.shops||[{id:'shop-mx',name:'模拟改品店',site:'MX'}]},source:{connected:true}},currentRun:self.disconnected?null:structuredClone(self.run),verificationAttention:self.disconnected?self.verificationAttention:null};
   const response=payload.knownRevision===self.revision&&payload.knownQueryKey===queryKey?{...base,unchanged:true}:{...base,products:result.rows,counts:result.counts,pageInfo:{page:result.page,pageSize:result.pageSize,total:result.matches.length,pages:result.pages},runs:[structuredClone(self.run)],runPageInfo:{page:1,pageSize:20,total:1,pages:1},selection:{ids:selectionRows.map(row=>row.id),readyIds:selectionRows.filter(row=>row.status==='saved_verified'&&row.verified&&!row.pending).map(row=>row.id),pendingIds:[],issueIds:selectionRows.filter(row=>row.issue?.retryable).map(row=>row.id)}};
   self.payloads.push({count:self.rows.length,bytes:JSON.stringify(response).length,rows:response.products?.length||0,unchanged:response.unchanged===true});if(self.holdState)await new Promise(resolve=>self.pendingStates.push(resolve));return structuredClone(response);
  }
@@ -273,7 +273,7 @@ try{
  await page.locator('[name=modelsMode]').selectOption('manual');
  assert.equal(await page.locator('[name=latestModels]').isVisible(),true);
  await page.locator('[name=latestModels]').fill('iPhone 17 Pro');
- await page.locator('[name=modelsReferenceUrl]').fill('invalid while automatic');
+ assert.equal(await page.locator('[name=modelsReferenceUrl], [name=modelsReviewedOn]').count(),0);
  await page.locator('[name=modelsMode]').selectOption('auto');
  await page.locator('[name=temporaryShop]').selectOption('id-b');
  await page.locator('[data-wb-action=refresh-models]').click();
@@ -292,12 +292,17 @@ try{
  await page.evaluate(()=>{
    const item={id:'777001',sid:'888001',accountId:self.account,site:'MX',shopId:'id-b',sourceUrl:'https://www.shein.com.mx/p-p-888001.html'};
    const selection={items:[item],ready:true,accountId:self.account,source:'tiktok'};
+   self.modelCatalog=null;self.readiness={providerReady:true,capabilityReady:false};
    self.mount('workbench',{source:'tiktok',sources:{tiktok:'TikTok 采集箱',store:'店铺产品'},mount(host,_change,select){
      const button=document.createElement('button');button.textContent='复用快捷结果';button.type='button';
      button.addEventListener('click',()=>select(selection,{reuseShortcuts:true}));host.append(button);
      return {getSelection:()=>selection,selectSource:()=>true,destroy:()=>button.remove(),refresh:async()=>{}};
    }});
  });
+ await page.locator('[name=workflow][value=edit]').check();
+ await page.locator('[name=shop]').selectOption('id-b');
+ await page.locator('[data-wb=start]:enabled').waitFor();
+ report.checks.push('configured AI allows edit start without a capability test or model catalogue');
  await page.getByRole('button',{name:'复用快捷结果',exact:true}).click();
  await page.locator('[data-wb-shortcut-ref]').waitFor();
  assert.equal(await page.locator('[data-wb-shortcut-shop]').inputValue(),'id-b');

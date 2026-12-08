@@ -20,7 +20,7 @@ export function installWorkbenchBridge({chromeApi=globalThis.chrome,createExecut
   if(store.readActivity){const activity=await store.readActivity({collectionSince});pending=activity.pending||activity.active;}
   else{
     const state=await store.read();
-    pending=state.products.some(row=>['collect','claim'].includes(row.pending?.kind)&&!row.pending.readbackExhausted&&row.pending.startedAt>=collectionSince)||
+    pending=state.products.some(row=>['collect','claim'].includes(row.pending?.kind)&&!row.pending.awaitingSubmissionNotice&&!row.pending.readbackExhausted&&row.pending.startedAt>=collectionSince)||
       state.runs.some(run=>['queued','running','pausing','stopping'].includes(run.status));
   }
   if(pending)await chromeApi.alarms.create(ALARM,{delayInMinutes:.5});else await chromeApi.alarms.clear(ALARM);

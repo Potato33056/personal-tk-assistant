@@ -9,7 +9,7 @@ import {installWorkbenchBridge} from '../src/workbench-bridge.js';
 const now=Date.parse('2026-12-02T12:00:00Z');
 const proof={title:'Funda TPU para iPhone 16 Pro',category:'Fundas para móviles',features:'TPU',image:'https://img.ltwebstatic.com/case.jpg'};
 const catalog={entries:[{name:'大孔仿液态TPU',sha256:'fixture'}]};
-const source={text:proof.title,urls:[proof.image],sku:['iPhone 16 Pro']};
+const source={text:proof.title,title:proof.title,description:'TPU flexible',urls:[proof.image],sku:['iPhone 16 Pro']};
 test('automatic models need no manual fields and are pinned per run without changing defaults',async()=>{
  const f=fixture();await f.store.change(s=>{s.settings.latestModels=[];s.settings.modelsReferenceUrl='';s.settings.modelsReviewedOn='';s.settings.modelsMode='auto';});
  const catalog={version:1,sources:[{id:'apple',name:'Apple',url:'https://support.apple.com/en-us/108044',checkedAt:now,models:['iPhone 18 Pro','iPhone 17 Pro','iPhone 16 Pro']}]};
@@ -19,21 +19,23 @@ test('automatic models need no manual fields and are pinned per run without chan
  assert.deepEqual(state.settings.latestModels,[]);assert.equal(state.settings.modelsReferenceUrl,'');
  assert.deepEqual(state.runs[0].settings.latestModels,catalog.sources[0].models);
  assert.equal(state.runs[0].modelSources[0].url,catalog.sources[0].url);assert.equal(state.runs[0].modelSources[0].checkedAt,now);
- const detail=await engine.dispatch('detail',{id:state.products[0].id});assert.equal(detail.reuse.analysis.status,'compatible');
+ const detail=await engine.dispatch('detail',{id:state.products[0].id});assert.equal(detail.reuse.copy.status,'compatible');
 });
 function fixture(){
  const state=initialWorkbenchState(),calls=[];
- Object.assign(state.settings,{temporaryShop:'MX',latestModels:['iPhone 16 Pro'],modelsReviewedOn:'2026-12-02',modelsReferenceUrl:'https://example.test/models'});
+ Object.assign(state.settings,{temporaryShop:'MX',modelsMode:'manual',latestModels:['iPhone 16 Pro'],modelsReviewedOn:'2026-12-02',modelsReferenceUrl:'https://example.test/models'});
  state.capability={passed:true,signature:'sig'};
  const store=createMemoryWorkbenchStore(state),exec={
   runtime:{accountId:'A'},context:async()=>({erp:{connected:true,accountId:'A',shops:[{id:'shop',name:'MX',site:'MX'}]}}),
   discover:async()=>{calls.push('discover');return [];},
   sourceDetails:async p=>({...proof,sourceId:p.sid}),collect:async p=>{calls.push(p.sid);return {sourceId:p.sid,collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'new'};},
+  editSource:async p=>({...proof,sourceId:p.collectionReceiptSourceId||p.sid,specifications:['iPhone 16 Pro']}),
   verifyCollection:async()=>({found:true,collected:true,collectionOrigin:'verified',collectionCheck:'tiktok_pending'}),
   resolveNativeItems:async items=>items.map(row=>({...row,url:sourceUrl(row.sid),accountId:'A'})),
   erp:async(action,args)=>{calls.push([action,args.expectedItemId]);if(action==='source')return source;if(action==='fill')return {...args.draft,images:source.urls,sku:source.sku};if(action==='save'||action==='verifySaved')return args.expected;return {};}
  };
  const model={signature:async()=> 'sig',analyze:async(s,settings,before)=>{await before({signature:'sig'});calls.push('analyze');return {template_name:'大孔仿液态TPU',confidence:1,needs_review:false,image_issues:[],material_evidence:'TPU',case_type:'funda',supported_models:[{name:'iPhone 16 Pro',evidence:'iPhone 16 Pro'}]};},copy:async(a,s,sku,settings,before)=>{await before({signature:'sig'});calls.push('copy');return {title:proof.title,description:'TPU flexible',models:['iPhone 16 Pro']};}};
+ model.polish=async(_input,before)=>model.copy(null,null,null,null,before);
  let seq=0,clock=now;
  const build=()=>createWorkbenchEngine({store,createExecutor:()=>exec,createModel:()=>model,loadResources:async()=>({catalog,rules:{}}),id:()=>String(++seq),now:()=>clock});
  return {engine:build(),store,exec,model,calls,build,advance:ms=>{clock+=ms;}};
@@ -281,6 +283,31 @@ test('a spent Step A readback budget retains the slot and allows only an explici
  advance(30000);await engine.pollCollection();assert.equal(reads,0);
  await engine.dispatch('verifyCollection',{id:row.id});
  assert.equal(reads,1);assert.equal(sends,1);
+});
+test('pending without a submission notice skips background lookup and allows manual verification',async()=>{
+ const {engine,exec,store,advance}=fixture();
+ let reads=0,sends=0;
+ exec.collect=async(row,mark)=>{
+  sends++;
+  await mark({collectIntent:true,pending:{kind:'collect',awaitingSubmissionNotice:true},collectionTrace:{sourceId:row.sid}});
+  await mark({collectionClick:'collect',collectionTrace:{clickedAt:0}});
+  if(row.sid==='731')await mark({collectionTrace:{submittedAt:500}});
+  throw Object.assign(new Error('fixture: missing receipt'),{outcomeUnknown:true});
+ };
+ exec.verifyCollection=async row=>{reads++;return {found:true,collected:true,collectionCheck:'tiktok_pending',erpId:row.sid};};
+ await engine.start({workflow:'collect',quantity:2,urls:['731','732'].map(sourceUrl)});
+ await engine.drain();
+ const [submitted,pending]=(await store.read()).products;
+ assert.equal(submitted.pending.awaitingSubmissionNotice,undefined);
+ assert.equal(pending.pending.awaitingSubmissionNotice,true);
+ advance(30000);await engine.pollCollection();
+ assert.equal(reads,1);
+ assert.equal((await store.readProduct(submitted.id)).pending,null);
+ assert.equal((await store.readProduct(pending.id)).pending.awaitingSubmissionNotice,true);
+ await engine.dispatch('verifyCollection',{id:pending.id});
+ assert.equal(reads,2);
+ assert.equal((await store.readProduct(pending.id)).pending,null);
+ assert.equal(sends,2);
 });
 test('unconfirmed inbox keeps its slot while free slots advance in listing order',async()=>{
  const {engine,exec,store,calls}=fixture(),normal=exec.collect;
@@ -576,7 +603,14 @@ test('five collected items are edited exactly once when a save response is lost 
  assert.deepEqual(records.items.map(row=>row.outcome),sids.map(()=>'success'));assert.equal(records.run.succeeded,5);assert.equal(records.run.issues,0);assert.equal(records.run.remaining,0);
 });
 test('manual save with verified provenance requires zero AI configuration and blocks changed evidence',async()=>{
- const {engine,store,model,calls}=fixture();await engine.start({workflow:'collect_edit',quantity:1,urls:[sourceUrl('881')]});await engine.drain();
+ const {engine,store,exec,model,calls}=fixture(),erp=exec.erp;let live=source;
+ exec.erp=async(action,args)=>{
+  if(action==='source')return live;
+  const result=await erp(action,args);
+  if(action==='save')live={...live,title:result.title,description:result.description};
+  return result;
+ };
+ await engine.start({workflow:'collect_edit',quantity:1,urls:[sourceUrl('881')]});await engine.drain();
  const row=(await store.read()).products[0];await engine.dispatch('saveDraft',{id:row.id,title:proof.title,description:'Mi texto manual'});
  model.signature=async()=>{throw Error('removed key');};await store.change(s=>{s.capability=null;});
  const expectedPaid=calls.filter(x=>x==='analyze'||x==='copy').length;
@@ -584,7 +618,12 @@ test('manual save with verified provenance requires zero AI configuration and bl
  await engine.dispatch('saveDraft',{id:row.id,title:proof.title,description:'Segunda revisión'});
  await store.change(s=>{s.settings.latestModels.push('iPhone 15');});
  await engine.start({workflow:'edit',quantity:1,ids:[row.id]});await engine.drain();
- const changed=await store.readProduct(row.id);assert.equal(changed.status,'needs_review');assert.equal(changed.manualDraft.description,'Segunda revisión');assert.match(changed.error,/依据|规则/);
+ assert.equal((await store.readProduct(row.id)).verified.description,'Segunda revisión');
+ await engine.dispatch('saveDraft',{id:row.id,title:proof.title,description:'Tercera revisión'});
+ const readSource=exec.editSource;
+ exec.editSource=async row=>({...await readSource(row),features:'Ahora las especificaciones son distintas.'});
+ await engine.start({workflow:'edit',quantity:1,ids:[row.id]});await engine.drain();
+ const changed=await store.readProduct(row.id);assert.equal(changed.status,'needs_review');assert.equal(changed.manualDraft.description,'Tercera revisión');assert.match(changed.error,/已变化/);
  assert.equal(calls.filter(x=>x==='analyze'||x==='copy').length,expectedPaid);
 });
 test('legacy verified row binds only when current native lookup and local history are both unique',async()=>{
@@ -619,7 +658,7 @@ test('an old batch cannot claim a newer batch’s receipt before or after readba
  assert.equal(after.runs.find(run=>run.id===current.runId).succeeded,1);assert.equal(reads,1);
 });
 test('AI acknowledgement clears only the unresolved count, retains call history and appends the audit event',async()=>{
- const {engine,store,model}=fixture();model.analyze=async(s,c,before)=>{await before({signature:'sig'});throw Object.assign(Error('lost'),{outcomeUnknown:true});};
+ const {engine,store,model}=fixture();model.polish=async(_input,before)=>{await before({signature:'sig'});throw Object.assign(Error('lost'),{outcomeUnknown:true});};
  const {runId}=await engine.start({workflow:'collect_edit',quantity:1,urls:[sourceUrl('79')]});await engine.drain();
  let records=await engine.dispatch('records',{runId});assert.equal(records.run.unknownCallCount,1);
  const row=(await store.read()).products[0];await engine.dispatch('acknowledge',{id:row.id,pendingId:row.pending.id});

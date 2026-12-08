@@ -230,6 +230,19 @@ export async function readSupplierProduct(expectedId, options = {}) {
         }
       }
       const result = {sourceId, title: title.slice(0, 400), category: category.slice(0, 750), image, imageLabel, features};
+      if (options.editDetails) {
+        const variants = [product?.hasVariant].flat().filter(Boolean);
+        const visibleOptions = query(
+          '.product-intro__size [role="radio"],.product-intro__size button,.product-intro__size-radio,.product-intro__size-select [role="option"],[data-testid="size-option"]'
+        );
+        result.description = safeText(product?.description).slice(0, 12000);
+        result.specifications = [...new Set([
+          ...visibleOptions.filter(element => !element.matches(':disabled,[aria-disabled="true"],[class*="soldout" i]'))
+            .map(element => safeText(element.innerText || element.getAttribute("aria-label") || element.title)),
+          ...variants.flatMap(variant => [variant.name, variant.size]).map(safeText),
+          ...properties
+        ].filter(Boolean))].slice(0, 120);
+      }
       if (options.collectionDetails) result.collectionDetailsReady = !options.observation;
       if (options.market) result.market = await marketFields(product, images);
       return result;

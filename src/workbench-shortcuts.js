@@ -1,4 +1,4 @@
-import {fail,fingerprint,safeProductImage,compact,hasModel,expandModels} from './workbench-model.js';
+import {fail,fingerprint,safeProductImage,compact} from './workbench-model.js';
 import {createMiaoshouImageHistory} from './miaoshou-page-tools-history.js';
 
 export const shortcutTitleKey=(accountScope,source,id,site)=>'personal:miaoshouTitleResult:'+JSON.stringify([accountScope,source,id,site||'']);
@@ -10,10 +10,6 @@ export function checkShortcutTitle(title,rules){
  if((rules.forbidden_terms||[]).some(term=>compact(title).includes(compact(term))))
   throw shortcutError('快捷标题含禁用词，请先复核。');
  return title.trim();
-}
-
-export function shortcutDraft(draft,title,models,sku){
- return {...draft,title,models:models.filter(model=>hasModel(title,model)&&hasModel(expandModels(sku.join('\n')),model))};
 }
 
 export function shortcutImages(sourceUrls,choices){

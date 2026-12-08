@@ -140,7 +140,7 @@ test('release dialog closure is a submit receipt; an open dialog fifteen seconds
   }
 });
 
-function collectorFixture({colors=[],selected=[],product=sourceId,withPanel=true,onClick=()=>{},search=''}={}){
+function collectorFixture({colors=[],selected=[],product=sourceId,withPanel=true,onClick=()=>{},search='',oldNotice}={}){
   let now=0,signal='',clicks=0,navigate;
   const url='https://www.shein.com.mx/p-p-'+sourceId+'.html';
   const visibleElement={matches:()=>false,getRootNode:()=>({})};
@@ -148,28 +148,66 @@ function collectorFixture({colors=[],selected=[],product=sourceId,withPanel=true
   const panel=element('',{'.earth-wxt-collect-panel-button-group earth-wxt-button.earth-wxt-button':[button]},visibleElement);
   const radios=selected.map(label=>element('',{}, {getAttribute:name=>name==='aria-label'?label:'true'}));
   const signalParent=element('',{}, {matches:()=>false,getRootNode:()=>({})});
+  const body=element('',{},visibleElement);
+  const makeNotice=(text,shown=true)=>{
+    const parent=element(text,{}, {...visibleElement,parentElement:body,getClientRects:()=>shown?[{}]:[]});
+    return {nodeType:3,textContent:text,parentElement:parent};
+  };
+  let notices=oldNotice?[makeNotice(oldNotice)]:[];
+  let observeNotices;
   const inspect=isolated(inspectPage,{
     location:new URL(url+search),URL,getComputedStyle,Date:{now:()=>now},
     Node:{TEXT_NODE:3},NodeFilter:{SHOW_TEXT:4},setTimeout(){},
     navigation:{addEventListener(_type,listener){navigate=listener;},removeEventListener(){}},
-    MutationObserver:class {observe(){} disconnect(){}},
+    MutationObserver:class {
+      constructor(callback){this.callback=callback;}
+      observe(root){if(root===body)observeNotices=this.callback;}
+      disconnect(){if(observeNotices===this.callback)observeNotices=undefined;}
+    },
     document:{
+      body,
       scripts:[{textContent:'window.gbRawData = '+JSON.stringify({modules:{
         productInfo:{goods_id:product,title:'fixture } label'},
         saleAttr:{mainSaleAttribute:{info:colors.map(([attr_value,goods_id])=>({attr_name:'Color',attr_value,goods_id}))}}
       }})+'; window.unrelated = true;'}],
       querySelectorAll:css=>({'.earth-wxt-collect-panel':withPanel?[panel]:[],
         '.main-sales-attr__color-container [role="radio"]':radios,'*':[button]})[css]||[],
-      createTreeWalker(){
-        const currentNode=signal?{textContent:signal,parentElement:signalParent}:null;
-        let read=false;
-        return {currentNode,nextNode(){if(read||!currentNode)return null;read=true;return currentNode;}};
+      createTreeWalker(root){
+        const nodes=root===body?notices:root===panel&&signal?[{textContent:signal,parentElement:signalParent}]:
+          notices.filter(node=>node.parentElement===root);
+        let index=-1;
+        return {get currentNode(){return nodes[index];},nextNode(){return nodes[++index]||null;}};
       }
     }
   });
   return {inspect:(id=sourceId,observe=false)=>inspect(id,observe,{url}),advance(at,text){now=at;signal=text;},
+    addNotice(text,shown){
+      const node=makeNotice(text,shown);
+      notices.push(node);
+      observeNotices?.([{type:'childList',addedNodes:[node]}]);
+      return node;
+    },
+    oldNoticeChanged(){observeNotices?.([{type:'attributes',target:notices[0].parentElement}]);},
+    removeNotices(){notices=[];},
     clicks:()=>clicks};
 }
+
+test('only a new visible submission toast outside the plugin panel is latched for this click',()=>{
+  const text='已提交采集任务，可前往采集箱查看或发布';
+  const f=collectorFixture({oldNotice:text});
+  assert.equal(f.inspect().submittedAt,undefined);
+  f.oldNoticeChanged();
+  f.addNotice(text,false);
+  f.addNotice('采集成功');
+  f.addNotice('Guía de tallas');
+  assert.equal(f.inspect(sourceId,true).submittedAt,undefined);
+  f.advance(14500,'正在采集');
+  f.addNotice(text+'。');
+  f.removeNotices();
+  const result=f.inspect(sourceId,true);
+  assert.deepEqual([result.status,result.sourceId,result.clickedAt,result.submittedAt],['collectionSubmitted',sourceId,0,14500]);
+  assert.equal(f.clicks(),1);
+});
 
 test('collection quiet requires twelve seconds after loading ends and a new loading signal resets the clock',()=>{
   const f=collectorFixture();

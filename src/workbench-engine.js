@@ -1,8 +1,9 @@
-import {clone,fail,cleanText,cleanSettings,sourceId,sourceUrl,collectionSourceId,validateEditSettings,validateAnalysis,resolveCatalogEntry,validateDraft,analysisFingerprint,productFingerprint,fingerprint,classifyWorkbenchIssue,verificationDifferences,workbenchAnalysisProvenance,workbenchCopyProvenance} from './workbench-model.js';
+import {clone,fail,cleanText,cleanSettings,sourceId,sourceUrl,collectionSourceId,safeProductImage,productFingerprint,fingerprint,classifyWorkbenchIssue,verificationDifferences} from './workbench-model.js';
 import {screenWorkbenchSource} from './workbench-executor.js';
 import {effectiveModelSettings,usableModelSources} from './workbench-phone-models.js';
 import {resolveWorkbenchShop,workbenchShopLabel} from './workbench-shops.js';
-import {resolveShortcutRefs,shortcutDraft,shortcutImages} from './workbench-shortcuts.js';
+import {resolveShortcutRefs,shortcutImages} from './workbench-shortcuts.js';
+import {cleanEditSupplier,editModelEvidence,editTitleModels,emptyEditDescription,validateEditCopy} from './workbench-edit-copy.js';
 import {describeCollectionNavigation} from './workbench-collection-navigation.js';
 import {runSummary,workbenchQueryKey,workbenchTerminal as terminal,batchCollectionOrigins,collectionCounts,collectionQuota,collectionActions,workbenchWaitingForSource,isPublishedPrecheckSlot} from './workbench-query.js';
 const complete=new Set(['saved_verified','published','submitted','publish_unknown','publish_failed']);
@@ -30,6 +31,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
  const workers=new Map(),shopViews=new Map(),collectionQueries=new Map(),armedCollections=new Set();
 
  const resources=()=>resourcesPromise??=Promise.resolve().then(loadResources).catch(e=>{resourcesPromise=null;throw e});
+ const modelPreferences=()=>Promise.resolve().then(()=>loadModels()).catch(()=>null);
  const rowAt=(s,pid)=>{const p=s.products.find(p=>p.id===pid);if(!p)throw fail('商品记录不存在，请刷新列表。');return p};
  const runAt=(s,rid)=>{const r=s.runs.find(r=>r.id===rid);if(!r)throw fail('任务不存在。');return r};
  async function change(fn){const result=await store.change(fn);onChange();return result;}
@@ -188,6 +190,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   const origin=batchCollectionOrigins(run)[p.id]||'';
   run.items||={};run.items[p.id]={id:p.id,sid:p.sid,title:sourceTitle(p.title,p.sourceTitle),collectionSlot:run.items[p.id]?.collectionSlot||'',...(fresh?{status:'candidate',stage:'待处理',outcome:'pending'}:{erpId:p.erpId||'',status:p.status,stage:p.stage,error:p.error||'',updatedAt:p.updatedAt,collectionOrigin:origin,collectionCheck:p.collectionCheck||'',collectionPresence:p.collectionPresence||'',collectionMethod:p.collectionMethod||'',collectionCheckedAt:p.collectionCheckedAt||0,collectionRecordAt:p.collectionRecordAt||'',collectionPending:['collect','claim'].includes(p.pending?.kind),collectionStartedAt:p.pending?.startedAt||0,...(p.pending?.readbackExhausted?{collectionReadbackExhausted:true}:{}),collectionQueryCount:p.collectionQueryCount||0,retryable:p.issue?.runId===run.id&&p.issue.retryable===true,outcome:run.results?.[p.id]||'pending'})};
   if(!fresh&&p.collectionReceiptSourceId)run.items[p.id].collectionReceiptSourceId=p.collectionReceiptSourceId;
+  if(!fresh&&p.pending?.awaitingSubmissionNotice)run.items[p.id].awaitingSubmissionNotice=true;
   if(p.publicationReceipt?.runId===run.id)run.items[p.id].publicationReceipt=clone(p.publicationReceipt);
  }
  function recordOutcome(s,run,p,outcome,message){
@@ -288,8 +291,12 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
      if(trace.dispatchAt!==undefined&&current.dispatchAt===undefined)
        event(s,r,p.id,'采集跳转诊断','发起按钮调用时间 '+new Date(trace.dispatchAt).toISOString());
      if(trace.clickedAt!==undefined&&current.clickedAt===undefined){
-       event(s,r,p.id,'妙手接单状态','按钮已触发，未收到接单回执。');
+       if(trace.submittedAt===undefined)event(s,r,p.id,'妙手接单状态','按钮已触发，等待妙手提交提示。');
        event(s,r,p.id,'采集跳转诊断','页面记录的点击时间 '+new Date(trace.clickedAt).toISOString());
+     }
+     if(trace.submittedAt!==undefined&&current.submittedAt===undefined&&p.pending?.kind==='collect'){
+       delete p.pending.awaitingSubmissionNotice;
+       event(s,r,p.id,'妙手接单状态','已收到本次提交提示，开始核验入箱。');
      }
      if(trace.navigationDiagnostics&&!current.navigationDiagnostics){
        for(const message of describeCollectionNavigation(trace.navigationDiagnostics))event(s,r,p.id,'采集跳转诊断',message);
@@ -304,7 +311,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
     }else delete values.collectionTrace;
    }
    if(p.pending&&(values.collectionClick||values.collectionFailureObserved||values.collectionReadbackExhausted)){
-    if(values.collectionClick===p.pending.kind){p.pending.clicked=true;p.pending.clickedAt=now();}
+    if(values.collectionClick===p.pending.kind){p.pending.clicked=true;p.pending.clickedAt??=now();}
     if(values.collectionFailureObserved&&p.pending.clicked===true)p.pending.failureObserved=true;
     if(values.collectionReadbackExhausted)p.pending.readbackExhausted=true;
     delete values.collectionClick;
@@ -388,7 +395,6 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
    if(token&&error.code!=='WORKBENCH_STALE')await applyPaid(token,fence,(_s,_r,row,call)=>{
     call.status=error.outcomeUnknown?'unknown':'failed';call.finishedAt=now();
     if(error.receipt)call.receipt=clone(error.receipt);
-    if(error.visionDiagnostic)call.diagnostic=clone(error.visionDiagnostic);
     if(error.outcomeUnknown)row.pending.unknown=true;
     else row.pending=null;
    });
@@ -451,7 +457,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   }else if(p.collectionCheck==='query_error'){
    p.error='入箱查询未完成：'+cleanText(result.reason,240);
   }else{
-   const clicked=p.pending?.kind==='collect'&&p.pending.clicked===true&&!p.collectionTrace?.requestReceipt;
+   const clicked=p.pending?.kind==='collect'&&p.pending.clicked===true&&p.collectionTrace?.submittedAt===undefined&&!p.collectionTrace?.requestReceipt;
    if(p.pending)p.stage='结果待核对';
    p.error=result.found?'已找到采集记录，尚未在 TikTok 未发布列表核实。':(clicked?'按钮已触发，未收到接单回执。':'')+'尚未在当前账号确认原货源入箱。';
   }
@@ -469,14 +475,8 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
  function manualSaveReason(p){
   if(p.pending||p.publishPreparation)return '请先核对上次操作回执。';
   if(['submitted','published','publish_unknown','publishing','publish_failed'].includes(p.status)||p.removed)return '当前商品状态不支持手工保存。';
-  if(!p.source?.text||!p.source?.urls?.length||!p.source?.sku?.length)return '缺少已核对的来源、图片或 SKU。';
-  if(!p.analysis||!p.draft)return '缺少改品分析或文案。';
-  if(!p.analysisProvenance&&!p.verified&&!p.manualBasis)return '缺少已核验的分析依据，请先核对原任务。';
+  if(!p.collected&&!p.collectionVerified&&!p.verified&&!['collected','saved_verified'].includes(p.status))return '请先核验商品已进入 TikTok 采集箱。';
   return '';
- }
- function storedAnalysisSignature(row){
-  if(row.analysisSignature)return row.analysisSignature;
-  try{return JSON.parse(row.analysisProvenance).signature||'';}catch{return '';}
  }
  function publishPreparation(row,runs=[]){
   if(row.publishPreparation)return row.publishPreparation;
@@ -539,6 +539,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   if(['save','fill'].includes(kind)&&p.saveExpected){const result=await exec.erp('verifySaved',{...erpTarget(p),shop:p.temporaryShop,expected:p.saveExpected});const differences=verificationDifferences(result,p.saveExpected);if(differences.length)throw Object.assign(fail('重新打开的商品内容仍不一致，请先检查妙手保存结果。'),{verificationDifferences:differences,saveActual:result});await markItem(fence,{pending:null,status:'saved_verified',publishBasis:id(),verified:result,verifiedShopId:p.editShopId,saveExpected:null,saveActual:null,verificationDifferences:[],manualDraft:null,manualBasis:null,issue:null,title:result.title,stage:'保存核验通过',error:''});return true;}
   if(publicationKind(kind)){const run=await readRun(rid),result=await exec.publication({...p,finalShopId:p.finalShopId||run.shopId,finalShop:p.finalShop||run.shop});await markItem(fence,checkedPublicationValues(p,run,normalizePublication(result)));return true;}
   if(['collect','claim'].includes(kind)&&exec.verifyCollection){
+   if(p.pending.awaitingSubmissionNotice)throw fail('上次采集未收到妙手提交提示，请先手动核验入箱。','WORKBENCH_COLLECTION_UNKNOWN');
    const result=await exec.verifyCollection(p);
    const {published,collected,workflow,claim}=await settleItem(fence,s=>{
     const run=runAt(s,rid),row=rowAt(s,p.id),confirmed=collectionResult(row,result,s);
@@ -579,94 +580,89 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   await exec.verifyShortcutContent(scope,selected);
   return selected;
  }
- function assessmentSource(source,urls=[],hashes=[]){
-  return urls.length?{...source,urls:[...source.urls,...urls],imageHashes:[...(source.imageHashes||[]),...hashes]}:source;
- }
  async function edit(exec,model,r,product,res,fence){
-  const pid=product.id,settings=r.settings;let p=await readProduct(pid);await checkpoint(r.id);
-  if(r.manualOnly&&(!p.manualDraft||manualSaveReason(p)))throw fail('手工文案或已核验的依据已变化，请重新核对。','WORKBENCH_SOURCE_CHANGED');
-  if(r.editShopId)checkEditShop(p,r.editShopId);
+  const settings=r.settings;
+  let p=await readProduct(product.id);
+  await checkpoint(r.id);
+  if(r.manualOnly&&(!p.manualDraft||manualSaveReason(p)))throw fail('手工草稿或商品状态已变化，请重新核对。','WORKBENCH_SOURCE_CHANGED');
+  checkEditShop(p,r.editShopId);
   const promotion=await promotionInput(exec,r,p,res.rules);
-  if(promotion&&p.manualDraft)throw fail('商品已有手工草稿，请先处理草稿再复用快捷结果。','WORKBENCH_SHORTCUT_REVIEW');
-  await markItem(fence,{status:'processing',stage:'核对改品店铺',editShopId:r.editShopId||p.editShopId||'',error:''});
-  const target={...erpTarget(p),shop:r.editShopId||settings.temporaryShop,...(r.editShopId?{expectedShopId:r.editShopId}:{})};
+  if(promotion&&p.manualDraft)throw fail('请先处理手工草稿，再复用快捷结果。','WORKBENCH_SHORTCUT_REVIEW');
+  await markItem(fence,{status:'processing',stage:'核对货源和当前 SKU',editShopId:r.editShopId,error:''});
+  const supplier=cleanEditSupplier(await exec.editSource(p));
+  if(supplier.sourceId!==collectionSourceId(p)||!supplier.title)throw fail('缺少可独立核对的货源规格。','WORKBENCH_MODEL_REVIEW');
+  const target={...erpTarget(p),shop:r.editShopId,expectedShopId:r.editShopId};
   await mutation(fence,'prepareShop',()=>exec.erp('prepareShop',target));
   await markItem(fence,{temporaryShop:settings.temporaryShop,collected:true,pending:null});
-  let source=await exec.erp('source',target);
-  if(typeof source.text!=='string'||!Array.isArray(source.urls)||!source.urls.length||!Array.isArray(source.sku))throw fail('来源商品、图片或 SKU 无法核对。');
-  const {sku,detailImages:liveDetailImages}=source;
-  if(!sku.length||sku.some(value=>!cleanText(value)))throw fail('妙手当前没有可核对的 SKU，请先在编辑页核对。','WORKBENCH_REVIEW');
-  let appendUrls=[],shortcutImageHashes=[];
-  if(promotion){
-   if(promotion.title&&(source.title?.trim()!==promotion.title||!source.text.startsWith(source.title+'\n')))
-    throw fail('实际改品店铺的商品标题与快捷回执不一致。','WORKBENCH_SHORTCUT_REVIEW');
-   if(promotion.title)source={...source,text:(promotion.originalTitle+source.text.slice(source.title.length)).slice(0,22000)};
-   appendUrls=shortcutImages(source.urls,promotion.images);
+  const live=await exec.erp('source',target);
+  const {sku,urls,detailImages=[]}=live;
+  if(!Array.isArray(sku)||!sku.length||sku.some(value=>!cleanText(value)))throw fail('妙手当前商品缺少可核对的 SKU。','WORKBENCH_MODEL_REVIEW');
+  if(!Array.isArray(urls)||!urls.length||urls.some(url=>!safeProductImage(url)))throw fail('妙手当前商品缺少可用的来源产品图。','WORKBENCH_REVIEW');
+  const evidence=editModelEvidence(supplier,sku,settings);
+  await markItem(fence,{editModelEvidence:evidence,sourceTitle:supplier.title,sourceImages:urls,appliedSku:sku,
+   source:{text:[supplier.title,supplier.description,supplier.features,...supplier.specifications].filter(Boolean).join('\n'),urls,sku}});
+  if(!evidence.latest.length)throw fail('货源规格与妙手 SKU 未能共同核实最新机型。','WORKBENCH_MODEL_REVIEW');
+  p=await readProduct(p.id);
+  const prior=p.manualBasis||p.verified;
+  const shown={title:cleanText(live.title,22000),description:cleanText(live.description,22000)};
+  const sameSaved=prior&&shown.title===prior.title&&shown.description.replace(/\s+/g,' ')===prior.description.replace(/\s+/g,' ')&&fingerprint(sku)===fingerprint(prior.sku);
+  const original=sameSaved&&p.editOriginal?p.editOriginal:sameSaved?{title:supplier.title,description:supplier.description}:shown;
+  if(promotion?.title&&shown.title!==promotion.title)throw fail('改品店铺的商品标题与快捷回执不一致。','WORKBENCH_SHORTCUT_REVIEW');
+  if(p.manualDraft&&p.shortcutImageUrls?.length&&(!sameSaved||fingerprint(detailImages)!==fingerprint(prior.images)||String(p.verifiedShopId||p.editShopId)!==r.editShopId))
+   throw fail('当前快捷图、SKU 或店铺与原保存依据不一致。','WORKBENCH_SHORTCUT_REVIEW');
+  const appendUrls=promotion?shortcutImages(urls,promotion.images):sameSaved&&p.shortcutImageUrls?.length?shortcutImages(urls,p.shortcutImageUrls.map(url=>({url}))):[];
+  const evidenceKey=fingerprint({supplier,sku,urls,appendUrls,shopId:r.editShopId});
+  if(p.manualDraft&&(p.manualEvidenceKey&&p.manualEvidenceKey!==evidenceKey||prior&&!sameSaved))
+   throw fail('手工草稿的货源、商品内容、图片或 SKU 已变化。','WORKBENCH_SOURCE_CHANGED');
+  const baseTitle=promotion?.title||original.title||supplier.title;
+  const copyKey=fingerprint({evidenceKey,original,baseTitle,latest:evidence.latest,forbiddenTerms:res.rules.forbidden_terms,titleLimit:res.rules.title_max_characters});
+  await markItem(fence,{editOriginal:original});
+  let draft=p.manualDraft||(p.editCopyKey===copyKey?p.draft:null);
+  let copyStatus=p.manualDraft?'manual':draft?'reused':'local';
+  if(!draft){
+   const titleReady=(()=>{try{validateEditCopy({title:baseTitle,description:'.'},evidence,settings,res.rules);return true;}catch{return false;}})();
+   const blank=!original.description;
+   if(blank)emptyEditDescription(supplier,evidence.latest.slice(0,1));
+   if(blank&&titleReady)draft={title:baseTitle,description:emptyEditDescription(supplier,editTitleModels(baseTitle,evidence))};
+   else{
+    const signature=await model.signature();
+    await settleItem(fence,(_s,run)=>{
+     if(run.signature&&run.signature!==signature)throw fail('AI 服务或模型配置已变化，请重新核对任务。','WORKBENCH_AI_SCOPE');
+     run.signature=signature;
+    });
+    await markItem(fence,{stage:'整理标题并润色西语描述'});
+    const task=await paid(r.id,p.id,'copy',before=>model.polish({supplier,originalDescription:original.description,baseTitle,evidence,titleReady},before),fence);
+    const {_receipt,reviewReason,...copy}=task.result;
+    try{
+     if(cleanText(reviewReason))throw fail(cleanText(reviewReason,800),'WORKBENCH_DESCRIPTION_REVIEW');
+     const title=titleReady?baseTitle:copy.title;
+     draft=validateEditCopy({...copy,title,description:blank?emptyEditDescription(supplier,editTitleModels(title,evidence)):copy.description},evidence,settings,res.rules);
+    }catch(error){await finishPaid(task.token,fence,{},_receipt);throw error;}
+    await finishPaid(task.token,fence,{draft,editOriginal:original,editEvidenceKey:evidenceKey,editCopyKey:copyKey},_receipt);
+    copyStatus='generated';
+   }
   }
-  delete source.detailImages;
-  p=await readProduct(pid);const sourceShape=s=>({text:s?.text,urls:s?.urls,sku:s?.sku}),plain=text=>String(text||'').replace(/\s+/g,' ').trim(),basis=p.manualBasis||p.verified;
-  // ERP now exposes our saved copy. Retain the original source evidence only when
-  // current text/SKU exactly match our own verified receipt and images still match.
-  if(p.source&&basis&&fingerprint(source.urls)===fingerprint(p.source.urls)&&fingerprint(source.sku)===fingerprint(basis.sku)&&plain(source.text)===plain([basis.title,basis.description,...basis.sku].join('\n').slice(0,22000)))source={...clone(p.source),urls:source.urls};
-  if(r.manualOnly&&p.shortcutImageUrls?.length){
-   if(fingerprint(liveDetailImages)!==fingerprint(basis?.images)||String(p.verifiedShopId||p.editShopId)!==r.editShopId)
-    throw fail('手工保存前的快捷图或店铺与原四项核验不一致。','WORKBENCH_SHORTCUT_REVIEW');
-   appendUrls=shortcutImages(source.urls,p.shortcutImageUrls.map(url=>({url})));
-  }
-  const sameSource=fingerprint(sourceShape(p.source))===fingerprint(sourceShape(source));
-  if(p.manualDraft&&!r.regenerate&&!sameSource)throw fail('当前妙手内容与手工文案依据已变化，请先核对来源与 SKU；未重新生成或覆盖手工文案。','WORKBENCH_SOURCE_CHANGED');
-  const sameImages=fingerprint(appendUrls)===fingerprint(p.shortcutImageUrls||[]);
-  if(sameSource&&sameImages&&p.analysis&&!r.regenerate&&model.verifySource){
-   const previous=assessmentSource(p.source,appendUrls,p.shortcutImageHashes);
-   const checked=await model.verifySource(assessmentSource(source,appendUrls),previous.imageHashes);
-   source.imageHashes=checked.slice(0,source.urls.length);
-   shortcutImageHashes=checked.slice(source.urls.length);
-  }else if(sameSource&&p.source?.imageHashes)source.imageHashes=p.source.imageHashes;
-  let analysisSource=assessmentSource(source,appendUrls,shortcutImageHashes);
-  let analysis=p.analysis,review=p.review;const signature=r.manualOnly?storedAnalysisSignature(p):r.signature||'',analysisKey=workbenchAnalysisProvenance(analysisSource,signature,settings,res),manualBasis=Boolean(p.manualDraft&&basis&&sameSource&&analysis);
-  const reusable=Boolean(sameSource&&sameImages&&analysis&&!r.regenerate&&(p.analysisProvenance===analysisKey||manualBasis&&!p.analysisProvenance));
-  if(r.analysisReuseOnly&&!reusable)throw fail('当前依据与已有识图结果不一致，已停止改品。','WORKBENCH_SOURCE_CHANGED');
-  await markItem(fence,{source:clone(source),...(!sameSource?{manualDraft:null}:{}),sourceTitle:p.sourceTitle||source.text.split('\n')[0],sourceImages:source.urls,image:p.image||source.urls[0]});
-  if(p.manualDraft&&!r.regenerate&&!reusable)throw fail('当前分析、来源或规则与手工文案不一致，请复核原始依据。','WORKBENCH_SOURCE_CHANGED');
-  let reuse={analysis:{status:reusable?(manualBasis&&!p.analysisProvenance?'manual_basis':'reused'):analysis?'invalidated':'missing',reason:reusable?'来源、图片与当前规则已核对；保留已有分析。':r.regenerate?'已明确选择重新生成。':'来源、模型、规则或工艺版本尚未确认一致。'},copy:{status:p.manualDraft?'manual':'pending',reason:p.manualDraft?'保留本人手工文案，保存核验不自动生成。':'待核对分析与实际 SKU。'},nextCalls:(reusable?0:1)+(p.manualDraft?0:1)};
-  await markItem(fence,{reuse});
-  if(!reusable){
-   await markItem(fence,{stage:'检查来源图并匹配工艺',analysis:null,review:null});
-   const task=await paid(r.id,pid,'analyze',before=>model.analyze(analysisSource,settings,before,{miaoshouId:p.erpId}),fence);
-   const {_receipt,_imageHashes,...assessment}=task.result;analysis=assessment;
-   if(_imageHashes){source.imageHashes=_imageHashes.slice(0,source.urls.length);shortcutImageHashes=_imageHashes.slice(source.urls.length);}
-   analysisSource=assessmentSource(source,appendUrls,shortcutImageHashes);
-   reuse={...reuse,analysis:{status:'generated',reason:'本次已取得新的分析回执。'}};
-   await finishPaid(task.token,fence,{analysis,source:clone(source),shortcutImageUrls:appendUrls,shortcutImageHashes,analysisProvenance:workbenchAnalysisProvenance(analysisSource,signature,settings,res),reuse},_receipt);review=null;
-  }
-  const supported=validateAnalysis(analysis,analysisSource,res.catalog,settings,review);
-  const template=resolveCatalogEntry(res.catalog.entries,analysis.template_name).name;
-  await checkpoint(r.id);
-  await markItem(fence,{template,evidence:analysis.material_evidence,stage:'核对当前 SKU',appliedSku:sku});
-  p=await readProduct(pid);const copyKey=workbenchCopyProvenance(analysis,analysisSource,sku,signature,settings,res);let draft=promotion?null:p.manualDraft||(!r.regenerate&&p.copyProvenance===copyKey?p.draft:null);
-  if(!draft||r.regenerate){await markItem(fence,{stage:'生成西语标题与描述'});const task=await paid(r.id,pid,'copy',before=>model.copy({...analysis,_review:review},analysisSource,sku,settings,before),fence);const {_receipt,...copy}=task.result;draft=copy;reuse={...reuse,copy:{status:'generated',reason:'本次已取得新的文案回执。'},nextCalls:0};await finishPaid(task.token,fence,{draft,copyProvenance:copyKey,reuse},_receipt);}
-  else{reuse={...reuse,copy:{status:p.manualDraft?'manual':'reused',reason:p.manualDraft?'保留手工修改，未调用文案生成。':'来源、分析、SKU、模型与规则一致，复用已有文案。'},nextCalls:0};await markItem(fence,{reuse});}
-  if(promotion?.title)draft=shortcutDraft(draft,promotion.title,supported,sku);
-  try{validateDraft(draft,supported,sku,settings,res.rules);}
-  catch(error){if(promotion)throw fail(error.message,'WORKBENCH_SHORTCUT_REVIEW');throw error;}
+  draft=validateEditCopy(draft,evidence,settings,res.rules);
   if(promotion){
    const current=resolveShortcutRefs(r.shortcutRefs,await loadShortcuts(r.shortcutScope),res.rules);
    if(fingerprint(current)!==fingerprint(promotion))throw fail('快捷回执已变化，请重新选择。','WORKBENCH_SHORTCUT_REVIEW');
    await exec.verifyShortcutContent({...r.shortcutScope,site:'MX',shopId:r.editShopId},current);
-   if(appendUrls.length&&model.verifySource&&analysisSource.imageHashes.length===analysisSource.urls.length)
-    await model.verifySource(analysisSource,analysisSource.imageHashes);
   }
-  await checkpoint(r.id);await markItem(fence,{draft:clone(draft),stage:'填写文案和来源产品图'});
-  const shortcutFields=promotion?{appendUrls,shortcutTitle:promotion.title,detailSlots:promotion.images.filter(item=>item.position==='detail').map(({index,url})=>({index,url}))}:
-   appendUrls.length?{appendUrls,detailSlots:liveDetailImages.map((url,index)=>({index,url}))}:{};
-  const expected=await mutation(fence,'fill',()=>exec.erp('fill',{...target,draft,expected:{sku,urls:source.urls,...shortcutFields}}));
-  if(!expected?.title||!Array.isArray(expected.images)||!Array.isArray(expected.sku))throw fail('填写后的商品内容无法核对。');
-  if((promotion||appendUrls.length)&&verificationDifferences(expected,{title:draft.title,description:draft.description,images:[...source.urls,...appendUrls],sku}).length)
-   throw fail('填写内容与所选快捷结果或原始资料不一致，未提交保存。','WORKBENCH_SHORTCUT_REVIEW');
-  await markItem(fence,{status:'saving',saveExpected:expected,sourceImages:source.urls,shortcutImageUrls:appendUrls});
+  await checkpoint(r.id);
+  await markItem(fence,{draft,editOriginal:original,editEvidenceKey:evidenceKey,editCopyKey:p.manualDraft?'':copyKey,
+   reuse:{copy:{status:copyStatus},nextCalls:0},stage:'填写文案和来源产品图'});
+  const detailSlots=promotion?promotion.images.filter(item=>item.position==='detail').map(({index,url})=>({index,url})):
+   appendUrls.length?detailImages.map((url,index)=>({index,url})):[];
+  const expected=await mutation(fence,'fill',()=>exec.erp('fill',{...target,draft,expected:{sku,urls,appendUrls,detailSlots,shortcutTitle:promotion?.title}}));
+  if(!expected?.title||!Array.isArray(expected.images)||!Array.isArray(expected.sku)||
+     (promotion||appendUrls.length)&&verificationDifferences(expected,{title:draft.title,description:draft.description,images:[...urls,...appendUrls],sku}).length)
+   throw fail('填写结果与文案、图片或 SKU 不一致。');
+  await markItem(fence,{status:'saving',saveExpected:expected,sourceImages:urls,shortcutImageUrls:appendUrls});
   const verified=await mutation(fence,'save',()=>exec.erp('save',{...target,expected}),expected);
-  const differences=verificationDifferences(verified,expected);if(differences.length)throw Object.assign(new Error('保存后重新打开的内容不一致，请核对妙手。'),{outcomeUnknown:true,verificationDifferences:differences,saveActual:verified});
-  await markItem(fence,{status:'saved_verified',publishBasis:id(),title:verified.title,verified,verifiedShopId:r.editShopId,saveExpected:null,saveActual:null,manualDraft:null,manualBasis:null,pending:null,verificationDifferences:[],stage:'保存核验通过',error:''});
+  const differences=verificationDifferences(verified,expected);
+  if(differences.length)throw Object.assign(new Error('保存后重新打开的内容不一致，请核对妙手。'),{outcomeUnknown:true,verificationDifferences:differences,saveActual:verified});
+  await markItem(fence,{status:'saved_verified',publishBasis:id(),title:verified.title,verified,verifiedShopId:r.editShopId,
+   saveExpected:null,saveActual:null,manualDraft:null,manualBasis:null,manualEvidenceKey:null,pending:null,verificationDifferences:[],stage:'保存核验通过',error:''});
  }
  function publishTerminal(run,row){
   return row.status==='published'||run.workflow==='publish'&&!row.pending&&(
@@ -851,7 +847,6 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
       if(p.status==='published'&&isPublishWorkflow(x)){settlePublishTerminal(s,x,p);return;}
       if(!(x.workflow==='publish_reverify'&&p.status==='publish_failed'&&!p.publishPreparation))
        p.status=publicationKind(p.pending?.kind)||!p.publishPreparation&&['submitted','publish_unknown'].includes(p.status)?'publish_unknown':p.status==='published'?'published':'needs_review';
-      if(error.visionDiagnostic)event(s,x,pid,'AI 识图诊断',JSON.stringify(error.visionDiagnostic));
       p.issue=classifyWorkbenchIssue(error,p,p.stage,rid);p.error=safeError(error);p.stage=p.pending?'结果待核对':p.issue.kind==='skip'?'已跳过':'需要复核';p.permissions=Array.isArray(error.origins)?error.origins.filter(x=>typeof x==='string'):[];if(error.verificationDifferences){p.verificationDifferences=clone(error.verificationDifferences);p.saveActual=clone(error.saveActual||null);}p.updatedAt=now();
       if(x.collectionGoal){
        const previous=x.items?.[pid]?.collectionSlot;
@@ -865,7 +860,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
       }
       return false;
      });
-     if(['WORKBENCH_SCOPE','WORKBENCH_AI_SCOPE','WORKBENCH_AI_CONFIG','WORKBENCH_CAPABILITY','WORKBENCH_BUDGET','WORKBENCH_PERMISSION','WORKBENCH_THROTTLED','WORKBENCH_SERVICE'].includes(error.code)||error.scopeChanged)throw error;
+     if(['WORKBENCH_SCOPE','WORKBENCH_AI_SCOPE','WORKBENCH_AI_CONFIG','WORKBENCH_BUDGET','WORKBENCH_PERMISSION','WORKBENCH_THROTTLED','WORKBENCH_SERVICE'].includes(error.code)||error.scopeChanged)throw error;
      if(!heldCollection&&(error.outcomeUnknown||(await readProduct(pid)).pending))throw error;
     }finally{
      try{if(exec.runtime)await settleItem(fence,(s,run)=>{run.runtime=clone(exec.runtime);s.runtime=clone(exec.runtime);});}
@@ -953,8 +948,9 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   if(native.length&&(workflow!=='edit'||ids.length||native.length!==payload.quantity))throw fail('仅改品的勾选范围与件数不一致。','WORKBENCH_SELECTION');
   if(ids.length&&ids.length!==payload.quantity)throw fail('所选商品与处理件数不一致。','WORKBENCH_SELECTION');
   const shortcutRefs=payload.shortcutRefs;
+  if(payload.regenerate===true)throw fail('请从「仅改品」启动商品处理。');
   if(shortcutRefs!==undefined&&(
-   workflow!=='edit'||native.length!==1||payload.regenerate===true||payload.manualOnly===true||
+   workflow!=='edit'||native.length!==1||payload.manualOnly===true||
    !Array.isArray(shortcutRefs)||!shortcutRefs.length||shortcutRefs.length>31||
    shortcutRefs.some(ref=>!ref||Array.isArray(ref)||!['title','image'].includes(ref.kind)||
     typeof ref.receipt!=='string'||!ref.receipt||ref.receipt.length>8192||
@@ -963,27 +959,26 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   ))throw fail('请选择同一件在箱商品中可核对的快捷结果。','WORKBENCH_SELECTION');
   const s=await store.read();assertSlot(s,undefined,workflow==='edit');
   const windowScope=Number.isInteger(windowId)&&windowId>=0?{windowId}:{};
-  const exec=await executor(undefined,windowScope),c=await connection(exec),accountId=account(c),baseSettings=cleanSettings(s.settings),settings=cleanSettings({...baseSettings,...(payload.temporaryShop!==undefined?{temporaryShop:payload.temporaryShop}:{})});let signature;
+  const exec=await executor(undefined,windowScope),c=await connection(exec),accountId=account(c),baseSettings=cleanSettings(s.settings),settings=cleanSettings({...baseSettings,...(payload.temporaryShop!==undefined?{temporaryShop:payload.temporaryShop}:{})});
   for(const pid of ids)checkSelection(rowAt(s,pid),accountId,workflow);
   let verified;
   if(native.length){const reader=await executor(async()=>{},{accountId,tabs:{},documents:{}});if(!reader.resolveNativeItems||native.some(row=>row.accountId&&String(row.accountId)!==accountId))throw fail('所选采集箱商品的账号无法核对。','WORKBENCH_SCOPE');verified=await reader.resolveNativeItems(native,accountId);}
-  const manualOnly=workflow==='edit'&&!shortcutRefs&&payload.regenerate!==true&&(native.length?native.map(row=>nativeHistory(s,accountId,String(row.id),String(row.sid))):ids.map(pid=>rowAt(s,pid))).every(row=>row?.manualDraft&&!manualSaveReason(row));
+  const manualOnly=workflow==='edit'&&!shortcutRefs&&(native.length?native.map(row=>nativeHistory(s,accountId,String(row.id),String(row.sid))):ids.map(pid=>rowAt(s,pid))).every(row=>row?.manualDraft&&!manualSaveReason(row));
   if(payload.manualOnly===true&&!manualOnly)throw fail('仅手工保存需要每件商品都有可核验的手工文案，请刷新后重新核对。','WORKBENCH_SOURCE_CHANGED');
   let editShopId='',modelSources=[];
   if(workflow!=='collect'){
-   const modelCatalog=await loadModels();if(modelCatalog){
+   if(settings.modelsMode==='auto'){
+    const modelCatalog=await modelPreferences();
     Object.assign(settings,effectiveModelSettings(settings,modelCatalog,now()));
-    if(settings.modelsMode==='auto')modelSources=usableModelSources(modelCatalog,now()).map(source=>({id:source.id,name:source.name,url:source.url,checkedAt:source.checkedAt,models:[...source.models]}));
+    modelSources=usableModelSources(modelCatalog,now()).map(source=>({id:source.id,name:source.name,url:source.url,checkedAt:source.checkedAt,models:[...source.models]}));
    }
    const selectedShop=shop(c,settings.temporaryShop);if(!selectedShop.id)throw fail('无法确认改品店铺的实际 ID。','WORKBENCH_SHOP');editShopId=String(selectedShop.id);
    for(const row of verified||ids.map(pid=>rowAt(s,pid)))checkEditShop(row,editShopId);
-   validateEditSettings(settings,now());
-   if(!manualOnly){const model=await createModel({resources:await resources(),settings,checkpoint:async()=>{}});signature=await model.signature();if(!s.capability?.passed||s.capability.signature!==signature)throw fail('当前模型尚未通过图片与结构化输出测试。','WORKBENCH_CAPABILITY');}
   }
-  const commandRuntime={accountId,tabs:{},documents:{},...(workflow==='edit'?{}:windowScope)},rid=id(),run={id:rid,status:'queued',workflow,quantity:payload.quantity,urls,productIds:ids.slice(0,payload.quantity),done:[],current:'',stage:'等待开始',note:'',succeeded:0,issues:0,settings,signature,accountId,editShopId,...(modelSources.length?{modelSources}:{}),runtime:commandRuntime,regenerate:payload.regenerate===true,events:[],calls:[],createdAt:now(),updatedAt:now()};
+  const commandRuntime={accountId,tabs:{},documents:{},...(workflow==='edit'?{}:windowScope)},rid=id(),run={id:rid,status:'queued',workflow,quantity:payload.quantity,urls,productIds:ids.slice(0,payload.quantity),done:[],current:'',stage:'等待开始',note:'',succeeded:0,issues:0,settings,accountId,editShopId,...(modelSources.length?{modelSources}:{}),runtime:commandRuntime,events:[],calls:[],createdAt:now(),updatedAt:now()};
   if(shortcutRefs){run.shortcutRefs=clone(shortcutRefs);run.shortcutScope=shortcutScope(verified[0]);}
   if(isCollection(run)){run.collectionGoal=true;run.collectionFixed=Boolean(ids.length);}
-  await change(s=>{assertSlot(s,undefined,workflow==='edit');if(fingerprint(cleanSettings(s.settings))!==fingerprint(baseSettings)||signature&&(!s.capability?.passed||s.capability.signature!==signature))throw fail('启动条件已变化，请重新核对。');if(native.length)run.productIds=nativeSelection(s,native,verified,accountId);run.manualOnly=manualOnly;for(const pid of run.productIds){const row=rowAt(s,pid);checkSelection(row,accountId,workflow);if(editShopId)checkEditShop(row,editShopId);if(manualOnly&&(!row.manualDraft||manualSaveReason(row)))throw fail('手工文案已变化，请重新核对。');rememberItem(run,row);}s.runtime=clone(commandRuntime);s.runs.unshift(run);event(s,run,'','创建任务',isCollection(run)?'已创建采集任务，目标确认入箱 '+payload.quantity+' 件。':'已创建 '+payload.quantity+' 件商品处理任务。')});
+  await change(s=>{assertSlot(s,undefined,workflow==='edit');if(fingerprint(cleanSettings(s.settings))!==fingerprint(baseSettings))throw fail('启动条件已变化，请重新核对。');if(native.length)run.productIds=nativeSelection(s,native,verified,accountId);run.manualOnly=manualOnly;for(const pid of run.productIds){const row=rowAt(s,pid);checkSelection(row,accountId,workflow);if(editShopId)checkEditShop(row,editShopId);if(manualOnly&&(!row.manualDraft||manualSaveReason(row)))throw fail('手工文案已变化，请重新核对。');rememberItem(run,row);}s.runtime=clone(commandRuntime);s.runs.unshift(run);event(s,run,'','创建任务',isCollection(run)?'已创建采集任务，目标确认入箱 '+payload.quantity+' 件。':'已创建 '+payload.quantity+' 件商品处理任务。')});
   if(isCollection(run))armedCollections.add(rid);
   launch(rid);await schedule();return {runId:rid};
  }
@@ -1013,8 +1008,8 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   await ready();const meta=await readMeta(),exec=await executor(undefined,Number.isInteger(windowId)&&windowId>=0?{windowId}:undefined);let c;
   try{c=await connection(exec,{light:payload.refreshConnection!==true});}catch(error){c={erp:{connected:false,accountId:'',shops:[]},source:{connected:false},message:safeError(error)};}
   const readiness={providerReady:false,capabilityReady:false,message:''};
-  try{const model=await createModel({resources:await resources(),settings:meta.settings,checkpoint:async()=>{}}),signature=await model.signature();readiness.providerReady=true;readiness.capabilityReady=Boolean(meta.capability?.passed&&meta.capability.signature===signature);if(!readiness.capabilityReady)readiness.message='当前模型尚未通过图片与结构化输出测试。';}catch(error){readiness.message=safeError(error);}
-  const modelCatalog=await loadModels();
+  try{const model=await createModel({resources:await resources(),settings:meta.settings,checkpoint:async()=>{}}),signature=await model.signature();readiness.providerReady=true;readiness.capabilityReady=Boolean(meta.capability?.passed&&meta.capability.signature===signature);}catch(error){readiness.message=safeError(error);}
+  const modelCatalog=await modelPreferences();
   const accountId=c.erp?.connected?c.erp.accountId:null,common={settings:cleanSettings(meta.settings),modelCatalog,connection:c,capability:meta.capability,readiness,revision:meta.revision};
   if(payload.query&&store.readPage){
    const queryKey=fingerprint({accountId,readiness,key:workbenchQueryKey(payload.query,payload.selectedIds||[])});
@@ -1029,22 +1024,16 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
  }
  async function scopedProduct(pid){const row=await readProduct(pid),exec=await executor(),a=account(await connection(exec,{light:true}));if(row.accountId!==a)throw fail('商品不属于当前妙手账号。','WORKBENCH_SCOPE');return row;}
  async function detail(pid){
-  const row=await scopedProduct(pid),meta=await readMeta(),res=await resources(),modelCatalog=await loadModels();
-  const settings=modelCatalog?effectiveModelSettings(cleanSettings(meta.settings),modelCatalog,now()):meta.settings;
+  const row=await scopedProduct(pid);
   const ownerId=row.pending?.runId||row.issue?.runId;
   if(!row.publishPreparation&&ownerId&&['prepareShop','save'].includes(row.pending?.kind)){
    const owner=store.readRun?await store.readRun(ownerId):(await store.read()).runs.find(run=>run.id===ownerId);
    row.publishPreparation=publishPreparation(row,owner?[owner]:[]);
   }
   row.manualSaveReason=manualSaveReason(row);
-  try{
-   const signature=row.manualDraft?storedAnalysisSignature(row):await (await createModel({resources:res,settings,checkpoint:async()=>{}})).signature();
-   const checkedSource=row.source?assessmentSource(row.source,row.shortcutImageUrls,row.shortcutImageHashes):null;
-   const analysisCompatible=Boolean(row.analysis&&checkedSource&&row.analysisProvenance===workbenchAnalysisProvenance(checkedSource,signature,settings,res));
-   if(row.manualDraft&&row.analysisProvenance&&!analysisCompatible)row.manualSaveReason='手工文案的来源、图片或现行规则与原依据不一致，请重新核对。';
-   const sku=row.appliedSku||row.verified?.sku||row.source?.sku||[],copyCompatible=Boolean(analysisCompatible&&row.draft&&row.copyProvenance===workbenchCopyProvenance(row.analysis,checkedSource,sku,signature,settings,res));
-    row.reuse={analysis:{status:analysisCompatible?'compatible':row.analysis?'invalidated':'missing',reason:analysisCompatible?'当前记录的来源、模型与规则标记一致；执行前仍需核对实际图片。':'当前配置与历史分析依据不一致或缺少完整标记。'},copy:{status:row.manualDraft?'manual':copyCompatible?'compatible':row.draft?'invalidated':'missing',reason:row.manualDraft?'保存手工文案不计划调用 AI，来源不符会暂停。':copyCompatible?'当前分析、模板 SKU 与模型规则标记一致。':'重新处理可能需要生成文案；明确重新生成会使用本人 AI。'},nextCalls:row.pending?null:row.manualDraft?0:(analysisCompatible?0:1)+(copyCompatible?0:1),estimatedFor:'processing',requiresSourceCheck:true,checkedAt:now()};
-  }catch(error){row.reuse={analysis:{status:'unknown',reason:safeError(error)},copy:{status:row.manualDraft?'manual':'unknown',reason:'尚未确认当前服务配置，未发起生成。'},nextCalls:null,estimatedFor:'processing',requiresSourceCheck:true,checkedAt:now()};}
+  row.reuse={copy:{status:row.manualDraft?'manual':row.editCopyKey?'compatible':'pending',
+   reason:row.manualDraft?'将核对商品和机型后保存手工文案。':row.editCopyKey?'本地有文案，改品时会重新核对货源和 SKU。':'核对机型后按需要整理文案。'},
+   nextCalls:row.pending?null:row.manualDraft?0:null};
   return row;
  }
  async function verificationAction(action,payload){
@@ -1095,10 +1084,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   const wanted=new Set(ids);
   if(!ids.length)throw fail('没有可以明确重试的问题商品。');
   await change(s=>{assertSlot(s);const current=runAt(s,run.id);
-   if(payload.analysisReuseOnly===true){
-    if(claims||current.workflow!=='edit'||current.regenerate||current.productIds.length!==1||ids.length!==1||current.productIds[0]!==ids[0])throw fail('只复用已有识图适用于原单件仅改品任务。');
-    current.analysisReuseOnly=true;
-   }
+   if(payload.analysisReuseOnly===true)throw fail('请按当前机型规则重试问题商品。');
    const quota=collectionQuota(current);
    if(!claims&&quota&&ids.filter(pid=>current.items?.[pid]?.collectionSlot!=='success').length>quota.available)throw fail('本批可用采集名额不足，请先核验未决商品。');
    for(const pid of ids){const row=rowAt(s,pid);const eligible=claims?current.items?.[pid]?.collectionSlot==='claim'&&row.collectorConfirmed&&!row.claimIntent:row.issue?.runId===current.id&&row.issue.retryable===true;if(!current.productIds.includes(pid)||row.accountId!==current.accountId||row.removed||row.pending||complete.has(row.status)||!eligible)throw fail('部分商品需要先核对结果或不属于此任务。');if(current.results)delete current.results[pid];rememberItem(current,row);current.items[pid].outcome='pending';}
@@ -1233,7 +1219,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   collectionPolling=(async()=>{
    const snapshot=await store.read();
    if(workers.size||busy(snapshot))return;
-   const due=snapshot.products.filter(row=>!row.removed&&['collect','claim'].includes(row.pending?.kind)&&!row.pending.readbackExhausted&&row.pending.startedAt&&now()-row.pending.startedAt<=collectionReadbackWindow&&
+   const due=snapshot.products.filter(row=>!row.removed&&['collect','claim'].includes(row.pending?.kind)&&!row.pending.awaitingSubmissionNotice&&!row.pending.readbackExhausted&&row.pending.startedAt&&now()-row.pending.startedAt<=collectionReadbackWindow&&
      now()-Math.max(row.pending.startedAt,row.collectionCheckedAt||0)>=25000);
    for(const row of due){
     if(workers.size)break;
@@ -1249,7 +1235,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
    const item=payload.runId?await readRun(payload.runId):await readProduct(payload.id);
    acknowledgement={version:item.version||0,actionId:item.pending?.id,batchId:item.pending?.runId||item.issue?.runId||payload.runId||'',itemId:payload.runId?'':item.id};
   }
-  if(['saveDraft','review','acknowledge','remove','restore','purge'].includes(action)){const s=await store.read();const rowIds=['remove','restore','purge'].includes(action)?[...new Set(payload.ids||[])]:payload.id?[payload.id]:[];if(rowIds.length){commandAccount=account(await connection(await executor()));if(rowIds.some(pid=>rowAt(s,pid).accountId!==commandAccount))throw fail('商品不属于当前妙手账号。','WORKBENCH_SCOPE');}}
+  if(['saveDraft','acknowledge','remove','restore','purge'].includes(action)){const s=await store.read();const rowIds=['remove','restore','purge'].includes(action)?[...new Set(payload.ids||[])]:payload.id?[payload.id]:[];if(rowIds.length){commandAccount=account(await connection(await executor()));if(rowIds.some(pid=>rowAt(s,pid).accountId!==commandAccount))throw fail('商品不属于当前妙手账号。','WORKBENCH_SCOPE');}}
   if(action==='state')return state(payload,windowId);
   if(action==='catalog')return catalog();
   if(action==='detail')return detail(payload.id);
@@ -1310,28 +1296,15 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
    return {checked:ids.length};
   }
   if(action==='saveDraft'){
-   const res=await resources(),modelCatalog=await loadModels();return change(s=>{
+   const res=await resources();return change(s=>{
     if(busy(s))throw fail('任务执行时不能修改商品。');const p=rowAt(s,payload.id);
     if(p.accountId!==commandAccount)throw fail('商品不属于当前妙手账号。','WORKBENCH_SCOPE');
     const reason=manualSaveReason(p);if(reason)throw fail(reason);
-    const draft={...p.draft,title:typeof payload.title==='string'?payload.title.trim():'',description:typeof payload.description==='string'?payload.description.trim():''};
-    const settings=modelCatalog?effectiveModelSettings(cleanSettings(s.settings),modelCatalog,now()):s.settings;
-    const checkedSource=assessmentSource(p.source,p.shortcutImageUrls,p.shortcutImageHashes);
-    const models=validateAnalysis(p.analysis,checkedSource,res.catalog,settings,p.review),sku=p.appliedSku||p.verified?.sku||p.source.sku;
-    validateDraft(draft,models,sku,settings,res.rules);
-    p.manualBasis=clone(p.verified||p.manualBasis||null);p.manualDraft=clone(draft);p.draft=draft;p.verified=null;p.status='collected';p.version=(p.version||0)+1;p.updatedAt=now();return {saved:true,localOnly:true};
-   });
-  }
-  if(action==='review'){
-   const res=await resources();
-   return change(s=>{
-    if(busy(s))throw fail('请先结束当前任务。');
-    const p=rowAt(s,payload.id),a=p.analysis,entry=resolveCatalogEntry(res.catalog.entries,a?.template_name);
-    if(!a||!p.source||!entry||a.image_issues?.length||a.needs_review||payload.template!==entry.name||!cleanText(payload.reviewer)||!cleanText(payload.evidence))
-     throw fail('该结果不能通过此入口清除风险，请核对工艺和图片。');
-    p.review={confirmed:true,reviewer:cleanText(payload.reviewer,160),evidence:cleanText(payload.evidence),fingerprint:analysisFingerprint(a,assessmentSource(p.source,p.shortcutImageUrls,p.shortcutImageHashes),res.catalog),at:now()};
-    p.version=(p.version||0)+1;
-    return {reviewed:true};
+    const draft={title:typeof payload.title==='string'?payload.title.trim():'',description:typeof payload.description==='string'?payload.description.trim():''};
+    if(!draft.title||!draft.description||draft.title.length>300||draft.description.length>6000)throw fail('请核对手工标题与描述的内容和长度。');
+    const checkedDraft=p.editModelEvidence?.latest?.length?validateEditCopy(draft,p.editModelEvidence,cleanSettings(s.settings),res.rules):draft;
+    p.manualBasis=clone(p.verified||p.manualBasis||null);p.manualEvidenceKey=p.editEvidenceKey||'';p.manualDraft=clone(checkedDraft);p.draft=checkedDraft;
+    p.editCopyKey='';p.verified=null;p.status='collected';p.version=(p.version||0)+1;p.updatedAt=now();return {saved:true,localOnly:true};
    });
   }
   if(action==='acknowledge')return change(s=>{

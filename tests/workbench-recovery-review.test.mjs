@@ -54,7 +54,7 @@ test('publication approval binds the actual shop ID, including same-name replace
 
 test('manual save after an earlier verified save preserves the user draft without paid regeneration',async()=>{
   const initial=initialWorkbenchState();
-  const settings={...initial.settings,temporaryShop:'MX fixture',latestModels:['iPhone 15'],modelsReferenceUrl:'https://example.test/models',modelsReviewedOn:'1970-01-01'};
+  const settings={...initial.settings,temporaryShop:'MX fixture',modelsMode:'manual',latestModels:['iPhone 15'],modelsReferenceUrl:'https://example.test/models',modelsReviewedOn:'1970-01-01'};
   const source={text:'Original phone case compatible con iPhone 15',urls:['https://img.ltwebstatic.com/source.jpg'],sku:['iPhone 15'],imageHashes:['unchanged-image']};
   const analysis={template_name:'fixture template',confidence:1,material_evidence:'TPU',case_type:'phone case',image_issues:[],needs_review:false,supported_models:[{name:'iPhone 15',evidence:'iPhone 15'}]};
   const draft={title:'Funda iPhone 15',description:'Descripción anterior para iPhone 15',models:['iPhone 15']};
@@ -62,8 +62,10 @@ test('manual save after an earlier verified save preserves the user draft withou
   initial.settings=settings;initial.capability={passed:true,signature:'fixture-signature'};
   initial.products=[{id:'manual-product',sid:'12345',url:'https://www.shein.com.mx/p-p-12345.html',accountId:'fixture-account',temporaryShop:'MX fixture',source,analysis,draft,title:draft.title,template:analysis.template_name,sourceImages:source.urls,appliedSku,status:'saved_verified',verified:{...draft,images:source.urls,sku:appliedSku},version:1,removed:false,pending:null}];
   const store=createMemoryWorkbenchStore(initial);let paidCalls=0,seq=0;
-  const executor={runtime:{},context:async()=>({erp:{connected:true,accountId:'fixture-account',shops:[{id:'fixture-shop',name:'MX fixture',site:'MX'}]},source:{connected:true}}),erp:async(action,details)=>{
-    if(action==='source')return {...source,sku:appliedSku,text:[draft.title,draft.description,...appliedSku].join('\n')};
+  const executor={runtime:{},context:async()=>({erp:{connected:true,accountId:'fixture-account',shops:[{id:'fixture-shop',name:'MX fixture',site:'MX'}]},source:{connected:true}}),
+   editSource:async()=>({sourceId:'12345',title:'Funda iPhone 15',description:'TPU flexible.',specifications:['iPhone 15']}),
+   erp:async(action,details)=>{
+    if(action==='source')return {...source,sku:appliedSku,title:draft.title,description:draft.description,text:[draft.title,draft.description,...appliedSku].join('\n')};
     if(action==='fill'){
       assert.deepEqual(details.expected.sku,appliedSku);
       return {title:details.draft.title,description:details.draft.description,images:source.urls,sku:appliedSku};

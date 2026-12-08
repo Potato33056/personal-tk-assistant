@@ -18,12 +18,11 @@ export function cleanSettings(input={},previous=WORKBENCH_DEFAULTS){
   s.temporaryShop=cleanText(s.temporaryShop,160);s.modelsReferenceUrl=cleanText(s.modelsReferenceUrl);s.modelsReviewedOn=cleanText(s.modelsReviewedOn,10);
   if(!Array.isArray(s.latestModels)||s.latestModels.some(v=>typeof v!=='string'||!v.trim()||v.length>160))throw fail('最新机型需要为非空名称列表。');
   s.latestModels=[...new Set(s.latestModels.map(v=>v.trim()))];
-  if(!Number.isFinite(s.minimumConfidence)||s.minimumConfidence<.5||s.minimumConfidence>1)throw fail('置信度需要在 0.90–1 之间。');
-  s.minimumConfidence=Math.max(WORKBENCH_DEFAULTS.minimumConfidence,s.minimumConfidence);
+  s.minimumConfidence=Math.min(1,Math.max(WORKBENCH_DEFAULTS.minimumConfidence,
+    Number.isFinite(s.minimumConfidence)?s.minimumConfidence:WORKBENCH_DEFAULTS.minimumConfidence));
   for(const [field,max] of [['maxApiCalls',1000],['maxCallsPerProduct',10]])if(!Number.isSafeInteger(s[field])||s[field]<1||s[field]>max)throw fail('AI 调用次数超出原工作台支持范围。');
   return s;
 }
-export function validateEditSettings(s,now=Date.now()){if(!s.temporaryShop)throw fail('请先选择已授权的改品店铺。');let u;try{u=new URL(s.modelsReferenceUrl);}catch{}if(!s.latestModels.length||u?.protocol!=='https:'||u.username||u.password)throw fail(s.modelsMode==='auto'?'自动机型资料尚未就绪，请在工作台设置中更新资料。':'请填写最新机型和 HTTPS 核对来源。');const date=Date.parse(s.modelsReviewedOn+'T00:00:00Z'),local=new Date(now),today=Date.UTC(local.getFullYear(),local.getMonth(),local.getDate()),age=(today-date)/86400000;if(!/^\d{4}-\d{2}-\d{2}$/.test(s.modelsReviewedOn)||!Number.isFinite(age)||age<0||age>90||new Date(date).toISOString().slice(0,10)!==s.modelsReviewedOn)throw fail('最新机型资料需要重新核对，日期须在近 90 天内。');}
 export const compact=t=>String(t??'').normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').replace(/[^\p{L}\p{N}]/gu,'');
 export const words=t=>String(t??'').normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').replace(/([a-z])(\d)/g,'$1 $2').replace(/(\d)([a-z])/g,'$1 $2').replace(/\bpromax\b/g,'pro max').replace(/\+/g,' plus ').replace(/[^a-z0-9]+/g,' ').trim();
 export function preferredSupportedModels(models,settings){
@@ -37,7 +36,11 @@ export function preferredSupportedModels(models,settings){
   return known.filter(model=>{const name=words(model);return name.startsWith(family||first)&&(generation?name.match(/\d+/)?.[0]===generation:name===first);});
 }
 const escapeRE=t=>t.replace(/[.*+?^$()|[\]{}\\]/g,'\\$&');
-export function hasModel(text,model){return new RegExp('(?<!\\w)'+escapeRE(words(model))+'(?!\\w|\\s+(?:pro|max|plus|ultra|mini|fe|air|e)\\b)').test(words(text));}
+export function hasModel(text,model){return new RegExp('(?<!\\w)'+escapeRE(words(model))+'(?!\\w|\\s+(?:pro|max|plus|ultra|mini|fe|air|edge|fold|xl|5 g|a|e|s)\\b)').test(words(text));}
+export function listedPhoneModels(text){
+  const pattern=/\b(?:iphone\s*(?:\d+(?:e|s)?(?:\s*(?:pro\s*max|pro|plus|mini|air))?|SE(?:\s*\([^)]*\))?|Air|Duo)|galaxy\s*(?:[sa]\s*\d+|note\s*\d+|z\s*(?:fold|flip)\s*\d+)(?:\s*(?:ultra|fe|edge|plus|\+))?(?:\s*5g)?|pixel\s*(?:\d+\s*a?(?:\s*(?:pro\s*(?:xl|fold)|pro|xl))?|fold))(?=$|[^\p{L}\p{N}])/giu;
+  return Array.from(text.matchAll(pattern),match=>match[0].trim());
+}
 export function expandModels(text){const out=[String(text??'')];for(const line of String(text??'').split('\n'))if(/^iphone\s/i.test(line.trim()))out.push(...line.trim().replace(/^iphone\s*/i,'').split('/').map(x=>'iPhone '+x.trim()));return out.join('\n');}
 export function safeProductImage(value){
   try{
@@ -92,7 +95,29 @@ export function validateAnalysis(a,s,c,settings,review){
       throw fail('来源机型证据无法核对。');
   return [...new Set(a.supported_models.map(x=>x.name))];
 }
-export function validateDraft(d,models,sku,settings,rules){if(!d||typeof d.title!=='string'||!d.title.trim()||typeof d.description!=='string'||!d.description.trim()||!Array.isArray(d.models)||!d.models.length||new Set(d.models).size!==d.models.length)throw fail('文案结果不完整。');if(d.title.length>Math.min(300,rules.title_max_characters||300))throw fail('标题超过 300 字符。');if(d.description.length>6000)throw fail('描述超过原工作台支持范围。');for(const text of [d.title,d.description,sku.join('\n')])if((rules.forbidden_terms||[]).some(term=>compact(text).includes(compact(term))))throw fail('文案或 SKU 含禁用词，请复核。');const supported=models.filter(m=>hasModel(expandModels(sku.join('\n')),m));if(!d.models.every(m=>supported.includes(m)&&hasModel(d.title,m)))throw fail('文案机型未同时得到来源与当前 SKU 支持。');for(const token of (d.title+'\n'+d.description).matchAll(/(?:iphone|galaxy|pixel)\s*[a-z]*\d+(?:\s*(?:pro\s*max|pro|plus|ultra|mini|fe|air|a|e|\+))?(?:\s*5g)?/gi))if(!supported.some(x=>words(x)===words(token[0])))throw fail('文案出现未核实的机型。');if(settings.modelsMode==='auto'&&settings.latestModels.some(model=>hasModel(d.title+'\n'+d.description,model)&&!supported.some(name=>words(name)===words(model))))throw fail('文案出现来源与 SKU 未共同支持的官方机型。');if(!d.models.some(m=>preferredSupportedModels(supported,settings).includes(m)))throw fail(settings.modelsMode==='auto'?'没有覆盖官方目录中已核实且实际支持的优先机型，请核对来源和 SKU。':'没有覆盖已配置的最新且实际支持的机型。');return d;}
+export function validateDraft(d,models,sku,settings,rules){
+  if(!d||typeof d.title!=='string'||!d.title.trim()||typeof d.description!=='string'||!d.description.trim())
+    throw fail('文案结果不完整。');
+  if(d.title.length>Math.min(300,rules.title_max_characters||300))throw fail('标题超过 300 字符。');
+  if(d.description.length>6000)throw fail('描述超过原工作台支持范围。');
+  const skuText=sku.join('\n'),copy=d.title+'\n'+d.description;
+  for(const text of [d.title,d.description,skuText]){
+    if((rules.forbidden_terms||[]).some(term=>compact(text).includes(compact(term))))throw fail('文案或 SKU 含禁用词，请复核。');
+  }
+  const expandedSku=expandModels(skuText);
+  const supported=models.filter(model=>hasModel(expandedSku,model));
+  const titleModels=supported.filter(model=>hasModel(d.title,model));
+  if(!titleModels.length)throw fail('标题至少需要一款来源和当前 SKU 共同支持的机型。');
+  for(const model of listedPhoneModels(copy)){
+    if(!supported.some(name=>words(name)===words(model)))throw fail('文案出现未核实的机型。');
+  }
+  // The reply's model list also exposes names outside the built-in patterns.
+  const listedModels=Array.isArray(d.models)?d.models:[];
+  const knownModels=[...settings.latestModels,...listedModels];
+  if(knownModels.some(model=>model&&hasModel(copy,model)&&!supported.some(name=>words(name)===words(model))))
+    throw fail('文案出现来源与 SKU 未共同支持的机型。');
+  return {...d,models:[...new Set(titleModels)]};
+}
 export const collectionSourceId=row=>String(row.collectionReceiptSourceId||row.sid);
 export function productFingerprint(products,shop,accountId){return fingerprint({products:products.map(x=>({id:x.id,sid:x.sid,...(x.collectionReceiptSourceId?{collectionReceiptSourceId:x.collectionReceiptSourceId}:{}),version:x.version,verified:x.verified,draft:x.draft,template:x.template,sourceImages:x.sourceImages,shortcutImageUrls:x.shortcutImageUrls,accountId:x.accountId})),shop,site:'MX',accountId});}
 export function initialWorkbenchState(){return {version:WORKBENCH_VERSION,revision:0,settings:clone(WORKBENCH_DEFAULTS),products:[],runs:[],approvals:[],capability:null,events:[],runtime:{}};}

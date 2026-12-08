@@ -6,7 +6,7 @@ import {readSupplierProduct} from './workbench-page-source.js';
 import {readWorkbenchPageContext,readWorkbenchListing,readWorkbenchNativePage,sourceChallengeSelector} from './workbench-page-context.js';
 import {resolveWorkbenchShop,workbenchShopLabel} from './workbench-shops.js';
 import {workbenchTabPool} from './workbench-tabs.js';
-import {collectionSourceId,safeProductImage,verificationDifferences} from './workbench-model.js';
+import {collectionSourceId,safeProductImage,sourceUrl,verificationDifferences} from './workbench-model.js';
 import {createMiaoshouPageClient} from './miaoshou-page-tools-adapter.js';
 import {parseSellerJson} from './product-actions.js';
 
@@ -25,6 +25,8 @@ const changed=message=>fail(message,{requestNotSent:true,scopeChanged:true});
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const collectionReceiptAttempts=6;
 const collectionReceiptInterval=2000;
+const collectionSubmissionWaitMs=60000;
+const collectionSubmissionPollMs=500;
 const verificationStableMs=1500;
 const verificationLoadLimitMs=3000;
 const pluginWaitMs=15000;
@@ -41,7 +43,6 @@ export function workbenchSourceId(value){
   if(url.protocol!=='https:'||url.port||url.username||url.password||!['shein.com.mx','www.shein.com.mx'].includes(url.hostname)||!sid)throw unsent('请使用希音墨西哥站商品详情链接。');
   return sid;
 }
-const sourceUrl=sid=>'https://www.shein.com.mx/p-p-'+sid+'.html';
 const sourceClean=value=>{workbenchSourceId(value);const url=new URL(value);url.hostname='www.shein.com.mx';url.search='';url.hash='';return url.href;};
 function sameSourceUrl(actual,expected){
   try{return workbenchSourceId(actual)===workbenchSourceId(expected);}catch{return false;}
@@ -108,6 +109,17 @@ const standaloneAccessory=/\b(?:screen protectors?|protector(?:es)? (?:de |para 
 const accessory=/\b(?:correas?|colgantes?|borlas?|cordon(?:es)?|cadenas?|lanyards?|(?:hand |wrist |phone )?straps?|pendants?|tassels?|(?:phone )?charms?|chains?)\b/g;
 const excludedMaterials=/\b(?:liquid glitter|arena movediza|quicksand|rhinestones?|pedreria|mirrors?|espejos?|strass|relieves?|3d)\b/;
 const excludedComposition=/\b(?:cachemira|cashmere|lana|wool|algodon|cotton|felpa|plush)\b/;
+const specialCaseShapes=[
+  /\b(?:chaquetas? (?:acolchadas?|de (?:plumas|plumon))|abrigos? de (?:plumas|plumon)|puffer (?:jackets?|coats?|cases?)|down jackets?)\b/,
+  /\b(?:cremalleras? (?:funcional(?:es)?|real(?:es)?|decorativas?)|cierres? (?:de cremallera|de zipper)|(?:functional|working|real) zippers?|zippered (?:phone )?cases?)\b/,
+  /\b(?:con|with) (?:una? |a )?(?:cremalleras?|zippers?)\b(?! (?:estampad[oa]s?|dibujad[oa]s?|print(?:ed)?|pattern|drawing)\b)/,
+  /\b(?:forma de|imitacion de|estilo|tipo) (?:un |una )?(?:munecos?|munecas?|peluches?|juguetes?|animal(?:es)?|comida|alimentos?|hamburguesas?|papas fritas|helados?|donas?|pasteles?|bolsos?|bolsas? de mano|carteras?|mochilas?|cremalleras?)\b(?! (?:estampad[oa]s?|print|pattern)\b)/,
+  /\b(?:dolls?|plush toys?|stuffed animals?|food|burgers?|hamburgers?|french fries|ice creams?|donuts?|cakes?|handbags?|purses?|backpacks?|zippers?) shaped\b/
+];
+const raisedDecoration=[
+  /\b(?:lazos?|monos?|nudos decorativos?|adornos?|decoraciones?) (?:dorad[oa]s? )?(?:en (?:alto )?relieve|tridimensional(?:es)?|3d|sobresalientes?|abultad[oa]s?|voluminos[oa]s?|adherid[oa]s?|de metal)\b/,
+  /\b(?:3d|raised|protruding|molded|applique) (?:gold(?:en)? )?(?:bows?|ribbons?|ornaments?|decorations?|embellishments?)\b/
+];
 const collectionDetailsTimeout='希音商品详情属性未加载完整，已跳过。';
 const materialFields=/^(?:(?:outer |external )?material(?: exterior| externo)?|composicion(?: del material)?|(?:material )?composition)$/;
 const accessoryFields=/^(?:accesorios(?: incluidos)?|componentes incluidos|contenido del paquete|(?:included )?accessories|included components|package contents)$/;
@@ -148,7 +160,13 @@ export function screenWorkbenchSource(evidence){
   const fabric=sourceAttributeValues(features,materialFields)
     .map(value=>value.split(/\b(?:tacto|sensacion|textura|efecto|imitacion|feel|like)\b/,1)[0].match(excludedComposition)?.[0]).find(Boolean);
   if(fabric)return reject('材质或成分标注「'+fabric+'」，已跳过。',fabric);
-  const excluded=titleText.match(excludedMaterials)?.[0]??normalized(features).match(excludedMaterials)?.[0];
+  const featureText=normalized(features);
+  const appearanceText=[titleText,featureText,normalized(evidence?.imageLabel)];
+  const shape=appearanceText.flatMap(value=>specialCaseShapes.map(pattern=>value.match(pattern)?.[0])).find(Boolean);
+  if(shape)return reject('外观命中特殊壳型关键词「'+shape+'」，已跳过。',shape);
+  const raised=appearanceText.flatMap(value=>raisedDecoration.map(pattern=>value.match(pattern)?.[0])).find(Boolean);
+  if(raised)return reject('外观命中立体装饰关键词「'+raised+'」，已跳过。',raised);
+  const excluded=titleText.match(excludedMaterials)?.[0]??featureText.match(excludedMaterials)?.[0];
   if(excluded)return reject('工艺材质命中排除词「'+excluded+'」，已跳过。',excluded);
   return {...snapshot,accepted:true,reason:'',matchedTerm:''};
 }
@@ -493,8 +511,19 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const bound=await open('shein',url,false,{readOnly:true});
     return (await readCollectionSource(bound,sid)).proof;
   }
-  async function readCollectionSource(bound,sid){
-    const read=()=>readCollectionProof(bound,sid);
+  async function editSource(row){
+    const sid=collectionSourceId(row);
+    const savedUrl=row.collectionReceiptSourceId?sourceUrl(sid):row.url;
+    const url=sourceClean(savedUrl||sourceUrl(sid));
+    if(workbenchSourceId(url)!==sid)throw unsent('货源 ID 与商品链接不一致。');
+    const bound=await open('shein',url,false,{readOnly:true});
+    const {proof}=await readCollectionSource(bound,sid,(current,id)=>
+      invoke(current,readSupplierProduct,[id,{expectedUrl:current.url,requireImage:false,editDetails:true}],{account:false}));
+    if(proof.sourceId!==sid)throw changed('希音详情返回的货源与改品商品不一致。');
+    return proof;
+  }
+  async function readCollectionSource(bound,sid,readProof=readCollectionProof){
+    const read=()=>readProof(bound,sid);
     let proof;
     try{proof=await read();}catch(error){
       if(!bound.navigating||error.verification||!error.requestNotSent||error.code==='WORKBENCH_SOURCE_REVIEW')throw error;
@@ -778,7 +807,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
   async function collect(row,mark=async()=>{},prepared){
     const sid=String(row.sid),url=sourceClean(row.url);
     if(workbenchSourceId(url)!==sid)throw unsent('货源 ID 与商品链接不一致。');
-    let unresolvedIntent=false,origin='claimed',observedNavigation,pageNavigation,navigationMonitor,clickedAt,alternate;
+    let unresolvedIntent=false,origin='claimed',observedNavigation,pageNavigation,navigationMonitor,clickedAt,submittedAt,alternate;
     const finishNavigation=lastUrl=>{
       const trace=navigationMonitor?.finish(pageNavigation,lastUrl);
       navigationMonitor=undefined;
@@ -788,10 +817,12 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     let remainingReads=collectionReceiptAttempts;
     const confirmed=(collectionOrigin,receipt)=>({sourceId:sid,collected:true,collectionCheck:'tiktok_pending',collectionVerified:true,collectionOrigin,accountId:boundAccount,
       ...(receipt.sourceId&&receipt.sourceId!==sid?{collectionReceiptSourceId:receipt.sourceId}:{}),...(receipt.erpId?{erpId:receipt.erpId}:{}),...(receipt.recordAt?{collectionRecordAt:receipt.recordAt}:{})});
-    const pollInbox=async read=>{
+    const pollInbox=async (read,immediate=false)=>{
       await onProgress({stage:'collect_wait',label:'按货源 ID 核验入箱',sourceId:sid});
       while(remainingReads>0){
-        await ready();await sleep(collectionReceiptInterval);await ready();
+        await ready();
+        if(!immediate){await sleep(collectionReceiptInterval);await ready();}
+        immediate=false;
         remainingReads--;
         try{const receipt=await read();if(receipt)return receipt;}
         catch(error){await waitUntilCaptchaSolved(error,row);}
@@ -846,14 +877,14 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           if(!latest.accepted)throw fail(latest.reason,{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
           return latest;
         },row);
-        await mark({sourceProof:actual,sourceTitle:actual.title,image:actual.image,collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now(),failureBaseline,...(sourceNavigation?.sourceId===sid?{sourceNavigation}: {})},collectionTrace:{sourceId:sid},stage:'已登记采集操作'});
+        await mark({sourceProof:actual,sourceTitle:actual.title,image:actual.image,collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now(),failureBaseline,awaitingSubmissionNotice:true,...(sourceNavigation?.sourceId===sid?{sourceNavigation}: {})},collectionTrace:{sourceId:sid},stage:'已登记采集操作'});
         unresolvedIntent=true;
         navigationMonitor=observeCollectionNavigation({chromeApi,tabId:bound.tabId,url:bound.url,now,
           onUrlChanged:url=>{observedNavigation??=collectionNavigation(sid,url,now(),'tabs.onUpdated');}});
         try{
           const triggered=await dispatchCollection(bound,inspectPage,[sid,false,collectorScope(bound)],'collect',false,result=>result.sourceId===sid&&result.status==='collectionTriggered');
           if(triggered.status==='collectionAlreadyDispatched'){
-            throw fail('派发检查发现该货源已被点击，只保留原入箱核对。',{outcomeUnknown:true});
+            throw fail('派发检查发现该货源已被点击。结果待核对，可手动核验入箱。',{outcomeUnknown:true,previousDispatch:true});
           }
           if(triggered.status!=='collectionTriggered'){
             await mark({collectIntent:false,pending:null});unresolvedIntent=false;
@@ -869,8 +900,8 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           }
           break;
         }catch(error){
-          if(unresolvedIntent&&error.outcomeUnknown&&!error.verification&&!error.interrupted&&error.code!=='WORKBENCH_STALE'){
-            await collectionDiagnostic(sid,'派发结果待确认，继续按原货源 ID 只读核验。');
+          if(unresolvedIntent&&error.outcomeUnknown&&!error.verification&&!error.previousDispatch&&!error.interrupted&&error.code!=='WORKBENCH_STALE'){
+            await collectionDiagnostic(sid,'派发结果待确认，继续等待妙手提交提示。');
             break;
           }
           try{await waitUntilCaptchaSolved(error,{...row,sourceProof:proof});}
@@ -883,7 +914,6 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           if(prior.found&&prior.collectionCheck!=='common_failed')throw fail('妙手已有该货源的记录，已跳过重复采集。',{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
         }
       }
-      let pluginStatus='',observePlugin=true;
       const observeRedirectReceipt=async()=>{
         if(alternate||clickedAt===undefined||!baseline?.sourceIds)return;
         const tab=await tabsGet(bound.tabId);
@@ -892,40 +922,56 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         if(!navigation||baseline.sourceIds.has(navigation.to))return;
         alternate=navigation.to;
         await mark({collectionTrace:{redirectReceiptCandidate:{sid:alternate,at:navigation.at}}});
-        await collectionDiagnostic(sid,'按点击后跳转的货源 '+alternate+' 和原货源只读核验入箱。');
+        await collectionDiagnostic(sid,'记录点击后跳转的货源 '+alternate+'，供入箱核验使用。');
       };
-      const receipt=await pollInbox(async()=>{
-        if(observePlugin)try{
-          const result=await invoke(bound,inspectPage,[sid,true,collectorScope(bound)],{account:false});
-          if(result.navigation)pageNavigation=result.navigation;
-          if(result.status==='collectionUnavailable')observePlugin=false;
-          const status={collectionLoading:'loading',collectionQuiet:'collectionQuiet',collectionDuplicate:'collectionDuplicate',
-            collectionSucceeded:'collectionSucceeded',collectionFailed:'collectionFailed'}[result.status];
-          if(status&&status!==pluginStatus){
-            pluginStatus=status;
-            await mark({collectionTrace:{pluginStatus},...(status==='collectionFailed'?{collectionFailureObserved:true}:{})});
+      if(submittedAt===undefined){
+        await onProgress({stage:'collect_submit_wait',label:'等待妙手提交采集任务',sourceId:sid});
+        const submissionDeadline=(clickedAt??now())+collectionSubmissionWaitMs;
+        let pluginStatus;
+        while(submittedAt===undefined&&now()<=submissionDeadline){
+          await ready();
+          try{
+            const result=await invoke(bound,inspectPage,[sid,true,collectorScope(bound)],{account:false,onResult:async value=>{
+              if(value.navigation)pageNavigation=value.navigation;
+              if(value.status==='collectionSubmitted'&&captureSubmission(value)){
+                await mark({collectionClick:'collect',collectionTrace:{clickedAt,submittedAt},stage:'妙手已提交采集任务'});
+              }
+            }});
+            if(result.status==='collectionUnavailable'||result.status==='sourceChanged')break;
+            if(submittedAt!==undefined)break;
+            const status={collectionLoading:'loading',collectionFailed:'collectionFailed'}[result.status];
+            if(status&&status!==pluginStatus){
+              pluginStatus=status;
+              await mark({collectionTrace:{pluginStatus},...(status==='collectionFailed'?{collectionFailureObserved:true}:{})});
+            }
+          }catch(error){
+            if(error.interrupted||error.code==='WORKBENCH_STALE')throw error;
+            if(error.verification)await waitUntilCaptchaSolved(error,{...row,sourceProof:proof});
+            else if(error.scopeChanged)break;
+            else throw error;
           }
-        }catch(error){
-          if(error.interrupted||error.code==='WORKBENCH_STALE')throw error;
-          observePlugin=false;
-          if(error.verification){
-            try{await waitUntilCaptchaSolved(error,{...row,sourceProof:proof});}
-            catch(recovery){if(!recovery.scopeChanged)throw recovery;}
-          }
-          await collectionDiagnostic(sid,'希音页面暂不可读取，继续按原货源 ID 核验妙手入箱。');
+          const remaining=submissionDeadline-now();
+          if(remaining<=0)break;
+          await sleep(Math.min(remaining,collectionSubmissionPollMs));
         }
+        if(submittedAt===undefined){
+          await observeRedirectReceipt();
+          throw fail('未收到本次妙手提交提示，结果待核对。可等插件处理完后手动核验入箱。',{outcomeUnknown:true});
+        }
+      }
+      const receipt=await pollInbox(async()=>{
         await observeRedirectReceipt();
         const pending=await lookup(sid,'notPublished','tiktok',false,{alternate});
         if(pending.found)return {pending};
         const commonReceipt=await lookup(sid,'noClaimed','common');
         if(commonReceipt.found)return {common:commonReceipt};
         return null;
-      });
+      },true);
       if(!receipt)await observeRedirectReceipt();
       const lastTab=await tabsGet(bound.tabId),lastUrl=lastTab?.pendingUrl||lastTab?.url;
       observedNavigation??=collectionNavigation(sid,lastUrl,now(),'tabs.get');
       const trace=finishNavigation(lastUrl);
-      origin=pluginStatus==='collectionDuplicate'?'existing':'new';
+      origin='new';
       if(receipt?.pending){
         const result=confirmed(receipt.pending.sourceId===alternate&&alternate?'new':origin,receipt.pending);
         await mark({...result,collectorConfirmed:true,pending:null,collectionTrace:{...trace,readback:'tiktok_pending'}});
@@ -990,6 +1036,14 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     } finally {
       finishNavigation();
     }
+    function captureSubmission(result){
+      if(result.sourceId!==sid||!Number.isFinite(result.clickedAt)||!Number.isFinite(result.submittedAt)||
+         result.submittedAt<result.clickedAt||result.submittedAt-result.clickedAt>collectionSubmissionWaitMs||
+         (clickedAt!==undefined&&clickedAt!==result.clickedAt))return false;
+      clickedAt=result.clickedAt;
+      submittedAt=result.submittedAt;
+      return true;
+    }
     async function dispatchCollection(bound,func,args,kind,account,isTriggered){
       try{
         let dispatchAt;
@@ -999,11 +1053,13 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           if(isTriggered(value)){
             if(kind==='collect'){
               clickedAt=Number.isFinite(value.clickedAt)?value.clickedAt:now();
+              captureSubmission(value);
               if(value.navigation)pageNavigation=value.navigation;
             }
             await mark({collectionClick:kind,...(kind==='collect'?{collectionTrace:{dispatchAt,
-              ...(Number.isFinite(value.clickedAt)?{clickedAt:value.clickedAt}:{})}}:{}),
-              stage:kind==='collect'?'采集按钮已触发':'认领按钮已触发'});
+              ...(Number.isFinite(value.clickedAt)?{clickedAt:value.clickedAt}:{}),
+              ...(submittedAt!==undefined?{submittedAt}:{})}}:{}),
+              stage:kind==='collect'?(submittedAt===undefined?'采集按钮已触发':'妙手已提交采集任务'):'认领按钮已触发'});
           }
         }});
         if(result.requestNotSent===true&&!(kind==='collect'&&Object.hasOwn(pluginWaitReasons,result.status)))
@@ -1210,5 +1266,5 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       return current?.connected===true&&!current.verification&&current.documentId===entry.documentId;
     },(kind,tabId)=>onTabAction({kind,tabId,action:'close'}));
   }
-  return {runtime,context:connection,discover,resolveNativeItems,verifyShortcutContent,sourceDetails,prepareCollection,collect,erp,preparePublication,publish,publication,cleanup,findCollected,verifyCollection:readCollection,openVerification,resumeVerification,releaseTabs};
+  return {runtime,context:connection,discover,resolveNativeItems,verifyShortcutContent,sourceDetails,editSource,prepareCollection,collect,erp,preparePublication,publish,publication,cleanup,findCollected,verifyCollection:readCollection,openVerification,resumeVerification,releaseTabs};
 }

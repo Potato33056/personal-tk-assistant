@@ -48,26 +48,26 @@ function liveTask({erp={},model={}}={}){
  state.settings={...state.settings,temporaryShop:'mx',modelsMode:'manual',latestModels:['iPhone 16 Pro'],modelsReferenceUrl:'https://example.test/models',modelsReviewedOn:'2026-12-01'};
  state.capability={passed:true,signature:'signature'};
  state.products=[{id:'p',sid:'12345',url:'https://www.shein.com.mx/p-p-12345.html',accountId:'A',status:'collected',collected:true,version:1}];
- const source={text:'Funda para iPhone 16 Pro',urls:['https://example.test/p.png'],sku:['iPhone 16 Pro']};
+ const source={text:'Funda para iPhone 16 Pro',title:'Funda protectora para iPhone 16 Pro',description:'TPU flexible.',urls:['https://example.test/p.png'],sku:['iPhone 16 Pro']};
  const draft={title:'Funda protectora para iPhone 16 Pro',description:'TPU flexible.',models:['iPhone 16 Pro']};
  const actual={...draft,images:source.urls,sku:source.sku};
  const analysis={template_name:'大孔仿液态TPU',confidence:1,material_evidence:'TPU',case_type:'Funda',image_issues:[],needs_review:false,supported_models:[{name:'iPhone 16 Pro',evidence:'iPhone 16 Pro'}]};
  const store=createMemoryWorkbenchStore(state),clock=()=>Date.parse('2026-12-04T12:00:00Z');
  const executor={runtime:{accountId:'A'},context:async()=>({erp:{connected:true,accountId:'A',shops:[{id:'mx',name:'MX',site:'MX'}]}}),
   sourceDetails:async row=>({sourceId:row.sid,title:'Funda TPU',category:'Fundas para móviles',features:'TPU',image:source.urls[0]}),
+  editSource:async row=>({sourceId:row.sid,title:source.title,description:source.description,specifications:['iPhone 16 Pro']}),
   erp:async(action,args)=>erp[action]?erp[action](args):({source,template:{sku:source.sku},fill:actual,save:actual})[action]||{}};
  const engine=createWorkbenchEngine({store,createExecutor:()=>executor,createModel:()=>({
   signature:async()=>'signature',
-  analyze:async(_source,_settings,before)=>{await before({signature:'signature'});return analysis;},
-  copy:async(_analysis,_source,_sku,_settings,before)=>{await before({signature:'signature'});return draft;},
+  polish:async(_input,before)=>{await before({signature:'signature'});return draft;},
   ...model
  }),loadResources:async()=>({catalog:{entries:[{name:analysis.template_name,sha256:'fixture'}]},rules:{}}),now:clock});
- return {store,engine,executor,analysis,actual};
+ return {store,engine,executor,draft,actual};
 }
 
 for(const takeover of ['same-action-new-version','new-action','different-item','new-batch','settled-batch-item'])test('late AI success cannot replace '+takeover,async()=>{
  const entered=deferred(),response=deferred();
- const f=liveTask({model:{analyze:async(_source,_settings,before)=>{await before({signature:'signature'});entered.resolve();return response.promise;}}});
+ const f=liveTask({model:{polish:async(_input,before)=>{await before({signature:'signature'});entered.resolve();return response.promise;}}});
  const {runId}=await f.engine.start({workflow:'edit',quantity:1,ids:['p'],urls:[]});
  await entered.promise;
  const sent=await f.store.readProduct('p');
@@ -86,7 +86,7 @@ for(const takeover of ['same-action-new-version','new-action','different-item','
   row.title='new local title';row.status='needs_review';
  });
  const current=await f.store.readProduct('p');
- response.resolve({...f.analysis,material_evidence:'stale analysis'});
+ response.resolve({...f.draft,description:'Stale description.'});
  await f.engine.drain();
  assert.deepEqual(await f.store.readProduct('p'),current);
  const run=await f.store.readRun(runId);
@@ -109,7 +109,7 @@ test('late save with the same action ID cannot clear a newer lock version or gra
 
 test('late AI rejection cannot change an acknowledged or superseded call or a newer pending operation',async()=>{
  const entered=deferred(),response=deferred();
- const f=liveTask({model:{analyze:async(_source,_settings,before)=>{await before({signature:'signature'});entered.resolve();return response.promise;}}});
+ const f=liveTask({model:{polish:async(_input,before)=>{await before({signature:'signature'});entered.resolve();return response.promise;}}});
  const {runId}=await f.engine.start({workflow:'edit',quantity:1,ids:['p'],urls:[]});
  await entered.promise;
  await f.store.change(s=>{

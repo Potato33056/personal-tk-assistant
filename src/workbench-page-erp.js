@@ -328,12 +328,13 @@ export async function erpPage({action, sourceId, expectedItemId = '', status, sh
       const title = one(field("产品标题", editor), "无法确认来源标题。").value;
       const detailImages=richImages(rich);
       const values = sku(editor);
-      const text = [title, rich.innerText, ...values].join("\n").slice(0, 22000);
+      const description = rich.innerText;
+      const text = [title, description, ...values].join("\n").slice(0, 22000);
       const {dialog, images} = await sourceImages(editor);
       const urls = images.map(el => el.src);
       await dismissPicture(dialog);
       await closeEditor(editor);
-      return {text, title, urls, sku: values, detailImages};
+      return {text, title, description, urls, sku: values, detailImages};
     }
     if (action === "fill") {
       if (!Array.isArray(expected?.sku) || !expected.sku.length) throw new Error("缺少已核对的 SKU，无法填写商品。");
