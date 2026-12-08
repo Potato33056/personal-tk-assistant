@@ -1,5 +1,5 @@
 import {initialWorkbenchState,clone,fail,fingerprint} from './workbench-model.js';
-import {productSummary,runSummary,productBucket,normalizeWorkbenchQuery,queryWorkbenchSummaries,workbenchTerminal,batchCollectionOrigins,collectionCounts} from './workbench-query.js';
+import {productSummary,runSummary,productBucket,normalizeWorkbenchQuery,queryWorkbenchSummaries,workbenchTerminal,batchCollectionOrigins,collectionCounts,workbenchRecordItemPending} from './workbench-query.js';
 const NAME='personal-tk-product-workbench-v1';
 const stores=['meta','products','productViews','runs','runViews','events','calls'];
 const metadata=state=>Object.fromEntries(Object.entries(state).filter(([key])=>!['products','runs','events'].includes(key)));
@@ -14,19 +14,22 @@ const uniqueCalls=state=>(state.runs||[]).flatMap(run=>(run.calls||[]).map(call=
 const productView=row=>({...productSummary(row),bucket:productBucket(row),removedFlag:row.removed?1:0,updatedAt:Number(row.updatedAt||0),descendingUpdatedAt:-Number(row.updatedAt||0)});
 const runView=run=>({...runSummary(run),visibility:run.workflow==='probe'?'probe':'account:'+run.accountId,hasRuntime:run.runtime?1:0,updatedAt:Number(run.updatedAt||run.createdAt||0),descendingUpdatedAt:-Number(run.updatedAt||run.createdAt||0)});
 function itemPage(run,options){
- const priority=id=>{
-  const item=run.items?.[id],outcome=run.results?.[id]||item?.outcome;
-  if(item?.collectionPending||['unknown','claim'].includes(item?.collectionSlot))return 0;
-  if(outcome==='pending'||outcome==='review'&&item?.collectionSlot!=='failed')return 1;
-  return outcome==='success'?2:3;
- };
- const ids=[...(run?.productIds||[])];
- if(run?.collectionGoal)ids.sort((a,b)=>priority(a)-priority(b));
+ const needsReceipt=[],pending=[],processed=[],done=new Set(run?.done);
+ for(const id of run?.productIds||[]){
+  const item={...run.items?.[id],outcome:recordOutcome(run,id,done.has(id))};
+  if(!workbenchRecordItemPending(item))processed.push(id);
+  else if(item.collectionPending||['unknown','claim'].includes(item.collectionSlot))needsReceipt.push(id);
+  else pending.push(id);
+ }
+ const ids=[...needsReceipt,...pending,...processed];
  const pageSize=[20,50,100].includes(Number(options.pageSize))?Number(options.pageSize):20,pages=Math.max(1,Math.ceil(ids.length/pageSize)),page=Math.min(pages,Math.max(1,Math.floor(Number(options.itemPage)||1)));
- return {ids:ids.slice((page-1)*pageSize,page*pageSize),itemPageInfo:{page,pageSize,pages,total:ids.length}};
+ return {ids:ids.slice((page-1)*pageSize,page*pageSize),itemPageInfo:{page,pageSize,pages,total:ids.length,pendingTotal:needsReceipt.length+pending.length}};
+}
+function recordOutcome(run,id,done){
+ return run.results?.[id]||run.items?.[id]?.outcome||(done?'processed':'pending');
 }
 function recordItem(run,id,row){
- const saved=run.items?.[id],outcome=run.results?.[id]||saved?.outcome||(run.done?.includes(id)?'processed':'pending');
+ const saved=run.items?.[id],outcome=recordOutcome(run,id,run.done?.includes(id));
  return {...(saved||{id,sid:row?.sid||'',title:row?.title||row?.sourceTitle||'',status:'',stage:'',error:'',updatedAt:run.updatedAt}),outcome};
 }
 function recordsPage(state,{accountId,id,runId,page=1,pageSize=20,itemPage:pageNumber=1}={}){

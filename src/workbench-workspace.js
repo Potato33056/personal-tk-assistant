@@ -2,7 +2,7 @@ const escapeHtml=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<'
 import {collectionSourceId,resolveCatalogEntry,sourceId,validateEditSettings} from './workbench-model.js';
 import {effectiveModelSettings,usableModelSources} from './workbench-phone-models.js';
 import {resolveWorkbenchShop,workbenchShopValue,workbenchShopLabel} from './workbench-shops.js';
-import {workbenchWaitingForSource,workbenchDisplayTitle} from './workbench-query.js';
+import {workbenchWaitingForSource,workbenchDisplayTitle,workbenchRecordItemPending} from './workbench-query.js';
 const terminalRuns=new Set(['finished','completed','stopped','blocked','failed','interrupted','incomplete']);
 function linkedProducts(input){
   const unique=new Map(),invalid=[];
@@ -116,7 +116,7 @@ function recordEventsMarkup(events){
     else groups.push({event,entries:[event]});
   }
   return groups.map(({event,entries})=>{
-    const at=timestamp(event.at??event.time),stage=phaseLabel(event.stage||'').replace(/^执行\s+(collect_edit|collect|edit)$/,(_,mode)=>'执行'+modeNames[mode]);
+    const at=timestamp(event.at??event.time??event.createdAt),stage=phaseLabel(event.stage||'').replace(/^执行\s+(collect_edit|collect|edit)$/,(_,mode)=>'执行'+modeNames[mode]);
     const message=escapeHtml(taskEventMessage(event));
     if(entries.length===1)return `<li><small>${escapeHtml(at)}${stage?' · '+escapeHtml(stage):''}</small><p>${message}</p></li>`;
     return `<li><details><summary>连续核验 ${entries.length} 次 · ${message}</summary><small>${escapeHtml(timestamp(entries.at(-1).at))} 至 ${escapeHtml(at)}</small><ul>${entries.map(entry=>`<li>${escapeHtml(timestamp(entry.at))} · ${escapeHtml(taskEventMessage(entry))}</li>`).join('')}</ul></details></li>`;
@@ -416,17 +416,14 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const ids=result.rows.map(toId),selectAll=get('select-all');selectAll.checked=ids.length>0&&ids.every(id=>selected.has(id));selectAll.indeterminate=ids.some(id=>selected.has(id))&&!selectAll.checked;selectAll.disabled=!ids.length;
     updateStats(result.counts);updateActions();remember();
   }
-  function runButtons(run,{card=false}={}){
-    const id=escapeHtml(run.id),buttons=[];
-    const add=(label,action,attrs='',primaryLabel='')=>{
-      if(card&&(!primaryLabel||buttons.length))return;
-      buttons.push(button(card?primaryLabel:label,action,`data-id="${id}" ${card?'class="primary"':''} ${attrs}`));
-    };
+  function runActions(run){
+    const id=escapeHtml(run.id),actions=[];
+    const add=(label,action,attrs='',cardLabel='',detailLabel=label)=>actions.push({label,action,attrs:`data-id="${id}" ${attrs}`,cardLabel,detailLabel});
     const control=(command,label,primaryLabel)=>add(label,'run-control',`data-command="${command}"`,primaryLabel);
     const stop=()=>control('stop','停止任务');
     const blocker=run.collectionBlock?.runId;
     const showBlocker=()=>{
-      if(!card&&blocker&&blocker!==run.id)buttons.push(button('查看阻塞批次','run-detail',`class="wb-link" data-id="${escapeHtml(blocker)}"`));
+      if(blocker&&blocker!==run.id)actions.push({label:'查看阻塞批次',detailLabel:'查看阻塞批次',action:'run-detail',attrs:`data-id="${escapeHtml(blocker)}"`});
     };
     const collect=['collect','collect_edit'].includes(run.workflow);
     const review=Number(run.progress?.review??run.issues);
@@ -442,13 +439,16 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       else if(run.status!=='pausing')control('pause','暂停','暂停');
       stop();
     }else if(run.status==='stopping'){
-      return '';
+      return actions;
     }else if(run.collectionQuota||run.collectionActions&&collect){
       const q=run.collectionQuota,actions=run.collectionActions||{};
       const hasUntouched=run.remaining>0&&(!q||q.available||run.workflow==='collect_edit'&&!q.shortfall);
       const canReplenish=q?.available&&!run.selectionExhausted&&!run.collectionFixed;
       if(actions.verify)add('核验入箱','verify-run-collection','','核验入箱');
-      if(hasUntouched||canReplenish||!q&&run.stageKey==='discovery'&&!run.progress?.selected)control('resume','继续','继续');
+      if(hasUntouched||canReplenish||!q&&run.stageKey==='discovery'&&!run.progress?.selected){
+        const label=canReplenish&&!hasUntouched?'继续补采':'继续';
+        add('继续','run-control','data-command="resume"','继续',label);
+      }
       if(actions.claim)add('继续认领','claim-run-collection');
       if(actions.retry&&(run.workflow==='collect_edit'||!q||q.available))add('重试问题商品','retry-run-issues');
       showBlocker();
@@ -463,7 +463,20 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     }else if(['finished','completed'].includes(run.status)&&(run.collectionActions?.retry??canRetryIssues)){
       add('重试问题商品','retry-run-issues');
     }
-    return buttons.join('');
+    return actions;
+  }
+  function runButtons(run,{card=false}={}){
+    const actions=runActions(run);
+    if(!card)return actions.map(({label,action,attrs})=>button(label,action,attrs)).join('');
+    const primary=actions.find(action=>action.cardLabel);
+    return primary?button(primary.cardLabel,primary.action,`class="primary" ${primary.attrs}`):'';
+  }
+  function taskHeaderActions(actions){
+    const primary=actions.find(action=>action.cardLabel)||actions[0];
+    if(!primary)return '';
+    const more=actions.filter(action=>action!==primary);
+    return (more.length?`<details class="wb-task-more"><summary>更多操作</summary><ul>${more.map(action=>`<li>${button(action.detailLabel,action.action,action.attrs)}</li>`).join('')}</ul></details>`:'')+
+      button(primary.detailLabel,primary.action,`class="primary" ${primary.attrs}`);
   }
   function runProgressMarkup(run){
     const p=workbenchRunProgress(run),d=p.discovery,target=Number(run.quantity)||0;
@@ -560,14 +573,16 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     dialogAbort?.abort();if(modal.open)modal.close();
     modal.classList.remove('wb-modal','wb-modal-drawer');delete modal.dataset.workbenchOwner;modal.innerHTML='';dialogToken='';
   }
-  function openModal(title,body,footer='',{wide=false,drawer=false}={}){
+  function openModal(title,body,footer='',{wide=false,drawer=false,taskHeader}={}){
     if(!localActive())return null;
     if(modal.open&&modal.dataset.workbenchOwner!==dialogToken){alert('请先关闭当前弹窗。');return null;}
     dialogAbort?.abort();dialogAbort=new AbortController();const dialogSignal=dialogAbort.signal;
     dialogToken=globalThis.crypto?.randomUUID?.()||String(Date.now());modal.dataset.workbenchOwner=dialogToken;
     const owner=dialogToken;
     modal.classList.add('wb-modal');modal.classList.toggle('wb-modal-drawer',drawer);
-    modal.innerHTML=`<section class="modal-layout ${wide?'modal-layout--wide':'modal-layout--compact'} wb-dialog"><header class="modal-head"><div><h2>${escapeHtml(title)}</h2></div>${button('×','close-dialog','class="modal-close" aria-label="关闭弹窗"')}</header><div class="modal-body" data-wb-dialog-body>${body}</div>${footer?`<footer class="modal-foot">${footer}</footer>`:''}</section>`;
+    const close=button('×','close-dialog','class="modal-close" aria-label="关闭弹窗"');
+    const header=taskHeader?`<div><h2>${escapeHtml(title)}</h2>${taskHeader.status}</div><div class="wb-task-detail-actions">${taskHeader.actions}${close}</div>`:`<div><h2>${escapeHtml(title)}</h2></div>${close}`;
+    modal.innerHTML=`<section class="modal-layout ${wide?'modal-layout--wide':'modal-layout--compact'} wb-dialog${taskHeader?' wb-task-dialog':''}"><header class="modal-head">${header}</header><div class="modal-body" data-wb-dialog-body>${body}</div>${footer?`<footer class="modal-foot">${footer}</footer>`:''}</section>`;
     modal.addEventListener('click',event=>{const target=event.target.closest('[data-wb-action]');if(target?.dataset.wbAction==='close-dialog')closeModal();},{signal:dialogSignal});
     modal.addEventListener('close',()=>{if(!modal.open&&modal.dataset.workbenchOwner===owner){modal.classList.remove('wb-modal','wb-modal-drawer');delete modal.dataset.workbenchOwner;}},{signal:dialogSignal});
     if(!modal.open)modal.showModal();return {node:modal,signal:dialogSignal,owner};
@@ -643,20 +658,57 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const draw=needle=>context.node.querySelector('[data-wb-template-grid]').innerHTML=list.filter(entry=>String(entry.name||entry).includes(needle)).map(entry=>{const name=entry.name||entry;const image=imageSource(entry.image?.startsWith('references/')?'workbench-assets/'+entry.image.replace(/^references\//,''):entry.image||'');return `<article>${image?`<img alt="" loading="lazy" src="${escapeHtml(image)}">`:''}<strong>${escapeHtml(name)}</strong></article>`;}).join('')||(catalog().length?'<p class="wb-empty">没有匹配该关键词的工艺模板。</p>':'<p class="wb-empty">工艺目录为空。</p>');
     draw('');context.node.querySelector('[data-wb-template-search]').addEventListener('input',event=>draw(event.target.value.trim()),{signal:context.signal});
   }
-  function batchItems(data){
-    const rows=data.items||[],info=data.itemPageInfo;
-    if(!rows.length)return '';
-    const items=rows.map(row=>{
-      const outcome={success:'成功',review:'待复核',skip:'已跳过',skipped:'已跳过',pending:'待处理'}[row.outcome]||workbenchProductState(row).label;
-      const message=[...new Set([phaseLabel(row.stage),row.error,collectionReceiptLabel(row)].filter(value=>value&&value!==outcome))].join(' · ');
-      const canVerify=['collect','collect_edit'].includes(data.run?.workflow)&&(row.collectionPending||row.collectionSlot==='unknown');
-      const title=/^[-+−]?\s*\d[\d.,]*\s*%$/.test(row.title||'')?'待获取商品名':row.title||'待获取商品名';
-      return '<li><strong>货源 '+escapeHtml(row.sid||row.id)+'</strong><details class="wb-batch-title"><summary><span>'+escapeHtml(title)+'</span></summary><p>'+escapeHtml(title)+'</p></details><small>'+escapeHtml(outcome+(message?' · '+message:''))+'</small>'+
-        (canVerify?'<small>'+escapeHtml(collectionCheckProgress(row))+'</small>':'')+
-        (canVerify?button('核验这件','verify-batch-item',`data-id="${escapeHtml(row.id)}" class="wb-link"`):'')+'</li>';
-    });
-    const pager=info?.pages>1?button('上一页商品','item-previous',info.page<=1?'disabled':'')+' '+info.page+' / '+info.pages+' '+button('下一页商品','item-next',info.page>=info.pages?'disabled':''):'';
-    return '<section class="wb-batch-items"><h3>本批商品</h3><ul>'+items.join('')+'</ul>'+pager+'</section>';
+  function batchItemMarkup(rows,run,canRetry){
+    const collecting=['collect','collect_edit'].includes(run.workflow);
+    return `<ul class="wb-batch-items">${rows.map(row=>{
+      const attrs=`data-id="${escapeHtml(row.id)}"`;
+      const verify=collecting&&(row.collectionPending||row.collectionSlot==='unknown')&&workbenchRecordItemPending(row);
+      const retry=canRetry&&row.retryable&&row.outcome==='review'&&row.collectionSlot!=='claim'&&
+        (!run.collectionQuota||run.collectionQuota.available>0||row.collectionSlot==='success');
+      const failed=row.collectionSlot==='failed'&&row.outcome==='review';
+      const outcome=verify?'入箱回执待核对':row.collectionSlot==='claim'?'已在公用采集箱':failed?'采集明确失败':
+        ({success:'成功',review:'待复核',skip:'已跳过',skipped:'已跳过',pending:'待处理'}[row.outcome]||workbenchProductState(row).label);
+      const notes=[...new Set([phaseLabel(row.stage),row.error,collectionReceiptLabel(row)].filter(value=>value&&value!==outcome))];
+      const title=escapeHtml(row.title&&!/^[-+−]?\s*\d[\d.,]*\s*%$/.test(row.title)?row.title:'待获取商品名');
+      const titleMarkup=row.title?.length>90?`<details class="wb-batch-title"><summary><span>${title}</span></summary><p>${title}</p></details>`:`<strong>${title}</strong>`;
+      const check=verify?collectionCheckProgress(row):'';
+      return `<li><div>${titleMarkup}<small>货源 ${escapeHtml(row.sid||row.id)}</small>${notes.length?`<small>${escapeHtml(notes.join(' · '))}</small>`:''}
+        ${check?`<small>${escapeHtml(check)}</small>`:''}</div><span class="wb-batch-item-status${failed&&!verify?' wb-batch-item-status--failed':''}">${escapeHtml(outcome)}</span>
+        ${verify?button('核验这件','verify-batch-item',attrs):retry?button('重试这件','retry-batch-item',attrs):''}</li>`;
+    }).join('')}</ul>`;
+  }
+  function recordPager(info,label,action,total=info?.total){
+    if(!info||Number(info.pages)<=1)return '';
+    const page=Number(info.page)||1,pages=Number(info.pages)||1;
+    return `<div class="wb-task-record-pager">${button('上一页'+label,action+'-previous',`data-page="${page-1}" ${page<=1?'disabled':''}`)}<span class="wb-record-page">第 ${page} / ${pages} 页 · 共 ${Number(total)||0} 条</span>${button('下一页'+label,action+'-next',`data-page="${page+1}" ${page>=pages?'disabled':''}`)}</div>`;
+  }
+  function callRecordsMarkup(calls){
+    return `<div class="wb-call-records">${calls.map(call=>{
+      const kind={analysis:'工艺分析',copy:'西语文案',probe:'能力测试'}[call.kind]||'AI 请求';
+      const status={completed:'已返回',failed:'明确失败',unknown:'结果待核对',sending:'请求中',acknowledged:'已登记核对'}[call.status]||call.status||'已记录';
+      const diagnostic=call.diagnostic;
+      const stage={STAGE_BUILD_PAYLOAD:'组包阶段',STAGE_DISPATCH_FETCH:'发送请求阶段',STAGE_RECEIVE_RESPONSE:'接收响应阶段'}[diagnostic?.stage];
+      const http=Number.isInteger(diagnostic?.httpStatus)?'HTTP '+diagnostic.httpStatus:'';
+      const meta=[call.startedAt?timestamp(call.startedAt):'',stage,http,call.receipt?.id||call.id,Number.isFinite(call.receipt?.usage?.total_tokens)?call.receipt.usage.total_tokens+' tokens':''].filter(Boolean);
+      return `<p><strong>${escapeHtml(kind)}</strong> · ${escapeHtml(call.model||call.receipt?.model||'已配置模型')} · ${escapeHtml(status)}${meta.length?`<small>${escapeHtml(meta.join(' · '))}</small>`:''}</p>`;
+    }).join('')||'<p>本页暂无 AI 调用记录。</p>'}</div>`;
+  }
+  function taskRecords(data,run,opened){
+    const actions=runActions(run),rows=data.items||[],pending=rows.filter(workbenchRecordItemPending),processed=rows.filter(row=>!workbenchRecordItemPending(row));
+    const section=(name,label,body)=>`<details class="wb-task-record-section" data-wb-section="${name}" ${opened.includes(name)?'open':''}><summary>${label}</summary>${body}</details>`;
+    const waiting=waitingMarkup(run),note=run.note?`<p class="wb-task-detail-note muted">${escapeHtml(run.note)}</p>`:'';
+    const status=waiting?'等待验证':run.collectionActions?.claim&&!run.collectionActions?.verify&&terminalRuns.has(run.status)?'待认领':runState(run);
+    const tone=status==='已完成'?'good':['queued','running'].includes(run.status)&&!run.waiting?'active':'warning';
+    const header={status:`<p class="wb-task-dialog-state">${escapeHtml(modeNames[run.workflow]||'商品处理')} <span class="wb-state wb-state--${tone}">${escapeHtml(status)}</span></p>`,actions:taskHeaderActions(actions)};
+    const pendingMarkup=pending.length?`<section class="wb-task-pending"><h3>待处理商品</h3>${batchItemMarkup(pending,run,actions.some(action=>action.action==='retry-run-issues'))}</section>`:
+      waiting?'':`<p class="wb-task-detail-empty">${data.itemPageInfo?.pendingTotal?'本页':'本批'}无待处理事项。</p>`;
+    const progress=`<div class="wb-task-log-summary">${runProgressMarkup(run)}</div>`;
+    const events=`<ol class="wb-events">${recordEventsMarkup(data.events)||'<li>本页暂无步骤记录。</li>'}</ol>`;
+    const callTotal=data.callTotal??run.callCount??data.calls.length;
+    const ai=callTotal||data.calls.length?section('ai','AI 调用记录',callRecordsMarkup(data.calls)+recordPager(data.pageInfo,' AI 记录','records',callTotal)):'';
+    const history=section('processed','已处理商品',processed.length?batchItemMarkup(processed,run,false):'<p class="muted">本页暂无已处理商品。</p>')+
+      section('logs','执行日志',progress+events+recordPager(data.pageInfo,'日志','records'))+ai;
+    return openModal('任务详情',`${waiting}${note}${pendingMarkup}${recordPager(data.itemPageInfo,'商品','item')}<div class="wb-task-records">${history}</div>`,'',{taskHeader:header});
   }
   function runRecordAction(clicked,run,refreshRecords){
     if(!run||busy)return;
@@ -669,33 +721,45 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     if(action==='run-detail')void showRecords(null,clicked.dataset.id);
     if(action==='ack-run-ai')void acknowledgeRunAi(runId,clicked.dataset.pendingId);
   }
-  async function showRecords(id,runId,recordPage=1,itemPage=1){
+  async function showRecords(id,runId,recordPage=1,itemPage=1,opened=[]){
     const row=allProducts().find(item=>toId(item)===String(id)),run=allRuns().find(item=>String(item.id)===String(runId));
+    let data={run,events:[],calls:[],items:[]};
     if(isPaged()){
       const scopeVersion=accountVersion,loadingDialog=openModal(runId?'任务详情':'商品处理记录','<p class="wb-loading" role="status">正在读取本页记录…</p>',button('关闭记录','close-dialog'),{wide:true});if(!loadingDialog)return;
-      try{const data=await request('records',{...(runId?{runId}:{id}),page:recordPage,pageSize:20,itemPage});if(!dialogActive(loadingDialog)||scopeVersion!==accountVersion)return;const events=Array.isArray(data?.events)?data.events:[],calls=Array.isArray(data?.calls)?data.calls:[],info=data.pageInfo||{page:recordPage,pages:1,total:events.length},recordRun=data.run;
-        const recordActions=recordRun?runButtons(recordRun):'';
-        const body=`${recordRun?`<div class="wb-record-summary"><strong>${escapeHtml(modeNames[recordRun.workflow]||'商品处理')} · ${escapeHtml(runState(recordRun))}</strong>${runProgressMarkup(recordRun)}${recordActions?`<div class="wb-task-actions">${recordActions}</div>`:''}<p>AI 调用 ${Number(recordRun.callCount)||0} 次 · 待核对 ${Number(recordRun.unknownCallCount)||0} 次</p>${recordRun.note?`<p class="muted wb-run-note">${escapeHtml(recordRun.note)}</p>`:''}</div>`:`<p class="muted">货源 ${escapeHtml(row?.sid||id)}</p>`}<ol class="wb-events">${recordEventsMarkup(events)||'<li>本页暂无步骤记录。</li>'}</ol>${calls.length?`<section class="wb-call-records"><h3>本页 AI 调用记录</h3>${calls.map(call=>`<p><strong>${escapeHtml(({analysis:'工艺分析',copy:'西语文案',probe:'能力测试'})[call.kind]||'AI 请求')}</strong> · ${escapeHtml(call.model||call.receipt?.model||'已配置模型')} · ${escapeHtml({completed:'已返回',failed:'明确失败',unknown:'结果待核对',sending:'请求中',acknowledged:'已登记核对'}[call.status]||call.status||'已记录')}<small>${escapeHtml(call.receipt?.id||call.id||'')} ${Number.isFinite(call.receipt?.usage?.total_tokens)?' · '+call.receipt.usage.total_tokens+' tokens':''}</small></p>`).join('')}</section>`:''}`;
-        const context=openModal(runId?'任务详情':'商品处理记录',body.replace('<ol class="wb-events">',batchItems(data)+'<ol class="wb-events">'),button('上一页记录','records-previous',`data-page="${Number(info.page)-1}" ${Number(info.page)<=1?'disabled':''}`)+`<span class="wb-record-page">第 ${Number(info.page)||1} / ${Number(info.pages)||1} 页 · 共 ${Number(info.total)||0} 条</span>`+button('下一页记录','records-next',`data-page="${Number(info.page)+1}" ${Number(info.page)>=Number(info.pages)?'disabled':''}`)+button('关闭记录','close-dialog'),{wide:true});
-        if(context)context.node.addEventListener('click',event=>{
-          const clicked=event.target.closest('[data-wb-action]'),action=clicked?.dataset.wbAction;
-          if(!action||clicked.disabled)return;
-          if(['records-previous','records-next'].includes(action))void showRecords(id,runId,Number(clicked.dataset.page),itemPage);
-          if(['item-previous','item-next'].includes(action))void showRecords(id,runId,recordPage,itemPage+(action==='item-next'?1:-1));
-          if(action==='verify-batch-item')void command('verifyCollection',{id:clicked.dataset.id,runId},'已更新这件商品的核验结果。').then(()=>showRecords(id,runId,recordPage,itemPage)).catch(()=>{});
-          runRecordAction(clicked,recordRun,()=>showRecords(id,runId,recordPage,itemPage));
-        },{signal:context.signal});
-      }catch(cause){if(dialogActive(loadingDialog)){alert(cause?.message||'记录读取失败。');closeModal();}}return;
+      try{
+        data=await request('records',{...(runId?{runId}:{id}),page:recordPage,pageSize:20,itemPage})||{};
+        if(!dialogActive(loadingDialog)||scopeVersion!==accountVersion)return;
+      }catch(cause){if(dialogActive(loadingDialog)){alert(cause?.message||'记录读取失败。');closeModal();}return;}
+    }else{
+      data.events=run?.events||allRuns().flatMap(item=>(item.events||[]).filter(event=>String(event.productId??event.id??event.sid??'')===String(id)||Boolean(row?.sid)&&String(event.sid??'')===String(row.sid)));
+      data.calls=run?.calls||[];data.items=Object.values(run?.items||{});
     }
-    let events=run?.events||allRuns().flatMap(item=>(item.events||[]).filter(event=>String(event.productId??event.id??event.sid??'')===String(id)||Boolean(row?.sid)&&String(event.sid??'')===String(row.sid)).map(event=>({...event,runId:item.id})));
-    if(!Array.isArray(events))events=[];
-    const body=`${run?`<div class="wb-record-summary"><strong>${escapeHtml(modeNames[run.workflow]||'商品处理')} · ${escapeHtml(runState(run))}</strong><p>已完成 ${countDone(run)} / ${Number(run.quantity)||0} 件</p><p>${escapeHtml(run.note||run.stage||'')}</p></div>`:`<p class="muted">货源 ${escapeHtml(row?.sid||id)}</p>`}<ol class="wb-events">${events.map(event=>`<li><small>${escapeHtml(timestamp(event.at??event.time??event.createdAt))}${event.stage?' · '+escapeHtml(phaseLabel(event.stage).replace(/^执行\s+(collect_edit|collect|edit)$/,(_,mode)=>'执行'+modeNames[mode])):''}</small><p>${escapeHtml(taskEventMessage(event))}</p></li>`).join('')||'<li>暂无逐步事件记录。</li>'}</ol>`;
-    const actions=run?runButtons(run):'';
-    const content=actions?body.replace('<ol class="wb-events">',`<div class="wb-task-actions">${actions}</div><ol class="wb-events">`):body;
-    const context=openModal(run?'任务详情':'商品处理记录',content,button('关闭记录','close-dialog'),{wide:true});
-    if(context&&actions)context.node.addEventListener('click',event=>{
-      const clicked=event.target.closest('.wb-task-actions [data-wb-action]');
-      if(clicked&&!clicked.disabled)runRecordAction(clicked,run,()=>showRecords(id,runId));
+    const recordRun=runId?data.run:null;
+    if(runId&&!recordRun){alert('任务记录已变化，请刷新后重试。');closeModal();return;}
+    data.events=Array.isArray(data.events)?data.events:[];data.calls=Array.isArray(data.calls)?data.calls:[];
+    const context=recordRun?taskRecords(data,recordRun,opened):openModal('商品处理记录',
+      `<p class="muted">货源 ${escapeHtml(row?.sid||id)}</p><ol class="wb-events">${recordEventsMarkup(data.events)||'<li>本页暂无步骤记录。</li>'}</ol>${data.calls.length?'<h3>本页 AI 调用记录</h3>'+callRecordsMarkup(data.calls):''}`,
+      recordPager(data.pageInfo,'记录','records')+button('关闭记录','close-dialog'),{wide:true});
+    if(!context)return;
+    const reload=(eventsPage=recordPage,productsPage=itemPage)=>{
+      if(!dialogActive(context))return;
+      const sections=Array.from(context.node.querySelectorAll('[data-wb-section][open]'),node=>node.dataset.wbSection);
+      return showRecords(id,runId,eventsPage,productsPage,sections);
+    };
+    context.node.addEventListener('click',event=>{
+      const menu=context.node.querySelector('.wb-task-more[open]');
+      if(menu&&!event.target.closest('.wb-task-more summary'))menu.open=false;
+      const clicked=event.target.closest('[data-wb-action]'),action=clicked?.dataset.wbAction;
+      if(!action||clicked.disabled||busy)return;
+      if(action==='records-previous'||action==='records-next')void reload(Number(clicked.dataset.page));
+      if(action==='item-previous'||action==='item-next')void reload(recordPage,Number(clicked.dataset.page));
+      if(action==='verify-batch-item')void command('verifyCollection',{id:clicked.dataset.id,runId},'已更新这件商品的核验结果。').then(()=>reload()).catch(()=>{});
+      if(action==='retry-batch-item')void retryIssues([clicked.dataset.id],runId,recordRun.workflow);
+      runRecordAction(clicked,recordRun,()=>reload());
+    },{signal:context.signal});
+    context.node.addEventListener('keydown',event=>{
+      const menu=context.node.querySelector('.wb-task-more[open]');
+      if(event.key==='Escape'&&menu){event.preventDefault();event.stopPropagation();menu.open=false;menu.querySelector('summary').focus();}
     },{signal:context.signal});
   }
   function pendingIdentifier(row){return row.pending?.id||row.pending?.operationId||'';}

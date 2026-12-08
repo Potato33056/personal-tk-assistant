@@ -19,7 +19,11 @@ self.request=async(action,payload={})=>{self.calls.push({action,payload});
  }
  if(action==='detail'){const result={...self.detail(payload.id),...(self.detailOverride||{})};if(self.holdDetail)await new Promise(resolve=>self.pendingDetails.push(resolve));return result;}
  if(action==='catalog')return {entries:[{name:'TPU'}]};
- if(action==='records')return {run:structuredClone(self.run),items:self.batchItems,events:self.batchEvents||Array.from({length:20},(_,i)=>payload.runId&&i===0?{at:Date.now(),stage:'任务操作',message:'retry'}:{at:Date.now(),stage:'save',message:'模拟步骤 '+((payload.page-1)*20+i)}),calls:[{id:'call-safe',kind:'analysis',status:'completed',model:'fixture-model',receipt:{usage:{total_tokens:123}}}],pageInfo:{page:payload.page,pageSize:20,pages:5,total:100}};
+ if(action==='records'){
+  const items=self.batchPages?.[payload.itemPage-1]||self.batchItems||[];
+  const calls=self.run.workflow==='collect'&&payload.runId?[]:self.batchCalls||[{id:'call-safe',kind:'analysis',status:'completed',model:'fixture-model',receipt:{usage:{total_tokens:123}}}];
+  return {run:payload.runId?structuredClone(self.run):null,items,itemPageInfo:self.batchPages?{page:payload.itemPage,pages:self.batchPages.length,total:self.batchPages.flat().length,pendingTotal:3}:null,events:self.batchEvents||Array.from({length:20},(_,i)=>payload.runId&&i===0?{at:Date.now(),stage:'任务操作',message:'retry'}:{at:Date.now(),stage:'save',message:'模拟步骤 '+((payload.page-1)*20+i)}),calls,callTotal:calls.length,pageInfo:{page:payload.page,pageSize:20,pages:5,total:100}};
+ }
  if(action==='verifyCollectionBatch')return {results:[{collectionCheck:'missing'}]};
  if(action==='shortcutChoices')return {choices:[{kind:'title',title:'Funda verificada para iPhone 16',ref:{kind:'title',site:'MX',receipt:'saved-title'}}]};
  if(action==='previewPublish'){const result={token:'fixture-publish-token',shop:payload.shop,site:'MX',expiresAt:Date.now()+600000,products:self.rows.filter(row=>payload.ids.includes(row.id))};if(self.holdPreview)await new Promise(resolve=>self.releasePreview=resolve);return result;}
@@ -48,6 +52,7 @@ try{
  await page.evaluate(()=>{self.run.note='执行标签的网址已变化，请核对任务后重试。';self.revision++;return self.runner.refresh();});
  await page.locator('[data-wb-action=run-detail]').click();
  await page.locator('dialog[open]').getByText('执行标签的网址已变化，请核对任务后重试。',{exact:true}).waitFor();
+ await page.locator('[data-wb-section=logs] > summary').click();
  await page.locator('dialog[open]').getByText('已请求重新核对',{exact:true}).waitFor();
  await page.keyboard.press('Escape');
  await page.evaluate(()=>{delete self.run.note;self.revision++;return self.runner.refresh();});
@@ -84,6 +89,8 @@ try{
  report.checks.push('paged state arrival between pointer down/up preserves the adjacent submit and dispatches once');
  const cardActions=page.locator('[data-wb="current-task"] .wb-task-actions button');
  const taskDialog=page.locator('dialog[open]');
+ const more=taskDialog.locator('.wb-task-more > summary');
+ const primary=taskDialog.locator('.wb-task-detail-actions > .primary');
  await page.evaluate(()=>{self.run.status='waiting_verification';self.run.stage='等待采集结果';self.run.stageKey='collect';self.run.waiting={site:'SHEIN',url:'https://www.shein.com.mx/risk/challenge',sourceId:'900001',phase:'collect_result',startedAt:Date.now()-12000};self.revision++;return self.runner.refresh();});
  await page.getByText('等待你完成安全验证',{exact:true}).waitFor();
  assert.match(await page.locator('.wb-progress-counts').first().innerText(),/目标 50\s+已选 50\s+已尝试 18 件/);
@@ -93,6 +100,8 @@ try{
  await page.locator('[data-wb-action=open-verification]').click();
  await page.waitForFunction(()=>self.calls.some(call=>call.action==='openVerification'));
  await page.locator('[data-wb-action=run-detail]').click();
+ assert.equal(await primary.textContent(),'去验证');
+ await more.click();
  await taskDialog.getByRole('button',{name:'停止任务',exact:true}).waitFor();
  await taskDialog.locator('[data-wb-action=resume-verification]').click();
  await page.waitForFunction(()=>self.calls.some(call=>call.action==='resumeVerification'));
@@ -114,32 +123,73 @@ try{
  assert.equal(await page.locator('[data-wb-action=retry-run-issues]').count(),0);
  await page.locator('[data-wb-action=run-detail]').click();
  await page.getByText('自动核验已结束，结果仍未确认 · 已查 4 次',{exact:true}).waitFor();
- assert.equal(await page.locator('dialog .wb-record-summary + .wb-batch-items').count(),1);
+ assert.equal(await taskDialog.locator('.wb-task-pending > .wb-batch-items').count(),1);
+ assert.equal(await taskDialog.locator('[data-wb-section][open]').count(),0);
+ assert.equal(await taskDialog.locator('[data-wb-section=ai]').count(),0);
+ await taskDialog.locator('[data-wb-section=logs] > summary').click();
  assert.equal(await page.locator('dialog .wb-events > li').count(),1);
  await page.locator('dialog .wb-batch-title summary').click();
  assert.match(await page.locator('dialog .wb-batch-title[open] p').textContent(),/Título muy largo/);
+ await taskDialog.getByRole('button',{name:'核验这件',exact:true}).click();
+ await page.waitForFunction(()=>self.calls.some(call=>call.action==='verifyCollection'));
+ assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='verifyCollection').payload),{id:'row-1',runId:'run-original'});
+ await taskDialog.locator('[data-wb-section=logs][open]').waitFor();
  await page.keyboard.press('Escape');
  await page.evaluate(()=>{
    Object.assign(self.run,{status:'stopped',collectionQuota:{target:10,success:6,shortfall:4,active:0,unknown:1,claim:1,available:2,failed:1},
      collectionActions:{verify:1,claim:1,retry:1}});
+   self.batchPages=[[
+     {...self.batchItems[0],title:'Funda transparente para iPhone 16 Pro'},
+     {id:'row-2',sid:'900002',title:'Funda mate para iPhone 15',outcome:'review',collectionSlot:'failed',retryable:true},
+     {id:'row-3',sid:'900003',title:'Funda delgada para iPhone 16',outcome:'review',collectionSlot:'claim'},
+     {id:'row-4',sid:'900004',title:'Already collected case',outcome:'success'},
+   ],[{id:'row-5',sid:'900005',title:'Processed on page two',outcome:'skip'}]];
    self.revision++;return self.runner.refresh();
  });
  assert.deepEqual(await cardActions.allTextContents(),['核验入箱','任务详情']);
  await page.locator('[data-wb-action=run-detail]').click();
- const detailActions=taskDialog.locator('.wb-task-actions button');
- await detailActions.first().waitFor();
- assert.deepEqual(await detailActions.allTextContents(),['核验入箱','继续','继续认领','重试问题商品']);
+ assert.equal(await primary.textContent(),'核验入箱');
+ await page.screenshot({path:'reports/workbench-task-detail.png',animations:'disabled'});
+ await page.setViewportSize({width:390,height:520});
+ assert.equal(await taskDialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1),true);
+ await more.click();
+ const mobileMenu=await taskDialog.locator('.wb-task-more ul').boundingBox(),mobileDialog=await taskDialog.boundingBox();
+ assert.ok(mobileMenu.x>=mobileDialog.x&&mobileMenu.x+mobileMenu.width<=mobileDialog.x+mobileDialog.width);
+ await page.keyboard.press('Escape');
+ assert.equal(await taskDialog.locator('.wb-task-more[open]').count(),0);
+ await page.setViewportSize({width:1600,height:1100});
+ assert.equal(await taskDialog.getByRole('button',{name:'继续认领',exact:true}).isVisible(),false);
+ assert.equal(await taskDialog.getByText('Already collected case',{exact:true}).isVisible(),false);
+ await taskDialog.locator('[data-wb-section=processed] > summary').click();
+ await taskDialog.getByText('Already collected case',{exact:true}).waitFor();
+ await taskDialog.getByRole('button',{name:'下一页商品',exact:true}).click();
+ await taskDialog.getByText('Processed on page two',{exact:true}).waitFor();
+ await taskDialog.getByText('本页无待处理事项。',{exact:true}).waitFor();
+ await taskDialog.getByRole('button',{name:'上一页商品',exact:true}).click();
+ await taskDialog.getByText('Already collected case',{exact:true}).waitFor();
+ await more.click();
+ assert.deepEqual(await taskDialog.locator('.wb-task-more button').allTextContents(),['继续补采','继续认领','重试问题商品']);
+ await page.keyboard.press('Escape');
+ assert.equal(await taskDialog.locator('.wb-task-more[open]').count(),0);
+ await more.click();
  const recordsBeforeResume=await page.evaluate(()=>self.calls.filter(call=>call.action==='records').length);
- await taskDialog.getByRole('button',{name:'继续',exact:true}).click();
+ await taskDialog.getByRole('button',{name:'继续补采',exact:true}).click();
  await page.waitForFunction(count=>self.calls.filter(call=>call.action==='records').length>count,recordsBeforeResume);
  assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='control').payload),{runId:'run-original',command:'resume'});
  const recordsBeforeClaim=await page.evaluate(()=>self.calls.filter(call=>call.action==='records').length);
+ await more.click();
  await taskDialog.getByRole('button',{name:'继续认领',exact:true}).click();
  await page.waitForFunction(count=>self.calls.filter(call=>call.action==='records').length>count,recordsBeforeClaim);
  assert.deepEqual(await page.evaluate(()=>self.calls.filter(call=>call.action==='retryIssues').at(-1).payload),{runId:'run-original',claim:true});
- await taskDialog.getByRole('button',{name:'重试问题商品',exact:true}).click();
+ await taskDialog.getByRole('button',{name:'重试这件',exact:true}).click();
  await taskDialog.getByRole('button',{name:'重试问题商品',exact:true}).click();
  await page.waitForFunction(()=>self.calls.filter(call=>call.action==='retryIssues').length===3);
+ assert.deepEqual(await page.evaluate(()=>self.calls.filter(call=>call.action==='retryIssues').at(-1).payload),{runId:'run-original',ids:['row-2']});
+ await page.locator('[data-wb-action=run-detail]').click();
+ await more.click();
+ await taskDialog.getByRole('button',{name:'重试问题商品',exact:true}).click();
+ await taskDialog.getByRole('button',{name:'重试问题商品',exact:true}).click();
+ await page.waitForFunction(()=>self.calls.filter(call=>call.action==='retryIssues').length===4);
  assert.deepEqual(await page.evaluate(()=>self.calls.filter(call=>call.action==='retryIssues').at(-1).payload),{runId:'run-original'});
  const cardStates=[
    [{status:'running',waiting:null},['暂停','任务详情']],
@@ -153,6 +203,32 @@ try{
    await page.evaluate(state=>{Object.assign(self.run,state);self.revision++;return self.runner.refresh();},state);
    assert.deepEqual(await cardActions.allTextContents(),labels);
  }
+ await page.evaluate(()=>{self.batchPages=null;self.batchItems=[{id:'row-4',sid:'900004',title:'Collected case',outcome:'success'}];});
+ await page.locator('[data-wb-action=run-detail]').click();
+ await taskDialog.getByText('本批无待处理事项。',{exact:true}).waitFor();
+ assert.equal(await primary.count(),0);
+ assert.equal(await more.count(),0);
+ await taskDialog.getByRole('button',{name:'关闭弹窗',exact:true}).click();
+ await page.evaluate(()=>{
+   Object.assign(self.run,{status:'blocked',collectionActions:{verify:0,claim:1},collectionQuota:{shortfall:1,claim:1,available:0}});
+   self.batchItems=[{id:'row-3',sid:'900003',title:'Pending claim case',outcome:'review',collectionSlot:'claim'}];
+   self.revision++;return self.runner.refresh();
+ });
+ await page.locator('[data-wb-action=run-detail]').click();
+ await taskDialog.getByText('已在公用采集箱',{exact:true}).waitFor();
+ assert.equal(await primary.textContent(),'继续认领');
+ await page.keyboard.press('Escape');
+ await page.evaluate(()=>{
+   Object.assign(self.run,{workflow:'edit',status:'finished',collectionQuota:null,collectionActions:{retry:0}});
+   self.batchItems=[{id:'row-1',sid:'900001',title:'Review case',outcome:'review'}];
+   self.batchCalls=[{kind:'analysis',status:'unknown',diagnostic:{stage:'STAGE_RECEIVE_RESPONSE',httpStatus:504}}];
+   self.revision++;return self.runner.refresh();
+ });
+ await page.locator('[data-wb-action=run-detail]').click();
+ assert.equal(await taskDialog.getByText(/HTTP 504/).isVisible(),false);
+ await taskDialog.locator('[data-wb-section=ai] > summary').click();
+ await taskDialog.getByText('接收响应阶段 · HTTP 504',{exact:true}).waitFor();
+ await page.keyboard.press('Escape');
  await page.evaluate(()=>{
    Object.assign(self.run,{workflow:'probe',status:'blocked',pending:{kind:'ai',id:'fixture-pending-ai'}});
    self.revision++;return self.runner.refresh();
@@ -164,7 +240,7 @@ try{
  await page.waitForFunction(()=>self.calls.some(call=>call.action==='acknowledge'));
  assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='acknowledge').payload),{runId:'run-original',pendingId:'fixture-pending-ai'});
  await page.evaluate(()=>{delete self.run.pending;self.revision++;return self.runner.refresh();});
- report.checks.push('the card shows at most one primary action, and details retain independent resume, claim, retry and AI request review commands');
+ report.checks.push('task details prioritize pending items, keep secondary operations and records collapsed, preserve pagination, and bind targeted retry to its original item');
  await page.locator('label.wb-mode').filter({hasText:'仅采集'}).click();
  assert.equal(await page.locator('[name=shop]').isVisible(),false);
  await page.locator('label.wb-mode').filter({hasText:'采集并改品'}).click();

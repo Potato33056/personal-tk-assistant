@@ -30,6 +30,10 @@ export function isPublishedPrecheckSlot(item){
  return ['active','unknown'].includes(item.collectionSlot)&&item.outcome==='skip'&&
   item.status==='published'&&item.collectionCheck==='tiktok_published'&&item.collectionPending===false;
 }
+export function workbenchRecordItemPending(item){
+ return !isPublishedPrecheckSlot(item)&&(Boolean(item.collectionPending)||
+  ['unknown','claim','active'].includes(item.collectionSlot)||['pending','review'].includes(item.outcome));
+}
 export function collectionQuota(run){
   if(!run.collectionGoal)return null;
   const quota={target:run.quantity,success:0,active:0,unknown:0,claim:0,existing:0,failed:0};

@@ -70,6 +70,19 @@ test('source urls deduplicate by SID before applying quantity, preserving indepe
  assert.equal(record.run.progress.collection.new,2);await store.change(s=>{s.products[0].title='from a later run';});
  assert.equal((await engine.dispatch('records',{runId})).items[0].title,proof.title);
 });
+test('task records page pending and uncertain items before completed history',async()=>{
+ const state=initialWorkbenchState(),completed=Array.from({length:22},(_,i)=>'done-'+i);
+ state.runs=[{id:'original',accountId:'A',workflow:'collect',status:'stopped',productIds:[...completed,'retry','claim','unknown','published','untouched'],done:[...completed,'retry','published'],
+  items:{retry:{id:'retry',outcome:'review',collectionSlot:'failed'},claim:{id:'claim',outcome:'review',collectionSlot:'claim'},unknown:{id:'unknown',outcome:'review',collectionSlot:'unknown'},published:{id:'published',outcome:'skip',status:'published',collectionSlot:'unknown',collectionCheck:'tiktok_published',collectionPending:false}}}];
+ const store=createMemoryWorkbenchStore(state);
+ const first=await store.readRecords({accountId:'A',runId:'original',itemPage:1});
+ const second=await store.readRecords({accountId:'A',runId:'original',itemPage:2});
+ assert.equal(first.itemPageInfo.total,27);
+ assert.equal(first.itemPageInfo.pendingTotal,4);
+ assert.deepEqual(first.items.slice(0,5).map(item=>[item.id,item.outcome]),[['claim','review'],['unknown','review'],['retry','review'],['untouched','pending'],['done-0','processed']]);
+ assert.equal(first.items.length,20);
+ assert.deepEqual(second.items.map(item=>item.id),[...completed.slice(16),'published']);
+});
 test('a shop-bound native selection must match the actual target, while TIKTOKGLOBAL without a shop accepts an authorized MX shop',async()=>{
  const {engine,exec,store,calls}=fixture(),normal=exec.erp,seen=[];
  exec.erp=async(action,args)=>{seen.push(args.expectedShopId);return normal(action,args);};

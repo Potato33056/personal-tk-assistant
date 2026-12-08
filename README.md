@@ -1,10 +1,10 @@
 # 星轨 · Personal TK Assistant
 
-星轨是用于 TikTok Shop、多鸿 ERP 和妙手的浏览器扩展。当前构建为 **0.2.108 本地试用版**。原有 TK 业务按 TK 极光 v3.2.2 源码核对，商品工作台按本人 phonecase-workbench 规则迁移。AI 使用本人配置的服务。
+星轨是用于 TikTok Shop、多鸿 ERP 和妙手的浏览器扩展。当前构建为 **0.2.109 本地试用版**。原有 TK 业务按 TK 极光 v3.2.2 源码核对，商品工作台按本人 phonecase-workbench 规则迁移。AI 使用本人配置的服务。
 
 ## 快速开始
 
-已安装星轨可下载 [0.2.108 更新包](https://github.com/Potato33056/personal-tk-assistant/releases/download/v0.2.108/TK-assistant-latest.zip)，按[更新助手说明](tools/更新助手使用说明.md)升级。
+已安装星轨可下载 [0.2.109 更新包](https://github.com/Potato33056/personal-tk-assistant/releases/download/v0.2.109/TK-assistant-latest.zip)，按[更新助手说明](tools/更新助手使用说明.md)升级。
 
 1. 安装 Node.js 22 或以上，在仓库目录运行 `npm run build`。
 2. 在 Chrome 或 Edge 的扩展管理页开启开发者模式，选择「加载已解压的扩展程序」，加载生成的 `dist/`。
