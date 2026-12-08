@@ -9,7 +9,7 @@ const reports=path.join(root,'reports'),dist=path.join(root,'dist');
 await fs.mkdir(reports,{recursive:true});
 const report={simulated:true,realShopLogin:false,paidRequests:0,tests:{},screenshots:[],errors:[]};
 const profile=path.join(reports,'chrome-workbench-'+Date.now());
-let context;
+let context,releaseVerificationAsset;
 try{
   context=await chromium.launchPersistentContext(profile,{executablePath:testChromeExecutable(reports),headless:true,ignoreDefaultArgs:['--disable-extensions'],args:['--disable-extensions-except='+dist,'--load-extension='+dist,'--enable-unsafe-extension-debugging','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost','--no-proxy-server'],viewport:{width:1600,height:1300}});
   await context.route('https://**/*',route=>route.abort());
@@ -74,14 +74,17 @@ try{
   report.tests.installedOriginalImagesAndAiWithoutHostGrants=true;
 
   // Exercise actual serialized chrome.scripting functions against controlled HTTPS pages.
-  let fixtureAccount='fixture-actual-account';const endpointRequests=[],fixtureCollections=[],hiddenReceipts=new Set();
+  let fixtureAccount='fixture-actual-account';const endpointRequests=[],fixtureCollections=[],hiddenReceipts=new Set(),redirectedReceipts=new Map();
   await context.route('https://erp.91miaoshou.com/**',async route=>{
     const url=new URL(route.request().url());endpointRequests.push({path:url.pathname,method:route.request().method()});
     if(url.pathname==='/api/auth/account/getAccountInfo')return route.fulfill({json:{result:'success',accountId:fixtureAccount}});
     if(url.pathname==='/api/platform/tiktok/move/collect_box/getAccountShopList')return route.fulfill({json:{data:{shopList:[{shopId:'fixture-shop-id',platformShopName:'模拟授权墨西哥店',shopNick:'SY-71',site:'MX'},{shopId:'other-site',platformShopName:'模拟美国店',site:'US'}]}}});
     if(url.pathname==='/api/platform/tiktok/move/collect_box/searchCollectBoxDetail'||url.pathname==='/api/move/common_collect_box/searchDetailList'){
       const body=new URLSearchParams(route.request().postData()||'');
-      const detailList=body.get('status')==='notPublished'?fixtureCollections.filter(sid=>!hiddenReceipts.has(sid)).map(sid=>({collectBoxDetailId:sid,sourceItemId:sid,sourceItemUrl:'https://www.shein.com.mx/p-p-'+sid+'.html'})):[];
+      const detailList=body.get('status')==='notPublished'?fixtureCollections.filter(sid=>!hiddenReceipts.has(sid)).map(sid=>{
+        const receiptSid=redirectedReceipts.get(sid)||sid;
+        return {collectBoxDetailId:receiptSid,sourceItemId:receiptSid,sourceItemUrl:'https://www.shein.com.mx/p-p-'+receiptSid+'.html'};
+      }):[];
       return route.fulfill({json:{result:'success',data:{total:detailList.length,detailList}}});
     }
     return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="zh"><title>OFFLINE WORKBENCH ERP FIXTURE</title><body><main>离线妙手页面夹具</main></body></html>'});
@@ -97,7 +100,8 @@ try{
   fixtureAccount='fixture-switched-account';const switched=await rpc('state');assert.equal(switched.data.connection.erp.accountId,fixtureAccount);assert.equal(switched.data.products.length,0,'rows from previous real account are hidden');
   fixtureAccount='fixture-actual-account';report.tests.installedExecutorAccountShopIsolation=true;
   const sourceUrl='https://www.shein.com.mx/p-p-900000007.html';
-  await context.route(sourceUrl,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>OFFLINE SOURCE FIXTURE</title><h1>Funda de TPU transparente para teléfono iPhone</h1><script type="application/ld+json">'+JSON.stringify({'@type':'Product',name:'Funda de TPU transparente para teléfono iPhone',category:'Accesorios / Fundas para celular',image:'https://img.ltwebstatic.com/fixture-only-phonecase.jpg',material:'TPU transparente'})+'</script>'}));
+  const fixtureSourceAttributes='<div class="product-intro__attr">Material: TPU transparente</div>';
+  await context.route(sourceUrl,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>OFFLINE SOURCE FIXTURE</title><h1>Funda de TPU transparente para teléfono iPhone</h1>'+fixtureSourceAttributes+'<script type="application/ld+json">'+JSON.stringify({'@type':'Product',name:'Funda de TPU transparente para teléfono iPhone',category:'Accesorios / Fundas para celular',image:'https://img.ltwebstatic.com/fixture-only-phonecase.jpg',material:'TPU transparente'})+'</script>'}));
   const sourceTab=await context.newPage();await sourceTab.goto(sourceUrl);await app.bringToFront();
   const sourceTabId=await app.evaluate(async url=>(await chrome.tabs.query({})).find(tab=>tab.url===url).id,sourceUrl);
   const foreground=await worker.evaluate(async()=> (await chrome.tabs.query({active:true})).map(tab=>tab.id));
@@ -123,21 +127,45 @@ try{
 
   // Keep every platform response inside this browser fixture and count the actual Chrome tabs.
   const ids=Array.from({length:9},(_,i)=>String(910000001+i));
+  const finalRedirect='910009998';
+  redirectedReceipts.set(ids[8],finalRedirect);
   const urlFor=sid=>'https://www.shein.com.mx/p-p-'+sid+'.html';
-  for(const sid of ids){
-    await context.route(urlFor(sid),route=>{
+  const challengeUrl='https://www.shein.com.mx/risk/challenge?fixture=step-a';
+  const detailTimeoutSid='910000097';
+  const restoredUrl='https://www.shein.com.mx/Restored-Phone-Case-p-'+ids[0]+'.html?ref=offline-verification';
+  const slowAssetUrl='https://www.shein.com.mx/__fixture_verification_asset';
+  const slowAsset=new Promise(resolve=>{releaseVerificationAsset=resolve;});
+  await context.route(slowAssetUrl,async route=>{
+    await slowAsset;
+    await route.fulfill({status:204}).catch(()=>{});
+  });
+  await context.route(challengeUrl,route=>route.fulfill({contentType:'text/html',body:`<!doctype html><title>Offline verification</title><div class="shein-captcha-container">Offline verification fixture</div><script>setTimeout(()=>location.replace(${JSON.stringify(restoredUrl)}),3000)</script>`}));
+  for(const sid of [detailTimeoutSid,...ids]){
+    const fixturePage=route=>{
       const item={ '@type':'Product',name:'Funda de TPU transparente para teléfono iPhone',category:'Fundas para celular',image:'https://img.ltwebstatic.com/fixture-only-phonecase.jpg',material:'TPU transparente' };
-      const body=`<!doctype html><meta charset="utf-8"><h1>${item.name}</h1><script type="application/ld+json">${JSON.stringify(item)}</script><button id="collect">采集此商品</button><div id="notice"></div><script>
-document.querySelector('#collect').onclick=async()=>{await fetch('/__fixture_collect/${sid}',{method:'POST'});${sid===ids[6]?"history.replaceState(null,'','/p-p-910009999.html');":""}document.querySelector('#notice').textContent='采集成功';};
-</script>`;
+      const restored=route.request().url()===restoredUrl;
+      const body=`<!doctype html><meta charset="utf-8"><h1>${item.name}</h1>${sid===detailTimeoutSid?'':fixtureSourceAttributes}<script type="application/ld+json">${JSON.stringify(item)}</script><div class="earth-wxt-collect-panel"><div class="earth-wxt-collect-panel-button-group"><earth-wxt-button class="earth-wxt-button" id="collect">采集此商品</earth-wxt-button></div><div id="notice"></div></div><script>
+window.gbRawData = ${JSON.stringify({modules:{productInfo:{goods_id:sid}}})};
+document.querySelector('#collect').onclick=async()=>{await fetch('/__fixture_collect/${sid}',{method:'POST'});${sid===ids[0]&&!restored?`location.replace(${JSON.stringify(challengeUrl)});return;`:""}${sid===ids[6]?"history.replaceState(null,'','/p-p-910009999.html');":""}${sid===ids[8]?`history.replaceState(null,'','/p-p-${finalRedirect}.html');`:""}document.querySelector('#notice').textContent='采集成功';};
+</script>${restored?`<img src="${slowAssetUrl}" alt="Offline pending image">`:''}`;
       return route.fulfill({contentType:'text/html',body});
-    });
+    };
+    await context.route(urlFor(sid),fixturePage);
+    if(sid===ids[0])await context.route(restoredUrl,fixturePage);
   }
   await context.route('https://www.shein.com.mx/__fixture_collect/**',route=>{
     fixtureCollections.push(new URL(route.request().url()).pathname.split('/').at(-1));
     return route.fulfill({json:{ok:true}});
   });
-  await context.route('https://www.shein.com.mx/pdsearch/funda/',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'+ids.map((sid,i)=>`<div class="bs-product-card"><a href="${urlFor(sid)}" title="Funda de TPU para iPhone">${100-i} vendidos</a></div>`).join('')}));
+  const skippedCards=[['910000099','<span class="miaoshou-collected-tag">Duplicated</span>'],['910000098','<span>已采集</span>']];
+  const skippedVisits=[],feedsOpened=[];
+  for(const [sid] of skippedCards)await context.route(urlFor(sid),route=>{skippedVisits.push(sid);return route.fulfill({body:'This card should never be opened'});});
+  const feeds=[['8',[...skippedCards,[detailTimeoutSid,''],...ids.slice(0,6).map(sid=>[sid,''])]],['9',ids.slice(6).map(sid=>[sid,''])]];
+  for(const [sort,cards] of feeds)await context.route('https://www.shein.com.mx/Cases-c-3340.html?sort='+sort,route=>{
+    feedsOpened.push(sort);
+    return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html>'+cards.map(([sid,marker])=>
+      `<div class="bs-product-card"><a href="${urlFor(sid)}">Funda de TPU para iPhone</a>${marker}</div>`).join('')});
+  });
   // Attach Playwright routes before an extension-created target gets its first request.
   await worker.evaluate(()=>{
     const create=chrome.tabs.create.bind(chrome.tabs);
@@ -157,7 +185,7 @@ document.querySelector('#collect').onclick=async()=>{await fetch('/__fixture_col
     }
     assert.equal(started.ok,true,started.error);
     let records;
-    const deadline=Date.now()+30000;
+    const deadline=Date.now()+65000;
     do{
       records=(await rpc('records',{runId:started.data.runId})).data?.run;
       if(['finished','blocked','incomplete','interrupted','waiting_verification'].includes(records?.status))break;
@@ -174,6 +202,29 @@ document.querySelector('#collect').onclick=async()=>{await fetch('/__fixture_col
       assert.fail(JSON.stringify({note:records.note,stage:records.stage,waiting:records.waiting,fixtureCollections,tabs,events:details.data?.events?.map(e=>e.message),latestApi:endpointRequests.slice(-6)}));
     }
     assert.equal(records.collectionQuota.success,quantity);
+    if(quantity===1){
+      const details=await rpc('records',{runId,pageSize:100});
+      assert.ok(details.data.events.some(event=>event.stage==='SUSPENDED_CAPTCHA'));
+      const timedOut=details.data.items.find(item=>item.sid===detailTimeoutSid);
+      assert.equal(timedOut?.outcome,'skip',JSON.stringify(details.data.items));
+      assert.match(timedOut.error,/详情属性未加载完整/);
+      assert.equal(fixtureCollections.includes(detailTimeoutSid),false);
+      report.tests.installedDetailTimeoutSkipsCandidate=true;
+      assert.equal(fixtureCollections.filter(sid=>sid===ids[0]).length,1);
+      assert.deepEqual(skippedVisits,[]);
+      assert.deepEqual(feedsOpened,['8']);
+      const restored=await worker.evaluate(async url=>(await chrome.tabs.query({})).find(tab=>tab.url===url)?.status,restoredUrl);
+      assert.equal(restored,'loading','the original receipt is confirmed before the redirected page finishes loading its image');
+      releaseVerificationAsset();
+      await worker.evaluate(async url=>{
+        for(let i=0;i<25;i++){
+          if((await chrome.tabs.query({})).some(tab=>tab.url===url&&tab.status==='complete'))return;
+          await new Promise(resolve=>setTimeout(resolve,100));
+        }
+        throw Error('The fixture asset did not finish after release');
+      },restoredUrl);
+      report.tests.installedCaptchaRedirectResumesBeforeFullLoad=true;
+    }
     const allTabs=await worker.evaluate(async()=>await chrome.tabs.query({}));
     const created=allTabs.filter(tab=>!initialTabs.includes(tab.id));
     assert.equal(created.length,4);
@@ -203,6 +254,9 @@ document.querySelector('#collect').onclick=async()=>{await fetch('/__fixture_col
   await worker.evaluate(id=>chrome.tabs.remove(id),sourceAfterDrift);
   const replaced=await runCollection(1);
   assert.equal(replaced.records.collectionQuota.success,1,replaced.records.note);
+  const redirectedItem=(await rpc('records',{runId:replaced.runId})).data.items.find(item=>item.sid===ids[8]);
+  assert.deepEqual([redirectedItem.sid,redirectedItem.collectionReceiptSourceId,redirectedItem.erpId],[ids[8],finalRedirect,finalRedirect]);
+  report.tests.installedRedirectedInboxReceipt=true;
   const finalTabs=await worker.evaluate(async()=> (await chrome.tabs.query({})).map(tab=>tab.id));
   assert.equal(finalTabs.filter(id=>!initialTabs.includes(id)).length,4);
   assert.ok(executionTabs.filter(id=>id!==sourceAfterDrift).every(id=>finalTabs.includes(id)));
@@ -210,17 +264,18 @@ document.querySelector('#collect').onclick=async()=>{await fetch('/__fixture_col
   report.tests.installedCollectionTabRecovery=true;
 
   report.largeData=[];
+  const fixtureProductCount=ids.length+2; // Imported reference and the skipped detail-timeout item.
   for(const count of [1000,5000,10000]){
     await app.evaluate(async count=>{const {createWorkbenchStore}=await import('./workbench-store.js');const store=createWorkbenchStore();await store.change(state=>{state.products=state.products.filter(row=>!row.id.startsWith('perf-'));for(let i=0;i<count;i++)state.products.push({id:'perf-'+i,sid:String(800000000+i),url:'https://www.shein.com.mx/p-p-'+(800000000+i)+'.html',title:'Offline performance product '+i,status:'collected',accountId:'fixture-actual-account',version:1,updatedAt:i,source:{text:'HEAVY_SOURCE_FIXTURE '+'.'.repeat(4096),urls:[]},draft:{title:'Fixture draft',description:'.'.repeat(2048)}});state.runs=state.runs.filter(run=>run.id!=='perf-run');state.runs.push({id:'perf-run',accountId:'fixture-actual-account',workflow:'collect',status:'finished',quantity:count,productIds:[],done:[],calls:[],events:Array.from({length:1000},(_,i)=>({id:'perf-event-'+i,at:i,productId:'perf-0',stage:'fixture',message:'Heavy event '+i})),createdAt:1,updatedAt:1});});await store.close();},count);
     const query={view:'workbench',filter:'all',keyword:'Offline performance',sort:'newest',page:1,pageSize:20,recycle:false};
     const began=performance.now(),response=await rpc('state',{query});const elapsedMs=performance.now()-began;
-    assert.equal(response.ok,true,response.error);assert.equal(response.data.products.length,20);assert.equal(response.data.pageInfo.total,count);assert.equal(response.data.counts.all,count+1+ids.length);
+    assert.equal(response.ok,true,response.error);assert.equal(response.data.products.length,20);assert.equal(response.data.pageInfo.total,count);assert.equal(response.data.counts.all,count+fixtureProductCount);
     const bytes=Buffer.byteLength(JSON.stringify(response),'utf8');assert.ok(bytes<100000);assert.equal(JSON.stringify(response).includes('HEAVY_SOURCE_FIXTURE'),false);
     const unchanged=await rpc('state',{query,knownRevision:response.data.revision,knownQueryKey:response.data.queryKey});assert.equal(unchanged.data.unchanged,true);assert.equal(unchanged.data.products,undefined);
     const detail=await rpc('detail',{id:'perf-0'});assert.equal(detail.ok,true,detail.error);assert.ok(detail.data.source.text.includes('HEAVY_SOURCE_FIXTURE'));
     const records=await rpc('records',{runId:'perf-run',page:1,pageSize:20});assert.equal(records.ok,true,records.error);assert.equal(records.data.events.length,20);
     const defaultBegan=performance.now(),defaultResponse=await rpc('state',{query:{...query,keyword:''}}),defaultElapsedMs=performance.now()-defaultBegan;
-    assert.equal(defaultResponse.ok,true,defaultResponse.error);assert.equal(defaultResponse.data.products.length,20);assert.equal(defaultResponse.data.pageInfo.total,count+1+ids.length);
+    assert.equal(defaultResponse.ok,true,defaultResponse.error);assert.equal(defaultResponse.data.products.length,20);assert.equal(defaultResponse.data.pageInfo.total,count+fixtureProductCount);
     const defaultStateBytes=Buffer.byteLength(JSON.stringify(defaultResponse),'utf8');assert.ok(defaultStateBytes<100000);assert.equal(JSON.stringify(defaultResponse).includes('HEAVY_SOURCE_FIXTURE'),false);
     report.largeData.push({count,elapsedMs,stateBytes:bytes,rows:response.data.products.length,eventRows:records.data.events.length,defaultElapsedMs,defaultStateBytes,defaultRows:defaultResponse.data.products.length});
   }
@@ -259,5 +314,5 @@ document.querySelector('#collect').onclick=async()=>{await fetch('/__fixture_col
   report.network=await worker.evaluate(()=>self.workbenchNetwork);assert.deepEqual(report.network,[],'no outbound service requests during offline checks');
   assert.deepEqual(report.errors,[]);report.passed=true;
 }catch(error){report.failure=error.stack;throw error;}
-finally{if(context)await context.close();await fs.writeFile(path.join(reports,'workbench-app-smoke.json'),JSON.stringify(report,null,2));}
+finally{releaseVerificationAsset?.();if(context)await context.close();await fs.writeFile(path.join(reports,'workbench-app-smoke.json'),JSON.stringify(report,null,2));}
 console.log('Installed workbench UI/RPC/resources smoke passed; fixture screenshots only, no paid/real shop actions.');

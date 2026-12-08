@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMemoryWorkbenchStore} from '../src/workbench-store.js';
 import {createWorkbenchEngine} from '../src/workbench-engine.js';
-import {WORKBENCH_DEFAULTS,sourceId,screenPhoneCase,hasModel,validateDraft,validateAnalysis,validateEditSettings,analysisFingerprint,initialWorkbenchState} from '../src/workbench-model.js';
+import {WORKBENCH_DEFAULTS,sourceId,screenPhoneCase,hasModel,validateDraft,validateAnalysis,resolveCatalogEntry,validateEditSettings,analysisFingerprint,initialWorkbenchState,cleanSettings} from '../src/workbench-model.js';
 import {buildWorkbenchRequest,parseWorkbenchResponse,COPY_SCHEMA,ANALYSIS_SCHEMA,aiSignature,readWorkbenchProvider,createWorkbenchAi} from '../src/workbench-ai.js';
 import {trustedWorkbenchSender,installWorkbenchBridge} from '../src/workbench-bridge.js';
 import {collectionActions,collectionQuota} from '../src/workbench-query.js';
@@ -21,8 +21,8 @@ async function fixture(overrides={}){
   runtime:{accountId:account},context:async()=>({...structuredClone(connection),erp:{...connection.erp,accountId:account}}),
   discover:async(w,q)=>Array.from({length:q},(_,i)=>({sid:String(10001+i),url:'https://www.shein.com.mx/Case-p-'+(10001+i)+'.html'})),
   sourceDetails:async row=>({...proof,sourceId:row.sid}),
-  collect:async(row,mark)=>{calls.push('collect');const p=(await store.read()).products.find(p=>p.id===row.id);assert.equal(p.pending.kind,'collect');await mark({collectIntent:true});return {collected:true,accountId:account}},
-  erp:async(action,args)=>{calls.push(action);if(['prepareShop','template','fill','save'].includes(action)){const p=(await store.read()).products.find(p=>p.sid===args.sourceId);assert.equal(p.pending.kind,action)}if(action==='prepareShop')return {shop:args.shop};if(action==='source')return structuredClone(source);if(action==='template')return {sku:source.sku};if(action==='fill')return {title:args.draft.title,description:args.draft.description,images:source.urls,sku:source.sku};if(['save','verifySaved'].includes(action))return structuredClone(args.expected);return {}},
+  collect:async(row,mark)=>{calls.push('collect');const p=(await store.read()).products.find(p=>p.id===row.id);assert.equal(p.pending.kind,'collect');await mark({collectIntent:true});return {sourceId:row.sid,collected:true,collectionCheck:'tiktok_pending',accountId:account}},
+  erp:async(action,args)=>{calls.push(action);if(['prepareShop','fill','save'].includes(action)){const p=(await store.read()).products.find(p=>p.sid===args.sourceId);assert.equal(p.pending.kind,action)}if(action==='prepareShop')return {shop:args.shop};if(action==='source')return structuredClone(source);if(action==='fill')return {title:args.draft.title,description:args.draft.description,images:source.urls,sku:source.sku};if(['save','verifySaved'].includes(action))return structuredClone(args.expected);return {}},
   publish:async(row,shop,mark)=>{calls.push('publish');assert.equal((await store.read()).products.find(p=>p.id===row.id).pending.kind,'publish');await mark({finalShop:shop,status:'publishing'});return {status:'submitted'}},
   publication:async()=>({status:'published'}),
   verifyCollection:async()=>({found:true,collected:true,status:'collected',collectionCheck:'tiktok_pending'}),
@@ -57,6 +57,85 @@ test('independent low-confidence review binds source, hashes and actual assessme
  assert.throws(()=>validateAnalysis(a,{...s,imageHashes:['changed']},resources.catalog,settings,review));
  assert.throws(()=>validateAnalysis({...a,image_issues:['watermark']},s,resources.catalog,settings,review));
 });
+test('catalog names admit unique width and bracket variants without changing the material or case',()=>{
+ const entry={name:'大视窗液态磁吸【新材质】'};
+ for(const variant of ['　大视窗液态磁吸【新材质】  ','大视窗液态磁吸［新材质］','大视窗液态磁吸[新材质','大视窗液态磁吸【新材质'])
+  assert.equal(resolveCatalogEntry([entry],variant),entry);
+ const nested={name:'ＴＰＵ（液态［新材质'};
+ assert.equal(resolveCatalogEntry([nested],'TPU(液态[新材质])'),nested);
+ for(const other of ['大视窗液态磁吸','大视窗液态磁吸【新材质X】','大视窗液态磁吸【新材质）','大视窗磁吸【新材质】'])
+  assert.equal(resolveCatalogEntry([entry],other),null);
+ assert.equal(resolveCatalogEntry([{name:'细纹IV'}],'细纹Ⅳ'),null);
+ const second={name:'大视窗液态磁吸［新材质］'};
+ assert.equal(resolveCatalogEntry([entry,second],'大视窗液态磁吸[新材质'),null);
+ assert.equal(resolveCatalogEntry([entry,second],entry.name),entry);
+});
+test('normalized catalog matches still stop at low confidence or explicit risk',()=>{
+ const catalog={entries:[{name:'大视窗液态磁吸【新材质】',sha256:'fixture-reference'}]};
+ const variant={...analysis,template_name:' 大视窗液态磁吸［新材质 '};
+ assert.deepEqual(validateAnalysis({...variant,confidence:.90},source,catalog,settings),['iPhone 16 Pro']);
+ assert.equal(cleanSettings({minimumConfidence:.80}).minimumConfidence,.90);
+ assert.throws(()=>validateAnalysis({...variant,confidence:.80},source,catalog,{...settings,minimumConfidence:.80}),{code:'WORKBENCH_REVIEW'});
+ assert.throws(()=>validateAnalysis({...variant,confidence:.94},source,catalog,{...settings,minimumConfidence:.95}),{code:'WORKBENCH_REVIEW'});
+ for(const flagged of [{...variant,needs_review:true},{...variant,image_issues:['孔位未核实']}]){
+  const review={confirmed:true,fingerprint:analysisFingerprint(flagged,source,catalog)};
+  assert.throws(()=>validateAnalysis(flagged,source,catalog,settings,review),{code:'WORKBENCH_REVIEW'});
+ }
+});
+test('approved analysis reuses the live SKU order and preserves the raw model result',async()=>{
+ const rawName='　大孔仿液态ＴＰＵ　';
+ const currentSku=['iPhone 16 Plus','iPhone 16 Pro'];
+ const f=await fixture({model:{analyze:async(_source,_settings,before)=>{
+  await before({signature:'signature-A'});
+  return {...analysis,template_name:rawName};
+ }}});
+ const copy=f.model.copy,erp=f.exec.erp;
+ f.model.copy=async(a,s,sku,c,before)=>{
+  assert.deepEqual(sku,currentSku);
+  return copy(a,s,sku,c,before);
+ };
+ f.exec.erp=async(action,args)=>{
+  if(action==='source')return {...await erp(action,args),sku:currentSku};
+  if(action==='fill'){
+   assert.deepEqual(args.expected.sku,currentSku);
+   return {...await erp(action,args),sku:args.expected.sku};
+  }
+  return erp(action,args);
+ };
+ await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});
+ await f.engine.drain();
+ const {products:[item]}=await f.store.read();
+ assert.equal(f.calls.includes('template'),false);
+ assert.equal(item.template,'大孔仿液态TPU');
+ assert.equal(item.analysis.template_name,rawName);
+ assert.equal(item.status,'saved_verified');
+ assert.deepEqual(item.verified.sku,currentSku);
+});
+test('edit requires a readable current SKU list before spending AI calls',async()=>{
+ const f=await fixture(),erp=f.exec.erp;
+ f.exec.erp=async(action,args)=>action==='source'?{...await erp(action,args),sku:[]}:erp(action,args);
+ await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});
+ await f.engine.drain();
+ const {products:[item],runs:[run]}=await f.store.read();
+ assert.equal(item.status,'needs_review');
+ assert.match(item.error,/没有可核对的 SKU/);
+ assert.deepEqual(run.calls,[]);
+ assert.deepEqual(f.calls,['collect','prepareShop','source']);
+});
+test('a normalized name still routes a flagged vision result to review before applying any SKU',async()=>{
+ const flagged={...analysis,template_name:'　大孔仿液态ＴＰＵ　',confidence:.80,needs_review:true,image_issues:['孔位未核实']};
+ const f=await fixture({model:{analyze:async(_source,_settings,before)=>{
+  await before({signature:'signature-A'});
+  return flagged;
+ }}});
+ await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});
+ await f.engine.drain();
+ const {products:[item]}=await f.store.read();
+ assert.equal(item.status,'needs_review');
+ assert.equal(item.issue.code,'WORKBENCH_REVIEW');
+ assert.deepEqual(item.analysis,flagged);
+ assert.deepEqual(f.calls,['collect','prepareShop','source']);
+});
 test('collect-only uses no paid model, preserves intent before external trigger and stores only verified collection',async()=>{
  const f=await fixture();await f.engine.start({workflow:'collect',quantity:1,urls:[],ids:[]});await f.engine.drain();
  const state=await f.engine.state();assert.equal(state.products[0].status,'collected');assert.equal(state.runs[0].status,'finished');assert.equal(state.runs[0].calls.length,0);assert.deepEqual(f.calls,['collect']);assert.equal(state.products[0].pending,null);
@@ -80,7 +159,7 @@ test('retry before discovery finishes drops only the run’s read-only source bi
 });
 test('full edit saves and reopens actual expected content before allowing ten-minute one-use publishing',async()=>{
  const f=await fixture();await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});await f.engine.drain();
- let s=await f.engine.state();const p=s.products[0];assert.equal(p.status,'saved_verified');assert.equal(p.verified.title,draft.title);assert.equal(s.runs[0].calls.length,2);assert.ok(s.runs[0].calls.every(x=>x.status==='completed'));assert.deepEqual(f.calls,['collect','prepareShop','source','analyze','template','copy','fill','save']);
+ let s=await f.engine.state();const p=s.products[0];assert.equal(p.status,'saved_verified');assert.equal(p.verified.title,draft.title);assert.equal(s.runs[0].calls.length,2);assert.ok(s.runs[0].calls.every(x=>x.status==='completed'));assert.deepEqual(f.calls,['collect','prepareShop','source','analyze','copy','fill','save']);
  const preview=await f.engine.previewPublish({ids:[p.id],shop:'MX Test'});assert.equal(preview.expiresAt,NOW+600000);
  await assert.rejects(()=>f.engine.confirmPublish({token:preview.token,typed:'发布到 Wrong'}));
  await f.engine.confirmPublish({token:preview.token,typed:'发布到 MX Test'});await f.engine.drain();
@@ -89,7 +168,7 @@ test('full edit saves and reopens actual expected content before allowing ten-mi
 test('save uncertainty survives reconstruction, recovery verifies instead of sending save again',async()=>{
  const f=await fixture({executor:{erp:undefined}});
  // Install a save failure around the fixture's normal ERP contract.
- f.exec.erp=async(action,args)=>{f.calls.push(action);if(action==='prepareShop')return {shop:args.shop};if(action==='source')return structuredClone(source);if(action==='template')return {sku:source.sku};if(action==='fill')return {title:args.draft.title,description:args.draft.description,images:source.urls,sku:source.sku};if(action==='save')throw Object.assign(new Error('lost save response'),{outcomeUnknown:true});if(action==='verifySaved')return structuredClone(args.expected);return {}};
+ f.exec.erp=async(action,args)=>{f.calls.push(action);if(action==='prepareShop')return {shop:args.shop};if(action==='source')return structuredClone(source);if(action==='fill')return {title:args.draft.title,description:args.draft.description,images:source.urls,sku:source.sku};if(action==='save')throw Object.assign(new Error('lost save response'),{outcomeUnknown:true});if(action==='verifySaved')return structuredClone(args.expected);return {}};
  const {runId}=await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});await f.engine.drain();
  let raw=await f.store.read();assert.equal(raw.products[0].pending.kind,'save');assert.equal(raw.products[0].status,'needs_review');
  const restarted=createWorkbenchEngine({store:f.store,createExecutor:()=>f.exec,createModel:()=>f.model,loadResources:async()=>resources,now:()=>NOW});await restarted.ready();
@@ -103,6 +182,66 @@ test('unknown AI never automatically retries, exact acknowledgement preserves pa
  await f.engine.control({runId,command:'retry'});await f.engine.drain();s=await f.engine.state();assert.equal(s.runs[0].calls.length,1);
  await f.engine.dispatch('acknowledge',{id:p.id,pendingId:p.pending.id});s=await f.engine.state();assert.equal(s.products[0].pending,null);assert.equal(s.runs[0].calls[0].status,'acknowledged');
 });
+test('a worker restart keeps a pending Step B vision request and rejects replay or its old worker response',async()=>{
+ const started=Promise.withResolvers(),reply=Promise.withResolvers();
+ let requests=0;
+ const f=await fixture({model:{analyze:async(_source,_settings,before)=>{
+  await before({signature:'signature-A'});
+  requests++;
+  started.resolve();
+  return reply.promise;
+ }}});
+ const productId='vision-item';
+ await f.store.change(s=>s.products.push({id:productId,sid:'10001',url:'https://www.shein.com.mx/Case-p-10001.html',accountId:'account-A',version:1,status:'collected',collected:true,collectionVerified:true}));
+ const {runId}=await f.engine.start({workflow:'edit',quantity:1,ids:[productId]});
+ await started.promise;
+ const row=await f.store.readProduct(productId),operationId=row.pending.id;
+ assert.equal(row.pending.phase,'analyze');
+ const restarted=createWorkbenchEngine({store:f.store,createExecutor:()=>f.exec,createModel:()=>f.model,loadResources:async()=>resources,now:()=>NOW});
+ try{
+  await restarted.ready();
+  await assert.rejects(restarted.dispatch('retryIssues',{runId,ids:[productId]}),/需要先核对结果/);
+ }finally{
+  reply.resolve({...analysis,_receipt:{id:'late-old-worker'}});
+  await f.engine.drain();
+ }
+ const after=await f.store.readProduct(productId),run=await f.store.readRun(runId);
+ assert.equal(run.status,'interrupted');
+ assert.deepEqual(after.pending,{...row.pending,unknown:true});
+ assert.equal(after.analysis,row.analysis);
+ assert.deepEqual(run.calls.map(call=>[call.id,call.status]),[[operationId,'unknown']]);
+ assert.equal(requests,1);
+ assert.deepEqual(f.calls,['prepareShop','source']);
+});
+for(const changedSource of [false,true]){
+ test(`reuse-only edit retry ${changedSource?'holds when source changes':'uses the original analysis and proceeds to save'}`,async()=>{
+  const f=await fixture(),erp=f.exec.erp;
+  const copy=f.model.copy;
+  let retryReady=false;
+  f.model.copy=async(...args)=>{
+   if(!retryReady)throw Error('copy service unavailable before dispatch');
+   return copy(...args);
+  };
+  f.exec.erp=async(action,args)=>{
+   if(action==='source'&&changedSource&&retryReady)return {...source,text:'Updated '+source.text};
+   return erp(action,args);
+  };
+  await f.store.change(s=>s.products.push({id:'in-box',sid:'10001',url:'https://www.shein.com.mx/p-p-10001.html',accountId:'account-A',status:'collected',collected:true,collectionVerified:true,version:1}));
+  const {runId}=await f.engine.start({workflow:'edit',quantity:1,ids:['in-box']});
+  await f.engine.drain();
+  const original=await f.store.readProduct('in-box');
+  assert.equal(original.pending,null);
+  assert.equal(original.issue.retryable,true);
+  retryReady=true;
+  await f.engine.dispatch('retryIssues',{runId,ids:[original.id],analysisReuseOnly:true});
+  await f.engine.drain();
+  const [row,run]=await Promise.all([f.store.readProduct(original.id),f.store.readRun(runId)]);
+  assert.deepEqual(run.calls.map(call=>call.kind),changedSource?['analyze']:['analyze','copy']);
+  assert.deepEqual(row.analysis,original.analysis);
+  assert.equal(row.status,changedSource?'needs_review':'saved_verified');
+  if(changedSource){assert.deepEqual(row.source,original.source);assert.equal(row.issue.code,'WORKBENCH_SOURCE_CHANGED');}
+ });
+}
 test('per-call signature change stops before a second paid send',async()=>{
  let f;f=await fixture({model:{copy:async(a,s,sku,c,before)=>{await before({signature:'different'});throw new Error('must not send')}}});await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});await f.engine.drain();const s=await f.engine.state();assert.equal(s.runs[0].calls.length,1);assert.match(s.products[0].error,/配置已变化/);assert.equal(s.products[0].pending,null);
 });
@@ -402,6 +541,43 @@ test('source reading starts an 18-second timer and stops before paid work; full 
  });
  assert.deepEqual(trace,['claim',90000,'post']);
 });
+test('Step B keeps the worker awake while awaiting AI headers and JSON and clears the heartbeat on success or failure',async t=>{
+ t.mock.timers.enable({apis:['setInterval']});
+ const config={type:'compatible',baseUrl:'https://ai.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
+ let claimed=0,posts=0,pings=0;
+ let posted,headers,reading,body;
+ const ai=createWorkbenchAi({resources,providerLoader:async()=>config,chromeApi:{runtime:{async getPlatformInfo(){pings++;}}},fetcher:async(_url,options)=>{
+  if(options.method!=='POST')return new Response(new Blob(['fixture'],{type:'image/png'}));
+  posts++;
+  posted.resolve();
+  return headers.promise;
+ }});
+ const analyze=async()=>{
+  posted=Promise.withResolvers();headers=Promise.withResolvers();reading=Promise.withResolvers();body=Promise.withResolvers();
+  const operation=ai.analyze(source,settings,async()=>{claimed++;});
+  await posted.promise;
+  return {operation};
+ };
+ const first=await analyze();
+ assert.deepEqual([claimed,posts,pings],[1,1,1]);
+ t.mock.timers.tick(20000);
+ assert.equal(pings,2);
+ headers.resolve({ok:true,status:200,json(){reading.resolve();return body.promise;}});
+ await reading.promise;
+ t.mock.timers.tick(20000);
+ assert.equal(pings,3);
+ body.resolve({id:'vision-receipt',choices:[{finish_reason:'stop',message:{content:JSON.stringify(analysis)}}]});
+ assert.equal((await first.operation)._receipt.id,'vision-receipt');
+ t.mock.timers.tick(60000);
+ assert.equal(pings,3);
+ const second=await analyze();
+ t.mock.timers.tick(20000);
+ assert.deepEqual([claimed,posts,pings],[2,2,5]);
+ headers.reject(new DOMException('fixture timeout','TimeoutError'));
+ await assert.rejects(second.operation,{code:'WORKBENCH_AI_UNKNOWN',outcomeUnknown:true});
+ t.mock.timers.tick(60000);
+ assert.deepEqual([claimed,posts,pings],[2,2,5]);
+});
 test('craft source validation accepts at most 30 originals and rejects sizes above 20 million bytes before claiming AI',async()=>{
  const config={type:'compatible',baseUrl:'https://ai.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
  const urls=Array.from({length:31},(_,index)=>'https://cdn.fixture.test/image-'+index+'.png');
@@ -432,7 +608,185 @@ test('craft source validation accepts at most 30 originals and rejects sizes abo
 test('actual sent AI validation failure retains a receipt and never claims request-not-sent',async()=>{
  let claimed=0,posted=0;const config={type:'compatible',baseUrl:'https://api.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
  const ai=createWorkbenchAi({resources,providerLoader:async()=>config,chromeApi:{permissions:{contains:async()=>true}},fetcher:async(url,options)=>{assert.equal(options.credentials,'omit');posted++;return new Response(JSON.stringify({id:'paid-fixture-receipt',usage:{total_tokens:17},choices:[{finish_reason:'stop',message:{content:JSON.stringify({...draft,models:['iPhone 18 Pro']})}}]}),{headers:{'Content-Type':'application/json'}})}});
+ assert.equal(buildWorkbenchRequest(config,{system:'copy',details:{},spec:COPY_SCHEMA}).body.max_tokens,4500);
  await assert.rejects(ai.copy(analysis,source,source.sku,settings,async()=>claimed++),e=>e.requestNotSent===false&&e.responseKnown===true&&e.receipt.id==='paid-fixture-receipt');assert.equal(claimed,1);assert.equal(posted,1);
+});
+test('vision payload serialization failures are diagnosed before reserving or dispatching a paid request',async t=>{
+ const config={type:'compatible',baseUrl:'https://ai.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
+ const warnings=t.mock.method(console,'warn',()=>{});
+ let time=100,posts=0,claimed=0;
+ t.mock.method(performance,'now',()=>time);
+ const latestModels=[];
+ latestModels.push(latestModels);
+ const ai=createWorkbenchAi({resources,providerLoader:async()=>config,fetcher:async(_url,options)=>{
+  if(options.method==='POST')posts++;
+  time+=7;
+  return new Response(new Blob(['fixture-image'],{type:'image/png'}));
+ }});
+ await assert.rejects(ai.analyze(source,{...settings,latestModels},async()=>{claimed++;},{miaoshouId:'4800123'}),error=>{
+  const diagnostic=error.visionDiagnostic;
+  assert.equal(error.requestNotSent,true);
+  assert.deepEqual(diagnostic,{
+   module:'WORKBENCH_AI_VISION',miaoshouId:'4800123',stage:'STAGE_BUILD_PAYLOAD',elapsedMs:7,stageElapsedMs:7,
+   status:'NEEDS_CHECK',errorSummary:{name:'TypeError',message:diagnostic.errorSummary.message,code:'',cause:''},
+   requestNotSent:true,retryTriggered:false
+  });
+  assert.match(diagnostic.errorSummary.message,/circular/i);
+  assert.deepEqual(JSON.parse(warnings.mock.calls[0].arguments[0]),diagnostic);
+  return true;
+ });
+ assert.equal(warnings.mock.callCount(),1);
+ assert.deepEqual([claimed,posts],[0,0]);
+});
+
+test('vision fetch rejection records safe timing and causes while preserving the pending call and collection credit',async t=>{
+ const key='active-fixture-credential';
+ const auth='unrecognized-basic-value',alternateKey='unrecognized-header-key';
+ const image='eWo9vVh9R905dQ==';
+ const inline='R01TTm05ZXBSeXR5bzNjUTRBb2xNeCtkaTNERUlqV2JGSU5UK2E1bGZSclBh';
+ const warnings=t.mock.method(console,'warn',()=>{});
+ let time=100,posts=0;
+ t.mock.method(performance,'now',()=>time);
+ const config={type:'compatible',baseUrl:'https://ai.fixture.test/v1',textModel:'vision',apiKey:key};
+ const ai=createWorkbenchAi({resources,providerLoader:async()=>config,fetcher:async(_url,options)=>{
+  if(options.method!=='POST'){
+   time+=8;
+   return new Response(new Blob(['fixture-image'],{type:'image/png'}));
+  }
+  posts++;
+  time+=18;
+  const cause=Object.assign(new Error('socket hang up x-api-key: '+alternateKey+' data:image/png;base64,'+image),{code:'ECONNRESET'});
+  throw new TypeError('Failed to fetch '+key+' '+inline+' Authorization: Basic '+auth,{cause});
+ }});
+ const f=await fixture({model:ai});
+ const collect=f.exec.collect;
+ f.exec.collect=async (...args)=>({...await collect(...args),erpId:'4800123'});
+ await f.store.change(s=>{s.capability={passed:true,signature:aiSignature(config)};});
+ const {runId}=await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});
+ await f.engine.drain();
+ const state=await f.store.read(),row=state.products[0],run=state.runs[0],call=run.calls[0];
+ const diagnostic=call.diagnostic;
+ assert.equal(row.status,'needs_review');
+ assert.equal(run.items[row.id].collectionSlot,'success');
+ assert.deepEqual(row.pending,{id:call.id,runId,kind:'ai',phase:'analyze',startedAt:NOW,unknown:true});
+ assert.equal(call.status,'unknown');
+ assert.equal(diagnostic.miaoshouId,'4800123');
+ assert.equal(diagnostic.stage,'STAGE_DISPATCH_FETCH');
+ assert.equal(diagnostic.elapsedMs,26);
+ assert.equal(diagnostic.stageElapsedMs,18);
+ assert.equal(diagnostic.status,'NEEDS_CHECK');
+ assert.equal(diagnostic.requestNotSent,false);
+ assert.equal(diagnostic.retryTriggered,false);
+ assert.equal(diagnostic.errorSummary.name,'TypeError');
+ assert.equal(diagnostic.errorSummary.code,'ECONNRESET');
+ assert.match(diagnostic.errorSummary.message,/^Failed to fetch/);
+ assert.match(diagnostic.errorSummary.cause,/^socket hang up/);
+ assert.equal(Object.hasOwn(diagnostic,'httpStatus'),false);
+ const {events}=await f.engine.dispatch('records',{runId});
+ const event=events.find(item=>item.stage==='AI 识图诊断');
+ assert.deepEqual(JSON.parse(event.message),diagnostic);
+ assert.deepEqual(JSON.parse(warnings.mock.calls[0].arguments[0]),diagnostic);
+ const logged=JSON.stringify([row.error,event,call]);
+ for(const value of [key,auth,alternateKey,image,inline])assert.equal(logged.includes(value),false);
+ await f.engine.control({runId,command:'retry'});
+ await f.engine.drain();
+ const after=await f.store.read();
+ assert.deepEqual(after.products[0].pending,row.pending);
+ assert.deepEqual(after.runs[0].calls,run.calls);
+ assert.equal(after.runs[0].items[row.id].collectionSlot,'success');
+ assert.equal(warnings.mock.callCount(),1);
+ assert.equal(posts,1);
+});
+
+test('vision errors while reading HTTP 200 bodies stay pending with response phase diagnostics',async t=>{
+ const warnings=t.mock.method(console,'warn',()=>{});
+ const config={type:'compatible',baseUrl:'https://ai.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
+ let time=100,posts=0,claimed=0;
+ t.mock.method(performance,'now',()=>time);
+ const ai=createWorkbenchAi({resources,providerLoader:async()=>config,fetcher:async(_url,options)=>{
+  if(options.method!=='POST')return new Response(new Blob(['fixture-image'],{type:'image/png'}));
+  posts++;
+  time+=11;
+  return {status:200,ok:true,async json(){
+   time+=23;
+   if(posts===1)throw new SyntaxError('Invalid JSON');
+   return null;
+  }};
+ }});
+ for(const expected of ['SyntaxError','TypeError']){
+  await assert.rejects(ai.analyze(source,settings,async()=>{claimed++;},{miaoshouId:'4800123'}),error=>{
+   const diagnostic=error.visionDiagnostic;
+   assert.equal(error.outcomeUnknown,true);
+   assert.equal(error.requestNotSent,false);
+   assert.equal(diagnostic.stage,'STAGE_RECEIVE_RESPONSE');
+   assert.equal(diagnostic.errorSummary.name,expected);
+   assert.equal(diagnostic.httpStatus,200);
+   assert.equal(diagnostic.elapsedMs,34);
+   assert.equal(diagnostic.stageElapsedMs,23);
+   assert.equal(diagnostic.retryTriggered,false);
+   return true;
+  });
+ }
+ assert.equal(warnings.mock.callCount(),2);
+ assert.deepEqual([claimed,posts],[2,2]);
+});
+
+for(const phase of ['analyze','copy']){
+ for(const status of [408,500,502,503,504,524]){
+  test(`Step B ${phase} HTTP ${status} keeps the paid intent pending and blocks replay`,async t=>{
+   const warnings=t.mock.method(console,'warn',()=>{});
+   const config={type:'compatible',baseUrl:'https://ai.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
+   const signature=aiSignature(config);
+   let posts=0;
+   const ai=createWorkbenchAi({resources,providerLoader:async()=>config,fetcher:async(_url,options)=>{
+    if(options.method!=='POST')return new Response(new Blob(['fixture-image'],{type:'image/png'}));
+    posts++;
+    if(phase==='copy'&&posts===1)return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(analysis)}}]});
+    if(status===504)return new Response('<html>gateway timeout</html>',{status});
+    return Response.json({id:'fixture-http-'+status,error:{message:'ambiguous response'}},{status});
+   }});
+   const f=await fixture({model:ai});
+   await f.store.change(s=>{
+    s.capability={passed:true,signature};
+    s.products.push({id:'in-box',sid:'10001',erpId:'4800123',url:'https://www.shein.com.mx/p-p-10001.html',accountId:'account-A',status:'collected',collected:true,collectionVerified:true,version:1});
+   });
+   const {runId}=await f.engine.start({workflow:'edit',quantity:1,ids:['in-box']});
+   await f.engine.drain();
+   const state=await f.store.read(),row=state.products[0],run=state.runs[0],call=run.calls.at(-1);
+   assert.equal(row.status,'needs_review');
+   assert.equal(row.issue.kind,'unknown');
+   assert.equal(row.issue.retryable,false);
+   assert.match(row.issue.message,new RegExp(`HTTP ${status}`));
+   assert.equal(run.status,'blocked');
+   assert.deepEqual(row.pending,{id:call.id,runId,kind:'ai',phase,startedAt:NOW,unknown:true});
+   assert.equal(call.status,'unknown');
+   assert.equal(call.receipt.httpStatus,status);
+   assert.equal(call.receipt.id,status===504?null:'fixture-http-'+status);
+   if(phase==='analyze'){
+    assert.equal(call.diagnostic.miaoshouId,'4800123');
+    assert.equal(call.diagnostic.stage,'STAGE_RECEIVE_RESPONSE');
+    assert.equal(call.diagnostic.httpStatus,status);
+    assert.equal(call.diagnostic.errorSummary.name,status===504?'SyntaxError':'Error');
+    assert.equal(warnings.mock.callCount(),1);
+   }else{
+    assert.equal(call.diagnostic,undefined);
+    assert.equal(warnings.mock.callCount(),0);
+   }
+   assert.deepEqual(f.calls,['prepareShop','source']);
+   await f.engine.control({runId,command:'retry'});await f.engine.drain();
+   const afterRetry=await f.store.read();
+   assert.deepEqual(afterRetry.products[0].pending,row.pending);
+   assert.deepEqual(afterRetry.runs[0].calls,run.calls);
+   assert.equal(posts,phase==='copy'?2:1);
+  });
+ }
+}
+test('definite AI rejections and rate limits remain known responses',async()=>{
+ const config={type:'compatible',baseUrl:'https://ai.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
+ for(const [status,code] of [[400,'WORKBENCH_AI_REJECTED'],[429,'WORKBENCH_THROTTLED']]){
+  const ai=createWorkbenchAi({resources,providerLoader:async()=>config,fetcher:async()=>Response.json({error:{message:'request rejected'}},{status})});
+  await assert.rejects(ai.copy(analysis,source,source.sku,settings),{code,outcomeUnknown:false,responseKnown:true});
+ }
 });
 test('actual AI adapter rechecks provider signature immediately before claiming and sending',async()=>{
  let loaded=0,claimed=0,posted=0;const config={type:'compatible',baseUrl:'https://api.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
@@ -450,8 +804,24 @@ test('import preserves historical copy as reference without restoring verificati
 });
 test('AI source evidence binds actual downloaded bytes and receipts exclude arbitrary provider fields',async()=>{
  let bytes='fixture-image';const config={type:'compatible',baseUrl:'https://api.fixture.test/v1',textModel:'vision',apiKey:'fixture-key'};
- const ai=createWorkbenchAi({resources,providerLoader:async()=>config,chromeApi:{permissions:{contains:async()=>true}},fetcher:async(url,options)=>options.method==='POST'?new Response(JSON.stringify({id:'fixture-key',usage:{total_tokens:17,apiKey:'fixture-key',nested:{secret:'fixture-key'}},choices:[{finish_reason:'stop',message:{content:JSON.stringify(analysis)}}]}),{headers:{'Content-Type':'application/json'}}):new Response(new Blob([bytes],{type:'image/png'}))});
- const result=await ai.analyze(source,settings,async()=>{});assert.equal(result._imageHashes.length,1);assert.equal(result._receipt.usage.total_tokens,17);assert.equal(JSON.stringify(result._receipt).includes('fixture-key'),false);assert.deepEqual(await ai.verifySource(source,result._imageHashes),result._imageHashes);bytes='changed-image';await assert.rejects(ai.verifySource(source,result._imageHashes),/图片内容已变化/);
+ let finishReason='stop';
+ const ai=createWorkbenchAi({resources,providerLoader:async()=>config,chromeApi:{permissions:{contains:async()=>true}},fetcher:async(url,options)=>{
+  if(options.method!=='POST')return new Response(new Blob([bytes],{type:'image/png'}));
+  const body=JSON.parse(options.body);
+  assert.equal(Object.hasOwn(body,'max_tokens'),false);
+  assert.equal(Object.hasOwn(body,'max_completion_tokens'),false);
+  return Response.json({id:'fixture-key',usage:{total_tokens:17,apiKey:'fixture-key',nested:{secret:'fixture-key'}},choices:[{finish_reason:finishReason,message:{content:JSON.stringify(analysis)}}]});
+ }});
+ const result=await ai.analyze(source,settings,async()=>{});
+ assert.equal(result._imageHashes.length,1);
+ assert.equal(result._receipt.usage.total_tokens,17);
+ assert.equal(result._receipt.finishReason,'stop');
+ assert.equal(JSON.stringify(result._receipt).includes('fixture-key'),false);
+ assert.deepEqual(await ai.verifySource(source,result._imageHashes),result._imageHashes);
+ finishReason='length';
+ await assert.rejects(ai.analyze(source,settings),error=>error.code==='WORKBENCH_AI_RESPONSE'&&error.responseKnown&&error.receipt.finishReason==='length');
+ bytes='changed-image';
+ await assert.rejects(ai.verifySource(source,result._imageHashes),/图片内容已变化/);
 });
 test('new account publication commands use fresh ownership while old run runtime stays bound',async()=>{
  const initial=initialWorkbenchState(),oldRuntime={accountId:'account-A',tabs:{erp:1},documents:{erp:{documentId:'owned-A'}}};initial.runtime=oldRuntime;

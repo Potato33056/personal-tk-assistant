@@ -64,8 +64,10 @@ test('manual save after an earlier verified save preserves the user draft withou
   const store=createMemoryWorkbenchStore(initial);let paidCalls=0,seq=0;
   const executor={runtime:{},context:async()=>({erp:{connected:true,accountId:'fixture-account',shops:[{id:'fixture-shop',name:'MX fixture',site:'MX'}]},source:{connected:true}}),erp:async(action,details)=>{
     if(action==='source')return {...source,sku:appliedSku,text:[draft.title,draft.description,...appliedSku].join('\n')};
-    if(action==='template')return {sku:appliedSku};
-    if(action==='fill')return {title:details.draft.title,description:details.draft.description,images:source.urls,sku:appliedSku};
+    if(action==='fill'){
+      assert.deepEqual(details.expected.sku,appliedSku);
+      return {title:details.draft.title,description:details.draft.description,images:source.urls,sku:appliedSku};
+    }
     if(action==='save')return details.expected;
     return {};
   }};
@@ -100,7 +102,7 @@ function accountSwitchFixture(){
       if(args[0].expectedUrl!==tab.url||erp&&args[0].expectedAccountId&&args[0].expectedAccountId!=='account-B')return answer({error:'actual account changed',scopeChanged:true,requestNotSent:true});
       return answer(erp?{connected:true,accountId:'account-B',shops:[{id:'shop-B',name:'MX B',site:'MX'}]}:{connected:true});
     }
-    if(func.name==='readSupplierProduct')return answer({sourceId:'12345',title:'Funda de TPU para iPhone 15',category:'Fundas para móviles',features:'TPU flexible',image:'https://img.ltwebstatic.com/case.jpg',imageLabel:'Funda para iPhone'});
+    if(func.name==='readSupplierProduct')return answer({sourceId:'12345',title:'Funda de TPU para iPhone 15',category:'Fundas para móviles',features:'TPU flexible',image:'https://img.ltwebstatic.com/case.jpg',imageLabel:'Funda para iPhone',collectionDetailsReady:true});
     if(func.name==='erpPage'){
       const payload=args[0];events.push(['erp',payload.action,payload.scope.accountId,target.tabId]);assert.equal(payload.scope.accountId,'account-B');
       if(payload.action==='lookup')return answer({found:payload.status==='notPublished'});

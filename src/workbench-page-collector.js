@@ -1,8 +1,17 @@
 "use strict";
 
 export function inspectPage(requestedSourceId = null, observeOnly = false, scope = {}) {
-  if (location.href !== scope.url) return {status: 'sourceChanged', requestNotSent: true, scopeChanged: true};
   const {hostname, pathname, protocol} = location;
+  const productId = path => path.match(/-p-(\d{1,20})\.html$/)?.[1];
+  const changed = () => ({status: 'sourceChanged', requestNotSent: true, scopeChanged: true});
+  if (!URL.canParse(scope.url)) return changed();
+  const expected = new URL(scope.url);
+  const sourceId = productId(pathname);
+  const inScope = () => location.href === scope.url || (
+    ['https://www.shein.com.mx','https://shein.com.mx'].includes(location.origin)
+    && expected.origin === location.origin && sourceId && productId(expected.pathname) === sourceId
+    && productId(location.pathname) === sourceId);
+  if (!inScope()) return changed();
   const visible = element => element.getClientRects().length > 0
     && getComputedStyle(element).visibility === "visible";
   const normalize = text => text.replace(/[\u200b-\u200f\ufeff]/g, "").replace(/\s+/g, "").trim();
@@ -27,11 +36,11 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
   if (hostname !== "www.shein.com.mx" && hostname !== "shein.com.mx") {
     return {status: hostname === "shein.com" || hostname.endsWith(".shein.com") ? "region" : "unsupported"};
   }
-  if (/\/risk\/challenge|\/captcha/.test(pathname)
-      || [...document.querySelectorAll("iframe[src*=captcha]")].some(visible)) {
-    return {status: "verification"};
+  const blocked = () => /\/risk\/challenge|\/captcha|\/(?:user\/auth|login)(?:\/|$)/i.test(pathname)
+      || [...document.querySelectorAll(scope.challengeSelector || "iframe[src*=captcha],input[type=password]")].some(visibleSignal);
+  if (blocked()) {
+    return {status: "verification", requestNotSent: true};
   }
-  const sourceId = pathname.match(/(?:-p-|\/p-p-)(\d+)/)?.[1];
   if (!sourceId) return {status: "sheinOther"};
   if (requestedSourceId !== null && requestedSourceId !== sourceId) {
     return {status: "sourceChanged", sourceId, requestNotSent: true, scopeChanged: true};
@@ -40,22 +49,13 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
   const attempt = attempts.get(sourceId);
   if (observeOnly) return attempt?.read() || {status: "collectionUnavailable", sourceId};
   if (attempt) {
-    if (attempt.read().status === "collectionLoading") return {status: "collectionLoading", sourceId};
-    return {status: "collectionTriggered", sourceId};
+    return {status: "collectionAlreadyDispatched", sourceId, clickedAt:attempt.clickedAt};
   }
-
-  const roots = [document];
-  const buttons = new Set();
-  for (const root of roots) {
-    for (const element of root.querySelectorAll("*")) {
-      if (element.shadowRoot) roots.push(element.shadowRoot);
-      const directText = [...element.childNodes].filter(child => child.nodeType === Node.TEXT_NODE)
-        .map(child => child.textContent).join("");
-      if (normalize(directText) === "采集此商品" && visible(element)) {
-        buttons.add(element.closest("button,[role=button]") || element);
-      }
-    }
-  }
+  const panels = [...document.querySelectorAll(".earth-wxt-collect-panel")].filter(visibleSignal);
+  const buttons = panels.flatMap(panel => [...panel.querySelectorAll(
+    ".earth-wxt-collect-panel-button-group earth-wxt-button.earth-wxt-button"
+  )].filter(button => normalize(button.textContent) === "采集此商品" && visibleSignal(button)));
+  const roots = [...new Set(panels.map(panel => panel.parentElement?.hasAttribute("data-v-app") ? panel.parentElement : panel))];
   function visibleSignal(element) {
     if (!visible(element)) return false;
     for (let el = element; el; el = el.parentElement || el.getRootNode().host) {
@@ -90,11 +90,29 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
     let started = false;
     let quietSince = null;
     let lastObservedAt = 0;
+    let navigationEvidence;
+    const navigationApi = globalThis.navigation;
+    const navigationHandler = event => {
+      let destination;
+      try { destination = new URL(event.destination.url); } catch { return; }
+      if (destination.origin !== location.origin) return;
+      const to = destination.pathname.match(/(?:-p-|\/p-p-)(\d{1,20})\.html$/)?.[1];
+      if (!to || to === sourceId) return;
+      const stack = String(new Error().stack || "").split("\n").slice(1, 7)
+        .map(line => line.trim().match(/^at ([A-Za-z_$][\w.$]{0,89})(?: |$)/)?.[1])
+        .filter(frame => frame && !/(?:^|\.)navigationHandler$/.test(frame));
+      navigationEvidence ??= {from:sourceId,to,at:Date.now(),observer:"navigation.navigate",
+        navigationType:event.navigationType,userInitiated:event.userInitiated,sameDocument:event.destination.sameDocument,stack};
+    };
+    const dispose = () => {
+      observer.disconnect();
+      navigationApi?.removeEventListener("navigate", navigationHandler);
+    };
     function read() {
       if (terminal) return {...terminal, sourceId};
-      if (location.href !== scope.url || location.pathname !== pathname) {
-        terminal = {status: "collectionUnavailable"};
-        observer.disconnect();
+      if (!inScope()) {
+        terminal = {status: "collectionUnavailable", ...(navigationEvidence ? {navigation:navigationEvidence} : {})};
+        dispose();
         return {...terminal, sourceId};
       }
       const now = Date.now();
@@ -113,7 +131,7 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
       }
       if (pendingResult) {
         terminal = pendingResult;
-        observer.disconnect();
+        dispose();
         return {...terminal, sourceId};
       }
       if (!started) return {status: "collectionWaiting", sourceId};
@@ -129,25 +147,29 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
       observer.observe(root, {childList: true, subtree: true, characterData: true, attributes: true,
         attributeFilter: ["class", "style", "hidden", "aria-hidden"]});
     }
-    setTimeout(() => observer.disconnect(), 195000);
-    attempts.set(sourceId, {read});
+    navigationApi?.addEventListener("navigate", navigationHandler);
+    setTimeout(dispose, 195000);
+    attempts.set(sourceId, {read, navigation:()=>navigationEvidence});
     read();
   }
   const baseline = signals();
-  if (buttons.size === 1 && baseline.some(entry => entry.status === "collectionLoading")) {
-    if (requestedSourceId !== null) watch(baseline);
-    return {status: "collectionLoading", sourceId};
+  if (baseline.some(entry => entry.status === "collectionLoading")) {
+    return {status: "collectionLoading", sourceId, requestNotSent: true};
   }
-  if (!buttons.size) return {status: "collectorMissing", sourceId};
-  if (buttons.size !== 1) return {status: "collectorAmbiguous", sourceId};
+  if (!buttons.length) return {status: "collectorMissing", sourceId, requestNotSent: true};
+  if (buttons.length !== 1 || panels.length !== 1) return {status: "collectorAmbiguous", sourceId, requestNotSent: true};
   const [button] = buttons;
-  if (typeof button.click !== "function" || button.closest(':disabled,[aria-disabled="true"],[inert]')) {
-    return {status: "collectorDisabled", sourceId};
+  if (typeof button.click !== "function" || button.closest(':disabled,[aria-disabled="true"],[inert],.earth-wxt-button--disabled')) {
+    return {status: "collectorDisabled", sourceId, requestNotSent: true};
   }
   if (requestedSourceId === null) return {status: "collectReady", sourceId};
-  if (location.href !== scope.url) return {status: 'sourceChanged', requestNotSent: true, scopeChanged: true};
+  if (!inScope()) return changed();
+  if (blocked()) return {status: "verification", requestNotSent: true};
   watch(baseline);
+  const clickedAt = Date.now();
+  attempts.get(sourceId).clickedAt = clickedAt;
   button.click();
   attempts.get(sourceId).read();
-  return {status: "collectionTriggered", sourceId};
+  const navigation = attempts.get(sourceId).navigation();
+  return {status: "collectionTriggered", sourceId, clickedAt, ...(navigation ? {navigation} : {})};
 }

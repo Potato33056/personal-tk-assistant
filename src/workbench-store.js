@@ -133,12 +133,16 @@ export function createWorkbenchStore({indexedDB=globalThis.indexedDB,name=NAME}=
     readProduct:id=>transaction('readonly',tx=>requestValue(tx.objectStore('products').get(id))),
     readRun:id=>transaction('readonly',async tx=>{const [run,calls]=await Promise.all([requestValue(tx.objectStore('runs').get(id)),requestValue(tx.objectStore('calls').index('runId').getAll(id))]);return run?{...run,calls,events:[]}:undefined;}),
     readRunStatus:id=>transaction('readonly',tx=>requestValue(tx.objectStore('runViews').get(id))),
-    readWaiting:accountId=>transaction('readonly',async tx=>(await requestValue(tx.objectStore('runViews').index('accountStatus').getAll([accountId,'waiting_verification'],1)))[0]||null),
+    readWaiting:accountId=>transaction('readonly',async tx=>{
+      const index=tx.objectStore('runViews').index('accountStatus');
+      const [manual,running]=await Promise.all(['waiting_verification','running'].map(status=>requestValue(index.getAll([accountId,status]))));
+      return running.find(run=>run.waiting?.automatic)||manual[0]||null;
+    }),
     readActivity:({collectionSince}={})=>transaction('readonly',async tx=>{
       const products=tx.objectStore('productViews'),runs=tx.objectStore('runViews'),statuses=['queued','running','pausing','stopping'];
       const index=products.indexNames.contains('hasPending')?products.index('hasPending'):null;
       const rows=index?await requestValue(index.getAll(1)):await requestValue(products.getAll());
-      const pending=rows.some(row=>row.pending&&(collectionSince===undefined||['collect','claim'].includes(row.pending.kind)&&row.pending.startedAt>=collectionSince));
+      const pending=rows.some(row=>row.pending&&(collectionSince===undefined||['collect','claim'].includes(row.pending.kind)&&!row.pending.readbackExhausted&&row.pending.startedAt>=collectionSince));
       const active=runs.indexNames.contains('status')?(await Promise.all(statuses.map(status=>requestValue(runs.index('status').count(status))))).some(Boolean):
         (await requestValue(runs.getAll())).some(run=>statuses.includes(run.status));
       return {pending,active};
@@ -205,5 +209,5 @@ export function createMemoryWorkbenchStore(value=initialWorkbenchState()){
   let state=clone(value),queue=Promise.resolve();
   const ready=async()=>{await queue;};
   function change(mutator){const next=queue.then(()=>{const draft=clone(state),answer=mutator(draft);if(answer?.then)throw new Error('Synchronous transaction required');draft.revision++;state=draft;return clone(answer);});queue=next.catch(()=>{});return next;}
-  return {read:async()=>{await ready();return clone(state);},readMeta:async()=>{await ready();return clone(metadata(state));},readProduct:async id=>{await ready();return clone(state.products.find(row=>row.id===id));},readRun:async id=>{await ready();const run=state.runs.find(row=>row.id===id);return run?{...clone(storedRun(run)),calls:clone(run.calls||[]),events:[]}:undefined;},readWaiting:async accountId=>{await ready();const run=state.runs.find(run=>run.accountId===accountId&&run.status==='waiting_verification');return run?clone(runSummary(run)):null;},readPage:async(accountId,query,selectedIds)=>{await ready();return clone(queryWorkbenchSummaries(state.products.map(productSummary),state.runs.map(runSummary),accountId,query,selectedIds));},readRecords:async options=>{await ready();return clone(recordsPage(state,options));},change,update:(scope,mutator)=>change(mutator),close:async()=>{}};
+  return {read:async()=>{await ready();return clone(state);},readMeta:async()=>{await ready();return clone(metadata(state));},readProduct:async id=>{await ready();return clone(state.products.find(row=>row.id===id));},readRun:async id=>{await ready();const run=state.runs.find(row=>row.id===id);return run?{...clone(storedRun(run)),calls:clone(run.calls||[]),events:[]}:undefined;},readWaiting:async accountId=>{await ready();const run=state.runs.find(run=>run.accountId===accountId&&run.status==='running'&&run.waiting?.automatic)||state.runs.find(run=>run.accountId===accountId&&run.status==='waiting_verification');return run?clone(runSummary(run)):null;},readPage:async(accountId,query,selectedIds)=>{await ready();return clone(queryWorkbenchSummaries(state.products.map(productSummary),state.runs.map(runSummary),accountId,query,selectedIds));},readRecords:async options=>{await ready();return clone(recordsPage(state,options));},change,update:(scope,mutator)=>change(mutator),close:async()=>{}};
 }

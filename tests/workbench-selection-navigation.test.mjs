@@ -6,12 +6,13 @@ import {readWorkbenchNativePage,readWorkbenchListing} from '../src/workbench-pag
 
 const detail=sid=>'https://www.shein.com.mx/p-p-'+sid+'.html';
 const canonical=sid=>'https://www.shein.com.mx/Funda-para-iPhone-p-'+sid+'.html?ref=private';
-const card=(sid,sales)=>({url:detail(sid),title:'funda',text:sales+' vendidos'});
+const hot=WORKBENCH_SEARCH+'?sort=8',newIn=WORKBENCH_SEARCH+'?sort=9';
+const card=(sid,sales)=>({url:detail(sid),title:'funda',text:sales+'k+ vendidos'});
 const catalogs={entries:[{name:'大孔仿液态TPU'}]};
 const sourceProof=sid=>({sourceId:sid,title:['100','101','102'].includes(sid)?'Funda de iPad':'Funda TPU para iPhone',
-  category:'Fundas para móviles',image:'https://img.ltwebstatic.com/test.jpg',features:'TPU'});
-function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid='',onProgress}={}){
-  const tabs=new Map(),reads=[],pages=[[card('100',9),card('101',8),card('102',7)],[card('100',10),card('202',2),card('203',6)]];
+  category:'Fundas para móviles',image:'https://img.ltwebstatic.com/test.jpg',features:sid==='208'?'liquid glitter':'TPU',collectionDetailsReady:true});
+function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid='',challengeListing=false,onProgress,onCaptcha,sortedFeeds={}}={}){
+  const tabs=new Map(),reads=[],listingReads=[],pages=[[card('100',9),card('101',8),card('102',7)],[card('100',10),card('202',2),card('203',6)]];
   let clock=0,counter=0,tabId=0,turns=0,stage=0,records=[],account='A';
   const nextDocument=()=>String(++counter);
   const navigate=(tab,url)=>{
@@ -31,16 +32,29 @@ function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid
     switch(func.name){
       case 'readWorkbenchPageContext':
         result=args.expectedUrl!==tab.url||args.expectedAccountId&&args.expectedAccountId!==account?{error:'scope',scopeChanged:true}:
-          challengeSid&&tab.url.includes('-p-'+challengeSid+'.html')?{connected:false,verification:true}:
-          {connected:true,readyState:'interactive',...(tab.url.startsWith('https://erp.91miaoshou.com/')?{accountId:account,shops:[{id:'12',name:'墨西哥店',site:'MX'}]}:{})};break;
-      case 'readWorkbenchListing':
+          (challengeListing&&tab.url===hot||challengeSid&&tab.url.includes('-p-'+challengeSid+'.html'))?{connected:false,verification:true}:
+          {connected:true,readyState:'interactive',sourceReady:true,...(tab.url.startsWith('https://erp.91miaoshou.com/')?{accountId:account,shops:[{id:'12',name:'墨西哥店',site:'MX'}]}:{})};break;
+      case 'readWorkbenchListing': {
+        const sort=new URL(tab.url).searchParams.get('sort');
+        listingReads.push(tab.url);
+        if(sort==='9'||Object.hasOwn(sortedFeeds,sort)){
+          const cards=sortedFeeds[sort]||[];
+          result={cards,signature:cards.map(item=>item.url).join(','),next:false};
+          break;
+        }
         if(args.turn){
           turns++;stage++;
-          if(turn==='full'||turn==='spa')tab.url=WORKBENCH_SEARCH+'?page=2&force_suggest=1';
+          if(['full','spa','empty','repeat'].includes(turn))tab.url=hot+'&page=2';
           else if(turn!=='unchanged')tab.url=turn;
           if(turn!=='spa'&&turn!=='unchanged')tab.documentId=nextDocument();
           result={scheduled:true};
-        }else result={cards:pages[stage],signature:stage?'100,202,203':'100,101,102',next:stage===0,clicked:stage>0};break;
+        }else if(stage&&turn==='empty')result={waiting:true,empty:true};
+        else{
+          const index=turn==='repeat'?0:stage;
+          result={cards:pages[index],signature:index?'100,202,203':'100,101,102',next:stage===0,clicked:stage>0};
+        }
+        break;
+      }
       case 'readSupplierProduct':
         reads.push(args);
         if(lateRedirect){
@@ -48,6 +62,8 @@ function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid
           throw Error('document destroyed on redirect');
         }
         result=sourceProof(args);break;
+      case 'inspectPage':
+        result={status:'sourceVerified',sourceId:tab.url.match(/-p-(\d+)\.html/)?.[1]};break;
       case 'readWorkbenchNativePage':
         result={ids:records.map(row=>row.id),matches:records.filter(row=>args.items.some(item=>item.id===row.id||item.sid===row.sid)),total:records.length};break;
       case 'erpPage':reads.push(args.action);
@@ -57,49 +73,85 @@ function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid
     }
     return [{...frame,result}];
   }}};
-  const exec=createWorkbenchExecutor({chromeApi,catalog:catalogs,context:{accountId:'A'},onProgress,now:()=>clock,sleep:async ms=>{clock+=ms;}});
-  return {exec,tabs,reads,completeChallenge(){challengeSid='';},setRecords:value=>{records=value;},setAccount:value=>{account=value;},get turns(){return turns;}};
+  const exec=createWorkbenchExecutor({chromeApi,catalog:catalogs,context:{accountId:'A'},onProgress,onCaptcha,now:()=>clock,sleep:async ms=>{clock+=ms;}});
+  return {exec,tabs,reads,listingReads,completeChallenge(){challengeSid='';challengeListing=false;},setRecords:value=>{records=value;},setAccount:value=>{account=value;},get turns(){return turns;}};
 }
 for(const turn of ['full','spa','unchanged']){
-  test('补选直到合格件数，支持 '+turn+' 分页和同 SID 规范化',async()=>{
-    const f=session({turn,prolonged:true});
-    const rows=await f.exec.discover('collect',1);
-    assert.deepEqual(rows.map(row=>row.sid),['203']);
-    assert.deepEqual(f.reads,['100','101','102','203']);
+  test('先返回热销榜首件，读完当前页后支持 '+turn+' 分页',async()=>{
+    let checkpoint;
+    const f=session({turn,prolonged:true,onProgress:async state=>{checkpoint=structuredClone(state.selectionCheckpoint);}});
+    const first=await f.exec.discover('collect',1);
+    assert.deepEqual(first.map(row=>row.sid),['100']);
+    assert.equal(f.turns,0);
+    assert.deepEqual(f.listingReads,[hot]);
+    const resumed=await f.exec.discover('collect',1,new Set(),checkpoint);
+    assert.deepEqual(resumed,first,'a persisted handoff cannot lose the current card');
+    const rows=await f.exec.discover('collect',4,new Set(['100']),{...checkpoint,result:[]});
+    assert.deepEqual(rows.map(row=>row.sid),['101','102','202','203']);
+    assert.deepEqual(f.reads,[]);
     assert.equal(f.turns,1);
-    assert.equal(f.exec.runtime.documents.shein.url,canonical('203'));
   });
 }
-test('人工验证后从同一候选继续，不合格件跳过且之前的计数不重复',async()=>{
-  let checkpoint,waiting;
-  const f=session({challengeSid:'101',onProgress:async value=>{checkpoint=structuredClone(value.selectionCheckpoint);}});
+test('榜单遇到人工验证后自动读原榜单第一件',async()=>{
+  let suspended=0;
+  const f=session({challengeListing:true,
+    onCaptcha:async waiting=>{
+      if(!waiting)return;
+      suspended++;
+      assert.equal(waiting.kind,'listing');
+      assert.equal(waiting.expectedUrl,hot);
+      f.completeChallenge();
+    }});
   f.setRecords([]);
   await f.exec.verifyCollection({sid:'99',accountId:'A'});
-  await assert.rejects(()=>f.exec.discover('collect',1),error=>{waiting=error.waiting;return error.verification;});
-  assert.equal(checkpoint.cursor,1);
-  assert.deepEqual(checkpoint.progress,{scanned:3,checked:1,eligible:0,duplicate:0,skipped:1});
-  f.completeChallenge();
-  await f.exec.resumeVerification(waiting,null);
-  const rows=await f.exec.discover('collect',1,new Set(),checkpoint);
-  assert.deepEqual(rows.map(row=>row.sid),['203']);
-  assert.equal(f.turns,1);
-  assert.equal(f.reads.filter(sid=>sid==='100').length,1);
-  assert.deepEqual(checkpoint.progress,{scanned:6,checked:4,eligible:1,duplicate:1,skipped:3});
+  const rows=await f.exec.discover('collect',1);
+  assert.equal(suspended,1);
+  assert.deepEqual(rows.map(row=>row.sid),['100']);
+  assert.equal(f.turns,0);
+  assert.deepEqual(f.listingReads,[hot]);
 });
-test('跟踪参数变更可只读复核，相同货源的未知规格参数仍然暂停',async()=>{
+test('两个榜按页面顺序逐件读取，没显示销量和零销量均可处理',async()=>{
+  let saved;
+  const logs=[];
+  const sales=(sid,text,collected=false)=>({url:detail(sid),title:'Funda',text,collected});
+  const f=session({sortedFeeds:{
+    8:[sales('204','8.5K+ vendidos'),sales('203','6k+ vendidos'),sales('202','3k+ vendidos',true)],
+    9:[sales('205','0 vendidos'),sales('206','4,700 vendidos'),sales('207','Solo $ 129'),sales('204','8k+ vendidos'),sales('208','9k+ vendidos')]
+  },onProgress:async value=>{saved=structuredClone(value.selectionCheckpoint);logs.push(...value.selectionEvents);}});
+  const first=await f.exec.discover('collect',1);
+  assert.deepEqual(first.map(item=>item.sid),['204']);
+  assert.deepEqual(f.listingReads,[hot]);
+  const rest=await f.exec.discover('collect',6,new Set(['204']),{...saved,result:[]});
+  assert.deepEqual(rest.map(item=>item.sid),['203','205','206','207','208']);
+  assert.equal(rest.some(item=>Object.hasOwn(item,'sales')),false);
+  assert.deepEqual(f.listingReads,[hot,newIn]);
+  assert.deepEqual(f.reads,[]);
+  assert.ok(logs.some(message=>message.includes('202')&&message.includes('已采集')));
+  assert.ok(logs.some(message=>message.includes('204')&&message.includes('跳过')));
+});
+for(const turn of ['empty','repeat']){
+  test('热销榜翻到'+turn+'页后换新品榜，保留已经读取的货源',async()=>{
+    const f=session({turn,sortedFeeds:{9:[card('100',12),card('204',0)]}});
+    const rows=await f.exec.discover('collect',5);
+    assert.deepEqual(rows.map(row=>row.sid),['100','101','102','204']);
+    assert.equal(f.turns,1);
+    assert.equal(f.listingReads.at(-1),newIn);
+  });
+}
+test('同站同货源的追踪和规格参数均可只读复核',async()=>{
   const f=session();
   await f.exec.sourceDetails(detail('203'));
   const tab=f.tabs.get(f.exec.runtime.tabs.shein);
   tab.url=canonical('203')+'&utm_source=fixture';
   assert.equal((await f.exec.sourceDetails(detail('203'))).sourceId,'203');
   tab.url=canonical('203')+'&variant=204';
-  await assert.rejects(()=>f.exec.sourceDetails(detail('203')),error=>error.scopeChanged&&/网址参数/.test(error.message)&&!error.message.includes('variant'));
+  assert.equal((await f.exec.sourceDetails(detail('203'))).sourceId,'203');
 });
 test('验证页加载中和关闭分开提示，关闭后可按原检查点重开',async()=>{
-  let checkpoint,waiting;
-  const f=session({challengeSid:'101',onProgress:value=>{checkpoint=structuredClone(value.selectionCheckpoint);}});
+  let waiting;
+  const f=session({challengeSid:'101'});
   await f.exec.verifyCollection({sid:'99',accountId:'A'});
-  await assert.rejects(()=>f.exec.discover('collect',1),error=>{waiting=error.waiting;return error.verification;});
+  await assert.rejects(()=>f.exec.sourceDetails(detail('101')),error=>{waiting=error.waiting;return error.verification;});
   const original=f.tabs.get(waiting.tabId);
   original.pendingUrl=canonical('101');
   await assert.rejects(()=>f.exec.resumeVerification(waiting,null),/正在加载/);
@@ -109,8 +161,7 @@ test('验证页加载中和关闭分开提示，关闭后可按原检查点重�
   assert.equal(opened.reopened,true);
   f.completeChallenge();
   await f.exec.resumeVerification({...waiting,tabId:opened.tabId},null);
-  assert.deepEqual((await f.exec.discover('collect',1,new Set(),checkpoint)).map(row=>row.sid),['203']);
-  assert.equal(f.reads.filter(sid=>sid==='100').length,1);
+  assert.equal((await f.exec.sourceDetails(detail('101'))).sourceId,'101');
 });
 test('同一妙手账号刷新后仍可核验，账号变化时停止',async()=>{
   const f=session();f.setRecords([live]);
@@ -122,9 +173,9 @@ test('同一妙手账号刷新后仍可核验，账号变化时停止',async()=>
   await assert.rejects(()=>f.exec.verifyCollection(row),error=>error.scopeChanged);
 });
 test('下一页仅接受当前搜索的相邻页，诊断仅含页面类别和预期页码',async()=>{
-  for(const turn of [WORKBENCH_SEARCH+'?page=9',WORKBENCH_SEARCH+'?page=2&token=secret','https://other.test/?sid=secret']){
+  for(const turn of [hot+'&page=9',newIn+'&page=2',hot+'&page=2&token=secret','https://other.test/?sid=secret']){
     const f=session({turn});
-    await assert.rejects(()=>f.exec.discover('collect',1),error=>error.scopeChanged&&/预期为希音选款第 2 页/.test(error.message)&&!error.message.includes('secret'));
+    await assert.rejects(()=>f.exec.discover('collect',4),error=>error.scopeChanged&&/预期为希音热销榜第 2 页/.test(error.message)&&!error.message.includes('secret'));
     assert.equal(f.reads.includes('203'),false);
   }
 });
@@ -156,7 +207,8 @@ test('已有商品按唯一原生 ID 出具回执，核验历史未知请求只�
   assert.equal(result.collectionOrigin,'existing');assert.equal(result.erpId,'81');
   const checked=await f.exec.verifyCollection({...row,claimIntent:true});
   assert.equal(checked.collectionOrigin,'verified');assert.equal(checked.erpId,'81');
-  assert.ok(f.reads.every(action=>action==='lookup'));
+  assert.ok(f.reads.every(action=>action==='lookup'||action==='203'));
+  assert.equal(f.reads.includes('claim'),false);
 });
 test('原生选中 ID 与货源、账号、店铺和站点绑定，再次写入前重新核对',async()=>{
   const f=session();f.setRecords([live]);
@@ -214,10 +266,12 @@ test('原生读回分别查询待发布、发布、未认领、已认领与采�
 test('分页按钮须唯一且首个商品仍与扫描页相同，延迟点击前再次核对',async()=>{
   const callbacks=[];let head=detail('101'),clicks=0;
   const button={getClientRects:()=>[{}],getAttribute:()=>null,className:'next',isConnected:true,click(){clicks++;}};
-  const item={innerText:'9 vendidos',querySelector:selector=>selector.startsWith('a')?{href:head,title:'Funda'}:null};
+  const item={innerText:'Funda\n$ 129\n0 vendidos',querySelector:selector=>selector.startsWith('a')?{href:head,title:'Funda'}:null,
+    querySelectorAll:()=>[]};
   const fn=vm.runInNewContext('('+readWorkbenchListing.toString()+')',{URL,location:new URL(WORKBENCH_SEARCH),document:{
     querySelectorAll:selector=>selector==='.sui-pagination__next'?[button]:selector==='.bs-product-card'?[item]:[]},
     getComputedStyle:()=>({visibility:'visible'}),setTimeout:fn=>callbacks.push(fn)});
+  assert.deepEqual(Object.keys((await fn({expectedUrl:WORKBENCH_SEARCH})).cards[0]),['url','title','collected']);
   const args={turn:true,previous:'101',expectedUrl:WORKBENCH_SEARCH};assert.equal((await fn(args)).scheduled,true);
   head=detail('999');callbacks.shift()();assert.equal(clicks,0);
   assert.equal((await fn(args)).scopeChanged,true);

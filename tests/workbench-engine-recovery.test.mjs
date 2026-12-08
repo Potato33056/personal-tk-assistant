@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createWorkbenchEngine} from '../src/workbench-engine.js';
 import {createMemoryWorkbenchStore} from '../src/workbench-store.js';
 import {initialWorkbenchState,sourceUrl} from '../src/workbench-model.js';
-import {runSummary} from '../src/workbench-query.js';
+import {runSummary,collectionQuota} from '../src/workbench-query.js';
 import {installWorkbenchBridge} from '../src/workbench-bridge.js';
 
 const now=Date.parse('2026-12-02T12:00:00Z');
@@ -28,10 +28,10 @@ function fixture(){
  const store=createMemoryWorkbenchStore(state),exec={
   runtime:{accountId:'A'},context:async()=>({erp:{connected:true,accountId:'A',shops:[{id:'shop',name:'MX',site:'MX'}]}}),
   discover:async()=>{calls.push('discover');return [];},
-  sourceDetails:async p=>({...proof,sourceId:p.sid}),collect:async p=>{calls.push(p.sid);return {collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'new'};},
+  sourceDetails:async p=>({...proof,sourceId:p.sid}),collect:async p=>{calls.push(p.sid);return {sourceId:p.sid,collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'new'};},
   verifyCollection:async()=>({found:true,collected:true,collectionOrigin:'verified',collectionCheck:'tiktok_pending'}),
   resolveNativeItems:async items=>items.map(row=>({...row,url:sourceUrl(row.sid),accountId:'A'})),
-  erp:async(action,args)=>{calls.push([action,args.expectedItemId]);if(action==='source')return source;if(action==='template')return {sku:source.sku};if(action==='fill')return {...args.draft,images:source.urls,sku:source.sku};if(action==='save'||action==='verifySaved')return args.expected;return {};}
+  erp:async(action,args)=>{calls.push([action,args.expectedItemId]);if(action==='source')return source;if(action==='fill')return {...args.draft,images:source.urls,sku:source.sku};if(action==='save'||action==='verifySaved')return args.expected;return {};}
  };
  const model={signature:async()=> 'sig',analyze:async(s,settings,before)=>{await before({signature:'sig'});calls.push('analyze');return {template_name:'大孔仿液态TPU',confidence:1,needs_review:false,image_issues:[],material_evidence:'TPU',case_type:'funda',supported_models:[{name:'iPhone 16 Pro',evidence:'iPhone 16 Pro'}]};},copy:async(a,s,sku,settings,before)=>{await before({signature:'sig'});calls.push('copy');return {title:proof.title,description:'TPU flexible',models:['iPhone 16 Pro']};}};
  let seq=0,clock=now;
@@ -97,54 +97,126 @@ test('unknown collection readback reconciles both records, skips a later write, 
  await engine.dispatch('verifyCollection',{id});await engine.dispatch('verifyCollection',{id});
  const records=await engine.dispatch('records',{runId});assert.equal(records.run.status,'finished');assert.equal(records.run.succeeded,1);assert.equal(records.run.issues,0);assert.equal(records.items[0].outcome,'success');assert.equal(records.items[0].stage,'已核验 TikTok 入箱');assert.equal(sends,1);
 });
-test('unknown first item stays pending while the original batch continues untouched items',async()=>{
+
+test('a recorded redirect stays in diagnostics while only the original receipt settles the reserved slot',async()=>{
+ const {engine,exec,store}=fixture();
+ const expected='731112',observed='731113';
+ const navigationDiagnostics={from:sourceUrl(expected),omitted:0,hops:[{observer:'webRequest.onBeforeRedirect',at:now+1,
+  url:sourceUrl(expected),redirectTo:sourceUrl(observed),httpStatus:302,requestId:'request-1',initiator:'https://www.shein.com.mx'}]};
+ let writes=0;
+ exec.collect=async(row,mark)=>{
+  writes++;
+  await mark({collectIntent:true,pending:{kind:'collect'},collectionTrace:{sourceId:row.sid}});
+  await mark({collectionClick:'collect',collectionTrace:{dispatchAt:now-1,clickedAt:now}});
+  await mark({collectionTrace:{navigation:{from:expected,to:observed,at:now+1,observer:'tabs.onUpdated'},navigationDiagnostics}});
+  throw Object.assign(new Error('variant changed'),{outcomeUnknown:true});
+ };
+ const {runId}=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl(expected),sourceUrl('731115')]});
+ await engine.drain();
+ let [row]=(await store.read()).products;
+ assert.equal(row.collectionTrace.actionId,row.pending.id);
+ assert.equal(row.collectionTrace.requestReceipt,null);
+ const id=row.id;
+ exec.verifyCollection=async()=>({found:false,collectionCheck:'missing'});
+ await engine.dispatch('verifyCollection',{id});
+ row=await store.readProduct(id);
+ assert.match(row.error,/按钮已触发，未收到接单回执/);
+ assert.match(row.error,/尚未在当前账号确认原货源入箱/);
+ assert.equal(collectionQuota(await store.readRun(runId)).unknown,1);
+ const evidence={sourceId:expected,observedId:observed,at:now+2,originalCheck:'missing',observedCheck:'common_unclaimed',erpId:'881892',recordAt:''};
+ await store.change(state=>{const previous=state.products.find(item=>item.id===id);previous.pending.variantEvidence=evidence;previous.collectionCheck='suspected_wrong_variant';});
+ exec.verifyCollection=async()=>({found:true,collectionCheck:'tiktok_pending',collected:true,erpId:'881893'});
+ await engine.dispatch('verifyCollection',{id});
+ row=await store.readProduct(id);
+ const run=await store.readRun(runId),quota=collectionQuota(run);
+ assert.equal(row.collectionCheck,'tiktok_pending');assert.equal(row.pending,null);
+ assert.deepEqual(row.collectionTrace.navigationDiagnostics,navigationDiagnostics);
+ assert.deepEqual([quota.unknown,quota.available,quota.success,writes],[0,0,1,1]);
+ const records=await engine.dispatch('records',{runId});
+ assert.ok(records.events.some(event=>event.stage==='采集页跳转'&&event.message.includes(observed)));
+ const diagnostics=records.events.filter(event=>event.stage==='采集跳转诊断').map(event=>event.message);
+ assert.equal(diagnostics.length,3);
+ assert.ok(diagnostics.some(message=>message.includes('页面记录的点击时间 '+new Date(now).toISOString())));
+ assert.ok(diagnostics.some(message=>message.includes('HTTP 302')&&message.includes('请求发起来源 https://www.shein.com.mx')));
+ assert.ok(records.events.some(event=>event.stage==='入箱结果核验'&&event.message.includes('已核验 TikTok 入箱')));
+});
+test('a redirected receipt keeps both IDs, reserves one slot and prevents a second click or duplicate receipt',async()=>{
+ const {engine,exec,store,calls}=fixture(),alternate='809',erpId='90809';
+ const makeReceipt=sid=>({sourceId:sid,collectionReceiptSourceId:alternate,erpId,collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'new'});
+ exec.collect=async(row,mark)=>{
+  calls.push(row.sid);
+  await mark({collectIntent:true,pending:{kind:'collect',sid:row.sid},collectionTrace:{sourceId:row.sid}});
+  await mark({collectionClick:'collect',collectionTrace:{redirectReceiptCandidate:{sid:alternate,at:now}}});
+  const receipt=makeReceipt(row.sid);
+  await mark({...receipt,pending:null});
+  return receipt;
+ };
+ const {runId}=await engine.start({workflow:'collect',quantity:3,urls:['801',alternate,'802'].map(sourceUrl)});
+ await engine.drain();
+ const {runs,products}=await store.read(),run=runs.find(r=>r.id===runId);
+ const original=products.find(row=>row.sid==='801'),contender=products.find(row=>row.sid==='802');
+ assert.deepEqual(calls,['801','802']);
+ assert.deepEqual([original.sid,original.collectionReceiptSourceId,original.erpId],['801',alternate,erpId]);
+ assert.equal(contender.pending?.kind,'collect');
+ assert.equal(contender.erpId,undefined);
+ assert.deepEqual([collectionQuota(run).success,collectionQuota(run).unknown],[1,1]);
+ exec.verifyCollection=async row=>makeReceipt(row.sid);
+ await assert.rejects(()=>engine.dispatch('verifyCollection',{id:contender.id,runId}),/唯一归属/);
+ assert.equal((await store.readProduct(contender.id)).pending.kind,'collect');
+});
+test('the original task stays selectable while the edit operation uses the verified redirected source ID',async()=>{
+ const {engine,exec,store}=fixture(),erp=exec.erp;
+ exec.collect=async(row,mark)=>{
+  await mark({collectIntent:true,pending:{kind:'collect',sid:row.sid},collectionTrace:{sourceId:row.sid}});
+  await mark({collectionClick:'collect',collectionTrace:{redirectReceiptCandidate:{sid:'809',at:now}}});
+  const receipt={sourceId:row.sid,collectionReceiptSourceId:'809',erpId:'90809',collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'new'};
+  await mark({...receipt,pending:null});
+  return receipt;
+ };
+ await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('801')]});
+ await engine.drain();
+ exec.erp=async(action,target)=>{assert.equal(target.sourceId,'809');assert.equal(target.expectedItemId,'90809');return erp(action,target);};
+ await engine.start({workflow:'edit',quantity:1,nativeItems:[{sid:'809',id:'90809',accountId:'A'}]});
+ await engine.drain();
+ const [row]=(await store.read()).products;
+ assert.deepEqual([row.sid,row.collectionReceiptSourceId,row.erpId,row.status],['801','809','90809','saved_verified']);
+});
+test('unknown first item stays pending while the same batch continues to untouched items',async()=>{
  const {engine,exec,store,calls}=fixture(),normal=exec.collect;
  exec.collect=async(p,mark)=>{
   if(p.sid!=='41')return normal(p,mark);
   calls.push(p.sid);
   await mark({collectIntent:true,pending:{kind:'collect',tabId:1,documentId:'original'}});
-  throw Object.assign(Error('redirected to another source'),{scopeChanged:true,outcomeUnknown:true});
+  throw Object.assign(Error('original receipt missing'),{outcomeUnknown:true});
  };
  exec.findCollected=async p=>p.sid==='42'?{collected:true,collectionOrigin:'existing',collectionCheck:'tiktok_pending',erpId:'420'}:null;
- let idle=false;
- exec.collectionIdle=async()=>idle;
  const {runId}=await engine.start({workflow:'collect',quantity:3,urls:['41','42','43'].map(sourceUrl)});
- await engine.drain();assert.deepEqual(calls,['41']);
- await engine.control({runId,command:'resume'});await engine.drain();
- let run=await store.readRun(runId);
- assert.equal(run.status,'interrupted');
- assert.deepEqual([run.succeeded,run.issues,run.remaining],[0,1,1]);
- assert.deepEqual(calls,['41']);
- idle=true;
- await engine.control({runId,command:'resume'});await engine.drain();
- run=await store.readRun(runId);
+ await engine.drain();
+ const run=await store.readRun(runId);
  assert.deepEqual([run.succeeded,run.issues,run.remaining],[1,1,0]);
  assert.deepEqual(calls,['41','43']);
  const first=(await store.read()).products.find(p=>p.sid==='41');
  assert.equal(first.pending.kind,'collect');
 });
-test('a prior batch blocks only the active collector and keeps ownership of its late receipt',async()=>{
+test('an external claim without a tab does not block another batch and keeps ownership of its late receipt',async()=>{
  const {engine,exec,store,advance,calls}=fixture(),normal=exec.collect;
  exec.collect=async(p,mark)=>{
   if(p.sid!=='41')return normal(p,mark);
   calls.push(p.sid);
-  await mark({collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',tabId:1,documentId:'old'}});
+  await mark({pending:{kind:'claim',external:true}});
   throw Object.assign(Error('old response missing'),{outcomeUnknown:true});
  };
  const old=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('41')]});
  await engine.drain();advance(1000);
- let idle=false;exec.collectionIdle=async()=>idle;
  const fresh=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('43')]});
  await engine.drain();
- assert.deepEqual(calls,['41']);
- assert.equal((await store.readRun(fresh.runId)).collectionBlock.runId,old.runId);
- idle=true;await engine.control({...fresh,command:'resume'});await engine.drain();
  assert.deepEqual(calls,['41','43']);
  const prior=(await store.read()).products.find(row=>row.sid==='41');
  assert.equal(prior.pending.runId,old.runId);
+ assert.equal(prior.pending.tabId,undefined);
  await engine.dispatch('verifyCollection',{id:prior.id,runId:old.runId});
  const original=await engine.dispatch('records',old),latest=await engine.dispatch('records',fresh);
- assert.deepEqual([original.run.progress.collection.new,original.run.progress.collection.verified],[1,1]);
+ assert.deepEqual([original.run.progress.collection.new,original.run.progress.collection.verified],[0,1]);
  assert.deepEqual([latest.run.progress.collection.new,latest.run.progress.collection.verified],[1,0]);
 });
 test('read-only polling reconciles a delayed receipt once and a long absence stays unknown',async()=>{
@@ -171,12 +243,119 @@ test('read-only polling reconciles a delayed receipt once and a long absence sta
  const second=await engine.start({workflow:'collect',quantity:2,urls:['52','53'].map(sourceUrl)});await engine.drain();
  advance(400000);await engine.pollCollection();
  run=await store.readRun(second.runId);
- assert.deepEqual([run.succeeded,run.issues,run.remaining,reads,writes],[0,1,1,2,2]);
+ assert.deepEqual([run.succeeded,run.issues,run.remaining,reads,writes],[0,2,0,2,3]);
  const row=(await store.read()).products.find(p=>p.sid==='52');
  await engine.dispatch('verifyCollection',{id:row.id});
  assert.equal((await store.readProduct(row.id)).collectionCheck,'missing');
  assert.equal((await store.readProduct(row.id)).pending.kind,'collect');
- assert.equal(writes,2);
+ assert.equal(writes,3);
+});
+test('a spent Step A readback budget retains the slot and allows only an explicit inbox check',async()=>{
+ const {engine,exec,store,advance}=fixture();
+ let reads=0,sends=0;
+ exec.collect=async(_row,mark)=>{
+  sends++;
+  await mark({collectIntent:true,pending:{kind:'collect'}});
+  await mark({collectionReadbackExhausted:true});
+  throw Object.assign(new Error('fixture: six receipt rounds expired'),{outcomeUnknown:true});
+ };
+ exec.verifyCollection=async()=>{reads++;return {found:false,collectionCheck:'missing'};};
+ const {runId}=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('730')]});
+ await engine.drain();
+ const [row]=(await store.read()).products;
+ assert.equal(row.pending.readbackExhausted,true);
+ assert.equal((await store.readRun(runId)).items[row.id].collectionSlot,'unknown');
+ advance(30000);await engine.pollCollection();assert.equal(reads,0);
+ await engine.dispatch('verifyCollection',{id:row.id});
+ assert.equal(reads,1);assert.equal(sends,1);
+});
+test('unconfirmed inbox keeps its slot while free slots advance in listing order',async()=>{
+ const {engine,exec,store,calls}=fixture(),normal=exec.collect;
+ const sources=['860','861','862','863'].map(sid=>({sid,url:sourceUrl(sid)}));
+ exec.discover=async(_workflow,limit,skip)=>{
+  assert.equal(limit,1);
+  const next=sources.find(item=>!skip.has(item.sid));
+  if(next.sid==='861')assert.deepEqual(calls,['860']);
+  return [next];
+ };
+ exec.findCollected=async row=>row.sid==='861'?{sourceId:'861',collected:true,collectionOrigin:'existing',collectionCheck:'tiktok_pending'}:null;
+ exec.collect=async(row,mark)=>{
+  if(row.sid!=='860')return normal(row);
+  calls.push(row.sid);
+  await mark({collectIntent:true,pending:{kind:'collect'}});
+  await mark({collectionReadbackExhausted:true});
+  throw Object.assign(Error('原货源六轮核验无回执'),{outcomeUnknown:true});
+ };
+ const {runId}=await engine.start({workflow:'collect',quantity:2});
+ await engine.drain();
+ const state=await store.read(),run=state.runs.find(row=>row.id===runId),pending=state.products.find(row=>row.sid==='860');
+ assert.deepEqual(calls,['860','862']);
+ assert.deepEqual([collectionQuota(run).success,collectionQuota(run).unknown,collectionQuota(run).available],[1,1,0]);
+ assert.equal(pending.pending.runId,runId);
+ assert.equal(pending.pending.readbackExhausted,true);
+ assert.equal(pending.collectIntent,true);
+ assert.equal(pending.status,'needs_review');
+ assert.ok(run.events.some(event=>event.stage==='采集待核对'&&event.message.includes('860')));
+});
+test('Step A only accepts inbox receipts with the original source ID and TikTok pending status',async()=>{
+ for(const receipt of [{collected:true},{sourceId:'991',collected:true,collectionCheck:'tiktok_pending'},
+  {sourceId:'990',collected:true,collectionCheck:'common_unclaimed'}]){
+  const {engine,exec,store}=fixture();
+  exec.collect=async(_row,mark)=>{
+   await mark({collectIntent:true,pending:{kind:'collect'}});
+   return receipt;
+  };
+  const {runId}=await engine.start({workflow:'collect',quantity:1,urls:[sourceUrl('990')]});
+  await engine.drain();
+  const [row]=(await store.read()).products,run=await store.readRun(runId);
+  assert.equal(row.status,'needs_review');
+  assert.equal(row.collectIntent,true);
+  assert.equal(row.pending.unknown,true);
+  assert.deepEqual([collectionQuota(run).success,collectionQuota(run).unknown],[0,1]);
+ }
+});
+test('the engine uses the same read-only preparation for skipping existing receipts and dispatch',async()=>{
+ const {engine,exec,store}=fixture(),prepared=new Map(),writes=[];
+ exec.findCollected=async()=>assert.fail('the legacy precheck must not run in parallel with the new preparation');
+ exec.sourceDetails=async()=>assert.fail('the engine must not open a second editable source context');
+ exec.prepareCollection=async row=>{
+  const existing=row.sid==='871'?{sourceId:row.sid,collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'existing',erpId:'123'}:null;
+  const result={anchor:{sid:row.sid},box:{existing}};
+  prepared.set(row.sid,result);
+  return result;
+ };
+ exec.collect=async(row,_mark,preparation)=>{
+  assert.equal(preparation,prepared.get(row.sid));
+  writes.push(row.sid);
+  return {sourceId:row.sid,collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'new'};
+ };
+ const {runId}=await engine.start({workflow:'collect',quantity:1,urls:['871','872'].map(sourceUrl)});
+ await engine.drain();
+ const state=await store.read(),run=state.runs.find(row=>row.id===runId);
+ assert.deepEqual([...prepared.keys()],['871','872']);
+ assert.deepEqual(writes,['872']);
+ assert.deepEqual([collectionQuota(run).existing,collectionQuota(run).success],[1,1]);
+});
+test('a source detail timeout releases its slot and continues to the next product in the batch',async()=>{
+ const {engine,exec,store}=fixture(),reads=[],writes=[];
+ exec.prepareCollection=async row=>{
+  reads.push(row.sid);
+  if(row.sid==='871')throw Object.assign(new Error('希音商品详情属性未加载完整，已跳过。'),{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
+  return {anchor:{sid:row.sid},box:{}};
+ };
+ exec.collect=async row=>{
+  writes.push(row.sid);
+  return {sourceId:row.sid,collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'new'};
+ };
+ const {runId}=await engine.start({workflow:'collect',quantity:1,urls:['871','872'].map(sourceUrl)});
+ await engine.drain();
+ const state=await store.read(),run=state.runs.find(row=>row.id===runId),skipped=state.products.find(row=>row.sid==='871');
+ assert.deepEqual(reads,['871','872']);
+ assert.deepEqual(writes,['872']);
+ assert.equal(run.status,'finished');
+ assert.equal(run.results[skipped.id],'skip');
+ assert.equal(Boolean(skipped.pending||skipped.collectIntent),false);
+ assert.deepEqual([collectionQuota(run).success,collectionQuota(run).unknown],[1,0]);
 });
 test('automatic collection readback is due at the minimum spacing and ends five minutes after the original intent',async()=>{
  const {engine,exec,store,advance}=fixture();
@@ -235,7 +414,7 @@ test('old in-box evidence never counts as a receipt when this batch cannot read 
  assert.deepEqual(records.run.progress.collection,{existing:1,new:0,claimed:0,verified:1});assert.equal(records.run.succeeded,0);assert.equal(records.items[0].collectionOrigin,'existing');
 });
 test('a newly confirmed collection remains counted exactly once if that batch later fails editing',async()=>{
- const {engine,store,exec}=fixture();exec.collect=async(p,mark)=>{const receipt={collected:true,collectionVerified:true,collectionCheck:'tiktok_pending',collectionOrigin:'new',pending:null};await mark(receipt);return receipt;};
+ const {engine,store,exec}=fixture();exec.collect=async(p,mark)=>{const receipt={sourceId:p.sid,collected:true,collectionVerified:true,collectionCheck:'tiktok_pending',collectionOrigin:'new',pending:null};await mark(receipt);return receipt;};
  exec.erp=async()=>{throw Object.assign(Error('shop read failed'),{requestNotSent:true});};
  const {runId}=await engine.start({workflow:'collect_edit',quantity:1,urls:[sourceUrl('84')]});await engine.drain();
  const record=await engine.dispatch('records',{runId});assert.equal(record.run.issues,1);
@@ -303,10 +482,10 @@ test('stopping a blocked goal preserves intent and late receipts without startin
  const run=await engine.start({workflow:'collect',quantity:2,urls:['71','72','73'].map(sourceUrl)});await engine.drain();
  await engine.control({...run,command:'stop'});
  await engine.dispatch('verifyCollectionBatch',run);await engine.drain();
- assert.deepEqual(calls,['71']);
+ assert.deepEqual(calls,['71','72']);
  const record=await engine.dispatch('records',run);
  assert.equal(record.run.status,'stopped');
- assert.equal(record.run.collectionQuota.success,1);
+ assert.equal(record.run.collectionQuota.success,2);
  assert.equal((await store.read()).products[0].pending,null);
 });
 test('verified common-box receipt keeps its slot until the original item is claimed',async()=>{
@@ -315,7 +494,7 @@ test('verified common-box receipt keeps its slot until the original item is clai
   if(p.sid!=='61')return normal(p);
   if(p.collectorConfirmed){
    calls.push('claim:'+p.sid);
-   return {collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'claimed',erpId:'610'};
+   return {sourceId:p.sid,collected:true,collectionCheck:'tiktok_pending',collectionOrigin:'claimed',erpId:'610'};
   }
   calls.push('collect:'+p.sid);
   await mark({collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect'}});

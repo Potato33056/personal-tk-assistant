@@ -7,7 +7,7 @@ import {readSupplierProduct} from '../src/workbench-page-source.js';
 import {erpPage} from '../src/workbench-page-erp.js';
 
 const url='https://www.shein.com.mx/p-p-12345.html';
-const proof={sourceId:'12345',title:'Funda TPU para iPhone 16 Pro',category:'Fundas para móviles',features:'TPU',image:'https://img.ltwebstatic.com/case.jpg',imageLabel:'Funda'};
+const proof={sourceId:'12345',title:'Funda TPU para iPhone 16 Pro',category:'Fundas para móviles',features:'TPU',image:'https://img.ltwebstatic.com/case.jpg',imageLabel:'Funda',collectionDetailsReady:true};
 function fixture(){
   const tabs=new Map([[1,{id:1,url:WORKBENCH_TIKTOK,status:'complete',doc:'erp-old'}],[7,{id:7,url,status:'complete',doc:'source-old'}]]),activations=[];
   let challenge=false,challengeOnce=true,account='A';
@@ -34,7 +34,7 @@ test('manual rebind rejects another source or account and never turns an automat
   f.tabs.get(7).url=url;f.setAccount('B');await assert.rejects(()=>f.executor.resumeVerification(waiting),error=>error.scopeChanged===true);assert.equal(f.executor.runtime.documents.shein.documentId,'source-old');assert.deepEqual(f.activations,[]);
 });
 test('serialized listing and source readers distinguish actual challenge from route drift after preflight',async()=>{
-  const password={getClientRects:()=>[{}]},listingUrl='https://www.shein.com.mx/pdsearch/funda/';let checks=0;
+  const password={getClientRects:()=>[{}],getAttribute:()=>null},listingUrl='https://www.shein.com.mx/pdsearch/funda/';let checks=0;
   const listingContext=vm.createContext({URL,location:new URL(listingUrl),document:{querySelectorAll:selector=>selector.includes('input[type=password]')&&++checks>=2?[password]:[]},getComputedStyle:()=>({visibility:'visible'}),Date,setTimeout});
   const result=await vm.runInContext('('+readWorkbenchListing.toString()+')',listingContext)({expectedUrl:listingUrl});assert.equal(result.verification,true);assert.equal(result.requestNotSent,true);
   const drift=await vm.runInContext('('+readWorkbenchListing.toString()+')',listingContext)({expectedUrl:listingUrl+'different'});assert.equal(drift.scopeChanged,true);assert.notEqual(drift.verification,true);

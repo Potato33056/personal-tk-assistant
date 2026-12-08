@@ -151,7 +151,7 @@ let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed
 let workbenchController=null;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.106';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.107';
 const erpDrawers={
   duohong:{label:'多鸿 ERP',view:'workbench-orders'},
   miaoshou:{label:'妙手 ERP',view:'miaoshou-native',additionalViews:['workbench-publish']}
@@ -2800,6 +2800,7 @@ function highlightOpportunityCollection(){
 }
 if(platform.isExtension)chrome.runtime.onMessage.addListener((message,sender)=>{
   if(sender.id!==chrome.runtime.id||!ui)return;
+  if(message?.type==='SUSPENDED_CAPTCHA')toast('采集已暂停，请在原页面完成登录或安全验证。完成后会自动核对并继续。');
   if(message?.type==='PAGE_CONTEXT_INVALIDATED'&&message.epoch>ctx.epoch)invalidateContext(message.epoch);
   if(message?.type==='PANEL_OPEN_VIEW'&&embeddedPanelId&&message.panelId===embeddedPanelId&&message.view==='opportunities'&&
     ctx.canReadOpportunities&&!titleWorkspaceBusy&&!productWriteBusy&&!productMediaBusy&&!flashTask?.running&&!active.size){

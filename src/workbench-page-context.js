@@ -1,15 +1,40 @@
 // Document functions are serialized by chrome.scripting; keep them self-contained.
-export async function readWorkbenchPageContext({expectedUrl, expectedAccountId = '', includeShops = false}) {
+export const sourceChallengeSelector = [
+  'iframe[src*="captcha" i]', 'iframe[src*="challenges.cloudflare.com"]', '#challenge-running',
+  '#challenge-stage', '#cf-challenge-running', '#cf-turnstile', '.cf-turnstile', '.shein-captcha-container', '#geetest_holder',
+  '.geetest_popup_wrap', '.verify-sub-title', '[role="dialog"] [class*="captcha" i]', '[role="dialog"][class*="login" i]', 'input[type=password]'
+].join(',');
+
+export async function readWorkbenchPageContext({expectedUrl, expectedAccountId = '', includeShops = false, challengeSelector = 'input[type=password],iframe[src*=captcha]', checkSourceReady = false}) {
   const changed = () => ({error:'执行页面或账号已变化，请核对后重试。',scopeChanged:true,requestNotSent:true});
-  if (location.href !== expectedUrl) return changed();
   const source = ['https://www.shein.com.mx','https://shein.com.mx'].includes(location.origin);
   const erp = location.origin === 'https://erp.91miaoshou.com';
   if (!source && !erp) return changed();
-  const visible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
-  const blocked = /\/risk\/challenge|\/captcha|\/login(?:\/|$)/.test(location.pathname) ||
-    [...document.querySelectorAll('input[type=password],iframe[src*=captcha]')].some(visible);
+  if (location.href !== expectedUrl) {
+    if (!source || !URL.canParse(expectedUrl)) return changed();
+    const sid=location.pathname.match(/-p-(\d{1,20})\.html$/)?.[1],expected=new URL(expectedUrl);
+    if (!sid || expected.origin!==location.origin || expected.pathname.match(/-p-(\d{1,20})\.html$/)?.[1]!==sid) return changed();
+  }
+  const visible = el => {
+    if (!el.getClientRects().length || getComputedStyle(el).visibility !== 'visible') return false;
+    for (let node = el; node; node = node.parentElement) {
+      if (node.hidden || node.getAttribute('aria-hidden') === 'true' || getComputedStyle(node).opacity === '0') return false;
+    }
+    return true;
+  };
+  const blocked = /\/risk\/challenge|\/captcha|\/(?:user\/auth|login)(?:\/|$)/i.test(location.pathname) ||
+    [...document.querySelectorAll(source ? challengeSelector : 'input[type=password],iframe[src*=captcha]')].some(visible);
   if (blocked) return {href:location.href,connected:false,verification:true,kind:erp?'erp':'source'};
-  if (source) return {href:location.href,connected:true,kind:'source',readyState:document.readyState};
+  if (source) {
+    const result={href:location.href,connected:true,kind:'source',readyState:document.readyState};
+    if (checkSourceReady) {
+      const product=/(?:-p-|\/p-p-)\d{1,20}\.html$/.test(location.pathname);
+      result.sourceReady=product
+        ? [...document.querySelectorAll('.product-intro__head-name,[data-testid=product-title],h1')].some(el=>visible(el)&&el.textContent.trim())
+        : [...document.querySelectorAll('.bs-product-card a[href*="-p-"]')].some(visible);
+    }
+    return result;
+  }
   try {
     const response = await fetch('/api/auth/account/getAccountInfo',{credentials:'include',redirect:'error',cache:'no-store'});
     if (!response.ok) return {href:location.href,connected:false,kind:'erp'};
@@ -46,17 +71,25 @@ export async function readWorkbenchPageContext({expectedUrl, expectedAccountId =
   }
 }
 
-export async function readWorkbenchListing({turn = false, previous = '', expectedUrl, observation = false}) {
+export async function readWorkbenchListing({turn = false, previous = '', expectedUrl, observation = false, challengeSelector = 'iframe[src*=captcha],input[type=password]'}) {
   const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible';
   const allowed = () => location.href === expectedUrl && ['https://www.shein.com.mx','https://shein.com.mx'].includes(location.origin);
-  const blocked = () => !allowed() || /\/risk\/challenge|\/captcha/.test(location.pathname) ||
-    [...document.querySelectorAll('iframe[src*=captcha],input[type=password]')].some(visible);
+  const blocked = () => !allowed() || /\/risk\/challenge|\/captcha|\/(?:user\/auth|login)(?:\/|$)/i.test(location.pathname) ||
+    [...document.querySelectorAll(challengeSelector)].some(el => {
+      if (!visible(el)) return false;
+      for (let node = el; node; node = node.parentElement) {
+        if (node.hidden || node.getAttribute('aria-hidden') === 'true' || getComputedStyle(node).opacity === '0') return false;
+      }
+      return true;
+    });
   const read = () => [...document.querySelectorAll('.bs-product-card')].flatMap(card => {
     const link = card.querySelector('a[href*="-p-"]');
     if (!link) return [];
     const title = card.querySelector('[class*="product-card__title"],.goods-title-link')?.innerText ||
       card.querySelector('img[alt]')?.alt || link.title || '';
-    return [{url:link.href,title:title.trim(),text:card.innerText.slice(0,1200)}];
+    const collected = Boolean(card.querySelector('.miaoshou-collected-tag,.earth-wxt-collected-tag')) ||
+      [...card.querySelectorAll('div,span,button,[role="status"]')].some(el => el.textContent.trim() === '已采集');
+    return [{url:link.href,title:title.trim(),collected}];
   });
   const signature = cards => cards.map(card=>{
     try{return new URL(card.url).pathname.match(/-p-(\d{1,20})\.html$/)?.[1]||'-';}catch{return '-';}
@@ -72,7 +105,7 @@ export async function readWorkbenchListing({turn = false, previous = '', expecte
     // Return the click authorization before a full navigation destroys this document.
     setTimeout(() => {
       const [current,...others]=nextButtons();
-      if(allowed()&&next[0].isConnected&&current===next[0]&&!others.length&&signature(read())===previous){
+      if(!blocked()&&next[0].isConnected&&current===next[0]&&!others.length&&signature(read())===previous){
         globalThis.__tkWorkbenchLastPageTurn=previous;
         next[0].click();
       }
@@ -89,7 +122,10 @@ export async function readWorkbenchListing({turn = false, previous = '', expecte
       return count > 1 ? {error:'希音出现多个下一页按钮，请核对选款页面。',requestNotSent:true} :
         {cards,signature:key,next:count===1,clicked:!!previous&&globalThis.__tkWorkbenchLastPageTurn===previous};
     }
-    if (observation) return {waiting:true};
+    if (!cards.length && !previous && [...document.querySelectorAll('.sui-empty,.bs-product-list__empty')]
+      .some(el=>visible(el)&&/no (?:se (?:han )?encontr|hay (?:productos|resultados))|no (?:products|results)/i.test(el.innerText)))
+      return {cards:[],signature:'',next:false};
+    if (observation) return {waiting:true,empty:!cards.length&&!nextButtons().length};
     await new Promise(resolve=>setTimeout(resolve,180));
   } while(Date.now()<end);
   return {error:'希音尚未加载可核对的商品卡片。',requestNotSent:true};
@@ -97,7 +133,7 @@ export async function readWorkbenchListing({turn = false, previous = '', expecte
 
 // Read the same unpublished rows shown by the native TikTok box. Return only
 // identifiers and the requested records across the isolated-world boundary.
-export async function readWorkbenchNativePage({pageNo,items,expectedUrl,box='tiktok',status='notPublished'}) {
+export async function readWorkbenchNativePage({pageNo,items,expectedUrl,box='tiktok',status='notPublished',captureSourceIds=false}) {
   const common=box==='common',route=common?'/common_collect_box/items':'/tiktok/collect_box/items';
   if(location.href!==expectedUrl||expectedUrl!=='https://erp.91miaoshou.com'+route||
     !(common?['noClaimed','claimed','collectFail']:['notPublished','published']).includes(status))
@@ -119,7 +155,7 @@ export async function readWorkbenchNativePage({pageNo,items,expectedUrl,box='tik
   if(location.href!==expectedUrl||raw?.result&&raw.result!=='success'||outer?.result&&outer.result!=='success'||
      !Array.isArray(data?.detailList)||count==null||count===''||!Number.isSafeInteger(Number(count))||Number(count)<0)
     return {error:'妙手没有返回可核对的原生商品列表及总数。',requestNotSent:true};
-  const ids=[],matches=[];
+  const ids=[],matches=[],sourceIds=new Set();
   const identity=value=>typeof value==='string'?value.trim():Number.isSafeInteger(value)?String(value):'';
   for(const row of data.detailList){
     const id=identity(common?row?.commonCollectBoxDetailId:row?.collectBoxDetailId);
@@ -133,8 +169,13 @@ export async function readWorkbenchNativePage({pageNo,items,expectedUrl,box='tik
         url.search='';url.hash='';sourceUrl=sid?url.href:'';
       }
     }catch{}
-    if(!items.some(item=>item.id===id||item.sid===sid||item.sid===identity(row.sourceItemId)))continue;
-    if(row.sourceItemId!=null&&identity(row.sourceItemId)!==sid)return {error:'妙手商品的货源 ID 与来源链接不一致。',scopeChanged:true,requestNotSent:true};
+    const listedSourceId=identity(row.sourceItemId);
+    if(captureSourceIds){
+      if(sid)sourceIds.add(sid);
+      if(/^\d{1,20}$/.test(listedSourceId))sourceIds.add(listedSourceId);
+    }
+    if(!items.some(item=>item.id===id||item.sid===sid||item.sid===listedSourceId))continue;
+    if(row.sourceItemId!=null&&listedSourceId!==sid)return {error:'妙手商品的货源 ID 与来源链接不一致。',scopeChanged:true,requestNotSent:true};
     const shops=Array.isArray(row.collectBoxDetailShopList)?row.collectBoxDetailShopList:[],
       scopes=shops.map(shop=>({shopId:identity(shop?.shopId),site:String(shop?.site||'').toUpperCase(),
         shopName:String(shop?.shopName||shop?.platformShopName||'').trim()}));
@@ -145,5 +186,5 @@ export async function readWorkbenchNativePage({pageNo,items,expectedUrl,box='tik
       title:typeof row.title==='string'?row.title.trim().slice(0,400):'',
       image:typeof row.listThumbnail==='string'?row.listThumbnail:''});
   }
-  return {total:Number(count),ids,matches};
+  return {total:Number(count),ids,matches,...(captureSourceIds?{sourceIds:[...sourceIds]}:{})};
 }

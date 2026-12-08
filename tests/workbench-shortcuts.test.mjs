@@ -40,7 +40,6 @@ function fixture({choices=[titleChoice,imageChoice],verify=()=>{},actualSave=act
    operations.push(action);
    assert.equal(args.expectedShopId,shopId);
    if(action==='source')return {text:title+'\nDescripción existente\n'+sku[0],title,urls:[originalUrl],sku,detailImages:[newUrl]};
-   if(action==='template')return {sku};
    if(action==='fill')return {title:args.draft.title,description:args.draft.description,images:[...args.expected.urls,...args.expected.appendUrls],sku};
    if(action==='save')return actualSave(args.expected);
    return {};
@@ -72,7 +71,7 @@ test('shop-scoped saved title and image are only eligible after complete edit an
  assert.deepEqual(f.operations,[]);
  await f.start([receipt,imageRef]);await f.engine.drain();
  const product=(await f.store.read()).products[0];
- assert.deepEqual(f.operations,['shortcut-read','prepareShop','source','analyze','template','copy','shortcut-read','fill','save']);
+ assert.deepEqual(f.operations,['shortcut-read','prepareShop','source','analyze','copy','shortcut-read','fill','save']);
  assert.equal(product.status,'saved_verified');
  assert.deepEqual(product.verified,{title,description:'Descripción nueva.',images:[originalUrl,newUrl],sku});
  assert.deepEqual(product.sourceImages,[originalUrl]);assert.deepEqual(product.shortcutImageUrls,[newUrl]);

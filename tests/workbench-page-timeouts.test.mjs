@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {erpPage} from '../src/workbench-page-erp.js';
 import {inspectPage} from '../src/workbench-page-collector.js';
+import {readSupplierProduct} from '../src/workbench-page-source.js';
+import {screenWorkbenchSource} from '../src/workbench-executor.js';
 
 const accountId='fixture-timeout-account',sourceId='74215',shop='MX fixture shop';
 const erpUrl='https://erp.91miaoshou.com/tiktok/collect_box/items';
@@ -25,7 +27,7 @@ function erpFixture(document,browserState={}){
     getClientRects(){return [{}];}
   }
   const run=isolated(erpPage,{
-    location:new URL(erpUrl),document,getComputedStyle,HTMLInputElement,Event,
+    location:new URL(erpUrl),URL,document,getComputedStyle,HTMLInputElement,Event,
     __tkWorkbenchEditor:browserState,Date:{now:()=>now},
     setTimeout(callback,ms){now+=ms;callback();},
     async fetch(path){
@@ -34,7 +36,7 @@ function erpFixture(document,browserState={}){
     }
   });
   return {now:()=>now,makeInput:()=>new HTMLInputElement(),
-    run:action=>run({action,sourceId,shop,scope:{url:erpUrl,accountId}})};
+    run:(action,details={})=>run({action,sourceId,shop,scope:{url:erpUrl,accountId},...details})};
 }
 
 test('default ERP DOM wait stops at nine seconds before sending a missing-dialog submission',async()=>{
@@ -79,6 +81,37 @@ test('store association result allows twelve seconds starting at confirmation an
   assert.equal(result.outcomeUnknown,true);
 });
 
+test('fill opens a fresh editor and cancels before editing when the live SKU order changed',async()=>{
+  let editorOpen=false,opens=0,cancels=0;
+  const skuSelector='.scroll-menu-pane__content:has(.J_importSkuTemplate) input[placeholder="请输入选项名称"]';
+  const editor=element('',{
+    '.shop-name':[element(shop)],
+    'a[href*="shein.com.mx"]':[element('',{}, {href:'https://www.shein.com.mx/p-p-'+sourceId+'.html'})],
+    'iframe.tox-edit-area__iframe':[element('',{}, {contentDocument:{querySelector:()=>element('Original description')}})],
+    [skuSelector]:[{value:'iPhone 16 Pro'},{value:'iPhone 16'}],
+    [buttonSelector]:[element('取消',{}, {click:()=>{editorOpen=false;cancels++;}})]
+  },{getClientRects:()=>editorOpen?[{}]:[]});
+  const row=element('货源：('+sourceId+')',{
+    [buttonSelector]:[element('编辑',{}, {click:()=>{editorOpen=true;opens++;}})]
+  });
+  const inputLabel=element('货源ID',{}, {matches:selector=>selector==='label'});
+  const field=element('',{}, {children:[inputLabel],querySelectorAll:()=>[input]});
+  const base=element('',{
+    'label:has(input[value="notPublished"])':[element('',{}, {querySelector:()=>checkedInput()})],
+    '.jx-form-item':[field],'.pro-virtual-table__row':[row],[buttonSelector]:[element('搜索')]
+  });
+  const f=erpFixture({querySelectorAll(css){
+    if(css==='.collect-box-editor-dialog-V2')return editorOpen?[editor]:[];
+    return base.querySelectorAll(css);
+  }});
+  const input=f.makeInput();
+  const result=await f.run('fill',{expected:{sku:['iPhone 16','iPhone 16 Pro']}});
+  assert.deepEqual([opens,cancels],[1,1]);
+  assert.equal(result.code,'WORKBENCH_SOURCE_CHANGED');
+  assert.equal(result.requestNotSent,true);
+  assert.equal(result.outcomeUnknown,false);
+});
+
 test('release dialog closure is a submit receipt; an open dialog fifteen seconds after click keeps the result unknown',async()=>{
   for(const closesAfter of [14880,Infinity]){
     let clickedAt,clicks=0;
@@ -107,19 +140,26 @@ test('release dialog closure is a submit receipt; an open dialog fifteen seconds
   }
 });
 
-test('collection quiet requires twelve seconds after loading ends and a new loading signal resets the clock',()=>{
-  let now=0,signal='',clicks=0;
+function collectorFixture({colors=[],selected=[],product=sourceId,withPanel=true,onClick=()=>{},search=''}={}){
+  let now=0,signal='',clicks=0,navigate;
   const url='https://www.shein.com.mx/p-p-'+sourceId+'.html';
-  const button=element('采集此商品',{}, {
-    childNodes:[{nodeType:3,textContent:'采集此商品'}],click:()=>{clicks++;}
-  });
+  const visibleElement={matches:()=>false,getRootNode:()=>({})};
+  const button=element('采集此商品',{}, {...visibleElement,click:()=>{clicks++;onClick(navigate);}});
+  const panel=element('',{'.earth-wxt-collect-panel-button-group earth-wxt-button.earth-wxt-button':[button]},visibleElement);
+  const radios=selected.map(label=>element('',{}, {getAttribute:name=>name==='aria-label'?label:'true'}));
   const signalParent=element('',{}, {matches:()=>false,getRootNode:()=>({})});
   const inspect=isolated(inspectPage,{
-    location:new URL(url),getComputedStyle,Date:{now:()=>now},
+    location:new URL(url+search),URL,getComputedStyle,Date:{now:()=>now},
     Node:{TEXT_NODE:3},NodeFilter:{SHOW_TEXT:4},setTimeout(){},
+    navigation:{addEventListener(_type,listener){navigate=listener;},removeEventListener(){}},
     MutationObserver:class {observe(){} disconnect(){}},
     document:{
-      querySelectorAll:css=>css==='*'?[button]:[],
+      scripts:[{textContent:'window.gbRawData = '+JSON.stringify({modules:{
+        productInfo:{goods_id:product,title:'fixture } label'},
+        saleAttr:{mainSaleAttribute:{info:colors.map(([attr_value,goods_id])=>({attr_name:'Color',attr_value,goods_id}))}}
+      }})+'; window.unrelated = true;'}],
+      querySelectorAll:css=>({'.earth-wxt-collect-panel':withPanel?[panel]:[],
+        '.main-sales-attr__color-container [role="radio"]':radios,'*':[button]})[css]||[],
       createTreeWalker(){
         const currentNode=signal?{textContent:signal,parentElement:signalParent}:null;
         let read=false;
@@ -127,7 +167,13 @@ test('collection quiet requires twelve seconds after loading ends and a new load
       }
     }
   });
-  assert.equal(inspect(sourceId,false,{url}).status,'collectionTriggered');
+  return {inspect:(id=sourceId,observe=false)=>inspect(id,observe,{url}),advance(at,text){now=at;signal=text;},
+    clicks:()=>clicks};
+}
+
+test('collection quiet requires twelve seconds after loading ends and a new loading signal resets the clock',()=>{
+  const f=collectorFixture();
+  assert.equal(f.inspect().status,'collectionTriggered');
   const observations=[
     [15000,'','collectionWaiting'],
     [16000,'正在采集','collectionLoading'],
@@ -139,8 +185,135 @@ test('collection quiet requires twelve seconds after loading ends and a new load
     [42000,'','collectionQuiet']
   ];
   for(const [at,text,expected] of observations){
-    now=at;signal=text;
-    assert.equal(inspect(sourceId,true,{url}).status,expected);
+    f.advance(at,text);
+    assert.equal(f.inspect(sourceId,true).status,expected);
   }
+  assert.equal(f.clicks(),1);
+});
+
+test('the page refuses a busy dispatch synchronously and remembers an actual click on the document',()=>{
+  const f=collectorFixture();
+  f.advance(100,'正在采集');
+  const busy=f.inspect();
+  assert.equal(busy.status,'collectionLoading');
+  assert.equal(busy.requestNotSent,true);
+  assert.equal(f.clicks(),0);
+  f.advance(500,'');
+  assert.equal(f.inspect().status,'collectionTriggered');
+  assert.equal(f.inspect().status,'collectionAlreadyDispatched');
+  assert.equal(f.clicks(),1);
+});
+
+test('Step A opens only the description when detail attributes are unavailable in the DOM',async()=>{
+  let now=0,opened=false,clicks=0;
+  const url='https://www.shein.com.mx/p-p-'+sourceId+'.html';
+  const selectors={
+    '.product-intro__head-name,[data-testid=product-title],h1':[element('Funda para iPhone',{}, {innerText:'Funda para iPhone'})],
+    '.product-intro__breadcrumb,.breadcrumb,[aria-label*=breadcrumb i]':[element('Fundas móviles',{}, {innerText:'Fundas móviles'})],
+    'img.crop-image-container__img:not(.fsp-element),.product-intro__main img,[data-testid=product-image] img':[element('',{}, {src:'https://img.ltwebstatic.com/case.jpg'})],
+    'button,[role="button"]':[element('Descripción',{}, {innerText:'Descripción',getAttribute:key=>key==='aria-expanded'?String(opened):null,click(){opened=true;clicks++;}})]
+  };
+  const read=isolated(readSupplierProduct,{URL,location:new URL(url+'?src_module=rewritten'),getComputedStyle,Date:{now:()=>now},
+    setTimeout(callback,ms){now+=ms;callback();},
+    document:{querySelector:()=>null,querySelectorAll(selector){
+      if(selector.startsWith('.product-intro__attr')&&opened&&now>=2400)
+        return [element('',{}, {innerText:'Material:\nTPU\nTipo:\nFunda para teléfono con soporte'})];
+      return selectors[selector]||[];
+    }}
+  });
+  const ordinary=await read(sourceId,{expectedUrl:url,requireCategory:true});
+  assert.equal(ordinary.features,'');
+  const collection=await read(sourceId,{expectedUrl:url,requireCategory:true,collectionDetails:true});
+  assert.equal(collection.features,'Material:\nTPU\nTipo:\nFunda para teléfono con soporte');
+  assert.equal(collection.collectionDetailsReady,true);
+  assert.ok(now>=2400);
   assert.equal(clicks,1);
+});
+
+test('Step A keeps material and composition fields ahead of long product copy',async()=>{
+  const url='https://www.shein.com.mx/p-p-'+sourceId+'.html';
+  const product={'@type':'Product',name:'Funda para iPhone',material:'Silicona',description:'Texto promocional. '.repeat(300),
+    additionalProperty:[{name:'Composición',value:'100% Cachemira'}]};
+  const read=isolated(readSupplierProduct,{URL,location:new URL(url),getComputedStyle,
+    document:{querySelector:()=>null,querySelectorAll:selector=>selector==='script[type="application/ld+json"]'
+      ? [{textContent:JSON.stringify(product)}]:[]}
+  });
+  const result=await read(sourceId,{expectedUrl:url,requireImage:false,collectionDetails:true,observation:true});
+  assert.match(result.features,/^Composición: 100% Cachemira\nMaterial: Silicona\n/);
+  assert.equal(result.collectionDetailsReady,false);
+});
+
+test('Step A waits for populated, stable details before screening late composition',async()=>{
+  let now=0;
+  const url='https://www.shein.com.mx/p-p-'+sourceId+'.html';
+  const heading=element('',{}, {innerText:'Funda de teléfono color burdeos'});
+  const read=isolated(readSupplierProduct,{URL,location:new URL(url),getComputedStyle,Date:{now:()=>now},
+    setTimeout(callback,ms){now+=ms;callback();},
+    document:{querySelector:()=>null,querySelectorAll(selector){
+      if(selector.includes('[data-testid=product-title]'))return [heading];
+      if(!selector.startsWith('.product-intro__attr')||now<540)return [];
+      const text=now<2160?'Material:\nSilicona\nComposición:\nCargando...':
+        'Material:\nSilicona\nComposición:\n100% Cachemira\nTipo:\nFunda suave';
+      return [element('',{}, {innerText:text})];
+    }}
+  });
+  const options={expectedUrl:url,requireImage:false,collectionDetails:true};
+  const early=await read(sourceId,{...options,observation:true});
+  assert.equal(early.collectionDetailsReady,false);
+  assert.equal(screenWorkbenchSource(early).accepted,false);
+  const ready=await read(sourceId,options);
+  assert.equal(now,2520);
+  assert.equal(ready.collectionDetailsReady,true);
+  assert.equal(screenWorkbenchSource(ready).matchedTerm,'cachemira');
+});
+
+test('Step A times out when a product title and schema material load without actual detail attributes',async()=>{
+  let now=0;
+  const url='https://www.shein.com.mx/p-p-'+sourceId+'.html';
+  const product={'@type':'Product',name:'Funda para iPhone',material:'Silicona',description:'Carcasa protectora'};
+  const read=isolated(readSupplierProduct,{URL,location:new URL(url),getComputedStyle,Date:{now:()=>now},
+    setTimeout(callback,ms){now+=ms;callback();},
+    document:{querySelector:()=>null,querySelectorAll(selector){
+      if(selector==='script[type="application/ld+json"]')return [{textContent:JSON.stringify(product)}];
+      if(selector.startsWith('.product-intro__attr'))return [element('',{}, {innerText:'Descripción\nMaterial:'})];
+      return [];
+    }}
+  });
+  const result=await read(sourceId,{expectedUrl:url,requireImage:false,collectionDetails:true});
+  assert.equal(now,7500);
+  assert.equal(result.collectionDetailsReady,false);
+  assert.equal(screenWorkbenchSource(result).accepted,false);
+});
+
+test('collection binds the original product URL and the plugin panel regardless of duplicate color names',()=>{
+  const alternate='837157',colors=[['Multicolor',alternate],['Multicolor',sourceId]];
+  for(const options of [{selected:['Multicolor']},{selected:[]},{selected:['Multicolor','Multicolor']},{selected:['Multicolor'],product:alternate}]){
+    const f=collectorFixture({colors,...options});
+    assert.equal(f.inspect().status,'collectionTriggered');
+    assert.equal(f.clicks(),1);
+  }
+  const wrongUrl=collectorFixture({colors,selected:['Multicolor']});
+  assert.equal(wrongUrl.inspect(alternate).status,'sourceChanged');
+  assert.equal(wrongUrl.clicks(),0);
+  const outside=collectorFixture({colors,selected:['Multicolor'],withPanel:false});
+  assert.equal(outside.inspect().status,'collectorMissing');
+  assert.equal(outside.clicks(),0);
+  const correct=collectorFixture({colors,selected:['Multicolor'],search:'?src_module=rewritten'});
+  assert.equal(correct.inspect(null).status,'collectReady');
+  assert.equal(correct.inspect().status,'collectionTriggered');
+  assert.equal(correct.clicks(),1);
+});
+
+test('collector records a same-site variant navigation with source IDs and sanitized observation',()=>{
+  const other='837157';
+  const f=collectorFixture({onClick:notify=>notify({destination:{
+    url:'https://www.shein.com.mx/p-p-'+other+'.html?fixture=private',sameDocument:true
+  },navigationType:'replace',userInitiated:false})});
+  f.advance(500,'');
+  const receipt=f.inspect();
+  assert.equal(receipt.clickedAt,500);
+  assert.deepEqual([receipt.navigation.from,receipt.navigation.to,receipt.navigation.observer,receipt.navigation.at],
+    [sourceId,other,'navigation.navigate',500]);
+  assert.equal(JSON.stringify(receipt).includes('private'),false);
+  assert.equal(f.clicks(),1);
 });

@@ -40,7 +40,7 @@ test('collection verification started while idle cannot clear a subsequently sta
   const current=await f.store.readProduct('p');assert.equal(current.pending.kind,'collect');
   f.response.resolve({found:true,collected:true,status:'collected',collectionCheck:'tiktok_pending'});
   try{await assert.rejects(stale,/变化|更新|执行|任务/);assert.equal((await f.store.readProduct('p')).pending.id,current.pending.id);assert.equal(reads,1);}
-  finally{collect.resolve({collected:true});await f.engine.drain();await tick();}
+  finally{collect.resolve({sourceId:'12345',collected:true,collectionCheck:'tiktok_pending'});await f.engine.drain();await tick();}
 });
 
 function liveTask({erp={},model={}}={}){
@@ -127,11 +127,11 @@ test('late AI rejection cannot change an acknowledged or superseded call or a ne
 test('late collection callback cannot move the reserved slot or clear a claim owned by another operation',async()=>{
  const f=liveTask(),entered=deferred(),resume=deferred();
  await f.store.change(s=>{s.products[0].status='candidate';s.products[0].collected=false;});
- f.executor.collect=async(_row,mark)=>{
+ f.executor.collect=async(row,mark)=>{
   entered.resolve();
   await resume.promise;
-  await mark({collected:true,status:'collected',collectionOrigin:'new',collectionCheck:'tiktok_pending',pending:null});
-  return {collected:true};
+  await mark({sourceId:row.sid,collected:true,status:'collected',collectionOrigin:'new',collectionCheck:'tiktok_pending',pending:null});
+  return {sourceId:row.sid,collected:true,collectionCheck:'tiktok_pending'};
  };
  const {runId}=await f.engine.start({workflow:'collect',quantity:1,ids:['p'],urls:[]});
  await entered.promise;

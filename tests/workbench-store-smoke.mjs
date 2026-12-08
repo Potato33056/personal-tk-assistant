@@ -7,7 +7,15 @@ await fs.mkdir(reports,{recursive:true});
 const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true});
 const report={externalRequests:0,checks:[]};
 try{
-  const context=await browser.newContext();await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin){report.externalRequests++;return route.abort();}const file=url.pathname.slice(1);if(['workbench-store.js','workbench-model.js','workbench-query.js','workbench-engine.js','workbench-phone-models.js','workbench-shops.js','workbench-shortcuts.js','miaoshou-page-tools-history.js'].includes(file))return route.fulfill({contentType:'text/javascript',path:path.resolve('src',file)});return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Offline store fixture</title>'});});
+  const context=await browser.newContext();
+  await context.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==origin){report.externalRequests++;return route.abort();}
+    if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Offline store fixture</title>'});
+    const file=url.pathname.slice(1);
+    if(!/^[a-z0-9][a-z0-9-]*\.js$/.test(file))return route.fulfill({status:404});
+    return route.fulfill({contentType:'text/javascript',path:path.resolve('src',file)});
+  });
   const page=await context.newPage();await page.goto(origin);
   report.result=await page.evaluate(async()=>{
     const {createWorkbenchStore}=await import('/workbench-store.js'),{initialWorkbenchState}=await import('/workbench-model.js');

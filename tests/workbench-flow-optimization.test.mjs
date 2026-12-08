@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMemoryWorkbenchStore} from '../src/workbench-store.js';
 import {createWorkbenchEngine} from '../src/workbench-engine.js';
-import {initialWorkbenchState,WORKBENCH_DEFAULTS,verificationDifferences} from '../src/workbench-model.js';
+import {initialWorkbenchState,sourceUrl,WORKBENCH_DEFAULTS,verificationDifferences} from '../src/workbench-model.js';
 import {createWorkbenchExecutor,WORKBENCH_TIKTOK} from '../src/workbench-executor.js';
 
 const NOW=Date.parse('2026-11-27T12:00:00Z');
@@ -14,7 +14,7 @@ const analysis={template_name:'大孔仿液态TPU',confidence:.99,material_evide
 const draft={title:'Funda TPU para iPhone 16 Pro',description:'TPU flexible.',models:['iPhone 16 Pro']};
 function fixture(initial=initialWorkbenchState()){
   const store=createMemoryWorkbenchStore(initial);let seq=0,account='A',connected=true,clock=NOW;
-  const calls=[],exec={runtime:{accountId:'A',tabs:{shein:7},documents:{shein:{url:'https://www.shein.com.mx/p-p-12345.html',documentId:'before'}}},context:async options=>{calls.push(['context',options]);return {erp:{connected,accountId:connected?account:'',shops:[{id:'mx',name:'MX Test',site:'MX'}]},source:{connected:true}};},discover:async(workflow,quantity)=>Array.from({length:quantity},(_,i)=>({sid:String(12345+i),url:'https://www.shein.com.mx/p-p-'+(12345+i)+'.html'})),sourceDetails:async row=>({...proof,sourceId:row.sid}),collect:async()=>{calls.push(['collect']);return {collected:true};},verifyCollection:async()=>({found:true,collected:true,status:'collected',collectionCheck:'tiktok_pending'}),openVerification:async()=>({opened:true}),resumeVerification:async()=>({verified:true}),erp:async(action,args)=>{calls.push([action]);if(action==='source')return structuredClone(source);if(action==='template')return {sku:source.sku};if(action==='fill')return {title:args.draft.title,description:args.draft.description,images:source.urls,sku:source.sku};if(['save','verifySaved'].includes(action))return structuredClone(args.expected);return {};}};
+  const calls=[],exec={runtime:{accountId:'A',tabs:{shein:7},documents:{shein:{url:'https://www.shein.com.mx/p-p-12345.html',documentId:'before'}}},context:async options=>{calls.push(['context',options]);return {erp:{connected,accountId:connected?account:'',shops:[{id:'mx',name:'MX Test',site:'MX'}]},source:{connected:true}};},discover:async(_workflow,quantity,skip)=>['12345','12346','12347'].filter(sid=>!skip.has(sid)).slice(0,quantity).map(sid=>({sid,url:sourceUrl(sid)})),sourceDetails:async row=>({...proof,sourceId:row.sid}),collect:async row=>{calls.push(['collect']);return {sourceId:row.sid,collected:true,collectionCheck:'tiktok_pending'};},verifyCollection:async()=>({found:true,collected:true,status:'collected',collectionCheck:'tiktok_pending'}),openVerification:async()=>({opened:true}),resumeVerification:async()=>({verified:true}),erp:async(action,args)=>{calls.push([action]);if(action==='source')return structuredClone(source);if(action==='fill')return {title:args.draft.title,description:args.draft.description,images:source.urls,sku:source.sku};if(['save','verifySaved'].includes(action))return structuredClone(args.expected);return {};}};
   const model={signature:async()=> 'sig',verifySource:async()=>['image-v1'],analyze:async(s,c,before)=>{await before({signature:'sig'});calls.push(['analyze']);return {...structuredClone(analysis),_imageHashes:['image-v1']};},copy:async(a,s,sku,c,before)=>{await before({signature:'sig'});calls.push(['copy']);return structuredClone(draft);}};
   const engine=createWorkbenchEngine({store,createExecutor:()=>exec,createModel:()=>model,loadResources:async()=>resources,now:()=>clock,id:()=>String(++seq)});
   return {store,engine,exec,model,calls,setAccount:value=>{account=value;},setConnected:value=>{connected=value;},advance:ms=>{clock+=ms;}};
@@ -50,8 +50,8 @@ test('verification persists across restart and manual continuation reconciles a 
 
 test('selected issue retry preserves successes and original paid budget/audit',async()=>{
   const f=await configured();let failSecond=true;
-  f.exec.collect=async row=>{f.calls.push(['collect',row.sid]);if(row.sid==='12346'&&failSecond)throw Object.assign(new Error('known unsent fixture'),{requestNotSent:true});return {collected:true};};
-  const {runId}=await f.engine.start({workflow:'collect',quantity:2,urls:[],ids:[]});await f.engine.drain();
+  f.exec.collect=async row=>{f.calls.push(['collect',row.sid]);if(row.sid==='12346'&&failSecond)throw Object.assign(new Error('known unsent fixture'),{requestNotSent:true});return {sourceId:row.sid,collected:true,collectionCheck:'tiktok_pending'};};
+  const {runId}=await f.engine.start({workflow:'collect',quantity:2,urls:['12345','12346'].map(sourceUrl),ids:[]});await f.engine.drain();
   let state=await f.store.read();const good=state.products.find(row=>row.sid==='12345'),bad=state.products.find(row=>row.sid==='12346');assert.equal(bad.issue.kind,'failure');assert.equal(bad.issue.runId,runId);assert.equal(bad.issue.retryable,true);
   await f.store.change(s=>{s.runs[0].calls.push({id:'prior-paid',productId:bad.id,status:'failed'});});failSecond=false;
   await f.engine.dispatch('retryIssues',{runId,ids:[bad.id]});await f.engine.drain();state=await f.store.read();
@@ -87,7 +87,7 @@ test('idle polling observes real identity but reuses shops only within that fres
 test('shared provider permission failure stops remaining items and keeps precise recovery cause',async()=>{
   const f=await configured();f.model.analyze=async()=>{throw Object.assign(new Error('permission fixture'),{code:'WORKBENCH_PERMISSION',requestNotSent:true,origins:['https://img.ltwebstatic.com/*']});};
   await f.engine.start({workflow:'collect_edit',quantity:3,urls:[],ids:[]});await f.engine.drain();const state=await f.store.read();
-  assert.equal(state.runs[0].status,'blocked');assert.equal(state.runs[0].done.length,1);assert.equal(state.products.filter(row=>row.issue).length,1);assert.equal(state.products[0].issue.kind,'permission');assert.equal(state.products[1].status,'candidate');
+  assert.equal(state.runs[0].status,'blocked');assert.equal(state.runs[0].done.length,1);assert.equal(state.products[0].issue.kind,'permission');assert.equal(state.products.length,1);
 });
 test('lazy detail recalculates reuse estimate after provider changes without sending AI',async()=>{
   const f=await configured();await f.engine.start({workflow:'collect_edit',quantity:1,urls:[],ids:[]});await f.engine.drain();const row=(await f.store.read()).products[0],before=f.calls.filter(call=>['analyze','copy'].includes(call[0])).length;

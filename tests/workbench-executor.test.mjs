@@ -3,21 +3,46 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readWorkbenchPageContext} from '../src/workbench-page-context.js';
 import {erpPage} from '../src/workbench-page-erp.js';
-import {createWorkbenchExecutor,workbenchSourceId,workbenchSalesValue,screenWorkbenchSource,waitForWorkbenchCollection,
+import {createWorkbenchExecutor,workbenchSourceId,screenWorkbenchSource,
   WORKBENCH_TIKTOK,WORKBENCH_COMMON,WORKBENCH_HISTORY} from '../src/workbench-executor.js';
 
 const proof={sourceId:'123456',title:'Funda de TPU para iPhone 16',category:'Accesorios / Fundas para móviles',
-  image:'https://img.ltwebstatic.com/case.jpg',imageLabel:'Funda para iPhone',features:'TPU flexible'};
+  image:'https://img.ltwebstatic.com/case.jpg',imageLabel:'Funda para iPhone',features:'TPU flexible',collectionDetailsReady:true};
 const catalog={entries:[{name:'大孔仿液态TPU'},{name:'透明亚克力磁吸壳'}]};
+function browserEvent(){
+  const listeners=new Set();
+  return {addListener:fn=>listeners.add(fn),removeListener:fn=>listeners.delete(fn),emit:(...args)=>{
+    for(const fn of listeners)fn(...args);
+  },get count(){return listeners.size;}};
+}
 function fixture(options={}){
   const events=[],marks=[],tabs=new Map([[1,{id:1,url:WORKBENCH_TIKTOK,status:'complete',doc:'user-erp'}],
     [2,{id:2,url:'https://www.shein.com.mx/p-p-123456.html',status:'complete',doc:'user-source'}]]);
   let counter=100,clock=0,account='account-A',shopId='shop-1',triggered=false,readyToLookup=false,claimed=false,observation=0;
-  const statuses=options.statuses??['collectionLoading',...Array(12).fill('collectionAwaitingResult'),'collectionQuiet'];
+  let captchaStarted=-Infinity,captchaTab,busyUntil=0,busyDispatches=0;
+  const challengeUrl='https://www.shein.com.mx/risk/challenge';
+  const redirectedUrl='https://www.shein.com.mx/Funda-p-123456.html?ref=fixture';
+  const showCaptcha=tab=>{
+    captchaStarted=clock;
+    if(options.redirectAfterCaptcha){captchaTab=tab;tab.url=challengeUrl;tab.doc+='-captcha';}
+  };
+  const getTab=id=>{
+    const tab=tabs.get(id);
+    if(tab&&tab===captchaTab&&clock-captchaStarted>=2000&&tab.url===challengeUrl){
+      if(clock-captchaStarted<2500&&!options.skipPendingNavigation)tab.pendingUrl=redirectedUrl;
+      else{delete tab.pendingUrl;Object.assign(tab,{url:redirectedUrl,status:'loading',doc:tab.doc+'-product'});}
+    }
+    return tab;
+  };
+  const statuses=options.statuses??['collectionLoading','collectionSucceeded'];
+  const navigation={tab:browserEvent(),request:browserEvent(),redirect:browserEvent(),begin:browserEvent(),commit:browserEvent(),history:browserEvent()};
   const chromeApi={runtime:{id:'extension-fixture',getURL:path=>'chrome-extension://extension-fixture/'+path},
+    webRequest:{onBeforeRequest:navigation.request,onBeforeRedirect:navigation.redirect},
+    webNavigation:{onBeforeNavigate:navigation.begin,onCommitted:navigation.commit,onHistoryStateUpdated:navigation.history},
     tabs:{
+      onUpdated:navigation.tab,
       async query(){events.push(['query']);return [...tabs.values()].map(tab=>({...tab}));},
-      async get(id){if(!tabs.has(id))throw Error('closed');return {...tabs.get(id)};},
+      async get(id){if(!tabs.has(id))throw Error('closed');return {...getTab(id)};},
       async create(details){events.push(['create',details]);const tab={id:counter++,url:details.url,status:'complete',doc:'doc-'+counter};tabs.set(tab.id,tab);return {...tab};},
       async update(id,details){events.push(['update',id,details]);const tab=tabs.get(id);Object.assign(tab,details,{doc:tab.doc+'-next'});return {...tab};}
     },
@@ -29,21 +54,46 @@ function fixture(options={}){
       const respond=result=>[{frameId:0,documentId:tab.doc,result}];
       events.push(['script',func.name,args,target,clock]);
       if(func.name==='readWorkbenchPageContext'){
+        if(options.unreadableRestoredPage&&tab.url===redirectedUrl)throw Error('rendering context is not available yet');
         if(args[0].expectedUrl!==tab.url||args[0].expectedAccountId&&args[0].expectedAccountId!==account)
           return respond({error:'account or document changed',scopeChanged:true,requestNotSent:true});
         const erp=tab.url.startsWith('https://erp.91miaoshou.com');
+        const elapsed=clock-captchaStarted;
+        if(!erp&&(tab.url===challengeUrl||elapsed<2000||options.flicker&&elapsed>=3000&&elapsed<4000))return respond({connected:false,verification:true});
         return respond(erp?{href:tab.url,kind:'erp',connected:true,accountId:account,shops:[{id:shopId,name:'MX test shop',site:'MX'}]}
-          :{href:tab.url,kind:'source',connected:true});
+          :{href:tab.url,kind:'source',connected:true,readyState:tab.status,
+            sourceReady:tab.url!==redirectedUrl||elapsed>=(options.coreReadyAfterMs??3300)});
       }
-      if(func.name==='readSupplierProduct')return respond({...proof});
+      if(func.name==='readWorkbenchListing')return respond({cards:options.cards||[],signature:'fixture-list',next:false});
+      if(func.name==='readSupplierProduct'){
+        options.onSourceRead?.(args[1],tab);
+        const features=options.featuresAtTime?options.featuresAtTime(clock):options.sourceFeatures??proof.features;
+        return respond({...proof,...options.proofAtTime?.(clock),sourceId:args[0],features});
+      }
       if(func.name==='inspectPage'){
-        if(args[0]===null)return respond({sourceId:'123456',status:'collectReady'});
+        if(args[0]===null){
+          const status=clock<(options.pluginAt??0)?'collectorMissing':clock<busyUntil?'collectionLoading':'collectReady';
+          return respond({sourceId:'123456',status});
+        }
         if(!args[1]){
+          if(options.captchaBeforeDispatch&&captchaStarted===-Infinity){showCaptcha(tab);return respond({status:'verification',requestNotSent:true});}
           if(options.wrongBeforeClick)return respond({sourceId:'999',status:'sourceChanged',requestNotSent:true,scopeChanged:true});
+          if(options.busyOnDispatch&&busyDispatches++===0){
+            events.push(['busy-at-dispatch',clock]);
+            busyUntil=clock+500;
+            return respond({sourceId:'123456',status:'collectionLoading',requestNotSent:true});
+          }
+          if(options.alreadyDispatched)return respond({sourceId:'123456',status:'collectionAlreadyDispatched',clickedAt:clock-1});
           if(options.loseTrigger)throw Error('response lost');
-          triggered=true;events.push(['trigger']);return respond({sourceId:'123456',status:'collectionTriggered'});
+          triggered=true;events.push(['trigger',clock]);
+          if(options.captchaAfterClick)showCaptcha(tab);
+          if(options.variantAfterClick){tab.url='https://www.shein.com.mx/p-p-'+options.variantAfterClick+'.html';tab.doc+='-changed';}
+          options.browserNavigation?.(navigation,tab,clock);
+          if(options.loseTriggerAfterClick)throw Error('click result lost');
+          return respond({sourceId:'123456',status:'collectionTriggered',clickedAt:clock});
         }
         if(options.loseObservation)throw Error('read failed after trigger');
+        if(!triggered)return respond({sourceId:'123456',status:'collectionUnavailable'});
         const status=statuses[Math.min(observation++,statuses.length-1)];
         if(['collectionSucceeded','collectionDuplicate','collectionQuiet'].includes(status))readyToLookup=true;
         return respond({sourceId:'123456',status});
@@ -52,17 +102,26 @@ function fixture(options={}){
         if(options.loseClaim)throw Error('lost claim');
         assert.equal(readyToLookup,true);claimed=true;events.push(['claim']);return respond({status:'claimTriggered'});
       }
+      if(func.name==='readWorkbenchNativePage'&&options.nativeTikTokRows&&tab.url===WORKBENCH_TIKTOK&&args[0].status==='notPublished'){
+        const rows=options.nativeTikTokRows({triggered,clock});
+        return respond({total:rows.length,ids:rows.map(row=>row.id),
+          matches:rows.filter(row=>args[0].items.some(item=>item.sid===row.sid)),
+          ...(args[0].captureSourceIds?{sourceIds:rows.map(row=>row.sid)}:{})});
+      }
       if(func.name==='erpPage'){
         const payload=args[0];assert.equal(payload.scope.accountId,'account-A');assert.equal(payload.scope.url,tab.url);
         if(payload.action==='lookup'){
-          if(triggered&&!readyToLookup)assert.fail('ERP queried before collector completed');
+          if(options.variantReadback&&payload.sourceId===options.variantReadback&&tab.url===WORKBENCH_COMMON&&payload.status==='noClaimed')
+            return respond({found:true,erpId:'59217',recordAt:'2026-12-05 09:50:00'});
           const common=tab.url===WORKBENCH_COMMON;
-          const found=common&&payload.status==='noClaimed'?readyToLookup:
-            tab.url===WORKBENCH_TIKTOK&&payload.status==='notPublished'?claimed:false;
+          if(common&&payload.status==='collectFail'&&options.historyFailure)return respond({found:true,erpId:'801',recordAt:'2026-12-01 09:00:00'});
+          if(triggered&&payload.status==='notPublished')events.push(['receipt',clock,payload.sourceId]);
+          const found=common&&payload.status==='noClaimed'?readyToLookup&&!options.noReceipt:
+            tab.url===WORKBENCH_TIKTOK&&payload.status==='notPublished'?claimed||options.existingBefore||options.directReceipt&&triggered||options.existingAfterCaptcha&&captchaStarted!==-Infinity:false;
           return respond({found,tiktok:false});
         }
         if(options.switchOnWrite){account='account-B';return respond({});}
-        if(payload.action==='template')return respond({sku:options.templateSku});
+        if(payload.action==='source')return respond({sku:options.currentSku});
         if(payload.action==='fill')return respond({title:payload.draft.title,description:payload.draft.description,images:payload.expected.urls,sku:payload.expected.sku});
         if(payload.action==='save'&&options.loseSave)return respond({error:'save receipt lost',outcomeUnknown:true});
         if(payload.action==='verifySaved'||payload.action==='save')return respond(payload.expected);
@@ -78,8 +137,14 @@ function fixture(options={}){
     }}
   };
   const create=context=>createWorkbenchExecutor({chromeApi,context:context??{accountId:'account-A'},catalog,
-    fetchImpl:options.fetchImpl,checkpoint:async()=>{},now:()=>clock,sleep:async ms=>{clock+=ms;},onAttention:async message=>events.push(['attention',message])});
-  return {events,marks,tabs,chromeApi,create,mark:async changes=>marks.push(structuredClone(changes)),
+    fetchImpl:options.fetchImpl,checkpoint:async()=>{},now:()=>clock,sleep:async ms=>{clock+=ms;},
+    onProgress:async value=>{for(const message of value.collectionEvents||[])events.push(['diagnostic',message,clock]);},
+    onAttention:async message=>events.push(['attention',message]),
+    onCaptcha:async waiting=>{
+      events.push(['captcha',Boolean(waiting),clock]);
+      if(waiting&&options.switchAccountOnCaptcha)account='account-B';
+    }});
+  return {events,marks,tabs,chromeApi,navigation,create,mark:async changes=>marks.push(structuredClone(changes)),
     get clock(){return clock;},setAccount(value){account=value;}};
 }
 
@@ -92,45 +157,347 @@ test('a page-proven mismatch before the click clears only the unsent collection 
   assert.ok(!f.events.some(([event])=>event==='trigger'||event==='claim'));
 });
 
+test('a source URL change after the click still confirms the original TikTok receipt',async()=>{
+  const f=fixture({variantAfterClick:'372815',directReceipt:true});
+  delete f.chromeApi.webRequest;
+  delete f.chromeApi.webNavigation;
+  const receipt=await f.create().collect({sid:proof.sourceId,url:'https://www.shein.com.mx/p-p-123456.html'},f.mark);
+  assert.equal(receipt.sourceId,proof.sourceId);
+  assert.equal(receipt.collectionCheck,'tiktok_pending');
+  assert.ok(f.marks.some(mark=>mark.collectionTrace?.clickedAt!==undefined));
+  const {navigation}=f.marks.find(mark=>mark.collectionTrace?.navigation).collectionTrace;
+  assert.deepEqual([navigation.from,navigation.to,navigation.observer],['123456','372815','tabs.get']);
+  const {hops}=f.marks.find(mark=>mark.collectionTrace?.navigationDiagnostics).collectionTrace.navigationDiagnostics;
+  assert.deepEqual(hops.map(hop=>[hop.observer,hop.url]),[['tabs.get','https://www.shein.com.mx/p-p-372815.html']]);
+  assert.equal(f.events.filter(([kind])=>kind==='trigger').length,1);
+  assert.equal(f.marks.at(-1).pending,null);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='receipt').map(event=>event[2]),[proof.sourceId]);
+});
+
+test('collection diagnostics correlate main-frame redirect hops and retain browser attribution without URL secrets',async()=>{
+  const host='https://www.shein.com.mx';
+  const variant=host+'/Funda-p-372815.html?session=private#fragment';
+  const challenge=host+'/risk/challenge?risk-id=private';
+  const landing=host+'/p-p-881234.html?token=private';
+  const f=fixture({browserNavigation(events,tab,time){
+    const details={tabId:tab.id,frameId:0,type:'main_frame',requestId:'nav-1',timeStamp:time+1,
+      url:variant,initiator:'chrome-extension://cccccccccccccccccccccccccccccccc/hidden.js?token=private'};
+    events.request.emit({...details,tabId:tab.id+20,requestId:'other-tab'});
+    events.request.emit({...details,frameId:7,requestId:'sub-frame'});
+    events.request.emit({...details,type:'xmlhttprequest',requestId:'background-request'});
+    events.begin.emit(details);
+    events.request.emit(details);
+    events.redirect.emit({...details,redirectUrl:challenge,statusCode:302});
+    events.redirect.emit({...details,url:challenge,redirectUrl:landing,statusCode:307});
+    events.commit.emit({...details,url:landing,transitionType:'link',transitionQualifiers:['server_redirect']});
+    events.tab.emit(tab.id,{url:landing});
+    tab.url=landing;
+  }});
+  await assert.rejects(()=>f.create().collect({sid:proof.sourceId,url:host+'/p-p-123456.html'},f.mark),
+    error=>error.outcomeUnknown===true&&error.requestNotSent===false);
+  const trace=f.marks.find(mark=>mark.collectionTrace?.navigationDiagnostics).collectionTrace;
+  assert.equal(trace.dispatchAt,0);
+  assert.equal(f.marks.find(mark=>mark.collectionTrace?.clickedAt!==undefined).collectionTrace.clickedAt,0);
+  assert.deepEqual([trace.navigation.to,trace.navigation.observer],['881234','tabs.onUpdated']);
+  const {from,hops,omitted}=trace.navigationDiagnostics;
+  assert.equal(from,host+'/p-p-123456.html');
+  assert.equal(omitted,0);
+  assert.deepEqual(hops.map(hop=>hop.observer),['webNavigation.onBeforeNavigate','webRequest.onBeforeRequest','webRequest.onBeforeRedirect',
+    'webRequest.onBeforeRedirect','webNavigation.onCommitted','tabs.onUpdated']);
+  assert.deepEqual(hops.slice(1,4).map(hop=>hop.requestId),['nav-1','nav-1','nav-1']);
+  assert.equal(hops[1].initiator,'chrome-extension://cccccccccccccccccccccccccccccccc');
+  assert.deepEqual(hops.slice(2,4).map(hop=>[hop.url,hop.httpStatus,hop.redirectTo]),[
+    [host+'/p-p-372815.html',302,host+'/risk/challenge'],[host+'/risk/challenge',307,host+'/p-p-881234.html']
+  ]);
+  assert.deepEqual(hops[4].transitionQualifiers,['server_redirect']);
+  assert.doesNotMatch(JSON.stringify(trace),/private|hidden\.js|fragment|other-tab|sub-frame|background-request/);
+  assert.equal(f.events.filter(([event])=>event==='trigger').length,1);
+  assert.ok(!f.marks.some(mark=>mark.pending===null));
+  assert.ok(Object.values(f.navigation).every(event=>event.count===0));
+});
+
+test('a legacy pending click without a baseline only verifies the original ID',async()=>{
+  const f=fixture({variantReadback:'372815'});
+  const row={sid:proof.sourceId,accountId:'account-A',pending:{kind:'collect',id:'click-1',clicked:true},
+    collectionTrace:{actionId:'click-1',navigation:{from:proof.sourceId,to:'372815'}}};
+  const result=await f.create().verifyCollection(row);
+  assert.equal(result.collectionCheck,'missing');
+  const lookups=f.events.filter(x=>x[0]==='script'&&x[1]==='erpPage').map(x=>x[2][0]);
+  assert.ok(lookups.length>0&&lookups.every(call=>call.sourceId===proof.sourceId));
+  assert.ok(!f.events.some(([kind])=>['trigger','claim','submit'].includes(kind)));
+});
+test('a same-product URL parameter change during preparation does not delay or repeat clicking',async()=>{
+  const f=fixture({directReceipt:true,onSourceRead:(_opts,tab)=>{
+    const u=new URL(tab.url);u.searchParams.set('src_module','rewritten');tab.url=u.href;
+  }});
+  assert.equal((await f.create().collect(sourceRow,f.mark)).collectionCheck,'tiktok_pending');
+  assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'),[['trigger',0]]);
+});
+test('a new pending-box receipt for the clicked tab’s redirect counts once, preferring the original when both exist',async()=>{
+  const redirect={id:'8201',sid:'372815'},original={id:'8202',sid:proof.sourceId};
+  for(const includeOriginal of [false,true]){
+    const f=fixture({variantAfterClick:redirect.sid,nativeTikTokRows:({triggered})=>
+      triggered?[redirect,...(includeOriginal?[original]:[])]:[]});
+    const result=await f.create().collect(sourceRow,f.mark);
+    assert.equal(result.sourceId,proof.sourceId);
+    assert.equal(result.erpId,includeOriginal?original.id:redirect.id);
+    assert.equal(result.collectionReceiptSourceId,includeOriginal?undefined:redirect.sid);
+    const query=f.events.find(([kind,fn,args])=>kind==='script'&&fn==='readWorkbenchNativePage'&&args[0].items.length===2);
+    assert.deepEqual(query[2][0].items.map(item=>item.sid),[proof.sourceId,redirect.sid]);
+    assert.equal(f.events.filter(([kind])=>kind==='trigger').length,1);
+  }
+});
+test('a redirect already in the pending box before clicking cannot settle the current intent',async()=>{
+  const redirect={id:'8201',sid:'372815'};
+  const f=fixture({variantAfterClick:redirect.sid,nativeTikTokRows:()=>[redirect],noReceipt:true});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true);
+  assert.equal(f.marks.some(mark=>mark.collected||mark.collectionTrace?.redirectReceiptCandidate),false);
+  assert.equal(f.events.filter(([kind])=>kind==='trigger').length,1);
+});
+test('an ambiguous click acknowledgement cannot attribute a receipt from another source',async()=>{
+  const redirect={id:'8201',sid:'372815'};
+  const f=fixture({variantAfterClick:redirect.sid,loseTriggerAfterClick:true,noReceipt:true,
+    nativeTikTokRows:({triggered})=>triggered?[redirect]:[]});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true);
+  assert.equal(f.marks.some(mark=>mark.collected||mark.collectionTrace?.redirectReceiptCandidate),false);
+  assert.equal(f.events.filter(([kind])=>kind==='trigger').length,1);
+});
+test('a delayed redirect receipt can settle later using recorded evidence with no second click',async()=>{
+  const redirect={id:'8201',sid:'372815'};
+  let visible=false;
+  const f=fixture({variantAfterClick:redirect.sid,nativeTikTokRows:()=>visible?[redirect]:[],noReceipt:true});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true);
+  const row={...sourceRow,accountId:'account-A',pending:{kind:'collect',sid:sourceRow.sid,clicked:true},
+    collectionTrace:Object.assign({},...f.marks.map(entry=>entry.collectionTrace||{}))};
+  assert.equal(row.collectionTrace.redirectReceiptCandidate.sid,redirect.sid);
+  visible=true;
+  const result=await f.create().verifyCollection(row);
+  assert.deepEqual([result.sourceId,result.collectionReceiptSourceId,result.erpId],[proof.sourceId,redirect.sid,redirect.id]);
+  assert.equal(f.events.filter(([kind])=>kind==='trigger').length,1);
+});
+
 test('source identity rejects wrong country, credentials, ports and look-alike hosts',()=>{
   assert.equal(workbenchSourceId('https://www.shein.com.mx/Funda-p-123456.html?q=a'),'123456');
   for(const url of ['https://www.shein.com/Funda-p-123456.html','https://www.shein.com.mx.evil.test/Funda-p-123456.html',
     'https://name:secret@www.shein.com.mx/p-p-123456.html','http://www.shein.com.mx/p-p-123456.html',
     'https://www.shein.com.mx:444/p-p-123456.html'])assert.throws(()=>workbenchSourceId(url));
 });
-test('screen source requires a phone case, safe image and actual catalog material family',()=>{
-  assert.equal(screenWorkbenchSource(proof,catalog).accepted,true);
-  assert.equal(screenWorkbenchSource({...proof,title:'Funda para iPad de TPU'},catalog).accepted,false);
-  assert.equal(screenWorkbenchSource({...proof,title:'Protector de pantalla para iPhone',category:'screen protector'},catalog).accepted,false);
-  assert.equal(screenWorkbenchSource({...proof,title:'Funda para iPhone',features:'Silicona'},catalog).accepted,false);
-  assert.equal(screenWorkbenchSource({...proof,image:'https://another-cdn.test/case.jpg'},catalog).accepted,true);
-  assert.equal(screenWorkbenchSource({...proof,image:'https://localhost/case.jpg'},catalog).accepted,false);
-  assert.equal(screenWorkbenchSource(proof,{entries:[{name:'平板TPU'}]}).accepted,false);
-  assert.equal(screenWorkbenchSource({...proof,title:'Funda TPU para iPhone con protector de cámara'},catalog).accepted,true);
+test('a missing main image or category does not veto an eligible listing product',async()=>{
+  const f=fixture({proofAtTime:()=>({image:'https://localhost/case.jpg',category:''}),directReceipt:true});
+  assert.equal((await f.create().collect(sourceRow,f.mark)).collectionCheck,'tiktok_pending');
+  assert.equal(f.marks.find(mark=>mark.collectIntent).sourceProof.image,'');
 });
-test('visible sales parse does not treat prices or ambiguous decimal counts as sales',()=>{
-  assert.equal(workbenchSalesValue('12k+ sold'),12000);assert.equal(workbenchSalesValue('1,2k vendidos'),1200);
-  assert.equal(workbenchSalesValue('已售 2万+'),20000);assert.equal(workbenchSalesValue('$ 19.99'),null);
-  assert.equal(workbenchSalesValue('1,2 sold'),null);
-  assert.equal(workbenchSalesValue('库存 500 件'),null);
-});
-test('collector has separate start and result deadlines and clears attention',async()=>{
-  let clock=0,index=0;const attention=[];
-  const states=[...Array(75).fill('collectionWaiting'),...Array(35).fill('collectionLoading'),'collectionSucceeded'];
-  const result=await waitForWorkbenchCollection(async()=>({status:states[index++]}),
-    {now:()=>clock,sleep:async ms=>clock+=ms,onAttention:message=>attention.push(message)});
-  assert.equal(result,'collectionSucceeded');assert.equal(clock,110000);assert.equal(attention.at(-1),'');
-});
-test('unobserved start and non-ending loading never authorize an ERP lookup',async()=>{
-  for(const startsAt of [Infinity,0,89000]){
-    let clock=0;const attention=[];
-    await assert.rejects(()=>waitForWorkbenchCollection(async()=>({
-      status:clock<startsAt?'collectionWaiting':'collectionLoading'
-    }),{now:()=>clock,sleep:async ms=>clock+=ms,onAttention:message=>attention.push(message)}),
-    error=>error.outcomeUnknown===true);
-    assert.equal(clock,(Number.isFinite(startsAt)?startsAt:0)+90000);
-    assert.equal(attention.at(-1),'');
+test('material exclusions apply to titles and attributes without inferring a positive match',()=>{
+  for(const term of ['', 'Liquid Silicone','SILICONA LÍQUIDA','Tipo de Estampado:\nLiso','patrón','PC']){
+    const result=screenWorkbenchSource({...proof,title:'Funda para iPhone',features:term});
+    assert.equal(result.accepted,true,term);
+    assert.equal(result.matchedTerm,'');
   }
+  assert.equal(screenWorkbenchSource({...proof,title:'Funda clear 3D para iPhone',features:'TPU'}).matchedTerm,'3d');
+  assert.equal(screenWorkbenchSource({...proof,title:'Funda de teléfono con diseño de patrón de lunares',features:''}).accepted,true);
+  for(const term of ['3D','relieve','quicksand','LIQUID GLITTER','arena movediza','mirror','espejo','rhinestones','strass','pedrería']){
+    const result=screenWorkbenchSource({...proof,title:'Funda Clear para iPhone',features:'Silicona líquida '+term});
+    assert.equal(result.accepted,false,term);
+    assert.ok(result.matchedTerm,result.reason);
+  }
+  assert.equal(screenWorkbenchSource({...proof,title:'Funda TPU para iPhone',features:'compatible con AirTag'}).accepted,true);
+});
+test('Step A skips non-phone cases and accessories before opening a collection intent',async()=>{
+  const rows=[
+    {title:'Funda para auriculares color vino tinto compatible con Air P Ods',category:'Móviles & Accesorios / Fundas para Auriculares Bluetooth'},
+    {title:'Funda protectora',category:'Fundas para tablets'},
+    {title:'Funda para Samsung Galaxy Tab S9',category:'Carcasas para Móvil'},
+    {title:'Funda para AirTag',category:'Carcasas para Móvil'},
+    {title:'Soporte para funda de iPhone',category:'Carcasas para Móvil'},
+    {title:'Screen protector for iPhone, case friendly',category:'Accesorios'},
+    {title:'Protector de lente para iPhone',category:'Accesorios'},
+    {title:'Gadget para iPhone',category:'Accesorios'}
+  ];
+  for(const item of rows)assert.equal(screenWorkbenchSource({...proof,...item}).accepted,false,item.title);
+  const f=fixture({proofAtTime:()=>rows[0],directReceipt:true});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.requestNotSent&&/品类/.test(error.message));
+  assert.equal(f.events.some(([kind])=>kind==='trigger'||kind==='claim'),false);
+  assert.equal(f.marks.some(mark=>mark.collectIntent),false);
+});
+test('Step A excludes included straps and ornaments and allows integrated stands and airbags',()=>{
+  for(const term of ['correa de mano','colgante','borla','cordón','lanyard','cadena','wrist strap','tassel']){
+    const result=screenWorkbenchSource({...proof,title:'Funda para iPhone con '+term});
+    assert.equal(result.accepted,false,term);
+    assert.match(result.reason,/随附配件/);
+  }
+  for(const features of ['Accesorios:\nCorrea corta de TPU para teléfono','Componentes incluidos: Tira']){
+    assert.equal(screenWorkbenchSource({...proof,features}).accepted,false,features);
+  }
+  for(const title of ['Funda para iPhone con orificio para correa','Funda para iPhone sin correa','Funda para iPhone compatible con AirTag',
+    'iPhone case with lanyard hole','Funda con soporte para iPhone','Phone case with kickstand for iPhone 16']){
+    assert.equal(screenWorkbenchSource({...proof,title,features:'airbag / bracket / holder'}).accepted,true,title);
+  }
+});
+test('Step A uses explicit material and composition fields to exclude textile cases',()=>{
+  for(const [features,term] of [
+    ['Accesorios:\nNinguno\nMaterial:\nSilicona\nRecubrimiento:\n100% Poliuretano\nComposición:\n100% Cachemira','cachemira'],
+    ['Material exterior: algodón','algodon'],
+    ['Material:\n100% lana','lana'],
+    ['Composition: 100% wool','wool'],
+    ['Outer Material: Plush','plush']
+  ]){
+    const result=screenWorkbenchSource({...proof,features});
+    assert.equal(result.accepted,false,features);
+    assert.equal(result.matchedTerm,term);
+    assert.match(result.reason,/材质或成分/);
+  }
+  for(const features of ['Composición:\n','Material: Silicona\nTacto de cachemira','Material: TPU, tacto de cachemira','Suave como el algodón']){
+    assert.equal(screenWorkbenchSource({...proof,features}).accepted,true,features);
+  }
+});
+const sourceRow={sid:proof.sourceId,url:'https://www.shein.com.mx/p-p-123456.html'};
+test('an available button clicks immediately and a late button clicks when ready even with an old failure',async()=>{
+  for(const pluginAt of [0,9000]){
+    const f=fixture({pluginAt,directReceipt:true,historyFailure:true});
+    assert.equal((await f.create().collect(sourceRow,f.mark)).collected,true);
+    assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'),[['trigger',pluginAt]]);
+    assert.equal(f.marks.find(mark=>mark.collectIntent).pending.failureBaseline,'801 2026-12-01 09:00:00');
+  }
+});
+test('an exact existing receipt ends preparation without reserving a click or waiting for a missing widget',async()=>{
+  const f=fixture({existingBefore:true,pluginAt:Infinity});
+  const result=await f.create().collect(sourceRow,f.mark);
+  assert.equal(result.collectionOrigin,'existing');
+  assert.equal(f.marks.length,0);
+  assert.ok(f.clock<3000);
+  assert.ok(!f.events.some(([kind])=>kind==='trigger'||kind==='claim'));
+});
+test('a missing widget has a deadline and never arms a collection intent',async()=>{
+  const f=fixture({pluginAt:Infinity});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.requestNotSent&&error.collectorState==='collectorMissing');
+  assert.equal(f.clock,15000);
+  assert.ok(!f.marks.some(mark=>mark.collectIntent));
+});
+test('an excluded detail cancels the plugin wait and keeps its material reason',async()=>{
+  const f=fixture({pluginAt:Infinity,sourceFeatures:'strass'});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.requestNotSent&&/strass/.test(error.message));
+  assert.ok(f.clock<3000);
+  assert.ok(!f.marks.some(mark=>mark.collectIntent));
+});
+test('the original document and account are still checked before dispatch',async()=>{
+  let documentReads=0,accountReads=0;
+  const changedDocument=fixture({onSourceRead:(_options,tab)=>{
+    if(++documentReads===2)tab.doc+='-reloaded';
+  }});
+  const changedAccount=fixture({onSourceRead:()=>{if(++accountReads===2)changedAccount.setAccount('account-B');}});
+  for(const f of [changedDocument,changedAccount]){
+    await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.requestNotSent===true&&!error.outcomeUnknown);
+    assert.ok(!f.events.some(([kind])=>kind==='trigger'));
+    assert.ok(!f.marks.some(mark=>mark.collectIntent)||f.marks.at(-1).collectIntent===false);
+  }
+});
+test('missing detail attributes stop both initial and final screening without a click or pending intent',async()=>{
+  for(const failedRead of [1,2]){
+    let reads=0;
+    const f=fixture({directReceipt:true,onSourceRead:()=>reads++,proofAtTime:()=>({collectionDetailsReady:reads!==failedRead})});
+    await assert.rejects(f.create().collect(sourceRow,f.mark),error=>
+      error.code==='WORKBENCH_SOURCE_REVIEW'&&error.requestNotSent===true&&/详情属性/.test(error.message));
+    assert.equal(reads,failedRead);
+    assert.equal(f.events.some(([kind])=>kind==='trigger'||kind==='claim'),false);
+    assert.equal(f.marks.some(mark=>mark.collectIntent||mark.pending),false);
+  }
+  assert.equal(screenWorkbenchSource({...proof,collectionDetailsReady:false}).accepted,false);
+});
+test('late attributes are screened before dispatch without invalidating the original document',async()=>{
+  for(const [features,excluded] of [['TPU con soporte',''],['Composición: 100% Cachemira','cachemira'],['Accesorios: Correa de mano','correa']]){
+    const f=fixture({directReceipt:true,pluginAt:1000,featuresAtTime:clock=>clock>=1000?features:'',
+      proofAtTime:clock=>clock>=1000?{title:'Funda azul',image:'https://img.ltwebstatic.com/new.jpg'}:{}});
+    if(!excluded){
+      const result=await f.create().collect(sourceRow,f.mark);
+      assert.equal(result.sourceId,proof.sourceId);
+      assert.equal(f.marks.find(mark=>mark.collectIntent).sourceProof.features,features);
+      assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'),[['trigger',1000]]);
+    }else{
+      await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.requestNotSent&&error.message.includes(excluded));
+      assert.ok(!f.events.some(([kind])=>kind==='trigger'));
+      assert.ok(!f.marks.some(mark=>mark.collectIntent));
+    }
+  }
+});
+test('dispatch-time busy is proved unsent, then current readiness allows one click',async()=>{
+  const f=fixture({busyOnDispatch:true,directReceipt:true});
+  assert.equal((await f.create().collect(sourceRow,f.mark)).collected,true);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='busy-at-dispatch'||kind==='trigger'),[['busy-at-dispatch',0],['trigger',500]]);
+  assert.ok(f.marks.some(mark=>mark.pending===null&&mark.collectIntent===false));
+  assert.ok(f.events.some(([kind,message])=>kind==='diagnostic'&&message.includes('派发瞬间收住点击')));
+});
+test('a dispatch-time existing click has an unknown outcome and is never clicked again',async()=>{
+  const f=fixture({alreadyDispatched:true});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true);
+  assert.ok(f.marks.some(mark=>mark.pending?.kind==='collect'));
+  assert.ok(!f.marks.some(mark=>mark.pending===null));
+  assert.ok(!f.events.some(([kind])=>kind==='trigger'));
+});
+test('six two-second receipt rounds keep an unconfirmed click pending even when the plugin reports success',async()=>{
+  const f=fixture({noReceipt:true});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true&&error.requestNotSent===false);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'),[['trigger',0]]);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='receipt').map(([,at,sid])=>[at,sid]),
+    [2000,4000,6000,8000,10000,12000].map(at=>[at,proof.sourceId]));
+  assert.ok(f.marks.some(mark=>mark.pending?.kind==='collect'));
+  assert.ok(!f.marks.some(mark=>mark.pending===null));
+});
+test('challenge after a click waits for a stable document and only reads receipts for the original source',async()=>{
+  const f=fixture({captchaAfterClick:true,flicker:true,directReceipt:true});
+  assert.equal((await f.create().collect(sourceRow,f.mark)).collected,true);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='captcha'),[['captcha',true,0],['captcha',false,5500]]);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'),[['trigger',0]]);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='receipt'),[['receipt',7500,proof.sourceId]]);
+});
+test('a proved unsent captcha-blocked click can retry only after a fresh negative lookup',async()=>{
+  for(const existingAfterCaptcha of [false,true]){
+    const f=fixture({captchaBeforeDispatch:true,directReceipt:true,existingAfterCaptcha});
+    const receipt=await f.create().collect(sourceRow,f.mark);
+    assert.equal(receipt.collectionOrigin,existingAfterCaptcha?'existing':'new');
+    assert.equal(f.events.filter(([kind])=>kind==='trigger').length,existingAfterCaptcha?0:1);
+    const resumed=f.events.findIndex(event=>event[0]==='captcha'&&event[1]===false);
+    const lookup=f.events.findIndex((event,index)=>index>resumed&&event[1]==='erpPage'&&event[2][0].status==='notPublished');
+    assert.ok(lookup>resumed);
+    if(!existingAfterCaptcha)assert.ok(lookup<f.events.findIndex(event=>event[0]==='trigger'));
+  }
+});
+test('a changed ERP account after verification cannot check the old receipt or retry the click',async()=>{
+  const f=fixture({captchaAfterClick:true,switchAccountOnCaptcha:true});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.scopeChanged&&error.outcomeUnknown);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'||kind==='receipt'),[['trigger',0]]);
+  assert.ok(!f.marks.some(mark=>mark.pending===null));
+});
+test('verification redirects to the original product and resumes readback while Chrome is still loading',async()=>{
+  const f=fixture({captchaAfterClick:true,redirectAfterCaptcha:true,directReceipt:true,coreReadyAfterMs:4250});
+  const exec=f.create();
+  assert.equal((await exec.collect(sourceRow,f.mark)).collected,true);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='captcha'),[['captcha',true,0],['captcha',false,4250]]);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'||kind==='receipt'),[['trigger',0],['receipt',6250,proof.sourceId]]);
+  const tab=f.tabs.get(exec.runtime.tabs.shein);
+  assert.equal(tab.status,'loading');
+  assert.equal(exec.runtime.documents.shein.documentId,tab.doc);
+  assert.ok(tab.doc.endsWith('-captcha-product'));
+});
+test('a proved unsent click recovers on the verified product document while Chrome is still loading',async()=>{
+  const f=fixture({captchaBeforeDispatch:true,redirectAfterCaptcha:true,directReceipt:true});
+  const exec=f.create();
+  assert.equal((await exec.collect(sourceRow,f.mark)).collected,true);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='captcha'),[['captcha',true,0],['captcha',false,3500]]);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'),[['trigger',3500]]);
+  assert.equal(f.tabs.get(exec.runtime.tabs.shein).status,'loading');
+});
+test('verification stops after a three-second settle window if the original product DOM never appears',async()=>{
+  const f=fixture({captchaAfterClick:true,redirectAfterCaptcha:true,directReceipt:true,coreReadyAfterMs:Infinity});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true&&/3 秒/.test(error.message));
+  assert.deepEqual(f.events.filter(([kind])=>kind==='captcha'),[['captcha',true,0],['captcha',false,5000]]);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'||kind==='receipt'),[['trigger',0]]);
+  assert.ok(!f.marks.some(mark=>mark.pending===null));
+});
+test('a committed redirect still has a bounded wait if the new renderer cannot be inspected',async()=>{
+  const f=fixture({captchaAfterClick:true,redirectAfterCaptcha:true,skipPendingNavigation:true,unreadableRestoredPage:true});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true&&/3 秒/.test(error.message));
+  assert.deepEqual(f.events.filter(([kind])=>kind==='captcha'),[['captcha',true,0],['captcha',false,5000]]);
+  assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'||kind==='receipt'),[['trigger',0]]);
 });
 test('connection reads existing documents and genuine account/shop fields without creating or navigating',async()=>{
   const f=fixture(),state=await f.create({}).context();
@@ -151,9 +518,9 @@ test('serialized context resolves actual API identity and blocks a changed accou
   const result=await execute({action:'save',scope:{url,accountId:'previous-account'}});
   assert.equal(result.scopeChanged,true);assert.equal(result.requestNotSent,true);
 });
-test('0.9.4 waits for quiet result before one box verification and then claims by source ID',async()=>{
+test('a confirmed common-box receipt authorizes one claim and TikTok is then verified by source ID',async()=>{
   const f=fixture(),result=await f.create().collect({sid:'123456',url:'https://www.shein.com.mx/p-p-123456.html'},f.mark);
-  assert.equal(result.collected,true);assert.equal(result.accountId,'account-A');assert.equal(f.clock,14200);
+  assert.equal(result.collected,true);assert.equal(result.accountId,'account-A');assert.equal(f.clock,6000);
   const triggered=f.events.findIndex(event=>event[0]==='trigger'),claim=f.events.findIndex(event=>event[0]==='claim');
   assert.ok(triggered>=0&&claim>triggered);assert.ok(f.marks.some(mark=>mark.collectIntent===true));
   assert.ok(f.marks.some(mark=>mark.collectorConfirmed===true));assert.ok(f.marks.some(mark=>mark.claimIntent===true));
@@ -172,6 +539,10 @@ test('lost trigger and claim receipts preserve durable intent instead of automat
     const f=fixture({[type]:true}),row={sid:'123456',url:'https://www.shein.com.mx/p-p-123456.html'};
     await assert.rejects(()=>f.create().collect(row,async patch=>{Object.assign(row,patch);await f.mark(patch);}),error=>error.outcomeUnknown===true);
     assert.ok(row.pending);assert.equal(row.pending.kind,type==='loseTrigger'?'collect':'claim');
+    if(type==='loseTrigger'){
+      assert.equal(row.collectionTrace.dispatchAt,0);
+      assert.equal(row.collectionTrace.clickedAt,undefined);
+    }
     const before=f.events.filter(event=>event[0]==='script'&&['claimProduct','inspectPage'].includes(event[1])).length;
     await assert.rejects(()=>f.create().collect(row,f.mark),error=>error.outcomeUnknown===true);
     const after=f.events.filter(event=>event[0]==='script'&&['claimProduct','inspectPage'].includes(event[1])).length;
@@ -223,12 +594,12 @@ test('publishing rechecks the actual approved shop ID immediately before submiss
 });
 test('executor keeps a store-specific four-field snapshot when cross-store save loses its receipt',async()=>{
   const verified={title:'Funda',description:'TPU',images:['https://img.ltwebstatic.com/case.jpg'],sku:['iPhone 16']};
-  const f=fixture({templateSku:verified.sku,loseSave:true});
+  const f=fixture({currentSku:verified.sku,loseSave:true});
   const row={sid:'123456',accountId:'account-A',approvedShopId:'shop-1',temporaryShop:'Old shop',
     verifiedShopId:'old-shop',template:'大孔仿液态TPU',sourceImages:verified.images,verified};
   await assert.rejects(()=>f.create().publish(row,'MX test shop',f.mark),error=>error.outcomeUnknown);
   const calls=f.events.filter(event=>event[0]==='script'&&event[1]==='erpPage').map(event=>event[2][0]);
-  assert.deepEqual(calls.map(call=>call.action),['prepareShop','template','fill','save']);
+  assert.deepEqual(calls.map(call=>call.action),['prepareShop','source','fill','save']);
   assert.ok(calls.every(call=>call.expectedShopId==='shop-1'));
   assert.equal(f.marks.at(-1).pending.kind,'save');
   assert.deepEqual(f.marks.at(-1).publishPreparation,{shop:'MX test shop',shopId:'shop-1',phase:'save',expected:verified});
@@ -241,13 +612,23 @@ test('executor refuses already-published items before touching the browser',asyn
 });
 test('cross-store failure re-verification saves and reads the approved shop without opening the publish dialog',async()=>{
   const verified={title:'Funda',description:'TPU',images:['https://img.ltwebstatic.com/case.jpg'],sku:['iPhone 16']};
-  const f=fixture({templateSku:verified.sku});
+  const f=fixture({currentSku:verified.sku});
   const row={status:'publish_failed',sid:'123456',accountId:'account-A',approvedShopId:'shop-1',
     temporaryShop:'Old shop',verifiedShopId:'old-shop',template:'大孔仿液态TPU',sourceImages:verified.images,verified};
   assert.deepEqual(await f.create().preparePublication(row,'MX test shop',f.mark),verified);
   const calls=f.events.filter(event=>event[0]==='script'&&event[1]==='erpPage').map(event=>event[2][0]);
-  assert.deepEqual(calls.map(call=>call.action),['prepareShop','template','fill','save']);
+  assert.deepEqual(calls.map(call=>call.action),['prepareShop','source','fill','save']);
   assert.ok(calls.every(call=>call.expectedShopId==='shop-1'));
+});
+test('cross-store preparation stops if the current SKU order differs from the verified order',async()=>{
+  const verified={title:'Funda',description:'TPU',images:['https://img.ltwebstatic.com/case.jpg'],sku:['iPhone 16 Plus','iPhone 16']};
+  const f=fixture({currentSku:['iPhone 16','iPhone 16 Plus']});
+  const row={sid:'123456',accountId:'account-A',approvedShopId:'shop-1',temporaryShop:'Old shop',
+    verifiedShopId:'old-shop',sourceImages:verified.images,verified};
+  await assert.rejects(()=>f.create().preparePublication(row,'MX test shop',f.mark),error=>error.requestNotSent&&/SKU 名称或顺序/.test(error.message));
+  const calls=f.events.filter(event=>event[0]==='script'&&event[1]==='erpPage').map(event=>event[2][0].action);
+  assert.deepEqual(calls,['prepareShop','source']);
+  assert.equal(f.marks.at(-1).publishPreparation.phase,'prepare');
 });
 test('shortcut readback compares the exact site, store and selected image position',async()=>{
   let paths=[],images=['https://images.test/old.png','https://images.test/current.png'];

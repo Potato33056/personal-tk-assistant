@@ -1,11 +1,13 @@
 // Also loaded by the original workbench's Playwright adapter.
 export async function readSupplierProduct(expectedId, options = {}) {
-  if (location.href !== options.expectedUrl) return {error: '希音商品文档已变化。', requestNotSent: true, scopeChanged: true};
-  const {origin, pathname} = location;
-  const sourceId = pathname.match(/(?:-p-|\/p-p-)(\d+)\.html$/)?.[1];
-  if (!["https://www.shein.com.mx", "https://shein.com.mx"].includes(origin) || sourceId !== expectedId) {
-    return {error: "当前网页不是指定的希音墨西哥站商品详情。"};
-  }
+  const changed = () => ({error: '希音商品文档已变化。', requestNotSent: true, scopeChanged: true});
+  if (!URL.canParse(options.expectedUrl)) return changed();
+  const expected = new URL(options.expectedUrl);
+  const productId = path => path.match(/-p-(\d{1,20})\.html$/)?.[1];
+  const sameProduct = () => ["https://www.shein.com.mx", "https://shein.com.mx"].includes(location.origin)
+    && location.origin === expected.origin && productId(expected.pathname) === expectedId && productId(location.pathname) === expectedId;
+  if (!sameProduct()) return changed();
+  const {origin} = location,sourceId=expectedId;
   const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible";
   const safeText = value => typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
   const publicImage = value => {
@@ -146,9 +148,22 @@ export async function readSupplierProduct(expectedId, options = {}) {
     }
     return result;
   }
+  function hasCollectionAttributes(nodes, attributes) {
+    const loading = '[aria-busy="true"],[role="progressbar"],[class*="skeleton" i]';
+    if (nodes.some(node => node.closest('[aria-busy="true"]') || [...node.querySelectorAll(loading)].some(visible))) return false;
+    const lines = attributes.flatMap(value => (value || "").split("\n")).map(safeText).filter(Boolean);
+    if (lines.some(line => /(?:^|:\s*)(?:cargando|loading|chargement)\s*[.…]*$/i.test(line))) return false;
+    return lines.some((line, index) => {
+      const field = line.match(/^(?:material(?: exterior)?|composici[oó]n|(?:outer )?material|composition|tipo(?: de funda)?|case type):\s*(.*)$/i);
+      if (!field) return false;
+      const value = field[1] || lines[index + 1] || "";
+      return Boolean(value && !value.includes(":") && !/^[-–—]+$/.test(value));
+    });
+  }
   const deadline = Date.now() + 7500;
+  let openedDescription = false, detailSnapshot = "", detailStableSince = 0;
   do {
-    if (location.href !== options.expectedUrl) return {error: '希音商品文档已变化。', requestNotSent: true, scopeChanged: true};
+    if (!sameProduct()) return changed();
     if (/\/risk\/challenge|\/captcha/.test(location.pathname)
         || [...document.querySelectorAll("iframe[src*=captcha],input[type=password]")].some(visible)) {
       return {error: "希音要求登录或安全验证，请在网页处理后重试。",verification:true,requestNotSent:true};
@@ -174,20 +189,53 @@ export async function readSupplierProduct(expectedId, options = {}) {
       .find(el => visible(el) && publicImage(el.currentSrc || el.src));
     const images = [product?.image].flat().map(item => typeof item === "object" ? item?.url : item);
     const image = [main?.currentSrc || main?.src, ...images, meta("og:image")].map(publicImage).find(Boolean) || "";
-    const attributes = [...document.querySelectorAll(".product-intro__attr,.product-intro__attr-wrap,.product-intro__description,[data-testid=product-description]")]
-      .filter(visible).map(el => el.innerText);
+    const attributeNodes = [...document.querySelectorAll(".product-intro__attr,.product-intro__attr-wrap,.product-intro__description,[data-testid=product-description]")];
+    const attributes = options.collectionDetails
+      ? attributeNodes.map(el=>visible(el)?el.innerText:[...el.children].map(child=>child.textContent).join("\n")||el.textContent)
+      : attributeNodes.filter(visible).map(el=>el.innerText);
     const properties = (Array.isArray(product?.additionalProperty) ? product.additionalProperty : [])
       .map(item => [item.name, item.value].map(safeText).join(": "));
-    const features = [product?.material, product?.description, ...properties, ...attributes]
+    const material = safeText(product?.material);
+    const detailText = options.collectionDetails
+      ? [...attributes, ...properties, material ? "Material: " + material : "", product?.description]
+      : [product?.material, product?.description, ...properties, ...attributes];
+    const features = detailText
       .flatMap(value => typeof value === "string" ? value.split("\n") : [])
       .map(safeText).filter(Boolean).join("\n").slice(0, 4500);
     const imageLabel = safeText(main?.alt).slice(0, 400);
-    if (title && image && (!options.requireCategory || category)) {
+    if (title && (image || options.requireImage === false) && (!options.requireCategory || category)) {
+      if (options.collectionDetails && !options.observation) {
+        const attributesReady = hasCollectionAttributes(attributeNodes, attributes);
+        // Only expand the read-only description, and wait even if its control is late.
+        if (!attributesReady && !openedDescription) {
+          const controls=[...document.querySelectorAll('button,[role="button"]')]
+            .filter(el=>visible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&
+              el.getAttribute('aria-expanded')!=='true'&&
+              safeText((el.innerText||'').split('\n')[0]).toLowerCase()==='descripción');
+          if (controls.length === 1) {
+            openedDescription = true;
+            controls[0].click();
+          }
+        }
+        const snapshot = attributesReady ? features : "";
+        if (snapshot !== detailSnapshot) {
+          detailSnapshot = snapshot;
+          detailStableSince = Date.now();
+        }
+        if (!snapshot || Date.now() - detailStableSince < 360) {
+          const remaining = deadline - Date.now();
+          if (remaining <= 0) break;
+          await pause(Math.min(180, remaining));
+          continue;
+        }
+      }
       const result = {sourceId, title: title.slice(0, 400), category: category.slice(0, 750), image, imageLabel, features};
+      if (options.collectionDetails) result.collectionDetailsReady = !options.observation;
       if (options.market) result.market = await marketFields(product, images);
       return result;
     }
+    if (options.observation) break;
     await new Promise(resolve => setTimeout(resolve, 180));
   } while (Date.now() < deadline);
-  return {sourceId, title: "", category: "", image: "", features: ""};
+  return {sourceId, title: "", category: "", image: "", features: "", ...(options.collectionDetails ? {collectionDetailsReady: false} : {})};
 }

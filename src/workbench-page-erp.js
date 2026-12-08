@@ -1,7 +1,7 @@
 "use strict";
 
 // Port of phonecase-workbench 0.9.4 ERP DOM contract; guarded by an owned document and ERP account.
-export async function erpPage({action, sourceId, expectedItemId = '', status, shop, template, draft, expected, skip = [], limit = 1, scope = {}}) {
+export async function erpPage({action, sourceId, expectedItemId = '', status, shop, draft, expected, skip = [], limit = 1, scope = {}}) {
   const routeMatches = () => typeof scope.url === 'string' && location.href === scope.url;
   if (!routeMatches() || typeof scope.accountId !== 'string' || !scope.accountId) {
     return {error: '妙手文档或账号绑定无效，请刷新工作台连接。', requestNotSent: true, scopeChanged: true};
@@ -68,7 +68,7 @@ export async function erpPage({action, sourceId, expectedItemId = '', status, sh
     if (!el.isConnected || !visible(el) || el.closest(':disabled,[aria-disabled="true"],[inert]')) {
       throw new Error("目标按钮暂不可用，请检查当前妙手页面。");
     }
-    if (['prepareShop', 'template', 'fill', 'save', 'publishDialog', 'publishSubmit'].includes(action)) mutated = true;
+    if (['prepareShop', 'save', 'publishDialog', 'publishSubmit'].includes(action)) mutated = true;
     el.click();
   }
   const button = (name, parent) => unique(() => buttons(name, parent), "无法唯一定位「" + name + "」。");
@@ -335,24 +335,14 @@ export async function erpPage({action, sourceId, expectedItemId = '', status, sh
       await closeEditor(editor);
       return {text, title, urls, sku: values, detailImages};
     }
-    if (action === "template") {
-      const {editor} = await getEditor(sourceId, shop);
-      click(await button("引用SKU模板", editor));
-      const menu = await unique(() => nodes(".template-dropdown"), "SKU 模板菜单未打开。");
-      click(await unique(() => labels('[role="menuitem"]', template, menu), "妙手中没有同名 SKU 模板「" + template + "」。"));
-      const prompt = await unique(() => dialogs().filter(el => el.matches(".jx-overlay-message-box") &&
-        labelText(el).includes("您确定引用此模板")), "SKU 模板引用出现不明提示。");
-      await account();
-      click(await button("确定", prompt));
-      await wait(() => !activePanel(prompt), "SKU 模板引用提示仍打开。");
-      await sleep(500);
-      const values = sku(editor);
-      if (!values.length) throw new Error("引用后没有可核对的 SKU 规格。");
-      return {sku: values};
-    }
     if (action === "fill") {
-      const state = current(sourceId, shop);
+      if (!Array.isArray(expected?.sku) || !expected.sku.length) throw new Error("缺少已核对的 SKU，无法填写商品。");
+      const state = await getEditor(sourceId, shop);
       const {editor, rich} = state;
+      if (JSON.stringify(sku(editor)) !== JSON.stringify(expected.sku)) {
+        await closeEditor(editor);
+        throw Object.assign(new Error("妙手当前的 SKU 名称或顺序已变化，请先核对。"), {code: "WORKBENCH_SOURCE_CHANGED"});
+      }
       const title = one(field("产品标题", editor), "未找到产品标题。");
       const append=expected.appendUrls||[];
       if(!Array.isArray(append)||expected.urls.length+append.length>30||append.some(value=>{
@@ -364,6 +354,7 @@ export async function erpPage({action, sourceId, expectedItemId = '', status, sh
       if(expected.shortcutTitle&&title.value.trim()!==expected.shortcutTitle||
          expected.detailSlots?.some(item=>richImages(rich)[item.index]!==item.url))
         throw new Error("快捷结果与当前编辑器内容或图位不一致，请先复核。");
+      mutated = true;
       change(title, draft.title);
       rich.focus();
       const range = rich.ownerDocument.createRange();
