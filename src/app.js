@@ -151,7 +151,7 @@ let toastTimer,scopeGeneration=0,loadSerial=0,lastRenderedView=null,navCollapsed
 let workbenchController=null;
 const scrollPositions=new Map();
 const embeddedPanelId=new URLSearchParams(location.search).get('panel')||'';
-const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.112';
+const trialVersion=platform.isExtension?chrome.runtime.getManifest().version:'0.2.113';
 const erpDrawers={
   duohong:{label:'多鸿 ERP',view:'workbench-orders'},
   miaoshou:{label:'妙手 ERP',view:'miaoshou-native',additionalViews:['workbench-publish']}

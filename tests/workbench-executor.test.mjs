@@ -108,7 +108,7 @@ function fixture(options={}){
       }
       if(func.name==='claimProduct'){
         if(options.loseClaim)throw Error('lost claim');
-        assert.equal(readyToLookup,true);claimed=true;claimedAt=clock;events.push(['claim']);return respond({status:'claimTriggered'});
+        assert.ok(readyToLookup||options.existingCommon);claimed=true;claimedAt=clock;events.push(['claim']);return respond({status:'claimTriggered'});
       }
       if(func.name==='readWorkbenchNativePage'&&options.nativeTikTokRows&&tab.url===WORKBENCH_TIKTOK&&args[0].status==='notPublished'){
         const rows=options.nativeTikTokRows({triggered:clickedAt!==undefined,clock});
@@ -130,6 +130,10 @@ function fixture(options={}){
           const records=found?[{id:'552',sid:proof.sourceId}]:[];
           return respond({total:records.length,ids:records.map(row=>row.id),matches:records});
         }
+        if(query.status==='claimed'){
+          const records=readyToLookup&&options.autoClaimed?[{id:'552',sid:proof.sourceId,tiktok:true}]:[];
+          return respond({total:records.length,ids:records.map(row=>row.id),matches:records});
+        }
       }
       if(func.name==='erpPage'){
         const payload=args[0];assert.equal(payload.scope.accountId,'account-A');assert.equal(payload.scope.url,tab.url);
@@ -140,7 +144,7 @@ function fixture(options={}){
           if(common&&payload.status==='claimed'&&options.previouslyClaimed)return respond({found:true,tiktok:true});
           if(common&&payload.status==='collectFail'&&options.historyFailure)return respond({found:true,erpId:'801',recordAt:'2026-12-01 09:00:00'});
           if(clickedAt!==undefined&&payload.status==='notPublished')events.push(['receipt',clock,payload.sourceId]);
-          const found=common&&payload.status==='noClaimed'?readyToLookup&&!options.noReceipt&&clock>=(options.commonAt??0):
+          const found=common&&payload.status==='noClaimed'?options.existingCommon||readyToLookup&&!options.noReceipt&&clock>=(options.commonAt??0):
             tab.url===WORKBENCH_TIKTOK&&payload.status==='notPublished'?
               claimed&&clock-claimedAt>=(options.delayAfterClaim??0)||options.existingBefore||options.directReceipt&&clickedAt!==undefined||options.existingAfterCaptcha&&captchaStarted!==-Infinity:false;
           return respond({found,tiktok:false});
@@ -496,12 +500,22 @@ test('a fresh notice checks immediately and fetches the list once more after fiv
   assert.ok(f.marks.some(mark=>mark.pending?.kind==='collect'));
   assert.ok(!f.marks.some(mark=>mark.pending===null));
 });
-test('collection and claim both allow one fresh check five seconds after a miss',async()=>{
-  const f=fixture({commonAt:5500,delayAfterClaim:5000});
-  assert.equal((await f.create().collect(sourceRow,f.mark)).collectionCheck,'tiktok_pending');
+test('a public receipt found on the second check waits for automatic distribution',async()=>{
+  const f=fixture({commonAt:5500});
+  const result=await f.create().collect(sourceRow,f.mark);
+  assert.equal(result.collectionCheck,'common_allocating');
+  assert.equal(result.allocation.erpId,'552');
   assert.deepEqual(f.events.filter(([kind])=>kind==='receipt').map(([,at])=>at),
-    [500,5500,5500,10500]);
-  assert.equal(f.events.filter(([kind])=>kind==='claim').length,1);
+    [500,5500]);
+  assert.ok(!f.events.some(([kind])=>kind==='claim'));
+});
+test('a public receipt already claimed by Miaoshou is still waiting for distribution',async()=>{
+  const f=fixture({noReceipt:true,autoClaimed:true});
+  const result=await f.create().collect(sourceRow,f.mark);
+  assert.equal(result.collectionCheck,'common_allocating');
+  assert.equal(result.allocation.erpId,'552');
+  assert.equal(f.clock,500);
+  assert.ok(!f.events.some(([kind])=>kind==='claim'));
 });
 test('a failed list request preserves the sent operation and does not report a confirmed miss',async()=>{
   const f=fixture({failedPostClickList:true});
@@ -512,7 +526,7 @@ test('a failed list request preserves the sent operation and does not report a c
 test('a preexisting TikTok claim skips the candidate without creating a pending operation',async()=>{
   const f=fixture({previouslyClaimed:true});
   await assert.rejects(f.create().collect(sourceRow,f.mark),
-    error=>error.code==='WORKBENCH_SOURCE_REVIEW'&&error.requestNotSent===true&&/已有该货源的 TikTok 认领/.test(error.message));
+    error=>error.code==='WORKBENCH_SOURCE_REVIEW'&&error.requestNotSent===true&&/已有该货源/.test(error.message));
   assert.ok(!f.marks.some(mark=>mark.pending||mark.collectIntent||mark.claimIntent));
   assert.ok(!f.events.some(([kind])=>kind==='trigger'||kind==='claim'));
 });
@@ -628,12 +642,13 @@ test('serialized context resolves actual API identity and blocks a changed accou
   const result=await execute({action:'save',scope:{url,accountId:'previous-account'}});
   assert.equal(result.scopeChanged,true);assert.equal(result.requestNotSent,true);
 });
-test('a confirmed common-box receipt authorizes one claim and TikTok is then verified by source ID',async()=>{
-  const f=fixture(),result=await f.create().collect({sid:'123456',url:'https://www.shein.com.mx/p-p-123456.html'},f.mark);
-  assert.equal(result.collected,true);assert.equal(result.accountId,'account-A');assert.equal(f.clock,500);
-  const triggered=f.events.findIndex(event=>event[0]==='trigger'),claim=f.events.findIndex(event=>event[0]==='claim');
-  assert.ok(triggered>=0&&claim>triggered);assert.ok(f.marks.some(mark=>mark.collectIntent===true));
-  assert.ok(f.marks.some(mark=>mark.collectorConfirmed===true));assert.ok(f.marks.some(mark=>mark.claimIntent===true));
+test('an explicitly continued legacy claim still checks TikTok after one claim',async()=>{
+  const f=fixture({existingCommon:true,delayAfterClaim:5000});
+  const result=await f.create().collect({...sourceRow,collectorConfirmed:true},f.mark,undefined,{claim:true});
+  assert.equal(result.collected,true);assert.equal(result.accountId,'account-A');assert.equal(f.clock,5000);
+  assert.equal(f.events.filter(([kind])=>kind==='claim').length,1);
+  assert.ok(!f.events.some(([kind])=>kind==='trigger'));
+  assert.ok(f.marks.some(mark=>mark.claimIntent===true));
   assert.ok(f.marks.some(mark=>mark.collectionVerified===true));assert.equal(f.marks.at(-1).pending,null);
   assert.ok(f.events.filter(event=>event[0]==='create').every(event=>event[1].active===false));
   assert.ok(f.events.filter(event=>event[0]==='update').every(event=>!Object.hasOwn(event[2],'active')));
@@ -646,8 +661,8 @@ test('unknown collector intent remains query-only after worker restart',async()=
 });
 test('lost trigger and claim receipts preserve durable intent instead of automatic resubmission',async()=>{
   for(const type of ['loseTrigger','loseClaim']){
-    const f=fixture({[type]:true}),row={sid:'123456',url:'https://www.shein.com.mx/p-p-123456.html'};
-    await assert.rejects(()=>f.create().collect(row,async patch=>{Object.assign(row,patch);await f.mark(patch);}),error=>error.outcomeUnknown===true);
+    const f=fixture({[type]:true,existingCommon:type==='loseClaim'}),row={sid:'123456',url:'https://www.shein.com.mx/p-p-123456.html'};
+    await assert.rejects(()=>f.create().collect(row,async patch=>{Object.assign(row,patch);await f.mark(patch);},undefined,{claim:type==='loseClaim'}),error=>error.outcomeUnknown===true);
     assert.ok(row.pending);assert.equal(row.pending.kind,type==='loseTrigger'?'collect':'claim');
     if(type==='loseTrigger'){
       assert.equal(row.collectionTrace.dispatchAt,0);
@@ -658,6 +673,18 @@ test('lost trigger and claim receipts preserve durable intent instead of automat
     const after=f.events.filter(event=>event[0]==='script'&&['claimProduct','inspectPage'].includes(event[1])).length;
     assert.equal(after,before);
   }
+});
+test('one fresh TikTok list matches multiple public receipts and keeps account scope',async()=>{
+  const nativeRows=[{id:'882',sid:'123456'},{id:'883',sid:'123457'}];
+  const f=fixture({nativeTikTokRows:()=>nativeRows}),exec=f.create();
+  const rows=nativeRows.map(({id,sid})=>({id,sid,accountId:'account-A',pending:{allocation:{sourceId:sid}}}));
+  const result=await exec.verifyAllocations(rows);
+  assert.deepEqual(result.map(row=>[row.erpId,row.sourceId]),[['882','123456'],['883','123457']]);
+  const lookups=f.events.filter(([kind,func])=>kind==='script'&&func==='readWorkbenchNativePage');
+  assert.equal(lookups.length,1);
+  assert.deepEqual(lookups[0][2][0].items.map(item=>item.sid),['123456','123457']);
+  f.setAccount('account-B');
+  await assert.rejects(exec.verifyAllocations(rows),error=>error.scopeChanged===true);
 });
 test('a later read failure cannot erase a collector request already sent',async()=>{
   const f=fixture({loseObservation:true}),row={sid:'123456',url:'https://www.shein.com.mx/p-p-123456.html'};

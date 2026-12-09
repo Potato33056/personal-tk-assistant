@@ -41,6 +41,7 @@ function workbenchProductState(row={}){
   if(row.status==='published')return {key:'published',label:'已上架',tone:'good'};
   if(uncertainStatuses.has(row.status))return {key:'pending',label:row.status==='submitted'?'上架处理中':'上架待核对',tone:'warning'};
   if(['collecting','saving','processing','publishing','running'].includes(row.status))return {key:'running',label:row.status==='saving'?'保存核验中':row.status==='publishing'?'提交上架中':'处理中',tone:'active'};
+  if(row.collectionCheck==='common_allocating')return {key:'review',label:'等待妙手分配',tone:'active'};
   if(row.collectionCheck==='not_in_box'&&!row.collected)return {key:'review',label:'本轮未入箱',tone:'muted'};
   if(['needs_review','publish_failed','review','failed'].includes(row.status)||row.pending)return {key:'review',label:row.status==='publish_failed'?'上架失败':'待复核',tone:'warning'};
   if(row.status==='candidate')return {key:'candidate',label:'待采集',tone:'muted'};
@@ -81,6 +82,7 @@ function runState(run){
     if(run.status==='finished'&&!q.shortfall)return run.workflow==='collect_edit'&&run.issues?'采集已达标 · 改品待复核':'已完成';
     if(run.status==='incomplete')return '候选不足';
     if(run.status==='blocked'&&(q.unknown||q.claim))return q.unknown?'等待入箱核验':'等待认领';
+    if(run.status==='blocked'&&q.allocating)return '等待妙手分配';
     if(run.status==='running'&&!q.shortfall&&run.workflow==='collect_edit')return '采集已达标 · 改品处理中';
   }
   if(['finished','completed'].includes(run.status)){
@@ -101,6 +103,7 @@ function collectionSummary(counts){
   return '<p class="wb-discovery">'+parts.join(' · ')+' ｜ 核验方式中，经回查 '+(Number(counts.verified)||0)+' 件</p>';
 }
 function collectionCheckProgress(row){
+  if(row.awaitingAllocation||row.collectionCheck==='common_allocating')return '已进入公用采集箱。妙手分配后，后台会自动计入本批。';
   if(!row.collectionPending&&!['collect','claim'].includes(row.pending?.kind))return '';
   if(row.awaitingSubmissionNotice||row.pending?.awaitingSubmissionNotice)return '采集尚未确认提交完成。插件处理完后可手动核验入箱。';
   if(row.collectionReadbackExhausted||row.pending?.readbackExhausted)return '本轮自动核验已结束，结果仍未确认。可手动核验入箱。';
@@ -482,7 +485,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const q=run.collectionQuota;
     if(q){
       const readback=run.collectionReadback;
-      return `<div class="wb-progress-counts"><span>确认入箱 <strong>${q.success} / ${q.target}</strong> 件</span><span>还差 <strong>${q.shortfall}</strong> 件</span><span>进行中 ${q.active}</span><span>待核验 ${q.unknown}</span><span>待认领 ${q.claim}</span><span>可补采 ${q.available}</span></div><p class="wb-discovery">本批商品 ${selected} · 已处理 ${p.processed} · 明确失败 ${q.failed} · 执行跳过 ${p.skipped} · 已选未处理 ${remaining}${run.workflow==='collect_edit'?` ｜ 改品完成 ${p.succeeded} · 待复核 ${p.review}`:''}</p>${collectionSummary(run.progress?.collection||{})}${Object.keys(d).length?`<p class="wb-discovery" data-wb-discovery>榜单已读 ${Number(d.scanned)||0} 张 · 重复或已采集 ${Number(d.duplicate)||0} · 无效卡片 ${Number(d.skipped)||0}</p>`:''}${readback?`<p class="wb-discovery">最近核验 · ${escapeHtml(timestamp(readback.at))} · 货源 ${escapeHtml(readback.sid)} · ${escapeHtml(readback.message)}</p>`:''}`;
+      return `<div class="wb-progress-counts"><span>确认入箱 <strong>${q.success} / ${q.target}</strong> 件</span><span>还差 <strong>${q.shortfall}</strong> 件</span><span>进行中 ${q.active}</span><span>待核验 ${q.unknown}</span><span>待认领 ${q.claim}</span>${q.allocating?`<span>待分配 ${q.allocating}</span>`:''}<span>可补采 ${q.available}</span></div><p class="wb-discovery">本批商品 ${selected} · 已处理 ${p.processed} · 明确失败 ${q.failed} · 执行跳过 ${p.skipped} · 已选未处理 ${remaining}${run.workflow==='collect_edit'?` ｜ 改品完成 ${p.succeeded} · 待复核 ${p.review}`:''}</p>${collectionSummary(run.progress?.collection||{})}${Object.keys(d).length?`<p class="wb-discovery" data-wb-discovery>榜单已读 ${Number(d.scanned)||0} 张 · 重复或已采集 ${Number(d.duplicate)||0} · 无效卡片 ${Number(d.skipped)||0}</p>`:''}${readback?`<p class="wb-discovery">最近核验 · ${escapeHtml(timestamp(readback.at))} · 货源 ${escapeHtml(readback.sid)} · ${escapeHtml(readback.message)}</p>`:''}`;
     }
     return `<div class="wb-progress-counts">${selection}<span>已尝试 <strong>${p.processed}</strong> 件</span><span>成功 <strong>${p.succeeded}</strong></span><span>待复核 <strong>${p.review}</strong></span><span>执行跳过 <strong>${p.skipped}</strong></span><span>${collecting?'已选未处理':'未处理'} <strong>${remaining}</strong></span></div>${collectionSummary(run.progress?.collection||(collecting?{}:null))}${Object.keys(d).length?`<p class="wb-discovery" data-wb-discovery>选款 · 已扫描 ${Number(d.scanned)||0} · 符合 ${Number(d.eligible)||0} · 重复 ${Number(d.duplicate)||0} · 选款跳过 ${Number(d.skipped)||0}</p>`:''}${checked?`<p class="wb-discovery">阻塞货源最近核验 ${escapeHtml(timestamp(checked))}</p>`:''}`;
   }
@@ -654,16 +657,17 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const collecting=['collect','collect_edit'].includes(run.workflow);
     return `<ul class="wb-batch-items">${rows.map(row=>{
       const attrs=`data-id="${escapeHtml(row.id)}"`;
-      const verify=collecting&&(row.collectionPending||row.collectionSlot==='unknown')&&workbenchRecordItemPending(row);
+      const allocating=row.awaitingAllocation||row.collectionSlot==='allocating';
+      const verify=collecting&&!allocating&&(row.collectionPending||row.collectionSlot==='unknown')&&workbenchRecordItemPending(row);
       const retry=canRetry&&row.retryable&&row.outcome==='review'&&row.collectionSlot!=='claim'&&
         (!run.collectionQuota||run.collectionQuota.available>0||row.collectionSlot==='success');
       const failed=row.collectionSlot==='failed'&&row.outcome==='review';
-      const outcome=row.collectionCheck==='not_in_box'?'本轮未入箱':verify?'入箱回执待核对':row.collectionSlot==='claim'?'已在公用采集箱':failed?(row.collectionCheck==='failed_current'?'采集明确失败':'采集流程失败'):
+      const outcome=allocating?'等待妙手分配':row.collectionCheck==='not_in_box'?'本轮未入箱':verify?'入箱回执待核对':row.collectionSlot==='claim'?'已在公用采集箱':failed?(row.collectionCheck==='failed_current'?'采集明确失败':'采集流程失败'):
         ({success:'成功',review:'待复核',skip:'已跳过',skipped:'已跳过',pending:'待处理'}[row.outcome]||workbenchProductState(row).label);
       const notes=[...new Set([phaseLabel(row.stage),row.error,collectionReceiptLabel(row)].filter(value=>value&&value!==outcome))];
       const title=escapeHtml(row.title&&!/^[-+−]?\s*\d[\d.,]*\s*%$/.test(row.title)?row.title:'待获取商品名');
       const titleMarkup=row.title?.length>90?`<details class="wb-batch-title"><summary><span>${title}</span></summary><p>${title}</p></details>`:`<strong>${title}</strong>`;
-      const check=verify?collectionCheckProgress(row):'';
+      const check=verify||allocating?collectionCheckProgress(row):'';
       return `<li><div>${titleMarkup}<small>货源 ${escapeHtml(row.sid||row.id)}</small>${notes.length?`<small>${escapeHtml(notes.join(' · '))}</small>`:''}
         ${check?`<small>${escapeHtml(check)}</small>`:''}</div><span class="wb-batch-item-status${failed&&!verify?' wb-batch-item-status--failed':''}">${escapeHtml(outcome)}</span>
         ${verify?button('核验这件','verify-batch-item',attrs):retry?button('重试这件','retry-batch-item',attrs):''}</li>`;
@@ -784,7 +788,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const locked=Boolean(row.removed||row.pending||preparation||uncertainStatuses.has(row.status)||['published','publish_failed','publishing','processing','collecting','saving'].includes(row.status));
     const pendingKind=row.pending?.kind||'';
     const recoveryActions=[
-      !row.removed&&!preparation&&row.collectionCheck!=='not_in_box'&&(['collect','claim'].includes(pendingKind)||!row.pending&&['needs_review','collected'].includes(row.status))?button('核验入箱','verify-collection'):'',
+      !row.removed&&!preparation&&!['not_in_box','common_allocating'].includes(row.collectionCheck)&&(['collect','claim'].includes(pendingKind)||!row.pending&&['needs_review','collected'].includes(row.status))?button('核验入箱','verify-collection'):'',
       !row.removed&&(preparation?.phase==='save'||row.saveExpected&&['save','fill'].includes(pendingKind))?button(preparation?'核验发布店铺保存结果':'核验保存结果','detail-check-save'):'',
       !row.removed&&!preparation&&(uncertainStatuses.has(row.status)||row.status==='publish_failed')?button('查询上架结果','detail-check-publish'):'',
       pendingKind==='ai'?button('核对 AI 请求','ack-ai'):'',
@@ -793,7 +797,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       row.issue?.retryable&&!row.pending&&!preparation&&row.status!=='publish_failed'?button('处理这件问题','retry-detail'):''
     ].join('');
     if(!preparation&&!row.verified&&!row.collected&&!row.collectionVerified&&(['collect','claim'].includes(pendingKind)||['candidate','needs_review'].includes(row.status))&&!row.analysis&&!row.draft&&!row.historicalDraft){
-      const context=openModal('采集核验',`<div class="wb-detail-product">${pickImage(row)}<div><h3>${escapeHtml(displayTitle(row))}</h3><p>货源 ID ${escapeHtml(row.sid||'—')} · 妙手 ID ${escapeHtml(row.erpId||'待核对')}</p></div></div><p>${escapeHtml(row.error||row.stage||'等待确认入箱。')}</p><p class="muted">${escapeHtml(collectionCheckProgress(row))}</p><p class="muted">确认进入 TK 采集箱后可改品。</p>`,button('返回列表','close-dialog')+button('核验入箱','verify-collection'),{wide:true,drawer:true});
+      const context=openModal('采集核验',`<div class="wb-detail-product">${pickImage(row)}<div><h3>${escapeHtml(displayTitle(row))}</h3><p>货源 ID ${escapeHtml(row.sid||'—')} · 妙手 ID ${escapeHtml(row.erpId||'待核对')}</p></div></div><p>${escapeHtml(row.error||row.stage||'等待确认入箱。')}</p><p class="muted">${escapeHtml(collectionCheckProgress(row))}</p><p class="muted">确认进入 TK 采集箱后可改品。</p>`,button('返回列表','close-dialog')+(!['not_in_box','common_allocating'].includes(row.collectionCheck)?button('核验入箱','verify-collection'):''),{wide:true,drawer:true});
       context?.node.addEventListener('click',event=>{
         if(event.target.closest('[data-wb-action=verify-collection]')&&!busy)void command('verifyCollection',{id:toId(row)},'已查询当前入箱状态。').then(()=>showDetail(toId(row))).catch(()=>{});
       },{signal:context.signal});

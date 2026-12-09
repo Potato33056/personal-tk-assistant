@@ -145,7 +145,8 @@ export function createWorkbenchStore({indexedDB=globalThis.indexedDB,name=NAME}=
       const products=tx.objectStore('productViews'),runs=tx.objectStore('runViews'),statuses=['queued','running','pausing','stopping'];
       const index=products.indexNames.contains('hasPending')?products.index('hasPending'):null;
       const rows=index?await requestValue(index.getAll(1)):await requestValue(products.getAll());
-      const pending=rows.some(row=>row.pending&&(collectionSince===undefined||['collect','claim'].includes(row.pending.kind)&&!row.pending.awaitingSubmissionNotice&&!row.pending.readbackExhausted&&row.pending.startedAt>=collectionSince));
+      const pending=rows.some(row=>row.pending&&!row.removed&&(collectionSince===undefined||row.pending.awaitingAllocation||
+        ['collect','claim'].includes(row.pending.kind)&&!row.pending.awaitingSubmissionNotice&&!row.pending.readbackExhausted&&row.pending.startedAt>=collectionSince));
       const active=runs.indexNames.contains('status')?(await Promise.all(statuses.map(status=>requestValue(runs.index('status').count(status))))).some(Boolean):
         (await requestValue(runs.getAll())).some(run=>statuses.includes(run.status));
       return {pending,active};

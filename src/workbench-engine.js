@@ -112,7 +112,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
      if(confirmed&&current.collectionCheck==='tiktok_pending')collectionSlot(run,row.id,previous==='existing'||current.collectionPresence==='existing'?'existing':'success');
      else if(failed||confirmed)collectionSlot(run,row.id,failed?'failed':'');
      else if(!current.pending&&!current.collected&&current.collectorConfirmed&&!current.claimIntent&&['common_unclaimed','common_claimed'].includes(current.collectionCheck))collectionSlot(run,row.id,'claim');
-     else if(current.pending)collectionSlot(run,row.id,'unknown');
+     else if(current.pending)collectionSlot(run,row.id,current.pending.allocation?'allocating':'unknown');
     }
     if(receipt==='collection')run.collectionReadback={sid:current.sid,at:current.collectionCheckedAt,check:current.collectionCheck,message:current.error||current.stage};
     const resolved=receipt==='save'||confirmed||failed;
@@ -129,7 +129,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
       run.status=run.remaining?'interrupted':'finished';
       run.note=run.remaining?'还有 '+run.remaining+' 件待继续处理。':run.issues?'没有未处理商品，仍有 '+run.issues+' 件待复核。':run.workflow==='collect'&&run.succeeded<run.quantity?'入箱目标未达成：已确认 '+run.succeeded+' / '+run.quantity+' 件。':'';
      }
-    }
+    }else if(current.pending?.allocation&&['blocked','interrupted','stopped'].includes(run.status))finishCollection(run);
     rememberItem(run,current);event(s,run,row.id,receipt==='save'?'保存结果核验':'入箱结果核验',current.error||current.stage);
    }
    if(exec?.runtime)s.runtime=clone(exec.runtime);return (s.revision||0)+1;
@@ -169,10 +169,11 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   if(!quota)return false;
   if(['stopped','stopping'].includes(run.status)){run.status='stopped';return true;}
   const progress=quota.success+' / '+quota.target+' 件';
-  if(quota.unknown||quota.claim||quota.active){
+  if(quota.unknown||quota.claim||quota.active||quota.allocating){
    run.status='blocked';
    run.collectionHold=true;
-   run.note='已确认入箱 '+progress+'，还有 '+(quota.unknown+quota.claim+quota.active)+' 件待核验或认领。';
+   const other=quota.unknown+quota.claim+quota.active;
+   run.note='已确认入箱 '+progress+'。'+(quota.allocating?quota.allocating+' 件等待妙手分配。':'')+(other?'还有 '+other+' 件待核验或认领。':'');
   }else if(run.remaining||quota.available&&!run.selectionExhausted&&!run.collectionFixed){
    run.status='interrupted';
    run.note='已确认入箱 '+progress+'，可继续处理本批。';
@@ -191,6 +192,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   run.items||={};run.items[p.id]={id:p.id,sid:p.sid,title:sourceTitle(p.title,p.sourceTitle),collectionSlot:run.items[p.id]?.collectionSlot||'',...(fresh?{status:'candidate',stage:'待处理',outcome:'pending'}:{erpId:p.erpId||'',status:p.status,stage:p.stage,error:p.error||'',updatedAt:p.updatedAt,collectionOrigin:origin,collectionCheck:p.collectionCheck||'',collectionPresence:p.collectionPresence||'',collectionMethod:p.collectionMethod||'',collectionCheckedAt:p.collectionCheckedAt||0,collectionRecordAt:p.collectionRecordAt||'',collectionPending:['collect','claim'].includes(p.pending?.kind),collectionStartedAt:p.pending?.startedAt||0,...(p.pending?.readbackExhausted?{collectionReadbackExhausted:true}:{}),collectionQueryCount:p.collectionQueryCount||0,retryable:p.issue?.runId===run.id&&p.issue.retryable===true,outcome:run.results?.[p.id]||'pending'})};
   if(!fresh&&p.collectionReceiptSourceId)run.items[p.id].collectionReceiptSourceId=p.collectionReceiptSourceId;
   if(!fresh&&p.pending?.awaitingSubmissionNotice)run.items[p.id].awaitingSubmissionNotice=true;
+  if(!fresh&&p.pending?.allocation)run.items[p.id].awaitingAllocation=true;
   if(p.publicationReceipt?.runId===run.id)run.items[p.id].publicationReceipt=clone(p.publicationReceipt);
  }
  function recordOutcome(s,run,p,outcome,message){
@@ -347,6 +349,15 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
       stage:'本轮未入箱',issue:null,error:'',updatedAt:now(),version:(p.version||0)+1});
      if(run.collectionGoal)collectionSlot(run,pid,'');
      recordOutcome(s,run,p,'skip','向妙手查询两次均无对应入箱记录，本轮跳过。');
+    }else if(kind==='collect'&&result?.collectionCheck==='common_allocating'){
+     if(p.pending?.kind!=='collect'||p.pending.awaitingSubmissionNotice||
+        ![String(p.sid),p.collectionTrace?.redirectReceiptCandidate?.sid].includes(result.allocation.sourceId))
+      throw staleReceipt();
+     p.pending.allocation=clone(result.allocation);
+     Object.assign(p,{collectorConfirmed:true,status:'needs_review',collectionCheck:'common_allocating',stage:'已采集，等待妙手分配',
+      issue:null,error:'',updatedAt:now()});
+     if(run.collectionGoal)collectionSlot(run,pid,'allocating');
+     recordOutcome(s,run,p,'allocating','已在妙手公用采集箱核实，后台继续核验 TikTok 入箱。');
     }else if(p.pending){
      p.pending.received=true;p.pending.result=clone(result??null);
     }
@@ -451,6 +462,10 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   }else if((result.collected===true||result.status==='collected')&&p.collectionCheck==='tiktok_pending'){
    confirmed=true;
    Object.assign(p,{collected:true,collectionVerified:true,pending:null,status:'collected',issue:null,stage:'已核验 TikTok 入箱',error:''});
+  }else if(p.collectionCheck==='common_allocating'&&p.pending?.autoAllocate&&result.found&&result.allocation){
+   p.pending.allocation=clone(result.allocation);
+   delete p.pending.awaitingSubmissionNotice;
+   Object.assign(p,{collectorConfirmed:true,status:'needs_review',stage:'已采集，等待妙手分配',issue:null,error:''});
   }else if(result.found&&['common_unclaimed','common_claimed'].includes(p.collectionCheck)&&p.pending?.kind==='collect'&&!p.claimIntent){
    p.collectorConfirmed=true;p.pending=null;p.status='needs_review';p.stage='认领待核验';p.error=p.collectionCheck==='common_unclaimed'?'已采集到公用箱，待认领到 TikTok。':'公用箱已有认领记录，尚未认领到 TikTok。';
    p.issue=classifyWorkbenchIssue(fail(p.error),p,p.stage,pendingOwner);
@@ -824,13 +839,14 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
          const redirected=values.collectionReceiptSourceId||values.collectionTrace?.redirectReceiptCandidate?.sid;
          if(redirected)redirectHolds.add(redirected);
          return marked;
-        },preparation);
-        if(receipt?.collectionCheck==='not_in_box'&&receipt.sourceId===String(p.sid)&&receipt.accountId===p.accountId)return receipt;
+        },preparation,{claim:r.continueClaims===true});
+        if(receipt?.sourceId===String(p.sid)&&receipt.accountId===p.accountId&&
+           (receipt.collectionCheck==='not_in_box'||receipt.collectionCheck==='common_allocating'&&receipt.allocation?.sourceId))return receipt;
         if(!isCollectionReceipt(receipt,p.sid))
          throw Object.assign(fail('本次货源尚未确认进入 TikTok 待发布采集箱，保留操作意图和名额。'),{outcomeUnknown:true});
         return receipt;
        });
-       if(collected?.alreadyPublished||collected?.collectionCheck==='not_in_box')continue;
+       if(collected?.alreadyPublished||['not_in_box','common_allocating'].includes(collected?.collectionCheck))continue;
        await markItem(fence,{status:'collected',collected:true,collectionVerified:true,collectionOrigin:collected.collectionOrigin||'verified',collectionPresence:collected.collectionOrigin==='existing'?'existing':collected.collectionOrigin==='new'?'appeared':'unknown',collectionMethod:collected.collectionOrigin==='existing'?'precheck':'direct',collectionRecordAt:collected.collectionRecordAt||'',collectionCheck:collected.collectionCheck,...(collected.erpId?{erpId:String(collected.erpId)}:{}),collectionCheckedAt:now(),pending:null,stage:collected.collectionOrigin==='existing'?'原已在箱':'已确认入箱',error:''},collected.collectionOrigin||'verified');
       }
       const current=await readRun(rid);
@@ -918,7 +934,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
     if(r.pending?.kind==='ai')r.pending.unknown=true;
     if(r.collectionGoal)for(const item of Object.values(r.items||{}))if(item.collectionSlot==='active')item.collectionSlot='unknown';
    }
-   for(const p of s.products)if(p.pending&&p.status!=='published'){p.status=publicationKind(p.pending.kind)?'publish_unknown':'needs_review';p.pending.unknown=true;p.version=(p.version||0)+1;p.error=p.pending.kind==='ai'?'AI 请求结果待核对。':'上次操作结果待核对。';}
+   for(const p of s.products)if(p.pending&&!p.pending.allocation&&p.status!=='published'){p.status=publicationKind(p.pending.kind)?'publish_unknown':'needs_review';p.pending.unknown=true;p.version=(p.version||0)+1;p.error=p.pending.kind==='ai'?'AI 请求结果待核对。':'上次操作结果待核对。';}
   };
   if(store.recover){await store.recover(mutate);onChange();}else await change(mutate);
  }
@@ -1170,7 +1186,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
  async function continueAfterCollectionQuery(rid){
   if(!armedCollections.has(rid)||workers.size)return;
   const s=await store.read(),run=runAt(s,rid),quota=collectionQuota(run);
-  if(!run.collectionHold||run.status!=='interrupted'||!quota||quota.unknown||quota.claim||busy(s))return;
+  if(!run.collectionHold||run.status!=='interrupted'||!quota||quota.unknown||quota.claim||quota.allocating||busy(s))return;
   const exec=await executor(undefined,run.runtime);
   await assertAccount(exec,run.accountId);
   await change(s=>{
@@ -1202,6 +1218,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   const work=(async()=>{
    const snapshot=await store.read();if(busy(snapshot))throw fail('请先等待当前任务结束。');
    const p=rowAt(snapshot,pid);
+   if(p.pending?.allocation)throw fail('该商品等待妙手分配，由后台自动核验。');
    if(expectedRunId&&(p.pending?.runId||p.issue?.runId||p.collectionRunId||expectedRunId)!==expectedRunId)
     throw fail('该货源已有其他批次的处理记录，请从所属批次核验。','WORKBENCH_STALE');
    const ownerRun=snapshot.runs.find(run=>run.id===(p.pending?.runId||p.issue?.runId||p.collectionRunId||expectedRunId));
@@ -1220,18 +1237,42 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
     await applyQuery(snapshot,p,(row,_run,s)=>collectionResult(row,result,s),exec,'collection',Boolean(result.collectionReceiptSourceId));
    }finally{await exec.releaseTabs?.().catch(()=>{});}
    const owner=p.pending?.runId||p.issue?.runId||p.collectionRunId;
+   if(result.collectionCheck==='common_allocating')await schedule();
    if(owner&&!deferContinue)await continueAfterCollectionQuery(owner).catch(()=>{});
    return {checked:1,collectionCheck:result.collectionCheck};
   })().finally(()=>collectionQueries.delete(pid));
   collectionQueries.set(pid,work);
   return work;
  }
+ async function pollAllocations(snapshot){
+  const byAccount=new Map(),owners=new Set();
+  for(const row of snapshot.products){
+   if(row.removed||!row.pending?.allocation||!snapshot.runs.some(run=>run.id===row.pending.runId&&run.accountId===row.accountId&&run.productIds.includes(row.id)))continue;
+   if(!byAccount.has(row.accountId))byAccount.set(row.accountId,new Map());
+   byAccount.get(row.accountId).set(row.id,row);
+  }
+  for(const [accountId,rows] of byAccount){
+   if(workers.size)break;
+   const exec=await executor(async()=>{},{accountId,tabs:{},documents:{}});
+   try{
+    const receipts=await exec.verifyAllocations([...rows.values()]);
+    for(const result of receipts){
+     const row=rows.get(result.id);
+     if(!row||result.accountId!==accountId||!isCollectionReceipt(result,row.sid))continue;
+     await applyQuery(snapshot,row,(current,_run,s)=>collectionResult(current,result,s),null,'collection',Boolean(result.collectionReceiptSourceId));
+     owners.add(row.pending.runId);
+    }
+   }catch{}finally{await exec.releaseTabs?.().catch(()=>{});}
+  }
+  for(const runId of owners)await continueAfterCollectionQuery(runId).catch(()=>{});
+ }
  async function pollCollection(){
   if(collectionPolling)return collectionPolling;
   collectionPolling=(async()=>{
    const snapshot=await store.read();
    if(workers.size||busy(snapshot))return;
-   const due=snapshot.products.filter(row=>!row.removed&&['collect','claim'].includes(row.pending?.kind)&&!row.pending.awaitingSubmissionNotice&&!row.pending.readbackExhausted&&row.pending.startedAt&&now()-row.pending.startedAt<=collectionReadbackWindow&&
+   await pollAllocations(snapshot);
+   const due=snapshot.products.filter(row=>!row.removed&&['collect','claim'].includes(row.pending?.kind)&&!row.pending.allocation&&!row.pending.awaitingSubmissionNotice&&!row.pending.readbackExhausted&&row.pending.startedAt&&now()-row.pending.startedAt<=collectionReadbackWindow&&
      now()-Math.max(row.pending.startedAt,row.collectionCheckedAt||0)>=25000);
    for(const row of due){
     if(workers.size)break;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createWorkbenchEngine} from '../src/workbench-engine.js';
 import {createMemoryWorkbenchStore} from '../src/workbench-store.js';
 import {initialWorkbenchState,sourceUrl} from '../src/workbench-model.js';
-import {runSummary,collectionQuota} from '../src/workbench-query.js';
+import {runSummary,collectionQuota,collectionActions} from '../src/workbench-query.js';
 import {installWorkbenchBridge} from '../src/workbench-bridge.js';
 
 const now=Date.parse('2026-12-02T12:00:00Z');
@@ -469,6 +469,55 @@ test('an unresolved collection schedules the next background check in half a min
  const alarm=await promise;
  assert.ok(alarm?.name);
  assert.deepEqual(alarm.options,{delayInMinutes:0.5});
+});
+test('the background alarm resumes allocation after restart and fills the original batch with no workbench requests', {timeout:3000},async t=>{
+ const {engine,exec,store}=fixture();
+ let sends=0,activeAccount=false;
+ const batches=[],arrived=new Set();
+ exec.collect=async(row,mark)=>{
+  sends++;
+  await mark({collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',autoAllocate:true,awaitingSubmissionNotice:true},
+   collectionTrace:{sourceId:row.sid}});
+  await mark({collectionClick:'collect',collectionTrace:{clickedAt:now,submittedAt:now+1000}});
+  return {sourceId:row.sid,accountId:row.accountId,collectionCheck:'common_allocating',
+   allocation:{sourceId:row.sid,erpId:row.sid,receivedAt:now+2000}};
+ };
+ exec.verifyAllocations=async rows=>{
+  batches.push(rows.map(row=>row.sid));
+  if(!activeAccount)throw Error('Original account offline');
+  return rows.filter(row=>arrived.has(row.sid)).map(row=>({id:row.id,sourceId:row.sid,accountId:row.accountId,
+   found:true,collected:true,collectionCheck:'tiktok_pending',erpId:row.sid}));
+ };
+ const {runId}=await engine.start({workflow:'collect',quantity:2,urls:['801','802'].map(sourceUrl)});
+ await engine.drain();
+ let run=await store.readRun(runId);
+ assert.deepEqual([run.status,collectionQuota(run).allocating,collectionQuota(run).available],['blocked',2,0]);
+ assert.deepEqual(collectionActions(run).verify,[]);
+ assert.deepEqual(collectionActions(run).claim,[]);
+
+ // A new bridge models a reloaded service worker. No page opens or sends a message.
+ let onAlarm,onStartup,scheduled=Promise.withResolvers();
+ const bridge=installWorkbenchBridge({store,resourcesLoader:async()=>({}),createExecutor:()=>exec,chromeApi:{
+  runtime:{onMessage:{addListener(){},removeListener(){}},onStartup:{addListener(fn){onStartup=fn},removeListener(){}},sendMessage:async()=>{}},
+  alarms:{onAlarm:{addListener(fn){onAlarm=fn},removeListener(){}},create:name=>scheduled.resolve(name),clear:()=>scheduled.resolve(null)}
+ }});
+ t.after(()=>bridge.dispose());
+ const alarm=await scheduled.promise;
+ assert.ok(alarm);
+ const wake=fn=>{scheduled=Promise.withResolvers();fn();return scheduled.promise;};
+ assert.equal(await wake(()=>onStartup()),alarm);
+ assert.deepEqual(batches,[['801','802']]);
+ assert.equal((await store.readRun(runId)).succeeded,0);
+ activeAccount=true;arrived.add('801');
+ assert.equal(await wake(()=>onAlarm({name:alarm})),alarm);
+ assert.deepEqual(batches,[['801','802'],['801','802']]);
+ run=await store.readRun(runId);
+ assert.deepEqual([run.succeeded,collectionQuota(run).allocating],[1,1]);
+ arrived.add('802');
+ assert.equal(await wake(()=>onAlarm({name:alarm})),null);
+ run=await store.readRun(runId);
+ assert.deepEqual([run.status,run.succeeded,collectionQuota(run).allocating,sends],['finished',2,0,2]);
+ assert.deepEqual(batches.at(-1),['802']);
 });
 test('old in-box evidence never counts as a receipt when this batch cannot read the TK row',async()=>{
  const {engine,store,exec}=fixture();await engine.ready();

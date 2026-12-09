@@ -717,10 +717,14 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(pending)return pending;
     const published=await lookup(sid,'published');
     if(published.found)return {found:true,collectionCheck:'tiktok_published',status:'published',accountId:boundAccount,erpId:published.erpId,collectionRecordAt:published.recordAt};
-    const common=await lookup(sid,'noClaimed','common',true);
-    if(common.found)return {found:true,collectionCheck:'common_unclaimed',status:'needs_review',accountId:boundAccount,erpId:common.erpId,collectionRecordAt:common.recordAt};
-    const claimed=await lookup(sid,'claimed','common');
-    if(claimed.found)return {found:true,collectionCheck:claimed.tiktok?'common_claimed_tiktok':'common_claimed',status:'needs_review',accountId:boundAccount,erpId:claimed.erpId,collectionRecordAt:claimed.recordAt};
+    const alternate=row.pending?.autoAllocate?row.collectionTrace?.redirectReceiptCandidate?.sid:undefined;
+    const common=await lookup(sid,'noClaimed','common',true,{alternate});
+    const receipt=common.found?common:await lookup(sid,'claimed','common',false,{alternate});
+    if(receipt.found){
+      if(row.pending?.autoAllocate)return allocationReceipt(row.sid,receipt);
+      return {found:true,collectionCheck:common.found?'common_unclaimed':receipt.tiktok?'common_claimed_tiktok':'common_claimed',
+        status:'needs_review',accountId:boundAccount,erpId:receipt.erpId,collectionRecordAt:receipt.recordAt};
+    }
     const failed=await lookup(sid,'collectFail','common');
     if(failed.found){
       const pending=row.pending;
@@ -730,6 +734,41 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       return {found:true,collectionCheck:currentFailure?'failed_current':'common_failed',status:'needs_review',accountId:boundAccount,erpId:failed.erpId,collectionRecordAt:failed.recordAt,...(currentFailure?{failureKey}:{})};
     }
     return {found:false,collectionCheck:'missing',status:'needs_review',accountId:boundAccount};
+  }
+  function allocationReceipt(sid,receipt){
+    return {found:true,sourceId:String(sid),accountId:boundAccount,collectionCheck:'common_allocating',
+      allocation:{sourceId:receipt.sourceId||String(sid),erpId:receipt.erpId||'',receivedAt:now()}};
+  }
+  async function verifyAllocations(rows){
+    if(!boundAccount||rows.some(row=>row.accountId!==boundAccount||!row.pending?.allocation))throw changed('自动分配记录的妙手账号不一致。');
+    const tabs=await chromeApi.tabs.query({});
+    const existing=tabs.find(tab=>tab.url===WORKBENCH_TIKTOK&&!tab.pendingUrl);
+    const session=existing||tabs.find(tab=>tab.url?.startsWith(WORKBENCH_ERP+'/')&&!tab.pendingUrl);
+    const current=session?await probe(session,false,boundAccount):null;
+    if(current&&(!current.connected||current.accountId!==boundAccount))throw changed('等待原妙手账号登录后继续核验。');
+    let bound;
+    try{
+      bound=existing?current:await open('erp',WORKBENCH_TIKTOK,false,{readOnly:true});
+    }catch(error){
+      const tab=runtime.tabs.erp==null?null:await tabsGet(runtime.tabs.erp);
+      if(tab?.active===false&&!tabs.some(previous=>previous.id===tab.id))await chromeApi.tabs.remove?.(tab.id).catch(()=>{});
+      throw error;
+    }
+    const sourceIds=new Set(rows.flatMap(row=>[String(row.sid),row.pending.allocation.sourceId]));
+    const {records}=await readNativeRecords(bound,[...sourceIds].map(sid=>({id:'',sid})),{status:'notPublished'});
+    const matches=rows.map(row=>{
+      const sid=String(row.sid),actual=row.pending.allocation.sourceId;
+      const original=records.filter(record=>record.sid===sid);
+      const candidates=original.length?original:records.filter(record=>record.sid===actual);
+      return {row,candidate:candidates.length===1?candidates[0]:null};
+    });
+    const counts=new Map();
+    for(const {candidate} of matches)if(candidate)counts.set(candidate.id,(counts.get(candidate.id)||0)+1);
+    return matches.flatMap(({row,candidate})=>!candidate||counts.get(candidate.id)!==1?[]:[{
+      id:row.id,sourceId:String(row.sid),accountId:boundAccount,found:true,collected:true,collectionCheck:'tiktok_pending',
+      erpId:candidate.id,collectionRecordAt:candidate.recordAt,
+      ...(candidate.sid!==String(row.sid)?{collectionReceiptSourceId:candidate.sid}:{})
+    }]);
   }
   const collectionDiagnostic=(sid,message)=>onProgress({sourceId:sid,collectionEvents:[message]});
   async function waitForCollector(bound,anchor,deadline){
@@ -803,7 +842,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       await opening;
     }
   }
-  async function collect(row,mark=async()=>{},prepared){
+  async function collect(row,mark=async()=>{},prepared,{claim=false}={}){
     const sid=String(row.sid),url=sourceClean(row.url);
     if(workbenchSourceId(url)!==sid)throw unsent('货源 ID 与商品链接不一致。');
     let unresolvedIntent=false,origin='claimed',observedNavigation,pageNavigation,navigationMonitor,clickedAt,submittedAt,alternate;
@@ -830,6 +869,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const priorConfirmed=row.collectorConfirmed||row.collector_confirmed||row.collectionVerified||row.collection_verified||
       ['common_unclaimed','common_claimed','common_claimed_tiktok','tiktok_pending'].includes(row.collectionCheck??row.collection_check);
     if((row.collectIntent||row.collect_intent)&&!priorConfirmed)throw fail('上次已发出采集请求，尚未确认插件结果。请等插件结束后点「核验入箱」。',{outcomeUnknown:true});
+    if(row.claimIntent||row.claim_intent)throw fail('此前已发起认领，等待 TikTok 采集箱确认，避免重复提交。',{outcomeUnknown:true});
     if(row.accountId){if(boundAccount&&String(row.accountId)!==boundAccount)throw changed('商品所属妙手账号已变化。');boundAccount=runtime.accountId=String(row.accountId);}
     const preparation=prepared??await prepareCollection(row);
     const {anchor,box}=preparation;
@@ -839,10 +879,10 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       return {...box.existing,collectionOrigin:row.pending?'verified':'existing'};
     }
     if(box.published)throw fail('妙手已有该货源的发布记录。',{code:'WORKBENCH_ALREADY_PUBLISHED',requestNotSent:true});
+    if((box.claimedTikTok||box.claimStatus)&&!claim){
+      throw fail('公用采集箱已有该货源，本批跳过并继续选款。',{code:'WORKBENCH_SOURCE_REVIEW',requestNotSent:true});
+    }
     if(box.claimedTikTok){
-      if(!row.pending&&!row.collectIntent&&!row.collect_intent&&!row.claimIntent&&!row.claim_intent&&!row.collectorConfirmed&&!row.collector_confirmed){
-        throw fail('公用采集箱已有该货源的 TikTok 认领记录，本批跳过并继续选款。',{code:'WORKBENCH_SOURCE_REVIEW',requestNotSent:true});
-      }
       await mark({pending:{kind:'claim',sid,accountId:boundAccount,startedAt:now(),external:true}});
       throw fail('公用采集箱显示已认领到 TikTok，请核对待发布与发布记录。',{outcomeUnknown:true});
     }
@@ -850,7 +890,6 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(!box.claimStatus){
       const {failureBaseline,baseline}=box;
       if(row.collectIntent||row.collect_intent)throw fail('此前已触发采集，等待妙手确认入箱，避免重复提交。',{outcomeUnknown:true});
-      if(row.claimIntent||row.claim_intent)throw fail('此前已发起认领，等待 TikTok 采集箱确认。',{outcomeUnknown:true});
       const {proof}=preparation;
       if(!proof.accepted)throw fail(proof.reason,{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
       let {bound}=preparation,deadline=now()+pluginWaitMs;
@@ -874,7 +913,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           if(!latest.accepted)throw fail(latest.reason,{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
           return latest;
         },row);
-        await mark({sourceProof:actual,sourceTitle:actual.title,image:actual.image,collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now(),failureBaseline,awaitingSubmissionNotice:true,...(sourceNavigation?.sourceId===sid?{sourceNavigation}: {})},collectionTrace:{sourceId:sid},stage:'已登记采集操作'});
+        await mark({sourceProof:actual,sourceTitle:actual.title,image:actual.image,collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now(),failureBaseline,autoAllocate:true,awaitingSubmissionNotice:true,...(sourceNavigation?.sourceId===sid?{sourceNavigation}: {})},collectionTrace:{sourceId:sid},stage:'已登记采集操作'});
         unresolvedIntent=true;
         navigationMonitor=observeCollectionNavigation({chromeApi,tabId:bound.tabId,url:bound.url,now,
           onUrlChanged:url=>{observedNavigation??=collectionNavigation(sid,url,now(),'tabs.onUpdated');}});
@@ -962,7 +1001,9 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         await observeRedirectReceipt();
         const pending=await lookup(sid,'notPublished','tiktok',false,{alternate,requireList:true});
         if(pending.found)return {pending};
-        const commonReceipt=await lookup(sid,'noClaimed','common',false,{requireList:true});
+        const options={alternate,requireList:true};
+        const unclaimed=await lookup(sid,'noClaimed','common',false,options);
+        const commonReceipt=unclaimed.found?unclaimed:await lookup(sid,'claimed','common',false,options);
         if(commonReceipt.found)return {common:commonReceipt};
         return null;
       });
@@ -980,9 +1021,9 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         if(trace?.dispatchAt!==undefined)await mark({collectionTrace:trace});
         return notInBox();
       }
-      await mark({collectorConfirmed:true,collectionCheck:'common_unclaimed',collectionOrigin:origin,pending:null,collectionTrace:{...trace,readback:'common_unclaimed'}});unresolvedIntent=false;
+      if(trace?.dispatchAt!==undefined)await mark({collectionTrace:trace});
+      return allocationReceipt(sid,receipt.common);
     }
-    if(row.claimIntent||row.claim_intent)throw fail('此前已发起认领，等待 TikTok 采集箱确认，避免重复提交。',{outcomeUnknown:true});
     const bound=await open('common',WORKBENCH_COMMON);
     await onProgress({stage:'claim',label:'认领到 TikTok 采集箱',sourceId:sid});
     await mark({claimIntent:true,pending:{kind:'claim',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now()}});
@@ -1264,5 +1305,5 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       return current?.connected===true&&!current.verification&&current.documentId===entry.documentId;
     },(kind,tabId)=>onTabAction({kind,tabId,action:'close'}));
   }
-  return {runtime,context:connection,discover,resolveNativeItems,verifyShortcutContent,sourceDetails,editSource,prepareCollection,collect,erp,preparePublication,publish,publication,cleanup,findCollected,verifyCollection:readCollection,openVerification,resumeVerification,releaseTabs};
+  return {runtime,context:connection,discover,resolveNativeItems,verifyShortcutContent,sourceDetails,editSource,prepareCollection,collect,erp,preparePublication,publish,publication,cleanup,findCollected,verifyCollection:readCollection,verifyAllocations,openVerification,resumeVerification,releaseTabs};
 }

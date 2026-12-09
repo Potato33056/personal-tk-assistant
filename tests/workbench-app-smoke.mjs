@@ -18,7 +18,7 @@ try{
   assert.ok(worker,'installed MV3 worker loaded');
   const extensionId=new URL(worker.url()).hostname,base='chrome-extension://'+extensionId+'/';
   await worker.evaluate(()=>{const originalFetch=self.fetch.bind(self);self.workbenchNetwork=[];self.fetch=(url,options)=>{const parsed=new URL(typeof url==='string'?url:url.url,self.location.href);if(parsed.protocol==='chrome-extension:')return originalFetch(url,options);self.workbenchNetwork.push(parsed.href);return Promise.resolve(new Response(null,{status:403}));};});
-  const app=await context.newPage();app.on('pageerror',error=>report.errors.push(error.message));
+  let app=await context.newPage();app.on('pageerror',error=>report.errors.push(error.message));
   await app.goto(base+'app.html?view=workbench');
   await app.locator('[data-wb="rows"] .wb-empty').waitFor();
   const rpc=(action,payload={})=>app.evaluate(({action,payload})=>chrome.runtime.sendMessage({type:'WORKBENCH',action,payload}),{action,payload});
@@ -69,7 +69,7 @@ try{
 
   // Exercise actual serialized chrome.scripting functions against controlled HTTPS pages.
   let fixtureAccount='fixture-actual-account',fixtureMaskVisible=false,lookupsDuringMask=0;
-  const endpointRequests=[],fixtureCollections=[],hiddenReceipts=new Set(),redirectedReceipts=new Map();
+  const endpointRequests=[],fixtureCollections=[],hiddenReceipts=new Set(),redirectedReceipts=new Map(),publicReceipts=new Set();
   await context.route('https://erp.91miaoshou.com/**',async route=>{
     const url=new URL(route.request().url());endpointRequests.push({path:url.pathname,method:route.request().method()});
     if(url.pathname==='/api/auth/account/getAccountInfo')return route.fulfill({json:{result:'success',accountId:fixtureAccount}});
@@ -80,7 +80,9 @@ try{
       const detailList=body.get('status')==='notPublished'?fixtureCollections.filter(sid=>!hiddenReceipts.has(sid)).map(sid=>{
         const receiptSid=redirectedReceipts.get(sid)||sid;
         return {collectBoxDetailId:receiptSid,sourceItemId:receiptSid,sourceItemUrl:'https://www.shein.com.mx/p-p-'+receiptSid+'.html'};
-      }):[];
+      }):body.get('filter[tabPaneName]')==='noClaimed'?fixtureCollections.filter(sid=>publicReceipts.has(sid)).map(sid=>({
+        commonCollectBoxDetailId:sid,sourceItemId:sid,sourceItemUrl:'https://www.shein.com.mx/p-p-'+sid+'.html'
+      })):[];
       return route.fulfill({json:{result:'success',data:{total:detailList.length,detailList}}});
     }
     return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="zh"><title>OFFLINE WORKBENCH ERP FIXTURE</title><body><main>离线妙手页面夹具</main></body></html>'});
@@ -122,7 +124,7 @@ try{
   assert.deepEqual(drift,{blocked:true,scopeChanged:true,requestNotSent:true});await sourceTab.close();report.tests.installedSourceDocumentBinding=true;
 
   // Keep every platform response inside this browser fixture and count the actual Chrome tabs.
-  const ids=Array.from({length:9},(_,i)=>String(910000001+i));
+  const ids=Array.from({length:11},(_,i)=>String(910000001+i));
   const finalRedirect='910009998';
   redirectedReceipts.set(ids[8],finalRedirect);
   const urlFor=sid=>'https://www.shein.com.mx/p-p-'+sid+'.html';
@@ -265,8 +267,40 @@ document.querySelector('#collect').onclick=async()=>{
   const finalTabs=await worker.evaluate(async()=> (await chrome.tabs.query({})).map(tab=>tab.id));
   assert.equal(finalTabs.filter(id=>!initialTabs.includes(id)).length,4);
   assert.ok(executionTabs.filter(id=>id!==sourceAfterDrift).every(id=>finalTabs.includes(id)));
-  assert.deepEqual(fixtureCollections,ids);
+  assert.deepEqual(fixtureCollections,ids.slice(0,9));
   report.tests.installedCollectionTabRecovery=true;
+
+  const delayed=ids.slice(9);
+  for(const sid of delayed){publicReceipts.add(sid);hiddenReceipts.add(sid);}
+  const allocating=await runCollection(2);
+  assert.equal(allocating.records.collectionQuota.allocating,2,allocating.records.note);
+  assert.equal(allocating.records.collectionActions.verify,0);
+  await app.close();
+  const beforeReadback=endpointRequests.length;
+  for(const sid of delayed){publicReceipts.delete(sid);hiddenReceipts.delete(sid);}
+  const allocationDeadline=Date.now()+50000;
+  let completed;
+  do{
+    completed=await worker.evaluate(runId=>new Promise((resolve,reject)=>{
+      const request=indexedDB.open('personal-tk-product-workbench-v1');
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>{
+        const db=request.result,read=db.transaction('runs','readonly').objectStore('runs').get(runId);
+        read.onerror=()=>{db.close();reject(read.error);};
+        read.onsuccess=()=>{db.close();resolve({status:read.result?.status,succeeded:read.result?.succeeded});};
+      };
+    }),allocating.runId);
+    if(completed.status==='finished')break;
+    await new Promise(resolve=>setTimeout(resolve,350));
+  }while(Date.now()<allocationDeadline);
+  assert.deepEqual(completed,{status:'finished',succeeded:2});
+  assert.equal(endpointRequests.slice(beforeReadback).filter(request=>request.path==='/api/platform/tiktok/move/collect_box/searchCollectBoxDetail').length,1);
+  assert.deepEqual(fixtureCollections,ids);
+  report.tests.installedBackgroundAllocationWithWorkbenchClosed=true;
+  app=await context.newPage();
+  app.on('pageerror',error=>report.errors.push(error.message));
+  await app.goto(base+'app.html?view=workbench');
+  await app.locator('[data-wb="rows"]').waitFor();
 
   report.largeData=[];
   const fixtureProductCount=ids.length+2; // Imported reference and the skipped detail-timeout item.

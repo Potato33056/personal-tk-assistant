@@ -36,19 +36,19 @@ export function workbenchRecordItemPending(item){
 }
 export function collectionQuota(run){
   if(!run.collectionGoal)return null;
-  const quota={target:run.quantity,success:0,active:0,unknown:0,claim:0,existing:0,failed:0};
+  const quota={target:run.quantity,success:0,active:0,unknown:0,claim:0,allocating:0,existing:0,failed:0};
   for(const item of Object.values(run.items||{})){
     if(!isPublishedPrecheckSlot(item)&&Object.hasOwn(quota,item.collectionSlot)&&item.collectionSlot!=='target')quota[item.collectionSlot]++;
   }
   quota.shortfall=Math.max(0,quota.target-quota.success);
-  quota.available=Math.max(0,quota.shortfall-quota.active-quota.unknown-quota.claim);
+  quota.available=Math.max(0,quota.shortfall-quota.active-quota.unknown-quota.claim-quota.allocating);
   return quota;
 }
 export function collectionActions(run){
   const actions={verify:[],claim:[],retry:[]};
   let available=collectionQuota(run)?.available??Infinity;
   for(const item of Object.values(run.items||{})){
-    if(isPublishedPrecheckSlot(item))continue;
+    if(isPublishedPrecheckSlot(item)||item.awaitingAllocation||item.collectionSlot==='allocating')continue;
     if(item.collectionSlot==='unknown'||item.collectionPending)actions.verify.push(item.id);
     else if(item.collectionSlot==='claim')actions.claim.push(item.id);
     else if(item.retryable&&item.outcome==='review'){
@@ -78,6 +78,7 @@ export function productSummary(row){
   result.hasPending=row.pending?1:0;
   if(row.pending)result.pending={id:row.pending.id,kind:row.pending.kind,startedAt:row.pending.startedAt,unknown:row.pending.unknown===true,...(row.pending.readbackExhausted?{readbackExhausted:true}:{})};
   if(row.pending?.awaitingSubmissionNotice)result.pending.awaitingSubmissionNotice=true;
+  if(row.pending?.allocation)result.pending.awaitingAllocation=true;
   if(row.permissions)result.permissions=clone(row.permissions);
   return result;
 }
