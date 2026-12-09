@@ -20,6 +20,7 @@ function fixture(options={}){
     [2,{id:2,url:'https://www.shein.com.mx/p-p-123456.html',status:'complete',doc:'user-source'}]]);
   let counter=100,clock=0,account='account-A',shopId='shop-1',clickedAt,readyToLookup=false,claimed=false,observation=0;
   let captchaStarted=-Infinity,captchaTab,busyUntil=0,busyDispatches=0;
+  let claimedAt;
   const challengeUrl='https://www.shein.com.mx/risk/challenge';
   const redirectedUrl='https://www.shein.com.mx/Funda-p-123456.html?ref=fixture';
   const showCaptcha=tab=>{
@@ -107,7 +108,7 @@ function fixture(options={}){
       }
       if(func.name==='claimProduct'){
         if(options.loseClaim)throw Error('lost claim');
-        assert.equal(readyToLookup,true);claimed=true;events.push(['claim']);return respond({status:'claimTriggered'});
+        assert.equal(readyToLookup,true);claimed=true;claimedAt=clock;events.push(['claim']);return respond({status:'claimTriggered'});
       }
       if(func.name==='readWorkbenchNativePage'&&options.nativeTikTokRows&&tab.url===WORKBENCH_TIKTOK&&args[0].status==='notPublished'){
         const rows=options.nativeTikTokRows({triggered:clickedAt!==undefined,clock});
@@ -115,16 +116,33 @@ function fixture(options={}){
           matches:rows.filter(row=>args[0].items.some(item=>item.sid===row.sid)),
           ...(args[0].captureSourceIds?{sourceIds:rows.map(row=>row.sid)}:{})});
       }
+      if(func.name==='readWorkbenchNativePage'&&(clickedAt!==undefined||claimed)){
+        const [query]=args;
+        if(query.status==='notPublished'){
+          events.push(['receipt',clock,query.items[0].sid]);
+          if(options.failedPostClickList)return respond({error:'fixture list failed',requestNotSent:true});
+          const found=claimed?clock-claimedAt>=(options.delayAfterClaim??0):options.directReceipt;
+          const records=found?[{id:'551',sid:proof.sourceId}]:[];
+          return respond({total:records.length,ids:records.map(row=>row.id),matches:records});
+        }
+        if(query.status==='noClaimed'){
+          const found=readyToLookup&&!options.noReceipt&&clock>=(options.commonAt??0);
+          const records=found?[{id:'552',sid:proof.sourceId}]:[];
+          return respond({total:records.length,ids:records.map(row=>row.id),matches:records});
+        }
+      }
       if(func.name==='erpPage'){
         const payload=args[0];assert.equal(payload.scope.accountId,'account-A');assert.equal(payload.scope.url,tab.url);
         if(payload.action==='lookup'){
           if(options.variantReadback&&payload.sourceId===options.variantReadback&&tab.url===WORKBENCH_COMMON&&payload.status==='noClaimed')
             return respond({found:true,erpId:'59217',recordAt:'2026-12-05 09:50:00'});
           const common=tab.url===WORKBENCH_COMMON;
+          if(common&&payload.status==='claimed'&&options.previouslyClaimed)return respond({found:true,tiktok:true});
           if(common&&payload.status==='collectFail'&&options.historyFailure)return respond({found:true,erpId:'801',recordAt:'2026-12-01 09:00:00'});
           if(clickedAt!==undefined&&payload.status==='notPublished')events.push(['receipt',clock,payload.sourceId]);
-          const found=common&&payload.status==='noClaimed'?readyToLookup&&!options.noReceipt:
-            tab.url===WORKBENCH_TIKTOK&&payload.status==='notPublished'?claimed||options.existingBefore||options.directReceipt&&clickedAt!==undefined||options.existingAfterCaptcha&&captchaStarted!==-Infinity:false;
+          const found=common&&payload.status==='noClaimed'?readyToLookup&&!options.noReceipt&&clock>=(options.commonAt??0):
+            tab.url===WORKBENCH_TIKTOK&&payload.status==='notPublished'?
+              claimed&&clock-claimedAt>=(options.delayAfterClaim??0)||options.existingBefore||options.directReceipt&&clickedAt!==undefined||options.existingAfterCaptcha&&captchaStarted!==-Infinity:false;
           return respond({found,tiktok:false});
         }
         if(options.switchOnWrite){account='account-B';return respond({});}
@@ -257,7 +275,7 @@ test('a new pending-box receipt for the clicked tab’s redirect counts once, pr
 test('a redirect already in the pending box before clicking cannot settle the current intent',async()=>{
   const redirect={id:'8201',sid:'372815'};
   const f=fixture({variantAfterClick:redirect.sid,submitOnClick:true,nativeTikTokRows:()=>[redirect],noReceipt:true});
-  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true);
+  assert.equal((await f.create().collect(sourceRow,f.mark)).collectionCheck,'not_in_box');
   assert.equal(f.marks.some(mark=>mark.collected||mark.collectionTrace?.redirectReceiptCandidate),false);
   assert.equal(f.events.filter(([kind])=>kind==='trigger').length,1);
 });
@@ -269,11 +287,11 @@ test('an ambiguous click acknowledgement cannot attribute a receipt from another
   assert.equal(f.marks.some(mark=>mark.collected||mark.collectionTrace?.redirectReceiptCandidate),false);
   assert.equal(f.events.filter(([kind])=>kind==='trigger').length,1);
 });
-test('a delayed redirect receipt can settle later using recorded evidence with no second click',async()=>{
+test('a delayed redirect receipt remains associated with the original click',async()=>{
   const redirect={id:'8201',sid:'372815'};
   let visible=false;
   const f=fixture({variantAfterClick:redirect.sid,submitOnClick:true,nativeTikTokRows:()=>visible?[redirect]:[],noReceipt:true});
-  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true);
+  assert.equal((await f.create().collect(sourceRow,f.mark)).collectionCheck,'not_in_box');
   const row={...sourceRow,accountId:'account-A',pending:{kind:'collect',sid:sourceRow.sid,clicked:true},
     collectionTrace:Object.assign({},...f.marks.map(entry=>entry.collectionTrace||{}))};
   assert.equal(row.collectionTrace.redirectReceiptCandidate.sid,redirect.sid);
@@ -469,14 +487,34 @@ test('a dispatch-time existing click has an unknown outcome and is never clicked
   assert.ok(!f.marks.some(mark=>mark.pending===null));
   assert.ok(!f.events.some(([kind])=>kind==='trigger'));
 });
-test('the fresh submission notice starts six receipt rounds with an immediate first lookup',async()=>{
+test('a fresh notice checks immediately and fetches the list once more after five seconds',async()=>{
   const f=fixture({noReceipt:true});
-  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true&&error.requestNotSent===false);
+  assert.equal((await f.create().collect(sourceRow,f.mark)).collectionCheck,'not_in_box');
   assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'),[['trigger',0]]);
   assert.deepEqual(f.events.filter(([kind])=>kind==='receipt').map(([,at,sid])=>[at,sid]),
-    [500,2500,4500,6500,8500,10500].map(at=>[at,proof.sourceId]));
+    [500,5500].map(at=>[at,proof.sourceId]));
   assert.ok(f.marks.some(mark=>mark.pending?.kind==='collect'));
   assert.ok(!f.marks.some(mark=>mark.pending===null));
+});
+test('collection and claim both allow one fresh check five seconds after a miss',async()=>{
+  const f=fixture({commonAt:5500,delayAfterClaim:5000});
+  assert.equal((await f.create().collect(sourceRow,f.mark)).collectionCheck,'tiktok_pending');
+  assert.deepEqual(f.events.filter(([kind])=>kind==='receipt').map(([,at])=>at),
+    [500,5500,5500,10500]);
+  assert.equal(f.events.filter(([kind])=>kind==='claim').length,1);
+});
+test('a failed list request preserves the sent operation and does not report a confirmed miss',async()=>{
+  const f=fixture({failedPostClickList:true});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true);
+  assert.ok(!f.marks.some(mark=>mark.pending===null));
+  assert.equal(f.events.filter(([kind])=>kind==='receipt').length,1);
+});
+test('a preexisting TikTok claim skips the candidate without creating a pending operation',async()=>{
+  const f=fixture({previouslyClaimed:true});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),
+    error=>error.code==='WORKBENCH_SOURCE_REVIEW'&&error.requestNotSent===true&&/已有该货源的 TikTok 认领/.test(error.message));
+  assert.ok(!f.marks.some(mark=>mark.pending||mark.collectIntent||mark.claimIntent));
+  assert.ok(!f.events.some(([kind])=>kind==='trigger'||kind==='claim'));
 });
 test('loading, generic success and the end of loading leave the click pending without looking up a receipt',async()=>{
   for(const statuses of [['collectionLoading'],['collectionLoading','collectionSucceeded'],['collectionLoading','collectionQuiet']]){
@@ -592,7 +630,7 @@ test('serialized context resolves actual API identity and blocks a changed accou
 });
 test('a confirmed common-box receipt authorizes one claim and TikTok is then verified by source ID',async()=>{
   const f=fixture(),result=await f.create().collect({sid:'123456',url:'https://www.shein.com.mx/p-p-123456.html'},f.mark);
-  assert.equal(result.collected,true);assert.equal(result.accountId,'account-A');assert.equal(f.clock,2500);
+  assert.equal(result.collected,true);assert.equal(result.accountId,'account-A');assert.equal(f.clock,500);
   const triggered=f.events.findIndex(event=>event[0]==='trigger'),claim=f.events.findIndex(event=>event[0]==='claim');
   assert.ok(triggered>=0&&claim>triggered);assert.ok(f.marks.some(mark=>mark.collectIntent===true));
   assert.ok(f.marks.some(mark=>mark.collectorConfirmed===true));assert.ok(f.marks.some(mark=>mark.claimIntent===true));

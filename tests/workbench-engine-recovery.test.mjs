@@ -284,6 +284,37 @@ test('a spent Step A readback budget retains the slot and allows only an explici
  await engine.dispatch('verifyCollection',{id:row.id});
  assert.equal(reads,1);assert.equal(sends,1);
 });
+test('two valid misses release the slot, keep the original dispatch, and allow one replacement',async()=>{
+ const {engine,exec,store,advance}=fixture(),collect=exec.collect;
+ const sources=['741','742','743','744'].map(sid=>({sid,url:sourceUrl(sid)}));
+ let checks=0;
+ exec.discover=async(_workflow,_limit,skip)=>sources.filter(item=>!skip.has(item.sid)).slice(0,1);
+ exec.collect=async(row,mark)=>{
+  if(row.sid!=='743')return collect(row,mark);
+  await mark({collectIntent:true,pending:{kind:'collect',awaitingSubmissionNotice:true},collectionTrace:{sourceId:row.sid}});
+  await mark({collectionClick:'collect',collectionTrace:{clickedAt:now}});
+  await mark({collectionTrace:{submittedAt:now+500}});
+  return {sourceId:row.sid,accountId:'A',collectionCheck:'not_in_box'};
+ };
+ exec.verifyCollection=async()=>{checks++;throw new Error('No work was left for background lookup');};
+ const {runId}=await engine.start({workflow:'collect',quantity:3});
+ await engine.drain();
+ const run=await store.readRun(runId),missed=(await store.read()).products.find(row=>row.sid==='743');
+ assert.equal(run.status,'finished');
+ assert.deepEqual([collectionQuota(run).success,collectionQuota(run).unknown],[3,0]);
+ assert.equal(run.results[missed.id],'skip');
+ assert.equal(missed.stage,'本轮未入箱');
+ assert.equal(missed.pending,null);
+ assert.equal(missed.collectIntent,true);
+ assert.deepEqual(run.progress.skipped,1);
+ advance(30000);await engine.pollCollection();
+ assert.equal(checks,0);
+ await assert.rejects(engine.start({workflow:'collect',quantity:1,ids:[missed.id]}),/请选择其他货源/);
+ const edit=await engine.start({workflow:'edit',quantity:1,nativeItems:[{sid:missed.sid,id:'543',accountId:'A'}]});
+ await engine.drain();
+ assert.equal((await store.readRun(edit.runId)).succeeded,1);
+ assert.equal((await store.readProduct(missed.id)).erpId,'543');
+});
 test('pending without a submission notice skips background lookup and allows manual verification',async()=>{
  const {engine,exec,store,advance}=fixture();
  let reads=0,sends=0;

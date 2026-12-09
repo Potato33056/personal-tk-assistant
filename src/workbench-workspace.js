@@ -41,6 +41,7 @@ function workbenchProductState(row={}){
   if(row.status==='published')return {key:'published',label:'已上架',tone:'good'};
   if(uncertainStatuses.has(row.status))return {key:'pending',label:row.status==='submitted'?'上架处理中':'上架待核对',tone:'warning'};
   if(['collecting','saving','processing','publishing','running'].includes(row.status))return {key:'running',label:row.status==='saving'?'保存核验中':row.status==='publishing'?'提交上架中':'处理中',tone:'active'};
+  if(row.collectionCheck==='not_in_box'&&!row.collected)return {key:'review',label:'本轮未入箱',tone:'muted'};
   if(['needs_review','publish_failed','review','failed'].includes(row.status)||row.pending)return {key:'review',label:row.status==='publish_failed'?'上架失败':'待复核',tone:'warning'};
   if(row.status==='candidate')return {key:'candidate',label:'待采集',tone:'muted'};
   return {key:'collected',label:'待改品',tone:'muted'};
@@ -511,7 +512,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       const recent=collection&&run&&terminalRuns.has(run.status);
       const title=run?`<div class="wb-current-title"><strong>${view==='workbench-tasks'?'批次详情':recent?'最近任务':'当前任务'} · ${escapeHtml(modeNames[run.workflow]||'商品处理')}</strong><span class="wb-state wb-state--${run.status==='waiting_verification'||Number(run.progress?.review??run.issues)?'warning':runState(run)==='已完成'?'good':'active'}">${escapeHtml(runState(run))}</span></div>`:'';
       const note=run?.note&&!(run.collectionReadback&&run.collectionIssue===run.note)?`<p class="muted wb-run-note">${escapeHtml(run.note)}</p>`:'';
-      current.innerHTML=run?`<section class="surface wb-current-task${recent?' wb-recent-task':''}"><div>${title}${runProgressMarkup(run)}${recent?note:`<progress max="${Math.max(1,Number(run.quantity)||1)}" value="${run.collectionQuota?.success??workbenchRunProgress(run).processed}" aria-label="当前任务进度"></progress>${runTimeline(run)}${run.stageKey==='collect_wait'&&!terminalRuns.has(run.status)?`<div class="wb-waiting" role="status"><strong>${escapeHtml(run.attention||run.stage)}</strong><p>每隔 2 秒按货源 ID 核验，最多 6 次。</p></div>`:''}<p class="muted">${escapeHtml(run.note||run.stage||'任务记录已保存')}${run.sourceId||run.current?(run.status==='waiting_verification'?' · 上一处理货源 ':' · 货源 ')+escapeHtml(run.sourceId||run.current):''}${run.stageStartedAt&&!terminalRuns.has(run.status)?` · 本阶段 <span data-wb-clock="${Number(run.stageStartedAt)}">${elapsed(run.stageStartedAt)}</span>`:''}</p>${waitingMarkup(run)}`}</div><div class="wb-task-actions">${runButtons(run,{card:true})}${button('任务详情','run-detail',`class="wb-link" data-id="${escapeHtml(run.id)}"`)}</div></section>`:'';
+      current.innerHTML=run?`<section class="surface wb-current-task${recent?' wb-recent-task':''}"><div>${title}${runProgressMarkup(run)}${recent?note:`<progress max="${Math.max(1,Number(run.quantity)||1)}" value="${run.collectionQuota?.success??workbenchRunProgress(run).processed}" aria-label="当前任务进度"></progress>${runTimeline(run)}${run.stageKey==='collect_wait'&&!terminalRuns.has(run.status)?`<div class="wb-waiting" role="status"><strong>${escapeHtml(run.attention||run.stage)}</strong><p>首次未查到，5 秒后重新请求妙手清单补查一次。</p></div>`:''}<p class="muted">${escapeHtml(run.note||run.stage||'任务记录已保存')}${run.sourceId||run.current?(run.status==='waiting_verification'?' · 上一处理货源 ':' · 货源 ')+escapeHtml(run.sourceId||run.current):''}${run.stageStartedAt&&!terminalRuns.has(run.status)?` · 本阶段 <span data-wb-clock="${Number(run.stageStartedAt)}">${elapsed(run.stageStartedAt)}</span>`:''}</p>${waitingMarkup(run)}`}</div><div class="wb-task-actions">${runButtons(run,{card:true})}${button('任务详情','run-detail',`class="wb-link" data-id="${escapeHtml(run.id)}"`)}</div></section>`:'';
     }
     const history=get('tasks');if(!history)return;
     history.innerHTML=historyRows.length?`<div class="wb-table-wrap"><table class="wb-runs-table"><thead><tr><th>任务</th><th>状态</th><th>处理结果</th><th>更新时间</th><th>操作</th></tr></thead><tbody>${historyRows.map(item=>`<tr><td><strong>${escapeHtml(modeNames[item.workflow]||'商品处理')}</strong>${button(item.id,'inspect-run',`class="wb-batch-id" data-id="${escapeHtml(item.id)}" aria-pressed="${rawRun?.id===item.id}"`)}${item.note?`<small>${escapeHtml(item.note)}</small>`:''}</td><td>${escapeHtml(runState(item))}</td><td>${runProgressMarkup(item)}</td><td>${escapeHtml(timestamp(updatedAt(item)))}</td><td><div class="wb-row-actions">${runButtons(item)}${button('查看记录','run-detail',`data-id="${escapeHtml(item.id)}"`)}</div></td></tr>`).join('')}</tbody></table></div>`:'<div class="wb-empty"><strong>暂无任务记录</strong><p>采集、改品和上架任务会在这里保留步骤与实际结果。</p>'+button('创建处理任务','navigate-workbench','class="primary"')+'</div>';
@@ -657,7 +658,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
       const retry=canRetry&&row.retryable&&row.outcome==='review'&&row.collectionSlot!=='claim'&&
         (!run.collectionQuota||run.collectionQuota.available>0||row.collectionSlot==='success');
       const failed=row.collectionSlot==='failed'&&row.outcome==='review';
-      const outcome=verify?'入箱回执待核对':row.collectionSlot==='claim'?'已在公用采集箱':failed?'采集明确失败':
+      const outcome=row.collectionCheck==='not_in_box'?'本轮未入箱':verify?'入箱回执待核对':row.collectionSlot==='claim'?'已在公用采集箱':failed?(row.collectionCheck==='failed_current'?'采集明确失败':'采集流程失败'):
         ({success:'成功',review:'待复核',skip:'已跳过',skipped:'已跳过',pending:'待处理'}[row.outcome]||workbenchProductState(row).label);
       const notes=[...new Set([phaseLabel(row.stage),row.error,collectionReceiptLabel(row)].filter(value=>value&&value!==outcome))];
       const title=escapeHtml(row.title&&!/^[-+−]?\s*\d[\d.,]*\s*%$/.test(row.title)?row.title:'待获取商品名');
@@ -783,7 +784,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const locked=Boolean(row.removed||row.pending||preparation||uncertainStatuses.has(row.status)||['published','publish_failed','publishing','processing','collecting','saving'].includes(row.status));
     const pendingKind=row.pending?.kind||'';
     const recoveryActions=[
-      !row.removed&&!preparation&&(['collect','claim'].includes(pendingKind)||!row.pending&&['needs_review','collected'].includes(row.status))?button('核验入箱','verify-collection'):'',
+      !row.removed&&!preparation&&row.collectionCheck!=='not_in_box'&&(['collect','claim'].includes(pendingKind)||!row.pending&&['needs_review','collected'].includes(row.status))?button('核验入箱','verify-collection'):'',
       !row.removed&&(preparation?.phase==='save'||row.saveExpected&&['save','fill'].includes(pendingKind))?button(preparation?'核验发布店铺保存结果':'核验保存结果','detail-check-save'):'',
       !row.removed&&!preparation&&(uncertainStatuses.has(row.status)||row.status==='publish_failed')?button('查询上架结果','detail-check-publish'):'',
       pendingKind==='ai'?button('核对 AI 请求','ack-ai'):'',

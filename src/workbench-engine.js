@@ -341,7 +341,16 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   };
   try{
    const result=await fn(callback);accepting=false;
-   await settleItem(fence,(_s,_run,p)=>{if(p.pending){p.pending.received=true;p.pending.result=clone(result??null);}});
+   await settleItem(fence,(s,run,p)=>{
+    if(kind==='collect'&&result?.collectionCheck==='not_in_box'){
+     Object.assign(p,{pending:null,status:'needs_review',collectionCheck:'not_in_box',collectionCheckedAt:now(),
+      stage:'本轮未入箱',issue:null,error:'',updatedAt:now(),version:(p.version||0)+1});
+     if(run.collectionGoal)collectionSlot(run,pid,'');
+     recordOutcome(s,run,p,'skip','向妙手查询两次均无对应入箱记录，本轮跳过。');
+    }else if(p.pending){
+     p.pending.received=true;p.pending.result=clone(result??null);
+    }
+   });
    return result;
   }
   catch(error){
@@ -567,7 +576,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   try{
    const [row]=await exec.resolveNativeItems([item],accountId);
    const snapshot=await store.read(),existing=nativeHistory(snapshot,accountId,String(row.erpId||row.id),String(row.sid));
-   if(existing)checkSelection(existing,accountId,'edit');
+   if(existing)checkSelection(existing.collectionCheck==='not_in_box'?{...existing,collected:true}:existing,accountId,'edit');
    return {choices:await loadShortcuts(shortcutScope(row))};
   }finally{await exec.releaseTabs?.();}
  }
@@ -688,7 +697,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
    if(!claimed)return;
    let s=await store.read(),r=ownedRun(s);
    const redirectHolds=new Set(s.products.filter(p=>p.accountId===r.accountId)
-    .map(p=>p.collectionReceiptSourceId||(['collect','claim'].includes(p.pending?.kind)&&p.collectionTrace?.redirectReceiptCandidate?.sid)).filter(Boolean));
+    .map(p=>p.collectionReceiptSourceId||((p.collectionCheck==='not_in_box'||['collect','claim'].includes(p.pending?.kind))&&p.collectionTrace?.redirectReceiptCandidate?.sid)).filter(Boolean));
    if(r.workflow==='edit'&&!r.productIds?.length)throw fail('仅改品需要先勾选 TikTok 采集箱商品。','WORKBENCH_SELECTION');
    exec=await executor(()=>checkpoint(rid,workerId),accountRuntime(r.runtime||s.runtime,r.accountId),values=>progress(rid,values,workerId,activeFence),{
     collectionTabs:isCollection(r),onTabAction:details=>tabEvent(rid,details,workerId),
@@ -713,7 +722,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
     const skip=new Set(),known=new Set();
     for(const row of s.products){
      if(row.accountId!==r.accountId)continue;
-     if(known.has(row.sid)||prior.has(row.id)||row.removed||row.pending||row.publishPreparation||complete.has(row.status)||automatic&&row.collected)skip.add(row.sid);
+     if(known.has(row.sid)||prior.has(row.id)||row.removed||row.pending||row.publishPreparation||row.collectionCheck==='not_in_box'||complete.has(row.status)||automatic&&row.collected)skip.add(row.sid);
      known.add(row.sid);
     }
     if(quota)for(const sid of redirectHolds)skip.add(sid);
@@ -725,7 +734,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
       if(run.productIds.length-previousCount>=limit)break;
       const sid=String(candidate.sid||candidate.sourceId||sourceId(candidate.url));if(!/^\d{1,20}$/.test(sid))continue;
       const same=s.products.filter(x=>x.sid===sid&&x.accountId===r.accountId);
-      if(same.length>1||same.some(x=>x.removed||x.pending||x.publishPreparation||complete.has(x.status)))continue;
+      if(same.length>1||same.some(x=>x.removed||x.pending||x.publishPreparation||x.collectionCheck==='not_in_box'||complete.has(x.status)))continue;
       let p=same[0];
       if(!p){p={id:id(),sid,url:candidate.url||sourceUrl(sid),title:'',image:'',template:'',status:'candidate',stage:'待处理',error:'',updatedAt:now(),version:1,accountId:r.accountId,removed:false,pending:null};s.products.push(p);}
       p.sourceTitle=sourceTitle(candidate.sourceProof?.title,candidate.sourceTitle,p.sourceTitle,candidate.title);
@@ -816,11 +825,12 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
          if(redirected)redirectHolds.add(redirected);
          return marked;
         },preparation);
+        if(receipt?.collectionCheck==='not_in_box'&&receipt.sourceId===String(p.sid)&&receipt.accountId===p.accountId)return receipt;
         if(!isCollectionReceipt(receipt,p.sid))
          throw Object.assign(fail('本次货源尚未确认进入 TikTok 待发布采集箱，保留操作意图和名额。'),{outcomeUnknown:true});
         return receipt;
        });
-       if(collected?.alreadyPublished)continue;
+       if(collected?.alreadyPublished||collected?.collectionCheck==='not_in_box')continue;
        await markItem(fence,{status:'collected',collected:true,collectionVerified:true,collectionOrigin:collected.collectionOrigin||'verified',collectionPresence:collected.collectionOrigin==='existing'?'existing':collected.collectionOrigin==='new'?'appeared':'unknown',collectionMethod:collected.collectionOrigin==='existing'?'precheck':'direct',collectionRecordAt:collected.collectionRecordAt||'',collectionCheck:collected.collectionCheck,...(collected.erpId?{erpId:String(collected.erpId)}:{}),collectionCheckedAt:now(),pending:null,stage:collected.collectionOrigin==='existing'?'原已在箱':'已确认入箱',error:''},collected.collectionOrigin||'verified');
       }
       const current=await readRun(rid);
@@ -916,6 +926,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
  function checkSelection(row,accountId,workflow){
   if(row.accountId!==accountId||row.removed)throw fail('所选商品不属于当前妙手账号或已移出。','WORKBENCH_SCOPE');
   if(row.pending||row.publishPreparation||['published','submitted','publish_unknown','publishing','publish_failed'].includes(row.status))throw fail('请先核对所选商品的远端操作结果。');
+  if(workflow!=='edit'&&row.collectionCheck==='not_in_box')throw fail('该货源已有采集或认领记录，请选择其他货源。');
   if(workflow==='edit'&&!row.collected&&!row.collectionVerified&&!row.verified&&!['collected','saved_verified'].includes(row.status))throw fail('仅改品需要先核验所选商品已进入 TikTok 采集箱。');
  }
  function nativeHistory(s,accountId,erpId,sid){
@@ -924,7 +935,8 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   const same=s.products.filter(p=>p.accountId===accountId&&p.sid===sid),legacy=same.filter(p=>!p.erpId);
   if(!legacy.length)return null;
   const row=legacy[0];
-  if(same.length!==1||row.pending||row.removed||!row.collectionVerified&&!row.verified||row.url&&sourceId(row.url)!==sid)throw fail('历史记录未能与当前采集箱商品唯一对应，请先核验入箱。','WORKBENCH_SCOPE');
+  const usableHistory=row.collectionVerified||row.verified||row.collectionCheck==='not_in_box';
+  if(same.length!==1||row.pending||row.removed||!usableHistory||row.url&&sourceId(row.url)!==sid)throw fail('历史记录未能与当前采集箱商品唯一对应，请先核验入箱。','WORKBENCH_SCOPE');
   return row;
  }
  function nativeSelection(s,input,verified,accountId){

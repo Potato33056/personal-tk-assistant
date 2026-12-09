@@ -23,8 +23,7 @@ const fail=(message,flags={})=>Object.assign(new Error(message),flags);
 const unsent=message=>fail(message,{requestNotSent:true});
 const changed=message=>fail(message,{requestNotSent:true,scopeChanged:true});
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const collectionReceiptAttempts=6;
-const collectionReceiptInterval=2000;
+const collectionReceiptRetryMs=5000;
 const collectionSubmissionWaitMs=60000;
 const collectionSubmissionPollMs=500;
 const verificationStableMs=1500;
@@ -683,11 +682,11 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     }
     return result;
   }
-  async function lookup(sid,status,box='tiktok',refresh=false,{alternate,capture}={}){
+  async function lookup(sid,status,box='tiktok',refresh=false,{alternate,capture,requireList=false}={}){
     const bound=await open(box==='common'?'common':'erp',box==='common'?WORKBENCH_COMMON:WORKBENCH_TIKTOK,refresh,{readOnly:true});
     let result;
     try{result=await readNativeRecords(bound,[sid,...(alternate?[alternate]:[])].map(sid=>({id:'',sid})),{box,status,captureSourceIds:Boolean(capture)});}catch(error){
-      if(error.scopeChanged||error.verification)throw error;
+      if(requireList||error.scopeChanged||error.verification)throw error;
       // Older ERP builds can still expose the status and a unique row through
       // their own UI. An inconclusive API response by itself never proves absence.
       return invoke(bound,erpPage,[{sourceId:sid,action:'lookup',status,scope:scopePayload(bound)}]);
@@ -814,23 +813,18 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       const navigation=pageNavigation||observedNavigation;
       return trace&&navigation?{...trace,navigation}:trace;
     };
-    let remainingReads=collectionReceiptAttempts;
     const confirmed=(collectionOrigin,receipt)=>({sourceId:sid,collected:true,collectionCheck:'tiktok_pending',collectionVerified:true,collectionOrigin,accountId:boundAccount,
       ...(receipt.sourceId&&receipt.sourceId!==sid?{collectionReceiptSourceId:receipt.sourceId}:{}),...(receipt.erpId?{erpId:receipt.erpId}:{}),...(receipt.recordAt?{collectionRecordAt:receipt.recordAt}:{})});
-    const pollInbox=async (read,immediate=false)=>{
+    const readInbox=async read=>{
       await onProgress({stage:'collect_wait',label:'按货源 ID 核验入箱',sourceId:sid});
-      while(remainingReads>0){
-        await ready();
-        if(!immediate){await sleep(collectionReceiptInterval);await ready();}
-        immediate=false;
-        remainingReads--;
-        try{const receipt=await read();if(receipt)return receipt;}
-        catch(error){await waitUntilCaptchaSolved(error,row);}
-      }
-      await mark({collectionReadbackExhausted:true});
-      await collectionDiagnostic(sid,'快速核验次数用完，原货源回执仍待确认。');
-      return null;
+      await ready();
+      const receipt=await afterVerification(read,row);
+      if(receipt)return receipt;
+      await sleep(collectionReceiptRetryMs);
+      await ready();
+      return afterVerification(read,row);
     };
+    const notInBox=()=>({sourceId:sid,accountId:boundAccount,collectionCheck:'not_in_box'});
     await onProgress({stage:'box',label:'核对采集箱记录',sourceId:String(row.sid)});
     try {
     const priorConfirmed=row.collectorConfirmed||row.collector_confirmed||row.collectionVerified||row.collection_verified||
@@ -846,6 +840,9 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     }
     if(box.published)throw fail('妙手已有该货源的发布记录。',{code:'WORKBENCH_ALREADY_PUBLISHED',requestNotSent:true});
     if(box.claimedTikTok){
+      if(!row.pending&&!row.collectIntent&&!row.collect_intent&&!row.claimIntent&&!row.claim_intent&&!row.collectorConfirmed&&!row.collector_confirmed){
+        throw fail('公用采集箱已有该货源的 TikTok 认领记录，本批跳过并继续选款。',{code:'WORKBENCH_SOURCE_REVIEW',requestNotSent:true});
+      }
       await mark({pending:{kind:'claim',sid,accountId:boundAccount,startedAt:now(),external:true}});
       throw fail('公用采集箱显示已认领到 TikTok，请核对待发布与发布记录。',{outcomeUnknown:true});
     }
@@ -961,14 +958,14 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           throw fail(reason+'，结果待核对。可等插件处理完后手动核验入箱。',{outcomeUnknown:true});
         }
       }
-      const receipt=await pollInbox(async()=>{
+      const receipt=await readInbox(async()=>{
         await observeRedirectReceipt();
-        const pending=await lookup(sid,'notPublished','tiktok',false,{alternate});
+        const pending=await lookup(sid,'notPublished','tiktok',false,{alternate,requireList:true});
         if(pending.found)return {pending};
-        const commonReceipt=await lookup(sid,'noClaimed','common');
+        const commonReceipt=await lookup(sid,'noClaimed','common',false,{requireList:true});
         if(commonReceipt.found)return {common:commonReceipt};
         return null;
-      },true);
+      });
       if(!receipt)await observeRedirectReceipt();
       const lastTab=await tabsGet(bound.tabId),lastUrl=lastTab?.pendingUrl||lastTab?.url;
       observedNavigation??=collectionNavigation(sid,lastUrl,now(),'tabs.get');
@@ -981,11 +978,10 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       }
       if(!receipt?.common){
         if(trace?.dispatchAt!==undefined)await mark({collectionTrace:trace});
-        throw fail('已核验采集箱 6 次，暂未查到本次货源回执。可稍后点「核验入箱」。',{outcomeUnknown:true});
+        return notInBox();
       }
       await mark({collectorConfirmed:true,collectionCheck:'common_unclaimed',collectionOrigin:origin,pending:null,collectionTrace:{...trace,readback:'common_unclaimed'}});unresolvedIntent=false;
     }
-    if(!remainingReads)throw unsent('已核对原货源进入公用采集箱，可从本批次继续认领。');
     if(row.claimIntent||row.claim_intent)throw fail('此前已发起认领，等待 TikTok 采集箱确认，避免重复提交。',{outcomeUnknown:true});
     const bound=await open('common',WORKBENCH_COMMON);
     await onProgress({stage:'claim',label:'认领到 TikTok 采集箱',sourceId:sid});
@@ -993,9 +989,9 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     unresolvedIntent=true;
     const claimed=await dispatchCollection(bound,claimProduct,[sid,claimStatus,scopePayload(bound)],'claim',true,result=>result.status==='claimTriggered');
     if(claimed.status!=='claimTriggered'){await mark({claimIntent:false,pending:null});unresolvedIntent=false;throw unsent('妙手未触发 TikTok 认领，请核对该货源记录。');}
-    const pending=await pollInbox(async()=>{const receipt=await lookup(sid,'notPublished','tiktok',false,{alternate});return receipt.found?receipt:null;});
+    const pending=await readInbox(async()=>{const receipt=await lookup(sid,'notPublished','tiktok',false,{alternate,requireList:true});return receipt.found?receipt:null;});
     if(pending){const result=confirmed(origin==='existing'?'claimed':origin,pending);await mark({...result,pending:null,collectionTrace:{readback:'tiktok_pending'}});return result;}
-    throw fail('已发起认领，等待 TikTok 未发布列表确认。',{outcomeUnknown:true});
+    return notInBox();
     } catch (error) {
       if(!unresolvedIntent&&error.requestNotSent&&!error.interrupted&&error.code!=='WORKBENCH_STALE'){
         await collectionDiagnostic(sid,'派发前结束，旧检查结果已作废：'+error.message);
