@@ -302,7 +302,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
        for(const message of describeCollectionNavigation(trace.navigationDiagnostics))event(s,r,p.id,'采集跳转诊断',message);
      }
      if(trace.pluginStatus&&trace.pluginStatus!==current.pluginStatus)
-      event(s,r,p.id,'采集插件状态',{loading:'插件显示处理中，未收到接单回执。',collectionSucceeded:'插件提示采集成功，待核验妙手入箱。',collectionDuplicate:'插件提示已有采集，待核验妙手记录。',collectionFailed:'插件提示采集失败，待核对本次失败记录。',collectionQuiet:'加载已结束，待核验妙手记录。'}[trace.pluginStatus]||trace.pluginStatus);
+      event(s,r,p.id,'采集插件状态',{loading:'插件显示处理中，未收到接单回执。',submissionLoading:'已收到本次提交提示，妙手仍在加载，继续等待。',collectionSucceeded:'插件提示采集成功，待核验妙手入箱。',collectionDuplicate:'插件提示已有采集，待核验妙手记录。',collectionFailed:'插件提示采集失败，待核对本次失败记录。',collectionQuiet:'加载已结束，待核验妙手记录。'}[trace.pluginStatus]||trace.pluginStatus);
      if(trace.readback&&trace.readback!==current.readback)
       event(s,r,p.id,'入箱结果',trace.readback==='tiktok_pending'?
        (values.collectionReceiptSourceId?'已核对关联货源 '+values.collectionReceiptSourceId+' 进入 TikTok 采集箱。':'已核对原货源进入 TikTok 采集箱。'):
@@ -539,7 +539,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   if(['save','fill'].includes(kind)&&p.saveExpected){const result=await exec.erp('verifySaved',{...erpTarget(p),shop:p.temporaryShop,expected:p.saveExpected});const differences=verificationDifferences(result,p.saveExpected);if(differences.length)throw Object.assign(fail('重新打开的商品内容仍不一致，请先检查妙手保存结果。'),{verificationDifferences:differences,saveActual:result});await markItem(fence,{pending:null,status:'saved_verified',publishBasis:id(),verified:result,verifiedShopId:p.editShopId,saveExpected:null,saveActual:null,verificationDifferences:[],manualDraft:null,manualBasis:null,issue:null,title:result.title,stage:'保存核验通过',error:''});return true;}
   if(publicationKind(kind)){const run=await readRun(rid),result=await exec.publication({...p,finalShopId:p.finalShopId||run.shopId,finalShop:p.finalShop||run.shop});await markItem(fence,checkedPublicationValues(p,run,normalizePublication(result)));return true;}
   if(['collect','claim'].includes(kind)&&exec.verifyCollection){
-   if(p.pending.awaitingSubmissionNotice)throw fail('上次采集未收到妙手提交提示，请先手动核验入箱。','WORKBENCH_COLLECTION_UNKNOWN');
+   if(p.pending.awaitingSubmissionNotice)throw fail('上次采集尚未确认提交完成，插件处理完后请手动核验入箱。','WORKBENCH_COLLECTION_UNKNOWN');
    const result=await exec.verifyCollection(p);
    const {published,collected,workflow,claim}=await settleItem(fence,s=>{
     const run=runAt(s,rid),row=rowAt(s,p.id),confirmed=collectionResult(row,result,s);

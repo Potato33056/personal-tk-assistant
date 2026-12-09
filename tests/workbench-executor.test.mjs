@@ -102,7 +102,8 @@ function fixture(options={}){
           events.push(['submission',clock]);
           return respond({sourceId:'123456',status,clickedAt,submittedAt:clock});
         }
-        return respond({sourceId:'123456',status});
+        return respond({sourceId:'123456',status,
+          ...(status==='collectionLoading'&&options.noticeDuringLoading?{submissionNoticeSeen:true}:{})});
       }
       if(func.name==='claimProduct'){
         if(options.loseClaim)throw Error('lost claim');
@@ -495,6 +496,16 @@ test('slow loading is followed by an immediate lookup only when the submission n
   assert.equal((await f.create().collect(sourceRow,f.mark)).collected,true);
   assert.deepEqual(f.events.filter(([kind])=>['trigger','submission','receipt'].includes(kind)),
     [['trigger',0],['submission',30000],['receipt',30000,proof.sourceId]]);
+});
+test('a submission notice with a persistent loading mask leaves the intent pending',async()=>{
+  const f=fixture({statuses:['collectionLoading'],noticeDuringLoading:true,directReceipt:true});
+  await assert.rejects(f.create().collect(sourceRow,f.mark),
+    error=>error.outcomeUnknown===true&&/加载尚未结束/.test(error.message));
+  assert.equal(f.clock,60000);
+  assert.ok(f.marks.some(mark=>mark.collectionTrace?.pluginStatus==='submissionLoading'));
+  assert.ok(f.marks.some(mark=>mark.pending?.awaitingSubmissionNotice));
+  assert.ok(!f.marks.some(mark=>mark.pending===null||mark.collectionTrace?.submittedAt!==undefined));
+  assert.deepEqual(f.events.filter(([kind])=>['trigger','receipt','claim'].includes(kind)),[['trigger',0]]);
 });
 test('a lost click response can be confirmed by the same document submission notice',async()=>{
   const f=fixture({loseTriggerAfterClick:true,directReceipt:true});

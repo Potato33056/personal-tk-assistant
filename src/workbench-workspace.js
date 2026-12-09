@@ -101,7 +101,7 @@ function collectionSummary(counts){
 }
 function collectionCheckProgress(row){
   if(!row.collectionPending&&!['collect','claim'].includes(row.pending?.kind))return '';
-  if(row.awaitingSubmissionNotice||row.pending?.awaitingSubmissionNotice)return '未收到本次妙手提交提示。插件处理完后可手动核验入箱。';
+  if(row.awaitingSubmissionNotice||row.pending?.awaitingSubmissionNotice)return '采集尚未确认提交完成。插件处理完后可手动核验入箱。';
   if(row.collectionReadbackExhausted||row.pending?.readbackExhausted)return '本轮自动核验已结束，结果仍未确认。可手动核验入箱。';
   const started=Number(row.collectionStartedAt||row.pending?.startedAt||0);
   const deadline=started+5*60*1000,checked=Number(row.collectionCheckedAt)||0;

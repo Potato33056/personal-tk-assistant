@@ -149,6 +149,9 @@ function collectorFixture({colors=[],selected=[],product=sourceId,withPanel=true
   const radios=selected.map(label=>element('',{}, {getAttribute:name=>name==='aria-label'?label:'true'}));
   const signalParent=element('',{}, {matches:()=>false,getRootNode:()=>({})});
   const body=element('',{},visibleElement);
+  const overlay=element('加载中',{}, {...visibleElement,parentElement:body,
+    getBoundingClientRect:()=>({left:0,top:0,right:1280,bottom:720})});
+  let fullscreenLoading=false;
   const makeNotice=(text,shown=true)=>{
     const parent=element(text,{}, {...visibleElement,parentElement:body,getClientRects:()=>shown?[{}]:[]});
     return {nodeType:3,textContent:text,parentElement:parent};
@@ -156,7 +159,7 @@ function collectorFixture({colors=[],selected=[],product=sourceId,withPanel=true
   let notices=oldNotice?[makeNotice(oldNotice)]:[];
   let observeNotices;
   const inspect=isolated(inspectPage,{
-    location:new URL(url+search),URL,getComputedStyle,Date:{now:()=>now},
+    location:new URL(url+search),URL,getComputedStyle:node=>({...getComputedStyle(),position:node===overlay?'fixed':'static'}),Date:{now:()=>now},
     Node:{TEXT_NODE:3},NodeFilter:{SHOW_TEXT:4},setTimeout(){},
     navigation:{addEventListener(_type,listener){navigate=listener;},removeEventListener(){}},
     MutationObserver:class {
@@ -165,7 +168,7 @@ function collectorFixture({colors=[],selected=[],product=sourceId,withPanel=true
       disconnect(){if(observeNotices===this.callback)observeNotices=undefined;}
     },
     document:{
-      body,
+      body,documentElement:{clientWidth:1280,clientHeight:720},
       scripts:[{textContent:'window.gbRawData = '+JSON.stringify({modules:{
         productInfo:{goods_id:product,title:'fixture } label'},
         saleAttr:{mainSaleAttribute:{info:colors.map(([attr_value,goods_id])=>({attr_name:'Color',attr_value,goods_id}))}}
@@ -173,7 +176,8 @@ function collectorFixture({colors=[],selected=[],product=sourceId,withPanel=true
       querySelectorAll:css=>({'.earth-wxt-collect-panel':withPanel?[panel]:[],
         '.main-sales-attr__color-container [role="radio"]':radios,'*':[button]})[css]||[],
       createTreeWalker(root){
-        const nodes=root===body?notices:root===panel&&signal?[{textContent:signal,parentElement:signalParent}]:
+        const nodes=root===body?[...notices,...(fullscreenLoading?[{textContent:'加载中',parentElement:overlay}]:[])]:
+          root===panel&&signal?[{textContent:signal,parentElement:signalParent}]:
           notices.filter(node=>node.parentElement===root);
         let index=-1;
         return {get currentNode(){return nodes[index];},nextNode(){return nodes[++index]||null;}};
@@ -181,6 +185,7 @@ function collectorFixture({colors=[],selected=[],product=sourceId,withPanel=true
     }
   });
   return {inspect:(id=sourceId,observe=false)=>inspect(id,observe,{url}),advance(at,text){now=at;signal=text;},
+    setFullscreenLoading(shown){fullscreenLoading=shown;},
     addNotice(text,shown){
       const node=makeNotice(text,shown);
       notices.push(node);
@@ -204,8 +209,32 @@ test('only a new visible submission toast outside the plugin panel is latched fo
   f.advance(14500,'正在采集');
   f.addNotice(text+'。');
   f.removeNotices();
+  const loading=f.inspect(sourceId,true);
+  assert.deepEqual([loading.status,loading.submissionNoticeSeen,loading.submittedAt],['collectionLoading',true,undefined]);
+  f.advance(14800,'');
   const result=f.inspect(sourceId,true);
   assert.deepEqual([result.status,result.sourceId,result.clickedAt,result.submittedAt],['collectionSubmitted',sourceId,0,14500]);
+  assert.equal(f.clicks(),1);
+});
+
+test('a full-page loading mask holds the synchronous submission and releases it after the mask disappears',()=>{
+  const f=collectorFixture({onClick(){
+    f.setFullscreenLoading(true);
+    f.addNotice('已提交采集任务，可前往采集箱查看或发布');
+  }});
+  f.setFullscreenLoading(true);
+  assert.equal(f.inspect().requestNotSent,true);
+  assert.equal(f.clicks(),0);
+  f.setFullscreenLoading(false);
+  const triggered=f.inspect();
+  assert.equal(triggered.status,'collectionTriggered');
+  assert.equal(triggered.submittedAt,undefined);
+  f.removeNotices();
+  f.addNotice('加载中'); // A label outside the full-screen mask is not the loading overlay.
+  f.advance(8000,'');
+  assert.equal(f.inspect(sourceId,true).submissionNoticeSeen,true);
+  f.setFullscreenLoading(false);
+  assert.equal(f.inspect(sourceId,true).status,'collectionSubmitted');
   assert.equal(f.clicks(),1);
 });
 

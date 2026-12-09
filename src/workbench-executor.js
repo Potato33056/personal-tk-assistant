@@ -939,7 +939,8 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
             }});
             if(result.status==='collectionUnavailable'||result.status==='sourceChanged')break;
             if(submittedAt!==undefined)break;
-            const status={collectionLoading:'loading',collectionFailed:'collectionFailed'}[result.status];
+            const status=result.submissionNoticeSeen?'submissionLoading':
+              {collectionLoading:'loading',collectionFailed:'collectionFailed'}[result.status];
             if(status&&status!==pluginStatus){
               pluginStatus=status;
               await mark({collectionTrace:{pluginStatus},...(status==='collectionFailed'?{collectionFailureObserved:true}:{})});
@@ -956,7 +957,8 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         }
         if(submittedAt===undefined){
           await observeRedirectReceipt();
-          throw fail('未收到本次妙手提交提示，结果待核对。可等插件处理完后手动核验入箱。',{outcomeUnknown:true});
+          const reason=pluginStatus==='submissionLoading'?'妙手已显示提交提示，加载尚未结束':'未收到本次妙手提交提示';
+          throw fail(reason+'，结果待核对。可等插件处理完后手动核验入箱。',{outcomeUnknown:true});
         }
       }
       const receipt=await pollInbox(async()=>{

@@ -68,12 +68,14 @@ try{
   report.tests.installedTextAiWithoutHostGrants=true;
 
   // Exercise actual serialized chrome.scripting functions against controlled HTTPS pages.
-  let fixtureAccount='fixture-actual-account';const endpointRequests=[],fixtureCollections=[],hiddenReceipts=new Set(),redirectedReceipts=new Map();
+  let fixtureAccount='fixture-actual-account',fixtureMaskVisible=false,lookupsDuringMask=0;
+  const endpointRequests=[],fixtureCollections=[],hiddenReceipts=new Set(),redirectedReceipts=new Map();
   await context.route('https://erp.91miaoshou.com/**',async route=>{
     const url=new URL(route.request().url());endpointRequests.push({path:url.pathname,method:route.request().method()});
     if(url.pathname==='/api/auth/account/getAccountInfo')return route.fulfill({json:{result:'success',accountId:fixtureAccount}});
     if(url.pathname==='/api/platform/tiktok/move/collect_box/getAccountShopList')return route.fulfill({json:{data:{shopList:[{shopId:'fixture-shop-id',platformShopName:'模拟授权墨西哥店',shopNick:'SY-71',site:'MX'},{shopId:'other-site',platformShopName:'模拟美国店',site:'US'}]}}});
     if(url.pathname==='/api/platform/tiktok/move/collect_box/searchCollectBoxDetail'||url.pathname==='/api/move/common_collect_box/searchDetailList'){
+      if(fixtureMaskVisible)lookupsDuringMask++;
       const body=new URLSearchParams(route.request().postData()||'');
       const detailList=body.get('status')==='notPublished'?fixtureCollections.filter(sid=>!hiddenReceipts.has(sid)).map(sid=>{
         const receiptSid=redirectedReceipts.get(sid)||sid;
@@ -132,6 +134,10 @@ try{
 window.gbRawData = ${JSON.stringify({modules:{productInfo:{goods_id:sid}}})};
 document.querySelector('#collect').onclick=async()=>{
   document.querySelector('#loading').textContent='正在采集';
+  ${sid===ids[1]?`const mask=document.createElement('div');
+  mask.style.cssText='position:fixed;inset:0;background:#0008;display:grid;place-items:center';
+  mask.innerHTML='<span>加载中</span>';
+  document.body.append(mask);`:""}
   await fetch('/__fixture_collect/${sid}',{method:'POST'});
   ${sid===ids[6]?"history.replaceState(null,'','/p-p-910009999.html');return;":""}
   ${sid===ids[0]?`const challenge=document.createElement('div');
@@ -143,6 +149,9 @@ document.querySelector('#collect').onclick=async()=>{
   notice.textContent='已提交采集任务，可前往采集箱查看或发布';
   document.querySelector('#loading').textContent='';
   setTimeout(()=>notice.remove(),100);
+  ${sid===ids[1]?`await new Promise(resolve=>setTimeout(resolve,1400));
+  await fetch('/__fixture_mask_release');
+  mask.remove();`:""}
   ${sid===ids[8]?`setTimeout(()=>history.replaceState(null,'','/p-p-${finalRedirect}.html'),900);`:""}
 };
 </script>`;
@@ -151,8 +160,14 @@ document.querySelector('#collect').onclick=async()=>{
     await context.route(urlFor(sid),fixturePage);
   }
   await context.route('https://www.shein.com.mx/__fixture_collect/**',route=>{
-    fixtureCollections.push(new URL(route.request().url()).pathname.split('/').at(-1));
+    const sid=new URL(route.request().url()).pathname.split('/').at(-1);
+    fixtureCollections.push(sid);
+    if(sid===ids[1])fixtureMaskVisible=true;
     return route.fulfill({json:{ok:true}});
+  });
+  await context.route('https://www.shein.com.mx/__fixture_mask_release',route=>{
+    fixtureMaskVisible=false;
+    return route.fulfill({status:204});
   });
   const skippedCards=[['910000099','<span class="miaoshou-collected-tag">Duplicated</span>'],['910000098','<span>已采集</span>']];
   const skippedVisits=[],feedsOpened=[];
@@ -222,6 +237,8 @@ document.querySelector('#collect').onclick=async()=>{
     else executionTabs=tabIds;
   }
   assert.deepEqual(fixtureCollections,ids.slice(0,6));
+  assert.equal(lookupsDuringMask,0);
+  report.tests.installedLoadingMaskBlocksReadback=true;
   report.tests.installedCollectionTabReuse={quantities:[1,2,3],triggers:6,tabsPerBatch:[4,4,4]};
   hiddenReceipts.add(ids[6]);
   const drifted=await runCollection(1);

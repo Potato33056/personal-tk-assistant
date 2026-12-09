@@ -56,12 +56,31 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
     ".earth-wxt-collect-panel-button-group earth-wxt-button.earth-wxt-button"
   )].filter(button => normalize(button.textContent) === "采集此商品" && visibleSignal(button)));
   const roots = [...new Set(panels.map(panel => panel.parentElement?.hasAttribute("data-v-app") ? panel.parentElement : panel))];
+  const loadingText = /^(?:(?:正在)?采集中|正在采集(?:商品|产品)?|加载中|正在加载|正在读取商品(?:信息)?)(?:[.…，,。!！]|请稍候)*$/;
   function visibleSignal(element) {
     if (!visible(element)) return false;
     for (let el = element; el; el = el.parentElement || el.getRootNode().host) {
       if (el.matches('[hidden],[aria-hidden="true"],[inert]') || getComputedStyle(el).opacity === "0") return false;
     }
     return true;
+  }
+  function viewportLoading() {
+    const {body, documentElement} = document;
+    if (!body || !documentElement) return false;
+    const {clientWidth:width, clientHeight:height} = documentElement;
+    if (!width || !height) return false;
+    const texts = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const {parentElement, textContent} = texts.currentNode;
+      if (!parentElement || !loadingText.test(normalize(textContent || "")) || !visibleSignal(parentElement)) continue;
+      for (let el = parentElement; el && el !== body && el !== documentElement; el = el.parentElement) {
+        const {position} = getComputedStyle(el);
+        if (position !== "fixed" && position !== "absolute") continue;
+        const {left, top, right, bottom} = el.getBoundingClientRect();
+        if (left <= width * .05 && top <= height * .05 && right >= width * .95 && bottom >= height * .95) return true;
+      }
+    }
+    return false;
   }
   function signals() {
     const entries = [];
@@ -76,8 +95,7 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
         const status = duplicate ? "collectionDuplicate"
           : /^(?:(?:商品|产品)?采集成功|成功采集(?:商品|产品)?)(?:$|[\s，,。！!：:]|\d)/.test(text) ? "collectionSucceeded"
           : /^(?:(?:商品|产品)?采集(?:失败|异常)|无法采集)(?:$|[\s，,。！!：:]|该|此)/.test(text) ? "collectionFailed"
-          : /^(?:(?:正在)?采集中|正在采集(?:商品|产品)?|加载中|正在加载|正在读取商品(?:信息)?)(?:\s*(?:[.…，,。!！]|请稍候))*$/.test(text)
-            ? "collectionLoading" : null;
+          : loadingText.test(text) ? "collectionLoading" : null;
         if (status && visibleSignal(parent)) entries.push({text, status});
       }
     }
@@ -89,6 +107,7 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
     const submissionText = /^已提交采集任务[，,]?可前往采集箱查看或发布[。.]?$/;
     const oldNotices = new Set();
     let submittedAt;
+    let loadingCleared = false;
     function findNotice(node, accept) {
       const checkText = textNode => {
         const text = normalize(textNode.textContent || "").replace(/[，,。.]/g, "");
@@ -147,12 +166,12 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
     let navigationEvidence;
     const navigationApi = globalThis.navigation;
     const navigationHandler = event => {
-      readSubmission(submissionObserver.takeRecords?.() || []);
       let destination;
       try { destination = new URL(event.destination.url); } catch { return; }
       if (destination.origin !== location.origin) return;
       const to = destination.pathname.match(/(?:-p-|\/p-p-)(\d{1,20})\.html$/)?.[1];
       if (!to || to === sourceId) return;
+      read();
       const stack = String(new Error().stack || "").split("\n").slice(1, 7)
         .map(line => line.trim().match(/^at ([A-Za-z_$][\w.$]{0,89})(?: |$)/)?.[1])
         .filter(frame => frame && !/(?:^|\.)navigationHandler$/.test(frame));
@@ -166,26 +185,30 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
     };
     function read() {
       readSubmission(submissionObserver.takeRecords?.() || []);
-      if (submittedAt !== undefined) return {
+      const scoped = inScope();
+      const active = scoped ? signals() : [];
+      const loading = scoped && (active.some(entry => entry.status === "collectionLoading") || viewportLoading());
+      if (scoped && submittedAt !== undefined) loadingCleared = !loading;
+      if (submittedAt !== undefined && loadingCleared) return {
         status:"collectionSubmitted", sourceId, clickedAt:attempts.get(sourceId)?.clickedAt, submittedAt,
         ...(navigationEvidence ? {navigation:navigationEvidence} : {})
       };
-      if (terminal) return {...terminal, sourceId};
-      if (!inScope()) {
+      if (!scoped) {
         terminal = {status: "collectionUnavailable", ...(navigationEvidence ? {navigation:navigationEvidence} : {})};
         dispose();
         return {...terminal, sourceId};
       }
       const now = Date.now();
       lastObservedAt = now;
-      const active = signals();
+      if (submittedAt !== undefined && loading) return {status:"collectionLoading", sourceId, submissionNoticeSeen:true};
+      if (terminal) return {...terminal, sourceId};
       const notices = active.filter(entry => entry.status !== "collectionLoading");
       for (const text of previous) {
         if (!notices.some(entry => entry.text === text)) previous.delete(text);
       }
       const finished = notices.find(entry => !previous.has(entry.text));
       if (finished) pendingResult = {status: finished.status, message: finished.text};
-      if (active.some(entry => entry.status === "collectionLoading") && pendingResult?.status !== "collectionFailed") {
+      if (loading && pendingResult?.status !== "collectionFailed") {
         started = true;
         quietSince = null;
         return {status: "collectionLoading", sourceId};
@@ -213,7 +236,7 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
     read();
   }
   const baseline = signals();
-  if (baseline.some(entry => entry.status === "collectionLoading")) {
+  if (baseline.some(entry => entry.status === "collectionLoading") || viewportLoading()) {
     return {status: "collectionLoading", sourceId, requestNotSent: true};
   }
   if (!buttons.length) return {status: "collectorMissing", sourceId, requestNotSent: true};
