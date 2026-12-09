@@ -93,7 +93,7 @@ function fixture(options={}){
           options.browserNavigation?.(navigation,tab,clock);
           if(options.loseTriggerAfterClick)throw Error('click result lost');
           return respond({sourceId:'123456',status:'collectionTriggered',clickedAt,
-            ...(options.submitOnClick?{submittedAt:clock}:{})});
+            ...(options.submitOnClick?{submittedAt:clock,submissionId:'fixture-submission'}:{})});
         }
         if(options.loseObservation)throw Error('read failed after trigger');
         if(clickedAt===undefined)return respond({sourceId:'123456',status:'collectionUnavailable'});
@@ -101,7 +101,7 @@ function fixture(options={}){
         if(status==='collectionSubmitted'){
           readyToLookup=true;
           events.push(['submission',clock]);
-          return respond({sourceId:'123456',status,clickedAt,submittedAt:clock});
+          return respond({sourceId:'123456',status,clickedAt,submittedAt:clock,submissionId:'fixture-submission'});
         }
         return respond({sourceId:'123456',status,
           ...(status==='collectionLoading'&&options.noticeDuringLoading?{submissionNoticeSeen:true}:{})});
@@ -115,6 +115,10 @@ function fixture(options={}){
         return respond({total:rows.length,ids:rows.map(row=>row.id),
           matches:rows.filter(row=>args[0].items.some(item=>item.sid===row.sid)),
           ...(args[0].captureSourceIds?{sourceIds:rows.map(row=>row.sid)}:{})});
+      }
+      if(func.name==='readWorkbenchNativePage'&&options.nativeFailures&&tab.url===WORKBENCH_COMMON&&args[0].status==='collectFail'){
+        const rows=options.nativeFailures;
+        return respond({total:rows.length,ids:rows.map(row=>row.id),matches:rows.filter(row=>args[0].items.some(item=>item.sid===row.sid))});
       }
       if(func.name==='readWorkbenchNativePage'&&(clickedAt!==undefined||claimed)){
         const [query]=args;
@@ -279,7 +283,9 @@ test('a new pending-box receipt for the clicked tab’s redirect counts once, pr
 test('a redirect already in the pending box before clicking cannot settle the current intent',async()=>{
   const redirect={id:'8201',sid:'372815'};
   const f=fixture({variantAfterClick:redirect.sid,submitOnClick:true,nativeTikTokRows:()=>[redirect],noReceipt:true});
-  assert.equal((await f.create().collect(sourceRow,f.mark)).collectionCheck,'not_in_box');
+  const result=await f.create().collect(sourceRow,f.mark);
+  assert.equal(result.collectionCheck,'common_allocating');
+  assert.equal(result.allocation.sourceId,proof.sourceId);
   assert.equal(f.marks.some(mark=>mark.collected||mark.collectionTrace?.redirectReceiptCandidate),false);
   assert.equal(f.events.filter(([kind])=>kind==='trigger').length,1);
 });
@@ -295,7 +301,9 @@ test('a delayed redirect receipt remains associated with the original click',asy
   const redirect={id:'8201',sid:'372815'};
   let visible=false;
   const f=fixture({variantAfterClick:redirect.sid,submitOnClick:true,nativeTikTokRows:()=>visible?[redirect]:[],noReceipt:true});
-  assert.equal((await f.create().collect(sourceRow,f.mark)).collectionCheck,'not_in_box');
+  const waiting=await f.create().collect(sourceRow,f.mark);
+  assert.equal(waiting.collectionCheck,'common_allocating');
+  assert.equal(waiting.allocation.sourceId,redirect.sid);
   const row={...sourceRow,accountId:'account-A',pending:{kind:'collect',sid:sourceRow.sid,clicked:true},
     collectionTrace:Object.assign({},...f.marks.map(entry=>entry.collectionTrace||{}))};
   assert.equal(row.collectionTrace.redirectReceiptCandidate.sid,redirect.sid);
@@ -491,12 +499,15 @@ test('a dispatch-time existing click has an unknown outcome and is never clicked
   assert.ok(!f.marks.some(mark=>mark.pending===null));
   assert.ok(!f.events.some(([kind])=>kind==='trigger'));
 });
-test('a fresh notice checks immediately and fetches the list once more after five seconds',async()=>{
+test('a matched submission checks at 0, 5, 20 and 60 seconds and keeps its slot when both lists are empty',async()=>{
   const f=fixture({noReceipt:true});
-  assert.equal((await f.create().collect(sourceRow,f.mark)).collectionCheck,'not_in_box');
+  const result=await f.create().collect(sourceRow,f.mark);
+  assert.equal(result.collectionCheck,'common_allocating');
+  assert.equal(result.allocation.receivedAt,undefined);
+  assert.equal(result.allocation.nextCheckAt,660500);
   assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'),[['trigger',0]]);
   assert.deepEqual(f.events.filter(([kind])=>kind==='receipt').map(([,at,sid])=>[at,sid]),
-    [500,5500].map(at=>[at,proof.sourceId]));
+    [500,5500,20500,60500].map(at=>[at,proof.sourceId]));
   assert.ok(f.marks.some(mark=>mark.pending?.kind==='collect'));
   assert.ok(!f.marks.some(mark=>mark.pending===null));
 });
@@ -506,7 +517,7 @@ test('a public receipt found on the second check waits for automatic distributio
   assert.equal(result.collectionCheck,'common_allocating');
   assert.equal(result.allocation.erpId,'552');
   assert.deepEqual(f.events.filter(([kind])=>kind==='receipt').map(([,at])=>at),
-    [500,5500]);
+    [500,5500,20500,60500]);
   assert.ok(!f.events.some(([kind])=>kind==='claim'));
 });
 test('a public receipt already claimed by Miaoshou is still waiting for distribution',async()=>{
@@ -514,14 +525,16 @@ test('a public receipt already claimed by Miaoshou is still waiting for distribu
   const result=await f.create().collect(sourceRow,f.mark);
   assert.equal(result.collectionCheck,'common_allocating');
   assert.equal(result.allocation.erpId,'552');
-  assert.equal(f.clock,500);
+  assert.equal(f.clock,60500);
   assert.ok(!f.events.some(([kind])=>kind==='claim'));
 });
 test('a failed list request preserves the sent operation and does not report a confirmed miss',async()=>{
   const f=fixture({failedPostClickList:true});
-  await assert.rejects(f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown===true);
+  const result=await f.create().collect(sourceRow,f.mark);
+  assert.equal(result.collectionCheck,'common_allocating');
+  assert.equal(result.allocation.receivedAt,undefined);
   assert.ok(!f.marks.some(mark=>mark.pending===null));
-  assert.equal(f.events.filter(([kind])=>kind==='receipt').length,1);
+  assert.equal(f.events.filter(([kind])=>kind==='receipt').length,4);
 });
 test('a preexisting TikTok claim skips the candidate without creating a pending operation',async()=>{
   const f=fixture({previouslyClaimed:true});
@@ -534,8 +547,8 @@ test('loading, generic success and the end of loading leave the click pending wi
   for(const statuses of [['collectionLoading'],['collectionLoading','collectionSucceeded'],['collectionLoading','collectionQuiet']]){
     const f=fixture({statuses,directReceipt:true});
     await assert.rejects(f.create().collect(sourceRow,f.mark),
-      error=>error.outcomeUnknown===true&&error.requestNotSent===false&&/未收到本次妙手提交提示/.test(error.message));
-    assert.equal(f.clock,60000);
+      error=>error.outcomeUnknown===true&&error.requestNotSent===false&&/未收到本次妙手提交成功响应/.test(error.message));
+    assert.equal(f.clock,120000);
     assert.deepEqual(f.events.filter(([kind])=>['trigger','receipt','claim'].includes(kind)),[['trigger',0]]);
     const dispatched=f.events.findIndex(([kind])=>kind==='trigger');
     assert.ok(!f.events.slice(dispatched+1).some(([kind,func,args])=>kind==='script'&&func==='erpPage'&&args[0].action==='lookup'));
@@ -543,17 +556,17 @@ test('loading, generic success and the end of loading leave the click pending wi
     assert.ok(!f.marks.some(mark=>mark.pending===null||mark.collectionTrace?.submittedAt!==undefined));
   }
 });
-test('slow loading is followed by an immediate lookup only when the submission notice appears',async()=>{
-  const f=fixture({statuses:[...Array(60).fill('collectionLoading'),'collectionSubmitted'],directReceipt:true});
+test('a submission response can arrive after a minute of plugin loading',async()=>{
+  const f=fixture({statuses:[...Array(122).fill('collectionLoading'),'collectionSubmitted'],directReceipt:true});
   assert.equal((await f.create().collect(sourceRow,f.mark)).collected,true);
   assert.deepEqual(f.events.filter(([kind])=>['trigger','submission','receipt'].includes(kind)),
-    [['trigger',0],['submission',30000],['receipt',30000,proof.sourceId]]);
+    [['trigger',0],['submission',61000],['receipt',61000,proof.sourceId]]);
 });
 test('a submission notice with a persistent loading mask leaves the intent pending',async()=>{
   const f=fixture({statuses:['collectionLoading'],noticeDuringLoading:true,directReceipt:true});
   await assert.rejects(f.create().collect(sourceRow,f.mark),
-    error=>error.outcomeUnknown===true&&/加载尚未结束/.test(error.message));
-  assert.equal(f.clock,60000);
+    error=>error.outcomeUnknown===true&&/未收到本次妙手提交成功响应/.test(error.message));
+  assert.equal(f.clock,120000);
   assert.ok(f.marks.some(mark=>mark.collectionTrace?.pluginStatus==='submissionLoading'));
   assert.ok(f.marks.some(mark=>mark.pending?.awaitingSubmissionNotice));
   assert.ok(!f.marks.some(mark=>mark.pending===null||mark.collectionTrace?.submittedAt!==undefined));
@@ -685,6 +698,20 @@ test('one fresh TikTok list matches multiple public receipts and keeps account s
   assert.deepEqual(lookups[0][2][0].items.map(item=>item.sid),['123456','123457']);
   f.setAccount('account-B');
   await assert.rejects(exec.verifyAllocations(rows),error=>error.scopeChanged===true);
+});
+test('background allocation only settles failure for fresh records without a TikTok match',async()=>{
+  const before='2026-12-01 08:59:59',after='2026-12-01 09:00:01';
+  const nativeFailures=[
+    {id:'881',sid:'123456',recordAt:after},
+    {id:'882',sid:'123457',recordAt:before},
+    {id:'883',sid:'123458',recordAt:after}
+  ];
+  const f=fixture({nativeFailures,nativeTikTokRows:()=>[{id:'884',sid:'123458'},{id:'885',sid:'123458'}]});
+  const rows=nativeFailures.map(({id,sid})=>({id,sid,accountId:'account-A',pending:{
+    allocation:{sourceId:sid},clickedAt:Date.parse('2026-12-01T09:00:00+08:00'),failureBaseline:'',submissionId:'test-'+sid
+  }}));
+  const receipts=await f.create().verifyAllocations(rows);
+  assert.deepEqual(receipts.map(({sourceId,collectionCheck})=>[sourceId,collectionCheck]),[['123456','failed_current']]);
 });
 test('a later read failure cannot erase a collector request already sent',async()=>{
   const f=fixture({loseObservation:true}),row={sid:'123456',url:'https://www.shein.com.mx/p-p-123456.html'};

@@ -48,7 +48,7 @@ export function collectionActions(run){
   const actions={verify:[],claim:[],retry:[]};
   let available=collectionQuota(run)?.available??Infinity;
   for(const item of Object.values(run.items||{})){
-    if(isPublishedPrecheckSlot(item)||item.awaitingAllocation||item.collectionSlot==='allocating')continue;
+    if(isPublishedPrecheckSlot(item)||item.awaitingSubmissionResponse||item.awaitingAllocation||item.collectionSlot==='allocating')continue;
     if(item.collectionSlot==='unknown'||item.collectionPending)actions.verify.push(item.id);
     else if(item.collectionSlot==='claim')actions.claim.push(item.id);
     else if(item.retryable&&item.outcome==='review'){
@@ -78,12 +78,16 @@ export function productSummary(row){
   result.hasPending=row.pending?1:0;
   if(row.pending)result.pending={id:row.pending.id,kind:row.pending.kind,startedAt:row.pending.startedAt,unknown:row.pending.unknown===true,...(row.pending.readbackExhausted?{readbackExhausted:true}:{})};
   if(row.pending?.awaitingSubmissionNotice)result.pending.awaitingSubmissionNotice=true;
-  if(row.pending?.allocation)result.pending.awaitingAllocation=true;
+  if(row.pending?.responseRequired&&row.pending.awaitingSubmissionNotice)result.pending.awaitingSubmissionResponse=true;
+  if(row.pending?.allocation){
+    result.pending.awaitingAllocation=true;
+    if(row.pending.allocation.nextCheckAt)result.pending.nextAllocationCheckAt=row.pending.allocation.nextCheckAt;
+  }
   if(row.permissions)result.permissions=clone(row.permissions);
   return result;
 }
 export function runSummary(run){
-  const fields=['id','workflow','status','workerId','quantity','current','sourceId','stage','stageKey','stageStartedAt','attention','note','createdAt','updatedAt','waiting','progress','remaining','accountId','parentRunId','collectionBlock','selectionExhausted','collectionFixed','collectionHold','collectionIssue','collectionReadback'];
+  const fields=['id','workflow','status','workerId','quantity','current','sourceId','stage','stageKey','stageStartedAt','attention','note','createdAt','updatedAt','waiting','progress','remaining','accountId','parentRunId','collectionBlock','selectionExhausted','collectionFixed','collectionHold','collectionClosed','collectionIssue','collectionReadback'];
   const result=Object.fromEntries(fields.filter(key=>run[key]!==undefined).map(key=>[key,clone(run[key])]));
   result.accountId=run.accountId||'';
   result.completed=run.done?.length??run.completed??0;result.succeeded=run.succeeded||0;result.issues=run.issues||0;result.callCount=run.calls?.length??run.callCount??0;
@@ -105,6 +109,18 @@ export function normalizeWorkbenchQuery(input={}){
   return {view:['workbench','workbench-publish','workbench-tasks'].includes(input.view)?input.view:'workbench',filter,keyword:String(input.keyword||'').trim().toLocaleLowerCase().slice(0,500),sort:input.sort==='oldest'?'oldest':'newest',page:Math.max(1,Math.floor(Number(input.page)||1)),pageSize,recycle:input.recycle===true,issueKind:String(input.issueKind||'all')};
 }
 export const workbenchQueryKey=(query,selectedIds=[])=>fingerprint({query:normalizeWorkbenchQuery(query),selectedIds:[...new Set(selectedIds.map(String))].sort()});
+export function nextCollectionAlarm(rows,since){
+  let earliest=Infinity;
+  for(const row of rows){
+    const pending=row.pending;
+    if(!pending||row.removed)continue;
+    if(since===undefined)return 0;
+    if(pending.awaitingAllocation||pending.allocation){
+      earliest=Math.min(earliest,pending.nextAllocationCheckAt||pending.allocation?.nextCheckAt||0);
+    }else if(['collect','claim'].includes(pending.kind)&&!pending.awaitingSubmissionNotice&&!pending.readbackExhausted&&pending.startedAt>=since)return 0;
+  }
+  return earliest===Infinity?null:earliest;
+}
 export function queryWorkbenchSummaries(products,runs,accountId,input={},selectedIds=[]){
   const query=normalizeWorkbenchQuery(input),counts={all:0,candidate:0,collected:0,ready:0,review:0,published:0,pending:0,running:0,removed:0},selected=new Set(selectedIds.map(String));
   const selection={ids:[],readyIds:[],pendingIds:[],issueIds:[]};let matches=[];

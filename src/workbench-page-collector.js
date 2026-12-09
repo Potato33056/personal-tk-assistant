@@ -103,61 +103,44 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
   }
   function watch(baseline) {
     const previous = new Set(baseline.filter(entry => entry.status !== "collectionLoading").map(entry => entry.text));
-    const submissionWords = "已提交采集任务可前往采集箱查看或发布";
-    const submissionText = /^已提交采集任务[，,]?可前往采集箱查看或发布[。.]?$/;
-    const oldNotices = new Set();
+    const requestType = "__$$earth_browser_extension$$__service_request_key__";
+    const responseType = "__$$earth_browser_extension$$__service_response_key__";
+    const requests = new Set();
     let submittedAt;
-    let loadingCleared = false;
-    function findNotice(node, accept) {
-      const checkText = textNode => {
-        const text = normalize(textNode.textContent || "").replace(/[，,。.]/g, "");
-        if (!text || !submissionWords.includes(text)) return;
-        for (let element = textNode.parentElement; element; element = element.parentElement) {
-          const content = normalize(element.textContent || "");
-          if (content.length > submissionWords.length + 2) return;
-          if (submissionText.test(content) && visibleSignal(element)) {
-            accept(element);
-            return;
-          }
+    let submissionId;
+    function readSubmission(event) {
+      if (submittedAt !== undefined || attempts.get(sourceId)?.clickedAt === undefined ||
+          event.source !== window || event.origin !== location.origin) return;
+      const {type, message} = event.data || {};
+      const uuid = message?.uuid;
+      if (message?.["__$$__MESSAGE__$$__"] !== true || message.key !== "plwFetch" ||
+          typeof uuid !== "string" || !/^[\w-]{1,64}$/.test(uuid)) return;
+      if (type === requestType) {
+        if (!inScope()) return;
+        const params = message.data?.params?.[0];
+        if (params?.method !== "POST" || params.url !== "https://erp.91miaoshou.com/api/open/niu/push_collect_box" ||
+            params.data?.isAutoPublish !== 0) return;
+        let items;
+        try { items = JSON.parse(params.data.itemSimpleDetails); } catch { return; }
+        if (!items || typeof items !== "object" || Array.isArray(items) || Object.keys(items).length !== 1 ||
+            !Object.hasOwn(items, sourceId)) return;
+        const item = items[sourceId];
+        if (String(item?.itemId ?? "") !== sourceId) return;
+        if (item.itemUrl) {
+          try {
+            const url = new URL(item.itemUrl);
+            if (url.origin !== location.origin || productId(url.pathname) !== sourceId) return;
+          } catch { return; }
         }
-      };
-      if (node.nodeType === 3) {
-        checkText(node);
-      } else {
-        const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-        while (texts.nextNode()) checkText(texts.currentNode);
+        requests.add(uuid);
+      } else if (type === responseType && requests.delete(uuid) && !message.response?.error &&
+                 message.response?.result?.result === "success") {
+        submittedAt = Date.now();
+        submissionId = uuid;
+        window.removeEventListener("message", readSubmission);
       }
     }
-    if (document.body) findNotice(document.body, element => oldNotices.add(element));
-    function readSubmission(records) {
-      if (submittedAt !== undefined || attempts.get(sourceId)?.clickedAt === undefined || !inScope()) return;
-      for (const element of oldNotices) {
-        if (!element.isConnected || !submissionText.test(normalize(element.textContent || "")) || !visibleSignal(element))
-          oldNotices.delete(element);
-      }
-      const accept = element => {
-        for (const old of oldNotices) {
-          if (old === element || old.contains(element) || element.contains(old)) return;
-        }
-        submittedAt ??= Date.now();
-      };
-      for (const record of records) {
-        if (record.type === "childList") {
-          for (const node of record.addedNodes) findNotice(node, accept);
-        } else {
-          findNotice(record.target, accept);
-        }
-        if (submittedAt !== undefined) {
-          submissionObserver.disconnect();
-          return;
-        }
-      }
-    }
-    const submissionObserver = new MutationObserver(readSubmission);
-    if (document.body) submissionObserver.observe(document.body, {
-      subtree:true, childList:true, characterData:true, attributes:true,
-      attributeFilter:["class", "style", "hidden", "aria-hidden", "inert"]
-    });
+    window.addEventListener("message", readSubmission);
     let pendingResult;
     let terminal;
     let started = false;
@@ -180,17 +163,15 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
     };
     const dispose = () => {
       observer.disconnect();
-      submissionObserver.disconnect();
+      window.removeEventListener("message", readSubmission);
       navigationApi?.removeEventListener("navigate", navigationHandler);
     };
     function read() {
-      readSubmission(submissionObserver.takeRecords?.() || []);
       const scoped = inScope();
       const active = scoped ? signals() : [];
       const loading = scoped && (active.some(entry => entry.status === "collectionLoading") || viewportLoading());
-      if (scoped && submittedAt !== undefined) loadingCleared = !loading;
-      if (submittedAt !== undefined && loadingCleared) return {
-        status:"collectionSubmitted", sourceId, clickedAt:attempts.get(sourceId)?.clickedAt, submittedAt,
+      if (submittedAt !== undefined) return {
+        status:"collectionSubmitted", sourceId, clickedAt:attempts.get(sourceId)?.clickedAt, submittedAt, submissionId,
         ...(navigationEvidence ? {navigation:navigationEvidence} : {})
       };
       if (!scoped) {
@@ -200,7 +181,6 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
       }
       const now = Date.now();
       lastObservedAt = now;
-      if (submittedAt !== undefined && loading) return {status:"collectionLoading", sourceId, submissionNoticeSeen:true};
       if (terminal) return {...terminal, sourceId};
       const notices = active.filter(entry => entry.status !== "collectionLoading");
       for (const text of previous) {
@@ -252,8 +232,8 @@ export function inspectPage(requestedSourceId = null, observeOnly = false, scope
   const clickedAt = Date.now();
   attempts.get(sourceId).clickedAt = clickedAt;
   button.click();
-  const {submittedAt} = attempts.get(sourceId).read();
+  const {submittedAt, submissionId} = attempts.get(sourceId).read();
   const navigation = attempts.get(sourceId).navigation();
   return {status: "collectionTriggered", sourceId, clickedAt,
-    ...(submittedAt !== undefined ? {submittedAt} : {}), ...(navigation ? {navigation} : {})};
+    ...(submittedAt !== undefined ? {submittedAt, submissionId} : {}), ...(navigation ? {navigation} : {})};
 }

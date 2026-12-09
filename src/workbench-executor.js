@@ -24,7 +24,15 @@ const unsent=message=>fail(message,{requestNotSent:true});
 const changed=message=>fail(message,{requestNotSent:true,scopeChanged:true});
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const collectionReceiptRetryMs=5000;
-const collectionSubmissionWaitMs=60000;
+const collectionSubmissionWaitMs=120000;
+const collectionReadbackOffsets=[0,5000,20000,60000];
+const collectionLateReadbackMs=600000;
+function currentCollectionFailure(record,baseline,clickedAt){
+  const key=record.erpId&&record.recordAt?record.erpId+' '+record.recordAt:'';
+  const createdAt=Date.parse(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(record.recordAt)?record.recordAt.replace(' ','T')+'+08:00':record.recordAt);
+  return record.found&&typeof baseline==='string'&&key&&key!==baseline&&
+    Number.isFinite(clickedAt)&&createdAt>=Math.floor(clickedAt/1000)*1000?key:'';
+}
 const collectionSubmissionPollMs=500;
 const verificationStableMs=1500;
 const verificationLoadLimitMs=3000;
@@ -760,15 +768,31 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       const sid=String(row.sid),actual=row.pending.allocation.sourceId;
       const original=records.filter(record=>record.sid===sid);
       const candidates=original.length?original:records.filter(record=>record.sid===actual);
-      return {row,candidate:candidates.length===1?candidates[0]:null};
+      return {row,candidate:candidates.length===1?candidates[0]:null,missing:candidates.length===0};
     });
     const counts=new Map();
     for(const {candidate} of matches)if(candidate)counts.set(candidate.id,(counts.get(candidate.id)||0)+1);
-    return matches.flatMap(({row,candidate})=>!candidate||counts.get(candidate.id)!==1?[]:[{
+    const receipts=matches.flatMap(({row,candidate})=>!candidate||counts.get(candidate.id)!==1?[]:[{
       id:row.id,sourceId:String(row.sid),accountId:boundAccount,found:true,collected:true,collectionCheck:'tiktok_pending',
       erpId:candidate.id,collectionRecordAt:candidate.recordAt,
       ...(candidate.sid!==String(row.sid)?{collectionReceiptSourceId:candidate.sid}:{})
     }]);
+    const missing=matches.filter(({row,missing})=>missing&&row.pending.submissionId&&typeof row.pending.failureBaseline==='string');
+    if(!missing.length)return receipts;
+    try{
+      const tab=tabs.find(item=>item.url===WORKBENCH_COMMON&&!item.pendingUrl);
+      const common=tab?await probe(tab,false,boundAccount):await open('common',WORKBENCH_COMMON,false,{readOnly:true});
+      if(!common.connected||common.accountId!==boundAccount)return receipts;
+      const {records:failed}=await readNativeRecords(common,missing.map(({row})=>({id:'',sid:String(row.sid)})),{box:'common',status:'collectFail'});
+      for(const {row} of missing){
+        const records=failed.filter(record=>record.sid===String(row.sid));
+        if(records.length!==1)continue;
+        const [{id,recordAt}]=records;
+        const failureKey=currentCollectionFailure({found:true,erpId:id,recordAt},row.pending.failureBaseline,row.pending.clickedAt);
+        if(failureKey)receipts.push({id:row.id,sourceId:String(row.sid),accountId:boundAccount,found:true,collectionCheck:'failed_current',failureKey});
+      }
+    }catch{}
+    return receipts;
   }
   const collectionDiagnostic=(sid,message)=>onProgress({sourceId:sid,collectionEvents:[message]});
   async function waitForCollector(bound,anchor,deadline){
@@ -845,7 +869,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
   async function collect(row,mark=async()=>{},prepared,{claim=false}={}){
     const sid=String(row.sid),url=sourceClean(row.url);
     if(workbenchSourceId(url)!==sid)throw unsent('货源 ID 与商品链接不一致。');
-    let unresolvedIntent=false,origin='claimed',observedNavigation,pageNavigation,navigationMonitor,clickedAt,submittedAt,alternate;
+    let unresolvedIntent=false,origin='claimed',observedNavigation,pageNavigation,navigationMonitor,clickedAt,submittedAt,submissionId,alternate;
     const finishNavigation=lastUrl=>{
       const trace=navigationMonitor?.finish(pageNavigation,lastUrl);
       navigationMonitor=undefined;
@@ -862,6 +886,14 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       await sleep(collectionReceiptRetryMs);
       await ready();
       return afterVerification(read,row);
+    };
+    const waitForReadback=async until=>{
+      while(now()<until){
+        await sleep(Math.min(15000,until-now()));
+        await ready();
+        // Check the owned tab while waiting so Chrome keeps the active task alive.
+        await tabsGet(runtime.tabs.erp);
+      }
     };
     const notInBox=()=>({sourceId:sid,accountId:boundAccount,collectionCheck:'not_in_box'});
     await onProgress({stage:'box',label:'核对采集箱记录',sourceId:String(row.sid)});
@@ -913,7 +945,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           if(!latest.accepted)throw fail(latest.reason,{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
           return latest;
         },row);
-        await mark({sourceProof:actual,sourceTitle:actual.title,image:actual.image,collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now(),failureBaseline,autoAllocate:true,awaitingSubmissionNotice:true,...(sourceNavigation?.sourceId===sid?{sourceNavigation}: {})},collectionTrace:{sourceId:sid},stage:'已登记采集操作'});
+        await mark({sourceProof:actual,sourceTitle:actual.title,image:actual.image,collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now(),failureBaseline,autoAllocate:true,responseRequired:true,awaitingSubmissionNotice:true,...(sourceNavigation?.sourceId===sid?{sourceNavigation}: {})},collectionTrace:{sourceId:sid},stage:'已登记采集操作'});
         unresolvedIntent=true;
         navigationMonitor=observeCollectionNavigation({chromeApi,tabId:bound.tabId,url:bound.url,now,
           onUrlChanged:url=>{observedNavigation??=collectionNavigation(sid,url,now(),'tabs.onUpdated');}});
@@ -961,7 +993,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         await collectionDiagnostic(sid,'记录点击后跳转的货源 '+alternate+'，供入箱核验使用。');
       };
       if(submittedAt===undefined){
-        await onProgress({stage:'collect_submit_wait',label:'等待妙手提交采集任务',sourceId:sid});
+        await onProgress({stage:'collect_submit_wait',label:'等待妙手提交响应',sourceId:sid});
         const submissionDeadline=(clickedAt??now())+collectionSubmissionWaitMs;
         let pluginStatus;
         while(submittedAt===undefined&&now()<=submissionDeadline){
@@ -970,7 +1002,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
             const result=await invoke(bound,inspectPage,[sid,true,collectorScope(bound)],{account:false,onResult:async value=>{
               if(value.navigation)pageNavigation=value.navigation;
               if(value.status==='collectionSubmitted'&&captureSubmission(value)){
-                await mark({collectionClick:'collect',collectionTrace:{clickedAt,submittedAt},stage:'妙手已提交采集任务'});
+                await mark({collectionClick:'collect',collectionTrace:{clickedAt,submittedAt,submissionId},stage:'妙手已提交采集任务'});
               }
             }});
             if(result.status==='collectionUnavailable'||result.status==='sourceChanged')break;
@@ -993,36 +1025,48 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         }
         if(submittedAt===undefined){
           await observeRedirectReceipt();
-          const reason=pluginStatus==='submissionLoading'?'妙手已显示提交提示，加载尚未结束':'未收到本次妙手提交提示';
-          throw fail(reason+'，结果待核对。可等插件处理完后手动核验入箱。',{outcomeUnknown:true});
+          throw fail('未收到本次妙手提交成功响应，保留本次采集名额。',{outcomeUnknown:true});
         }
       }
-      const receipt=await readInbox(async()=>{
+      await onProgress({stage:'collect_wait',label:'按货源 ID 核验入箱',sourceId:sid});
+      let receipt;
+      let common;
+      for(const offset of collectionReadbackOffsets){
+        await waitForReadback(submittedAt+offset);
         await observeRedirectReceipt();
-        const pending=await lookup(sid,'notPublished','tiktok',false,{alternate,requireList:true});
-        if(pending.found)return {pending};
-        const options={alternate,requireList:true};
-        const unclaimed=await lookup(sid,'noClaimed','common',false,options);
-        const commonReceipt=unclaimed.found?unclaimed:await lookup(sid,'claimed','common',false,options);
-        if(commonReceipt.found)return {common:commonReceipt};
-        return null;
-      });
+        try{
+          const pending=await lookup(sid,'notPublished','tiktok',false,{alternate,requireList:true});
+          if(pending.found){receipt=pending;break;}
+          if(!common){
+            const options={alternate,requireList:true};
+            const unclaimed=await lookup(sid,'noClaimed','common',false,options);
+            const result=unclaimed.found?unclaimed:await lookup(sid,'claimed','common',false,options);
+            if(result.found)common=result;
+            else{
+              const failure=await lookup(sid,'collectFail','common',false,{requireList:true});
+              const failureKey=currentCollectionFailure(failure,failureBaseline,clickedAt);
+              if(failureKey)return {sourceId:sid,accountId:boundAccount,collectionCheck:'failed_current',failureKey};
+            }
+          }
+        }catch(error){
+          if(error.interrupted||error.scopeChanged||error.verification||error.code==='WORKBENCH_STALE')throw error;
+        }
+      }
       if(!receipt)await observeRedirectReceipt();
       const lastTab=await tabsGet(bound.tabId),lastUrl=lastTab?.pendingUrl||lastTab?.url;
       observedNavigation??=collectionNavigation(sid,lastUrl,now(),'tabs.get');
       const trace=finishNavigation(lastUrl);
       origin='new';
-      if(receipt?.pending){
-        const result=confirmed(receipt.pending.sourceId===alternate&&alternate?'new':origin,receipt.pending);
+      if(receipt){
+        const result=confirmed(origin,receipt);
         await mark({...result,collectorConfirmed:true,pending:null,collectionTrace:{...trace,readback:'tiktok_pending'}});
         return result;
       }
-      if(!receipt?.common){
-        if(trace?.dispatchAt!==undefined)await mark({collectionTrace:trace});
-        return notInBox();
-      }
       if(trace?.dispatchAt!==undefined)await mark({collectionTrace:trace});
-      return allocationReceipt(sid,receipt.common);
+      const waiting=allocationReceipt(sid,common||{sourceId:alternate||sid});
+      if(!common)delete waiting.allocation.receivedAt;
+      waiting.allocation.nextCheckAt=now()+collectionLateReadbackMs;
+      return waiting;
     }
     const bound=await open('common',WORKBENCH_COMMON);
     await onProgress({stage:'claim',label:'认领到 TikTok 采集箱',sourceId:sid});
@@ -1077,10 +1121,12 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     }
     function captureSubmission(result){
       if(result.sourceId!==sid||!Number.isFinite(result.clickedAt)||!Number.isFinite(result.submittedAt)||
+         typeof result.submissionId!=='string'||!(/^[\w-]{1,64}$/).test(result.submissionId)||
          result.submittedAt<result.clickedAt||result.submittedAt-result.clickedAt>collectionSubmissionWaitMs||
          (clickedAt!==undefined&&clickedAt!==result.clickedAt))return false;
       clickedAt=result.clickedAt;
       submittedAt=result.submittedAt;
+      submissionId=result.submissionId;
       return true;
     }
     async function dispatchCollection(bound,func,args,kind,account,isTriggered){
@@ -1097,7 +1143,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
             }
             await mark({collectionClick:kind,...(kind==='collect'?{collectionTrace:{dispatchAt,
               ...(Number.isFinite(value.clickedAt)?{clickedAt:value.clickedAt}:{}),
-              ...(submittedAt!==undefined?{submittedAt}:{})}}:{}),
+              ...(submittedAt!==undefined?{submittedAt,submissionId}:{})}}:{}),
               stage:kind==='collect'?(submittedAt===undefined?'采集按钮已触发':'妙手已提交采集任务'):'认领按钮已触发'});
           }
         }});

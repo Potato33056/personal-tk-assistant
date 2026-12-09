@@ -158,8 +158,17 @@ function collectorFixture({colors=[],selected=[],product=sourceId,withPanel=true
   };
   let notices=oldNotice?[makeNotice(oldNotice)]:[];
   let observeNotices;
+  const listeners=new Set();
+  const window={addEventListener(type,listener){if(type==='message')listeners.add(listener);},removeEventListener(type,listener){if(type==='message')listeners.delete(listener);}};
+  function pluginMessage(kind,uuid,sid=sourceId){
+    const message={uuid,key:'plwFetch','__$$__MESSAGE__$$__':true};
+    if(kind==='request')message.data={params:[{method:'POST',url:'https://erp.91miaoshou.com/api/open/niu/push_collect_box',
+      data:{isAutoPublish:0,itemSimpleDetails:JSON.stringify({[sid]:{itemId:sid}})}}]};
+    else message.response={result:{result:'success'},error:null};
+    for(const listener of listeners)listener({source:window,origin:new URL(url).origin,data:{type:'__$$earth_browser_extension$$__service_'+kind+'_key__',message}});
+  }
   const inspect=isolated(inspectPage,{
-    location:new URL(url+search),URL,getComputedStyle:node=>({...getComputedStyle(),position:node===overlay?'fixed':'static'}),Date:{now:()=>now},
+    location:new URL(url+search),URL,window,getComputedStyle:node=>({...getComputedStyle(),position:node===overlay?'fixed':'static'}),Date:{now:()=>now},
     Node:{TEXT_NODE:3},NodeFilter:{SHOW_TEXT:4},setTimeout(){},
     navigation:{addEventListener(_type,listener){navigate=listener;},removeEventListener(){}},
     MutationObserver:class {
@@ -184,7 +193,7 @@ function collectorFixture({colors=[],selected=[],product=sourceId,withPanel=true
       }
     }
   });
-  return {inspect:(id=sourceId,observe=false)=>inspect(id,observe,{url}),advance(at,text){now=at;signal=text;},
+  return {inspect:(id=sourceId,observe=false)=>inspect(id,observe,{url}),pluginMessage,advance(at,text){now=at;signal=text;},
     setFullscreenLoading(shown){fullscreenLoading=shown;},
     addNotice(text,shown){
       const node=makeNotice(text,shown);
@@ -197,7 +206,7 @@ function collectorFixture({colors=[],selected=[],product=sourceId,withPanel=true
     clicks:()=>clicks};
 }
 
-test('only a new visible submission toast outside the plugin panel is latched for this click',()=>{
+test('a toast, a different source and an unrelated reply cannot authorize a box check',()=>{
   const text='已提交采集任务，可前往采集箱查看或发布';
   const f=collectorFixture({oldNotice:text});
   assert.equal(f.inspect().submittedAt,undefined);
@@ -209,15 +218,19 @@ test('only a new visible submission toast outside the plugin panel is latched fo
   f.advance(14500,'正在采集');
   f.addNotice(text+'。');
   f.removeNotices();
-  const loading=f.inspect(sourceId,true);
-  assert.deepEqual([loading.status,loading.submissionNoticeSeen,loading.submittedAt],['collectionLoading',true,undefined]);
-  f.advance(14800,'');
+  f.pluginMessage('request','wrong-source','999999');
+  f.pluginMessage('response','wrong-source');
+  f.pluginMessage('response','not-requested');
+  assert.equal(f.inspect(sourceId,true).status,'collectionLoading');
+  f.pluginMessage('request','current-submission');
+  f.advance(14800,'正在采集');
+  f.pluginMessage('response','current-submission');
   const result=f.inspect(sourceId,true);
-  assert.deepEqual([result.status,result.sourceId,result.clickedAt,result.submittedAt],['collectionSubmitted',sourceId,0,14500]);
+  assert.deepEqual([result.status,result.sourceId,result.clickedAt,result.submittedAt,result.submissionId],['collectionSubmitted',sourceId,0,14800,'current-submission']);
   assert.equal(f.clicks(),1);
 });
 
-test('a full-page loading mask holds the synchronous submission and releases it after the mask disappears',()=>{
+test('a full-page loading mask blocks a new click and a toast cannot authorize a box check',()=>{
   const f=collectorFixture({onClick(){
     f.setFullscreenLoading(true);
     f.addNotice('已提交采集任务，可前往采集箱查看或发布');
@@ -232,9 +245,9 @@ test('a full-page loading mask holds the synchronous submission and releases it 
   f.removeNotices();
   f.addNotice('加载中'); // A label outside the full-screen mask is not the loading overlay.
   f.advance(8000,'');
-  assert.equal(f.inspect(sourceId,true).submissionNoticeSeen,true);
+  assert.equal(f.inspect(sourceId,true).status,'collectionLoading');
   f.setFullscreenLoading(false);
-  assert.equal(f.inspect(sourceId,true).status,'collectionSubmitted');
+  assert.notEqual(f.inspect(sourceId,true).status,'collectionSubmitted');
   assert.equal(f.clicks(),1);
 });
 

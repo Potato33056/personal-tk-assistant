@@ -4,6 +4,7 @@ import {createWorkbenchAi,loadWorkbenchResources} from './workbench-ai.js';
 import {createPhoneModelCatalog} from './workbench-phone-models.js';
 import {createWorkbenchShortcutReader} from './workbench-shortcuts.js';
 import {readAiHistoryTask} from './ai-history.js';
+import {nextCollectionAlarm} from './workbench-query.js';
 const ALARM='personal-workbench-recovery';
 export function trustedWorkbenchSender(chromeApi,sender){
  if(sender?.id!==chromeApi.runtime.id||typeof sender.url!=='string')return false;
@@ -16,15 +17,16 @@ export function installWorkbenchBridge({chromeApi=globalThis.chrome,createExecut
  const schedule=async()=>{
   if(!chromeApi.alarms)return;
   const collectionSince=Date.now()-collectionReadbackWindow;
-  let pending;
-  if(store.readActivity){const activity=await store.readActivity({collectionSince});pending=activity.pending||activity.active;}
+  let next;
+  if(store.readActivity){const activity=await store.readActivity({collectionSince});next=activity.active?0:activity.nextCollectionAt??(activity.pending?0:null);}
   else{
     const state=await store.read();
-    pending=state.products.some(row=>!row.removed&&(row.pending?.allocation||
-      ['collect','claim'].includes(row.pending?.kind)&&!row.pending.awaitingSubmissionNotice&&!row.pending.readbackExhausted&&row.pending.startedAt>=collectionSince))||
-      state.runs.some(run=>['queued','running','pausing','stopping'].includes(run.status));
+    next=state.runs.some(run=>['queued','running','pausing','stopping'].includes(run.status))?0:nextCollectionAlarm(state.products,collectionSince);
   }
-  if(pending)await chromeApi.alarms.create(ALARM,{delayInMinutes:.5});else await chromeApi.alarms.clear(ALARM);
+  if(next===null){await chromeApi.alarms.clear(ALARM);return;}
+  const delayInMinutes=Math.max(.5,(next-Date.now())/60000);
+  const scheduled=await chromeApi.alarms.get?.(ALARM);
+  if(!scheduled||scheduled.scheduledTime>Date.now()+delayInMinutes*60000)await chromeApi.alarms.create(ALARM,{delayInMinutes});
  };
  const notify=event=>{try{chromeApi.runtime.sendMessage({type:event?.type==='SUSPENDED_CAPTCHA'?'SUSPENDED_CAPTCHA':'WORKBENCH_CHANGED'}).catch(()=>{})}catch{}};
  const loadShortcuts=createWorkbenchShortcutReader({storage:chromeApi.storage?.local,readTask:readAiHistoryTask});

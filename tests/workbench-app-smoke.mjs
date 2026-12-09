@@ -136,6 +136,10 @@ try{
 window.gbRawData = ${JSON.stringify({modules:{productInfo:{goods_id:sid}}})};
 document.querySelector('#collect').onclick=async()=>{
   document.querySelector('#loading').textContent='正在采集';
+  const message={uuid:crypto.randomUUID(),key:'plwFetch','__$$__MESSAGE__$$__':true,
+    data:{params:[{method:'POST',url:'https://erp.91miaoshou.com/api/open/niu/push_collect_box',data:{
+      isAutoPublish:0,itemSimpleDetails:JSON.stringify({'${sid}':{itemId:'${sid}',itemUrl:location.href}})}}]}};
+  window.postMessage({type:'__$$earth_browser_extension$$__service_request_key__',message},location.origin);
   ${sid===ids[1]?`const mask=document.createElement('div');
   mask.style.cssText='position:fixed;inset:0;background:#0008;display:grid;place-items:center';
   mask.innerHTML='<span>加载中</span>';
@@ -154,6 +158,7 @@ document.querySelector('#collect').onclick=async()=>{
   ${sid===ids[1]?`await new Promise(resolve=>setTimeout(resolve,1400));
   await fetch('/__fixture_mask_release');
   mask.remove();`:""}
+  window.postMessage({type:'__$$earth_browser_extension$$__service_response_key__',message:{...message,response:{result:{result:'success'},error:null}}},location.origin);
   ${sid===ids[8]?`setTimeout(()=>history.replaceState(null,'','/p-p-${finalRedirect}.html'),900);`:""}
 };
 </script>`;
@@ -199,7 +204,7 @@ document.querySelector('#collect').onclick=async()=>{
     }
     assert.equal(started.ok,true,started.error);
     let records;
-    const deadline=Date.now()+65000;
+    const deadline=Date.now()+145000;
     do{
       records=(await rpc('records',{runId:started.data.runId})).data?.run;
       if(['finished','blocked','incomplete','interrupted','waiting_verification'].includes(records?.status))break;
@@ -219,7 +224,7 @@ document.querySelector('#collect').onclick=async()=>{
     if(quantity===1){
       const details=await rpc('records',{runId,pageSize:100});
       assert.ok(details.data.events.some(event=>event.stage==='SUSPENDED_CAPTCHA'));
-      assert.ok(details.data.events.some(event=>event.message.includes('已收到本次提交提示')));
+      assert.ok(details.data.events.some(event=>event.message.includes('已收到本次提交成功响应')));
       const timedOut=details.data.items.find(item=>item.sid===detailTimeoutSid);
       assert.equal(timedOut?.outcome,'skip',JSON.stringify(details.data.items));
       assert.match(timedOut.error,/详情属性未加载完整/);
@@ -228,7 +233,7 @@ document.querySelector('#collect').onclick=async()=>{
       assert.equal(fixtureCollections.filter(sid=>sid===ids[0]).length,1);
       assert.deepEqual(skippedVisits,[]);
       assert.deepEqual(feedsOpened,['8']);
-      report.tests.installedSubmissionToastStartsReadback=true;
+      report.tests.installedMatchedSubmissionStartsReadback=true;
     }
     const allTabs=await worker.evaluate(async()=>await chrome.tabs.query({}));
     const created=allTabs.filter(tab=>!initialTabs.includes(tab.id));
@@ -244,40 +249,49 @@ document.querySelector('#collect').onclick=async()=>{
   report.tests.installedCollectionTabReuse={quantities:[1,2,3],triggers:6,tabsPerBatch:[4,4,4]};
   hiddenReceipts.add(ids[6]);
   const drifted=await runCollection(1);
-  assert.equal(drifted.records.status,'blocked',drifted.records.note);
+  assert.equal(drifted.records.status,'incomplete',drifted.records.note);
   assert.equal(drifted.records.collectionQuota.unknown,1);
   assert.equal(drifted.records.collectionQuota.available,0);
   const sourceAfterDrift=await worker.evaluate(async()=> (await chrome.tabs.query({})).find(tab=>tab.url?.endsWith('910009999.html')).id);
   assert.ok(executionTabs.includes(sourceAfterDrift));
   const missing=await rpc('verifyCollectionBatch',{runId:drifted.runId});
-  assert.equal(missing.data?.results[0].collectionCheck,'missing');
+  assert.equal(missing.ok,false);
   assert.equal(fixtureCollections.filter(id=>id===ids[6]).length,1);
   hiddenReceipts.delete(ids[6]);
-  const verified=await rpc('verifyCollectionBatch',{runId:drifted.runId});
-  assert.equal(verified.data?.results[0].collectionCheck,'tiktok_pending');
   const afterDrift=await runCollection(1);
   assert.equal(afterDrift.records.collectionQuota.success,1,afterDrift.records.note);
-  assert.equal(await worker.evaluate(async url=> (await chrome.tabs.query({})).find(tab=>tab.url===url).id,urlFor(ids[7])),sourceAfterDrift);
-  await worker.evaluate(id=>chrome.tabs.remove(id),sourceAfterDrift);
+  const sourceAfterResume=await worker.evaluate(async url=> (await chrome.tabs.query({})).find(tab=>tab.url===url).id,urlFor(ids[7]));
+  assert.notEqual(sourceAfterResume,sourceAfterDrift);
+  await worker.evaluate(id=>chrome.tabs.remove(id),sourceAfterResume);
   const replaced=await runCollection(1);
   assert.equal(replaced.records.collectionQuota.success,1,replaced.records.note);
   const redirectedItem=(await rpc('records',{runId:replaced.runId})).data.items.find(item=>item.sid===ids[8]);
   assert.deepEqual([redirectedItem.sid,redirectedItem.collectionReceiptSourceId,redirectedItem.erpId],[ids[8],finalRedirect,finalRedirect]);
   report.tests.installedRedirectedInboxReceipt=true;
   const finalTabs=await worker.evaluate(async()=> (await chrome.tabs.query({})).map(tab=>tab.id));
-  assert.equal(finalTabs.filter(id=>!initialTabs.includes(id)).length,4);
-  assert.ok(executionTabs.filter(id=>id!==sourceAfterDrift).every(id=>finalTabs.includes(id)));
+  assert.equal(finalTabs.filter(id=>!initialTabs.includes(id)).length,5);
+  assert.ok(executionTabs.every(id=>finalTabs.includes(id)));
   assert.deepEqual(fixtureCollections,ids.slice(0,9));
   report.tests.installedCollectionTabRecovery=true;
 
   const delayed=ids.slice(9);
-  for(const sid of delayed){publicReceipts.add(sid);hiddenReceipts.add(sid);}
+  publicReceipts.add(delayed[0]);
+  for(const sid of delayed)hiddenReceipts.add(sid);
   const allocating=await runCollection(2);
+  assert.equal(allocating.records.status,'incomplete');
   assert.equal(allocating.records.collectionQuota.allocating,2,allocating.records.note);
+  assert.equal(allocating.records.collectionQuota.available,0);
   assert.equal(allocating.records.collectionActions.verify,0);
+  await app.evaluate(async runId=>{
+    const {createWorkbenchStore}=await import('./workbench-store.js'),store=createWorkbenchStore();
+    await store.change(s=>{for(const row of s.products)if(row.pending?.runId===runId&&row.pending.allocation)row.pending.allocation.nextCheckAt=Date.now();});
+    await store.close();
+  },allocating.runId);
   await app.close();
   const beforeReadback=endpointRequests.length;
   for(const sid of delayed){publicReceipts.delete(sid);hiddenReceipts.delete(sid);}
+  // Advance the late-readback alarm in this isolated profile without waiting ten minutes.
+  await worker.evaluate(()=>chrome.alarms.create('personal-workbench-recovery',{delayInMinutes:.5}));
   const allocationDeadline=Date.now()+50000;
   let completed;
   do{
