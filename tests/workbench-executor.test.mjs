@@ -547,7 +547,7 @@ test('loading, generic success and the end of loading leave the click pending wi
   for(const statuses of [['collectionLoading'],['collectionLoading','collectionSucceeded'],['collectionLoading','collectionQuiet']]){
     const f=fixture({statuses,directReceipt:true});
     await assert.rejects(f.create().collect(sourceRow,f.mark),
-      error=>error.outcomeUnknown===true&&error.requestNotSent===false&&/未收到本次妙手提交成功响应/.test(error.message));
+      error=>error.outcomeUnknown===true&&error.requestNotSent===false&&/后台将按原货源核验入箱/.test(error.message));
     assert.equal(f.clock,120000);
     assert.deepEqual(f.events.filter(([kind])=>['trigger','receipt','claim'].includes(kind)),[['trigger',0]]);
     const dispatched=f.events.findIndex(([kind])=>kind==='trigger');
@@ -565,7 +565,7 @@ test('a submission response can arrive after a minute of plugin loading',async()
 test('a submission notice with a persistent loading mask leaves the intent pending',async()=>{
   const f=fixture({statuses:['collectionLoading'],noticeDuringLoading:true,directReceipt:true});
   await assert.rejects(f.create().collect(sourceRow,f.mark),
-    error=>error.outcomeUnknown===true&&/未收到本次妙手提交成功响应/.test(error.message));
+    error=>error.outcomeUnknown===true&&/后台将按原货源核验入箱/.test(error.message));
   assert.equal(f.clock,120000);
   assert.ok(f.marks.some(mark=>mark.collectionTrace?.pluginStatus==='submissionLoading'));
   assert.ok(f.marks.some(mark=>mark.pending?.awaitingSubmissionNotice));
@@ -712,6 +712,18 @@ test('background allocation only settles failure for fresh records without a Tik
   }}));
   const receipts=await f.create().verifyAllocations(rows);
   assert.deepEqual(receipts.map(({sourceId,collectionCheck})=>[sourceId,collectionCheck]),[['123456','failed_current']]);
+});
+test('a missing submission response accepts a fresh original TikTok record only',async()=>{
+  const clickedAt=Date.parse('2026-12-01T09:00:00+08:00');
+  const f=fixture({nativeTikTokRows:()=>[
+    {id:'881',sid:'123456',recordAt:'2026-12-01 09:00:45'},
+    {id:'882',sid:'123457',recordAt:'2026-12-01 08:59:59'},
+    {id:'883',sid:'123459',recordAt:'2026-12-01 09:00:22'}
+  ]});
+  const rows=['123456','123457','123458'].map(sid=>({id:sid,sid,accountId:'account-A',
+    pending:{allocation:{sourceId:sid==='123458'?'123459':sid,confirmedClickAt:clickedAt}}}));
+  const receipts=await f.create().verifyAllocations(rows);
+  assert.deepEqual(receipts.map(({sourceId,erpId})=>[sourceId,erpId]),[['123456','881']]);
 });
 test('a later read failure cannot erase a collector request already sent',async()=>{
   const f=fixture({loseObservation:true}),row={sid:'123456',url:'https://www.shein.com.mx/p-p-123456.html'};

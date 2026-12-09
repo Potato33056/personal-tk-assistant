@@ -104,7 +104,7 @@ function collectionSummary(counts){
   return '<p class="wb-discovery">'+parts.join(' · ')+' ｜ 核验方式中，经回查 '+(Number(counts.verified)||0)+' 件</p>';
 }
 function collectionCheckProgress(row){
-  if(row.collectionCheck==='allocation_pending')return '提交成功，后台核验入箱后自动计入本批。';
+  if(row.collectionCheck==='allocation_pending')return '后台核验入箱后自动计入本批。';
   if(row.awaitingAllocation||row.collectionCheck==='common_allocating')return '已进入公用采集箱。妙手分配后，后台会自动计入本批。';
   if(row.awaitingSubmissionResponse||row.pending?.awaitingSubmissionResponse)return '本次提交成功响应尚未确认，保留名额。';
   if(!row.collectionPending&&!['collect','claim'].includes(row.pending?.kind))return '';

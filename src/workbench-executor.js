@@ -27,9 +27,12 @@ const collectionReceiptRetryMs=5000;
 const collectionSubmissionWaitMs=120000;
 const collectionReadbackOffsets=[0,5000,20000,60000];
 const collectionLateReadbackMs=600000;
+function collectionRecordTime(recordAt){
+  return Date.parse(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(recordAt)?recordAt.replace(' ','T')+'+08:00':recordAt);
+}
 function currentCollectionFailure(record,baseline,clickedAt){
   const key=record.erpId&&record.recordAt?record.erpId+' '+record.recordAt:'';
-  const createdAt=Date.parse(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(record.recordAt)?record.recordAt.replace(' ','T')+'+08:00':record.recordAt);
+  const createdAt=collectionRecordTime(record.recordAt);
   return record.found&&typeof baseline==='string'&&key&&key!==baseline&&
     Number.isFinite(clickedAt)&&createdAt>=Math.floor(clickedAt/1000)*1000?key:'';
 }
@@ -185,7 +188,7 @@ function assertArgs(value){
 export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=async()=>{},context={},onProgress=async()=>{},onTabAction=async()=>{},onCaptcha=async()=>{},collectionTabs=false,protectedTabs=async()=>new Set(),fetchImpl=globalThis.fetch,now=Date.now,sleep=delay}={}){
   const stored=context?.runtime??context??{},runtime={tabs:{...(stored.tabs??{})},documents:{...(stored.documents??{})},accountId:String(stored.accountId??context?.erp?.accountId??''),...(Number.isInteger(stored.windowId)?{windowId:stored.windowId}:{}),...(stored.rebind?.length?{rebind:[...stored.rebind]}:{})};
   const scope={accountId:runtime.accountId,windowId:runtime.windowId},lease={};
-  const automaticallyVerifiedTabs=new Map();
+  const automaticallyVerifiedTabs=new Map(),redirectedCollectionTabs=new Set();
   const pool=collectionTabs&&scope.accountId&&Number.isInteger(scope.windowId)?workbenchTabPool(chromeApi):null;
   if(!pool&&runtime.rebind){
     for(const kind of runtime.rebind){delete runtime.tabs[kind];delete runtime.documents[kind];}
@@ -270,7 +273,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const verifiedTab=managed&&automaticallyVerifiedTabs.has(original)?await tabsGet(original):null;
     // A user may stay on the verification tab while the next item opens in the background.
     const keepForeground=verifiedTab?.active&&!destination(verifiedTab.url);
-    const protectedForOpen=keepForeground?async()=>new Set([...(await protectedTabs()),original]):protectedTabs;
+    const protectedForOpen=async()=>new Set([...(await protectedTabs()),...redirectedCollectionTabs,...(keepForeground?[original]:[])]);
     const selected=managed?await pool.take(scope,lease,kind,original,roleUrl,protectedForOpen,()=>chromeApi.tabs.create(target)):null;
     let tab=selected?.tab||(original!=null?await tabsGet(original):null);
     const before=tab?.url,oldDocument=runtime.documents[kind]?.documentId;
@@ -281,7 +284,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         delete runtime.documents[kind];
         navigationAction='create';
         await onTabAction({kind,action:'create',tabId:tab.id});
-      }else if(!selected.held){
+      }else if(!selected.held||original!==tab.id){
         if(original!==tab.id||runtime.rebind?.includes(kind)||!runtime.documents[kind]){
           const current=await probe(tab,false,kind==='erp'||kind==='common'?boundAccount:'');
           if(!current.connected||current.verification)throw verification(tab,kind,url);
@@ -765,9 +768,11 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const sourceIds=new Set(rows.flatMap(row=>[String(row.sid),row.pending.allocation.sourceId]));
     const {records}=await readNativeRecords(bound,[...sourceIds].map(sid=>({id:'',sid})),{status:'notPublished'});
     const matches=rows.map(row=>{
-      const sid=String(row.sid),actual=row.pending.allocation.sourceId;
+      const sid=String(row.sid),{sourceId:actual,confirmedClickAt}=row.pending.allocation;
       const original=records.filter(record=>record.sid===sid);
-      const candidates=original.length?original:records.filter(record=>record.sid===actual);
+      const candidates=confirmedClickAt!==undefined
+        ?original.filter(record=>collectionRecordTime(record.recordAt)>=Math.floor(confirmedClickAt/1000)*1000)
+        :original.length?original:records.filter(record=>record.sid===actual);
       return {row,candidate:candidates.length===1?candidates[0]:null,missing:candidates.length===0};
     });
     const counts=new Map();
@@ -777,7 +782,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       erpId:candidate.id,collectionRecordAt:candidate.recordAt,
       ...(candidate.sid!==String(row.sid)?{collectionReceiptSourceId:candidate.sid}:{})
     }]);
-    const missing=matches.filter(({row,missing})=>missing&&row.pending.submissionId&&typeof row.pending.failureBaseline==='string');
+    const missing=matches.filter(({row,missing})=>missing&&(row.pending.submissionId||row.pending.allocation.confirmedClickAt!==undefined)&&typeof row.pending.failureBaseline==='string');
     if(!missing.length)return receipts;
     try{
       const tab=tabs.find(item=>item.url===WORKBENCH_COMMON&&!item.pendingUrl);
@@ -987,7 +992,9 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         const tab=await tabsGet(bound.tabId);
         const committed=!tab?.pendingUrl&&tab?.url&&collectionNavigation(sid,tab.url,now(),'tabs.get');
         const navigation=[pageNavigation,observedNavigation,committed].find(hop=>hop&&hop.from===sid&&hop.at>=clickedAt);
-        if(!navigation||baseline.sourceIds.has(navigation.to))return;
+        if(!navigation)return;
+        redirectedCollectionTabs.add(bound.tabId);
+        if(baseline.sourceIds.has(navigation.to))return;
         alternate=navigation.to;
         await mark({collectionTrace:{redirectReceiptCandidate:{sid:alternate,at:navigation.at}}});
         await collectionDiagnostic(sid,'记录点击后跳转的货源 '+alternate+'，供入箱核验使用。');
@@ -1025,7 +1032,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         }
         if(submittedAt===undefined){
           await observeRedirectReceipt();
-          throw fail('未收到本次妙手提交成功响应，保留本次采集名额。',{outcomeUnknown:true});
+          throw fail(clickedAt===undefined?'未收到本次妙手提交成功响应，保留本次采集名额。':'本次未收到提交响应，后台将按原货源核验入箱。',{outcomeUnknown:true});
         }
       }
       await onProgress({stage:'collect_wait',label:'按货源 ID 核验入箱',sourceId:sid});

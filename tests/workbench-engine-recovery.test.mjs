@@ -548,6 +548,38 @@ test('a closed batch reserves a submitted item, avoids a replacement and fills t
  assert.deepEqual(checks,[['811']]);
  assert.deepEqual(sent,['811','812']);
 });
+test('confirmed clicks without responses share an account readback after restart and never start a replacement',async()=>{
+ const {engine,store,exec,build,advance}=fixture();
+ const sent=[],arrived=new Set(),checks=[];
+ exec.collect=async(row,mark)=>{
+  sent.push(row.sid);
+  await mark({collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',sid:row.sid,accountId:row.accountId,autoAllocate:true,
+    responseRequired:true,awaitingSubmissionNotice:true},collectionTrace:{sourceId:row.sid}});
+  await mark({collectionClick:'collect',collectionTrace:{clickedAt:now}});
+  throw Object.assign(Error('document changed before response'),{outcomeUnknown:true});
+ };
+ exec.verifyAllocations=async rows=>{
+  checks.push(rows.map(row=>row.sid));
+  return rows.filter(row=>arrived.has(row.sid)).map(row=>({
+    id:row.id,sourceId:row.sid,accountId:row.accountId,found:true,collected:true,collectionCheck:'tiktok_pending',erpId:'99'+row.sid
+  }));
+ };
+ const {runId}=await engine.start({workflow:'collect',quantity:2,urls:['821','822','823'].map(sourceUrl)});
+ await engine.drain();
+ let run=await store.readRun(runId);
+ assert.deepEqual([run.status,run.collectionClosed,collectionQuota(run).allocating,collectionQuota(run).available],['incomplete',true,2,0]);
+ assert.deepEqual(sent,['821','822']);
+ const background=build();await background.ready();
+ await background.pollCollection();
+ assert.deepEqual(checks,[['821','822']]);
+ arrived.add('822');advance(60000);await background.pollCollection();
+ assert.deepEqual([collectionQuota(await store.readRun(runId)).success,collectionQuota(await store.readRun(runId)).allocating],[1,1]);
+ arrived.add('821');advance(60000);await background.pollCollection();
+ run=await store.readRun(runId);
+ assert.deepEqual([run.status,collectionQuota(run).success,collectionQuota(run).allocating],['finished',2,0]);
+ assert.deepEqual(checks,[['821','822'],['821','822'],['821']]);
+ assert.deepEqual(sent,['821','822']);
+});
 test('old in-box evidence never counts as a receipt when this batch cannot read the TK row',async()=>{
  const {engine,store,exec}=fixture();await engine.ready();
  await store.change(s=>s.products.push({id:'history',sid:'85',url:sourceUrl('85'),accountId:'A',status:'collected',collected:true,collectionVerified:true,collectionCheck:'tiktok_pending',collectionOrigin:'new',stage:'已确认入箱'}));

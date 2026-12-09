@@ -79,7 +79,7 @@ try{
       const body=new URLSearchParams(route.request().postData()||'');
       const detailList=body.get('status')==='notPublished'?fixtureCollections.filter(sid=>!hiddenReceipts.has(sid)).map(sid=>{
         const receiptSid=redirectedReceipts.get(sid)||sid;
-        return {collectBoxDetailId:receiptSid,sourceItemId:receiptSid,sourceItemUrl:'https://www.shein.com.mx/p-p-'+receiptSid+'.html'};
+        return {collectBoxDetailId:receiptSid,sourceItemId:receiptSid,sourceItemUrl:'https://www.shein.com.mx/p-p-'+receiptSid+'.html',gmtCreate:new Date().toISOString()};
       }):body.get('filter[tabPaneName]')==='noClaimed'?fixtureCollections.filter(sid=>publicReceipts.has(sid)).map(sid=>({
         commonCollectBoxDetailId:sid,sourceItemId:sid,sourceItemUrl:'https://www.shein.com.mx/p-p-'+sid+'.html'
       })):[];
@@ -250,14 +250,13 @@ document.querySelector('#collect').onclick=async()=>{
   hiddenReceipts.add(ids[6]);
   const drifted=await runCollection(1);
   assert.equal(drifted.records.status,'incomplete',drifted.records.note);
-  assert.equal(drifted.records.collectionQuota.unknown,1);
+  assert.equal(drifted.records.collectionQuota.allocating,1);
   assert.equal(drifted.records.collectionQuota.available,0);
   const sourceAfterDrift=await worker.evaluate(async()=> (await chrome.tabs.query({})).find(tab=>tab.url?.endsWith('910009999.html')).id);
   assert.ok(executionTabs.includes(sourceAfterDrift));
   const missing=await rpc('verifyCollectionBatch',{runId:drifted.runId});
   assert.equal(missing.ok,false);
   assert.equal(fixtureCollections.filter(id=>id===ids[6]).length,1);
-  hiddenReceipts.delete(ids[6]);
   const afterDrift=await runCollection(1);
   assert.equal(afterDrift.records.collectionQuota.success,1,afterDrift.records.note);
   const sourceAfterResume=await worker.evaluate(async url=> (await chrome.tabs.query({})).find(tab=>tab.url===url).id,urlFor(ids[7]));
@@ -289,25 +288,29 @@ document.querySelector('#collect').onclick=async()=>{
   },allocating.runId);
   await app.close();
   const beforeReadback=endpointRequests.length;
+  hiddenReceipts.delete(ids[6]);
   for(const sid of delayed){publicReceipts.delete(sid);hiddenReceipts.delete(sid);}
   // Advance the late-readback alarm in this isolated profile without waiting ten minutes.
   await worker.evaluate(()=>chrome.alarms.create('personal-workbench-recovery',{delayInMinutes:.5}));
   const allocationDeadline=Date.now()+50000;
   let completed;
   do{
-    completed=await worker.evaluate(runId=>new Promise((resolve,reject)=>{
+    completed=await worker.evaluate(runIds=>new Promise((resolve,reject)=>{
       const request=indexedDB.open('personal-tk-product-workbench-v1');
       request.onerror=()=>reject(request.error);
       request.onsuccess=()=>{
-        const db=request.result,read=db.transaction('runs','readonly').objectStore('runs').get(runId);
+        const db=request.result,read=db.transaction('runs','readonly').objectStore('runs').getAll();
         read.onerror=()=>{db.close();reject(read.error);};
-        read.onsuccess=()=>{db.close();resolve({status:read.result?.status,succeeded:read.result?.succeeded});};
+        read.onsuccess=()=>{db.close();resolve(runIds.map(id=>{
+          const run=read.result.find(item=>item.id===id);
+          return {status:run?.status,succeeded:run?.succeeded};
+        }));};
       };
-    }),allocating.runId);
-    if(completed.status==='finished')break;
+    }),[drifted.runId,allocating.runId]);
+    if(completed.every(run=>run.status==='finished'))break;
     await new Promise(resolve=>setTimeout(resolve,350));
   }while(Date.now()<allocationDeadline);
-  assert.deepEqual(completed,{status:'finished',succeeded:2});
+  assert.deepEqual(completed,[{status:'finished',succeeded:1},{status:'finished',succeeded:2}]);
   assert.equal(endpointRequests.slice(beforeReadback).filter(request=>request.path==='/api/platform/tiktok/move/collect_box/searchCollectBoxDetail').length,1);
   assert.deepEqual(fixtureCollections,ids);
   report.tests.installedBackgroundAllocationWithWorkbenchClosed=true;
