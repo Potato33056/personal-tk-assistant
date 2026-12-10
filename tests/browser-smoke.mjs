@@ -17,8 +17,6 @@ function routeTrial(context){
       const currency=url.pathname.split('/').at(-1).split('.')[0];
       return route.fulfill({headers:{'access-control-allow-origin':'*'},json:{[currency]:{cny:1,usd:.14,eur:.13,thb:4.76}}});
     }
-    if(['https://vi.91jiguang.com','https://vi2.91jiguang.com'].includes(url.origin)&&url.pathname==='/api/plugin/version-list')return route.fulfill({json:{code:0,data:{list:[{version:'3.2.2',date:'2026-01-01',highlight:'原版公开版本夹具',logs:[{type:'fix',content:'离线更新记录'}]}]}}});
-    if(['https://vi.91jiguang.com/image-studio/retouch','https://www.tksou.com/','https://vi.91jiguang.com/tiktok-selection'].includes(url.href))return route.fulfill({contentType:'text/html',body:'<!doctype html><p>Resource fixture</p>'});
     if(url.origin!==trialOrigin){report.externalRequests++;return route.abort();}
     if(url.pathname==='/api/bootstrap')return route.fulfill({json:{token:'test-token'}});
     const filename=url.pathname.slice(1);
@@ -218,24 +216,27 @@ try{
   await shot.frameLocator('.hotsale-frame').getByText('原货盘入口模拟',{exact:true}).waitFor();
   report.checks.push('cross-border inventory uses the original embedded 1688 route with a local stub');
   await shot.locator('[data-nav="rankings"]').click();
-  const rankingPopup=clean.waitForEvent('page');
-  await shot.getByRole('link',{name:'点击跳转查看',exact:true}).click();
-  const externalRanking=await rankingPopup;await externalRanking.waitForURL('https://vi.91jiguang.com/tiktok-selection');await externalRanking.close();
-  report.checks.push('unavailable rankings embed offers the original browser fallback link without a token');
+  await shot.getByRole('heading',{name:'销量榜单',exact:true}).waitFor();
+  await shot.getByText('销量榜单暂未接入',{exact:true}).waitFor();
+  assert.equal(await shot.locator('main a[href], main iframe').count(),0);
+  report.checks.push('unavailable rankings page stays local');
   await shot.locator('[data-nav="resources"]').click();
-  for(const [content,url] of [['清理灰尘与背景，保留商品真实质感。','https://vi.91jiguang.com/image-studio/retouch'],['发现跨境工具与服务，一站连接卖家资源。','https://www.tksou.com/']]){
-    const description=shot.getByText(content,{exact:true});await description.scrollIntoViewIfNeeded();
-    const box=await description.boundingBox();
-    const opened=clean.waitForEvent('page');await shot.mouse.click(box.x+box.width/2,box.y+box.height/2);
-    const popup=await opened;await popup.waitForURL(url);await popup.close();
-  }
+  await shot.getByRole('heading',{name:'跨境资源',exact:true}).waitFor();
+  assert.equal(await shot.locator('main a[href], main iframe').count(),0);
+  assert.equal(await shot.locator('[data-action="open-resource-studio"]').count(),6);
   await shot.locator('[data-action="open-resource-studio"][data-mode="retouch"]').click();
   assert.equal(await shot.locator('[data-studio-type="retouch"]').getAttribute('aria-pressed'),'true');
-  report.checks.push('source resource links activate from the whole card; the separate plugin button still enters its own mode');
+  report.checks.push('the six in-plugin studio entries remain available and retouch opens in the plugin');
   await shot.locator('[data-nav="updates"]').click();
-  await shot.getByText('离线更新记录',{exact:true}).waitFor();
-  assert.equal(await shot.locator('.version-card').getByText('最新',{exact:true}).count(),1);
-  report.checks.push('public version navigation renders the original nested response envelope');
+  await shot.getByText('星轨 v0.2.115',{exact:true}).waitFor();
+  await shot.locator('.version-card').getByText(/希音跳转后自动回填入箱/).waitFor();
+  const changelog=await fs.readFile('dist/CHANGELOG.md','utf8');
+  const releaseCount=(changelog.match(/^## \d+\.\d+\.\d+(?:\s|$)/gm)||[]).length;
+  assert.ok(releaseCount>1);
+  assert.equal(await shot.locator('.version-card').count(),releaseCount);
+  assert.match(await shot.locator('.version-card').first().innerText(),/0\.2\.115/);
+  assert.equal(await shot.locator('main a[href], main iframe').count(),0);
+  report.checks.push('version navigation renders the bundled 星轨 changelog in full');
   const menus=await shot.locator('[data-nav]').evaluateAll(links=>links.map(link=>link.dataset.nav));
   const sizes=[];
   const menuToggle=shot.getByRole('button',{name:'主菜单',exact:true});

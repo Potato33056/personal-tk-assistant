@@ -5,6 +5,7 @@ import {webcrypto} from 'node:crypto';
 import {readSourceReference,sourceOnly} from './source-reference.mjs';
 import * as model from '../src/product-image-replacement-model.js';
 import * as imageX from '../src/product-image-replacement-upload.js';
+import {buildTitleEditRequest} from '../src/product-title-edit.js';
 import {createProductImageReplacementAdapter,createProductImageReplacementRunner} from '../src/product-image-replacement-adapter.js';
 import {createProductImageReplacementState,assignReplacementTarget,buildProductImageReplacementJobs} from '../src/product-image-replacement.js';
 const plain=value=>JSON.parse(JSON.stringify(value));
@@ -29,21 +30,58 @@ test('full image request agrees with original factory across main URI relocation
   const {product,schema}=replacementFixture();assert.deepEqual(model.assertProductImageEditable(product,schema),plain(source.assertProductEditable(product,schema)));
   assert.equal(model.buildProductImageEditRequest(product,schema,fixtures[4]).description.includes('原文'),true);
 });
-test('source product, schema and target restrictions remain: audit/readonly/special/price/stock, main max9 and exact sale/detail originals',sourceOnly,()=>{
+test('source product, schema and target restrictions remain for audit, read-only, special sale, missing price and stock, and original image positions',sourceOnly,()=>{
   const source=original('project/common/tiktokProductEdit__chance__ggGXL.js'),base={kind:'main',mode:'replace',index:0,imageId:'main-zero',image:asset};
   for(const modify of [f=>f.product.is_in_audit=true,f=>f.product.readonly=true,f=>f.product.sale_regions.push('US'),f=>f.schema.schema_context.get_audit_version=true,
-    f=>f.product.sale_type=2,f=>f.product.skus[0].base_price.sale_price='',f=>f.product.skus[0].quantities.push({available_quantity:2}),f=>f.product.images=[]]){
+    f=>f.product.sale_type=2,f=>f.product.skus[0].base_price.sale_price='',f=>f.product.skus[0].quantities=[],f=>f.product.images=[]]){
     const fixture=replacementFixture();modify(fixture);assert.throws(()=>source.buildProductEditRequest(fixture.product,fixture.schema,{images:[base]}));assert.throws(()=>model.buildProductImageEditRequest(fixture.product,fixture.schema,[base]));
   }
   const fixture=replacementFixture();for(const change of [{...base,imageId:'gone'},{kind:'sale',mode:'append',image:asset},{kind:'sale',mode:'replace',imageId:'gone',image:asset},{kind:'detail',mode:'replace',imageId:'https://cdn.example.invalid/gone.jpg',image:asset},{...base,image:{...asset,uri:''}},{...base,image:{...asset,width:0}}]){
     assert.throws(()=>source.buildProductEditRequest(fixture.product,fixture.schema,{images:[change]}));assert.throws(()=>model.buildProductImageEditRequest(fixture.product,fixture.schema,[change]));
   }
-  fixture.product.images=Array.from({length:9},(_,index)=>({uri:'main'+index,url_list:['https://cdn.example.invalid/'+index+'.jpg']}));const changes=[{kind:'main',mode:'append',image:asset}];assert.throws(()=>model.buildProductImageEditRequest(fixture.product,fixture.schema,changes),/最多 9/);
+});
+test('Aurora 3.3.2 permits the tenth main image and maps both Indonesian platforms and two SKU warehouses',()=>{
+  const {product,schema}=replacementFixture();
+  product.images=Array.from({length:9},(_,index)=>({uri:'main'+index,url_list:['https://cdn.example.invalid/'+index+'.jpg']}));
+  product.sale_regions=['ID'];
+  schema.schema_context.extra.identity='ID.LOCAL';
+  schema.components[0].control={};schema.components[0].rules=[];
+  product.sale_platform_products=[{sale_platform:0,product_status:4},{sale_platform:1,product_status:4}];
+  product.submit_sale_platforms=[0,1];
+  product.is_free_shipping=true;product.is_open_sku_weight_and_dimension=true;
+  product.sale_type=0;
+  product.skus[0].sku_package_weight='0.5';
+  product.skus[0].base_price={region:'ID',currency:'IDR',sale_price:'12500'};
+  product.skus[0].quantities=[{warehouse_id:'101',available_quantity:3,warehouse:{warehouse_source:2}},
+    {warehouse_id:'114',available_quantity:'20',warehouse:{warehouse_source:1}}];
+  schema.components.push({id:'product_property_extra',value:'{"23":[{"id":"24","name":"other"}]}'});
+  product.product_properties.push({id:'23',values:[{id:'24',name:'other'}]});
+  const response=model.buildProductImageEditRequest(product,schema,[{kind:'main',mode:'append',image:asset}]);
+  assert.deepEqual(response.images.map(image=>image.uri),[...product.images.map(image=>image.uri),asset.uri]);
+  assert.equal(response.product_name,product.product_name);
+  assert.deepEqual(response.sale_platforms,[0,1]);assert.equal(response.warehouse_id,'114');
+  assert.deepEqual(response.skus[0].quantities,[{warehouse_id:'101',available_quantity:3,quantity_variation:0},
+    {warehouse_id:'114',available_quantity:'20',quantity_variation:0}]);
+  assert.equal(response.skus[0].sku_package_weight,'0.5');
+  assert.deepEqual(response.skus[0].base_price,product.skus[0].base_price);
+  assert.deepEqual(response.product_properties,product.product_properties);
+  assert.equal(response.is_free_shipping,true);
+  const updatedTitle=buildTitleEditRequest(product,schema,'新标题');
+  assert.equal(updatedTitle.product_name,'新标题');assert.equal(updatedTitle.components[0].value,'"新标题"');
+  assert.deepEqual(updatedTitle.skus,response.skus);
+  product.sale_platform_products[1].is_in_audit=true;
+  assert.throws(()=>model.assertProductImageEditable(product,schema),/Tokopedia 销售平台存在审核稿/);
+  assert.throws(()=>buildTitleEditRequest(product,schema,'另一个标题'),/Tokopedia 销售平台存在审核稿/);
+  product.sale_platform_products[1].is_in_audit=false;
+  product.sale_regions=['MY']; product.skus[0].base_price.region='MY';schema.schema_context.extra.identity='MY.LOCAL';
+  assert.equal(model.assertProductImageEditable(product,schema).shopType,'LOCAL');
+  assert.equal(model.buildProductImageEditRequest(product,schema,[{kind:'main',mode:'append',image:asset}]).skus[0].base_price.region,'MY');
 });
 test('slots, target choices and default positions agree with actual placement/dialog owners; missing source never invents placement',sourceOnly,()=>{
   const placement=original('project/common/aiImagePlacement__chance__7iIhb.js'),data=original('project/common/tiktokProductData__chance__bc4kF.js',{'./constant':{REGION_NAME_MAP:{}}}),dialog=original('modules/27d054a8baed5ac8d3f7.js',{'~common/aiImagePlacement':placement,'~common/tiktokProductEdit':{PRODUCT_MAX_MAIN_IMAGES:9}});
   const {product}=replacementFixture();const normalized=data.normalizeProductDetail({code:0,data:{product}},{productId:id,...scope}),slots=plain(placement.productImageSlots(normalized));assert.deepEqual(model.productReplacementSlots(product),slots);
-  for(const count of [undefined,8,9])assert.deepEqual(model.targetOptionsForProduct(slots,count),plain(dialog.targetOptionsForProduct(slots,count)));
+  for(const count of [undefined,8])assert.deepEqual(model.targetOptionsForProduct(slots,count),plain(dialog.targetOptionsForProduct(slots,count)));
+  assert.ok(model.targetOptionsForProduct(slots,9).some(target=>target.value==='main:append:9'));
   const options=model.targetOptionsForProduct(slots,2);for(const candidate of [{},{placement:{kind:'main',index:0}},{placement:{kind:'main',index:0,imageId:'main-one'}},{placement:{kind:'sale',imageId:'gone'}}])assert.deepEqual(model.defaultReplacementTarget(candidate,options),plain(dialog.defaultTargetFor(candidate,options)));
   assert.equal(model.sourcePlacementForImage(product,{url:'https://cdn.example.invalid/unknown.jpg'}),null);assert.equal(model.sourcePlacementForImage(product,{url:product.images[1].url_list[0]}).imageId,'main-one');
 });
@@ -54,7 +92,7 @@ test('read-back image verification agrees with the actual content client, includ
 });
 test('local ImageX token/query/CRC/signatures and response parsers agree with actual original helper',sourceOnly,async()=>{
   const source=original('project/common/tiktokImageX__chance__5aX1j.js'),payload={code:0,data:{access_key_id:'fixture-access',secret_access_key:'fixture-secret',session_token:'fixture-session',service_id:'service',region:'ap-region',web_upload_domain:{normal:'https://imagex.example.invalid/path',fallback:'fallback.example.invalid'},current_time:'2026-11-25T00:00:00Z',expired_time:'2026-11-25T00:10:00Z'}};
-  const token=imageX.parseImageUploadToken(payload);assert.deepEqual(plain(token),plain(source.parseImageUploadToken(payload)));assert.equal(imageX.imageTokenClockOffset(token,0),source.imageTokenClockOffset(token,0));assert.equal(imageX.imageTokenExpiresAt(token),source.imageTokenExpiresAt(token));
+  const token=imageX.parseImageUploadToken(payload),{path,...otherTokenFields}=token;assert.equal(path,'/path');assert.deepEqual(plain(otherTokenFields),plain(source.parseImageUploadToken(payload)));assert.equal(imageX.imageTokenClockOffset(token,0),source.imageTokenClockOffset(token,0));assert.equal(imageX.imageTokenExpiresAt(token),source.imageTokenExpiresAt(token));
   const bytes=Uint8Array.from([1,2,3,4]);assert.equal(imageX.crc32Hex(bytes),source.crc32Hex(bytes));assert.deepEqual(imageX.buildApplyImageUploadQuery('service',4,'fixed'),plain(source.buildApplyImageUploadQuery('service',4,'fixed')));assert.deepEqual(imageX.buildCommitImageUploadQuery('service'),plain(source.buildCommitImageUploadQuery('service')));
   for(const method of ['GET','POST']){const input={method,host:token.host,query:method==='GET'?imageX.buildApplyImageUploadQuery('service',4,'fixed'):imageX.buildCommitImageUploadQuery('service'),token,date:new Date('2026-11-25T00:00:00Z'),...(method==='POST'?{body:'{"SessionKey":"sample"}'}:{})};assert.deepEqual(await imageX.signImageXRequest(input),plain(await source.signImageXRequest(input)));}
   const apply={Result:{UploadAddress:{StoreInfos:[{StoreUri:'real-store',Auth:'real-auth',UploadID:'upload'}],UploadHosts:['tos.example.invalid'],SessionKey:'session'},FallbackUploadAddress:{UploadHosts:['fallback.example.invalid']}}};
@@ -74,6 +112,32 @@ test('uploader uses fresh merchant token, exact signed apply/TOS/commit/get chai
   assert.equal(merchant[0].operation,'imageUploadToken');assert.deepEqual(merchant[1],{operation:'imageGet',query:{seller_id:scope.sellerId,image_uri:'uploaded',width:'800',height:'900'}});
   assert.equal(requests[1].options.headers['X-Storage-U'],scope.sellerId);assert.equal(requests[1].options.headers.Authorization,'store-auth');assert.equal(requests[1].options.headers['Content-CRC32'],imageX.crc32Hex(bytes));assert.equal(requests[2].url,'https://fallback.example.invalid/upload/v1/store-uri');assert.ok(requests.every(({options})=>options.credentials==='omit'));
   await uploader.upload({url:'https://own-ai.example.invalid/output.png'},scope);assert.equal(merchant.filter(call=>call.operation==='imageUploadToken').length,1);assert.equal(JSON.stringify(result).includes('secret'),false);
+});
+test('ImageX preserves gateway paths, retries only a signing mismatch and reuses that signature mode at commit',async()=>{
+  const bytes=Uint8Array.of(1),requests=[],now=Date.parse('2026-11-25T00:00:00Z');
+  const payload={code:0,data:{access_key_id:'access',secret_access_key:'secret',session_token:'session',service_id:'service',region:'ap',web_upload_domain:{normal:'https://gateway.example.invalid/custom/'}}};
+  const token=imageX.parseImageUploadToken(payload);
+  assert.equal(token.path,'/custom');
+  assert.equal(imageX.parseImageUploadToken({...payload,data:{...payload.data,web_upload_domain:{normal:'gateway.example.invalid'}}}).path,'/top/v1');
+  const uploader=imageX.createProductImageUploader({assertScope:async()=>{},now:()=>now,nonce:()=> 'fixed',
+    readImage:async()=>({bytes}),prepareImage:async value=>({...value,width:800,height:900}),
+    requestMerchant:async operation=>({ok:true,payload:operation==='imageUploadToken'?payload:{code:0,data:{image:{uri:'uploaded',url_list:['https://cdn.example.invalid/uploaded.jpg'],width:800,height:900}}}}),
+    fetch:async(url,options)=>{
+      requests.push({url,options});
+      if(requests.length===1)return {ok:false,status:403,text:async()=>JSON.stringify({ResponseMetadata:{Error:{Code:'SignatureDoesNotMatch'}}})};
+      let data;
+      if(url.includes('Action=Apply'))data={Result:{UploadAddress:{StoreInfos:[{StoreUri:'store',Auth:'auth'}],UploadHosts:['tos.example.invalid'],SessionKey:'fixture'}}};
+      else if(url.includes('Action=Commit'))data={Result:{Results:[{Uri:'uploaded',UriStatus:2000}]}};
+      else data={code:2000};
+      return {ok:true,status:200,text:async()=>JSON.stringify(data)};
+    }});
+  assert.equal((await uploader.upload({url:'https://example.invalid/image.jpg'},scope)).uri,'uploaded');
+  assert.equal(requests.length,4);
+  assert.equal(new URL(requests[0].url).pathname,'/custom');assert.equal(requests[0].url,requests[1].url);
+  assert.notEqual(requests[0].options.headers.Authorization,requests[1].options.headers.Authorization);
+  const body='{"SessionKey":"fixture"}';
+  const commit=await imageX.signImageXRequest({method:'POST',host:token.host,path:token.path,canonicalUri:'/',token,date:new Date(now),query:imageX.buildCommitImageUploadQuery('service'),body});
+  assert.equal(requests[3].url,commit.url);assert.deepEqual(requests[3].options.headers,commit.headers);
 });
 test('adapter rebuilds a fresh full edit, accepts complete acknowledgement and independently verifies updated or audit images',async()=>{
   for(const pending of [false,true]){const fixture=replacementFixture(),calls=[];let changed=false;
@@ -102,12 +166,12 @@ test('adapter preserves bare long IDs in actual text and marks a lost write resp
   assert.equal((await adapter.readSnapshot(id,scope)).product.product_id,id);const result=await adapter.update(id,[{kind:'main',mode:'replace',index:0,imageId:'main-zero',image:asset}],scope);
   assert.equal(result.outcomeUnknown,true);assert.equal(result.code,-1);assert.equal(writes,1);
 });
-test('planner preserves explicit bindings, leaves unbound/unknown slots alone, permits partial selection and rejects duplicate/overflow',()=>{
+test('planner preserves explicit bindings, permits partial selection and append, and rejects duplicate replacement positions',()=>{
   const {product,schema}=replacementFixture(),bound={key:'a',groupId:'own-job',sourceId:'source',resultIndex:0,resultUrl:'data:image/png;base64,AAA',productId:id,...scope};
   const state=createProductImageReplacementState([bound,{...bound,key:'b',resultIndex:1},{...bound,key:'unbound',productId:undefined}]);state.products[id]={status:'ready',product,schema,options:model.targetOptionsForProduct(model.productReplacementSlots(product),2)};
   assert.deepEqual(buildProductImageReplacementJobs(state),[]);assignReplacementTarget(state,'a','main:replace:0');assert.equal(buildProductImageReplacementJobs(state)[0].items.length,1);
   assignReplacementTarget(state,'b','main:replace:0');assert.equal(state.assignments.a,'');assert.equal(state.assignments.b,'main:replace:0');assert.equal(buildProductImageReplacementJobs(state)[0].items[0].resultIndex,1);
-  state.assignments.a='main:replace:0';assert.throws(()=>buildProductImageReplacementJobs(state),/同一个位置/);delete state.assignments.a;assignReplacementTarget(state,'b','main:append:2');state.products[id].product.images.length=9;assert.throws(()=>buildProductImageReplacementJobs(state),/超过 9/);
+  state.assignments.a='main:replace:0';assert.throws(()=>buildProductImageReplacementJobs(state),/同一个位置/);delete state.assignments.a;assignReplacementTarget(state,'b','main:append:2');state.products[id].product.images.length=9;assert.equal(buildProductImageReplacementJobs(state)[0].items[0].target.mode,'append');
 });
 test('runner uploads at original concurrency two, keeps order and partial failures, submits product once and records unknown without pretending success',async()=>{
   const records=[],updates=[];let active=0,max=0;

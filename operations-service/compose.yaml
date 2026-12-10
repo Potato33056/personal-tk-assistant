@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: operations
+      POSTGRES_USER: operations
+      POSTGRES_PASSWORD: ${XINGGUI_OPERATIONS_DB_PASSWORD:?set PostgreSQL password}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U operations -d operations"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  app:
+    build:
+      context: ..
+      dockerfile: operations-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: operations
+      PGUSER: operations
+      PGPASSWORD: ${XINGGUI_OPERATIONS_DB_PASSWORD:?set PostgreSQL password}
+      XINGGUI_OPERATIONS_HOST: 0.0.0.0
+      XINGGUI_OPERATIONS_ORIGIN: https://${XINGGUI_OPERATIONS_DOMAIN:?set HTTPS domain}
+      XINGGUI_OPERATIONS_USERNAME: ${XINGGUI_OPERATIONS_USERNAME:-}
+      XINGGUI_OPERATIONS_PASSWORD: ${XINGGUI_OPERATIONS_PASSWORD:-}
+      XINGGUI_OPERATIONS_FIXTURES: ${XINGGUI_OPERATIONS_FIXTURES:-0}
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      XINGGUI_OPERATIONS_DOMAIN: ${XINGGUI_OPERATIONS_DOMAIN:?set HTTPS domain}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+volumes:
+  database:
+  certificates:

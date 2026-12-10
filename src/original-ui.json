@@ -2908,12 +2908,7 @@
       "integration": "pending",
       "sources": [
         "modules/046f124d34e35e15495d.js"
-      ],
-      "kind": "remote-iframe",
-      "remotePath": "/embed/tiktok-selection?country=",
-      "requiresOriginalService": true,
-      "fallbackLabel": "点击跳转查看",
-      "fallbackUrl": "https://vi.91jiguang.com/tiktok-selection"
+      ]
     },
     "exchange": {
       "id": "exchange",
@@ -3031,44 +3026,13 @@
         "modules/2f69c77d3a3a76bb527a.js"
       ],
       "kind": "resources",
-      "videoOptions": [
-        "商品展示",
-        "达人口播",
-        "场景演绎"
-      ],
-      "videoLinks": [
-        {"label":"制作带货视频","url":"https://vi.91jiguang.com/video-generator","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":177}},
-        {"label":"AI 智能体","url":"https://vi.91jiguang.com/video-studio","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":189}},
-        {"label":"视频转提示词","url":"https://vi.91jiguang.com/video-to-prompt","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":197}}
-      ],
-      "imageWorkspaceUrl": "https://vi.91jiguang.com/image-studio",
-      "siteOriginSource": {"file":"project/common/brand__chance__aFaV8.js","line":15},
       "imageOptions": [
-        {"title":"AI商品套图","description":"上传商品图，一次生成整套电商图片。","url":"https://vi.91jiguang.com/image-studio/product-set","mode":"product-set","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":47}},
-        {"title":"A+详情页","description":"生成独立详情模块图，清晰呈现商品卖点。","url":"https://vi.91jiguang.com/image-studio/a-plus","mode":"a-plus","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":53}},
-        {"title":"爆款图复制","description":"参考构图与光影，为自己的商品重建画面。","url":"https://vi.91jiguang.com/image-studio/style-copy","mode":"style-copy","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":59}},
-        {"title":"批量套图","description":"多款商品各自成套，统一视觉风格。","url":"https://vi.91jiguang.com/image-studio/batch-set","mode":"batch-set","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":65}},
-        {"title":"AI商品六宫格","description":"保持产品外观，生成一张六角度产品图。","url":"https://vi.91jiguang.com/image-studio/six-grid","mode":"six-grid","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":71}},
-        {"title":"AI商品精修","description":"清理灰尘与背景，保留商品真实质感。","url":"https://vi.91jiguang.com/image-studio/retouch","mode":"retouch","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":77}}
-      ],
-      "toolOptions": [
-        {
-          "name": "站斧浏览器",
-          "category": "指纹浏览器",
-          "description": "独立浏览环境，轻松管理多个店铺。",
-          "url": "https://www.zhanfubrowser.com/register?code=8588",
-          "source": {"file":"modules/2f69c77d3a3a76bb527a.js","line":84}
-        },
-        {
-          "name": "TK SOU",
-          "category": "跨境导航",
-          "description": "发现跨境工具与服务，一站连接卖家资源。",
-          "url": "https://www.tksou.com",
-          "source": {
-            "file": "modules/2f69c77d3a3a76bb527a.js",
-            "line": 89
-          }
-        }
+        {"title":"AI商品套图","description":"上传商品图，一次生成整套电商图片。","mode":"product-set","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":47}},
+        {"title":"A+详情页","description":"生成独立详情模块图，清晰呈现商品卖点。","mode":"a-plus","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":53}},
+        {"title":"爆款图复制","description":"参考构图与光影，为自己的商品重建画面。","mode":"style-copy","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":59}},
+        {"title":"批量套图","description":"多款商品各自成套，统一视觉风格。","mode":"batch-set","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":65}},
+        {"title":"AI商品六宫格","description":"保持产品外观，生成一张六角度产品图。","mode":"six-grid","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":71}},
+        {"title":"AI商品精修","description":"清理灰尘与背景，保留商品真实质感。","mode":"retouch","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":77}}
       ]
     },
     "settings": {

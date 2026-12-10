@@ -108,6 +108,20 @@ test('unknown submission stops immediately without retries, forged failure metad
   assert.equal(result.stopped,true);assert.equal(result.pending.clueId,'L');
 });
 
+test('stopping during a batch delay retains the earlier confirmed receipt without sending the next batch',async()=>{
+  const products=Array.from({length:7},(_,index)=>product(String(index),'11'));
+  const writes=[],records=[];let waits=0,stop=false;
+  const result=await runOpportunitySubmission({}, {
+    loadProducts:()=>products,listOpportunities:()=>[lead('L','11'),lead('next','11')],
+    submit:({productItems})=>{writes.push(productItems.map(item=>item.product_id));return {status:'submitted'};},
+    saveRecord:record=>records.push(record),shouldStop:()=>stop,wait:()=>{stop=++waits===2;}
+  });
+  assert.deepEqual(writes,[['0','1','2','3','4']]);
+  assert.equal(result.stopped,true);
+  assert.deepEqual(result.results.map(({opportunityId,status,productCount})=>[opportunityId,status,productCount]),[['L','submitted',5]]);
+  assert.deepEqual(records.map(({opportunity_id,status,product_count})=>[opportunity_id,status,product_count]),[['L','submitted',5]]);
+});
+
 test('known rejection remains failure and scope invalidation stops before merchant or local writes',async()=>{
   let current=true,calls=0;
   await assert.rejects(runOpportunitySubmission({}, {loadProducts:async()=>[product('p','11')],
@@ -247,4 +261,44 @@ test('original visible actions stay free of invented selection columns, price co
   assert.match(submitting,/data-op-action="collect-1688" disabled/);assert.match(submitting,/data-op-action="collect-amazon" disabled/);
   assert.deepEqual(buildOpportunitySubmitStatusRequests('LOCAL-TH'),[]);
   assert.deepEqual(buildOpportunitySubmitStatusRequests('MX').map(request=>request.body.clue_submit_audit_status),[1,3]);
+});
+test('selected inventory is rechecked before category pagination and never submits other products',async()=>{
+  const products=[
+    {product_id:'100001',product_name:'A',category_id:'1',leaf_level:3,total_stock:1},
+    {product_id:'100002',product_name:'B',category_id:'1',leaf_level:3,total_stock:1},
+    {product_id:'100003',product_name:'C',category_id:'2',leaf_level:3,total_stock:1}
+  ];
+  const writes=[],logs=[],pages=[];
+  const run=(selectedProductIds,categoryLimit)=>runOpportunitySubmission({selectedProductIds,categoryLimit},{
+    loadProducts:()=>products,wait:()=>{},onLog:(_type,message)=>logs.push(message),
+    listOpportunities:({page,categoryInfos:[category]})=>{
+      pages.push([category.cate_id,page]);
+      if(page===2)throw Error('page unavailable');
+      const count=category.cate_id===1?100:1;
+      return {items:Array.from({length:count},(_,index)=>({lead_id:`${category.cate_id}-${index}`,lead_name:String(index)})),receivedCount:count};
+    },
+    submit:({productItems})=>{writes.push(productItems.map(item=>item.product_id));return {status:'submitted'};}
+  });
+  await run(['100001','100003','999999'],500);
+  assert.deepEqual(pages,[[1,1],[1,2],[2,1]]);
+  assert.equal(writes.length,101);
+  assert.deepEqual([...new Set(writes.flat())],['100001','100003']);
+  assert.ok(logs.some(message=>message.includes('page unavailable')));
+  assert.ok(logs.some(message=>message.includes('在当前商品数据里找不到')));
+  writes.length=0;
+  await run(['999999'],100);
+  assert.deepEqual(writes,[]);
+  await run([],1);
+  assert.deepEqual(writes,[['100001','100002'],['100003']]);
+});
+
+test('selected leads only dispatch selected products from their own category',async()=>{
+  const writes=[];
+  const result=await runOpportunitySubmission({selectedIds:['L1','L3'],opportunities:[lead('L1','11'),lead('L3','33')],
+    selectedProductIds:[' 1 ','3','missing']},{
+    loadProducts:()=>[product('1','11'),product('2','11'),product('3','22'),product('4','33')],wait:()=>{},
+    submit:({clueId,productItems})=>{writes.push([clueId,productItems.map(item=>item.product_id)]);return {status:'submitted'};}
+  });
+  assert.deepEqual(writes,[['L1',['1']]]);
+  assert.deepEqual(result.results.map(item=>item.opportunityId),['L1']);
 });

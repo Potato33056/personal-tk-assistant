@@ -18,7 +18,7 @@ export function normalizeMiaoshouPageList(payload,source){const outer=payload?.d
   return {total,products:data[key].map(raw=>{
     const common={title:raw.title,image:raw.listThumbnail,currency:raw.currency??raw.currencyCode,
       originalTitle:raw.originalTitle||undefined,optimizedTitle:raw.optimizedTitle||undefined,titleOptimized:raw.titleOptimized,
-      InfringementInfo:raw.InfringementInfo,sourceId:string(raw.sourceItemId),shopName:raw.shopName||(raw.shopInfo?.shopNick||raw.shopInfo?.platformShopName)};
+      InfringementInfo:normalizeMiaoshouInfringement(raw.InfringementInfo),sourceId:string(raw.sourceItemId),shopName:raw.shopName||(raw.shopInfo?.shopNick||raw.shopInfo?.platformShopName)};
     if(source==='store')return {...common,id:string(raw.platformItemId),platformItemId:raw.platformItemId,shopId:raw.shopId,
       itemUrl:raw.itemUrl,price:raw.originalPrice,sales:raw.sellCnt,stock:raw.stock,source:(raw.shopInfo?.shopNick||raw.shopInfo?.platformShopName),site:raw.site||raw.shopInfo?.site,listingTime:raw.gmtPlatformCreate,updatedAt:raw.gmtModify||raw.gmtPlatformUpdate};
     return {...common,id:string(source==='public'?raw.commonCollectBoxDetailId:raw.collectBoxDetailId),shopId:raw.authShopId,
@@ -73,6 +73,13 @@ export const miaoshouRowKey=row=>JSON.stringify([row.id,string(row.shopId)]);
 export function resolveMiaoshouSelectedScopes(items,selectedScopes){if(!Array.isArray(selectedScopes))throw new Error('请选择实际目标店铺');const result=[],seen=new Set();for(const selected of selectedScopes){const row=items.find(item=>item.id===selected?.id);if(!row||seen.has(row.id))throw new Error('每件商品只能选择一个实际写入店铺');const target=row.imageTargets?.find(scope=>scope.site===selected.site&&(scope.shopId||'')===(selected.shopId||''));if(!target)throw new Error('妙手图片目标店铺已变化，请重新读取');seen.add(row.id);result.push({id:row.id,...target});}return result;}
 export function miaoshouPaginationPages(current,total){return total<=5?Array.from({length:total},(_,index)=>index+1):current<=3?[1,2,3,4,0,total]:current>=total-2?[1,0,total-3,total-2,total-1,total]:[1,0,current-1,current,current+1,0,total];}
 export function miaoshouMutationSuccess(payload){const data=payload?.data?.data??payload?.data??payload;return payload?.code===0&&(data?.code===undefined||data.code===0)&&data?.success!==false&&(data?.result===undefined||data.result==='success')&&!Object.values(data?.errorMap||{}).some(Boolean)&&!(data?.failedPlatformItemIds||[]).filter(id=>id!=null&&id!=='').length;}
+// Aurora v3.3.2 lCpjs. Ignore the retired title-only判罚库 result and
+// retain an independently detected main-image risk.
+export function normalizeMiaoshouInfringement(info){
+  if(!info||!String(info.titleReason||'').trimStart().startsWith('标题含判罚库品牌词'))return info;
+  return info.imageInfringement?{...info,titleInfringement:false,titleReason:'',titleChecked:false,titleVoided:true,infringementProbabilityText:''}:null;
+}
+const infringementTime=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
 export const MIAOSHOU_EXPORT_FIELDS=['id','platformItemId','title','shopId','itemUrl','currency','price','image','stock','source','listingTime','originalTitle','optimizedTitle','titleOptimized','InfringementInfo.titleInfringement','InfringementInfo.imageInfringement','InfringementInfo.infringementProbabilityText','InfringementInfo.titleReason','InfringementInfo.imageReason'];
 export const MIAOSHOU_EXPORT_HEADERS=['ID','店铺产品ID','商品标题','店铺ID','商品链接','货币','价格','图片地址','销量','数据源','发布时间','原始标题','AI优化标题','是否已优化','文本是否侵权','图片是否侵权','侵权概率','文本侵权原因','图片侵权原因'];
 export function miaoshouExportSheet(rows,source='tiktok'){
@@ -83,7 +90,7 @@ export function miaoshouExportSheet(rows,source='tiktok'){
   if(store){fields.push('库存','更新时间');keys.push('stock','updatedAt');}
   const data=rows.map(row=>{
     const item=miaoshouSelectedItem(row),scopes=row.imageTargets||[];
-    const enriched={...row,sourceId:item.sourceId,shopName:row.shopName||scopes.map(scope=>scope.shopName).filter(Boolean).join('、'),
+    const enriched={...row,InfringementInfo:normalizeMiaoshouInfringement(row.InfringementInfo),sourceId:item.sourceId,shopName:row.shopName||scopes.map(scope=>scope.shopName).filter(Boolean).join('、'),
       site:row.site||row.titleSites?.join('、'),shopId:row.shopId||scopes.map(scope=>scope.shopId).filter(Boolean).join('、')};
     return Object.fromEntries(fields.map((label,index)=>[label,keys[index].split('.').reduce((value,key)=>value?.[key],enriched)??'']));
   });
@@ -141,11 +148,14 @@ export function mountMiaoshouPageTools(host,{request,pageUrl=host.ownerDocument.
     const key = esc(miaoshouRowKey(row));
     const action = (code, label) => `<button type="button" data-ms-single="${code}" data-ms-key="${key}" ${blocked && code !== 'detail' ? 'disabled' : ''}>${label}</button>`;
     const image = safe(row.image), url = safe(row.itemUrl);
+    const infringement=row.InfringementInfo,checkedAt=infringement?.checkedAt;
     const idLabel=isStore()?'店铺产品 ID':'妙手 ID',name=shownTitle(row),shop=shopName(row),site=sites(row),sid=miaoshouSelectedItem(row,account).sourceId;
     return `<tr class="ms-personal-row">
       <td><input type="checkbox" data-ms-row="${key}" ${blocked?'disabled':''} aria-label="选择商品 ${esc(row.id)}" ${selected.has(miaoshouRowKey(row))?'checked':''}></td>
       <td><div class="ms-personal-info">${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:'<span class="ms-no-image" aria-label="无商品图">—</span>'}
-        <div><strong class="ms-product-title" title="${esc(name)}">${esc(name)}</strong><small>${idLabel}　${display(row.platformItemId||row.id)}${sid?'　·　货源 ID　'+esc(sid):''}</small></div></div></td>
+        <div><strong class="ms-product-title" title="${esc(name)}">${esc(name)}</strong><small>${idLabel}　${display(row.platformItemId||row.id)}${sid?'　·　货源 ID　'+esc(sid):''}</small>
+        ${infringement?.titleVoided?'<small title="这次检测的标题结论因品牌词误判已作废，只保留了主图结论">标题需重新检测 · 主图风险</small>':''}
+        ${Number.isFinite(checkedAt)?`<small>检测时间：${esc(infringementTime.format(checkedAt))}</small>`:''}</div></div></td>
       <td data-field="来源">${isStore()?(url?'店铺商品':'—'):display(row.source)}${url?`<small><a href="${esc(url)}" target="_blank" rel="noreferrer">${isStore()?'查看商品':'查看货源'} ↗</a></small>`:''}</td>
       <td data-field="店铺 / 站点"><span>${display(shop||site||row.shopId)}</span>${shop&&site?`<small>${esc(site)}</small>`:''}${(shop||site)&&row.shopId?`<small>店铺 ID　${esc(row.shopId)}</small>`:''}</td>
       <td class="ms-number" data-field="货币 / 价格">${display(price(row))}</td><td class="ms-number" data-field="${stockLabel()}">${display(quantity(row))}${isStore()?`<small>库存　${display(row.stock)}</small>`:''}</td><td class="ms-number" data-field="${timeLabel()}">${display(row.listingTime)}${isStore()?`<small>更新　${display(row.updatedAt)}</small>`:''}</td>

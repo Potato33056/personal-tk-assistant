@@ -1,7 +1,23 @@
-import {PRODUCT_MAX_MAIN_IMAGES,assertProductImageEditable,productReplacementSlots,targetOptionsForProduct,defaultReplacementTarget,sourcePlacementForImage} from './product-image-replacement-model.js';
+import {assertProductImageEditable,productReplacementSlots,targetOptionsForProduct,defaultReplacementTarget,sourcePlacementForImage} from './product-image-replacement-model.js';
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const completeBinding=candidate=>typeof candidate.productId==='string'&&!!candidate.productId&&typeof candidate.sellerId==='string'&&!!candidate.sellerId&&typeof candidate.region==='string'&&!!candidate.region;
 export function createProductImageReplacementState(candidates){return {candidates:candidates.map(candidate=>({...candidate})),products:{},assignments:{},error:'',closed:false};}
+// Aurora v3.3.2 7iIhb. A composite without a single source prefers the
+// first input matching a main image. Another matching slot supports the
+// first main image of that same product.
+export function sourcePlacementForResult(product,candidate){
+  if(candidate.placement)return candidate.placement;
+  if(candidate.sourceImage?.url)return sourcePlacementForImage(product,candidate.sourceImage);
+  const sources=candidate.sourceImages??[];
+  if(sources.length<2)return null;
+  let matchesProduct=false;
+  for(const source of sources){
+    const placement=sourcePlacementForImage(product,source);
+    if(placement?.kind==='main')return placement;
+    if(placement)matchesProduct=true;
+  }
+  return matchesProduct?productReplacementSlots(product).find(slot=>slot.kind==='main'&&slot.index===0)??null:null;
+}
 export function assignReplacementTarget(state,key,value){const candidate=state.candidates.find(item=>item.key===key);if(!candidate)return;
   const options=state.products[candidate.productId]?.options||[];if(value&&!options.some(option=>option.value===value))throw new Error('所选图片位置已变化，请重新读取商品');
   if(value&&!value.includes(':append:'))for(const item of state.candidates)if(item.key!==key&&item.productId===candidate.productId&&state.assignments[item.key]===value)state.assignments[item.key]='';state.assignments[key]=value;
@@ -14,8 +30,7 @@ export function buildProductImageReplacementJobs(state){
     const {kind,mode,index,imageId,label}=target;groups.get(key).items.push({groupId:candidate.groupId,sourceId:candidate.sourceId,resultIndex:candidate.resultIndex,resultUrl:candidate.resultUrl,target:{kind,mode,index,...(imageId?{imageId}:{}),label}});
   }
   for(const job of groups.values()){
-    const product=state.products[job.productId],used=new Set();let appended=0;for(const item of job.items){if(item.target.mode==='append'){appended++;continue;}const key=item.target.kind+':'+item.target.index;if(used.has(key))throw new Error('同一个位置安排了多张结果，请为每个位置只保留一张');used.add(key);}
-    if(product.product.images.length+appended>PRODUCT_MAX_MAIN_IMAGES)throw new Error('新增主图后超过 9 张上限，请改为覆盖已有主图');
+    const used=new Set();for(const item of job.items){if(item.target.mode==='append')continue;const key=item.target.kind+':'+item.target.index;if(used.has(key))throw new Error('同一个位置安排了多张结果，请为每个位置只保留一张');used.add(key);}
   }
   return [...groups.values()];
 }
@@ -24,7 +39,7 @@ export function renderProductImageReplacement(state,{uploadAvailable=true,canPic
   const groups=new Map();for(const candidate of state.candidates){const key=completeBinding(candidate)?candidate.productId:'';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(candidate);}
   return `<div class="modal-layout modal-layout--wide product-replacement-dialog"><header class="modal-head"><div><h3>替换商品图片</h3><p class="muted">${state.candidates.length} 张结果 · ${[...groups.keys()].filter(Boolean).length} 个商品</p></div><button type="button" class="modal-close" aria-label="关闭" data-replacement-close><span aria-hidden="true">×</span></button></header><div class="modal-body">
     <div class="replacement-grid">${[...groups].map(([id,candidates])=>{const product=state.products[id],ready=product?.status==='ready',options=product?.options||[];
-      return `<section class="replacement-product"><header class="replacement-product-head"><div class="replacement-product-identity">${product?.slots?.[0]?.url?`<img class="replacement-product-thumbnail" src="${esc(product.slots[0].url)}" alt="">`:''}<div><strong>${esc(id?(product?.product?.product_name||candidates[0].productName||id):`这 ${candidates.length} 张结果还没有关联商品`)}</strong>${id?`<small>商品 ID ${esc(id)}${product?.product?.images?` · 主图 ${product.product.images.length}/9`:''}</small>`:''}</div></div>${!id||product?.status!=='loading'?`<button type="button" data-replacement-pick="${esc(id)}" ${canPickProduct?'':'disabled'}>${id?'换商品':'选择商品'}</button>`:''}</header>
+      return `<section class="replacement-product"><header class="replacement-product-head"><div class="replacement-product-identity">${product?.slots?.[0]?.url?`<img class="replacement-product-thumbnail" src="${esc(product.slots[0].url)}" alt="">`:''}<div><strong>${esc(id?(product?.product?.product_name||candidates[0].productName||id):`这 ${candidates.length} 张结果还没有关联商品`)}</strong>${id?`<small>商品 ID ${esc(id)}${product?.product?.images?` · 主图 ${product.product.images.length} 张`:''}</small>`:''}</div></div>${!id||product?.status!=='loading'?`<button type="button" data-replacement-pick="${esc(id)}" ${canPickProduct?'':'disabled'}>${id?'换商品':'选择商品'}</button>`:''}</header>
       ${id?`<p role="status">${esc(product?.status==='loading'?'读取中':product?.error||'')}</p>${product?.status==='error'?`<button type="button" data-replacement-refresh="${esc(id)}">重试读取</button>`:''}`:'<p>选择当前店铺里要换图的商品，选定后会和任务关联。</p>'}
       ${candidates.map(candidate=>{const target=options.find(option=>option.value===state.assignments[candidate.key]);return `<div class="replacement-row" data-replacement-result="${esc(candidate.key)}"><label class="replacement-target">目标位置<select data-replacement-target="${esc(candidate.key)}" ${ready?'':'disabled'}><option value="">未安排位置</option>${['main','sale','detail'].map(kind=>{const values=options.filter(value=>value.kind===kind);return values.length?`<optgroup label="${{main:'主图',sale:'规格图',detail:'详情图'}[kind]}">${values.map(value=>`<option value="${esc(value.value)}" ${value.value===state.assignments[candidate.key]?'selected':''}>${esc(value.label)}</option>`).join('')}</optgroup>`:'';}).join('')}</select></label>
         <div class="replacement-comparison"><div class="replacement-picture">${target?.url?`<button type="button" data-replacement-preview="current" data-result-key="${esc(candidate.key)}"><img src="${esc(target.url)}" alt="当前 ${esc(target.label)}"></button>`:'<span class="replacement-empty">未选择原图</span>'}<small>${esc(target?.label||'')}</small></div><span class="replacement-direction" aria-hidden="true">›</span>
@@ -46,8 +61,7 @@ export function mountProductImageReplacementDialog(container,{candidates,readSna
       state.products[id]={status:blocked?'blocked':'ready',product:snapshot.product,schema:snapshot.schema,slots,options,error:blocked};
       const occupied=new Set(selected.map(candidate=>state.assignments[candidate.key]).filter(value=>value&&!value.includes(':append:')));
       for(const candidate of selected){if(state.assignments[candidate.key]!==undefined)continue;
-        // Only a recorded placement or exact source-image URL match can preselect an existing slot.
-        const placement=candidate.placement||(candidate.sourceImage?.url?sourcePlacementForImage(snapshot.product,candidate.sourceImage):null),target=defaultReplacementTarget({...candidate,placement},options);
+        const placement=sourcePlacementForResult(snapshot.product,candidate),target=defaultReplacementTarget({...candidate,placement},options);
         state.assignments[candidate.key]=target&&!occupied.has(target.value)?target.value:'';if(state.assignments[candidate.key])occupied.add(target.value);
       }
     }catch(error){if(active())state.products[id]={status:'error',options:[],error:error.message};}finally{if(active())paint();}return requested;

@@ -42,7 +42,9 @@ try {
   } else {
     report.workerUrl=worker.url();const extensionId=new URL(worker.url()).hostname;report.extensionId=extensionId;
     report.installedManifest=await worker.evaluate(()=>chrome.runtime.getManifest());
-    await worker.evaluate(()=>{self.fetch=async()=>new Response(null,{status:403});});
+    await worker.evaluate(()=>{
+      self.fetch=async()=>new Response(null,{status:403});
+    });
     const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.goto('chrome-extension://'+extensionId+'/app.html');await page.waitForSelector('main');
     const result=await page.evaluate(()=>chrome.runtime.sendMessage({type:'CONTEXT'}));
@@ -697,6 +699,15 @@ try {
           if(url.pathname==='/api/v1/product/product_creation/preload_all_categories')return Response.json({code:0,categories:[
             {id:'1',parent_id:'0',name:'一级类目'},{id:'2',parent_id:'1',name:'二级类目'},{id:'77',parent_id:'2',name:'配件'}]});
           if(url.pathname==='/api/v1/product/products/deactivate'||url.pathname==='/api/v1/product/products/delete'){
+            if(self.batchDeactivateFixture){
+              const ids=JSON.parse(options.body).product_ids;
+              const batch=self.batchDeactivateFixture.length;
+              await new Promise(resolve=>{
+                self.batchDeactivateFixture.push({ids,resolve});
+                self.batchDeactivateFixtureReady[batch].resolve();
+              });
+              return batch===0?Response.json({code:0,data:{failed_product_ids:[ids[0]]}}):Response.json({code:12,message:'模拟第二组未完成'});
+            }
             self.deactivatedFixtureSecond=true;
             return Response.json({code:0,data:{failed_product_ids:[]}});
           }
@@ -969,6 +980,33 @@ try {
       assert.deepEqual(afterProductClear.filter(call=>call.path.endsWith('/products/list')).map(call=>call.page).sort(),['1','2','3']);
       assert.equal(afterProductClear.filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
       report.tests.selectiveProductCacheClear=true;
+      await worker.evaluate(()=>{
+        self.batchDeactivateFixture=[];
+        self.batchDeactivateFixtureReady=Array.from({length:2},()=>Promise.withResolvers());
+      });
+      const pageSize=overviewFrame.getByRole('combobox',{name:'每页商品数量'}),previousPageSize=await pageSize.inputValue();
+      await pageSize.selectOption('500');
+      await overviewFrame.getByRole('checkbox',{name:'选择本页商品'}).check();
+      await overviewFrame.getByText('已选 101 项 · 共 101 条',{exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'批量下架',exact:true}).click();
+      await overviewFrame.getByRole('button',{name:'确认下架',exact:true}).click();
+      await overviewFrame.getByText('正在下架 101 件商品（第 1/2 组）…',{exact:true}).waitFor();
+      await worker.evaluate(async()=>{await self.batchDeactivateFixtureReady[0].promise;self.batchDeactivateFixture[0].resolve();});
+      await overviewFrame.getByText('正在下架 101 件商品（第 2/2 组）…',{exact:true}).waitFor();
+      await worker.evaluate(async()=>{await self.batchDeactivateFixtureReady[1].promise;self.batchDeactivateFixture[1].resolve();});
+      await overviewFrame.getByText('成功 99 件，失败 1 件，待核验 1 件',{exact:true}).waitFor();
+      await overviewFrame.getByText('本轮下架已停止，未确认下架的商品仍保留在列表中。',{exact:true}).waitFor();
+      await overviewFrame.getByRole('button',{name:'关闭',exact:true}).click();
+      await overviewFrame.getByText('已选 2 项 · 共 2 条',{exact:true}).waitFor();
+      const deactivateGroups=await worker.evaluate(()=>self.batchDeactivateFixture.map(batch=>batch.ids.length));
+      assert.deepEqual(deactivateGroups,[100,1]);
+      await overviewFrame.getByRole('checkbox',{name:'选择本页商品'}).uncheck();
+      await pageSize.selectOption(previousPageSize);
+      await worker.evaluate(()=>{self.batchDeactivateFixture=null;});
+      report.tests.productBatchDeactivateProgress={deactivateGroups,confirmedRemoved:99,failedAndUnresolvedSelected:2};
+      await overviewFrame.getByRole('button',{name:'重新加载商品数据',exact:true}).click();
+      await overviewFrame.getByText('商品 101/101',{exact:true}).waitFor();
+      await overviewFrame.getByText('商品数据',{exact:true}).waitFor();
       await worker.evaluate(()=>{self.fixtureRequests=[];self.resumeProducts=false;self.multiPageProducts=false;});
       const reloadedAfterCountChange=seller.waitForEvent('framenavigated',{predicate:candidate=>candidate===overviewFrame,timeout:10000});
       await overviewFrame.evaluate(()=>location.reload());
@@ -1103,13 +1141,13 @@ try {
         const originalGet=chrome.storage.local.get.bind(chrome.storage.local);
         chrome.storage.local.get=async keys=>{const result=await originalGet(keys);for(const key of ['flashGroupSize','discountGroupSize'])if(keys===key||Array.isArray(keys)&&keys.includes(key))self.promotionSmokeGroupReads.push({key,value:result[key]});return result;};
       });
-      const waitFlashResult=async(frame,{created=0,failed=0,unknown=0,total=1,interrupted=false,id}={})=>{
-        const title=`${interrupted?'秒杀创建已全部中断':'批量创建完成'}：成功 ${created}${failed?`，失败 ${failed}`:''}`;
+      const waitFlashResult=async(frame,{created=0,failed=0,unknown=0,skipped=0,total=1,interrupted=false,id}={})=>{
+        const title=`${interrupted?'秒杀创建已全部中断':'批量创建完成'}：成功 ${created}${skipped?`，跳过 ${skipped}`:''}${failed?`，失败 ${failed}`:''}`;
         await frame.getByRole('heading',{name:title,exact:true}).waitFor();
         assert.equal(await frame.locator('[data-promotion-progress-success]').textContent(),String(created));
         assert.equal(await frame.locator('[data-promotion-progress-failed]').textContent(),String(failed));
-        assert.equal(await frame.locator('[data-promotion-progress-current]').textContent(),String(created+failed+unknown));
-        assert.match(await frame.locator('[data-promotion-progress]').textContent(),new RegExp(`进度：\\s*${created+failed+unknown}\\s*/\\s*${total}`));
+        assert.equal(await frame.locator('[data-promotion-progress-current]').textContent(),String(created+failed+unknown+skipped));
+        assert.match(await frame.locator('[data-promotion-progress]').textContent(),new RegExp(`进度：\\s*${created+failed+unknown+skipped}\\s*/\\s*${total}`));
         if(created)await frame.getByRole('dialog').getByRole('status').filter({hasText:`创建成功 ${created} 个秒杀活动，请在`}).waitFor();
         if(unknown){await frame.getByRole('heading',{name:`结果待确认活动（${unknown}）`,exact:true}).waitFor();await frame.getByText('部分请求结果待确认，请先查看店铺活动，再决定是否重新创建，避免重复提交。',{exact:true}).waitFor();}
         if(id){const replies=await frame.locator('body').evaluate(()=>self.promotionSmokeReplies);assert.ok(replies.some(reply=>reply?.ok&&reply.data?.status==='created'&&reply.data.id===id),'actual normalized creation reply retains exact promotion ID');}
@@ -1381,13 +1419,13 @@ try {
       assert.equal(storedFlashForm.skuOverrides,undefined);assert.equal(storedFlashForm.groupSize,undefined);
       report.tests.promotionConfirmationTime={hoursUsesConfirmedClock:true,preferencesSavedOnlyAfterConfirm:true,skuOverridesNotPersisted:true};
       assert.match(body.promotion_name,/^模拟秒杀/);
-      assert.deepEqual([body.display_channels,body.type_detail,body.promotion_limit_dimension,body.check_strikethrough_price],[[1],9,1,true]);
+      assert.deepEqual([body.display_channels,body.type_detail,body.promotion_limit_dimension,body.effective_time_type,body.pre_launch_day],[[1],9,1,1,0]);
       assert.equal(Number(body.period.end_time)-Number(body.period.start_time),3540);
       const [promotionProduct]=body.flash_sale_products,[promotionSku]=promotionProduct.skus;
-      assert.deepEqual([promotionProduct.product_id,promotionSku.sku_id,promotionSku.flash_sale_price,promotionSku.priceDiscountValue],
-        ['9007199254740993111','9007199254740993112','35.00','30']);
+      assert.deepEqual([promotionProduct.product_id,promotionSku.sku_id,promotionSku.flash_sale_price,promotionSku.fixed_price_value],
+        ['9007199254740993111','9007199254740993112','35.00','35.00']);
       assert.deepEqual(promotionSku.total_purchase_limit,{limit_dimension:100,purchase_max_quantity:12});
-      assert.equal(promotionSku.user_purchase_limit,undefined);
+      assert.deepEqual(promotionSku.user_purchase_limit,{limit_dimension:1,purchase_max_quantity:7});
       assert.equal(promotionProduct.user_purchase_limit,undefined);
       assert.equal(body.user_purchase_limit,undefined);
       report.tests.flashOriginalEntrances={nativeActivityPopup:true,dynamicCreateNames:true,sourceTableColumns:true,noDuplicateReloadOrPreview:true,
@@ -1433,6 +1471,9 @@ try {
       assert.equal(flashCalls.length,partialReadCount);
       await flash.locator('button[form="flash-activity"]').click({trial:true});
       report.tests.partialPromotionSnapshotReopensWithoutCountRead=true;
+      const flashSize=flash.getByRole('combobox',{name:'秒杀商品每页条数'});
+      assert.equal(await flashSize.inputValue(),'100');
+      await flashSize.selectOption('1000');
       const virtualTable=flash.locator('.flash-table-wrap');
       assert.equal(await virtualTable.locator('.flash-candidate-row').count(),24);
       await virtualTable.evaluate(table=>{table.scrollTop=table.scrollHeight;});
@@ -1441,6 +1482,7 @@ try {
       await virtualTable.evaluate(table=>{table.scrollTop=0;});
       await flash.getByText('部分加载商品 0',{exact:true}).waitFor();
       report.tests.flashVirtualRows={total:1000,mounted:24,firstAndLastReachable:true};
+      await flashSize.selectOption('100');
       await flash.getByLabel('勾选商品 9007199254740993200',{exact:true}).check();
       await flash.getByRole('radio',{name:'立减模式 (金额)',exact:true}).check();
       await flash.locator('[name="lowestSkuReduction"]').fill('0.25');
@@ -1508,30 +1550,21 @@ try {
         await flash.locator('button[form="flash-activity"]').click();
         await flash.getByRole('heading',{name:'创建秒杀活动',exact:true}).waitFor();
         await observePromotionReplies(flash);await flash.getByRole('button',{name:'确定',exact:true}).click();
-        await waitFlashResult(flash,scenario==='custom'?{failed:1}:scenario==='priceUnknown'?{unknown:1}:{created:1,id:'9007199254740993113'});
+        const allConflict=['custom','delay'].includes(scenario);
+        await waitFlashResult(flash,allConflict?{skipped:1}:scenario==='priceUnknown'?{unknown:1}:{created:1,id:'9007199254740993113'});
         if(['price','partial','priceUnknown'].includes(scenario))await flash.getByText(new RegExp('已排除 9007199254740993111.*'+(scenario==='partial'?'活动冲突':'价格异常'))).waitFor();
-        if(scenario==='delay')await flash.getByText('冲突后顺延 1 次',{exact:true}).waitFor();
-        if(scenario==='custom')await flash.getByRole('cell').filter({hasText:'所有商品时段冲突，指定时间模式不支持顺延。'}).waitFor();
+        if(allConflict)await flash.getByRole('cell').filter({hasText:'这组商品这个时段都已参加其他活动，已跳过'}).waitFor();
         const attempts=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path==='/api/v1/promotion/flash_sale/create').map(call=>JSON.parse(call.body)));
-        assert.equal(attempts.length,scenario==='custom'?1:2);
+        assert.equal(attempts.length,allConflict?1:2);
         if(['price','partial','priceUnknown'].includes(scenario)){
           assert.deepEqual(attempts[1].flash_sale_products,attempts[0].flash_sale_products.slice(1));
           assert.deepEqual(attempts[1].period,attempts[0].period);
-        }
-        if(scenario==='delay'){
-          assert.equal(Number(attempts[1].period.start_time)-Number(attempts[0].period.start_time),7200);
-          assert.equal(Number(attempts[1].period.end_time)-Number(attempts[0].period.end_time),7200);
-          assert.deepEqual(attempts[1].flash_sale_products,attempts[0].flash_sale_products);
-          const shiftedName=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
-            .format(new Date(Number(attempts[1].period.start_time)*1000)).slice(5);
-          assert.ok(attempts[1].promotion_name.includes(shiftedName));
-          assert.notEqual(attempts[1].promotion_name,attempts[0].promotion_name);
         }
         recoveryReport[scenario]={attempts:attempts.length,productCounts:attempts.map(attempt=>attempt.flash_sale_products.length)};
         report.tests.flashSaleRecovery=recoveryReport;
         if(scenario==='price'||scenario==='delay')await flashSeller.screenshot({path:path.join(reports,`flash-sale-recovery-${scenario}.png`),fullPage:true});
         await flash.getByRole('button',{name:'关闭',exact:true}).click();
-        if(['price','partial','delay'].includes(scenario))await flash.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor({state:'attached'});
+        if(['price','partial'].includes(scenario))await flash.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor({state:'attached'});
         if(scenario==='priceUnknown'){
           await flash.getByRole('button',{name:'同步商品',exact:true}).click();
           await flash.getByRole('alert').getByText(/活动操作结果待确认/).waitFor();
@@ -1779,6 +1812,7 @@ try {
           await thai.getByRole('button',{name:'查询',exact:true}).click();
           await thai.getByText('已读取 1001/1001 件候选商品',{exact:true}).waitFor({state:'attached'});
           assert.equal(thaiCandidateReads.length,beforeSameCategorySearch);
+          await thai.getByRole('combobox',{name:'秒杀商品每页条数'}).selectOption('1000');
           await thai.locator('[data-action="flash-page"][data-page="2"]').click();
           const categoryLastId=String(BigInt(thaiProductId)+2000n);
           await thai.getByText('类目分页模拟商品 1000',{exact:true}).waitFor();

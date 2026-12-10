@@ -1,3 +1,5 @@
+import {sendBackgroundMessage} from './background-message-retry.js';
+
 const batchLimit=100;
 const productDetailPath='/api/v1/product/local/product/get';
 const productQueryFields=['locale','language','aid','app_name','device_platform','cookie_enabled','screen_width','screen_height',
@@ -87,12 +89,12 @@ export function productMediaRequestUrl(expected,pageUrl,pageContext,productId){
 }
 
 export async function readMerchantProductMedia(productId,expected,contextEpoch){
-  const result=await chrome.runtime.sendMessage({type:'READ_PRODUCT_MEDIA',productId,expected,contextEpoch});
+  const result=await sendBackgroundMessage({type:'READ_PRODUCT_MEDIA',productId,expected,contextEpoch});
   if(!result?.ok)throw Object.assign(new Error(result?.error||'商品详情读取失败。'),{scopeChanged:result?.scopeChanged===true});
   return result.data;
 }
 
 export async function assertMerchantProductMediaScope(expected,contextEpoch){
-  const result=await chrome.runtime.sendMessage({type:'READ_PRODUCT_MEDIA',verifyOnly:true,expected,contextEpoch});
+  const result=await sendBackgroundMessage({type:'READ_PRODUCT_MEDIA',verifyOnly:true,expected,contextEpoch});
   if(!result?.ok)throw Object.assign(new Error(result?.error||'无法核对当前商品所属店铺。'),{scopeChanged:result?.scopeChanged===true});
 }

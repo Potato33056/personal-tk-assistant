@@ -1,5 +1,5 @@
 // Aurora v3.2.2 resolves the current store once the seller identity endpoint is available.
-export async function readMerchantIdentity(pageUrl, parseResponse) {
+export async function readMerchantIdentity(pageUrl, parseResponse, {includeShopName = false} = {}) {
   const fail = message => Object.assign(new Error(message), {productReadMessage:message});
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
@@ -21,7 +21,12 @@ export async function readMerchantIdentity(pageUrl, parseResponse) {
     }
     const sellerType = Number(seller.seller_type);
     const local = region === 'ID' || sellerType === 2 || (!Number.isFinite(sellerType) && String(seller.region_code ?? '').trim().toUpperCase() === region);
-    return {sellerId, region, local};
+    if (!includeShopName) return {sellerId, region, local};
+    const global = payload.data.global_seller;
+    const globalSellerId = String(global?.global_seller_id ?? '');
+    const globalRegion = (Array.isArray(global?.seller_map) ? global.seller_map : []).find(item=>String(item?.seller_id)===globalSellerId)?.region || global?.base_region;
+    const bindingKey = /^\d{1,32}$/.test(globalSellerId) ? globalSellerId+String(globalRegion||'-deft').trim().toUpperCase() : '';
+    return {sellerId, region, local, name:String(seller.shop_name||seller.global_shop_name||'').trim(),bindingKey};
   } catch (error) {
     if (error?.productReadMessage) throw error;
     throw fail('无法读取当前店铺身份。请确认商家后台已登录，再点击重试。');

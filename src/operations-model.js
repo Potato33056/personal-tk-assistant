@@ -1,0 +1,60 @@
+export const HEALTH_SYNC_INTERVAL = 15 * 60 * 60 * 1000;
+export const OPERATIONS_SECTIONS = ['violations', 'reviews', 'score', 'stats'];
+const pick = (value, keys) => Object.fromEntries(keys.filter(key => Object.hasOwn(value || {}, key)).map(key => [key, value[key]]));
+const violationFields = ['record_id', 'type', 'reason', 'punishment', 'suggestion', 'appeal_status', 'appeal_status_label', 'can_appeal', 'appeal_deadline', 'create_time', 'enforcement_plan_id', 'affected_countries', 'punishment_types', 'order_limited'];
+const reviewFields = ['review_id', 'star_level', 'review_text', 'reply_text', 'is_replied', 'can_reply', 'review_time', 'product_id', 'product_name', 'sku_id', 'sku_specification', 'order_id', 'product_image_url', 'review_image_urls'];
+
+export function operationsShopKey({sellerId, region, origin}) {
+  return JSON.stringify([String(sellerId), region, origin]);
+}
+
+export function operationsSnapshot({shop, readStatus, finishedAt}) {
+  return {
+    observedAt: finishedAt,
+    violations: {records: shop.recent_records?.map(record => pick(record, violationFields)) ?? null, ...readStatus.violations},
+    reviews: {records: shop.recent_negative_reviews?.map(record => pick(record, reviewFields)) ?? null, ...readStatus.reviews},
+    score: {value: shop.health_score, complete: readStatus.score},
+    stats: {value: shop.negative_review_stats, complete: readStatus.stats}
+  };
+}
+
+export function mergeOperationsSnapshot(previous, observed) {
+  const now = observed.observedAt;
+  const next = {...previous};
+  for (const type of OPERATIONS_SECTIONS) {
+    const section = observed[type];
+    const older = previous[type];
+    if ((older?.attemptedAt ?? 0) >= now) continue;
+    const hasData = type === 'violations' || type === 'reviews' ? Array.isArray(section.records) : section.complete;
+    const preserve = !hasData || (!section.complete && older?.complete);
+    next[type] = {
+      ...(preserve ? older : {...section, observedAt: now}),
+      attemptedAt: now,
+      attempt: section.complete ? 'complete' : hasData ? 'partial' : 'failed',
+      error: section.error || ''
+    };
+  }
+  return next;
+}
+
+export function operationsTimestamp(value) {
+  const number = Number(value);
+  return number > 0 ? (number < 1e12 ? number * 1000 : number) : 0;
+}
+
+export function operationsPending(shops, type, now = Date.now()) {
+  const day = 86400000;
+  return shops.filter(shop => !shop.ignored).flatMap(shop => {
+    const records = shop.snapshot?.[type]?.records || [];
+    return records.filter(record => {
+      if (type === 'reviews') {
+        const time = operationsTimestamp(record.review_time);
+        return !record.is_replied && time >= now - 30 * day && time <= now;
+      }
+      const time = operationsTimestamp(record.appeal_deadline);
+      return record.can_appeal === true && time > now && time <= now + 30 * day;
+    }).map(record => ({shop, record}));
+  }).sort((a, b) => type === 'violations'
+    ? operationsTimestamp(a.record.appeal_deadline) - operationsTimestamp(b.record.appeal_deadline)
+    : operationsTimestamp(b.record.review_time) - operationsTimestamp(a.record.review_time));
+}

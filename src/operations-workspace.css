@@ -1,0 +1,13 @@
+.operations-workspace { padding: 16px; }
+.operations-workspace .operations-controls,
+.operations-workspace .operations-cards { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.operations-workspace label { display: inline-flex; align-items: center; gap: 6px; }
+.operations-workspace label input { max-width: 210px; }
+.operations-workspace .operations-cards button { min-width: 140px; text-align: left; }
+.operations-workspace .operations-cards strong { float: right; margin-left: 8px; }
+.operations-workspace .operations-scroll { overflow-x: auto; }
+.operations-workspace table { width: 100%; border-collapse: collapse; min-width: 460px; }
+.operations-workspace th, .operations-workspace td { padding: 7px 10px; border-bottom: 1px solid #dee5ef; text-align: left; vertical-align: top; }
+.operations-workspace th { background: #edf2f8; }
+.operations-workspace dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 8px; }
+.operations-workspace dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

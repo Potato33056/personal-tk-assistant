@@ -83,9 +83,25 @@
       .tools { left: 12px; bottom: 12px; max-width: calc(100vw - 24px) }
     }
     @media (prefers-reduced-motion: reduce) { button { transition: none } .entry .badge::before {animation:none} }`;
-  function send(message){return chrome.runtime.sendMessage(message).catch(()=>null);}
+  async function send(message){
+    try{return await chrome.runtime.sendMessage(message);}
+    catch(error){
+      if(!/Could not establish connection\.?\s*Receiving end does not exist/i.test(error?.message??error))return null;
+      try{
+        const {sendBackgroundMessage}=await import(chrome.runtime.getURL('background-message-retry.js'));
+        return await sendBackgroundMessage(message,{initialError:error});
+      }catch{return null;}
+    }
+  }
   function lockPage(){if(storedOverflow===null){storedOverflow=document.documentElement.style.overflow;document.documentElement.style.overflow='hidden';}}
   function unlockPage(){if(storedOverflow!==null){document.documentElement.style.overflow=storedOverflow;storedOverflow=null;}}
+  function observeOperationsShop(){
+    if(!policy?.canReadProducts)return;
+    const url=location.href;
+    void contextUpdate.then(()=>{
+      if(!stopped&&location.href===url)void send({type:'OPERATIONS_AUTO',contextEpoch:epoch});
+    });
+  }
   function destroyFrame(){frame?.remove();frame=null;drawer?.remove();drawer=null;busy=false;retiring=false;panelId='';panelProof='';unlockPage();entry?.setAttribute('aria-expanded','false');}
   function close(manual=true){if(manual&&busy&&!confirm('有任务正在进行，关闭会停止本地等待，服务端请求不一定取消。是否继续关闭？'))return;destroyFrame();if(manual)entry?.focus({preventScroll:true});}
   function invalidate(){
@@ -116,7 +132,7 @@
     if(epoch!==editorEpoch||location.href!==intent.url||!banner.isConnected)return;
     const request=async(type,extra={})=>{const response=await send({type,token:intent.token,contextEpoch:editorEpoch,...extra});
       if(!response?.ok)throw Object.assign(new Error(response?.error||'商品编辑结果未确认。'),{scopeChanged:!!response?.scopeChanged,requestNotSent:!!response?.requestNotSent,outcomeUnknown:!!response?.outcomeUnknown});return response.data;};
-    merchantEditorController=mountMerchantEditorTools(banner,{intent,bridge:{assertCurrent:()=>request('MERCHANT_EDITOR_VERIFY'),markPending:()=>request('MERCHANT_EDITOR_MARK'),
+    merchantEditorController=mountMerchantEditorTools(banner,{intent,bridge:{assertCurrent:()=>request('MERCHANT_EDITOR_VERIFY'),markPending:()=>request('MERCHANT_EDITOR_MARK'),progress:step=>request('MERCHANT_EDITOR_STEP',{step}),
       resolveTitle:(_intent,input)=>request('MERCHANT_EDITOR_TITLE',{originalTitle:input.originalTitle}),complete:(_intent,result)=>request('MERCHANT_EDITOR_RESULT',{result}),stop:()=>request('MERCHANT_EDITOR_STOP')}});
   }
   async function open(view,intentToken,highlightCollect=false){
@@ -187,7 +203,7 @@
       const renderCollapse=()=>{const collapsed=section.classList.contains('collapsed');collapse.textContent=collapsed?'展开':'收起';collapse.setAttribute('aria-expanded',String(!collapsed));collapse.setAttribute('aria-label',(collapsed?'展开':'收起')+tool.label);};
       collapse.onclick=()=>{section.classList.toggle('collapsed');renderCollapse();};renderCollapse();head.append(title,collapse);section.append(head);
       const status=document.createElement('small');status.textContent='正在连接页面工具';if(tool.id==='products')head.insertBefore(status,collapse);else section.append(status);
-      if(['flashsales','rankings','videos','fastmoss','creator','products','miaoshou','qualification','mercado','opportunities'].includes(tool.id)){
+      if(['flashsales','rankings','videos','fastmoss','creator','products','miaoshou','qualification','mercado','opportunities','public-export'].includes(tool.id)){
         section.append(controls);toolbox.append(section);mountNativeTool(tool.id,controls,status);continue;
       }
       for(const control of tool.buttons){
@@ -218,6 +234,9 @@
       if(id==='affiliate'){
         ({mountAffiliateWorkspace:mount}=await import(chrome.runtime.getURL('affiliate-workspace.js')));
         options.readIdentity=()=>request('AFFILIATE_WORKSPACE_IDENTITY');options.onAutoOpenConsumed=url=>{lastUrl=url;};
+      }else if(id==='public-export'){
+        ({mountPublicExportTools:mount}=await import(chrome.runtime.getURL('public-export-tools.js')));
+        options.gatherLabel=policy.tools.find(tool=>tool.id===id).gatherLabel;options.status=status;
       }else if(id==='flashsales'){
         ({mountFlashSaleEnd:mount}=await import(chrome.runtime.getURL('flash-sale-end.js')));status.textContent='仅结束未开始状态的秒杀活动';options.bridge={
           list:options=>request('FLASH_END_LIST',options),end:options=>request('FLASH_END_ONE',options),
@@ -263,12 +282,14 @@
   function reconcile(force=false){
     if(stopped||orderGrantRevoked)return;
     const next=TKPagePolicy.resolve(location.href,flags);
-    if(policy&&next.contextKey!==policy.contextKey)invalidate();
+    const changed=!policy||next.contextKey!==policy.contextKey;
+    if(policy&&changed)invalidate();
     if(!force&&lastUrl===location.href&&root?.isConnected)return;
     policy=next;lastUrl=location.href;
     entry?.remove();entry=null;disposeNativeTools();toolbox?.remove();toolbox=null;
     if(!next.supported){if(!busy){destroyFrame();root?.remove();root=null;}return;}
     ensureRoot();makeEntry();makeTools();
+    if(changed)observeOperationsShop();
   }
   chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     if(sender.id!==chrome.runtime.id)return;
@@ -309,15 +330,17 @@
       const detail=JSON.parse(event.detail);
       if(!/^\d+$/.test(detail.sellerId))return;
       const region=String(detail.region||'').toUpperCase();
+      const firstObservation=!sellerScope;
       const changed=!!(sellerId&&sellerId!==detail.sellerId||sellerScope&&(
         sellerScope.sellerId!==detail.sellerId||sellerScope.origin!==detail.origin||region&&sellerScope.region&&sellerScope.region!==region));
       if(changed){invalidate();reconcile(true);}
       sellerId=detail.sellerId;
       sellerScope={sellerId,origin:detail.origin,region:region||(!changed&&sellerScope?.region)||''};
+      if(changed||firstObservation)observeOperationsShop();
     }catch{}
   });
   window.addEventListener('resize',positionEntry);
   window.addEventListener('pagehide',()=>{stopped=true;merchantEditorController?.destroy();merchantEditorController=null;disposeNativeTools();clearInterval(timer);unlockPage();});
-  window.addEventListener('pageshow',()=>{if(stopped){stopped=false;timer=setInterval(()=>reconcile(),500);reconcile(true);}});
+  window.addEventListener('pageshow',()=>{if(stopped){stopped=false;timer=setInterval(()=>reconcile(),500);reconcile(true);observeOperationsShop();}});
   contextUpdate=send({type:'GET_PAGE_TOOLS'}).then(data=>{flags=data?.flags||{};if(Number.isSafeInteger(data?.epoch))epoch=Math.max(epoch,data.epoch);reconcile(true);timer=setInterval(()=>reconcile(),500);void applyRegisteredMerchantEditor().catch(()=>{});});
 })();

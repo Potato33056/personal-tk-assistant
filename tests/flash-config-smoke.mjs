@@ -14,8 +14,21 @@ const platform=`export const isExtension=false;
     skus:[{sku_id:String(9100000000000000001n+BigInt(index)),sku_name:'Actual SKU '+index,inventory_quantity:100,sale_price_range:{lowest_price_value:'100',lowest_price:'฿100'}}]}));
   const result={products:controls?products:[],total:controls?3:0,local:true,context:{sellerId:'1234567890123456789',region:'TH',origin:'https://seller-th.tiktok.com',timeZone:'Asia/Bangkok'}};
   self.controlCalls={saved:{},creates:[],popups:[]};const exclusions=new Map();
+  if(new URLSearchParams(location.search).has('reminder')){
+    const now=Math.floor(Date.now()/1000);
+    self.controlCalls.saved['jg-flash-sale-schedule:v1:1234567890123456789|TH']={remindEnabled:true,
+      snapshot:{syncedAt:now,intervals:[[now-3600,now+1800],[now+3600,now+7200]]},
+      autoRenew:{enabled:true,lastResult:'failed',lastAttemptAt:now-300,lastMessage:'离线模拟平台拒绝',config:{hours:4}}};
+  }
   if(controls)self.open=url=>{self.controlCalls.popups.push(url);return null;};
-  export const readFlashSaleProducts=async()=>{if(!controls&&!self.startedConfigRead){self.startedConfigRead=true;await new Promise(resolve=>{self.finishConfigRead=resolve;});}return result;};
+  export const readFlashSaleProducts=async(_page,_expected,_epoch,_categoryId,options)=>{
+    if(options?.abnormalCheckPeriod)return {total:3,occupancy:[]};
+    if(!controls&&!self.startedConfigRead){self.startedConfigRead=true;await new Promise(resolve=>{self.finishConfigRead=resolve;});}return result;
+  };
+  export const readFlashSaleSchedulePage=async(_page,status)=>{
+    const now=Math.floor(Date.now()/1000);
+    return {total:status===2?1:0,promotions:status===2?[{id:'12345',status:2,promotionDetailType:9,start:now-7200,end:now+1800}]:[]};
+  };
   export const readOpportunities=async()=>({categories:[{id:'77',path:['77'],label:'玩具'},{id:'78',path:['77','78'],label:'玩具 / 模型'}]});
   export const readFlashExclusions=async()=>new Map(exclusions);
   export const excludeFlashProduct=async(_scope,product)=>exclusions.set(product.id,product);
@@ -26,7 +39,11 @@ const platform=`export const isExtension=false;
   export const saveLocal=async data=>Object.assign(self.controlCalls.saved,data);
   export const readLocal=async()=>self.controlCalls.saved;
   export const savePromotionPreferences=async(_kind,preferences)=>preferences;
-  export const createFlashSaleBatch=async request=>{self.controlCalls.creates.push(request);throw Object.assign(new Error('Offline first-confirm fixture rejection'),{requestNotSent:true});};`;
+  export const createFlashSaleBatch=async request=>{
+    self.controlCalls.creates.push(request);
+    if(request.name.includes('-续-'))return await new Promise(resolve=>{self.finishRenew=()=>resolve({status:'created',id:'12346'});});
+    throw Object.assign(new Error('Offline first-confirm fixture rejection'),{requestNotSent:true});
+  };`;
 try{
   const context=await browser.newContext({viewport:{width:1440,height:900}});
   await context.route('**/*',route=>{
@@ -160,6 +177,48 @@ try{
     assert.equal(await page.evaluate(()=>self.controlCalls.creates[0].products.length),3);
     report.checks.push(kind+' '+width+': real pointer/text/focus selection, draft/search/reset, group first save, popup/help, exclude/restore and one-confirm request guard');
   }
+  await page.setViewportSize({width:1440,height:900});await page.goto(origin+'/app.html?view=flashsales&controls=1');
+  await page.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor({state:'attached'});
+  const size=page.getByRole('combobox',{name:'秒杀商品每页条数'});
+  assert.equal(await size.inputValue(),'100');await size.selectOption('200');
+  await page.waitForFunction(()=>self.controlCalls.saved.flashListPageSize===200);
+  await page.locator('[data-flash-select]').first().click();
+  await page.getByRole('button',{name:'秒杀排期',exact:true}).click();
+  await page.getByText(/进行中 1 场/).waitFor();
+  const renew=page.locator('#flash-auto-renew-form');
+  assert.equal(await renew.locator('[name=renewDays]').inputValue(),'2');
+  assert.equal(await renew.locator('[name=beforeHours]').inputValue(),'24');
+  assert.equal(await renew.locator('[name=scope]').inputValue(),'selected');
+  await renew.getByRole('button',{name:'开启并马上开始续',exact:true}).click();
+  await page.waitForFunction(()=>typeof self.finishRenew==='function');
+  assert.equal(await page.evaluate(()=>self.controlCalls.creates[0].products.length),1);
+  const progress=page.locator('[data-flash-renew-progress]');
+  await progress.getByRole('button',{name:'停止',exact:true}).click();
+  await progress.getByText(/正在停止（等当前批次提交完）/).waitFor();
+  await progress.getByRole('button',{name:'关闭',exact:true}).last().click();
+  await page.evaluate(()=>self.finishRenew());
+  await page.getByRole('button',{name:'查看自动续进度',exact:true}).click();
+  await progress.getByText(/已创建 1/).waitFor();
+  assert.equal(await page.evaluate(()=>self.controlCalls.creates.length),1);
+  await page.waitForFunction(()=>{
+    const store=self.controlCalls.saved['jg-flash-sale-schedule:v1:1234567890123456789|TH'];
+    const [created]=self.controlCalls.creates;
+    return store?.autoRenew?.lastResult==='ok'&&store.snapshot.intervals.some(([start,end])=>start<=created.start&&end>=created.end);
+  });
+  report.checks.push('v3.3.2 schedule lists active windows, persists page size, and stops renewal after the current request even with progress closed');
+  report.checks.push('confirmed creation stays in the schedule after refresh omits the newly created activity');
+  await page.goto(origin+'/app.html?view=flashsales&controls=1&reminder=1');
+  await page.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor({state:'attached'});
+  await page.getByRole('button',{name:'秒杀排期',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
+  await page.locator('[data-flash-select]').first().click();
+  const reminder=page.locator('[data-flash-schedule-banner]');
+  await reminder.getByText(/下一场 .*中间间隔 30 分钟/).waitFor();
+  await reminder.getByText('自动续没有成功：离线模拟平台拒绝',{exact:true}).waitFor();
+  await reminder.getByRole('button',{name:'关闭提醒'}).click();
+  await reminder.getByText(/自动续没有成功/).waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>self.controlCalls.creates.length),0);
+  report.checks.push('schedule opens after loading without selecting a product; reminder shows the upcoming window and recent renewal failure');
   assert.deepEqual(errors,[]);assert.equal(report.realNetworkRequests,0);
   await fs.writeFile('reports/flash-config-check.json',JSON.stringify(report,null,2));
   console.log(JSON.stringify(report));

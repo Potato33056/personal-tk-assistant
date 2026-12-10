@@ -84,12 +84,12 @@ try{
             headerAction:!!document.querySelector('.heading [data-action=open-flash-activities]'),
             tabsBeforeFilters:rect('.flash-list-toolbar').bottom<=rect('.flash-search').top,
             groupSaveAfterLimits:rect('.flash-limit-controls').bottom<=rect('.flash-config-group-save').top,
-            panelStart:rect('.flash-results').top,
+            scheduleBeforeList:rect('[data-action=flash-schedule]').bottom<=rect('.flash-results').top,
             configWidth:rect('.flash-config').width,
             configAfterList:rect('.flash-config').left>rect('.flash-results').right,
           };
         });
-        assert.deepEqual(geometry,{headerAction:true,tabsBeforeFilters:true,groupSaveAfterLimits:true,panelStart:97,configWidth:293,configAfterList:true});
+        assert.deepEqual(geometry,{headerAction:true,tabsBeforeFilters:true,groupSaveAfterLimits:true,scheduleBeforeList:true,configWidth:293,configAfterList:true});
       }
       for(const field of ['title','stock','price'])assert.equal(layout.fonts[field].size,'13px');
       assert.equal(layout.image.width,42);assert.equal(layout.image.height,42);

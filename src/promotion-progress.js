@@ -3,8 +3,8 @@
 const escape=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 
 export function promotionProgressState(value={}){
-  const {isRunning=false,total=0,current=0,success=0,failed=0,currentActivityName='',runningLabel='创建中',doneLabel='创建完成'}=value;
-  return {isRunning,total,current,success,failed,currentActivityName,runningLabel,doneLabel,
+  const {isRunning=false,total=0,current=0,success=0,failed=0,skipped,currentActivityName='',runningLabel='创建中',doneLabel='创建完成'}=value;
+  return {isRunning,total,current,success,failed,...(skipped?{skipped}:{}),currentActivityName,runningLabel,doneLabel,
     visible:!!isRunning||current>0,percent:total>0?Math.round(current/total*100):0};
 }
 
@@ -18,6 +18,7 @@ export function renderPromotionProgress(value={}){
       <span>进度：<strong data-promotion-progress-current>${escape(state.current)}</strong>/${escape(state.total)}</span>
       <span>成功：<strong data-promotion-progress-success>${escape(state.success)}</strong></span>
       <span>失败：<strong data-promotion-progress-failed>${escape(state.failed)}</strong></span>
+      ${state.skipped?`<span>跳过：<strong>${escape(state.skipped)}</strong></span>`:''}
       ${state.isRunning&&state.currentActivityName?`<span class="muted promotion-progress-current" title="${escape(state.currentActivityName)}">当前: ${escape(state.currentActivityName)}</span>`:''}
       <div class="actions">${state.isRunning?'<button type="button" data-promotion-progress-action="stop">停止</button>':'<button type="button" data-promotion-progress-action="reset">重置</button>'}</div>
     </div>

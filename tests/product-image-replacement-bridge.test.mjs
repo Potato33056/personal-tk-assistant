@@ -1,45 +1,46 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {installProductImageReplacementBridge} from '../src/product-image-replacement-bridge.js';
-const id='9007199254740993001',sellerId='9007199254740993999',expected={sellerId,region:'TH',origin:'https://seller-th.tiktok.com'},pageUrl=expected.origin+'/product/manage?oec_seller_id='+sellerId;
+const id='9007199254740993001',sellerId='9007199254740993999',expected={sellerId,region:'TH',origin:'https://seller-th.tiktok.com'};
 const clone=value=>structuredClone(value),key='product-image-replacement:v1:TH:'+sellerId;
-function setup({allowed,write='success',failMarker=false,failReceipt=false,taskStatus='已完成',pauseTos=false,differentSecondUploadHost=false}={}){
-  const listeners=new Set(),storage={},calls={scripts:[],writes:[],fetches:[],permissions:[],reads:[],locks:0,invalidations:[],verified:0},tasks=new Map();let valid=true,receiptFailed=false,applyCount=0,finishTos,tosStarted;
+function setup({allowed,write='success',failMarker=false,failReceipt=false,taskStatus='已完成',pauseTos=false,differentSecondUploadHost=false,merchant=expected,platformStatuses=[{code:0}]}={}){
+  const listeners=new Set(),storage={},calls={scripts:[],writes:[],fetches:[],permissions:[],reads:[],routes:[],locks:0,invalidations:[],verified:0},tasks=new Map();let valid=true,receiptFailed=false,applyCount=0,finishTos,tosStarted;
   const tosReady=new Promise(resolve=>tosStarted=resolve);
-  const scope={...expected,tabId:1,documentId:'merchant-doc',epoch:7,contextEpoch:7,pageUrl};
-  const sender={id:'extension-id',url:'chrome-extension://extension-id/app.html?embedded=1',frameId:2,documentId:'app-doc',tab:{id:1,url:pageUrl}};
-  const product={product_id:id,product_name:'原商品',images:[{uri:'main-original',url_list:['https://cdn.example.invalid/original.png'],width:800,height:800}],description:'<p>原描述</p>',sale_regions:['TH'],skus:[{id:'100',base_price:{region:'TH',currency:'THB',sale_price:'29'},quantities:[{available_quantity:10}]}]};
+  const merchantPage=merchant.origin+'/product/manage?oec_seller_id='+sellerId,merchantKey='product-image-replacement:v1:'+merchant.region+':'+sellerId;
+  const scope={...merchant,tabId:1,documentId:'merchant-doc',epoch:7,contextEpoch:7,pageUrl:merchantPage};
+  const sender={id:'extension-id',url:'chrome-extension://extension-id/app.html?embedded=1',frameId:2,documentId:'app-doc',tab:{id:1,url:merchantPage}};
+  const product={product_id:id,product_name:'原商品',images:[{uri:'main-original',url_list:['https://cdn.example.invalid/original.png'],width:800,height:800}],description:'<p>原描述</p>',sale_regions:[merchant.region],skus:[{id:'100',base_price:{region:merchant.region,currency:merchant.region==='ID'?'IDR':'THB',sale_price:'29'},quantities:[{available_quantity:10}]}]};
   const schema={schema_context:{product_id:id,product_type_list:['ProductType_Normal']},components:[{id:'title_comp',value:JSON.stringify(product.product_name),control:{is_disabled:true}}]};
-  tasks.set('task-one',{id:'task-one',kind:'image',status:taskStatus,groupId:'own-group',images:[{url:'data:image/png;base64,AQIDBA==',mimeType:'image/png'}],sourceImages:[{url:product.images[0].url_list[0],imageId:'main-original',source:'main',productId:id,...expected}]});
+  tasks.set('task-one',{id:'task-one',kind:'image',status:taskStatus,groupId:'own-group',images:[{url:'data:image/png;base64,AQIDBA==',mimeType:'image/png'}],sourceImages:[{url:product.images[0].url_list[0],imageId:'main-original',source:'main',productId:id,...merchant}]});
   const products=new Map([[id,product]]);
-  const binding={scope,context:expected,target:{tabId:1,documentIds:['merchant-doc']},assertCurrent:async()=>{if(!valid)throw Object.assign(new Error('文档或店铺已切换'),{scopeChanged:true});},verifyCurrent:async()=>{calls.verified++;if(!valid)throw Object.assign(new Error('文档或店铺已切换'),{scopeChanged:true});}};
+  const binding={scope,context:merchant,target:{tabId:1,documentIds:['merchant-doc']},assertCurrent:async()=>{if(!valid)throw Object.assign(new Error('文档或店铺已切换'),{scopeChanged:true});},verifyCurrent:async()=>{calls.verified++;if(!valid)throw Object.assign(new Error('文档或店铺已切换'),{scopeChanged:true});}};
   const chrome={runtime:{id:'extension-id',getURL:path=>'chrome-extension://extension-id/'+path,onMessage:{addListener:fn=>listeners.add(fn),removeListener:fn=>listeners.delete(fn)}},
-    storage:{local:{get:async wanted=>({[wanted]:clone(storage[wanted])}),set:async value=>{const next=value[key];if(failMarker&&next?.pending?.status==='submitting')throw new Error('quota marker');if(failReceipt&&!receiptFailed&&storage[key]?.pending&&!next.pending){receiptFailed=true;throw new Error('quota receipt');}for(const [name,item]of Object.entries(value))storage[name]=clone(item);}}},
+    storage:{local:{get:async wanted=>({[wanted]:clone(storage[wanted])}),set:async value=>{const next=value[merchantKey];if(failMarker&&next?.pending?.status==='submitting')throw new Error('quota marker');if(failReceipt&&!receiptFailed&&storage[merchantKey]?.pending&&!next.pending){receiptFailed=true;throw new Error('quota receipt');}for(const [name,item]of Object.entries(value))storage[name]=clone(item);}}},
     permissions:{contains:async options=>{calls.permissions.push(options.origins[0]);return !allowed||allowed.has(options.origins[0]);}},
     scripting:{executeScript:async options=>{calls.scripts.push(options);let result;
-      if(options.func.name==='readSellerPageQuery')result={sellerId,origin:expected.origin,query:{language:'th',fp:'native-fp',msToken:'must-not-forward'}};
+      if(options.func.name==='readSellerPageQuery')result={sellerId,origin:merchant.origin,query:{language:merchant.region.toLowerCase(),fp:'native-fp',msToken:'must-not-forward'}};
       else if(options.func.name==='fetchTitleRequestInPage'){
-        const [page,url,region,bodyText]=options.args,address=new URL(url),body=bodyText===null?null:JSON.parse(bodyText);assert.equal(page,pageUrl);assert.equal(region,'TH');assert.equal(address.origin,expected.origin);assert.equal(address.searchParams.has('msToken'),false);assert.equal(address.searchParams.get('fp'),'native-fp');let payload;
+        const [page,url,region,bodyText]=options.args,address=new URL(url),body=bodyText===null?null:JSON.parse(bodyText);assert.equal(page,merchantPage);assert.equal(region,merchant.region);assert.equal(address.origin,merchant.origin);assert.equal(address.searchParams.has('msToken'),false);assert.equal(address.searchParams.get('fp'),'native-fp');calls.routes.push(address.pathname);let payload;
         if(address.pathname==='/api/v1/product/local/product/get'||address.pathname==='/api/v1/product/audit/product/get')payload={code:0,data:{product:clone(products.get(address.searchParams.get('product_id')))}};
         else if(address.pathname==='/api/v1/product/comp/get_schema_v2')payload={code:0,data:{...schema,schema_context:{...schema.schema_context,product_id:body.schema_context.product_id}}};
         else if(address.pathname==='/api/v1/multimedia/image/upload_token/get')payload={code:0,data:{access_key_id:'PRIVATE-ACCESS',secret_access_key:'PRIVATE-SECRET',session_token:'PRIVATE-TOKEN',service_id:'source-service',region:'ap',web_upload_domain:{normal:'imagex.actual.invalid'},expired_time:'2099-01-01T00:00:00Z'}};
         else if(address.pathname==='/api/v1/multimedia/image/get')payload={code:0,data:{image:{uri:'uploaded-actual',url_list:['https://cdn.example.invalid/uploaded.png'],width:600,height:600}}};
         else if(address.pathname==='/api/v1/product/local/product/edit'){
-          assert.ok(storage[key]?.pending?.operationId,'pending marker must be durable before actual edit');assert.equal(storage[key].records.at(-1).status,'submitting');calls.writes.push(body);
-          if(write==='throw')throw new Error('actual edit connection lost');if(write==='unacknowledged')payload={code:0};else if(write==='deny')payload={code:33,msg:'denied'};else if(write==='verificationUnknown')payload={code:10000,data:{product_id:body.product_id}};else {products.get(body.product_id).images=body.images;payload={code:0,data:{product_id:body.product_id,is_in_audit:write==='audit',sale_platform_statuses:[{code:0}]}};if(write==='switch')valid=false;}
+          assert.ok(storage[merchantKey]?.pending?.operationId,'pending marker must be durable before actual edit');assert.equal(storage[merchantKey].records.at(-1).status,'submitting');calls.writes.push(body);
+          if(write==='throw')throw new Error('actual edit connection lost');if(write==='unacknowledged')payload={code:0};else if(write==='deny')payload={code:33,msg:'denied'};else if(write==='verificationUnknown')payload={code:10000,data:{product_id:body.product_id}};else {products.get(body.product_id).images=body.images;payload={code:0,data:{product_id:body.product_id,is_in_audit:write==='audit',sale_platform_statuses:platformStatuses}};if(write==='switch')valid=false;}
         }else assert.fail('unknown merchant endpoint '+address.pathname);
         result={ok:true,status:200,text:JSON.stringify(payload).replaceAll('"'+id+'"',id)};
       }else assert.fail('unexpected MAIN function');return [{frameId:0,documentId:'merchant-doc',result}];}}
   };
   let lock=Promise.resolve();const withLock=(context,operation)=>{calls.locks++;const pending=lock.then(operation);lock=pending.catch(()=>{});return pending;};
-  const bridge=installProductImageReplacementBridge({chrome,bindAppScope:async(source,epoch,context)=>{assert.equal(source.id,sender.id);if(epoch!==7||JSON.stringify(context)!==JSON.stringify(expected))throw new Error('scope mismatch');return binding;},withProductWriteLock:withLock,
+  const bridge=installProductImageReplacementBridge({chrome,bindAppScope:async(source,epoch,context)=>{assert.equal(source.id,sender.id);if(epoch!==7||JSON.stringify(context)!==JSON.stringify(merchant))throw new Error('scope mismatch');return binding;},withProductWriteLock:withLock,
     readTask:async taskId=>{calls.reads.push(taskId);return clone(tasks.get(taskId)||null);},invalidateProducts:async(...args)=>calls.invalidations.push(args),createId:()=> 'pending-operation',now:()=>1000,
     prepareImage:async input=>({bytes:Uint8Array.from([1,2,3,4]),mimeType:input.mimeType,width:600,height:600}),
     fetch:async(url,options)=>{calls.fetches.push({url,options});let payload;if(url.includes('Action=Apply')){applyCount++;payload={Result:{UploadAddress:{StoreInfos:[{StoreUri:'actual-store',Auth:'PRIVATE-TOS-AUTH'}],UploadHosts:[differentSecondUploadHost&&applyCount>1?'tos-second.actual.invalid':'tos.actual.invalid'],SessionKey:'PRIVATE-SESSION'}}};}
       else if(url.includes('Action=Commit'))payload={Result:{Results:[{Uri:'uploaded-actual',UriStatus:2000}]}};else if(url.includes('/upload/v1/')){if(pauseTos){tosStarted();await new Promise(resolve=>finishTos=resolve);}payload={code:2000};}else {return {ok:true,status:200,headers:new Headers({'content-type':'image/png'}),arrayBuffer:async()=>Uint8Array.from([1,2,3,4]).buffer};}
       return {ok:true,status:200,text:async()=>JSON.stringify(payload)};}});
   const jobs=[{productId:id,items:[{taskId:'task-one',resultIndex:0,target:{kind:'main',mode:'replace',index:0,imageId:'main-original'}}]}];
-  const send=(action,options={},override={},source=sender)=>new Promise(resolve=>{const handled=[...listeners][0]({type:'PRODUCT_IMAGE_REPLACEMENT',action,contextEpoch:7,options:{expected,...options},...override},source,resolve);if(!handled)resolve(null);});
+  const send=(action,options={},override={},source=sender)=>new Promise(resolve=>{const handled=[...listeners][0]({type:'PRODUCT_IMAGE_REPLACEMENT',action,contextEpoch:7,options:{expected:merchant,...options},...override},source,resolve);if(!handled)resolve(null);});
   return {chrome,calls,storage,tasks,scope,sender,send,jobs,bridge,invalidate:()=>valid=false,product,products,tosReady,finishTos:()=>finishTos()};
 }
 test('app-only bridge reconstructs actual IDB result and fresh target, signs/uploads, durably marks then edits under shared lock and stores compact confirmed receipt',async()=>{
@@ -50,6 +51,44 @@ test('app-only bridge reconstructs actual IDB result and fresh target, signs/upl
   assert.equal(result.data.records.at(-1).taskId,'task-one');assert.equal(result.data.records.at(-1).status,'updated');assert.equal(result.data.records.at(-1).verification,'confirmed');assert.equal(result.data.records.at(-1).asset.uri,'uploaded-actual');
   assert.ok(calls.reads.filter(value=>value==='task-one').length>=2);assert.ok(calls.fetches.every(call=>!call.url.includes('evil.invalid')));assert.ok(calls.locks>0);assert.deepEqual(calls.invalidations,[[[id],expected]]);
   const stored=JSON.stringify(storage);assert.ok(stored.length<10000);assert.equal(stored.includes('data:image'),false);assert.equal(stored.includes('PRIVATE-'),false);assert.equal(JSON.stringify(result).includes('PRIVATE-'),false);fixture.bridge();
+});
+
+test('Indonesian cross-platform edit appends the tenth main image and preserves both warehouse quantities through audit read-back',async()=>{
+  const merchant={...expected,region:'ID',origin:'https://seller-id.tiktok.com'};
+  const fixture=setup({merchant,write:'audit',platformStatuses:[{sale_platform:0,code:0},{sale_platform:1,code:'0'}]});
+  const {product,jobs,send,calls}=fixture;
+  product.sale_platform_products=[{sale_platform:0,product_status:4},{sale_platform:1,product_status:4}];
+  product.submit_sale_platforms=[0,1];
+  product.warehouse={warehouse_id:'200'};
+  product.skus[0].quantities=[{warehouse_id:'200',available_quantity:14,warehouse:{warehouse_source:2}},{warehouse_id:'100',available_quantity:27,warehouse:{warehouse_source:1}}];
+  product.images=Array.from({length:9},(_,index)=>({uri:'original-'+index,url_list:['https://cdn.example.invalid/original-'+index+'.png'],width:800,height:800}));
+  jobs[0].items[0].target={kind:'main',mode:'append',index:9};
+  const result=await send('submit',{jobs});
+  assert.equal(result.ok,true,result.error);
+  assert.equal(result.data.pending,null);
+  assert.equal(calls.writes.length,1);
+  const [body]=calls.writes;
+  assert.deepEqual(body.sale_platforms,[0,1]);
+  assert.equal(body.warehouse_id,'100');
+  assert.deepEqual(body.skus[0].quantities,[{warehouse_id:'200',available_quantity:14,quantity_variation:0},{warehouse_id:'100',available_quantity:27,quantity_variation:0}]);
+  assert.deepEqual(body.images.map(image=>image.uri),[...Array.from({length:9},(_,index)=>'original-'+index),'uploaded-actual']);
+  assert.deepEqual(calls.routes.slice(-2),['/api/v1/product/local/product/edit','/api/v1/product/audit/product/get']);
+  const reopened=await send('state');
+  assert.equal(reopened.data.records.at(-1).status,'pending_review');
+  assert.equal(reopened.data.records.at(-1).verification,'confirmed');
+  fixture.bridge();
+});
+test('one unsuccessful Indonesian platform reply leaves the edit outstanding without reading it back as accepted',async()=>{
+  const merchant={...expected,region:'ID',origin:'https://seller-id.tiktok.com'};
+  const fixture=setup({merchant,write:'audit',platformStatuses:[{sale_platform:0,code:0},{sale_platform:1,code:32}]});
+  fixture.product.submit_sale_platforms=[0,1];
+  const result=await fixture.send('submit',{jobs:fixture.jobs});
+  assert.equal(result.ok,true);
+  assert.equal(result.data.pending.status,'unknown');
+  assert.equal(result.data.records.at(-1).status,'unknown');
+  assert.equal(fixture.calls.writes.length,1);
+  assert.equal(fixture.calls.routes.at(-1),'/api/v1/product/local/product/edit');
+  fixture.bridge();
 });
 test('bridge rejects foreign app, forged runtime/epoch/store, arbitrary operation, missing task/image and invented slots before any edit',async()=>{
   const fixture=setup(),{send,sender,calls,jobs}=fixture;

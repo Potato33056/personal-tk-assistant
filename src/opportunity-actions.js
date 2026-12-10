@@ -3,6 +3,8 @@ import {resolveOpportunityType} from './opportunity-model.js';
 export const OPPORTUNITY_RELATION_PATH='/v1/product/oc/seller_product_opportunity/relate';
 export const OPPORTUNITY_RELATION_BATCH_SIZE=5;
 export const OPPORTUNITY_SKIP_REPEAT_KEY='jg_skip_submit_repeat';
+export const OPPORTUNITY_CATEGORY_LIMIT_KEY='opportunityCategoryLimit';
+export const OPPORTUNITY_CATEGORY_LIMIT_DEFAULT=100;
 export const OPPORTUNITY_RECORD_TTL=604800000;
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 
@@ -88,9 +90,35 @@ export function saveOpportunitySubmissionRecord(scope,record,storage=globalThis.
 function stopped(shouldStop){return shouldStop?.()===true;}
 function itemsFrom(result){return Array.isArray(result)?result:result?.items??[];}
 
+// Aurora v3.3.2, opportunityPaging (fUROd).
+async function readSubmissionOpportunityPages({category,opportunityType,limit,listOpportunities,check,onLog}){
+  const pageSize=100,items=[],seen=new Set();
+  for(let page=1;page<=Math.ceil(limit/pageSize)&&items.length<limit;page++){
+    if(!await check())break;
+    let response;
+    try{response=await listOpportunities({page,pageSize,opportunityType,categoryInfos:[category]});}
+    catch(error){
+      if(error.scopeChanged)throw error;
+      if(page>1)onLog('warning',`第 ${page} 页商品机会没取到（${error.message}），先处理已取到的 ${items.length} 个`);
+      break;
+    }
+    if(!await check())break;
+    const count=items.length,rows=itemsFrom(response);
+    for(const item of rows){
+      const id=String(item.lead_id??'');
+      if(id&&seen.has(id))continue;
+      seen.add(id);items.push(item);
+      if(items.length>=limit)break;
+    }
+    if((response?.receivedCount??rows.length)<pageSize||response?.hasMore===false||
+      page>1&&items.length===count)break;
+  }
+  return items;
+}
+
 // Explicit button dispatch only. Requests, merchant checks and durable unknown claims belong to the injected bridge.
 export async function runOpportunitySubmission({opportunityType,nativeCategories=[],skipRepeat=true,submittedIds={},
-  selectedIds=[],opportunities=[]}={},dependencies){
+  selectedIds=[],opportunities=[],selectedProductIds=[],categoryLimit=OPPORTUNITY_CATEGORY_LIMIT_DEFAULT}={},dependencies){
   const {loadProducts,listOpportunities,submit,assertCurrent=()=>{},shouldStop=()=>false,onProgress=()=>{},onLog=()=>{},
     saveRecord=()=>{},saveSubmittedIds=()=>{},readSubmitCounts,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),random=Math.random}=dependencies;
   const progress={isRunning:true,currentCategory:'',currentCategoryName:'',currentCategoryProcessed:0,currentCategoryTotal:0,
@@ -106,11 +134,11 @@ export async function runOpportunitySubmission({opportunityType,nativeCategories
     const wanted=matched.filter(product=>!seen.has(product.product_id)&&(seen.add(product.product_id),!previous.has(product.product_id)));
     let confirmed=0,failed=0,unknown=0,message='',skipped=matched.length-wanted.length;
     for(let offset=0;offset<wanted.length;offset+=OPPORTUNITY_RELATION_BATCH_SIZE){
-      if(!await check())return false;
+      if(!await check())break;
       const batch=wanted.slice(offset,offset+OPPORTUNITY_RELATION_BATCH_SIZE);
       // The normal source path waits a random 0–500ms before a batch; no retry is performed on an unknown write.
       await wait(500*random());
-      if(!await check())return false;
+      if(!await check())break;
       let result;
       try{
         result=await submit({clueId:opportunity.lead_id,opportunityType:opportunity.opportunity_type||0,
@@ -136,6 +164,7 @@ export async function runOpportunitySubmission({opportunityType,nativeCategories
       update();
       if(stopReason)break;
     }
+    if(wanted.length&&confirmed+failed+unknown===0)return false;
     const status=unknown?'unknown':confirmed?'submitted':failed||!matched.length?'failed':'skipped';
     const result={opportunityId:opportunity.lead_id,name:opportunity.lead_name,status,productCount:confirmed,failedProducts:failed,
       unknownProducts:unknown,skippedProducts:skipped,message:message||(!matched.length?'未找到匹配的商品':skipped===matched.length?'已跳过重复商品':`${confirmed} 个商品`)};
@@ -145,7 +174,7 @@ export async function runOpportunitySubmission({opportunityType,nativeCategories
     // Do not label an ambiguous write as a definitive local failure or overwrite a successful record with uncertainty.
     if(status!=='unknown'&&status!=='skipped')await saveRecord({opportunity_id:opportunity.lead_id,submit_time:Date.now(),
       product_count:confirmed,status:confirmed?'submitted':'failed',submit_result:{success_count:confirmed,failed_count:failed,message:result.message}});
-    update();return !stopReason;
+    update();return !stopReason&&!stopped(shouldStop);
   }
   update();
   try{
@@ -156,28 +185,48 @@ export async function runOpportunitySubmission({opportunityType,nativeCategories
     }
     const products=await loadProducts();
     if(!await check())return {results,progress,stopped:true};
+    const selected=new Set(selectedProductIds.map(id=>String(id).trim()).filter(Boolean));
     if(selectedIds.length){
-      // This source dispatch branch exists, but its recovered table has no rowSelection. Do not add a checkbox column.
       progress.currentCategoryTotal=selectedIds.length;
       for(const id of selectedIds){
+        if(!await check())break;
         const opportunity=opportunities.find(item=>item.lead_id===id);
-        if(opportunity&&!await process(opportunity,products))break;
+        if(!opportunity)continue;
+        let candidates=products;
+        if(selected.size){
+          const category=String(opportunity.category_id||opportunity.level3_cate_name_key||'').replace(/^magellan_/,'');
+          candidates=products.filter(product=>String(product.category_id)===category&&selected.has(String(product.product_id)));
+          if(!candidates.length){
+            onLog('warning',`机会 ${opportunity.lead_name} 对应类目下没有已选的商品，跳过`);
+            continue;
+          }
+        }
+        if(!await process(opportunity,candidates))break;
       }
     }else{
-      for(const group of groupOpportunityProducts(products)){
+      const groups=groupOpportunityProducts(products);
+      const available=selected.size?groups.map(group=>{
+        const chosen=group.products.filter(product=>selected.has(String(product.product_id)));
+        return {...group,products:chosen,productCount:chosen.length};
+      }).filter(group=>group.productCount).sort((a,b)=>b.productCount-a.productCount):groups;
+      if(selected.size){
+        const matched=new Set(available.flatMap(group=>group.products.map(product=>String(product.product_id))));
+        onLog('info',`已选择 ${selected.size} 个商品，只提报这些商品（分布在 ${available.length} 个类目）`);
+        if(matched.size<selected.size)onLog('warning',`有 ${selected.size-matched.size} 个已选商品在当前商品数据里找不到（可能已删除或下架），跳过`);
+        if(!available.length)onLog('warning','已选的商品都不在当前商品数据里，任务结束；请重新选择商品');
+      }
+      for(const group of available){
         if(!await check())break;
-        let items=itemsFrom(await listOpportunities({page:1,pageSize:100,opportunityType,
-          categoryInfos:[{cate_id:Number(group.categoryId),level:group.leafLevel}]}));
+        const list=category=>readSubmissionOpportunityPages({category,opportunityType,limit:categoryLimit,listOpportunities,check,onLog});
+        let candidates=await list({cate_id:Number(group.categoryId),level:group.leafLevel});
         if(!await check())break;
-        if(!items.length&&group.secondCategoryId){
+        if(!candidates.length&&group.secondCategoryId){
           const category=nativeCategories.find(item=>String(item.id)===String(group.categoryId));
           if(category&&Number(category.parent_id)){
-            items=itemsFrom(await listOpportunities({page:1,pageSize:100,opportunityType,
-              categoryInfos:[{cate_id:Number(category.parent_id),level:category.level-1}]}));
+            candidates=await list({cate_id:Number(category.parent_id),level:category.level-1});
             if(!await check())break;
           }
         }
-        const candidates=items.slice(0,100);
         Object.assign(progress,{currentCategory:group.categoryId,currentCategoryName:group.categoryName,
           currentCategoryProcessed:0,currentCategoryTotal:candidates.length,currentCategoryProductCount:group.productCount});
         progress.totalOpportunities+=candidates.length;update();
@@ -195,22 +244,25 @@ export async function runOpportunitySubmission({opportunityType,nativeCategories
   return {results,progress,stopped:!!stopReason||stopped(shouldStop),stopReason,pending,statusDiff};
 }
 
-export function renderOpportunityActions({selectedCount=0,skipRepeat=true,submissionRunning=false,collectionRunning=false,pending=false}={}){
+export function renderOpportunityActions({selectedCount=0,selectedProductCount=0,skipRepeat=true,submissionRunning=false,collectionRunning=false,pending=false}={}){
   const button=(label,action,extra='')=>`<button type="button" data-op-action="${action}" ${extra}>${esc(label)}</button>`;
   return `<label class="check"><input type="checkbox" data-op-skip-repeat ${skipRepeat?'checked':''}>不重复提报</label>
-    ${submissionRunning?button('结束提报','stop-submit','class="primary"'):button(selectedCount?`提报选中商机 (${selectedCount})`:'一键提报全店商品','submit',`class="primary" ${pending||collectionRunning?'disabled':''}`)}
+    ${button(selectedProductCount?`选择商品（${selectedProductCount}）`:'选择商品','choose-products',submissionRunning||collectionRunning?'disabled':'')}
+    ${selectedProductCount?button('清空已选商品','clear-products',submissionRunning||collectionRunning?'disabled':''):''}
+    ${submissionRunning?button('结束提报','stop-submit','class="primary"'):button(selectedProductCount?`提报已选商品 (${selectedProductCount})`:selectedCount?`提报选中商机 (${selectedCount})`:'一键提报全店商品','submit',`class="primary" ${pending||collectionRunning?'disabled':''}`)}
     ${collectionRunning?button('停止采集','stop-collect'):`<details class="opportunity-collect-menu"><summary ${submissionRunning?'aria-disabled="true" tabindex="-1"':''}>批量采集</summary><div class="opportunity-collect-options actions">${button('采集国内货源 (1688)','collect-1688',submissionRunning?'disabled':'')}${button('采集亚马逊货源 (Amazon)','collect-amazon',submissionRunning?'disabled':'')}</div></details>`}
     ${button('提报记录','records','disabled title="原作者提报时间记录服务尚未接入"')}
     ${pending?button('已在商家后台核对','acknowledge'):''}`;
 }
-export function bindOpportunityActions(host,{onSubmit,onStopSubmission,onCollect,onStopCollection,onSkipRepeat,onAcknowledge,onError=()=>{}}){
+export function bindOpportunityActions(host,{onSubmit,onStopSubmission,onCollect,onStopCollection,onSkipRepeat,onAcknowledge,onChooseProducts,onClearProducts,onError=()=>{}}){
   const controller=new AbortController();
   host.addEventListener('change',event=>{if(event.target.matches('[data-op-skip-repeat]'))Promise.resolve(onSkipRepeat?.(event.target.checked)).catch(onError);},{signal:controller.signal});
   host.addEventListener('click',event=>{
     if(event.target.closest('summary[aria-disabled="true"]')){event.preventDefault();return;}
     const target=event.target.closest('[data-op-action]');if(!target||!host.contains(target)||target.disabled)return;
     const action=target.dataset.opAction;
-    const handler=action==='submit'?onSubmit:action==='stop-submit'?onStopSubmission:action==='stop-collect'?onStopCollection:
+    const handler=action==='choose-products'?onChooseProducts:action==='clear-products'?onClearProducts:
+      action==='submit'?onSubmit:action==='stop-submit'?onStopSubmission:action==='stop-collect'?onStopCollection:
       action==='acknowledge'?onAcknowledge:action.startsWith('collect-')?()=>onCollect?.(action.slice(8)):null;
     if(handler){event.preventDefault();Promise.resolve().then(handler).catch(onError);}
   },{signal:controller.signal});

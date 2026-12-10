@@ -82,8 +82,12 @@ export function installQualificationToolsBridge({bindMerchantTool,assertOfficial
     const ticket={token:crypto.randomUUID(),tabId:tab.id,productId,url,expected:bound.context,config,titleRegion:group.titleRegion,...(group.callerRequestId?{callerRequestId:group.callerRequestId}:{}),source:{...bound.scope},status:'ready',
       ...(typeof previewTitle==='string'?{previewTitle}:{}),createdAt:Date.now()};
     let resolve;const promise=new Promise(done=>{resolve=done;});
-    const timer=setTimeout(()=>{void settle(ticket,{status:'pending',submitted:false,message:'编辑页等待超过原120秒，请核对商品更新结果。'}).catch(()=>deliver(tab.id,{status:'pending',submitted:false,message:'编辑页结果待确认。'}));},timeoutMs);
-    jobs.set(tab.id,{resolve,timer,group});group.tabs.add(tab.id);
+    const timer=setTimeout(()=>{
+      const step=jobs.get(tab.id)?.step;
+      const message=`编辑页超过 ${timeoutMs/1000} 秒没有完成`+(step?`，停在「${step}」`:'');
+      void settle(ticket,{status:'pending',submitted:false,message}).catch(()=>deliver(tab.id,{status:'pending',submitted:false,message}));
+    },timeoutMs);
+    jobs.set(tab.id,{resolve,timer,group,token:ticket.token});group.tabs.add(tab.id);
     try{await session.set({[ticketKey(tab.id)]:ticket});await bound.verifyCurrent();
       if(group.stopped){await settle(ticket,{status:'stopped',submitted:false,message:'已结束优化。'});return {tabId:tab.id,promise};}
       await chromeApi.tabs.update(tab.id,{url,active:true});}
@@ -109,8 +113,12 @@ export function installQualificationToolsBridge({bindMerchantTool,assertOfficial
           if(group.stopped){summary.stop=true;break;}await bound.verifyCurrent();
           const item=await openOne(id,settings,previewTitles[id],bound,group);
           const result=await item.promise;group.tabs.delete(item.tabId);
-          if(result.status==='success'){summary.successCount++;summary.succeededIds.push(id);}else if(result.status==='failure')summary.failCount++;
-          else if(result.status==='pending'){summary.pendingCount++;summary.pending=result.pending??await pending(bound.context);summary.stop=true;break;}
+          if(result.status==='success'){summary.successCount++;summary.succeededIds.push(id);}
+          else if(result.status==='failure'){
+            summary.failCount++;
+            if(result.message)(summary.failed??=[]).push({id,reason:result.message});
+          }
+          else if(result.status==='pending'){summary.pendingCount++;summary.pending=result.pending??await pending(bound.context);summary.message=result.message;summary.stop=true;break;}
           else{summary.stop=true;break;}
           if(result.scopeChanged){summary.stop=true;break;}
           await wait(800);
@@ -135,13 +143,18 @@ export function installQualificationToolsBridge({bindMerchantTool,assertOfficial
       await storage.remove(key);if(marker){const ticket=(await session.get(ticketKey(marker.tabId)))[ticketKey(marker.tabId)];if(ticket?.token===marker.operationId)await session.remove(ticketKey(marker.tabId));}return null;
     }finally{locks.delete(key);}
   }
-  const types=new Set(['QUALIFICATION_REQUEST','MERCHANT_EDITOR_CLAIM','MERCHANT_EDITOR_VERIFY','MERCHANT_EDITOR_MARK','MERCHANT_EDITOR_TITLE','MERCHANT_EDITOR_RESULT','MERCHANT_EDITOR_STOP']);
+  const types=new Set(['QUALIFICATION_REQUEST','MERCHANT_EDITOR_CLAIM','MERCHANT_EDITOR_VERIFY','MERCHANT_EDITOR_STEP','MERCHANT_EDITOR_MARK','MERCHANT_EDITOR_TITLE','MERCHANT_EDITOR_RESULT','MERCHANT_EDITOR_STOP']);
   const serialEditor=(tabId,operation)=>{
     const previous=editorTails.get(tabId)??Promise.resolve(),task=previous.catch(()=>{}).then(operation);editorTails.set(tabId,task);
     void task.finally(()=>{if(editorTails.get(tabId)===task)editorTails.delete(tabId);}).catch(()=>{});return task;
   };
   const listener=(message,sender,respond)=>{
     if(!types.has(message?.type)||sender.id!==chromeApi.runtime.id)return;
+    if(message.type==='MERCHANT_EDITOR_STEP'){
+      const job=jobs.get(sender.tab?.id);
+      if(job&&sender.frameId===0&&job.token===message.token)job.step=message.step;
+      respond({ok:true});return;
+    }
     void(async()=>{
       if(message.type==='QUALIFICATION_REQUEST'){
         const options=message.options??{},bound=await bindMerchantTool(sender,message.contextEpoch,'qualification',options.expected);await bound.verifyCurrent();

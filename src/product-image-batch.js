@@ -85,12 +85,39 @@ function pendingRecords(expected){
   };
 }
 
+const promptVariables=new Map([
+  ['商品名称','productName'],['商品名','productName'],['商品标题','productName'],['标题','productName'],
+  ['产品名称','productName'],['产品名','productName'],['名称','productName'],
+  ['目标国家','countryName'],['国家','countryName'],['站点国家','countryName'],['站点','countryName'],['市场','countryName'],
+  ['商品id','productId'],['产品id','productId'],['id','productId']
+]);
+const promptTokens=/[{｛]\s*([^{}｛｝\n]{1,20}?)\s*[}｝]/g;
+const imagePromptTemplate='帮我重新生成这张产品主图：保持产品外观、颜色、比例和细节完全一致，不要变形；换一个更有吸引力的场景和模特，富有创意性；1:1 正方形构图，产品居中并占画面主体，光线自然清晰；不要添加任何文字、logo 或水印，背景干净，符合电商平台主图规范。我的产品名称是：{商品名称}，出现的人物、环境和语言都符合：{目标国家}。';
+const imageTemplateKey='jg-batch-prompt-template:v1:image';
+
+export function applyProductBatchPrompt(prompt,{mode,template,find},data){
+  const replacement=template.replace(promptTokens,(token,name)=>{
+    const key=promptVariables.get(name.trim().toLowerCase());
+    return key?String(data[key]??'').trim():token;
+  });
+  let result;
+  if(mode==='find'){
+    if(!find||!prompt.includes(find))return null;
+    result=prompt.split(find).join(replacement);
+  }else{
+    const text=replacement.trim();
+    if(!text)return null;
+    result=mode==='append'?[prompt.trimEnd(),text].filter(Boolean).join('\n'):text;
+  }
+  return result===prompt?null:result;
+}
+
 export function openProductImageBatch(dialog,{targets,total,model,expected,contextEpoch,readDetail,prepare,generate,isCurrent,onBusy,onSave,providerType}){
   const listeners=new AbortController();
   const view=targets.map(product=>({id:product.id,title:product.title,prompt:product.title||'',status:'loading',
     selected:true,images:[],refs:new Set(),files:[]}));
   const records=pendingRecords(expected);
-  let controller,loading=true,running=false,readBlocked=false;
+  let controller,loading=true,running=false,readBlocked=false,undoPrompts=null,promptDialog=null;
   const live=()=>!listeners.signal.aborted&&isCurrent();
   const busy=()=>onBusy?.(running);
   dialog.innerHTML=`<form data-image-batch-form class="modal-layout modal-layout--wide product-image-batch-dialog"><div class="modal-head"><h2>AI图片优化</h2><button type="button" class="modal-close" aria-label="关闭" data-image-batch="close"><span aria-hidden="true">×</span></button></div><div class="modal-body">
@@ -101,6 +128,7 @@ export function openProductImageBatch(dialog,{targets,total,model,expected,conte
         <label>图片尺寸 <input type="text" name="size" value="auto" placeholder="宽x高或 auto"></label>
         <label>每件图片数 <input type="number" name="count" min="1" step="1" value="1" required></label>
       </div>
+      <div class="actions"><button type="button" data-image-batch="batch-prompt">统一修改提示词</button><button type="button" data-image-batch="undo-prompt" hidden>撤销批量修改</button></div>
       <div data-image-batch-items>${view.map((item,index)=>`<details data-image-batch-item="${index}" ${view.length===1?'open':''}></details>`).join('')}</div>
       <p role="status" data-image-batch-status></p>
       <p role="alert" data-image-batch-error></p></div>
@@ -114,6 +142,82 @@ export function openProductImageBatch(dialog,{targets,total,model,expected,conte
   const submit=form.querySelector('[type="submit"]');
   const stop=form.querySelector('[data-image-batch="stop"]');
   const close=dialog.querySelector('[data-image-batch="close"]');
+  const batchPrompt=form.querySelector('[data-image-batch="batch-prompt"]');
+  const undoPrompt=form.querySelector('[data-image-batch="undo-prompt"]');
+  const updatePrompt=(item,prompt)=>{
+    item.prompt=prompt;
+    const field=boxes[view.indexOf(item)].querySelector('[data-image-batch-prompt]');
+    if(field)field.value=prompt;
+  };
+  async function editBatchPrompt(){
+    const defaults={mode:'replace',template:imagePromptTemplate,find:''};
+    const storage=globalThis.chrome?.storage?.local;
+    const saved=(await storage?.get(imageTemplateKey).catch(()=>null))?.[imageTemplateKey];
+    if(!live()||running||!dialog.open||promptDialog)return;
+    const entry=promptDialog=dialog.ownerDocument.createElement('dialog');entry.className='modal';
+    dialog.after(entry);
+    entry.innerHTML=`<form class="modal-layout modal-layout--wide"><header class="modal-head"><h2>统一修改提示词</h2></header>
+      <div class="modal-body"><label>修改方式 <select name="mode"><option value="replace">整段替换</option><option value="append">追加到末尾</option><option value="find">查找替换</option></select></label>
+      <label data-prompt-find>查找文字 <input name="find"></label>
+      <label>提示词模板 <textarea name="template" rows="6"></textarea></label>
+      <div class="actions">${['商品名称','目标国家','商品ID'].map(name=>`<button type="button" data-prompt-token="{${name}}">${name}</button>`).join('')}</div>
+      <div class="actions"><button type="button" data-prompt-default>使用默认模板</button><button type="button" data-prompt-current>用当前商品提示词作为模板</button></div>
+      <p data-prompt-unknown></p><p role="status"></p><section aria-label="修改预览"><label>预览 <select data-prompt-preview></select></label><span data-prompt-length></span><p data-prompt-example></p></section>
+      </div><footer class="modal-foot"><button type="button" data-prompt-cancel>取消</button><button type="submit" class="primary">应用</button></footer></form>`;
+    const editor=entry.querySelector('form'),{mode,template,find}=editor.elements;
+    const preview=editor.querySelector('[data-prompt-preview]');
+    mode.value=['replace','append','find'].includes(saved?.mode)?saved.mode:defaults.mode;
+    template.value=typeof saved?.template==='string'?saved.template:defaults.template;
+    find.value=typeof saved?.find==='string'?saved.find:defaults.find;
+    const settings=()=>({mode:mode.value,template:template.value,find:find.value});
+    const region=String(expected.region||'').replace(/^LOCAL-/,'');
+    const countryName=/^[A-Z]{2}$/.test(region)?new Intl.DisplayNames(['zh-CN'],{type:'region'}).of(region):region;
+    const ready=()=>view.filter(item=>item.status==='ready');
+    const changes=()=>ready().map(item=>({item,prompt:applyProductBatchPrompt(item.prompt,settings(),
+      {productName:item.title,countryName,productId:item.id})})).filter(change=>change.prompt!==null);
+    function refresh(){
+      const results=changes(),previousId=preview.value;
+      editor.querySelector('[data-prompt-find]').hidden=mode.value!=='find';
+      const unknown=[...new Set([...template.value.matchAll(promptTokens)].filter(match=>!promptVariables.has(match[1].trim().toLowerCase())).map(match=>match[0]))];
+      editor.querySelector('[data-prompt-unknown]').textContent=unknown.length?'无法识别的变量：'+unknown.join('、')+'，将原样保留。':'';
+      const skipped=view.length-ready().length;
+      const unmatched=mode.value==='find'&&find.value?ready().filter(item=>!item.prompt.includes(find.value)).length:0;
+      editor.querySelector('[role="status"]').textContent=`将修改 ${results.length} 个商品${unmatched?`，${unmatched} 个商品不包含这段文字`:''}${skipped?`；另有 ${skipped} 个已提交或详情未读取，不会修改`:''}。`;
+      preview.replaceChildren(...results.map(({item})=>new Option(item.title,item.id)));
+      if(results.some(({item})=>item.id===previousId))preview.value=previousId;
+      const sample=results[preview.selectedIndex]?.prompt;
+      const emptyPreview=mode.value==='find'?(find.value?`没有可修改的匹配项「${find.value}」`:'填写要查找的文字后显示预览'):
+        template.value.trim()?'套用后与现有提示词相同，不需要修改':'填写内容后显示预览';
+      editor.querySelector('[data-prompt-length]').textContent=sample===undefined?'':`${[...sample].length} 字`;
+      editor.querySelector('[data-prompt-example]').textContent=sample??emptyPreview;
+      editor.querySelector('[type="submit"]').disabled=!results.length;
+    }
+    editor.addEventListener('input',refresh);preview.addEventListener('change',refresh);
+    editor.addEventListener('click',event=>{
+      const button=event.target.closest('button');if(!button)return;
+      if(button.dataset.promptToken){template.setRangeText(button.dataset.promptToken,template.selectionStart,template.selectionEnd,'end');template.focus();refresh();}
+      if(button.hasAttribute('data-prompt-default')){template.value=defaults.template;refresh();}
+      if(button.hasAttribute('data-prompt-current')){
+        const current=ready().find(item=>item.id===preview.value)??ready()[0];
+        if(!current)return;
+        template.value=[[current.title,'{商品名称}'],[countryName,'{目标国家}'],[current.id,'{商品ID}']]
+          .filter(([value])=>String(value??'').trim().length>=2).sort(([a],[b])=>b.length-a.length)
+          .reduce((prompt,[value,token])=>prompt.split(value.trim()).join(token),current.prompt);
+        refresh();
+      }
+      if(button.hasAttribute('data-prompt-cancel'))entry.close();
+    });
+    editor.addEventListener('submit',event=>{
+      event.preventDefault();const results=changes();
+      if(!live()||running||!results.length)return;
+      undoPrompts=results.map(({item,prompt})=>({item,prompt:item.prompt,applied:prompt}));
+      for(const {item,prompt} of results)updatePrompt(item,prompt);
+      void storage?.set({[imageTemplateKey]:settings()}).catch(()=>{});
+      entry.close();renderStatus();
+    });
+    entry.addEventListener('close',()=>{entry.remove();if(promptDialog===entry)promptDialog=null;},{once:true});
+    refresh();entry.showModal();
+  }
   function renderRow(item){
     const box=boxes[view.indexOf(item)];
     const editable=!running&&item.status==='ready';
@@ -139,6 +243,9 @@ export function openProductImageBatch(dialog,{targets,total,model,expected,conte
     submit.disabled=loading||running||readBlocked||count('loading')>0||count('pending')>0||!view.some(item=>item.status==='ready'&&item.selected);
     stop.hidden=!running;
     close.disabled=running;
+    batchPrompt.disabled=running||!view.some(item=>item.status==='ready');
+    undoPrompt.hidden=!undoPrompts;
+    undoPrompt.disabled=running;
   }
   function set(item,statusName,message=''){
     if(!live())return;
@@ -165,6 +272,7 @@ export function openProductImageBatch(dialog,{targets,total,model,expected,conte
   const listen={signal:listeners.signal};
   dialog.addEventListener('close',()=>{
     stopGeneration();
+    promptDialog?.close();
     listeners.abort();
   },listen);
   dialog.addEventListener('cancel',event=>{
@@ -174,6 +282,11 @@ export function openProductImageBatch(dialog,{targets,total,model,expected,conte
     const action=event.target.closest('[data-image-batch]')?.dataset.imageBatch;
     if(action==='close'){closeDialog();return;}
     if(action==='stop'){stopGeneration();return;}
+    if(action==='batch-prompt'){await editBatchPrompt();return;}
+    if(action==='undo-prompt'){
+      for(const {item,prompt,applied} of undoPrompts??[])if(item.status==='ready'&&item.prompt===applied)updatePrompt(item,prompt);
+      undoPrompts=null;renderStatus();return;
+    }
     const index=event.target.closest('[data-image-batch-item]')?.dataset.imageBatchItem;
     const item=view[index];
     if(!item||!live()||running||readBlocked)return;

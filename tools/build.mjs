@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const destination=path.join(root,'dist');await fs.mkdir(destination,{recursive:true});
 for(const entry of await fs.readdir(path.join(root,'src'),{withFileTypes:true}))if(entry.isFile())await fs.copyFile(path.join(root,'src',entry.name),path.join(destination,entry.name));
+await fs.copyFile(path.join(root,'CHANGELOG.md'),path.join(destination,'CHANGELOG.md'));
 // Product-workbench reference resources are source assets, never runtime data.
 await fs.cp(path.join(root,'src/workbench-assets'),path.join(destination,'workbench-assets'),{recursive:true});
 const metrics=JSON.parse(await fs.readFile(path.join(root,'src/product-metrics.json'),'utf8'));

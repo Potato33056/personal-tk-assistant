@@ -1,0 +1,3 @@
+{$XINGGUI_OPERATIONS_DOMAIN} {
+    reverse_proxy app:4336
+}

@@ -1,0 +1,13 @@
+*
+!operations-service/
+operations-service/*
+!operations-service/package.json
+!operations-service/package-lock.json
+!operations-service/server.mjs
+!operations-service/index.html
+!operations-service/web.js
+!operations-service/web.css
+!src/
+src/*
+!src/operations-model.js
+!src/operations-ui.js

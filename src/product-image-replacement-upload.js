@@ -1,14 +1,25 @@
 // Local merchant upload protocol: 5aX1j/db13c (ImageX), e198dc (content uploader).
 import {parseSellerJson} from './seller-json.js';
 export const IMAGEX_API_VERSION='2018-08-01',IMAGEX_SERVICE='imagex',PRODUCT_IMAGE_MIN_EDGE=600;
+const IMAGEX_GATEWAY_PATH='/top/v1';
 const text=value=>typeof value==='string'?value.trim():typeof value==='number'?String(value):'';
-const host=value=>{const valueText=text(value);if(!valueText)return '';try{return new URL(/^https?:\/\//i.test(valueText)?valueText:'https://'+valueText).host;}catch{return '';}};
+function uploadAddress(value){
+  const address=text(value);
+  if(!address)return {host:'',path:''};
+  try{
+    const url=new URL(/^https?:\/\//i.test(address)?address:'https://'+address.replace(/^\/\//,''));
+    return {host:url.host,path:url.pathname.replace(/\/+$/,'')};
+  }catch{return {host:'',path:''};}
+}
 export function parseImageUploadToken(payload){const input=payload&&typeof payload==='object'?payload:{};
   if('code'in input&&Number(input.code)!==0)throw new Error('获取 TikTok 图片上传凭证失败：'+(text(input.message)||text(input.msg)||'code='+input.code));
-  const data=input.data&&typeof input.data==='object'?input.data:input,token={
+  const data=input.data&&typeof input.data==='object'?input.data:input;
+  const address=uploadAddress(data.web_upload_domain?.normal??data.upload_domain??data.host);
+  const direct=/(^|[.-])imagex[.-]|\.(bytevcloudapi|byteplusapi|volcengineapi)\.com$/i.test(address.host);
+  const token={
     accessKeyId:text(data.access_key_id??data.AccessKeyId??data.accessKeyId),secretAccessKey:text(data.secret_access_key??data.SecretAccessKey??data.secretAccessKey),
     sessionToken:text(data.session_token??data.SessionToken??data.sessionToken),serviceId:text(data.service_id??data.ServiceId??data.serviceId),region:text(data.region??data.Region),
-    host:host(data.web_upload_domain?.normal??data.upload_domain??data.host),fallbackHost:host(data.web_upload_domain?.fallback)||undefined,
+    host:address.host,path:address.path||(direct?'/':IMAGEX_GATEWAY_PATH),fallbackHost:uploadAddress(data.web_upload_domain?.fallback).host||undefined,
     currentTime:text(data.current_time??data.CurrentTime)||undefined,expiredTime:text(data.expired_time??data.ExpiredTime)||undefined};
   for(const [field,label]of [['accessKeyId','AccessKeyId'],['secretAccessKey','SecretAccessKey'],['sessionToken','SessionToken'],['serviceId','service_id'],['region','region'],['host','web_upload_domain']])if(!token[field])throw new Error('TikTok 图片上传凭证缺少 '+label);return token;
 }
@@ -24,15 +35,17 @@ const hmac=async(key,value)=>subtle().sign('HMAC',await subtle().importKey('raw'
 const encode=value=>encodeURIComponent(value).replace(/[!'()*]/g,character=>'%'+character.charCodeAt(0).toString(16).toUpperCase());
 export const amzDate=date=>date.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
 export const canonicalQuery=query=>Object.keys(query).sort().map(key=>encode(key)+'='+encode(query[key])).join('&');
-export async function signImageXRequest({method,host,query,body,token,date}){
+export async function signImageXRequest({method,host,path='/',canonicalUri,query,body,token,date}){
   const timestamp=amzDate(date),day=timestamp.slice(0,8),bodyHash=await sha(body??''),canonicalHeaders={'x-amz-date':timestamp,'x-amz-security-token':token.sessionToken};
   if(body!==undefined)canonicalHeaders['x-amz-content-sha256']=bodyHash;
   const names=Object.keys(canonicalHeaders).sort(),headerText=names.map(key=>key+':'+canonicalHeaders[key].trim()+'\n').join(''),signedHeaders=names.join(';');
-  const request=[method,'/',canonicalQuery(query),headerText,signedHeaders,bodyHash].join('\n'),scope=day+'/'+token.region+'/'+IMAGEX_SERVICE+'/aws4_request';
+  const encodePath=value=>value.split('/').map(encode).join('/')||'/';
+  const requestPath=path.startsWith('/')?path:'/'+path;
+  const request=[method,encodePath(canonicalUri||requestPath),canonicalQuery(query),headerText,signedHeaders,bodyHash].join('\n'),scope=day+'/'+token.region+'/'+IMAGEX_SERVICE+'/aws4_request';
   const toSign=['AWS4-HMAC-SHA256',timestamp,scope,await sha(request)].join('\n');
   const dateKey=await hmac(encoder.encode('AWS4'+token.secretAccessKey),day),regionKey=await hmac(dateKey,token.region),serviceKey=await hmac(regionKey,IMAGEX_SERVICE),signingKey=await hmac(serviceKey,'aws4_request'),signature=hex(await hmac(signingKey,toSign));
   const headers={'X-Amz-Date':timestamp,'x-amz-security-token':token.sessionToken,Authorization:'AWS4-HMAC-SHA256 Credential='+token.accessKeyId+'/'+scope+', SignedHeaders='+signedHeaders+', Signature='+signature};
-  if(body!==undefined)Object.assign(headers,{'Content-Type':'application/json','X-Amz-Content-Sha256':bodyHash});return {url:'https://'+host+'/?'+canonicalQuery(query),headers};
+  if(body!==undefined)Object.assign(headers,{'Content-Type':'application/json','X-Amz-Content-Sha256':bodyHash});return {url:'https://'+host+encodePath(requestPath)+'?'+canonicalQuery(query),headers};
 }
 const randomUploadId=()=>Array.from({length:11},()=> 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(36*Math.random())]).join('');
 export function buildApplyImageUploadQuery(serviceId,size,nonce=randomUploadId()){if(!Number.isInteger(size)||size<=0)throw new Error('上传文件大小无效');return {Action:'ApplyImageUpload',Version:IMAGEX_API_VERSION,ServiceId:serviceId,FileSize:String(size),s:nonce};}
@@ -67,17 +80,27 @@ export function createProductImageUploader({requestMerchant,assertScope,readImag
     const pending=(async()=>{const token=parseImageUploadToken(await merchant('imageUploadToken',{seller_id:scope.sellerId},scope));return {token,expiresAt:imageTokenExpiresAt(token)||now()+300000,clockOffset:imageTokenClockOffset(token,now())};})();
     tokens.set(key,pending);pending.catch(()=>{if(tokens.get(key)===pending)tokens.delete(key);});return pending;};
   const request=async(url,options,scope,label,timeout=60000)=>{await assertScope(scope);const response=await fetcher(validUploadUrl(url),{...options,mode:'cors',credentials:'omit',signal:AbortSignal.timeout(timeout)});await assertScope(scope);let payload;
-    try{payload=parseSellerJson(await response.text());}catch{if(label==='图片直传')payload={code:response.status};else throw new Error(label+'失败：响应格式无效 ('+response.status+')');}return {response,payload};};
+    try{payload=parseSellerJson(await response.text());}catch{if(label==='图片直传')payload={code:response.status};else throw new Error(label+'失败：图片服务返回的不是接口数据 ('+response.status+')，上传地址可能不对');}return {response,payload};};
   const imageRequest=async(url,options,scope,label)=>{const {response,payload}=await request(url,options,scope,label);if(!response.ok){const error=payload?.ResponseMetadata?.Error;throw new Error((label+'失败：'+response.status+(error?' '+(error.Code||'')+' '+(error.Message||''):'')).trim());}return payload;};
   return {async upload(candidate,scope){
     await assertScope(scope);if(typeof readImage!=='function')throw new Error('生成图片读取接口未接入');const image=await prepareImage(await readImage(candidate,scope));await assertScope(scope);
     const {token,clockOffset}=await tokenFor(scope),date=()=>new Date(now()+clockOffset);
-    const apply=await signImageXRequest({method:'GET',host:token.host,query:buildApplyImageUploadQuery(token.serviceId,image.bytes.length,nonce?.()),token,date:date()});
-    const address=parseApplyImageUploadResponse(await imageRequest(apply.url,{method:'GET',headers:apply.headers},scope,'申请图片上传')),crc=crc32Hex(image.bytes);
+    let canonicalUri=token.path;
+    async function apply(){
+      const {url,headers}=await signImageXRequest({method:'GET',host:token.host,path:token.path,canonicalUri,
+        query:buildApplyImageUploadQuery(token.serviceId,image.bytes.length,nonce?.()),token,date:date()});
+      return parseApplyImageUploadResponse(await imageRequest(url,{method:'GET',headers},scope,'申请图片上传'));
+    }
+    let address;
+    try{address=await apply();}catch(error){
+      if(token.path==='/'||!/SignatureDoesNotMatch/i.test(error.message))throw error;
+      canonicalUri='/';address=await apply();
+    }
+    const crc=crc32Hex(image.bytes);
     const upload=async uploadHost=>{const {response,payload}=await request(buildTosUploadUrl(uploadHost,address.storeUri),{method:'POST',body:image.bytes,headers:{Authorization:address.auth,'Content-CRC32':crc,'Content-Type':'application/octet-stream','X-Storage-U':scope.sellerId}},scope,'图片直传',120000);
       if(!response.ok&&response.status>=500)throw Object.assign(new Error('图片直传失败 ('+response.status+')'),{retryable:true});assertTosUploadResponse(payload,crc);};
     try{await upload(address.uploadHost);}catch(error){if(!address.fallbackUploadHost||!error.retryable)throw error;await upload(address.fallbackUploadHost);}
-    const body=JSON.stringify({SessionKey:address.sessionKey}),commit=await signImageXRequest({method:'POST',host:token.host,query:buildCommitImageUploadQuery(token.serviceId),body,token,date:date()});
+    const body=JSON.stringify({SessionKey:address.sessionKey}),commit=await signImageXRequest({method:'POST',host:token.host,path:token.path,canonicalUri,query:buildCommitImageUploadQuery(token.serviceId),body,token,date:date()});
     const committed=parseCommitImageUploadResponse(await imageRequest(commit.url,{method:'POST',headers:commit.headers,body},scope,'提交图片上传'));
     return parseMultimediaImageResponse(await merchant('imageGet',{seller_id:scope.sellerId,image_uri:committed.uri,width:String(committed.width||image.width),height:String(committed.height||image.height)},scope),committed.uri);
   },clear(){tokens.clear();}};

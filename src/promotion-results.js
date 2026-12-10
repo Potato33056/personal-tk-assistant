@@ -8,13 +8,14 @@ const recent=records=>({count:records.length,records:records.slice(-PROMOTION_RE
 const complete=records=>({count:records.length,records,truncated:false});
 
 export function summarizePromotionTask(task={}){
-  const counts={created:0,failed:0,unknown:0,stopped:0};
+  const counts={created:0,failed:0,unknown:0,stopped:0,skipped:0};
   for(const result of rows(task))if(Object.hasOwn(counts,result.status))counts[result.status]++;
-  const processed=counts.created+counts.failed+counts.unknown;
+  const processed=counts.created+counts.failed+counts.unknown+counts.skipped;
   const total=count(task.total)?task.total:rows(task).length;
   // The original's current counter advances before a request. Completed results alone cannot name an in-flight activity.
   const current=count(task.current)?task.current:processed;
-  return {...counts,total,processed,current,unsubmitted:Math.max(0,total-processed),
+  const {skipped,...outcomes}=counts;
+  return {...outcomes,...(skipped?{skipped}:{}),total,processed,current,unsubmitted:Math.max(0,total-processed),
     percent:total>0?Math.round(current/total*100):0,running:task.running===true,
     currentActivityName:task.running===true&&typeof task.currentActivityName==='string'?task.currentActivityName:''};
 }
@@ -34,6 +35,6 @@ export function promotionResultRecords(task={}){
       ...(first?.end!==undefined?{originalEnd:first.end}:{}),
       ...(result.productCount!==undefined?{productCount:result.productCount}:{})};
   });
-  return {kind:'flash',...groups,priceExcluded:recent(excluded('price')),
+  return {kind:'flash',...groups,skipped:recent(all.filter(result=>result.status==='skipped')),priceExcluded:recent(excluded('price')),
     conflictExcluded:recent(excluded('conflict')),delayed:recent(delayed)};
 }

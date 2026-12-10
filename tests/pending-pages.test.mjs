@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import {renderPendingPage} from '../src/pending-pages.js';
 const ui=JSON.parse(await fs.readFile(new URL('../src/original-ui.json',import.meta.url),'utf8'));
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
-const helpers={esc,btn:label=>`<button disabled>${esc(label)}</button>`,fields:fields=>fields.map(field=>`<input disabled aria-label="${esc(field.label)}">`).join(''),version:'0.2.34'};
+const helpers={esc,btn:(label,action,attrs='')=>`<button ${action?`data-action="${action}" ${attrs}`:'disabled'}>${esc(label)}</button>`,
+  fields:fields=>fields.map(field=>`<input disabled aria-label="${esc(field.label)}">`).join('')};
 
 test('pending health pages distinguish missing data and preserve checkbox/sort/export control types',()=>{
   for(const id of ['violations','reviews']){
@@ -20,23 +21,16 @@ test('pending health pages distinguish missing data and preserve checkbox/sort/e
   }
 });
 
-test('resource links preserve all original paths, partner query and safe new-tab attributes',()=>{
+test('the resources page retains all six local image workflows with no vendor or partner links',()=>{
   const html=renderPendingPage(ui.pages.resources,helpers);
-  for(const path of ['/video-generator','/video-studio','/video-to-prompt','/image-studio/product-set','/image-studio/a-plus','/image-studio/style-copy','/image-studio/batch-set','/image-studio/six-grid','/image-studio/retouch'])assert.ok(html.includes('https://vi.91jiguang.com'+path));
-  assert.match(html,/https:\/\/www.zhanfubrowser.com\/register\?code=8588/);
-  assert.match(html,/https:\/\/www.tksou.com/);
-  assert.equal((html.match(/target="_blank" rel="noopener noreferrer"/g)||[]).length,12);
-  assert.doesNotMatch(html,/iframe|fetch\(|全部已上线/);
+  assert.deepEqual([...html.matchAll(/data-action="open-resource-studio" data-mode="([^"]+)"/g)].map(match=>match[1]),
+    ['product-set','a-plus','style-copy','batch-set','six-grid','retouch']);
+  assert.doesNotMatch(html,/<a\b|<iframe|https?:|站斧浏览器|TK SOU|网站创作/);
 });
 
-test('pending rankings and updates do not fabricate remote state or author version records',()=>{
+test('the rankings placeholder provides no external navigation',()=>{
   const rankings=renderPendingPage(ui.pages.rankings,helpers);
-  assert.match(rankings,/销量榜单在当前浏览器加载失败/);
-  assert.match(rankings,/href="https:\/\/vi\.91jiguang\.com\/tiktok-selection" target="_blank" rel="noopener noreferrer">点击跳转查看/);
-  assert.doesNotMatch(rankings,/<iframe|token=/);
-  const updates=renderPendingPage(ui.pages.updates,helpers);
-  assert.match(updates,/当前个人版 v0.2.34/);
-  assert.match(updates,/新功能 · 修复 · 优化 · 性能 · 重要/);
-  assert.match(updates,/尚未读取版本信息/);
+  assert.match(rankings,/销量榜单暂未接入/);
+  assert.doesNotMatch(rankings,/<a\b|<iframe|https?:/);
   assert.equal(renderPendingPage({id:'other'},helpers),null);
 });

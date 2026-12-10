@@ -18,7 +18,8 @@ export const readOpportunities=async options=>{
  self.opControls.reads.push(structuredClone(options));
  if(options.categories){if(self.opControls.holdCategories)await new Promise(resolve=>self.opControls.releaseCategories=resolve);return {categories,nativeCategories:[]};}
  const type=types.find(type=>type.val===options.opportunityType)||types[0],size=options.pageSize||100,page=options.page||1;
- const result={opportunities:Array.from({length:Math.min(size,171-(page-1)*size)},(_,index)=>({lead_id:String(7702437620249171764n+BigInt(index+(page-1)*size)),lead_name:'Actual lead '+index,clue_tag_info_list:[],pic_url:[],category_path:'玩具 / 模型',level3_cate_name_key:'magellan_78',search_volume:String(index+1),online_products:String(index+2)})),types,typeConfig:type,opportunityType:type.val,page,pageSize:size,total:171,hasMore:page*size<171,context:scope,categoryInfos:options.categoryInfos||[]};
+ const total=self.opControls.allowSubmit?1:171;
+ const result={opportunities:Array.from({length:Math.min(size,total-(page-1)*size)},(_,index)=>({lead_id:String(7702437620249171764n+BigInt(index+(page-1)*size)),lead_name:'Actual lead '+index,clue_tag_info_list:[],pic_url:[],category_path:'玩具 / 模型',level3_cate_name_key:'magellan_78',search_volume:String(index+1),online_products:String(index+2)})),types,typeConfig:type,opportunityType:type.val,page,pageSize:size,total,hasMore:page*size<total,context:scope,categoryInfos:options.categoryInfos||[]};
  if(self.opControls.holdList)await new Promise(resolve=>self.opControls.releaseList=resolve);
  return result;
 };
@@ -27,8 +28,20 @@ export const readOpportunityProductCandidates=async options=>{
  self.opControls.matchDelivered=true;
  return {matches:options.opportunities.map(lead=>({opportunityId:lead.lead_id,matchByCategory:true,products:Array.from({length:25},(_,index)=>({id:String(9007199254740993001n+BigInt(index)),title:'Actual product '+index,stock:10}))}))};
 };
-export const readOpportunitySubmissionProducts=async()=>({products:[]});
-export const submitOpportunityRelation=async()=>{self.opControls.writes++;throw Error('No submission permitted');};`;
+export const readOpportunitySubmissionProducts=async()=>({products:[
+ {product_id:'100001',product_name:'Actual product A',total_stock:1,category_id:'78',stats:{impression_cnt:0}},
+ {product_id:'100002',product_name:'Actual product B',total_stock:1,category_id:'78',stats:{impression_cnt:1}},
+ {product_id:'100003',product_name:'Actual product C',total_stock:2,category_id:'78',stats:{}},
+ ...Array.from({length:self.opControls.holdSubmission?4:0},(_,index)=>({product_id:String(100004+index),total_stock:1,category_id:'78'}))
+]});
+export const saveOpportunitySubmissionRecord=async(_scope,record)=>self.opControls.lastReceipt=record;
+export const submitOpportunityRelation=async options=>{
+ self.opControls.writes++;
+ if(!self.opControls.allowSubmit)throw Error('Unexpected simulated submission');
+ self.opControls.sent=options.productItems.map(item=>item.product_id);
+ if(self.opControls.holdSubmission)await new Promise(resolve=>self.opControls.releaseSubmission=resolve);
+ return {status:'submitted'};
+};`;
 const report={passed:false,realStore:false,realAI:false,realWrites:false,unexpected:[],errors:[],checks:[]};
 const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true});
 try{
@@ -36,7 +49,10 @@ try{
  const page=await context.newPage();page.on('pageerror',error=>report.errors.push(error.message));
  for(const width of [1440,390]){
   await page.setViewportSize({width,height:900});await page.goto(origin+'/app.html?view=opportunities');
-  await page.locator('[data-lead-id]').first().waitFor();
+  await page.locator('[data-lead-id]').first().waitFor().catch(async error=>{
+    throw new Error(await page.locator('body').innerText(),{cause:error});
+  });
+  assert.equal(await page.locator('#workspace-nav').getByText('TK运营中心',{exact:true}).count(),0);
   const sorter=page.locator('[data-action=sort-opportunities][data-key=search_volume]');
   await sorter.click();assert.equal(await sorter.locator('..').getAttribute('aria-sort'),'ascending');
   await sorter.press('Enter');assert.equal(await sorter.locator('..').getAttribute('aria-sort'),'descending');
@@ -108,7 +124,31 @@ try{
   assert.equal(await page.locator('[data-op-action=stop-submit]').isEnabled(),true);await page.locator('[data-op-action=stop-submit]').click();
   await page.evaluate(()=>{self.opControls.holdCategories=false;self.opControls.releaseCategories();});
   await page.locator('[data-op-action=submit]').waitFor();assert.equal(await page.evaluate(()=>self.opControls.writes),0);
-  report.checks.push(width+': first search, in-flight keyword/category/focus retention, clear without read, type/page size/page, match paging, help/skip repeat, source submission lock and usable stop');
+  await page.locator('[data-op-action=choose-products]').click();
+  const picker=page.locator('[data-opportunity-product-picker]');
+  await picker.getByRole('button',{name:'加载全店商品',exact:true}).click();
+  await picker.getByText('共 3 件，已选 0 件',{exact:true}).waitFor();
+  await picker.getByRole('button',{name:'无曝光',exact:true}).click();
+  assert.deepEqual(await picker.locator('[data-picker-product]').evaluateAll(nodes=>nodes.map(node=>node.value)),['100001','100003']);
+  await picker.getByRole('button',{name:'全选筛选结果',exact:true}).click();
+  await picker.getByRole('button',{name:'确定（2 个商品）',exact:true}).click();
+  assert.match(await page.locator('[data-op-action=submit]').textContent(),/提报已选商品 \(2\)/);
+  await page.evaluate(()=>self.opControls.allowSubmit=true);
+  await page.locator('[data-op-action=submit]').click();
+  await page.waitForFunction(()=>Array.isArray(self.opControls.sent));
+  assert.deepEqual(await page.evaluate(()=>self.opControls.sent),['100001','100003']);
+  await page.locator('[data-op-action=submit]').waitFor();
+  await page.locator('[data-op-action=clear-products]').click();
+  assert.equal(await page.locator('[data-op-action=submit]').textContent(),'一键提报全店商品');
+  await page.evaluate(()=>{self.opControls.holdSubmission=true;self.opControls.lastReceipt=null;});
+  await page.locator('[data-op-action=submit]').click();
+  await page.waitForFunction(()=>typeof self.opControls.releaseSubmission==='function');
+  await page.locator('[data-op-action=stop-submit]').click();
+  await page.evaluate(()=>{self.opControls.holdSubmission=false;self.opControls.releaseSubmission();});
+  await page.locator('[data-op-action=submit]').waitFor();
+  assert.deepEqual(await page.evaluate(()=>({writes:self.opControls.writes,receipt:self.opControls.lastReceipt?.product_count})),{writes:2,receipt:5});
+  await page.getByText(/提报成功 1 · 失败 0 · 已确认商品 5/).waitFor();
+  report.checks.push(width+': first search, in-flight keyword/category/focus retention, clear without read, type/page size/page, match paging, help/skip repeat, submission lock, selected product IDs, confirmed receipt retained after stop');
  }
  assert.deepEqual(report.errors,[]);assert.deepEqual(report.unexpected,[]);report.passed=true;
  console.log(JSON.stringify(report));
