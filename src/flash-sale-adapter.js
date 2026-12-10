@@ -1,6 +1,7 @@
 import {merchantApiOrigin,readMerchantIdentity} from './product-adapter.js';
 import {parseSellerJson} from './product-actions.js';
 import {FLASH_MAX_GROUP_SIZE,FLASH_PAGE_SIZE,validateDiscountPeriod} from './flash-sale-model.js';
+import {readFlashSaleOccupancy} from './flash-sale-task.js';
 
 const queryKeys=['locale','language','aid','app_name','device_platform','cookie_enabled','screen_width','screen_height',
   'browser_language','browser_platform','browser_name','browser_version','browser_online','timezone_name','fp'];
@@ -46,7 +47,7 @@ function readCode(value){
 const promotionCodes=payload=>[payload?.code,payload?.data?.code,payload?.base_resp?.code].map(readCode);
 const hasChallengeCode=codes=>codes.includes(10000)&&codes.every(code=>code===null||code===0||code===10000);
 
-export async function readFlashSalePage({page,expected,categoryId,countOnly=false},pageUrl,pageContext,assertPage,readInPage,readSnapshot){
+export async function readFlashSalePage({page,expected,categoryId,countOnly=false,abnormalCheckPeriod},pageUrl,pageContext,assertPage,readInPage,readSnapshot){
   if(!Number.isSafeInteger(page)||page<1||(page>1&&!expected))throw new Error('秒杀商品页码无效。');
   if(categoryId&&!(typeof categoryId==='string'&&/^\d+$/.test(categoryId)))throw new Error('秒杀商品类目无效。');
   const merchant=await readMerchantIdentity(pageUrl,parseSellerJson);
@@ -59,7 +60,7 @@ export async function readFlashSalePage({page,expected,categoryId,countOnly=fals
   if(expected&&(expected.sellerId!==sellerId||expected.region!==region||expected.origin!==origin))throw changed();
   const query=boundQuery(sellerId,source,origin,pageContext);
   const context={sellerId,region,origin,timeZone:query.get('timezone_name')};
-  if(readSnapshot&&page===1&&!categoryId&&!countOnly){
+  if(readSnapshot&&page===1&&!categoryId&&!countOnly&&!abnormalCheckPeriod){
     const cached=await readSnapshot(context).catch(()=>null);
     await assertPage();
     if(cached)return {availability:'available',context,total:cached.total,local:merchant.local,products:cached.products,cached:true,readError:cached.readError||''};
@@ -68,7 +69,7 @@ export async function readFlashSalePage({page,expected,categoryId,countOnly=fals
   const body={page_index:(page-1)*FLASH_PAGE_SIZE,page_size:countOnly?1:FLASH_PAGE_SIZE,promotion_type:5,pagination_type:0,
     ...(categoryId?{category_id:categoryId}:{}),
     search_options:{with_abnormal_check:{seller_promotion_template:3,
-      period:{start_time:String(now),end_time:String(now+172800)},need_warning_info:true}},
+      period:{start_time:String(abnormalCheckPeriod?.startTime??now),end_time:String(abnormalCheckPeriod?.endTime??now+172800)},need_warning_info:true}},
     promotion_type_detail:9,search_scenario:1};
   let response;
   try{response=await readInPage(pageUrl,origin,query.toString(),body);}
@@ -98,6 +99,7 @@ export async function readFlashSalePage({page,expected,categoryId,countOnly=fals
   const current=await readMerchantIdentity(pageUrl,parseSellerJson);
   if(current.sellerId!==sellerId||current.region!==region||current.local!==merchant.local)throw changed();
   await assertPage();
+  if(abnormalCheckPeriod)return {context,total,occupancy:readFlashSaleOccupancy(abnormal)};
   return {availability:'available',context,total,local:merchant.local,products:(countOnly?[]:products).map(product=>{
     const info=abnormal?.[product.product_id]??product.product_abnormal_info;
     // The original owner reads the first abnormal-info record only (a551...:96–103).
@@ -144,8 +146,16 @@ export async function createFlashSaleBatch({name,start,end,products,expected,kin
   if(!expected.timeZone||query.get('timezone_name')!==expected.timeZone)throw new Error('店铺时区未就绪或已变化，请重新读取候选商品。');
   if(start<=Math.floor(Date.now()/1000))throw new Error('活动开始时间已过，请重新预览后提交。');
   if(discount)validateDiscountPeriod(start,end);
-  const body={promotion_name:name,period:{start_time:String(start),end_time:String(end)},promotion_limit_dimension:1,check_strikethrough_price:true,
-    ...(discount?{products_single_discount:products,check_overlap:true}:{display_channels:[1],type_detail:9,flash_sale_products:products})};
+  const body={promotion_name:name,period:{start_time:String(start),end_time:String(end)},promotion_limit_dimension:1,
+    ...(discount?{check_strikethrough_price:true,products_single_discount:products,check_overlap:true}:{
+      display_channels:[1],type_detail:9,effective_time_type:1,pre_launch_day:0,flash_sale_products:products.map(product=>({
+        product_id:product.product_id,flash_sale_price:'0',skus:product.skus.map(sku=>({
+          sku_id:sku.sku_id,product_id:product.product_id,fixed_price_value:sku.fixed_price_value,
+          flash_sale_price:sku.flash_sale_price,...(sku.total_purchase_limit?{total_purchase_limit:sku.total_purchase_limit}:{}),
+          ...(sku.user_purchase_limit?{user_purchase_limit:sku.user_purchase_limit}:{})
+        }))
+      }))
+    })};
   await markPending();
   const unknown=(message='创建结果待确认。请先到商家后台核对活动记录。')=>({status:'unknown',message,stop:true});
   try{

@@ -4,10 +4,31 @@ import {parseSellerJson} from '../src/product-actions.js';
 import {clearProductImage,normalizeProductMedia,productMediaRequestUrl,resolveProductMediaTargets} from '../src/product-media.js';
 import vm from 'node:vm';
 import {readSourceReference,sourceOnly} from './source-reference.mjs';
-import {submitProductImageBatch} from '../src/product-image-batch.js';
+import {applyProductBatchPrompt,submitProductImageBatch} from '../src/product-image-batch.js';
+import {sourcePlacementForResult} from '../src/product-image-replacement.js';
 import {generateImage} from '../src/providers.js';
 
 const productId='9007199254740993124';
+
+test('Aurora prompt template changes each product separately in all three modes',()=>{
+  const data={productName:'手机壳',productId,countryName:'墨西哥'};
+  assert.equal(applyProductBatchPrompt('原词',{mode:'replace',template:'｛产品名｝ · {市场} · {ID} · {自定义}'},data),
+    `手机壳 · 墨西哥 · ${productId} · {自定义}`);
+  assert.equal(applyProductBatchPrompt('原词  ',{mode:'append',template:' {商品名称} '},data),'原词\n手机壳');
+  assert.equal(applyProductBatchPrompt('原词和原词',{mode:'find',find:'原词',template:'{商品名称}'},data),'手机壳和手机壳');
+  assert.equal(applyProductBatchPrompt('原词',{mode:'find',find:'其他',template:'{商品名称}'},data),null);
+});
+
+test('composite source selects a matching main image before falling back from another matching slot',()=>{
+  const image=(uri,name)=>({uri,url_list:[`https://example.invalid/${name}.jpg`]});
+  const first=image('first','one'),second=image('second','two'),variant=image('variant','sku');
+  const product={images:[first,second],sale_properties:[{values:[{image:variant}]}]};
+  const source=entry=>({url:entry.url_list[0]});
+  assert.equal(sourcePlacementForResult(product,{sourceImages:[source(variant),source(second)]}).imageId,'second');
+  assert.equal(sourcePlacementForResult(product,{sourceImages:[source(variant),{url:'https://example.invalid/other.jpg'}]}).imageId,'first');
+  assert.equal(sourcePlacementForResult(product,{sourceImages:[{url:'https://example.invalid/other.jpg'},{url:'https://example.invalid/third.jpg'}]}),null);
+  assert.equal(sourcePlacementForResult(product,{sourceImage:source(variant)}).imageId,'variant');
+});
 const sellerId='9007199254740993125';
 
 test('clear image preview matches the original helper without rewriting URL signatures',sourceOnly,()=>{

@@ -72,5 +72,17 @@ try{
     return (await history.loadAiHistory(legacyTasks)).map(task=>task.id);
   },legacy);
   assert.deepEqual(remaining,['tab-closed','actual-active','legacy-interrupted']);
+  const filtered=await second.evaluate(async()=>{
+    const {putAiTask,loadAiHistoryPage}=await import('/ai-history.js');
+    await putAiTask({id:'shop-a',kind:'image',status:'已完成',createdAt:8,sourceImages:[{sellerId:'101',region:'MX'}]});
+    await putAiTask({id:'shop-b',kind:'image',status:'已完成',createdAt:7,sellerId:'202',region:'MY'});
+    await putAiTask({id:'erp',kind:'image',status:'已完成',createdAt:6,erpScope:'original-group',erpProduct:{source:'tiktok'}});
+    const current=await loadAiHistoryPage(undefined,{shop:'101|MX',includeShops:true,limit:1});
+    const untagged=await loadAiHistoryPage(undefined,{shop:'untagged'});
+    return {current:current.tasks.map(task=>task.id),total:current.total,more:current.hasMore,directory:current.shops,
+      untagged:untagged.tasks.map(task=>task.id)};
+  });
+  assert.deepEqual(filtered,{current:['shop-a'],total:1,more:false,directory:['101|MX','202|MY','miaoshou:original-group|miaoshou-tiktok'],
+    untagged:['tab-closed','actual-active','legacy-interrupted']});
   console.log('AI history browser smoke: migration, preserved image bytes, live cross-tab status, interrupted status, delete');
 }finally{await browser.close();}

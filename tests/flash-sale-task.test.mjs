@@ -1,6 +1,27 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {runFlashSaleBatch} from '../src/flash-sale-task.js';
+import {appendFlashSaleNameSuffix,flashSaleSplitRetry,loadFlashSaleOccupancy,planFlashSaleWindows,readFlashSaleOccupancy,runFlashSaleBatch} from '../src/flash-sale-task.js';
+import {defaultFlashSchedule,flashRenewWindow,flashScheduleReminder,mergeCreatedFlashPeriods,readFlashSchedule,shouldRefreshFlashSchedule} from '../src/flash-sale-schedule.js';
+
+test('confirmed creation extends a refreshed list that has not returned the new activity yet',async()=>{
+  const schedule=await readFlashSchedule(async(_page,status)=>({
+    promotions:status===2?[{id:'1',start:900,end:2000,status:2}]:[],total:status===2?1:0
+  }),null,1000);
+  const merged=mergeCreatedFlashPeriods(schedule,[[2060,3000],[2060,3000],[3900,3800]],1000);
+  assert.deepEqual(merged.intervals,[[900,3000]]);
+  assert.deepEqual(schedule.intervals,[[900,2000]]);
+  assert.equal(merged.ongoingCount,1);
+  assert.equal(merged.upcomingCount,0);
+});
+
+test('automatic schedule refresh follows the source time boundaries',()=>{
+  const snapshot={syncedAt:1000,intervals:[[900,1500],[6001,9000]]};
+  assert.equal(shouldRefreshFlashSchedule(snapshot,1599),false);
+  assert.equal(shouldRefreshFlashSchedule(snapshot,1600),true);
+  assert.equal(shouldRefreshFlashSchedule({...snapshot,syncedAt:1600},2200),false);
+  assert.equal(shouldRefreshFlashSchedule({syncedAt:1000,intervals:[[900,6400]]},2200),true);
+  assert.equal(shouldRefreshFlashSchedule({...snapshot,intervals:[]},22600),true);
+});
 
 const ids=['9007199254740993123','9007199254740993124','9007199254740993125'];
 const products=ids.map((id,index)=>({product_id:id,flash_sale_price:'0',skus:[{sku_id:`${id}1`,product_id:id,
@@ -66,35 +87,24 @@ test('conflict exclusion sets the same retry flag as price exclusion in the orig
   assert.deepEqual(result.excluded.map(item=>item.id),[ids[0]]);
 });
 
-test('all-product conflicts shift the full interval by configured hours without changing payloads',async()=>{
-  const {calls,result}=await sequence([overlap(),overlap(),created]);
-  assert.deepEqual(calls.map(call=>call.start),[options.start,options.start+14400,options.start+28800]);
-  assert.deepEqual(calls.map(call=>call.end),[options.end,options.end+14400,options.end+28800]);
-  assert.ok(calls.every(call=>JSON.stringify(call.products)===JSON.stringify(products)));
-  assert.equal(result.start,options.start+28800);assert.equal(result.end,options.end+28800);
-  assert.deepEqual(calls.map(call=>call.name),[options.name,`${options.name} · 顺延1`,`${options.name} · 顺延2`]);
-  assert.equal(result.name,calls.at(-1).name);
-  assert.equal(result.delayCount,2);assert.equal(result.excluded.length,0);assert.equal(result.status,'created');
+test('Aurora v3.3.2 skips all-product conflicts in the original interval',async()=>{
+  const {calls,result}=await sequence([overlap()]);
+  assert.deepEqual(calls,[options]);
+  assert.equal(result.start,options.start);assert.equal(result.end,options.end);
+  assert.equal(result.name,options.name);assert.equal(result.status,'skipped');assert.equal(result.code,17003212);
 });
 
-test('a shift resets the price retry flag and keeps already excluded products excluded',async()=>{
-  const {calls,result}=await sequence([failed('product abnormal',[ids[0]]),overlap(ids.slice(1)),failed('product abnormal',[ids[1]]),created]);
-  assert.equal(calls.length,4);assert.equal(calls[2].start,options.start+14400);
-  assert.deepEqual(calls[3].products.map(product=>product.product_id),[ids[2]]);
-  assert.deepEqual(result.excluded.map(item=>item.id),ids.slice(0,2));
-});
-
-test('automatic delay has a five-shift cap and preserves the last platform failure',async()=>{
-  const {calls,result}=await sequence(Array.from({length:6},()=>overlap()));
-  assert.equal(calls.length,6);assert.equal(result.delayCount,5);assert.equal(result.code,17003212);
-  assert.equal(result.status,'failed');assert.match(result.message,/已顺延5次/);
-  assert.equal(result.start,options.start+5*14400);
+test('a price exclusion is retained when the remainder is skipped for a slot conflict',async()=>{
+  const {calls,result}=await sequence([failed('product abnormal',[ids[0]]),overlap(ids.slice(1))]);
+  assert.equal(calls.length,2);assert.equal(calls[1].start,options.start);
+  assert.equal(result.status,'skipped');
+  assert.deepEqual(result.excluded.map(item=>item.id),ids.slice(0,1));
 });
 
 test('custom windows exclude partial conflicts but never shift all-conflict remainders',async()=>{
   const {calls,result}=await sequence([overlap([ids[0]]),overlap(ids.slice(1))],{settings:{timeType:'custom',hours:4}});
   assert.equal(calls.length,2);assert.ok(calls.every(call=>call.start===options.start));
-  assert.match(result.message,/指定时间模式不支持顺延/);assert.equal(result.delayCount,0);
+  assert.equal(result.status,'skipped');assert.equal(result.delayCount,0);
   assert.deepEqual(result.excluded.map(item=>item.id),[ids[0]]);
 });
 
@@ -121,7 +131,7 @@ test('stop before a request or during retry wait never sends the next request',a
   const first=await sequence([],{shouldStop:()=>stop});
   assert.equal(first.calls.length,0);assert.equal(first.result.status,'stopped');assert.equal(first.result.attempts.length,0);
   stop=false;
-  const second=await sequence([overlap(),created],{shouldStop:()=>stop,wait:async()=>{stop=true;}});
+  const second=await sequence([overlap([ids[0]]),created],{shouldStop:()=>stop,wait:async()=>{stop=true;}});
   assert.equal(second.calls.length,1);assert.equal(second.result.status,'stopped');assert.equal(second.result.stop,true);
   assert.equal(second.result.start,options.start);assert.equal(second.result.delayCount,0);
 });
@@ -131,32 +141,97 @@ test('request exceptions propagate so the caller retains existing unknown/pendin
   await assert.rejects(runFlashSaleBatch(options,config,{create:async()=>{throw error;}}),value=>value===error);
 });
 
-test('RPC failure after exclusion and delay retains recovery history on the same error',async()=>{
+test('RPC failure after exclusion retains recovery history on the same error',async()=>{
   const error=Object.assign(new Error('RPC closed'),{outcomeUnknown:true});
   let count=0;
   await assert.rejects(runFlashSaleBatch(options,config,{wait:async()=>{},create:async()=>{
     count++;
     if(count===1)return failed('product abnormal',[ids[0]]);
-    if(count===2)return overlap(ids.slice(1));
     throw error;
   }}),value=>{
     assert.equal(value,error);
     const recovery=value.flashSaleRecovery;
     assert.deepEqual(recovery.excluded,[{id:ids[0],type:'price',message:`明细 ${ids[0]}`}]);
-    assert.equal(recovery.delayCount,1);
-    assert.equal(recovery.start,options.start+14400);
-    assert.equal(recovery.end,options.end+14400);
-    assert.equal(recovery.attempts.length,3);
+    assert.equal(recovery.delayCount,0);
+    assert.equal(recovery.start,options.start);
+    assert.equal(recovery.end,options.end);
+    assert.equal(recovery.attempts.length,2);
     assert.equal(recovery.attempts.at(-1).status,'unknown');
-    assert.match(recovery.name,/顺延1/);
+    assert.equal(recovery.name,options.name);
     return true;
   });
-  assert.equal(count,3);
+  assert.equal(count,2);
 });
 
-test('shifted activity name uses the new actual window through the caller formatter',async()=>{
-  const {calls,result}=await sequence([overlap(),created],{nameForWindow:({start})=>`活动-${start}`});
-  assert.equal(calls[0].name,options.name);
-  assert.equal(calls[1].name,`活动-${options.start+14400}`);
-  assert.equal(result.name,calls[1].name);
+test('only recognized transient or SKU-limit rejections split, never unknown writes',async()=>{
+  const response={status:'failed',code:17003157,message:'line items maximum allowed is 2',details:[]};
+  const {groups,afterTransientFailure}=flashSaleSplitRetry(response,products,0);
+  assert.deepEqual(groups,[products.slice(0,2),products.slice(2)]);assert.equal(afterTransientFailure,false);
+  assert.equal(flashSaleSplitRetry({...response,status:'unknown'},products,0),null);
+  assert.equal(flashSaleSplitRetry(response,products,3),null);
+  const {result}=await sequence([overlap()],{afterTransientFailure:true});
+  assert.equal(result.status,'failed');assert.match(result.message,/可能已在上一次请求中创建成功/);
+});
+
+test('occupancy reads all abnormal records, normalizes millis and removes only slot conflicts',async()=>{
+  const payload={[ids[0]]:{abnormal_infos:[{},{
+    overlap_promotion_list:[{seller_promotion_infos:[
+      {id:'10',name:'秒杀',promotion_detail_type:9,period:{start_time:options.start*1000,end_time:options.end*1000}},
+      {id:'11',name:'折扣',promotion_detail_type:8,period:{start_time:options.start,end_time:options.end}}
+    ]}]
+  }]}};
+  const requests=[];
+  const readPage=async(page,window)=>{
+    requests.push({page,window});
+    if(page===2)throw new Error('第二页失败');
+    return {total:2,occupancy:readFlashSaleOccupancy(payload)};
+  };
+  const {occupancy,error}=await loadFlashSaleOccupancy(options.start,options.end+30*86400,{readPage,pageSize:1});
+  assert.equal(requests.length,4);assert.equal(error,'第二页失败');
+  assert.equal(occupancy.get(ids[0]).length,1);
+  const [busy,free]=planFlashSaleWindows([{start:options.start,end:options.end},{start:options.end+1,end:options.end+20}],products,2,occupancy);
+  assert.deepEqual(busy.batches,[products.slice(1)]);assert.equal(busy.excluded[0].id,ids[0]);
+  assert.deepEqual(free.batches,[products.slice(0,2),products.slice(2)]);
+});
+
+test('schedule reads ongoing and upcoming pages and reminds about continuous coverage',async()=>{
+  const now=1800000000,requests=[];
+  const snapshot=await readFlashSchedule(async(index,status)=>{
+    requests.push([index,status]);
+    return {total:1,promotions:[{id:String(status),status,promotionDetailType:9,
+      start:status===2?now-3600:now+100,end:status===2?now+50:now+1800}]};
+  },null,now);
+  assert.deepEqual(requests,[[0,2],[0,3]]);
+  assert.deepEqual(snapshot.intervals,[[now-3600,now+1800]]);
+  const state={...defaultFlashSchedule,snapshot};
+  assert.equal(flashScheduleReminder(state,now).kind,'ending');
+  assert.equal(flashScheduleReminder({...state,dismissedEndAt:now+1800,dismissedAt:now},now),null);
+  assert.equal(flashScheduleReminder({...state,dismissedEndAt:now+1800,dismissedAt:now},now+1199),null);
+  assert.equal(flashScheduleReminder({...state,dismissedEndAt:now+1800,dismissedAt:now},now+1200).remaining,600);
+  assert.equal(flashScheduleReminder(state,now+1801).kind,'ended');
+});
+
+test('automatic renewal waits for its trigger and models the 48-session capacity independently of the default hours',()=>{
+  const now=1800000000,plan={enabled:true,renewHours:48,beforeHours:24,config:{hours:1}};
+  assert.equal(flashRenewWindow(plan,{intervals:[[now-1,now+25*3600]]},now),null);
+  assert.equal(flashRenewWindow(plan,{intervals:[[now-1,now+47*3600+600]]},now,{force:true}).count,0);
+  assert.equal(flashRenewWindow(plan,{intervals:[]},now).count,48);
+  assert.equal(flashRenewWindow({...plan,config:{hours:4}},{intervals:[]},now).count,12);
+  assert.equal(flashRenewWindow({...plan,lastResult:'failed',lastAttemptAt:now-1799},{intervals:[]},now),null);
+});
+
+test('schedule reminders show the next activity and recent enabled renewal failures',()=>{
+  const now=1800000000,end=now+1800,nextStart=now+3600;
+  const autoRenew={enabled:true,lastResult:'failed',lastAttemptAt:now-300,lastMessage:'平台拒绝创建'};
+  const state={...defaultFlashSchedule,autoRenew,snapshot:{intervals:[[now-100,end],[nextStart,nextStart+900]]}};
+  assert.deepEqual(flashScheduleReminder(state,now),{kind:'ending',remaining:1800,end,nextStart,autoRenewFailure:'平台拒绝创建'});
+  assert.deepEqual(flashScheduleReminder(state,end+1),{kind:'ended',remaining:0,end,nextStart,autoRenewFailure:'平台拒绝创建'});
+  assert.equal(flashScheduleReminder({...state,autoRenew:{...autoRenew,enabled:false}},now).autoRenewFailure,undefined);
+  assert.equal(flashScheduleReminder({...state,autoRenew:{...autoRenew,lastAttemptAt:now-21601}},now),null);
+});
+
+test('new promotion name suffix keeps UTF-16 title under 50 without cutting a surrogate pair',()=>{
+  const title=appendFlashSaleNameSuffix('x'.repeat(43)+'🚀', 'abc12');
+  assert.equal(title,'x'.repeat(43)+'-abc12');
+  assert.equal(appendFlashSaleNameSuffix('准备 -（','abc12'),'准备-abc12');
 });

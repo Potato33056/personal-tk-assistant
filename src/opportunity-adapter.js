@@ -8,7 +8,7 @@ const southeastAsia=['MY','VN','PH','SG','TH'];
 const inventoryConcurrency=2;
 
 export async function readOpportunityProductCandidates(options, pageUrl, pageContext, assertCurrent) {
-  const {opportunities,context,productFetchSize,submissionInventory=false}=options;
+  const {opportunities,context,productFetchSize,submissionInventory=false,selectionMetrics=false}=options;
   const page=new URL(pageUrl);
   if(!/^\d+$/.test(context?.sellerId??'')||typeof context.region!=='string'||!context.region||
     typeof context.origin!=='string'||!context.origin||context.pageUrl!==page.origin+page.pathname){
@@ -30,7 +30,7 @@ export async function readOpportunityProductCandidates(options, pageUrl, pageCon
   const {sellerId,region,origin}=context;
   const load=async(page,pageSize)=>{
     const result=await readProducts({page,pageSize,expectedSellerId:sellerId,expectedRegion:region,
-      expectedOrigin:origin,includeMetrics:false,storeList:true,opportunityCandidates:true},pageUrl,pageContext);
+      expectedOrigin:origin,includeMetrics:selectionMetrics,storeList:true,opportunityCandidates:true},pageUrl,pageContext);
     if(!result.ok)throw Object.assign(new Error(result.error),{scopeChanged:result.scopeChanged===true});
     return result.data;
   };
@@ -56,7 +56,9 @@ export async function readOpportunityProductCandidates(options, pageUrl, pageCon
   if(submissionInventory)return {total,products:[...products.values()].map(product=>({
     product_id:product.id,product_name:product.title,category_id:product.categoryId,category_name:product.categoryName,
     second_category_id:product.secondCategoryId,second_category_name:product.secondCategoryName,
-    leaf_level:product.leafLevel,total_stock:product.stock,image:product.image
+    leaf_level:product.leafLevel,total_stock:product.stock,image:product.image,
+    create_time:product.create_time,update_time:product.update_time,min_price:product.minPrice,
+    ...(selectionMetrics?{stats:product.gmvInfos.stats}:{})
   }))};
 
   // Aurora v3.2.2 filters stock before matching on the fresh inventory path.

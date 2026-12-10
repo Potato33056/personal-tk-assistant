@@ -67,13 +67,17 @@ test('Thai local and cross-border identities can read and create with exact SKU,
     assert.deepEqual(data.context,{sellerId,region:'TH',origin,timeZone:'Asia/Bangkok'});
     const input={...request(),expected:data.context};
     input.products[0].skus[0].total_purchase_limit={limit_dimension:100,purchase_max_quantity:1};
+    input.products[0].skus[0].user_purchase_limit={limit_dimension:1,purchase_max_quantity:2};
     const result=await createFlashSaleBatch(input,shopPage,pageContext,async()=>{},async()=>{});
     assert.deepEqual(result,{status:'created',id:'9007199254740993999'});
     assert.equal(calls.length,2);
     assert.ok(calls.every(call=>call.url.origin===origin&&
       call.url.searchParams.get('oec_seller_id')===sellerId&&call.url.searchParams.get('timezone_name')==='Asia/Bangkok'));
     assert.equal(calls[1].options.headers['x-tt-oec-region'],'TH');
-    assert.deepEqual(JSON.parse(calls[1].options.body).flash_sale_products,input.products);
+    const body=JSON.parse(calls[1].options.body);
+    assert.deepEqual(body.flash_sale_products,input.products.map(product=>({...product,flash_sale_price:'0'})));
+    assert.equal(body.effective_time_type,1);assert.equal(body.pre_launch_day,0);
+    assert.equal(Object.hasOwn(body,'check_strikethrough_price'),false);
     mock.mock.restore();
   }
 });

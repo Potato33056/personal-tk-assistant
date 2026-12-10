@@ -1,10 +1,10 @@
 # 星轨 · Personal TK Assistant
 
-星轨是用于 TikTok Shop、多鸿 ERP 和妙手的浏览器扩展。当前构建为 **0.2.115 本地试用版**。原有 TK 业务按 TK 极光 v3.2.2 源码核对，商品工作台按本人 phonecase-workbench 规则迁移。AI 使用本人配置的服务。
+星轨是用于 TikTok Shop、多鸿 ERP 和妙手的浏览器扩展。当前构建为 **0.2.116 本地试用版**。原有 TK 业务以 TK 极光 v3.2.2 为基线，本版发布已实现的 v3.3.2 对齐改动。商品工作台按本人 phonecase-workbench 规则迁移。AI 使用本人配置的服务。
 
 ## 快速开始
 
-已安装星轨可下载 [0.2.115 更新包](https://github.com/Potato33056/personal-tk-assistant/releases/download/v0.2.115/TK-assistant-latest.zip)，按[更新助手说明](tools/更新助手使用说明.md)升级。
+已安装星轨可下载 [0.2.116 更新包](https://github.com/Potato33056/personal-tk-assistant/releases/download/v0.2.116/TK-assistant-latest.zip)，按[更新助手说明](tools/更新助手使用说明.md)升级。
 
 1. 安装 Node.js 22 或以上，在仓库目录运行 `npm run build`。
 2. 在 Chrome 或 Edge 的扩展管理页开启开发者模式，选择「加载已解压的扩展程序」，加载生成的 `dist/`。
@@ -24,7 +24,7 @@
 
 多鸿订单列表和完整草稿共用同一份子单数据。工厂、型号、材质、颜色和图片名称可在列表中直接修改，数量取自该子单的购买数量。「自动录单」按勾选订单生成草稿，保留手动修改的字段。购买规格用 `/` 并列型号时，按原顺序取当前工厂目录里第一个可选项。点「改材质」可对照原图点选，选错可在原行撤销。图片名称优先取多鸿已有图名，缺少图名时取匹配到的本地设计稿文件名并去掉最后的扩展名。详见[列表录单说明](notes/duohong-order-v6-verification.md#0284-列表录单字段)。
 
-- [版本记录](CHANGELOG.md)
+- [版本记录](CHANGELOG.md) · [极光 v3.3.2 对齐改动实店验收清单](notes/aurora-3.3.2-real-shop-checklist.md)
 - [维护约定](AGENTS.md) · [开发、测试与发布](CONTRIBUTING.md)
 - [商品管理与秒杀](notes/product-adapter.md) · [商品机会](notes/opportunity-adapter.md) · [AI 服务接入](notes/ai-providers.md)
 - [页面联动](notes/page-integration.md) · [界面覆盖](notes/ui-coverage.md) · [远程更新助手](tools/更新助手使用说明.md)
@@ -113,7 +113,7 @@ Key 只在本次浏览器会话生效，并绑定所选协议和完整 API 基�
 | 采集管理 | 两种货源本地记录、搜索／分页／导出／删除、ERP 登录检查、同步妙手、成功后保留或删除及回执恢复 |
 | 妙手／美客多原生页 | 原列表、过滤、导出、重复处理和原可见编辑；本人 AI 输出与实际 ERP 保存。多店范围按原规则选择，真实 ERP 操作待验 |
 | 原作者云端榜单、词库、素材、侵权、CRM 等 | 具体私有 API／未分发远程前端见交付表；本地已能完成的部分单独恢复，不以空结果冒充 |
-| 更新动态 | 读取原公开版本列表，与个人版 CHANGELOG 分开；没有伪造原作者更新条目 |
+| 更新动态 | 显示随扩展发布的星轨版本记录 |
 
 原业务内容来源与缺口见 [界面覆盖](notes/ui-coverage.md)。本地 HTTP 代理服务本机试用。扩展中的 AI 请求直接发送到本人配置的服务。
 

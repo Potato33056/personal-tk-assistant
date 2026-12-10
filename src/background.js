@@ -11,7 +11,6 @@ import {searchOpportunityCollection,searchDomesticCollectionProductsRaw,saveOppo
 import {submitOpportunityRelation,fetchOpportunityRelationInPage} from './opportunity-write-adapter.js';
 import {listFlashSalesPage,destroyFlashSale} from './flash-sale-end-adapter.js';
 import {readMiaoshouAccount,syncMiaoshouRecords} from './miaoshou-collection.js';
-import {readOriginalVersions} from './version-updates.js';
 import {installProductRankingBridge} from './product-ranking-bridge.js';
 import {installVideoDownloadBridge} from './video-download-bridge.js';
 import {installCreatorBridge} from './creator-bridge.js';
@@ -346,9 +345,6 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   }
   const ownPage=trustedWorkbenchSender(chrome,sender);
   if(!ownPage)return;
-  if(message?.type==='READ_VERSION_LIST'){
-    readOriginalVersions().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));return true;
-  }
   if(['READ_MIAOSHOU_ACCOUNT','SYNC_MIAOSHOU_RECORDS','ACK_MIAOSHOU_SYNC'].includes(message?.type)){
     (async()=>{
       const before=await currentScope(sender),expected=message.options?.expected??message.expected;
@@ -521,7 +517,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     clearProductSnapshots(new Set(['promotion'])).then(()=>respond({ok:true}),()=>respond({ok:false}));
     return true;
   }
-  if(['READ_FLASH_SALE_PRODUCTS','CREATE_FLASH_SALE_BATCH','ACK_FLASH_SALE_RESULT'].includes(message?.type)){
+  if(['READ_FLASH_SALE_PRODUCTS','READ_FLASH_SALE_SCHEDULE','CREATE_FLASH_SALE_BATCH','ACK_FLASH_SALE_RESULT'].includes(message?.type)){
     (async()=>{
       const before=await currentScope(sender);
       if(!before.canReadProducts||before.epoch!==message.contextEpoch)throw new Error('请从当前商家后台重新打开秒杀管理。');
@@ -536,12 +532,21 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         const [result]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:readSellerPageQuery,args:[before.url,'timezone_name']});
         pageContext=result?.result;
       }catch{/* Page parameters are optional. */}
+      if(message.type==='READ_FLASH_SALE_SCHEDULE'){
+        const requestInPage=async(...args)=>{
+          const [result]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:fetchTitleRequestInPage,args});
+          return result?.result;
+        };
+        return listFlashSalesPage({index:message.index,expected:message.expected,scheduleStatus:message.status},
+          before.url,pageContext,assertPage,requestInPage);
+      }
       if(message.type==='READ_FLASH_SALE_PRODUCTS'){
         const readInPage=async(...args)=>{
           const [result]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:fetchFlashSaleProductsInPage,args});
           return result?.result;
         };
-        const data=await readFlashSalePage({page:message.page,expected:message.expected,categoryId:message.categoryId,countOnly:message.countOnly===true},
+        const data=await readFlashSalePage({page:message.page,expected:message.expected,categoryId:message.categoryId,countOnly:message.countOnly===true,
+          abnormalCheckPeriod:message.abnormalCheckPeriod},
           before.url,pageContext,assertPage,readInPage,message.preferSnapshot===true?getPromotionSnapshot:null);
         if(!data.context)return data;
         const key=flashWriteKey(data.context);
@@ -600,7 +605,9 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       const result=await qualificationToolsBridge.enqueueOfficialEditor({productIds:[productId],previewTitles:{[productId]:title},config:{isAiTitle:true,nativeAi:false,closeSizeTable:true,
         enableCustomPrompt:promptConfig.enableCustomPrompt===true,...(typeof promptConfig.customPrompt==='string'?{customPrompt:promptConfig.customPrompt}:{}),...(typeof promptConfig.removeBrand==='boolean'?{removeBrand:promptConfig.removeBrand}:{})},callerRequestId:requestId,persistConfig:true},bound);
       if(result.succeededIds.length||result.pending)await discardProductCache(expected).catch(()=>{});
-      return {status:result.pending?'unknown':result.succeededIds.includes(productId)?'applied':result.stop?'stopped':'failed',succeeded:result.succeededIds,failed:result.failCount?[{id:productId,reason:'原生编辑页修改失败。'}]:[],unknown:result.pending?[productId]:[],pending:result.pending??null,stop:result.stop};
+      return {status:result.pending?'unknown':result.succeededIds.includes(productId)?'applied':result.stop?'stopped':'failed',succeeded:result.succeededIds,
+        failed:result.failed??(result.failCount?[{id:productId,reason:'原生编辑页修改失败。'}]:[]),unknown:result.pending?[productId]:[],
+        pending:result.pending??null,stop:result.stop,...(result.message?{message:result.message}:{})};
     })().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:!!error.scopeChanged,requestNotSent:!!error.requestNotSent,outcomeUnknown:!!error.outcomeUnknown}));return true;
   }
   if(message?.type==='WRITE_PRODUCTS'){
@@ -625,7 +632,11 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
           const [execution]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:fetchTitleRequestInPage,args});
           return execution?.result;
         };
-        const result=await performProductAction(message.options,before.url,pageContext,assertPage,requestTitleInPage);
+        const requestId=message.options?.requestId;
+        const onDeactivateBatch=requestId?(batch,totalBatches)=>{
+          void chrome.runtime.sendMessage({type:'PRODUCT_DEACTIVATE_PROGRESS',requestId,batch,totalBatches}).catch(()=>{});
+        }:undefined;
+        const result=await performProductAction(message.options,before.url,pageContext,assertPage,requestTitleInPage,onDeactivateBatch);
         await assertPage();
         return result;
       }finally{activeProductWrites.delete(lock);}
@@ -651,7 +662,8 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       if(message.type==='READ_OPPORTUNITY_PRODUCT_CANDIDATES'||message.type==='READ_OPPORTUNITY_SUBMISSION_PRODUCTS'){
         const {productFetchSize}=await chrome.storage.local.get('productFetchSize');
         await assertCurrent();
-        return readOpportunityProductCandidates({opportunities,context,productFetchSize,submissionInventory:message.type==='READ_OPPORTUNITY_SUBMISSION_PRODUCTS'},before.url,pageContext,assertCurrent);
+        return readOpportunityProductCandidates({opportunities,context,productFetchSize,submissionInventory:message.type==='READ_OPPORTUNITY_SUBMISSION_PRODUCTS',
+          selectionMetrics:message.options?.selectionMetrics===true},before.url,pageContext,assertCurrent);
       }
       const response=await readOpportunities({page,pageSize,keyword,categoryInfos,opportunityType,expectedSellerId,expectedRegion,expectedOrigin,categories},before.url,pageContext);
       await assertCurrent();

@@ -3050,25 +3050,6 @@
         {"title":"批量套图","description":"多款商品各自成套，统一视觉风格。","url":"https://vi.91jiguang.com/image-studio/batch-set","mode":"batch-set","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":65}},
         {"title":"AI商品六宫格","description":"保持产品外观，生成一张六角度产品图。","url":"https://vi.91jiguang.com/image-studio/six-grid","mode":"six-grid","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":71}},
         {"title":"AI商品精修","description":"清理灰尘与背景，保留商品真实质感。","url":"https://vi.91jiguang.com/image-studio/retouch","mode":"retouch","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":77}}
-      ],
-      "toolOptions": [
-        {
-          "name": "站斧浏览器",
-          "category": "指纹浏览器",
-          "description": "独立浏览环境，轻松管理多个店铺。",
-          "url": "https://www.zhanfubrowser.com/register?code=8588",
-          "source": {"file":"modules/2f69c77d3a3a76bb527a.js","line":84}
-        },
-        {
-          "name": "TK SOU",
-          "category": "跨境导航",
-          "description": "发现跨境工具与服务，一站连接卖家资源。",
-          "url": "https://www.tksou.com",
-          "source": {
-            "file": "modules/2f69c77d3a3a76bb527a.js",
-            "line": 89
-          }
-        }
       ]
     },
     "settings": {

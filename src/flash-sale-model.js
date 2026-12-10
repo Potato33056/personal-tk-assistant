@@ -55,6 +55,7 @@ export function previewFlashPrices(product,config,region){
 
 export function buildFlashSaleProducts(products,config,region){
   validatePresentSkuOverrides(products,config);
+  const limitUser=Math.max(0,Math.floor(Number(config.limitUser)||0));
   return products.map(product=>{
     const prices=previewFlashPrices(product,config,region);
     if(!prices.length)throw new Error(`商品 ${product.id} 缺少 SKU 数据，请刷新商品后重试。`);
@@ -63,7 +64,8 @@ export function buildFlashSaleProducts(products,config,region){
       return {sku_id:String(sku.sku_id),product_id:product.id,sku_name:sku.sku_name,inventory_quantity:sku.inventory_quantity,
         sale_price_range:sku.sale_price_range,product_name:product.name,in_promotion:true,product_status:product.status,
         unavailableInfo:{},priceDiscountValue:String(discountValue),fixed_price_value:price,flash_sale_price:price,
-        ...(limitTotal?{total_purchase_limit:{limit_dimension:100,purchase_max_quantity:limitTotal}}:{})};
+        ...(limitTotal?{total_purchase_limit:{limit_dimension:100,purchase_max_quantity:limitTotal}}:{}),
+        ...(limitUser?{user_purchase_limit:{limit_dimension:1,purchase_max_quantity:limitUser}}:{})};
     })};
   });
 }
@@ -201,11 +203,12 @@ export function createFlashSaleTimeline(config,zone,now=Date.now()/1000){
   if(config.timeType==='hours'){
     const hours=Number(config.hours),duration=hours*3600,count=Number(config.extensionCount);
     if(!Number.isFinite(duration)||duration<720||!Number.isFinite(count)||count<0||count>48)throw new Error('活动时长或顺延次数无效。');
-    return {timeType:'hours',count:1+count,hours,duration,zone};
+    return {timeType:'hours',count:1+count,hours,duration,zone,startAt:Number(config.startAt)||0};
   }
   const chosen=parseStoreTime(clock,config.start,now),end=parseStoreTime(clock,config.end,now);
   const start=chosen<now?Math.floor(now)+60:chosen;
   if(end<=start)throw new Error('结束时间应晚于开始时间。');
+  if(end>now+60*86400)throw new Error('结束时间不能晚于 60 天后，请检查年份。');
   const schedule=[];
   for(let cursor=start;cursor<end;cursor+=259200){
     const boundary=cursor+259200,finish=boundary<end?boundary-60:end;
@@ -221,7 +224,7 @@ export function flashSaleTimelineWindow(timeline,index,now=Date.now()/1000){
   // Match dayjs.add(..., 'hour').unix(): preserve milliseconds through both adds,
   // then floor each endpoint separately, rather than rounding the duration first.
   const hours=timeline.hours??timeline.duration/3600,base=new Date(now*1000).getTime();
-  const startMilliseconds=new Date(base+600000+index*hours*3600000).getTime();
+  const startMilliseconds=new Date(Math.max(base+600000,(timeline.startAt||0)*1000)+index*hours*3600000).getTime();
   const endMilliseconds=new Date(startMilliseconds+hours*3600000).getTime();
   const start=Math.floor(startMilliseconds/1000),end=Math.floor(endMilliseconds/1000)-60;
   const clock=storeClock(timeline.zone),label=seconds=>wallTime(clock,seconds).slice(0,16).replace('T',' ');

@@ -11,7 +11,7 @@ const {version}=JSON.parse(await fs.readFile(path.join(root,'../package.json'),'
 const token=crypto.randomBytes(32).toString('hex');
 const port=Number(process.env.TK_TRIAL_PORT||4320);
 const origin='http://127.0.0.1:'+port;
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'};
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.md':'text/plain; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'};
 const server=http.createServer(async(req,res)=>{
   const send=(code,value)=>{res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
   if(req.headers.host!=='127.0.0.1:'+port){send(403,{error:'访问地址不匹配'});return;}

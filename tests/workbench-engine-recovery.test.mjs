@@ -496,6 +496,8 @@ test('the background alarm resumes allocation after restart and fills the origin
  assert.deepEqual(collectionActions(run).claim,[]);
 
  // A new bridge models a reloaded service worker. No page opens or sends a message.
+ assert.deepEqual(batches,[['801']]);
+ batches.length=0;
  let onAlarm,onStartup,scheduled=Promise.withResolvers();
  const bridge=installWorkbenchBridge({store,resourcesLoader:async()=>({}),createExecutor:()=>exec,chromeApi:{
   runtime:{onMessage:{addListener(){},removeListener(){}},onStartup:{addListener(fn){onStartup=fn},removeListener(){}},sendMessage:async()=>{}},
@@ -569,6 +571,8 @@ test('confirmed clicks without responses share an account readback after restart
  let run=await store.readRun(runId);
  assert.deepEqual([run.status,run.collectionClosed,collectionQuota(run).allocating,collectionQuota(run).available],['incomplete',true,2,0]);
  assert.deepEqual(sent,['821','822']);
+ assert.deepEqual(checks,[['821']]);
+ checks.length=0;
  const background=build();await background.ready();
  await background.pollCollection();
  assert.deepEqual(checks,[['821','822']]);
@@ -579,6 +583,39 @@ test('confirmed clicks without responses share an account readback after restart
  assert.deepEqual([run.status,collectionQuota(run).success,collectionQuota(run).allocating],['finished',2,0]);
  assert.deepEqual(checks,[['821','822'],['821','822'],['821']]);
  assert.deepEqual(sent,['821','822']);
+});
+test('a five-item batch records earlier arrivals while later items are still being collected',async()=>{
+ const {engine,store,exec,advance}=fixture();
+ const sent=[],checks=[];
+ let successBeforeLast;
+ exec.collect=async(row,mark)=>{
+  if(row.sid==='835'){
+   const current=(await store.read()).runs.find(run=>run.status==='running');
+   successBeforeLast=collectionQuota(current).success;
+  }
+  sent.push(row.sid);
+  await mark({collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',sid:row.sid,accountId:row.accountId,autoAllocate:true,
+    responseRequired:true,awaitingSubmissionNotice:true},collectionTrace:{sourceId:row.sid}});
+  await mark({collectionClick:'collect',collectionTrace:{clickedAt:now+sent.length}});
+  advance(20000);
+  throw Object.assign(Error('document changed before response'),{outcomeUnknown:true});
+ };
+ exec.verifyAllocations=async rows=>{
+  checks.push(rows.map(row=>row.sid));
+  if(sent.length===1)return [];
+  return rows.map(row=>({id:row.id,sourceId:row.sid,accountId:row.accountId,found:true,collected:true,collectionCheck:'tiktok_pending',erpId:'99'+row.sid}));
+ };
+ const {runId}=await engine.start({workflow:'collect',quantity:5,urls:['831','832','833','834','835','836'].map(sourceUrl)});
+ await engine.drain();
+ assert.deepEqual(sent,['831','832','833','834','835']);
+ assert.equal(successBeforeLast,4);
+ assert.deepEqual(checks,[['831'],['831','832'],['833'],['834']]);
+ const {status}=await store.readRun(runId);
+ assert.equal(status,'incomplete');
+ await engine.pollCollection();
+ assert.deepEqual(sent,['831','832','833','834','835']);
+ const finished=await store.readRun(runId);
+ assert.deepEqual([finished.status,collectionQuota(finished).success],['finished',5]);
 });
 test('old in-box evidence never counts as a receipt when this batch cannot read the TK row',async()=>{
  const {engine,store,exec}=fixture();await engine.ready();

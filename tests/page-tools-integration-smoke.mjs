@@ -30,6 +30,11 @@ try{
   await context.route('https://**/*',route=>{
     const url=new URL(route.request().url());
     if(url.origin===seller&&url.pathname==='/api/v1/product/local/product/get')return route.fulfill({json:{code:0,data:{product:{product_id:id,product_name:'原生工具模拟商品',images:[],sale_properties:[],description:''}}}});
+    if(url.href==='https://shop.tiktok.com/us'){
+      const card=(id,title)=>`<article class="flex-grow-0 h-auto"><a href="/view/product/${id}" class="P2-Regular"><h3>${title}</h3></a><span class="H2-Semibold">10</span><span class="P3-Regular">1.2K sold</span></article>`;
+      return route.fulfill({contentType:'text/html; charset=utf-8',body:`<main>${card(11,'商城商品 1')}<div class="flex w-full"><button class="Headline-Semibold">View more</button></div></main><script>document.querySelector('button').onclick=()=>{document.querySelector('main').insertAdjacentHTML('beforeend',${JSON.stringify(card(12,'商城商品 2'))});document.querySelector('button').remove();};</script>`});
+    }
+    if(url.href==='https://www.shein.com.mx/pdsearch/Phone%20Case/')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<article class="product-card product-list__item"><a href="/case-p-31.html" data-id="31" data-title="希音商品" data-price="20" data-sales-label="2K+">Case</a></article>'});
     const supported=[seller,'https://www.fastmoss.com','https://www.tiktok.com','https://affiliate.tiktokshopglobalselling.com','https://affiliate-th.tiktok.com','https://seller.tiktokglobalshop.com'].includes(url.origin);
     if(supported&&route.request().isNavigationRequest()){
       const table=`<div id="product-table-container"><table><thead><tr><th>商品</th><th>销量</th></tr></thead><tbody><tr><td><input type="checkbox"><span data-id="product.manage.table.columns.id">ID: ${id}</span></td><td>0</td></tr></tbody></table></div><script>
@@ -111,6 +116,18 @@ try{
   assert.equal((await worker.evaluate(()=>self.nativeOpportunityActions)).filter(action=>action==='collect').length,0);
   assert.equal((await worker.evaluate(()=>self.fixtureCalls)).some(call=>/91miaoshou|chat\/completions|generativelanguage|image[_/-]?generate/.test(call.url)),false);
   report.checks.push('native openCollect opens the actual opportunities app and highlights its collection menu without sending collection or own-AI requests');
+  assert.equal(await collectFrame.getByLabel('极光平台公告横幅').count(),0);
+  assert.equal(await collectFrame.locator('#workspace-nav').getByText('TK运营中心',{exact:true}).count(),0);
+  await collectFrame.locator('[data-nav="updates"]').click();
+  const version=await worker.evaluate(()=>chrome.runtime.getManifest().version);
+  await collectFrame.getByText('星轨 v'+version,{exact:true}).waitFor();
+  await collectFrame.locator('.version-card').getByText(/希音跳转后自动回填入箱/).waitFor();
+  const authorAccess=await worker.evaluate(()=>({
+    permissions:chrome.runtime.getManifest().host_permissions.filter(rule=>rule.includes('91jiguang')),
+    requests:self.fixtureCalls.filter(call=>new URL(call.url).hostname.endsWith('.91jiguang.com'))
+  }));
+  assert.deepEqual(authorAccess,{permissions:[],requests:[]});
+  report.checks.push('the actual merchant drawer has no Aurora banner or menu link, and bundled 星轨 updates need no author requests or permissions');
   await page.locator('#tk-personal-page-root .close').click();
   const beforeAffiliate=await worker.evaluate(()=>self.fixtureCalls.length);
   const affiliateIdentity=()=>worker.evaluate(async url=>{
@@ -153,6 +170,23 @@ try{
   await page.goto('https://seller.tiktokglobalshop.com/affiliate/dashboard?shop_id='+affiliateShop+'&shop_region=TH');await tool('affiliate').locator('[data-affiliate-open]').waitFor();assert.equal((await affiliateIdentity()).data.shopId,affiliateShop);assert.equal(await page.locator('#tk-personal-page-root [data-open-main]').count(),0);
   assert.equal(await worker.evaluate(()=>self.fixtureCalls.length),beforeAffiliate);
   report.checks.push('affiliate local native storage preserves a bare >2^53 shop ID, global missing identity stays unknown, seller /affiliate alias uses the special shell; identity and shell make zero author/ERP/provider HTTP requests');
+  await page.goto('https://shop.tiktok.com/us');
+  const exporter=tool('public-export');
+  await exporter.getByLabel('采集上限').fill('2');
+  await exporter.getByRole('button',{name:'采集 US 站首页商品',exact:true}).click();
+  await exporter.getByText(/已采集并存储 2 条商品数据/).waitFor();
+  assert.equal(await page.locator('#tk-personal-page-root [data-open-main]').count(),0);
+  page.once('dialog',dialog=>dialog.dismiss());
+  const [download]=await Promise.all([page.waitForEvent('download'),exporter.getByRole('button',{name:'导出数据',exact:true}).click()]);
+  assert.match(download.suggestedFilename(),/^products-normal-.*\.csv$/);
+  const csv=await fs.readFile(await download.path(),'utf8');
+  assert.match(csv,/"商品ID","商品标题"/);assert.match(csv,/"12","商城商品 2".*"1200"/);
+  await exporter.getByText(/已导出 2 件/).waitFor();
+  await page.goto('https://www.shein.com.mx/pdsearch/Phone%20Case/');
+  await exporter.getByRole('button',{name:'采集数据',exact:true}).click();
+  await exporter.getByText(/已采集并存储 1 条商品数据/).waitFor();
+  assert.match(await exporter.textContent(),/本地 1 件 · 已导出 0 件/);
+  report.checks.push('actual MV3 routes mount public TikTok country-home and SHEIN search collection, load one more TikTok page and download the parsed CSV');
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:path.join(reports,'page-tools-mobile.png')});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   assert.deepEqual(report.errors,[]);assert.equal(report.realNetworkRequests,0,JSON.stringify(report.unexpectedUrls));

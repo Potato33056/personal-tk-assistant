@@ -77,7 +77,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
    (ownerId?run.id===ownerId:row.finalShopId?String(run.shopId)===String(row.finalShopId):row.finalShop&&run.shop===row.finalShop));
   return matches.length===1?matches[0]:null;
  }
- async function applyQuery(snapshot,row,mutator,exec,receipt,includeAllProducts=false){
+ async function applyQuery(snapshot,row,mutator,exec,receipt,includeAllProducts=false,collectionWorker){
   const publication=receipt==='publication',preparation=receipt==='publishPreparation';
   const ownerId=preparation?publishPreparation(row,snapshot.runs)?.runId:row.pending?.runId||row.issue?.runId||row.collectionRunId;
   const owners=receipt&&!publication?snapshot.runs.filter(r=>r.accountId===row.accountId&&r.productIds?.includes(row.id)&&(
@@ -88,9 +88,12 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   const apply=s=>{
    const current=rowAt(s,row.id);
    const actualFence={batchId:owner?.id||current.pending?.runId||'',itemId:current.id,actionId:current.pending?.id||current.publicationReceipt?.actionId||'',version:current.version||0};
-   if(!sameFence(queryFence,actualFence)||s.revision!==snapshot.revision||busy(s)||fingerprint(current)!==fingerprint(row))throw staleReceipt();
-   const previousVersion=current.version||0;
-   const run=owner?runAt(s,owner.id):null,confirmed=mutator(current,run,s);
+   const run=owner?runAt(s,owner.id):null;
+   const permitted=collectionWorker
+    ?run?.id===collectionWorker.runId&&run.workerId===collectionWorker.workerId&&run.status==='running'&&run.items?.[row.id]?.collectionSlot==='allocating'
+    :!busy(s);
+   if(!sameFence(queryFence,actualFence)||s.revision!==snapshot.revision||!permitted||fingerprint(current)!==fingerprint(row))throw staleReceipt();
+   const previousVersion=current.version||0,confirmed=mutator(current,run,s);
    current.version=previousVersion+1;
    if(run&&(publication||preparation)){
     if(preparation||current.status==='published'||current.status==='publish_failed'){
@@ -125,7 +128,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
      run.results||={};delete run.results[row.id];run.done=run.done.filter(pid=>pid!==row.id);
      if(!more){run.results[row.id]=failed?'review':receipt==='collection'&&(current.status==='published'||run.items[row.id]?.collectionSlot==='existing')?'skip':'success';run.done.push(row.id);}
      recount(run);
-     if(!finishCollection(run)&&run.status!=='stopped'){
+     if(!collectionWorker&&!finishCollection(run)&&run.status!=='stopped'){
       run.status=run.remaining?'interrupted':'finished';
       run.note=run.remaining?'还有 '+run.remaining+' 件待继续处理。':run.issues?'没有未处理商品，仍有 '+run.issues+' 件待复核。':run.workflow==='collect'&&run.succeeded<run.quantity?'入箱目标未达成：已确认 '+run.succeeded+' / '+run.quantity+' 件。':'';
      }
@@ -134,7 +137,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
    }
    if(exec?.runtime)s.runtime=clone(exec.runtime);return (s.revision||0)+1;
   };
-  snapshot.revision=store.update&&!includeAllProducts?await store.update({productIds:[row.id],runIds:owner?[owner.id]:[],requireIdle:true},apply):await store.change(apply);onChange();
+  snapshot.revision=store.update&&!includeAllProducts?await store.update({productIds:[row.id],runIds:owner?[owner.id]:[],requireIdle:!collectionWorker},apply):await store.change(apply);onChange();
  }
  const readMeta=()=>store.readMeta?store.readMeta():store.read();
  const readProduct=async pid=>{const row=store.readProduct?await store.readProduct(pid):rowAt(await store.read(),pid);if(!row)throw fail('商品记录不存在，请刷新列表。');return row;};
@@ -725,9 +728,15 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   recordOutcome(s,run,row,outcome,'保留已有发布结果或新核验资格，原批不再提交。');
  }
  async function execute(rid){
-  let exec,receiptLost=false,activeFence;
+  let exec,receiptLost=false,activeFence,lastAllocationPoll=-Infinity;
   const workerId=id();
   const ownedRun=s=>{const run=runAt(s,rid);if(run.workerId!==workerId)throw staleReceipt();return run;};
+  async function readBetweenCollections(run,snapshot){
+   if(run.workflow!=='collect'||!collectionQuota(run)?.allocating||now()-lastAllocationPoll<15000)return false;
+   const checked=await pollAllocations(snapshot||await store.read(),{runId:rid,workerId});
+   if(checked)lastAllocationPoll=now();
+   return checked;
+  }
   try{
    const claimed=await update(rid,null,s=>{
     const run=runAt(s,rid);
@@ -757,6 +766,10 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
    await checkpoint(rid,workerId);
    while(true){
    s=await store.read();r=ownedRun(s);
+   if(await readBetweenCollections(r,s)){
+    await checkpoint(rid,workerId);
+    s=await store.read();r=ownedRun(s);
+   }
    const quota=collectionQuota(r);
    const canSelect=quota&&quota.available&&!r.remaining&&!r.selectionExhausted&&!r.collectionFixed;
    if(canSelect||!quota&&!r.productIds.length){
@@ -799,7 +812,12 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
    }
    const done=new Set(r.done);
    for(const pid of (r.retryIds||r.productIds).filter(id=>!done.has(id))){
-    await checkpoint(rid,workerId);r=await readRun(rid);if(r.done.includes(pid))continue;let p=await readProduct(pid);if(p.accountId!==r.accountId||p.removed)throw fail('商品账号或回收站状态已变化。','WORKBENCH_SCOPE');const live=await assertAccount(exec,r.accountId);if(r.editShopId&&String(shop(live,r.editShopId||r.settings.temporaryShop).id)!==r.editShopId)throw fail('改品店铺的实际 ID 已变化，请重新核对。','WORKBENCH_SCOPE');
+    await checkpoint(rid,workerId);r=await readRun(rid);
+    if(await readBetweenCollections(r)){
+     await checkpoint(rid,workerId);
+     r=await readRun(rid);
+    }
+    if(r.done.includes(pid))continue;let p=await readProduct(pid);if(p.accountId!==r.accountId||p.removed)throw fail('商品账号或回收站状态已变化。','WORKBENCH_SCOPE');const live=await assertAccount(exec,r.accountId);if(r.editShopId&&String(shop(live,r.editShopId||r.settings.temporaryShop).id)!==r.editShopId)throw fail('改品店铺的实际 ID 已变化，请重新核对。','WORKBENCH_SCOPE');
     const fence=await beginItem(rid,p,workerId);activeFence=fence;
     try{
      if(isCollection(r)&&!p.pending&&redirectHolds.has(p.sid)){
@@ -1294,16 +1312,19 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   collectionQueries.set(pid,work);
   return work;
  }
- async function pollAllocations(snapshot){
+ async function pollAllocations(snapshot,collectionWorker){
   const byAccount=new Map(),owners=new Set(),checked=new Map();
   const observedAt=now();
+  const activeRun=collectionWorker?runAt(snapshot,collectionWorker.runId):null;
+  if(collectionWorker&&(activeRun.workerId!==collectionWorker.workerId||activeRun.status!=='running'))return false;
   for(const row of snapshot.products){
    if(row.removed||!row.pending?.allocation||!snapshot.runs.some(run=>run.id===row.pending.runId&&run.accountId===row.accountId&&run.productIds.includes(row.id)))continue;
+   if(activeRun&&(activeRun.id!==row.pending.runId||activeRun.accountId!==row.accountId||activeRun.items?.[row.id]?.collectionSlot!=='allocating'))continue;
    if(!byAccount.has(row.accountId))byAccount.set(row.accountId,new Map());
    byAccount.get(row.accountId).set(row.id,row);
   }
   for(const [accountId,rows] of byAccount){
-   if(workers.size)break;
+   if(!collectionWorker&&workers.size)break;
    const tracked=[...rows.values()].filter(row=>row.pending.submissionId||row.pending.allocation.confirmedClickAt!==undefined);
    if(![...rows.values()].some(row=>!(row.pending.allocation.nextCheckAt>observedAt)))continue;
    const recent=tracked.some(row=>now()-row.pending.allocation.confirmedClickAt<300000);
@@ -1317,7 +1338,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
        !((row.pending.submissionId||row.pending.allocation.confirmedClickAt!==undefined)&&result.found&&result.failureKey&&result.sourceId===String(row.sid)&&result.collectionCheck==='failed_current'))continue;
      const fromClick=row.pending.allocation.confirmedClickAt!==undefined;
      if(fromClick&&result.erpId&&snapshot.products.some(other=>other.id!==row.id&&other.accountId===accountId&&String(other.erpId||'')===result.erpId))continue;
-     await applyQuery(snapshot,row,(current,_run,s)=>collectionResult(current,result,s),null,'collection',Boolean(result.collectionReceiptSourceId));
+     await applyQuery(snapshot,row,(current,_run,s)=>collectionResult(current,result,s),null,'collection',Boolean(result.collectionReceiptSourceId),collectionWorker);
      owners.add(row.pending.runId);
     }
    }catch{}finally{await exec.releaseTabs?.().catch(()=>{});}
@@ -1328,7 +1349,8 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
     if(entry&&p.pending?.allocation&&entry.id===p.pending.id)p.pending.allocation.nextCheckAt=now()+entry.interval;
    }
   });
-  for(const runId of owners)await continueAfterCollectionQuery(runId).catch(()=>{});
+  if(!collectionWorker)for(const runId of owners)await continueAfterCollectionQuery(runId).catch(()=>{});
+  return checked.size>0;
  }
  async function pollCollection(){
   if(collectionPolling)return collectionPolling;

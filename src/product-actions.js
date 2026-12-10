@@ -5,6 +5,7 @@ export {parseSellerJson} from './seller-json.js';
 
 const endpoints={deactivate:'/api/v1/product/products/deactivate',delete:'/api/v1/product/products/delete'};
 const operationLabels={deactivate:'下架商品',delete:'删除商品'};
+const deactivateBatchSize=100;
 const verificationHeaders=['bdturing-verify','x-vc-bdturing-parameters'];
 const readCode=value=>{
   if(typeof value!=='number'&&(typeof value!=='string'||!value.trim()))return null;
@@ -35,7 +36,7 @@ export async function fetchTitleRequestInPage(pageUrl,url,region,bodyText){
   }finally{clearTimeout(timer);}
 }
 
-export async function performProductAction({action,productIds,expected,title,previousTitle},pageUrl,pageContext,assertPage,requestTitleInPage){
+export async function performProductAction({action,productIds,expected,title,previousTitle},pageUrl,pageContext,assertPage,requestTitleInPage,onDeactivateBatch){
   if(action!=='title'&&!Object.hasOwn(endpoints,action))throw new Error('商品操作无效。');
   if(!Array.isArray(productIds)||!productIds.length||productIds.some(id=>typeof id!=='string'||!/^\d+$/.test(id)||!/[1-9]/.test(id)))throw new Error('商品 ID 无效。');
   const ids=[...new Set(productIds)];
@@ -94,25 +95,30 @@ export async function performProductAction({action,productIds,expected,title,pre
     return editTitle({id:ids[0],title,previousTitle,sellerId,request,verifyMerchant});
   }
   const succeeded=[],failed=[];
-  const groups=action==='delete'?ids.map(id=>[id]):[ids];
+  const batchSize=action==='deactivate'?deactivateBatchSize:1;
+  const groups=Array.from({length:Math.ceil(ids.length/batchSize)},(_,index)=>ids.slice(index*batchSize,(index+1)*batchSize));
   for(const [index,group] of groups.entries()){
-    if(index>0)await verifyMerchant();
+    if(action==='delete'&&index>0)await verifyMerchant();
+    const unresolved=reason=>({succeeded,failed,unknown:action==='deactivate'?ids.slice(index*batchSize):group,reason});
     const body=action==='deactivate'?{product_ids:group,sale_platforms:region==='ID'?[0,1]:[0]}:
       {product_ids:group,is_delete_draft:false};
     let result;
     try{
+      if(action==='deactivate'&&index>0)await verifyMerchant();
+      if(action==='deactivate'&&groups.length>1)onDeactivateBatch?.(index+1,groups.length);
       result=await request(endpoints[action],body);
     }catch{
-      return {succeeded,failed,unknown:group,reason:`${operationLabels[action]}结果未确认，请在商家后台核验。`};
+      return unresolved(`${operationLabels[action]}结果未确认，请在商家后台核验。`);
     }
     const {response,payload,code,codes,headerChallenge}=result;
     const confirmed=response.ok&&code===0&&codes.every(value=>value===0);
     const challenge=headerChallenge||codes.includes(10000)&&codes.every(value=>value===0||value===10000);
-    if(!confirmed&&challenge)return {succeeded,failed,unknown:group,reason:verificationMessage};
-    if(!response.ok||code===null)return {succeeded,failed,unknown:group,reason:`${operationLabels[action]}结果未确认（HTTP ${response.status}），请在商家后台核验。`};
+    if(!confirmed&&challenge)return unresolved(verificationMessage);
+    if(!response.ok||code===null)return unresolved(`${operationLabels[action]}结果未确认（HTTP ${response.status}），请在商家后台核验。`);
     if(!confirmed){
       const failureCode=codes.find(value=>value!==0&&value!==10000)??code;
       const reason=typeof payload.message==='string'&&payload.message.trim()?payload.message:`TikTok Shop 错误码 ${failureCode}`;
+      if(action==='deactivate')return unresolved(reason);
       for(const id of group)failed.push({id,reason});
       continue;
     }

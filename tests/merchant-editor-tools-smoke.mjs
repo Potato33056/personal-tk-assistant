@@ -62,6 +62,20 @@ try{
   assert.equal(native.result.status,'success');assert.equal(native.result.submitted,true);assert.equal(native.result.nativeSuggestionCount,1);assert.equal(native.alreadySelected,'Yes');
   assert.deepEqual(native.log,['chart','legal:No','origin-open','origin','attr-apply','attr-apply','update','confirm','sync']);assert.equal(native.marked,true);
   report.checks.push('native DOM flow fills only unset legal values/origin, closes incomplete enabled chart, applies source suggestions twice and confirms Update/synchronization');
+  const german=await page.evaluate(async()=>{
+    self.editorFixture();
+    document.querySelector('[data-legal="unset"] label:last-child').textContent='Nein';
+    document.querySelector('form label + .core-select').previousElementSibling.textContent='＊ Herkunftsland';
+    document.querySelector('#brand label').textContent='Marke';
+    document.querySelector('#update span').textContent='Aktualisieren';
+    self.onWait=()=>{const title=document.querySelector('.core-modal-title');if(title)title.textContent='Produkte synchronisieren';};
+    const steps=[],result=await self.runEditor({}, {onProgress:event=>steps.push(event.message)});
+    return {result,steps,log:self.log};
+  });
+  assert.equal(german.result.status,'success');
+  assert.deepEqual(german.log,['legal:Nein','origin-open','origin','attr-apply','attr-apply','update','confirm','sync']);
+  assert.ok(german.steps.includes('点击更新'));assert.ok(german.steps.includes('等待提交结果'));
+  report.checks.push('German legal answer, brand exclusion, origin and synchronization follow the source editor phases');
 
   const own=await page.evaluate(async()=>{self.editorFixture({native:false,dialogs:false});const title='Actual own service generated title with original product facts';const result=await self.runEditor({config:{nativeAi:false,isAiTitle:true},previewTitle:title});return {result,title:document.querySelector('input[data-id]').value,events:self.events,log:self.log};});
   assert.equal(own.result.status,'success');assert.equal(own.title,'Actual own service generated title with original product facts');for(const type of ['input','change','keydown','keypress','keyup','blur','focusout'])assert.ok(own.events.includes(type));assert.equal(own.log.filter(item=>item==='update').length,1);
@@ -69,7 +83,24 @@ try{
   assert.equal(noSuggestions.result.status,'success');assert.equal(noSuggestions.result.nativeSuggestionCount,0);assert.ok(noSuggestions.clock>=15000,'source times out missing native suggestions and continues Update');
   report.checks.push('own confirmed title uses native React events; source 15-second absence of native suggestions continues without inventing a failure');
 
-  const unknown=await page.evaluate(async()=>{self.editorFixture({message:true});const result=await self.runEditor({config:{nativeAi:false}});return {result,log:self.log};});assert.equal(unknown.result.status,'pending');assert.equal(unknown.log.filter(item=>item==='update').length,1);
+  const unknown=await page.evaluate(async()=>{self.editorFixture({message:true});const result=await self.runEditor({config:{nativeAi:false}});return {result,log:self.log};});assert.equal(unknown.result.status,'pending');assert.match(unknown.result.message,/点了更新但没确认提交成功.*真实平台提示/);assert.equal(unknown.log.filter(item=>item==='update').length,1);
+  const completed=await page.evaluate(async()=>{
+    self.editorFixture({message:true});
+    self.onWait=()=>{if(document.querySelector('.core-message-content'))document.querySelector('#update')?.remove();};
+    return self.runEditor({config:{nativeAi:false}});
+  });
+  assert.equal(completed.status,'success');assert.equal(completed.submitted,true);
+  const missing=await page.evaluate(async()=>{
+    self.editorFixture();
+    return self.runEditor({config:{nativeAi:false}},{onProgress:event=>{if(event.message==='点击更新')document.querySelector('#update').remove();}});
+  });
+  assert.equal(missing.status,'failure');assert.equal(missing.submitted,false);assert.match(missing.message,/编辑页没找到「更新」按钮/);
+  const timeout=await page.evaluate(async()=>{
+    self.editorFixture();document.querySelector('#update').onclick=()=>self.log.push('update');
+    const result=await self.runEditor({config:{nativeAi:false}},{timeoutMs:1000});return {result,log:self.log};
+  });
+  assert.equal(timeout.result.status,'pending');assert.equal(timeout.result.submitted,true);assert.equal(timeout.result.message,'点了更新但没确认提交成功');assert.equal(timeout.log.filter(item=>item==='update').length,1);
+  report.checks.push('Update disappearance takes precedence over a page toast; a missing button before submission is a failure and a timeout afterward is pending');
   const changed=await page.evaluate(async()=>{self.editorFixture({native:false});const result=await self.runEditor({config:{nativeAi:false}},{markPending:async()=>{self.marked=true;self.current=false;}});return {result,log:self.log};});assert.equal(changed.result.submitted,false);assert.equal(changed.result.scopeChanged,true);assert.equal(changed.log.includes('update'),false);
   const stopped=await page.evaluate(async()=>{self.editorFixture();let stop=false;document.querySelector('#attr-apply').onclick=()=>{self.log.push('attr-apply');stop=true;};return self.runEditor({}, {shouldStop:()=>stop});});assert.equal(stopped.status,'stopped');assert.equal(stopped.submitted,false);
   report.checks.push('ambiguous native message is pending without retry; scope change after awaited durable claim and user Stop prevent Update');

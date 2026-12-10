@@ -108,8 +108,9 @@ test('qualification backend rereads exact visible eligible IDs before opening ed
   const f=fixture(t);
   const mismatch=await f.rpc({type:'QUALIFICATION_REQUEST',contextEpoch:4,options:{action:'edit',expected,ids:[ids[1]]}});assert.equal(mismatch.ok,false);assert.equal(f.state.created.length,0);
   const work=f.rpc({type:'QUALIFICATION_REQUEST',contextEpoch:4,options:{action:'edit',expected,ids}});const first=await claim(f);
-  await success(f,first);const second=await claim(f,1);await f.editor(second,'MERCHANT_EDITOR_RESULT',{result:{status:'failure',submitted:false}});
-  assert.deepEqual((await work).data,{successCount:1,failCount:1,pendingCount:0,succeededIds:[ids[0]],stop:false});
+  await success(f,first);const second=await claim(f,1);await f.editor(second,'MERCHANT_EDITOR_RESULT',{result:{status:'failure',submitted:false,message:'编辑页没找到「更新」按钮'}});
+  assert.deepEqual((await work).data,{successCount:1,failCount:1,pendingCount:0,succeededIds:[ids[0]],stop:false,
+    failed:[{id:ids[1],reason:'编辑页没找到「更新」按钮'}]});
   assert.equal(f.state.scripts.find(request=>request.func.name==='readQualificationPageInPage').world,'MAIN');
 });
 

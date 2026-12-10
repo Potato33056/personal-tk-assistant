@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {sendBackgroundMessage} from '../src/background-message-retry.js';
 const listeners={storage:[]};let currentUrl='https://seller-us.tiktok.com/product/manage',runScript;
 let session={pageEpochs:{42:7}},local={pageTools:{showTikTokSellerBtn:false,apiKey:'must-not-leave-private-settings'}};
 const messages=[];
@@ -11,6 +12,26 @@ function message(input,sender=frame){return new Promise(resolve=>listeners.messa
 test('后台休眠后从session恢复上下文代次；独立扩展页不会连到卖家',async()=>{
   const connected=await message({type:'CONTEXT'});assert.equal(connected.data.epoch,7);assert.equal(connected.data.canReadProducts,true);
   const standalone=await message({type:'CONTEXT'},{...frame,tab:undefined});assert.equal(standalone.data.connected,false);
+});
+test('后台启动重试只接受未投递错误，已投递但回信断开时不会重发',async()=>{
+  const request={type:'READ_PRODUCTS'},waited=[];
+  let attempts=0;
+  const result=await sendBackgroundMessage(request,{
+    send:async message=>{
+      assert.equal(message,request);
+      if(++attempts<3)throw Error('Could not establish connection. Receiving end does not exist.');
+      return {ok:true};
+    },
+    wait:ms=>waited.push(ms)
+  });
+  assert.deepEqual(result,{ok:true});
+  assert.deepEqual(waited,[250,500]);
+  attempts=0;
+  await assert.rejects(sendBackgroundMessage(request,{
+    send:async()=>{attempts++;throw Error('The message port closed before a response was received.');},
+    wait:()=>{throw Error('Unexpected retry');}
+  }),/port closed/);
+  assert.equal(attempts,1);
 });
 test('在途只读请求期间页面切换，旧返回被拒绝',async()=>{
   let release,started;const begun=new Promise(resolve=>started=resolve);

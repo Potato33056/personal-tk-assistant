@@ -74,16 +74,16 @@ export function installProductImageReplacementBridge({bindAppScope,withProductWr
     const submit=async inputJobs=>{
       const canonical=[],urls=new Map();
       for(const inputJob of inputJobs){
-        const snapshot=await adapter.readSnapshot(inputJob.productId,expected);assertProductImageEditable(snapshot.product,snapshot.schema);const options=targetOptionsForProduct(productReplacementSlots(snapshot.product),snapshot.product.images.length),used=new Set();let appendCount=0;
+        const snapshot=await adapter.readSnapshot(inputJob.productId,expected);assertProductImageEditable(snapshot.product,snapshot.schema);const options=targetOptionsForProduct(productReplacementSlots(snapshot.product),snapshot.product.images.length),used=new Set();
         const job={productId:inputJob.productId,productName:snapshot.product.product_name,sellerId:expected.sellerId,region:expected.region,items:[]};
         for(const input of inputJob.items){
           const task=await readTask(input.taskId),image=imageFromTask(task,input),target=input.target.mode==='append'?options.find(target=>target.kind==='main'&&target.mode==='append'):options.find(target=>target.mode==='replace'&&target.kind===input.target.kind&&target.imageId===input.target.imageId);
-          if(!target)throw new Error('目标图片已变化，请重新读取并选择位置');if(target.mode==='append')appendCount++;else {const key=target.kind+':'+target.imageId;if(used.has(key))throw new Error('同一个位置安排了多张结果');used.add(key);}
+          if(!target)throw new Error('目标图片已变化，请重新读取并选择位置');if(target.mode==='replace'){const key=target.kind+':'+target.imageId;if(used.has(key))throw new Error('同一个位置安排了多张结果');used.add(key);}
           const ref={taskId:task.id,resultIndex:input.resultIndex,groupId:typeof task.groupId==='string'&&task.groupId||task.id,productId:job.productId,resultUrl:image.url,target:{kind:target.kind,mode:target.mode,index:target.index,...(target.imageId?{imageId:target.imageId}:{}),label:target.label}};
           references.set(resultKey(ref),ref);if(!urls.has(image.url))urls.set(image.url,[]);urls.get(image.url).push(ref);
           job.items.push({groupId:ref.groupId,sourceId:task.id,resultIndex:ref.resultIndex,resultUrl:ref.resultUrl,target:ref.target});
         }
-        if(snapshot.product.images.length+appendCount>9)throw new Error('新增主图后超过 9 张上限，请改为覆盖已有主图');canonical.push(job);
+        canonical.push(job);
       }
       const runner=createProductImageReplacementRunner({assertScope,now,upload:async candidate=>{const ref=urls.get(candidate.url)?.shift();if(!ref)throw new Error('缺少实际生成图片引用');const asset=await uploader.upload({...candidate,refKey:resultKey(ref)},expected);assets.set(resultKey(ref),asset);return asset;},
         update:async(id,changes)=>{

@@ -164,6 +164,8 @@ textarea { resize: vertical; width: 100%; min-height: 124px }
 .caption:first-child { padding-top: 3px }
 .nav, .nav-collapse { flex: none; border-color: transparent; background: transparent; color: var(--nav-text) }
 .nav { position: relative; justify-content: flex-start; gap: 12px; text-align: start; min-height: 40px; padding: 7px 12px; line-height: 24px }
+a.nav { display: flex; align-items: center; box-sizing: border-box; text-decoration: none; border-radius: 8px; }
+a.nav:hover { background: var(--nav-current); }
 .nav-icon { display: block; width: 20px; height: 20px; flex: none; color: var(--nav-muted) }
 .nav:hover .nav-icon, .nav[aria-current=page] .nav-icon { color: var(--nav-accent) }
 .nav-label { overflow: hidden; text-overflow: ellipsis }
@@ -919,6 +921,11 @@ button.danger-primary, button.danger-primary:hover:enabled {
 .modal-layout--match { max-block-size: min(656px, calc(100dvh - 30px)) }
 .modal-layout--match > .modal-body { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; overflow: hidden }
 .modal-layout--match .table-wrap { min-block-size: 0; overflow: auto; overscroll-behavior: contain }
+.opportunity-picker-controls { display: grid; gap: 8px; }
+.opportunity-picker-controls > p { margin: 0; }
+.opportunity-picker-controls label { display: flex; align-items: center; gap: 6px; }
+.opportunity-picker-controls input[type=number] { inline-size: 70px; }
+.opportunity-picker-exposure { display: grid; gap: 6px; max-block-size: 220px; overflow: auto; }
 .modal-layout--match .dialog-summary { border: 0; background: transparent; padding: 0; gap: 12px }
 .modal-layout--match .dialog-summary > p:first-child { font-size: 13px }
 .modal-layout--match .dialog-summary small { margin-inline-start: 8px; padding-inline-start: 8px; border-inline-start: 1px solid var(--line); font-size: 11px }

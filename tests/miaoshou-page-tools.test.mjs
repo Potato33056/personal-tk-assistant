@@ -2,9 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readSourceReference,sourceOnly} from './source-reference.mjs';
-import {buildMiaoshouPageList,miaoshouDuplicateTargets,miaoshouPaginationPages,normalizeMiaoshouPageList,readAllMiaoshouPages,miaoshouSelectedItem,miaoshouExportWorkbook,miaoshouExportSheet} from '../src/miaoshou-page-tools.js';
+import {buildMiaoshouPageList,miaoshouDuplicateTargets,miaoshouPaginationPages,normalizeMiaoshouPageList,readAllMiaoshouPages,miaoshouSelectedItem,miaoshouExportWorkbook,miaoshouExportSheet,normalizeMiaoshouInfringement} from '../src/miaoshou-page-tools.js';
 import {buildMiaoshouItemInfoBody,buildMiaoshouSaveBody,miaoshouSkuImages,miaoshouDetailImages,applyMiaoshouImageEdits,createMiaoshouPageClient} from '../src/miaoshou-page-tools-adapter.js';
 const clone=value=>JSON.parse(JSON.stringify(value));
+test('retired title brand verdict is discarded and a separate image verdict stays available',()=>{
+  const retired={titleReason:'  标题含判罚库品牌词',titleInfringement:true,imageInfringement:false,infringementProbabilityText:'80%'};
+  assert.equal(normalizeMiaoshouInfringement(retired),null);
+  const mixed={...retired,imageInfringement:true,imageReason:'图片证据',checkedAt:100};
+  assert.deepEqual(normalizeMiaoshouInfringement(mixed),{...mixed,titleReason:'',titleChecked:false,titleVoided:true,titleInfringement:false,infringementProbabilityText:''});
+  assert.equal(mixed.titleInfringement,true);
+});
 test('TikTok selection pins supplier, ERP ID and unique shop without guessing from authShopId',()=>{
   const row={id:'90071992547409999',sourceId:'00123',itemUrl:'https://www.shein.com.mx/p-p-00123.html',shopId:'authorized-owner',
     imageTargets:[{site:'MX',shopId:'actual-shop',shopName:'Store MX'}]},account={accountId:'acct'};

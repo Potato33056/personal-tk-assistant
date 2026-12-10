@@ -156,25 +156,16 @@
 .resources-workspace .resource-card-actions button { position: relative; z-index: 1; width: 100%; white-space: normal; min-height: 38px; font-size: 12px; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 25%, var(--line)); background: var(--accent-wash) }
 .resources-workspace .resource-card-actions button:disabled { color: var(--muted); background: var(--soft) }
 .resources-workspace .resource-footnote { font-size: 12px; line-height: 1.8; margin-top: 14px }
-.resources-workspace .resource-tools { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-.resources-workspace .resource-tools h3 a { text-decoration: none }
-.resources-workspace .resource-category { color: var(--accent); font-size: 12px }
-
-/* Original public changelog entries remain separate from the personal version. */
 .versions-workspace { max-width: 1040px }
 .versions-workspace .versions-context { display: grid; gap: 7px; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface) }
-.versions-workspace .versions-context > p:first-child { font-size: 14px; font-weight: 650 }
-.versions-workspace .versions-context > p:last-child { font-size: 12px; line-height: 1.8 }
+.versions-workspace .versions-context > p { font-size: 14px; font-weight: 650 }
 .versions-workspace .version-card { padding: 0; overflow: hidden }
 .versions-workspace .version-card-head { padding: 16px 20px; margin: 0; border-bottom: 1px solid var(--line); background: var(--soft) }
 .versions-workspace .version-card-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 17px; font-variant-numeric: tabular-nums }
-.versions-workspace .version-card-head time { color: var(--muted); font-size: 12px }
 .versions-workspace .version-card-head .pill { color: var(--accent); background: var(--accent-wash); font-size: 11px; font-weight: 500 }
-.versions-workspace .version-highlight { margin: 16px 20px 0; padding: 10px 12px; color: var(--accent); background: var(--accent-wash); border-radius: 5px; font-size: 13px; line-height: 1.8; overflow-wrap: anywhere }
 .versions-workspace .version-logs { display: grid; gap: 14px; padding: 18px 20px }
 .versions-workspace .version-logs:empty { display: none }
-.versions-workspace .version-logs p { display: flex; align-items: start; gap: 10px; line-height: 1.8; font-size: 13px; overflow-wrap: anywhere }
-.versions-workspace .version-logs .pill { flex: none; margin-top: 2px; min-width: 48px; text-align: center; font-size: 11px; background: var(--soft) }
+.versions-workspace .version-logs p { line-height: 1.8; font-size: 13px; overflow-wrap: anywhere }
 .pending-workspace > p:not(.notice) { line-height: 1.8 }
 
 @container secondary (max-width: 850px) {
@@ -224,7 +215,6 @@
   .resources-workspace .resource-video-links a { justify-content: center }
   .versions-workspace .version-card { padding: 0 }
   .versions-workspace :is(.version-card-head, .version-logs, .versions-context) { padding: 16px }
-  .versions-workspace .version-highlight { margin-inline: 16px }
   .secondary-workspace :is(button, input:not([type=checkbox], [type=radio]), select),
   .collection-workspace .collection-table .actions button,
   .health-workspace :is(.health-command-head .toolbar, .health-shop-head, .health-shop-actions) button,

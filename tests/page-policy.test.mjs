@@ -21,6 +21,22 @@ test('妙手、达人、带货视频及榜单分开识别，不统一显示商�
   for(const [url,id] of cases)assert.equal(resolve(url).tools[0].id,id);
   assert.equal(resolve('https://www.fastmoss.com/').supported,false);
 });
+test('v3.3.2 public gather labels cover country home, search, shop and SHEIN without opening seller tools',()=>{
+  for(const [url,label] of [
+    ['https://shop.tiktok.com/MX/','采集 MX 站首页商品'],
+    ['https://shop.tiktok.com/mx/c/mobile','采集数据'],
+    ['https://www.tiktok.com/shop/mx/s/phone','采集数据'],
+    ['https://www.tiktok.com/shop/store/123','采集数据'],
+    ['https://www.shein.com.mx/pdsearch/phone','采集数据'],
+    ['https://us.shein.com/pdsearch/phone','采集数据']
+  ]){
+    const route=resolve(url),tool=route.tools.find(item=>item.id==='public-export');
+    assert.equal(tool?.gatherLabel,label,url);
+    assert.equal(route.canOpenMain,false);assert.equal(route.canReadProducts,false);
+  }
+  for(const url of ['https://www.tiktok.com/mx/','https://www.tiktok.com/mx/creator','https://shop.tiktok.com.evil.test/mx/',
+    'https://www.shein.com.mx/anything','https://seller-mx.tiktok.com/mx/c/mobile'])assert.ok(!resolve(url).tools.some(item=>item.id==='public-export'),url);
+});
 test('九项开关默认开启并可以分别关闭，业务控件不冒充已接通',()=>{
   assert.equal(Object.keys(defaults).length,9);assert.ok(Object.values(defaults).every(Boolean));
   assert.equal(resolve(seller+'product/manage',{showTikTokSellerBtn:false}).mainEntry,false);

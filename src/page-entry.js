@@ -83,7 +83,16 @@
       .tools { left: 12px; bottom: 12px; max-width: calc(100vw - 24px) }
     }
     @media (prefers-reduced-motion: reduce) { button { transition: none } .entry .badge::before {animation:none} }`;
-  function send(message){return chrome.runtime.sendMessage(message).catch(()=>null);}
+  async function send(message){
+    try{return await chrome.runtime.sendMessage(message);}
+    catch(error){
+      if(!/Could not establish connection\.?\s*Receiving end does not exist/i.test(error?.message??error))return null;
+      try{
+        const {sendBackgroundMessage}=await import(chrome.runtime.getURL('background-message-retry.js'));
+        return await sendBackgroundMessage(message,{initialError:error});
+      }catch{return null;}
+    }
+  }
   function lockPage(){if(storedOverflow===null){storedOverflow=document.documentElement.style.overflow;document.documentElement.style.overflow='hidden';}}
   function unlockPage(){if(storedOverflow!==null){document.documentElement.style.overflow=storedOverflow;storedOverflow=null;}}
   function destroyFrame(){frame?.remove();frame=null;drawer?.remove();drawer=null;busy=false;retiring=false;panelId='';panelProof='';unlockPage();entry?.setAttribute('aria-expanded','false');}
@@ -116,7 +125,7 @@
     if(epoch!==editorEpoch||location.href!==intent.url||!banner.isConnected)return;
     const request=async(type,extra={})=>{const response=await send({type,token:intent.token,contextEpoch:editorEpoch,...extra});
       if(!response?.ok)throw Object.assign(new Error(response?.error||'商品编辑结果未确认。'),{scopeChanged:!!response?.scopeChanged,requestNotSent:!!response?.requestNotSent,outcomeUnknown:!!response?.outcomeUnknown});return response.data;};
-    merchantEditorController=mountMerchantEditorTools(banner,{intent,bridge:{assertCurrent:()=>request('MERCHANT_EDITOR_VERIFY'),markPending:()=>request('MERCHANT_EDITOR_MARK'),
+    merchantEditorController=mountMerchantEditorTools(banner,{intent,bridge:{assertCurrent:()=>request('MERCHANT_EDITOR_VERIFY'),markPending:()=>request('MERCHANT_EDITOR_MARK'),progress:step=>request('MERCHANT_EDITOR_STEP',{step}),
       resolveTitle:(_intent,input)=>request('MERCHANT_EDITOR_TITLE',{originalTitle:input.originalTitle}),complete:(_intent,result)=>request('MERCHANT_EDITOR_RESULT',{result}),stop:()=>request('MERCHANT_EDITOR_STOP')}});
   }
   async function open(view,intentToken,highlightCollect=false){
@@ -187,7 +196,7 @@
       const renderCollapse=()=>{const collapsed=section.classList.contains('collapsed');collapse.textContent=collapsed?'展开':'收起';collapse.setAttribute('aria-expanded',String(!collapsed));collapse.setAttribute('aria-label',(collapsed?'展开':'收起')+tool.label);};
       collapse.onclick=()=>{section.classList.toggle('collapsed');renderCollapse();};renderCollapse();head.append(title,collapse);section.append(head);
       const status=document.createElement('small');status.textContent='正在连接页面工具';if(tool.id==='products')head.insertBefore(status,collapse);else section.append(status);
-      if(['flashsales','rankings','videos','fastmoss','creator','products','miaoshou','qualification','mercado','opportunities'].includes(tool.id)){
+      if(['flashsales','rankings','videos','fastmoss','creator','products','miaoshou','qualification','mercado','opportunities','public-export'].includes(tool.id)){
         section.append(controls);toolbox.append(section);mountNativeTool(tool.id,controls,status);continue;
       }
       for(const control of tool.buttons){
@@ -218,6 +227,9 @@
       if(id==='affiliate'){
         ({mountAffiliateWorkspace:mount}=await import(chrome.runtime.getURL('affiliate-workspace.js')));
         options.readIdentity=()=>request('AFFILIATE_WORKSPACE_IDENTITY');options.onAutoOpenConsumed=url=>{lastUrl=url;};
+      }else if(id==='public-export'){
+        ({mountPublicExportTools:mount}=await import(chrome.runtime.getURL('public-export-tools.js')));
+        options.gatherLabel=policy.tools.find(tool=>tool.id===id).gatherLabel;options.status=status;
       }else if(id==='flashsales'){
         ({mountFlashSaleEnd:mount}=await import(chrome.runtime.getURL('flash-sale-end.js')));status.textContent='仅结束未开始状态的秒杀活动';options.bridge={
           list:options=>request('FLASH_END_LIST',options),end:options=>request('FLASH_END_ONE',options),

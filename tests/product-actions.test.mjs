@@ -72,6 +72,25 @@ test('下架使用原版地区平台值，部分失败保留精确的字符串 I
   assert.equal(result.failed[0].id,otherId);
 });
 
+test('批量下架保留已确认结果，整组出错后停止后续分组',async()=>{
+  const host='https://seller-id.tokopedia.com';
+  const ids=Array.from({length:201},(_,index)=>String(9007199254740993000n+BigInt(index)));
+  const groups=[],progress=[];
+  globalThis.fetch=async(value,options)=>{
+    if(new URL(value).pathname.endsWith('/seller/common/get'))return fixture('ID');
+    groups.push(JSON.parse(options.body).product_ids);
+    return groups.length===1?Response.json({code:0,data:{failed_product_ids:[ids[1]]}}):
+      Response.json({code:12,message:'下架失败'});
+  };
+  const result=await performProductAction({action:'deactivate',productIds:ids,expected:{sellerId,origin:host,region:'ID'}},
+    host+'/homepage',{sellerId,origin:host},async()=>{},undefined,(batch,total)=>progress.push([batch,total]));
+  assert.deepEqual(groups,[ids.slice(0,100),ids.slice(100,200)]);
+  assert.deepEqual(progress,[[1,3],[2,3]]);
+  assert.deepEqual(result.succeeded,ids.slice(0,100).filter(id=>id!==ids[1]));
+  assert.deepEqual(result.failed.map(entry=>entry.id),[ids[1]]);
+  assert.deepEqual(result.unknown,ids.slice(100));
+});
+
 test('原版允许空销售方式组件，保留其原值而不阻止标题修改',()=>{
   for(const value of ['null','{}','{"id":null}']){
     const input={...schema,components:schema.components.map(field=>field.id==='selling_method'?{...field,value}:field)};

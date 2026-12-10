@@ -19,6 +19,9 @@ try{
     f.mount=()=>f.ui=module.mountNativeProductTools(document.querySelector('#host'),{bridge:f.bridge,onBusy:value=>f.busy=value});f.mount();
   });
   await page.getByText('已选 0 件',{exact:true}).waitFor();await page.locator('[data-native-ai]').check();await page.locator('[data-native-config=nativeAi]').waitFor();assert.equal(await page.evaluate(()=>fixture.opens.length),0);assert.equal(await page.locator('[data-native-config]').count(),4);assert.equal(await page.locator('[data-native-config=isAiTitle]').isChecked(),false);assert.equal(await page.locator('[data-native-config=nativeAi]').isChecked(),true);assert.equal(await page.locator('[data-native-region]').inputValue(),'TH');checks.push('显示AI仅展原4开关/地区/开始按钮，默认不触发商品更新或计费');
+  assert.equal(await page.getByRole('button',{name:'清除缓存',exact:true}).count(),1);
+  assert.equal(await page.getByRole('button',{name:'数据导出',exact:true}).count(),0);
+  checks.push('轻量商品优化工具移除旧版占位导出，清除缓存入口保留');
   await page.locator('[data-native-action=settings]').click();assert.equal(await page.locator('[data-native-origin]').inputValue(),'中国');assert.equal(await page.locator('[data-native-config=autoSelect]').isChecked(),false);await page.locator('[data-native-config=autoSelect]').check();await page.locator('[data-native-origin]').fill('自选原产地');
   const saveBox=await page.locator('[data-native-action=save-settings]').boundingBox();await page.mouse.move(saveBox.x+saveBox.width/2,saveBox.y+saveBox.height/2);await page.mouse.down();await page.evaluate(()=>fixture.ui.refreshState());await page.mouse.up();await page.getByRole('dialog',{name:'AI商品优化设置'}).waitFor({state:'hidden',timeout:1000});
   await page.getByText('功能内测中，下个版本开放...',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>fixture.config.autoSelect),true);assert.equal(await page.evaluate(()=>fixture.config.originPreset),'自选原产地');checks.push('齿轮原产地/内测原值保留；原产地编辑后真实指针保存遇storage刷新仍一次关闭且不丢值');

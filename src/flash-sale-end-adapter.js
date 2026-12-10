@@ -5,7 +5,7 @@ const baseKeys=['locale','language','aid','app_name','device_platform','cookie_e
 const code=value=>typeof value==='number'||typeof value==='string'&&value.trim()?Number.isSafeInteger(Number(value))?Number(value):null:null;
 const changed=()=>Object.assign(new Error('店铺或地区已切换，请在当前商家后台重新打开秒杀批量管理。'),{scopeChanged:true,outcomeUnknown:false});
 
-export function buildFlashSaleEndRequest(context,kind,{index=0,promotionId,query={}}={}){
+export function buildFlashSaleEndRequest(context,kind,{index=0,promotionId,query={},status=3}={}){
   if(!['list','end'].includes(kind))throw new Error('秒杀批量管理操作无效。');
   if(kind==='list'&&(!Number.isSafeInteger(index)||index<0))throw new Error('活动列表页码无效。');
   if(kind==='end'&&(typeof promotionId!=='string'||!/^\d+$/.test(promotionId)))throw new Error('活动 ID 无效。');
@@ -14,7 +14,7 @@ export function buildFlashSaleEndRequest(context,kind,{index=0,promotionId,query
   for(const key of baseKeys)if(typeof query[key]==='string'&&query[key])params.set(key,query[key]);
   params.set('oec_seller_id',context.sellerId);url.search=params;
   return {url:url.href,method:'POST',region:context.region.replace(/^LOCAL-/,''),headers:{accept:'application/json, text/plain, */*','content-type':'application/json','agw-js-conv':'str','x-tt-oec-region':context.region.replace(/^LOCAL-/,'')},
-    body:JSON.stringify(kind==='list'?{index,size:50,status:3,promotion_type:1}:{promotion_id:promotionId})};
+    body:JSON.stringify(kind==='list'?{index,size:50,status,promotion_type:1}:{promotion_id:promotionId})};
 }
 
 async function boundContext(expected,pageUrl,pageContext,assertPage,readIdentity){
@@ -40,9 +40,9 @@ function responseBody(response){
 }
 
 // requestInPage is fetchTitleRequestInPage(pageUrl,url,region,bodyText), injected by the worker.
-export async function listFlashSalesPage({index=0,expected}={},pageUrl,pageContext,assertPage,requestInPage,{readIdentity=readMerchantIdentity}={}){
+export async function listFlashSalesPage({index=0,expected,scheduleStatus}={},pageUrl,pageContext,assertPage,requestInPage,{readIdentity=readMerchantIdentity}={}){
   const {context,query}=await boundContext(expected,pageUrl,pageContext,assertPage,readIdentity);
-  const request=buildFlashSaleEndRequest(context,'list',{index,query});
+  const request=buildFlashSaleEndRequest(context,'list',{index,query,status:scheduleStatus});
   const response=await requestInPage(pageUrl,request.url,request.region,request.body);await assertPage();
   if(response===null)throw changed();
   const parsed=responseBody(response);
@@ -52,7 +52,9 @@ export async function listFlashSalesPage({index=0,expected}={},pageUrl,pageConte
   const promotions=parsed.payload.data.promotions.map(row=>{
     const id=typeof row?.id==='string'?row.id:Number.isSafeInteger(row?.id)?String(row.id):'';
     if(!/^\d+$/.test(id))throw new Error('活动列表响应包含无效活动 ID。');
-    return {id,name:typeof row.name==='string'?row.name:'',status:row.status};
+    return {id,name:typeof row.name==='string'?row.name:'',status:row.status,...(scheduleStatus===undefined?{}:{
+      start:row.start_time,end:row.end_time,promotionDetailType:row.promotion_type_detail
+    })};
   });
   await boundContext(context,pageUrl,pageContext,assertPage,readIdentity);
   const total=code(parsed.payload.data.total_count);
