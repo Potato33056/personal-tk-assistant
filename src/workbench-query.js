@@ -98,7 +98,20 @@ export function runSummary(run){
   if(run.items){
     const actions=collectionActions(run);
     result.collectionActions={verify:actions.verify.length,claim:actions.claim.length,retry:actions.retry.length};
-  }else if(run.collectionActions)result.collectionActions=clone(run.collectionActions);
+    // Use the whole batch, including items outside the open detail page. A
+    // resolved item must no longer age the remaining background checks.
+    if(quota?.allocating||quota?.failed){
+      for(const item of Object.values(run.items)){
+        if(item.collectionSlot==='allocating'&&Number.isFinite(item.collectionStartedAt)&&item.collectionStartedAt>0)
+          result.collectionAwaitingSince=Math.min(result.collectionAwaitingSince??Infinity,item.collectionStartedAt);
+        if(item.collectionSlot==='failed'&&item.collectionCheck==='failed_current')result.collectionFailureConfirmed=true;
+      }
+    }
+  }else{
+    if(run.collectionActions)result.collectionActions=clone(run.collectionActions);
+    if(run.collectionAwaitingSince)result.collectionAwaitingSince=run.collectionAwaitingSince;
+    if(run.collectionFailureConfirmed)result.collectionFailureConfirmed=true;
+  }
   result.remaining=run.remaining??(run.productIds?Math.max(0,run.productIds.length-result.completed):null);
   if(run.pending)result.pending={id:run.pending.id,kind:run.pending.kind,startedAt:run.pending.startedAt,unknown:run.pending.unknown===true};
   return result;

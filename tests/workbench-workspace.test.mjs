@@ -1,6 +1,60 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workbenchProductState,workbenchProductPage,workbenchPublishableIds,workbenchRunProgress} from '../src/workbench-workspace.js';
+import {workbenchProductState,workbenchProductPage,workbenchPublishableIds,workbenchRunProgress,workbenchRunDisplay} from '../src/workbench-workspace.js';
+import {runSummary} from '../src/workbench-query.js';
+
+test('closed collection with a delayed receipt stays pending across summaries and resolves in the original batch',()=>{
+  const start=1700000000000;
+  const run={workflow:'collect',quantity:3,status:'incomplete',collectionClosed:true,collectionGoal:true,
+    note:'已结束，已确认入箱 1 / 3 件。2 件由后台继续核验。',
+    items:{a:{collectionSlot:'success',collectionStartedAt:start-600000},
+      b:{collectionSlot:'allocating',collectionStartedAt:start,clickReadback:true},
+      c:{collectionSlot:'allocating',collectionStartedAt:start+180000,submissionVerified:true}}};
+  const summary=runSummary(runSummary(run));
+  assert.equal(summary.collectionAwaitingSince,start);
+  assert.equal(summary.collectionQuota.available,0);
+  assert.equal(Object.hasOwn(summary,'items'),false);
+  const current=workbenchRunDisplay(summary,start+299999);
+  assert.equal(current.label,'等待入箱核验');
+  assert.match(current.note,/1 \/ 3 件。2 件仍由后台核验/);
+  assert.doesNotMatch(current.note,/已结束|未达目标/);
+  const late=workbenchRunDisplay(summary,start+300000);
+  assert.equal(late.label,'待核对');
+  assert.match(late.note,/后台核验/);
+  assert.equal(summary.status,'incomplete');
+  assert.equal(summary.collectionQuota.available,0);
+  run.items.b.collectionSlot='success';
+  assert.equal(workbenchRunDisplay(runSummary(run),start+300001).label,'等待入箱核验');
+  run.items.c.collectionSlot='success';
+  run.status='finished';
+  assert.equal(runSummary(run).collectionAwaitingSince,undefined);
+  const done=workbenchRunDisplay(runSummary(run));
+  assert.equal(done.label,'采集完成');
+  assert.match(done.note,/3 \/ 3/);
+  assert.doesNotMatch(done.note,/继续核验/);
+});
+
+test('collection status distinguishes live actions, verification, manual review and explicit failure',()=>{
+  const run={workflow:'collect',quantity:1,status:'running',collectionGoal:true,items:{a:{collectionSlot:'active'}}};
+  const display=(fields={})=>workbenchRunDisplay(runSummary({...run,...fields})).label;
+  assert.equal(display({stageKey:'discovery'}),'正在选款');
+  assert.equal(display({stageKey:'collect_submit_wait'}),'正在提交');
+  assert.equal(display({stageKey:'collect_wait'}),'等待入箱核验');
+  assert.equal(display({stageKey:'collect_wait',waiting:{automatic:true}}),'等待安全验证');
+  run.items.a={collectionSlot:'allocating',clickReadback:true};
+  assert.equal(display({status:'stopped'}),'已停止');
+  assert.equal(display({status:'waiting_verification'}),'等待安全验证');
+  assert.equal(display({status:'incomplete',collectionClosed:true}),'等待入箱核验');
+  run.status='incomplete';run.collectionClosed=true;
+  run.items.a={collectionSlot:'unknown',awaitingSubmissionResponse:true};
+  assert.equal(display(),'待核对');
+  run.items.a={collectionSlot:'failed'};
+  assert.equal(display(),'已结束 · 未达目标');
+  run.items.a.collectionCheck='failed_current';
+  assert.equal(workbenchRunDisplay(runSummary(runSummary(run))).label,'采集失败');
+  run.items.a={collectionSlot:'success'};
+  assert.equal(display({status:'finished',workflow:'collect_edit',issues:1}),'采集已达标 · 改品待复核');
+});
 
 test('workbench UI distinguishes verified saves, live writes and uncertain publications',()=>{
   assert.equal(workbenchProductState({status:'candidate'}).label,'待采集');

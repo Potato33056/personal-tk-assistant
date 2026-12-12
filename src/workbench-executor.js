@@ -67,6 +67,11 @@ function sameSourceUrl(actual,expected){
 function sameSourceNavigation(actual,expected){
   return sameSourceUrl(actual,expected)&&new URL(actual).origin===new URL(expected).origin;
 }
+function sameSourcePath(actual,expected){
+  if(!sameSourceNavigation(actual,expected))return false;
+  const a=new URL(actual),b=new URL(expected);
+  return a.pathname===b.pathname&&a.hash===b.hash;
+}
 function listingIdentity(value) {
   try {
     const url=new URL(value);
@@ -221,7 +226,30 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     let result;try{result=await probe(tab,false);}catch{return;}
     if(result.verification||!result.connected)throw verification(tab,kind,expectedUrl,phase);
   }
-  async function probe(tab,includeShops=false,expectedAccountId='',checkSourceReady=false){
+  // Only a query rewrite on the executor's own product tab may settle here.
+  // Callers still validate the document. This helper never adopts a new one.
+  function pendingSourceQuery(tab,expected){
+    return tab?.pendingUrl&&tab.id===runtime.tabs.shein&&tab.pendingUrl!==tab.url&&
+      sameSourcePath(tab.url,expected)&&sameSourcePath(tab.pendingUrl,expected);
+  }
+  async function settleSourceQuery(tab,expected,check){
+    const deadline=now()+3000,id=tab.id;
+    for(;;){
+      if(!tab||tab.id!==id||runtime.tabs.shein!==id||Number.isInteger(runtime.windowId)&&tab.windowId!==runtime.windowId)
+        throw changed('执行标签或所在窗口已变化，请回到原窗口核对。');
+      if(!sameSourcePath(tab.url,expected)||tab.pendingUrl&&!sameSourcePath(tab.pendingUrl,expected)){
+        await throwIfChallenge(tab,'shein',expected);
+        throw changed(pageDiagnostic('执行页面已变化，任务已暂停。',expected,tab.pendingUrl||tab.url));
+      }
+      if(!tab.pendingUrl)return tab;
+      const left=deadline-now();
+      if(left<=0)throw fail('希音货源 '+workbenchSourceId(expected)+' 的网址参数在 3 秒内未稳定，尚未点击。',{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
+      await sleep(Math.min(left,100));
+      await ready();check?.();
+      tab=await tabsGet(id);
+    }
+  }
+  async function probe(tab,includeShops=false,expectedAccountId='',checkSourceReady=false,allowQueryWait=false){
     if(!tab?.id||!tab.url)throw changed('目标网页尚未就绪。');
     const args=[{expectedUrl:tab.url,includeShops,expectedAccountId,challengeSelector:sourceChallengeSelector,checkSourceReady}];assertArgs(args);
     let result;try{[result]=await chromeApi.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'ISOLATED',func:readWorkbenchPageContext,args});}
@@ -229,6 +257,10 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(!result?.result)throw unsent('目标网页未返回可核对的连接状态。');
     if(result.result.error)throw fail(result.result.error,{requestNotSent:true,scopeChanged:!!result.result.scopeChanged});
     const actual=await tabsGet(tab.id);
+    if(allowQueryWait&&pendingSourceQuery(actual,tab.url)){
+      const settled=await settleSourceQuery(actual,tab.url);
+      return probe(settled,includeShops,expectedAccountId,checkSourceReady);
+    }
     if(!actual||actual.url!==tab.url||actual.pendingUrl)throw changed(pageDiagnostic('目标网页已导航，请核对后重试。',tab.url,actual?.pendingUrl||actual?.url));
     return {...result.result,tabId:tab.id,url:tab.url,documentId:result.documentId??''};
   }
@@ -238,13 +270,14 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
   }
   async function binding(kind,account=true){
     const previous=runtime.documents[kind];
-    const tab=await tabsGet(runtime.tabs[kind]);
+    let tab=await tabsGet(runtime.tabs[kind]);
+    if(kind==='shein'&&pendingSourceQuery(tab,previous?.url))tab=await settleSourceQuery(tab,previous.url);
     if(tab?.pendingUrl&&previous?.url)await throwIfChallenge(tab,kind,previous.url);
     if(!tab||tab.pendingUrl)throw changed('执行标签已关闭或正在导航。');
     if(previous?.url&&tab.url!==previous.url&&!(kind==='shein'&&sameSourceNavigation(tab.url,previous.url))){
       await throwIfChallenge(tab,kind,previous.url);throw changed(pageDiagnostic('执行标签已被切换，任务已暂停。',previous.url,tab.url));
     }
-    const current=await probe(tab,false,account?boundAccount:'');
+    const current=await probe(tab,false,account?boundAccount:'',false,kind==='shein');
     return bindCurrent(kind,tab,current,account);
   }
   function bindCurrent(kind,tab,current,account){
@@ -260,7 +293,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     runtime.documents[kind]={url:current.url,documentId:current.documentId};
     return current;
   }
-  async function open(kind,url,refresh=false,{readOnly=false,signal}={}){
+  async function open(kind,url,refresh=false,{readOnly=false,signal,allowQueryWait=false}={}){
     const check=()=>{if(signal?.aborted)throw unsent('已停止本件的只读准备。');};
     await ready();
     check();
@@ -306,6 +339,8 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     let navigating=navigationAction==='create';
     if(tab&&!navigating){
       const previous=runtime.documents[kind];
+      const queryPending=allowQueryWait&&pendingSourceQuery(tab,previous?.url);
+      if(queryPending)tab=await settleSourceQuery(tab,previous.url,check);
       const canReadRebind=readOnly&&!tab.pendingUrl&&tab.status==='complete'&&
         (kind==='shein'?previous?.url&&tab.url!==previous.url&&sameSourceNavigation(tab.url,previous.url):destination(tab.url));
       if(canReadRebind){
@@ -313,6 +348,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         const current=await probe(tab,false,requiresAccount?boundAccount:'');
         if(!current.connected||current.verification)throw verification(tab,kind,previous?.url||url);
         if(kind==='shein'){
+          if(queryPending&&current.documentId!==previous.documentId)throw changed('执行文档已刷新，请核对未完成的步骤。');
           const sid=workbenchSourceId(tab.url);
           const source=await invoke(current,readSupplierProduct,[sid,{expectedUrl:tab.url,requireImage:false}],{account:false});
           if(source.sourceId!==sid)throw changed('执行标签的货源已变化。');
@@ -335,11 +371,17 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const deadline=now()+22000;
     while(true){
       await ready();check();tab=await tabsGet(tab.id);if(!tab)throw changed('执行标签已关闭。');
+      if(allowQueryWait&&pendingSourceQuery(tab,tab.url)&&destination(tab.url))
+        tab=await settleSourceQuery(tab,tab.url,check);
       if(!tab.pendingUrl&&destination(tab.url)){
         let current;
         try{current=await probe(tab,false,new URL(url).origin===WORKBENCH_ERP?boundAccount:'');}catch(error){
-          if(!navigating)throw error;
           const actual=await tabsGet(tab.id),redirect=kind==='shein'&&actual?.url!==tab.url&&destination(actual?.pendingUrl||actual?.url);
+          if(allowQueryWait&&pendingSourceQuery(actual,tab.url)){
+            tab=await settleSourceQuery(actual,tab.url,check);
+            if(now()<deadline)continue;
+          }
+          if(!navigating)throw error;
           if(!redirect&&(tab.status==='complete'||error.scopeChanged))throw error;
         }
         if(current&&(current.verification||!current.connected))throw verification(tab,kind,url);
@@ -356,8 +398,10 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       await sleep(160);
     }
   }
-  async function verify(bindingValue,account=true){
-    await ready();const tab=await tabsGet(bindingValue.tabId);
+  async function verify(bindingValue,account=true,allowQueryWait=false){
+    await ready();let tab=await tabsGet(bindingValue.tabId);
+    const waiting=allowQueryWait&&pendingSourceQuery(tab,bindingValue.url);
+    if(waiting)tab=await settleSourceQuery(tab,bindingValue.url);
     if(tab&&Number.isInteger(runtime.windowId)&&tab.windowId!==runtime.windowId)throw changed('执行标签所在窗口已变化，请回到原窗口核对。');
     if(!tab||tab.pendingUrl||tab.url!==bindingValue.url&&!(kindFor(tab.id)==='shein'&&sameSourceNavigation(tab.url,bindingValue.url))){
       if(tab)await throwIfChallenge(tab,kindFor(tab.id),bindingValue.url);
@@ -371,9 +415,12 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(result?.result?.verification||result?.result?.connected===false)throw verification(tab,kindFor(tab.id),bindingValue.url);
     if(!result?.result||result.result.error||result.result.connected!==true||result.documentId&&bindingValue.documentId&&result.documentId!==bindingValue.documentId)throw changed(result?.result?.error||'执行文档或登录会话已变化。');
     if(account&&(!result.result.accountId||result.result.accountId!==bindingValue.accountId))throw changed('妙手账号已切换。');
+    return waiting;
   }
-  async function invoke(bound,func,args,{mutation=false,account=new URL(bound.url).origin===WORKBENCH_ERP,onDispatch,onResult}={}){
-    assertArgs(args);await verify(bound,account);
+  async function invoke(bound,func,args,{mutation=false,account=new URL(bound.url).origin===WORKBENCH_ERP,onDispatch,onResult,allowQueryWait=false}={}){
+    assertArgs(args);
+    const waited=await verify(bound,account,allowQueryWait);
+    if(mutation&&waited)throw fail('希音网址参数已更新，重新核对后再采集。',{requestNotSent:true,recheckSource:true});
     if(mutation&&!bound.documentId)throw unsent('Chrome 未返回可绑定的文档标识，本次操作尚未提交。');
     const target={tabId:bound.tabId,...(bound.documentId?{documentIds:[bound.documentId]}:{frameIds:[0]})};
     onDispatch?.();
@@ -408,7 +455,11 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       throw fail(value.error,flags);
     }
     await onResult?.(value);
-    try{await verify(bound,account);}catch(error){if(mutation&&value.requestNotSent!==true){error.requestNotSent=false;error.outcomeUnknown=true;}throw error;}
+    let settled;
+    try{settled=await verify(bound,account,allowQueryWait&&!mutation);}catch(error){if(mutation&&value.requestNotSent!==true){error.requestNotSent=false;error.outcomeUnknown=true;}throw error;}
+    // A proof read across a query rewrite may still describe the old variant.
+    // Re-read it once in the verified document, never retry a mutation.
+    if(settled&&func===readSupplierProduct)return invoke(bound,func,args,{account});
     return value;
   }
   async function connection({includeShops=true}={}){
@@ -527,7 +578,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(autoVerify)return afterVerification(()=>sourceDetails(item),item);
     const url=sourceClean(typeof item==='string'?item:item.url),sid=workbenchSourceId(url);
     if(typeof item==='object'&&item.sid&&String(item.sid)!==sid)throw unsent('货源 ID 与商品链接不一致。');
-    const bound=await open('shein',url,false,{readOnly:true});
+    const bound=await open('shein',url,false,{readOnly:true,allowQueryWait:true});
     return (await readCollectionSource(bound,sid)).proof;
   }
   async function editSource(row){
@@ -548,7 +599,8 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       if(!bound.navigating||error.verification||!error.requestNotSent||error.code==='WORKBENCH_SOURCE_REVIEW')throw error;
       // A site-issued canonical redirect can arrive while the first read is in flight.
       // Only that initial, read-only navigation may adopt the same product again.
-      const actual=await tabsGet(bound.tabId);
+      let actual=await tabsGet(bound.tabId);
+      if(readProof===readCollectionProof&&pendingSourceQuery(actual,bound.url))actual=await settleSourceQuery(actual,bound.url);
       if(!actual||actual.pendingUrl||actual.url===bound.url||!sameSourceNavigation(actual.url,bound.url))throw error;
       const current=await probe(actual);
       if(!current.connected||current.verification)throw verification(actual,'shein',bound.url);
@@ -559,7 +611,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     return {bound,proof};
   }
   async function readCollectionProof(bound,sid){
-    const proof=await invoke(bound,readSupplierProduct,[sid,{expectedUrl:bound.url,requireImage:false,collectionDetails:true}],{account:false});
+    const proof=await invoke(bound,readSupplierProduct,[sid,{expectedUrl:bound.url,requireImage:false,collectionDetails:true}],{account:false,allowQueryWait:true});
     if(proof.sourceId!==sid)throw changed('希音详情返回的货源与本次选择不一致。');
     if(proof.collectionDetailsReady!==true)throw fail(collectionDetailsTimeout,{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
     return screenWorkbenchSource(proof);
@@ -854,7 +906,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
   const collectionDiagnostic=(sid,message)=>onProgress({sourceId:sid,collectionEvents:[message]});
   async function waitForCollector(bound,anchor,deadline){
     while(true){
-      const state=await invoke(bound,inspectPage,[null,false,collectorScope(bound)],{account:false});
+      const state=await invoke(bound,inspectPage,[null,false,collectorScope(bound)],{account:false,allowQueryWait:true});
       if(state.sourceId!==anchor.sid)throw changed('插件就绪观察返回的货源与原任务不一致。');
       if(['collectReady','collectionAlreadyDispatched'].includes(state.status))return state;
       const left=deadline-now();
@@ -889,7 +941,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const startedAt=now();
     const abort=new AbortController();
     const opening=(row.collectorConfirmed||row.collector_confirmed||row.claimIntent||row.claim_intent||
-      row.collectIntent||row.collect_intent)?null:open('shein',url,false,{readOnly:true,signal:abort.signal}).then(bound=>({bound}),error=>({error}));
+      row.collectIntent||row.collect_intent)?null:open('shein',url,false,{readOnly:true,allowQueryWait:true,signal:abort.signal}).then(bound=>({bound}),error=>({error}));
     const prepareSource=async bound=>{
       if(abort.signal.aborted)throw unsent('已停止本件的只读准备。');
       return readCollectionSource(bound,sid);
@@ -916,7 +968,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           if(result.error)throw result.error;
           return prepareSource(result.bound);
         }
-        return prepareSource(await open('shein',url,false,{readOnly:true,signal:abort.signal}));
+        return prepareSource(await open('shein',url,false,{readOnly:true,allowQueryWait:true,signal:abort.signal}));
       },row);
       await ready();
       await collectionDiagnostic(sid,(listingUrl?'账号核对和详情读取 ':'入箱预查和详情读取 ')+(now()-startedAt)+' ms。');
@@ -1036,6 +1088,11 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           }
           break;
         }catch(error){
+          if(error.recheckSource&&!unresolvedIntent&&now()<deadline){
+            finishNavigation();
+            observedNavigation=pageNavigation=undefined;
+            continue;
+          }
           if(unresolvedIntent&&error.outcomeUnknown&&!error.verification&&!error.previousDispatch&&!error.interrupted&&error.code!=='WORKBENCH_STALE'){
             await collectionDiagnostic(sid,'派发结果待确认，继续等待妙手提交提示。');
             break;
@@ -1212,7 +1269,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       try{
         let dispatchAt;
         if(kind==='collect')await binding('erp',true);
-        const result=await invoke(bound,func,args,{mutation:true,account,
+        const result=await invoke(bound,func,args,{mutation:true,account,allowQueryWait:kind==='collect',
           onDispatch:kind==='collect'?()=>{dispatchAt=navigationMonitor.begin();}:undefined,onResult:async value=>{
           if(isTriggered(value)){
             if(kind==='collect'){

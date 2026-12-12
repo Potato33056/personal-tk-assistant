@@ -13,7 +13,7 @@ const card=(sid,sales)=>({url:detail(sid),title:'funda',text:sales+'k+ vendidos'
 const catalogs={entries:[{name:'大孔仿液态TPU'}]};
 const sourceProof=sid=>({sourceId:sid,title:['100','101','102'].includes(sid)?'Funda de iPad':'Funda TPU para iPhone',
   category:'Fundas para móviles',image:'https://img.ltwebstatic.com/test.jpg',features:sid==='208'?'liquid glitter':'TPU',collectionDetailsReady:true});
-function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid='',challengeListing=false,onProgress,onCaptcha,sortedFeeds={},badges={},badgeError}={}){
+function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid='',challengeListing=false,onProgress,onCaptcha,sortedFeeds={},badges={},badgeError,onTabRead}={}){
   const tabs=new Map(),reads=[],listingReads=[],pages=[[card('100',9),card('101',8),card('102',7)],[card('100',10),card('202',2),card('203',6)]];
   const badgeReads=[];
   let clock=0,counter=0,tabId=0,turns=0,stage=0,records=[],account='A';
@@ -26,7 +26,7 @@ function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid
   const chromeApi={tabs:{
     async query(){return [...tabs.values()].map(copy);},
     async create({url}){const tab={id:++tabId};navigate(tab,url);tabs.set(tab.id,tab);return copy(tab);},
-    async get(id){if(!tabs.has(id))throw Error('Closed tab');return copy(tabs.get(id));},
+    async get(id){if(!tabs.has(id))throw Error('Closed tab');onTabRead?.(tabs.get(id),clock);return copy(tabs.get(id));},
     async update(id,{url}){const tab=tabs.get(id);if(url)navigate(tab,url);return copy(tab);}
   },scripting:{async executeScript({target,func,args:[args]}){
     const tab=tabs.get(target.tabId);
@@ -86,7 +86,7 @@ function session({turn='full',redirect,prolonged=false,lateRedirect,challengeSid
     return [{...frame,result}];
   }}};
   const exec=createWorkbenchExecutor({chromeApi,catalog:catalogs,context:{accountId:'A'},onProgress,onCaptcha,now:()=>clock,sleep:async ms=>{clock+=ms;}});
-  return {exec,tabs,reads,listingReads,badgeReads,completeChallenge(){challengeSid='';challengeListing=false;},setRecords:value=>{records=value;},setAccount:value=>{account=value;},get turns(){return turns;}};
+  return {exec,tabs,reads,listingReads,badgeReads,completeChallenge(){challengeSid='';challengeListing=false;},setRecords:value=>{records=value;},setAccount:value=>{account=value;},get turns(){return turns;},get clock(){return clock;}};
 }
 for(const turn of ['full','spa','unchanged']){
   test('先返回热销榜首件，读完当前页后支持 '+turn+' 分页',async()=>{
@@ -212,6 +212,42 @@ test('同站同货源的追踪和规格参数均可只读复核',async()=>{
   assert.equal((await f.exec.sourceDetails(detail('203'))).sourceId,'203');
   tab.url=canonical('203')+'&variant=204';
   assert.equal((await f.exec.sourceDetails(detail('203'))).sourceId,'203');
+  assert.equal(f.clock,0);
+});
+test('首次只读详情遇到同商品参数仍在跳转，落定后立即核对原商品',async()=>{
+  for(const reload of [false,true]){
+    let gets=0;
+    const f=session({onTabRead(tab,clock){
+      if(++gets===3)tab.pendingUrl=canonical('203')+'&variant=2';
+      if(clock>=200&&tab.pendingUrl){
+        tab.url=tab.pendingUrl;delete tab.pendingUrl;
+        if(reload)tab.documentId='new-document';
+      }
+    }});
+    assert.equal((await f.exec.sourceDetails(detail('203'))).sourceId,'203');
+    assert.ok(f.clock>=200&&f.clock<400);
+    assert.deepEqual(f.reads,['203']);
+    if(reload)assert.equal(f.exec.runtime.documents.shein.documentId,'new-document');
+  }
+});
+test('同商品参数反复变动最多等待三秒，不读取未稳定的详情',async()=>{
+  let gets=0;
+  const f=session({onTabRead(tab){if(++gets>=3)tab.pendingUrl=canonical('203')+'&ref='+gets;}});
+  await assert.rejects(()=>f.exec.sourceDetails(detail('203')),error=>error.requestNotSent&&/网址参数/.test(error.message));
+  assert.equal(f.clock,3000);
+  assert.deepEqual(f.reads,[]);
+});
+test('参数跳转途中换商品、换站或进入验证页均不得接着读取',async()=>{
+  for(const [target,challenge] of [[detail('204'),false],[canonical('203').replace('www.',''),false],['https://www.shein.com.mx/login',true]]){
+    let gets=0;
+    const f=session({onTabRead(tab,clock){
+      if(++gets===3)tab.pendingUrl=canonical('203')+'&variant=2';
+      if(clock>=100)tab.pendingUrl=target;
+    }});
+    await assert.rejects(()=>f.exec.sourceDetails(detail('203')),error=>challenge?error.verification:error.scopeChanged);
+    assert.ok(f.clock>0&&f.clock<400);
+    assert.deepEqual(f.reads,[]);
+  }
 });
 test('验证页加载中和关闭分开提示，关闭后可按原检查点重开',async()=>{
   let waiting;

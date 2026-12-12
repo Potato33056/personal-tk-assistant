@@ -315,6 +315,76 @@ try{
  assert.deepEqual(promotion.shortcutRefs,[{kind:'title',site:'MX',receipt:'saved-title'}]);
  assert.equal(await page.evaluate(()=>self.calls.some(call=>call.action==='confirmPublish')),false);
  report.checks.push('shortcut promotion submits only selected receipt references, native identity and actual shop to complete edit');
+ await taskDialog.waitFor({state:'hidden'});
+ const card=page.locator('[data-wb=current-task]');
+ const cardState=card.locator('.wb-current-title .wb-state');
+ const dialogState=taskDialog.locator('.wb-task-dialog-state .wb-state');
+ const callStart=await page.evaluate(()=>{
+   const start=self.calls.length,now=Date.now();
+   // Old runs can still carry the previous release's "ended" note after an upgrade.
+   self.run={id:'late-inbox',accountId:self.account,workflow:'collect',status:'incomplete',quantity:1,remaining:0,
+     collectionClosed:true,collectionAwaitingSince:now,updatedAt:now,progress:{processed:1,succeeded:0},
+     collectionQuota:{target:1,success:0,shortfall:1,active:0,allocating:1,unknown:0,claim:0,available:0,failed:0},
+     collectionActions:{verify:0,claim:0,retry:0},note:'已结束，已确认入箱 0 / 1 件。1 件由后台继续核验。'};
+   self.batchItems=[{id:'late-row',sid:'900017',title:'Funda de TPU',collectionPending:true,collectionSlot:'allocating',
+     awaitingAllocation:true,clickReadback:true,collectionCheck:'allocation_pending'}];
+   self.batchEvents=[];self.revision++;
+   return self.runner.refresh().then(()=>start);
+ });
+ assert.equal(await cardState.innerText(),'等待入箱核验');
+ assert.match(await card.locator('.wb-progress-counts').innerText(),/0\s*\/\s*1[\s\S]*核验中\s*1/);
+ assert.doesNotMatch(await card.innerText(),/已结束|未达目标/);
+ assert.deepEqual(await cardActions.allTextContents(),['任务详情']);
+ await card.locator('[data-wb-action=run-detail]').click();
+ assert.equal(await dialogState.innerText(),'等待入箱核验');
+ assert.doesNotMatch(await taskDialog.innerText(),/已结束|未达目标/);
+ assert.equal(await taskDialog.locator('.wb-task-pending button').count(),0);
+ assert.equal(await primary.count(),0);
+ await page.evaluate(()=>{
+   Object.assign(self.run,{status:'finished',updatedAt:Date.now(),progress:{processed:1,succeeded:1},note:'已确认入箱 1 / 1 件。'});
+   delete self.run.collectionAwaitingSince;
+   Object.assign(self.run.collectionQuota,{success:1,shortfall:0,allocating:0});
+   self.batchItems=[{id:'late-row',sid:'900017',title:'Funda de TPU',outcome:'success',collectionSlot:'success',collectionCheck:'tiktok_pending',erpId:'700017'}];
+   self.revision++;return self.runner.refresh();
+ });
+ await dialogState.filter({hasText:'采集完成'}).waitFor({timeout:6000});
+ assert.equal(await cardState.innerText(),'采集完成');
+ assert.match(await card.locator('.wb-progress-counts').innerText(),/1\s*\/\s*1/);
+ assert.equal(await taskDialog.locator('.wb-task-pending').count(),0);
+ await taskDialog.locator('[data-wb-section=processed] > summary').click();
+ await taskDialog.getByText(/妙手 ID 700017/).waitFor();
+ await page.keyboard.press('Escape');
+ const inboxCalls=await page.evaluate(from=>self.calls.slice(from),callStart);
+ assert.ok(inboxCalls.filter(call=>call.action==='records').length>=2);
+ assert.ok(inboxCalls.every(({action,payload})=>action==='state'||action==='records'&&payload.runId==='late-inbox'));
+ report.checks.push('a late inbox receipt updates the same open task and card from 0/1 to 1/1 using only state and record reads');
+ await page.evaluate(()=>{
+   Object.assign(self.run,{status:'incomplete',collectionAwaitingSince:Date.now()-360000,note:'',progress:{processed:1,succeeded:0}});
+   Object.assign(self.run.collectionQuota,{success:0,shortfall:1,allocating:1});
+   self.revision++;self.mount('workbench-tasks');
+ });
+ const historyState=page.locator('.wb-runs-table tbody tr td:nth-child(2)');
+ await historyState.waitFor();
+ assert.equal(await historyState.innerText(),'待核对');
+ assert.equal(await cardState.innerText(),'待核对');
+ for(const [status,quota,label] of [
+   ['incomplete',{allocating:1},'等待入箱核验'],
+   ['stopped',{allocating:1},'已停止'],
+   ['incomplete',{allocating:0,unknown:1},'待核对'],
+   ['incomplete',{allocating:0,unknown:0,failed:1,available:1},null]
+ ]){
+   await page.evaluate(({status,quota})=>{
+     self.run.status=status;delete self.run.collectionAwaitingSince;Object.assign(self.run.collectionQuota,quota);
+     self.revision++;return self.runner.refresh();
+   },{status,quota});
+   const title=await cardState.innerText();
+   assert.equal(await historyState.innerText(),title);
+   if(label)assert.equal(title,label);
+   else assert.doesNotMatch(title,/等待入箱核验|待核对|采集完成/);
+ }
+ assert.deepEqual(errors,[]);
+ assert.equal(report.externalRequests,0);
+ report.checks.push('task history distinguishes pending allocation, long waits, stopped runs, unresolved submission and actual shortfall');
 report.passed=true;
 }catch(error){report.failure=error.stack;throw error;}finally{await browser.close();await fs.mkdir('reports',{recursive:true});await fs.writeFile('reports/workbench-flow-ui-smoke.json',JSON.stringify(report,null,2));}
 console.log(JSON.stringify(report));

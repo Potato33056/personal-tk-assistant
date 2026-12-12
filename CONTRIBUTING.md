@@ -23,7 +23,7 @@
 
 ## 发布
 
-单独交付采集测试版时，从待提交的 Git 文件构建并将 ZIP 放在独立目录，保留仓库根目录的正式包。随包复制 `tools/extension-update.ps1` 和 `更新助手.cmd`。本次仅在随包的 CMD 中将 `-Mode Update %*` 换成 `-Mode Update -Reset -ConfigPath "%LOCALAPPDATA%\PersonalTkAssistant\Test-0.2.117.json"`，避免沿用日常更新路径。测试版只推开发分支，不创建正式标签或 Release。版本、包校验值、升级结果和实测清单见[采集测试版交接](notes/0.2.106-workbench-refactor-handoff.md#0117-test)。
+单独交付采集测试版时，从待提交的 Git 文件构建并将 ZIP 放在独立目录，保留仓库根目录的正式包。随包复制 `tools/extension-update.ps1` 和 `更新助手.cmd`。本次仅在随包的 CMD 中将 `-Mode Update %*` 换成 `-Mode Update -Reset -ConfigPath "%LOCALAPPDATA%\PersonalTkAssistant\Test-0.2.118.json"`，避免沿用日常更新路径。测试版只推开发分支，不创建正式标签或 Release。版本、包校验值、升级结果和实测清单见[采集测试版交接](notes/0.2.106-workbench-refactor-handoff.md#0118-test)。
 
 ### 正式发布
 

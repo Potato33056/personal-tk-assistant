@@ -29,6 +29,7 @@ function fixture(options={}){
   };
   const getTab=id=>{
     const tab=tabs.get(id);
+    if(tab)options.onTabRead?.(tab,clock);
     if(tab&&tab===captchaTab&&clock-captchaStarted>=2000&&tab.url===challengeUrl){
       if(clock-captchaStarted<2500&&!options.skipPendingNavigation)tab.pendingUrl=redirectedUrl;
       else{delete tab.pendingUrl;Object.assign(tab,{url:redirectedUrl,status:'loading',doc:tab.doc+'-product'});}
@@ -271,6 +272,78 @@ test('a same-product URL parameter change during preparation does not delay or r
   }});
   assert.equal((await f.create().collect(sourceRow,f.mark)).collectionCheck,'tiktok_pending');
   assert.deepEqual(f.events.filter(([kind])=>kind==='trigger'),[['trigger',0]]);
+});
+test('a pending same-product query settles before preparation or dispatch without a second click',async()=>{
+  for(const phase of ['read','ready','binding','intent']){
+    let rewrites=0;
+    const rewrite=tab=>{if(!rewrites++)tab.pendingUrl=tab.url+'?ref=updated';};
+    let bindingReads=0,checkingTab;
+    const f=fixture({directReceipt:true,onSourceRead:(_opts,tab)=>{if(phase==='read')rewrite(tab);},
+      onTabRead(tab,clock){
+        if(phase==='binding'&&tab===checkingTab&&++bindingReads===2)rewrite(tab);
+        if(clock>=200&&tab.pendingUrl){tab.url=tab.pendingUrl;delete tab.pendingUrl;}
+      }});
+    const exec=f.create(),prepared=await exec.prepareCollection(sourceRow);
+    const target=f.tabs.get(prepared.bound.tabId);
+    checkingTab=target;
+    if(phase==='ready')rewrite(target);
+    const result=await exec.collect(sourceRow,async state=>{
+      await f.mark(state);
+      if(phase==='intent'&&state.collectIntent)rewrite(target);
+    },prepared);
+    assert.equal(result.collectionCheck,'tiktok_pending');
+    const triggers=f.events.filter(([kind])=>kind==='trigger');
+    assert.equal(triggers.length,1);
+    assert.ok(triggers[0][1]>=200&&triggers[0][1]<400,phase);
+  }
+});
+test('a pending query cannot replace a prepared document or move it to another window before a click',async()=>{
+  for(const change of ['document','window']){
+    const f=fixture({onTabRead(tab,clock){
+      if(clock>=100&&tab.pendingUrl){
+        tab.url=tab.pendingUrl;delete tab.pendingUrl;
+        if(change==='window')tab.windowId=8;
+        else tab.doc+='-replaced';
+      }
+    }});
+    const exec=f.create(),prepared=await exec.prepareCollection(sourceRow);
+    const tab=f.tabs.get(prepared.bound.tabId);
+    if(change==='window'){exec.runtime.windowId=7;tab.windowId=7;}
+    tab.pendingUrl=tab.url+'?offer=new';
+    await assert.rejects(()=>exec.collect(sourceRow,f.mark,prepared),error=>error.scopeChanged&&error.requestNotSent);
+    assert.ok(f.clock>0&&f.clock<400);
+    assert.ok(!f.events.some(([kind])=>kind==='trigger'));
+  }
+});
+test('a query rewrite during final screening cannot carry the stale material proof into a click',async()=>{
+  let reads=0;
+  const f=fixture({onSourceRead:(_opts,tab)=>{if(++reads===2)tab.pendingUrl=tab.url+'?color=new';},
+    onTabRead(tab,clock){if(clock>=100&&tab.pendingUrl){tab.url=tab.pendingUrl;delete tab.pendingUrl;}},
+    featuresAtTime:clock=>clock?'liquid glitter':'TPU'});
+  await assert.rejects(()=>f.create().collect(sourceRow,f.mark),error=>error.code==='WORKBENCH_SOURCE_REVIEW'&&error.requestNotSent);
+  assert.equal(reads,3);
+  assert.ok(!f.events.some(([kind])=>kind==='trigger'));
+});
+test('a pre-dispatch parameter rewrite rechecks the ERP account and clears an unsent intent',async()=>{
+  const f=fixture({onTabRead(tab,clock){
+    if(clock>=100&&tab.pendingUrl){tab.url=tab.pendingUrl;delete tab.pendingUrl;f.setAccount('account-B');}
+  }});
+  await assert.rejects(()=>f.create().collect(sourceRow,async value=>{
+    await f.mark(value);
+    if(value.collectIntent){
+      const tab=f.tabs.get(value.pending.tabId);
+      tab.pendingUrl=tab.url+'?variant=2';
+    }
+  }),error=>error.scopeChanged&&error.requestNotSent);
+  assert.ok(f.marks.some(mark=>mark.collectIntent===false&&mark.pending===null));
+  assert.ok(!f.events.some(([kind])=>kind==='trigger'));
+});
+test('a query navigation after the click stays on the receipt-only path',async()=>{
+  const f=fixture({browserNavigation(_events,tab){tab.pendingUrl=tab.url+'?after=click';}});
+  await assert.rejects(()=>f.create().collect(sourceRow,f.mark),error=>error.outcomeUnknown&&!error.requestNotSent);
+  assert.equal(f.events.filter(([kind])=>kind==='trigger').length,1);
+  assert.equal(f.marks.filter(mark=>mark.collectionClick==='collect').length,1);
+  assert.equal(f.clock,0);
 });
 test('a new pending-box receipt for the clicked tab’s redirect counts once, preferring the original when both exist',async()=>{
   const redirect={id:'8201',sid:'372815'},original={id:'8202',sid:proof.sourceId};
