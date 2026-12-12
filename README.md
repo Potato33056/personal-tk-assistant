@@ -2,6 +2,8 @@
 
 星轨是用于 TikTok Shop、多鸿 ERP 和妙手的浏览器扩展。当前构建为 **0.2.116 本地试用版**。原有 TK 业务以 TK 极光 v3.2.2 为基线，本版发布已实现的 v3.3.2 对齐改动。商品工作台按本人 phonecase-workbench 规则迁移。AI 使用本人配置的服务。
 
+**开发进度**见[项目进度总表](notes/project-progress.md)。按 01～36 查看每项的验收记录、下一步和极光私服依赖。完成或复验一项时，同步更新该编号。
+
 ## 快速开始
 
 已安装星轨可下载 [0.2.116 更新包](https://github.com/Potato33056/personal-tk-assistant/releases/download/v0.2.116/TK-assistant-latest.zip)，按[更新助手说明](tools/更新助手使用说明.md)升级。
