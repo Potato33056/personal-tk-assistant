@@ -4,6 +4,47 @@ import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 
+// Runs in the fixture page's MAIN world. The installed extension must observe
+// the real cross-world message sequence and the later change to the badge.
+function installListingFixture(){
+  const pending=new Map();
+  let timer;
+  async function check(){
+    clearTimeout(timer);
+    const group=[...pending.values()];
+    pending.clear();
+    const sourceInfoList=group.map(({itemUrl,sid})=>({itemUrl,itemId:sid,site:'mx',source:'shein',postFee:''}));
+    const message={uuid:crypto.randomUUID(),key:'plwFetch','__$$__MESSAGE__$$__':true,
+      data:{params:[{method:'POST',url:'https://erp.91miaoshou.com/api/open/niu/batch_check_item_has_fetch',data:{sourceInfoList}}]}};
+    window.postMessage({type:'__$$earth_browser_extension$$__service_request_key__',message},location.origin);
+    const collected=await fetch('/__fixture_badges',{method:'POST',body:JSON.stringify(group.map(item=>item.sid))}).then(r=>r.json());
+    const result={result:'success',sourceInfoList:sourceInfoList.map(item=>({...item,hasFetch:Number(collected.includes(item.itemId))}))};
+    window.postMessage({type:'__$$earth_browser_extension$$__service_response_key__',message:{...message,response:{result,error:null}}},location.origin);
+    setTimeout(()=>{
+      for(const {sid,status} of group)status.classList.toggle('is-collected',collected.includes(sid));
+    },35);
+  }
+  setTimeout(()=>{
+    for(const card of document.querySelectorAll('.bs-product-card')){
+      const token=crypto.randomUUID();
+      card.classList.add('earth-wxt-collect-warp');
+      card.dataset.earthWxtCollectUuid=token;
+      const box=document.createElement('div');
+      box.className='earth-wxt-collect-box';
+      box.dataset.uuid=token;
+      box.innerHTML='<div class="earth-wxt-collect-status">已采\u200e集</div><earth-wxt-button class="earth-wxt-button earth-wxt-collect-button">采\u200f集此产品</earth-wxt-button>';
+      card.append(box);
+      card.addEventListener('mouseenter',()=>{
+        const sid=card.dataset.sid;
+        pending.set(sid,{sid,itemUrl:card.querySelector('a').href,status:box.querySelector('.earth-wxt-collect-status')});
+        clearTimeout(timer);
+        if(pending.size===10)void check();
+        else timer=setTimeout(check,45);
+      });
+    }
+  },450);
+}
+
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const reports=path.join(root,'reports'),dist=path.join(root,'dist');
 await fs.mkdir(reports,{recursive:true});
@@ -69,7 +110,8 @@ try{
 
   // Exercise actual serialized chrome.scripting functions against controlled HTTPS pages.
   let fixtureAccount='fixture-actual-account',fixtureMaskVisible=false,lookupsDuringMask=0;
-  const endpointRequests=[],fixtureCollections=[],hiddenReceipts=new Set(),redirectedReceipts=new Map(),publicReceipts=new Set();
+  const endpointRequests=[],inboxReads=[],fixtureCollections=[],createdAt=new Map(),unrelatedReceipts=[];
+  const hiddenReceipts=new Set(),redirectedReceipts=new Map(),publicReceipts=new Set();
   await context.route('https://erp.91miaoshou.com/**',async route=>{
     const url=new URL(route.request().url());endpointRequests.push({path:url.pathname,method:route.request().method()});
     if(url.pathname==='/api/auth/account/getAccountInfo')return route.fulfill({json:{result:'success',accountId:fixtureAccount}});
@@ -77,12 +119,14 @@ try{
     if(url.pathname==='/api/platform/tiktok/move/collect_box/searchCollectBoxDetail'||url.pathname==='/api/move/common_collect_box/searchDetailList'){
       if(fixtureMaskVisible)lookupsDuringMask++;
       const body=new URLSearchParams(route.request().postData()||'');
+      inboxReads.push({clicks:fixtureCollections.length,status:body.get('status')||body.get('filter[tabPaneName]')});
       const detailList=body.get('status')==='notPublished'?fixtureCollections.filter(sid=>!hiddenReceipts.has(sid)).map(sid=>{
         const receiptSid=redirectedReceipts.get(sid)||sid;
-        return {collectBoxDetailId:receiptSid,sourceItemId:receiptSid,sourceItemUrl:'https://www.shein.com.mx/p-p-'+receiptSid+'.html',gmtCreate:new Date().toISOString()};
+        return {collectBoxDetailId:receiptSid,sourceItemId:receiptSid,sourceItemUrl:'https://www.shein.com.mx/p-p-'+receiptSid+'.html',gmtCreate:createdAt.get(sid)};
       }):body.get('filter[tabPaneName]')==='noClaimed'?fixtureCollections.filter(sid=>publicReceipts.has(sid)).map(sid=>({
-        commonCollectBoxDetailId:sid,sourceItemId:sid,sourceItemUrl:'https://www.shein.com.mx/p-p-'+sid+'.html'
+        commonCollectBoxDetailId:sid,sourceItemId:sid,sourceItemUrl:'https://www.shein.com.mx/p-p-'+sid+'.html',gmtCreate:createdAt.get(sid)
       })):[];
+      if(body.get('status')==='notPublished')detailList.push(...unrelatedReceipts);
       return route.fulfill({json:{result:'success',data:{total:detailList.length,detailList}}});
     }
     return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="zh"><title>OFFLINE WORKBENCH ERP FIXTURE</title><body><main>离线妙手页面夹具</main></body></html>'});
@@ -125,15 +169,20 @@ try{
 
   // Keep every platform response inside this browser fixture and count the actual Chrome tabs.
   const ids=Array.from({length:11},(_,i)=>String(910000001+i));
-  const finalRedirect='910009998';
+  const driftRedirect='910009999',finalRedirect='910009998';
   redirectedReceipts.set(ids[8],finalRedirect);
   const urlFor=sid=>'https://www.shein.com.mx/p-p-'+sid+'.html';
   const detailTimeoutSid='910000097';
   for(const sid of [detailTimeoutSid,...ids]){
     const fixturePage=route=>{
       const item={ '@type':'Product',name:'Funda de TPU transparente para teléfono iPhone',category:'Fundas para celular',image:'https://img.ltwebstatic.com/fixture-only-phonecase.jpg',material:'TPU transparente' };
-      const body=`<!doctype html><meta charset="utf-8"><div id="notice"></div><h1>${item.name}</h1>${sid===detailTimeoutSid?'':fixtureSourceAttributes}<script type="application/ld+json">${JSON.stringify(item)}</script><div class="earth-wxt-collect-panel"><div class="earth-wxt-collect-panel-button-group"><earth-wxt-button class="earth-wxt-button" id="collect">采集此商品</earth-wxt-button></div><div id="loading"></div></div><script>
-window.gbRawData = ${JSON.stringify({modules:{productInfo:{goods_id:sid}}})};
+      const structured=sid===ids[2];
+      const productInfo=structured?{goods_id:sid,goods_name:item.name,cate_name:'Carcasas para Móvil',
+        productDescriptionInfo:{productDetails:[{attr_name:'Material',attr_value:'TPU'},{attr_name:'Tipo de funda',attr_value:'Funda suave'}]}}:{goods_id:sid};
+      const attributes=structured?'<button aria-expanded="false" id="description">Descripción</button>':sid===detailTimeoutSid?'':fixtureSourceAttributes;
+      const body=`<!doctype html><meta charset="utf-8"><div id="notice"></div><h1>${item.name}</h1>${attributes}<script type="application/ld+json">${JSON.stringify(item)}</script><div class="earth-wxt-collect-panel"><div class="earth-wxt-collect-panel-button-group"><earth-wxt-button class="earth-wxt-button" id="collect">采集此商品</earth-wxt-button></div><div id="loading"></div></div><script>
+window.gbRawData = ${JSON.stringify({modules:{productInfo},canonicalInfo:{goods_id:sid}})}
+document.querySelector('#description')?.addEventListener('click',()=>document.querySelector('#collect').remove());
 document.querySelector('#collect').onclick=async()=>{
   document.querySelector('#loading').textContent='正在采集';
   const message={uuid:crypto.randomUUID(),key:'plwFetch','__$$__MESSAGE__$$__':true,
@@ -145,7 +194,7 @@ document.querySelector('#collect').onclick=async()=>{
   mask.innerHTML='<span>加载中</span>';
   document.body.append(mask);`:""}
   await fetch('/__fixture_collect/${sid}',{method:'POST'});
-  ${sid===ids[6]?"history.replaceState(null,'','/p-p-910009999.html');return;":""}
+  ${sid===ids[6]?`history.replaceState(null,'','/p-p-${driftRedirect}.html');return;`:""}
   ${sid===ids[0]?`const challenge=document.createElement('div');
   challenge.className='shein-captcha-container';challenge.textContent='Offline verification fixture';document.body.append(challenge);
   await new Promise(resolve=>setTimeout(resolve,2500));
@@ -169,6 +218,11 @@ document.querySelector('#collect').onclick=async()=>{
   await context.route('https://www.shein.com.mx/__fixture_collect/**',route=>{
     const sid=new URL(route.request().url()).pathname.split('/').at(-1);
     fixtureCollections.push(sid);
+    if(!createdAt.has(sid))createdAt.set(sid,new Date(Math.floor(Date.now()/1000)*1000).toISOString());
+    // The automatic listing has no pre-click snapshot for a different ID.
+    // Even an entry for the redirect target with a fresh timestamp cannot count.
+    if(sid===ids[6])unrelatedReceipts.push({collectBoxDetailId:driftRedirect,sourceItemId:driftRedirect,
+      sourceItemUrl:urlFor(driftRedirect),gmtCreate:createdAt.get(sid)});
     if(sid===ids[1])fixtureMaskVisible=true;
     return route.fulfill({json:{ok:true}});
   });
@@ -176,14 +230,21 @@ document.querySelector('#collect').onclick=async()=>{
     fixtureMaskVisible=false;
     return route.fulfill({status:204});
   });
-  const skippedCards=[['910000099','<span class="miaoshou-collected-tag">Duplicated</span>'],['910000098','<span>已采集</span>']];
-  const skippedVisits=[],feedsOpened=[];
-  for(const [sid] of skippedCards)await context.route(urlFor(sid),route=>{skippedVisits.push(sid);return route.fulfill({body:'This card should never be opened'});});
-  const feeds=[['8',[...skippedCards,[detailTimeoutSid,''],...ids.slice(0,6).map(sid=>[sid,''])]],['9',ids.slice(6).map(sid=>[sid,''])]];
+  const skippedCards=Array.from({length:11},(_,i)=>String(910000100+i));
+  const skippedVisits=[],feedsOpened=[],badgeChecks=[];
+  for(const sid of skippedCards)await context.route(urlFor(sid),route=>{skippedVisits.push(sid);return route.fulfill({body:'This card should never be opened'});});
+  await context.route('https://www.shein.com.mx/__fixture_badges',route=>{
+    const sids=JSON.parse(route.request().postData());
+    badgeChecks.push(sids);
+    return route.fulfill({json:sids.filter(sid=>skippedCards.includes(sid)||fixtureCollections.includes(sid))});
+  });
+  const feeds=[['8',[...skippedCards,detailTimeoutSid,...ids.slice(0,6)]],['9',ids.slice(6)]];
   for(const [sort,cards] of feeds)await context.route('https://www.shein.com.mx/Cases-c-3340.html?sort='+sort,route=>{
     feedsOpened.push(sort);
-    return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html>'+cards.map(([sid,marker])=>
-      `<div class="bs-product-card"><a href="${urlFor(sid)}">Funda de TPU para iPhone</a>${marker}</div>`).join('')});
+    const html=cards.map(sid=>`<div class="bs-product-card" data-sid="${sid}"><a href="${urlFor(sid)}">Funda de TPU para iPhone</a></div>`).join('');
+    return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html>
+      <style>.earth-wxt-collect-status{display:none}.earth-wxt-collect-status.is-collected{display:block}</style>
+      ${html}<script>(${installListingFixture})();</script>`});
   });
   // Attach Playwright routes before an extension-created target gets its first request.
   await worker.evaluate(()=>{
@@ -195,21 +256,28 @@ document.querySelector('#collect').onclick=async()=>{
     };
   });
   const initialTabs=await worker.evaluate(async()=> (await chrome.tabs.query({})).map(tab=>tab.id));
-  async function runCollection(quantity){
+  report.collectionRuns=[];
+  async function runCollection(quantity,urls=[]){
+    const began=Date.now(),beforeChecks=badgeChecks.length,beforeClicks=fixtureCollections.length;
     let started;
     for(let i=0;i<20;i++){
-      started=await rpc('start',{workflow:'collect',quantity});
+      started=await rpc('start',{workflow:'collect',quantity,urls});
       if(started.ok||started.code!=='WORKBENCH_BUSY')break;
       await new Promise(resolve=>setTimeout(resolve,100));
     }
     assert.equal(started.ok,true,started.error);
     let records;
-    const deadline=Date.now()+145000;
+    // Every deliberately delayed receipt can consume its full minute of readback.
+    const deadline=Date.now()+(hiddenReceipts.size>1?quantity*60000+45000:145000);
     do{
       records=(await rpc('records',{runId:started.data.runId})).data?.run;
       if(['finished','blocked','incomplete','interrupted','waiting_verification'].includes(records?.status))break;
       await new Promise(resolve=>setTimeout(resolve,200));
     }while(Date.now()<deadline);
+    const sample={quantity,mode:urls.length?'links':'listing',elapsedMs:Date.now()-began,
+      checks:badgeChecks.length-beforeChecks,clicks:fixtureCollections.length-beforeClicks,status:records?.status};
+    report.collectionRuns.push(sample);
+    console.log('Offline workbench collection',sample);
     return {records,runId:started.data.runId};
   }
   let executionTabs;
@@ -232,44 +300,61 @@ document.querySelector('#collect').onclick=async()=>{
       report.tests.installedDetailTimeoutSkipsCandidate=true;
       assert.equal(fixtureCollections.filter(sid=>sid===ids[0]).length,1);
       assert.deepEqual(skippedVisits,[]);
+      const checked=new Set(badgeChecks.flat());
+      assert.ok([...skippedCards,detailTimeoutSid,ids[0]].every(sid=>checked.has(sid)),JSON.stringify(badgeChecks));
+      assert.ok(badgeChecks.length>=2,'listed candidates span more than one Miaoshou status check');
+      assert.ok(badgeChecks.filter(group=>group.includes(ids[0])).length>=2,'the selected card is checked again before dispatch');
+      report.tests.installedDelayedListingBadges=true;
       assert.deepEqual(feedsOpened,['8']);
       report.tests.installedMatchedSubmissionStartsReadback=true;
     }
     const allTabs=await worker.evaluate(async()=>await chrome.tabs.query({}));
     const created=allTabs.filter(tab=>!initialTabs.includes(tab.id));
-    assert.equal(created.length,4);
+    assert.equal(created.length,3,'automatic collection uses only the listing, source and TikTok receipt tabs');
+    assert.ok(!created.some(tab=>tab.url?.includes('/common_collect_box/')));
     assert.ok(created.every(tab=>!tab.active));
     const tabIds=created.map(tab=>tab.id);
     if(executionTabs)assert.deepEqual(tabIds,executionTabs);
     else executionTabs=tabIds;
   }
   assert.deepEqual(fixtureCollections,ids.slice(0,6));
+  report.tests.installedStructuredSourceWithoutDom=true;
   assert.equal(lookupsDuringMask,0);
   report.tests.installedLoadingMaskBlocksReadback=true;
-  report.tests.installedCollectionTabReuse={quantities:[1,2,3],triggers:6,tabsPerBatch:[4,4,4]};
+  assert.deepEqual(inboxReads,ids.slice(0,6).map((_,i)=>({clicks:i+1,status:'notPublished'})),
+    'automatic collection reads the TikTok inbox only after each acknowledged click');
+  report.tests.installedCollectionTabReuse={quantities:[1,2,3],triggers:6,tabsPerBatch:[3,3,3]};
+  report.tests.installedAutomaticCollectionWithoutInboxPrecheck=true;
   hiddenReceipts.add(ids[6]);
   const drifted=await runCollection(1);
   assert.equal(drifted.records.status,'incomplete',drifted.records.note);
   assert.equal(drifted.records.collectionQuota.allocating,1);
   assert.equal(drifted.records.collectionQuota.available,0);
-  const sourceAfterDrift=await worker.evaluate(async()=> (await chrome.tabs.query({})).find(tab=>tab.url?.endsWith('910009999.html')).id);
+  const sourceAfterDrift=await worker.evaluate(async url=> (await chrome.tabs.query({})).find(tab=>tab.url===url).id,urlFor(driftRedirect));
   assert.ok(executionTabs.includes(sourceAfterDrift));
   const missing=await rpc('verifyCollectionBatch',{runId:drifted.runId});
   assert.equal(missing.ok,false);
   assert.equal(fixtureCollections.filter(id=>id===ids[6]).length,1);
+  assert.equal(unrelatedReceipts.length,1);
+  assert.equal(drifted.records.collectionQuota.success,0);
+  report.tests.installedListingDoesNotCreditRedirectTarget=true;
   const afterDrift=await runCollection(1);
   assert.equal(afterDrift.records.collectionQuota.success,1,afterDrift.records.note);
   const sourceAfterResume=await worker.evaluate(async url=> (await chrome.tabs.query({})).find(tab=>tab.url===url).id,urlFor(ids[7]));
   assert.notEqual(sourceAfterResume,sourceAfterDrift);
   await worker.evaluate(id=>chrome.tabs.remove(id),sourceAfterResume);
-  const replaced=await runCollection(1);
+  // Explicit links retain the pre-click snapshot and may match a new redirect target.
+  const replaced=await runCollection(1,[urlFor(ids[8])]);
   assert.equal(replaced.records.collectionQuota.success,1,replaced.records.note);
   const redirectedItem=(await rpc('records',{runId:replaced.runId})).data.items.find(item=>item.sid===ids[8]);
   assert.deepEqual([redirectedItem.sid,redirectedItem.collectionReceiptSourceId,redirectedItem.erpId],[ids[8],finalRedirect,finalRedirect]);
   report.tests.installedRedirectedInboxReceipt=true;
-  const finalTabs=await worker.evaluate(async()=> (await chrome.tabs.query({})).map(tab=>tab.id));
-  assert.equal(finalTabs.filter(id=>!initialTabs.includes(id)).length,5);
-  assert.ok(executionTabs.every(id=>finalTabs.includes(id)));
+  const finalTabs=await worker.evaluate(async()=> (await chrome.tabs.query({})).map(({id,url})=>({id,url})));
+  const ownedTabs=finalTabs.filter(tab=>!initialTabs.includes(tab.id));
+  const commonTabs=ownedTabs.filter(tab=>tab.url==='https://erp.91miaoshou.com/common_collect_box/items');
+  assert.equal(commonTabs.length,1,'the explicit link still uses the common inbox preflight');
+  assert.equal(ownedTabs.length-commonTabs.length,4,'the redirected tab is retained alongside its replacement');
+  assert.ok(executionTabs.every(id=>ownedTabs.some(tab=>tab.id===id)));
   assert.deepEqual(fixtureCollections,ids.slice(0,9));
   report.tests.installedCollectionTabRecovery=true;
 
@@ -313,6 +398,7 @@ document.querySelector('#collect').onclick=async()=>{
   assert.deepEqual(completed,[{status:'finished',succeeded:1},{status:'finished',succeeded:2}]);
   assert.equal(endpointRequests.slice(beforeReadback).filter(request=>request.path==='/api/platform/tiktok/move/collect_box/searchCollectBoxDetail').length,1);
   assert.deepEqual(fixtureCollections,ids);
+  assert.deepEqual(skippedVisits,[],'already collected cards were never opened on any run');
   report.tests.installedBackgroundAllocationWithWorkbenchClosed=true;
   app=await context.newPage();
   app.on('pageerror',error=>report.errors.push(error.message));

@@ -24,6 +24,11 @@ const safeError=error=>cleanText(error?.message||'操作未完成，请检查实
 const interruption=(kind,message)=>Object.assign(new Error(message),{interrupted:kind});
 const uuid=()=>crypto.randomUUID();
 const isCollection=run=>['collect','collect_edit'].includes(run.workflow);
+const automaticListing=run=>isCollection(run)&&!run.urls?.length&&!run.collectionFixed;
+// Active operations still own their supplier ID. Finished history is not
+// evidence of today's Miaoshou badge and must not be reused as a new receipt.
+const unresolvedSource=row=>row.pending||row.publishPreparation||row.collectionCheck==='not_in_box'||
+  row.status==='publish_unknown'||row.status==='submitted'||(!row.collected&&(row.collectIntent||row.claimIntent||row.collectorConfirmed));
 const isCollectionReceipt=(receipt,sid)=>receipt?.collected===true&&receipt.sourceId===String(sid)&&receipt.collectionCheck==='tiktok_pending';
 export const collectionReadbackWindow=5*60*1000;
 export function createWorkbenchEngine({store,createExecutor,createModel,loadResources,loadShortcuts=async()=>[],loadModels=async()=>null,now=Date.now,id=uuid,onChange=()=>{},schedule=async()=>{}}){
@@ -311,7 +316,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
        if(trace.submittedAt===undefined)event(s,r,p.id,'妙手接单状态','按钮已触发，等待妙手提交响应。');
        event(s,r,p.id,'采集跳转诊断','页面记录的点击时间 '+new Date(trace.clickedAt).toISOString());
        if(values.collectionClick==='collect'&&p.pending?.kind==='collect'&&p.pending.responseRequired&&p.pending.autoAllocate&&
-          p.collectionAbsentBefore&&p.pending.sid===String(p.sid)&&p.pending.accountId===p.accountId&&Number.isFinite(trace.clickedAt)){
+          (p.collectionAbsentBefore||p.pending.listingChecked)&&p.pending.sid===String(p.sid)&&p.pending.accountId===p.accountId&&Number.isFinite(trace.clickedAt)){
         p.pending.clickedAt=trace.clickedAt;
         p.pending.allocation={sourceId:String(p.sid),confirmedClickAt:trace.clickedAt,nextCheckAt:now()};
        }
@@ -355,7 +360,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
    rememberItem(r,p);
    if(stageChanged)event(s,r,p.id,p.stage,p.error||p.stage);
   };
-  await settleItem(fence,apply,Boolean(values.collectionReceiptSourceId));
+  await settleItem(fence,apply,Boolean(values.collectionReceiptSourceId||values.collected&&values.erpId));
  }
  const markItem=(fence,values,confirmedOrigin,options)=>mark(fence.batchId,fence.itemId,values,confirmedOrigin,{...options,fence});
  async function mutation(fence,kind,fn,expected){
@@ -470,6 +475,9 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   });
  }
  function assertDistinctCollectionReceipt(s,p,result){
+  if(p.pending?.listingChecked&&result.erpId&&result.collectionCheck==='tiktok_pending'&&
+     s.products.some(other=>other.id!==p.id&&other.accountId===p.accountId&&String(other.erpId||'')===String(result.erpId)))
+   throw Object.assign(fail('该妙手入箱记录已归属其他商品，保留本次操作待核对。'),{outcomeUnknown:true});
   const actual=result.collectionReceiptSourceId;
   if(!actual)return;
   const expected=p.collectionReceiptSourceId||(p.collectionTrace?.sourceId===String(p.sid)&&p.collectionTrace.redirectReceiptCandidate?.sid);
@@ -602,7 +610,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
     if(collected)recordCollection(run,p.id,'verified');
     if(run.collectionGoal)collectionSlot(run,p.id,collected?(row.collectionPresence==='existing'?'existing':'success'):confirmed?'':claim?'claim':row.pending?'unknown':'failed');
     return {published:confirmed&&row.status==='published',collected,workflow:run.workflow,claim};
-   },Boolean(result.collectionReceiptSourceId));
+   },Boolean(result.collectionReceiptSourceId||result.erpId));
    if(published||collected&&workflow==='collect')return true;
    if(collected||claim)return false;
    throw fail('上次采集或认领尚未确认，请先核验入箱。','WORKBENCH_COLLECTION_UNKNOWN');
@@ -748,7 +756,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
    });
    if(!claimed)return;
    let s=await store.read(),r=ownedRun(s);
-   const redirectHolds=new Set(s.products.filter(p=>p.accountId===r.accountId)
+   const redirectHolds=new Set(s.products.filter(p=>p.accountId===r.accountId&&(!automaticListing(r)||unresolvedSource(p)||r.productIds.includes(p.id)))
     .map(p=>p.collectionReceiptSourceId||((p.collectionCheck==='not_in_box'||['collect','claim'].includes(p.pending?.kind))&&p.collectionTrace?.redirectReceiptCandidate?.sid)).filter(Boolean));
    if(r.workflow==='edit'&&!r.productIds?.length)throw fail('仅改品需要先勾选 TikTok 采集箱商品。','WORKBENCH_SELECTION');
    exec=await executor(()=>checkpoint(rid,workerId),accountRuntime(r.runtime||s.runtime,r.accountId),values=>progress(rid,values,workerId,activeFence),{
@@ -778,7 +786,8 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
     const skip=new Set(),known=new Set();
     for(const row of s.products){
      if(row.accountId!==r.accountId)continue;
-     if(known.has(row.sid)||prior.has(row.id)||row.removed||row.pending||row.publishPreparation||row.collectionCheck==='not_in_box'||complete.has(row.status)||automatic&&row.collected)skip.add(row.sid);
+     if(prior.has(row.id)||(automatic?unresolvedSource(row):
+        known.has(row.sid)||row.removed||row.pending||row.publishPreparation||row.collectionCheck==='not_in_box'||complete.has(row.status)))skip.add(row.sid);
      known.add(row.sid);
     }
     if(quota)for(const sid of redirectHolds)skip.add(sid);
@@ -790,9 +799,13 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
       if(run.productIds.length-previousCount>=limit)break;
       const sid=String(candidate.sid||candidate.sourceId||sourceId(candidate.url));if(!/^\d{1,20}$/.test(sid))continue;
       const same=s.products.filter(x=>x.sid===sid&&x.accountId===r.accountId);
-      if(same.length>1||same.some(x=>x.removed||x.pending||x.publishPreparation||x.collectionCheck==='not_in_box'||complete.has(x.status)))continue;
-      let p=same[0];
+      if(automatic?same.some(unresolvedSource):same.length>1||same.some(x=>x.removed||x.pending||x.publishPreparation||x.collectionCheck==='not_in_box'||complete.has(x.status)))continue;
+      let p=automatic?same.find(x=>!x.removed&&!x.collected&&!x.erpId&&!x.manualDraft&&!complete.has(x.status)&&!x.collectionReceiptSourceId):same[0];
       if(!p){p={id:id(),sid,url:candidate.url||sourceUrl(sid),title:'',image:'',template:'',status:'candidate',stage:'待处理',error:'',updatedAt:now(),version:1,accountId:r.accountId,removed:false,pending:null};s.products.push(p);}
+      if(automatic&&candidate.listingUrl){
+       (run.listingSources??={})[p.id]=candidate.listingUrl;
+       p.url=candidate.url;
+      }
       p.sourceTitle=sourceTitle(candidate.sourceProof?.title,candidate.sourceTitle,p.sourceTitle,candidate.title);
       if(candidate.sourceProof){p.sourceProof=clone(candidate.sourceProof);p.image=candidate.image||p.image;}
       run.productIds.push(p.id);rememberItem(run,p,true);
@@ -859,7 +872,8 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
      }else{
       const slot=r.items?.[pid]?.collectionSlot;
       const canPrecheck=isCollection(r)&&!p.collected&&!p.pending&&!p.collectIntent&&!p.claimIntent;
-      const preparation=canPrecheck&&slot!=='claim'?await exec.prepareCollection?.(p):null;
+      const listingUrl=automaticListing(r)?r.listingSources?.[pid]||r.selectionCheckpoint?.url:'';
+      const preparation=canPrecheck&&slot!=='claim'?await exec.prepareCollection?.(p,{listingUrl}):null;
       const existing=preparation?preparation.box.existing:canPrecheck?await exec.findCollected?.(p):null;
       if(existing){
        await markItem(fence,{...existing,collectionPresence:'existing',collectionMethod:'precheck',collectionCheckedAt:now(),stage:'原已在箱',error:''},'existing');
@@ -936,7 +950,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
       }
       return false;
      });
-     if(['WORKBENCH_SCOPE','WORKBENCH_AI_SCOPE','WORKBENCH_AI_CONFIG','WORKBENCH_BUDGET','WORKBENCH_PERMISSION','WORKBENCH_THROTTLED','WORKBENCH_SERVICE'].includes(error.code)||error.scopeChanged)throw error;
+     if(['WORKBENCH_SCOPE','WORKBENCH_LISTING_UNCHECKED','WORKBENCH_AI_SCOPE','WORKBENCH_AI_CONFIG','WORKBENCH_BUDGET','WORKBENCH_PERMISSION','WORKBENCH_THROTTLED','WORKBENCH_SERVICE'].includes(error.code)||error.scopeChanged)throw error;
      if(!heldCollection&&(error.outcomeUnknown||(await readProduct(pid)).pending))throw error;
     }finally{
      try{if(exec.runtime)await settleItem(fence,(s,run)=>{run.runtime=clone(exec.runtime);s.runtime=clone(exec.runtime);});}
@@ -1302,7 +1316,7 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
      await applyQuery(snapshot,p,row=>collectionResult(row,{collectionCheck:'query_error',reason:safeError(error)}),null,'collection');
      throw error;
     }
-    await applyQuery(snapshot,p,(row,_run,s)=>collectionResult(row,result,s),exec,'collection',Boolean(result.collectionReceiptSourceId));
+    await applyQuery(snapshot,p,(row,_run,s)=>collectionResult(row,result,s),exec,'collection',Boolean(result.collectionReceiptSourceId||p.pending?.listingChecked&&result.erpId));
    }finally{await exec.releaseTabs?.().catch(()=>{});}
    const owner=p.pending?.runId||p.issue?.runId||p.collectionRunId;
    if(result.collectionCheck==='common_allocating')await schedule();
@@ -1336,9 +1350,9 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
      const row=rows.get(result.id);
      if(!row||result.accountId!==accountId||!isCollectionReceipt(result,row.sid)&&
        !((row.pending.submissionId||row.pending.allocation.confirmedClickAt!==undefined)&&result.found&&result.failureKey&&result.sourceId===String(row.sid)&&result.collectionCheck==='failed_current'))continue;
-     const fromClick=row.pending.allocation.confirmedClickAt!==undefined;
+     const fromClick=row.pending.listingChecked||row.pending.allocation.confirmedClickAt!==undefined;
      if(fromClick&&result.erpId&&snapshot.products.some(other=>other.id!==row.id&&other.accountId===accountId&&String(other.erpId||'')===result.erpId))continue;
-     await applyQuery(snapshot,row,(current,_run,s)=>collectionResult(current,result,s),null,'collection',Boolean(result.collectionReceiptSourceId),collectionWorker);
+     await applyQuery(snapshot,row,(current,_run,s)=>collectionResult(current,result,s),null,'collection',Boolean(result.collectionReceiptSourceId||row.pending.listingChecked&&result.erpId),collectionWorker);
      owners.add(row.pending.runId);
     }
    }catch{}finally{await exec.releaseTabs?.().catch(()=>{});}

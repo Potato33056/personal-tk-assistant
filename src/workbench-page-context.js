@@ -71,7 +71,7 @@ export async function readWorkbenchPageContext({expectedUrl, expectedAccountId =
   }
 }
 
-export async function readWorkbenchListing({turn = false, previous = '', expectedUrl, observation = false, challengeSelector = 'iframe[src*=captcha],input[type=password]'}) {
+export async function readWorkbenchListing({turn = false, previous = '', expectedUrl, observation = false, requireControls = false, challengeSelector = 'iframe[src*=captcha],input[type=password]'}) {
   const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible';
   const allowed = () => location.href === expectedUrl && ['https://www.shein.com.mx','https://shein.com.mx'].includes(location.origin);
   const blocked = () => !allowed() || /\/risk\/challenge|\/captcha|\/(?:user\/auth|login)(?:\/|$)/i.test(location.pathname) ||
@@ -82,13 +82,14 @@ export async function readWorkbenchListing({turn = false, previous = '', expecte
       }
       return true;
     });
+  let mounting=false;
   const read = () => [...document.querySelectorAll('.bs-product-card')].flatMap(card => {
     const link = card.querySelector('a[href*="-p-"]');
     if (!link) return [];
+    if(requireControls&&card.querySelectorAll('.earth-wxt-collect-status').length!==1)mounting=true;
     const title = card.querySelector('[class*="product-card__title"],.goods-title-link')?.innerText ||
       card.querySelector('img[alt]')?.alt || link.title || '';
-    const collected = Boolean(card.querySelector('.miaoshou-collected-tag,.earth-wxt-collected-tag')) ||
-      [...card.querySelectorAll('div,span,button,[role="status"]')].some(el => el.textContent.trim() === '已采集');
+    const collected = Boolean(card.querySelector('.earth-wxt-collect-status.is-collected'));
     return [{url:link.href,title:title.trim(),collected}];
   });
   const signature = cards => cards.map(card=>{
@@ -112,12 +113,15 @@ export async function readWorkbenchListing({turn = false, previous = '', expecte
     }, 0);
     return {scheduled:true};
   }
-  const end = Date.now()+11000;
+  const end = Date.now()+(requireControls?35000:11000);
   do {
     if (blocked()) return blockedResult();
+    mounting=false;
     const cards = read();
     const key=signature(cards);
-    if (cards.length && key !== previous) {
+    // SHEIN appends cards well past DOMContentLoaded. Do not freeze a partial
+    // list (or its pagination controls) before Miaoshou has mounted.
+    if (cards.length && key !== previous && !mounting) {
       const count = nextButtons().length;
       return count > 1 ? {error:'希音出现多个下一页按钮，请核对选款页面。',requestNotSent:true} :
         {cards,signature:key,next:count===1,clicked:!!previous&&globalThis.__tkWorkbenchLastPageTurn===previous};
@@ -125,10 +129,117 @@ export async function readWorkbenchListing({turn = false, previous = '', expecte
     if (!cards.length && !previous && [...document.querySelectorAll('.sui-empty,.bs-product-list__empty')]
       .some(el=>visible(el)&&/no (?:se (?:han )?encontr|hay (?:productos|resultados))|no (?:products|results)/i.test(el.innerText)))
       return {cards:[],signature:'',next:false};
-    if (observation) return {waiting:true,empty:!cards.length&&!nextButtons().length};
+    if (observation) return {waiting:true,mounting,empty:!cards.length&&!nextButtons().length};
     await new Promise(resolve=>setTimeout(resolve,180));
   } while(Date.now()<end);
+  if(mounting)return {error:'妙手查重控件尚未加载完整，请检查插件后继续。',code:'WORKBENCH_LISTING_UNCHECKED',requestNotSent:true};
   return {error:'希音尚未加载可核对的商品卡片。',requestNotSent:true};
+}
+
+// Executes in the isolated listing document. The extension batches hover checks
+// itself. Observe only these checks; never call its endpoint or a collect button.
+export async function checkWorkbenchListingBadges({expectedUrl,items,challengeSelector='iframe[src*=captcha],input[type=password]'}) {
+  const fail=(error,extra={})=>({error,code:'WORKBENCH_LISTING_UNCHECKED',requestNotSent:true,...extra});
+  const origins=['https://www.shein.com.mx','https://shein.com.mx'];
+  const sourceId=href=>{
+    try{
+      const u=new URL(href);
+      if(origins.includes(u.origin)&&!u.username&&!u.password)return u.pathname.match(/-p-(\d{1,20})\.html$/)?.[1];
+    }catch{}
+  };
+  const scope=()=>{
+    if(location.href!==expectedUrl||!origins.includes(location.origin))
+      return fail('希音选款页已变化，请重新核对。',{scopeChanged:true});
+    if(/\/risk\/challenge|\/captcha|\/(?:user\/auth|login)(?:\/|$)/i.test(location.pathname)||
+       [...document.querySelectorAll(challengeSelector)].some(el=>{
+         if(!el.getClientRects().length||getComputedStyle(el).visibility!=='visible')return false;
+         for(let p=el;p;p=p.parentElement)if(p.hidden||p.getAttribute('aria-hidden')==='true'||getComputedStyle(p).opacity==='0')return false;
+         return true;
+       }))return fail('希音需要登录或安全验证。',{verification:true});
+  };
+  const ids=Array.isArray(items)?items.map(item=>item?.sid):[];
+  if(!ids.length||ids.length>12||new Set(ids).size!==ids.length||ids.some(id=>!/^\d{1,20}$/.test(id)))return fail('妙手查重缺少有效货源。');
+  const cardId=card=>sourceId(card.querySelector('a[href*="-p-"]')?.href);
+  const marked=status=>status.classList.contains('is-collected');
+  const mounted=new Map(),deadline=Date.now()+30000;
+  while(true){
+    const error=scope();if(error)return error;
+    mounted.clear();
+    for(const card of document.querySelectorAll('.bs-product-card')){
+      const sid=cardId(card);
+      if(!ids.includes(sid))continue;
+      const nodes=card.querySelectorAll('.earth-wxt-collect-status');
+      if(nodes.length!==1)continue;
+      const status=nodes[0];
+      if(!mounted.has(sid)||marked(status))mounted.set(sid,{card,status});
+    }
+    if(mounted.size===ids.length)break;
+    if(Date.now()>=deadline)return fail('未找到全部商品对应的妙手查重控件，请核对榜单后继续。');
+    await new Promise(resolve=>setTimeout(resolve,200));
+  }
+  const expected=new Map(),requests=new Map();
+  const validRow=row=>row?.source==='shein'&&row.site==='mx'&&typeof row.itemId==='string'&&sourceId(row.itemUrl)===row.itemId;
+  for(const [sid,{status}] of mounted)if(marked(status))expected.set(sid,true);
+  return new Promise(resolve=>{
+    let timer,finished=false;
+    const observer=new MutationObserver(check);
+    const end=Date.now()+12000;
+    function finish(value){
+      if(finished)return;
+      finished=true;
+      clearTimeout(timer);
+      observer.disconnect();
+      window.removeEventListener('message',receive);
+      resolve(value);
+    }
+    function check(){
+      if(finished)return;
+      clearTimeout(timer);
+      const error=scope();if(error)return finish(error);
+      const cards=[];
+      for(const sid of ids){
+        const {card,status}=mounted.get(sid);
+        const current=card.querySelectorAll('.earth-wxt-collect-status');
+        if(!card.isConnected||!status.isConnected||cardId(card)!==sid||current.length!==1||current[0]!==status)
+          return finish(fail('查重期间商品卡片发生变化，请重新核对。',{scopeChanged:true}));
+        const collected=marked(status);
+        if(expected.get(sid)===collected)cards.push({sid,collected});
+      }
+      if(cards.length===ids.length)return finish({cards});
+      if(Date.now()>=end)return finish(fail('妙手查重回执或已采集标记未确认，请检查插件后继续。'));
+      timer=setTimeout(check,200);
+    }
+    function receive(event){
+      if(event.source!==window||event.origin!==location.origin)return;
+      const {type,message}=event.data||{};
+      const uuid=message?.uuid;
+      if(message?.['__$$__MESSAGE__$$__']!==true||message.key!=='plwFetch'||typeof uuid!=='string'||!/^[\w-]{1,64}$/.test(uuid))return;
+      if(type==='__$$earth_browser_extension$$__service_request_key__'){
+        const params=message.data?.params?.[0],list=params?.data?.sourceInfoList;
+        if(params?.method!=='POST'||params.url!=='https://erp.91miaoshou.com/api/open/niu/batch_check_item_has_fetch'||!Array.isArray(list))return;
+        const covered=list.filter(row=>validRow(row)&&mounted.has(row.itemId)&&!expected.has(row.itemId)).map(row=>row.itemId);
+        if(covered.length)requests.set(uuid,covered);
+      }else if(type==='__$$earth_browser_extension$$__service_response_key__'&&requests.has(uuid)){
+        const result=message.response?.result,list=result?.sourceInfoList;
+        if(message.response?.error||result?.result!=='success'||!Array.isArray(list))return finish(fail('妙手商品查重失败，请检查登录状态后继续。'));
+        for(const sid of requests.get(uuid)){
+          const rows=list.filter(row=>row?.itemId===sid);
+          if(rows.length!==1||!validRow(rows[0])||![0,1].includes(rows[0].hasFetch))return finish(fail('妙手查重回执与货源不一致，请重新核对。'));
+          expected.set(sid,rows[0].hasFetch===1);
+        }
+        requests.delete(uuid);
+        // A response arrives before the corresponding class mutation.
+        clearTimeout(timer);
+        timer=setTimeout(check,0);
+      }
+    }
+    window.addEventListener('message',receive);
+    for(const [sid,{card,status}] of mounted){
+      observer.observe(status,{attributes:true,attributeFilter:['class']});
+      if(!expected.has(sid))card.dispatchEvent(new MouseEvent('mouseenter',{view:window,bubbles:false}));
+    }
+    check();
+  });
 }
 
 // Read the same unpublished rows shown by the native TikTok box. Return only

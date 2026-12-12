@@ -18,7 +18,7 @@ function browserEvent(){
 function fixture(options={}){
   const events=[],marks=[],tabs=new Map([[1,{id:1,url:WORKBENCH_TIKTOK,status:'complete',doc:'user-erp'}],
     [2,{id:2,url:'https://www.shein.com.mx/p-p-123456.html',status:'complete',doc:'user-source'}]]);
-  let counter=100,clock=0,account='account-A',shopId='shop-1',clickedAt,readyToLookup=false,claimed=false,observation=0;
+  let counter=100,clock=options.startTime??0,account='account-A',shopId='shop-1',clickedAt,readyToLookup=false,claimed=false,observation=0;
   let captchaStarted=-Infinity,captchaTab,busyUntil=0,busyDispatches=0;
   let claimedAt;
   const challengeUrl='https://www.shein.com.mx/risk/challenge';
@@ -66,6 +66,11 @@ function fixture(options={}){
             sourceReady:tab.url!==redirectedUrl||elapsed>=(options.coreReadyAfterMs??3300)});
       }
       if(func.name==='readWorkbenchListing')return respond({cards:options.cards||[],signature:'fixture-list',next:false});
+      if(func.name==='checkWorkbenchListingBadges'){
+        const [{expectedUrl,items}]=args;
+        assert.equal(expectedUrl,tab.url);
+        return respond({cards:items.map(({sid})=>({sid,collected:options.isCollected?.(sid)??false}))});
+      }
       if(func.name==='readSupplierProduct'){
         options.onSourceRead?.(args[1],tab);
         const features=options.featuresAtTime?options.featuresAtTime(clock):options.sourceFeatures??proof.features;
@@ -124,6 +129,7 @@ function fixture(options={}){
         const [query]=args;
         if(query.status==='notPublished'){
           events.push(['receipt',clock,query.items[0].sid]);
+          if(options.nativeTikTokPage)return respond(options.nativeTikTokPage(query));
           if(options.failedPostClickList)return respond({error:'fixture list failed',requestNotSent:true});
           const found=claimed?clock-claimedAt>=(options.delayAfterClaim??0):options.directReceipt;
           const records=found?[{id:'551',sid:proof.sourceId}]:[];
@@ -417,6 +423,117 @@ test('Step A excludes explicit unusual shapes and raised decorations while retai
   }
 });
 const sourceRow={sid:proof.sourceId,url:'https://www.shein.com.mx/p-p-123456.html'};
+const listingUrl='https://www.shein.com.mx/Cases-c-3340.html?sort=8';
+const listedAt=Date.parse('2026-12-01T09:00:00+08:00');
+const freshRecord={id:'881',sid:proof.sourceId,recordAt:'2026-12-01 09:00:05'};
+const boxRead=([kind,func,args])=>kind==='script'&&(func==='readWorkbenchNativePage'||func==='erpPage'&&args[0].action==='lookup');
+const badgeCheck=([kind,func])=>kind==='script'&&func==='checkWorkbenchListingBadges';
+
+test('a badge appearing after discovery skips the exact listing item without arming a click or reading any box',async()=>{
+  let marked=false;
+  const f=fixture({cards:[{...sourceRow,collected:false}],isCollected:()=>marked}),exec=f.create();
+  const [candidate]=await exec.discover('collect',1);
+  assert.equal(candidate.listingUrl,listingUrl);
+  const prepared=await exec.prepareCollection(sourceRow,{listingUrl:candidate.listingUrl});
+  marked=true;
+  await assert.rejects(exec.collect(sourceRow,f.mark,prepared),error=>
+    error.requestNotSent===true&&error.code==='WORKBENCH_SOURCE_REVIEW'&&/已采集/.test(error.message));
+  assert.deepEqual(f.events.filter(badgeCheck).map(event=>event[2][0].items),[[{sid:proof.sourceId}],[{sid:proof.sourceId}]]);
+  assert.ok(!f.events.some(boxRead));
+  assert.ok(!f.events.some(([kind])=>kind==='trigger'||kind==='claim'));
+  assert.ok(!f.marks.some(mark=>mark.collectIntent||mark.pending));
+});
+test('listing preparation checks the ERP identity and reads the TikTok box only after submission',async()=>{
+  const oldRecord={...freshRecord,id:'880',recordAt:'2026-12-01 08:59:59'};
+  const f=fixture({startTime:listedAt,nativeTikTokRows:({triggered})=>triggered?[oldRecord,freshRecord]:[oldRecord]}),exec=f.create();
+  const prepared=await exec.prepareCollection(sourceRow,{listingUrl});
+  assert.ok(!f.events.some(boxRead));
+  assert.ok(f.events.some(([kind,fn,args])=>kind==='script'&&fn==='readWorkbenchPageContext'&&
+    args[0].expectedUrl===WORKBENCH_TIKTOK&&args[0].expectedAccountId==='account-A'));
+  const result=await exec.collect(sourceRow,f.mark,prepared);
+  const check=f.events.findIndex(badgeCheck),click=f.events.findIndex(([kind])=>kind==='trigger');
+  const submitted=f.events.findIndex(([kind])=>kind==='submission');
+  assert.ok(check>=0&&check<click&&click<submitted&&submitted<f.events.findIndex(boxRead));
+  assert.equal(f.events.filter(badgeCheck).length,1);
+  const intent=f.marks.find(mark=>mark.collectIntent);
+  assert.equal(intent.pending.listingChecked,true);
+  assert.equal(intent.collectionAbsentBefore,false);
+  assert.deepEqual([result.collectionOrigin,result.erpId,result.collectionRecordAt],['new',freshRecord.id,freshRecord.recordAt]);
+});
+test('a submitted listing click discards partial matches on a changing box total but still stops on an account switch',async()=>{
+  for(const switchAccount of [true,false]){
+    const pages=[];
+    const f=fixture({startTime:listedAt,nativeTikTokPage({pageNo}){
+      pages.push(pageNo);
+      if(switchAccount)f.setAccount('account-B');
+      return pageNo===1?{total:2,ids:[freshRecord.id],matches:[freshRecord]}:{total:3,ids:['882','883'],matches:[]};
+    }});
+    const exec=f.create(),prepared=await exec.prepareCollection(sourceRow,{listingUrl});
+    const attempt=exec.collect(sourceRow,f.mark,prepared);
+    if(switchAccount){
+      await assert.rejects(attempt,error=>error.scopeChanged&&error.outcomeUnknown);
+      assert.deepEqual(pages,[1]);
+    }else{
+      const result=await attempt;
+      assert.deepEqual(pages.slice(0,2),[1,2]);
+      assert.equal(result.collectionCheck,'common_allocating');
+      assert.equal(result.allocation.sourceId,proof.sourceId);
+      assert.equal(result.erpId,undefined);
+    }
+    assert.deepEqual(f.events.map(([kind])=>kind).filter(kind=>['trigger','submission','claim'].includes(kind)),['trigger','submission']);
+    assert.ok(!f.marks.some(mark=>mark.collected||mark.pending===null));
+  }
+});
+test('an old or undated TikTok receipt cannot confirm a listing click',async()=>{
+  for(const recordAt of ['2026-12-01 08:59:59',undefined]){
+    const f=fixture({startTime:listedAt,noReceipt:true,nativeTikTokRows:()=>[{...freshRecord,recordAt}]}),exec=f.create();
+    const prepared=await exec.prepareCollection(sourceRow,{listingUrl});
+    const result=await exec.collect(sourceRow,f.mark,prepared);
+    assert.equal(result.collectionCheck,'common_allocating');
+    assert.equal(result.allocation.sourceId,proof.sourceId);
+    assert.ok(!f.marks.some(mark=>mark.collected||mark.pending===null));
+    assert.equal(f.events.filter(([kind])=>kind==='trigger').length,1);
+  }
+});
+test('an acknowledged listing click without a submission response keeps its intent for original-source readback',async()=>{
+  const f=fixture({startTime:listedAt,statuses:['collectionUnavailable']}),exec=f.create();
+  const prepared=await exec.prepareCollection(sourceRow,{listingUrl});
+  await assert.rejects(exec.collect(sourceRow,f.mark,prepared),error=>error.outcomeUnknown&&error.requestNotSent===false);
+  const {pending}=f.marks.find(mark=>mark.collectIntent);
+  assert.equal(pending.listingChecked,true);
+  assert.equal(pending.awaitingSubmissionNotice,true);
+  assert.equal(f.marks.find(mark=>mark.collectionClick==='collect').collectionTrace.clickedAt,listedAt);
+  assert.ok(!f.marks.some(mark=>mark.pending===null||mark.collected));
+  assert.equal(f.events.filter(([kind])=>kind==='trigger').length,1);
+  assert.ok(!f.events.some(boxRead));
+});
+test('an unsent listing click rechecks the badge after verification without scanning the boxes',async()=>{
+  for(const markedAfterCaptcha of [false,true]){
+    const f=fixture({startTime:listedAt,captchaBeforeDispatch:true,redirectAfterCaptcha:true,
+      isCollected:()=>markedAfterCaptcha&&f.events.some(([kind,waiting])=>kind==='captcha'&&!waiting),
+      nativeTikTokRows:()=>[freshRecord]});
+    const exec=f.create(),prepared=await exec.prepareCollection(sourceRow,{listingUrl});
+    const attempt=exec.collect(sourceRow,f.mark,prepared);
+    if(markedAfterCaptcha)await assert.rejects(attempt,error=>error.requestNotSent&&error.code==='WORKBENCH_SOURCE_REVIEW');
+    else assert.equal((await attempt).erpId,freshRecord.id);
+    const resumed=f.events.findIndex(([kind,waiting])=>kind==='captcha'&&!waiting);
+    const click=f.events.findIndex(([kind])=>kind==='trigger');
+    const beforeClick=click<0?f.events:f.events.slice(0,click);
+    assert.ok(resumed>=0&&beforeClick.slice(resumed+1).some(badgeCheck));
+    assert.equal(f.events.filter(([kind])=>kind==='trigger').length,markedAfterCaptcha?0:1);
+    assert.ok(!beforeClick.some(boxRead));
+  }
+});
+test('background allocation checks listing submission timestamps without changing legacy readback',async()=>{
+  const records=[freshRecord,{id:'882',sid:'123457',recordAt:'2026-12-01 08:59:59'},
+    {id:'883',sid:'123458'},{id:'884',sid:'123459'}];
+  const f=fixture({nativeTikTokRows:()=>records});
+  const rows=records.map(({sid,id})=>({sid,id,accountId:'account-A',pending:{kind:'collect',sid,
+    submissionId:'submitted-'+sid,allocation:{sourceId:sid},clickedAt:listedAt,...(sid==='123459'?{}:{listingChecked:true})}}));
+  const receipts=await f.create().verifyAllocations(rows);
+  assert.deepEqual(receipts.map(row=>[row.sourceId,row.erpId]),[['123456','881'],['123459','884']]);
+  assert.ok(!f.events.some(([kind])=>kind==='trigger'||kind==='claim'));
+});
 test('an available button clicks immediately and a late button clicks when ready even with an old failure',async()=>{
   for(const pluginAt of [0,9000]){
     const f=fixture({pluginAt,directReceipt:true,historyFailure:true});

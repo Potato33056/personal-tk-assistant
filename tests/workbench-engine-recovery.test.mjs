@@ -617,6 +617,42 @@ test('a five-item batch records earlier arrivals while later items are still bei
  const finished=await store.readRun(runId);
  assert.deepEqual([finished.status,collectionQuota(finished).success],['finished',5]);
 });
+test('automatic badge selection does not reuse finished history or disturb unresolved work',async()=>{
+ const {engine,exec,store}=fixture();await engine.ready();
+ const url='https://www.shein.com.mx/Cases-c-3340.html?sort=8&page=2';
+ const history={id:'prior',sid:'71',url:sourceUrl('71'),accountId:'A',status:'collected',collected:true,collectIntent:true,erpId:'701'};
+ const pending={id:'unresolved',sid:'72',accountId:'A',status:'needs_review',pending:{id:'waiting',kind:'collect',runId:'previous'}};
+ await store.change(s=>s.products.push(structuredClone(history),structuredClone(pending)));
+ const skipped=[],prepared=[];
+ exec.discover=async(_workflow,_limit,skip)=>{
+  skipped.push([...skip]);
+  return [{sid:'71',url:sourceUrl('71'),listingUrl:url}];
+ };
+ exec.prepareCollection=async(p,opts)=>{prepared.push([p.id,opts.listingUrl]);return {box:{listingUrl:opts.listingUrl}};};
+ exec.verifyCollection=exec.findCollected=async()=>{throw Error('no legacy precheck');};
+ exec.collect=async(p,mark)=>{
+  await mark({collectIntent:true,collectionAbsentBefore:false,pending:{kind:'collect',sid:p.sid,accountId:p.accountId,
+    listingChecked:true,autoAllocate:true,responseRequired:true,awaitingSubmissionNotice:true},collectionTrace:{sourceId:p.sid}});
+  await mark({collectionClick:'collect',collectionTrace:{clickedAt:now}});
+  throw Object.assign(Error('no submission response'),{outcomeUnknown:true});
+ };
+ const {runId}=await engine.start({workflow:'collect',quantity:1});await engine.drain();
+ const snapshot=await store.read(),fresh=snapshot.products.find(p=>p.sid==='71'&&p.id!=='prior');
+ assert.deepEqual(skipped,[['72']]);
+ assert.deepEqual(prepared,[[fresh.id,url]]);
+ assert.equal(fresh.pending.allocation.confirmedClickAt,now);
+ assert.equal(fresh.collectionAbsentBefore,false);
+ assert.deepEqual(snapshot.products.find(p=>p.id==='prior'),history);
+ assert.deepEqual(snapshot.products.find(p=>p.id==='unresolved'),pending);
+ let erpId='701';
+ exec.verifyAllocations=async()=>[{id:fresh.id,accountId:'A',sourceId:'71',erpId,collected:true,found:true,collectionCheck:'tiktok_pending'}];
+ await engine.pollCollection();
+ assert.equal(collectionQuota(await store.readRun(runId)).success,0,'never assign a previously credited ERP row');
+ erpId='702';await store.change(s=>{s.products.find(p=>p.id===fresh.id).pending.allocation.nextCheckAt=0;});
+ await engine.pollCollection();
+ assert.equal(collectionQuota(await store.readRun(runId)).success,1);
+ assert.equal((await store.read()).products.find(p=>p.id===fresh.id).erpId,erpId);
+});
 test('old in-box evidence never counts as a receipt when this batch cannot read the TK row',async()=>{
  const {engine,store,exec}=fixture();await engine.ready();
  await store.change(s=>s.products.push({id:'history',sid:'85',url:sourceUrl('85'),accountId:'A',status:'collected',collected:true,collectionVerified:true,collectionCheck:'tiktok_pending',collectionOrigin:'new',stage:'已确认入箱'}));

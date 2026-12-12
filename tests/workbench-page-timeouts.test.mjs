@@ -310,6 +310,61 @@ test('Step A opens only the description when detail attributes are unavailable i
   assert.equal(clicks,1);
 });
 
+async function descriptionFixture(scenario){
+  const url='https://www.shein.com.mx/p-p-'+sourceId+'.html',location=new URL(url);
+  const clicks=[];
+  let now=0,expanded='false',readyAt=Infinity;
+  const description=element('Descripción',{}, {innerText:'Descripción',
+    getAttribute:key=>key==='aria-expanded'?expanded:null,
+    click(){
+      clicks.push(now);
+      if(scenario==='late'&&now>clicks[0]){expanded='true';readyAt=now+360;}
+      if(scenario==='unknown')expanded=null;
+      if(scenario==='open')expanded='true';
+      if(scenario==='changed')location.pathname='/other-p-837157.html';
+    }
+  });
+  const read=isolated(readSupplierProduct,{URL,location,getComputedStyle,Date:{now:()=>now},
+    setTimeout(callback,ms){now+=ms;callback();},
+    document:{querySelector:()=>null,querySelectorAll(selector){
+      if(selector.includes('[data-testid=product-title]'))return [element('',{}, {innerText:'Funda para iPhone'})];
+      if(selector==='button,[role="button"]')return scenario==='ambiguous'&&clicks.length?[description,{...description}]:[description];
+      if(selector.includes('iframe[src*=captcha]')&&scenario==='challenge'&&clicks.length)return [element('')];
+      if(selector.startsWith('.product-intro__attr')&&now>=readyAt)return [element('',{}, {innerText:'Material:\nTPU'})];
+      return [];
+    }}
+  });
+  const result=await read(sourceId,{expectedUrl:url,requireImage:false,collectionDetails:true});
+  return {result,clicks,now,readyAt};
+}
+
+test('Step A retries a still-collapsed description after SHEIN missed the first click and waits for stable attributes',async()=>{
+  const {result,clicks,now,readyAt}=await descriptionFixture('late');
+  assert.equal(clicks.length,2);
+  assert.ok(clicks[1]>clicks[0]);
+  assert.equal(result.collectionDetailsReady,true);
+  assert.equal(result.features,'Material:\nTPU');
+  assert.ok(now>=readyAt+360&&now<=7500);
+});
+
+test('Step A caps description clicks within the original timeout and retries only a uniquely collapsed control',async()=>{
+  for(const scenario of ['collapsed','unknown','open','ambiguous']){
+    const {result,clicks,now}=await descriptionFixture(scenario);
+    assert.equal(clicks.length,scenario==='collapsed'?3:1,scenario);
+    assert.equal(now,7500,scenario);
+    assert.equal(result.collectionDetailsReady,false,scenario);
+  }
+});
+
+test('Step A stops before another description click on a challenge or product change',async()=>{
+  for(const [scenario,flag] of [['challenge','verification'],['changed','scopeChanged']]){
+    const {result,clicks}=await descriptionFixture(scenario);
+    assert.equal(clicks.length,1);
+    assert.equal(result[flag],true);
+    assert.equal(result.requestNotSent,true);
+  }
+});
+
 test('Step A keeps material and composition fields ahead of long product copy',async()=>{
   const url='https://www.shein.com.mx/p-p-'+sourceId+'.html';
   const product={'@type':'Product',name:'Funda para iPhone',material:'Silicona',description:'Texto promocional. '.repeat(300),

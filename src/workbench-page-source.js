@@ -160,14 +160,91 @@ export async function readSupplierProduct(expectedId, options = {}) {
       return Boolean(value && !value.includes(":") && !/^[-–—]+$/.test(value));
     });
   }
+  // This function is injected on its own. Read the inline JSON from the
+  // isolated world without running page code or retaining the rest of the data.
+  function parseProductData(text, start) {
+    let depth = 0, quoted = false;
+    for (let i = start; i < text.length; i++) {
+      const c = text[i];
+      if (quoted && c === "\\") { i++; continue; }
+      if (c === '"') quoted = !quoted;
+      if (quoted) continue;
+      if (c === "{") depth++;
+      if (c === "}") depth--;
+      if (depth !== 0) continue;
+      // Live pages also start the next statement on a new line without a semicolon.
+      if (!/^[ \t]*(?:;|[\r\n]|$)/.test(text.slice(i + 1))) return null;
+      let data;
+      try { data = JSON.parse(text.slice(start, i + 1)); } catch { return null; }
+      const info = data?.modules?.productInfo;
+      const id = info?.goods_id, canonical = data?.canonicalInfo?.goods_id;
+      if ([id, canonical].some(value => value != null && String(value) !== sourceId)) return changed();
+      const title = safeText(info?.goods_name), category = safeText(info?.cate_name);
+      const details = info?.productDescriptionInfo, rows = details?.productDetails;
+      if (id == null || !Array.isArray(rows)) return null;
+      const fields = [];
+      let complete = Boolean(title && category);
+      function addField(row, grouped) {
+        const name = safeText(row?.attr_name).replace(/:$/, ""), value = safeText(row?.attr_value);
+        if (!name || !value || /^(?:[-–—]+|(?:cargando|loading|chargement)\s*[.…]*)$/i.test(value)) {
+          complete = false;
+          return;
+        }
+        if (!grouped) {
+          if (fields.some(f => f.name === name && (f.value === value || f.value.split(/,\s*/).includes(value)))) return;
+          complete = false;
+        }
+        fields.push({name, value});
+      }
+      for (const row of rows) addField(row, true);
+      // SHEIN groups values in the displayed list, but can also supply one
+      // row per value. Never lose a component or an accessory in that grouping.
+      const full = details.completeProductDetails;
+      if (Array.isArray(full)) for (const row of full) addField(row, false);
+      const attributes = fields.map(({name, value}) => name + ": " + value);
+      // The screening function reads at most 4,000 characters. Don't displace
+      // the DOM fallback with a truncated block of untrusted attributes.
+      if (attributes.join("\n").length > 4000) return null;
+      const ready = complete &&
+        fields.some(f => /^(?:material(?: exterior)?|composici[oó]n|composition|outer material)$/i.test(f.name)) &&
+        fields.some(f => /^(?:tipo(?: de funda)?|case type)$/i.test(f.name));
+      // Partial fields can veto a candidate but cannot authorize collection.
+      return {title, category, attributes, ready};
+    }
+    return null;
+  }
+  const products = new WeakMap();
+  function embeddedProduct() {
+    let product = null;
+    for (const script of document.scripts || []) {
+      if (script.src) continue;
+      const text = script.textContent || "";
+      if (!text.includes("window.gbRawData")) continue;
+      let cached = products.get(script);
+      if (cached?.text !== text) {
+        const markers = text.matchAll(/(?:^|[;\n])\s*window\.gbRawData\s*=\s*(?=\{)/g);
+        cached = {text, entries: Array.from(markers, m => parseProductData(text, m.index + m[0].length))};
+        products.set(script, cached);
+      }
+      for (const entry of cached.entries) {
+        if (!entry) continue;
+        if (entry.scopeChanged) return entry;
+        if (product && JSON.stringify(product) !== JSON.stringify(entry)) return changed();
+        product = entry;
+      }
+    }
+    return product;
+  }
   const deadline = Date.now() + 7500;
-  let openedDescription = false, detailSnapshot = "", detailStableSince = 0;
+  let descriptionAttempts = 0, nextDescriptionAttempt = 0, detailSnapshot = "", detailStableSince = 0;
   do {
     if (!sameProduct()) return changed();
     if (/\/risk\/challenge|\/captcha/.test(location.pathname)
         || [...document.querySelectorAll("iframe[src*=captcha],input[type=password]")].some(visible)) {
       return {error: "希音要求登录或安全验证，请在网页处理后重试。",verification:true,requestNotSent:true};
     }
+    const embedded = options.collectionDetails && !options.observation ? embeddedProduct() : null;
+    if (embedded?.scopeChanged) return embedded;
     const metadata = [];
     for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
       try {
@@ -179,8 +256,9 @@ export async function readSupplierProduct(expectedId, options = {}) {
     const crumbs = metadata.find(entry => [entry["@type"]].flat().includes("BreadcrumbList"));
     const heading = [...document.querySelectorAll(".product-intro__head-name,[data-testid=product-title],h1")].find(visible);
     const meta = name => document.querySelector('meta[property="' + name + '"]')?.content;
-    const title = safeText(heading?.innerText) || safeText(product?.name) || safeText(meta("og:title")).split(/\s+\|\s+SHEIN/i)[0];
+    const title = (embedded?.ready && embedded.title) || safeText(heading?.innerText) || safeText(product?.name) || safeText(meta("og:title")).split(/\s+\|\s+SHEIN/i)[0];
     const category = [
+      embedded?.ready && embedded.category,
       ...(Array.isArray(crumbs?.itemListElement) ? crumbs.itemListElement.map(item => item.name || item.item?.name) : []),
       product?.category,
       ...[...document.querySelectorAll(".product-intro__breadcrumb,.breadcrumb,[aria-label*=breadcrumb i]")].filter(visible).map(el => el.innerText)
@@ -197,7 +275,7 @@ export async function readSupplierProduct(expectedId, options = {}) {
       .map(item => [item.name, item.value].map(safeText).join(": "));
     const material = safeText(product?.material);
     const detailText = options.collectionDetails
-      ? [...attributes, ...properties, material ? "Material: " + material : "", product?.description]
+      ? [...(embedded?.attributes || []), ...attributes, ...properties, material ? "Material: " + material : "", product?.description]
       : [product?.material, product?.description, ...properties, ...attributes];
     const features = detailText
       .flatMap(value => typeof value === "string" ? value.split("\n") : [])
@@ -205,19 +283,21 @@ export async function readSupplierProduct(expectedId, options = {}) {
     const imageLabel = safeText(main?.alt).slice(0, 400);
     if (title && (image || options.requireImage === false) && (!options.requireCategory || category)) {
       if (options.collectionDetails && !options.observation) {
-        const attributesReady = hasCollectionAttributes(attributeNodes, attributes);
-        // Only expand the read-only description, and wait even if its control is late.
-        if (!attributesReady && !openedDescription) {
+        const attributesReady = embedded?.ready || hasCollectionAttributes(attributeNodes, attributes);
+        // SHEIN may render the description before its click handler is ready.
+        // Only retry this read-only control when it still reports itself collapsed.
+        if (!attributesReady && descriptionAttempts < 3 && Date.now() >= nextDescriptionAttempt) {
           const controls=[...document.querySelectorAll('button,[role="button"]')]
             .filter(el=>visible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&
               el.getAttribute('aria-expanded')!=='true'&&
               safeText((el.innerText||'').split('\n')[0]).toLowerCase()==='descripción');
-          if (controls.length === 1) {
-            openedDescription = true;
+          if (controls.length === 1 && (!descriptionAttempts || controls[0].getAttribute('aria-expanded') === 'false')) {
+            descriptionAttempts++;
+            nextDescriptionAttempt = Date.now() + (descriptionAttempts === 1 ? 2000 : 2800);
             controls[0].click();
           }
         }
-        const snapshot = attributesReady ? features : "";
+        const snapshot = attributesReady ? [title, category, features].join("\n") : "";
         if (snapshot !== detailSnapshot) {
           detailSnapshot = snapshot;
           detailStableSince = Date.now();

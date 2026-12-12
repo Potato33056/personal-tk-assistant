@@ -23,4 +23,8 @@
 
 ## 发布
 
+单独交付采集测试版时，从待提交的 Git 文件构建并将 ZIP 放在独立目录，保留仓库根目录的正式包。随包复制 `tools/extension-update.ps1` 和 `更新助手.cmd`。本次仅在随包的 CMD 中将 `-Mode Update %*` 换成 `-Mode Update -Reset -ConfigPath "%LOCALAPPDATA%\PersonalTkAssistant\Test-0.2.117.json"`，避免沿用日常更新路径。测试版只推开发分支，不创建正式标签或 Release。版本、包校验值、升级结果和实测清单见[采集测试版交接](notes/0.2.106-workbench-refactor-handoff.md#0117-test)。
+
+### 正式发布
+
 在 `package.json`、`src/manifest.json` 和 `src/app.js` 中同步版本号，在 [版本记录](CHANGELOG.md) 和对应业务笔记记录发布内容。构建和测试通过后创建版本标签，例如 `v0.2.19`。Windows 上双击 `发布更新.cmd` 生成更新包。维护者可在该版本的 GitHub Release 附上更新包，便于远程电脑下载。仓库只跟踪可维护的源文件和文档。

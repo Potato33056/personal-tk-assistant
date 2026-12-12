@@ -3,7 +3,7 @@ import {claimProduct} from './workbench-page-claim.js';
 import {inspectPage} from './workbench-page-collector.js';
 import {observeCollectionNavigation} from './workbench-collection-navigation.js';
 import {readSupplierProduct} from './workbench-page-source.js';
-import {readWorkbenchPageContext,readWorkbenchListing,readWorkbenchNativePage,sourceChallengeSelector} from './workbench-page-context.js';
+import {readWorkbenchPageContext,readWorkbenchListing,checkWorkbenchListingBadges,readWorkbenchNativePage,sourceChallengeSelector} from './workbench-page-context.js';
 import {resolveWorkbenchShop,workbenchShopLabel} from './workbench-shops.js';
 import {workbenchTabPool} from './workbench-tabs.js';
 import {collectionSourceId,safeProductImage,sourceUrl,verificationDifferences} from './workbench-model.js';
@@ -29,6 +29,13 @@ const collectionReadbackOffsets=[0,5000,20000,60000];
 const collectionLateReadbackMs=600000;
 function collectionRecordTime(recordAt){
   return Date.parse(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(recordAt)?recordAt.replace(' ','T')+'+08:00':recordAt);
+}
+function sinceClick(record,clickedAt){
+  return Number.isFinite(clickedAt)&&collectionRecordTime(record.recordAt)>=Math.floor(clickedAt/1000)*1000;
+}
+function listingReceiptOptions(row){
+  if(!row.pending?.listingChecked)return {};
+  return {since:row.pending.clickedAt??null,requireList:true};
 }
 function currentCollectionFailure(record,baseline,clickedAt){
   const key=record.erpId&&record.recordAt?record.erpId+' '+record.recordAt:'';
@@ -418,7 +425,9 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const records=[],seen=new Set();let count,sourceIds=query.captureSourceIds?new Set():null;
     for(let pageNo=1;;pageNo++){
       const page=await invoke(bound,readWorkbenchNativePage,[{expectedUrl:bound.url,pageNo,...query,items:items.map(({id,sid})=>({id,sid}))}]);
-      if(count!==undefined&&count!==page.total)throw changed('核对期间 TikTok 采集箱总数变化，请刷新后重新选择。');
+      if(count!==undefined&&count!==page.total)throw Object.assign(
+        changed('核对期间 TikTok 采集箱总数变化，请刷新后重新选择。'),
+        {inboxTotalChanged:query.status==='notPublished'&&query.box==='tiktok'});
       count=page.total;
       if(page.ids.some(id=>{if(seen.has(id))return true;seen.add(id);return false;}))
         throw changed('核对期间 TikTok 采集箱出现重复页或重复 ID，请刷新后重新选择。');
@@ -559,7 +568,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     return afterVerification(async()=>{
       const current=await binding('listing',false);
       if(matchesListing(current.url,bound.url,1)){
-        const page=await invoke(current,readWorkbenchListing,[{expectedUrl:current.url,previous,challengeSelector:sourceChallengeSelector}],{account:false});
+        const page=await invoke(current,readWorkbenchListing,[{expectedUrl:current.url,previous,requireControls:true,challengeSelector:sourceChallengeSelector}],{account:false});
         return {bound:current,page};
       }
       if(!matchesListing(current.url,bound.url))throw changed('希音选款入口或页码已变化，请核对后继续。');
@@ -575,8 +584,8 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       func:readWorkbenchListing,args:[{turn:true,previous,expectedUrl:bound.url,challengeSelector:sourceChallengeSelector}]}).catch(()=>[]);
     if(receipt?.result?.verification)throw verification(await tabsGet(bound.tabId)||bound,'listing',bound.url);
     if(!receipt?.result?.scheduled||receipt.documentId!==bound.documentId)throw unsent('未确认希音下一页操作，已暂停选款。');
-    const deadline=now()+22000;
-    let emptySince=null;
+    const deadline=now()+40000;
+    let emptySince=null,mounting=false;
     while(true){
       await ready();const tab=await tabsGet(bound.tabId);
       if(!tab)throw changed('希音选款标签已关闭。');
@@ -596,9 +605,10 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           if(unchanged&&current.documentId!==bound.documentId)throw changed('选款页在原地址被重新加载，请核对后继续。');
           if(current.documentId&&(tab.status==='complete'||['interactive','complete'].includes(current.readyState))){
             let page;
-            try{page=await invoke(current,readWorkbenchListing,[{previous,expectedUrl:current.url,observation:true,challengeSelector:sourceChallengeSelector}],{account:false});}
+            try{page=await invoke(current,readWorkbenchListing,[{previous,expectedUrl:current.url,observation:true,requireControls:true,challengeSelector:sourceChallengeSelector}],{account:false});}
             catch(error){const actual=await tabsGet(tab.id);if(error.verification||!actual||actual.url===tab.url&&!actual.pendingUrl)throw error;}
             if(!unchanged||page?.clicked){
+              mounting=page?.mounting===true;
               runtime.documents.listing={url:current.url,documentId:current.documentId};
               if(page?.cards&&(!page.cards.length||page.signature&&page.signature!==previous))return {bound:current,page};
             }
@@ -609,9 +619,28 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           }
         }
       }
-      if(now()>=deadline)throw unsent(pageDiagnostic('下一页未返回新的商品卡片，请核对后继续选款。',expected.href,observed));
+      if(now()>=deadline){
+        if(mounting)throw fail('下一页妙手查重控件尚未就绪，请检查插件后继续。',{requestNotSent:true,code:'WORKBENCH_LISTING_UNCHECKED'});
+        throw unsent(pageDiagnostic('下一页未返回新的商品卡片，请核对后继续选款。',expected.href,observed));
+      }
       await sleep(200);
     }
+  }
+  async function checkBadges(bound,ids){
+    const result=await invoke(bound,checkWorkbenchListingBadges,[{
+      items:ids.map(sid=>({sid})),expectedUrl:bound.url,challengeSelector:sourceChallengeSelector
+    }],{account:false});
+    if(result.cards?.length!==ids.length||ids.some((sid,i)=>result.cards[i]?.sid!==sid||typeof result.cards[i].collected!=='boolean'))
+      throw changed('妙手查重结果与当前选款不一致。');
+    return result.cards;
+  }
+  async function recheckListing(url,sid){
+    if(!listingIdentity(url))throw changed('缺少可核对的希音选款页面。');
+    const current=listingPage&&matchesListing(listingPage.bound.url,url)
+      ?await binding('listing',false):await open('listing',url,false,{readOnly:true});
+    if(!matchesListing(current.url,url))throw changed('希音选款入口或页码已变化。');
+    const [card]=await checkBadges(current,[sid]);
+    if(card.collected)throw fail('妙手已标记此货源为已采集，本批跳过。',{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
   }
   async function discover(workflow,quantity,skip=new Set(),saved={}){
     if(!['collect','collect_edit','edit'].includes(workflow)||!Number.isSafeInteger(quantity)||quantity<1)throw unsent('处理流程或数量无效。');
@@ -642,11 +671,11 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           await afterVerification(()=>open('listing',url,false,{readOnly:true}));
           listingPage=await afterVerification(async()=>{
             const bound=await binding('listing',false);
-            const page=await invoke(bound,readWorkbenchListing,[{expectedUrl:bound.url,challengeSelector:sourceChallengeSelector}],{account:false});
+            const page=await invoke(bound,readWorkbenchListing,[{expectedUrl:bound.url,requireControls:true,challengeSelector:sourceChallengeSelector}],{account:false});
             return {bound,page};
           });
         }catch(error){
-          if(!error.requestNotSent||error.verification||error.scopeChanged||error.interrupted||error.code==='WORKBENCH_STALE')throw error;
+          if(!error.requestNotSent||error.verification||error.scopeChanged||error.interrupted||['WORKBENCH_STALE','WORKBENCH_LISTING_UNCHECKED'].includes(error.code))throw error;
           await finishFeed('榜单暂不可读，结束本入口。');continue;
         }
       }
@@ -664,19 +693,41 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       }
       state.url=bound.url;
       const events=[];
+      // Keep only this live document's small look-ahead. A resumed task must
+      // check again; never persist a negative badge result as permission to click.
+      const badges=listingPage.badges??=new Map();
       while(state.cursor<page.cards.length&&result.length<quantity){
-        const card=page.cards[state.cursor++];
-        progress.scanned++;
+        const card=page.cards[state.cursor];
         let sid;
-        try{sid=workbenchSourceId(card.url);}
-        catch{progress.skipped++;events.push(from+'跳过：卡片缺少本站有效货源 ID。');continue;}
+        try{sid=workbenchSourceId(card.url);}catch{}
+        if(sid&&!card.collected&&!seen.has(sid)&&!skip.has(sid)&&!badges.has(sid)){
+          const batch=new Set();
+          for(let i=state.cursor;i<page.cards.length&&batch.size<12;i++){
+            const item=page.cards[i];
+            let id;try{id=workbenchSourceId(item.url);}catch{continue;}
+            if(!item.collected&&!seen.has(id)&&!skip.has(id)&&!badges.has(id))batch.add(id);
+          }
+          await onProgress({stage:'discovery',label:'正在核对妙手已采集标记',selectionEvents:[]});
+          const checked=await afterVerification(async()=>{
+            const current=await binding('listing',false);
+            if(!matchesListing(current.url,bound.url))throw changed('查重期间希音选款页已切换。');
+            if(current.documentId!==listingPage.bound.documentId)badges.clear();
+            listingPage.bound=current;
+            return checkBadges(current,[...batch]);
+          });
+          for(const item of checked)badges.set(item.sid,item.collected);
+        }
+        state.cursor++;
+        progress.scanned++;
+        if(!sid){progress.skipped++;events.push(from+'跳过：卡片缺少本站有效货源 ID。');continue;}
         const duplicate=seen.has(sid)||skip.has(sid);
         seen.add(sid);
-        if(card.collected||duplicate){
-          progress.duplicate++;events.push(from+'货源 '+sid+(card.collected?' 已采集，跳过。':' 已处理或待核对，跳过。'));continue;
+        const collected=card.collected||badges.get(sid);
+        if(collected||duplicate){
+          progress.duplicate++;events.push(from+'货源 '+sid+(collected?' 已采集，跳过。':' 已处理或待核对，跳过。'));continue;
         }
         progress.eligible++;
-        result.push({sid,url:sourceClean(card.url),title:card.title});
+        result.push({sid,url:sourceClean(card.url),title:card.title,listingUrl:bound.url});
       }
       await persist(events);
       if(result.length>=quantity)break;
@@ -687,13 +738,13 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         listingPage=await advanceListing(bound,page.signature);
         Object.assign(state,{url:listingPage.bound.url,signature:'',cursor:0});
       }catch(error){
-        if(!error.requestNotSent||error.verification||error.scopeChanged||error.interrupted||error.code==='WORKBENCH_STALE')throw error;
+        if(!error.requestNotSent||error.verification||error.scopeChanged||error.interrupted||['WORKBENCH_STALE','WORKBENCH_LISTING_UNCHECKED'].includes(error.code))throw error;
         await finishFeed('下一页没有新的商品，结束本入口。');
       }
     }
     return result;
   }
-  async function lookup(sid,status,box='tiktok',refresh=false,{alternate,capture,requireList=false}={}){
+  async function lookup(sid,status,box='tiktok',refresh=false,{alternate,capture,requireList=false,since}={}){
     const bound=await open(box==='common'?'common':'erp',box==='common'?WORKBENCH_COMMON:WORKBENCH_TIKTOK,refresh,{readOnly:true});
     let result;
     try{result=await readNativeRecords(bound,[sid,...(alternate?[alternate]:[])].map(sid=>({id:'',sid})),{box,status,captureSourceIds:Boolean(capture)});}catch(error){
@@ -704,8 +755,8 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     }
     if(capture)capture.sourceIds=result.sourceIds;
     if(result.records.some(record=>record.sid!==sid&&(!alternate||record.sid!==alternate)))throw changed('妙手列表返回了其他货源。');
-    const original=result.records.filter(record=>record.sid===sid);
-    const matches=original.length?original:result.records.filter(record=>record.sid===alternate);
+    const original=result.records.filter(record=>record.sid===sid&&(since===undefined||sinceClick(record,since)));
+    const matches=original.length||since!==undefined?original:result.records.filter(record=>record.sid===alternate);
     if(!matches.length)return {found:false,tiktok:false};
     if(matches.length!==1)throw changed('妙手列表无法唯一核对本次货源，请按货源 ID 重新核验。');
     const [record]=matches;
@@ -713,10 +764,10 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
   }
   async function findCollected(row,{refresh=false,capture}={}){
     if(row.accountId){if(boundAccount&&String(row.accountId)!==boundAccount)throw changed('商品所属妙手账号与本次任务不一致。');boundAccount=runtime.accountId=String(row.accountId);}
-    const sid=String(row.sid),receiptSid=collectionSourceId(row);
+    const sid=String(row.sid),receiptSid=row.pending?.listingChecked?sid:collectionSourceId(row);
     const alternate=['collect','claim'].includes(row.pending?.kind)&&row.pending.sid===sid&&
       row.collectionTrace?.sourceId===sid&&row.collectionTrace.redirectReceiptCandidate?.sid;
-    const pending=await lookup(receiptSid,'notPublished','tiktok',refresh,{capture,alternate:alternate||undefined});
+    const pending=await lookup(receiptSid,'notPublished','tiktok',refresh,{capture,alternate:alternate||undefined,...listingReceiptOptions(row)});
     if(!pending.found)return null;
     if(row.erpId&&String(row.erpId)!==pending.erpId||row.shopId&&!pending.scopes?.some(scope=>scope.shopId===String(row.shopId)&&(!row.site||scope.site===String(row.site).toUpperCase())))
       throw changed('采集箱商品的妙手 ID、店铺或站点与原记录不一致。');
@@ -724,24 +775,25 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     return {found:true,sourceId:sid,collected:true,collectionVerified:true,collectionCheck:'tiktok_pending',collectionOrigin:refresh?'verified':'existing',status:'collected',accountId:boundAccount,...(actual!==sid?{collectionReceiptSourceId:actual}:{}),...(pending.erpId?{erpId:pending.erpId}:{}),...(pending.recordAt?{collectionRecordAt:pending.recordAt}:{})};
   }
   async function readCollection(row){
-    const sid=collectionSourceId(row),pending=await findCollected(row,{refresh:true});
+    const sid=row.pending?.listingChecked?String(row.sid):collectionSourceId(row),pending=await findCollected(row,{refresh:true});
     if(pending)return pending;
-    const published=await lookup(sid,'published');
+    const options=listingReceiptOptions(row);
+    const published=await lookup(sid,'published','tiktok',false,options);
     if(published.found)return {found:true,collectionCheck:'tiktok_published',status:'published',accountId:boundAccount,erpId:published.erpId,collectionRecordAt:published.recordAt};
     const alternate=row.pending?.autoAllocate?row.collectionTrace?.redirectReceiptCandidate?.sid:undefined;
-    const common=await lookup(sid,'noClaimed','common',true,{alternate});
-    const receipt=common.found?common:await lookup(sid,'claimed','common',false,{alternate});
+    const common=await lookup(sid,'noClaimed','common',true,{alternate,...options});
+    const receipt=common.found?common:await lookup(sid,'claimed','common',false,{alternate,...options});
     if(receipt.found){
       if(row.pending?.autoAllocate)return allocationReceipt(row.sid,receipt);
       return {found:true,collectionCheck:common.found?'common_unclaimed':receipt.tiktok?'common_claimed_tiktok':'common_claimed',
         status:'needs_review',accountId:boundAccount,erpId:receipt.erpId,collectionRecordAt:receipt.recordAt};
     }
-    const failed=await lookup(sid,'collectFail','common');
+    const failed=await lookup(sid,'collectFail','common',false,options);
     if(failed.found){
       const pending=row.pending;
       const failureKey=failed.erpId&&failed.recordAt?failed.erpId+' '+failed.recordAt:'';
       const currentFailure=pending?.kind==='collect'&&pending.clicked===true&&pending.failureObserved===true&&
-        pending.failureBaseline!==undefined&&pending.failureBaseline!==failureKey&&pending.sid===sid&&pending.accountId===boundAccount&&Boolean(failureKey);
+        (pending.listingChecked||pending.failureBaseline!==undefined&&pending.failureBaseline!==failureKey)&&pending.sid===sid&&pending.accountId===boundAccount&&Boolean(failureKey);
       return {found:true,collectionCheck:currentFailure?'failed_current':'common_failed',status:'needs_review',accountId:boundAccount,erpId:failed.erpId,collectionRecordAt:failed.recordAt,...(currentFailure?{failureKey}:{})};
     }
     return {found:false,collectionCheck:'missing',status:'needs_review',accountId:boundAccount};
@@ -770,8 +822,8 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const matches=rows.map(row=>{
       const sid=String(row.sid),{sourceId:actual,confirmedClickAt}=row.pending.allocation;
       const original=records.filter(record=>record.sid===sid);
-      const candidates=confirmedClickAt!==undefined
-        ?original.filter(record=>collectionRecordTime(record.recordAt)>=Math.floor(confirmedClickAt/1000)*1000)
+      const candidates=row.pending.listingChecked||confirmedClickAt!==undefined
+        ?original.filter(record=>sinceClick(record,row.pending.listingChecked?row.pending.clickedAt:confirmedClickAt))
         :original.length?original:records.filter(record=>record.sid===actual);
       return {row,candidate:candidates.length===1?candidates[0]:null,missing:candidates.length===0};
     });
@@ -782,7 +834,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       erpId:candidate.id,collectionRecordAt:candidate.recordAt,
       ...(candidate.sid!==String(row.sid)?{collectionReceiptSourceId:candidate.sid}:{})
     }]);
-    const missing=matches.filter(({row,missing})=>missing&&(row.pending.submissionId||row.pending.allocation.confirmedClickAt!==undefined)&&typeof row.pending.failureBaseline==='string');
+    const missing=matches.filter(({row,missing})=>missing&&(row.pending.submissionId||row.pending.allocation.confirmedClickAt!==undefined)&&(row.pending.listingChecked||typeof row.pending.failureBaseline==='string'));
     if(!missing.length)return receipts;
     try{
       const tab=tabs.find(item=>item.url===WORKBENCH_COMMON&&!item.pendingUrl);
@@ -790,10 +842,10 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       if(!common.connected||common.accountId!==boundAccount)return receipts;
       const {records:failed}=await readNativeRecords(common,missing.map(({row})=>({id:'',sid:String(row.sid)})),{box:'common',status:'collectFail'});
       for(const {row} of missing){
-        const records=failed.filter(record=>record.sid===String(row.sid));
+        const records=failed.filter(record=>record.sid===String(row.sid)&&(!row.pending.listingChecked||sinceClick(record,row.pending.clickedAt)));
         if(records.length!==1)continue;
         const [{id,recordAt}]=records;
-        const failureKey=currentCollectionFailure({found:true,erpId:id,recordAt},row.pending.failureBaseline,row.pending.clickedAt);
+        const failureKey=currentCollectionFailure({found:true,erpId:id,recordAt},row.pending.listingChecked?'':row.pending.failureBaseline,row.pending.clickedAt);
         if(failureKey)receipts.push({id:row.id,sourceId:String(row.sid),accountId:boundAccount,found:true,collectionCheck:'failed_current',failureKey});
       }
     }catch{}
@@ -826,7 +878,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     const failureBaseline=failed.found?(failed.erpId&&failed.recordAt?failed.erpId+' '+failed.recordAt:null):'';
     return {failureBaseline,baseline};
   }
-  async function prepareCollection(row){
+  async function prepareCollection(row,{listingUrl=''}={}){
     const sid=String(row.sid),url=sourceClean(row.url);
     if(workbenchSourceId(url)!==sid)throw unsent('货源 ID 与商品链接不一致。');
     if(row.accountId&&boundAccount&&String(row.accountId)!==boundAccount)throw changed('商品所属妙手账号已变化。');
@@ -843,7 +895,14 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       return readCollectionSource(bound,sid);
     };
     try{
-      const box=await afterVerification(()=>collectionBox(anchor,row),row);
+      // A listing check replaces the box preflight, never the live account
+      // binding. Explicit links and legacy claims have no listing to inspect.
+      let box;
+      if(listingUrl){
+        if(!listingIdentity(listingUrl))throw changed('希音选款入口已变化，请重新核对。');
+        await afterVerification(()=>open('erp',WORKBENCH_TIKTOK,false,{readOnly:true}),row);
+        box={listingUrl};
+      }else box=await afterVerification(()=>collectionBox(anchor,row),row);
       if(box.existing||box.published||box.claimStatus||box.claimedTikTok||
          row.collectIntent||row.collect_intent||row.claimIntent||row.claim_intent){
         abort.abort();
@@ -860,7 +919,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
         return prepareSource(await open('shein',url,false,{readOnly:true,signal:abort.signal}));
       },row);
       await ready();
-      await collectionDiagnostic(sid,'入箱预查和详情读取 '+(now()-startedAt)+' ms。');
+      await collectionDiagnostic(sid,(listingUrl?'账号核对和详情读取 ':'入箱预查和详情读取 ')+(now()-startedAt)+' ms。');
       return {anchor,box,...prepared};
     }catch(error){
       if(error.code!=='WORKBENCH_STALE')await collectionDiagnostic(sid,'采集准备中止：'+error.message);
@@ -901,7 +960,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       }
     };
     const notInBox=()=>({sourceId:sid,accountId:boundAccount,collectionCheck:'not_in_box'});
-    await onProgress({stage:'box',label:'核对采集箱记录',sourceId:String(row.sid)});
+    await onProgress({stage:'box',label:prepared?.box?.listingUrl?'复核妙手已采集标记':'核对采集箱记录',sourceId:String(row.sid)});
     try {
     const priorConfirmed=row.collectorConfirmed||row.collector_confirmed||row.collectionVerified||row.collection_verified||
       ['common_unclaimed','common_claimed','common_claimed_tiktok','tiktok_pending'].includes(row.collectionCheck??row.collection_check);
@@ -925,7 +984,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     }
     const claimStatus=box.claimStatus||'noClaimed';
     if(!box.claimStatus){
-      const {failureBaseline,baseline}=box;
+      const {failureBaseline,baseline,listingUrl}=box;
       if(row.collectIntent||row.collect_intent)throw fail('此前已触发采集，等待妙手确认入箱，避免重复提交。',{outcomeUnknown:true});
       const {proof}=preparation;
       if(!proof.accepted)throw fail(proof.reason,{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
@@ -946,11 +1005,15 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       while(true){
         const actual=await afterVerification(async()=>{
           await inspectReady();
+          if(listingUrl)await recheckListing(listingUrl,sid);
           const latest=await readCollectionProof(bound,sid);
           if(!latest.accepted)throw fail(latest.reason,{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
           return latest;
         },row);
-        await mark({sourceProof:actual,sourceTitle:actual.title,image:actual.image,collectIntent:true,collectionAbsentBefore:true,pending:{kind:'collect',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now(),failureBaseline,autoAllocate:true,responseRequired:true,awaitingSubmissionNotice:true,...(sourceNavigation?.sourceId===sid?{sourceNavigation}: {})},collectionTrace:{sourceId:sid},stage:'已登记采集操作'});
+        await mark({sourceProof:actual,sourceTitle:actual.title,image:actual.image,collectIntent:true,collectionAbsentBefore:!listingUrl,
+          pending:{kind:'collect',sid,accountId:boundAccount,tabId:bound.tabId,documentId:bound.documentId,startedAt:now(),
+            ...(listingUrl?{listingChecked:true}:{failureBaseline}),autoAllocate:true,responseRequired:true,awaitingSubmissionNotice:true,
+            ...(sourceNavigation?.sourceId===sid?{sourceNavigation}: {})},collectionTrace:{sourceId:sid},stage:'已登记采集操作'});
         unresolvedIntent=true;
         navigationMonitor=observeCollectionNavigation({chromeApi,tabId:bound.tabId,url:bound.url,now,
           onUrlChanged:url=>{observedNavigation??=collectionNavigation(sid,url,now(),'tabs.onUpdated');}});
@@ -982,19 +1045,20 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
           if(unresolvedIntent)break;
           finishNavigation();
           observedNavigation=pageNavigation=undefined;
+          if(listingUrl)continue; // The next iteration checks the live card again.
           const prior=await afterVerification(()=>readCollection(row),row);
           if(prior.collectionCheck==='tiktok_pending')return {...prior,collectionOrigin:'existing'};
           if(prior.found&&prior.collectionCheck!=='common_failed')throw fail('妙手已有该货源的记录，已跳过重复采集。',{requestNotSent:true,code:'WORKBENCH_SOURCE_REVIEW'});
         }
       }
       const observeRedirectReceipt=async()=>{
-        if(alternate||clickedAt===undefined||!baseline?.sourceIds)return;
+        if(alternate||clickedAt===undefined)return;
         const tab=await tabsGet(bound.tabId);
         const committed=!tab?.pendingUrl&&tab?.url&&collectionNavigation(sid,tab.url,now(),'tabs.get');
         const navigation=[pageNavigation,observedNavigation,committed].find(hop=>hop&&hop.from===sid&&hop.at>=clickedAt);
         if(!navigation)return;
         redirectedCollectionTabs.add(bound.tabId);
-        if(baseline.sourceIds.has(navigation.to))return;
+        if(!baseline?.sourceIds||baseline.sourceIds.has(navigation.to))return;
         alternate=navigation.to;
         await mark({collectionTrace:{redirectReceiptCandidate:{sid:alternate,at:navigation.at}}});
         await collectionDiagnostic(sid,'记录点击后跳转的货源 '+alternate+'，供入箱核验使用。');
@@ -1038,24 +1102,32 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       await onProgress({stage:'collect_wait',label:'按货源 ID 核验入箱',sourceId:sid});
       let receipt;
       let common;
+      let inboxChanged=false;
       for(const offset of collectionReadbackOffsets){
         await waitForReadback(submittedAt+offset);
         await observeRedirectReceipt();
         try{
-          const pending=await lookup(sid,'notPublished','tiktok',false,{alternate,requireList:true});
+          const options={alternate,requireList:true,...(listingUrl?{since:clickedAt}:{})};
+          const pending=await lookup(sid,'notPublished','tiktok',false,options);
           if(pending.found){receipt=pending;break;}
           if(!common){
-            const options={alternate,requireList:true};
             const unclaimed=await lookup(sid,'noClaimed','common',false,options);
             const result=unclaimed.found?unclaimed:await lookup(sid,'claimed','common',false,options);
             if(result.found)common=result;
             else{
-              const failure=await lookup(sid,'collectFail','common',false,{requireList:true});
-              const failureKey=currentCollectionFailure(failure,failureBaseline,clickedAt);
+              const failure=await lookup(sid,'collectFail','common',false,{requireList:true,...(listingUrl?{since:clickedAt}:{})});
+              const failureKey=currentCollectionFailure(failure,listingUrl?'':failureBaseline,clickedAt);
               if(failureKey)return {sourceId:sid,accountId:boundAccount,collectionCheck:'failed_current',failureKey};
             }
           }
         }catch(error){
+          // The just-submitted item can arrive between pages. Discard the
+          // partial scan and let the existing allocation reader start afresh.
+          if(listingUrl&&error.inboxTotalChanged){
+            inboxChanged=true;
+            await collectionDiagnostic(sid,'未发布箱总数变化，本次查询作废，保留名额由后台重新核验。');
+            break;
+          }
           if(error.interrupted||error.scopeChanged||error.verification||error.code==='WORKBENCH_STALE')throw error;
         }
       }
@@ -1072,7 +1144,7 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       if(trace?.dispatchAt!==undefined)await mark({collectionTrace:trace});
       const waiting=allocationReceipt(sid,common||{sourceId:alternate||sid});
       if(!common)delete waiting.allocation.receivedAt;
-      waiting.allocation.nextCheckAt=now()+collectionLateReadbackMs;
+      waiting.allocation.nextCheckAt=inboxChanged?submittedAt+collectionReadbackOffsets.at(-1):now()+collectionLateReadbackMs;
       return waiting;
     }
     const bound=await open('common',WORKBENCH_COMMON);
