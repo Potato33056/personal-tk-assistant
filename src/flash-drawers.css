@@ -1,0 +1,195 @@
+/* Flash-sale drawers keep the shared dialog shell and native form controls. */
+dialog#modal:has(> .modal-layout--flash-drawer) {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(512px,100vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  border-inline-start: 1px solid var(--xg-line);
+  border-radius: 0;
+}
+dialog#modal:has(> [data-flash-schedule]) { width: min(556px,100vw) }
+#modal > .modal-layout--flash-drawer {
+  height: 100%;
+  max-block-size: 100%;
+  font-size: 14px;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.modal-layout--flash-drawer > .modal-head,
+.modal-layout--flash-drawer > .modal-foot {
+  align-items: center;
+  padding: var(--xg-gap) var(--xg-gutter);
+  background: var(--xg-surface);
+}
+.modal-layout--flash-drawer > .modal-head { gap: 10px }
+/* The host's 44px close button sits above the top-right corner of the iframe. */
+#app:has(.shell.embedded) + #modal .modal-layout--flash-drawer > .modal-head {
+  padding-inline-end: max(68px, calc(54px + env(safe-area-inset-right)));
+}
+@media (max-width: 840px) {
+  #app:has(.shell.embedded) + #modal [data-flash-dialog] > .modal-head {
+    padding-inline-end: max(68px, calc(54px + env(safe-area-inset-right)));
+  }
+}
+.modal-layout--flash-drawer > .modal-head .flash-action-icon {
+  order: -1;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  border-radius: 8px;
+  color: var(--xg-accent);
+  background: var(--xg-accent-wash);
+}
+.modal-layout--flash-drawer > .modal-head h2 {
+  margin-inline-end: auto;
+  font-size: 18px;
+  font-weight: 600;
+}
+.modal-layout--flash-drawer > .modal-body {
+  gap: var(--xg-gap);
+  padding: var(--xg-pad) var(--xg-gutter);
+  grid-template-columns: minmax(0,1fr);
+  grid-auto-rows: max-content;
+}
+.modal-layout--flash-drawer :is(.modal-body > *,fieldset,form) { min-width: 0 }
+.modal-layout--flash-drawer :is(.notice,h3,[data-flash-coverage] p) { margin: 0 }
+.modal-layout--flash-drawer h3 { font-size: 16px; line-height: 24px; font-weight: 600 }
+.modal-layout--flash-drawer :is(.notice,.muted) { font-size: 13px; line-height: 20px }
+.modal-layout--flash-drawer .notice { border: none; border-radius: var(--xg-control-radius); padding: 10px 12px }
+.modal-layout--flash-drawer .notice:not(.warning,.error,.success) { color: var(--xg-progress); background: var(--xg-progress-wash) }
+.modal-layout--flash-drawer .notice.warning { color: var(--xg-warning); background: var(--xg-warning-wash) }
+.modal-layout--flash-drawer .modal-foot a,
+.modal-layout--flash-drawer [data-action=disable-flash-renew] { margin-inline-end: auto }
+.modal-layout--flash-drawer .modal-foot a,
+.modal-layout--flash-drawer [data-action=refresh-flash-schedule] {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.modal-layout--flash-drawer .modal-foot a {
+  min-height: var(--xg-control-height);
+  padding-inline: 12px;
+  border: 1px solid var(--xg-control-line);
+  border-radius: var(--xg-control-radius);
+  text-decoration: none;
+  color: var(--xg-ink);
+  font-weight: 500;
+}
+.modal-layout--flash-drawer .modal-foot a:hover { background: var(--xg-soft); border-color: var(--xg-muted) }
+.modal-layout--flash-drawer :is([data-action=stop-flash],[data-action=stop-flash-renew],[data-action=disable-flash-renew]):enabled,
+.flash-task-shortcut [data-promotion-progress-action=stop]:enabled {
+  color: var(--xg-danger);
+  border-color: color-mix(in srgb,var(--xg-danger) 45%,var(--xg-line));
+}
+.flash-drawer-row,.flash-renew-title {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.flash-drawer-row label,.flash-start-mode label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer }
+.flash-drawer-row [data-flash-remind] {
+  appearance: none;
+  height: 20px;
+  width: 34px;
+  padding: 3px;
+  border: none;
+  border-radius: 10px;
+  background: var(--xg-muted);
+  cursor: pointer;
+}
+.flash-drawer-row [data-flash-remind]:checked { background: var(--xg-button-bg) }
+.flash-drawer-row [data-flash-remind]::before {
+  content: ""; display: block; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--xg-button-text); transition: transform var(--xg-duration);
+}
+.flash-drawer-row [data-flash-remind]:checked::before { transform: translateX(14px) }
+[data-flash-coverage] { display: grid; gap: 8px }
+.flash-drawer-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.75fr;
+  background: var(--xg-accent-wash);
+  padding-block: var(--xg-gap);
+  border-radius: 9px;
+  text-align: center;
+}
+.flash-drawer-metrics > div { padding-inline: 4px; align-self: center }
+.flash-drawer-metrics > div + div { border-inline-start: 1px solid var(--xg-control-line) }
+.flash-drawer-metrics span { display: block; font-size: 13px; color: var(--xg-muted); margin-bottom: 6px }
+.flash-drawer-metrics strong,.flash-task-meter strong { font-size: 22px; line-height: 28px; font-weight: 600 }
+.flash-drawer-metrics div:last-child strong { font-size: 16px; color: var(--xg-accent) }
+[data-flash-schedule] fieldset { margin: 0; border: 0; padding: 0 }
+[data-flash-schedule] legend { padding: 0; margin: 0 0 6px; font-size: 13px; font-weight: 500 }
+[data-flash-schedule] .flash-start-mode { padding-bottom: var(--xg-gap); border-bottom: 1px solid var(--xg-line) }
+.flash-start-mode legend { width: 100%; padding-top: var(--xg-gap); border-top: 1px solid var(--xg-line) }
+.flash-start-mode label { margin-right: var(--xg-gap) }
+#flash-auto-renew-form { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--xg-gap) }
+.flash-renew-title { justify-content: flex-start }
+.flash-renew-fields:not([hidden]) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+.flash-renew-time:not([hidden]) { grid-template-columns: 1fr .9fr 1.2fr }
+.flash-renew-fields .field { font-size: 13px; line-height: 20px; gap: 5px; font-weight: 500 }
+.flash-renew-fields :is(input,select) { font-size: 14px; min-height: var(--xg-control-height) }
+#flash-auto-renew-form .flash-segments {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1fr 1fr;
+  border-radius: 8px;
+  padding: 3px;
+  background: var(--xg-soft);
+}
+#flash-auto-renew-form .flash-segments label > span {
+  padding: var(--xg-control-padding) 2px; border: 0; color: var(--xg-muted); border-radius: 6px;
+  text-align: center; font-size: 13px; line-height: 20px; background: transparent;
+}
+#flash-auto-renew-form .flash-segments input:checked + span {
+  color: var(--xg-accent); background: var(--xg-surface); box-shadow: 0 0 0 1px var(--xg-line);
+}
+.heading-actions [data-promotion-progress-host]:empty { display: none }
+.flash-task-shortcut { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px }
+.flash-task-shortcut button { padding-inline: 9px }
+.flash-task-shortcut [data-action=flash-task-progress] {
+  display: inline-flex; align-items: center; gap: 5px; color: var(--xg-accent);
+  border-color: var(--xg-control-line); background: var(--xg-accent-wash); font-variant-numeric: tabular-nums;
+}
+.flash-task-shortcut[data-tone=warning] [data-action=flash-task-progress] { color: var(--xg-warning); background: var(--xg-warning-wash) }
+.flash-task-shortcut[data-tone=error] [data-action=flash-task-progress] { color: var(--xg-danger); background: var(--xg-danger-wash) }
+.flash-task-meter {
+  display: grid; gap: 12px; border: 1px solid var(--xg-line); border-radius: 10px;
+  padding: var(--xg-gap); font-size: 13px;
+}
+.flash-task-meter b { color: var(--xg-accent) }
+.flash-task-meter progress { appearance: none; height: 7px; width: 100%; border: none; border-radius: 7px; overflow: hidden }
+.flash-task-meter progress::-webkit-progress-bar { background: var(--xg-line) }
+.flash-task-meter progress::-webkit-progress-value { background: var(--xg-button-bg) }
+.flash-task-facts {
+  display: grid; grid-template-columns: auto minmax(0,1fr);
+  gap: 12px var(--xg-pad); padding-bottom: var(--xg-gap); border-bottom: 1px solid var(--xg-line);
+}
+.flash-task-facts dt { color: var(--xg-muted) }
+.flash-task-facts dd { margin: 0 }
+.flash-task-events { display: grid; gap: 0; list-style: none; padding: 0; margin: var(--xg-gap) 0 0 }
+.flash-task-events li { position: relative; padding-inline-start: 25px; padding-bottom: var(--xg-gap); line-height: 22px }
+.flash-task-events li::before {
+  content: ""; position: absolute; width: 9px; height: 9px; left: 3px; top: 7px;
+  border-radius: 50%; background: var(--xg-muted);
+}
+.flash-task-events li:not(:last-child)::after {
+  content: ""; position: absolute; left: 7px; top: 21px; bottom: -2px; border-left: 1px solid var(--xg-line);
+}
+.flash-task-events li[data-state=created]::before { background: var(--xg-good) }
+.flash-task-events li[data-state=failed]::before { background: var(--xg-danger) }
+.flash-task-events li[data-state=unknown]::before { background: var(--xg-warning) }
+.flash-task-events .muted { margin-top: 3px }
+.modal-layout--flash-drawer .dialog-section table { table-layout: fixed }
+.modal-layout--flash-drawer .dialog-section :is(td,th) { overflow-wrap: anywhere; white-space: normal }
+@media(max-width: 488px) {
+  .modal-layout--flash-drawer > :is(.modal-body,.modal-head,.modal-foot) { padding-inline: 14px }
+  .modal-layout--flash-drawer .modal-foot :is(button,a),.flash-renew-fields :is(input,select),
+  #flash-auto-renew-form .flash-segments label > span { min-height: 44px }
+  .flash-drawer-metrics { grid-template-columns: 1fr 1fr }
+  .flash-drawer-metrics > div:last-child { grid-column: 1 / -1; border: none; padding-top: 8px }
+  .flash-drawer-metrics > div:last-child span { margin: 0 }
+  .flash-renew-fields:not([hidden]) { grid-template-columns: 1fr }
+  .modal-layout--flash-drawer .modal-foot { gap: 6px }
+  .modal-layout--flash-drawer .modal-foot :is(button,a) { padding-inline: 7px; font-size: 13px }
+}

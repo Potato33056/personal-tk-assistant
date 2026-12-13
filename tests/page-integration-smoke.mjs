@@ -212,6 +212,7 @@ try {
               const close=drawer.getByRole('button',{name:'知道了',exact:true});
               await pointerClick(close);await close.waitFor({state:'hidden'});
               if(id==='flashsales'){
+                if(id==='flashsales')await pointerClick(drawer.locator('[data-action=flash-more]'));
                 const promotionCategory=drawer.locator('[data-promotion-category] summary');
                 await pointerClick(promotionCategory);
                 await pointerClick(drawer.locator('[data-promotion-category-id="77"]'));
@@ -1129,6 +1130,8 @@ try {
         assert.equal(new URL(request.url()).searchParams.get('oec_seller_id'),sellerId);
       };
       const chooseFlashCategory=async(frame,id)=>{
+        const more=frame.locator('[data-action=flash-more][aria-expanded=false]');
+        if(await more.count())await more.click();
         const picker=frame.locator('[data-promotion-category]');
         await picker.locator('summary[aria-label="商品类目"]').click();
         await picker.locator(`[data-promotion-category-id="${id}"]`).click();
@@ -1149,7 +1152,7 @@ try {
         chrome.storage.local.get=async keys=>{const result=await originalGet(keys);for(const key of ['flashGroupSize','discountGroupSize'])if(keys===key||Array.isArray(keys)&&keys.includes(key))self.promotionSmokeGroupReads.push({key,value:result[key]});return result;};
       });
       const waitFlashResult=async(frame,{created=0,failed=0,unknown=0,skipped=0,total=1,interrupted=false,id}={})=>{
-        const title=`${interrupted?'秒杀创建已全部中断':'批量创建完成'}：成功 ${created}${skipped?`，跳过 ${skipped}`:''}${failed?`，失败 ${failed}`:''}`;
+        const title=`${interrupted?'秒杀创建已全部中断':unknown?'创建结果待核对':'批量创建完成'}：成功 ${created}${skipped?`，跳过 ${skipped}`:''}${failed?`，失败 ${failed}`:''}`;
         await frame.getByRole('heading',{name:title,exact:true}).waitFor();
         assert.equal(await frame.locator('[data-promotion-progress-success]').textContent(),String(created));
         assert.equal(await frame.locator('[data-promotion-progress-failed]').textContent(),String(failed));
@@ -1205,6 +1208,7 @@ try {
       assert.equal(await flash.locator('.flash-workspace [data-flash-scope]').count(),0);
       await flash.getByRole('button',{name:'全店创建秒杀活动',exact:true}).waitFor();
       await flash.getByRole('button',{name:'全店创建秒杀活动',exact:true}).click({trial:true});
+      await flash.locator('[data-flash-fold=advanced] summary').click();
       assert.equal(await flash.getByRole('button',{name:'保存秒杀分组配置',exact:true}).isEnabled(),false);
       await flash.locator('body').evaluate(()=>{
         const original=chrome.runtime.sendMessage.bind(chrome.runtime);
@@ -1310,6 +1314,7 @@ try {
       await flash.locator('[data-flash-select="9007199254740993111"]').check();
       await flash.getByRole('button',{name:'(1)个创建秒杀活动',exact:true}).waitFor();
       await flash.locator('[data-flash-select="9007199254740993111"]').uncheck();
+      await flash.locator('[data-flash-fold=limits] summary').click();
       await flash.getByLabel('客户限购',{exact:true}).fill('7');
       assert.equal(await flash.getByLabel('客户限购',{exact:true}).isEnabled(),true);
       await flash.getByRole('button',{name:/^SKU 设置(?: · 已设置)?$/}).click();
@@ -1463,7 +1468,8 @@ try {
       }
       await observePromotionReplies(flash);await flash.getByRole('button',{name:'确定',exact:true}).click();
       await waitFlashResult(flash,{failed:1,total:6,interrupted:true});
-      await flash.getByText('无创建新活动的权限',{exact:true}).waitFor();
+      await flash.getByRole('cell',{name:'无创建新活动的权限',exact:true}).waitFor();
+      await flash.getByRole('listitem').getByText('无创建新活动的权限',{exact:true}).waitFor();
       report.tests.flashSale={authorMenuNotRequired:true,malformedRetry:true,exactSkuId:true,defaultPriceAndSessions:true,
         skuOverrides:true,platformRequest:true,unknownStopsAndPersists:true,permissionDenial:true};
       await flash.getByRole('button',{name:'关闭',exact:true}).click();
@@ -1655,6 +1661,7 @@ try {
           await thai.getByRole('button',{name:'同步商品',exact:true}).click();
         }
         await thai.getByText(title,{exact:true}).waitFor();
+        assert.equal(await thai.locator('#flash-activity [name="lowestSkuReduction"]').locator('..').locator('.number-unit').textContent(),'฿');
         if(local){
           let release;
           heldCountProbe=new Promise(resolve=>{release=resolve;});
@@ -1691,7 +1698,7 @@ try {
             const config=node.querySelector('.flash-config').getBoundingClientRect(),list=node.querySelector('.flash-results').getBoundingClientRect();
             return {sideBySide:config.left>=list.right&&Math.abs(config.top-list.top)<1,
               groupsStacked:groups.slice(1).every((group,index)=>group.top>=groups[index].bottom),
-              titleClamped:product.scrollHeight>product.clientHeight,
+              titleClamped:product.scrollWidth>product.clientWidth&&getComputedStyle(product).textOverflow==='ellipsis',
               panelFits:node.scrollWidth===node.clientWidth,
               tableScrolls:table.scrollWidth>table.clientWidth};
           });
@@ -1875,6 +1882,8 @@ try {
           await thai.locator('#flash-search [name=keyword]').fill('模拟 SKU');
           await thai.getByRole('button',{name:'查询',exact:true}).click();
           await row.waitFor();
+          const more=thai.locator('[data-action=flash-more][aria-expanded=false]');
+          if(await more.count())await more.click();
           const promotionExclusions=thai.locator('[data-promotion-exclusions]');
           await promotionExclusions.locator('summary[aria-label="排除活动"]').click();
           await promotionExclusions.locator('[data-promotion-exclusion-type][value="11"]').check();
@@ -1900,6 +1909,7 @@ try {
           await thai.getByRole('button',{name:'查询',exact:true}).click();
           await row.waitFor();
           assert.equal(readCategory,'77');
+          await thai.locator('[data-flash-fold=advanced] summary').click();
           await thai.locator('[name="groupSize"]').fill('71');
           await thai.getByRole('button',{name:'保存秒杀分组配置',exact:true}).click();
           await thai.getByText('秒杀分组配置已保存。',{exact:true}).waitFor();
@@ -1965,7 +1975,8 @@ try {
         await worker.evaluate(()=>{self.thaiCreateDenied=true;});
         await thai.locator('button[form="flash-activity"]').click();
         await observePromotionReplies(thai);await thai.getByRole('button',{name:'确定',exact:true}).click();
-        await thai.getByText('无创建新活动的权限',{exact:true}).waitFor();
+        await thai.getByRole('cell',{name:'无创建新活动的权限',exact:true}).waitFor();
+        await thai.getByRole('listitem').getByText('无创建新活动的权限',{exact:true}).waitFor();
         await waitFlashResult(thai,{failed:1,interrupted:true});
         assert.equal(await worker.evaluate(async sellerId=>(await chrome.storage.local.get(`flash-sale-pending:TH:${sellerId}`))[`flash-sale-pending:TH:${sellerId}`]),undefined);
         report.tests.flashSaleThai[local?'local':'crossborder']={origin:apiOrigin,timezone:'Asia/Bangkok',pageContextRead:true,readWithUnrelatedHeaders:true,skuPriceAndLimit:true,create:true,permissionDenied:true,verificationRetry:local};

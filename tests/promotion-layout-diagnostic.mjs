@@ -50,7 +50,7 @@ try{
       const availableBottom=main.getBoundingClientRect().bottom;
       return {width:innerWidth,height:innerHeight,tableHeight:table.clientHeight,configWidth:config.width,
         bottomSpace:availableBottom-list.bottom,panesAligned:Math.abs(config.top-list.top)<1&&Math.abs(config.bottom-list.bottom)<1,
-        priceInputsStacked:prices[1].top>=prices[0].bottom&&Math.abs(prices[0].left-prices[1].left)<1,
+        priceInputsAligned:prices[1].left>=prices[0].right&&Math.abs(prices[0].top-prices[1].top)<1,
         footerVisible:footer.getBoundingClientRect().bottom<=availableBottom,
         horizontalOverflow:table.scrollWidth>table.clientWidth||main.scrollWidth>main.clientWidth+1,
         columns};
@@ -63,7 +63,7 @@ try{
     report.widePanel={short,tall};
     assert.ok(tall.tableHeight-short.tableHeight>=360,JSON.stringify(report.widePanel));
     for(const panel of [short,tall]){
-      assert.ok(panel.footerVisible&&panel.panesAligned&&panel.priceInputsStacked&&!panel.horizontalOverflow&&panel.bottomSpace<45,JSON.stringify(panel));
+      assert.ok(panel.footerVisible&&panel.panesAligned&&panel.priceInputsAligned&&!panel.horizontalOverflow&&panel.bottomSpace<45,JSON.stringify(panel));
       assert.ok(panel.configWidth>=330&&panel.configWidth<=390&&panel.columns[4]<=321&&panel.columns[1]>500,JSON.stringify(panel));
     }
   }
@@ -77,21 +77,22 @@ try{
         assert.ok(Math.abs(width('操作')-170)<1);
       }else if(viewport.width===1440){
         assert.ok(width('商品信息')>=250);
-        assert.ok(Math.abs(width('操作')-108)<1);
+        assert.ok(Math.abs(width('操作')-134)<1);
         const geometry=await page.locator('.flash-workspace').evaluate(node=>{
           const rect=selector=>node.querySelector(selector).getBoundingClientRect();
           return {
             headerAction:!!document.querySelector('.heading [data-action=open-flash-activities]'),
             tabsBeforeFilters:rect('.flash-list-toolbar').bottom<=rect('.flash-search').top,
-            groupSaveAfterLimits:rect('.flash-limit-controls').bottom<=rect('.flash-config-group-save').top,
-            scheduleBeforeList:rect('[data-action=flash-schedule]').bottom<=rect('.flash-results').top,
-            configWidth:rect('.flash-config').width,
+            groupSaveAfterLimits:rect('[data-flash-fold=limits]').bottom<=rect('[data-flash-fold=advanced]').top,
+            scheduleBeforeList:document.querySelector('[data-action=flash-schedule]').getBoundingClientRect().bottom<=rect('.flash-results').top,
+            configFits:Math.abs(rect('.flash-config').width-rect('.flash-panes').width*.2925)<1,
             configAfterList:rect('.flash-config').left>rect('.flash-results').right,
           };
         });
-        assert.deepEqual(geometry,{headerAction:true,tabsBeforeFilters:true,groupSaveAfterLimits:true,scheduleBeforeList:true,configWidth:293,configAfterList:true});
+        assert.deepEqual(geometry,{headerAction:true,tabsBeforeFilters:true,groupSaveAfterLimits:true,scheduleBeforeList:true,configFits:true,configAfterList:true});
       }
-      for(const field of ['title','stock','price'])assert.equal(layout.fonts[field].size,'13px');
+      assert.equal(layout.fonts.title.size,'14px');
+      for(const field of ['stock','price'])assert.equal(layout.fonts[field].size,'13px');
       assert.equal(layout.image.width,42);assert.equal(layout.image.height,42);
       assert.ok(layout.rowHeights.every(height=>Math.abs(height-60)<.1));
       assert.equal(layout.documentWidth,viewport.width);
@@ -121,6 +122,7 @@ try{
     await page.setViewportSize({width:320,height:568});
     const mobileRows=await page.locator('.flash-candidate-row').evaluateAll(rows=>rows.map(row=>row.getBoundingClientRect().height));
     assert.ok(mobileRows.every(height=>Math.abs(height-60)<.1),'association details must fit the fixed row on mobile');
+    await page.locator('[data-action=flash-more]').click();
     await page.getByRole('button',{name:'商品类目',exact:true}).click();
     const categorySearch=page.getByRole('searchbox',{name:'搜索商品类目',exact:true});
     await categorySearch.fill('模型');
@@ -159,14 +161,14 @@ try{
         list.scrollTop=200;
         const layout={width:innerWidth,boundsFit:bounds.left>=0&&bounds.right<=innerWidth&&bounds.bottom<=innerHeight,
           headerFits:headerBox.top>=bounds.top&&headerBox.left>=bounds.left,footerFits:footerBox.bottom<=bounds.bottom,
-          sideBySide:batchBox.right<=listBox.left,tableScrolled:list.scrollTop>0,batchButtonsFit,
+          controlsAboveList:batchBox.bottom<=listBox.top+1,tableScrolled:list.scrollTop>0,batchButtonsFit,
           tableHasHorizontalOverflow:list.scrollWidth>list.clientWidth,footerFixed:footer.getBoundingClientRect().top===before};
         list.scrollTop=0;
         return layout;
       });
       report.sku.layouts.push(layout);
       assert.ok(layout.boundsFit&&layout.headerFits&&layout.footerFits&&layout.tableScrolled&&layout.footerFixed&&layout.batchButtonsFit,JSON.stringify(layout));
-      assert.equal(layout.sideBySide,viewport.width>800||viewport.width>=640&&viewport.height<=520);
+      assert.ok(layout.controlsAboveList,JSON.stringify(layout));
       assert.equal(layout.tableHasHorizontalOverflow,viewport.width<=800);
       await page.screenshot({path:path.join(reports,'0.2.41-sku-'+viewport.width+'x'+viewport.height+'.png')});
     }

@@ -72,6 +72,7 @@ try{
   await page.setViewportSize({width:1440,height:900});
  };
  await page.goto(origin+'/app.html?view=flashsales');
+ await page.locator('[data-action=flash-more]').click();
  await page.locator('[data-promotion-category] summary').click();
  await page.locator('[data-promotion-category-id="78"]').waitFor();
  await page.locator('[data-nav=products]').click();

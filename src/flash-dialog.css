@@ -1,0 +1,188 @@
+/* Only flash-sale dialogs opt in. The discount editor keeps its own layout. */
+#modal:has(> [data-flash-dialog]) { --dialog-width: 552px }
+#modal:has(> [data-flash-dialog].flash-sku-editor) { --dialog-width: 1184px }
+[data-flash-dialog] { font-variant-numeric: tabular-nums }
+[data-flash-dialog].modal-layout > :is(.modal-head, .modal-body, .modal-foot) {
+  padding: var(--xg-gap) min(var(--xg-gutter), 4vw);
+  background: var(--xg-surface);
+}
+[data-flash-dialog].modal-layout > .modal-head { align-items: center; gap: 12px }
+#modal [data-flash-dialog].modal-layout > .modal-head h2 { flex: 1; font-size: 18px; line-height: 26px; font-weight: 600 }
+[data-flash-dialog] > .modal-head svg {
+  order: -1;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  border-radius: 8px;
+  color: var(--xg-accent);
+  background: var(--xg-accent-wash);
+}
+[data-flash-dialog] > .modal-head .modal-close:not(:hover) { border-color: transparent; background: transparent }
+[data-flash-dialog] > .modal-body { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: var(--xg-gap); overflow-wrap: anywhere }
+[data-flash-dialog] .notice { padding: 10px 12px; border: 0; font-size: 13px; line-height: 20px; color: var(--xg-progress); background: var(--xg-progress-wash) }
+[data-flash-dialog] .notice.warning { color: var(--xg-warning); background: var(--xg-warning-wash) }
+
+/* Confirmation stays in the shared scrolling body. */
+.flash-confirm-target, .flash-confirm-scope { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between }
+.flash-confirm-target span, .flash-confirm-scope { color: var(--xg-muted); font-size: 13px }
+.flash-confirm-scope { margin-top: -8px; justify-content: flex-start }
+[data-flash-dialog] .flash-confirm-scope [data-flash-scope] { padding: 0; border: 0; color: inherit; background: transparent }
+.flash-confirm-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: var(--xg-gap) 0; border-radius: 9px; background: var(--xg-accent-wash); text-align: center }
+.flash-confirm-counts > div + div { border-inline-start: 1px solid color-mix(in srgb, var(--xg-accent) 18%, var(--xg-surface)) }
+.flash-confirm-counts dt { color: var(--xg-muted); font-size: 13px }
+.flash-confirm-counts dd { margin: 4px 0 0 }
+.flash-confirm-counts strong { font-size: clamp(20px, 5vw, 24px); line-height: 30px; font-weight: 600 }
+.flash-confirm-counts > div:last-child dd { color: var(--xg-accent) }
+[data-flash-dialog] .flash-prefix-field { font-weight: 500 }
+.flash-prefix-field > div { position: relative }
+[data-flash-dialog] .flash-prefix-field input { padding-inline-end: 68px; min-height: var(--xg-control-height) }
+.flash-prefix-field > div small { position: absolute; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); pointer-events: none }
+.flash-prefix-field small { font-weight: 400; line-height: 18px }
+[data-flash-dialog] .modal-body .flash-confirm-details {
+  grid-template-columns: minmax(0, 1fr);
+  overflow: visible;
+  border: none;
+  border-top: 1px solid var(--xg-line);
+  border-radius: 0;
+  padding-top: var(--xg-gap);
+  background: transparent;
+  gap: calc(var(--xg-gap) / 2);
+}
+[data-flash-dialog] .modal-body .flash-confirm-details > div[data-summary-label] {
+  display: grid;
+  grid-template-columns: min(106px, 36%) minmax(0, 1fr);
+  grid-column: 1 / -1;
+  gap: 8px;
+  align-items: start;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 14px;
+  line-height: 22px;
+}
+[data-flash-dialog] .flash-confirm-details dd { text-align: start; font-weight: 500 }
+.flash-confirm-renew { padding-top: var(--xg-gap); border-top: 1px solid var(--xg-line) }
+.flash-confirm-renew label { font-weight: 600 }
+.flash-confirm-renew small { display: block; margin: 4px 0 0 24px }
+.flash-help-topics { display: grid; gap: var(--xg-gap); padding: 0; margin: 0; list-style: none; counter-reset: topic }
+.flash-help-topics li { padding-left: 36px; position: relative }
+.flash-help-topics li::before {
+  content: counter(topic);
+  counter-increment: topic;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 24px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
+  color: var(--xg-accent);
+  background: var(--xg-accent-wash);
+}
+.flash-help-topics p { color: var(--xg-muted); line-height: 22px; margin-top: 4px }
+[data-flash-help] .flash-advantage-notice { color: var(--xg-ink); background: var(--xg-soft) }
+[data-flash-activities] .flash-sku-product img { width: 56px; height: 56px }
+[data-flash-activities] .flash-sku-product small { display: block; margin-top: 4px }
+[data-flash-activities] .dialog-summary { margin: 0; padding: var(--xg-gap); border: 1px solid var(--xg-line); border-radius: 9px; background: var(--xg-surface) }
+
+/* Fit batch controls above the table. Only the table scrolls horizontally. */
+.flash-sku-editor[data-flash-dialog] {
+  max-block-size: min(782px, calc(100dvh - 30px));
+  grid-template:
+    "header" auto
+    "batch" minmax(0, auto)
+    "list" minmax(128px, 1fr)
+    "footer" auto / minmax(0, 1fr);
+  overflow: hidden;
+}
+[data-flash-dialog] > .flash-sku-sidebar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 0 var(--xg-gap);
+  padding: 0 min(var(--xg-gutter), 4vw) var(--xg-gap);
+  border: none;
+  background: var(--xg-soft);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+[data-flash-dialog] .flash-sku-sidebar > :is(.dialog-summary, .sku-batch-heading) {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-inline: max(calc(-1 * var(--xg-gutter)), -4vw);
+  padding: 12px min(var(--xg-gutter), 4vw);
+  border-bottom: 1px solid var(--xg-line);
+  background: var(--xg-surface);
+}
+[data-flash-dialog] .flash-sku-sidebar .dialog-summary .flash-sku-product { flex: 1 1 200px; align-items: center; flex-direction: row; min-width: 0 }
+[data-flash-dialog] .flash-sku-sidebar .dialog-summary .flash-sku-product img { width: 40px; height: 40px }
+[data-flash-dialog] .flash-sku-sidebar .dialog-summary .flash-sku-product strong { -webkit-line-clamp: 1 }
+[data-flash-dialog] .sku-batch-heading { margin-bottom: var(--xg-gap); font-size: 13px }
+[data-flash-dialog] .sku-batch-heading > :last-child { margin-left: auto }
+.flash-sku-count { color: var(--xg-accent); background: var(--xg-accent-wash); border-radius: 6px; padding: 2px 8px; font-weight: 500 }
+[data-flash-dialog] .flash-sku-sidebar .field { font-size: 13px; gap: 6px }
+[data-flash-dialog] .flash-sku-sidebar .toolbar { grid-column: auto; flex-direction: row; margin: 0; padding: 0 }
+[data-flash-dialog] [data-action=apply-flash-sku-batch]:enabled { color: var(--xg-accent); border-color: var(--xg-accent); background: var(--xg-accent-wash) }
+[data-flash-dialog] .flash-number { border-color: var(--xg-control-line) }
+[data-flash-dialog] .flash-number input { min-height: calc(var(--xg-control-height) - 2px) }
+.flash-sku-editor[data-flash-dialog] > .table-wrap { margin: 0; border: 0; border-radius: 0; border-top: 1px solid var(--xg-line) }
+.flash-sku-editor[data-flash-dialog] table { min-width: 994px; table-layout: fixed }
+.flash-sku-editor[data-flash-dialog] th { font-size: 13px; font-weight: 500; color: var(--xg-muted) }
+.flash-sku-editor[data-flash-dialog] th:first-child { width: 80px }
+.flash-sku-editor[data-flash-dialog] th:nth-child(3) { width: 112px }
+.flash-sku-editor[data-flash-dialog] th:nth-child(4) { width: 270px }
+.flash-sku-editor[data-flash-dialog] th:nth-child(5) { width: 134px }
+.flash-sku-editor[data-flash-dialog] th:nth-child(6) { width: 120px }
+.flash-sku-editor[data-flash-dialog] th:last-child { width: 96px }
+.flash-sku-editor[data-flash-dialog] :is(th,td) { padding: calc(var(--xg-gap) / 2) 10px }
+.flash-sku-editor[data-flash-dialog] :is(th,td):first-child { text-align: start; padding-inline: 18px 4px }
+.flash-sku-editor[data-flash-dialog] :is(th,td):nth-child(5) { text-align: end; overflow-wrap: anywhere }
+.flash-sku-editor[data-flash-dialog] :is(th,td):last-child { box-shadow: none; text-align: end }
+.flash-sku-editor[data-flash-dialog] .flash-sku-product-name { font-weight: 600; -webkit-line-clamp: 1 }
+.flash-sku-editor[data-flash-dialog] .flash-sku-name { color: var(--xg-muted); font-weight: 400 }
+.flash-sku-editor[data-flash-dialog] td small { margin-top: 1px }
+.flash-sku-editor[data-flash-dialog] .flash-sku-preview-cell { background: transparent }
+.flash-sku-editor[data-flash-dialog] .flash-sku-preview-cell :is([data-flash-sku-preview], [data-flash-sku-preview-unit]) { color: var(--xg-ink); font-weight: 600 }
+.flash-sku-editor[data-flash-dialog] .flash-sku-preview-cell:has([data-flash-sku-preview-unit][hidden]) strong { color: var(--xg-warning) }
+.flash-sku-editor[data-flash-dialog] .flash-sku-price-controls .flash-sku-mode-trigger { min-height: var(--xg-control-height) }
+@media (max-width: 900px) {
+  [data-flash-dialog] .flash-sku-sidebar { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  [data-flash-dialog] .flash-sku-sidebar .toolbar { grid-column: 1 / -1; margin-top: 10px }
+  .flash-sku-editor[data-flash-dialog] :is(th,td):last-child { box-shadow: -1px 0 0 var(--xg-line) }
+}
+@media (max-width: 600px) {
+  [data-flash-dialog] .flash-sku-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  [data-flash-dialog] .flash-sku-sidebar .field:has([data-batch-limit]) { margin-top: 8px }
+  [data-flash-dialog] .sku-batch-heading > :last-child { margin-left: 0 }
+  [data-flash-dialog] .flash-sku-sidebar > .sku-batch-heading { gap: 6px 10px }
+  [data-flash-dialog] .flash-sku-pagination .page-steps { gap: 3px }
+  [data-flash-dialog] .flash-sku-pagination .page-steps button { padding-inline: 6px; min-width: 28px }
+  [data-flash-dialog] > .modal-foot button.primary { margin-left: auto }
+  .flash-confirm-counts dd { font-size: 12px }
+}
+@media (max-height: 835px) and (min-width: 601px) {
+  [data-flash-confirm].modal-layout > :is(.modal-head, .modal-foot) { padding-block: 10px }
+  [data-flash-confirm].modal-layout > .modal-body { padding-block: 12px; gap: 12px }
+  .flash-confirm-counts { padding-block: 10px }
+  [data-flash-dialog] .modal-body .flash-confirm-details { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 18px; padding-top: 12px }
+  [data-flash-dialog] .modal-body .flash-confirm-details > div[data-summary-label] {
+    grid-template-columns: 96px minmax(0,1fr);
+    font-size: 13px;
+  }
+  [data-flash-dialog] .modal-body .flash-confirm-details > div:not([data-summary-label="商品分组"], [data-summary-label="活动时间"], [data-summary-label="SKU 单独设置"], [data-summary-label="限购设置"], [data-summary-label="活动模式"]) {
+    grid-column: auto;
+  }
+  .flash-confirm-renew { padding-top: 12px }
+}
+@media (max-height: 620px) {
+  [data-flash-dialog].modal-layout > :is(.modal-head,.modal-foot) { padding-block: 6px }
+  .flash-sku-editor[data-flash-dialog] { grid-template-rows: auto minmax(0,auto) minmax(94px,1fr) auto }
+  [data-flash-dialog] .flash-sku-sidebar > :is(.dialog-summary, .sku-batch-heading) { padding-block: 6px }
+  [data-flash-dialog] .flash-sku-sidebar { padding-bottom: 8px }
+}

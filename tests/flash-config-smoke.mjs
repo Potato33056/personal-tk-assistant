@@ -68,6 +68,7 @@ try{
   await editing.goto(origin+'/app.html?view=flashsales');
   await editing.waitForFunction(()=>typeof self.finishConfigRead==='function');
   const trigger=editing.locator('[data-promotion-category] summary');
+  await editing.locator('[data-action=flash-more]').click();
   await trigger.click();
   const picker=editing.locator('[data-promotion-category-search]');
   await editing.locator('[data-promotion-category-id="78"]').waitFor();
@@ -86,6 +87,7 @@ try{
   assert.equal(await trigger.evaluate(summary=>summary.parentElement.open),false);
   assert.equal(await keyword.evaluate(input=>input===document.activeElement),true);
   await editing.close();
+  await form.locator('[data-flash-fold=advanced] summary').click();
   await form.locator('[name="groupSize"]').fill('70.4');
   assert.equal(await form.getByRole('button',{name:'保存秒杀分组配置',exact:true}).isEnabled(),false);
   report.checks.push('focused numeric draft survives async list redraw');
@@ -123,6 +125,7 @@ try{
   assert.equal(await reduction.inputValue(),releasedValue);
   await form.locator('[name="extensionCount"]').fill('1.5');
   assert.equal(await form.locator('[name="extensionCount"]').evaluate(input=>input.checkValidity()),true);
+  await form.locator('[data-flash-fold=limits] summary').click();
   await form.locator('[name="limitTotal"]').fill('1.5');
   assert.equal(await form.locator('[name="limitTotal"]').evaluate(input=>input.checkValidity()),true);
   await form.getByRole('radio',{name:'折扣模式 (% OFF)',exact:true}).check();
@@ -132,7 +135,9 @@ try{
   assert.equal(await form.locator('[name="hours"]').isEnabled(),false);
   await form.getByRole('radio',{name:'按小时顺延',exact:true}).check();
   await form.locator('[data-flash-dependency]:visible').getByText('低价引流',{exact:true}).waitFor();
-  await form.getByText('例: 输入 20 代表减免 20% (即8折)',{exact:true}).waitFor();
+  const equivalent=form.locator('[data-equivalent=lowestSkuDiscount]');
+  assert.equal(await equivalent.getAttribute('title'),'例: 输入 20 代表减免 20% (即8折)');
+  assert.equal(await equivalent.innerText(),'相当于 8.25 折');
   assert.equal(await form.locator('select[name="timeType"],select[name="mode"]').count(),0);
   await page.screenshot({path:'reports/flash-config-desktop.png'});
   await page.setViewportSize({width:390,height:844});
@@ -153,6 +158,7 @@ try{
     await first.click();assert.equal(await query.inputValue(),'Actual product 1');
     await page.locator('#flash-search [type=submit]').click();assert.equal(await page.locator('.flash-candidate-row').count(),1);
     await page.locator('[data-action=reset-flash-filters]').click();assert.equal(await page.locator('.flash-candidate-row').count(),3);
+    if(kind==='flashsales')await form.locator('[data-flash-fold=advanced] summary').click();
     const group=form.locator('[name=groupSize]');await group.fill('80');
     await form.getByRole('button',{name:kind==='discounts'?'保存商品折扣分组配置':'保存秒杀分组配置',exact:true}).click();
     assert.equal(await page.evaluate(kind=>self.controlCalls.saved[kind==='discounts'?'discountGroupSize':'flashGroupSize'],kind),80);
@@ -189,7 +195,9 @@ try{
   assert.equal(await renew.locator('[name=renewDays]').inputValue(),'2');
   assert.equal(await renew.locator('[name=beforeHours]').inputValue(),'24');
   assert.equal(await renew.locator('[name=scope]').inputValue(),'selected');
-  await renew.getByRole('button',{name:'开启并马上开始续',exact:true}).click();
+  const startRenew=page.getByRole('button',{name:'开启并马上开始续',exact:true});
+  assert.equal(await startRenew.evaluate(button=>button.form?.id),'flash-auto-renew-form');
+  await startRenew.click();
   await page.waitForFunction(()=>typeof self.finishRenew==='function');
   assert.equal(await page.evaluate(()=>self.controlCalls.creates[0].products.length),1);
   const progress=page.locator('[data-flash-renew-progress]');

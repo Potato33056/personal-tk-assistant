@@ -11,6 +11,7 @@ import {createReadScheduler,createPagedProductDataset,createMemoizedProductRows,
 import {OPPORTUNITIES_PAGE_SIZE,OPPORTUNITY_PAGE_SIZE_OPTIONS,opportunityColumns,sortOpportunityRows,opportunityCsv,opportunityCategorySelection} from './opportunity-model.js';
 import {FLASH_PAGE_SIZE,FLASH_GROUP_SIZE,FLASH_MAX_GROUP_SIZE,DISCOUNT_GROUP_SIZE,filterFlashSaleProducts,
   buildFlashSaleProducts,buildDiscountProducts,discountSchedule,applyDiscountTimeDefaults,prepareDiscountConfirmation,createFlashSaleTimeline,flashSaleTimelineWindow} from './flash-sale-model.js';
+import {flashPlanEstimate,flashEquivalent,renderFlashSettings,updateFlashHints} from './flash-workspace-ui.js';
 import {appendFlashSaleNameSuffix,flashSaleSplitRetry,loadFlashSaleOccupancy,planFlashSaleWindows,runFlashSaleBatch,waitForNextPromotionBatch} from './flash-sale-task.js';
 import {defaultFlashSchedule,flashContinueStart,flashRenewWindow,flashScheduleKey,flashScheduleReminder,mergeCreatedFlashPeriods,readFlashSchedule,shouldRefreshFlashSchedule,validateFlashAutoRenew} from './flash-sale-schedule.js';
 import {FLASH_SKU_MODES,flashSkuEntries,flashSkuPage,resolveFlashSkuSetting,validFlashSkuValue,flashSkuPrice,editFlashSkuEntry,applyFlashSkuChanges} from './flash-sku-editor.js';
@@ -55,6 +56,11 @@ function flashActionIcon(action){
     'flash-help':'<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4m.1 3h.01"/>',
     'sync-flash':'<path d="M3 10a9 9 0 0 1 15.5-5.5L21 7M21 3v4h-4M21 14a9 9 0 0 1-15.5 5.5L3 17m0 4v-4h4"/>',
     'open-flash-activities':'<path d="M15 3h6v6m0-6L10 14M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6"/>',
+    'flash-schedule':'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M7 3v4m10-4v4M7 14h3m-3 3h6"/>',
+    'open-flash-sku-batch':'<path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/>',
+    'flash-more':'<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
+    'flash-bolt':'<path d="M13 2 3 14h8l-1 8 11-12h-9z"/>',
+    'flash-clock':'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     create:'<path d="M12 5v14M5 12h14"/>'
   };
   return paths[action]?`<svg class="flash-action-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[action]}</svg>`:'';
@@ -230,6 +236,10 @@ function render(){
     ctx.connected?(state.context?'店铺 '+state.context.sellerId:'商家页面已连接'):'本地试运行 · 店铺未连接';
   const actions=state.view==='products'&&!state.titleProduct?productExportAction():
     state.view==='opportunities'?btn('导出商机','export-opportunities',!ctx.canReadOpportunities||opportunities.loading?'disabled':''):
+    state.view==='flashsales'&&ctx.canReadProducts?
+      '<span data-promotion-progress-host></span>'+flashActionButton('注意事项','flash-help')+
+      flashActionButton('秒杀排期','flash-schedule',flashSale.kind==='flashsales'&&flashSale.context?'':'disabled')+
+      flashActionButton('查看店铺活动','open-flash-activities','class="primary"'):
     ['flashsales','discounts'].includes(state.view)?flashActionButton('查看店铺活动','open-flash-activities',`class="primary" ${ctx.canReadProducts?'':'disabled'}`):'';
   flashTableWindow=null;productTableWindow=null;
   root.innerHTML=`<div class="shell${navCollapsed?' nav-collapsed':''}${embeddedPanelId?' embedded':''}${erpDrawer?' erp-drawer':''}${['flashsales','discounts'].includes(state.view)?' flash-page':''}">
@@ -267,6 +277,8 @@ function render(){
   mountCurrencyWorkspace(root.querySelector('[data-currency-workspace]'),currencyRegion||'');
   mountCurrentTitleWorkspace();
   mountPromotionControls();
+  syncFlashHeader();
+  refreshFlashHints();
   if(titleFocus?.node.isConnected&&!titleFocus.node.disabled){titleFocus.node.focus({preventScroll:true});if(typeof titleFocus.start==='number')try{titleFocus.node.setSelectionRange(titleFocus.start,titleFocus.end);}catch{}}
   const generation=scopeGeneration,healthEpoch=ctx.epoch;
   mountCollectionWorkspace(root.querySelector('[data-collection-workspace]'),{scope:collectionScope,trial:!platform.isExtension,
@@ -901,11 +913,23 @@ function promotionTargetSummary(f,creatable,busy){
   const partial=f.items.length<f.total;
   const hidden=f.selected.size&&flashHasFilters(f)&&!f.showExcluded?
     f.selected.size-flashSaleRows(f).reduce((n,row)=>n+Number(f.selected.has(row.id)),0):0;
-  const scope=f.selected.size?'仅使用已勾选商品':flashHasFilters(f)?'未勾选，使用筛选后可参与的商品':
+  const scope=f.kind==='flashsales'?(f.selected.size?'仅勾选商品':flashHasFilters(f)?'筛选后可参与商品':partial?'已读可参与商品':'全店可参与商品'):
+    f.selected.size?'仅使用已勾选商品':flashHasFilters(f)?'未勾选，使用筛选后可参与的商品':
     partial?'未勾选，仅使用已读取的可参与商品':'未勾选，使用全店可参与的商品';
   return `<strong>${creatable.length} 件</strong><span>${scope}</span>`+
     (hidden?caution(`含筛选隐藏的 ${hidden} 件`):'')+
     (f.showExcluded?caution('已排除商品不参与'):partial?caution('仅部分商品已读取'):'');
+}
+function syncFlashHeader(){
+  if(state.view!=='flashsales'||!ctx.canReadProducts)return;
+  const schedule=root.querySelector('[data-action="flash-schedule"]');
+  if(schedule)schedule.disabled=!flashSale.context;
+  const shop=flashSale.context;
+  for(const unit of root.querySelectorAll('.flash-v2 [data-flash-currency]')){
+    unit.textContent=currencyInfoForRegion(shop?.region)?.symbol||'';
+    unit.hidden=!unit.textContent;
+  }
+  if(shop?.sellerId)root.querySelector('.heading .connection').innerHTML=`店铺 ${esc(shop.sellerId)} ${shop.region?`<span class="pill">${esc(shop.region)}</span>`:''}`;
 }
 function flashActivityUrl(){return new URL('/promotion/marketing-tools/management'+(flashSale.kind==='discounts'?'':'?tab=3'),ctx.url).href;}
 const scheduleNow=()=>Math.floor(Date.now()/1000);
@@ -940,44 +964,76 @@ async function refreshLocalFlashSchedule(view,createdPeriods=[]){
   await saveLocalFlashSchedule(view,{snapshot:mergeCreatedFlashPeriods(snapshot,createdPeriods,scheduleNow())});
   return true;
 }
-function renderFlashScheduleDialog(view){
-  const {state:s,scope,error}=view,current=s.snapshot,auto=s.autoRenew,config=auto?.config??scope.config;
+function flashDrawerLayout(title,body,attributes,footer){
+  const icon=flashActionIcon(attributes==='data-flash-schedule'?'flash-schedule':'flash-clock');
+  const header=icon+btn('×','close-modal','class="modal-close" aria-label="关闭" title="关闭"');
+  return dialogLayout(title,body,{size:'flash-drawer',attributes,header,footer});
+}
+function flashScheduleSummary(view){
+  const current=view.state.snapshot;
   const coverage=flashContinueStart(current,scheduleNow(),300).coverageEnd;
+  return `<div class="flash-drawer-metrics">
+    <div><span>进行中</span> <strong>${esc(current?.ongoingCount??'—')}</strong> 场</div>
+    <div><span>待开始</span> <strong>${esc(current?.upcomingCount??'—')}</strong> 场</div>
+    <div><span>连续排至 · 北京时间</span><strong>${coverage?esc(scheduleTime(coverage)):'—'}</strong></div>
+    </div>${!current?`<p class="muted">${flashScheduleReading?'正在读取店铺活动…':'尚未读取店铺活动'}</p>`:''}
+    ${current?.truncated?notice('活动列表已达 20 页读取上限。','warning'):''}
+    ${view.error?notice(view.error,'error'):''}`;
+}
+function renderFlashScheduleDialog(view,refreshOnly=false){
+  const {state:s,scope}=view,auto=s.autoRenew,config=auto?.config??scope.config;
+  const drawer=modal.querySelector('[data-flash-schedule]');
+  // A late schedule response must not replace a field while the user edits the renewal plan.
+  if(refreshOnly&&modal.open&&drawer){
+    drawer.querySelector('[data-flash-coverage]').innerHTML=flashScheduleSummary(view);
+    drawer.querySelector('[data-action=refresh-flash-schedule]').disabled=flashScheduleReading;
+    drawer.querySelector('[data-flash-renew-save]').textContent=flashRenewSaveLabel(view,Number(drawer.querySelector('[name=beforeHours]').value));
+    return;
+  }
   const priceCut=config.mode==='price_cut';
+  const unit=currencyInfoForRegion(scope.context?.region)?.code||'店铺币种';
   const priceFields=(reduction)=>[false,true].map(other=>{
     const name=(other?'other':'lowest')+(reduction?'SkuReduction':'SkuDiscount');
-    return `<label class="field">${other?'其他':'最低价'} SKU ${reduction?'立减':'折扣'}
+    return `<label class="field">${other?'其他':'最低价'} SKU ${reduction?'立减':'折扣'}（${reduction?esc(unit):'% OFF'}）
       <input name="${name}" type="number" min="${reduction?0:1}" ${reduction?'':'max="89"'} step="any" value="${esc(config[name]??'')}" ${priceCut===reduction?'required':'disabled'}></label>`;
   }).join('');
-  const body=`<p>${current?`进行中 ${current.ongoingCount} 场 · 待开始 ${current.upcomingCount} 场${coverage?` · 连续排至 ${esc(scheduleTime(coverage))}（北京时间）`:''}`:'尚未读取店铺活动'}</p>
-    ${current?.truncated?notice('活动列表已达 20 页读取上限。','warning'):''}
-    ${error?notice(error,'error'):''}
-    <div class="actions">${btn('同步秒杀排期','refresh-flash-schedule',flashScheduleReading?'disabled':'')}
-      <label><input type="checkbox" data-flash-remind ${s.remindEnabled?'checked':''}> 秒杀快结束提醒</label></div>
-    <fieldset><legend>创建时间</legend>
+  const body=`<div data-flash-coverage aria-live="polite">${flashScheduleSummary(view)}</div>
+    <div class="flash-drawer-row">
+      <label><input type="checkbox" data-flash-remind ${s.remindEnabled?'checked':''}> 秒杀快结束提醒</label>
+      <button type="button" data-action="refresh-flash-schedule" ${flashScheduleReading?'disabled':''}>${flashActionIcon('sync-flash')}同步秒杀排期</button></div>
+    <fieldset class="flash-start-mode"><legend>创建时间</legend>
       <label><input type="radio" name="flashStartMode" value="soon" ${view.startAfter?'':'checked'}>约 10 分钟后开始</label>
       <label><input type="radio" name="flashStartMode" value="after" ${view.startAfter?'checked':''}>接在现有排期后</label>
     </fieldset>
     <form id="flash-auto-renew-form">
-      <h3>自动续秒杀</h3>
-      <p class="hint">执行时商家后台页需保持打开。${Object.keys(config.skuOverrides??{}).length?'已有 SKU 单独设置会继续使用。':''}</p>
+      <div class="flash-renew-title"><h3>自动续秒杀</h3><span class="pill ${auto?.enabled?'success':''}">${auto?.enabled?'已开启自动续':'自动续未开启'}</span></div>
+      ${auto?.lastMessage?notice(auto.lastMessage,auto.lastResult==='failed'?'warning':''):''}
+      <div class="flash-renew-fields">
       <label class="field">活动标题前缀<input name="prefix" maxlength="30" value="${esc(auto?.config.titlePrefix??config.titlePrefix??'极光秒杀')}"></label>
       <label class="field">商品范围<select name="scope"><option value="all">全店（含新上架）</option>
         ${auto?.ids?.length?`<option value="keep" ${auto.scope==='fixed'?'selected':''}>原来固定的 ${auto.ids.length} 个商品</option>`:''}
         ${scope.selected.size?`<option value="selected" ${!auto?'selected':''}>当前勾选的 ${scope.selected.size} 个商品</option>`:''}</select></label>
+      </div>
+      <div class="flash-renew-fields flash-renew-time">
       <label class="field">每场时长（小时）<input name="hours" type="number" min="0.2" max="72" step="any" required value="${esc(config.hours??4)}"></label>
       <label class="field">每次续（天）<input name="renewDays" type="number" min="0.5" max="7" step="any" required value="${esc((auto?.renewHours??48)/24)}"></label>
-      <label class="field">剩不到多久就续<select name="beforeHours">${[[6,'6 小时'],[12,'12 小时'],[24,'1 天'],[48,'2 天']].map(([hours,label])=>option(hours,label,auto?.beforeHours??24)).join('')}</select></label>
-      <label class="field">活动模式<select name="mode">${option('discount','折扣 (% OFF)',config.mode)}${option('price_cut','立减 (金额)',config.mode)}</select></label>
-      <div data-flash-renew-prices="discount" ${priceCut?'hidden':''}>${priceFields(false)}</div>
-      <div data-flash-renew-prices="price_cut" ${priceCut?'':'hidden'}>${priceFields(true)}</div>
+      <label class="field">剩余时间少于此值就续<select name="beforeHours">${[[6,'6 小时'],[12,'12 小时'],[24,'1 天'],[48,'2 天']].map(([hours,label])=>option(hours,label,auto?.beforeHours??24)).join('')}</select></label>
+      </div>
+      <fieldset><legend>活动模式</legend><div class="flash-segments">
+        <label><input name="mode" type="radio" value="discount" ${priceCut?'':'checked'}><span>折扣 (% OFF)</span></label>
+        <label><input name="mode" type="radio" value="price_cut" ${priceCut?'checked':''}><span>立减 (金额)</span></label>
+      </div></fieldset>
+      <div class="flash-renew-fields" data-flash-renew-prices="discount" ${priceCut?'hidden':''}>${priceFields(false)}</div>
+      <div class="flash-renew-fields" data-flash-renew-prices="price_cut" ${priceCut?'':'hidden'}>${priceFields(true)}</div>
+      <div class="flash-renew-fields">
       <label class="field">每个 SKU 总限购<input name="limitTotal" type="number" min="0" max="999" value="${esc(config.limitTotal??0)}"></label>
       <label class="field">每位买家每个 SKU 限购<input name="limitUser" type="number" min="0" max="999" value="${esc(config.limitUser??0)}"></label>
-      <p>${auto?.enabled?'已开启自动续':'自动续未开启'}${auto?.lastMessage?` · ${esc(auto.lastMessage)}`:''}</p>
-      <div class="actions"><button type="submit" class="primary" data-flash-renew-save>${flashRenewSaveLabel(view,auto?.beforeHours??24)}</button>
-      ${auto?.enabled?btn('关闭自动续','disable-flash-renew')+btn('立即续','run-flash-renew'):''}</div>
+      </div>
+      <p class="notice">执行时商家后台页需保持打开。${Object.keys(config.skuOverrides??{}).length?'已有 SKU 单独设置会继续使用。':''}</p>
     </form>`;
-  modal.innerHTML=dialogLayout('秒杀排期',body,{size:'wide',attributes:'data-flash-schedule'});
+  const footer=`${auto?.enabled?btn('关闭自动续','disable-flash-renew')+btn('立即续','run-flash-renew'):''}
+    <button type="submit" class="primary" form="flash-auto-renew-form" data-flash-renew-save>${flashRenewSaveLabel(view,auto?.beforeHours??24)}</button>`;
+  modal.innerHTML=flashDrawerLayout('秒杀排期',body,'data-flash-schedule',footer);
   if(!modal.open)modal.showModal();
 }
 function flashRenewSaveLabel(view,beforeHours){
@@ -985,17 +1041,87 @@ function flashRenewSaveLabel(view,beforeHours){
   const immediate=!flashTask?.running&&view.state.snapshot&&(coverage===null||coverage-scheduleNow()<=beforeHours*3600);
   return view.state.autoRenew?.enabled?(immediate?'保存并马上开始续':'保存自动续设置'):(immediate?'开启并马上开始续':'开启自动续');
 }
-function renderFlashRenewProgress(task){
-  const counts=summarizePromotionTask(task);
-  const body=`<p>商品 ${task.products} 件${task.period?` · ${task.period.count} 场 · ${esc(scheduleTime(task.period.start))} 至 ${esc(scheduleTime(task.period.end))}（北京时间）`:''}</p>
-    <p role="status">${task.stop&&task.running?'正在停止（等当前批次提交完）':esc(task.currentActivityName||'已完成')} · ${counts.current}/${counts.total} 批</p>
-    <p>已创建 ${counts.created} · 跳过 ${counts.skipped??0} · 失败 ${counts.failed}${counts.unknown?` · 待核对 ${counts.unknown}`:''}</p>
-    ${task.error?notice(task.error,'error'):''}${task.occupancyWarning?notice(task.occupancyWarning):''}
+function flashTaskStatus(task,counts){
+  if(task.running)return [task.stop?'正在停止':'创建中',''];
+  if(counts.unknown)return [task.scope.pending?'待核对':'有未确认结果','warning'];
+  if(counts.failed||task.error)return counts.created?['部分完成','warning']:['创建失败','error'];
+  if(task.stop||counts.stopped)return ['已停止','neutral'];
+  if(counts.skipped&&!counts.created)return ['已跳过','neutral'];
+  return ['创建完成','success'];
+}
+function renderFlashTaskShortcut(host,task){
+  if(!host)return;
+  if(!task){host.hidden=true;host.replaceChildren();return;}
+  const counts=summarizePromotionTask(task),[label,tone]=flashTaskStatus(task,counts);
+  const stop=task.running;
+  // Keep the clickable controls mounted across in-flight progress events.
+  if(!host.querySelector(`[data-promotion-progress-action="${stop?'stop':'reset'}"]`)){
+    host.innerHTML=`<span class="flash-task-shortcut" data-promotion-progress>
+      <button type="button" data-action="flash-task-progress" aria-haspopup="dialog">
+        ${flashActionIcon('flash-clock')}<span data-task-label></span><span><span class="sr-only">进度：</span><strong data-promotion-progress-current></strong>/<span data-task-total></span></span>
+        <span>查看进度</span><span class="sr-only">成功 <span data-promotion-progress-success></span>，失败 <span data-promotion-progress-failed></span><span data-task-other></span></span>
+      </button>
+      ${stop?btn('停止','stop-flash','data-promotion-progress-action="stop"'):btn('重置','reset-flash-task','data-promotion-progress-action="reset"')}
+    </span>`;
+  }
+  host.hidden=false;
+  host.querySelector('[data-task-label]').textContent=label;
+  host.querySelector('[data-promotion-progress]').dataset.tone=tone;
+  host.querySelector('[data-promotion-progress-current]').textContent=counts.current;
+  host.querySelector('[data-task-total]').textContent=counts.total;
+  host.querySelector('[data-promotion-progress-success]').textContent=counts.created;
+  host.querySelector('[data-promotion-progress-failed]').textContent=counts.failed;
+  host.querySelector('[data-task-other]').textContent=`，跳过 ${counts.skipped??0}，待核对 ${counts.unknown}`;
+  host.querySelector('[data-action="flash-task-progress"]').title=`成功 ${counts.created} · 失败 ${counts.failed} · 跳过 ${counts.skipped??0} · 待核对 ${counts.unknown}`;
+  if(stop)host.querySelector('[data-action="stop-flash"]').disabled=task.stop;
+}
+function renderFlashProgressDrawer(task,result=''){
+  const counts=summarizePromotionTask(task),[label,tone]=flashTaskStatus(task,counts);
+  const {autoRenew,running,period,scope}=task;
+  const context=scope.context,activity=counts.currentActivityName||task.results.at(-1)?.name;
+  const pending=!running&&scope.pending&&task.results.some(row=>row.pending?.name===scope.pending.name);
+  const shop=context?.sellerId?`店铺 ${esc(context.sellerId)}`:'当前店铺';
+  const recent=task.results.slice(-50).reverse().map(row=>{
+    const status={created:'已创建',failed:'失败',skipped:'已跳过',unknown:'待核对',stopped:'已停止'}[row.status]??row.status;
+    return `<li data-state="${esc(row.status)}"><b>${esc(status)}</b> ${esc(row.name)}
+      ${row.message||row.id?`<div class="muted">${esc(row.message||`活动 ID ${row.id}`)}</div>`:''}</li>`;
+  }).join('');
+  const summary=`<div class="flash-drawer-row"><strong>${shop} ${esc(context?.region)}</strong><span class="pill ${tone}">${label}</span></div>
+    <div class="flash-task-meter">
+      <div class="flash-drawer-row"><span>批次进度　<strong>${counts.current} / ${counts.total}</strong></span><b>${counts.percent}%</b></div>
+      <progress max="100" value="${counts.percent}" aria-label="活动批次进度"></progress>
+      <div class="flash-drawer-row"><span>已创建 ${counts.created}</span><span>失败 ${counts.failed} · 跳过 ${counts.skipped??0}${counts.unknown?` · 未确认 ${counts.unknown}`:''}</span></div>
+    </div>
+    <dl class="flash-task-facts">
+      <dt>参与商品</dt><dd>${task.products} 件${period?` · 共 ${period.count} 场`:''}</dd>
+      ${period?`<dt>计划时间</dt><dd>${esc(scheduleTime(period.start))} 至 ${esc(scheduleTime(period.end))}（北京时间）</dd>`:''}
+      ${activity?`<dt>${pending?'待核对':running?'当前':'最近'}活动</dt><dd>${esc(pending?scope.pending.name:activity)}</dd>`:''}
+    </dl>
+    ${running?notice(task.stop?'正在停止（等当前批次提交完）':'请保持商家后台打开。停止创建后，已经创建的活动仍然保留。'):''}
+    ${!result&&task.error?notice(task.error,'error'):''}${!result&&task.occupancyWarning?notice(task.occupancyWarning,'warning'):''}
     ${task.log?.map(message=>`<p>${esc(message)}</p>`).join('')??''}
-    <ol>${task.results.slice(-50).map(row=>`<li>${esc(row.name)} · ${esc(row.message??(row.status==='created'?'已创建':row.status))}</li>`).join('')}</ol>`;
-  modal.innerHTML=dialogLayout('自动续进度',body,{size:'wide',attributes:'data-flash-renew-progress',
-    footer:btn('关闭','close-modal')+(task.running?btn('停止','stop-flash-renew',task.stop?'disabled':''):'')});
+    ${pending&&!result?notice('请先到店铺活动记录核对活动名称，避免重复创建。','warning'):''}
+    ${result}
+    ${recent?`<section><h3>执行记录${task.results.length>50?'（最近 50 条）':''}</h3><ol class="flash-task-events">${recent}</ol></section>`:''}`;
+  const action=pending?btn('我已核对活动记录','ack-flash',`class="primary" data-pending-name="${esc(scope.pending.name)}"`):running?
+    btn(autoRenew?'停止':'停止创建',autoRenew?'stop-flash-renew':'stop-flash',task.stop?'disabled':''):
+    autoRenew?btn('关闭','close-modal'):btn('重置创建任务','reset-flash-task');
+  const footer=`<a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">${flashActionIcon('open-flash-activities')}查看店铺活动</a>${action}`;
+  const attr=autoRenew?'data-flash-renew-progress':'data-flash-task-progress';
+  const drawer=modal.open&&modal.querySelector(`[${attr}]`);
+  if(drawer){
+    const body=drawer.querySelector('.modal-body'),scroll=body.scrollTop;
+    body.innerHTML=summary;body.scrollTop=scroll;
+    const foot=drawer.querySelector('.modal-foot');
+    if(!running)foot.innerHTML=footer;
+    else foot.querySelector('button').disabled=task.stop;
+    return;
+  }
+  modal.innerHTML=flashDrawerLayout(autoRenew?'自动续进度':'秒杀创建进度',summary,attr,footer);
   if(!modal.open)modal.showModal();
+}
+function renderFlashRenewProgress(task){
+  renderFlashProgressDrawer(task);
 }
 async function loadLocalFlashSchedule(scope){
   if(scope!==flashSale||scope.kind!=='flashsales'||!scope.context)return null;
@@ -1010,14 +1136,14 @@ async function loadLocalFlashSchedule(scope){
 async function openLocalFlashSchedule(force=false){
   const view=await loadLocalFlashSchedule(flashSale);
   if(!view)return;
-  renderFlashScheduleDialog(view);
+  renderFlashScheduleDialog(view,force);
   if(flashScheduleReading||view.state.snapshot&&!force)return;
-  flashScheduleReading=true;view.error='';renderFlashScheduleDialog(view);
+  flashScheduleReading=true;view.error='';renderFlashScheduleDialog(view,true);
   try{await refreshLocalFlashSchedule(view);}
   catch(error){view.error=error.message;}
   finally{
     flashScheduleReading=false;
-    if(view===flashSchedule&&modal.open&&modal.querySelector('[data-flash-schedule]'))renderFlashScheduleDialog(view);
+    if(view===flashSchedule&&modal.open&&modal.querySelector('[data-flash-schedule]'))renderFlashScheduleDialog(view,true);
   }
 }
 async function saveLocalFlashSchedule(view,change){
@@ -1109,7 +1235,8 @@ function mountPromotionControls(){
   const f=flashSale,isCurrent=()=>flashSale===f&&state.view===f.kind;
   if(f.kind==='flashsales'&&platform.isExtension)watchLocalFlashSchedule();
   const host=root.querySelector('[data-promotion-progress-host]');
-  promotionProgressController=mountPromotionProgress(host,{state:flashTask?.scope===f?flashProgressState(flashTask):{},isCurrent,
+  if(f.kind==='flashsales')renderFlashTaskShortcut(host,flashTask?.scope===f?flashTask:null);
+  else promotionProgressController=mountPromotionProgress(host,{state:flashTask?.scope===f?flashProgressState(flashTask):{},isCurrent,
     onStop:()=>{if(flashTask?.running){flashTask.stop=true;toast('正在停止创建...');}},
     onReset:()=>{if(!flashTask?.running){flashTask=null;render();}}});
   promotionFilterControllers.push(mountPromotionCategory(root.querySelector('[data-promotion-category]'),{
@@ -1143,7 +1270,7 @@ function renderFlashTableWindow({state:f,rows,start}){
         <div class="product-details"><p class="product-title" title="${title}">${title}</p>
         <small class="product-id">ID: <span>${product.id}</span></small></div></div></td>
       <td>${esc(product.stock??'—')}</td><td>${esc(low?high&&low!==high?`${low} ~ ${high}`:low:'—')}</td>
-      <td>${activities.length?`<span class="pill flash-promotion-name" title="${esc(activities.join('、'))}">${esc(activities[0])}</span>${product.activityDetails?.length>1?btn(`（+${product.activityDetails.length}个活动）`,'flash-activity-details',`data-id="${product.id}" class="flash-activity-more"`):''}`:
+      <td>${activities.length?`<span class="pill flash-promotion-name" title="${esc(activities.join('、'))}">${esc(activities[0])}</span>${flashActivityLink(product,f.kind)}`:
         product.overlapping?'<span class="pill">存在重叠活动</span>':'—'}</td>
       <td><div class="flash-row-actions">${f.showExcluded?(f.excluded.has(product.id)?btn('恢复','flash-restore',`data-id="${product.id}" class="flash-restore" ${disabled||!f.context?'disabled':''}`):'<span class="pill warning">存在活动已排除</span>'):
         skuButton+btn('排除','flash-exclude',`data-id="${product.id}" class="flash-exclude" ${disabled||!f.context?'disabled':''}`)}</div></td></tr>`;
@@ -1162,6 +1289,14 @@ root.addEventListener('scroll',event=>{
     table.querySelector('tbody').innerHTML=renderFlashTableWindow(view);
   });
 },true);
+function flashActivityLink(product,kind){
+  const total=product.activityDetails?.length;
+  if(!total||total<=1)return '';
+  const label=`（+${total}个活动）`;
+  const attributes=`data-id="${product.id}" class="flash-activity-more"`;
+  return kind==='discounts'?btn(label,'flash-activity-details',attributes):
+    btn(`共 ${total} 项`,'flash-activity-details',`${attributes} aria-label="${label}" title="查看 ${total} 个关联活动"`);
+}
 function flashNumberControls(name,label,disabled=false){
   return `<span class="flash-number-controls">${[[1,'增加','M4 8l4-4 4 4'],[-1,'减少','M4 4l4 4 4-4']].map(([direction,action,d])=>`<button type="button" data-action="step-flash-number" data-number-field="${name}" data-direction="${direction}" tabindex="-1" aria-label="${action}${esc(label)}" ${disabled?'disabled':''}><svg viewBox="0 0 16 12" width="12" height="10" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>`).join('')}</span>`;
 }
@@ -1181,6 +1316,11 @@ function captureFlashConfigInput(input){
     if(save)save.disabled=flashGroupUnchanged()||flashSale.groupSizeSaving===true||flashTask?.running===true;
   }else flashSale.config={...flashSale.config,[input.name]:input.value};
   refreshFlashNumberControls(input);
+  if(flashSale.kind==='flashsales')refreshFlashHints();
+}
+function refreshFlashHints(){
+  const form=root.querySelector('.flash-v2 #flash-activity');
+  if(form)updateFlashHints(form,flashSale,flashSchedule?.scope===flashSale&&flashSchedule.startAfter);
 }
 function refreshFlashNumberControls(input){
   if(!input.hasAttribute?.('data-config-number'))return;
@@ -1231,18 +1371,21 @@ function flashSaleWorkspace(scrollTop=scrollPositions.get(state.view)?.tableTop?
     if(field.type==='datetime-range')return `<fieldset class="flash-date-range" ${attributes}><legend><span class="required-mark" aria-hidden="true">*</span>${esc(field.label)}</legend>
       <label class="field">开始<input type="datetime-local" name="start" ${discount?'step="1"':''} value="${esc(f.config.start)}" required ${hidden?'disabled':''}></label>
       <label class="field">结束<input type="datetime-local" name="end" ${discount?'step="1"':''} value="${esc(f.config.end)}" required ${hidden?'disabled':''}></label></fieldset>`;
-    const unit={hours:'h',extensionCount:'次',lowestSkuDiscount:'% OFF',otherSkuDiscount:'% OFF',limitTotal:'件',limitUser:'件'}[field.key];
-    const prefix=field.key.endsWith('Reduction')?'$':'';
+    const unit={hours:'小时',extensionCount:'次',lowestSkuDiscount:'% OFF',otherSkuDiscount:'% OFF',limitTotal:'件',limitUser:'件'}[field.key];
+    const prefix=field.key.endsWith('Reduction');
     const hint=field.key==='lowestSkuDiscount'?'例: 输入 20 代表减免 20% (即8折)':field.key==='otherSkuDiscount'?'例: 输入 10 代表减免 10% (即9折)':
       discount&&field.key==='limitTotal'?'每个 SKU 的总限购量，0 或不填则不限制':discount&&field.key==='limitUser'?'每位客户对每个商品的限购量，0 或不填则不限制':'';
     const required=field.default!=null,low=field.key==='lowestSkuDiscount'||field.key==='lowestSkuReduction';
     const discountLimit=discount&&['limitTotal','limitUser'].includes(field.key);
     const precision=discountLimit?'data-number-precision="0"':'';
-    return `<label class="field" ${attributes}>${discountLimit?'':`<span class="flash-field-label"><span>${required?'<span class="required-mark" aria-hidden="true">*</span>':''}${esc(field.label)}</span>${low?' <span class="pill flash-low-price" aria-hidden="true">低价引流</span>':''}</span>`}
-      <span class="flash-number">${prefix?`<span class="number-unit" aria-hidden="true">${prefix}</span>`:''}<input name="${field.key}" aria-label="${esc(field.label)}" type="number" value="${esc(value)}"
+    const labelText=discount?field.label:field.key==='hours'?'每场时长':field.label.replace(/ (折扣|立减)$/,'');
+    const help=!discount&&hint?`<small class="flash-equivalent" data-equivalent="${field.key}" title="${esc(hint)}"></small>`:
+      hint?`<small class="flash-field-help">${esc(hint)}</small>`:'';
+    return `<label class="field" ${attributes}>${discountLimit?'':`<span class="flash-field-label"><span>${required?'<span class="required-mark" aria-hidden="true">*</span>':''}${esc(labelText)}</span>${low?' <span class="pill flash-low-price" aria-hidden="true">低价引流</span>':''}</span>`}
+      <span class="flash-number">${prefix?`<span class="number-unit" aria-hidden="true" data-flash-currency>${discount?'$':''}</span>`:''}<input name="${field.key}" aria-label="${esc(field.label)}" type="number" value="${esc(value)}"
       ${field.min!=null?`min="${field.min}"`:''} ${field.max!=null?`max="${field.max}"`:''} step="any" data-config-number data-number-step="${field.step??1}" ${precision}
       ${required?'required':''} ${hidden?'disabled':''} ${discountLimit?`placeholder="${esc(field.label)}"`:''}>
-      ${flashNumberControls(field.key,field.label,hidden)}${unit?`<span class="number-unit" aria-hidden="true">${unit}</span>`:''}</span>${hint?`<small class="flash-field-help">${esc(hint)}</small>`:''}</label>`;
+      ${flashNumberControls(field.key,field.label,hidden)}${unit?`<span class="number-unit" aria-hidden="true">${unit}</span>`:''}</span>${help}</label>`;
   }
   const all=current.length>0&&current.every(row=>f.selected.has(row.id));
   const listBusy=busy||!discount&&f.loading&&!f.categoryLoading;
@@ -1250,7 +1393,7 @@ function flashSaleWorkspace(scrollTop=scrollPositions.get(state.view)?.tableTop?
     ${btn('保存','save-flash-group',`aria-label="保存${label}分组配置" ${flashGroupUnchanged(f)||f.groupSizeSaving||flashTask?.running?'disabled':''}`)}</div>`;
   const candidateTabs=[['available','商品',activeCount,!f.showExcluded],['excluded','已排除',excludedCount,f.showExcluded]].map(([view,name,count,pressed])=>
       `<button type="button" data-action="flash-list" data-view="${view}" aria-label="${name}（${count}）" aria-pressed="${pressed}" ${listBusy?'disabled':''}><span class="flash-tab-label">${name}</span><span class="flash-tab-count">${count}</span></button>`).join('');
-  const bulkSkuButton=f.showExcluded?'':btn('批量设置 SKU','open-flash-sku-batch',!busy&&!f.loading&&f.context&&flashCreationRows(f).length?'':'disabled');
+  const bulkSkuButton=f.showExcluded?'':(discount?btn:flashActionButton)('批量设置 SKU','open-flash-sku-batch',!busy&&!f.loading&&f.context&&flashCreationRows(f).length?'':'disabled');
   const syncButton=flashActionButton('同步商品','sync-flash',`title="${f.query.categoryId?'重新查询当前类目的商品':'从第一页重新加载店铺全量商品'}" ${f.loading||f.showExcluded||flashTask?.running?'disabled':''}`);
   const listStatus=`${f.loading&&!f.categoryLoading&&f.total!==null?`<span class="pill">正在加载全店商品（${Math.ceil(f.items.length/FLASH_PAGE_SIZE)}/${Math.ceil(f.total/FLASH_PAGE_SIZE)} 页）</span>`:''}
     ${f.categoryProgress?`<span class="pill">正在查询类目商品（${Math.ceil(f.categoryProgress.loaded/FLASH_PAGE_SIZE)}/${Math.ceil(f.categoryProgress.total/FLASH_PAGE_SIZE)} 页）</span>`:''}
@@ -1258,18 +1401,22 @@ function flashSaleWorkspace(scrollTop=scrollPositions.get(state.view)?.tableTop?
     ${!f.loading&&f.total!==null&&f.items.length<f.total?`<span class="pill warning">当前为部分商品：已加载 ${f.items.length}/${f.total} 个商品</span>`:''}
     ${f.showExcluded&&f.excluded.size?btn('全部恢复','flash-restore-all',busy?'disabled':''):''}
     ${f.selected.size?`<span>已选 ${f.selected.size} 个商品</span>`:''}`;
-  return `<div class="flash-workspace ${discount?'flash-workspace--discount':'flash-workspace--flash'}" style="--flash-row-height:${flashRowHeight(f)}px"><div data-flash-notices>${f.error?`<div role="alert">${notice(f.error,'error')}</div>`:''}
+  const previous=root.querySelector('.flash-v2');
+  const more=previous?.querySelector('[data-action="flash-more"]')?.getAttribute('aria-expanded')==='true';
+  const filtersActive=!!(filters.categoryId||f.promotionTypes.length);
+  const folds=Object.fromEntries(Array.from(previous?.querySelectorAll('[data-flash-fold]')??[],node=>[node.dataset.flashFold,node.open]));
+  const extraFilters=`<div data-promotion-category></div>${f.showExcluded?'':'<div data-promotion-exclusions></div>'}`;
+  return `<div class="flash-workspace ${discount?'flash-workspace--discount':'flash-workspace--flash flash-v2'}" style="--flash-row-height:${flashRowHeight(f)}px"><div data-flash-notices>${f.error?`<div role="alert">${notice(f.error,'error')}</div>`:''}
     ${f.snapshotError?`<div role="alert">${notice(f.snapshotError,'error')}</div>`:''}
     ${f.categoryError?`<div role="alert">${notice(`类目筛选未完成：${f.categoryError}。当前保留上次查询结果，请重新查询或重置筛选。`,'error')}${btn('重试类目查询','retry-flash-category',f.loading?'disabled':'')}</div>`:''}
     ${f.pending?`<div class="surface" role="alert"><p>「${esc(f.pending.name)}」活动操作结果待确认。</p><div class="actions">
       <a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">查看商家活动记录</a>${btn('我已核对活动记录','ack-flash')}</div></div>`:''}</div>
-    <div data-promotion-progress-host>${flashTask?.scope===f?renderPromotionProgress(flashProgressState(flashTask)):''}</div>
+    ${discount?`<div data-promotion-progress-host>${flashTask?.scope===f?renderPromotionProgress(flashProgressState(flashTask)):''}</div>
     <div class="toolbar tk-promotion-overview">
       <div id="tk-promotion-target" role="status">${promotionTargetSummary(f,creatable,busy)}</div>
-      ${!discount?`<span class="actions" data-flash-schedule-banner>${flashScheduleBanner(f)}</span>${btn('秒杀排期','flash-schedule',f.context?'':'disabled')}`:''}
-    </div>
+    </div>`:`<div class="actions" data-flash-schedule-banner>${flashScheduleBanner(f)}</div>`}
     <div class="flash-panes">
-    <form id="flash-activity" class="surface flash-config" aria-labelledby="flash-config-title">
+    ${discount?`<form id="flash-activity" class="surface flash-config" aria-labelledby="flash-config-title">
       <div class="flash-config-head"><h2 id="flash-config-title">${label}活动配置</h2></div>
       <div class="flash-config-groups">
         <section class="flash-config-group" aria-labelledby="flash-time-title"><h3 id="flash-time-title">时间设置</h3>
@@ -1281,15 +1428,16 @@ function flashSaleWorkspace(scrollTop=scrollPositions.get(state.view)?.tableTop?
       </div>
       <div class="flash-config-group-save">${groupSizeControls}</div>
       <div class="flash-config-footer"><button class="primary" type="submit" form="flash-activity" aria-label="${esc(flashCreationLabel(f))}" aria-describedby="tk-promotion-target" ${creatable.length?'':'disabled'}>${flashActionIcon('create')}${esc(flashCreationLabel(f))}</button></div>
-    </form>
+    </form>`:renderFlashSettings({f,fields,groupSizeControls,scope:promotionTargetSummary(f,creatable,busy),creatable,busy,excluded:excludedCount,
+      filtered:flashHasFilters(f),creationLabel:flashCreationLabel(f),icon:flashActionIcon,esc,folds,maxGroup:FLASH_MAX_GROUP_SIZE})}
     <section class="surface flash-results" aria-label="${label}商品">
-    <div class="flash-list-toolbar"><div class="actions flash-candidate-tabs">${candidateTabs}</div><div class="actions flash-list-actions">${flashActionButton('注意事项','flash-help')}${syncButton}${bulkSkuButton}</div></div>
+    <div class="flash-list-toolbar"><div class="actions flash-candidate-tabs">${candidateTabs}</div><div class="actions flash-list-actions">${discount?flashActionButton('注意事项','flash-help'):''}${syncButton}${bulkSkuButton}</div></div>
     <form id="flash-search" class="toolbar flash-search flash-list-filters">
-      <input type="search" name="productIds" aria-label="商品 ID 或 SKU ID（逗号分隔）" title="多个 ID 用逗号分隔" placeholder="商品 ID / SKU ID" value="${esc(filters.productIds)}" ${busy?'disabled':''}>
+      <input type="search" name="productIds" aria-label="商品 ID 或 SKU ID（逗号分隔）" title="多个 ID 用逗号分隔" placeholder="商品 ID / SKU ID${discount?'':'，逗号分隔'}" value="${esc(filters.productIds)}" ${busy?'disabled':''}>
       <input type="search" name="keyword" aria-label="商品标题或 SKU 名称" placeholder="商品标题 / SKU 名称" value="${esc(filters.keyword)}" ${busy?'disabled':''}>
-      <div data-promotion-category></div>
-      ${f.showExcluded?'':'<div data-promotion-exclusions></div>'}
+      ${discount?extraFilters:flashActionButton(filtersActive?'更多筛选 · 已选':'更多筛选','flash-more',`aria-expanded="${more}" aria-controls="flash-extra-filters"`)}
       ${btn('重置','reset-flash-filters',busy?'disabled':'')}<button type="submit" class="primary" ${busy||f.categoryLoading?'disabled':''}>查询</button>
+      ${discount?'':`<div id="flash-extra-filters" ${more?'':'hidden'}>${extraFilters}</div>`}
       <span role="status" class="sr-only">${esc(status)}</span></form>
       ${listStatus.trim()?`<div class="actions flash-list-status">${listStatus}</div>`:''}
     <div class="table-wrap flash-table-wrap" tabindex="0" role="region" aria-label="${label}候选商品"><table class="flash-table${f.showExcluded?' flash-excluded-table':''}" aria-rowcount="${current.length+1}">
@@ -1298,7 +1446,7 @@ function flashSaleWorkspace(scrollTop=scrollPositions.get(state.view)?.tableTop?
       <th>${f.showExcluded?'':`<input type="checkbox" data-flash-all aria-label="勾选本页商品" ${all?'checked':''} ${!current.length||f.loading||busy?'disabled':''}>`}</th>
       <th>商品信息</th><th>库存</th><th aria-sort="${f.sort==='asc'?'ascending':f.sort==='desc'?'descending':'none'}">${btn(`原价 ${f.sort==='asc'?'↑':f.sort==='desc'?'↓':'↕'}`,'flash-sort',busy?'disabled':'')}</th><th>关联活动</th><th>操作</th></tr></thead><tbody>
       ${flashTableWindow?renderFlashTableWindow(flashTableWindow):`<tr><td class="empty" colspan="6"><span class="empty-message">${f.error?'读取失败':f.loading?'正在读取…':f.showExcluded?'暂无已排除商品':complete?(Object.values(f.query).some(Boolean)?'没有符合搜索条件的商品':`暂无符合条件的${label}候选商品`):'尚未读取'}</span></td></tr>`}
-    </tbody></table></div>${f.showExcluded?'':`<div class="pagination">${flashPageButton('上一页',page-1,page<=1||listBusy,'collapse')}
+    </tbody></table></div>${f.showExcluded?'':`<div class="pagination">${discount?'':`<span class="flash-page-count">${complete?'共':'已加载'} ${rows.length} 件 · 全选仅勾选本页</span>`}${flashPageButton('上一页',page-1,page<=1||listBusy,'collapse')}
       <span>${page} / ${pageCount}</span>${flashPageButton('下一页',page+1,page>=pageCount||listBusy,'expand')}
       ${discount?'':`<label>每页 <select data-flash-page-size aria-label="秒杀商品每页条数" ${listBusy?'disabled':''}>${flashDisplaySizes.map(value=>option(value,value,pageSize)).join('')}</select> 条</label>`}</div>`}</section></div></div>`;
 }
@@ -1308,7 +1456,7 @@ function refreshFlashList(){
   if(!table){render();return;}
   const template=document.createElement('template');template.innerHTML=flashSaleWorkspace(table.scrollTop);
   const next=template.content;
-  for(const selector of ['[data-flash-notices]','#tk-promotion-target','#flash-search [role="status"]','.flash-list-status','.flash-table-wrap','.flash-results>.pagination']){
+  for(const selector of ['[data-flash-notices]',current.matches('.flash-v2')?'[data-flash-overview]':'#tk-promotion-target','[data-override-hint]','#flash-search [role="status"]','.flash-list-status','.flash-table-wrap','.flash-results>.pagination']){
     updateWorkspaceContent(current,next,selector);
   }
   const currentStatus=current.querySelector('.flash-list-status'),nextStatus=next.querySelector('.flash-list-status');
@@ -1316,7 +1464,9 @@ function refreshFlashList(){
   if(!currentStatus&&nextStatus)table.before(nextStatus);
   const master=table.querySelector('[data-flash-all]');
   if(master)master.indeterminate=!master.checked&&!!flashTableWindow?.rows.some(product=>flashSale.selected.has(product.id));
-  const selectors=['.flash-list-toolbar button','[data-action="flash-schedule"]','#flash-search [type="submit"]',
+  syncFlashHeader();
+  refreshFlashHints();
+  const selectors=['.flash-list-toolbar button','[data-action="flash-more"]','#flash-search [type="submit"]',
     '.flash-config-footer button','.flash-config-group-save [data-action="save-flash-group"]'];
   for(const selector of selectors){
     const buttons=current.querySelectorAll(selector),updated=next.querySelectorAll(selector);
@@ -1628,34 +1778,65 @@ async function changeFlashExclusion(button,id,remove=false){
     if(f===flashSale)render();
   }finally{button.disabled=false;}
 }
+function flashDialogHeader(icon){
+  return icon+btn('×','close-flash-dialog','class="modal-close" aria-label="关闭" title="关闭"');
+}
 function showFlashHelp(){
   const discount=flashSale.kind==='discounts';
   const advantage=discount||saved.jg_flash_sale_advantage_closed?'':`<aside class="notice flash-advantage-notice"><div class="flash-advantage-head"><h3>秒杀功能优势</h3>${btn('×','close-flash-advantage','aria-label="关闭秒杀功能优势提示"')}</div><div class="flash-advantage-items"><p>增加商品卡点击率、订单转化率</p><p>批量1小时秒杀，倒计时紧迫感促进买家下单！</p><p>低价SKU引流，商品卡显示最低价，下单其他是正常价</p><p>大卖商家都在做的运营操作，必备！</p></div></aside>`;
-  modal.innerHTML=dialogLayout(discount?'商品折扣活动要求':'秒杀活动要求｜官方',`<h3>核心要求</h3>${discount?`<p>促销期必须长于 10 分钟，少于 90 天。</p>
+  const help=discount?`<h3>核心要求</h3><p>促销期必须长于 10 分钟，少于 90 天。</p>
     <p>输入 30 表示减免 30%，即按原价的 70% 销售。</p>
     <p>每组商品创建一个折扣活动，超过分组数量时自动拆分，可在当前活动配置中调整每组商品数。</p>
     <p>活动类型筛选依据当前候选商品的活动标记，所选时间段的最终冲突以平台创建校验结果为准。</p>`:
-    '<p>1. 秒杀价必须低于该商品过去 14 天内的最低价。</p><p>2. 若该时间段内无成交记录，则秒杀价仅需低于原价。</p>'}${advantage}`,
-    {header:'',footer:btn('知道了','close-modal','class="primary"'),size:'compact'});
+    `<ol class="flash-help-topics">
+       <li><h3>先确认参与商品</h3><p>勾选后按已选商品创建，包含跨页和筛选隐藏的勾选项。未勾选时按当前筛选结果创建，无筛选时使用全店可参与商品。</p></li>
+       <li><h3>检查秒杀价格</h3><p>1. 秒杀价必须低于该商品过去 14 天内的最低价。</p><p>2. 若该时间段内无成交记录，则秒杀价仅需低于原价。</p><p>单独设置的 SKU 优先使用各自的设置。</p></li>
+       <li><h3>核对场次与分组</h3><p>顺延次数不含首场。每场按已保存的分组上限拆分商品，提交后还会核对已有活动的时间冲突。</p></li>
+       <li><h3>核对排期和自动续期</h3><p>自定义时间按店铺当地时间填写，排期概览使用北京时间。自动续期需要保持商家后台打开。</p></li>
+       <li><h3>创建结果待核对时</h3><p>先到店铺活动记录中核对活动名称，避免重复创建。</p></li>
+     </ol>${advantage}`;
+  modal.innerHTML=dialogLayout(discount?'商品折扣活动要求':'秒杀注意事项',help,
+    {header:discount?'':flashDialogHeader(flashActionIcon('flash-help')),attributes:discount?'':'data-flash-dialog data-flash-help',
+      footer:btn('知道了','close-modal','class="primary"'),size:'compact'});
   if(!modal.open)modal.showModal();
 }
 function showFlashActivityDetails(id){
   const product=flashSale.items.find(item=>item.id===id)||flashSale.excluded.get(id);
   if(!product?.activityDetails?.length)return;
-  modal.innerHTML=dialogLayout(`${product.name||'商品'}的关联活动`,product.activityDetails.map(activity=>`<article class="dialog-summary">
+  const discount=flashSale.kind==='discounts';
+  const summary=discount?'':`<div class="flash-sku-product">${safeUrl(product.image)?`<img src="${esc(safeUrl(product.image))}" alt="">`:''}
+    <div><strong title="${esc(product.name)}">${esc(product.name||'商品')}</strong><small class="muted">商品 ID　${esc(product.id)}</small></div></div>`;
+  modal.innerHTML=dialogLayout(discount?`${product.name||'商品'}的关联活动`:'关联活动',summary+product.activityDetails.map(activity=>`<article class="dialog-summary">
     <p><strong>${esc(activity.name||activity.id||`活动类型 ${activity.promotionDetailType}`)}</strong></p>
     <p class="muted">ID: ${esc(activity.id||'-')} · type: ${esc(activity.promotionDetailType??'-')}</p></article>`).join(''),
-    {header:'',footer:btn('知道了','close-modal','class="primary"')});
+    {header:discount?'':flashDialogHeader(navIcon('workbench-orders')),attributes:discount?'':'data-flash-dialog data-flash-activities',
+      footer:btn('知道了','close-modal','class="primary"')});
   if(!modal.open)modal.showModal();
 }
-function flashConfirmationDetails(f,products){
+function flashConfirmationDetails(f,products,plan){
   const config=f.config,discount=f.kind==='discounts',fields=[['时间类型',discount||config.timeType==='custom'?'自定义时间':'按小时顺延']];
   if(discount||config.timeType==='custom')fields.push(['活动时间',`${String(config.start??'').replace('T',' ')} ~ ${String(config.end??'').replace('T',' ')}`]);
-  if(!discount)fields.push(['持续时长',`${config.hours} 小时`]);
-  if(!discount&&config.timeType!=='custom')fields.push(['顺延次数',`${config.extensionCount} 次`]);
+  if(!discount&&config.timeType==='hours'){
+    fields.push(['开始时间',plan.config.startAt?'接在现有排期后':'约 10 分钟后开始'],
+      ['每场时长',`${config.hours} 小时`],['顺延次数',`${config.extensionCount} 次`]);
+  }
+  if(!discount){
+    const batches=plan.batches;
+    const sizes=batches.length<=3?batches.map(batch=>batch.length+' 件').join('、'):`每组最多 ${config.groupSize} 件`;
+    fields.push(['商品分组',`每场 ${batches.length} 组（${sizes}）`]);
+  }
   fields.push(['活动模式',discount||config.mode==='discount'?'折扣模式':'立减模式']);
-  if(discount||config.mode==='discount')fields.push(['最低价SKU折扣',`${config.lowestSkuDiscount}% OFF`],['其他SKU折扣',`${config.otherSkuDiscount}% OFF`]);
-  else fields.push(['最低价SKU立减',`$${config.lowestSkuReduction}`],['其他SKU立减',`$${config.otherSkuReduction}`]);
+  if(discount||config.mode==='discount'){
+    const rate=value=>{
+      const equivalent=discount?'':flashEquivalent(value);
+      return `${value}% OFF${equivalent?`（${equivalent}）`:''}`;
+    };
+    fields.push(['最低价SKU折扣',rate(config.lowestSkuDiscount)],['其他SKU折扣',rate(config.otherSkuDiscount)]);
+  }else{
+    const unit=currencyInfoForRegion(f.context?.region)?.code||'店铺币种';
+    fields.push(['最低价SKU立减',`${config.lowestSkuReduction} ${unit}`],['其他SKU立减',`${config.otherSkuReduction} ${unit}`]);
+  }
+  if(!discount&&!Number(config.limitTotal)&&!Number(config.limitUser))fields.push(['限购设置','统一设置不限购']);
   if(Number(config.limitTotal))fields.push([discount?'每个 SKU 总限购':'活动总限购',`${config.limitTotal} 件`]);
   if(Number(config.limitUser))fields.push([discount?'每个商品客户限购量':'单用户限购',`${config.limitUser} 件`]);
   const overrides=products.reduce((count,product)=>count+Object.keys(config.skuOverrides?.[product.id]??{}).length,0);
@@ -1663,8 +1844,36 @@ function flashConfirmationDetails(f,products){
   const queried=filterFlashSaleProducts(f.items,f.query);
   const excluded=queried.filter(product=>f.excluded.has(product.id)).length;
   const activityExcluded=queried.filter(product=>!f.excluded.has(product.id)&&product.activityTypes?.some(type=>f.promotionTypes.includes(type))).length;
-  return `${!f.selected.size&&excluded?`<p>排除 ${excluded} 个商品</p>`:''}${activityExcluded?`<p>按活动类型排除 ${activityExcluded} 个商品</p>`:''}
-    <dl class="flash-confirm-details">${fields.map(([label,value])=>`<div data-summary-label="${esc(label)}"><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`;
+  const exclusions=`${!f.selected.size&&excluded?`<p>排除 ${excluded} 个商品</p>`:''}${activityExcluded?`<p>按活动类型排除 ${activityExcluded} 个商品</p>`:''}`;
+  const details=`<dl class="flash-confirm-details">${fields.map(([label,value])=>`<div data-summary-label="${esc(label)}"><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`;
+  return {exclusions,details};
+}
+function flashConfirmationDialog(f,products,plan){
+  const {config,expected}=plan;
+  const estimate=flashPlanEstimate(f,products.length);
+  const {exclusions,details}=flashConfirmationDetails(f,products,plan);
+  const count=(key,title,value,unit)=>`<div><dt>${title}</dt><dd><strong data-flash-count="${key}">${value??'—'}</strong> ${unit}</dd></div>`;
+  const prefix=config.titlePrefix??'极光秒杀';
+  const scope=f.selected.size?'已勾选':flashHasFilters(f)?'筛选后全部':f.items.length<f.total?'仅已读取':'全店可参与';
+  return dialogLayout('创建秒杀活动',`
+    <div class="flash-confirm-target"><strong>店铺 ${esc(expected.sellerId)} · ${esc(expected.region)}</strong><span>${scope}</span></div>
+    <div class="flash-confirm-scope"><p data-flash-scope>${esc(flashCreationScope(f,products))}</p>${exclusions}</div>
+    <dl class="flash-confirm-counts" id="flash-confirm-counts">
+      ${count('products','参与商品',products.length,'件')}${count('rounds','秒杀场次',estimate?.rounds,'场')}${count('activities','预计创建',estimate?.activities,'个活动')}
+    </dl>
+    <div class="field flash-prefix-field">
+      <label for="flash-title-prefix"><span class="required-mark" aria-hidden="true">*</span>活动标题前缀</label>
+      <div><input id="flash-title-prefix" aria-label="活动标题前缀" maxlength="30" required value="${esc(prefix)}" placeholder="例如：极光秒杀"><small aria-hidden="true"><span data-flash-prefix-length>${esc(prefix.length)}</span> / 30</small></div>
+      <small>活动名格式　{前缀}-MM-DD HH:mm (活动x/y-批次x/y)-随机码，最多 50 字</small>
+    </div>
+    ${details}
+    ${config.timeType==='hours'?`${flashCapacityWarning(config)}
+      <div class="flash-confirm-renew"><label class="check"><input type="checkbox" data-flash-renew-after-create> 建完后按这次的设置自动续</label>
+        <small>开启后需保持商家后台打开，可在「秒杀排期」中调整。</small></div>`:''}
+    <p class="notice">提交后将核对活动占用情况，实际创建数量以平台结果为准。</p>`,{
+    header:flashDialogHeader(navIcon('flashsales')),attributes:'data-flash-dialog data-flash-confirm data-promotion-confirm="flashsales"',
+    footer:btn('取消','close-modal')+btn(estimate?`确定创建 ${estimate.activities} 个活动`:'确定创建秒杀','confirm-flash','class="primary" aria-label="确定" aria-describedby="flash-confirm-counts"')
+  });
 }
 function showFlashSalePreview(product){
   if(product){openFlashSkuEditor([product],false);return;}
@@ -1703,14 +1912,14 @@ function showFlashSalePreview(product){
     }catch(error){issue=error.message;}
   }
   if(!product&&issue){toast(issue);return;}
-  modal.innerHTML=dialogLayout(`创建${label}活动`,`<p data-flash-scope class="dialog-summary">${esc(flashCreationScope(f,products))}</p>
-      <label class="field">活动标题前缀<input id="flash-title-prefix" maxlength="30" required value="${esc(config.titlePrefix??(discount?'极光折扣':'极光秒杀'))}" placeholder="例如：${discount?'极光折扣':'极光秒杀'}"></label>
-        <p class="muted">最终活动名格式：{前缀}-MM-DD HH:mm (${discount?'批次x/y) - 随机码':'活动x/y-批次x/y)-随机码，最多 50 字'}</p>
-        ${!discount&&config.timeType==='hours'?flashCapacityWarning(config):''}
-        ${!discount&&config.timeType==='hours'?'<label><input type="checkbox" data-flash-renew-after-create> 建完后按这次的设置自动续</label>':''}
-        ${flashConfirmationDetails(f,products)}`,{
-    header:'',attributes:`data-promotion-confirm="${f.kind}"`,footer:btn('取消','close-modal')+btn('确定','confirm-flash','class="primary"')
-  });
+  if(discount){
+    const {exclusions,details}=flashConfirmationDetails(f,products,flashPlan);
+    modal.innerHTML=dialogLayout(`创建${label}活动`,`<p data-flash-scope class="dialog-summary">${esc(flashCreationScope(f,products))}</p>
+      <label class="field">活动标题前缀<input id="flash-title-prefix" maxlength="30" required value="${esc(config.titlePrefix??'极光折扣')}" placeholder="例如：极光折扣"></label>
+      <p class="muted">最终活动名格式：{前缀}-MM-DD HH:mm (批次x/y) - 随机码</p>${exclusions}${details}`,{
+      header:'',attributes:`data-promotion-confirm="${f.kind}"`,footer:btn('取消','close-modal')+btn('确定','confirm-flash','class="primary"')
+    });
+  }else modal.innerHTML=flashConfirmationDialog(f,products,flashPlan);
   if(!modal.open)modal.showModal();
 }
 function updateFlashSkuSettings(row,control){
@@ -1729,6 +1938,7 @@ function openFlashSkuBatch(){
 }
 function openFlashSkuEditor(products,batchView){
   flashSkuBatch={scope:flashSale,entries:flashSkuEntries(products),batchView,product:products[0],selected:new Set(),page:1,mode:'discount',price:'',limit:''};
+  if(flashSale.kind==='flashsales')flashSkuBatch.productCount=products.length;
   renderFlashSkuBatch();
   if(!modal.open)modal.showModal();
 }
@@ -1841,19 +2051,22 @@ function renderFlashSkuBatch(){
   const scroll=previousTable?{top:previousTable.scrollTop,left:previousTable.scrollLeft}:null;
   if(!batch.entries.length){
     modal.innerHTML=dialogLayout(batch.batchView?'批量设置 SKU':'SKU 设置','<p class="empty">该范围暂无可设置的 SKU</p>',{
-      size:'sku',attributes:'data-flash-sku-batch',footer:btn('完成设置','close-modal','class="primary"')});
+      size:'sku',attributes:discount?'data-flash-sku-batch':'data-flash-sku-batch data-flash-dialog',footer:btn('完成设置','close-modal','class="primary"')});
     return;
   }
-  modal.innerHTML=`<section data-flash-sku-batch class="flash-sku-editor modal-layout modal-layout--sku" aria-labelledby="app-modal-title">
-    <header class="modal-head"><h2 id="app-modal-title">${batch.batchView?'批量设置 SKU':'SKU 设置'}</h2>${btn('×','close-modal','class="modal-close" aria-label="关闭" title="关闭"')}</header>
+  const acrossPages=batch.entries.length>20?`<label class="check"><input type="checkbox" data-sku-all aria-label="选择所有页的全部 ${batch.entries.length} 个 SKU" ${batch.selected.size===batch.entries.length?'checked':''} ${disabled}>跨页全选</label>`:'';
+  const selection=discount?`<div class="group-head sku-batch-heading"><h3>批量设置</h3><span class="muted">已选 ${batch.selected.size}</span></div>${acrossPages}`:
+    `<div class="sku-batch-heading">${acrossPages}<span class="muted">${batch.productCount} 件商品，共 ${batch.entries.length} 个 SKU</span>
+       <span class="flash-sku-count">已选 ${batch.selected.size}</span><span class="muted">单独设置优先于统一设置</span></div>`;
+  modal.innerHTML=`<section data-flash-sku-batch ${discount?'':'data-flash-dialog'} class="flash-sku-editor modal-layout modal-layout--sku" aria-labelledby="app-modal-title">
+    <header class="modal-head">${discount?'':navIcon('workbench')}<h2 id="app-modal-title">${batch.batchView?'批量设置 SKU':'SKU 设置'}</h2>${btn('×','close-modal','class="modal-close" aria-label="关闭" title="关闭"')}</header>
     ${batch.entries.length?`<aside class="flash-sku-sidebar">
       ${batch.batchView?'':`<div class="dialog-summary"><div class="flash-sku-product">${thumbnail?`<img src="${esc(thumbnail)}" alt="">`:''}<strong title="${esc(batch.product?.name||batch.product?.id)}">${esc(batch.product?.name||batch.product?.id)}</strong></div><small class="muted">ID: ${esc(batch.product?.id)}</small></div>`}
-      <div class="group-head sku-batch-heading"><h3>批量设置</h3><span class="muted">已选 ${batch.selected.size}</span></div>
-      ${batch.entries.length>20?`<label class="check"><input type="checkbox" data-sku-all aria-label="选择所有页的全部 ${batch.entries.length} 个 SKU" ${batch.selected.size===batch.entries.length?'checked':''} ${disabled}>跨页全选</label>`:''}
+      ${selection}
       ${discount?'':`<div class="field">批量价格模式${flashSkuModeButton(batch.mode,'批量价格模式','data-batch-mode',disabled)}</div>`}
       <label class="field">批量优惠数值<span class="flash-number">${batch.mode!=='discount'?`<span class="number-unit">${esc(currency?.symbol||'')}</span>`:''}<input type="number" min="${batch.mode==='discount'?1:0}" ${batch.mode==='discount'?'max="89"':''} step="${batch.mode==='discount'?1:0.01}" data-batch-price placeholder="留空不改" value="${esc(batch.price)}" ${disabled}>${batch.mode==='discount'?'<span class="number-unit">% OFF</span>':''}</span></label>
       <label class="field">批量总限购量<span class="flash-number flash-sku-limit-control"><input type="text" inputmode="numeric" role="spinbutton" aria-valuemin="0" aria-valuemax="999" aria-label="批量总限购量，留空不修改，0 表示不限购" min="0" max="999" step="1" data-batch-limit placeholder="留空不改" value="${batch.limit==='0'?'不限购':esc(batch.limit)}" ${disabled}><span class="number-unit" data-batch-limit-unit>件</span></span></label>
-      <div class="toolbar">${btn('应用','apply-flash-sku-batch','class="primary"')}
+      <div class="toolbar">${discount?btn('应用','apply-flash-sku-batch','class="primary"'):btn('应用到已选','apply-flash-sku-batch','aria-label="应用" title="应用到已选 SKU"')}
       ${btn('恢复默认','reset-flash-sku-batch',!batch.selected.size||disabled?'disabled':'')}</div></aside>`:''}
     <form id="flash-sku-settings" class="table-wrap" tabindex="0" aria-label="${batch.batchView?'批量 SKU 列表':'SKU 价格'}"><table><thead><tr>
       <th><label class="check"><input type="checkbox" data-sku-page-all aria-label="选择本页全部 SKU" ${entries.length&&entries.every(entry=>batch.selected.has(entry.key))?'checked':''} ${disabled}>${batch.entries.length>20?'本页':'全选'}</label></th>
@@ -1889,9 +2102,14 @@ function applyFlashSkuBatch(reset=false){
   renderFlashSkuBatch();
   toast(reset?`已恢复 ${batch.selected.size} 个 SKU 的统一配置`:`已更新 ${batch.selected.size} 个 SKU`);
 }
-function renderFlashTask(task){
-  if(task.scope===flashSale)promotionProgressController?.update(flashProgressState(task));
+function renderFlashTask(task,open=false){
+  if(task.scope===flashSale){
+    if(task.discount)promotionProgressController?.update(flashProgressState(task));
+    else if(state.view==='flashsales')renderFlashTaskShortcut(root.querySelector('[data-promotion-progress-host]'),task);
+  }
   if(task.autoRenew&&modal.open&&modal.querySelector('[data-flash-renew-progress]'))renderFlashRenewProgress(task);
+  if(!task.discount&&!task.autoRenew&&(task.running||!task.results.length)&&
+    (open||modal.open&&modal.querySelector('[data-flash-task-progress]')))renderFlashProgressDrawer(task);
   if(task.running)return;
   const counts=summarizePromotionTask(task),records=promotionResultRecords(task);
   if(!task.results.length&&!task.discount)return;
@@ -1902,7 +2120,7 @@ function renderFlashTask(task){
   const blocked=task.results.find(result=>result.status==='failed'&&(Number(result.code)===17003134||String(result.message).includes('无创建新活动的权限')));
   const interrupted=!!blocked;
   const title=task.discount?`商品折扣${stopped?'创建已停止':'创建完成'}：成功 ${counts.created}，失败 ${counts.failed}，待确认 ${counts.unknown}`:
-    `${interrupted?'秒杀创建已全部中断':'批量创建完成'}：成功 ${counts.created}${counts.skipped?`，跳过 ${counts.skipped}`:''}${counts.failed?`，失败 ${counts.failed}`:''}`;
+    `${interrupted?'秒杀创建已全部中断':counts.unknown?(task.scope.pending?'创建结果待核对':'平台回执未确认'):'批量创建完成'}：成功 ${counts.created}${counts.skipped?`，跳过 ${counts.skipped}`:''}${counts.failed?`，失败 ${counts.failed}`:''}`;
   const resultRow=result=>`<tr><td>${esc(result.name)}<div>${esc(time(result.start))} — ${esc(time(result.end))}（${esc(task.timeZone)}）</div></td>
     <td>${esc(result.status==='created'?`已创建${result.id?` · ${result.id}`:''}`:result.message||'已停止后续请求')}
     ${result.recoveryMessage?`<div>${esc(result.recoveryMessage)}</div>`:''}${(result.details??[]).map(item=>`<div>${esc(item.id)} ${esc(item.message)}</div>`).join('')}</td></tr>`;
@@ -1920,6 +2138,10 @@ function renderFlashTask(task){
       ${item.originalStart!==undefined?`<div>原时间：${esc(time(item.originalStart))} — ${esc(time(item.originalEnd))}</div>`:''}
       <div>实际时间：${esc(time(item.start))} — ${esc(time(item.end))}（${esc(task.timeZone)}）</div></td></tr>`)}`+
     (task.discount?`<p><a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">查看店铺活动</a></p>`:'');
+  if(!task.discount){
+    renderFlashProgressDrawer(task,`<h3>${esc(title)}</h3>${body}`);
+    return;
+  }
   modal.innerHTML=dialogLayout(title,body,{size:'wide'});
   if(!modal.open)modal.showModal();
 }
@@ -3886,6 +4108,12 @@ async function handleClick(event){
         if(flashSale.failedCategoryQuery)await loadFlashCategory(flashSale.failedCategoryQuery,{preservePage:flashSale.failedCategoryQuery.categoryId===flashSale.query.categoryId});
         break;
       case 'flash-help':showFlashHelp();break;
+      case 'flash-more':{
+        const extra=root.querySelector('#flash-extra-filters');
+        extra.hidden=!extra.hidden;
+        button.setAttribute('aria-expanded',String(!extra.hidden));
+        break;
+      }
       case 'flash-schedule':await openLocalFlashSchedule();break;
       case 'refresh-flash-schedule':await openLocalFlashSchedule(true);break;
       case 'dismiss-flash-reminder':{
@@ -3954,11 +4182,32 @@ async function handleClick(event){
         renderFlashSkuBatch();break;
       }
       case 'confirm-flash':await submitFlashPlan();break;
-      case 'stop-flash':if(flashTask?.running){flashTask.stop=true;button.disabled=true;}break;
+      case 'flash-task-progress':
+        if(flashTask?.scope===flashSale&&flashSale.kind==='flashsales'){
+          if(flashTask.autoRenew)renderFlashRenewProgress(flashTask);else renderFlashTask(flashTask,true);
+        }
+        break;
+      case 'reset-flash-task':
+        if(flashTask?.scope===flashSale&&!flashTask.running&&flashSale.kind==='flashsales'){
+          if(modal.open&&modal.querySelector('[data-flash-task-progress]'))modal.close();
+          flashTask=null;render();
+        }
+        break;
+      case 'stop-flash':
+        if(flashTask?.running){
+          flashTask.stop=true;button.disabled=true;
+          if(!flashTask.discount){renderFlashTask(flashTask);toast('正在停止创建...');}
+        }
+        break;
       case 'ack-flash':{
         const f=flashSale;
+        if(button.hasAttribute('data-pending-name')&&button.dataset.pendingName!==f.pending?.name){modal.close();break;}
         button.disabled=true;
-        try{await platform.acknowledgeFlashSale(f.context,ctx.epoch,f.pending);if(f===flashSale){f.pending=null;render();}}
+        try{await platform.acknowledgeFlashSale(f.context,ctx.epoch,f.pending);if(f===flashSale){
+          f.pending=null;
+          if(modal.open&&modal.contains(button)&&button.hasAttribute('data-pending-name'))modal.close();
+          render();
+        }}
         finally{button.disabled=false;}
         break;
       }
@@ -4008,6 +4257,7 @@ async function handleClick(event){
         modal.showModal();break;
       }
       case 'columns':showColumns();break;
+      case 'close-flash-dialog':
       case 'close-modal':modal.close();break;
       case 'metric-all':await changeMetrics([...new Set([...state.selectedMetrics,...metrics.options.filter(item=>item.category===button.dataset.group).map(item=>item.key)])]);break;
       case 'metric-none':await changeMetrics(state.selectedMetrics.filter(key=>!metrics.options.some(item=>item.category===button.dataset.group&&item.key===key)));break;
@@ -4187,6 +4437,7 @@ for(const type of ['mousedown','click'])modal.addEventListener(type,event=>{
   if(type==='mousedown')event.preventDefault();else input.focus();
 });
 modal.addEventListener('input',event=>{
+  if(event.target.matches('[data-flash-confirm] #flash-title-prefix'))modal.querySelector('[data-flash-prefix-length]').textContent=event.target.value.length;
   if(event.target.closest('#flash-sku-settings'))updateFlashSkuSettings(event.target.closest('[data-flash-sku]'),event.target);
   if(event.target.form?.id==='traffic-filters'&&Object.hasOwn(trafficInputs,event.target.name)){
     trafficInputs[event.target.name]=event.target.value;
@@ -4288,9 +4539,9 @@ modal.addEventListener('submit',async event=>{
 modal.addEventListener('change',async event=>{
   const view=flashSchedule;
   if(!event.target.closest('[data-flash-schedule]')||view?.scope!==flashSale)return;
-  if(event.target.name==='flashStartMode'){view.startAfter=event.target.value==='after';return;}
+  if(event.target.name==='flashStartMode'){view.startAfter=event.target.value==='after';refreshFlashHints();return;}
   if(event.target.name==='beforeHours'){
-    event.target.form.querySelector('[data-flash-renew-save]').textContent=flashRenewSaveLabel(view,Number(event.target.value));
+    modal.querySelector('[data-flash-renew-save]').textContent=flashRenewSaveLabel(view,Number(event.target.value));
     return;
   }
   if(event.target.name==='mode'&&event.target.form?.id==='flash-auto-renew-form'){
@@ -4343,6 +4594,7 @@ root.addEventListener('change',async event=>{
       for(const control of field.querySelectorAll('input,button[data-action="step-flash-number"]'))control.disabled=field.hidden;
     }
     for(const control of input.form.querySelectorAll('[data-config-number]'))refreshFlashNumberControls(control);
+    refreshFlashHints();
   }
   if(input.hasAttribute('data-flash-page-size')){
     const size=Number(input.value);

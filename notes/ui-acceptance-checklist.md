@@ -4,6 +4,32 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="flash-v2"></a>
+
+## 2026-12-13 · 12 秒杀管理双主题独立验收
+
+以开发分支的 `d25c618` 为基线，复用星轨 UI 规范 V1 的模板 B、外观变量、原生表单和弹窗。秒杀使用独立样式，商品折扣沿用原样式。下面是隔离构建的浏览器截图，店铺、商品与回执均为模拟数据。未访问真店，未发布。
+
+| 操作 | 预期及模拟结果 | 浅色 | 深色 |
+| --- | --- | --- | --- |
+| 打开秒杀管理 | 商品列表与活动设置同屏。未勾选时全店可参与 113 件，另有 1 件已排除 | [主页面](ui-v2/flash/main-light.png) | [主页面](ui-v2/flash/main-dark.png) |
+| 展开限购和高级设置 | 可修改限购并单独保存分组。调整折扣时同步换算，17.5% OFF 显示 8.25 折 | [展开](ui-v2/flash/expanded-light.png) | [展开](ui-v2/flash/expanded-dark.png) |
+| 查看创建确认，再取消 | 113 件按 70 件一组拆为 70 和 43，6 场预计 12 个活动。取消没有创建请求 | [确认](ui-v2/flash/confirm-light.png) | [确认](ui-v2/flash/confirm-dark.png) |
+| 单独设置 SKU | 保留价格模式、数值、限购和预览。确认提交后按 SKU 核对模拟请求 | [SKU](ui-v2/flash/sku-light.png) | [SKU](ui-v2/flash/sku-dark.png) |
+| 查看排期 | 可查看覆盖时间、续期及提醒设置，时间标注与原规则一致 | [排期](ui-v2/flash/schedule-light.png) | [排期](ui-v2/flash/schedule-dark.png) |
+| 关闭后重新查看创建进度 | 请求进行时可重开进度，任务继续且不重复提交。完成与回执不明分别显示 | [进度](ui-v2/flash/progress-light.png) | [进度](ui-v2/flash/progress-dark.png) |
+
+跨页选两件，筛选隐藏其中一件后仍能看到[隐藏提示](ui-v2/flash/selected-hidden-dark.png)，提交 ID 与原勾选集合一致。模拟回读核对两项价格 75.00 和 96.00、单独总限购 3、客户限购 7。[成功](ui-v2/flash/success-light.png)与[回执超时](ui-v2/flash/pending-dark.png)分开验证。超时只提交一次，保留待核对记录。
+
+### 复验方法
+
+本轮构建通过。配置本地原版参考目录后，`npm test` 共 898 项通过，0 失败，0 跳过。以下 12 个相关浏览器脚本全部通过。未运行完整浏览器套件。
+
+- 在独立目录构建后运行 [flash-ui-smoke](../tests/flash-ui-smoke.mjs)。浅色和深色、标准和紧凑密度，窗口为 1536×960、1366×768、1280×800、1024×768、768×880、390×844 和 320×640。页面与弹层共检查 45 次，保存 15 张图。
+- 同时复验 [配置](../tests/flash-config-smoke.mjs)、[窄屏](../tests/promotion-narrow-filters-smoke.mjs)、[加载](../tests/promotion-loading-smoke.mjs)、[筛选](../tests/promotion-filter-controls-smoke.mjs)、[两种促销](../tests/tk-promotions-ui-smoke.mjs)、[进度](../tests/promotion-progress-smoke.mjs)、[结束活动](../tests/flash-sale-end-smoke.mjs)、[弹窗](../tests/app-dialog-gallery-smoke.mjs)和 [972 件布局](../tests/promotion-layout-diagnostic.mjs)（启动参数 `--assert`）。
+- [整页联测](../tests/page-integration-smoke.mjs)在模拟商家后台中加载扩展。修复嵌入面板外层关闭按钮遮挡抽屉关闭按钮、1440 像素宽窗口截断操作列的问题。实际点击关闭并重载后，待核对记录仍在。泰国本地及跨境模拟店检查泰铢符号、SKU 与权限回执，另核对 1000 件虚拟列表首尾、部分读取及冲突恢复。[外观联测](../tests/ui-appearance-smoke.mjs)复验跟随系统和密度切换。
+- 手工体验请使用独立测试配置，载入整包里的 `dist`，只看界面时在创建确认页取消。真实活动 ID、价格、冲突、自动续期及结束后的平台状态继续按[总表第 12 项](project-progress.md)验收。
+
 ## 先确定范围
 
 - [ ] 写明模块、入口、版本、原版依据、共用组件及模板 A / B / C / D。对照入口、默认值、条件、筛选、分页、导出和动作，列出必须保留的能力。

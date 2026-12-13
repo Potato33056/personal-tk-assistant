@@ -21,7 +21,12 @@ try{
  const context=await browser.newContext({viewport:{width:1440,height:1000}});await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin){report.realNetworkRequests++;return route.abort();}const file=url.pathname.slice(1);if(file==='platform.js')return route.fulfill({contentType:'text/javascript',body:platform});return files.has(file)?route.fulfill({path:path.join(dist,file)}):route.fulfill({status:404});});
  page=await context.newPage();page.on('pageerror',error=>report.errors.push(error.message));const query=()=>page.locator('#flash-search button[type=submit]'),reset=()=>page.locator('[data-action=reset-flash-filters]');
  const start=async scenario=>{await page.goto(origin+'/app.html?view=flashsales&scenario='+scenario);await page.waitForFunction(()=>self.promotionLoadingFixture?.fullEntered);await page.getByText('needle 类目77商品',{exact:true}).waitFor();assert.equal(await query().isEnabled(),true);assert.equal(await page.evaluate(()=>self.promotionLoadingFixture.fullCompleted),false);};
- const category=async()=>{await page.locator('[data-promotion-category] summary[aria-label="商品类目"]').click();await page.locator('[data-promotion-category-id="77"]').click();};
+ const category=async()=>{
+  const more=page.locator('[data-action=flash-more][aria-expanded=false]');
+  if(await more.count())await more.click();
+  await page.locator('[data-promotion-category] summary[aria-label="商品类目"]').click();
+  await page.locator('[data-promotion-category-id="77"]').click();
+ };
  const candidateTabs=page.locator('[data-action=flash-list]');
  await start('complete-category');
  for(const tab of await candidateTabs.all())assert.equal(await tab.isDisabled(),true);
