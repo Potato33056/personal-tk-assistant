@@ -68,13 +68,14 @@ function installFixture(){
     collectionQuota:{target:3,success:2,shortfall:1,allocating:1,active:0,claim:0,failed:0,available:0,unknown:0,existing:0}
   };
   const local={},listeners=new Set();
-  const fixture=self.productFixture={starts:[],unexpected:[],reads:[],previews:[]};
+  const fixture=self.productFixture={starts:[],unexpected:[],reads:[],previews:[],navChanges:[]};
   const area={
     get:async keys=>keys==null?structuredClone(local):Object.fromEntries([keys].flat().filter(k=>k in local).map(k=>[k,local[k]])),
     set:async patch=>{
       const changes={};
       for(const [key,value] of Object.entries(patch)){
-        if(!['xinggui.ui.theme','xinggui.ui.density'].includes(key))fixture.unexpected.push('save '+key);
+        if(key==='miaoshouNavCollapsed')fixture.navChanges.push(value);
+        else if(!['xinggui.ui.theme','xinggui.ui.density'].includes(key))fixture.unexpected.push('save '+key);
         changes[key]={oldValue:local[key],newValue:value};local[key]=value;
       }
       for(const receive of listeners)receive(changes,'local');
@@ -388,8 +389,37 @@ try{
   assert.equal(again.nativeItems,undefined);
   report.checks.push('Batch, single inbox and repeat task edits bind exactly the intended IDs');
 
+  await page.setViewportSize({width:1440,height:900});
+  await page.locator('[data-nav=workbench-publish]').click();
+  await task(1).waitFor();
+  assert.equal(await page.locator('[data-wb-filter=ready]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('[data-wb-select]').count(),2);
+  await page.locator('[data-wb-filter=all]').click();
+  await task(0).waitFor();
+  await task(1).locator('[data-wb-select]').check();
+  await task(3).locator('[data-wb-select]').check();
+  await page.locator('#toast.visible').waitFor({state:'hidden',timeout:7500});
+  for(const value of ['light','dark']){
+    await theme(value);await checkLayout('publication '+value);
+    assert.equal(await page.locator('[data-wb-select]:checked').count(),2);
+    await shot('publish-'+value);
+  }
+  await wb('run-detail').click();await drawer.waitFor();
+  await drawer.locator('.wb-stage-timeline').waitFor();
+  await page.keyboard.press('Escape');await drawer.waitFor({state:'hidden'});
+  await theme('light','compact');
+  for(const width of [1366,1024,768,390,320]){
+    await page.setViewportSize({width,height:720});await checkLayout('publication '+width);
+  }
+  await wb('preview-publish').click();
+  assert.equal(await wb('load-publish').isDisabled(),true);
+  await checkLayout('publication picker');await page.keyboard.press('Escape');
+  assert.equal(await page.locator('[data-wb-select]:checked').count(),2);
+  report.checks.push('ERP publication page retains two IDs across themes, task drawer, responsive resizing and picker cancellation');
+
   const result=await page.evaluate(()=>productFixture);
   assert.equal(result.starts.length,6);
+  assert.deepEqual(result.navChanges,[false],'The single ERP route switch only saves the current navigation preference');
   assert.deepEqual(result.unexpected,[]);
   assert.deepEqual(report.externalRequests,[]);assert.deepEqual(report.errors,[]);
   report.passed=true;

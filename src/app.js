@@ -294,7 +294,7 @@ function render(){
       state.view=view==='workbench'&&ctx.platform==='miaoshou'&&erpDrawer?erpDrawer.view:view;
       void persistPreferences();render();
     },
-    onOpenAiSettings:()=>{state.view='settings';void persistPreferences();render();}
+    onOpenAiSettings:()=>openAiSettings(true)
   };
   if(state.view==='miaoshou-native'&&erpDrawer&&ctx.connected){
     const host=root.querySelector('[data-miaoshou-native]'), epoch=ctx.epoch;
@@ -321,6 +321,7 @@ function render(){
   else if(state.view==='workbench-orders')workbenchController=mountDuohongWorkspace(root.querySelector('[data-duohong-workbench]'),{modal,isolated:!platform.isExtension});
   else if(isWorkbenchView(state.view))workbenchController=mountProductWorkbench(root.querySelector('[data-product-workbench]'),{...workbenchOptions,view:state.view});
   const position=scrollPositions.get(state.view);const main=root.querySelector('.main');if(position&&main)main.scrollTop=position.top;const side=root.querySelector('.nav-items');if(side){side.scrollTop=sidebarTop;side.scrollLeft=sidebarLeft;}const table=root.querySelector('.table-wrap');if(position&&table){table.scrollTop=position.tableTop;table.scrollLeft=position.tableLeft;}lastRenderedView=state.view;notifyPanel();
+  if(state.view==='settings')mountSettingsNavigation(main);
   if(!oldSidebar&&side&&!compactNavigation.matches){
     side.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest'});
   }
@@ -344,7 +345,7 @@ compactNavigation.addEventListener('change',event=>{
 function renderBody(){
   if(state.view==='miaoshou-native')return ctx.connected?'<div data-miaoshou-native></div>':notice('妙手页面已切换，请从当前采集箱重新打开星轨。');
   if(state.view==='workbench-orders')return '<div data-duohong-workbench></div>';
-  if(isWorkbenchView(state.view))return '<div data-product-workbench></div>';
+  if(isWorkbenchView(state.view))return `<div data-product-workbench ${platform.isExtension?'data-wb-extension':''}></div>`;
   if(state.view==='products')return state.titleProduct?titleWorkspace():products();
   if(state.view==='opportunities')return opportunityWorkspace();
   if(state.view==='collections')return '<div data-collection-workspace></div>'+(collectionError?btn('重试读取店铺','load-collection-scope'):'');
@@ -356,7 +357,7 @@ function renderBody(){
   if(state.view==='exchange')return currencyRegion===null&&ctx.canReadProducts?
     '<p role="status">正在读取店铺地区…</p>':'<div data-currency-workspace></div>';
   if(state.view==='hotsale')return '<iframe class="hotsale-frame" src="https://aibuy.1688.com/landingpage/home/inventory/products.html?bizType=cbu&amp;customerId=cbu" title="货盘中心 - 跨境热卖" loading="lazy" allow="clipboard-read; clipboard-write; fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe>';
-  if(state.view==='settings')return settings()+cacheSettings(headings());
+  if(state.view==='settings')return settings();
   if(state.view==='studio')return studio();
   if(state.view==='updates')return updates();
   return originalPage();
@@ -2505,15 +2506,126 @@ function renderOriginalFields(fields){return '<div class="fields">'+fields.map(f
   return '<label class="field"><span>'+esc(label)+'</span>'+(field.options?.length?'<select disabled>'+field.options.map(item=>typeof item==='string'?option(item,item,field.default):option(item.value??item.key,item.label??item.name??item.value,field.default)).join('')+'</select>':'<input type="'+(['number','date','datetime-local'].includes(type)?type:'text')+'" disabled value="'+esc(field.default??'')+'" placeholder="'+esc(field.placeholder||'')+'">')+'</label>';
 }).join('')+'</div>';}
 function settings(){
-  const s=settingsDraft?.settings??state.settings,key=settingsDraft?.key??state.apiKey,page=headings();
-  return '<div class="settings-block settings-workspace">'+appearanceSettings()+'<section class="surface settings-card settings-ai"><header class="settings-card-head"><h2>AI 服务配置</h2></header><div class="settings-card-body">'+notice('使用你自己的服务地址和 Key。Key 仅保留在本次浏览器会话；保存配置不会发送生成请求。')+'<form id="ai-settings"><div class="fields"><label class="field">服务商<select name="preset" id="provider-preset">'+presets.map(p=>option(p.id,p.name,s.preset)).join('')+'</select></label><label class="field">接口地址<input name="baseUrl" type="url" required value="'+esc(s.baseUrl)+'" placeholder="https://api.openai.com/v1"></label><label class="field settings-field-wide">API Key<input type="password" name="apiKey" autocomplete="off" spellcheck="false" value="'+esc(key)+'"></label><label class="field">文字模型 ID<input name="textModel" value="'+esc(s.textModel)+'" list="model-options" placeholder="填写服务商提供的模型 ID"></label><label class="field">图片模型 ID<input name="imageModel" value="'+esc(s.imageModel)+'" list="model-options" placeholder="填写图片生成模型 ID"></label>'+(s.type==='compatible'?'<label class="field settings-field-wide">图片接口协议<select name="imageProtocol">'+option('','不启用（仅文字）',s.imageProtocol)+option('openai-images','服务商明确支持 OpenAI Images',s.imageProtocol)+'</select></label>':'')+'</div><datalist id="model-options">'+state.models.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</datalist><div class="actions settings-card-actions"><button type="submit" class="primary">保存</button>'+btn('获取模型列表','models')+btn('清除 Key','clear-key')+'</div></form></div></section><section class="surface settings-card settings-original"><header class="settings-card-head"><h2>原插件配置</h2></header><div class="settings-card-body">'+productFetchSettings()+'<div class="settings-original-fields">'+renderOriginalFields((page.fields||[]).filter(field=>!['pageSize','hotSales'].includes(field.key)))+'</div><section class="settings-group settings-page-tools"><h3>页面按钮控制</h3><p class="hint">控制各页面浮窗/工具条的显示隐藏，修改后立即生效</p><div class="settings-switch-grid">'+(page.controls||[]).map(control=>'<label class="settings-row"><span>'+esc(control.label)+'</span><input type="checkbox" data-page-tool="'+esc(control.key)+'" '+(state.pageTools?.[control.key]!==false?'checked':'')+'></label>').join('')+'</div></section></div></section></div>';
+  const page=headings();
+  return `<div class="settings-block settings-workspace">
+    <nav class="settings-index" aria-label="插件配置分区">
+      <a href="#xg-appearance-title">外观设置</a>
+      <a href="#settings-base">基础设置</a>
+      <a href="#settings-models">AI 模型</a>
+      <a href="#settings-tools">页面工具</a>
+      <a href="#settings-cache">清除缓存</a>
+    </nav>
+    ${appearanceSettings()}
+    ${productFetchSettings(page)}
+    ${aiSettings()}
+    <section class="surface settings-card settings-page-tools" aria-labelledby="settings-tools">
+      <header class="settings-card-head"><h2 id="settings-tools">页面按钮控制</h2><span>立即生效</span></header>
+      <div class="settings-card-body">
+        <p class="hint">选择要在对应页面显示的浮窗和工具条。</p>
+        <div class="settings-switch-grid">${(page.controls||[]).map(control=>`<label class="settings-row"><span>${esc(control.label)}</span>
+          <input type="checkbox" data-page-tool="${esc(control.key)}" ${state.pageTools?.[control.key]!==false?'checked':''}></label>`).join('')}</div>
+      </div>
+    </section>
+    ${cacheSettings(page)}
+  </div>`;
 }
-function productFetchSettings(){
+function openAiSettings(remember=false){
+  state.view='settings';
+  if(remember)void persistPreferences();
+  render();
+  jumpToSettingsSection(root.querySelector('.settings-ai'));
+}
+function jumpToSettingsSection(section){
+  section.focus({preventScroll:true});
+  section.scrollIntoView({block:'start'});
+}
+// Navigate within the same mounted forms. Neither a jump nor a scroll commits a draft.
+function mountSettingsNavigation(main){
+  const index=main.querySelector('.settings-index'),heading=main.querySelector('.heading');
+  const links=[...index.querySelectorAll('a')];
+  const sections=links.map(link=>main.querySelector(link.hash).closest('.settings-card'));
+  let current;
+  function mark(link){
+    if(link===current)return;
+    current?.removeAttribute('aria-current');
+    current=link;
+    link.setAttribute('aria-current','location');
+  }
+  function track(){
+    const top=index.getBoundingClientRect().bottom+16;
+    const last=main.scrollTop>0&&main.scrollTop+main.clientHeight>=main.scrollHeight-1;
+    if(last&&current&&sections[links.indexOf(current)].contains(document.activeElement))return;
+    const active=last?links.length-1:sections.findLastIndex(section=>section.getBoundingClientRect().top<=top);
+    mark(links[Math.max(0,active)]);
+  }
+  function measure(){
+    if(!main.isConnected)return;
+    const fixed=getComputedStyle(heading).position==='sticky'?heading.offsetHeight:0;
+    main.style.setProperty('--settings-heading',fixed+'px');
+    main.style.setProperty('--settings-index',index.offsetHeight+'px');
+    track();
+  }
+  const resize=new ResizeObserver(measure);
+  resize.observe(heading);
+  resize.observe(index);
+  measure();
+  main.addEventListener('scroll',track,{passive:true});
+  links.forEach((link,i)=>{
+    const section=sections[i];
+    section.tabIndex=-1;
+    link.addEventListener('click',event=>{
+      event.preventDefault();
+      jumpToSettingsSection(section);
+    });
+    section.addEventListener('focusin',()=>mark(link));
+  });
+}
+function aiSettings(){
+  const s=settingsDraft?.settings??state.settings,key=settingsDraft?.key??state.apiKey;
+  return `<section class="surface settings-card settings-ai" aria-labelledby="settings-models">
+    <header class="settings-card-head"><h2 id="settings-models">AI 服务配置</h2><span>保存后生效</span></header>
+    <div class="settings-card-body">
+      <p class="hint">使用你自己的服务地址和 Key。Key 仅保留在本次浏览器会话，保存配置不会发送生成请求。</p>
+      <form id="ai-settings">
+        <div class="fields">
+          <label class="field">服务商<select name="preset" id="provider-preset">${presets.map(p=>option(p.id,p.name,s.preset)).join('')}</select></label>
+          <label class="field">接口地址（必填）<input name="baseUrl" type="url" required value="${esc(s.baseUrl)}" placeholder="https://api.openai.com/v1"></label>
+          <label class="field settings-field-wide">API Key<input type="password" name="apiKey" autocomplete="off" spellcheck="false" value="${esc(key)}">
+            <small>切换服务商或更改接口地址后，需重新填写对应的 Key。</small></label>
+          <label class="field">文字模型 ID<input name="textModel" value="${esc(s.textModel)}" list="model-options" placeholder="填写服务商提供的模型 ID"></label>
+          <label class="field">图片模型 ID<input name="imageModel" value="${esc(s.imageModel)}" list="model-options" placeholder="填写图片生成模型 ID"></label>
+          ${s.type==='compatible'?`<label class="field settings-field-wide">图片接口协议<select name="imageProtocol">
+            ${option('','不启用（仅文字）',s.imageProtocol)}${option('openai-images','服务商明确支持 OpenAI Images',s.imageProtocol)}</select></label>`:''}
+        </div>
+        <datalist id="model-options">${state.models.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</datalist>
+        <div class="actions settings-card-actions">
+          ${btn('清除 Key','clear-key')}${btn('获取模型列表','models')}<button type="submit" class="primary">保存</button>
+        </div>
+      </form>
+    </div>
+  </section>`;
+}
+function productFetchSettings(page){
   const draft=pluginConfigDraft??{hotSales,fetchSize:productFetchPageSize,categoryLimit:opportunityCategoryLimit};
-  return `<section class="settings-group settings-foundation"><h3>基础配置</h3><p class="hint">采集、商品管理与提报相关参数，保存后生效</p><form id="product-fetch-settings" class="fields">
+  return `<section class="surface settings-card settings-original" aria-labelledby="settings-base">
+    <header class="settings-card-head"><h2 id="settings-base">基础配置</h2><span>保存后生效</span></header>
+    <div class="settings-card-body">
+      <form id="product-fetch-settings" class="fields settings-foundation">
     <label class="field">热销同款数量<span class="flash-number"><input name="hotSales" aria-label="热销同款数量" type="number" min="1" max="50" step="any" data-config-number data-number-step="1" value="${esc(draft.hotSales)}" placeholder="1-50">${flashNumberControls('hotSales','热销同款数量')}</span><small>1688 / 亚马逊采集热销同款数量</small></label>
     <label class="field">商品管理每页数量<span class="flash-number"><input name="fetchSize" aria-label="商品管理每页数量" type="number" min="50" max="100" step="any" data-config-number data-number-step="50" value="${esc(draft.fetchSize)}" placeholder="50或100">${flashNumberControls('fetchSize','商品管理每页数量')}</span><small>商品管理页每页加载数量（50 或 100）</small></label>
-    <label class="field">每个类目最多商机数<span class="flash-number"><input name="categoryLimit" aria-label="每个类目最多商机数" type="number" min="1" max="500" step="1" data-config-number data-number-step="1" value="${esc(draft.categoryLimit)}">${flashNumberControls('categoryLimit','每个类目最多商机数')}</span><small>一键自动匹配提报用（1–500，越多一轮越久）</small></label></form></section>`;
+    <label class="field">每个类目最多商机数<span class="flash-number"><input name="categoryLimit" aria-label="每个类目最多商机数" type="number" min="1" max="500" step="1" data-config-number data-number-step="1" value="${esc(draft.categoryLimit)}">${flashNumberControls('categoryLimit','每个类目最多商机数')}</span><small>一键自动匹配提报用（1–500，越多一轮越久）</small></label>
+      </form>
+      <div class="settings-original-fields">
+        <h3>原插件配置</h3>
+        <p class="hint">以下选项依赖原版服务，暂未接入。</p>
+        ${renderOriginalFields((page.fields||[]).filter(field=>!['pageSize','hotSales'].includes(field.key)))}
+      </div>
+      <div class="actions settings-card-actions settings-save-actions">
+        <small>重置会立即恢复页面工具的默认开关，基础参数需保存后生效。</small>
+        ${btn('重置','reset-plugin-config')}<button type="submit" form="product-fetch-settings" class="primary">保存基础设置</button>
+      </div>
+    </div>
+  </section>`;
 }
 const titleResultCachePrefix='jg_title_optimize_result_cache:';
 const cacheKinds={productList:'products',metrics:'metrics',currency:'currency',flashSaleProducts:'promotion',product:'title',submit:'submission'};
@@ -2523,10 +2635,14 @@ const canClearCache=key=>platform.isExtension&&Object.hasOwn(cacheKinds,key);
 function cacheSettings(page){
   const supported=page.cacheOptions.filter(item=>canClearCache(item.key));
   const allSelected=supported.length&&supported.every(item=>selectedCaches.has(item.key));
-  return `<div class="settings-cache-workspace"><section class="surface settings-card settings-cache"><header class="settings-card-head"><h2>清除缓存</h2></header><div class="settings-card-body"><form id="cache-settings"><div class="fields settings-cache-grid">${(page.cacheOptions||[]).map(item=>
+  return `<div class="settings-cache-workspace"><section class="surface settings-card settings-cache" aria-labelledby="settings-cache">
+    <header class="settings-card-head"><h2 id="settings-cache">清除缓存</h2><span>当前浏览器</span></header>
+    <div class="settings-card-body">
+    <p class="hint">${platform.isExtension?'仅清除勾选的本机缓存，保留待核对的 AI 标题任务。全局配置缓存暂不支持清除。':'清除缓存仅在已加载的扩展中可用。'}</p>
+    <form id="cache-settings"><div class="fields settings-cache-grid">${(page.cacheOptions||[]).map(item=>
     `<label class="check"><input type="checkbox" name="cache" value="${esc(item.key)}" ${selectedCaches.has(item.key)?'checked':''} ${!canClearCache(item.key)||clearingCaches?'disabled':''}> ${esc(item.label)}</label>`).join('')}</div>
     <div class="footer"><button type="button" data-action="select-all-caches" ${!supported.length||clearingCaches?'disabled':''}>${allSelected?'取消全选':'全选'}</button><button type="submit" ${!selectedCaches.size||clearingCaches?'disabled':''}>清除选中缓存</button></div></form></div></section>
-    <div class="actions settings-save-actions"><button type="submit" form="product-fetch-settings" class="primary">保存</button>${btn('重置','reset-plugin-config')}</div></div>`;
+  </div>`;
 }
 function updateCacheControls(form=root.querySelector('#cache-settings')){
   if(!form)return;
@@ -3888,7 +4004,7 @@ async function handleClick(event){
         productExposureDraft=null;state.filters.exposure=[];applyProductFilters();break;
       }
       case 'export':exportProducts();break;
-      case 'ai-settings':state.view='settings';render();break;
+      case 'ai-settings':openAiSettings();break;
       case 'models':await loadProviderModels(button);break;
       case 'clear-key':{
         await platform.saveKey('');

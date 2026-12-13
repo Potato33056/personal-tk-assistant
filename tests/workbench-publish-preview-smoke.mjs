@@ -31,6 +31,84 @@ const request=async(action,payload)=>{
 };
 mountProductWorkbench(document.querySelector('#host'),{view:'workbench',request,modal:document.querySelector('#modal'),notify:()=>{}});
 </script></html>`;
+// Start a fresh document for the independent publication route. Use the same
+// paged query as the extension, including server-side selection eligibility.
+async function checkPublicationList(page,theme){
+  await page.goto(origin+'/list');
+  await page.evaluate(async theme=>{
+    document.documentElement.dataset.xgTheme=theme;
+    const {mountProductWorkbench}=await import('/workbench-workspace.js');
+    const {queryWorkbenchSummaries}=await import('/workbench-query.js');
+    const shops=[{id:'mx1',name:'模拟改品店',site:'MX'},{id:'mx2',name:'模拟目标店',site:'MX'},{id:'us',name:'其他站点',site:'US'}];
+    const products=Array.from({length:32},(_,i)=>({
+      accountId:'test',id:'p'+i,title:'测试手机壳 '+i,sid:String(81000100+i),erpId:String(36000100+i),
+      status:['saved_verified','publish_unknown','published','saved_verified','submitted','candidate','saving',
+        'collected','publish_failed'][i]||'saved_verified',
+      verified:true,publishPreparation:i===3,removed:i===31,updatedAt:1_800_000_000_000-i*1000,
+      ...(i===8?{issue:{kind:'failure',retryable:true}}:{}),latestVerifiedModels:i===0?['iPhone 17 Pro']:[]
+    }));
+    self.calls=[];
+    const request=async(action,payload)=>{
+      self.calls.push({action,payload});
+      if(action==='state')return {settings:{temporaryShop:'mx1'},connection:{erp:{connected:true,accountId:'test',shops}},
+        ...queryWorkbenchSummaries(products,[],'test',payload.query,payload.selectedIds)};
+      if(action==='checkPublish')return {};
+      if(action==='previewPublish')return {shop:shops[1].name,shopId:'mx2',site:'MX',token:'mock',expiresAt:Date.now()+600000,
+        products:payload.ids.map(id=>({...products.find(row=>row.id===id),targetCheck:'matched'}))};
+      throw Error('Unexpected action '+action);
+    };
+    mountProductWorkbench(document.querySelector('#host'),{view:'workbench-publish',request,modal:document.querySelector('#modal')});
+  },theme);
+  const control=name=>page.locator('[data-wb="'+name+'"]');
+  const action=name=>page.locator('[data-wb-action="'+name+'"]');
+  const select=i=>page.locator('[data-wb-select="p'+i+'"]');
+  const filter=id=>page.locator('[data-wb-filter="'+id+'"]');
+  const close=async()=>{await page.keyboard.press('Escape');await page.locator('#modal').waitFor({state:'hidden'});};
+  await select(0).waitFor();
+  assert.equal(await filter('ready').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('[data-wb-filter]').count(),8);
+  assert.equal(await page.locator('[data-wb-row=p3] [data-wb-action=preview-row]').count(),0);
+  await action('refresh').click();
+  assert.ok(await page.evaluate(()=>self.calls.some(c=>c.payload.refreshConnection)));
+  await filter('all').click();
+  for(const i of [0,1,2,3,4,8])await select(i).check();
+  assert.ok(await control('select-all').evaluate(n=>n.indeterminate));
+  assert.match(await control('bulk').innerText(),/可预览 1 件.*跳过 5 件.*待查结果 2.*上架准备待核对/);
+  assert.ok(await action('retry-selected').isVisible());
+  await action('next').click();await select(20).check();
+  assert.equal(await control('selected').innerText(),'已选 7 件');
+  for(const [trigger,ids] of [[page.locator('[data-wb-row=p21] [data-wb-action=preview-row]'),['p21']],
+    [action('preview-publish'),['p0','p20']]]){
+    await trigger.click();
+    const picker=page.locator('[data-wb-publish-shop]');
+    assert.equal(await picker.inputValue(),'');
+    assert.equal(await picker.locator('[value=us]').count(),0);
+    await picker.selectOption('mx2');
+    await action('load-publish').click();await page.locator('[data-wb-confirm-text]').waitFor();
+    assert.deepEqual(await page.evaluate(()=>self.calls.findLast(c=>c.action==='previewPublish').payload),{ids,shop:'mx2'});
+    await close();
+  }
+  await action('check-publish').click();
+  assert.deepEqual(await page.evaluate(()=>self.calls.find(c=>c.action==='checkPublish').payload.ids),['p1','p4']);
+  await action('clear-selection').click();await filter('pending').click();
+  await control('select-all').check();
+  assert.equal(await action('preview-publish').isDisabled(),true);
+  await action('clear-selection').click();await filter('all').click();
+  await control('search').fill('36000100');await page.locator('[data-wb=range]').filter({hasText:'共 1 项'}).waitFor();
+  await control('model').fill('iPhone 17 Pro');await select(0).waitFor();
+  await control('issue-kind').selectOption('failure');
+  await page.getByText('没有找到匹配的商品').waitFor();await action('reset-filters').click();
+  await select(0).waitFor();assert.equal(await filter('ready').getAttribute('aria-pressed'),'true');
+  await action('more-tools').click();
+  for(const name of ['import','export'])assert.ok(await action(name).isVisible());
+  await page.keyboard.press('Escape');await action('recycle').click();
+  await select(31).check();
+  for(const name of ['restore','purge']){
+    await action(name).click();await page.locator('#modal').waitFor();await close();
+  }
+  assert.deepEqual(await page.evaluate(()=>self.calls.filter(c=>c.action!=='state').map(c=>c.action)),
+    ['previewPublish','previewPublish','checkPublish']);
+}
 const browser=await chromium.launch({headless:true,executablePath:testChromeExecutable(path.resolve('reports'))});
 try{
   const errors=[],external=[];
@@ -39,6 +117,7 @@ try{
     const url=new URL(route.request().url());
     if(url.origin!==origin){external.push(url.origin);return route.abort();}
     if(url.pathname==='/fixture')return route.fulfill({contentType:'text/html',body:fixture});
+    if(url.pathname==='/list')return route.fulfill({contentType:'text/html',body:fixture.split('<script')[0]+'</html>'});
     const name=url.pathname.slice(1);
     if(!/^[a-z0-9-]+\.(?:js|css)$/.test(name))return route.fulfill({status:404});
     return route.fulfill({path:path.resolve('src',name)});
@@ -75,8 +154,9 @@ try{
       [{token:'preview-3',typed:'发布到 模拟上架店'}]);
     await page.evaluate(()=>self.acknowledge({runId:'mock'}));
     await page.locator('#modal').waitFor({state:'hidden'});
+    await checkPublicationList(page,theme);
     await page.close();
   }
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log('Both themes passed: target conflict, recheck, expiry and single-use typed confirmation.');
+  console.log('Both themes passed: paged selection, independent row, pending readback, filters, recycle, target conflict, recheck, expiry and single-use typed confirmation.');
 }finally{await browser.close();}

@@ -334,6 +334,58 @@ dialog.wb-modal.wb-modal-drawer:has(>.modal-layout.wb-task-dialog) { inset:0 0 0
   .wb-review-list li .wb-state { grid-column:2; justify-self:start; max-width:100% }
 }
 
+/* The publication list shares product controls, rows and the recent task card.
+   Status counts are filters on the same source, not additional source tabs. */
+.wb-workspace.wb-secondary { gap:var(--xg-gap) }
+.wb-secondary > [data-wb=verification-attention]:empty { display:none }
+.wb-secondary .wb-toolbar { gap:8px 16px; align-items:center }
+.wb-secondary .wb-toolbar:has(> .heading) {
+  position:sticky; top:0; z-index:10; padding-block:var(--xg-gap); margin-block-end:calc(-1 * var(--xg-gap));
+  background:var(--xg-canvas);
+}
+.wb-secondary .wb-toolbar .heading { position:static; margin:0; padding:0; flex:1 1 350px; min-width:0 }
+.wb-secondary .wb-toolbar .heading-title { min-width:0 }
+.wb-secondary .wb-toolbar .heading p::before {
+  content:""; display:inline-block; width:7px; height:7px; margin-inline-end:7px;
+  border-radius:50%; background:var(--xg-warning); vertical-align:2px;
+}
+.wb-secondary .wb-toolbar .heading p[data-connected=true]::before { background:var(--xg-good) }
+.wb-secondary .wb-toolbar p { overflow-wrap:anywhere; font-size:13px; line-height:20px }
+.wb-secondary .wb-toolbar > div { gap:8px; margin-inline-start:auto }
+.wb-secondary .wb-toolbar button { min-height:var(--xg-control-height); font-size:13px }
+.wb-publication .wb-products { border-radius:var(--xg-panel-radius); box-shadow:none }
+.wb-publication .wb-products .wb-note {
+  margin:0; padding:var(--xg-row-pad) var(--xg-pad) 0; font-size:13px;
+  line-height:20px; color:var(--xg-muted); text-align:start;
+}
+.wb-publication .wb-product-head .wb-tabs {
+  flex-wrap:wrap; gap:4px; padding-block:var(--xg-row-pad); overflow:visible;
+}
+.wb-publication .wb-product-head .wb-tab {
+  padding:4px 10px; min-height:32px; font-size:14px; border-radius:var(--xg-control-radius);
+  color:var(--xg-muted); box-shadow:none; white-space:nowrap;
+}
+.wb-publication .wb-tab small { font-size:12px; font-variant-numeric:tabular-nums; color:inherit }
+.wb-publication .wb-tab:is(:hover:enabled,[aria-pressed=true]) { color:var(--xg-accent); background:var(--xg-accent-wash) }
+.wb-publication .wb-tab[aria-pressed=true] { font-weight:600 }
+.wb-publication .wb-selection .wb-bulk { min-width:0; gap:8px }
+.wb-publication .wb-selection .wb-bulk button { min-height:var(--xg-control-height); font-size:13px }
+.wb-publication .wb-selection .wb-bulk .wb-accent:enabled {
+  color:var(--xg-button-text); background:var(--xg-button-bg); border-color:var(--xg-button-bg);
+}
+.wb-publication .wb-selection .wb-bulk .wb-accent:hover:enabled { background:var(--xg-button-hover) }
+.wb-publication .wb-products .wb-table .wb-col-actions { width:158px }
+.wb-publication .wb-table td>small { font-size:12px }
+@container workbench (max-width:650px){
+  .wb-secondary .wb-toolbar:has(> .heading) { position:static }
+  .wb-secondary .wb-toolbar > div { margin:0; width:100% }
+  .wb-publication .wb-products .wb-table tbody td { height:auto }
+  .wb-publication .wb-products .wb-table .wb-row-actions { justify-content:flex-start }
+  .wb-publication .wb-product-head .wb-tab { padding-inline:7px; font-size:13px; min-height:40px }
+  .wb-publication .wb-list-actions input[data-wb=search] { flex-basis:100%; max-width:none }
+  .wb-publication .wb-selection .wb-bulk button { flex:0 1 auto; max-width:100%; white-space:normal }
+}
+
 dialog.wb-modal.wb-create-dialog.wb-edit-dialog:has(>.modal-layout) { --dialog-width:520px }
 .wb-create-dialog .modal-head h2,.wb-create-dialog .wb-option-line button { display:inline-flex; align-items:center; gap:8px }
 .wb-create-dialog .modal-body,.wb-create-dialog [data-wb=create-fields] { gap:var(--xg-gap) }
@@ -472,4 +524,80 @@ dialog.wb-modal.wb-create-dialog.wb-edit-dialog:has(>.modal-layout) { --dialog-w
   .wb-dialog:has(.wb-publish-view) > .modal-foot button { padding-inline:7px }
   .wb-publish-shop>div:last-child,.wb-publish-checks>div { flex-wrap:wrap; gap:4px }
   .wb-publish-shop .wb-publish-icon:first-child { display:none }
+}
+
+/* Task history (template B). The filter and both panes refer to the same batch page. */
+.wb-records .wb-stats { padding:var(--xg-row-pad) var(--xg-pad); background:var(--xg-surface) }
+.wb-records .wb-stats>div { display:flex; gap:4px 12px; align-items:center; flex-wrap:wrap; padding-inline:var(--xg-gap) }
+.wb-records .wb-stats small { margin:0; font-size:13px; color:var(--xg-muted) }
+.wb-records .wb-stats strong { font-size:16px; overflow-wrap:anywhere }
+.wb-records .wb-task-split { grid-template-columns:minmax(330px,33%) minmax(0,1fr); gap:var(--xg-gap); font-variant-numeric:tabular-nums }
+.wb-records [data-wb=current-task]:empty,.wb-records [data-wb-action=back-to-batches] { display:none }
+.wb-records .wb-history,.wb-records .wb-current-task { border:1px solid var(--xg-line); border-radius:var(--xg-panel-radius); background:var(--xg-surface) }
+.wb-records .wb-section-head { padding:var(--xg-row-pad) var(--xg-pad) 0; border:0 }
+.wb-records label.wb-history-filter { display:flex; align-items:center; gap:10px; flex-direction:row; padding:8px var(--xg-pad) var(--xg-row-pad); color:var(--xg-muted); font-size:13px; border-bottom:1px solid var(--xg-line) }
+.wb-history-filter select { flex:1; min-width:0 }
+.wb-records [data-wb=tasks] { max-height:clamp(280px,100dvh - 416px,760px); overflow:auto; overscroll-behavior:contain }
+.wb-records .wb-runs-table,.wb-records .wb-runs-table tbody { display:block; min-width:0; width:100% }
+.wb-records .wb-runs-table tr { display:grid; position:relative; grid-template-columns:minmax(0,1fr) auto; gap:5px 8px; align-items:start; padding:var(--xg-row-pad) var(--xg-pad) 8px; border:0 }
+.wb-records .wb-runs-table tr+tr { border-top:1px solid var(--xg-line) }
+.wb-records .wb-runs-table tr:hover { background:var(--xg-soft) }
+.wb-records .wb-runs-table tr.wb-selected-row { background:var(--xg-accent-wash); box-shadow:inset 3px 0 var(--xg-accent) }
+.wb-records .wb-runs-table td { border:0; padding:0; min-width:0 }
+.wb-records .wb-batch-id { display:grid; justify-content:start; gap:2px; width:100%; white-space:normal; border-radius:0; color:var(--xg-ink); line-height:18px }
+.wb-records .wb-batch-id[aria-pressed=true] { text-decoration:none }
+.wb-records .wb-batch-id:enabled:hover { background:none }
+.wb-records .wb-batch-id::after { content:""; position:absolute; inset:0 }
+.wb-records .wb-batch-id strong { font-size:14px; line-height:22px }
+.wb-records .wb-batch-id span { font-size:12px; color:var(--xg-muted) }
+.wb-records .wb-state { display:inline-flex; align-items:center; gap:5px; font-size:12px; line-height:18px; white-space:normal; overflow-wrap:anywhere }
+.wb-records .wb-state::before { content:""; width:6px; height:6px; flex:none; border-radius:50%; background:currentColor }
+.wb-records .wb-state--muted { background:var(--xg-neutral-wash); color:var(--xg-neutral) }
+.wb-records .wb-state--active { background:var(--xg-progress-wash); color:var(--xg-progress) }
+.wb-records .wb-state--danger { background:var(--xg-danger-wash); color:var(--xg-danger) }
+.wb-records .wb-runs-table td:nth-child(n+3) { grid-column:1/-1 }
+.wb-records .wb-runs-table td:nth-child(3) { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 8px; color:var(--xg-muted); line-height:20px }
+.wb-records .wb-row-actions button { position:relative; font-size:13px; min-height:28px }
+.wb-records .wb-row-actions [data-command=stop] { color:var(--xg-danger) }
+.wb-records .wb-row-actions [data-wb-action=run-detail] { margin-inline-start:auto }
+.wb-records .wb-pagination { gap:6px; padding:var(--xg-row-pad) var(--xg-gap); background:var(--xg-surface) }
+.wb-records .wb-pagination>div { gap:6px }
+.wb-records .wb-pagination button { padding-inline:7px }
+.wb-records .wb-current-task { padding:var(--xg-pad); grid-template-columns:minmax(0,1fr); gap:var(--xg-gap) }
+.wb-records .wb-current-title strong { font-size:18px; line-height:26px }
+.wb-records .wb-task-actions { max-width:none; margin-block:0; gap:8px }
+.wb-records .wb-current-task :is(p,.wb-discovery,.wb-progress-counts),.wb-records .wb-task-actions button { font-size:13px; line-height:20px }
+.wb-records .wb-current-title+p { margin-top:-8px }
+.wb-batch-progress { padding:var(--xg-gap); background:var(--xg-soft); border-radius:var(--xg-control-radius) }
+.wb-batch-progress>div { display:flex; gap:6px; flex-wrap:wrap; align-items:center; justify-content:space-between; font-size:14px }
+.wb-batch-progress>div strong+strong { font-size:20px; color:var(--xg-accent) }
+.wb-batch-progress p { color:var(--xg-muted); padding-top:5px }
+.wb-records .wb-batch-progress progress { height:8px; margin-block:10px 6px; appearance:none; accent-color:var(--xg-progress) }
+.wb-batch-progress progress::-webkit-progress-bar { border-radius:6px; background:var(--xg-control-line) }
+.wb-batch-progress progress::-webkit-progress-value { border-radius:6px; background:var(--xg-progress) }
+.wb-records .wb-stage-timeline { margin:0; gap:10px var(--xg-pad) }
+.wb-records .wb-stage-timeline li { font-size:13px; gap:7px }
+.wb-records .wb-stage-timeline li>span { width:21px; height:21px; font-size:12px }
+.wb-records .wb-stage-timeline .wb-stage-done>span { background:var(--xg-good-wash); border-color:transparent }
+.wb-records .wb-waiting { margin-top:0 }
+.wb-batch-summary { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; border-top:1px solid var(--xg-line); padding-top:var(--xg-gap) }
+.wb-batch-summary h3 { margin:0; font-size:16px; line-height:24px }
+.wb-batch-counts { display:flex; flex-wrap:wrap; gap:8px 20px; font-size:14px }
+.wb-batch-counts strong { font-size:16px }
+.wb-batch-summary details { border-top:1px solid var(--xg-line); padding-top:10px }
+.wb-batch-summary summary { font-size:13px; line-height:24px; color:var(--xg-accent); cursor:pointer }
+.wb-batch-summary .wb-progress-counts>span:nth-child(2) strong { color:var(--xg-ink) }
+@container workbench (max-width:780px){
+  .wb-records .wb-task-split { grid-template-columns:minmax(0,1fr) }
+  .wb-records .wb-task-split:not(.wb-reading-batch) [data-wb=current-task],.wb-records .wb-reading-batch .wb-history { display:none }
+  .wb-records [data-wb-action=back-to-batches] { display:block; justify-self:start }
+  .wb-records .wb-task-actions { margin-inline-start:0; flex-basis:100%; justify-content:flex-start }
+  .wb-records .wb-stats>div { padding:0; gap:3px 6px }
+  .wb-records .wb-stats { gap:8px; flex-wrap:wrap }
+}
+@container workbench (max-width:480px){
+  .wb-records .wb-runs-table tr { padding-inline:12px; grid-template-columns:minmax(0,1fr) fit-content(45%) }
+  .wb-records .wb-stats>div { min-width:90px }
+  .wb-records .wb-current-task { padding:12px }
+  .wb-records .wb-row-actions button,.wb-records .wb-task-actions button,.wb-records [data-wb-action=back-to-batches] { min-height:40px }
 }

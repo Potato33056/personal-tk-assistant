@@ -17,7 +17,7 @@
 | 5　开发文档 | 已编写 | [维护约定](../AGENTS.md)、[组件复用清单](ui-component-library.md)和[验收清单](ui-acceptance-checklist.md)已关联 |
 | 6　公共组件 | 已接入本地开发版 | 已接入浅色、深色、跟随系统、标准／紧凑密度和公共控件。隔离浏览器已验证设置保存、跨页面同步、宿主隔离和任务状态保留。[第 6 步验收记录](ui-acceptance-checklist.md#step-6)列出剩余问题 |
 | 7　商品管理 | V2 已接入开发版 | [商品管理](product-workbench.md#ui-step-7)支持三个常驻来源、首次只采集、自动改品开关、单件及批量改品、再次改品、目标店标题比对和过期重验。[隔离验收](ui-acceptance-checklist.md#goods-v2)记录明暗主题、范围、账号隔离与回执。未更新安装包 |
-| 8　其他模块 | 待分批迁移 | 按各模块模板逐项验证和记录，保留未迁移页面及旧任务 |
+| 8　其他模块 | 首批三页已接入开发版 | [妙手工作台三页](product-workbench.md#ui-step-8)已接入上架管理 A、任务记录 B、插件配置 D。[实测与双主题截图](ui-acceptance-checklist.md#step-8-workbench)单列。其余模块待迁移，下一批从 TK 商家后台开始。保留旧任务和未迁移界面，未更新安装包 |
 
 ### 当前执行顺序
 
