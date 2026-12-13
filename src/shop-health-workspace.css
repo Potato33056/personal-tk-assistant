@@ -1,0 +1,74 @@
+/* 当前店铺的违规与差评。窄栏按实际工作区宽度折行。 */
+.health-workspace { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; font-variant-numeric: tabular-nums }
+.health-workspace :is(.surface, .toolbar, .fields, .field, .split, article, button) { min-width: 0; margin: 0 }
+.health-workspace .surface { padding: var(--xg-pad); box-shadow: none; border-radius: var(--xg-panel-radius) }
+.health-workspace :is(h2, h3, p) { margin: 0; line-height: 1.6 }
+.health-workspace :is(h2, h3) { font-size: 15px; font-weight: 600 }
+.health-workspace > .notice { padding: 8px var(--xg-gap); font-size: 13px }
+.health-workspace [data-health-notices]:empty, .health-workspace .health-media:empty { display: none }
+.health-workspace :is(.health-command-head, .health-distribution, .health-distribution-items, .health-line, .health-media, .health-item) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--xg-gap);
+}
+.health-workspace .health-command-head { justify-content: space-between }
+.health-workspace .toolbar { gap: 8px; flex-wrap: wrap }
+.health-workspace :is(.health-read-status, .health-metric-note, .health-line, .health-stat dt, .health-distribution-items) {
+  font-size: 13px; color: var(--xg-muted);
+}
+.health-workspace .health-stat-grid {
+  display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 12px;
+  padding: var(--xg-gap) 0; border-bottom: 1px solid var(--xg-line);
+}
+.health-workspace .health-stat dd { margin: 4px 0 0; font-size: 22px; font-weight: 600; line-height: 1.3 }
+.health-workspace .health-stat:first-child dd { color: var(--xg-accent) }
+.health-workspace .health-distribution { padding: var(--xg-row-pad) 0 6px }
+.health-workspace .health-distribution h2 { font-size: 14px }
+.health-workspace .health-distribution-items { gap: 6px }
+.health-workspace :is(.health-state, .health-distribution-items span) {
+  background: var(--xg-soft); padding: 3px 8px; line-height: 20px; border-radius: var(--xg-control-radius);
+}
+.health-workspace .health-distribution-items b { margin-inline-start: 4px }
+.health-workspace :is(.health-state, .health-distribution-items span).health-normal { color: var(--xg-good); background: var(--xg-good-wash) }
+.health-workspace :is(.health-state, .health-distribution-items span).health-warning { color: var(--xg-warning); background: var(--xg-warning-wash) }
+.health-workspace .health-distribution-items :is(.health-danger,.health-zero) { color: var(--xg-danger); background: var(--xg-danger-wash) }
+.health-workspace .health-filters .fields { display: flex; flex-wrap: wrap; gap: 12px }
+.health-workspace .health-filters .field { flex: 1 1 112px; gap: 6px; font-size: 13px }
+.health-workspace .health-filters .health-search { flex: 2 1 194px }
+.health-workspace .health-filters :is(select, input) { min-width: 0; width: 100%; font-size: 14px }
+.health-workspace .health-master-detail { display: grid; grid-template-columns: 260px minmax(0,1fr); align-items: start; gap: var(--xg-gap) }
+.health-workspace :is(.health-shops, .health-details) { padding: 0 }
+.health-workspace :is(.health-shop-head, .health-shop-row, .health-shop-actions) { padding: var(--xg-row-pad) var(--xg-gap) }
+.health-workspace .health-shop-head { justify-content: space-between }
+.health-workspace .health-shop-row { background: var(--xg-accent-wash); flex-wrap: nowrap }
+.health-workspace .health-shop-row input { flex-shrink: 0 }
+.health-workspace .health-shop-row button {
+  display: grid; gap: 4px; flex: 1; justify-content: start; padding: 0;
+  white-space: normal; overflow-wrap: anywhere; text-align: start;
+  color: var(--xg-accent); background: transparent; border-color: transparent;
+}
+.health-workspace .health-shop-row span { font-weight: 400; font-size: 13px; color: var(--xg-muted) }
+.health-workspace .health-shop-actions button { font-size: 13px }
+.health-workspace :is(.health-detail-head, article) { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; padding: var(--xg-gap) var(--xg-pad) }
+.health-workspace article { border-top: 1px solid var(--xg-line); font-size: 14px }
+.health-workspace .health-detail-head p { font-size: 13px; color: var(--xg-muted) }
+.health-workspace .health-detail-head .health-incomplete { color: var(--xg-warning) }
+.health-workspace .health-line :is(h2, h3, span) { min-width: 0 }
+.health-workspace article summary { cursor: pointer; color: var(--xg-accent); line-height: 24px; font-size: 13px; width: fit-content }
+.health-workspace .health-reply { padding: 8px 12px; background: var(--xg-soft); border-radius: var(--xg-control-radius) }
+.health-workspace :is(.health-reply, .health-comment) { white-space: pre-wrap }
+.health-workspace .health-item { margin-top: 4px; gap: 10px }
+.health-workspace .health-item div:first-of-type { min-width: 0; flex: 1 1 144px }
+.health-workspace .health-media { gap: 8px }
+.health-workspace [data-image] { padding: 0; overflow: hidden; flex: none }
+.health-workspace [data-image] img { width: 56px; height: 56px; object-fit: cover; display: block }
+@container secondary (max-width: 840px) {
+  .health-workspace .health-stat-grid { grid-template-columns: repeat(3,minmax(0,1fr)) }
+  .health-workspace .health-master-detail { grid-template-columns: minmax(0,1fr) }
+}
+@container secondary (max-width: 520px) {
+  .health-workspace .health-stat-grid { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .health-workspace .health-filters .health-search { flex-basis: 100% }
+  .health-workspace .health-stat dd { font-size: 20px }
+  .health-workspace article summary { line-height: 44px }
+  .health-workspace .health-shop-head button { white-space: normal; height: auto }
+  .health-workspace :is(.health-detail-head, article) { padding: var(--xg-gap) }
+}

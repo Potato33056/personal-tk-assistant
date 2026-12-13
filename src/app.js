@@ -228,7 +228,7 @@ function render(){
   const title=state.titleProduct&&state.view==='products'?'AI 标题优化工作台':item.label;
   const connection=state.view==='miaoshou-native'?'妙手 ERP · 当前页面商品':state.view==='workbench-orders'?'多鸿 ERP · 自动录单与型号核对':isWorkbenchView(state.view)?(platform.isExtension?'希音墨西哥站 / 妙手 · 连接状态见下方工作台':'本地试用 · 真实任务请加载扩展'):
     ctx.connected?(state.context?'店铺 '+state.context.sellerId:'商家页面已连接'):'本地试运行 · 店铺未连接';
-  const actions=state.view==='products'&&!state.titleProduct?btn('数据导出','export',state.products.length?'':'disabled'):
+  const actions=state.view==='products'&&!state.titleProduct?productExportAction():
     state.view==='opportunities'?btn('导出商机','export-opportunities',!ctx.canReadOpportunities||opportunities.loading?'disabled':''):
     ['flashsales','discounts'].includes(state.view)?flashActionButton('查看店铺活动','open-flash-activities',`class="primary" ${ctx.canReadProducts?'':'disabled'}`):'';
   flashTableWindow=null;productTableWindow=null;
@@ -390,14 +390,22 @@ function opportunityWorkspace(){
         ${btn('提报功能说明','opportunity-help')}<fieldset class="opportunity-global-actions" ${actionDisabled}>${listActions.innerHTML}</fieldset>
       </div>
     </div>
-    <form id="opportunity-search" class="toolbar opportunity-search">
+    <form id="opportunity-search" class="toolbar opportunity-search" aria-label="筛选商机列表">
       <div class="opportunity-query-fields">
       <input name="keyword" aria-label="商机名称" placeholder="请输入商机名称" value="${esc(o.keyword)}" ${queryDisabled?'disabled':''}>
       ${btn(o.categoryDraft.length?'商机类目（'+o.categoryDraft.length+'）':'选择商机类目','choose-opportunity-categories',queryDisabled?'disabled':'')}
-      <button type="submit" class="primary" ${disabled||queryDisabled?'disabled':''}>搜索</button>
+      <button type="submit" ${disabled||queryDisabled?'disabled':''}>搜索</button>
       ${btn('清空','clear-opportunities',disabled||queryDisabled?'disabled':'')}
-      </div><fieldset class="opportunity-global-actions opportunity-submit-options" ${actionDisabled}>${submitOptions.innerHTML}</fieldset>
+      </div>
     </form>
+    <fieldset class="opportunity-global-actions opportunity-submit-options" aria-label="提报范围" ${actionDisabled}>
+      <div class="opportunity-scope">
+        <strong>${o.selectedProductIds.length?'已选 '+o.selectedProductIds.length+' 个商品':'全店商品'}</strong>
+        <span>按当前商机类型和商品类目匹配，每类最多 ${opportunityCategoryLimit} 条。搜索词和列表类目不影响提报</span>
+      </div>
+      ${o.actions.pending?'<span class="opportunity-pending" role="status">上次提报结果待核对，请先在商家后台确认。</span>':''}
+      ${submitOptions.innerHTML}
+    </fieldset>
     <div data-opportunity-action-progress>${opportunityActionProgress(o)}</div>
     <div class="table-wrap opportunity-table-wrap" tabindex="0" role="region" aria-label="商品机会列表" aria-busy="${o.loading}">
       <table class="opportunity-table${type2?' opportunity-table--search-metrics':''}">
@@ -798,6 +806,19 @@ async function exportOpportunities(){
     if(opportunityExport===task){opportunityExport=null;if(modal.querySelector('#opportunity-export-progress')&&modal.open)modal.close();}
   }
 }
+function productExportScope(){
+  if(!state.selected.size)return '导出全部已读取商品';
+  const byId=productById();
+  const count=[...state.selected].filter(id=>byId.has(id)).length;
+  if(!count)return '已选商品暂未读取';
+  const filtered=rows();
+  const hidden=filtered.length===state.products.length?0:count-filtered.reduce((sum,item)=>sum+Number(state.selected.has(item.id)),0);
+  return `仅导出已选 ${count} 件`+(hidden>0?`，含筛选隐藏的 ${hidden} 件`:'');
+}
+function productExportAction(){
+  return `<span id="tk-product-export-scope">${productExportScope()}</span>`+
+    btn('数据导出','export',`class="primary" aria-describedby="tk-product-export-scope" ${state.products.length?'':'disabled'}`);
+}
 function products(){
   const page=ui.pages.products||{},data=rows();
   const filterButton=(label,action,expanded,controls)=>btn(label,action,
@@ -806,23 +827,30 @@ function products(){
     <div class="actions" role="group" aria-label="筛选">
       ${filterButton('筛选商品','toggle-filter',state.showFilters,'product-basic-filters')}
       ${filterButton('曝光筛选','toggle-exposure',state.showExposure,'product-exposure-filters')}
+      ${btn('列','columns','class="product-columns-button" title="选择表格指标"')}
     </div>
     <div class="actions product-command-actions" role="group" aria-label="商品操作">
-      <button type="button" disabled title="视频生成服务待接入">AI带货视频</button>
       ${btn('AI图片优化','open-image',`class="product-command" ${!state.context||productListLoading?'disabled':''}`)}
-      ${btn('侵权检测','infringement-info','class="product-command"')}
       ${btn('清理无流量','open-traffic-filter','class="product-command"')}
       ${btn('秒杀引流','flash-lead','class="product-command"')}
       ${btn('批量优化激活','optimize-selected',`class="product-command" ${state.products.length?'':'disabled'}`)}
-      ${btn('列','columns','class="product-columns-button"')}
+      ${btn('下载图片','download-product-batch',!state.context||productListLoading?'disabled':'')}
     </div>
   </div>`;
-  const batch=`<div class="actions" role="group" aria-label="批量操作">
-    ${btn('下载图片','download-product-batch',!state.context||productListLoading?'disabled':'')}
-    <button type="button" disabled title="原作者素材库服务待接入">存入素材库</button>
-    ${state.selected.size?`${btn('批量删除','write-selected',`data-kind="delete" ${productWriteDisabled()}`)}
-      ${btn('批量下架','write-selected',`data-kind="deactivate" ${productWriteDisabled()}`)}`:''}
-  </div>`;
+  const pendingTools=`<details class="tk-product-pending-tools">
+    <summary>待接入工具<span>侵权检测、AI带货视频、素材库</span></summary>
+    <div class="actions">
+      ${btn('侵权检测','infringement-info')}
+      <button type="button" disabled title="视频生成服务待接入">AI带货视频</button>
+      <button type="button" disabled title="原作者素材库服务待接入">存入素材库</button>
+    </div>
+    ${infringementFilters(page)}
+  </details>`;
+  const batch=state.selected.size?`<div class="actions tk-product-selection" role="group" aria-label="批量操作">
+    <strong>已选 ${state.selected.size} 件</strong><span>筛选保留勾选，翻页会清空选择</span>
+    ${btn('批量下架','write-selected',`data-kind="deactivate" ${productWriteDisabled()}`)}
+    ${btn('批量删除','write-selected',`data-kind="delete" ${productWriteDisabled()}`)}
+  </div>`:'';
   return (!ctx.connected?notice('本地试运行可检查界面和配置 AI。读取真实商品时，请在已登录的商家后台打开网页内的 星轨。'):'')+
     `<div data-product-pending ${nativeEditorPending?'data-pending':''}>${productPendingNotice()}</div>`+
     `<div data-product-error data-message="${esc(state.error||'')}">${productErrorNotice()}</div>`+
@@ -831,7 +859,7 @@ function products(){
     `<section class="product-panel" aria-label="商品数据表">${toolbar}
       <div id="product-basic-filters" ${state.showFilters?'':'hidden'}>${productFilters()}</div>
       <div id="product-exposure-filters" ${state.showExposure?'':'hidden'}>${exposureFilters()}</div>
-      <div class="product-command-bar product-command-secondary">${infringementFilters(page)}${batch}</div>
+      <div class="product-command-bar product-command-secondary">${pendingTools}${batch}</div>
       ${productTable(productPage(data))}
       <footer class="pagination product-page-bar" data-product-pagination>${productPagination(data.length)}</footer>
     </section>`;
@@ -2039,11 +2067,11 @@ function productSummary(){
   const partial=!productListLoading&&loaded>0&&loaded<total;
   const coverage=state.metricsLoaded?(loaded>0?Math.round(withExposure/loaded*100):0)+'%':'-';
   return `<section class="product-status"><div role="status"><h2>${checkingProductCount?'已显示缓存 · 正在核对数量':productListLoading?'商品加载中':partial?'部分商品数据':'商品数据'}</h2>
-    <div class="product-status-values"><span>商品 <b>${loaded}/${total??'-'}</b></span><span>完成 <b>${completion}</b></span></div></div>
+    <div class="product-status-values"><span>商品 <b>${loaded}/${total??'-'}</b></span><span>完成 <b>${completion}</b></span></div>
     ${state.revalidationProgress?`<small>本轮内容核对 ${state.revalidationProgress.loaded}/${state.revalidationProgress.total} 条</small>`:''}
     ${total!==null&&loaded<total?'<small>筛选、统计和导出仅基于当前已读取商品</small>':''}
     ${productSnapshotAt||productCacheRevalidating?`<small>${productCacheRevalidating?(productListLoading?'缓存快照 · 正在读取或补齐商品内容':'缓存快照 · 部分内容尚未重新核对'):'最近读取'} ${productSnapshotAt?esc(new Date(productSnapshotAt).toLocaleTimeString()):'时间未记录'}</small>`:''}
-    ${btn('重新加载','load-products',`data-force="${!partial}" aria-label="重新加载商品数据" ${productListLoading?'disabled':''}`)}</section>
+    </div>${btn('重新加载','load-products',`data-force="${!partial}" aria-label="重新加载商品数据" ${productListLoading?'disabled':''}`)}</section>
     <section class="product-status"><div role="status"><h2>${productMetricsLoading?'GMV加载中':'GMV数据'}</h2>
     <div class="product-status-values"><span>总数 <b>${loaded}</b></span><span>有数据 <b>${state.metricsLoaded?withExposure:'-'}</b></span><span>曝光覆盖率 <b>${coverage}</b></span></div>${state.metricsProgress?`<small>全店指标 ${state.metricsProgress.loaded}/${state.metricsProgress.total} 页${state.metricsLoaded?'':' · 未读取的指标暂留空'}</small>`:''}</div>
     ${btn('重新加载','reload-product-metrics',`aria-label="重新加载 GMV 数据" ${productMetricsLoading||!state.context?'disabled':''}`)}</section>`;
@@ -2103,6 +2131,13 @@ function refreshProductMetricsView(listChanged=false){
   if(warnings)warnings.innerHTML=state.warnings.map(value=>notice(value)).join('');
   const duplicateCount=root.querySelector('[data-product-duplicate-count]');
   if(duplicateCount)duplicateCount.textContent=`重复商品 ${productDuplicateCount()} 件`;
+  const scope=root.querySelector('#tk-product-export-scope');
+  if(scope)scope.textContent=productExportScope();
+  const selection=root.querySelector('.tk-product-selection');
+  if(selection){
+    if(state.selected.size)selection.querySelector('strong').textContent=`已选 ${state.selected.size} 件`;
+    else selection.remove();
+  }
   refreshProductFilterActions();
   if(modal.open&&trafficFilter)refreshTrafficPreview();
   for(const control of root.querySelectorAll('[data-action="download-product-batch"],[data-action="open-image"]')){
@@ -2236,6 +2271,12 @@ function showImagePreview(value){
   modal.innerHTML=dialogLayout('图片预览',`<img class="studio-result-preview" src="${esc(clearProductImage(image))}" alt="商品图片" referrerpolicy="no-referrer">`);
   if(!modal.open)modal.showModal();
 }
+function productDateCell(field,label,value){
+  if(!value)return '';
+  const [stamp,age]=value.split('｜');
+  const [day,time]=stamp.split(' ');
+  return `<span data-product-date="${field}" title="${esc(value)}">${label}：${esc(day)}<span class="tk-time"> ${esc(time)}</span><span class="tk-age">｜${esc(age)}</span></span>`;
+}
 function productRow(product,rowIndex) {
   const image=safeUrl(product.image);
   const title=esc(product.title);
@@ -2253,8 +2294,8 @@ function productRow(product,rowIndex) {
           <small class="product-id">ID: ${productId}</small>
           ${optimizedTitleIds.has(product.id)?'<span class="pill">已优化</span>':''}</div>
       <div class="product-dates">
-        ${published?`<span data-product-date="published" title="${esc(published)}">上架：${esc(published)}</span>`:''}
-        ${modified?`<span data-product-date="modified" title="${esc(modified)}">修改：${esc(modified)}</span>`:''}
+        ${productDateCell('published','上架',published)}
+        ${productDateCell('modified','修改',modified)}
         ${published||modified?'':'<span>-</span>'}
       </div>
         </div>

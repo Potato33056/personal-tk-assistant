@@ -71,38 +71,6 @@
 .collection-workspace .pagination label { display: inline-flex; align-items: center; gap: 7px }
 .collection-workspace .pagination select { min-height: 34px; padding-block: 5px }
 
-/* Current merchant health: unavailable author metrics remain explicit dashes. */
-.health-workspace .health-command-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 18px }
-.health-workspace .health-command-head .toolbar { margin: 0 }
-.health-workspace .health-read-status { font-size: 12px; color: var(--muted); overflow-wrap: anywhere }
-.health-workspace .health-stat-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px }
-.health-workspace .health-stat { display: grid; gap: 10px; padding: 18px 20px }
-.health-workspace .health-stat span { color: var(--muted); font-size: 12px }
-.health-workspace .health-stat p { color: var(--ink); font-size: 28px; line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums }
-.health-workspace .health-metric-note { font-size: 12px; line-height: 1.8 }
-.health-workspace :is(.health-distribution, .health-filters) { padding: 18px 20px }
-.health-workspace .health-distribution-items { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 3px }
-.health-workspace .health-distribution-items p { flex: 1 1 120px; padding: 10px 12px; background: var(--soft); border-radius: 5px; font-size: 13px; font-variant-numeric: tabular-nums }
-.health-workspace .health-filters .fields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 18px; margin: 14px 0 0 }
-.health-workspace .field { font-size: 12px; font-weight: 500; color: var(--muted) }
-.health-workspace .field :is(input, select) { font-size: 13px; color: var(--ink) }
-.health-workspace .health-master-detail { grid-template-columns: minmax(240px, .72fr) minmax(0, 1.8fr); gap: 16px; align-items: start }
-.health-workspace .health-shops { padding: 0; overflow: hidden }
-.health-workspace .health-shop-head { justify-content: space-between; padding: 12px 16px; margin: 0; border-bottom: 1px solid var(--line) }
-.health-workspace .health-shop-head .check { display: inline-flex; align-items: center; gap: 8px; font-size: 12px }
-.health-workspace .health-shop-head button { font-size: 12px; min-height: 32px }
-.health-workspace .health-shop-row { padding: 16px; margin: 0; gap: 10px; background: var(--accent-wash) }
-.health-workspace .health-shop-row button { flex: 1; min-width: 0; justify-content: start; white-space: normal; overflow-wrap: anywhere; text-align: start; color: var(--accent); border: 0; padding: 0; background: transparent; font-size: 13px; font-weight: 600 }
-.health-workspace .health-shop-actions { margin: 0; padding: 12px 16px; border-top: 1px solid var(--line); gap: 6px }
-.health-workspace .health-shop-actions button { min-height: 30px; font-size: 12px; padding-inline: 8px }
-.health-workspace .health-details { display: grid; gap: 12px; padding: 20px; overflow-wrap: anywhere }
-.health-workspace .health-detail-head { display: grid; gap: 5px; padding-bottom: 14px; border-bottom: 1px solid var(--line) }
-.health-workspace .health-detail-head p { color: var(--muted); font-size: 12px }
-.health-workspace .health-details > p { font-size: 12px; line-height: 1.8; color: var(--muted) }
-.health-workspace .health-details article { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; padding: 16px; box-shadow: none; background: var(--soft) }
-.health-workspace .health-details article > :is(h3, p, details) { flex: 1 1 100%; font-size: 12px; line-height: 1.7 }
-.health-workspace .health-details article h3 { font-size: 13px; margin-bottom: 2px }
-.health-workspace .health-details article img { display: block; width: 64px; height: 64px; border-radius: 5px; object-fit: cover; border: 1px solid var(--line) }
 
 /* Currency: one conversion area, then the actual dated rate series. */
 .currency-workspace .currency-mode-tabs { padding: 5px; gap: 4px; width: fit-content; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface) }
@@ -170,9 +138,6 @@
 .pending-workspace > p:not(.notice) { line-height: 1.8 }
 
 @container secondary (max-width: 850px) {
-  .health-workspace .health-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) }
-  .health-workspace .health-filters .fields { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .health-workspace .health-master-detail { grid-template-columns: minmax(0, 1fr) }
   .currency-workspace .currency-calculator { grid-template-columns: minmax(0, 1fr) }
   .currency-workspace .currency-calculator-pad { grid-row: 1 }
   .currency-workspace .currency-calculator-base { max-width: none }
@@ -189,14 +154,6 @@
   .collection-workspace .collection-command-bar .select-count { flex-basis: 100% }
   .collection-workspace .pagination { padding: 12px; gap: 8px }
   .collection-workspace .pagination > span:first-child { flex-basis: 100% }
-  .health-workspace .health-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
-  .health-workspace .health-stat { gap: 8px }
-  .health-workspace .health-stat p { font-size: 25px }
-  .health-workspace .health-filters .fields { grid-template-columns: minmax(0, 1fr) }
-  .health-workspace .health-shops { padding: 0 }
-  .health-workspace .health-command-head .toolbar button { flex: 1; min-height: 40px; font-size: 12px; padding-inline: 10px }
-  .health-workspace .health-command-head .toolbar { flex: 1 }
-  .health-workspace .health-details article { padding: 12px }
   .currency-workspace .currency-mode-tabs { width: 100% }
   .currency-workspace .currency-mode-tabs button { flex: 1; min-width: 0; min-height: 40px }
   .currency-workspace .currency-panel { padding: 16px }

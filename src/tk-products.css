@@ -1,0 +1,132 @@
+/* TK 商品管理主列表。列宽、虚拟行高和吸附列沿用表格本身的约束。 */
+#tk-product-export-scope,
+.product-status-grid small,
+.tk-product-selection span,
+.tk-product-pending-tools summary span {
+  color: var(--xg-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+#tk-product-export-scope { align-self: center }
+.product-status-grid,
+.main > .product-panel {
+  border-color: var(--xg-line);
+  border-radius: var(--xg-panel-radius);
+  box-shadow: none;
+}
+.product-status-grid .product-status {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: var(--xg-row-pad) var(--xg-gap);
+  background: var(--xg-surface);
+}
+.product-status-grid [role=status] { gap: 4px var(--xg-gap) }
+.product-status-grid h2 { color: var(--xg-ink); font-size: 14px }
+.product-status-grid small { flex-basis: 100% }
+.product-status-grid .product-status-values {
+  flex: 1;
+  justify-content: space-evenly;
+}
+.product-status-values { gap: 6px var(--xg-gap) }
+.product-status-values span { font-size: 12px; color: var(--xg-muted) }
+.product-status-values b { font-size: 18px; color: var(--xg-ink) }
+.product-panel { margin-block-start: var(--xg-gap) }
+.product-panel :is(.product-command-bar, .product-page-bar) {
+  padding: var(--xg-row-pad) var(--xg-gap);
+  gap: 8px var(--xg-gap);
+}
+.product-panel .product-command-bar .actions { gap: 8px }
+.product-status-grid button,
+.product-panel :is(.product-command-bar, .product-page-bar) :is(select, button) {
+  min-block-size: var(--xg-control-height);
+  padding: var(--xg-control-padding) 10px;
+  border-radius: var(--xg-control-radius);
+  font-size: 14px;
+}
+.product-panel .product-command:enabled {
+  color: var(--xg-ink);
+  border-color: var(--xg-control-line);
+  background: var(--xg-surface);
+}
+.product-panel .product-command-bar button:hover:enabled,
+.product-panel .product-filter-toggle[aria-expanded=true] {
+  background: var(--xg-accent-wash);
+  color: var(--xg-accent);
+  border-color: var(--xg-accent);
+}
+.product-panel .product-command-secondary {
+  background: var(--xg-soft);
+  padding-block: var(--xg-control-padding);
+}
+.tk-product-pending-tools summary {
+  cursor: pointer;
+  color: var(--xg-muted);
+  font-size: 13px;
+  line-height: 2;
+}
+.tk-product-pending-tools summary span { margin-inline-start: 12px }
+.tk-product-pending-tools summary:focus-visible,
+.tk-product-pending-tools summary:hover { color: var(--xg-accent) }
+.tk-product-pending-tools[open] { flex-basis: 100% }
+.tk-product-pending-tools .actions { margin-block: 8px }
+.tk-product-selection strong { color: var(--xg-accent) }
+.product-panel .tk-product-selection [data-kind=deactivate] { color: var(--xg-warning) }
+.product-panel .tk-product-selection [data-kind=delete] { color: var(--xg-danger) }
+.product-panel .tk-product-selection [data-kind=delete]:hover:enabled {
+  color: var(--xg-danger);
+  border-color: currentColor;
+  background: var(--xg-danger-wash);
+}
+.product-panel .filter {
+  margin-inline: var(--xg-gap);
+  background: var(--xg-soft);
+  border-color: var(--xg-line);
+}
+.product-panel .product-table th { background: var(--xg-soft); color: var(--xg-muted) }
+.product-panel .product-table .product-title { color: var(--xg-ink); font-size: 14px }
+.product-panel .product-table :is(.product-details small, .product-dates) {
+  color: var(--xg-muted);
+  font-size: 12px;
+}
+.product-panel .product-table .product-info img { border-radius: var(--xg-control-radius) }
+.product-panel .product-table .product-details { container: tk-dates / inline-size }
+/* 两个时间共用一行，完整时间和天数仍可在各自的原生提示中查看。 */
+@container tk-dates (max-width: 446px) {
+  .product-dates .tk-age { display: none }
+}
+@container tk-dates (max-width: 338px) {
+  .product-dates .tk-time { display: none }
+}
+@container tk-dates (max-width: 224px) {
+  .product-panel .product-table .product-dates { display: grid; gap: 0 }
+  .product-panel .product-table .product-title { -webkit-line-clamp: 1 }
+}
+.product-panel .product-page-bar { font-size: 14px; font-variant-numeric: tabular-nums }
+.product-panel .product-page-bar .page-steps button { min-inline-size: var(--xg-control-height) }
+@media (min-width: 601px) {
+  .product-panel .product-filter-layout :is(.field > input, .product-filter-number, [data-product-category-picker],
+    .product-date-control, .product-filter-shortcuts button),
+  .product-panel .filter :is(input:not([type=checkbox]), .product-filter-trigger, .actions button) {
+    block-size: var(--xg-control-height);
+    min-block-size: var(--xg-control-height);
+    font-size: 14px;
+  }
+  .product-panel .product-filter-actions { min-block-size: var(--xg-control-height) }
+  .product-panel .product-table .product-title { line-height: 1.25 }
+  .product-panel .product-table .row-actions button {
+    min-block-size: 28px;
+    padding-inline: 1px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 600px) {
+  .product-status-grid .product-status { padding: 12px }
+  .product-status-grid .product-status h2 { flex-basis: 100% }
+  .product-status-values { column-gap: 10px }
+  .product-status-values b { font-size: 16px }
+  .product-panel :is(.product-command-bar, .product-page-bar) { padding-inline: 10px }
+  .product-panel .product-page-bar .page-steps { gap: 4px }
+  .product-panel .product-page-bar .page-steps button { padding-inline: 6px }
+  .tk-product-pending-tools summary span { display: block; margin-inline-start: 0 }
+}

@@ -80,3 +80,11 @@ V2 复用主题变量。连接状态放在妙手面板顶栏。来源标签只�
 - [插件配置](../src/app.js)用页内链接定位既有表单。[分区样式](../src/settings-workspace.css)与外观控件共用主题变量。修改区块标题时同步核对导航链接、键盘焦点和 AI 快捷入口。
 
 见[三页入口清单](product-workbench.md#ui-step-8)和[验收记录](ui-acceptance-checklist.md#step-8-workbench)。
+
+## 第 8 步 · TK 商家后台
+
+- [商品管理](../src/tk-products.css)复用商品数据、GMV 状态、原筛选器、列配置、虚拟列表和确认弹窗。页头导出范围与勾选条都读取原选择集合。行高与虚拟滚动的 80 / 168 px 约定一起检查。日期按单元格空间收起天数和时分秒，悬停保留完整值。
+- [商品机会](../src/tk-opportunities.css)共用列表、分页和提报控制器。按类型排列列表筛选，独立显示提报范围。窄屏可换行，提报、停止与待核对保护沿用原按钮状态。
+- [店铺健康](../src/shop-health-workspace.js)用同一个看板呈现违规与差评，保留各自筛选草稿。指标、分布、列表和明细按同一次读取刷新。[局部样式](../src/shop-health-workspace.css)按工作区宽度排列，复用全局外观变量。新增字段先检查适配器是否返回，未知值与零分开处理。
+
+维护时按[四页保留项](ui-coverage.md#step-8-tk)检查，再复跑[界面验收](ui-acceptance-checklist.md#step-8-tk)。
