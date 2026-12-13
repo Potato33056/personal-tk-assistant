@@ -1,6 +1,7 @@
 /* TK 商品管理主列表。列宽、虚拟行高和吸附列沿用表格本身的约束。 */
 #tk-product-export-scope,
 .product-status-grid small,
+.tk-product-select-hint,
 .tk-product-selection span,
 .tk-product-pending-tools summary span {
   color: var(--xg-muted);
@@ -44,11 +45,32 @@
   border-radius: var(--xg-control-radius);
   font-size: 14px;
 }
-.product-panel .product-command:enabled {
+.product-panel :is(.product-command, .product-columns-button):enabled {
   color: var(--xg-ink);
   border-color: var(--xg-control-line);
   background: var(--xg-surface);
 }
+.product-panel .product-columns-button::before {
+  display: inline-block;
+  inline-size: 14px;
+  block-size: 12px;
+  margin-inline-end: 6px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  background: linear-gradient(to right, transparent 29%, currentColor 29% 37%, transparent 37% 63%, currentColor 63% 71%, transparent 71%);
+  vertical-align: -1px;
+  content: "";
+}
+.product-filter-toggle [data-filter-count]:not(:empty) {
+  margin-inline-start: 6px;
+  color: var(--xg-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.product-panel .product-filter-toggle:has([data-filter-count]:not(:empty)) {
+  border-color: var(--xg-accent);
+}
+.product-panel .exposure-heading .muted { margin-inline-end: auto; font-size: 13px }
 .product-panel .product-command-bar button:hover:enabled,
 .product-panel .product-filter-toggle[aria-expanded=true] {
   background: var(--xg-accent-wash);
@@ -59,6 +81,7 @@
   background: var(--xg-soft);
   padding-block: var(--xg-control-padding);
 }
+.tk-product-pending-tools { margin-inline-start: auto }
 .tk-product-pending-tools summary {
   cursor: pointer;
   color: var(--xg-muted);
@@ -70,7 +93,22 @@
 .tk-product-pending-tools summary:hover { color: var(--xg-accent) }
 .tk-product-pending-tools[open] { flex-basis: 100% }
 .tk-product-pending-tools .actions { margin-block: 8px }
-.tk-product-selection strong { color: var(--xg-accent) }
+.tk-product-selection + .tk-product-select-hint { display: none }
+.tk-product-selection strong { margin-inline-end: 8px; color: var(--xg-accent) }
+#tk-product-write-scope:not(:empty) {
+  display: block;
+  color: var(--xg-warning);
+  line-height: 20px;
+}
+.tk-traffic-scope {
+  margin: 0 0 var(--xg-gap);
+  padding: 8px 12px;
+  border-radius: var(--xg-control-radius);
+  color: var(--xg-warning);
+  background: var(--xg-warning-wash);
+  font-size: 14px;
+  line-height: 22px;
+}
 .product-panel .tk-product-selection [data-kind=deactivate] { color: var(--xg-warning) }
 .product-panel .tk-product-selection [data-kind=delete] { color: var(--xg-danger) }
 .product-panel .tk-product-selection [data-kind=delete]:hover:enabled {
@@ -128,5 +166,6 @@
   .product-panel :is(.product-command-bar, .product-page-bar) { padding-inline: 10px }
   .product-panel .product-page-bar .page-steps { gap: 4px }
   .product-panel .product-page-bar .page-steps button { padding-inline: 6px }
-  .tk-product-pending-tools summary span { display: block; margin-inline-start: 0 }
+  .tk-product-pending-tools { margin-inline-start: 0 }
+  .tk-product-pending-tools summary span { display: none }
 }

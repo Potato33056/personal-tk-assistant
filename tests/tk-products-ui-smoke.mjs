@@ -66,6 +66,9 @@ try{
   await find('.product-status-values').filter({hasText:'83%'}).waitFor();
   const table=find('.product-table'),mounted=find('.product-data-row'),master=find('[data-select-all]');
   const keyword=find('#product-filters input[name=keyword]');
+  const basicCount=find('[data-filter-count=basic]'),exposureCount=find('[data-filter-count=exposure]');
+  const batchHint=find('.tk-product-select-hint'),writeScope=find('#tk-product-write-scope');
+  assert.ok(await batchHint.isVisible());
   assert.equal(await table.getAttribute('aria-rowcount'),'51');
   assert.ok(await mounted.count()<50);
   assert.equal(await mounted.first().locator('.row-actions button').count(),6);
@@ -127,6 +130,8 @@ try{
   await find('.tk-product-pending-tools summary').click();
   await master.check();
   await page.getByText('已选 50 件',{exact:true}).waitFor();
+  assert.ok(await batchHint.isHidden());
+  assert.equal(await writeScope.textContent(),'');
   await action('export').click();
   const csv=()=>page.evaluate(()=>self.downloads.at(-1).csv);
   assert.equal((await csv()).split('\r\n').length,51);
@@ -141,6 +146,7 @@ try{
   await mounted.first().locator('[data-select]').check();
   await action('toggle-filter').click();
   await keyword.fill(products[50].id);
+  assert.equal(await basicCount.textContent(),'');
   await appearance('light');
   assert.equal(await keyword.inputValue(),products[50].id);
   assert.ok(await mounted.first().locator('[data-select]').isChecked());
@@ -149,6 +155,7 @@ try{
   assert.equal(await keyword.evaluate(el=>el.offsetHeight),32);
   await find('#product-filters [type=submit]').click();
   await page.getByText('已选 1 项 · 共 1 条',{exact:true}).waitFor();
+  assert.equal(await basicCount.textContent(),'已用 1 项');
   // Filtered-out selections still take part in CSV export. Check both the scope hint and actual IDs.
   const exportScope=find('#tk-product-export-scope'),batch=find('.tk-product-selection');
   const searchById=async id=>{
@@ -167,20 +174,48 @@ try{
   assert.ok(!await master.isChecked());
   assert.match(await exportScope.innerText(),/仅导出已选 1 件.*含筛选隐藏的 1 件/s);
   assert.match(await batch.innerText(),/筛选保留勾选，翻页会清空选择/);
+  assert.match(await writeScope.innerText(),/全部被筛选隐藏/);
   assert.deepEqual(await exportIds(),[products[50].id]);
   await master.check();
   assert.match(await exportScope.innerText(),/仅导出已选 2 件.*含筛选隐藏的 1 件/s);
   assert.deepEqual(await exportIds(),[products[50].id,products[51].id]);
+  await action('toggle-filter').click();
+  for(const theme of ['dark','light']){
+    await appearance(theme);
+    assert.ok(await basicCount.isVisible());
+    assert.equal(await find('.select-count').innerText(),'筛选结果 1 条 · 已选 2 项（含隐藏 1 项）');
+    assert.match(await writeScope.innerText(),/1 件被筛选隐藏，批量下架只处理 1 件.*批量删除前请重置筛选/);
+    await page.mouse.move(0,0);
+    await find('#toast.visible').waitFor({state:'detached',timeout:8000});
+    await page.screenshot({path:path.join(reports,'tk-products-selection-'+theme+'.png'),animations:'disabled'});
+  }
+  await find('[data-action=write-selected][data-kind=deactivate]').click();
+  assert.equal(await find('.product-action-list li').count(),1);
+  assert.ok((await find('.product-action-list li').innerText()).includes(products[51].id));
+  await action('close-modal').click();
+  await find('[data-action=write-selected][data-kind=delete]').click();
+  await page.getByText('部分勾选商品已不在当前筛选结果中，请重新勾选。',{exact:true}).waitFor();
+  assert.equal(await find('dialog[open]').count(),0);
+  await action('open-traffic-filter').click();
+  assert.match(await find('#tk-traffic-scope').innerText(),/全部已读取商品.*缺少曝光数据.*0 次曝光/);
+  await action('close-modal').click();
+  await action('toggle-filter').click();
   await master.uncheck();
   await searchById(products[50].id);
   assert.ok(await master.isChecked());
   assert.doesNotMatch(await exportScope.innerText(),/含筛选隐藏/);
+  assert.equal(await writeScope.textContent(),'');
   await master.uncheck();
   await page.getByText('已选 0 项 · 共 1 条',{exact:true}).waitFor();
+  assert.match(await exportScope.innerText(),/未勾选.*全部已读取商品.*64 件/);
   await action('export').click();
   assert.equal((await csv()).split('\r\n').length,65);
+  await keyword.fill('fixture-no-match');
+  await find('#product-filters [type=submit]').click();
+  await page.getByText('没有符合条件的商品，请调整或重置筛选。',{exact:true}).waitFor();
   await action('reset-filter').click();
   await find('.product-status-values').filter({hasText:'64/64'}).waitFor();
+  assert.equal(await basicCount.textContent(),'');
   // A manual reload clears the selection by incremental refresh rather than a full render.
   await find('[data-select="'+products[0].id+'"]').check();
   assert.deepEqual(await exportIds(),[products[0].id]);
@@ -191,6 +226,15 @@ try{
   assert.equal(await exportScope.innerText(),'导出全部已读取商品');
   assert.equal(await batch.count(),0);
   assert.equal(await action('write-selected').count(),0);
+  assert.ok(await batchHint.isVisible());
+  await action('toggle-exposure').click();
+  await find('#exposure-filters input[type=number]').first().fill('0');
+  assert.equal(await exposureCount.textContent(),'');
+  await find('#exposure-filters [type=submit]').click();
+  assert.equal(await exposureCount.textContent(),'已用 1 项');
+  await action('reset-exposure').click();
+  assert.equal(await exposureCount.textContent(),'');
+  await action('toggle-exposure').click();
   await checkLayout(1366,80,768);
   await checkScroll();
   await checkLayout(1024,80);
@@ -202,5 +246,5 @@ try{
   await checkLayout(320,168,640);
   await checkScroll();
   assert.deepEqual(errors,[]);
-  console.log('TK 商品管理双主题、筛选草稿、批量确认、虚拟列表、分页及导出范围通过（隔离模拟）。');
+  console.log('TK 商品管理双主题、筛选草稿与生效条件、隐藏勾选的下架和删除范围、无流量提示、虚拟列表、分页及导出范围通过（隔离模拟）。');
 }finally{await browser.close();}

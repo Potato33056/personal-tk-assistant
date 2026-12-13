@@ -46,6 +46,11 @@ export function openOpportunityProductPicker(modal,{load,readCached,loadCategori
   const key=crypto.randomUUID();
   const button=(label,action,attributes='')=>`<button type="button" data-picker-action="${action}" ${attributes}>${label}</button>`;
   function paint(){
+    const previous=modal.querySelector('[data-opportunity-product-picker]');
+    const active=previous?.contains(document.activeElement)?document.activeElement:null;
+    const focusId=active?.matches('[data-picker-product]')?active.value:null;
+    const {scrollLeft=0,scrollTop=0}=previous?.querySelector('.table-wrap')??{};
+    const bodyTop=previous?.querySelector('.modal-body').scrollTop??0;
     const filtered=filterOpportunityPickerProducts(products,filters);
     const knownMetrics=products.some(product=>Object.keys(product.stats??{}).length);
     const pages=Math.max(1,Math.ceil(filtered.length/size));
@@ -54,6 +59,13 @@ export function openOpportunityProductPicker(modal,{load,readCached,loadCategori
     const inventoryIds=new Set(products.map(product=>String(product.product_id)));
     const validIds=[...selected].filter(id=>inventoryIds.has(id));
     const missing=loaded?selected.size-validIds.length:0;
+    const selectedHere=visible.filter(product=>selected.has(String(product.product_id))).length;
+    const selectedInFilter=filtered.filter(product=>selected.has(String(product.product_id))).length;
+    const restoreAll=missing>0&&!validIds.length;
+    const empty=loading?'正在读取商品…':error?'请重新加载商品。':!products.length?
+      (complete?'未找到店铺商品。':'请先点「加载全店商品」，再搜索或勾选。'):'没有符合条件的商品，请调整筛选。';
+    const applyHint=restoreAll?'已选商品全部缺失，确定后将恢复全店范围。请先重新加载商品。':
+      validIds.length?'确定后只保存选择，返回列表再提报。':'未选商品，确定后使用全店范围。返回列表再提报。';
     const status=loading?'正在读取商品及曝光数据…':error?escape(error):`共 ${filtered.length} 件，已选 ${selected.size} 件`;
     const chip=(key,label,active,extra='')=>button(label,key,`aria-pressed="${!!active}" ${extra}`);
     const body=`<div class="opportunity-picker-controls"><div class="toolbar"><input data-picker-query aria-label="商品名称或 ID" placeholder="商品名称 / 商品 ID（多个 ID 用逗号或空格隔开）" value="${escape(draft.query)}">
@@ -75,24 +87,37 @@ export function openOpportunityProductPicker(modal,{load,readCached,loadCategori
           return `<label>${escape(field.label)} <select data-picker-exposure-operator="${key}" aria-label="${escape(field.label)}运算符">${[['lt','小于'],['gt','大于'],['eq','等于']].map(([op,label])=>`<option value="${op}" ${filter.operator===op?'selected':''}>${label}</option>`).join('')}</select>
             <input type="number" step="any" data-picker-exposure-value="${key}" aria-label="${escape(field.label)}" value="${escape(filter.value)}"></label>`;
         }).join('')}${button('应用筛选','apply-exposure')}${button('重置','reset-exposure')}</div>`:''}
-      <p role="status">${status}</p>
-      ${!loading&&!knownMetrics?'<p class="hint">曝光数据还没加载，点搜索栏的「搜索」重新读取后再用</p>':''}
-      ${missing?`<p class="hint">有 ${missing} 个已选商品不在当前商品数据里，不会提报</p>`:''}
-      <div class="actions">${button('全选筛选结果','all',filtered.length?'':'disabled')}${button('清除筛选结果中的选择','unselect',filtered.length?'':'disabled')}
-      ${button('清空全部已选','clear',selected.size?'':'disabled')}</div></div>
-      <div class="table-wrap"><table><thead><tr><th scope="col">选择</th><th scope="col">商品</th><th scope="col">价格</th><th scope="col">曝光</th><th scope="col">销量</th><th scope="col">库存</th></tr></thead>
+      ${!loading&&products.length&&!knownMetrics?'<p class="hint">曝光数据尚未加载，点「搜索」重新读取。</p>':''}
+      ${missing&&!restoreAll?`<p class="opportunity-picker-warning">当前商品数据缺少 ${missing} 件已选商品。确定后仅保留找到的 ${validIds.length} 件。</p>`:''}
+      <div class="opportunity-picker-scope">
+        <div role="status"><strong>${status}</strong>${!loading&&!error&&selected.size?`<span>本页已选 ${selectedHere} 件 · 其他页 ${selectedInFilter-selectedHere} 件 · 筛选外 ${validIds.length-selectedInFilter} 件</span>`:''}</div>
+        <span id="opportunity-picker-range">${filtered.length?`${complete?'':'仅显示已加载的商品。'}全选、清除筛选结果中的选择会影响全部 ${pages} 页，保留筛选外的勾选。`:'翻页或更改筛选会保留已选商品。'}</span>
+        <div class="actions">${button('全选筛选结果','all',`aria-describedby="opportunity-picker-range" ${filtered.length?'':'disabled'}`)}
+        ${button('清除筛选结果中的选择','unselect',`aria-describedby="opportunity-picker-range" ${filtered.length?'':'disabled'}`)}
+        ${button('清空全部已选','clear',selected.size?'':'disabled')}</div>
+      </div></div>
+      <div class="table-wrap" role="region" aria-label="可选商品" tabindex="0"><table><thead><tr><th scope="col">选择</th><th scope="col">商品</th><th scope="col">价格</th><th scope="col">曝光</th><th scope="col">销量</th><th scope="col">库存</th></tr></thead>
       <tbody>${visible.map(product=>{
         const id=escape(product.product_id),name=escape(product.product_name),image=safeUrl(product.image);
         return `<tr><td><input type="checkbox" data-picker-product value="${id}" aria-label="选择 ${name}" ${selected.has(String(product.product_id))?'checked':''}></td>
           <td><div class="product-info">${image?`<img src="${escape(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:''}<div><p>${name}</p><small>ID: ${id}</small></div></div></td>
           <td>${escape(product.min_price)}</td><td>${knownMetrics?metric(product,'impression_cnt'):'—'}</td><td>${knownMetrics?metric(product,'unit_sold_cnt'):'—'}</td><td>${escape(product.total_stock)}</td></tr>`;
-      }).join('')}</tbody></table></div>`;
+      }).join('')||`<tr><td colspan="6" class="empty">${empty}</td></tr>`}</tbody></table></div>`;
     const footer=`<div class="pagination">${button('上一页','prev',page===1?'disabled':'')}<span>${page} / ${pages}</span>
       ${button('下一页','next',page===pages?'disabled':'')}<select data-picker-size aria-label="每页条数">${sizes.map(option=>`<option ${size===option?'selected':''}>${option}</option>`).join('')}</select></div>
-      <div class="actions">${button('取消','cancel')}${button(validIds.length?`确定（${validIds.length} 个商品）`:'确定（提报全店）','apply',`class="primary" ${loading||!loaded?'disabled':''}`)}</div>`;
+      <span id="opportunity-picker-apply-hint" class="${restoreAll?'opportunity-picker-warning':''}">${loading||!loaded?'':applyHint}</span>
+      <div class="actions">${button('取消','cancel')}${button(validIds.length?`确定（${validIds.length} 个商品）`:'确定（全店商品）','apply',`class="primary" aria-describedby="opportunity-picker-apply-hint" ${loading||!loaded?'disabled':''}`)}</div>`;
     modal.innerHTML=layout('选择要提报的商品',body,{size:'match',attributes:`data-opportunity-product-picker data-picker="${key}"`,footer});
     const host=modal.querySelector('[data-opportunity-product-picker]');
     const input=host.querySelector('[data-picker-query]');
+    // 在长列表中连续勾选时，保持滚动位置和键盘焦点。
+    if(bodyTop)host.querySelector('.modal-body').scrollTop=bodyTop;
+    if(focusId!==null){
+      host.querySelector('.table-wrap').scrollTo(scrollLeft,scrollTop);
+      host.querySelector(`[data-picker-product][value="${CSS.escape(focusId)}"]`)?.focus({preventScroll:true});
+    }else if(active?.matches('[data-picker-query]')){
+      input.focus({preventScroll:true});input.setSelectionRange(active.selectionStart,active.selectionEnd);
+    }
     host.addEventListener('input',event=>{
       const target=event.target;
       if(target===input)draft.query=input.value;

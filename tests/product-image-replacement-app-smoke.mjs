@@ -71,6 +71,8 @@ try{
   assert.equal(await historyShop.inputValue(),'current');
   assert.equal(await page.getByRole('button',{name:'替换商品图片',exact:true}).count(),0);
   await historyShop.selectOption('untagged');
+  await page.getByRole('button',{name:'替换商品图片',exact:true}).waitFor();
+  assert.equal(await page.locator('#studio-replacement-help').count(),0);
   await page.getByRole('button',{name:'替换商品图片',exact:true}).click();const replace=page.locator('[data-product-image-replacement]');
   await replace.getByRole('button',{name:'选择商品',exact:true}).click();
   const picker=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'选择要替换的商品',exact:true})});

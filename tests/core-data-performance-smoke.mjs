@@ -61,7 +61,7 @@ try{
   // A pending old date range must never fill unknown cells or overwrite a newer range.
   {
     const context=await browser.newContext();await routeContext(context);const page=await context.newPage();await page.goto(origin+'/app.html?n=1000&holdMetric=1');
-    await page.getByText('商品 1000/1000',{exact:true}).waitFor();assert.ok((await page.locator('tbody tr').first().locator('.metric-value').allTextContents()).every(value=>value==='-'));
+    await page.getByText('已读 / 总数 1000/1000',{exact:true}).waitFor();assert.ok((await page.locator('tbody tr').first().locator('.metric-value').allTextContents()).every(value=>value==='-'));
     await page.evaluate(()=>{self.perf.holdMetrics=false;});await page.getByRole('button',{name:'筛选商品',exact:true}).click();const form=page.locator('#product-filters');await form.locator('[name=dateStart]').fill('2026-10-01');await form.locator('[name=dateEnd]').fill('2026-10-07');await form.getByRole('button',{name:'搜索',exact:true}).click();
     await page.waitForFunction(()=>!document.querySelector('[data-action="reload-product-metrics"]').disabled);assert.ok((await page.locator('tbody tr').first().locator('.metric-value').allTextContents()).includes('99'));
     await page.evaluate(()=>{for(const release of self.perf.metricRelease.splice(0))release();});await page.waitForFunction(()=>self.perf.active===0);assert.ok((await page.locator('tbody tr').first().locator('.metric-value').allTextContents()).includes('99'));assert.equal(await page.locator('#product-filters [name=dateStart]').inputValue(),'2026-10-01');

@@ -4,6 +4,55 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="step-8-usability"></a>
+
+## 2026-12-13 · 第 8 步第二轮易用性复验
+
+开发分支 `codex/operations-v0.2.116`，基线 `3a5e6df`。独立体验包继续使用 0.2.118，扩展卡片名称为「星轨 · 工作台 UI 体验」，版本说明带提交号。以下截图来自隔离浏览器的模拟页面。测试不使用真实浏览器配置、真实商家数据或付费 AI。
+
+### 先试这四个操作
+
+1. 打开「商品折扣」，确认全店范围。勾选两件后筛掉一件，检查右下角与确认页都提示隐藏的 1 件。核对店铺、起止时间、折扣和限购，点击取消。
+2. 在 TK「商品管理」重复两件选一件可见的场景。核对导出范围为 2 件，批量下架只包含 1 件，批量删除要求先核对勾选。无需提交。
+3. 在「商品机会」搜索，打开选品弹窗，跨页选两件。查看本页、其他页和筛选外的数量。确定仅保存选择，返回列表可核对提报范围。改过筛选条件时先搜索，再导出或批量采集。
+4. 在妙手「商品管理」查看三个来源。空箱可新建采集，已有商品可直接改品，待上架仍可再次改品。入箱 2/3 时先看是否还有核验中的商品。
+
+### 模拟结果与截图
+
+| 操作 | 复验结果 | 浅色 | 深色 |
+| --- | --- | --- | --- |
+| 13 商品折扣 | 首屏可见店铺时间、88 天、折数与范围。113 件可参与，1 件已排除。每页仍为 1000 件，行高 84 | [首屏](ui-v2/usability/discount-main-light.png) | [首屏](ui-v2/usability/discount-main-dark.png) |
+| 限购与高级设置 | 每个 SKU 总限购、每人每个商品限购分开。未保存的分组值不改变预计活动数 | [展开](ui-v2/usability/discount-expanded-light.png) | [展开](ui-v2/usability/discount-expanded-dark.png) |
+| 创建确认 | 113 件按已保存的 1000 件一组，预计 1 个活动。看不到秒杀场次或自动续。取消未创建 | [确认](ui-v2/usability/discount-confirm-light.png) | [确认](ui-v2/usability/discount-confirm-dark.png) |
+| 批量设置 SKU | 20 项一页，跨页全选 226 个。只设置折扣和限购，保留单独设置 | [批量](ui-v2/usability/discount-bulk-light.png) | [批量](ui-v2/usability/discount-bulk-dark.png) |
+| 任务进度 | 关闭、重新打开或切换外观均未再次提交。回执不明显示待核对，核对后仍不计成功。无权限时标题与明细都显示失败 | [进度](ui-v2/usability/discount-progress-light.png) | [进度](ui-v2/usability/discount-progress-dark.png) |
+| 10 TK 商品管理 | 64 件模拟商品。筛选保留勾选，导出包含隐藏 ID，批量下架按交集，删除遇到隐藏勾选时拦截 | [范围](ui-v2/usability/tk-products-selection-light.png) | [范围](ui-v2/usability/tk-products-selection-dark.png) |
+| 11 商品机会 | 58 件分两页，勾选跨页保留。全部所选 ID 缺失时提示先重新加载 | [选品](ui-v2/usability/tk-opportunities-picker-light.png) | [选品](ui-v2/usability/tk-opportunities-picker-dark.png) |
+| 04 妙手商品管理 | 2/3 核验中与任务已关闭有缺口分别显示。修复无阶段文字时打开详情读取空值报错，另验空箱、待核对、待认领和 3/3 完成 | [入箱](ui-v2/usability/workbench-goods-light.png) | [入箱](ui-v2/usability/workbench-goods-dark.png) |
+| 09 采集管理 | 无匹配与没有记录分开提示。翻页或重新搜索清空勾选。未选同步所有匹配页 | [列表](ui-v2/usability/tk-collection-light.png) | [列表](ui-v2/usability/tk-collection-dark.png) |
+| 14 AI 标题 | 生成预览和修改标题指向不同核对位置。清除可清条目时保留未决任务 | [标题](ui-v2/usability/ai-titles-light.png) | [标题](ui-v2/usability/ai-titles-dark.png) |
+| 14、15 图片工作室 | 当前页含无法换图的断连任务时只说明一次。结果未明保留服务商核对提示 | [历史](ui-v2/usability/ai-studio-light.png) | [历史](ui-v2/usability/ai-studio-dark.png) |
+
+商品折扣[隐藏勾选](ui-v2/usability/discount-selected-light.png)场景实际核对模拟创建请求中的两个商品 ID。两件商品各两个 SKU，折扣分别为 30%／20% 和 25%／20%。单独设置总限购 3，商品级客户限购 7。[回执超时](ui-v2/usability/discount-pending-dark.png)仅提交一次。模拟后台在重读时返回同一待核对活动，核对按钮在任务与页面均可达。
+
+### 测试范围
+
+本轮隔离构建分批复验 27 个浏览器脚本，均通过。未执行全套浏览器测试。下面按脚本名列出复验范围。除 `promotion-layout-diagnostic` 需要 `--assert`，其余均用 `node tests/脚本名.mjs` 在隔离构建目录运行。不要在正式插件目录构建或加载真实商家会话。
+
+| 范围 | 脚本 |
+| --- | --- |
+| 促销与弹窗 | `flash-ui-smoke`、`tk-promotions-ui-smoke`、`promotion-narrow-filters-smoke`、`flash-config-smoke`、`promotion-progress-smoke`、`promotion-filter-controls-smoke`、`flash-sale-end-smoke`、`promotion-layout-diagnostic`、`promotion-loading-smoke`、`app-dialog-gallery-smoke` |
+| 集成、商品与商机 | `page-integration-smoke`、`core-data-performance-smoke`、`tk-products-ui-smoke`、`tk-opportunities-ui-smoke`、`tk-secondary-ui-smoke` |
+| 妙手和 AI | `workbench-product-management-smoke`、`workbench-settings-ui-smoke`、`workbench-task-history-smoke`、`workbench-publish-preview-smoke`、`title-workspace-smoke`、`title-app-integration-smoke`、`studio-workspace-layout-smoke`、`product-image-replacement-app-smoke`、`ai-history-race-smoke` |
+| 其他界面 | `ui-appearance-smoke`、`tk-health-ui-smoke`、`duohong-ui-smoke` |
+
+- `npm test` 载入参考源码，898 项通过，失败和跳过均为 0。保留旧标题缓存与原版函数逐字段对照。标题行仅隐藏与待核对冲突的重试提示。
+- [促销联合检查](../tests/flash-ui-smoke.mjs)使用 1536×960、1366×768、1280×800、1024×768、768×880、390×844、320×640，覆盖双主题和两档密度，页面和弹层合计 85 组布局检查、27 张截图。另验配置保存、窄屏筛选、加载、进度、排除与恢复、停止、972 件布局与原生页面集成。
+- [TK 商品](../tests/tk-products-ui-smoke.mjs)检查 20 个曝光条件、23 项指标，表格保留桌面 80 和触控 168 行高。[大数据回归](../tests/core-data-performance-smoke.mjs)使用 1000、5000、10000 件。[商品机会](../tests/tk-opportunities-ui-smoke.mjs)列表含 28 组布局，选品弹窗复验桌面与 390、320 窄屏。
+- [妙手](../tests/workbench-product-management-smoke.mjs)、[采集与工具](../tests/tk-secondary-ui-smoke.mjs)、[标题](../tests/title-workspace-smoke.mjs)、[工作室](../tests/studio-workspace-layout-smoke.mjs)各用原场景及补充样本检查。任务关闭与回执不明分别验，恢复旧任务不得重复提交。
+
+**保留的边界**　商机修改条件后未搜索即导出，页数可能仍取上次结果。选品弹窗中已选商品全部缺失时，确认空选择会恢复全店，提报执行时的失效保护另行保留。清理无流量按全体已读商品匹配，缺失曝光按 0 计算。本轮把这些影响写到操作前，保留业务判断。正式包、更新助手及运营中心联机验收均未纳入。业务待验继续看[项目总表](project-progress.md)。
+
 <a id="flash-v2"></a>
 
 ## 2026-12-13 · 12 秒杀管理双主题独立验收

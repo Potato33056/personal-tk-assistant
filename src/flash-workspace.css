@@ -1,4 +1,4 @@
-/* 秒杀用双栏选品与配置。商品折扣沿用原布局，候选虚拟行高仍由 flashRowHeight 控制。 */
+/* 秒杀和商品折扣共用双栏布局。候选虚拟行高分别由 flashRowHeight 控制。 */
 .main:has(> .flash-v2) > .heading { flex: none; flex-wrap: wrap; gap: 8px var(--xg-gap) }
 .main:has(> .flash-v2) .heading-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0 }
 .main:has(> .flash-v2) .heading-actions > [data-action="flash-help"] { background: transparent; border-color: transparent; color: var(--muted) }
@@ -19,6 +19,7 @@
 .flash-v2 .flash-config-head h2 { margin: 0; font-size: 16px }
 .flash-v2 .flash-config-head span, .flash-v2 .flash-hint { gap: 5px; color: var(--muted); font-size: 12px; line-height: 18px }
 .flash-v2 .flash-hint { margin-top: 8px }
+.flash-v2 .flash-hint.warning { color: var(--xg-warning) }
 .flash-v2 .flash-hint:empty, .flash-v2 .flash-hint[hidden] { display: none }
 .flash-v2 .flash-config-groups { padding-inline: var(--fp-pad); min-width: 0 }
 .flash-v2 .flash-config .flash-config-groups > .flash-config-group {
@@ -27,6 +28,7 @@
 .flash-v2 .flash-config .flash-config-groups > :last-child { border: none }
 .flash-v2 .flash-config .flash-config-group :is(h3,summary) { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; color: var(--ink) }
 .flash-v2 .flash-config .flash-config-group h3 { margin-bottom: 12px }
+.flash-v2 .flash-config-group h3 small { margin-left: auto; text-align: end; font-size: 12px; font-weight: 400; color: var(--muted) }
 .flash-v2 .flash-step { display: grid; place-items: center; background: var(--accent-wash); color: var(--accent); border-radius: 6px; width: 24px; height: 24px; font-size: 13px; flex: none }
 .flash-v2 .flash-config summary { cursor: pointer; list-style: none }
 .flash-v2 .flash-config summary:hover { color: var(--accent) }
@@ -103,6 +105,7 @@
 .flash-v2 .flash-table .flash-virtual-spacer td { padding: 0 }
 .flash-v2 .flash-table .product-info { gap: 10px }
 .flash-v2 .flash-table .product-info img { width: 42px; height: 42px; flex-basis: 42px; border-radius: 7px }
+.flash-v2.flash-workspace--discount .flash-table .product-info img { width: 52px; height: 52px; flex-basis: 52px }
 .flash-v2 .flash-table .product-title { font-weight: 600; font-size: 14px; line-height: 21px; white-space: nowrap; text-overflow: ellipsis; display: block; overflow: hidden }
 .flash-v2 .flash-table .flash-candidate-row:has(input:checked) td { background: var(--accent-wash) }
 .flash-v2 .flash-table .flash-row-actions { gap: 12px; justify-content: end }

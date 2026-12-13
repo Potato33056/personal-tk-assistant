@@ -181,7 +181,11 @@ try{
     assert.match(await find('dialog[open]').innerText(),discount?/结果待确认活动/:/创建失败活动/);
     await action('close-modal').click();
     if(discount){
-      await action('ack-flash').waitFor();
+      await find('[data-flash-notices] [data-action=ack-flash]').waitFor();
+      await action('flash-task-progress').click();
+      await find('dialog[open] [data-action=ack-flash][data-pending-name]').waitFor();
+      await page.keyboard.press('Escape');
+      await find('dialog[open]').waitFor({state:'detached'});
       assert.match(await target.innerText(),/待核对/);
     }else assert.equal(await find('[data-promotion-progress-failed]').innerText(),'1');
     assert.deepEqual(await page.evaluate(()=>self.calls),[[products[0].id]]);

@@ -36,8 +36,10 @@ try{
   assert.equal(await page.locator('[data-title-id]').count(),20);assert.equal(await page.locator('[data-title-prompt]').count(),0);
   assert.equal(await page.getByText('AI 余额:',{exact:true}).count(),0,'no fabricated author credits');
   assert.equal(await page.locator('[data-title-action^="ack-"]').count(),0,'normal rows have no extra manual-review controls');
+  assert.match(await page.locator('.title-workspace-tools').innerText(),/未勾选时按整个工作台批量处理/);
   await page.locator('[data-title-id]').first().check();await page.locator('[data-title-action="next"]').click();await page.locator('[data-title-id]').last().check();
   assert.equal(await page.evaluate(()=>self.runner.state.selected.size),2);
+  assert.match(await page.locator('.title-workspace-tools').innerText(),/已勾选 2 个商品（含其他页 1 个）/);
   await page.locator('[data-title-action="generate"]').click();await page.waitForFunction(()=>!self.busy&&self.calls.length===2);
   assert.equal(await page.evaluate(()=>self.writes.length),0);
   assert.deepEqual(await page.evaluate(()=>self.calls.map(item=>item.product.id)),['9007199254740993123','9007199254740993143']);
@@ -76,10 +78,12 @@ try{
 
   await page.evaluate(()=>{self.cache={};self.calls=[];self.mode='unknown';self.mount(1);});await page.waitForFunction(()=>self.runner.state.loaded);
   await page.locator('[data-title-action="generate"]').click();await page.waitForFunction(()=>!self.busy&&self.calls.length===1);
-  await page.locator('[data-title-action="generate"]').click();await page.getByText('仍有生成结果待确认，请先核对本人服务任务，勿重复提交。',{exact:true}).waitFor();
+  await page.locator('[data-title-action="generate"]').click();await page.getByText('请先核对本人 AI 服务记录，勿重复生成。',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>self.calls.length),1);
-  await page.locator('[data-title-action="clear"]').click();await page.getByText('所选商品仍有未完成的生成请求，请先完成或重试后再清除',{exact:true}).waitFor();
+  await page.locator('[data-title-action="clear"]').click();await page.getByText('待核对的记录已保留。请先核对本人 AI 服务记录，勿重复生成。',{exact:true}).waitFor();
   await page.evaluate(()=>self.mount(1));await page.waitForFunction(()=>self.runner.state.loaded);
+  assert.doesNotMatch(await page.locator('tbody').innerText(),/请重新生成后再应用|点击开始生成标题预览/);
+  assert.match(await page.locator('tbody').innerText(),/请先核对本人 AI 服务记录/);
   await page.locator('[data-title-action="generate"]').click();assert.equal(await page.evaluate(()=>self.calls.length),1);
   report.checks.push('unknown persists paid request, cannot be cleared or automatically regenerated, and reopening retains the unresolved row');
   const originalClaim=await page.evaluate(()=>Object.values(self.cache)[0].previewRequestId);
@@ -100,6 +104,9 @@ try{
   await page.locator('[data-title-action="generate"]').click();await page.waitForFunction(()=>!self.busy&&self.calls.length===1);
   await page.locator('[data-title-action="apply"]').click();await page.waitForFunction(()=>!self.busy&&self.writes.length===1);
   const worker=await page.evaluate(()=>Object.values(self.cache)[0].applyPending);assert.equal(worker.operationId,'actual-worker-marker');
+  await page.locator('[data-title-action="clear"]').click();
+  await page.getByText('待核对的记录已保留。请先在商家后台核对商品标题，勿重复修改。',{exact:true}).waitFor();
+  assert.equal(await page.locator('dialog').isVisible(),false);
   await page.evaluate(()=>self.mount(1));await page.waitForFunction(()=>self.runner.state.loaded);
   await page.getByRole('button',{name:'已在商家后台核对',exact:true}).click();
   await page.waitForFunction(()=>!self.busy&&!Object.values(self.cache)[0].applyRequestId);
@@ -109,6 +116,22 @@ try{
   assert.equal(await page.locator('[data-title-action="apply"]').isEnabled(),true);
   assert.equal(await page.locator('[data-title-action^="ack-"]').count(),0);
   report.checks.push('unknown merchant review restores exact worker token through remount, preserves actual preview and never fakes success or resubmits');
+  await page.evaluate(()=>{
+    const [first,second,third]=self.products.map(product=>product.id);
+    self.cache[second]={...self.cache[first],previewRequestId:'unconfirmed-preview'};
+    self.cache[third]={...self.cache[first],applyRequestId:'unconfirmed-title',applyStatus:'pending'};
+    self.mount(3);
+  });
+  await page.waitForFunction(()=>self.runner.state.loaded);
+  await page.locator('[data-title-action="clear"]').click();
+  const confirmation=page.locator('dialog .modal-body');
+  assert.match(await confirmation.innerText(),/将清除当前工作台 1 个商品的生成结果/);
+  assert.match(await confirmation.innerText(),/另有 2 个商品待核对，将保留这些记录。请分别核对本人 AI 服务记录和商家后台的商品标题/);
+  await page.getByRole('button',{name:'确认清除',exact:true}).click();
+  await page.waitForFunction(()=>!self.cache[self.products[0].id].optimizedTitle);
+  assert.deepEqual(await page.evaluate(()=>[self.cache[self.products[1].id].previewRequestId,self.cache[self.products[2].id].applyRequestId]),['unconfirmed-preview','unconfirmed-title']);
+  assert.deepEqual(await page.evaluate(()=>[self.calls.length,self.writes.length]),[1,1]);
+  report.checks.push('clear prompt distinguishes pending generation and merchant write, retains both unresolved records without calling either service');
   await page.screenshot({path:'reports/title-workspace-desktop.png'});
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:'reports/title-workspace-mobile.png'});
   assert.deepEqual(errors,[]);assert.equal(report.realNetworkRequests,0);

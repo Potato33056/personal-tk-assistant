@@ -94,6 +94,8 @@ V2 复用主题变量。连接状态放在妙手面板顶栏。来源标签只�
 | 位置 | 复用约定 |
 | --- | --- |
 | `app.js`、`tk-promotions.css` | `promotionTargetSummary` 与创建按钮共用 `flashCreationRows` 的结果。局部刷新同步范围、提示和可用性。虚拟列表的渲染行高与 CSS 一起核对 |
+| `flash-workspace-ui.js`、`flash-workspace.css` | 秒杀和商品折扣共用双栏设置、展开项与底部范围提示。折扣时长只读原 `discountSchedule` 的结果。未保存的分组草稿不参与估算。活动估算只供查看 |
+| `flash-dialog.css`、`flash-drawers.css` | 两种促销的确认、SKU、活动说明和进度共用布局。折扣 SKU 只显示优惠幅度和限购。待核对入口指向本次活动名称，重开抽屉不得发起创建 |
 | `collection-workspace.js`、`secondary-workspaces.css` | 选中范围复用 `selectMiaoshouSyncRecords`。两种确认表单用 `collectionDialogForm` 保留浏览器原生返回值。不得取消共用面板中其他表单的提交保护 |
 | `title-workspace.js`、`studio-workspace.css` | 成本和写入效果分开说明。任务状态用文字和语义色。翻页、选中、编辑指令和更新结果均检查焦点、输入与滚动 |
 | `duohong-list-view.js`、`duohong-workspace.css` | 父单和子单数量分别显示。窄屏可滚动到所有字段。弹窗关闭回到原订单菜单。保留 1080 × 540、1440 × 900 两个密度样本 |

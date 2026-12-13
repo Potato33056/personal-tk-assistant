@@ -158,7 +158,7 @@ try{
     await first.click();assert.equal(await query.inputValue(),'Actual product 1');
     await page.locator('#flash-search [type=submit]').click();assert.equal(await page.locator('.flash-candidate-row').count(),1);
     await page.locator('[data-action=reset-flash-filters]').click();assert.equal(await page.locator('.flash-candidate-row').count(),3);
-    if(kind==='flashsales')await form.locator('[data-flash-fold=advanced] summary').click();
+    await form.locator('[data-flash-fold=advanced] summary').click();
     const group=form.locator('[name=groupSize]');await group.fill('80');
     await form.getByRole('button',{name:kind==='discounts'?'保存商品折扣分组配置':'保存秒杀分组配置',exact:true}).click();
     assert.equal(await page.evaluate(kind=>self.controlCalls.saved[kind==='discounts'?'discountGroupSize':'flashGroupSize'],kind),80);

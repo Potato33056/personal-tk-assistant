@@ -129,6 +129,7 @@ try{
   assert.deepEqual(await page.evaluate(()=>self.calls),[]);
   await page.locator('[data-collection-all]').check();
   assert.match(await page.locator('[data-collection-count]').innerText(),/已选 20 项 · 可同步 18 项/);
+  assert.match(await page.locator('[data-collection-count]').innerText(),/翻页或重新搜索会清空勾选/);
   await preference('theme','light');
   assert.equal(await page.locator('[data-collection-id]:checked').count(),20);
   await action('export').click();
@@ -140,6 +141,8 @@ try{
   await action('next').click();
   await page.locator('[data-collection-id="local-20"]').waitFor();
   assert.equal(await ids.count(),4);
+  assert.equal(await page.locator('[data-collection-id]:checked').count(),0);
+  assert.match(await page.locator('[data-collection-count]').innerText(),/当前货源共 24 项 · 未勾选时同步所有页的匹配项/);
   assert.equal(await action('sync-all').innerText(),'同步全部到妙手');
   await action('sync-all').click();
   await page.getByRole('button',{name:'保留数据'}).click();
@@ -149,8 +152,14 @@ try{
   await action('sync-all').click();
   await page.getByRole('button',{name:'保留数据'}).click();
   assert.deepEqual(await page.evaluate(()=>self.calls[1]),['local-24']);
+  await ids.last().check();
+  await page.locator('[data-collection-search] input').fill('不会匹配的货源');
+  await page.getByText(/没有匹配的商品，清空搜索词/).waitFor();
+  assert.equal(await action('sync-all').isDisabled(),true);
+  assert.equal(await page.getByText('暂无亚马逊货源采集数据',{exact:true}).count(),0);
   await page.locator('[data-collection-search] input').fill('云杉');
   await page.getByText('共 1 条',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-collection-id]:checked').count(),0);
   await page.evaluate(()=>self.pending={operationId:'pending'});
   await action('refresh').click();
   await action('ack-sync').waitFor();
@@ -160,6 +169,7 @@ try{
   await page.getByText('确定清空亚马逊货源的 3 条采集数据吗？',{exact:true}).waitFor();
   await page.locator('dialog button[value=confirm]').click();
   await page.getByText('暂无亚马逊货源采集数据',{exact:true}).waitFor();
+  assert.match(await page.locator('.collection-table .empty-message').innerText(),/可到「商品机会」采集同款/);
   assert.equal(await page.evaluate(()=>self.calls.length),2);
   report.checks.push('page selection, syncable count, selected export, cancel delete, all-page and Amazon selected sync, pending lock');
 

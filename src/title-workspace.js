@@ -6,6 +6,12 @@ const titleOf=product=>String(product.title??product.product_name??'');
 const metric=(product,key)=>product[key]??product.gmvInfos?.stats?.[key==='order_30d'?'unit_sold_cnt':'impression_cnt'];
 const ready=row=>row?.status==='ready'&&!!row.optimizedTitle?.trim();
 const unresolved=row=>!!row?.previewRequestId||!!row?.applyRequestId||['applying','pending'].includes(row?.applyStatus);
+function titleReviewHint(rows){
+  const preview=rows.some(row=>row?.previewRequestId);
+  const apply=rows.some(row=>row?.applyRequestId||['applying','pending'].includes(row?.applyStatus));
+  if(preview&&apply)return '请分别核对本人 AI 服务记录和商家后台的商品标题，勿重复提交。';
+  return apply?'请先在商家后台核对商品标题，勿重复修改。':'请先核对本人 AI 服务记录，勿重复生成。';
+}
 export function titlePromptFingerprint(config){
   const text=JSON.stringify({enableCustomPrompt:!!config.enableCustomPrompt,customPrompt:config.enableCustomPrompt?config.customPrompt.trim():'',removeBrand:config.removeBrand});
   let hash=0;for(let index=0;index<text.length;index++)hash=(hash<<5)-hash+text.charCodeAt(index)|0;
@@ -76,7 +82,7 @@ export function createTitleWorkspaceRunner(options={}){
   const assertCurrent=()=>{if(!current())throw Object.assign(new Error('店铺或地区已变化，当前预览不能继续修改，请返回商品管理后重新进入。'),{scopeChanged:true,requestNotSent:true});};
   function changedPreferences(next,{notify=true}={}){
     if(!available())return false;
-    if(Object.values(state.rows).some(unresolved)){state.error='仍有生成结果待确认，请先恢复原任务再修改生成设置';update();return false;}
+    if(Object.values(state.rows).some(unresolved)){state.error='暂时无法修改生成设置。'+titleReviewHint(Object.values(state.rows));update();return false;}
     Object.assign(state.preferences,next);state.error='';if(notify)update();return true;
   }
   function begin(phase,total){state.busy=true;state.phase=phase;state.stopping=false;stopRequested=false;state.error='';state.message='';state.result=null;state.progress={current:0,total,success:0,failed:0,pending:0};options.onBusy?.(true);update();}
@@ -90,7 +96,7 @@ export function createTitleWorkspaceRunner(options={}){
       state.rows=Object.fromEntries(products.map(product=>[idOf(product),restoreTitleWorkspaceRow(product,rows?.[idOf(product)])]));
       state.selected=new Set([...state.selected].filter(id=>productMap.has(id)));state.loaded=true;update();
       if(options.autoGenerate&&state.ids.some(id=>!ready(state.rows[id]))){
-        if(state.ids.some(id=>unresolved(state.rows[id]))){state.error='仍有生成结果待确认，请先核对本人服务任务，勿重复提交。';update();}
+        if(state.ids.some(id=>unresolved(state.rows[id]))){state.error=titleReviewHint(state.ids.map(id=>state.rows[id]));update();}
         else{
           const ids=state.ids.filter(id=>!ready(state.rows[id])&&!(state.rows[id].status==='failed'&&state.rows[id].uncertainAcknowledgements?.some(item=>item.kind==='preview')));
           if(ids.length)await generate(ids);
@@ -102,7 +108,7 @@ export function createTitleWorkspaceRunner(options={}){
     if(!available())return;
     const targets=titleGenerationTargets(state,explicit);
     if(!targets.length)return;
-    if(targets.some(id=>unresolved(state.rows[id]))){state.error='仍有生成结果待确认，请先核对本人服务任务，勿重复提交。';update();return;}
+    if(targets.some(id=>unresolved(state.rows[id]))){state.error=titleReviewHint(targets.map(id=>state.rows[id]));update();return;}
     if(state.preferences.enableCustomPrompt&&!state.preferences.customPrompt.trim()){state.error='自定义AI优化指令 不能为空';update();return;}
     if(typeof options.generate!=='function'){state.error='本人标题生成服务未接入';update();return;}
     begin('generate',targets.length);
@@ -237,6 +243,8 @@ export function mountTitleWorkspace(host,options={}){
     const message=state.result?.phase==='apply'?`标题修改${state.result.status==='stopped'?'已停止':'完成'}，共 ${state.result.total} 个，成功 ${state.result.success} 个，失败 ${state.result.failed} 个${state.result.pending?`，待确认 ${state.result.pending} 个`:''}${state.result.remainingIds?.length?`，剩余 ${state.result.remainingIds.length} 个`:''}`:state.message;
     const table=host.querySelector('.table-wrap'),scrollTop=table?.scrollTop??0,scrollLeft=table?.scrollLeft??0;
     const pendingCount=targets.filter(id=>unresolved(state.rows[id])).length;
+    const selectedElsewhere=state.selected.size?targets.length-ids.filter(id=>state.selected.has(id)).length:0;
+    const scopeHint=state.selected.size?(selectedElsewhere?`含其他页 ${selectedElsewhere} 个`:'翻页保留勾选'):'未勾选时按整个工作台批量处理';
     const active=host.ownerDocument?.activeElement;
     const restoreFocus=active&&host.contains(active)&&active.matches('[data-title-id], [data-title-all], [data-title-custom]')?active:null;
     host.innerHTML=`<section class="workspace-stack title-workspace" aria-busy="${busy}"><header class="title-workspace-header"><div><h2>AI 标题工作台</h2>
@@ -249,7 +257,7 @@ export function mountTitleWorkspace(host,options={}){
       ${state.busy&&state.phase!=='ack'?`<div class="toolbar" role="status"><span>${state.phase==='apply'?'正在修改标题':'正在生成标题'} · 已完成 ${state.progress.current}/${state.progress.total} · 成功 ${state.progress.success} · 失败 ${state.progress.failed}${state.phase==='generate'?` · 待确认 ${state.progress.pending}`:''}</span><progress value="${state.progress.current}" max="${state.progress.total}"></progress><button type="button" data-title-action="stop" ${state.stopping?'disabled':''}>${state.stopping?(state.phase==='apply'?'当前商品完成后停止':'当前生成中的商品完成后停止'):(state.phase==='apply'?'停止修改':'停止生成')}</button></div>`:''}
       <div class="title-workspace-catalog"><div class="title-workspace-controls">
       <div class="toolbar title-workspace-tools">
-        <span><strong>${state.selected.size?'已勾选':'当前工作台'} ${targets.length} 个商品</strong> · 已生成新标题 ${generated} 个 · 待生成 ${targets.length-generated} 个${pendingCount?`<b> · 待核对 ${pendingCount} 个</b>`:''}</span>
+        <span><strong>${state.selected.size?'已勾选':'当前工作台'} ${targets.length} 个商品</strong>${targets.length?`（${scopeHint}）`:''} · 已生成新标题 ${generated} 个 · 待生成 ${targets.length-generated} 个${pendingCount?`<b> · 待核对 ${pendingCount} 个</b>`:''}</span>
         ${state.selected.size?`<button type="button" data-title-action="remove" ${disabled}>批量移出</button>`:''}
         <label class="check"><input type="checkbox" data-title-custom aria-label="启用自定义AI优化指令" ${state.preferences.enableCustomPrompt?'checked':''} ${disabled}>自定义AI优化指令</label>
         <button type="button" class="${applyTargets.length?'':'primary'}" data-title-action="generate" ${busy||!targets.length?'disabled':''}>${targets.length?(targets.length-generated?`开始生成新标题 (${targets.length-generated})`:'重新生成新标题'):'暂无可生成商品'}</button>
@@ -261,9 +269,9 @@ export function mountTitleWorkspace(host,options={}){
         const finite=value=>Number.isFinite(value)?value.toLocaleString():'—';
         return `<tr data-title-product-id="${esc(id)}"><td><input type="checkbox" data-title-id="${esc(id)}" aria-label="选择商品 ${esc(titleOf(product))}" ${state.selected.has(id)?'checked':''} ${disabled}></td>
         <td><div class="product-info">${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:''}<div class="product-details"><span title="${esc(row.originalTitle)}">${esc(row.originalTitle)}</span><small>ID: ${esc(id)}</small><small>${esc(product.categoryName??product.category_name??'未分类')} · ${esc(options.exposureDays??30)}天曝光: ${finite(metric(product,'pv_30d'))} · 销量: ${finite(metric(product,'order_30d'))}</small></div></div></td>
-        <td><p>新标题:</p><div>${esc(row.optimizedTitle||(row.status==='previewing'?'AI 正在重写标题…':'点击开始生成标题预览'))}</div><p>中文意思:</p><div>${esc(row.titleZh||(row.status==='previewing'?'正在同步生成中文释义…':row.optimizedTitle?'暂无中文释义':'生成完成后将在这里显示中文意思'))}</div>
+        <td><p>新标题:</p><div>${esc(row.optimizedTitle||(row.status==='previewing'?'AI 正在重写标题…':row.previewRequestId?'请先核对本人 AI 服务记录':'点击开始生成标题预览'))}</div><p>中文意思:</p><div>${esc(row.titleZh||(row.status==='previewing'?'正在同步生成中文释义…':row.optimizedTitle?'暂无中文释义':row.previewRequestId?'待核对':'生成完成后将在这里显示中文意思'))}</div>
         <small class="title-row-status" data-state="${unresolved(row)?'pending':applied?'saved':row.applyError||row.status==='failed'?'failed':'idle'}">${row.optimizedTitle.length} / 255 · ${esc(unresolved(row)?'待核对':applied?row.applyMessage||'已修改':statusNames[row.status]||'待预览')}</small>
-        ${row.error||row.applyError?`<p role="status">${esc(row.applyError||row.error)}</p>`:''}<div class="actions">
+        ${row.applyError||row.error&&!(row.status==='stale'&&unresolved(row))?`<p role="status">${esc(row.applyError||row.error)}</p>`:''}<div class="actions">
         ${row.previewRequestId?`<button type="button" data-title-action="ack-preview" data-id="${esc(id)}" data-request-id="${esc(row.previewRequestId)}" ${disabled}>已核对本人服务记录</button>`:''}
         ${row.applyRequestId?`<button type="button" data-title-action="ack-apply" data-id="${esc(id)}" data-request-id="${esc(row.applyRequestId)}" ${disabled}>已在商家后台核对</button>`:''}
         ${['idle','failed','stale'].includes(row.status)&&!unresolved(row)?`<button type="button" data-title-action="generate-one" data-id="${esc(id)}" ${disabled}>${row.status==='idle'?'生成新标题':'重新生成'}</button>`:''}
@@ -295,10 +303,10 @@ export function mountTitleWorkspace(host,options={}){
       if(action==='restore')runner.preferences({customPrompt:options.defaultPrompt??''});
       if(action==='clear'){
         const ids=runner.clearable(),selected=runner.state.selected.size;
-        const pending=titleWorkspaceTargets(runner.state).filter(id=>unresolved(runner.state.rows[id])).length;
-        if(!ids.length){runner.state.error=pending?'所选商品仍有未完成的生成请求，请先完成或重试后再清除':'当前没有可清除的生成结果';draw();return;}
+        const pending=titleWorkspaceTargets(runner.state).map(id=>runner.state.rows[id]).filter(unresolved);
+        if(!ids.length){runner.state.error=pending.length?'待核对的记录已保留。'+titleReviewHint(pending):'当前没有可清除的生成结果';draw();return;}
         if(ids.length&&await originalConfirm(options.modal,selected?'清除已勾选商品的生成结果？':'清除当前工作台全部生成结果？',
-          `${selected?'将清除已勾选的':'将清除当前工作台'} ${ids.length} 个商品的生成结果。已消耗的 AI 额度不会退回。${pending?`另有 ${pending} 个商品仍有未决生成请求，需先完成或重试。`:''}`,'确认清除'))await runner.clear(ids);
+          `${selected?'将清除已勾选的':'将清除当前工作台'} ${ids.length} 个商品的生成结果。已消耗的 AI 额度不会退回。${pending.length?`另有 ${pending.length} 个商品待核对，将保留这些记录。${titleReviewHint(pending)}`:''}`,'确认清除'))await runner.clear(ids);
       }
       if(action==='remove'){
         const hasResults=[...runner.state.selected].some(id=>runner.state.rows[id]?.optimizedTitle&&['ready','stale'].includes(runner.state.rows[id].status));

@@ -16,11 +16,11 @@ export const context=async()=>({connected:true,canReadProducts:true,canReadOppor
 export const loadSaved=async()=>({});
 export const providerScope=()=>'';
 export const download=async()=>{throw Error('Unexpected download in panel layout test')};
-self.demo={reads:[],saved:{}};
+self.demo={reads:[],saved:{},omitted:[]};
 export const readLocal=async()=>self.demo.saved;
 export const saveLocal=async values=>Object.assign(self.demo.saved,values);
 const scope={sellerId:'1234567890123456789',region:'TH',origin:'https://seller-th.tiktok.com'};
-const types=[{name:'热搜词',val:111,extraGet:{opportunity_type:2}},{name:'热门商品',val:222}];
+const types=[{name:'热搜词',val:111,extraGet:{opportunity_type:2},extraPost:{opportunity_type:2}},{name:'热门商品',val:222,extraPost:{opportunity_type:3}}];
 const names=['复古波纹防摔手机壳','透明磨砂磁吸手机壳','牛油果绿硅胶保护套','海盐蓝渐变手机壳','蜜桃粉镜头全包软壳','深紫星空防摔保护套','琥珀橙轻薄手机壳','石墨灰磁吸支架手机壳'];
 export const readOpportunities=async options=>{
   self.demo.reads.push(options);
@@ -37,9 +37,10 @@ export const readOpportunities=async options=>{
   });
   return {opportunities,types,typeConfig:type,opportunityType:type.val,page,pageSize,total,hasMore:page*pageSize<total,context:scope,categoryInfos:options.categoryInfos||[]};
 };
-export const readOpportunitySubmissionProducts=async()=>({products:names.map((product_name,i)=>({
-  product_id:String(100001+i),product_name,total_stock:1,category_id:'78',stats:{impression_cnt:i}
-}))});
+export const readOpportunitySubmissionProducts=async()=>({products:Array.from({length:58},(_,i)=>({
+  product_id:String(100001+i),product_name:names[i%8],total_stock:38+i,category_id:'78',
+  image:location.origin+'/case-'+i%8+'.svg',min_price:19+i,stats:{impression_cnt:80+i,unit_sold_cnt:i}
+})).filter(product=>!self.demo.omitted.includes(product.product_id))});
 `;
 
 function caseSvg(index) {
@@ -100,6 +101,11 @@ try {
   const panel=page.locator('.opportunity-panel');
   const search=panel.locator('input[name=keyword]');
   const submit=panel.locator('[data-op-action=submit]');
+  const picker=page.locator('[data-opportunity-product-picker]');
+  const chooseProducts=panel.locator('[data-op-action=choose-products]');
+  const pickerRows=picker.locator('[data-picker-product]');
+  const pickerAction=action=>picker.locator('[data-picker-action='+action+']');
+  const pickerSummary=picker.locator('.opportunity-picker-scope [role=status]');
   const waitList=()=>panel.locator('[aria-busy=false] tr[data-lead-id]').first().waitFor().catch(async error=>{
     throw new Error((await page.locator('body').innerText()).slice(0,800),{cause:error});
   });
@@ -117,6 +123,24 @@ try {
     if(density==='standard'){
       await panel.locator('tbody img').first().evaluate(img=>img.decode());
       await page.screenshot({path:path.join(reports,'tk-opportunities-'+theme+'.png')});
+      await chooseProducts.click();
+      await picker.getByText(/请先点「加载全店商品」/).waitFor();
+      await pickerAction('load').click();
+      await pickerRows.first().check();
+      await pickerAction('next').click();
+      await pickerRows.first().check();
+      assert.match(await pickerSummary.innerText(),/本页已选 1 件 · 其他页 1 件 · 筛选外 0 件/);
+      await picker.locator('tbody img').first().evaluate(img=>img.decode());
+      await page.screenshot({path:path.join(reports,'tk-opportunities-picker-'+theme+'.png')});
+      for(const width of [1024,390,320]){
+        await page.setViewportSize({width,height:720});
+        assert.ok(await picker.evaluate(host=>['.modal-body','.modal-foot','.opportunity-picker-controls'].every(selector=>{
+          const element=host.querySelector(selector);
+          return element.scrollWidth<=element.clientWidth+1;
+        })),theme+' picker '+width);
+      }
+      await pickerAction('cancel').click();
+      assert.equal(await submit.innerText(),'一键提报全店商品');
     }
     for(const width of [1440,1366,1296,1024,768,390,320]){
       await page.setViewportSize({width,height:900});
@@ -138,11 +162,36 @@ try {
   assert.equal(await panel.locator('tbody [type=checkbox]').count(),0);
   assert.equal(await submit.innerText(),'一键提报全店商品');
   assert.ok(await panel.locator('[data-op-skip-repeat]').isChecked());
-  await panel.locator('[data-op-action=choose-products]').click();
-  const picker=page.locator('[data-opportunity-product-picker]');
+  assert.match(await panel.locator('#opportunity-search-hint').innerText(),/先搜索再导出/);
+  assert.match(await panel.locator('#opportunity-scope').innerText(),/提报时会同时更新商品标题/);
+  await panel.getByRole('button',{name:'热门商品',exact:true}).click();
+  await waitList();
+  assert.equal(await panel.locator('.opportunity-title-warning').count(),0);
+  await chooseProducts.click();
   await picker.getByRole('button',{name:'加载全店商品'}).click();
-  await picker.locator('[data-picker-product]').first().check();
+  await pickerRows.last().check();
+  assert.ok(await picker.locator('.table-wrap').evaluate(node=>node.scrollTop>0));
+  await pickerAction('next').click();
+  await pickerRows.first().check();
+  await picker.locator('[data-picker-query]').fill('100050');
+  await pickerAction('search').click();
+  assert.match(await pickerSummary.innerText(),/本页已选 1 件 · 其他页 0 件 · 筛选外 1 件/);
+  await pickerAction('unselect').click();
+  assert.match(await pickerSummary.innerText(),/本页已选 0 件 · 其他页 0 件 · 筛选外 1 件/);
   await picker.getByRole('button',{name:'确定（1 个商品）'}).click();
+  assert.equal(await submit.innerText(),'提报已选商品 (1)');
+  assert.match(await panel.locator('#opportunity-clear-hint').innerText(),/清空已选商品后恢复全店提报/);
+  await chooseProducts.click();
+  await pickerAction('all').click();
+  assert.match(await pickerSummary.innerText(),/本页已选 50 件 · 其他页 8 件/);
+  await pickerAction('clear').click();
+  assert.match(await picker.locator('#opportunity-picker-apply-hint').innerText(),/全店范围/);
+  await pickerAction('cancel').click();
+  await page.evaluate(()=>self.demo.omitted=['100051']);
+  await chooseProducts.click();
+  await pickerAction('load').click();
+  await picker.getByText(/已选商品全部缺失/).waitFor();
+  await pickerAction('cancel').click();
   assert.equal(await submit.innerText(),'提报已选商品 (1)');
   await search.fill('手机壳');
   const before=await page.evaluate(()=>self.demo.reads.length);
@@ -167,7 +216,7 @@ try {
   assert.deepEqual(report.errors,[]);
   assert.deepEqual(report.unexpected,[]);
   report.passed=true;
-  console.log('商品机会双主题与密度、'+report.layouts.length+' 组布局、批量采集菜单、选择与清空、待核对保护通过');
+  console.log('商品机会双主题与密度、'+report.layouts.length+' 组布局、标题提示、批量采集菜单、跨页选品与筛选外保留、失效提示、待核对保护通过');
 } finally {
   await fs.writeFile(path.join(reports,'tk-opportunities-ui-check.json'),JSON.stringify(report,null,2));
   await browser.close();

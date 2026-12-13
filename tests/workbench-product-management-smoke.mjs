@@ -41,6 +41,7 @@ function caseThumbnail(i){
 }
 
 function installFixture(){
+  const firstVisit=new URL(location.href).searchParams.has('firstVisit');
   const account={accountId:'fixture-mx',accountName:'墨西哥站 · 模拟账号',identityKnown:true};
   const shop={id:'shop-mx',name:'墨西哥模拟店',site:'MX'};
   const inbox=['波纹防摔手机壳','星光透明手机壳','磨砂硅胶手机壳','编织腕带手机壳','拼色磁吸手机壳','樱桃印花手机壳'].map((title,i)=>{
@@ -53,6 +54,7 @@ function installFixture(){
       titleSites:['MX'],imageTargets:[{site:'MX',shopId:shop.id,shopName:shop.name}],shopId:shop.id,shopName:shop.name
     };
   });
+  if(firstVisit)inbox.length=0;
   const store=inbox.slice(0,3).map((item,i)=>({...item,id:'173751999328320628'+i,platformItemId:'173751999328320628'+i,sales:30-i}));
   const products=inbox.map(({id,sourceId,title,image,itemUrl},i)=>({
     id:'task-'+i,sid:sourceId,erpId:id,title,image,sourceUrl:itemUrl,accountId:account.accountId,
@@ -102,8 +104,12 @@ function installFixture(){
           settings:{temporaryShop:shop.id,latestModels:['iPhone 16'],maxApiCalls:28,maxCallsPerProduct:3},
           catalog:[{name:'模拟工艺模板'}],
           products:page.rows,counts:page.counts,pageInfo:{page:page.page,pages:page.pages,total:page.matches.length,pageSize:page.pageSize},
-          runs:[run],currentRun:run,selection:{ids,readyIds:ids.filter(id=>products.find(row=>row.id===id)?.verified),pendingIds:[],issueIds:[]}
+          runs:firstVisit?[]:[run],currentRun:firstVisit?null:run,selection:{ids,readyIds:ids.filter(id=>products.find(row=>row.id===id)?.verified),pendingIds:[],issueIds:[]}
         });
+      }
+      if(action==='records'&&payload.runId===run.id&&fixture.detail){
+        const collectionQuota={...run.collectionQuota,allocating:0,...fixture.detail.collectionQuota};
+        return success({run:{...run,...fixture.detail,collectionQuota},events:[],calls:[],items:[]});
       }
       if(action==='records'&&payload.runId===run.id)return success({run,events:[],calls:[],items:[
         {sid:'81001207',title:'柔雾半透明手机壳',status:'needs_review',collectionSlot:'allocating',collectionCheck:'common_allocating',collectionPending:true,collectionStartedAt:run.collectionAwaitingSince},
@@ -147,6 +153,15 @@ try{
   const page=await context.newPage();
   page.setDefaultTimeout(8000);
   page.on('pageerror',error=>report.errors.push(error.message));
+  await page.goto(origin+'/app.html?panel=product-fixture&firstVisit');
+  const scopeHint=page.locator('[data-wb=source-hint]');
+  await scopeHint.filter({hasText:'新建采集'}).waitFor();
+  assert.doesNotMatch(await scopeHint.innerText(),/改品/);
+  await page.locator('[data-wb-collection=records]').click();
+  await page.getByText(/点「新建采集」.*「更多」导入/).waitFor();
+  assert.equal(await page.locator('[data-wb=records-panel] .wb-note').isVisible(),false);
+  assert.deepEqual(await page.evaluate(()=>[...productFixture.starts,...productFixture.unexpected]),[]);
+  report.checks.push('First visit offers collection or record import without suggesting an unavailable row action');
   await page.goto(origin+'/app.html?panel=product-fixture');
   const tab=name=>page.locator('[data-wb-collection="'+name+'"]');
   const wb=action=>page.locator('[data-wb-action="'+action+'"]');
@@ -213,6 +228,7 @@ try{
     assert.ok((await tab(key).innerText()).includes(label));
   }
   assert.equal(await tab('tiktok').getAttribute('aria-selected'),'true');
+  assert.match(await scopeHint.innerText(),/妙手 TikTok 未发布箱.*「改品」/);
   assert.equal(await form.isVisible(),false);
   assert.ok(!await ms('workbench').isVisible()||await ms('workbench').isDisabled(),'No implicit batch on empty selection');
   await checkLayout('inbox');await shot('light');
@@ -226,6 +242,7 @@ try{
   assert.match(await drawer.locator('[aria-current=step]').innerText(),/入箱核验/);
   await drawer.locator('.wb-task-pending').getByText(/柔雾半透明手机壳/).waitFor();
   assert.match(await drawer.innerText(),/2\s*\/\s*3[\s\S]*核验中\s*1/);
+  assert.doesNotMatch(await drawer.locator('.wb-task-summary').innerText(),/还差/);
   await drawer.locator('[data-wb-section=logs] summary').click();
   await checkLayout('task drawer');await shot('task');
   await page.setViewportSize({width:390,height:844});await checkLayout('narrow task drawer');
@@ -233,11 +250,28 @@ try{
   await page.keyboard.press('Escape');await drawer.waitFor({state:'hidden'});
   report.checks.push('Task details retain pending count and expandable log without leaving the list');
 
+  // A fresh detail read can report a new outcome without stage text or a note.
+  for(const [detail,expected] of [
+    [{status:'running',collectionClosed:false,collectionQuota:{active:1}},/2\s*\/\s*3/],
+    [{status:'incomplete',collectionQuota:{failed:1}},/2\s*\/\s*3[\s\S]*还差 1 件/],
+    [{status:'finished',collectionQuota:{success:3,shortfall:0}},/3\s*\/\s*3[\s\S]*「工作台商品」.*「改品」/]
+  ]){
+    await page.evaluate(detail=>{productFixture.detail=detail;},detail);
+    await wb('run-detail').click();
+    await drawer.locator('.wb-task-summary').waitFor();
+    assert.match(await drawer.locator('.wb-task-summary').innerText(),expected);
+    assert.doesNotMatch(await drawer.innerText(),/后台继续查询|打开任务详情/);
+    await page.keyboard.press('Escape');await drawer.waitFor({state:'hidden'});
+  }
+  await page.evaluate(()=>{productFixture.detail=null;});
+  report.checks.push('Details without stage text distinguish active, closed shortfall and successful collection');
+
   const search=page.locator('[data-ms-search]');
   await search.fill('81001206');await search.press('Enter');
   assert.equal(await boxes.count(),1);
   await ms('reset').click();await boxes.nth(5).waitFor();
   await boxes.first().check();await boxes.nth(2).check();
+  assert.doesNotMatch(await scopeHint.innerText(),/直接点「改品」/);
   await shot('selected');
   await ms('workbench').click();await start.waitFor();
   assert.match(await start.innerText(),/2/);
@@ -259,6 +293,15 @@ try{
   assert.equal(await task(5).locator('[data-wb-action=edit-row]:enabled').count(),0);
   await checkLayout('records');await shot('records');
   await theme('dark');await shot('records-dark');await theme('light');
+  const note=page.locator('[data-wb=records-panel] .wb-note');
+  assert.deepEqual(await note.evaluate(el=>[getComputedStyle(el).fontSize,getComputedStyle(el).lineHeight]),['12px','18px']);
+  for(const [filter,index,tip] of [['collected',0,/「改品」.*「批量改品」/],['ready',1,/「再次改品」.*「预览上架」/],
+    ['review',4,/「处理问题」.*请勿重复采集/],['published',5,/「查看上架结果」/],['all',0,/「待改品」.*「待上架」/]]){
+    await page.locator('[data-wb-filter="'+filter+'"]').click();
+    await task(index).waitFor();
+    assert.match(await note.innerText(),tip);
+  }
+  report.checks.push('Each workbench state suggests its own row action without changing eligibility');
   assert.equal(await page.locator('.wb-selection').isVisible(),false);
   await wb('more-tools').click();
   for(const id of ['templates','import','export'])assert.equal(await wb(id).isVisible(),true);
@@ -307,6 +350,7 @@ try{
   await shot('mixed');await wb('close-create').click();await form.waitFor({state:'hidden'});
   report.checks.push('Three task items, two eligible edits, one skipped with reason, no request on cancel');
   await selectSource('store');
+  assert.doesNotMatch(await scopeHint.innerText(),/改品|新建采集/);
   assert.equal(await page.locator('[data-ms-single=workbench]:visible').count(),0);
   await checkLayout('store');await shot('store');
   await selectSource('tiktok');
@@ -325,6 +369,9 @@ try{
   assert.equal(await shop.isVisible(),false);
   assert.equal(await form.locator('[data-wb=cost]').isVisible(),false);
   assert.match(await form.locator('[data-wb=mode-help]').innerText(),/本次不调用 AI/);
+  assert.match(await form.locator('[data-wb=mode-help]').innerText(),/「工作台商品」.*「改品」/);
+  assert.equal(await auto.getAttribute('aria-describedby'),'wb-mode-help');
+  assert.equal(await quantity.getAttribute('aria-describedby'),'wb-quantity-help');
   await quantity.fill('3');await shot('collect');
   await auto.check();
   assert.equal(await shop.isVisible(),true);

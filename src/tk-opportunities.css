@@ -35,6 +35,7 @@
 .opportunity-panel .opportunity-search input[name=keyword] { width: min(32%, 340px); background: var(--surface) }
 .opportunity-panel .opportunity-search [type=submit]:enabled { color: var(--accent); border-color: var(--accent) }
 .opportunity-panel .opportunity-search [type=submit]:hover:enabled { background: var(--accent-wash) }
+.opportunity-panel #opportunity-search-hint { color: var(--muted); font-size: 12px; line-height: 18px }
 .opportunity-panel .opportunity-submit-options {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
   padding: var(--xg-row-pad) var(--op-pad);
@@ -45,6 +46,13 @@
   display: grid; gap: 2px; flex: 1 1 310px; color: var(--muted); font-size: 12px; line-height: 18px;
 }
 .opportunity-panel .opportunity-scope strong { font-size: 14px; line-height: 22px; color: var(--ink) }
+.opportunity-panel .opportunity-scope-title {
+  display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap;
+}
+.opportunity-panel .opportunity-title-warning, .opportunity-picker-warning {
+  padding: 2px 6px; border-radius: var(--radius); color: var(--xg-warning); background: var(--xg-warning-wash);
+}
+.opportunity-panel #opportunity-clear-hint { color: var(--xg-warning) }
 .opportunity-panel .opportunity-pending {
   flex: 1 1 180px; padding: 4px 8px; border-radius: var(--radius);
   color: var(--xg-warning); background: var(--xg-warning-wash);
@@ -75,6 +83,7 @@
 }
 @container opportunity (max-width: 820px) {
   .opportunity-panel > * { --op-pad: 12px }
+  .opportunity-panel #opportunity-search-hint { flex-basis: 100% }
   .opportunity-panel .opportunity-scope { flex-basis: 100% }
   .opportunity-panel .opportunity-page-bar .page-steps { flex-wrap: wrap }
 }
@@ -87,4 +96,40 @@
   .opportunity-panel .opportunity-query-fields button,
   .opportunity-panel .opportunity-submit-options button { padding-inline: 6px }
   .opportunity-panel .opportunity-submit-options .primary { flex: 1 0 100% }
+}
+
+/* 仅调整商机选品。较窄或较矮的窗口允许整个筛选区滚动，保留底部确认和分页。 */
+dialog:has(> [data-opportunity-product-picker]) { --dialog-width: 1040px }
+[data-opportunity-product-picker].modal-layout {
+  block-size: min(800px, calc(100dvh - 32px)); max-block-size: calc(100dvh - 32px);
+}
+[data-opportunity-product-picker].modal-layout > .modal-body {
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(180px, 1fr); overflow: auto;
+}
+.opportunity-picker-controls { min-inline-size: 0; grid-template-columns: minmax(0, 1fr) }
+.opportunity-picker-controls :is(.toolbar, .actions, label) { min-inline-size: 0; flex-wrap: wrap; gap: 8px }
+.opportunity-picker-controls [data-picker-query] { flex: 1 1 300px; min-width: 0 }
+.opportunity-picker-controls [data-picker-categories] { max-width: min(240px, 100%) }
+.opportunity-picker-controls [aria-pressed=true], .opportunity-picker-controls [data-picker-action=search] {
+  color: var(--accent); border-color: var(--accent); background: var(--accent-wash);
+}
+.opportunity-picker-controls [data-picker-action=load]:not(:disabled) { color: var(--accent) }
+.opportunity-picker-scope {
+  display: grid; gap: 4px; padding: 8px 12px; border-radius: var(--radius);
+  color: var(--muted); background: var(--soft); font-size: 12px; line-height: 18px;
+}
+.opportunity-picker-scope [role=status] { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px }
+.opportunity-picker-scope strong { color: var(--ink); font-size: 14px; line-height: 22px; overflow-wrap: anywhere }
+.opportunity-picker-scope button { color: var(--ink); font-size: 13px }
+.opportunity-picker-scope [data-picker-action=clear] { margin-inline-start: auto }
+[data-opportunity-product-picker] .table-wrap { min-width: 0 }
+[data-opportunity-product-picker] .table-wrap td.empty { padding: 24px 12px; text-align: center }
+[data-opportunity-product-picker] .product-info p { margin: 0; overflow-wrap: anywhere }
+[data-opportunity-product-picker] .modal-foot { justify-content: space-between }
+#opportunity-picker-apply-hint { flex: 1 1 200px; font-size: 12px; line-height: 18px }
+@media (max-width: 720px) {
+  [data-opportunity-product-picker] .modal-foot > :is(.actions, .pagination) { width: 100%; justify-content: center }
+  [data-opportunity-product-picker] .modal-foot :is(button, select) { padding-inline: 6px; min-height: 44px }
+  [data-opportunity-product-picker] .table-wrap table:has([data-picker-product]) { min-width: 540px }
+  .opportunity-picker-scope [data-picker-action=clear] { margin-inline-start: 0 }
 }

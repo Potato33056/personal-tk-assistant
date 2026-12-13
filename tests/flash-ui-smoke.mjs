@@ -1,4 +1,4 @@
-// Isolated UI contract for flash sales, including widths below the desktop layout.
+// Isolated UI contract for flash sales and product discounts. Both share a mock shop.
 // node tests/flash-ui-smoke.mjs [--source]    (defaults to the isolated build)
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -31,11 +31,12 @@ const platform=`
   export const readFlashExclusions=async()=>new Map(excluded);
   export const watchFlashExclusions=()=>()=>{},refreshFlashExclusions=async()=>{},saveFlashSnapshot=async()=>{};
   export const savePromotionPreferences=async(kind,prefs)=>prefs;
+  export const acknowledgeFlashSale=async()=>{self.pending=null;};
   export const readOpportunities=async()=>({categories:[{id:'88',path:['88'],label:'手机配件'}]});
   export const readFlashSaleProducts=async(page,expected,epoch,category,options={})=>{
     if(options.abnormalCheckPeriod){calls.occupancy++;return {total:products.length,occupancy:[]};}
     calls.reads++;
-    return {products,total:products.length,context:shop,local:true};
+    return {products,total:products.length,context:shop,local:true,pending:self.pending};
   };
   export const readFlashSaleSchedulePage=async(page,status)=>{
     calls.schedules++;
@@ -44,7 +45,12 @@ const platform=`
   };
   export const createFlashSaleBatch=req=>new Promise((resolve,reject)=>{
     calls.creates.push(req);
-    self.reply=unknown=>unknown?reject(Object.assign(Error('模拟回执超时'),{outcomeUnknown:true})):resolve({status:'created',id:'123456'});
+    self.reply=unknown=>{
+      if(unknown==='denied')return resolve({status:'failed',message:'模拟无创建权限',stop:true});
+      if(!unknown)return resolve({status:'created',id:'123456'});
+      self.pending={name:req.name,start:req.start,end:req.end};
+      reject(Object.assign(Error('模拟回执超时'),{outcomeUnknown:true}));
+    };
   });
 `;
 const sizes=[[1536,960],[1366,768],[1280,800],[1024,768],[768,880],[390,844],[320,640]];
@@ -256,7 +262,129 @@ try{
   await escape();
   assert.match(await find('#tk-promotion-target').innerText(),/待核对/);
   assert.equal((await snapshot()).creates.length,1);
+  await page.goto(origin+'/app.html?view=discounts');
+  await find('.flash-workspace--discount.flash-v2 #flash-activity button[type=submit]:enabled').waitFor();
+  const toggle=name=>form.locator('[data-flash-fold="'+name+'"] summary').click();
+  const discountBaseline=await snapshot();
+  const timeHint=form.locator('[data-discount-duration]');
+  assert.match(await timeHint.innerText(),/88\s*天/);
+  assert.equal(await field('start').getAttribute('step'),'1');
+  assert.equal(await find('[data-action=flash-schedule],[name=timeType],[name=mode],[data-flash-page-size]').count(),0);
+  assert.equal(await field('limitUser').isVisible(),false);
+  assert.equal(await field('groupSize').isVisible(),false);
+  assert.match(await create.innerText(),/全店创建折扣.*113/);
+  for(const theme of ['light','dark']){
+    await appearance(theme);
+    await snap('discount-main-'+theme);
+    await toggle('limits');await toggle('advanced');
+    assert.equal(await field('groupSize').inputValue(),'1000');
+    await snap('discount-expanded-'+theme);
+    for(const density of ['standard','compact']){
+      await appearance(theme,density);
+      for(const [width,height] of sizes){
+        await page.setViewportSize({width,height});
+        await fit('discount '+theme+' '+density);
+        assert.equal(await find('.flash-candidate-row').first().evaluate(row=>row.offsetHeight),84);
+        if(width===320||width===1366)await create.click({trial:true});
+      }
+    }
+    await desktop();
+    await toggle('advanced');await toggle('limits');
+    await find('.flash-config-groups').evaluate(node=>node.scrollTop=0);
+  }
+  await appearance('light');
+  await toggle('advanced');
+  await field('groupSize').fill('10');
+  assert.match(await overview.innerText(),/预计创建 1 个活动/,'unsaved group size is a draft');
+  await field('groupSize').fill('1000');await toggle('advanced');
+  const end=await field('end').inputValue();
+  await field('end').fill(await field('start').inputValue());
+  await form.locator('[data-flash-time-hint].warning').waitFor();
+  await field('end').fill(end);
+  assert.match(await timeHint.innerText(),/88\s*天/);
+  await create.click();
+  const confirmDiscount=find('[data-promotion-confirm=discounts]');
+  await inspectDialog('discount-confirm',confirmDiscount);
+  assert.deepEqual(await confirmDiscount.locator('[data-flash-count]').allTextContents(),['113','88 天','1']);
+  assert.equal(await find('[data-flash-renew-after-create]').count(),0);
+  assert.equal(await find('#flash-title-prefix').inputValue(),'极光折扣');
+  assert.equal(await action('confirm-flash').innerText(),'确定创建');
+  assert.match(await confirmDiscount.innerText(),/分组以提交时保存的设置为准/);
+  await escape();
+  await action('open-flash-sku-batch').click();
+  await inspectDialog('discount-bulk',find('[data-discount-sku]'));
+  assert.equal(await find('[data-flash-sku]').count(),20);
+  assert.equal(await find('[data-batch-mode],[data-flash-sku-mode]').count(),0);
+  await find('[data-sku-all]').check();
+  assert.match(await find('.flash-sku-count').innerText(),/226/);
+  await escape();
+  assert.deepEqual(await snapshot(),discountBaseline);
+  await action('flash-more').click();
+  await find('[data-promotion-category] summary').click();
+  await find('[data-promotion-category-id="88"]').click();
+  assert.match(await action('flash-more').innerText(),/待查询/);
+  await create.click();
+  assert.match(await confirmDiscount.innerText(),/有筛选条件尚未查询/);
+  assert.match(await confirmDiscount.innerText(),/113 个商品/);
+  await escape();
+  await action('reset-flash-filters').click();
+  assert.deepEqual(await snapshot(),discountBaseline);
+  await select(0).check();await select(1).check();
+  await find('#flash-search [name=productIds]').fill(catalog[0].id);
+  await find('#flash-search [type=submit]').click();
+  assert.match(await overview.innerText(),/隐藏.*1\s*件/);
+  await price.fill('25');
+  assert.match(await form.locator('[data-equivalent=lowestSkuDiscount]').innerText(),/7\.5\s*折/);
+  await toggle('limits');await field('limitUser').fill('7');await toggle('limits');
+  await action('preview-flash-skus').first().click();
+  await find('[data-flash-sku-price]').first().fill('30');
+  await find('[data-flash-sku-limit]').first().fill('3');
+  await dialog.getByRole('button',{name:'完成设置'}).click();
+  await create.click();
+  await confirmDiscount.waitFor();
+  assert.match(await confirmDiscount.innerText(),/含筛选隐藏的 1 件/);
+  assert.match(await confirmDiscount.innerText(),/1 个 SKU 优先/);
+  await snap('discount-selected-light');
+  await find('#flash-title-prefix').fill('模拟折扣');
+  await action('confirm-flash').click();
+  await page.waitForFunction(()=>typeof self.reply==='function');
+  const discountCalls=await snapshot();
+  assert.equal(discountCalls.occupancy,0);
+  assert.equal(discountCalls.creates.length,1);
+  const [discountRequest]=discountCalls.creates;
+  assert.equal(discountRequest.kind,'discounts');
+  assert.match(discountRequest.name,/^模拟折扣-.*批次1\/1/);
+  assert.deepEqual(discountRequest.products.map(p=>p.product_id),[catalog[0].id,catalog[1].id]);
+  assert.deepEqual(discountRequest.products.map(p=>p.skus.map(s=>s.discount_percentage)),[['30','20'],['25','20']]);
+  assert.equal(discountRequest.products[0].skus[0].total_purchase_limit.purchase_max_quantity,3);
+  assert.deepEqual(discountRequest.products[0].user_purchase_limit,{limit_dimension:4,purchase_max_quantity:7});
+  await action('flash-task-progress').click();
+  await inspectDialog('discount-progress',find('[data-flash-task-progress]'));
+  await escape();
+  assert.deepEqual(await snapshot(),discountCalls);
+  await page.evaluate(()=>self.reply(true));
+  await dialog.locator('[data-action=ack-flash]').waitFor();
+  await appearance('dark');await snap('discount-pending-dark');
+  assert.match(await dialog.innerText(),/商品折扣待核对/);
+  await escape();
+  assert.match(await overview.innerText(),/待核对/);
+  assert.equal((await snapshot()).creates.length,1);
+  await action('flash-task-progress').click();
+  await dialog.locator('[data-action=ack-flash]').click();
+  await dialog.waitFor({state:'hidden'});
+  await action('flash-task-progress').click();
+  assert.match(await dialog.innerText(),/商品折扣有未确认结果/);
+  assert.equal(await dialog.locator('[data-action=ack-flash]').count(),0);
+  assert.equal((await snapshot()).creates.length,1);
+  await escape();
+  await page.reload();
+  await find('#flash-activity button[type=submit]:enabled').waitFor();
+  await select(0).check();await create.click();await action('confirm-flash').click();
+  await page.waitForFunction(()=>typeof self.reply==='function');
+  await page.evaluate(()=>self.reply('denied'));
+  await dialog.getByText(/商品折扣创建失败：成功 0，失败 1/).waitFor();
+  assert.equal((await snapshot()).creates.length,1);
   assert.deepEqual(errors,[]);
   await fs.writeFile(path.join(reports,'check.json'),JSON.stringify(report,null,2));
-  console.log('Flash-sale offline UI and payload checks passed',JSON.stringify(report));
+  console.log('Promotion offline UI and payload checks passed',JSON.stringify(report));
 }finally{await browser.close();}

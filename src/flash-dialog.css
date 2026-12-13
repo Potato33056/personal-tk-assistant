@@ -1,4 +1,4 @@
-/* Only flash-sale dialogs opt in. The discount editor keeps its own layout. */
+/* Shared promotion dialogs. Product discounts have no price-mode switch. */
 #modal:has(> [data-flash-dialog]) { --dialog-width: 552px }
 #modal:has(> [data-flash-dialog].flash-sku-editor) { --dialog-width: 1184px }
 [data-flash-dialog] { font-variant-numeric: tabular-nums }
@@ -34,6 +34,7 @@
 .flash-confirm-counts dd { margin: 4px 0 0 }
 .flash-confirm-counts strong { font-size: clamp(20px, 5vw, 24px); line-height: 30px; font-weight: 600 }
 .flash-confirm-counts > div:last-child dd { color: var(--xg-accent) }
+.flash-confirm-counts [data-flash-count=duration] { display: inline-block; font-size: clamp(14px, 4vw, 19px); line-height: 1.4; padding-inline: 4px; text-wrap: balance }
 [data-flash-dialog] .flash-prefix-field { font-weight: 500 }
 .flash-prefix-field > div { position: relative }
 [data-flash-dialog] .flash-prefix-field input { padding-inline-end: 68px; min-height: var(--xg-control-height) }
@@ -151,8 +152,12 @@
 .flash-sku-editor[data-flash-dialog] .flash-sku-preview-cell :is([data-flash-sku-preview], [data-flash-sku-preview-unit]) { color: var(--xg-ink); font-weight: 600 }
 .flash-sku-editor[data-flash-dialog] .flash-sku-preview-cell:has([data-flash-sku-preview-unit][hidden]) strong { color: var(--xg-warning) }
 .flash-sku-editor[data-flash-dialog] .flash-sku-price-controls .flash-sku-mode-trigger { min-height: var(--xg-control-height) }
+.flash-sku-editor[data-discount-sku] th:nth-child(4) { width: 168px }
+.flash-sku-editor[data-discount-sku] th:nth-child(5) { width: 158px }
+[data-discount-sku] > .flash-sku-sidebar { grid-template-columns: repeat(2,minmax(0,1fr)) auto }
 @media (max-width: 900px) {
   [data-flash-dialog] .flash-sku-sidebar { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  [data-discount-sku] .flash-sku-sidebar { grid-template-columns: repeat(2,minmax(0,1fr)) }
   [data-flash-dialog] .flash-sku-sidebar .toolbar { grid-column: 1 / -1; margin-top: 10px }
   .flash-sku-editor[data-flash-dialog] :is(th,td):last-child { box-shadow: -1px 0 0 var(--xg-line) }
 }

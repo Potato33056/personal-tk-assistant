@@ -345,11 +345,11 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
               <span id="wb-link-summary" data-wb="link-summary" role="status"></span>
             </label>
             <label class="wb-quantity">目标入箱数量
-              <span>${field('quantity',quantity,'type="number" min="1" step="1" required placeholder="填写件数" inputmode="numeric"')}<span>件</span></span>
-              <small data-wb="quantity-help">以妙手 TikTok 未发布箱核验入箱的件数为准。</small>
+              <span>${field('quantity',quantity,'type="number" min="1" step="1" required placeholder="填写件数" inputmode="numeric" aria-label="目标入箱数量" aria-describedby="wb-quantity-help"')}<span>件</span></span>
+              <small id="wb-quantity-help" data-wb="quantity-help">以妙手 TikTok 未发布箱核验入箱的件数为准。</small>
             </label>
-            <label class="wb-auto-edit"><span>入箱后自动改品<small data-wb="mode-help"></small></span>
-              <input type="checkbox" data-wb="auto-edit" role="switch" aria-label="入箱后自动改品" aria-controls="wb-edit-options">
+            <label class="wb-auto-edit"><span>入箱后自动改品<small id="wb-mode-help" data-wb="mode-help"></small></span>
+              <input type="checkbox" data-wb="auto-edit" role="switch" aria-label="入箱后自动改品" aria-controls="wb-edit-options" aria-describedby="wb-mode-help">
             </label>
           </div>
           <p data-wb="edit-scope" hidden></p>
@@ -412,7 +412,11 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   function updateBoxCount(){
     if(!collection)return;
     const selection=collectionController?.getSelection?.();
-    get('source-hint').textContent=sources.find(([id])=>id===(recordScope?'records':activeCollection))?.[2]||'';
+    const scope=sources.find(([id])=>id===(recordScope?'records':activeCollection))?.[2]||'';
+    const inbox=!recordScope&&activeCollection==='tiktok'&&selection?.source==='tiktok'&&selection.ready&&!selection.count;
+    const tip=inbox&&selection.total>0?'已有商品可直接点「改品」':
+      inbox&&selection.total===0&&received&&!currentRun()?'点「新建采集」添加商品':'';
+    get('source-hint').textContent=tip?scope+' · '+tip:scope;
     for(const tab of host.querySelectorAll('[data-wb-collection]')){
       const key=tab.dataset.wbCollection;
       const total=key==='records'?(received?(snapshot.counts||productPage().counts).all:null):sourceCounts.has(key)?sourceCounts.get(key):selection?.source===key?selection.total:null;
@@ -545,7 +549,7 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     if(quantityInput.value!==value)quantityInput.value=value;
     const count=Number(value||parsed?.urls.length),suffix=Number.isSafeInteger(count)&&count>0?` · ${count} 件`:'';
     get('start').textContent=({collect_edit:'采集并改品',collect:'开始采集',edit:repeat&&range.entries.length===1?'再次改品':'开始改品'}[mode])+suffix;
-    get('mode-help').textContent=mode==='collect'?'只采集，本次不调用 AI。入箱后可随时改品。':'逐件改品并保存到妙手，不自动上架。';
+    get('mode-help').textContent=mode==='collect'?`只采集，本次不调用 AI。入箱后可在「${collection?'工作台商品':'待改品'}」点「改品」。`:'逐件改品并保存到妙手，不自动上架。';
     get('edit-scope').hidden=!range;
     if(range)get('edit-scope').textContent=range.reason||`只修改${range.count===1?'这条':'可处理的'}妙手记录，不重新采集，也不会自动上架。`;
     get('repeat-note').hidden=!repeat;
@@ -658,6 +662,24 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
         <td>${escapeHtml(timestamp(updatedAt(row)))}<small>${escapeHtml(shopLabel(row.temporaryShop)||'')}</small></td><td><div class="wb-row-actions">${rowActions(row,status,action)}</div></td></tr>`;
     }).join('');
   }
+  function productListHint(){
+    if(recycle)return '这里只管理本机记录。恢复和彻底删除均不会改变妙手或店铺中的商品。';
+    if(publication){
+      if(filter==='pending')return '已提交或结果不明的商品，请勾选后查询上架结果，勿重复发布。';
+      if(filter==='published')return '已确认上架的商品可在行内查看上架结果。';
+      return '点「预览上架」选择目标店铺，核对商品后再确认提交。可勾选多件一起预览。';
+    }
+    switch(filter){
+      case 'collected':return '点「改品」只处理这一件。要处理多件，勾选商品后点「批量改品」。';
+      case 'ready':return '保存核验通过后，可点「再次改品」继续修改，或点「预览上架」选择店铺并确认提交。';
+      case 'review':return '点「处理问题」查看原因。入箱核验中的商品请勿重复采集。';
+      case 'pending':return '点「核对结果」查看上架进度，请勿重复发布。';
+      case 'published':return '点「查看上架结果」核对已上架商品。';
+      case 'running':return '点「查看进度」了解这件商品正在处理的步骤。';
+      case 'candidate':return '这些商品尚未确认入箱。点商品标题查看详情。';
+      default:return '在「待改品」中点「改品」，可直接处理已有商品。在「待上架」中可再次改品或预览上架。';
+    }
+  }
   function updateProducts(force=false){
     if(view==='workbench-tasks')return;
     const result=productPage();if(!queryLoading)page=result.page;
@@ -676,18 +698,19 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
     const tabHost=get('tabs');setMarkup(tabHost,tabHtml);updateBoxCount();
     const recycleButton=get('recycle');recycleButton.textContent=recycle?'返回商品':'回收站';
     const hint=host.querySelector('.wb-note');
-    if(hint)hint.textContent=recycle?'这里只管理本机记录。恢复和彻底删除均不会改变妙手或店铺中的商品。':
-      !publication?'待上架商品已通过保存核验。点击「预览上架」选择店铺并确认提交。':
-      filter==='pending'?'已提交或结果不明的商品，请勾选后查询上架结果，勿重复发布。':
-      filter==='published'?'已确认上架的商品可在行内查看上架结果。':
-      '点「预览上架」选择目标店铺，核对商品后再确认提交。可勾选多件一起预览。';
+    if(hint){
+      hint.hidden=!publication&&!recycle&&!result.rows.length;
+      hint.textContent=productListHint();
+    }
     const rows=get('rows'),table=get('table'),signature=JSON.stringify([result.rows,[...selected],recycle,received,keyword,filter,issueKind,queryLoading]);
     if(force||signature!==lastListSignature){
       const focused=document.activeElement,selectionId=focused?.dataset?.wbSelect;
       const top=table.scrollTop,left=table.scrollLeft;
       const filtered=keyword.trim()||model.trim()||issueKind!=='all';
       const emptyTitle=!received?'正在读取工作台…':filtered?'没有找到匹配的商品':recycle?'回收站暂无商品':filter==='ready'?'暂无待上架商品':'暂无商品记录';
-      const explanation=!received?'请稍候。':filtered?'请调整搜索条件或重置筛选。':recycle?'移入回收站的记录会显示在这里。':filter==='ready'?'商品保存并重开核验通过后，将显示在这里。':'创建采集任务，或导入本扩展此前导出的商品记录。';
+      const explanation=!received?'请稍候。':filtered?'请调整搜索条件或重置筛选。':recycle?'移入回收站的记录会显示在这里。':filter==='ready'?'商品保存并重开核验通过后，将显示在这里。':
+        !publication&&filter!=='all'?'切换到「'+(collection?'全部状态':'全部')+'」查看其他商品。':
+        !publication?'点「新建采集」添加商品，或从「更多」导入星轨导出的商品记录。':'创建采集任务，或导入本扩展此前导出的商品记录。';
       rows.innerHTML=queryLoading?'<tr><td colspan="7" class="wb-empty" role="status">正在读取所选范围…</td></tr>':result.rows.length?productRows(result.rows):`<tr><td colspan="7" class="wb-empty"><strong>${emptyTitle}</strong><p>${explanation}</p></td></tr>`;
       table.scrollTop=top;table.scrollLeft=left;lastListSignature=signature;
       if(selectionId)Array.from(rows.querySelectorAll('[data-wb-select]')).find(el=>el.dataset.wbSelect===selectionId)?.focus({preventScroll:true});
@@ -798,11 +821,14 @@ function mountProductWorkbench(host,{view='workbench',request,onNavigate=()=>{},
   function compactProgress(run,display){
     const q=run.collectionQuota,p=workbenchRunProgress(run);
     const total=Number(q?.target??run.quantity)||0,value=Number(q?.success??p.processed)||0;
+    const closedShortfall=run.status==='incomplete'&&run.collectionClosed&&q?.shortfall>0&&!q.active&&!q.allocating&&!q.unknown&&!q.claim;
     const summary=q?[q.allocating?'核验中 '+q.allocating+' 件，后台继续查询，请勿重复采集':'',
       q.unknown?'待核对 '+q.unknown+' 件，名额已保留':'',q.claim?'待认领 '+q.claim+' 件':'',
+      closedShortfall?'距入箱目标还差 '+q.shortfall+' 件':'',
       run.workflow==='collect_edit'?'已改品 '+p.succeeded+' 件':''].filter(Boolean).join(' · '):
       '成功 '+p.succeeded+' 件'+(p.review?' · 待复核 '+p.review+' 件':'')+(p.skipped?' · 跳过 '+p.skipped+' 件':'');
-    const detail=summary||(q&&!q.shortfall?'可在工作台商品中查看入箱结果。':run.stage||display.note||'打开任务详情查看处理记录。');
+    const resultHint=collection&&run.workflow==='collect'&&run.status==='finished'?'到「工作台商品」查看入箱结果，按需点「改品」。':'可在工作台商品中查看入箱结果。';
+    const detail=summary||(q&&!q.shortfall?resultHint:run.stage||display?.note||(display?'打开任务详情查看处理记录。':''));
     const caption=(q?'已入箱':'已处理')+' '+value+(total?' / '+total:'')+' 件';
     const name=['collect','collect_edit'].includes(run.workflow)?'希音墨西哥站':modeNames[run.workflow]||'商品处理';
     const percent=total?Math.min(100,Math.round(value/total*100)):0;

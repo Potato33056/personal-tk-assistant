@@ -212,7 +212,7 @@ try {
               const close=drawer.getByRole('button',{name:'知道了',exact:true});
               await pointerClick(close);await close.waitFor({state:'hidden'});
               if(id==='flashsales'){
-                if(id==='flashsales')await pointerClick(drawer.locator('[data-action=flash-more]'));
+                await pointerClick(drawer.locator('[data-action=flash-more]'));
                 const promotionCategory=drawer.locator('[data-promotion-category] summary');
                 await pointerClick(promotionCategory);
                 await pointerClick(drawer.locator('[data-promotion-category-id="77"]'));
@@ -803,7 +803,7 @@ try {
       await worker.evaluate(()=>{self.fixtureRequests=[];self.multiPageProducts=true;self.opportunityProductCandidatesFixture=false;});
       await overviewFrame.locator('[data-nav="products"]').click();
       await overviewFrame.getByRole('button',{name:'重新加载商品数据',exact:true}).click();
-      await overviewFrame.getByText('商品 51/51',{exact:true}).waitFor();
+      await overviewFrame.getByText('已读 / 总数 51/51',{exact:true}).waitFor();
       const listReload=await worker.evaluate(()=>self.fixtureRequests);
       assert.equal(listReload.filter(call=>call.path.endsWith('/products/list')).length,2);
       assert.equal(listReload.filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
@@ -915,7 +915,7 @@ try {
       await reloaded;
       try{
         await overviewFrame.getByText('已显示缓存 · 正在核对数量',{exact:true}).waitFor();
-        await overviewFrame.getByText('商品 51/51',{exact:true}).waitFor();
+        await overviewFrame.getByText('已读 / 总数 51/51',{exact:true}).waitFor();
         await productTable.evaluate(table=>{table.scrollTop=table.scrollHeight;});
         await overviewFrame.locator('.product-table').getByText('第二页商品',{exact:true}).waitFor();
       }finally{
@@ -946,7 +946,7 @@ try {
       await overviewFrame.getByText('成功 1 件',{exact:true}).waitFor();
       await overviewFrame.getByRole('button',{name:'关闭',exact:true}).click();
       await second.waitFor({state:'detached'});
-      await overviewFrame.getByText('商品 50/50',{exact:true}).waitFor();
+      await overviewFrame.getByText('已读 / 总数 50/50',{exact:true}).waitFor();
       await overviewFrame.getByText('商品数据',{exact:true}).waitFor();
       const deactivate=(await worker.evaluate(()=>self.fixtureRequests)).find(call=>call.path.endsWith('/deactivate'));
       assert.deepEqual(JSON.parse(deactivate.body),{product_ids:['9007199254740993999'],sale_platforms:[0]});
@@ -955,14 +955,14 @@ try {
       await overviewFrame.getByRole('alert').getByText(/第 2 页加载失败/).waitFor();
       await overviewFrame.getByText('部分商品数据',{exact:true}).waitFor();
       const partialCount=await overviewFrame.locator('.product-status-values').first().innerText();
-      assert.match(partialCount,/商品\s+(?:50|51)\/101/,'failed page stops pending reads; only already settled source pages remain usable');
+      assert.match(partialCount,/已读 \/ 总数\s+(?:50|51)\/101/,'failed page stops pending reads; only already settled source pages remain usable');
       await overviewFrame.getByRole('button',{name:'清理无流量',exact:true}).click();
       await overviewFrame.locator('dialog output').filter({hasText:/符合条件 \d+ 件/}).waitFor();
       await overviewFrame.getByRole('button',{name:'关闭',exact:true}).click();
       report.tests.partialProductTrafficPreview=true;
       await worker.evaluate(()=>{self.fixtureRequests=[];self.failProductPage=false;});
       await overviewFrame.getByRole('button',{name:'重试',exact:true}).click();
-      await overviewFrame.getByText('商品 101/101',{exact:true}).waitFor();
+      await overviewFrame.getByText('已读 / 总数 101/101',{exact:true}).waitFor();
       const resumed=await worker.evaluate(()=>self.fixtureRequests);
       assert.deepEqual(resumed.filter(call=>call.path.endsWith('/products/list')).map(call=>call.page).sort(),['1','2','3']);
       report.tests.productManagementCompletion={categoryAncestors:true,persistentCache:true,resumeFailedPage:true,zeroTrafficPreview:true,confirmedDeactivate:true};
@@ -983,7 +983,7 @@ try {
       await overviewFrame.getByRole('button',{name:'清除选中缓存',exact:true}).click();
       await overviewFrame.getByText('已清除：商品列表缓存',{exact:true}).waitFor();
       await overviewFrame.locator('[data-nav="products"]').click();
-      await overviewFrame.getByText('商品 101/101',{exact:true}).waitFor();
+      await overviewFrame.getByText('已读 / 总数 101/101',{exact:true}).waitFor();
       const afterProductClear=await worker.evaluate(()=>self.fixtureRequests);
       assert.deepEqual(afterProductClear.filter(call=>call.path.endsWith('/products/list')).map(call=>call.page).sort(),['1','2','3']);
       assert.equal(afterProductClear.filter(call=>call.path.endsWith('/ttp/product/list')).length,0);
@@ -1013,13 +1013,13 @@ try {
       await worker.evaluate(()=>{self.batchDeactivateFixture=null;});
       report.tests.productBatchDeactivateProgress={deactivateGroups,confirmedRemoved:99,failedAndUnresolvedSelected:2};
       await overviewFrame.getByRole('button',{name:'重新加载商品数据',exact:true}).click();
-      await overviewFrame.getByText('商品 101/101',{exact:true}).waitFor();
+      await overviewFrame.getByText('已读 / 总数 101/101',{exact:true}).waitFor();
       await overviewFrame.getByText('商品数据',{exact:true}).waitFor();
       await worker.evaluate(()=>{self.fixtureRequests=[];self.resumeProducts=false;self.multiPageProducts=false;});
       const reloadedAfterCountChange=seller.waitForEvent('framenavigated',{predicate:candidate=>candidate===overviewFrame,timeout:10000});
       await overviewFrame.evaluate(()=>location.reload());
       await reloadedAfterCountChange;
-      await overviewFrame.getByText('商品 50/50',{exact:true}).waitFor();
+      await overviewFrame.getByText('已读 / 总数 50/50',{exact:true}).waitFor();
       await overviewFrame.getByText('商品数据',{exact:true}).waitFor();
       const changedCount=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/products/list')));
       assert.deepEqual(changedCount.map(call=>call.pageSize),['1','50']);
@@ -2014,13 +2014,14 @@ try {
           assert.equal(await thai.locator('[name="groupSize"]').inputValue(),'1000');
           await thai.locator('[name="start"]').fill(thaiTime(Date.now()+86400000));
           await thai.locator('[name="end"]').fill(thaiTime(Date.now()+90000000));
+          await thai.locator('[data-flash-fold=limits] summary').click();
           await thai.getByLabel('总限购量',{exact:true}).fill('3');
           await thai.getByLabel('客户限购',{exact:true}).fill('2');
           await thai.locator('button[form="flash-activity"]').click();
           await thai.getByRole('heading',{name:'创建商品折扣活动',exact:true}).waitFor();
           await thai.getByText('当前 1 个商品参与商品折扣活动',{exact:true}).waitFor();
-          await thai.getByText('每个 SKU 总限购',{exact:true}).waitFor();
-          await thai.getByText('每个商品客户限购量',{exact:true}).waitFor();
+          await thai.getByRole('dialog').getByText('每个 SKU 总限购',{exact:true}).waitFor();
+          await thai.getByRole('dialog').getByText('每人每个商品限购',{exact:true}).waitFor();
           assert.equal(await thai.getByLabel('活动标题前缀').inputValue(),'极光折扣');
           assert.equal(await worker.evaluate(()=>self.thaiRequests.filter(call=>call.path.endsWith('/discount/create')).length),0);
           await thai.getByRole('button',{name:'取消',exact:true}).click();

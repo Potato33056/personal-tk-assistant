@@ -134,7 +134,7 @@ try{
   await pending.page.locator('[data-select="'+ids[2]+'"]').check();await openOwn(pending.page);
   await pending.page.waitForFunction(()=>self.fixtureAICalls.length===1&&document.querySelector('[data-title-action="generate"]')?.disabled===false);
   await pending.page.locator('[data-title-action="back"]').click();await pending.page.locator('[data-select="'+ids[2]+'"]').check();await openOwn(pending.page);
-  await pending.page.getByText('仍有生成结果待确认，请先核对本人服务任务，勿重复提交。',{exact:true}).waitFor();
+  await pending.page.getByText('请先核对本人 AI 服务记录，勿重复生成。',{exact:true}).waitFor();
   assert.equal(await pending.page.evaluate(()=>self.fixtureAICalls.length),1);
   await pending.page.reload();await pending.page.getByText('模拟原标题 1',{exact:true}).first().waitFor();await pending.page.locator('[data-select="'+ids[2]+'"]').check();await openOwn(pending.page);
   await pending.page.waitForFunction(()=>document.querySelector('[data-title-action="generate"]')?.disabled===false);

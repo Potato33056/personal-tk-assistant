@@ -31,6 +31,12 @@ try{
   });
   const page=await context.newPage({viewport:{width:1440,height:900}});page.on('pageerror',error=>report.errors.push(error.message));
   await page.goto(origin+'/app.html?view=studio');await page.locator('#image-form').waitFor();await page.locator('[data-studio-history-list] .task').nth(7).waitFor();
+  const sellerHelp=page.locator('#studio-replacement-help');
+  assert.equal(await sellerHelp.count(),1);
+  assert.match(await sellerHelp.innerText(),/已登录的商家后台/);
+  assert.equal(await page.locator('[data-action=replace-ai-images][disabled][aria-describedby=studio-replacement-help]').count(),7);
+  const pending=page.locator('.studio-task-row').filter({hasText:'模拟商品主图 2'});
+  assert.match(await pending.innerText(),/查看生成记录.*避免重复生成/);
   await page.locator('#image-form [name=prompt]').fill('保留商品原有颜色、材质与结构，在温暖的浅色桌面上呈现主体，使用自然光和干净背景。');
   await page.locator('#image-form [name=image]').setInputFiles({name:'actual-reference.png',mimeType:'image/png',buffer:Buffer.from(pixel,'base64')});await page.locator('.preview-image').waitFor();
   const firstTask=page.locator('[data-studio-history-list] .task').first();assert.equal(await firstTask.locator('img').count(),3);assert.equal(await firstTask.locator('[data-action=preview-ai-result]').count(),3);assert.equal(await firstTask.locator('[data-action=download-result]').count(),3);await firstTask.locator('[data-action=preview-ai-result]').nth(2).click();await page.locator('dialog[open] .studio-result-preview').waitFor();assert.ok((await page.locator('dialog[open] img').getAttribute('src')).endsWith('?image=2'));await page.getByRole('button',{name:'关闭',exact:true}).click();
@@ -66,6 +72,12 @@ try{
   await checkAppearance('studio',page.locator('#image-form [name=prompt]'));
   assert.deepEqual(await firstTask.locator('.studio-result-label').allTextContents(),['结果 1','结果 2','结果 3']);
   assert.equal(await page.locator('[data-studio-tone=warning]').innerText(),'待核对');
+  const status=page.locator('[data-studio-history-status]');
+  await status.selectOption('待核对');
+  await sellerHelp.waitFor({state:'detached'});
+  assert.equal(await page.locator('[data-action=replace-ai-images]').count(),0);
+  await status.selectOption('');
+  await sellerHelp.waitFor();
   await measure('free');await page.locator('[data-studio-history-query]').fill('提示词 7');
   // Query changes debounce an indexed read; require the matching task rather
   // than asserting against the eight cards from the previous query.
@@ -78,6 +90,14 @@ try{
   assert.deepEqual(await page.locator('[data-studio-history-list] .task .task-title > span:first-child').allTextContents(),Array.from({length:8},(_,index)=>'模拟商品主图 '+index));
   await page.setViewportSize({width:1440,height:900});await page.locator('[data-studio-type=product-set]').click();const form=page.locator('[data-image-studio-form]');await form.waitFor();await form.locator('[name=sourceImages]').setInputFiles({name:'actual-product-reference.png',mimeType:'image/png',buffer:Buffer.from(pixel,'base64')});await form.locator('.studio-reference').first().waitFor();await measure('product-set');
   for(const mode of ['a-plus','style-copy','six-grid','retouch','multi-angle','ad-creative','social-post','batch-set']){await page.locator(`[data-studio-type="${mode}"]`).click();await form.waitFor();assert.equal(await form.locator('.studio-compose-head h2').count(),1);assert.equal(await form.locator('.studio-compose-foot [type=submit]').count(),1);assert.equal(await form.locator('[name=description]').count(),1);}
+  await page.evaluate(async()=>{
+    const {putAiTask}=await import('/ai-history.js');
+    await putAiTask({id:'known-next-step',kind:'image',status:'待核对',createdAt:Date.now(),prompt:'恢复任务',error:'页面已关闭或重载，请先检查服务商记录。'});
+  });
+  await status.selectOption('待核对');
+  const recovered=page.locator('.studio-task-row').filter({hasText:'恢复任务'});
+  await recovered.waitFor();
+  assert.equal(await recovered.locator('.notice').innerText(),'页面已关闭或重载，请先检查服务商记录。');
   await page.goto(origin+'/title-fixture.html');await page.evaluate(async origin=>{const {mountTitleWorkspace}=await import('/title-workspace.js');const products=Array.from({length:25},(_,index)=>({id:String(9007199254740993001n+BigInt(index)),title:'Actual Thai product '+index+' '+('ของเล่นเสริมพัฒนาการสำหรับเด็ก ตัวต่อสีสันสดใส ').repeat(3),image:origin+'/fixture-image.svg',pv_30d:500-index,order_30d:20-index,categoryName:'实际模拟商品类目'}));window.titleLayout=mountTitleWorkspace(document.querySelector('#title-fixture'),{products,autoGenerate:false,loadRows:async()=>({[products[0].id]:{optimizedTitle:'Actual cached useful product title from a local completed fixture',titleZh:'本机模拟任务的中文释义',status:'ready'}}),loadPreferences:async()=>({enableCustomPrompt:false}),defaultPrompt:'实际默认指令',saveRows:async()=>{},savePreferences:async()=>{},generate:async()=>{throw Error('No paid generation permitted');}});await titleLayout.initialized;},origin);
   await page.locator('[data-title-id]').first().waitFor();await page.locator('[data-title-custom]').check();await page.locator('[data-title-prompt]').fill('保留商品核心词和真实属性，避免品牌词；按当前市场语言输出自然商品标题。');assert.equal(await page.locator('[data-title-prompt]').evaluate(node=>node.matches(':focus')),true);
   for(const width of [1440,1024,768,390,320]){await page.setViewportSize({width,height:900});await page.evaluate(()=>{document.body.scrollTop=0;document.documentElement.scrollTop=0;window.scrollTo(0,0);});const data=await page.locator('.title-workspace').evaluate(node=>{const wrap=node.querySelector('.table-wrap'),rect=node.getBoundingClientRect();return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,x:rect.x,right:rect.right,tableClient:wrap.clientWidth,tableScroll:wrap.scrollWidth,firstId:node.querySelector('[data-title-id]').dataset.titleId};});assert.equal(data.documentWidth,width);assert.ok(data.x>=0&&data.right<=width);assert.equal(data.firstId,'9007199254740993001');report.layouts.push({kind:'title',...data});if([1440,390].includes(width))await page.screenshot({path:path.join(reports,`0.2.40-title-workspace-${width}.png`)});}

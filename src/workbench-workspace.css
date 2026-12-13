@@ -184,7 +184,7 @@ dialog.wb-modal:has(> .wb-task-dialog) { --dialog-width:784px }
 .wb-goods .wb-goods-task .wb-goods-progress { color:var(--xg-muted); min-width:0 }
 .wb-goods .wb-table .wb-product :is(img,.wb-no-image) { width:var(--xg-thumb,44px); height:var(--xg-thumb,44px); flex:0 0 var(--xg-thumb,44px) }
 [data-xg-density=compact] .wb-goods { --xg-thumb:38px }
-.wb-source-head [data-wb=source-hint] { margin-inline:var(--xg-pad); font-size:12px }
+.wb-source-head [data-wb=source-hint] { margin-inline:var(--xg-pad); font-size:12px; line-height:18px }
 .wb-workspace .wb-products .wb-record-actions { display:flex; align-items:center; gap:8px; margin-inline-start:auto; flex-wrap:wrap }
 .wb-workspace .wb-record-actions>button { min-height:var(--xg-control-height); font-size:13px; color:var(--xg-ink); padding-inline:12px; background:var(--xg-surface); border:1px solid var(--xg-control-line); border-radius:var(--xg-control-radius) }
 .wb-record-actions [data-wb-action=more-tools]::after { content:""; display:inline-block; width:6px; height:6px; border:solid currentColor; border-width:0 1px 1px 0; transform:translateY(-3px) rotate(45deg); margin-inline-start:10px }
@@ -276,6 +276,7 @@ dialog.wb-modal:has(> .wb-task-dialog) { --dialog-width:784px }
 .wb-goods .wb-row-actions { display:flex; flex-wrap:wrap; gap:0 10px; justify-content:flex-end }
 .wb-goods .wb-row-actions button { min-height:28px; font-size:13px; white-space:nowrap; padding:0 2px }
 .wb-goods .wb-row-actions [data-wb-action=product-records] { color:var(--xg-muted) }
+.wb-goods>.wb-note,.wb-goods [data-wb=records-panel]>.wb-note { font-size:12px; line-height:18px }
 .wb-goods.wb-unified [data-wb=records-panel] .wb-note { margin:0; padding:8px var(--xg-pad); background:var(--xg-soft); color:var(--xg-muted) }
 dialog.wb-modal.wb-create-dialog:has(>.modal-layout) { --dialog-width:496px; border-radius:var(--xg-dialog-radius); width:min(var(--dialog-width),calc(100vw - 24px)); padding:0 }
 .wb-create-dialog .modal-layout { margin:0; width:100%; max-width:100% }

@@ -271,9 +271,9 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
     const scopeText=results.querySelector('[data-collection-count]');
     if(count){
       const target=selectMiaoshouSyncRecords(page.rows,workspace);
-      scopeText.textContent=`本页已选 ${count} 项 · 可同步 ${target.records.length} 项`;
+      scopeText.textContent=`本页已选 ${count} 项 · 可同步 ${target.records.length} 项。翻页或重新搜索会清空勾选。`;
     }else{
-      scopeText.textContent=workspace.loaded?`${workspace.keyword?'当前搜索':'当前货源'}共 ${page.total} 项 · 同步全部匹配项，跳过已同步和缺少链接的商品`:'';
+      scopeText.textContent=workspace.loaded&&page.total?`${workspace.keyword?'当前搜索':'当前货源'}共 ${page.total} 项 · 未勾选时同步所有页的匹配项，跳过已同步和缺少链接的商品。`:'';
     }
     results.querySelector('[data-collection-action="delete-selected"]').disabled=workspace.busy||!count;
     const sync=results.querySelector('[data-collection-sync]');
@@ -292,7 +292,10 @@ export function mountCollectionWorkspace(host,{scope,trial=false,loading=false,e
     const scrollTop=top?0:(oldTable?.scrollTop||0),scrollLeft=oldTable?.scrollLeft||0;
     const disabled=busy?'disabled':'',stats=page.stats;
     const alert=workspace.error||workspace.message;
-    const empty=busy&&!workspace.loaded?'正在读取采集数据…':`暂无${sourceName(platform)}采集数据`;
+    const noMatches=workspace.keyword.trim()&&stats[platform]>0;
+    const empty=busy&&!workspace.loaded?'正在读取采集数据…':!workspace.loaded&&workspace.error?'无法显示采集数据，请刷新重试。':
+      noMatches?'没有匹配的商品，清空搜索词可查看该货源的全部记录。':
+      `<span>暂无${sourceName(platform)}采集数据</span>${key?'<br>可到「商品机会」采集同款。':''}`;
     host.querySelector('.collection-source-bar').innerHTML=`
       ${Object.entries(sources).map(([source,label])=>`<button type="button" data-collection-action="platform" data-source="${source}" aria-pressed="${platform===source}" ${disabled}>${source==='1688'?'1688':'Amazon'} ${label} (${stats[source]})</button>`).join('')}
       <span class="muted collection-statline" role="status">${workspace.loaded?`全部货源 · 总计 ${stats.total} · 成功 ${stats.success} · 失败 ${stats.failed} · 已同步 ${stats.synced}`:''}</span>`;
