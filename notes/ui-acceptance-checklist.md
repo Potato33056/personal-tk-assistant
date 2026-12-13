@@ -168,6 +168,39 @@
 
 **验收边界**　未加载真实用户资料，未连接真实店铺、运营主机或付费 AI，未实际下架、删除或提报。08、10、11 仍按[总表](project-progress.md)保留待验。两项原有边界另列复核。其一是同一批违规创建时间混有秒和毫秒时，原最近时间取值可能错误。其二是修改商机筛选条件未搜索就导出时，页数可能仍沿用上次结果。未改这两处业务逻辑。
 
+<a id="step-8-rest"></a>
+
+## 第 8 步第三批 · 促销、采集、AI、多鸿和工具页
+
+开发分支 `codex/operations-v0.2.116`，基线 `8542050`。沿用 0.2.118 开发版本号。按[入口和功能保留项](ui-coverage.md#step-8-rest)与[四种桌面模板](ui-page-templates.md)复查。下列 24 张界面截图来自隔离构建，商品、店铺、时间、汇率和回执均为测试样本。
+
+| 模块及专项 | 实际操作与复验结果 | 两种外观 |
+| --- | --- | --- |
+| 12　[秒杀管理](../tests/tk-promotions-ui-smoke.mjs) | 可参与 113 件。按页勾选、跨页保留，筛选隐藏 1 件时显示提示。排除 1 件后显示 112 件，恢复和搜索后重核范围。取消不提交，确认单件仅发送该 ID，拒绝后记失败 | [浅色](ui-v2/tk-flash-light.png) · [深色](ui-v2/tk-flash-dark.png) |
+| 13　[商品折扣](../tests/tk-promotions-ui-smoke.mjs) | 核对起止时间、两种限购、折扣和独立活动入口。复查末行操作、确认和停止入口。模拟提交结果不明时显示待核对并保留核对入口 | [浅色](ui-v2/tk-discount-light.png) · [深色](ui-v2/tk-discount-dark.png) |
+| 09　[采集管理](../tests/tk-secondary-ui-smoke.mjs) | 1688 的 24 条中本页勾选 20 条，可同步 18 条。空选跨页匹配可同步 22 条。验证选中导出、取消删除、同步后保留、未知结果锁定。Amazon 搜索后清空确认仍提示该货源全部 3 条 | [浅色](ui-v2/tk-collection-light.png) · [深色](ui-v2/tk-collection-dark.png) |
+| 14　[AI 标题](../tests/studio-workspace-layout-smoke.mjs) | 选择、翻页再返回、切外观和编辑指令，检查选中 ID、焦点与滚动。继续运行[原标题流程](../tests/title-workspace-smoke.mjs)及[面板集成](../tests/title-app-integration-smoke.mjs) | [浅色](ui-v2/ai-titles-light.png) · [深色](ui-v2/ai-titles-dark.png) |
+| 14、15　[图片工作室](../tests/studio-workspace-layout-smoke.mjs) | 核对单图、结果 1／2／3 和待核对任务，检查切换外观后输入和历史。另跑[套图](../tests/studio-set-workflows-smoke.mjs)、[换图](../tests/product-image-replacement-app-smoke.mjs)及[历史隔离](../tests/ai-history-race-smoke.mjs)。未调用真实模型 | [浅色](ui-v2/ai-studio-light.png) · [深色](ui-v2/ai-studio-dark.png) |
+| 19　[多鸿订单](../tests/duohong-ui-smoke.mjs) | 2 单对应 3 条子单，本页全选为 15 单 16 条子单。原生翻页清空勾选。独立检查 48 单样本，1080 × 540 完整显示 4 单，1440 × 900 显示 7 单 | [浅色](ui-v2/duohong-orders-light.png) · [深色](ui-v2/duohong-orders-dark.png) |
+| 19　[录单与型号](../tests/duohong-ui-smoke.mjs) | 草稿进入图库后返回。关闭草稿或型号确认后焦点回到原菜单。取消不保存，确认后模拟未决结果，再只读核验，调用恰好一次保存、一次回查。另跑[原生型号模拟](../tests/duohong-model-save-smoke.mjs) | [浅色](ui-v2/duohong-draft-light.png) · [深色](ui-v2/duohong-draft-dark.png) |
+| 18　[汇率](../tests/tk-secondary-ui-smoke.mjs) | 双向换算、交换、切换时间段及外观，趋势跟随主题，外观操作不重读汇率 | [浅色](ui-v2/tk-currency-light.png) · [深色](ui-v2/tk-currency-dark.png) |
+| 18　计算器 | 切换模式、整行切换币种和查阅历史 | [浅色](ui-v2/tk-calculator-light.png) · [深色](ui-v2/tk-calculator-dark.png) |
+| 18　跨境资源 | 核对保留的 10 个外链、6 种插件操作、视频与工作台入口。另对照 1688 原 iframe 地址，在本地拦截外部请求 | [浅色](ui-v2/tk-resources-light.png) · [深色](ui-v2/tk-resources-dark.png) |
+| 17、18　销量榜单 | 保留原有跳转与未接入提示。商家原生榜单的选择及登录提示另在网页弹窗中核对 | [浅色](ui-v2/tk-rankings-light.png) · [深色](ui-v2/tk-rankings-dark.png) |
+| 18　更新动态 | 逐项比对随包版本号和顺序。未发布的开发记录不冒充新版本，页面不读外部更新源 | [浅色](ui-v2/tk-versions-light.png) · [深色](ui-v2/tk-versions-dark.png) |
+
+**布局取样**　秒杀和折扣覆盖六种宽度。标题、图片工作室各覆盖 1440、1366、1024、768、390、320 px × 浅深两色 × 标准和紧凑密度。采集、汇率、计算器、资源、榜单和更新覆盖 1440、1280、768、390、320 px × 两主题 × 两密度，共 120 组。多鸿另核对 1080 × 540 短屏和 320 px 下弹窗可用性。
+
+**网页工具**　[九个实装弹窗](../tests/native-dialog-gallery-smoke.mjs)检查四种窗口下的浅色回退、浅色与深色、焦点、滚动及关闭。[达人邀约](../tests/affiliate-workspace-smoke.mjs)另测 24 组，保留 90% 右侧抽屉，不额外重读店铺身份或加载私有 CRM。[商品曝光](../tests/native-product-tools-smoke.mjs)切换外观不重建分析条、不重读指标、不改宿主颜色。[图库目录](../tests/native-dialog-appearance-smoke.mjs)模拟取消后可重新选择，检查状态文字和按钮高度。
+
+**发现和修复**　完整工作台的共用弹窗拦截了采集管理的原生确认，单独挂载模块时无法发现。两类采集确认表单现在各自处理提交，保留原返回值和取消语义。多鸿 1080 × 540 的长备注样本一度只显示 2 单，已恢复 3 单。原「已选 N 单」节点保留，子单计数单列，原断言不变。达人抽屉和曝光栏原先有固定浅色样式，现跟随星轨外观。
+
+**构建与回归**　隔离构建通过，离线测试 898 / 898 通过，无跳过。按[浏览器清单](../tools/test-browser.mjs)分批运行并复验改动，合计 66 个不同脚本通过。主要副本位于 `reports/ui-step8-next/verify/` 和 `final/`。依赖相邻原包目录的两个原生工具专项从仓库运行。首次并发运行[妙手采集模拟](../tests/workbench-app-smoke.mjs)时，1 件样本在详情页加载环节超时，145 秒内未触发采集点击。保持原脚本、超时上限和业务代码复跑，正常 1、2、3 件样本分别点击 1、2、3 次并完成。首次超时原因未确定，保留观察，不据此判定真实批量采集稳定。
+
+**本机兼容**　另在 `reports/ui-step8-next/local/` 叠加本机已有运营中心文件，复跑外观、当前店健康、促销、多鸿、采集与工具、AI 工作台、达人入口和曝光工具，8 / 8 通过。开发分支提交不包含本机运营中心改动。
+
+**验收边界**　既有任务和本地运营中心改动独立保留。没有操作真实店铺、付费模型、正式包或局域网主机。私有服务、真实创建活动、真实写入和跨机验收继续按[原业务编号](project-progress.md)处理。
+
 ## 可复制的验收记录
 
 | 项目 | 填写内容 |

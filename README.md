@@ -4,7 +4,7 @@
 
 **开发进度**见[项目进度总表](notes/project-progress.md)。按 01～36 查看每项的验收记录、下一步和极光私服依赖。完成或复验一项时，同步更新该编号。
 
-**界面开发**从[星轨 UI 规范 V1](notes/ui-design-system.md)开始，按[四类页面模板与双主题预览](notes/ui-page-templates.md)选取布局，用[验收清单](notes/ui-acceptance-checklist.md)核对改动。开发版已接入公共控件、[妙手商品管理](notes/product-workbench.md#ui-step-7)、[上架管理、任务记录和插件配置](notes/product-workbench.md#ui-step-8)，以及 [TK 商品管理、商品机会、扣分违规和差评管理](notes/ui-coverage.md#step-8-tk)。查看 [TK 四页实图和模拟验收](notes/ui-acceptance-checklist.md#step-8-tk)。其他模块按进度表逐页迁移。
+**界面开发**从[星轨 UI 规范 V1](notes/ui-design-system.md)开始，按[四类页面模板与双主题预览](notes/ui-page-templates.md)选取布局，用[验收清单](notes/ui-acceptance-checklist.md)核对改动。开发版已接入公共控件、[妙手商品管理](notes/product-workbench.md#ui-step-7)、[上架管理、任务记录和插件配置](notes/product-workbench.md#ui-step-8)、[TK 商品、商机、违规与差评](notes/ui-coverage.md#step-8-tk)，以及[促销、采集、AI、多鸿及工具页](notes/ui-coverage.md#step-8-rest)。按模块查看 [TK 四页实图](notes/ui-acceptance-checklist.md#step-8-tk)和[其余页面实图与模拟验收](notes/ui-acceptance-checklist.md#step-8-rest)。运营中心跨店服务单独验收。
 
 **本地开发版外观**在「插件配置 → 外观设置」选择浅色、深色或跟随系统，以及标准或紧凑密度。首次使用为浅色、标准。侧栏按钮直接切换到标出的模式。外观在当前浏览器环境自动保存，切换时保留正在填写的内容。此项尚未发布，已有的 0.2.118 采集测试包不含本轮改动。
 

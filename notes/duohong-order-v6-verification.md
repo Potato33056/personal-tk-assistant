@@ -1,5 +1,7 @@
 # 多鸿订单 V6 只读核对
 
+**开发版界面**　页面同时显示勾选父单数和将处理的子单数。回归含短屏、草稿、图库和模拟型号确认。现场写入仍需按 19 的验收范围单独进行。见[第 8 步保留项](ui-coverage.md#step-8-rest)和[模拟验收](ui-acceptance-checklist.md#step-8-rest)。
+
 2026-11-29 在已登录的 Chrome 会话核对。工作台预览已确认，当前阶段为 P0。实际订单、买家、店铺和账号标识不写入本记录。页面入口为 [多鸿「我的订单（新版本 V6）」](https://fx.obrase.com/hpiApp/web-shell/home2.html#/orderV6)。平台名称采用页面标识「多鸿」，实际域名为 `fx.obrase.com`。
 
 | 环节 | 已确认 | 待核验 |

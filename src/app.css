@@ -1133,9 +1133,9 @@ button.danger-primary, button.danger-primary:hover:enabled {
   display: none;
   max-width: calc(100% - 28px);
   padding: 10px 16px;
-  color: #f1f5fd;
-  background: #17273f;
-  border: 1px solid #415575;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--control-line);
   border-radius: var(--radius);
   box-shadow: 0 6px 18px #08122230;
   white-space: pre-wrap;

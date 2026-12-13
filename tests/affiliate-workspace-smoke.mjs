@@ -37,6 +37,23 @@ try{
   await page.goto(origin+'/platform/homepage?shop_id=9007199254740993789&shop_region=TH&jufeng_auto_open=1&keep=value');await page.waitForFunction(()=>self.ready&&self.controller.state.open&&self.controller.state.identity);
   assert.equal(await page.locator('dialog').isVisible(),true);const actual=new URL(page.url());assert.equal(actual.searchParams.has('jufeng_auto_open'),false);assert.equal(actual.searchParams.get('keep'),'value');assert.equal(await page.locator('[data-affiliate-region]').textContent(),'TH');assert.equal(await page.evaluate(()=>self.consumed.length),1);assert.equal(await page.locator('iframe').count(),0);
   report.checks.push('original auto-open URL flag is consumed once while preserving shop and other query fields, without loading the private CRM iframe');
+  await page.addStyleTag({path:path.resolve('src/ui-theme.css')});
+  const reads=await page.evaluate(()=>self.calls);
+  for(const width of [1440,1366,1024,768,390,320]){
+    await page.setViewportSize({width,height:width>768?900:568});
+    for(const theme of ['light','dark'])for(const density of ['standard','compact']){
+      const metrics=await page.locator('dialog').evaluate((node,{theme,density})=>{
+        Object.assign(document.documentElement.dataset,{xgTheme:theme,xgDensity:density});
+        const box=node.getBoundingClientRect(),body=node.querySelector('[data-affiliate-body]');
+        const close=node.querySelector('[data-affiliate-collapse]').getBoundingClientRect();
+        return [getComputedStyle(node).backgroundColor,Math.round(box.width),Math.round(box.right),
+          node.scrollWidth<=node.clientWidth+1,body.scrollWidth<=body.clientWidth+1,close.right<=innerWidth,
+          close.height>=(innerWidth<=540?44:32),self.calls];
+      },{theme,density});
+      assert.deepEqual(metrics,[theme==='dark'?'rgb(23, 36, 58)':'rgb(255, 255, 255)',Math.round(width*.9),width,true,true,true,true,reads],theme+' '+density+' '+width);
+    }
+  }
+  report.checks.push('drawer and collapse action fit 24 theme, density and width combinations without fetching the account again');
 
   const late=await page.evaluate(async()=>{let release;self.readSelf=()=>new Promise(resolve=>release=resolve);const pending=self.controller.refresh();self.valid=false;self.controller.destroy();release({shopId:'old',shopRegion:'US',sellerKey:'oldUS'});await pending;return {children:document.querySelector('main').children.length,overflow:document.documentElement.style.overflow};});assert.deepEqual(late,{children:0,overflow:''});
   assert.deepEqual(await guideBubbles(),allVisible);

@@ -16,7 +16,9 @@ try{
     table.addEventListener('change',event=>{const row=event.target.closest('tr');row.classList.toggle('core-table-row-checked',event.target.checked);props.rowSelection.selectedRowKeys=[...table.querySelectorAll('tbody tr[data-row]')].filter(tr=>tr.querySelector('input').checked).map(tr=>tr.dataset.row);});
     const context={sellerId:'7496314056348436617',region:'TH',origin:location.origin};window.fixture={module,adapter,context,props,opens:[],metrics:[],saved:[],busy:false,holdNext:false,wrongContext:false};const f=window.fixture;
     f.bridge={getState:async()=>({context,config:module.cleanNativeProductConfig(),titleRegion:'TH',showDay:30,filter:{isShowDetailConfigs:false,impression_cnt_range_min:0,impression_cnt_range_max:0}}),selection:async()=>({...adapter.readNativeProductSelectionInPage(location.href),context}),metrics:async options=>{f.metrics.push(options);if(f.holdNext){f.holdNext=false;await new Promise(resolve=>f.release=resolve);}return {context:f.wrongContext?{...context,sellerId:'different'}:context,stats:options.visibleIds.flatMap(id=>id==='7496314056348436617'?[[id,{order_cnt:0,impression_cnt:0,gmv:{amount_formatted:'฿0.00'},product_card_ctr:.025}]]:id==='2'?[[id,{order_cnt:5,impression_cnt:100}]]:[])};},open:async intent=>{f.opens.push(intent);return intent.action==='title'?{successCount:intent.targetIds.length,failCount:0,succeededIds:intent.targetIds}:{opened:true};},savePreferences:async value=>f.saved.push(value),close:async()=>{f.closed=true;}};
-    f.ui=module.mountNativeProductTools(document.querySelector('#host'),{bridge:f.bridge,onBusy:value=>f.busy=value});
+    f.shadow=document.querySelector('#host').attachShadow({mode:'open'});
+    const tools=document.createElement('div');f.shadow.append(tools);
+    f.ui=module.mountNativeProductTools(tools,{bridge:f.bridge,onBusy:value=>f.busy=value});
   });
   await page.getByText('已选 0 件').waitFor();assert.equal(await page.locator('[data-native-exposure]').isChecked(),false);assert.equal(await page.locator('[data-native-ai]').isChecked(),false);assert.equal(await page.locator('[data-native-action=video]').isDisabled(),true);assert.equal(await page.locator('[data-native-action=material]').count(),0);checks.push('原默认开关、真实未接视频及原素材默认隐藏');
   await page.locator('[data-native-action=download]').click();assert.deepEqual(await page.evaluate(()=>fixture.opens[0].targetIds),['7496314056348436617','2','3']);assert.equal(await page.evaluate(()=>fixture.opens[0].detailMode),'advanced');
@@ -29,13 +31,41 @@ try{
   await page.getByText('已选 1 件',{exact:true}).waitFor();
   await page.locator('[data-native-action=image]').click();assert.deepEqual(await page.evaluate(()=>fixture.opens[2].targetIds),['2']);assert.deepEqual(await page.evaluate(()=>fixture.opens[2].selectedIds),['2']);checks.push('工具条实时同步勾选数，图片工作台仅收到真实选中 ID');
   await page.locator('[data-native-exposure]').check();await page.waitForFunction(()=>document.querySelectorAll('.tk-native-exposure').length===2);assert.equal(await page.locator('[data-native-day]').inputValue(),'30');assert.match(await page.locator('.tk-native-exposure').first().innerText(),/2.50%/);assert.match(await page.locator('.tk-native-exposure').first().innerText(),/订单数: 0/);assert.equal(await page.locator('.tk-native-exposure[data-product-id="3"]').count(),0);checks.push('原11字段真实0/率/currency显示，缺整行不伪0');
-  await page.waitForTimeout(400);const before=await page.evaluate(()=>fixture.metrics.length);await page.waitForTimeout(700);assert.equal(await page.evaluate(()=>fixture.metrics.length),before);checks.push('自身曝光插入不反复触发读取');
+  await page.waitForTimeout(400);const before=await page.evaluate(()=>fixture.metrics.length);
+  await page.evaluate(async()=>{
+    const f=window.fixture;
+    f.panels=[...document.querySelectorAll('.tk-native-exposure')];
+    f.merchantState=()=>[document.documentElement,document.body,document.querySelector('table'),document.querySelector('tr[data-row="2"]')].map(node=>[
+      node.getAttributeNames().map(key=>[key,node.getAttribute(key)]),getComputedStyle(node).backgroundColor,getComputedStyle(node).color
+    ]);
+    f.beforeTheme=f.merchantState();f.savedCount=f.saved.length;
+    const style=document.createElement('style');style.textContent=await (await fetch('/src/ui-theme.css')).text();
+    f.shadow.append(style);
+    const {createUiAppearance}=await import('/src/ui-appearance.js');
+    f.appearance=createUiAppearance({root:f.shadow,external:true});
+  });
+  for(const [theme,density] of [['light','standard'],['dark','standard'],['dark','compact'],['light','compact'],['light','standard']]){
+    await page.evaluate(values=>fixture.appearance.sync(values),{theme,density});
+    const actual=await page.evaluate(()=>[...document.querySelectorAll('.tk-native-exposure')].map((panel,index)=>{
+      const css=getComputedStyle(panel);
+      return [panel===fixture.panels[index],css.backgroundColor,css.color,css.paddingTop,getComputedStyle(panel.querySelector('div')).columnGap];
+    }));
+    const expected=[true,theme==='dark'?'rgb(27, 51, 88)':'rgb(240, 245, 255)',theme==='dark'?'rgb(234, 240, 250)':'rgb(23, 36, 59)',density==='compact'?'8px':'12px',density==='compact'?'12px':'16px'];
+    assert.deepEqual(actual,[expected,expected],theme+' '+density);
+  }
+  await page.waitForTimeout(700);assert.equal(await page.evaluate(()=>fixture.metrics.length),before);checks.push('自身曝光插入不反复触发读取');
+  assert.deepEqual(await page.evaluate(()=>fixture.merchantState()),await page.evaluate(()=>fixture.beforeTheme));
+  assert.equal(await page.evaluate(()=>fixture.saved.length===fixture.savedCount),true);
+  assert.equal(await page.locator('tr[data-row="2"] input').isChecked(),true);
+  assert.equal(await page.locator('[data-native-exposure]').isChecked(),true);
+  assert.equal(await page.locator('[data-native-day]').inputValue(),'30');
+  checks.push('曝光条在主题延迟加载和浅深色、标准紧凑切换时原位更新，不改宿主属性、商品勾选和天数，不重读或保存');
   await page.locator('[data-native-action=cleanup]').click();await page.getByRole('dialog',{name:'筛选无流量商品'}).waitFor();assert.equal(await page.locator('[data-native-range]').count(),4);await page.locator('[data-native-detail]').check();assert.equal(await page.locator('[data-native-range]').count(),22);await page.locator('[data-native-detail]').uncheck();
   await page.locator('[data-native-action=confirm-cleanup]').click();await page.getByText(/成功勾选 1 个无流量商品/).waitFor();assert.equal(await page.locator('tr[data-row="7496314056348436617"] input').isChecked(),true);assert.equal(await page.locator('tr[data-row="2"] input').isChecked(),false);assert.equal(await page.locator('tr[data-row="3"] input').isChecked(),false);assert.equal(await page.evaluate(()=>fixture.opens.length),3);checks.push('原确认勾选只改原checkbox，无下架/AI/额外工作台动作，缺数据跳过');
   await page.evaluate(()=>fixture.holdNext=true);await page.locator('[data-native-day]').selectOption('7');await page.waitForFunction(()=>!!fixture.release);await page.locator('[data-native-day]').selectOption('15');await page.evaluate(()=>fixture.release());await page.waitForFunction(()=>document.querySelectorAll('.tk-native-exposure[data-show-day="15"]').length===2);assert.equal(await page.locator('.tk-native-exposure[data-show-day="7"]').count(),0);checks.push('切天数后晚到旧曝光丢弃，新日范围继续读取');
   await page.screenshot({path:path.join(reports,'native-product-tools-desktop.png'),fullPage:true});await page.setViewportSize({width:390,height:844});await page.locator('[data-native-action=cleanup]').click();await page.locator('[data-native-detail]').check();await page.screenshot({path:path.join(reports,'native-product-tools-mobile.png'),fullPage:true});const bounds=await page.getByRole('dialog').boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=391);checks.push('桌面及390px原11字段筛选modal无横向溢出');await page.locator('[data-native-action=cancel]').click();
   await page.evaluate(()=>{const row=document.querySelector('tr[data-row="7496314056348436617"]');row.querySelector('span').textContent='ID: 9';row.dataset.row='9';fixture.props.data[0].product_id='9';fixture.props.rowSelection.selectedRowKeys=['9'];});await page.waitForTimeout(500);assert.equal(await page.locator('.tk-native-exposure[data-product-id="7496314056348436617"]').count(),0);checks.push('原行复用ID变化清理旧曝光，不把旧stats挂新商品');
   await page.evaluate(()=>{fixture.wrongContext=true;void fixture.ui.refresh();});await page.getByText('页面或店铺已切换，本次曝光已丢弃').waitFor();assert.equal(await page.locator('.tk-native-exposure').count(),0);checks.push('错店指标整批丢弃并清旧展示');
-  await page.evaluate(()=>fixture.ui.destroy());assert.equal(await page.locator('.tk-native-exposure-row').count(),0);assert.equal(await page.locator('.tk-native-exposure').count(),0);
+  await page.evaluate(()=>{fixture.ui.destroy();fixture.appearance.destroy();});assert.equal(await page.locator('.tk-native-exposure-row').count(),0);assert.equal(await page.locator('.tk-native-exposure').count(),0);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);fs.writeFileSync(path.join(reports,'native-product-tools-check.json'),JSON.stringify({passed:true,checks,unexpectedRequests:unexpected,pageErrors:errors,scope:'真实native renderer/MAIN选择器，已提交React与metrics/open为离线fixture；无真实店铺/AI/商品写入',screenshots:['native-product-tools-desktop.png','native-product-tools-mobile.png']},null,2));console.log(JSON.stringify({passed:true,checks:checks.length,unexpectedRequests:unexpected.length,report:'reports/native-product-tools-check.json'}));
 }finally{await browser.close();}

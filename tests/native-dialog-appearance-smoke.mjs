@@ -3,7 +3,7 @@ import path from 'node:path';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 
 const origin='http://127.0.0.1:4414';
-const files=new Set(['ui-theme.css','ui-appearance.js','native-dialog-style.js']);
+const files=new Set(['ui-theme.css','ui-appearance.js','native-dialog-style.js','design-directory.html','design-directory.js']);
 const browser=await chromium.launch({executablePath:testChromeExecutable(path.resolve('reports')),headless:true});
 try {
   const context=await browser.newContext({colorScheme:'dark'});
@@ -11,6 +11,8 @@ try {
   await context.route('**/*',route=>{
     const url=new URL(route.request().url()),file=url.pathname.slice(1);
     if(url.origin===origin){
+      if(file==='duohong-library.js')return route.fulfill({contentType:'text/javascript',body:
+        'export async function chooseDesignDirectory(){throw new DOMException("cancelled","AbortError")}'});
       if(file==='fixture')return route.fulfill({contentType:'text/html',body:
         '<!doctype html><meta charset="utf-8"><style>body{margin:0}#merchant{color:#654321;background:#abccee}</style><dialog id="merchant">宿主弹窗</dialog><div id="stage"></div>'});
       if(files.has(file))return route.fulfill({path:path.resolve('src',file)});
@@ -88,6 +90,26 @@ try {
     await dialog.waitFor({state:'hidden'});
     await page.close();
   }
+  const directory=await context.newPage();
+  directory.on('pageerror',error=>errors.push(error.message));
+  await directory.goto(origin+'/design-directory.html');
+  const picker=directory.getByRole('button',{name:'选择文件夹'});
+  await picker.click();
+  await directory.getByText('已取消，可重新选择。').waitFor();
+  assert.equal(await picker.isEnabled(),true);
+  for(const width of [520,390,320]){
+    await directory.setViewportSize({width,height:280});
+    for(const theme of ['light','dark'])for(const density of ['standard','compact']){
+      const layout=await picker.evaluate((button,{theme,density})=>{
+        Object.assign(document.documentElement.dataset,{xgTheme:theme,xgDensity:density});
+        const rect=button.getBoundingClientRect();
+        return [getComputedStyle(button.closest('main')).backgroundColor,document.documentElement.scrollWidth<=innerWidth,
+          rect.height>=44,rect.bottom<=innerHeight,document.querySelector('[role=status]').textContent];
+      },{theme,density});
+      assert.deepEqual(layout,[theme==='light'?'rgb(255, 255, 255)':'rgb(23, 36, 58)',true,true,true,'已取消，可重新选择。']);
+    }
+  }
+  await directory.close();
   assert.deepEqual(errors,[]);
   assert.deepEqual(rejected,[]);
   console.log('Native dialog appearance passed in shadow and standalone roots, no external requests.');

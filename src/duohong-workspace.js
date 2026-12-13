@@ -654,7 +654,7 @@ export function mountDuohongWorkspace(host, {
       <div class="dh-entry-feedback" ${entryMessage ? '' : 'hidden'}><p class="wb-note${entryError ? ' dh-review' : ''}" data-entry-progress role="${entryError ? 'alert' : 'status'}">${escape(entryMessage)}</p>
       ${['DUOHONG_SCOPE', 'DUOHONG_CHANGED', 'DUOHONG_TAB'].includes(entryError) ? button('刷新订单', 'entry-refresh') : ''}</div>
       ${entryRows.map((row, index) => entryCard(row, index)).join('')}`;
-    showDialog('entry', '录单草稿', body, {footer: button('关闭', 'close', 'class="primary"')});
+    showDialog('entry', '录单草稿', body, {footer: button('关闭', 'close')});
     dialog.querySelector('.modal-body').scrollTop = scroll;
   }
 
@@ -1173,7 +1173,7 @@ export function mountDuohongWorkspace(host, {
       : field('本次识别型号', record.model);
     showDialog('model-result', title, `${identity(record)}
       <dl class="dh-match-values">${fields}</dl>
-      <p class="notice" role="status" tabindex="-1">${issue ? `${issue[0]}。 ${issue[1]}` : text}</p>`, {
+      <p class="notice" data-model-outcome="${record.outcome}" role="status" tabindex="-1">${issue ? `${issue[0]}。 ${issue[1]}` : text}</p>`, {
       focus: working ? '[role="status"]' : '.modal-close',
       footer: modelBusy ? '' : button('关闭', 'close') +
         (record.outcome === 'unknown' ? button('核对保存结果', 'verify-model', 'class="primary"') : '')
@@ -1527,7 +1527,10 @@ export function mountDuohongWorkspace(host, {
     if (trigger) {
       const anchor = Array.from(host.querySelectorAll('[data-duohong-action]')).find(control =>
         ['duohongAction','index','child'].every(key => control.dataset[key] === trigger[key]));
-      if (anchor?.offsetWidth) anchor.focus({preventScroll:true}); else if (trigger.index != null && trigger.child != null) revealEditor(Number(trigger.index),Number(trigger.child));
+      // Render closes the row's More menu. Restore its visible trigger, keeping the list anchored.
+      const focusTarget = anchor?.closest('details:not([open])')?.querySelector('summary') ?? anchor;
+      if (focusTarget?.offsetWidth) focusTarget.focus({preventScroll:true});
+      else if (trigger.index != null && trigger.child != null) revealEditor(Number(trigger.index),Number(trigger.child));
       else restoreFocus('read');
     }
     dialogTrigger = null;

@@ -6,16 +6,22 @@
 <link rel="stylesheet" href="ui-theme.css">
 <style>
   body { margin: var(--xg-gutter) 16px; color: var(--ink); background: var(--canvas); font: 14px/1.6 system-ui, sans-serif; }
-  h1 { margin: 0; font-size: 18px; }
-  p { margin: 8px 0 16px; }
+  main { max-width: 480px; margin-inline: auto; padding: var(--xg-pad); border: 1px solid var(--line); border-radius: var(--xg-panel-radius); background: var(--surface); }
+  h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  p { margin: 8px 0 var(--xg-gap); color: var(--muted); overflow-wrap: anywhere; }
+  p[role=status] { margin: 12px 0 0; color: var(--ink); }
+  p[role=status]:empty { margin: 0; }
   button { padding: var(--xg-control-padding) 16px; min-height: var(--xg-control-height); border: 0; border-radius: var(--xg-control-radius); background: var(--button-bg); color: var(--button-text); font: inherit; cursor: pointer; }
   button:hover:enabled { background: var(--xg-button-hover) }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
   button:disabled { color: var(--muted); background: var(--soft); cursor: default }
+  @media (max-width: 540px) { body { margin: 12px; } button { min-height: 44px; width: 100%; } }
 </style>
+<main>
 <h1>图库目录</h1>
 <p>选择存放设计稿的文件夹。图片在本机匹配。</p>
 <button type="button">选择文件夹</button>
 <p role="status"></p>
+</main>
 <script type="module" src="design-directory.js"></script>
 </html>

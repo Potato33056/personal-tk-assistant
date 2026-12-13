@@ -1,6 +1,6 @@
 // Static source-backed controls only. This module never reads or writes merchant data.
 export function renderPendingPage(page,{esc,btn,fields,onOpenImageStudio=false}={}){
-  const pending='<p class="notice" role="status">此页业务尚未接通，未读取店铺或原服务数据；以下空位不代表真实统计或真实空列表。</p>';
+  const pending='<p class="notice" role="status">此页业务尚未接通，未读取店铺或原服务数据。以下空位不代表真实统计或真实空列表。</p>';
   if(page.id==='violations'||page.id==='reviews'){
     const reviews=page.id==='reviews';
     const groups=reviews?page.problemGroups:page.healthScoreGroups?.map(group=>group.label);
@@ -13,11 +13,15 @@ export function renderPendingPage(page,{esc,btn,fields,onOpenImageStudio=false}=
   }
   if(page.id==='resources'){
     const link=(label,url)=>`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
-    return `<div class="workspace-stack secondary-workspace resources-workspace"><p class="notice">以下保留原版外部入口。网站业务及授权由原网站提供，未在个人版接通。</p>
+    return `<div class="workspace-stack secondary-workspace resources-workspace"><p class="notice">网站入口会打开新标签页，业务及授权由原网站提供。插件内生成图片使用你配置的 AI 服务。</p>
       <section class="surface resource-section resource-video"><h2>AI 带货视频创作</h2><p>${(page.videoOptions||[]).map(esc).join(' · ')}</p><div class="actions resource-video-links">${(page.videoLinks||[]).map(item=>link(item.label,item.url)).join('')}</div></section>
       <section class="surface resource-section"><div class="resource-section-head"><h2>AI 图片工作台</h2><div class="actions">${link('进入工作台',page.imageWorkspaceUrl)}</div></div>
-      <div class="fields resource-grid">${(page.imageOptions||[]).map(item=>`<article class="resource-card"><h3>${esc(item.title)}</h3><p class="resource-description">${esc(item.description)}</p><div class="resource-card-actions">${link('网站创作',item.url)}<p>${btn('在插件内生成，可替换回商品',onOpenImageStudio?'open-resource-studio':'',`data-mode="${esc(item.mode||item.key||new URL(item.url).pathname.split('/').at(-1))}"`)}</p></div></article>`).join('')}</div><p class="muted resource-footnote">图片创作使用本人服务。生成后可在任务记录中选择商品与图片位置，确认替换。</p></section></div>`;
+      <div class="fields resource-grid">${(page.imageOptions||[]).map(item=>`<article class="resource-card"><h3>${esc(item.title)}</h3><p class="resource-description">${esc(item.description)}</p><div class="resource-card-actions">${link('网站创作',item.url)}${btn('在插件内生成',onOpenImageStudio?'open-resource-studio':'',`data-mode="${esc(item.mode||item.key||new URL(item.url).pathname.split('/').at(-1))}"`)}</div></article>`).join('')}</div><p class="muted resource-footnote">在插件内生成后，可到任务记录选择商品与图片位置，确认替换。</p></section></div>`;
   }
-  if(page.id==='rankings')return `<div class="original-view secondary-workspace pending-workspace">${pending}<div class="surface secondary-empty" role="alert"><p>销量榜单在当前浏览器加载失败</p><a href="${esc(page.fallbackUrl)}" target="_blank" rel="noopener noreferrer">${esc(page.fallbackLabel)}</a></div></div>`;
+  if(page.id==='rankings')return `<div class="original-view secondary-workspace pending-workspace">
+    <section class="surface secondary-empty" role="status"><h2>销量榜单尚未接通</h2>
+      <p>当前未读取榜单数据，可在新标签页查看原网站。</p>
+      <a href="${esc(page.fallbackUrl)}" target="_blank" rel="noopener noreferrer">${esc(page.fallbackLabel)}</a>
+    </section></div>`;
   return null;
 }

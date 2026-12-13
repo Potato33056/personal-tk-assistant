@@ -173,7 +173,7 @@ export function renderImageStudioForm(page,draft,{disabled=false,models=[],model
     ${overlayFields}<label class="field">${esc(workflow.descriptionTitle)}<textarea name="description" placeholder="${esc(workflow.descriptionPlaceholder)}" ${off}>${esc(draft.description)}</textarea><small class="muted"><span data-studio-description-count>${[...draft.description].length}</span> / 2000 字</small></label>
     ${pendingMessage?`<p class="notice" data-studio-planning-pending>${esc(pendingMessage)}</p>`:''}
     <p class="muted" data-studio-draft-status role="status">${esc(imageStudioDraftError(page,draft,model))}</p><p class="warning" data-studio-form-error role="alert"></p></div>
-    <footer class="studio-compose-foot"><small>提交后由本人配置的图片服务生成，使用该服务额度。</small><button type="submit" class="primary" ${disabled||!canSubmit||(typeof hasPendingUploads==='function'?hasPendingUploads():hasPendingUploads)?'disabled':''}>生成${esc(workflow.outputTitle)}</button></footer></form>`;
+    <footer class="studio-compose-foot"><small>提交会使用已配置的图片服务额度，费用以服务商账单为准。</small><button type="submit" class="primary" ${disabled||!canSubmit||(typeof hasPendingUploads==='function'?hasPendingUploads():hasPendingUploads)?'disabled':''}>生成${esc(workflow.outputTitle)}</button></footer></form>`;
 }
 
 const mounted=new WeakMap();

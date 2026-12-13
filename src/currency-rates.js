@@ -155,32 +155,29 @@ export function currencyTrendSummary(points){
   return `${sign}${change.toFixed(6)} (${sign}${(first?change/first*100:0).toFixed(2)}%)`;
 }
 
-function drawHistory(canvas,points){
-  const context=canvas.getContext('2d');
-  const width=canvas.width,height=canvas.height,gutter=44;
+function drawHistory(chart,points){
   const values=points.map(point=>point.rate),max=Math.max(...values),min=Math.min(...values);
   const gap=(max-min||Math.abs(max)||1)*.1,range=max-min+2*gap;
+  // Coordinates are numeric. Keep labels outside the plot so they never stretch on resize.
   const coordinates=points.map(({rate},index)=>[
-    gutter+(points.length===1?.5:index/(points.length-1))*(width-gutter-24),
-    14+(max+gap-rate)/range*(height-46)
+    points.length===1?50:index/(points.length-1)*100,
+    (max+gap-rate)/range*100
   ]);
-  context.font='13px system-ui';
-  context.fillStyle='#64748b';context.strokeStyle='#94a3b8';context.lineWidth=1;
-  context.beginPath();context.moveTo(gutter,10);context.lineTo(gutter,height-28);context.lineTo(width-16,height-28);context.stroke();
+  const plot=chart.querySelector('svg');
+  plot.querySelector('polyline').setAttribute('points',coordinates.map(point=>point.join(',')).join(' '));
+  plot.querySelector('path').setAttribute('d',coordinates.map(([x,y])=>`M${x},${y}h0`).join(' '));
+  const axis=chart.querySelector('.rate-dates');
   for(const index of new Set([0,Math.floor((points.length-1)/2),points.length-1])){
-    const [x]=coordinates[index];context.fillText(points[index].date.slice(5),Math.min(x-5,width-48),height-8);
+    const label=document.createElement('span');
+    label.textContent=points[index].date.slice(5);
+    axis.append(label);
   }
-  context.strokeStyle='#1672bd';context.fillStyle='#1672bd';context.lineWidth=2;
-  context.beginPath();
-  for(const [index,[x,y]] of coordinates.entries())index===0?context.moveTo(x,y):context.lineTo(x,y);
-  context.stroke();
-  for(const [x,y] of coordinates){context.beginPath();context.arc(x,y,3,0,2*Math.PI);context.fill();}
-  const detail=canvas.nextElementSibling;
+  const detail=chart.nextElementSibling;
   function show(index){detail.textContent=`${points[index].date} · 汇率 ${points[index].rate.toFixed(6)}`;}
   show(points.length-1);
-  canvas.addEventListener('pointermove',event=>{
-    const rect=canvas.getBoundingClientRect(),mouseX=(event.clientX-rect.left)*width/rect.width;
-    const index=Math.max(0,Math.min(points.length-1,Math.round((mouseX-gutter)/(width-gutter-24)*(points.length-1))));
+  chart.addEventListener('pointermove',event=>{
+    const rect=plot.getBoundingClientRect();
+    const index=Math.max(0,Math.min(points.length-1,Math.round((event.clientX-rect.left)/rect.width*(points.length-1))));
     show(index);
   });
 }
@@ -202,9 +199,10 @@ export function mountCurrencyWorkspace(host,region){
     `<option value="${code}" ${selected===code?'selected':''}>${flag} ${name} (${code})</option>`).join('');
   let revision=0,activeRate=null,calculatorRates=null;
   function render(){
-    host.innerHTML=`<div class="secondary-workspace currency-workspace"><div class="toolbar currency-mode-tabs" aria-label="汇率模式">
+    host.innerHTML=`<div class="secondary-workspace currency-workspace"><div class="toolbar currency-mode-tabs" role="group" aria-label="汇率模式">
       <button type="button" data-rate-mode="chart" aria-pressed="${state.mode==='chart'}">图表模式</button>
       <button type="button" data-rate-mode="calculator" aria-pressed="${state.mode==='calculator'}">计算器模式</button>
+      <span class="muted">汇率来源 · currency-api</span>
       </div><section class="surface currency-panel" aria-label="汇率计算">${state.mode==='chart'?chartMarkup():calculatorMarkup()}</section></div>`;
     if(state.mode==='chart')void loadChart();
     else void loadCalculator();
@@ -246,8 +244,14 @@ export function mountCurrencyWorkspace(host,region){
     const getHistory=rates.history(base,target,days).then(points=>{
       if(!valid())return;
       if(!points.length){history.textContent='暂无历史数据';return;}
-      history.innerHTML=`<p data-rate-trend>${base}→${target} · 涨跌幅 ${currencyTrendSummary(points)}</p><canvas class="currency-chart" width="720" height="215" role="img" aria-label="历史汇率走势"></canvas><p class="muted"></p>`;
-      drawHistory(history.querySelector('canvas'),points);
+      history.innerHTML=`<p data-rate-trend>${base}→${target} · 涨跌幅 ${currencyTrendSummary(points)}</p>
+        <div class="currency-chart" role="img" aria-label="历史汇率走势">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <polyline vector-effect="non-scaling-stroke"/><path vector-effect="non-scaling-stroke"/>
+          </svg>
+          <div class="rate-dates"></div>
+        </div><p class="muted rate-detail"></p>`;
+      drawHistory(history.querySelector('.currency-chart'),points);
     });
     await Promise.all([getCurrent,getHistory]);
   }

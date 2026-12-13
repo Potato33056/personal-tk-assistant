@@ -154,7 +154,7 @@ function orderCard(ctx, order, index) {
   const body = order.lines.length ? order.lines.map((line, child) => lineCard(ctx, order, index, line, child)).join('')
     : '<p class="dh-missing muted">当前订单行未读取到商品信息。</p>';
   const orderAttrs = `data-index="${index}" ${locked}`;
-  const orderActions = order.lines.length ? `<details class="dh-extra dh-parent-extra"><summary aria-label="订单 ${escape(order.id)} 更多操作">⋯</summary><div>
+  const orderActions = order.lines.length ? `<details class="dh-extra dh-parent-extra"><summary aria-label="订单 ${escape(order.id)} 更多操作" title="整单完整草稿">⋯</summary><div>
     ${button('整单完整草稿', 'order-draft', `class="wb-link" ${orderAttrs}`)}</div></details>` : '';
   return `<article class="dh-order dh-order--table" data-index="${index}" aria-labelledby="dh-order-title-${index}">
     <div class="dh-order-band${longNotes ? ' dh-order-band--long-notes' : ''}"><header class="dh-order-meta"><input type="checkbox" data-order-select="${index}" aria-label="选择订单 ${escape(order.id)}" ${selected.has(index) ? 'checked' : ''} ${locked}>
@@ -172,12 +172,13 @@ export function renderOrderList(ctx) {
   const {snapshot, busy, isolated, permissionRequired, hasPending, hasResults, running, selected, issue, button, escape} = ctx;
   const orders = snapshot?.orders ?? [];
   const selectable = orders.filter(order => order.lines.length).length;
+  const selectedLines = orders.reduce((sum, order, index) => sum + (selected.has(index) ? order.lines.length : 0), 0);
   const allSelected = selectable > 0 && selected.size === selectable;
   const readLabel = permissionRequired ? '授权读取' : busy ? '读取中…' : snapshot ? '刷新订单' : '读取订单';
   const locked = busy || running;
   const selectAll = `<label class="dh-select-all"><input type="checkbox" data-order-select-all ${allSelected ? 'checked' : selected.size ? 'aria-checked="mixed"' : ''} ${locked || !selectable ? 'disabled' : ''}>全选本页</label>`;
   const tableHead = orders.length
-    ? `<div class="dh-table-head"><div class="dh-first-column">${selectAll}<span>商品 / SKU</span></div>${['购买规格 / 原生产编码', ...Object.values(ctx.entryLabels), ''].map(label => `<span>${escape(label)}</span>`).join('')}</div>` : '';
+    ? `<div class="dh-table-head"><div class="dh-first-column">${selectAll}<span>商品 / SKU</span></div>${['购买规格 / 原生产编码', ...Object.values(ctx.entryLabels), '操作'].map(label => `<span>${escape(label)}</span>`).join('')}</div>` : '';
   return `<div class="wb-workspace dh-workspace">
     <div class="wb-toolbar"><p class="dh-source"><strong>多鸿 ERP</strong><span class="muted">我的订单（V6）</span><span class="wb-state${snapshot ? ' wb-state--good' : ''}">${snapshot ? '已读取' : '待读取'}</span>
       ${snapshot ? `<span class="dh-counts"><span>订单总数 <b>${count(snapshot.total)}</b></span><span>当前页 <b>${count(orders.length)} 单</b></span><span>子单 <b>${count(orders.reduce((sum, order) => sum + order.lines.length, 0))} 条</b></span></span>` : ''}</p>
@@ -186,10 +187,11 @@ export function renderOrderList(ctx) {
       ${button(readLabel, permissionRequired ? 'authorize' : 'read', `${snapshot ? '' : 'class="primary"'} ${locked || isolated ? 'disabled' : ''}`)}</div></div>
     <section class="surface wb-products dh-orders" aria-labelledby="dh-orders-title" aria-busy="${busy}">
       <div class="wb-product-head"><h2 id="dh-orders-title">订单列表</h2>${statusControl(ctx)}
+        ${snapshot ? '<span class="dh-draft-hint">自动录单仅生成草稿，保存型号需确认。推工暂未接入。</span>' : ''}
         ${snapshot ? `<div class="dh-batch-actions">
           ${tableHead ? '' : selectAll}
           <span data-draft-totals>${draftTotals(ctx)}</span>
-          ${selected.size ? `<span>已选 ${count(selected.size)} 单</span>` : ''}
+          ${selected.size ? `<span class="dh-selection" role="status"><span>已选 ${count(selected.size)} 单</span> · ${count(selectedLines)} 条子单</span>` : ''}
           ${running ? button('停止录单', 'stop-entry') : button('批量自动录单', 'batch-entry', `class="primary" ${!selected.size || busy ? 'disabled' : ''} ${selected.size ? '' : 'hidden'}`)}
           ${selected.size && !running ? button('取消选择', 'clear-selection', `class="wb-link" ${locked ? 'disabled' : ''}`) : ''}
         </div>` : ''}</div>

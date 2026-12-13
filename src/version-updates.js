@@ -22,10 +22,12 @@ export async function readVersionUpdates({fetchImpl=fetch,signal}={}){
 export function renderVersionUpdates({items=[],loading=false,error='',version=''}){
   const content=loading?'<p class="surface secondary-empty" role="status">正在读取星轨版本记录…</p>':
     error?`<p class="notice error" role="alert">${esc(error)}</p>`:
-    !items.length?'<p class="surface empty">暂无版本记录</p>':items.map(({version:entryVersion,title,notes},index)=>`<section class="surface version-card">
+    !items.length?'<p class="surface secondary-empty" role="status">暂无版本记录</p>':items.map(({version:entryVersion,title,notes},index)=>`<section class="surface version-card">
       <div class="group-head version-card-head"><h2>v${esc(entryVersion)}${title?' '+esc(title):''} ${index===0?'<span class="pill">最新</span>':''}${entryVersion===version?'<span class="pill">当前</span>':''}</h2></div>
-      <div class="version-logs">${notes.map(note=>`<p>${esc(note)}</p>`).join('')}</div></section>`).join('');
-  return `<div class="workspace-stack secondary-workspace versions-workspace"><div class="versions-context"><p>星轨 v${esc(version)}</p></div>${content}</div>`;
+      <ul class="version-logs">${notes.map(note=>`<li>${esc(note)}</li>`).join('')}</ul></section>`).join('');
+  return `<div class="workspace-stack secondary-workspace versions-workspace"><div class="versions-context">
+    <span>当前版本</span><p>星轨 v${esc(version)}</p><small>仅显示随插件提供的星轨更新记录</small>
+    </div>${content}</div>`;
 }
 
 let mounted;

@@ -1,0 +1,133 @@
+/* 促销两页共用候选与配置布局。虚拟表格、价格列和 SKU 编辑器保留业务尺寸。 */
+.flash-workspace .tk-promotion-overview {
+  align-items: center;
+  gap: 8px var(--xg-gap);
+  margin-bottom: var(--xg-row-pad);
+}
+#tk-promotion-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--xg-muted);
+  font-size: 14px;
+  margin-inline-end: auto;
+}
+#tk-promotion-target strong {
+  color: var(--xg-accent);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.flash-workspace .tk-promotion-caution,
+.flash-workspace [data-flash-schedule-banner] { color: var(--xg-warning) }
+.flash-workspace [data-flash-schedule-banner]:empty { display: none }
+.flash-workspace [data-flash-notices] [role=alert] { overflow-wrap: anywhere }
+.flash-workspace [data-flash-notices] .surface[role=alert] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-block-end: var(--xg-row-pad);
+  background: var(--xg-warning-wash);
+  color: var(--xg-warning);
+}
+.flash-workspace [data-flash-notices] [role=alert] p { margin: 0 }
+.flash-workspace :is(.flash-config, .flash-results, .promotion-progress) {
+  background: var(--xg-surface);
+  border: 1px solid var(--xg-line);
+  border-radius: var(--xg-panel-radius);
+  box-shadow: none;
+}
+.flash-workspace .promotion-progress {
+  padding: var(--xg-row-pad) var(--xg-gap);
+  margin-block: 0 var(--xg-row-pad);
+  font-variant-numeric: tabular-nums;
+}
+.flash-workspace .promotion-progress .toolbar { margin: 0 }
+.flash-workspace .promotion-progress-label { color: var(--xg-progress); font-weight: 600 }
+.flash-workspace .promotion-progress [data-promotion-progress-success] { color: var(--xg-good) }
+.flash-workspace .promotion-progress [data-promotion-progress-failed] { color: var(--xg-danger) }
+.flash-workspace > .flash-panes { gap: var(--xg-gap) }
+.flash-workspace .flash-config { padding-inline: var(--xg-gap) }
+.flash-workspace .flash-config-head { min-height: 50px; padding: 8px 0 }
+.flash-workspace .flash-config-head h2 { font-size: 16px; color: var(--xg-ink) }
+.flash-workspace .flash-config .flash-config-group { padding: 8px 0 }
+.flash-workspace .flash-config .flash-config-group h3 { margin-block-end: 4px; font-size: 14px }
+.flash-workspace .flash-controls { gap: 6px 8px }
+.flash-workspace--discount .flash-limit-controls { align-items: start }
+.flash-workspace .flash-controls :is(.field, legend),
+.flash-workspace .flash-group-size { color: var(--xg-muted); font-size: 13px }
+.flash-workspace .flash-controls .flash-field-help { font-size: 12px; line-height: 1.4 }
+.flash-workspace .flash-controls .field { gap: 3px }
+.flash-workspace .flash-config .flash-number,
+.flash-workspace .flash-config .flash-date-range input {
+  background: var(--xg-surface);
+  border-color: var(--xg-control-line);
+  border-radius: var(--xg-control-radius);
+}
+.flash-workspace .flash-controls .flash-segments {
+  background: var(--xg-soft);
+  border-radius: var(--xg-control-radius);
+  box-shadow: inset 0 0 0 1px var(--xg-line);
+}
+.flash-workspace .flash-segments label > span { font-size: 13px; color: var(--xg-muted) }
+.flash-workspace .flash-segments input:checked + span {
+  color: var(--xg-accent);
+  background: var(--xg-accent-wash);
+  box-shadow: inset 0 0 0 1px var(--xg-accent);
+  font-weight: 600;
+}
+.flash-workspace .flash-config-footer { padding: var(--xg-row-pad) 0 }
+.flash-workspace .flash-config-footer button { font-size: 14px; box-shadow: none }
+.flash-workspace .flash-list-toolbar { align-items: stretch }
+.flash-workspace .flash-candidate-tabs button { font-size: 14px }
+.flash-workspace .flash-tab-count { font-size: 12px }
+.flash-workspace .flash-results .flash-search.toolbar { padding-block: var(--xg-row-pad) }
+.flash-workspace .flash-search :is(input, summary) {
+  background: var(--xg-surface);
+  border-color: var(--xg-control-line);
+}
+.flash-workspace .flash-search button[type=submit] {
+  background: var(--xg-accent-wash);
+  color: var(--xg-accent);
+  border-color: transparent;
+}
+.flash-workspace .flash-search button[type=submit]:hover:enabled { border-color: var(--xg-accent) }
+.flash-workspace .flash-list-status { color: var(--xg-muted); font-size: 13px }
+.flash-workspace .flash-table th { color: var(--xg-muted); background: var(--xg-soft) }
+.flash-workspace .flash-table .product-id { margin-top: 2px; color: var(--xg-muted); font-size: 12px; line-height: 1.25 }
+.flash-workspace .flash-table :is(.flash-promotion-name, .flash-activity-more) { font-size: 12px }
+.flash-workspace .flash-table .flash-row-actions { gap: 4px }
+.flash-workspace .flash-table .flash-row-actions button { font-size: 12px; min-height: 28px; padding-inline: 1px }
+.flash-workspace .flash-table td:has(.flash-activity-more) .flash-promotion-name { max-width: clamp(16px, calc(100% - 92px), 150px) }
+.flash-workspace .flash-results .pagination { font-size: 13px; font-variant-numeric: tabular-nums }
+@media (min-width: 601px) {
+  .flash-workspace .flash-config .flash-number input {
+    font-size: 14px;
+    min-height: calc(var(--xg-control-height) - 2px);
+    padding-block: var(--xg-control-padding);
+  }
+  .flash-workspace .flash-controls .flash-date-range input,
+  .flash-workspace .flash-config-group-save button[data-action=save-flash-group],
+  .flash-workspace .flash-list-actions button,
+  .flash-workspace .flash-search :is(input, summary),
+  .flash-workspace .flash-search > button,
+  .flash-workspace .flash-results .pagination :is(button, select) {
+    min-height: var(--xg-control-height);
+    font-size: 14px;
+    padding-block: var(--xg-control-padding);
+  }
+  .flash-workspace .flash-results .pagination button { min-width: var(--xg-control-height) }
+}
+@container flash (max-width: 1039px) {
+  .flash-workspace .flash-results .flash-table { min-width: 760px }
+  .flash-workspace .flash-table .flash-product-col { width: 250px }
+}
+@media (max-width: 600px) {
+  .flash-workspace .flash-table .flash-row-actions button,
+  .flash-workspace .flash-config-footer button,
+  .flash-workspace .tk-promotion-overview button { min-height: 44px }
+  .flash-workspace .flash-config .flash-number input,
+  .flash-workspace .flash-search :is(input, summary) { font-size: 14px }
+}

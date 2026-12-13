@@ -88,3 +88,15 @@ V2 复用主题变量。连接状态放在妙手面板顶栏。来源标签只�
 - [店铺健康](../src/shop-health-workspace.js)用同一个看板呈现违规与差评，保留各自筛选草稿。指标、分布、列表和明细按同一次读取刷新。[局部样式](../src/shop-health-workspace.css)按工作区宽度排列，复用全局外观变量。新增字段先检查适配器是否返回，未知值与零分开处理。
 
 维护时按[四页保留项](ui-coverage.md#step-8-tk)检查，再复跑[界面验收](ui-acceptance-checklist.md#step-8-tk)。
+
+## 第 8 步 · 促销、采集、AI、多鸿与工具页
+
+| 位置 | 复用约定 |
+| --- | --- |
+| `app.js`、`tk-promotions.css` | `promotionTargetSummary` 与创建按钮共用 `flashCreationRows` 的结果。局部刷新同步范围、提示和可用性。虚拟列表的渲染行高与 CSS 一起核对 |
+| `collection-workspace.js`、`secondary-workspaces.css` | 选中范围复用 `selectMiaoshouSyncRecords`。两种确认表单用 `collectionDialogForm` 保留浏览器原生返回值。不得取消共用面板中其他表单的提交保护 |
+| `title-workspace.js`、`studio-workspace.css` | 成本和写入效果分开说明。任务状态用文字和语义色。翻页、选中、编辑指令和更新结果均检查焦点、输入与滚动 |
+| `duohong-list-view.js`、`duohong-workspace.css` | 父单和子单数量分别显示。窄屏可滚动到所有字段。弹窗关闭回到原订单菜单。保留 1080 × 540、1440 × 900 两个密度样本 |
+| `ui-theme.css`、`native-dialog-style.js` | 页面内弹窗沿用共享表头、正文滚动和操作区。曝光条仅在星轨节点应用外观，卸载清理。切换外观不刷新汇率、不重新读取曝光、不改商家页面 |
+
+新增入口先核对[保留项](ui-coverage.md#step-8-rest)，再按同页[验收记录](ui-acceptance-checklist.md#step-8-rest)补充回归。

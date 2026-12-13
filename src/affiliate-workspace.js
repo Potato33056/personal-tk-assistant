@@ -26,7 +26,40 @@ export function resolveAffiliateWorkspaceIdentity(address,storage=null,requireCu
   }catch{return null;}
 }
 
-const styles=nativeDialogCSS+`.affiliate-entry{position:fixed;z-index:2147483500;display:flex;align-items:center;gap:9px;padding:7px 12px 7px 7px;background:var(--surface,#fff);color:var(--ink,#142236);border:1px solid var(--line,#dce3ed);border-radius:9px;box-shadow:0 5px 18px #17273d24;cursor:pointer;touch-action:none;user-select:none;font:600 14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif}.affiliate-entry span:first-child{display:grid;place-items:center;width:34px;height:34px;border-radius:7px;background:var(--accent,#1954c9);color:var(--on-accent,#fff);font-size:18px}.affiliate-shell-dialog{position:fixed;inset:0 0 0 auto;box-sizing:border-box;margin:0;padding:0;width:90vw;max-width:90vw;height:100dvh;max-height:100dvh;border:0;background:var(--surface,#fff);color:var(--ink,#142236);box-shadow:-12px 0 38px #0a152733;font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif}.affiliate-shell-dialog::backdrop{background:#0a152773}.affiliate-shell-dialog header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 22px;border-bottom:1px solid var(--line,#dce3ed)}.affiliate-shell-dialog h2{display:inline;margin:0;font-size:18px}.affiliate-shell-dialog .affiliate-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.affiliate-shell-dialog .affiliate-region{font-size:12px;color:var(--muted,#53647a)}.affiliate-shell-dialog button{font:inherit;color:inherit;border:1px solid var(--line,#dce3ed);border-radius:8px;background:var(--surface,#fff);padding:7px 10px;cursor:pointer}.affiliate-shell-dialog button:focus-visible,.affiliate-entry:focus-visible{outline:2px solid var(--accent,#1954c9);outline-offset:2px}.affiliate-shell-body{padding:24px;overflow:auto;max-height:calc(100dvh - 75px);box-sizing:border-box}.affiliate-shell-body [role=alert]{padding:16px;border:1px solid var(--line,#dce3ed);border-radius:8px;background:var(--soft,#eef2f7)}.affiliate-shell-body h3{font-size:15px;margin:0 0 8px}.affiliate-shell-body p{margin:0 0 10px}.affiliate-shell-dependency{max-width:68ch;color:var(--muted,#53647a)}`+`.tk-native-dialog.affiliate-shell-dialog{position:fixed;inset:0 0 0 auto;margin:0;width:90vw;max-width:90vw;height:100dvh;max-height:100dvh;border-radius:12px 0 0 12px;background:#fff;color:#172e52}.tk-native-dialog.affiliate-shell-dialog .affiliate-shell-body{min-height:0;max-height:none;flex:1;overflow:auto;background:#fff}.tk-native-dialog.affiliate-shell-dialog .affiliate-region{color:#536d90}.tk-native-dialog.affiliate-shell-dialog .affiliate-shell-body [role=alert]{border-color:#dce5f0;background:#edf2f8}.affiliate-entry{background:#fff;color:#172e52;border-color:#dce5f0}.affiliate-entry span:first-child{background:#285ed1;color:#fff}@media(max-width:540px){.tk-native-dialog.affiliate-shell-dialog{width:90vw;max-width:90vw;border-radius:10px 0 0 10px}.affiliate-shell-dialog .affiliate-heading{gap:6px}.affiliate-shell-dialog .affiliate-heading strong{display:none}.affiliate-shell-dialog .affiliate-heading>span[aria-hidden]{display:none}}`;
+const styles=nativeDialogCSS+`
+.affiliate-entry{
+  position:fixed;z-index:2147483500;display:flex;align-items:center;gap:9px;
+  padding:var(--xg-control-padding,6px) 12px var(--xg-control-padding,6px) var(--xg-control-padding,6px);
+  background:var(--xg-surface,#fff);color:var(--xg-ink,#17243b);border:1px solid var(--xg-line,#e2e7ef);
+  border-radius:var(--xg-panel-radius,12px);box-shadow:0 5px 18px #17273d24;
+  cursor:pointer;touch-action:none;user-select:none;font:600 14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif
+}
+.affiliate-entry span:first-child{
+  display:grid;place-items:center;width:34px;height:34px;border-radius:var(--xg-control-radius,7px);
+  background:var(--xg-button-bg,#285ed1);color:var(--xg-button-text,#fff);font-size:18px
+}
+.affiliate-entry:hover{border-color:var(--xg-accent,#285ed1)}
+.affiliate-entry:focus-visible{outline:2px solid var(--xg-accent,#285ed1);outline-offset:2px}
+dialog.tk-native-dialog.affiliate-shell-dialog{
+  position:fixed;inset:0 0 0 auto;margin:0;width:90vw;max-width:90vw;height:100dvh;max-height:100dvh;
+  border:0;border-radius:var(--xg-dialog-radius,14px) 0 0 var(--xg-dialog-radius,14px)
+}
+.affiliate-shell-dialog .affiliate-heading{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;min-width:0}
+.affiliate-shell-dialog .affiliate-region{font-size:12px;color:var(--native-muted)}
+.affiliate-shell-dialog [data-affiliate-collapse]{flex:none;white-space:nowrap}
+.affiliate-shell-dialog .affiliate-shell-body{overflow-wrap:anywhere}
+.affiliate-shell-body [role=alert]{padding:var(--native-pad);border-radius:var(--xg-panel-radius,12px);background:var(--xg-warning-wash,#fff3df);color:var(--xg-warning,#9b5600)}
+.affiliate-shell-body h3{font-size:16px;margin:0 0 8px}
+.affiliate-shell-body p{margin:0;max-width:54em}
+.affiliate-shell-body .affiliate-shell-dependency{line-height:1.75;color:var(--native-muted)}
+.affiliate-shell-body [role=alert]+p{margin-top:var(--native-pad)}
+@media(max-width:540px){
+  .affiliate-shell-dialog .affiliate-heading :is(strong,[aria-hidden]){display:none}
+  .affiliate-shell-dialog .native-dialog-head{gap:8px;padding:12px}
+  .affiliate-shell-dialog .native-dialog-head h2{font-size:16px}
+  .affiliate-shell-dialog [data-affiliate-collapse]{min-height:44px}
+}
+`;
 export function mountAffiliateWorkspace(host,{readIdentity=async()=>resolveAffiliateWorkspaceIdentity(host.ownerDocument.defaultView.location.href),isCurrent=()=>host.isConnected,onAutoOpenConsumed=()=>{}}={}){
   const root=host.ownerDocument,win=root.defaultView,abort=new AbortController(),signal=abort.signal;
   const guideStyle=root.createElement('style');

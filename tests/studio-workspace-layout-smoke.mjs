@@ -15,7 +15,16 @@ try{
   const context=await browser.newContext();await context.route('**/*',async route=>{
     const url=new URL(route.request().url()),file=url.pathname.slice(1);if(url.origin!==origin){report.unexpectedRequests.push(route.request().url());return route.abort();}
     if(file==='platform.js')return route.fulfill({contentType:'text/javascript',body:platform});
-    if(file==='fixture-image.svg')return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180"><rect width="180" height="180" fill="#eee6d8"/><rect x="45" y="45" width="90" height="90" rx="8" fill="#ae9978"/></svg>'});
+    if(file==='fixture-image.svg'){
+      const shade=['#8e5864','#477078','#4e568a'][Number(url.searchParams.get('image'))]||'#8e5864';
+      return route.fulfill({contentType:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180">
+        <rect width="180" height="180" fill="#f1e9df"/><g transform="rotate(14 90 90)">
+        <rect x="54" y="16" width="78" height="152" rx="14" fill="#d9cdc0"/>
+        <rect x="50" y="12" width="78" height="152" rx="14" fill="${shade}"/>
+        <rect x="58" y="20" width="30" height="34" rx="8" fill="#f1e9df"/>
+        <circle cx="90" cy="93" r="24" fill="none" stroke="white" stroke-width="4"/>
+        <path d="M90 126v12" stroke="white" stroke-width="4" stroke-linecap="round"/></g></svg>`});
+    }
     if(file==='title-fixture.html')return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="studio-workspace.css"><style>body{overflow:auto;padding:24px}</style><main id="title-fixture"></main></html>'});
     if(file==='app.html')return route.fulfill({contentType:'text/html',path:path.resolve('src/app.html')});
     return files.has(file)?route.fulfill({path:path.resolve('src',file)}):route.fulfill({status:404});
@@ -26,6 +35,37 @@ try{
   await page.locator('#image-form [name=image]').setInputFiles({name:'actual-reference.png',mimeType:'image/png',buffer:Buffer.from(pixel,'base64')});await page.locator('.preview-image').waitFor();
   const firstTask=page.locator('[data-studio-history-list] .task').first();assert.equal(await firstTask.locator('img').count(),3);assert.equal(await firstTask.locator('[data-action=preview-ai-result]').count(),3);assert.equal(await firstTask.locator('[data-action=download-result]').count(),3);await firstTask.locator('[data-action=preview-ai-result]').nth(2).click();await page.locator('dialog[open] .studio-result-preview').waitFor();assert.ok((await page.locator('dialog[open] img').getAttribute('src')).endsWith('?image=2'));await page.getByRole('button',{name:'关闭',exact:true}).click();
   async function measure(kind){for(const width of [1440,1024,768,390,320]){await page.setViewportSize({width,height:900});await page.locator('.main').evaluate(node=>node.scrollTop=0);const data=await page.evaluate(()=>{const panes=document.querySelector('.studio-main-panes'),compose=document.querySelector('.studio-compose'),history=document.querySelector('.studio-task-panel'),body=compose.querySelector('.studio-compose-body'),foot=compose.querySelector('.studio-compose-foot'),box=node=>{const r=node.getBoundingClientRect();return {x:r.x,right:r.right,width:r.width,height:r.height};};return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,columns:getComputedStyle(panes).gridTemplateColumns.split(' ').length,compose:box(compose),history:box(history),bodyClient:body.clientHeight,bodyScroll:body.scrollHeight,footer:box(foot),submit:box(foot.querySelector('[type=submit]'))};});assert.equal(data.documentWidth,width);assert.equal(data.columns,width>1050?2:1);assert.ok(data.compose.x>=0&&data.compose.right<=width);assert.ok(data.history.x>=0&&data.history.right<=width);assert.ok(data.bodyClient>0&&data.submit.width>0);report.layouts.push({kind,...data});if([1440,390].includes(width))await page.screenshot({path:path.join(reports,`0.2.40-studio-${kind}-${width}.png`)});}}
+  async function checkAppearance(kind,field){
+    const before=await field.inputValue();
+    await field.evaluate(el=>{el.focus({preventScroll:true});el.setSelectionRange(2,5);});
+    const fills=[];
+    for(const theme of ['dark','light']){
+      if(kind==='titles')await page.evaluate(value=>document.documentElement.dataset.xgTheme=value,theme);
+      else{
+        await page.locator('[data-xg-toggle='+theme+']').evaluate(el=>el.click());
+        await page.locator('html[data-xg-theme='+theme+']').waitFor();
+        await page.locator('#toast.visible').waitFor({state:'detached',timeout:8000});
+      }
+      fills.push(await page.locator(kind==='titles'?'.title-workspace-catalog':'.studio-task-panel').evaluate(el=>getComputedStyle(el).backgroundColor));
+      for(const density of ['compact','standard']){
+        await page.evaluate(value=>document.documentElement.dataset.xgDensity=value,density);
+        for(const width of [1366,1024,768,390,320,1440]){
+          await page.setViewportSize({width,height:width===1366?768:900});
+          const overflow=await page.evaluate(()=>[...document.querySelectorAll('.ai-studio-page,.studio-mode-panel,.studio-compose,.studio-task-panel,.studio-history-filters,.studio-task-row,.title-workspace,.title-workspace-controls,.title-workspace-catalog')]
+            .filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.className));
+          assert.deepEqual(overflow,[],[kind,theme,density,width,overflow].join(' '));
+        }
+        assert.deepEqual(await field.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el===document.activeElement]),[before,2,5,true]);
+      }
+      await page.evaluate(()=>{window.scrollTo(0,0);for(const node of document.querySelectorAll('.main,.studio-compose-body,.task-list'))node.scrollTop=0;});
+      await page.mouse.move(0,0);
+      await page.screenshot({path:path.join(reports,'ai-'+kind+'-'+theme+'.png'),animations:'disabled',caret:'hide'});
+    }
+    assert.notEqual(fills[0],fills[1]);
+  }
+  await checkAppearance('studio',page.locator('#image-form [name=prompt]'));
+  assert.deepEqual(await firstTask.locator('.studio-result-label').allTextContents(),['结果 1','结果 2','结果 3']);
+  assert.equal(await page.locator('[data-studio-tone=warning]').innerText(),'待核对');
   await measure('free');await page.locator('[data-studio-history-query]').fill('提示词 7');
   // Query changes debounce an indexed read; require the matching task rather
   // than asserting against the eight cards from the previous query.
@@ -41,6 +81,16 @@ try{
   await page.goto(origin+'/title-fixture.html');await page.evaluate(async origin=>{const {mountTitleWorkspace}=await import('/title-workspace.js');const products=Array.from({length:25},(_,index)=>({id:String(9007199254740993001n+BigInt(index)),title:'Actual Thai product '+index+' '+('ของเล่นเสริมพัฒนาการสำหรับเด็ก ตัวต่อสีสันสดใส ').repeat(3),image:origin+'/fixture-image.svg',pv_30d:500-index,order_30d:20-index,categoryName:'实际模拟商品类目'}));window.titleLayout=mountTitleWorkspace(document.querySelector('#title-fixture'),{products,autoGenerate:false,loadRows:async()=>({[products[0].id]:{optimizedTitle:'Actual cached useful product title from a local completed fixture',titleZh:'本机模拟任务的中文释义',status:'ready'}}),loadPreferences:async()=>({enableCustomPrompt:false}),defaultPrompt:'实际默认指令',saveRows:async()=>{},savePreferences:async()=>{},generate:async()=>{throw Error('No paid generation permitted');}});await titleLayout.initialized;},origin);
   await page.locator('[data-title-id]').first().waitFor();await page.locator('[data-title-custom]').check();await page.locator('[data-title-prompt]').fill('保留商品核心词和真实属性，避免品牌词；按当前市场语言输出自然商品标题。');assert.equal(await page.locator('[data-title-prompt]').evaluate(node=>node.matches(':focus')),true);
   for(const width of [1440,1024,768,390,320]){await page.setViewportSize({width,height:900});await page.evaluate(()=>{document.body.scrollTop=0;document.documentElement.scrollTop=0;window.scrollTo(0,0);});const data=await page.locator('.title-workspace').evaluate(node=>{const wrap=node.querySelector('.table-wrap'),rect=node.getBoundingClientRect();return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,x:rect.x,right:rect.right,tableClient:wrap.clientWidth,tableScroll:wrap.scrollWidth,firstId:node.querySelector('[data-title-id]').dataset.titleId};});assert.equal(data.documentWidth,width);assert.ok(data.x>=0&&data.right<=width);assert.equal(data.firstId,'9007199254740993001');report.layouts.push({kind:'title',...data});if([1440,390].includes(width))await page.screenshot({path:path.join(reports,`0.2.40-title-workspace-${width}.png`)});}
+  await page.setViewportSize({width:1440,height:900});
+  await page.locator('[data-title-id]').first().check();
+  assert.ok(await page.locator('[data-title-id]').first().evaluate(node=>node===document.activeElement));
+  await checkAppearance('titles',page.locator('[data-title-prompt]'));
+  assert.ok(await page.locator('[data-title-id]').first().isChecked());
+  assert.equal(await page.locator('[data-title-all]').evaluate(el=>el.indeterminate),true);
+  await page.locator('[data-title-action=next]').click();
+  assert.match(await page.locator('.title-workspace-tools').innerText(),/已勾选 1 个商品/);
+  await page.locator('[data-title-action=prev]').click();
+  assert.equal(await page.locator('[data-title-id]').first().isChecked(),true);
   assert.deepEqual(report.errors,[]);assert.deepEqual(report.unexpectedRequests,[]);report.passed=true;await fs.writeFile(path.join(reports,'0.2.40-studio-layout-check.json'),JSON.stringify(report,null,2));console.log(JSON.stringify({passed:true,layouts:report.layouts.length,realAI:false,realStore:false}));
 }catch(error){report.failure={message:error.message,stack:error.stack};await fs.writeFile(path.join(reports,'0.2.40-studio-layout-check.json'),JSON.stringify(report,null,2));throw error;}
 finally{await browser.close();}

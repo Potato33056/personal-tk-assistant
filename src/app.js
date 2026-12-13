@@ -887,6 +887,26 @@ function flashCreationScope(f,products=flashCreationRows(f)){
   const scope=f.selected.size?`${f.selected.size}个商品`:flashHasFilters(f)?`当前筛选 ${products.length} 个商品`:`当前 ${products.length} 个商品`;
   return `${scope}参与${f.kind==='discounts'?'商品折扣':'秒杀'}活动`;
 }
+function promotionTargetSummary(f,creatable,busy){
+  const caution=text=>`<span class="tk-promotion-caution">${text}</span>`;
+  if(f.pending)return caution('上次创建结果待核对，请先查看商家活动记录');
+  if(busy)return '活动处理中，请查看创建进度';
+  if(f.categoryError)return caution('类目查询未完成，请重试或重置筛选');
+  if(f.loading||f.cached)return f.categoryLoading?'正在查询类目商品…':f.cached?'正在核对缓存商品…':'正在读取候选商品…';
+  if(f.refreshBeforeCreate||f.snapshotError&&!f.query.categoryId&&!f.snapshotReady)return caution('请同步商品后再创建活动');
+  if(f.total===null)return '暂未读取候选商品';
+  if(!f.query.categoryId&&!f.snapshotReady)return caution('商品快照尚未保存完成');
+  if(f.selected.size&&f.selected.size!==creatable.length)return caution('部分勾选商品不可参与，请重新核对');
+  if(!creatable.length)return '当前没有可参与的商品';
+  const partial=f.items.length<f.total;
+  const hidden=f.selected.size&&flashHasFilters(f)&&!f.showExcluded?
+    f.selected.size-flashSaleRows(f).reduce((n,row)=>n+Number(f.selected.has(row.id)),0):0;
+  const scope=f.selected.size?'仅使用已勾选商品':flashHasFilters(f)?'未勾选，使用筛选后可参与的商品':
+    partial?'未勾选，仅使用已读取的可参与商品':'未勾选，使用全店可参与的商品';
+  return `<strong>${creatable.length} 件</strong><span>${scope}</span>`+
+    (hidden?caution(`含筛选隐藏的 ${hidden} 件`):'')+
+    (f.showExcluded?caution('已排除商品不参与'):partial?caution('仅部分商品已读取'):'');
+}
 function flashActivityUrl(){return new URL('/promotion/marketing-tools/management'+(flashSale.kind==='discounts'?'':'?tab=3'),ctx.url).href;}
 const scheduleNow=()=>Math.floor(Date.now()/1000);
 const scheduleTime=value=>new Date(value*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
@@ -1244,7 +1264,10 @@ function flashSaleWorkspace(scrollTop=scrollPositions.get(state.view)?.tableTop?
     ${f.pending?`<div class="surface" role="alert"><p>「${esc(f.pending.name)}」活动操作结果待确认。</p><div class="actions">
       <a href="${esc(flashActivityUrl())}" target="_blank" rel="noopener">查看商家活动记录</a>${btn('我已核对活动记录','ack-flash')}</div></div>`:''}</div>
     <div data-promotion-progress-host>${flashTask?.scope===f?renderPromotionProgress(flashProgressState(flashTask)):''}</div>
-    ${!discount?`<div class="toolbar">${btn('秒杀排期','flash-schedule',f.context?'':'disabled')}<span class="actions" data-flash-schedule-banner>${flashScheduleBanner(f)}</span></div>`:''}
+    <div class="toolbar tk-promotion-overview">
+      <div id="tk-promotion-target" role="status">${promotionTargetSummary(f,creatable,busy)}</div>
+      ${!discount?`<span class="actions" data-flash-schedule-banner>${flashScheduleBanner(f)}</span>${btn('秒杀排期','flash-schedule',f.context?'':'disabled')}`:''}
+    </div>
     <div class="flash-panes">
     <form id="flash-activity" class="surface flash-config" aria-labelledby="flash-config-title">
       <div class="flash-config-head"><h2 id="flash-config-title">${label}活动配置</h2></div>
@@ -1257,7 +1280,7 @@ function flashSaleWorkspace(scrollTop=scrollPositions.get(state.view)?.tableTop?
           <div class="flash-controls flash-limit-controls">${fields.limitTotal}${fields.limitUser}</div></section>
       </div>
       <div class="flash-config-group-save">${groupSizeControls}</div>
-      <div class="flash-config-footer"><button class="primary" type="submit" form="flash-activity" aria-label="${esc(flashCreationLabel(f))}" ${creatable.length?'':'disabled'}>${flashActionIcon('create')}${esc(flashCreationLabel(f))}</button></div>
+      <div class="flash-config-footer"><button class="primary" type="submit" form="flash-activity" aria-label="${esc(flashCreationLabel(f))}" aria-describedby="tk-promotion-target" ${creatable.length?'':'disabled'}>${flashActionIcon('create')}${esc(flashCreationLabel(f))}</button></div>
     </form>
     <section class="surface flash-results" aria-label="${label}商品">
     <div class="flash-list-toolbar"><div class="actions flash-candidate-tabs">${candidateTabs}</div><div class="actions flash-list-actions">${flashActionButton('注意事项','flash-help')}${syncButton}${bulkSkuButton}</div></div>
@@ -1285,7 +1308,7 @@ function refreshFlashList(){
   if(!table){render();return;}
   const template=document.createElement('template');template.innerHTML=flashSaleWorkspace(table.scrollTop);
   const next=template.content;
-  for(const selector of ['[data-flash-notices]','#flash-search [role="status"]','.flash-list-status','.flash-table-wrap','.flash-results>.pagination']){
+  for(const selector of ['[data-flash-notices]','#tk-promotion-target','#flash-search [role="status"]','.flash-list-status','.flash-table-wrap','.flash-results>.pagination']){
     updateWorkspaceContent(current,next,selector);
   }
   const currentStatus=current.querySelector('.flash-list-status'),nextStatus=next.querySelector('.flash-list-status');
@@ -2772,7 +2795,7 @@ function studio(){
   const page=ui.pages.studio||{},types=studioTypes();
   if(!state.studioType&&types.length)state.studioType=typeof types[0]==='string'?types[0]:types[0].value||types[0].key;
   if(studioSourceModes.has(state.studioType)&&!studioSourceDrafts.has(state.studioType)){sharedStudioDraft??=createImageStudioDraft(page,state.studioType,{region:state.context?.region,modelCode:state.settings.imageModel});studioSourceDrafts.set(state.studioType,sharedStudioDraft);}
-  return '<section class="ai-studio-page"><div class="studio-mode-panel"><div class="toolbar studio-media-tabs">'+btn('图片创作','studio-image','class="primary"')+btn('视频创作')+'</div><div class="type-list studio-workflow-tabs">'+
+  return '<section class="ai-studio-page"><div class="studio-mode-panel"><div class="toolbar studio-media-tabs">'+btn('图片创作','studio-image','class="primary" aria-pressed="true"')+btn('视频创作')+'<small>视频创作暂未接入</small></div><div class="type-list studio-workflow-tabs" role="group" aria-label="图片工作流">'+
     types.map(item=>{const value=typeof item==='string'?item:item.value||item.key;const label=typeof item==='string'?item:item.label;
       return '<button data-studio-type="'+esc(value)+'" aria-pressed="'+(state.studioType===value)+'">'+esc(label)+'</button>';}).join('')+'</div></div>'+
     `<div class="studio-workspace studio-main-panes"><div class="studio-compose-pane">${studioSourceModes.has(state.studioType)?renderImageStudioForm(page,studioSourceDrafts.get(state.studioType),{canSubmit:!studioSubmitting,canPickImages:true,pendingImages:pendingStructuredCount('images'),pendingStyle:pendingStructuredCount('style'),hasPendingUploads:structuredUploads.size>0}):`<form id="image-form" data-studio-form-mode="free" class="studio-fields surface studio-compose studio-free-compose">${freeStudioFields(page)}</form>`}</div>${studioHistory()}</div></section>`;
@@ -2790,7 +2813,7 @@ function freeStudioFields(page){
   return `<header class="studio-compose-head"><h2>自由创作</h2></header><div class="studio-compose-body"><div class="fields studio-compose-top">${studioModelInput(freeStudioModel)}<label class="field studio-free-upload">参考图<span class="studio-upload-control">${state.studioImage?`<img class="preview-image" src="${esc(state.studioImage)}" alt="已选参考图">`:''}<input name="image" type="file" accept="${acceptedStudioImages}"></span></label></div>
     <label class="field"><span>提示词</span><textarea name="prompt" placeholder="${esc(page.fields?.find(field=>field.key==='prompt')?.placeholder||'')}">${esc(state.studioPrompt)}</textarea></label>
     <div class="parameters studio-compose-pair">${studioSizes(state.studioSize)}<label>生成数量 <input name="count" type="number" value="${single?1:state.studioCount}" min="1" step="1" ${single?'disabled':''} class="quantity"></label></div></div>
-    <footer class="studio-compose-foot"><small>提交后由本人配置的图片服务生成，使用该服务额度。</small><button type="submit" class="primary" ${studioSubmitting?'disabled':''}>提交任务</button></footer>`;
+    <footer class="studio-compose-foot"><small>提交会使用已配置的图片服务额度，费用以服务商账单为准。</small><button type="submit" class="primary" ${studioSubmitting?'disabled':''}>提交任务</button></footer>`;
 }
 function studioHistory(){
   return `<section class="studio-history surface studio-task-panel"><header class="group-head studio-task-head"><h2>任务记录</h2>${btn('刷新','refresh-ai-history')}</header>
@@ -2860,9 +2883,11 @@ function taskCard(task){
   const title=task.workflow||String(task.prompt??'').slice(0,100);
   const available=availableAiResults(task),thumbnail=available[0]?.image.url;
   const status=!available.length&&(task.mediaCleared===true||task.images?.some(image=>clearedAiResult(image?.url)))?'文件已清理':task.status;
-  const images=available.map(({image,index},position)=>`<div class="image-result">${position?`<img src="${esc(image.url)}" alt="生成结果" loading="lazy">`:`<small class="studio-result-label">结果 ${index+1}</small>`}
+  const gallery=available.length>1;
+  const tone=({'已完成':'good','生成中':'progress','生成失败':'danger','待核对':'warning'})[status]||'neutral';
+  const images=available.map(({image,index})=>`<div class="image-result">${gallery?`<img src="${esc(image.url)}" alt="生成结果 ${index+1}" loading="lazy">`:''}<small class="studio-result-label">结果 ${index+1}</small>
     <div class="actions">${btn('预览','preview-ai-result',`${attrs} data-index="${index}"`)}${btn('下载','download-result',`${attrs} data-index="${index}"`)}</div>${replacementState.records.filter(record=>(record.taskId||record.sourceId)===task.id&&record.resultIndex===index).map(record=>`<small>${esc(({updated:'已替换',pending_review:'已提交审核',verification_required:'需要平台验证',failed:'替换失败',unknown:'替换待核对',submitting:'替换中'})[record.status]||record.status)}${record.message?' · '+esc(record.message):''}</small>`).join('')}</div>`).join('');
-  return `<article class="task studio-task-row"><div class="studio-task-overview">${thumbnail?`<img class="studio-task-thumbnail" src="${esc(thumbnail)}" alt="生成结果" loading="lazy">`:'<span class="studio-task-placeholder" aria-hidden="true">AI</span>'}<div class="studio-task-info"><div class="task-title"><span title="${esc(title)}">${esc(title)}</span><span class="pill">${esc(status)}</span></div>
+  return `<article class="task studio-task-row${gallery?' studio-gallery':''}"><div class="studio-task-overview">${gallery?'':thumbnail?`<img class="studio-task-thumbnail" src="${esc(thumbnail)}" alt="生成结果" loading="lazy">`:'<span class="studio-task-placeholder" aria-hidden="true">AI</span>'}<div class="studio-task-info"><div class="task-title"><span title="${esc(title)}">${esc(title)}</span><span class="pill" data-studio-tone="${esc(tone)}">${esc(status)}</span></div>
     <small class="studio-task-meta">${esc(task.model)} · ${esc(new Date(task.createdAt).toLocaleString())}${task.productId?` · 商品 ${esc(task.productId)}`:''}${aiHistoryTaskShops(task).length?'':' · 未标记店铺'}</small></div></div>
     ${task.error?notice(task.error,'error'):''}${task.text?`<div class="result">${esc(task.text)}</div>`:''}${images?`<div class="studio-task-results">${images}</div>`:''}
     <div class="actions studio-task-actions">${active.has(task.id)?btn('停止','stop-task',attrs):task.status==='生成中'?'':btn('删除本机记录','delete-ai-history',attrs)}${available.length&&task.status!=='生成中'?btn('替换商品图片','replace-ai-images',attrs+(platform.isExtension&&ctx.canReadProducts?'':' disabled title="请在已登录的商家后台打开面板"')):''}</div></article>`;

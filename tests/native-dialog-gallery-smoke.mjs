@@ -10,6 +10,7 @@ const viewports=process.env.TK_NATIVE_DIALOG_VIEWPORTS?JSON.parse(process.env.TK
   {width:1440,height:900},{width:390,height:600},{width:320,height:568},{width:844,height:390}
 ];
 const hasTouch=process.env.TK_NATIVE_DIALOG_TOUCH==='1';
+const themeCss=await fs.readFile('src/ui-theme.css','utf8');
 try{
   const context=await browser.newContext({hasTouch});
   await context.route('**/*',route=>{
@@ -81,13 +82,31 @@ try{
       const before=await dialog.locator('.native-dialog-head').boundingBox();await dialog.locator('.native-dialog-body').evaluate(body=>body.scrollTop=body.scrollHeight);
       assert.deepEqual(await dialog.locator('.native-dialog-head').boundingBox(),before);
       const screenshot='native-gallery-'+name+'-'+viewport.width+'.png';await page.screenshot({path:path.join('reports',screenshot)});report.screenshots.push(screenshot);
+      // Exercise the actual open dialogs, including any per-module CSS after the shared rules.
+      const themed=await dialog.evaluate((node,css)=>{
+        const root=node.getRootNode(),style=document.createElement('style'),focus=root.activeElement;
+        style.textContent=css;root.prepend(style);
+        return ['light','dark'].map(theme=>{
+          root.host.dataset.xgTheme=theme;
+          root.host.dataset.xgDensity=theme==='dark'?'compact':'standard';
+          const body=node.querySelector('.native-dialog-body'),rect=node.getBoundingClientRect();
+          return [getComputedStyle(node).backgroundColor,getComputedStyle(node).color,
+            getComputedStyle(node.querySelector('.native-dialog-head')).backgroundColor,
+            rect.x>=-1&&rect.right<=innerWidth+1&&rect.bottom<=innerHeight+1,
+            root.activeElement===focus,body.clientHeight>=20,document.documentElement.dataset.xgTheme??''];
+        });
+      },themeCss);
+      assert.deepEqual(themed,[
+        ['rgb(255, 255, 255)','rgb(23, 36, 59)','rgb(255, 255, 255)',true,true,true,''],
+        ['rgb(23, 36, 58)','rgb(234, 240, 250)','rgb(23, 36, 58)',true,true,true,'']
+      ],name+' '+viewport.width);
       if(name==='product-prompt'){await page.locator('[data-native-prompt]').fill('Actual unchanged save selector');await page.locator('[data-native-action="save-prompt"]').click();assert.ok(await page.evaluate(()=>self.visualCalls.some(call=>call.config?.customPrompt==='Actual unchanged save selector')));}
       else if(name==='opportunity-settings'){await page.locator('[data-native-op-setting="count"]').fill('7');await page.locator('[data-native-op-setting="count"]').dispatchEvent('change');await page.locator('[data-native-op-action="save-settings"]').click();assert.ok(await page.evaluate(()=>self.visualCalls.some(call=>call.action==='save'&&call.config.count===7)));}
       else if(name==='video-select'){await page.locator('[data-select-video]').first().check();assert.equal(await page.locator('[data-select-count]').textContent(),'已选 1 个');await page.locator('[data-select-close]').click();}
       else if(name==='affiliate')await page.locator('[data-affiliate-collapse]').click();
       else await page.keyboard.press('Escape');
       assert.equal(await page.locator('dialog[open]').count(),0);await page.evaluate(()=>self.visualController.destroy?.()??self.visualController.dispose?.());
-      report.checks.push(name+' '+viewport.width+': light Shadow DOM, one scroll body, pinned original actions, viewport/focus/cancel preserved');
+      report.checks.push(name+' '+viewport.width+': fallback, light and dark Shadow DOM, one scroll body, pinned original actions, viewport/focus/cancel preserved');
     }
     assert.deepEqual(errors,[]);await page.close();
   }

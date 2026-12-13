@@ -137,6 +137,23 @@ export function mountNativeProductTools(host,{bridge,isCurrent=()=>host.isConnec
   toolbar.className='tk-native-controls';
   if(!selectionStatus)host.append(selectionLabel);
   pageStyle.textContent='.tk-native-exposure{padding:12px;background:#f5f8ff;color:#142236;font:12px system-ui}.tk-native-exposure>div{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:8px}.tk-native-exposure span{white-space:nowrap}';host.append(style,toolbar,dialog);doc.head.append(pageStyle);
+  // The exposure panels live in merchant table rows outside the extension shadow.
+  // Copy only their presentation values, without changing the table or fetching metrics.
+  const appearanceHost=host.getRootNode().host;
+  if(appearanceHost){
+    const syncExposureAppearance=()=>{
+      if(!pageStyle.sheet)return;
+      const [panel,fields]=pageStyle.sheet.cssRules,tokens=win.getComputedStyle(appearanceHost);
+      panel.style.backgroundColor=tokens.getPropertyValue('--xg-accent-wash').trim()||'#f5f8ff';
+      panel.style.color=tokens.getPropertyValue('--xg-ink').trim()||'#142236';
+      panel.style.padding=tokens.getPropertyValue('--xg-row-pad').trim()||'12px';
+      fields.style.columnGap=tokens.getPropertyValue('--xg-gap').trim()||'16px';
+    };
+    const appearanceObserver=new win.MutationObserver(syncExposureAppearance);
+    appearanceObserver.observe(appearanceHost,{attributes:true,attributeFilter:['data-xg-theme','data-xg-density']});
+    signal.addEventListener('abort',()=>appearanceObserver.disconnect(),{once:true});
+    syncExposureAppearance();
+  }
   const active=()=>!disposed&&isCurrent(),sameContext=value=>!state.context||value&&['sellerId','region','origin'].every(key=>value[key]===state.context[key]);
   let previousMarkup='';
   function paint(){if(!active())return;if(pointerGesture){paintQueued=true;return;}const ready=snapshot.status==='ready';
