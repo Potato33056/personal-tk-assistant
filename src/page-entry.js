@@ -3,11 +3,12 @@
   if(globalThis.__tkPersonalEntryInstalled)return;
   globalThis.__tkPersonalEntryInstalled=true;
   const rootId='tk-personal-page-root';
+  let appearance,appearanceValues,appearanceRevision=0;
   let flags={},policy,root,shadow,frame,drawer,entry,toolbox,lastUrl='',busy=false,epoch=0,sellerId='',retiring=false,stopped=false,mini=false;
   let storedOverflow=null,timer,entryPosition=null,sellerScope=null,panelId='',panelProof='',contextUpdate=Promise.resolve();
   const toolControllers=new Map();let toolResizeObserver=null,entryDragged=false,merchantEditorController=null,merchantEditorHost=null,orderGrantRevoked=false;
   const styles=`:host {
-      color-scheme: light dark;
+      color-scheme: light;
       --surface: light-dark(#fff, #161f2c);
       --soft: light-dark(#eef2f7, #202c3d);
       --ink: light-dark(#142236, #e7edf7);
@@ -22,7 +23,7 @@
     button, input { font: inherit; color: inherit }
     button {
       cursor: pointer; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
-      padding: 7px 10px; transition: background-color 140ms, border-color 140ms;
+      padding: var(--xg-control-padding, 7px) 10px; transition: background-color 140ms, border-color 140ms;
     }
     button:hover:enabled { background: var(--soft); border-color: var(--accent) }
     button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
@@ -104,9 +105,31 @@
     if(busy){retiring=true;drawer.hidden=true;unlockPage();setTimeout(()=>{if(retiring)destroyFrame();},5000);}
     else destroyFrame();
   }
+  function removeRoot(){
+    appearance?.destroy();appearance=null;
+    root?.remove();root=null;shadow=null;
+  }
+  async function attachAppearance(container){
+    try{
+      const {createUiAppearance}=await import(chrome.runtime.getURL('ui-appearance.js'));
+      if(container!==shadow||!container.host.isConnected)return;
+      const link=document.createElement('link');
+      link.rel='stylesheet';link.href=chrome.runtime.getURL('ui-theme.css');
+      // Keep the complete light fallback until tokens are available, including under a strict host CSP.
+      link.onload=()=>{
+        if(container!==shadow||!container.host.isConnected)return;
+        appearance=createUiAppearance({root:container,external:true});
+        appearance.sync(appearanceValues);
+      };
+      link.onerror=()=>link.remove();
+      container.append(link);
+    }catch{/* A stale extension context retains the inline fallback until reload. */}
+  }
   function ensureRoot(){
     if(root?.isConnected)return;
+    if(root)removeRoot();
     root=document.createElement('div');root.id=rootId;shadow=root.attachShadow({mode:'open'});const style=document.createElement('style');style.textContent=styles;shadow.append(style);document.documentElement.append(root);
+    void attachAppearance(shadow);
   }
   async function applyRegisteredMerchantEditor(){
     if(!/^\/product\/(?:local\/)?edit\/\d+$/.test(location.pathname))return;
@@ -279,14 +302,21 @@
     if(!force&&lastUrl===location.href&&root?.isConnected)return;
     policy=next;lastUrl=location.href;
     entry?.remove();entry=null;disposeNativeTools();toolbox?.remove();toolbox=null;
-    if(!next.supported){if(!busy){destroyFrame();root?.remove();root=null;}return;}
+    if(!next.supported){if(!busy){destroyFrame();removeRoot();}return;}
     ensureRoot();makeEntry();makeTools();
   }
   chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     if(sender.id!==chrome.runtime.id)return;
+    if(message?.type==='UI_APPEARANCE_CHANGED'){
+      appearanceRevision++;
+      appearanceValues=message.appearance;
+      appearance?.sync(appearanceValues);
+      respond({ok:true});
+      return;
+    }
     if(message?.type==='DUOHONG_ENTRY_GRANT'&&location.origin==='https://fx.obrase.com'){
       orderGrantRevoked=!message.granted;
-      if(orderGrantRevoked){destroyFrame();root?.remove();root=null;}
+      if(orderGrantRevoked){destroyFrame();removeRoot();}
       else reconcile();
       return;
     }
@@ -330,6 +360,15 @@
   });
   window.addEventListener('resize',positionEntry);
   window.addEventListener('pagehide',()=>{stopped=true;merchantEditorController?.destroy();merchantEditorController=null;disposeNativeTools();clearInterval(timer);unlockPage();});
-  window.addEventListener('pageshow',()=>{if(stopped){stopped=false;timer=setInterval(()=>reconcile(),500);reconcile(true);}});
-  contextUpdate=send({type:'GET_PAGE_TOOLS'}).then(data=>{flags=data?.flags||{};if(Number.isSafeInteger(data?.epoch))epoch=Math.max(epoch,data.epoch);reconcile(true);timer=setInterval(()=>reconcile(),500);void applyRegisteredMerchantEditor().catch(()=>{});});
+  async function loadPagePreferences(){
+    const revision=appearanceRevision;
+    const data=await send({type:'GET_PAGE_TOOLS'});
+    if(data?.appearance&&revision===appearanceRevision){
+      appearanceValues=data.appearance;
+      appearance?.sync(appearanceValues);
+    }
+    return data;
+  }
+  window.addEventListener('pageshow',()=>{if(stopped){stopped=false;void loadPagePreferences();timer=setInterval(()=>reconcile(),500);reconcile(true);}});
+  contextUpdate=loadPagePreferences().then(data=>{flags=data?.flags||{};if(Number.isSafeInteger(data?.epoch))epoch=Math.max(epoch,data.epoch);reconcile(true);timer=setInterval(()=>reconcile(),500);void applyRegisteredMerchantEditor().catch(()=>{});});
 })();

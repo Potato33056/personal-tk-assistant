@@ -32,7 +32,7 @@ const unresolvedSource=row=>row.pending||row.publishPreparation||row.collectionC
 const isCollectionReceipt=(receipt,sid)=>receipt?.collected===true&&receipt.sourceId===String(sid)&&receipt.collectionCheck==='tiktok_pending';
 export const collectionReadbackWindow=5*60*1000;
 export function createWorkbenchEngine({store,createExecutor,createModel,loadResources,loadShortcuts=async()=>[],loadModels=async()=>null,now=Date.now,id=uuid,onChange=()=>{},schedule=async()=>{}}){
- let resourcesPromise,readyPromise,lightConnectionPromise,collectionPolling;
+ let resourcesPromise,readyPromise,collectionPolling;
  const workers=new Map(),shopViews=new Map(),collectionQueries=new Map(),armedCollections=new Set();
 
  const resources=()=>resourcesPromise??=Promise.resolve().then(loadResources).catch(e=>{resourcesPromise=null;throw e});
@@ -237,7 +237,17 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   const verb={create:'新建',reuse:'复用',close:'回收',navigate:'切换'}[action];
   if(role&&verb)await update(rid,null,s=>{const run=runAt(s,rid);if(run.workerId===workerId)event(s,run,'','后台标签',verb+'星轨后台标签 '+tabId+' · '+role+(sourceId?' · 货源 '+sourceId:''));});
  }
- async function connection(exec,{light=false}={}){if(light&&lightConnectionPromise)return lightConnectionPromise;const read=async()=>{let c=await exec.context({includeShops:!light});if(c?.erp?.connected&&c.erp.accountId){if(light&&shopViews.has(c.erp.accountId))c={...c,erp:{...c.erp,shops:clone(shopViews.get(c.erp.accountId))}};else if(light)c=await exec.context();if(c?.erp?.connected&&c.erp.accountId)shopViews.set(c.erp.accountId,clone(c.erp.shops||[]));}return c||{erp:{connected:false,accountId:'',shops:[]},source:{connected:false},message:'尚未连接妙手。'};};if(!light)return read();lightConnectionPromise=read().finally(()=>{lightConnectionPromise=null;});return lightConnectionPromise;}
+ async function connection(exec,{light=false}={}){
+  // An in-flight identity read can belong to another window or predate a sign-in change.
+  // Cache only the shop list, after this request has identified its own account.
+  let c=await exec.context({includeShops:!light});
+  if(c?.erp?.connected&&c.erp.accountId){
+   if(light&&shopViews.has(c.erp.accountId))return {...c,erp:{...c.erp,shops:clone(shopViews.get(c.erp.accountId))}};
+   if(light)c=await exec.context();
+   if(c?.erp?.connected&&c.erp.accountId)shopViews.set(c.erp.accountId,clone(c.erp.shops||[]));
+  }
+  return c||{erp:{connected:false,accountId:'',shops:[]},source:{connected:false},message:'尚未连接妙手。'};
+ }
  function account(c){if(!c?.erp?.connected||!cleanText(c.erp.accountId))throw fail(c?.message||'请先在浏览器登录妙手，再刷新连接。','WORKBENCH_ACCOUNT');return String(c.erp.accountId)}
  function shop(c,value){const selected=resolveWorkbenchShop((c.erp.shops||[]).filter(x=>x.site==='MX'),value);if(!selected)throw fail('所选店铺无法唯一匹配当前妙手账号的墨西哥授权店铺。','WORKBENCH_SHOP');return selected;}
  function checkEditShop(row,shopId){
@@ -1090,8 +1100,38 @@ export function createWorkbenchEngine({store,createExecutor,createModel,loadReso
   launch(rid);await schedule();return {runId:rid};
  }
  function publishable(row,accountId){return row.accountId===accountId&&!row.removed&&row.status==='saved_verified'&&row.verified&&!row.pending&&!row.publishPreparation;}
- async function previewPublish(payload){await ready();const s=await store.read(),ids=[...new Set(payload.ids||[])];if(!ids.length)throw fail('请先选择待上架商品。');if(busy(s))throw fail('请等待当前任务结束再预览上架。');const exec=await executor(),c=await connection(exec),accountId=account(c),selectedShop=shop(c,cleanText(payload.shop,160));const products=ids.map(pid=>rowAt(s,pid));if(products.some(p=>!publishable(p,accountId)))throw fail('部分商品尚未通过保存核验或状态已变化。');const token=id(),expiresAt=now()+600000,fp=productFingerprint(products,workbenchShopLabel(selectedShop),accountId);await change(s=>{assertSlot(s);const current=ids.map(pid=>rowAt(s,pid));if(current.some(p=>!publishable(p,accountId))||productFingerprint(current,workbenchShopLabel(selectedShop),accountId)!==fp)throw fail('商品内容已变化，请重新预览。');s.approvals.push({token,ids,shop:workbenchShopLabel(selectedShop),shopId:selectedShop.id,site:'MX',accountId,fingerprint:fp,createdAt:now(),expiresAt,used:false})});return {token,shop:workbenchShopLabel(selectedShop),site:'MX',products:clone(products),expiresAt};}
- async function confirmPublish(payload){await ready();const s=await store.read(),approval=s.approvals.find(a=>a.token===payload.token);if(!approval||approval.used||approval.expiresAt<now()||payload.typed!=='发布到 '+approval.shop)throw fail('确认无效、过期或店铺名称不匹配。');const exec=await executor(),c=await assertAccount(exec,approval.accountId);const approvedShop=shop(c,approval.shopId||approval.shop);if(String(approvedShop.id)!==String(approval.shopId))throw fail('确认的实际店铺已变化，请重新预览上架。','WORKBENCH_SCOPE');const commandRuntime=accountRuntime(exec.runtime||c.runtime||s.runtime,approval.accountId),rid=id();await change(s=>{assertSlot(s);const a=s.approvals.find(x=>x.token===payload.token),products=a.ids.map(pid=>rowAt(s,pid));if(a.used||a.expiresAt<now()||products.some(p=>!publishable(p,a.accountId))||productFingerprint(products,a.shop,a.accountId)!==a.fingerprint)throw fail('商品或确认已变化，请重新预览。');a.used=true;const run={id:rid,status:'queued',workflow:'publish',quantity:products.length,productIds:a.ids,publishBasis:Object.fromEntries(products.map(p=>[p.id,p.publishBasis||''])),done:[],current:'',stage:'等待上架',note:'',succeeded:0,issues:0,settings:clone(s.settings),accountId:a.accountId,shop:a.shop,shopId:a.shopId,runtime:commandRuntime,events:[],calls:[],createdAt:now(),updatedAt:now()};s.runtime=clone(commandRuntime);s.runs.unshift(run);event(s,run,'','确认上架','已确认上架店铺与 '+products.length+' 件商品。')});launch(rid);return {runId:rid};}
+ async function previewPublish(payload){
+  await ready();
+  const s=await store.read(),ids=[...new Set(payload.ids||[])];
+  if(!ids.length)throw fail('请先选择待上架商品。');
+  if(busy(s))throw fail('请等待当前任务结束再预览上架。');
+  const exec=await executor(),c=await connection(exec),accountId=account(c),selectedShop=shop(c,cleanText(payload.shop,160));
+  const products=ids.map(pid=>rowAt(s,pid)),shopId=String(selectedShop.id),name=workbenchShopLabel(selectedShop);
+  if(products.some(p=>!publishable(p,accountId)))throw fail('部分商品尚未通过保存核验或状态已变化。');
+  const fp=productFingerprint(products,name,accountId);
+  const itemIds=[...new Set(products.map(p=>String(p.erpId||'')).filter(id=>/^\d{1,20}$/.test(id)))];
+  const titles=itemIds.length&&exec.readPublicationTitles?await exec.readPublicationTitles(itemIds,{accountId,shopId}):new Map();
+  const rows=products.map(product=>{
+   const title=titles.get(String(product.erpId)),expected=product.verified.title;
+   const targetCheck=title===undefined||typeof expected!=='string'?'pending':title===expected.trim()?'matched':'different';
+   return {...clone(product),targetCheck,...(targetCheck==='different'?{targetTitle:title}:{})};
+  });
+  const conflicts=new Set(rows.filter(row=>row.targetCheck==='different').map(row=>row.id));
+  const token=conflicts.size?null:id(),expiresAt=now()+600000;
+  await change(s=>{
+   assertSlot(s);
+   const current=ids.map(pid=>rowAt(s,pid));
+   if(current.some(p=>!publishable(p,accountId))||productFingerprint(current,name,accountId)!==fp)throw fail('商品内容已变化，请重新预览。');
+   if(conflicts.size){
+    // An older preview must not authorize this known mismatch, even in a second open window.
+    s.approvals=s.approvals.filter(a=>a.used||a.accountId!==accountId||String(a.shopId)!==shopId||!a.ids.some(id=>conflicts.has(id)));
+    return;
+   }
+   s.approvals.push({token,ids,shop:name,shopId,site:'MX',accountId,fingerprint:fp,createdAt:now(),expiresAt,used:false});
+  });
+  return {shop:name,shopId,site:'MX',products:rows,...(token?{token,expiresAt}:{})};
+ }
+ async function confirmPublish(payload){await ready();const s=await store.read(),approval=s.approvals.find(a=>a.token===payload.token);if(!approval||approval.used||approval.expiresAt<=now()||payload.typed!=='发布到 '+approval.shop)throw fail('确认无效、过期或店铺名称不匹配。');const exec=await executor(),c=await assertAccount(exec,approval.accountId);const approvedShop=shop(c,approval.shopId||approval.shop);if(String(approvedShop.id)!==String(approval.shopId)||workbenchShopLabel(approvedShop)!==approval.shop)throw fail('确认的实际店铺已变化，请重新预览上架。','WORKBENCH_SCOPE');const commandRuntime=accountRuntime(exec.runtime||c.runtime||s.runtime,approval.accountId),rid=id();await change(s=>{assertSlot(s);const a=s.approvals.find(x=>x.token===payload.token);if(!a||a.used||a.expiresAt<=now())throw fail('确认无效或已过期，请重新预览。');const products=a.ids.map(pid=>rowAt(s,pid));if(products.some(p=>!publishable(p,a.accountId))||productFingerprint(products,a.shop,a.accountId)!==a.fingerprint)throw fail('商品或确认已变化，请重新预览。');a.used=true;const run={id:rid,status:'queued',workflow:'publish',quantity:products.length,productIds:a.ids,publishBasis:Object.fromEntries(products.map(p=>[p.id,p.publishBasis||''])),done:[],current:'',stage:'等待上架',note:'',succeeded:0,issues:0,settings:clone(s.settings),accountId:a.accountId,shop:a.shop,shopId:a.shopId,runtime:commandRuntime,events:[],calls:[],createdAt:now(),updatedAt:now()};s.runtime=clone(commandRuntime);s.runs.unshift(run);event(s,run,'','确认上架','已确认上架店铺与 '+products.length+' 件商品。')});launch(rid);return {runId:rid};}
  async function reverifyPublish(payload){
   const snapshot=await store.read(),row=rowAt(snapshot,payload.id);
   const exec=await executor(),live=await assertAccount(exec,row.accountId),selected=shop(live,cleanText(payload.shop,160));

@@ -42,10 +42,10 @@
 }
 .wb-unified [data-wb="records-panel"] .wb-note { padding: 8px 16px }
 
-.ms-collection-workspace { min-width: 0; color: var(--ink, #182742) }
+.ms-collection-workspace { min-width: 0; color: var(--ink) }
 .ms-collection-workspace .ms-native-search { flex: 1 1 17rem; min-width: 0; max-width: 23rem }
 .ms-collection-workspace .ms-native-search input { width: 100% }
-.ms-collection-workspace .ms-capability { color: var(--muted, #53647a); font-size: 11px }
+.ms-collection-workspace .ms-capability { color: var(--muted); font-size: 11px }
 .ms-collection-workspace .ms-personal-toolbar,
 .ms-collection-workspace .ms-personal-filters,
 .ms-collection-workspace .ms-list-tools,
@@ -58,7 +58,7 @@
 .ms-collection-workspace .ms-personal-pager,
 .ms-collection-workspace .ms-status { padding: 8px 16px; font-size: 12px }
 .ms-collection-workspace .ms-personal-filters {
-  gap: 8px 12px; background: var(--panel-edge, #f7faff); border-bottom: 1px solid var(--line, #dce5f0);
+  gap: 8px 12px; background: var(--panel-edge); border-bottom: 1px solid var(--line);
 }
 .ms-collection-workspace .ms-personal-filters label { flex-direction: row; align-items: center; gap: 6px; font-size: 12px; font-weight: 500 }
 .ms-collection-workspace .ms-personal-filters select { min-height: 32px; padding-block: 4px; font-size: 12px }
@@ -66,12 +66,12 @@
 .ms-collection-workspace .ms-personal-filters input:not([type="checkbox"]) { min-height: 32px; padding-block: 4px; font-size: 12px; max-width: 100% }
 .ms-collection-workspace .ms-list-tools { margin-inline-start: auto }
 .ms-collection-workspace :is(.ms-personal-toolbar,.ms-list-tools,.ms-personal-pager) button { min-height: 31px; padding: 4px 10px; font-size: 12px }
-.ms-collection-workspace .ms-personal-toolbar > span { color: var(--muted, #53647a); margin-inline-end: 4px }
+.ms-collection-workspace .ms-personal-toolbar > span { color: var(--muted); margin-inline-end: 4px }
 .ms-collection-workspace .ms-personal-toolbar [data-ms-action="ai-title"]:enabled,
-.ms-collection-workspace [aria-current="page"]:enabled { background: var(--accent-wash, #e7f4f3); color: var(--accent, #146e73) }
+.ms-collection-workspace [aria-current="page"]:enabled { background: var(--accent-wash); color: var(--accent) }
 .ms-collection-workspace .ms-danger:enabled,
-.ms-collection-workspace .ms-row-actions :is([data-ms-single="delete"],[data-ms-single="offsale"]):enabled { color: var(--danger, #a23546) }
-.ms-collection-workspace .ms-status { background: var(--panel-edge, #f7faff); border-bottom: 1px solid var(--line, #dce5f0); overflow-wrap: anywhere }
+.ms-collection-workspace .ms-row-actions :is([data-ms-single="delete"],[data-ms-single="offsale"]):enabled { color: var(--danger) }
+.ms-collection-workspace .ms-status { background: var(--panel-edge); border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
 .ms-collection-workspace .ms-status:has(button) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ms-table-wrap { min-width: 0; max-width: 100%; max-height: 620px; overflow: auto; overscroll-behavior: contain }
 .ms-table { width: 100%; min-width: 1020px; table-layout: fixed; border-collapse: separate; border-spacing: 0 }
@@ -82,45 +82,45 @@
 .ms-table .ms-stock-col { width: 6% }
 .ms-table .ms-time-col { width: 12% }
 .ms-table .ms-actions-col { width: 192px }
-.ms-table :is(th,td) { padding: 9px 10px; text-align: start; vertical-align: middle; font-size: 12px; border-bottom: 1px solid var(--line, #dce5f0) }
-.ms-table th { position: sticky; top: 0; z-index: 1; border-top: 1px solid var(--line, #dce5f0); background: var(--soft, #eff4fb); color: var(--page-title, #172e52); font-weight: 650; white-space: nowrap }
+.ms-table :is(th,td) { padding: 9px 10px; text-align: start; vertical-align: middle; font-size: 12px; border-bottom: 1px solid var(--line) }
+.ms-table th { position: sticky; top: 0; z-index: 1; border-top: 1px solid var(--line); background: var(--soft); color: var(--page-title); font-weight: 650; white-space: nowrap }
 .ms-table :is(th,td):first-child { text-align: center; padding-inline: 0 }
-.ms-table tbody tr:has(input:checked) td { background: color-mix(in srgb, var(--accent, #146e73) 5%, var(--surface, white)) }
-.ms-table small { display: block; margin-top: 3px; color: var(--muted, #53647a); font-size: 11px; overflow-wrap: anywhere }
+.ms-table tbody tr:has(input:checked) td { background: color-mix(in srgb, var(--accent) 5%, var(--surface)) }
+.ms-table small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere }
 .ms-table .ms-number { font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
 .ms-table .ms-personal-info { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 9px; align-items: center; min-width: 0 }
 .ms-table .ms-personal-info :is(img,.ms-no-image) {
   display: block; width: 44px; height: 44px; object-fit: cover;
-  border: 1px solid var(--line, #dce5f0); border-radius: 6px; background: var(--panel-edge, #f7faff);
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel-edge);
 }
-.ms-table .ms-personal-info .ms-no-image { display: grid; place-items: center; color: var(--muted, #53647a) }
+.ms-table .ms-personal-info .ms-no-image { display: grid; place-items: center; color: var(--muted) }
 .ms-table .ms-product-title { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .ms-table .ms-row-actions { display: flex; flex-wrap: wrap; column-gap: 8px; row-gap: 3px }
-.ms-table .ms-row-actions button { min-height: 28px; padding: 0; border: 0; background: transparent; color: var(--accent, #146e73); font-size: 12px }
+.ms-table .ms-row-actions button { min-height: 28px; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 12px }
 .ms-table .ms-row-actions button:hover:enabled { text-decoration: underline; background: transparent }
-.ms-table .ms-empty { text-align: center; height: 100px; color: var(--muted, #53647a) }
+.ms-table .ms-empty { text-align: center; height: 100px; color: var(--muted) }
 .ms-personal-pager { justify-content: space-between }
 .ms-personal-pager select { min-height: 31px; padding-block: 4px; font-size: 12px }
 .ms-personal-pager [data-ms-jump] { width: 65px }
 dialog.ms-personal-modal:not(.ms-ai-dialog) { --native-dialog-width: 560px }
 dialog.ms-personal-modal .ms-export-options { display: flex; gap: 10px; flex-wrap: wrap }
 dialog.ms-personal-modal.ms-review-dialog { --native-dialog-width: 1120px }
-.ms-review-dialog .native-dialog-body { background: var(--soft, #f3f7fa) }
+.ms-review-dialog .native-dialog-body { background: var(--soft) }
 .ms-review-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(220px, 1fr); gap: 14px }
-.ms-review-dialog :is(.ms-review-grid > section,.ms-export-preview) { min-width: 0; border: 1px solid var(--line, #dce5f0); border-radius: 8px; padding: 16px; background: white }
+.ms-review-dialog :is(.ms-review-grid > section,.ms-export-preview) { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 16px; background: var(--xg-surface) }
 .ms-review-dialog .ms-export-preview { margin-top: 14px }
 .ms-review-dialog h4 { margin: 0 0 12px; font-size: 16px }
 .ms-review-dialog .ms-export-options { display: grid }
-.ms-review-dialog .ms-export-options label { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line, #dce5f0); border-radius: 6px }
-.ms-review-dialog .ms-export-options label:has(input:checked) { border-color: var(--accent, #146e73); background: var(--accent-wash, #e7f4f3) }
+.ms-review-dialog .ms-export-options label { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px }
+.ms-review-dialog .ms-export-options label:has(input:checked) { border-color: var(--accent); background: var(--accent-wash) }
 .ms-preview-wrap { max-height: 40vh; overflow: auto; margin-block: 10px }
 .ms-preview-table { width: 100%; border-collapse: collapse; font-size: 12px }
-.ms-preview-table td,.ms-preview-table th { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 8px; text-align: start; border-bottom: 1px solid var(--line, #dce5f0) }
-.ms-preview-table th { position: sticky; top: 0; background: var(--soft, #eff4fb) }
+.ms-preview-table td,.ms-preview-table th { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 8px; text-align: start; border-bottom: 1px solid var(--line) }
+.ms-preview-table th { position: sticky; top: 0; background: var(--soft) }
 @media (max-width:700px) { .ms-review-grid { grid-template-columns: minmax(0,1fr) } }
-.ms-personal-modal .ms-detail-image { display: block; width: 100%; height: clamp(135px, 32vh, 310px); object-fit: contain; background: var(--soft, #eff4fb); border-radius: 8px }
-.ms-personal-modal .ms-detail-values { display: grid; grid-template-columns: minmax(75px, auto) minmax(0, 1fr); gap: 8px 16px; margin: 16px 0 }
-.ms-personal-modal .ms-detail-values dt { color: var(--muted, #53647a) }
+.ms-personal-modal .ms-detail-image { display: block; width: 100%; height: clamp(135px, 32vh, 310px); object-fit: contain; background: var(--soft); border-radius: 8px }
+.ms-personal-modal .ms-detail-values dl { display: grid; grid-template-columns: minmax(75px, auto) minmax(0, 1fr); gap: 8px 16px; margin: 16px 0 }
+.ms-personal-modal .ms-detail-values dt { color: var(--muted) }
 .ms-personal-modal .ms-detail-values dd { margin: 0; overflow-wrap: anywhere }
 @container workbench (max-width: 860px) {
   .wb-unified .wb-run-fields { grid-template-columns: minmax(0, 1fr) minmax(66px, 100px) }
@@ -135,15 +135,162 @@ dialog.ms-personal-modal.ms-review-dialog { --native-dialog-width: 1120px }
   .wb-unified .ms-personal-toolbar,
   .wb-unified .ms-personal-filters,
   .wb-unified .ms-personal-pager { padding-inline: 12px }
-  .ms-table-wrap { padding: 8px; max-height: 70dvh; background: var(--soft,#eff4fb) }
+  .ms-table-wrap { padding: 8px; max-height: 70dvh; background: var(--soft) }
   .ms-table,.ms-table tbody { display: block; min-width: 0; width: 100% }
   .ms-table colgroup,.ms-table thead { display: none }
-  .ms-table tr.ms-personal-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 7px 14px; padding: 12px; background: white; border: 1px solid var(--line,#dce5f0); border-radius: 8px; margin-bottom: 8px }
+  .ms-table tr.ms-personal-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 7px 14px; padding: 12px; background: var(--xg-surface); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px }
   .ms-table tr.ms-personal-row td { min-width: 0; padding: 0; border: 0; text-align: start }
-  .ms-table tr.ms-personal-row:has(input:checked) { border-color: var(--accent,#146e73) }
+  .ms-table tr.ms-personal-row:has(input:checked) { border-color: var(--accent) }
   .ms-table tr.ms-personal-row:has(input:checked) td { background: transparent }
   .ms-table tr.ms-personal-row td:first-child { grid-column: 1 / -1 }
   .ms-table tr.ms-personal-row td:nth-child(2),.ms-table tr.ms-personal-row td:last-child { grid-column: 1 / -1 }
-  .ms-table tr.ms-personal-row td[data-field]::before { content: attr(data-field); display: block; font-size: 11px; color: var(--muted,#53647a) }
-  .ms-table tr.ms-personal-row .ms-row-actions { justify-content: flex-end; border-top: 1px solid var(--line,#dce5f0); padding-top: 4px }
+  .ms-table tr.ms-personal-row td[data-field]::before { content: attr(data-field); display: block; font-size: 11px; color: var(--muted) }
+  .ms-table tr.ms-personal-row .ms-row-actions { justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 4px }
+}
+
+/* The integrated product view uses the workbench's source tabs and shared UI V1 tokens.
+   Standalone page tools keep their own toolbar and table layout. */
+.ms-embedded .ms-personal-filters,
+.ms-embedded .ms-personal-pager,
+.ms-embedded .ms-personal-toolbar {
+  background: var(--xg-surface); color: var(--xg-ink); gap: 8px;
+  padding: calc(var(--xg-gap) - 2px) var(--xg-pad); font-size: 13px;
+}
+.ms-embedded .ms-personal-filters { border: 0 }
+.ms-embedded :is(.ms-personal-filters,.ms-personal-toolbar,.ms-personal-pager) button,
+.ms-embedded .ms-personal-filters input:not([type="checkbox"]),
+.ms-embedded .ms-personal-filters select, .ms-embedded .ms-personal-pager :is(select,input) {
+  min-height: var(--xg-control-height); border-radius: var(--xg-control-radius);
+  padding: var(--xg-control-padding) 10px; font-size: 13px; line-height: 20px;
+}
+.ms-embedded :is(.ms-personal-filters,.ms-personal-toolbar) label {
+  display: flex; flex-direction: row; align-items: center; gap: 8px;
+  max-width: 100%; font-weight: 400; font-size: 13px;
+}
+.ms-embedded .ms-personal-filters select[multiple] { width: min(195px, 58cqi); height: 58px; padding-block: 3px }
+.ms-embedded .ms-personal-filters [data-ms-name] { width: 132px }
+.ms-embedded .ms-personal-filters [data-ms-id] { width: 208px }
+.ms-embedded .ms-personal-filters .ms-native-search { position: relative; flex: 1 1 260px; max-width: 318px }
+.ms-embedded .ms-native-search [data-ms-search]:not([type="checkbox"]) { padding-inline-start: 38px; border-color: var(--xg-control-line) }
+.ms-embedded .ms-native-search [data-ms-action="filter"] {
+  position: absolute; inset: 0 auto 0 0; width: var(--xg-control-height);
+  border: 0; background: transparent; color: var(--xg-muted);
+}
+.ms-embedded [hidden] { display: none !important }
+.ms-embedded :is(.ms-personal-filters,.ms-list-tools) button { display: inline-flex; align-items: center; justify-content: center; gap: 6px }
+.ms-embedded .ms-list-tools button.primary { background: var(--xg-button-bg); border-color: transparent; color: var(--xg-button-text) }
+.ms-embedded .ms-list-tools button.primary:hover { background: var(--xg-button-hover) }
+.ms-embedded .ms-list-tools button.ms-danger:enabled { color: var(--xg-danger) }
+.ms-embedded .ms-list-tools button.ms-danger:hover:enabled { background: var(--xg-danger-wash) }
+.ms-embedded :is(button,input,a,select):focus-visible { outline: 2px solid var(--xg-accent); outline-offset: 1px }
+.ms-embedded .ms-personal-filters :is([aria-expanded="true"],[aria-pressed="true"]) { background: var(--xg-accent-wash); color: var(--xg-accent); border-color: currentColor }
+.ms-embedded .ms-personal-filters .ms-text-button {
+  padding-inline: 4px; color: var(--xg-accent); background: transparent; border-color: transparent;
+}
+.ms-embedded .ms-text-button:hover:enabled { text-decoration: underline; text-underline-offset: 3px }
+.ms-embedded .ms-personal-filters.ms-has-selection { background: var(--xg-accent-wash) }
+.ms-embedded .ms-selection { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; color: var(--xg-muted) }
+.ms-embedded .ms-selection strong { font-size: 14px; font-weight: 600; color: var(--xg-accent) }
+.ms-embedded .ms-popover {
+  position: fixed; margin: 0; inset: auto; box-sizing: border-box; z-index: 8;
+  width: min(214px, 100vw - 16px); overflow: auto; overscroll-behavior: contain;
+  background: var(--xg-surface); color: var(--xg-ink); border: 1px solid var(--xg-line);
+  border-radius: var(--xg-panel-radius); box-shadow: 0 8px 24px color-mix(in srgb, var(--xg-nav) 18%, transparent);
+  padding: 6px; text-align: start; font-weight: 400; font-size: 13px;
+}
+.ms-embedded .ms-popover > span {
+  display: block; font-size: 12px; color: var(--xg-muted); padding: 8px 10px;
+  margin-bottom: 4px; border-bottom: 1px solid var(--xg-line);
+}
+.ms-embedded .ms-popover > :is(label,a,button) {
+  display: flex; width: 100%; box-sizing: border-box; padding: var(--xg-control-padding) 10px;
+  align-items: center; justify-content: flex-start; gap: 8px; min-height: var(--xg-control-height);
+  color: var(--xg-ink); font-size: 13px; font-weight: 400; text-decoration: none; cursor: pointer;
+  border-radius: var(--xg-control-radius); background: transparent; border: 0;
+}
+.ms-embedded .ms-popover > :is(a,button:enabled,label:has(input:enabled)):hover {
+  color: var(--xg-accent); background: var(--xg-accent-wash); text-decoration: none;
+}
+.ms-embedded .ms-popover > :is(button:disabled,label:has(input:disabled)) { color: var(--xg-muted); cursor: not-allowed }
+.ms-embedded .ms-popover > :is(.ms-danger,[data-ms-single="delete"],[data-ms-single="offsale"]):enabled { color: var(--xg-danger) }
+.ms-embedded .ms-popover > :is(.ms-danger,[data-ms-single="delete"],[data-ms-single="offsale"]):enabled:hover { color: var(--xg-danger); background: var(--xg-danger-wash) }
+.ms-embedded .ms-edit-reason { color: var(--xg-warning); background: var(--xg-warning-wash); padding-inline: var(--xg-pad) }
+.ms-embedded .ms-table { min-width: 944px }
+.ms-embedded .ms-table .ms-select-col { width: 44px }
+.ms-embedded .ms-table .ms-source-col { width: 13% }
+.ms-embedded .ms-table .ms-price-col { width: 10% }
+.ms-embedded .ms-table .ms-stock-col { width: 8% }
+.ms-embedded .ms-table .ms-state-col { width: 9% }
+.ms-embedded .ms-table .ms-time-col { width: 13% }
+.ms-embedded .ms-table .ms-actions-col { width: 126px }
+.ms-embedded .ms-table :is(td,th) { font-size: 13px; line-height: 20px; overflow-wrap: anywhere }
+.ms-embedded .ms-table th { color: var(--xg-muted); background: var(--xg-soft); font-weight: 500; padding-block: 8px }
+.ms-embedded .ms-table th:last-child, .ms-embedded .ms-table .ms-number { text-align: end }
+.ms-embedded .ms-table :is(th,td):last-child { padding-inline-end: var(--xg-pad) }
+.ms-embedded .ms-table td:not(.ms-empty) { height: var(--xg-list-row); padding-block: calc(var(--xg-row-pad) - 5px) }
+.ms-embedded .ms-table tbody tr:hover td { background: var(--xg-soft) }
+.ms-embedded .ms-table tbody tr:has([data-ms-row]:checked) td { background: var(--xg-accent-wash) }
+.ms-embedded .ms-table .ms-personal-info { gap: 12px }
+.ms-embedded .ms-table .ms-product-title { font-weight: 600; font-size: 14px; line-height: 22px }
+.ms-embedded .ms-table button.ms-product-title {
+  display: block; min-height: 22px; width: 100%; padding: 0; text-align: start;
+  color: var(--xg-ink); background: transparent; border: 0; border-radius: 0;
+}
+.ms-embedded .ms-table button.ms-product-title:hover:enabled { background: transparent; color: var(--xg-accent); text-decoration: underline }
+.ms-embedded .ms-table small { font-size: 12px; line-height: 18px; margin-top: 2px }
+.ms-embedded .ms-table .ms-identifiers { display: flex; flex-wrap: wrap; column-gap: 10px; font-variant-numeric: tabular-nums }
+.ms-embedded .ms-identifiers span { min-width: 0; user-select: text }
+.ms-embedded .ms-list-state {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  color: var(--xg-neutral); background: var(--xg-neutral-wash); padding: 3px 8px; font-size: 12px; border-radius: 6px;
+}
+.ms-embedded .ms-list-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
+.ms-embedded .ms-list-state.ms-listed { color: var(--xg-good); background: var(--xg-good-wash) }
+.ms-embedded .ms-list-time { font-variant-numeric: tabular-nums; color: var(--xg-muted) }
+.ms-embedded .ms-row-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 10px }
+.ms-embedded .ms-row-actions :is(button,a) { font-size: 13px; line-height: 20px; white-space: nowrap }
+.ms-embedded .ms-row-actions button:disabled { color: var(--xg-muted) }
+.ms-embedded .ms-row-actions button[data-ms-row-more] {
+  cursor: pointer; display: grid; place-items: center; width: 30px; min-height: 30px;
+  letter-spacing: 1px; font-size: 16px; font-weight: 700; color: var(--xg-muted); border-radius: 6px;
+}
+.ms-embedded .ms-row-actions button[data-ms-row-more]:is(:hover,[aria-expanded="true"]) { color: var(--xg-accent); background: var(--xg-accent-wash); text-decoration: none }
+.ms-embedded .ms-select-hint { margin-inline-start: 12px; border-inline-start: 1px solid var(--xg-control-line); padding-inline-start: 12px }
+.ms-embedded .ms-personal-pager { color: var(--xg-muted); border-top: 1px solid var(--xg-line) }
+.ms-embedded .ms-personal-pager > div { margin-inline-start: auto; gap: 6px }
+.ms-embedded .ms-personal-pager > small { overflow-wrap: anywhere }
+.ms-embedded .ms-personal-pager :is([data-ms-page],[data-ms-size],[data-ms-jump]) { min-height: 32px; padding-block: 4px }
+.ms-embedded .ms-personal-pager [data-ms-size] { order: -1 }
+.ms-embedded .ms-personal-pager [aria-current="page"] { border-color: var(--xg-accent) }
+dialog.tk-native-dialog.ms-detail-drawer {
+  position: fixed; inset: 0 0 0 auto; margin: 0; height: 100dvh; max-height: 100dvh;
+  width: min(430px,100vw); max-width: 100vw; border-width: 0 0 0 1px; border-radius: 0;
+}
+.ms-detail-drawer .ms-detail-summary {
+  display: grid; grid-template-columns: 84px minmax(0,1fr); gap: 14px; padding-bottom: 16px;
+  border-bottom: 1px solid var(--xg-line); align-items: start; overflow-wrap: anywhere;
+}
+.ms-detail-drawer .ms-detail-summary .ms-detail-image { width: 84px; height: 84px; border: 1px solid var(--xg-line) }
+.ms-detail-drawer .ms-detail-summary a { display: block; margin-top: 6px; font-size: 13px }
+.ms-detail-drawer .ms-detail-values dl { gap: 12px 16px; font-variant-numeric: tabular-nums }
+.ms-detail-drawer .ms-detail-values dt { font-size: 13px }
+@container workbench (max-width: 860px) {
+  .ms-embedded .ms-personal-filters .ms-native-search { max-width: 100% }
+  .ms-embedded .ms-list-tools { margin-inline-start: auto }
+}
+@container workbench (max-width: 480px) {
+  .ms-embedded .ms-table { min-width: 0 }
+  .ms-embedded .ms-table thead, .ms-embedded .ms-table thead tr { display: block }
+  .ms-embedded .ms-table th:first-child { display: flex; align-items: center; padding: 8px 12px; border: 0; gap: 8px }
+  .ms-embedded .ms-table th:first-child::after { content: '全选'; font-weight: 500 }
+  .ms-embedded .ms-table th:not(:first-child) { display: none }
+  .ms-embedded .ms-table tr.ms-personal-row td:not(.ms-empty) { height: auto; padding: 0; text-align: start }
+  .ms-embedded .ms-table tr.ms-personal-row td[data-field]::before { margin-bottom: 3px; font-size: 12px }
+  .ms-embedded .ms-table tr.ms-personal-row:has(input:checked) { background: var(--xg-accent-wash) }
+  .ms-embedded .ms-personal-filters, .ms-embedded .ms-personal-toolbar,.ms-embedded .ms-personal-pager { padding: 10px 12px }
+  .ms-embedded .ms-personal-filters :is([data-ms-name],[data-ms-id]) { width: 100% }
+  .ms-embedded .ms-list-tools, .ms-embedded .ms-personal-pager > div { justify-content: flex-start; margin: 0 }
+  .ms-embedded .ms-personal-filters button, .ms-embedded .ms-personal-filters input:not([type="checkbox"]),
+  .ms-embedded .ms-popover > :is(button,a,label),.ms-embedded .ms-row-actions button { min-height: 44px }
+  .ms-embedded .ms-row-actions button[data-ms-row-more] { width: 44px; min-height: 44px }
 }

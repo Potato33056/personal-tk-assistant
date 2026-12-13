@@ -520,21 +520,39 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
     if(bound.accountId!==accountId)throw changed('商品记录所属妙手账号与当前账号不一致。');
     return nativeRecords(bound,items);
   }
+  function readOnlyItemClient(assertCurrent){
+    return createMiaoshouPageClient({
+      assertCurrent,
+      request:async(path,body,{write})=>{
+        if(write)throw unsent('商品核对仅允许读取。');
+        const response=await fetchImpl(WORKBENCH_ERP+'/api'+path,{method:'POST',body,
+          headers:{'content-type':'application/x-www-form-urlencoded; charset=UTF-8'},cache:'no-store',
+          credentials:'include',redirect:'error',signal:AbortSignal.timeout(9000)});
+        if(!response.ok)throw unsent('无法重读妙手商品，请刷新连接后重试。');
+        return parseSellerJson(await response.text());
+      }
+    });
+  }
+  async function readPublicationTitles(ids,{accountId,shopId}){
+    // Only match an unambiguous detail ID + site + shop. An unassociated item can have no MX row.
+    const client=readOnlyItemClient(async()=>{
+      const current=await connection({includeShops:false});
+      if(!current.erp.connected||current.erp.accountId!==accountId)throw changed('核对上架商品时妙手账号已变化。');
+    });
+    const expected=new Set(ids),titles=new Map();
+    for(const item of await client.readItems('tiktok',ids,'title','MX')){
+      if(!expected.has(item.id)||item.raw.site!=='MX'||String(item.raw.shopId??'')!==shopId)continue;
+      if(titles.has(item.id))throw unsent('同一店铺返回了重复的商品记录，请先在妙手核对。');
+      if(typeof item.raw.title!=='string')throw unsent('未能读取目标店商品标题，请重新核对。');
+      titles.set(item.id,item.title.trim());
+    }
+    return titles;
+  }
   async function verifyShortcutContent(scope,{title,images}){
     const {accountId,erpId,site,shopId}=scope;
     const bound=await open('erp',WORKBENCH_TIKTOK);
     if(bound.accountId!==accountId)throw changed('快捷结果的妙手账号已变化。');
-    const client=createMiaoshouPageClient({
-      assertCurrent:()=>verify(bound),
-      request:async(path,body,{write})=>{
-        if(write)throw unsent('快捷结果核对仅允许读取。');
-        const response=await fetchImpl(WORKBENCH_ERP+'/api'+path,{method:'POST',body,
-          headers:{'content-type':'application/x-www-form-urlencoded; charset=UTF-8'},cache:'no-store',
-          credentials:'include',redirect:'error',signal:AbortSignal.timeout(9000)});
-        if(!response.ok)throw unsent('无法重读实际妙手商品的快捷结果。');
-        return parseSellerJson(await response.text());
-      }
-    });
+    const client=readOnlyItemClient(()=>verify(bound));
     const equalScope=(id,actualSite,actualShop)=>id===erpId&&actualSite===site&&String(actualShop||'')===shopId;
     const conflict=message=>fail(message,{requestNotSent:true,code:'WORKBENCH_SHORTCUT_REVIEW'});
     if(title){
@@ -1487,5 +1505,5 @@ export function createWorkbenchExecutor({chromeApi=globalThis.chrome,checkpoint=
       return current?.connected===true&&!current.verification&&current.documentId===entry.documentId;
     },(kind,tabId)=>onTabAction({kind,tabId,action:'close'}));
   }
-  return {runtime,context:connection,discover,resolveNativeItems,verifyShortcutContent,sourceDetails,editSource,prepareCollection,collect,erp,preparePublication,publish,publication,cleanup,findCollected,verifyCollection:readCollection,verifyAllocations,openVerification,resumeVerification,releaseTabs};
+  return {runtime,context:connection,discover,resolveNativeItems,verifyShortcutContent,readPublicationTitles,sourceDetails,editSource,prepareCollection,collect,erp,preparePublication,publish,publication,cleanup,findCollected,verifyCollection:readCollection,verifyAllocations,openVerification,resumeVerification,releaseTabs};
 }

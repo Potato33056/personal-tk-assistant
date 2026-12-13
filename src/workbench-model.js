@@ -119,7 +119,13 @@ export function validateDraft(d,models,sku,settings,rules){
   return {...d,models:[...new Set(titleModels)]};
 }
 export const collectionSourceId=row=>String(row.collectionReceiptSourceId||row.sid);
-export function productFingerprint(products,shop,accountId){return fingerprint({products:products.map(x=>({id:x.id,sid:x.sid,...(x.collectionReceiptSourceId?{collectionReceiptSourceId:x.collectionReceiptSourceId}:{}),version:x.version,verified:x.verified,draft:x.draft,template:x.template,sourceImages:x.sourceImages,shortcutImageUrls:x.shortcutImageUrls,accountId:x.accountId})),shop,site:'MX',accountId});}
+export function productFingerprint(products,shop,accountId){
+ return fingerprint({products:products.map(x=>({
+  id:x.id,sid:x.sid,...(x.collectionReceiptSourceId?{collectionReceiptSourceId:x.collectionReceiptSourceId}:{}),
+  erpId:x.erpId,verifiedShopId:x.verifiedShopId,editShopId:x.editShopId,temporaryShop:x.temporaryShop,publishBasis:x.publishBasis,
+  version:x.version,verified:x.verified,draft:x.draft,template:x.template,sourceImages:x.sourceImages,shortcutImageUrls:x.shortcutImageUrls,accountId:x.accountId
+ })),shop,site:'MX',accountId});
+}
 export function initialWorkbenchState(){return {version:WORKBENCH_VERSION,revision:0,settings:clone(WORKBENCH_DEFAULTS),products:[],runs:[],approvals:[],capability:null,events:[],runtime:{}};}
 export function classifyWorkbenchIssue(error,row={},stage='',runId=''){
   const message=cleanText(error?.message||'操作未完成，请核对当前商品。',1200),code=String(error?.code||'WORKBENCH_ERROR');

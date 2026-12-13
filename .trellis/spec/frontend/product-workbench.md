@@ -7,6 +7,10 @@ This is an explicitly requested additional module, sourced from the user's phone
 ## Contracts
 
 - Keep native in-panel collection/editing, publication management and task history in their own navigation group and store. Do not iframe localhost or require a separate Python server.
+- Follow [the product management layout](../../../notes/product-workbench.md#ui-step-7) for the embedded Miaoshou workspace. Keep a single source tab list. Use the local task list for verified edit states. Never infer a verified save from an unpublished ERP item.
+- Keep the first collection free of editing and AI until explicitly enabled. Deduplicate pasted links by source ID and preserve manual quantity overrides. Separate the ERP page selection from cross-page local records. Keep filters, identifiers and progress readable in both themes.
+- Publication preview reads only the selected account's MX titles for matching ERP and shop IDs. A known difference prevents approval. Unavailable target data stays pending. Keep typed confirmation, expiration, the original four-field readback and post-submit reconciliation.
+- Keep collection settings separate from editing existing items. A row action targets that row alone. Batch edits require explicit selection and a reviewed set of eligible IDs under the same account and source. Preserve selection on appearance changes and clear it on source changes. Repeated edits and publication previews retain the engine's verification gates.
 - Authenticate privileged WORKBENCH RPC to the extension app.html document. Native website scripts cannot send arbitrary executor jobs.
 - Bind every operation to the real ERP account, exact shop, source ID, document and route. A TikTok seller, browser tab ID or document ID cannot substitute for an ERP account.
 - A newly authorized command for a different live account gets fresh owned tabs/documents. Persist execution runtime per run; ordinary state reads never retarget an old task. Account changes invalidate workbench-owned UI dialogs and delayed confirmation responses.

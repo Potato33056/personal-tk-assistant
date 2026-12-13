@@ -45,11 +45,21 @@ test('页面主动失效使epoch递增，旧面板代次不能再读',async()=>{
   assert.equal(session.pageEpochs[42],8);
   const result=await message({type:'READ_PRODUCTS',options:{contextEpoch:7}});assert.equal(result.ok,false);assert.match(result.error,/重新打开/);
 });
-test('页面控制器仅能取得九个布尔开关，私有设置不外传',async()=>{
+test('页面控制器仅能取得九个布尔开关与两项外观偏好，私有设置不外传',async()=>{
+  local['xinggui.ui.theme']='dark';
+  local['xinggui.ui.density']='compact';
   const result=await message({type:'GET_PAGE_TOOLS'},{...frame,url:currentUrl,frameId:0});
+  assert.deepEqual(result.appearance,{theme:'dark',density:'compact'});
   assert.equal(Object.keys(result.flags).length,9);assert.equal(result.flags.showTikTokSellerBtn,false);assert.equal(JSON.stringify(result).includes('must-not'),false);
   for(const listener of listeners.storage)listener({pageTools:{newValue:local.pageTools}},'local');await new Promise(resolve=>setImmediate(resolve));
   const broadcast=messages.find(item=>item[1]?.type==='PAGE_TOOLS_CHANGED');assert.ok(broadcast);assert.equal(JSON.stringify(broadcast).includes('must-not'),false);
+  const start=messages.length;
+  local['xinggui.ui.theme']='system';
+  local['xinggui.ui.density']='must-not-forward';
+  for(const listener of listeners.storage)listener({'xinggui.ui.theme':{newValue:'system'}},'local');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(messages.slice(start),[[42,{type:'UI_APPEARANCE_CHANGED',appearance:{theme:'system',density:'standard'}},{frameId:0}]]);
+  delete local['xinggui.ui.theme'];delete local['xinggui.ui.density'];
 });
 
 test('商家其他页面也能发起商机读取，公开页面和旧店铺结果仍被拒绝',async()=>{

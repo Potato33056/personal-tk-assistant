@@ -67,7 +67,7 @@
 .dh-workspace label.dh-select-all { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .dh-select-all input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
 .dh-batch-actions button { min-height: 32px; }
-.dh-batch-actions .dh-pending { color: #845619; }
+.dh-batch-actions .dh-pending { color: var(--xg-warning); }
 .dh-draft-count, .dh-batch-message { color: var(--muted); }
 .dh-batch-actions [data-draft-totals] { display: contents; }
 .dh-batch-message { font-size: 12px; padding: 8px 18px; margin: 0; overflow-wrap: anywhere; }
@@ -351,7 +351,7 @@
 .dh-match-status { margin: 9px 0 0; font-size: 11px; }
 .dh-match-actions { justify-content: space-between; margin-top: 8px; }
 .dh-match-actions .dh-match-status { margin: 0; }
-.dh-review { color: #936122; }
+.dh-review { color: var(--xg-warning); }
 .dh-detail-actions { justify-content: space-between; font-size: 12px; }
 
 .dh-model-identity,

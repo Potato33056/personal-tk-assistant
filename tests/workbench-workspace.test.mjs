@@ -1,7 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {workbenchProductState,workbenchProductPage,workbenchPublishableIds,workbenchRunProgress,workbenchRunDisplay} from '../src/workbench-workspace.js';
-import {runSummary} from '../src/workbench-query.js';
+import {runSummary,queryWorkbenchSummaries,workbenchQueryKey} from '../src/workbench-query.js';
+
+test('workbench filters match verified models and ERP IDs across pages without changing selection scope',()=>{
+  const products=Array.from({length:42},(_,i)=>({id:String(i),sid:String(9000+i),accountId:'a',erpId:'ERP-'+i,status:'collected',updatedAt:i}));
+  Object.assign(products[0],{status:'saved_verified',verified:true,latestVerifiedModels:['iPhone 17 Pro','iPhone 17']});
+  Object.assign(products[1],{status:'saved_verified',verified:true,publishPreparation:true,editModelEvidence:{latest:['iPhone 17 Pro Max']}});
+  Object.assign(products[2],{status:'needs_review',pending:{kind:'save'},issue:{kind:'known_failure',retryable:true}});
+  const other={...products[0],id:'other',accountId:'b'};
+  const input={keyword:'erp-0',model:' IPHONE 17 PRO ',page:3};
+  const result=queryWorkbenchSummaries([...products,other],[],'a',input,['0','1','2','other']);
+  assert.deepEqual(result.products,[products[0]]);
+  assert.deepEqual(result.selection,{ids:['0','1','2'],readyIds:['0'],pendingIds:[],issueIds:[]});
+  assert.equal(result.pageInfo.page,1);
+  assert.deepEqual(workbenchProductPage(products,{model:'iPhone 17 Pro'}).rows,result.products);
+  assert.equal(workbenchProductPage(products,{model:'未识别'}).matches.length,40);
+  assert.deepEqual(workbenchProductPage(products,{issueKind:'failure'}).rows,[products[2]]);
+  assert.notEqual(workbenchQueryKey(input),workbenchQueryKey({...input,model:''}));
+});
 
 test('closed collection with a delayed receipt stays pending across summaries and resolves in the original batch',()=>{
   const start=1700000000000;

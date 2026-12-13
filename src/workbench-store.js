@@ -160,7 +160,7 @@ export function createWorkbenchStore({indexedDB=globalThis.indexedDB,name=NAME}=
     }),
     readPage:(accountId,input,selectedIds=[])=>transaction('readonly',async tx=>{
       const query=normalizeWorkbenchQuery(input),productObject=tx.objectStore('productViews'),runObject=tx.objectStore('runViews');
-      if(query.keyword||query.issueKind!=='all'){
+      if(query.keyword||query.model||query.issueKind!=='all'){
         const [products,runs,probeRuns]=await Promise.all([accountId?requestValue(productObject.index('accountId').getAll(accountId)):[],accountId?requestValue(runObject.index('accountId').getAll(accountId)):[],requestValue(runObject.index('visibility').getAll('probe'))]);
         const result=queryWorkbenchSummaries(products,[...runs,...probeRuns],accountId,query,selectedIds);return {...result,products:result.products.map(productSummary),runs:result.runs.map(runSummary),currentRun:result.currentRun?runSummary(result.currentRun):null};
       }
@@ -170,7 +170,7 @@ export function createWorkbenchStore({indexedDB=globalThis.indexedDB,name=NAME}=
       const pages=Math.max(1,Math.ceil(total/query.pageSize)),page=Math.min(query.page,pages),isAll=query.filter==='all',indexName=(isAll?'account':'bucket')+(query.sort==='oldest'?'Updated':'Newest'),prefix=[accountId,isAll?(query.recycle?1:0):query.filter];
       const products=total&&query.view!=='workbench-tasks'?await cursorPage(productObject.index(indexName),prefixRange(prefix),(page-1)*query.pageSize,query.pageSize):[];
       const selection={ids:[],readyIds:[],pendingIds:[],issueIds:[]},selectedRows=accountId?await Promise.all([...new Set(selectedIds)].map(id=>requestValue(productObject.get(id)))):[];
-      for(const row of selectedRows){if(!row||row.accountId!==accountId)continue;selection.ids.push(row.id);if(!row.removed&&row.status==='saved_verified'&&row.verified&&!row.pending)selection.readyIds.push(row.id);if(!row.removed&&['submitted','publish_unknown'].includes(row.status))selection.pendingIds.push(row.id);if(!row.removed&&row.issue?.retryable===true&&!row.pending)selection.issueIds.push(row.id);}
+      for(const row of selectedRows){if(!row||row.accountId!==accountId)continue;selection.ids.push(row.id);if(!row.removed&&row.status==='saved_verified'&&row.verified&&!row.pending&&!row.publishPreparation)selection.readyIds.push(row.id);if(!row.removed&&['submitted','publish_unknown'].includes(row.status))selection.pendingIds.push(row.id);if(!row.removed&&row.issue?.retryable===true&&!row.pending)selection.issueIds.push(row.id);}
       const scopes=accountId?['account:'+accountId,'probe']:['probe'],runCounts=await Promise.all(scopes.map(scope=>requestValue(runObject.index('visibility').count(scope)))),runTotal=runCounts.reduce((a,b)=>a+b,0),runPages=Math.max(1,Math.ceil(runTotal/query.pageSize)),runPage=Math.min(query.page,runPages),nonempty=scopes.filter((scope,index)=>runCounts[index]);
       let runRows=[];
       if(query.view==='workbench-tasks'){

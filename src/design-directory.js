@@ -1,4 +1,7 @@
 import {chooseDesignDirectory} from './duohong-library.js';
+import {createUiAppearance} from './ui-appearance.js';
+
+createUiAppearance({root:document.documentElement});
 
 const button = document.querySelector('button');
 const status = document.querySelector('[role=status]');

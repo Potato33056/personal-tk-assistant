@@ -2,6 +2,7 @@ import {spawnSync} from 'node:child_process';
 
 // Every surface runs in the isolated Chrome for Testing runtime; no user's profile is used.
 const scripts=[
+  'ui-appearance-smoke','native-dialog-appearance-smoke','workbench-product-management-smoke','workbench-publish-preview-smoke',
   'browser-smoke','page-entry-responsive-smoke','page-integration-smoke','page-tools-integration-smoke','ai-history-smoke','ai-history-race-smoke','flash-config-smoke','promotion-progress-smoke','promotion-filter-controls-smoke','promotion-layout-diagnostic','promotion-loading-smoke',
   'image-studio-form-smoke','image-studio-picker-smoke','image-studio-upload-smoke','studio-set-workflows-smoke','studio-workspace-layout-smoke','workspace-responsive-smoke',
   'parity-workspaces-smoke','title-workspace-smoke','title-app-integration-smoke','miaoshou-workspace-smoke',

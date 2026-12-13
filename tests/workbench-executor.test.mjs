@@ -996,6 +996,28 @@ test('cross-store preparation stops if the current SKU order differs from the ve
   assert.deepEqual(calls,['prepareShop','source']);
   assert.equal(f.marks.at(-1).publishPreparation.phase,'prepare');
 });
+test('preview reads only assigned MX titles with a matching ID, store and account, rejecting duplicate records',async()=>{
+  const target={accountId:'account-A',shopId:'shop-1'},ids=['880001','880002'];
+  const item={detailId:ids[0],site:'MX',shopId:target.shopId,title:' Funda '};
+  let calls=0,duplicate=false;
+  const f=fixture({fetchImpl:async(url,options)=>{
+    calls++;
+    assert.equal(url,'https://erp.91miaoshou.com/api/platform/tiktok/move/collect_box/getCollectItemInfoList');
+    const body=new URLSearchParams(options.body);
+    assert.equal(body.get('siteList[0]'),'MX');
+    assert.equal(body.get('detailIds[1]'),ids[1]);assert.equal(body.get('fields[0]'),'title');
+    return Response.json({result:'success',collectItemInfoList:[
+      {...item,shopId:'other-shop'},{...item,detailId:'unknown'},{...item,site:'US'},
+      {...item,detailId:ids[1],shopId:null},item,...(duplicate?[item]:[])
+    ]});
+  }});
+  const executor=f.create();
+  assert.deepEqual(await executor.readPublicationTitles(ids,target),new Map([[ids[0],'Funda']]));
+  duplicate=true;
+  await assert.rejects(executor.readPublicationTitles(ids,target),/重复/);
+  await assert.rejects(executor.readPublicationTitles(ids,{...target,accountId:'other'}),/账号/);
+  assert.equal(calls,2);
+});
 test('shortcut readback compares the exact site, store and selected image position',async()=>{
   let paths=[],images=['https://images.test/old.png','https://images.test/current.png'];
   const title='Funda para teléfono con protección de TPU',scope={accountId:'account-A',erpId:'880001',site:'MX',shopId:'shop-1'};

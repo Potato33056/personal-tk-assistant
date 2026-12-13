@@ -73,6 +73,7 @@ export function productSummary(row){
   const result=Object.fromEntries(fields.filter(key=>row[key]!==undefined).map(key=>[key,clone(row[key])]));
   result.title=workbenchDisplayTitle(row);result.verified=Boolean(row.verified);result.hasDraft=row.hasDraft??Boolean(row.draft);result.hasHistoricalDraft=row.hasHistoricalDraft??Boolean(row.historicalDraft);
   result.hasManualDraft=row.hasManualDraft??Boolean(row.manualDraft);
+  if(row.publishPreparation)result.publishPreparation=true;
   if(row.editModelEvidence?.latest?.length)result.latestVerifiedModels=row.editModelEvidence.latest;
   else if(row.latestVerifiedModels)result.latestVerifiedModels=row.latestVerifiedModels;
   result.hasPending=row.pending?1:0;
@@ -119,7 +120,17 @@ export function runSummary(run){
 export function normalizeWorkbenchQuery(input={}){
   const pageSize=[20,50,100].includes(Number(input.pageSize))?Number(input.pageSize):20;
   const filter=['all','candidate','collected','ready','review','published','pending','running','removed'].includes(input.filter)?input.filter:'all';
-  return {view:['workbench','workbench-publish','workbench-tasks'].includes(input.view)?input.view:'workbench',filter,keyword:String(input.keyword||'').trim().toLocaleLowerCase().slice(0,500),sort:input.sort==='oldest'?'oldest':'newest',page:Math.max(1,Math.floor(Number(input.page)||1)),pageSize,recycle:input.recycle===true,issueKind:String(input.issueKind||'all')};
+  return {view:['workbench','workbench-publish','workbench-tasks'].includes(input.view)?input.view:'workbench',filter,
+    keyword:String(input.keyword||'').trim().toLocaleLowerCase().slice(0,500),
+    model:String(input.model||'').trim().toLocaleLowerCase().slice(0,100),
+    sort:input.sort==='oldest'?'oldest':'newest',page:Math.max(1,Math.floor(Number(input.page)||1)),pageSize,recycle:input.recycle===true,issueKind:String(input.issueKind||'all')};
+}
+export function matchesWorkbenchFields(row,{keyword,model,issueKind}){
+  if(issueKind!=='all'&&row.issue?.kind!==issueKind&&!(issueKind==='failure'&&row.issue?.kind==='known_failure'))return false;
+  if(keyword&&![row.title,row.sourceTitle,row.sid,row.erpId,row.template,row.error].some(value=>String(value??'').toLocaleLowerCase().includes(keyword)))return false;
+  if(!model)return true;
+  const models=row.latestVerifiedModels||row.editModelEvidence?.latest||[];
+  return model==='未识别'?!models.length:models.some(name=>String(name).trim().toLocaleLowerCase()===model);
 }
 export const workbenchQueryKey=(query,selectedIds=[])=>fingerprint({query:normalizeWorkbenchQuery(query),selectedIds:[...new Set(selectedIds.map(String))].sort()});
 export function nextCollectionAlarm(rows,since){
@@ -142,12 +153,11 @@ export function queryWorkbenchSummaries(products,runs,accountId,input={},selecte
     const bucket=productBucket(row);counts[bucket]++;if(!row.removed)counts.all++;
     if(selected.has(row.id)){
       selection.ids.push(row.id);
-      if(!row.removed&&bucket==='ready'&&row.verified&&!row.pending)selection.readyIds.push(row.id);
+      if(!row.removed&&bucket==='ready'&&row.verified&&!row.pending&&!row.publishPreparation)selection.readyIds.push(row.id);
       if(!row.removed&&bucket==='pending')selection.pendingIds.push(row.id);
-      if(!row.removed&&bucket==='review'&&row.issue?.retryable===true)selection.issueIds.push(row.id);
+      if(!row.removed&&row.issue?.retryable===true&&!row.pending)selection.issueIds.push(row.id);
     }
-    if(Boolean(row.removed)!==query.recycle||query.filter!=='all'&&bucket!==query.filter||query.issueKind!=='all'&&row.issue?.kind!==query.issueKind)continue;
-    if(query.keyword&&![row.title,row.sourceTitle,row.sid,row.template,row.error].some(value=>String(value||'').toLocaleLowerCase().includes(query.keyword)))continue;
+    if(Boolean(row.removed)!==query.recycle||query.filter!=='all'&&bucket!==query.filter||!matchesWorkbenchFields(row,query))continue;
     matches.push(row);
   }
   matches.sort((a,b)=>(query.sort==='oldest'?1:-1)*(Number(a.updatedAt||0)-Number(b.updatedAt||0))||a.id.localeCompare(b.id));

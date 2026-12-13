@@ -101,6 +101,10 @@ try {
     worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   }
   assert.ok(await worker.evaluate(async origin => chrome.permissions.contains({origins:[origin+'/*']}), duohong));
+  // Keep this UI test offline. A new profile would otherwise attempt the
+  // regular phone-model catalog refresh on the first workbench visit.
+  const seed=JSON.parse(await fs.readFile(path.join(dist,'workbench-assets','phone-models.json'),'utf8'));
+  await worker.evaluate(seed=>chrome.storage.local.set({'workbench-phone-models-v1':{...seed,version:1,attemptedAt:Date.now()}}),seed);
   let scripts;
   for (let i=0; i<40; i++) {
     scripts=await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts());
@@ -264,38 +268,72 @@ try {
     const row=panel.locator('.ms-personal-row').filter({hasText:sample.title});
     await row.waitFor();
     assert.equal(await panel.locator('[data-nav=workbench]').count(),0);
-    assert.equal(await panel.locator('[data-ms-source=public],[data-wb-collection=records]').count(),0);
-    await panel.getByRole('heading',{name:'创建采集改品任务',exact:true}).waitFor();
+    assert.equal(await panel.locator('[data-ms-source=public]').count(),0);
+    await panel.getByRole('heading',{name:'商品管理',level:1,exact:true}).waitFor();
+    const tabs=panel.locator('[data-wb-collection]'),create=panel.locator('dialog[data-wb=create]');
+    assert.deepEqual(await tabs.evaluateAll(nodes=>nodes.map(n=>n.dataset.wbCollection)),['tiktok','records','store']);
+    for(const [id,label] of [['tiktok','妙手采集箱'],['records','工作台商品'],['store','店铺商品']]){
+      const tab=panel.locator('[data-wb-collection='+id+']');
+      assert.equal(await tab.isVisible(),true);
+      assert.ok((await tab.innerText()).includes(label));
+    }
+    assert.equal(await create.isVisible(),false);
+    assert.equal(await panel.locator('[data-wb-action=new-collection]').isVisible(),true);
+    assert.equal(await panel.locator('[data-ms-action=workbench]').isDisabled(),true);
     if(i===0){
       assert.ok(!calls.some(pathname=>/getGroupList|getGroupIdAndDetailCountMap/.test(pathname)));
       await panel.locator('[data-wb-action=settings]').click();
       await panel.getByRole('heading',{name:'工作台设置',exact:true}).waitFor();
       await panel.locator('dialog[open] [data-wb-action=close-dialog]').first().click();
-      await panel.locator('[data-wb=source-mode]').selectOption('links');
-      await panel.locator('[name=urls]').fill('https://www.shein.com.mx/p-p-1234567.html\nhttps://www.shein.com.mx/p-p-1234567.html?share=1');
-      assert.match(await panel.locator('[data-wb=mode-help]').innerText(),/有效货源 1 件 · 重复 1 条/);
+      await panel.locator('[data-wb-action=new-collection]').click();
+      await create.getByRole('heading',{name:'新建采集',exact:true}).waitFor();
+      assert.equal(await create.locator('[data-wb=auto-edit]').isChecked(),false);
+      assert.equal(await create.locator('[data-wb=shop]').isVisible(),false);
+      await create.locator('[data-wb=auto-edit]').check();
+      assert.equal(await create.locator('[data-wb=shop]').isVisible(),true);
       await panel.locator('[data-wb-action=links]').click();
+      await panel.locator('[name=urls]').fill('https://www.shein.com.mx/p-p-1234567.html\nhttps://www.shein.com.mx/p-p-1234567.html?share=1');
+      assert.match(await panel.locator('[data-wb=link-summary]').innerText(),/有效货源 1 件 · 重复 1 条/);
+      await panel.locator('[data-wb-action=auto-source]').click();
       await panel.locator('[name=urls]').waitFor({state:'hidden'});
-      await panel.getByText('仅采集',{exact:true}).click();
+      await create.locator('[data-wb=auto-edit]').uncheck();
       assert.equal(await panel.locator('[data-wb=shop]').isDisabled(),true);
-      await panel.getByText('仅改品',{exact:true}).click();
-      assert.ok(await panel.locator('[data-wb=start]').isDisabled());
+      assert.match(await create.locator('[data-wb=mode-help]').innerText(),/本次不调用 AI/);
+      await create.locator('[data-wb-action=close-create]').first().click();
+      await create.waitFor({state:'hidden'});
+      assert.equal(await panel.locator('[data-ms-action=workbench]').isDisabled(),true);
       assert.ok(await row.isVisible());
       await row.locator('[data-ms-row]').check();
+      await panel.locator('[data-ms-action=workbench]').click();
+      const review=create.locator('[data-wb=edit-review]');
+      await review.waitFor();
       assert.equal(await panel.locator('[name=quantity]').inputValue(),'1');
-      assert.match(await panel.locator('[data-wb=mode-help]').innerText(),/已选 1 件/);
-      await panel.locator('[data-wb-filter=all]').click();
+      assert.match(await review.innerText(),/已选 1 件[\s\S]*实际处理 1 件/);
+      assert.ok((await review.innerText()).includes(sample.id));
+      assert.equal(await create.locator('[data-wb=create-fields]').isVisible(),false);
+      await create.locator('[data-wb-action=close-create]').first().click();
+      await create.waitFor({state:'hidden'});
+      await panel.locator('[data-wb-collection=records]').click();
       await panel.locator('#wb-records').waitFor();
-      assert.equal(await panel.locator('[name=quantity]').inputValue(),'0');
-      assert.ok(await panel.locator('[data-wb=start]').isDisabled());
-      assert.equal(await panel.locator('[data-ms-source=tiktok]').getAttribute('aria-selected'),'true');
+      assert.equal(await panel.locator('[data-wb=selected]').textContent(),'已选 0 件');
+      assert.ok(await panel.locator('[data-wb-action=edit-selected]').isDisabled());
+      assert.equal(await panel.locator('[data-ms-source=tiktok]').getAttribute('aria-selected'),'false');
+      assert.equal(await panel.locator('[data-wb-collection=records]').getAttribute('aria-selected'),'true');
       assert.equal(await panel.locator('[data-wb-filter=all]').getAttribute('aria-selected'),'true');
       await panel.locator('[data-wb=search]').waitFor();
-      await panel.locator('.wb-note').waitFor();
-      await panel.getByText('采集并改品',{exact:true}).click();
+      await panel.locator('#wb-records .wb-note').waitFor();
+      await panel.locator('[data-wb-action=new-collection]').click();
+      assert.equal(await create.locator('[data-wb=auto-edit]').isChecked(),false);
+      await create.locator('[data-wb=auto-edit]').check();
+      assert.equal(await create.locator('[data-wb=shop]').isEnabled(),true);
+      await create.locator('[data-wb-action=close-create]').first().click();
+      await create.waitFor({state:'hidden'});
       await panel.locator('[data-wb-in-box]').click();
       await row.waitFor();
-      await panel.locator('.wb-note').waitFor({state:'hidden'});
+      assert.equal(await row.locator('[data-ms-row]').isChecked(),false);
+      assert.equal(await panel.locator('[data-ms-action=workbench]').isDisabled(),true);
+      await panel.locator('#wb-records .wb-note').waitFor({state:'hidden'});
+      await panel.locator('[data-wb-collection=records]').click();
       await panel.locator('[data-wb-filter=ready]').click();
       await panel.getByText('暂无待上架商品',{exact:true}).waitFor();
       await panel.locator('[data-wb-action=recycle]').click();
@@ -305,15 +343,15 @@ try {
       await panel.getByText('共 0 件',{exact:true}).waitFor();
       assert.deepEqual(await panel.locator('[data-ms-shops]').evaluate(select=>Array.from(select.selectedOptions,option=>option.value)),[sample.shopId]);
       await panel.locator('[data-wb=tk-filters]').waitFor({state:'hidden'});
-      for(const [view,label] of [['workbench-publish','上架管理'],['workbench-tasks','任务记录'],['miaoshou-native','采集箱改品']]){
+      for(const [view,label] of [['workbench-publish','上架管理'],['workbench-tasks','任务记录'],['miaoshou-native','商品管理']]){
         await panel.locator('[data-nav="'+view+'"]').click();
         await panel.getByRole('heading',{name:label,exact:true,level:1}).waitFor();
         assert.equal(await panel.locator('[data-nav=workbench-publish]').count(),1);
       }
       await row.waitFor();
-      report.checks.push('TikTok 采集箱内可切换在箱商品、任务状态和商品回收站；设置、三种任务入口和上架管理可达');
+      report.checks.push('三个来源并列可达，切换后清空本页选择。新建采集、自动改品、勾选改品核对、任务状态、回收站及上架管理均可操作');
     }else{
-      for(const name of ['上架管理','采集箱改品']){
+      for(const name of ['上架管理','商品管理']){
         await panel.getByRole('button',{name:'主菜单',exact:true}).click();
         await panel.getByRole('button',{name,exact:true}).click();
         await panel.getByRole('heading',{name,exact:true,level:1}).waitFor();
@@ -330,7 +368,7 @@ try {
     if(i===0)await panel.locator('.wb-unified').screenshot({path:path.join(reports,'miaoshou-unified-workbench.png')});
     const choice=row.locator('[data-ms-row]');
     await choice.click();
-    // Choosing a product repaints the list and replaces the checkbox.
+    // Re-read the selected checkbox after any in-place toolbar update or list repaint.
     await row.locator('[data-ms-row]:checked').waitFor();
     assert.deepEqual(JSON.parse(await choice.getAttribute('data-ms-row')),[sample.id,sample.shopId]);
     await row.locator('[data-ms-single=detail]').click();

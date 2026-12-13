@@ -80,6 +80,35 @@ test('compatible copy is reused after a known-unsent save failure',async()=>{
   assert.equal(state.products[0].status,'saved_verified');assert.equal(state.runs[0].calls.length,1);assert.equal(state.products[0].reuse.copy.status,'reused');assert.equal(state.products[0].reuse.nextCalls,0);
 });
 
+test('a new account never inherits an overlapping poll from another window',async()=>{
+  const state=initialWorkbenchState();
+  state.products=[{id:'local-A',sid:'12345',accountId:'A',status:'collected',updatedAt:1}];
+  const f=fixture(state);
+  const before=await f.engine.state({query:{}},1);
+  assert.equal(before.products.length,1);
+  const context=f.exec.context;
+  let started,release;
+  const pending=new Promise(resolve=>{started=resolve;});
+  const held=new Promise(resolve=>{release=resolve;});
+  let first=true;
+  f.exec.context=async options=>{
+    const result=await context(options);
+    if(first){first=false;started();await held;}
+    return result;
+  };
+  const previous=f.engine.state({query:{}},1);
+  await pending;
+  f.setAccount('B');
+  const next=f.engine.state({query:{},selectedIds:['local-A']},2);
+  await new Promise(resolve=>setImmediate(resolve));
+  release();
+  const [oldPage,newPage]=await Promise.all([previous,next]);
+  assert.equal(oldPage.connection.erp.accountId,'A');
+  assert.equal(newPage.connection.erp.accountId,'B');
+  assert.deepEqual(newPage.products,[]);
+  assert.deepEqual(newPage.selection.ids,[]);
+});
+
 test('idle polling observes real identity but reuses shops only within that freshly observed account',async()=>{
   const f=fixture();await f.engine.state({query:{}});await f.engine.state({query:{}});assert.equal(f.calls.filter(call=>call[0]==='context'&&call[1]?.includeShops===true).length,0); // first fallback context() has undefined
   assert.equal(f.calls.filter(call=>call[0]==='context').length,3);

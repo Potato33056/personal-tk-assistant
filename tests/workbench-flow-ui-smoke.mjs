@@ -5,7 +5,7 @@ import {performance} from 'node:perf_hooks';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 
 const origin='http://127.0.0.1:4388';
-const fixture=`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/workbench-workspace.css"><style>#app{overflow:auto}main{padding:20px;overflow:auto;height:100vh}</style><div id="app"><main><div id="host"></div></main></div><dialog></dialog><script type="module">
+const fixture=`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/workbench-workspace.css"><style>#app{overflow:auto}main{padding:20px;overflow:auto;height:100vh}</style><div id="app"><main><div id="host"></div></main></div><dialog id="modal"></dialog><script type="module">
 import {mountProductWorkbench,workbenchProductPage} from '/workbench-workspace.js';
 self.calls=[];self.payloads=[];self.notifications=[];self.pendingStates=[];self.pendingDetails=[];self.account='fixture-account';self.revision=1;self.holdState=false;self.holdDetail=false;
 self.settings={temporaryShop:'模拟改品店',latestModels:['iPhone 16'],modelsReferenceUrl:'https://example.test/models',modelsReviewedOn:new Date().toISOString().slice(0,10),maxApiCalls:30,maxCallsPerProduct:4};
@@ -26,11 +26,17 @@ self.request=async(action,payload={})=>{self.calls.push({action,payload});
  }
  if(action==='verifyCollectionBatch')return {results:[{collectionCheck:'missing'}]};
  if(action==='shortcutChoices')return {choices:[{kind:'title',title:'Funda verificada para iPhone 16',ref:{kind:'title',site:'MX',receipt:'saved-title'}}]};
- if(action==='previewPublish'){const result={token:'fixture-publish-token',shop:payload.shop,site:'MX',expiresAt:Date.now()+600000,products:self.rows.filter(row=>payload.ids.includes(row.id))};if(self.holdPreview)await new Promise(resolve=>self.releasePreview=resolve);return result;}
+ if(action==='previewPublish'){
+  const shop=(self.shops||[{id:'shop-mx',name:'模拟改品店',site:'MX'}]).find(item=>item.id===payload.shop);
+  if(!shop)throw new Error('Unknown shop ID');
+  const result={token:'fixture-publish-token',shop:shop.nick||shop.name,site:shop.site,expiresAt:Date.now()+600000,products:self.rows.filter(row=>payload.ids.includes(row.id))};
+  if(self.holdPreview)await new Promise(resolve=>self.releasePreview=resolve);
+  return result;
+ }
  if(action==='resumeVerification'){self.run.status='queued';self.run.waiting=null;self.revision++;}
  return {accepted:true};
 };
-self.mount=(view,collection)=>{self.runner?.destroy();self.runner=mountProductWorkbench(document.querySelector('#host'),{view,collection,request:self.request,modal:document.querySelector('dialog'),notify:message=>self.notifications.push(message)});};self.mount('workbench');self.ready=true;
+self.mount=(view,collection)=>{self.runner?.destroy();self.runner=mountProductWorkbench(document.querySelector('#host'),{view,collection,request:self.request,modal:document.querySelector('#modal'),notify:message=>self.notifications.push(message)});};self.mount('workbench');self.ready=true;
 </script>`;
 const report={realShop:false,realAI:false,externalRequests:0,checks:[],benchmarks:[]};
 const browser=await chromium.launch({executablePath:testChromeExecutable(path.resolve('reports')),headless:true});
@@ -42,12 +48,35 @@ try{
  report.checks.push('1k/5k/10k use bounded 20-row summary payloads and render 20 rows without lazy data or paid actions');
  await page.evaluate(()=>{self.retainedRow=document.querySelector('[data-wb-row="row-0"]');return self.runner.refresh();});assert.equal(await page.evaluate(()=>self.payloads.at(-1).unchanged),true);assert.equal(await page.evaluate(()=>self.retainedRow===document.querySelector('[data-wb-row="row-0"]')),true);assert.ok(await page.evaluate(()=>self.calls.filter(call=>call.action==='state').at(-1).payload.knownQueryKey));
  report.checks.push('unchanged revision/query handshake omits lists and retains mounted rows');
- await page.locator('[data-wb-select="row-0"]').check();await page.locator('[data-wb-action=next]').click();await page.locator('[data-wb-row="row-20"]').waitFor();await page.locator('[data-wb-select="row-20"]').check();await page.locator('[data-wb-action=preview-publish]').click();await page.locator('[data-wb-publish-shop]').selectOption('模拟改品店');await page.locator('[data-wb-action=load-publish]').click();await page.locator('[data-wb-confirm-text]').waitFor();assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='previewPublish').payload.ids),['row-0','row-20']);await page.keyboard.press('Escape');
+ await page.evaluate(async()=>{
+   const {createUiAppearance}=await import('./ui-appearance.js');
+   self.appearance=createUiAppearance({root:document.documentElement,external:true});
+ });
+ for(const id of ['row-0','row-4'])await page.locator('[data-wb-select="'+id+'"]').check();
+ const preserve=await page.evaluate(()=>{
+   const before=self.calls.length;
+   const selected=[...document.querySelectorAll('[data-wb-select]:checked')];
+   self.appearance.sync({theme:'dark',density:'compact'});
+   return {ids:selected.filter(n=>n.isConnected&&n.checked).map(n=>n.dataset.wbSelect),requests:self.calls.length-before};
+ });
+ assert.deepEqual(preserve,{ids:['row-0','row-4'],requests:0});
+ await page.locator('[data-wb-select="row-4"]').uncheck();
+ await page.evaluate(()=>self.appearance.sync({theme:'light',density:'standard'}));
+ report.checks.push('theme and density changes retain both selected records without a business request');
+ await page.locator('[data-wb-select="row-0"]').check();await page.locator('[data-wb-action=next]').click();await page.locator('[data-wb-row="row-20"]').waitFor();await page.locator('[data-wb-select="row-20"]').check();
+ await page.locator('[data-wb-action=preview-publish]').click();await page.locator('[data-wb-publish-shop]').selectOption('shop-mx');await page.locator('[data-wb-action=load-publish]').click();
+ await page.locator('[data-wb-confirm-text]').waitFor();
+ assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='previewPublish').payload),{ids:['row-0','row-20'],shop:'shop-mx'});
+ assert.equal(await page.locator('[data-wb-confirm-text]').getAttribute('placeholder'),'发布到 模拟改品店');
+ await page.keyboard.press('Escape');
  report.checks.push('cross-page selection retains exact eligible IDs and publication still requires explicit confirmation');
  await page.locator('[data-wb-action=previous]').click();await page.locator('[data-wb-row="row-0"]').waitFor();await page.evaluate(()=>{self.holdState=true;void self.runner.refresh();});await page.waitForFunction(()=>self.pendingStates.length===1);await page.locator('[data-wb=search]').fill('Case 9999');await page.waitForTimeout(210);await page.evaluate(()=>{self.holdState=false;self.pendingStates.splice(0).forEach(resolve=>resolve());});await page.locator('[data-wb-row="row-9999"]').waitFor();assert.equal(await page.locator('[data-wb-row]').count(),1);assert.equal(await page.locator('[data-wb=search]').inputValue(),'Case 9999');
  report.checks.push('a deferred old query cannot overwrite a newer search or its input');
  await page.locator('[data-wb=search]').fill('');await page.locator('[data-wb-row="row-0"]').waitFor();await page.locator('[data-wb-row="row-0"] [data-wb-action=detail]').click();await page.locator('[data-wb-reuse]').waitFor();assert.equal(await page.locator('[data-wb-mismatches]').innerText(), '保存核验差异\n描述图片：重开后图片数量与预期不一致');assert.match(await page.locator('.wb-original-copy').innerText(),/Original product details/);assert.match(await page.locator('[data-wb-reuse]').innerText(),/预计调用 1 次/);await page.screenshot({path:'reports/workbench-flow-ui-detail.png',animations:'disabled'});await page.keyboard.press('Escape');
- await page.locator('[data-wb-row="row-0"] [data-wb-action=product-records]').click();await page.getByText('模拟步骤 0',{exact:true}).waitFor();await page.locator('[data-wb-action=records-next]').click();await page.getByText('模拟步骤 20',{exact:true}).waitFor();assert.equal(await page.locator('.wb-events li').count(),20);await page.keyboard.press('Escape');await page.locator('[data-wb-action=templates]').click();await page.locator('[data-wb-template-grid] strong').filter({hasText:'TPU'}).waitFor();await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>self.calls.filter(call=>call.action==='catalog').length),1);
+ await page.locator('[data-wb-row="row-0"] [data-wb-action=more-row]').click();
+ await page.locator('[data-wb-row="row-0"] [data-wb-action=product-records]').click();await page.getByText('模拟步骤 0',{exact:true}).waitFor();await page.locator('[data-wb-action=records-next]').click();await page.getByText('模拟步骤 20',{exact:true}).waitFor();assert.equal(await page.locator('.wb-events li').count(),20);await page.keyboard.press('Escape');
+ await page.locator('[data-wb-action=more-tools]').click();
+ await page.locator('[data-wb-action=templates]').click();await page.locator('[data-wb-template-grid] strong').filter({hasText:'TPU'}).waitFor();await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>self.calls.filter(call=>call.action==='catalog').length),1);
  report.checks.push('detail, mismatch/provenance review, 20-event record pages and catalog load only when explicitly opened');
  await page.evaluate(()=>{self.run.note='执行标签的网址已变化，请核对任务后重试。';self.revision++;return self.runner.refresh();});
  await page.locator('[data-wb-action=run-detail]').click();
@@ -56,7 +85,7 @@ try{
  await page.locator('dialog[open]').getByText('已请求重新核对',{exact:true}).waitFor();
  await page.keyboard.press('Escape');
  await page.evaluate(()=>{delete self.run.note;self.revision++;return self.runner.refresh();});
- await page.evaluate(()=>{self.holdPreview=true;});await page.locator('[data-wb-action=preview-publish]').click();await page.locator('[data-wb-publish-shop]').selectOption('模拟改品店');await page.locator('[data-wb-action=load-publish]').click();await page.waitForFunction(()=>typeof self.releasePreview==='function');await page.keyboard.press('Escape');await page.evaluate(()=>{self.holdPreview=false;self.releasePreview();});await page.waitForFunction(()=>document.querySelector('[data-wb=start]').disabled===false);assert.equal(await page.locator('dialog[open]').count(),0);
+ await page.evaluate(()=>{self.holdPreview=true;});await page.locator('[data-wb-action=preview-publish]').click();await page.locator('[data-wb-publish-shop]').selectOption('shop-mx');await page.locator('[data-wb-action=load-publish]').click();await page.waitForFunction(()=>typeof self.releasePreview==='function');await page.keyboard.press('Escape');await page.evaluate(()=>{self.holdPreview=false;self.releasePreview();});await page.waitForFunction(()=>document.querySelector('[data-wb-action=preview-publish]').disabled===false);assert.equal(await page.locator('dialog[open]').count(),0);
  report.checks.push('canceling an in-flight publication preview prevents a late confirmation from reopening');
  await page.evaluate(()=>{self.detailOverride={status:'needs_review',pending:{id:'save-unknown',kind:'save'},saveExpected:{title:'Saved title'}};});await page.locator('[data-wb-row="row-0"] [data-wb-action=detail]').click();await page.locator('[data-wb-action=detail-check-save]').click();await page.waitForFunction(()=>self.calls.some(call=>call.action==='checkSave'));assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='checkSave').payload),{id:'row-0'});assert.equal(await page.evaluate(()=>self.calls.some(call=>['saveDraft','start'].includes(call.action))),false);await page.keyboard.press('Escape');await page.evaluate(()=>{self.detailOverride=null;});
  report.checks.push('unknown save offers its exact readonly result check without triggering AI or another save');
@@ -85,7 +114,16 @@ try{
  await page.keyboard.press('Escape');
  await page.evaluate(()=>{self.detailOverride=null;self.shops=null;self.revision++;return self.runner.refresh();});
  report.checks.push('failure re-verification binds the chosen store and version, and cross-store recovery exposes save readback rather than publishing');
+ const create=page.locator('dialog[data-wb=create]');
+ const openCreate=async()=>{await page.locator('[data-wb-action=new-collection]').click();await create.waitFor();};
+ const cancelCreate=async()=>{await create.locator('[data-wb-action=close-create]').first().click();await create.waitFor({state:'hidden'});};
+ await openCreate();
+ assert.equal(await create.locator('[data-wb=auto-edit]').isChecked(),false);
+ await create.locator('[data-wb=auto-edit]').check();
+ assert.equal(await create.locator('[data-wb=shop]').inputValue(),'shop-mx');
  await page.locator('[name=quantity]').fill('7');await page.evaluate(()=>{self.holdState=true;void self.runner.refresh();});await page.waitForFunction(()=>self.pendingStates.length===1);const startBox=await page.locator('[data-wb=start]').boundingBox();await page.mouse.move(startBox.x+startBox.width/2,startBox.y+startBox.height/2);await page.mouse.down();await page.evaluate(()=>{self.revision++;self.holdState=false;self.pendingStates.splice(0).forEach(resolve=>resolve());});await page.mouse.up();await page.waitForFunction(()=>self.calls.filter(call=>call.action==='start').length===1);assert.equal(await page.locator('[name=quantity]').inputValue(),'7');
+ await create.waitFor({state:'hidden'});
+ assert.deepEqual(await page.evaluate(()=>self.calls.filter(call=>call.action==='start').map(call=>call.payload)),[{workflow:'collect_edit',quantity:7,urls:[],temporaryShop:'shop-mx'}]);
  report.checks.push('paged state arrival between pointer down/up preserves the adjacent submit and dispatches once');
  const cardActions=page.locator('[data-wb="current-task"] .wb-task-actions button');
  const taskDialog=page.locator('dialog[open]');
@@ -241,9 +279,14 @@ try{
  assert.deepEqual(await page.evaluate(()=>self.calls.find(call=>call.action==='acknowledge').payload),{runId:'run-original',pendingId:'fixture-pending-ai'});
  await page.evaluate(()=>{delete self.run.pending;self.revision++;return self.runner.refresh();});
  report.checks.push('task details prioritize pending items, keep secondary operations and records collapsed, preserve pagination, and bind targeted retry to its original item');
- await page.locator('label.wb-mode').filter({hasText:'仅采集'}).click();
+ await openCreate();
+ await create.locator('[data-wb=auto-edit]').uncheck();
  assert.equal(await page.locator('[name=shop]').isVisible(),false);
- await page.locator('label.wb-mode').filter({hasText:'采集并改品'}).click();
+ assert.equal(await create.locator('[data-wb=shop]').isDisabled(),true);
+ assert.match(await create.locator('[data-wb=mode-help]').innerText(),/本次不调用 AI/);
+ await create.locator('[data-wb=auto-edit]').check();
+ assert.equal(await create.locator('[data-wb=shop]').isVisible(),true);
+ await cancelCreate();
  await page.evaluate(()=>{delete self.run.collectionQuota;delete self.run.collectionActions;self.run.workflow='collect_edit';self.run.status='finished';self.revision++;return self.runner.refresh();});
  report.checks.push('full collection quota offers only readback, shows expired automatic checks and retains collapsible item titles and audit events');
  await page.evaluate(()=>{self.holdDetail=true;});await page.locator('[data-wb-row="row-0"] [data-wb-action=detail]').click();await page.waitForFunction(()=>self.pendingDetails.length===1);await page.evaluate(()=>{self.account='other-fixture-account';self.revision++;return self.runner.refresh();});await page.evaluate(()=>{self.holdDetail=false;self.pendingDetails.splice(0).forEach(resolve=>resolve());});assert.equal(await page.locator('dialog[open]').count(),0);
@@ -260,8 +303,10 @@ try{
    self.modelCatalog={version:1,sources:[{id:'apple',name:'Apple',url:'https://support.apple.com/en-us/108044',checkedAt:Date.now(),models:['iPhone 18 Pro','iPhone 17 Pro','iPhone 16']}]};
    self.shops=[{id:'id-a',name:'Platform A',nick:'SY-71',site:'MX'},{id:'id-b',name:'Platform B',nick:'SY-72',site:'MX'}];self.revision++;return self.runner.refresh();
  });
+ await openCreate();
  await page.locator('[name=shop]').selectOption('id-b');
  assert.equal(await page.locator('[name=shop]').locator('option:checked').textContent(),'SY-72 · MX');
+ await cancelCreate();
  await page.evaluate(()=>{const marker=document.createElement('div');marker.className='shell embedded';marker.hidden=true;document.body.append(marker);});
  await page.locator('[data-wb-action=settings]').click();
  const settingsBox=await page.locator('dialog[open]').boundingBox();assert.ok(settingsBox.y>=64&&settingsBox.y+settingsBox.height<=844);
@@ -294,14 +339,21 @@ try{
    const selection={items:[item],ready:true,accountId:self.account,source:'tiktok'};
    self.modelCatalog=null;self.readiness={providerReady:true,capabilityReady:false};
    self.mount('workbench',{source:'tiktok',sources:{tiktok:'TikTok 采集箱',store:'店铺产品'},mount(host,_change,select){
+     const edit=document.createElement('button');edit.type='button';edit.textContent='勾选改品';
+     edit.addEventListener('click',()=>select(selection));host.append(edit);
      const button=document.createElement('button');button.textContent='复用快捷结果';button.type='button';
      button.addEventListener('click',()=>select(selection,{reuseShortcuts:true}));host.append(button);
-     return {getSelection:()=>selection,selectSource:()=>true,destroy:()=>button.remove(),refresh:async()=>{}};
+     return {getSelection:()=>selection,selectSource:()=>true,destroy:()=>{button.remove();edit.remove();},refresh:async()=>{}};
    }});
  });
- await page.locator('[name=workflow][value=edit]').check();
+ await page.locator('[data-wb-action=settings]:enabled').waitFor();
+ await page.getByRole('button',{name:'勾选改品',exact:true}).click();
+ await create.locator('[data-wb=edit-review]').waitFor();
+ assert.match(await create.locator('[data-wb=edit-review]').innerText(),/已选 1 件[\s\S]*实际处理 1 件/);
  await page.locator('[name=shop]').selectOption('id-b');
  await page.locator('[data-wb=start]:enabled').waitFor();
+ await cancelCreate();
+ assert.equal(await page.evaluate(()=>self.calls.filter(call=>call.action==='start'||call.action==='probe').length),before);
  report.checks.push('configured AI allows edit start without a capability test or model catalogue');
  await page.getByRole('button',{name:'复用快捷结果',exact:true}).click();
  await page.locator('[data-wb-shortcut-ref]').waitFor();
@@ -340,6 +392,11 @@ try{
  assert.doesNotMatch(await taskDialog.innerText(),/已结束|未达目标/);
  assert.equal(await taskDialog.locator('.wb-task-pending button').count(),0);
  assert.equal(await primary.count(),0);
+ const pendingState=await dialogState.elementHandle();
+ await page.evaluate(()=>self.appearance.sync({theme:'dark',density:'compact'}));
+ assert.equal(await pendingState.evaluate(node=>node.isConnected&&!!node.closest('dialog[open]')),true);
+ assert.equal(await dialogState.innerText(),'等待入箱核验');
+ assert.equal(await taskDialog.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(23, 36, 58)');
  await page.evaluate(()=>{
    Object.assign(self.run,{status:'finished',updatedAt:Date.now(),progress:{processed:1,succeeded:1},note:'已确认入箱 1 / 1 件。'});
    delete self.run.collectionAwaitingSince;

@@ -7,6 +7,7 @@ import {createFlashSaleBatch,fetchFlashSaleProductsInPage,readFlashSalePage,veri
 import {getPromotionSnapshot,savePromotionSnapshot,invalidatePromotionSnapshot,clearProductSnapshots,discardProductCache} from './product-cache.js';
 import {createPromotionExclusionStore} from './promotion-exclusions.js';
 import {readShopHealth,fetchShopHealthRequestInPage} from './shop-health-adapter.js';
+import {readUiAppearance,uiAppearanceKeys} from './ui-appearance.js';
 import {searchOpportunityCollection,searchDomesticCollectionProductsRaw,saveOpportunitySubmittedIds,saveOpportunitySubmissionRecord} from './opportunity-actions.js';
 import {submitOpportunityRelation,fetchOpportunityRelationInPage} from './opportunity-write-adapter.js';
 import {listFlashSalesPage,destroyFlashSale} from './flash-sale-end-adapter.js';
@@ -90,7 +91,17 @@ chrome.runtime.onInstalled.addListener(syncOrderEntry);
 chrome.runtime.onStartup?.addListener(syncOrderEntry);
 chrome.permissions?.onAdded?.addListener(syncOrderEntry);
 chrome.permissions?.onRemoved?.addListener(syncOrderEntry);
+let appearanceBroadcast=Promise.resolve();
 chrome.storage.onChanged.addListener((changes,area)=>{
+  if(area==='local'&&Object.values(uiAppearanceKeys).some(key=>Object.hasOwn(changes,key))){
+    // Send only normalized appearance values. PAGE_TOOLS_CHANGED tears down active tools.
+    appearanceBroadcast=appearanceBroadcast.then(async()=>{
+      const values=await chrome.storage.local.get(Object.values(uiAppearanceKeys));
+      const message={type:'UI_APPEARANCE_CHANGED',appearance:readUiAppearance(values)};
+      const tabs=await chrome.tabs.query({});
+      await Promise.allSettled(tabs.filter(tab=>tab.id).map(tab=>chrome.tabs.sendMessage(tab.id,message,{frameId:0})));
+    }).catch(()=>{});
+  }
   if(area==='local'&&changes.pageTools)chrome.tabs.query({}).then(tabs=>{for(const tab of tabs)if(tab.id)chrome.tabs.sendMessage(tab.id,{type:'PAGE_TOOLS_CHANGED',flags:publicPageTools(changes.pageTools.newValue)},{frameId:0}).catch(()=>{});});
 });
 chrome.action.onClicked.addListener(async tab=>{
@@ -273,7 +284,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       await bound.assertCurrent();return result?.result??null;})().then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,scopeChanged:!!error.scopeChanged}));return true;
   }
   if(message?.type==='GET_PAGE_TOOLS'&&sender.tab?.id&&sender.frameId===0&&/^https:/.test(sender.url||'')){
-    Promise.all([chrome.storage.local.get('pageTools'),epochsReady]).then(([value])=>respond({ok:true,flags:publicPageTools(value.pageTools),epoch:epochs.get(sender.tab.id)||0}));return true;
+    Promise.all([chrome.storage.local.get(['pageTools',...Object.values(uiAppearanceKeys)]),epochsReady]).then(([value])=>respond({ok:true,flags:publicPageTools(value.pageTools),appearance:readUiAppearance(value),epoch:epochs.get(sender.tab.id)||0}));return true;
   }
   if(message?.type==='PAGE_CONTEXT_CHANGED'&&sender.tab?.id&&sender.frameId===0&&/^https:/.test(sender.url||'')){
     epochsReady.then(()=>{const previous=epochs.get(sender.tab.id)||0;void videoToolsBridge?.cancelTab?.(sender.tab.id,previous);void creatorToolsBridge?.cancelTab?.(sender.tab.id,previous);const epoch=previous+1;epochs.set(sender.tab.id,epoch);dropMetrics(sender.tab.id);chrome.storage.session.set({pageEpochs:Object.fromEntries(epochs)});chrome.tabs.sendMessage(sender.tab.id,{type:'PAGE_CONTEXT_INVALIDATED',epoch}).catch(()=>{});respond({ok:true,epoch});});return true;

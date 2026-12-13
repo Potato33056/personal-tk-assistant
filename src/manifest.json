@@ -75,6 +75,16 @@
   ],
   "web_accessible_resources": [
     {
+      "resources": ["ui-theme.css", "ui-appearance.js"],
+      "matches": [
+        "https://*.tiktok.com/*", "https://*.tiktokglobalshop.com/*",
+        "https://*.tiktokshopglobalselling.com/*", "https://*.tokopedia.com/*",
+        "https://*.tiktokshop.com/*", "https://*.fastmoss.com/*",
+        "https://erp.91miaoshou.com/*", "https://fx.obrase.com/*",
+        "https://*.shein.com/*", "https://*.shein.com.mx/*", "https://*.shein.com.us/*"
+      ]
+    },
+    {
       "resources": ["public-export-tools.js", "background-message-retry.js"],
       "matches": ["https://*.tiktok.com/*", "https://*.shein.com/*", "https://*.shein.com.mx/*", "https://*.shein.com.us/*"]
     },
@@ -85,6 +95,8 @@
         "app.js",
         "pointer-update.js",
         "app.css",
+        "ui-appearance-controls.css",
+        "ui-appearance-controls.js",
         "app-dialog-content.css",
         "settings-workspace.css",
         "studio-workspace.css",

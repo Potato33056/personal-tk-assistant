@@ -67,7 +67,7 @@ export function mountFlashSaleEnd(host,{bridge,isCurrent=()=>true,onBusy=()=>{}}
   const status=document.createElement('div'),button=document.createElement('button'),dialog=document.createElement('dialog'),style=document.createElement('style');
   button.type='button';dialog.className='tk-flash-end-dialog';
   style.textContent='.tk-flash-end-dialog{width:min(560px,calc(100vw - 40px));max-height:85vh;overflow:auto;border:1px solid var(--line,#dce3ed);border-radius:12px;padding:22px;background:var(--surface,#fff);color:var(--ink,#142236);font:inherit}.tk-flash-end-dialog::backdrop{background:#0a152773}.tk-flash-end-dialog h3{margin:0 0 18px}.tk-flash-end-dialog label{display:flex;gap:8px;margin:12px 0}.tk-flash-end-dialog input[type=text]{display:block;box-sizing:border-box;width:100%;padding:9px;border:1px solid var(--line,#dce3ed);border-radius:7px;color:inherit;background:var(--surface,#fff);font:inherit}.tk-flash-end-dialog footer{display:flex;justify-content:flex-end;gap:9px;margin-top:20px}.tk-flash-end-progress progress{width:100%;accent-color:var(--accent,#1954c9)}.tk-flash-end-progress p{margin:6px 0}.tk-flash-end-progress ul{max-height:180px;overflow:auto;padding-left:20px}';
-  style.textContent+=nativeDialogCSS+'dialog.tk-flash-end-dialog{--native-dialog-width:620px}.tk-native-dialog [data-flash-end-error]:empty{display:none}.tk-native-dialog [data-flash-end-error]{color:#9e3e1a}';
+  style.textContent+=nativeDialogCSS+'dialog.tk-flash-end-dialog{--native-dialog-width:620px}.tk-native-dialog [data-flash-end-error]:empty{display:none}.tk-native-dialog [data-flash-end-error]{color:var(--xg-danger,#9e3e1a)}';
   host.append(style,status,button,dialog);
   const active=()=>!disposed&&host.isConnected&&isCurrent();
   function render(){

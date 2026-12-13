@@ -2,6 +2,8 @@ import * as platform from './platform.js';
 import {sendBackgroundMessage} from './background-message-retry.js';
 import {afterPointerClick} from './pointer-update.js';
 import {navIcon} from './nav-icons.js';
+import {createUiAppearance} from './ui-appearance.js';
+import {appearanceSettings,appearanceToggle,bindAppearanceControls,syncAppearanceControls} from './ui-appearance-controls.js';
 import {normalizeBaseUrl,presets} from './providers.js';
 import {filterProducts,sortProducts,formatMetric,metricNumber,selectMetric,countDuplicateProducts,selectTitleOptimizeDefaultCandidates} from './model.js';
 import {hasProductCache,getCachedProducts,prepareProductCache,saveProductPages,discardProductCache,getMetricCache,saveMetricCache,clearProductSnapshots,getOptimizedTitleIds,saveOptimizedTitleIds} from './product-cache.js';
@@ -171,6 +173,14 @@ function notifyPanel(){
   if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||miaoshouBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
 }
 function toast(text){const node=document.getElementById('toast');node.textContent=text;node.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.classList.remove('visible'),5000);}
+// The authorized workspace owns the preference. Never call render() on a theme event:
+// it would dispose the workbench, close menus and reconstruct live forms.
+const appearance=createUiAppearance({
+  root:document.documentElement,
+  onChange:()=>syncAppearanceControls(root,appearance),
+  onError:(_,phase)=>toast(phase==='save'?'外观设置未保存，已恢复原设置。':'无法读取外观设置，暂时使用默认外观。')
+});
+bindAppearanceControls(root,appearance,toast);
 function rows(){return derivedProductRows(state.products,state.filters,state.sort);}
 function productPage(data=rows()){if(sourcePageView()){const lookup=productById();return productDataset.window(state.page,state.pageSize).items.map(product=>lookup.get(product.id)||productWithMetrics(product));}const start=(state.page-1)*state.pageSize;return data.slice(start,start+state.pageSize);}
 function preferences(){return {view:state.view,selectedMetrics:state.selectedMetrics,pageSize:state.pageSize,navCollapsed};}
@@ -235,6 +245,7 @@ function render(){
           <button type="button" class="nav-toggle" popovertarget="workspace-nav" aria-label="主菜单">菜单</button>
         </header>
         <nav id="workspace-nav" class="nav-items" aria-label="主菜单"${compactNavigation.matches?' popover="auto"':''}>${nav}</nav>
+        ${appearanceToggle()}
         <button type="button" class="nav-collapse" data-action="nav-collapse" aria-label="折叠菜单" title="${navCollapsed?'展开菜单':'收起菜单'}" aria-expanded="${!navCollapsed}">${navIcon(navCollapsed?'expand':'collapse')}<span class="nav-label">收起菜单</span></button>
       </aside>
       <main class="main" id="workspace" tabindex="-1">
@@ -246,6 +257,7 @@ function render(){
       </main>
     </div>
   </div>`;
+  syncAppearanceControls(root,appearance);
   const productGrid=root.querySelector('.product-table');
   if(productGrid)applyProductGeometry(productGrid);
   refreshProductCategoryPicker();
@@ -301,7 +313,7 @@ function render(){
     workbenchController=mountProductWorkbench(host,{...workbenchOptions,collection:{
       source,
       sources:{tiktok:MIAOSHOU_PAGE_SOURCES.tiktok,store:MIAOSHOU_PAGE_SOURCES.store},
-      mount:(collectionHost,onSelectionChange,onEditSelection,targetMarket)=>mountMiaoshouPageTools(collectionHost,{targetMarket,pageUrl:ctx.url,isCurrent,externalTabs:true,initialSource:source,onSelectionChange,onEditSelection,
+      mount:(collectionHost,onSelectionChange,onEditSelection,targetMarket,onSourceCount)=>mountMiaoshouPageTools(collectionHost,{targetMarket,onSourceCount,pageUrl:ctx.url,isCurrent,externalTabs:true,initialSource:source,onSelectionChange,onEditSelection,
         request:options=>send({type:'MIAOSHOU_PAGE_REQUEST',options}),
         onBusy:value=>{if(isCurrent()){miaoshouBusy=value;notifyPanel();}}})
     }});
@@ -309,6 +321,9 @@ function render(){
   else if(state.view==='workbench-orders')workbenchController=mountDuohongWorkspace(root.querySelector('[data-duohong-workbench]'),{modal,isolated:!platform.isExtension});
   else if(isWorkbenchView(state.view))workbenchController=mountProductWorkbench(root.querySelector('[data-product-workbench]'),{...workbenchOptions,view:state.view});
   const position=scrollPositions.get(state.view);const main=root.querySelector('.main');if(position&&main)main.scrollTop=position.top;const side=root.querySelector('.nav-items');if(side){side.scrollTop=sidebarTop;side.scrollLeft=sidebarLeft;}const table=root.querySelector('.table-wrap');if(position&&table){table.scrollTop=position.tableTop;table.scrollLeft=position.tableLeft;}lastRenderedView=state.view;notifyPanel();
+  if(!oldSidebar&&side&&!compactNavigation.matches){
+    side.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest'});
+  }
   if(menuWasOpen&&side){
     side.showPopover();
     if(menuFocus)Array.from(side.querySelectorAll('[data-nav]')).find(button=>button.dataset.nav===menuFocus)?.focus({preventScroll:true});
@@ -2491,7 +2506,7 @@ function renderOriginalFields(fields){return '<div class="fields">'+fields.map(f
 }).join('')+'</div>';}
 function settings(){
   const s=settingsDraft?.settings??state.settings,key=settingsDraft?.key??state.apiKey,page=headings();
-  return '<div class="settings-block settings-workspace"><section class="surface settings-card settings-ai"><header class="settings-card-head"><h2>AI 服务配置</h2></header><div class="settings-card-body">'+notice('使用你自己的服务地址和 Key。Key 仅保留在本次浏览器会话；保存配置不会发送生成请求。')+'<form id="ai-settings"><div class="fields"><label class="field">服务商<select name="preset" id="provider-preset">'+presets.map(p=>option(p.id,p.name,s.preset)).join('')+'</select></label><label class="field">接口地址<input name="baseUrl" type="url" required value="'+esc(s.baseUrl)+'" placeholder="https://api.openai.com/v1"></label><label class="field settings-field-wide">API Key<input type="password" name="apiKey" autocomplete="off" spellcheck="false" value="'+esc(key)+'"></label><label class="field">文字模型 ID<input name="textModel" value="'+esc(s.textModel)+'" list="model-options" placeholder="填写服务商提供的模型 ID"></label><label class="field">图片模型 ID<input name="imageModel" value="'+esc(s.imageModel)+'" list="model-options" placeholder="填写图片生成模型 ID"></label>'+(s.type==='compatible'?'<label class="field settings-field-wide">图片接口协议<select name="imageProtocol">'+option('','不启用（仅文字）',s.imageProtocol)+option('openai-images','服务商明确支持 OpenAI Images',s.imageProtocol)+'</select></label>':'')+'</div><datalist id="model-options">'+state.models.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</datalist><div class="actions settings-card-actions"><button type="submit" class="primary">保存</button>'+btn('获取模型列表','models')+btn('清除 Key','clear-key')+'</div></form></div></section><section class="surface settings-card settings-original"><header class="settings-card-head"><h2>原插件配置</h2></header><div class="settings-card-body">'+productFetchSettings()+'<div class="settings-original-fields">'+renderOriginalFields((page.fields||[]).filter(field=>!['pageSize','hotSales'].includes(field.key)))+'</div><section class="settings-group settings-page-tools"><h3>页面按钮控制</h3><p class="hint">控制各页面浮窗/工具条的显示隐藏，修改后立即生效</p><div class="settings-switch-grid">'+(page.controls||[]).map(control=>'<label class="settings-row"><span>'+esc(control.label)+'</span><input type="checkbox" data-page-tool="'+esc(control.key)+'" '+(state.pageTools?.[control.key]!==false?'checked':'')+'></label>').join('')+'</div></section></div></section></div>';
+  return '<div class="settings-block settings-workspace">'+appearanceSettings()+'<section class="surface settings-card settings-ai"><header class="settings-card-head"><h2>AI 服务配置</h2></header><div class="settings-card-body">'+notice('使用你自己的服务地址和 Key。Key 仅保留在本次浏览器会话；保存配置不会发送生成请求。')+'<form id="ai-settings"><div class="fields"><label class="field">服务商<select name="preset" id="provider-preset">'+presets.map(p=>option(p.id,p.name,s.preset)).join('')+'</select></label><label class="field">接口地址<input name="baseUrl" type="url" required value="'+esc(s.baseUrl)+'" placeholder="https://api.openai.com/v1"></label><label class="field settings-field-wide">API Key<input type="password" name="apiKey" autocomplete="off" spellcheck="false" value="'+esc(key)+'"></label><label class="field">文字模型 ID<input name="textModel" value="'+esc(s.textModel)+'" list="model-options" placeholder="填写服务商提供的模型 ID"></label><label class="field">图片模型 ID<input name="imageModel" value="'+esc(s.imageModel)+'" list="model-options" placeholder="填写图片生成模型 ID"></label>'+(s.type==='compatible'?'<label class="field settings-field-wide">图片接口协议<select name="imageProtocol">'+option('','不启用（仅文字）',s.imageProtocol)+option('openai-images','服务商明确支持 OpenAI Images',s.imageProtocol)+'</select></label>':'')+'</div><datalist id="model-options">'+state.models.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</datalist><div class="actions settings-card-actions"><button type="submit" class="primary">保存</button>'+btn('获取模型列表','models')+btn('清除 Key','clear-key')+'</div></form></div></section><section class="surface settings-card settings-original"><header class="settings-card-head"><h2>原插件配置</h2></header><div class="settings-card-body">'+productFetchSettings()+'<div class="settings-original-fields">'+renderOriginalFields((page.fields||[]).filter(field=>!['pageSize','hotSales'].includes(field.key)))+'</div><section class="settings-group settings-page-tools"><h3>页面按钮控制</h3><p class="hint">控制各页面浮窗/工具条的显示隐藏，修改后立即生效</p><div class="settings-switch-grid">'+(page.controls||[]).map(control=>'<label class="settings-row"><span>'+esc(control.label)+'</span><input type="checkbox" data-page-tool="'+esc(control.key)+'" '+(state.pageTools?.[control.key]!==false?'checked':'')+'></label>').join('')+'</div></section></div></section></div>';
 }
 function productFetchSettings(){
   const draft=pluginConfigDraft??{hotSales,fetchSize:productFetchPageSize,categoryLimit:opportunityCategoryLimit};
@@ -3621,6 +3636,7 @@ root.addEventListener('submit',async event=>{
 });
 async function handleClick(event){
   const button=event.target.closest('button');if(!button||button.disabled)return;
+  if(button.hasAttribute('data-xg-toggle'))return;
   try{
     const action=button.dataset.action;
     if(flashTask?.running&&['sync-flash','retry-flash-category','reset-flash-filters','flash-list','flash-sort','flash-exclude','flash-restore','flash-restore-all','save-flash-group','flash-page','preview-flash-skus','open-flash-sku-batch'].includes(action))return;
@@ -4131,6 +4147,7 @@ modal.addEventListener('close',()=>{
 modal.addEventListener('change',async event=>{if(event.target.dataset.metric){try{await changeMetrics(selectMetric(state.selectedMetrics,event.target.dataset.metric,event.target.checked));}catch(error){const warning=document.getElementById('metric-warning');if(warning)warning.textContent=error.message;else toast(error.message);event.target.checked=state.selectedMetrics.includes(event.target.dataset.metric);}}});
 root.addEventListener('change',async event=>{
   const input=event.target;
+  if(input.hasAttribute('data-xg-pref'))return;
   if(input.dataset.productCategory){
     productCategorySelection=opportunityCategorySelection(productCategories,productCategorySelection,{id:input.dataset.productCategory,checked:input.checked},{strategy:'child'});
     refreshProductCategoryPicker();if(productFilterPopup)positionProductFilterPopup();return;
@@ -4260,7 +4277,7 @@ async function boot(){
   const workbenchIndex=ui.menu.findIndex(item=>item.group==='店铺管理');
   ui.menu.splice(workbenchIndex<0?ui.menu.length:workbenchIndex,0,...WORKBENCH_MENU);
   const erp=currentErpDrawer();
-  if(erp&&ctx.platform==='miaoshou')ui.menu.unshift({id:erp.view,label:'采集箱改品',group:'商品工作台'});
+  if(erp&&ctx.platform==='miaoshou')ui.menu.unshift({id:erp.view,label:'商品管理',group:'商品工作台'});
   const discountKey=promotionPreferenceKey('discounts');
   if(saved[discountKey]?.timeRange!==undefined){
     try{saved[discountKey]=await platform.savePromotionPreferences('discounts',saved[discountKey]);}catch{/* Old dates are never restored, even when cleanup cannot persist. */}

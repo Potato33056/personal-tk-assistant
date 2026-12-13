@@ -3,11 +3,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>星轨 · 图库目录</title>
+<link rel="stylesheet" href="ui-theme.css">
 <style>
-  body { margin: 24px 16px; color: #172e50; font: 14px/1.6 system-ui, sans-serif; }
+  body { margin: var(--xg-gutter) 16px; color: var(--ink); background: var(--canvas); font: 14px/1.6 system-ui, sans-serif; }
   h1 { margin: 0; font-size: 18px; }
   p { margin: 8px 0 16px; }
-  button { padding: 8px 16px; border: 0; border-radius: 6px; background: #285ac9; color: white; font: inherit; cursor: pointer; }
+  button { padding: var(--xg-control-padding) 16px; min-height: var(--xg-control-height); border: 0; border-radius: var(--xg-control-radius); background: var(--button-bg); color: var(--button-text); font: inherit; cursor: pointer; }
+  button:hover:enabled { background: var(--xg-button-hover) }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+  button:disabled { color: var(--muted); background: var(--soft); cursor: default }
 </style>
 <h1>图库目录</h1>
 <p>选择存放设计稿的文件夹。图片在本机匹配。</p>

@@ -5,7 +5,7 @@ import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 
 const merchantOrigin='https://seller-th.tiktok.com',moduleOrigin='https://tk-flash-end-fixture.invalid';
 const route=merchantOrigin+'/promotion/marketing-tools/management?tab=3';
-const files=new Set(['page-policy.js','page-entry.js','flash-sale-end.js','native-product-tools.js','native-dialog-style.js']);
+const files=new Set(['page-policy.js','page-entry.js','ui-appearance.js','ui-theme.css','flash-sale-end.js','native-product-tools.js','native-dialog-style.js']);
 const browser=await chromium.launch({executablePath:testChromeExecutable(path.resolve('reports')),headless:true});
 const report={realNetworkRequests:0,realStore:false,realWrites:false,workerBridge:'isolated mock; real background tested separately',checks:[],screenshots:[]};
 try{
@@ -54,7 +54,7 @@ try{
   });
   await context.route('**/*',async intercepted=>{
     const url=new URL(intercepted.request().url());
-    if(url.origin===moduleOrigin&&files.has(url.pathname.slice(1)))return intercepted.fulfill({path:path.resolve('src',url.pathname.slice(1)),contentType:'text/javascript; charset=utf-8',headers:{'access-control-allow-origin':'*'}});
+    if(url.origin===moduleOrigin&&files.has(url.pathname.slice(1)))return intercepted.fulfill({path:path.resolve('src',url.pathname.slice(1)),contentType:url.pathname.endsWith('.css')?'text/css':'text/javascript; charset=utf-8',headers:{'access-control-allow-origin':'*'}});
     if(url.origin===merchantOrigin)return intercepted.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>秒杀结束隔离模拟</title><style>body{margin:0;background:#f1f4f8;color:#142236;font:16px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}header{padding:20px 32px;background:#fff;border-bottom:1px solid #dce3ed}main{padding:32px;max-width:760px}h1{font-size:24px}p{color:#53647a}</style><header>TikTok Shop · 模拟商家后台</header><main><h1>秒杀活动管理</h1><p>本页面仅用于隔离浏览器模拟。请求由本地 fixture 响应，没有真实店铺写入。</p></main><script src="${moduleOrigin}/page-policy.js"></script><script src="${moduleOrigin}/page-entry.js"></script></html>`});
     report.realNetworkRequests++;return intercepted.abort();
   });

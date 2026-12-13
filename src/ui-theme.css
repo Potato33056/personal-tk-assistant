@@ -1,0 +1,95 @@
+/* Load only in extension documents and in the page tool's shadow tree. */
+:root, :host {
+  color-scheme: light;
+  --xg-canvas: #f4f6fa;
+  --xg-surface: #fff;
+  --xg-soft: #f7f9fc;
+  --xg-ink: #17243b;
+  --xg-muted: #53627a;
+  --xg-line: #e2e7ef;
+  --xg-control-line: #d0d8e4;
+  --xg-accent: #285ed1;
+  --xg-accent-wash: #f0f5ff;
+  --xg-on-accent: #fff;
+  --xg-button-bg: #285ed1;
+  --xg-button-hover: #204eaf;
+  --xg-button-text: #fff;
+  --xg-nav: #121f37;
+  --xg-progress: #245cca;
+  --xg-progress-wash: #eaf1ff;
+  --xg-good: #087959;
+  --xg-good-wash: #e4f6ef;
+  --xg-warning: #9b5600;
+  --xg-warning-wash: #fff3df;
+  --xg-danger: #bf3541;
+  --xg-danger-wash: #fdeef0;
+  --xg-neutral: #53647b;
+  --xg-neutral-wash: #eff2f6;
+  --xg-control-height: 36px;
+  --xg-control-padding: 6px;
+  --xg-gap: 16px;
+  --xg-pad: 20px;
+  --xg-gutter: 24px;
+  --xg-row-pad: 12px;
+  --xg-list-row: 64px;
+  --xg-control-radius: 7px;
+  --xg-panel-radius: 12px;
+  --xg-dialog-radius: 14px;
+  --xg-duration: 140ms;
+}
+:root[data-xg-theme="dark"], :host([data-xg-theme="dark"]) {
+  color-scheme: dark;
+  --xg-canvas: #0e1726;
+  --xg-surface: #17243a;
+  --xg-soft: #203047;
+  --xg-ink: #eaf0fa;
+  --xg-muted: #b4c4db;
+  --xg-line: #304159;
+  --xg-control-line: #445873;
+  --xg-accent: #95b9ff;
+  --xg-accent-wash: #1b3358;
+  --xg-on-accent: #101b2c;
+  --xg-button-bg: #3566ce;
+  --xg-button-hover: #2d58ba;
+  --xg-nav: #111f36;
+  --xg-progress: #94b9ff;
+  --xg-progress-wash: #223e69;
+  --xg-good: #67d8ad;
+  --xg-good-wash: #113e39;
+  --xg-warning: #f6c06c;
+  --xg-warning-wash: #473726;
+  --xg-danger: #ff969e;
+  --xg-danger-wash: #452431;
+  --xg-neutral: #b4c4db;
+  --xg-neutral-wash: #203047;
+}
+:root[data-xg-density="compact"], :host([data-xg-density="compact"]) {
+  --xg-control-height: 32px;
+  --xg-control-padding: 4px;
+  --xg-gap: 12px;
+  --xg-pad: 16px;
+  --xg-gutter: 20px;
+  --xg-row-pad: 8px;
+  --xg-list-row: 54px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root, :host { --xg-duration: 0ms; }
+}
+/* Bridge existing components to the same values in both containers. */
+:root, :host {
+  --canvas: var(--xg-canvas);
+  --surface: var(--xg-surface);
+  --soft: var(--xg-soft);
+  --ink: var(--xg-ink);
+  --muted: var(--xg-muted);
+  --line: var(--xg-line);
+  --control-line: var(--xg-control-line);
+  --accent: var(--xg-accent);
+  --accent-wash: var(--xg-accent-wash);
+  --on-accent: var(--xg-on-accent);
+  --button-bg: var(--xg-button-bg);
+  --button-text: var(--xg-button-text);
+  --danger: var(--xg-danger);
+  --danger-wash: var(--xg-danger-wash);
+  --good: var(--xg-good);
+}

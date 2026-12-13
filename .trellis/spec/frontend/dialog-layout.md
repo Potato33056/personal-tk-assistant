@@ -16,6 +16,8 @@ For a dropdown or calendar within a merchant drawer, exercise the trigger and th
 
 When a response can replace an enabled control or resize a dialog, resolve the fixture request between `mouse.down()` and `mouse.up()`. Keep the target in place or defer the affected paint until the pointer action completes. Assert the first click's effect.
 
-Use the light commerce palette for the shell, both promotion workspaces and dialog surfaces. Keep individual discount and flash form contracts when sharing the layout. Candidate tables use 60px flash and 84px discount rows. The product table uses 80px desktop and 168px touch rows. Keep product IDs and dates in the measured row when adjusting density.
+The shell and shared dialogs use [Xinggui UI V1](../../../notes/ui-design-system.md) for light, dark and system preferences. Load [theme variables](../../../src/ui-theme.css) only in extension documents and extension-owned shadow trees. Apply the resolved choice on the existing root without remounting forms or changing the merchant page. Native tools use the public appearance values from the background worker and keep the light fallback until their stylesheet loads.
+
+Keep individual discount and flash form contracts when sharing the layout. Candidate tables use 60px flash and 84px discount rows. The product table uses 80px desktop and 168px touch rows. Keep product IDs and dates in the measured row when adjusting density.
 
 Size product metric columns for the source label and both sort arrows. On small viewports, keep the heading intact and scroll inside the table region. The opportunity table uses an explicit column group matching the current type's header set. Its optional search and online counts appear together. Platform error messages may contain unbroken strings, so keep the alert within the dialog body.

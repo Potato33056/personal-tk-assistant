@@ -2,18 +2,18 @@ import {normalizeMercadoConfig,mercadoBrand,MERCADO_DEFAULT_AI_TITLE_PROMPT,MERC
 import {nativeDialogCSS,nativeDialogLayout} from './native-dialog-style.js';
 const mercadoDialogCSS=nativeDialogCSS+String.raw`
 dialog[data-mercado-dialog]{--native-dialog-width:760px}
-[data-mercado-dialog] .mercado-brand-settings{padding:14px 16px;margin-bottom:18px;border:1px solid #dce5f0;border-radius:8px;background:#f7faff}
+[data-mercado-dialog] .mercado-brand-settings{padding:14px 16px;margin-bottom:18px;border:1px solid var(--native-line);border-radius:8px;background:var(--native-soft)}
 [data-mercado-dialog] .mercado-brand-heading{display:flex;gap:12px;align-items:center;justify-content:space-between}
-[data-mercado-dialog] .mercado-brand-heading p{margin:0;color:#172e52;font-weight:600}
-[data-mercado-dialog] .mercado-brand-settings small{display:block;margin:7px 0 14px;color:#536d90;font-size:12px}
-[data-mercado-dialog] button[role=switch]{min-width:60px;background:#edf2f8}
-[data-mercado-dialog] button[role=switch][aria-checked=true]{background:#285ed1;border-color:#285ed1;color:#fff}
+[data-mercado-dialog] .mercado-brand-heading p{margin:0;color:var(--native-ink);font-weight:600}
+[data-mercado-dialog] .mercado-brand-settings small{display:block;margin:7px 0 14px;color:var(--native-muted);font-size:12px}
+[data-mercado-dialog] button[role=switch]{min-width:60px;background:var(--native-soft)}
+[data-mercado-dialog] button[role=switch][aria-checked=true]{background:var(--native-button);border-color:var(--native-button);color:var(--native-button-text)}
 [data-mercado-dialog] textarea{min-height:140px}
-[data-mercado-dialog] .mercado-error-table-wrap{overflow:auto;margin-top:16px;border:1px solid #dce5f0;border-radius:8px}
+[data-mercado-dialog] .mercado-error-table-wrap{overflow:auto;margin-top:16px;border:1px solid var(--native-line);border-radius:8px}
 [data-mercado-dialog] table{width:100%;min-width:520px;border-collapse:collapse;table-layout:fixed;font-size:13px}
-[data-mercado-dialog] th{padding:11px 12px;text-align:left;background:#edf2f8;color:#365276;font-size:12px;font-weight:600}
+[data-mercado-dialog] th{padding:11px 12px;text-align:left;background:var(--native-soft);color:var(--native-ink);font-size:12px;font-weight:600}
 [data-mercado-dialog] th:first-child{width:150px}[data-mercado-dialog] th:nth-child(2){width:110px}
-[data-mercado-dialog] td{padding:12px;vertical-align:top;overflow-wrap:anywhere;border-top:1px solid #dce5f0}
+[data-mercado-dialog] td{padding:12px;vertical-align:top;overflow-wrap:anywhere;border-top:1px solid var(--native-line)}
 [data-mercado-dialog] td p{font-size:12px;margin:0 0 8px}[data-mercado-dialog] td p:last-child{margin-bottom:0}
 [data-mercado-dialog] [data-expand]{margin-top:14px}
 @media(max-width:540px){[data-mercado-dialog] .mercado-brand-settings{padding:12px}[data-mercado-dialog] table{min-width:480px}}

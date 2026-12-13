@@ -1,30 +1,19 @@
+@import url("ui-theme.css");
+
 :root {
-  color-scheme: light;
-  --canvas: light-dark(#edf2f8, #101722);
-  --surface: light-dark(#ffffff, #161f2c);
-  --soft: light-dark(#eff4fb, #202c3d);
-  --ink: light-dark(#182742, #e7edf7);
-  --muted: light-dark(#53647a, #a6b6cd);
-  --line: light-dark(#dce5f0, #334159);
-  --accent: light-dark(#285ed1, #92b5ff);
-  --accent-wash: light-dark(#e7efff, #20385d);
-  --on-accent: light-dark(#fff, #101b2c);
-  --danger: light-dark(#a23546, #ff9caa);
-  --danger-wash: light-dark(#fff0f2, #39232d);
-  --good: light-dark(#176548, #8cdbb3);
-  --page-title: light-dark(#172e52, #e7edf7);
-  --panel-edge: light-dark(#f7faff, #1c293b);
+  --page-title: var(--ink);
+  --panel-edge: var(--soft);
   --panel-shadow: 0 1px 2px #152f5b0b, 0 4px 12px #152f5b08;
-  --nav: #16243b;
+  --nav: var(--xg-nav);
   --nav-line: #2b3d55;
-  --nav-text: #e0e8f5;
+  --nav-text: #d4dfef;
   --nav-muted: #a4b5cb;
   --nav-current: #233d66;
   --nav-accent: #9cbfff;
-  --radius: 8px;
-  --gutter: clamp(20px, 2vw, 32px);
-  --pad: clamp(14px, 2vw, 24px);
-  --speed: 140ms;
+  --radius: var(--xg-control-radius);
+  --gutter: var(--xg-gutter);
+  --pad: clamp(14px, 2vw, var(--xg-pad));
+  --speed: var(--xg-duration);
   font: 14px/1.5 "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   color: var(--ink);
   background: var(--canvas);
@@ -47,9 +36,9 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid var(--line);
+  min-height: var(--xg-control-height);
+  padding: var(--xg-control-padding) 12px;
+  border: 1px solid var(--control-line);
   border-radius: var(--radius);
   background: var(--surface);
   white-space: nowrap;
@@ -60,8 +49,8 @@ button:hover:enabled { background: var(--soft); border-color: var(--muted) }
 button:active:enabled { translate: 0 1px }
 button:disabled, input:disabled, select:disabled, textarea:disabled { color: var(--muted); cursor: default }
 button:disabled { background: var(--canvas); opacity: .8 }
-button.primary { color: var(--on-accent); border-color: var(--accent); background: var(--accent); font-weight: 630 }
-button.primary:hover:enabled { background: color-mix(in srgb, var(--accent) 90%, var(--ink)); border-color: transparent }
+button.primary { color: var(--button-text); border-color: var(--button-bg); background: var(--button-bg); font-weight: 630 }
+button.primary:hover:enabled { background: var(--xg-button-hover); border-color: transparent }
 button.primary:disabled { background: var(--soft); color: var(--muted); border-color: var(--line) }
 :where(button, input, select, textarea, a, [tabindex]):focus-visible {
   outline: 2px solid var(--accent);
@@ -70,11 +59,12 @@ button.primary:disabled { background: var(--soft); color: var(--muted); border-c
 input, select, textarea {
   min-width: 0;
   max-width: 100%;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--radius);
-  padding: 8px 10px;
+  padding: var(--xg-control-padding) 10px;
   background: var(--surface);
 }
+:where(input:not([type=radio],[type=checkbox],[type=range],[type=color]), select) { min-height: var(--xg-control-height) }
 input:disabled, select:disabled, textarea:disabled { background: var(--canvas) }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: .9 }
 input[type=checkbox], input[type=radio] {
@@ -132,7 +122,7 @@ textarea { resize: vertical; width: 100%; min-height: 124px }
   font-weight: 700;
 }
 .version { font-size: 10px; color: var(--nav-muted); font-weight: 500 }
-.shell.erp-drawer { grid-template-rows: auto minmax(0,1fr); --nav:#152637; --nav-current:#213f4b; --nav-accent:#82e4d9; --accent:#146e73; --accent-wash:#e7f4f3; }
+.shell.erp-drawer { grid-template-rows: auto minmax(0,1fr) }
 .erp-drawer-bar { min-height:47px; display:flex; align-items:center; gap:10px; padding:5px 57px 5px 16px; background:var(--surface); border-bottom:1px solid var(--line); }
 .erp-drawer-bar .logo { width:27px; height:27px; font-size:17px; }
 .erp-drawer-bar > span:last-child { margin-inline-start:3px; border-inline-start:1px solid var(--line); padding-inline-start:12px; color:var(--muted); font-size:13px; }
@@ -146,7 +136,7 @@ textarea { resize: vertical; width: 100%; min-height: 124px }
 .connection::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--muted) }
 .connection[data-connected=true]::before { background: var(--good) }
 
-.layout { display: grid; grid-template-columns: 168px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; overflow: hidden }
+.layout { display: grid; grid-template-columns: 186px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; overflow: hidden }
 .sidebar {
   --accent: var(--nav-accent);
   display: flex;
@@ -170,8 +160,8 @@ a.nav:hover { background: var(--nav-current); }
 .nav:hover .nav-icon, .nav[aria-current=page] .nav-icon { color: var(--nav-accent) }
 .nav-label { overflow: hidden; text-overflow: ellipsis }
 .nav:hover:enabled, .nav-collapse:hover:enabled { background: var(--nav-current); border-color: transparent }
-.nav[aria-current=page] { background: var(--nav-current); color: #fff; font-weight: 670 }
-.nav[aria-current=page]::before { content: ""; position: absolute; inset: 8px auto 8px 0; width: 2px; border-radius: 2px; background: var(--nav-accent) }
+.nav[aria-current=page] { background: #285ed1; color: #fff; font-weight: 600 }
+.nav[aria-current=page] .nav-icon { color: inherit }
 .nav-collapse { justify-content: flex-start; gap: 12px; min-height: 40px; padding-inline: 12px; margin-top: 12px; border-color: var(--nav-line); color: var(--nav-text) }
 .nav-toggle { display: none }
 .nav-items[popover]:not(:popover-open) { display: none }
@@ -207,9 +197,9 @@ a.nav:hover { background: var(--nav-current); }
   background: var(--canvas);
 }
 .heading-title { display: grid; gap: 4px; min-width: 0 }
-.heading h1 { color: var(--page-title); font-size: clamp(24px, 2.2vw, 31px); line-height: 1.15; overflow-wrap: anywhere }
+.heading h1 { color: var(--page-title); font-size: 22px; line-height: 32px; font-weight: 600; overflow-wrap: anywhere }
 .heading-actions { display: flex; flex-wrap: wrap; gap: 8px }
-.heading-actions button { min-height: 34px; color: var(--ink); font-size: 12px; font-weight: 600 }
+.heading-actions button { min-height: var(--xg-control-height); font-size: 13px; font-weight: 600 }
 .shell.embedded .heading { padding-inline-end: max(var(--gutter), 58px) }
 .actions, .toolbar, .filter-actions, .footer, .pagination, .page-steps, .parameters, .type-list {
   display: flex;
@@ -349,7 +339,7 @@ a.nav:hover { background: var(--nav-current); }
   overflow-wrap: anywhere;
 }
 .notice.error { border-inline-start-color: var(--danger); background: var(--danger-wash); color: var(--danger) }
-.notice.success { border-inline-start-color: var(--good); color: var(--good) }
+.notice.success { border-inline-start-color: var(--good); color: var(--good); background: var(--xg-good-wash) }
 .notice:last-child { margin-block-end: 0 }
 .retry-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 9px 16px; margin-block-end: 14px }
 .retry-notice .notice { flex: 1 1 200px; margin: 0 }
@@ -374,7 +364,7 @@ a.nav:hover { background: var(--nav-current); }
 .table-wrap:has(.empty-message) { scrollbar-gutter: auto }
 .table-wrap:focus-visible { outline-offset: -2px }
 table { width: 100%; border-spacing: 0; font-variant-numeric: tabular-nums }
-th, td { padding: 11px 10px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top }
+th, td { padding: var(--xg-row-pad) 10px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top }
 th {
   position: sticky;
   top: 0;
@@ -401,6 +391,11 @@ th button {
 th button:hover:enabled { color: var(--accent); background: transparent }
 th.numeric, td.numeric { text-align: end }
 tbody tr:last-child td { border-bottom: 0 }
+/* Apply flexible row sizing only to ordinary lists. Virtual product and promotion
+   grids have their own measured rows and scroll ranges. */
+:where(.collection-table) tbody tr { height: var(--xg-list-row) }
+:where(.collection-table) tbody tr:hover { background: var(--soft) }
+.collection-table tbody tr:has([type=checkbox]:checked) > td { background: var(--accent-wash) }
 .empty { text-align: center; padding: 44px 14px; color: var(--muted) }
 .table-wrap td.empty { padding-inline: 0; text-align: start }
 .empty-message {
@@ -571,7 +566,11 @@ tbody tr:last-child td { border-bottom: 0 }
 .studio-history-filters { margin-block: 8px 12px }
 .studio-history-filters input { flex: 1 1 160px; min-width: 0 }
 .studio-result-preview { display: block; max-width: 100%; max-height: 65dvh; object-fit: contain; margin-inline: auto }
-.pill { display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 5px; background: var(--accent-wash); color: var(--accent); font-size: 12px }
+.pill { display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 6px; background: var(--xg-progress-wash); color: var(--xg-progress); font-size: 12px }
+.pill.success { color: var(--good); background: var(--xg-good-wash) }
+.pill.warning { color: var(--xg-warning); background: var(--xg-warning-wash) }
+.pill.error { color: var(--danger); background: var(--danger-wash) }
+.pill.neutral { color: var(--xg-neutral); background: var(--xg-neutral-wash) }
 .row-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; max-width: 220px }
 .row-actions button { min-height: 28px; padding: 3px 4px; font-size: 11px }
 .row-actions button:enabled { border-color: transparent; background: transparent; color: var(--accent) }
@@ -667,7 +666,7 @@ tbody tr:last-child td { border-bottom: 0 }
 .flash-number .flash-number-controls button { flex: 1; min-height: 0; width: 18px; padding: 0 2px; border: 0; border-radius: 0; line-height: 1 }
 .flash-group-size .flash-number { width: 140px }
 .flash-group-size .flash-number input { width: 50px }
-.flash-low-price { color: #278348; background: #eef8f0; font-size: 11px; padding: 1px 4px }
+.flash-low-price { color: var(--good); background: var(--xg-good-wash); font-size: 11px; padding: 1px 4px }
 .flash-controls .flash-field-help { margin-top: 1px; font-size: 11px; line-height: 1.5; color: var(--muted) }
 .flash-limit-controls { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px }
 .flash-limit-controls .flash-number { max-width: 10rem }
@@ -713,7 +712,7 @@ tbody tr:last-child td { border-bottom: 0 }
 .flash-row-actions button { padding: 2px 8px; min-height: 24px; font-size: 12px }
 .flash-row-actions .flash-sku-action { border-color: transparent; background: transparent; color: var(--accent) }
 .flash-row-actions .flash-exclude { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 25%, var(--surface)); background: color-mix(in srgb, var(--danger) 7%, var(--surface)) }
-.flash-row-actions .flash-restore { color: #278348; border-color: #b7dec3; background: #f2faf4 }
+.flash-row-actions .flash-restore { color: var(--good); border-color: var(--good); background: var(--xg-good-wash) }
 .flash-candidate-tabs { margin-bottom: 0; gap: 0 }
 .flash-candidate-tabs button[aria-pressed=true] { background: var(--accent-wash); color: var(--accent); border-color: var(--accent) }
 .flash-table td { vertical-align: middle; padding-block: 11px; font-size: 14px }
@@ -757,11 +756,11 @@ tbody tr:last-child td { border-bottom: 0 }
 .filter, .surface, .original-view, .task, .split > section {
   padding: var(--pad);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--xg-panel-radius);
   background: var(--surface);
   min-width: 0;
 }
-.filter, .surface, .section { margin-bottom: 14px }
+.filter, .surface, .section { margin-bottom: var(--xg-gap) }
 .surface > h2, .section > h2 { margin-bottom: 9px }
 #exposure-filters { container: exposure-filters / inline-size }
 .exposure-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-block-end: 14px }
@@ -813,7 +812,7 @@ dialog {
   padding: var(--pad);
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--xg-dialog-radius);
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 16px 44px #08122242;
@@ -822,8 +821,7 @@ dialog::backdrop { background: #0b152980 }
 .modal-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 16px }
 dialog:has(> .modal-layout) {
   --dialog-soft: var(--soft);
-  --dialog-title: #172e52;
-  color-scheme: light;
+  --dialog-title: var(--ink);
   width: min(var(--dialog-width, 720px), calc(100% - 24px));
   padding: 0;
   overflow: hidden;
@@ -1219,7 +1217,7 @@ button.danger-primary, button.danger-primary:hover:enabled {
   .opportunity-collect-menu summary { display: flex; align-items: center }
   .product-page-bar .page-steps { flex-wrap: wrap }
 }
-/* Promotion workspace, using the common light commerce palette. */
+/* Promotion workspace shares the shell palette and preserves its measured row heights. */
 .flash-page .flash-page-heading button.primary { border-color: var(--line); color: var(--ink); background: var(--surface) }
 .flash-page .flash-page-heading button.primary:hover { background: var(--soft) }
 .flash-page > .layout > .main { display: flex; flex-direction: column }
@@ -1274,7 +1272,7 @@ button.danger-primary, button.danger-primary:hover:enabled {
 .flash-workspace .flash-config-group-save button:disabled { background: var(--soft) }
 .flash-workspace .flash-config-footer { margin-top: auto; padding: 12px 0 14px; border: 0; background: transparent }
 .flash-workspace .flash-config-footer button { min-height: 39px; font-size: 13px; box-shadow: 0 2px 5px #1745a937 }
-.flash-workspace .flash-low-price { background: #fff1e8; color: #8d481d }
+.flash-workspace .flash-low-price { background: var(--xg-warning-wash); color: var(--xg-warning) }
 .flash-workspace .flash-config-footer button:disabled { box-shadow: none }
 .flash-workspace :is(.flash-list-toolbar, .flash-search, .flash-list-status, .pagination) { padding-inline: 13px }
 .flash-workspace .flash-list-toolbar {
@@ -1358,15 +1356,14 @@ button.danger-primary, button.danger-primary:hover:enabled {
 .flash-workspace .pagination .nav-icon { width: 14px; height: 14px; pointer-events: none }
 
 @media (min-width: 901px) {
-  .shell { --gutter: clamp(22px, 1.5vw, 32px) }
   .sidebar { padding-inline: 10px }
   .chrome { padding-block-start: 4px; margin-bottom: 10px }
   .nav-items { gap: 0 }
-  .nav { gap: 8px; min-height: 33px; padding: 5px 8px; font-size: 13px; line-height: 21px }
-  .nav-icon { width: 16px; height: 16px }
+  .nav { gap: 8px; min-height: var(--xg-control-height); padding: var(--xg-control-padding) 8px; font-size: 13px; line-height: 21px }
+  .nav-icon { width: 18px; height: 18px }
   .caption { padding: 9px 8px 2px; font-size: 11px }
   .nav-collapse { border-color: transparent; font-size: 13px }
-  .heading { min-height: 97px }
+  .heading { padding-block: var(--xg-gap) }
 }
 @media (min-width: 601px) {
   .flash-workspace .flash-number input { min-height: 32px; padding-block: 5px; font-size: 13px }

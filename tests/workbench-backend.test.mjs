@@ -300,7 +300,7 @@ test('publication approval expires ten minutes after preview and a valid approva
  const confirm=token=>f.engine.confirmPublish({token,typed:'发布到 MX Test'});
  const expired=await preview();
  assert.equal(expired.expiresAt-clock,600000);
- clock=expired.expiresAt+1;
+ clock=expired.expiresAt;
  await assert.rejects(confirm(expired.token),/过期/);
  assert.equal(f.calls.filter(action=>action==='publish').length,0);
  assert.equal((await f.store.readProduct(row.id)).status,'saved_verified');
@@ -309,6 +309,50 @@ test('publication approval expires ten minutes after preview and a valid approva
  await confirm(fresh.token);await f.engine.drain();
  await assert.rejects(confirm(fresh.token),/确认无效/);
  assert.equal(f.calls.filter(action=>action==='publish').length,1);
+});
+test('read-only preview blocks the whole batch on a target title conflict, revokes the old token and supports recheck',async()=>{
+ const f=await fixture(),row=await savedProduct(f);
+ await f.store.change(s=>{
+  s.products[0].erpId='880001';
+  s.products.push({...structuredClone(s.products[0]),id:'other',sid:'10002',erpId:'880002'});
+ });
+ let title=row.verified.title;
+ const before=(await f.store.read()).products;
+ f.exec.readPublicationTitles=async(ids,scope)=>{
+  assert.deepEqual(ids,['880001','880002']);
+  assert.deepEqual(scope,{accountId:'account-A',shopId:'shop-A'});
+  return new Map([['880001',row.verified.title],['880002',title]]);
+ };
+ const preview=()=>f.engine.previewPublish({ids:[row.id,'other'],shop:'shop-A'});
+ const earlier=await preview();
+ assert.ok(earlier.token);
+ title='old title';
+ const blocked=await preview();
+ assert.equal(blocked.token,undefined);
+ assert.deepEqual(blocked.products.map(p=>p.targetCheck),['matched','different']);
+ assert.equal(blocked.products[1].targetTitle,title);
+ await assert.rejects(f.engine.confirmPublish({token:earlier.token,typed:'发布到 MX Test'}),/确认无效/);
+ title=row.verified.title;
+ const checked=await preview();
+ assert.ok(checked.token);assert.equal(checked.shopId,'shop-A');
+ assert.equal(checked.products.every(row=>row.targetCheck==='matched'),true);
+ assert.deepEqual((await f.store.read()).products,before);
+ assert.equal(f.calls.includes('publish'),false);
+});
+test('unknown target is marked pending and a changed item ID or store name invalidates its approval',async()=>{
+ const f=await fixture(),row=await savedProduct(f);
+ const preview=()=>f.engine.previewPublish({ids:[row.id],shop:'shop-A'});
+ const confirm=token=>f.engine.confirmPublish({token,typed:'发布到 MX Test'});
+ const legacy=await preview();
+ assert.equal(legacy.products[0].targetCheck,'pending');
+ await f.store.change(s=>{s.products[0].erpId='880001';});
+ await assert.rejects(confirm(legacy.token),/变化/);
+ f.exec.readPublicationTitles=async()=>new Map();
+ const fresh=await preview();
+ assert.equal(fresh.products[0].targetCheck,'pending');
+ f.exec.context=async()=>({...connection,erp:{...connection.erp,shops:[{id:'shop-A',name:'Renamed',site:'MX'}]}});
+ await assert.rejects(confirm(fresh.token),/变化/);
+ assert.equal(f.calls.includes('publish'),false);
 });
 async function submitProduct(f,id,shop='MX Test'){
  const preview=await f.engine.previewPublish({ids:[id],shop});

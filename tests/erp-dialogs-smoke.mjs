@@ -48,6 +48,21 @@ try{
         return {dialog:box(node),head:box(node.querySelector('.native-dialog-head')),foot:box(node.querySelector('.native-dialog-foot')),body:box(body),bodyScrollHeight:body.scrollHeight,bodyClientHeight:body.clientHeight,background:getComputedStyle(node).backgroundColor,titleColor:getComputedStyle(node.querySelector('h3')).color,textareaHeights:[...node.querySelectorAll('textarea')].map(input=>input.getBoundingClientRect().height),documentWidth:document.documentElement.scrollWidth};
       });
       assert.equal(before.background,'rgb(255, 255, 255)');assert.equal(before.titleColor,'rgb(23, 46, 82)');assert.equal(before.documentWidth,width);assert.ok(before.dialog.x>=0&&before.dialog.x+before.dialog.width<=width+1);assert.ok(before.foot.bottom<= (width===390?844:1000));
+      const preview=dialog().locator('.ms-preview-wrap');
+      if(await preview.count()){
+        before.preview=await preview.evaluate(wrap=>{
+          const body=wrap.closest('.native-dialog-body'),last=wrap.querySelector('tr th:last-child');
+          wrap.scrollLeft=wrap.scrollWidth;
+          const rect=last.getBoundingClientRect(),x=wrap.getBoundingClientRect().left;
+          const metrics={bodyOverflow:body.scrollWidth-body.clientWidth,maxScroll:wrap.scrollLeft,
+            lastVisible:rect.left>=x-1&&rect.right<=x+wrap.clientWidth+1,keyboard:wrap.tabIndex===0};
+          wrap.scrollLeft=0;
+          return metrics;
+        });
+        assert.ok(before.preview.bodyOverflow<=1,name+' scrolls only its table horizontally');
+        assert.ok(before.preview.lastVisible&&before.preview.keyboard,name+' has a reachable last column');
+        if(width===390)assert.ok(before.preview.maxScroll>0,name+' preserves column widths');
+      }
       if(long)assert.ok(before.bodyScrollHeight>before.bodyClientHeight,name+' must scroll its body');
       if(name==='mercado-prompt')assert.ok(before.textareaHeights.every(height=>height>=140));
       if(name==='miaoshou-ai-title')assert.ok(before.textareaHeights.every(height=>height>=88));
@@ -64,13 +79,19 @@ try{
   await page.locator('[data-ms-source=store]').click();await page.locator('[data-ms-row]').first().check();await page.locator('[data-ms-action=offsale]').click();await check('miaoshou-offsale');await close('[data-ms-action=cancel]');
   await page.evaluate(()=>{erpDialogFixture.products[1].title=erpDialogFixture.products[0].title;return erpDialogFixture.ms.refresh();});await page.locator('[data-ms-action=duplicate-mutation]').click();await check('miaoshou-duplicates');assert.equal(await dialog().locator('[data-ms-strategy]').inputValue(),'keep-one-per-shop');await close('[data-ms-action=cancel]');
   await page.locator('[data-ms-action=export]').click();await check('miaoshou-export');await close('[data-ms-action=cancel]');
-  await page.locator('[data-ms-source=public]').click();await page.locator('[data-ms-action=ai-title]').click();await check('miaoshou-ai-title',{long:true});assert.equal(await dialog().locator('[data-ms-ai-region]').inputValue(),'US');await close('[data-ms-ai-action=close]');
+  await page.locator('[data-ms-source=public]').click();await page.locator('[data-ms-action=ai-title]').click();await check('miaoshou-ai-title',{long:true});
+  // Check the market after recording every layout. A business default mismatch
+  // must still fail this script without hiding later narrow-screen regressions.
+  result.titleRegion=await dialog().locator('[data-ms-ai-region]').inputValue();
+  await close('[data-ms-ai-action=close]');
   await page.locator('[data-ms-single=ai-image]').first().click();await dialog().locator('[data-ms-ai-original]').first().waitFor();await check('miaoshou-ai-image',{long:true});
   await dialog().locator('[data-ms-ai-view=history]').click();await dialog().locator('.ms-ai-history-entry').nth(7).waitFor();await check('miaoshou-ai-history',{long:true});await dialog().locator('[data-ms-history-search]').fill('Actual');assert.equal(await dialog().locator('[data-ms-history-search]').evaluate(input=>input.matches(':focus')&&input.selectionStart===6),true);await close('[data-ms-ai-action=close]');
   await page.locator('[data-mercado-action=config]').click();await check('mercado-prompt');await dialog().locator('[name=mercadoBrandName]').fill('Chosen brand');await dialog().locator('[name=customPrompt]').fill('Actual edited instructions');await dialog().locator('[aria-label="关闭并保存"]').click();await dialog().waitFor({state:'detached'});assert.equal(await page.evaluate(()=>erpDialogFixture.config.mercadoBrandName),'Chosen brand');assert.equal(await page.evaluate(()=>erpDialogFixture.config.customPrompt),'Actual edited instructions');
   await page.locator('[data-mercado-action=errors]').click();await check('mercado-errors',{long:true});assert.equal(await dialog().locator('tbody tr').count(),20);await dialog().locator('[data-expand]').click();assert.equal(await dialog().locator('tbody tr').count(),25);assert.equal(await dialog().locator('.native-dialog-body').count(),1);await close('[data-close]');
   assert.equal(await page.evaluate(()=>erpDialogFixture.calls.some(call=>['generateTitle','generateImage','generateStudio','delete','offsale','saveTitles','replaceImages','writeHistory'].includes(call.action))),false);
-  assert.deepEqual(result.unexpectedRequests,[]);assert.deepEqual(result.pageErrors,[]);result.passed=true;
+  assert.deepEqual(result.unexpectedRequests,[]);assert.deepEqual(result.pageErrors,[]);
+  assert.equal(result.titleRegion,'US','original default region for this fixture');
+  result.passed=true;
   await fs.writeFile(path.join(reports,'erp-dialogs-check.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({passed:true,dialogs:result.dialogs.length,report:'reports/erp-dialogs-check.json'}));
 }catch(error){result.failure={message:error.message,stack:error.stack};await fs.writeFile(path.join(reports,'erp-dialogs-check.json'),JSON.stringify(result,null,2));throw error;}
 finally{await browser.close();}
