@@ -115,18 +115,45 @@ try{
   await products.keyboard.press('Escape');
   assert.equal(await dialog.count(),0);
   // The workbench normally refreshes stale device data on open. Seed its local fixture
-  // so the no-network assertion remains strict through the task checks.
+  // so the no-network assertion remains strict through the task and dashboard checks.
   await settings.evaluate(async()=>{
     const seed=await (await fetch('./workbench-assets/phone-models.json')).json();
     await chrome.storage.local.set({'workbench-phone-models-v1':{...seed,version:1,attemptedAt:Date.now()}});
   });
   const tasks=await open('app.html?view=workbench-tasks','[data-nav="workbench-tasks"][aria-current="page"]');
   const taskRoot=await tasks.locator('.main').elementHandle();
+  const dashboard=await open('app.html?view=operations','[data-operations-workspace]');
+  const area=dashboard.locator('[data-operations-workspace]');
+  await area.locator('input[name="username"]').waitFor();
+  await area.locator('input[name="username"]').fill('test-user');
+  // Exercise the existing dashboard renderer with locally owned data and no login.
+  await dashboard.evaluate(async()=>{
+    const {renderOperationsOverview}=await import('./operations-ui.js');
+    const shops=Array.from({length:5},(_,i)=>({
+      key:'fixture-'+i,name:'模拟店 '+(i+1),region:'MX',
+      snapshot:i<4?{score:{value:i===3?0:90},violations:{observedAt:Date.now(),records:[]},reviews:{observedAt:Date.now(),records:[]}}:null
+    }));
+    const root=document.createElement('section');
+    root.className='operations-workspace surface';
+    root.id='sample-stores';
+    root.innerHTML=renderOperationsOverview({healthEnabled:true,shops},{});
+    document.querySelector('main').append(root);
+  });
+  const storeList=dashboard.locator('#sample-stores');
+  const storeRows=storeList.locator('tbody tr');
+  assert.match(await storeList.innerText(),/5 家已绑定 · 4 家有健康数据/);
+  assert.equal(await storeRows.nth(3).locator('td').nth(1).innerText(),'0');
+  assert.equal(await storeRows.nth(4).locator('td').nth(1).innerText(),'—');
+  assert.equal(await color(storeList.locator('th').first()),'rgb(32, 48, 71)');
+  assert.equal(await storeRows.first().evaluate(n=>n.offsetHeight),54);
   await choose('theme','light').check();
-  for(const p of [tasks,products,directory])await state(p,'light','light','compact');
+  for(const p of [tasks,products,dashboard,directory])await state(p,'light','light','compact');
   await choose('density','standard').check();
-  await state(tasks,'light','light','standard');
+  await state(dashboard,'light','light','standard');
+  assert.equal(await storeRows.first().evaluate(n=>n.offsetHeight),64);
+  assert.equal(await color(storeList.locator('th').first()),'rgb(247, 249, 252)');
+  assert.equal(await area.locator('input[name="username"]').inputValue(),'test-user');
   assert.equal(await taskRoot.evaluate(n=>n.isConnected),true);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
-  console.log(JSON.stringify({passed:true,installed:true,views:['products','workbench-tasks','settings','design-directory','shadow'],widths:[1366,1024,768,390,320],externalRequests:0}));
+  console.log(JSON.stringify({passed:true,installed:true,views:['products','workbench-tasks','operations','settings','design-directory','shadow'],widths:[1366,1024,768,390,320],externalRequests:0}));
 }finally{await context.close();}

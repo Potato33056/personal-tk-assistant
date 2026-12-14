@@ -82,7 +82,9 @@ export function normalizeHealthScore(payload){
   return {score:Number(value)};
 }
 
-export const shopHealthKey=shop=>`${shop.shop_id||shop.seller_key}__${shop.region_code||''}`;
+// The service key includes the seller, region AND API origin. Use it verbatim for
+// selection and writes, never infer a shared key from the current tab's display ID.
+export const shopHealthKey=shop=>shop.operationsKey??`${shop.shop_id||shop.seller_key}__${shop.region_code||''}`;
 export const shopHealthName=shop=>shop.seller_shop_name||shop.shop_name||shop.seller_key||shop.shop_id;
 const healthCountries={US:'美国',GB:'英国',JP:'日本',DE:'德国',ES:'西班牙',FR:'法国',IT:'意大利',IE:'爱尔兰',MY:'马来西亚',VN:'越南',PH:'菲律宾',SG:'新加坡',TH:'泰国',ID:'印度尼西亚',SA:'沙特阿拉伯',NO:'挪威',UK:'英国',BR:'巴西',MX:'墨西哥',PL:'波兰',NL:'荷兰',BE:'比利时',CZ:'捷克',AT:'奥地利',GR:'希腊',PT:'葡萄牙',HU:'匈牙利'};
 export function healthCountryName(region){const local=region?.startsWith('LOCAL-'),code=local?region.slice(6):region;return healthCountries[code]?healthCountries[code]+(local?'本地':''):region;}
@@ -108,21 +110,77 @@ export function sortHealthShops(shops,{mode='violations',sortBy=mode==='negative
   return rows;
 }
 
+// Merchant responses can mix seconds and milliseconds in one page. Compare
+// instants in milliseconds, retaining the winning source unit for current-shop data.
+function latestTime(rows,key,normalize=false){
+  let latest=null,raw=null;
+  for(const row of rows||[]){
+    const value=Number(row?.[key]);
+    if(!Number.isFinite(value)||value<=0)continue;
+    const ms=value<1e12?value*1000:value;
+    if(latest===null||ms>latest){latest=ms;raw=value;}
+  }
+  return normalize?latest:raw;
+}
 export function currentHealthShop(context,{violations,reviews,score,stats},now=Date.now()){
   const records=violations?.records??null,allReviews=reviews?.reviews??null,negative=allReviews?.filter(review=>review.rating_level==='negative')??null;
-  const last=values=>values?.length?Math.max(...values):null;
   const categories=stats?{total_count:stats.negative_review_core_total_cnt,total_rate:stats.negative_review_core_total_rate,
     service_count:stats.negative_review_core_service_cnt,service_rate:stats.negative_review_core_service_rate,product_count:stats.negative_review_core_product_cnt,
     product_rate:stats.negative_review_core_product_rate,other_count:stats.negative_review_core_other_cnt,other_rate:stats.negative_review_core_other_rate}:null;
   return {shop_id:context.sellerId,seller_key:context.sellerId,region_code:context.region,seller_shop_region:context.region,country_name:healthCountryName(context.region),
     shop_name:context.shopName||'',shop_status:context.shopStatus??null,health_score:score?.score??null,
     violation_count:violations?.total??null,actionable_record_count:null,recent_records:records?.map(record=>({...record,violation_type:record.type,violation_create_time:record.create_time}))??null,
-    latest_violation_time:last(records?.map(record=>record.create_time)),negative_review_count:negative?.length??null,
+    latest_violation_time:latestTime(records,'create_time'),negative_review_count:negative?.length??null,
     neutral_review_count:allReviews?.filter(review=>review.rating_level==='neutral').length??null,positive_review_count:allReviews?.filter(review=>review.rating_level==='positive').length??null,
     basic_negative_review_rate:null,negative_review_rate:categories?.total_rate??null,negative_review_stats:categories,recent_negative_reviews:negative,
     unreplied_negative_review_count:negative?.filter(review=>!review.is_replied).length??null,all_negative_reviews_replied:reviews?.complete&&negative?negative.every(review=>review.is_replied):null,
-    latest_negative_review_time:last(negative?.map(review=>review.review_time)),latest_sync_time:now,read_source:'current-merchant-session',
+    latest_negative_review_time:latestTime(negative,'review_time'),latest_sync_time:now,read_source:'current-merchant-session',
     violations_complete:violations?.complete??false,reviews_complete:reviews?.complete??false};
+}
+
+// Operations snapshots contain normalized records, not the raw merchant payload.
+// In particular the reviews total includes other ratings, the records do not.
+export function sharedHealthShop(shop){
+  const {violations,reviews,score,stats}=shop.snapshot||{};
+  const records=Array.isArray(violations?.records)?violations.records:null;
+  const negative=Array.isArray(reviews?.records)?reviews.records.filter(row=>[1,2].includes(Number(row?.star_level))):null;
+  const failed=section=>['partial','failed'].includes(section?.attempt);
+  return {
+    operationsKey:shop.key,shop_id:shop.sellerId,region_code:shop.region,seller_shop_region:shop.region,
+    shop_name:shop.name||shop.sellerId,country_name:healthCountryName(shop.region),ignored:shop.ignored===true,
+    bind_time:shop.boundAt,shop_status:null,basic_negative_review_rate:null,actionable_record_count:null,
+    health_score:score?.value??null,negative_review_stats:stats?.value??null,negative_review_rate:stats?.value?.total_rate??null,
+    recent_records:records?.map(record=>({...record,violation_type:record.type,violation_create_time:record.create_time}))??null,
+    violation_count:records?(violations.total??(violations.complete?records.length:null)):null,
+    violations_complete:!!records&&violations.complete===true&&!(violations.total>records.length),
+    latest_violation_time:latestTime(records,'create_time',true),
+    recent_negative_reviews:negative?.map(review=>({...review,review_image_urls:Array.isArray(review.review_image_urls)?review.review_image_urls:[]}))??null,
+    negative_review_count:negative?.length??null,unreplied_negative_review_count:negative?.filter(review=>review.is_replied===false).length??null,
+    all_negative_reviews_replied:!!negative&&reviews.complete===true&&negative.every(review=>review.is_replied===true),
+    reviews_complete:!!negative&&reviews.complete===true,latest_negative_review_time:latestTime(negative,'review_time',true),
+    latest_sync_time:latestTime([violations,reviews,score,stats],'observedAt',true),
+    violationUpdated:violations?.observedAt,reviewUpdated:reviews?.observedAt,
+    violationStale:failed(violations),reviewStale:failed(reviews),scoreStale:failed(score),statsStale:failed(stats)
+  };
+}
+
+export function sharedHealthSummary(rows,mode){
+  const reviews=mode==='negativeReviews';
+  const field=reviews?'negative_review_count':'violation_count';
+  const known=rows.filter(shop=>shop[field]!=null);
+  const sum=values=>values.some(Number.isFinite)?values.reduce((n,v)=>n+(Number.isFinite(v)?v:0),0):null;
+  const issues=Object.fromEntries(['service','product','other'].map(key=>[key,sum(rows.map(shop=>shop.negative_review_stats?.[key+'_count']))]));
+  const counts=known.map(shop=>shop[field]);
+  const affected=known.length?counts.filter(count=>count>0).length:null;
+  const stats=reviews?[
+    ['已绑定店铺',rows.length],['近30天差评',sum(counts)],['有差评店铺',affected],
+    ['商品问题',issues.product],['差评率',null]
+  ]:[
+    ['已绑定店铺',rows.length],['违规记录',sum(counts)],['有违规店铺',affected],
+    ['待处理/可申诉',null],['关店',null]
+  ];
+  return {stats,issues,coverage:known.length,
+    incomplete:rows.some(shop=>reviews?shop.reviewStale||shop.statsStale||!shop.reviews_complete:shop.violationStale||shop.scoreStale||!shop.violations_complete)};
 }
 
 export const healthSummaryFields=['店铺名称','国家/地区','店铺状态','健康分','违规记录数','待处理/可申诉','近30天差评数','差评率','商责差评率','服务问题','商品问题','其他问题','绑定时间','最近违规时间','最近差评时间','最近同步时间'];
@@ -138,7 +196,7 @@ export function healthExportSheets(shops,mode,{selected=new Set(),formatDate=val
     '绑定时间':formatDate(shop.bind_time),'最近违规时间':formatDate(shop.latest_violation_time),'最近差评时间':formatDate(shop.latest_negative_review_time),'最近同步时间':formatDate(shop.latest_sync_time)}));
   const details=chosen.flatMap(shop=>mode==='negativeReviews'?(shop.recent_negative_reviews||[]).map(review=>({
     '店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||shop.region_code,'星级分类':review.star_level>0?review.star_level+'星'+(review.star_level<=2?'差评':review.star_level===3?'中评':'好评'):'-',
-    '评价内容':review.review_text||'-','是否已回复':review.is_replied?'已回复':'未回复','回复内容':review.reply_text||'-','评价时间':formatDate(review.review_time),
+    '评价内容':review.review_text||'-','是否已回复':review.is_replied==null?'-':review.is_replied?'已回复':'未回复','回复内容':review.reply_text||'-','评价时间':formatDate(review.review_time),
     '商品名称':review.product_name||'-','商品图片':review.product_image_url||'-','买家评论图片':(review.review_image_urls||[]).join('\n')||'-',
     SKU:review.sku_specification||review.sku_id||'-','买家':review.user_name||'-','订单ID':review.order_id||'-','评价ID':review.review_id||'-'})):
     (shop.recent_records||[]).map(record=>({'店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||shop.region_code,'违规类型':record.violation_type||record.reason||'-',

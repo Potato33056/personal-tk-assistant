@@ -172,6 +172,28 @@
 }
 .settings-workspace .settings-row input:checked { background: var(--button-bg); border-color: var(--button-bg); }
 .settings-workspace .settings-row input:checked::after { left: 16px; }
+.settings-workspace [data-ops-settings] {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: var(--xg-gap);
+  border-top: 1px solid var(--line);
+  padding-top: var(--xg-gap);
+}
+.settings-workspace [data-ops-health-switch]:disabled { cursor: default; }
+.settings-workspace .ops-settings-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 20px;
+}
+.settings-workspace .ops-settings-note p { margin: 0; }
+.settings-workspace #ops-settings-scope { flex: 1 0 100%; color: var(--muted); }
+.settings-workspace .ops-settings-note a { color: var(--accent); }
 .settings-workspace .settings-cache-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .settings-cache-workspace .settings-cache-grid .check {
   display: flex;
@@ -193,6 +215,7 @@
   .settings-cache-workspace .settings-cache-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container settings (max-width: 600px) {
+  .settings-workspace [data-ops-settings] { grid-template-columns: minmax(0, 1fr); }
   .settings-workspace .settings-index { padding-inline: 12px; gap: 0 16px }
   .settings-index a { min-height: 44px }
   .settings-workspace .settings-card-head { padding-inline: 16px }

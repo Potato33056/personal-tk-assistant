@@ -52,7 +52,23 @@ try{
   await page.locator('[data-lead-id]').first().waitFor().catch(async error=>{
     throw new Error(await page.locator('body').innerText(),{cause:error});
   });
-  assert.equal(await page.locator('#workspace-nav').getByText('TK运营中心',{exact:true}).count(),0);
+  const nav=page.locator('#workspace-nav');
+  if(await nav.getAttribute('popover')!==null)await page.getByRole('button',{name:'主菜单',exact:true}).click();
+  const operationsEntry=nav.getByRole('button',{name:'TK运营中心',exact:true});
+  assert.equal(await operationsEntry.evaluate(button=>{
+    let group=button.previousElementSibling;
+    while(group&&!group.matches('.caption'))group=group.previousElementSibling;
+    return group?.textContent;
+  }),'店铺管理');
+  const [operationsTab]=await Promise.all([context.waitForEvent('page'),operationsEntry.click()]);
+  operationsTab.on('pageerror',error=>report.errors.push(error.message));
+  await operationsTab.waitForURL(origin+'/app.html?view=operations');
+  await operationsTab.getByRole('heading',{name:'TK运营中心',exact:true}).waitFor();
+  await operationsTab.getByText('请在星轨扩展中登录运营中心。',{exact:true}).waitFor();
+  assert.equal(await operationsTab.locator('[data-ops-login]').count(),0);
+  await operationsTab.close();
+  await page.bringToFront();
+  report.checks.push(`TK运营中心 under 店铺管理 is visible at ${width}px and opens the extension guidance in a new tab`);
   const sorter=page.locator('[data-action=sort-opportunities][data-key=search_volume]');
   await sorter.click();assert.equal(await sorter.locator('..').getAttribute('aria-sort'),'ascending');
   await sorter.press('Enter');assert.equal(await sorter.locator('..').getAttribute('aria-sort'),'descending');

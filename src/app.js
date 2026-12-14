@@ -29,6 +29,8 @@ import {summarizePromotionTask,promotionResultRecords} from './promotion-results
 import {normalizePromotionNumber,stepPromotionNumber} from './promotion-number.js';
 import {mountPromotionCategory,mountPromotionExclusions,normalizeProductCategories} from './promotion-filter-controls.js';
 import {mountShopHealthWorkspace} from './shop-health-workspace.js';
+import {mountOperationsWorkspace} from './operations-workspace.js';
+import {mountOperationsSettings} from './operations-settings.js';
 import {createImageStudioDraft,transitionImageStudioMode,renderImageStudioForm,mountImageStudioForm,IMAGE_STUDIO_MODES} from './image-studio-form.js';
 import {buildSourceStudioSetRequests,sourceStudioAspectSize,SOURCE_STUDIO_SET_MODES} from './studio-set-workflows.js';
 import {openImageStudioResource} from './image-studio-resources.js';
@@ -191,7 +193,7 @@ function productPage(data=rows()){if(sourcePageView()){const lookup=productById(
 function preferences(){return {view:state.view,selectedMetrics:state.selectedMetrics,pageSize:state.pageSize,navCollapsed};}
 async function persistPreferences(){
   if(currentErpDrawer())await platform.saveLocal({[ctx.platform+'NavCollapsed']:navCollapsed});
-  else await platform.saveLocal({preferences:preferences()});
+  else if(state.view!=='operations')await platform.saveLocal({preferences:preferences()});
 }
 async function persistTask(task){
   try{await putAiTask(task);unsavedTasks.delete(task.id);}
@@ -259,7 +261,7 @@ function render(){
       </aside>
       <main class="main" id="workspace" tabindex="-1">
         <header class="heading${state.view==='miaoshou-native'?' collection-heading':''}${['flashsales','discounts'].includes(state.view)?' flash-page-heading':''}">
-          <div class="heading-title"><h1>${esc(title)}</h1><div class="connection" data-connected="${ctx.connected}">${esc(connection)}</div></div>
+          <div class="heading-title"><h1>${esc(title)}</h1>${state.view==='operations'?'':`<div class="connection" data-connected="${ctx.connected}">${esc(connection)}</div>`}</div>
           ${actions?'<div class="heading-actions">'+actions+'</div>':''}
         </header>
         ${renderBody()}
@@ -283,10 +285,18 @@ function render(){
   mountCollectionWorkspace(root.querySelector('[data-collection-workspace]'),{scope:collectionScope,trial:!platform.isExtension,
     loading:collectionLoading,error:collectionError,modal,epoch:ctx.epoch,onBusy:busy=>{if(generation===scopeGeneration){collectionBusy=busy;notifyPanel();}},
     onScopeChanged:()=>{if(generation===scopeGeneration)invalidateContext(ctx.epoch);}});
-  mountShopHealthWorkspace(root.querySelector('[data-shop-health-workspace]'),{mode:state.view==='reviews'?'negativeReviews':'violations',canRead:ctx.canReadProducts,
+  const operationsHost=root.querySelector('[data-operations-workspace]');
+  const sharedHealth=operationsHost?.hasAttribute('data-operations-health')===true;
+  mountOperationsSettings(root.querySelector('[data-ops-settings]'),{epoch:ctx.epoch});
+  const healthController=mountShopHealthWorkspace(root.querySelector('[data-shop-health-workspace]'),{mode:state.view==='reviews'?'negativeReviews':'violations',canRead:ctx.canReadProducts,sharedHealth,
     epoch:healthEpoch,download:platform.download,read:async options=>{
       try{return await platform.readShopHealth(options,healthEpoch);}catch(error){if(error.scopeChanged&&generation===scopeGeneration)invalidateContext(ctx.epoch);throw error;}
     },onBusy:busy=>{if(generation===scopeGeneration){healthBusy=busy;notifyPanel();}}});
+  mountOperationsWorkspace(operationsHost,{
+    canRead:ctx.canReadProducts,extension:platform.isExtension,epoch:ctx.epoch,health:sharedHealth,
+    onShared:(data,actions)=>{if(generation===scopeGeneration)healthController?.setShared(data,actions);},
+    onAccount:()=>{if(generation===scopeGeneration&&(state.view==='violations'||state.view==='reviews')){state.view='operations';render();}}
+  });
   if(state.view==='studio'&&studioSourceModes.has(state.studioType)){
     const mode=state.studioType,form=root.querySelector('[data-image-studio-form]');
     mountImageStudioForm(root,{page:ui.pages.studio,draft:studioSourceDrafts.get(mode),canSubmit:!studioSubmitting,onSubmit:submitSourceStudioDraft,
@@ -360,7 +370,8 @@ function renderBody(){
   if(state.view==='products')return state.titleProduct?titleWorkspace():products();
   if(state.view==='opportunities')return opportunityWorkspace();
   if(state.view==='collections')return '<div data-collection-workspace></div>'+(collectionError?btn('重试读取店铺','load-collection-scope'):'');
-  if(state.view==='violations'||state.view==='reviews')return '<div data-shop-health-workspace></div>';
+  if(state.view==='violations'||state.view==='reviews')return (platform.isExtension?'<div class="surface operations-workspace" data-operations-workspace data-operations-health></div>':'')+'<div data-shop-health-workspace></div>';
+  if(state.view==='operations')return '<div class="operations-workspace" data-operations-workspace></div>';
   if(promotionView()){
     if(flashSale.kind!==state.view)flashSale=newFlashSaleState(state.view);
     return flashSaleWorkspace();
@@ -2818,6 +2829,7 @@ function settings(){
         <p class="hint">选择要在对应页面显示的浮窗和工具条。</p>
         <div class="settings-switch-grid">${(page.controls||[]).map(control=>`<label class="settings-row"><span>${esc(control.label)}</span>
           <input type="checkbox" data-page-tool="${esc(control.key)}" ${state.pageTools?.[control.key]!==false?'checked':''}></label>`).join('')}</div>
+        ${platform.isExtension&&!currentErpDrawer()?'<div data-ops-settings></div>':''}
       </div>
     </section>
     ${cacheSettings(page)}
@@ -4060,6 +4072,14 @@ async function handleClick(event){
     if(flashTask?.running&&['sync-flash','retry-flash-category','reset-flash-filters','flash-list','flash-sort','flash-exclude','flash-restore','flash-restore-all','save-flash-group','flash-page','preview-flash-skus','open-flash-sku-batch'].includes(action))return;
     if(state.view==='flashsales'&&flashSale.loading&&!flashSale.categoryLoading&&['flash-list','flash-page'].includes(action))return;
     if(button.dataset.nav){
+      if(button.dataset.nav==='operations'){
+        button.closest(':popover-open')?.hidePopover();
+        const url=new URL('app.html',location.href);
+        url.searchParams.set('view','operations');
+        if(platform.isExtension)await chrome.tabs.create({url:url.href});
+        else window.open(url.href,'_blank','noopener');
+        return;
+      }
       if(miaoshouBusy){toast('妙手正在处理当前商品，请稍候。');return;}
       if(titleWorkspaceBusy){toast(titleWorkspaceController?.state.phase==='apply'?'标题正在修改，完成后才能离开工作台':'请先停止标题预览，再离开工作台');return;}
       const popover=button.closest(':popover-open');
@@ -4729,6 +4749,8 @@ async function boot(){
   ui=schema;metrics=fields;saved=data;ctx=context;
   const workbenchIndex=ui.menu.findIndex(item=>item.group==='店铺管理');
   ui.menu.splice(workbenchIndex<0?ui.menu.length:workbenchIndex,0,...WORKBENCH_MENU);
+  const shopManagementEnd=ui.menu.findLastIndex(item=>item.group==='店铺管理');
+  ui.menu.splice(shopManagementEnd<0?ui.menu.length:shopManagementEnd+1,0,{id:'operations',label:'TK运营中心',group:'店铺管理'});
   const erp=currentErpDrawer();
   if(erp&&ctx.platform==='miaoshou')ui.menu.unshift({id:erp.view,label:'商品管理',group:'商品工作台'});
   const discountKey=promotionPreferenceKey('discounts');
@@ -4738,7 +4760,7 @@ async function boot(){
   flashSale=newFlashSaleState();
   state.selectedMetrics=Array.isArray(saved.preferences?.selectedMetrics)?[...new Set(saved.preferences.selectedMetrics)].filter(key=>metrics.options.some(item=>item.key===key)):[];
   if(state.selectedMetrics.length<4)state.selectedMetrics=[...metrics.defaultMetrics];
-  if(ui.menu.some(item=>item.id===saved.preferences?.view))state.view=saved.preferences.view;
+  if(saved.preferences?.view!=='operations'&&ui.menu.some(item=>item.id===saved.preferences?.view))state.view=saved.preferences.view;
   if(productPageSizes.includes(saved.preferences?.pageSize))state.pageSize=saved.preferences.pageSize;
   if(productFetchSizes.includes(saved.productFetchSize))productFetchPageSize=saved.productFetchSize;
   if(typeof saved.hotSales==='number'&&Number.isFinite(saved.hotSales)&&saved.hotSales>=1&&saved.hotSales<=50)hotSales=saved.hotSales;

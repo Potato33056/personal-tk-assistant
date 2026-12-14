@@ -7,6 +7,7 @@ import {createFlashSaleBatch,fetchFlashSaleProductsInPage,readFlashSalePage,veri
 import {getPromotionSnapshot,savePromotionSnapshot,invalidatePromotionSnapshot,clearProductSnapshots,discardProductCache} from './product-cache.js';
 import {createPromotionExclusionStore} from './promotion-exclusions.js';
 import {readShopHealth,fetchShopHealthRequestInPage} from './shop-health-adapter.js';
+import {createOperationsBridge} from './operations-bridge.js';
 import {readUiAppearance,uiAppearanceKeys} from './ui-appearance.js';
 import {searchOpportunityCollection,searchDomesticCollectionProductsRaw,saveOpportunitySubmittedIds,saveOpportunitySubmissionRecord} from './opportunity-actions.js';
 import {submitOpportunityRelation,fetchOpportunityRelationInPage} from './opportunity-write-adapter.js';
@@ -120,6 +121,49 @@ async function currentScope(sender){
   const tab=await chrome.tabs.get(sender.tab.id);const route=TKPagePolicy.resolve(tab.url||'');
   return {connected:!!route.canOpenMain,platform:route.platform,canReadProducts:!!route.canReadProducts,canReadOpportunities:!!route.canReadOpportunities,epoch:epochs.get(tab.id)||0,scopeKey:route.contextKey,url:tab.url||''};
 }
+async function healthPageScope(sender,epoch){
+  const before=await currentScope(sender);
+  if(!before.canReadProducts||before.epoch!==epoch)throw scopeError('页面或店铺已切换，请从当前商家后台重新打开。');
+  const assertCurrent=async()=>{
+    const current=await currentScope(sender);
+    if(current.epoch!==before.epoch||current.url!==before.url)throw scopeError('页面或店铺已切换，本次读取结果已丢弃。');
+  };
+  return {url:before.url,tabId:sender.tab.id,assertCurrent};
+}
+async function healthPageQuery({tabId,url,assertCurrent}){
+  let result;
+  try{
+    const [execution]=await chrome.scripting.executeScript({target:{tabId},world:'MAIN',func:readSellerPageQuery,args:[url]});
+    result=execution?.result;
+  }catch{/* Optional merchant query fields. */}
+  await assertCurrent();
+  return result;
+}
+async function healthRead(bound,options){
+  const pageContext=await healthPageQuery(bound);
+  const readInPage=async(...args)=>{
+    const [execution]=await chrome.scripting.executeScript({target:{tabId:bound.tabId},world:'MAIN',func:fetchShopHealthRequestInPage,args});
+    return execution?.result;
+  };
+  return readShopHealth(options,bound.url,pageContext,bound.assertCurrent,readInPage);
+}
+const operationsBridge=createOperationsBridge({chrome,readHealth:(bound,options)=>healthRead({...bound,assertCurrent:bound.assertPage},options),isMerchant:url=>TKPagePolicy.resolve(url||'').canReadProducts,
+  bindSeller:async(sender,epoch)=>{
+    const page=await healthPageScope(sender,epoch);
+    const identity=await readMerchantIdentity(page.url,parseSellerJson,{includeShopName:true});
+    if(!identity.bindingKey)throw new Error('无法获取当前店铺授权身份，请在商家后台正常加载后重试。');
+    const shop={sellerId:identity.sellerId,region:identity.region,origin:merchantApiOrigin(identity),name:identity.name,bindingKey:identity.bindingKey};
+    const assertCurrent=async()=>{
+      await page.assertCurrent();
+      const actual=await readMerchantIdentity(page.url,parseSellerJson,{includeShopName:true});
+      await page.assertCurrent();
+      if(actual.sellerId!==shop.sellerId||actual.region!==shop.region||merchantApiOrigin(actual)!==shop.origin||actual.bindingKey!==shop.bindingKey)throw scopeError('店铺或地区已切换。');
+    };
+    await page.assertCurrent();
+    const explicit=new URL(page.url).searchParams.get('oec_seller_id');
+    if(explicit&&explicit!==shop.sellerId)throw scopeError('当前页面和店铺身份不一致。');
+    return {...page,shop,assertCurrent,assertPage:page.assertCurrent};
+  }});
 async function assertOfficialSeller(url,expected){
   const merchant=await readMerchantIdentity(url,parseSellerJson);
   if(merchant.sellerId!==expected?.sellerId||merchant.region!==expected.region||merchantApiOrigin(merchant)!==expected.origin){
@@ -271,6 +315,10 @@ installNativeProductBridge({bindTool:bindNativeMerchantTool,getConfigDefaults:as
 }});
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
+  if(typeof message?.type==='string'&&message.type.startsWith('OPERATIONS_')){
+    operationsBridge(message,sender).then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,status:error.status,scopeChanged:error.scopeChanged===true}));
+    return true;
+  }
   if (message?.type === 'OPEN_DESIGN_DIRECTORY' && trustedWorkbenchSender(chrome, sender) && sender.tab?.id) {
     chrome.sidePanel.open({tabId: sender.tab.id}).then(() => respond({ok:true}), () => respond({ok:false}));
     return true;
@@ -459,29 +507,14 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   }
   if(message?.type==='READ_SHOP_HEALTH'||message?.type==='SEARCH_OPPORTUNITY_COLLECTION'){
     (async()=>{
-      const before=await currentScope(sender);
-      if(!before.canReadProducts||before.epoch!==message.contextEpoch)throw scopeError('页面或店铺已切换，请从当前商家后台重新打开。');
-      const assertPage=async()=>{
-        const current=await currentScope(sender);
-        if(current.epoch!==before.epoch||current.url!==before.url)throw scopeError('页面或店铺已切换，本次读取结果已丢弃。');
-      };
-      let pageContext;
-      try{
-        const [execution]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:readSellerPageQuery,args:[before.url]});
-        pageContext=execution?.result;
-      }catch{/* Optional merchant query fields. */}
-      await assertPage();
-      if(message.type==='READ_SHOP_HEALTH'){
-        const readInPage=async(...args)=>{
-          const [execution]=await chrome.scripting.executeScript({target:{tabId:sender.tab.id},world:'MAIN',func:fetchShopHealthRequestInPage,args});
-          return execution?.result;
-        };
-        return readShopHealth(message.options||{},before.url,pageContext,assertPage,readInPage);
-      }
+      const page=await healthPageScope(sender,message.contextEpoch);
+      if(message.type==='READ_SHOP_HEALTH')return healthRead(page,message.options||{});
+      await healthPageQuery(page);
+      const {url,assertCurrent:assertPage}=page;
       const expected=message.expected;
       const verify=async()=>{
         await assertPage();
-        const merchant=await readMerchantIdentity(before.url,parseSellerJson);
+        const merchant=await readMerchantIdentity(url,parseSellerJson);
         if(merchant.sellerId!==expected?.sellerId||merchant.region!==expected.region||merchantApiOrigin(merchant)!==expected.origin)throw scopeError('店铺或地区已切换，本次采集结果已丢弃。');
         await assertPage();
       };

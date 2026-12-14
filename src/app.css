@@ -393,8 +393,8 @@ th.numeric, td.numeric { text-align: end }
 tbody tr:last-child td { border-bottom: 0 }
 /* Apply flexible row sizing only to ordinary lists. Virtual product and promotion
    grids have their own measured rows and scroll ranges. */
-:where(.collection-table) tbody tr { height: var(--xg-list-row) }
-:where(.collection-table) tbody tr:hover { background: var(--soft) }
+:where(.collection-table, .operations-scroll table) tbody tr { height: var(--xg-list-row) }
+:where(.collection-table, .operations-scroll table) tbody tr:hover { background: var(--soft) }
 .collection-table tbody tr:has([type=checkbox]:checked) > td { background: var(--accent-wash) }
 .empty { text-align: center; padding: 44px 14px; color: var(--muted) }
 .table-wrap td.empty { padding-inline: 0; text-align: start }

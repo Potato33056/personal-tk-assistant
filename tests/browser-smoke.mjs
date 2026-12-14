@@ -31,8 +31,9 @@ try{
   const page=await context.newPage();page.on('pageerror',e=>report.errors.push(e.message));
   await page.goto('http://127.0.0.1:4320/app.html');await page.getByRole('heading',{name:'商品管理',exact:true}).waitFor();
   assert.deepEqual(await page.locator('thead th').allTextContents(),['','商品信息','价格/促销价','库存','总曝光','商品卡点击率','浏览次数','销量','操作']);
-  assert.equal(await page.locator('[data-nav]:not([data-nav^="workbench"])').count(),14);
-  assert.deepEqual(await page.locator('[data-nav^="workbench"]').evaluateAll(nodes=>nodes.map(node=>node.dataset.nav)),['workbench','workbench-publish','workbench-orders','workbench-tasks']);report.checks.push('14 original menus plus 4 workbench pages; original four default metrics; no fabricated records');
+  assert.equal(await page.locator('[data-nav]:not([data-nav^="workbench"], [data-nav="operations"])').count(),14);
+  assert.equal(await page.locator('[data-nav="operations"]').count(),1);
+  assert.deepEqual(await page.locator('[data-nav^="workbench"]').evaluateAll(nodes=>nodes.map(node=>node.dataset.nav)),['workbench','workbench-publish','workbench-orders','workbench-tasks']);report.checks.push('14 original menus plus operations and 4 workbench pages; original four default metrics; no fabricated records');
   await page.getByRole('button',{name:'列',exact:true}).click();assert.equal(await page.locator('[data-metric]').count(),23);
   await page.locator('[data-metric="pv"]').click();assert.equal(await page.locator('[data-metric="pv"]').isChecked(),true);assert.match(await page.locator('#metric-warning').textContent(),/至少需要选择 4/);
   await page.locator('[data-metric="order_cnt"]').click();assert.equal(await page.locator('thead th').filter({hasText:'订单数'}).count(),1);
@@ -171,9 +172,9 @@ try{
   await shot.keyboard.press('Enter');
   assert.equal(await shot.locator(':focus').getAttribute('id'),'workspace');
   report.checks.push('keyboard skip link reaches the active workspace');
-  assert.equal(await shot.locator('[data-nav] > svg.nav-icon').count(),18);
+  assert.equal(await shot.locator('[data-nav] > svg.nav-icon').count(),19);
   const iconShapes=await shot.locator('[data-nav] > svg').evaluateAll(icons=>icons.map(icon=>icon.innerHTML));
-  assert.equal(new Set(iconShapes).size,18);
+  assert.equal(new Set(iconShapes).size,19);
   await shot.locator('[data-action="nav-collapse"]').click();
   assert.equal(await shot.locator('.nav-collapse').getAttribute('aria-expanded'),'false');
   assert.equal(await shot.locator('[data-nav="products"] .nav-label').isVisible(),false);
@@ -186,7 +187,7 @@ try{
   await shot.locator('[data-action="nav-collapse"]').click();
   assert.equal(await shot.locator('.nav-collapse').getAttribute('aria-expanded'),'true');
   assert.equal(await shot.locator('[data-nav="products"] .nav-label').isVisible(),true);
-  report.checks.push('14 distinct local SVG icons; collapsed navigation keeps icons, accessible names and tooltips; selection and collapse persist after reload');
+  report.checks.push('19 distinct local SVG icons; collapsed navigation keeps icons, accessible names and tooltips; selection and collapse persist after reload');
   await shot.locator('[data-nav="exchange"]').click();
   await shot.getByRole('img',{name:'历史汇率走势'}).waitFor();
   await shot.getByText('1.00 人民币 = 0.14000000 美元',{exact:true}).waitFor();
@@ -251,7 +252,7 @@ try{
       await menuToggle.focus();
       await shot.keyboard.press('Enter');
       await shot.locator('#workspace-nav:popover-open').waitFor();
-      assert.equal(await shot.locator('#workspace-nav [data-nav]').count(),18);
+      assert.equal(await shot.locator('#workspace-nav [data-nav]').count(),19);
       const menu=await shot.locator('#workspace-nav').boundingBox();
       assert.ok(menu.x>=0&&menu.y>=0&&menu.x+menu.width<=width&&menu.y+menu.height<=height);
       await shot.keyboard.press('Escape');
@@ -261,6 +262,19 @@ try{
     for(const id of menus){
       const nav=shot.locator('[data-nav="'+id+'"]');
       if(compact)await menuToggle.click();
+      if(id==='operations'){
+        // The development-only operations dashboard opens in its own tab.
+        const opened=clean.waitForEvent('page');
+        await nav.click();
+        const dashboard=await opened;
+        await dashboard.locator('[data-operations-workspace]').waitFor();
+        assert.equal(new URL(dashboard.url()).searchParams.get('view'),'operations');
+        assert.equal(await dashboard.locator('[data-nav="operations"]').getAttribute('aria-current'),'page');
+        assert.ok(await dashboard.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        await dashboard.close();
+        if(compact)await shot.locator('#workspace-nav:popover-open').waitFor({state:'hidden'});
+        continue;
+      }
       await nav.click();
       assert.equal(await nav.getAttribute('aria-current'),'page');
       if(compact)await shot.locator('#workspace-nav:popover-open').waitFor({state:'hidden'});

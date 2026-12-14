@@ -1,4 +1,4 @@
-/* 当前店铺的违规与差评。窄栏按实际工作区宽度折行。 */
+/* 当前商家页面与已绑定店铺分别展示，按工作区宽度折行。 */
 .health-workspace { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; font-variant-numeric: tabular-nums }
 .health-workspace :is(.surface, .toolbar, .fields, .field, .split, article, button) { min-width: 0; margin: 0 }
 .health-workspace .surface { padding: var(--xg-pad); box-shadow: none; border-radius: var(--xg-panel-radius) }
@@ -11,6 +11,8 @@
 }
 .health-workspace .health-command-head { justify-content: space-between }
 .health-workspace .toolbar { gap: 8px; flex-wrap: wrap }
+.health-workspace .health-sources [aria-pressed=true] { color: var(--xg-accent); border-color: var(--xg-accent); background: var(--xg-accent-wash) }
+.health-workspace .health-sources span { font-size: 13px }
 .health-workspace :is(.health-read-status, .health-metric-note, .health-line, .health-stat dt, .health-distribution-items) {
   font-size: 13px; color: var(--xg-muted);
 }
@@ -20,6 +22,9 @@
 }
 .health-workspace .health-stat dd { margin: 4px 0 0; font-size: 22px; font-weight: 600; line-height: 1.3 }
 .health-workspace .health-stat:first-child dd { color: var(--xg-accent) }
+@container secondary (min-width: 841px) {
+  .health-workspace .health-stat-shared { grid-template-columns: repeat(5,minmax(0,1fr)) }
+}
 .health-workspace .health-distribution { padding: var(--xg-row-pad) 0 6px }
 .health-workspace .health-distribution h2 { font-size: 14px }
 .health-workspace .health-distribution-items { gap: 6px }
@@ -38,13 +43,16 @@
 .health-workspace :is(.health-shops, .health-details) { padding: 0 }
 .health-workspace :is(.health-shop-head, .health-shop-row, .health-shop-actions) { padding: var(--xg-row-pad) var(--xg-gap) }
 .health-workspace .health-shop-head { justify-content: space-between }
-.health-workspace .health-shop-row { background: var(--xg-accent-wash); flex-wrap: nowrap }
+.health-workspace .health-shop-row { flex-wrap: nowrap; border-top: 1px solid var(--xg-line) }
+.health-workspace .health-shop-row:has([aria-current=true]) { background: var(--xg-accent-wash) }
 .health-workspace .health-shop-row input { flex-shrink: 0 }
 .health-workspace .health-shop-row button {
   display: grid; gap: 4px; flex: 1; justify-content: start; padding: 0;
-  white-space: normal; overflow-wrap: anywhere; text-align: start;
-  color: var(--xg-accent); background: transparent; border-color: transparent;
+  white-space: normal; overflow-wrap: anywhere; text-align: start; height: auto;
+  color: inherit; background: transparent; border-color: transparent;
 }
+.health-workspace .health-shop-row button:is(:hover,[aria-current=true]) { color: var(--xg-accent) }
+.health-workspace .health-shop-row button strong { min-width: 0; overflow-wrap: anywhere }
 .health-workspace .health-shop-row span { font-weight: 400; font-size: 13px; color: var(--xg-muted) }
 .health-workspace .health-shop-actions button { font-size: 13px }
 .health-workspace :is(.health-detail-head, article) { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; padding: var(--xg-gap) var(--xg-pad) }

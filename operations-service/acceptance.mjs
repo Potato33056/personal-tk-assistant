@@ -1,0 +1,472 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import net from 'node:net';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {PGlite} from '@electric-sql/pglite';
+import {chromium} from 'playwright-core';
+import {createOperationsService} from './server.mjs';
+import {HEALTH_SYNC_INTERVAL} from '../src/operations-model.js';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const reports = path.join(root, 'reports');
+await fs.mkdir(reports, {recursive: true});
+const directory = await fs.mkdtemp(path.join(reports, 'operations-phase1-'));
+const extensionDir = path.join(directory, 'extension');
+const executablePath = process.env.TK_TEST_CHROME || path.join(reports, 'tooling', 'chrome-win64', 'chrome.exe');
+const remoteDevice = process.argv.find(arg => /^--device=[AB]$/.test(arg))?.at(-1);
+const username = remoteDevice ? process.env.XINGGUI_ACCEPTANCE_USERNAME : 'fixture';
+const password = remoteDevice ? process.env.XINGGUI_ACCEPTANCE_PASSWORD : 'fixture-password-not-a-live-account';
+const shops = [
+  {id: '9007199254740993123', region: 'US', name: '模拟 A 店', host: 'seller-us.tiktok.com'},
+  {id: '9007199254740993124', region: 'TH', name: '模拟 B 店', host: 'seller-th.tiktok.com'}
+];
+const browsers = [];
+const report = {directory, mode: remoteDevice ? 'isolated browser on acceptance device ' + remoteDevice : 'two local isolated Chrome profiles', syntheticSellerPages: true, checks: []};
+let origin, db, server;
+let clock = Date.now();
+const requests = [];
+if (remoteDevice) {
+  origin = new URL(process.env.XINGGUI_ACCEPTANCE_ORIGIN).origin;
+  const health = await fetch(origin + '/api/health', {redirect: 'error'}).then(response => response.json());
+  if (health.fixtures !== true || !username || !password) throw new Error('请配置独立验收服务的地址和星轨测试账号。');
+} else {
+  const reserve = net.createServer();
+  await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
+  const port = reserve.address().port;
+  await new Promise(resolve => reserve.close(resolve));
+  origin = 'http://127.0.0.1:' + port;
+  await startFixtureService();
+}
+async function startFixtureService() {
+  const port = Number(new URL(origin).port);
+  db = new PGlite(path.join(directory, 'database'));
+  server = await createOperationsService({db, webOrigin: origin, username, password, now: () => clock, fixtureMode: true});
+  server.on('request', (req, res) => {
+    const route = new URL(req.url, origin).pathname;
+    if (route.startsWith('/api/v1/device/')) res.once('finish', () => requests.push([route, res.statusCode]));
+  });
+  await new Promise((resolve, reject) => {server.once('error', reject); server.listen(port, '127.0.0.1', resolve);});
+}
+async function stopFixtureService() {
+  if (server?.listening) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  server = null;
+  await db?.close();
+  db = null;
+}
+report.service = origin;
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+let cookie;
+async function service(route, input) {
+  const result = await sessionRequest(route, {input, webSession: Boolean(cookie)});
+  if (route === 'login' && result.ok) cookie = result.headers.get('set-cookie').split(';')[0];
+  const value = await result.json();
+  if (!result.ok) throw new Error(value.error);
+  return value;
+}
+function sessionRequest(route, {input, credential, webSession = false} = {}) {
+  return fetch(origin + '/api/v1/' + route, {
+    headers: {
+      ...(input === undefined ? {} : {'Content-Type': 'application/json', Origin: origin}),
+      ...(credential ? {Authorization: 'Bearer ' + credential} : {}),
+      ...(webSession ? {Cookie: cookie} : {})
+    },
+    ...(input === undefined ? {} : {method: 'POST', body: JSON.stringify(input)}),
+    redirect: 'error'
+  });
+}
+async function until(predicate) {
+  const end = Date.now() + 18000;
+  while (Date.now() < end) {
+    const value = await predicate();
+    if (value) return value;
+    await delay(200);
+  }
+  throw new Error('等待模拟同步超时。');
+}
+async function prepareExtension() {
+  await fs.cp(path.join(root, 'src'), extensionDir, {recursive: true});
+  await fs.copyFile(path.join(root, 'CHANGELOG.md'), path.join(extensionDir, 'CHANGELOG.md'));
+  const file = path.join(extensionDir, 'manifest.json');
+  const manifest = JSON.parse(await fs.readFile(file, 'utf8'));
+  manifest.name = '星轨运营中心 · 隔离验收';
+  const serviceUrl = new URL(origin);
+  manifest.host_permissions.push(serviceUrl.protocol + '//' + serviceUrl.hostname + '/*');
+  await fs.writeFile(file, JSON.stringify(manifest));
+}
+async function device(shop, index, {onLogin, beforeBind} = {}) {
+  const context = await chromium.launchPersistentContext(path.join(directory, 'profile-' + index), {
+    executablePath, headless: true, ignoreDefaultArgs: ['--disable-extensions'],
+    args: ['--disable-background-networking', '--host-resolver-rules=MAP *.tiktok.com ~NOTFOUND',
+      '--disable-extensions-except=' + extensionDir, '--load-extension=' + extensionDir,
+      '--enable-unsafe-extension-debugging']
+  });
+  browsers.push(context);
+  const state = {reads: 0, failReviews: false};
+  await context.route('https://**/*', route => route.abort());
+  await context.route('https://' + shop.host + '/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/product/manage') return route.fulfill({contentType: 'text/html', body: '<main>星轨隔离模拟商家页</main>'});
+    if (url.pathname.includes('/violation/records')) {
+      state.reads++;
+      const records = Array.from({length: index + 1}, (_, n) => ({
+        record_id: '7711223344556677' + n, create_time: Math.floor(Date.now() / 1000),
+        static_expression: {type: '模拟违规', reason: shop.name + '违规详情'},
+        state: {appeal_state: {can_appeal: true, appeal_deadline: Math.floor((Date.now() + (n + 3) * 86400000) / 1000)}}
+      }));
+      return route.fulfill({json: {code: 0, data: {total: records.length, records}}});
+    }
+    if (url.pathname === '/api/v1/account/ahr/score') return route.fulfill({json: {code: 0, data: {score: 200 + index}}});
+    if (url.pathname === '/api/v1/review/biz_backend/list') return route.fulfill(state.failReviews
+      ? {status: 500, json: {code: 500}}
+      : {json: {code: 0, data: {total: 1, list: [{main_review_id: '7755443322110099', star_level: 2,
+        review_time: Date.now() - 3600000, review_text: shop.name + '差评详情'}]}}});
+    if (url.pathname.includes('/negative/review/stats')) return route.fulfill({json: {code: 0, data: {segments: []}}});
+    return route.abort();
+  });
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', {timeout: 8000});
+  await worker.evaluate(async ({shop, origin, index}) => {
+    const fetchLocal = self.fetch.bind(self);
+    self.fetch = async (address, options) => {
+      const url = new URL(address);
+      if (url.origin === origin) return fetchLocal(address, options);
+      if (url.hostname === shop.host && url.pathname === '/api/v3/seller/common/get') {
+        const globalId = String(BigInt(shop.id) + 100n);
+        return Response.json({code: 0, data: {
+          global_seller: {global_seller_id: globalId, base_region: shop.region},
+          seller: {seller_id: shop.id, shop_name: shop.name, shop_region: shop.region, seller_type: 2}
+        }});
+      }
+      throw Error('已阻断非模拟网络请求。');
+    };
+    await chrome.storage.local.set({preferences: {view: index === 0 ? 'violations' : 'reviews'}});
+  }, {shop, origin, index});
+  const seller = await context.newPage();
+  seller.on('pageerror', error => (report.pageErrors ??= []).push(error.message));
+  await seller.goto('https://' + shop.host + '/product/manage');
+  const openPanel = async () => {
+    await seller.bringToFront();
+    await seller.locator('#tk-personal-page-root [data-open-main]').click();
+    const frame = seller.frameLocator('iframe[src*="app.html"]');
+    await frame.locator('#workspace-nav').waitFor();
+    return frame;
+  };
+  const mode = index === 0 ? 'violations' : 'reviews';
+  let frame = await openPanel();
+  await openHealth(frame, mode);
+  const confirmation = bindingDialog(frame);
+  const enable = frame.locator('[data-ops-action=enable]');
+  assert.equal(await confirmation.count(), 0);
+  assert.equal(await frame.locator('[data-ops-action=sync]').count(), 0);
+  await enable.click();
+  await signInExtension(frame);
+  await onLogin?.();
+  await openHealth(frame, mode);
+  const sync = frame.locator('[data-ops-action=sync]');
+  await Promise.race([enable.waitFor(), sync.waitFor()]);
+  if (await enable.isVisible()) await enable.click();
+  await sync.waitFor();
+  assert.equal(await confirmation.count(), 0);
+  await beforeBind?.();
+  const beforeConfirmation = requests.length;
+  await sync.click();
+  if (remoteDevice) {
+    await Promise.race([confirmation.waitFor(), frame.getByRole('status').filter({hasText: '已同步当前店铺'}).waitFor()]);
+    if (await confirmation.isVisible()) await confirmation.getByRole('button', {name: '确认绑定', exact: true}).click();
+  } else {
+    await confirmation.waitFor();
+    await confirmation.getByRole('button', {name: '取消', exact: true}).click();
+    await confirmation.waitFor({state: 'hidden'});
+    await beforeBind?.();
+    assert.equal(successfulDeviceCalls('shops/bind', beforeConfirmation), 0);
+    assert.equal(successfulDeviceCalls('sync/finish', beforeConfirmation), 0);
+    await sync.click();
+    await confirmation.getByRole('button', {name: '确认绑定', exact: true}).click();
+  }
+  await confirmation.waitFor({state: 'hidden'});
+  await frame.getByRole('status').filter({hasText: '已同步当前店铺'}).waitFor();
+  if (!remoteDevice) {
+    assert.equal(successfulDeviceCalls('shops/bind', beforeConfirmation), 1);
+    assert.equal(successfulDeviceCalls('sync/finish', beforeConfirmation), 1);
+  }
+  return {context, seller, openPanel, mode, extensionUrl: new URL('app.html?view=operations', worker.url()).href, get frame() {return frame;},
+    state, async reload() {await seller.reload();frame = null;}};
+}
+
+function successfulDeviceCalls(route, offset) {
+  return requests.slice(offset).filter(([path, status]) => path === '/api/v1/device/' + route && status === 200).length;
+}
+
+async function openHealth(frame, mode) {
+  await frame.locator('#workspace-nav [data-nav=' + mode + ']').click();
+  await frame.getByRole('heading', {name: mode === 'violations' ? '扣分违规' : '差评管理', exact: true}).waitFor();
+}
+
+function bindingDialog(frame) {
+  return frame.getByRole('dialog').filter({has: frame.getByRole('button', {name: '确认绑定', exact: true})});
+}
+
+async function openDashboard(station) {
+  const dashboardPromise = station.context.waitForEvent('page');
+  await station.frame.locator('#workspace-nav [data-nav=operations]').click();
+  const dashboard = await dashboardPromise;
+  await dashboard.getByRole('heading', {name: 'TK运营中心', exact: true}).waitFor();
+  assert.equal(dashboard.url(), station.extensionUrl);
+  for (const action of ['sync', 'enable', 'identify', 'bind']) {
+    assert.equal(await dashboard.locator('[data-ops-action=' + action + ']').count(), 0);
+  }
+  return dashboard;
+}
+
+async function signInExtension(frame) {
+  const login = frame.locator('[data-ops-login]');
+  await login.waitFor();
+  assert.equal(await login.getByText(/配对码|连接设备/).count(), 0);
+  await login.locator('[name=origin]').fill(origin);
+  await login.locator('[name=username]').fill(username);
+  await login.locator('[name=password]').fill(password);
+  await login.getByRole('button', {name: '登录', exact: true}).click();
+  await frame.locator('[data-ops-action=logout]').waitFor();
+}
+
+try {
+  await prepareExtension();
+  if (remoteDevice) {
+    const index = remoteDevice === 'A' ? 0 : 1;
+    const station = await device(shops[index], index);
+    const dashboard = await openDashboard(station);
+    const row = dashboard.getByRole('row').filter({hasText: shops[index].name});
+    await row.getByRole('cell', {name: String(200 + index), exact: true}).waitFor();
+    assert.ok(station.state.reads > 0);
+    await station.seller.screenshot({path: path.join(directory, 'device.png')});
+    report.checks.push('this browser signed in with the acceptance account, confirmed its synthetic shop and started automatic synchronization');
+    report.passed = true;
+  } else {
+    await acceptance();
+  }
+} catch (error) {
+  report.error = error.stack;
+  throw error;
+} finally {
+  if (!report.passed) report.requests = requests;
+  await fs.writeFile(path.join(directory, 'result.json'), JSON.stringify(report, null, 2));
+  console.log(path.join(directory, 'result.json'));
+  await Promise.allSettled(browsers.map(context => context.close()));
+  await stopFixtureService();
+}
+
+async function acceptance() {
+  const credentials = {username, password};
+  await service('login', credentials);
+  assert.equal((await sessionRequest('device/login', {input: {username, password: 'invalid-fixture-password'}})).status, 401);
+  assert.equal((await sessionRequest('device/overview', {webSession: true})).status, 401);
+  assert.equal((await sessionRequest('pairings', {input: {}, webSession: true})).status, 404);
+  report.checks.push('invalid credentials and website cookies cannot access extension data');
+  const a = await device(shops[0], 0, {
+    onLogin: async () => {
+      const overview = await service('overview');
+      assert.equal(overview.healthEnabled, false);
+      assert.equal(overview.shops.length, 0);
+    },
+    beforeBind: async () => {
+      const overview = await service('overview');
+      assert.equal(overview.healthEnabled, true);
+      assert.equal(overview.shops.length, 0);
+    }
+  });
+  await until(async () => (await service('overview')).shops[0]?.snapshot.violations?.observedAt);
+  const verifyOnlyA = async () => {
+    const overview = await service('overview');
+    assert.equal(overview.healthEnabled, true);
+    assert.deepEqual(overview.shops.map(shop => shop.sellerId), [shops[0].id]);
+  };
+  const b = await device(shops[1], 1, {
+    onLogin: verifyOnlyA,
+    beforeBind: verifyOnlyA
+  });
+  report.checks.push('both health menus open without a binding prompt, and enabling health needs only account login');
+  report.checks.push('first manual sync in violations and reviews prompts only unbound shops, cancel makes no writes, and confirmation binds and syncs exactly once');
+  await until(async () => (await service('overview')).shops.length === 2 &&
+    (await service('overview')).shops.every(shop => shop.snapshot.reviews?.observedAt));
+  const aDashboard = await openDashboard(a);
+  const bDashboard = await openDashboard(b);
+  for (const dashboard of [aDashboard, bDashboard]) {
+    for (const shop of shops) await dashboard.getByRole('button', {name: shop.name + ' · ' + shop.region}).waitFor();
+  }
+  report.checks.push('two independently signed-in Chrome profiles open the operations center in a new tab and share both shop snapshots');
+  const staleScope = await aDashboard.evaluate(async accountUsername => {
+    const results = await Promise.all(['OVERVIEW', 'HEALTH', 'LOGOUT'].map(action => chrome.runtime.sendMessage({
+      type: 'OPERATIONS_' + action, accountOrigin: 'https://different-operations.invalid', accountUsername, enabled: false
+    })));
+    return results.map(result => result.status);
+  }, username);
+  assert.deepEqual(staleScope, [409, 409, 409]);
+  assert.equal((await service('overview')).healthEnabled, true);
+  report.checks.push('stale tabs cannot read, update or log out a session on a different service address');
+  const webpage = await a.context.newPage();
+  await webpage.goto(origin);
+  await signInWebpage(webpage);
+  assert.equal(await webpage.getByText(/配对码|连接设备/).count(), 0);
+  await webpage.getByRole('button', {name: '临期申诉 3'}).click();
+  const bViolation = webpage.getByRole('row').filter({hasText: '模拟 B 店'}).filter({hasText: '模拟违规'}).first();
+  await bViolation.getByRole('button', {name: '查看详情'}).click();
+  await webpage.getByText('模拟 B 店违规详情', {exact: true}).waitFor();
+  await webpage.getByRole('button', {name: '未回复差评 2'}).click();
+  await webpage.getByRole('row').filter({hasText: '模拟 A 店'}).filter({hasText: '2 星差评'}).getByRole('button', {name: '查看详情'}).click();
+  await webpage.getByText('模拟 A 店差评详情', {exact: true}).waitFor();
+  report.checks.push('combined dashboard links to the correct shop even with identical record IDs');
+  const aReads = a.state.reads;
+  await a.reload();
+  await delay(1000);
+  assert.equal(a.state.reads, aReads);
+  clock += HEALTH_SYNC_INTERVAL + 1000;
+  await a.reload();
+  await until(() => a.state.reads > aReads);
+  const fresh = await until(async () => (await service('overview')).shops.find(shop => shop.sellerId === shops[0].id && shop.snapshot.violations.attemptedAt === clock));
+  report.checks.push('opening a bound seller page triggers eligible auto sync; the interval skips duplicates');
+  const panel = await a.openPanel();
+  await openHealth(panel, a.mode);
+  await aDashboard.getByRole('button', {name: '模拟 B 店 · TH'}).click();
+  a.state.failReviews = true;
+  const oldReview = fresh.snapshot.reviews.observedAt;
+  clock += 1000;
+  const beforeManual = requests.length;
+  const syncButton = panel.locator('[data-ops-action=sync]');
+  await syncButton.evaluate(button => {
+    button.ownerDocument.addEventListener('click', event => {
+      button.ownerDocument.documentElement.dataset.acceptanceLastClick = event.target.closest('button')?.textContent || '';
+    }, {capture: true});
+  });
+  await syncButton.click();
+  const failed = await until(async () => {
+    const value = await panel.locator('[data-ops-status]').textContent({timeout: 1000}).catch(() => '');
+    if (value && !(report.syncStatuses ??= []).includes(value)) report.syncStatuses.push(value);
+    report.lastClick = await panel.locator('html').getAttribute('data-acceptance-last-click', {timeout: 1000}).catch(() => null);
+    return (await service('overview')).shops.find(shop => shop.sellerId === shops[0].id && shop.snapshot.reviews.attempt === 'failed');
+  });
+  assert.equal(failed.snapshot.reviews.observedAt, oldReview);
+  await panel.getByRole('status').filter({hasText: '差评本次未完整读取'}).waitFor();
+  const intact = (await service('overview')).shops.find(shop => shop.sellerId === shops[1].id);
+  assert.equal(intact.snapshot.reviews.attempt, 'complete');
+  assert.equal(await bindingDialog(panel).count(), 0);
+  assert.equal(successfulDeviceCalls('shops/bind', beforeManual), 0);
+  assert.equal(successfulDeviceCalls('sync/finish', beforeManual), 1);
+  assert.equal((await service('overview')).shops.length, 2);
+  report.checks.push('already-bound manual sync skips confirmation and interval, and preserves previous reviews on one-side failure');
+  a.state.failReviews = false;
+  clock += HEALTH_SYNC_INTERVAL + 1000;
+  await service('login', credentials);
+  const alarmWorker = a.context.serviceWorkers()[0];
+  await alarmWorker.evaluate(() => chrome.alarms.create('operations-health-sync', {when: Date.now() + 500}));
+  await until(async () => (await service('overview')).shops.some(shop =>
+    shop.sellerId === shops[0].id && shop.snapshot.reviews.attemptedAt === clock && shop.snapshot.reviews.attempt === 'complete'));
+  report.checks.push('a browser alarm checks the currently observed shop after the interval');
+  const sessionA = await sessionRequest('device/login', {input: credentials}).then(response => {
+    assert.equal(response.status, 200);
+    return response.json();
+  });
+  const sessionB = await sessionRequest('device/login', {input: credentials}).then(response => {
+    assert.equal(response.status, 200);
+    return response.json();
+  });
+  assert.equal(sessionA.username, username);
+  assert.equal(sessionB.username, username);
+  assert.ok(sessionA.credential && sessionB.credential);
+  assert.notEqual(sessionA.credential, sessionB.credential);
+  assert.equal((await sessionRequest('device/claim', {credential: sessionB.credential, input: {}})).status, 404);
+  report.checks.push('authenticated clients cannot access either legacy pairing endpoint');
+  assert.equal((await sessionRequest('device/logout', {credential: sessionA.credential, input: {}})).status, 200);
+  assert.equal((await sessionRequest('device/overview', {credential: sessionA.credential})).status, 401);
+  assert.equal((await sessionRequest('device/overview', {credential: sessionB.credential})).status, 200);
+  const savedShop = (await service('overview')).shops.find(shop => shop.sellerId === shops[0].id);
+  const mismatched = await sessionRequest('device/sync/start', {credential: sessionB.credential, input: {
+    shop: {...savedShop, bindingKey: '9007199254740993999US'}, force: true
+  }});
+  assert.deepEqual(await mismatched.json(), {skipped: 'unbound'});
+  report.checks.push('an existing site cannot be synchronized under an unbound global merchant identity');
+  await aDashboard.locator('[data-ops-action=logout]').click();
+  await aDashboard.locator('[data-ops-login]').waitFor();
+  await aDashboard.reload();
+  const lastLogin = aDashboard.locator('[data-ops-login]');
+  assert.equal(await lastLogin.locator('[name=username]').inputValue(), username);
+  assert.equal(await lastLogin.locator('[name=origin]').inputValue(), origin);
+  assert.equal(await lastLogin.locator('[name=password]').inputValue(), '');
+  await bDashboard.getByRole('button', {name: '刷新列表'}).click();
+  for (const shop of shops) await bDashboard.getByRole('button', {name: shop.name + ' · ' + shop.region}).waitFor();
+  report.checks.push('extension logout revokes its own session and preserves the other browser session');
+  const reloginReads = a.state.reads;
+  const afterLogout = requests.length;
+  await a.seller.bringToFront();
+  await signInExtension(aDashboard);
+  await until(() => requests.slice(afterLogout).some(([route, status]) => route.endsWith('/sync/start') && status === 200));
+  assert.equal(a.state.reads, reloginReads);
+  report.checks.push('signing in again retains the existing automatic sync interval');
+  await a.seller.close();
+  await b.seller.close();
+  const beforeRestart = await service('overview');
+  const dashboard = await b.context.newPage();
+  await dashboard.goto(b.extensionUrl);
+  for (const shop of shops) await dashboard.getByRole('button', {name: shop.name + ' · ' + shop.region}).waitFor();
+  await webpage.bringToFront();
+  await webpage.reload();
+  await signInWebpage(webpage);
+  await webpage.getByRole('button', {name: '临期申诉 3'}).waitFor();
+  await webpage.getByRole('button', {name: '未回复差评 2'}).click();
+  await webpage.getByRole('row').filter({hasText: '模拟 A 店'}).filter({hasText: '2 星差评'}).getByRole('button', {name: '查看详情'}).click();
+  await webpage.getByText('模拟 A 店差评详情', {exact: true}).waitFor();
+  report.checks.push('closing both merchant pages leaves the saved dashboard records available');
+  await webpage.screenshot({path: path.join(directory, 'dashboard.png')});
+  // Local synthetic run only. Exercise the actual bridge, service and DB after the
+  // seller tabs have closed. No authorized merchant page or real account is required.
+  const work = await b.context.newPage();
+  const open = view => work.goto(new URL('app.html?view=' + view, b.extensionUrl).href);
+  const checkIgnored = async expected => {
+    const snapshot = await service('overview');
+    assert.deepEqual(snapshot.shops.filter(shop => shop.ignored).map(shop => shop.sellerId), expected);
+  };
+  await open('violations');
+  const pickA = work.locator('.health-shop-row').filter({hasText: shops[0].name}).locator('input');
+  await pickA.check();
+  await work.locator('[data-health-action=ignore]').click();
+  await pickA.waitFor({state:'detached'});
+  await checkIgnored([shops[0].id]);
+  await open('reviews');
+  await work.locator('[data-health-action=shared][aria-pressed=true]').waitFor();
+  await work.locator('[data-health-filter=ignoreStatus]').selectOption('ignored');
+  await pickA.check();
+  await work.locator('[data-health-action=restore]').click();
+  await pickA.waitFor({state:'detached'});
+  await checkIgnored([]);
+  report.checks.push('ignore one bound shop from violations and restore it from reviews after reopening');
+  await open('settings');
+  const toggle = work.locator('[data-ops-health-switch]');
+  await work.waitForFunction(() => document.querySelector('[data-ops-health-switch]:checked:enabled'));
+  await toggle.uncheck();
+  await work.waitForFunction(() => document.querySelector('[data-ops-health-switch]:not(:checked):enabled'));
+  assert.equal((await service('overview')).healthEnabled, false);
+  await work.reload();
+  await work.waitForFunction(() => document.querySelector('[data-ops-health-switch]:not(:checked):enabled'));
+  await toggle.check();
+  await work.waitForFunction(() => document.querySelector('[data-ops-health-switch]:checked:enabled'));
+  assert.equal((await service('overview')).healthEnabled, true);
+  await work.close();
+  report.checks.push('turn health off, reload and re-enable it using the account-level settings switch');
+  await stopFixtureService();
+  await startFixtureService();
+  await service('login', credentials);
+  const recovered = await service('overview');
+  assert.deepEqual(recovered.shops, beforeRestart.shops);
+  assert.equal(recovered.healthEnabled, beforeRestart.healthEnabled);
+  report.checks.push('restarting the service and database preserves bound shops, snapshots and health settings');
+  report.passed = true;
+}
+
+async function signInWebpage(webpage) {
+  const login = webpage.getByRole('button', {name: '登录', exact: true});
+  await Promise.race([login.waitFor(), webpage.getByRole('button', {name: '临期申诉 3'}).waitFor()]);
+  if (await login.isVisible()) {
+    await webpage.getByLabel('星轨账号').fill(username);
+    await webpage.getByLabel('密码').fill(password);
+    await login.click();
+  }
+}

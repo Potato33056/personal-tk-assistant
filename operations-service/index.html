@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TK运营中心 · 星轨</title>
+  <link rel="stylesheet" href="/ui-theme.css">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/operations-workspace.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main class="operations">
+    <header class="web-header">
+      <h1><span>星轨</span>TK运营中心</h1>
+      <div id="appearance" hidden>
+        <label>主题<select name="theme">
+          <option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option>
+        </select></label>
+        <label>密度<select name="density">
+          <option value="standard">标准</option><option value="compact">紧凑</option>
+        </select></label>
+      </div>
+    </header>
+    <p id="appearance-error" role="status"></p>
+    <p id="status" role="status">正在检查网页登录状态…</p>
+    <button type="button" id="retry" hidden>重新读取</button>
+    <form id="login" method="post" hidden>
+      <h2>登录运营中心</h2>
+      <p>使用插件里的星轨账号，查看各店已同步的数据。</p>
+      <label>星轨账号<input name="username" autocomplete="username" required></label>
+      <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+      <p id="login-error" role="alert"></p>
+      <button type="submit" class="primary">登录</button>
+      <small>网页单独登录，退出网页不影响插件同步。</small>
+    </form>
+    <div id="session" hidden>
+      <span>网页已登录</span>
+      <p>绑定和同步店铺请在商家后台的星轨插件中操作。</p>
+      <button type="button" data-action="refresh">刷新列表</button>
+      <button type="button" data-action="logout">退出登录</button>
+    </div>
+    <div id="workspace" class="operations-workspace" hidden></div>
+  </main>
+</body>
+</html>

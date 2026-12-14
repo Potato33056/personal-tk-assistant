@@ -4,6 +4,30 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-r2"></a>
+
+## 2026-12-14 · 运营中心联测 R2
+
+基线为工作台 `0299a01` 和保留的同账号接入代码。以下图片由本机 Chrome 使用模拟店铺生成。新版沿用模板 C，电脑端 1440 × 900 留图，另查 1366、768、390、320 宽度。独立服务网页和插件分别登录，截图取自插件。
+
+| 场景 | 验收点 | 浅色 | 深色 |
+|---|---|---|---|
+| 插件登录 | 地址、账号、密码及首次使用步骤，切换外观保留输入 | [登录](ui-v2/operations/login-light.png) | [登录](ui-v2/operations/login-dark.png) |
+| 尚未绑定 | 指明到商家后台开启统计和同步的路径 | [空状态](ui-v2/operations/empty-light.png) | [空状态](ui-v2/operations/empty-dark.png) |
+| 首次绑定 | 账号、店名、店铺 ID 和站点，Esc 取消不写入 | [确认](ui-v2/operations/binding-light.png) | [确认](ui-v2/operations/binding-dark.png) |
+| 多店看板 | 5 家已绑定，4 家有数据。未同步显示 —，健康分为 0 的店铺保留 0。单项失败显示上次时间 | [看板](ui-v2/operations/dashboard-light.png) | [看板](ui-v2/operations/dashboard-dark.png) |
+| 临期申诉 | 多店同记录 ID，按店铺和记录同时定位 | [违规详情](ui-v2/operations/appeal-light.png) | [违规详情](ui-v2/operations/appeal-dark.png) |
+| 单店明细 | 筛选 MX 后选店，切到差评并返回，保留筛选和原店位置 | [差评详情](ui-v2/operations/reviews-light.png) | [差评详情](ui-v2/operations/reviews-dark.png) |
+| 扣分违规 | 已绑定店铺与当前店切换，健康分、筛选、勾选、忽略及恢复 | [多店违规](ui-v2/operations/health-violations-light.png) | [多店违规](ui-v2/operations/health-violations-dark.png) |
+| 差评管理 | 有未回复的店铺、已读 1～2 星、按已选或筛选结果导出 | [多店差评](ui-v2/operations/health-reviews-light.png) | [多店差评](ui-v2/operations/health-reviews-dark.png) |
+
+### 复验范围
+
+- [看板模拟](../tests/operations-dashboard-ui-smoke.mjs)在隔离来源验证 6 个页面状态、两种主题、5 组宽度、筛选范围与待办数量。商家页面和账号使用模拟响应。
+- [多店健康页](../tests/operations-health-ui-smoke.mjs)在三家模拟店中设置相同记录 ID、两站点相同卖家 ID，解析 5 份实际下载的 Excel。包含刚输入搜索词就导出、勾选后切换数据来源、刷新丢失已选店铺、混合忽略状态、退出后旧请求才返回。另用[当前店测试](../tests/tk-health-ui-smoke.mjs)复核单店和双表导出。
+- [本机双浏览器联测](../operations-service/acceptance.mjs)使用本机回环、隔离配置和模拟数据库，17 项通过。含网页和插件登录隔离、忽略后跨页恢复、配置开关重开回读及服务重启。另用安装后的扩展核实表格标准 64 px、紧凑 54 px，切换外观时表单保留。
+- 原有工作台配置、导航、页面工具集成和商品机会模拟通过。未部署第二台电脑，未连实际商家，未执行 TUN 或正式发布操作。[待验 01、02、07、08、29](project-progress.md)保留。
+
 <a id="step-8-usability"></a>
 
 ## 2026-12-13 · 第 8 步第二轮易用性复验

@@ -117,7 +117,16 @@ try{
   assert.equal((await worker.evaluate(()=>self.fixtureCalls)).some(call=>/91miaoshou|chat\/completions|generativelanguage|image[_/-]?generate/.test(call.url)),false);
   report.checks.push('native openCollect opens the actual opportunities app and highlights its collection menu without sending collection or own-AI requests');
   assert.equal(await collectFrame.getByLabel('极光平台公告横幅').count(),0);
-  assert.equal(await collectFrame.locator('#workspace-nav').getByText('TK运营中心',{exact:true}).count(),0);
+  const [operationsPage]=await Promise.all([context.waitForEvent('page'),collectFrame.locator('#workspace-nav').getByRole('button',{name:'TK运营中心',exact:true}).click()]);
+  operationsPage.on('pageerror',error=>report.errors.push(error.message));
+  await operationsPage.waitForURL(`chrome-extension://${extensionId}/app.html?view=operations`);
+  await operationsPage.getByRole('heading',{name:'TK运营中心',exact:true}).waitFor();
+  const operations=operationsPage.locator('[data-operations-workspace]');
+  await operations.waitFor();
+  assert.ok(await operations.evaluate(node=>node.ownerDocument.querySelector('link[href="operations-workspace.css"]').sheet));
+  assert.ok(await collectFrame.locator('[data-nav=opportunities]').getAttribute('aria-current'));
+  assert.notEqual((await worker.evaluate(()=>chrome.storage.local.get('preferences'))).preferences?.view,'operations');
+  await operationsPage.close();
   await collectFrame.locator('[data-nav="updates"]').click();
   const version=await worker.evaluate(()=>chrome.runtime.getManifest().version);
   await collectFrame.getByText('星轨 v'+version,{exact:true}).waitFor();
@@ -127,7 +136,7 @@ try{
     requests:self.fixtureCalls.filter(call=>new URL(call.url).hostname.endsWith('.91jiguang.com'))
   }));
   assert.deepEqual(authorAccess,{permissions:[],requests:[]});
-  report.checks.push('the actual merchant drawer has no Aurora banner or menu link, and bundled 星轨 updates need no author requests or permissions');
+  report.checks.push('the merchant drawer opens the local TK运营中心 in a separate tab without changing the current view; bundled 星轨 updates need no author requests or permissions');
   await page.locator('#tk-personal-page-root .close').click();
   const beforeAffiliate=await worker.evaluate(()=>self.fixtureCalls.length);
   const affiliateIdentity=()=>worker.evaluate(async url=>{

@@ -1,0 +1,137 @@
+// Route every request to local extension assets, and use only synthetic shop records.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {chromium,testChromeExecutable} from './browser-runtime.mjs';
+
+const root=path.resolve(process.argv[2]||'src'), reports=path.resolve('reports');
+const out=path.join(reports,'operations-dashboard-ui');
+await fs.mkdir(out,{recursive:true});
+const address='https://dashboard.invalid';
+const now=Date.now(), day=86400000;
+const shops=['清迈生活馆','滨海家居','山野小铺','日和文具','岛屿日用'].map((name,i)=>{
+  const region=['TH','MX','MX','JP','TH'][i],sellerId='741026510030000001'+i;
+  const section={observedAt:now-(i+1)*3600000,complete:true,attempt:'complete'};
+  const records=Array.from({length:[2,1,0,0,0][i]},(_,j)=>({
+    record_id:'78000318'+j,type:['商品信息不完整','商品图片与描述不符'][j],
+    reason:name+'的商品缺少规格信息',punishment:'限制商品展示',can_appeal:true,
+    appeal_deadline:now+day*(1+j+i*3),suggestion:'核对商品规格与实际包装。'
+  }));
+  const reviews=Array.from({length:[2,1,2,0,0][i]},(_,j)=>({
+    review_id:'600210'+j,star_level:2,is_replied:i===1||j===1,review_time:now-day*(i+1+j),
+    review_text:'收到的颜色比图片深。',product_name:'轻便折叠收纳盒',order_id:'5100102'+j
+  }));
+  return {name,region,sellerId,key:JSON.stringify([sellerId,region,address]),ignored:false,snapshot:i===4?null:{
+    score:{value:[196,174,203,0][i]},violations:{...section,records,total:records.length},
+    reviews:{...section,total:200,records:reviews,...(i===1?{attempt:'failed',attemptedAt:now}:{})}
+  }};
+});
+function init({shops,address}){
+  const local={},listeners=new Set();
+  const state=self.sample={shops,enabled:false,authenticated:false,actions:[],errors:[]};
+  const sendMessage=async ({type})=>{
+    const ok=data=>({ok:true,data:structuredClone(data)});
+    state.actions.push(type);
+    switch(type){
+      case 'CONTEXT': return ok({connected:true,platform:'tiktok',canReadProducts:true,epoch:8});
+      case 'PANEL_STATE': return ok(null);
+      case 'OPERATIONS_CONNECTION':return ok({authenticated:state.authenticated,username:'演示账号',origin:address});
+      case 'OPERATIONS_LOGIN':state.authenticated=true;return ok({});
+      case 'OPERATIONS_OVERVIEW':return ok({healthEnabled:state.enabled,shops:state.enabled?shops.slice(state.binding?1:0):[]});
+      case 'OPERATIONS_HEALTH':state.enabled=true;state.binding=true;return ok({healthEnabled:true});
+      case 'OPERATIONS_CURRENT_SHOP':return ok({shop:shops[0],alreadyBound:false});
+      case 'READ_SHOP_HEALTH':return ok({context:shops[0],finishedAt:Date.now(),shop:{shop_id:'600001',shop_name:shops[0].name,
+        health_score:196,region_code:'TH',seller_shop_region:'TH',recent_records:[],recent_negative_reviews:[],reviews_complete:true,violations_complete:true}});
+      default:state.errors.push(type);return {ok:false,error:type};
+    }
+  };
+  self.chrome={permissions:{request:async()=>true},runtime:{id:'test',getURL:p=>address+'/'+p,getManifest:()=>({version:'0.2.118'}),
+    onMessage:{addListener(){}},sendMessage},storage:{local:{get:async()=>structuredClone(local),set:async changes=>{
+      Object.assign(local,changes);
+      listeners.forEach(fn=>fn(Object.fromEntries(Object.entries(changes).map(([k,newValue])=>[k,{newValue}])),'local'));
+    }},session:{get:async()=>({})},onChanged:{addListener:fn=>listeners.add(fn),removeListener:fn=>listeners.delete(fn)}}};
+}
+const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true});
+const errors=[],shots=[];
+try{
+  const context=await browser.newContext({viewport:{width:1440,height:900},timezoneId:'Asia/Shanghai',locale:'zh-CN',serviceWorkers:'block',reducedMotion:'reduce'});
+  await context.addInitScript(init,{shops,address});
+  await context.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==address||!/^\/[\w-]+\.(js|css|json|html)$/.test(url.pathname)){errors.push(url.href);return route.abort();}
+    return route.fulfill({path:path.join(root,url.pathname.slice(1))});
+  });
+  const page=await context.newPage();
+  page.setDefaultTimeout(7500);
+  page.on('pageerror',err=>errors.push(err.message));
+  const el=s=>page.locator(s);
+  async function capture(name){
+    for(const theme of ['light','dark']){
+      await page.evaluate(theme=>chrome.storage.local.set({'xinggui.ui.theme':theme}),theme);
+      await el('html[data-xg-theme='+theme+']').waitFor({state:'attached'});
+      await page.mouse.move(2,2);
+      await page.evaluate(async()=>{await document.fonts.ready;document.activeElement?.blur();document.querySelector('.main').scrollTop=0;});
+      const file=name+'-'+theme+'.png';
+      await page.screenshot({path:path.join(out,file),animations:'disabled'});
+      shots.push(file);
+      for(const width of [1366,768,390,320]){
+        await page.setViewportSize({width,height:768});
+        const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.main,.operations-workspace,.ops-panel,.ops-stat,dialog[open]')]
+          .filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>[n.className,n.clientWidth,n.scrollWidth]));
+        assert.deepEqual(overflow,[],name+' '+theme+' at '+width+' '+JSON.stringify(overflow));
+      }
+      await page.setViewportSize({width:1440,height:900});
+    }
+  }
+  await page.goto(address+'/app.html?view=operations');
+  await el('[data-ops-login]').waitFor();
+  await capture('login');
+  await el('[name=password]').fill('fixture-only');
+  await el('[data-ops-login] button').click();
+  await el('.ops-empty h2').waitFor();
+  await capture('empty');
+  await el('[data-nav=violations]').click();
+  await el('[data-ops-action=enable]').click();
+  await el('[data-ops-action=sync]').click();
+  await el('dialog[data-ops-dialog]').waitFor();
+  await capture('binding');
+  await page.keyboard.press('Escape');
+  await el('dialog[data-ops-dialog]').waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>sample.actions.includes('OPERATIONS_BIND')),false);
+  // Navigate via the same extension route with a fresh mock session for read-only checks.
+  const before=await page.evaluate(()=>sample.errors);
+  assert.deepEqual(before,[]);
+  await page.addInitScript(()=>{document.addEventListener('DOMContentLoaded',()=>{sample.authenticated=true;sample.enabled=true;},{capture:true});});
+  await page.goto(address+'/app.html?view=operations');
+  await el('[data-ops-shop]').first().waitFor();
+  const stats=el('.ops-stat strong');
+  assert.deepEqual(await stats.allTextContents(),['5','4','3','2']);
+  const row=i=>el('tbody tr').nth(i).locator('td');
+  assert.equal(await row(0).nth(3).innerText(),'2');
+  assert.equal(await row(3).nth(1).innerText(),'0');
+  assert.equal(await row(4).nth(1).innerText(),'—');
+  await capture('dashboard');
+  await el('[data-ops-pending=violations]').click();
+  await el('tr').filter({hasText:'滨海家居'}).locator('[data-ops-record]').click();
+  await el('dd').filter({hasText:'滨海家居的商品缺少规格信息'}).waitFor();
+  await capture('appeal');
+  await el('[data-ops-all]').click();
+  await el('[name=region]').selectOption('MX');
+  await el('[data-ops-filter-form] button[type=submit]').click();
+  assert.deepEqual(await stats.allTextContents(),['2','2','1','1']);
+  await el('[data-ops-shop]').last().click();
+  await el('[data-ops-tab=reviews]').click();
+  await el('[data-ops-record]').first().click();
+  await capture('reviews');
+  await el('[data-ops-all]').click();
+  assert.equal(await el('[name=region]').inputValue(),'MX');
+  assert.equal(await el('[data-ops-shop]').count(),2);
+  await el('[data-ops-reset]').click();
+  await el('[data-ops-shop]').last().click();
+  assert.deepEqual(await stats.allTextContents(),['1','0','—','—']);
+  assert.deepEqual(await page.evaluate(()=>sample.errors),[]);
+  assert.deepEqual(errors,[]);
+  const result={passed:true,shots,shops:5,externalRequests:0,widths:[1440,1366,768,390,320]};
+  await fs.writeFile(path.join(out,'result.json'),JSON.stringify(result,null,2));
+  console.log(JSON.stringify(result));
+}finally{await browser.close();}
