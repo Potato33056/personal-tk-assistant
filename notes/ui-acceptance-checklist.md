@@ -4,6 +4,24 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="health-p01"></a>
+
+## 2026-12-14 · 运营中心一期 P0 / P1
+
+R3 后开发源码在 `reports/ops-1214-p01-verified/build` 隔离构建。使用带模拟商家数据的 Chrome 验收原有“店铺管理”内两个健康页。沿用星轨主题、密度、键盘焦点、主从列表和已有导出入口。桌面留图 1440 × 900，另查宽度 1366、1024、768、390、320。两种明暗主题均检查标准和紧凑密度，未发现横向溢出。
+
+| 页面与数据 | 操作与预期 | 实际结果 | 浅色 | 深色 |
+| --- | --- | --- | --- | --- |
+| 扣分违规，正常、未知、关店各 1 家 | 选“正常”仅排除关店。选“关店”仅展示该店。提高健康分门槛应只缩小列表 | 顶部 3 家、关店 1 家。正常筛选 2 家，未知有标识。健康分大于 180 时列表剩 1 家，分布仍为 3 家。申诉标签、代码 91 和无状态分别回读 | [扣分违规](ui-v2/operations/p0-p1/violations-light.png) | [扣分违规](ui-v2/operations/p0-p1/violations-dark.png) |
+| 差评管理，3 家店，含旧快照 | 依次筛选店名、差评数量、回复状态，切换排序。缺普通差评率时保留缺失，商责差评率单独显示 | 搜索后全局仍 3 条，按未回复筛选后分布从 6 条变为 2 条。单店商品问题 3 / 4 为 75%，服务问题沿用接口 0.60%。旧中好评计数为 —。同步时间与最近差评时间区分展示 | [差评管理](ui-v2/operations/p0-p1/reviews-light.png) | [差评管理](ui-v2/operations/p0-p1/reviews-dark.png) |
+
+### 隔离构建回归
+
+- [三店多店页](../tests/operations-health-ui-smoke.mjs)和[当前店](../tests/tk-health-ui-smoke.mjs)通过。多店下载 6 份 XLSX，对照每份汇总和明细。当前店另验违规及差评导出。已选项消失后禁止扩大导出范围，输入搜索词后立即导出按当前搜索生效。已知正常的当前店关店数为 0，无状态时为 —。切店丢弃旧回执。
+- [五店看板](../tests/operations-dashboard-ui-smoke.mjs)复验登录、空状态、首次确认与取消、汇总、两类待办和单条详情。原 R2 截图单独保留。报告分别见上述构建目录下的 `reports/operations-health-ui/result.json` 和 `reports/operations-dashboard-ui/result.json`。
+- `ui-appearance-smoke`、`workspace-responsive-smoke`、`page-tools-integration-smoke`、`platform-drawer-smoke` 和 `browser-smoke` 通过。复查 63 种布局、19 页菜单及 11 种尺寸、商家抽屉另开运营中心、妙手任务详情关闭及多鸿面板。关闭详情后保留 2/3 待核验进度和原勾选，未触发任务写入。
+- [共享服务验收与私服缺项](operations-same-account-handoff.md#health-p01)另列。未在真店或两台实体机上验证，也未部署到原 Windows 主机。
+
 <a id="task-drawer-r3"></a>
 
 ## 2026-12-14 · 妙手内嵌任务详情关闭

@@ -26,7 +26,7 @@
   .health-workspace .health-stat-shared { grid-template-columns: repeat(5,minmax(0,1fr)) }
 }
 .health-workspace .health-distribution { padding: var(--xg-row-pad) 0 6px }
-.health-workspace .health-distribution h2 { font-size: 14px }
+.health-workspace .health-distribution :is(h2,h3) { font-size: 14px }
 .health-workspace .health-distribution-items { gap: 6px }
 .health-workspace :is(.health-state, .health-distribution-items span) {
   background: var(--xg-soft); padding: 3px 8px; line-height: 20px; border-radius: var(--xg-control-radius);
@@ -34,12 +34,19 @@
 .health-workspace .health-distribution-items b { margin-inline-start: 4px }
 .health-workspace :is(.health-state, .health-distribution-items span).health-normal { color: var(--xg-good); background: var(--xg-good-wash) }
 .health-workspace :is(.health-state, .health-distribution-items span).health-warning { color: var(--xg-warning); background: var(--xg-warning-wash) }
-.health-workspace .health-distribution-items :is(.health-danger,.health-zero) { color: var(--xg-danger); background: var(--xg-danger-wash) }
+.health-workspace :is(.health-distribution-items :is(.health-danger,.health-zero),.health-state.health-danger) { color: var(--xg-danger); background: var(--xg-danger-wash) }
+.health-workspace .health-issue { max-width: 100% }
+.health-workspace .health-issue progress { display: block; width: 100%; height: 5px; margin: 3px 0; border: none; border-radius: var(--xg-control-radius); overflow: hidden }
+.health-workspace .health-issue progress::-webkit-progress-bar { background: var(--xg-line) }
+.health-workspace .health-issue progress::-webkit-progress-value { background: var(--xg-muted) }
+.health-workspace .health-issue-service progress::-webkit-progress-value { background: var(--xg-warning) }
+.health-workspace .health-issue-product progress::-webkit-progress-value { background: var(--xg-danger) }
+.health-workspace .health-shop-issues { padding: 0; margin-top: 4px }
 .health-workspace .health-filters .fields { display: flex; flex-wrap: wrap; gap: 12px }
 .health-workspace .health-filters .field { flex: 1 1 112px; gap: 6px; font-size: 13px }
 .health-workspace .health-filters .health-search { flex: 2 1 194px }
 .health-workspace .health-filters :is(select, input) { min-width: 0; width: 100%; font-size: 14px }
-.health-workspace .health-master-detail { display: grid; grid-template-columns: 260px minmax(0,1fr); align-items: start; gap: var(--xg-gap) }
+.health-workspace .health-master-detail { display: grid; grid-template-columns: clamp(264px,28%,344px) minmax(0,1fr); align-items: start; gap: var(--xg-gap) }
 .health-workspace :is(.health-shops, .health-details) { padding: 0 }
 .health-workspace :is(.health-shop-head, .health-shop-row, .health-shop-actions) { padding: var(--xg-row-pad) var(--xg-gap) }
 .health-workspace .health-shop-head { justify-content: space-between }
@@ -47,13 +54,16 @@
 .health-workspace .health-shop-row:has([aria-current=true]) { background: var(--xg-accent-wash) }
 .health-workspace .health-shop-row input { flex-shrink: 0 }
 .health-workspace .health-shop-row button {
-  display: grid; gap: 4px; flex: 1; justify-content: start; padding: 0;
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; flex: 1; justify-content: start; padding: 0;
   white-space: normal; overflow-wrap: anywhere; text-align: start; height: auto;
   color: inherit; background: transparent; border-color: transparent;
 }
 .health-workspace .health-shop-row button:is(:hover,[aria-current=true]) { color: var(--xg-accent) }
 .health-workspace .health-shop-row button strong { min-width: 0; overflow-wrap: anywhere }
 .health-workspace .health-shop-row span { font-weight: 400; font-size: 13px; color: var(--xg-muted) }
+.health-workspace .health-shop-row .health-shop-title { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px; color: inherit; font-size: 14px }
+.health-workspace .health-shop-title b { min-width: 0; font-size: 13px; font-weight: 600; color: var(--xg-accent) }
+.health-workspace .health-shop-row .health-shop-flags { color: var(--xg-warning) }
 .health-workspace .health-shop-actions button { font-size: 13px }
 .health-workspace :is(.health-detail-head, article) { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; padding: var(--xg-gap) var(--xg-pad) }
 .health-workspace article { border-top: 1px solid var(--xg-line); font-size: 14px }

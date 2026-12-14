@@ -94,6 +94,7 @@ export function filterHealthShops(shops,{mode='violations',country='',ignoreStat
   const term=keyword.trim().toLowerCase();
   return shops.filter(shop=>{
     const region=shop.seller_shop_region||shop.region_code||'-',ignored=!!shop.ignored;
+    // Aurora's normal filter excludes only closed shops. It does not assign unknown shops a status.
     if(country&&region!==country||shopStatus==='normal'&&shop.shop_status===3||shopStatus==='banned'&&shop.shop_status!==3||ignoreStatus==='active'&&ignored||ignoreStatus==='ignored'&&!ignored)return false;
     if(mode==='negativeReviews'){
       if(typeof minNegativeReviewCount==='number'&&(shop.negative_review_count??0)<minNegativeReviewCount)return false;
@@ -141,14 +142,15 @@ export function currentHealthShop(context,{violations,reviews,score,stats},now=D
 // Operations snapshots contain normalized records, not the raw merchant payload.
 // In particular the reviews total includes other ratings, the records do not.
 export function sharedHealthShop(shop){
-  const {violations,reviews,score,stats}=shop.snapshot||{};
+  const {violations,reviews,score,stats,shop_status}=shop.snapshot||{};
   const records=Array.isArray(violations?.records)?violations.records:null;
   const negative=Array.isArray(reviews?.records)?reviews.records.filter(row=>[1,2].includes(Number(row?.star_level))):null;
   const failed=section=>['partial','failed'].includes(section?.attempt);
+  const ratingCount=value=>negative&&reviews.complete===true&&Number.isSafeInteger(value)&&value>=0?value:null;
   return {
     operationsKey:shop.key,shop_id:shop.sellerId,region_code:shop.region,seller_shop_region:shop.region,
     shop_name:shop.name||shop.sellerId,country_name:healthCountryName(shop.region),ignored:shop.ignored===true,
-    bind_time:shop.boundAt,shop_status:null,basic_negative_review_rate:null,actionable_record_count:null,
+    bind_time:shop.boundAt,shop_status:[2,3].includes(shop_status)?shop_status:null,basic_negative_review_rate:null,actionable_record_count:null,
     health_score:score?.value??null,negative_review_stats:stats?.value??null,negative_review_rate:stats?.value?.total_rate??null,
     recent_records:records?.map(record=>({...record,violation_type:record.type,violation_create_time:record.create_time}))??null,
     violation_count:records?(violations.total??(violations.complete?records.length:null)):null,
@@ -156,6 +158,7 @@ export function sharedHealthShop(shop){
     latest_violation_time:latestTime(records,'create_time',true),
     recent_negative_reviews:negative?.map(review=>({...review,review_image_urls:Array.isArray(review.review_image_urls)?review.review_image_urls:[]}))??null,
     negative_review_count:negative?.length??null,unreplied_negative_review_count:negative?.filter(review=>review.is_replied===false).length??null,
+    neutral_review_count:ratingCount(reviews?.neutral_review_count),positive_review_count:ratingCount(reviews?.positive_review_count),
     all_negative_reviews_replied:!!negative&&reviews.complete===true&&negative.every(review=>review.is_replied===true),
     reviews_complete:!!negative&&reviews.complete===true,latest_negative_review_time:latestTime(negative,'review_time',true),
     latest_sync_time:latestTime([violations,reviews,score,stats],'observedAt',true),
@@ -164,23 +167,29 @@ export function sharedHealthShop(shop){
   };
 }
 
-export function sharedHealthSummary(rows,mode){
+// v3.3.2 uses the whole account for headline metrics, and the base filters
+// (before keyword and minimum score) for the two distributions and product issues.
+export function sharedHealthSummary(rows,mode,distributionRows=rows){
   const reviews=mode==='negativeReviews';
   const field=reviews?'negative_review_count':'violation_count';
   const known=rows.filter(shop=>shop[field]!=null);
   const sum=values=>values.some(Number.isFinite)?values.reduce((n,v)=>n+(Number.isFinite(v)?v:0),0):null;
-  const issues=Object.fromEntries(['service','product','other'].map(key=>[key,sum(rows.map(shop=>shop.negative_review_stats?.[key+'_count']))]));
+  const issues=Object.fromEntries(['total','service','product','other'].map(key=>[key,sum(distributionRows.map(shop=>shop.negative_review_stats?.[key+'_count']))]));
+  const withStatus=rows.filter(shop=>[2,3].includes(shop.shop_status));
+  const closed=withStatus.length?withStatus.filter(shop=>shop.shop_status===3).length:null;
   const counts=known.map(shop=>shop[field]);
   const affected=known.length?counts.filter(count=>count>0).length:null;
   const stats=reviews?[
-    ['已绑定店铺',rows.length],['近30天差评',sum(counts)],['有差评店铺',affected],
-    ['商品问题',issues.product],['差评率',null]
+    ['已绑定店铺',rows.length],['差评率',null],['近30天差评',sum(counts)],
+    ['有差评店铺',affected],['商品问题',issues.product]
   ]:[
-    ['已绑定店铺',rows.length],['违规记录',sum(counts)],['有违规店铺',affected],
-    ['待处理/可申诉',null],['关店',null]
+    ['已绑定店铺',rows.length],['有违规店铺',affected],['关店',closed],
+    ['违规记录',sum(counts)],['待处理/可申诉',null]
   ];
-  return {stats,issues,coverage:known.length,
-    incomplete:rows.some(shop=>reviews?shop.reviewStale||shop.statsStale||!shop.reviews_complete:shop.violationStale||shop.scoreStale||!shop.violations_complete)};
+  return {stats,issues,coverage:known.length,statusCoverage:withStatus.length,
+    incomplete:rows.some(shop=>reviews
+      ?shop.reviewStale||shop.statsStale||!shop.reviews_complete||shop.negative_review_stats?.total_count==null
+      :shop.violationStale||shop.scoreStale||!shop.violations_complete||shop.health_score==null)};
 }
 
 export const healthSummaryFields=['店铺名称','国家/地区','店铺状态','健康分','违规记录数','待处理/可申诉','近30天差评数','差评率','商责差评率','服务问题','商品问题','其他问题','绑定时间','最近违规时间','最近差评时间','最近同步时间'];

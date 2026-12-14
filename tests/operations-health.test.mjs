@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {operationsShopKey} from '../src/operations-model.js';
-import {currentHealthShop,sharedHealthShop,sharedHealthSummary,filterHealthShops,sortHealthShops,shopHealthKey,healthExportSheets} from '../src/shop-health-model.js';
+import {operationsShopKey,operationsSnapshot,mergeOperationsSnapshot} from '../src/operations-model.js';
+import {currentHealthShop,sharedHealthShop,sharedHealthSummary,filterHealthShops,sortHealthShops,shopHealthKey,healthExportSheets,normalizeReviewRecord} from '../src/shop-health-model.js';
 import {mountShopHealthWorkspace} from '../src/shop-health-workspace.js';
 
 const now=1765000000000;
@@ -38,13 +38,80 @@ test('shared shops keep zero, partial and missing data distinct and never use al
   const summary=sharedHealthSummary([shop,empty],'negativeReviews');
   assert.equal(summary.coverage,1);
   assert.equal(summary.incomplete,true);
-  assert.deepEqual(summary.issues,{product:0,service:null,other:null});
+  assert.deepEqual(summary.issues,{product:0,service:null,other:null,total:null});
   assert.equal(Object.fromEntries(sharedHealthSummary([empty],'violations').stats)['违规记录'],null);
   a.snapshot.reviews.records.push({star_level:2},{star_level:3},{star_level:5});
   assert.equal(a.snapshot.reviews.total,29);
   assert.equal(sharedHealthShop(a).negative_review_count,2);
   a.snapshot.reviews.records=[];
   assert.equal(sharedHealthShop(a).negative_review_count,0);
+});
+
+test('only complete rating counts travel with the corresponding negative reviews and survive a failed refresh',()=>{
+  const site=fixture('A');
+  const collect=(stars,finishedAt,complete=true,shopStatus=3)=>{
+    const reviews=stars.map((star_level,index)=>normalizeReviewRecord({
+      main_review_id:String(index+1),star_level,review_time:now-index*1000,
+      user_name:'buyer-private',review_text:star_level>2?'local-only':'negative'
+    }));
+    const shop=currentHealthShop({...site,shopStatus},{reviews:{reviews,complete}},finishedAt);
+    return operationsSnapshot({shop,readStatus:{reviews:{complete,total:stars.length},violations:{complete:false},score:false,stats:false},finishedAt});
+  };
+  const first=collect([1,2,3,4,5],now);
+  assert.doesNotMatch(JSON.stringify(first),/buyer-private|local-only/);
+  assert.deepEqual(first.reviews.records.map(row=>row.star_level),[1,2]);
+  site.snapshot=mergeOperationsSnapshot({},first);
+  const partial=collect([1],now+10,false);
+  assert.equal(Object.hasOwn(partial.reviews,'neutral_review_count'),false);
+  assert.equal(sharedHealthShop({...site,snapshot:mergeOperationsSnapshot({},partial)}).positive_review_count,null);
+  site.snapshot=mergeOperationsSnapshot(site.snapshot,partial);
+  site.snapshot=mergeOperationsSnapshot(site.snapshot,collect([],now-10,true,2));
+  const saved=sharedHealthShop(site);
+  assert.deepEqual([saved.negative_review_count,saved.neutral_review_count,saved.positive_review_count],[2,1,2]);
+  assert.equal(saved.reviewStale,true);
+  assert.equal(saved.reviewUpdated,now);
+  assert.equal(saved.shop_status,3);
+  assert.equal(saved.latest_negative_review_time,now);
+  const exported=healthExportSheets([saved],'negativeReviews');
+  assert.equal(exported[0].data[0]['店铺状态'],'关店');
+  assert.equal(exported[0].data[0]['最近差评时间'],now);
+  assert.equal(exported[1].data.length,2);
+  const legacy=collect([],now+20);
+  delete legacy.shop_status;
+  delete legacy.reviews.neutral_review_count;
+  delete legacy.reviews.positive_review_count;
+  site.snapshot=mergeOperationsSnapshot(site.snapshot,legacy);
+  const old=sharedHealthShop(site);
+  assert.deepEqual([old.shop_status,old.negative_review_count,old.neutral_review_count,old.positive_review_count],[3,0,null,null]);
+  site.snapshot=mergeOperationsSnapshot(site.snapshot,collect([],now+30,true,2));
+  const empty=sharedHealthShop(site);
+  assert.deepEqual([empty.shop_status,empty.negative_review_count,empty.neutral_review_count,empty.positive_review_count],[2,0,0,0]);
+});
+
+test('account totals, base-filtered problems and the keyword or score list have separate scopes',()=>{
+  const a=fixture('Alpha'),b=fixture('Beta','https://second.invalid'),c=fixture('Gamma','https://third.invalid');
+  a.snapshot.shop_status=2;
+  b.snapshot.shop_status=3;
+  b.snapshot.score.value=100;
+  c.ignored=true;
+  for(const [shop,n] of [[a,1],[b,2],[c,9]])shop.snapshot.stats.value={total_count:n+1,product_count:n,other_count:0,service_count:1};
+  const rows=[a,b,c].map(sharedHealthShop);
+  const base=filterHealthShops(rows);
+  assert.deepEqual(filterHealthShops(rows,{ignoreStatus:'all',shopStatus:'normal'}),[rows[0],rows[2]]);
+  assert.equal(healthExportSheets([rows[2]],'violations')[0].data[0]['店铺状态'],'-');
+  assert.deepEqual(filterHealthShops(rows,{ignoreStatus:'all',shopStatus:'banned'}),[rows[1]]);
+  assert.deepEqual(filterHealthShops(base,{minHealthScore:0}),[rows[1]]);
+  assert.deepEqual(filterHealthShops(base,{keyword:'Alpha'}),[rows[0]]);
+  const violations=sharedHealthSummary(rows,'violations',base);
+  assert.equal(violations.statusCoverage,2);
+  assert.deepEqual(violations.stats,[['已绑定店铺',3],['有违规店铺',3],['关店',1],['违规记录',6],['待处理/可申诉',null]]);
+  const summary=sharedHealthSummary(rows,'negativeReviews',base);
+  assert.deepEqual(summary.issues,{product:3,service:2,other:0,total:5});
+  assert.equal(summary.incomplete,false);
+  assert.equal(sharedHealthSummary([{...rows[0],negative_review_stats:null}],'negativeReviews').incomplete,true);
+  assert.deepEqual(summary.stats,[['已绑定店铺',3],['差评率',null],['近30天差评',3],['有差评店铺',3],['商品问题',3]]);
+  assert.equal(Object.fromEntries(sharedHealthSummary([rows[2]],'violations').stats)['关店'],null);
+  assert.equal(Object.fromEntries(sharedHealthSummary([rows[0]],'violations').stats)['关店'],0);
 });
 
 test('current shop compares mixed timestamps as instants and keeps the winning timestamp in its original unit',()=>{
@@ -82,6 +149,17 @@ test('same seller and region on different origins remain independent in filters,
     assert.equal(summary.data[0]['差评率'],'—');
     assert.equal(detail.data.length,mode==='negativeReviews'?2:4);
     assert.ok(detail.data.every(row=>row['店铺名称']!=='A'));
+  }
+});
+
+test('current-shop status distinguishes closed, open and unknown without claiming a binding',async()=>{
+  for(const [shopStatus,count] of [[3,'1'],[2,'0'],[undefined,'—']]){
+    const context={sellerId:'12345',region:'TH',shopStatus};
+    const shop=currentHealthShop(context,{},now);
+    const panel=mount({epoch:93010+(shopStatus||0),canRead:true,read:async()=>({context,shop,finishedAt:now,warnings:[]})});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.ok(panel.host.innerHTML.includes('<dt>关店</dt><dd>'+count+'</dd>'));
+    assert.ok(panel.host.innerHTML.includes('<dt>已绑定店铺</dt><dd>—</dd>'));
   }
 });
 

@@ -126,10 +126,11 @@ export async function readShopHealth(options={},pageUrl,pageContext,assertPage,r
   if(reviews.error)warnings.push(reviews.error);
   const stats=await optional('stats');
   await assertCurrent();
-  const finalIdentity=await readIdentity(pageUrl,parseSellerJson);await assertCurrent();
+  const finalIdentity=await readIdentity(pageUrl,parseSellerJson,{includeShopName:true});await assertCurrent();
   if(finalIdentity.sellerId!==context.sellerId||finalIdentity.region!==context.region||merchantApiOrigin(finalIdentity)!==origin)throw scopeError();
   const finishedAt=now();
-  return {context,shop:currentHealthShop(context,{violations,reviews,score,stats},finishedAt),warnings,
+  const shopContext={...context,shopName:finalIdentity.name,shopStatus:finalIdentity.shopStatus};
+  return {context,shop:currentHealthShop(shopContext,{violations,reviews,score,stats},finishedAt),warnings,
     readStatus:{violations:{complete:violations.complete,pages:violations.pages,total:violations.total,error:violations.error},
       reviews:{complete:reviews.complete,pages:reviews.pages,total:reviews.total,cutoffTime:reviews.cutoffTime,error:reviews.error},score:score!==null,stats:stats!==null},startedAt,finishedAt};
 }

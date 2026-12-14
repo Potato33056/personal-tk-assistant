@@ -98,8 +98,11 @@ function cleanSnapshot(payload, observedAt) {
     }))
   );
   const snapshot = operationsSnapshot({finishedAt: observedAt, shop: {
+    ...(Object.hasOwn(source, 'shop_status') ? {shop_status: source.shop_status} : {}),
     recent_records: select('violations', 'record_id'),
     recent_negative_reviews: select('reviews', 'review_id'),
+    neutral_review_count: source.reviews?.neutral_review_count,
+    positive_review_count: source.reviews?.positive_review_count,
     health_score: Number.isFinite(score) ? score : null,
     negative_review_stats: stats || null
   }, readStatus: {...status, score: status.score.complete, stats: status.stats.complete}});
@@ -259,13 +262,13 @@ export async function createOperationsService({db, webOrigin, username, password
         const result = await db.transaction(async tx => {
           const binding = (await tx.query('SELECT bound_at FROM operations_bindings WHERE binding_key = $1', [current.bindingKey])).rows[0];
           if (!binding) return {skipped: 'unbound'};
+          const enabled = (await tx.query('SELECT health_enabled FROM operations_owner WHERE singleton = 1')).rows[0]?.health_enabled;
+          if (!enabled) return {skipped: 'disabled'};
           await tx.query(`INSERT INTO operations_shops (shop_key, seller_id, region, origin, name, bound_at)
             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
           [key, current.sellerId, current.region, current.origin, current.name, binding.bound_at]);
           const shop = (await tx.query('SELECT ignored FROM operations_shops WHERE shop_key = $1 FOR UPDATE', [key])).rows[0];
           if (shop.ignored) return {skipped: 'ignored'};
-          const enabled = (await tx.query('SELECT health_enabled FROM operations_owner WHERE singleton = 1')).rows[0]?.health_enabled;
-          if (!enabled) return {skipped: 'disabled'};
           const clock = await tx.query(`INSERT INTO operations_sync_clocks (shop_key, device_id, attempted_at) VALUES ($1, $2, $3)
             ON CONFLICT (shop_key, device_id) DO UPDATE SET attempted_at = EXCLUDED.attempted_at
             WHERE $4 OR operations_sync_clocks.attempted_at <= $5 RETURNING attempted_at`,

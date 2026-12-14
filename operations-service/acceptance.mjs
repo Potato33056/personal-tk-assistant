@@ -119,8 +119,11 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
     if (url.pathname === '/api/v1/account/ahr/score') return route.fulfill({json: {code: 0, data: {score: 200 + index}}});
     if (url.pathname === '/api/v1/review/biz_backend/list') return route.fulfill(state.failReviews
       ? {status: 500, json: {code: 500}}
-      : {json: {code: 0, data: {total: 1, list: [{main_review_id: '7755443322110099', star_level: 2,
-        review_time: Date.now() - 3600000, review_text: shop.name + '差评详情'}]}}});
+      : {json: {code: 0, data: {total: 3, list: [
+        {main_review_id: '7755443322110099', star_level: 2, review_time: Date.now() - 3600000, review_text: shop.name + '差评详情'},
+        {main_review_id: '7755443322110098', star_level: 3, review_time: Date.now() - 7200000, review_text: '仅留本地中评'},
+        {main_review_id: '7755443322110097', star_level: 5, review_time: Date.now() - 7300000, review_text: '仅留本地好评'}
+      ]}}});
     if (url.pathname.includes('/negative/review/stats')) return route.fulfill({json: {code: 0, data: {segments: []}}});
     return route.abort();
   });
@@ -134,7 +137,7 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
         const globalId = String(BigInt(shop.id) + 100n);
         return Response.json({code: 0, data: {
           global_seller: {global_seller_id: globalId, base_region: shop.region},
-          seller: {seller_id: shop.id, shop_name: shop.name, shop_region: shop.region, seller_type: 2}
+          seller: {seller_id: shop.id, shop_name: shop.name, shop_region: shop.region, shop_status: index === 0 ? 2 : 3, seller_type: 2}
         }});
       }
       throw Error('已阻断非模拟网络请求。');
@@ -288,6 +291,16 @@ async function acceptance() {
   report.checks.push('first manual sync in violations and reviews prompts only unbound shops, cancel makes no writes, and confirmation binds and syncs exactly once');
   await until(async () => (await service('overview')).shops.length === 2 &&
     (await service('overview')).shops.every(shop => shop.snapshot.reviews?.observedAt));
+  const synced = (await service('overview')).shops;
+  for (const [index, shop] of shops.entries()) {
+    const {snapshot} = synced.find(row => row.sellerId === shop.id);
+    assert.equal(snapshot.shop_status, index === 0 ? 2 : 3);
+    assert.deepEqual(snapshot.reviews.records.map(record => record.star_level), [2]);
+    assert.equal(snapshot.reviews.neutral_review_count, 1);
+    assert.equal(snapshot.reviews.positive_review_count, 1);
+    assert.doesNotMatch(JSON.stringify(snapshot), /仅留本地|775544332211009[78]/);
+  }
+  report.checks.push('normal and closed shops retain their own status and rating counts without buyer or non-negative review details');
   const aDashboard = await openDashboard(a);
   const bDashboard = await openDashboard(b);
   for (const dashboard of [aDashboard, bDashboard]) {

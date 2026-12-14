@@ -37,14 +37,14 @@ async function fixtureData(){
   const data=await readShopHealth({},'https://seller-th.tiktok.com/product/manage',null,async()=>{},async(_,request)=>{
     requests.push(request.kind);
     return {ok:true,status:200,text:JSON.stringify({code:0,data:payloads[request.kind]})};
-  },{readIdentity:async()=>({sellerId,region:'TH',local:false}),pace:async()=>{},now:()=>now});
+  },{readIdentity:async(_url,_parse,options)=>({sellerId,region:'TH',local:false,
+    ...(options?.includeShopName?{name:shopName,shopStatus:2}:{})}),pace:async()=>{},now:()=>now});
   assert.deepEqual(requests,['violations','score','reviews','stats']);
   assert.deepEqual(data.warnings,[]);
   assert.equal(data.readStatus.reviews.cutoffTime,cutoff);
   assert.deepEqual(data.shop.recent_negative_reviews.map(row=>row.review_id),reviews.map(row=>row.main_review_id));
   assert.deepEqual([data.shop.unreplied_negative_review_count,data.shop.neutral_review_count,data.shop.positive_review_count],[1,1,1]);
-  // Decorate only the optional shop fields needed to exercise the status/name filters.
-  Object.assign(data.shop,{shop_name:shopName,shop_status:2});
+  assert.deepEqual([data.shop.shop_name,data.shop.shop_status],[shopName,2]);
   return data;
 }
 
@@ -288,7 +288,7 @@ try{
   assert.deepEqual(await page.evaluate(()=>healthFixture.unexpected),[]);
   assert.equal(await page.evaluate(()=>healthFixture.connectionReads),hasAccountPanel?4:0);
   assert.deepEqual(errors,[]);
-  assert.deepEqual(violationStats,{'健康分':'188','违规记录':'2','有违规店铺':'1','待处理/可申诉':'—','关店':'—','已绑定店铺':'—'});
+  assert.deepEqual(violationStats,{'健康分':'188','违规记录':'2','有违规店铺':'1','待处理/可申诉':'—','关店':'0','已绑定店铺':'—'});
   assert.deepEqual(reviewStats,{'近30天差评':'2','商责差评率':'1.4%','商品问题':'1','有差评店铺':'1','差评率':'—','已绑定店铺':'—'});
   for(const [index,row] of records.entries()){
     for(const value of ['申诉期限',index?dates.past:dates.deadline,row.record_id,index?'申诉状态代码 0':'申诉状态代码 1'])assert.ok(violations[index].includes(value),value);

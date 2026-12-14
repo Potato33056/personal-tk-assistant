@@ -19,10 +19,20 @@ export function operationsShopKey({sellerId, region, origin}) {
 }
 
 export function operationsSnapshot({shop, readStatus, finishedAt}) {
+  // Keep counts with the review read that produced them. Only the 1–2 star
+  // records cross the wire, never the other reviews or their buyer identities.
+  const counts = {};
+  if (readStatus.reviews.complete && Array.isArray(shop.recent_negative_reviews)) {
+    for (const key of ['neutral_review_count', 'positive_review_count']) {
+      if (Number.isSafeInteger(shop[key]) && shop[key] >= 0) counts[key] = shop[key];
+    }
+  }
   return {
     observedAt: finishedAt,
+    ...(Object.hasOwn(shop, 'shop_status') ? {shop_status: [2, 3].includes(shop.shop_status) ? shop.shop_status : null} : {}),
     violations: {records: shop.recent_records?.map(record => pick(record, violationFields)) ?? null, ...readStatus.violations},
-    reviews: {records: shop.recent_negative_reviews?.map(record => pick(record, reviewFields)) ?? null, ...readStatus.reviews},
+    reviews: {records: shop.recent_negative_reviews?.filter(record => [1, 2, '1', '2'].includes(record?.star_level))
+      .map(record => pick(record, reviewFields)) ?? null, ...readStatus.reviews, ...counts},
     score: {value: shop.health_score, complete: readStatus.score},
     stats: {value: shop.negative_review_stats, complete: readStatus.stats}
   };
@@ -31,6 +41,11 @@ export function operationsSnapshot({shop, readStatus, finishedAt}) {
 export function mergeOperationsSnapshot(previous, observed) {
   const now = observed.observedAt;
   const next = {...previous};
+  // Identity is independent of the health score. An interrupted attempt or a
+  // legacy client has no status field and must not erase the last known state.
+  if (Object.hasOwn(observed, 'shop_status') && OPERATIONS_SECTIONS.every(type => (previous?.[type]?.attemptedAt ?? 0) < now)) {
+    next.shop_status = observed.shop_status;
+  }
   for (const type of OPERATIONS_SECTIONS) {
     const section = observed[type];
     const older = previous[type];

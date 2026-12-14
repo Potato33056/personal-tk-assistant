@@ -172,9 +172,15 @@ test('merchant orchestration binds identity twice, reads only four source endpoi
     requests.push(request);
     const payload=request.kind==='violations'?{code:0,data:{records:[violation],total:1}}:request.kind==='reviews'?{code:0,data:{list:[review],total:1}}:request.kind==='score'?{code:0,data:{score:200}}:statsPayload;
     return {ok:true,status:200,text:JSON.stringify(payload)};
-  },{readIdentity:async()=>{identityReads++;return {sellerId:context.sellerId,region:'TH',local:false};},pace:async()=>{},now:()=>now});
+  },{readIdentity:async(_url,_parse,options)=>{
+    identityReads++;
+    return {sellerId:context.sellerId,region:'TH',local:false,
+      ...(options?.includeShopName?{shopStatus:3,name:'模拟关店',bindingKey:'private-grant'}:{})};
+  },pace:async()=>{},now:()=>now});
   assert.equal(identityReads,2);assert.deepEqual(requests.map(item=>item.kind),['violations','score','reviews','stats']);
   assert.equal(data.context.sellerId,context.sellerId);assert.equal(data.shop.health_score,200);assert.equal(data.shop.negative_review_count,1);
+  assert.equal(data.shop.shop_status,3);assert.equal(data.shop.shop_name,'模拟关店');
+  assert.doesNotMatch(JSON.stringify(data),/private-grant/);
   assert.equal(data.shop.basic_negative_review_rate,null);assert.equal(data.warnings.length,0);
 });
 

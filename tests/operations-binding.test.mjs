@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {Readable} from 'node:stream';
+import test from 'node:test';
+import {createOperationsBridge} from '../src/operations-bridge.js';
+import {HEALTH_SYNC_INTERVAL, operationsShopKey} from '../src/operations-model.js';
+import {readMerchantIdentity} from '../src/product-adapter.js';
+
+const globalId = '9007199254740993378';
+const sellerId = '9007199254740993379';
+const merchant = 'https://seller-us.tiktok.com';
+
+// Aurora v3.3.2 methods__background__klPCJ:474, useAuth__chance__9GbLs:272,
+// shopHealth__background__TBfBl:227. The grant and the actual site have different keys.
+test('operations identity grants use the global seller and its mapped region, not the open shop region', async t => {
+  const global = {global_seller_id: globalId, base_region: 'GB', seller_map: [
+    {seller_id: sellerId, region: 'US'}, {seller_id: globalId, region: 'MX'}
+  ]};
+  const data = {global_seller: global, seller: {seller_id: sellerId, shop_region: 'US', shop_status: 2}};
+  t.mock.method(globalThis, 'fetch', async () => Response.json({code: 0, data}));
+  const read = () => readMerchantIdentity(merchant, JSON.parse, {includeShopName: true});
+  const us = await read();
+  assert.equal(us.bindingKey, globalId + 'MX');
+  assert.equal(us.sellerId, sellerId);
+  assert.equal(us.shopStatus, 2);
+  data.seller.shop_region = 'TH';
+  data.seller.shop_status = '3';
+  const th = await read();
+  assert.equal(th.bindingKey, us.bindingKey);
+  assert.equal(th.shopStatus, 3);
+  assert.notEqual(operationsShopKey({...us, origin: merchant}), operationsShopKey({...th, origin: merchant}));
+  global.seller_map.pop();
+  data.seller.shop_status = 99;
+  assert.equal((await read()).shopStatus, undefined);
+  assert.equal((await read()).bindingKey, globalId + 'GB');
+  delete global.base_region;
+  assert.equal((await read()).bindingKey, globalId + '-DEFT');
+  delete global.global_seller_id;
+  assert.equal((await read()).bindingKey, '');
+});
+
+// The extension-only CI checkout does not install the standalone Windows service.
+const serviceRequire = createRequire(new URL('../operations-service/package.json', import.meta.url));
+function hasServiceDependencies() {
+  try {
+    serviceRequire.resolve('@electric-sql/pglite');
+    serviceRequire.resolve('pg');
+    return true;
+  } catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+    return false;
+  }
+}
+
+test('a shared seller grant keeps site snapshots, automatic clocks and ignore flags independent', {
+  skip: !hasServiceDependencies() && 'Requires operations-service dependencies'
+}, async t => {
+  const {PGlite} = serviceRequire('@electric-sql/pglite');
+  const {createOperationsService} = await import('../operations-service/server.mjs');
+  const db = new PGlite();
+  const account = {username: 'test', password: 'local-fixture-only'};
+  let now = Date.UTC(2026, 11, 14);
+  t.after(() => db.close());
+  const origin = 'https://operations.invalid';
+  const server = await createOperationsService({db, ...account, webOrigin: origin, now: () => now, fixtureMode: true});
+  // Use the real service handler and database without opening a network port.
+  t.mock.method(globalThis, 'fetch', (url, init = {}) => new Promise(resolve => {
+    const target = new URL(url);
+    assert.equal(target.origin, origin);
+    let body = init.body;
+    if (target.pathname.endsWith('/sync/finish')) {
+      assert.doesNotMatch(body, /user_name|raw_review|raw_record|basic_negative_review_rate|actionable_record_count/);
+      // A mismatched client may still send extra fields. Enforce the allowlist at both ends.
+      const input = JSON.parse(body);
+      Object.assign(input.snapshot, {basic_negative_review_rate: 0.1, actionable_record_count: 9});
+      Object.assign(input.snapshot.reviews.records[0], {user_name: 'discard', raw_review: {buyer: 'discard'}});
+      input.snapshot.reviews.records.push({review_id:'201', star_level:3, review_text:'local-only'});
+      input.snapshot.violations.records[0].raw_record = {extra: 'discard'};
+      body = JSON.stringify(input);
+    }
+    const req = Readable.from(body ? [Buffer.from(body)] : []);
+    Object.assign(req, {url: target.pathname, method: init.method || 'GET', headers: Object.fromEntries(new Headers(init.headers))});
+    let options;
+    server.emit('request', req, {
+      writeHead(status, headers) {options = {status, headers};},
+      end(body) {resolve(new Response(body, options));}
+    });
+  }));
+  const login = await fetch(origin + '/api/v1/device/login', {method: 'POST', body: JSON.stringify(account)});
+  assert.equal(login.status, 200);
+  const session = {origin, ...await login.json()};
+  const us = {sellerId, region: 'US', origin: merchant, name: 'US shop', bindingKey: globalId + 'MX'};
+  const th = {...us, region: 'TH', origin: 'https://seller-th.tiktok.com', name: 'TH shop'};
+  let current = us;
+  const reads = [];
+  const page = () => ({frameId: 0, documentId: 'fixture', tab: {id: 1}, url: current.origin});
+  const app = {url: 'https://extension.invalid/app.html', tab: {id: 1}};
+  const send = createOperationsBridge({
+    chrome: {
+      runtime: {getURL: () => app.url},
+      webNavigation: {getFrame: async () => page()},
+      storage: {
+        local: {get: async () => ({operationsAccountSession: session})},
+        session: {get: async () => ({}), set: async () => {}}
+      }
+    },
+    isMerchant: url => url === current.origin,
+    bindSeller: async () => ({shop: current, url: current.origin, assertPage() {}, assertCurrent() {}}),
+    readHealth: async ({shop}) => {
+      reads.push(shop.region);
+      return {
+        finishedAt: now,
+        shop: {
+          shop_status: shop === us ? 2 : 3,
+          neutral_review_count: shop === us ? 0 : 5,
+          positive_review_count: shop === us ? 8 : 0,
+          basic_negative_review_rate: 0.1, actionable_record_count: 9,
+          health_score: shop === us ? 0 : 190,
+          recent_records: [{record_id: '100', reason: shop.region, raw_record: {extra: 'discard'}}],
+          recent_negative_reviews: [{review_id: '200', star_level: 1, review_text: shop.name,
+            user_name: 'discard', raw_review: {buyer: 'discard'}}]
+        },
+        readStatus: {score: true, violations: {complete: true}, reviews: {complete: true}, stats: false}
+      };
+    }
+  });
+  const request = (type, input) => send({type, accountOrigin: origin, accountUsername: session.username, ...input}, app);
+  const auto = () => send({type: 'OPERATIONS_AUTO'}, page());
+  const status = async () => (await request('OPERATIONS_CURRENT_SHOP')).alreadyBound;
+  const shops = async () => (await request('OPERATIONS_OVERVIEW')).shops;
+  const scope = shop => ({key: operationsShopKey(shop), bindingKey: shop.bindingKey});
+  const ignore = ignored => request('OPERATIONS_IGNORE', {keys: [operationsShopKey(us)], ignored});
+
+  await request('OPERATIONS_HEALTH', {enabled: true});
+  // Cancelling in the UI sends only the identity check. A later automatic check
+  // must not create a shop, and confirming after switching tabs must fail.
+  assert.equal(await status(), false);
+  assert.equal((await auto()).skipped, 'unbound');
+  current = th;
+  await assert.rejects(request('OPERATIONS_BIND', scope(us)), /店铺已切换/);
+  assert.deepEqual(await shops(), []);
+  assert.deepEqual(reads, []);
+
+  current = us;
+  assert.equal((await request('OPERATIONS_BIND', scope(us))).sync.saved, true);
+  assert.equal(await status(), true);
+  assert.equal((await auto()).skipped, 'interval');
+  current = th;
+  assert.equal(await status(), true);
+  assert.equal((await shops()).length, 1, 'checking authorization must not create a site');
+  await request('OPERATIONS_HEALTH', {enabled: false});
+  assert.equal((await auto()).skipped, 'disabled');
+  assert.equal((await shops()).length, 1, 'a disabled check must not register the new site');
+  assert.deepEqual(reads, ['US']);
+  await request('OPERATIONS_HEALTH', {enabled: true});
+  assert.equal((await auto()).saved, true);
+  assert.equal((await auto()).skipped, 'interval');
+  assert.deepEqual(reads, ['US', 'TH']);
+
+  for (const bindingKey of [globalId + 'GB', '9007199254740993380MX', '']) {
+    current = {...us, bindingKey};
+    assert.equal(await status(), false);
+    assert.equal((await auto()).skipped, 'unbound');
+    assert.equal((await request('OPERATIONS_SYNC', scope(current))).skipped, 'unbound');
+  }
+  await assert.rejects(request('OPERATIONS_BIND', scope(us)), /店铺已切换/);
+  await ignore(true);
+  now += HEALTH_SYNC_INTERVAL;
+  current = us;
+  assert.equal((await auto()).skipped, 'ignored');
+  assert.equal((await request('OPERATIONS_SYNC', scope(us))).skipped, 'ignored');
+  current = th;
+  assert.equal((await auto()).saved, true);
+  const rows = await shops();
+  assert.equal(rows.length, 2);
+  for (const shop of [us, th]) {
+    const row = rows.find(item => item.key === operationsShopKey(shop));
+    assert.equal(row.ignored, shop === us);
+    assert.equal(row.snapshot.shop_status, shop === us ? 2 : 3);
+    assert.equal(row.snapshot.reviews.neutral_review_count, shop === us ? 0 : 5);
+    assert.equal(row.snapshot.reviews.positive_review_count, shop === us ? 8 : 0);
+    assert.doesNotMatch(JSON.stringify(row), /user_name|raw_review|raw_record|basic_negative_review_rate|actionable_record_count/);
+    assert.equal(row.snapshot.score.value, shop === us ? 0 : 190);
+    assert.equal(row.snapshot.violations.records[0].reason, shop.region);
+    assert.equal(row.snapshot.reviews.records[0].review_text, shop.name);
+    assert.deepEqual(row.snapshot.reviews.records.map(record => record.review_id), ['200']);
+    assert.equal(row.snapshot.reviews.observedAt, shop === us ? now - HEALTH_SYNC_INTERVAL : now);
+  }
+  await ignore(false);
+  current = us;
+  assert.equal((await auto()).saved, true);
+  assert.deepEqual(reads, ['US', 'TH', 'TH', 'US']);
+});

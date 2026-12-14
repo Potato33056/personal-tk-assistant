@@ -26,7 +26,10 @@ export async function readMerchantIdentity(pageUrl, parseResponse, {includeShopN
     const globalSellerId = String(global?.global_seller_id ?? '');
     const globalRegion = (Array.isArray(global?.seller_map) ? global.seller_map : []).find(item=>String(item?.seller_id)===globalSellerId)?.region || global?.base_region;
     const bindingKey = /^\d{1,32}$/.test(globalSellerId) ? globalSellerId+String(globalRegion||'-deft').trim().toUpperCase() : '';
-    return {sellerId, region, local, name:String(seller.shop_name||seller.global_shop_name||payload.data.company_name||'').trim(),bindingKey};
+    // Aurora v3.3.2 pluginShopSummary reads these two states from seller/common/get.
+    const shopStatus = typeof seller.shop_status === 'string' ? Number(seller.shop_status) : seller.shop_status;
+    return {sellerId, region, local, name:String(seller.shop_name||seller.global_shop_name||payload.data.company_name||'').trim(),bindingKey,
+      ...([2,3].includes(shopStatus) ? {shopStatus} : {})};
   } catch (error) {
     if (error?.productReadMessage) throw error;
     throw fail('无法读取当前店铺身份。请确认商家后台已登录，再点击重试。');
