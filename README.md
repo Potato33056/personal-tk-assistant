@@ -4,7 +4,7 @@
 
 **开发进度**见[项目进度总表](notes/project-progress.md)。按 01～36 查看每项的验收记录、下一步和极光私服依赖。完成或复验一项时，同步更新该编号。
 
-**运营中心一期 P0 / P1 开发进度。** [原包对照及四项私服依赖](notes/operations-same-account-handoff.md#health-p01) · [深浅色实图和验收记录](notes/ui-acceptance-checklist.md#health-p01)。R3 之后的源码已补店铺状态、统计范围、跨店中好评计数、问题拆分和导出。新增字段需共享服务和插件同时更新，再由对应店铺同步。下方 R3 安装包仍为旧版。
+**0.2.118 运营中心联测 R4，未发布。** [插件与配套服务源码包](notes/operations-same-account-handoff.md#r4) · [原包对照及四项私服依赖](notes/operations-same-account-handoff.md#health-p01) · [深浅色实图和验收记录](notes/ui-acceptance-checklist.md#health-p01)。R4 包含 R3 修复、店铺状态、统计范围、跨店中好评计数、问题拆分和导出。新增字段需共享服务和插件配套更新，再由对应店铺同步。计划使用云端验收服务，域名待定。
 
 **0.2.118 运营中心联测 R3，未发布。** 在 R2 基础上修复[妙手任务详情关闭按钮被遮挡](notes/ui-acceptance-checklist.md#task-drawer-r3)。旧环境还有任务正在核验时，请保留原插件，勿卸载或重复采集。
 
