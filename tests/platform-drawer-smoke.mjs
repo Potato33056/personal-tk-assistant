@@ -49,6 +49,72 @@ async function closeDrawer(page, originalUrl, beforeCount) {
   assert.equal(page.url(), originalUrl);
   assert.equal(context.pages().length, beforeCount);
 }
+async function checkTaskDrawer(page, panel, choice, narrow) {
+  // Keep the installed host, extension frame and ERP binding. Seed only the
+  // read responses in this disposable frame and reject any workbench writes.
+  await panel.evaluate(async dark=>{
+    if(dark)await chrome.storage.local.set({'xinggui.ui.theme':'dark','xinggui.ui.density':'compact'});
+    const send=chrome.runtime.sendMessage.bind(chrome.runtime);
+    const run={id:'sample-2-of-3',workflow:'collect',status:'incomplete',quantity:3,collectionClosed:true,
+      updatedAt:Date.now(),collectionAwaitingSince:Date.now(),progress:{selected:3,processed:3,succeeded:2},
+      collectionQuota:{target:3,success:2,shortfall:1,allocating:1,active:0,failed:0}};
+    window.taskWrites=[];
+    chrome.runtime.sendMessage=async message=>{
+      if(message.type!=='WORKBENCH')return send(message);
+      if(message.action==='state'){
+        const {knownRevision,knownQueryKey,...payload}=message.payload;
+        const response=await send({...message,payload});
+        if(response.ok)Object.assign(response.data,{currentRun:run,runs:[run]});
+        return response;
+      }
+      if(message.action==='records'&&message.payload.runId===run.id){
+        if(window.holdRecord)await new Promise(resolve=>{window.releaseRecord=resolve;});
+        return {ok:true,data:{run,events:[],calls:[],items:[{sid:'81001207',title:'模拟商品',status:'needs_review',collectionSlot:'allocating',collectionPending:true}]}};
+      }
+      window.taskWrites.push(message.action);
+      return {ok:false,error:'Unexpected workbench action'};
+    };
+  },narrow);
+  const launch=panel.locator('[data-wb-action=run-detail][data-id=sample-2-of-3]');
+  const detail=panel.locator('dialog[open].wb-modal-drawer');
+  const outer=host(page).locator('.close');
+  await panel.locator(narrow?'html[data-xg-theme=dark][data-xg-density=compact]':'html[data-xg-theme=light]').waitFor();
+  for(const via of ['pointer','Escape']){
+    await launch.click();
+    await detail.locator('.wb-task-summary').waitFor();
+    assert.match(await detail.innerText(),/2\s*\/\s*3[\s\S]*核验中\s*1/);
+    if(via==='pointer'){
+      const xButton=detail.locator('.modal-close');
+      await page.screenshot({path:path.join(reports,narrow?'task-drawer-narrow.png':'task-drawer-desktop.png')});
+      const box=await xButton.boundingBox();
+      // A DOM click inside the frame misses overlapping controls in the host.
+      await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+      assert.equal(panel.isDetached(),false,'Task X must not close the whole workbench');
+    }else{
+      await outer.waitFor({state:'hidden'});
+      if(!narrow)await page.mouse.click(20,240); // host backdrop must not discard the frame
+      await page.keyboard.press('Escape');
+    }
+    await detail.waitFor({state:'hidden'});
+    await outer.waitFor({state:'visible'});
+    await launch.waitFor();
+    assert.match(await panel.locator('[data-wb=current-task]').innerText(),/2\s*\/\s*3/);
+    assert.equal(await choice.isChecked(),true);
+    assert.deepEqual(await panel.evaluate(()=>window.taskWrites),[]);
+  }
+  await panel.evaluate(()=>{window.holdRecord=true;});
+  await launch.click();
+  await panel.waitForFunction(()=>!!window.releaseRecord);
+  await panel.locator('dialog[open].wb-modal .modal-close').click();
+  await outer.waitFor({state:'visible'});
+  await panel.evaluate(async()=>{
+    window.releaseRecord();
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  });
+  assert.equal(await panel.locator('dialog[open]').count(),0,'Late records must not reopen the dismissed task');
+  assert.equal(await choice.isChecked(),true);
+  assert.deepEqual(await panel.evaluate(()=>window.taskWrites),[]);
+}
 async function checkBounds(page, frame) {
   const size = page.viewportSize();
   const rect = await host(page).locator('.drawer').boundingBox();
@@ -321,7 +387,8 @@ try {
       assert.equal(await panel.locator('[data-wb-collection=records]').getAttribute('aria-selected'),'true');
       assert.equal(await panel.locator('[data-wb-filter=all]').getAttribute('aria-selected'),'true');
       await panel.locator('[data-wb=search]').waitFor();
-      await panel.locator('#wb-records .wb-note').waitFor();
+      await panel.getByText(/点「新建采集」.*「更多」导入/).waitFor();
+      assert.equal(await panel.locator('#wb-records .wb-note').isVisible(),false);
       await panel.locator('[data-wb-action=new-collection]').click();
       assert.equal(await create.locator('[data-wb=auto-edit]').isChecked(),false);
       await create.locator('[data-wb=auto-edit]').check();
@@ -371,6 +438,10 @@ try {
     // Re-read the selected checkbox after any in-place toolbar update or list repaint.
     await row.locator('[data-ms-row]:checked').waitFor();
     assert.deepEqual(JSON.parse(await choice.getAttribute('data-ms-row')),[sample.id,sample.shopId]);
+    const previousSize=erp.viewportSize();
+    if(i===0)await erp.setViewportSize({width:2560,height:1305});
+    await checkTaskDrawer(erp,panel,choice,i===1);
+    if(i===0)await erp.setViewportSize(previousSize);
     await row.locator('[data-ms-single=detail]').click();
     const fields=panel.locator('dialog[open] .ms-detail-values');
     for(const value of [sample.title,sample.id,sample.shopId,sample.site,sample.source,sample.time,'离线店铺','CNY','20','0']) {
@@ -379,6 +450,7 @@ try {
     await checkBounds(erp,panel);
     await closeDrawer(erp,collectionUrl,count);
   }
+  report.checks.push('妙手内嵌任务详情在桌面和窄屏均能用鼠标及 Esc 关闭，保留工作台、勾选和 2/3 核验进度，无任务写入');
   assert.ok(calls.some(pathname=>pathname.endsWith('/getAccountInfo')));
   assert.ok(calls.some(pathname=>pathname.endsWith('/searchCollectBoxDetail')));
   assert.deepEqual(report.pageErrors,[]);

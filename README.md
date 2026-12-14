@@ -4,7 +4,9 @@
 
 **开发进度**见[项目进度总表](notes/project-progress.md)。按 01～36 查看每项的验收记录、下一步和极光私服依赖。完成或复验一项时，同步更新该编号。
 
-**0.2.118 运营中心联测 R2，未发布。** 解压到新目录，在独立 Chrome 测试配置加载包内 `dist`。新开空白标签页点击星轨图标，进入「店铺管理 → TK运营中心」。各浏览器使用同一星轨验收地址和账号，先在模拟商家后台开启统计，点击「同步当前店铺」并确认绑定，回到运营中心刷新列表。妙手和多鸿嵌入面板仍只显示对应业务。联测包只安装插件，网页由主机单独提供。见[操作说明和模拟验收](notes/operations-same-account-handoff.md#r2)。
+**0.2.118 运营中心联测 R3，未发布。** 在 R2 基础上修复[妙手任务详情关闭按钮被遮挡](notes/ui-acceptance-checklist.md#task-drawer-r3)。旧环境还有任务正在核验时，请保留原插件，勿卸载或重复采集。
+
+解压到新目录，在独立 Chrome 测试配置加载包内 `dist`。新开空白标签页点击星轨图标，进入「店铺管理 → TK运营中心」。各浏览器使用同一星轨验收地址和账号，先在模拟商家后台开启统计，点击「同步当前店铺」并确认绑定，回到运营中心刷新列表。妙手和多鸿嵌入面板仍只显示对应业务。联测包只安装插件，网页由主机单独提供。见[操作说明和模拟验收](notes/operations-same-account-handoff.md#r2)。
 
 **界面开发**从[星轨 UI 规范 V1](notes/ui-design-system.md)开始，按[四类页面模板与双主题预览](notes/ui-page-templates.md)选取布局，用[验收清单](notes/ui-acceptance-checklist.md)核对改动。开发版已接入公共控件、[妙手商品管理](notes/product-workbench.md#ui-step-7)、[上架管理、任务记录和插件配置](notes/product-workbench.md#ui-step-8)、[TK 商品、商机、违规与差评](notes/ui-coverage.md#step-8-tk)，以及[促销、采集、AI、多鸿及工具页](notes/ui-coverage.md#step-8-rest)。按模块查看 [TK 四页实图](notes/ui-acceptance-checklist.md#step-8-tk)和[其余页面实图与模拟验收](notes/ui-acceptance-checklist.md#step-8-rest)。运营中心跨店服务单独验收。
 

@@ -21,6 +21,18 @@ async function attachErpDrawer() {
   });
   const result = await chrome.runtime.sendMessage({type:'ATTACH_ERP_PANEL',panel,proof});
   if (!result?.ok) throw new Error('工作台与当前平台页面的连接已失效，请重新打开。');
+  if (origin === 'https://erp.91miaoshou.com') {
+    // The host close button is above the iframe, even above a native modal.
+    // Observe the shared dialog itself so Esc, teardown and delayed reads agree.
+    const modal = document.getElementById('modal');
+    let active = false;
+    new MutationObserver(() => {
+      const open = modal.open && modal.classList.contains('wb-modal');
+      if (open === active) return;
+      active = open;
+      window.parent.postMessage({type:'XINGGUI_WORKBENCH_DIALOG',panel,open}, origin);
+    }).observe(modal, {attributes:true, attributeFilter:['open','class']});
+  }
 }
 
 try {

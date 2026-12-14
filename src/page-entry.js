@@ -104,7 +104,11 @@
     });
   }
   function destroyFrame(){frame?.remove();frame=null;drawer?.remove();drawer=null;busy=false;retiring=false;panelId='';panelProof='';unlockPage();entry?.setAttribute('aria-expanded','false');}
-  function close(manual=true){if(manual&&busy&&!confirm('有任务正在进行，关闭会停止本地等待，服务端请求不一定取消。是否继续关闭？'))return;destroyFrame();if(manual)entry?.focus({preventScroll:true});}
+  function close(manual=true){
+    if(manual&&drawer?.querySelector('.close')?.hidden){frame?.focus({preventScroll:true});return;}
+    if(manual&&busy&&!confirm('有任务正在进行，关闭会停止本地等待，服务端请求不一定取消。是否继续关闭？'))return;
+    destroyFrame();if(manual)entry?.focus({preventScroll:true});
+  }
   function invalidate(){
     merchantEditorController?.destroy();merchantEditorController=null;merchantEditorHost?.remove();merchantEditorHost=null;
     disposeNativeTools();epoch++;contextUpdate=send({type:'PAGE_CONTEXT_CHANGED',epoch}).then(data=>{if(Number.isSafeInteger(data?.epoch))epoch=Math.max(epoch,data.epoch);});
@@ -350,7 +354,14 @@
   });
   window.addEventListener('message',event=>{
     if(!frame?.isConnected||!panelProof||event.source!==frame.contentWindow||event.origin!==new URL(chrome.runtime.getURL('app.html')).origin
-      ||event.data?.type!=='XINGGUI_PANEL_READY'||event.data.panel!==panelId)return;
+      ||event.data?.panel!==panelId)return;
+    const closeButton=drawer.querySelector('.close');
+    if(event.data.type==='XINGGUI_WORKBENCH_DIALOG'&&policy.platform==='miaoshou'&&typeof event.data.open==='boolean'){
+      closeButton.hidden=event.data.open;
+      return;
+    }
+    if(event.data.type!=='XINGGUI_PANEL_READY')return;
+    closeButton.hidden=false;
     frame.contentWindow.postMessage({type:'XINGGUI_PANEL_PROOF',panel:panelId,proof:panelProof},event.origin);
   });
   window.addEventListener('popstate',()=>reconcile());window.addEventListener('hashchange',()=>reconcile());
