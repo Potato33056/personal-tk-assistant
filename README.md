@@ -6,6 +6,8 @@
 
 **TK 运营中心一期**另按[专项 95 项执行进度](notes/operations-phase1-progress.md)接续，原始对照、登录与授权、待核清单和依据见[完整 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-15 · 运营中心模拟联测 R5，专项 03、09～14。** 广州验收入口已配套更新至 `12c0e7e`，保留 R4 原库和回退副本。仅使用 R5 专用插件访问模拟 C、D、E、F 店。C、D 保留原绑定，E、F 用于两端分别首绑。见[当前交接与进度](notes/operations-same-account-handoff.md#ops-03-09-14)、[验收记录](notes/ui-acceptance-checklist.md#ops-03-09-14)。下方此前各批次的部署状态按当时记录保留。未发布正式版。
+
 **2026-12-15 · 运营中心专项 86～93，开发版。** 星轨网页从 `/tk` 进入数据大盘。店铺管理、健康与评价、违规记录可独立打开。30 天内到期的申诉单列 3 天临期，未回复差评先列店铺。无绑定时可查看独立演示。第 90、92 项保留星轨现状，极光规则待核。见[官网依据和配套文件](notes/operations-same-account-handoff.md#ops-86-93)与[本机验收](notes/ui-acceptance-checklist.md#ops-86-93)。未更新试用机或发布包。
 
 **2026-12-15 · 运营中心专项 45～52，开发版。** 扣分违规、差评管理支持混选忽略与整组恢复。店铺列表显示地区名称和相对同步时间，违规页补齐分组比例条与官方建议弹窗。没有勾选时 Excel 按筛选后的原顺序导出。同步区分主请求失败、可选项缺失和限流。见[行为依据、保留项与待核范围](notes/operations-same-account-handoff.md#ops-45-52)。

@@ -160,7 +160,7 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
     const fetchLocal = self.fetch.bind(self);
     const realNow = Date.now;
     self.clockOffset = 0;
-    Date.now = () => realNow() + self.clockOffset;
+    Date.now = () => self.fixtureNow ?? (realNow() + self.clockOffset);
     self.sellerLookups = 0;
     self.ignoreWrites = [];
     self.fetch = async (address, options) => {
@@ -464,7 +464,7 @@ async function checkHealthFailures(a, panel, previous) {
   report.checks.push('52: a score 429 saves fresh violations, skips reviews and stats and retains all three optional values');
 }
 
-async function checkMixedIgnore(a, b, work, original) {
+async function checkMixedIgnore(a, b, work, original, webpage) {
   const offset = requests.length;
   const peer = await a.context.newPage();
   await peer.goto(new URL('app.html?view=violations', a.extensionUrl).href);
@@ -510,8 +510,31 @@ async function checkMixedIgnore(a, b, work, original) {
   assert.equal(await rows(work).count(), 2);
   assert.equal(successfulDeviceCalls('shops/ignore', offset), 3);
   assert.deepEqual((await service('overview')).shops, original);
-  await peer.close();
   report.checks.push('45, 46: A restores both ignored shops, B sees both active again and all stored snapshots are unchanged');
+
+  // B is showing active shops. A still has its ignored list open, and its
+  // website holds the original overview. Neither merchant tab is open.
+  const before = requests.length;
+  const inB = rows(work).filter({hasText: shops[0].name}).locator('input');
+  await inB.check();
+  await work.locator('[data-health-action=ignore]').click();
+  await inB.waitFor({state: 'detached'});
+  await checkWebsiteIgnore(webpage, original, true);
+  report.checks.push('03, 13: B ignores shop A, the website in A excludes it from both appeal windows and unreplied reviews but keeps its history');
+
+  await refresh(peer);
+  await pickA.check();
+  await peer.locator('[data-health-action=restore]').click();
+  await pickA.waitFor({state: 'detached'});
+  await refresh(work);
+  await inB.waitFor();
+  assert.equal(await rows(work).count(), 2);
+  await checkWebsiteIgnore(webpage, original, false);
+  assert.equal(successfulDeviceCalls('shops/ignore', before), 2);
+  assert.equal(successfulDeviceCalls('sync/start', before), 0);
+  assert.equal(successfulDeviceCalls('sync/finish', before), 0);
+  await peer.close();
+  report.checks.push('03, 14: A restores its shop, B and the website see it again with all pending items and no new synchronization');
 }
 
 async function acceptance() {
@@ -602,12 +625,46 @@ async function acceptance() {
   await delay(400);
   assert.equal(await a.worker.evaluate(() => self.sellerLookups), lookups);
   report.checks.push('40, 56: interval hits stay local, tab visibility alone does not recheck identity');
-  clock += HEALTH_SYNC_INTERVAL + 1000;
-  await a.worker.evaluate(delta => {self.clockOffset += delta;}, HEALTH_SYNC_INTERVAL + 1000);
+  // Advance only this local test's clocks. Use the browser's actual reservation
+  // and the service's own start time, not a guessed offset from process startup.
+  const scheduled = await a.worker.evaluate(() => chrome.alarms.get('operations-health-sync'));
+  assert.equal(scheduled.periodInMinutes, 900);
+  assert.equal(HEALTH_SYNC_INTERVAL, 54_000_000);
+  const browserDue = await a.worker.evaluate(async () => {
+    const entries = Object.entries(await chrome.storage.local.get(null)).filter(([key]) => key.startsWith('operationsSync:'));
+    if (entries.length !== 1) throw new Error('Expected one shop clock in profile A');
+    const due = entries[0][1].nextSyncAt;
+    self.fixtureNow = due - 1;
+    return due;
+  });
+  assert.ok(Number.isSafeInteger(browserDue));
+  assert.equal(clock, synced.find(shop => shop.sellerId === shops[0].id).snapshot.violations.observedAt);
+  clock += HEALTH_SYNC_INTERVAL - 1;
+  await a.reload();
+  await until(() => successfulDeviceCalls('health', beforeReload) === 1);
+  await until(() => a.worker.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
+    .some(([key,value]) => key.startsWith('operationsHealth:') && value.checkedAt === self.fixtureNow)));
+  assert.equal(successfulDeviceCalls('sync/start', beforeReload), 0);
+  assert.equal(a.state.reads, aReads);
+  assert.deepEqual((await service('overview')).shops, synced);
+  clock++;
+  await a.worker.evaluate(() => {self.fixtureNow++;});
   await a.reload();
   await until(() => a.state.reads > aReads);
   assert.equal(successfulDeviceCalls('health', beforeReload), 1);
   const fresh = await until(async () => (await service('overview')).shops.find(shop => shop.sellerId === shops[0].id && shop.snapshot.violations.attemptedAt === clock));
+  await until(() => a.worker.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
+    .some(([key,value]) => key.startsWith('operationsSync:') && value.lastSentAt === self.fixtureNow)));
+  assert.equal(successfulDeviceCalls('sync/start', beforeReload), 1);
+  assert.equal(successfulDeviceCalls('sync/finish', beforeReload), 1);
+  assert.equal(a.state.reads, aReads + 1);
+  assert.deepEqual((await service('overview')).shops.find(s => s.sellerId === shops[1].id), synced.find(s => s.sellerId === shops[1].id));
+  await a.worker.evaluate(() => {
+    const target = self.fixtureNow;
+    delete self.fixtureNow;
+    self.clockOffset += target - Date.now();
+  });
+  report.checks.push('09–11: 900-minute alarm, no collection 1 ms early, exactly one automatic save at 15 hours, profile B unchanged (simulated clocks)');
   report.checks.push('opening a bound seller page triggers eligible auto sync; the interval skips duplicates');
   const panel = await a.openPanel();
   const beforeOpening = {...a.state};
@@ -745,7 +802,7 @@ async function acceptance() {
   await pickA.waitFor({state:'detached'});
   await checkIgnored([]);
   report.checks.push('ignore one bound shop from violations and restore it from reviews after reopening');
-  await checkMixedIgnore(a, b, work, beforeRestart.shops);
+  await checkMixedIgnore(a, b, work, beforeRestart.shops, webpage);
   await open('settings');
   const toggle = work.locator('[data-ops-health-switch]');
   await work.waitForFunction(() => document.querySelector('[data-ops-health-switch]:checked:enabled'));
@@ -808,10 +865,51 @@ async function signInWebpage(webpage) {
   await webpage.locator('#workspace').waitFor();
 }
 
-async function checkWebsiteCounts(page) {
-  assert.equal(await page.locator('[data-ops-pending=violations] strong').innerText(), '3');
-  assert.equal(await page.locator('[data-ops-pending=reviews] strong').innerText(), '2');
-  assert.match(await page.locator('[data-ops-due="3"]').innerText(), /\b2\b/);
+async function checkWebsiteCounts(page, ignoredA = false) {
+  assert.equal(await page.locator('[data-ops-pending=violations] strong').innerText(), ignoredA ? '2' : '3');
+  assert.equal(await page.locator('[data-ops-pending=reviews] strong').innerText(), ignoredA ? '1' : '2');
+  assert.match(await page.locator('[data-ops-due="3"]').innerText(), ignoredA ? /\b1\b/ : /\b2\b/);
+}
+
+async function checkWebsiteIgnore(page, original, ignored) {
+  const [a, b] = shops.map(({id}) => original.find(shop => shop.sellerId === id));
+  const [response] = await Promise.all([
+    page.waitForResponse(origin + '/api/v1/overview'),
+    page.locator('#session [data-action=refresh]').click()
+  ]);
+  assert.equal(response.status(), 200);
+  assert.deepEqual((await response.json()).shops, original.map(shop => shop === a ? {...shop, ignored} : shop));
+  await page.locator('#workspace:not([aria-busy])').waitFor();
+  await checkWebsiteCounts(page, ignored);
+  const row = page.getByRole('row').filter({hasText: a.name});
+  assert.equal(await row.locator('[data-state]').getAttribute('data-state'), ignored ? 'ignored' : 'ready');
+
+  // The two shops share a record ID. Check shop keys in each destination too.
+  const active = ignored ? [b.key] : [a.key, b.key];
+  for (const [selector, path, expected] of [
+    ['[data-ops-pending=violations]', '/tk/violations?dueDays=30&sort=deadline', [...active, b.key]],
+    ['[data-ops-due="3"]', '/tk/violations?dueDays=3&sort=deadline', active],
+    ['[data-ops-pending=reviews]', '/tk/health?unreplied=1', active]
+  ]) {
+    await page.locator(selector).click();
+    await page.waitForURL(origin + path);
+    const keys = await page.locator('tbody [data-ops-shop]').evaluateAll(nodes => nodes.map(node => node.dataset.opsShop));
+    assert.deepEqual(keys.sort(), [...expected].sort(), path);
+    await backToWebsiteHome(page);
+  }
+
+  await row.locator('[data-ops-shop]').click();
+  await page.locator('dialog[open]').getByRole('link', {name: '健康分与差评'}).click();
+  await row.locator('[data-ops-health]').click();
+  const history = page.locator('dialog[open].web-health');
+  assert.equal(await history.locator('[data-ops-record]').getAttribute('data-ops-store'), a.key);
+  await history.getByText(a.name + '违规详情', {exact: true}).waitFor();
+  await history.getByText(a.name + '差评详情', {exact: true}).waitFor();
+  assert.equal(await history.getByText(b.name + '违规详情', {exact: true}).count(), 0);
+  assert.equal(await history.getByText(b.name + '差评详情', {exact: true}).count(), 0);
+  await page.keyboard.press('Escape');
+  await history.waitFor({state: 'hidden'});
+  await backToWebsiteHome(page);
 }
 
 async function backToWebsiteHome(page) {

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-15 · 运营中心专项第五批。** 总表 02、07 对应[专项 03、09～14](operations-same-account-handoff.md#ops-03-09-14)。广州公网验收更新至 R5，C、D 两店快照与开关在切换前后一致。双浏览器模拟计时、跨端忽略恢复、5 会话并发和旧库迁移见[验收记录](ui-acceptance-checklist.md#ops-03-09-14)。实体跨机、15 小时自然计时及五机按[专项进度](operations-phase1-progress.md)继续，保留旧联测记录及 29 的私服依赖。
+
 **2026-12-15 · 运营中心专项第四批。** [86～93 和关联项](operations-same-account-handoff.md#ops-86-93)涉及总表 02、07 和 29。开发版已拆分网页、补首次引导和按店查看，申诉分 30 天与其中 3 天。专项 90、92 保留星轨规则。实体机复验及私服依赖继续按原行跟踪。见[专项 95 项进度](operations-phase1-progress.md)。
 
 **2026-12-15 · 运营中心专项第三批。** [45～52 与关联项](operations-same-account-handoff.md#ops-45-52)已完成本地模拟验收。涉及总表 02、07、08。保留 29 的私服依赖，配套更新和双实体机进度仍按原行跟踪。后续见[专项 95 项进度](operations-phase1-progress.md)。
