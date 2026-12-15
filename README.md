@@ -4,7 +4,7 @@
 
 **开发进度**见[项目进度总表](notes/project-progress.md)。按 01～36 查看每项的验收记录、下一步和极光私服依赖。完成或复验一项时，同步更新该编号。
 
-**TK 运营中心一期**另按[专项 95 项执行进度](notes/operations-phase1-progress.md)接续，原始对照、登录与授权、待核清单和依据见[完整 Excel](notes/operations-phase1-95.xlsx)。
+**TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
 **2026-12-15 · 运营中心专项第八批 94、95，开发版。** [95 项逐行审查及下一轮顺序](notes/operations-phase1-progress.md#review-95)已更新。修复忽略或关闭统计后旧同步仍能写回、违规明细与总数矛盾导致丢失历史、同毫秒更新漏存的问题。已验证星轨一期菜单的登录边界。极光留存和员工权限仍待核，见[开发交接](notes/operations-same-account-handoff.md#ops-94-95)与[本机验收](notes/ui-acceptance-checklist.md#ops-94-95)。未改动比特 R5 或广州服务。
 
