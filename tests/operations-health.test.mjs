@@ -421,6 +421,7 @@ async function mountEnable(t,onShared){
     }
     if(message.type==='OPERATIONS_IGNORE'){
       for(const shop of state.shops)if(message.keys.includes(shop.key))shop.ignored=message.ignored;
+      if(state.ignoreError)return state.ignoreError;
       return ok({ok:true});
     }
     if(message.type==='OPERATIONS_HEALTH'){
@@ -472,6 +473,60 @@ test('health actions submit a mixed selection once, then restore only when the e
   ]);
   assert.equal(c.ignored,undefined);
   assert.deepEqual([a.ignored,b.ignored],[false,false]);
+});
+
+test('shared list timeout shows one warning, keeps the previous selection and clears the warning on refresh',async t=>{
+  const panel=mount({mode:'negativeReviews',epoch:94021});
+  const {state,click,requests,host}=await mountEnable(t,(data,actions)=>panel.controller.setShared(data,actions));
+  const shop=fixture('甲店');
+  shop.ignored=true;
+  state.shops=[shop];
+  await click('enable');
+  panel.filter('ignoreStatus','ignored');
+  panel.selectAll();
+  shop.ignored=false; // A different browser has already restored this shop.
+  state.overviewError={ok:false,error:'signal timed out'};
+  await panel.click('refresh-shared');
+  assert.match(panel.host.innerHTML,/刷新超时，当前显示上次获取的店铺数据/);
+  assert.match(panel.host.innerHTML,/移除忽略 \(1\)/);
+  assert.doesNotMatch(host.innerHTML+panel.host.innerHTML,/signal timed out/);
+  assert.doesNotMatch(host.innerHTML,/超时|ops-error/);
+  state.overviewError=null;
+  await panel.click('clear');
+  panel.filter('ignoreStatus','active');
+  await panel.click('refresh-shared');
+  assert.match(panel.host.innerHTML,/甲店/);
+  assert.doesNotMatch(host.innerHTML+panel.host.innerHTML,/超时|ops-error|移除忽略 \(1\)/);
+  assert.equal(requests.filter(q=>q.type==='OPERATIONS_IGNORE').length,0);
+});
+
+test('a timed-out restore is not resent and an acknowledged write keeps its receipt if the read times out',async t=>{
+  const panel=mount({mode:'violations',epoch:94022});
+  const {state,click,requests,host}=await mountEnable(t,(data,actions)=>panel.controller.setShared(data,actions));
+  const shop=fixture('乙店');
+  shop.ignored=true;
+  state.shops=[shop];
+  await click('enable');
+  panel.filter('ignoreStatus','ignored');
+  panel.selectAll();
+  state.ignoreError={ok:false,error:'signal timed out'};
+  await panel.click('restore');
+  assert.match(panel.host.innerHTML,/无法确认店铺状态是否已更新。请先刷新列表核对/);
+  assert.match(panel.host.innerHTML,/移除忽略 \(1\)/);
+  assert.doesNotMatch(host.innerHTML,/超时|已移除|signal timed out/);
+  state.ignoreError=null;
+  await panel.click('clear');
+  panel.filter('ignoreStatus','active');
+  await panel.click('refresh-shared');
+  assert.match(panel.host.innerHTML,/乙店/);
+  assert.doesNotMatch(panel.host.innerHTML,/超时/);
+  assert.equal(requests.filter(q=>q.type==='OPERATIONS_IGNORE').length,1);
+  panel.selectAll();
+  state.overviewError={ok:false,error:'signal timed out'};
+  await panel.click('ignore');
+  assert.match(host.innerHTML,/已保存，列表未能刷新。请刷新列表核对/);
+  assert.doesNotMatch(panel.host.innerHTML,/乙店|无法确认店铺状态/);
+  assert.deepEqual(requests.filter(q=>q.type==='OPERATIONS_IGNORE').map(q=>q.ignored),[false,true]);
 });
 
 test('the disabled health panel checks the account, enables once without binding, and refreshes',async t=>{

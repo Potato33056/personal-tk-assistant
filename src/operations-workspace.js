@@ -173,7 +173,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
           throw new Error('店铺选择已失效，请刷新后重新勾选。');
         }
       }
-      busy = true;
+      busy = true; message = ''; isError = false;
       let saved = false;
       try {
         if (changing) {
@@ -189,6 +189,13 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         }
       } catch (err) {
         if (!err.stale && (saved || err.status === 409)) {data = null; if (active()) onShared(null, {});}
+        // Keep the warning beside the last list. A timeout does not tell us whether a write reached the server.
+        if (!saved && !err.stale && !err.status && current === account && data?.healthEnabled === true &&
+            /^(?:signal timed out|the operation timed out)\.?$/i.test(err.message)) {
+          throw new Error(changing
+            ? '请求超时，无法确认店铺状态是否已更新。请先刷新列表核对，避免重复提交。'
+            : '刷新超时，当前显示上次获取的店铺数据。请稍后刷新列表。');
+        }
         handleError(err);
         if (saved && !err.stale) {
           message = '已保存，列表未能刷新。请刷新列表核对。';
