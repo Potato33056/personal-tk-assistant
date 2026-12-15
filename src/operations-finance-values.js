@@ -1,0 +1,145 @@
+// Values sent to the paired service. Account balances have a stricter grammar
+// than seller-formatted flow amounts. Never pass through a merchant response.
+const symbols = {
+  USD:['US$', '$'], CNY:['CN¥', '¥', '￥'], JPY:['JP¥', '¥', '￥'], SGD:['S$', '$'],
+  MYR:['RM'], THB:['฿'], VND:['₫', 'đ'], IDR:['Rp'], GBP:['£'], EUR:['€'], BRL:['R$'], MXN:['MX$', '$']
+};
+const validCurrency = code => typeof code === 'string' && /^[A-Z]{3}$/.test(code);
+const simpleId = value => typeof value === 'string' ? value.trim() : Number.isSafeInteger(value) ? String(value) : '';
+const object = value => value && typeof value === 'object' && !Array.isArray(value);
+const optional = value => value == null || value === '';
+
+function fixed(text, digits = 16) {
+  const [integer, fraction = ''] = text.replace(/^-/, '').split('.');
+  const whole = (integer || '0').replace(/^0+(?=\d)/, '');
+  if (whole.length > digits) return null;
+  const value = whole + '.' + fraction.slice(0,4).padEnd(4, '0');
+  return text.startsWith('-') && /[1-9]/.test(value) ? '-' + value : value;
+}
+
+export function balanceAmount(raw, currency) {
+  if (!validCurrency(currency) || typeof raw !== 'string' || raw.length > 1000) throw new Error('保证金余额或币种缺失。');
+  const parts = new Intl.NumberFormat('en', {style:'currency',currency}).formatToParts(1);
+  const markers = [currency, ...(symbols[currency] || []), ...parts.filter(x => x.type === 'currency').map(x => x.value)];
+  let amount = raw.trim().replace(/\u2212/g, '-');
+  for (const marker of markers.sort((a,b) => b.length - a.length)) {
+    if (amount.startsWith(marker)) amount = amount.slice(marker.length).trim();
+    else if (amount.endsWith(marker)) amount = amount.slice(0, -marker.length).trim();
+    else if (amount.startsWith('-' + marker)) amount = '-' + amount.slice(marker.length + 1).trim();
+    else continue;
+    break;
+  }
+  amount = amount.replace(/[\u00a0\u202f]/g, ' ');
+  if (/^-?\d{1,3}(?:[, ]\d{3})+(?:\.\d{1,4})?$/.test(amount)) amount = amount.replace(/[, ]/g,'');
+  else if (/^-?\d{1,3}(?:\.\d{3})+,\d{1,4}$/.test(amount)) amount = amount.replace(/\./g,'').replace(',','.');
+  else if (/^-?\d+,\d{1,2}$/.test(amount)) amount = amount.replace(',','.');
+  const value = /^-?\d+(?:\.\d{1,4})?$/.test(amount) && fixed(amount);
+  if (!value) throw new Error('保证金余额格式或精度无效。');
+  return value;
+}
+
+export function displayAmount(value) {
+  if (typeof value === 'number') return Number.isFinite(value) && Math.abs(value) < 1e14 ? value.toFixed(4) : null;
+  if (typeof value !== 'string' || value.length > 200) return null;
+  let text = value.replace(/\s/g,'').replace(/\u2212/g, '-');
+  let negative = text.startsWith('(') && text.endsWith(')');
+  if (negative) text = text.slice(1,-1);
+  if (text.startsWith('-')) {negative = true; text = text.slice(1);}
+  else if (text.endsWith('-')) {negative = true; text = text.slice(0,-1);}
+  else if (text.startsWith('+')) text = text.slice(1);
+  text = text.replace(/^[^\d.,-]+/, '').replace(/[^\d.,]+$/, '');
+  if (text.startsWith('-')) {negative = !negative; text = text.slice(1);}
+  if (!/\d/.test(text) || /[^\d.,]/.test(text)) return null;
+  if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(text)) text = text.replace(/,/g,'');
+  else if (/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(text)) text = text.replace(/\./g,'').replace(',','.');
+  else if (/^\d+,\d{1,4}$/.test(text)) text = text.replace(',','.');
+  else text = text.replace(/,/g,'');
+  return /^\d*(?:\.\d+)?$/.test(text) ? fixed((negative ? '-' : '') + text, 14) : null;
+}
+
+export function millisecond(value) {
+  const n = Number(value);
+  const t = Math.floor(n < 1e11 ? n * 1000 : n);
+  return t > 0 && Number.isSafeInteger(t) && Number.isFinite(new Date(t).getTime()) ? t : null;
+}
+
+export function depositAccount(data, saleType) {
+  if (typeof data?.opened !== 'boolean') throw new Error('保证金开户状态缺失。');
+  const currency = validCurrency(data.currency) ? data.currency : null;
+  const balance = data.opened ? balanceAmount(data.available_balance, currency) : '0';
+  const account = {opened:data.opened, sale_type:saleType};
+  if (currency) account.currency = currency;
+  if (typeof data.enough === 'boolean') account.enough = data.enough;
+  for (const key of ['margin_amount','available_balance','margin_payable_amount','margin_freeze_amount',
+    'margin_normal_amount','margin_withdrawable_amount','margin_debt_freeze_amount','margin_withdraw_freeze_amount']) {
+    account[key] = displayAmount(data[key]);
+  }
+  return {deposit_balance:balance, ...(currency ? {deposit_currency:currency} : {}), deposit_account:account};
+}
+
+function attribute(value) {
+  if (typeof value === 'string') return value.trim().slice(0,96) || null;
+  return Number.isSafeInteger(value) ? value : null;
+}
+const rate = value => /^(?:\d{1,16})(?:\.\d{1,15})?$/.test(String(value).trim()) ? String(value).trim() : null;
+
+export function depositFlow(raw, currency) {
+  const id = simpleId(raw?.flow_id);
+  if (!id || id.length > 96) return null;
+  return {flow_id:id, currency, statement_id: simpleId(raw.statement_id).slice(0,96) || null,
+    flow_type:attribute(raw.flow_type), flow_sub_type:attribute(raw.flow_sub_type), status:attribute(raw.status),
+    payment_method_code:attribute(raw.payment_method_code), region:attribute(raw.region),
+    create_time:millisecond(raw.create_time), update_time:millisecond(raw.update_time),
+    quote_amount:displayAmount(raw.quote_display), payment_amount:displayAmount(raw.payment_display),
+    fee:displayAmount(raw.quote_fee_display), payment_fee:displayAmount(raw.payment_fee_display),
+    exchange_rate:rate(raw.exchange_rate)};
+}
+
+// The original can retain arbitrary flattened refund properties. Only explicit
+// refund/order identifiers and display fields are allowed across this boundary.
+export function depositRefund(raw) {
+  if (!object(raw)) return null;
+  const id = ['refund_order_id','refund_id','order_id','order_no','id','biz_order_id','trade_order_id','apply_id','statement_id']
+    .map(key => simpleId(raw[key])).find(Boolean);
+  if (!id || id.length > 96) return null;
+  const field = object(raw.amount) ? raw.amount : raw;
+  return {refund_id:id, amount:decimalOrNull(field.amount),
+    currency:validCurrency(field.currency) ? field.currency : null,
+    create_time:millisecond(raw.create_time), update_time:millisecond(raw.update_time)};
+}
+
+function decimalOrNull(value) {
+  if (!['number','string'].includes(typeof value) || (typeof value === 'number' && Math.abs(value) > Number.MAX_SAFE_INTEGER)) return null;
+  const text = String(value).trim();
+  return /^-?\d{1,16}(?:\.\d+)?$/.test(text) ? fixed(text) : null;
+}
+
+export function statementAmounts(values) {
+  const statement = {currency:null};
+  for (const name of ['settled','adjustment','paid','unsettled']) {
+    const field = values[name];
+    if (!optional(field) && !object(field)) throw new Error('资金金额结构无效。');
+    const code = field?.currency;
+    if (!optional(code)) {
+      if (!validCurrency(code)) throw new Error('资金币种格式无效。');
+      if (statement.currency && statement.currency !== code) throw new Error('四项资金币种不一致。');
+      statement.currency = code;
+    }
+    const amount = optional(field?.amount) ? '0.0000' : decimalOrNull(field.amount);
+    if (amount === null) throw new Error('资金金额格式无效。');
+    statement[name + '_amount'] = amount;
+  }
+  if (!statement.currency && Object.values(statement).some(v => /[1-9]/.test(v))) throw new Error('资金币种缺失。');
+  return statement;
+}
+
+export function payoutRecord(item) {
+  const id = simpleId(item?.payment_id);
+  if (!/^[\w-]{1,64}$/.test(id)) return null;
+  const {payment_status:status, payment_amount:money, settle_amount:settlement} = item;
+  return {payment_id:id, payment_status:!optional(status) && Number.isSafeInteger(Number(status)) ? Number(status) : null,
+    amount:decimalOrNull(money?.amount), currency:validCurrency(money?.currency) ? money.currency : null,
+    settle_amount:decimalOrNull(settlement?.amount), settle_currency:validCurrency(settlement?.currency) ? settlement.currency : null,
+    exchange_rate:rate(item.payment_exchange_rate),
+    started_at:millisecond(item.payment_start_time), paid_at:millisecond(item.payment_success_time)};
+}

@@ -80,7 +80,12 @@ async function setup(t, options) {
     (await f.request('device/' + path, headers, body, status)).data;
   const read = async () => {
     const result = (await f.request('overview', web)).data;
-    assert.deepEqual(await send('overview'), result);
+    const deviceCopy = structuredClone(result);
+    for (const shop of deviceCopy.shops) {
+      delete shop.summary?.deposit;
+      delete shop.summary?.funds;
+    }
+    assert.deepEqual(await send('overview'), deviceCopy);
     assert.doesNotMatch(JSON.stringify(result), /summary_request|deviceDigest|secret|raw_data/);
     return result;
   };
@@ -196,7 +201,7 @@ test('127: delayed first pages cannot interrupt a newer device before or after i
   assert.deepEqual(await finish(sequence, 'growth', groups.growth, {observedAt:stamp+20}), {saved:true});
 });
 
-test('129: non-fixture service refuses financial writes, never persists extra regional fields', {skip}, async t => {
+test('129: unnegotiated service round refuses financial writes, never persists extra regional fields', {skip}, async t => {
   const {send, start, finish, get} = await setup(t, {fixtureMode:false});
   await send('shops/bind', {shop:a});
   const sequence = await start();
@@ -205,6 +210,110 @@ test('129: non-fixture service refuses financial writes, never persists extra re
   for (const name of ['deposit','funds']) await finish(sequence, name, groups[name], {}, 403);
   assert.deepEqual((await get()).summary, {count:{observedAt:stamp, value:{count:0}}, identity:{observedAt:stamp,
     value:{shop_name:'模拟名称', shop_code:'SG-0', shop_status:2}}});
+});
+
+const pay = {payment_id:'9007199254740994129', paid_at:stamp, started_at:stamp-1250,
+  currency:'CNY', amount:'1.2300', settle_currency:'USD', settle_amount:'0.1230', exchange_rate:'10'};
+const cash = {funds:{...groups.funds.funds, payouts:[pay]}};
+const deposit = {deposit_balance:'9.0000',deposit_currency:'USD', deposit_account:{opened:true,currency:'USD',sale_type:1},
+  deposit_flows:[{flow_id:'fl-1',currency:'USD',quote_amount:'-90.0000',flow_type:4,status:'成功',create_time:stamp}],
+  deposit_refunds:[{refund_id:'rf-1',currency:'USD',amount:'90.0000',create_time:stamp}]};
+
+test('130–146: capped, empty, failed and stale subgroups retain distinct timestamps and currency boundaries',()=>{
+  const first=mergeShopSummary(null,'deposit',stamp,{...deposit,flows_capped:true});
+  const changed={...deposit.deposit_account,flows_error:'failed'};
+  const partial={deposit_balance:'10.0000',deposit_currency:'USD',deposit_account:changed,deposit_refunds:[]};
+  const second=mergeShopSummary(first,'deposit',stamp+1,partial);
+  assert.deepEqual(second.value.deposit_flows,deposit.deposit_flows);
+  assert.deepEqual(second.value.deposit_refunds,[]);
+  assert.equal(second.value.flows_capped,true);
+  assert.deepEqual(second.fieldObservedAt,{deposit_flows:stamp});
+  const third=mergeShopSummary(second,'deposit',stamp+2,partial);
+  assert.deepEqual(third.fieldObservedAt,second.fieldObservedAt);
+  assert.equal(mergeShopSummary(third,'deposit',stamp,partial),null);
+  for(const edit of [{currency:'EUR'},{sale_type:2},{opened:false}]){
+    const next={...partial,deposit_account:{...changed,...edit},deposit_currency:edit.currency??'USD'};
+    assert.equal(mergeShopSummary(third,'deposit',stamp+3,next).value.deposit_flows,undefined);
+  }
+  const fresh=mergeShopSummary(third,'deposit',stamp+4,{...deposit,deposit_flows:[]});
+  assert.deepEqual(fresh.value.deposit_flows,[]);
+  assert.equal(fresh.fieldObservedAt,undefined);
+  assert.equal(fresh.value.flows_capped,undefined);
+  const old=mergeShopSummary(null,'funds',stamp,cash);
+  const payoutFailed=mergeShopSummary(old,'funds',stamp+1,{funds:{statement:cash.funds.statement,payouts_error:'failed'}});
+  assert.equal(payoutFailed.fieldObservedAt.payouts,stamp);
+  assert.equal(payoutFailed.value.funds.payouts_since,stamp-1);
+  assert.deepEqual(payoutFailed.value.funds.payouts,[pay]);
+  const statementFailed=mergeShopSummary(payoutFailed,'funds',stamp+2,{
+    funds:{statement_error:'failed',payouts:[],payouts_since:stamp}});
+  assert.deepEqual(statementFailed.fieldObservedAt,{statement:stamp+1});
+  assert.deepEqual(statementFailed.value.funds.payouts,[]);
+  assert.equal(statementFailed.value.funds.payouts_error,undefined);
+  assert.deepEqual(mergeShopSummary(statementFailed,'funds',stamp+3),{...statementFailed,failedAt:stamp+3});
+});
+
+test('131–146: reject malformed or mismatched amounts, duplicate identifiers and raw private attributes',()=>{
+  for (const v of [
+    {...deposit,deposit_balance:'foo'}, {...deposit,deposit_balance:'4.5'},
+    {...deposit,deposit_currency:'CNY'}, {...deposit,deposit_account:{opened:false}},
+    {...deposit,deposit_flows:[{flow_id:'x',currency:'SGD'}]},
+    {...deposit,deposit_flows:[...deposit.deposit_flows,...deposit.deposit_flows]},
+    {...deposit,deposit_account:{...deposit.deposit_account,flows_error:'failed'}},
+    {...deposit,deposit_refunds:[{refund_id:'',amount:'-0.1234'}]}
+  ]) assert.throws(()=>cleanShopSummary('deposit',v),{status:400});
+  for (const v of [
+    {payouts:[pay]}, {payouts:[pay,pay],payouts_since:stamp},
+    {payouts:[{...pay,paid_at:-9}],payouts_since:stamp},
+    {statement:{...cash.funds.statement,currency:null}},
+    {statement:cash.funds.statement,payouts_error:'private'}, {statement_error:'failed',payouts_error:'limited'}
+  ]) assert.throws(()=>cleanShopSummary('funds',{funds:v}),{status:400});
+  const clean=cleanShopSummary('deposit',{...deposit,user_id:'private',
+    deposit_account:{...deposit.deposit_account,cookie:'private'},
+    deposit_refunds:[{...deposit.deposit_refunds[0],raw:{other:'private'}}]});
+  assert.deepEqual(clean,deposit);
+  assert.deepEqual(cleanShopSummary('funds',{funds:{...cash.funds,payouts:[{...pay,bank:'private'}]}}),cash);
+});
+
+test('130–154: paired service saves finance for a shelved site, website detail is session-only and pinned to the list', {skip},async t=>{
+  const {send,web,request,finish,get,advance,read,restart}=await setup(t,{fixtureMode:false});
+  await send('shops/bind',{shop:a});
+  const [grant]=(await read()).bindings;
+  await request('shops/shelve',web,{bindingKey:a.bindingKey,revision:grant.revision,shelved:true});
+  const {sequence,financeVersion}=await send('summary/start',{shop:a,observedAt:stamp,financeVersion:1});
+  assert.equal(financeVersion,1);
+  await finish(sequence,'count',{count:0});
+  for(const [name,value] of [['deposit',deposit],['funds',cash]]){
+    assert.deepEqual(await finish(sequence,name,value),{saved:true});
+    assert.deepEqual(await finish(sequence,name,value),{saved:true});
+  }
+  await restart();
+  const shop=await get();
+  assert.equal(shop.shelved,true);
+  assert.doesNotMatch(JSON.stringify(shop),/fl-1|rf-1|payment_id|9007199254740994129/);
+  assert.equal(shop.summary.deposit.value.withdrawals[0].quote_amount,'-90.0000');
+  assert.equal(shop.summary.funds.value.funds.payouts[0].amount,'1.2300');
+  assert.doesNotMatch(JSON.stringify(await send('shops/bind',{shop:a})),/deposit|funds|fl-1|rf-1|payment_id/);
+  const detail=(group,status=200,extra={})=>request('finance/details',web,{key,group,observedAt:stamp,...extra},status);
+  await send('finance/details',{key,group:'deposit',observedAt:stamp},404);
+  await request('finance/details',{origin:web.origin},{key,group:'deposit',observedAt:stamp},401);
+  await detail('count',400);
+  await detail('deposit',409,{key:secondKey});
+  assert.deepEqual((await detail('deposit')).data.entry.value,deposit);
+  assert.deepEqual((await detail('funds')).data.entry.value,cash);
+  advance(9);
+  const later={observedAt:stamp+9};
+  const next=await send('summary/start',{shop:a,...later,financeVersion:1});
+  await finish(next.sequence,'count',{count:2},later);
+  const half={funds:{statement_error:'failed',payouts:[],payouts_since:stamp}};
+  assert.deepEqual(await finish(next.sequence,'funds',half,later),{saved:true});
+  assert.deepEqual(await finish(next.sequence,'funds',half,later),{saved:true});
+  await detail('funds',409);
+  const {entry}=(await detail('funds',200,later)).data;
+  assert.deepEqual(entry.value.funds.payouts,[]);
+  assert.equal(entry.fieldObservedAt.statement,stamp);
+  assert.equal(entry.value.funds.statement.settled_amount,'100.0000');
+  await request('logout',web,{});
+  await detail('deposit',401);
 });
 
 test('128–129: seven simulated collectors write through the scheduler and only the failed group retries', {skip}, async t => {
@@ -218,7 +327,7 @@ test('128–129: seven simulated collectors write through the scheduler and only
     const sequence = await start(a, now);
     assert.deepEqual(await finish(sequence, 'count', {count:17}, {observedAt:now}), {saved:true});
     await syncDueShopMetrics({
-      bound:{assertPage() {}}, clockKey:'mock', local, now:() => now, includeFinancialFixtures:true,
+      bound:{assertPage() {}}, clockKey:'mock', local, now:() => now, financeVersion:1,
       read:async (_, group) => {
         reads.push(group);
         if (group === 'sps' && now === stamp) throw new Error('secret');

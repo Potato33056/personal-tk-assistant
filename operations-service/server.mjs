@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
 import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot} from '../src/operations-model.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
+import {financeDetails, publicShopSummary} from './finance-summary.mjs';
 
 const hour = 3600000;
 const day = hour * 24;
@@ -69,10 +70,10 @@ const schema = `
   );
 `;
 
-function shopRecord(row, shelved = false) {
+function shopRecord(row, shelved = false, web = false) {
   return {key: row.shop_key, sellerId: row.seller_id, region: row.region, origin: row.origin,
     name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot: row.snapshot,
-    ...(row.summary ? {summary:row.summary} : {})};
+    ...(row.summary ? {summary:publicShopSummary(row.summary,web)} : {})};
 }
 
 const sellerGrant = key => typeof key === 'string' && /^\d{1,32}(?:[A-Z][A-Z0-9-]{0,15}|-DEFT)$/.test(key);
@@ -90,15 +91,16 @@ async function linkSite(tx, bindingKey, shopKey) {
   await tx.query('UPDATE operations_bindings SET revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
 }
 
-async function overview(db, fixtureMode) {
+async function overview(db, fixtureMode, web) {
   const {rows} = await db.query(`SELECT o.health_enabled,
     (SELECT json_agg(s ORDER BY s.bound_at, s.shop_key) FROM (
-      SELECT shop_key, seller_id, region, origin, name, bound_at, ignored, snapshot, summary FROM operations_shops
+      SELECT shop_key, seller_id, region, origin, name, bound_at, ignored, snapshot,
+        CASE WHEN $1::boolean THEN summary ELSE summary - 'funds' - 'deposit' END AS summary FROM operations_shops
     ) s) AS shops,
     (SELECT json_agg(g ORDER BY g.bound_at DESC, g.binding_key) FROM (
       SELECT b.*, ARRAY(SELECT shop_key FROM operations_binding_sites WHERE binding_key = b.binding_key ORDER BY shop_key) AS sites
       FROM operations_bindings b
-    ) g) AS grants FROM operations_owner o WHERE singleton = 1`);
+    ) g) AS grants FROM operations_owner o WHERE singleton = 1`, [web]);
   const {health_enabled:healthEnabled, shops, grants} = rows[0];
   const memberships = new Map();
   for (const grant of grants || []) {
@@ -116,7 +118,7 @@ async function overview(db, fixtureMode) {
     const active = memberships.get(shop.shop_key);
     if (!active) return [shopRecord(shop)]; // Legacy snapshot, no confirmed link yet.
     if (!active.length) return []; // Retain the snapshot in storage after a simulated unbind.
-    return [shopRecord(shop, active.every(grant => grant.shelved))];
+    return [shopRecord(shop, active.every(grant => grant.shelved), web)];
   });
   return {healthEnabled, shops:visible, ...(bindings.length ? {bindings} : {})};
 }
@@ -234,12 +236,12 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/', './index.html', 'text/html; charset=utf-8'],
     ['/app.js', './web.js', 'text/javascript; charset=utf-8'],
     ['/app.css', './web.css', 'text/css; charset=utf-8'],
-    ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-details'].map(name =>
+    ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-details', 'web-table', 'web-money', 'web-finance'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
   ].map(async ([route, file, type]) => [route, {data: await readFile(new URL(file, import.meta.url)), type}])));
-  for (const page of ['/tk', '/tk/intro', '/tk/shops', '/tk/health', '/tk/violations']) assets.set(page, assets.get('/'));
+  for (const page of ['/tk', '/tk/intro', '/tk/shops', '/tk/health', '/tk/violations', '/tk/deposits', '/tk/funds']) assets.set(page, assets.get('/'));
   // The website and its Node tests use the same relative imports. Only these source modules are public.
   for (const path of ['/operations-model.js', '/operations-ui.js']) assets.set('/src' + path, assets.get(path));
   // Older service bundles omit the plugin's region labels and suggestion renderer.
@@ -342,12 +344,13 @@ export async function createOperationsService({db, webOrigin, username, password
           return json(200, {healthEnabled: (await findOwner()).health_enabled});
         }
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
-          return json(200, await overview(db, fixtureMode));
+          return json(200, await overview(db, fixtureMode, !deviceRoute));
         }
         throw fail(404, '接口不存在。');
       }
       if (req.method !== 'POST') throw fail(405, '请求方法不支持。');
       const input = await body(req);
+      if (pathname === '/api/v1/finance/details') return json(200, await financeDetails(db, input));
       if (webLogin) {
         await authenticate(input);
         const value = token();
@@ -447,7 +450,7 @@ export async function createOperationsService({db, webOrigin, username, password
           if (pathname.endsWith('/start')) {
             const shop = sellerIdentity(input?.shop);
             if (!sellerGrant(shop.bindingKey)) return {skipped:'unbound'};
-            return startShopSummary(tx, operationsShopKey(shop), shop.bindingKey, deviceDigest, input.observedAt, now);
+            return startShopSummary(tx, operationsShopKey(shop), shop.bindingKey, deviceDigest, input.observedAt, now, input.financeVersion);
           }
           return finishShopSummary(tx, input, deviceDigest, now, fixtureMode);
         });

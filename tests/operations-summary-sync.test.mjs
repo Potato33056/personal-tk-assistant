@@ -219,7 +219,7 @@ test('128: a throttled group defers only remaining due groups for one hour, incl
   const state={clock:{growth:{successAt:hour}}}, reads=[];
   let time=hour;
   const run=()=>syncDueShopMetrics({bound:{assertPage(){}},clockKey:'clock',local:{get:async()=>structuredClone(state),set:patch=>Object.assign(state,patch)},
-    now:()=>time,includeFinancialFixtures:true,save:async()=>({saved:true}),read:async (_,group)=>{
+    now:()=>time,financeVersion:1,save:async()=>({saved:true}),read:async (_,group)=>{
       reads.push(group);
       if(group==='sps' && time===hour) throw new Error('Too many requests');
       return {[group]:true};

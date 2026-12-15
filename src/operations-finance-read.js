@@ -1,0 +1,163 @@
+import {depositAccount, depositFlow, depositRefund, millisecond, payoutRecord, statementAmounts} from './operations-finance-values.js';
+
+// Each query goes through the same document, account, timeout and pacing checks
+// as the other first-page metrics. The only POST is a read-only order search.
+const margin = '/api/v1/seller/governance_margin/';
+const refundList = '/api/v1/finance/acquiring/security_deposit_refund/order/list';
+const pay = '/api/v1/pay/';
+const day = 86_400_000;
+const interrupted = error => error.scopeChanged || error.productReadMessage || error.manualVerification;
+const failureCode = error => error.rateLimited ? 'limited' : error.incomplete ? 'incomplete' : 'failed';
+function incomplete() {
+  throw Object.assign(new Error('记录不完整或单号重复，请保留上次数据。'), {incomplete:true});
+}
+
+function append(rows, records, normalize, key) {
+  if (!Array.isArray(records)) incomplete();
+  for (const record of records) {
+    const item = normalize(record);
+    if (!item) incomplete();
+    if (rows.has(item[key])) {
+      if (JSON.stringify(item) !== JSON.stringify(rows.get(item[key]))) incomplete();
+    } else rows.set(item[key], item);
+  }
+}
+
+function total(value) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < 0) incomplete();
+  return n;
+}
+
+async function readFlows(request, saleType, region, currency, elapsed) {
+  const rows = new Map();
+  let pages = 0, limited = false;
+  for (const type of [5, 2]) {
+    let count = null, read = 0;
+    const previous = rows.size;
+    for (let page = 1; ; page++) {
+      if (pages === 50) {limited = true; break;}
+      if (elapsed() > 110000) incomplete();
+      const data = await request(margin + 'flow/list', {
+        page, page_size:20, flow_type:type, flow_status:0, region, sale_type:saleType
+      });
+      pages++;
+      count = total(data.count) ?? count;
+      const records = data.records ?? (count === 0 ? [] : null);
+      append(rows, records, raw => depositFlow(raw,currency), 'flow_id');
+      read += records.length;
+      if (records.length < 20 || (count !== null && read >= count)) {
+        if (count !== null && rows.size - previous !== count) incomplete();
+        break;
+      }
+    }
+  }
+  return {deposit_flows:[...rows.values()], ...(limited ? {flows_capped:true} : {})};
+}
+
+async function readRefunds(request, elapsed) {
+  const rows = new Map();
+  let count = null;
+  for (let page = 1; page <= 10; page++) {
+    if (elapsed() > 150000) incomplete();
+    const data = await request(refundList, {}, {biz_scenario:2, statuses:[0], pagination:{page, size:20}});
+    count = total(data.total ?? data.count) ?? count;
+    const list = ['list','records','orders','order_list','refund_orders','items','data']
+      .map(key => data[key]).find(Array.isArray) ?? (count === 0 ? [] : null);
+    append(rows, list, depositRefund, 'refund_id');
+    if (list.length < 20 || (count !== null && rows.size >= count)) {
+      if (count !== null && rows.size !== count) incomplete();
+      return {deposit_refunds:[...rows.values()]};
+    }
+  }
+  return {deposit_refunds:[...rows.values()], refunds_capped:true};
+}
+
+export async function readDeposit({request, passport, seller, region, elapsed}) {
+  const type = Number(seller.seller_type ?? seller.shop_type);
+  const saleType = type === 1 ? 1 : type === 2 || seller.shop_biz_type === 5 ? 2 : null;
+  if (!saleType) throw new Error('保证金账户类型未确认。');
+  const id = await passport();
+  if (typeof id !== 'string' || !/^\d+$/.test(id)) throw new Error('保证金账户主体未确认。');
+  const data = await request(margin + 'account/get', {shop_id:id, sale_type:saleType});
+  const result = depositAccount(data, saleType);
+  if (!data.opened) return {...result, deposit_flows:[], deposit_refunds:[]};
+  const account = result.deposit_account;
+  try {
+    Object.assign(result, await readFlows(request, saleType, region, account.currency, elapsed));
+  } catch (error) {
+    if (interrupted(error)) throw error;
+    account.flows_error = failureCode(error);
+    if (error.rateLimited) {
+      account.refunds_error = 'skipped';
+      return result;
+    }
+  }
+  try {
+    Object.assign(result, await readRefunds(request, elapsed));
+  } catch (error) {
+    if (interrupted(error)) throw error;
+    account.refunds_error = failureCode(error);
+  }
+  return result;
+}
+
+async function readStatement(request, sellerId) {
+  const base = {seller_id:sellerId, statement_version:'0'};
+  const list = {...base, pagination_type:'1', need_total_amount:'true', from:'0', size:'1'};
+  const order = tradeType => request(pay + 'statement/order/list', {
+    ...list, tradeType, terminal_type:'1', page_type:'6', settlement_status:'2', no_need_sku_record:'false'
+  });
+  const settled = await order('1');
+  const adjustment = await order('2');
+  const paid = await request(pay + 'statement/list/detail', {...list, payment_status:'20', page_type:'5'});
+  const {to_settle_amount_stat:stat} = await request(pay + 'statement/stat/info', {...base, amount_stat_type:'1'});
+  return statementAmounts({settled:settled.sum_settlement_amount, adjustment:adjustment.sum_settlement_amount,
+    paid:paid.sum_payable_amount, unsettled:stat && typeof stat === 'object' ? stat.amount : stat});
+}
+
+export function payoutCutoff(now) {
+  const local = new Date(now + 8 * 3600000);
+  return Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 1, 1) - 8 * 3600000 - 7 * day;
+}
+
+async function readPayouts(request, now, elapsed) {
+  const cutoff = payoutCutoff(now());
+  const rows = new Map();
+  let oldest;
+  for (let from = 0; from < 500; from += 50) {
+    if (elapsed() > 140000) incomplete();
+    const data = await request(pay + 'payout/seller/payment/list', {
+      pagination_type:'1', from:String(from), size:'50', need_total_amount:'true', page_type:'2'
+    });
+    const list = data.payment_records ?? [];
+    append(rows, list, payoutRecord, 'payment_id');
+    oldest = millisecond(list.at(-1)?.payment_start_time);
+    if (list.length < 50 || data.search_next_has_more === false || (oldest && oldest < cutoff)) {
+      return {payouts:[...rows.values()], payouts_since:cutoff};
+    }
+  }
+  if (!oldest) incomplete();
+  return {payouts:[...rows.values()], payouts_since:oldest, payouts_capped:true};
+}
+
+export async function readFunds({request, sellerId, now = Date.now, elapsed}) {
+  const funds = {};
+  let problem;
+  try {
+    funds.statement = await readStatement(request, sellerId);
+  } catch (error) {
+    if (interrupted(error) || error.rateLimited) throw error;
+    problem = error;
+    funds.statement_error = failureCode(error);
+  }
+  try {
+    Object.assign(funds, await readPayouts(request, now, elapsed));
+  } catch (error) {
+    if (interrupted(error) || error.rateLimited) throw error;
+    if (!funds.statement) throw problem || error;
+    funds.payouts_error = failureCode(error);
+  }
+  return {funds};
+}

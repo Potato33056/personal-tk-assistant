@@ -3,7 +3,7 @@ import {operationsTimestamp} from '../src/operations-model.js';
 import {suggestionContent} from '../src/shop-health-suggestion.js';
 import {shopName, officialName, shopCode, regionName, appealLabel, records, pageUrl} from './web-filters.js';
 import {healthScore} from './web-metrics.js';
-import {when} from './web-dashboard.js';
+import {when} from './web-table.js';
 
 const recent = (rows,key) => [...rows].sort((a,b) => operationsTimestamp(b[key]) - operationsTimestamp(a[key]));
 const shopLink = (shop,page) => e(pageUrl(page,{shop:shop.key}));
@@ -14,7 +14,8 @@ const noRecords = section => Array.isArray(section?.records) ? '已读取的数�
 
 const syncGroups = {count:'商品链接', identity:'店铺信息', sps:'SPS', growth:'成长与限单',
   health:'健康分', violations:'违规摘要', deposit:'保证金', funds:'资金'};
-const retainedLabels = {shop_name:'店名', shop_code:'店码', shop_status:'经营状态', novice_status:'新手期代码', order_limit:'每日上限'};
+const retainedLabels = {shop_name:'店名', shop_code:'店码', shop_status:'经营状态', novice_status:'新手期代码', order_limit:'每日上限',
+  statement:'在途摘要', payouts:'回款', deposit_flows:'保证金流水', deposit_refunds:'保证金退款单'};
 export function summaryTimes(shop) {
   const rows = [];
   for (const [group,label] of Object.entries(syncGroups)) {
@@ -33,7 +34,10 @@ export function summaryTimes(shop) {
 function menu(shop) {
   return `<p>${e(officialName(shop))} · ${e(regionName(shop))} · ID ${e(shop.sellerId)}${shopCode(shop) ? ' · 店码 '+e(shopCode(shop)) : ''}</p>
     <div class="web-links"><a href="${shopLink(shop,'violations')}">违规记录</a>
-    <a href="${shopLink(shop,'health')}">健康分与差评</a></div>${summaryTimes(shop)}`;
+    <a href="${shopLink(shop,'health')}">健康分与差评</a>
+    <a href="${e(pageUrl('deposits',{shop:shop.key,withdraw:'all'}))}">保证金管理</a>
+    <a href="${shopLink(shop,'funds')}">在途资金</a>
+    <a href="${e(pageUrl('shops',{shop:shop.key,shelved:shop.shelved?'1':''}))}">店铺管理</a></div>${summaryTimes(shop)}`;
 }
 
 function violation(shop,r) {
@@ -99,7 +103,7 @@ function healthDetail(shop,scope) {
 }
 
 // Native nested dialogs keep Escape and focus local to the active level.
-function openDialog(host,button,title,body,kind) {
+export function openDialog(host,button,title,body,kind) {
   const dialog = document.createElement('dialog');
   dialog.className = 'web-dialog web-' + kind;
   const heading = 'web-title-' + kind;

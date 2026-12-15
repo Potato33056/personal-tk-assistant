@@ -2,13 +2,18 @@ import {operationsTimestamp} from '../src/operations-model.js';
 import {shopState} from '../src/operations-ui.js';
 import {healthCountryName} from '../src/shop-health-model.js';
 import {healthScore, operatingStatus, orderLimits, webMetrics} from './web-metrics.js';
+import {financeScope} from './web-money.js';
+import {demoRates} from './web-demo.js';
 
-export const pages = {home:'数据大盘', intro:'功能介绍', shops:'店铺管理', health:'健康与评价', violations:'违规记录'};
+export const pages = {home:'数据大盘', intro:'功能介绍', shops:'店铺管理', health:'健康与评价',
+  deposits:'保证金管理', funds:'在途资金', violations:'违规记录'};
 export const pathFor = page => page === 'home' ? '/tk' : '/tk/' + page;
 export const regionName = shop => healthCountryName(shop.region) || '—';
 export const pageSize = 20;
 const common = ['keyword', 'region', 'status'];
-const fields = {home:common, intro:[], shops:[...common,'tag','shelved'], health:[...common,'shop','unreplied','kind','sort'],
+const finance = ['shop','currency','closed','shelf','sort','size'];
+const fields = {home:[...common,'groupSort','groupDirection'], intro:[], shops:[...common,'shop','tag','shelved'], health:[...common,'shop','unreplied','kind','sort'],
+  deposits:[...finance,'issue','withdraw','direction','groupSort','groupDirection'], funds:finance,
   violations:[...common,'shop','period','appeal','dueDays','kind','reason','punishment','sort','storeQuery','unreplied','storeKind']};
 const day = 86400000;
 const paramName = key => key === 'period' ? 'days' : key;
@@ -16,7 +21,7 @@ export const appealOptions = ['未申诉','申诉中','申诉成功','申诉失�
 export const isPending = record => ['未申诉','申诉中','申诉失败（可再申诉）','可再次申诉'].includes(record.appeal_status_label);
 export const isSevere = record => record.type === '严重违规';
 export const appealLabel = record => record.appeal_status_label || (record.appeal_status == null ? '—' : '代码 ' + record.appeal_status);
-export const officialName = shop => shop.summary?.identity?.value?.shop_name || shop.name || shop.sellerId;
+export const officialName = shop => shop.summary?.identity?.value?.shop_name || shop.name || shop.sellerId || '—';
 export const shopName = shop => shop.remark || officialName(shop);
 export const shopCode = shop => shop.summary?.identity?.value?.shop_code || shop.shopCode;
 export const records = (shop,type) => shop.snapshot?.[type]?.records || [];
@@ -102,8 +107,9 @@ export function shelfConfirmed(target, overview) {
     binding.siteKeys.every(key => fresh.siteKeys.includes(key));
 }
 
-export function websiteScope(shops, input, now = Date.now()) {
+export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
   const view = {...input, shop:shopKey(shops,input.shop)};
+  if (['deposits','funds'].includes(view.page)) return financeScope(shops,view,now,demo ? demoRates : undefined);
   const term = (view.page === 'violations' ? view.storeQuery : view.keyword)?.toLowerCase();
   const selected = shops.filter(shop => {
     if (view.shop && shop.key !== view.shop || view.region && shop.region !== view.region) return false;

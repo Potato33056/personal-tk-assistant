@@ -1,5 +1,6 @@
 import {merchantApiOrigin} from './product-adapter.js';
 import {parseSellerJson} from './seller-json.js';
+import {readDeposit, readFunds} from './operations-finance-read.js';
 import {
   buildShopHealthRequest, collectShopViolations, fetchShopHealthRequestInPage, isRateLimited,
   readSummaryHealthPart, shopHealthPacer
@@ -106,16 +107,31 @@ function sourceContext({shop, tabId, url, sourceUrl}) {
 // the read to the original document. Requests are built by the worker only.
 async function fetchMetricInPage(pageUrl, request) {
   if (location.href !== pageUrl) return null;
+  const passport = request.kind === 'passport';
+  // Keep the passport response inside the merchant document. Never return the
+  // account profile, tokens or details to a content script or to our service.
+  const subject = data => {
+    const id = data?.user_id_str || data?.user_id;
+    return typeof id === 'string' || Number.isSafeInteger(id) ? String(id) : '';
+  };
+  if (passport && window.__SELLER_PASSPORT_ACCOUNT_INFO_RES__) {
+    const profile = await window.__SELLER_PASSPORT_ACCOUNT_INFO_RES__;
+    return location.href === pageUrl ? {ok:true, status:200, subject:subject(profile)} : null;
+  }
   const response = await fetch(request.url, {
-    method: 'GET', credentials: 'include', redirect: 'error', headers: request.headers,
+    method: request.method, credentials: 'include', redirect: 'error', headers: request.headers,
+    ...(request.body ? {body:request.body} : {}),
     signal: AbortSignal.timeout(request.timeout)
   });
   const text = await response.text();
   if (location.href !== pageUrl) return null;
-  return {
-    ok: response.ok, status: response.status, text,
-    challenge: !!(response.headers.get('bdturing-verify') || response.headers.get('x-vc-bdturing-parameters'))
-  };
+  const challenge = !!(response.headers.get('bdturing-verify') || response.headers.get('x-vc-bdturing-parameters'));
+  const meta = {ok:response.ok, status:response.status, challenge};
+  if (!passport) return {...meta, text};
+  let payload;
+  try { payload = JSON.parse(text); } catch { /* Never include raw page text in the error. */ }
+  const success = [0,'0'].includes(payload?.code) || payload?.message === 'success';
+  return {...meta, challenge:challenge || Number(payload?.code) === 10000, subject:success ? subject(payload.data) : ''};
 }
 
 function checkedPayload(response) {
@@ -134,11 +150,13 @@ function checkedPayload(response) {
   return payload;
 }
 
-export async function readShopMetric(bound, group, {pace = shopHealthPacer(), readInPage, accountScope, now} = {}) {
-  if (!Object.hasOwn(paths, group) && !['health', 'violations'].includes(group)) throw new Error('不支持该店铺指标。');
+export async function readShopMetric(bound, group, {pace = shopHealthPacer(), readInPage, accountScope, now, financeVersion} = {}) {
+  const financial = financeVersion === 1 && (group === 'deposit' || group === 'funds');
+  if (!financial && !Object.hasOwn(paths, group) && !['health', 'violations'].includes(group)) throw new Error('不支持该店铺指标。');
   const {shop, tabId, url, assertCurrent, assertPage = assertCurrent} = bound;
   const {page, query} = sourceContext(bound);
-  const deadline = Date.now() + 180000;
+  const started = Date.now();
+  const deadline = started + 180000;
   const health = group === 'health' || group === 'violations';
   let documentId = bound.documentId;
   async function execute(pageUrl, request) {
@@ -150,23 +168,27 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
     documentId = frame.documentId;
     return frame.result;
   }
-  async function request(params = {}) {
+  async function request(params = {}, path = paths[group], body) {
     await pace();
     await assertPage();
     let spec;
     if (health) {
       spec = buildShopHealthRequest(shop, group === 'health' ? 'score' : 'violations', {...params, query: Object.fromEntries(query)});
     } else {
-      const endpoint = new URL(paths[group], shop.origin);
-      endpoint.search = query.toString();
+      const passport = path === '/passport/account/info/v2/';
+      const endpoint = new URL(path, passport ? page.origin : shop.origin);
+      if (!passport) endpoint.search = query.toString();
       for (const [key, value] of Object.entries(params)) endpoint.searchParams.set(key, value);
       const timeout = deadline - Date.now();
       if (timeout <= 0) throw new Error('店铺指标请求超时（180 秒）。');
-      spec = {kind: group, method: 'GET', url: endpoint.href, timeout,
-        headers: {accept: 'application/json, text/plain, */*', 'agw-js-conv': 'str', 'x-tt-oec-region': country(shop)}};
+      spec = {kind: passport ? 'passport' : group, method: body ? 'POST' : 'GET', url: endpoint.href, timeout,
+        ...(body ? {body:JSON.stringify(body)} : {}),
+        headers: passport ? {} : {accept: 'application/json, text/plain, */*', 'agw-js-conv': 'str',
+          'x-tt-oec-region': country(shop), ...(body ? {'content-type':'application/json'} : {})}};
     }
     const response = await (readInPage || execute)(url, spec);
     await assertPage();
+    if (spec.kind === 'passport' && response?.ok && !response.challenge) return response.subject;
     return checkedPayload(response);
   }
 
@@ -176,7 +198,15 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
   else await assertCurrent();
   const owner = {accountScope, now, verifyIdentity: assertCurrent};
   let value;
-  if (group === 'identity') {
+  if (financial) {
+    const {seller} = (await request({}, paths.identity)).data;
+    if (String(seller?.seller_id) !== shop.sellerId || seller.shop_region !== country(shop)) throw changed();
+    const context = {seller, sellerId:shop.sellerId, region:country(shop), now,
+      elapsed:() => Date.now() - started,
+      request:async (path, params, body) => (await request(params, path, body)).data,
+      passport:() => request({aid:query.get('aid') || '6556', language:'en', get_info_type:'2'}, '/passport/account/info/v2/')};
+    value = await (group === 'deposit' ? readDeposit(context) : readFunds(context));
+  } else if (group === 'identity') {
     // The paired regions are validated in offline parity tests only. They are
     // not needed for the shop list and must never enter an upload.
     const payload = await request();

@@ -6,12 +6,13 @@ import {fileURLToPath} from 'node:url';
 import {PGlite} from '@electric-sql/pglite';
 import {chromium, testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {createOperationsService} from './server.mjs';
+import {operationsShopKey} from '../src/operations-model.js';
 
 // This is the Xinggui first-phase menu, independent of the application's route
 // registry. A website session proves no third-party role or edition rights.
 const menu = [
   ['/tk','数据大盘'], ['/tk/intro','功能介绍'], ['/tk/shops','店铺管理'],
-  ['/tk/health','健康与评价'], ['/tk/violations','违规记录']
+  ['/tk/health','健康与评价'], ['/tk/deposits','保证金管理'], ['/tk/funds','在途资金'], ['/tk/violations','违规记录']
 ];
 const origin = 'https://menu.invalid';
 const overview = origin + '/api/v1/overview';
@@ -30,6 +31,7 @@ test('95: first-phase navigation and website login visibility', async t => {
   t.after(() => browser.close());
   const context = await browser.newContext({serviceWorkers:'block',locale:'zh-CN'});
   const errors = [];
+  let detailReads = 0;
   // Run the actual shell, scripts and authenticated API in memory. No listener,
   // persistent profile, remote requests, or mock copy of the server's route list.
   await context.route('**/*',async route => {
@@ -37,11 +39,12 @@ test('95: first-phase navigation and website login visibility', async t => {
     const url = new URL(request.url());
     const method = request.method();
     const read = method === 'GET' && (!url.pathname.startsWith('/api/') || request.url() === overview);
-    if (url.origin !== origin || !(read || method === 'POST' && url.pathname === '/api/v1/login')) {
+    if (url.origin !== origin || !(read || method === 'POST' && ['/api/v1/login','/api/v1/finance/details'].includes(url.pathname))) {
       errors.push(method + ' ' + url.pathname);
       return route.abort();
     }
     if (url.pathname === '/favicon.ico') return route.fulfill({status:204});
+    if (url.pathname === '/api/v1/finance/details') detailReads++;
     const body = request.postDataBuffer();
     const req = Object.assign(Readable.from(body ? [body] : []), {
       method, url:url.pathname + url.search, headers:await request.allHeaders()
@@ -83,7 +86,7 @@ test('95: first-phase navigation and website login visibility', async t => {
     assert.equal(await login.isVisible(),false);
   }
 
-  await t.test('all five direct entries show login alone before a session exists',async () => {
+  await t.test('all seven direct entries show login alone before a session exists',async () => {
     for (const [path] of menu) {
       await direct(path,401);
       await signedOut();
@@ -102,7 +105,7 @@ test('95: first-phase navigation and website login visibility', async t => {
       assert.equal(await page.locator('[data-ops-shop]').count(),0);
     }
   });
-  await t.test('the shop menu exposes just the two scoped links and disappears on a session expiry response',async () => {
+  await t.test('the shop menu scopes every link and disappears on a session expiry response',async () => {
     await direct('/tk/shops',200);
     const shop = page.locator('[data-ops-shop]').first();
     const key = await shop.getAttribute('data-ops-shop');
@@ -110,7 +113,8 @@ test('95: first-phase navigation and website login visibility', async t => {
     const dialog = page.getByRole('dialog');
     const links = await dialog.locator('a').evaluateAll(nodes=>nodes.map(a=>[a.textContent.trim(),a.getAttribute('href')]));
     const query = '?' + new URLSearchParams({shop:key});
-    assert.deepEqual(links,[['违规记录','/tk/violations'+query],['健康分与差评','/tk/health'+query]]);
+    assert.deepEqual(links,[['违规记录','/tk/violations'+query],['健康分与差评','/tk/health'+query],
+      ['保证金管理','/tk/deposits'+query+'&withdraw=all'],['在途资金','/tk/funds'+query],['店铺管理','/tk/shops'+query]]);
     await dialog.getByRole('link',{name:'健康分与差评'}).click();
     await checkMenu('/tk/health');
     assert.equal(page.url(),origin+'/tk/health'+query);
@@ -121,6 +125,62 @@ test('95: first-phase navigation and website login visibility', async t => {
     assert.equal(page.url(),origin+'/tk/health');
     await page.goBack();
     await signedOut();
+  });
+  await t.test('130–154: the paired service returns private financial rows only on demand, never after expiry',async()=>{
+    let credential;
+    async function device(route, body) {
+      const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]),{
+        method:'POST',url:'/api/v1/device/'+route,headers:credential?{authorization:'Bearer '+credential}:{}
+      });
+      return new Promise((resolve,reject)=>{
+        let status;
+        server.emit('request',req,{writeHead(code){status=code;},end(data){
+          if(status!==200)reject(new Error(route+' status '+status));
+          else resolve(JSON.parse(data));
+        }});
+      });
+    }
+    credential=(await device('login',{...account,browserId:randomUUID()})).credential;
+    const shop={name:'模拟月结店',region:'TH',bindingKey:'123TH',sellerId:'9007199254740992999',origin:'https://seller-th.tiktok.com'};
+    const key=operationsShopKey(shop);
+    await device('shops/bind',{shop});
+    const {sequence}=await device('summary/start',{shop,observedAt:now,financeVersion:1});
+    const save=(group,value)=>device('summary/finish',{sequence,key,observedAt:now,group,value});
+    await save('count',{count:0});
+    await save('deposit',{deposit_balance:'51.2300',deposit_currency:'USD',
+      deposit_account:{opened:true,margin_payable_amount:'100.0000',enough:false},
+      deposit_flows:[{flow_id:'FL-9007199254740999999',flow_type:4,status:23,currency:'USD',quote_amount:'-99.0000'}],
+      deposit_refunds:[{refund_id:'RF-9007199254740993888',currency:'USD',amount:'90.0000',create_time:now}]});
+    await save('funds',{funds:{statement:{currency:'USD',settled_amount:'100.0000',adjustment_amount:'-5.0000',
+      paid_amount:'70.0000',unsettled_amount:'20.0000'},payouts_since:now-70*86400000,
+      payouts:[{payment_id:'P-9007199254740995555',currency:'CNY',amount:'76.9900',paid_at:now-2*86400000}]}});
+    await direct('/tk/deposits?issue=due',401);
+    await login.locator('[name=username]').fill(account.username);
+    await login.locator('[name=password]').fill(account.password);
+    await login.getByRole('button').click();
+    const detail=page.locator('[data-money-detail]');
+    await detail.waitFor();
+    assert.match(await workspace.innerText(),/48\.77 美金/);
+    assert.doesNotMatch(await workspace.innerText(),/演示汇率|RF-9|FL-9/);
+    assert.equal(detailReads,0);
+    await detail.click();
+    const dialog=page.getByRole('dialog');
+    await dialog.getByText('RF-9007199254740993888').waitFor();
+    assert.match(await dialog.innerText(),/FL-9007199254740999999/);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    await direct('/tk/funds',200);
+    await detail.waitFor();
+    assert.match(await workspace.innerText(),/45\.00 美金/);
+    assert.doesNotMatch(await workspace.innerText(),/P-9|演示汇率/);
+    await detail.click();
+    await page.getByText('P-9007199254740995555').waitFor();
+    await detail.click();
+    assert.equal(detailReads,2);
+    now+=86400000;
+    await detail.click();
+    await signedOut();
+    assert.equal(detailReads,3);
   });
   assert.deepEqual(errors,[]);
 });

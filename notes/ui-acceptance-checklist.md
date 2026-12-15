@@ -4,6 +4,22 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-finance"></a>
+
+## 2026-12-15 · 保证金、在途与回款 130～154本机模拟验收
+
+[逐项记录](operations-inventory-items.md) · [来源及配套说明](operations-same-account-handoff.md#ops-finance)。沿用模板 C 和星轨主题密度。报告在 `reports/ops-1215-finance/`，网页图片在 `reports/operations-web-ui/`。
+
+| 操作 | 预期与实测 | 证据 |
+| --- | --- | --- |
+| 模拟商品首屏，关闭健康开关 | 隔离 MV3 构建读取全部七组，账主体不外发，第二次只计数，翻页不触发 | `tests/operations-summary-mv3-smoke.mjs` |
+| 比较 v3.3.2 原函数 | 请求、金额解析和资金归一化通过。验混币、负调整、跨年月、500 笔覆盖、两组流水、退款、429、旧时间与长号 | `tests/operations-finance-*.test.mjs`、`tests/operations-summary-service.test.mjs` |
+| 补缴、筛选、明细、关闭与排序 | 8 店概览，默认列 7 店，补缴 2 店且平台不足额优先。抽屉排序不关闭。退款不自动记提取，回款可展开收起，演示未发业务请求 | `deposits-light.png`、`deposit-refund.png`、`funds-details.png` |
+| 浅深、跟随系统、标准和紧凑 | 10 项网页检查通过，147 组布局，30 张截图。网页覆盖 320、390、768、1024、1440 宽，另测 1280、2560 店铺页。外观改变保留回款展开及筛选 | `tests/operations-web-ui-smoke.mjs` |
+| 真实代码和模拟库 | 7 页直达、店名跨页、明细按需读取及会话过期共 5 项，授权、会话、历史及并发 19 项均通过。完整离线 1066 项通过，零跳过 | `menu2.log`、`services.log`、`offline1.log` |
+
+真实服务、双机自然计时和财务上游未测试。未核实项见开发交接，不将演示金额、成功码或导出假设用于本人数据。
+
 <a id="ops-shop-summary"></a>
 
 ## 2026-12-15 · 第 117～120、127～129 项本机模拟验收

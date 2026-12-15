@@ -1,0 +1,261 @@
+import assert from 'node:assert/strict';
+import {existsSync, readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+import {readShopMetric} from '../src/operations-summary-read.js';
+import {balanceAmount, displayAmount, statementAmounts} from '../src/operations-finance-values.js';
+import {payoutCutoff} from '../src/operations-finance-read.js';
+
+const now = Date.UTC(2026, 11, 15);
+const sellerId = '9007199254740993222', subject = '9007199254740996999';
+const origin = 'https://seller-th.tiktok.com';
+const url = origin + '/product/manage?oec_seller_id=' + sellerId;
+const sourceUrl = origin + '/api/v1/product/local/products/list?oec_seller_id=' + sellerId + '&aid=6556&fp=private&junk=skip';
+const shop = {sellerId,bindingKey:'900TH',region:'LOCAL-TH',origin};
+const noop = () => {};
+const bound = {shop, tabId:1, documentId:'doc', url, sourceUrl, assertCurrent:noop, assertPage:noop};
+const identity = {seller_id:sellerId, shop_region:'TH', seller_type:2};
+const profile = {user_id_str:subject, email:'private'};
+const account = {opened:true, currency:'USD', available_balance:'US$1,200.09', margin_payable_amount:'1,500.00',
+  margin_freeze_amount:'$300', margin_debt_freeze_amount:'20', margin_withdrawable_amount:'100',
+  enough:false, private:'private'};
+const money = (amount,currency='USD') => ({amount,currency});
+const flow = i => ({flow_id:String(9007199254740994001n+BigInt(i)), flow_type:4, status:99,
+  quote_display:'-US$90.50', payment_display:'-606.35', quote_fee_display:'$1', exchange_rate:'6.7',
+  create_time:now-5000, statement_id:'s'+i, customer:'private'});
+const refund = i => ({refund_order_id:'RF'+i, amount:money('1.93546'), create_time:now/1000, update_time:now,
+  bank:'private', nested:{private:true}});
+const payout = i => ({payment_id:String(9007199254740993128n+BigInt(i)), payment_status:99,
+  payment_start_time:now - 10000 - i, payment_success_time:now/1000, payment_amount:money('123.45','CNY'),
+  settle_amount:money('99.56789'), payment_exchange_rate:'1.239873', destination:'private'});
+const rows = (n,fn,start=0) => Array.from({length:n},(_,i)=>fn(start+i));
+function fake(endpoint) {
+  const {pathname:path,searchParams:q} = new URL(endpoint);
+  if (path.endsWith('common/get')) return {seller:identity};
+  if (path.endsWith('info/v2/')) return profile;
+  if (path.endsWith('account/get')) return account;
+  if (path.endsWith('flow/list')) return {records:[flow(q.get('flow_type'))],count:1};
+  if (path.endsWith('refund/order/list')) return {order_list:[refund(1)],total:1};
+  if (path.endsWith('statement/order/list')) return {sum_settlement_amount:money(q.get('tradeType') === '1' ? '100' : '-5')};
+  if (path.endsWith('list/detail')) return {sum_payable_amount:money('70')};
+  if (path.endsWith('stat/info')) return {to_settle_amount_stat:{amount:money('20')}};
+  if (path.endsWith('payment/list')) return {payment_records:[payout(0)]};
+  throw new Error('Unexpected endpoint ' + path);
+}
+const ok = data => ({code:0,data});
+function run(group, fixture = () => undefined, overrides = {}) {
+  const calls = [];
+  let ticks = 0;
+  const result = readShopMetric({...bound,...overrides},group,{now:()=>now,financeVersion:1,
+    pace:async()=>ticks++,readInPage:async (page,spec)=>{
+      assert.equal(page,url);
+      const {pathname:path,searchParams:q} = new URL(spec.url);
+      assert.equal(new URL(spec.url).origin,origin);
+      calls.push(spec);
+      assert.equal(calls.length,ticks);
+      assert.equal(q.has('junk'),false);
+      const value = fixture(path,q,spec);
+      if (value instanceof Error) throw value;
+      if (value?.statusCode) return {ok:false,status:value.statusCode,text:''};
+      if (spec.kind === 'passport') return {ok:true,status:200,subject:value??subject};
+      return {ok:true,status:200,text:JSON.stringify(ok(value ?? fake(spec.url)))};
+    }});
+  return {calls,result};
+}
+
+test('130–133: identity, passport and region are distinct, only the refund list uses POST', async()=>{
+  const {calls,result} = run('deposit');
+  const value = await result;
+  assert.equal(value.deposit_balance,'1200.0900');
+  assert.equal(value.deposit_account.enough,false);
+  assert.equal(value.deposit_account.margin_payable_amount,'1500.0000');
+  assert.equal(value.deposit_account.margin_debt_freeze_amount,'20.0000');
+  assert.equal(value.deposit_account.margin_normal_amount,null);
+  assert.equal(value.deposit_flows[0].quote_amount,'-90.5000');
+  assert.equal(value.deposit_flows[0].flow_id,flow(5).flow_id);
+  assert.equal(value.deposit_flows[0].fee,'1.0000');
+  assert.deepEqual(value.deposit_refunds,[{refund_id:'RF1',amount:'1.9354',currency:'USD',create_time:now,update_time:now}]);
+  assert.doesNotMatch(JSON.stringify(value),new RegExp(subject+'|private|"raw"|user_id_str'));
+  assert.deepEqual(calls.map(s=>s.method),['GET','GET','GET','GET','GET','POST']);
+  assert.equal(calls[1].url,origin+'/passport/account/info/v2/?aid=6556&language=en&get_info_type=2');
+  assert.equal(new URL(calls[2].url).searchParams.get('shop_id'),subject);
+  assert.equal(new URL(calls[2].url).searchParams.get('sale_type'),'2');
+  assert.deepEqual(calls.slice(3,5).map(x=>new URL(x.url).searchParams.get('flow_type')),['5','2']);
+  assert.deepEqual(JSON.parse(calls[5].body),{biz_scenario:2,statuses:[0],pagination:{page:1,size:20}});
+  assert.equal(calls[5].headers['content-type'],'application/json');
+});
+
+test('130–131: unknown subject or sale type stops, unopened is zero, opened needs a real balance',async()=>{
+  for (const [seller,expected] of [[{seller_type:1,shop_biz_type:5},1],[{shop_type:2},2],[{shop_biz_type:5},2]]) {
+    const {calls,result} = run('deposit',path=>path.endsWith('common/get') ?
+      {seller:{...identity,seller_type:null,...seller}} : path.endsWith('account/get') ? {opened:false} : undefined);
+    const value = await result;
+    assert.equal(value.deposit_balance,'0');
+    assert.equal(value.deposit_account.sale_type,expected);
+    assert.equal(value.deposit_currency,undefined);
+    assert.deepEqual(value.deposit_flows,[]);
+    assert.equal(calls.length,3);
+  }
+  for (const [path,value,count] of [['common/get',{seller:{...identity,seller_type:8}},1],
+    ['info/v2/',9007199254740994,2],['info/v2/','a',2],['account/get',{opened:true,currency:'USD'},3],
+    ['account/get',{opened:true,available_balance:'0'},3],['account/get',{currency:'USD'},3]]) {
+    const attempt=run('deposit',name=>name.endsWith(path)?value:undefined);
+    await assert.rejects(attempt.result);
+    assert.equal(attempt.calls.length,count);
+  }
+  for(const group of ['funds','deposit']) {
+    const attempt=run(group,()=>({seller:{...identity,shop_region:'SG'}}));
+    await assert.rejects(attempt.result,{scopeChanged:true});
+    assert.equal(attempt.calls.length,1);
+  }
+});
+
+test('132–133: combined 50-page limit, independent 10-page refund limit, no cross-page duplicate amounts',async()=>{
+  const {calls,result} = run('deposit',(path,q,spec)=>{
+    if(path.endsWith('flow/list'))return {records:rows(20,flow,(Number(q.get('page'))-1)*20),count:1070};
+    if(spec.method==='POST')return {orders:rows(20,refund,(JSON.parse(spec.body).pagination.page-1)*20),count:300};
+  });
+  const value=await result;
+  assert.equal(calls.length,63);
+  assert.equal(value.deposit_flows.length,1000);
+  assert.equal(value.deposit_refunds.length,200);
+  assert.ok(value.flows_capped && value.refunds_capped);
+  const dup=await run('deposit',path=>path.endsWith('flow/list')?{records:[flow(1)],count:1}:undefined).result;
+  assert.equal(dup.deposit_account.flows_error,'incomplete');
+  assert.equal(dup.deposit_flows,undefined);
+  assert.equal(dup.deposit_refunds.length,1);
+});
+
+test('132–134: failing one tab drops both, 429 skips refunds, verification or document changes stop the read',async()=>{
+  for(const statusCode of [429,503]){
+    const {calls,result}=run('deposit',(_,q)=>q.get('flow_type')==='2'?{statusCode}:undefined);
+    const v=await result;
+    assert.equal(v.deposit_balance,'1200.0900');
+    assert.equal(v.deposit_flows,undefined);
+    assert.equal(v.deposit_account.flows_error,statusCode===429?'limited':'failed');
+    assert.equal(v.deposit_refunds?.length,statusCode===429?undefined:1);
+    assert.equal(calls.length,statusCode===429?5:6);
+  }
+  const v=await run('deposit',(_,q,spec)=>spec.body?{records:[{user_id:subject}]}:undefined).result;
+  assert.equal(v.deposit_account.refunds_error,'incomplete');
+  assert.equal(v.deposit_flows.length,2);
+  for(const flag of ['manualVerification','scopeChanged']){
+    const attempt=run('deposit',(_,q)=>q.get('flow_type')==='5'?Object.assign(new Error('stop'),{[flag]:true}):undefined);
+    await assert.rejects(attempt.result,{[flag]:true});
+    assert.equal(attempt.calls.length,4);
+  }
+});
+
+test('143–146: four statements, nonzero transfers and independent errors',async()=>{
+  const {calls,result}=run('funds');
+  const {funds}=await result;
+  assert.deepEqual(funds.statement,{currency:'USD',settled_amount:'100.0000',adjustment_amount:'-5.0000',
+    paid_amount:'70.0000',unsettled_amount:'20.0000'});
+  assert.equal(calls.length,6);
+  assert.equal(funds.payouts[0].payment_id,payout(0).payment_id);
+  assert.equal(funds.payouts[0].settle_amount,'99.5678');
+  assert.equal(funds.payouts[0].paid_at,now);
+  assert.equal(funds.payouts[0].currency,'CNY');
+  assert.doesNotMatch(JSON.stringify(funds),/private/);
+  for (const field of ['list/detail','payment/list']){
+    const v=await run('funds',path=>path.endsWith(field)?{statusCode:502}:undefined).result;
+    assert.equal(!!v.funds.payouts,field!=='payment/list');
+    assert.equal(!!v.funds.statement,field!=='list/detail');
+    await assert.rejects(run('funds',path=>path.endsWith(field)?{statusCode:429}:undefined).result,{rateLimited:true});
+  }
+  await assert.rejects(run('funds',path=>path.includes('/pay/')?{statusCode:503}:undefined).result);
+  const mixed=await run('funds',path=>path.endsWith('list/detail')?{sum_payable_amount:money('12','EUR')}:undefined).result;
+  assert.ok(mixed.funds.payouts && mixed.funds.statement_error);
+  assert.equal(mixed.funds.statement,undefined);
+  assert.throws(()=>statementAmounts({paid:{amount:'-5'}}),/币种/);
+  assert.throws(()=>statementAmounts({paid:{amount:'1e4'}}),/金额/);
+  assert.equal(statementAmounts({}).currency,null);
+});
+
+test('145: Beijing calendar boundary, empty vs invalid list, page cutoff and partial window',async()=>{
+  assert.equal(payoutCutoff(Date.UTC(2026,11,31,16)),Date.UTC(2026,10,23,16));
+  assert.equal(payoutCutoff(now),Date.UTC(2026,9,24,16));
+  const payments=async reply=>(await run('funds',(p,q)=>p.endsWith('payment/list')?reply(Number(q.get('from'))):undefined).result).funds;
+  for(const data of [{},{payment_records:null},{payment_records:[]}]){
+    assert.deepEqual((await payments(()=>data)).payouts,[]);
+  }
+  const bad=await payments(()=>({payment_records:'broken'}));
+  assert.ok(bad.statement && bad.payouts_error && !bad.payouts);
+  const cap=await payments(from=>({payment_records:rows(50,payout,from)}));
+  assert.equal(cap.payouts_since,payout(499).payment_start_time);
+  assert.equal(cap.payouts.length,500);
+  assert.equal(cap.payouts_capped,true);
+  for (const last of [false,true]){
+    const before=await payments(from=>{
+      const list=rows(50,payout,from);
+      if(last)list.at(-1).payment_start_time=(payoutCutoff(now)-1000)/1000;
+      return {payment_records:list,search_next_has_more:last};
+    });
+    assert.equal(before.payouts_since,payoutCutoff(now));
+    assert.equal(before.payouts.length,50);
+  }
+});
+
+const base = new URL('../../tk-aurora-3.3.2-audit/recovered/',import.meta.url);
+const factoryPath = new URL('project/common/pluginShopSummary__background__bK9pW.js',base);
+const background = new URL('readable/static/background/index.js',base);
+const parity = {skip:existsSync(factoryPath) && existsSync(background) ? false : '未配置极光 v3.3.2 原包'};
+function model() {
+  const factory=vm.runInNewContext(readFileSync(factoryPath,'utf8'),{
+    _0x503239:noop,_0x3814db:noop,a0_0x3997:noop
+  },{timeout:1000});
+  const ref={};
+  factory(()=>({defineInteropFlag:noop,export(obj,key,get){Object.defineProperty(obj,key,{get});}}),{},ref);
+  return ref;
+}
+test('131/144: offline comparison with the v3.3.2 balance and formatted money parsers',parity,()=>{
+  const ref=model();
+  for(const [text,currency] of [['1,509.9321 USD','USD'],['-US$19.45','USD'],['−¥1 230.02','CNY'],['12.456,01 €','EUR'],
+    ['19,2','SGD'],['￥1\u00a0000','JPY'],['0','GBP'],['Rp 400.00','IDR'],['₫9999999999999999.99','VND']]){
+    assert.equal(balanceAmount(text,currency),ref.parseShopDepositMoney(text,currency));
+  }
+  for(const v of ['','1.11111','--5','$X','12345678901234567',null,4]){
+    assert.throws(()=>balanceAmount(v,'USD'));
+    assert.throws(()=>ref.parseShopDepositMoney(v,'USD'));
+  }
+  for(const value of ['(+10.94)','-90.5','−0.0','1.500,41','₱123,45','3,450','1.126','20-','S$999.23456',0,1.23994,
+    '1,222,334.9501','555555555555555','',null,undefined,'-','1-2',NaN]){
+    assert.equal(displayAmount(value),ref.parseShopMoneyText(value),String(value));
+  }
+});
+
+// Only evaluate the standalone metric reader with a mock location, clock
+// and functions. The extension, credentials and network are never loaded.
+test('130–146: same query, method, body and normalized amounts as Aurora 3.3.2 in memory',parity,async()=>{
+  const text=readFileSync(background,'utf8');
+  const source=JSON.parse(text.match(/let _0x2f6437 = (".*");\r?$/m)[1]);
+  const ref=model();
+  for(const group of ['deposit','funds']){
+    const expected=[];
+    const window={location:new URL(url),fetch:async(address,init)=>{
+      expected.push({url:address,method:init.method,body:init.body,headers:init.headers??{}});
+      return Response.json(ok(fake(address)));
+    }};
+    const read=vm.runInNewContext(source,{window,URL,URLSearchParams,AbortController,
+      Date:class extends Date{static now(){return now;}},
+      setTimeout:(cb,ms)=>{if(ms<=1000)cb();},clearTimeout:noop},{timeout:1000});
+    const response=await read({shop_id:sellerId,region_code:shop.region,source_url:sourceUrl,operation:group});
+    assert.equal(response.error,undefined);
+    const {result,calls}=run(group);
+    const value=await result;
+    const plain=value=>JSON.parse(JSON.stringify(value));
+    assert.deepEqual(plain(calls.map(({url,method,body,headers})=>({url,method,body,headers}))),plain(expected));
+    if(group==='funds') assert.deepEqual(value,plain(ref.normalizeShopFunds(response)));
+    else {
+      const original=plain(ref.normalizeShopDeposit(response));
+      assert.equal(value.deposit_balance,original.deposit_balance);
+      assert.deepEqual(value.deposit_account,original.deposit_account);
+      for(const [i,item] of value.deposit_flows.entries()) {
+        for(const field of ['quote_amount','payment_amount','fee','currency','statement_id','flow_id','exchange_rate']) {
+          assert.equal(item[field],original.deposit_flows[i][field]);
+        }
+      }
+      assert.equal(value.deposit_refunds[0].refund_id,original.deposit_refunds[0].refund_id);
+    }
+  }
+});

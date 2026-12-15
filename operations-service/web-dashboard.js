@@ -4,22 +4,11 @@ import {healthSyncTime} from '../src/shop-health-model.js';
 import {healthScore, lastHealthSync, lastSync, linkCount, linkTotals, operatingStatus, orderLimits} from './web-metrics.js';
 import {pages, pathFor, pageUrl, pageSize, shopName, officialName, shopCode, regionName, appealLabel, appealOptions, latestViolation, isPending, isSevere} from './web-filters.js';
 
-const chinaTime = new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit',
-  day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
-export function when(value) {
-  const stamp = operationsTimestamp(value);
-  return stamp && Number.isFinite(new Date(stamp).getTime()) ? chinaTime.format(stamp).replaceAll('/','-') : '—';
-}
+import {when, label, shopButton, shopCell, table} from './web-table.js';
+import {financePage, homeDeposits} from './web-finance.js';
+export {when};
 const link = (page, params = {}) => e(pageUrl(page,params));
-const label = shop => shopName(shop) + ' · ' + shop.region;
 const display = n => e(n ?? '—');
-function shopButton(shop) {
-  return `<button type="button" aria-haspopup="dialog" data-ops-shop="${e(shop.key)}">${e(label(shop))}</button>`;
-}
-function shopCell(shop) {
-  const code = shopCode(shop);
-  return `${shopButton(shop)}<small>${shop.remark ? e(officialName(shop))+' · ' : ''}${e(code || shop.sellerId)}${shop.shelved === true ? ' · 已搁置' : ''}</small>`;
-}
 
 function navigation(page) {
   const anchor = (key,icon) => `<a href="${pathFor(key)}" ${key === page ? 'aria-current="page"' : ''}>
@@ -31,6 +20,8 @@ function navigation(page) {
     <small>店铺</small>
     ${anchor('shops','M4 11v10h16V11 M2 10l2-7h16l2 7q-3 4-5 0-3 4-5 0-3 4-5 0-3 4-5 0 M9 21v-6h6v6')}
     ${anchor('health','M3 12h5l3-8 3 16 3-8h4')}
+    ${anchor('deposits','M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 9l4 4 4-4 M9 14h6 M12 13v4')}
+    ${anchor('funds','M3 7h18v13H3z M3 7l14-4v4 M21 11h-6a2 2 0 0 0 0 5h6')}
     <small>风控</small>
     ${anchor('violations','M12 2l9 4v6q0 6-9 10-9-4-9-10V6z M12 7v6 M12 16v.1')}
   </nav>`;
@@ -280,10 +271,6 @@ function violationTable(scope) {
       <td class="${urgent.has(r) ? 'web-urgent' : ''}">${when(r.appeal_deadline)}${urgent.has(r)?'<small>3 天内截止</small>':''}</td>
       <td><button type="button" aria-haspopup="dialog" data-ops-record="${e(r.record_id)}" data-ops-store="${e(shop.key)}">查看详情</button></td></tr>`));
 }
-function table(head,rows) {
-  return `<div class="operations-scroll" tabindex="0"><table><thead><tr>${head.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead>
-    <tbody>${rows.join('')}</tbody></table></div>`;
-}
 function footer({view:v,total,pageCount}) {
   const unit = v.page === 'violations' ? '条' : '家';
   return `<footer class="web-pages">
@@ -333,11 +320,15 @@ function list(scope, targets) {
 }
 export function renderWebsite(scope,{demo,empty,targets}) {
   const page = scope.view.page;
+  const funds = page==='home' ? homeDeposits(scope.shops,scope.view) : null;
+  const finance = funds?.due ? `<a class="ops-panel money-due" href="/tk/deposits?issue=due">
+    <strong>${funds.due} 家店保证金要补缴</strong><span>${funds.shortage?'其中 '+funds.shortage+' 家平台已判定不足额':''}</span>去处理 →</a>` : '';
   return `${navigation(page)}<div class="operations-results">
     <div class="web-title"><h2 tabindex="-1">${pages[page]}</h2>${demo?'<span>演示数据</span>':''}
       ${scope.view.shop ? '<a href="/tk/shops" data-ops-all>返回店铺列表</a>' : ''}</div>
     ${empty ? firstUse(demo) : ''}
-    ${page==='intro' ? introduction() : scope.shops.length ? metricsBar(scope) + (page==='home' ? shortcuts(scope) : '') +
+    ${page==='intro' ? introduction() : ['deposits','funds'].includes(page) && scope.shops.length ? financePage(scope) :
+      scope.shops.length ? metricsBar(scope) + (page==='home' ? shortcuts(scope)+finance+funds.html : '') +
       list(scope, page === 'shops' && !demo && !empty ? targets : null) +
       '<p class="ops-foot">时间均为北京时间。待办仅计在用且未忽略店铺的已读记录。未同步的数值显示 —，未更新的店铺保留上次数据。</p>' : ''}
   </div>`;

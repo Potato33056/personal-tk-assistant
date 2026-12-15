@@ -1,8 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
+import {cleanFinance, mergeFinance} from './finance-summary.mjs';
 
 const groups = new Set(['count', 'identity', 'sps', 'growth', 'deposit', 'funds', 'health', 'violations']);
-const currency = value => typeof value === 'string' && /^[A-Z]{3}$/.test(value);
-const amount = value => typeof value === 'string' && /^-?\d{1,16}\.\d{4}$/.test(value);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const timestamp = value => Number.isSafeInteger(value) && value > 0 && Number.isFinite(new Date(value).getTime());
 
@@ -48,28 +47,9 @@ export function cleanShopSummary(group, value, fixtureMode = false) {
           ...(row.order_limited === true ? {order_limited:true} : {}),
           ...(Number.isSafeInteger(row.appeal_status) ? {appeal_status:row.appeal_status} : {})};
       })};
-    // Only fixture data is supported for the two financial groups in this phase.
     case 'deposit':
-      if (!fixtureMode || !(amount(value.deposit_balance) || value.deposit_balance === '0')) invalid();
-      if (value.deposit_currency !== undefined && !currency(value.deposit_currency)) invalid();
-      if (value.deposit_balance !== '0' && !value.deposit_currency) invalid();
-      return {deposit_balance:value.deposit_balance,
-        ...(value.deposit_currency ? {deposit_currency:value.deposit_currency} : {}),
-        ...(typeof value.deposit_account?.opened === 'boolean' ? {deposit_account:{opened:value.deposit_account.opened}} : {})};
-    case 'funds': {
-      const {statement, payouts, payouts_since} = value.funds || {};
-      if (!fixtureMode || !object(statement) || !currency(statement.currency)) invalid();
-      const funds = {statement:{currency:statement.currency}};
-      for (const field of ['settled_amount','adjustment_amount','paid_amount','unsettled_amount']) {
-        if (!amount(statement[field])) invalid();
-        funds.statement[field] = statement[field];
-      }
-      if (payouts !== undefined || payouts_since !== undefined) {
-        if (!Array.isArray(payouts) || payouts.length || !timestamp(payouts_since)) invalid();
-        Object.assign(funds, {payouts:[], payouts_since});
-      }
-      return {funds};
-    }
+    case 'funds':
+      return cleanFinance(group,value);
   }
   if (!Object.keys(result).length) invalid();
   return result;
@@ -80,6 +60,7 @@ export function cleanShopSummary(group, value, fixtureMode = false) {
 export function mergeShopSummary(previous, group, observedAt, value) {
   if (observedAt < (previous?.failedAt ?? previous?.observedAt ?? 0)) return null;
   if (value === undefined) return {...previous, failedAt:observedAt};
+  if (group === 'deposit' || group === 'funds') return mergeFinance(previous,group,observedAt,value);
   if (!previous?.value || (group !== 'identity' && group !== 'growth')) return {value, observedAt};
   const fieldObservedAt = {};
   for (const field of Object.keys(previous.value)) {
@@ -88,7 +69,7 @@ export function mergeShopSummary(previous, group, observedAt, value) {
   return {value:{...previous.value, ...value}, observedAt, ...(Object.keys(fieldObservedAt).length ? {fieldObservedAt} : {})};
 }
 
-export async function startShopSummary(tx, key, bindingKey, deviceDigest, observedAt, now) {
+export async function startShopSummary(tx, key, bindingKey, deviceDigest, observedAt, now, financeVersion) {
   if (!timestamp(observedAt)) invalid();
   // Unlike a confirmed binding or health sync, a product read must never
   // create a site or link it to a grant. Lock grant before site as in unbind.
@@ -107,19 +88,16 @@ export async function startShopSummary(tx, key, bindingKey, deviceDigest, observ
   }
   const {rows} = await tx.query(`UPDATE operations_shops SET summary_request = jsonb_build_object(
       'sequence', nextval('operations_summary_sequence'), 'bindingKey', $2::text, 'deviceDigest', $3::text,
-      'countTime', $4::jsonb, 'groups', '[]'::jsonb)
+      'countTime', $4::jsonb, 'groups', '[]'::jsonb, 'financeVersion', $5::integer)
     WHERE shop_key = $1 RETURNING summary_request`,
-    [key, bindingKey, deviceDigest, JSON.stringify({reported:observedAt, effective})]);
-  return {sequence:rows[0].summary_request.sequence};
+    [key, bindingKey, deviceDigest, JSON.stringify({reported:observedAt, effective}), financeVersion === 1 ? 1 : 0]);
+  return {sequence:rows[0].summary_request.sequence, ...(financeVersion === 1 ? {financeVersion:1} : {})};
 }
 
 export async function finishShopSummary(tx, input, deviceDigest, now, fixtureMode) {
   const {key, sequence, group, observedAt, failed = false, value} = input || {};
   if (typeof key !== 'string' || !Number.isSafeInteger(sequence) || sequence < 1 || !groups.has(group) ||
       !timestamp(observedAt) || typeof failed !== 'boolean' || failed !== (value === undefined)) invalid();
-  if (!fixtureMode && (group === 'deposit' || group === 'funds')) {
-    throw Object.assign(new Error('本阶段资金指标仅支持模拟数据。'), {status:403});
-  }
   const {rows:[shop]} = await tx.query(`SELECT summary, summary_request FROM operations_shops s
     WHERE shop_key = $1 AND EXISTS (
       SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING (binding_key)
@@ -127,6 +105,9 @@ export async function finishShopSummary(tx, input, deviceDigest, now, fixtureMod
     ) FOR UPDATE`, [key]);
   const request = shop?.summary_request;
   if (!request || request.sequence !== sequence || request.deviceDigest !== deviceDigest) return {saved:false};
+  if (!fixtureMode && request.financeVersion !== 1 && (group === 'deposit' || group === 'funds')) {
+    throw Object.assign(new Error('本轮插件与服务未确认资金指标版本。'), {status:403});
+  }
   const summary = shop.summary || {};
   const count = group === 'count';
   if (!count && (!request.groups.includes('count') || summary.count?.failedAt)) return {saved:false};

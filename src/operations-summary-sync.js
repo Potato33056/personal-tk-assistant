@@ -22,11 +22,11 @@ function matchesReceipt({sourceUrl, rawCount}, context, total, shop) {
 // Clocks belong to the bound site, not the device credential or health switch.
 // The next successful product read checks due times; there is no polling timer.
 export async function syncDueShopMetrics({bound, clockKey, local, save, now, accountScope, read = readShopMetric,
-  pace = shopHealthPacer(), includeFinancialFixtures = false}) {
+  pace = shopHealthPacer(), financeVersion = 0}) {
   const clocks = (await local.get(clockKey))[clockKey] || {};
   const observedAt = now();
   const due = groups.filter(group => {
-    if (!includeFinancialFixtures && (group === 'deposit' || group === 'funds')) return false;
+    if (financeVersion !== 1 && (group === 'deposit' || group === 'funds')) return false;
     const clock = clocks[group];
     return (clock?.successAt == null || observedAt - clock.successAt >= interval) &&
       observedAt >= (clock?.retryAt || 0);
@@ -35,7 +35,7 @@ export async function syncDueShopMetrics({bound, clockKey, local, save, now, acc
     await bound.assertPage();
     let value, failure;
     try {
-      value = await read(bound, group, {pace, accountScope});
+      value = await read(bound, group, {pace, accountScope, financeVersion, now});
     } catch (error) {
       if (error.scopeChanged || error.productReadMessage) throw error;
       failure = error;
@@ -103,7 +103,9 @@ export function createShopSummarySync({chrome, storedSession, request, bindSelle
         await assertPage();
         await bound.assertCurrent();
         await assertPage();
-        const start = await request(connection, 'summary/start', {shop:{bindingKey, sellerId, region, origin}, observedAt:startedAt});
+        const start = await request(connection, 'summary/start', {
+          shop:{bindingKey, sellerId, region, origin}, observedAt:startedAt, financeVersion:1
+        });
         if (!Number.isSafeInteger(start?.sequence) || start.sequence < 1) return;
         const save = async patch => {
           await assertPage();
@@ -113,7 +115,7 @@ export function createShopSummarySync({chrome, storedSession, request, bindSelle
         if (result?.saved !== true) return;
         const metricScope = {...bound, documentId:frame.documentId, sourceUrl:receipt.sourceUrl, assertPage};
         await syncDueShopMetrics({bound:metricScope, clockKey, local:chrome.storage.local, now, save, read,
-          accountScope:connection.credential});
+          accountScope:connection.credential, financeVersion:start.financeVersion});
       });
       active.set(clockKey, work);
       try {await work;}
