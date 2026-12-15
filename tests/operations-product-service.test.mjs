@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createRequire} from 'node:module';
+import {operationsShopKey} from '../src/operations-model.js';
+import {cleanProduct} from '../operations-service/product-sync.mjs';
+
+const origin='https://seller-sg.tiktok.com';
+const shop={bindingKey:'9007199254740994123SG',sellerId:'9007199254740993234',name:'模拟 A 店',region:'SG',origin};
+const scope={key:operationsShopKey(shop),bindingKey:shop.bindingKey};
+const startTime=Date.UTC(2026,11,15), hour=3600000;
+const product=i=>({product_id:String(9007199254740994137n+BigInt(i)),title:'模拟商品 '+i,sku_count:2,seller_sku:'private '+i,
+  category_id:'123456789',category_name:'演示类目',min_price:'9.00',max_price:'22.50',product_status:1,create_time:100,update_time:1000+i});
+const requires=createRequire(new URL('../operations-service/package.json',import.meta.url));
+let skip=false;
+try {for(const lib of ['pg','@electric-sql/pglite'])requires.resolve(lib);}
+catch(e){if(e.code!=='MODULE_NOT_FOUND')throw e;skip='requires operations-service dependencies';}
+async function setup(t) {
+  const {fixture}=await import('../operations-service/acceptance-fixture.mjs');
+  const f=await fixture(t);
+  const web=await f.website();
+  const [a,b]=await Promise.all([f.device(),f.device()]);
+  const send=async(route,input,status=200,device=a)=>(await f.request('device/'+route,device,input,status)).data;
+  let stamp=startTime;
+  const advance=ms=>{f.advance(ms);stamp+=ms;};
+  const start=async(total,device=a,site=shop)=>{
+    const s={key:operationsShopKey(site),bindingKey:site.bindingKey};
+    const {sequence,productVersion}=await send('summary/start',{shop:site,observedAt:stamp,productVersion:1},200,device);
+    assert.equal(productVersion,1);
+    assert.deepEqual(await send('summary/finish',{key:s.key,sequence,group:'count',observedAt:stamp,value:{count:total}},200,device),{saved:true});
+    const task={...s,sequence,total,supports_incremental:true};
+    const info=await send('products/begin',task,200,device);
+    return {...task,...info};
+  };
+  const upload=(task,items,batch_no=1,status=200,device=a)=>send('products/upload',{...task,items,batch_no},status,device);
+  const complete=(task,items,status=200,device=a)=>send('products/complete',{...task,product_ids:items.map(x=>x.product_id)},status,device);
+  const stored=async()=>(await f.db.query('SELECT * FROM operations_products ORDER BY product_id')).rows;
+  await send('shops/bind',{shop});
+  return {...f,a,b,send,web,start,advance,upload,complete,stored};
+}
+test('158 only the product contract crosses the device boundary',()=>{
+  const item=product(0);
+  assert.deepEqual(cleanProduct({...item,raw:'secret',risk:{level:'high'},creator:'private',image_url:'https://example.invalid/a'}),{...item,image_url:null});
+  for(const extra of [{product_id:9007199254740995},{sku_count:'2'},{max_price:'bad'},{product_id:''},{product_id:'9x'},
+    {image_fp:'f'.repeat(16)},{update_time:-1},{title:[]},{title:'x\0'}])assert.throws(()=>cleanProduct({...item,...extra}),{status:400});
+});
+test('155/156 three independent account switches, preflight requires a matching active grant',{skip},async t=>{
+  const {send,web,b,restart}=await setup(t);
+  const flags={risk_badges_enabled:false,product_auto_sync_enabled:false};
+  assert.deepEqual(await send('product-flags'),flags);
+  assert.deepEqual(await send('products/preflight',scope),{skip:'disabled'});
+  await send('health',{enabled:true});
+  assert.deepEqual(await send('product-flags'),flags);
+  await send('product-flags',{name:'risk_badges_enabled',enabled:true},401,web);
+  for(const name of ['health_enabled','__proto__','constructor',['product_auto_sync_enabled']])await send('product-flags',{name,enabled:true},400);
+  for(const name of Object.keys(flags)){
+    flags[name]=true;
+    assert.deepEqual(await send('product-flags',{name,enabled:true}),flags);
+    assert.deepEqual(await send('product-flags',undefined,200,b),flags);
+  }
+  await restart();
+  await send('health',{enabled:false});
+  assert.deepEqual(await send('product-flags'),flags);
+  assert.deepEqual(await send('products/preflight',scope),{run:true,shop_id:shop.sellerId});
+  assert.deepEqual(await send('products/preflight',{...scope,bindingKey:'987SG'}),{skip:'unbound'});
+});
+test('157–159 short, duplicate, incomplete, stale, oversized and cross-device uploads cannot publish',{skip},async t=>{
+  const {start,stored,b,upload,complete,advance,send,web,restart}=await setup(t);
+  assert.equal((await start(0)).skip,'empty');
+  assert.equal((await start(10000)).skip,'too_many');
+  const old=await start(9999);
+  await upload(old,[product(0)],1,409,b);
+  await upload(old,[product(0)],1,401,web);
+  await upload(old,[product(0)]);
+  assert.equal((await start(1,b)).skip,'recent');
+  await upload(old,[product(1)],2);
+  assert.equal((await send('products/status',old)).status,'incomplete');
+  assert.deepEqual(await stored(),[]);
+  advance(hour);
+  const items=Array.from({length:201},(_,i)=>product(i));
+  const task=await start(items.length);
+  await upload(old,[product(2)],3,409);
+  assert.equal(task.mode,'full');
+  assert.equal(task.batch_size,200);
+  await upload(task,items,1,400);
+  await upload(task,[items[0],items[0]],1,400);
+  await upload(task,[items[0]],2,400);
+  assert.equal((await upload(task,items.slice(0,200))).written,200);
+  assert.equal((await upload(task,items.slice(0,200))).written,200);
+  await upload(task,[items[0]],1,409);
+  await complete(task,items,400);
+  await complete(task,items.slice(1),400);
+  await upload(task,items.slice(200),2);
+  await complete(task,[items[0],...items.slice(0,200)],400);
+  await complete(task,[product(222),...items.slice(1)],400);
+  assert.deepEqual(await stored(),[]);
+  const expected={status:'completed',written:201,removed:0};
+  assert.deepEqual(await complete(task,items),expected);
+  assert.deepEqual(await complete(task,items),expected);
+  await complete(task,items.slice().reverse(),409);
+  await restart();
+  assert.deepEqual(await send('products/status',task),expected);
+  assert.equal((await send('products/status',{...task,includeNext:true})).next_sync_at,startTime+21*hour);
+  assert.equal((await stored()).length,201);
+  assert.doesNotMatch(JSON.stringify(await send('overview')),/private|模拟商品|sync_key/);
+  assert.equal((await start(2)).skip,'recent');
+  advance(20*hour);
+  const next=await start(2,b);
+  assert.equal(next.mode,'incremental');
+  assert.equal(next.since_update_time,1200);
+  await complete(next,[product(201),items[0]],400,b);
+  await upload(next,[product(201)],1,200,b);
+  assert.deepEqual(await complete(next,[product(201),items[0]],200,b),{status:'completed',written:1,removed:200});
+  assert.deepEqual((await stored()).filter(x=>!x.removed).map(x=>x.product_id),[items[0].product_id,product(201).product_id]);
+  const snapshot=await stored();
+  await start(0);await start(10000);
+  assert.deepEqual(await stored(),snapshot);
+});
+
+test('206 shelving preserves data, revocation hides finance and catalog and stops unfinished batches',{skip},async t=>{
+  const {send,start,upload,complete,advance,web,request,db,stored}=await setup(t);
+  const first=await start(1);
+  await upload(first,[product(1)]);
+  await complete(first,[product(1)]);
+  const value={currency:'SGD',available_balance:'9'};
+  const entry={observedAt:startTime,value};
+  await db.query("UPDATE operations_shops SET summary=jsonb_set(summary,'{deposit}',$1::jsonb) WHERE shop_key=$2",
+    [JSON.stringify(entry),scope.key]);
+  const details=status=>request('finance/details',web,{group:'deposit',observedAt:startTime,key:scope.key},status);
+  const page=async()=>(await request('products',web,{page:'products',tab:'all'})).data;
+  const grant=async()=>({bindingKey:scope.bindingKey,revision:(await send('overview')).bindings[0].revision});
+  for(const shelved of [true,false]){
+    await request('shops/shelve',web,{...await grant(),shelved});
+    assert.deepEqual((await details(200)).data.entry,entry);
+    assert.equal((await page()).total,1);
+  }
+  advance(20*hour);
+  const next=await start(1);
+  await upload(next,[product(2)]);
+  await send('shops/unbind',await grant());
+  await details(409);
+  assert.equal((await page()).total,0);
+  assert.equal((await complete(next,[product(2)])).skip,'unbound');
+  assert.equal((await db.query('SELECT cancelled FROM operations_product_runs')).rows[0].cancelled,true);
+  assert.deepEqual((await stored()).map(r=>r.product_id),[product(1).product_id]);
+  assert.deepEqual((await db.query('SELECT summary FROM operations_shops')).rows[0].summary.deposit,entry);
+});
+
+test('159–174 owner keywords, risk signals, read scopes and revocation use separate authenticated views',{skip},async t=>{
+  const {start,db,a,b,send,web,request,upload,complete}=await setup(t);
+  const task=await start(2),items=[product(1),product(2)];
+  await upload(task,items);
+  await complete(task,items);
+  const page=async v=>(await request('products',web,{page:'products',...v})).data;
+  const add=async(input,status)=>(await request('keywords/add',web,input,status)).data;
+  await request('products',a,{page:'products'},403);
+  await request('products',{origin:web.origin},{page:'products'},401);
+  await send('products/risks',scope,401,web);
+  const all=await page({tab:'all'});
+  assert.equal(all.total,2);assert.equal(all.sites[0].completedAt,startTime);
+  assert.doesNotMatch(JSON.stringify(all),/private|seller_sku|device_digest/);
+  assert.equal((await page({})).totals.live,null);
+  await add({keyword:'  '},400);
+  await add({keyword:'全局',audience:'global'},400);
+  assert.equal((await add({keyword:' 模拟商品 1 ',violationReason:'演示原因'})).saved,true);
+  assert.equal((await add({keyword:'模拟商品 1'})).duplicate,true);
+  const word=(await page({page:'keywords',audience:'self'})).visible[0];
+  assert.equal(word.reason,'演示原因');
+  assert.equal(word.audit,'effective');
+  assert.equal((await page({})).visible[0].product_id,items[0].product_id);
+  assert.equal((await page({})).totals.detected,null);
+  const risks=async(extra={})=>send('products/risks',{...scope,...extra},200,b);
+  assert.equal((await risks()).enabled,false);
+  await send('product-flags',{name:'risk_badges_enabled',enabled:true});
+  assert.equal((await risks()).products.length,1);
+  assert.equal((await risks({bindingKey:'777SG'})).enabled,false);
+  assert.deepEqual((await request('overview',web)).data.shops[0].productRisk,{live:1,penalized:0});
+  assert.doesNotMatch(JSON.stringify(await send('overview')),/productRisk|private|模拟商品/);
+  await db.query(`INSERT INTO operations_keywords (keyword,reason,audience,audit,created_by,updated_at)
+    VALUES ('模拟商品 2','审核','global','pending','local-fixture',1),('私有','X','self','effective','other',1)`);
+  const words=await page({page:'keywords'});
+  assert.equal(words.total,2);
+  const globalId=words.visible.find(k=>k.audience==='global').id;
+  await request('keywords/remove',web,{id:globalId},409);
+  await request('keywords/remove',web,{id:word.id});
+  await request('keywords/remove',web,{id:word.id},409);
+  assert.equal((await page({})).total,0);
+  await db.query("UPDATE operations_keywords SET audit='approved' WHERE audience='global'");
+  assert.equal((await page({})).total,1);
+  await db.query(`INSERT INTO operations_brands (keyword,region,source,occurrences,reason,evidence,ignored)
+    VALUES ('模拟商品 1','TH','手工',15,'x','x',false),('模拟商品 1',null,'手工',5,'x','x',true)`);
+  assert.equal((await page({})).total,1);
+  await db.query("UPDATE operations_brands SET region='SG' WHERE NOT ignored");
+  assert.equal((await page({level:'medium'})).total,1);
+  assert.equal((await page({page:'penalty-library',region:'SG'})).total,1);
+  const evidence={title:items[1].title,penalty:{key:scope.key,record_id:'111111',product_id:items[1].product_id,reason:'演示'},
+    level:'high',ai:true,detected_at:startTime,samples:[{title:'公开标题',category:'知识产权',secret:'secret',seller_id:'foreign'}]};
+  await db.query('INSERT INTO operations_product_evidence VALUES ($1,$2,$3)',[scope.key,items[1].product_id,JSON.stringify(evidence)]);
+  const hit=await page({penalized:'1'});
+  assert.deepEqual(hit.counts,[1,1,1,1]);
+  assert.equal(hit.totals.detected,1);
+  assert.equal(hit.totals.penalized,1);
+  assert.doesNotMatch(JSON.stringify(hit),/secret|foreign/);
+  const {bindings:[link]}=await send('overview');
+  await send('shops/unbind',{bindingKey:scope.bindingKey,revision:link.revision});
+  assert.equal((await page({tab:'all'})).total,0);
+  assert.equal((await risks()).enabled,false);
+  assert.equal((await db.query('SELECT * FROM operations_products')).rows.length,2);
+});

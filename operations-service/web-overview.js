@@ -9,7 +9,7 @@ const val=n=>e(n??'—');
 const link=(page,fields)=>e(pageUrl(page,fields));
 const sectionHead=(title,href,action)=>`<div class="ops-section-head"><h3>${title}</h3><a href="${href}">${action} →</a></div>`;
 const covered=(shops,type)=>shops.some(s=>Array.isArray(s.snapshot?.[type]?.records));
-function tile(title,value,caption,href,symbol,tone='info') {
+export function tile(title,value,caption,href,symbol,tone='info') {
   const tag=href?'a':'div';
   return `<${tag} class="ops-panel ops-stat overview-tile" data-tone="${tone}" ${href?'href="'+href+'"':''}>
     <span>${icon(symbol)}${title}${href?'<i aria-hidden="true">→</i>':''}</span>
@@ -68,6 +68,8 @@ export function overview(scope) {
   const violations=options=>link('violations',{...recParams,...options});
   const health=options=>link('health',{...storeParams,...options});
   const review=reviewOverview(scope);
+  const productRisk=stores.map(s=>s.productRisk).filter(r=>r?.live!=null);
+  const countRisk=key=>productRisk.length?productRisk.reduce((n,r)=>n+r[key],0):null;
   const limited=stores.filter(s=>!s.ignored && !s.shelved && orderLimits(s).relevant).length;
   const all=covered(stores,'violations')?m.violations.length:null;
   const pending=all!=null && stores.every(s=>completeAppeals(s.snapshot?.violations))?m.violations.filter(({record})=>isPending(record)).length:null;
@@ -94,7 +96,7 @@ export function overview(scope) {
         ${tile('待处理违规',pending,`违规共 ${val(all)} 条`,violations({appeal:'pending'}),'pending','warning')}
         ${tile('严重违规',all==null?null:severe(m.violations),'近 30 天 '+val(known(series.month)==null?null:severe(series.month))+' 条',violations({kind:'severe'}),'violations','danger')}
         ${tile('近 7 天新增违规',known(series.week),series.complete?'按违规时间统计':'仅含已读记录',violations({period:7}),'rate')}
-        ${tile('侵权商品在售',null,'暂无已核实的检测结果','','products')}
+        ${tile('侵权商品在售',countRisk('live'),productRisk.length?'其中已被平台判罚 '+countRisk('penalized')+' 件':'暂无已核实的检测结果',link('products',stores.length===1?{shop:stores[0].key}:{}),'products','warning')}
       </div>
     </section>
     ${charts(scope,series,recParams)}

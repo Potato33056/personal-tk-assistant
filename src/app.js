@@ -24,6 +24,7 @@ import {buildStudioRequests} from './studio-workflows.js';
 import {loadAiHistory,putAiTask,readAiHistoryTask,deleteAiTask,aiHistoryShopKey,aiHistoryTaskShops,matchesAiHistoryShop} from './ai-history.js';
 import * as aiHistory from './ai-history.js';
 import {renderPendingPage} from './pending-pages.js';
+import {rankingPanel,mountRankingPanel,domesticThumbnail,openDomesticMatch} from './selection-panel.js';
 import {promotionPreferenceKey,restorePromotionPreferences} from './promotion-preferences.js';
 import {summarizePromotionTask,promotionResultRecords} from './promotion-results.js';
 import {normalizePromotionNumber,stepPromotionNumber} from './promotion-number.js';
@@ -110,6 +111,7 @@ let opportunityExport=null;
 let opportunityMatch=null;
 let productMetricsLoading=false;
 let currencyRegion=null;
+let unmountRanking;
 let collectionScope=null,collectionLoading=false,collectionError='',collectionBusy=false;
 let productListLoading=false,checkingProductCount=false,productMetricsSerial=0,productStats=new Map(),reloadClearedMetrics=false;
 const coreReads=createReadScheduler();
@@ -208,6 +210,7 @@ function recentProductDates(days=7){
 }
 let dateRange=recentProductDates();
 function render(){
+  unmountRanking?.();unmountRanking=null;
   closeProductFilterPopup();
   workbenchController?.destroy();workbenchController=null;miaoshouBusy=false;
   const studioForm=root.querySelector('#image-form');
@@ -276,6 +279,7 @@ function render(){
   const flashMaster=root.querySelector('[data-flash-all]');
   if(flashMaster)flashMaster.indeterminate=!flashMaster.checked&&!!flashTableWindow?.rows.some(product=>flashSale.selected.has(product.id));
   mountCurrencyWorkspace(root.querySelector('[data-currency-workspace]'),currencyRegion||'');
+  unmountRanking=mountRankingPanel(root.querySelector('[data-ranking-panel]'),ctx.canReadProducts?currencyRegion:'',openDomesticMatch);
   mountCurrentTitleWorkspace();
   mountPromotionControls();
   syncFlashHeader();
@@ -378,6 +382,7 @@ function renderBody(){
   }
   if(state.view==='exchange')return currencyRegion===null&&ctx.canReadProducts?
     '<p role="status">正在读取店铺地区…</p>':'<div data-currency-workspace></div>';
+  if(state.view==='rankings'&&platform.isExtension&&scopeGeneration===0)return rankingPanel(headings(),esc);
   if(state.view==='hotsale')return '<iframe class="hotsale-frame" src="https://aibuy.1688.com/landingpage/home/inventory/products.html?bizType=cbu&amp;customerId=cbu" title="货盘中心 - 跨境热卖" loading="lazy" allow="clipboard-read; clipboard-write; fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe>';
   if(state.view==='settings')return settings();
   if(state.view==='studio')return studio();
@@ -637,7 +642,7 @@ function opportunityRow(row,type2,platforms,matchDisabled){
   if(row.l30d_sales_volume&&row.l30d_sales_volume!=='0')metrics.push(['30天销量',opportunityCount(row.l30d_sales_volume)]);
   return `<tr data-lead-id="${esc(row.lead_id)}">
     <td><div class="product-info">
-      ${image?productImagePreview(image):''}
+      ${image?domesticThumbnail(row.pic_url[0],row.lead_name,productImagePreview(image),esc):''}
       <div class="product-details"><p class="product-title" title="${title}">${title}</p>
         ${row.category_path?`<small>${esc(row.category_path)}</small>`:''}
         <div class="opportunity-tags">${row.clue_tag_info_list.map(tag=>tag.tag_name?`<span class="pill">${esc(tag.tag_name)}</span>`:'').join('')}</div>
@@ -2551,7 +2556,7 @@ function productRow(product,rowIndex) {
     <td class="cell-select"><input type="checkbox" data-select="${productId}" aria-label="选择商品 ${productId}" ${state.selected.has(product.id)?'checked':''}></td>
     <td class="cell-product">
       <div class="product-info">
-        ${image?productImagePreview(image):''}
+        ${image?domesticThumbnail(product.image,product.title,productImagePreview(image),esc):''}
         <div class="product-details">
           <p class="product-title" title="${title}">${title}</p>
           <div class="product-meta">${product.categoryName?`<small class="product-category" title="${esc(product.categoryName)}">${esc(product.categoryName)}</small>`:''}
@@ -3528,7 +3533,8 @@ async function loadProducts({force=false,keepSelection=false}={}){
     // belong to the fresh dataset. A matching fingerprint does not verify stock.
     const missingPages=Array.from({length:Math.max(0,pageCount-1)},(_,index)=>index+2).filter(page=>!freshDataset.pages.has(page));
     loadScope=readScope();
-    const optionsFor=page=>({...productReadOptions(),page,pageSize:data.pageSize,storeList:true,includeMetrics:false});
+    const optionsFor=page=>({...productReadOptions(),page,pageSize:data.pageSize,storeList:true,includeMetrics:false,
+      ...(data.productReportToken?{productReportToken:data.productReportToken}:{})});
     const jobs=new Map();
     const readPage=(page,priority=0)=>{
       const options=optionsFor(page),existing=jobs.get(page);
@@ -3564,6 +3570,7 @@ async function loadProducts({force=false,keepSelection=false}={}){
   }
 }
 function invalidateContext(epoch){
+  document.querySelector('dialog.domestic-drawer[open]')?.close();
   coreReads.cancelScope(readScope());productPaint.cancel();productDataset=null;productPageLoader=null;visibleMetricsSession=null;productSnapshotAt=0;productCacheRevalidating=false;
   replacementState={records:[],pending:null};
   replacementExpected=null;
@@ -4099,7 +4106,7 @@ async function handleClick(event){
       if(state.view==='collections')await loadCollectionScope();
       if(state.view==='studio')await refreshAiHistory();
       if(promotionView()&&flashSale.total===null&&!flashSale.error)await loadFlashSale();
-      if(state.view==='exchange')await loadCurrencyRegion();
+      if(state.view==='exchange'||state.view==='rankings'&&platform.isExtension)await loadCurrencyRegion();
       return;
     }
     if(button.dataset.sort){
@@ -4364,9 +4371,11 @@ async function handleClick(event){
         settingsDraft={...readSettingsForm(),key:''};state.apiKey='';render();toast('Key 已清除。');break;
       }
       case 'infringement-info':{
-        modal.innerHTML=dialogLayout('侵权检测','<p>检测及结果筛选已保留入口。原版通过极光账号和配额调用检测服务，授权暂缓接入。</p>',{size:'compact'});
+        modal.innerHTML=dialogLayout('侵权检测','<p>检测及结果筛选已保留入口。原版通过极光账号和配额调用检测服务，授权暂缓接入。</p>'+
+          (platform.isExtension?btn('去运营中心查看','open-risk-products'):''),{size:'compact'});
         modal.showModal();break;
       }
+      case 'open-risk-products':if(platform.isExtension)await openOperationsWebsite('products');break;
       case 'open-traffic-filter':await openTrafficFilter();break;
       case 'traffic-range':await readTrafficRange(Number(button.dataset.days));break;
       case 'traffic-deactivate':confirmProductAction('deactivate',trafficItems().map(p=>p.id));break;
@@ -4404,6 +4413,11 @@ async function handleClick(event){
       case 'preview-product-image':{
         showImagePreview(button.dataset.image);break;
       }
+      case 'domestic-match':{
+        event.stopPropagation();
+        openDomesticMatch(button.dataset.image,button.dataset.title,button);
+        break;
+      }
       case 'refresh-ai-history':await refreshAiHistory();break;
       case 'more-ai-history':studioHistoryFilter.limit+=8;await refreshAiHistory();break;
       case 'preview-ai-result':{
@@ -4435,6 +4449,7 @@ async function handleClick(event){
     }
   }catch(error){toast(error.message);}
 }
+root.addEventListener('mousedown',event=>{if(event.target.closest('.domestic-trigger'))event.stopPropagation();});
 root.addEventListener('click',handleClick);modal.addEventListener('click',handleClick);
 const updateMatchAfterClick=afterPointerClick(modal,{accept:target=>!!target.closest('[data-opportunity-match-view] [data-action="close-modal"]')});
 document.addEventListener('pointerdown',event=>{
@@ -4781,7 +4796,7 @@ async function boot(){
   if(state.view==='opportunities')await loadOpportunities();
   if(state.view==='collections')await loadCollectionScope();
   if(promotionView())await loadFlashSale();
-  if(state.view==='exchange')await loadCurrencyRegion();
+  if(state.view==='exchange'||state.view==='rankings'&&platform.isExtension)await loadCurrencyRegion();
   if(new URLSearchParams(location.search).get('highlightCollect')==='1')highlightOpportunityCollection();
   const nativeIntent=new URLSearchParams(location.search).get('intent');if(nativeIntent)await consumeNativeWorkspaceIntent(nativeIntent);
 }
@@ -4808,6 +4823,6 @@ async function loadCurrencyRegion(){
     await platform.readCurrencyRegion(ctx.epoch).catch(()=>'');
   if(generation!==scopeGeneration)return;
   currencyRegion=region;
-  if(state.view==='exchange')render();
+  if(state.view==='exchange'||state.view==='rankings'&&platform.isExtension)render();
 }
 boot().catch(error=>{root.innerHTML='<p class="boot error-text">加载失败：'+esc(error.message)+'。请使用启动试用脚本或加载完整扩展目录。</p>';});

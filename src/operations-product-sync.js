@@ -1,0 +1,185 @@
+import {PRODUCT_FP_ALGO,productImageAddress,readFingerprint} from './operations-product-fingerprint.js';
+
+const hour=3_600_000;
+const duration=20*hour;
+const limit=9999;
+const validId=value=>typeof value==='string'&&/^\d{1,32}$/.test(value);
+const number=v=>Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):0;
+const region=value=>String(value||'').toUpperCase().replace(/^LOCAL-/,'');
+const invalid=()=>{throw new Error('商品列表不完整，未提交。');};
+const tasks=new Map();
+
+function normalizeItem(p) {
+  if(!validId(p?.id) || typeof p.title!=='string')invalid();
+  return {product_id:p.id,title:p.title,image_url:productImageAddress(p.image)?p.image:null,
+    category_id:String(p.categoryId??''),category_name:String(p.categoryName??''),
+    min_price:p.minPrice??null,max_price:p.maxPrice??null,sku_count:number(p.sku_count),
+    seller_sku:typeof p.seller_sku==='string'?p.seller_sku:'',product_status:number(p.product_status),
+    create_time:number(p.create_time),update_time:number(p.update_time)};
+}
+
+// Only capture fresh READ_PRODUCTS responses in the service worker. The iframe gets
+// a random continuation token. It cannot supply product rows or retrieve the source URL.
+export function createProductPages({sender,epoch,token=crypto.randomUUID()}) {
+  const pages=new Map();
+  let first,ready,closed=false;
+  const {documentId,frameId}=sender;
+  const tabId=sender.tab?.id;
+  const discard=()=>{closed=true;pages.clear();ready=null;};
+  function flush() {
+    if(!ready||!first||closed||pages.size!==Math.ceil(first.total/first.pageSize))return;
+    const items=[];
+    for(let i=1;i<=pages.size;i++)items.push(...pages.get(i));
+    const submit=ready;
+    discard();
+    if(items.length!==first.total||new Set(items.map(i=>i.product_id)).size!==items.length)return;
+    void submit(items).catch(()=>{});
+  }
+  return {
+    token,tabId,discard,get closed(){return closed;},
+    matches(next,version,id) {
+      return !closed && token===id && epoch===version && documentId===next.documentId &&
+        frameId===next.frameId && tabId===next.tab?.id;
+    },
+    enable(callback){if(!closed){ready=callback;flush();}},
+    accept({context,page,pageSize,total,products}) {
+      if(closed)return;
+      if(!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>100 || !Number.isSafeInteger(page)||page<1||
+          !Number.isSafeInteger(total)||total<1||total>limit||page>Math.ceil(total/pageSize)||
+          !context?.sellerId||!context.origin||!Array.isArray(products)||
+          products.length!==Math.min(pageSize,total-(page-1)*pageSize)||pages.has(page))return discard();
+      if(page===1)first={context,pageSize,total};
+      if(!first||first.pageSize!==pageSize||first.total!==total||first.context.sellerId!==context.sellerId||
+        first.context.origin!==context.origin||region(first.context.region)!==region(context.region))return discard();
+      try {pages.set(page,products.map(normalizeItem));} catch {return discard();}
+      flush();
+    }
+  };
+}
+
+// The original silent path only runs in the authorized product loading mode.
+// Manual page reports do not require this flag and never fetch additional pages.
+export function scheduleProductSync({schedule=setTimeout,mode,scope,cached,enabled,preflight,load,now=Date.now}) {
+  return schedule(async()=>{
+    try {
+      if(await mode()!=='vip')return;
+      const site=await scope();
+      if(!site?.sellerId||!site.region||!site.bindingKey||!site.origin||!await enabled(site))return;
+      const saved=await cached(site);
+      if(saved?.complete && saved.updatedAt>now()-duration)return;
+      const answer=await preflight(site);
+      if(answer?.run!==true||answer.shop_id!==site.sellerId)return;
+      await load(site,{silent:true});
+    }catch{/* Unsupported, logged out or switched shops. Leave the local cache alone. */}
+  },60000);
+}
+
+export function preflightUntil(reply,at) {
+  if(reply?.run===true||!reply)return at+6*hour;
+  if(typeof reply.next_sync_at==='number' && reply.next_sync_at>at)return reply.next_sync_at;
+  const reason=reply.reason??reply.skip;
+  if(['preflight_failed','recent'].includes(reason))return at+6*hour;
+  return at+(reason==='owned_by_other'?7*24*hour:duration);
+}
+
+async function attachFingerprints(items,local,cacheKey,read,check) {
+  const cache=(await local.get(cacheKey).catch(()=>({})))[cacheKey]||{};
+  const used=Object.create(null),todo=new Map(),fresh=new Set();
+  const uris=items.map(p=>productImageAddress(p.image_url)?.uri);
+  items.forEach((p,i)=>{
+    const id=uris[i];
+    if(!id)return;
+    if(cache[id]?.algo===PRODUCT_FP_ALGO && /^[a-f0-9]{16}$/.test(cache[id].hash))used[id]=cache[id];
+    else if(!todo.has(id))todo.set(id,p.image_url);
+  });
+  const jobs=[...todo.entries()];
+  for(let offset=0;offset<jobs.length;offset+=200) {
+    const part=jobs.slice(offset,offset+200);
+    let next=0;
+    await Promise.all(Array.from({length:Math.min(4,part.length)},async()=>{
+      while(next<part.length){
+        const [id,url]=part[next++];
+        await check();
+        const fp=await read(url).catch(()=>null);
+        if(fp?.algo===PRODUCT_FP_ALGO){used[id]=fp;fresh.add(id);}
+      }
+    }));
+    await check();
+    await local.set({[cacheKey]:used}).catch(()=>{});
+  }
+  return items.map((item,i)=>{
+    const uri=uris[i],fp=used[uri];
+    return {item:fp?{...item,image_fp:fp.hash,image_fp_trim:fp.trimHash??null,image_low_info:fp.lowInformation,
+      fp_algo:fp.algo}:item,computed:fresh.has(uri)};
+  });
+}
+
+export async function uploadCatalog({items,total,scope,account,assertPage,request,now=Date.now,local,
+    read=readFingerprint,refresh=async()=>{},silent=false}) {
+  const identity=JSON.stringify([...account,scope.bindingKey,scope.key]);
+  const clockKey='operationsProductSync:'+identity;
+  if(tasks.has(clockKey))return {skip:'running'};
+  if(!Number.isSafeInteger(total)||total<0||!Array.isArray(items))invalid();
+  if(!total||total>limit)return {skip:total?'too_many':'empty'};
+  const ids=items.map(p=>p.product_id);
+  if(ids.length!==total||!ids.every(validId)||new Set(ids).size!==total)invalid();
+  tasks.set(clockKey,true);
+  const write=state=>local.set({[clockKey]:state});
+  let task,clock;
+  const send=async (action,extra={})=>{
+    await assertPage();
+    return request('products/'+action,{...scope,...(silent?{silent:true}:{}),...extra});
+  };
+  try{
+    await assertPage();
+    clock=(await local.get(clockKey))[clockKey];
+    if(clock?.pending) {
+      // A lost response is never an invitation to replay a write.
+      let result;
+      try{result=await send('status',{sync_key:clock.pending,includeNext:true});}
+      catch(error) {
+        if(error.status!==409||error.scopeChanged)throw error;
+        // Login rotated. Preserve the old token for reconciliation. Never resend
+        // that generation. Only a fresh verified source can open another run.
+        await local.set({[clockKey+':unconfirmed:'+clock.pending]:clock});
+        result={status:'incomplete'};
+      }
+      if(result?.status==='completed') {
+        await write({until:Number.isSafeInteger(result.next_sync_at)?result.next_sync_at:(clock.startedAt??now())+duration});
+        await assertPage();
+        await refresh().catch(()=>{});
+        return result;
+      }
+      if(result?.status!=='incomplete')return {skip:'unconfirmed'};
+    }
+    if(clock?.until>now())return {skip:'local_recent'};
+    task=await send('begin',{total,supports_incremental:true});
+    if(!task?.sync_key||task.skip) {
+      await write({until:task?.skip==='recent'&&task.next_sync_at>now()?task.next_sync_at:now()+duration});
+      return {skip:task?.skip||'unconfirmed'};
+    }
+    const sync_key=task.sync_key;
+    const startedAt=now();
+    await write({startedAt,until:startedAt+hour,pending:sync_key});
+    const prepared=await attachFingerprints(items,local,'operationsProductImages:'+PRODUCT_FP_ALGO+identity,read,assertPage);
+    const since=Number(task.since_update_time);
+    const incremental=task.mode==='incremental'&&Number.isFinite(since)&&since>0;
+    const rows=prepared.filter(({item,computed})=>!incremental||computed||!(item.update_time>0)||
+      !Number.isFinite(Number(item.update_time))||item.update_time>=since).map(row=>row.item);
+    const size=Math.max(1,Math.min(200,Math.trunc(Number(task.batch_size))||200));
+    for(let index=0,no=1;index<rows.length;index+=size,no++) {
+      const batch=rows.slice(index,index+size);
+      const response=await send('upload',{sync_key,batch_no:no,items:batch});
+      if(response?.written!==batch.length)invalid();
+    }
+    const result=await send('complete',{sync_key,product_ids:ids});
+    if(result?.status!=='completed')return {skip:'unconfirmed'};
+    await write({until:now()+duration});
+    await assertPage();
+    await refresh().catch(()=>{});
+    return result;
+  }catch(error) {
+    if(!task && !error.scopeChanged && ![401,403,409].includes(error.status))await write({...clock,until:now()+hour}).catch(()=>{});
+    throw error;
+  }finally{tasks.delete(clockKey);}
+}

@@ -90,6 +90,15 @@ function install({shops,account,now}){
         state.enabled=enabled;
         return ok({healthEnabled:enabled});
       }
+      if(type==='OPERATIONS_PRODUCT_FLAGS'){
+        state.flags??={risk_badges_enabled:false,product_auto_sync_enabled:false};
+        if(message.name){
+          state.flagChanges??=[];
+          state.flagChanges.push(message.name);
+          state.flags[message.name]=enabled;
+        }
+        return ok({...state.flags});
+      }
     }
     state.unexpected.push(type);
     return {ok:false,error:'Unexpected action or account scope'};
@@ -459,6 +468,18 @@ try{
   await toggle.check();
   await page.locator('[data-ops-health-switch]:enabled:checked').waitFor();
   assert.deepEqual(await writes(),[{keys:[b.key],ignored:true},{keys:[b.key],ignored:false},{enabled:false},{enabled:true}]);
+  const auto=page.getByRole('switch',{name:'商品自动同步'});
+  const badges=page.getByRole('switch',{name:'商品风险徽标'});
+  await auto.check();
+  await page.locator('[data-ops-product-auto]:enabled:checked').waitFor();
+  await badges.check();
+  await page.locator('[data-ops-risk-badges]:enabled:checked').waitFor();
+  await auto.uncheck();
+  await page.locator('[data-ops-product-auto]:enabled:not(:checked)').waitFor();
+  assert.equal(await badges.isChecked(),true);
+  assert.equal(await toggle.isChecked(),true);
+  assert.deepEqual(await page.evaluate(()=>opsFixture.flagChanges),
+    ['product_auto_sync_enabled','risk_badges_enabled','product_auto_sync_enabled']);
 
   await page.locator('[data-nav=violations]').click();
   await loaded();

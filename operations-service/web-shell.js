@@ -13,6 +13,11 @@ const symbols = {
   reviews:'M3 4h18v13H9l-6 4z M7 9h10 M7 13h7',
   rate:'M4 20V5 M4 20h17 M8 13l4-4 3 3 6-8',
   products:'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M8 5l9 5',
+  keywords:'M3 3h10l8 8-10 10-8-8z M8 8h.1',
+  'penalty-library':'M4 3h13v17H4z M8 7h5 M8 11h5 M20 6v15',
+  selection:'M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0 M6 11h2l2-4 2 6 2-3',
+  ads:'M3 9h5l12-5v16L8 15H3z M8 9v6l2 6H6l-2-6',
+  'ads/rules':'M3 6h18 M3 12h18 M3 18h18 M7 4v4 M16 10v4 M10 16v4',
   rail:'M3 4h18v16H3z M10 4v16',
   top:'M3 4h18v16H3z M3 10h18',
   sync:'M3 10h4l3-6 4 16 3-9h4',
@@ -21,13 +26,15 @@ const symbols = {
 };
 export const icon=(key,size=18)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${symbols[key]||symbols.home}"/></svg>`;
 
-const groups = [['店铺',['shops','health','deposits','funds']],['风控',['violations']]];
+const groups = [['店铺',['shops','health','deposits','funds']],['风控',['violations','products','keywords','penalty-library']],
+  ['选品与货源',['selection','sourcing']],['广告',['ads','ads/rules']]];
 function navigation(page) {
-  const anchor=key=>`<a href="${pathFor(key)}" title="${pages[key]}" ${key===page?'aria-current="page"':''}>${icon(key)}<span>${pages[key]}</span></a>`;
+  const anchor=key=>key==='sourcing'?`<a href="https://huopan.91jiguang.com/" title="极光货盘" target="_blank" rel="noopener noreferrer">${icon('external')}<span>极光货盘</span></a>`:
+    `<a href="${pathFor(key)}" title="${pages[key]}" ${key===page?'aria-current="page"':''}>${icon(key)}<span>${pages[key]}</span></a>`;
   return `<nav class="web-nav" aria-label="TK运营中心"><strong>星轨</strong>
     ${anchor('home')}${anchor('intro')}
     ${groups.map(([name,keys])=>`<details class="web-group"><summary>${name}</summary>
-      <div>${keys.map(anchor).join('')}</div></details>`).join('')}
+      <div><span class="web-group-name" aria-hidden="true">${name}</span>${keys.map(anchor).join('')}</div></details>`).join('')}
     <button type="button" data-rail-fold></button></nav>`;
 }
 

@@ -8,6 +8,7 @@ import {getPromotionSnapshot,savePromotionSnapshot,invalidatePromotionSnapshot,c
 import {createPromotionExclusionStore} from './promotion-exclusions.js';
 import {readShopHealth,fetchShopHealthRequestInPage} from './shop-health-adapter.js';
 import {createOperationsBridge} from './operations-bridge.js';
+import {createProductPages} from './operations-product-sync.js';
 import {readUiAppearance,uiAppearanceKeys} from './ui-appearance.js';
 import {searchOpportunityCollection,searchDomesticCollectionProductsRaw,saveOpportunitySubmittedIds,saveOpportunitySubmissionRecord} from './opportunity-actions.js';
 import {submitOpportunityRelation,fetchOpportunityRelationInPage} from './opportunity-write-adapter.js';
@@ -36,6 +37,7 @@ installWorkbenchBridge({chromeApi:chrome,createExecutor:createWorkbenchExecutor,
 installDuohongBridge({chromeApi:chrome,validatePanel:erpPanels.check});
 chrome.tabs.onRemoved.addListener(tabId=>{void erpPanels.clear(tabId);});
 const pendingMetrics=new Map();
+const productReports=new Map();
 const activeProductWrites=new Set();
 const activeFlashWrites=new Set();
 const activeMiaoshouWrites=new Set();
@@ -54,7 +56,10 @@ function pendingMatches(value,token){
 const scopeError=message=>Object.assign(new Error(message),{scopeChanged:true});
 const samePageOrigin=(left,right)=>{try{return new URL(left).origin===new URL(right).origin;}catch{return false;}};
 const metricKey=sender=>`${sender.tab?.id}:${sender.frameId}`;
-function dropMetrics(tabId){for(const [key,entry] of pendingMetrics)if(entry.tabId===tabId)pendingMetrics.delete(key);}
+function dropMetrics(tabId){
+  for(const [key,entry] of pendingMetrics)if(entry.tabId===tabId)pendingMetrics.delete(key);
+  for(const [key,entry] of productReports)if(entry.tabId===tabId){entry.discard();productReports.delete(key);}
+}
 const epochsReady=chrome.storage.session.get('pageEpochs').then(data=>{for(const [id,epoch] of Object.entries(data.pageEpochs||{}))epochs.set(Number(id),epoch);});
 chrome.runtime.onInstalled.addListener(()=>{
   chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
@@ -753,6 +758,14 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         !options.scopeOnly && !options.countOnly && !options.metricsOnly
         ? operationsBridge.beginProductList(sender,before.epoch).catch(()=>null) : null;
       options.reportShopCount=!!summary;
+      if(summary) {
+        productReports.get(key)?.discard();
+        productReports.set(key,createProductPages({sender,epoch:before.epoch}));
+      }
+      const candidate=productReports.get(key);
+      const reportPages=summary || (options.storeList && page>1 && !options.scopeOnly && !options.metricsOnly &&
+        !options.countOnly && candidate?.matches(sender,before.epoch,message.options.productReportToken)) ? candidate : null;
+      if(reportPages)options.captureCatalog=true;
       const hasNativeListRoute=!options.scopeOnly&&route.tools.some(tool=>tool.id==='products')&&new URL(before.url).origin!=='https://seller.tiktokshopglobalselling.com';
       let response;
       let pageContext;
@@ -787,9 +800,16 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         throw new Error('商品读取脚本未能返回数据。请重新加载扩展并刷新商家页面。');
       }
       const {metricsRead,shopReceipt,...data}=response.data;
+      if(reportPages) {
+        reportPages.accept(data);
+        if(page===1 && !reportPages.closed && data.hasMore)data.productReportToken=reportPages.token;
+        for(const product of data.products){delete product.sku_count;delete product.seller_sku;}
+        if(reportPages.closed && productReports.get(key)===reportPages)productReports.delete(key);
+      }
       if(summary && shopReceipt && data.page===1){
         const {context,total}=data;
-        void summary.then(report=>report?.(shopReceipt,context,total)).catch(()=>{});
+        void summary.then(report=>report ? report(shopReceipt,context,total,reportPages):reportPages.discard())
+          .catch(()=>reportPages.discard());
       }
       if(!metricsRead){const ticket=pendingMetrics.get(key);if(ticket&&ticket.documentId===sender.documentId&&ticket.scope.epoch===before.epoch&&data.context?.sellerId===ticket.metricsRead.sellerId)for(const product of data.products)ticket.allowedProductIds.add(product.id);return data;}
       for(const [oldKey,entry] of pendingMetrics)if(entry.expiresAt<Date.now())pendingMetrics.delete(oldKey);

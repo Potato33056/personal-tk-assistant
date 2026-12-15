@@ -16,11 +16,40 @@ try{
     table.addEventListener('change',event=>{const row=event.target.closest('tr');row.classList.toggle('core-table-row-checked',event.target.checked);props.rowSelection.selectedRowKeys=[...table.querySelectorAll('tbody tr[data-row]')].filter(tr=>tr.querySelector('input').checked).map(tr=>tr.dataset.row);});
     const context={sellerId:'7496314056348436617',region:'TH',origin:location.origin};window.fixture={module,adapter,context,props,opens:[],metrics:[],saved:[],busy:false,holdNext:false,wrongContext:false};const f=window.fixture;
     f.bridge={getState:async()=>({context,config:module.cleanNativeProductConfig(),titleRegion:'TH',showDay:30,filter:{isShowDetailConfigs:false,impression_cnt_range_min:0,impression_cnt_range_max:0}}),selection:async()=>({...adapter.readNativeProductSelectionInPage(location.href),context}),metrics:async options=>{f.metrics.push(options);if(f.holdNext){f.holdNext=false;await new Promise(resolve=>f.release=resolve);}return {context:f.wrongContext?{...context,sellerId:'different'}:context,stats:options.visibleIds.flatMap(id=>id==='7496314056348436617'?[[id,{order_cnt:0,impression_cnt:0,gmv:{amount_formatted:'฿0.00'},product_card_ctr:.025}]]:id==='2'?[[id,{order_cnt:5,impression_cnt:100}]]:[])};},open:async intent=>{f.opens.push(intent);return intent.action==='title'?{successCount:intent.targetIds.length,failCount:0,succeededIds:intent.targetIds}:{opened:true};},savePreferences:async value=>f.saved.push(value),close:async()=>{f.closed=true;}};
+    f.riskReads=0;
+    f.bridge.risks=async(expected)=>{
+      if(expected.sellerId!==context.sellerId)throw Error('错误店铺');
+      f.riskReads++;
+      if(f.holdRisks)await new Promise(resolve=>f.releaseRisks=resolve);
+      return {enabled:true,centerUrl:'https://operations.invalid/tk/products',
+        summary:{total:2,on_sale:1,detected_at:Date.now(),days_ago:0},risks:[
+          {product_id:'7496314056348436617',level:'high',reasons:['图片相似','<b>模拟标题</b>']},
+          {product_id:'2',level:'medium',reasons:[],removed:true}
+        ]};
+    };
     f.shadow=document.querySelector('#host').attachShadow({mode:'open'});
     const tools=document.createElement('div');f.shadow.append(tools);
     f.ui=module.mountNativeProductTools(tools,{bridge:f.bridge,onBusy:value=>f.busy=value});
   });
   await page.getByText('已选 0 件').waitFor();assert.equal(await page.locator('[data-native-exposure]').isChecked(),false);assert.equal(await page.locator('[data-native-ai]').isChecked(),false);assert.equal(await page.locator('[data-native-action=video]').isDisabled(),true);assert.equal(await page.locator('[data-native-action=material]').count(),0);checks.push('原默认开关、真实未接视频及原素材默认隐藏');
+  const badge=page.locator('[data-xg-native-risk][data-level=high]');
+  await badge.waitFor();
+  assert.equal(await page.locator('[data-xg-native-risk]').count(),2);
+  assert.match(await page.locator('.tk-risk-summary').innerText(),/2 个疑似侵权商品（1 个仍在售）/);
+  await badge.hover();
+  const destination=badge.getByRole('link',{name:'去运营中心查看'});
+  await destination.waitFor();
+  assert.equal(await destination.getAttribute('href'),'https://operations.invalid/tk/products');
+  assert.equal(await destination.getAttribute('target'),'_blank');
+  assert.equal(await destination.getAttribute('rel'),'noopener noreferrer');
+  assert.equal(await badge.locator('li b').count(),0);
+  assert.match(await badge.innerText(),/<b>模拟标题<\/b>/);
+  const removed=page.locator('[data-xg-native-risk][data-removed]');
+  await removed.focus();
+  assert.match(await removed.innerText(),/商品已下架/);
+  assert.match(await removed.innerText(),/与判罚商品部分相似/);
+  assert.equal(await page.locator('tr[data-row="2"] input').isChecked(),false);
+  checks.push('高/中风险和已下架提示不修改选择，原因按纯文本，链接固定指向当前站点的侵权商品页');
   await page.locator('[data-native-action=download]').click();assert.deepEqual(await page.evaluate(()=>fixture.opens[0].targetIds),['7496314056348436617','2','3']);assert.equal(await page.evaluate(()=>fixture.opens[0].detailMode),'advanced');
   await page.locator('[data-native-ai]').check();assert.equal(await page.evaluate(()=>fixture.opens.length),1);await page.locator('[data-native-action=start]').click();await page.waitForFunction(()=>fixture.opens.length===2&&!fixture.busy);assert.deepEqual(await page.evaluate(()=>fixture.opens[1].targetIds),['7496314056348436617','3']);assert.equal(await page.evaluate(()=>fixture.opens[1].salesCount),1);await page.locator('[data-native-ai]').uncheck();checks.push('无勾选原图当前页；标题原DOM销量排除且只发iframe intent');
   await page.locator('tr[data-row="2"] input').check();
@@ -52,6 +81,9 @@ try{
     }));
     const expected=[true,theme==='dark'?'rgb(27, 51, 88)':'rgb(240, 245, 255)',theme==='dark'?'rgb(234, 240, 250)':'rgb(23, 36, 59)',density==='compact'?'8px':'12px',density==='compact'?'12px':'16px'];
     assert.deepEqual(actual,[expected,expected],theme+' '+density);
+    assert.deepEqual(await badge.evaluate(node=>[getComputedStyle(node).color,getComputedStyle(node).paddingTop]),
+      [theme==='dark'?'rgb(255, 150, 158)':'rgb(191, 53, 65)',density==='compact'?'1px':'2px']);
+    assert.equal(await page.evaluate(()=>fixture.riskReads),1);
   }
   await page.waitForTimeout(700);assert.equal(await page.evaluate(()=>fixture.metrics.length),before);checks.push('自身曝光插入不反复触发读取');
   assert.deepEqual(await page.evaluate(()=>fixture.merchantState()),await page.evaluate(()=>fixture.beforeTheme));
@@ -65,6 +97,21 @@ try{
   await page.evaluate(()=>fixture.holdNext=true);await page.locator('[data-native-day]').selectOption('7');await page.waitForFunction(()=>!!fixture.release);await page.locator('[data-native-day]').selectOption('15');await page.evaluate(()=>fixture.release());await page.waitForFunction(()=>document.querySelectorAll('.tk-native-exposure[data-show-day="15"]').length===2);assert.equal(await page.locator('.tk-native-exposure[data-show-day="7"]').count(),0);checks.push('切天数后晚到旧曝光丢弃，新日范围继续读取');
   await page.screenshot({path:path.join(reports,'native-product-tools-desktop.png'),fullPage:true});await page.setViewportSize({width:390,height:844});await page.locator('[data-native-action=cleanup]').click();await page.locator('[data-native-detail]').check();await page.screenshot({path:path.join(reports,'native-product-tools-mobile.png'),fullPage:true});const bounds=await page.getByRole('dialog').boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=391);checks.push('桌面及390px原11字段筛选modal无横向溢出');await page.locator('[data-native-action=cancel]').click();
   await page.evaluate(()=>{const row=document.querySelector('tr[data-row="7496314056348436617"]');row.querySelector('span').textContent='ID: 9';row.dataset.row='9';fixture.props.data[0].product_id='9';fixture.props.rowSelection.selectedRowKeys=['9'];});await page.waitForTimeout(500);assert.equal(await page.locator('.tk-native-exposure[data-product-id="7496314056348436617"]').count(),0);checks.push('原行复用ID变化清理旧曝光，不把旧stats挂新商品');
+  assert.equal(await badge.count(),0);
+  assert.equal(await removed.count(),1);
+  await removed.focus();
+  const popover=await removed.locator('> span').boundingBox();
+  assert.ok(popover.x>=0&&popover.x+popover.width<=390);
+  await page.evaluate(async()=>{
+    const f=fixture;
+    f.holdRisks=true;
+    const waiting=f.ui.refreshRisks();
+    await f.ui.refreshRisks(true);
+    f.releaseRisks();
+    await waiting;
+  });
+  assert.equal(await page.locator('[data-xg-native-risk],.tk-risk-summary').count(),0);
+  checks.push('390px 徽标明细不溢出，复用商品行、关闭开关和迟到结果不残留旧徽标');
   await page.evaluate(()=>{fixture.wrongContext=true;void fixture.ui.refresh();});await page.getByText('页面或店铺已切换，本次曝光已丢弃').waitFor();assert.equal(await page.locator('.tk-native-exposure').count(),0);checks.push('错店指标整批丢弃并清旧展示');
   await page.evaluate(()=>{fixture.ui.destroy();fixture.appearance.destroy();});assert.equal(await page.locator('.tk-native-exposure-row').count(),0);assert.equal(await page.locator('.tk-native-exposure').count(),0);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);fs.writeFileSync(path.join(reports,'native-product-tools-check.json'),JSON.stringify({passed:true,checks,unexpectedRequests:unexpected,pageErrors:errors,scope:'真实native renderer/MAIN选择器，已提交React与metrics/open为离线fixture；无真实店铺/AI/商品写入',screenshots:['native-product-tools-desktop.png','native-product-tools-mobile.png']},null,2));console.log(JSON.stringify({passed:true,checks:checks.length,unexpectedRequests:unexpected.length,report:'reports/native-product-tools-check.json'}));

@@ -6,7 +6,9 @@ import {depositRow, financeScope} from './web-money.js';
 import {demoRates} from './web-demo.js';
 
 export const pages = {home:'数据大盘', intro:'功能介绍', shops:'店铺管理', health:'健康与评价',
-  deposits:'保证金管理', funds:'在途资金', violations:'违规记录'};
+  deposits:'保证金管理', funds:'在途资金', violations:'违规记录',products:'侵权商品',keywords:'侵权词库','penalty-library':'判罚库与品牌词',
+  selection:'TK截流选品',ads:'TikTok 广告','ads/rules':'自动规则'};
+export const restrictedPages = new Set(['selection','ads','ads/rules']);
 export const pathFor = page => page === 'home' ? '/tk' : '/tk/' + page;
 export const regionName = shop => healthCountryName(shop.region) || '—';
 export const pageSize = 20;
@@ -15,6 +17,9 @@ const finance = ['shop','currency','closed','shelf','sort','size'];
 const sortable = ['sort','direction'];
 const fields = {home:[...common,'groupSort','groupDirection'], intro:[], shops:[...common,'shop','tag','shelved',...sortable], health:[...common,'shop','unreplied','kind',...sortable],
   deposits:[...finance,'issue','withdraw','direction','groupSort','groupDirection'], funds:finance,
+  products:['keyword','shop','tab','penalized','include','removed','level','size',...sortable],
+  keywords:['keyword','audience','audit','size'],'penalty-library':['keyword','region','status','size',...sortable],
+  selection:[],ads:[],'ads/rules':[],
   violations:[...common,'shop','period','appeal','dueDays','kind','reason','punishment',...sortable,'storeQuery','unreplied','storeKind']};
 const day = 86400000;
 const paramName = key => key === 'period' ? 'days' : key;
@@ -131,6 +136,8 @@ export function shelfConfirmed(target, overview) {
 
 export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
   const view = {...input, shop:shopKey(shops,input.shop)};
+  if (restrictedPages.has(view.page))return {view,now};
+  if (['products','keywords','penalty-library'].includes(view.page)) return {shops,stores:shops,view,now,demo};
   if (['deposits','funds'].includes(view.page)) return financeScope(shops,view,now,demo ? demoRates : undefined);
   const term = (view.page === 'violations' ? view.storeQuery : view.keyword)?.toLowerCase();
   const selected = shops.filter(shop => {

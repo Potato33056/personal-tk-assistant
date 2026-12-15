@@ -10,6 +10,8 @@ import {Pool} from 'pg';
 import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot} from '../src/operations-model.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
 import {financeDetails, publicShopSummary} from './finance-summary.mjs';
+import {productFlags,productSchema,productSync} from './product-sync.mjs';
+import {badgeRows,changeKeyword,productPage,webRiskCounts} from './product-risk.mjs';
 
 const hour = 3600000;
 const day = hour * 24;
@@ -68,6 +70,7 @@ const schema = `
     seller_id text NOT NULL, region text NOT NULL, attempted_at bigint NOT NULL,
     PRIMARY KEY (device_id, binding_key, seller_id, region)
   );
+  ${productSchema}
 `;
 
 function shopRecord(row, shelved = false, web = false) {
@@ -120,6 +123,7 @@ async function overview(db, fixtureMode, web) {
     if (!active.length) return []; // Retain the snapshot in storage after a simulated unbind.
     return [shopRecord(shop, active.every(grant => grant.shelved), web)];
   });
+  if(web && visible.length)await webRiskCounts(db,visible);
   return {healthEnabled, shops:visible, ...(bindings.length ? {bindings} : {})};
 }
 
@@ -143,6 +147,7 @@ async function changeBinding(tx, input, unbind) {
     await tx.query('UPDATE operations_bindings SET revoked = true, revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
     // Refuse late finishes without deleting snapshots, clocks or the site's own ignore flag.
     await tx.query('UPDATE operations_shops SET sync_device = NULL, summary_request = NULL WHERE shop_key = ANY($1::text[])', [keys]);
+    await tx.query('UPDATE operations_product_runs SET cancelled=true WHERE shop_key=ANY($1::text[]) AND completed_at IS NULL',[keys]);
   } else {
     await tx.query('UPDATE operations_bindings SET shelved = $2, revision = revision + 1 WHERE binding_key = $1', [bindingKey, shelved]);
   }
@@ -238,12 +243,13 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/app.css', './web.css', 'text/css; charset=utf-8'],
     ['/web-layout.css','./web-layout.css','text/css; charset=utf-8'],
     ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-details', 'web-table', 'web-money', 'web-finance',
-      'web-shell', 'web-charts', 'web-overview', 'web-intro'].map(name =>
+      'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
   ].map(async ([route, file, type]) => [route, {data: await readFile(new URL(file, import.meta.url)), type}])));
-  for (const page of ['/tk', '/tk/intro', '/tk/shops', '/tk/health', '/tk/violations', '/tk/deposits', '/tk/funds']) assets.set(page, assets.get('/'));
+  for (const page of ['/tk', '/tk/intro', '/tk/shops', '/tk/health', '/tk/violations', '/tk/deposits', '/tk/funds',
+    '/tk/products','/tk/keywords','/tk/penalty-library','/tk/selection','/tk/ads','/tk/ads/rules']) assets.set(page, assets.get('/'));
   // The website and its Node tests use the same relative imports. Only these source modules are public.
   for (const path of ['/operations-model.js', '/operations-ui.js']) assets.set('/src' + path, assets.get(path));
   // Older service bundles omit the plugin's region labels and suggestion renderer.
@@ -342,6 +348,7 @@ export async function createOperationsService({db, webOrigin, username, password
         }
       }
       if (req.method === 'GET') {
+        if (pathname === '/api/v1/device/product-flags') return json(200,await productFlags(db));
         if (pathname === '/api/v1/device/health') {
           return json(200, {healthEnabled: (await findOwner()).health_enabled});
         }
@@ -352,6 +359,27 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if (req.method !== 'POST') throw fail(405, '请求方法不支持。');
       const input = await body(req);
+      if(pathname==='/api/v1/products')return json(200,await productPage(db,input));
+      if(pathname==='/api/v1/device/products/risks')return json(200,await badgeRows(db,input));
+      if(/^\/api\/v1\/keywords\/(add|remove)$/.test(pathname)){
+        return json(200,await db.transaction(async tx=>{
+          const auth=await tx.query('SELECT 1 FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
+          if(!auth.rows.length)throw fail(401,'请重新登录星轨。');
+          return changeKeyword(tx,pathname.split('/').pop(),input,now);
+        }));
+      }
+      if(pathname==='/api/v1/device/product-flags') {
+        const flags=await db.transaction(async tx=>{
+          const auth=await tx.query('SELECT 1 FROM operations_devices WHERE digest=$1 AND expires_at>$2 FOR SHARE',[deviceDigest,now()]);
+          if(!auth.rows.length)throw fail(401,'登录已失效。');
+          return productFlags(tx,input);
+        });
+        return json(200,flags);
+      }
+      if(/^\/api\/v1\/device\/products\/(preflight|begin|upload|complete|status)$/.test(pathname)) {
+        const action=pathname.split('/').pop();
+        return json(200,await db.transaction(tx=>productSync(tx,action,input,deviceDigest,now)));
+      }
       if (pathname === '/api/v1/finance/details') return json(200, await financeDetails(db, input));
       if (webLogin) {
         await authenticate(input);
@@ -416,7 +444,14 @@ export async function createOperationsService({db, webOrigin, username, password
       if (pathname === '/api/v1/device/shops/status') {
         const shop = sellerIdentity(input.shop);
         const {rows:[grant]} = await db.query('SELECT revoked FROM operations_bindings WHERE binding_key = $1', [shop.bindingKey]);
-        return json(200, {bound: grant?.revoked === false, ...(grant?.revoked ? {revoked:true} : {})});
+        const status = {bound: grant?.revoked === false, ...(grant?.revoked ? {revoked:true} : {})};
+        // A grant may cover several sites. Badge caches require the exact, unambiguous link.
+        if (input.productSite === true) {
+          status.productSite = status.bound && (await badgeRows(db, {
+            key: operationsShopKey(shop), bindingKey: shop.bindingKey
+          }, {statusOnly:true})).enabled;
+        }
+        return json(200, status);
       }
       if (pathname === '/api/v1/device/shops/bind') {
         const shop = sellerIdentity(input.shop);
@@ -452,7 +487,8 @@ export async function createOperationsService({db, webOrigin, username, password
           if (pathname.endsWith('/start')) {
             const shop = sellerIdentity(input?.shop);
             if (!sellerGrant(shop.bindingKey)) return {skipped:'unbound'};
-            return startShopSummary(tx, operationsShopKey(shop), shop.bindingKey, deviceDigest, input.observedAt, now, input.financeVersion);
+            const start=await startShopSummary(tx, operationsShopKey(shop), shop.bindingKey, deviceDigest, input.observedAt, now, input.financeVersion,input.productVersion);
+            return start.sequence && input.productVersion===1 ? {...start,productVersion:1}:start;
           }
           return finishShopSummary(tx, input, deviceDigest, now, fixtureMode);
         });

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-15 · 运营中心增补 155～206。** 从 `ed4371f` 接续，见[商品与风控交接](operations-same-account-handoff.md#ops-products)、[本机验收](ui-acceptance-checklist.md#ops-products)及[206 项总表](operations-inventory.md)。已验商品分批、风险回流、个人词、三页、销量榜和国内同款入口。总表 17、18、24、30、32、33 的外站与真实来源仍待核。13 个站内入口中 3 个仅公开登录提示。星轨 0.2.118、比特 R5、广州及正式包未更新。
+
 **2026-12-15 · 数据大盘和原五页 96～116、121～126。** 在 `b2f8e21` 之上更新专项增补，本机模拟验收通过。星轨 0.2.118、比特 R5 与广州部署状态未改。见[专项总表](operations-inventory.md)、[开发交接](operations-same-account-handoff.md#ops-dashboard)和[本机验收](ui-acceptance-checklist.md#ops-dashboard)。
 
 **2026-12-15 · 保证金、在途与回款 130～154。** 关联 02、07、29、30。已接两个资金页、首页 100 和 103、站点摘要 129。只读查询、时区和单侧失败已在本机验证。真实汇率、退款映射、状态枚举、人工标记和导出待核，不改双机及原有联测记录。见[专项总表](operations-inventory.md)、[开发交接](operations-same-account-handoff.md#ops-finance)和[本机验收](ui-acceptance-checklist.md#ops-finance)。

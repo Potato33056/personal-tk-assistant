@@ -188,6 +188,43 @@
 .pending-workspace .secondary-empty { align-content: center; min-height: 224px; gap: 8px }
 .pending-workspace .secondary-empty h2 { margin: 0 }
 .main .hotsale-frame { border-radius: var(--xg-panel-radius) }
+.ranking-panel { gap: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--xg-panel-radius); background: var(--surface) }
+.ranking-panel-head {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--xg-gap);
+  padding: 4px var(--xg-pad); color: var(--muted);
+}
+.ranking-panel-head span { padding-block: 8px }
+.ranking-panel-head [role=alert] { color: var(--danger) }
+.ranking-panel-head a {
+  margin-inline-start: auto; display: inline-flex; align-items: center; min-height: 44px;
+  color: var(--accent); text-underline-offset: 3px;
+}
+.ranking-panel-body iframe {
+  display: block; border: 0; border-top: 1px solid var(--line); width: 100%;
+  min-height: 480px; height: max(480px, calc(100dvh - 180px));
+}
+
+/* Preserve the fixed height of virtual product rows and their image preview. */
+.product-info .domestic-thumbnail { display: grid; justify-items: center; flex: 0 0 54px }
+.product-table .domestic-thumbnail .product-image-preview img { display: block; width: 44px; height: 44px }
+.product-info .domestic-trigger {
+  border: 0; padding: 0 2px; background: transparent; color: var(--accent);
+  line-height: 18px; min-height: 18px; font-size: 12px; white-space: nowrap;
+}
+.product-info .domestic-trigger:is(:hover,:focus-visible) { text-decoration: underline; text-underline-offset: 2px }
+dialog.domestic-drawer[open] {
+  position: fixed; inset: auto 0 0; margin: 0; width: 100%; height: 90dvh; max-height: 90dvh;
+  display: flex; flex-direction: column; overflow: hidden; padding: 0;
+  border-radius: var(--xg-dialog-radius) var(--xg-dialog-radius) 0 0;
+}
+.domestic-drawer header { display: flex; gap: var(--xg-gap); align-items: center; padding: var(--xg-row-pad) var(--xg-pad); border-bottom: 1px solid var(--line) }
+.domestic-drawer h2 { flex: none; margin: 0; font-size: 16px }
+.domestic-drawer header span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted) }
+.domestic-drawer header button { flex: none }
+.domestic-drawer iframe { display: block; width: 100%; min-height: 0; flex: 1; border: 0 }
+@media (max-width: 600px) {
+  .product-info .domestic-trigger, .domestic-drawer header button { min-height: 44px }
+}
 
 @container secondary (max-width: 850px) {
   .currency-workspace .currency-calculator { grid-template-columns: minmax(0, 1fr) }

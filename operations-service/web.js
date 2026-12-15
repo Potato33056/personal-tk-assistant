@@ -1,8 +1,11 @@
-import {pages, pageUrl, pathFor, readView, websiteScope, shelfTargets, shelfConfirmed} from './web-filters.js';
+import {pages, pageUrl, pathFor, readView, websiteScope, shelfTargets, shelfConfirmed,restrictedPages} from './web-filters.js';
 import {renderWebsite} from './web-dashboard.js';
 import {confirmShelf, handleDetails, openDialog} from './web-details.js';
 import {financeAction} from './web-finance.js';
 import {demoShops} from './web-demo.js';
+import {demoCatalog} from './web-product-demo.js';
+import {catalogView} from './web-product-model.js';
+import {productAction} from './web-products.js';
 import {createUiAppearance} from './ui-appearance.js';
 import {installShell} from './web-shell.js';
 import {mountGlobe} from './web-intro.js';
@@ -140,14 +143,38 @@ function updateShelfButtons() {
 
 function render() {
   const empty = !data.shops.length;
-  const demo = empty && showDemo;
+  const view=readView(new URL(location.href));
+  const isCatalog=['products','keywords','penalty-library'].includes(view.page);
+  const demo = !restrictedPages.has(view.page) && empty && showDemo && (data.guest || !['keywords','penalty-library'].includes(view.page));
   const now = Date.now();
   if (demo && !examples) examples = demoShops(now);
-  scope = websiteScope(demo ? examples : data.shops, readView(new URL(location.href)), now, {demo});
+  const sample=demo && (isCatalog||view.page==='home') ? demoCatalog(examples,now):null;
+  if(sample)for(const shop of examples)shop.productRisk=sample.riskBySite.get(shop.key);
+  scope = websiteScope(demo ? examples : data.shops, view, now, {demo});
+  if(isCatalog && sample) {
+    scope.catalog=catalogView(sample,scope.view);
+    scope.view.index=scope.catalog.index;
+  }
   document.title = pages[scope.view.page] + ' · 星轨 TK运营中心';
   targets = !empty && scope.view.page === 'shops' ? shelfTargets(data.shops, data.bindings) : null;
   shell(scope.view.page,data.guest);
-  host.innerHTML = renderWebsite(scope, {demo,empty,targets,guest:data.guest});
+  const paint=()=>{host.innerHTML = renderWebsite(scope, {demo,empty:empty&&(demo||!isCatalog),targets,guest:data.guest});};
+  paint();
+  if(isCatalog&&!demo){
+    const current=scope;
+    void request('products',scope.view).then(result=>{
+      if(scope!==current)return;
+      if(!Array.isArray(result?.visible))throw new Error('未取得有效的列表，请重新读取。');
+      current.catalog=result;
+      current.view.index=result.index;
+      paint();
+    }).catch(error=>{
+      if(scope!==current)return;
+      if(error.status===401)return signedOut('网页登录已失效，请重新登录。');
+      current.catalogError=error.message;
+      paint();
+    });
+  }
   if(scope.view.page==='intro') mountGlobe(host);
   updateShelfButtons();
   host.hidden = false;
@@ -318,6 +345,7 @@ host.addEventListener('submit', event => {
   if (!data || !event.target.hasAttribute('data-ops-filter-form')) return;
   const fields = Object.fromEntries(new FormData(event.target));
   const {page, storeQuery, unreplied, storeKind} = scope.view;
+  if(event.target.hasAttribute('data-catalog-query'))return navigate(pageUrl(page,{...scope.view,...fields,index:1}),event.submitter);
   if (page === 'shops') Object.assign(fields,{shelved:scope.view.shelved,sort:scope.view.sort});
   if (page === 'violations') Object.assign(fields,{storeQuery,unreplied,storeKind});
   if (fields.dueDays) fields.sort = 'deadline';
@@ -325,6 +353,10 @@ host.addEventListener('submit', event => {
   navigate(pageUrl(page,fields),event.submitter);
 });
 host.addEventListener('change', ({target})=>{
+  if(data && target.matches('.web-catalog select')){
+    const v=scope.view,form=target.closest('form');
+    return navigate(pageUrl(v.page,{...v,...(form?Object.fromEntries(new FormData(form)):{}),[target.name]:target.value,index:1}),target);
+  }
   if (!data || !target.matches('[data-money-filters] select,[data-money-filters] input,[data-money-size]')) return;
   const {view:v} = scope;
   const fields = {...v,[target.name]:target.type==='checkbox' && !target.checked?'':target.value,index:1};
@@ -346,8 +378,14 @@ host.addEventListener('click', event => {
   if (!button || button.disabled || !host.contains(button)) return;
   const v = scope.view;
   if(button.hasAttribute('data-login')) return enterLogin();
+  if(button.hasAttribute('data-product')){
+    if(busy)return;
+    return productAction(host,scope,button,{openDialog,request,login:data.guest,
+      refresh:message=>{render();status.textContent=message||'';},expire:()=>signedOut('网页登录已失效，请重新登录。')});
+  }
   if(button.hasAttribute('data-quick-filter')) {
     const key=button.dataset.quickFilter;
+    if(key==='tab')return navigate(pageUrl(v.page,{tab:button.value,shop:v.shop}),button);
     const fields={...v,[key]:button.value,index:1};
     if(key==='dueDays') Object.assign(fields,{sort:fields.dueDays?'deadline':'',direction:''});
     return navigate(pageUrl(v.page,fields),button);
@@ -379,7 +417,7 @@ host.addEventListener('click', event => {
     host.querySelector('[data-demo-toggle]')?.focus();
     return;
   }
-  if (button.hasAttribute('data-ops-reset')) return navigate(pageUrl(v.page,{shelved:v.shelved}),button);
+  if (button.hasAttribute('data-ops-reset')) return navigate(pageUrl(v.page,{shelved:v.shelved,tab:v.tab}),button);
   if (button.matches('[data-page-prev],[data-page-next]')) {
     return navigate(pageUrl(v.page,{...v,index:v.index+(button.hasAttribute('data-page-next')?1:-1)}),button);
   }

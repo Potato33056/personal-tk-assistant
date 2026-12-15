@@ -277,6 +277,7 @@
           }return data;}};
       }else if(id==='products'){
         ({mountNativeProductTools:mount}=await import(chrome.runtime.getURL('native-product-tools.js')));status.textContent='当前商家商品页';options.selectionStatus=status;options.bridge={getState:()=>request('NATIVE_PRODUCT_STATE'),selection:()=>request('NATIVE_PRODUCT_SELECTION'),
+          risks:expected=>request('OPERATIONS_PRODUCT_RISKS',{expected}),
           metrics:options=>request('NATIVE_PRODUCT_METRICS',options),open:options=>request('NATIVE_PRODUCT_OPEN',options),savePreferences:options=>request('NATIVE_PRODUCT_PREFS',options),
           stop:options=>request('NATIVE_PRODUCT_STOP',options),ackPending:options=>request('NATIVE_PRODUCT_ACK',options)};
       }else if(id==='opportunities'){
@@ -341,6 +342,10 @@
     if(message?.type==='TOGGLE_PANEL'){reconcile();if((message.intentToken||message.highlightCollect)&&busy){respond({ok:false,error:'工作台任务正在进行，请稍后重试。'});return;}open(message.view,message.intentToken,message.highlightCollect===true).then(()=>respond({ok:!!frame}),()=>respond({ok:false}));return true;}
     if(message?.type==='PAGE_TOOLS_CHANGED'){flags=message.flags||{};reconcile(true);}
     if(message?.type==='NATIVE_PRODUCT_CONFIG_CHANGED'&&message.contextEpoch===epoch)void toolControllers.get('products')?.controller?.refreshState?.();
+    if(message?.type==='NATIVE_PRODUCT_RISKS_CHANGED'&&message.contextEpoch===epoch){
+      void toolControllers.get('products')?.controller?.refreshRisks?.(message.clearOnly===true);
+      respond({ok:true});return;
+    }
     if(frame&&message.panelId===panelId){
       if(message.type==='PANEL_CLOSE'){close();return;}
       if(message.type==='PANEL_STATE'){

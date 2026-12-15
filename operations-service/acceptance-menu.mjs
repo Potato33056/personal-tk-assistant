@@ -12,7 +12,9 @@ import {operationsShopKey} from '../src/operations-model.js';
 // registry. A website session proves no third-party role or edition rights.
 const menu = [
   ['/tk','数据大盘'], ['/tk/intro','功能介绍'], ['/tk/shops','店铺管理'],
-  ['/tk/health','健康与评价'], ['/tk/deposits','保证金管理'], ['/tk/funds','在途资金'], ['/tk/violations','违规记录']
+  ['/tk/health','健康与评价'], ['/tk/deposits','保证金管理'], ['/tk/funds','在途资金'], ['/tk/violations','违规记录'],
+  ['/tk/products','侵权商品'], ['/tk/keywords','侵权词库'], ['/tk/penalty-library','判罚库与品牌词'],
+  ['/tk/selection','TK截流选品'],['/tk/ads','TikTok 广告'],['/tk/ads/rules','自动规则']
 ];
 const origin = 'https://menu.invalid';
 const overview = origin + '/api/v1/overview';
@@ -39,7 +41,8 @@ test('95: first-phase navigation and website login visibility', async t => {
     const url = new URL(request.url());
     const method = request.method();
     const read = method === 'GET' && (!url.pathname.startsWith('/api/') || request.url() === overview);
-    if (url.origin !== origin || !(read || method === 'POST' && ['/api/v1/login','/api/v1/finance/details'].includes(url.pathname))) {
+    if (url.origin !== origin || !(read || method === 'POST' && ['/api/v1/login','/api/v1/finance/details',
+      '/api/v1/products','/api/v1/keywords/add','/api/v1/keywords/remove'].includes(url.pathname))) {
       errors.push(method + ' ' + url.pathname);
       return route.abort();
     }
@@ -77,20 +80,26 @@ test('95: first-phase navigation and website login visibility', async t => {
   }
   async function checkMenu(path) {
     await nav.waitFor();
-    const links = await nav.locator('a').evaluateAll(nodes => nodes.map(a=>[a.getAttribute('href'),a.textContent.trim()]));
+    const links = await nav.locator('a:not([target])').evaluateAll(nodes => nodes.map(a=>[a.getAttribute('href'),a.textContent.trim()]));
     assert.deepEqual(links,menu);
-    assert.deepEqual(await nav.locator('summary').allTextContents(),['店铺','风控']);
+    const external=nav.locator('a[target="_blank"]');
+    assert.equal(await external.getAttribute('href'),'https://huopan.91jiguang.com/');
+    assert.equal(await external.getAttribute('rel'),'noopener noreferrer');
+    assert.deepEqual(await nav.locator('summary').allTextContents(),['店铺','风控','选品与货源','广告']);
     assert.equal(await nav.locator('[aria-current="page"]').getAttribute('href'),path);
     assert.equal(await nav.locator('[data-rail-fold]').count(),1);
     assert.equal(await workspace.locator('.web-title h2').innerText(),new Map(menu).get(path));
     assert.equal(await login.isVisible(),false);
   }
 
-  await t.test('all seven direct entries show isolated public examples before a session exists',async () => {
+  await t.test('all public demo entries show isolated examples before a session exists',async () => {
     for (const [path] of menu) {
       await direct(path,401);
       await checkMenu(path);
-      await page.locator('[data-demo-guide]').waitFor();
+      if(['/tk/ads','/tk/ads/rules','/tk/selection'].includes(path)) {
+        await workspace.getByRole('button',{name:'立即登录'}).waitFor();
+        assert.equal(await workspace.locator('[data-demo-guide],table,iframe').count(),0);
+      } else await page.locator('[data-demo-guide]').waitFor();
       assert.equal(await page.locator('[data-shelf-site],#session:visible,[data-demo-refresh],[data-demo-toggle]').count(),0);
     }
     await page.locator('#guest-login').click();
@@ -100,14 +109,36 @@ test('95: first-phase navigation and website login visibility', async t => {
     await login.locator('[name=username]').fill(account.username);
     await login.locator('[name=password]').fill(account.password);
     await login.getByRole('button').click();
-    await checkMenu('/tk/violations');
+    await checkMenu('/tk/ads/rules');
     for (const [path] of menu) {
       await direct(path,200);
       await checkMenu(path);
-      await page.locator('[data-demo-toggle]').click();
+      if(['/tk/ads','/tk/ads/rules','/tk/selection'].includes(path)){
+        assert.match(await workspace.innerText(),/待接入|暂未接入/);
+        assert.equal(await workspace.locator('table,iframe,button').count(),0);
+      } else if(['/tk/keywords','/tk/penalty-library'].includes(path)){
+        await page.locator('.catalog-empty').waitFor();
+        assert.equal(await page.locator('[data-demo-toggle]').count(),0);
+      } else await page.locator('[data-demo-toggle]').click();
       await checkMenu(path);
       assert.equal(await page.locator('[data-ops-shop]').count(),0);
     }
+  });
+  await t.test('169–171 personal terms use authenticated requests and never modify global terms',async()=>{
+    await direct('/tk/keywords',200);
+    await page.locator('[data-product=import]').click();
+    const dialog=page.getByRole('dialog');
+    await dialog.locator('textarea').fill('演示商标,测试理由\n演示商标,忽略重复\nTestWord\ntestword');
+    await dialog.locator('[name=reason]').fill('临时测试');
+    await dialog.locator('[type=submit]').click();
+    await page.getByText('已新增 2 条。',{exact:true}).waitFor();
+    await page.getByText('测试理由').waitFor();
+    assert.equal(await page.locator('tbody tr').count(),2);
+    await page.locator('[data-product=remove]').first().click();
+    await dialog.locator('[type=submit]').click();
+    await page.getByText('已删除 1 条。',{exact:true}).waitFor();
+    await page.locator('[data-product=remove]').first().waitFor();
+    assert.equal(await page.locator('tbody tr').count(),1);
   });
   await t.test('the shop menu scopes every link and disappears on a session expiry response',async () => {
     await direct('/tk/shops',200);
@@ -118,7 +149,7 @@ test('95: first-phase navigation and website login visibility', async t => {
     const links = await dialog.locator('a').evaluateAll(nodes=>nodes.map(a=>[a.textContent.trim(),a.getAttribute('href')]));
     const query = '?' + new URLSearchParams({shop:key});
     assert.deepEqual(links,[['违规记录','/tk/violations'+query],['健康分与差评','/tk/health'+query],
-      ['保证金管理','/tk/deposits'+query+'&withdraw=all'],['在途资金','/tk/funds'+query],['店铺管理','/tk/shops'+query]]);
+      ['保证金管理','/tk/deposits'+query+'&withdraw=all'],['在途资金','/tk/funds'+query],['侵权商品','/tk/products'+query],['店铺管理','/tk/shops'+query]]);
     await dialog.getByRole('link',{name:'健康分与差评'}).click();
     await checkMenu('/tk/health');
     assert.equal(page.url(),origin+'/tk/health'+query);

@@ -9,6 +9,7 @@ const enabled = healthEnabled => ok({healthEnabled});
 
 function fixture(...responses) {
   const calls = [], elements = new Map(), listeners = new Set();
+  const productCalls=[],productReplies=[];
   const host = {
     isConnected: true,
     querySelector(selector) {
@@ -22,12 +23,20 @@ function fixture(...responses) {
   const ready = mountOperationsSettings(host, {
     epoch: 15,
     changes: {addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn)},
-    send: async request => { calls.push(request); return responses.shift(); }
+    send: async request => {
+      if(request.type==='OPERATIONS_PRODUCT_FLAGS'){
+        productCalls.push(request);
+        return productReplies.shift()??ok({risk_badges_enabled:false,product_auto_sync_enabled:false});
+      }
+      calls.push(request); return responses.shift();
+    }
   });
   return {
     calls, ready, listeners, toggle: host.querySelector('[data-ops-health-switch]'),
     login: host.querySelector('a'), status: host.querySelector('#ops-settings-status'),
-    retry: host.querySelector('[data-ops-settings-reload]')
+    retry: host.querySelector('[data-ops-settings-reload]'),productCalls,productReplies,
+    auto:host.querySelector('[data-ops-product-auto]'),badges:host.querySelector('[data-ops-risk-badges]'),
+    productStatus:host.querySelector('#ops-products-status'),reload:host.querySelector('[data-ops-products-reload]')
   };
 }
 test.afterEach(() => mountOperationsSettings(null));
@@ -37,6 +46,9 @@ test('health settings do not read or write store data without login', async () =
   await ui.ready;
   assert.equal(ui.login.hidden, false);
   assert.equal(ui.toggle.disabled, true);
+  assert.equal(ui.auto.disabled,true);
+  assert.equal(ui.badges.disabled,true);
+  assert.deepEqual(ui.productCalls,[]);
   await ui.toggle.change();
   assert.deepEqual(ui.calls, [{type:'OPERATIONS_CONNECTION', contextEpoch:15}]);
 });
@@ -90,4 +102,59 @@ test('session replacement invalidates a delayed read and detaches listeners on n
   mountOperationsSettings(null);
   assert.equal(ui.listeners.size, 0);
   assert.equal(ui.toggle.change, undefined);
+});
+
+test('155 independent account product switches use the server receipt and never activate health',async()=>{
+  const ui=fixture(ok(session),enabled(false));
+  await ui.ready;
+  const read={type:'OPERATIONS_PRODUCT_FLAGS',contextEpoch:15,...scope};
+  assert.deepEqual(ui.productCalls,[read]);
+  assert.equal(ui.auto.disabled,false);
+  assert.equal(ui.badges.disabled,false);
+  const late=Promise.withResolvers();
+  ui.productReplies.push(late.promise);
+  ui.auto.checked=true;
+  const save=ui.auto.change();
+  await ui.badges.change();
+  assert.deepEqual(ui.productCalls,[read,{...read,name:'product_auto_sync_enabled',enabled:true}]);
+  assert.equal(ui.toggle.disabled,false);
+  late.resolve(ok({product_auto_sync_enabled:true,risk_badges_enabled:false}));
+  await save;
+  assert.equal(ui.auto.checked,true);
+  assert.equal(ui.badges.checked,false);
+  ui.productReplies.push({ok:false,error:'offline'});
+  ui.badges.checked=true;
+  await ui.badges.change();
+  assert.equal(ui.badges.checked,false);
+  assert.equal(ui.auto.checked,true);
+  assert.equal(ui.badges.disabled,true);
+  assert.match(ui.productStatus.textContent,/待核对/);
+  ui.productReplies.push(ok({product_auto_sync_enabled:true,risk_badges_enabled:true}));
+  await ui.reload.click();
+  assert.equal(ui.badges.checked,true);
+  assert.deepEqual(ui.productCalls.slice(2),[{...read,name:'risk_badges_enabled',enabled:true},read]);
+  assert.equal(ui.calls.length,2);
+  assert.equal(ui.toggle.checked,false);
+});
+
+test('155 a late product response respects signout and unsupported servers keep health usable',async()=>{
+  const ui=fixture(ok(session),enabled(true));
+  ui.productReplies.push({ok:false,status:404});
+  await ui.ready;
+  assert.equal(ui.toggle.checked,true);
+  assert.equal(ui.toggle.disabled,false);
+  assert.equal(ui.badges.disabled,true);
+  const late=Promise.withResolvers();
+  ui.productReplies.push(late.promise);
+  const read=ui.reload.click();
+  for(const listener of ui.listeners)listener({operationsAccountSession:{}},'local');
+  late.resolve(ok({risk_badges_enabled:true,product_auto_sync_enabled:true}));
+  await read;
+  assert.equal(ui.auto.disabled,true);
+  assert.equal(ui.auto.checked,false);
+  assert.equal(ui.badges.disabled,true);
+  assert.equal(ui.badges.checked,false);
+  mountOperationsSettings(null);
+  assert.equal(ui.auto.change,undefined);
+  assert.equal(ui.badges.change,undefined);
 });

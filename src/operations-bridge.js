@@ -1,5 +1,6 @@
 import {HEALTH_SYNC_INTERVAL, normalizeOperationsOrigin, operationsShopKey, operationsSnapshot} from './operations-model.js';
 import {createShopSummarySync} from './operations-summary-sync.js';
+import {createProductRiskBridge} from './operations-product-risk.js';
 
 const sessionKey = 'operationsAccountSession';
 const browserKey = 'operationsBrowserId';
@@ -102,6 +103,8 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     settingsQueue = result.catch(() => {});
     return result;
   }
+
+  const products=createProductRiskBridge({chrome,storedSession,request,bindSeller,isMerchant,now});
 
   async function readSettings(connection, route, input) {
     let result;
@@ -335,6 +338,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     await bound.assertCurrent();
     const receipt = await request(connection, 'shops/unbind', {bindingKey, revision});
     if (receipt?.ok !== true) throw new Error('解绑结果待核对。');
+    products.invalidate(bindingKey);
     if (bindingKey !== currentBindingKey) return {unbound:true};
     // The seller or plugin session can change while the service is processing the write.
     try {
@@ -350,6 +354,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   }
 
   async function send(message, sender) {
+    if(message.type==='OPERATIONS_PRODUCT_RISKS')return products.load(message,sender);
     if (message.type === 'OPERATIONS_WEBSITE_HANDOFF') {
       const connection = await navigator.locks.request(authLock, () => redeemWebsiteLogin(message, sender));
       void collectObserved(connection).catch(() => {});
@@ -395,6 +400,8 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     }
     if (!connection) throw Object.assign(new Error('请登录星轨运营中心。'), {status: 401});
     assertAccount(connection, message);
+    if(message.type==='OPERATIONS_PRODUCT_FLAGS')return products.flags(connection,
+      message.name===undefined?undefined:{name:message.name,enabled:message.enabled});
     if (message.type === 'OPERATIONS_OVERVIEW') {
       const result = await withSettings(() => readSettings(connection, 'overview'));
       if (message.includeCurrentBinding && sender.tab?.id && result.bindings?.length) {
@@ -462,6 +469,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   });
   // This capability stays inside the service worker. Never accept a count,
   // source URL or seller grant through an OPERATIONS_* message.
-  send.beginProductList = createShopSummarySync({chrome, storedSession, request, bindSeller, fromApp, now});
+  send.beginProductList = createShopSummarySync({chrome, storedSession, request, bindSeller, fromApp, now,
+    refreshRisks:products.refresh});
   return send;
 }

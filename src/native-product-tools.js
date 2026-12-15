@@ -58,6 +58,11 @@ export async function waitNativeProductPageReady(shouldStop,{document:doc=global
 export async function advanceNativeProductPage(shouldStop,{document:doc=globalThis.document,now=Date.now,wait=nativeWait}={}){if(!await waitNativeProductPageReady(shouldStop,{document:doc,now,wait})||await shouldStop())return 'stopped';const before=nativeProductPageSnapshot(doc),next=before.main?.querySelector(paginationPrefixes.map(prefix=>'.'+prefix+'-pagination-item.'+prefix+'-pagination-item-next').join(','));if(!next)throw new Error('未找到商品列表的下一页按钮，请等待页面加载完成后重试');if(paginationPrefixes.some(prefix=>next.classList.contains(prefix+'-pagination-item-disabled'))||next.hasAttribute('disabled')||next.getAttribute('aria-disabled')==='true')return 'end';if(!before.page||!before.hasProducts)throw new Error('无法识别当前商品页码，请等待页面加载完成后重试');next.click();const deadline=now()+30000,changed=snapshot=>[...snapshot.ids].some(id=>!before.ids.has(id)),check=()=>{if(now()>=deadline)throw new Error('等待商品页面加载超时，请等待页面加载完成后重新开始优化');};for(;;){if(await shouldStop())return 'stopped';check();const current=nativeProductPageSnapshot(doc);if(current.page&&current.page!==before.page&&(changed(current)||current.pendingRows)&&!nativePageLoading(current.main)){if(!await ensureNativeProductRowsRendered(async()=>{const stop=await shouldStop();if(!stop)check();return stop;},{document:doc,now,wait})||await shouldStop())return 'stopped';check();const after=nativeProductPageSnapshot(doc);if(after.page===current.page&&!after.pendingRows&&changed(after)&&!nativePageLoading(after.main))return 'advanced';}await wait(100);}}
 
 const productToolbarStyle = `
+  .tk-native-controls .tk-risk-summary { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px;
+    padding:6px 8px; margin:0 0 8px; border-radius:6px; font-size:12px; line-height:18px;
+    background:var(--xg-surface,#fff); color:var(--xg-ink,#17243b) }
+  .tk-native-controls .tk-risk-summary[data-hit] { background:var(--xg-warning-wash,#fff3df); color:var(--xg-warning,#9b5600) }
+  .tk-native-controls .tk-risk-summary a { color:var(--xg-accent,#285ed1) }
   .tool[data-page-tool="products"] {
     width:min(476px,calc(100vw - 48px)); max-width:100%; padding:0;
     border:1px solid #526c83; border-radius:12px; color:#eaf5fe;
@@ -126,6 +131,98 @@ function productActionIcon(action) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${productActionIcons[action]}</svg>`;
 }
 
+// Render only in the extension's own spans. Native product IDs stay untouched
+// for selection, metrics and title actions, including virtualized merchant rows.
+const riskSelector='[data-xg-native-risk]';
+function nativeRiskRows(doc,appearanceHost,signal){
+  const nodes=new Map();
+  let result=null,risks=new Map();
+  const clear=()=>{for(const node of nodes.values())node.remove();nodes.clear();};
+  function appearance(){
+    if(!appearanceHost)return;
+    const tokens=doc.defaultView.getComputedStyle(appearanceHost);
+    for(const node of nodes.values()){
+      for(const token of ['ink','surface','line','warning','warning-wash','danger','danger-wash','accent']){
+        const value=tokens.getPropertyValue('--xg-'+token).trim();
+        if(value)node.style.setProperty('--xg-'+token,value);
+      }
+      node.style.setProperty('--xg-badge-pad',appearanceHost.dataset.xgDensity==='compact'?'1px 5px':'2px 6px');
+    }
+  }
+  if(appearanceHost){
+    const observer=new doc.defaultView.MutationObserver(appearance);
+    observer.observe(appearanceHost,{attributes:true,attributeFilter:['data-xg-theme','data-xg-density']});
+    signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
+  }
+  signal.addEventListener('abort',clear,{once:true});
+  function attach(element,risk){
+    const badge=doc.createElement('span'),high=risk.level==='high';
+    badge.dataset.xgNativeRisk=risk.product_id;
+    badge.dataset.level=high?'high':'medium';
+    if(risk.removed)badge.dataset.removed='true';
+    badge.textContent=high?'疑似侵权':'风险提示';
+    badge.tabIndex=0;
+    const info=doc.createElement('span'),head=doc.createElement('b'),list=doc.createElement('ul');
+    head.textContent=high?'疑似侵权原因':'风险提示原因';
+    const reasons=risk.reasons?.length?[...risk.reasons]:[high?'与判罚商品高度相似':'与判罚商品部分相似'];
+    if(risk.removed)reasons.push('该商品已下架 / 删除');
+    for(const reason of reasons){
+      const row=doc.createElement('li');
+      row.textContent=reason;
+      list.append(row);
+    }
+    const link=doc.createElement('a');
+    link.href=result.centerUrl;
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+    link.textContent='去运营中心查看';
+    info.append(head,list,link);
+    badge.append(info);
+    const place=()=>{
+      const rect=badge.getBoundingClientRect(),win=doc.defaultView;
+      info.style.left=Math.max(8,Math.min(rect.left,win.innerWidth-info.offsetWidth-8))+'px';
+      info.style.top=(rect.bottom+info.offsetHeight+8<=win.innerHeight?rect.bottom:Math.max(8,rect.top-info.offsetHeight))+'px';
+    };
+    badge.addEventListener('mouseenter',place);
+    badge.addEventListener('focusin',place);
+    badge.addEventListener('click',event=>event.stopPropagation());
+    element.after(badge);
+    nodes.set(element,badge);
+  }
+  function prune(){
+    for(const [element,node] of nodes){
+      if(!element.isConnected||node!==element.nextElementSibling||
+          node.dataset.xgNativeRisk!==element.textContent?.split(':')[1]?.trim()){
+        node.remove();nodes.delete(element);
+      }
+    }
+  }
+  function draw(){
+    if(!risks.size)return;
+    let added=false;
+    prune();
+    for(const {id,element} of nativeProductRows(doc)){
+      const risk=risks.get(id);
+      if(risk&&!nodes.has(element)){attach(element,risk);added=true;}
+    }
+    if(added)appearance();
+  }
+  return {draw,clear,prune,set(value){
+    clear();
+    result=value;
+    risks=new Map((value?.risks||[]).map(row=>[row.product_id,row]));
+  }};
+}
+
+function riskSummary(result){
+  const info=result?.summary;
+  if(info?.detected_at==null||info.days_ago==null)return '';
+  const date=info.days_ago===0?'今天':info.days_ago+' 天前';
+  return `<p class="tk-risk-summary" role="status" ${info.total?'data-hit':''}>
+    <span>侵权检测：上次同步 ${esc(date)}，${info.total?'发现 '+esc(info.total)+' 个疑似侵权商品（'+esc(info.on_sale)+' 个仍在售）':'未发现疑似侵权商品'}</span>
+    ${info.total?' <a href="'+esc(result.centerUrl)+'" target="_blank" rel="noopener noreferrer">去运营中心查看</a>':''}</p>`;
+}
+
 export function mountNativeProductTools(host,{bridge,isCurrent=()=>host.isConnected,onBusy=()=>{},selectionStatus}={}){
   const doc=host.ownerDocument,win=doc.defaultView,controller=new AbortController(),signal=controller.signal,toolbar=doc.createElement('section'),dialog=doc.createElement('dialog'),style=doc.createElement('style'),pageStyle=doc.createElement('style');let state={},snapshot={status:'loading',products:[],selectedProductIds:[]},showExposure=false,showAi=false,showDay=30,filter={isShowDetailConfigs:false,impression_cnt_range_min:0,impression_cnt_range_max:0},config=cleanNativeProductConfig(),titleRegion='',busy=false,titleRunning=false,stopRequested=false,disposed=false,message='',revision=0,refreshing=false,refreshAgain=false,timer,dialogKind='',promptDraft='',pending=null,pointerGesture=null,paintQueued=false,settingsRefreshQueued=false;
   style.textContent='.tk-native-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.tk-native-toolbar label{display:flex;gap:6px;align-items:center}.tk-native-cleanup{box-sizing:border-box;width:min(650px,calc(100vw - 32px));max-height:85vh;overflow:auto;padding:22px;border:1px solid var(--line,#dce3ed);border-radius:12px;background:var(--surface,#fff);color:var(--ink,#142236);font:inherit}.tk-native-ranges{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.tk-native-ranges label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.tk-native-ranges input{width:70px}.tk-native-cleanup footer{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}.tk-native-cleanup button{white-space:nowrap}';
@@ -140,6 +237,36 @@ export function mountNativeProductTools(host,{bridge,isCurrent=()=>host.isConnec
   // The exposure panels live in merchant table rows outside the extension shadow.
   // Copy only their presentation values, without changing the table or fetching metrics.
   const appearanceHost=host.getRootNode().host;
+  pageStyle.textContent+=`
+    ${riskSelector}{display:inline-flex; margin-left:6px; border-radius:4px; padding:var(--xg-badge-pad,2px 6px);
+      font:600 12px/16px system-ui; white-space:nowrap; cursor:help; background:var(--xg-warning-wash,#fff3df); color:var(--xg-warning,#9b5600)}
+    ${riskSelector}[data-level="high"]{background:var(--xg-danger-wash,#fdeef0); color:var(--xg-danger,#bf3541)}
+    ${riskSelector}[data-removed]:not(:hover,:focus-within){opacity:.65}
+    ${riskSelector}>span{display:none;position:fixed;z-index:2147483646;box-sizing:border-box;
+      width:min(300px,calc(100vw - 16px));max-height:50vh;overflow:auto;white-space:normal;
+      padding:12px;border-radius:8px;border:1px solid var(--xg-line,#e2e7ef);color:var(--xg-ink,#17243b);
+      background:var(--xg-surface,#fff);font:400 13px/20px system-ui;text-align:left;overflow-wrap:anywhere;box-shadow:0 4px 14px #10243d26}
+    ${riskSelector}:is(:focus-within,:hover)>span{display:block}
+    ${riskSelector} ul{list-style:disc;margin:6px 0;padding-left:18px}
+    ${riskSelector} a{color:var(--xg-accent,#285ed1);text-decoration:underline}`;
+  const riskRows=nativeRiskRows(doc,appearanceHost,signal);
+  let riskResult=null,riskRevision=0;
+  async function refreshRisks(clearOnly=false){
+    if(!active()||!bridge.risks)return;
+    const serial=++riskRevision;
+    riskResult=null;
+    riskRows.set(null);
+    paint();
+    if(clearOnly||!state.context)return;
+    try{
+      const value=await bridge.risks(state.context);
+      if(!active()||serial!==riskRevision||!value?.enabled)return;
+      riskResult=value;
+      riskRows.set(value);
+      if(snapshot.status==='ready')riskRows.draw();
+      paint();
+    }catch{/* Badge reads never block existing merchant actions. */}
+  }
   if(appearanceHost){
     const syncExposureAppearance=()=>{
       if(!pageStyle.sheet)return;
@@ -159,7 +286,7 @@ export function mountNativeProductTools(host,{bridge,isCurrent=()=>host.isConnec
   function paint(){if(!active())return;if(pointerGesture){paintQueued=true;return;}const ready=snapshot.status==='ready';
     const selection=ready?`已选 ${snapshot.selectedProductIds.length} 件`:snapshot.status==='loading'?'正在读取商品…':'商品列表未就绪';
     if(selectionLabel.textContent!==selection)selectionLabel.textContent=selection;
-    const markup=`<div class="tk-native-toolbar tk-native-options">
+    const markup=`${riskSummary(riskResult)}<div class="tk-native-toolbar tk-native-options">
         <label><input type="checkbox" role="switch" data-native-exposure ${showExposure?'checked':''} ${busy?'disabled':''}>显示曝光</label>
         <label><input type="checkbox" role="switch" data-native-ai ${showAi?'checked':''}>显示AI优化</label>
         ${showExposure?`<label>天数<select data-native-day ${busy?'disabled':''}>${NATIVE_PRODUCT_DAYS.map(([label,value])=>`<option value="${value}" ${showDay===value?'selected':''}>${label}</option>`).join('')}</select></label>`:''}
@@ -187,9 +314,47 @@ export function mountNativeProductTools(host,{bridge,isCurrent=()=>host.isConnec
     }
   }
   function applyState(value){if(value.context&&!sameContext(value.context))throw new Error('店铺已切换，请重新打开商品管理工具');state={...state,...value};if(value.config)config=cleanNativeProductConfig(value.config);if([1,7,15,30].includes(value.showDay))showDay=value.showDay;if(value.filter)filter={...value.filter};if(value.titleRegion!==undefined)titleRegion=value.titleRegion;if(value.pending!==undefined)pending=value.pending;showExposure=config.showExposureInfo;showAi=config.showAiTitle;}
-  async function refreshState(){const value=await bridge.getState();if(!active())return;if(!value?.context)throw new Error('未取得当前店铺身份，请刷新后重试');if(state.context&&!sameContext(value.context))throw new Error('店铺已切换，请重新打开商品管理工具');const previous=showExposure,day=showDay;applyState(value);if(previous&&!showExposure||day!==showDay)removeNativeExposure(doc);paint();if(dialog.open&&dialogKind==='settings'){if(pointerGesture)settingsRefreshQueued=true;else showSettings();}if(showExposure&&snapshot.status==='ready')await refresh();}
+  async function refreshState(){
+    const value=await bridge.getState();
+    if(!active())return;
+    if(!value?.context||state.context&&!sameContext(value.context)){
+      void refreshRisks(true);
+      throw new Error(value?.context?'店铺已切换，请重新打开商品管理工具':'未取得当前店铺身份，请刷新后重试');
+    }
+    const previous=showExposure,day=showDay;
+    applyState(value);
+    if(previous&&!showExposure||day!==showDay)removeNativeExposure(doc);
+    paint();
+    if(dialog.open&&dialogKind==='settings'){if(pointerGesture)settingsRefreshQueued=true;else showSettings();}
+    if(showExposure&&snapshot.status==='ready')await refresh();
+  }
   async function save(value,{preserveRegionInput=false}={}){try{const result=await bridge.savePreferences?.(value);if(active()&&result){applyState(result);if(preserveRegionInput){const field=toolbar.querySelector('[data-native-region]');if(field)field.value=titleRegion;}else paint();}return result;}catch(error){if(active()){message='设置保存失败：'+error.message;paint();}return null;}}
-  async function refresh(){if(refreshing){refreshAgain=true;return;}refreshing=true;const current=revision;try{do{refreshAgain=false;const result=await bridge.selection();if(!active()||current!==revision)return;if(result.context&&!sameContext(result.context))throw new Error('店铺已切换，请重新打开商品管理工具');snapshot=result;paint();if(showExposure)await exposure(current);}while(refreshAgain&&active()&&current===revision);}catch(error){if(active()&&current===revision){snapshot={status:'unavailable',products:[],selectedProductIds:[],error:error.message};message=error.message;removeNativeExposure(doc);paint();}}finally{refreshing=false;if(refreshAgain&&active()){refreshAgain=false;void refresh();}}}
+  async function refresh(){
+    if(refreshing){refreshAgain=true;return;}
+    refreshing=true;
+    const current=revision;
+    try{
+      do{
+        refreshAgain=false;
+        const result=await bridge.selection();
+        if(!active()||current!==revision)return;
+        if(result.context&&!sameContext(result.context)){
+          void refreshRisks(true);
+          throw new Error('店铺已切换，请重新打开商品管理工具');
+        }
+        snapshot=result;
+        if(snapshot.status==='ready')riskRows.draw();else riskRows.clear();
+        paint();
+        if(showExposure)await exposure(current);
+      }while(refreshAgain&&active()&&current===revision);
+    }catch(error){
+      if(active()&&current===revision){
+        if(error.scopeChanged)void refreshRisks(true);
+        snapshot={status:'unavailable',products:[],selectedProductIds:[],error:error.message};
+        message=error.message;removeNativeExposure(doc);riskRows.clear();paint();
+      }
+    }finally{refreshing=false;if(refreshAgain&&active()){refreshAgain=false;void refresh();}}
+  }
   async function metricRows(rows,current){const result=await bridge.metrics({visibleIds:rows.map(row=>row.id),showDay,expected:state.context});if(!active()||current!==revision||!sameContext(result.context))throw new Error('页面或店铺已切换，本次曝光已丢弃');return Object.fromEntries(result.stats||[]);}
   async function exposure(current){const rows=nativeProductRows(doc).filter(row=>{const panel=row.tr.nextElementSibling?.querySelector(ownPanel);return !panel||panel.dataset.productId!==row.id||Number(panel.dataset.showDay)!==showDay;});if(!rows.length)return;const day=showDay,stats=await metricRows(rows,current);if(active()&&current===revision&&showExposure&&showDay===day)renderNativeExposure(rows,stats,day,{doc,isCurrent:()=>active()&&current===revision});}
   async function open(action){if(busy)return;busy=true;onBusy(true);paint();try{const result=await bridge.selection();if(!active())return;if(result.context&&!sameContext(result.context))throw new Error('店铺已切换，请重新打开工具');snapshot=result;const target=resolveNativeProductTargets(snapshot);if(target.truncated)message=`单次最多获取 ${target.truncated.max} 个商品，已按当前顺序选取前 ${target.truncated.max} 个（共 ${target.truncated.total} 个）`;
@@ -225,7 +390,15 @@ export function mountNativeProductTools(host,{bridge,isCurrent=()=>host.isConnec
   host.addEventListener('change',async event=>{const input=event.target;if(input.hasAttribute('data-native-exposure')){showExposure=input.checked;config.showExposureInfo=showExposure;revision++;if(!showExposure)removeNativeExposure(doc);paint();await save({config:{showExposureInfo:showExposure}});await refresh();}if(input.hasAttribute('data-native-ai')){showAi=input.checked;config.showAiTitle=showAi;paint();await save({config:{showAiTitle:showAi}});}if(input.hasAttribute('data-native-day')||input.hasAttribute('data-native-cleanup-day')){showDay=Number(input.value);config.showDay=showDay;revision++;removeNativeExposure(doc);void save({showDay});paint();if(dialog.open&&dialogKind==='cleanup')showCleanup();if(showExposure)await refresh();}if(input.hasAttribute('data-native-detail')){filter.isShowDetailConfigs=input.checked;void save({filter});showCleanup();}if(input.dataset.nativeRange){filter[input.dataset.nativeRange]=input.value===''?undefined:Number(input.value);void save({filter});}if(input.dataset.nativeConfig){config[input.dataset.nativeConfig]=input.checked;if(input.dataset.nativeConfig==='autoSelect')message='功能内测中，下个版本开放...';paint();await save({config:{[input.dataset.nativeConfig]:input.checked}});}if(input.hasAttribute('data-native-origin')){config.originPreset=input.value.trim()||'中国';await save({config:{originPreset:config.originPreset}});}if(input.hasAttribute('data-native-region')){titleRegion=input.value.trim().replace('LOCAL-','')||state.context.region;await save({titleRegion},{preserveRegionInput:true});}},{signal});
   dialog.addEventListener('cancel',event=>{event.preventDefault();void closeDialog();},{signal});
   const schedule=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(active()&&!busy)void refresh();},250);};doc.addEventListener('change',event=>{if(event.target.closest?.('#product-table-container'))schedule();},{signal});
-  const observer=new MutationObserver(records=>{if(records.some(record=>{const node=record.target.nodeType===1?record.target:record.target.parentElement,changes=[...record.addedNodes,...record.removedNodes];if(changes.length&&changes.every(node=>node.nodeType===1&&node.matches(ownPanel+','+ownRow)))return false;return node&&!node.closest?.(ownPanel+','+ownRow)&&!host.contains(node)&&(node.closest?.('#product-table-container')||changes.some(node=>node.nodeType===1&&(node.id==='product-table-container'||node.querySelector?.('#product-table-container'))));}))schedule();});observer.observe(doc.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','aria-busy','aria-checked','checked'],characterData:true});
-  paint();void(async()=>{try{await refreshState();await refresh();}catch(error){if(active()){message=error.message;paint();}}})();
-  return {refresh,refreshState,get busy(){return busy;},destroy(){if(titleRunning)void Promise.resolve(bridge.stop?.({expected:state.context})).catch(()=>{});disposed=true;stopRequested=true;revision++;clearTimeout(timer);controller.abort();observer.disconnect();if(dialog.open)dialog.close();removeNativeExposure(doc);pageStyle.remove();style.remove();toolbar.remove();dialog.remove();if(!selectionStatus)selectionLabel.remove();}};
+  const ownNodes=[ownPanel,ownRow,riskSelector].join(',');
+  const observer=new MutationObserver(records=>{if(records.some(record=>{
+    const node=record.target.nodeType===1?record.target:record.target.parentElement;
+    const changes=[...record.addedNodes,...record.removedNodes];
+    if(changes.length&&changes.every(node=>node.nodeType===1&&node.matches(ownNodes)))return false;
+    return node&&!node.closest?.(ownNodes)&&!host.contains(node)&&(node.closest?.('#product-table-container')||
+      changes.some(node=>node.nodeType===1&&(node.id==='product-table-container'||node.querySelector?.('#product-table-container'))));
+  })){riskRows.prune();schedule();}});
+  observer.observe(doc.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','aria-busy','aria-checked','checked'],characterData:true});
+  paint();void(async()=>{try{await refreshState();void refreshRisks();await refresh();}catch(error){if(active()){message=error.message;paint();}}})();
+  return {refresh,refreshState,refreshRisks,get busy(){return busy;},destroy(){if(titleRunning)void Promise.resolve(bridge.stop?.({expected:state.context})).catch(()=>{});disposed=true;stopRequested=true;revision++;clearTimeout(timer);controller.abort();observer.disconnect();if(dialog.open)dialog.close();removeNativeExposure(doc);pageStyle.remove();style.remove();toolbar.remove();dialog.remove();if(!selectionStatus)selectionLabel.remove();}};
 }

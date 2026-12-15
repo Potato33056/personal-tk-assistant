@@ -135,6 +135,7 @@
         "studio-workflows.js",
         "ai-history.js",
         "pending-pages.js",
+        "selection-panel.js",
         "promotion-preferences.js",
         "promotion-results.js",
         "promotion-number.js",

@@ -1,0 +1,218 @@
+import {operationsEscape as e} from '../src/operations-ui.js';
+import {pageUrl,regionName,shopName} from './web-filters.js';
+import {table,sortButton,shopButton,storeChooser,when} from './web-table.js';
+import {tile} from './web-overview.js';
+import {parseKeywordRows} from './web-product-model.js';
+
+const quick=(field,value,title,selected)=>`<button type="button" data-quick-filter="${field}" value="${value}" aria-pressed="${selected}">${title}</button>`;
+const pair=(key,title,a,b,value)=>`<div class="product-pair" role="group" aria-label="${title}">${quick(key,'',a,value!=='1')}${quick(key,'1',b,value==='1')}</div>`;
+const select=(name,title,choices,active)=>`<select name="${name}" aria-label="${title}">${choices.map(([value,text])=>
+  `<option value="${e(value)}" ${value===active?'selected':''}>${e(text)}</option>`).join('')}</select>`;
+const tag=(value,kind='')=>`<span class="web-pill" data-kind="${kind}">${e(value)}</span>`;
+const state=p=>p.removed==null?'待核对':p.removed?'已下架':'在售';
+const link=(page,view)=>e(pageUrl(page,view));
+const shopLink=(s,scope)=>`<a href="${link('products',{...scope.view,shop:s.key,index:1})}">只看这家</a>`;
+const rel=(at,now)=>!at?'—':now-at<60000?'刚刚':now-at<3600000?Math.floor((now-at)/60000)+' 分钟前':
+  now-at<86400000?Math.floor((now-at)/3600000)+' 小时前':Math.floor((now-at)/86400000)+' 天前';
+
+const art=[
+  'M10 34V25a22 22 0 0 1 44 0v10 M18 28H9v17h9z M46 28h9v17h-9z M53 44q0 12-19 11h-5',
+  'M21 13h22v10H21z M23 24q-6 4-6 9v21h30V33q0-5-6-9 M24 37h16 M27 43h10 M29 12V6h13',
+  'M21 6h22a5 5 0 0 1 5 5v42a5 5 0 0 1-5 5H21a5 5 0 0 1-5-5V11a5 5 0 0 1 5-5z M22 12h10v12H22z M28 52h8',
+  'M11 22h42v31H11z M23 22v-9q9-5 18 0v9 M16 32h32 M19 31v8 M21 47h8',
+  'M17 17h30l-4 39H21z M15 11h34v6H15z M25 34c0-9 14-9 14 0s-14 9-14 0 M32 11V5h12',
+  'M8 23h48l-5 29H13z M18 33h28 M19 40h26 M24 22V12h16v10',
+  'M14 9h36v46H14z M21 9v46 M28 21h15 M28 29h10 M9 18h8 M9 32h8 M9 45h8',
+  'M16 24a16 16 0 0 1 32 0v16a16 16 0 0 1-32 0z M32 8v21 M16 30h32 M32 18v4'
+];
+function picture(p) {
+  if(Number.isInteger(p.illustration)&&art[p.illustration])return `<svg class="sample-product tone-${p.illustration%4}" viewBox="0 0 64 64" aria-hidden="true">
+    <path fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" d="${art[p.illustration]}"/></svg>`;
+  if(p.image_url&&/^https:\/\/(?:[\w.-]+\.)?(?:tiktokcdn(?:-eu|-us)?\.com|ibyteimg\.com)\//i.test(p.image_url))
+    return `<img src="${e(p.image_url)}" alt="${e(p.title)}" referrerpolicy="no-referrer" loading="lazy">`;
+  return '';
+}
+function cell(p,i) {
+  const image=picture(p);
+  return `<div class="product-cell">${image?`<button type="button" aria-label="放大主图 · ${e(p.title)}" data-item="${i}" data-product="image">${image}</button>`:''}
+    <div><b>${e(p.title||'—')}</b><small>${e(p.product_id)}</small><small>${e(p.category_name||'—')}</small></div></div>`;
+}
+function filters(scope,placeholder,choices) {
+  const v=scope.view;
+  return `<form class="catalog-query" data-ops-filter-form data-catalog-query>
+    <input type="search" name="keyword" placeholder="${placeholder}" aria-label="${placeholder}" value="${e(v.keyword)}">
+    ${choices}<button type="submit" class="primary">筛选</button><button type="button" data-ops-reset>重置</button>
+    </form>`;
+}
+function footer({index,size,pageCount,total,unit}) {
+  return `<footer class="web-pages"><span>共 ${total} ${unit}</span>
+    <button type="button" data-page-prev ${index<=1?'disabled':''}>上一页</button>${index} / ${pageCount}
+    <button type="button" data-page-next ${index>=pageCount?'disabled':''}>下一页</button>
+    ${select('size','每页条数',[20,50,100].map(n=>[String(n),n+' '+unit+'/页']),String(size))}</footer>`;
+}
+function panel(scope,controls,head,rows,label,note='') {
+  return `<section class="ops-panel catalog-panel">${controls}
+    ${rows.length?table(head,rows,label,'catalog-table'):'<p class="catalog-empty">暂无匹配记录</p>'}
+    ${note?'<p class="ops-foot">'+note+'</p>':''}${footer(scope.catalog)}</section>`;
+}
+function sites(scope) {
+  const {sites,active,synced,tooMany}=scope.catalog;
+  return `<div class="overview-cards product-progress">
+    ${tile('已同步店铺',synced,'共 '+sites.length+' 家绑定店铺','','shops')}
+    ${tile('在架商品',active,'按最近完整列表统计，可能与首屏数量不同','','products','good')}
+    ${tile('1 万件及以上',tooMany,'达到 10000 件时只登记数量','','pending','warning')}</div>
+    <details open class="ops-panel catalog-sites"><summary>各店同步状态</summary><div>${sites.map(s=>{
+      const shop=scope.shops.find(o=>o.key===s.key);
+      if(!shop)return '';
+      return `<section><div>${shopButton(shop)}${tag(s.tooMany?'仅数量':s.incomplete?'上次不完整':s.completedAt?'已同步':'未同步',
+        s.incomplete?'warning':s.completedAt?'good':'')}</div><div><small title="${when(s.completedAt)}">在架 ${s.active??'—'} 件${s.completedAt?' · 最近完整同步 '+rel(s.completedAt,scope.now):''}</small>${shopLink(s,scope)}</div></section>`;
+    }).join('')}</div></details>`;
+}
+function riskHead(scope) {
+  const {live,penalized,removed,detected,onSale,last}=scope.catalog.totals;
+  return `<div class="overview-cards">
+    ${tile('侵权在售',live,'其中 '+(penalized??'—')+' 件已被平台判罚','','products','danger')}
+    ${tile('侵权已下架',removed,'整店完整同步后已找不到的商品','','shield','warning')}
+    ${tile('已检测商品',detected,'在架 '+(onSale??'—')+' 件','','pending')}
+    ${tile('上次检测',rel(last,scope.now),when(last),'','sync','good')}</div>`;
+}
+const price=p=>p.min_price==null?'—':e(p.min_price)+(p.max_price!=null&&p.min_price!==p.max_price?' ~ '+e(p.max_price):'');
+function reasons(p,i) {
+  const brand=p.samples.some(s=>s.brand);
+  const caption=brand?(p.penalty?'看判罚原因和品牌词来源':'看品牌词来源'):(p.samples.length?'查看判罚库工单':'看判罚原因');
+  return `<div class="product-reasons">${p.penalty?'<b>已被平台判罚</b> '+e(p.penalty.category):''}
+    ${p.reasons.length?'<div>'+(p.penalty?'比对还发现疑似侵权':'比对疑似侵权')+'</div>'+p.reasons.map(r=>tag(r)).join(' '):''}
+    ${p.samples.length||p.penalty?`<button type="button" data-product="evidence" data-item="${i}">${caption}</button>`:''}</div>`;
+}
+function actions(p,shop,demo) {
+  const edit=!demo && p.removed===false && /^\d+$/.test(p.product_id) && /^[A-Z]{2}$/.test(shop.region);
+  const record=p.penalty?.record_id;
+  const found=record&&shop.snapshot?.violations?.records?.some(r=>String(r.record_id)===record);
+  return `<div class="product-actions">${edit?`<a href="https://seller.tiktokshopglobalselling.com/product/edit/${p.product_id}?shop_region=${shop.region}" target="_blank" rel="noopener noreferrer">去 TikTok 处理 ↗</a>`:
+    demo&&!p.removed?'<button type="button" data-product="demo">去 TikTok 处理 ↗</button>':''}
+    ${found?`<button type="button" data-ops-record="${e(record)}" data-ops-store="${e(shop.key)}">看违规记录</button>`:''}</div>`;
+}
+function products(scope) {
+  const {view:v,catalog:c,shops}=scope;
+  const all=v.tab==='all';
+  const tabs=`<div class="product-pair" role="group" aria-label="侵权商品或全部商品">${quick('tab','','侵权商品',!all)}${quick('tab','all','全部商品',all)}</div>`;
+  const sort=(key,label)=>sortButton(key,label,v.sort,v.direction);
+  const heading=all?['商品','店铺',sort('price','售价'),'状态','主图指纹',sort('created','上架时间')]:
+    ['商品','店铺 / 国家',sort('level','风险等级'),'原因','状态','操作'];
+  const counters=all?pair('removed','上架状态','在架','已下架',v.removed):
+    pair('penalized','未违规或已违规','未违规 '+c.counts[0],'已违规 '+c.counts[1],v.penalized)+
+    pair('include','是否包含已下架','仅看未下架 '+c.counts[2],'含已下架 '+c.counts[3],v.include);
+  const controls=`<div class="catalog-toolbar">${counters}${filters(scope,'搜索标题 / 商品 ID / 备注',
+    (all?'':select('level','按风险等级筛选',[['','全部等级'],['high','高风险'],['medium','中风险']],v.level))+storeChooser(shops,v.shop))}</div>`;
+  const rows=c.visible.flatMap((p,i)=>{
+    const shop=shops.find(s=>s.key===p.key);
+    if(!shop)return [];
+    const status=tag(state(p),p.removed===false?'good':'');
+    return [`<tr><td>${cell(p,i)}</td><td>${shopButton(shop)}<small>${e(regionName(shop))}</small></td>
+      ${all?`<td>${price(p)}</td><td>${status}</td><td>${p.fingerprinted?'已算':'未算'}</td><td>${when(p.create_time)}</td>`:
+        `<td>${p.level==='high'?tag('高风险','danger'):p.level==='medium'?tag('中风险','warning'):'—'}</td><td>${reasons(p,i)}</td><td>${status}</td><td>${actions(p,shop,scope.demo)}</td>`}</tr>`];
+  });
+  return `<div class="catalog-title">${tabs}<span>${all?'在卖家中心用插件打开商品管理，按完整读取结果更新。':'平台判罚与比对提示分开显示。未取得检测结果的商品不计为已检测。'}</span></div>
+    ${all?sites(scope):riskHead(scope)}${panel(scope,controls,heading,rows,all?'全部商品':'侵权商品',all?'点击主图可放大。同步不完整时保留上次完整记录。':'')}`;
+}
+
+const auditLabels={approved:'已通过',pending:'待审核',rejected:'已拒绝',effective:'已生效'};
+function keywords(scope) {
+  const {view:v,catalog:c}=scope;
+  const controls=`<div class="catalog-toolbar"><b>我的词库</b>${filters(scope,'搜索侵权词 / 创建人',
+    select('audience','按范围筛选',[['','全部范围'],['self','仅本人'],['global','全局']],v.audience)+
+    select('audit','按审核状态筛选',[['','全部状态'],['pending','待审核'],['approved','已通过'],['rejected','已拒绝']],v.audit))}</div>`;
+  const rows=c.visible.map((k,i)=>`<tr><td><b>${e(k.keyword)}</b> <small>#${e(k.id)}</small></td><td>${e(k.reason||'—')}</td>
+    <td>${k.audience==='self'?'仅本人':'全局'}</td>
+    <td>${tag(auditLabels[k.audit]||'—',k.audit==='pending'?'warning':k.audit==='rejected'?'danger':'good')}</td>
+    <td>${e(k.created_by)}</td><td>${when(k.updated_at)}</td>
+    <td>${k.audience==='self'?`<button type="button" data-product="remove" data-item="${i}">删除</button>`:'—'}</td></tr>`);
+  return `<div class="catalog-title"><span>个人词即时生效，标题命中后显示提示。全局词经平台审核后生效。</span>
+    <button type="button" data-product="import">批量导入</button><button type="button" class="primary" data-product="add">新增词</button></div>
+    ${panel(scope,controls,['侵权词','原因','范围','状态','创建人','更新时间','操作'],rows,'我的词库','个人词仅用于当前星轨账号。全局词审核服务待接入。')}`;
+}
+function brands(scope) {
+  const {view:v,catalog:c}=scope;
+  const controls=`<div class="catalog-toolbar"><div class="product-pair" role="group" aria-label="品牌词状态">${quick('status','','全部',!v.status)}
+    ${quick('status','active','生效',v.status==='active')}${quick('status','ignored','已忽略',v.status==='ignored')}</div>
+    ${filters(scope,'搜索品牌词',select('region','按国家筛选',[['','全部国家'],['global','全局'],...c.regions.map(region=>[region,regionName({region})])],v.region))}</div>`;
+  const rows=c.visible.map(b=>`<tr><td><b>${e(b.keyword)}</b></td><td>${b.region?e(regionName(b)):'全局'}</td>
+    <td>${e(b.source||'—')}</td><td>${b.occurrences==null?'—':e(b.occurrences)+' 次'}</td>
+    <td>${e(b.reason||'—')}<small>${e(b.evidence||'')}</small></td><td>${tag(b.ignored?'已忽略':'生效',b.ignored?'':'good')}</td></tr>`);
+  return `<p class="ops-foot">品牌词来自各国知识产权类判罚商品标题，标题命中生效词时显示中风险。补充或纠正请联系管理员。</p>
+    ${panel(scope,controls,['品牌词','国家','来源',sortButton('occurrences','判罚标题出现',v.sort,v.direction),'原因与证据','状态'],rows,'判罚库与品牌词')}`;
+}
+export function productMarkup(scope) {
+  if(scope.catalogError)return '<p role="alert">'+e(scope.catalogError)+'</p><button type="button" data-product="reload">重新读取</button>';
+  if(!scope.catalog)return '<p role="status" class="ops-foot">正在读取…</p>';
+  return `<div class="web-catalog">${scope.view.page==='products'?products(scope):scope.view.page==='keywords'?keywords(scope):brands(scope)}</div>`;
+}
+
+function evidence(p,shop) {
+  const own=p.penalty;
+  const item=`<figure><b>我的商品</b>${picture(p)}<figcaption>${e(p.title)}<small>${e(p.product_id)} · ${e(regionName(shop))}</small></figcaption>
+    ${own?`<p>平台判罚 · ${e(own.category)}<br>${e(own.reason)}<br>${e(own.punishment)}</p>`:''}</figure>`;
+  return `<div class="catalog-evidence">${item}${p.samples.map(t=>`<figure><b>${t.brand?'品牌词「'+e(t.brand)+'」的来源':'判罚库里的商品'}</b>
+    ${picture(t)}<figcaption>${e(t.title)}<small>${e(regionName(t))}</small></figcaption>
+    <p>${e(t.category)} · ${e(t.reason||'—')}<br>${e(t.punishment||'—')}</p></figure>`).join('')}</div>`;
+}
+export function productAction(host,scope,button,{openDialog,request,expire,refresh,login}) {
+  const {product:action,item}=button.dataset;
+  if(action==='reload')return refresh();
+  const p=scope.catalog?.visible[Number(item)];
+  if(action==='image'&&p)return openDialog(host,button,p.title,picture(p),'catalog-image');
+  if(action==='evidence'&&p){
+    const shop=scope.shops.find(s=>s.key===p.key);
+    if(shop)return openDialog(host,button,p.samples.some(s=>s.brand)?'品牌词来源':p.samples.length?'判罚库工单':'判罚原因',evidence(p,shop),'catalog-details');
+  }
+  if(scope.demo){
+    const dialog=openDialog(host,button,'演示数据',`<p>演示中的商品和词条仅供查看。</p>
+      <button type="button" data-close>先看看</button>${login?'<button type="button" class="primary" data-login>登录星轨</button>':''}`,'catalog-demo');
+    dialog.querySelector('[data-login]')?.addEventListener('click',()=>dialog.close());
+    return;
+  }
+  if(scope.view.page!=='keywords'||!['add','import','remove'].includes(action))return;
+  const remove=action==='remove',batch=action==='import';
+  if(remove && p?.audience!=='self')return;
+  const title=remove?'删除个人词':batch?'批量导入个人词':'新增个人词';
+  const dialog=openDialog(host,button,title,`<form class="word-form">
+    ${remove?`<p>确认删除「${e(p.keyword)}」？删除后此词在当前账号将不再生效。</p>`:
+      `<label>${batch?'每行一个词，英文逗号后可写原因':'侵权词'}
+        ${batch?'<textarea name="keyword" rows="7" required placeholder="关键词,违规原因"></textarea>':'<input name="keyword" required>'}</label>
+        <label>${batch?'默认原因':'原因'}<input name="reason" placeholder="选填"></label><p>仅本人 · 提交后即时生效</p>`}
+    <span role="status"></span><footer><button type="button" data-close>取消</button>
+      <button class="primary" type="submit">${remove?'确认删除':batch?'导入':'保存'}</button></footer></form>`,'catalog-word');
+  const form=dialog.querySelector('form'),status=form.querySelector('[role=status]');
+  let writing=false;
+  dialog.addEventListener('cancel',event=>{if(writing)event.preventDefault();});
+  dialog.addEventListener('click',event=>{if(writing&&event.target===dialog)event.stopImmediatePropagation();},true);
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(writing)return;
+    const value=new FormData(form);
+    const rows=remove?[{id:p.id}]:batch?parseKeywordRows(value.get('keyword'),value.get('reason'),scope.catalog.visible):
+      [{keyword:value.get('keyword').trim(),violationReason:value.get('reason').trim()}].filter(r=>r.keyword);
+    if(!rows.length){status.textContent='请填写未重复的关键词。';return;}
+    writing=true;
+    for(const b of dialog.querySelectorAll('button,input,textarea'))b.disabled=true;
+    let saved=0,duplicates=0;
+    try {
+      for(const row of rows){
+        if(!dialog.isConnected)return;
+        status.textContent=`正在处理 ${saved+duplicates+1} / ${rows.length}`;
+        const result=await request(remove?'keywords/remove':'keywords/add',row);
+        if(result?.saved===true)saved++;
+        else if(result?.duplicate===true)duplicates++;
+        else throw new Error('未收到保存确认。');
+      }
+      if(dialog.isConnected){dialog.close();refresh(`已${remove?'删除':'新增'} ${saved} 条${duplicates?'，重复 '+duplicates+' 条已跳过':''}。`);}
+    }catch(error){
+      if(!dialog.isConnected)return;
+      if(error.status===401)return expire();
+      status.textContent=`已确认 ${saved} 条，其余结果待核对。请关闭后刷新列表，勿重复提交。${error.message}`;
+    }finally{
+      writing=false;
+      for(const b of dialog.querySelectorAll('[data-close]'))b.disabled=false;
+    }
+  });
+}

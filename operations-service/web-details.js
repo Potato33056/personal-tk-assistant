@@ -38,6 +38,7 @@ function menu(shop) {
     <a href="${shopLink(shop,'health')}">健康分与差评</a>
     <a href="${e(pageUrl('deposits',{shop:shop.key,withdraw:'all'}))}">保证金管理</a>
     <a href="${shopLink(shop,'funds')}">在途资金</a>
+    <a href="${shopLink(shop,'products')}">侵权商品</a>
     <a href="${e(pageUrl('shops',{shop:shop.key,shelved:shop.shelved?'1':''}))}">店铺管理</a></div>${summaryTimes(shop)}`;
 }
 

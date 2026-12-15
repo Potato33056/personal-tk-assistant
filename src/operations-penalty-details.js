@@ -1,4 +1,5 @@
 import {parseSellerJson} from './seller-json.js';
+import {isRateLimited} from './shop-health-adapter.js';
 
 // Aurora 3.3.2 pluginPenaltyDetails. Only a supplied missing-products list
 // defines the targets. The caller owns the account/shop scope and recent IDs.
@@ -41,7 +42,12 @@ function imageUrl(value) {
 export function parsePenaltyDetail(text, query, currentScope) {
   if (!currentScope || query?.scope !== currentScope) throw new Error('违规详情所属账号或店铺已变化。');
   const response = parseSellerJson(text);
-  if (![0, '0'].includes(response?.code)) throw new Error('违规详情读取失败。');
+  if (![0, '0'].includes(response?.code)) {
+    // Classify the original message without forwarding merchant data to the UI or journal.
+    const error = new Error('违规详情读取失败。');
+    if (isRateLimited(String(response?.message || response?.msg || ''))) error.rateLimited = true;
+    throw error;
+  }
   const detail = response.data?.detail;
   const recordId = id(detail?.record_id).trim();
   if (recordId && recordId !== query.recordId) throw new Error('违规详情记录号不一致。');

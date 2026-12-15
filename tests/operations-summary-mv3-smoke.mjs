@@ -12,8 +12,16 @@ const sellerId = '9007199254740993128';
 const seller = {seller_id:sellerId, shop_region:'TH', seller_type:2, shop_code:'TH-S', shop_status:2, shop_name:'模拟测试店'};
 const identity = {code:0,data:{seller, global_seller:{global_seller_id:'9999999999999999999',base_region:'TH'},
   ubo_region:'PRIVATE',base_region:'PRIVATE'}};
-const list = {code:0,data:{total_product_count:1, products:[{product_id:'9007199254740993010',product_name:'本地模拟商品'}]}};
-const context = await chromium.launchPersistentContext(path.join(reports,'ops-1215-summary','chrome-'+Date.now()), {
+const products = Array.from({length:5},(_,i)=>({
+  product_id:String(9007199254740993010n+BigInt(i)),product_name:'本地模拟商品 '+(i+1),
+  categories:[{level:3,id:'9007199254740993901',name:'模拟类目'}],
+  total_sku_count:2,skus:[{seller_sku:'fixture-'+i},{seller_sku:'PRIVATE'}],
+  price_range:{min_sale_price:'0.10',max_sale_price:'15.50'},product_status:2,
+  edit_time:{create_time:111,update_time:222+i},buyer:'PRIVATE'
+}));
+const listings=Array.from({length:3},(_,i)=>({code:0,data:{total_product_count:products.length,page_size:2,
+  products:products.slice(i*2,i*2+2)}}));
+const context = await chromium.launchPersistentContext(path.join(reports,'ops-1215-products','chrome-'+Date.now()), {
   executablePath:testChromeExecutable(reports), headless:true, ignoreDefaultArgs:['--disable-extensions'],
   args:['--disable-extensions-except='+extension,'--load-extension='+extension,'--enable-unsafe-extension-debugging',
     '--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']
@@ -22,9 +30,15 @@ try {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker',{timeout:8000});
   const apiRequests = [];
   const errors = [];
-  await worker.evaluate(async ({api,pageOrigin,identity,list})=>{
+  await worker.evaluate(async ({api,pageOrigin,identity,listings})=>{
     const localFetch=fetch;
-    self.fixture={uploads:[],unknown:[],messages:[],sequence:0};
+    self.fixture={uploads:[],unknown:[],messages:[],sequence:0,catalog:[],paired:true,badges:false,riskReads:[]};
+    chrome.storage.onChanged.addListener((changes,area)=>{
+      if(area!=='local')return;
+      for(const [key,value] of Object.entries(changes)){
+        if(key.startsWith('operationsProductRisks:'))fixture.cachedRisk=value.newValue;
+      }
+    });
     chrome.runtime.onMessage.addListener(message=>{
       if (message.type==='READ_PRODUCTS') fixture.messages.push(message.options);
     });
@@ -33,22 +47,40 @@ try {
       if(url.origin===chrome.runtime.getURL('').slice(0,-1))return localFetch(address,init);
       if(url.origin===pageOrigin){
         if(url.pathname==='/api/v3/seller/common/get')return Response.json(identity);
-        if(url.pathname==='/api/v1/product/local/products/list')return Response.json(list);
+        if(url.pathname==='/api/v1/product/local/products/list')return Response.json(listings[Number(url.searchParams.get('page_number')||1)-1]);
         if(url.pathname.includes('insights/seller/ttp/product/list'))return Response.json({code:0,data:{items:[]}});
       }
       if(url.origin===api){
         if(url.pathname==='/api/v1/device/health')return Response.json({healthEnabled:false});
         if(url.pathname==='/api/v1/device/overview')return Response.json({healthEnabled:false,shops:[]});
+        if(url.pathname==='/api/v1/device/product-flags')return Response.json({risk_badges_enabled:fixture.badges,product_auto_sync_enabled:false});
+        if(url.pathname==='/api/v1/device/shops/status' && fixture.badges)return Response.json({bound:true,revoked:false,productSite:true});
         if(url.pathname.startsWith('/api/v1/device/summary/') && init.headers?.Authorization==='Bearer fixture'){
           fixture.uploads.push(JSON.parse(init.body));
-          return Response.json(url.pathname.endsWith('/start') ? {sequence:++fixture.sequence,financeVersion:1} : {saved:true});
+          return Response.json(url.pathname.endsWith('/start') ? {sequence:++fixture.sequence,financeVersion:1,
+            ...(fixture.paired?{productVersion:1}:{})} : {saved:true});
+        }
+        if(url.pathname.startsWith('/api/v1/device/products/') && init.headers?.Authorization==='Bearer fixture'
+            && init.credentials==='omit' && init.redirect==='error' && init.method==='POST'){
+          const action=url.pathname.split('/').at(-1),body=JSON.parse(init.body);
+          if(action==='risks' && fixture.badges){
+            fixture.riskReads.push(body);
+            return Response.json({enabled:true,detected_at:null,products:[{
+              product_id:listings[0].data.products[0].product_id,level:'high',reasons:['图片相似'],seller:'PRIVATE'
+            }]});
+          }
+          fixture.catalog.push({action,body});
+          if(action==='begin')return Response.json({mode:'full',batch_size:2,sync_key:'fixture-'+body.sequence});
+          if(action==='upload')return Response.json({written:body.items.length});
+          if(action==='complete' && fixture.loseReply)throw Error('simulated lost confirmation');
+          if(action==='complete'||action==='status')return Response.json({status:'completed'});
         }
       }
       fixture.unknown.push(url.pathname);
       throw Error('Unexpected fixture request');
     };
     await chrome.storage.local.set({operationsAccountSession:{origin:api,username:'test',credential:'fixture'}});
-  },{api,pageOrigin,identity,list});
+  },{api,pageOrigin,identity,listings});
   await context.route('https://**/*',async route=>{
     const url=new URL(route.request().url());
     if(url.origin!==pageOrigin){errors.push(url.origin);return route.abort();}
@@ -57,7 +89,7 @@ try {
     apiRequests.push(url.pathname);
     switch(url.pathname){
       case '/favicon.ico':return route.fulfill({status:204});
-      case '/api/v1/product/local/products/list':return reply(list.data);
+      case '/api/v1/product/local/products/list':return reply(listings[Number(url.searchParams.get('page_number')||1)-1].data);
       case '/api/v2/insights/seller/ttp/product/list':return reply({items:[]});
       case '/api/v3/seller/common/get':return reply(identity.data);
       case '/api/v1/seller/experience-score/score-overview':return reply({overview:{score:0,version:{switchStage:2}}});
@@ -94,17 +126,22 @@ try {
   await page.locator('#tk-personal-page-root [data-open-main]').click();
   await page.frameLocator('#tk-personal-page-root iframe').locator('main').waitFor();
   const read = () => worker.evaluate(()=>self.fixture);
-  const deadline = Date.now()+45000;
-  let state;
-  do {
-    await wait(250);
-    state=await read();
-  } while (state.uploads.length<9 && Date.now()<deadline);
+  const until=async (match,ms=9000)=>{
+    const deadline=Date.now()+ms;
+    let next;
+    do {
+      await wait(150);
+      next=await read();
+    } while (!match(next) && Date.now()<deadline && !next.unknown.length);
+    return next;
+  };
+  let state=await until(s=>s.uploads.length>=9 && s.catalog.length>=5,45000);
   assert.deepEqual({unknown:state.unknown,errors},{unknown:[],errors:[]});
   assert.deepEqual(state.uploads.map(x=>x.group || 'start'), ['start','count','identity','sps','growth','deposit','funds','health','violations'],
     JSON.stringify({state,apiRequests}));
   assert.equal(state.uploads[0].financeVersion,1);
-  assert.deepEqual(state.uploads.slice(1).filter(x=>!['deposit','funds'].includes(x.group)).map(x=>x.value), [{count:1},
+  assert.equal(state.uploads[0].productVersion,1);
+  assert.deepEqual(state.uploads.slice(1).filter(x=>!['deposit','funds'].includes(x.group)).map(x=>x.value), [{count:products.length},
     {shop_name:seller.shop_name,shop_code:'TH-S',shop_status:2},{sps_score:0},{novice_status:2,order_limit:0},
     {health_score:204},{review_cases:[]}]);
   assert.equal(new Set(state.uploads.slice(2).map(x=>x.observedAt)).size,1);
@@ -116,6 +153,32 @@ try {
   const {funds}=state.uploads[6].value;
   assert.equal(funds.statement.adjustment_amount,'-5.0000');
   assert.equal(funds.payouts[0].amount,'400.3400');
+  const order=values=>values.map(x=>x.action);
+  const fullRun=['begin','upload','upload','upload','complete'];
+  assert.deepEqual(order(state.catalog),fullRun,JSON.stringify(state.messages));
+  const first=state.catalog[0].body;
+  assert.equal(first.total,products.length);
+  assert.equal(first.supports_incremental,true);
+  assert.equal(first.key,state.uploads[1].key);
+  assert.equal(first.bindingKey,state.uploads[0].shop.bindingKey);
+  assert.equal(first.sequence,state.uploads[1].sequence);
+  const batches=state.catalog.slice(1,4).map(x=>x.body);
+  assert.deepEqual(batches.map(x=>[x.batch_no,x.items.length]),[[1,2],[2,2],[3,1]]);
+  for (const {body} of state.catalog.slice(1)) {
+    assert.equal(body.sync_key,'fixture-'+first.sequence);
+    assert.equal(body.key,first.key);
+    assert.equal(body.sequence,first.sequence);
+  }
+  assert.deepEqual(batches.flatMap(x=>x.items),products.map(p=>({
+    product_id:p.product_id,title:p.product_name,category_id:p.categories[0].id,category_name:'模拟类目',
+    image_url:null,sku_count:2,seller_sku:p.skus[0].seller_sku,product_status:2,
+    min_price:'0.10',max_price:'15.50',create_time:111,update_time:p.edit_time.update_time
+  })));
+  assert.deepEqual(state.catalog.at(-1).body.product_ids,products.map(p=>p.product_id));
+  assert.doesNotMatch(JSON.stringify(state.catalog),/PRIVATE|sourceUrl|shopReceipt|buyer|operationsAccountSession|productReportToken/);
+  const continuations=state.messages.filter(x=>x.productReportToken);
+  assert.deepEqual(continuations.map(x=>x.page).sort(),[2,3]);
+  assert.equal(new Set(continuations.map(x=>x.productReportToken)).size,1);
   const app=page.frames().find(frame=>frame.url().startsWith('chrome-extension://'));
   const epoch=state.messages.find(x=>x.reportShopCount)?.contextEpoch;
   const checks=await app.evaluate(async contextEpoch=>{
@@ -130,8 +193,62 @@ try {
   await wait(1300);
   state=await read();
   assert.deepEqual(state.uploads.slice(9).map(x=>x.group || 'start'), ['start','count']);
+  assert.deepEqual(order(state.catalog),fullRun);
+  const clearClock=async paired=>worker.evaluate(async paired=>{
+    fixture.paired=paired;
+    fixture.catalog=[];
+    fixture.uploads=[];
+    const keys=Object.keys(await chrome.storage.local.get(null)).filter(key=>key.startsWith('operationsProductSync:'));
+    if(keys.length)await chrome.storage.local.remove(keys);
+  },paired);
+  const source=async (page,token)=>app.evaluate(async ({contextEpoch,page,token})=>{
+    const response=await chrome.runtime.sendMessage({type:'READ_PRODUCTS',options:{
+      contextEpoch,page,storeList:true,reportShopCount:page===1,includeMetrics:false,pageSize:2,
+      productReportToken:token,products:[{id:'101',title:'PRIVATE'}]
+    }});
+    if(!response.ok)throw Error(response.error);
+    if(response.data.shopReceipt || response.data.products.some(p=>'seller_sku' in p || 'sku_count' in p))
+      throw Error('worker-only fields exposed to the application');
+    return response.data.productReportToken;
+  },{contextEpoch:epoch,page,token});
+  await clearClock(false);
+  const legacy=await source(1);
+  await source(2,legacy);await source(3,legacy);
+  state=await until(s=>s.uploads.length>=2);
+  assert.deepEqual(state.uploads.map(x=>x.group||'start'),['start','count']);
+  assert.deepEqual(state.catalog,[]);
+  await clearClock(true);
+  const cancelled=await source(1);
+  await source(2,cancelled);
+  const current=await source(1);
+  assert.ok(cancelled&&current&&cancelled!==current);
+  await source(3,cancelled);
+  await source(2,'not-the-current-generation');
+  await source(3,current);
+  state=await until(s=>s.uploads.at(-1)?.group==='count');
+  assert.deepEqual(state.catalog,[]);
+  await worker.evaluate(()=>{fixture.loseReply=true;});
+  await source(2,current);
+  state=await until(s=>s.catalog.length>=5);
+  assert.deepEqual(order(state.catalog),fullRun);
+  const id=state.catalog.at(-1).body.sync_key;
+  assert.deepEqual(state.catalog.at(-1).body.product_ids,products.map(p=>p.product_id));
+  assert.deepEqual(state.riskReads,[]);
+  await worker.evaluate(()=>{fixture.badges=true;});
+  const recovered=await source(1);
+  await source(3,recovered);
+  await source(2,recovered);
+  state=await until(s=>s.catalog.length>=6 && s.cachedRisk);
+  assert.deepEqual(order(state.catalog),[...fullRun,'status']);
+  assert.equal(state.catalog.at(-1).body.sync_key,id);
+  assert.deepEqual(state.riskReads,[{key:first.key,bindingKey:first.bindingKey}]);
+  assert.deepEqual(state.cachedRisk.products,[{product_id:products[0].product_id,level:'high',reasons:['图片相似'],removed:false}]);
+  assert.equal(state.cachedRisk.detected_at,null);
+  const remaining=state.cachedRisk.fetched_at+3600000-Date.now();
+  assert.ok(remaining>840000 && remaining<=900000,'pending detector should be rechecked in about 15 minutes');
   assert.deepEqual({unknown:state.unknown,errors},{unknown:[],errors:[]});
-  console.log('MV3 模拟商品首屏、关闭健康开关、7 项摘要含保证金、退款与回款、来源隐私、二次计数和翻页隔离通过。');
+  console.log('MV3 商品首屏、关闭健康开关、7 项摘要含保证金退款回款、来源隔离及二次计数通过。');
+  console.log('MV3 商品管理 3 页 5 件、2+2+1 分批、旧服务与过期令牌隔离、乱序翻页、丢回执只读核验及待检测缓存通过。');
 } finally {
   await context.close();
 }

@@ -69,7 +69,7 @@ export function mergeShopSummary(previous, group, observedAt, value) {
   return {value:{...previous.value, ...value}, observedAt, ...(Object.keys(fieldObservedAt).length ? {fieldObservedAt} : {})};
 }
 
-export async function startShopSummary(tx, key, bindingKey, deviceDigest, observedAt, now, financeVersion) {
+export async function startShopSummary(tx, key, bindingKey, deviceDigest, observedAt, now, financeVersion, productVersion) {
   if (!timestamp(observedAt)) invalid();
   // Unlike a confirmed binding or health sync, a product read must never
   // create a site or link it to a grant. Lock grant before site as in unbind.
@@ -88,9 +88,9 @@ export async function startShopSummary(tx, key, bindingKey, deviceDigest, observ
   }
   const {rows} = await tx.query(`UPDATE operations_shops SET summary_request = jsonb_build_object(
       'sequence', nextval('operations_summary_sequence'), 'bindingKey', $2::text, 'deviceDigest', $3::text,
-      'countTime', $4::jsonb, 'groups', '[]'::jsonb, 'financeVersion', $5::integer)
+      'countTime', $4::jsonb, 'groups', '[]'::jsonb, 'financeVersion', $5::integer, 'productVersion', $6::integer)
     WHERE shop_key = $1 RETURNING summary_request`,
-    [key, bindingKey, deviceDigest, JSON.stringify({reported:observedAt, effective}), financeVersion === 1 ? 1 : 0]);
+    [key, bindingKey, deviceDigest, JSON.stringify({reported:observedAt, effective}), financeVersion === 1 ? 1 : 0,productVersion===1?1:0]);
   return {sequence:rows[0].summary_request.sequence, ...(financeVersion === 1 ? {financeVersion:1} : {})};
 }
 

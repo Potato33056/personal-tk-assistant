@@ -2,6 +2,8 @@
 
 从开发源码准备联测网页时，保留 `operations-service` 与 `src` 的相对位置。插件联测 ZIP 不更新主机或证书。下表为脚本默认值，已配置环境沿用主机实际输出的验收地址。
 
+- [2026-12-15 · 商品及风险 155～206](../../notes/operations-same-account-handoff.md#ops-products)在下列各批文件之上更新 `server.mjs`、`shop-summary.mjs`、`index.html`、`web.js`、两份网页样式和全套 `web-*.js`。新增 `product-sync.mjs`、`product-risk.mjs`、`web-products.js`、`web-product-demo.js`、`web-product-model.js`。服务启动还依赖相邻 `src/operations-product-fingerprint.js`、`src/operations-infringement-result.js`。这两个模块供服务内部加载，无需公开目录。
+- 保留 `/tk/products`、`/tk/keywords`、`/tk/penalty-library`、`/tk/selection`、`/tk/ads`、`/tk/ads/rules` 的直达、刷新与查询参数。首次启动扩展账号开关和商品、回执、证据及词库表。升级前成套备份数据库和服务，配套插件只有在服务确认版本后才提交完整读取的商品。当前仅本机模拟验收。
 - [2026-12-15 · 数据大盘和原五页 96～116、121～126](../../notes/operations-same-account-handoff.md#ops-dashboard)需同时更新 `index.html`、`server.mjs`、`web.js`、`web.css`、`web-layout.css` 与 `web-*.js`，含 shell、overview、charts、intro。原版账号、外站和网页演示不替代星轨会话。
 - [2026-12-15 · 保证金、在途与回款 130～154](../../notes/operations-same-account-handoff.md#ops-finance)新增 `finance-summary.mjs`、`web-table.js`、`web-money.js`、`web-finance.js`，更新服务、摘要、网页全套模块和样式。代理保留 `/tk/deposits`、`/tk/funds` 与所有筛选参数。配套插件新增两个 `operations-finance-*.js`。版本不匹配不读取新资金项。升级前核对数据范围、备份旧库及服务。本轮未部署。
 - [店铺摘要 117～120、127～129](../../notes/operations-same-account-handoff.md#ops-shop-summary)在 86～93 文件基础上新增同目录 `shop-summary.mjs`。同时更新 `server.mjs`、五个 `web-*.js`、`web.css` 和插件。首次启动增加两列摘要和独立序列，升级前备份程序和旧库。旧网页及已绑定站点没有摘要时，仍保留原有健康数据。此次仅本机模拟验收，未更新主机。

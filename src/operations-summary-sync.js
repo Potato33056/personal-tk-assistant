@@ -1,6 +1,7 @@
 import {operationsShopKey} from './operations-model.js';
 import {normalizeProductCount, readShopMetric} from './operations-summary-read.js';
 import {isRateLimited, shopHealthPacer} from './shop-health-adapter.js';
+import {uploadCatalog} from './operations-product-sync.js';
 
 const interval = 15 * 60 * 60 * 1000;
 const backoff = [5, 15, 30, 60].map(minutes => minutes * 60000);
@@ -65,7 +66,7 @@ export async function syncDueShopMetrics({bound, clockKey, local, save, now, acc
   }
 }
 
-export function createShopSummarySync({chrome, storedSession, request, bindSeller, fromApp, now = Date.now, read}) {
+export function createShopSummarySync({chrome, storedSession, request, bindSeller, fromApp, now = Date.now, read, refreshRisks}) {
   const active = new Map();
   const latest = new Map();
   let order = 0;
@@ -96,7 +97,7 @@ export function createShopSummarySync({chrome, storedSession, request, bindSelle
     };
 
     let used = false;
-    return async function report(receipt, context, total) {
+    return async function report(receipt, context, total, catalog) {
       if (used || !matchesReceipt(receipt, context, total, bound.shop)) return;
       used = true;
       const work = (active.get(clockKey) || Promise.resolve()).catch(() => {}).then(async () => {
@@ -104,7 +105,8 @@ export function createShopSummarySync({chrome, storedSession, request, bindSelle
         await bound.assertCurrent();
         await assertPage();
         const start = await request(connection, 'summary/start', {
-          shop:{bindingKey, sellerId, region, origin}, observedAt:startedAt, financeVersion:1
+          shop:{bindingKey, sellerId, region, origin}, observedAt:startedAt, financeVersion:1,
+          ...(catalog && !catalog.closed ? {productVersion:1}:{})
         });
         if (!Number.isSafeInteger(start?.sequence) || start.sequence < 1) return;
         const save = async patch => {
@@ -113,6 +115,16 @@ export function createShopSummarySync({chrome, storedSession, request, bindSelle
         };
         const result = await save({group:'count', observedAt:startedAt, value:{count:total}});
         if (result?.saved !== true) return;
+        if (catalog && start.productVersion === 1) {
+          catalog.enable(async items => {
+            await assertPage();
+            await bound.assertCurrent();
+            return uploadCatalog({items,total,scope:{key,bindingKey,sequence:start.sequence},
+              account:[connection.origin,connection.username],local:chrome.storage.local,assertPage,now,
+              request:(route,body)=>request(connection,route,body),
+              refresh:async()=>refreshRisks?.(connection,bound,assertPage)});
+          });
+        } else catalog?.discard();
         const metricScope = {...bound, documentId:frame.documentId, sourceUrl:receipt.sourceUrl, assertPage};
         await syncDueShopMetrics({bound:metricScope, clockKey, local:chrome.storage.local, now, save, read,
           accountScope:connection.credential, financeVersion:start.financeVersion});

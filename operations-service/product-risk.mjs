@@ -1,0 +1,170 @@
+import {productImageAddress} from '../src/operations-product-fingerprint.js';
+import {parseInfringementReceipt} from '../src/operations-infringement-result.js';
+import {catalogView,riskTotals} from './web-product-model.js';
+import {productFlags} from './product-sync.mjs';
+
+const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
+const clean=value=>typeof value==='string'?value.trim():'';
+const numeric=value=>typeof value==='string' && /^\d{1,32}$/.test(value);
+const image=value=>productImageAddress(value)?value:null;
+const levels=new Set(['high','medium']);
+const allowedReasons=new Set(['知识产权','商品安全','禁限售']);
+const active=`EXISTS(SELECT 1 FROM operations_binding_sites link JOIN operations_bindings grant_row USING(binding_key)
+  WHERE link.shop_key=s.shop_key AND NOT grant_row.revoked)`;
+
+async function keywords(db) {
+  return (await db.query(`SELECT id::text,keyword,reason,audience,audit,created_by,updated_at FROM operations_keywords
+    WHERE removed_at IS NULL AND (created_by=(SELECT username FROM operations_owner WHERE singleton=1)
+      OR (audience='global' AND audit='approved')) ORDER BY updated_at DESC,id DESC`)).rows
+    .map(row=>({...row,updated_at:Number(row.updated_at)}));
+}
+async function brands(db) {
+  return (await db.query(`SELECT keyword,region,source,occurrences,reason,evidence,ignored FROM operations_brands
+    ORDER BY ignored,occurrences DESC NULLS LAST,id`)).rows;
+}
+
+// The service has one owner. Never turn a personal entry into a global submission.
+// Retain a tombstone for removed entries. A lost reply can be checked by refreshing.
+export async function changeKeyword(tx,action,input,now) {
+  const {rows:[owner]}=await tx.query('SELECT username FROM operations_owner WHERE singleton=1 FOR SHARE');
+  if(action==='add') {
+    const keyword=clean(input?.keyword),reason=clean(input?.violationReason);
+    if(!keyword||/[\0\r\n]/.test(keyword)||reason.includes('\0')||input.audience && input.audience!=='self')
+      fail(400,'请输入个人词。全局词需要平台审核。');
+    const {rows}=await tx.query(`INSERT INTO operations_keywords (keyword,reason,audience,audit,created_by,updated_at)
+      VALUES ($1,$2,'self','effective',$3,$4) ON CONFLICT DO NOTHING RETURNING id`,[keyword,reason,owner.username,now()]);
+    return {saved:rows.length===1,duplicate:rows.length===0};
+  }
+  if(action==='remove'&&typeof input?.id==='string'&&/^[1-9]\d*$/.test(input.id)) {
+    const result=await tx.query(`UPDATE operations_keywords SET removed_at=$1 WHERE id::text=$2
+      AND audience='self' AND created_by=$3 AND removed_at IS NULL RETURNING id`,[now(),input.id,owner.username]);
+    if(!result.rows.length)fail(409,'个人词已变化，请刷新核对。');
+    return {saved:true};
+  }
+  fail(400,'缺少有效关键词 ID。');
+}
+
+function ticket(row) {
+  if(!row || !allowedReasons.has(row.category) || !clean(row.title))return null;
+  return {category:row.category,title:clean(row.title),image_url:image(row.image_url),
+    region:clean(row.region),reason:clean(row.reason),punishment:clean(row.punishment),brand:clean(row.brand)};
+}
+
+function confirmed(item,evidence) {
+  if(!evidence)return {};
+  if(!item)return evidence;
+  // A title/image change invalidates prior comparison results. Penalties remain
+  // attached to their verified site and product ID, not to a look-alike title.
+  if(evidence.title && item.title!==evidence.title || evidence.image_url &&
+    productImageAddress(item.image_url)?.uri!==productImageAddress(evidence.image_url)?.uri)
+    return {penalty:evidence.penalty};
+  return evidence;
+}
+
+export function productRisk(row,terms,marks) {
+  const {shop_key:key,product_id,region,item}=row;
+  const e=confirmed(item,row.evidence);
+  const title=clean(item?.title||e.title);
+  const removed=item?row.removed:typeof e.removed==='boolean'?e.removed:null;
+  const own=e.penalty;
+  const penalty=own && numeric(own.record_id) && own.product_id===product_id && own.key===key ?
+    {record_id:own.record_id,category:clean(own.category),reason:clean(own.reason),punishment:clean(own.punishment)}:null;
+  const samples=(Array.isArray(e.samples)?e.samples:[]).map(ticket).filter(Boolean);
+  const brandHits=marks.filter(b=>!b.ignored && (!b.region||b.region===region) && b.keyword && title.includes(b.keyword));
+  const wordHits=terms.filter(k=>k.keyword && title.includes(k.keyword) &&
+    (k.audience==='self'&&k.audit==='effective'||k.audience==='global'&&k.audit==='approved'));
+  const check=e.check;
+  const finding=check && check.key===key && check.product_id===product_id && e.title===item?.title &&
+    e.image_url===item?.image_url && parseInfringementReceipt(check.task,check.account,check.http,check.reply).data;
+  const flagged=finding && (finding.titleChecked&&finding.titleInfringement || finding.imageChecked&&finding.imageInfringement);
+  const reasons=[...new Set([
+    ...(samples.length && Array.isArray(e.reasons)?e.reasons.filter(x=>['图片相似','标题相似'].includes(x)):[]),
+    ...brandHits.map(b=>'品牌词 '+b.keyword),...wordHits.map(k=>'侵权词 '+k.keyword),
+    ...((flagged||e.ai===true) && removed===false?['AI检测']:[])
+  ])];
+  const level=levels.has(e.level)?e.level:brandHits.length?'medium':null;
+  const risk=!!penalty || reasons.length>0;
+  const result={key,product_id,title,catalog:!!item,removed,level,risk,penalty,reasons,samples,
+    image_url:image(item?.image_url||e.image_url),category_name:clean(item?.category_name),
+    create_time:item?.create_time||null,min_price:item?.min_price??null,max_price:item?.max_price??null,
+    fingerprinted:Boolean(item?.image_fp),detected_at:Number.isSafeInteger(e.detected_at)?e.detected_at:null};
+  return result;
+}
+
+export function applyIdenticalWarnings(products) {
+  // Later website behaviour requires both signals. A perceptual hash on its
+  // own, a title alone or the same product ID at a different site is insufficient.
+  const token=p=>p.title&&productImageAddress(p.image_url)&&JSON.stringify([p.title,p.image_url.split(/[?#]/)[0]]);
+  const sources=new Map();
+  for(const p of products)if(p.reasons.includes('AI检测')&&p.removed===false&&token(p)){
+    const id=token(p);
+    if(!sources.has(id))sources.set(id,new Set());
+    sources.get(id).add(p.key);
+  }
+  for(const p of products){
+    const others=sources.get(token(p));
+    if(!others || p.removed!==false || !p.catalog || p.reasons.includes('AI检测') || ![...others].some(k=>k!==p.key))continue;
+    p.risk=true;
+    p.reasons.push('其他店铺同款 AI 检出');
+  }
+  return products;
+}
+
+// Trusted evidence can only come from a separate verified source. No plugin,
+// website form or unclassified violation can manufacture detection results.
+async function inventory(db,{summary=false}={}) {
+  const {rows:sites}=await db.query(`SELECT s.shop_key AS key,s.region, r.last_complete,r.completed_at,
+    r.started_at,r.cancelled,s.summary->'count'->'value'->'count' AS quantity FROM operations_shops s
+    LEFT JOIN operations_product_runs r USING(shop_key) WHERE ${active} ORDER BY r.last_complete DESC NULLS LAST,s.shop_key`);
+  if(!sites.length)return {sites:[],products:[]};
+  const [terms,marks]=await Promise.all([keywords(db),brands(db)]);
+  const keys=sites.map(s=>s.key);
+  // A home refresh with no terms or AI sources need only read known evidence.
+  const onlyEvidence=summary&&!terms.length&&!marks.length;
+  const {rows}=await db.query(`SELECT s.shop_key,s.region,coalesce(p.product_id,e.product_id) AS product_id,
+    p.item,p.removed,e.evidence FROM operations_products p FULL JOIN operations_product_evidence e
+    ON p.shop_key=e.shop_key AND p.product_id=e.product_id
+    JOIN operations_shops s ON s.shop_key=coalesce(p.shop_key,e.shop_key)
+    WHERE s.shop_key=ANY($1::text[]) AND ${active}
+    ${onlyEvidence?'AND e.product_id IS NOT NULL':''} ORDER BY s.shop_key,p.product_id`,[keys]);
+  if(onlyEvidence && rows.some(r=>r.evidence?.ai===true||r.evidence?.check))return inventory(db);
+  const products=applyIdenticalWarnings(rows.map(r=>productRisk(r,terms,marks)));
+  const counts=new Map();
+  for(const p of products)if(p.catalog&&!p.removed)counts.set(p.key,(counts.get(p.key)||0)+1);
+  return {products,sites:sites.map(s=>({key:s.key,active:s.last_complete?(counts.get(s.key)||0):null,
+    completedAt:Number(s.last_complete)||null,incomplete:!!s.started_at&&!s.completed_at&&!s.cancelled,tooMany:s.quantity>9999}))};
+}
+
+export async function webRiskCounts(db,visible) {
+  const {products}=await inventory(db,{summary:true});
+  const grouped=new Map();
+  for(const p of products) {
+    if(!grouped.has(p.key))grouped.set(p.key,[]);
+    grouped.get(p.key).push(p);
+  }
+  for(const shop of visible)if(grouped.has(shop.key)){
+    const {live,penalized}=riskTotals(grouped.get(shop.key));
+    if(live!=null)shop.productRisk={live,penalized};
+  }
+}
+
+export async function productPage(db,view) {
+  if(view?.page==='keywords')return catalogView({keywords:await keywords(db)},view);
+  if(view?.page==='penalty-library')return catalogView({brands:await brands(db)},view);
+  if(view?.page!=='products')fail(400,'请指定商品页面。');
+  return catalogView(await inventory(db),view);
+}
+
+export async function badgeRows(db,input,{statusOnly=false}={}) {
+  const {key,bindingKey}=input||{};
+  const none={enabled:false,products:[],detected_at:null};
+  if(typeof key!=='string'||typeof bindingKey!=='string'||!(await productFlags(db)).risk_badges_enabled)return none;
+  const {rows}=await db.query(`SELECT binding_key FROM operations_binding_sites JOIN operations_bindings USING(binding_key)
+    WHERE shop_key=$1 AND NOT revoked`,[key]);
+  if(rows.length!==1||rows[0].binding_key!==bindingKey)return none;
+  if(statusOnly)return {enabled:true};
+  const site=(await inventory(db)).products.filter(p=>p.key===key);
+  return {enabled:true,detected_at:riskTotals(site).last,products:site.filter(p=>p.risk&&p.removed!=null)
+    .map(p=>({product_id:p.product_id,level:p.level,removed:p.removed,
+      reasons:[...(p.penalty?['已被平台判罚',p.penalty.reason]:[]),...p.reasons].filter(Boolean)}))};
+}

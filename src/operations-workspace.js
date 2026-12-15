@@ -21,12 +21,13 @@ function syncMessage(result = {}) {
   return counted ? '当前店铺已同步，违规记录 ' + count + ' 条' : '当前店铺已同步，违规记录数量待核对。';
 }
 
-export async function openOperationsWebsite() {
-  if (packagedOrigin) return chrome.tabs.create({url: normalizeOperationsOrigin(packagedOrigin) + '/tk'});
+export async function openOperationsWebsite(page) {
+  const path = page === 'products' ? '/tk/products' : '/tk';
+  if (packagedOrigin) return chrome.tabs.create({url: normalizeOperationsOrigin(packagedOrigin) + path});
   const response = await sendBackgroundMessage({type: 'OPERATIONS_CONNECTION'});
   if (!response?.ok) throw new Error(response?.error || '暂时无法读取运营中心地址。');
   // Self-hosted installations have no shared public hostname until first setup.
-  const url = response.data?.origin ? normalizeOperationsOrigin(response.data.origin) + '/tk'
+  const url = response.data?.origin ? normalizeOperationsOrigin(response.data.origin) + path
     : chrome.runtime.getURL('app.html?view=account');
   await chrome.tabs.create({url});
 }

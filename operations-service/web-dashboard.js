@@ -294,13 +294,32 @@ function list(scope, targets) {
     ${footer(scope)}
   </section>`;
 }
+import {productMarkup} from './web-products.js';
+import {restrictedPages} from './web-filters.js';
+import {icon as navIcon} from './web-shell.js';
+
+function restrictedPage(page,guest) {
+  const selection=page==='selection';
+  const message=selection?'星轨暂未接入选品榜数据。可在插件的销量榜单中查看原版选品面板。':
+    page==='ads'?'广告账户授权待接入。绑定店铺不会授予广告账户访问权限。':
+      '广告账户与规则服务待接入。当前不会运行规则或调整广告计划。';
+  return `<div class="operations-results"><div class="web-title"><h2 tabindex="-1">${pages[page]}</h2></div>
+    ${selection?'<p class="ops-foot">按国家和类目筛选 TikTok 热销商品，查看国内货源。</p>':''}
+    <section class="ops-panel web-auth-required">${navIcon(page,30)}
+      ${guest?`<h3>请先登录</h3><p>登录后可查看当前星轨账号绑定的店铺与违规数据。</p>
+        <button type="button" class="primary" data-login>立即登录</button>`:
+        `<h3>${selection?'截流选品':'广告账户'}</h3><p>${message}</p>
+        ${selection?'<a href="https://vi.91jiguang.com/tk/selection" target="_blank" rel="noopener noreferrer">前往极光截流选品 ↗</a>':''}`}
+    </section></div>`;
+}
 export function renderWebsite(scope,{demo,empty,targets,guest=false}) {
   const page = scope.view.page;
+  if(restrictedPages.has(page))return restrictedPage(page,guest);
   return `<div class="operations-results">
     ${empty ? firstUse(demo,guest) : ''}
-    <div class="web-title"><h2 tabindex="-1">${pages[page]}</h2>${demo?'<span>演示数据</span>':''}
+    <div class="web-title"><h2 tabindex="-1">${page==='products'&&scope.view.tab==='all'?'店铺商品':pages[page]}</h2>${demo?'<span>演示数据</span>':''}
       ${scope.view.shop ? '<a href="/tk/shops" data-ops-all>返回店铺列表</a>' : ''}</div>
-    ${page==='intro' ? introduction() : ['deposits','funds'].includes(page) && scope.shops.length ? financePage(scope) :
+    ${['products','keywords','penalty-library'].includes(page)?productMarkup(scope):page==='intro' ? introduction() : ['deposits','funds'].includes(page) && scope.shops.length ? financePage(scope) :
       scope.shops.length ? (page==='home' ? overview(scope) : metricsBar(scope)) +
       list(scope, page === 'shops' && !demo && !empty ? targets : null) +
       '<p class="ops-foot">时间均为北京时间。待办仅计在用且未忽略店铺的已读记录。未同步的数值显示 —，未更新的店铺保留上次数据。</p>' : ''}
