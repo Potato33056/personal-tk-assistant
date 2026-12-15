@@ -99,7 +99,8 @@ async function routeFixture(route) {
     if (url.pathname.startsWith('/api/v1/')) {
       const action = url.pathname.slice('/api/v1/'.length);
       const input = method === 'POST' ? request.postDataJSON() : null;
-      state.requests.push({action, method, ...(action === 'health' ? {enabled: input?.enabled} : {})});
+      state.requests.push({action, method, ...(action === 'health' ? {enabled: input?.enabled} : {}),
+        ...(action === 'shops/shelve' ? {input} : {})});
       if (action === 'login' && method === 'POST') {
         if (input?.username !== account.username || input?.password !== account.password) {
           return reply({error: '模拟账号或密码错误'}, 401);
@@ -110,7 +111,18 @@ async function routeFixture(route) {
       if (!state.authenticated && action === 'overview') return reply({error: '请登录星轨运营中心'}, 401);
       if (state.authenticated) {
         if (action === state.fault) return reply({error: '模拟服务暂时不可用'}, 503);
-        if (action === 'overview' && method === 'GET') return reply({healthEnabled: state.enabled, shops: state.shops});
+        if (action === 'overview' && method === 'GET') return reply({healthEnabled: state.enabled, shops: state.shops, bindings:state.bindings});
+        if (action === 'shops/shelve' && method === 'POST') {
+          const grant = state.bindings?.find(g=>g.bindingKey === input.bindingKey);
+          if (!grant?.manageable || grant.revision !== input.revision || grant.shelved === input.shelved) {
+            return reply({error:'模拟授权变化'},409);
+          }
+          grant.revision++;
+          grant.shelved = input.shelved;
+          for (const site of state.shops) if (grant.siteKeys.includes(site.key)) site.shelved = input.shelved;
+          if (state.fault === 'lost-reply') return route.abort('timedout');
+          return reply({ok:true});
+        }
         if (action === 'health' && method === 'POST' && typeof input?.enabled === 'boolean') {
           state.enabled = input.enabled;
           return reply({healthEnabled: state.enabled});
@@ -156,6 +168,7 @@ try {
   const submitFilters = () => form.locator('button[type=submit]').click();
   const resetFilters = () => form.locator('[data-ops-reset]').click();
   const shopButton = row => el(shopSelector('data-ops-shop', row));
+  const shelfButton = row => el(shopSelector('data-shelf-site', row));
   const healthButton = row => el(shopSelector('data-ops-health', row));
   const info = el('#status');
 
@@ -234,6 +247,9 @@ try {
   checks.push('错误登录清空密码，登录空账号后可在首次演示与真实空态之间切换');
 
   const beforeDemo = posts();
+  await open('/tk/shops');
+  assert.equal(await el('[data-shelf-site]').count(),0);
+  await open('/tk');
   await el('.web-shortcuts a[href="/tk/health?sort=health_asc"]').click();
   await expectPath('/tk/health', {sort: 'health_asc'});
   assert.equal(await el('[data-ops-health]').first().getAttribute('data-ops-health'), 'demo-VN');
@@ -327,6 +343,13 @@ try {
   // More than one page and two shops with the same numeric seller and record IDs.
   await open('/tk/shops');
   await shown(el('[data-ops-shop]').first());
+  assert.equal(await el('[data-shelf-site]').count(),0);
+  const grant = {bindingKey:'simulated-1', revision:1, boundAt:now, siteKeys:[first.key,ignored.key], manageable:true, shelved:false};
+  state.bindings = [grant, {...grant,bindingKey:'simulated-2',siteKeys:[second.key],manageable:false}];
+  state.shops = shops.map(shop=>({...shop,shelved:false}));
+  await refresh();
+  await shown(shelfButton(first));
+  assert.equal(await shelfButton(second).count(),0);
   await shown(el('[data-page-next]'));
   assert.equal(await el('[data-ops-shop]').count(), 20);
   const firstPageKeys = await el('[data-ops-shop]').evaluateAll(nodes => nodes.map(node => node.dataset.opsShop));
@@ -432,6 +455,76 @@ try {
   await shown(healthButton(first));
   await page.setViewportSize({width: 1440, height: 900});
   checks.push('未回复差评按店筛选并只列待办窗口内记录，全部评价保留旧行，支持前后店和逐层 Esc 返回');
+
+  await open('/tk/shops');
+  const shelfWrites = () => posts().filter(r=>r.action === 'shops/shelve').map(r=>r.input);
+  const confirm = () => activeDialog().locator('[data-confirm-shelf]').click();
+  const onShelf = el('[data-shelf-tab="1"]');
+  await filters('region').selectOption('TH');
+  await submitFilters();
+  await shelfButton(first).click();
+  await shown(activeDialog().getByText(/全部 2 个站点/));
+  await shown(activeDialog().getByText(new RegExp(ignored.name)));
+  assert.doesNotMatch(await activeDialog().innerText(),new RegExp(second.name));
+  await capture('shelf-confirm-dark');
+  await page.setViewportSize({width:320,height:768});
+  await overflow('shelf-confirm-dark-compact',320);
+  await activeDialog().locator('[data-cancel-shelf]').click();
+  await hidden(activeDialog());
+  await page.setViewportSize({width:1440,height:900});
+  assert.deepEqual(shelfWrites(),[]);
+
+  await appearance('theme').selectOption('light');
+  await shelfButton(first).click();
+  await capture('shelf-confirm-light');
+  grant.revision++;
+  await confirm();
+  await shown(info.filter({hasText:'授权或关联站点已变化'}));
+  assert.equal(await shelfButton(first).isDisabled(),true);
+  await resetFilters();
+  assert.equal(await shelfButton(ignored).isDisabled(),true);
+  state.fault = 'overview';
+  await refresh();
+  await shown(info.filter({hasText:'尚未确认店铺操作结果'}));
+  assert.equal(await shelfButton(first).isDisabled(),true);
+  state.fault = '';
+  await refresh();
+  await shelfButton(first).click();
+  await confirm();
+  await shown(info.filter({hasText:'已搁置 2 个站点'}));
+  assert.equal(await shopButton(first).count(),0);
+  await shown(shopButton(second));
+  assert.deepEqual(await el('.ops-metrics strong').allTextContents(),['25','23','24','24']);
+  await open('/tk');
+  assert.equal(await violationsCard.locator('strong').innerText(),'1');
+  assert.equal(await reviewsCard.locator('strong').innerText(),'1');
+  await open('/tk/shops');
+  await onShelf.click();
+  await filters('status').selectOption('ignored');
+  await submitFilters();
+  await expectPath('/tk/shops',{status:'ignored',shelved:'1'});
+  await shown(shelfButton(ignored));
+  assert.equal(await shopButton(first).count(),0);
+  await shelfButton(ignored).click();
+  await shown(activeDialog().getByText(new RegExp(first.name)));
+  state.fault = 'lost-reply';
+  await confirm();
+  await shown(info.filter({hasText:'尚未确认店铺操作结果'}));
+  assert.equal(await shelfButton(ignored).isDisabled(),true);
+  state.fault = '';
+  await refresh();
+  await hidden(shelfButton(ignored));
+  await el('[data-shelf-tab=""]').click();
+  await shown(shelfButton(ignored));
+  assert.equal(await filters('status').inputValue(),'ignored');
+  assert.deepEqual(state.shops,shops.map(shop=>({...shop,shelved:false})));
+  assert.deepEqual(shelfWrites(), [1,2,3].map(revision=>({bindingKey:grant.bindingKey,revision,shelved:revision !== 3})));
+  await open('/tk');
+  assert.equal(await violationsCard.locator('strong').innerText(),'3');
+  assert.equal(await reviewsCard.locator('strong').innerText(),'2');
+  await reviewsCard.click();
+  await shown(healthButton(first));
+  checks.push('搁置确认含筛选外全部站点，演示、旧服务和未确认授权只读，取消无提交，409 与还原响应丢失均需刷新，忽略与历史保持独立');
 
   state.fault = 'overview';
   await refresh();

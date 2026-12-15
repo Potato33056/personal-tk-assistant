@@ -8,7 +8,7 @@ export const pathFor = page => page === 'home' ? '/tk' : '/tk/' + page;
 export const regionName = shop => healthCountryName(shop.region) || '—';
 export const pageSize = 20;
 const common = ['keyword', 'region', 'status'];
-const fields = {home:common, intro:[], shops:[...common,'tag'], health:[...common,'shop','unreplied','kind','sort'],
+const fields = {home:common, intro:[], shops:[...common,'tag','shelved'], health:[...common,'shop','unreplied','kind','sort'],
   violations:[...common,'shop','period','appeal','dueDays','kind','reason','punishment','sort','storeQuery','unreplied','storeKind']};
 const day = 86400000;
 const paramName = key => key === 'period' ? 'days' : key;
@@ -26,6 +26,7 @@ export function readView(url) {
   const page = Object.keys(pages).find(key => pathFor(key) === url.pathname) || 'home';
   const view = {page, index: Math.max(1, Math.trunc(Number(url.searchParams.get('page'))) || 1)};
   for (const key of fields[page]) view[key] = (url.searchParams.get(paramName(key)) || '').trim();
+  if (page === 'shops' && view.shelved !== '1') view.shelved = '';
   if (page === 'violations') {
     if (!['3','30'].includes(view.dueDays)) view.dueDays = '';
     if (!['7','30','90'].includes(view.period)) view.period = '';
@@ -65,6 +66,40 @@ function filterViolations(metrics, view, now) {
     : time(b,'create_time') - time(a,'create_time'));
 }
 
+// Resolve the whole authorization before applying any site filters or pagination.
+// Even an unmanageable second claim makes all sites on that binding read-only.
+export function shelfTargets(shops, bindings) {
+  const targets = new Map();
+  if (!Array.isArray(bindings)) return targets;
+  const sites = new Map(), grants = new Map(), owners = new Map();
+  const add = (map, key, value) => map.set(key, map.has(key) ? null : value);
+  for (const shop of shops) add(sites, shop.key, shop);
+  for (const binding of bindings) {
+    add(grants, binding?.bindingKey, binding);
+    if (Array.isArray(binding?.siteKeys)) {
+      for (const key of binding.siteKeys) add(owners, key, binding);
+    }
+  }
+  for (const binding of grants.values()) {
+    if (binding?.manageable !== true || typeof binding.bindingKey !== 'string' || !binding.bindingKey.trim() ||
+        !Number.isSafeInteger(binding.revision) || binding.revision < 0 || typeof binding.shelved !== 'boolean' ||
+        !Array.isArray(binding.siteKeys) || !binding.siteKeys.length) continue;
+    if (!binding.siteKeys.every(key => typeof key === 'string' && key && owners.get(key) === binding &&
+        sites.get(key)?.shelved === binding.shelved)) continue;
+    const target = {binding, sites:binding.siteKeys.map(key => sites.get(key))};
+    for (const key of binding.siteKeys) targets.set(key, target);
+  }
+  return targets;
+}
+
+export function shelfConfirmed(target, overview) {
+  const {binding} = target;
+  const fresh = shelfTargets(overview.shops, overview.bindings).get(binding.siteKeys[0])?.binding;
+  return fresh?.bindingKey === binding.bindingKey && fresh.revision > binding.revision &&
+    fresh.shelved !== binding.shelved && fresh.siteKeys.length === binding.siteKeys.length &&
+    binding.siteKeys.every(key => fresh.siteKeys.includes(key));
+}
+
 export function websiteScope(shops, input, now = Date.now()) {
   const view = {...input, shop:shopKey(shops,input.shop)};
   const term = (view.page === 'violations' ? view.storeQuery : view.keyword)?.toLowerCase();
@@ -92,7 +127,9 @@ export function websiteScope(shops, input, now = Date.now()) {
     };
     stores.sort((a,b) => value(b) - value(a));
   }
-  const rows = view.page === 'violations' ? filterViolations(metrics, view, now) : stores;
+  // The shelf tabs switch lists only. Keep the four metrics on the same site scope.
+  const rows = view.page === 'violations' ? filterViolations(metrics, view, now) :
+    view.page === 'shops' ? stores.filter(shop => (shop.shelved === true) === (view.shelved === '1')) : stores;
   const total = rows.length, pageCount = Math.max(1, Math.ceil(total/pageSize));
   view.index = Math.min(view.index || 1, pageCount);
   const visible = rows.slice((view.index-1)*pageSize, view.index*pageSize);

@@ -37,6 +37,9 @@ const schema = `
   CREATE TABLE IF NOT EXISTS operations_bindings (
     binding_key text PRIMARY KEY, bound_at bigint NOT NULL
   );
+  ALTER TABLE operations_bindings ADD COLUMN IF NOT EXISTS shelved boolean NOT NULL DEFAULT false;
+  ALTER TABLE operations_bindings ADD COLUMN IF NOT EXISTS revoked boolean NOT NULL DEFAULT false;
+  ALTER TABLE operations_bindings ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
   CREATE TABLE IF NOT EXISTS operations_shops (
     shop_key text PRIMARY KEY,
     seller_id text NOT NULL, region text NOT NULL, origin text NOT NULL, name text NOT NULL,
@@ -48,6 +51,12 @@ const schema = `
     shop_key text REFERENCES operations_shops(shop_key), device_id text REFERENCES operations_devices(id) ON DELETE CASCADE,
     attempted_at bigint NOT NULL, PRIMARY KEY (shop_key, device_id)
   );
+  CREATE TABLE IF NOT EXISTS operations_binding_sites (
+    binding_key text REFERENCES operations_bindings(binding_key),
+    shop_key text REFERENCES operations_shops(shop_key),
+    PRIMARY KEY (binding_key, shop_key)
+  );
+  CREATE INDEX IF NOT EXISTS operations_binding_sites_shop ON operations_binding_sites(shop_key);
   CREATE TABLE IF NOT EXISTS operations_grant_clocks (
     device_id text REFERENCES operations_devices(id) ON DELETE CASCADE,
     binding_key text REFERENCES operations_bindings(binding_key),
@@ -56,9 +65,78 @@ const schema = `
   );
 `;
 
-function shopRecord(row) {
+function shopRecord(row, shelved = false) {
   return {key: row.shop_key, sellerId: row.seller_id, region: row.region, origin: row.origin,
-    name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, snapshot: row.snapshot};
+    name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot: row.snapshot};
+}
+
+const sellerGrant = key => typeof key === 'string' && /^\d{1,32}(?:[A-Z][A-Z0-9-]{0,15}|-DEFT)$/.test(key);
+
+// Only a confirmed binding or an authorized sync identifies both ends of this link.
+// Old interval clocks omit the origin. They cannot be used to reconstruct ownership.
+async function linkSite(tx, bindingKey, shopKey) {
+  const {rows} = await tx.query(`INSERT INTO operations_binding_sites (binding_key, shop_key)
+    VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1`, [bindingKey, shopKey]);
+  if (!rows.length) return;
+  // A different grant must not inherit the retained snapshot of a removed grant.
+  const prior = await tx.query(`SELECT 1 FROM operations_binding_sites JOIN operations_bindings USING (binding_key)
+    WHERE shop_key = $1 AND revoked LIMIT 1`, [shopKey]);
+  if (prior.rows.length) throw fail(409, '该站点的原授权已解除，重新绑定和历史保留规则待核实。');
+  await tx.query('UPDATE operations_bindings SET revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
+}
+
+async function overview(db, fixtureMode) {
+  const {rows} = await db.query(`SELECT o.health_enabled,
+    (SELECT json_agg(s ORDER BY s.bound_at, s.shop_key) FROM operations_shops s) AS shops,
+    (SELECT json_agg(g ORDER BY g.bound_at DESC, g.binding_key) FROM (
+      SELECT b.*, ARRAY(SELECT shop_key FROM operations_binding_sites WHERE binding_key = b.binding_key ORDER BY shop_key) AS sites
+      FROM operations_bindings b
+    ) g) AS grants FROM operations_owner o WHERE singleton = 1`);
+  const {health_enabled:healthEnabled, shops, grants} = rows[0];
+  const memberships = new Map();
+  for (const grant of grants || []) {
+    for (const key of grant.sites) {
+      if (!memberships.has(key)) memberships.set(key, []);
+      if (!grant.revoked) memberships.get(key).push(grant);
+    }
+  }
+  const bindings = (grants || []).filter(g => !g.revoked).map(g => {
+    const manageable = sellerGrant(g.binding_key) && g.sites.length > 0 && g.sites.every(key => memberships.get(key).length === 1);
+    return {bindingKey:g.binding_key, boundAt:Number(g.bound_at), siteKeys:g.sites, revision:g.revision,
+      shelved:g.shelved, manageable, canUnbind:fixtureMode && manageable && !g.shelved};
+  });
+  const visible = (shops || []).flatMap(shop => {
+    const active = memberships.get(shop.shop_key);
+    if (!active) return [shopRecord(shop)]; // Legacy snapshot, no confirmed link yet.
+    if (!active.length) return []; // Retain the snapshot in storage after a simulated unbind.
+    return [shopRecord(shop, active.every(grant => grant.shelved))];
+  });
+  return {healthEnabled, shops:visible, ...(bindings.length ? {bindings} : {})};
+}
+
+async function changeBinding(tx, input, unbind) {
+  const {bindingKey, revision, shelved} = input || {};
+  if (!bindingKey || typeof bindingKey !== 'string' || !Number.isSafeInteger(revision) || revision < 0 ||
+      (!unbind && typeof shelved !== 'boolean')) throw fail(400, '请核对店铺授权和操作。');
+  const changed = () => fail(409, '店铺授权或关联站点已变化，请刷新后核对。');
+  const {rows:[grant]} = await tx.query('SELECT * FROM operations_bindings WHERE binding_key = $1 FOR UPDATE', [bindingKey]);
+  if (!grant || !sellerGrant(bindingKey) || grant.revoked || grant.revision !== revision ||
+      (unbind ? grant.shelved : grant.shelved === shelved)) throw changed();
+  // Lock linked sites in stable order. A site can have independent sync clocks under two grants.
+  const {rows} = await tx.query(`SELECT s.shop_key FROM operations_shops s JOIN operations_binding_sites l USING (shop_key)
+    WHERE l.binding_key = $1 ORDER BY s.shop_key FOR UPDATE OF s`, [bindingKey]);
+  if (!rows.length) throw changed();
+  const keys = rows.map(row => row.shop_key);
+  const other = await tx.query(`SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING (binding_key)
+    WHERE l.shop_key = ANY($1::text[]) AND b.binding_key <> $2 AND NOT b.revoked LIMIT 1`, [keys, bindingKey]);
+  if (other.rows.length) throw changed();
+  if (unbind) {
+    await tx.query('UPDATE operations_bindings SET revoked = true, revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
+    // Refuse late finishes without deleting snapshots, clocks or the site's own ignore flag.
+    await tx.query('UPDATE operations_shops SET sync_device = NULL WHERE shop_key = ANY($1::text[])', [keys]);
+  } else {
+    await tx.query('UPDATE operations_bindings SET shelved = $2, revision = revision + 1 WHERE binding_key = $1', [bindingKey, shelved]);
+  }
 }
 
 function sellerIdentity(value) {
@@ -70,8 +148,7 @@ function sellerIdentity(value) {
     throw fail(400, '无法确认店铺或站点。');
   }
   const shop = {sellerId, region, origin, name: String(value.name || sellerId).trim().slice(0, 150) || sellerId};
-  const binding = typeof value.bindingKey === 'string' && /^\d{1,32}(?:[A-Z][A-Z0-9-]{0,15}|-DEFT)$/.test(value.bindingKey);
-  return {...shop, bindingKey: binding ? value.bindingKey : operationsShopKey(shop)};
+  return {...shop, bindingKey: sellerGrant(value.bindingKey) ? value.bindingKey : operationsShopKey(shop)};
 }
 
 function passwordHash(password, salt = token(16)) {
@@ -252,8 +329,7 @@ export async function createOperationsService({db, webOrigin, username, password
           return json(200, {healthEnabled: (await findOwner()).health_enabled});
         }
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
-          const [owner, shops] = await Promise.all([findOwner(), db.query('SELECT * FROM operations_shops ORDER BY bound_at, shop_key')]);
-          return json(200, {healthEnabled: owner.health_enabled, shops: shops.rows.map(shopRecord)});
+          return json(200, await overview(db, fixtureMode));
         }
         throw fail(404, '接口不存在。');
       }
@@ -304,24 +380,45 @@ export async function createOperationsService({db, webOrigin, username, password
         await db.query('UPDATE operations_owner SET health_enabled = $1 WHERE singleton = 1', [enabled]);
         return json(200, {healthEnabled: enabled});
       }
+      if (pathname === '/api/v1/shops/shelve' || pathname === '/api/v1/device/shops/unbind') {
+        if (deviceRoute && !fixtureMode) throw fail(403, '重新绑定和历史保留规则待核实，当前仅模拟服务支持解绑。');
+        await db.transaction(async tx => {
+          const valid = deviceRoute
+            ? await tx.query('SELECT 1 FROM operations_devices WHERE digest = $1 AND expires_at > $2 FOR UPDATE', [deviceDigest, now()])
+            : await tx.query('SELECT 1 FROM operations_sessions WHERE digest = $1 AND expires_at > $2 FOR UPDATE', [hash(cookie), now()]);
+          if (!valid.rows.length) throw fail(401, '登录已失效，请重新登录。');
+          await changeBinding(tx, input, deviceRoute);
+        });
+        return json(200, {ok:true});
+      }
       if (pathname === '/api/v1/device/shops/status') {
         const shop = sellerIdentity(input.shop);
-        const result = await db.query('SELECT 1 FROM operations_bindings WHERE binding_key = $1', [shop.bindingKey]);
-        return json(200, {bound: result.rows.length > 0});
+        const {rows:[grant]} = await db.query('SELECT revoked FROM operations_bindings WHERE binding_key = $1', [shop.bindingKey]);
+        return json(200, {bound: grant?.revoked === false, ...(grant?.revoked ? {revoked:true} : {})});
       }
       if (pathname === '/api/v1/device/shops/bind') {
         const shop = sellerIdentity(input.shop);
-        const {rows} = await db.transaction(async tx => {
-          await tx.query('INSERT INTO operations_bindings VALUES ($1, $2) ON CONFLICT DO NOTHING', [shop.bindingKey, now()]);
-          return tx.query(`INSERT INTO operations_shops (shop_key, seller_id, region, origin, name, bound_at)
+        const result = await db.transaction(async tx => {
+          await tx.query('INSERT INTO operations_bindings (binding_key, bound_at) VALUES ($1, $2) ON CONFLICT DO NOTHING', [shop.bindingKey, now()]);
+          const {rows:[grant]} = await tx.query('SELECT revoked, shelved FROM operations_bindings WHERE binding_key = $1 FOR UPDATE', [shop.bindingKey]);
+          if (grant.revoked) throw fail(409, '该授权已解除，重新绑定规则待核实。');
+          const {rows} = await tx.query(`INSERT INTO operations_shops (shop_key, seller_id, region, origin, name, bound_at)
             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (shop_key)
             DO UPDATE SET name = EXCLUDED.name RETURNING *`, [operationsShopKey(shop), shop.sellerId, shop.region, shop.origin, shop.name, now()]);
+          await linkSite(tx, shop.bindingKey, rows[0].shop_key);
+          return shopRecord(rows[0], grant.shelved);
         });
-        return json(200, {shop: shopRecord(rows[0])});
+        return json(200, {shop: result});
       }
       if (pathname === '/api/v1/device/shops/ignore') {
         const keys = Array.isArray(input.keys) ? input.keys.filter(key => typeof key === 'string') : [];
-        if (keys.length) await db.query('UPDATE operations_shops SET ignored = $1 WHERE shop_key = ANY($2::text[])', [input.ignored === true, keys]);
+        if (keys.length) await db.transaction(async tx => {
+          await tx.query('SELECT shop_key FROM operations_shops WHERE shop_key = ANY($1::text[]) ORDER BY shop_key FOR UPDATE', [keys]);
+          const removed = await tx.query(`SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING (binding_key)
+            WHERE l.shop_key = ANY($1::text[]) GROUP BY l.shop_key HAVING bool_and(b.revoked) LIMIT 1`, [keys]);
+          if (removed.rows.length) throw fail(409, '所选店铺已解除绑定，请刷新列表核对。');
+          await tx.query('UPDATE operations_shops SET ignored = $1 WHERE shop_key = ANY($2::text[])', [input.ignored === true, keys]);
+        });
         return json(200, {ok: true});
       }
       if (pathname === '/api/v1/device/sync/start') {
@@ -329,7 +426,7 @@ export async function createOperationsService({db, webOrigin, username, password
         const current = sellerIdentity(input.shop);
         const key = operationsShopKey(current);
         const result = await db.transaction(async tx => {
-          const binding = (await tx.query('SELECT bound_at FROM operations_bindings WHERE binding_key = $1', [current.bindingKey])).rows[0];
+          const binding = (await tx.query('SELECT bound_at FROM operations_bindings WHERE binding_key = $1 AND NOT revoked FOR UPDATE', [current.bindingKey])).rows[0];
           if (!binding) return {skipped: 'unbound'};
           const enabled = (await tx.query('SELECT health_enabled FROM operations_owner WHERE singleton = 1')).rows[0]?.health_enabled;
           if (!enabled) return {skipped: 'disabled'};
@@ -337,6 +434,7 @@ export async function createOperationsService({db, webOrigin, username, password
             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
           [key, current.sellerId, current.region, current.origin, current.name, binding.bound_at]);
           const shop = (await tx.query('SELECT ignored FROM operations_shops WHERE shop_key = $1 FOR UPDATE', [key])).rows[0];
+          await linkSite(tx, current.bindingKey, key);
           if (shop.ignored) return {skipped: 'ignored'};
           // Keep the pre-upgrade interval until it expires. R4 has no grant on its clock rows.
           const cutoff = stamp - HEALTH_SYNC_INTERVAL;

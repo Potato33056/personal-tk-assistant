@@ -23,7 +23,7 @@ const shops = [
 ];
 const violationId = index => '7711223344556677' + index;
 const browsers = [];
-const report = {directory, mode: remoteDevice ? 'isolated browser on acceptance device ' + remoteDevice : 'two local isolated Chrome profiles', syntheticSellerPages: true, checks: []};
+const report = {directory, mode: remoteDevice ? 'isolated browser on acceptance device ' + remoteDevice : 'two local extension profiles and a separate browser without extensions', syntheticSellerPages: true, checks: []};
 let origin, db, server;
 let clock = Date.now();
 const requests = [];
@@ -298,6 +298,65 @@ async function openTab(context, trigger, url) {
   return page;
 }
 
+async function checkWebsiteNeedsLogin(context, panel) {
+  const [response, page] = await Promise.all([
+    context.waitForEvent('response', result => result.url() === origin + '/api/v1/overview'),
+    openTab(context, panel.locator('#workspace-nav [data-nav=operations]'), origin + '/tk')
+  ]);
+  assert.equal(response.status(), 401);
+  await page.locator('#login').waitFor();
+  assert.equal(await page.locator('#workspace').isVisible(), false);
+  await page.close();
+}
+
+async function checkStandaloneWebsite(savedShops) {
+  assert.equal(remoteDevice, undefined);
+  assert.equal(new URL(origin).hostname, '127.0.0.1');
+  const browser = await chromium.launch({
+    executablePath, headless: true, args: ['--disable-extensions', '--disable-background-networking',
+      '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']
+  });
+  try {
+    const context = await browser.newContext({serviceWorkers: 'block'});
+    const blocked = [];
+    await context.route('**/*', route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const read = request.method() === 'GET' && (!url.pathname.startsWith('/api/') || url.pathname === '/api/v1/overview');
+      const auth = request.method() === 'POST' && ['/api/v1/login', '/api/v1/logout'].includes(url.pathname);
+      if (url.origin === origin && (read || auth)) return route.continue();
+      blocked.push(url.pathname);
+      return route.abort();
+    });
+    const page = await context.newPage();
+    await page.goto(origin + '/tk');
+    await page.locator('#login').waitFor();
+    const keys = savedShops.map(shop => shop.key).sort();
+    for (const open of [() => signInWebpage(page), () => page.reload()]) {
+      const [response] = await Promise.all([page.waitForResponse(origin + '/api/v1/overview'), open()]);
+      assert.equal(response.status(), 200);
+      assert.deepEqual((await response.json()).shops, savedShops);
+      await page.locator('#workspace:not([aria-busy])').waitFor();
+      assert.equal(await page.locator('[data-demo-guide]').count(), 0);
+      const shopsOnScreen = page.locator('#workspace tbody [data-ops-shop]');
+      assert.deepEqual(await shopsOnScreen.evaluateAll(nodes => nodes.map(node => node.dataset.opsShop).sort()), keys);
+      await checkWebsiteCounts(page);
+    }
+    await page.locator('#session [data-action=logout]').click();
+    await page.locator('#login').waitFor();
+    assert.equal(await page.locator('#workspace').innerHTML(), '');
+    await page.close();
+    const reopened = await context.newPage();
+    await reopened.goto(origin + '/tk/shops');
+    await reopened.locator('#login').waitFor();
+    assert.equal(await reopened.locator('[data-ops-shop]').count(), 0);
+    assert.deepEqual(blocked, []);
+    report.checks.push('81: an extension-free local browser signs in, sees both saved shops and pending counts after reload, and requires login on reopening after logout');
+  } finally {
+    await browser.close();
+  }
+}
+
 async function openDashboard(station) {
   // The menu now goes to the web service. Retain the original extension deep-link regression.
   const dashboard = await station.context.newPage();
@@ -384,10 +443,11 @@ async function checkWebsiteLogin(account) {
   await second.locator('#login').waitFor();
   await account.reload();
   await logout.waitFor();
+  await second.close();
+  await checkWebsiteNeedsLogin(account.context(), account);
   assert.equal(successfulDeviceCalls('login', start), 0);
   assert.equal(successfulDeviceCalls('shops/bind', start), 0);
-  await second.close();
-  report.checks.push('36–37: plugin logout leaves the website signed in, reload does not sign the plugin back in, explicit website confirmation does, and web logout keeps the plugin signed in');
+  report.checks.push('36–37, 83: plugin logout leaves the website signed in, reload does not sign the plugin back in, explicit website confirmation does, and web logout keeps the plugin signed in but a reopened website needs login');
 }
 
 try {
@@ -580,13 +640,8 @@ async function acceptance() {
     assert.doesNotMatch(JSON.stringify(snapshot), /仅留本地|775544332211009[78]/);
   }
   report.checks.push('normal and closed shops retain their own status and rating counts without buyer or non-negative review details');
-  for (const station of [a, b]) {
-    const page = await openTab(station.context, station.frame.locator('#workspace-nav [data-nav=operations]'), origin + '/tk');
-    await page.locator('#login').waitFor();
-    assert.equal(await page.locator('#workspace').isVisible(), false);
-    await page.close();
-  }
-  report.checks.push('35: both configured operations links open the website at /tk in a new tab without using the extension session');
+  for (const station of [a, b]) await checkWebsiteNeedsLogin(station.context, station.frame);
+  report.checks.push('35, 82: both configured operations links open /tk in a new tab with no website session despite the extension being signed in');
   const aDashboard = await openDashboard(a);
   const bDashboard = await openDashboard(b);
   for (const dashboard of [aDashboard, bDashboard]) {
@@ -844,6 +899,7 @@ async function acceptance() {
   await open('account');
   await checkWebsiteLogin(work);
   await work.close();
+  await checkStandaloneWebsite(beforeRestart.shops);
   await stopFixtureService();
   await startFixtureService();
   await service('login', credentials);
@@ -851,7 +907,68 @@ async function acceptance() {
   assert.deepEqual(recovered.shops, beforeRestart.shops);
   assert.equal(recovered.healthEnabled, beforeRestart.healthEnabled);
   report.checks.push('restarting the service and database preserves bound shops, snapshots and health settings');
+  await checkGrantActions(a, b, webpage, recovered);
   report.passed = true;
+}
+
+async function checkGrantActions(a, b, page, original) {
+  // Only after the persistence assertions, on the disposable local database.
+  assert.equal(remoteDevice, undefined);
+  assert.equal(new URL(origin).hostname, '127.0.0.1');
+  const start = requests.length;
+  const seller = await a.context.newPage();
+  await seller.goto('https://' + shops[0].host + '/product/manage');
+  await seller.locator('#tk-personal-page-root [data-open-main]').click();
+  const frame = seller.frameLocator('iframe[src*="app.html"]');
+  await frame.locator('#workspace-nav [data-nav=account]').click();
+  const first = frame.locator('.ops-bindings li').first();
+  const refresh = frame.locator('.ops-bindings [data-ops-action=reload]');
+  await first.filter({hasText:'当前店铺'}).waitFor();
+  assert.match(await first.innerText(), /模拟 A 店/);
+  const change = async shelved => {
+    await page.goto(origin + '/tk/shops');
+    if (!shelved) await page.locator('[data-shelf-tab="1"]').click();
+    await page.getByRole('row').filter({hasText:shops[0].name}).locator('[data-shelf-site]').click();
+    await page.locator('[data-confirm-shelf]').click();
+    await page.getByText(shelved ? '已搁置 1 个站点。' : '已还原 1 个站点。', {exact:true}).waitFor();
+    await page.goto(origin + '/tk');
+    await checkWebsiteCounts(page, shelved);
+    const expected = original.shops.map(s => s.sellerId === shops[0].id ? {...s, shelved} : s);
+    assert.deepEqual((await service('overview')).shops, expected);
+    await refresh.click();
+  };
+  await change(true);
+  await frame.locator('.ops-bindings .ops-notice').filter({hasText:'当前店铺已搁置'}).waitFor();
+  assert.equal(await frame.locator('.ops-bindings li').count(), 1);
+  await change(false);
+  await first.filter({hasText:'当前店铺'}).waitFor();
+  assert.equal(await frame.locator('.ops-bindings li').count(), 2);
+  report.checks.push('78–79, 87, 90: website shelving and restoration change pending counts and Personal Center without changing site snapshots or ignore flags');
+
+  const remove = first.locator('[data-ops-action=unbind]');
+  await remove.click();
+  const dialog = frame.locator('dialog[open]');
+  assert.match(await dialog.innerText(), /退出此浏览器/);
+  await dialog.locator('[data-ops-action=cancel]').click();
+  assert.equal(successfulDeviceCalls('shops/unbind', start), 0);
+  await remove.click();
+  await dialog.locator('[data-ops-action=confirm-unbind]').click();
+  await frame.locator('[data-ops-login]').waitFor();
+  await until(async () => successfulDeviceCalls('logout', start) === 1);
+  assert.equal(successfulDeviceCalls('shops/unbind', start), 1);
+  assert.deepEqual(await a.worker.evaluate(() => chrome.storage.local.get(['operationsObservedSeller','operationsAccountSession'])), {});
+  const remaining = original.shops.filter(s => s.sellerId === shops[1].id);
+  assert.deepEqual((await service('overview')).shops, remaining);
+  await page.reload();
+  await page.locator('#workspace tbody [data-ops-shop]').waitFor();
+  assert.equal(await page.locator('#workspace tbody [data-ops-shop]').count(), 1);
+  const peer = await openDashboard(b);
+  await peer.getByRole('button', {name:shops[1].name + ' · ' + shops[1].region}).waitFor();
+  assert.equal(await peer.getByText(shops[0].name,{exact:true}).count(), 0);
+  assert.equal(successfulDeviceCalls('sync/finish', start), 0);
+  await peer.close();
+  await seller.close();
+  report.checks.push('80, 83: cancel makes no write, confirmed current unbind clears only A’s plugin identity, website and B retain B’s saved shop');
 }
 
 async function signInWebpage(webpage) {

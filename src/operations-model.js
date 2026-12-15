@@ -82,7 +82,7 @@ export function operationsTimestamp(value) {
 
 export function operationsPending(shops, type, now = Date.now()) {
   const day = 86400000;
-  return shops.filter(shop => !shop.ignored).flatMap(shop => {
+  return shops.filter(shop => !shop.ignored && !shop.shelved).flatMap(shop => {
     const records = shop.snapshot?.[type]?.records || [];
     return records.filter(record => {
       if (type === 'reviews') {

@@ -4,6 +4,26 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-78-85"></a>
+
+## 2026-12-15 · 第七批 78～85 · 授权与会话
+
+[专项执行进度](operations-phase1-progress.md) · [原包依据、星轨实现及待核范围](operations-same-account-handoff.md#ops-78-85)。只用本机模拟商家、隔离浏览器和临时数据库。未动 R5、广州服务、真实商家、两处 dist 或正式包。下列证据路径均相对本机仓库。
+
+| 操作及预期 | 实际结果 |
+| --- | --- |
+| 首绑取消不写，个人中心按授权显示，同一授权关联多个站点 | 取消无绑定或同步写入，确认只绑定一次。当前授权置顶，列出全部站点和日期，搁置后在用列表不再列出该项。无归属、归属冲突、旧版替代键均不能操作。 |
+| 搁置或还原整个授权，保留站点忽略及历史 | 网页从筛选结果发起时确认框仍列全关联站点。A 店搁置后，30 天临期、3 天临期、未回复从 3／2／2 变成 2／1／1。还原后恢复，快照和忽略标记不变。模拟 409、刷新失败和已写入但回执超时，均先刷新核对。演示和旧服务未发写请求。 |
+| 解绑二次确认、身份变化及迟到写入 | 取消无写入。确认解绑当前 A 店后，仅 A 插件退出并清本地身份，网页和 B 插件仍能读取原 B 店。单测覆盖非当前店、切店、换账号、退出未确认、重复确认。数据库保留原快照，拒绝迟到同步、旧忽略、重绑及其他授权继承，普通服务返回 403。 |
+| 独立网页登录、分别退出和重开 | 两个插件配置直达无会话网站均需登录。独立禁用扩展的 Chrome 登录星轨后读到两店，刷新后快照、店铺键和待办一致，退出重开需登录。网站退出不清插件，插件退出不清网站，旧页面不能接回插件。 |
+| 会话边界和旧库升级 | 用服务时钟验证交接码 60 秒、网页 24 小时、插件 7 天。到期前 1 毫秒可用，到期时失效，读取不续期。按旧结构建立临时表再升级，原站点、快照和忽略均保留，查状态或关闭统计不建关联，带明确授权的同步请求建立关系，重启后仍一致。 |
+
+- `npm test` 共 1013 项通过，未跳过，见 `reports/ops-78-85-offline.txt`。`node --test operations-service/acceptance-concurrency.mjs operations-service/acceptance-sessions.mjs operations-service/acceptance-grants.mjs` 共 12 项通过，含五设备会话并发，见 `reports/ops-78-85-service.txt`。
+- `node operations-service/acceptance.mjs` 本机两套插件配置及一个无扩展浏览器共 42 项通过，见 `reports/operations-phase1-pK91xJ/result.json`。使用模拟时钟和独立服务，没有验证极光私服规则、实体双机新版或自然等待到期。
+- `node tests/operations-dashboard-ui-smoke.mjs` 通过，覆盖 1440、1366、768、390、320 像素，浅色、深色及 320 像素跟随系统紧凑模式。切换外观时解绑确认保留且无新增业务请求，超时后只能先刷新。24 张截图见 `reports/operations-dashboard-ui/`，包括 `account-bindings-light.png` 和 `account-unbind-system-dark-320.png`。
+- `node tests/operations-web-ui-smoke.mjs` 通过 8 项、84 组尺寸、17 张截图。覆盖浅色、深色、标准、紧凑，宽度 1440、1024、768、390、320。见 `reports/operations-web-ui/shelf-confirm-dark.png` 等。
+- `node tests/operations-health-ui-smoke.mjs --source` 通过，覆盖浅色、深色、标准、紧凑与 1440、1366、1024、768、390、320 像素。复验三店筛选、忽略和恢复、排序及导出，11 份双表 XLSX、10 张截图见 `reports/operations-health-ui/`。
+
 <a id="ops-68-77"></a>
 
 ## 2026-12-15 · 第六批 68～77 · 数据规则

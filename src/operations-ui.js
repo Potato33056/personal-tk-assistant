@@ -94,7 +94,7 @@ function filters(shops, view) {
 function pendingCard(shops, type, rows, active) {
   const title = type === 'violations' ? '临期申诉' : '未回复差评';
   const range = type === 'violations' ? '未来 30 天' : '近 30 天';
-  const usable = shops.filter(shop => !shop.ignored && hasRecords(shop.snapshot?.[type]));
+  const usable = shops.filter(shop => !shop.ignored && !shop.shelved && hasRecords(shop.snapshot?.[type]));
   const incomplete = usable.some(shop => shop.snapshot[type].complete === false);
   const n = usable.length ? (incomplete ? '已读 ' : '') + rows.length : '—';
   return `<button type="button" class="ops-stat" data-ops-pending="${type}" aria-pressed="${active}" aria-label="${title} ${n}">
@@ -151,7 +151,7 @@ export function renderOperationsOverview(data, view = {}, {healthGuide = false} 
       ${filters(shops,view)}</div>
       ${view.shop && !selected ? '<p class="ops-empty">该店铺已不在当前范围内。<button type="button" data-ops-all>返回店铺列表</button></p>' : filtered.length ? `<div class="operations-scroll"><table><thead><tr><th>店铺 / 站点</th><th>健康分</th><th>违规记录</th><th>已读差评</th><th>违规最近同步</th><th>差评最近同步</th><th>同步状态</th></tr></thead>
         <tbody>${shopRows(filtered)}</tbody></table></div>` : '<p class="ops-empty">没有符合条件的店铺，请重置筛选。</p>'}
-      <p class="ops-foot">点击店名查看明细。两项待办只统计未忽略店铺的已读记录，读取失败时保留上次数据。</p>
+      <p class="ops-foot">点击店名查看明细。两项待办排除已忽略和已搁置的店铺，读取失败时保留上次数据。</p>
     </section>`}
   </div>`;
 }

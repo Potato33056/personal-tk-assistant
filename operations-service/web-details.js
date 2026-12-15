@@ -100,6 +100,28 @@ function openDialog(host,button,title,body,kind) {
   dialog.showModal();
   return dialog;
 }
+
+export function confirmShelf(host, button, {binding, sites}, onConfirm) {
+  const action = binding.shelved ? '还原' : '搁置';
+  const impact = binding.shelved ? '还原后，未忽略的站点将重新计入待办提醒。' :
+    '搁置后，这些站点将停止待办提醒。你可以在「已搁置」中还原。';
+  const dialog = openDialog(host,button,action+'店铺',
+    `<p>将一起${action}同一授权下的全部 ${sites.length} 个站点，不受当前筛选或分页限制。</p>
+      <p>${impact}保留已同步的记录，站点忽略设置和健康同步规则不变。</p>
+      <ul>${sites.map(shop=>`<li>${e(shopName(shop))} · ${e(regionName(shop))}${shop.ignored ? ' · 已忽略' : ''}
+        <small>ID ${e(shop.sellerId)} · ${e(shop.origin)}</small></li>`).join('')}</ul>`,'shelf');
+  const footer = document.createElement('footer');
+  footer.innerHTML = `<button type="button" data-cancel-shelf>取消</button>
+    <button type="button" class="primary" data-confirm-shelf>确认${action}</button>`;
+  dialog.append(footer);
+  footer.querySelector('[data-cancel-shelf]').addEventListener('click', () => dialog.close());
+  footer.querySelector('[data-confirm-shelf]').addEventListener('click', () => {
+    if (!dialog.open || !dialog.isConnected) return;
+    dialog.close();
+    onConfirm();
+  }, {once:true});
+}
+
 function openHealth(host,button,scope,shop) {
   const dialog = openDialog(host,button,shopName(shop),'','health');
   const footer = document.createElement('footer');

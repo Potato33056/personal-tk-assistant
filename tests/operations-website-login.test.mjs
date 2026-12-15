@@ -8,14 +8,14 @@ const login = {type:'OPERATIONS_OPEN_LOGIN',origin};
 const handoff = {type:'OPERATIONS_WEBSITE_HANDOFF',handoff:'A'.repeat(43)};
 const url = origin + '/?auth=login&from=tk-plugin';
 
-function fixture(t) {
+function fixture(t, {bindSeller, respond} = {}) {
   const local = {}, session = {}, requests = [], injections = [];
   const storage = values => ({
-    get:async key=>({[key]:values[key]}), set:async patch=>Object.assign(values,patch),
+    get:async key=>key===null?{...values}:{[key]:values[key]}, set:async patch=>Object.assign(values,patch),
     remove:async key=>{delete values[key];}
   });
   let tabId = 0, ready, removed, queue = Promise.resolve();
-  const state = {local,session,requests,injections,permitted:true,frame:{url,documentId:'doc'}};
+  const state = {local,session,requests,injections,cleared:[],permitted:true,frame:{url,documentId:'doc'}};
   const original = Object.getOwnPropertyDescriptor(navigator,'locks');
   Object.defineProperty(navigator,'locks',{configurable:true,value:{request:(_,fn)=>{
     const work = queue.then(fn);
@@ -25,19 +25,20 @@ function fixture(t) {
   t.after(()=>{if (original) Object.defineProperty(navigator,'locks',original); else delete navigator.locks;});
   t.mock.method(globalThis,'fetch',async (address,options)=>{
     requests.push({address,options});
+    if (respond) return respond(address, options);
     return Response.json({credential:'fixture-device',username:'模拟账号'});
   });
   const chrome = {
     runtime:{getURL:path=>new URL(path,app.url).href},
     storage:{local:storage(local), session:storage(session)},
     permissions:{contains:async ({origins})=>state.permitted && origins[0]===origin+'/*'},
-    alarms:{create:async()=>{},clear:async()=>{}},
+    alarms:{create:async()=>{},clear:async name=>{state.cleared.push(name);}},
     tabs:{create:async()=>({id:++tabId}),update:async (id,info)=>assert.equal(info.url,url),
       onRemoved:{addListener:fn=>{removed=fn;}}},
     webNavigation:{getFrame:async()=>state.frame,onDOMContentLoaded:{addListener:fn=>{ready=fn;}}},
     scripting:{executeScript:async injection=>injections.push(injection)}
   };
-  const send = createOperationsBridge({chrome});
+  const send = createOperationsBridge({chrome, bindSeller});
   const sender = () => ({tab:{id:tabId},url,frameId:0,documentId:'doc'});
   const navigate = async patch => {
     ready({...sender(),tabId,...patch});
@@ -104,4 +105,124 @@ test('a replaced or closed login tab cannot sign in and a pending page cannot re
   assert.equal(f.requests.length,1);
   assert.equal(f.requests[0].address,origin+'/api/v1/device/logout');
   assert.equal(f.local.operationsAccountSession,undefined);
+});
+
+async function grantFixture(t) {
+  const current='授权甲', other='授权乙';
+  const sender={...app,tab:{id:42,url:'https://seller.invalid/products'}};
+  const account={origin,username:'模拟账号',credential:'fixture-device'};
+  const scope={accountOrigin:origin,accountUsername:account.username,contextEpoch:17};
+  const steps=[];
+  const f=fixture(t,{
+    async bindSeller(source,epoch){
+      assert.equal(source,sender);
+      assert.equal(epoch,scope.contextEpoch);
+      steps.push('identify');
+      const bindingKey=f.seller;
+      return {shop:{bindingKey},assertPage:async()=>{steps.push('page');},assertCurrent:async()=>{
+        steps.push('recheck');
+        if(f.seller!==bindingKey)throw new Error('模拟切店');
+      }};
+    },
+    respond(address){
+      const route=address.slice((origin+'/api/v1/device/').length);
+      steps.push(route);
+      if(route==='overview')return Response.json({bindings:[{bindingKey:current},{bindingKey:other}]});
+      if(route==='shops/unbind')return f.onUnbind();
+      if(route==='logout')return f.onLogout();
+      throw new Error('意外请求 '+route);
+    }
+  });
+  // Keep a previously opened website grant in flight as another tab finishes signing in.
+  await f.send(login,app);
+  await f.navigate();
+  f.local.operationsAccountSession=account;
+  f.local.operationsObservedSeller={shop:{bindingKey:current}};
+  f.local.operationsLoginPreferences={origin,username:account.username};
+  Object.assign(f.session,{operationsSellerTab:sender.tab,'operationsCurrentShop:42':'a','operationsCurrentShop:43':'b',keep:true});
+  const ok=()=>Response.json({ok:true});
+  const unbind=patch=>f.send({...scope,type:'OPERATIONS_UNBIND',bindingKey:current,currentBindingKey:current,revision:3,...patch},sender);
+  const intact=(expected=account)=>{
+    assert.equal(f.local.operationsAccountSession,expected);
+    assert.equal(f.local.operationsObservedSeller.shop.bindingKey,current);
+    assert.equal(f.session.operationsSellerTab.id,42);
+    assert.equal(f.session['operationsCurrentShop:42'],'a');
+    assert.equal(f.session['operationsCurrentShop:43'],'b');
+    assert.deepEqual(f.cleared,[]);
+  };
+  return Object.assign(f,{steps,current,other,seller:current,unbind,intact,onUnbind:ok,onLogout:ok,
+    overview:()=>f.send({...scope,type:'OPERATIONS_OVERVIEW',includeCurrentBinding:true},sender)});
+}
+
+test('confirmed removal of the current grant checks the seller on both sides of the write and prevents website sign-in replay',async t=>{
+  const f=await grantFixture(t);
+  assert.equal((await f.overview()).currentBindingKey,f.current);
+  assert.deepEqual(await f.unbind(),{unbound:true,signedOut:true});
+  assert.deepEqual(f.steps,['overview','identify','page','identify','recheck','shops/unbind','recheck','logout']);
+  assert.deepEqual(JSON.parse(f.requests[1].options.body),{bindingKey:f.current,revision:3});
+  assert.equal(f.local.operationsObservedSeller,undefined);
+  assert.equal(f.local.operationsAccountSession,undefined);
+  assert.deepEqual(f.session,{keep:true});
+  assert.deepEqual(f.cleared,['operations-health-sync']);
+  await assert.rejects(f.send(handoff,f.sender()),/网站登录已失效/);
+  assert.equal(f.requests.length,3);
+  assert.deepEqual(await f.send({type:'OPERATIONS_CONNECTION'},app),{authenticated:false,origin,username:'模拟账号'});
+});
+
+test('removing a different grant keeps this seller, account and alarm',async t=>{
+  const f=await grantFixture(t);
+  assert.deepEqual(await f.unbind({bindingKey:f.other}),{unbound:true});
+  assert.deepEqual(f.steps,['identify','recheck','shops/unbind']);
+  assert.deepEqual(JSON.parse(f.requests[0].options.body),{bindingKey:f.other,revision:3});
+  f.intact();
+});
+
+test('stale account, missing revision or changed seller cannot submit removal',async t=>{
+  const f=await grantFixture(t);
+  await assert.rejects(f.unbind({accountUsername:'另一账号'}),{status:409});
+  await assert.rejects(f.unbind({revision:undefined}),/核对店铺授权/);
+  await assert.rejects(f.unbind({currentBindingKey:''}),/核对店铺授权/);
+  f.seller=f.other;
+  await assert.rejects(f.unbind(),{status:409});
+  assert.deepEqual(f.steps,['identify']);
+  f.intact();
+});
+
+test('a seller switch during removal prevents logout after the write',async t=>{
+  const f=await grantFixture(t);
+  f.onUnbind=()=>{f.seller=f.other;return Response.json({ok:true});};
+  assert.deepEqual(await f.unbind(),{unbound:true,logoutUnconfirmed:true});
+  assert.deepEqual(f.steps,['identify','recheck','shops/unbind','recheck']);
+  f.intact();
+});
+
+test('a replacement plugin session is not logged out by a previous account removal receipt',async t=>{
+  const f=await grantFixture(t);
+  const next={origin,credential:'next-device',username:'另一账号'};
+  f.onUnbind=()=>{f.local.operationsAccountSession=next;return Response.json({ok:true});};
+  assert.deepEqual(await f.unbind(),{unbound:true,accountChanged:true});
+  assert.deepEqual(f.steps,['identify','recheck','shops/unbind']);
+  f.intact(next);
+});
+
+for(const [reason,reply,error] of [
+  ['conflict',()=>Response.json({error:'授权有变'},{status:409}),{status:409}],
+  ['missing receipt',()=>Response.json({}),/解绑结果待核对/],
+  ['timeout',()=>{throw new Error('signal timed out');},/signal timed out/]
+]){
+  test('grant removal '+reason+' leaves local state intact without retrying the write',async t=>{
+    const f=await grantFixture(t);
+    f.onUnbind=reply;
+    await assert.rejects(f.unbind(),error);
+    assert.deepEqual(f.steps,['identify','recheck','shops/unbind']);
+    f.intact();
+  });
+}
+
+test('an unconfirmed logout after successful removal preserves identity pending verification',async t=>{
+  const f=await grantFixture(t);
+  f.onLogout=()=>Response.json({ok:false});
+  assert.deepEqual(await f.unbind(),{unbound:true,logoutUnconfirmed:true});
+  assert.deepEqual(f.steps,['identify','recheck','shops/unbind','recheck','logout']);
+  f.intact();
 });

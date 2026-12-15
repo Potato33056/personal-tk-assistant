@@ -31,6 +31,52 @@ export async function openOperationsWebsite() {
   await chrome.tabs.create({url});
 }
 
+function accountBindings(data, busy, pending) {
+  const grants = data?.bindings || [];
+  const current = grant => grant.bindingKey === data.currentBindingKey;
+  const sites = new Map((data?.shops || []).map(shop => [shop.key, shop]));
+  const active = grants.filter(g => !g.shelved).sort((a,b) => Number(current(b)) - Number(current(a)) || b.boundAt - a.boundAt);
+  const shelved = grants.filter(g => g.shelved);
+  const siteList = grant => grant.siteKeys.map(key => sites.get(key)).filter(Boolean);
+  const names = grant => siteList(grant).map(shop => (shop.name || shop.sellerId) + ' · ' + shop.region).join('、') || grant.bindingKey;
+  const date = value => Number.isFinite(value) ? new Date(value).toLocaleDateString('zh-CN') : '—';
+  const rows = active.map(grant => {
+    const canRemove = grant.canUnbind && grant.manageable && data.currentBindingKey && !busy;
+    const note = !grant.manageable ? '站点归属待核对' : !grant.canUnbind ? '解绑待核实' : '';
+    return `<li>
+      <div><strong>${e(names(grant))}</strong>${current(grant) ? '<span>当前店铺</span>' : ''}
+        <small>${grant.siteKeys.length ? '授权标识 ' + e(grant.bindingKey) + ' · ' : ''}绑定于 ${e(date(grant.boundAt))}${note ? ' · ' + note : ''}</small>
+      </div>
+      <button type="button" data-ops-action="unbind" data-grant="${e(grant.bindingKey)}" ${canRemove ? '' : 'disabled'}>解除绑定</button>
+    </li>`;
+  }).join('');
+  const empty = !data ? (busy ? '正在核对授权状态…' : '未能读取店铺授权，请刷新列表。') : sites.size && !grants.length ? '服务未提供授权明细，原有站点数据仍可查看。'
+    : shelved.length ? '暂无在用店铺。' : '尚未绑定店铺。请在商家后台同步当前店铺并确认绑定。';
+  return `<section class="ops-panel ops-bindings">
+    <div class="ops-section-head">
+      <div class="ops-heading"><h2>已绑定店铺</h2>${grants.length ? `<span>${shelved.length ?
+        '在用 ' + active.length + ' · 已搁置 ' + shelved.length : '共 ' + active.length + ' 个授权'}</span>` : ''}</div>
+      <button type="button" data-ops-action="reload" ${busy ? 'disabled' : ''}>刷新列表</button>
+    </div>
+    ${shelved.length ? `<p class="ops-notice">${shelved.some(current) ? '当前店铺已搁置。' : ''}搁置后仍保留授权，不再提醒。可在「TK运营中心 → 店铺管理 → 已搁置」还原。</p>` : ''}
+    ${rows ? `<ul>${rows}</ul>` : `<p class="ops-foot">${empty}</p>`}
+    ${active.some(g => g.canUnbind) && !data.currentBindingKey ? '<p class="ops-foot">请从已登录的商家后台打开个人中心，核对当前店铺后再解绑。</p>' : ''}
+    ${active.some(g => g.manageable && !g.canUnbind) ? '<p class="ops-foot">重新绑定条件和历史保留规则待核实，当前仅模拟服务支持解绑。</p>' : ''}
+    ${pending ? `<dialog data-ops-dialog aria-labelledby="ops-unbind-title">
+      <h2 id="ops-unbind-title">确认解除绑定？</h2>
+      <p>将从账号 <strong>${e(pending.username)}</strong> 解除以下模拟店铺的授权。</p>
+      <p><strong>${e(names(pending))}</strong><small>授权标识 ${e(pending.bindingKey)}</small></p>
+      ${siteList(pending).map(shop => `<small>${e(shop.region)} · 店铺 ID ${e(shop.sellerId)} · ${e(shop.origin)}</small>`).join('')}
+      <p>此授权下的全部站点将停止同步。重新绑定条件待核实。</p>
+      ${current(pending) ? '<p class="ops-notice">这是当前店铺。解绑成功后将退出此浏览器的星轨插件并清除当前店铺身份。</p>' : ''}
+      <div class="operations-controls">
+        <button type="button" data-ops-action="cancel" autofocus>取消</button>
+        <button type="button" data-ops-action="confirm-unbind" ${busy ? 'disabled' : ''}>确认解绑</button>
+      </div>
+    </dialog>` : ''}
+  </section>`;
+}
+
 let unmount;
 export function mountOperationsWorkspace(host, {canRead, extension, epoch, health = false, accountCenter = false, onAccount = () => {}, onShared = () => {}}) {
   unmount?.();
@@ -130,14 +176,13 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
       return;
     }
     if (accountCenter) {
-      host.innerHTML = `<section class="ops-panel ops-profile">
+      host.innerHTML = `<div class="ops-account-layout"><section class="ops-panel ops-profile">
         <h2>星轨账号</h2>
         <dl><dt>当前账号</dt><dd>${e(account.username)}</dd>
           <dt>运营中心地址</dt><dd>${e(account.origin)}</dd></dl>
         ${status()}
         <div class="operations-controls">
           <button type="button" data-ops-action="logout" ${busy ? 'disabled' : ''}>退出登录</button>
-          ${isError ? '<button type="button" data-ops-action="reload">重新读取</button>' : ''}
         </div>
         ${confirmLogout ? `<dialog data-ops-dialog aria-labelledby="ops-signout-title">
           <h2 id="ops-signout-title">退出插件登录？</h2>
@@ -146,7 +191,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
             <button type="button" data-ops-action="cancel" autofocus>取消</button>
             <button type="button" data-ops-action="confirm-logout">确认退出</button>
           </div></dialog>` : ''}
-      </section>`;
+      </section>${accountBindings(data, busy, confirmation)}</div>`;
       host.querySelector('[data-ops-dialog]')?.showModal();
       return;
     }
@@ -215,7 +260,8 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
     }
     lastOrigin = account.origin || lastOrigin;
     lastUsername = account.username || lastUsername;
-    data = account.authenticated ? await accountRequest('OVERVIEW', health && canRead ? {includeCurrentShop:true} : {}) : null;
+    data = account.authenticated ? await accountRequest('OVERVIEW', health && canRead ? {includeCurrentShop:true} :
+      accountCenter && canRead ? {includeCurrentBinding:true} : {}) : null;
     shareOverview();
   }
   const shopScope = shop => ({key: operationsShopKey(shop), bindingKey: shop.bindingKey});
@@ -245,9 +291,41 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
     }
     if (health && action === 'enable') onAccount();
   }
-  async function doAction(action) {
+  async function doAction(action, button) {
     switch (action) {
       case 'reload': await load(); break;
+      case 'unbind': {
+        const grant = data?.bindings?.find(g => g.bindingKey === button.dataset.grant);
+        if (!accountCenter || !grant?.canUnbind || !grant.manageable || grant.shelved || !data.currentBindingKey) break;
+        confirmation = {...grant, username:account.username};
+        break;
+      }
+      case 'confirm-unbind': {
+        if (!accountCenter || !confirmation?.canUnbind) break;
+        const {bindingKey, revision} = confirmation;
+        const currentBindingKey = data.currentBindingKey;
+        confirmation = data = null;
+        render();
+        let receipt;
+        try {
+          receipt = await accountRequest('UNBIND', {bindingKey, revision, currentBindingKey});
+          if (!receipt?.unbound) throw new Error();
+        } catch (error) {
+          if (error.stale || error.status && error.status < 500) throw error;
+          throw new Error('解绑结果待核对，请先刷新列表，避免重复提交。');
+        }
+        if (receipt.signedOut) {clearView(); break;}
+        if (receipt.accountChanged) break;
+        try {await load();}
+        catch (error) {
+          if (error.stale || error.status === 401) throw error;
+          throw new Error('已解除绑定，列表刷新失败。请刷新列表核对。');
+        }
+        if (receipt.logoutUnconfirmed) throw new Error('已解除绑定，未确认插件退出。请核对当前店铺和登录状态。');
+        if (data?.bindings?.some(g => g.bindingKey === bindingKey)) throw new Error('授权仍在列表中，请刷新核对。');
+        message = '已解除绑定。';
+        break;
+      }
       case 'logout':
         if (accountCenter) {confirmLogout = true; break;}
         await accountRequest('LOGOUT'); clearView(); break;
@@ -366,7 +444,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
       lastUsername = button.form.elements.username.value;
     }
     busy = true; message = ''; isError = false; render();
-    try {await doAction(action);}
+    try {await doAction(action, button);}
     catch (error) {
       handleError(error, action);
       if (error.status === 409) await load().catch(handleError);

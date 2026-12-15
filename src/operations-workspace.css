@@ -28,7 +28,24 @@
 .operations-workspace .ops-drill [aria-pressed=true] { color: var(--xg-accent); border-color: currentColor; background: var(--xg-accent-wash); }
 .operations-workspace .ops-account { margin: 0 0 var(--xg-gap); font-size: 13px; color: var(--xg-muted); }
 .operations-workspace .ops-account strong { color: var(--xg-ink); }
-.operations-workspace .ops-profile { display: grid; gap: var(--xg-gap); max-width: 640px; padding: var(--xg-pad); }
+.operations-workspace .ops-account-layout { display: grid; gap: var(--xg-gap); align-items: start; grid-template-columns: minmax(0,1fr); }
+@container ops (min-width: 860px) {
+  .operations-workspace .ops-account-layout { grid-template-columns: minmax(300px,1fr) minmax(0,2fr); }
+}
+.operations-workspace .ops-profile { display: grid; gap: var(--xg-gap); padding: var(--xg-pad); }
+.operations-workspace .ops-bindings ul { margin: 0; padding: 0; list-style: none; }
+.operations-workspace .ops-bindings li {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px var(--xg-gap);
+  padding: var(--xg-gap) var(--xg-pad); border-top: 1px solid var(--xg-line);
+}
+.operations-workspace .ops-bindings li > div { flex: 1 1 260px; min-width: 0; }
+.operations-workspace .ops-bindings li span {
+  display: inline-block; margin-inline-start: 8px; border-radius: 5px; padding: 0 6px;
+  color: var(--xg-accent); background: var(--xg-accent-wash); font-size: 12px;
+}
+.operations-workspace .ops-bindings small { margin-top: 4px; }
+.operations-workspace .ops-bindings > .ops-notice { margin: 0 var(--xg-pad) var(--xg-gap); }
+.operations-workspace [data-ops-action="confirm-unbind"] { color: var(--xg-danger); border-color: currentColor; }
 .operations-workspace .ops-profile dl { display: grid; gap: 8px 16px; grid-template-columns: auto minmax(0,1fr); }
 .operations-workspace .ops-profile dt { color: var(--xg-muted); }
 .operations-workspace .ops-profile dd { margin: 0; font-weight: 500; }

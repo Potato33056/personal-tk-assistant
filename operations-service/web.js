@@ -1,6 +1,6 @@
-import {pages, pageUrl, pathFor, readView, websiteScope} from './web-filters.js';
+import {pages, pageUrl, pathFor, readView, websiteScope, shelfTargets, shelfConfirmed} from './web-filters.js';
 import {renderWebsite} from './web-dashboard.js';
-import {handleDetails} from './web-details.js';
+import {confirmShelf, handleDetails} from './web-details.js';
 import {demoShops} from './web-demo.js';
 import {createUiAppearance} from './ui-appearance.js';
 
@@ -16,6 +16,7 @@ const pluginLogin = document.querySelector('#plugin-login');
 const pluginButton = pluginLogin.querySelector('[data-action="plugin-login"]');
 const pluginStatus = document.querySelector('#plugin-login-status');
 let data, scope, examples, showDemo = true, busy = false;
+let targets, shelfBlocked = false;
 
 const fromPlugin = () => location.pathname === '/' && location.search === '?auth=login&from=tk-plugin' && !location.hash;
 let pluginTimeout;
@@ -80,9 +81,11 @@ if (createUiAppearance) {
 async function request(route, input) {
   let result, value;
   try {
-    result = await fetch('/api/v1/' + route, input === undefined ? {} : {
+    const options = input === undefined ? {} : {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(input)
-    });
+    };
+    if (route === 'shops/shelve' || (route === 'overview' && shelfBlocked)) options.signal = AbortSignal.timeout(15_000);
+    result = await fetch('/api/v1/' + route, options);
     value = await result.json();
   } catch {
     throw Object.assign(new Error('未收到运营中心的有效响应，请检查连接。'), {status: result?.status});
@@ -93,7 +96,8 @@ async function request(route, input) {
 
 function signedOut(message = '') {
   if (data) history.replaceState(null,'',pathFor(scope.view.page));
-  data = scope = examples = null;
+  data = scope = examples = targets = null;
+  shelfBlocked = false;
   showDemo = true;
   host.replaceChildren();
   host.hidden = session.hidden = healthGuide.hidden = true;
@@ -104,6 +108,10 @@ function signedOut(message = '') {
   loginError.textContent = message;
 }
 
+function updateShelfButtons() {
+  for (const button of host.querySelectorAll('[data-shelf-site]')) button.disabled = busy || shelfBlocked;
+}
+
 function render() {
   const empty = !data.shops.length;
   const demo = empty && showDemo;
@@ -111,7 +119,9 @@ function render() {
   if (demo && !examples) examples = demoShops(now);
   scope = websiteScope(demo ? examples : data.shops, readView(new URL(location.href)), now);
   document.title = pages[scope.view.page] + ' · 星轨 TK运营中心';
-  host.innerHTML = renderWebsite(scope, {demo,empty});
+  targets = !empty && scope.view.page === 'shops' ? shelfTargets(data.shops, data.bindings) : null;
+  host.innerHTML = renderWebsite(scope, {demo,empty,targets});
+  updateShelfButtons();
   host.hidden = false;
 }
 
@@ -123,9 +133,11 @@ function navigate(url, trigger) {
   history.pushState(null,'',url);
   render();
   const filter = trigger?.closest('[data-ops-filter-form]');
-  const target = filter ? host.querySelector('[name=keyword]') : host.querySelector('.web-title h2');
+  const tab = trigger?.hasAttribute('data-shelf-tab');
+  const target = tab ? host.querySelector('[data-shelf-tab][aria-pressed=true]') :
+    filter ? host.querySelector('[name=keyword]') : host.querySelector('.web-title h2');
   target?.focus({preventScroll:true});
-  if (!filter) window.scrollTo(0,0);
+  if (!filter && !tab) window.scrollTo(0,0);
 }
 history.scrollRestoration = 'manual';
 window.addEventListener('popstate', event => {
@@ -138,11 +150,14 @@ window.addEventListener('popstate', event => {
   window.scrollTo(0,entry?.top || 0);
 });
 
-async function run(action) {
+async function run(action, target) {
   if (busy) return;
+  const shelf = action === 'shelve';
+  if (shelf && (!target || shelfBlocked || targets?.get(target.binding.siteKeys[0]) !== target)) return;
   if (action === 'login' && login.hidden) return;
   if (action === 'enable-health' && (session.hidden || healthGuide.hidden || data?.healthEnabled !== false)) return;
   busy = true;
+  updateShelfButtons();
   retry.hidden = true;
   status.classList.remove('error');
   loginError.textContent = '';
@@ -177,9 +192,18 @@ async function run(action) {
       session.hidden = false;
       notifyPlugin();
     }
-    status.textContent = '正在读取店铺数据…';
+    if (shelf) {
+      const {bindingKey, revision, shelved} = target.binding;
+      shelfBlocked = true;
+      status.textContent = shelved ? '正在还原店铺…' : '正在搁置店铺…';
+      const result = await request('shops/shelve', {bindingKey, revision, shelved:!shelved});
+      if (result?.ok !== true) throw new Error('未收到操作确认。');
+    }
+    status.textContent = shelf ? '正在核对授权和站点状态…' : '正在读取店铺数据…';
     const result = await request('overview');
     if (!Array.isArray(result?.shops) || typeof result.healthEnabled !== 'boolean') throw new Error('无法确认店铺列表，请刷新后重试。');
+    if (shelf && !shelfConfirmed(target,result)) throw new Error('授权或站点状态未确认。');
+    shelfBlocked = false;
     const switched = data && Boolean(data.shops.length) !== Boolean(result.shops.length);
     if (switched) {
       // Do not carry example shop keys or filters into an actual account, or vice versa.
@@ -202,7 +226,7 @@ async function run(action) {
       }
       if (refreshed.elements.unreplied) refreshed.elements.unreplied.checked = draft.has('unreplied');
     }
-    status.textContent = '';
+    status.textContent = shelf ? `已${target.binding.shelved ? '还原' : '搁置'} ${target.sites.length} 个站点。` : '';
   } catch (error) {
     if (!login.hidden) {
       loginError.textContent = error.message;
@@ -210,15 +234,23 @@ async function run(action) {
     } else if (error.status === 401) {
       signedOut(session.hidden || action === 'logout' ? '' : '网页登录已失效，请重新登录。');
     } else {
-      healthGuide.hidden = true;
+      if (!shelf) healthGuide.hidden = true;
       status.classList.add('error');
       const hint = action === 'enable-health' ? '请刷新列表核对开关状态。' :
         action === 'logout' ? '尚未确认退出，请重试。' : data ? '仍显示上次读取的数据。' : '';
-      status.textContent = error.message + hint;
+      if (shelfBlocked && (shelf || action === 'refresh')) {
+        status.textContent = (error.status === 409 ? '授权或关联站点已变化。' : '尚未确认店铺操作结果。') +
+          '仍显示上次读取的数据，请先刷新列表核对，避免重复提交。';
+      } else status.textContent = error.message + hint;
       retry.hidden = !session.hidden;
     }
   } finally {
     busy = false;
+    updateShelfButtons();
+    if (shelf && data) {
+      status.tabIndex = -1;
+      status.focus();
+    }
     host.removeAttribute('aria-busy');
     submit.textContent = '登录';
     healthButton.textContent = '开启健康统计';
@@ -239,6 +271,7 @@ host.addEventListener('submit', event => {
   if (!data || !event.target.hasAttribute('data-ops-filter-form')) return;
   const fields = Object.fromEntries(new FormData(event.target));
   const {page, storeQuery, unreplied, storeKind} = scope.view;
+  if (page === 'shops') fields.shelved = scope.view.shelved;
   if (page === 'violations') Object.assign(fields,{storeQuery,unreplied,storeKind});
   if (fields.dueDays) fields.sort = 'deadline';
   navigate(pageUrl(page,fields),event.submitter);
@@ -254,6 +287,14 @@ host.addEventListener('click', event => {
   const button = event.target.closest('button[type=button]');
   if (!button || button.disabled) return;
   const v = scope.view;
+  if (v.page === 'shops' && button.hasAttribute('data-shelf-tab')) {
+    return navigate(pageUrl('shops',{...v,shelved:button.dataset.shelfTab,index:1}),button);
+  }
+  if (button.hasAttribute('data-shelf-site')) {
+    const target = targets?.get(button.dataset.shelfSite);
+    if (!busy && !shelfBlocked && target) confirmShelf(host,button,target,() => run('shelve',target));
+    return;
+  }
   if (button.hasAttribute('data-demo-refresh')) return void run('refresh');
   if (button.hasAttribute('data-demo-toggle') && !data.shops.length) {
     showDemo = !showDemo;
@@ -262,7 +303,7 @@ host.addEventListener('click', event => {
     host.querySelector('[data-demo-toggle]')?.focus();
     return;
   }
-  if (button.hasAttribute('data-ops-reset')) return navigate(pathFor(v.page),button);
+  if (button.hasAttribute('data-ops-reset')) return navigate(pageUrl(v.page,{shelved:v.shelved}),button);
   if (button.matches('[data-page-prev],[data-page-next]')) {
     return navigate(pageUrl(v.page,{...v,index:v.index+(button.hasAttribute('data-page-next')?1:-1)}),button);
   }

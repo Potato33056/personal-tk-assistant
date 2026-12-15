@@ -21,7 +21,7 @@ const shops=['清迈生活馆','滨海家居','山野小铺','日和文具','岛
     review_id:'600210'+j,star_level:2,is_replied:i===1||j===1,review_time:now-day*(i+1+j),
     review_text:'收到的颜色比图片深。',product_name:'轻便折叠收纳盒',order_id:'5100102'+j
   }));
-  return {name,region,sellerId,key:JSON.stringify([sellerId,region,address]),ignored:false,snapshot:i===4?null:{
+  return {name,region,sellerId,origin:address,key:JSON.stringify([sellerId,region,address]),ignored:false,snapshot:i===4?null:{
     score:{value:[196,174,203,0][i]},violations:{...section,records,total:records.length},
     reviews:{...section,total:200,records:reviews,...(i===1?{attempt:'failed',attemptedAt:now}:{})}
   }};
@@ -29,7 +29,7 @@ const shops=['清迈生活馆','滨海家居','山野小铺','日和文具','岛
 function init({shops,address}){
   const local={},listeners=new Set();
   const state=self.sample={shops,enabled:false,authenticated:false,actions:[],errors:[]};
-  const sendMessage=async ({type})=>{
+  const sendMessage=async ({type,...message})=>{
     const ok=data=>({ok:true,data:structuredClone(data)});
     state.actions.push(type);
     switch(type){
@@ -37,7 +37,14 @@ function init({shops,address}){
       case 'PANEL_STATE': return ok(null);
       case 'OPERATIONS_CONNECTION':return ok({authenticated:state.authenticated,username:'演示账号',origin:address});
       case 'OPERATIONS_LOGIN':state.authenticated=true;return ok({});
-      case 'OPERATIONS_OVERVIEW':return ok({healthEnabled:state.enabled,shops:state.enabled?shops.slice(state.binding?1:0):[]});
+      case 'OPERATIONS_OVERVIEW':
+        if(state.grants && message.includeCurrentBinding) return ok({healthEnabled:false,shops,bindings:state.grants,currentBindingKey:state.current});
+        return ok({healthEnabled:state.enabled,shops:state.enabled?shops.slice(state.binding?1:0):[]});
+      case 'OPERATIONS_UNBIND':
+        state.request=message;
+        if(state.timeout)return {ok:false,error:'signal timed out'};
+        state.grants=state.grants.filter(g=>g.bindingKey!==message.bindingKey);
+        return ok({unbound:true});
       case 'OPERATIONS_HEALTH':state.enabled=true;state.binding=true;return ok({healthEnabled:true});
       case 'OPERATIONS_CURRENT_SHOP':return ok({shop:shops[0],alreadyBound:false});
       case 'READ_SHOP_HEALTH':return ok({context:shops[0],finishedAt:Date.now(),shop:{shop_id:'600001',shop_name:shops[0].name,
@@ -112,6 +119,68 @@ try{
   await capture('account-logout');
   await page.keyboard.press('Escape');
   assert.equal(await el('dialog[open]').count(),0);
+  await page.evaluate(()=>{
+    sample.grants=sample.shops.map((shop,i)=>({
+      bindingKey:shop.sellerId+shop.region,boundAt:Date.UTC(2026,10,i+1),siteKeys:[shop.key],
+      shelved:i===2,manageable:i!==4,canUnbind:i!==2&&i!==4,revision:7
+    }));
+    sample.current=sample.grants[1].bindingKey;
+    sample.grants[1].siteKeys.push(sample.shops[0].key);
+    sample.grants.shift();
+    sample.grants.at(-1).siteKeys=[];
+  });
+  const reload=el('.ops-bindings [data-ops-action=reload]');
+  const remove=el('[data-ops-action=unbind]');
+  const confirm=el('[data-ops-action=confirm-unbind]');
+  await reload.click();
+  await remove.first().waitFor();
+  assert.equal(await remove.count(),3);
+  assert.equal(await remove.nth(1).isEnabled(),false);
+  assert.match(await el('.ops-bindings li').first().innerText(),/滨海家居.*清迈生活馆.*当前店铺/);
+  assert.equal(await el('.ops-bindings li').filter({hasText:'山野小铺'}).count(),0);
+  assert.match(await el('.ops-bindings').innerText(),/在用 3 · 已搁置 1/);
+  await capture('account-bindings');
+  await remove.first().click();
+  assert.match(await el('dialog[open]').innerText(),/滨海家居.*清迈生活馆/);
+  assert.match(await el('dialog[open]').innerText(),/退出此浏览器/);
+  for (const {sellerId} of shops.slice(0,2)) assert.ok((await el('dialog[open]').innerText()).includes(sellerId));
+  const previousActions=await page.evaluate(()=>sample.actions.slice());
+  await capture('account-unbind');
+  await page.evaluate(()=>chrome.storage.local.set({'xinggui.ui.theme':'system','xinggui.ui.density':'compact'}));
+  await page.setViewportSize({width:320,height:640});
+  for (const colorScheme of ['light','dark']){
+    await page.emulateMedia({colorScheme});
+    await el('html[data-xg-theme='+colorScheme+'][data-xg-density=compact]').waitFor({state:'attached'});
+    await confirm.waitFor();
+    assert.ok(await el('dialog[open]').evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+    await page.screenshot({path:path.join(out,'account-unbind-system-'+colorScheme+'-320.png')});
+    shots.push('account-unbind-system-'+colorScheme+'-320.png');
+  }
+  assert.deepEqual(await page.evaluate(()=>sample.actions),previousActions);
+  await page.setViewportSize({width:1440,height:900});
+  await page.evaluate(()=>chrome.storage.local.set({'xinggui.ui.theme':'light','xinggui.ui.density':'standard'}));
+  await page.keyboard.press('Escape');
+  assert.equal(await el('dialog[open]').count(),0);
+  assert.equal(await page.evaluate(()=>sample.actions.includes('OPERATIONS_UNBIND')),false);
+  await page.evaluate(()=>sample.timeout=true);
+  await remove.last().click();
+  assert.doesNotMatch(await el('dialog[open]').innerText(),/退出此浏览器/);
+  await confirm.click();
+  await el('.ops-error').waitFor();
+  assert.match(await el('.ops-error').innerText(),/解绑结果待核对/);
+  assert.equal(await remove.count(),0);
+  await reload.click();
+  assert.equal(await page.evaluate(()=>sample.actions.filter(t=>t==='OPERATIONS_UNBIND').length),1);
+  await page.evaluate(()=>sample.timeout=false);
+  await remove.last().click();
+  await confirm.click();
+  await el('[data-ops-status]').filter({hasText:'已解除绑定'}).waitFor();
+  assert.equal(await remove.count(),2);
+  assert.equal(await page.evaluate(()=>sample.request.revision),7);
+  assert.equal(await page.evaluate(()=>sample.request.bindingKey),shops[3].sellerId+shops[3].region);
+  await page.evaluate(()=>sample.current=sample.grants[1].bindingKey);
+  await reload.click();
+  await el('.ops-bindings .ops-notice').filter({hasText:'当前店铺已搁置'}).waitFor();
   assert.deepEqual(await page.evaluate(()=>sample.errors),[]);
   await page.goto(address+'/app.html?view=operations');
   await el('[data-ops-login]').waitFor();

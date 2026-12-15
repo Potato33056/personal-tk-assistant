@@ -4,7 +4,9 @@
 
 - 专项 86～93 需配套更新 `server.mjs`、`index.html`、`web.js`、`web.css` 以及 `web-dashboard.js`、`web-details.js`、`web-demo.js`、`web-filters.js`、`web-metrics.js`。`src` 需要同版 `operations-model.js` 和 `operations-ui.js`，一并复制 `shop-health-model.js`、`shop-health-suggestion.js`、`ui-theme.css`、`operations-workspace.css`、`ui-appearance.js`。缺少地区模块时显示代码和绝对时间，缺少建议模块时按纯文本展示，缺少外观资源时保留基础浅色。
 - 使用反向代理时，保留 `/` 及登录查询参数、原静态资源和 API，转发 `/tk`、`/tk/intro`、`/tk/shops`、`/tk/health`、`/tk/violations` 及筛选参数。新增的五个 `/web-*.js` 和 `/src/operations-model.js`、`/src/operations-ui.js`、`/src/shop-health-model.js`、`/src/shop-health-suggestion.js` 由服务按文件名提供。无需公开源码目录。
-- 启动后用模拟账号直接打开子页面并刷新，核对首次引导、单向登录、待办与店铺范围。见[开发交接](../../notes/operations-same-account-handoff.md#ops-86-93)。本轮无数据库迁移。
+- 启动后用模拟账号直接打开子页面并刷新，核对首次引导、单向登录、待办与店铺范围。见[网页分区交接](../../notes/operations-same-account-handoff.md#ops-86-93)。
+- [专项 78～85](../../notes/operations-same-account-handoff.md#ops-78-85)需要同版服务、网页和插件。服务首次启动会扩展 `operations_bindings` 并创建 `operations_binding_sites`。升级前停服并保留原服务与数据库的成套副本，回退时一并还原。旧服务无法识别新增的搁置和撤销标记。既有站点只在后续明确绑定或授权同步时建立关系，不能按名称或计时时间推断。
+- 仅在独立模拟库验证解除绑定。普通服务拒绝该写入，切勿为普通库开启 `XINGGUI_OPERATIONS_FIXTURES`。本批未部署到广州或比特 R5。
 
 第二台 Windows 电脑运行 HTTPS 服务和数据库，两台电脑用同一个局域网地址和星轨账号。主机需要 Node.js 22 或更新版本和 PowerShell 7。数据库沿用共享服务的 PostgreSQL 表结构，由 Node 进程通过 PGlite 保存到本机磁盘。一个数据目录由一个服务进程使用。 [PGlite 文件系统说明](https://pglite.dev/docs/filesystems)
 

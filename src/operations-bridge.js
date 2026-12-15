@@ -304,6 +304,50 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     return signIn(grant.origin, 'handoff', {handoff: message.handoff});
   }
 
+  // Call under authLock. Only a confirmed current-grant removal clears the seller identity.
+  async function signOut(connection, clearSeller = false) {
+    if (connection) {
+      try {
+        const result = await operationsRequest(connection, 'logout', {});
+        if (clearSeller && result?.ok !== true) throw new Error('退出结果待核对。');
+      } catch (error) {if (error.status !== 401) throw error;}
+    }
+    if (clearSeller) {
+      observation++;
+      await local.remove(sellerKey);
+      await chrome.storage.session.remove(tabKey);
+      const keys = Object.keys(await chrome.storage.session.get(null));
+      for (const key of keys) if (key.startsWith(tabShopKey(''))) await chrome.storage.session.remove(key);
+    }
+    await chrome.storage.session.remove(websiteKey);
+    await local.remove(sessionKey);
+    await chrome.alarms.clear(alarmName);
+  }
+
+  async function unbind(connection, message, sender) {
+    const {bindingKey, revision, currentBindingKey} = message;
+    if (!bindingKey || !currentBindingKey || !Number.isSafeInteger(revision)) throw new Error('请刷新后核对店铺授权。');
+    const bound = await bindSeller(sender, message.contextEpoch);
+    if (bound.shop.bindingKey !== currentBindingKey) {
+      throw Object.assign(new Error('当前店铺已切换，请刷新授权列表。'), {status:409});
+    }
+    await bound.assertCurrent();
+    const receipt = await request(connection, 'shops/unbind', {bindingKey, revision});
+    if (receipt?.ok !== true) throw new Error('解绑结果待核对。');
+    if (bindingKey !== currentBindingKey) return {unbound:true};
+    // The seller or plugin session can change while the service is processing the write.
+    try {
+      return await navigator.locks.request(authLock, async () => {
+        if ((await storedSession())?.credential !== connection.credential) return {unbound:true, accountChanged:true};
+        await bound.assertCurrent();
+        await signOut(connection, true);
+        return {unbound:true, signedOut:true};
+      });
+    } catch {
+      return {unbound:true, logoutUnconfirmed:true};
+    }
+  }
+
   async function send(message, sender) {
     if (message.type === 'OPERATIONS_WEBSITE_HANDOFF') {
       const connection = await navigator.locks.request(authLock, () => redeemWebsiteLogin(message, sender));
@@ -338,14 +382,8 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     if (message.type === 'OPERATIONS_LOGOUT') {
       await navigator.locks.request(authLock, async () => {
         const connection = await storedSession();
-        if (connection) {
-          assertAccount(connection, message);
-          try {await operationsRequest(connection, 'logout', {});}
-          catch (error) {if (error.status !== 401) throw error;}
-        }
-        await chrome.storage.session.remove(websiteKey);
-        await chrome.storage.local.remove(sessionKey);
-        await chrome.alarms.clear(alarmName);
+        if (connection) assertAccount(connection, message);
+        await signOut(connection);
       });
       return null;
     }
@@ -358,6 +396,14 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     assertAccount(connection, message);
     if (message.type === 'OPERATIONS_OVERVIEW') {
       const result = await withSettings(() => readSettings(connection, 'overview'));
+      if (message.includeCurrentBinding && sender.tab?.id && result.bindings?.length) {
+        // The label is advisory. Recheck the actual seller before and after removal.
+        try {
+          const bound = await bindSeller(sender, message.contextEpoch);
+          await bound.assertPage();
+          result.currentBindingKey = bound.shop.bindingKey;
+        } catch {result.currentBindingKey = '';}
+      }
       if (message.includeCurrentShop && sender.tab?.id) {
         // Used for pinning only. Binding and writes always re-read the merchant identity.
         const key = tabShopKey(sender.tab.id);
@@ -367,6 +413,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       }
       return result;
     }
+    if (message.type === 'OPERATIONS_UNBIND') return unbind(connection, message, sender);
     if (message.type === 'OPERATIONS_IGNORE') return request(connection, 'shops/ignore', {keys: message.keys, ignored: message.ignored});
     if (message.type === 'OPERATIONS_HEALTH') {
       const result = await withSettings(() => readSettings(connection, 'health', {enabled: message.enabled}));
@@ -381,8 +428,9 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     }
     const bound = await observeSeller(connection, sender, message.contextEpoch);
     if (message.type === 'OPERATIONS_CURRENT_SHOP') {
-      const {bound: alreadyBound} = await request(connection, 'shops/status', {shop: bound.shop});
+      const {bound: alreadyBound, revoked} = await request(connection, 'shops/status', {shop: bound.shop});
       await bound.assertPage();
+      if (revoked) throw new Error('该授权已解除，重新绑定规则待核实。');
       return {shop: bound.shop, alreadyBound};
     }
     if (message.type === 'OPERATIONS_BIND' || message.type === 'OPERATIONS_SYNC') {

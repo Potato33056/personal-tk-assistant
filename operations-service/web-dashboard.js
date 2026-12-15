@@ -17,7 +17,7 @@ function shopButton(shop) {
   return `<button type="button" aria-haspopup="dialog" data-ops-shop="${e(shop.key)}">${e(label(shop))}</button>`;
 }
 function shopCell(shop) {
-  return `${shopButton(shop)}<small>${shop.remark ? e(shop.name)+' · ' : ''}${e(shop.shopCode || shop.sellerId)}</small>`;
+  return `${shopButton(shop)}<small>${shop.remark ? e(shop.name)+' · ' : ''}${e(shop.shopCode || shop.sellerId)}${shop.shelved === true ? ' · 已搁置' : ''}</small>`;
 }
 
 function navigation(page) {
@@ -172,14 +172,27 @@ function syncLabel(shop,now) {
   const text = healthSyncTime(stamp,now);
   return stamp ? `<time title="${when(stamp)}">${text?.relative || when(stamp)}</time>` : '未同步';
 }
-function shopsTable(scope) {
+function shelfTabs({view,metrics}) {
+  const current = view.shelved === '1';
+  return `<div class="operations-controls web-shelf-tabs" role="group" aria-label="店铺使用状态">
+    <button type="button" data-shelf-tab="" aria-pressed="${!current}">在用 (${metrics.active})</button>
+    <button type="button" data-shelf-tab="1" aria-pressed="${current}">已搁置 (${metrics.bound - metrics.active})</button></div>`;
+}
+function shelfControl(shop, target) {
+  if (!target) return '<small>授权待核对</small>';
+  const action = shop.shelved ? '还原' : '搁置';
+  return `<button type="button" aria-haspopup="dialog" aria-label="${action} ${e(label(shop))}" data-shelf-site="${e(shop.key)}">${action}</button>
+    ${target.sites.length > 1 ? `<small>涉及 ${target.sites.length} 个站点</small>` : ''}`;
+}
+function shopsTable(scope, targets) {
   const management = scope.view.page === 'shops';
-  const head = ['店铺 / 站点', ...(management ? ['经营状态','最近同步'] : []),
+  const head = ['店铺 / 站点', ...(targets ? ['授权操作'] : []), ...(management ? ['经营状态','最近同步'] : []),
     '健康分','违规记录','已读差评','违规最近同步','差评最近同步','同步状态'];
   const rows = scope.visible.map(shop=>{
     const {shop_status, score, violations, reviews} = shop.snapshot || {};
     const state = shop_status === 3 ? '封店' : shop_status === 2 ? '正常' : '—';
     return `<tr><td>${shopCell(shop)}</td>
+      ${targets ? `<td>${shelfControl(shop, targets.get(shop.key))}</td>` : ''}
       ${management ? `<td>${state}</td><td>${syncLabel(shop,scope.now)}</td>` : ''}
       <td><b>${display(score?.value)}</b></td><td>${recordCount(violations)}</td>
       <td>${display(reviews?.records?.length)}</td>
@@ -238,7 +251,7 @@ function footer({view:v,total,pageCount}) {
     <button type="button" data-page-next ${v.index>=pageCount?'disabled':''}>下一页</button></footer>`;
 }
 
-function list(scope) {
+function list(scope, targets) {
   const {view:v, metrics:m, stores, total} = scope;
   const health = v.page === 'health', violations = v.page === 'violations';
   const header = {home:'店铺概览',shops:'已绑定店铺',health:'按店铺查看',violations:'违规明细'}[v.page];
@@ -253,7 +266,7 @@ function list(scope) {
   }
   if (health && !v.sort) notes.push('按健康分从高到低排列');
   if (health && v.sort === 'health_asc') notes.push('按健康分从低到高排列，未同步的店铺排在最后');
-  if (v.page === 'shops') notes.push('在用按绑定站点统计，已忽略仍保留绑定。同步状态按违规和评价两项区分');
+  if (v.page === 'shops') notes.push('统计按绑定站点计算。搁置会停止同一授权下所有站点的待办提醒，可在「已搁置」中还原。各站点的忽略设置和健康同步规则不变');
   if (v.page === 'home') {
     const source = eligible(stores);
     notes.push('申诉待办覆盖 '+coverage(source,'violations')+' 家，差评待办覆盖 '+coverage(source,'reviews')+' 家');
@@ -265,22 +278,24 @@ function list(scope) {
   return `<section class="ops-panel web-list">
     <div class="ops-section-head"><div class="ops-heading"><h3>${header}</h3>
       <span>${m.bound} 家已绑定 · ${m.withHealth} 家有健康数据</span></div>
-      ${v.page==='home'?'<a href="/tk/shops">店铺管理 →</a>':''}</div>
+      ${v.page==='home'?'<a href="/tk/shops">店铺管理 →</a>':v.page==='shops'?shelfTabs(scope):''}</div>
     ${filters(scope)}
     ${notes.length ? `<p class="ops-foot">${e(notes.join('。'))}。</p>` : ''}
     ${partial?'<p class="ops-notice">部分数据读取失败或不完整，已保留上次可用记录。请核对各店同步时间。</p>':''}
-    ${total ? violations ? violationTable(scope) : health ? healthTable(scope) : shopsTable(scope) :
-      `<p class="ops-empty">${v.shop && !stores.length ? '该店铺已不在当前范围内。' : violations ? '已读取的数据中暂无符合条件的记录。' : '没有符合条件的店铺，请重置筛选。'}</p>`}
+    ${total ? violations ? violationTable(scope) : health ? healthTable(scope) : shopsTable(scope, targets) :
+      `<p class="ops-empty">${v.page === 'shops' && stores.length ? (v.shelved ? '当前范围内没有已搁置的店铺。' : '当前范围内的店铺均已搁置。') :
+        v.shop && !stores.length ? '该店铺已不在当前范围内。' : violations ? '已读取的数据中暂无符合条件的记录。' : '没有符合条件的店铺，请重置筛选。'}</p>`}
     ${footer(scope)}
   </section>`;
 }
-export function renderWebsite(scope,{demo,empty}) {
+export function renderWebsite(scope,{demo,empty,targets}) {
   const page = scope.view.page;
   return `${navigation(page)}<div class="operations-results">
     <div class="web-title"><h2 tabindex="-1">${pages[page]}</h2>${demo?'<span>演示数据</span>':''}
       ${scope.view.shop ? '<a href="/tk/shops" data-ops-all>返回店铺列表</a>' : ''}</div>
     ${empty ? firstUse(demo) : ''}
-    ${page==='intro' ? introduction() : scope.shops.length ? metricsBar(scope) + (page==='home' ? shortcuts(scope) : '') + list(scope) +
-      '<p class="ops-foot">时间均为北京时间。待办仅计未忽略店铺的已读记录。未同步的数值显示 —，未更新的店铺保留上次数据。</p>' : ''}
+    ${page==='intro' ? introduction() : scope.shops.length ? metricsBar(scope) + (page==='home' ? shortcuts(scope) : '') +
+      list(scope, page === 'shops' && !demo && !empty ? targets : null) +
+      '<p class="ops-foot">时间均为北京时间。待办仅计在用且未忽略店铺的已读记录。未同步的数值显示 —，未更新的店铺保留上次数据。</p>' : ''}
   </div>`;
 }

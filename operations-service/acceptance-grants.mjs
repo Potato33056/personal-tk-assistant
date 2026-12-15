@@ -1,0 +1,251 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {operationsShopKey} from '../src/operations-model.js';
+import {fixture} from './acceptance-fixture.mjs';
+
+const firstGrant = '9007199254740994101SG';
+const otherGrant = '9007199254740994102TH';
+const a = {bindingKey:firstGrant, sellerId:'9007199254740993101', region:'SG',
+  name:'模拟店', origin:'https://seller-sg.tiktok.com'};
+const b = {...a, sellerId:'9007199254740993102', region:'MY', origin:'https://seller-my.tiktok.com'};
+const c = {...a, bindingKey:otherGrant, region:'TH', origin:'https://seller-th.tiktok.com'};
+const grant = (data, key = firstGrant) => data.bindings.find(row => row.bindingKey === key);
+const site = (data, shop) => data.shops.find(row => row.key === operationsShopKey(shop));
+const target = ({bindingKey, revision}) => ({bindingKey, revision});
+
+async function setup(t, options) {
+  const f = await fixture(t, options);
+  const web = await f.website();
+  const device = await f.device();
+  const send = async (path, data, status) => (await f.request('device/' + path, device, data, status)).data;
+  const read = async () => {
+    const result = (await f.request('overview', web)).data;
+    assert.deepEqual(await send('overview'), result);
+    return result;
+  };
+  const shelve = (binding, shelved, status) =>
+    f.request('shops/shelve', web, {...target(binding), shelved}, status);
+  const unbind = (binding, status) => send('shops/unbind', target(binding), status);
+  const finish = (shop, sequence, value) => send('sync/finish', {
+    key:operationsShopKey(shop), sequence, snapshot:{
+      violations:{complete:true, records:[{record_id:'v-' + value}]},
+      reviews:{complete:true, records:[{review_id:'r-' + value, star_level:1}]},
+      score:{complete:true, value}, stats:{complete:true, value:{total_count:1}}
+    }
+  });
+  async function sync(shop, score) {
+    f.advance(1);
+    const {sequence} = await send('sync/start', {shop, force:true});
+    assert.ok(Number.isSafeInteger(sequence));
+    assert.deepEqual(await finish(shop, sequence, score), {saved:true});
+  }
+  return {...f, web, send, read, shelve, unbind, finish, sync};
+}
+
+test('79: shelving one grant applies to its sites without changing ignore flags or stopping health sync', async t => {
+  const {send, read, shelve, unbind, sync, restart, request, website} = await setup(t);
+  await send('shops/bind', {shop:a});
+  await send('shops/bind', {shop:c});
+  await send('health', {enabled:true});
+  assert.deepEqual(await send('shops/status', {shop:b}), {bound:true});
+  await sync(a, 201);
+  const single = grant(await read());
+  await sync(b, 202); // New site identified by sync under the existing seller grant.
+  await shelve(single, true, 409);
+  await unbind(single, 409);
+  await send('shops/ignore', {keys:[operationsShopKey(a)], ignored:true});
+  const before = await read();
+  assert.equal(before.bindings.length, 2);
+  const initial = grant(before);
+  assert.equal(initial.manageable, true);
+  assert.equal(initial.canUnbind, true);
+  assert.equal(initial.shelved, false);
+  assert.ok(Number.isSafeInteger(initial.revision));
+  assert.equal(initial.boundAt, site(before, a).boundAt);
+  assert.deepEqual([...initial.siteKeys].sort(), [a,b].map(operationsShopKey).sort());
+  assert.deepEqual(grant(before, otherGrant).siteKeys, [operationsShopKey(c)]);
+  assert.equal(site(before, a).ignored, true);
+  assert.ok(before.shops.every(shop => shop.shelved === false));
+
+  const secondWeb = await website();
+  const race = await Promise.all([
+    shelve(initial, true, [200,409]),
+    request('shops/shelve', secondWeb, {...target(initial), shelved:true}, [200,409])
+  ]);
+  assert.deepEqual(race.map(r => r.status).sort(), [200,409]);
+  assert.deepEqual(race.find(r => r.status === 200).data, {ok:true});
+  await restart();
+  const paused = await read();
+  const current = grant(paused);
+  assert.notEqual(current.revision, initial.revision);
+  assert.equal(current.shelved, true);
+  assert.equal(current.manageable, true);
+  assert.equal(current.canUnbind, false);
+  for (const shop of [a,b]) assert.deepEqual(site(paused, shop), {...site(before, shop), shelved:true});
+  assert.deepEqual(site(paused, c), site(before, c));
+  await shelve(initial, false, 409);
+  await shelve(current, true, 409);
+  await unbind(current, 409);
+  assert.deepEqual(await send('sync/start', {shop:a, force:true}), {skipped:'ignored'});
+  await sync(b, 203);
+  assert.equal(site(await read(), b).snapshot.score.value, 203);
+
+  assert.deepEqual((await shelve(current, false)).data, {ok:true});
+  const restored = await read();
+  assert.equal(grant(restored).shelved, false);
+  assert.equal(grant(restored).canUnbind, true);
+  assert.notEqual(grant(restored).revision, current.revision);
+  assert.deepEqual(site(restored, a), site(before, a));
+  assert.equal(site(restored, b).shelved, false);
+  assert.equal(site(restored, b).snapshot.score.value, 203);
+  await unbind(initial, 409);
+  assert.deepEqual(await read(), restored);
+});
+
+test('80: competing unbinds revoke only one grant, retain its snapshots and invalidate outstanding writes', async t => {
+  const {send, read, request, device, unbind, sync, finish, restart, db} = await setup(t);
+  await send('health', {enabled:true});
+  await send('shops/bind', {shop:a});
+  await send('shops/bind', {shop:c});
+  await sync(a, 210);
+  await sync(b, 211);
+  await sync(c, 212);
+  const before = await read();
+  const pending = await send('sync/start', {shop:a, force:true});
+  assert.ok(Number.isSafeInteger(pending.sequence));
+  const binding = grant(before);
+  const clients = await Promise.all([device(), device()]);
+  const responses = await Promise.all(clients.map(client =>
+    request('device/shops/unbind', client, target(binding), [200,409])));
+  assert.deepEqual(responses.map(r => r.status).sort(), [200,409]);
+  assert.deepEqual(responses.find(r => r.status === 200).data, {ok:true});
+  const after = await read();
+  assert.deepEqual(after.shops, [site(before, c)]);
+  assert.deepEqual(after.bindings, [grant(before, otherGrant)]);
+  // Session logout is a separate action in the client.
+  for (const client of clients) assert.deepEqual((await request('device/overview', client)).data, after);
+  await restart();
+  assert.deepEqual(await read(), after);
+  await unbind(binding, 409);
+  assert.deepEqual(await finish(a, pending.sequence, 999), {saved:false});
+  await send('shops/ignore', {keys:[operationsShopKey(a), operationsShopKey(c)], ignored:true}, 409);
+  for (const shop of [a,b]) {
+    assert.deepEqual(await send('shops/status', {shop}), {bound:false, revoked:true});
+    assert.deepEqual(await send('sync/start', {shop, force:true}), {skipped:'unbound'});
+    await send('shops/bind', {shop}, 409);
+    const alternate = {...shop, bindingKey:otherGrant, name:'不能继承原授权记录'};
+    await send('shops/bind', {shop:alternate}, 409);
+    await send('sync/start', {shop:alternate, force:true}, 409);
+    const {rows} = await db.query('SELECT snapshot, ignored FROM operations_shops WHERE shop_key = $1', [operationsShopKey(shop)]);
+    assert.deepEqual(rows, [{snapshot:site(before, shop).snapshot, ignored:false}]);
+  }
+  assert.deepEqual(await read(), after);
+  assert.deepEqual(await send('shops/status', {shop:c}), {bound:true});
+});
+
+test('79–80: wrong session type, invalid inputs and unknown grants never change the active site', async t => {
+  const {send, read, web, request, device, shelve, unbind} = await setup(t);
+  await send('shops/bind', {shop:a});
+  const before = await read();
+  const binding = grant(before);
+  await request('device/shops/unbind', web, target(binding), 401);
+  await request('shops/shelve', {...(await device()), origin:web.origin}, {...target(binding), shelved:true}, 401);
+  for (const input of [{revision:binding.revision}, {bindingKey:firstGrant}, {bindingKey:firstGrant, revision:1.5}]) {
+    await request('shops/shelve', web, {...input, shelved:true}, 400);
+    await send('shops/unbind', input, 400);
+  }
+  await shelve(binding, 'true', 400);
+  await request('shops/shelve', web, target(binding), 400);
+  const unknown = {...target(binding), bindingKey:otherGrant};
+  await shelve(unknown, true, 409);
+  await unbind(unknown, 409);
+  assert.deepEqual(await read(), before);
+});
+
+test('79–80: two seller grants associated with the same site cannot manage it by either key', async t => {
+  const {send, read, shelve, unbind, restart} = await setup(t);
+  await send('shops/bind', {shop:a});
+  await send('shops/bind', {shop:{...a, bindingKey:otherGrant}});
+  await restart();
+  const before = await read();
+  assert.equal(before.shops.length, 1);
+  for (const key of [firstGrant, otherGrant]) {
+    const binding = grant(before, key);
+    assert.equal(binding.manageable, false);
+    assert.equal(binding.canUnbind, false);
+    await shelve(binding, true, 409);
+    await unbind(binding, 409);
+  }
+  assert.deepEqual(await read(), before);
+});
+
+test('79–80: a matching region, name and binding time cannot assign a legacy site to a grant', async t => {
+  const {send, read, db, restart, shelve, unbind} = await setup(t);
+  await send('shops/bind', {shop:c});
+  const stamp = grant(await read(), otherGrant).boundAt;
+  await db.query('INSERT INTO operations_bindings (binding_key, bound_at) VALUES ($1, $2)', [firstGrant, stamp]);
+  await db.query('INSERT INTO operations_shops (shop_key, seller_id, region, origin, name, bound_at) VALUES ($1,$2,$3,$4,$5,$6)',
+    [operationsShopKey(a), a.sellerId, a.region, a.origin, a.name, stamp]);
+  await restart();
+  const before = await read();
+  assert.deepEqual(grant(before, otherGrant).siteKeys, [operationsShopKey(c)]);
+  assert.ok(site(before, a));
+  assert.ok(before.bindings.every(row => !row.siteKeys.includes(operationsShopKey(a))));
+  const legacy = grant(before);
+  assert.equal(legacy.manageable, false);
+  assert.equal(legacy.canUnbind, false);
+  await shelve(legacy, true, 409);
+  await unbind(legacy, 409);
+  assert.deepEqual(await read(), before);
+});
+
+test('80: a service outside fixture mode rejects unbinding even with a current revision', async t => {
+  const {send, read, unbind} = await setup(t, {fixtureMode:false});
+  await send('shops/bind', {shop:a});
+  const before = await read();
+  assert.equal(grant(before).canUnbind, false);
+  await unbind(grant(before), 403);
+  assert.deepEqual(await read(), before);
+});
+
+test('79–80: a legacy site key is not proof of a global seller grant', async t => {
+  const {send, read, shelve, unbind} = await setup(t);
+  await send('shops/bind', {shop:{...a, bindingKey:''}});
+  const before = await read();
+  const [fallback] = before.bindings;
+  assert.equal(fallback.manageable, false);
+  assert.equal(fallback.canUnbind, false);
+  await shelve(fallback, true, 409);
+  await unbind(fallback, 409);
+  assert.deepEqual(await read(), before);
+});
+
+test('79–80: upgrading a pre-shelving database preserves the old site until an explicit sync identifies its grant', async t => {
+  const original = {score:{value:208, observedAt:1_800_000_000_000}};
+  const {read, send, restart} = await setup(t, {prepare:async db => {
+    await db.exec(`CREATE TABLE operations_bindings (binding_key text PRIMARY KEY, bound_at bigint NOT NULL);
+      CREATE TABLE operations_shops (
+        shop_key text PRIMARY KEY, seller_id text NOT NULL, region text NOT NULL, origin text NOT NULL, name text NOT NULL,
+        bound_at bigint NOT NULL, ignored boolean NOT NULL DEFAULT false, snapshot jsonb NOT NULL DEFAULT '{}',
+        sync_sequence integer NOT NULL DEFAULT 0, sync_device text, started_at bigint, finished_at bigint
+      );`);
+    await db.query('INSERT INTO operations_bindings VALUES ($1, 1234)', [a.bindingKey]);
+    await db.query(`INSERT INTO operations_shops (shop_key,seller_id,region,origin,name,bound_at,ignored,snapshot)
+      VALUES ($1,$2,$3,$4,$5,1234,true,$6)`, [operationsShopKey(a),a.sellerId,a.region,a.origin,a.name,JSON.stringify(original)]);
+  }});
+  const before = await read();
+  assert.equal(grant(before).manageable, false);
+  assert.deepEqual(grant(before).siteKeys, []);
+  assert.deepEqual(site(before,a).snapshot, original);
+  assert.equal(site(before,a).ignored, true);
+  assert.deepEqual(await send('shops/status', {shop:a}), {bound:true});
+  assert.deepEqual(await send('sync/start', {shop:a}), {skipped:'disabled'});
+  assert.deepEqual(await read(), before);
+  await send('health', {enabled:true});
+  assert.deepEqual(await send('sync/start', {shop:a}), {skipped:'ignored'});
+  await restart();
+  const after = await read();
+  assert.deepEqual(after.shops, before.shops);
+  assert.equal(grant(after).manageable, true);
+  assert.deepEqual(grant(after).siteKeys, [operationsShopKey(a)]);
+});
