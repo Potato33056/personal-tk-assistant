@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-15 · 店铺摘要 117～120、127～129，开发版。** 已绑定店铺在插件商品管理读取首屏后，店铺管理可查看链接数、SPS、经营状态和每日上限，点击店名核对各项时间。大盘可筛到有每日上限或限单记录的店铺。成长码含义和双机自然计时待核。资金仅有模拟保存测试。见[开发交接](notes/operations-same-account-handoff.md#ops-shop-summary)和[本机验收](notes/ui-acceptance-checklist.md#ops-shop-summary)。需配套更新服务、网页和插件，未部署或发包。
+
 **2026-12-15 · 运营中心专项第八批 94、95，开发版。** [95 项逐行审查及下一轮顺序](notes/operations-phase1-progress.md#review-95)已更新。修复忽略或关闭统计后旧同步仍能写回、违规明细与总数矛盾导致丢失历史、同毫秒更新漏存的问题。已验证星轨一期菜单的登录边界。极光留存和员工权限仍待核，见[开发交接](notes/operations-same-account-handoff.md#ops-94-95)与[本机验收](notes/ui-acceptance-checklist.md#ops-94-95)。未改动比特 R5 或广州服务。
 
 **2026-12-15 · 运营中心专项第七批 78～85，开发版。** 插件「个人中心」按卖家授权列出已绑定店铺。网页「店铺管理」可以搁置或还原同一授权下的全部站点。搁置后停止待办提醒，保留站点忽略设置和已有记录。解除绑定只在模拟服务开放。已验证星轨网页和插件分别登录、退出和到期。极光未证实的会话规则单列，见[开发交接](notes/operations-same-account-handoff.md#ops-78-85)和[本机验收](notes/ui-acceptance-checklist.md#ops-78-85)。未更新比特端 R5、广州服务或正式包。

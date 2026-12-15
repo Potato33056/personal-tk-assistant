@@ -1,7 +1,7 @@
 import {operationsTimestamp} from '../src/operations-model.js';
 import {shopState} from '../src/operations-ui.js';
 import {healthCountryName} from '../src/shop-health-model.js';
-import {webMetrics} from './web-metrics.js';
+import {healthScore, operatingStatus, orderLimits, webMetrics} from './web-metrics.js';
 
 export const pages = {home:'数据大盘', intro:'功能介绍', shops:'店铺管理', health:'健康与评价', violations:'违规记录'};
 export const pathFor = page => page === 'home' ? '/tk' : '/tk/' + page;
@@ -16,7 +16,9 @@ export const appealOptions = ['未申诉','申诉中','申诉成功','申诉失�
 export const isPending = record => ['未申诉','申诉中','申诉失败（可再申诉）','可再次申诉'].includes(record.appeal_status_label);
 export const isSevere = record => record.type === '严重违规';
 export const appealLabel = record => record.appeal_status_label || (record.appeal_status == null ? '—' : '代码 ' + record.appeal_status);
-export const shopName = shop => shop.remark || shop.name || shop.sellerId;
+export const officialName = shop => shop.summary?.identity?.value?.shop_name || shop.name || shop.sellerId;
+export const shopName = shop => shop.remark || officialName(shop);
+export const shopCode = shop => shop.summary?.identity?.value?.shop_code || shop.shopCode;
 export const records = (shop,type) => shop.snapshot?.[type]?.records || [];
 const number = value => Number.isFinite(value) ? value : -Infinity;
 const time = (record,key) => operationsTimestamp(record[key]);
@@ -106,10 +108,11 @@ export function websiteScope(shops, input, now = Date.now()) {
   const selected = shops.filter(shop => {
     if (view.shop && shop.key !== view.shop || view.region && shop.region !== view.region) return false;
     if (view.status && shopState(shop) !== view.status) return false;
-    if (view.tag === 'banned' && shop.snapshot?.shop_status !== 3) return false;
+    if (view.tag === 'banned' && operatingStatus(shop) !== 3) return false;
+    if (view.tag === 'order_limited' && (shop.ignored || !orderLimits(shop).relevant)) return false;
     const storeKind = view.page === 'health' ? view.kind : view.storeKind;
     if (storeKind === 'severe' && !records(shop,'violations').some(isSevere)) return false;
-    return contains(term, [shop.name, shop.remark, shop.shopCode, shop.sellerId, shop.region, regionName(shop)]);
+    return contains(term, [shop.name, shop.remark, officialName(shop), shopCode(shop), shop.shopCode, shop.sellerId, shop.region, regionName(shop)]);
   });
   let metrics = webMetrics(selected, now);
   let stores = selected;
@@ -122,8 +125,9 @@ export function websiteScope(shops, input, now = Date.now()) {
   }
   if (view.page === 'health') {
     const value = shop => {
-      if (view.sort === 'health_asc') return Number.isFinite(shop.snapshot?.score?.value) ? -shop.snapshot.score.value : -Infinity;
-      return number(shop.snapshot?.score?.value);
+      const score = healthScore(shop)?.value;
+      if (view.sort === 'health_asc') return Number.isFinite(score) ? -score : -Infinity;
+      return number(score);
     };
     stores.sort((a,b) => value(b) - value(a));
   }

@@ -1,4 +1,5 @@
 import {HEALTH_SYNC_INTERVAL, normalizeOperationsOrigin, operationsShopKey, operationsSnapshot} from './operations-model.js';
+import {createShopSummarySync} from './operations-summary-sync.js';
 
 const sessionKey = 'operationsAccountSession';
 const browserKey = 'operationsBrowserId';
@@ -459,5 +460,8 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   chrome.runtime.onStartup?.addListener(() => {
     void storedSession().then(connection => {if (connection) return activateAlarm();}).catch(() => {});
   });
+  // This capability stays inside the service worker. Never accept a count,
+  // source URL or seller grant through an OPERATIONS_* message.
+  send.beginProductList = createShopSummarySync({chrome, storedSession, request, bindSeller, fromApp, now});
   return send;
 }

@@ -1,8 +1,8 @@
 import {operationsEscape as e, sectionStatus, recordCount, shopState, states} from '../src/operations-ui.js';
 import {operationsTimestamp} from '../src/operations-model.js';
 import {healthSyncTime} from '../src/shop-health-model.js';
-import {lastSync} from './web-metrics.js';
-import {pages, pathFor, pageUrl, pageSize, shopName, regionName, appealLabel, appealOptions, latestViolation, isPending, isSevere} from './web-filters.js';
+import {healthScore, lastHealthSync, lastSync, linkCount, linkTotals, operatingStatus, orderLimits} from './web-metrics.js';
+import {pages, pathFor, pageUrl, pageSize, shopName, officialName, shopCode, regionName, appealLabel, appealOptions, latestViolation, isPending, isSevere} from './web-filters.js';
 
 const chinaTime = new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit',
   day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
@@ -17,7 +17,8 @@ function shopButton(shop) {
   return `<button type="button" aria-haspopup="dialog" data-ops-shop="${e(shop.key)}">${e(label(shop))}</button>`;
 }
 function shopCell(shop) {
-  return `${shopButton(shop)}<small>${shop.remark ? e(shop.name)+' · ' : ''}${e(shop.shopCode || shop.sellerId)}${shop.shelved === true ? ' · 已搁置' : ''}</small>`;
+  const code = shopCode(shop);
+  return `${shopButton(shop)}<small>${shop.remark ? e(officialName(shop))+' · ' : ''}${e(code || shop.sellerId)}${shop.shelved === true ? ' · 已搁置' : ''}</small>`;
 }
 
 function navigation(page) {
@@ -113,12 +114,14 @@ function shortcuts({view,stores,metrics}) {
   const {keyword,region,status} = view;
   const storeFilters = {keyword,region,status};
   const violationFilters = {storeQuery:keyword,region,status};
-  const scores = stores.map(shop => shop.snapshot?.score?.value).filter(Number.isFinite);
+  const scores = stores.map(shop => healthScore(shop)?.value).filter(Number.isFinite);
   const low = scores.length ? scores.filter(score => score < 90).length : '—';
-  const closed = stores.some(shop => [2,3].includes(shop.snapshot?.shop_status)) ? metrics.closed : '—';
+  const closed = stores.some(shop => [2,3].includes(operatingStatus(shop))) ? metrics.closed : '—';
+  const limited = eligible(stores).filter(shop => orderLimits(shop).relevant).length;
   return `<div class="web-shortcuts">
     <a href="${link('health',{...storeFilters,sort:'health_asc'})}">健康分低于 90 · ${low} 家</a>
     <a href="${link('shops',{...storeFilters,tag:'banned'})}">封店 · ${closed} 家</a>
+    <a href="${link('shops',{...storeFilters,tag:'order_limited'})}">每日上限或限单记录${limited ? ' · '+limited+' 家' : ''}</a>
     <a href="${link('violations',{...violationFilters,appeal:'pending'})}">待处理违规</a>
     <a href="${link('violations',{...violationFilters,kind:'severe'})}">严重违规</a>
     <a href="${link('violations',{...violationFilters,period:7})}">近 7 天新增违规</a></div>`;
@@ -134,11 +137,11 @@ function filters({view:v, shops, metrics}) {
   };
   const shopSelect = () => select('shop','全部店铺',shops.map(s => [s.key,label(s)]));
   const terms = values => values.filter(Boolean).map(value => [value,value]);
-  const placeholder = isRecord ? '类型 / 原因 / 记录 ID' : '备注 / 店名 / 站点 / ID';
+  const placeholder = isRecord ? '类型 / 原因 / 记录 ID' : '备注、店名、店码、站点或 ID';
   const status = select('status','全部同步状态',Object.entries(states));
   const regions = select('region','全部站点',shops.map(s => [s.region,regionName(s)+' · '+s.region]));
   let extra = '';
-  if (v.page === 'shops') extra = select('tag','全部标签',[['banned','封店']]);
+  if (v.page === 'shops') extra = select('tag','全部标签',[['banned','封店'],['order_limited','每日上限或限单记录']]);
   if (v.page === 'health') extra = shopSelect() + select('sort','健康分从高到低',[['health_asc','健康分从低到高']]) +
     `<label class="web-check"><input type="checkbox" value="1" name="unreplied" ${v.unreplied==='1'?'checked':''}>只看有未回复差评的店</label>`;
   if (isRecord) {
@@ -184,17 +187,56 @@ function shelfControl(shop, target) {
   return `<button type="button" aria-haspopup="dialog" aria-label="${action} ${e(label(shop))}" data-shelf-site="${e(shop.key)}">${action}</button>
     ${target.sites.length > 1 ? `<small>涉及 ${target.sites.length} 个站点</small>` : ''}`;
 }
+
+function linkOverview(rows) {
+  const {total, known, retained} = linkTotals(rows);
+  return `<span class="web-links-total">商品链接 <b>${display(total)}</b> · 本列表覆盖 ${known} / ${rows.length} 家${retained ? ' · '+retained+' 家沿用上次' : ''}</span>`;
+}
+function readWarning(entry, previous = entry?.observedAt) {
+  if (entry?.failedAt) {
+    return `<small class="ops-warning" title="${when(entry.failedAt)}">读取失败${previous ? ' · 沿用上次' : ''}</small>`;
+  }
+  return '';
+}
+function growthInfo(shop) {
+  const {growth,violations} = shop.summary || {};
+  const novice = growth?.value?.novice_status;
+  const {quota,hasRecord} = orderLimits(shop);
+  const old = key => growth?.fieldObservedAt?.[key] ? '（上次）' : '';
+  const limit = quota !== null ? '每日上限 '+quota+' 单' : growth?.value?.order_limit === -1 ? '上限代码 -1 待核' : '—';
+  return `<td>${limit}${old('order_limit')}
+    ${Number.isSafeInteger(novice) ? '<small>新手期代码 '+novice+old('novice_status')+'</small>' : ''}
+    ${hasRecord ? '<small class="ops-warning">有限单记录</small>' : ''}
+    ${readWarning(growth)}${violations?.failedAt ? '<small class="ops-warning">限单记录读取失败</small>' : ''}</td>`;
+}
+function shopIndicators(shop) {
+  const {count,identity,sps} = shop.summary || {};
+  const score = sps?.value?.sps_score;
+  const state = operatingStatus(shop);
+  const status = state === 3 ? '封店' : state === 2 ? '正常' : '—';
+  const rating = Number.isFinite(score) && score >= 0 && score <= 5 ? score : null;
+  return `<td>${status}${identity?.fieldObservedAt?.shop_status && state === identity.value?.shop_status ? '<small>沿用上次</small>' : ''}${readWarning(identity)}</td>
+    <td>${display(linkCount(shop))}${readWarning(count)}</td>
+    <td>${display(rating)}${score === null ? '<small>暂无评分</small>' : ''}${readWarning(sps)}</td>`;
+}
+function scoreCell(shop) {
+  const score = healthScore(shop);
+  const summary = shop.summary?.health;
+  const warning = summary?.failedAt >= (score?.observedAt || 0) ? readWarning(summary,score?.observedAt) : '';
+  return `<td><b>${display(score?.value)}</b>${warning}</td>`;
+}
 function shopsTable(scope, targets) {
   const management = scope.view.page === 'shops';
-  const head = ['店铺 / 站点', ...(targets ? ['授权操作'] : []), ...(management ? ['经营状态','最近同步'] : []),
-    '健康分','违规记录','已读差评','违规最近同步','差评最近同步','同步状态'];
+  const head = ['店铺 / 站点', ...(targets ? ['授权操作'] : []), ...(management ? ['经营状态','链接数','SPS'] : []),
+    '健康分', ...(management ? ['成长与限单','最近同步'] : []),'违规记录','已读差评','违规最近同步','差评最近同步','违规与差评同步'];
   const rows = scope.visible.map(shop=>{
-    const {shop_status, score, violations, reviews} = shop.snapshot || {};
-    const state = shop_status === 3 ? '封店' : shop_status === 2 ? '正常' : '—';
+    const {violations,reviews} = shop.snapshot || {};
     return `<tr><td>${shopCell(shop)}</td>
       ${targets ? `<td>${shelfControl(shop, targets.get(shop.key))}</td>` : ''}
-      ${management ? `<td>${state}</td><td>${syncLabel(shop,scope.now)}</td>` : ''}
-      <td><b>${display(score?.value)}</b></td><td>${recordCount(violations)}</td>
+      ${management ? shopIndicators(shop) : ''}
+      ${scoreCell(shop)}
+      ${management ? growthInfo(shop)+'<td>'+syncLabel(shop,scope.now)+'</td>' : ''}
+      <td>${recordCount(violations)}</td>
       <td>${display(reviews?.records?.length)}</td>
       <td>${sectionStatus(violations,when)}</td><td>${sectionStatus(reviews,when)}</td><td>${stateBadge(shop)}</td></tr>`;
   });
@@ -216,11 +258,11 @@ function violationSummary(violations) {
 
 function healthTable(scope) {
   return table(['店铺','国家 / 地区','健康分','违规','差评（近 30 天）','最近违规','操作'], scope.visible.map(shop=>{
-    const {score,violations,reviews} = shop.snapshot || {};
+    const {violations,reviews} = shop.snapshot || {};
     const list = scope.byStore.get(shop.key);
     const count = Array.isArray(reviews?.records) ? list.reviews.length : null;
-    return `<tr><td>${shopCell(shop)}<small>${lastSync(shop) ? '同步于 '+when(lastSync(shop)) : '未同步'}</small></td>
-      <td>${e(regionName(shop))}</td><td><b>${display(score?.value)}</b></td>
+    return `<tr><td>${shopCell(shop)}<small>${lastHealthSync(shop) ? '同步于 '+when(lastHealthSync(shop)) : '未同步'}</small></td>
+      <td>${e(regionName(shop))}</td>${scoreCell(shop)}
       <td><a href="${link('violations',{shop:shop.key})}">${recordCount(violations)}</a>${violationSummary(violations)}</td>
       <td><button type="button" class="web-text" data-shop-reviews="${e(shop.key)}">${display(count)}</button>
         ${list.unreplied.length ? `<small>未回复 ${list.unreplied.length}</small>` : ''}</td>
@@ -267,6 +309,7 @@ function list(scope, targets) {
   if (health && !v.sort) notes.push('按健康分从高到低排列');
   if (health && v.sort === 'health_asc') notes.push('按健康分从低到高排列，未同步的店铺排在最后');
   if (v.page === 'shops') notes.push('统计按绑定站点计算。搁置会停止同一授权下所有站点的待办提醒，可在「已搁置」中还原。各站点的忽略设置和健康同步规则不变');
+  if (v.tag === 'order_limited') notes.push('仅列出未忽略且有每日上限或限单记录的店铺。历史记录不能确认当前仍在限单');
   if (v.page === 'home') {
     const source = eligible(stores);
     notes.push('申诉待办覆盖 '+coverage(source,'violations')+' 家，差评待办覆盖 '+coverage(source,'reviews')+' 家');
@@ -277,7 +320,7 @@ function list(scope, targets) {
   }));
   return `<section class="ops-panel web-list">
     <div class="ops-section-head"><div class="ops-heading"><h3>${header}</h3>
-      <span>${m.bound} 家已绑定 · ${m.withHealth} 家有健康数据</span></div>
+      <span>${m.bound} 家已绑定 · ${m.withHealth} 家有健康数据</span>${v.page === 'shops' ? linkOverview(scope.rows) : ''}</div>
       ${v.page==='home'?'<a href="/tk/shops">店铺管理 →</a>':v.page==='shops'?shelfTabs(scope):''}</div>
     ${filters(scope)}
     ${notes.length ? `<p class="ops-foot">${e(notes.join('。'))}。</p>` : ''}

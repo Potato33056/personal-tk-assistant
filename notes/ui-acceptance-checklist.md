@@ -4,6 +4,22 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-shop-summary"></a>
+
+## 2026-12-15 · 第 117～120、127～129 项本机模拟验收
+
+[专项执行表](operations-inventory-items.md) · [请求和版本边界](operations-same-account-handoff.md#ops-shop-summary)。以开发版源码和 `reports/ops-1215-summary/` 内独立构建验证。网页沿用模板 C、原表格和原生弹窗。未使用外部商家账号或在用浏览器配置。
+
+| 对象及操作 | 预期及实测 | 复验入口和证据 |
+| --- | --- | --- |
+| 插件商品管理读取模拟泰国店首屏 | 关闭健康统计仍登记总数及五组非财务指标。同轮时间相同，翻页、探测和未启用上报的读取不触发。再次首屏仅刷新总数。面板不含内部回执，服务无商品清单及私有字段 | `tests/operations-summary-mv3-smoke.mjs`，独立 Chrome for Testing 配置，禁用外部解析 |
+| 原包字段及缓存 | 0、长 ID、6 万以上总量、SPS 切版、暂无评分、成长身份、同号跨站、挑战、限流和分页缺失符合预期。30 秒缓存复用、切换隔离及过期重读通过 | `tests/operations-summary-read.test.mjs`、`tests/operations-summary-sync.test.mjs` |
+| PGlite 模拟服务与两台模拟设备 | 七组独立写入，保证金未开户和空回款均为注入样本。SPS 失败后只补读该组。撤权、同毫秒、迟到、未绑定、跨设备在计数前后插入旧请求均不破坏新数据。原健康快照不变 | `tests/operations-summary-service.test.mjs`，另跑并发、授权、历史及会话 19 项 |
+| 首页 → 每日上限或限单记录 → 重置 → 店铺详情 | 模拟店 30 单、0 单均可定位。重置后 7 家中 6 家有总数，合计 295。SPS 0 分、未知与失败保留旧值可区分。点击店名查看分项时间，Esc 关闭，切换跟随系统保留筛选且不发业务请求 | `tests/operations-web-ui-smoke.mjs` 共 9 项检查、106 组布局、22 张截图。见本机 `reports/operations-web-ui/summary-full.png`、`summary-details.png` 和 `summary-dark-compact-320.png` |
+| 外观及原功能 | 浅色、深色，标准、紧凑，1440、1024、768、390、320 宽。摘要补测 1280、2560 宽，表格内滚动，页面无横向溢出。搜索提示已修正。原五页会话、插件绑定、忽略恢复、排序筛选与 11 次双表导出均通过 | `operations-service/acceptance-menu.mjs`，`tests/operations-dashboard-ui-smoke.mjs` 和 `tests/operations-health-ui-smoke.mjs --source`。健康页脚本首次传构建路径读旧版超时，按脚本指定模式复验源码通过 |
+
+`npm test` 1050 项通过，无失败或跳过。报告为本机 `reports/ops-1215-summary/offline-final.log`。自然 15 小时及双机时钟、真实平台样本、原版成长状态含义、私服覆盖策略和财务实际读取仍未验证。未更换比特 R5 或部署服务。
+
 <a id="ops-94-95"></a>
 
 ## 2026-12-15 · 第八批 94、95 · 历史和菜单

@@ -1,0 +1,222 @@
+import {merchantApiOrigin} from './product-adapter.js';
+import {parseSellerJson} from './seller-json.js';
+import {
+  buildShopHealthRequest, collectShopViolations, fetchShopHealthRequestInPage, isRateLimited,
+  readSummaryHealthPart, shopHealthPacer
+} from './shop-health-adapter.js';
+import {normalizeHealthScore, normalizeViolationResponse} from './shop-health-model.js';
+
+// Aurora v3.3.2 pluginShopSummary and pluginShopMetricsFetch. Only these
+// first-page parameters may be reused, and only inside the current seller tab.
+const queryFields = [
+  'locale', 'language', 'oec_seller_id', 'aid', 'app_name', 'fp', 'device_platform',
+  'cookie_enabled', 'screen_width', 'screen_height', 'browser_language', 'browser_platform',
+  'browser_name', 'browser_version', 'browser_online', 'timezone_name'
+];
+const paths = {
+  identity: '/api/v3/seller/common/get',
+  sps: '/api/v1/seller/experience-score/score-overview',
+  growth: '/api/v1/seller/growth_center/novice/record/get'
+};
+const country = shop => shop.region.replace(/^LOCAL-/, '');
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const changed = () => Object.assign(new Error('店铺、地区或商家页面已切换，本次指标已丢弃。'), {scopeChanged: true});
+
+export function normalizeProductCount(value) {
+  if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+$/.test(value.trim()))) return null;
+  const count = Number(value);
+  return Number.isSafeInteger(count) && count >= 0 ? count : null;
+}
+
+function number(value) {
+  if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return null;
+  return Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
+function successfulData(payload) {
+  if (![0, '0'].includes(payload?.code) || !object(payload.data)) throw new Error('店铺指标接口未返回成功数据。');
+  return payload.data;
+}
+
+export function normalizeShopIdentity(payload, shop) {
+  const {seller, base_region, ubo_region} = successfulData(payload);
+  if (!seller || String(seller.seller_id) !== shop.sellerId ||
+      String(seller.shop_region).toUpperCase() !== country(shop).toUpperCase()) throw changed();
+  const value = {};
+  for (const key of ['shop_name', 'shop_code']) {
+    if (typeof seller[key] === 'string' && seller[key].trim()) value[key] = seller[key].trim();
+  }
+  const status = number(seller.shop_status);
+  if ([2, 3].includes(status)) value.shop_status = status;
+  if (typeof base_region === 'string' && typeof ubo_region === 'string') {
+    value.base_region = base_region;
+    value.ubo_region = ubo_region;
+  }
+  return value;
+}
+
+function normalizeGrowth(payload, shop) {
+  const {ShopNoviceModel: model, OrderLimit} = successfulData(payload);
+  if (typeof model?.ShopId !== 'string' || model.ShopId !== shop.sellerId || model.CountryCode !== country(shop)) throw changed();
+  const status = number(model.NoviceStatus);
+  const limit = number(OrderLimit);
+  const value = {};
+  if (Number.isInteger(status)) value.novice_status = status;
+  if (Number.isInteger(limit) && limit >= -1) value.order_limit = limit;
+  if (!Object.keys(value).length) throw new Error('成长状态和额度缺失。');
+  return value;
+}
+
+function normalizeSps(release, beta, preview) {
+  const current = successfulData(release);
+  const next = beta ? successfulData(beta) : null;
+  const stage = number(next?.overview?.version?.switchStage);
+  const {overview} = stage === 2 || (stage === 1 && preview) ? next : current;
+  if (!object(overview)) throw new Error('SPS 响应缺失。');
+  const {score, rank, version} = overview;
+  const value = number(score);
+  if (value !== null && value >= 0 && value <= 5) return {sps_score: value};
+  if (([null, '', '--'].includes(score) && rank == null) ||
+      (score === undefined && rank === undefined && object(version))) return {sps_score: null};
+  throw new Error('SPS 分数无效，保留上次结果。');
+}
+
+function sourceContext({shop, tabId, url, sourceUrl}) {
+  let page, source;
+  try {
+    page = new URL(url);
+    source = new URL(sourceUrl);
+  } catch { throw changed(); }
+  const region = country(shop);
+  const origins = [merchantApiOrigin({region, local: true}), merchantApiOrigin({region, local: false})];
+  const sellerHosts = /^(?:seller[.-][a-z0-9-]+\.tiktok\.com|seller(?:[.-][a-z0-9-]+)?\.tiktokshopglobalselling\.com|seller-id\.tokopedia\.com)$/;
+  if (!Number.isInteger(tabId) || !shop.bindingKey || !/^\d+$/.test(shop.sellerId) ||
+      page.protocol !== 'https:' || page.port || page.username || page.password || !sellerHosts.test(page.hostname) ||
+      page.searchParams.getAll('oec_seller_id').some(id => id !== shop.sellerId) ||
+      source.username || source.password || !origins.includes(source.origin) || source.origin !== shop.origin ||
+      source.pathname !== '/api/v1/product/local/products/list' ||
+      source.searchParams.getAll('oec_seller_id').length !== 1 ||
+      source.searchParams.get('oec_seller_id') !== shop.sellerId) throw changed();
+  const query = new URLSearchParams();
+  for (const key of queryFields) if (source.searchParams.has(key)) query.set(key, source.searchParams.get(key));
+  return {page, query};
+}
+
+// Serialized by chrome.scripting. Keep it self-contained and pin both sides of
+// the read to the original document. Requests are built by the worker only.
+async function fetchMetricInPage(pageUrl, request) {
+  if (location.href !== pageUrl) return null;
+  const response = await fetch(request.url, {
+    method: 'GET', credentials: 'include', redirect: 'error', headers: request.headers,
+    signal: AbortSignal.timeout(request.timeout)
+  });
+  const text = await response.text();
+  if (location.href !== pageUrl) return null;
+  return {
+    ok: response.ok, status: response.status, text,
+    challenge: !!(response.headers.get('bdturing-verify') || response.headers.get('x-vc-bdturing-parameters'))
+  };
+}
+
+function checkedPayload(response) {
+  if (response === null) throw changed();
+  if (!response) throw new Error('商家页面未返回店铺指标。');
+  let payload;
+  try { payload = parseSellerJson(response.text); } catch { /* Verification can return HTML. */ }
+  if (response.challenge || Number(payload?.code) === 10000) {
+    throw Object.assign(new Error('请在商家后台完成人工验证。'), {manualVerification: true});
+  }
+  if (isRateLimited({status:response.status, message:payload?.message})) {
+    throw Object.assign(new Error('商家平台请求过于频繁。'), {rateLimited: true});
+  }
+  if (!response.ok) throw new Error('店铺指标 HTTP ' + response.status);
+  successfulData(payload);
+  return payload;
+}
+
+export async function readShopMetric(bound, group, {pace = shopHealthPacer(), readInPage, accountScope, now} = {}) {
+  if (!Object.hasOwn(paths, group) && !['health', 'violations'].includes(group)) throw new Error('不支持该店铺指标。');
+  const {shop, tabId, url, assertCurrent, assertPage = assertCurrent} = bound;
+  const {page, query} = sourceContext(bound);
+  const deadline = Date.now() + 180000;
+  const health = group === 'health' || group === 'violations';
+  let documentId = bound.documentId;
+  async function execute(pageUrl, request) {
+    const [frame] = await chrome.scripting.executeScript({
+      target: {tabId, ...(documentId ? {documentIds: [documentId]} : {frameIds: [0]})},
+      world: 'MAIN', func: health ? fetchShopHealthRequestInPage : fetchMetricInPage, args: [pageUrl, request]
+    });
+    if (!frame || frame.frameId !== 0 || (documentId && documentId !== frame.documentId)) throw changed();
+    documentId = frame.documentId;
+    return frame.result;
+  }
+  async function request(params = {}) {
+    await pace();
+    await assertPage();
+    let spec;
+    if (health) {
+      spec = buildShopHealthRequest(shop, group === 'health' ? 'score' : 'violations', {...params, query: Object.fromEntries(query)});
+    } else {
+      const endpoint = new URL(paths[group], shop.origin);
+      endpoint.search = query.toString();
+      for (const [key, value] of Object.entries(params)) endpoint.searchParams.set(key, value);
+      const timeout = deadline - Date.now();
+      if (timeout <= 0) throw new Error('店铺指标请求超时（180 秒）。');
+      spec = {kind: group, method: 'GET', url: endpoint.href, timeout,
+        headers: {accept: 'application/json, text/plain, */*', 'agw-js-conv': 'str', 'x-tt-oec-region': country(shop)}};
+    }
+    const response = await (readInPage || execute)(url, spec);
+    await assertPage();
+    return checkedPayload(response);
+  }
+
+  // The product receipt pins this document and checks the binding before the
+  // round. Recheck the live seller before releasing each result to any reader.
+  if (bound.documentId) await assertPage();
+  else await assertCurrent();
+  const owner = {accountScope, now, verifyIdentity: assertCurrent};
+  let value;
+  if (group === 'identity') {
+    // The paired regions are validated in offline parity tests only. They are
+    // not needed for the shop list and must never enter an upload.
+    const payload = await request();
+    if (payload.data.seller?.shop_region !== country(shop)) throw changed();
+    const identity = normalizeShopIdentity(payload, shop);
+    delete identity.base_region;
+    delete identity.ubo_region;
+    value = identity;
+  } else if (group === 'growth') {
+    value = normalizeGrowth(await request({scene: '1'}), shop);
+  } else if (group === 'sps') {
+    const release = await request({shop_id: shop.sellerId, ses_version: 'release'});
+    const sea = ['ID', 'MY', 'PH', 'SG', 'TH', 'VN'].includes(country(shop));
+    const beta = sea ? await request({shop_id: shop.sellerId, ses_version: 'beta'}) : null;
+    value = normalizeSps(release, beta, page.searchParams.get('preview') === '1');
+  } else if (group === 'health') {
+    const score = await readSummaryHealthPart(shop, 'score', async () => normalizeHealthScore(await request()), owner);
+    return {health_score: score.score};
+  } else {
+    const readPage = async paging => {
+      const response = await request(paging);
+      if (!Array.isArray(response.data.records)) throw new Error('违规记录响应缺少列表。');
+      const normalized = normalizeViolationResponse(response);
+      if (normalized.records.length !== response.data.records.length) throw new Error('违规记录缺少标识。');
+      if (response.data.total != null && (normalizeProductCount(response.data.total) === null ||
+          normalized.total < paging.offset + normalized.records.length)) throw new Error('违规记录总数和明细不一致。');
+      return normalized;
+    };
+    const result = await readSummaryHealthPart(shop, 'violations',
+      () => collectShopViolations(readPage, {assertCurrent: assertPage}), owner);
+    if (!result.complete || !result.records || result.total !== result.records.length) {
+      throw new Error(result.error || '违规记录未读全，保留上次结果。');
+    }
+    return {review_cases: result.records
+      .filter(item => item.label_code === 'RiskControl_GroupControl_GroupRisk_L2_01' && item.record_id)
+      .map(({record_id, label_code, order_limited, appeal_status}) => ({
+        record_id, label_code, ...(order_limited === true ? {order_limited} : {}),
+        ...(Number.isInteger(appeal_status) ? {appeal_status} : {})
+      }))};
+  }
+  await assertCurrent();
+  return value;
+}

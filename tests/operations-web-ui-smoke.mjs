@@ -208,6 +208,9 @@ try {
         for (const width of [1440, 1024, 768, 390, 320]) {
           await page.setViewportSize({width, height: width >= 1024 ? 900 : 768});
           await overflow(view + '-' + theme + '-' + density, width);
+          if (view === 'summary' && (width === 1440 || width === 320)) {
+            await form.evaluate(el => el.scrollIntoView({block:'start'}));
+          }
           if (width === 1440 && density === 'standard') await capture(view + '-' + theme);
           if (width === 320 && theme === 'dark' && density === 'compact') await capture(view + '-dark-compact-320');
         }
@@ -247,6 +250,48 @@ try {
   checks.push('错误登录清空密码，登录空账号后可在首次演示与真实空态之间切换');
 
   const beforeDemo = posts();
+  const beforeSummary = state.requests.length;
+  await el('.web-shortcuts a[href="/tk/shops?tag=order_limited"]').click();
+  await expectPath('/tk/shops', {tag:'order_limited'});
+  assert.equal(await filters('tag').inputValue(), 'order_limited');
+  const demoSites = () => el('[data-ops-shop]').evaluateAll(nodes => nodes.map(node => node.dataset.opsShop).sort());
+  assert.deepEqual(await demoSites(), ['demo-MY','demo-PH']);
+  await appearance('theme').selectOption('system');
+  for (const colorScheme of ['light','dark']) {
+    await page.emulateMedia({colorScheme});
+    await el('html[data-xg-theme='+colorScheme+']').waitFor({state:'attached'});
+    assert.equal(await filters('tag').inputValue(), 'order_limited');
+    assert.deepEqual(await demoSites(), ['demo-MY','demo-PH']);
+  }
+  await resetFilters();
+  await shown(el('[data-ops-shop=demo-TH]'));
+  assert.equal((await demoSites()).length, 7);
+  assert.match(await el('.web-links-total').innerText(), /295.*6\s*\/\s*7/);
+  await captureLayouts('summary');
+  for (const width of [1280,2560]) {
+    await page.setViewportSize({width, height:1000});
+    await overflow('summary', width);
+  }
+  await page.setViewportSize({width:1440, height:900});
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await appearance('theme').selectOption('light');
+  await appearance('density').selectOption('standard');
+  await page.evaluate(()=>document.activeElement?.blur());
+  await page.screenshot({path:path.join(out,'summary-full.png'),fullPage:true,animations:'disabled'});
+  screenshots.push('summary-full.png');
+  await appearance('theme').selectOption('dark');
+  await appearance('density').selectOption('compact');
+  await el('[data-ops-shop=demo-TH]').click();
+  await shown(activeDialog());
+  assert.match(await activeDialog().innerText(), /分项同步时间/);
+  assert.match(await activeDialog().innerText(), /失败/);
+  await capture('summary-details');
+  await page.keyboard.press('Escape');
+  await hidden(el('dialog[open]'));
+  assert.equal(state.requests.length, beforeSummary);
+  await appearance('theme').selectOption('light');
+  await appearance('density').selectOption('standard');
+  checks.push('首页限单跳转含 0 单与 30 单两家，重置后商品链接覆盖 6/7 店，旧 SPS 及失败时间并列，主题、密度和筛选不触发业务请求');
   await open('/tk/shops');
   assert.equal(await el('[data-shelf-site]').count(),0);
   await open('/tk');

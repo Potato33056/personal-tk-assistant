@@ -1,21 +1,39 @@
 import {operationsEscape as e, sectionStatus, recordCount, reviewImages} from '../src/operations-ui.js';
 import {operationsTimestamp} from '../src/operations-model.js';
 import {suggestionContent} from '../src/shop-health-suggestion.js';
-import {shopName, regionName, appealLabel, records, pageUrl} from './web-filters.js';
+import {shopName, officialName, shopCode, regionName, appealLabel, records, pageUrl} from './web-filters.js';
+import {healthScore} from './web-metrics.js';
 import {when} from './web-dashboard.js';
 
 const recent = (rows,key) => [...rows].sort((a,b) => operationsTimestamp(b[key]) - operationsTimestamp(a[key]));
 const shopLink = (shop,page) => e(pageUrl(page,{shop:shop.key}));
 const field = (label,value) => `<dt>${label}</dt><dd>${e(value ?? '—')}</dd>`;
 const reply = record => record.is_replied === true ? '已回复' : record.is_replied === false ? '未回复' : '回复状态未知';
-const health = shop => e(shop.snapshot?.score?.value ?? '—');
 const recordButton = (shop,record) => `<button type="button" data-ops-record="${e(record.record_id)}" data-ops-store="${e(shop.key)}">查看详情</button>`;
 const noRecords = section => Array.isArray(section?.records) ? '已读取的数据中暂无符合条件的记录。' : '尚无可查看的同步记录。';
 
+const syncGroups = {count:'商品链接', identity:'店铺信息', sps:'SPS', growth:'成长与限单',
+  health:'健康分', violations:'违规摘要', deposit:'保证金', funds:'资金'};
+const retainedLabels = {shop_name:'店名', shop_code:'店码', shop_status:'经营状态', novice_status:'新手期代码', order_limit:'每日上限'};
+export function summaryTimes(shop) {
+  const rows = [];
+  for (const [group,label] of Object.entries(syncGroups)) {
+    const entry = shop.summary?.[group];
+    if (!entry) continue;
+    const ok = when(entry.observedAt);
+    const warning = entry.failedAt ? `<small class="ops-warning">${when(entry.failedAt)} 读取失败${entry.observedAt ? ' · 沿用上次' : ''}</small>` : '';
+    rows.push(`<dt>${label}</dt><dd>${ok}${warning}</dd>`);
+    for (const [key,name] of Object.entries(retainedLabels)) {
+      const time = entry.fieldObservedAt?.[key];
+      if (time) rows.push(field(name,when(time)+' · 沿用上次'));
+    }
+  }
+  return rows.length ? `<h3>分项同步时间</h3><dl>${rows.join('')}</dl>` : '';
+}
 function menu(shop) {
-  return `<p>${e(shop.name)} · ${e(regionName(shop))} · ID ${e(shop.sellerId)}</p>
+  return `<p>${e(officialName(shop))} · ${e(regionName(shop))} · ID ${e(shop.sellerId)}${shopCode(shop) ? ' · 店码 '+e(shopCode(shop)) : ''}</p>
     <div class="web-links"><a href="${shopLink(shop,'violations')}">违规记录</a>
-    <a href="${shopLink(shop,'health')}">健康分与差评</a></div>`;
+    <a href="${shopLink(shop,'health')}">健康分与差评</a></div>${summaryTimes(shop)}`;
 }
 
 function violation(shop,r) {
@@ -59,12 +77,13 @@ function reviewList(shop,tab,scope) {
     ${list.length ? list.map(reviewItem).join('') : `<p>${noRecords(section)}</p>`}`;
 }
 function healthDetail(shop,scope) {
-  const {score,violations,reviews,stats} = shop.snapshot || {};
+  const {violations,reviews,stats} = shop.snapshot || {};
+  const score = healthScore(shop);
   const list = recent(records(shop,'violations'),'create_time');
   const negative = recent(records(shop,'reviews'),'review_time');
   const unread = unrepliedRows(scope,shop,negative).length;
   const rate = stats?.value?.total_rate;
-  return `<p>${e(shop.name)} · ${e(regionName(shop))} · 健康分 ${health(shop)}
+  return `<p>${e(officialName(shop))} · ${e(regionName(shop))} · 健康分 ${e(score?.value ?? '—')}
     · 商责差评率 ${Number.isFinite(rate) ? (100*rate).toFixed(2)+'%' : '—'}</p>
     <small>健康分 ${sectionStatus(score,when)} · 商责差评率 ${sectionStatus(stats,when)}</small>
     <div class="web-between"><h3>最近违规</h3>
@@ -150,7 +169,7 @@ export function handleDetails(host,scope,button) {
   const {opsShop,opsRecord,opsStore,opsHealth,opsReviews,shopReviews} = button.dataset;
   const shop = scope.stores.find(s=>s.key === (opsShop || opsStore || opsHealth || opsReviews || shopReviews));
   if (!shop) return;
-  if (opsShop) openDialog(host,button,shopName(shop)+' 的其它页面',menu(shop),'menu');
+  if (opsShop) openDialog(host,button,shopName(shop)+' · 店铺详情',menu(shop),'menu');
   if (opsHealth) openHealth(host,button,scope,shop);
   if (opsRecord) {
     const record = records(shop,'violations').find(r=>String(r.record_id) === opsRecord);

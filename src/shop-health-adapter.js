@@ -55,7 +55,7 @@ export function shopHealthPacer({now=Date.now,sleep=ms=>new Promise(resolve=>set
 }
 
 // Aurora v3.3.2 tiktokRequestPacing also recognizes throttling in API messages.
-function isRateLimited(error) {
+export function isRateLimited(error) {
   return error?.rateLimited === true || Number(error?.status) === 429 ||
     /\b429\b|rate.?limit|too many requests|请求(过于|太)频繁|访问频繁/i.test(String(error?.message ?? error ?? ''));
 }
@@ -118,14 +118,22 @@ export async function collectShopReviews(request,{assertCurrent=async()=>{},now=
 const recentHealthReads = new Map();
 const healthReadLifetime = 30_000;
 
-async function reuseHealthRead(key, load, {completion, verifyIdentity, now}) {
+function healthReadScope(accountScope, {bindingKey, sellerId, region, origin}) {
+  return JSON.stringify([accountScope, bindingKey, sellerId, region, origin]);
+}
+
+async function reuseHealthRead(key, load, {completion, verifyIdentity, now, accepts}) {
   const cached = recentHealthReads.get(key);
   if (cached && cached.expiresAt > now()) {
     // Every reader acquires the list before the score. Wait for the source's
     // identity check in that order, never for a later reader of this same key.
     const {failure, throttle} = await cached.completion || {};
     if (throttle) throw throttle;
-    if (!failure && cached.value !== undefined) return cached.value;
+    if (!failure && cached.value !== undefined) {
+      // A list usable in health history may lack labels needed for review cases.
+      if (accepts && !accepts(cached.value)) return load();
+      return cached.value;
+    }
     if (failure?.manualVerification || failure?.rateLimited || failure?.productReadMessage) throw failure;
     // An incomplete result or stale source tab says nothing about this tab.
     // Recheck and read it once, without displacing or waiting on a newer read.
@@ -139,7 +147,7 @@ async function reuseHealthRead(key, load, {completion, verifyIdentity, now}) {
   };
   try {
     const value = await load();
-    if (value.complete === false) {
+    if (value.complete === false || (accepts && !accepts(value))) {
       discard();
     } else {
       entry.value = value;
@@ -155,6 +163,30 @@ async function reuseHealthRead(key, load, {completion, verifyIdentity, now}) {
     return value;
   } catch (error) {
     discard();
+    throw error;
+  }
+}
+
+// Share only verified, full merchant reads. A summary acquires one part at a
+// time, resolving its owner before the next part can wait on another reader.
+export async function readSummaryHealthPart(shop, kind, load, {accountScope, verifyIdentity, now = Date.now}) {
+  if (!accountScope) {
+    const value = await load();
+    await verifyIdentity();
+    return value;
+  }
+  const key = kind + healthReadScope(accountScope, shop);
+  const accepts = kind === 'violations' ? value => value.complete && value.total === value.records?.length &&
+    value.records.every(record => record.label_code) : undefined;
+  let finish;
+  const completion = new Promise(resolve => { finish = resolve; });
+  try {
+    const value = await reuseHealthRead(key, load, {completion, verifyIdentity, now, accepts});
+    await verifyIdentity();
+    finish({});
+    return value;
+  } catch (error) {
+    finish({failure:error});
     throw error;
   }
 }
@@ -190,7 +222,7 @@ export async function readShopHealth(options={},pageUrl,pageContext,assertPage,r
     }
     return kind==='score'?normalizeHealthScore(payload):normalizeNegativeReviewStats(payload);
   }
-  const scope = JSON.stringify([accountScope, merchant.bindingKey, context.sellerId, context.region, origin]);
+  const scope = healthReadScope(accountScope, {...context, bindingKey:merchant.bindingKey});
   async function verifyIdentity() {
     await assertCurrent();
     const current = await readIdentity(pageUrl, parseSellerJson, {includeShopName:true});

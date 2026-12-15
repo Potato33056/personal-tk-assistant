@@ -3505,7 +3505,7 @@ async function loadProducts({force=false,keepSelection=false}={}){
       }
     }
     const data=await scheduledProductRead({...productReadOptions(),page:1,pageSize:productFetchPageSize,
-      storeList:true,storeMetrics:true,includeMetrics:initialLoad&&!metricsStarted},200);
+      storeList:true,storeMetrics:true,reportShopCount:true,includeMetrics:initialLoad&&!metricsStarted},200);
     if(!stillCurrent())return;
     if(!Array.isArray(data.products))throw new Error('商品返回格式无效');
     const currentContext=state.context&&['origin','region','sellerId'].every(key=>state.context[key]===data.context[key])?state.context:data.context;

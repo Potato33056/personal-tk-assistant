@@ -28,7 +28,14 @@ export function demoShops(now) {
       review_text:n % 2 ? '收到的颜色与图片不同。' : '杯盖有划痕。',
       reply_text:!index || n === 3 ? '已收到您的反馈，我们会核对商品。' : ''
     }));
-    return {key, name, region, remark, sellerId:'DEMO-' + region, shopCode:'EX-' + region, ignored:false,
+    const summary = region === 'ID' ? undefined : {
+      count:{observedAt,value:{count:[120,83,52,16,0,24][index]}},
+      sps:{observedAt,value:{sps_score:[4.9,4.7,4.2,3.8,null,0][index]},
+        ...(region === 'TH' ? {failedAt:now-60000} : {})},
+      ...(region === 'MY' ? {growth:{observedAt,value:{order_limit:30}}} : {}),
+      ...(region === 'PH' ? {growth:{observedAt,value:{order_limit:0}}} : {})
+    };
+    return {key, name, region, remark, sellerId:'DEMO-' + region, shopCode:'EX-' + region, ignored:false, summary,
       snapshot:{score:{...section,value:score}, shop_status:region === 'VN' ? 3 : 2,
         violations:{...section, records:violations,total:violations.length},
         reviews:{...section, records:reviews,total:reviews.length}}};

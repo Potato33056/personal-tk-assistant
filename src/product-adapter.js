@@ -222,10 +222,12 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
       }
       return {stats,warnings:[]};
     }
+    let listSource;
     async function request(path,body,extra={}) {
       assertScope();
       const u=new URL(path,context.origin);u.search=new URLSearchParams(params).toString();
       for(const [key,value] of Object.entries(extra))u.searchParams.set(key,String(value));
+      if(options.reportShopCount && path===listPath && page===1)listSource=u.href;
       const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
       try {
         const response=await fetch(u.href,{method:body?'POST':'GET',headers:{...headers,...(body?metricsHeaders:listHeaders)},credentials:'include',...(merchant?{redirect:'error'}:{}),...(body?{body:JSON.stringify(body)}:{}),signal:controller.signal});
@@ -297,6 +299,7 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     }
     await confirmScope();
     return {products,total,page,pageSize:batchSize,hasMore:page*batchSize<total,context,warnings,metricsLoaded,dateRange:range,
+      ...(listSource?{shopReceipt:{sourceUrl:listSource,rawCount:data.total_product_count}}:{}),
       ...(options.deferMetrics&&products.length?{metricsRead:{...context,pageUrl:startingPage,merchant,productIds:options.storeMetrics?[]:productIds}}:{})};
   }
 

@@ -127,6 +127,7 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .operations .web-urgent, #workspace .web-urgent small { color: var(--danger) }
 .operations .web-due [data-ops-due="3"] { font-size: 13px; line-height: 18px }
 .operations .web-filters { padding: 0 var(--web-pad) var(--web-gap) }
+.operations .web-filters input[type=search] { width: min(100%, 248px) }
 .operations .web-filters select { max-width: min(100%,208px); text-overflow: ellipsis }
 .web-check { display: flex; gap: 6px; align-items: center; font-size: 13px }
 #workspace .web-check input { width: 16px; min-height: 16px; margin: 0; accent-color: var(--accent); flex: none }
@@ -135,6 +136,12 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .web-shortcuts a { display: inline-flex; align-items: center; min-height: 32px }
 .operations .web-list .ops-foot { padding-top: 0 }
 .operations .web-list .ops-notice { margin: 0 var(--web-pad) var(--web-gap) }
+.operations .web-links-total b { font-size: 14px; color: var(--accent); overflow-wrap: anywhere }
+.operations .web-list:has(.web-links-total) :is(td,th):not(:first-child,:last-child) { padding-inline: 8px }
+.operations :is(.web-list,.web-menu) small.ops-warning { color: var(--xg-warning,#9b5600) }
+.operations .web-menu :is(.web-content,h2) { overflow-wrap: anywhere }
+.operations .web-menu dl { margin: 0; font-size: 13px; line-height: 20px }
+.operations .web-menu dd small { display: block }
 .operations .web-list :is(td,th) { padding-inline: 12px }
 .operations .web-list :is(td,th):first-child { padding-left: var(--web-pad) }
 .operations .web-list .operations-scroll { border-radius: 0 }
@@ -182,7 +189,7 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 }
 @media (max-width: 680px) {
   .operations .web-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) }
-  .operations .web-filters :is(input[type=search],.web-check) { grid-column: 1/-1; width: 100% }
+  .operations .web-filters :is(input[type=search],select[name=tag],.web-check) { grid-column: 1/-1; width: 100% }
   .operations .web-filters select { max-width: 100%; width: 100%; padding-inline: 6px }
   .operations #workspace :is(button,select,input:not([type=checkbox]),.web-nav a,.web-shortcuts a) { min-height: 44px }
   .operations .web-dialog > footer { flex-wrap: wrap }

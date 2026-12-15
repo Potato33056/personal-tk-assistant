@@ -8,6 +8,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
 import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot} from '../src/operations-model.js';
+import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
 
 const hour = 3600000;
 const day = hour * 24;
@@ -47,6 +48,9 @@ const schema = `
     snapshot jsonb NOT NULL DEFAULT '{}', sync_sequence integer NOT NULL DEFAULT 0,
     sync_device text, started_at bigint, finished_at bigint
   );
+  CREATE SEQUENCE IF NOT EXISTS operations_summary_sequence;
+  ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS summary jsonb;
+  ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS summary_request jsonb;
   CREATE TABLE IF NOT EXISTS operations_sync_clocks (
     shop_key text REFERENCES operations_shops(shop_key), device_id text REFERENCES operations_devices(id) ON DELETE CASCADE,
     attempted_at bigint NOT NULL, PRIMARY KEY (shop_key, device_id)
@@ -67,7 +71,8 @@ const schema = `
 
 function shopRecord(row, shelved = false) {
   return {key: row.shop_key, sellerId: row.seller_id, region: row.region, origin: row.origin,
-    name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot: row.snapshot};
+    name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot: row.snapshot,
+    ...(row.summary ? {summary:row.summary} : {})};
 }
 
 const sellerGrant = key => typeof key === 'string' && /^\d{1,32}(?:[A-Z][A-Z0-9-]{0,15}|-DEFT)$/.test(key);
@@ -87,7 +92,9 @@ async function linkSite(tx, bindingKey, shopKey) {
 
 async function overview(db, fixtureMode) {
   const {rows} = await db.query(`SELECT o.health_enabled,
-    (SELECT json_agg(s ORDER BY s.bound_at, s.shop_key) FROM operations_shops s) AS shops,
+    (SELECT json_agg(s ORDER BY s.bound_at, s.shop_key) FROM (
+      SELECT shop_key, seller_id, region, origin, name, bound_at, ignored, snapshot, summary FROM operations_shops
+    ) s) AS shops,
     (SELECT json_agg(g ORDER BY g.bound_at DESC, g.binding_key) FROM (
       SELECT b.*, ARRAY(SELECT shop_key FROM operations_binding_sites WHERE binding_key = b.binding_key ORDER BY shop_key) AS sites
       FROM operations_bindings b
@@ -133,7 +140,7 @@ async function changeBinding(tx, input, unbind) {
   if (unbind) {
     await tx.query('UPDATE operations_bindings SET revoked = true, revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
     // Refuse late finishes without deleting snapshots, clocks or the site's own ignore flag.
-    await tx.query('UPDATE operations_shops SET sync_device = NULL WHERE shop_key = ANY($1::text[])', [keys]);
+    await tx.query('UPDATE operations_shops SET sync_device = NULL, summary_request = NULL WHERE shop_key = ANY($1::text[])', [keys]);
   } else {
     await tx.query('UPDATE operations_bindings SET shelved = $2, revision = revision + 1 WHERE binding_key = $1', [bindingKey, shelved]);
   }
@@ -432,6 +439,19 @@ export async function createOperationsService({db, webOrigin, username, password
             WHERE shop_key = ANY($2::text[])`, [input.ignored === true, keys]);
         });
         return json(200, {ok: true});
+      }
+      if (pathname === '/api/v1/device/summary/start' || pathname === '/api/v1/device/summary/finish') {
+        const result = await db.transaction(async tx => {
+          const session = await tx.query('SELECT 1 FROM operations_devices WHERE digest = $1 AND expires_at > $2 FOR SHARE', [deviceDigest, now()]);
+          if (!session.rows.length) throw fail(401, '登录已失效，请重新登录。');
+          if (pathname.endsWith('/start')) {
+            const shop = sellerIdentity(input?.shop);
+            if (!sellerGrant(shop.bindingKey)) return {skipped:'unbound'};
+            return startShopSummary(tx, operationsShopKey(shop), shop.bindingKey, deviceDigest, input.observedAt, now);
+          }
+          return finishShopSummary(tx, input, deviceDigest, now, fixtureMode);
+        });
+        return json(200, result);
       }
       if (pathname === '/api/v1/device/sync/start') {
         const stamp = now();

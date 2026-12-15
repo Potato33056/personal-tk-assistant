@@ -747,6 +747,12 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         storeMetrics:storeMetrics===true,metricsOnly:metricsOnly===true,scopeOnly:scopeOnly===true,countOnly:countOnly===true,waitForList:false,deferMetrics,
         ...(metricsPage!==undefined?{metricsPage}:{}),...(metricsProductIds!==undefined?{metricsProductIds}:{})};
       const route=TKPagePolicy.resolve(before.url);
+      // Only the store list opts in. Cache probes, media pickers, metrics and
+      // subsequent pages must not trigger reporting or wait on the service.
+      const summary=message.options.reportShopCount===true && options.storeList && page===1 &&
+        !options.scopeOnly && !options.countOnly && !options.metricsOnly
+        ? operationsBridge.beginProductList(sender,before.epoch).catch(()=>null) : null;
+      options.reportShopCount=!!summary;
       const hasNativeListRoute=!options.scopeOnly&&route.tools.some(tool=>tool.id==='products')&&new URL(before.url).origin!=='https://seller.tiktokshopglobalselling.com';
       let response;
       let pageContext;
@@ -780,7 +786,11 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       if(response?.ok!==true||!Array.isArray(response.data?.products)){
         throw new Error('商品读取脚本未能返回数据。请重新加载扩展并刷新商家页面。');
       }
-      const {metricsRead,...data}=response.data;
+      const {metricsRead,shopReceipt,...data}=response.data;
+      if(summary && shopReceipt && data.page===1){
+        const {context,total}=data;
+        void summary.then(report=>report?.(shopReceipt,context,total)).catch(()=>{});
+      }
       if(!metricsRead){const ticket=pendingMetrics.get(key);if(ticket&&ticket.documentId===sender.documentId&&ticket.scope.epoch===before.epoch&&data.context?.sellerId===ticket.metricsRead.sellerId)for(const product of data.products)ticket.allowedProductIds.add(product.id);return data;}
       for(const [oldKey,entry] of pendingMetrics)if(entry.expiresAt<Date.now())pendingMetrics.delete(oldKey);
       const token=crypto.randomUUID();
