@@ -104,7 +104,7 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
       '--enable-unsafe-extension-debugging']
   });
   browsers.push(context);
-  const state = {reads: 0, scores: 0, reviews: 0, failReviews: false};
+  const state = {reads: 0, scores: 0, reviews: 0, stats: 0, failViolations: false, limitScore: false, failReviews: false};
   const fixtures = {};
   await context.route('https://**/*', route => route.abort());
   await context.route('https://' + shop.host + '/**', async route => {
@@ -116,6 +116,7 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
     if (url.pathname === '/product/manage') return route.fulfill({contentType: 'text/html', body: '<main>星轨隔离模拟商家页</main>'});
     if (url.pathname.includes('/violation/records')) {
       state.reads++;
+      if (state.failViolations) return route.fulfill({status: 500, json: {code: 500}});
       const records = Array.from({length: index + 1}, (_, n) => ({
         record_id: '7711223344556677' + n, create_time: Math.floor(Date.now() / 1000),
         static_expression: {type: '模拟违规', reason: shop.name + '违规详情'},
@@ -125,6 +126,7 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
     }
     if (url.pathname === '/api/v1/account/ahr/score') {
       state.scores++;
+      if (state.limitScore) return route.fulfill({status: 429, json: {code: 429}});
       return respond({score: 200 + index});
     }
     if (url.pathname === '/api/v1/review/biz_backend/list') {
@@ -136,7 +138,13 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
         {main_review_id: '7755443322110097', star_level: 5, review_time: Date.now() - 7300000, review_text: '仅留本地好评'}
       ]});
     }
-    if (url.pathname.includes('/negative/review/stats')) return respond({segments: []});
+    if (url.pathname.includes('/negative/review/stats')) {
+      state.stats++;
+      return respond({segments: [{timed_stats: [{stats: {
+        negative_review_core_total_cnt: 1, negative_review_core_total_rate: 0.01,
+        negative_review_core_product_cnt: 1, negative_review_core_service_cnt: 0, negative_review_core_other_cnt: 0
+      }}]}]});
+    }
     return route.abort();
   });
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', {timeout: 8000});
@@ -146,9 +154,13 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
     self.clockOffset = 0;
     Date.now = () => realNow() + self.clockOffset;
     self.sellerLookups = 0;
+    self.ignoreWrites = [];
     self.fetch = async (address, options) => {
       const url = new URL(address);
-      if (url.origin === origin) return fetchLocal(address, options);
+      if (url.origin === origin) {
+        if (url.pathname === '/api/v1/device/shops/ignore') self.ignoreWrites.push(JSON.parse(options.body));
+        return fetchLocal(address, options);
+      }
       if (url.hostname === shop.host && url.pathname === '/api/v3/seller/common/get') {
         self.sellerLookups++;
         const globalId = String(BigInt(shop.id) + 100n);
@@ -396,6 +408,104 @@ try {
   await stopFixtureService();
 }
 
+async function checkHealthFailures(a, panel, previous) {
+  const before = {...a.state};
+  const sync = panel.locator('[data-ops-action=sync]');
+  const attempt = async (delta, message) => {
+    clock += delta;
+    await a.worker.evaluate(ms => {self.clockOffset += ms;}, delta);
+    const offset = requests.length;
+    await sync.click();
+    await panel.locator('[data-ops-status]').filter({hasText: message}).waitFor();
+    await panel.locator('[data-ops-action=sync]:enabled').waitFor();
+    assert.equal(successfulDeviceCalls('sync/finish', offset), 1);
+    assert.equal(a.state.reviews, before.reviews);
+    assert.equal(a.state.stats, before.stats);
+    return (await service('overview')).shops.find(shop => shop.sellerId === shops[0].id).snapshot;
+  };
+  const checkPreserved = (snapshot, types) => {
+    for (const type of types) {
+      const section = snapshot[type];
+      assert.equal(section.attemptedAt, clock);
+      assert.equal(section.attempt, 'failed');
+      assert.equal(section.observedAt, previous[type].observedAt);
+      const field = type === 'score' || type === 'stats' ? 'value' : 'records';
+      assert.deepEqual(section[field], previous[type][field]);
+    }
+  };
+  assert.equal(previous.score.value, 200);
+  assert.equal(previous.stats.value.total_rate, 0.01);
+  // Expire the 30-second successful read cache without waiting in real time.
+  a.state.failViolations = true;
+  const failed = await attempt(31000, '获取店铺违规记录失败: HTTP 500');
+  a.state.failViolations = false;
+  assert.equal(a.state.reads, before.reads + 1);
+  assert.equal(a.state.scores, before.scores);
+  checkPreserved(failed, ['violations', 'score', 'reviews', 'stats']);
+  report.checks.push('52: a failed violation request stops all optional reads and preserves all four previous sections');
+
+  a.state.limitScore = true;
+  const limited = await attempt(1000, '违规记录 1 条。健康分、差评、商责差评率本次未完整读取，已触发限流，请稍后重试。');
+  a.state.limitScore = false;
+  assert.equal(a.state.reads, before.reads + 2);
+  assert.equal(a.state.scores, before.scores + 1);
+  assert.equal(limited.violations.attempt, 'complete');
+  assert.equal(limited.violations.observedAt, clock);
+  assert.equal(limited.violations.records.length, 1);
+  checkPreserved(limited, ['score', 'reviews', 'stats']);
+  report.checks.push('52: a score 429 saves fresh violations, skips reviews and stats and retains all three optional values');
+}
+
+async function checkMixedIgnore(a, b, work, original) {
+  const offset = requests.length;
+  const peer = await a.context.newPage();
+  await peer.goto(new URL('app.html?view=violations', a.extensionUrl).href);
+  const rows = page => page.locator('.health-shop-row');
+  const filter = (page, value) => page.locator('[data-health-filter=ignoreStatus]').selectOption(value);
+  const refresh = page => page.locator('[data-health-action=refresh-shared]').click();
+  const sort = page => page.locator('[data-health-action=sort]');
+  const applyBoth = async (page, worker, ignored) => {
+    await page.locator('[data-health-select-all]').check();
+    assert.equal(await page.locator('[data-health-select]:checked').count(), 2);
+    assert.equal(await sort(page).count(), 0);
+    await page.getByRole('button', {name: ignored ? '忽略 (2)' : '移除忽略 (2)', exact: true}).click();
+    await sort(page).waitFor();
+    assert.equal(await page.locator('[data-ops-status]').innerText(), ignored ? '已忽略 2 个店铺' : '已移除 2 个店铺的忽略');
+    const write = await worker.evaluate(() => self.ignoreWrites.at(-1));
+    assert.equal(write.ignored, ignored);
+    assert.deepEqual(write.keys.sort(), original.map(shop => shop.key).sort());
+    assert.equal(await page.locator('[data-health-select]:checked').count(), 0);
+  };
+  // A ignores one shop. B's reviews view is still filtered to ignored shops.
+  const pickA = rows(peer).filter({hasText: shops[0].name}).locator('input');
+  await pickA.check();
+  await peer.locator('[data-health-action=ignore]').click();
+  await pickA.waitFor({state: 'detached'});
+  await refresh(work);
+  await rows(work).filter({hasText: shops[0].name}).waitFor();
+  await filter(work, 'all');
+  assert.equal(await rows(work).filter({hasText: '已忽略'}).count(), 1);
+  await applyBoth(work, b.worker, true);
+  assert.equal(await rows(work).filter({hasText: '已忽略'}).count(), 2);
+  assert.deepEqual((await service('overview')).shops, original.map(shop => ({...shop, ignored: true})));
+  report.checks.push('45, 46: B selects one ignored and one active shop, submits both keys and returns to sorting');
+
+  await filter(peer, 'ignored');
+  await refresh(peer);
+  await rows(peer).nth(1).waitFor();
+  await applyBoth(peer, a.worker, false);
+  await rows(peer).first().waitFor({state: 'detached'});
+  await filter(work, 'ignored');
+  await refresh(work);
+  await rows(work).first().waitFor({state: 'detached'});
+  await filter(work, 'active');
+  assert.equal(await rows(work).count(), 2);
+  assert.equal(successfulDeviceCalls('shops/ignore', offset), 3);
+  assert.deepEqual((await service('overview')).shops, original);
+  await peer.close();
+  report.checks.push('45, 46: A restores both ignored shops, B sees both active again and all stored snapshots are unchanged');
+}
+
 async function acceptance() {
   const credentials = {username, password};
   await service('login', credentials);
@@ -537,6 +647,7 @@ async function acceptance() {
   assert.equal((await service('overview')).shops.length, 2);
   report.checks.push('already-bound manual sync skips confirmation and interval, and preserves previous reviews on one-side failure');
   a.state.failReviews = false;
+  await checkHealthFailures(a, panel, failed.snapshot);
   clock += HEALTH_SYNC_INTERVAL + 1000;
   await a.worker.evaluate(delta => {self.clockOffset += delta;}, HEALTH_SYNC_INTERVAL + 1000);
   await service('login', credentials);
@@ -632,6 +743,7 @@ async function acceptance() {
   await pickA.waitFor({state:'detached'});
   await checkIgnored([]);
   report.checks.push('ignore one bound shop from violations and restore it from reviews after reopening');
+  await checkMixedIgnore(a, b, work, beforeRestart.shops);
   await open('settings');
   const toggle = work.locator('[data-ops-health-switch]');
   await work.waitForFunction(() => document.querySelector('[data-ops-health-switch]:checked:enabled'));

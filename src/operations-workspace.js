@@ -15,7 +15,8 @@ function syncMessage(result = {}) {
   const counted = Number.isSafeInteger(count) && count >= 0 && !result.problems?.includes('违规记录');
   if (result.problems?.length) {
     const records = counted ? '违规记录 ' + count + ' 条。' : '';
-    return records + result.problems.join('、') + '本次未完整读取，请查看最近同步状态。';
+    const hint = result.rateLimited ? '已触发限流，请稍后重试。' : '请查看最近同步状态。';
+    return records + result.problems.join('、') + '本次未完整读取，' + hint;
   }
   return counted ? '当前店铺已同步，违规记录 ' + count + ' 条' : '当前店铺已同步，违规记录数量待核对。';
 }
@@ -164,9 +165,13 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
     const change = async (keys, ignored) => {
       if (!active() || !current?.authenticated || current !== account || busy || confirmation) throw new Error('店铺或登录状态已变化，请刷新列表。');
       const changing = Array.isArray(keys);
-      if (changing && (!keys.length || typeof ignored !== 'boolean' ||
-          keys.some(key => !data?.shops.some(s => s.key === key && s.ignored !== ignored)))) {
-        throw new Error('店铺选择已失效，请刷新后重新勾选。');
+      if (changing) {
+        const selected = new Set(keys);
+        const targets = (data?.shops || []).filter(shop => selected.has(shop.key));
+        // A mixed selection ignores every checked shop. Only an all-ignored set can be restored.
+        if (!targets.length || targets.length !== keys.length || ignored !== targets.some(shop => !shop.ignored)) {
+          throw new Error('店铺选择已失效，请刷新后重新勾选。');
+        }
       }
       busy = true;
       let saved = false;
@@ -176,6 +181,12 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
           saved = true;
         }
         await load();
+        if (saved && current === account && data?.healthEnabled === true) {
+          const confirmed = new Set(data.shops.filter(shop => shop.ignored === ignored).map(shop => shop.key));
+          isError = !keys.every(key => confirmed.has(key));
+          message = isError ? '店铺状态与提交结果不一致，请刷新列表核对。' :
+            ignored ? '已忽略 ' + keys.length + ' 个店铺' : '已移除 ' + keys.length + ' 个店铺的忽略';
+        }
       } catch (err) {
         if (!err.stale && (saved || err.status === 409)) {data = null; if (active()) onShared(null, {});}
         handleError(err);

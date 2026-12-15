@@ -213,12 +213,15 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       }
       if (start.skipped) return start;
       const {sequence} = start;
-      let snapshot;
+      let snapshot, rateLimited;
       try {
         // Reserve the interval before the first request, including failed attempts.
         await local.set({[clockKey]: {lastSentAt: clock?.lastSentAt || 0, nextSyncAt}});
         const result = await readHealth(bound, {expected: bound.shop}, connection.credential);
         await bound.assertCurrent();
+        const main = result.readStatus.violations;
+        if (main.requestFailed) throw new Error(main.error || '违规记录读取失败。');
+        rateLimited = result.readStatus.rateLimited;
         snapshot = operationsSnapshot(result);
       } catch (error) {
         // A missing merchant identity is not a failed read attributed to the previous shop.
@@ -232,11 +235,13 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       if (result.saved) await local.set({[clockKey]: {lastSentAt: now(), nextSyncAt}});
       const problems = [
         ...(!snapshot.violations.complete ? ['违规记录'] : []),
-        ...(!snapshot.reviews.complete ? ['差评'] : [])
+        ...(snapshot.score.error ? ['健康分'] : []),
+        ...(!snapshot.reviews.complete ? ['差评'] : []),
+        ...(snapshot.stats.error ? ['商责差评率'] : [])
       ];
       const recordCount = result.saved && snapshot.violations.complete && Array.isArray(snapshot.violations.records)
         ? snapshot.violations.records.length : null;
-      return {saved: result.saved, problems, recordCount};
+      return {saved: result.saved, problems, recordCount, ...(rateLimited ? {rateLimited: true} : {})};
     })();
     pending.set(sharedKey, {work, force, key});
     try {return await work;}

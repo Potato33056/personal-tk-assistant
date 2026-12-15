@@ -230,6 +230,38 @@ test('export and select-all commit the latest keyword without waiting for the de
   assert.deepEqual(writes,[[a.key]]);
 });
 
+test('both XLSX sheets keep filtered source order despite sorting and pinning; selected hidden shops remain in scope',async()=>{
+  const a=fixture('甲店'),b=fixture('乙店','https://second.invalid','TH'),c=fixture('丙店','https://third.invalid');
+  a.snapshot.score.value=150;
+  a.snapshot.violations.records[0].record_id='7512300100000000001';
+  a.snapshot.reviews.records[0].review_id='7312200100000000001';
+  for(const mode of ['violations','negativeReviews']){
+    let file;
+    const panel=mount({mode,download:blob=>{file=blob;}});
+    panel.controller.setShared({shops:[a,b,c],healthEnabled:true,currentShopKey:c.key},{scope:'one'});
+    await panel.click('sort');
+    panel.filter('country','MX');
+    assert.ok(panel.host.innerHTML.indexOf('丙店')<panel.host.innerHTML.indexOf('甲店'));
+    async function checkExport(names){
+      file=null;
+      await panel.click('export');
+      const xml=await file.text(); // StoreZipWriter stores each sheet uncompressed.
+      const rows=Array.from(xml.matchAll(/<c r="A\d+" t="inlineStr"><is><t xml:space="preserve">([^<]*)<\/t>/g),match=>match[1]);
+      const details=mode==='violations'?names.flatMap(name=>[name,name]):names;
+      assert.deepEqual(rows,['店铺名称',...names,'店铺名称',...details]);
+      const id=mode==='violations'?'7512300100000000001':'7312200100000000001';
+      assert.ok(xml.includes('t="inlineStr"><is><t xml:space="preserve">'+id+'</t>'));
+    }
+    await checkExport(['甲店','丙店']);
+    panel.filter('country','');
+    panel.check(b.key);
+    panel.check(a.key);
+    panel.filter('country','MX');
+    assert.match(panel.host.innerHTML,/含筛选外 1 家/);
+    await checkExport(['甲店','乙店']);
+  }
+});
+
 test('ignore only acts on explicitly checked keys, restore only acts on ignored shops; account change clears selection and old records',async()=>{
   const a=fixture('测试甲'),b=fixture('测试乙','https://second.invalid');
   const calls=[];
@@ -249,14 +281,23 @@ test('ignore only acts on explicitly checked keys, restore only acts on ignored 
   mixed.filter('ignoreStatus','all');
   mixed.check(a.key);
   mixed.check(b.key);
-  assert.match(mixed.host.innerHTML,/忽略 \(1\)/);
+  assert.match(mixed.host.innerHTML,/忽略 \(2\)/);
+  assert.doesNotMatch(mixed.host.innerHTML,/data-health-action="sort"|data-health-action="restore"/);
+  await mixed.click('restore');
+  assert.equal(calls.length,1);
   await mixed.click('ignore');
-  assert.deepEqual(calls.pop(),{keys:[a.key],ignored:true});
+  assert.deepEqual(calls.pop(),{keys:[a.key,b.key],ignored:true});
+  assert.match(mixed.host.innerHTML,/data-health-action="sort"/);
   // Change the actual ignore filter before selecting a row to restore.
   const restored=mount();
   restored.controller.setShared({shops:[b],healthEnabled:true},actions);
   restored.filter('ignoreStatus','ignored');
   assert.match(restored.host.innerHTML,/测试乙/);
+  restored.check(b.key);
+  assert.match(restored.host.innerHTML,/移除忽略 \(1\)/);
+  assert.doesNotMatch(restored.host.innerHTML,/data-health-action="sort"/);
+  await restored.click('clear');
+  assert.match(restored.host.innerHTML,/data-health-action="sort"/);
   restored.check(b.key);
   await restored.click('restore');
   assert.deepEqual(calls,[{keys:[b.key],ignored:true},{keys:[b.key],ignored:false}]);
@@ -360,11 +401,11 @@ test('closing health statistics hides cached rows even if a merchant read finish
   assert.match(host.innerHTML,/仅读取当前店铺/);
 });
 
-async function mountEnable(t){
+async function mountEnable(t,onShared){
   const events={},requests=[],previous=globalThis.chrome;
   const host={innerHTML:'',isConnected:true,querySelector:()=>null,addEventListener:(name,listener)=>{events[name]=listener;}};
   const session={authenticated:true,origin:'https://service.invalid',username:'test'};
-  const state={enabled:false,accountVisits:0,overviewError:null};
+  const state={enabled:false,accountVisits:0,overviewError:null,shops:[]};
   const ok=data=>({ok:true,data});
   const onChanged={addListener(fn){events.storage=fn;},removeListener(){delete events.storage;}};
   globalThis.chrome={storage:{onChanged},runtime:{async sendMessage(message){
@@ -376,7 +417,11 @@ async function mountEnable(t){
         events.storage({operationsAccountSession:{}},'local');
         return {ok:false,status:401,error:'登录已失效'};
       }
-      return state.overviewError||ok({healthEnabled:state.enabled,shops:[]});
+      return state.overviewError||ok({healthEnabled:state.enabled,shops:structuredClone(state.shops)});
+    }
+    if(message.type==='OPERATIONS_IGNORE'){
+      for(const shop of state.shops)if(message.keys.includes(shop.key))shop.ignored=message.ignored;
+      return ok({ok:true});
     }
     if(message.type==='OPERATIONS_HEALTH'){
       state.enabled=message.enabled;
@@ -388,11 +433,46 @@ async function mountEnable(t){
     return {ok:false,error:'Unexpected request'};
   }}};
   t.after(()=>{mountOperationsWorkspace(null,{});if(previous)globalThis.chrome=previous;else delete globalThis.chrome;});
-  mountOperationsWorkspace(host,{health:true,canRead:true,extension:true,epoch:94003,onAccount:()=>state.accountVisits++});
+  mountOperationsWorkspace(host,{health:true,canRead:true,extension:true,epoch:94003,onShared,onAccount:()=>state.accountVisits++});
   await new Promise(resolve=>setImmediate(resolve));
   const click=opsAction=>events.click({target:{closest:()=>({dataset:{opsAction},hasAttribute:()=>false})}});
   return {host,requests,session,state,click};
 }
+
+test('health actions submit a mixed selection once, then restore only when the entire selection is ignored',async t=>{
+  const panel=mount({mode:'negativeReviews',epoch:94020});
+  let actions;
+  const {state,click,requests,host}=await mountEnable(t,(data,next)=>{
+    actions=next;
+    panel.controller.setShared(data,next);
+  });
+  const a=fixture('甲店'),b=fixture('乙店','https://second.invalid'),c=fixture('丙店','https://third.invalid','TH');
+  a.ignored=true;
+  state.shops=[a,b,c];
+  await click('enable');
+  await assert.rejects(actions.ignore([a.key,b.key],false),/选择已失效/);
+  await assert.rejects(actions.ignore([a.key,'removed'],true),/选择已失效/);
+  await assert.rejects(actions.ignore([b.key,b.key],true),/选择已失效/);
+  panel.filter('ignoreStatus','all');
+  panel.filter('country','MX');
+  panel.selectAll();
+  assert.match(panel.host.innerHTML,/忽略 \(2\)/);
+  panel.filter('ignoreStatus','active');
+  assert.match(panel.host.innerHTML,/含筛选外 1 家/);
+  await Promise.all([panel.click('ignore'),panel.click('ignore')]);
+  assert.match(panel.host.innerHTML,/data-health-action="sort"/);
+  assert.match(host.innerHTML,/已忽略 2 个店铺/);
+  panel.filter('ignoreStatus','ignored');
+  panel.selectAll();
+  assert.match(panel.host.innerHTML,/移除忽略 \(2\)/);
+  await panel.click('restore');
+  assert.match(host.innerHTML,/已移除 2 个店铺的忽略/);
+  assert.deepEqual(requests.filter(q=>q.type==='OPERATIONS_IGNORE').map(q=>[q.keys,q.ignored]),[
+    [[a.key,b.key],true],[[a.key,b.key],false]
+  ]);
+  assert.equal(c.ignored,undefined);
+  assert.deepEqual([a.ignored,b.ignored],[false,false]);
+});
 
 test('the disabled health panel checks the account, enables once without binding, and refreshes',async t=>{
   const {host,requests,click}=await mountEnable(t);
@@ -422,6 +502,7 @@ test('manual sync reports this attempt’s violation count only for saved, compl
   for(const [result,expected] of [
     [{saved:true,recordCount:0},/当前店铺已同步，违规记录 0 条/],
     [{saved:true,recordCount:1,problems:['差评']},/违规记录 1 条。差评本次未完整读取/],
+    [{saved:true,recordCount:1,problems:['健康分','差评','商责差评率'],rateLimited:true},/违规记录 1 条。健康分、差评、商责差评率本次未完整读取，已触发限流，请稍后重试/],
     [{saved:true,recordCount:0,problems:['违规记录']},/违规记录本次未完整读取/],
     [{saved:true,recordCount:null},/违规记录数量待核对/],
     [{saved:true},/违规记录数量待核对/],

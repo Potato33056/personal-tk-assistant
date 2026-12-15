@@ -30,7 +30,12 @@ const shops=[
 const [a,b,c]=shops;
 a.snapshot.shop_status=2;
 a.snapshot.violations.records[0].appeal_status_label='模拟申诉状态';
+a.snapshot.violations.records[0].suggestion=`<p>核对<b>商品规格</b> &amp; 详情。</p><ol><li>查看<a href="https://help.invalid/guide" onclick="throw 1">指南</a></li>
+  <li><a href="javascript:throw 1">保留文字</a></li></ol><img src="https://unexpected.invalid/ad"><script>throw 1</script>
+  <iframe src="https://unexpected.invalid/"></iframe><style>body { display:none }</style><p>${'长建议'.repeat(120)}完整结尾</p>`;
 b.snapshot.violations.records[0].appeal_status=91;
+b.snapshot.violations.records[0].suggestion='<style>body { display:none }</style>';
+c.snapshot.violations.records[0].suggestion='';
 b.snapshot.stats.value={total_count:4,total_rate:.024,service_count:1,service_rate:.006,product_count:3,other_count:0};
 c.snapshot.shop_status=3;
 // Legacy snapshots can omit the rating breakdown or status. Never label them zero or normal.
@@ -96,6 +101,7 @@ function install({shops,account,now}){
 }
 
 // Check both sheets in the actual download, including the row identity behind duplicate IDs.
+let downloads=0;
 async function verifyExport(page,expected,reviews=false){
   const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-health-action=export]').click()]);
   assert.ok(download.suggestedFilename().startsWith('店铺健康_'+expected.length+'店_'));
@@ -118,6 +124,7 @@ async function verifyExport(page,expected,reviews=false){
   assert.deepEqual(book.names,['店铺汇总',reviews?'差评明细':'违规明细']);
   assert.equal(book.summary.length,expected.length);
   assert.equal(book.details.length,expected.length);
+  for(const rows of [book.summary,book.details])assert.deepEqual(rows.map(row=>row[0]),expected.map(shop=>shop.name));
   for(const {name,region,snapshot} of expected){
     const summary=book.summary.find(row=>row[0]===name);
     assert.equal(summary[1],region==='TH'?'泰国':'墨西哥');
@@ -132,8 +139,10 @@ async function verifyExport(page,expected,reviews=false){
     const item=(reviews?snapshot.reviews:snapshot.violations).records[0];
     assert.equal(details[3],reviews?item.review_text:item.reason);
     if(!reviews)assert.equal(details[6],String(item.appeal_status_label??item.appeal_status??'-'));
+    if(!reviews)assert.equal(details[5],item.suggestion||'-');
     assert.equal(details.at(-1),reviews?item.review_id:item.record_id);
   }
+  downloads++;
 }
 
 await fs.mkdir(out,{recursive:true});
@@ -158,6 +167,9 @@ try{
   const select=shop=>row(shop).locator('input');
   const details=page.locator('.health-details');
   const distribution=page.locator('.health-summary .health-distribution');
+  const bars=()=>distribution.locator('.health-score-bars progress').evaluateAll(items=>items.map(item=>item.value));
+  const suggestion=details.getByRole('button',{name:'查看官方建议'});
+  const dialog=page.locator('dialog.health-suggestion[open]');
   const metrics=()=>page.locator('.health-stat').evaluateAll(rows=>Object.fromEntries(rows.map(row=>[row.querySelector('dt').textContent,row.querySelector('dd').textContent])));
   const writes=()=>page.evaluate(()=>opsFixture.writes);
   const loaded=()=>page.locator('[data-health-action=shared][aria-pressed=true]').waitFor();
@@ -176,9 +188,28 @@ try{
         for(const width of [1366,1024,768,390,320]){
           await page.setViewportSize({width,height:768});
           const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll(
-            '.main,.ops-sync,.health-workspace,.health-sources,.health-filters,.health-stat-grid,.health-master-detail,.health-shops,.health-details,.health-shop-row button,.health-issue,.health-line'
+            '.main,.ops-sync,.health-workspace,.health-sources,.health-filters,.health-stat-grid,.health-master-detail,.health-shops,.health-details,.health-shop-row button,.health-issue,.health-line,.health-score-bars'
           )].filter(node=>node.scrollWidth>node.clientWidth+1).map(node=>[node.className,node.clientWidth,node.scrollWidth]));
           assert.deepEqual(overflow,[],mode+' '+theme+' '+density+' overflow at '+width);
+          if(mode==='violations'&&(width===320||width===1366)){
+            await suggestion.click();
+            assert.equal(await dialog.locator('h2').innerText(),'商品信息问题');
+            assert.equal(await dialog.locator('b').innerText(),'商品规格');
+            assert.match(await dialog.innerText(),/保留文字/);
+            assert.match(await dialog.innerText(),/完整结尾/);
+            assert.equal(await dialog.locator('script,style,iframe,img,[onclick]').count(),0);
+            assert.equal(await dialog.locator('a').count(),1);
+            assert.equal(await dialog.locator('a').getAttribute('rel'),'noopener noreferrer');
+            assert.equal(await dialog.evaluate(el=>el.clientWidth<=640&&el.clientWidth<=innerWidth*.92+1&&
+              el.querySelector('.modal-body').scrollWidth<=el.querySelector('.modal-body').clientWidth+1),true);
+            if(density==='standard'){
+              const name='suggestion-'+theme+'-'+width+'.png';
+              await page.screenshot({path:path.join(out,name),animations:'disabled'});shots.push(name);
+            }
+            await page.keyboard.press('Escape');
+            await dialog.waitFor({state:'detached'});
+            assert.equal(await suggestion.evaluate(el=>el===document.activeElement),true);
+          }
         }
       }
       await page.setViewportSize({width:1440,height:900});
@@ -189,6 +220,11 @@ try{
   assert.equal(await page.evaluate(()=>opsFixture.reads),0);
   assert.equal(await page.locator('[data-health-shop]').first().getAttribute('data-health-shop'),b.key);
   assert.match(await row(b).innerText(),/当前店铺/);
+  await verifyExport(page,[a,b,c]); // B is pinned ahead of A, the file still starts with A.
+  await action('sort').click();
+  assert.equal(await page.locator('[data-health-shop]').nth(1).getAttribute('data-health-shop'),c.key);
+  await verifyExport(page,[a,b,c]);
+  await action('sort').click();
   assert.doesNotMatch(await row(a).innerText(),/当前店铺/);
   await page.evaluate(()=>opsFixture.currentShopKey='');
   await action('refresh-shared').click();
@@ -198,7 +234,17 @@ try{
   assert.ok((await details.innerText()).includes(a.snapshot.violations.records[0].reason));
   assert.match(await details.innerText(),/申诉状态 模拟申诉状态/);
   assert.match(await row(a).innerText(),/违规 1 · 待处理 —/);
-  assert.match(await row(a).innerText(),/同步 \d/);
+  assert.match(await row(a).innerText(),/泰国 · 同步 1小时前/);
+  const exact=await page.evaluate(ms=>new Date(ms+8*3600000).toISOString().slice(0,16).replace('T',' '),now-3600000);
+  for(const item of [row(a),details])assert.equal(await item.locator('time').getAttribute('title'),exact);
+  assert.match(await details.innerText(),/最近同步 1小时前/);
+  assert.match(await details.innerText(),/店铺 ID \d+ · 泰国/);
+  assert.deepEqual(await bars(),[100,100,0,100,0]);
+  await filter('ignoreStatus').selectOption('ignored');
+  assert.deepEqual(await bars(),[0,0,0,0,0]);
+  assert.match(await distribution.innerText(),/健康分分布 · 共 0 店/);
+  await filter('ignoreStatus').selectOption('active');
+  await row(a).locator('button').click();
   const allViolations=await metrics();
   assert.deepEqual(Object.keys(allViolations),['已绑定店铺','有违规店铺','关店','违规记录','待处理/可申诉']);
   assert.equal(allViolations['关店'],'1');
@@ -206,20 +252,25 @@ try{
   assert.match(await page.locator('.health-metric-note').innerText(),/1 家店铺状态未知/);
   assert.ok(await filter('shopStatus').isEnabled());
   await screenshots('violations');
+  assert.equal(await page.evaluate(()=>opsFixture.reads),0);
+  assert.deepEqual(await writes(),[]);
   await filter('shopStatus').selectOption('normal');
   assert.equal(await page.locator('[data-health-shop]').count(),2);
   assert.equal(await row(a).count(),1);
   assert.match(await row(b).innerText(),/状态未知/);
-  assert.match(await distribution.innerText(),/健康分分布 · 2 家/);
+  assert.match(await distribution.innerText(),/健康分分布 · 共 2 店/);
+  assert.deepEqual(await bars(),[100,100,0,0,0]);
   await verifyExport(page,[a,b]);
   await filter('shopStatus').selectOption('banned');
   assert.equal(await page.locator('[data-health-shop]').count(),1);
   assert.match(await row(c).innerText(),/关店/);
   assert.match(await details.innerText(),/关店/);
+  assert.equal(await suggestion.count(),0);
   await filter('shopStatus').selectOption('all');
   await filter('minHealthScore').fill('180');
   assert.equal(await page.locator('[data-health-shop]').count(),1);
-  assert.match(await distribution.innerText(),/健康分分布 · 3 家/);
+  assert.match(await distribution.innerText(),/健康分分布 · 共 3 店/);
+  assert.deepEqual(await bars(),[100,100,0,100,0]);
   assert.deepEqual(await metrics(),allViolations);
   await filter('minHealthScore').fill('');
   await action('current').click();
@@ -232,26 +283,33 @@ try{
   await filter('keyword').fill(b.name);
   await verifyExport(page,[b]); // Click before debounce has to honor the displayed search.
   assert.match(await details.innerText(),/申诉状态代码 91/);
-  assert.match(await distribution.innerText(),/健康分分布 · 3 家/);
+  await suggestion.click();
+  assert.match(await dialog.innerText(),/暂无建议内容/);
+  await dialog.getByRole('button',{name:'关闭'}).click();
+  await dialog.waitFor({state:'detached'});
+  assert.match(await distribution.innerText(),/健康分分布 · 共 3 店/);
   assert.deepEqual(await metrics(),allViolations);
   await filter('keyword').fill('');
   await row(a).waitFor();
   await filter('country').selectOption('MX');
-  assert.match(await distribution.innerText(),/健康分分布 · 2 家/);
+  assert.match(await distribution.innerText(),/健康分分布 · 共 2 店/);
   assert.deepEqual(await metrics(),allViolations);
   await verifyExport(page,[b,c]);
   await select(b).check();
   await verifyExport(page,[b]);
   await action('ignore').click();
   await row(b).waitFor({state:'detached'});
-  assert.match(await distribution.innerText(),/健康分分布 · 1 家/);
+  assert.match(await distribution.innerText(),/健康分分布 · 共 1 店/);
   assert.deepEqual(await metrics(),allViolations);
   assert.deepEqual(await writes(),[{keys:[b.key],ignored:true}]);
   await filter('ignoreStatus').selectOption('all');
   await page.locator('[data-health-select-all]').check();
   assert.equal(await page.locator('[data-health-select]:checked').count(),2);
-  assert.match(await action('ignore').innerText(),/\(1\)/);
+  assert.match(await action('ignore').innerText(),/\(2\)/);
+  assert.equal(await action('sort').count(),0);
   await action('clear').click();
+  assert.equal(await action('sort').count(),1);
+  assert.equal(await action('ignore').count(),0);
   await filter('ignoreStatus').selectOption('ignored');
   await select(b).check();
   await action('restore').click();
@@ -272,6 +330,7 @@ try{
   await filter('sortBy').selectOption('negative_review_rate');
   assert.equal(await page.locator('[data-health-shop]').first().getAttribute('data-health-shop'),b.key);
   assert.match(await action('sort').innerText(),/商责差评率/);
+  await verifyExport(page,[a,b,c],true);
   assert.match(await row(b).innerText(),/商责差评率 2\.4%/);
   await row(b).locator('button').click();
   assert.ok((await details.innerText()).includes(b.snapshot.reviews.records[0].review_text));
@@ -349,18 +408,24 @@ try{
   await page.evaluate(()=>{opsFixture.delayRead=true;});
   await action('refresh-shared').click();
   await page.waitForFunction(()=>typeof opsFixture.release==='function');
+  await row(a).locator('button').click();
+  await suggestion.click();
+  await dialog.waitFor();
   await page.evaluate(()=>{opsFixture.signOut();opsFixture.release();});
   await page.locator('[data-health-sources]').waitFor({state:'detached'});
+  await page.locator('dialog.health-suggestion').waitFor({state:'detached'});
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   assert.equal(await page.locator('[data-health-sources]').count(),0);
   assert.equal(await page.locator('[data-health-select]:checked').count(),0);
   for(const shop of shops)assert.equal(await row(shop).count(),0);
   assert.deepEqual(await page.evaluate(()=>opsFixture.unexpected),[]);
   assert.deepEqual(errors,[]);
-  const report={passed:true,synthetic:true,shots,externalRequests:0,shops:shops.length,downloads:6,
+  const report={passed:true,synthetic:true,shots,externalRequests:0,shops:shops.length,downloads,
     widths:[1440,1366,1024,768,390,320],themes:['light','dark'],densities:['standard','compact'],
     checks:['current seller pinned without merchant health reads','explicit local read only','local/shared switch','country and reply filters','checked and filtered rows in both XLSX sheets',
-      'pending search at export','mixed selection count','removed selection cannot broaden export',
+      'pending search at export','mixed selection count and toolbar','removed selection cannot broaden export',
+      'source order across both sheets despite pinning and sorting','region and relative time with precise title',
+      'largest-group score bars including empty scope','safe formatted advice, empty, escape, focus and sign-out',
       'ignore/restore only checked shop','health setting off/on','late overview after sign out',
       'global totals vs distribution vs list','known and unknown shop status','shop sync and sorting metrics',
       'ordinary rate unavailable','typed appeal label and numeric fallback','review issue counts and ratios']};

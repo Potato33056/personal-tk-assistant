@@ -54,6 +54,26 @@ export function shopHealthPacer({now=Date.now,sleep=ms=>new Promise(resolve=>set
   return async()=>{const delay=last?last+1000-now():0;if(delay>0)await sleep(delay);last=now();};
 }
 
+// Aurora v3.3.2 tiktokRequestPacing also recognizes throttling in API messages.
+function isRateLimited(error) {
+  return error?.rateLimited === true || Number(error?.status) === 429 ||
+    /\b429\b|rate.?limit|too many requests|请求(过于|太)频繁|访问频繁/i.test(String(error?.message ?? error ?? ''));
+}
+
+function rateLimitError() {
+  return Object.assign(new Error('商家平台请求过于频繁，请稍后重试。'), {rateLimited:true});
+}
+
+function pageFailure(error) {
+  if (error?.scopeChanged || error?.manualVerification || error?.productReadMessage) throw error;
+  if (isRateLimited(error)) throw rateLimitError();
+  return error?.message || String(error || '商家页面请求未完成。');
+}
+
+function pageStatus({complete, pages, total, error, requestFailed}) {
+  return {complete, pages, total, error, ...(requestFailed ? {requestFailed} : {})};
+}
+
 export async function collectShopViolations(request,{assertCurrent=async()=>{}}={}){
   const records=[],ids=new Set();let total=0,complete=false,pages=0,error='';
   try{
@@ -66,8 +86,9 @@ export async function collectShopViolations(request,{assertCurrent=async()=>{}}=
       for(const record of data.records)if(!record.record_id||!ids.has(record.record_id)){if(record.record_id)ids.add(record.record_id);records.push(record);added++;}
       if(data.records.length<20||added===0){complete=records.length>=total;break;}
     }
-  }catch(failure){if(failure.scopeChanged||failure.manualVerification||failure.rateLimited)throw failure;error=failure.message;}
+  }catch(failure){error=pageFailure(failure);}
   return {records:pages?records:null,total:pages?(total||records.length):null,complete,pages,error,
+    ...(error ? {requestFailed:true} : {}),
     ...(pages&&!complete&&!error?{error:'违规记录达到原版读取边界或接口重复返回，当前仅显示已读取记录。'}:{})};
 }
 
@@ -85,8 +106,10 @@ export async function collectShopReviews(request,{assertCurrent=async()=>{},now=
       }
       if(data.reviews.length<50||older){complete=true;break;}
     }
-  }catch(failure){if(failure.scopeChanged||failure.manualVerification||failure.rateLimited)throw failure;error=failure.message;}
-  return {reviews:pages?reviews:null,total:pages?(total||reviews.length):null,cutoffTime,complete,pages,error:!complete&&!error?'评价记录达到原版20页读取边界，当前仅显示已读取的近30天记录。':error};
+  }catch(failure){error=pageFailure(failure);}
+  return {reviews:pages?reviews:null,total:pages?(total||reviews.length):null,cutoffTime,complete,pages,
+    ...(error ? {requestFailed:true} : {}),
+    error:!complete&&!error?'评价记录达到原版20页读取边界，当前仅显示已读取的近30天记录。':error};
 }
 
 // Aurora v3.3.2 caches the entire violation list and score independently, from
@@ -100,7 +123,8 @@ async function reuseHealthRead(key, load, {completion, verifyIdentity, now}) {
   if (cached && cached.expiresAt > now()) {
     // Every reader acquires the list before the score. Wait for the source's
     // identity check in that order, never for a later reader of this same key.
-    const failure = await cached.completion;
+    const {failure, throttle} = await cached.completion || {};
+    if (throttle) throw throttle;
     if (!failure && cached.value !== undefined) return cached.value;
     if (failure?.manualVerification || failure?.rateLimited || failure?.productReadMessage) throw failure;
     // An incomplete result or stale source tab says nothing about this tab.
@@ -121,7 +145,12 @@ async function reuseHealthRead(key, load, {completion, verifyIdentity, now}) {
       entry.value = value;
       entry.expiresAt = now() + healthReadLifetime;
       setTimeout(discard, healthReadLifetime).unref?.();
-      completion.then(failure => { if (failure) discard(); });
+      completion.then(({failure}) => {
+        if (failure) discard();
+        // Only callers already waiting on this read must stop with its limit.
+        // A fresh operation can still reuse a verified list or score.
+        else entry.completion = null;
+      });
     }
     return value;
   } catch (error) {
@@ -148,7 +177,7 @@ export async function readShopHealth(options={},pageUrl,pageContext,assertPage,r
     if(!result)throw new Error('商家页面未能完成'+labels[kind]+'请求，请重试。');
     let payload;try{payload=parseSellerJson(result.text);}catch{/* Verification headers also apply to HTML challenges. */}
     if(result.challenge||Number(payload?.code)===10000)throw Object.assign(new Error('请在商家后台完成人工验证，再重新读取店铺健康数据。'),{manualVerification:true});
-    if(result.status===429)throw Object.assign(new Error('商家平台请求过于频繁，请稍后重试。'),{rateLimited:true});
+    if(Number(result.status)===429)throw rateLimitError();
     if(!result.ok)throw new Error('获取'+labels[kind]+'失败: HTTP '+result.status);
     if(payload?.code!==0&&!(kind==='score'&&Number(payload?.code)===0))throw new Error(payload?.message||'获取'+labels[kind]+'失败');
     if(kind==='violations'){
@@ -175,11 +204,23 @@ export async function readShopHealth(options={},pageUrl,pageContext,assertPage,r
   let finishRead;
   const completion = new Promise(resolve => { finishRead = resolve; });
   const owner = {completion, verifyIdentity, now};
-  async function optional(load) {
+  const errors = {};
+  let throttle;
+  let skipReason = '';
+  async function optional(kind, load) {
+    if (skipReason) {
+      errors[kind] = skipReason + '，本次未读取' + labels[kind] + '。';
+      return null;
+    }
     try { return await load(); }
     catch (error) {
-      if (error.scopeChanged || error.manualVerification || error.rateLimited || error.productReadMessage) throw error;
-      warnings.push(error.message);
+      if (error?.scopeChanged || error?.manualVerification || error?.productReadMessage) throw error;
+      if (isRateLimited(error)) {
+        throttle = rateLimitError();
+        skipReason = '商家平台限流';
+      }
+      errors[kind] = throttle?.message || error?.message || String(error || '商家页面请求未完成。');
+      warnings.push(errors[kind]);
       return null;
     }
   }
@@ -187,21 +228,35 @@ export async function readShopHealth(options={},pageUrl,pageContext,assertPage,r
     const violations = await reuseHealthRead('violations' + scope,
       () => collectShopViolations(paging => request('violations', paging), {assertCurrent}), owner);
     if (violations.error) warnings.push(violations.error);
+    // The violation list is required. A local reader may inspect earlier pages
+    // but a failed page stops collection and disqualifies the sync snapshot.
+    if (violations.requestFailed) skipReason = '违规记录读取失败';
     await assertCurrent();
-    const score = await optional(() => reuseHealthRead('score' + scope, () => request('score'), owner));
+    const score = await optional('score', () => reuseHealthRead('score' + scope, () => request('score'), owner));
     await assertCurrent();
-    const reviews = await collectShopReviews(paging => request('reviews', paging), {assertCurrent, now: startedAt});
-    if (reviews.error) warnings.push(reviews.error);
-    const stats = await optional(() => request('stats'));
+    const reviews = await optional('reviews', () =>
+      collectShopReviews(paging => request('reviews', paging), {assertCurrent, now: startedAt}));
+    if (reviews?.error) warnings.push(reviews.error);
+    const stats = await optional('stats', () => request('stats'));
     const finalIdentity = await verifyIdentity();
-    finishRead(null);
     const finishedAt = now();
     const shopContext = {...context, shopName:finalIdentity.name, shopStatus:finalIdentity.shopStatus};
-    return {context, shop:currentHealthShop(shopContext, {violations,reviews,score,stats}, finishedAt), warnings,
-      readStatus:{violations:{complete:violations.complete,pages:violations.pages,total:violations.total,error:violations.error},
-        reviews:{complete:reviews.complete,pages:reviews.pages,total:reviews.total,cutoffTime:reviews.cutoffTime,error:reviews.error},score:score!==null,stats:stats!==null},startedAt,finishedAt};
+    const shop = currentHealthShop(shopContext, {violations,reviews,score,stats}, finishedAt);
+    const reviewStatus = reviews ? {...pageStatus(reviews), cutoffTime:reviews.cutoffTime} : {
+      complete:false, pages:0, total:null, cutoffTime:startedAt - 30 * 86400000, error:errors.reviews
+    };
+    finishRead({throttle});
+    return {
+      context, shop, warnings,
+      readStatus:{
+        violations:pageStatus(violations), reviews:reviewStatus,
+        score:score !== null, stats:stats !== null,
+        scoreError:errors.score || '', statsError:errors.stats || '', rateLimited:Boolean(throttle)
+      },
+      startedAt, finishedAt
+    };
   } catch (error) {
-    finishRead(error);
+    finishRead({failure:error});
     throw error;
   }
 }

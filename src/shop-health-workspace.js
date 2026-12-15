@@ -1,10 +1,16 @@
-import {filterHealthShops,sortHealthShops,shopHealthKey,shopHealthName,healthScoreGroup,formatHealthRate,healthExportSheets,sharedHealthShop,sharedHealthSummary} from './shop-health-model.js';
+import {filterHealthShops,sortHealthShops,shopHealthKey,shopHealthName,healthScoreDistribution,healthRegionLabel,healthSyncTime,formatHealthRate,healthExportSheets,sharedHealthShop,sharedHealthSummary} from './shop-health-model.js';
+import {openHealthSuggestion,violationTitle} from './shop-health-suggestion.js';
 import {shopHealthWorkbook} from './shop-health-export.js';
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const safeImage=value=>{try{const url=new URL(value);return url.protocol==='https:'?url.href:'';}catch{return '';}};
 const display=value=>value==null?'—':String(value);
 const dateLabel=value=>{if(!value)return '-';const date=new Date(typeof value==='number'&&value<1e12?value*1000:value);return Number.isFinite(date.getTime())?date.toLocaleString():'-';};
 const shownDate=value=>{const label=dateLabel(value);return label==='-'?'—':label;};
+function syncTime(value){
+  const time=healthSyncTime(value);
+  return time?`<time datetime="${time.iso}" title="${time.exact}">${time.relative}</time>`:'—';
+}
+const scoreLabels={normal:'正常 ≥180',warning:'警告 80~180',danger:'危险 1~80',zero:'0 分',unknown:'未同步'};
 const sortLabels={health_score:'健康分',basic_negative_review_rate:'差评率',negative_review_rate:'商责差评率',negative_review_count:'差评数'};
 const categories=[['service','服务问题'],['product','商品问题'],['other','其他问题']];
 const disabled=label=>`<button type="button" disabled title="仅在已绑定店铺中可用">${esc(label)}</button>`;
@@ -31,7 +37,9 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   // Keep the user's sort preference even if a snapshot does not supply the ordinary rate.
   const hasBasicRate=()=>source().some(row=>Number.isFinite(row.basic_negative_review_rate));
   const sortKey=()=>state.filters[mode].sortBy==='basic_negative_review_rate'&&!hasBasicRate()?'negative_review_count':state.filters[mode].sortBy;
-  const rows=()=>sortHealthShops(filterHealthShops(source(),state.filters[mode]),{...state.filters[mode],sortBy:sortKey(),currentKey:currentKey()});
+  // Aurora exports the filtered source order. Sorting and pinning only affect the screen.
+  const filteredRows=()=>filterHealthShops(source(),state.filters[mode]);
+  const rows=()=>sortHealthShops(filteredRows(),{...state.filters[mode],sortBy:sortKey(),currentKey:currentKey()});
   function select(key,label,options,unavailable=''){
     const selected=key==='sortBy'?sortKey():state.filters[mode][key];
     return `<label class="field">${esc(label)}<select data-health-filter="${key}" ${unavailable?'disabled title="'+esc(unavailable)+'"':''}>${options.map(([value,name,disabled])=>
@@ -82,8 +90,8 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   }
   const chosen=()=>source().filter(shop=>state.selected.has(shopHealthKey(shop)));
   function ignoreTargets(){
-    const selected=chosen(),active=selected.filter(shop=>!shop.ignored);
-    return {restore:!active.length,targets:active.length?active:selected};
+    const targets=chosen();
+    return {restore:targets.every(shop=>shop.ignored),targets};
   }
   function ignoreControl(){
     if(!isShared())return disabled('忽略')+disabled('移除忽略')+(sharedHealth?'':disabled('开启店铺健康统计'));
@@ -93,7 +101,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   }
   function shopLabel(row,sortBy){
     const name=`<strong>${esc(shopHealthName(row))}</strong>`;
-    if(!isShared())return name+`<span>当前店铺 · ${esc(row.region_code)}</span>`;
+    if(!isShared())return name+`<span>当前店铺 · ${esc(healthRegionLabel(row))}</span>`;
     const metric=sortBy==='negative_review_count'?
       (row.negative_review_count===0?'好评 '+display(row.positive_review_count):'差评 '+display(row.negative_review_count)):
       sortLabels[sortBy]+' '+(reviews?formatHealthRate(row[sortBy]):display(row.health_score));
@@ -101,17 +109,19 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       `违规 ${display(row.violation_count)} · 待处理 ${display(row.actionable_record_count)}`;
     const flags=[shopHealthKey(row)===currentKey()?'当前店铺':'',row.ignored?'已忽略':'',row.shop_status===3?'关店':row.shop_status==null?'状态未知':''].filter(Boolean);
     return `<span class="health-shop-title">${name}<b>${esc(metric)}</b></span>
-      <span>${esc(row.region_code)} · 同步 ${esc(shownDate(row.latest_sync_time))}</span>
+      <span>${esc(healthRegionLabel(row))} · 同步 ${syncTime(row.latest_sync_time)}</span>
       <span>${esc(counts)}</span>${flags.length?`<span class="health-shop-flags">${flags.join(' · ')}</span>`:''}`;
   }
   function resultsMarkup(all){
     const filter=state.filters[mode],sortBy=sortKey(),shop=all.find(shop=>shopHealthKey(shop)===state.selectedShop)||all[0];
     if(shop)state.selectedShop=shopHealthKey(shop);
+    const tools=isShared()&&state.selected.size
+      ? ignoreControl()+'<button type="button" data-health-action="clear">取消选择</button>'
+      : `<button type="button" data-health-action="sort">${esc(sortLabels[sortBy]+' '+(filter.direction==='desc'?'高→低':'低→高'))}</button>`;
     return `<section class="surface health-shops" aria-label="店铺列表"><div class="toolbar health-shop-head"><label class="check"><input type="checkbox" data-health-select-all ${all.length&&all.every(shop=>state.selected.has(shopHealthKey(shop)))?'checked':''} ${!all.length?'disabled':''}>全选</label>
-      <button type="button" data-health-action="sort">${esc(sortLabels[sortBy]+' '+(filter.direction==='desc'?'高→低':'低→高'))}</button></div>
-      ${isShared()&&state.selected.size?`<div class="toolbar health-shop-actions">${ignoreControl()}<button type="button" data-health-action="clear">取消选择</button></div>`:''}
+      ${tools}</div>
       ${all.length?all.map(row=>`<div class="toolbar health-shop-row">
-        <input type="checkbox" data-health-select="${esc(shopHealthKey(row))}" aria-label="选择${isShared()?esc(shopHealthName(row)+' '+row.region_code):'当前店铺'}" ${state.selected.has(shopHealthKey(row))?'checked':''}>
+        <input type="checkbox" data-health-select="${esc(shopHealthKey(row))}" aria-label="选择${isShared()?esc(shopHealthName(row)+' '+healthRegionLabel(row)):'当前店铺'}" ${state.selected.has(shopHealthKey(row))?'checked':''}>
         <button type="button" data-health-shop="${esc(shopHealthKey(row))}" aria-current="${row===shop}">
           ${shopLabel(row,sortBy)}
         </button></div>`).join(''):`<p class="secondary-empty">${isShared()&&!state.shops.length?'请在商家后台同步当前店铺完成首次绑定':isShared()||state.data?'没有符合条件的店铺':'尚未读取店铺列表'}</p>`}
@@ -119,7 +129,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       <section class="surface health-details" aria-label="${reviews?'差评':'违规'}明细">${shop?details(shop):'<p class="secondary-empty">选择一个店铺查看健康明细</p>'}</section>`;
   }
   function refreshResults(){
-    if(isShared()){render({preserveFilters:true});return;}
+    if(isShared()||!reviews){render({preserveFilters:true});return;}
     const all=rows(),results=host.querySelector('.health-master-detail');
     const markup=resultsMarkup(all);
     if(drawnResults!==markup){results.innerHTML=markup;drawnResults=markup;}
@@ -143,6 +153,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   }
   function render({preserveFilters=false}={}){
     if(rendering)return;
+    if(!preserveFilters)host.querySelector?.('dialog.health-suggestion[open]')?.close();
     if(localCollapsed){
       host.innerHTML=`<div class="health-workspace"><div class="health-line">
         <button type="button" data-health-action="read" ${!canRead||local.loading?'disabled':''}>仅读取当前店铺</button>
@@ -162,7 +173,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     const affected=count==null?null:Number(count>0);
     // Aurora v3.3.2 computes the distribution before keyword and score filtering.
     // The product-issue tile belongs to that distribution, the other tiles to all bound shops.
-    const distributionRows=isShared()?filterHealthShops(source(),{...filter,keyword:'',minHealthScore:undefined}):all;
+    const distributionRows=filterHealthShops(source(),{...filter,keyword:'',minHealthScore:undefined});
     const summary=isShared()?sharedHealthSummary(source(),mode,distributionRows):null;
     const basicRateAvailable=reviews&&hasBasicRate();
     const statusKnown=summary?summary.statusCoverage>0:[2,3].includes(loaded?.shop_status);
@@ -172,7 +183,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     const note=[scopeNote,statusNote,summary?.incomplete?'数据不完整，仅统计已取得的内容。':'',
       sharedHealth&&!isShared()?'仅显示当前店铺。':'缺失值显示 —。',
       reviews?'近 30 天差评只计 1–2 星，问题分布取自 TikTok 商责数据，回复状态按店铺筛选。':'申诉资格和期限以每条违规的明细为准。'].join('');
-    const countries=[...new Map(source().map(shop=>[shop.seller_shop_region,shop.country_name||shop.seller_shop_region])).entries()].sort();
+    const countries=[...new Map(source().map(shop=>[shop.seller_shop_region||shop.region_code||'-',healthRegionLabel(shop)]))].filter(([code])=>code!=='-').sort();
     if(filter.country&&!countries.some(([code])=>code===filter.country))countries.push([filter.country,filter.country+'（暂无店铺）']);
     const stats=summary?summary.stats:reviews?[
       ['近30天差评',count],['商责差评率',formatHealthRate(loaded?.negative_review_rate)],['商品问题',loaded?.negative_review_stats?.product_count],
@@ -192,7 +203,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       ${sharedHealth?'':`<button type="button" class="primary" data-health-action="read" ${!canRead||state.loading?'disabled':''}>同步当前店铺</button>`}${isShared()?`<button type="button" data-health-action="refresh-shared" ${state.loading?'disabled':''}>刷新列表</button>`:`<button type="button" data-health-action="read" ${!canRead||state.loading?'disabled':''}>${shared?'刷新当前店数据':'刷新'}</button>`}</div>
       </div>
       <dl class="health-stat-grid ${summary?'health-stat-shared':''}">${stats.map(([label,value])=>`<div class="health-stat"><dt>${esc(label)}</dt><dd>${esc(display(value))}</dd></div>`).join('')}</dl>
-      <div class="health-distribution"><h2>${reviews?'差评问题分布':'健康分分布'}${summary?' · '+distributionRows.length+' 家'+(reviews?' · 共 '+esc(display(summary.issues.total))+' 条':''):''}</h2><div class="health-distribution-items">${distribution(loaded,distributionRows,summary)}</div></div>
+      <div class="health-distribution"><h2>${reviews?'差评问题分布':'健康分分布'}${summary?(reviews?' · '+distributionRows.length+' 家 · 共 '+esc(display(summary.issues.total))+' 条':' · 共 '+distributionRows.length+' 店'):''}</h2><div class="health-distribution-items">${distribution(loaded,distributionRows,summary)}</div></div>
       <p class="muted health-metric-note">${esc(note)}</p>
       </section>
       <section class="surface health-filters" aria-label="筛选店铺"><div class="fields">
@@ -261,9 +272,8 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
         return issueMetric(key,label,issues[key],comparable?issueRatio(issues[key],issues.total):null);
       }).join('');
     }
-    const groups=(summary?all:[shop]).map(row=>healthScoreGroup(row.health_score));
-    return [['normal','正常 ≥180'],['warning','警告 >80 且 <180'],['danger','危险 1–80'],['zero','0 分'],['unknown','未同步']].map(([key,label])=>
-      `<span class="${groups.includes(key)?'health-'+key:''}">${esc(label)} <b>${groups.filter(group=>group===key).length}</b></span>`).join('');
+    return `<div class="health-score-bars">${healthScoreDistribution(all).map(({key,count,width})=>
+      `<div class="health-score-${key}">${scoreLabels[key]} <b>${count}</b><progress aria-hidden="true" max="100" value="${width}"></progress></div>`).join('')}</div>`;
   }
   function image(value,label){const url=safeImage(value);return url?`<button type="button" data-action="preview-product-image" data-image="${esc(url)}" aria-label="预览${esc(label)}"><img src="${esc(url)}" alt="${esc(label)}" loading="lazy" referrerpolicy="no-referrer" width="72" height="72"></button>`:'';}
   function reviewItem(review){
@@ -280,16 +290,16 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       </div></div>
     </article>`;
   }
-  function violationItem(record){
+  function violationItem(record,index){
     return `<article>
-      <div class="health-line"><h3>${esc(record.violation_type||record.reason||record.record_id)}</h3>
+      <div class="health-line"><h3>${esc(violationTitle(record))}</h3>
         ${typeof record.can_appeal==='boolean'?`<span class="health-state ${record.can_appeal?'health-warning':''}">${record.can_appeal?'可申诉':'不可申诉'}</span>`:''}
         <span>${esc(dateLabel(record.violation_create_time))}</span></div>
       <p>原因　${esc(record.reason||'—')}</p><p>处罚　${esc(record.punishment||'—')}</p>
       <div class="health-line"><span>申诉期限 ${record.appeal_deadline?esc(dateLabel(record.appeal_deadline)):'—'}</span>
         ${record.appeal_status_label?`<span>申诉状态 ${esc(record.appeal_status_label)}</span>`:record.appeal_status!=null?`<span>申诉状态代码 ${esc(record.appeal_status)}</span>`:''}</div>
       <div class="health-line"><span>记录 ID ${esc(record.record_id||'—')}</span><span>执法 ID ${esc(record.enforcement_plan_id||'—')}</span></div>
-      ${record.suggestion?`<details><summary>查看官方建议</summary><p class="health-reply">${esc(record.suggestion)}</p></details>`:''}
+      ${record.suggestion?`<button type="button" data-health-suggestion="${index}" aria-haspopup="dialog">查看官方建议</button>`:''}
     </article>`;
   }
   function details(shop){
@@ -298,17 +308,17 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     const observed=reviews?shop.reviewUpdated:shop.violationUpdated;
     const stale=reviews?shop.reviewStale:shop.violationStale;
     const section=reviews?'差评':'违规';
-    const syncInfo=['最近同步 '+shownDate(shop.latest_sync_time),
-      !observed?section+'暂无已同步数据':observed!==shop.latest_sync_time?section+'数据时间 '+shownDate(observed):'',
+    const syncInfo=['最近同步 '+syncTime(shop.latest_sync_time),
+      !observed?section+'暂无已同步数据':observed!==shop.latest_sync_time?section+'数据时间 '+esc(shownDate(observed)):'',
       stale?section+'最近读取失败或未读完':'',shop.ignored?'已忽略，暂停同步':''].filter(Boolean).join(' · ');
     const summary=reviews?
       `近30天差评 ${esc(display(shop.negative_review_count))} · 中评 ${esc(display(shop.neutral_review_count))} · 好评 ${esc(display(shop.positive_review_count))} · 差评率 ${esc(formatHealthRate(shop.basic_negative_review_rate))} · 商责差评率 ${esc(formatHealthRate(shop.negative_review_rate))} · 最近差评 ${esc(shownDate(shop.latest_negative_review_time))}`:
       `违规记录 ${esc(display(shop.violation_count))} · 待处理/可申诉 ${esc(display(shop.actionable_record_count))} · 最近违规 ${esc(shownDate(shop.latest_violation_time))}`;
     const name=shopHealthName(shop);
     const head=`<div class="health-detail-head">
-      <div class="health-line"><h2>${esc(name)}</h2>${shop.shop_name&&shop.shop_name!==name?`<span>${esc(shop.shop_name)}</span>`:''}<span>店铺 ID ${esc(shop.shop_id)} · ${esc(shop.region_code)}</span><span>健康分 ${esc(display(shop.health_score))}</span>${shop.shop_status===3?'<span class="health-state health-danger">关店</span>':''}</div>
+      <div class="health-line"><h2>${esc(name)}</h2>${shop.shop_name&&shop.shop_name!==name?`<span>${esc(shop.shop_name)}</span>`:''}<span>店铺 ID ${esc(shop.shop_id)} · ${esc(healthRegionLabel(shop))}</span><span>健康分 ${esc(display(shop.health_score))}</span>${shop.shop_status===3?'<span class="health-state health-danger">关店</span>':''}</div>
       <p>${summary}</p>
-      ${isShared()?`<p class="${stale?'health-incomplete':''}">${esc(syncInfo)}</p>`:''}
+      ${isShared()?`<p class="${stale?'health-incomplete':''}">${syncInfo}</p>`:''}
       ${list&&!complete?'<p class="health-incomplete">记录未读完，仅展示已读取的明细。</p>':''}
       ${isShared()&&reviews?`<div class="health-distribution health-shop-issues"><h3>差评问题拆分 · 商责差评 ${esc(display(shop.negative_review_stats?.total_count))}</h3><div class="health-distribution-items">${shopIssues(shop)}</div></div>`:''}
     </div>`;
@@ -344,6 +354,11 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   }
   host.addEventListener('click',async event=>{
     const target=event.target.closest('button');if(!target)return;
+    if(target.dataset.healthSuggestion!==undefined&&!reviews){
+      const shop=source().find(row=>shopHealthKey(row)===state.selectedShop);
+      openHealthSuggestion(host,target,shop?.recent_records?.[target.dataset.healthSuggestion],signal);
+      return;
+    }
     const action=target.dataset.healthAction;
     if(action==='current'||action==='shared'){
       if(!shared)return;
@@ -361,7 +376,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     if(target.dataset.healthShop){state.selectedShop=target.dataset.healthShop;render();}
     if(target.dataset.healthAction==='export'){
       if(commitKeyword())render({preserveFilters:true});
-      const shops=state.selected.size?chosen():rows();
+      const shops=state.selected.size?chosen():filteredRows();
       if(!shops.length||state.loading||invalidSelection())return;
       const sheets=healthExportSheets(shops,mode,{selected:state.selected,formatDate:dateLabel});
       download(shopHealthWorkbook(sheets),`店铺健康_${shops.length}店_${new Date().toISOString().replace(/\D/g,'').slice(0,12)}.xlsx`,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -371,7 +386,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     const target=event.target,key=target.dataset.healthFilter;
     if(key&&target.matches('select')){state.filters[mode][key]=target.value;refreshResults();}
     if(key&&target.matches('input[type="number"]'))target.value=state.filters[mode][key]??'';
-    if(target.hasAttribute('data-health-select-all')){commitKeyword();state.selected=target.checked?new Set(rows().map(shopHealthKey)):new Set();render();}
+    if(target.hasAttribute('data-health-select-all')){commitKeyword();state.selected=target.checked?new Set(filteredRows().map(shopHealthKey)):new Set();render();}
     if(target.dataset.healthSelect){if(target.checked)state.selected.add(target.dataset.healthSelect);else state.selected.delete(target.dataset.healthSelect);render();}
   },{signal});
   let debounce;

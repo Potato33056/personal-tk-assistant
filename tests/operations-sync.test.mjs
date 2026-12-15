@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createOperationsBridge} from '../src/operations-bridge.js';
-import {HEALTH_SYNC_INTERVAL, operationsShopKey} from '../src/operations-model.js';
+import {HEALTH_SYNC_INTERVAL, operationsShopKey, mergeOperationsSnapshot} from '../src/operations-model.js';
 
 const sixHours = 6 * 60 * 60 * 1000;
 const seller = {
@@ -45,6 +45,7 @@ function fixture(t) {
       return Response.json(state.enabled ? {sequence: state.starts} : {skipped:'disabled'});
     }
     assert.equal(route, 'sync/finish');
+    state.snapshot = JSON.parse(init.body).snapshot;
     state.finishes++;
     return Response.json({saved:true});
   });
@@ -63,6 +64,7 @@ function fixture(t) {
       state.reads++;
       if (state.failRead) throw new Error('模拟中断');
       await state.duringRead?.();
+      if (state.readResult) return state.readResult;
       return {
         finishedAt: state.time, shop: {recent_records:[], recent_negative_reviews:[]},
         readStatus: {violations: {complete:true}, reviews: {complete:true}}
@@ -79,6 +81,46 @@ function fixture(t) {
     alarm: () => alarm({name:'operations-health-sync'})
   });
 }
+
+test('52, 61: a failed violation page sends only failure markers, never partial records or a success count', async t => {
+  const f = fixture(t);
+  f.readResult = {
+    finishedAt:f.time, shop:{recent_records:[{record_id:'local-only'}]},
+    readStatus:{violations:{complete:false, requestFailed:true, error:'违规列表第二页失败'}}
+  };
+  await assert.rejects(f.manual(), /违规列表第二页失败/);
+  assert.equal(f.finishes, 1);
+  assert.deepEqual(Object.keys(f.snapshot).sort(), ['reviews','score','stats','violations']);
+  for (const part of Object.values(f.snapshot)) assert.deepEqual(part, {error:'违规列表第二页失败'});
+  assert.equal((await f.auto()).skipped, 'interval');
+});
+
+test('44, 52, 61: preserve complete sections on optional failures and report only actual errors', async t => {
+  const f = fixture(t);
+  const status = {violations:{complete:true}, score:false, scoreError:'分数读取失败',
+    reviews:{complete:false, requestFailed:true, error:'评价翻页失败'}, stats:false, statsError:''};
+  f.readResult = {
+    finishedAt:f.time, readStatus:status,
+    shop:{recent_records:[{record_id:'new'}], recent_negative_reviews:[{star_level:1, review_id:'local-only'}]}
+  };
+  const receipt = await f.manual();
+  assert.deepEqual(receipt.problems, ['健康分','差评']);
+  assert.equal(receipt.recordCount, 1);
+  assert.equal(f.snapshot.reviews.records, null);
+  assert.equal(f.snapshot.score.error, status.scoreError);
+  const old = {complete:true, observedAt:f.time-1};
+  const merged = mergeOperationsSnapshot({score:{...old, value:0}, reviews:{...old, records:[{review_id:'old'}]}}, f.snapshot);
+  assert.equal(merged.reviews.attempt, 'failed');
+  assert.equal(merged.reviews.records[0].review_id, 'old');
+  assert.equal(merged.score.value, 0);
+  assert.equal(merged.violations.records[0].record_id, 'new');
+  Object.assign(status, {rateLimited:true, statsError:'限流，未读取'});
+  const limit = await f.manual();
+  assert.equal(limit.rateLimited, true);
+  assert.deepEqual(limit.problems, ['健康分','差评','商责差评率']);
+  assert.equal(f.snapshot.stats.error, status.statsError);
+  assert.equal(limit.recordCount, 1);
+});
 
 test('39, 55: overview uses the observed tab identity only within its original account and page epoch', async t => {
   const f = fixture(t);

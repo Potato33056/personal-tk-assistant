@@ -31,10 +31,11 @@ export function operationsSnapshot({shop, readStatus, finishedAt}) {
     observedAt: finishedAt,
     ...(Object.hasOwn(shop, 'shop_status') ? {shop_status: [2, 3].includes(shop.shop_status) ? shop.shop_status : null} : {}),
     violations: {records: shop.recent_records?.map(record => pick(record, violationFields)) ?? null, ...readStatus.violations},
-    reviews: {records: shop.recent_negative_reviews?.filter(record => [1, 2, '1', '2'].includes(record?.star_level))
+    // Failed review pages are inspectable locally, but never sync a subset as the latest reviews.
+    reviews: {records: readStatus.reviews.requestFailed ? null : shop.recent_negative_reviews?.filter(record => [1, 2, '1', '2'].includes(record?.star_level))
       .map(record => pick(record, reviewFields)) ?? null, ...readStatus.reviews, ...counts},
-    score: {value: shop.health_score, complete: readStatus.score},
-    stats: {value: shop.negative_review_stats, complete: readStatus.stats}
+    score: {value: shop.health_score, complete: readStatus.score, ...(readStatus.scoreError ? {error: readStatus.scoreError} : {})},
+    stats: {value: shop.negative_review_stats, complete: readStatus.stats, ...(readStatus.statsError ? {error: readStatus.statsError} : {})}
   };
 }
 

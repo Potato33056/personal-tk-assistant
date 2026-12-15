@@ -169,19 +169,32 @@ test('42: a waiting tab rechecks its own shop before retrying and cannot loop wh
   assert.equal(calls.score, 0);
 });
 
-test('42: a waiting tab stops on verification or throttling even after the list and score were read', async () => {
+test('42/52: stop waiting tabs on verification or throttling and keep only verified successes', async () => {
   for (const flag of ['manualVerification', 'rateLimited']) {
     const {calls, read} = fixture(flag);
     const blocked = read({load:kind => {
       if (kind === 'reviews') throw Object.assign(new Error('blocked'), {[flag]:true});
       return data[kind];
     }});
-    const results = await Promise.allSettled([blocked, read()]);
-    for (const result of results) {
-      assert.equal(result.status, 'rejected');
-      assert.equal(result.reason[flag], true);
+    const [source, other] = await Promise.allSettled([blocked, read()]);
+    assert.equal(other.status, 'rejected');
+    assert.equal(other.reason[flag], true);
+    if (flag === 'manualVerification') {
+      assert.equal(source.status, 'rejected');
+      assert.equal(source.reason.manualVerification, true);
+      assert.deepEqual(calls, {violations:1, score:1, reviews:1, stats:0, identity:2});
+      await read();
+      assert.equal(calls.violations, 2);
+      assert.equal(calls.score, 2);
+    } else {
+      assert.equal(source.status, 'fulfilled');
+      assert.equal(source.value.readStatus.rateLimited, true);
+      assert.equal(source.value.readStatus.violations.complete, true);
+      assert.equal(source.value.readStatus.score, true);
+      assert.deepEqual(calls, {violations:1, score:1, reviews:1, stats:0, identity:3});
+      await read();
+      assert.deepEqual(calls, {violations:1, score:1, reviews:2, stats:1, identity:5});
     }
-    assert.deepEqual(calls, {violations:1, score:1, reviews:1, stats:0, identity:2});
   }
 });
 

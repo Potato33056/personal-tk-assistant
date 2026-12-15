@@ -242,8 +242,16 @@ try{
     for(const value of [info.type,info.reason,info.enforcement_expression.enforcement_descriptions[0],row.strategy_information.enforcement_plan_id,
       index?dates.secondViolation:dates.firstViolation])assert.ok(violations[index].includes(value),value);
   }
-  await details.locator('summary').first().click();
-  assert.ok((await details.innerText()).includes(records[0].static_expression.SuggestionWithoutSor));
+  const suggestion=details.getByRole('button',{name:'查看官方建议'});
+  assert.equal(await suggestion.count(),1);
+  assert.equal(await details.locator('article').last().locator('[data-health-suggestion]').count(),0);
+  await suggestion.click();
+  const advice=page.getByRole('dialog',{name:records[0].static_expression.type});
+  assert.ok((await advice.innerText()).includes(records[0].static_expression.SuggestionWithoutSor));
+  await advice.getByRole('button',{name:'关闭'}).click();
+  await advice.waitFor({state:'detached'});
+  assert.equal(await suggestion.evaluate(node=>document.activeElement===node),true);
+  assert.equal((await reads()).length,1);
   const violationStats=await filtersAndLayout('violations');
   await checkDownload(page,action('export'),'violations',dates);
   await all.uncheck();

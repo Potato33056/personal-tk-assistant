@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readSourceReference,sourceOnly} from './source-reference.mjs';
 import {normalizeViolationRecord,normalizeViolationResponse,normalizeReviewRecord,normalizeReviewResponse,normalizeNegativeReviewStats,normalizeHealthScore,currentHealthShop,
-  filterHealthShops,sortHealthShops,shopHealthKey,healthScoreGroup,healthExportSheets,formatHealthRate} from '../src/shop-health-model.js';
+  filterHealthShops,sortHealthShops,shopHealthKey,healthScoreGroup,healthExportSheets,formatHealthRate,healthRegionLabel,healthSyncTime,healthScoreDistribution} from '../src/shop-health-model.js';
 import {buildShopHealthRequest,collectShopReviews,collectShopViolations,readShopHealth} from '../src/shop-health-adapter.js';
 import {shopHealthWorkbook} from '../src/shop-health-export.js';
 import {mountShopHealthWorkspace} from '../src/shop-health-workspace.js';
@@ -166,6 +166,37 @@ test('filters and sorting preserve source strict score, inclusive count, null-la
   assert.equal(formatHealthRate(.001),'0.10%');assert.equal(formatHealthRate(null),'—');
 });
 
+test('47: normalize the five score bars by the largest count, retaining zero and missing groups',()=>{
+  const rows=[180,181,182,81,179,80,0,null,NaN].map(health_score=>({health_score}));
+  const bars=healthScoreDistribution(rows);
+  assert.deepEqual(bars.map(bar=>bar.key),['normal','warning','danger','zero','unknown']);
+  assert.deepEqual(bars.map(bar=>bar.count),[3,2,1,1,2]);
+  assert.deepEqual(bars.map(bar=>bar.width),[100,67,33,33,67]);
+  assert.deepEqual(healthScoreDistribution([]).map(bar=>bar.width),[0,0,0,0,0]);
+});
+
+test('48: seller region precedes region code and unknown regions stay searchable',()=>{
+  const local={seller_shop_region:'LOCAL-MY',region_code:'MY'},unknown={region_code:'XX'};
+  assert.equal(healthRegionLabel(local),'马来西亚本地');
+  assert.equal(healthRegionLabel({region_code:'ID'}),'印度尼西亚');
+  assert.equal(healthRegionLabel(unknown),'XX');
+  assert.equal(healthRegionLabel({}),'-');
+  for(const keyword of ['马来西亚','LOCAL-MY'])assert.deepEqual(filterHealthShops([unknown,local],{keyword}),[local]);
+  assert.deepEqual(filterHealthShops([unknown,local],{keyword:'xx'}),[unknown]);
+});
+
+test('49: Aurora minute, hour, day, 30-day month and 365-day year boundaries and local hover time',()=>{
+  const day=86400000;
+  for(const [age,expected] of [[-1,'刚刚'],[59999,'刚刚'],[60000,'1分钟前'],[3599999,'59分钟前'],[3600000,'1小时前'],
+    [day-1,'23小时前'],[day,'1天前'],[30*day-1,'29天前'],[30*day,'1个月前'],[365*day-1,'12个月前'],[365*day,'1年前']]){
+    assert.equal(healthSyncTime(now-age,now).relative,expected);
+  }
+  assert.deepEqual(healthSyncTime(now/1000,now),healthSyncTime(now,now));
+  assert.equal(healthSyncTime('2026-01-02 03:04:05',now).exact,'2026-01-02 03:04');
+  assert.equal(healthSyncTime(new Date(now).toISOString(),now).relative,'刚刚');
+  for(const value of [0,null,undefined,'','invalid'])assert.equal(healthSyncTime(value,now),null);
+});
+
 test('merchant orchestration binds identity twice, reads only four source endpoints, and preserves unknown optional data',async()=>{
   const requests=[];let identityReads=0;
   const data=await readShopHealth({},'https://seller-th.tiktok.com/product/manage',null,async()=>{},async(_,request)=>{
@@ -191,7 +222,9 @@ test('scope switches, verification and malformed first responses cannot become a
   await assert.rejects(()=>readShopHealth({},page,null,async()=>{},async()=>({ok:false,status:429,text:'{"code":1}'}),dependencies),error=>error.rateLimited===true);
   const unknown=await readShopHealth({},page,null,async()=>{},async()=>({ok:true,status:200,text:'{"code":0,"data":{}}'}),dependencies);
   assert.equal(unknown.shop.recent_records,null);assert.equal(unknown.shop.recent_negative_reviews,null);assert.equal(unknown.shop.health_score,null);
-  assert.ok(unknown.warnings.length>=3);
+  assert.equal(unknown.readStatus.violations.requestFailed,true);
+  assert.deepEqual(unknown.warnings,['店铺违规记录响应缺少记录列表。']);
+  assert.equal(unknown.readStatus.reviews.pages,0);
   let identityReads=0;
   await assert.rejects(()=>readShopHealth({},page,null,async()=>{},async(_,request)=>({ok:true,status:200,text:JSON.stringify(request.kind==='violations'?{code:0,data:{records:[],total:0}}:request.kind==='reviews'?{code:0,data:{list:[],total:0}}:request.kind==='score'?{code:0,data:{score:200}}:statsPayload)}),
     {...dependencies,readIdentity:async()=>({sellerId:++identityReads===1?context.sellerId:'999',region:'TH',local:false})}),error=>error.scopeChanged===true);

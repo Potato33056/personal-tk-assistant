@@ -87,8 +87,27 @@ export function normalizeHealthScore(payload){
 export const shopHealthKey=shop=>shop.operationsKey??`${shop.shop_id||shop.seller_key}__${shop.region_code||''}`;
 export const shopHealthName=shop=>shop.seller_shop_name||shop.shop_name||shop.seller_key||shop.shop_id;
 const healthCountries={US:'美国',GB:'英国',JP:'日本',DE:'德国',ES:'西班牙',FR:'法国',IT:'意大利',IE:'爱尔兰',MY:'马来西亚',VN:'越南',PH:'菲律宾',SG:'新加坡',TH:'泰国',ID:'印度尼西亚',SA:'沙特阿拉伯',NO:'挪威',UK:'英国',BR:'巴西',MX:'墨西哥',PL:'波兰',NL:'荷兰',BE:'比利时',CZ:'捷克',AT:'奥地利',GR:'希腊',PT:'葡萄牙',HU:'匈牙利'};
-export function healthCountryName(region){const local=region?.startsWith('LOCAL-'),code=local?region.slice(6):region;return healthCountries[code]?healthCountries[code]+(local?'本地':''):region;}
+export function healthCountryName(region){const local=region?.startsWith('LOCAL-'),code=local?region.slice(6):region;return Object.hasOwn(healthCountries,code)?healthCountries[code]+(local?'本地':''):region;}
+export function healthRegionLabel(shop){return healthCountryName(shop.seller_shop_region||shop.region_code||'-');}
 export function healthScoreGroup(score){return score==null||!Number.isFinite(Number(score))?'unknown':Number(score)===0?'zero':Number(score)<=80?'danger':Number(score)<180?'warning':'normal';}
+// Aurora v3.3.2 ShopManagement compares the bars with the largest group, not the shop total.
+export function healthScoreDistribution(shops){
+  const counts={normal:0,warning:0,danger:0,zero:0,unknown:0};
+  for(const shop of shops)counts[healthScoreGroup(shop.health_score)]++;
+  const largest=Math.max(1,...Object.values(counts));
+  return Object.entries(counts).map(([key,count])=>({key,count,width:Math.round(count/largest*100)}));
+}
+export function healthSyncTime(value,now=Date.now()){
+  if(!value)return null;
+  const date=new Date(typeof value==='number'?(value<1e12?value*1000:value):String(value).replace(/^(\d{4})-(\d\d)-(\d\d)(?= |$)/,'$1/$2/$3'));
+  if(!Number.isFinite(date.getTime()))return null;
+  const pad=n=>String(n).padStart(2,'0');
+  const exact=`${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const minutes=Math.floor((now-date.getTime())/60000),days=Math.floor(minutes/1440);
+  const relative=minutes<1?'刚刚':minutes<60?minutes+'分钟前':minutes<1440?Math.floor(minutes/60)+'小时前':
+    days<30?days+'天前':days<365?Math.floor(days/30)+'个月前':Math.floor(days/365)+'年前';
+  return {relative,exact,iso:date.toISOString()};
+}
 export function formatHealthRate(rate){if(rate==null||!Number.isFinite(Number(rate)))return '—';const value=100*Number(rate);return value===0?'0%':(value<1?value.toFixed(2):value.toFixed(1))+'%';}
 export function filterHealthShops(shops,{mode='violations',country='',ignoreStatus='active',shopStatus='all',replyStatus='all',minNegativeReviewCount,minHealthScore,keyword=''}={}){
   const term=keyword.trim().toLowerCase();
@@ -100,7 +119,7 @@ export function filterHealthShops(shops,{mode='violations',country='',ignoreStat
       if(typeof minNegativeReviewCount==='number'&&(shop.negative_review_count??0)<minNegativeReviewCount)return false;
       if(replyStatus==='unreplied'&&!((shop.unreplied_negative_review_count??0)>0)||replyStatus==='replied'&&!shop.all_negative_reviews_replied)return false;
     }else if(typeof minHealthScore==='number'&&!((shop.health_score??-Infinity)>minHealthScore))return false;
-    return !term||`${shopHealthName(shop)} ${region} ${shop.country_name||region} ${shop.shop_id||''}`.toLowerCase().includes(term);
+    return !term||`${shopHealthName(shop)} ${region} ${shop.country_name||healthRegionLabel(shop)} ${shop.shop_id||''}`.toLowerCase().includes(term);
   });
 }
 export function sortHealthShops(shops,{mode='violations',sortBy=mode==='negativeReviews'?'basic_negative_review_rate':'health_score',direction='desc',currentKey=''}={}){
@@ -198,17 +217,17 @@ export const healthReviewFields=['店铺名称','国家/地区','星级分类','
 export function healthExportSheets(shops,mode,{selected=new Set(),formatDate=value=>value??'-'}={}){
   const chosen=selected.size?shops.filter(shop=>selected.has(shopHealthKey(shop))):shops;
   const summary=chosen.map(shop=>({
-    '店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||shop.region_code,'店铺状态':shop.shop_status===2?'正常':shop.shop_status===3?'关店':'-',
+    '店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||healthRegionLabel(shop),'店铺状态':shop.shop_status===2?'正常':shop.shop_status===3?'关店':'-',
     '健康分':shop.health_score??'-','违规记录数':shop.violation_count??'-','待处理/可申诉':shop.actionable_record_count??'-','近30天差评数':shop.negative_review_count??'-',
     '差评率':formatHealthRate(shop.basic_negative_review_rate),'商责差评率':formatHealthRate(shop.negative_review_rate),
     '服务问题':shop.negative_review_stats?.service_count??'-','商品问题':shop.negative_review_stats?.product_count??'-','其他问题':shop.negative_review_stats?.other_count??'-',
     '绑定时间':formatDate(shop.bind_time),'最近违规时间':formatDate(shop.latest_violation_time),'最近差评时间':formatDate(shop.latest_negative_review_time),'最近同步时间':formatDate(shop.latest_sync_time)}));
   const details=chosen.flatMap(shop=>mode==='negativeReviews'?(shop.recent_negative_reviews||[]).map(review=>({
-    '店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||shop.region_code,'星级分类':review.star_level>0?review.star_level+'星'+(review.star_level<=2?'差评':review.star_level===3?'中评':'好评'):'-',
+    '店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||healthRegionLabel(shop),'星级分类':review.star_level>0?review.star_level+'星'+(review.star_level<=2?'差评':review.star_level===3?'中评':'好评'):'-',
     '评价内容':review.review_text||'-','是否已回复':review.is_replied==null?'-':review.is_replied?'已回复':'未回复','回复内容':review.reply_text||'-','评价时间':formatDate(review.review_time),
     '商品名称':review.product_name||'-','商品图片':review.product_image_url||'-','买家评论图片':(review.review_image_urls||[]).join('\n')||'-',
     SKU:review.sku_specification||review.sku_id||'-','买家':review.user_name||'-','订单ID':review.order_id||'-','评价ID':review.review_id||'-'})):
-    (shop.recent_records||[]).map(record=>({'店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||shop.region_code,'违规类型':record.violation_type||record.reason||'-',
+    (shop.recent_records||[]).map(record=>({'店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||healthRegionLabel(shop),'违规类型':record.violation_type||record.reason||'-',
       '原因':record.reason||'-','处罚':record.punishment||'-','建议':record.suggestion||'-','申诉状态':record.appeal_status_label??(record.appeal_status==null?'-':String(record.appeal_status)),
       '违规时间':formatDate(record.violation_create_time),'执法ID':record.enforcement_plan_id||'-','记录ID':record.record_id||'-'})));
   return [{name:'店铺汇总',fields:healthSummaryFields,data:summary},{name:mode==='negativeReviews'?'差评明细':'违规明细',fields:mode==='negativeReviews'?healthReviewFields:healthViolationFields,data:details}];
