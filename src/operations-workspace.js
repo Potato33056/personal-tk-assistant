@@ -2,6 +2,10 @@ import {sendBackgroundMessage} from './background-message-retry.js';
 import {normalizeOperationsOrigin, operationsShopKey} from './operations-model.js';
 import {operationsEscape as e, operationsSelection, renderOperationsOverview} from './operations-ui.js';
 
+// A deployment with a fixed website supplies its HTTPS origin here at packaging time.
+// Generic self-hosted builds use the address saved on the first successful sign-in.
+const packagedOrigin = '';
+
 const syncStatus = {disabled: '请先开启店铺健康统计。', ignored: '当前店铺已忽略。', unbound: '当前店铺尚未授权，请重试。', interval: '当前店铺尚未到自动同步时间。'};
 function syncMessage(result = {}) {
   if (result.error) return result.error;
@@ -10,8 +14,18 @@ function syncMessage(result = {}) {
   return result.problems?.length ? result.problems.join('、') + '本次未完整读取，请查看最近同步状态。' : '已同步当前店铺。';
 }
 
+export async function openOperationsWebsite() {
+  if (packagedOrigin) return chrome.tabs.create({url: normalizeOperationsOrigin(packagedOrigin) + '/tk'});
+  const response = await sendBackgroundMessage({type: 'OPERATIONS_CONNECTION'});
+  if (!response?.ok) throw new Error(response?.error || '暂时无法读取运营中心地址。');
+  // Self-hosted installations have no shared public hostname until first setup.
+  const url = response.data?.origin ? normalizeOperationsOrigin(response.data.origin) + '/tk'
+    : chrome.runtime.getURL('app.html?view=account');
+  await chrome.tabs.create({url});
+}
+
 let unmount;
-export function mountOperationsWorkspace(host, {canRead, extension, epoch, health = false, onAccount = () => {}, onShared = () => {}}) {
+export function mountOperationsWorkspace(host, {canRead, extension, epoch, health = false, accountCenter = false, onAccount = () => {}, onShared = () => {}}) {
   unmount?.();
   unmount = null;
   if (!host) return;
@@ -22,7 +36,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   let generation = 0, disposed = false, authorizing = false;
   const active = () => !disposed && host.isConnected;
   let account, data, view = {}, message = '', busy = false;
-  let confirmation = null, showLogin = false, lastOrigin = '', lastUsername = '', isError = false;
+  let confirmation = null, confirmLogout = false, showLogin = false, lastOrigin = '', lastUsername = '', isError = false;
   async function request(action, input = {}) {
     const start = generation;
     const result = await sendBackgroundMessage({type: 'OPERATIONS_' + action, contextEpoch: epoch, ...input});
@@ -37,30 +51,50 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   });
   function clearView() {
     account = data = confirmation = null;
+    confirmLogout = false;
     view = {};
     if (health && active()) onShared(null, {});
   }
   const loginForm = () => `<form data-ops-login class="ops-login">
-    <label>运营中心地址<input name="origin" type="url" required placeholder="https://…" value="${e(lastOrigin)}"></label>
+    <label>运营中心地址<input name="origin" type="url" required ${packagedOrigin ? 'readonly' : ''} placeholder="https://…" value="${e(packagedOrigin || lastOrigin)}"></label>
     <label>星轨账号<input name="username" required autocomplete="username" placeholder="输入星轨账号" value="${e(lastUsername)}"></label>
     <label>密码<input name="password" type="password" required maxlength="256" autocomplete="current-password" placeholder="输入密码"></label>
     ${status()}
     <div class="operations-controls">
       ${health ? `<button type="button" data-ops-action="cancel" ${busy ? 'disabled' : ''}>取消</button>` : ''}
       <button type="submit" class="primary" ${busy ? 'disabled' : ''}>${busy?'登录中…':'登录'}</button>
+      ${accountCenter ? `<button type="button" data-ops-action="website" ${busy ? 'disabled' : ''}>网站登录</button>` : ''}
     </div></form>`;
   const status = () => `<p data-ops-status role="status" class="${isError?'ops-error':''}">${e(message)}</p>`;
   function render() {
     if (!active()) return;
     if (health) {
+      if (account?.authenticated && !isError && data?.healthEnabled === false) {
+        const shield = size => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 2c3 2 5 3 9 3v6c0 5-3.5 8.5-9 11-5.5-2.5-9-6-9-11V5c4 0 6-1 9-3Z"/><path d="m8 12 2.5 2.5 5.5-6"/></svg>`;
+        host.innerHTML = `<div class="operations-controls ops-sync">
+          <strong>${e(account.username)}</strong>
+          <button type="button" data-ops-action="reload" ${busy ? 'disabled' : ''}>刷新列表</button>
+        </div>
+        <section class="ops-health-enable" aria-labelledby="ops-health-enable-title">
+          <span class="ops-health-shield">${shield(28)}</span>
+          <div>
+            <h2 id="ops-health-enable-title">店铺健康统计尚未开启</h2>
+            <p>开启后，插件会统计绑定的店铺违规信息和健康分数，用于感知名下店铺健康状态。</p>
+            <div class="ops-health-notes"><span>按账号保存</span><span>只统计已绑定店铺</span><span>关闭后停止后续记录</span></div>
+          </div>
+          <button type="button" class="primary" data-ops-action="enable" ${busy ? 'disabled' : ''}>${shield(15)}开启店铺健康统计</button>
+        </section>${status()}`;
+        return;
+      }
+      const unknown = account?.authenticated && data?.healthEnabled !== true;
       host.innerHTML = `<div class="operations-controls ops-sync">
         <div><strong>${account?.authenticated ? e(account.username) : '星轨账号未登录'}</strong>
         <small>${!account?.authenticated ? '登录后可将当前店铺的数据同步到运营中心。' :
-          !data ? '暂时无法读取健康统计状态，请刷新。' : !data.healthEnabled ? '开启后，已绑定的店铺可自动同步违规和差评。' :
+          unknown ? '暂时无法读取健康统计状态，请刷新。' :
           canRead ? '仅同步当前商家后台的店铺，首次同步需确认绑定。' : '请在已登录的商家后台同步当前店铺。'}</small></div>
-        ${account?.authenticated && !data ? '<button type="button" data-ops-action="reload">刷新列表</button>' :
-        data?.healthEnabled ? `<button type="button" class="primary" data-ops-action="sync" ${canRead && !busy ? '' : 'disabled'}>同步当前店铺</button>` :
-        `<button type="button" class="primary" data-ops-action="enable" ${busy ? 'disabled' : ''}>${account?.authenticated ? '开启店铺健康统计' : '登录星轨账号'}</button>`}
+        ${unknown ? '<button type="button" data-ops-action="reload">刷新列表</button>' :
+        data?.healthEnabled === true ? `<button type="button" class="primary" data-ops-action="sync" ${canRead && !busy ? '' : 'disabled'}>同步当前店铺</button>` :
+        `<button type="button" class="primary" data-ops-action="enable" ${busy ? 'disabled' : ''}>登录星轨账号</button>`}
       </div>${!showLogin ? status() : ''}
       ${showLogin ? `<dialog data-ops-dialog aria-labelledby="operations-login-title">
         <h2 id="operations-login-title">星轨账号登录</h2>${loginForm()}
@@ -82,15 +116,36 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
       host.innerHTML = `<div class="ops-welcome ops-panel">
         <div><h2>登录星轨账号</h2><p>所有采集浏览器使用同一地址和账号。</p>${loginForm()}</div>
         <aside><h2>首次使用</h2><ol>
-          <li><strong>登录并开启健康统计</strong><p>在商家后台进入「扣分违规」或「差评管理」。</p></li>
-          <li><strong>确认要同步的店铺</strong><p>点击「同步当前店铺」，核对店名和站点后确认绑定。</p></li>
-          <li><strong>回到这里查看多店数据</strong><p>刷新列表，查看各店的同步时间、临期申诉和未回复差评。</p></li>
+          <li><strong>开启健康统计</strong><p>在运营中心网页的「健康与评价」开启，也可在插件配置中开启。</p></li>
+          <li><strong>确认要同步的店铺</strong><p>在商家后台打开「扣分违规」或「差评管理」，点「同步当前店铺」并核对店名和站点。</p></li>
+          <li><strong>查看多店数据</strong><p>从「店铺管理 → TK运营中心」打开网页，查看各店的同步时间、临期申诉和未回复差评。</p></li>
         </ol></aside></div>`;
+      return;
+    }
+    if (accountCenter) {
+      host.innerHTML = `<section class="ops-panel ops-profile">
+        <h2>星轨账号</h2>
+        <dl><dt>当前账号</dt><dd>${e(account.username)}</dd>
+          <dt>运营中心地址</dt><dd>${e(account.origin)}</dd></dl>
+        ${status()}
+        <div class="operations-controls">
+          <button type="button" data-ops-action="logout" ${busy ? 'disabled' : ''}>退出登录</button>
+          ${isError ? '<button type="button" data-ops-action="reload">重新读取</button>' : ''}
+        </div>
+        ${confirmLogout ? `<dialog data-ops-dialog aria-labelledby="ops-signout-title">
+          <h2 id="ops-signout-title">退出插件登录？</h2>
+          <p>退出后，此浏览器会停止同步。网页和其他浏览器的登录不受影响。</p>
+          <div class="operations-controls">
+            <button type="button" data-ops-action="cancel" autofocus>取消</button>
+            <button type="button" data-ops-action="confirm-logout">确认退出</button>
+          </div></dialog>` : ''}
+      </section>`;
+      host.querySelector('[data-ops-dialog]')?.showModal();
       return;
     }
     host.innerHTML = `<div class="operations-controls ops-account">
       <span>星轨账号　<strong>${e(account.username)}</strong></span>
-      <a target="_blank" rel="noopener noreferrer" href="${e(account.origin)}">在网页打开运营中心</a>
+      <a target="_blank" rel="noopener noreferrer" href="${e(account.origin)}/tk">在网页打开运营中心</a>
       <button type="button" data-ops-action="logout" ${busy ? 'disabled' : ''}>退出登录</button>
       <button type="button" data-ops-action="reload" ${busy ? 'disabled' : ''}>刷新列表</button>
     </div>
@@ -155,7 +210,22 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   async function doAction(action) {
     switch (action) {
       case 'reload': await load(); break;
-      case 'logout': await accountRequest('LOGOUT'); clearView(); break;
+      case 'logout':
+        if (accountCenter) {confirmLogout = true; break;}
+        await accountRequest('LOGOUT'); clearView(); break;
+      case 'confirm-logout':
+        if (!confirmLogout) break;
+        confirmLogout = false;
+        render();
+        await accountRequest('LOGOUT'); clearView(); break;
+      case 'website': {
+        const origin = normalizeOperationsOrigin(lastOrigin);
+        if (!await chrome.permissions.request({origins: [origin + '/*']})) throw new Error('运营中心访问权限未授予。');
+        if (!active()) return;
+        await request('OPEN_LOGIN', {origin});
+        message = '请在新打开的网页完成登录，成功后插件会自动登录。';
+        break;
+      }
       case 'sync': {
         const {shop, alreadyBound} = await accountRequest('CURRENT_SHOP');
         if (!active()) return;
@@ -165,7 +235,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         await load();
         break;
       }
-      case 'cancel': confirmation = null; showLogin = false; break;
+      case 'cancel': confirmation = null; showLogin = confirmLogout = false; break;
       case 'bind': {
         const pendingShop = confirmation;
         confirmation = null;
@@ -176,14 +246,22 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         break;
       }
       case 'enable': {
-        if (!account?.authenticated) {
+        const expected = account;
+        try {
+          // Recheck this account without binding or reading a merchant shop.
           await load();
-          if (!account?.authenticated) onAccount();
-          break;
+          if (!account?.authenticated) {onAccount(); break;}
+          if (account !== expected || data?.healthEnabled !== false) break;
+          const result = await accountRequest('HEALTH', {enabled: true});
+          if (result?.healthEnabled !== true) throw new Error('开启失败，请稍后重试');
+          data = null;
+          await load();
+          if (account === expected && data?.healthEnabled === true) message = '已开启店铺健康统计';
+        } catch (error) {
+          // A 401 can remove the stored session before the background reply arrives.
+          if (error.stale && active() && !account && !(await request('CONNECTION'))?.authenticated) onAccount();
+          throw error;
         }
-        await accountRequest('HEALTH', {enabled: true});
-        message = '已开启店铺健康统计。';
-        await load();
         break;
       }
     }
@@ -246,6 +324,11 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
     }
     const action = button.dataset.opsAction;
     if (!action) return;
+    if (action === 'website') {
+      if (!button.form.elements.origin.reportValidity()) return;
+      lastOrigin = button.form.elements.origin.value;
+      lastUsername = button.form.elements.username.value;
+    }
     busy = true; message = ''; isError = false; render();
     try {await doAction(action);}
     catch (error) {
@@ -257,7 +340,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   host.addEventListener('cancel', event => {
     if (!event.target.hasAttribute('data-ops-dialog')) return;
     event.preventDefault();
-    if (!busy) {confirmation = null; showLogin = false; message = ''; render();}
+    if (!busy) {confirmation = null; showLogin = confirmLogout = false; message = ''; render();}
   }, {capture: true});
   // Revoke the old in-memory list (including export and binding controls) immediately across tabs.
   const changes = globalThis.chrome?.storage?.onChanged;

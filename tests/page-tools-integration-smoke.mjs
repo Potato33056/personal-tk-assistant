@@ -3,7 +3,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 
-const dist=path.resolve('dist'),reports=path.resolve('reports'),profile=path.join(reports,'native-tools-extension-'+Date.now());
+const dist=path.resolve(process.argv[2]||'dist'),reports=path.resolve('reports'),profile=path.join(reports,'native-tools-extension-'+Date.now());
 const report={realNetworkRequests:0,realStore:false,realWrites:false,realAI:false,checks:[],errors:[]};
 const seller='https://seller-th.tiktok.com',sellerId='7496314056348436617',id='1737519993283206281';
 let context;
@@ -119,8 +119,9 @@ try{
   assert.equal(await collectFrame.getByLabel('极光平台公告横幅').count(),0);
   const [operationsPage]=await Promise.all([context.waitForEvent('page'),collectFrame.locator('#workspace-nav').getByRole('button',{name:'TK运营中心',exact:true}).click()]);
   operationsPage.on('pageerror',error=>report.errors.push(error.message));
-  await operationsPage.waitForURL(`chrome-extension://${extensionId}/app.html?view=operations`);
-  await operationsPage.getByRole('heading',{name:'TK运营中心',exact:true}).waitFor();
+  await operationsPage.waitForURL(`chrome-extension://${extensionId}/app.html?view=account`);
+  await operationsPage.getByRole('heading',{name:'个人中心',exact:true}).waitFor();
+  await operationsPage.locator('[data-ops-action=website]').waitFor();
   const operations=operationsPage.locator('[data-operations-workspace]');
   await operations.waitFor();
   assert.ok(await operations.evaluate(node=>node.ownerDocument.querySelector('link[href="operations-workspace.css"]').sheet));
@@ -136,7 +137,7 @@ try{
     requests:self.fixtureCalls.filter(call=>new URL(call.url).hostname.endsWith('.91jiguang.com'))
   }));
   assert.deepEqual(authorAccess,{permissions:[],requests:[]});
-  report.checks.push('the merchant drawer opens the local TK运营中心 in a separate tab without changing the current view; bundled 星轨 updates need no author requests or permissions');
+  report.checks.push('without an address the merchant drawer opens 个人中心 in a separate tab without changing the current view; bundled 星轨 updates need no author requests or permissions');
   await page.locator('#tk-personal-page-root .close').click();
   const beforeAffiliate=await worker.evaluate(()=>self.fixtureCalls.length);
   const affiliateIdentity=()=>worker.evaluate(async url=>{

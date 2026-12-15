@@ -40,6 +40,20 @@
       <button type="button" data-action="refresh">刷新列表</button>
       <button type="button" data-action="logout">退出登录</button>
     </div>
+    <section id="plugin-login" class="web-guide" aria-labelledby="plugin-login-title" hidden>
+      <div>
+        <h2 id="plugin-login-title">插件登录</h2>
+        <p id="plugin-login-status" role="status"></p>
+      </div>
+      <button type="button" class="primary" data-action="plugin-login" hidden>登录星轨插件</button>
+    </section>
+    <section id="health-guide" class="web-guide" aria-labelledby="health-title" hidden>
+      <div>
+        <h2 id="health-title">健康与评价</h2>
+        <p>健康统计尚未开启。开启后，星轨插件可在商家后台同步已绑定店铺的扣分违规和差评。</p>
+      </div>
+      <button type="button" class="primary" data-action="enable-health">开启健康统计</button>
+    </section>
     <div id="workspace" class="operations-workspace" hidden></div>
   </main>
 </body>

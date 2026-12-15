@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 
-const reports=path.resolve('reports'), extension=path.resolve('dist');
+const reports=path.resolve('reports'), extension=path.resolve(process.argv[2]||'dist');
 await fs.mkdir(reports,{recursive:true});
 const profile=await fs.mkdtemp(path.join(reports,'appearance-profile-'));
 const errors=[],unexpected=[];

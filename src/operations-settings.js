@@ -17,7 +17,7 @@ export function mountOperationsSettings(host, {
   <div class="ops-settings-note">
     <p id="ops-settings-scope">此设置对同一星轨账号的所有采集浏览器生效。开启后，已绑定且未忽略的店铺可同步违规和差评。</p>
     <p id="ops-settings-status" role="status"></p>
-    <a href="app.html?view=operations" target="_blank" rel="noopener noreferrer" hidden>登录星轨账号</a>
+    <a href="app.html?view=account" target="_blank" rel="noopener noreferrer" hidden>登录星轨账号</a>
     <button type="button" data-ops-settings-reload hidden>重新读取</button>
   </div>`;
   const toggle = host.querySelector('[data-ops-health-switch]');
@@ -64,7 +64,7 @@ export function mountOperationsSettings(host, {
     try {
       const session = await request('CONNECTION');
       if (!current(id)) return;
-      if (!session?.authenticated) return reset('请先在 TK 运营中心登录。', true);
+      if (!session?.authenticated) return reset('请先在个人中心登录星轨账号。', true);
       if (!session.origin || !session.username) throw new Error('缺少账号信息，请重新登录。');
       account = {accountOrigin: session.origin, accountUsername: session.username};
       const data = await request('OVERVIEW', account);

@@ -52,6 +52,15 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 #session { margin-block: var(--xg-gap, 16px) }
 #session span { color: var(--good); font-weight: 600 }
 #session p { flex: 1 1 340px; font-size: 13px; line-height: 20px; color: var(--muted) }
+.web-guide {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--xg-gap, 16px);
+  padding: var(--xg-gap, 16px) var(--xg-gutter, 24px); margin-bottom: var(--xg-gap, 16px);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--xg-panel-radius, 12px);
+}
+.web-guide > div { flex: 1 1 360px }
+.web-guide p { margin-top: 4px; color: var(--muted) }
+#plugin-login-status[data-state="success"] { color: var(--good) }
+#plugin-login-status[data-state="error"] { color: var(--danger) }
 #login {
   max-width: 414px; margin: clamp(24px, 12vh, 144px) auto 0;
   display: grid; gap: var(--xg-gap, 16px); background: var(--surface);
@@ -70,5 +79,5 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
   .operations { padding: 12px }
   #login { padding: 16px; margin-top: 24px }
   #session p { flex-basis: 100% }
-  #appearance select, #login input, #login button, #session button { min-height: 44px }
+  #appearance select, #login input, #login button, #session button, .web-guide button { min-height: 44px }
 }

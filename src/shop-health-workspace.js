@@ -17,6 +17,8 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   const initial=()=>({data:null,error:'',loading:false,filters:{},selected:new Set(),selectedShop:''});
   const local=previous?.epoch===epoch&&canRead?previous.state:initial();
   let state=local,shared=null;
+  // Wait for the account setting before reading a merchant page or showing cached local results.
+  let localCollapsed=sharedHealth,localRequested=false;
   if(!local.filters[mode])local.filters[mode]=defaults(mode);
   const controller=new AbortController(),signal=controller.signal;
   workspace={state:local,epoch,controller,render:options=>{if(current())render(state===local?options:{});}};
@@ -56,13 +58,23 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   }
   function setShared(data,actions){
     if(!current()||!sharedHealth)return;
-    if(!actions?.scope||!data?.healthEnabled||!Array.isArray(data.shops)){
+    if(!actions?.scope||data?.healthEnabled!==true||!Array.isArray(data.shops)){
       shared=null;
       local.sharedFilters=null;
-      if(isShared())switchSource(local);
-      else if(host.querySelector?.('[data-health-sources]'))render();
+      // An empty scope from a completed connection check is the signed-out local view.
+      // A session invalidation (no scope field) must not start a read during an account switch.
+      const signedOut=actions?.scope===''&&data==null;
+      if(!actions?.scope)localRequested=false;
+      localCollapsed=!signedOut&&!localRequested;
+      switchSource(local);
+      if(signedOut&&!local.data&&!local.loading)void load();
       return;
     }
+    if(localCollapsed){
+      localCollapsed=false;
+      if(!local.data&&!local.loading)void load();
+    }
+    localRequested=false;
     const changed=shared?.actions.scope!==actions.scope;
     if(changed){
       if(local.sharedFilters?.scope!==actions.scope)local.sharedFilters={scope:actions.scope,filters:{}};
@@ -140,6 +152,13 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   }
   function render({preserveFilters=false}={}){
     if(rendering)return;
+    if(localCollapsed){
+      host.innerHTML=`<div class="health-workspace"><div class="health-line">
+        <button type="button" data-health-action="read" ${!canRead||local.loading?'disabled':''}>仅读取当前店铺</button>
+        <span>${canRead?'仅在本地查看，不上传数据。':'请在已登录的商家后台打开此页。'}</span>
+      </div></div>`;
+      return;
+    }
     const focused=host.ownerDocument?.activeElement;
     const focusAttribute=focused&&host.contains(focused)&&['data-health-filter','data-health-action','data-health-select-all','data-health-select','data-health-shop'].find(attribute=>focused.hasAttribute(attribute));
     const focus=focusAttribute?{attribute:focusAttribute,value:focused.getAttribute(focusAttribute),index:[...host.querySelectorAll(`[${focusAttribute}]`)].filter(node=>node.getAttribute(focusAttribute)===focused.getAttribute(focusAttribute)).indexOf(focused),start:focused.selectionStart,end:focused.selectionEnd,
@@ -341,7 +360,10 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     }
     if(['refresh-shared','ignore','restore'].includes(action)){await updateShared(action);return;}
     if(action==='clear'){state.selected.clear();render();return;}
-    if(target.dataset.healthAction==='read')await load();
+    if(action==='read'&&canRead&&!local.loading){
+      if(localCollapsed){localRequested=true;localCollapsed=false;}
+      await load();
+    }
     if(target.dataset.healthAction==='sort'){state.filters[mode].direction=state.filters[mode].direction==='desc'?'asc':'desc';render();}
     if(target.dataset.healthShop){state.selectedShop=target.dataset.healthShop;render();}
     if(target.dataset.healthAction==='export'){
@@ -372,6 +394,6 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     }
   },{signal});
   signal.addEventListener('abort',()=>clearTimeout(debounce),{once:true});
-  render();if(canRead&&!state.data&&!state.loading)void load();
+  render();if(!sharedHealth&&canRead&&!state.data&&!state.loading)void load();
   return {setShared};
 }

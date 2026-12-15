@@ -3,6 +3,7 @@ import test from 'node:test';
 import {operationsShopKey,operationsSnapshot,mergeOperationsSnapshot} from '../src/operations-model.js';
 import {currentHealthShop,sharedHealthShop,sharedHealthSummary,filterHealthShops,sortHealthShops,shopHealthKey,healthExportSheets,normalizeReviewRecord} from '../src/shop-health-model.js';
 import {mountShopHealthWorkspace} from '../src/shop-health-workspace.js';
+import {mountOperationsWorkspace} from '../src/operations-workspace.js';
 
 const now=1765000000000;
 function fixture(name,origin='https://first.invalid',region='MX'){
@@ -156,7 +157,7 @@ test('current-shop status distinguishes closed, open and unknown without claimin
   for(const [shopStatus,count] of [[3,'1'],[2,'0'],[undefined,'—']]){
     const context={sellerId:'12345',region:'TH',shopStatus};
     const shop=currentHealthShop(context,{},now);
-    const panel=mount({epoch:93010+(shopStatus||0),canRead:true,read:async()=>({context,shop,finishedAt:now,warnings:[]})});
+    const panel=mount({epoch:93010+(shopStatus||0),sharedHealth:false,canRead:true,read:async()=>({context,shop,finishedAt:now,warnings:[]})});
     await new Promise(resolve=>setImmediate(resolve));
     assert.ok(panel.host.innerHTML.includes('<dt>关店</dt><dd>'+count+'</dd>'));
     assert.ok(panel.host.innerHTML.includes('<dt>已绑定店铺</dt><dd>—</dd>'));
@@ -279,4 +280,123 @@ test('local merchant read arriving after a shared snapshot never overwrites the 
   assert.match(host.innerHTML,/仅本店/);
   await click('shared');
   assert.match(host.innerHTML,/运营中心店铺/);
+});
+
+test('pending or disabled health statistics keep both merchant views local and opt-in',async()=>{
+  for(const [index,mode] of ['violations','negativeReviews'].entries()){
+    let reads=0;
+    const {host,controller,click}=mount({mode,canRead:true,epoch:94000+index,read:async()=>{
+      reads++;
+      return {shop:{shop_id:'999',region_code:'MX',shop_name:'手动读取本店'},finishedAt:now};
+    }});
+    assert.equal(reads,0);
+    assert.doesNotMatch(host.innerHTML,/health-filters|health-summary/);
+    controller.setShared({healthEnabled:false,shops:[fixture('旧的店铺')]},{scope:'one'});
+    assert.equal(reads,0);
+    assert.match(host.innerHTML,/仅读取当前店铺/);
+    assert.doesNotMatch(host.innerHTML,/旧的店铺|health-filters|health-summary|data-health-action="export"/);
+    await click('read');
+    assert.equal(reads,1);
+    assert.match(host.innerHTML,/手动读取本店/);
+    assert.doesNotMatch(host.innerHTML,/旧的店铺|data-health-sources/);
+  }
+});
+
+test('closing health statistics hides cached rows even if a merchant read finishes late',async()=>{
+  let release;
+  const {host,controller}=mount({canRead:true,epoch:94002,read:()=>new Promise(resolve=>{release=resolve;})});
+  const shops=[fixture('共享数据')];
+  controller.setShared({healthEnabled:true,shops},{scope:'one'});
+  assert.match(host.innerHTML,/共享数据/);
+  controller.setShared({healthEnabled:false,shops},{scope:'one'});
+  release({shop:{shop_id:'999',region_code:'MX',shop_name:'过时数据'},finishedAt:now});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.doesNotMatch(host.innerHTML,/共享数据|过时数据|health-summary/);
+  assert.match(host.innerHTML,/仅读取当前店铺/);
+});
+
+async function mountEnable(t){
+  const events={},requests=[],previous=globalThis.chrome;
+  const host={innerHTML:'',isConnected:true,querySelector:()=>null,addEventListener:(name,listener)=>{events[name]=listener;}};
+  const session={authenticated:true,origin:'https://service.invalid',username:'test'};
+  const state={enabled:false,accountVisits:0,overviewError:null};
+  const ok=data=>({ok:true,data});
+  const onChanged={addListener(fn){events.storage=fn;},removeListener(){delete events.storage;}};
+  globalThis.chrome={storage:{onChanged},runtime:{async sendMessage(message){
+    requests.push(message);
+    if(message.type==='OPERATIONS_CONNECTION')return ok({...session});
+    if(message.type==='OPERATIONS_OVERVIEW'){
+      if(state.expireBeforeReply){
+        session.authenticated=false;
+        events.storage({operationsAccountSession:{}},'local');
+        return {ok:false,status:401,error:'登录已失效'};
+      }
+      return state.overviewError||ok({healthEnabled:state.enabled,shops:[]});
+    }
+    if(message.type==='OPERATIONS_HEALTH'){
+      state.enabled=message.enabled;
+      return ok({healthEnabled:state.enabled});
+    }
+    return {ok:false,error:'Unexpected request'};
+  }}};
+  t.after(()=>{mountOperationsWorkspace(null,{});if(previous)globalThis.chrome=previous;else delete globalThis.chrome;});
+  mountOperationsWorkspace(host,{health:true,canRead:true,extension:true,epoch:94003,onAccount:()=>state.accountVisits++});
+  await new Promise(resolve=>setImmediate(resolve));
+  const click=opsAction=>events.click({target:{closest:()=>({dataset:{opsAction},hasAttribute:()=>false})}});
+  return {host,requests,session,state,click};
+}
+
+test('the disabled health panel checks the account, enables once without binding, and refreshes',async t=>{
+  const {host,requests,click}=await mountEnable(t);
+  for(const text of ['店铺健康统计尚未开启','开启后，插件会统计绑定的店铺违规信息和健康分数，用于感知名下店铺健康状态。',
+    '按账号保存','只统计已绑定店铺','关闭后停止后续记录','开启店铺健康统计','刷新列表'])assert.ok(host.innerHTML.includes(text));
+  assert.doesNotMatch(host.innerHTML,/data-ops-action="sync"/);
+  await Promise.all([click('enable'),click('enable')]);
+  assert.deepEqual(requests.map(q=>q.type),['OPERATIONS_CONNECTION','OPERATIONS_OVERVIEW',
+    'OPERATIONS_CONNECTION','OPERATIONS_OVERVIEW','OPERATIONS_HEALTH','OPERATIONS_CONNECTION','OPERATIONS_OVERVIEW']);
+  assert.deepEqual(requests[4],{type:'OPERATIONS_HEALTH',enabled:true,accountOrigin:'https://service.invalid',accountUsername:'test',contextEpoch:94003});
+  assert.match(host.innerHTML,/已开启店铺健康统计/);
+  assert.match(host.innerHTML,/data-ops-action="sync"/);
+  assert.doesNotMatch(host.innerHTML,/店铺健康统计尚未开启/);
+});
+
+test('an unknown setting or changed account never authorizes enabling for another user',async t=>{
+  const {host,state,session,requests,click}=await mountEnable(t);
+  state.enabled=null;
+  await click('reload');
+  assert.match(host.innerHTML,/暂时无法读取健康统计状态/);
+  assert.doesNotMatch(host.innerHTML,/店铺健康统计尚未开启|data-ops-action="enable"/);
+  state.enabled=false;
+  await click('reload');
+  session.username='another';
+  await click('enable');
+  assert.match(host.innerHTML,/another/);
+  assert.ok(!requests.some(q=>q.type==='OPERATIONS_HEALTH'));
+});
+
+test('an expired account goes to the account page before enabling, without binding or saving',async t=>{
+  const {state,requests,click}=await mountEnable(t);
+  state.overviewError={ok:false,status:401,error:'登录已失效'};
+  await click('enable');
+  assert.equal(state.accountVisits,1);
+  assert.ok(requests.every(q=>['OPERATIONS_CONNECTION','OPERATIONS_OVERVIEW'].includes(q.type)));
+});
+
+test('session removal before the authorization reply redirects once without saving',async t=>{
+  const {state,requests,click}=await mountEnable(t);
+  state.expireBeforeReply=true;
+  await click('enable');
+  assert.equal(state.accountVisits,1);
+  assert.ok(!requests.some(q=>q.type==='OPERATIONS_HEALTH'));
+});
+
+test('a failed refresh does not present stale account settings as disabled',async t=>{
+  const {state,host,click}=await mountEnable(t);
+  state.overviewError={ok:false,status:503,error:'服务暂不可用'};
+  await click('reload');
+  assert.match(host.innerHTML,/服务暂不可用/);
+  assert.doesNotMatch(host.innerHTML,/店铺健康统计尚未开启|data-ops-action="enable"/);
+  state.overviewError=null;
+  await click('reload');
+  assert.match(host.innerHTML,/店铺健康统计尚未开启/);
 });

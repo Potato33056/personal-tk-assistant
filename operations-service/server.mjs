@@ -12,6 +12,7 @@ import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, mergeOperationsSnapshot, oper
 const hour = 3600000;
 const day = hour * 24;
 const deviceSessionLifetime = day * 7;
+const handoffLifetime = 60_000;
 const hash = token => createHash('sha256').update(token).digest('hex');
 const token = (bytes = 32) => randomBytes(bytes).toString('base64url');
 const fail = (status, message) => Object.assign(new Error(message), {status});
@@ -25,6 +26,10 @@ const schema = `
   CREATE TABLE IF NOT EXISTS operations_sessions (
     digest text PRIMARY KEY, expires_at bigint NOT NULL
   );
+  ALTER TABLE operations_sessions ADD COLUMN IF NOT EXISTS handoff_digest text;
+  ALTER TABLE operations_sessions ADD COLUMN IF NOT EXISTS handoff_expires_at bigint;
+  CREATE UNIQUE INDEX IF NOT EXISTS operations_sessions_handoff ON operations_sessions(handoff_digest)
+    WHERE handoff_digest IS NOT NULL;
   CREATE TABLE IF NOT EXISTS operations_devices (
     id text PRIMARY KEY, digest text UNIQUE NOT NULL, label text NOT NULL, created_at bigint NOT NULL
   );
@@ -128,6 +133,7 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
   ].map(async ([route, file, type]) => [route, {data: await readFile(new URL(file, import.meta.url)), type}])));
+  assets.set('/tk', assets.get('/'));
   // Earlier standalone Windows bundles shipped only the two shared operations modules.
   // Keep those bundles readable if the optional appearance layer was not copied.
   const appearance = [
@@ -156,6 +162,19 @@ export async function createOperationsService({db, webOrigin, username, password
     return owner.username;
   }
 
+  async function startDeviceSession(tx, username, browserId) {
+    if (browserId !== undefined && (typeof browserId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(browserId))) {
+      throw fail(400, '浏览器标识无效。');
+    }
+    const id = browserId ? 'browser-' + hash(browserId) : token(12);
+    const credential = token();
+    const stamp = now();
+    await tx.query(`INSERT INTO operations_devices (id, digest, label, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (id) DO UPDATE SET digest = EXCLUDED.digest, expires_at = EXCLUDED.expires_at`,
+      [id, hash(credential), username, stamp, stamp + deviceSessionLifetime]);
+    return {credential, username};
+  }
+
   const handle = async (req, res) => {
     const json = (status, data, headers = {}) => {
       res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers});
@@ -173,12 +192,18 @@ export async function createOperationsService({db, webOrigin, username, password
       if (req.method === 'GET' && pathname === '/api/health') return json(200, {ok: true, ...(fixtureMode ? {fixtures: true} : {})});
       const webLogin = pathname === '/api/v1/login';
       const deviceLogin = pathname === '/api/v1/device/login';
+      const deviceHandoff = pathname === '/api/v1/device/handoff' && req.method === 'POST';
       const deviceRoute = pathname.startsWith('/api/v1/device/');
       const cookie = /(?:^|; )xinggui_session=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
       let device;
       let deviceDigest;
       if (deviceRoute) {
-        if (!deviceLogin) {
+        if (deviceHandoff) {
+          // Only the extension background exchanges the one-use code, without website cookies.
+          if (req.headers.cookie || (req.headers.origin && !/^chrome-extension:\/\/[a-p]{32}$/.test(req.headers.origin))) {
+            throw fail(403, '请通过星轨插件完成登录。');
+          }
+        } else if (!deviceLogin) {
           const bearer = /^Bearer ([\w-]+)$/.exec(req.headers.authorization || '')?.[1];
           if (bearer) {
             deviceDigest = hash(bearer);
@@ -205,26 +230,38 @@ export async function createOperationsService({db, webOrigin, username, password
       if (webLogin) {
         await authenticate(input);
         const value = token();
-        await db.query('INSERT INTO operations_sessions VALUES ($1, $2)', [hash(value), now() + day]);
+        await db.query('INSERT INTO operations_sessions (digest, expires_at) VALUES ($1, $2)', [hash(value), now() + day]);
         return json(200, {ok: true}, {'Set-Cookie': 'xinggui_session=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400' + secure});
       }
       if (pathname === '/api/v1/logout') {
         await db.query('DELETE FROM operations_sessions WHERE digest = $1', [hash(cookie)]);
         return json(200, {ok: true}, {'Set-Cookie': 'xinggui_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict' + secure});
       }
-      if (deviceLogin) {
-        const username = await authenticate(input);
-        const browserId = input.browserId;
-        if (browserId !== undefined && (typeof browserId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(browserId))) {
-          throw fail(400, '浏览器标识无效。');
-        }
-        const id = browserId ? 'browser-' + hash(browserId) : token(12);
-        const credential = token();
+      if (pathname === '/api/v1/handoff') {
+        // Keep only the latest code on the issuing session. Web logout revokes any unclaimed code.
+        const handoff = token();
         const stamp = now();
-        await db.query(`INSERT INTO operations_devices (id, digest, label, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)
-          ON CONFLICT (id) DO UPDATE SET digest = EXCLUDED.digest, expires_at = EXCLUDED.expires_at`,
-          [id, hash(credential), username, stamp, stamp + deviceSessionLifetime]);
-        return json(200, {credential, username});
+        const {rows} = await db.query(`UPDATE operations_sessions SET handoff_digest = $1, handoff_expires_at = $2
+          WHERE digest = $3 AND expires_at > $4 RETURNING 1`, [hash(handoff), stamp + handoffLifetime, hash(cookie), stamp]);
+        if (!rows.length) throw fail(401, '请登录星轨运营中心。');
+        return json(200, {handoff});
+      }
+      if (deviceHandoff) {
+        const invalid = () => fail(401, '登录交接已失效，请在星轨插件中重新登录。');
+        if (typeof input?.handoff !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(input.handoff)) throw invalid();
+        if (!input.browserId) throw fail(400, '浏览器标识无效。');
+        const session = await db.transaction(async tx => {
+          // Concurrent exchanges race on this UPDATE. Only the winner may mint a device session.
+          const {rows} = await tx.query(`UPDATE operations_sessions SET handoff_digest = NULL, handoff_expires_at = NULL
+            WHERE handoff_digest = $1 AND handoff_expires_at > $2 AND expires_at > $2
+            RETURNING (SELECT username FROM operations_owner WHERE singleton = 1) AS username`, [hash(input.handoff), now()]);
+          if (!rows[0]?.username) throw invalid();
+          return startDeviceSession(tx, rows[0].username, input.browserId);
+        });
+        return json(200, session);
+      }
+      if (deviceLogin) {
+        return json(200, await startDeviceSession(db, await authenticate(input), input.browserId));
       }
       if (pathname === '/api/v1/device/logout') {
         await db.query('UPDATE operations_devices SET expires_at = $1 WHERE id = $2 AND digest = $3', [now(), device.id, deviceDigest]);

@@ -44,7 +44,9 @@ async function startFixtureService() {
   server = await createOperationsService({db, webOrigin: origin, username, password, now: () => clock, fixtureMode: true});
   server.on('request', (req, res) => {
     const route = new URL(req.url, origin).pathname;
-    if (route.startsWith('/api/v1/device/')) res.once('finish', () => requests.push([route, res.statusCode]));
+    if (route.startsWith('/api/v1/device/') || route === '/api/v1/handoff' || route === '/api/v1/health') {
+      res.once('finish', () => requests.push([route, res.statusCode]));
+    }
   });
   await new Promise((resolve, reject) => {server.once('error', reject); server.listen(port, '127.0.0.1', resolve);});
 }
@@ -156,20 +158,48 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
   };
   const mode = index === 0 ? 'violations' : 'reviews';
   let frame = await openPanel();
+  const extensionUrl = new URL('app.html?view=operations', worker.url()).href;
+  if (!remoteDevice && index === 0) {
+    const account = await openTab(context, frame.locator('#workspace-nav [data-nav=operations]'),
+      new URL('?view=account', extensionUrl).href);
+    await account.locator('[data-ops-login]').waitFor();
+    await account.locator('#workspace-nav [data-nav=account][aria-current=page]').waitFor();
+    await account.close();
+    await seller.bringToFront();
+    report.checks.push('35–36: an unconfigured operations link opens Personal Center in a separate extension tab');
+  }
   await openHealth(frame, mode);
   const confirmation = bindingDialog(frame);
   const enable = frame.locator('[data-ops-action=enable]');
   assert.equal(await confirmation.count(), 0);
   assert.equal(await frame.locator('[data-ops-action=sync]').count(), 0);
   await enable.click();
+  await frame.locator('#workspace-nav [data-nav=account][aria-current=page]').waitFor();
   await signInExtension(frame);
   await onLogin?.();
+  const beforeEnabling = requests.length;
+  if (!remoteDevice && index === 0) {
+    for (const target of ['violations', 'reviews']) {
+      await openHealth(frame, target);
+      await checkDisabledHealth(frame);
+    }
+    assert.equal(successfulDeviceCalls('health', beforeEnabling), 0);
+    await onLogin?.();
+  }
   await openHealth(frame, mode);
   const sync = frame.locator('[data-ops-action=sync]');
   await Promise.race([enable.waitFor(), sync.waitFor()]);
   if (await enable.isVisible()) await enable.click();
   await sync.waitFor();
   assert.equal(await confirmation.count(), 0);
+  if (!remoteDevice && index === 0) {
+    await frame.locator('[data-ops-status]').filter({hasText: '已开启店铺健康统计'}).waitFor();
+    assert.equal(await frame.locator('.ops-health-enable').count(), 0);
+    assert.equal(successfulDeviceCalls('health', beforeEnabling), 1);
+    assert.equal(successfulDeviceCalls('shops/bind', beforeEnabling), 0);
+    assert.equal(successfulDeviceCalls('sync/finish', beforeEnabling), 0);
+    report.checks.push('38: both menus show the disabled guide, enabling updates the account once without binding or saving a shop');
+  }
   await beforeBind?.();
   const beforeConfirmation = requests.length;
   await sync.click();
@@ -192,7 +222,7 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
     assert.equal(successfulDeviceCalls('shops/bind', beforeConfirmation), 1);
     assert.equal(successfulDeviceCalls('sync/finish', beforeConfirmation), 1);
   }
-  return {context, seller, openPanel, mode, extensionUrl: new URL('app.html?view=operations', worker.url()).href, get frame() {return frame;},
+  return {context, seller, openPanel, mode, extensionUrl, get frame() {return frame;},
     state, async reload() {await seller.reload();frame = null;}};
 }
 
@@ -209,10 +239,28 @@ function bindingDialog(frame) {
   return frame.getByRole('dialog').filter({has: frame.getByRole('button', {name: '确认绑定', exact: true})});
 }
 
+async function checkDisabledHealth(frame) {
+  const guide = frame.locator('[data-operations-health] .ops-health-enable');
+  await guide.getByRole('heading', {name: '店铺健康统计尚未开启'}).waitFor();
+  for (const label of ['按账号保存', '只统计已绑定店铺', '关闭后停止后续记录']) {
+    await guide.getByText(label, {exact: true}).waitFor();
+  }
+  await guide.locator('[data-ops-action=enable]').waitFor();
+  await frame.locator('[data-ops-action=reload]').waitFor();
+  await frame.locator('[data-health-action=read]').waitFor();
+  assert.equal(await frame.locator('[data-ops-action=sync], [data-ops-action=bind], [data-health-sources]').count(), 0);
+}
+
+async function openTab(context, trigger, url) {
+  const [page] = await Promise.all([context.waitForEvent('page'), trigger.click()]);
+  await page.waitForURL(value => value.href === url);
+  return page;
+}
+
 async function openDashboard(station) {
-  const dashboardPromise = station.context.waitForEvent('page');
-  await station.frame.locator('#workspace-nav [data-nav=operations]').click();
-  const dashboard = await dashboardPromise;
+  // The menu now goes to the web service. Retain the original extension deep-link regression.
+  const dashboard = await station.context.newPage();
+  await dashboard.goto(station.extensionUrl);
   await dashboard.getByRole('heading', {name: 'TK运营中心', exact: true}).waitFor();
   assert.equal(dashboard.url(), station.extensionUrl);
   for (const action of ['sync', 'enable', 'identify', 'bind']) {
@@ -228,8 +276,77 @@ async function signInExtension(frame) {
   await login.locator('[name=origin]').fill(origin);
   await login.locator('[name=username]').fill(username);
   await login.locator('[name=password]').fill(password);
-  await login.getByRole('button', {name: '登录', exact: true}).click();
+  await login.locator('button[type=submit]').click();
   await frame.locator('[data-ops-action=logout]').waitFor();
+}
+
+async function checkWebsiteLogin(account) {
+  const login = account.locator('[data-ops-login]');
+  const logout = account.locator('[data-ops-action=logout]');
+  const signOut = async () => {
+    await logout.click();
+    await account.locator('[data-ops-action=confirm-logout]').click();
+    await login.waitFor();
+    assert.equal(await login.locator('[name=origin]').inputValue(), origin);
+    assert.equal(await login.locator('[name=username]').inputValue(), username);
+    assert.equal(await login.locator('[name=password]').inputValue(), '');
+  };
+  const begin = () => openTab(account.context(), account.locator('[data-ops-action=website]'),
+    origin + '/?auth=login&from=tk-plugin');
+  const checkHandoff = async (page, count) => {
+    await page.locator('#plugin-login-status[data-state=success]').waitFor();
+    await logout.waitFor();
+    assert.equal(successfulDeviceCalls('handoff', start), count);
+  };
+  const start = requests.length;
+  const issued = () => requests.slice(start).filter(([route]) => route === '/api/v1/handoff').length;
+  await signOut();
+  const ordinary = await account.context().newPage();
+  await ordinary.goto(origin + '/tk');
+  await signInWebpage(ordinary);
+  await ordinary.locator('#workspace').waitFor();
+  await account.reload();
+  await login.waitFor();
+  await ordinary.locator('#session [data-action=logout]').click();
+  await ordinary.locator('#login').waitFor();
+  await ordinary.close();
+  assert.equal(issued(), 0);
+  assert.equal(successfulDeviceCalls('handoff', start), 0);
+  report.checks.push('37: ordinary website login and logout do not request an extension session');
+
+  const first = await begin();
+  await first.locator('#login').waitFor();
+  await signInWebpage(first);
+  await checkHandoff(first, 1);
+  report.checks.push('37: website login launched from the extension signs the extension in once');
+
+  await signOut();
+  await first.reload();
+  await first.locator('#workspace').waitFor();
+  assert.equal(await first.locator('#plugin-login').isVisible(), false);
+  await first.evaluate(() => document.dispatchEvent(new Event('xinggui:website-login')));
+  await account.reload();
+  await login.waitFor();
+  assert.equal(issued(), 1);
+  assert.equal(successfulDeviceCalls('handoff', start), 1);
+  await first.close();
+  const second = await begin();
+  const confirm = second.locator('#plugin-login [data-action=plugin-login]');
+  await confirm.waitFor();
+  assert.equal(issued(), 1);
+  assert.equal(successfulDeviceCalls('handoff', start), 1);
+  await login.waitFor();
+  await confirm.click();
+  await checkHandoff(second, 2);
+  assert.equal(issued(), 2);
+  await second.locator('#session [data-action=logout]').click();
+  await second.locator('#login').waitFor();
+  await account.reload();
+  await logout.waitFor();
+  assert.equal(successfulDeviceCalls('login', start), 0);
+  assert.equal(successfulDeviceCalls('shops/bind', start), 0);
+  await second.close();
+  report.checks.push('36–37: plugin logout leaves the website signed in, reload does not sign the plugin back in, explicit website confirmation does, and web logout keeps the plugin signed in');
 }
 
 try {
@@ -301,12 +418,19 @@ async function acceptance() {
     assert.doesNotMatch(JSON.stringify(snapshot), /仅留本地|775544332211009[78]/);
   }
   report.checks.push('normal and closed shops retain their own status and rating counts without buyer or non-negative review details');
+  for (const station of [a, b]) {
+    const page = await openTab(station.context, station.frame.locator('#workspace-nav [data-nav=operations]'), origin + '/tk');
+    await page.locator('#login').waitFor();
+    assert.equal(await page.locator('#workspace').isVisible(), false);
+    await page.close();
+  }
+  report.checks.push('35: both configured operations links open the website at /tk in a new tab without using the extension session');
   const aDashboard = await openDashboard(a);
   const bDashboard = await openDashboard(b);
   for (const dashboard of [aDashboard, bDashboard]) {
     for (const shop of shops) await dashboard.getByRole('button', {name: shop.name + ' · ' + shop.region}).waitFor();
   }
-  report.checks.push('two independently signed-in Chrome profiles open the operations center in a new tab and share both shop snapshots');
+  report.checks.push('two independently signed-in Chrome profiles share both shop snapshots through the original extension deep link');
   const staleScope = await aDashboard.evaluate(async accountUsername => {
     const results = await Promise.all(['OVERVIEW', 'HEALTH', 'LOGOUT'].map(action => chrome.runtime.sendMessage({
       type: 'OPERATIONS_' + action, accountOrigin: 'https://different-operations.invalid', accountUsername, enabled: false
@@ -327,6 +451,7 @@ async function acceptance() {
   await webpage.getByRole('button', {name: '未回复差评 2'}).click();
   await webpage.getByRole('row').filter({hasText: '模拟 A 店'}).filter({hasText: '2 星差评'}).getByRole('button', {name: '查看详情'}).click();
   await webpage.getByText('模拟 A 店差评详情', {exact: true}).waitFor();
+  assert.equal(successfulDeviceCalls('handoff', 0), 0);
   report.checks.push('combined dashboard links to the correct shop even with identical record IDs');
   const aReads = a.state.reads;
   await a.reload();
@@ -462,8 +587,36 @@ async function acceptance() {
   await toggle.check();
   await work.waitForFunction(() => document.querySelector('[data-ops-health-switch]:checked:enabled'));
   assert.equal((await service('overview')).healthEnabled, true);
-  await work.close();
   report.checks.push('turn health off, reload and re-enable it using the account-level settings switch');
+  await toggle.uncheck();
+  await work.waitForFunction(() => document.querySelector('[data-ops-health-switch]:not(:checked):enabled'));
+  await webpage.reload();
+  const guide = webpage.locator('#health-guide');
+  await guide.waitFor();
+  const oldViewport = webpage.viewportSize();
+  const beforeTheme = requests.length;
+  for (const [theme, density] of [['dark','compact'], ['light','standard']]) {
+    await webpage.locator('#appearance [name=theme]').selectOption(theme);
+    await webpage.locator('#appearance [name=density]').selectOption(density);
+    await webpage.locator(`html[data-xg-theme="${theme}"][data-xg-density="${density}"]`).waitFor({state:'attached'});
+    for (const width of [1440, 768, 390, 320]) {
+      await webpage.setViewportSize({width, height: 900});
+      assert.ok(await webpage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (width === 1440) await webpage.screenshot({path: path.join(directory, 'website-enable-' + theme + '.png')});
+    }
+  }
+  await webpage.setViewportSize(oldViewport);
+  assert.equal(requests.slice(beforeTheme).filter(([path]) => path === '/api/v1/health').length, 0);
+  await guide.locator('[data-action=enable-health]').click();
+  await guide.waitFor({state: 'hidden'});
+  const afterWebEnable = await service('overview');
+  assert.equal(afterWebEnable.healthEnabled, true);
+  assert.equal(requests.slice(beforeTheme).filter(([path]) => path === '/api/v1/health').length, 1);
+  assert.deepEqual(afterWebEnable.shops, beforeRestart.shops);
+  report.checks.push('38: the website can re-enable account health statistics without changing existing shops or snapshots');
+  await open('account');
+  await checkWebsiteLogin(work);
+  await work.close();
   await stopFixtureService();
   await startFixtureService();
   await service('login', credentials);
@@ -475,7 +628,7 @@ async function acceptance() {
 }
 
 async function signInWebpage(webpage) {
-  const login = webpage.getByRole('button', {name: '登录', exact: true});
+  const login = webpage.locator('#login button[type=submit]');
   await Promise.race([login.waitFor(), webpage.getByRole('button', {name: '临期申诉 3'}).waitFor()]);
   if (await login.isVisible()) {
     await webpage.getByLabel('星轨账号').fill(username);

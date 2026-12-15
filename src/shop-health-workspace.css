@@ -1,4 +1,23 @@
 /* 当前商家页面与已绑定店铺分别展示，按工作区宽度折行。 */
+.operations-workspace .ops-health-enable {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: var(--xg-gap);
+  margin-top: 12px; padding-block: var(--xg-pad) 8px; border-top: 1px solid var(--xg-line);
+}
+.operations-workspace .ops-health-shield {
+  display: grid; place-items: center; width: 54px; height: 54px; border-radius: var(--xg-control-radius);
+  color: var(--xg-accent); background: var(--xg-accent-wash);
+}
+.operations-workspace .ops-health-enable p { margin-top: 6px; max-width: 760px; color: var(--xg-muted); font-size: 13px; line-height: 20px }
+.operations-workspace .ops-health-notes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px }
+.operations-workspace .ops-health-notes span {
+  padding: 3px 8px; border-radius: 6px; font-size: 12px; line-height: 18px; font-weight: 600;
+  color: var(--xg-accent); background: var(--xg-accent-wash);
+}
+.operations-workspace .ops-health-enable button { display: inline-flex; align-items: center; gap: 8px; justify-self: start }
+@container ops (max-width: 1100px) {
+  .operations-workspace .ops-health-enable { grid-template-columns: auto minmax(0,1fr) }
+  .operations-workspace .ops-health-enable button { grid-column: 1/-1 }
+}
 .health-workspace { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; font-variant-numeric: tabular-nums }
 .health-workspace :is(.surface, .toolbar, .fields, .field, .split, article, button) { min-width: 0; margin: 0 }
 .health-workspace .surface { padding: var(--xg-pad); box-shadow: none; border-radius: var(--xg-panel-radius) }

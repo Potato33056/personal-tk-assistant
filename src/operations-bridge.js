@@ -3,10 +3,37 @@ import {HEALTH_SYNC_INTERVAL, normalizeOperationsOrigin, operationsShopKey, oper
 const sessionKey = 'operationsAccountSession';
 const browserKey = 'operationsBrowserId';
 const loginKey = 'operationsLoginPreferences';
+const websiteKey = 'operationsWebsiteLogin';
+const loginPath = '/?auth=login&from=tk-plugin';
 const authLock = 'operations-account-auth';
 const tabKey = 'operationsSellerTab';
 const alarmName = 'operations-health-sync';
 const pending = new Map();
+
+// Runs in an isolated world in the specific tab opened by Personal Center.
+// Only a success/failure signal crosses into the page. No device token or password does.
+function listenForWebsiteLogin(expectedUrl) {
+  if (window !== top || location.href !== expectedUrl) return;
+  document.addEventListener('xinggui:website-login', async () => {
+    delete document.documentElement.dataset.xingguiLoginReady;
+    let ok = false;
+    try {
+      if (location.href !== expectedUrl) return;
+      const response = await fetch('/api/v1/handoff', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}',
+        credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(20000)
+      });
+      if (response.ok) {
+        const {handoff} = await response.json();
+        const result = await chrome.runtime.sendMessage({type: 'OPERATIONS_WEBSITE_HANDOFF', handoff});
+        ok = result?.ok === true;
+      }
+    } catch { /* Only report status to the page. */ }
+    finally {document.dispatchEvent(new Event(ok ? 'xinggui:login-ok' : 'xinggui:login-error'));}
+  }, {once: true});
+  document.documentElement.dataset.xingguiLoginReady = '1';
+  document.dispatchEvent(new Event('xinggui:login-ready'));
+}
 
 async function operationsRequest(connection, route, input) {
   const result = await fetch(connection.origin + '/api/v1/device/' + route, {
@@ -21,6 +48,7 @@ async function operationsRequest(connection, route, input) {
 
 export function createOperationsBridge({chrome, bindSeller, readHealth, isMerchant}) {
   const storedSession = async () => (await chrome.storage.local.get(sessionKey))[sessionKey];
+  const websiteLogin = async () => (await chrome.storage.session.get(websiteKey))[websiteKey];
   const activateAlarm = () => chrome.alarms.create(alarmName, {periodInMinutes: HEALTH_SYNC_INTERVAL / 60000});
   const appUrl = new URL(chrome.runtime.getURL('app.html'));
   const fromApp = sender => {
@@ -88,7 +116,67 @@ export function createOperationsBridge({chrome, bindSeller, readHealth, isMercha
     finally {if (pending.get(sharedKey) === work) pending.delete(sharedKey);}
   }
 
+  async function signIn(origin, route, input) {
+    const browserId = (await chrome.storage.local.get(browserKey))[browserKey] || crypto.randomUUID();
+    const result = await operationsRequest({origin}, route, {...input, browserId});
+    if (!result?.username || !result.credential) throw new Error('登录未完成，请重新登录。');
+    const previous = await storedSession();
+    const next = {origin, credential: result.credential, username: result.username};
+    await chrome.storage.session.remove(websiteKey);
+    await chrome.storage.local.set({[sessionKey]: next, [browserKey]: browserId, [loginKey]: {origin, username: result.username}});
+    await chrome.storage.local.remove('operationsDevice');
+    await activateAlarm();
+    if (previous && previous.origin !== origin) await operationsRequest(previous, 'logout', {}).catch(() => {});
+    return next;
+  }
+
+  // Outside of this explicit, single-use grant the default is always to refuse.
+  async function openLogin(origin) {
+    if (await storedSession()) throw new Error('插件已登录，请刷新个人中心。');
+    const tab = await chrome.tabs.create({url: 'about:blank'});
+    await chrome.storage.session.set({[websiteKey]: {origin, tabId: tab.id}});
+    try {await chrome.tabs.update(tab.id, {url: origin + loginPath});}
+    catch (error) {await chrome.storage.session.remove(websiteKey); throw error;}
+  }
+  chrome.webNavigation?.onDOMContentLoaded?.addListener(details => {
+    if (details.frameId !== 0 || !details.documentId) return;
+    void navigator.locks.request(authLock, async () => {
+      const grant = await websiteLogin();
+      if (!grant || grant.documentId || details.tabId !== grant.tabId ||
+          details.url !== grant.origin + loginPath || await storedSession()) return;
+      await chrome.storage.session.set({[websiteKey]: {...grant, documentId: details.documentId}});
+      await chrome.scripting.executeScript({
+        target: {tabId: details.tabId, documentIds: [details.documentId]},
+        world: 'ISOLATED', func: listenForWebsiteLogin, args: [details.url]
+      });
+    }).catch(() => {}); // A closed or navigated tab has no authority to complete login.
+  }, {url: [{pathEquals: '/', queryEquals: loginPath.slice(2)}]});
+  chrome.tabs?.onRemoved?.addListener(tabId => {
+    void navigator.locks.request(authLock, async () => {
+      if ((await websiteLogin())?.tabId === tabId) await chrome.storage.session.remove(websiteKey);
+    }).catch(() => {});
+  });
+
+  async function redeemWebsiteLogin(message, sender) {
+    const denied = new Error('本次网站登录已失效，请从个人中心重新打开。');
+    if (sender.frameId !== 0 || !sender.tab?.id || !sender.documentId ||
+        typeof message.handoff !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(message.handoff)) throw denied;
+    const grant = await websiteLogin();
+    if (!grant || grant.tabId !== sender.tab.id || grant.documentId !== sender.documentId ||
+        sender.url !== grant.origin + loginPath || await storedSession()) throw denied;
+    const frame = await chrome.webNavigation.getFrame({tabId: grant.tabId, frameId: 0});
+    if (!frame || frame.documentId !== sender.documentId || frame.url !== sender.url ||
+        !await chrome.permissions.contains({origins: [grant.origin + '/*']})) throw denied;
+    await chrome.storage.session.remove(websiteKey);
+    return signIn(grant.origin, 'handoff', {handoff: message.handoff});
+  }
+
   async function send(message, sender) {
+    if (message.type === 'OPERATIONS_WEBSITE_HANDOFF') {
+      const connection = await navigator.locks.request(authLock, () => redeemWebsiteLogin(message, sender));
+      void collectObserved(connection).catch(() => {});
+      return null;
+    }
     if (message.type === 'OPERATIONS_AUTO') {
       if (sender.frameId !== 0 || !sender.tab?.id || !isMerchant(sender.url)) return {skipped: 'page'};
       const frame = await chrome.webNavigation.getFrame({tabId: sender.tab.id, frameId: 0});
@@ -101,21 +189,13 @@ export function createOperationsBridge({chrome, bindSeller, readHealth, isMercha
       return collect(connection, bound);
     }
     if (!fromApp(sender)) throw new Error('请在星轨工作台操作。');
-    if (message.type === 'OPERATIONS_LOGIN') {
+    if (message.type === 'OPERATIONS_LOGIN' || message.type === 'OPERATIONS_OPEN_LOGIN') {
       const origin = normalizeOperationsOrigin(message.origin);
       const allowed = await chrome.permissions.contains({origins: [origin + '/*']});
       if (!allowed) throw new Error('请授予星轨运营中心访问权限。');
-      const connection = await navigator.locks.request(authLock, async () => {
-        const browserId = (await chrome.storage.local.get(browserKey))[browserKey] || crypto.randomUUID();
-        const result = await operationsRequest({origin}, 'login', {username: message.username, password: message.password, browserId});
-        const previous = await storedSession();
-        const next = {origin, credential: result.credential, username: result.username};
-        await chrome.storage.local.set({[sessionKey]: next, [browserKey]: browserId, [loginKey]: {origin, username: result.username}});
-        await chrome.storage.local.remove('operationsDevice');
-        await activateAlarm();
-        if (previous && previous.origin !== origin) await operationsRequest(previous, 'logout', {}).catch(() => {});
-        return next;
-      });
+      if (message.type === 'OPERATIONS_OPEN_LOGIN') return navigator.locks.request(authLock, () => openLogin(origin));
+      const connection = await navigator.locks.request(authLock, () =>
+        signIn(origin, 'login', {username: message.username, password: message.password}));
       void collectObserved(connection).catch(() => {});
       return {origin, username: connection.username};
     }
@@ -127,6 +207,7 @@ export function createOperationsBridge({chrome, bindSeller, readHealth, isMercha
           try {await operationsRequest(connection, 'logout', {});}
           catch (error) {if (error.status !== 401) throw error;}
         }
+        await chrome.storage.session.remove(websiteKey);
         await chrome.storage.local.remove(sessionKey);
         await chrome.alarms.clear(alarmName);
       });

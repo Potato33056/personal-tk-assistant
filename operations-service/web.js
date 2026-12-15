@@ -7,7 +7,53 @@ const login = document.querySelector('#login');
 const loginError = document.querySelector('#login-error');
 const session = document.querySelector('#session');
 const retry = document.querySelector('#retry');
+const healthGuide = document.querySelector('#health-guide');
+const healthButton = healthGuide.querySelector('[data-action="enable-health"]');
+const pluginLogin = document.querySelector('#plugin-login');
+const pluginButton = pluginLogin.querySelector('[data-action="plugin-login"]');
+const pluginStatus = document.querySelector('#plugin-login-status');
 let data, view = {}, busy = false;
+
+const fromPlugin = () => location.pathname === '/' && location.search === '?auth=login&from=tk-plugin' && !location.hash;
+let pluginTimeout;
+function showPluginState(state) {
+  clearTimeout(pluginTimeout);
+  pluginLogin.hidden = !state;
+  pluginButton.hidden = state !== 'ready';
+  pluginStatus.dataset.state = state;
+  pluginStatus.textContent = ({
+    ready: '使用当前网页账号登录此浏览器中的星轨插件。',
+    pending: '正在等待星轨插件确认登录…',
+    success: '星轨插件已登录。',
+    error: '未确认插件登录。请回到星轨插件查看登录状态，如未登录，请从插件重新发起。'
+  })[state] || '';
+}
+
+// The ready marker only controls the UI. The extension verifies the grant and document.
+const pluginReady = () => fromPlugin() && document.documentElement.dataset.xingguiLoginReady === '1';
+function onPluginReady() {
+  if (!pluginReady() || session.hidden) return;
+  if (pluginStatus.dataset.state === 'pending') document.dispatchEvent(new Event('xinggui:website-login'));
+  else if (pluginLogin.hidden) showPluginState('ready');
+}
+function notifyPlugin() {
+  if (!fromPlugin() || session.hidden) return;
+  showPluginState('pending');
+  pluginTimeout = setTimeout(() => showPluginState('error'), 30_000);
+  onPluginReady();
+}
+if (fromPlugin()) {
+  document.addEventListener('xinggui:login-ready', onPluginReady);
+  login.querySelector('small').textContent = '登录后，此浏览器中的星轨插件将尝试使用同一账号登录。退出网页不影响插件同步。';
+  pluginButton.addEventListener('click', () => {
+    if (!busy && pluginStatus.dataset.state === 'ready') notifyPlugin();
+  });
+  for (const [event, state] of [['xinggui:login-ok', 'success'], ['xinggui:login-error', 'error']]) {
+    document.addEventListener(event, () => {
+      if (pluginStatus.dataset.state === 'pending') showPluginState(state);
+    });
+  }
+}
 
 if (createUiAppearance) {
   const controls = document.querySelector('#appearance');
@@ -46,7 +92,8 @@ function signedOut(message = '') {
   data = null;
   view = {};
   host.replaceChildren();
-  host.hidden = session.hidden = true;
+  host.hidden = session.hidden = healthGuide.hidden = true;
+  showPluginState('');
   status.textContent = '';
   login.reset();
   login.hidden = false;
@@ -54,7 +101,7 @@ function signedOut(message = '') {
 }
 
 function render() {
-  host.innerHTML = renderOperationsOverview(data, view);
+  host.innerHTML = renderOperationsOverview(data, view, {healthGuide: true});
   host.hidden = false;
 }
 
@@ -83,12 +130,14 @@ function showSelection(next, button) {
 
 async function run(action) {
   if (busy) return;
+  if (action === 'login' && login.hidden) return;
+  if (action === 'enable-health' && (session.hidden || healthGuide.hidden || data?.healthEnabled !== false)) return;
   busy = true;
   retry.hidden = true;
   status.classList.remove('error');
   loginError.textContent = '';
   const submit = login.querySelector('button');
-  submit.disabled = true;
+  submit.disabled = healthButton.disabled = pluginButton.disabled = true;
   for (const button of session.querySelectorAll('button')) button.disabled = true;
   host.setAttribute('aria-busy', 'true');
   try {
@@ -98,20 +147,33 @@ async function run(action) {
       signedOut();
       return;
     }
+    if (action === 'enable-health') {
+      healthButton.textContent = '正在开启…';
+      const result = await request('health', {enabled: true});
+      if (result?.healthEnabled !== true) throw new Error('未确认健康统计已开启。');
+      data.healthEnabled = true;
+      healthGuide.hidden = true;
+      status.textContent = '健康统计已开启。请在商家后台的星轨插件中绑定或同步店铺。';
+      return;
+    }
     if (action === 'login') {
       submit.textContent = '正在登录…';
       const credentials = Object.fromEntries(new FormData(login));
       login.elements.password.value = '';
-      await request('login', credentials);
+      const result = await request('login', credentials);
+      if (result?.ok !== true) throw new Error('未确认网页登录成功，请检查连接。');
       login.reset();
       login.hidden = true;
       session.hidden = false;
+      notifyPlugin();
     }
     status.textContent = '正在读取店铺数据…';
     data = await request('overview');
     const form = host.querySelector('[data-ops-filter-form]');
     const draft = form && new FormData(form);
     session.hidden = false;
+    if (pluginReady() && pluginLogin.hidden) showPluginState('ready');
+    healthGuide.hidden = data.healthEnabled !== false;
     render();
     const refreshed = host.querySelector('[data-ops-filter-form]');
     if (draft && refreshed) {
@@ -128,21 +190,26 @@ async function run(action) {
     } else if (error.status === 401) {
       signedOut(session.hidden || action === 'logout' ? '' : '网页登录已失效，请重新登录。');
     } else {
+      healthGuide.hidden = true;
       status.classList.add('error');
-      status.textContent = error.message + (action === 'logout' ? '尚未确认退出，请重试。' : data ? '仍显示上次读取的数据。' : '');
+      const hint = action === 'enable-health' ? '请刷新列表核对开关状态。' :
+        action === 'logout' ? '尚未确认退出，请重试。' : data ? '仍显示上次读取的数据。' : '';
+      status.textContent = error.message + hint;
       retry.hidden = !session.hidden;
     }
   } finally {
     busy = false;
     host.removeAttribute('aria-busy');
     submit.textContent = '登录';
-    submit.disabled = false;
+    healthButton.textContent = '开启健康统计';
+    submit.disabled = healthButton.disabled = pluginButton.disabled = false;
     for (const button of session.querySelectorAll('button')) button.disabled = false;
   }
 }
 
 login.addEventListener('submit', event => {event.preventDefault(); void run('login');});
 retry.addEventListener('click', () => run('refresh'));
+healthButton.addEventListener('click', () => run('enable-health'));
 session.addEventListener('click', event => {
   const button = event.target.closest('[data-action]');
   if (button) void run(button.dataset.action);

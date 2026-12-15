@@ -45,7 +45,7 @@ function init({shops,address}){
       default:state.errors.push(type);return {ok:false,error:type};
     }
   };
-  self.chrome={permissions:{request:async()=>true},runtime:{id:'test',getURL:p=>address+'/'+p,getManifest:()=>({version:'0.2.118'}),
+  self.chrome={tabs:{create:async({url})=>{state.opened=url;}},permissions:{request:async()=>true},runtime:{id:'test',getURL:p=>address+'/'+p,getManifest:()=>({version:'0.2.118'}),
     onMessage:{addListener(){}},sendMessage},storage:{local:{get:async()=>structuredClone(local),set:async changes=>{
       Object.assign(local,changes);
       listeners.forEach(fn=>fn(Object.fromEntries(Object.entries(changes).map(([k,newValue])=>[k,{newValue}])),'local'));
@@ -83,6 +83,36 @@ try{
       await page.setViewportSize({width:1440,height:900});
     }
   }
+  // A fixed-address deployment must also work before its first plugin sign-in.
+  const preset='https://preset.invalid';
+  const workspaceFile=path.join(root,'operations-workspace.js');
+  const fixed=(await fs.readFile(workspaceFile,'utf8')).replace("const packagedOrigin = '';",'const packagedOrigin = '+JSON.stringify(preset)+';');
+  const asset=address+'/operations-workspace.js';
+  await page.route(asset,route=>route.fulfill({contentType:'text/javascript',body:fixed}));
+  await page.goto(address+'/app.html?view=account');
+  const field=el('[data-ops-login] [name=origin]');
+  assert.equal(await field.inputValue(),preset);
+  assert.equal(await field.isEditable(),false);
+  await el('[data-nav=operations]').click();
+  assert.equal(await page.evaluate(()=>sample.opened),preset+'/tk');
+  assert.equal(await el('[data-ops-login]').count(),1);
+  await page.unroute(asset);
+  await page.reload();
+  await el('[data-ops-action=website]').waitFor();
+  assert.equal(await field.isEditable(),true);
+  await capture('account-login');
+  await el('[name=password]').fill('fixture-only');
+  await el('[data-ops-login] button[type=submit]').click();
+  await el('.ops-profile').waitFor();
+  assert.equal(await el('.ops-profile dd').first().innerText(),'演示账号');
+  assert.equal(await el('.operations-results').count(),0);
+  await capture('account');
+  await el('[data-ops-action=logout]').click();
+  await el('dialog[open] [data-ops-action=confirm-logout]').waitFor();
+  await capture('account-logout');
+  await page.keyboard.press('Escape');
+  assert.equal(await el('dialog[open]').count(),0);
+  assert.deepEqual(await page.evaluate(()=>sample.errors),[]);
   await page.goto(address+'/app.html?view=operations');
   await el('[data-ops-login]').waitFor();
   await capture('login');
@@ -91,6 +121,9 @@ try{
   await el('.ops-empty h2').waitFor();
   await capture('empty');
   await el('[data-nav=violations]').click();
+  await el('.ops-health-enable').waitFor();
+  await capture('health-enable');
+  assert.equal(await page.evaluate(()=>sample.actions.includes('OPERATIONS_HEALTH')),false);
   await el('[data-ops-action=enable]').click();
   await el('[data-ops-action=sync]').click();
   await el('dialog[data-ops-dialog]').waitFor();

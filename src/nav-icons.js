@@ -1,6 +1,7 @@
 // Lucide interface icons, bundled locally. Source and ISC licence: icon-credits.txt.
 const icons = {
   "operations": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7.5 15v-3m4.5 3V8m4.5 7v-5"/>',
+  "account": '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>',
   "workbench": "<rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/>",
   "workbench-publish": "<path d=\"M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6\"/>",
   "workbench-orders": "<rect x=\"8\" y=\"3\" width=\"8\" height=\"4\" rx=\"1\"/><path d=\"M8 5H5v16h14V5h-3m-9 9 3 3 5-6\"/>",

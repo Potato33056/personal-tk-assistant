@@ -123,7 +123,7 @@ function recordList(selected, view, pending) {
   </section>`;
 }
 
-export function renderOperationsOverview(data, view = {}) {
+export function renderOperationsOverview(data, view = {}, {healthGuide = false} = {}) {
   const shops = data.shops || [];
   const filtered = filterOperationsShops(shops, view);
   const selected = filtered.find(s => s.key === view.shop);
@@ -133,10 +133,11 @@ export function renderOperationsOverview(data, view = {}) {
   const pending = Object.fromEntries(types.map(type => [type, operationsPending(scope, type)]));
   const showRecords = types.includes(view.type) && (selected || (!view.shop && view.pending));
   const scopeLabel = selected ? shopLabel(selected) : view.keyword || view.region || view.status ? '筛选结果' : '全部店铺';
-  const note = !data.healthEnabled ? '店铺健康统计未开启。请在插件配置中开启，已保存的记录仍可查看。' : '';
+  const showDisabled = !healthGuide && data.healthEnabled === false;
+  const note = showDisabled ? '店铺健康统计未开启。请在插件配置中开启，已保存的记录仍可查看。' : '';
   if (!shops.length) return `<section class="ops-panel ops-empty"><h2>还没有绑定店铺</h2>
     <p>请在商家后台打开星轨，进入「扣分违规」或「差评管理」。</p>
-    <p>${data.healthEnabled ? '' : '开启店铺健康统计后，'}点「同步当前店铺」，核对店名和站点并确认绑定。</p>
+    <p>${showDisabled ? '开启店铺健康统计后，' : ''}点「同步当前店铺」，核对店名和站点并确认绑定。</p>
     <p>同步完成后，回到这里刷新列表。</p></section>`;
   return `<div class="operations-results">
     ${note ? `<p class="ops-notice">${note}</p>` : ''}

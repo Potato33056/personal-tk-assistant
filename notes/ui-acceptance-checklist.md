@@ -4,6 +4,23 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-35-38"></a>
+
+## 2026-12-15 · 运营中心专项对照表 35～38
+
+验收对象为 R4 之后的源码。[依据与待核项](operations-same-account-handoff.md#ops-35-38)按运营中心专项编号记录。构建只使用本机 `reports/check-ops-35-38/dist`，未替换安装目录。网页使用临时数据库与本机回环地址。全部为模拟数据。
+
+| 场景 | 预期及结果 | 本机证据（在 reports 下） |
+| --- | --- | --- |
+| 35 · 固定站点、通用版与新标签 | 预填地址只读且可直接开网页。无地址先到个人中心，已有地址直达 `/tk`，保留商家工作区、旧深链和网页登录边界。通过。 | `operations-dashboard-ui/`、`operations-phase1-VLw70l/result.json`、[嵌入面板回归](../tests/page-tools-integration-smoke.mjs) |
+| 36 · 个人中心 | 直接登录、账号与地址显示、退出确认、Esc 取消、退出后账号回填与空密码通过。登录、已登录和退出确认均测试深浅色，检查 1440、1366、768、390、320 像素宽度。 | `operations-dashboard-ui/account-{login,logout}-{light,dark}.png` 及 `account-{light,dark}.png` |
+| 37 · 网站向插件登录交接 | 真实加载本地扩展。普通网页登录不接回。插件主动发起的网页登录仅交接一次，已有网页会话等待用户确认。退出插件后刷新旧页不再提供交接，重新发起可用。退出网页不影响已登录插件。并发重放、非当前页面、缺少授权和已有账号拒收均通过。 | `operations-phase1-VLw70l/result.json`、[服务端测试](../tests/operations-handoff.test.mjs)、[插件测试](../tests/operations-website-login.test.mjs) |
+| 38 · 健康统计 | 两个健康页只有在明确关闭时展示引导，刷新失败、账号过期和手动查看本店均已覆盖。网页验证浅色标准、深色紧凑和 1440、768、390、320 像素四档宽度。切换外观不写开关，点击开启只写一次，不改变店铺或历史记录。通过。 | `operations-dashboard-ui/health-enable-{light,dark}.png`、`operations-phase1-VLw70l/website-enable-{light,dark}.png`、[健康页测试](../tests/operations-health.test.mjs) |
+
+全量离线 `node --test "tests/*.test.mjs"` 通过 930 项，0 跳过，记录在 `reports/check-ops-35-38/offline.txt`。运行 `node operations-service/acceptance.mjs`，同机两个独立 Chrome 配置通过 25 项检查，覆盖逐店确认、自动同步与去重、忽略与恢复、会话隔离和数据库重启。模拟时钟会快进以验证同步间隔。
+
+另跑 `tests/operations-dashboard-ui-smoke.mjs`、`tests/operations-health-ui-smoke.mjs --source`、`tests/ui-appearance-smoke.mjs` 与 `tests/page-tools-integration-smoke.mjs`，均通过。除带 `--source` 的用例外，均传入上述隔离构建路径。健康页保留 3 店双主题、两种密度和 6 份 XLSX 校验。未操作真实店铺、用户浏览器、广州主机或正式包，配套版本跨实体电脑复验待安排。
+
 <a id="health-p01"></a>
 
 ## 2026-12-14 · 运营中心一期 P0 / P1

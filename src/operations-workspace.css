@@ -1,3 +1,4 @@
+#workspace-nav [data-nav="operations"] .nav-label::after { content: " ↗"; }
 .operations-workspace {
   container: ops / inline-size;
   min-width: 0;
@@ -27,6 +28,10 @@
 .operations-workspace .ops-drill [aria-pressed=true] { color: var(--xg-accent); border-color: currentColor; background: var(--xg-accent-wash); }
 .operations-workspace .ops-account { margin: 0 0 var(--xg-gap); font-size: 13px; color: var(--xg-muted); }
 .operations-workspace .ops-account strong { color: var(--xg-ink); }
+.operations-workspace .ops-profile { display: grid; gap: var(--xg-gap); max-width: 640px; padding: var(--xg-pad); }
+.operations-workspace .ops-profile dl { display: grid; gap: 8px 16px; grid-template-columns: auto minmax(0,1fr); }
+.operations-workspace .ops-profile dt { color: var(--xg-muted); }
+.operations-workspace .ops-profile dd { margin: 0; font-weight: 500; }
 .operations-workspace .ops-account a { color: var(--xg-accent); margin-inline-end: auto; }
 .operations-workspace .ops-account a::after { content: " ↗"; }
 .operations-workspace .ops-account span { border-right: 1px solid var(--xg-control-line); padding-right: 12px; margin-right: 4px; }
