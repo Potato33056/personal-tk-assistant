@@ -183,6 +183,12 @@ function cleanSnapshot(payload, observedAt) {
     if (rows.some(row => typeof row?.[identifier] !== 'string' || !row[identifier].trim())) {
       throw fail(400, '同步记录缺少有效编号，本次未保存。');
     }
+    // A complete violation read must account for the reported records. Review
+    // totals include other ratings and cannot be checked against the shared subset.
+    if (type === 'violations' && status.violations.complete &&
+        status.violations.total > new Set(rows.map(row => row.record_id.trim())).size) {
+      throw fail(400, '违规记录少于声明的总数，本次未保存。请核对读取结果。');
+    }
     return rows;
   };
   const score = source.score?.value;
@@ -377,7 +383,11 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if (pathname === '/api/v1/health' || pathname === '/api/v1/device/health') {
         const enabled = input.enabled === true;
-        await db.query('UPDATE operations_owner SET health_enabled = $1 WHERE singleton = 1', [enabled]);
+        await db.transaction(async tx => {
+          await tx.query('UPDATE operations_owner SET health_enabled = $1 WHERE singleton = 1', [enabled]);
+          // Re-enabling the switch must not revive a read started before it was turned off.
+          if (!enabled) await tx.query('UPDATE operations_shops SET sync_device = NULL WHERE finished_at IS NULL AND sync_device IS NOT NULL');
+        });
         return json(200, {healthEnabled: enabled});
       }
       if (pathname === '/api/v1/shops/shelve' || pathname === '/api/v1/device/shops/unbind') {
@@ -417,7 +427,9 @@ export async function createOperationsService({db, webOrigin, username, password
           const removed = await tx.query(`SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING (binding_key)
             WHERE l.shop_key = ANY($1::text[]) GROUP BY l.shop_key HAVING bool_and(b.revoked) LIMIT 1`, [keys]);
           if (removed.rows.length) throw fail(409, '所选店铺已解除绑定，请刷新列表核对。');
-          await tx.query('UPDATE operations_shops SET ignored = $1 WHERE shop_key = ANY($2::text[])', [input.ignored === true, keys]);
+          await tx.query(`UPDATE operations_shops SET ignored = $1,
+            sync_device = CASE WHEN $1 AND finished_at IS NULL THEN NULL ELSE sync_device END
+            WHERE shop_key = ANY($2::text[])`, [input.ignored === true, keys]);
         });
         return json(200, {ok: true});
       }
@@ -428,7 +440,7 @@ export async function createOperationsService({db, webOrigin, username, password
         const result = await db.transaction(async tx => {
           const binding = (await tx.query('SELECT bound_at FROM operations_bindings WHERE binding_key = $1 AND NOT revoked FOR UPDATE', [current.bindingKey])).rows[0];
           if (!binding) return {skipped: 'unbound'};
-          const enabled = (await tx.query('SELECT health_enabled FROM operations_owner WHERE singleton = 1')).rows[0]?.health_enabled;
+          const enabled = (await tx.query('SELECT health_enabled FROM operations_owner WHERE singleton = 1 FOR SHARE')).rows[0]?.health_enabled;
           if (!enabled) return {skipped: 'disabled'};
           await tx.query(`INSERT INTO operations_shops (shop_key, seller_id, region, origin, name, bound_at)
             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
@@ -459,13 +471,17 @@ export async function createOperationsService({db, webOrigin, username, password
         const key = String(input.key || '');
         if (!Number.isSafeInteger(input.sequence)) throw fail(400, '同步编号无效。');
         const saved = await db.transaction(async tx => {
+          // Take the account lock before the site lock, in the same order as the toggle.
+          const enabled = (await tx.query('SELECT health_enabled FROM operations_owner WHERE singleton = 1 FOR SHARE')).rows[0]?.health_enabled;
+          if (!enabled) return false;
           const {rows} = await tx.query('SELECT * FROM operations_shops WHERE shop_key = $1 FOR UPDATE', [key]);
           const shop = rows[0];
-          const enabled = (await tx.query('SELECT health_enabled FROM operations_owner WHERE singleton = 1')).rows[0]?.health_enabled;
-          if (!shop || shop.ignored || !enabled || shop.sync_sequence !== input.sequence || shop.sync_device !== device.id) return false;
+          if (!shop || shop.ignored || shop.sync_sequence !== input.sequence || shop.sync_device !== device.id) return false;
           if (shop.finished_at !== null) return true;
           const stamp = now();
-          const snapshot = mergeOperationsSnapshot(shop.snapshot, cleanSnapshot(input, stamp));
+          // Older saved sections may have only the last successful read time.
+          if (OPERATIONS_SECTIONS.some(type => (shop.snapshot[type]?.attemptedAt ?? shop.snapshot[type]?.observedAt) > stamp)) return false;
+          const snapshot = mergeOperationsSnapshot(shop.snapshot, cleanSnapshot(input, stamp), {newerSequence:true});
           await tx.query('UPDATE operations_shops SET snapshot = $1, finished_at = $2 WHERE shop_key = $3', [JSON.stringify(snapshot), stamp, key]);
           return true;
         });

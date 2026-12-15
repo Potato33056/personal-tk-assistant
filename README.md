@@ -6,6 +6,8 @@
 
 **TK 运营中心一期**另按[专项 95 项执行进度](notes/operations-phase1-progress.md)接续，原始对照、登录与授权、待核清单和依据见[完整 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-15 · 运营中心专项第八批 94、95，开发版。** [95 项逐行审查及下一轮顺序](notes/operations-phase1-progress.md#review-95)已更新。修复忽略或关闭统计后旧同步仍能写回、违规明细与总数矛盾导致丢失历史、同毫秒更新漏存的问题。已验证星轨一期菜单的登录边界。极光留存和员工权限仍待核，见[开发交接](notes/operations-same-account-handoff.md#ops-94-95)与[本机验收](notes/ui-acceptance-checklist.md#ops-94-95)。未改动比特 R5 或广州服务。
+
 **2026-12-15 · 运营中心专项第七批 78～85，开发版。** 插件「个人中心」按卖家授权列出已绑定店铺。网页「店铺管理」可以搁置或还原同一授权下的全部站点。搁置后停止待办提醒，保留站点忽略设置和已有记录。解除绑定只在模拟服务开放。已验证星轨网页和插件分别登录、退出和到期。极光未证实的会话规则单列，见[开发交接](notes/operations-same-account-handoff.md#ops-78-85)和[本机验收](notes/ui-acceptance-checklist.md#ops-78-85)。未更新比特端 R5、广州服务或正式包。
 
 **2026-12-15 · 运营中心专项第六批 68～77，开发版。** 差评管理默认按普通差评率降序。没有普通差评率的店铺保留原顺序，仍可手选差评数或商责差评率。扣分违规只按明确返回的状态显示风险。网页将待处理、可申诉和到期提醒分开，记录不全时保留未知。普通差评率等字段的实际来源和商品补查清单仍待核。见[依据及范围](notes/operations-same-account-handoff.md#ops-68-77)与[本机验收](notes/ui-acceptance-checklist.md#ops-68-77)。比特 R5、广州服务和正式版保持原样。

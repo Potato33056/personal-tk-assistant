@@ -51,18 +51,23 @@ export function operationsSnapshot({shop, readStatus, finishedAt}) {
   };
 }
 
-export function mergeOperationsSnapshot(previous, observed) {
+export function mergeOperationsSnapshot(previous, observed, {newerSequence = false} = {}) {
   const now = observed.observedAt;
   const next = {...previous};
+  // Only the service can establish a strictly newer sequence at an identical timestamp.
+  const canApply = type => {
+    const last = previous?.[type]?.attemptedAt ?? previous?.[type]?.observedAt ?? 0;
+    return now > last || (newerSequence && now === last);
+  };
   // Identity is independent of the health score. An interrupted attempt or a
   // legacy client has no status field and must not erase the last known state.
-  if (Object.hasOwn(observed, 'shop_status') && OPERATIONS_SECTIONS.every(type => (previous?.[type]?.attemptedAt ?? 0) < now)) {
+  if (Object.hasOwn(observed, 'shop_status') && OPERATIONS_SECTIONS.every(canApply)) {
     next.shop_status = observed.shop_status;
   }
   for (const type of OPERATIONS_SECTIONS) {
     const section = observed[type];
     const older = previous[type];
-    if ((older?.attemptedAt ?? 0) >= now) continue;
+    if (!canApply(type)) continue;
     const hasData = type === 'violations' || type === 'reviews' ? Array.isArray(section.records) : section.complete;
     const preserve = !hasData || (!section.complete && older?.complete);
     next[type] = {

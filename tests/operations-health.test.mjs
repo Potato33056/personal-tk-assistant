@@ -170,6 +170,7 @@ function mount(options={}){
   const controller=mountShopHealthWorkspace(host,{sharedHealth:true,epoch:92553,...options});
   return {host,controller,
     click:healthAction=>events.click({target:{closest:()=>({dataset:{healthAction}})}}),
+    openShop:healthShop=>events.click({target:{closest:()=>({dataset:{healthShop}})}}),
     search:value=>events.input({target:{value,dataset:{healthFilter:'keyword'}}}),
     selectAll:()=>events.change({target:{checked:true,hasAttribute:name=>name==='data-health-select-all',dataset:{}}}),
     filter:(healthFilter,value)=>events.change({target:{value,matches:selector=>selector==='select',hasAttribute:()=>false,dataset:{healthFilter}}}),
@@ -427,6 +428,31 @@ test('ignore only acts on explicitly checked keys, restore only acts on ignored 
   assert.doesNotMatch(restored.host.innerHTML,/测试乙|导出 \(1\)/);
   restored.controller.setShared(null,{});
   assert.doesNotMatch(restored.host.innerHTML,/测试甲|测试乙|data-health-sources/);
+});
+
+test('16: switching the current shop within one account moves the pin without changing checked shops or open details',async()=>{
+  const a=fixture('甲店'),b=fixture('乙店','https://second.invalid'),c=fixture('丙店','https://third.invalid');
+  c.snapshot.score.value=190;
+  c.basic_negative_review_rate=.05;
+  for(const mode of ['violations','negativeReviews']){
+    const {controller,host,check,openShop}=mount({mode});
+    const show=shop=>controller.setShared({healthEnabled:true,shops:[a,b,c],currentShopKey:shop.key},{scope:'one'});
+    const rows=()=>host.innerHTML.split('class="toolbar health-shop-row"').slice(1).map(row=>row.split('</button>')[0]);
+    show(b);
+    assert.match(rows()[0],/乙店[\s\S]*当前店铺/);
+    assert.match(host.innerHTML,/<h2>乙店<\/h2>/);
+    check(b.key);
+    await openShop(c.key);
+    show(a);
+    const [first,second,third]=rows();
+    assert.match(first,/甲店[\s\S]*当前店铺/);
+    assert.doesNotMatch(second+third,/当前店铺/);
+    assert.match(third,/aria-label="选择乙店 [^"]+" checked/);
+    assert.doesNotMatch(first+second,/\bchecked\b/);
+    assert.match(second,/aria-current="true"[\s\S]*丙店/);
+    assert.match(host.innerHTML,/<h2>丙店<\/h2>/);
+    assert.ok(host.innerHTML.includes(mode==='violations'?'丙店 违规':'丙店 差评'));
+  }
 });
 
 test('both health pages use the shared list and seller key without reading local health on entry or refresh',async()=>{
