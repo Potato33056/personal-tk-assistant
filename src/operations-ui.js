@@ -6,14 +6,14 @@ const e = operationsEscape;
 const formatTime = value => value ? new Date(operationsTimestamp(value)).toLocaleString('zh-CN', {hour12: false}) : '—';
 const shopLabel = shop => shop.name + ' · ' + shop.region;
 
-function reviewImages(record) {
+export function reviewImages(record) {
   const urls = [record.product_image_url, ...(Array.isArray(record.review_image_urls) ? record.review_image_urls : [])];
   return urls.filter(url => typeof url === 'string' && /^https:\/\//i.test(url)).map((url, index) =>
     `<a href="${e(url)}" target="_blank" rel="noopener noreferrer">${index === 0 && url === record.product_image_url ? '商品图片' : '评价图片 ' + (index + 1)}</a>`).join(' · ');
 }
 
-function sectionStatus(section) {
-  const time = section?.observedAt ? e(formatTime(section.observedAt)) : '—';
+export function sectionStatus(section, format = formatTime) {
+  const time = section?.observedAt ? e(format(section.observedAt)) : '—';
   if (section?.attempt === 'failed' || section?.attempt === 'partial') {
     const reason = section.attempt === 'failed' ? '读取失败' : '读取不完整';
     const preserved = section.observedAt && section.observedAt < section.attemptedAt;
@@ -24,14 +24,14 @@ function sectionStatus(section) {
 
 const hasRecords = section => Array.isArray(section?.records);
 const hasHealth = shop => Boolean(shop.snapshot?.violations?.observedAt || shop.snapshot?.reviews?.observedAt);
-const shopState = shop => {
+export const shopState = shop => {
   if (shop.ignored) return 'ignored';
   const sections = [shop.snapshot?.violations, shop.snapshot?.reviews];
   if (sections.some(s => s?.attempt === 'failed' || s?.attempt === 'partial')) return 'partial';
   return sections.every(s => s?.observedAt) ? 'ready' : hasHealth(shop) ? 'partial' : 'waiting';
 };
-const states = {ready:'已同步', partial:'需核对', waiting:'待同步', ignored:'已忽略'};
-function recordCount(section) {
+export const states = {ready:'已同步', partial:'需核对', waiting:'待同步', ignored:'已忽略'};
+export function recordCount(section) {
   if (!hasRecords(section)) return '—';
   if (section.complete === false) return '已读 ' + section.records.length;
   return e(section.total ?? section.records.length);

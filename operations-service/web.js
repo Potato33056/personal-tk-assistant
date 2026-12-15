@@ -1,4 +1,7 @@
-import {operationsSelection, renderOperationsOverview} from './operations-ui.js';
+import {pages, pageUrl, pathFor, readView, websiteScope} from './web-filters.js';
+import {renderWebsite} from './web-dashboard.js';
+import {handleDetails} from './web-details.js';
+import {demoShops} from './web-demo.js';
 import {createUiAppearance} from './ui-appearance.js';
 
 const host = document.querySelector('#workspace');
@@ -12,7 +15,7 @@ const healthButton = healthGuide.querySelector('[data-action="enable-health"]');
 const pluginLogin = document.querySelector('#plugin-login');
 const pluginButton = pluginLogin.querySelector('[data-action="plugin-login"]');
 const pluginStatus = document.querySelector('#plugin-login-status');
-let data, view = {}, busy = false;
+let data, scope, examples, showDemo = true, busy = false;
 
 const fromPlugin = () => location.pathname === '/' && location.search === '?auth=login&from=tk-plugin' && !location.hash;
 let pluginTimeout;
@@ -89,8 +92,9 @@ async function request(route, input) {
 }
 
 function signedOut(message = '') {
-  data = null;
-  view = {};
+  if (data) history.replaceState(null,'',pathFor(scope.view.page));
+  data = scope = examples = null;
+  showDemo = true;
   host.replaceChildren();
   host.hidden = session.hidden = healthGuide.hidden = true;
   showPluginState('');
@@ -101,32 +105,38 @@ function signedOut(message = '') {
 }
 
 function render() {
-  host.innerHTML = renderOperationsOverview(data, view, {healthGuide: true});
+  const empty = !data.shops.length;
+  const demo = empty && showDemo;
+  const now = Date.now();
+  if (demo && !examples) examples = demoShops(now);
+  scope = websiteScope(demo ? examples : data.shops, readView(new URL(location.href)), now);
+  document.title = pages[scope.view.page] + ' · 星轨 TK运营中心';
+  host.innerHTML = renderWebsite(scope, {demo,empty});
   host.hidden = false;
 }
 
-// Restore the list origin even if identical record IDs appear in different shops.
-function showSelection(next, button) {
-  const previous = view;
-  const list = host.querySelector('.operations-scroll');
-  const scrollLeft = list?.scrollLeft;
-  view = next;
+function navigate(url, trigger) {
+  const controls = [...host.querySelectorAll('a,button,input,select')].filter(node=>!node.closest('dialog'));
+  const source = trigger?.closest('dialog') ? host.querySelector('[data-return]') : trigger;
+  history.replaceState({top:window.scrollY, left:host.querySelector('.operations-scroll')?.scrollLeft || 0,
+    focus:controls.indexOf(source)},'');
+  history.pushState(null,'',url);
   render();
-  let target;
-  if (button.hasAttribute('data-ops-all') && previous.shop) {
-    target = host.querySelector(`[data-ops-shop="${CSS.escape(previous.shop)}"]`);
-  } else if (button.hasAttribute('data-ops-record')) {
-    const {opsRecord, opsStore} = button.dataset;
-    target = host.querySelector(`[data-ops-record="${CSS.escape(opsRecord)}"][data-ops-store="${CSS.escape(opsStore)}"]`);
-    const scroller = host.querySelector('.operations-scroll');
-    if (scroller) scroller.scrollLeft = scrollLeft || 0;
-  } else if (button.hasAttribute('data-ops-tab')) {
-    target = host.querySelector('[data-ops-tab][aria-pressed=true]');
-  } else if (button.hasAttribute('data-ops-all') && previous.pending) {
-    target = host.querySelector(`[data-ops-pending="${CSS.escape(previous.type)}"]`);
-  }
-  (target || host.querySelector('[data-ops-all], [data-ops-filter-form] input'))?.focus();
+  const filter = trigger?.closest('[data-ops-filter-form]');
+  const target = filter ? host.querySelector('[name=keyword]') : host.querySelector('.web-title h2');
+  target?.focus({preventScroll:true});
+  if (!filter) window.scrollTo(0,0);
 }
+history.scrollRestoration = 'manual';
+window.addEventListener('popstate', event => {
+  if (!data) return;
+  render();
+  const entry = event.state;
+  const table = host.querySelector('.operations-scroll');
+  if (table) table.scrollLeft = entry?.left || 0;
+  host.querySelectorAll('a,button,input,select')[entry?.focus]?.focus({preventScroll:true});
+  window.scrollTo(0,entry?.top || 0);
+});
 
 async function run(action) {
   if (busy) return;
@@ -168,7 +178,16 @@ async function run(action) {
       notifyPlugin();
     }
     status.textContent = '正在读取店铺数据…';
-    data = await request('overview');
+    const result = await request('overview');
+    if (!Array.isArray(result?.shops) || typeof result.healthEnabled !== 'boolean') throw new Error('无法确认店铺列表，请刷新后重试。');
+    const switched = data && Boolean(data.shops.length) !== Boolean(result.shops.length);
+    if (switched) {
+      // Do not carry example shop keys or filters into an actual account, or vice versa.
+      history.replaceState(null,'',pathFor(scope.view.page));
+      examples = null;
+      showDemo = true;
+    }
+    data = result;
     const form = host.querySelector('[data-ops-filter-form]');
     const draft = form && new FormData(form);
     session.hidden = false;
@@ -176,11 +195,12 @@ async function run(action) {
     healthGuide.hidden = data.healthEnabled !== false;
     render();
     const refreshed = host.querySelector('[data-ops-filter-form]');
-    if (draft && refreshed) {
+    if (!switched && draft && refreshed) {
       for (const [key, value] of draft) {
         const field = refreshed.elements.namedItem(key);
-        if (field && (!field.options || [...field.options].some(option => option.value === value))) field.value = value;
+        if (field && field.type !== 'checkbox' && (!field.options || [...field.options].some(option => option.value === value))) field.value = value;
       }
+      if (refreshed.elements.unreplied) refreshed.elements.unreplied.checked = draft.has('unreplied');
     }
     status.textContent = '';
   } catch (error) {
@@ -216,17 +236,41 @@ session.addEventListener('click', event => {
 });
 host.addEventListener('submit', event => {
   event.preventDefault();
-  if (!event.target.hasAttribute('data-ops-filter-form')) return;
-  const fields = new FormData(event.target);
-  view = {keyword: String(fields.get('keyword') || '').trim(), region: fields.get('region'), status: fields.get('status')};
-  render();
-  host.querySelector('[data-ops-filter-form] input')?.focus();
+  if (!data || !event.target.hasAttribute('data-ops-filter-form')) return;
+  const fields = Object.fromEntries(new FormData(event.target));
+  const {page, storeQuery, unreplied, storeKind} = scope.view;
+  if (page === 'violations') Object.assign(fields,{storeQuery,unreplied,storeKind});
+  if (fields.dueDays) fields.sort = 'deadline';
+  navigate(pageUrl(page,fields),event.submitter);
 });
 host.addEventListener('click', event => {
+  if (!data) return;
+  const anchor = event.target.closest('a[href]');
+  if (anchor && anchor.origin === location.origin && !anchor.target && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    navigate(anchor.href,anchor);
+    return;
+  }
   const button = event.target.closest('button[type=button]');
-  if (!button) return;
-  const next = operationsSelection(button, view);
-  if (next) showSelection(next, button);
+  if (!button || button.disabled) return;
+  const v = scope.view;
+  if (button.hasAttribute('data-demo-refresh')) return void run('refresh');
+  if (button.hasAttribute('data-demo-toggle') && !data.shops.length) {
+    showDemo = !showDemo;
+    history.replaceState(null,'',pathFor(v.page));
+    render();
+    host.querySelector('[data-demo-toggle]')?.focus();
+    return;
+  }
+  if (button.hasAttribute('data-ops-reset')) return navigate(pathFor(v.page),button);
+  if (button.matches('[data-page-prev],[data-page-next]')) {
+    return navigate(pageUrl(v.page,{...v,index:v.index+(button.hasAttribute('data-page-next')?1:-1)}),button);
+  }
+  if (!button.closest('dialog')) {
+    host.querySelector('[data-return]')?.removeAttribute('data-return');
+    button.setAttribute('data-return','');
+  }
+  handleDetails(host,scope,button);
 });
 
 void run('initial');

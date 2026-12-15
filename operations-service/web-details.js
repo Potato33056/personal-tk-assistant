@@ -1,0 +1,151 @@
+import {operationsEscape as e, sectionStatus, recordCount, reviewImages} from '../src/operations-ui.js';
+import {operationsTimestamp} from '../src/operations-model.js';
+import {suggestionContent} from '../src/shop-health-suggestion.js';
+import {shopName, regionName, appealLabel, records, pageUrl} from './web-filters.js';
+import {when} from './web-dashboard.js';
+
+const recent = (rows,key) => [...rows].sort((a,b) => operationsTimestamp(b[key]) - operationsTimestamp(a[key]));
+const shopLink = (shop,page) => e(pageUrl(page,{shop:shop.key}));
+const field = (label,value) => `<dt>${label}</dt><dd>${e(value ?? '—')}</dd>`;
+const reply = record => record.is_replied === true ? '已回复' : record.is_replied === false ? '未回复' : '回复状态未知';
+const health = shop => e(shop.snapshot?.score?.value ?? '—');
+const recordButton = (shop,record) => `<button type="button" data-ops-record="${e(record.record_id)}" data-ops-store="${e(shop.key)}">查看详情</button>`;
+const noRecords = section => Array.isArray(section?.records) ? '已读取的数据中暂无符合条件的记录。' : '尚无可查看的同步记录。';
+
+function menu(shop) {
+  return `<p>${e(shop.name)} · ${e(regionName(shop))} · ID ${e(shop.sellerId)}</p>
+    <div class="web-links"><a href="${shopLink(shop,'violations')}">违规记录</a>
+    <a href="${shopLink(shop,'health')}">健康分与差评</a></div>`;
+}
+
+function violation(shop,r) {
+  const appeal = r.can_appeal === true ? '是' : r.can_appeal === false ? '否' : '—';
+  return `<p>${e(shopName(shop))} · ${e(regionName(shop))} · ${when(r.create_time)}</p>
+    <h3>${e(r.type || '违规记录')}</h3><p>${e(r.reason || '—')}</p>
+    <h3>官方处理建议</h3><div class="web-advice"></div>
+    <dl>${field('处罚',r.punishment || '—')}
+      ${r.product_id ? field('违规商品 ID',r.product_id) : ''}
+      ${Array.isArray(r.affected_countries) && r.affected_countries.length ? field('影响国家',r.affected_countries.join('、')) : ''}
+      ${field('申诉状态',appealLabel(r))}${field('可申诉',appeal)}
+      ${field('申诉截止',when(r.appeal_deadline))}${field('违规记录 ID',r.record_id)}
+      ${r.enforcement_plan_id ? field('执法 ID',r.enforcement_plan_id) : ''}</dl>
+    <div class="web-note">违规最近同步 ${sectionStatus(shop.snapshot?.violations,when)}</div>`;
+}
+function reviewItem(r) {
+  const images = reviewImages(r);
+  return `<article class="web-item">
+    <div class="web-between"><strong>${e(r.star_level)} 星差评</strong><span>${reply(r)} · ${when(r.review_time)}</span></div>
+    <p class="web-original">${e(r.review_text || '暂无评价内容')}</p>
+    ${r.reply_text ? `<p class="web-original">店铺回复　${e(r.reply_text)}</p>` : ''}
+    <p>${e([r.product_name,r.product_id,r.sku_specification || r.sku_id].filter(Boolean).join(' · '))}</p>
+    ${images ? `<div class="web-images">${images}</div>` : ''}
+    <small>订单 ID ${e(r.order_id || '—')} · 评价 ID ${e(r.review_id)}</small></article>`;
+}
+function unrepliedRows(scope,shop,all) {
+  return scope.view.unreplied === '1' ? scope.byStore.get(shop.key).unreplied : all.filter(r=>r.is_replied === false);
+}
+function reviewList(shop,tab,scope) {
+  // Only the rating counts accompany non-negative reviews. Never generate
+  // individual rows from the counts or silently discard older saved records.
+  const section = shop.snapshot?.reviews;
+  const all = recent(records(shop,'reviews'),'review_time');
+  const groups = {negative:all.filter(r=>[1,2].includes(Number(r.star_level))),unreplied:recent(unrepliedRows(scope,shop,all),'review_time'),all};
+  const choices = {negative:'差评',unreplied:'未回复差评',all:'全部评价'};
+  const list = groups[tab];
+  return `<div class="operations-controls" role="group" aria-label="评价范围">
+    ${Object.entries(choices).map(([key,name])=>`<button type="button" data-review-tab="${key}" aria-pressed="${key===tab}">${name} ${Array.isArray(section?.records)?groups[key].length:'—'}</button>`).join('')}</div>
+    <p class="web-note">${scope.view.unreplied === '1' ? '未回复差评只计近 30 天待办。' : ''}按评价时间从新到旧。全部评价仅展示已同步的明细，中评和好评只同步数量。</p>
+    <small>中评 ${e(section?.neutral_review_count ?? '—')} · 好评 ${e(section?.positive_review_count ?? '—')} · 最近同步 ${sectionStatus(section,when)}</small>
+    ${list.length ? list.map(reviewItem).join('') : `<p>${noRecords(section)}</p>`}`;
+}
+function healthDetail(shop,scope) {
+  const {score,violations,reviews,stats} = shop.snapshot || {};
+  const list = recent(records(shop,'violations'),'create_time');
+  const negative = recent(records(shop,'reviews'),'review_time');
+  const unread = unrepliedRows(scope,shop,negative).length;
+  const rate = stats?.value?.total_rate;
+  return `<p>${e(shop.name)} · ${e(regionName(shop))} · 健康分 ${health(shop)}
+    · 商责差评率 ${Number.isFinite(rate) ? (100*rate).toFixed(2)+'%' : '—'}</p>
+    <small>健康分 ${sectionStatus(score,when)} · 商责差评率 ${sectionStatus(stats,when)}</small>
+    <div class="web-between"><h3>最近违规</h3>
+      <a href="${shopLink(shop,'violations')}">违规记录 ${recordCount(violations)} · 看全部 →</a></div>
+    <small>最近同步 ${sectionStatus(violations,when)}</small>
+    ${list.length ? list.map(r=>`<article class="web-item">
+      <div class="web-between"><b>${e(r.type || '违规记录')}</b><span>${e(appealLabel(r))} · ${when(r.create_time)}</span></div>
+      <p>${e(r.reason || '—')}</p><p>处罚　${e(r.punishment || '—')}</p>${recordButton(shop,r)}</article>`).join('') : `<p>${noRecords(violations)}</p>`}
+    <div class="web-between"><h3>最近差评</h3>
+      <button type="button" data-ops-reviews="${e(shop.key)}">${Array.isArray(reviews?.records) ? '未回复 '+unread+' 条，' : ''}看全部评价 →</button></div>
+    <small>最近同步 ${sectionStatus(reviews,when)}</small>
+    ${negative.length ? negative.map(reviewItem).join('') : `<p>${noRecords(reviews)}</p>`}`;
+}
+
+// Native nested dialogs keep Escape and focus local to the active level.
+function openDialog(host,button,title,body,kind) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'web-dialog web-' + kind;
+  const heading = 'web-title-' + kind;
+  dialog.setAttribute('aria-labelledby',heading);
+  dialog.innerHTML = `<header><h2 id="${heading}">${e(title)}</h2>
+    ${host.querySelector('.web-title span') ? '<span>演示数据</span>' : ''}
+    <button type="button" data-close aria-label="关闭" autofocus>×</button></header>
+    <div class="web-content">${body}</div>`;
+  dialog.addEventListener('close',()=>{
+    dialog.remove();
+    if(button.isConnected) button.focus({preventScroll:true});
+  },{once:true});
+  dialog.addEventListener('click',event=>{
+    if(event.target === dialog || event.target.closest('[data-close]')) dialog.close();
+  });
+  host.append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+function openHealth(host,button,scope,shop) {
+  const dialog = openDialog(host,button,shopName(shop),'','health');
+  const footer = document.createElement('footer');
+  footer.innerHTML = '<span></span><button type="button" data-step="-1">上一家</button><button type="button" data-step="1">下一家</button>';
+  dialog.append(footer);
+  let index = scope.stores.indexOf(shop);
+  function paint() {
+    const current = scope.stores[index];
+    dialog.querySelector('h2').textContent = shopName(current);
+    const area = dialog.querySelector('.web-content');
+    area.innerHTML = healthDetail(current,scope);
+    area.scrollTop = 0;
+    footer.querySelector('span').textContent = `第 ${index+1} / ${scope.stores.length} 家`;
+    for (const control of footer.querySelectorAll('button')) control.disabled = !scope.stores[index+Number(control.dataset.step)];
+  }
+  footer.addEventListener('click',event=>{
+    const control = event.target.closest('button');
+    if (!control || control.disabled) return;
+    index += Number(control.dataset.step);
+    paint();
+    if (control.disabled) footer.querySelector('button:enabled')?.focus();
+  });
+  paint();
+}
+export function handleDetails(host,scope,button) {
+  const {opsShop,opsRecord,opsStore,opsHealth,opsReviews,shopReviews} = button.dataset;
+  const shop = scope.stores.find(s=>s.key === (opsShop || opsStore || opsHealth || opsReviews || shopReviews));
+  if (!shop) return;
+  if (opsShop) openDialog(host,button,shopName(shop)+' 的其它页面',menu(shop),'menu');
+  if (opsHealth) openHealth(host,button,scope,shop);
+  if (opsRecord) {
+    const record = records(shop,'violations').find(r=>String(r.record_id) === opsRecord);
+    if (record) {
+      const dialog = openDialog(host,button,'违规详情',violation(shop,record),'violation');
+      suggestionContent(dialog.querySelector('.web-advice'),record.suggestion || '');
+    }
+  }
+  if (opsReviews || shopReviews) {
+    const dialog = openDialog(host,button,shopName(shop)+' 的评价',reviewList(shop,'negative',scope),'reviews');
+    dialog.addEventListener('click',event=>{
+      const tab = event.target.closest('[data-review-tab]')?.dataset.reviewTab;
+      if(!tab) return;
+      const area = dialog.querySelector('.web-content');
+      area.innerHTML = reviewList(shop,tab,scope);
+      area.scrollTop = 0;
+      area.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+    });
+  }
+}

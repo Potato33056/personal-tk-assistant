@@ -136,10 +136,25 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/', './index.html', 'text/html; charset=utf-8'],
     ['/app.js', './web.js', 'text/javascript; charset=utf-8'],
     ['/app.css', './web.css', 'text/css; charset=utf-8'],
+    ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-details'].map(name =>
+      ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
   ].map(async ([route, file, type]) => [route, {data: await readFile(new URL(file, import.meta.url)), type}])));
-  assets.set('/tk', assets.get('/'));
+  for (const page of ['/tk', '/tk/intro', '/tk/shops', '/tk/health', '/tk/violations']) assets.set(page, assets.get('/'));
+  // The website and its Node tests use the same relative imports. Only these source modules are public.
+  for (const path of ['/operations-model.js', '/operations-ui.js']) assets.set('/src' + path, assets.get(path));
+  // Older service bundles omit the plugin's region labels and suggestion renderer.
+  for (const [name,fallback] of [
+    ['shop-health-model.js','export const healthCountryName = code => code; export const healthSyncTime = () => null;'],
+    ['shop-health-suggestion.js','export const suggestionContent = (node,text) => { node.textContent = text || "暂无建议内容"; };']
+  ]) {
+    const data = await readFile(new URL('../src/' + name, import.meta.url)).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return fallback;
+    });
+    assets.set('/src/' + name, {data, type:'text/javascript; charset=utf-8'});
+  }
   // Earlier standalone Windows bundles shipped only the two shared operations modules.
   // Keep those bundles readable if the optional appearance layer was not copied.
   const appearance = [

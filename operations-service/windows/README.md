@@ -1,6 +1,10 @@
 # 星轨运营中心 Windows 局域网部署
 
-从开发源码准备联测 R2 网页时，保留 `operations-service` 与 `src` 的相对位置。`src` 中需要 `operations-model.js`、`operations-ui.js`，新版外观另用 `ui-theme.css`、`operations-workspace.css`、`ui-appearance.js`。缺少外观资源时网页保留基础浅色显示。插件联测 ZIP 不更新主机或证书。下表为脚本默认值，已配置环境沿用主机实际输出的验收地址。
+从开发源码准备联测网页时，保留 `operations-service` 与 `src` 的相对位置。插件联测 ZIP 不更新主机或证书。下表为脚本默认值，已配置环境沿用主机实际输出的验收地址。
+
+- 专项 86～93 需配套更新 `server.mjs`、`index.html`、`web.js`、`web.css` 以及 `web-dashboard.js`、`web-details.js`、`web-demo.js`、`web-filters.js`、`web-metrics.js`。`src` 需要同版 `operations-model.js` 和 `operations-ui.js`，一并复制 `shop-health-model.js`、`shop-health-suggestion.js`、`ui-theme.css`、`operations-workspace.css`、`ui-appearance.js`。缺少地区模块时显示代码和绝对时间，缺少建议模块时按纯文本展示，缺少外观资源时保留基础浅色。
+- 使用反向代理时，保留 `/` 及登录查询参数、原静态资源和 API，转发 `/tk`、`/tk/intro`、`/tk/shops`、`/tk/health`、`/tk/violations` 及筛选参数。新增的五个 `/web-*.js` 和 `/src/operations-model.js`、`/src/operations-ui.js`、`/src/shop-health-model.js`、`/src/shop-health-suggestion.js` 由服务按文件名提供。无需公开源码目录。
+- 启动后用模拟账号直接打开子页面并刷新，核对首次引导、单向登录、待办与店铺范围。见[开发交接](../../notes/operations-same-account-handoff.md#ops-86-93)。本轮无数据库迁移。
 
 第二台 Windows 电脑运行 HTTPS 服务和数据库，两台电脑用同一个局域网地址和星轨账号。主机需要 Node.js 22 或更新版本和 PowerShell 7。数据库沿用共享服务的 PostgreSQL 表结构，由 Node 进程通过 PGlite 保存到本机磁盘。一个数据目录由一个服务进程使用。 [PGlite 文件系统说明](https://pglite.dev/docs/filesystems)
 
@@ -33,7 +37,7 @@
    Invoke-RestMethod 'https://192.168.1.20:4337/api/health'
    ```
 
-3. 用浏览器打开同一地址的首页，登录专用验收账号。随后用独立 Chrome 测试配置加载星轨验收构建，从「店铺管理 → TK运营中心」填同一服务地址，用同一星轨账号直登。先核对两个浏览器都能打开看板，再进入模拟店验收。
+3. 用浏览器打开同一地址的 `/tk`，登录专用验收账号。随后用独立 Chrome 测试配置加载星轨验收构建，在「个人中心」核对同一服务地址、登录同一星轨账号。从「店铺管理 → TK运营中心」检查能否直达网页。先核对两个浏览器都能打开大盘，再进入模拟店验收。
 
 如果主机能打开健康地址而另一台不能，先核对两台电脑在同一局域网且端口没有被本机防火墙阻止。如需配置防火墙，由主机管理员为实际绑定地址和端口创建局域网入站规则。以下示例适用于受信任的 Windows 专用网络。 [Windows 防火墙规则说明](https://learn.microsoft.com/windows/security/operating-system-security/network-security/windows-firewall/configure-with-command-line)
 

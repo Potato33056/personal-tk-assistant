@@ -21,6 +21,7 @@ const shops = [
   {id: '9007199254740993123', region: 'US', name: '模拟 A 店', host: 'seller-us.tiktok.com'},
   {id: '9007199254740993124', region: 'TH', name: '模拟 B 店', host: 'seller-th.tiktok.com'}
 ];
+const violationId = index => '7711223344556677' + index;
 const browsers = [];
 const report = {directory, mode: remoteDevice ? 'isolated browser on acceptance device ' + remoteDevice : 'two local isolated Chrome profiles', syntheticSellerPages: true, checks: []};
 let origin, db, server;
@@ -51,7 +52,12 @@ async function startFixtureService() {
   await new Promise((resolve, reject) => {server.once('error', reject); server.listen(port, '127.0.0.1', resolve);});
 }
 async function stopFixtureService() {
-  if (server?.listening) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  if (server?.listening) await new Promise((resolve, reject) => {
+    // The simulated restart runs while the dashboard is still open. A browser
+    // connection with no HTTP request must not delay closing this fixture.
+    server.close(error => error ? reject(error) : resolve());
+    server.closeAllConnections();
+  });
   server = null;
   await db?.close();
   db = null;
@@ -104,6 +110,8 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
       '--enable-unsafe-extension-debugging']
   });
   browsers.push(context);
+  // An unmet UI expectation must produce a report and close the fixture browsers.
+  if (!remoteDevice) context.setDefaultTimeout(30_000);
   const state = {reads: 0, scores: 0, reviews: 0, stats: 0, failViolations: false, limitScore: false, failReviews: false};
   const fixtures = {};
   await context.route('https://**/*', route => route.abort());
@@ -118,9 +126,9 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
       state.reads++;
       if (state.failViolations) return route.fulfill({status: 500, json: {code: 500}});
       const records = Array.from({length: index + 1}, (_, n) => ({
-        record_id: '7711223344556677' + n, create_time: Math.floor(Date.now() / 1000),
+        record_id: violationId(n), create_time: Math.floor(Date.now() / 1000),
         static_expression: {type: '模拟违规', reason: shop.name + '违规详情'},
-        state: {appeal_state: {can_appeal: true, appeal_deadline: Math.floor((Date.now() + (n + 3) * 86400000) / 1000)}}
+        state: {appeal_state: {can_appeal: true, appeal_deadline: Math.floor((Date.now() + (n ? 4 : 1) * 86400000) / 1000)}}
       }));
       return respond({total: records.length, records});
     }
@@ -575,13 +583,9 @@ async function acceptance() {
   await webpage.goto(origin);
   await signInWebpage(webpage);
   assert.equal(await webpage.getByText(/配对码|连接设备/).count(), 0);
-  await webpage.getByRole('button', {name: '临期申诉 3'}).click();
-  const bViolation = webpage.getByRole('row').filter({hasText: '模拟 B 店'}).filter({hasText: '模拟违规'}).first();
-  await bViolation.getByRole('button', {name: '查看详情'}).click();
-  await webpage.getByText('模拟 B 店违规详情', {exact: true}).waitFor();
-  await webpage.getByRole('button', {name: '未回复差评 2'}).click();
-  await webpage.getByRole('row').filter({hasText: '模拟 A 店'}).filter({hasText: '2 星差评'}).getByRole('button', {name: '查看详情'}).click();
-  await webpage.getByText('模拟 A 店差评详情', {exact: true}).waitFor();
+  await checkWebsiteCounts(webpage);
+  await checkWebsiteAppeals(webpage);
+  await checkWebsiteReviews(webpage, 'both merchant pages open');
   assert.equal(successfulDeviceCalls('handoff', 0), 0);
   report.checks.push('combined dashboard links to the correct shop even with identical record IDs');
   const aReads = a.state.reads;
@@ -715,10 +719,8 @@ async function acceptance() {
   await webpage.bringToFront();
   await webpage.reload();
   await signInWebpage(webpage);
-  await webpage.getByRole('button', {name: '临期申诉 3'}).waitFor();
-  await webpage.getByRole('button', {name: '未回复差评 2'}).click();
-  await webpage.getByRole('row').filter({hasText: '模拟 A 店'}).filter({hasText: '2 星差评'}).getByRole('button', {name: '查看详情'}).click();
-  await webpage.getByText('模拟 A 店差评详情', {exact: true}).waitFor();
+  await checkWebsiteCounts(webpage);
+  await checkWebsiteReviews(webpage, 'both merchant pages closed');
   report.checks.push('closing both merchant pages leaves the saved dashboard records available');
   await webpage.screenshot({path: path.join(directory, 'dashboard.png')});
   // Local synthetic run only. Exercise the actual bridge, service and DB after the
@@ -797,10 +799,79 @@ async function acceptance() {
 
 async function signInWebpage(webpage) {
   const login = webpage.locator('#login button[type=submit]');
-  await Promise.race([login.waitFor(), webpage.getByRole('button', {name: '临期申诉 3'}).waitFor()]);
+  await Promise.race([login.waitFor(), webpage.locator('#workspace').waitFor()]);
   if (await login.isVisible()) {
     await webpage.getByLabel('星轨账号').fill(username);
     await webpage.getByLabel('密码').fill(password);
     await login.click();
   }
+  await webpage.locator('#workspace').waitFor();
+}
+
+async function checkWebsiteCounts(page) {
+  assert.equal(await page.locator('[data-ops-pending=violations] strong').innerText(), '3');
+  assert.equal(await page.locator('[data-ops-pending=reviews] strong').innerText(), '2');
+  assert.match(await page.locator('[data-ops-due="3"]').innerText(), /\b2\b/);
+}
+
+async function backToWebsiteHome(page) {
+  await page.locator('a[href="/tk"]:visible').first().click();
+  await page.waitForURL(origin + '/tk');
+  await page.locator('[data-ops-pending=reviews]').waitFor();
+}
+
+async function checkWebsiteAppeals(page) {
+  const records = page.locator('[data-ops-record][data-ops-store]');
+  const open = async (selector, days, expectedIds) => {
+    await page.locator(selector).click();
+    await page.waitForURL(origin + '/tk/violations?dueDays=' + days + '&sort=deadline');
+    if (days === 30) await page.reload();
+    await records.nth(expectedIds.length - 1).waitFor();
+    const rows = await records.evaluateAll(nodes => nodes.map(node => [node.dataset.opsRecord, node.dataset.opsStore]));
+    assert.deepEqual(rows.map(([id]) => id), expectedIds);
+    assert.notEqual(rows[0][1], rows[1][1]);
+  };
+  await open('[data-ops-pending=violations]', 30, [violationId(0), violationId(0), violationId(1)]);
+  const bViolation = page.getByRole('row').filter({hasText: '模拟 B 店'}).filter({hasText: '模拟违规'}).first();
+  await bViolation.locator('[data-ops-record][data-ops-store]').click();
+  const detail = page.locator('dialog[open]');
+  await detail.getByText('模拟 B 店违规详情', {exact: true}).waitFor();
+  assert.equal(await detail.getByText('模拟 A 店违规详情', {exact: true}).count(), 0);
+  await page.keyboard.press('Escape');
+  await detail.waitFor({state: 'hidden'});
+  await backToWebsiteHome(page);
+  await open('[data-ops-due="3"]', 3, [violationId(0), violationId(0)]);
+  for (const shop of shops) {
+    assert.equal(await page.getByRole('row').filter({hasText: shop.name}).filter({hasText: '模拟违规'}).count(), 1);
+  }
+  await backToWebsiteHome(page);
+  report.checks.push('88: the 30-day and 3-day links show three and two appealable records from the two simulated shops');
+}
+
+async function checkWebsiteReviews(page, scenario) {
+  await page.locator('[data-ops-pending=reviews]').click();
+  await page.waitForURL(origin + '/tk/health?unreplied=1');
+  await page.reload();
+  const row = page.getByRole('row').filter({hasText: '模拟 A 店'});
+  await row.locator('[data-ops-health]').click();
+  const health = page.locator('dialog[open]').filter({has: page.locator('[data-ops-reviews]')});
+  await health.getByText('最近差评').first().waitFor();
+  await health.locator('[data-ops-reviews]').click();
+  const reviews = page.locator('dialog[open]').filter({has: page.locator('[data-review-tab=unreplied]')});
+  await reviews.locator('[data-review-tab=unreplied]').click();
+  await reviews.getByText('2 星差评').first().waitFor();
+  await reviews.getByText('模拟 A 店差评详情', {exact: true}).waitFor();
+  assert.equal(await reviews.getByText('模拟 B 店差评详情', {exact: true}).count(), 0);
+  await page.keyboard.press('Escape');
+  await reviews.waitFor({state: 'hidden'});
+  await health.waitFor();
+  await page.keyboard.press('Escape');
+  await health.waitFor({state: 'hidden'});
+  for (const path of ['/tk/intro','/tk/shops']) {
+    const document = await page.goto(origin + path);
+    assert.equal(document.status(), 200);
+    await page.locator('nav [aria-current="page"][href="' + path + '"]').waitFor();
+  }
+  await backToWebsiteHome(page);
+  report.checks.push('89, 91, 93: ' + scenario + ' — refreshing preserves the filter, nested dialogs return correctly and direct links open the guide and shops');
 }

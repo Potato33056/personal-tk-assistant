@@ -81,3 +81,106 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
   #session p { flex-basis: 100% }
   #appearance select, #login input, #login button, #session button, .web-guide button { min-height: 44px }
 }
+
+/* The web view owns its navigation and detail layers. The panel, table and
+   density rules are shared with the extension's operations workspace. */
+.operations { --rail: 180px; --web-gap: var(--xg-gap,16px); --web-pad: var(--xg-pad,20px) }
+.operations button:disabled { cursor: not-allowed }
+.operations a { text-underline-offset: 3px }
+.web-nav {
+  display: flex; flex-direction: column; gap: 4px; position: fixed; inset: 0 auto 0 0;
+  width: var(--rail); overflow: auto; padding: 20px 12px; background: var(--xg-nav,#121f37); color: #d4dfef;
+}
+.web-nav strong { font-size: 19px; line-height: 28px; padding: 0 12px 18px; color: white }
+#workspace .web-nav small { margin: 16px 12px 4px; color: #b4c4db }
+#workspace :is(.ops-filters,.ops-metrics,.web-first .operations-controls) { margin-block: 0 }
+.web-nav a {
+  display: flex; align-items: center; gap: 10px; color: inherit; padding: 0 12px;
+  min-height: 40px; border-radius: var(--xg-control-radius,7px); text-decoration: none;
+}
+.web-nav a:hover { color: white; background: rgb(255 255 255 / 9%) }
+.web-nav a[aria-current] { background: var(--button-bg); color: white; font-weight: 600 }
+.web-nav a:focus-visible { outline-color: white }
+@media (min-width: 1001px) {
+  .operations:has(#workspace:not([hidden])) { padding-left: calc(var(--rail) + var(--xg-gutter,24px)); max-width: calc(1440px + var(--rail)) }
+  .operations:has(#workspace:not([hidden])) .web-header h1 span { display: none }
+}
+.web-title, .web-between, .web-pages, .web-first, .web-dialog > :is(header,footer) {
+  display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between;
+}
+.operations .web-title { justify-content: flex-start }
+.operations .web-title h2 { font-size: 19px; line-height: 28px; outline: none }
+.web-title span, .web-dialog header span { background: var(--xg-warning-wash,#fff3df); color: var(--xg-warning,#9b5600); padding: 2px 8px; border-radius: 5px; font-size: 13px; white-space: nowrap }
+.web-dialog header span { margin-left: auto }
+.web-first, .web-intro { padding: var(--web-pad) }
+.web-first > div:first-child { flex: 1 1 335px }
+.web-first .operations-controls { gap: 10px }
+.operations .web-first p, .web-intro p { margin: 6px 0; color: var(--muted) }
+.web-intro li { margin-block: var(--web-gap) }
+.web-intro .operations-controls { margin-top: 12px }
+.web-intro a { font-weight: 600 }
+.operations .ops-stat a, .operations a.ops-stat { text-decoration: none }
+.operations a.ops-stat:hover, .operations .web-due a:hover { background: var(--accent-wash); border-radius: var(--xg-control-radius,7px) }
+.operations a.ops-stat strong, #workspace .web-due strong { display: block; color: var(--accent) }
+.operations .web-due a:first-child { display: grid; gap: 4px; color: inherit }
+#workspace [data-ops-due="3"] strong, .operations .web-due [data-ops-due="3"],
+.operations .web-urgent, #workspace .web-urgent small { color: var(--danger) }
+.operations .web-due [data-ops-due="3"] { font-size: 13px; line-height: 18px }
+.operations .web-filters { padding: 0 var(--web-pad) var(--web-gap) }
+.operations .web-filters select { max-width: min(100%,208px); text-overflow: ellipsis }
+.web-check { display: flex; gap: 6px; align-items: center; font-size: 13px }
+#workspace .web-check input { width: 16px; min-height: 16px; margin: 0; accent-color: var(--accent); flex: none }
+.web-title a { margin-left: auto }
+.web-shortcuts { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px }
+.web-shortcuts a { display: inline-flex; align-items: center; min-height: 32px }
+.operations .web-list .ops-foot { padding-top: 0 }
+.operations .web-list .ops-notice { margin: 0 var(--web-pad) var(--web-gap) }
+.operations .web-list :is(td,th) { padding-inline: 12px }
+.operations .web-list :is(td,th):first-child { padding-left: var(--web-pad) }
+.operations .web-list .operations-scroll { border-radius: 0 }
+.operations .web-list :is(.web-reason,.web-penalty) { min-width: 140px; max-width: 270px; white-space: normal; overflow-wrap: anywhere }
+.operations .web-list .web-penalty { min-width: 100px; max-width: 180px }
+.operations .web-pages { color: var(--muted); font-size: 13px; padding: var(--xg-row-pad,12px) var(--web-pad); justify-content: flex-end }
+.web-pages span:has(button) { margin-right: auto }
+.operations .web-text { padding: 0 6px; color: var(--accent); background: none; border: none }
+.operations .web-dialog {
+  width: min(720px,calc(100vw - 28px)); max-height: calc(100dvh - 32px);
+  border: 1px solid var(--line); padding: 0; overflow: hidden; border-radius: var(--xg-dialog-radius,14px);
+  color: var(--ink); background: var(--surface); box-shadow: 0 12px 42px #08122242;
+}
+.operations .web-dialog[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto; grid-template-columns: minmax(0,1fr) }
+.operations .web-menu { width: min(400px,calc(100vw - 28px)) }
+.operations .web-dialog > :is(header,footer) { padding: var(--xg-row-pad,12px) var(--web-pad); flex-wrap: nowrap }
+.web-dialog header { border-bottom: 1px solid var(--line) }
+.web-dialog h2 { max-height: 22dvh; overflow: auto }
+.web-dialog footer { border-top: 1px solid var(--line) }
+.web-dialog footer span { margin-right: auto; color: var(--muted); font-size: 13px }
+.web-dialog [data-close] { font-size: 22px; border: none; flex: none; padding: 4px 10px }
+.operations .web-content { display: grid; grid-template-columns: minmax(0,1fr); align-content: start; gap: 12px; padding: var(--web-pad); overflow: auto; overscroll-behavior: contain }
+.operations .web-dialog p { margin: 0 }
+.web-dialog .web-original { white-space: pre-wrap }
+.web-advice { overflow: auto; overflow-wrap: anywhere; white-space: pre-line }
+.web-advice pre { white-space: pre-wrap }
+.web-advice :is(ol,ul) { padding-inline-start: 20px; margin-block: 4px }
+.web-advice :is(td,th) { white-space: normal }
+.web-dialog .web-note, .web-item span { color: var(--muted); font-size: 13px }
+.web-links { display: grid; gap: 4px }
+.web-links a { padding: 10px 12px; border-radius: var(--xg-control-radius,7px); color: var(--accent); background: var(--accent-wash); text-decoration: none }
+.web-links a:hover { text-decoration: underline }
+.web-dialog [aria-pressed=true] { background: var(--accent-wash); color: var(--accent); border-color: currentColor }
+.web-item { display: grid; gap: 6px; grid-template-columns: minmax(0,1fr); padding-block: 12px; border-top: 1px solid var(--line) }
+.web-item button { justify-self: start }
+@media (max-width: 1000px) {
+  .operations .web-nav { width: auto; position: static; flex-direction: row; flex-wrap: wrap; padding: 6px; border-radius: var(--xg-panel-radius,12px); margin-bottom: var(--web-gap) }
+  .operations .web-nav :is(strong,small,svg) { display: none }
+  .operations .web-nav a { justify-content: center; padding-inline: 8px; flex: 1 1 auto }
+}
+@media (max-width: 680px) {
+  .operations .web-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .operations .web-filters :is(input[type=search],.web-check) { grid-column: 1/-1; width: 100% }
+  .operations .web-filters select { max-width: 100%; width: 100%; padding-inline: 6px }
+  .operations #workspace :is(button,select,input:not([type=checkbox]),.web-nav a,.web-shortcuts a) { min-height: 44px }
+  .operations .web-dialog > footer { flex-wrap: wrap }
+  .operations .web-dialog > footer span { flex-basis: 100% }
+  .operations .web-dialog > footer button { flex: 1 }
+}

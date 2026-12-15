@@ -1,0 +1,104 @@
+import {operationsTimestamp} from '../src/operations-model.js';
+import {shopState} from '../src/operations-ui.js';
+import {healthCountryName} from '../src/shop-health-model.js';
+import {webMetrics} from './web-metrics.js';
+
+export const pages = {home:'数据大盘', intro:'功能介绍', shops:'店铺管理', health:'健康与评价', violations:'违规记录'};
+export const pathFor = page => page === 'home' ? '/tk' : '/tk/' + page;
+export const regionName = shop => healthCountryName(shop.region) || '—';
+export const pageSize = 20;
+const common = ['keyword', 'region', 'status'];
+const fields = {home:common, intro:[], shops:[...common,'tag'], health:[...common,'shop','unreplied','kind','sort'],
+  violations:[...common,'shop','period','appeal','dueDays','kind','reason','punishment','sort','storeQuery','unreplied','storeKind']};
+const day = 86400000;
+const paramName = key => key === 'period' ? 'days' : key;
+export const appealOptions = ['未申诉','申诉中','申诉成功','申诉失败（可再申诉）','申诉失败（不可再申诉）','已过期','无需申诉'];
+export const isPending = record => ['未申诉','申诉中','申诉失败（可再申诉）','可再次申诉'].includes(record.appeal_status_label);
+export const isSevere = record => record.type === '严重违规';
+export const appealLabel = record => record.appeal_status_label || (record.appeal_status == null ? '—' : '代码 ' + record.appeal_status);
+export const shopName = shop => shop.remark || shop.name || shop.sellerId;
+export const records = (shop,type) => shop.snapshot?.[type]?.records || [];
+const number = value => Number.isFinite(value) ? value : -Infinity;
+const time = (record,key) => operationsTimestamp(record[key]);
+const contains = (term, values) => !term || values.some(v => v != null && String(v).toLowerCase().includes(term));
+
+export function readView(url) {
+  const page = Object.keys(pages).find(key => pathFor(key) === url.pathname) || 'home';
+  const view = {page, index: Math.max(1, Math.trunc(Number(url.searchParams.get('page'))) || 1)};
+  for (const key of fields[page]) view[key] = (url.searchParams.get(paramName(key)) || '').trim();
+  if (page === 'violations') {
+    if (!['3','30'].includes(view.dueDays)) view.dueDays = '';
+    if (!['7','30','90'].includes(view.period)) view.period = '';
+    if (view.dueDays) view.sort = 'deadline';
+  }
+  return view;
+}
+
+export function pageUrl(page, input = {}) {
+  const params = new URLSearchParams();
+  for (const key of fields[page]) if (input[key]) params.set(paramName(key), input[key]);
+  if (input.index > 1) params.set('page', input.index);
+  return pathFor(page) + (params.size ? '?' + params : '');
+}
+
+// Never resolve an ambiguous seller ID to a different site. Internal links carry
+// the full key. A plain seller ID from a direct link must identify just one shop.
+function shopKey(shops, value) {
+  if (!value || shops.some(shop => shop.key === value)) return value;
+  const matches = shops.filter(shop => shop.sellerId === value);
+  return matches.length === 1 ? matches[0].key : value;
+}
+
+function filterViolations(metrics, view, now) {
+  const term = view.keyword?.toLowerCase();
+  const due = view.dueDays === '3' ? metrics.due3 : view.dueDays === '30' ? metrics.due30 : metrics.violations;
+  const rows = due.filter(({record:r}) => {
+    const created = time(r,'create_time');
+    if (view.period && !(created > 0 && created >= now - Number(view.period) * day && created <= now)) return false;
+    if (view.kind === 'severe' && !isSevere(r)) return false;
+    if (view.appeal === 'pending' ? !isPending(r) : view.appeal && appealLabel(r) !== view.appeal) return false;
+    if (view.punishment && r.punishment !== view.punishment || view.reason && r.reason !== view.reason) return false;
+    return contains(term, [r.type, r.reason, r.product_id, r.record_id]);
+  });
+  return rows.sort(({record:a},{record:b}) => view.sort === 'deadline' || view.dueDays
+    ? (time(a,'appeal_deadline') || Infinity) - (time(b,'appeal_deadline') || Infinity)
+    : time(b,'create_time') - time(a,'create_time'));
+}
+
+export function websiteScope(shops, input, now = Date.now()) {
+  const view = {...input, shop:shopKey(shops,input.shop)};
+  const term = (view.page === 'violations' ? view.storeQuery : view.keyword)?.toLowerCase();
+  const selected = shops.filter(shop => {
+    if (view.shop && shop.key !== view.shop || view.region && shop.region !== view.region) return false;
+    if (view.status && shopState(shop) !== view.status) return false;
+    if (view.tag === 'banned' && shop.snapshot?.shop_status !== 3) return false;
+    const storeKind = view.page === 'health' ? view.kind : view.storeKind;
+    if (storeKind === 'severe' && !records(shop,'violations').some(isSevere)) return false;
+    return contains(term, [shop.name, shop.remark, shop.shopCode, shop.sellerId, shop.region, regionName(shop)]);
+  });
+  let metrics = webMetrics(selected, now);
+  let stores = selected;
+  const byStore = new Map(selected.map(shop => [shop.key, {reviews:[],unreplied:[]}]));
+  for (const {shop,record} of metrics.negative) byStore.get(shop.key).reviews.push(record);
+  for (const {shop,record} of metrics.unreplied) byStore.get(shop.key).unreplied.push(record);
+  if (view.unreplied === '1') {
+    stores = selected.filter(shop => metrics.reviewStores.has(shop.key));
+    metrics = webMetrics(stores, now);
+  }
+  if (view.page === 'health') {
+    const value = shop => {
+      if (view.sort === 'health_asc') return Number.isFinite(shop.snapshot?.score?.value) ? -shop.snapshot.score.value : -Infinity;
+      return number(shop.snapshot?.score?.value);
+    };
+    stores.sort((a,b) => value(b) - value(a));
+  }
+  const rows = view.page === 'violations' ? filterViolations(metrics, view, now) : stores;
+  const total = rows.length, pageCount = Math.max(1, Math.ceil(total/pageSize));
+  view.index = Math.min(view.index || 1, pageCount);
+  const visible = rows.slice((view.index-1)*pageSize, view.index*pageSize);
+  return {view, shops, stores, rows, visible, total, pageCount, metrics, byStore, now};
+}
+
+export function latestViolation(shop) {
+  return records(shop,'violations').reduce((latest,r) => Math.max(latest,time(r,'create_time')),0);
+}

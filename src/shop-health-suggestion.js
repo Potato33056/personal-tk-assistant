@@ -5,7 +5,7 @@ const formatting=new Set(['p','div','span','br','strong','b','i','em','u','s','s
   'table','thead','tbody','tfoot','tr','th','td','caption']);
 const discard=new Set(['script','style','template','iframe','object','embed','svg','math','noscript']);
 
-function suggestionContent(container,html){
+export function suggestionContent(container,html){
   const doc=container.ownerDocument,template=doc.createElement('template');
   template.innerHTML=html;
   function append(parent,node){

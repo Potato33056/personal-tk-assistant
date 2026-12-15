@@ -1,0 +1,471 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {chromium, testChromeExecutable} from './browser-runtime.mjs';
+import {operationsShopKey} from '../src/operations-model.js';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const reports = path.join(root, 'reports');
+const out = path.join(reports, 'operations-web-ui');
+const origin = 'https://operations-web.invalid';
+const now = Date.parse('2026-12-15T04:00:00Z');
+const day = 86_400_000;
+const account = {username: '网页模拟验收员', password: 'fixture-only'};
+const duplicateSeller = '7496000000000000123';
+const duplicateViolation = '7512300100000000001';
+const duplicateReview = '7312200100000000001';
+const shopRoutes = ['/tk', '/tk/intro', '/tk/shops', '/tk/health', '/tk/violations'];
+
+function violation(title, reason, days, extra = {}) {
+  return {record_id: duplicateViolation, type: title, reason, punishment: '模拟处罚',
+    suggestion: '核对商品详情后更新说明。', can_appeal: true, create_time: now - 2 * day,
+    appeal_deadline: now + days * day, ...extra};
+}
+
+function review(text, age, isReplied, extra = {}) {
+  return {review_id: duplicateReview, review_text: text, review_time: now - age * day,
+    star_level: 2, is_replied: isReplied, reply_text: isReplied ? '已处理模拟反馈' : '',
+    product_name: '模拟水杯', sku_specification: '海蓝 / 350 ml', ...extra};
+}
+
+function shop(name, region, sellerId, score, {violations = [], reviews = [], ignored = false} = {}) {
+  const identity = {name, region, sellerId, origin: 'https://seller-' + region.toLowerCase() + '.invalid'};
+  const section = {complete: true, attempt: 'complete', observedAt: now - day};
+  return {...identity, key: operationsShopKey(identity), ignored, boundAt: now - 8 * day,
+    snapshot: score === null ? null : {
+      shop_status: 2,
+      score: {...section, value: score},
+      violations: {...section, total: violations.length, records: violations},
+      reviews: {...section, total: reviews.length, records: reviews, neutral_review_count: 0, positive_review_count: 0},
+      stats: {...section, value: {total_count: 0, total_rate: 0, service_count: 0, product_count: 0, other_count: 0}}
+    }};
+}
+
+const first = shop('清迈松露生活馆', 'TH', duplicateSeller, 217, {
+  violations: [
+    violation('模糊图片', '泰国店颜色描述缺失', 1),
+    violation('即将到期', '泰国店三天到期', 3, {record_id: '7512300100000000002'}),
+    violation('尚早到期', '泰国店三十一天到期', 31, {record_id: '7512300100000000003'}),
+    violation('过期', '泰国店已过期', -1, {record_id: '7512300100000000004'}),
+    violation('不可申诉', '泰国店无申诉资格', 1, {record_id: '7512300100000000005', can_appeal: false})
+  ],
+  reviews: [
+    review('泰国店收到的颜色偏深', 1, false),
+    review('泰国店已回复的包装反馈', 2, true, {review_id: '7312200100000000002'}),
+    review('泰国店早于待办窗口的未回复评价', 31, false, {review_id: '7312200100000000003'})
+  ]
+});
+const second = shop('滨海青石家居', 'MX', duplicateSeller, 208, {
+  violations: [violation('规格缺项', '墨西哥店容量规格缺失', 15, {
+    suggestion:'<p>请<strong>检查容量</strong></p><ol><li>更新说明</li></ol><img src="/must-not-load"><script>throw Error()</script>'
+  })],
+  reviews: [review('墨西哥店外包装破损', 1, false)]
+});
+second.snapshot.violations.attempt = 'failed';
+second.snapshot.violations.attemptedAt = now;
+
+const ignored = shop('忽略标记模拟店', 'US', '7496000000000000124', 201, {
+  ignored: true, violations: [violation('忽略店违规', '待办沿用星轨的忽略规则', 1)],
+  reviews: [review('忽略店差评', 1, false)]
+});
+const waiting = shop('尚未同步体验店', 'JP', '7496000000000000125', null);
+const shops = [first, second, ignored, waiting, ...Array.from({length: 21}, (_, index) =>
+  shop('分页模拟店 ' + String(index + 1).padStart(2, '0'), 'VN', String(7496000000000000130n + BigInt(index)), 180 - index))];
+
+function locationOfAsset(pathname) {
+  if (shopRoutes.includes(pathname) || pathname === '/') return 'operations-service/index.html';
+  if (pathname === '/app.js') return 'operations-service/web.js';
+  if (pathname === '/app.css') return 'operations-service/web.css';
+  if (/^\/web-[\w-]+\.js$/.test(pathname)) return 'operations-service' + pathname;
+  if (/^\/src\/[\w-]+\.(js|css)$/.test(pathname)) return pathname.slice(1);
+  if (/^\/(operations|ui)-[\w-]+\.(js|css)$/.test(pathname)) return 'src' + pathname;
+}
+
+const state = {authenticated: false, enabled: false, shops: [], fault: '', requests: []};
+const unexpected = [];
+const errors = [];
+const layouts = [];
+const screenshots = [];
+const checks = [];
+
+async function routeFixture(route) {
+  const request = route.request();
+  const url = new URL(request.url());
+  const method = request.method();
+  if (url.origin === origin) {
+    const reply = (json, status = 200) => route.fulfill({json, status});
+    if (url.pathname === '/favicon.ico' && method === 'GET') return route.fulfill({status: 204});
+    if (url.pathname.startsWith('/api/v1/')) {
+      const action = url.pathname.slice('/api/v1/'.length);
+      const input = method === 'POST' ? request.postDataJSON() : null;
+      state.requests.push({action, method, ...(action === 'health' ? {enabled: input?.enabled} : {})});
+      if (action === 'login' && method === 'POST') {
+        if (input?.username !== account.username || input?.password !== account.password) {
+          return reply({error: '模拟账号或密码错误'}, 401);
+        }
+        state.authenticated = true;
+        return reply({ok: true});
+      }
+      if (!state.authenticated && action === 'overview') return reply({error: '请登录星轨运营中心'}, 401);
+      if (state.authenticated) {
+        if (action === state.fault) return reply({error: '模拟服务暂时不可用'}, 503);
+        if (action === 'overview' && method === 'GET') return reply({healthEnabled: state.enabled, shops: state.shops});
+        if (action === 'health' && method === 'POST' && typeof input?.enabled === 'boolean') {
+          state.enabled = input.enabled;
+          return reply({healthEnabled: state.enabled});
+        }
+        if (action === 'logout' && method === 'POST') {
+          state.authenticated = false;
+          return reply({ok: true});
+        }
+      }
+    } else if (method === 'GET') {
+      const asset = locationOfAsset(url.pathname);
+      if (asset) return route.fulfill({path: path.join(root, asset)});
+    }
+  }
+  unexpected.push({method, origin: url.origin, pathname: url.pathname});
+  return route.abort();
+}
+
+const shopSelector = (attribute, row) => `[${attribute}=${JSON.stringify(row.key)}]`;
+
+await fs.mkdir(out, {recursive: true});
+let browser;
+try {
+  browser = await chromium.launch({executablePath: testChromeExecutable(reports), headless: true});
+  const context = await browser.newContext({viewport: {width: 1440, height: 900}, timezoneId: 'Asia/Shanghai',
+    locale: 'zh-CN', serviceWorkers: 'block', reducedMotion: 'reduce'});
+  await context.addInitScript(value => { Date.now = () => value; }, now);
+  await context.route('**/*', routeFixture);
+  const page = await context.newPage();
+  page.setDefaultTimeout(7000);
+  page.on('pageerror', error => errors.push(error.message));
+  const el = selector => page.locator(selector);
+  const shown = item => item.waitFor({state: 'visible'});
+  const hidden = item => item.waitFor({state: 'hidden'});
+  const workspace = el('#workspace');
+  const dialogs = () => el('dialog[open]');
+  const activeDialog = () => dialogs().last();
+  const refresh = () => el('#session [data-action=refresh]').click();
+  const appearance = name => el('#appearance select[name=' + name + ']');
+  const nav = pathname => workspace.locator('a[href=' + JSON.stringify(pathname) + ']').first();
+  const form = el('[data-ops-filter-form]');
+  const filters = name => form.locator('[name=' + name + ']');
+  const submitFilters = () => form.locator('button[type=submit]').click();
+  const resetFilters = () => form.locator('[data-ops-reset]').click();
+  const shopButton = row => el(shopSelector('data-ops-shop', row));
+  const healthButton = row => el(shopSelector('data-ops-health', row));
+  const info = el('#status');
+
+  async function expectPath(pathname, params = {}) {
+    await page.waitForURL(url => url.origin === origin && url.pathname === pathname &&
+      Object.entries(params).every(([key, value]) => url.searchParams.get(key) === value));
+    await shown(workspace);
+  }
+
+  async function open(pathname) {
+    await nav(pathname).click();
+    await expectPath(pathname);
+  }
+
+  async function overflow(label, width) {
+    const overflowing = await page.evaluate(() => [document.documentElement, document.body,
+      ...document.querySelectorAll('main.operations, #workspace, dialog[open]')]
+      .filter(node => node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1)
+      .map(node => ({selector: node.id || node.localName, width: node.clientWidth, scrollWidth: node.scrollWidth})));
+    assert.deepEqual(overflowing, [], label + ' at ' + width + ' px');
+    layouts.push({label, width});
+  }
+
+  async function capture(name) {
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await page.screenshot({path: path.join(out, name + '.png'), animations: 'disabled'});
+    screenshots.push(name + '.png');
+  }
+
+  async function captureLayouts(view) {
+    for (const theme of ['light', 'dark']) {
+      await appearance('theme').selectOption(theme);
+      await el('html[data-xg-theme=' + theme + ']').waitFor({state: 'attached'});
+      for (const density of ['standard', 'compact']) {
+        await appearance('density').selectOption(density);
+        await el('html[data-xg-density=' + density + ']').waitFor({state: 'attached'});
+        for (const width of [1440, 1024, 768, 390, 320]) {
+          await page.setViewportSize({width, height: width >= 1024 ? 900 : 768});
+          await overflow(view + '-' + theme + '-' + density, width);
+          if (width === 1440 && density === 'standard') await capture(view + '-' + theme);
+          if (width === 320 && theme === 'dark' && density === 'compact') await capture(view + '-dark-compact-320');
+        }
+      }
+    }
+    await page.setViewportSize({width: 1440, height: 900});
+  }
+
+  // Authentication changes come only from the intercepted, synthetic service.
+  await page.goto(origin + '/tk');
+  await shown(el('#login'));
+  await el('#login [name=username]').fill(account.username);
+  await el('#login [name=password]').fill('错误样本');
+  await el('#login button[type=submit]').click();
+  await shown(el('#login-error').filter({hasText: '模拟账号或密码错误'}));
+  assert.equal(await el('#login [name=password]').inputValue(), '');
+  await el('#login [name=password]').fill(account.password);
+  await el('#login button[type=submit]').click();
+  await shown(workspace);
+  const demoGuide = el('[data-demo-guide]');
+  const demoToggle = el('[data-demo-toggle]');
+  const violationsCard = el('[data-ops-pending=violations]');
+  const reviewsCard = el('[data-ops-pending=reviews]');
+  const demoDetailMarker = () => activeDialog().locator('header > span').filter({hasText: /^演示数据$/});
+  const posts = () => state.requests.filter(request => request.method === 'POST');
+  await shown(demoGuide);
+  await capture('first-run-guide');
+  await open('/tk/intro');
+  await shown(demoGuide);
+  await overflow('intro', 1440);
+  await open('/tk');
+  await demoToggle.click();
+  await shown(workspace.getByText('还没有绑定店铺', {exact: true}));
+  assert.equal(await shopButton(first).count(), 0);
+  await demoToggle.click();
+  await shown(demoGuide);
+  checks.push('错误登录清空密码，登录空账号后可在首次演示与真实空态之间切换');
+
+  const beforeDemo = posts();
+  await el('.web-shortcuts a[href="/tk/health?sort=health_asc"]').click();
+  await expectPath('/tk/health', {sort: 'health_asc'});
+  assert.equal(await el('[data-ops-health]').first().getAttribute('data-ops-health'), 'demo-VN');
+  await page.goBack();
+  await el('.web-shortcuts a[href="/tk/violations?days=7"]').click();
+  await expectPath('/tk/violations', {days: '7'});
+  assert.equal(await filters('period').inputValue(), '7');
+  await page.goBack();
+  await expectPath('/tk');
+  assert.equal(await violationsCard.locator('strong').innerText(), '12');
+  assert.match(await el('[data-ops-due="3"]').innerText(), /截止\s*4\s*条/);
+  assert.equal(await reviewsCard.locator('strong').innerText(), '18');
+  await violationsCard.click();
+  await expectPath('/tk/violations', {dueDays: '30', sort: 'deadline'});
+  const demoRecords = el('[data-ops-record]');
+  assert.equal(await demoRecords.count(), 12);
+  await demoRecords.first().click();
+  await shown(demoDetailMarker());
+  await page.keyboard.press('Escape');
+  await hidden(activeDialog());
+  await page.goBack();
+  await expectPath('/tk');
+
+  await el('[data-ops-due="3"]').click();
+  await expectPath('/tk/violations', {dueDays: '3', sort: 'deadline'});
+  assert.equal(await demoRecords.count(), 4);
+  await page.goBack();
+  await expectPath('/tk');
+
+  await open('/tk/violations');
+  const pendingDemo = workspace.locator('a.ops-stat').filter({has: page.getByText('待处理违规', {exact: true})});
+  assert.equal(await pendingDemo.locator('strong').innerText(), '15');
+  await pendingDemo.click();
+  await expectPath('/tk/violations', {appeal: 'pending'});
+  assert.equal(await demoRecords.count(), 15);
+  await open('/tk');
+
+  await reviewsCard.click();
+  await expectPath('/tk/health', {unreplied: '1'});
+  const demoHealth = el('[data-ops-health]');
+  await shown(demoHealth.first());
+  assert.equal(await demoHealth.count(), 6);
+  const demoShopKey = await demoHealth.first().getAttribute('data-ops-health');
+  await filters('shop').selectOption(demoShopKey);
+  await submitFilters();
+  await expectPath('/tk/health', {unreplied: '1', shop: demoShopKey});
+  assert.equal(await demoHealth.count(), 1);
+  await demoHealth.click();
+  await shown(demoDetailMarker());
+  await activeDialog().locator('[data-ops-reviews]').click();
+  await shown(activeDialog().locator('[data-review-tab=unreplied]'));
+  await shown(demoDetailMarker());
+  await page.keyboard.press('Escape');
+  await shown(activeDialog().locator('[data-ops-reviews]'));
+  await page.keyboard.press('Escape');
+  await hidden(activeDialog());
+  await page.goBack();
+  await expectPath('/tk/health', {unreplied: '1'});
+  assert.equal(await filters('shop').inputValue(), '');
+  assert.equal(await demoHealth.count(), 6);
+  await open('/tk');
+  assert.deepEqual(posts(), beforeDemo);
+  assert.deepEqual(state.shops, []);
+  assert.equal(state.enabled, false);
+  checks.push('演示中的 12／4 条申诉、15 条待处理违规和涉及六店的 18 条未回复可按页查看，弹窗标示演示且无写入');
+
+  const enable = el('#health-guide [data-action=enable-health]');
+  await shown(enable);
+  state.fault = 'health';
+  await enable.click();
+  await shown(info.filter({hasText: /模拟服务暂时不可用/}));
+  assert.equal(state.enabled, false);
+  state.fault = '';
+  await refresh();
+  await shown(enable);
+  await enable.click();
+  await hidden(enable);
+  assert.equal(state.enabled, true);
+  checks.push('健康开关请求失败时保留关闭，刷新确认后请求成功');
+
+  state.shops = shops;
+  await refresh();
+  await hidden(demoGuide);
+  assert.equal(await demoToggle.count(), 0);
+  await shown(violationsCard);
+  assert.equal(await violationsCard.locator('strong').innerText(), '3');
+  assert.equal(await reviewsCard.locator('strong').innerText(), '2');
+  await shown(el('[data-ops-due="3"]'));
+  await captureLayouts('home');
+
+  // More than one page and two shops with the same numeric seller and record IDs.
+  await open('/tk/shops');
+  await shown(el('[data-ops-shop]').first());
+  await shown(el('[data-page-next]'));
+  assert.equal(await el('[data-ops-shop]').count(), 20);
+  const firstPageKeys = await el('[data-ops-shop]').evaluateAll(nodes => nodes.map(node => node.dataset.opsShop));
+  await el('[data-page-next]').click();
+  await el(shopSelector('data-ops-shop', {key: firstPageKeys[0]})).waitFor({state: 'hidden'});
+  assert.equal(await el('[data-ops-shop]').count(), shops.length - 20);
+  await filters('keyword').fill(duplicateSeller);
+  await filters('region').selectOption('MX');
+  await submitFilters();
+  await shown(shopButton(second));
+  assert.deepEqual(await el('[data-ops-shop]').evaluateAll(nodes => nodes.map(node => node.dataset.opsShop)), [second.key]);
+  await resetFilters();
+  await shown(el('[data-ops-shop]').first());
+  await captureLayouts('shops');
+  await filters('keyword').fill(second.name);
+  await submitFilters();
+  await shown(shopButton(second));
+  await shopButton(second).click();
+  await shown(activeDialog());
+  assert.match(await activeDialog().innerText(), new RegExp(second.name));
+  await shown(activeDialog().getByRole('link', {name: '健康分与差评'}));
+  await activeDialog().getByRole('link', {name: '违规记录'}).click();
+  await expectPath('/tk/violations');
+  const record = (row, id = duplicateViolation) => el('[data-ops-record=' + JSON.stringify(id) + ']' + shopSelector('data-ops-store', row));
+  await shown(record(second));
+  await record(second).click();
+  await shown(activeDialog().getByText('墨西哥店容量规格缺失'));
+  assert.equal(await activeDialog().locator('.web-advice strong').innerText(), '检查容量');
+  assert.equal(await activeDialog().locator('.web-advice li').innerText(), '更新说明');
+  assert.equal(await activeDialog().locator('.web-advice :is(script,img)').count(), 0);
+  assert.equal(await activeDialog().getByText('泰国店颜色描述缺失').count(), 0);
+  await capture('violation-detail');
+  await page.setViewportSize({width: 320, height: 768});
+  await overflow('violation-detail-dark-compact', 320);
+  await page.keyboard.press('Escape');
+  await hidden(activeDialog());
+  await shown(record(second));
+  await page.setViewportSize({width: 1440, height: 900});
+  checks.push('店铺独立分页、组合筛选与重置，店铺菜单可以按复合店铺标识打开同号违规');
+
+  await open('/tk');
+  await violationsCard.click();
+  await expectPath('/tk/violations', {dueDays: '30', sort: 'deadline'});
+  await shown(record(first));
+  assert.deepEqual(await el('[data-ops-record]').evaluateAll(nodes => nodes.map(node => [node.dataset.opsStore, node.dataset.opsRecord])),
+    [[first.key, duplicateViolation], [first.key, '7512300100000000002'], [second.key, duplicateViolation]]);
+  await record(first).click();
+  await shown(activeDialog().getByText('泰国店颜色描述缺失'));
+  assert.equal(await activeDialog().getByText('墨西哥店容量规格缺失').count(), 0);
+  await page.keyboard.press('Escape');
+  await hidden(activeDialog());
+  await captureLayouts('violations');
+  await open('/tk');
+  await el('[data-ops-due="3"]').click();
+  await expectPath('/tk/violations', {dueDays: '3', sort: 'deadline'});
+  await shown(record(first));
+  assert.equal(await el('[data-ops-record]').count(), 2);
+  assert.equal(await record(second).count(), 0);
+  checks.push('未来 30 天与 3 天申诉分开，排除过期、不可申诉及忽略店，按期限从近到远');
+
+  await open('/tk');
+  await reviewsCard.click();
+  await expectPath('/tk/health', {unreplied: '1'});
+  await shown(healthButton(first));
+  assert.deepEqual(await el('[data-ops-health]').evaluateAll(nodes => nodes.map(node => node.dataset.opsHealth)), [first.key, second.key]);
+  const shopFilter = filters('shop');
+  if (await shopFilter.first().evaluate(node => node.localName === 'select')) {
+    await shopFilter.selectOption(first.key);
+  } else {
+    await shopFilter.and(el('[value=' + JSON.stringify(first.key) + ']')).check();
+  }
+  await submitFilters();
+  await shown(healthButton(first));
+  assert.equal(await healthButton(second).count(), 0);
+  await page.goBack();
+  await expectPath('/tk/health', {unreplied: '1'});
+  await shown(healthButton(second));
+  await captureLayouts('health');
+  await healthButton(first).click();
+  await shown(activeDialog().getByText(first.name, {exact: false}).first());
+  await activeDialog().getByRole('button', {name: '下一家'}).click();
+  await shown(activeDialog().getByText(second.name, {exact: false}).first());
+  await activeDialog().getByRole('button', {name: '上一家'}).click();
+  await shown(activeDialog().getByText(first.name, {exact: false}).first());
+  await activeDialog().locator('[data-ops-reviews]').click();
+  await shown(activeDialog().locator('[data-review-tab=negative]'));
+  await activeDialog().locator('[data-review-tab=unreplied]').click();
+  await shown(activeDialog().getByText('泰国店收到的颜色偏深'));
+  assert.match(await activeDialog().locator('[data-review-tab=unreplied]').innerText(), /未回复差评\s*1$/);
+  assert.equal(await activeDialog().getByText('泰国店早于待办窗口的未回复评价').count(), 0);
+  assert.equal(await activeDialog().getByText('泰国店已回复的包装反馈').count(), 0);
+  assert.equal(await activeDialog().getByText('墨西哥店外包装破损').count(), 0);
+  await activeDialog().locator('[data-review-tab=all]').click();
+  await shown(activeDialog().getByText('泰国店已回复的包装反馈'));
+  await shown(activeDialog().getByText('泰国店早于待办窗口的未回复评价'));
+  await capture('review-detail');
+  await page.setViewportSize({width: 320, height: 768});
+  await overflow('review-detail-dark-compact', 320);
+  await page.keyboard.press('Escape');
+  await shown(activeDialog().locator('[data-ops-reviews]'));
+  await page.keyboard.press('Escape');
+  await hidden(activeDialog());
+  await shown(healthButton(first));
+  await page.setViewportSize({width: 1440, height: 900});
+  checks.push('未回复差评按店筛选并只列待办窗口内记录，全部评价保留旧行，支持前后店和逐层 Esc 返回');
+
+  state.fault = 'overview';
+  await refresh();
+  await shown(info.filter({hasText: /模拟服务暂时不可用/}));
+  await shown(healthButton(first));
+  state.fault = 'logout';
+  await el('#session [data-action=logout]').click();
+  await shown(info.filter({hasText: /尚未.*退出/}));
+  assert.equal(state.authenticated, true);
+  await shown(healthButton(first));
+  state.fault = '';
+  await el('#session [data-action=logout]').click();
+  await shown(el('#login'));
+  await hidden(workspace);
+  assert.equal(state.authenticated, false);
+  await page.reload();
+  await shown(el('#login'));
+  assert.equal(await el('[data-ops-shop],[data-ops-health],[data-ops-record]').count(), 0);
+  checks.push('刷新与退出失败时保留上次数据，确认退出后清除账号数据及深层界面');
+
+  assert.deepEqual(unexpected, []);
+  assert.deepEqual(errors, []);
+  console.log(`${checks.length} 项网页模拟检查通过，${layouts.length} 组尺寸，${screenshots.length} 张截图。`);
+} catch (error) {
+  if (browser) {
+    const page = browser.contexts().at(-1)?.pages().at(-1);
+    if (page && !page.isClosed()) {
+      await page.screenshot({path: path.join(out, 'failed.png'), animations: 'disabled'}).catch(() => {});
+    }
+  }
+  errors.push(error.message);
+  throw error;
+} finally {
+  await browser?.close();
+  await fs.writeFile(path.join(out, 'result.json'), JSON.stringify({checks, layouts, screenshots, requests: state.requests,
+    unexpected, errors}, null, 2) + '\n');
+}
