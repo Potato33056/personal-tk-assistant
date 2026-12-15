@@ -4,6 +4,8 @@
 
 **开发进度**见[项目进度总表](notes/project-progress.md)。按 01～36 查看每项的验收记录、下一步和极光私服依赖。完成或复验一项时，同步更新该编号。
 
+**TK 运营中心一期**另按[专项 95 项执行进度](notes/operations-phase1-progress.md)接续，原始对照、登录与授权、待核清单和依据见[完整 Excel](notes/operations-phase1-95.xlsx)。
+
 **2026-12-15 · 运营中心开发源码，尚未部署。** [极光 v3.3.2 对照表第 35～38 项](notes/operations-same-account-handoff.md#ops-35-38)已将插件登录、网站登录和退出集中到「星轨账户 → 个人中心」。有服务地址时，「店铺管理 → TK运营中心」直接在新标签打开星轨网页 `/tk`。通用版首次未配置地址时先到个人中心。健康统计可在网页「健康与评价」、插件健康页的开启提示或「插件配置」中开启。插件登录不会自动登录网页。下文 R4 和早期测试包沿用各自的流程。
 
 **0.2.118 运营中心联测 R4，未发布。** [插件与配套服务源码包](notes/operations-same-account-handoff.md#r4) · [原包对照及四项私服依赖](notes/operations-same-account-handoff.md#health-p01) · [深浅色实图和验收记录](notes/ui-acceptance-checklist.md#health-p01)。R4 包含 R3 修复、店铺状态、统计范围、跨店中好评计数、问题拆分和导出。新增字段需共享服务和插件配套更新，再由对应店铺同步。计划使用云端验收服务，域名待定。
