@@ -97,9 +97,17 @@ function cleanSnapshot(payload, observedAt) {
     ...(Number.isSafeInteger(source[type]?.pages) ? {pages: source[type].pages} : {}),
     ...(Number.isSafeInteger(source[type]?.total) ? {total: source[type].total} : {})
   }]));
-  const select = (type, identifier) => Array.isArray(source[type]?.records)
-    ? source[type].records.filter(record => typeof record?.[identifier] === 'string' && record[identifier]).slice(0, 1000)
-    : null;
+  const select = (type, identifier) => {
+    const rows = source[type]?.records;
+    if (!Array.isArray(rows)) return null;
+    // Keep the existing per-section bound. A truncated or unidentifiable list
+    // must not replace a complete snapshot or report a successful empty read.
+    if (rows.length > 1000) throw fail(413, '同步记录超过接收上限，本次未保存。');
+    if (rows.some(row => typeof row?.[identifier] !== 'string' || !row[identifier].trim())) {
+      throw fail(400, '同步记录缺少有效编号，本次未保存。');
+    }
+    return rows;
+  };
   const score = source.score?.value;
   const rawStats = source.stats?.value;
   const stats = rawStats && Object.fromEntries(

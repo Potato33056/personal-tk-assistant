@@ -176,6 +176,127 @@ function mount(options={}){
     check:key=>events.change({target:{checked:true,hasAttribute:name=>name==='data-health-select',dataset:{healthSelect:key}}})};
 }
 
+test('ordinary review rates only use explicit shop and summary fields, separately from merchant rates and counts',()=>{
+  const a=fixture('甲店'),b=fixture('乙店','https://second.invalid');
+  a.basic_negative_review_rate='0.0045';
+  a.snapshot.stats.value.total_rate=.025;
+  b.basic_negative_review_rate=0;
+  const rows=[a,b].map(sharedHealthShop);
+  assert.deepEqual(rows.map(shop=>shop.basic_negative_review_rate),[.0045,0]);
+  const rate=summary=>Object.fromEntries(sharedHealthSummary(rows,'negativeReviews',[rows[1]],summary).stats)['差评率'];
+  assert.equal(rate({basic_negative_review_rate:.012}),'1.2%');
+  assert.equal(rate({basic_negative_review_rate:'0'}),'0%');
+  assert.equal(rate({negative_review_rate:.025}),null);
+  const [exported]=healthExportSheets(rows,'negativeReviews');
+  assert.deepEqual(exported.data.map(row=>[row['差评率'],row['商责差评率']]),[['0.45%','2.5%'],['0%','0%']]);
+  a.snapshot.basic_negative_review_rate=.25;
+  a.snapshot.stats.value.basic_negative_review_rate=.5;
+  for(const value of [undefined,null,'','   ',false,true,[],{},'3%',NaN,Infinity,-.2]){
+    a.basic_negative_review_rate=value;
+    assert.equal(sharedHealthShop(a).basic_negative_review_rate,null);
+    assert.equal(rate(a),null);
+  }
+});
+
+test('ordinary rate sort keeps missing values last in both directions, ties stable and the current shop pinned',()=>{
+  const rows=[null,.02,0,.02,undefined].map((basic_negative_review_rate,i)=>sharedHealthShop({
+    ...fixture(String(i),'https://shop-'+i+'.invalid'),basic_negative_review_rate
+  }));
+  const order=options=>sortHealthShops(rows,{mode:'negativeReviews',...options}).map(shop=>shop.shop_name);
+  assert.deepEqual(order(),['1','3','2','0','4']);
+  assert.deepEqual(order({direction:'asc'}),['2','1','3','0','4']);
+  assert.deepEqual(order({currentKey:shopHealthKey(rows[4])}),['4','1','3','2','0']);
+  assert.deepEqual(rows.map(shop=>shop.shop_name),['0','1','2','3','4']);
+});
+
+test('the reviews list defaults to ordinary rate even without data and retains explicit sort choices',()=>{
+  const a=fixture('甲店'),b=fixture('乙店','https://second.invalid');
+  b.snapshot.reviews.records.push({review_id:'r2',star_level:2});
+  a.snapshot.stats.value.total_rate=.04;
+  const panel=mount({mode:'negativeReviews',epoch:92689});
+  const show=summary=>panel.controller.setShared({shops:[a,b],summary,healthEnabled:true},{scope:'one'});
+  const names=()=>Array.from(panel.host.innerHTML.matchAll(/class="health-shop-title"><strong>([^<]+)<\/strong>/g),m=>m[1]);
+  show();
+  assert.match(panel.host.innerHTML,/<option value="basic_negative_review_rate" selected>差评率<\/option>/);
+  assert.match(panel.host.innerHTML,/差评率 高→低/);
+  assert.match(panel.host.innerHTML,/<dt>差评率<\/dt><dd>—<\/dd>/);
+  assert.deepEqual(names(),['甲店','乙店']);
+  b.basic_negative_review_rate=.001;
+  show({basic_negative_review_rate:.05});
+  assert.deepEqual(names(),['乙店','甲店']);
+  assert.match(panel.host.innerHTML,/<dt>差评率<\/dt><dd>5.0%<\/dd>/);
+  assert.match(panel.host.innerHTML,/<b>差评率 0.10%<\/b>/);
+  panel.filter('sortBy','negative_review_rate');
+  assert.deepEqual(names(),['甲店','乙店']);
+  show();
+  assert.match(panel.host.innerHTML,/<dt>差评率<\/dt><dd>—<\/dd>/);
+  assert.match(panel.host.innerHTML,/商责差评率 高→低/);
+  panel.filter('sortBy','negative_review_count');
+  assert.deepEqual(names(),['乙店','甲店']);
+  assert.match(panel.host.innerHTML,/差评数 高→低/);
+});
+
+test('reported summary counts stay independent of selected shops, deadlines and per-shop actionable counts',()=>{
+  const raw=fixture('甲店');
+  Object.assign(raw.snapshot.violations.records[0],{can_appeal:true,appeal_deadline:now+60000,appeal_status:0,appeal_status_label:''});
+  raw.snapshot.actionable_record_count=7;
+  const stats=(mode,summary)=>Object.fromEntries(sharedHealthSummary([sharedHealthShop(raw)],mode,[],summary).stats);
+  for(const value of [null,undefined,-1,NaN,1.5,'',false]){
+    raw.actionable_record_count=value;
+    assert.equal(sharedHealthShop(raw).actionable_record_count,null);
+    assert.equal(stats('violations',{actionable_record_count:value})['待处理/可申诉'],null);
+  }
+  raw.actionable_record_count=0;
+  const [summary,detail]=healthExportSheets([sharedHealthShop(raw)],'violations');
+  assert.equal(summary.data[0]['待处理/可申诉'],0);
+  assert.equal(detail.data[0]['申诉状态'],'0');
+  assert.equal(stats('violations')['待处理/可申诉'],null);
+  const totals={shop_count:81,violated_shop_count:60,banned_shop_count:0,violation_record_count:124,
+    actionable_record_count:19,negative_review_shop_count:9,negative_review_count:42,product_count:12};
+  assert.deepEqual(stats('violations',totals),{'已绑定店铺':81,'有违规店铺':60,'关店':0,'违规记录':124,'待处理/可申诉':19});
+  assert.deepEqual(stats('negativeReviews',totals),{'已绑定店铺':81,'差评率':null,'近30天差评':42,'有差评店铺':9,'商品问题':null});
+});
+
+test('risk badges require an explicit status on the open shop and only appear in violation details',()=>{
+  const shop=fixture('甲店');
+  shop.snapshot.health_status='watch';
+  const panel=mount({mode:'violations',epoch:92671});
+  const render=()=>{
+    panel.controller.setShared({shops:[shop],healthEnabled:true},{scope:'one'});
+    return panel.host.innerHTML;
+  };
+  for(const state of [undefined,null,'','unknown','constructor']){
+    shop.health_status=state;
+    assert.doesNotMatch(render(),/>暂无风险<|>需关注<|>待处理</);
+  }
+  for(const [state,label] of [['healthy','暂无风险'],['watch','需关注'],['action_required','待处理']]){
+    shop.health_status=state;
+    assert.ok(render().includes('>'+label+'</span>'));
+  }
+  shop.snapshot.shop_status=3;
+  assert.doesNotMatch(render(),/>待处理</);
+  assert.match(render(),/>关店<\/span>/);
+});
+
+test('only local reviews retain buyer names, including when old responses or read metadata contain extra fields',()=>{
+  const review={review_id:'r1',star_level:1,review_text:'差评',user_name:'buyer-private',raw_review:{buyer:'buyer-private'},
+    review_image_urls:['https://images.invalid/a',{buyer:'buyer-private'}]};
+  const other={review_id:'r2',star_level:4,review_text:'local-only'};
+  const shop={shop_id:'1',recent_negative_reviews:[review,other],neutral_review_count:0,positive_review_count:1};
+  const payload=operationsSnapshot({shop,readStatus:{violations:{complete:true},reviews:{complete:true,records:[other],raw_review:review}},finishedAt:now});
+  assert.doesNotMatch(JSON.stringify(payload),/buyer-private|user_name|raw_review|local-only/);
+  assert.equal(payload.reviews.positive_review_count,1);
+  assert.deepEqual(payload.reviews.records[0].review_image_urls,['https://images.invalid/a']);
+  const legacy=fixture('旧店');
+  legacy.snapshot.reviews.records=[{...review,review_image_urls:[]},other];
+  const exported=row=>healthExportSheets([row],'negativeReviews')[1].data;
+  assert.equal(exported(shop)[0]['买家'],'buyer-private');
+  const shared=sharedHealthShop(legacy);
+  assert.doesNotMatch(JSON.stringify(shared),/buyer-private|user_name|raw_review|local-only/);
+  assert.equal(exported(shared).length,1);
+  assert.equal(exported(shared)[0]['买家'],'-');
+});
+
 test('refresh losing a selected shop never widens an export or a write to the remaining shops',async()=>{
   const a=fixture('A'),b=fixture('B','https://second.invalid');
   const files=[],writes=[];

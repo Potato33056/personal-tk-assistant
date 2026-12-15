@@ -158,6 +158,14 @@ export function currentHealthShop(context,{violations,reviews,score,stats},now=D
     violations_complete:violations?.complete??false,reviews_complete:reviews?.complete??false};
 }
 
+// v3.3.2 supplies independent ordinary rates on each shop and on the account summary.
+// Merchant snapshots contain neither the ordinary rate nor its denominator.
+function basicReviewRate(value){
+  const rate=typeof value==='string'&&value.trim()?Number(value):value;
+  return Number.isFinite(rate)&&rate>=0?rate:null;
+}
+const reportedCount=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+
 // Operations snapshots contain normalized records, not the raw merchant payload.
 // In particular the reviews total includes other ratings, the records do not.
 export function sharedHealthShop(shop){
@@ -169,13 +177,16 @@ export function sharedHealthShop(shop){
   return {
     operationsKey:shop.key,shop_id:shop.sellerId,region_code:shop.region,seller_shop_region:shop.region,
     shop_name:shop.name||shop.sellerId,country_name:healthCountryName(shop.region),ignored:shop.ignored===true,
-    bind_time:shop.boundAt,shop_status:[2,3].includes(shop_status)?shop_status:null,basic_negative_review_rate:null,actionable_record_count:null,
+    bind_time:shop.boundAt,shop_status:[2,3].includes(shop_status)?shop_status:null,
+    health_status:['healthy','watch','action_required'].includes(shop.health_status)?shop.health_status:null,
+    basic_negative_review_rate:basicReviewRate(shop.basic_negative_review_rate),
+    actionable_record_count:reportedCount(shop.actionable_record_count),
     health_score:score?.value??null,negative_review_stats:stats?.value??null,negative_review_rate:stats?.value?.total_rate??null,
     recent_records:records?.map(record=>({...record,violation_type:record.type,violation_create_time:record.create_time}))??null,
     violation_count:records?(violations.total??(violations.complete?records.length:null)):null,
     violations_complete:!!records&&violations.complete===true&&!(violations.total>records.length),
     latest_violation_time:latestTime(records,'create_time',true),
-    recent_negative_reviews:negative?.map(review=>({...review,review_image_urls:Array.isArray(review.review_image_urls)?review.review_image_urls:[]}))??null,
+    recent_negative_reviews:negative?.map(({user_name,raw_review,...review})=>({...review,review_image_urls:Array.isArray(review.review_image_urls)?review.review_image_urls:[]}))??null,
     negative_review_count:negative?.length??null,unreplied_negative_review_count:negative?.filter(review=>review.is_replied===false).length??null,
     neutral_review_count:ratingCount(reviews?.neutral_review_count),positive_review_count:ratingCount(reviews?.positive_review_count),
     all_negative_reviews_replied:!!negative&&reviews.complete===true&&negative.every(review=>review.is_replied===true),
@@ -188,7 +199,7 @@ export function sharedHealthShop(shop){
 
 // v3.3.2 uses the whole account for headline metrics, and the base filters
 // (before keyword and minimum score) for the two distributions and product issues.
-export function sharedHealthSummary(rows,mode,distributionRows=rows){
+export function sharedHealthSummary(rows,mode,distributionRows=rows,summary){
   const reviews=mode==='negativeReviews';
   const field=reviews?'negative_review_count':'violation_count';
   const known=rows.filter(shop=>shop[field]!=null);
@@ -198,12 +209,19 @@ export function sharedHealthSummary(rows,mode,distributionRows=rows){
   const closed=withStatus.length?withStatus.filter(shop=>shop.shop_status===3).length:null;
   const counts=known.map(shop=>shop[field]);
   const affected=known.length?counts.filter(count=>count>0).length:null;
+  const rate=basicReviewRate(summary?.basic_negative_review_rate);
+  // The account totals can cover more shops than the loaded rows. Never infer
+  // ordinary rates or actionable counts from merchant stats or appeal deadlines.
+  const bound=reportedCount(summary?.shop_count)??rows.length;
   const stats=reviews?[
-    ['已绑定店铺',rows.length],['差评率',null],['近30天差评',sum(counts)],
-    ['有差评店铺',affected],['商品问题',issues.product]
+    ['已绑定店铺',bound],['差评率',rate===null?null:formatHealthRate(rate)],
+    ['近30天差评',reportedCount(summary?.negative_review_count)??sum(counts)],
+    ['有差评店铺',reportedCount(summary?.negative_review_shop_count)??affected],['商品问题',issues.product]
   ]:[
-    ['已绑定店铺',rows.length],['有违规店铺',affected],['关店',closed],
-    ['违规记录',sum(counts)],['待处理/可申诉',null]
+    ['已绑定店铺',bound],['有违规店铺',reportedCount(summary?.violated_shop_count)??affected],
+    ['关店',reportedCount(summary?.banned_shop_count)??closed],
+    ['违规记录',reportedCount(summary?.violation_record_count)??sum(counts)],
+    ['待处理/可申诉',reportedCount(summary?.actionable_record_count)]
   ];
   return {stats,issues,coverage:known.length,statusCoverage:withStatus.length,
     incomplete:rows.some(shop=>reviews
@@ -228,7 +246,7 @@ export function healthExportSheets(shops,mode,{selected=new Set(),formatDate=val
     '商品名称':review.product_name||'-','商品图片':review.product_image_url||'-','买家评论图片':(review.review_image_urls||[]).join('\n')||'-',
     SKU:review.sku_specification||review.sku_id||'-','买家':review.user_name||'-','订单ID':review.order_id||'-','评价ID':review.review_id||'-'})):
     (shop.recent_records||[]).map(record=>({'店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||healthRegionLabel(shop),'违规类型':record.violation_type||record.reason||'-',
-      '原因':record.reason||'-','处罚':record.punishment||'-','建议':record.suggestion||'-','申诉状态':record.appeal_status_label??(record.appeal_status==null?'-':String(record.appeal_status)),
+      '原因':record.reason||'-','处罚':record.punishment||'-','建议':record.suggestion||'-','申诉状态':record.appeal_status_label||(record.appeal_status==null?'-':String(record.appeal_status)),
       '违规时间':formatDate(record.violation_create_time),'执法ID':record.enforcement_plan_id||'-','记录ID':record.record_id||'-'})));
   return [{name:'店铺汇总',fields:healthSummaryFields,data:summary},{name:mode==='negativeReviews'?'差评明细':'违规明细',fields:mode==='negativeReviews'?healthReviewFields:healthViolationFields,data:details}];
 }

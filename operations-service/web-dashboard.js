@@ -67,6 +67,10 @@ const coverage = (stores, type) => stores.filter(s => Array.isArray(s.snapshot?.
 const countOf = (stores, type, count) => coverage(stores,type) ? count : null;
 const eligible = stores => stores.filter(shop => !shop.ignored && !shop.shelved);
 const knownAppeal = record => appealOptions.includes(record.appeal_status_label) || isPending(record);
+function hasCompleteAppeals(section) {
+  return Array.isArray(section?.records) && section.complete !== false &&
+    !(section.total > section.records.length) && section.records.every(knownAppeal);
+}
 
 function metricsBar({view:v, stores, metrics:m}) {
   const source = eligible(stores);
@@ -80,11 +84,11 @@ function metricsBar({view:v, stores, metrics:m}) {
   const impacted = unread == null ? '—' : m.reviewStores.size;
   const total = countOf(stores,'violations',m.violations.length);
   const pending = m.violations.filter(row => isPending(row.record)).length;
-  const missingLabel = m.violations.some(row => !knownAppeal(row.record));
+  const incomplete = stores.some(shop => !hasCompleteAppeals(shop.snapshot?.violations));
   const violationMetrics = () =>
     metric('违规记录', total, '已读 · 覆盖 ' + coverage(stores,'violations') + ' 家', link('violations',toViolations)) +
-    metric('待处理违规', missingLabel ? null : total == null ? null : pending,
-      missingLabel ? '部分记录申诉状态待核对' : '未申诉、申诉中或可再次申诉', link('violations',{...toViolations, appeal:'pending'})) +
+    metric('待处理违规', incomplete || total == null ? null : pending,
+      incomplete ? '部分记录或申诉状态待核对' : '未申诉、申诉中或可再次申诉', link('violations',{...toViolations, appeal:'pending'})) +
     metric('临期申诉', n3, '可申诉且 3 天内截止', due(3),'data-ops-due="3"');
   let html;
   if (v.page === 'shops') {
@@ -189,10 +193,10 @@ function violationSummary(violations) {
   if (!records?.length) return '';
   const severe = records.filter(isSevere).length;
   const pending = records.filter(isPending).length;
-  const complete = violations.complete !== false && records.every(knownAppeal);
+  const complete = hasCompleteAppeals(violations);
   const parts = [];
   if (severe) parts.push('严重 ' + severe);
-  if (pending) parts.push('待处理 ' + pending);
+  if (pending) parts.push((complete ? '待处理 ' : '已知待处理 ') + pending);
   else if (complete) parts.push('无待处理');
   return parts.length ? '<small>' + parts.join(' · ') + '</small>' : '';
 }

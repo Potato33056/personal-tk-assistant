@@ -4,6 +4,24 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-68-77"></a>
+
+## 2026-12-15 · 第六批 68～77 · 数据规则
+
+[原包依据及未核范围](operations-same-account-handoff.md#ops-68-77) · [专项执行进度](operations-phase1-progress.md)。只用本机模拟数据，未动比特联测窗口、R5 包、广州服务、真实店铺及两处 dist。下列报告路径均相对本机仓库。
+
+| 操作 | 验收结果 |
+| --- | --- |
+| 差评率默认排序、手选排序和导出 | 普通率降序时 3.7%、0%、缺值，升序时 0%、3.7%、缺值。全缺时保持原序，当前店置顶。账号普通率 1.8% 与店铺商责率 2.4% 独立。切换商责、差评数，复验搜索、混选和双表顺序。 |
+| 违规状态和待处理 | 独立验证明确风险、关店、无风险来源和未知状态。账号待处理 1 条、单店 0 条，空标签原码 0 可导出。待处理明文、可申诉、两档期限独立。缺页、记录总数大于已读、部分店未读、出现未知标签时不显示精确待处理合计。 |
+| 原版补查清单和详情 | [离线用例](../tests/operations-penalty-details.test.mjs)验证未提供清单、停用、近期已查、分组限量、长编号、切换账号与店铺、响应记录号不符、安全图片及标题长度。无商家请求、实际调度或上传。 |
+| 评价、分页和汇总 | 合成含买家名的旧响应，跨店页面与导出不含买家名。本店仍可读。第 81 店的 51 条违规在网页分 20／20／11 行，跨站同号各归原店。商责问题 1／6 显示 16.7%，进度 17%，零与未知分别复验。 |
+| 防止历史记录被截断 | 本机 5 个模拟设备会话和网页完整读回 51 条违规、1000 条差评。提交 1001 条及缺少记录编号的样本分别收到 413、400，旧快照完整保留。 |
+
+- `npm test` 全部 999 项通过，无跳过，见 `reports/ops-68-77-offline.txt`。另运行 `node --test operations-service/acceptance-concurrency.mjs` 通过。独立双 Chrome 模拟店、临时服务、重启回读等 39 项通过，见 `reports/operations-phase1-1cqSz4/result.json`。
+- `node tests/operations-health-ui-smoke.mjs --source` 通过，覆盖浅色、深色、标准和紧凑，窗口宽度 1440、1366、1024、768、390、320。检查 11 份双表 XLSX 和 10 张截图，含 `reports/operations-health-ui/reviews-ordinary-light.png` 与 `violations-dark.png`。
+- `node tests/operations-web-ui-smoke.mjs` 通过 7 项、83 组尺寸、15 张截图。`node tests/operations-dashboard-ui-smoke.mjs` 通过 5 店及 20 张截图回归。证据在 `reports/operations-web-ui/`、`reports/operations-dashboard-ui/`。
+
 <a id="ops-03-09-14"></a>
 
 ## 2026-12-15 · 运营中心专项 03、09～14

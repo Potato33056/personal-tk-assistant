@@ -34,14 +34,11 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   const isShared=()=>state!==local;
   const source=()=>isShared()?state.shops:(local.data?[local.data.shop]:[]);
   const currentKey=()=>isShared()?shared.currentShopKey:local.selectedShop;
-  // Keep the user's sort preference even if a snapshot does not supply the ordinary rate.
-  const hasBasicRate=()=>source().some(row=>Number.isFinite(row.basic_negative_review_rate));
-  const sortKey=()=>state.filters[mode].sortBy==='basic_negative_review_rate'&&!hasBasicRate()?'negative_review_count':state.filters[mode].sortBy;
   // Aurora exports the filtered source order. Sorting and pinning only affect the screen.
   const filteredRows=()=>filterHealthShops(source(),state.filters[mode]);
-  const rows=()=>sortHealthShops(filteredRows(),{...state.filters[mode],sortBy:sortKey(),currentKey:currentKey()});
+  const rows=()=>sortHealthShops(filteredRows(),{...state.filters[mode],currentKey:currentKey()});
   function select(key,label,options,unavailable=''){
-    const selected=key==='sortBy'?sortKey():state.filters[mode][key];
+    const selected=state.filters[mode][key];
     return `<label class="field">${esc(label)}<select data-health-filter="${key}" ${unavailable?'disabled title="'+esc(unavailable)+'"':''}>${options.map(([value,name,disabled])=>
       `<option value="${esc(value)}" ${value===selected?'selected':''}${disabled?' disabled':''}>${esc(name)}</option>`).join('')}</select></label>`;
   }
@@ -82,6 +79,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     }
     shared.actions=actions;
     shared.currentShopKey=data.currentShopKey||'';
+    shared.summary=data.summary;
     shared.shops=data.shops.filter(shop=>shop?.key).map(sharedHealthShop);
     // Preserve absent keys and countries until the user changes the range.
     // Emptying either here would silently turn a narrow export into an all-shop export.
@@ -113,7 +111,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       <span>${esc(counts)}</span>${flags.length?`<span class="health-shop-flags">${flags.join(' · ')}</span>`:''}`;
   }
   function resultsMarkup(all){
-    const filter=state.filters[mode],sortBy=sortKey(),shop=all.find(shop=>shopHealthKey(shop)===state.selectedShop)||all[0];
+    const filter=state.filters[mode],sortBy=filter.sortBy,shop=all.find(shop=>shopHealthKey(shop)===state.selectedShop)||all[0];
     if(shop)state.selectedShop=shopHealthKey(shop);
     const tools=isShared()&&state.selected.size
       ? ignoreControl()+'<button type="button" data-health-action="clear">取消选择</button>'
@@ -174,8 +172,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     // Aurora v3.3.2 computes the distribution before keyword and score filtering.
     // The product-issue tile belongs to that distribution, the other tiles to all bound shops.
     const distributionRows=filterHealthShops(source(),{...filter,keyword:'',minHealthScore:undefined});
-    const summary=isShared()?sharedHealthSummary(source(),mode,distributionRows):null;
-    const basicRateAvailable=reviews&&hasBasicRate();
+    const summary=isShared()?sharedHealthSummary(source(),mode,distributionRows,shared.summary):null;
     const statusKnown=summary?summary.statusCoverage>0:[2,3].includes(loaded?.shop_status);
     const statusHint=filter.shopStatus==='normal'?'，正常筛选仅排除关店':reviews?'':'，关店数只统计已知状态';
     const statusNote=summary&&summary.statusCoverage<source().length?`${source().length-summary.statusCoverage} 家店铺状态未知${statusHint}。`:'';
@@ -211,7 +208,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       ${select('country','国家 / 地区',[['','全部国家'],...countries])}
       ${select('ignoreStatus','忽略状态',[['active','未忽略'],['ignored','已忽略'],['all','忽略:全部']],!isShared()?'仅已绑定店铺支持忽略筛选':'')}
       ${select('shopStatus','店铺状态',[['all','全部状态'],['normal','正常'],['banned','关店']],!statusKnown&&filter.shopStatus==='all'?'暂无店铺状态数据':'')}
-      ${reviews?select('replyStatus','回复状态',[['all','回复:全部'],['unreplied','有未回复'],['replied','已全回复']])+select('sortBy','排序字段',[['basic_negative_review_rate',basicRateAvailable?'差评率':'差评率（暂无数据）',!basicRateAvailable],['negative_review_rate','商责差评率'],['negative_review_count','差评数排序']]):''}
+      ${reviews?select('replyStatus','回复状态',[['all','回复:全部'],['unreplied','有未回复'],['replied','已全回复']])+select('sortBy','排序字段',[['basic_negative_review_rate','差评率'],['negative_review_rate','商责差评率'],['negative_review_count','差评数排序']]):''}
       <label class="field">${reviews?'差评数 ≥':'健康分 >'}<input type="number" step="any" min="0" placeholder="不限" data-health-filter="${reviews?'minNegativeReviewCount':'minHealthScore'}" value="${esc(filter[reviews?'minNegativeReviewCount':'minHealthScore']??'')}"></label>
       </div></section>
       <div class="split health-master-detail">${drawnResults}</div></div>`;
@@ -245,8 +242,8 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   function issueRatio(count,total){
     return Number.isFinite(count)&&Number.isFinite(total)&&total>0&&count>=0&&count<=total?count/total:null;
   }
-  function issueMetric(key,label,count,rate){
-    const bar=Number.isFinite(rate)&&rate>=0&&rate<=1?`<progress aria-hidden="true" max="1" value="${rate}"></progress>`:'';
+  function issueMetric(key,label,count,rate,aggregate=false){
+    const bar=Number.isFinite(rate)&&rate>=0&&rate<=1?`<progress aria-hidden="true" max="1" value="${aggregate?Math.round(rate*100)/100:rate}"></progress>`:'';
     return `<span class="health-issue health-issue-${key}">${label} <b>${esc(display(count))}</b> · ${esc(formatHealthRate(rate))}${bar}</span>`;
   }
   function shopIssues(shop){
@@ -269,7 +266,8 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
           const stats=row.negative_review_stats;
           return Number.isFinite(stats?.[key+'_count'])===Number.isFinite(stats?.total_count);
         });
-        return issueMetric(key,label,issues[key],comparable?issueRatio(issues[key],issues.total):null);
+        const rate=issues[key]===0&&issues.total===0?0:issueRatio(issues[key],issues.total);
+        return issueMetric(key,label,issues[key],comparable?rate:null,true);
       }).join('');
     }
     return `<div class="health-score-bars">${healthScoreDistribution(all).map(({key,count,width})=>
@@ -302,6 +300,16 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       ${record.suggestion?`<button type="button" data-health-suggestion="${index}" aria-haspopup="dialog">查看官方建议</button>`:''}
     </article>`;
   }
+  function healthBadge(shop){
+    if(shop.shop_status===3)return '<span class="health-state health-danger">关店</span>';
+    if(reviews)return '';
+    switch(shop.health_status){
+      case 'healthy':return '<span class="health-state health-normal">暂无风险</span>';
+      case 'watch':return '<span class="health-state health-warning">需关注</span>';
+      case 'action_required':return '<span class="health-state health-danger">待处理</span>';
+      default:return '';
+    }
+  }
   function details(shop){
     const list=reviews?shop.recent_negative_reviews:shop.recent_records;
     const complete=reviews?shop.reviews_complete:shop.violations_complete;
@@ -316,7 +324,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       `违规记录 ${esc(display(shop.violation_count))} · 待处理/可申诉 ${esc(display(shop.actionable_record_count))} · 最近违规 ${esc(shownDate(shop.latest_violation_time))}`;
     const name=shopHealthName(shop);
     const head=`<div class="health-detail-head">
-      <div class="health-line"><h2>${esc(name)}</h2>${shop.shop_name&&shop.shop_name!==name?`<span>${esc(shop.shop_name)}</span>`:''}<span>店铺 ID ${esc(shop.shop_id)} · ${esc(healthRegionLabel(shop))}</span><span>健康分 ${esc(display(shop.health_score))}</span>${shop.shop_status===3?'<span class="health-state health-danger">关店</span>':''}</div>
+      <div class="health-line"><h2>${esc(name)}</h2>${shop.shop_name&&shop.shop_name!==name?`<span>${esc(shop.shop_name)}</span>`:''}<span>店铺 ID ${esc(shop.shop_id)} · ${esc(healthRegionLabel(shop))}</span><span>健康分 ${esc(display(shop.health_score))}</span>${healthBadge(shop)}</div>
       <p>${summary}</p>
       ${isShared()?`<p class="${stale?'health-incomplete':''}">${syncInfo}</p>`:''}
       ${list&&!complete?'<p class="health-incomplete">记录未读完，仅展示已读取的明细。</p>':''}

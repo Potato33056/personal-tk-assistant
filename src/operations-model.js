@@ -1,6 +1,18 @@
 export const HEALTH_SYNC_INTERVAL = 15 * 60 * 60 * 1000;
 export const OPERATIONS_SECTIONS = ['violations', 'reviews', 'score', 'stats'];
-const pick = (value, keys) => Object.fromEntries(keys.filter(key => Object.hasOwn(value || {}, key)).map(key => [key, value[key]]));
+const listFields = new Set(['affected_countries', 'punishment_types', 'review_image_urls']);
+const scalar = value => value === null || ['string', 'number', 'boolean'].includes(typeof value);
+function pick(value, keys) {
+  const selected = {};
+  for (const key of keys) {
+    if (!Object.hasOwn(value || {}, key)) continue;
+    const item = value[key];
+    if (listFields.has(key) && Array.isArray(item)) selected[key] = item.filter(scalar);
+    else if (scalar(item)) selected[key] = item;
+  }
+  return selected;
+}
+const readFields = ['complete', 'pages', 'total', 'error', 'requestFailed', 'cutoffTime'];
 const violationFields = ['record_id', 'type', 'reason', 'punishment', 'suggestion', 'appeal_status', 'appeal_status_label', 'can_appeal', 'appeal_deadline', 'create_time', 'enforcement_plan_id', 'affected_countries', 'punishment_types', 'order_limited'];
 const reviewFields = ['review_id', 'star_level', 'review_text', 'reply_text', 'is_replied', 'can_reply', 'review_time', 'product_id', 'product_name', 'sku_id', 'sku_specification', 'order_id', 'product_image_url', 'review_image_urls'];
 
@@ -30,10 +42,10 @@ export function operationsSnapshot({shop, readStatus, finishedAt}) {
   return {
     observedAt: finishedAt,
     ...(Object.hasOwn(shop, 'shop_status') ? {shop_status: [2, 3].includes(shop.shop_status) ? shop.shop_status : null} : {}),
-    violations: {records: shop.recent_records?.map(record => pick(record, violationFields)) ?? null, ...readStatus.violations},
+    violations: {records: shop.recent_records?.map(record => pick(record, violationFields)) ?? null, ...pick(readStatus.violations, readFields)},
     // Failed review pages are inspectable locally, but never sync a subset as the latest reviews.
     reviews: {records: readStatus.reviews.requestFailed ? null : shop.recent_negative_reviews?.filter(record => [1, 2, '1', '2'].includes(record?.star_level))
-      .map(record => pick(record, reviewFields)) ?? null, ...readStatus.reviews, ...counts},
+      .map(record => pick(record, reviewFields)) ?? null, ...pick(readStatus.reviews, readFields), ...counts},
     score: {value: shop.health_score, complete: readStatus.score, ...(readStatus.scoreError ? {error: readStatus.scoreError} : {})},
     stats: {value: shop.negative_review_stats, complete: readStatus.stats, ...(readStatus.statsError ? {error: readStatus.statsError} : {})}
   };

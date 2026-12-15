@@ -76,7 +76,7 @@ function install({shops,account,now}){
     if(type.startsWith('OPERATIONS_') && state.account.authenticated &&
        accountOrigin===account.origin && accountUsername===account.username && message.contextEpoch===7){
       if(type==='OPERATIONS_OVERVIEW'){
-        const result=ok({healthEnabled:state.enabled,shops,currentShopKey:message.includeCurrentShop?state.currentShopKey:''});
+        const result=ok({healthEnabled:state.enabled,shops,summary:state.summary,currentShopKey:message.includeCurrentShop?state.currentShopKey:''});
         if(state.delayRead)await new Promise(resolve=>state.release=resolve);
         return result;
       }
@@ -125,19 +125,20 @@ async function verifyExport(page,expected,reviews=false){
   assert.equal(book.summary.length,expected.length);
   assert.equal(book.details.length,expected.length);
   for(const rows of [book.summary,book.details])assert.deepEqual(rows.map(row=>row[0]),expected.map(shop=>shop.name));
-  for(const {name,region,snapshot} of expected){
+  for(const {name,region,snapshot,ordinary='—',actionable='-'} of expected){
     const summary=book.summary.find(row=>row[0]===name);
     assert.equal(summary[1],region==='TH'?'泰国':'墨西哥');
     assert.equal(summary[2],snapshot.shop_status===2?'正常':snapshot.shop_status===3?'关店':'-');
     assert.equal(summary[3],String(snapshot.score.value));
-    assert.equal(summary[5],'-','Unknown actionable count must not be calculated from can_appeal');
+    assert.equal(summary[5],actionable,'Only use the explicit actionable count');
     assert.equal(summary[6],'1'); // Only one bad review among 27 ratings.
-    assert.equal(summary[7],'—','No private service rate available');
+    assert.equal(summary[7],ordinary);
     assert.equal(summary[8],snapshot.stats.value.total_rate===.024?'2.4%':'1.2%');
     assert.deepEqual(summary.slice(9,12),['service_count','product_count','other_count'].map(key=>String(snapshot.stats.value[key]??'-')));
     const details=book.details.find(row=>row[0]===name);
     const item=(reviews?snapshot.reviews:snapshot.violations).records[0];
     assert.equal(details[3],reviews?item.review_text:item.reason);
+    if(reviews)assert.equal(details[11],'-','Buyer names must stay out of shared workbooks');
     if(!reviews)assert.equal(details[6],String(item.appeal_status_label??item.appeal_status??'-'));
     if(!reviews)assert.equal(details[5],item.suggestion||'-');
     assert.equal(details.at(-1),reviews?item.review_id:item.record_id);
@@ -249,9 +250,33 @@ try{
   assert.deepEqual(Object.keys(allViolations),['已绑定店铺','有违规店铺','关店','违规记录','待处理/可申诉']);
   assert.equal(allViolations['关店'],'1');
   assert.equal(allViolations['已绑定店铺'],'3');
+  assert.equal(allViolations['待处理/可申诉'],'—');
+  assert.equal(await details.locator('.health-detail-head .health-state').count(),0);
+  await page.evaluate(()=>{
+    opsFixture.summary={actionable_record_count:1};
+    Object.assign(opsFixture.shops[0],{health_status:'watch',actionable_record_count:0});
+    Object.assign(opsFixture.shops[1],{health_status:'action_required',actionable_record_count:1});
+    opsFixture.shops[2].health_status='healthy';
+  });
+  await action('refresh-shared').click();
+  await details.getByText('需关注',{exact:true}).waitFor();
+  assert.match(await details.innerText(),/待处理\/可申诉 0/);
+  assert.equal((await metrics())['待处理/可申诉'],'1');
+  await verifyExport(page,[{...a,actionable:'0'},{...b,actionable:'1'},c]);
   assert.match(await page.locator('.health-metric-note').innerText(),/1 家店铺状态未知/);
   assert.ok(await filter('shopStatus').isEnabled());
   await screenshots('violations');
+  await row(b).locator('button').click();
+  await details.getByText('待处理',{exact:true}).waitFor();
+  await row(c).locator('button').click();
+  assert.equal(await details.locator('.health-detail-head .health-state').innerText(),'关店');
+  await page.evaluate(()=>{
+    delete opsFixture.summary;
+    for(const shop of opsFixture.shops){delete shop.actionable_record_count;delete shop.health_status;}
+  });
+  await action('refresh-shared').click();
+  await row(a).locator('button').click();
+  assert.deepEqual(await metrics(),allViolations);
   assert.equal(await page.evaluate(()=>opsFixture.reads),0);
   assert.deepEqual(await writes(),[]);
   await filter('shopStatus').selectOption('normal');
@@ -322,11 +347,40 @@ try{
   await loaded();
   assert.equal(await page.evaluate(()=>opsFixture.reads),1);
   assert.equal(await filter('country').inputValue(),'');
-  assert.equal(await filter('sortBy').inputValue(),'negative_review_count');
-  assert.equal(await filter('sortBy').locator('[value=basic_negative_review_rate]').isDisabled(),true);
-  assert.match(await action('sort').innerText(),/差评数/);
+  assert.equal(await filter('sortBy').inputValue(),'basic_negative_review_rate');
+  assert.equal(await filter('sortBy').locator('[value=basic_negative_review_rate]').isDisabled(),false);
+  assert.match(await action('sort').innerText(),/差评率 高→低/);
+  assert.equal((await metrics())['差评率'],'—');
+  assert.match(await row(b).innerText(),/差评率 —/);
   assert.match(await row(b).innerText(),/差评 1 · 中评 3 · 好评 23/);
   assert.match(await row(a).innerText(),/差评 1 · 中评 — · 好评 —/);
+  const order=()=>page.locator('[data-health-shop]').evaluateAll(nodes=>nodes.map(node=>node.dataset.healthShop));
+  assert.deepEqual(await order(),[a.key,b.key,c.key]);
+  await page.evaluate(()=>{
+    opsFixture.summary={basic_negative_review_rate:.018};
+    opsFixture.shops[0].basic_negative_review_rate=0;
+    opsFixture.shops[1].health_status='watch';
+    opsFixture.shops[1].snapshot.reviews.records[0].user_name='private-fixture-buyer';
+    opsFixture.shops[2].basic_negative_review_rate=.037;
+  });
+  await action('refresh-shared').click();
+  await row(c).getByText('差评率 3.7%',{exact:true}).waitFor();
+  assert.deepEqual(await order(),[c.key,a.key,b.key]);
+  assert.equal((await metrics())['差评率'],'1.8%');
+  await action('sort').click();
+  assert.deepEqual(await order(),[a.key,c.key,b.key]);
+  await action('sort').click();
+  await row(b).locator('button').click();
+  assert.doesNotMatch(await details.innerText(),/private-fixture-buyer|需关注/);
+  await verifyExport(page,[{...a,ordinary:'0%'},b,{...c,ordinary:'3.7%'}],true);
+  await screenshots('reviews-ordinary');
+  await page.evaluate(()=>{
+    delete opsFixture.summary;
+    for(const shop of opsFixture.shops){delete shop.basic_negative_review_rate;delete shop.health_status;}
+  });
+  await action('refresh-shared').click();
+  await row(c).getByText('差评率 —',{exact:true}).waitFor();
+  assert.equal((await metrics())['差评率'],'—');
   await filter('sortBy').selectOption('negative_review_rate');
   assert.equal(await page.locator('[data-health-shop]').first().getAttribute('data-health-shop'),b.key);
   assert.match(await action('sort').innerText(),/商责差评率/);
@@ -342,6 +396,7 @@ try{
   assert.match(await breakdown.innerText(),/其他问题 0 · 0%/);
   assert.match(await distribution.innerText(),/差评问题分布 · 3 家 · 共 6 条/);
   assert.match(await distribution.innerText(),/服务问题 1 · 16\.7%/);
+  assert.equal(await distribution.locator('.health-issue-service progress').evaluate(el=>el.value),.17);
   const allReviews=await metrics();
   assert.deepEqual(Object.keys(allReviews),['已绑定店铺','差评率','近30天差评','有差评店铺','商品问题']);
   assert.equal(allReviews['商品问题'],'5');
@@ -388,6 +443,13 @@ try{
   assert.match(await breakdown.innerText(),/服务问题 — · —/);
   assert.match(await breakdown.innerText(),/商品问题 1 · —/);
   assert.match(await distribution.innerText(),/商品问题 5 · —/);
+  await page.evaluate(()=>{
+    for(const shop of opsFixture.shops)shop.snapshot.stats.value={total_count:0,service_count:0,product_count:0,other_count:0};
+  });
+  await action('refresh-shared').click();
+  await distribution.getByText(/共 0 条/).waitFor();
+  assert.match(await distribution.innerText(),/商品问题 0 · 0%/);
+  assert.deepEqual(await distribution.locator('progress').evaluateAll(nodes=>nodes.map(node=>node.value)),[0,0,0]);
 
   await page.locator('[data-nav=settings]').click();
   const toggle=page.getByRole('switch',{name:'店铺健康统计'});
@@ -428,7 +490,8 @@ try{
       'largest-group score bars including empty scope','safe formatted advice, empty, escape, focus and sign-out',
       'ignore/restore only checked shop','health setting off/on','late overview after sign out',
       'global totals vs distribution vs list','known and unknown shop status','shop sync and sorting metrics',
-      'ordinary rate unavailable','typed appeal label and numeric fallback','review issue counts and ratios']};
+      'ordinary rate sorting with missing, nonzero and zero values','explicit actionable and risk fields only',
+      'no shared buyer names in details or export','typed appeal label and numeric fallback','review issue counts and ratios']};
   await fs.writeFile(path.join(out,'result.json'),JSON.stringify(report,null,2));
   console.log(report);
 }finally{await browser.close();}

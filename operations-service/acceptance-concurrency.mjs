@@ -164,4 +164,25 @@ test('five simulated device sessions share bindings and snapshots on one in-memo
   await Promise.all(browsers.slice(1).map(async (id, i) => {devices[i + 1] = await login(id);}));
   assert.deepEqual(await readShared(), restored);
   t.diagnostic('Logout and seven-day expiry isolated individual sessions. All five reauthenticated devices read the same data.');
+
+  // A UI page size is not an ingestion limit. Verify a full list survives a
+  // later, invalid upload without losing the last rows or fields in other sections.
+  const send = (route, input, status) => device(devices[0], route, input, status);
+  const begin = async () => (await send('sync/start', {shop:shared, force:true})).sequence;
+  const full = result(shared, await begin(), 130);
+  full.snapshot.violations.records = Array.from({length:51}, (_,i)=>({record_id:String(i+1)}));
+  full.snapshot.reviews.records = Array.from({length:1000}, (_,i)=>({review_id:String(i+1),star_level:2}));
+  assert.deepEqual(await send('sync/finish',full),{saved:true});
+  const large = await readShared();
+  const snapshot = large.shops.find(shop=>shop.key===key).snapshot;
+  assert.equal(snapshot.reviews.records.at(-1).review_id,'1000');
+  assert.equal(snapshot.violations.records.at(-1).record_id,'51');
+  clock++;
+  const invalid = result(shared, await begin(), 131);
+  invalid.snapshot.reviews.records = [...full.snapshot.reviews.records, {review_id:'1001',star_level:1}];
+  assert.match((await send('sync/finish',invalid,413)).error,/未保存/);
+  invalid.snapshot.reviews.records = [{star_level:1}];
+  assert.match((await send('sync/finish',invalid,400)).error,/有效编号/);
+  assert.deepEqual(await readShared(),large);
+  t.diagnostic('76: all clients retain 51 violations and 1000 reviews after oversized or unidentified lists.');
 });
