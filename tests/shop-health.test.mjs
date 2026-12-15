@@ -208,21 +208,28 @@ test('original two-sheet XLSX exports long IDs as text, escapes content and expo
   assert.ok(text.includes(review.main_review_id));assert.doesNotMatch(text,/<f>/);
 });
 
-test('health workspace shares in-flight reads across host remounts and drops older-epoch results',async()=>{
-  const host=()=>({innerHTML:'',isConnected:true,addEventListener(){}});
+test('health workspace shares in-flight manual reads across host remounts and drops older-epoch results',async()=>{
+  const host=()=>({innerHTML:'',isConnected:true,addEventListener(type,handler){
+    if(type==='click')this.read=()=>handler({target:{closest:()=>({dataset:{healthAction:'read'}})}});
+  }});
   const data={context,shop:currentHealthShop(context,{score:{score:200}},now),finishedAt:now,warnings:[]};
   let resolveRead,calls=0;
   const first=host();
   mountShopHealthWorkspace(first,{canRead:true,epoch:81001,read:()=>{calls++;return new Promise(resolve=>{resolveRead=resolve;});}});
+  assert.equal(calls,0);
+  const pending=first.read();
   const replacement=host();
   mountShopHealthWorkspace(replacement,{canRead:true,epoch:81001,mode:'negativeReviews',read:async()=>{throw new Error('must reuse pending read');}});
-  resolveRead(data);await new Promise(resolve=>setImmediate(resolve));
+  await replacement.read();
+  resolveRead(data);await pending;
   assert.equal(calls,1);assert.ok(replacement.innerHTML.includes(context.sellerId));assert.doesNotMatch(replacement.innerHTML,/正在加载店铺健康数据/);
   let resolveStale;
-  mountShopHealthWorkspace(host(),{canRead:true,epoch:81002,read:()=>new Promise(resolve=>{resolveStale=resolve;})});
+  const previous=host();
+  mountShopHealthWorkspace(previous,{canRead:true,epoch:81002,read:()=>new Promise(resolve=>{resolveStale=resolve;})});
+  const stale=previous.read();
   const next=host();
   mountShopHealthWorkspace(next,{canRead:true,epoch:81003,read:async()=>({...data,shop:{...data.shop,shop_id:'999',seller_key:'999'}})});
-  await new Promise(resolve=>setImmediate(resolve));resolveStale(data);await new Promise(resolve=>setImmediate(resolve));
+  await next.read();resolveStale(data);await stale;
   assert.match(next.innerHTML,/当前店铺 ID 999/);assert.ok(!next.innerHTML.includes(context.sellerId));
   const disconnected=host();mountShopHealthWorkspace(disconnected,{canRead:false,epoch:81003});
   assert.doesNotMatch(disconnected.innerHTML,/当前店铺 ID 999/);assert.match(disconnected.innerHTML,/请在已登录的商家后台/);

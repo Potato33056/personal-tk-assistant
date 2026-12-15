@@ -227,8 +227,11 @@ try{
   }
 
   await page.goto(origin+'/app.html?view=violations&panel=health-fixture');
-  await shopVisible(true);
+  await action('read').first().waitFor();
   const hasAccountPanel=await page.locator('[data-operations-health]').count()>0;
+  assert.deepEqual(await reads(),[]);
+  await action('read').first().click();
+  await shopVisible(true);
   const dates=await page.evaluate(times=>Object.fromEntries(Object.entries(times).map(([name,value])=>[name,new Date(value).toLocaleString()])),
     {now,cutoff,latestReview:now-3600000,firstViolation:now-day,secondViolation:now-10*day,deadline:now+6*day,past:now-3*day});
   await screenshot('violations');
@@ -283,7 +286,7 @@ try{
   await page.locator('[data-health-action=read]:disabled').first().waitFor();
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   assert.equal(await selected.count(),0);
-  assert.ok(await action('export').isDisabled());
+  assert.equal(await page.locator('[data-health-action=export]:enabled').count(),0);
   assert.ok(!(await page.locator('.health-workspace').innerText()).includes(sellerId));
   assert.deepEqual(await page.evaluate(()=>healthFixture.unexpected),[]);
   assert.equal(await page.evaluate(()=>healthFixture.connectionReads),hasAccountPanel?4:0);

@@ -381,7 +381,6 @@
     }catch{}
   });
   window.addEventListener('resize',positionEntry);
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')observeOperationsShop();});
   window.addEventListener('pagehide',()=>{stopped=true;merchantEditorController?.destroy();merchantEditorController=null;disposeNativeTools();clearInterval(timer);unlockPage();});
   async function loadPagePreferences(){
     const revision=appearanceRevision;

@@ -17,7 +17,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   const initial=()=>({data:null,error:'',loading:false,filters:{},selected:new Set(),selectedShop:''});
   const local=previous?.epoch===epoch&&canRead?previous.state:initial();
   let state=local,shared=null;
-  // Wait for the account setting before reading a merchant page or showing cached local results.
+  // Opening either view loads the shared list and the current seller key only.
   let localCollapsed=sharedHealth,localRequested=false;
   if(!local.filters[mode])local.filters[mode]=defaults(mode);
   const controller=new AbortController(),signal=controller.signal;
@@ -27,11 +27,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   const scopeCurrent=()=>workspace?.state===local&&workspace.epoch===epoch;
   const isShared=()=>state!==local;
   const source=()=>isShared()?state.shops:(local.data?[local.data.shop]:[]);
-  const currentKey=()=>{
-    if(!isShared())return local.data?shopHealthKey(local.data.shop):'';
-    const context=local.data?.context;
-    return context?JSON.stringify([String(context.sellerId),context.region,context.origin]):'';
-  };
+  const currentKey=()=>isShared()?shared.currentShopKey:local.selectedShop;
   // Keep the user's sort preference even if a snapshot does not supply the ordinary rate.
   const hasBasicRate=()=>source().some(row=>Number.isFinite(row.basic_negative_review_rate));
   const sortKey=()=>state.filters[mode].sortBy==='basic_negative_review_rate'&&!hasBasicRate()?'negative_review_count':state.filters[mode].sortBy;
@@ -61,19 +57,14 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     if(!actions?.scope||data?.healthEnabled!==true||!Array.isArray(data.shops)){
       shared=null;
       local.sharedFilters=null;
-      // An empty scope from a completed connection check is the signed-out local view.
-      // A session invalidation (no scope field) must not start a read during an account switch.
+      // Only a completed signed-out check may restore an explicit local read on remount.
       const signedOut=actions?.scope===''&&data==null;
       if(!actions?.scope)localRequested=false;
-      localCollapsed=!signedOut&&!localRequested;
+      localCollapsed=!localRequested&&!(signedOut&&(local.data||local.loading));
       switchSource(local);
-      if(signedOut&&!local.data&&!local.loading)void load();
       return;
     }
-    if(localCollapsed){
-      localCollapsed=false;
-      if(!local.data&&!local.loading)void load();
-    }
+    localCollapsed=false;
     localRequested=false;
     const changed=shared?.actions.scope!==actions.scope;
     if(changed){
@@ -82,11 +73,11 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       shared.filters[mode]??=defaults(mode);
     }
     shared.actions=actions;
+    shared.currentShopKey=data.currentShopKey||'';
     shared.shops=data.shops.filter(shop=>shop?.key).map(sharedHealthShop);
     // Preserve absent keys and countries until the user changes the range.
     // Emptying either here would silently turn a narrow export into an all-shop export.
-    if(changed&&shared.shops.length)switchSource(shared);
-    else if(changed&&isShared())switchSource(local);
+    if(changed)switchSource(shared);
     else render();
   }
   const chosen=()=>source().filter(shop=>state.selected.has(shopHealthKey(shop)));
@@ -355,7 +346,9 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     const target=event.target.closest('button');if(!target)return;
     const action=target.dataset.healthAction;
     if(action==='current'||action==='shared'){
-      if(shared)switchSource(action==='current'?local:shared);
+      if(!shared)return;
+      switchSource(action==='current'?local:shared);
+      if(action==='current'&&!local.data)await load();
       return;
     }
     if(['refresh-shared','ignore','restore'].includes(action)){await updateShared(action);return;}
@@ -394,6 +387,6 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     }
   },{signal});
   signal.addEventListener('abort',()=>clearTimeout(debounce),{once:true});
-  render();if(!sharedHealth&&canRead&&!state.data&&!state.loading)void load();
+  render();
   return {setShared};
 }

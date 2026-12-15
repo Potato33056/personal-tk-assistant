@@ -4,6 +4,26 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-39-44"></a>
+
+## 2026-12-15 · 运营中心专项 39～44、55、56
+
+[原包依据与适配说明](operations-same-account-handoff.md#ops-39-44) · [95 项执行进度](operations-phase1-progress.md)。环境为本机 0.2.118 开发源码、独立 Chrome 配置、回环服务、临时数据库与模拟商家响应。时间边界使用可控时钟。
+
+| 范围 | 实测结果 | 本机证据或脚本 |
+| --- | --- | --- |
+| 39、55　打开健康页 | 两页进入及刷新共享列表不请求本店健康接口，当前店置顶按账号和页面隔离。未登录时可主动读取。测试包含切换来源、未绑定取消和旧请求迟到。 | `reports/operations-health-ui/result.json`、[健康页用例](../tests/operations-health.test.mjs) |
+| 40、56　计时和触发 | 自动检查未到期不请求同步，切回标签不重新查询卖家。授权、实际店铺和地区分别计时，重新登录沿用本账号间隔。模拟时钟到期后可再次同步。旧 R4 计时与两份授权往返均通过。 | [同步边界](../tests/operations-sync.test.mjs)、[服务端联调](../tests/operations-binding.test.mjs) |
+| 41　定时检查 | 关闭商家标签，用实际 Chrome 闹钟触发扩展后台，模拟接口完成身份核验和四类读取。缺少身份、授权变化、读取中切店和最后复核失效时均无快照写入。 | [双浏览器验收](../operations-service/acceptance.mjs)、[同步边界](../tests/operations-sync.test.mjs) |
+| 42、43　缓存 | 成功违规列表及健康分独立计时 30 秒。验证并发、分页失败、失效来源、限流与账号隔离。评价和差评率重读。开关正负状态分别测试 6 小时边界，刷新失败不延长缓存，过期与手动各重新检查一次。 | [数据读取](../tests/shop-health-cache.test.mjs)、[同步边界](../tests/operations-sync.test.mjs) |
+| 44　手动同步 | 两店首次绑定后分别显示 1 条、2 条。另核实 0 条、部分失败、未保存和回执后的列表刷新失败。差评失败时保留上次完整记录，显示本次已读全的违规条数。 | `reports/operations-phase1-kPHvIu/result.json`、[健康页用例](../tests/operations-health.test.mjs) |
+
+隔离目录 `reports/check-ops-39-44/` 执行 `npm run build` 通过。仓库 `npm test` 通过 951 项，0 跳过，结果见该目录 `offline.txt`。同机两个独立 Chrome 配置的 `node operations-service/acceptance.mjs` 通过 29 项，含退出隔离、重启回读和 35～38 回归。
+
+7 组浏览器回归通过。健康页运行 `operations-health-ui-smoke.mjs --source` 和 `tk-health-ui-smoke.mjs --source`，含三店、深浅色、标准与紧凑、320～1440 像素六档宽度及共享 6 份和本店 2 份 XLSX。源码运行 `parity-workspaces-smoke.mjs`、`workspace-responsive-smoke.mjs`，后者核对 63 组布局。以隔离构建目录作为参数运行 `operations-dashboard-ui-smoke.mjs`、`ui-appearance-smoke.mjs`、`page-tools-integration-smoke.mjs`。
+
+新版配套双实体机和实际会话仍待复验。原 R4 双机结论按原日期保留。
+
 <a id="ops-35-38"></a>
 
 ## 2026-12-15 · 运营中心专项对照表 35～38

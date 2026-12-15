@@ -38,7 +38,7 @@ delete a.snapshot.reviews.neutral_review_count;
 delete a.snapshot.reviews.positive_review_count;
 const account={authenticated:true,origin:'https://ops.invalid',username:'模拟运营员'};
 function install({shops,account,now}){
-  const state=self.opsFixture={shops,account,enabled:true,writes:[],unexpected:[],reads:0};
+  const state=self.opsFixture={shops,account,enabled:true,writes:[],unexpected:[],reads:0,currentShopKey:shops[1].key};
   const values={}, listeners=new Set();
   const change=delta=>listeners.forEach(fn=>fn(delta,'local'));
   const local={
@@ -71,7 +71,7 @@ function install({shops,account,now}){
     if(type.startsWith('OPERATIONS_') && state.account.authenticated &&
        accountOrigin===account.origin && accountUsername===account.username && message.contextEpoch===7){
       if(type==='OPERATIONS_OVERVIEW'){
-        const result=ok({healthEnabled:state.enabled,shops});
+        const result=ok({healthEnabled:state.enabled,shops,currentShopKey:message.includeCurrentShop?state.currentShopKey:''});
         if(state.delayRead)await new Promise(resolve=>state.release=resolve);
         return result;
       }
@@ -186,6 +186,14 @@ try{
   }
   await page.goto(origin+'/app.html?view=violations&panel=ops-health-fixture');
   await loaded();
+  assert.equal(await page.evaluate(()=>opsFixture.reads),0);
+  assert.equal(await page.locator('[data-health-shop]').first().getAttribute('data-health-shop'),b.key);
+  assert.match(await row(b).innerText(),/当前店铺/);
+  assert.doesNotMatch(await row(a).innerText(),/当前店铺/);
+  await page.evaluate(()=>opsFixture.currentShopKey='');
+  await action('refresh-shared').click();
+  await row(b).getByText('当前店铺').waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>opsFixture.reads),0);
   await row(a).locator('button').click();
   assert.ok((await details.innerText()).includes(a.snapshot.violations.records[0].reason));
   assert.match(await details.innerText(),/申诉状态 模拟申诉状态/);
@@ -216,6 +224,7 @@ try{
   await filter('minHealthScore').fill('');
   await action('current').click();
   await details.getByText('当前店模拟数据').waitFor();
+  assert.equal(await page.evaluate(()=>opsFixture.reads),1);
   assert.ok(await filter('shopStatus').isDisabled());
   assert.equal((await metrics())['关店'],'—');
   assert.equal(await page.locator('[data-health-shop]').count(),1);
@@ -253,6 +262,7 @@ try{
 
   await page.locator('[data-nav=reviews]').click();
   await loaded();
+  assert.equal(await page.evaluate(()=>opsFixture.reads),1);
   assert.equal(await filter('country').inputValue(),'');
   assert.equal(await filter('sortBy').inputValue(),'negative_review_count');
   assert.equal(await filter('sortBy').locator('[value=basic_negative_review_rate]').isDisabled(),true);
@@ -331,6 +341,7 @@ try{
 
   await page.locator('[data-nav=violations]').click();
   await loaded();
+  assert.equal(await page.evaluate(()=>opsFixture.reads),1);
   assert.equal(await filter('country').inputValue(),'MX','Store filters must survive navigation within the same account');
   assert.equal(await row(a).count(),0);
   await filter('country').selectOption('');
@@ -348,7 +359,7 @@ try{
   assert.deepEqual(errors,[]);
   const report={passed:true,synthetic:true,shots,externalRequests:0,shops:shops.length,downloads:6,
     widths:[1440,1366,1024,768,390,320],themes:['light','dark'],densities:['standard','compact'],
-    checks:['local/shared switch','country and reply filters','checked and filtered rows in both XLSX sheets',
+    checks:['current seller pinned without merchant health reads','explicit local read only','local/shared switch','country and reply filters','checked and filtered rows in both XLSX sheets',
       'pending search at export','mixed selection count','removed selection cannot broaden export',
       'ignore/restore only checked shop','health setting off/on','late overview after sign out',
       'global totals vs distribution vs list','known and unknown shop status','shop sync and sorting metrics',

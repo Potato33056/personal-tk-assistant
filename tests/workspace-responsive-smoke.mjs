@@ -46,7 +46,16 @@ try{
     };
   });
   for(const kind of ['health','reviews','currency','resources','versions','collection','title']){
-    const selector=kind==='title'?'.title-workspace':'.secondary-workspace';await page.evaluate(kind=>mountResponsive(kind),kind);await page.locator(selector).waitFor();if(kind==='health'||kind==='reviews')await page.locator('.health-shop-row').waitFor();if(kind==='collection')await page.locator('[data-collection-id]').first().waitFor();if(kind==='currency')await page.locator('[data-rate-current]').filter({hasText:'1.00'}).waitFor();if(kind==='title')await page.waitForFunction(()=>!document.querySelector('[data-title-action=apply]').disabled);
+    const selector=kind==='title'?'.title-workspace':'.secondary-workspace';
+    await page.evaluate(kind=>mountResponsive(kind),kind);
+    await page.locator(selector).waitFor();
+    if(kind==='health'||kind==='reviews'){
+      await page.locator('[data-health-action=read]').first().click();
+      await page.locator('.health-shop-row').waitFor();
+    }
+    if(kind==='collection')await page.locator('[data-collection-id]').first().waitFor();
+    if(kind==='currency')await page.locator('[data-rate-current]').filter({hasText:'1.00'}).waitFor();
+    if(kind==='title')await page.waitForFunction(()=>!document.querySelector('[data-title-action=apply]').disabled);
     for(const size of sizes){await page.setViewportSize({width:size.viewport,height:size.height});await constrain('#fixture',size.width);const data=await page.locator(selector).evaluate(node=>{const root=node.getBoundingClientRect(),bad=[...node.querySelectorAll('button,input:not([type=checkbox],[type=radio]),select,a')].filter(control=>{if(control.closest('.table-wrap'))return false;const r=control.getBoundingClientRect();return r.width>0&&(r.x<root.x-1||r.right>root.right+1);}).map(control=>({tag:control.tagName,text:control.textContent.slice(0,60),width:control.getBoundingClientRect().width}));return {width:node.clientWidth,scrollWidth:node.scrollWidth,bad};});issue(kind+' local overflow',data.scrollWidth<=data.width+1,data);issue(kind+' controls remain within surface',!data.bad.length,data);report.layouts.push({kind,...size,...data});if(kind==='title'){issue('title apply remains reachable',await reachable('[data-title-action=apply]'),size);issue('title next page remains reachable',await reachable('[data-title-action=next]'),size);}}
     if(kind!=='title'){
       for(const viewport of [{width:1440,height:900},{width:390,height:844}]){

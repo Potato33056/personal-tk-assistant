@@ -35,16 +35,17 @@ export function readShopHealthPageQuery(expectedPage){
   return null;
 }
 
-// Inject this self-contained function into the same merchant tab, not an extension iframe.
+// Live tabs pin their document. A background alarm may have only a verified seller identity.
 export async function fetchShopHealthRequestInPage(pageUrl,request){
-  if(location.href!==pageUrl)return null;
+  const background=!pageUrl&&typeof ServiceWorkerGlobalScope!=='undefined'&&globalThis instanceof ServiceWorkerGlobalScope;
+  if(!background&&location.href!==pageUrl)return null;
   const url=new URL(request.url);
   const allowed=/^(?:seller(?:[.-][a-z0-9-]+)*\.(?:tiktokshopglobalselling\.com|tiktokglobalshop\.com|tiktokshop\.com|tiktok\.com|tokopedia\.com)|api16-normal-(?:no1a|sg)\.tiktokshopglobalselling\.com)$/i;
   const paths=['/api/v1/seller/growth_center/shop/violation/records/list','/api/v1/account/ahr/score','/api/v1/review/biz_backend/list','/api/v2/insights/seller/shop/negative/review/stats'];
   if(url.protocol!=='https:'||url.port||url.username||url.password||!allowed.test(url.hostname)||!paths.includes(url.pathname)||!['GET','POST'].includes(request.method))throw new Error('店铺健康只读请求地址无效。');
   const response=await fetch(url.href,{method:request.method,headers:request.headers,...(request.body!==undefined?{body:request.body}:{}),mode:'cors',credentials:'include',redirect:'error',signal:AbortSignal.timeout(25000)});
   const text=await response.text();
-  if(location.href!==pageUrl)return null;
+  if(!background&&location.href!==pageUrl)return null;
   return {ok:response.ok,status:response.status,text,challenge:!!(response.headers.get('bdturing-verify')||response.headers.get('x-vc-bdturing-parameters'))};
 }
 
@@ -88,11 +89,53 @@ export async function collectShopReviews(request,{assertCurrent=async()=>{},now=
   return {reviews:pages?reviews:null,total:pages?(total||reviews.length):null,cutoffTime,complete,pages,error:!complete&&!error?'评价记录达到原版20页读取边界，当前仅显示已读取的近30天记录。':error};
 }
 
-export async function readShopHealth(options={},pageUrl,pageContext,assertPage,readInPage,{readIdentity=readMerchantIdentity,now=Date.now,pace=shopHealthPacer()}={}){
-  const merchant=await readIdentity(pageUrl,parseSellerJson),origin=merchantApiOrigin(merchant),source=new URL(pageUrl);
+// Aurora v3.3.2 caches the entire violation list and score independently, from
+// completion. Keep pending reads private to the worker and validate their owner
+// before another tab can use the data, even if the HTTP responses were successful.
+const recentHealthReads = new Map();
+const healthReadLifetime = 30_000;
+
+async function reuseHealthRead(key, load, {completion, verifyIdentity, now}) {
+  const cached = recentHealthReads.get(key);
+  if (cached && cached.expiresAt > now()) {
+    // Every reader acquires the list before the score. Wait for the source's
+    // identity check in that order, never for a later reader of this same key.
+    const failure = await cached.completion;
+    if (!failure && cached.value !== undefined) return cached.value;
+    if (failure?.manualVerification || failure?.rateLimited || failure?.productReadMessage) throw failure;
+    // An incomplete result or stale source tab says nothing about this tab.
+    // Recheck and read it once, without displacing or waiting on a newer read.
+    await verifyIdentity();
+    if (recentHealthReads.has(key)) return load();
+  }
+  const entry = {expiresAt: Infinity, completion};
+  recentHealthReads.set(key, entry);
+  const discard = () => {
+    if (recentHealthReads.get(key) === entry) recentHealthReads.delete(key);
+  };
+  try {
+    const value = await load();
+    if (value.complete === false) {
+      discard();
+    } else {
+      entry.value = value;
+      entry.expiresAt = now() + healthReadLifetime;
+      setTimeout(discard, healthReadLifetime).unref?.();
+      completion.then(failure => { if (failure) discard(); });
+    }
+    return value;
+  } catch (error) {
+    discard();
+    throw error;
+  }
+}
+
+export async function readShopHealth(options={},pageUrl,pageContext,assertPage,readInPage,{readIdentity=readMerchantIdentity,now=Date.now,pace=shopHealthPacer(),accountScope=''}={}){
+  const merchant=await readIdentity(pageUrl,parseSellerJson,{includeShopName:true}),origin=merchantApiOrigin(merchant),source=new URL(pageUrl);
   const context={sellerId:merchant.sellerId,region:merchant.region,origin};
   const expected=options.expected;
   if(source.searchParams.get('oec_seller_id')&&source.searchParams.get('oec_seller_id')!==context.sellerId||expected&&(expected.sellerId!==context.sellerId||expected.region!==context.region||expected.origin!==origin))throw scopeError();
+  if (expected?.bindingKey && merchant.bindingKey !== expected.bindingKey) throw scopeError();
   await assertPage();
   const query=pageContext?.sellerId===context.sellerId&&[origin,source.origin].includes(pageContext.origin)?pageContext.query:{};
   const startedAt=now(),warnings=[];
@@ -118,19 +161,47 @@ export async function readShopHealth(options={},pageUrl,pageContext,assertPage,r
     }
     return kind==='score'?normalizeHealthScore(payload):normalizeNegativeReviewStats(payload);
   }
-  const violations=await collectShopViolations(paging=>request('violations',paging),{assertCurrent});
-  if(violations.error)warnings.push(violations.error);
-  async function optional(kind){try{return await request(kind);}catch(error){if(error.scopeChanged||error.manualVerification||error.rateLimited)throw error;warnings.push(error.message);return null;}}
-  const score=await optional('score');
-  const reviews=await collectShopReviews(paging=>request('reviews',paging),{assertCurrent,now:startedAt});
-  if(reviews.error)warnings.push(reviews.error);
-  const stats=await optional('stats');
-  await assertCurrent();
-  const finalIdentity=await readIdentity(pageUrl,parseSellerJson,{includeShopName:true});await assertCurrent();
-  if(finalIdentity.sellerId!==context.sellerId||finalIdentity.region!==context.region||merchantApiOrigin(finalIdentity)!==origin)throw scopeError();
-  const finishedAt=now();
-  const shopContext={...context,shopName:finalIdentity.name,shopStatus:finalIdentity.shopStatus};
-  return {context,shop:currentHealthShop(shopContext,{violations,reviews,score,stats},finishedAt),warnings,
-    readStatus:{violations:{complete:violations.complete,pages:violations.pages,total:violations.total,error:violations.error},
-      reviews:{complete:reviews.complete,pages:reviews.pages,total:reviews.total,cutoffTime:reviews.cutoffTime,error:reviews.error},score:score!==null,stats:stats!==null},startedAt,finishedAt};
+  const scope = JSON.stringify([accountScope, merchant.bindingKey, context.sellerId, context.region, origin]);
+  async function verifyIdentity() {
+    await assertCurrent();
+    const current = await readIdentity(pageUrl, parseSellerJson, {includeShopName:true});
+    await assertCurrent();
+    if (current.sellerId !== context.sellerId || current.region !== context.region ||
+        merchantApiOrigin(current) !== origin || current.bindingKey !== merchant.bindingKey) {
+      throw scopeError();
+    }
+    return current;
+  }
+  let finishRead;
+  const completion = new Promise(resolve => { finishRead = resolve; });
+  const owner = {completion, verifyIdentity, now};
+  async function optional(load) {
+    try { return await load(); }
+    catch (error) {
+      if (error.scopeChanged || error.manualVerification || error.rateLimited || error.productReadMessage) throw error;
+      warnings.push(error.message);
+      return null;
+    }
+  }
+  try {
+    const violations = await reuseHealthRead('violations' + scope,
+      () => collectShopViolations(paging => request('violations', paging), {assertCurrent}), owner);
+    if (violations.error) warnings.push(violations.error);
+    await assertCurrent();
+    const score = await optional(() => reuseHealthRead('score' + scope, () => request('score'), owner));
+    await assertCurrent();
+    const reviews = await collectShopReviews(paging => request('reviews', paging), {assertCurrent, now: startedAt});
+    if (reviews.error) warnings.push(reviews.error);
+    const stats = await optional(() => request('stats'));
+    const finalIdentity = await verifyIdentity();
+    finishRead(null);
+    const finishedAt = now();
+    const shopContext = {...context, shopName:finalIdentity.name, shopStatus:finalIdentity.shopStatus};
+    return {context, shop:currentHealthShop(shopContext, {violations,reviews,score,stats}, finishedAt), warnings,
+      readStatus:{violations:{complete:violations.complete,pages:violations.pages,total:violations.total,error:violations.error},
+        reviews:{complete:reviews.complete,pages:reviews.pages,total:reviews.total,cutoffTime:reviews.cutoffTime,error:reviews.error},score:score!==null,stats:stats!==null},startedAt,finishedAt};
+  } catch (error) {
+    finishRead(error);
+    throw error;
+  }
 }

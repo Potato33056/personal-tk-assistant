@@ -1,0 +1,223 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createOperationsBridge} from '../src/operations-bridge.js';
+import {HEALTH_SYNC_INTERVAL, operationsShopKey} from '../src/operations-model.js';
+
+const sixHours = 6 * 60 * 60 * 1000;
+const seller = {
+  sellerId: '90071992547409932', bindingKey: '90071992547409931US',
+  region: 'US', origin: 'https://seller-us.tiktok.com'
+};
+
+function fixture(t) {
+  const app = {url: 'chrome-extension://fixture/app.html', tab: {id: 1, url:seller.origin}};
+  const page = {url: seller.origin, frameId: 0, documentId: 'test', tab: {id: 1}};
+  const account = {username: 'owner', origin: 'https://fixture.invalid', credential: 'session-1'};
+  const local = {operationsAccountSession: account};
+  const storage = values => ({
+    get: async key => ({[key]: structuredClone(values[key])}),
+    set: async patch => Object.assign(values, structuredClone(patch)),
+    remove: async key => {delete values[key];}
+  });
+  let alarm;
+  const chrome = {
+    storage: {local: storage(local), session: storage({})},
+    runtime: {getURL: () => app.url},
+    webNavigation: {getFrame: async () => page},
+    alarms: {onAlarm: {addListener: callback => {alarm = callback;}}}
+  };
+  const state = {
+    shop: {...seller}, enabled: true, time: 1_800_000_000_000,
+    starts: 0, finishes: 0, settings: 0, reads: 0, identityChecks: 0
+  };
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const route = new URL(url).pathname.split('/device/')[1];
+    if (route === 'health' && !init.body) {
+      state.settings++;
+      if (state.settingsError) return Response.json({error:'读取开关失败'}, {status:state.settingsError});
+      if (state.malformed) return Response.json({});
+    }
+    if (route === 'health' && init.body) state.enabled = JSON.parse(init.body).enabled;
+    if (route === 'health' || route === 'overview') return Response.json({healthEnabled:state.enabled, shops:[]});
+    if (route === 'sync/start') {
+      state.starts++;
+      if (state.start) return state.start();
+      return Response.json(state.enabled ? {sequence: state.starts} : {skipped:'disabled'});
+    }
+    assert.equal(route, 'sync/finish');
+    state.finishes++;
+    return Response.json({saved:true});
+  });
+  const bind = async () => {
+    state.identityChecks++;
+    if (state.noIdentity) throw new Error('无法确认卖家');
+    return {shop: state.shop, url: page.url, assertCurrent() {}, assertPage() {}};
+  };
+  const send = createOperationsBridge({
+    chrome, now: () => state.time, isMerchant: url => url === page.url, bindSeller: bind,
+    bindCachedSeller: async context => {
+      await context.assertCurrent();
+      return {...await bind(), assertCurrent: context.assertCurrent};
+    },
+    readHealth: async () => {
+      state.reads++;
+      if (state.failRead) throw new Error('模拟中断');
+      await state.duringRead?.();
+      return {
+        finishedAt: state.time, shop: {recent_records:[], recent_negative_reviews:[]},
+        readStatus: {violations: {complete:true}, reviews: {complete:true}}
+      };
+    }
+  });
+  const request = (type, input) => send({
+    type, accountUsername:account.username, accountOrigin:account.origin, ...input
+  }, app);
+  return Object.assign(state, {
+    account, local, request,
+    auto: () => send({type:'OPERATIONS_AUTO', contextEpoch:0}, page),
+    manual: () => request('OPERATIONS_SYNC', {key:operationsShopKey(state.shop), bindingKey:state.shop.bindingKey}),
+    alarm: () => alarm({name:'operations-health-sync'})
+  });
+}
+
+test('39, 55: overview uses the observed tab identity only within its original account and page epoch', async t => {
+  const f = fixture(t);
+  const overview = contextEpoch => f.request('OPERATIONS_OVERVIEW', {includeCurrentShop:true, contextEpoch});
+  assert.equal((await overview(0)).currentShopKey, '');
+  f.enabled = false;
+  await f.request('OPERATIONS_OVERVIEW');
+  await f.auto();
+  assert.equal((await overview(0)).currentShopKey, operationsShopKey(seller));
+  assert.equal((await overview(1)).currentShopKey, '');
+  f.account.username = 'other';
+  assert.equal((await overview(0)).currentShopKey, '');
+  assert.equal(f.identityChecks, 1);
+  assert.equal(f.reads, 0);
+});
+
+test('40: reserve 15 hours before collection, retain the interval on failure and reset it on manual sync', async t => {
+  const f = fixture(t);
+  f.failRead = true;
+  await assert.rejects(f.auto(), /模拟中断/);
+  f.failRead = false;
+  f.time += HEALTH_SYNC_INTERVAL - 1;
+  assert.equal((await f.auto()).skipped, 'interval');
+  assert.equal(f.starts, 1);
+  f.time++;
+  assert.equal((await f.auto()).saved, true);
+  f.time += 1000;
+  assert.equal((await f.manual()).recordCount, 0);
+  f.time += HEALTH_SYNC_INTERVAL - 1;
+  assert.equal((await f.auto()).skipped, 'interval');
+  assert.equal(f.reads, 3);
+});
+
+test('40: account, grant, actual shop and region have independent local clocks across relogin', async t => {
+  const f = fixture(t);
+  await f.auto();
+  for (const patch of [{bindingKey:'456GB'}, {sellerId:'123'}, {region:'GB'}]) {
+    f.shop = {...seller, ...patch};
+    assert.equal((await f.auto()).saved, true);
+  }
+  f.shop = {...seller, origin:'https://seller.tiktok.com'};
+  f.account.credential = 'session-2';
+  assert.equal((await f.auto()).skipped, 'interval');
+  f.account.username = 'other';
+  assert.equal((await f.auto()).saved, true);
+  f.account.origin = 'https://another.invalid';
+  assert.equal((await f.auto()).saved, true);
+  assert.equal(f.settings, 3);
+  assert.equal(f.starts, 6);
+});
+
+test('41: an alarm skips an absent, mismatched, stale or unavailable seller and never saves under a new shop', async t => {
+  const f = fixture(t);
+  await f.alarm();
+  assert.equal(f.identityChecks, 0);
+  await f.auto();
+  f.time += HEALTH_SYNC_INTERVAL;
+  f.shop = {...seller, bindingKey:'456GB'};
+  await f.alarm();
+  assert.equal(f.starts, 1);
+  f.shop = seller;
+  f.noIdentity = true;
+  await f.alarm();
+  assert.equal(f.starts, 1);
+  f.noIdentity = false;
+  f.duringRead = () => {delete f.local.operationsObservedSeller;};
+  await f.alarm();
+  assert.equal(f.starts, 2);
+  assert.equal(f.finishes, 1);
+});
+
+test('41: losing the merchant session on the final check cannot mark the cached shop as failed', async t => {
+  const f = fixture(t);
+  await f.auto();
+  f.time += HEALTH_SYNC_INTERVAL;
+  f.duringRead = () => {throw Object.assign(new Error('身份失效'), {productReadMessage:'身份失效'});};
+  await f.alarm();
+  assert.equal(f.reads, 2);
+  assert.equal(f.finishes, 1);
+});
+
+test('43: both enabled and disabled states expire at six hours, force and shared list refresh immediately', async t => {
+  const f = fixture(t);
+  f.enabled = false;
+  assert.equal((await f.auto()).skipped, 'disabled');
+  f.enabled = true;
+  f.time += sixHours - 1;
+  assert.equal((await f.auto()).skipped, 'disabled');
+  assert.equal(f.starts, 0);
+  assert.equal(f.settings, 1);
+  f.time++;
+  assert.equal((await f.auto()).saved, true);
+  f.enabled = false;
+  f.time += sixHours - 1;
+  assert.equal((await f.auto()).skipped, 'interval');
+  assert.equal(f.settings, 2);
+  f.time++;
+  assert.equal((await f.auto()).skipped, 'disabled');
+  f.enabled = true;
+  assert.equal((await f.manual()).saved, true);
+  assert.equal(f.settings, 4);
+  f.enabled = false;
+  await f.request('OPERATIONS_OVERVIEW');
+  assert.equal((await f.auto()).skipped, 'disabled');
+  assert.equal(f.settings, 4);
+});
+
+test('43: settings errors preserve a previously verified state without renewing it, and the server can still veto', async t => {
+  const f = fixture(t);
+  f.malformed = true;
+  await assert.rejects(f.auto(), /未能确认/);
+  assert.equal(f.starts, 0);
+  f.malformed = false;
+  f.settingsError = 404;
+  assert.equal((await f.auto()).saved, true);
+  f.settingsError = 500;
+  f.time += sixHours;
+  assert.equal((await f.auto()).skipped, 'interval');
+  assert.equal((await f.auto()).skipped, 'interval');
+  assert.equal(f.settings, 4);
+  f.enabled = false;
+  f.time += HEALTH_SYNC_INTERVAL;
+  assert.equal((await f.auto()).skipped, 'disabled');
+  assert.equal((await f.auto()).skipped, 'disabled');
+  assert.equal(f.settings, 5);
+  assert.equal(f.reads, 1);
+});
+
+test('43: a late disabled start cannot supersede a newer settings change', async t => {
+  const f = fixture(t);
+  const started = Promise.withResolvers();
+  const reply = Promise.withResolvers();
+  f.start = () => {started.resolve(); return reply.promise;};
+  const attempt = f.auto();
+  await started.promise;
+  await f.request('OPERATIONS_HEALTH', {enabled:true});
+  reply.resolve(Response.json({skipped:'disabled'}));
+  assert.equal((await attempt).skipped, 'disabled');
+  f.start = null;
+  assert.equal((await f.auto()).saved, true);
+  assert.equal(f.settings, 1);
+});

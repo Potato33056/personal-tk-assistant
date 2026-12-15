@@ -139,31 +139,37 @@ async function healthPageQuery({tabId,url,assertCurrent}){
   await assertCurrent();
   return result;
 }
-async function healthRead(bound,options){
-  const pageContext=await healthPageQuery(bound);
+async function healthRead(bound,options,accountScope){
+  const pageContext=bound.tabId ? await healthPageQuery(bound) : null;
   const readInPage=async(...args)=>{
+    if(!bound.tabId)return fetchShopHealthRequestInPage('',args[1]);
     const [execution]=await chrome.scripting.executeScript({target:{tabId:bound.tabId},world:'MAIN',func:fetchShopHealthRequestInPage,args});
     return execution?.result;
   };
-  return readShopHealth(options,bound.url,pageContext,bound.assertCurrent,readInPage);
+  return readShopHealth(options,bound.url,pageContext,bound.assertCurrent,readInPage,{accountScope});
 }
-const operationsBridge=createOperationsBridge({chrome,readHealth:(bound,options)=>healthRead({...bound,assertCurrent:bound.assertPage},options),isMerchant:url=>TKPagePolicy.resolve(url||'').canReadProducts,
-  bindSeller:async(sender,epoch)=>{
-    const page=await healthPageScope(sender,epoch);
-    const identity=await readMerchantIdentity(page.url,parseSellerJson,{includeShopName:true});
-    if(!identity.bindingKey)throw new Error('无法获取当前店铺授权身份，请在商家后台正常加载后重试。');
-    const shop={sellerId:identity.sellerId,region:identity.region,origin:merchantApiOrigin(identity),name:identity.name,bindingKey:identity.bindingKey};
-    const assertCurrent=async()=>{
-      await page.assertCurrent();
-      const actual=await readMerchantIdentity(page.url,parseSellerJson,{includeShopName:true});
-      await page.assertCurrent();
-      if(actual.sellerId!==shop.sellerId||actual.region!==shop.region||merchantApiOrigin(actual)!==shop.origin||actual.bindingKey!==shop.bindingKey)throw scopeError('店铺或地区已切换。');
-    };
+async function bindOperationsSeller(page){
+  const identity=await readMerchantIdentity(page.url,parseSellerJson,{includeShopName:true});
+  if(!identity.bindingKey)throw new Error('无法获取当前店铺授权身份，请在商家后台正常加载后重试。');
+  const shop={sellerId:identity.sellerId,region:identity.region,origin:merchantApiOrigin(identity),name:identity.name,bindingKey:identity.bindingKey};
+  const assertCurrent=async()=>{
     await page.assertCurrent();
-    const explicit=new URL(page.url).searchParams.get('oec_seller_id');
-    if(explicit&&explicit!==shop.sellerId)throw scopeError('当前页面和店铺身份不一致。');
-    return {...page,shop,assertCurrent,assertPage:page.assertCurrent};
-  }});
+    const actual=await readMerchantIdentity(page.url,parseSellerJson,{includeShopName:true});
+    await page.assertCurrent();
+    if(actual.sellerId!==shop.sellerId||actual.region!==shop.region||merchantApiOrigin(actual)!==shop.origin||actual.bindingKey!==shop.bindingKey)throw scopeError('店铺或地区已切换。');
+  };
+  await page.assertCurrent();
+  const explicit=new URL(page.url).searchParams.get('oec_seller_id');
+  if(explicit&&explicit!==shop.sellerId)throw scopeError('当前页面和店铺身份不一致。');
+  return {...page,shop,assertCurrent,assertPage:page.assertCurrent};
+}
+const operationsBridge=createOperationsBridge({
+  chrome,
+  readHealth:(bound,options,accountScope)=>healthRead({...bound,assertCurrent:bound.assertPage},options,accountScope),
+  isMerchant:url=>TKPagePolicy.resolve(url||'').canReadProducts,
+  bindSeller:async(sender,epoch)=>bindOperationsSeller(await healthPageScope(sender,epoch)),
+  bindCachedSeller:bindOperationsSeller
+});
 async function assertOfficialSeller(url,expected){
   const merchant=await readMerchantIdentity(url,parseSellerJson);
   if(merchant.sellerId!==expected?.sellerId||merchant.region!==expected.region||merchantApiOrigin(merchant)!==expected.origin){
@@ -508,7 +514,10 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(message?.type==='READ_SHOP_HEALTH'||message?.type==='SEARCH_OPPORTUNITY_COLLECTION'){
     (async()=>{
       const page=await healthPageScope(sender,message.contextEpoch);
-      if(message.type==='READ_SHOP_HEALTH')return healthRead(page,message.options||{});
+      if(message.type==='READ_SHOP_HEALTH'){
+        const {operationsAccountSession}=await chrome.storage.local.get('operationsAccountSession');
+        return healthRead(page,message.options||{},operationsAccountSession?.credential||'');
+      }
       await healthPageQuery(page);
       const {url,assertCurrent:assertPage}=page;
       const expected=message.expected;

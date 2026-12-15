@@ -95,12 +95,18 @@ test('a shared seller grant keeps site snapshots, automatic clocks and ignore fl
   const reads = [];
   const page = () => ({frameId: 0, documentId: 'fixture', tab: {id: 1}, url: current.origin});
   const app = {url: 'https://extension.invalid/app.html', tab: {id: 1}};
+  const local = {operationsAccountSession: session};
   const send = createOperationsBridge({
+    now: () => now,
     chrome: {
       runtime: {getURL: () => app.url},
       webNavigation: {getFrame: async () => page()},
       storage: {
-        local: {get: async () => ({operationsAccountSession: session})},
+        local: {
+          get: async key => ({[key]: local[key]}),
+          set: async patch => Object.assign(local, patch),
+          remove: async key => {delete local[key];}
+        },
         session: {get: async () => ({}), set: async () => {}}
       }
     },
@@ -190,4 +196,28 @@ test('a shared seller grant keeps site snapshots, automatic clocks and ignore fl
   current = us;
   assert.equal((await auto()).saved, true);
   assert.deepEqual(reads, ['US', 'TH', 'TH', 'US']);
+
+  // An updated worker may not have a local clock yet. The service must still
+  // remember the previous grant when switching back from a second valid grant.
+  const device = async (route, shop) => {
+    const response = await fetch(origin + '/api/v1/device/' + route, {
+      method:'POST', headers:{Authorization:'Bearer ' + session.credential}, body:JSON.stringify({shop})
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const grant = {...us, bindingKey:globalId + 'GB'};
+  await device('shops/bind', grant);
+  assert.ok((await device('sync/start', grant)).sequence);
+  for (const site of [us, grant]) assert.equal((await device('sync/start', site)).skipped, 'interval');
+
+  // R4 only has a device/site clock. Do not silently shorten it on upgrade.
+  const legacy = {...us, sellerId:'777'};
+  await device('shops/bind', legacy);
+  const {rows:[{id}]} = await db.query('SELECT id FROM operations_devices');
+  await db.query('INSERT INTO operations_sync_clocks (shop_key,device_id,attempted_at) VALUES ($1,$2,$3)',
+    [operationsShopKey(legacy), id, now]);
+  assert.equal((await device('sync/start', legacy)).skipped, 'interval');
+  now += HEALTH_SYNC_INTERVAL;
+  assert.ok((await device('sync/start', legacy)).sequence);
 });

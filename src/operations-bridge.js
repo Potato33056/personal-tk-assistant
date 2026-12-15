@@ -7,8 +7,18 @@ const websiteKey = 'operationsWebsiteLogin';
 const loginPath = '/?auth=login&from=tk-plugin';
 const authLock = 'operations-account-auth';
 const tabKey = 'operationsSellerTab';
+const tabShopKey = id => 'operationsCurrentShop:' + id;
+const sellerKey = 'operationsObservedSeller';
 const alarmName = 'operations-health-sync';
-const pending = new Map();
+const settingsLifetime = 6 * 60 * 60 * 1000;
+const accountKey = connection => JSON.stringify([connection.origin, connection.username]);
+const settingsKey = connection => 'operationsHealth:' + accountKey(connection);
+
+function syncKey(connection, shop) {
+  return 'operationsSync:' + JSON.stringify([
+    connection.origin, connection.username, shop.bindingKey, shop.sellerId, shop.region
+  ]);
+}
 
 // Runs in an isolated world in the specific tab opened by Personal Center.
 // Only a success/failure signal crosses into the page. No device token or password does.
@@ -46,10 +56,17 @@ async function operationsRequest(connection, route, input) {
   return response;
 }
 
-export function createOperationsBridge({chrome, bindSeller, readHealth, isMerchant}) {
+export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, readHealth, isMerchant, now = () => Date.now()}) {
+  const pending = new Map();
+  const local = chrome.storage.local;
   const storedSession = async () => (await chrome.storage.local.get(sessionKey))[sessionKey];
   const websiteLogin = async () => (await chrome.storage.session.get(websiteKey))[websiteKey];
-  const activateAlarm = () => chrome.alarms.create(alarmName, {periodInMinutes: HEALTH_SYNC_INTERVAL / 60000});
+  async function activateAlarm() {
+    const minutes = HEALTH_SYNC_INTERVAL / 60000;
+    if (!await chrome.alarms.get?.(alarmName)) {
+      await chrome.alarms.create(alarmName, {delayInMinutes: minutes, periodInMinutes: minutes});
+    }
+  }
   const appUrl = new URL(chrome.runtime.getURL('app.html'));
   const fromApp = sender => {
     try {const url = new URL(sender.url);return url.protocol === appUrl.protocol && url.host === appUrl.host && url.pathname === appUrl.pathname;}
@@ -76,44 +93,154 @@ export function createOperationsBridge({chrome, bindSeller, readHealth, isMercha
     }
   }
 
+  // Order setting reads and writes so an earlier overview cannot undo a later toggle.
+  let settingsQueue = Promise.resolve();
+  let settingsRevision = 0;
+  function withSettings(operation) {
+    const result = settingsQueue.then(operation);
+    settingsQueue = result.catch(() => {});
+    return result;
+  }
+
+  async function readSettings(connection, route, input) {
+    let result;
+    try {result = await request(connection, route, input);}
+    catch (error) {
+      if (route !== 'health' || input !== undefined || error.status !== 404) throw error;
+      // R4 exposes this flag with the shared list only.
+      result = await request(connection, 'overview');
+    }
+    if (typeof result.healthEnabled === 'boolean' && (await storedSession())?.credential === connection.credential) {
+      await local.set({[settingsKey(connection)]: {enabled: result.healthEnabled, checkedAt: now()}});
+      settingsRevision++;
+    }
+    return result;
+  }
+
+  function healthEnabled(connection, force) {
+    return withSettings(async () => {
+      const key = settingsKey(connection);
+      const cached = (await local.get(key))[key];
+      const age = now() - cached?.checkedAt;
+      if (!force && typeof cached?.enabled === 'boolean' && age >= 0 && age < settingsLifetime) return cached.enabled;
+      try {
+        const result = await readSettings(connection, 'health');
+        if (typeof result.healthEnabled !== 'boolean') throw new Error('未能确认店铺健康统计状态。');
+        return result.healthEnabled;
+      } catch (error) {
+        if (error.status === 401 || typeof cached?.enabled !== 'boolean') throw error;
+        // Keep the old timestamp so an unsuccessful refresh is retried.
+        return cached.enabled;
+      }
+    });
+  }
+
+  // A late identity response from a previous tab must not become the next alarm's seller.
+  let observation = 0;
+  async function observeSeller(connection, sender, epoch) {
+    const revision = ++observation;
+    const currentTabKey = tabShopKey(sender.tab.id);
+    let bound;
+    try {bound = await bindSeller(sender, epoch);}
+    catch (error) {
+      if (revision === observation) await local.remove(sellerKey);
+      throw error;
+    }
+    const current = await storedSession();
+    if (current?.credential !== connection.credential) throw Object.assign(new Error('星轨登录状态已变化。'), {status:401});
+    const {bindingKey, sellerId, region, origin} = bound.shop;
+    const account = accountKey(connection);
+    await chrome.storage.session.set({[currentTabKey]: {account, epoch, url: bound.url, key: operationsShopKey(bound.shop)}});
+    if (revision === observation) {
+      await local.set({[sellerKey]: {
+        account, pageOrigin: new URL(bound.url).origin,
+        shop: {bindingKey, sellerId, region, origin}
+      }});
+    }
+    return bound;
+  }
+
   async function collectObserved(connection) {
     const tab = (await chrome.storage.session.get(tabKey))[tabKey];
-    if (!tab || (await chrome.tabs.get(tab.id)).url !== tab.url) return;
-    const bound = await bindSeller({tab: {id: tab.id}}, tab.epoch);
+    if (!tab || (await chrome.tabs.get(tab.id))?.url !== tab.url) return;
+    const bound = await observeSeller(connection, {tab: {id: tab.id}}, tab.epoch);
     return collect(connection, bound);
+  }
+
+  async function collectScheduled(connection) {
+    const cached = (await local.get(sellerKey))[sellerKey];
+    if (!cached?.shop?.bindingKey || cached.account !== accountKey(connection) || !isMerchant(cached.pageOrigin)) return;
+    const matches = shop => shop?.bindingKey === cached.shop.bindingKey &&
+      operationsShopKey(shop) === operationsShopKey(cached.shop);
+    const assertCurrent = async () => {
+      const current = (await local.get(sellerKey))[sellerKey];
+      if (current?.account !== cached.account || current.pageOrigin !== cached.pageOrigin || !matches(current.shop)) {
+        throw Object.assign(new Error('定时检查的店铺身份已变更。'), {scopeChanged: true});
+      }
+    };
+    // Use the cached origin only to re-read the merchant session, never as proof of identity.
+    const bound = await bindCachedSeller({url: cached.pageOrigin, assertCurrent});
+    if (matches(bound.shop)) return collect(connection, bound);
   }
 
   async function collect(connection, bound, {force = false} = {}) {
     const key = operationsShopKey(bound.shop);
-    const sharedKey = JSON.stringify([connection.credential, bound.shop.bindingKey, key]);
+    const clockKey = syncKey(connection, bound.shop);
+    const sharedKey = JSON.stringify([connection.credential, clockKey]);
     const active = pending.get(sharedKey);
-    if (active) return active;
+    if (active) {
+      const result = await active.work;
+      if (key !== active.key || (force && !active.force && ['interval', 'disabled'].includes(result.skipped))) {
+        return collect(connection, bound, {force});
+      }
+      return result;
+    }
     const work = (async () => {
+      if (!await healthEnabled(connection, force)) return {skipped: 'disabled'};
+      const clock = (await local.get(clockKey))[clockKey];
+      if (!force && clock?.nextSyncAt > now()) return {skipped: 'interval'};
       await bound.assertCurrent();
+      const nextSyncAt = now() + HEALTH_SYNC_INTERVAL;
+      const revision = settingsRevision;
       const start = await request(connection, 'sync/start', {shop: bound.shop, force});
+      if (start.skipped === 'disabled') {
+        await withSettings(async () => {
+          if (revision === settingsRevision) {
+            await local.set({[settingsKey(connection)]: {enabled: false, checkedAt: now()}});
+            settingsRevision++;
+          }
+        });
+      }
       if (start.skipped) return start;
       const {sequence} = start;
       let snapshot;
       try {
-        const result = await readHealth(bound, {expected: bound.shop});
+        // Reserve the interval before the first request, including failed attempts.
+        await local.set({[clockKey]: {lastSentAt: clock?.lastSentAt || 0, nextSyncAt}});
+        const result = await readHealth(bound, {expected: bound.shop}, connection.credential);
         await bound.assertCurrent();
         snapshot = operationsSnapshot(result);
       } catch (error) {
+        // A missing merchant identity is not a failed read attributed to the previous shop.
+        if (error.scopeChanged || error.productReadMessage) throw error;
         const detail = {error: error.message};
         await request(connection, 'sync/finish', {key, sequence,
           snapshot: {violations: detail, reviews: detail, score: detail, stats: detail}}).catch(() => {});
         throw error;
       }
       const result = await request(connection, 'sync/finish', {key, sequence, snapshot});
+      if (result.saved) await local.set({[clockKey]: {lastSentAt: now(), nextSyncAt}});
       const problems = [
         ...(!snapshot.violations.complete ? ['违规记录'] : []),
         ...(!snapshot.reviews.complete ? ['差评'] : [])
       ];
-      return {saved: result.saved, problems};
+      const recordCount = result.saved && snapshot.violations.complete && Array.isArray(snapshot.violations.records)
+        ? snapshot.violations.records.length : null;
+      return {saved: result.saved, problems, recordCount};
     })();
-    pending.set(sharedKey, work);
+    pending.set(sharedKey, {work, force, key});
     try {return await work;}
-    finally {if (pending.get(sharedKey) === work) pending.delete(sharedKey);}
+    finally {if (pending.get(sharedKey)?.work === work) pending.delete(sharedKey);}
   }
 
   async function signIn(origin, route, input) {
@@ -152,6 +279,7 @@ export function createOperationsBridge({chrome, bindSeller, readHealth, isMercha
     }).catch(() => {}); // A closed or navigated tab has no authority to complete login.
   }, {url: [{pathEquals: '/', queryEquals: loginPath.slice(2)}]});
   chrome.tabs?.onRemoved?.addListener(tabId => {
+    void chrome.storage.session.remove(tabShopKey(tabId));
     void navigator.locks.request(authLock, async () => {
       if ((await websiteLogin())?.tabId === tabId) await chrome.storage.session.remove(websiteKey);
     }).catch(() => {});
@@ -182,10 +310,13 @@ export function createOperationsBridge({chrome, bindSeller, readHealth, isMercha
       const frame = await chrome.webNavigation.getFrame({tabId: sender.tab.id, frameId: 0});
       if (!frame || frame.documentId !== sender.documentId || !isMerchant(frame.url)) return {skipped: 'page'};
       const epoch = message.contextEpoch;
-      await chrome.storage.session.set({[tabKey]: {id: sender.tab.id, url: frame.url, epoch}});
+      await chrome.storage.session.set({
+        [tabKey]: {id: sender.tab.id, url: frame.url, epoch},
+        [tabShopKey(sender.tab.id)]: null
+      });
       const connection = await storedSession();
       if (!connection) return {skipped: 'login'};
-      const bound = await bindSeller(sender, epoch);
+      const bound = await observeSeller(connection, sender, epoch);
       return collect(connection, bound);
     }
     if (!fromApp(sender)) throw new Error('请在星轨工作台操作。');
@@ -220,20 +351,30 @@ export function createOperationsBridge({chrome, bindSeller, readHealth, isMercha
     }
     if (!connection) throw Object.assign(new Error('请登录星轨运营中心。'), {status: 401});
     assertAccount(connection, message);
-    if (message.type === 'OPERATIONS_OVERVIEW') return request(connection, 'overview');
+    if (message.type === 'OPERATIONS_OVERVIEW') {
+      const result = await withSettings(() => readSettings(connection, 'overview'));
+      if (message.includeCurrentShop && sender.tab?.id) {
+        // Used for pinning only. Binding and writes always re-read the merchant identity.
+        const key = tabShopKey(sender.tab.id);
+        const cached = (await chrome.storage.session.get(key))[key];
+        result.currentShopKey = cached && cached.account === accountKey(connection) &&
+          cached.epoch === message.contextEpoch && cached.url === sender.tab.url ? cached.key : '';
+      }
+      return result;
+    }
     if (message.type === 'OPERATIONS_IGNORE') return request(connection, 'shops/ignore', {keys: message.keys, ignored: message.ignored});
     if (message.type === 'OPERATIONS_HEALTH') {
-      const result = await request(connection, 'health', {enabled: message.enabled});
+      const result = await withSettings(() => readSettings(connection, 'health', {enabled: message.enabled}));
       if (result.healthEnabled) void (async () => {
         if (sender.tab?.id && isMerchant(sender.tab.url)) {
-          const bound = await bindSeller(sender, message.contextEpoch);
+          const bound = await observeSeller(connection, sender, message.contextEpoch);
           return collect(connection, bound);
         }
         return collectObserved(connection);
       })().catch(() => {});
       return result;
     }
-    const bound = await bindSeller(sender, message.contextEpoch);
+    const bound = await observeSeller(connection, sender, message.contextEpoch);
     if (message.type === 'OPERATIONS_CURRENT_SHOP') {
       const {bound: alreadyBound} = await request(connection, 'shops/status', {shop: bound.shop});
       await bound.assertPage();
@@ -257,9 +398,9 @@ export function createOperationsBridge({chrome, bindSeller, readHealth, isMercha
 
   chrome.alarms?.onAlarm?.addListener(alarm => {
     if (alarm.name !== alarmName) return;
-    void (async () => {
+    return (async () => {
       const connection = await storedSession();
-      if (connection) await collectObserved(connection);
+      if (connection) await collectScheduled(connection);
     })().catch(() => {});
   });
   chrome.runtime.onStartup?.addListener(() => {

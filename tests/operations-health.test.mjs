@@ -158,7 +158,7 @@ test('current-shop status distinguishes closed, open and unknown without claimin
     const context={sellerId:'12345',region:'TH',shopStatus};
     const shop=currentHealthShop(context,{},now);
     const panel=mount({epoch:93010+(shopStatus||0),sharedHealth:false,canRead:true,read:async()=>({context,shop,finishedAt:now,warnings:[]})});
-    await new Promise(resolve=>setImmediate(resolve));
+    await panel.click('read');
     assert.ok(panel.host.innerHTML.includes('<dt>关店</dt><dd>'+count+'</dd>'));
     assert.ok(panel.host.innerHTML.includes('<dt>已绑定店铺</dt><dd>—</dd>'));
   }
@@ -267,13 +267,57 @@ test('ignore only acts on explicitly checked keys, restore only acts on ignored 
   assert.doesNotMatch(restored.host.innerHTML,/测试甲|测试乙|data-health-sources/);
 });
 
+test('both health pages use the shared list and seller key without reading local health on entry or refresh',async()=>{
+  const a=fixture('高分店铺'),b=fixture('当前低分店铺','https://second.invalid');
+  a.snapshot.score.value=188;
+  for(const [index,mode] of ['violations','negativeReviews'].entries()){
+    let reads=0;
+    const {host,controller,click}=mount({epoch:93020+index,mode,canRead:true,read:async()=>{
+      reads++;
+      return {shop:{shop_id:'999',region_code:'MX',shop_name:'仅读本店'},finishedAt:now};
+    }});
+    const show=(shops,currentShopKey)=>controller.setShared({healthEnabled:true,shops,currentShopKey},{scope:'one'});
+    show([],b.key);
+    assert.match(host.innerHTML,/首次绑定/);
+    show([a,b],b.key);
+    assert.ok(host.innerHTML.indexOf(b.name)<host.innerHTML.indexOf(a.name));
+    assert.match(host.innerHTML,/health-shop-flags">当前店铺/);
+    show([a,b],'');
+    assert.doesNotMatch(host.innerHTML,/health-shop-flags">当前店铺/);
+    assert.equal(reads,0);
+    await click('current');
+    assert.match(host.innerHTML,/仅读本店/);
+    assert.equal(reads,1);
+    await click('shared');
+    await click('current');
+    assert.equal(reads,1);
+    await click('read');
+    assert.equal(reads,2);
+  }
+});
+
+test('signed-out merchant health requires an explicit read even when the user can access the seller page',async()=>{
+  let reads=0;
+  const {host,controller,click}=mount({epoch:93023,canRead:true,read:async()=>{
+    reads++;
+    return {shop:{shop_id:'999',region_code:'MX',shop_name:'本地店铺'},finishedAt:now};
+  }});
+  controller.setShared(null,{scope:''});
+  assert.match(host.innerHTML,/仅读取当前店铺/);
+  assert.equal(reads,0);
+  await click('read');
+  assert.equal(reads,1);
+  assert.match(host.innerHTML,/本地店铺/);
+});
+
 test('local merchant read arriving after a shared snapshot never overwrites the active source',async()=>{
   let resolveRead;
-  const {host,controller,click}=mount({canRead:true,read:()=>new Promise(resolve=>{resolveRead=resolve;})});
+  const {host,controller,click}=mount({epoch:93024,canRead:true,read:()=>new Promise(resolve=>{resolveRead=resolve;})});
   const shop=fixture('运营中心店铺');
+  const pending=click('read');
   controller.setShared({shops:[shop],healthEnabled:true},{scope:'one'});
   resolveRead({shop:{shop_id:'999',region_code:'MX',shop_name:'仅本店'},finishedAt:now});
-  await new Promise(resolve=>setImmediate(resolve));
+  await pending;
   assert.match(host.innerHTML,/运营中心店铺/);
   assert.doesNotMatch(host.innerHTML,/仅本店/);
   await click('current');
@@ -304,13 +348,14 @@ test('pending or disabled health statistics keep both merchant views local and o
 
 test('closing health statistics hides cached rows even if a merchant read finishes late',async()=>{
   let release;
-  const {host,controller}=mount({canRead:true,epoch:94002,read:()=>new Promise(resolve=>{release=resolve;})});
+  const {host,controller,click}=mount({canRead:true,epoch:94002,read:()=>new Promise(resolve=>{release=resolve;})});
   const shops=[fixture('共享数据')];
   controller.setShared({healthEnabled:true,shops},{scope:'one'});
   assert.match(host.innerHTML,/共享数据/);
+  const pending=click('current');
   controller.setShared({healthEnabled:false,shops},{scope:'one'});
   release({shop:{shop_id:'999',region_code:'MX',shop_name:'过时数据'},finishedAt:now});
-  await new Promise(resolve=>setImmediate(resolve));
+  await pending;
   assert.doesNotMatch(host.innerHTML,/共享数据|过时数据|health-summary/);
   assert.match(host.innerHTML,/仅读取当前店铺/);
 });
@@ -337,6 +382,9 @@ async function mountEnable(t){
       state.enabled=message.enabled;
       return ok({healthEnabled:state.enabled});
     }
+    if(message.type==='OPERATIONS_CURRENT_SHOP')return ok({shop:fixture('本店'),alreadyBound:!state.firstBind});
+    if(message.type==='OPERATIONS_BIND')return ok({sync:state.sync});
+    if(message.type==='OPERATIONS_SYNC')return ok(state.sync);
     return {ok:false,error:'Unexpected request'};
   }}};
   t.after(()=>{mountOperationsWorkspace(null,{});if(previous)globalThis.chrome=previous;else delete globalThis.chrome;});
@@ -355,9 +403,51 @@ test('the disabled health panel checks the account, enables once without binding
   assert.deepEqual(requests.map(q=>q.type),['OPERATIONS_CONNECTION','OPERATIONS_OVERVIEW',
     'OPERATIONS_CONNECTION','OPERATIONS_OVERVIEW','OPERATIONS_HEALTH','OPERATIONS_CONNECTION','OPERATIONS_OVERVIEW']);
   assert.deepEqual(requests[4],{type:'OPERATIONS_HEALTH',enabled:true,accountOrigin:'https://service.invalid',accountUsername:'test',contextEpoch:94003});
+  assert.ok(requests.filter(q=>q.type==='OPERATIONS_OVERVIEW').every(q=>q.includeCurrentShop===true&&q.contextEpoch===94003));
   assert.match(host.innerHTML,/已开启店铺健康统计/);
   assert.match(host.innerHTML,/data-ops-action="sync"/);
   assert.doesNotMatch(host.innerHTML,/店铺健康统计尚未开启/);
+});
+
+test('manual sync reports this attempt’s violation count only for saved, complete violations',async t=>{
+  const {host,state,click}=await mountEnable(t);
+  await click('enable');
+  state.firstBind=true;
+  state.sync={saved:true,recordCount:3};
+  await click('sync');
+  assert.match(host.innerHTML,/确认绑定店铺/);
+  await click('bind');
+  assert.match(host.innerHTML,/已绑定。当前店铺已同步，违规记录 3 条/);
+  state.firstBind=false;
+  for(const [result,expected] of [
+    [{saved:true,recordCount:0},/当前店铺已同步，违规记录 0 条/],
+    [{saved:true,recordCount:1,problems:['差评']},/违规记录 1 条。差评本次未完整读取/],
+    [{saved:true,recordCount:0,problems:['违规记录']},/违规记录本次未完整读取/],
+    [{saved:true,recordCount:null},/违规记录数量待核对/],
+    [{saved:true},/违规记录数量待核对/],
+    [{saved:false,recordCount:3},/同步未保存/],
+    [{skipped:'ignored'},/当前店铺已忽略/]
+  ]){
+    state.sync=result;
+    await click('sync');
+    assert.match(host.innerHTML,expected);
+    if(!result.saved||result.recordCount==null||result.problems?.includes('违规记录'))assert.doesNotMatch(host.innerHTML,/违规记录 \d+ 条/);
+  }
+});
+
+test('manual sync receipt precedes the refresh and remains visible if only the list failed',async t=>{
+  const {host,state,click,requests}=await mountEnable(t);
+  await click('enable');
+  state.sync={saved:true,recordCount:4};
+  const refresh=Promise.withResolvers();
+  state.overviewError=refresh.promise;
+  const pending=click('sync');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(host.innerHTML,/当前店铺已同步，违规记录 4 条/);
+  refresh.resolve({ok:false,status:503,error:'暂不可用'});
+  await pending;
+  assert.match(host.innerHTML,/当前店铺已同步，违规记录 4 条.*列表刷新失败/);
+  assert.equal(requests.filter(q=>q.type==='OPERATIONS_SYNC').length,1);
 });
 
 test('an unknown setting or changed account never authorizes enabling for another user',async t=>{

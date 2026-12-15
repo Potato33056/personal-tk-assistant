@@ -11,7 +11,13 @@ function syncMessage(result = {}) {
   if (result.error) return result.error;
   if (result.skipped) return syncStatus[result.skipped] || '';
   if (!result.saved) return '同步未保存，请刷新列表核对。';
-  return result.problems?.length ? result.problems.join('、') + '本次未完整读取，请查看最近同步状态。' : '已同步当前店铺。';
+  const count = result.recordCount;
+  const counted = Number.isSafeInteger(count) && count >= 0 && !result.problems?.includes('违规记录');
+  if (result.problems?.length) {
+    const records = counted ? '违规记录 ' + count + ' 条。' : '';
+    return records + result.problems.join('、') + '本次未完整读取，请查看最近同步状态。';
+  }
+  return counted ? '当前店铺已同步，违规记录 ' + count + ' 条' : '当前店铺已同步，违规记录数量待核对。';
 }
 
 export async function openOperationsWebsite() {
@@ -191,10 +197,24 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
     }
     lastOrigin = account.origin || lastOrigin;
     lastUsername = account.username || lastUsername;
-    data = account.authenticated ? await accountRequest('OVERVIEW') : null;
+    data = account.authenticated ? await accountRequest('OVERVIEW', health && canRead ? {includeCurrentShop:true} : {}) : null;
     shareOverview();
   }
   const shopScope = shop => ({key: operationsShopKey(shop), bindingKey: shop.bindingKey});
+  async function refreshAfterSync(receipt) {
+    const previous = account;
+    message = receipt;
+    render();
+    try {
+      await load();
+      if (account !== previous) message = '';
+    } catch (error) {
+      if (error.stale || account !== previous || error.status === 401 || error.status === 409) throw error;
+      // The sync has its own receipt. A failed list refresh must not invite a duplicate submission.
+      isError = true;
+      message = receipt + '　列表刷新失败，请重新打开页面核对。';
+    }
+  }
   function handleError(error, action) {
     if (error.stale) return;
     isError = true;
@@ -231,8 +251,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         if (!active()) return;
         if (!alreadyBound) {confirmation = shop; break;}
         const result = await accountRequest('SYNC', shopScope(shop));
-        message = syncMessage(result);
-        await load();
+        await refreshAfterSync(syncMessage(result));
         break;
       }
       case 'cancel': confirmation = null; showLogin = confirmLogout = false; break;
@@ -241,8 +260,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         confirmation = null;
         render();
         const result = await accountRequest('BIND', shopScope(pendingShop));
-        message = '已绑定。' + syncMessage(result.sync);
-        await load();
+        await refreshAfterSync('已绑定。' + syncMessage(result.sync));
         break;
       }
       case 'enable': {

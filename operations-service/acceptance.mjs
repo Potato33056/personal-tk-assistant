@@ -104,10 +104,15 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
       '--enable-unsafe-extension-debugging']
   });
   browsers.push(context);
-  const state = {reads: 0, failReviews: false};
+  const state = {reads: 0, scores: 0, reviews: 0, failReviews: false};
+  const fixtures = {};
   await context.route('https://**/*', route => route.abort());
   await context.route('https://' + shop.host + '/**', async route => {
     const url = new URL(route.request().url());
+    function respond(data) {
+      fixtures[url.pathname] = {code: 0, data};
+      return route.fulfill({json: fixtures[url.pathname]});
+    }
     if (url.pathname === '/product/manage') return route.fulfill({contentType: 'text/html', body: '<main>星轨隔离模拟商家页</main>'});
     if (url.pathname.includes('/violation/records')) {
       state.reads++;
@@ -116,31 +121,46 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
         static_expression: {type: '模拟违规', reason: shop.name + '违规详情'},
         state: {appeal_state: {can_appeal: true, appeal_deadline: Math.floor((Date.now() + (n + 3) * 86400000) / 1000)}}
       }));
-      return route.fulfill({json: {code: 0, data: {total: records.length, records}}});
+      return respond({total: records.length, records});
     }
-    if (url.pathname === '/api/v1/account/ahr/score') return route.fulfill({json: {code: 0, data: {score: 200 + index}}});
-    if (url.pathname === '/api/v1/review/biz_backend/list') return route.fulfill(state.failReviews
-      ? {status: 500, json: {code: 500}}
-      : {json: {code: 0, data: {total: 3, list: [
+    if (url.pathname === '/api/v1/account/ahr/score') {
+      state.scores++;
+      return respond({score: 200 + index});
+    }
+    if (url.pathname === '/api/v1/review/biz_backend/list') {
+      state.reviews++;
+      if (state.failReviews) return route.fulfill({status: 500, json: {code: 500}});
+      return respond({total: 3, list: [
         {main_review_id: '7755443322110099', star_level: 2, review_time: Date.now() - 3600000, review_text: shop.name + '差评详情'},
         {main_review_id: '7755443322110098', star_level: 3, review_time: Date.now() - 7200000, review_text: '仅留本地中评'},
         {main_review_id: '7755443322110097', star_level: 5, review_time: Date.now() - 7300000, review_text: '仅留本地好评'}
-      ]}}});
-    if (url.pathname.includes('/negative/review/stats')) return route.fulfill({json: {code: 0, data: {segments: []}}});
+      ]});
+    }
+    if (url.pathname.includes('/negative/review/stats')) return respond({segments: []});
     return route.abort();
   });
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', {timeout: 8000});
   await worker.evaluate(async ({shop, origin, index}) => {
     const fetchLocal = self.fetch.bind(self);
+    const realNow = Date.now;
+    self.clockOffset = 0;
+    Date.now = () => realNow() + self.clockOffset;
+    self.sellerLookups = 0;
     self.fetch = async (address, options) => {
       const url = new URL(address);
       if (url.origin === origin) return fetchLocal(address, options);
       if (url.hostname === shop.host && url.pathname === '/api/v3/seller/common/get') {
+        self.sellerLookups++;
         const globalId = String(BigInt(shop.id) + 100n);
         return Response.json({code: 0, data: {
           global_seller: {global_seller_id: globalId, base_region: shop.region},
           seller: {seller_id: shop.id, shop_name: shop.name, shop_region: shop.region, shop_status: index === 0 ? 2 : 3, seller_type: 2}
         }});
+      }
+      if (url.hostname === shop.host && self.alarmFixtures?.[url.pathname] &&
+          url.searchParams.get('oec_seller_id') === shop.id) {
+        self.alarmReads.push(url.pathname);
+        return Response.json(self.alarmFixtures[url.pathname]);
       }
       throw Error('已阻断非模拟网络请求。');
     };
@@ -202,9 +222,10 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
   }
   await beforeBind?.();
   const beforeConfirmation = requests.length;
+  const success = frame.getByRole('status').filter({hasText: '当前店铺已同步，违规记录 ' + (index + 1) + ' 条'});
   await sync.click();
   if (remoteDevice) {
-    await Promise.race([confirmation.waitFor(), frame.getByRole('status').filter({hasText: '已同步当前店铺'}).waitFor()]);
+    await Promise.race([confirmation.waitFor(), success.waitFor()]);
     if (await confirmation.isVisible()) await confirmation.getByRole('button', {name: '确认绑定', exact: true}).click();
   } else {
     await confirmation.waitFor();
@@ -217,12 +238,12 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
     await confirmation.getByRole('button', {name: '确认绑定', exact: true}).click();
   }
   await confirmation.waitFor({state: 'hidden'});
-  await frame.getByRole('status').filter({hasText: '已同步当前店铺'}).waitFor();
+  await success.waitFor();
   if (!remoteDevice) {
     assert.equal(successfulDeviceCalls('shops/bind', beforeConfirmation), 1);
     assert.equal(successfulDeviceCalls('sync/finish', beforeConfirmation), 1);
   }
-  return {context, seller, openPanel, mode, extensionUrl, get frame() {return frame;},
+  return {context, seller, worker, fixtures, openPanel, mode, extensionUrl, get frame() {return frame;},
     state, async reload() {await seller.reload();frame = null;}};
 }
 
@@ -454,16 +475,33 @@ async function acceptance() {
   assert.equal(successfulDeviceCalls('handoff', 0), 0);
   report.checks.push('combined dashboard links to the correct shop even with identical record IDs');
   const aReads = a.state.reads;
+  const beforeReload = requests.length;
   await a.reload();
   await delay(1000);
   assert.equal(a.state.reads, aReads);
+  assert.equal(successfulDeviceCalls('sync/start', beforeReload), 0);
+  assert.equal(successfulDeviceCalls('health', beforeReload), 0);
+  const lookups = await a.worker.evaluate(() => self.sellerLookups);
+  await a.seller.bringToFront();
+  await webpage.bringToFront();
+  await a.seller.bringToFront();
+  await delay(400);
+  assert.equal(await a.worker.evaluate(() => self.sellerLookups), lookups);
+  report.checks.push('40, 56: interval hits stay local, tab visibility alone does not recheck identity');
   clock += HEALTH_SYNC_INTERVAL + 1000;
+  await a.worker.evaluate(delta => {self.clockOffset += delta;}, HEALTH_SYNC_INTERVAL + 1000);
   await a.reload();
   await until(() => a.state.reads > aReads);
+  assert.equal(successfulDeviceCalls('health', beforeReload), 1);
   const fresh = await until(async () => (await service('overview')).shops.find(shop => shop.sellerId === shops[0].id && shop.snapshot.violations.attemptedAt === clock));
   report.checks.push('opening a bound seller page triggers eligible auto sync; the interval skips duplicates');
   const panel = await a.openPanel();
+  const beforeOpening = {...a.state};
   await openHealth(panel, a.mode);
+  await panel.locator('[data-health-action=shared][aria-pressed=true]').waitFor();
+  await panel.locator('[data-ops-action=sync]:enabled').waitFor();
+  assert.deepEqual(a.state, beforeOpening);
+  report.checks.push('39, 55: opening the shared list does not read the current shop health endpoints');
   await aDashboard.getByRole('button', {name: '模拟 B 店 · TH'}).click();
   a.state.failReviews = true;
   const oldReview = fresh.snapshot.reviews.observedAt;
@@ -484,21 +522,35 @@ async function acceptance() {
   });
   assert.equal(failed.snapshot.reviews.observedAt, oldReview);
   await panel.getByRole('status').filter({hasText: '差评本次未完整读取'}).waitFor();
+  await panel.getByRole('status').filter({hasText: '违规记录 1 条'}).waitFor();
+  assert.equal(a.state.reads, beforeOpening.reads);
+  assert.equal(a.state.scores, beforeOpening.scores);
+  assert.equal(a.state.reviews, beforeOpening.reviews + 1);
+  report.checks.push('42, 44: a second manual sync reuses complete violations and score, reports the count and retries reviews');
   const intact = (await service('overview')).shops.find(shop => shop.sellerId === shops[1].id);
   assert.equal(intact.snapshot.reviews.attempt, 'complete');
   assert.equal(await bindingDialog(panel).count(), 0);
   assert.equal(successfulDeviceCalls('shops/bind', beforeManual), 0);
   assert.equal(successfulDeviceCalls('sync/finish', beforeManual), 1);
+  assert.equal(successfulDeviceCalls('health', beforeManual), 1);
+  report.checks.push('43: reload uses the fresh switch cache, expiry and manual sync each recheck it once');
   assert.equal((await service('overview')).shops.length, 2);
   report.checks.push('already-bound manual sync skips confirmation and interval, and preserves previous reviews on one-side failure');
   a.state.failReviews = false;
   clock += HEALTH_SYNC_INTERVAL + 1000;
+  await a.worker.evaluate(delta => {self.clockOffset += delta;}, HEALTH_SYNC_INTERVAL + 1000);
   await service('login', credentials);
   const alarmWorker = a.context.serviceWorkers()[0];
-  await alarmWorker.evaluate(() => chrome.alarms.create('operations-health-sync', {when: Date.now() + 500}));
+  await a.seller.close();
+  await alarmWorker.evaluate(fixtures => {
+    self.alarmFixtures = fixtures;
+    self.alarmReads = [];
+    return chrome.alarms.create('operations-health-sync', {when: Date.now() - self.clockOffset + 500});
+  }, a.fixtures);
   await until(async () => (await service('overview')).shops.some(shop =>
     shop.sellerId === shops[0].id && shop.snapshot.reviews.attemptedAt === clock && shop.snapshot.reviews.attempt === 'complete'));
-  report.checks.push('a browser alarm checks the currently observed shop after the interval');
+  assert.equal(await alarmWorker.evaluate(() => self.alarmReads.length), 4);
+  report.checks.push('41: after closing the merchant tab the alarm verifies the cached shop and refreshes all four sections');
   const sessionA = await sessionRequest('device/login', {input: credentials}).then(response => {
     assert.equal(response.status, 200);
     return response.json();
@@ -533,13 +585,17 @@ async function acceptance() {
   for (const shop of shops) await bDashboard.getByRole('button', {name: shop.name + ' · ' + shop.region}).waitFor();
   report.checks.push('extension logout revokes its own session and preserves the other browser session');
   const reloginReads = a.state.reads;
+  const reopened = await a.context.newPage();
+  await reopened.goto('https://' + shops[0].host + '/product/manage');
+  await reopened.locator('#tk-personal-page-root [data-open-main]').waitFor();
   const afterLogout = requests.length;
-  await a.seller.bringToFront();
+  const beforeLoginLookups = await a.worker.evaluate(() => self.sellerLookups);
   await signInExtension(aDashboard);
-  await until(() => requests.slice(afterLogout).some(([route, status]) => route.endsWith('/sync/start') && status === 200));
+  await until(async () => await a.worker.evaluate(() => self.sellerLookups) > beforeLoginLookups);
+  assert.equal(successfulDeviceCalls('sync/start', afterLogout), 0);
   assert.equal(a.state.reads, reloginReads);
   report.checks.push('signing in again retains the existing automatic sync interval');
-  await a.seller.close();
+  await reopened.close();
   await b.seller.close();
   const beforeRestart = await service('overview');
   const dashboard = await b.context.newPage();

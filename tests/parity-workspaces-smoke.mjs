@@ -58,7 +58,10 @@ try{
   assert.equal(await page.locator('[data-page-tool="showTikTokSellerBtn"]').isChecked(),true);
   await page.locator('button[form="product-fetch-settings"]').click();
   report.checks.push('source settings save/reset, decimal hot-sales, steps and immediate nine-switch reset');
-  await page.locator('[data-nav="violations"]').click();await page.getByText('模拟违规',{exact:true}).waitFor();
+  await page.locator('[data-nav="violations"]').click();
+  assert.equal(await page.evaluate(()=>self.fixtureHealthReads||0),0);
+  await page.locator('[data-health-action=read]').first().click();
+  await page.getByText('模拟违规',{exact:true}).waitFor();
   const refreshHealth=page.getByRole('button',{name:'刷新',exact:true}),minimumHealth=page.locator('[data-health-filter="minHealthScore"]');
   const clickHealthRefresh=async()=>{await refreshHealth.scrollIntoViewIfNeeded();const box=await refreshHealth.boundingBox();await page.mouse.click(box.x+box.width/2,box.y+box.height/2);};
   await minimumHealth.click();await page.keyboard.type('188');

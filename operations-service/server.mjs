@@ -48,6 +48,12 @@ const schema = `
     shop_key text REFERENCES operations_shops(shop_key), device_id text REFERENCES operations_devices(id) ON DELETE CASCADE,
     attempted_at bigint NOT NULL, PRIMARY KEY (shop_key, device_id)
   );
+  CREATE TABLE IF NOT EXISTS operations_grant_clocks (
+    device_id text REFERENCES operations_devices(id) ON DELETE CASCADE,
+    binding_key text REFERENCES operations_bindings(binding_key),
+    seller_id text NOT NULL, region text NOT NULL, attempted_at bigint NOT NULL,
+    PRIMARY KEY (device_id, binding_key, seller_id, region)
+  );
 `;
 
 function shopRecord(row) {
@@ -219,6 +225,9 @@ export async function createOperationsService({db, webOrigin, username, password
         }
       }
       if (req.method === 'GET') {
+        if (pathname === '/api/v1/device/health') {
+          return json(200, {healthEnabled: (await findOwner()).health_enabled});
+        }
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
           const [owner, shops] = await Promise.all([findOwner(), db.query('SELECT * FROM operations_shops ORDER BY bound_at, shop_key')]);
           return json(200, {healthEnabled: owner.health_enabled, shops: shops.rows.map(shopRecord)});
@@ -306,10 +315,18 @@ export async function createOperationsService({db, webOrigin, username, password
           [key, current.sellerId, current.region, current.origin, current.name, binding.bound_at]);
           const shop = (await tx.query('SELECT ignored FROM operations_shops WHERE shop_key = $1 FOR UPDATE', [key])).rows[0];
           if (shop.ignored) return {skipped: 'ignored'};
-          const clock = await tx.query(`INSERT INTO operations_sync_clocks (shop_key, device_id, attempted_at) VALUES ($1, $2, $3)
-            ON CONFLICT (shop_key, device_id) DO UPDATE SET attempted_at = EXCLUDED.attempted_at
-            WHERE $4 OR operations_sync_clocks.attempted_at <= $5 RETURNING attempted_at`,
-          [key, device.id, stamp, input.force === true, stamp - HEALTH_SYNC_INTERVAL]);
+          // Keep the pre-upgrade interval until it expires. R4 has no grant on its clock rows.
+          const cutoff = stamp - HEALTH_SYNC_INTERVAL;
+          if (input.force !== true) {
+            const legacy = await tx.query(`SELECT 1 FROM operations_sync_clocks
+              WHERE shop_key = $1 AND device_id = $2 AND attempted_at > $3`, [key, device.id, cutoff]);
+            if (legacy.rows.length) return {skipped: 'interval'};
+          }
+          const clock = await tx.query(`INSERT INTO operations_grant_clocks
+            (device_id, binding_key, seller_id, region, attempted_at) VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (device_id, binding_key, seller_id, region) DO UPDATE SET attempted_at = EXCLUDED.attempted_at
+            WHERE $6 OR operations_grant_clocks.attempted_at <= $7 RETURNING attempted_at`,
+          [device.id, current.bindingKey, current.sellerId, current.region, stamp, input.force === true, cutoff]);
           if (!clock.rows.length) return {skipped: 'interval'};
           const {rows} = await tx.query(`UPDATE operations_shops SET sync_sequence = sync_sequence + 1, sync_device = $2,
             started_at = $3, finished_at = NULL WHERE shop_key = $1 RETURNING sync_sequence`, [key, device.id, stamp]);
