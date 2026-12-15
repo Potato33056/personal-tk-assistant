@@ -425,11 +425,34 @@ try {
   const moneyRows=el('.money-stores > table > tbody > tr:not(.money-inline)');
   const moneyFilter=name=>el('[data-money-filters] [name='+name+']');
   const moneyDetail=key=>el('[data-money-detail="demo-'+key+'"]');
+  async function checkMoneyShopSearch() {
+    const search=el('[data-money-filters] [data-search-shop]');
+    const chooser=moneyFilter('shop');
+    const locationState=()=>page.evaluate(()=>({href:location.href,length:history.length,key:navigation.currentEntry.key}));
+    const before=await locationState(), count=await moneyRows.count();
+    await search.fill('海风');
+    await search.press('Tab');
+    assert.deepEqual(await locationState(),before);
+    assert.equal(await search.inputValue(),'海风');
+    assert.equal(await chooser.evaluate(node=>node===document.activeElement),true);
+    assert.deepEqual(await chooser.evaluate(node=>[...node.options].filter(o=>o.value&&!o.hidden).map(o=>o.value)),['demo-TH']);
+    assert.equal(await moneyRows.count(),count);
+    await chooser.selectOption('demo-TH');
+    await expectPath(new URL(before.href).pathname,{shop:'demo-TH'});
+    assert.equal(await moneyRows.count(),1);
+    assert.match(await moneyRows.first().innerText(),/海风百货/);
+    await page.goBack();
+    await page.waitForURL(before.href);
+    assert.equal((await locationState()).key,before.key);
+    assert.equal(await chooser.inputValue(),'');
+    assert.equal(await moneyRows.count(),count);
+  }
   assert.equal(await moneyRows.count(),2);
   assert.match(await moneyRows.first().innerText(),/平台判定不足额/);
   assert.equal(await moneyFilter('shelf').inputValue(),'active');
   await el('.money-list [data-ops-reset]').click();
   assert.equal(await moneyRows.count(),7);
+  await checkMoneyShopSearch();
   await captureLayouts('deposits');
   await moneyFilter('withdraw').selectOption('all');
   assert.equal(await moneyRows.count(),8);
@@ -458,6 +481,7 @@ try {
   await page.keyboard.press('Escape');
   await hidden(activeDialog());
   await open('/tk/funds');
+  await checkMoneyShopSearch();
   await appearance('theme').selectOption('light');
   await appearance('density').selectOption('standard');
   await page.evaluate(()=>window.scrollTo(0,0));

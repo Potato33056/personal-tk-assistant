@@ -538,7 +538,8 @@ test('95: website navigation before and after sign-in, with no third-party autho
       deposit_refunds:[{refund_id:'RF-9007199254740993888',currency:'USD',amount:'90.0000',create_time:now}]});
     await save('funds',{funds:{statement:{currency:'USD',settled_amount:'100.0000',adjustment_amount:'-5.0000',
       paid_amount:'70.0000',unsettled_amount:'20.0000'},payouts_since:now-70*86400000,
-      payouts:[{payment_id:'P-9007199254740995555',currency:'CNY',amount:'76.9900',paid_at:now-2*86400000}]}});
+      payouts:[{payment_id:'P-9007199254740995555',currency:'CNY',amount:'76.9900',paid_at:now-2*86400000},
+        {payment_id:'P-9007199254740995556',currency:'CNY',amount:'999.8800',paid_at:now+86400000}]}});
     await direct('/tk/deposits?issue=due',401);
     await signIn();
     const detail=page.locator('[data-money-detail]');
@@ -564,8 +565,17 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await detail.waitFor();
     assert.match(await workspace.innerText(),/45\.00 美金/);
     assert.doesNotMatch(await workspace.innerText(),/P-9|演示汇率/);
+    assert.match(await workspace.innerText(),/76\.99 人民币/);
+    assert.doesNotMatch(await workspace.innerText(),/999\.88/);
     await detail.click();
     await page.getByText('P-9007199254740995555').waitFor();
+    const payouts=workspace.locator('.money-inline tbody tr');
+    assert.equal(await payouts.count(),2);
+    const paid=payouts.filter({hasText:'P-9007199254740995555'});
+    const future=payouts.filter({hasText:'P-9007199254740995556'});
+    assert.equal(await paid.locator('td').nth(2).innerText(),'已到账');
+    assert.equal(await future.locator('td').nth(2).innerText(),'待核对');
+    assert.match(await future.innerText(),/999\.88 人民币/);
     await detail.click();
     assert.equal(detailReads,2);
     now+=86400000;

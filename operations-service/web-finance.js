@@ -24,16 +24,21 @@ export function homeDeposits(shops, view = {}) {
   const cols = sortHeader(view,'currency',['币种',['balance','保证金合计'],['locked','封店冻结'],['count','店铺数']],'balance');
   const due = active.filter(r=>r.needsTopUp);
   const shortage = due.filter(r=>r.shortage).length;
-  const missing = active.filter(r=>!r.currency).length;
+  const ungrouped=active.filter(r=>!r.currency);
+  const unopened=ungrouped.filter(r=>r.synced && r.account?.opened===false).length;
+  const unsynced=ungrouped.filter(r=>!r.synced).length;
+  const unknown=ungrouped.length-unopened-unsynced;
+  const excluded=[unopened && `${unopened} 家已同步但未开户`,unsynced && `${unsynced} 家尚未同步`,
+    unknown && `${unknown} 家缺少币种`].filter(Boolean).join('，');
   const content = groups.length ? table(cols,groups.map(group=>{
     const digits = denomination(group.currency);
     return `<tr><td>${currencyName(group.currency)}</td><td><b>${money(group.balance,digits)}</b></td>
       <td>${money(group.locked,digits)}</td><td>${group.count}</td></tr>`;
   }),'在用店铺保证金','money-currencies') :
-    '<p class="ops-empty">尚未同步保证金。请在已绑定店铺打开星轨商品管理，读取商品列表首页。</p>';
+    unopened || unknown ? '' : '<p class="ops-empty">尚未同步保证金。请在已绑定店铺打开星轨商品管理，读取商品列表首页。</p>';
   return {due:due.length, shortage, html:`<section class="ops-panel web-list money-home">
     <div class="ops-section-head"><h3>资金</h3><a href="/tk/deposits">保证金管理 →</a></div>
-    ${content}${groups.length && missing?`<p class="ops-foot">另有 ${missing} 家尚无币种，未计入合计。</p>`:''}</section>`};
+    ${content}${excluded && (groups.length || unopened || unknown)?`<p class="ops-foot">${excluded}，未计入合计。</p>`:''}</section>`};
 }
 
 function card(label,value,caption,title='') {
@@ -45,8 +50,12 @@ function overview(scope) {
   const fx = groups.filter(g=>rates?.[g.currency]).map(g=>'1 '+currencyName(g.currency)+' ≈ '+rates[g.currency]+' 元');
   const caption = missing ? '缺少汇率，按原币分列' : fx.length ? (fx.length===1 ? fx[0] : '按演示汇率估算') : s.known?'按原币汇总':'暂无同步数据';
   const closure = base.some(r=>r.status===2 || r.status===3) ? s.closed : '—';
-  const paymentNote = !s.paymentCoverage ? '尚未同步回款' : s.paymentCoverage<s.count || base.some(r=>r.partial) ?
-    '仅计已读的到账记录' : '仅计已到账';
+  const paymentNote = (key,count) => {
+    if (!count) return base.some(r=>r[key].partial)?'已有记录未覆盖该月':'尚未同步回款';
+    const partial=count<s.count || base.some(r=>r[key].partial);
+    if (s[key]===null) return partial?'仅部分记录，缺少汇率或到账金额':'缺少汇率或到账金额';
+    return partial?'仅计已读的到账记录':'仅计已到账';
+  };
   const title = '在途 = 已结算 + 调整 − 已付款 + 未结算';
   const cards = deposit ?
     card('人民币合计',yuan(s.estimate),caption,fx.join(' · ')) +
@@ -54,11 +63,13 @@ function overview(scope) {
     card('封店店铺',closure,'按经营状态统计') +
     card('已提取店铺',s.known?s.withdrawn:'—',base.some(r=>r.state==='unknown')?'仅统计已确认状态':'不含部分提取') :
     card('在途资金（人民币）',yuan(s.estimate),`${s.known} / ${s.count} 家店已同步`,[title,...fx].join(' · ')) +
-    card(p.current,yuan(s.current),s.current===null && s.paymentCoverage ? '缺少汇率或到账金额' : paymentNote,'按北京时间的到账日期统计') +
-    card(p.previous,yuan(s.previous),s.previous===null && s.paymentCoverage ? '缺少汇率或到账金额' : paymentNote,'按北京时间的到账日期统计') +
+    card(p.current,yuan(s.current),paymentNote('current',s.paymentCoverage),'按北京时间的到账日期统计') +
+    card(p.previous,yuan(s.previous),paymentNote('previous',s.previousPaymentCoverage),'按北京时间的到账日期统计') +
     card('封店店铺',closure,'封店期间在途款项可能暂停打款');
   const messages = [];
   if (!deposit) messages.push(title+'。'+caption+'。');
+  if (!deposit && (scope.view.sort==='current' ? base.some(r=>r.current.count && r.currentSum==null) : missing))
+    messages.push('无法折算的金额仅在同币种内排序，金额不明或多币种无法合计的店铺列在最后。');
   if (base.some(r=>r.entry?.failedAt || r.entry?.fieldObservedAt)) messages.push('部分记录沿用上次结果，请核对各项同步时间。');
   if (!s.known && base.length) messages.push('请在已绑定店铺打开星轨商品管理，读取商品列表首页。');
   return `<section class="ops-panel ops-metrics money-stats" aria-label="${deposit?'保证金概览':'在途与回款概览'}">${cards}</section>
@@ -211,11 +222,11 @@ function depositDetails(entry,sort={}) {
     <p class="web-note">退款单不会自动计为已提取。</p>${refundTable}`;
 }
 
-function payoutDetails(entry) {
+function payoutDetails(entry,now) {
   const {payouts,payouts_since:since,payouts_error,payouts_capped} = entry.value.funds;
   const list = [...(payouts||[])].sort((a,b)=>(b.paid_at||b.started_at||0)-(a.paid_at||a.started_at||0));
   const rows = list.map(r=>`<tr><td>${date(r.paid_at)}</td><td>${e(r.payment_id)}</td>
-    <td>${r.paid_at?'已到账':r.payment_status==null?'待核对':'状态码 '+e(r.payment_status)}</td>
+    <td>${r.paid_at>0 && r.paid_at<=now?'已到账':r.paid_at || r.payment_status==null?'待核对':'状态码 '+e(r.payment_status)}</td>
     <td>${unit(units(r.amount),r.currency)}</td><td>${unit(units(r.settle_amount),r.settle_currency)}</td>
     <td>${e(r.exchange_rate ?? '—')}</td></tr>`);
   return `${subhead(entry,'payouts','回款记录',payouts,payouts_error,payouts_capped,'笔')}
@@ -268,7 +279,7 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
     if (data?.key!==key || data.group!==group || !data.entry?.value || data.entry.observedAt!==entry.observedAt) {
       throw new Error('明细和列表不一致，请刷新列表。');
     }
-    target.innerHTML=scope.deposit ? depositDetails(data.entry) : payoutDetails(data.entry);
+    target.innerHTML=scope.deposit ? depositDetails(data.entry) : payoutDetails(data.entry,scope.now);
     if (scope.deposit) target.addEventListener('click',event=>{
       const control=event.target.closest('[data-sort]');
       if (!control) return;

@@ -4,6 +4,7 @@ import {demoShops, demoRates} from '../operations-service/web-demo.js';
 import {websiteScope,readView,pageUrl} from '../operations-service/web-filters.js';
 import {renderWebsite} from '../operations-service/web-dashboard.js';
 import {homeDeposits} from '../operations-service/web-finance.js';
+import {mergeFinance,publicShopSummary} from '../operations-service/finance-summary.mjs';
 import {units,money,toCny,months,depositRow,financeScope,fundsRow} from '../operations-service/web-money.js';
 const now=Date.UTC(2026,11,15);
 const shops=demoShops(now);
@@ -119,6 +120,81 @@ test('145,148–152: Beijing success date, December rollover, no payout, unavail
   delete entry.value.funds.payouts;
   assert.equal(read().currentSum,null);
   assert.equal(read().current.count,null);
+});
+
+test('103/130: a successful unopened account without a currency stays distinct from a missing snapshot',()=>{
+  const shop={summary:{deposit:{observedAt:now,value:{deposit_balance:'0',deposit_account:{opened:false}}}}};
+  const card=homeDeposits([shop]);
+  assert.equal(card.due,0);
+  assert.match(card.html,/1 家已同步但未开户/);
+  assert.doesNotMatch(card.html,/尚未同步|读取商品列表首页/);
+  const mixed=homeDeposits([shop,{},shops[1]]);
+  assert.match(mixed.html,/1 家已同步但未开户，1 家尚未同步/);
+  assert.match(mixed.html,/1,200\.00/);
+  assert.match(homeDeposits([{}]).html,/尚未同步保证金/);
+});
+
+test('137–138: retained withdrawal history cannot establish full withdrawal from a new zero balance',()=>{
+  const old=structuredClone(shops[0].summary.deposit);
+  const fresh={...old.value,deposit_balance:'0.0000',deposit_account:{...old.value.deposit_account,flows_error:'failed'}};
+  delete fresh.deposit_flows;
+  assert.equal(depositRow(shops[0]).state,'part');
+  const merged=mergeFinance(old,'deposit',now,fresh);
+  const shop={key:'retained',summary:publicShopSummary({deposit:merged},true)};
+  const scope=query('deposits',{},[shop],false);
+  assert.equal(scope.total,1);
+  assert.equal(scope.summary.withdrawn,0);
+  assert.equal(scope.visible[0].state,'unknown');
+  assert.equal(scope.visible[0].recent,1200000n);
+  assert.match(render(scope),/流水沿用上次/);
+  assert.equal(query('deposits',{withdraw:'full'},[shop],false).total,0);
+  const restored=mergeFinance(merged,'deposit',now+1,{...old.value,deposit_balance:'0.0000'});
+  assert.equal(depositRow({summary:{deposit:restored}}).state,'full');
+});
+
+test('145–149: retained payout snapshot cannot manufacture a zero for a month never read',()=>{
+  const {thisMonth,lastMonth}=months(now);
+  const prior={observedAt:thisMonth-1,value:{funds:{payouts:[],payouts_since:lastMonth-86400000}}};
+  const statement=shops[0].summary.funds.value.funds.statement;
+  const merged=mergeFinance(prior,'funds',now,{funds:{statement,payouts_error:'failed'}});
+  const old={key:'old',summary:publicShopSummary({funds:merged},true)};
+  const scope=query('funds',{},[old],false);
+  assert.equal(scope.summary.known,1);
+  assert.equal(scope.summary.current,null);
+  assert.equal(scope.summary.paymentCoverage,0);
+  assert.equal(scope.summary.previous,0n);
+  assert.equal(scope.summary.previousPaymentCoverage,1);
+  assert.equal(scope.visible[0].current.count,null);
+  assert.match(render(scope),/已有记录未覆盖该月/);
+  const fresh={key:'first',summary:{funds:{observedAt:thisMonth,value:{funds:{payouts:[],payouts_since:thisMonth}}}}};
+  const recent=query('funds',{},[fresh],false);
+  assert.equal(recent.summary.current,0n);
+  assert.equal(recent.summary.previous,null);
+  assert.equal(recent.summary.previousPaymentCoverage,0);
+  const both=query('funds',{},[old,fresh],false);
+  assert.equal(both.summary.paymentCoverage,1);
+  assert.equal(both.summary.previousPaymentCoverage,1);
+  assert.match(render(both),/仅计已读的到账记录/);
+});
+
+test('150–151: missing rates preserve same-currency order, signed values, real zeros and unknown amounts',()=>{
+  const make=(key,n,amounts=[['USD',n]])=>({key,summary:{funds:{observedAt:now,value:{funds:{
+    statement:{currency:'THB',settled_amount:n,adjustment_amount:'0',paid_amount:'0',unsettled_amount:'0'},
+    payouts:amounts.map(([currency,amount])=>({paid_at:now,amount,currency}))
+  }}}}});
+  const list=[make('none','0',[]),make('small','5',[['USD','3'],['USD','2']]),make('high','90'),
+    make('negative','-2'),{key:'missing'},make('higher','90.0001')];
+  const rank=(sort,rows=list)=>query('funds',{sort},rows,false).rows.map(r=>r.shop.key);
+  assert.deepEqual(rank(''),['higher','high','small','none','negative','missing']);
+  assert.deepEqual(rank('asc'),['negative','none','small','high','higher','missing']);
+  assert.deepEqual(rank('current'),rank(''));
+  const multi=[make('mixed','100',[['USD','5'],['CNY','1']]),make('incomplete','99',[['USD','40'],['USD',null]]),
+    make('a','2',[['JPY','90']]),make('b','1',[['JPY','100']]),make('empty','0',[])];
+  assert.deepEqual(rank('current',multi),['b','a','empty','mixed','incomplete']);
+  const page=query('funds',{sort:'current'},multi,false);
+  assert.equal(page.summary.current,null);
+  assert.match(render(page),/仅在同币种内排序/);
+  assert.equal(page.rows[2].currentSum,0n);
 });
 
 test('138,151–153: same seller on different sites, missing data, hostile labels and 20/50/100 paging',()=>{

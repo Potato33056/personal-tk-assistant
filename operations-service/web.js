@@ -381,7 +381,7 @@ host.addEventListener('change', ({target})=>{
     const v=scope.view,form=target.closest('form');
     return navigate(pageUrl(v.page,{...v,...(form?Object.fromEntries(new FormData(form)):{}),[target.name]:target.value,index:1}),target);
   }
-  if (!data || !target.matches('[data-money-filters] select,[data-money-filters] input,[data-money-size]')) return;
+  if (!data || !target.matches('[data-money-filters] select,[data-money-filters] input[name=issue],[data-money-size]')) return;
   const {view:v} = scope;
   const fields = {...v,[target.name]:target.type==='checkbox' && !target.checked?'':target.value,index:1};
   if (!fields.issue) {
