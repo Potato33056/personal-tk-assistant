@@ -7,12 +7,24 @@
   <link rel="stylesheet" href="/ui-theme.css">
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/operations-workspace.css">
+  <link rel="stylesheet" href="/web-layout.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
   <main class="operations">
     <header class="web-header">
       <h1><span>星轨</span>TK运营中心</h1>
+      <div id="nav-slot"></div>
+      <div id="site-tools" hidden>
+        <details><summary>更新记录</summary><section><h2>星轨开发版</h2>
+          <p>新增保证金管理、在途资金与回款明细。首页可从临期申诉、封店和补缴提醒进入对应列表。</p>
+          <a href="https://vi.91jiguang.com/" target="_blank" rel="noopener noreferrer">极光 AI 创作 ↗</a>
+          <a href="https://www.91jiguang.com/" target="_blank" rel="noopener noreferrer">极光插件官网 ↗</a></section></details>
+        <details><summary>插件同步</summary><section><h2>插件同步</h2>
+          <p>在商家后台登录店铺并启用星轨插件，确认绑定后才会同步。没打开过的店铺保留上次结果。网页刷新只读取已同步的数据。</p>
+          <p>健康统计需在星轨中开启。资金与店铺指标在读取商品列表首页后分项更新。</p></section></details>
+        <button type="button" data-layout aria-label="切换侧栏布局"></button>
+      </div>
       <div id="appearance" hidden>
         <label>主题<select name="theme">
           <option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option>
@@ -20,6 +32,12 @@
         <label>密度<select name="density">
           <option value="standard">标准</option><option value="compact">紧凑</option>
         </select></label>
+      </div>
+      <button type="button" class="primary" id="guest-login" hidden>登录</button>
+      <div id="session" hidden>
+        <span>网页已登录</span>
+        <button type="button" data-action="refresh">刷新列表</button>
+        <button type="button" data-action="logout">退出登录</button>
       </div>
     </header>
     <p id="appearance-error" role="status"></p>
@@ -34,12 +52,6 @@
       <button type="submit" class="primary">登录</button>
       <small>网页单独登录，退出网页不影响插件同步。</small>
     </form>
-    <div id="session" hidden>
-      <span>网页已登录</span>
-      <p>绑定和同步店铺请在商家后台的星轨插件中操作。</p>
-      <button type="button" data-action="refresh">刷新列表</button>
-      <button type="button" data-action="logout">退出登录</button>
-    </div>
     <section id="plugin-login" class="web-guide" aria-labelledby="plugin-login-title" hidden>
       <div>
         <h2 id="plugin-login-title">插件登录</h2>

@@ -70,7 +70,44 @@ export function orderLimits(shop) {
 }
 
 function recordsFor(shops, type) {
-  return shops.flatMap(shop => (shop.snapshot?.[type]?.records || []).map(record => ({shop, record})));
+  return shops.flatMap(shop => uniqueRecords(shop,type).map(record => ({shop, record})));
+}
+
+export function uniqueRecords(shop,type) {
+  const rows = shop.snapshot?.[type]?.records || [];
+  const seen = new Set();
+  const key = type==='violations' ? 'record_id' : 'review_id';
+  return rows.filter(row=>{
+    const id = String(row[key] ?? '');
+    if (!id) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+// Order caps, historical orders and platform state are different signals.
+// Only the public example has explicit second-review and novice labels.
+export function storeLabels(shop,demo=false) {
+  const sample = demo && shop.sample;
+  const banned = operatingStatus(shop)===3;
+  const limited = orderLimits(shop).relevant;
+  const second = sample ? sample.second : null;
+  const novice = sample ? sample.novice : null;
+  const normal = banned || limited || second ? false : second===false && operatingStatus(shop)===2 ? true : null;
+  return {banned,limited,second,novice,normal,accu:sample?.accu,attention:banned || limited || second || novice || false};
+}
+
+export function shopBoard(shops,demo=false) {
+  const active = shops.filter(s=>!s.shelved);
+  const tags = active.map(s=>storeLabels(s,demo));
+  const count = name=>tags.filter(tag=>tag[name]===true).length;
+  const all = name=>tags.length && tags.every(tag=>typeof tag[name]==='boolean') ? count(name) : null;
+  const scores = active.map(s=>healthScore(s)?.value).filter(Number.isFinite);
+  const attention = count('attention');
+  return {active:active.length,synced:active.filter(s=>lastSync(s)).length,shelved:shops.length-active.length,
+    normal:all('normal'),second:all('second'),novice:all('novice'),attention:attention || (all('normal')!=null ? 0 : null),
+    low:scores.length ? scores.filter(n=>n<90).length : null, knownScores:scores.length, links:linkTotals(active)};
 }
 
 export function webMetrics(shops, now = Date.now()) {
@@ -83,9 +120,13 @@ export function webMetrics(shops, now = Date.now()) {
     const time = operationsTimestamp(record.review_time);
     return time > 0 && time >= now - 30 * day && time <= now;
   });
-  const unreplied = operationsPending(active, 'reviews', now)
+  const pending = type=>{
+    const ready = new Map(active.map(shop=>[shop, new Set(uniqueRecords(shop,type))]));
+    return operationsPending(active,type,now).filter(({shop,record})=>ready.get(shop).delete(record));
+  };
+  const unreplied = pending('reviews')
     .filter(({record}) => record.is_replied === false);
-  const due30 = operationsPending(active, 'violations', now);
+  const due30 = pending('violations');
   const due3 = due30.filter(({record}) => operationsTimestamp(record.appeal_deadline) <= now + 3 * day);
   return {
     bound: shops.length,

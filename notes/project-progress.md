@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-15 · 数据大盘和原五页 96～116、121～126。** 在 `b2f8e21` 之上更新专项增补，本机模拟验收通过。星轨 0.2.118、比特 R5 与广州部署状态未改。见[专项总表](operations-inventory.md)、[开发交接](operations-same-account-handoff.md#ops-dashboard)和[本机验收](ui-acceptance-checklist.md#ops-dashboard)。
+
 **2026-12-15 · 保证金、在途与回款 130～154。** 关联 02、07、29、30。已接两个资金页、首页 100 和 103、站点摘要 129。只读查询、时区和单侧失败已在本机验证。真实汇率、退款映射、状态枚举、人工标记和导出待核，不改双机及原有联测记录。见[专项总表](operations-inventory.md)、[开发交接](operations-same-account-handoff.md#ops-finance)和[本机验收](ui-acceptance-checklist.md#ops-finance)。
 
 **2026-12-15 · 02、07、29、30 关联运营中心 117～120、127～129。** 已接商品首屏计数、店铺指标与网页分项时间，七组模拟保存保留原健康历史。身份地区、成长码与双机自然计时继续待核，未改原项目编号或 R5。下一批为保证金、在途和回款。见[专项总表](operations-inventory.md)、[开发交接](operations-same-account-handoff.md#ops-shop-summary)和[验收](ui-acceptance-checklist.md#ops-shop-summary)。

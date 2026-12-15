@@ -1,0 +1,101 @@
+import {pages,pathFor} from './web-filters.js';
+
+const symbols = {
+  home:'M3 3h7v9H3z M14 3h7v5h-7z M3 16h7v5H3z M14 12h7v9h-7z',
+  intro:'M3 4h5q4 0 4 3 0-3 4-3h5v15h-5q-4 0-4 2 0-2-4-2H3z M12 7v14',
+  shops:'M4 11v10h16V11 M2 10l2-7h16l2 7q-3 4-5 0-3 4-5 0-3 4-5 0-3 4-5 0 M9 21v-6h6v6',
+  health:'M3 12h5l3-8 3 16 3-8h4',
+  deposits:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 9l4 4 4-4 M9 14h6 M12 13v4',
+  funds:'M3 7h18v13H3z M3 7l14-4v4 M21 11h-6a2 2 0 0 0 0 5h6',
+  violations:'M12 2l9 4v6q0 6-9 10-9-4-9-10V6z M12 7v6 M12 16v.1',
+  shield:'M12 2l9 4v6q0 6-9 10-9-4-9-10V6z M8 12l3 3 5-6',
+  pending:'M4 5h3m10 0h3v16H4V5 M8 3h8v4H8z M8 12h8 M8 16h5',
+  reviews:'M3 4h18v13H9l-6 4z M7 9h10 M7 13h7',
+  rate:'M4 20V5 M4 20h17 M8 13l4-4 3 3 6-8',
+  products:'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M8 5l9 5',
+  rail:'M3 4h18v16H3z M10 4v16',
+  top:'M3 4h18v16H3z M3 10h18',
+  sync:'M3 10h4l3-6 4 16 3-9h4',
+  log:'M5 3h14v16q0 2-2 2H5z M9 8h6 M9 12h6 M9 16h4',
+  external:'M10 5H4v15h15v-6 M14 4h6v6 M20 4l-9 9'
+};
+export const icon=(key,size=18)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${symbols[key]||symbols.home}"/></svg>`;
+
+const groups = [['店铺',['shops','health','deposits','funds']],['风控',['violations']]];
+function navigation(page) {
+  const anchor=key=>`<a href="${pathFor(key)}" title="${pages[key]}" ${key===page?'aria-current="page"':''}>${icon(key)}<span>${pages[key]}</span></a>`;
+  return `<nav class="web-nav" aria-label="TK运营中心"><strong>星轨</strong>
+    ${anchor('home')}${anchor('intro')}
+    ${groups.map(([name,keys])=>`<details class="web-group"><summary>${name}</summary>
+      <div>${keys.map(anchor).join('')}</div></details>`).join('')}
+    <button type="button" data-rail-fold></button></nav>`;
+}
+
+export function installShell(root) {
+  const slot=root.querySelector('#nav-slot');
+  const tools=root.querySelector('#site-tools');
+  const button=root.querySelector('[data-layout]');
+  const desktop=matchMedia('(min-width:1001px)');
+  let mode='top';
+  try {const saved=localStorage.getItem('xinggui.web.layout');if (['rail','fold'].includes(saved)) mode=saved;} catch {}
+  function layout(save=false) {
+    const state=desktop.matches ? mode:'top';
+    const side=state!=='top';
+    root.dataset.layout=state;
+    if(save) {
+      try {localStorage.setItem('xinggui.web.layout',mode);} catch {
+        root.querySelector('#appearance-error').textContent='布局仅在本次打开时有效。';
+      }
+    }
+    button.innerHTML=icon(side?'top':'rail');
+    button.title=side?'切换顶部布局':'切换侧栏布局';
+    button.setAttribute('aria-label',button.title);
+    for(const menu of slot.querySelectorAll('details')) menu.open=side;
+    const fold=slot.querySelector('[data-rail-fold]');
+    if(!fold) return;
+    fold.title=state==='fold'?'展开侧栏':'收起侧栏';
+    fold.setAttribute('aria-label',fold.title);
+    fold.innerHTML=icon('rail')+'<span>'+fold.title+'</span>';
+  }
+  desktop.addEventListener('change',()=>layout());
+  button.addEventListener('click',()=>{mode=mode==='top'?'rail':'top'; layout(true);});
+  slot.addEventListener('click',event=>{
+    if(event.target.closest('[data-rail-fold]')) {
+      mode=mode==='rail'?'fold':'rail';
+      layout(true);
+    }
+  });
+  function dismiss(except,keyboard=false) {
+    for (const menu of root.querySelectorAll('.web-header details[open]')) {
+      if (menu.contains(except) || (menu.closest('#nav-slot') && root.dataset.layout!=='top')) continue;
+      menu.open=false;
+      if(keyboard) menu.querySelector('summary').focus();
+    }
+  }
+  document.addEventListener('click',event=>dismiss(event.target));
+  document.addEventListener('focusin',event=>dismiss(event.target));
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape' && !root.querySelector('dialog[open]')) dismiss(null,true);
+  });
+  return (page,guest=false)=>{
+    root.dataset.view=page||'login';
+    slot.innerHTML=page?navigation(page):'';
+    tools.hidden=!page;
+    root.querySelector('#guest-login').hidden=!guest;
+    layout();
+  };
+}
+
+export function firstUse(demo,guest) {
+  const title=guest?'这是演示数据':demo?'正在查看演示数据':'还没有绑定店铺';
+  const description=guest ? '登录星轨后，在商家后台用插件确认绑定店铺，即可在这里查看已同步的数据。' :
+    '在星轨插件登录同一账号，打开商家后台，在「扣分违规」或「差评管理」点「同步当前店铺」并确认绑定。';
+  return `<section class="ops-panel web-first" data-demo-guide>
+    <b class="web-pill" data-tone="warning">${demo?'演示':'首次使用'}</b>
+    <div><h3>${title}</h3><p>${description}</p></div>
+    <div class="operations-controls">
+    ${guest?'<button type="button" class="primary" data-login>登录</button>':'<button type="button" class="primary" data-demo-refresh>已登录插件，刷新</button>'}
+    <button type="button" disabled title="请使用配套的星轨验收包，当前未提供下载地址。">下载插件</button>
+    <a href="/tk/intro">看功能介绍</a>
+    ${guest?'':`<button type="button" data-demo-toggle>${demo?'查看我的店铺':'查看演示数据'}</button>`}</div></section>`;
+}

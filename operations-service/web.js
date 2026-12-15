@@ -4,8 +4,13 @@ import {confirmShelf, handleDetails, openDialog} from './web-details.js';
 import {financeAction} from './web-finance.js';
 import {demoShops} from './web-demo.js';
 import {createUiAppearance} from './ui-appearance.js';
+import {installShell} from './web-shell.js';
+import {mountGlobe} from './web-intro.js';
+import {installTableTools} from './web-table.js';
 
 const host = document.querySelector('#workspace');
+const shell = installShell(document.querySelector('main.operations'));
+installTableTools(host);
 const status = document.querySelector('#status');
 const login = document.querySelector('#login');
 const loginError = document.querySelector('#login-error');
@@ -95,9 +100,13 @@ async function request(route, input) {
   return value;
 }
 
-function signedOut(message = '') {
-  if (data) history.replaceState(null,'',pathFor(scope.view.page));
+function signedOut(message = '', explicit = true) {
+  if (data && !data.guest) history.replaceState(null,'',pathFor(scope.view.page));
   data = scope = examples = targets = null;
+  shell(null);
+  if(explicit) {
+    try {sessionStorage.setItem('xinggui.web.signedOut','1');} catch {}
+  }
   shelfBlocked = false;
   showDemo = true;
   host.replaceChildren();
@@ -107,6 +116,22 @@ function signedOut(message = '') {
   login.reset();
   login.hidden = false;
   loginError.textContent = message;
+}
+
+function enterLogin() {
+  if (busy || !data?.guest) return;
+  signedOut('',false);
+  login.elements.username.focus();
+}
+document.querySelector('#guest-login').addEventListener('click',enterLogin);
+
+function initialGuest() {
+  if(!location.pathname.startsWith('/tk') || fromPlugin()) return false;
+  try {if(sessionStorage.getItem('xinggui.web.signedOut')) return false;} catch {}
+  status.textContent='';
+  data={guest:true,shops:[]};
+  render();
+  return true;
 }
 
 function updateShelfButtons() {
@@ -121,10 +146,19 @@ function render() {
   scope = websiteScope(demo ? examples : data.shops, readView(new URL(location.href)), now, {demo});
   document.title = pages[scope.view.page] + ' · 星轨 TK运营中心';
   targets = !empty && scope.view.page === 'shops' ? shelfTargets(data.shops, data.bindings) : null;
-  host.innerHTML = renderWebsite(scope, {demo,empty,targets});
+  shell(scope.view.page,data.guest);
+  host.innerHTML = renderWebsite(scope, {demo,empty,targets,guest:data.guest});
+  if(scope.view.page==='intro') mountGlobe(host);
   updateShelfButtons();
   host.hidden = false;
 }
+
+document.querySelector('#nav-slot').addEventListener('click',event=>{
+  const a=event.target.closest('a[href]');
+  if(!data || !a || a.target || a.origin!==location.origin || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
+  event.preventDefault();
+  navigate(a.href,a);
+});
 
 function navigate(url, trigger) {
   const controls = [...host.querySelectorAll('a,button,input,select')].filter(node=>!node.closest('dialog'));
@@ -196,6 +230,9 @@ async function run(action, target) {
       login.elements.password.value = '';
       const result = await request('login', credentials);
       if (result?.ok !== true) throw new Error('未确认网页登录成功，请检查连接。');
+      try {sessionStorage.removeItem('xinggui.web.signedOut');} catch {}
+      // Sample keys must never become account filters after login.
+      if (new URL(location.href).searchParams.get('shop')?.startsWith('demo-')) history.replaceState(null,'',location.pathname);
       login.reset();
       login.hidden = true;
       session.hidden = false;
@@ -241,6 +278,7 @@ async function run(action, target) {
       loginError.textContent = error.message;
       login.elements.password.focus();
     } else if (error.status === 401) {
+      if(action==='initial' && initialGuest()) return;
       signedOut(session.hidden || action === 'logout' ? '' : '网页登录已失效，请重新登录。');
     } else {
       if (!shelf) healthGuide.hidden = true;
@@ -280,9 +318,10 @@ host.addEventListener('submit', event => {
   if (!data || !event.target.hasAttribute('data-ops-filter-form')) return;
   const fields = Object.fromEntries(new FormData(event.target));
   const {page, storeQuery, unreplied, storeKind} = scope.view;
-  if (page === 'shops') fields.shelved = scope.view.shelved;
+  if (page === 'shops') Object.assign(fields,{shelved:scope.view.shelved,sort:scope.view.sort});
   if (page === 'violations') Object.assign(fields,{storeQuery,unreplied,storeKind});
   if (fields.dueDays) fields.sort = 'deadline';
+  if (fields.sort && fields.sort===scope.view.sort && scope.view.direction) fields.direction=scope.view.direction;
   navigate(pageUrl(page,fields),event.submitter);
 });
 host.addEventListener('change', ({target})=>{
@@ -306,6 +345,13 @@ host.addEventListener('click', event => {
   const button = event.target.closest('button[type=button]');
   if (!button || button.disabled || !host.contains(button)) return;
   const v = scope.view;
+  if(button.hasAttribute('data-login')) return enterLogin();
+  if(button.hasAttribute('data-quick-filter')) {
+    const key=button.dataset.quickFilter;
+    const fields={...v,[key]:button.value,index:1};
+    if(key==='dueDays') Object.assign(fields,{sort:fields.dueDays?'deadline':'',direction:''});
+    return navigate(pageUrl(v.page,fields),button);
+  }
   if (button.hasAttribute('data-sort')) {
     if (button.closest('dialog')) return;
     const {table,sort,direction} = button.dataset;
@@ -325,8 +371,8 @@ host.addEventListener('click', event => {
     if (!busy && !shelfBlocked && target) confirmShelf(host,button,target,() => run('shelve',target));
     return;
   }
-  if (button.hasAttribute('data-demo-refresh')) return void run('refresh');
-  if (button.hasAttribute('data-demo-toggle') && !data.shops.length) {
+  if (button.hasAttribute('data-demo-refresh') && !data.guest) return void run('refresh');
+  if (button.hasAttribute('data-demo-toggle') && !data.guest && !data.shops.length) {
     showDemo = !showDemo;
     history.replaceState(null,'',pathFor(v.page));
     render();

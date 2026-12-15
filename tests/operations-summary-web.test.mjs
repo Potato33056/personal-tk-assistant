@@ -29,7 +29,7 @@ test('117: seller fields are escaped, searchable and restricted to the current s
   const page = html([a,b]);
   assert.match(page,/&lt;img&gt; 新店 · C&amp;A-7/);
   assert.doesNotMatch(page+summaryTimes(a),/<img>|private-base|private-beneficiary/);
-  assert.match(html([a,b],{},'home'),/封店 · 1 家/);
+  assert.match(html([a,b],{},'home'),/href="\/tk\/shops\?tag=banned"[^>]*><b>1 家店已封店/);
   identity.fieldObservedAt = {shop_status:old-5000};
   assert.equal(operatingStatus(a),2);
   assert.equal(scope([a,b],{tag:'banned'}).total,0);
@@ -53,7 +53,7 @@ test('118: link totals span filtered pages, distinguish zero and missing, and ke
 
 test('119: SPS and health stay separate for zero, absent, explicitly unscored, invalid and retained data', () => {
   const shop = site(1,{sps:entry({sps_score:0}),health:entry({health_score:88})});
-  assert.match(html([shop]),/<th scope="col">SPS<\/th><th scope="col">健康分/);
+  assert.match(html([shop]),/data-sort="sps"[^>]+>SPS .+?<\/th><th scope="col"><button[^>]+>健康分 /s);
   assert.match(html([shop]),/<td>0<\/td>\s*<td><b>88<\/b>/);
   shop.summary.sps = entry({sps_score:null});
   assert.match(html([shop]),/—<small>暂无评分/);
@@ -97,7 +97,7 @@ test('120: dashboard links carry scope and count each active, non-ignored store 
   const shops = [a,...others];
   const view = {keyword:'店',region:'MY'};
   const link = pageUrl('shops',{...view,tag:'order_limited'});
-  assert.ok(html(shops,view,'home').includes('href="'+link.replaceAll('&','&amp;')+'">每日上限或限单记录 · 1 家'));
+  assert.ok(html(shops,view,'home').includes('href="'+link.replaceAll('&','&amp;')+'" ><b>每日上限或限单记录 · 1 家'));
   const result = websiteScope(shops,readView(new URL(link,'https://example.invalid')),now);
   assert.deepEqual(result.rows,[a]);
   assert.deepEqual(scope(shops,{...result.view,shelved:'1'}).rows,[others[1]]);

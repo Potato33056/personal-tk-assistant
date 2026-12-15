@@ -2,6 +2,7 @@
 
 从开发源码准备联测网页时，保留 `operations-service` 与 `src` 的相对位置。插件联测 ZIP 不更新主机或证书。下表为脚本默认值，已配置环境沿用主机实际输出的验收地址。
 
+- [2026-12-15 · 数据大盘和原五页 96～116、121～126](../../notes/operations-same-account-handoff.md#ops-dashboard)需同时更新 `index.html`、`server.mjs`、`web.js`、`web.css`、`web-layout.css` 与 `web-*.js`，含 shell、overview、charts、intro。原版账号、外站和网页演示不替代星轨会话。
 - [2026-12-15 · 保证金、在途与回款 130～154](../../notes/operations-same-account-handoff.md#ops-finance)新增 `finance-summary.mjs`、`web-table.js`、`web-money.js`、`web-finance.js`，更新服务、摘要、网页全套模块和样式。代理保留 `/tk/deposits`、`/tk/funds` 与所有筛选参数。配套插件新增两个 `operations-finance-*.js`。版本不匹配不读取新资金项。升级前核对数据范围、备份旧库及服务。本轮未部署。
 - [店铺摘要 117～120、127～129](../../notes/operations-same-account-handoff.md#ops-shop-summary)在 86～93 文件基础上新增同目录 `shop-summary.mjs`。同时更新 `server.mjs`、五个 `web-*.js`、`web.css` 和插件。首次启动增加两列摘要和独立序列，升级前备份程序和旧库。旧网页及已绑定站点没有摘要时，仍保留原有健康数据。此次仅本机模拟验收，未更新主机。
 - 专项 86～93 需配套更新 `server.mjs`、`index.html`、`web.js`、`web.css` 以及 `web-dashboard.js`、`web-details.js`、`web-demo.js`、`web-filters.js`、`web-metrics.js`。`src` 需要同版 `operations-model.js` 和 `operations-ui.js`，一并复制 `shop-health-model.js`、`shop-health-suggestion.js`、`ui-theme.css`、`operations-workspace.css`、`ui-appearance.js`。缺少地区模块时显示代码和绝对时间，缺少建议模块时按纯文本展示，缺少外观资源时保留基础浅色。

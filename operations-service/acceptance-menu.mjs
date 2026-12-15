@@ -79,18 +79,22 @@ test('95: first-phase navigation and website login visibility', async t => {
     await nav.waitFor();
     const links = await nav.locator('a').evaluateAll(nodes => nodes.map(a=>[a.getAttribute('href'),a.textContent.trim()]));
     assert.deepEqual(links,menu);
-    assert.deepEqual(await nav.locator('small').allTextContents(),['店铺','风控']);
+    assert.deepEqual(await nav.locator('summary').allTextContents(),['店铺','风控']);
     assert.equal(await nav.locator('[aria-current="page"]').getAttribute('href'),path);
-    assert.equal(await nav.locator('button,[role=menuitem]').count(),0);
+    assert.equal(await nav.locator('[data-rail-fold]').count(),1);
     assert.equal(await workspace.locator('.web-title h2').innerText(),new Map(menu).get(path));
     assert.equal(await login.isVisible(),false);
   }
 
-  await t.test('all seven direct entries show login alone before a session exists',async () => {
+  await t.test('all seven direct entries show isolated public examples before a session exists',async () => {
     for (const [path] of menu) {
       await direct(path,401);
-      await signedOut();
+      await checkMenu(path);
+      await page.locator('[data-demo-guide]').waitFor();
+      assert.equal(await page.locator('[data-shelf-site],#session:visible,[data-demo-refresh],[data-demo-toggle]').count(),0);
     }
+    await page.locator('#guest-login').click();
+    await signedOut();
   });
   await t.test('sign-in retains the deep link and each direct page marks only its own menu entry',async () => {
     await login.locator('[name=username]').fill(account.username);

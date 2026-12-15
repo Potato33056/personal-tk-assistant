@@ -77,7 +77,7 @@ function locationOfAsset(pathname) {
   if (shopRoutes.includes(pathname) || pathname === '/') return 'operations-service/index.html';
   if (pathname === '/app.js') return 'operations-service/web.js';
   if (pathname === '/app.css') return 'operations-service/web.css';
-  if (/^\/web-[\w-]+\.js$/.test(pathname)) return 'operations-service' + pathname;
+  if (/^\/web-[\w-]+\.(?:js|css)$/.test(pathname)) return 'operations-service' + pathname;
   if (/^\/src\/[\w-]+\.(js|css)$/.test(pathname)) return pathname.slice(1);
   if (/^\/(operations|ui)-[\w-]+\.(js|css)$/.test(pathname)) return 'src' + pathname;
 }
@@ -162,7 +162,7 @@ try {
   const activeDialog = () => dialogs().last();
   const refresh = () => el('#session [data-action=refresh]').click();
   const appearance = name => el('#appearance select[name=' + name + ']');
-  const nav = pathname => workspace.locator('a[href=' + JSON.stringify(pathname) + ']').first();
+  const nav = pathname => el('.web-nav a[href=' + JSON.stringify(pathname) + ']').first();
   const form = el('[data-ops-filter-form]');
   const filters = name => form.locator('[name=' + name + ']');
   const submitFilters = () => form.locator('button[type=submit]').click();
@@ -179,6 +179,7 @@ try {
   }
 
   async function open(pathname) {
+    if(!await nav(pathname).isVisible()) await nav(pathname).locator('xpath=ancestor::details/summary').click();
     await nav(pathname).click();
     await expectPath(pathname);
   }
@@ -221,6 +222,83 @@ try {
 
   // Authentication changes come only from the intercepted, synthetic service.
   await page.goto(origin + '/tk');
+  await shown(el('#guest-login'));
+  const overviewWidth=async (w,layout,expected)=>{
+    await page.setViewportSize({width:w,height:w>2000?1306:900});
+    await overflow('overview-'+layout,w);
+    const {x,width}=await el('.overview-tasks').boundingBox();
+    assert.ok(Math.abs(expected[0]-x)<=12 && Math.abs(expected[1]-width)<=12,JSON.stringify({x,width,w,expected}));
+    assert.equal(await el('main').getAttribute('data-layout'),layout);
+    await page.mouse.move(1,1);
+    await capture('overview-'+layout+'-'+w);
+  };
+  assert.equal(await el('.overview-task').count(),5);
+  assert.deepEqual(await el('.overview-cards').first().locator('strong').allTextContents(),['7','4','1','3']);
+  assert.deepEqual(await el('.overview-cards').last().locator('strong').allTextContents(),['15','5','11','—']);
+  await overviewWidth(1280,'top',[20,1230]);
+  await overviewWidth(2560,'top',[463,1624]);
+  await el('button[data-layout]').click();
+  await overviewWidth(2560,'rail',[579,1624]);
+  await el('[data-rail-fold]').click();
+  await overviewWidth(2560,'fold',[497,1624]);
+  await open('/tk/health');
+  assert.equal(await nav('/tk/health').getAttribute('aria-current'),'page');
+  await el('[data-rail-fold]').click();
+  await el('button[data-layout]').click();
+  await open('/tk');
+  await page.setViewportSize({width:1440,height:900});
+  await page.screenshot({path:path.join(out,'overview-full.png'),fullPage:true,animations:'disabled'});
+  screenshots.push('overview-full.png');
+  await el('.overview a[href="/tk/shops?tag=normal"]').click();
+  assert.equal(await el('[data-ops-shop]').count(),4);
+  await page.goBack();
+  await el('.overview a[href="/tk/shops?tag=second_review"]').click();
+  assert.equal(await el('[data-ops-shop]').count(),1);
+  await page.goBack();
+  await el('.trend-bars a').filter({hasText:'违规扣分'}).click();
+  await expectPath('/tk/violations',{punishment:'违规扣分'});
+  assert.equal(await el('[data-ops-record]').count(),20);
+  assert.match(await el('.web-pages').innerText(),/共 27 条/);
+  await page.goBack();
+  await el('.recent-row').first().click();
+  await expectPath('/tk/violations',{shop:'demo-SG',keyword:'V-SG-0'});
+  assert.equal(await el('[data-ops-record]').count(),1);
+  await el('[data-ops-record]').click();
+  const box=await activeDialog().boundingBox();
+  assert.equal(box.x+box.width,1440);
+  await page.keyboard.press('Escape');
+  assert.equal(await el('[data-ops-record]').evaluate(b=>b===document.activeElement),true);
+  await open('/tk/health');
+  await el('[data-quick-filter=kind][value=severe]').click();
+  assert.equal(await el('[data-ops-health]').count(),3);
+  await el('[data-quick-filter=kind][value=""]').click();
+  await el('[data-sort=health]').click();
+  assert.equal(await el('[data-ops-health]').first().getAttribute('data-ops-health'),'demo-VN');
+  await el('[data-search-shop]').fill('北美');
+  assert.match(await el('.web-chooser small').innerText(),/匹配 1 家/);
+  await filters('shop').selectOption('demo-US');
+  await el('[data-search-shop]').fill('不存在的店铺');
+  assert.match(await el('.web-chooser small').innerText(),/没有匹配/);
+  assert.equal(await filters('shop').inputValue(),'demo-US');
+  await submitFilters();
+  await el('[data-ops-shop]').hover();
+  await shown(el('.web-copy-panel'));
+  assert.match(await el('.web-copy-panel').innerText(),/北美家居店/);
+  await el('.web-copy-panel [data-copy="code"]').click();
+  assert.match(await el('.web-copy-panel small').innerText(),/已复制|复制失败/);
+  await open('/tk/intro');
+  await el('[data-intro="2"]').click();
+  await shown(el('.intro-feature article:visible').filter({hasText:'冻结'}));
+  await el('[data-site="2"]').click();
+  const globe=el('.intro-world svg');
+  const geometry=await globe.locator('path').getAttribute('d');
+  await globe.press('ArrowRight');
+  assert.notEqual(await globe.locator('path').getAttribute('d'),geometry);
+  await capture('intro-globe');
+  await open('/tk');
+  assert.deepEqual(state.requests,[{action:'overview',method:'GET'}]);
+  checks.push('访客只读，双布局及折叠宽度、店铺四卡、图表跳转、抽屉焦点、严重筛选、排序、店铺检索与复制、介绍地球');
+  await el('#guest-login').click();
   await shown(el('#login'));
   await el('#login [name=username]').fill(account.username);
   await el('#login [name=password]').fill('错误样本');
@@ -601,7 +679,9 @@ try {
   await shown(info.filter({hasText:'已搁置 2 个站点'}));
   assert.equal(await shopButton(first).count(),0);
   await shown(shopButton(second));
-  assert.deepEqual(await el('.ops-metrics strong').allTextContents(),['25','23','24','24']);
+  assert.deepEqual(await el('.ops-metrics strong').allTextContents(),['23','—','22','—']);
+  assert.match(await el('.ops-metrics').innerText(),/已绑定 25 家 · 搁置 2 家/);
+  assert.match(await el('.ops-metrics').innerText(),/有健康数据 24 家/);
   await open('/tk');
   assert.equal(await violationsCard.locator('strong').innerText(),'1');
   assert.equal(await reviewsCard.locator('strong').innerText(),'1');

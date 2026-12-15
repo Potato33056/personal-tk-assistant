@@ -54,23 +54,35 @@ export function demoShops(now) {
     const key = 'demo-' + region;
     const observedAt = now - (index + 1) * 600000;
     const section = {observedAt, complete:true, attempt:'complete'};
-    const violations = Array.from({length:6}, (_, n) => {
-      const sequence = n * examples.length + index;
+    // Explicit sample labels stay here. They are not translations of seller
+    // status codes or a formula for deriving the website's review rates.
+    const sample = {second:index===4, novice:[2,4].includes(index), accu:index===1,
+      total:[130,412,96,268,184,75,18][index], rate:[0.4,0.9,4.2,3.1,5.8,10.7,5.6][index]};
+    const counts=[2,6,6,10,8,7,3];
+    const violations = Array.from({length:counts[index]}, (_, n) => {
+      const sequence = counts.reduce((sum,count,i)=>sum+Math.min(count,n)+Number(i<index && count>n),0);
       const open = sequence < 12;
+      const severe = [2,4,5,11,12].includes(sequence);
+      const age = sequence < 11 ? sequence * 0.59 + .12 : 7.2 + Math.floor((sequence-11)/3)*2.8 + [0,.28,1.6][sequence%3];
+      const penalties = [sequence < 27 && '违规扣分', sequence % 3===0 && '商品冻结',
+        sequence % 5===2 && '降曝光', sequence % 8===3 && '商品下架', sequence===4 && '限单',
+        sequence===5 && '资金提现冻结',sequence===5 && '店铺暂停'].filter(Boolean);
       return {
-        record_id:'V-' + region + '-' + n, create_time:now - (sequence + 1) * 3600000,
-        type:sequence < 5 ? '严重违规' : '政策合规', reason:n % 2 ? '商品规格信息不一致' : '商品图片与说明不一致',
-        punishment:n % 2 ? '商品冻结' : '商品下架', can_appeal:open,
+        record_id:'V-' + region + '-' + n, create_time:Math.round(now - age * day),
+        type:severe ? '严重违规' : sequence === 31 ? '其他' : ['政策合规','订单履约','政策合规','服务指标'][sequence%4],
+        reason:['商品规格信息不一致','发货信息未按时更新','商品图片与说明不一致','客服回复超时','商品尺寸信息缺失','商品信息需核对','退货地址不完整'][sequence%7],
+        product_id:'P-' + region + '-' + n, affected_countries:[region],
+        punishment:penalties.join('；') || '仅通知', can_appeal:open,
         appeal_deadline:open ? now + (sequence < 4 ? (sequence + 1) * 0.6 : sequence + 1) * day : null,
         appeal_status_label:open ? '未申诉' : sequence < 15 ? '申诉中' : '无需申诉',
-        suggestion:'请核对商品图片、规格及详情页中的说明。'
+        suggestion:'请在卖家中心核对该条模拟记录和相关材料。'
       };
     });
-    const reviews = Array.from({length:4}, (_, n) => ({
+    const reviews = Array.from({length:[1,6,4,9,11,8,1][index]}, (_, n) => ({
       review_id:'R-' + region + '-' + n, review_time:now - (n + 1) * day, star_level:1 + n % 2,
-      is_replied:!index || n === 3, product_name:'便携水杯', product_id:'P-' + region + '-' + n,
+      is_replied:n >= [0,1,2,3,5,6,1][index], product_name:'便携水杯', product_id:'P-' + region + '-' + n,
       review_text:n % 2 ? '收到的颜色与图片不同。' : '杯盖有划痕。',
-      reply_text:!index || n === 3 ? '已收到您的反馈，我们会核对商品。' : ''
+      reply_text:n >= [0,1,2,3,5,6,1][index] ? '已收到您的反馈，我们会核对商品。' : ''
     }));
     const summary = region === 'ID' ? undefined : {
       count:{observedAt,value:{count:[120,83,52,16,0,24][index]}},
@@ -79,7 +91,7 @@ export function demoShops(now) {
       ...(region === 'MY' ? {growth:{observedAt,value:{order_limit:30}}} : {}),
       ...(region === 'PH' ? {growth:{observedAt,value:{order_limit:0}}} : {})
     };
-    return {key, name, region, remark, sellerId:'DEMO-' + region, shopCode:'EX-' + region, ignored:false,
+    return {key, name, region, remark, sample, sellerId:'DEMO-' + region, shopCode:'EX-' + region, ignored:false,
       summary:{...summary,...sampleFinance(region,index,now)},
       snapshot:{score:{...section,value:score}, shop_status:region === 'VN' ? 3 : 2,
         violations:{...section, records:violations,total:violations.length},

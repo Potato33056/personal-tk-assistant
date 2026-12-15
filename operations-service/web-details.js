@@ -4,6 +4,7 @@ import {suggestionContent} from '../src/shop-health-suggestion.js';
 import {shopName, officialName, shopCode, regionName, appealLabel, records, pageUrl} from './web-filters.js';
 import {healthScore} from './web-metrics.js';
 import {when} from './web-table.js';
+import {deadlineText} from './web-charts.js';
 
 const recent = (rows,key) => [...rows].sort((a,b) => operationsTimestamp(b[key]) - operationsTimestamp(a[key]));
 const shopLink = (shop,page) => e(pageUrl(page,{shop:shop.key}));
@@ -40,27 +41,29 @@ function menu(shop) {
     <a href="${e(pageUrl('shops',{shop:shop.key,shelved:shop.shelved?'1':''}))}">店铺管理</a></div>${summaryTimes(shop)}`;
 }
 
-function violation(shop,r) {
+function violation(shop,r,now) {
   const appeal = r.can_appeal === true ? '是' : r.can_appeal === false ? '否' : '—';
   return `<p>${e(shopName(shop))} · ${e(regionName(shop))} · ${when(r.create_time)}</p>
     <h3>${e(r.type || '违规记录')}</h3><p>${e(r.reason || '—')}</p>
     <h3>官方处理建议</h3><div class="web-advice"></div>
-    <dl>${field('处罚',r.punishment || '—')}
+    <h3>违规详情</h3>
+    <dl>${field('处罚原文',r.punishment || '—')}
       ${r.product_id ? field('违规商品 ID',r.product_id) : ''}
       ${Array.isArray(r.affected_countries) && r.affected_countries.length ? field('影响国家',r.affected_countries.join('、')) : ''}
       ${field('申诉状态',appealLabel(r))}${field('可申诉',appeal)}
-      ${field('申诉截止',when(r.appeal_deadline))}${field('违规记录 ID',r.record_id)}
+      ${field('申诉截止',[when(r.appeal_deadline),deadlineText(r,now)].filter(Boolean).join(' · '))}${field('违规记录 ID',r.record_id)}
       ${r.enforcement_plan_id ? field('执法 ID',r.enforcement_plan_id) : ''}</dl>
     <div class="web-note">违规最近同步 ${sectionStatus(shop.snapshot?.violations,when)}</div>`;
 }
 function reviewItem(r) {
   const images = reviewImages(r);
+  const product=[r.product_name,r.product_id,r.sku_specification || r.sku_id].filter(Boolean).join(' · ');
   return `<article class="web-item">
+    ${product ? `<b class="web-product">${e(product)}</b>` : ''}
+    ${images ? `<div class="web-images">${images}</div>` : ''}
     <div class="web-between"><strong>${e(r.star_level)} 星差评</strong><span>${reply(r)} · ${when(r.review_time)}</span></div>
     <p class="web-original">${e(r.review_text || '暂无评价内容')}</p>
     ${r.reply_text ? `<p class="web-original">店铺回复　${e(r.reply_text)}</p>` : ''}
-    <p>${e([r.product_name,r.product_id,r.sku_specification || r.sku_id].filter(Boolean).join(' · '))}</p>
-    ${images ? `<div class="web-images">${images}</div>` : ''}
     <small>订单 ID ${e(r.order_id || '—')} · 评价 ID ${e(r.review_id)}</small></article>`;
 }
 function unrepliedRows(scope,shop,all) {
@@ -178,7 +181,7 @@ export function handleDetails(host,scope,button) {
   if (opsRecord) {
     const record = records(shop,'violations').find(r=>String(r.record_id) === opsRecord);
     if (record) {
-      const dialog = openDialog(host,button,'违规详情',violation(shop,record),'violation');
+      const dialog = openDialog(host,button,'违规详情',violation(shop,record,scope.now),'violation');
       suggestionContent(dialog.querySelector('.web-advice'),record.suggestion || '');
     }
   }

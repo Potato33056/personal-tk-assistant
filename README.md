@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-15 · 数据大盘和原五页 96～116、121～126，开发版。** 官网公开演示对照已补双导航、未登录示例、五类待办、店铺盘面、并排资金和差评、风险四图、最近违规及原多店表。普通差评率、二审和商品风险依赖另列。见[开发交接](notes/operations-same-account-handoff.md#ops-dashboard)和[本机验收](notes/ui-acceptance-checklist.md#ops-dashboard)。
+
 **2026-12-15 · 保证金、在途与回款 130～154，开发版。** 配套插件读取已绑定店铺的商品首屏后，网页可从「店铺」进入「保证金管理」「在途资金」，首页可按币种看保证金、定位需补缴的店。人工标记、导出契约及估算汇率来源待核。仅本机模拟，未更新比特 R5、广州或正式包。见[开发交接](notes/operations-same-account-handoff.md#ops-finance)和[本机验收](notes/ui-acceptance-checklist.md#ops-finance)。
 
 **2026-12-15 · 店铺摘要 117～120、127～129，开发版。** 已绑定店铺在插件商品管理读取首屏后，店铺管理可查看链接数、SPS、经营状态和每日上限，点击店名核对各项时间。大盘可筛到有每日上限或限单记录的店铺。成长码含义和双机自然计时待核。资金仅有模拟保存测试。见[开发交接](notes/operations-same-account-handoff.md#ops-shop-summary)和[本机验收](notes/ui-acceptance-checklist.md#ops-shop-summary)。需配套更新服务、网页和插件，未部署或发包。

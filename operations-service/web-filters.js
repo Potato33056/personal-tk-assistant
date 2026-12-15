@@ -1,8 +1,8 @@
 import {operationsTimestamp} from '../src/operations-model.js';
 import {shopState} from '../src/operations-ui.js';
 import {healthCountryName} from '../src/shop-health-model.js';
-import {healthScore, operatingStatus, orderLimits, webMetrics} from './web-metrics.js';
-import {financeScope} from './web-money.js';
+import {healthScore, linkCount, storeLabels, webMetrics} from './web-metrics.js';
+import {depositRow, financeScope} from './web-money.js';
 import {demoRates} from './web-demo.js';
 
 export const pages = {home:'数据大盘', intro:'功能介绍', shops:'店铺管理', health:'健康与评价',
@@ -12,9 +12,10 @@ export const regionName = shop => healthCountryName(shop.region) || '—';
 export const pageSize = 20;
 const common = ['keyword', 'region', 'status'];
 const finance = ['shop','currency','closed','shelf','sort','size'];
-const fields = {home:[...common,'groupSort','groupDirection'], intro:[], shops:[...common,'shop','tag','shelved'], health:[...common,'shop','unreplied','kind','sort'],
+const sortable = ['sort','direction'];
+const fields = {home:[...common,'groupSort','groupDirection'], intro:[], shops:[...common,'shop','tag','shelved',...sortable], health:[...common,'shop','unreplied','kind',...sortable],
   deposits:[...finance,'issue','withdraw','direction','groupSort','groupDirection'], funds:finance,
-  violations:[...common,'shop','period','appeal','dueDays','kind','reason','punishment','sort','storeQuery','unreplied','storeKind']};
+  violations:[...common,'shop','period','appeal','dueDays','kind','reason','punishment',...sortable,'storeQuery','unreplied','storeKind']};
 const day = 86400000;
 const paramName = key => key === 'period' ? 'days' : key;
 export const appealOptions = ['未申诉','申诉中','申诉成功','申诉失败（可再申诉）','申诉失败（不可再申诉）','已过期','无需申诉'];
@@ -25,7 +26,10 @@ export const officialName = shop => shop.summary?.identity?.value?.shop_name || 
 export const shopName = shop => shop.remark || officialName(shop);
 export const shopCode = shop => shop.summary?.identity?.value?.shop_code || shop.shopCode;
 export const records = (shop,type) => shop.snapshot?.[type]?.records || [];
-const number = value => Number.isFinite(value) ? value : -Infinity;
+export const punishments = record=>[...new Set(String(record.punishment||'').split(/[；;\n]+/).map(t=>t.trim()).filter(Boolean))];
+export const knownAppeal = record => appealOptions.includes(record.appeal_status_label) || isPending(record);
+export const completeSection = section => Array.isArray(section?.records) && section.complete !== false && !(section.total > section.records.length);
+export const completeAppeals = section => completeSection(section) && section.records.every(knownAppeal);
 const time = (record,key) => operationsTimestamp(record[key]);
 const contains = (term, values) => !term || values.some(v => v != null && String(v).toLowerCase().includes(term));
 
@@ -37,7 +41,7 @@ export function readView(url) {
   if (page === 'violations') {
     if (!['3','30'].includes(view.dueDays)) view.dueDays = '';
     if (!['7','30','90'].includes(view.period)) view.period = '';
-    if (view.dueDays) view.sort = 'deadline';
+    if (view.dueDays && !view.direction) view.sort = 'deadline';
   }
   return view;
 }
@@ -65,12 +69,30 @@ function filterViolations(metrics, view, now) {
     if (view.period && !(created > 0 && created >= now - Number(view.period) * day && created <= now)) return false;
     if (view.kind === 'severe' && !isSevere(r)) return false;
     if (view.appeal === 'pending' ? !isPending(r) : view.appeal && appealLabel(r) !== view.appeal) return false;
-    if (view.punishment && r.punishment !== view.punishment || view.reason && r.reason !== view.reason) return false;
+    if (view.punishment && r.punishment !== view.punishment && !punishments(r).includes(view.punishment) ||
+        view.reason && r.reason !== view.reason) return false;
     return contains(term, [r.type, r.reason, r.product_id, r.record_id]);
   });
-  return rows.sort(({record:a},{record:b}) => view.sort === 'deadline' || view.dueDays
-    ? (time(a,'appeal_deadline') || Infinity) - (time(b,'appeal_deadline') || Infinity)
-    : time(b,'create_time') - time(a,'create_time'));
+  const deadline = view.sort === 'deadline';
+  return sortBy(rows,row=>time(row.record,deadline?'appeal_deadline':'create_time') || null,view.direction || (deadline?'asc':'desc'));
+}
+
+// Keep ties in source order and unavailable values last in either direction.
+export function sortBy(rows,read,direction) {
+  const sign = direction==='asc'?1:-1;
+  const pairs = rows.map(row=>({row,value:read(row)}));
+  pairs.sort(({value:a},{value:b})=>a==null ? Number(b!=null) : b==null ? -1 : a===b ? 0 : (a<b?-1:1)*sign);
+  return pairs.map(pair=>pair.row);
+}
+function sortStores(rows,view,byStore) {
+  const health = view.page==='health';
+  if (!health && view.page!=='shops') return rows;
+  const score = shop=>healthScore(shop)?.value;
+  const available = health ? {health:score, violations:s=>s.snapshot?.violations?.records?.length,
+    reviews:s=>s.snapshot?.reviews?.records ? byStore.get(s.key)?.reviews.length : null, latest:s=>latestViolation(s) || null} :
+    {health:score,links:linkCount,sps:s=>s.summary?.sps?.value?.sps_score,deposit:s=>depositRow(s).balance};
+  const read = Object.hasOwn(available,view.sort) ? available[view.sort] : health ? score : null;
+  return read ? sortBy(rows,read,view.sort==='health_asc'?'asc':view.direction) : rows;
 }
 
 // Resolve the whole authorization before applying any site filters or pagination.
@@ -114,8 +136,13 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
   const selected = shops.filter(shop => {
     if (view.shop && shop.key !== view.shop || view.region && shop.region !== view.region) return false;
     if (view.status && shopState(shop) !== view.status) return false;
-    if (view.tag === 'banned' && operatingStatus(shop) !== 3) return false;
-    if (view.tag === 'order_limited' && (shop.ignored || !orderLimits(shop).relevant)) return false;
+    if (view.tag) {
+      const tags = storeLabels(shop,demo);
+      if (view.tag === 'order_limited' && (shop.ignored || !tags.limited)) return false;
+      if (view.tag === 'second_review' && !tags.second || view.tag === 'normal' && !tags.normal ||
+          view.tag === 'banned' && !tags.banned || view.tag==='novice' && !tags.novice ||
+          view.tag==='accu' && !tags.accu || view.tag==='attention' && !tags.attention) return false;
+    }
     const storeKind = view.page === 'health' ? view.kind : view.storeKind;
     if (storeKind === 'severe' && !records(shop,'violations').some(isSevere)) return false;
     return contains(term, [shop.name, shop.remark, officialName(shop), shopCode(shop), shop.shopCode, shop.sellerId, shop.region, regionName(shop)]);
@@ -129,21 +156,14 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
     stores = selected.filter(shop => metrics.reviewStores.has(shop.key));
     metrics = webMetrics(stores, now);
   }
-  if (view.page === 'health') {
-    const value = shop => {
-      const score = healthScore(shop)?.value;
-      if (view.sort === 'health_asc') return Number.isFinite(score) ? -score : -Infinity;
-      return number(score);
-    };
-    stores.sort((a,b) => value(b) - value(a));
-  }
+  stores = sortStores(stores,view,byStore);
   // The shelf tabs switch lists only. Keep the four metrics on the same site scope.
   const rows = view.page === 'violations' ? filterViolations(metrics, view, now) :
     view.page === 'shops' ? stores.filter(shop => (shop.shelved === true) === (view.shelved === '1')) : stores;
   const total = rows.length, pageCount = Math.max(1, Math.ceil(total/pageSize));
   view.index = Math.min(view.index || 1, pageCount);
   const visible = rows.slice((view.index-1)*pageSize, view.index*pageSize);
-  return {view, shops, stores, rows, visible, total, pageCount, metrics, byStore, now};
+  return {view, shops, stores, rows, visible, total, pageCount, metrics, byStore, now, demo};
 }
 
 export function latestViolation(shop) {

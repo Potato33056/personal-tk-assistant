@@ -87,24 +87,6 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .operations { --rail: 180px; --web-gap: var(--xg-gap,16px); --web-pad: var(--xg-pad,20px) }
 .operations button:disabled { cursor: not-allowed }
 .operations a { text-underline-offset: 3px }
-.web-nav {
-  display: flex; flex-direction: column; gap: 4px; position: fixed; inset: 0 auto 0 0;
-  width: var(--rail); overflow: auto; padding: 20px 12px; background: var(--xg-nav,#121f37); color: #d4dfef;
-}
-.web-nav strong { font-size: 19px; line-height: 28px; padding: 0 12px 18px; color: white }
-#workspace .web-nav small { margin: 16px 12px 4px; color: #b4c4db }
-#workspace :is(.ops-filters,.ops-metrics,.web-first .operations-controls) { margin-block: 0 }
-.web-nav a {
-  display: flex; align-items: center; gap: 10px; color: inherit; padding: 0 12px;
-  min-height: 40px; border-radius: var(--xg-control-radius,7px); text-decoration: none;
-}
-.web-nav a:hover { color: white; background: rgb(255 255 255 / 9%) }
-.web-nav a[aria-current] { background: var(--button-bg); color: white; font-weight: 600 }
-.web-nav a:focus-visible { outline-color: white }
-@media (min-width: 1001px) {
-  .operations:has(#workspace:not([hidden])) { padding-left: calc(var(--rail) + var(--xg-gutter,24px)); max-width: calc(1440px + var(--rail)) }
-  .operations:has(#workspace:not([hidden])) .web-header h1 span { display: none }
-}
 .web-title, .web-between, .web-pages, .web-first, .web-dialog > :is(header,footer) {
   display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between;
 }
@@ -132,8 +114,6 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .web-check { display: flex; gap: 6px; align-items: center; font-size: 13px }
 #workspace .web-check input { width: 16px; min-height: 16px; margin: 0; accent-color: var(--accent); flex: none }
 .web-title a { margin-left: auto }
-.web-shortcuts { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px }
-.web-shortcuts a { display: inline-flex; align-items: center; min-height: 32px }
 .operations .web-list .ops-foot { padding-top: 0 }
 .operations .web-list .ops-notice { margin: 0 var(--web-pad) var(--web-gap) }
 .operations .web-links-total b { font-size: 14px; color: var(--accent); overflow-wrap: anywhere }
@@ -182,13 +162,6 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .operations .web-shelf li + li { margin-top: 8px }
 .web-item { display: grid; gap: 6px; grid-template-columns: minmax(0,1fr); padding-block: 12px; border-top: 1px solid var(--line) }
 .web-item button { justify-self: start }
-.operations .money-due {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; text-decoration: none;
-  padding: var(--xg-row-pad,12px) var(--web-pad); font-size: 13px;
-}
-.money-due strong { color: var(--ink); font-size: 14px }
-.money-due span { color: var(--muted); flex: 1 1 220px }
-.operations .money-due:hover { background: var(--accent-wash) }
 .operations .money-note { font-size: 13px; color: var(--muted); line-height: 20px }
 .operations .money-stats .ops-stat strong { overflow-wrap: anywhere }
 .operations .web-sort {
@@ -220,11 +193,6 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .operations .money-detail-title .ops-warning { color: var(--xg-warning,#9b5600) }
 .operations .money-inline .operations-scroll table { min-width: 0 }
 .operations .money-inline :is(td,th):first-child { min-width: auto }
-@media (max-width: 1000px) {
-  .operations .web-nav { width: auto; position: static; flex-direction: row; flex-wrap: wrap; padding: 6px; border-radius: var(--xg-panel-radius,12px); margin-bottom: var(--web-gap) }
-  .operations .web-nav :is(strong,small,svg) { display: none }
-  .operations .web-nav a { justify-content: center; padding-inline: 8px; flex: 1 1 auto }
-}
 @media (max-width: 680px) {
   .operations .web-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) }
   .operations .web-filters :is(input[type=search],select[name=tag],.web-check) { grid-column: 1/-1; width: 100% }

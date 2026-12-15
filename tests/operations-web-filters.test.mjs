@@ -65,7 +65,7 @@ test('health scores sort before pagination, including zero ahead of missing scor
 test('homepage links count scores strictly below 90 and open the verified sort and time ranges', () => {
   const shops = [shop('90',{score:90}),shop('missing'),shop('89',{score:89}),shop('zero',{score:0})];
   const html = renderWebsite(scope(shops,'home',{}), {demo:false,empty:false});
-  assert.ok(html.includes('href="/tk/health?sort=health_asc">健康分低于 90 · 2 家'));
+  assert.match(html,/href="\/tk\/health\?sort=health_asc">[^]*?<strong>2<\/strong><small>健康分低于 90 · 2 家/);
   assert.ok(html.includes('href="/tk/violations?days=7"'));
   assert.deepEqual(scope(shops,'health',{sort:'health_asc'}).stores.map(shop=>shop.sellerId),['zero','89','90','missing']);
 });
