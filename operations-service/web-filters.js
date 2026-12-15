@@ -7,8 +7,8 @@ import {demoRates} from './web-demo.js';
 
 export const pages = {home:'数据大盘', intro:'功能介绍', shops:'店铺管理', health:'健康与评价',
   deposits:'保证金管理', funds:'在途资金', violations:'违规记录',products:'侵权商品',keywords:'侵权词库','penalty-library':'判罚库与品牌词',
-  selection:'TK截流选品',ads:'TikTok 广告','ads/rules':'自动规则'};
-export const restrictedPages = new Set(['selection','ads','ads/rules']);
+  selection:'TK截流选品',ads:'TikTok 广告','ads/rules':'自动规则','ads/publish':'发布到 TikTok','ads/bc':'商务中心'};
+export const restrictedPages = new Set(['selection','ads','ads/rules','ads/publish','ads/bc']);
 export const pathFor = page => page === 'home' ? '/tk' : '/tk/' + page;
 export const regionName = shop => healthCountryName(shop.region) || '—';
 export const pageSize = 20;
@@ -19,7 +19,7 @@ const fields = {home:[...common,'groupSort','groupDirection'], intro:[], shops:[
   deposits:[...finance,'issue','withdraw','direction','groupSort','groupDirection'], funds:finance,
   products:['keyword','shop','tab','penalized','include','removed','level','size',...sortable],
   keywords:['keyword','audience','audit','size'],'penalty-library':['keyword','region','status','size',...sortable],
-  selection:[],ads:[],'ads/rules':[],
+  selection:[],ads:[],'ads/rules':[],'ads/publish':['tab'],'ads/bc':[],
   violations:[...common,'shop','period','appeal','dueDays','kind','reason','punishment',...sortable,'storeQuery','unreplied','storeKind']};
 const day = 86400000;
 const paramName = key => key === 'period' ? 'days' : key;
@@ -43,6 +43,7 @@ export function readView(url) {
   const view = {page, index: Math.max(1, Math.trunc(Number(url.searchParams.get('page'))) || 1)};
   for (const key of fields[page]) view[key] = (url.searchParams.get(paramName(key)) || '').trim();
   if (page === 'shops' && view.shelved !== '1') view.shelved = '';
+  if (page === 'ads/publish' && !['data','accounts'].includes(view.tab)) view.tab='';
   if (page === 'violations') {
     if (!['3','30'].includes(view.dueDays)) view.dueDays = '';
     if (!['7','30','90'].includes(view.period)) view.period = '';

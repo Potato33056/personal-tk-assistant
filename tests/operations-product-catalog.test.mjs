@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readInfringementCache,parseInfringementReceipt,checkPendingInfringement,infringementKey} from '../src/operations-infringement-result.js';
 import {productRisk,applyIdenticalWarnings} from '../operations-service/product-risk.mjs';
-import {catalogView,parseKeywordRows,riskTotals} from '../operations-service/web-product-model.js';
+import {catalogView,parseKeywordRows,riskTotals,importPersonalKeywords} from '../operations-service/web-product-model.js';
 import {demoCatalog} from '../operations-service/web-product-demo.js';
 import {demoShops} from '../operations-service/web-demo.js';
 import {readView,pageUrl,websiteScope} from '../operations-service/web-filters.js';
@@ -87,6 +87,33 @@ test('169–174 comma syntax, case-insensitive local deduplication, retained com
     const page=catalogView(data,{page:'penalty-library',sort:'occurrences',direction});
     assert.equal(page.visible.at(-1).occurrences,null);
   }
+});
+
+test('170 website import recognizes both separators, batches after deduplication and never retries unknown writes',async()=>{
+  const terms=parseKeywordRows('\ufeff词一｜理由,二\r词二,理由｜三\r\nABC\nabc,已重复\n,缺词\n｜缺词','默认');
+  assert.deepEqual(terms,[{keyword:'词一',violationReason:'理由,二'},{keyword:'词二',violationReason:'理由｜三'},
+    {keyword:'ABC',violationReason:'默认'}]);
+  const rows=Array.from({length:2001},(_,i)=>({keyword:'词'+i,violationReason:''}));
+  const calls=[],history=[];
+  const send=async(path,{rows})=>{
+    assert.equal(path,'keywords/import');
+    calls.push(rows.length);
+    return {saved:rows.length-1,duplicates:1};
+  };
+  const progress=(...totals)=>history.push(totals);
+  await importPersonalKeywords(rows,send,progress,()=>true);
+  assert.deepEqual(calls,[1000,1000,1]);
+  assert.deepEqual(history,[[999,1],[1998,2],[1998,3]]);
+  calls.length=history.length=0;
+  await importPersonalKeywords(rows,send,progress,()=>calls.length===0);
+  assert.deepEqual(calls,[1000]);
+  calls.length=history.length=0;
+  await assert.rejects(importPersonalKeywords(rows,async(...args)=>{
+    const answer=await send(...args);
+    return calls.length===2?{saved:0,duplicates:0}:answer;
+  },progress,()=>true),/未收到完整/);
+  assert.deepEqual(calls,[1000,1000]);
+  assert.deepEqual(history,[[999,1]]);
 });
 
 test('160–165 only numeric seller IDs on a known site can expose an edit link; unsafe rendering is escaped',()=>{

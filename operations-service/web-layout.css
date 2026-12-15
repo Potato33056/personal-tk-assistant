@@ -49,6 +49,26 @@ main.operations {
 .operations .web-auth-required svg { color:var(--accent) }
 .operations .web-auth-required p { color:var(--muted); margin:0; max-width:44em }
 .operations .web-auth-required h3 { font-size:18px }
+.operations:not([data-layout=fold]) .web-nav [data-nav-badge]::after {
+  content:attr(data-nav-badge); margin-left:auto; padding:2px 5px; border-radius:4px;
+  color:var(--accent); background:var(--soft); font-size:11px; line-height:1.25; white-space:nowrap;
+}
+.operations[data-layout=rail] .web-nav [data-nav-badge]::after { color:inherit; background:rgb(255 255 255 / 13%) }
+.operations .web-ads { display:grid; gap:var(--web-gap); min-width:0; grid-template-columns:minmax(0,1fr) }
+.operations .web-ads p,.operations .web-ads small { margin:0; color:var(--muted); line-height:1.65 }
+.operations .web-ads [data-bc-status]:empty { display:none }
+.operations .web-ads [data-bc-refresh] { display:inline-flex; gap:6px; align-items:center }
+.operations .web-ads .web-ads-tabs { width:fit-content; max-width:100% }
+.operations .web-ads .ads-symbol { display:grid; place-items:center; border-radius:14px; width:54px; height:54px; background:var(--soft) }
+.operations .web-ads .web-ads-empty { padding-block:clamp(34px,8vh,100px); gap:10px }
+.operations .web-ads .web-ads-empty :is(a,button) { margin-top:8px }
+.operations #workspace .web-ads-link { display:inline-flex; align-items:center; min-height:var(--xg-control-height,36px);
+  color:var(--xg-button-text); background:var(--xg-button-bg); padding:6px 16px; border-radius:var(--xg-control-radius,7px); text-decoration:none }
+.operations #workspace .web-ads-link:hover { text-decoration:underline }
+@media(max-width:520px) {
+  .operations #workspace .web-ads-link { min-height:44px }
+  .operations #workspace .web-ads-tabs button { padding-inline:9px }
+}
 .operations #site-tools section { right: 0; left: auto; padding: var(--web-pad); width: min(360px,90vw); line-height: 22px }
 #site-tools p { margin-block: 8px; color: var(--muted) }
 #site-tools a { margin-right: 12px }
@@ -201,7 +221,10 @@ main.operations {
 .operations .catalog-evidence figure { display:grid; align-content:start; gap:12px; margin:0; overflow-wrap:anywhere }
 .operations .catalog-evidence :is(svg,img) { width:100%; height:210px; object-fit:contain }
 .operations .web-catalog-image :is(svg,img) { display:block; margin:auto; width:min(100%,560px); max-height:65vh; object-fit:contain }
-.operations .word-form,.operations .word-form label { display:grid; gap:10px }
+.operations .word-form,.operations .word-form label { display:grid; grid-template-columns:minmax(0,1fr); gap:10px }
+.operations .word-form :is(input,textarea) { min-width:0; max-width:100% }
+.operations .word-form input[type=file] { width:100%; padding:6px; font:inherit }
+.operations .word-form input::file-selector-button { background:var(--soft); color:var(--accent); border:none; border-radius:5px; padding:5px 9px; cursor:pointer }
 .operations .word-form textarea { border:1px solid var(--control-line); padding:10px; color:var(--ink); background:var(--surface); border-radius:6px; font:inherit; resize:vertical }
 .operations .word-form :is(p,span) { margin:0; color:var(--muted); overflow-wrap:anywhere }
 .operations .word-form footer { display:flex; justify-content:flex-end; gap:10px }

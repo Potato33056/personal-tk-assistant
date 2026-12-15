@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-15 · 运营中心登录后复核。** 从 `6903602` 接续，见[登录后菜单和个人词库](operations-same-account-handoff.md#ops-auth-pages)、[本机验收](ui-acceptance-checklist.md#ops-auth-pages)和[206 项总表](operations-inventory.md)。已核访客 13 页和登录 15 页，新增选品筛选、发布与商务中心入口、个人词库文件导入。关联总表 17、32、33。云榜、广告和发布授权、员工权限及真实回执仍待核。未变更插件包、比特 R5 或广州。
+
 **2026-12-15 · 运营中心增补 155～206。** 从 `ed4371f` 接续，见[商品与风控交接](operations-same-account-handoff.md#ops-products)、[本机验收](ui-acceptance-checklist.md#ops-products)及[206 项总表](operations-inventory.md)。已验商品分批、风险回流、个人词、三页、销量榜和国内同款入口。总表 17、18、24、30、32、33 的外站与真实来源仍待核。13 个站内入口中 3 个仅公开登录提示。星轨 0.2.118、比特 R5、广州及正式包未更新。
 
 **2026-12-15 · 数据大盘和原五页 96～116、121～126。** 在 `b2f8e21` 之上更新专项增补，本机模拟验收通过。星轨 0.2.118、比特 R5 与广州部署状态未改。见[专项总表](operations-inventory.md)、[开发交接](operations-same-account-handoff.md#ops-dashboard)和[本机验收](ui-acceptance-checklist.md#ops-dashboard)。

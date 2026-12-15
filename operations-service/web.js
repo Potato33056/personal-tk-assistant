@@ -6,6 +6,7 @@ import {demoShops} from './web-demo.js';
 import {demoCatalog} from './web-product-demo.js';
 import {catalogView} from './web-product-model.js';
 import {productAction} from './web-products.js';
+import {mountSelection} from './web-selection.js';
 import {createUiAppearance} from './ui-appearance.js';
 import {installShell} from './web-shell.js';
 import {mountGlobe} from './web-intro.js';
@@ -26,6 +27,9 @@ const pluginButton = pluginLogin.querySelector('[data-action="plugin-login"]');
 const pluginStatus = document.querySelector('#plugin-login-status');
 let data, scope, examples, showDemo = true, busy = false;
 let targets, shelfBlocked = false;
+// Keep only the latest local selection draft. History gets an opaque entry
+// identifier, never a keyword, a shop name or the selected categories.
+let selectionDraft;
 
 const fromPlugin = () => location.pathname === '/' && location.search === '?auth=login&from=tk-plugin' && !location.hash;
 let pluginTimeout;
@@ -93,7 +97,8 @@ async function request(route, input) {
     const options = input === undefined ? {} : {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(input)
     };
-    if (route === 'shops/shelve' || (route === 'overview' && shelfBlocked)) options.signal = AbortSignal.timeout(15_000);
+    if (route === 'shops/shelve' || route.startsWith('keywords/') || (route === 'overview' && shelfBlocked))
+      options.signal = AbortSignal.timeout(15_000);
     result = await fetch('/api/v1/' + route, options);
     value = await result.json();
   } catch {
@@ -106,6 +111,7 @@ async function request(route, input) {
 function signedOut(message = '', explicit = true) {
   if (data && !data.guest) history.replaceState(null,'',pathFor(scope.view.page));
   data = scope = examples = targets = null;
+  selectionDraft = null;
   shell(null);
   if(explicit) {
     try {sessionStorage.setItem('xinggui.web.signedOut','1');} catch {}
@@ -141,7 +147,7 @@ function updateShelfButtons() {
   for (const button of host.querySelectorAll('[data-shelf-site]')) button.disabled = busy || shelfBlocked;
 }
 
-function render() {
+function render(catalogMessage = '') {
   const empty = !data.shops.length;
   const view=readView(new URL(location.href));
   const isCatalog=['products','keywords','penalty-library'].includes(view.page);
@@ -151,6 +157,7 @@ function render() {
   const sample=demo && (isCatalog||view.page==='home') ? demoCatalog(examples,now):null;
   if(sample)for(const shop of examples)shop.productRisk=sample.riskBySite.get(shop.key);
   scope = websiteScope(demo ? examples : data.shops, view, now, {demo});
+  if(isCatalog)scope.catalogMessage=catalogMessage;
   if(isCatalog && sample) {
     scope.catalog=catalogView(sample,scope.view);
     scope.view.index=scope.catalog.index;
@@ -160,6 +167,17 @@ function render() {
   shell(scope.view.page,data.guest);
   const paint=()=>{host.innerHTML = renderWebsite(scope, {demo,empty:empty&&(demo||!isCatalog),targets,guest:data.guest});};
   paint();
+  if(view.page==='selection'&&!data.guest) {
+    const form=host.querySelector('[data-selection-form]');
+    if(selectionDraft && history.state?.selectionId===selectionDraft.id) {
+      form.replaceWith(selectionDraft.form);
+    } else {
+      const id=crypto.getRandomValues(new Uint32Array(2)).join('-');
+      history.replaceState({...history.state,selectionId:id},'');
+      mountSelection(form);
+      selectionDraft={id,form};
+    }
+  }
   if(isCatalog&&!demo){
     const current=scope;
     void request('products',scope.view).then(result=>{
@@ -190,10 +208,14 @@ document.querySelector('#nav-slot').addEventListener('click',event=>{
 function navigate(url, trigger) {
   const controls = [...host.querySelectorAll('a,button,input,select')].filter(node=>!node.closest('dialog'));
   const source = trigger?.closest('dialog') ? host.querySelector('[data-return]') : trigger;
-  history.replaceState({top:window.scrollY, left:host.querySelector('.operations-scroll')?.scrollLeft || 0,
+  history.replaceState({...history.state,top:window.scrollY, left:host.querySelector('.operations-scroll')?.scrollLeft || 0,
     focus:controls.indexOf(source)},'');
   history.pushState(null,'',url);
   render();
+  if(trigger?.hasAttribute('data-publish-tab')){
+    host.querySelector('[data-publish-tab][aria-pressed=true]')?.focus({preventScroll:true});
+    return;
+  }
   if (trigger?.matches('[data-money-filters] select,[data-money-size],[data-sort]')) {
     const {sort,table} = trigger.dataset;
     const replacement = sort ? [...host.querySelectorAll('[data-sort]')].find(n=>n.dataset.sort===sort && n.dataset.table===table) :
@@ -280,7 +302,9 @@ async function run(action, target) {
     const switched = data && Boolean(data.shops.length) !== Boolean(result.shops.length);
     if (switched) {
       // Do not carry example shop keys or filters into an actual account, or vice versa.
-      history.replaceState(null,'',pathFor(scope.view.page));
+      const {page,tab}=scope.view;
+      history.replaceState(null,'',page==='ads/publish'?pageUrl(page,{tab}):pathFor(page));
+      selectionDraft = null;
       examples = null;
       showDemo = true;
     }
@@ -378,10 +402,25 @@ host.addEventListener('click', event => {
   if (!button || button.disabled || !host.contains(button)) return;
   const v = scope.view;
   if(button.hasAttribute('data-login')) return enterLogin();
+  if(!data.guest && v.page==='ads/publish' && button.hasAttribute('data-publish-tab')) {
+    const tab=button.dataset.publishTab;
+    if(tab!==v.tab && ['','data','accounts'].includes(tab))navigate(pageUrl(v.page,{tab}),button);
+    return;
+  }
+  if(!data.guest && v.page==='ads/bc'){
+    if(button.hasAttribute('data-go-ads'))return navigate(pathFor('ads'),button);
+    if(button.hasAttribute('data-bc-refresh')){
+      host.querySelector('[data-bc-status]').textContent='尚未连接广告户，暂时无法读取商务中心。';
+      return;
+    }
+  }
+  // These pages have no shop list. Local controls (including the category
+  // picker and sort headers) are handled by the selection form itself.
+  if(restrictedPages.has(v.page))return;
   if(button.hasAttribute('data-product')){
     if(busy)return;
     return productAction(host,scope,button,{openDialog,request,login:data.guest,
-      refresh:message=>{render();status.textContent=message||'';},expire:()=>signedOut('网页登录已失效，请重新登录。')});
+      refresh:render,expire:()=>signedOut('网页登录已失效，请重新登录。')});
   }
   if(button.hasAttribute('data-quick-filter')) {
     const key=button.dataset.quickFilter;

@@ -71,17 +71,33 @@ export function catalogView(data,view) {
       filtered.filter(p=>p.removed===false).length,filtered.length]};
 }
 
-// Format from 3.3.2 configCenter. Keep subsequent commas in the reason.
+// The website also accepts a full-width vertical line. The first separator
+// ends the keyword. Subsequent punctuation belongs to the reason.
 export function parseKeywordRows(text,reason='',existing=[]) {
   const seen=new Set(existing.map(item=>item.keyword.toLowerCase()));
   const rows=[];
-  for(const raw of text.split('\n')) {
-    const line=raw.trim(),split=line.indexOf(',');
-    const keyword=split>0?line.slice(0,split).trim():line;
+  for(const raw of text.split(/\r\n?|\n/)) {
+    const line=raw.trim(),split=line.search(/[｜,]/);
+    const keyword=split>=0?line.slice(0,split).trim():line;
     if(!keyword||seen.has(keyword.toLowerCase()))continue;
     seen.add(keyword.toLowerCase());
     const custom=split>0?line.slice(split+1).trim():'';
     rows.push({keyword,violationReason:custom||reason.trim()});
   }
   return rows;
+}
+
+export const keywordBatchSize=1000;
+export async function importPersonalKeywords(rows,request,progress,isCurrent) {
+  let saved=0,duplicates=0;
+  for(let i=0;i<rows.length;i+=keywordBatchSize){
+    if(!isCurrent())return;
+    const part=rows.slice(i,i+keywordBatchSize);
+    const reply=await request('keywords/import',{rows:part});
+    if(!Number.isSafeInteger(reply?.saved)||reply.saved<0||!Number.isSafeInteger(reply?.duplicates)||
+        reply.duplicates<0||reply.saved+reply.duplicates!==part.length)throw new Error('未收到完整的导入确认。');
+    saved+=reply.saved;
+    duplicates+=reply.duplicates;
+    progress(saved,duplicates);
+  }
 }

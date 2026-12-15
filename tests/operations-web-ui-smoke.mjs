@@ -15,7 +15,7 @@ const account = {username: '网页模拟验收员', password: 'fixture-only'};
 const duplicateSeller = '7496000000000000123';
 const duplicateViolation = '7512300100000000001';
 const duplicateReview = '7312200100000000001';
-const shopRoutes = ['/tk', '/tk/intro', '/tk/shops', '/tk/health', '/tk/violations', '/tk/deposits', '/tk/funds','/tk/products','/tk/keywords','/tk/penalty-library','/tk/selection','/tk/ads','/tk/ads/rules'];
+const shopRoutes = ['/tk', '/tk/intro', '/tk/shops', '/tk/health', '/tk/violations', '/tk/deposits', '/tk/funds','/tk/products','/tk/keywords','/tk/penalty-library','/tk/selection','/tk/ads','/tk/ads/rules','/tk/ads/publish','/tk/ads/bc'];
 
 function violation(title, reason, days, extra = {}) {
   return {record_id: duplicateViolation, type: title, reason, punishment: '模拟处罚',
@@ -384,6 +384,39 @@ try {
   await demoToggle.click();
   await shown(demoGuide);
   checks.push('错误登录清空密码，登录空账号后可在首次演示与真实空态之间切换');
+
+  const beforeAccess=state.requests.length;
+  assert.equal(await el('.web-nav a:not([target])').count(),15);
+  for(const url of ['/tk/selection','/tk/ads','/tk/ads/rules','/tk/ads/publish','/tk/ads/bc']){
+    await open(url);
+    const selection=url==='/tk/selection';
+    await shown(el(selection?'[data-selection]':'[data-ads-access]'));
+    assert.equal(await workspace.locator('[data-demo-guide],iframe,[data-login]').count(),0);
+    if(selection){
+      await el('[data-selection] [name=keyword]').fill('模拟关键词');
+      await el('[data-selection] [name=whiteLabel]').check();
+    }
+    await captureLayouts('signed-'+url.slice(4).replace('/','-'));
+    if(selection){
+      assert.equal(await el('[data-selection] [name=keyword]').inputValue(),'模拟关键词');
+      assert.ok(await el('[data-selection] [name=whiteLabel]').isChecked());
+      await el('[data-selection] [type=reset]').click();
+    }
+    await appearance('theme').selectOption('light');
+    await appearance('density').selectOption('standard');
+  }
+  await el('button[data-layout]').click();
+  await overflow('signed-rail',1440);
+  await capture('signed-rail');
+  await el('[data-rail-fold]').click();
+  await open('/tk/ads/publish');
+  await el('[data-publish-tab=accounts]').click();
+  await expectPath('/tk/ads/publish',{tab:'accounts'});
+  await capture('signed-publish-accounts');
+  await el('button[data-layout]').click();
+  await open('/tk');
+  assert.equal(state.requests.length,beforeAccess);
+  checks.push('登录后选品、广告、规则、发布与商务中心五页，切换外观、标签与导航不产生额外请求');
 
   const beforeDemo = posts();
   const moneyRequests = state.requests.length;

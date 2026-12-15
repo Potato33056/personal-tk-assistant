@@ -242,14 +242,17 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/app.js', './web.js', 'text/javascript; charset=utf-8'],
     ['/app.css', './web.css', 'text/css; charset=utf-8'],
     ['/web-layout.css','./web-layout.css','text/css; charset=utf-8'],
+    ['/web-selection.css','./web-selection.css','text/css; charset=utf-8'],
     ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-details', 'web-table', 'web-money', 'web-finance',
-      'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model'].map(name =>
+      'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
+      'web-selection','web-ads'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
   ].map(async ([route, file, type]) => [route, {data: await readFile(new URL(file, import.meta.url)), type}])));
   for (const page of ['/tk', '/tk/intro', '/tk/shops', '/tk/health', '/tk/violations', '/tk/deposits', '/tk/funds',
-    '/tk/products','/tk/keywords','/tk/penalty-library','/tk/selection','/tk/ads','/tk/ads/rules']) assets.set(page, assets.get('/'));
+    '/tk/products','/tk/keywords','/tk/penalty-library','/tk/selection','/tk/ads','/tk/ads/rules',
+    '/tk/ads/publish','/tk/ads/bc']) assets.set(page, assets.get('/'));
   // The website and its Node tests use the same relative imports. Only these source modules are public.
   for (const path of ['/operations-model.js', '/operations-ui.js']) assets.set('/src' + path, assets.get(path));
   // Older service bundles omit the plugin's region labels and suggestion renderer.
@@ -361,7 +364,7 @@ export async function createOperationsService({db, webOrigin, username, password
       const input = await body(req);
       if(pathname==='/api/v1/products')return json(200,await productPage(db,input));
       if(pathname==='/api/v1/device/products/risks')return json(200,await badgeRows(db,input));
-      if(/^\/api\/v1\/keywords\/(add|remove)$/.test(pathname)){
+      if(/^\/api\/v1\/keywords\/(add|remove|import)$/.test(pathname)){
         return json(200,await db.transaction(async tx=>{
           const auth=await tx.query('SELECT 1 FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
           if(!auth.rows.length)throw fail(401,'请重新登录星轨。');

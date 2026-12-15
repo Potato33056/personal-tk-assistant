@@ -18,6 +18,8 @@ const symbols = {
   selection:'M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0 M6 11h2l2-4 2 6 2-3',
   ads:'M3 9h5l12-5v16L8 15H3z M8 9v6l2 6H6l-2-6',
   'ads/rules':'M3 6h18 M3 12h18 M3 18h18 M7 4v4 M16 10v4 M10 16v4',
+  'ads/publish':'M4 3h16v18H4z M10 8l6 4-6 4z',
+  'ads/bc':'M3 7h18v13H3z M8 7V4h8v3 M3 11l9 3 9-3 M12 12v4',
   rail:'M3 4h18v16H3z M10 4v16',
   top:'M3 4h18v16H3z M3 10h18',
   sync:'M3 10h4l3-6 4 16 3-9h4',
@@ -26,11 +28,15 @@ const symbols = {
 };
 export const icon=(key,size=18)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${symbols[key]||symbols.home}"/></svg>`;
 
-const groups = [['店铺',['shops','health','deposits','funds']],['风控',['violations','products','keywords','penalty-library']],
-  ['选品与货源',['selection','sourcing']],['广告',['ads','ads/rules']]];
-function navigation(page) {
+const commonGroups = [['店铺',['shops','health','deposits','funds']],['风控',['violations','products','keywords','penalty-library']],
+  ['选品与货源',['selection','sourcing']]];
+function navigation(page,guest) {
+  const groups=[...commonGroups,guest?['广告',['ads','ads/rules']]:
+    ['广告与视频',['ads','ads/rules','ads/publish','ads/bc']]];
+  const badge=key=>guest?'':key==='ads'?' data-nav-badge="内测"':
+    ['deposits','funds','products'].includes(key)?' data-nav-badge="新"':'';
   const anchor=key=>key==='sourcing'?`<a href="https://huopan.91jiguang.com/" title="极光货盘" target="_blank" rel="noopener noreferrer">${icon('external')}<span>极光货盘</span></a>`:
-    `<a href="${pathFor(key)}" title="${pages[key]}" ${key===page?'aria-current="page"':''}>${icon(key)}<span>${pages[key]}</span></a>`;
+    `<a href="${pathFor(key)}" title="${pages[key]}"${badge(key)} ${key===page?'aria-current="page"':''}>${icon(key)}<span>${pages[key]}</span></a>`;
   return `<nav class="web-nav" aria-label="TK运营中心"><strong>星轨</strong>
     ${anchor('home')}${anchor('intro')}
     ${groups.map(([name,keys])=>`<details class="web-group"><summary>${name}</summary>
@@ -86,7 +92,7 @@ export function installShell(root) {
   });
   return (page,guest=false)=>{
     root.dataset.view=page||'login';
-    slot.innerHTML=page?navigation(page):'';
+    slot.innerHTML=page?navigation(page,guest):'';
     tools.hidden=!page;
     root.querySelector('#guest-login').hidden=!guest;
     layout();

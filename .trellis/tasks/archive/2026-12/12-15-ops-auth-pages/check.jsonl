@@ -1,0 +1,2 @@
+{"file": "notes/ui-interaction-guidelines.md", "reason": "导航返回、登录范围和未知操作结果。验收详见 notes/ui-acceptance-checklist.md 的 ops-auth-pages 段"}
+{"file": "notes/ui-page-templates.md", "reason": "选品筛选、列表空状态与未连接提示"}

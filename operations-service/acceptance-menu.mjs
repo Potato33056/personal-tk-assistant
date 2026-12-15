@@ -8,18 +8,21 @@ import {chromium, testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {createOperationsService} from './server.mjs';
 import {operationsShopKey} from '../src/operations-model.js';
 
-// This is the Xinggui first-phase menu, independent of the application's route
-// registry. A website session proves no third-party role or edition rights.
-const menu = [
+// Keep both menus independent of the application's route registry.
+// A website session proves no third-party account or edition rights.
+const guestMenu = [
   ['/tk','数据大盘'], ['/tk/intro','功能介绍'], ['/tk/shops','店铺管理'],
   ['/tk/health','健康与评价'], ['/tk/deposits','保证金管理'], ['/tk/funds','在途资金'], ['/tk/violations','违规记录'],
   ['/tk/products','侵权商品'], ['/tk/keywords','侵权词库'], ['/tk/penalty-library','判罚库与品牌词'],
   ['/tk/selection','TK截流选品'],['/tk/ads','TikTok 广告'],['/tk/ads/rules','自动规则']
 ];
+const signedInOnly = [['/tk/ads/publish','发布到 TikTok'],['/tk/ads/bc','商务中心']];
+const menu = [...guestMenu,...signedInOnly];
+const gated = path => path === '/tk/selection' || path.startsWith('/tk/ads');
 const origin = 'https://menu.invalid';
 const overview = origin + '/api/v1/overview';
 
-test('95: first-phase navigation and website login visibility', async t => {
+test('95: website navigation before and after sign-in, with no third-party authorization', async t => {
   const db = new PGlite();
   t.after(() => db.close());
   let now = Date.now();
@@ -32,7 +35,7 @@ test('95: first-phase navigation and website login visibility', async t => {
   });
   t.after(() => browser.close());
   const context = await browser.newContext({serviceWorkers:'block',locale:'zh-CN'});
-  const errors = [];
+  const errors = [], apiCalls = [], keywordImports = [];
   let detailReads = 0;
   // Run the actual shell, scripts and authenticated API in memory. No listener,
   // persistent profile, remote requests, or mock copy of the server's route list.
@@ -40,14 +43,18 @@ test('95: first-phase navigation and website login visibility', async t => {
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();
+    if (url.pathname.startsWith('/api/') || ['fetch','xhr'].includes(request.resourceType())) {
+      apiCalls.push(method + ' ' + url.pathname);
+    }
     const read = method === 'GET' && (!url.pathname.startsWith('/api/') || request.url() === overview);
     if (url.origin !== origin || !(read || method === 'POST' && ['/api/v1/login','/api/v1/finance/details',
-      '/api/v1/products','/api/v1/keywords/add','/api/v1/keywords/remove'].includes(url.pathname))) {
+      '/api/v1/products','/api/v1/keywords/add','/api/v1/keywords/remove','/api/v1/keywords/import'].includes(url.pathname))) {
       errors.push(method + ' ' + url.pathname);
       return route.abort();
     }
     if (url.pathname === '/favicon.ico') return route.fulfill({status:204});
     if (url.pathname === '/api/v1/finance/details') detailReads++;
+    if (url.pathname === '/api/v1/keywords/import') keywordImports.push(request.postDataJSON());
     const body = request.postDataBuffer();
     const req = Object.assign(Readable.from(body ? [body] : []), {
       method, url:url.pathname + url.search, headers:await request.allHeaders()
@@ -61,12 +68,19 @@ test('95: first-phase navigation and website login visibility', async t => {
     });
     await route.fulfill(response);
   });
+  if (context.routeWebSocket) await context.routeWebSocket('**/*', socket => {
+    errors.push('Unexpected WebSocket');
+    return socket.close();
+  });
   const page = await context.newPage();
+  context.on('page', opened => {if (opened !== page) errors.push('Unexpected new page');});
   page.setDefaultTimeout(8000);
   page.on('pageerror',error => errors.push(error.message));
   const nav = page.getByRole('navigation',{name:'TK运营中心'});
   const login = page.locator('#login');
   const workspace = page.locator('#workspace');
+  const ads = workspace.locator('[data-ads-access]');
+  const selection = workspace.locator('[data-selection]');
   async function direct(path,status) {
     const [result, document] = await Promise.all([page.waitForResponse(overview),page.goto(origin+path)]);
     assert.equal(document.status(),200,path);
@@ -78,44 +92,93 @@ test('95: first-phase navigation and website login visibility', async t => {
     assert.equal(await workspace.innerHTML(),'');
     assert.equal(await page.locator('nav,dialog,[data-demo-guide],#session:visible').count(),0);
   }
-  async function checkMenu(path) {
+  async function signIn() {
+    await login.locator('[name=username]').fill(account.username);
+    await login.locator('[name=password]').fill(account.password);
+    await login.getByRole('button').click();
     await nav.waitFor();
+  }
+  async function checkMenu(path,guest=false) {
+    await nav.waitFor();
+    const expected = guest ? guestMenu : menu;
     const links = await nav.locator('a:not([target])').evaluateAll(nodes => nodes.map(a=>[a.getAttribute('href'),a.textContent.trim()]));
-    assert.deepEqual(links,menu);
+    assert.deepEqual(links,expected);
     const external=nav.locator('a[target="_blank"]');
     assert.equal(await external.getAttribute('href'),'https://huopan.91jiguang.com/');
     assert.equal(await external.getAttribute('rel'),'noopener noreferrer');
-    assert.deepEqual(await nav.locator('summary').allTextContents(),['店铺','风控','选品与货源','广告']);
-    assert.equal(await nav.locator('[aria-current="page"]').getAttribute('href'),path);
+    assert.deepEqual(await nav.locator('summary').allTextContents(),['店铺','风控','选品与货源',guest?'广告':'广告与视频']);
+    const adLinks = await nav.locator('details').last().locator('a').evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href')));
+    assert.deepEqual(adLinks,expected.filter(([href])=>href.startsWith('/tk/ads')).map(([href])=>href));
+    assert.equal(await nav.locator('a[href="/tk/ads"]').getAttribute('data-nav-badge'),guest?null:'内测');
+    const active = await nav.locator('[aria-current="page"]').evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href')));
+    assert.deepEqual(active,expected.some(([href])=>href===path) ? [path] : []);
+    assert.equal(new URL(page.url()).pathname,path);
     assert.equal(await nav.locator('[data-rail-fold]').count(),1);
     assert.equal(await workspace.locator('.web-title h2').innerText(),new Map(menu).get(path));
     assert.equal(await login.isVisible(),false);
   }
+  async function follow(path) {
+    const link = nav.locator('a[href="' + path + '"]');
+    if (!await link.isVisible()) {
+      await nav.locator('details').filter({has:page.locator('a[href="' + path + '"]')}).locator('summary').click();
+    }
+    await link.click();
+    await checkMenu(path);
+  }
+  async function guestGate() {
+    await workspace.getByRole('button',{name:'立即登录',exact:true}).waitFor();
+    assert.match(await workspace.innerText(),/登录星轨/);
+    assert.equal(await workspace.locator('[data-demo-guide],table,iframe,input,form,a,button:not([data-login]),[data-selection],[data-ads-access]').count(),0);
+    assert.equal(await page.locator('a[href^="/tk/ads/publish"],a[href^="/tk/ads/bc"]').count(),0);
+  }
+  async function noAdData() {
+    await ads.waitFor();
+    assert.equal(await workspace.locator('iframe,table,video,input[type=file],[data-ops-shop],[data-demo-guide]').count(),0);
+    assert.equal(await page.locator('dialog[open],#plugin-login:visible').count(),0);
+    assert.match(await ads.innerText(),/待接入/);
+  }
+  const publishPath = '/tk/ads/publish';
+  const publishViews = [['发视频',''],['视频数据','?tab=data'],['账号','?tab=accounts']];
+  async function checkPublish(tab) {
+    await noAdData();
+    const [title,suffix] = publishViews[tab];
+    assert.equal(page.url(),origin+publishPath+suffix);
+    const buttons = ads.locator('button[data-publish-tab]');
+    assert.deepEqual(await buttons.evaluateAll(nodes=>nodes.map(b=>b.textContent.trim())),publishViews.map(([label])=>label));
+    assert.equal(await ads.locator('[data-publish-tab][aria-pressed=true]').innerText(),title);
+    assert.match(await ads.innerText(),tab===2 ? /还没有连 TikTok 账号/ : /先连接你的 TikTok 账号/);
+    assert.equal(await ads.getByRole('button',{name:'连接 TikTok 账号',exact:true}).isDisabled(),true);
+  }
+  async function checkAdAccount() {
+    await noAdData();
+    assert.match(await ads.innerText(),/还没有连接广告账户/);
+    assert.equal(await ads.getByRole('button',{name:'连接广告账户',exact:true}).isDisabled(),true);
+  }
 
   await t.test('all public demo entries show isolated examples before a session exists',async () => {
-    for (const [path] of menu) {
+    for (const [path] of guestMenu) {
+      const before = apiCalls.length;
       await direct(path,401);
-      await checkMenu(path);
-      if(['/tk/ads','/tk/ads/rules','/tk/selection'].includes(path)) {
-        await workspace.getByRole('button',{name:'立即登录'}).waitFor();
-        assert.equal(await workspace.locator('[data-demo-guide],table,iframe').count(),0);
-      } else await page.locator('[data-demo-guide]').waitFor();
+      await checkMenu(path,true);
+      if(gated(path)) await guestGate();
+      else await page.locator('[data-demo-guide]').waitFor();
       assert.equal(await page.locator('[data-shelf-site],#session:visible,[data-demo-refresh],[data-demo-toggle]').count(),0);
+      assert.deepEqual(apiCalls.slice(before),['GET /api/v1/overview'],path);
     }
     await page.locator('#guest-login').click();
     await signedOut();
   });
   await t.test('sign-in retains the deep link and each direct page marks only its own menu entry',async () => {
-    await login.locator('[name=username]').fill(account.username);
-    await login.locator('[name=password]').fill(account.password);
-    await login.getByRole('button').click();
+    await signIn();
     await checkMenu('/tk/ads/rules');
     for (const [path] of menu) {
+      const before = apiCalls.length;
       await direct(path,200);
       await checkMenu(path);
-      if(['/tk/ads','/tk/ads/rules','/tk/selection'].includes(path)){
-        assert.match(await workspace.innerText(),/待接入|暂未接入/);
-        assert.equal(await workspace.locator('table,iframe,button').count(),0);
+      if(gated(path)){
+        await (path==='/tk/selection'?selection:ads).waitFor();
+        assert.equal(await workspace.locator('[data-demo-guide],[data-login],iframe').count(),0);
+        assert.deepEqual(apiCalls.slice(before),['GET /api/v1/overview'],path);
       } else if(['/tk/keywords','/tk/penalty-library'].includes(path)){
         await page.locator('.catalog-empty').waitFor();
         assert.equal(await page.locator('[data-demo-toggle]').count(),0);
@@ -123,6 +186,145 @@ test('95: first-phase navigation and website login visibility', async t => {
       await checkMenu(path);
       assert.equal(await page.locator('[data-ops-shop]').count(),0);
     }
+  });
+  await t.test('205: direct links to signed-in pages keep the guest menu and survive website sign-in',async()=>{
+    for (const [path] of signedInOnly) {
+      await context.clearCookies();
+      const target = path===publishPath ? path+'?tab=data' : path;
+      const before = apiCalls.length;
+      await direct(target,401);
+      await checkMenu(path,true);
+      await guestGate();
+      await workspace.getByRole('button',{name:'立即登录'}).click();
+      await signedOut();
+      assert.equal(page.url(),origin+target);
+      await signIn();
+      await checkMenu(path);
+      assert.equal(page.url(),origin+target);
+      await noAdData();
+      if (path===publishPath) await checkPublish(1);
+      assert.deepEqual(apiCalls.slice(before),['GET /api/v1/overview','POST /api/v1/login','GET /api/v1/overview']);
+    }
+  });
+  await t.test('182/185/190/194: switching ad, rule, publishing and business pages never connects third-party accounts',async()=>{
+    const before = apiCalls.length;
+    await follow('/tk/ads');
+    await checkAdAccount();
+    await follow('/tk/ads/rules');
+    await noAdData();
+    assert.match(await ads.innerText(),/还没有连接广告账户/);
+    const connect = ads.getByRole('link',{name:'去连接广告账户',exact:true});
+    assert.equal(await connect.getAttribute('href'),'/tk/ads');
+    assert.equal(await connect.getAttribute('target'),null);
+    await connect.click();
+    await checkMenu('/tk/ads');
+    await checkAdAccount();
+    await follow(publishPath);
+    await checkPublish(0);
+    for (const tab of [1,2,0]) {
+      await ads.locator('button[data-publish-tab]').nth(tab).click();
+      await checkPublish(tab);
+    }
+    await page.goBack();
+    await checkPublish(2);
+    await page.goForward();
+    await checkPublish(0);
+    await follow('/tk/ads/bc');
+    await noAdData();
+    assert.match(await ads.innerText(),/先在「TikTok 广告」里连接广告户/);
+    await ads.getByRole('button',{name:'刷新',exact:true}).click();
+    await noAdData();
+    assert.match(await ads.locator('[data-bc-status]').innerText(),/尚未连接广告户/);
+    await ads.getByRole('button',{name:'去连接广告户',exact:true}).click();
+    await checkMenu('/tk/ads');
+    await checkAdAccount();
+    assert.deepEqual(apiCalls.slice(before),[]);
+    assert.deepEqual(errors,[]);
+    await direct(publishPath+'?tab=accounts',200);
+    await checkMenu(publishPath);
+    await checkPublish(2);
+    assert.deepEqual(apiCalls.slice(before),['GET /api/v1/overview']);
+  });
+  await t.test('175–179: site, local filters, appearance, sort and reset leave the empty ranking offline',async()=>{
+    const before = apiCalls.length;
+    await follow('/tk/selection');
+    await selection.waitFor();
+    const sites = selection.locator('input[name=country]');
+    assert.deepEqual(await sites.evaluateAll(nodes=>nodes.map(node=>node.value)),['US','JP','TH','SG','MY','PH','VN','MX','GB']);
+    const fields = {keyword:'手机壳',shop:'选品模拟店',minPrice:'3.5',maxPrice:'18',minSales:'20',maxSales:'100'};
+    const input = name => selection.locator('[name="'+name+'"]');
+    const category = input('category');
+    const pageSize = input('pageSize');
+    const switches = selection.locator('input[role=switch]');
+    assert.deepEqual(await switches.evaluateAll(nodes=>nodes.map(node=>node.name)),['favorite','whiteLabel','inStock']);
+    const state = async () => ({
+      country:await selection.locator('input[name=country]:checked').inputValue(),
+      pageSize:await pageSize.inputValue(),
+      fields:await selection.evaluate((form,names)=>Object.fromEntries(names.map(name=>[name,form.elements[name].value])),Object.keys(fields)),
+      switches:await switches.evaluateAll(nodes=>nodes.map(node=>node.checked)),
+      sort:await selection.locator('th[aria-sort]').evaluateAll(nodes=>nodes.map(th=>[
+        th.querySelector('[data-selection-sort]').dataset.selectionSort,th.getAttribute('aria-sort')]))
+    });
+    const initial = {country:'TH',pageSize:'10',fields:Object.fromEntries(Object.keys(fields).map(key=>[key,''])),
+      switches:[false,false,false],sort:[['sales','descending']]};
+    assert.deepEqual(await state(),initial);
+    assert.deepEqual(await pageSize.locator('option').evaluateAll(nodes=>nodes.map(node=>node.value)),['10','20']);
+    await category.click();
+    const choices = selection.locator('[data-selection-categories]');
+    await choices.waitFor();
+    const labels = choices.locator('input[type=checkbox][name=categoryLabel]');
+    assert.equal(await labels.count(),26);
+    const search = choices.locator('[data-selection-category-search]');
+    await search.fill('家居用品');
+    assert.equal(await choices.locator('input[name=categoryLabel]:visible').count(),1);
+    await choices.locator('input[value="家居用品"]').check();
+    await search.fill('');
+    await choices.locator('input[name=categoryLabel]:not(:checked)').first().check();
+    assert.equal(await choices.locator('input[name=categoryLabel]:checked').count(),2);
+    await page.keyboard.press('Escape');
+    await choices.waitFor({state:'hidden'});
+    assert.equal(await category.innerText(),'已选 2 项');
+    assert.equal(await selection.locator('[data-selection-export]').isDisabled(),true);
+    assert.equal(await selection.locator('tbody tr').count(),0);
+    for (const site of await sites.all()) {
+      await site.check();
+      assert.equal(await site.isChecked(),true);
+      assert.equal(await selection.locator('[name=categoryLabel]:checked').count(),0);
+    }
+    await pageSize.selectOption('20');
+    for (const [name,value] of Object.entries(fields)) await input(name).fill(value);
+    for (const toggle of await switches.all()) await toggle.check();
+    await selection.locator('[data-selection-sort=sales]').click();
+    const entered = {country:'GB',pageSize:'20',fields,switches:[true,true,true],sort:[['sales','ascending']]};
+    assert.deepEqual(await state(),entered);
+    for (const [theme,density] of [['dark','compact'],['system','standard'],['light','standard']]) {
+      await page.locator('#appearance [name=theme]').selectOption(theme);
+      await page.locator('#appearance [name=density]').selectOption(density);
+      assert.deepEqual(await state(),entered);
+    }
+    await selection.locator('[type=submit]').click();
+    assert.match(await selection.getByRole('status').innerText(),/未发送查询/);
+    assert.deepEqual(await state(),entered);
+    assert.equal(await selection.locator('tbody tr').count(),0);
+    assert.equal(await selection.locator('[data-selection-export]').isDisabled(),true);
+    assert.equal(await selection.locator('[data-selection-sort=growth]').isDisabled(),true);
+    assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(history.state)),/手机壳|选品模拟店/);
+    await follow('/tk/ads');
+    await checkAdAccount();
+    await page.goBack();
+    await checkMenu('/tk/selection');
+    assert.deepEqual(await state(),entered);
+    await selection.locator('[data-selection-sort=price]').click();
+    assert.deepEqual((await state()).sort,[['price','descending']]);
+    await selection.locator('[type=reset]').click();
+    assert.deepEqual(await state(),initial);
+    await input('keyword').fill('仅先前这次选品');
+    await follow('/tk/ads');
+    await follow('/tk/selection');
+    assert.deepEqual(await state(),initial);
+    assert.equal(page.url(),origin+'/tk/selection');
+    assert.deepEqual(apiCalls.slice(before),[]);
+    assert.deepEqual(errors,[]);
   });
   await t.test('169–171 personal terms use authenticated requests and never modify global terms',async()=>{
     await direct('/tk/keywords',200);
@@ -133,6 +335,9 @@ test('95: first-phase navigation and website login visibility', async t => {
     await dialog.locator('[type=submit]').click();
     await page.getByText('已新增 2 条。',{exact:true}).waitFor();
     await page.getByText('测试理由').waitFor();
+    assert.deepEqual(keywordImports,[{rows:[
+      {keyword:'演示商标',violationReason:'测试理由'},{keyword:'TestWord',violationReason:'临时测试'}
+    ]}]);
     assert.equal(await page.locator('tbody tr').count(),2);
     await page.locator('[data-product=remove]').first().click();
     await dialog.locator('[type=submit]').click();
@@ -140,8 +345,143 @@ test('95: first-phase navigation and website login visibility', async t => {
     await page.locator('[data-product=remove]').first().waitFor();
     assert.equal(await page.locator('tbody tr').count(),1);
   });
+  await t.test('169–171: file previews are editable, local until submission and deduplicated before one batch write', async()=>{
+    const dialog = page.getByRole('dialog');
+    const file = dialog.locator('input[type=file]');
+    const draft = dialog.locator('textarea[name=keyword]');
+    const reason = dialog.locator('input[name=reason]');
+    const submit = dialog.locator('[type=submit]');
+    async function loadFile(name,mimeType,text) {
+      await file.setInputFiles({name,mimeType,buffer:Buffer.from(text)});
+      await page.waitForFunction(value=>document.querySelector('dialog textarea[name=keyword]')?.value===value,text);
+      assert.equal(await draft.isEditable(),true);
+      assert.equal(await submit.isEnabled(),true);
+    }
+    async function rejectFile(name,buffer) {
+      const previous = await draft.inputValue();
+      await file.setInputFiles({name,mimeType:'text/plain',buffer});
+      await page.waitForFunction(()=>document.querySelector('dialog textarea[name=keyword]')?.readOnly===false);
+      assert.equal(await draft.inputValue(),previous);
+      assert.equal(await submit.isDisabled(),true);
+      assert.match(await dialog.getByRole('status').innerText(),/\S/);
+    }
+    const before = apiCalls.length;
+    await page.locator('[data-product=import]').click();
+    assert.equal(await file.getAttribute('accept'),'.txt,.csv,text/plain,text/csv');
+    assert.equal(await file.getAttribute('multiple'),null);
+    assert.equal(await submit.isDisabled(),true);
+    await draft.fill('   \n  ');
+    await reason.fill('模拟原因');
+    assert.equal(await submit.isDisabled(),true);
+    await draft.clear();
+    await loadFile('取消导入.txt','text/plain','取消导入词,不可入库');
+    await rejectFile('编码错误.txt',Buffer.from([0xc3,0x28]));
+    await reason.fill('只改默认原因');
+    assert.equal(await submit.isDisabled(),true);
+    await draft.fill('取消导入词,手动修订');
+    assert.equal(await submit.isEnabled(),true);
+    await rejectFile('格式错误.bin',Buffer.from('不应覆盖上份内容'));
+    await loadFile('重新读取.txt','text/plain','取消导入词,重新读入');
+    await dialog.getByRole('button',{name:'取消',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    assert.deepEqual(apiCalls.slice(before),[]);
+    await direct('/tk/keywords',200);
+    await page.locator('[data-product=remove]').first().waitFor();
+    assert.equal(await page.locator('tbody tr').count(),1);
+    assert.doesNotMatch(await workspace.innerText(),/取消导入词/);
+
+    const start = apiCalls.length, reports = keywordImports.length;
+    await page.locator('[data-product=import]').click();
+    const text = '文件示例｜编辑前,保留逗号\nFileWord,文件原因｜保留竖线\nfileword,忽略重复\n默认原因词';
+    await loadFile('批量导入.csv','text/csv',text);
+    const viewport=page.viewportSize();
+    try{
+      for(const width of [320,390,768]){
+        await page.setViewportSize({width,height:700});
+        assert.ok(await dialog.evaluate(panel=>{
+          const rect=panel.getBoundingClientRect();
+          return rect.left>=0 && rect.right<=innerWidth && panel.scrollWidth<=panel.clientWidth+1 &&
+            panel.querySelector('form').scrollWidth<=panel.querySelector('form').clientWidth+1;
+        }),'导入窗口不应横向溢出 '+width);
+        assert.equal(await draft.inputValue(),text);
+      }
+    }finally{
+      await page.setViewportSize(viewport);
+    }
+    await draft.fill(text.replace('编辑前','编辑后'));
+    await reason.fill('模拟默认原因');
+    assert.deepEqual(apiCalls.slice(start),[]);
+    await submit.click();
+    await page.getByText('已新增 3 条。',{exact:true}).waitFor();
+    await page.getByText('编辑后,保留逗号',{exact:true}).waitFor();
+    assert.equal(await page.locator('tbody tr').count(),4);
+    assert.doesNotMatch(await workspace.innerText(),/编辑前|忽略重复|取消导入词/);
+    assert.deepEqual(keywordImports.slice(reports),[{rows:[
+      {keyword:'文件示例',violationReason:'编辑后,保留逗号'},
+      {keyword:'FileWord',violationReason:'文件原因｜保留竖线'},
+      {keyword:'默认原因词',violationReason:'模拟默认原因'}
+    ]}]);
+    assert.deepEqual(apiCalls.slice(start).filter(call=>call.startsWith('POST /api/v1/keywords/')),['POST /api/v1/keywords/import']);
+  });
+  await t.test('170: stored duplicates are counted by the service and the import confirmation stays on its own page',async()=>{
+    const dialog = page.getByRole('dialog');
+    const prior = keywordImports.length;
+    const original = page.getByText('文件原因｜保留竖线',{exact:true});
+    await original.waitFor();
+    await page.locator('[data-product=import]').click();
+    await dialog.locator('textarea[name=keyword]').fill('FileWord｜不能覆盖\nfileword,同文件重复\n新增示例词,新增原因');
+    await dialog.locator('[type=submit]').click();
+    const message = '已新增 1 条，重复 1 条已跳过。';
+    await page.getByText(message,{exact:true}).waitFor();
+    await page.getByText('新增原因',{exact:true}).waitFor();
+    assert.deepEqual(keywordImports.slice(prior),[{rows:[
+      {keyword:'FileWord',violationReason:'不能覆盖'},{keyword:'新增示例词',violationReason:'新增原因'}
+    ]}]);
+    assert.equal(await original.count(),1);
+    assert.equal(await page.locator('tbody tr').count(),5);
+    assert.doesNotMatch(await workspace.innerText(),/不能覆盖|同文件重复/);
+    await follow('/tk/ads');
+    await checkAdAccount();
+    assert.equal(await page.getByText(message,{exact:true}).count(),0);
+    await page.goBack();
+    await checkMenu('/tk/keywords');
+    await original.waitFor();
+    assert.equal(await page.getByText(message,{exact:true}).count(),0);
+    assert.equal(keywordImports.length,prior+1);
+  });
+  await t.test('170: missing second receipt stops a 2001-row import and explains what remains',async()=>{
+    const endpoint=origin+'/api/v1/keywords/import';
+    const sizes=[];
+    const intercept=route=>{
+      sizes.push(route.request().postDataJSON().rows.length);
+      if(sizes.length===1)return route.fulfill({json:{saved:999,duplicates:1}});
+      return route.abort('timedout');
+    };
+    await page.route(endpoint,intercept);
+    try{
+      const dialog=page.getByRole('dialog');
+      await page.locator('[data-product=import]').click();
+      const batch=Array.from({length:2001},(_,i)=>'模拟'+i).join('\n');
+      await dialog.locator('input[type=file]').setInputFiles({
+        name:'多批次测试.txt',mimeType:'text/plain',buffer:Buffer.from(batch)
+      });
+      await dialog.getByText('文件已读入，确认内容后再导入。',{exact:true}).waitFor();
+      await dialog.locator('[type=submit]').click();
+      await dialog.getByText(/本批 1000 条待核对，后续 1 条未发送/).waitFor();
+      assert.match(await dialog.getByRole('status').innerText(),/已新增 999 条，重复 1 条已跳过/);
+      assert.equal(await dialog.locator('[type=submit]').isDisabled(),true);
+      await dialog.getByRole('button',{name:'取消',exact:true}).click();
+      await dialog.waitFor({state:'hidden'});
+      assert.deepEqual(sizes,[1000,1000]);
+    }finally{
+      await page.unroute(endpoint,intercept);
+    }
+  });
   await t.test('the shop menu scopes every link and disappears on a session expiry response',async () => {
     await direct('/tk/shops',200);
+    await follow('/tk/selection');
+    await selection.locator('[name=keyword]').fill('仅本次会话');
+    await follow('/tk/shops');
     const shop = page.locator('[data-ops-shop]').first();
     const key = await shop.getAttribute('data-ops-shop');
     await shop.click();
@@ -159,6 +499,16 @@ test('95: first-phase navigation and website login visibility', async t => {
     await signedOut();
     assert.equal(page.url(),origin+'/tk/health');
     await page.goBack();
+    await signedOut();
+    await page.goBack();
+    await signedOut();
+    assert.equal(page.url(),origin+'/tk/selection');
+    await signIn();
+    await checkMenu('/tk/selection');
+    assert.equal(await selection.locator('[name=keyword]').inputValue(),'');
+    now += 86_400_000;
+    const [again]=await Promise.all([page.waitForResponse(overview),page.locator('#session [data-action=refresh]').click()]);
+    assert.equal(again.status(),401);
     await signedOut();
   });
   await t.test('130–154: the paired service returns private financial rows only on demand, never after expiry',async()=>{
@@ -190,9 +540,7 @@ test('95: first-phase navigation and website login visibility', async t => {
       paid_amount:'70.0000',unsettled_amount:'20.0000'},payouts_since:now-70*86400000,
       payouts:[{payment_id:'P-9007199254740995555',currency:'CNY',amount:'76.9900',paid_at:now-2*86400000}]}});
     await direct('/tk/deposits?issue=due',401);
-    await login.locator('[name=username]').fill(account.username);
-    await login.locator('[name=password]').fill(account.password);
-    await login.getByRole('button').click();
+    await signIn();
     const detail=page.locator('[data-money-detail]');
     await detail.waitFor();
     assert.match(await workspace.innerText(),/48\.77 美金/);
@@ -204,6 +552,14 @@ test('95: first-phase navigation and website login visibility', async t => {
     assert.match(await dialog.innerText(),/FL-9007199254740999999/);
     await page.keyboard.press('Escape');
     await dialog.waitFor({state:'hidden'});
+    // The fixture now has a real binding in the ephemeral database. Its shop grant
+    // must still leave advertising and posting unavailable.
+    const before = apiCalls.length;
+    await follow('/tk/ads');
+    await checkAdAccount();
+    await follow(publishPath);
+    await checkPublish(0);
+    assert.deepEqual(apiCalls.slice(before),[]);
     await direct('/tk/funds',200);
     await detail.waitFor();
     assert.match(await workspace.innerText(),/45\.00 美金/);

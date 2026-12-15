@@ -27,13 +27,27 @@ async function brands(db) {
 // Retain a tombstone for removed entries. A lost reply can be checked by refreshing.
 export async function changeKeyword(tx,action,input,now) {
   const {rows:[owner]}=await tx.query('SELECT username FROM operations_owner WHERE singleton=1 FOR SHARE');
-  if(action==='add') {
-    const keyword=clean(input?.keyword),reason=clean(input?.violationReason);
-    if(!keyword||/[\0\r\n]/.test(keyword)||reason.includes('\0')||input.audience && input.audience!=='self')
-      fail(400,'请输入个人词。全局词需要平台审核。');
+  if(action==='add'||action==='import') {
+    const batch=action==='import';
+    const entries=batch?input?.rows:[input];
+    if(!Array.isArray(entries)||!entries.length||entries.length>1000)
+      fail(400,'每批请提交 1 至 1000 条个人词。');
+    if(input?.audience!=null&&input.audience!=='self')fail(400,'不能通过个人词库提交全局词。');
+    const terms=entries.map(row=>{
+      const keyword=clean(row?.keyword),reason=clean(row?.violationReason);
+      if(!keyword||/[\0\r\n]/.test(keyword)||reason.includes('\0')||
+          row.violationReason!=null&&typeof row.violationReason!=='string'||row.audience!=null&&row.audience!=='self')
+        fail(400,'请输入个人词。全局词需要平台审核。');
+      return {keyword,reason};
+    });
+    // Validate the complete batch before touching any rows. Preserve the first
+    // reason on a duplicate and let the unique index serialize concurrent imports.
     const {rows}=await tx.query(`INSERT INTO operations_keywords (keyword,reason,audience,audit,created_by,updated_at)
-      VALUES ($1,$2,'self','effective',$3,$4) ON CONFLICT DO NOTHING RETURNING id`,[keyword,reason,owner.username,now()]);
-    return {saved:rows.length===1,duplicate:rows.length===0};
+      SELECT entry->>'keyword',entry->>'reason','self','effective',$2,$3
+      FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS input(entry,n)
+      ORDER BY n ON CONFLICT DO NOTHING RETURNING id`,[JSON.stringify(terms),owner.username,now()]);
+    return batch?{saved:rows.length,duplicates:terms.length-rows.length}:
+      {saved:rows.length===1,duplicate:rows.length===0};
   }
   if(action==='remove'&&typeof input?.id==='string'&&/^[1-9]\d*$/.test(input.id)) {
     const result=await tx.query(`UPDATE operations_keywords SET removed_at=$1 WHERE id::text=$2

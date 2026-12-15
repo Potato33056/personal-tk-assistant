@@ -2,7 +2,7 @@ import {operationsEscape as e} from '../src/operations-ui.js';
 import {pageUrl,regionName,shopName} from './web-filters.js';
 import {table,sortButton,shopButton,storeChooser,when} from './web-table.js';
 import {tile} from './web-overview.js';
-import {parseKeywordRows} from './web-product-model.js';
+import {parseKeywordRows,importPersonalKeywords,keywordBatchSize} from './web-product-model.js';
 
 const quick=(field,value,title,selected)=>`<button type="button" data-quick-filter="${field}" value="${value}" aria-pressed="${selected}">${title}</button>`;
 const pair=(key,title,a,b,value)=>`<div class="product-pair" role="group" aria-label="${title}">${quick(key,'',a,value!=='1')}${quick(key,'1',b,value==='1')}</div>`;
@@ -143,9 +143,10 @@ function brands(scope) {
     ${panel(scope,controls,['品牌词','国家','来源',sortButton('occurrences','判罚标题出现',v.sort,v.direction),'原因与证据','状态'],rows,'判罚库与品牌词')}`;
 }
 export function productMarkup(scope) {
-  if(scope.catalogError)return '<p role="alert">'+e(scope.catalogError)+'</p><button type="button" data-product="reload">重新读取</button>';
-  if(!scope.catalog)return '<p role="status" class="ops-foot">正在读取…</p>';
-  return `<div class="web-catalog">${scope.view.page==='products'?products(scope):scope.view.page==='keywords'?keywords(scope):brands(scope)}</div>`;
+  const notice=scope.catalogMessage?`<p role="status" class="ops-notice">${e(scope.catalogMessage)}</p>`:'';
+  if(scope.catalogError)return notice+'<p role="alert">'+e(scope.catalogError)+'</p><button type="button" data-product="reload">重新读取</button>';
+  if(!scope.catalog)return notice+'<p role="status" class="ops-foot">正在读取…</p>';
+  return `${notice}<div class="web-catalog">${scope.view.page==='products'?products(scope):scope.view.page==='keywords'?keywords(scope):brands(scope)}</div>`;
 }
 
 function evidence(p,shop) {
@@ -177,27 +178,72 @@ export function productAction(host,scope,button,{openDialog,request,expire,refre
   const title=remove?'删除个人词':batch?'批量导入个人词':'新增个人词';
   const dialog=openDialog(host,button,title,`<form class="word-form">
     ${remove?`<p>确认删除「${e(p.keyword)}」？删除后此词在当前账号将不再生效。</p>`:
-      `<label>${batch?'每行一个词，英文逗号后可写原因':'侵权词'}
-        ${batch?'<textarea name="keyword" rows="7" required placeholder="关键词,违规原因"></textarea>':'<input name="keyword" required>'}</label>
+      `${batch?`<p>每行一个词，可用「词｜原因」或「词,原因」。重复词保留第一条，超过 1000 条会自动分批。</p>
+          <label>选择 .txt / .csv 文件<input type="file" accept=".txt,.csv,text/plain,text/csv"></label>`:''}
+        <label>${batch?'粘贴或编辑词条':'侵权词'}
+        ${batch?'<textarea name="keyword" rows="7" required placeholder="关键词｜原因"></textarea>':'<input name="keyword" required>'}</label>
         <label>${batch?'默认原因':'原因'}<input name="reason" placeholder="选填"></label><p>仅本人 · 提交后即时生效</p>`}
     <span role="status"></span><footer><button type="button" data-close>取消</button>
-      <button class="primary" type="submit">${remove?'确认删除':batch?'导入':'保存'}</button></footer></form>`,'catalog-word');
+      <button class="primary" type="submit" ${batch?'disabled':''}>${remove?'确认删除':batch?'导入':'保存'}</button></footer></form>`,'catalog-word');
   const form=dialog.querySelector('form'),status=form.querySelector('[role=status]');
-  let writing=false;
+  let writing=false,reading=false,readFailed=false;
+  if(batch){
+    const source=form.querySelector('input[type=file]'),text=form.elements.keyword,submit=form.querySelector('[type=submit]');
+    const update=()=>{submit.disabled=writing||reading||readFailed||!text.value.trim();};
+    const rejectFile=message=>{
+      readFailed=true;
+      source.value='';
+      status.textContent=message+(text.value.trim()?' 下方保留了上次内容，请重新选择文件或编辑后再导入。':'');
+      update();
+    };
+    text.addEventListener('input',()=>{readFailed=false;status.textContent='';update();});
+    source.addEventListener('change',async()=>{
+      const file=source.files?.[0];
+      if(!file||writing||reading)return;
+      if(!/\.(txt|csv)$/i.test(file.name)){
+        return rejectFile('请选择 .txt 或 .csv 文件。');
+      }
+      reading=source.disabled=text.readOnly=true;
+      update();
+      status.textContent='正在读取本地文件…';
+      try{
+        const contents=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+        if(!dialog.isConnected)return;
+        if(contents.includes('\0'))throw new Error();
+        readFailed=false;
+        text.value=contents;
+        status.textContent=contents.trim()?'文件已读入，确认内容后再导入。':'文件中没有词条。';
+      }catch{
+        rejectFile('文件无法读取，请使用 UTF-8 文本或直接粘贴词条。');
+      }finally{
+        reading=source.disabled=text.readOnly=false;
+        update();
+      }
+    });
+  }
   dialog.addEventListener('cancel',event=>{if(writing)event.preventDefault();});
   dialog.addEventListener('click',event=>{if(writing&&event.target===dialog)event.stopImmediatePropagation();},true);
   form.addEventListener('submit',async event=>{
     event.preventDefault();
-    if(writing)return;
+    if(writing||reading||readFailed)return;
     const value=new FormData(form);
-    const rows=remove?[{id:p.id}]:batch?parseKeywordRows(value.get('keyword'),value.get('reason'),scope.catalog.visible):
+    // Only deduplicate this draft. The page may be stale or filtered. The
+    // database resolves duplicates against the owner's entire current list.
+    const rows=remove?[{id:p.id}]:batch?parseKeywordRows(value.get('keyword'),value.get('reason')):
       [{keyword:value.get('keyword').trim(),violationReason:value.get('reason').trim()}].filter(r=>r.keyword);
     if(!rows.length){status.textContent='请填写未重复的关键词。';return;}
     writing=true;
     for(const b of dialog.querySelectorAll('button,input,textarea'))b.disabled=true;
     let saved=0,duplicates=0;
     try {
-      for(const row of rows){
+      if(batch){
+        status.textContent=`正在导入 0 / ${rows.length}`;
+        await importPersonalKeywords(rows,request,(added,skipped)=>{
+          saved=added;
+          duplicates=skipped;
+          status.textContent=`已核对 ${saved+duplicates} / ${rows.length} 条`;
+        },()=>dialog.isConnected);
+      }else for(const row of rows){
         if(!dialog.isConnected)return;
         status.textContent=`正在处理 ${saved+duplicates+1} / ${rows.length}`;
         const result=await request(remove?'keywords/remove':'keywords/add',row);
@@ -209,7 +255,10 @@ export function productAction(host,scope,button,{openDialog,request,expire,refre
     }catch(error){
       if(!dialog.isConnected)return;
       if(error.status===401)return expire();
-      status.textContent=`已确认 ${saved} 条，其余结果待核对。请关闭后刷新列表，勿重复提交。${error.message}`;
+      const remaining=rows.length-saved-duplicates;
+      const pending=Math.min(keywordBatchSize,remaining);
+      const summary=batch?`已新增 ${saved} 条，重复 ${duplicates} 条已跳过。本批 ${pending} 条待核对，后续 ${remaining-pending} 条未发送。`:'操作结果待核对。';
+      status.textContent=`${summary}请关闭后刷新列表，勿重复提交。${error.message}`;
     }finally{
       writing=false;
       for(const b of dialog.querySelectorAll('[data-close]'))b.disabled=false;

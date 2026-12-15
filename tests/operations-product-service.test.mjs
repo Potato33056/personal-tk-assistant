@@ -145,6 +145,22 @@ test('206 shelving preserves data, revocation hides finance and catalog and stop
   assert.deepEqual((await db.query('SELECT summary FROM operations_shops')).rows[0].summary.deposit,entry);
 });
 
+test('170 website import is atomic, session-only, limited to 1000 and cannot create global words',{skip},async t=>{
+  const {request,web,a}=await setup(t);
+  const batch=(rows,status=200,auth=web)=>request('keywords/import',auth,{rows},status);
+  const list=async()=>(await request('products',web,{page:'keywords',audience:'self'})).data;
+  const word={keyword:'Orchid',violationReason:'示例'};
+  await batch([word],403,a);
+  await batch([],400);
+  await batch([word,{keyword:'禁止',audience:'global'}],400);
+  await batch([word,{keyword:'坏行\n内容'}],400);
+  await batch(Array(1001).fill(word),400);
+  assert.equal((await list()).total,0);
+  assert.deepEqual((await batch([word,{keyword:'orchid',violationReason:'不替换'}])).data,{saved:1,duplicates:1});
+  assert.equal((await list()).visible[0].reason,'示例');
+  assert.deepEqual((await batch(Array.from({length:1000},(_,i)=>({keyword:'测试词'+i})))).data,{saved:1000,duplicates:0});
+  assert.equal((await list()).total,1001);
+});
 test('159–174 owner keywords, risk signals, read scopes and revocation use separate authenticated views',{skip},async t=>{
   const {start,db,a,b,send,web,request,upload,complete}=await setup(t);
   const task=await start(2),items=[product(1),product(2)];
