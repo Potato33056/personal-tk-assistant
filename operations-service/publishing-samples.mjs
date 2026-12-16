@@ -10,7 +10,8 @@ const fixtures=[
   ['sample-travel','小城散步','sample_travel','GB',['旅行'],'伦敦',null,null,null,true,true]
 ].map(([key,displayName,username,country,tags,note,followers,likes,videos,reconnect,statsReconnect],i)=>({
   key,displayName,username,country,tags,note,followers,likes,videos,reconnect,statsReconnect,
-  connectedAt:Date.UTC(2026,10,3+i,4,15)
+  connectedAt:Date.UTC(2026,10,3+i,4,15),
+  duetDisabled:key==='sample-garden',commentDisabled:false,stitchDisabled:false
 }));
 
 export async function seedPublishing(db) {

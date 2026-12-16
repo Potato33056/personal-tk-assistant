@@ -148,3 +148,33 @@
   .operations .pub-video-cards .ops-stat { padding-inline:4px }
   .operations .pub-video-cell { width:185px }
 }
+
+.operations .pub-when {
+  display:grid; gap:10px; min-width:0; grid-template-columns:minmax(0,1fr);
+  border-bottom:1px solid var(--line); padding-bottom:var(--web-gap);
+}
+.operations .pub-when .product-pair { display:flex; gap:6px; flex-wrap:wrap }
+.operations .pub-when button { min-height:34px; padding-inline:10px; white-space:normal }
+.operations .pub-when [aria-pressed=true] { background:var(--accent-wash); color:var(--accent); border-color:currentColor }
+.operations .pub-when .pub-chips button { background:var(--surface); color:var(--ink) }
+.operations .pub-when .pub-chips [aria-pressed=true] { color:var(--accent); background:var(--accent-wash) }
+.operations .pub-when :is(input,select) { max-width:100%; width:100%; min-width:0 }
+.operations .pub-when input::-webkit-date-and-time-value { text-align:start }
+.operations .pub-when input::-webkit-datetime-edit { min-width:0 }
+.operations .pub-when output { font-size:14px; color:var(--ink); line-height:1.6; overflow-wrap:anywhere }
+.operations .pub-when [aria-invalid=true] { border-color:var(--danger) }
+.operations .pub-times small { display:block; margin-top:10px; color:var(--muted) }
+.operations .pub-times [role=status] { margin-block:10px }
+.operations .pub-times .pub-table td.pub-wrap:nth-child(3) { min-width:200px; max-width:340px }
+.operations .pub-times[hidden],.operations [data-time-error]:empty { display:none }
+.operations [data-time-error] { color:var(--danger) }
+.operations .pub-post-options { border-block:1px solid var(--line); padding-block:12px }
+.operations .pub-post-options summary { cursor:pointer; line-height:1.6; color:var(--ink); font-weight:600 }
+.operations .pub-post-options summary small { padding-inline-start:8px; font-weight:400; color:var(--muted) }
+.operations .pub-post-options > div { display:grid; gap:6px; margin-top:12px }
+.operations .pub-post-options .pub-checks { display:flex; align-items:flex-start; gap:6px 14px; flex-wrap:wrap }
+.operations .pub-post-options label { display:flex; gap:6px; align-items:center; min-width:0; min-height:30px; cursor:pointer }
+.operations .pub-post-options input[type=checkbox] { width:16px; height:16px; flex-shrink:0; min-height:0; margin:0; accent-color:var(--accent) }
+.operations .pub-post-options label:has(input:disabled) { color:var(--muted); cursor:default }
+.operations .pub-post-options [data-choose-promotion] { color:var(--danger) }
+.operations .pub-post-options [data-disabled-grants]:empty { display:none }

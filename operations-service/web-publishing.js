@@ -175,7 +175,8 @@ function accountList(ctx) {
   paint();
 }
 
-function accountChooser({body,rows,state}) {
+function accountChooser(ctx) {
+  const {body,rows,state}=ctx;
   const chosen=rows.find(r=>r.key===state.publishKey&&!r.reconnect);
   body.innerHTML=`<section class="ops-panel pub-chooser">
     <div class="web-between"><h3>发到哪个账号</h3><p data-chosen-account></p></div>
@@ -186,6 +187,7 @@ function accountChooser({body,rows,state}) {
   const list=body.querySelector('.pub-list'),status=body.querySelector('[data-chosen-account]');
   const mark=row=>{
     state.publishKey=row?.key;
+    ctx.onChoose?.(row);
     status.textContent=row?'已选 '+publishingName(row):'选一个账号';
     for(const btn of list.querySelectorAll('button'))btn.setAttribute('aria-pressed',String(btn.dataset.choose===row?.key));
   };
@@ -229,7 +231,7 @@ export async function mountPublishing(root,tab,state,{request,openDialog,expired
     <span>账号和统计均为测试数据，不会连接或修改 TikTok。</span></div>
     <p class="pub-status" tabindex="-1" role="status"></p><div class="pub-body"></div>`;
   const status=root.querySelector('[role=status]'),body=root.querySelector('.pub-body');
-  const ctx={root,rows,state,openDialog,body,expired,recentTopics};
+  const ctx={root,rows,state,openDialog,body,expired,recentTopics,request};
   const show=(message,error=false)=>{
     status.textContent=message;
     status.classList.toggle('pub-error',error);

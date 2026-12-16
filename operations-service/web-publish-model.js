@@ -18,6 +18,7 @@ const validTags = tags=>Array.isArray(tags) && tags.length<=8 && new Set(tags).s
 const validLabel = v=>allowed(v.country) && validTags(v.tags) && text(v.note) && v.note.length<=200;
 const profile = v=>record(v) && text(v.key) && !!v.key && count(v.revision) && validLabel(v) &&
   text(v.displayName) && text(v.username) && !!publishingName(v) && typeof v.reconnect==='boolean' &&
+  ['duetDisabled','commentDisabled','stitchDisabled'].every(k=>!Object.hasOwn(v,k)||typeof v[k]==='boolean') &&
   typeof v.statsReconnect==='boolean' && [v.followers,v.likes,v.videos,v.connectedAt].every(k=>k===null||count(k));
 
 export function publisherRows(data) {

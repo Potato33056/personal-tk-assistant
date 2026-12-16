@@ -14,6 +14,7 @@ import {changeDepositMarker, depositMarker, financeDetails, markerSchema, public
 import {publishingProfiles,savePublishingLabels,seedPublishing} from './publishing-samples.mjs';
 import {receiveSample} from './publishing-media.mjs';
 import {publishingVideos} from './publishing-videos.mjs';
+import {seedPostingTimes,postingTimes,changePostingTime} from './publishing-time.mjs';
 import {productFlags,productSchema,productSync} from './product-sync.mjs';
 import {badgeRows,changeKeyword,productPage,webRiskCounts} from './product-risk.mjs';
 
@@ -264,7 +265,10 @@ export async function createOperationsService({db, webOrigin, username, password
   const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
   if(localMarkers)await db.exec(markerSchema);
   const localPublishing=localMarkers && publishSamples===true;
-  if(localPublishing)await seedPublishing(db);
+  if(localPublishing){
+    await seedPublishing(db);
+    await seedPostingTimes(db);
+  }
   if (username && password) {
     await db.query('INSERT INTO operations_owner (singleton, username, password_hash) VALUES (1, $1, $2) ON CONFLICT DO NOTHING',
       [username, passwordHash(password)]);
@@ -282,7 +286,8 @@ export async function createOperationsService({db, webOrigin, username, password
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups',
       'web-publish-model','web-publishing','web-video-model','web-video-reader','web-video-cover','web-video-editor',
-      'web-video-data','web-video-stats','web-video-workbook'].map(name =>
+      'web-video-data','web-video-stats','web-video-workbook','web-posting-time','web-posting-controls',
+      'web-posting-list','web-posting-settings'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
@@ -408,6 +413,7 @@ export async function createOperationsService({db, webOrigin, username, password
           return json(200,result);
         }
         if(localPublishing&&pathname==='/api/v1/publishing/accounts')return json(200,await publishingProfiles(db));
+        if(localPublishing&&pathname==='/api/v1/publishing/times')return json(200,await postingTimes(db,now));
         throw fail(404, '接口不存在。');
       }
       if (req.method !== 'POST') throw fail(405, '请求方法不支持。');
@@ -421,10 +427,15 @@ export async function createOperationsService({db, webOrigin, username, password
       if(localPublishing&&pathname==='/api/v1/publishing/videos'){
         return json(200,await publishingVideos(db,input));
       }
-      if(localPublishing&&pathname==='/api/v1/publishing/labels'){
+      if(localPublishing&&(pathname==='/api/v1/publishing/labels'||pathname==='/api/v1/publishing/times')){
         return json(200,await db.transaction(async tx=>{
           const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
           if(!auth)throw fail(401,'请重新登录星轨。');
+          if(pathname==='/api/v1/publishing/times'){
+            const result=await changePostingTime(tx,input,now);
+            if(auth.expires_at<=now())throw fail(401,'请重新登录星轨。');
+            return result;
+          }
           return savePublishingLabels(tx,input,()=>{
             if(auth.expires_at<=now())throw fail(401,'请重新登录星轨。');
           });

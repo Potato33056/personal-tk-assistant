@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+2026-12-16 · [TK 运营中心发布时区与确认](operations-same-account-handoff.md#ops-posting-time)已验模拟排期与取消，197 部分实现，203 仍待原始回执。累计 119 项，剩 87 项。没有真实发布。
+
 2026-12-16 · [TK 运营中心视频数据](operations-same-account-handoff.md#ops-video-data)完成 201，累计 119 项，剩 87 项。已核过本机模拟数据和 Excel 中的逐行配图。正式账号授权与真实统计来源仍归 194。
 
 2026-12-16 · [TK 运营中心视频标题和封面预览](operations-same-account-handoff.md#ops-video-preview)已完成 199，195、196 部分实现。累计 118 项，剩 88 项。只在本机回环模拟服务验过文件传输，没有发布。

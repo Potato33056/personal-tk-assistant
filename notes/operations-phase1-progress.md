@@ -164,6 +164,15 @@
 - [官网发布页](https://vi.91jiguang.com/tk/ads/publish)和[后续更新](https://www.91jiguang.com/changelog?product=hub)明确跨账号统计、四个互动指标与带封面导出。限每个账号最近 2000 条，近 7 天统计使用独立的窗口数据，不能用列表累计观看量替代。
 - [实现边界](operations-same-account-handoff.md#ops-video-data)保留重新连接提示和缺失值。模拟样本用本机生成封面和不可访问的示例分享链接。导出字段已核，列名、格式和缺图占位按星轨处理，未取得原站导出文件。
 
+<a id="review-posting-time"></a>
+
+## 第二十五批 · 发布时区与声明
+
+2026-12-16。197 由尚未实现改为部分实现，203 仍缺足够原版依据。累计 119 项，剩 87 项。其中尚未实现的流程从 17 项降至 16 项。本机模拟排期和授权后的正式发布分别记录，不改变原 95 项进度。
+
+- 对照[官网发布页](https://vi.91jiguang.com/tk/ads/publish)和[后续公告](https://www.91jiguang.com/changelog?product=hub)，核对 18 个时区、6 个候选时刻、当地日期、北京时间和 5 分钟至 10 天的窗口。模拟排期可在到时前取消。到期只显示未发布。
+- 区分现在发、定时发和收件箱草稿。核对互动开关、推广对象和 AI 标记的本机预览。真实直发、草稿与排期回执、发布 ID 和断开后的历史仍待核。详见[交接](operations-same-account-handoff.md#ops-posting-time)和[验收](ui-acceptance-checklist.md#ops-posting-time)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

@@ -3,6 +3,8 @@ import {publishingName} from './web-publish-model.js';
 import {appendTopic,checkCaption,checkDuration,videoCaption} from './web-video-model.js';
 import {coverControls,mountCover} from './web-video-cover.js';
 import {getFrame,readVideo,releaseVideo,sendSample} from './web-video-reader.js';
+import {mountPostingControls} from './web-posting-controls.js';
+import {mountPostSettings} from './web-posting-settings.js';
 
 const editor=`<section class="ops-panel pub-editor">
   <div class="web-between"><h3>视频素材</h3>
@@ -23,6 +25,8 @@ const editor=`<section class="ops-panel pub-editor">
     <div class="pub-player"><video playsinline controls preload="metadata" aria-label="视频预览"></video>
       <small data-video-label></small></div>
     <section class="pub-fields">
+      <div data-posting-time></div>
+      <div class="pub-fields" data-post-edit>
       <label>标题<textarea rows="3" maxlength="2200" aria-label="标题" placeholder="可以不写标题"></textarea></label>
       <label>话题<input type="text" aria-label="话题" autocomplete="off" placeholder="输入后按回车，不用打 #"></label>
       <div class="pub-chips" data-topics></div>
@@ -30,6 +34,8 @@ const editor=`<section class="ops-panel pub-editor">
       <div class="web-between"><small data-topic-count></small><small data-text-count></small></div>
       <div data-caption-preview></div>
       <div data-cover-editor></div>
+      <div data-post-settings></div>
+      </div>
       <p role="alert"></p>
       <div class="web-between"><small>离开页面或刷新会清空本次素材。</small>
         <button type="button" class="primary" data-next-video>下一步，确认</button></div>
@@ -80,13 +86,20 @@ function topicControls(root,recent) {
   return ()=>{accept();return checkCaption(title.value,topics);};
 }
 
-function review({root,openDialog},button,clip,account,caption,choice) {
+function review({root,openDialog},button,clip,account,caption,choice,timing,options) {
+  const plan=timing.read(account,clip);
+  if(!plan)return;
+  const settings=options.read();
+  if(settings===null)return;
   const dialog=openDialog(root,button,'确认视频信息',`<div class="pub-review">
     <div class="pub-thumb"><div data-confirm-cover></div><small>主页封面 · ${e(choice.text)}</small></div>
     <div class="pub-fields"><h3>发到</h3><p>${e(publishingName(account))}</p>
+      <h3>什么时候</h3><p data-confirm-time>${e(plan.label)}</p>
       <h3>视频</h3><p>${e(clip.name)} · ${clip.seconds.toFixed(1)} 秒</p>
       <h3>标题和话题</h3><p class="web-original" data-confirm-caption>${e(caption||'未填写')}</p>
-      <small>仅本机预览。未连接 TikTok，不能提交发布或草稿。</small>
+      <h3>其他</h3><p data-confirm-options>${e(settings)}</p>
+      <small>${plan.mode==='later'?'只记录本机模拟排期。到点前可取消，不会发布。':'仅本机预览。未连接 TikTok，不能提交发布或草稿。'}</small>
+      <p role="alert" data-time-error></p>
     </div>
   </div>`,'video-review');
   const canvas=document.createElement('canvas');
@@ -94,9 +107,7 @@ function review({root,openDialog},button,clip,account,caption,choice) {
   canvas.getContext('2d').drawImage(choice.canvas,0,0);
   canvas.setAttribute('aria-label',choice.text);
   dialog.querySelector('[data-confirm-cover]').append(canvas);
-  dialog.insertAdjacentHTML('beforeend',`<footer>
-    <button type="button" data-close>返回修改</button>
-    <button type="button" class="primary" disabled>确认发布</button></footer>`);
+  timing.confirm(dialog,plan);
 }
 
 export function mountVideoEditor(ctx) {
@@ -107,6 +118,17 @@ export function mountVideoEditor(ctx) {
   const player=at('video'),edit=at('.pub-edit'),coverRoot=at('[data-cover-editor]');
   const loading=at('.pub-loading'),progress=at('progress'),status=at('[data-media-status]'),retry=at('[data-retry-video]');
   const caption=topicControls(root,ctx.recentTopics);
+  const options=mountPostSettings(at('[data-post-settings]'));
+  const timing=mountPostingControls(at('[data-posting-time]'),ctx,{
+    account:options.account,
+    mode:key=>{
+      const inbox=key==='inbox';
+      at('[data-post-edit]').hidden=inbox;
+      next.textContent=inbox?'发到草稿箱':'下一步，确认';
+      next.disabled=inbox;
+      at('[role=alert]').textContent='';
+    }
+  });
   let work,clip,cover,failed;
   const tell=(text,error=false)=>{
     status.textContent=text;
@@ -117,7 +139,7 @@ export function mountVideoEditor(ctx) {
     releaseVideo(entry.video);URL.revokeObjectURL(entry.url);
   };
   const busy=value=>{
-    loading.hidden=!value;next.disabled=value;pick.disabled=value;
+    loading.hidden=!value;next.disabled=value||at('[data-post-edit]').hidden;pick.disabled=value;
     if(value)progress.removeAttribute('value');
     if(clip)edit.inert=value;
   };
@@ -177,15 +199,16 @@ export function mountVideoEditor(ctx) {
   retry.addEventListener('click',()=>load(failed));
   next.addEventListener('click',()=>{
     if(!clip||work)return;
+    at('[role=alert]').textContent='';
     try{
       const account=rows.find(r=>r.key===state.publishKey&&!r.reconnect);
       if(!account)throw new Error('请先选择可用的模拟发布账号。');
       checkDuration(clip.seconds,account.maxVideoSeconds);
-      review(ctx,next,clip,account,caption(),cover.read());
+      review(ctx,next,clip,account,caption(),cover.read(),timing,options);
     }catch(err){at('[role=alert]').textContent=err.message;}
   });
   return ()=>{
-    work?.abort();work=null;cover?.stop();
+    work?.abort();work=null;cover?.stop();timing.stop();
     releaseVideo(player);drop(clip);clip=cover=failed=null;
   };
 }

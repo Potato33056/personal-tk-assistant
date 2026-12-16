@@ -10,6 +10,7 @@ import {chromium,testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {createOperationsService} from './server.mjs';
 import {previewMedia} from '../tests/operations-publishing-media.mjs';
 import {previewData} from '../tests/operations-publishing-data.mjs';
+import {previewTiming} from '../tests/operations-publishing-timing.mjs';
 
 const origin='http://127.0.0.1:18440',base=origin+'/tk/ads/publish';
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
@@ -20,7 +21,9 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   const db=new PGlite();
   t.after(()=>db.close());
   const account={username:'publish-fixture',password:randomUUID()};
-  const server=await createOperationsService({db,webOrigin:origin,...account,fixtureMode:true,publishSamples:true});
+  let clockOffset=0,loseTime=false;
+  const server=await createOperationsService({db,webOrigin:origin,...account,fixtureMode:true,publishSamples:true,
+    now:()=>Date.now()+clockOffset});
   const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true,
     args:['--disable-extensions','--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});
   t.after(()=>browser.close());
@@ -33,8 +36,9 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     const request=route.request(),url=new URL(request.url()),method=request.method();
     if(url.protocol==='blob:'&&url.origin===origin)return route.continue();
     const path=url.pathname,api=path.startsWith('/api/');
-    const read=method==='GET'&&(!api||['/api/v1/overview',publish+'accounts'].includes(path));
-    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',publish+'labels',publish+'video',publish+'cover',publish+'videos'].includes(path);
+    const read=method==='GET'&&(!api||['/api/v1/overview',publish+'accounts',publish+'times'].includes(path));
+    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',publish+'labels',publish+'video',
+      publish+'cover',publish+'videos',publish+'times'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     if(api)calls.push(method+' '+path);
@@ -52,6 +56,7 @@ test('194/198: signed-in local publishing profile workflow without platform acce
       if(lose){lose=false;return route.abort('timedout');}
     }
     if(path===publish+'videos'&&statsHook)await statsHook(JSON.parse(input),reply);
+    if(method==='POST'&&path===publish+'times'&&loseTime){loseTime=false;return route.abort('timedout');}
     await route.fulfill(reply);
   });
   if(context.routeWebSocket)await context.routeWebSocket('**/*',socket=>{errors.push('WebSocket');return socket.close();});
@@ -240,6 +245,13 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   });
   await t.test('195/196/199: local media validation, cancellation, frames, cover, review and return',async()=>{
     await previewMedia({page,shot,fit,calls,publish});
+  });
+  await t.test('197/203: preview local and Beijing time, recover a lost receipt and cancel before due',async()=>{
+    const advance=async delta=>{
+      clockOffset+=delta;
+      await page.clock.setFixedTime(new Date(Date.now()+clockOffset));
+    };
+    await previewTiming({page,shot,fit,advance,loseReceipt:()=>{loseTime=true;}});
   });
   await t.test('201: load authorized accounts, sort and export all pages with pictures',async()=>{
     await previewData({page,shot,fit,calls,tab,directory,hook:fn=>{statsHook=fn;}});
