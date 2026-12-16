@@ -7,13 +7,13 @@ import {createOperationsService} from './server.mjs';
 const origin = 'https://operations.invalid';
 export const extension = {origin:'chrome-extension://' + 'a'.repeat(32)};
 
-export async function fixture(t, {fixtureMode = true, prepare} = {}) {
+export async function fixture(t, {fixtureMode = true, prepare,now} = {}) {
   const db = new PGlite();
   t.after(() => db.close());
   if (prepare) await prepare(db);
   const account = {username:'local-fixture', password:randomUUID()};
   let clock = Date.UTC(2026, 11, 15);
-  const options = {db, webOrigin:origin, fixtureMode, now:() => clock};
+  const options = {db, webOrigin:origin, fixtureMode, now:now??(()=>clock)};
   let server = await createOperationsService({...options, ...account});
 
   // Call the request listener directly. No network, browser profiles or disk database.

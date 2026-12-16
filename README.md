@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-16 · 商品同步预检。** 已在隔离服务复核 60 秒后同店多窗口只放行一次，站点切换和旧任务保护见[交接](notes/operations-same-account-handoff.md#ops-product-preflight)及[本机验收](notes/ui-acceptance-checklist.md#ops-product-preflight)。实际商家页继续沿用手动入口。
+
 **2026-12-16 · 同账号并发与定时复验。** 本机五份独立配置并发读写、两份配置满 6 小时重查健康开关。另验商品徽标缓存与受限后的分项恢复，见[进度](notes/operations-phase1-progress.md#review-five)和[验收](notes/ui-acceptance-checklist.md#ops-paired-checks)。实体机联测记录单列。
 
 **2026-12-16 · R7 本机预览和插件测试包。** Windows 64 位整包解压到新目录，双击「启动本机运营中心.cmd」。从「店铺」打开保证金和在途资金。临时账号仅供本机演示。旧版云端网址不随插件更新。见[使用与回退](notes/operations-same-account-handoff.md#ops-money-partial)及[解压验收](notes/ui-acceptance-checklist.md#ops-money-partial)。本版已区分资金首次读取失败、仅有回款和沿用旧明细。

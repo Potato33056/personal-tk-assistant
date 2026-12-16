@@ -27,15 +27,16 @@ function mock(total=5,opts={}) {
 test('156 seller timer, mode, 20h complete cache, shop and feature flag gate the silent path independently',async()=>{
   const observed=[];
   const trigger=opts=>scheduleProductSync({schedule:(f,ms)=>{assert.equal(ms,60000);return f();},now:()=>25*hour,
-    mode:async()=>'vip',scope:async()=>context,cached:async()=>null,enabled:async()=>true,
+    isSellerPage:()=>true,mode:async()=>'vip',scope:async()=>context,cached:async()=>null,enabled:async()=>true,
     preflight:async()=>({run:true,shop_id:context.sellerId}),load:async(...args)=>observed.push(args),...opts});
-  for(const change of [{mode:async()=>'normal'},{scope:async()=>({...context,region:''})},{enabled:async()=>false},
+  for(const change of [{isSellerPage:()=>false},{mode:async()=>'normal'},{scope:async()=>({...context,region:''})},{enabled:async()=>false},
     {cached:async()=>({complete:true,updatedAt:5*hour+1})},{preflight:async()=>({run:true,shop_id:'other'})},
     {preflight:async()=>({run:false})},{enabled:async()=>{throw Error('logout');}}])await trigger(change);
   assert.deepEqual(observed,[]);
   await trigger({cached:async()=>({complete:true,updatedAt:5*hour})});
   await trigger({cached:async()=>({complete:false,updatedAt:25*hour})});
-  assert.deepEqual(observed,[[context,{silent:true}],[context,{silent:true}]]);
+  await trigger({cached:async()=>{throw Error('no metadata');}});
+  assert.deepEqual(observed,Array.from({length:3},()=>[context,{silent:true}]));
   for(const [reason,hours] of [['recent',6],['preflight_failed',6],['owned_by_other',168],['disabled',20]]) {
     assert.equal(preflightUntil({reason},1),1+hours*hour);
     assert.equal(preflightUntil({reason,next_sync_at:200},1),200);

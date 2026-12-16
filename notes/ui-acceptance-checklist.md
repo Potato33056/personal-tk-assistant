@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-product-preflight"></a>
+
+## 2026-12-16 · 静默商品同步预检
+
+[增补 155、156、158](operations-inventory-items.md)仅在本机以模拟条件调用调度函数。未登录原作者账号、调用真实卖家或增加线上入口。未更改页面外观。
+
+- `node --test operations-service/acceptance-product-preflight.mjs` 使用内存数据库、真实系统时间及服务的请求处理程序，无外部请求。泰国模拟店两个计时器在 60 秒后只开始一次，首次允许读取发生在 60,037 毫秒，数据库仅一份完成记录。马来西亚同号店的旧回执逐字段不变。已有完整缓存、已离开和其他模式不发起读取。见 `reports/ops-1216-paired/preflight-live-1.log`。
+- `tests/operations-product-preflight.test.mjs`、`tests/operations-product-sync.test.mjs` 用独立时钟检查 6 小时、20 小时、7 天与服务指定时间前一毫秒及恰好到期。另验预检返回期间改变卖家、站点、绑定、开关、模式或账号，以及手动读取、登录轮换、写入失败和未确认回执。各项均不会用过期条件启动商品读取。
+- `npm.cmd test` 共 1178 项通过，未跳过。独立 Chrome 配置另跑 `node operations-service/acceptance-commerce.mjs` 及其 `--badges`、`--partial` 两种模式。十件商品、同号跨站、词库、授权失效、资金旧值及正常手动提交通过。运行记录见 `reports/ops-1216-paired/preflight-*.log`，`preflight-red-1.log` 是修复前的失败样本。
+
 <a id="ops-paired-checks"></a>
 
 ## 2026-12-16 · 同账号并发和自然计时

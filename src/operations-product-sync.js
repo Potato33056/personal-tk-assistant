@@ -1,4 +1,5 @@
 import {PRODUCT_FP_ALGO,productImageAddress,readFingerprint} from './operations-product-fingerprint.js';
+import {operationsShopKey} from './operations-model.js';
 
 const hour=3_600_000;
 const duration=20*hour;
@@ -8,6 +9,9 @@ const number=v=>Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):0;
 const region=value=>String(value||'').toUpperCase().replace(/^LOCAL-/,'');
 const invalid=()=>{throw new Error('商品列表不完整，未提交。');};
 const tasks=new Map();
+const checking=new Set();
+const catalogIdentity=(account,scope)=>JSON.stringify([...account,scope.bindingKey,scope.key]);
+const hasScope=shop=>validId(shop?.sellerId)&&shop.region&&shop.origin&&shop.bindingKey;
 
 function normalizeItem(p) {
   if(!validId(p?.id) || typeof p.title!=='string')invalid();
@@ -59,16 +63,26 @@ export function createProductPages({sender,epoch,token=crypto.randomUUID()}) {
 
 // The original silent path only runs in the authorized product loading mode.
 // Manual page reports do not require this flag and never fetch additional pages.
-export function scheduleProductSync({schedule=setTimeout,mode,scope,cached,enabled,preflight,load,now=Date.now}) {
+export function scheduleProductSync({schedule=setTimeout,isSellerPage,mode,scope,cached,enabled,preflight,load,signal,now=Date.now}) {
+  const active=async()=>!signal?.aborted&&await isSellerPage()&&await mode()==='vip';
+  const fresh=async site=>{
+    // A metadata miss is not an authorization. Still require the worker's check.
+    let saved;
+    try {saved=await cached(site);}catch{return false;}
+    return saved?.complete&&saved.updatedAt>now()-duration;
+  };
   return schedule(async()=>{
     try {
-      if(await mode()!=='vip')return;
-      const site=await scope();
-      if(!site?.sellerId||!site.region||!site.bindingKey||!site.origin||!await enabled(site))return;
-      const saved=await cached(site);
-      if(saved?.complete && saved.updatedAt>now()-duration)return;
+      if(!await active())return;
+      const site={...await scope()};
+      if(!hasScope(site)||await fresh(site)||!await enabled(site)||signal?.aborted)return;
       const answer=await preflight(site);
-      if(answer?.run!==true||answer.shop_id!==site.sellerId)return;
+      if(answer?.run!==true||answer.shop_id!==site.sellerId||!await active())return;
+      // A manual read, navigation or account switch can win during preflight.
+      if(!await enabled(site)||await fresh(site))return;
+      const current=await scope();
+      if(!await isSellerPage()||signal?.aborted||current?.bindingKey!==site.bindingKey||
+         operationsShopKey(current)!==operationsShopKey(site))return;
       await load(site,{silent:true});
     }catch{/* Unsupported, logged out or switched shops. Leave the local cache alone. */}
   },60000);
@@ -76,10 +90,52 @@ export function scheduleProductSync({schedule=setTimeout,mode,scope,cached,enabl
 
 export function preflightUntil(reply,at) {
   if(reply?.run===true||!reply)return at+6*hour;
-  if(typeof reply.next_sync_at==='number' && reply.next_sync_at>at)return reply.next_sync_at;
+  if(Number.isFinite(reply.next_sync_at) && reply.next_sync_at>at)return reply.next_sync_at;
   const reason=reply.reason??reply.skip;
   if(['preflight_failed','recent'].includes(reason))return at+6*hour;
   return at+(reason==='owned_by_other'?7*24*hour:duration);
+}
+
+// Worker-side gate. The page supplies neither the account nor the sync clock.
+// A preflight decision only reserves another check, never an upload or receipt.
+export async function checkProductPreflight({shop,storedSession,local,request,now=Date.now}) {
+  if(!hasScope(shop))return {skip:'no_shop'};
+  const {sellerId,bindingKey}=shop;
+  const scope={key:operationsShopKey(shop),bindingKey};
+  const {origin,username,credential}=(await storedSession())||{};
+  if(!origin||!username||!credential)return {skip:'signed_out'};
+  const identity=catalogIdentity([origin,username],scope);
+  const checkKey='operationsProductPreflight:'+identity;
+  const syncKey='operationsProductSync:'+identity;
+  if(checking.has(checkKey))return {skip:'checking'};
+  checking.add(checkKey);
+  const at=now();
+  async function blocked() {
+    if(operationsShopKey(shop)!==scope.key||shop.bindingKey!==bindingKey)return 'scope_changed';
+    const current=await storedSession();
+    if(current?.credential!==credential||current.origin!==origin||current.username!==username)return 'account_changed';
+    const clock=(await local.get(syncKey))[syncKey];
+    if(tasks.has(syncKey))return 'syncing';
+    if(clock?.pending)return 'unconfirmed';
+    if(clock?.until>at)return 'synced_recently';
+  }
+  try {
+    if((await local.get(checkKey))[checkKey]?.until>at)return {skip:'local_recent'};
+    const before=await blocked();
+    if(before)return {skip:before};
+    let reply;
+    try {reply=await request({origin,username,credential},'products/preflight',scope);}
+    catch {reply={skip:'preflight_failed'};}
+    if(reply?.run===true&&reply.shop_id!==sellerId)return {skip:'scope_changed'};
+    const after=await blocked();
+    if(after)return {skip:after};
+    await local.set({[checkKey]:{until:preflightUntil(reply,at)}});
+    if(reply?.run!==true)return {skip:reply?.skip||reply?.reason||'preflight_failed'};
+    const changed=await blocked();
+    if(changed)return {skip:changed};
+    return {run:true,shop_id:reply.shop_id};
+  }catch{return {skip:'unavailable'};}
+  finally{checking.delete(checkKey);}
 }
 
 async function attachFingerprints(items,local,cacheKey,read,check) {
@@ -116,7 +172,7 @@ async function attachFingerprints(items,local,cacheKey,read,check) {
 
 export async function uploadCatalog({items,total,scope,account,assertPage,request,now=Date.now,local,
     read=readFingerprint,refresh=async()=>{},silent=false}) {
-  const identity=JSON.stringify([...account,scope.bindingKey,scope.key]);
+  const identity=catalogIdentity(account,scope);
   const clockKey='operationsProductSync:'+identity;
   if(tasks.has(clockKey))return {skip:'running'};
   if(!Number.isSafeInteger(total)||total<0||!Array.isArray(items))invalid();

@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**2026-12-16 商品预检**　155、156、158 已区分原包设置、账号授权、完整缓存和预检时间。独立模拟服务按实际 60 秒验收一次，辅助边界用离线时钟。见[交接](operations-same-account-handoff.md#ops-product-preflight)与[验收](ui-acceptance-checklist.md#ops-product-preflight)。156 仍为部分实现，未启用商家页的自动读取。
+
 **2026-12-16 同机并发及自然计时**　[第十二批](operations-phase1-progress.md#review-five)复核 03、09、43、45、87 和增补 128、129、132、143、159。五份配置独立，健康开关、风险缓存和限流分别计时。见[交接](operations-same-account-handoff.md#ops-paired-checks)和[验收](ui-acceptance-checklist.md#ops-paired-checks)。未用同机结果替代实体机验证。
 
 **2026-12-16 资金分项与 R7**　模拟两店验证 103、129、132、133、140、146、149、152。新余额和旧明细可同时存在。未取得摘要时仍显示已读回款。见[交接和使用说明](operations-same-account-handoff.md#ops-money-partial)与[解压验收](ui-acceptance-checklist.md#ops-money-partial)。下方[未完成事项索引](#remaining)按证据需要列出各项，保留原编号与分类。
@@ -131,7 +133,7 @@ P 代表本地 `tk-aurora-3.3.2-audit/recovered/` 中的原包恢复代码。B �
 | P2 | 原包 | 分项触发 | B 70791～71010、71626～71655、72329～72356。C 138314～138364、139169～139230、228545～228567 |
 | P3 | 原包 | 保证金 | B 7877～8020、72329。project/components/AccountPage__chance__agbwf.js 123 提到搁置后继续同步 |
 | P4 | 原包 | 在途和回款 | B 8022～8120、72329。结算四项、付款记录、覆盖起点与失败处理 |
-| P5 | 原包 | 自动商品同步 | modules/59afaef6fe178633bd75.js 13～49、e41b3b615418a0b9c2ec.js 238～288、ce4c9004861198d78044.js 58～182 |
+| P5 | 原包 | 自动商品同步 | modules/59afaef6fe178633bd75.js 13～56、c4028dd37307f5893aa3.js 13～88、e41b3b615418a0b9c2ec.js 238～288、ce4c9004861198d78044.js 58～182。原模式见[商品适配](product-adapter.md#极光-v332-批量下架与后台同步边界) |
 | P6 | 原包 | 商品风险 | project/hooks/useProductRiskBadges__chance__8IbbL.js 18～141、project/common/productRiskCache__background__ba1Sk.js 10～124、modules/5e7daeaaf4ec56ee6d22.js 17～67、modules/53bf21c4bce1fcb47985.js 62～158 |
 | P7 | 原包 | 榜单嵌入 | modules/dd488c22b60832cbf13f.js 1305、1395，80b9e075cf8a4784337d.js 43～167。选品面板和外跳 |
 | P8 | 原包 | 国内同款 | C 136733～136748、148248～148333、149676～149694、156520～156552、159354～159363。图片和抽屉 |
