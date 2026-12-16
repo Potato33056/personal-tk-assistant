@@ -11,6 +11,7 @@ import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountViolationHealth, merge
 import {operationsEscape} from '../src/operations-ui.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
 import {changeDepositMarker, depositMarker, financeDetails, markerSchema, publicShopSummary} from './finance-summary.mjs';
+import {publishingProfiles,savePublishingLabels,seedPublishing} from './publishing-samples.mjs';
 import {productFlags,productSchema,productSync} from './product-sync.mjs';
 import {badgeRows,changeKeyword,productPage,webRiskCounts} from './product-risk.mjs';
 
@@ -256,10 +257,12 @@ function publicPluginSite(value) {
   } catch {return '';}
 }
 
-export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite}) {
+export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false}) {
   await db.exec(schema);
   const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
   if(localMarkers)await db.exec(markerSchema);
+  const localPublishing=localMarkers && publishSamples===true;
+  if(localPublishing)await seedPublishing(db);
   if (username && password) {
     await db.query('INSERT INTO operations_owner (singleton, username, password_hash) VALUES (1, $1, $2) ON CONFLICT DO NOTHING',
       [username, passwordHash(password)]);
@@ -272,9 +275,11 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/app.css', './web.css', 'text/css; charset=utf-8'],
     ['/web-layout.css','./web-layout.css','text/css; charset=utf-8'],
     ['/web-selection.css','./web-selection.css','text/css; charset=utf-8'],
+    ['/web-publishing.css','./web-publishing.css','text/css; charset=utf-8'],
     ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
-      'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups'].map(name =>
+      'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups',
+      'web-publish-model','web-publishing'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
@@ -391,12 +396,24 @@ export async function createOperationsService({db, webOrigin, username, password
           return json(200, {healthEnabled: (await findOwner()).health_enabled});
         }
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
-          return json(200, await overview(db, fixtureMode, !deviceRoute, now(),localMarkers&&!deviceRoute));
+          const result=await overview(db, fixtureMode, !deviceRoute, now(),localMarkers&&!deviceRoute);
+          if(localPublishing&&!deviceRoute)result.publishingSample=true;
+          return json(200,result);
         }
+        if(localPublishing&&pathname==='/api/v1/publishing/accounts')return json(200,await publishingProfiles(db));
         throw fail(404, '接口不存在。');
       }
       if (req.method !== 'POST') throw fail(405, '请求方法不支持。');
       const input = await body(req);
+      if(localPublishing&&pathname==='/api/v1/publishing/labels'){
+        return json(200,await db.transaction(async tx=>{
+          const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
+          if(!auth)throw fail(401,'请重新登录星轨。');
+          return savePublishingLabels(tx,input,()=>{
+            if(auth.expires_at<=now())throw fail(401,'请重新登录星轨。');
+          });
+        }));
+      }
       if(pathname==='/api/v1/products')return json(200,await productPage(db,input));
       if(pathname==='/api/v1/device/products/risks')return json(200,await badgeRows(db,input));
       if(/^\/api\/v1\/keywords\/(add|remove|import)$/.test(pathname)){

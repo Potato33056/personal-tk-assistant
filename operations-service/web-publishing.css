@@ -1,0 +1,54 @@
+/* Publish profiles use the operations table and dialog. Keep the extra
+   spacing local so an appearance change never rebuilds a selection. */
+.operations :is(.pub-work,.pub-body,.pub-fields,.pub-chooser) {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:var(--web-gap); min-width:0;
+}
+.operations .pub-work .ops-panel { padding:var(--web-pad); min-width:0 }
+.operations .pub-work .web-list { padding-inline:0; padding-bottom:0 }
+.operations .pub-work .web-list > :is(.web-between,.pub-filter,.pub-batch,p) { margin-inline:var(--web-pad) }
+.operations .pub-work [data-account-table] { margin-top:var(--web-gap); overflow:hidden; border-radius:0 0 var(--xg-panel-radius,12px) var(--xg-panel-radius,12px) }
+.operations :is(.pub-work,.web-publisher) :is(h3,p,small,span,b,label,li) { overflow-wrap:anywhere }
+.operations :is(.pub-filter,.pub-batch,.pub-chips,.pub-summary,.pub-picker-line) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0;
+}
+.operations .pub-batch, .operations .pub-filter { margin-block-start:var(--web-gap) }
+.operations .pub-filter input { width:min(100%,270px) }
+.operations .pub-filter select { max-width:min(100%,190px); text-overflow:ellipsis }
+.operations .pub-batch strong { color:var(--accent) }
+.operations .pub-work :is(input,button,select), .operations .web-publisher :is(input,button,select) { min-width:0; max-width:100% }
+.operations .pub-fields label { display:grid; gap:6px; min-width:0; color:var(--ink) }
+.operations .pub-fields :is(input,select) { width:100% }
+.operations .pub-fields small, .operations .pub-summary, .operations .pub-work .pub-status { color:var(--muted); font-size:13px }
+.operations .web-publisher [role=alert], .operations .pub-work .pub-error { color:var(--danger) }
+.operations .pub-work :is(.pub-status,.pub-chips):empty,.operations .web-publisher :is(.pub-chips,[role=alert]):empty { display:none }
+.operations .web-publisher .pub-targets {
+  max-height:22dvh; overflow:auto; padding:10px 16px 10px 32px; margin:0;
+  border-radius:var(--xg-control-radius,7px); color:var(--ink); background:var(--accent-wash);
+}
+.operations .pub-chips { gap:5px }
+.operations .pub-chips :is(span,button) {
+  background:var(--accent-wash); color:var(--accent); border-radius:var(--xg-control-radius,7px);
+  padding:3px 7px; font-size:13px; max-width:100%; white-space:normal; overflow-wrap:anywhere;
+}
+.operations .pub-chips button { min-height:30px }
+.operations .pub-chips button:disabled { opacity:.65 }
+.operations .pub-table :is(th,td) { white-space:nowrap }
+.operations .pub-table .pub-wrap { white-space:normal; min-width:125px; max-width:200px; overflow-wrap:anywhere }
+.operations .pub-table .pub-account { min-width:145px; max-width:210px }
+.operations .pub-table tr:has([data-account]:checked) { background:var(--accent-wash) }
+.operations .pub-table .pub-account small { display:block }
+.operations .pub-table .pub-action { white-space:normal; min-width:138px; max-width:192px }
+.operations .pub-work .pub-list { display:grid; gap:5px; max-height:390px; overflow:auto; min-width:0 }
+.operations .pub-list button {
+  display:flex; align-items:center; gap:8px 14px; justify-content:space-between; flex-wrap:wrap;
+  text-align:start; white-space:normal; width:100%; padding:var(--xg-row-pad,12px); height:auto;
+}
+.operations .pub-list button[aria-pressed=true] { color:var(--accent); background:var(--accent-wash); border-color:currentColor }
+.operations .pub-list button span { min-width:0 }
+.operations .pub-list small { display:block; font-weight:400 }
+.operations .pub-chooser input[type=search] { width:min(100%,390px) }
+.operations .pub-work .pub-error:empty { display:none }
+@media(max-width:560px) {
+  .operations .pub-filter > :is(input,select) { flex:1 1 145px; max-width:100%; width:100% }
+  .operations .pub-batch strong { flex-basis:100% }
+}

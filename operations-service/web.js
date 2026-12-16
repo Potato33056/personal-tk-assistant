@@ -8,6 +8,7 @@ import {demoCatalog} from './web-product-demo.js';
 import {catalogView,penaltyProductsFor} from './web-product-model.js';
 import {productAction} from './web-products.js';
 import {mountSelection} from './web-selection.js';
+import {mountPublishing} from './web-publishing.js';
 import {createUiAppearance} from './ui-appearance.js';
 import {demoExportGuide,installShell} from './web-shell.js';
 import {mountGlobe} from './web-intro.js';
@@ -28,6 +29,7 @@ const pluginButton = pluginLogin.querySelector('[data-action="plugin-login"]');
 const pluginSite = document.querySelector('meta[name="xinggui-plugin-site"]')?.content;
 const pluginStatus = document.querySelector('#plugin-login-status');
 let data, scope, examples, showDemo = true, busy = false;
+let publishingState={};
 let targets, shelfBlocked = false, markBlocked = false;
 // Keep only the latest local selection draft. History gets an opaque entry
 // identifier, never a keyword, a shop name or the selected categories.
@@ -100,7 +102,7 @@ async function request(route, input) {
     const options = input === undefined ? {} : {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(input)
     };
-    if (route === 'shops/shelve' || route==='finance/mark' || route.startsWith('keywords/') ||
+    if (route === 'shops/shelve' || route==='finance/mark' || route.startsWith('keywords/') || route.startsWith('publishing/') ||
         (route === 'overview' && (shelfBlocked||markBlocked)))
       options.signal = AbortSignal.timeout(15_000);
     result = await fetch('/api/v1/' + route, options);
@@ -116,6 +118,7 @@ function signedOut(message = '', explicit = true) {
   navigationSession++;
   if (data && !data.guest) history.replaceState(null,'',pathFor(scope.view.page));
   data = scope = examples = targets = null;
+  publishingState={};
   selectionDraft = null;
   shell(null);
   if(explicit) {
@@ -176,8 +179,11 @@ function render(catalogMessage = '', ready) {
   targets = !empty && scope.view.page === 'shops' ? shelfTargets(data.shops, data.bindings) : null;
   shell(scope.view.page,data.guest);
   const paint=()=>{host.innerHTML = renderWebsite(scope, {demo,empty:empty&&(demo||!isCatalog),targets,
-    guest:data.guest,hasPluginSite:!!pluginSite});};
+    guest:data.guest,hasPluginSite:!!pluginSite,publishingSample:data.publishingSample===true});};
   paint();
+  const publisher=host.querySelector('[data-publishing]');
+  if(publisher&&!data.guest)void mountPublishing(publisher,view.tab,publishingState,
+    {request,openDialog,expired:()=>signedOut('网页登录已失效，请重新登录。')});
   if(view.page==='selection'&&!data.guest) {
     const form=host.querySelector('[data-selection-form]');
     if(selectionDraft && history.state?.selectionId===selectionDraft.id) {

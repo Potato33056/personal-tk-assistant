@@ -139,6 +139,14 @@
 
 仅本机模拟服务支持网页登录后保存标记。两个窗口验证旧版本被拒绝和撤销已生效但回执丢失后只读核对。原站账号权限、并发处置和后续自动提取顺序仍待证据。第 141 项保持部分实现，累计完成 116 项，剩 90 项。详见[交接](operations-same-account-handoff.md#ops-deposit-marker)与[验收](ui-acceptance-checklist.md#ops-deposit-marker)。
 
+<a id="review-publish-groups"></a>
+
+## 第二十二批 · 2026-12-16 发布账号分组
+
+[增补 198](operations-inventory-items.md)在本机隔离服务按本项约定的模拟验收通过，累计完成 117 项，剩 89 项。对照[官网发布页](https://vi.91jiguang.com/tk/ads/publish)随页公开的界面和[网站更新记录](https://www.91jiguang.com/changelog?product=hub)。这是 v3.3.2 之后的网页功能。账号分组与实际授权分开计数。
+
+核过同名账号、国家、标签、备注、批量设置、只切换筛选内的全选、取消选中和发布时挑选。后续真实连接与断开仍属 194，上传、排期、发布和结果不计入本项。见[交接](operations-same-account-handoff.md#ops-publish-groups)和[本机验收](ui-acceptance-checklist.md#ops-publish-groups)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

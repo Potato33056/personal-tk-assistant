@@ -15,19 +15,19 @@ function empty(page,heading,description,action,note) {
 }
 const connect=(title)=>`<button class="primary" type="button" disabled>${title}</button>`;
 
-function publishing(tab) {
+function publishing(tab,sample) {
   const controls=publishTabs.map(([key,title])=>`<button type="button" data-publish-tab="${key}" aria-pressed="${tab===key}">${title}</button>`).join('');
   return `<p>将视频发布到 TikTok 账号，查看已发布视频的表现。</p>
     <div class="product-pair web-ads-tabs" role="group" aria-label="发布与账号">${controls}</div>
-    ${tab==='accounts'?'<h3>TikTok 账号</h3>':''}
-    ${empty('ads/publish',tab==='accounts'?'还没有连 TikTok 账号':'先连接你的 TikTok 账号',
+    ${sample?`<section class="pub-work" data-publishing aria-busy="true"><p role="status">正在读取模拟发布账号…</p></section>`:
+      (tab==='accounts'?'<h3>TikTok 账号</h3>':'')+empty('ads/publish',tab==='accounts'?'还没有连 TikTok 账号':'先连接你的 TikTok 账号',
       '需要使用准备发布视频的 TikTok 账号登录并同意授权。',connect('连接 TikTok 账号'),
       'TikTok 发布授权待接入。店铺或广告账户的授权不包含视频发布权限。')}`;
 }
-export function adsMarkup(view) {
+export function adsMarkup(view,publishingSample=false) {
   const {page,tab}=view;
   let body;
-  if(page==='ads/publish')body=publishing(tab||'');
+  if(page==='ads/publish')body=publishing(tab||'',publishingSample);
   else if(page==='ads/bc')body=`<div class="web-between"><p>查看已连接广告户所属的商务中心。</p>
     <button type="button" data-bc-refresh>${icon('sync',16)} 刷新</button></div>
     ${empty(page,'先在「TikTok 广告」里连接广告户','商务中心根据已连接的广告户显示。',
