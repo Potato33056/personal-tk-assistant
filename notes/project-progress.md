@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29、30、32。** [R15 本机更新包](operations-same-account-handoff.md#ops-r15-local)基于 `333253a`，包含 206 项离线对照、忽略超时核对与检测旧任务保护。完成 134，剩 72。[三入口、解压插件与九份独立升级验收](ui-acceptance-checklist.md#ops-r15-local)。未部署。
+
 **2026-12-17 · 总表 29、30、32、33。** [专项进度逐版复算](operations-same-account-handoff.md#ops-progress-audit)与[离线对照页验收](ui-acceptance-checklist.md#ops-progress-audit)。从 R8 到 `a5f774b` 的 104 项未结中，32 项完成，8 项转为部分，35 项更新记录，29 项记录未变。尚余 72。页面不改变任何专项状态。
 
 **2026-12-17 · 总表 30、32。** [单次检测旧任务核对](operations-same-account-handoff.md#ops-check-recovery)及[浏览器验收](ui-acceptance-checklist.md#ops-check-recovery)。已有任务按请求号只读，停止后不再派发，未确认保留。159、166、167 的线上来源尚缺。完成 134，剩 72。

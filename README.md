@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[R15 本机更新包](notes/operations-same-account-handoff.md#ops-r15-local)带 206 项对照页和 Excel。解压打开 `星轨-206项进度对照.html` 即可查看 R8 至本次新完成的 32 项。切到「12 月 16 日 09:34 至 R8」可查当时修改的 52 条未结记录。
+
 [逐版进度核对](notes/operations-same-account-handoff.md#ops-progress-audit)可用 `node tools/operations-progress.mjs` 从本地 Git 生成单文件对照页。选「12 月 16 日 09:34 至 R8」查看当时的 52 项记录更新，或对比 R8 至当前提交。
 
 [已有检测任务的回读](notes/operations-same-account-handoff.md#ops-check-recovery)仅在隔离样本中验证。真实检测与自动重发均未开放，旧任务保留。
