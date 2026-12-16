@@ -1,7 +1,7 @@
 import {operationsTimestamp, appealStatusText} from '../src/operations-model.js';
 import {shopState} from '../src/operations-ui.js';
 import {healthCountryName} from '../src/shop-health-model.js';
-import {healthScore, linkCount, storeLabels, webMetrics} from './web-metrics.js';
+import {hasOperatingLabels, healthScore, linkCount, orderLimits, storeLabels, webMetrics} from './web-metrics.js';
 import {depositRow, financeScope} from './web-money.js';
 import {demoFinanceScope} from './web-demo-finance.js';
 
@@ -200,6 +200,7 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
   if (['deposits','funds'].includes(view.page)) return demo ?
     demoFinanceScope(shops,view,now) : financeScope(shops,view,now);
   const term = (view.page === 'violations' ? view.storeQuery : view.keyword)?.toLowerCase();
+  const byHistory=view.tag==='limit_records' || (view.tag==='order_limited' && !hasOperatingLabels(shops));
   const selected = shops.filter(shop => {
     // The public sample lists the shelved shop in the chooser only. Retain
     // account history until the behavior for populated shelved sites is known.
@@ -208,7 +209,8 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
     if (view.status && shopState(shop) !== view.status) return false;
     if (view.tag) {
       const tags = storeLabels(shop,demo);
-      if (view.tag === 'order_limited' && (shop.ignored || !tags.limited)) return false;
+      if (byHistory && (shop.ignored || !orderLimits(shop).relevant)) return false;
+      if (view.tag === 'order_limited' && !byHistory && (shop.ignored || !tags.limited)) return false;
       if (view.tag === 'second_review' && !tags.second || view.tag === 'normal' && !tags.normal ||
           view.tag === 'banned' && !tags.banned || view.tag==='novice' && !tags.novice ||
           view.tag==='graduated' && tags.novice!==false ||

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {operationsShopKey,operationsSnapshot,mergeOperationsSnapshot} from '../src/operations-model.js';
+import {operationsShopKey,operationsSnapshot,mergeOperationsSnapshot,violationHealth,accountViolationHealth} from '../src/operations-model.js';
+import {demoShops} from '../operations-service/web-demo.js';
 import {currentHealthShop,sharedHealthShop,sharedHealthSummary,filterHealthShops,sortHealthShops,shopHealthKey,healthExportSheets,normalizeReviewRecord} from '../src/shop-health-model.js';
 import {mountShopHealthWorkspace} from '../src/shop-health-workspace.js';
 import {mountOperationsWorkspace} from '../src/operations-workspace.js';
@@ -235,6 +236,34 @@ test('the reviews list defaults to ordinary rate even without data and retains e
   panel.filter('sortBy','negative_review_count');
   assert.deepEqual(names(),['乙店','甲店']);
   assert.match(panel.host.innerHTML,/差评数 高→低/);
+});
+
+test('70,71: pending and risk match all seven published sites, independent of deadlines, health scores and appeal permissions',()=>{
+  const examples=demoShops(now);
+  const rows=examples.map(s=>violationHealth(s.snapshot.violations));
+  assert.deepEqual(rows.map(r=>r.actionable_record_count),[0,2,3,5,3,1,1,0]);
+  assert.deepEqual(accountViolationHealth(rows),{actionable_record_count:15});
+  assert.deepEqual(rows.map(r=>r.health_status),['watch',...Array(6).fill('action_required'),'healthy']);
+  assert.equal(accountViolationHealth([]),null);
+  assert.equal(accountViolationHealth([...rows,{}]),null);
+  const empty={complete:true,records:[],total:0};
+  assert.deepEqual(accountViolationHealth([violationHealth(empty)]),{actionable_record_count:0});
+  const shop=currentHealthShop({sellerId:'11',region:'TH'},{violations:examples[3].snapshot.violations,score:{score:0}},now);
+  assert.equal(shop.actionable_record_count,5);
+  assert.equal(shop.health_status,'action_required');
+});
+
+test('70,71: stale, truncated, repeated, missing and unknown records never establish an exact total or a healthy badge',()=>{
+  const row={record_id:'1',appeal_status:2,can_appeal:false};
+  const section={complete:true,records:[row],total:1};
+  assert.equal(violationHealth(section).actionable_record_count,1);
+  for(const change of [{total:0},{total:undefined},{total:2},{attempt:'partial'},{attempt:'failed'},{complete:false},
+    {requestFailed:true},{error:'incomplete'},{records:null},{records:[null]},{records:[{...row,record_id:'  '}]},
+    {records:[row,{...row,record_id:' 1 '}],total:2},...[0,7,9,'8.5',true,null,undefined].map(appeal_status=>({records:[{...row,appeal_status}]}))]){
+    const violations={...section,...change};
+    assert.equal(violationHealth(violations),null,JSON.stringify(change));
+  }
+  assert.equal(violationHealth(null),null);
 });
 
 test('reported summary counts stay independent of selected shops, deadlines and per-shop actionable counts',()=>{

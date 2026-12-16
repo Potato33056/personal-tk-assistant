@@ -1,6 +1,6 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {pageUrl, completeAppeals, isPending, isSevere} from './web-filters.js';
-import {storeLabels, operatingStatus, shopBoard} from './web-metrics.js';
+import {hasOperatingLabels, orderLimits, operatingStatus, shopBoard} from './web-metrics.js';
 import {homeDeposits} from './web-finance.js';
 import {charts, deadlineText, riskSeries} from './web-charts.js';
 import {icon} from './web-shell.js';
@@ -20,7 +20,7 @@ export function tile(title,value,caption,href,symbol,tone='info',dueDays=0) {
 const task=(href,title,caption,extra='')=>`<div class="overview-task">
   <a href="${href}" ${extra}><b>${title}</b><span>去处理 →</span></a><div>${caption}</div></div>`;
 
-function reminders(scope,board,funds,stores,records,unread,limited) {
+function reminders(scope,board,funds,stores,records,unread) {
   const {metrics:m,now}=scope;
   const active=scope.stores.filter(s=>!s.shelved);
   const closed=active.some(s=>[2,3].includes(operatingStatus(s))) ? active.filter(s=>operatingStatus(s)===3).length : null;
@@ -30,6 +30,8 @@ function reminders(scope,board,funds,stores,records,unread,limited) {
   const due = n=>link('violations',{...records,dueDays:n,sort:'deadline'});
   const first = m.due30[0]?.record;
   const until=first?'，最近一条'+deadlineText(first,now):'';
+  const tagged=hasOperatingLabels(scope.shops);
+  const historical=tagged ? 0 : active.filter(s=>!s.ignored && orderLimits(s).relevant).length;
   return `<section class="ops-panel overview-tasks"><h3>需要你处理</h3>
     ${task(due(30),`<strong>${val(n30)}</strong> 条可申诉违规在 30 天内截止`,
       `<a data-ops-due="3" href="${due(3)}">其中 3 天内截止 ${val(n3)} 条</a>${until}`,'data-ops-pending="violations"')}
@@ -38,9 +40,10 @@ function reminders(scope,board,funds,stores,records,unread,limited) {
       funds.shortage?'其中 '+funds.shortage+' 家平台已判定不足额，建议优先核对':'请核对平台应缴金额','class="money-due"'):''}
     ${task(link('health',{...stores,unreplied:1}),`<strong>${val(unread)}</strong> 条差评还没回复`,
       unread==null?'尚无可核对的评价明细':`涉及 ${m.reviewStores.size} 家店，点「详情」查看评价和回复`,'data-ops-pending="reviews"')}
-    ${task(link('shops',{...stores,tag:'order_limited'}),board.novice==null?
-      '每日上限或限单记录'+(limited?' · '+limited+' 家':''):`${limited} 家店有限单提示，${board.novice} 家处于新手期`,
-      board.novice==null?'按已读额度和记录列出，新手期状态待核对':'每日上限和新手期可同时存在')}
+    ${task(link('shops',{...stores,tag:'order_limited'}),tagged?
+      `${val(board.limited)} 家店有限单提示，${val(board.novice)} 家处于新手期`:'每日上限或限单记录'+(historical?' · '+historical+' 家':''),
+      !tagged?'按已读额度和记录列出，新手期状态待核对':board.limited==null || board.novice==null?
+        '部分店铺信息不完整，仅列出已确认的限单提示':'每日上限和新手期可同时存在')}
   </section>`;
 }
 
@@ -70,13 +73,12 @@ export function overview(scope) {
   const review=reviewOverview(scope);
   const productRisk=stores.map(s=>s.productRisk).filter(r=>r?.live!=null);
   const countRisk=key=>productRisk.length?productRisk.reduce((n,r)=>n+r[key],0):null;
-  const limited=stores.filter(s=>!s.ignored && !s.shelved && storeLabels(s,scope.demo).limited).length;
   const all=covered(stores,'violations')?m.violations.length:null;
   const pending=all!=null && stores.every(s=>completeAppeals(s.snapshot?.violations))?m.violations.filter(({record})=>isPending(record)).length:null;
   const severe=rows=>rows.filter(({record})=>isSevere(record)).length;
   const known=rows=>series.complete||rows.length?rows.length:null;
   return `<div class="overview web-shortcuts">
-    ${reminders(scope,board,finance,storeParams,recParams,review.unread,limited)}
+    ${reminders(scope,board,finance,storeParams,recParams,review.unread)}
     <section>${sectionHead('店铺盘面',shops(),'店铺管理')}
       <div class="overview-cards">
         ${tile('在用店铺',board.active,`已同步 ${board.synced} 家 · 搁置 ${board.shelved} 家`,shops(),'shops')}

@@ -1,5 +1,5 @@
 // Source: Aurora v3.2.2 tiktokShopViolationUtils / tiktokShopReviewUtils and ShopManagement.
-import {appealStatusText} from './operations-model.js';
+import {appealStatusText,violationHealth} from './operations-model.js';
 const text=value=>value==null?'':Array.isArray(value)?value.map(text).filter(Boolean).join('；'):typeof value==='object'?JSON.stringify(value):String(value).trim();
 const number=(value,fallback=0)=>Number.isFinite(Number(value))?Number(value):fallback;
 const integer=(value,fallback=0)=>Math.floor(number(value,fallback));
@@ -150,7 +150,8 @@ export function currentHealthShop(context,{violations,reviews,score,stats},now=D
     product_rate:stats.negative_review_core_product_rate,other_count:stats.negative_review_core_other_cnt,other_rate:stats.negative_review_core_other_rate}:null;
   return {shop_id:context.sellerId,seller_key:context.sellerId,region_code:context.region,seller_shop_region:context.region,country_name:healthCountryName(context.region),
     shop_name:context.shopName||'',shop_status:context.shopStatus??null,health_score:score?.score??null,
-    violation_count:violations?.total??null,actionable_record_count:null,recent_records:records?.map(record=>({...record,violation_type:record.type,violation_create_time:record.create_time}))??null,
+    violation_count:violations?.total??null,...(violationHealth(violations)??{actionable_record_count:null}),
+    recent_records:records?.map(record=>({...record,violation_type:record.type,violation_create_time:record.create_time}))??null,
     latest_violation_time:latestTime(records,'create_time'),negative_review_count:negative?.length??null,
     neutral_review_count:allReviews?.filter(review=>review.rating_level==='neutral').length??null,positive_review_count:allReviews?.filter(review=>review.rating_level==='positive').length??null,
     basic_negative_review_rate:null,negative_review_rate:categories?.total_rate??null,negative_review_stats:categories,recent_negative_reviews:negative,

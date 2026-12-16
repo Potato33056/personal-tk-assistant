@@ -1,4 +1,4 @@
-import {OPERATIONS_SECTIONS, operationsPending, operationsTimestamp} from '../src/operations-model.js';
+import {GROUP_RISK_LABEL, OPERATIONS_SECTIONS, operationsPending, operationsTimestamp} from '../src/operations-model.js';
 
 const day = 86_400_000;
 
@@ -86,18 +86,69 @@ export function uniqueRecords(shop,type) {
   });
 }
 
-// Order caps, historical orders and platform state are different signals.
-// Only the public example has explicit second-review and novice labels.
+// The summary contains only L2 tickets. A full health read can supersede
+// it, but earlier clients omitted the label completely. A missing signal
+// from those clients must not turn a site into a confirmed normal shop.
+function secondReview(shop) {
+  const summary=shop.summary?.violations;
+  const section=shop.snapshot?.violations;
+  const lastRead=Math.max(observedAt(summary),observedAt(section));
+  if (!lastRead || operationsTimestamp(summary?.failedAt)>=lastRead ||
+      (['failed','partial'].includes(section?.attempt) &&
+        operationsTimestamp(section.attemptedAt??section.observedAt)>=lastRead)) return null;
+  const fromSummary=observedAt(summary)===lastRead && Array.isArray(summary?.value?.review_cases);
+  const rows=fromSummary ? summary.value.review_cases : section?.records;
+  if (!Array.isArray(rows) || (!fromSummary && (!section.complete || section.error || section.requestFailed ||
+      rows.length!==section.total))) return null;
+  let unknown=false;
+  const seen=new Set();
+  let active=false;
+  for (const row of rows) {
+    const id=typeof row?.record_id==='string' && row.record_id.trim();
+    if (!id || seen.has(id)) return null;
+    seen.add(id);
+    const match=fromSummary ? (row.label_code===GROUP_RISK_LABEL ? true : null) : row.group_risk_l2;
+    if (typeof match!=='boolean') {unknown=true;continue;}
+    if (!match) continue;
+    // The public badge is cleared by successful and no-appeal cases.
+    const code=row.appeal_status;
+    if (![3,6,'3','6'].includes(code)) active=true;
+  }
+  return active || (unknown ? null : false);
+}
+
+function growthStage(shop) {
+  const growth=shop.summary?.growth;
+  const code=growth?.value?.novice_status;
+  if (growth?.failedAt || growth?.fieldObservedAt?.novice_status || ![2,4].includes(code)) return null;
+  return code===2;
+}
+
 export function storeLabels(shop,demo=false) {
-  const sample = demo && shop.sample;
-  const banned = operatingStatus(shop)===3;
-  // In the sample an Indonesian store has a numeric cap, but is listed as
-  // normal. Do not infer an account status or a threshold from that example.
-  const limited = sample ? sample.limited : orderLimits(shop).relevant;
-  const second = sample ? sample.second : null;
-  const novice = sample ? sample.novice : null;
-  const normal = sample ? sample.normal : banned || limited ? false : null;
-  return {banned,limited,second,novice,normal,accu:sample?.accu,attention:banned || limited || second || false};
+  const status=operatingStatus(shop), banned=status===3;
+  const novice=growthStage(shop);
+  const second=secondReview(shop);
+  const {quota}=orderLimits(shop);
+  const capped=novice===false ? false :
+    novice===true && quota!==null && !shop.summary.growth.fieldObservedAt?.order_limit ? quota<50 : null;
+  const limited=second || capped ? true : second===false && capped===false ? false : null;
+  const attention=banned || limited===true;
+  const normal=attention ? false : status===2 && limited===false ? true : null;
+  return {banned,limited,second,novice,normal,accu:demo && shop.sample?.accu===true,attention};
+}
+
+// Retain the quota/history view for legacy accounts that have no stage or
+// review data. With current data only confirmed cases use the limit badge.
+export function hasOperatingLabels(shops) {
+  return shops.some(shop=>{
+    const cases=shop.summary?.violations?.value?.review_cases;
+    const records=shop.snapshot?.violations?.records;
+    // Keep a selected limit filter narrow when the latest refresh clears
+    // a case, omits the stage or fails. History remains a separate option.
+    return [2,4].includes(shop.summary?.growth?.value?.novice_status) ||
+      (Array.isArray(cases) && cases.every(row=>row?.label_code===GROUP_RISK_LABEL)) ||
+      (Array.isArray(records) && records.some(row=>typeof row?.group_risk_l2==='boolean'));
+  });
 }
 
 export function shopBoard(shops,demo=false) {
@@ -107,8 +158,10 @@ export function shopBoard(shops,demo=false) {
   const all = name=>tags.length && tags.every(tag=>typeof tag[name]==='boolean') ? count(name) : null;
   const scores = active.map(s=>healthScore(s)?.value).filter(Number.isFinite);
   const attention = count('attention');
+  const reminders=tags.filter((tag,i)=>!active[i].ignored);
   return {active:active.length,synced:active.filter(s=>lastSync(s)).length,shelved:shops.length-active.length,
     normal:all('normal'),second:all('second'),novice:all('novice'),attention:attention || (all('normal')!=null ? 0 : null),
+    limited:reminders.length && reminders.every(t=>t.limited!==null) ? reminders.filter(t=>t.limited).length : null,
     low:scores.length ? scores.filter(n=>n<90).length : null, knownScores:scores.length, links:linkTotals(active)};
 }
 

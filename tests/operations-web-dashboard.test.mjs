@@ -17,17 +17,24 @@ const site=(key,records,region='VN')=>({key,region,sellerId:'9007199254740993333
 const id='9007199254740993214';
 const r={record_id:id,create_time:now,can_appeal:true,appeal_deadline:now+1000,appeal_status_label:'未申诉',type:'严重违规'};
 
-test('100–102 and 120–122: only explicit demo labels support second-review and graduation counters',()=>{
+test('100–102 and 120–122: current fields drive the labels even without sample flags, while missing fields and ACCU stay separate',()=>{
   const board=shopBoard(samples,true);
   assert.deepEqual([board.active,board.shelved,board.synced,board.normal,board.second,board.novice,board.low,board.attention],[7,1,7,4,1,2,3,3]);
   for(const [tag,total] of Object.entries({second_review:1,normal:4,accu:1,order_limited:2,novice:2,attention:3,banned:1})) {
     assert.equal(query(samples,'shops',{tag},true).total,total,tag);
   }
-  const account=shopBoard(samples,false);
-  assert.deepEqual([account.normal,account.novice,account.second],[null,null,null]);
-  for (const tag of ['second_review','normal','accu','novice']) assert.equal(query(samples,'shops',{tag}).total,0);
+  const account=samples.map(({sample,...s})=>s);
+  assert.deepEqual(shopBoard(account),board);
+  for (const tag of ['second_review','normal','order_limited','novice','graduated','attention','banned']) {
+    assert.deepEqual(query(account,'shops',{tag}).rows.map(s=>s.key),query(samples,'shops',{tag},true).rows.map(s=>s.key));
+  }
+  assert.equal(query(samples,'shops',{tag:'accu'}).total,0);
+  const missing=samples.map(({key,region,sample})=>({key,region,sample}));
+  const unknown=shopBoard(missing);
+  assert.deepEqual([unknown.normal,unknown.novice,unknown.second,unknown.limited],[null,null,null,null]);
+  for (const tag of ['second_review','normal','accu','novice']) assert.equal(query(missing,'shops',{tag}).total,0);
   assert.match(overview(query(samples,'home',{},true)),/最近一条剩不到 1 天/);
-  assert.doesNotMatch(overview(query(samples)),/2 家处于新手期/);
+  assert.doesNotMatch(overview(query(missing)),/2 家处于新手期/);
 });
 
 test('114/115/122: the attention card keeps the selected site even for duplicate seller IDs or a missing site',()=>{
@@ -166,7 +173,7 @@ test('100,102,118–122: official sample labels do not follow the presence of a 
   assert.deepEqual(tags('accu'),['US']);
   assert.deepEqual(tags('second_review'),['PH']);
   assert.deepEqual(tags('banned'),['VN']);
-  assert.deepEqual(query(samples,'shops',{tag:'graduated'}).rows,[]);
+  assert.deepEqual(query(samples,'shops',{tag:'graduated'}).rows.map(s=>s.region).sort(),tags('graduated'));
   const result=readCounters(samples,'shops',{shop:'demo-ID'});
   assert.deepEqual(result.cards,['7','265','7','3']);
   assert.match(result.html,/每日上限 200 单/);

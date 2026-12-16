@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
-import {operationsShopKey} from '../src/operations-model.js';
+import {operationsShopKey,violationHealth,accountViolationHealth} from '../src/operations-model.js';
 import {downloadHealthWorkbook} from './operations-health-workbook.mjs';
 import {demoShops} from '../operations-service/web-demo.js';
 
@@ -264,7 +264,31 @@ try{
   await details.getByText('待处理',{exact:true}).waitFor();
   await row(c).locator('button').click();
   assert.equal(await details.locator('.health-detail-head .health-state').innerText(),'关店');
+  const sites=demoShops(now).map(({sample,...s})=>({...s,...violationHealth(s.snapshot.violations)}));
+  await page.evaluate(({sites,summary})=>{
+    opsFixture.prior=opsFixture.shops.splice(0,opsFixture.shops.length,...sites);
+    opsFixture.summary=summary;
+  },{sites,summary:accountViolationHealth(sites)});
+  await action('refresh-shared').click();
+  await row(sites[0]).waitFor();
+  assert.equal((await metrics())['违规记录'],'42');
+  assert.equal((await metrics())['待处理/可申诉'],'15');
+  for(const [index,badge] of [[0,'需关注'],[5,'关店'],[7,'暂无风险'],[3,'待处理']]){
+    await row(sites[index]).locator('button').click();
+    assert.equal(await details.locator('.health-detail-head .health-state').innerText(),badge);
+  }
+  const pendingBook=await downloadHealthWorkbook(page,8);
+  downloads++;
+  assert.deepEqual(pendingBook.summary.map(r=>r[5]),['0','2','3','5','3','1','1','0']);
+  assert.equal(pendingBook.details.length,42);
+  await filter('country').selectOption('TH');
+  assert.equal(await page.locator('[data-health-shop]').count(),1);
+  assert.equal((await metrics())['待处理/可申诉'],'15');
+  await screenshots('pending-cases');
+  await filter('country').selectOption('');
   await page.evaluate(()=>{
+    opsFixture.shops.splice(0,opsFixture.shops.length,...opsFixture.prior);
+    delete opsFixture.prior;
     delete opsFixture.summary;
     for(const shop of opsFixture.shops){delete shop.actionable_record_count;delete shop.health_status;}
   });
@@ -527,6 +551,7 @@ try{
       'ignore/restore only checked shop','health setting off/on','late overview after sign out',
       'global totals vs distribution vs list','known and unknown shop status','shop sync and sorting metrics',
       'ordinary rate sorting with missing, nonzero and zero values','seven published rate pairs, pin, both directions and actual workbook','explicit actionable and risk fields only',
+      '42 cases, 15 pending, three risk states, closure priority, country filter and workbook',
       'no shared buyer names in details or export','typed appeal label and numeric fallback','review issue counts and ratios']};
   await fs.writeFile(path.join(out,'result.json'),JSON.stringify(report,null,2));
   console.log(report);

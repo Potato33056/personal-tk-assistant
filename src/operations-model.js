@@ -1,5 +1,6 @@
 export const HEALTH_SYNC_INTERVAL = 15 * 60 * 60 * 1000;
 export const OPERATIONS_SECTIONS = ['violations', 'reviews', 'score', 'stats'];
+export const GROUP_RISK_LABEL = 'RiskControl_GroupControl_GroupRisk_L2_01';
 const listFields = new Set(['affected_countries', 'punishment_types', 'review_image_urls']);
 const scalar = value => value === null || ['string', 'number', 'boolean'].includes(typeof value);
 function pick(value, keys) {
@@ -30,6 +31,18 @@ export function operationsShopKey({sellerId, region, origin}) {
   return JSON.stringify([String(sellerId), region, origin]);
 }
 
+// The health list and the independently read shop summary can finish in
+// either order. Keep only the fact needed to recognise the matching L2 case.
+function violationSnapshot(record) {
+  const row=pick(record,violationFields);
+  if (typeof record?.label_code==='string' && record.label_code.trim()) {
+    row.group_risk_l2=record.label_code===GROUP_RISK_LABEL;
+  } else if (typeof record?.group_risk_l2==='boolean') {
+    row.group_risk_l2=record.group_risk_l2;
+  }
+  return row;
+}
+
 export function operationsSnapshot({shop, readStatus, finishedAt}) {
   // Keep counts with the review read that produced them. Only the 1–2 star
   // records cross the wire, never the other reviews or their buyer identities.
@@ -42,7 +55,7 @@ export function operationsSnapshot({shop, readStatus, finishedAt}) {
   return {
     observedAt: finishedAt,
     ...(Object.hasOwn(shop, 'shop_status') ? {shop_status: [2, 3].includes(shop.shop_status) ? shop.shop_status : null} : {}),
-    violations: {records: shop.recent_records?.map(record => pick(record, violationFields)) ?? null, ...pick(readStatus.violations, readFields)},
+    violations: {records: shop.recent_records?.map(violationSnapshot) ?? null, ...pick(readStatus.violations, readFields)},
     // Failed review pages are inspectable locally, but never sync a subset as the latest reviews.
     reviews: {records: readStatus.reviews.requestFailed ? null : shop.recent_negative_reviews?.filter(record => [1, 2, '1', '2'].includes(record?.star_level))
       .map(record => pick(record, reviewFields)) ?? null, ...pick(readStatus.reviews, readFields), ...counts},
@@ -99,6 +112,43 @@ function appealCode(record) {
 export function appealStatusText(record) {
   return record.appeal_status_label || appealLabels.get(appealCode(record));
 }
+
+// The account and shop badges count pending cases, including appeals already
+// under review. A deadline or permission to start a new appeal is a different
+// question. Require a full, current list before reporting even a zero.
+export function violationHealth(section) {
+  const records=section?.records;
+  if (section?.complete!==true || section.error || section.requestFailed ||
+      (section.attempt!=null && section.attempt!=='complete') ||
+      !Array.isArray(records) || records.length!==section.total) return null;
+  const seen=new Set();
+  let pending=0;
+  for (const record of records) {
+    const id=typeof record?.record_id==='string' && record.record_id.trim();
+    if (!id || seen.has(id)) return null;
+    seen.add(id);
+    const code=appealCode(record);
+    if (code===null) return null;
+    if (code===1 || code===2 || code===8) pending++;
+  }
+  return {
+    actionable_record_count:pending,
+    health_status:records.length===0?'healthy':pending?'action_required':'watch'
+  };
+}
+
+// Overview is the unfiltered account, before a plugin chooses a country,
+// pin, ignore filter or page. Never report a subtotal as the account total.
+export function accountViolationHealth(shops) {
+  if (!shops.length) return null;
+  let total=0;
+  for (const shop of shops) {
+    if (!Number.isSafeInteger(shop.actionable_record_count) || shop.actionable_record_count<0) return null;
+    total+=shop.actionable_record_count;
+  }
+  return {actionable_record_count:total};
+}
+
 // Status 2 is pending, but is already in review. A deadline by itself
 // grants no eligibility. Preserve explicit permissions on legacy records.
 export function canStartAppeal(record) {

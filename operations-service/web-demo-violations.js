@@ -80,6 +80,8 @@ export function demoViolations(region,now) {
       ...(['服务指标','订单履约'].includes(type)?{violation_type:type+'违规'}:{}),
       ...(product!=null?{product_id:'P-'+region+'-'+product}:{}),
       affected_countries:[region], appeal_status:status,
+      group_risk_l2:example==='linked',
+      ...(['linked','deposit'].includes(example)?{order_limited:true}:{}),
       // The public fixture flags status 2 too. The due list still excludes
       // a ticket that is already under review.
       can_appeal:[1,2,8].includes(status),

@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {operationsShopKey} from '../src/operations-model.js';
+import {GROUP_RISK_LABEL, operationsShopKey, operationsSnapshot} from '../src/operations-model.js';
 import {renderWebsite, when} from '../operations-service/web-dashboard.js';
 import {demoShops} from '../operations-service/web-demo.js';
 import {summaryTimes} from '../operations-service/web-details.js';
 import {pageUrl, readView, websiteScope} from '../operations-service/web-filters.js';
-import {healthScore, lastHealthSync, lastSync, linkTotals, operatingStatus, orderLimits} from '../operations-service/web-metrics.js';
+import {healthScore, lastHealthSync, lastSync, linkTotals, operatingStatus, orderLimits, shopBoard, storeLabels} from '../operations-service/web-metrics.js';
 
 const now = Date.parse('2026-12-15T10:00:00Z');
 const old = now - 3600000;
@@ -101,6 +101,89 @@ test('120: dashboard links carry scope and count each active, non-ignored store 
   const result = websiteScope(shops,readView(new URL(link,'https://example.invalid')),now);
   assert.deepEqual(result.rows,[a]);
   assert.deepEqual(scope(shops,{...result.view,shelved:'1'}).rows,[others[1]]);
+});
+
+test('100,102,120,122: separate current order limits, graduation, history and unknown stages at 0, 49, 50 and 200',()=>{
+  const shop=(code,quota)=>site(code+'-'+quota,{identity:entry({shop_status:2}),
+    growth:entry({novice_status:code,order_limit:quota}),violations:entry({review_cases:[]})});
+  const list=[shop(2,0),shop(2,49),shop(2,50),shop(2,200),shop(4,-1),shop(4,1)];
+  const select=tag=>scope(list,{tag}).rows.map(s=>s.sellerId).sort();
+  assert.deepEqual(select('novice'),['2-0','2-200','2-49','2-50']);
+  assert.deepEqual(select('graduated'),['4--1','4-1']);
+  assert.deepEqual(select('order_limited'),['2-0','2-49']);
+  assert.deepEqual(select('normal'),['2-200','2-50','4--1','4-1']);
+  assert.deepEqual(select('limit_records'),['2-0','2-200','2-49','2-50','4-1']);
+  assert.deepEqual(select('attention'),select('order_limited'));
+  assert.match(html(list,{},'home'),/2 家店有限单提示，4 家处于新手期/);
+  assert.doesNotMatch(html(list),/上限代码 -1|每日上限 -1/);
+  for(const code of [0,1,29,undefined]){
+    const s=shop(code,-1);
+    assert.equal(storeLabels(s).novice,null);
+    assert.equal(storeLabels(s).normal,null);
+  }
+  list[0].summary.growth.fieldObservedAt={order_limit:old};
+  assert.equal(storeLabels(list[0]).novice,true);
+  assert.equal(storeLabels(list[0]).limited,null);
+  list[1].summary.growth.fieldObservedAt={novice_status:old};
+  assert.equal(storeLabels(list[1]).novice,null);
+  list[2].summary.growth.failedAt=now+1;
+  assert.equal(storeLabels(list[2]).limited,null);
+  assert.equal(shopBoard(list).limited,null);
+  assert.deepEqual(select('order_limited'),[]);
+  assert.equal(select('limit_records').length,5);
+});
+
+test('100,102,120–122: only the matching site and outstanding GroupRisk cases set both reminders, deduplicated per store',()=>{
+  const item=(appeal_status,id='1')=>({record_id:id,label_code:GROUP_RISK_LABEL,appeal_status});
+  const cases=(rows,region='PH')=>site('42',{identity:entry({shop_status:2}),
+    growth:entry({novice_status:4,order_limit:-1}),violations:entry({review_cases:rows})},{region});
+  for (const code of [1,2,4,5,8,null,undefined]){
+    const tags=storeLabels(cases([item(code)]));
+    assert.deepEqual([tags.limited,tags.second,tags.attention,tags.normal],[true,true,true,false]);
+  }
+  const ph=cases([item(3),item(2,'2'),item(1,'3')]);
+  const my=cases([{...item(3),order_limited:true},item(6,'2')],'MY');
+  const shops=[ph,my];
+  assert.deepEqual(scope(shops,{tag:'normal'}).rows,[my]);
+  assert.deepEqual(scope(shops,{tag:'order_limited'}).rows,[ph]);
+  assert.deepEqual(scope(shops,{tag:'limit_records'}).rows,[my]);
+  assert.deepEqual(scope(shops,{tag:'second_review'}).rows,[ph]);
+  const board=shopBoard(shops);
+  assert.deepEqual([board.limited,board.second,board.attention,board.normal],[1,1,1,1]);
+  assert.match(html(shops,{tag:'second_review'}),/已出村.*二审提示.*限单提示/);
+  assert.equal(storeLabels(cases([{...item(1),label_code:'other'}])).second,null);
+  assert.equal(storeLabels(cases([item(1),item(3)])).second,null);
+  ph.summary.violations.failedAt=now+1;
+  assert.equal(storeLabels(ph).second,null);
+  assert.equal(shopBoard(shops).normal,null);
+  delete my.summary.growth;
+  assert.equal(scope([my],{tag:'order_limited'}).total,0,'resolved cases must not reopen the historical quota view');
+  assert.equal(scope([my],{tag:'limit_records'}).total,1);
+  delete ph.summary.growth;
+  ph.summary.violations.value.review_cases[1].order_limited=true;
+  assert.equal(scope([ph],{tag:'order_limited'}).total,0,'a failed refresh does not broaden a filter');
+  assert.equal(scope([ph],{tag:'limit_records'}).total,1);
+});
+
+test('120,121: a fresh complete matching list can change the tag, a legacy or failed list cannot claim a normal store',()=>{
+  const snapshot=(label_code,appeal_status,stamp=now+1000)=>operationsSnapshot({
+    shop:{recent_records:[{record_id:'5',label_code,appeal_status,raw_record:{private:'hidden'}}]},
+    readStatus:{violations:{total:1,complete:true},reviews:{}},finishedAt:stamp
+  }).violations;
+  const ph=site('42',{identity:entry({shop_status:2}),growth:entry({novice_status:4}),
+    violations:entry({review_cases:[{label_code:GROUP_RISK_LABEL,record_id:'5',appeal_status:2}]})},{snapshot:{}});
+  const update=(label,status,extra={})=>{
+    ph.snapshot.violations={observedAt:now+1000,...snapshot(label,status),...extra};
+    assert.doesNotMatch(JSON.stringify(ph.snapshot),/label_code|private|hidden|other-label/);
+    return storeLabels(ph);
+  };
+  assert.equal(update(GROUP_RISK_LABEL,6).normal,true);
+  assert.equal(update(GROUP_RISK_LABEL,1).second,true);
+  assert.equal(update('other-label',2).second,false);
+  assert.equal(update(undefined,2).second,null);
+  assert.equal(update(GROUP_RISK_LABEL,3,{attempt:'failed'}).normal,null);
+  assert.equal(update(GROUP_RISK_LABEL,3,{complete:false}).normal,null);
+  assert.equal(update(GROUP_RISK_LABEL,3,{observedAt:old}).second,true);
 });
 
 test('127–129: failures never advance observation time or turn count-only sync into health history', () => {

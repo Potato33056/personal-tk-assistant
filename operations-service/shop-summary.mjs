@@ -1,4 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
+import {GROUP_RISK_LABEL} from '../src/operations-model.js';
 import {cleanFinance, mergeFinance} from './finance-summary.mjs';
 
 const groups = new Set(['count', 'identity', 'sps', 'growth', 'deposit', 'funds', 'health', 'violations']);
@@ -41,7 +42,7 @@ export function cleanShopSummary(group, value, fixtureMode = false) {
     case 'violations':
       if (!Array.isArray(value.review_cases)) invalid();
       return {review_cases:value.review_cases.map(row => {
-        if (row?.label_code !== 'RiskControl_GroupControl_GroupRisk_L2_01' ||
+        if (row?.label_code !== GROUP_RISK_LABEL ||
             typeof row.record_id !== 'string' || !row.record_id.trim()) invalid();
         return {record_id:row.record_id, label_code:row.label_code,
           ...(row.order_limited === true ? {order_limited:true} : {}),

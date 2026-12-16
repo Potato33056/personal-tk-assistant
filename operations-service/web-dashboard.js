@@ -1,6 +1,6 @@
 import {operationsEscape as e, sectionStatus, recordCount, shopState, states} from '../src/operations-ui.js';
 import {healthSyncTime} from '../src/shop-health-model.js';
-import {healthScore, lastHealthSync, lastSync, linkCount, linkTotals, operatingStatus, orderLimits, shopBoard, storeLabels} from './web-metrics.js';
+import {hasOperatingLabels, healthScore, lastHealthSync, lastSync, linkCount, linkTotals, operatingStatus, orderLimits, shopBoard, storeLabels} from './web-metrics.js';
 import {pages, pageUrl, listSizes, regionName, shopName, appealFilterLabel, appealOptions, latestViolation, isPending, isSevere,
   punishments, matchesPenalty, violationReasons, knownAppeal, completeAppeals as hasCompleteAppeals} from './web-filters.js';
 import {demoPunishments} from './web-demo-violations.js';
@@ -52,7 +52,7 @@ function metricsBar(scope) {
     html=tile('在用店铺',b.active,'已绑定 '+m.bound+' 家 · 搁置 '+b.shelved+' 家','','shops')+
       tile('链接总数',b.links.total,'已读 '+b.links.known+' 家','','products','neutral')+
       tile('已同步店铺',b.synced,'已读违规或评价 '+m.withHealth+' 家 · 含搁置','','sync','neutral')+
-      tile('需关注店铺',b.attention,scope.demo?'限单提示、二审或封店':'已知封店、每日上限或限单记录',
+      tile('需关注店铺',b.attention,'限单提示、二审或封店',
         link('shops',{...shopFilters,tag:'attention'}),'violations','warning');
   } else if(v.page==='violations') {
     html=violationMetrics();
@@ -103,9 +103,13 @@ function filters({view:v, shops, metrics, demo}) {
     .sort((a,b)=>a.region.localeCompare(b.region)) : shops;
   const regions = select('region',isRecord?'全部国家':'全部站点',regionSites.map(s => [s.region,regionName(s)+' · '+s.region]));
   let extra = '';
-  if (v.page === 'shops') extra = select('tag','全部标签',[['normal','正常经营'],
-    ...(demo?[['graduated','已出村'],['novice','未出村']]:[]),['order_limited',demo?'限单':'每日上限或限单记录'],
-    ['second_review',demo?'二审提示':'二审中'],['banned','封店'],...(demo?[['accu','ACCU']]:[]),['attention','需关注']]);
+  if (v.page === 'shops') {
+    const tagged=hasOperatingLabels(shops);
+    extra = select('tag','全部标签',[['normal','正常经营'],
+      ...(tagged?[['graduated','已出村'],['novice','未出村']]:[]),['order_limited',tagged?'限单':'每日上限或限单记录'],
+      ...(!demo && tagged?[['limit_records','每日上限或限单记录']]:[]),
+      ['second_review','二审提示'],['banned','封店'],...(demo?[['accu','ACCU']]:[]),['attention','需关注']]);
+  }
   if (v.page === 'health') extra = shopSelect() + select('sort','健康分从高到低',[['health_asc','健康分从低到高'],
     ['health','健康分按表头'],['violations','按违规数'],['reviews','按差评数'],['latest','按最近违规']]) +
     `<label class="web-check"><input type="checkbox" value="1" name="unreplied" ${v.unreplied==='1'?'checked':''}>只看有未回复差评的店</label>`;
@@ -173,9 +177,9 @@ function growthInfo(shop) {
   const novice = growth?.value?.novice_status;
   const {quota,hasRecord} = orderLimits(shop);
   const old = key => growth?.fieldObservedAt?.[key] ? '（上次）' : '';
-  const limit = quota !== null ? '每日上限 '+quota+' 单' : growth?.value?.order_limit === -1 ? '上限代码 -1 待核' : '—';
+  const limit = quota !== null ? '每日上限 '+quota+' 单' : growth?.value?.order_limit === -1 && novice!==4 ? '上限代码 -1 待核' : '—';
   return `<td>${limit}${old('order_limit')}
-    ${Number.isSafeInteger(novice) ? '<small>新手期代码 '+novice+old('novice_status')+'</small>' : ''}
+    ${Number.isSafeInteger(novice) && (![2,4].includes(novice) || old('novice_status') || growth.failedAt) ? '<small>新手期代码 '+novice+old('novice_status')+'</small>' : ''}
     ${hasRecord ? '<small class="ops-warning">有限单记录</small>' : ''}
     ${readWarning(growth)}${violations?.failedAt ? '<small class="ops-warning">限单记录读取失败</small>' : ''}</td>`;
 }
@@ -184,9 +188,9 @@ function shopIndicators(shop,demo) {
   const score = sps?.value?.sps_score;
   const state = operatingStatus(shop);
   const tags=storeLabels(shop,demo);
-  const status = state === 3 ? badge('封店','danger') : state === 2 ? (demo && !tags.normal?'':'正常') : '—';
+  const status = state === 3 ? badge('封店','danger') : state === 2 ? (tags.normal===true?'正常':tags.attention?'':'营业中') : '—';
   const badges=[tags.novice===true?badge('未出村','warning'):tags.novice===false?badge('已出村','good'):'',
-    tags.second?badge('二审提示','danger'):'',demo && tags.limited?badge('限单提示','warning'):'',tags.accu?badge('ACCU','info'):''];
+    tags.second?badge('二审提示','danger'):'',tags.limited?badge(tags.second?'限单提示':'限单','warning'):'',tags.accu?badge('ACCU','info'):''];
   const rating = Number.isFinite(score) && score >= 0 && score <= 5 ? score : null;
   return `<td>${status}${identity?.fieldObservedAt?.shop_status && state === identity.value?.shop_status ? '<small>沿用上次</small>' : ''}${readWarning(identity)}
       ${badges.join('')}</td>
@@ -316,8 +320,10 @@ function list(scope, targets) {
   if (health && !v.sort) notes.push('按健康分从高到低排列');
   if (health && v.sort === 'health_asc') notes.push('按健康分从低到高排列，未同步的店铺排在最后');
   if (v.page === 'shops') notes.push('顶部四项按全部绑定站点统计。搁置会停止同一授权下所有站点的待办提醒，可在「已搁置」中还原。各站点的忽略设置和健康同步规则不变');
-  if (v.tag === 'order_limited') notes.push(scope.demo?'当前只看有「限单」提示的演示店。每日上限与限单标签分开显示':'仅列出未忽略且有每日上限或限单记录的店铺。历史记录不能确认当前仍在限单');
-  if (!scope.demo && ['normal','second_review'].includes(v.tag)) notes.push('二审状态尚待核对，未确认的店铺不归入正常经营或二审');
+  if (v.tag === 'order_limited' || v.tag === 'limit_records') notes.push(
+    v.tag==='order_limited' && hasOperatingLabels(scope.shops) ? '仅列出未忽略且有限单提示的店铺。每日上限与限单标签分开显示' :
+      '仅列出未忽略且有每日上限或限单记录的店铺。历史记录不能确认当前仍在限单');
+  if (!scope.demo && ['normal','second_review'].includes(v.tag)) notes.push('仅列出已确认的店铺。二审提示按本站点的关联审核记录判断');
   if (v.sort==='deposit') notes.push('保证金按原币数值排序，不代表折算金额');
   if (v.page === 'home') {
     const source = eligible(stores);

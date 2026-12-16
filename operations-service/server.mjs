@@ -7,7 +7,7 @@ import {createServer as createLockServer} from 'node:net';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
-import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot} from '../src/operations-model.js';
+import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountViolationHealth, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot, violationHealth} from '../src/operations-model.js';
 import {operationsEscape} from '../src/operations-ui.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
 import {financeDetails, publicShopSummary} from './finance-summary.mjs';
@@ -77,6 +77,7 @@ const schema = `
 function shopRecord(row, shelved = false, web = false, at) {
   return {key: row.shop_key, sellerId: row.seller_id, region: row.region, origin: row.origin,
     name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot: row.snapshot,
+    ...violationHealth(row.snapshot?.violations),
     ...(row.summary ? {summary:publicShopSummary(row.summary,web,at)} : {})};
 }
 
@@ -125,7 +126,8 @@ async function overview(db, fixtureMode, web, at) {
     return [shopRecord(shop, active.every(grant => grant.shelved), web, at)];
   });
   if(web && visible.length)await webRiskCounts(db,visible);
-  return {healthEnabled, shops:visible, ...(bindings.length ? {bindings} : {})};
+  const summary=accountViolationHealth(visible);
+  return {healthEnabled, shops:visible, ...(summary ? {summary} : {}), ...(bindings.length ? {bindings} : {})};
 }
 
 async function changeBinding(tx, input, unbind) {
@@ -185,6 +187,7 @@ function cleanSnapshot(payload, observedAt) {
   const source = payload?.snapshot || {};
   const status = Object.fromEntries(OPERATIONS_SECTIONS.map(type => [type, {
     complete: source[type]?.complete === true,
+    ...(type==='violations' && source[type]?.requestFailed===true ? {requestFailed:true,complete:false} : {}),
     error: String(source[type]?.error || '').slice(0, 400),
     ...(Number.isSafeInteger(source[type]?.pages) ? {pages: source[type].pages} : {}),
     ...(Number.isSafeInteger(source[type]?.total) ? {total: source[type].total} : {})

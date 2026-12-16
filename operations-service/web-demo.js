@@ -48,9 +48,7 @@ export function demoShops(now) {
     // Keep the sample's numerator and denominator separate from the
     // merchant review snapshot, which contains only negative reviews.
     const {total,count,unread,rate}=reviewExamples[region];
-    const sample = {second:region==='PH', novice:['MY','ID'].includes(region), accu:region==='US',
-      limited:['MY','PH'].includes(region),normal:['US','SG','TH','ID'].includes(region),
-      total,rate};
+    const sample = {accu:region==='US',total,rate};
     const violations = demoViolations(region,now);
     const reviews = Array.from({length:count}, (_, n) => ({
       review_id:'R-' + region + '-' + n, review_time:now - (n + 1) * day, star_level:1 + n % 2,
@@ -63,7 +61,8 @@ export function demoShops(now) {
     const summary = {
       count:{observedAt,value:{count:[22,64,28,42,36,57,16][index]}},
       ...(region==='ID'?{}:{sps:{observedAt,value:{sps_score:[4.8,4.6,3.8,4.1,3.5,2.7][index]}}}),
-      ...(['MY','ID'].includes(region) ? {growth:{observedAt,value:{order_limit:region==='MY'?20:200}}} : {})
+      growth:{observedAt,value:['MY','ID'].includes(region) ?
+        {novice_status:2,order_limit:region==='MY'?20:200} : {novice_status:4,order_limit:-1}}
     };
     return {key, name, region, remark, sample, sellerId:'DEMO-' + region, shopCode:'EX-' + region, ignored:false,
       basic_negative_review_rate:total>0 ? count/total : null,
@@ -74,5 +73,6 @@ export function demoShops(now) {
   });
   return [...active,{key:'demo-GB',name:'山谷工坊',region:'GB',sellerId:'DEMO-GB',shopCode:'EX-GB',
     shelved:true,ignored:false,snapshot:{violations:{records:[],total:0,complete:true,observedAt:now-day}},
-    summary:{...sampleFinance('GB',now,now-2*day),identity:{observedAt:now-day,value:{shop_status:2}}}}];
+    summary:{...sampleFinance('GB',now,now-2*day),identity:{observedAt:now-day,value:{shop_status:2}},
+      growth:{observedAt:now-day,value:{novice_status:4,order_limit:-1}}}}];
 }

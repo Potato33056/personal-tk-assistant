@@ -1349,6 +1349,44 @@ try {
   assert.equal(state.enabled, true);
   checks.push('健康开关请求失败时保留关闭，刷新确认后请求成功');
 
+  // Use independently synced account fields, without any sample flags.
+  const reviewTag={record_id:duplicateViolation,label_code:'RiskControl_GroupControl_GroupRisk_L2_01',appeal_status:1};
+  const labelled=(region,stage,cap,cases)=>({
+    ...shop('经营验证 '+region,region,duplicateSeller,90),
+    summary:{
+      identity:{observedAt:now,value:{shop_status:2}},
+      growth:{observedAt:now,value:{novice_status:stage,order_limit:cap}},
+      violations:{observedAt:now,value:{review_cases:cases}}
+    }
+  });
+  state.shops=[labelled('MY',2,20,[]),labelled('ID',2,200,[]),labelled('PH',4,-1,[reviewTag])];
+  const writesBeforeLabels=posts().length;
+  await refresh();
+  await hidden(demoGuide);
+  const reminder=el('.overview-tasks a[href="/tk/shops?tag=order_limited"]');
+  assert.match(await reminder.innerText(),/2 家店有限单提示，2 家处于新手期/);
+  await reminder.click();
+  await expectPath('/tk/shops',{tag:'order_limited'});
+  const displayedSites=async()=>el('[data-ops-shop]').evaluateAll(nodes=>nodes.map(n=>n.innerText).sort());
+  assert.equal((await displayedSites()).length,2);
+  assert.match(await el('.web-records').innerText(),/二审提示/);
+  assert.match(await el('.web-records').innerText(),/限单提示/);
+  assert.doesNotMatch(await el('.web-records').innerText(),/上限代码 -1|每日上限 200/);
+  assert.deepEqual(await el('.metrics-shops strong').allTextContents(),['3','—','3','2']);
+  for(const [tag,expected] of [['limit_records',['ID','MY']],['normal',['ID']],['second_review',['PH']]]){
+    await filters('tag').selectOption(tag);
+    await submitFilters();
+    assert.deepEqual((await displayedSites()).map(text=>text.match(/经营验证 (MY|ID|PH)/)?.[1]).sort(),expected);
+  }
+  await capture('shops-group-risk');
+  reviewTag.appeal_status=3;
+  await refresh();
+  assert.equal(await el('[data-ops-shop]').count(),0);
+  assert.equal(await filters('tag').inputValue(),'second_review');
+  assert.equal((await el('.metrics-shops strong').allTextContents())[3],'1');
+  assert.equal(posts().length,writesBeforeLabels);
+  checks.push('同卖家三站按成长、每日额度和二审号分别打标，200 单正常，申诉成功刷新后撤销二审和关联限单，没有写操作');
+  await open('/tk');
   state.shops = shops;
   await refresh();
   await hidden(demoGuide);

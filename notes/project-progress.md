@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 02、07、29。** 运营中心[第十七批](operations-phase1-progress.md#review-health-flags)完成 70、71、100、102、120、122，累计 112 / 206。见[依据和保留项](operations-same-account-handoff.md#ops-health-flags)及[模拟验收](ui-acceptance-checklist.md#ops-health-flags)。R8 保持不变。
+
 **2026-12-16 · 总表 02、07、29。** 运营中心[第十六批](operations-phase1-progress.md#review-public-status)完成 69、72、140、148，合计 106 / 206。[依据和兼容范围](operations-same-account-handoff.md#ops-public-status)及[验收](ui-acceptance-checklist.md#ops-public-status)均晚于 R8。
 
 **2026-12-16 · 总表 02、07、29 的演示导出。** [一期 93](operations-phase1-progress.md#review-csv-scope)及增补 142、153 已按演示状态提供登录和安装引导，实际文件格式与跨页范围仍待核。见[交接](operations-same-account-handoff.md#ops-csv-scope)与[验收](ui-acceptance-checklist.md#ops-csv-scope)。

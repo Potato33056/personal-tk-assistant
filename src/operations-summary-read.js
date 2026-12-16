@@ -1,5 +1,6 @@
 import {merchantApiOrigin} from './product-adapter.js';
 import {parseSellerJson} from './seller-json.js';
+import {GROUP_RISK_LABEL} from './operations-model.js';
 import {readDeposit, readFunds} from './operations-finance-read.js';
 import {
   buildShopHealthRequest, collectShopViolations, fetchShopHealthRequestInPage, isRateLimited,
@@ -241,7 +242,7 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
       throw new Error(result.error || '违规记录未读全，保留上次结果。');
     }
     return {review_cases: result.records
-      .filter(item => item.label_code === 'RiskControl_GroupControl_GroupRisk_L2_01' && item.record_id)
+      .filter(item => item.label_code === GROUP_RISK_LABEL && item.record_id)
       .map(({record_id, label_code, order_limited, appeal_status}) => ({
         record_id, label_code, ...(order_limited === true ? {order_limited} : {}),
         ...(Number.isInteger(appeal_status) ? {appeal_status} : {})

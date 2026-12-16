@@ -5,6 +5,7 @@ import test from 'node:test';
 import {operationsShopKey} from '../src/operations-model.js';
 import {syncDueShopMetrics} from '../src/operations-summary-sync.js';
 import {cleanShopSummary, mergeShopSummary} from '../operations-service/shop-summary.mjs';
+import {storeLabels} from '../operations-service/web-metrics.js';
 
 const stamp = Date.UTC(2026, 11, 15);
 const a = {bindingKey:'9007199254740994123SG', sellerId:'9007199254740993234',
@@ -95,6 +96,76 @@ async function setup(t, options) {
     {key, sequence, group, observedAt:stamp, ...(value === undefined ? {failed:true} : {value}), ...extra}, status, headers);
   return {...f, web, browser, send, read, get, start, finish};
 }
+
+test('70,71,77: derive the unfiltered account from complete site histories without trusting uploaded totals', {skip}, async t => {
+  const {send,read,advance,restart}=await setup(t);
+  const save=async(shop,codes,extra={})=>{
+    advance(1000);
+    const {sequence}=await send('sync/start',{shop,force:true});
+    const records=codes.map((appeal_status,i)=>({record_id:String(i+1),appeal_status,
+      can_appeal:false,appeal_deadline:stamp-1}));
+    await send('sync/finish',{key:operationsShopKey(shop),sequence,snapshot:{
+      health_status:'healthy',actionable_record_count:888,summary:{actionable_record_count:888},
+      violations:{complete:true,records,total:records.length,...extra}
+    }});
+    return read();
+  };
+  await send('health',{enabled:true});
+  assert.equal((await read()).summary,undefined);
+  await send('shops/bind',{shop:a});
+  await send('shops/bind',{shop:b});
+  const one=await save(a,[1,2,8,3]);
+  assert.equal(one.summary,undefined);
+  assert.equal(one.shops.find(s=>s.key===key).actionable_record_count,3);
+  const both=await save(b,['1',4,5,6]);
+  assert.deepEqual(both.summary,{actionable_record_count:4});
+  assert.ok(both.shops.every(s=>s.health_status==='action_required'));
+  assert.doesNotMatch(JSON.stringify(both.shops.map(s=>s.snapshot)),/actionable_record_count|health_status/);
+  await send('shops/ignore',{keys:[key],ignored:true});
+  assert.deepEqual((await read()).summary,both.summary);
+  await restart();
+  assert.deepEqual((await read()).summary,both.summary);
+  const failed=await save(b,[3],{requestFailed:true});
+  const retained=failed.shops.find(s=>s.key===secondKey);
+  assert.equal(retained.snapshot.violations.records.length,4);
+  assert.equal(retained.health_status,undefined);
+  assert.equal(failed.summary,undefined);
+  const watch=await save(b,[3,4,5,6]);
+  assert.equal(watch.shops.find(s=>s.key===secondKey).health_status,'watch');
+  assert.equal(watch.summary.actionable_record_count,3);
+  const empty=await save(b,[]);
+  assert.equal(empty.shops.find(s=>s.key===secondKey).health_status,'healthy');
+  assert.equal(empty.summary.actionable_record_count,3);
+  const unknown=await save(b,[0]);
+  assert.equal(unknown.summary,undefined);
+  assert.equal(unknown.shops.find(s=>s.key===secondKey).health_status,undefined);
+});
+
+test('100,120–122: only the same site’s current case produces a second-review reminder across both read paths', {skip},async t=>{
+  const {send,get,start,finish,advance}=await setup(t);
+  await send('health',{enabled:true});
+  await send('shops/bind',{shop:a});
+  const sequence=await start();
+  await finish(sequence,'count',{count:8});
+  await finish(sequence,'identity',groups.identity);
+  await finish(sequence,'growth',{novice_status:4,order_limit:-1});
+  await finish(sequence,'violations',{review_cases:[{...review,appeal_status:2}]});
+  assert.equal(storeLabels(await get()).second,true);
+  async function readHealth(code){
+    advance(1000);
+    const {sequence}=await send('sync/start',{shop:a,force:true});
+    const records=[{record_id:review.record_id,appeal_status:code,group_risk_l2:true},
+      {record_id:'17',label_code:'unrelated-label',group_risk_l2:'true',appeal_status:1}];
+    await send('sync/finish',{key,sequence,snapshot:{violations:{complete:true,total:2,records}}});
+    const result=await get();
+    assert.deepEqual(result.snapshot.violations.records.map(row=>row.group_risk_l2),[true,false]);
+    assert.doesNotMatch(JSON.stringify(result),/unrelated-label/);
+    return storeLabels(result);
+  }
+  assert.equal((await readHealth(3)).normal,true);
+  assert.equal((await readHealth(1)).limited,true);
+  assert.equal((await readHealth(6)).second,false);
+});
 
 test('117–120,127–129: registered first page opens seven isolated writes without replacing the health history', {skip}, async t => {
   const {send, web, request, get, start, finish, advance, restart} = await setup(t);

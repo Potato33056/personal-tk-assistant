@@ -144,13 +144,15 @@ test('review time units and cutoff behavior match the isolated original paginati
   }
 });
 
-test('current-shop projections keep detail aliases and do not fabricate bound status, risk totals or basic rate',()=>{
+test('current shop uses verified pending codes while leaving missing bound status and ordinary rate unknown',()=>{
   const raw={violations:{records:[normalizeViolationRecord(violation)],total:1,complete:true},reviews:{reviews:[normalizeReviewRecord(review)],complete:true},score:{score:180},stats:normalizeNegativeReviewStats(statsPayload)};
   const shop=currentHealthShop(context,raw,now);
   assert.equal(shop.recent_records[0].violation_type,'商品违规');assert.equal(shop.recent_records[0].violation_create_time,violation.create_time);
-  assert.equal(shop.negative_review_count,1);assert.equal(shop.basic_negative_review_rate,null);assert.equal(shop.actionable_record_count,null);
+  assert.equal(shop.negative_review_count,1);assert.equal(shop.basic_negative_review_rate,null);assert.equal(shop.actionable_record_count,1);
+  assert.equal(shop.health_status,'action_required');
   assert.equal(shop.shop_status,null);assert.equal(shop.negative_review_rate,0);assert.equal(shop.negative_review_stats.product_count,2);
   const unknown=currentHealthShop(context,{},now);
+  assert.equal(unknown.actionable_record_count,null);assert.equal(unknown.health_status,undefined);
   assert.equal(unknown.recent_records,null);assert.equal(unknown.recent_negative_reviews,null);assert.equal(unknown.negative_review_count,null);
 });
 
