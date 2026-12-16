@@ -43,6 +43,8 @@ export async function syncDueShopMetrics({bound, clockKey, local, save, now, acc
     }
     // Never retry a possibly accepted write as a failed observation.
     await bound.assertPage();
+    // A storage or network error cannot clear the seller's verification request.
+    const verificationRequired = failure?.manualVerification;
     if (failure || Object.keys(value).length) {
       try {
         const receipt = await save({group, observedAt, ...(failure ? {failed:true} : {value})});
@@ -62,7 +64,7 @@ export async function syncDueShopMetrics({bound, clockKey, local, save, now, acc
       }
     } else clocks[group] = {successAt:at};
     await local.set({[clockKey]:clocks});
-    if (stop || failure?.manualVerification) return;
+    if (stop || verificationRequired || failure?.manualVerification) return;
   }
 }
 

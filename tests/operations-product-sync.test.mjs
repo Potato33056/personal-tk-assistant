@@ -134,6 +134,36 @@ test('158 late receipt lookup preserves the original window and does not replay 
   tick(1);
   assert.equal((await uploadCatalog(args)).status,'completed');
 });
+test('158 a late result needs both a newer read and a confirmed due time before it can start a new round',async()=>{
+  for(const {sequence,status,due,legacy} of [
+    {sequence:1,status:'completed',due:true},
+    {sequence:1,status:'incomplete',due:true},
+    {sequence:2,status:'pending',due:true},
+    {sequence:2,status:'completed',due:false},
+    {sequence:2,status:'completed',due:true,legacy:true}
+  ]) {
+    const {args,calls,tick,store}=mock();
+    const send=args.request;
+    args.request=async(path,body)=>{
+      const result=await send(path,body);
+      if(path.endsWith('complete'))throw Error('lost');
+      if(path.endsWith('status'))return {status,...(due?{next_sync_at:args.now()}:{})};
+      return result;
+    };
+    await assert.rejects(uploadCatalog(args),/lost/);
+    const clock=Object.values(store).find(s=>s.pending);
+    if(legacy)delete clock.sequence;
+    tick(20*hour+1);
+    calls.length=0;
+    const result=await uploadCatalog({...args,scope:{...scope,sequence}});
+    assert.deepEqual(calls.map(c=>c[0]),['products/status']);
+    if(status==='completed')assert.equal(result.status,'completed');
+    else {
+      assert.equal(result.skip,'unconfirmed');
+      assert.ok(Object.values(store).some(s=>s.pending===clock.pending));
+    }
+  }
+});
 test('158 unconfirmed completion recovers by reading a receipt only, switched identities cannot send more',async()=>{
   const {args,calls}=mock(6,{batch_size:2});
   const send=args.request;

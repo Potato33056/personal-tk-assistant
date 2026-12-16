@@ -144,13 +144,20 @@ export async function uploadCatalog({items,total,scope,account,assertPage,reques
         await local.set({[clockKey+':unconfirmed:'+clock.pending]:clock});
         result={status:'incomplete'};
       }
+      const newer=Number.isSafeInteger(clock.sequence)&&clock.sequence>0&&
+        Number.isSafeInteger(scope.sequence)&&scope.sequence>clock.sequence;
       if(result?.status==='completed') {
-        await write({until:Number.isSafeInteger(result.next_sync_at)?result.next_sync_at:(clock.startedAt??now())+duration});
-        await assertPage();
-        await refresh().catch(()=>{});
-        return result;
-      }
-      if(result?.status!=='incomplete')return {skip:'unconfirmed'};
+        const confirmed=Number.isSafeInteger(result.next_sync_at)&&result.next_sync_at>0;
+        clock={until:confirmed?result.next_sync_at:(clock.startedAt??now())+duration};
+        await write(clock);
+        // Only the server can release the slot. A newer, independently verified
+        // full read may now be due. Never replay the receipt's own generation.
+        if(!newer||!confirmed||clock.until>now()) {
+          await assertPage();
+          await refresh().catch(()=>{});
+          return result;
+        }
+      } else if(result?.status!=='incomplete'||(clock.sequence!=null&&!newer))return {skip:'unconfirmed'};
     }
     if(clock?.until>now())return {skip:'local_recent'};
     task=await send('begin',{total,supports_incremental:true});
@@ -160,7 +167,7 @@ export async function uploadCatalog({items,total,scope,account,assertPage,reques
     }
     const sync_key=task.sync_key;
     const startedAt=now();
-    await write({startedAt,until:startedAt+hour,pending:sync_key});
+    await write({startedAt,until:startedAt+hour,pending:sync_key,sequence:scope.sequence});
     const prepared=await attachFingerprints(items,local,'operationsProductImages:'+PRODUCT_FP_ALGO+identity,read,assertPage);
     const since=Number(task.since_update_time);
     const incremental=task.mode==='incremental'&&Number.isFinite(since)&&since>0;

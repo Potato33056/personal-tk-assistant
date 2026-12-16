@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**2026-12-16 读取中断**　128、158 已核对商品到期时找回旧回执、分批中断和人工验证叠加上报失败。见[交接](operations-same-account-handoff.md#ops-sync-receipts)和[隔离验收](ui-acceptance-checklist.md#ops-sync-receipts)。仅修复本机星轨插件，原分类不变。
+
 **2026-12-16 选品**　176、178 已补泰国三级选择、父子勾选、同名区分和开启白牌时的涨量降序指示。见[开发交接](operations-same-account-handoff.md#ops-selection-tree)和[本机验收](ui-acceptance-checklist.md#ops-selection-tree)。不消耗原站查询或导出额度。
 
 **2026-12-16 判罚商品**　125、163、172 已核对违规详情和商品的双向查看，支持多件与未做整店同步的已知记录。见[开发交接](operations-same-account-handoff.md#ops-penalty-link)和[本机验收](ui-acceptance-checklist.md#ops-penalty-link)。原服务待补清单未知，保留一期 73 和三项的原分类。

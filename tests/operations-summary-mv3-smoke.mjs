@@ -30,6 +30,7 @@ try {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker',{timeout:8000});
   const apiRequests = [];
   const errors = [];
+  let challengeDeposit=false;
   await worker.evaluate(async ({api,pageOrigin,identity,listings})=>{
     const localFetch=fetch;
     self.fixture={uploads:[],unknown:[],messages:[],sequence:0,catalog:[],paired:true,badges:false,riskReads:[]};
@@ -56,7 +57,9 @@ try {
         if(url.pathname==='/api/v1/device/product-flags')return Response.json({risk_badges_enabled:fixture.badges,product_auto_sync_enabled:false});
         if(url.pathname==='/api/v1/device/shops/status' && fixture.badges)return Response.json({bound:true,revoked:false,productSite:true});
         if(url.pathname.startsWith('/api/v1/device/summary/') && init.headers?.Authorization==='Bearer fixture'){
-          fixture.uploads.push(JSON.parse(init.body));
+          const patch=JSON.parse(init.body);
+          fixture.uploads.push(patch);
+          if(fixture.loseFailure && patch.group==='deposit' && patch.failed)throw Error('simulated lost failure receipt');
           return Response.json(url.pathname.endsWith('/start') ? {sequence:++fixture.sequence,financeVersion:1,
             ...(fixture.paired?{productVersion:1}:{})} : {saved:true});
         }
@@ -73,6 +76,7 @@ try {
           if(action==='begin')return Response.json({mode:'full',batch_size:2,sync_key:'fixture-'+body.sequence});
           if(action==='upload')return Response.json({written:body.items.length});
           if(action==='complete' && fixture.loseReply)throw Error('simulated lost confirmation');
+          if(action==='status' && fixture.due)return Response.json({status:'completed',next_sync_at:Date.now()});
           if(action==='complete'||action==='status')return Response.json({status:'completed'});
         }
       }
@@ -97,6 +101,7 @@ try {
       case '/passport/account/info/v2/':return reply({user_id_str:'9007199254740996888',email:'PRIVATE'});
       case '/api/v1/seller/governance_margin/account/get':
         if(url.searchParams.get('shop_id')!=='9007199254740996888')errors.push('wrong account');
+        if(challengeDeposit)return route.fulfill({json:{code:10000}});
         return reply({opened:true,currency:'USD',available_balance:'$205.01',margin_payable_amount:'250',enough:false});
       case '/api/v1/seller/governance_margin/flow/list':
         return reply({count:1,records:[{flow_id:'fl-'+url.searchParams.get('flow_type'),quote_display:'-14.00',buyer:'PRIVATE'}]});
@@ -246,9 +251,56 @@ try {
   assert.equal(state.cachedRisk.detected_at,null);
   const remaining=state.cachedRisk.fetched_at+3600000-Date.now();
   assert.ok(remaining>840000 && remaining<=900000,'pending detector should be rechecked in about 15 minutes');
+  // This is an isolated mocked response, independent of the natural clock test.
+  await clearClock(true);
+  const loadAll=async()=>{
+    const token=await source(1);
+    await source(2,token);
+    await source(3,token);
+  };
+  await loadAll();
+  state=await until(s=>s.catalog.length>=5);
+  assert.deepEqual(order(state.catalog),fullRun);
+  const lost=state.catalog.at(-1).body;
+  await worker.evaluate(()=>{fixture.loseReply=false;fixture.due=true;});
+  await loadAll();
+  state=await until(s=>s.catalog.length>=11 && s.riskReads.length>=2);
+  assert.deepEqual(order(state.catalog),[...fullRun,'status',...fullRun]);
+  assert.equal(state.catalog[5].body.sync_key,lost.sync_key);
+  assert.equal(state.catalog[5].body.includeNext,true);
+  assert.ok(state.catalog[6].body.sequence>lost.sequence);
+  assert.notEqual(state.catalog.at(-1).body.sync_key,lost.sync_key);
+  assert.equal(state.riskReads.length,2);
+
+  // Repeat just the due groups in this isolated profile. A missing failure
+  // response must not let the reader proceed past a seller challenge.
+  await worker.evaluate(async()=>{
+    fixture.uploads=[];
+    fixture.loseFailure=true;
+    const store=await chrome.storage.local.get(null);
+    const key=Object.keys(store).find(k=>k.startsWith('operationsShopMetrics:'));
+    const clocks=store[key];
+    for(const group of ['deposit','funds','health','violations'])delete clocks[group];
+    await chrome.storage.local.set({[key]:clocks});
+    chrome.storage.onChanged.addListener(changes=>{
+      if(changes[key]?.newValue?.deposit?.retryAt)fixture.afterChallenge=changes[key].newValue;
+    });
+  });
+  challengeDeposit=true;
+  apiRequests.length=0;
+  await source(1);
+  state=await until(s=>s.afterChallenge);
+  assert.equal(state.afterChallenge?.deposit.fails,1);
+  await wait(1300);
+  state=await read();
+  assert.deepEqual(state.uploads.map(x=>x.group||'start'),['start','count','deposit']);
+  assert.equal(state.uploads.at(-1).failed,true);
+  assert.deepEqual(apiRequests.filter(path=>/governance_margin|\/pay\/|finance\/|\/ahr\/|\/violation\//.test(path)),
+    ['/api/v1/seller/governance_margin/account/get']);
   assert.deepEqual({unknown:state.unknown,errors},{unknown:[],errors:[]});
   console.log('MV3 商品首屏、关闭健康开关、7 项摘要含保证金退款回款、来源隔离及二次计数通过。');
   console.log('MV3 商品管理 3 页 5 件、2+2+1 分批、旧服务与过期令牌隔离、乱序翻页、丢回执只读核验及待检测缓存通过。');
+  console.log('MV3 模拟服务确认到期后新一轮完整读取、旧回执只查一次、保证金人工验证叠加回执中断时停止后续分项通过。');
 } finally {
   await context.close();
 }

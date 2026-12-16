@@ -247,3 +247,31 @@ test('128: unknown write outcomes do not overwrite data with a second request, a
   assert.equal(Object.values(f.storage)[0].identity.retryAt,f.time+5*minute);
   assert.equal(f.writes.at(-1).failed,true);
 });
+
+test('128: a lost or throttled failure receipt never dismisses a merchant verification challenge', async ()=>{
+  for(const status of [503,429]) {
+    const reads=[],writes=[],data={};
+    const at=23*hour;
+    await syncDueShopMetrics({
+      bound:{assertPage(){}},clockKey:'clock',now:()=>at,financeVersion:1,
+      local:{get:async()=>data,set:async patch=>Object.assign(data,patch)},
+      read:async (_,group)=>{
+        reads.push(group);
+        if(group==='deposit')throw Object.assign(Error('验证'),{manualVerification:true});
+        return {[group]:true};
+      },
+      save:async input=>{
+        writes.push(input);
+        if(input.group==='deposit')throw Object.assign(Error('回执丢失'),{status});
+        return {saved:true};
+      }
+    });
+    assert.deepEqual(reads,['identity','sps','growth','deposit']);
+    assert.deepEqual(writes.map(p=>p.group),reads);
+    assert.deepEqual(writes.at(-1),{group:'deposit',observedAt:at,failed:true});
+    assert.equal(data.clock.deposit.retryAt,at+(status===429?hour:5*minute));
+    for (const key of ['funds','health','violations']) {
+      assert.deepEqual(data.clock[key],status===429?{retryAt:at+hour}:undefined);
+    }
+  }
+});

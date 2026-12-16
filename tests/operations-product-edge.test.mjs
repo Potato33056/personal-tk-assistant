@@ -108,6 +108,91 @@ test('158: lost final reply and a new credential cannot permanently strand a loc
   assert.deepEqual(await snapshot(),rows.map((p,i)=>({product_id:p.product_id,removed:i===0})));
 });
 
+test('158: a new full read at the original deadline reconciles a lost receipt and publishes only its own changes',{skip},async t=>{
+  const {a,advance,snapshot,restart}=await setup(t);
+  const rows=[item(1,100),item(2,200)],next=[rows[0],item(3,300)];
+  await assert.rejects(a.sync(rows,async path=>{
+    if(path==='products/complete')throw Error('lost reply');
+  }),/lost reply/);
+  const previous=a.calls.at(-1).body;
+  await restart();
+  advance(20*hour);
+  a.calls.length=0;
+  const result=await a.sync(next);
+  assert.deepEqual(a.calls.map(c=>c.path),['products/status','products/begin','products/upload','products/complete']);
+  const [lookup,begin,upload,complete]=a.calls.map(c=>c.body);
+  assert.equal(lookup.sync_key,previous.sync_key);
+  assert.ok(begin.sequence>previous.sequence);
+  assert.notEqual(upload.sync_key,previous.sync_key);
+  assert.equal(upload.sync_key,complete.sync_key);
+  assert.deepEqual(upload.items,[next[1]]);
+  assert.deepEqual(complete.product_ids,next.map(p=>p.product_id));
+  assert.deepEqual(result,{status:'completed',written:1,removed:1});
+  assert.deepEqual(await snapshot(),[...rows,next[1]].map((p,i)=>({product_id:p.product_id,removed:i===1})));
+  a.calls.length=0;
+  assert.equal((await a.sync(next)).skip,'local_recent');
+  assert.deepEqual(a.calls,[]);
+});
+
+test('158: recovering an archived receipt respects another device’s current interval',{skip},async t=>{
+  const {a,b,advance,snapshot}=await setup(t);
+  const rows=[item(1,100),item(2,200)];
+  await assert.rejects(a.sync(rows,async path=>{
+    if(path==='products/complete')throw Error('lost reply');
+  }),/lost reply/);
+  advance(20*hour);
+  const next=[item(1,300)];
+  await b.sync(next);
+  advance(20*hour-1);
+  a.calls.length=0;
+  assert.equal((await a.sync(rows)).status,'completed');
+  assert.deepEqual(a.calls.map(c=>c.path),['products/status']);
+  assert.deepEqual(await snapshot(),rows.map((p,i)=>({product_id:p.product_id,removed:i===1})));
+  advance(1);
+  const latest=[item(2,400)];
+  assert.equal((await a.sync(latest)).status,'completed');
+  assert.deepEqual(await snapshot(),rows.map((p,i)=>({product_id:p.product_id,removed:i===0})));
+});
+
+test('158: losing batch one never publishes a partial catalog or replays its token after the one-hour wait',{skip},async t=>{
+  const {a,advance,snapshot,restart,catalog}=await setup(t);
+  const initial=[item(1,100),item(2,200)];
+  await a.sync(initial);
+  const before=await snapshot();
+  advance(20*hour);
+  const next=Array.from({length:201},(_,i)=>item(3+i,300+i));
+  a.calls.length=0;
+  await assert.rejects(a.sync(next,async path=>{
+    if(path==='products/upload')throw Error('lost first batch');
+  }),/lost first batch/);
+  assert.deepEqual(a.calls.map(c=>c.path),['products/begin','products/upload']);
+  const lost=a.calls[1].body;
+  assert.equal(lost.items.length,200);
+  await restart();
+  assert.equal((await catalog()).sites[0].incomplete,true);
+  assert.deepEqual(await snapshot(),before);
+  a.calls.length=0;
+  advance(hour-1);
+  assert.equal((await a.sync(next)).skip,'local_recent');
+  assert.deepEqual(a.calls.map(c=>c.path),['products/status']);
+  assert.deepEqual(await snapshot(),before);
+  a.calls.length=0;
+  advance(1);
+  next[0]={...next[0],title:'重新读取后的商品'};
+  const ack=await a.sync(next);
+  assert.deepEqual(ack,{status:'completed',written:201,removed:2});
+  assert.deepEqual(a.calls.map(c=>c.path),['products/status','products/begin','products/upload','products/upload','products/complete']);
+  const [lookup,begin,first,second,complete]=a.calls.map(c=>c.body);
+  assert.equal(lookup.sync_key,lost.sync_key);
+  assert.ok(begin.sequence>lost.sequence);
+  assert.notEqual(first.sync_key,lost.sync_key);
+  assert.equal(second.sync_key,first.sync_key);
+  assert.equal(complete.sync_key,first.sync_key);
+  assert.deepEqual([...first.items,...second.items],next);
+  assert.deepEqual((await snapshot()).filter(x=>!x.removed).map(x=>x.product_id),next.map(p=>p.product_id));
+  assert.equal((await catalog()).sites[0].incomplete,false);
+});
+
 test('158: a summary-only browser cannot use its count receipt to open a catalog upload',{skip},async t=>{
   const {a,snapshot}=await setup(t);
   const observedAt=Date.UTC(2026,11,15);
