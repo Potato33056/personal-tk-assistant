@@ -189,6 +189,12 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .operations .money-expand[aria-expanded=true] { transform: rotate(90deg) }
 .operations .money-store { display: grid; min-width: 0; overflow-wrap: anywhere }
 .operations .money-inline > td { background: var(--soft); padding: var(--web-gap) var(--web-pad); white-space: normal }
+.operations .money-funds { container-type: inline-size }
+/* Keep the status and its timestamp readable when the outer table is wider
+   than the viewport. Only the six payment columns scroll inside the details. */
+.operations .money-inline .money-payouts {
+  position: sticky; left: var(--web-pad); width: calc(100cqi - 2 * var(--web-pad)); max-width: 100%;
+}
 .operations .money-inline .operations-scroll { margin-top: 10px; max-height: 410px }
 .operations .web-money {
   margin: 0 0 0 auto; width: min(1040px,100vw); height: 100dvh; max-height: 100dvh;

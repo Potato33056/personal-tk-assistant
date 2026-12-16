@@ -27,19 +27,22 @@ export function homeDeposits(shops, view = {}) {
   const shortage = due.filter(r=>r.shortage).length;
   const ungrouped=active.filter(r=>!r.currency);
   const unopened=ungrouped.filter(r=>r.synced && r.account?.opened===false).length;
-  const unsynced=ungrouped.filter(r=>!r.synced).length;
-  const unknown=ungrouped.length-unopened-unsynced;
+  const unsynced=ungrouped.filter(r=>!r.synced&&!r.entry?.failedAt).length;
+  const failed=ungrouped.filter(r=>!r.synced&&r.entry?.failedAt).length;
+  const retained=active.filter(r=>r.synced&&r.entry?.failedAt).length;
+  const unknown=ungrouped.length-unopened-unsynced-failed;
   const excluded=[unopened && `${unopened} 家已同步但未开户`,unsynced && `${unsynced} 家尚未同步`,
-    unknown && `${unknown} 家缺少币种`].filter(Boolean).join('，');
+    failed && `${failed} 家保证金读取失败`,unknown && `${unknown} 家缺少币种`].filter(Boolean).join('，');
   const content = groups.length ? table(cols,groups.map(group=>{
     const digits = denomination(group.currency);
     return `<tr><td>${currencyName(group.currency)}</td><td><b>${money(group.balance,digits)}</b></td>
       <td>${money(group.locked,digits)}</td><td>${group.count}</td></tr>`;
   }),'在用店铺保证金','money-currencies') :
-    unopened || unknown ? '' : '<p class="ops-empty">尚未同步保证金。请在已绑定店铺打开星轨商品管理，读取商品列表首页。</p>';
+    unopened || unknown || failed ? '' : '<p class="ops-empty">尚未同步保证金。请在已绑定店铺打开星轨商品管理，读取商品列表首页。</p>';
   return {due:due.length, shortage, html:`<section class="ops-panel web-list money-home">
     <div class="ops-section-head"><h3>资金</h3><a href="/tk/deposits">保证金管理 →</a></div>
-    ${content}${excluded && (groups.length || unopened || unknown)?`<p class="ops-foot">${excluded}，未计入合计。</p>`:''}</section>`};
+    ${content}${excluded && (groups.length || unopened || unknown || failed)?`<p class="ops-foot">${excluded}，未计入合计。</p>`:''}
+    ${retained?`<p class="ops-warning">${retained} 家保证金沿用上次余额，请核对同步时间。</p>`:''}</section>`};
 }
 
 function card(label,value,caption,tip='') {
@@ -51,14 +54,20 @@ function overview(scope) {
   const {deposit,summary:s,period:p,base,groups,rates} = scope;
   const missing = base.some(row=>row.synced && row.estimate===null);
   const fx = groups.filter(g=>rates?.[g.currency]).map(g=>'1 '+currencyName(g.currency)+' ≈ '+rates[g.currency]+' 元');
-  const caption = missing ? '缺少汇率，按原币分列' : fx.length ? (fx.length===1 ? fx[0] : '按演示汇率估算') : s.known?'按原币汇总':'暂无同步数据';
+  const hasPayouts = !deposit && base.some(r=>Array.isArray(r.entry?.value?.funds?.payouts));
+  const failed = base.some(r=>r.entry?.failedAt && !r.entry.value);
+  const empty = hasPayouts?'暂无可用的在途摘要':failed?'读取失败，暂无可用记录':'暂无同步数据';
+  const caption = missing ? '缺少汇率，按原币分列' : fx.length ? (fx.length===1 ? fx[0] : '按演示汇率估算') : s.known?'按原币汇总':empty;
   const rateNote=fx.length?'仅按演示汇率估算，实际金额以 TikTok 结算为准。':
     '缺少估算汇率时保留原币金额。单笔回款汇率仅适用于该笔回款。';
   const explain=rule=>[rule,rateNote,...fx].filter(Boolean).join('\n');
   const payoutTip=explain('按北京时间自然月统计，只计入已到账的回款。');
   const closure = base.some(r=>r.status===2 || r.status===3) ? s.closed : '—';
   const paymentNote = (key,count) => {
-    if (!count) return base.some(r=>r[key].partial)?'已有记录未覆盖该月':'尚未同步回款';
+    if (!count) {
+      if (base.some(r=>r[key].partial)) return '已有记录未覆盖该月';
+      return failed || base.some(r=>r.entry?.value?.funds?.payouts_error)?'回款读取失败':'尚未同步回款';
+    }
     const partial=count<s.count || base.some(r=>r[key].partial);
     if (s[key]===null) return partial?'仅部分记录，缺少汇率或到账金额':'缺少汇率或到账金额';
     return partial?'仅计已读的到账记录':'仅计已到账';
@@ -68,7 +77,7 @@ function overview(scope) {
     card('人民币合计',yuan(s.estimate),caption,explain('')) +
     card('店铺数',s.count,`已同步 ${s.known} 家`) +
     card('封店店铺',closure,'按经营状态统计') +
-    card('已提取店铺',s.known?s.withdrawn:'—',base.some(r=>r.state==='unknown')?'仅统计已确认状态':'不含部分提取') :
+    card('已提取店铺',base.some(r=>r.state!=='unknown')?s.withdrawn:'—',base.some(r=>r.state==='unknown')?'仅统计已确认状态':'不含部分提取') :
     card('在途资金（人民币）',yuan(s.estimate),`${s.known} / ${s.count} 家店已同步`,explain(title+'。金额来自卖家中心财务页。')) +
     card(p.current,yuan(s.current),paymentNote('current',s.paymentCoverage),payoutTip) +
     card(p.previous,yuan(s.previous),paymentNote('previous',s.previousPaymentCoverage),payoutTip) +
@@ -77,8 +86,8 @@ function overview(scope) {
   if (!deposit) messages.push(title+'。'+caption+'。');
   if (!deposit && (scope.view.sort==='current' ? base.some(r=>r.current.count && r.currentSum==null) : missing))
     messages.push('无法折算的金额仅在同币种内排序，金额不明或多币种无法合计的店铺列在最后。');
-  if (base.some(r=>r.entry?.failedAt || r.entry?.fieldObservedAt)) messages.push('部分记录沿用上次结果，请核对各项同步时间。');
-  if (!s.known && base.length) messages.push('请在已绑定店铺打开星轨商品管理，读取商品列表首页。');
+  if (base.some(r=>r.entry?.value && (r.entry.failedAt || r.entry.fieldObservedAt))) messages.push('部分记录沿用上次结果，请核对各项同步时间。');
+  if (!s.known && !hasPayouts && !failed && base.length) messages.push('请在已绑定店铺打开星轨商品管理，读取商品列表首页。');
   return `<section class="ops-panel ops-metrics money-stats" aria-label="${deposit?'保证金概览':'在途与回款概览'}">${cards}</section>
     ${messages.length ? `<p class="money-note">${e(messages.join(' '))}</p>` : ''}`;
 }
@@ -89,7 +98,7 @@ function totals({deposit,view,groups}) {
   return `<section class="ops-panel web-list" aria-label="按币种汇总">${table(cols,groups.map(g=>`<tr>
     <td>${g.currency?currencyName(g.currency):'币种未知'}</td><td>${g.count}</td>
     ${deposit?`<td><b>${money(g.balance)}</b></td><td>${money(g.available)}</td><td>${money(g.frozen)}</td>
-      <td>${g.full}</td><td>${g.missing}</td>`:
+      <td>${g.full??'—'}</td><td>${g.missing}</td>`:
       `<td><b>${money(g.transit)}</b></td><td>${money(g.unsettled)}</td><td>${yuan(g.estimate)}</td>`}</tr>`),
     '按币种汇总','money-currencies')}</section>`;
 }
@@ -117,15 +126,21 @@ function filters({view:v,deposit,shops,base,due}) {
 
 function sync(row,now) {
   const {entry,synced}=row;
-  const age = synced ? healthSyncTime(synced,now) : null;
-  const text = synced ? `<time title="${date(synced)}">${age?.relative || date(synced)}</time>` : '未同步';
-  const parts = entry?.failedAt ? [synced?'读取失败，沿用上次':'读取失败'] : [];
   const data = entry?.value;
+  if (!data) return entry?.failedAt ? warn('读取失败') : '未同步';
+  const clock = at=>`<time title="${date(at)}">${healthSyncTime(at,now)?.relative || date(at)}</time>`;
+  const payoutAt = Array.isArray(data.funds?.payouts) ? entry.fieldObservedAt?.payouts ?? entry.observedAt : null;
+  // A failed first statement has no timestamp. A successful payment list
+  // still has its own, even when the two sections arrived in different rounds.
+  let text = synced ? clock(synced) : '';
+  if (payoutAt && payoutAt!==synced) text = (synced?'摘要 '+text+'<br>':'')+'回款 '+clock(payoutAt);
+  const parts = entry.failedAt ? ['读取失败，沿用上次'] : [];
   for (const [value,key,field,label] of [[row.account,'flows_error','deposit_flows','流水'],[row.account,'refunds_error','deposit_refunds','退款'],
     [data?.funds,'statement_error','statement','摘要'],[data?.funds,'payouts_error','payouts','回款']]) {
-    if (value?.[key]) parts.push(label+(entry.fieldObservedAt?.[field]?'沿用上次':'未读全'));
+    if (entry.fieldObservedAt?.[field]) parts.push(label+'沿用上次');
+    else if (value?.[key]) parts.push(label+(value[key]==='skipped'?'已跳过':'未读全'));
   }
-  return text+parts.map(warn).join('');
+  return text+parts.map(warn).join('') || '未同步';
 }
 
 const flags = row => row.status===3 ? warn('封店') : '';
@@ -199,9 +214,11 @@ export function financePage(scope) {
 const synchronized = (entry,key) => date(entry.fieldObservedAt?.[key] ?? entry.observedAt);
 function subhead(entry,key,label,rows,problem,capped,unitName='条') {
   const recorded = Array.isArray(rows);
+  const retained = recorded && (entry.fieldObservedAt?.[key] || entry.failedAt);
+  const warning = retained?'本次未读全，沿用上次记录':problem==='skipped'?'本次已跳过':problem || entry.failedAt?'本次未读全':'';
   return `<div class="money-detail-title"><h3>${label}</h3>
     ${recorded?note(`共 ${rows.length} ${unitName} · 同步于 ${synchronized(entry,key)}`):''}
-    ${problem || entry.failedAt ? warn(recorded?'本次未读全，沿用上次记录':'本次未读全'):''}
+    ${warning ? warn(warning) : ''}
     ${capped?warn('已达到读取页数上限'):''}</div>`;
 }
 
@@ -285,8 +302,11 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
     if (expanded) {tr.nextElementSibling?.matches('.money-inline') && tr.nextElementSibling.remove(); return;}
     const detail = document.createElement('tr');
     detail.className='money-inline';
-    target=detail.insertCell();
-    target.colSpan=tr.cells.length;
+    const cell=detail.insertCell();
+    cell.colSpan=tr.cells.length;
+    target=document.createElement('div');
+    target.className='money-payouts';
+    cell.append(target);
     tr.after(detail);
   }
   if (!entry?.value) {

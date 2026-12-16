@@ -130,7 +130,8 @@ export function currencyGroups(rows) {
   return [...groups].sort(([a],[b])=>!a?1:!b?-1:a.localeCompare(b)).map(([currency, group])=>{
     const known = group.filter(r=>r.synced);
     const closed = known.filter(r=>r.status===3);
-    return {currency,count:group.length,missing:group.length-known.length,full:group.filter(r=>r.state==='full').length,
+    const full=group.every(r=>r.state==='unknown') ? null : group.filter(r=>r.state==='full').length;
+    return {currency,count:group.length,missing:group.length-known.length,full,
       balance:sum(known,'balance'),available:sum(known,'available'),frozen:sum(known,'frozen'),
       locked:known.some(r=>![2,3].includes(r.status)) ? null : closed.length ? sum(closed,'frozen') : known.length ? 0n : null,
       transit:sum(known,'transit'),unsettled:sum(known,'unsettled'),estimate:sum(known,'estimate')};

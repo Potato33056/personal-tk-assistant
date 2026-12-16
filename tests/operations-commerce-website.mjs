@@ -6,7 +6,7 @@ const units = {THB:'泰铢', USD:'美金'};
 
 // Exercise the real website with only the two sites just read by the extension.
 // No secondary mock of the account, catalog or finance APIs is installed.
-export async function checkCommerceWebsite({context, origin, account, directory, checkpoint}) {
+export async function openCommerceWebsite({context, origin, account, directory}) {
   const page = await context.newPage();
   await page.setViewportSize({width:1600,height:1000});
   const el = selector => page.locator(selector);
@@ -32,6 +32,11 @@ export async function checkCommerceWebsite({context, origin, account, directory,
   await el('#login [name=password]').fill(account.password);
   await el('#login [type=submit]').click();
   await ready();
+  return {page,el,shot,open,count};
+}
+
+export async function checkCommerceWebsite({context, origin, account, directory, checkpoint}) {
+  const {page,el,shot,open,count}=await openCommerceWebsite({context,origin,account,directory});
   await count('.money-home tbody tr', 2);
   const scope = el('.web-list .ops-heading').filter({hasText:'家已绑定'});
   assert.match(await scope.innerText(), /2 家有健康分 · 0 家已读违规或评价/);

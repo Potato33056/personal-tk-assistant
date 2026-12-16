@@ -5,6 +5,8 @@
 // post-upload and 1 h regular cache windows, without starting a 20 h test.
 // --limits isolates a deposit flow limit vs a statement limit. --natural
 // waits one hour before the previously blocked metrics can be read again.
+// --partial uses the signed-in site to compare first failures, payment-only
+// success, and partial readings with earlier records from a second device.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -19,11 +21,14 @@ import {sites, catalog, merchantResponse, installCommerceTransport} from '../tes
 import {checkCommerceWebsite} from '../tests/operations-commerce-website.mjs';
 import {badgeSellerHTML, checkCommerceBadges} from '../tests/operations-commerce-badges.mjs';
 import {checkCommerceLimits} from '../tests/operations-commerce-limits.mjs';
+import {checkCommercePartial} from '../tests/operations-commerce-partial.mjs';
 
 const natural = process.argv.includes('--natural');
 const badges = process.argv.includes('--badges');
 const limits = process.argv.includes('--limits');
-assert.ok(process.argv.slice(2).every(arg=>['--natural','--badges','--limits'].includes(arg))&&!(badges&&limits),
+const partial = process.argv.includes('--partial');
+assert.ok(process.argv.slice(2).every(arg=>['--natural','--badges','--limits','--partial'].includes(arg))&&
+  [badges,limits,partial].filter(Boolean).length<=1&&!(partial&&natural),
   'Use one paired scenario at a time');
 const minute = 60_000;
 const hour = 60 * minute;
@@ -34,7 +39,7 @@ const directory = await fs.mkdtemp(path.join(reports, 'operations-commerce-'));
 const output = path.join(directory, 'result.json');
 const account = {username:'isolated-commerce', password:randomUUID()};
 const groups = ['identity','sps','growth','deposit','funds','health','violations'];
-const report = {mode:(badges ? 'badges-' : limits ? 'limits-' : '')+(natural ? 'natural' : 'paired'), started:Date.now(), checks:[], reads:[], calls:[], errors:[]};
+const report = {mode:(badges ? 'badges-' : limits ? 'limits-' : partial ? 'partial-' : '')+(natural ? 'natural' : 'paired'), started:Date.now(), checks:[], reads:[], calls:[], errors:[]};
 console.log(output);
 const db = new PGlite();
 let origin, service, context, control;
@@ -61,9 +66,10 @@ function merchant(site, url, method, body) {
   report.reads.push(entry);
   try {
     const data = merchantResponse(site, url, method, body);
-    if (limits && site.limitedPath === url.pathname) {
-      entry.status = 429;
-      return {code:429, data:null};
+    const simulated = partial && site.errors?.[url.pathname] || (limits && site.limitedPath===url.pathname ? 429 : null);
+    if (simulated) {
+      entry.status = simulated;
+      return {code:simulated, data:null};
     }
     if (!data) entry.failed = true;
     return {code:data ? 0 : 500, data};
@@ -304,6 +310,8 @@ try {
       origin,post,read,report,saved,sleepTo});
   } else if (limits) {
     await checkCommerceLimits({actions,checkpoint,groups,natural,read,report,saved,sleepTo});
+  } else if (partial) {
+    await checkCommercePartial({account,checkpoint,context,directory,groups,origin,post,read,report,saved});
   } else if (natural) await naturalChecks(await verifyInitial());
   else {
     await verifyInitial();

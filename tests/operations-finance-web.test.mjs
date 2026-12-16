@@ -100,6 +100,59 @@ test('147–151: statement breakdown uses signed values and its own saved observ
   assert.doesNotMatch(render(query('funds',{},[{key:'x',summary:{funds:entry}}],false)),/的在途资金明细/);
 });
 
+test('103/129/146 first failure and a missing read never claim that older money was retained',()=>{
+  const failed={key:'x',name:'模拟甲',region:'US',summary:{funds:{failedAt:now},deposit:{failedAt:now}}};
+  const first=homeDeposits([failed]);
+  assert.match(first.html,/1 家保证金读取失败/);
+  assert.doesNotMatch(first.html,/尚未同步|沿用上次/);
+  const mixed=homeDeposits([failed,{},shops[1]]);
+  assert.match(mixed.html,/1 家尚未同步/);
+  assert.match(mixed.html,/1 家保证金读取失败/);
+  for(const page of ['funds','deposits']){
+    const html=render(query(page,{},[failed],false));
+    assert.match(html,/读取失败/);
+    assert.doesNotMatch(html,/沿用上次|读取商品列表首页|暂无同步数据/);
+    assert.match(render(query(page,{},[{key:'x'}],false)),/读取商品列表首页/);
+  }
+  const old=structuredClone(shops[1]);
+  old.summary.deposit.failedAt=now;
+  assert.match(homeDeposits([old]).html,/1 家保证金沿用上次/);
+  assert.match(render(query('deposits',{},[old],false)),/读取失败，沿用上次/);
+});
+
+test('146–149 a payment-only result retains its time and never claims that the entire site is unsynced',()=>{
+  const entry={observedAt:now,value:{funds:{statement_error:'failed',payouts_since:months(now).lastMonth,
+    payouts:[{paid_at:now-1,amount:'10.0000',currency:'CNY'}]}}};
+  const scope=query('funds',{},[{key:'x',name:'模拟甲',region:'US',summary:{funds:entry}}],false);
+  assert.equal(scope.summary.known,0);
+  assert.equal(scope.summary.current,100000n);
+  assert.equal(scope.visible[0].transit,null);
+  const html=render(scope);
+  assert.match(html,/回款 <time title="2026-12-15 08:00"/);
+  assert.match(html,/摘要未读全/);
+  assert.doesNotMatch(html,/未同步|尚未同步|暂无同步数据|读取商品列表首页|沿用上次/);
+  const funds=shops[0].summary.funds.value.funds;
+  const only={observedAt:now,value:{funds:{statement:funds.statement,payouts_error:'failed'}}};
+  const reverse=render(query('funds',{},[{key:'y',summary:{funds:only}}],false));
+  assert.match(reverse,/回款读取失败/);
+  assert.doesNotMatch(reverse,/尚未同步回款|沿用上次/);
+});
+
+test('132/133/146/152 per-field clocks still mark older data without a repeated error code',()=>{
+  const old=Date.parse('2026-11-30T20:30+08:00');
+  const {funds,deposit}=structuredClone(shops[0].summary);
+  const partial=mergeFinance({...funds,observedAt:old},'funds',now,{funds:{statement:funds.value.funds.statement}});
+  const html=render(query('funds',{},[{key:'x',summary:{funds:partial}}],false));
+  assert.match(html,/摘要 <time title="2026-12-15 08:00"/);
+  assert.match(html,/回款 <time title="2026-11-30 20:30"/);
+  assert.match(html,/回款沿用上次/);
+  const {deposit_flows,deposit_refunds,...account}=deposit.value;
+  const retained=mergeFinance({...deposit,observedAt:old},'deposit',now,account);
+  const status=render(query('deposits',{},[{key:'a',summary:publicShopSummary({deposit:retained},true)}],false));
+  assert.match(status,/流水沿用上次/);
+  assert.match(status,/退款沿用上次/);
+});
+
 test('137–141: no false withdrawal from refunds, failure or unrecognized numeric status',()=>{
   const shop=structuredClone(shops.at(-1));
   const value=shop.summary.deposit.value;
@@ -197,6 +250,12 @@ test('137–138: retained withdrawal history cannot establish full withdrawal fr
   assert.equal(scope.summary.withdrawn,0);
   assert.equal(scope.visible[0].state,'unknown');
   assert.equal(scope.visible[0].recent,900000n);
+  assert.equal(scope.groups[0].full,null);
+  assert.match(render(scope),/已提取店铺<\/span><strong>—<\/strong>/);
+  const noWithdrawal={...shop,summary:{deposit:{...old,value:{...old.value,deposit_flows:[]}}}};
+  const known=query('deposits',{},[noWithdrawal],false);
+  assert.equal(known.groups[0].full,0);
+  assert.match(render(known),/已提取店铺<\/span><strong>0<\/strong>/);
   assert.match(render(scope),/流水沿用上次/);
   assert.equal(query('deposits',{withdraw:'full'},[shop],false).total,0);
   const restored=mergeFinance(merged,'deposit',now+1,{...old.value,deposit_balance:'0.0000'});
