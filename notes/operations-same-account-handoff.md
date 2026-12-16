@@ -1,5 +1,15 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-first-install"></a>
+
+## 2026-12-16 · 首次使用的插件安装入口
+
+从 `ebb7c32` 接续。复核[一期 86](operations-phase1-progress.md#review-install)和[增补 98](operations-inventory-items.md)。关联 35、38、81、95。沿用原首次引导时机，未推断极光插件 v3.3.2 当日的网页布局。
+
+1. 访客打开[极光大盘](https://vi.91jiguang.com/tk)，见「下载插件」按钮及独立的「看功能介绍」。加载演示后把该临时浏览器设为离线，点击前阻止全部请求和下载。按钮产生新页，目标为极光插件官网根路径。只核到浏览器的导航意图，未读取目标文件。另见公开[多店铺指南](https://www.91jiguang.com/guides/tk-operations-center-multi-shop)和[安装教程](https://www.91jiguang.com/tutorials)。
+2. 星轨需要自己的安装站点。服务进程读取可选的 `XINGGUI_OPERATIONS_PLUGIN_SITE`，只发布明确配置的 HTTPS 公开地址。不使用页面参数、账号、商家数据、本地文件、带凭据或签名查询的地址。访客可以看见这个网址。配置方法见[配套部署说明](../operations-service/windows/README.md)。
+3. 仅点击会打开独立页，保留原页和当前选择。无有效地址则保留原停用提示。健康开关、插件登录交接、店铺授权、原官网介绍链接及更新助手均不变。见[验收](ui-acceptance-checklist.md#ops-first-install)。目前没有已发布的星轨安装页。R7 继续使用随包文件，未配置外站或改动广州、比特 R5。
+
 <a id="ops-freeze-view"></a>
 
 ## 2026-12-16 · 保证金演示汇总与回款跨月

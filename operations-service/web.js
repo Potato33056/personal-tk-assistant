@@ -24,6 +24,7 @@ const healthGuide = document.querySelector('#health-guide');
 const healthButton = healthGuide.querySelector('[data-action="enable-health"]');
 const pluginLogin = document.querySelector('#plugin-login');
 const pluginButton = pluginLogin.querySelector('[data-action="plugin-login"]');
+const pluginSite = document.querySelector('meta[name="xinggui-plugin-site"]')?.content;
 const pluginStatus = document.querySelector('#plugin-login-status');
 let data, scope, examples, showDemo = true, busy = false;
 let targets, shelfBlocked = false;
@@ -170,7 +171,8 @@ function render(catalogMessage = '', ready) {
   document.title = pages[scope.view.page] + ' · 星轨 TK运营中心';
   targets = !empty && scope.view.page === 'shops' ? shelfTargets(data.shops, data.bindings) : null;
   shell(scope.view.page,data.guest);
-  const paint=()=>{host.innerHTML = renderWebsite(scope, {demo,empty:empty&&(demo||!isCatalog),targets,guest:data.guest});};
+  const paint=()=>{host.innerHTML = renderWebsite(scope, {demo,empty:empty&&(demo||!isCatalog),targets,
+    guest:data.guest,hasPluginSite:!!pluginSite});};
   paint();
   if(view.page==='selection'&&!data.guest) {
     const form=host.querySelector('[data-selection-form]');
@@ -506,6 +508,10 @@ host.addEventListener('click', event => {
   if(button.matches('[data-penalty-tip],[data-money-tip]'))return;
   const v = scope.view;
   if(button.hasAttribute('data-login')) return enterLogin();
+  if(button.hasAttribute('data-plugin-site') && pluginSite) {
+    window.open(pluginSite,'_blank','noopener,noreferrer');
+    return;
+  }
   if(!data.guest && v.page==='ads/publish' && button.hasAttribute('data-publish-tab')) {
     const tab=button.dataset.publishTab;
     if(tab!==v.tab && ['','data','accounts'].includes(tab))navigate(pageUrl(v.page,{tab}),button);

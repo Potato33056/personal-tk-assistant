@@ -4,6 +4,17 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-first-install"></a>
+
+## 2026-12-16 · 首次使用的下载入口
+
+[一期第十三批](operations-phase1-progress.md#review-install)和[增补 98](operations-inventory-items.md)。[原版核对与配套要求](operations-same-account-handoff.md#ops-first-install)分别记录访客演示和星轨的配置。以下均使用本机模拟店和隔离浏览器。
+
+- `tests/operations-handoff.test.mjs` 复核配置转义、缺省值、账号密码、非 HTTPS 地址、参数和片段。服务实际启动时用三份临时内存库，分别有配置、未配置和带查询参数。根页、大盘、保证金、在途、发布共 15 次读取符合预期。见 `reports/ops-1216-paired/install-start-2.log`。
+- `node operations-service/acceptance-menu.mjs` 共 14 项通过。390 × 760 访客轻触、1440 × 900 深色紧凑已登录演示按回车、本人空列表点击，各新开一个模拟安装页。未预取，未发送来源页、会话或授权头。地址无法由查询参数或浏览器存储覆盖。原页保留。无配置的十个访客页面保留停用按钮，受限页无新增引导。
+- `node operations-service/acceptance.mjs` 在两份本机插件配置和一份无插件浏览器中完成 50 项检查，含账号切换、表格、未绑定、首次引导、登录交接、搁置与旧快照。见 `reports/operations-phase1-JBkNhA/result.json`。其中 15 小时边界使用测试时钟，与自然计时分列。
+- 网页模拟复验 26 项、417 组尺寸和 109 张截图。深浅色、跟随系统、标准和紧凑密度均保留。全量 `npm.cmd test` 1181 项通过，未跳过。日志见 `reports/ops-1216-paired/install-*.log`。206 项 Excel 与两份逐项记录一致。正式安装站点和实际发包待验。
+
 <a id="ops-freeze-view"></a>
 
 ## 2026-12-16 · 资金演示与登录账户隔离

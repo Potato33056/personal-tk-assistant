@@ -39,7 +39,7 @@ test('95: website navigation before and after sign-in, with no third-party autho
   let detailReads = 0;
   // Run the actual shell, scripts and authenticated API in memory. No listener,
   // persistent profile, remote requests, or mock copy of the server's route list.
-  await context.route('**/*',async route => {
+  const dispatch=async (route,service)=>{
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();
@@ -61,13 +61,14 @@ test('95: website navigation before and after sign-in, with no third-party autho
     });
     const response = await new Promise(resolve => {
       let status, headers;
-      server.emit('request',req,{
+      service.emit('request',req,{
         writeHead(code,values) { status = code; headers = values; },
         end(data) { resolve({status,headers,body:data}); }
       });
     });
     await route.fulfill(response);
-  });
+  };
+  await context.route('**/*',route=>dispatch(route,server));
   if (context.routeWebSocket) await context.routeWebSocket('**/*', socket => {
     errors.push('Unexpected WebSocket');
     return socket.close();
@@ -155,13 +156,71 @@ test('95: website navigation before and after sign-in, with no third-party autho
     assert.equal(await ads.getByRole('button',{name:'连接广告账户',exact:true}).isDisabled(),true);
   }
 
+  await t.test('86: explicit installation site opens only on request in a separate tab, before and after sign-in',async()=>{
+    const pluginSite='https://install.invalid/browser/setup&guide';
+    const configured=await createOperationsService({db,webOrigin:origin,now:()=>now,pluginSite});
+    const isolated=await browser.newContext({serviceWorkers:'block',locale:'zh-CN',acceptDownloads:false,
+      viewport:{width:390,height:760},hasTouch:true});
+    const visits=[];
+    try {
+      await isolated.route('**/*',async route=>{
+        const request=route.request();
+        if(request.url()!==pluginSite)return dispatch(route,configured);
+        const headers=await request.allHeaders();
+        visits.push([request.method(),request.resourceType(),headers.cookie,headers.authorization,headers.referer]);
+        await route.fulfill({status:200,contentType:'text/html',body:'<h1>Local installation fixture</h1>'});
+      });
+      const home=await isolated.newPage();
+      home.setDefaultTimeout(8000);
+      home.on('pageerror',error=>errors.push(error.message));
+      await home.addInitScript(()=>localStorage.setItem('pluginSite','https://other.invalid/'));
+      await home.goto(origin+'/tk/deposits?closed=no&pluginSite=https://other.invalid/');
+      const download=home.getByRole('button',{name:'下载插件',exact:true});
+      const visit=async(action,expected)=>{
+        await download.waitFor();
+        assert.equal(await download.isEnabled(),true);
+        assert.equal(visits.length,expected-1);
+        const before=apiCalls.length,entry=home.url();
+        const [opened]=await Promise.all([isolated.waitForEvent('page',{timeout:8000}),action()]);
+        await opened.getByRole('heading',{name:'Local installation fixture'}).waitFor({timeout:8000});
+        assert.equal(opened.url(),pluginSite);
+        assert.deepEqual(await opened.evaluate(()=>[window.opener===null,document.referrer]),[true,'']);
+        assert.equal(visits.length,expected);
+        assert.deepEqual(visits.at(-1),['GET','document',undefined,undefined,undefined]);
+        assert.equal(apiCalls.length,before);
+        assert.equal(home.url(),entry);
+        assert.equal(isolated.pages().length,2);
+        await opened.close();
+      };
+      await visit(()=>download.tap(),1);
+      await home.locator('#guest-login').click();
+      await home.locator('#login [name=username]').fill(account.username);
+      await home.locator('#login [name=password]').fill(account.password);
+      await home.locator('#login button').click();
+      await home.locator('[data-demo-refresh]').waitFor();
+      await home.setViewportSize({width:1440,height:900});
+      await home.locator('#appearance [name=theme]').selectOption('dark');
+      await home.locator('#appearance [name=density]').selectOption('compact');
+      await visit(()=>download.press('Enter'),2);
+      await home.locator('[data-demo-toggle]').click();
+      await home.getByText('还没有绑定店铺',{exact:true}).waitFor();
+      await visit(()=>download.click(),3);
+      await home.goto(origin+'/tk/ads');
+      await home.locator('[data-ads-access]').waitFor();
+      assert.equal(await download.count(),0);
+      assert.equal(visits.length,3);
+    }finally{await isolated.close();}
+  });
   await t.test('all public demo entries show isolated examples before a session exists',async () => {
     for (const [path] of guestMenu) {
       const before = apiCalls.length;
       await direct(path,401);
       await checkMenu(path,true);
       if(gated(path)) await guestGate();
-      else await page.locator('[data-demo-guide]').waitFor();
+      else {
+        await page.locator('[data-demo-guide]').waitFor();
+        assert.equal(await page.getByRole('button',{name:'下载插件',exact:true}).isDisabled(),true);
+      }
       assert.equal(await page.locator('[data-shelf-site],#session:visible,[data-demo-refresh],[data-demo-toggle]').count(),0);
       assert.deepEqual(apiCalls.slice(before),['GET /api/v1/overview'],path);
     }

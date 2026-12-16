@@ -8,6 +8,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
 import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot} from '../src/operations-model.js';
+import {operationsEscape} from '../src/operations-ui.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
 import {financeDetails, publicShopSummary} from './finance-summary.mjs';
 import {productFlags,productSchema,productSync} from './product-sync.mjs';
@@ -229,7 +230,17 @@ function cleanSnapshot(payload, observedAt) {
   return snapshot;
 }
 
-export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false}) {
+// The installation page is public before login. Use only a static deployment
+// setting, without credentials, query string or fragment.
+function publicPluginSite(value) {
+  if(typeof value!=='string'||!/^https:\/\/[^/\s\\?#][^\s\\?#]*$/i.test(value))return '';
+  try {
+    const url=new URL(value);
+    return url.protocol==='https:' && !url.username && !url.password ? url.href : '';
+  } catch {return '';}
+}
+
+export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite}) {
   await db.exec(schema);
   if (username && password) {
     await db.query('INSERT INTO operations_owner (singleton, username, password_hash) VALUES (1, $1, $2) ON CONFLICT DO NOTHING',
@@ -250,6 +261,12 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
   ].map(async ([route, file, type]) => [route, {data: await readFile(new URL(file, import.meta.url)), type}])));
+  const site=publicPluginSite(pluginSite);
+  if(site) {
+    const shell=assets.get('/');
+    shell.data=Buffer.from(shell.data.toString().replace('<!--plugin-site-->',()=>
+      `<meta name="xinggui-plugin-site" content="${operationsEscape(site)}">`));
+  }
   for (const page of ['/tk', '/tk/intro', '/tk/shops', '/tk/health', '/tk/violations', '/tk/deposits', '/tk/funds',
     '/tk/products','/tk/keywords','/tk/penalty-library','/tk/selection','/tk/ads','/tk/ads/rules',
     '/tk/ads/publish','/tk/ads/bc']) assets.set(page, assets.get('/'));
@@ -639,6 +656,7 @@ async function startFromEnvironment(env) {
   try {
     server = await createOperationsService({db, webOrigin: origin.origin, tls, requireOwner: true,
       username: env.XINGGUI_OPERATIONS_USERNAME, password: env.XINGGUI_OPERATIONS_PASSWORD,
+      pluginSite: env.XINGGUI_OPERATIONS_PLUGIN_SITE,
       fixtureMode: env.XINGGUI_OPERATIONS_FIXTURES === '1'});
     server.listen(port, host);
     await once(server, 'listening');

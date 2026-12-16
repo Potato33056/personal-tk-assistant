@@ -353,11 +353,11 @@ function restrictedPage(view,guest) {
     </section>`:page==='selection'?selectionMarkup():adsMarkup(view);
   return `<div class="operations-results"><div class="web-title"><h2 tabindex="-1">${pages[page]}</h2></div>${content}</div>`;
 }
-export function renderWebsite(scope,{demo,empty,targets,guest=false}) {
+export function renderWebsite(scope,{demo,empty,targets,guest=false,hasPluginSite=false}) {
   const page = scope.view.page;
   if(restrictedPages.has(page))return restrictedPage(scope.view,guest);
   return `<div class="operations-results">
-    ${empty ? firstUse(demo,guest) : ''}
+    ${empty ? firstUse(demo,guest,hasPluginSite) : ''}
     <div class="web-title"><h2 tabindex="-1">${page==='products'&&scope.view.tab==='all'?'店铺商品':pages[page]}</h2>${demo?'<span>演示数据</span>':''}
       ${scope.view.shop ? '<a href="/tk/shops" data-ops-all>返回店铺列表</a>' : ''}</div>
     ${['products','keywords','penalty-library'].includes(page)?productMarkup(scope):page==='intro' ? introduction() : ['deposits','funds'].includes(page) && scope.shops.length ? financePage(scope) :

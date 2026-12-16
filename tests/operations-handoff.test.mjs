@@ -14,6 +14,27 @@ try {
   skip = 'Requires operations-service dependencies';
 }
 
+test('86: only the configured public HTTPS installation page may be offered in the website shell', {skip}, async()=>{
+  const {createOperationsService}=await import('../operations-service/server.mjs');
+  const webOrigin='https://operations.invalid';
+  async function entry(pluginSite) {
+    const server=await createOperationsService({db:{async exec(){}},webOrigin,pluginSite});
+    const req={method:'GET',url:'/tk?pluginSite=https://elsewhere.invalid',headers:{host:'operations.invalid'}};
+    return new Promise(resolve=>server.emit('request',req,{
+      writeHead(code){assert.equal(code,200);},end(body){resolve(body.toString());}
+    }));
+  }
+  for(const address of [undefined,'','/install','//other.invalid','http://other.invalid','https:///other.invalid',
+    'javascript:void(0)','file:///C:/private','https://bad name.test','https://user:pass@site.invalid/',
+    'https://site.invalid/?signature=secret','https://site.invalid/#secret','https://site.invalid/\nvalue']) {
+    const html=await entry(address);
+    assert.doesNotMatch(html,/xinggui-plugin-site|elsewhere\.invalid|secret|user:pass/);
+  }
+  const html=await entry('https://INSTALL.invalid/guide/one&two/$$&');
+  assert.match(html,/<meta name="xinggui-plugin-site" content="https:\/\/install\.invalid\/guide\/one&amp;two\/\$\$&amp;">/);
+  assert.doesNotMatch(html,/elsewhere\.invalid/);
+});
+
 test('website login hands off once to an independent plugin session', {skip}, async t => {
   const {PGlite} = serviceRequire('@electric-sql/pglite');
   const {createOperationsService} = await import('../operations-service/server.mjs');

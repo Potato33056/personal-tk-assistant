@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 02、07 的首次引导。** [一期第十三批](operations-phase1-progress.md#review-install)复核 86 及增补 98。已验配置星轨安装页后独立打开，无地址时停用。正式地址待验，见[交接](operations-same-account-handoff.md#ops-first-install)和[验收](ui-acceptance-checklist.md#ops-first-install)。未调整已交付的测试包或云端。
+
 **2026-12-16 · 总表 29 的保证金和回款。** [增补 136、138、148](operations-inventory-items.md)已验演示冻结合计、封店与搁置筛选，以及一笔英国演示回款跨过北京月初。见[交接](operations-same-account-handoff.md#ops-freeze-view)和[验收](ui-acceptance-checklist.md#ops-freeze-view)。账户算法、比特 R5 和已交付 R7 均未改。
 
 **2026-12-16 · 总表 30 的商品预检。** [增补 155、156、158](operations-inventory-items.md)复核同店并发、切站、关停和手动读取优先。实测 60 秒后同一模拟店只完成一次，另一站未确认回执保留。见[交接](operations-same-account-handoff.md#ops-product-preflight)与[验收](ui-acceptance-checklist.md#ops-product-preflight)。授权线路未接，未开启商家页自动读取，未改已交付的 R7。
