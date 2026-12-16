@@ -30,7 +30,7 @@ export async function publishingProfiles(db,lock=false) {
     const {revision,label:{country,tags,note}}=labels.get(f.key);
     return {...f,country,tags,note,revision};
   });
-  const data={sample:true,accounts};
+  const data={sample:true,accounts,recentTopics:['居家','开箱','旅行']};
   if(accounts.length)publisherRows(data);
   return data;
 }

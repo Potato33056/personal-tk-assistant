@@ -1,0 +1,191 @@
+import {operationsEscape as e} from '../src/operations-ui.js';
+import {publishingName} from './web-publish-model.js';
+import {appendTopic,checkCaption,checkDuration,videoCaption} from './web-video-model.js';
+import {coverControls,mountCover} from './web-video-cover.js';
+import {getFrame,readVideo,releaseVideo,sendSample} from './web-video-reader.js';
+
+const editor=`<section class="ops-panel pub-editor">
+  <div class="web-between"><h3>视频素材</h3>
+    <div class="operations-controls">
+      <button type="button" data-pick-video>上传视频</button>
+      <button type="button" disabled title="资产库授权与返回数据待接入">从资产库选</button>
+    </div>
+    <input type="file" aria-label="上传视频" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" hidden>
+  </div>
+  <small>仅传至本机模拟服务核对大小，不保存文件。支持 MP4、MOV 和 WebM，3 秒到 10 分钟，最大 500 MB。</small>
+  <div class="pub-loading" hidden>
+    <progress aria-label="本机模拟上传" max="100"></progress>
+    <button type="button" data-cancel-video>取消</button>
+  </div>
+  <p data-media-status role="status"></p>
+  <button type="button" data-retry-video hidden>重试</button>
+  <div class="pub-edit" hidden>
+    <div class="pub-player"><video playsinline controls preload="metadata" aria-label="视频预览"></video>
+      <small data-video-label></small></div>
+    <section class="pub-fields">
+      <label>标题<textarea rows="3" maxlength="2200" aria-label="标题" placeholder="可以不写标题"></textarea></label>
+      <label>话题<input type="text" aria-label="话题" autocomplete="off" placeholder="输入后按回车，不用打 #"></label>
+      <div class="pub-chips" data-topics></div>
+      <div class="pub-chips" data-recent-topics></div>
+      <div class="web-between"><small data-topic-count></small><small data-text-count></small></div>
+      <div data-caption-preview></div>
+      <div data-cover-editor></div>
+      <p role="alert"></p>
+      <div class="web-between"><small>离开页面或刷新会清空本次素材。</small>
+        <button type="button" class="primary" data-next-video>下一步，确认</button></div>
+    </section>
+  </div>
+</section>`;
+
+function topicControls(root,recent) {
+  const at=s=>root.querySelector(s);
+  const title=at('textarea'),input=at('[aria-label=话题]'),chips=at('[data-topics]'),warning=at('[role=alert]');
+  let topics=[];
+  const render=()=>{
+    const caption=videoCaption(title.value,topics);
+    at('[data-topic-count]').textContent=topics.length+' / 10 个话题';
+    at('[data-text-count]').textContent=caption.length+' / 2200 字';
+    at('[data-caption-preview]').textContent=caption;
+    warning.textContent=caption.length>2200?'标题和话题合计不能超过 2200 字。':'';
+    chips.innerHTML=topics.map((t,i)=>`<button type="button" data-topic="${i}" aria-label="移除话题 ${e(t)}">#${e(t)} ×</button>`).join('');
+    const choices=recent.map((t,i)=>topics.some(tag=>tag.toLowerCase()===t.toLowerCase())?'':
+      `<button type="button" data-recent="${i}">#${e(t)}</button>`).join('');
+    at('[data-recent-topics]').innerHTML=choices?'<small>最近用过</small>'+choices:'';
+  };
+  const accept=()=>{
+    topics=appendTopic(topics,input.value);
+    input.value='';render();
+  };
+  input.addEventListener('keydown',event=>{
+    if(event.key!=='Enter'||event.isComposing||event.keyCode===229)return;
+    event.preventDefault();
+    try{accept();}catch(err){warning.textContent=err.message;}
+  });
+  title.addEventListener('input',render);
+  at('[data-recent-topics]').addEventListener('click',event=>{
+    const button=event.target.closest('[data-recent]');
+    if(!button)return;
+    try{
+      topics=appendTopic(topics,recent[Number(button.dataset.recent)]);
+      render();input.focus();
+    }catch(err){warning.textContent=err.message;}
+  });
+  chips.addEventListener('click',event=>{
+    const btn=event.target.closest('[data-topic]');
+    if(!btn)return;
+    topics.splice(Number(btn.dataset.topic),1);
+    render();input.focus();
+  });
+  render();
+  return ()=>{accept();return checkCaption(title.value,topics);};
+}
+
+function review({root,openDialog},button,clip,account,caption,choice) {
+  const dialog=openDialog(root,button,'确认视频信息',`<div class="pub-review">
+    <div class="pub-thumb"><div data-confirm-cover></div><small>主页封面 · ${e(choice.text)}</small></div>
+    <div class="pub-fields"><h3>发到</h3><p>${e(publishingName(account))}</p>
+      <h3>视频</h3><p>${e(clip.name)} · ${clip.seconds.toFixed(1)} 秒</p>
+      <h3>标题和话题</h3><p class="web-original" data-confirm-caption>${e(caption||'未填写')}</p>
+      <small>仅本机预览。未连接 TikTok，不能提交发布或草稿。</small>
+    </div>
+  </div>`,'video-review');
+  const canvas=document.createElement('canvas');
+  canvas.width=choice.canvas.width;canvas.height=choice.canvas.height;
+  canvas.getContext('2d').drawImage(choice.canvas,0,0);
+  canvas.setAttribute('aria-label',choice.text);
+  dialog.querySelector('[data-confirm-cover]').append(canvas);
+  dialog.insertAdjacentHTML('beforeend',`<footer>
+    <button type="button" data-close>返回修改</button>
+    <button type="button" class="primary" disabled>确认发布</button></footer>`);
+}
+
+export function mountVideoEditor(ctx) {
+  const {body,rows,state,expired}=ctx;
+  body.insertAdjacentHTML('beforeend',editor);
+  const root=body.querySelector('.pub-editor'),at=s=>root.querySelector(s);
+  const source=at('[aria-label=上传视频]'),pick=at('[data-pick-video]'),next=at('[data-next-video]');
+  const player=at('video'),edit=at('.pub-edit'),coverRoot=at('[data-cover-editor]');
+  const loading=at('.pub-loading'),progress=at('progress'),status=at('[data-media-status]'),retry=at('[data-retry-video]');
+  const caption=topicControls(root,ctx.recentTopics);
+  let work,clip,cover,failed;
+  const tell=(text,error=false)=>{
+    status.textContent=text;
+    status.classList.toggle('pub-error',error);
+  };
+  const drop=entry=>{
+    if(!entry)return;
+    releaseVideo(entry.video);URL.revokeObjectURL(entry.url);
+  };
+  const busy=value=>{
+    loading.hidden=!value;next.disabled=value;pick.disabled=value;
+    if(value)progress.removeAttribute('value');
+    if(clip)edit.inert=value;
+  };
+  const cancel=()=>{
+    if(!work)return;
+    work.abort();
+    work=null;failed=null;
+    busy(false);
+    tell('已取消本机模拟上传。'+(clip?'保留原视频。':''));
+  };
+  const load=async file=>{
+    if(!file)return;
+    cancel();retry.hidden=true;failed=null;
+    const operation=new AbortController();
+    work=operation;
+    const {signal}=operation;
+    let candidate;
+    try{
+      busy(true);tell('正在检查视频格式、时长和画面…');
+      candidate=await readVideo(file,signal);
+      const first=await getFrame(candidate,0,signal);
+      signal.throwIfAborted();
+      tell('正在传到本机模拟服务…');
+      await sendSample(file,candidate.type,signal,percent=>{
+        if(signal.aborted)return;
+        progress.value=percent;
+        tell('正在传到本机模拟服务 '+percent+'%');
+      });
+      if(signal.aborted||!root.isConnected)return;
+      cover?.stop();releaseVideo(player);drop(clip);
+      clip={...candidate,name:file.name};
+      candidate=null;
+      player.src=clip.url;
+      at('[data-video-label]').textContent=clip.name+' · '+clip.seconds.toFixed(1)+' 秒';
+      coverRoot.innerHTML=coverControls;
+      cover=mountCover(coverRoot,clip,first,expired);
+      edit.hidden=false;
+      pick.textContent='更换视频';
+      at('[role=alert]').textContent='';
+      tell('本机模拟传输完成。请核对标题、话题和封面。');
+    }catch(err){
+      if(signal.aborted||!root.isConnected)return;
+      if(err.status===401)return expired();
+      tell(err.message+(clip?' 保留原视频。':''),true);
+      failed=file;retry.hidden=false;
+    }finally{
+      drop(candidate);
+      if(work===operation){work=null;busy(false);}
+    }
+  };
+  pick.addEventListener('click',()=>source.click());
+  source.addEventListener('change',()=>{
+    const file=source.files[0];source.value='';
+    void load(file);
+  });
+  at('[data-cancel-video]').addEventListener('click',cancel);
+  retry.addEventListener('click',()=>load(failed));
+  next.addEventListener('click',()=>{
+    if(!clip||work)return;
+    try{
+      const account=rows.find(r=>r.key===state.publishKey&&!r.reconnect);
+      if(!account)throw new Error('请先选择可用的模拟发布账号。');
+      checkDuration(clip.seconds,account.maxVideoSeconds);
+      review(ctx,next,clip,account,caption(),cover.read());
+    }catch(err){at('[role=alert]').textContent=err.message;}
+  });
+  return ()=>{
+    work?.abort();work=null;cover?.stop();
+    releaseVideo(player);drop(clip);clip=cover=failed=null;
+  };
+}

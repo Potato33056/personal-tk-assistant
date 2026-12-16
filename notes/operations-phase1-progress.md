@@ -147,6 +147,14 @@
 
 核过同名账号、国家、标签、备注、批量设置、只切换筛选内的全选、取消选中和发布时挑选。后续真实连接与断开仍属 194，上传、排期、发布和结果不计入本项。见[交接](operations-same-account-handoff.md#ops-publish-groups)和[本机验收](ui-acceptance-checklist.md#ops-publish-groups)。
 
+<a id="review-video-preview"></a>
+
+## 第二十三批 · 2026-12-16 本机素材与封面预览
+
+[增补 199](operations-inventory-items.md)已验标题、话题、默认首帧、影片选帧、上传图片和返回修改，累计完成 118 项，剩 88 项。195、196 改为部分实现。只在本机明确开启的发布样本中选择文件，传到回环模拟服务核对大小。素材不会写入库或交给外部服务。资产库、生成记录、远端上传和清理未接。[官网发布页](https://vi.91jiguang.com/tk/ads/publish)及[网站更新记录](https://www.91jiguang.com/changelog?product=hub)为后续网站行为，不能据此推断 v3.3.2 插件已支持发布。
+
+见[明细](operations-same-account-handoff.md#ops-video-preview)和[浏览器验收](ui-acceptance-checklist.md#ops-video-preview)。确认预览只显示所选账号、标题、话题与封面，未生成平台发布任务。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

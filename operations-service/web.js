@@ -118,6 +118,7 @@ function signedOut(message = '', explicit = true) {
   navigationSession++;
   if (data && !data.guest) history.replaceState(null,'',pathFor(scope.view.page));
   data = scope = examples = targets = null;
+  publishingState.stopEditor?.();
   publishingState={};
   selectionDraft = null;
   shell(null);
@@ -158,6 +159,8 @@ function updateWriteButtons() {
 }
 
 function render(catalogMessage = '', ready) {
+  publishingState.stopEditor?.();
+  publishingState.stopEditor=null;
   const empty = !data.shops.length;
   const view=readView(new URL(location.href));
   const isCatalog=['products','keywords','penalty-library'].includes(view.page);

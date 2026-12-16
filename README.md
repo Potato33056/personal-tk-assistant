@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+2026-12-16 · [视频标题、话题与封面](notes/operations-same-account-handoff.md#ops-video-preview)已用本机模拟服务验证。文件仅在本机预览及校验传输大小，不持久保存，不上传到外部服务。原站资产库、授权和发布尚未接入。
+
 2026-12-16 · [发布账号分组](notes/operations-same-account-handoff.md#ops-publish-groups)已在本机模拟服务验收。第 198 项覆盖单号资料、筛选、批量设置和发布时选择。普通服务仍显示未连接，真实授权与发布不在本项。
 
 2026-12-16 · [保证金标记及撤销](notes/operations-same-account-handoff.md#ops-deposit-marker)已在回环地址的模拟服务验证。标记不移动资金，公开演示和普通服务不开放写入。第 141 项仍待核实原站回执。

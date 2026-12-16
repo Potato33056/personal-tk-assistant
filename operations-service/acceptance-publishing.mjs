@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {PGlite} from '@electric-sql/pglite';
 import {chromium,testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {createOperationsService} from './server.mjs';
+import {previewMedia} from '../tests/operations-publishing-media.mjs';
 
 const origin='http://127.0.0.1:18440',base=origin+'/tk/ads/publish';
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
@@ -29,14 +30,18 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   // request. No browser profile, TCP server or third-party connection.
   await context.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method();
+    if(url.protocol==='blob:'&&url.origin===origin)return route.continue();
     const path=url.pathname,api=path.startsWith('/api/');
     const read=method==='GET'&&(!api||['/api/v1/overview',publish+'accounts'].includes(path));
-    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',publish+'labels'].includes(path);
+    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',publish+'labels',publish+'video',publish+'cover'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     if(api)calls.push(method+' '+path);
     const input=request.postDataBuffer();
     const req=Object.assign(Readable.from(input?[input]:[]),{headers:await request.allHeaders(),method,url:path+url.search});
+    // HTTP adds this header after the browser interception stage. The in-memory
+    // listener must see the same length as the real loopback listener.
+    if(input&&[publish+'video',publish+'cover'].includes(path))req.headers['content-length']??=String(input.length);
     const reply=await new Promise(resolve=>{
       let status,headers;
       server.emit('request',req,{writeHead(code,h){status=code;headers=h;},end(body){resolve({status,headers,body});}});
@@ -59,11 +64,18 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   const all=at('[data-account-all]');
   const save=(p=page)=>p.locator('[data-save-label]').click();
   const status=async (message,p=page)=>p.locator('.pub-status').filter({hasText:message}).waitFor();
-  const shot=async name=>page.screenshot({path:join(directory,name+'.png'),fullPage:true});
+  const shot=async name=>{
+    const modal=await at('dialog[open]').count()>0;
+    if(!modal)await page.evaluate(()=>window.scrollTo(0,0));
+    await page.screenshot({path:join(directory,name+'.png'),fullPage:!modal});
+  };
   const fit=async()=>{
     const bad=await page.evaluate(()=>[document.documentElement,document.body,...document.querySelectorAll('[data-publishing],.pub-body,dialog[open],.web-content')]
       .filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>[n.tagName,n.className,n.scrollWidth,n.clientWidth]));
     assert.deepEqual(bad,[]);
+    const clipped=await at('.pub-list button').evaluateAll(nodes=>nodes.filter(n=>
+      n.scrollHeight>n.clientHeight+1 || n.scrollWidth>n.clientWidth+1).map(n=>n.dataset.choose));
+    assert.deepEqual(clipped,[]);
   };
   await page.goto(base+'?tab=accounts');
   await at('#guest-login').waitFor();
@@ -200,6 +212,10 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     await row('food').getByText('窗口一',{exact:true}).waitFor();
     assert.equal(await row('food').locator('[data-edit-account]').isEnabled(),true);
     assert.equal(writes.length,5);
+    await row('orbit_th').locator('[data-edit-account]').click();
+    await at('dialog [name=note]').fill('曼谷试验组');
+    await save();
+    await status('已核对 1 个');
   });
   await t.test('Publisher picker searches country, respects posting access and never posts',async()=>{
     await tab('');
@@ -220,9 +236,12 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     await at('[data-choose=sample-orbit-th][aria-pressed=true]').waitFor();
     await page.setViewportSize({width:1440,height:900});
   });
+  await t.test('195/196/199: local media validation, cancellation, frames, cover, review and return',async()=>{
+    await previewMedia({page,shot,fit,calls,publish});
+  });
   assert.deepEqual(errors,[]);
   await at('#session [data-action=logout]').click();
   await at('#login').waitFor();
   assert.equal(await at('#workspace').innerHTML(),'');
-  assert.equal(writes.length,5);
+  assert.equal(writes.length,6);
 });

@@ -12,6 +12,7 @@ import {operationsEscape} from '../src/operations-ui.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
 import {changeDepositMarker, depositMarker, financeDetails, markerSchema, publicShopSummary} from './finance-summary.mjs';
 import {publishingProfiles,savePublishingLabels,seedPublishing} from './publishing-samples.mjs';
+import {receiveSample} from './publishing-media.mjs';
 import {productFlags,productSchema,productSync} from './product-sync.mjs';
 import {badgeRows,changeKeyword,productPage,webRiskCounts} from './product-risk.mjs';
 
@@ -279,7 +280,7 @@ export async function createOperationsService({db, webOrigin, username, password
     ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups',
-      'web-publish-model','web-publishing'].map(name =>
+      'web-publish-model','web-publishing','web-video-model','web-video-reader','web-video-cover','web-video-editor'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
@@ -358,7 +359,8 @@ export async function createOperationsService({db, webOrigin, username, password
       if (req.method === 'GET' && assets.has(pathname)) {
         const asset = assets.get(pathname);
         res.writeHead(200, {'Content-Type': asset.type, 'Cache-Control': 'no-cache',
-          'Content-Security-Policy': "default-src 'self'; img-src 'self' https:; base-uri 'self'; frame-ancestors 'none'"});
+          'Content-Security-Policy': "default-src 'self'; img-src 'self' https:"+
+            (localPublishing?" blob:; media-src 'self' blob:":"")+"; base-uri 'self'; frame-ancestors 'none'"});
         return res.end(asset.data);
       }
       if (req.method === 'GET' && pathname === '/api/health') return json(200, {ok: true, ...(fixtureMode ? {fixtures: true} : {})});
@@ -404,6 +406,12 @@ export async function createOperationsService({db, webOrigin, username, password
         throw fail(404, '接口不存在。');
       }
       if (req.method !== 'POST') throw fail(405, '请求方法不支持。');
+      if(localPublishing&&(pathname==='/api/v1/publishing/video'||pathname==='/api/v1/publishing/cover')){
+        return json(200,await receiveSample(req,pathname.endsWith('/cover'),async()=>{
+          const session=await db.query('SELECT 1 FROM operations_sessions WHERE digest=$1 AND expires_at>$2',[hash(cookie),now()]);
+          return session.rows.length===1;
+        }));
+      }
       const input = await body(req);
       if(localPublishing&&pathname==='/api/v1/publishing/labels'){
         return json(200,await db.transaction(async tx=>{

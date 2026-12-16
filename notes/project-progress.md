@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+2026-12-16 · [TK 运营中心视频标题和封面预览](operations-same-account-handoff.md#ops-video-preview)已完成 199，195、196 部分实现。累计 118 项，剩 88 项。只在本机回环模拟服务验过文件传输，没有发布。
+
 2026-12-16 · [TK 运营中心发布账号分组](operations-same-account-handoff.md#ops-publish-groups)按 198 的模拟用例验收，累计 117 项，剩 89 项。实际 TikTok 授权、撤销及视频发布未接。
 
 2026-12-16 · [TK 运营中心本机模拟标记及撤销](operations-same-account-handoff.md#ops-deposit-marker)已验证双窗口冲突和回执丢失。第 141 项仍为部分实现，合计完成 116 项，剩 90 项。R9 未包含此改动。

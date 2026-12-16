@@ -1,5 +1,6 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {table,when} from './web-table.js';
+import {mountVideoEditor} from './web-video-editor.js';
 import {changeSelection,countryName,labelsConfirmed,publisherChange,publisherRows,publishingCountries,
   publishingMatches,publishingName,selectionState} from './web-publish-model.js';
 
@@ -178,7 +179,7 @@ function accountChooser({body,rows,state}) {
     <div class="web-between"><h3>发到哪个账号</h3><p data-chosen-account></p></div>
     <input type="search" placeholder="搜账号、标签、备注、国家" aria-label="搜账号">
     <div class="pub-list" role="group" aria-label="选账号"></div>
-    <small>仅用于核对选择。当前未连接 TikTok，不能上传或发布。</small>
+    <small>仅用于核对选择。当前未连接 TikTok，不能对外发布。</small>
   </section>`;
   const list=body.querySelector('.pub-list'),status=body.querySelector('[data-chosen-account]');
   const mark=row=>{
@@ -204,7 +205,12 @@ function accountChooser({body,rows,state}) {
 export async function mountPublishing(root,tab,state,{request,openDialog,expired}) {
   if(state.pending)await state.pending;
   if(!root.isConnected)return;
-  const read=async()=>publisherRows(await request('publishing/accounts'));
+  let recentTopics=[];
+  const read=async()=>{
+    const result=await request('publishing/accounts');
+    if(Array.isArray(result?.recentTopics))recentTopics=result.recentTopics.filter(t=>typeof t==='string'&&t.trim());
+    return publisherRows(result);
+  };
   let rows;
   try {rows=await read();}
   catch(err){
@@ -221,7 +227,7 @@ export async function mountPublishing(root,tab,state,{request,openDialog,expired
     <span>账号和统计均为测试数据，不会连接或修改 TikTok。</span></div>
     <p class="pub-status" tabindex="-1" role="status"></p><div class="pub-body"></div>`;
   const status=root.querySelector('[role=status]'),body=root.querySelector('.pub-body');
-  const ctx={root,rows,state,openDialog,body};
+  const ctx={root,rows,state,openDialog,body,expired,recentTopics};
   const show=(message,error=false)=>{
     status.textContent=message;
     status.classList.toggle('pub-error',error);
@@ -256,6 +262,9 @@ export async function mountPublishing(root,tab,state,{request,openDialog,expired
   };
   if(tab==='accounts')accountList(ctx);
   else if(tab==='data')empty(body,'视频统计仍待接入。');
-  else accountChooser(ctx);
+  else {
+    accountChooser(ctx);
+    state.stopEditor=mountVideoEditor(ctx);
+  }
   root.removeAttribute('aria-busy');
 }
