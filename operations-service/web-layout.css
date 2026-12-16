@@ -186,7 +186,7 @@ main.operations {
   .operations #workspace .catalog-query .web-chooser select { width:178px }
 }
 .operations .catalog-query .web-chooser select { max-width:100% }
-.operations .catalog-panel { min-width:0; overflow:hidden; padding:0 }
+.operations .catalog-panel { min-width:0; overflow:clip; padding:0 }
 .operations .catalog-empty { padding:40px 20px; color:var(--muted); text-align:center }
 .operations .product-pair { gap:0; border-radius:var(--xg-control-radius,7px); background:var(--soft); padding:3px }
 .operations .product-pair button { border:1px solid transparent; background:none; color:var(--muted) }
@@ -279,17 +279,28 @@ main.operations {
 .recent-row:hover { background: var(--soft) }
 .recent-row b { font-weight: 600 }
 .operations .metrics-health { grid-template-columns: repeat(6,minmax(0,1fr)) }
-.operations .web-records { max-height: max(340px,61dvh) }
-.operations .web-records thead th { position: sticky; top: 0; z-index: 1; background: var(--soft) }
+.operations :is(.web-records,.catalog-table,.selection-scroll) { max-height: 61dvh }
+.operations :is(.web-records,.money-stores,.catalog-table,.selection-scroll) {
+  scroll-padding-block-start: 56px;
+}
+.operations :is(.web-records,.catalog-table,.selection-scroll) > table > thead th {
+  position: sticky; top: 0; z-index: 1; background: var(--soft);
+}
 .operations .web-records td:first-child:has([data-ops-shop]) { min-width: 182px }
 .operations .web-list .web-penalty { min-width: 155px; max-width: 232px }
 .operations .web-list:has(.web-records) .web-filters, .operations .money-list .web-filters {
-  position: sticky; top: 60px; z-index: 3; padding-block: 8px; background: var(--surface);
+  padding-block: 8px;
+}
+@media (min-width: 1151px) and (min-height: 600px) {
+  .operations :is(.web-list:has(.web-records),.money-list) .web-filters,
+  .operations .catalog-panel .catalog-toolbar, .operations .selection-results .selection-tools {
+    position: sticky; top: 60px; z-index: 3; background: var(--surface);
+  }
 }
 .operations .web-list:has(.web-records) .ops-section-head { padding-bottom: 6px }
 .operations #workspace .web-list .ops-foot { padding-top: 6px }
 .operations .web-chooser { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100% }
-.operations #workspace .web-chooser input[type=search] { width: min(172px,100%); font-size: 13px }
+.operations #workspace .web-chooser input[type=search] { width: min(190px,100%); font-size: 13px }
 .operations #workspace .web-chooser select { max-width: min(210px,100%) }
 .operations .web-copy-panel {
   position: fixed; margin: 0; padding: 10px; border-radius: var(--xg-panel-radius,12px);
@@ -323,9 +334,6 @@ main.operations {
 .intro-node { fill: var(--good); stroke: var(--surface); stroke-width: 1.5px }
 .intro-world .operations-controls { justify-content: center; padding-top: 12px }
 
-@media (max-width: 1150px) {
-  .operations #workspace .web-list .web-filters { position: static }
-}
 @container ops (max-width: 1020px) {
   .operations .metrics-health { grid-template-columns: repeat(3,minmax(0,1fr)) }
   .operations .overview-pair,.operations .trend-grid { grid-template-columns: minmax(0,1fr) }

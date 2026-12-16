@@ -143,11 +143,11 @@ export function renderOperationsOverview(data, view = {}, {healthGuide = false} 
     ${note ? `<p class="ops-notice">${note}</p>` : ''}
     <section class="ops-panel ops-metrics" aria-label="${e(scopeLabel)}健康概况">
       <div class="ops-stat"><span>已绑定店铺</span><strong>${scope.length}</strong><small>${e(scopeLabel)}</small></div>
-      <div class="ops-stat"><span>有健康数据</span><strong>${available}</strong><small>${scope.length - available} 家暂无数据</small></div>
+      <div class="ops-stat"><span>已读违规或评价</span><strong>${available}</strong><small>${scope.length - available} 家尚未读到明细</small></div>
       ${types.map(type => pendingCard(scope,type,pending[type],Boolean(view.pending && type===view.type))).join('')}
     </section>
     ${showRecords ? recordList(selected,view,pending) : `<section class="ops-panel">
-      <div class="ops-section-head"><div class="ops-heading"><h2>店铺概览</h2><span>${scope.length} 家已绑定 · ${available} 家有健康数据</span></div>
+      <div class="ops-section-head"><div class="ops-heading"><h2>店铺概览</h2><span>${scope.length} 家已绑定 · ${scope.filter(s => Number.isFinite(s.snapshot?.score?.value)).length} 家有健康分 · ${available} 家已读违规或评价</span></div>
       ${filters(shops,view)}</div>
       ${view.shop && !selected ? '<p class="ops-empty">该店铺已不在当前范围内。<button type="button" data-ops-all>返回店铺列表</button></p>' : filtered.length ? `<div class="operations-scroll"><table><thead><tr><th>店铺 / 站点</th><th>健康分</th><th>违规记录</th><th>已读差评</th><th>违规最近同步</th><th>差评最近同步</th><th>同步状态</th></tr></thead>
         <tbody>${shopRows(filtered)}</tbody></table></div>` : '<p class="ops-empty">没有符合条件的店铺，请重置筛选。</p>'}

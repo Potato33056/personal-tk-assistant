@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-16 · 本机配套复验，开发版。** 一期 38、39、47～57 通过当前插件和服务配套复验，已补长表滚动、返回位置和健康分覆盖说明。两家模拟店用相同商品号验证不同币种的资金明细及商品回读。见[第九批执行进度](notes/operations-phase1-progress.md#review-paired)、[开发交接](notes/operations-same-account-handoff.md#ops-paired-local)和[验收](notes/ui-acceptance-checklist.md#ops-paired-local)。广州与比特 R5 保持原状。
+
 **2026-12-15 · 资金数据复核，开发版。** 沿用原包与已核实的官网行为，修正同币排序、跨月回款缺值、已到账判断、未开户提示、旧流水误判和资金页店铺搜索。真实汇率、标记及导出仍待核实。见[资金交接](notes/operations-same-account-handoff.md#ops-funds-review)和[模拟验收](notes/ui-acceptance-checklist.md#ops-funds-review)。只改本地开发版，未更新联测环境。
 
 **2026-12-15 · 登录后菜单和词库导入，开发版。** 官网访客可见 13 个站内入口，已有账号登录后可见 15 个。星轨已补发布、商务中心、选品筛选和个人词 TXT / CSV 分批导入。选品未接云榜，广告和发布仅核到账号未连接页面。详见[登录后交接](notes/operations-same-account-handoff.md#ops-auth-pages)、[本机验收](notes/ui-acceptance-checklist.md#ops-auth-pages)和[配套文件](operations-service/windows/README.md)。广州及比特 R5 保持原状。

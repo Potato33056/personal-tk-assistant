@@ -124,6 +124,24 @@ test('127–129: failures never advance observation time or turn count-only sync
   assert.equal(a.snapshot.score.value,124);
 });
 
+test('87: report available scores separately from successful violation or review reads', () => {
+  const scored = site('score-only',{health:entry({health_score:0})});
+  const empty = site('empty',{}, {snapshot:{violations:{observedAt:old,records:[]}}});
+  const unknown = site('unavailable',{health:entry({health_score:null})});
+  const retained = site('retained',{}, {snapshot:{reviews:{observedAt:old,records:[],attempt:'failed'},
+    score:entry(173,old)}});
+  const shops = [scored,empty,unknown,retained];
+  for (const page of ['home','shops','health','violations']) {
+    assert.match(html(shops,{},page),/4 家已绑定 · 2 家有健康分 · 2 家已读违规或评价/);
+    assert.match(html(shops,{region:'MY'},page),/2 家有健康分 · 2 家已读违规或评价/);
+    assert.doesNotMatch(html([scored],{},page),/0 家有健康数据/);
+  }
+  assert.match(html([scored],{},'shops'),/已读违规或评价 0 家 · 含搁置/);
+  assert.match(html([scored],{},'home'),/1 家有健康分 · 0 家已读违规或评价/);
+  assert.match(html([unknown],{},'home'),/0 家有健康分 · 0 家已读违规或评价/);
+  assert.equal(scope(shops).metrics.withHealth,2);
+});
+
 test('demo summary shows partial link coverage and two quota examples without changing health data', () => {
   const shops = demoShops(now);
   assert.deepEqual(linkTotals(shops),{total:'295', known:6, retained:0});

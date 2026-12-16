@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 import {operationsShopKey} from '../src/operations-model.js';
+import {downloadHealthWorkbook} from './operations-health-workbook.mjs';
 
 const origin='https://operations-health.invalid';
 const root=path.resolve(process.argv.includes('--source')?'src':'dist');
@@ -112,24 +113,7 @@ function install({shops,account,now}){
 // Check both sheets in the actual download, including the row identity behind duplicate IDs.
 let downloads=0;
 async function verifyExport(page,expected,reviews=false){
-  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-health-action=export]').click()]);
-  assert.ok(download.suggestedFilename().startsWith('店铺健康_'+expected.length+'店_'));
-  const bytes=await fs.readFile(await download.path()),files={};
-  let offset=0;
-  while(bytes.readUInt32LE(offset)===0x04034b50){
-    assert.equal(bytes.readUInt16LE(offset+8),0);
-    const names=offset+30+bytes.readUInt16LE(offset+26),start=names+bytes.readUInt16LE(offset+28);
-    const end=start+bytes.readUInt32LE(offset+18);
-    files[bytes.toString('utf8',offset+30,names)]=bytes.toString('utf8',start,end);
-    offset=end;
-  }
-  assert.equal(bytes.readUInt32LE(offset),0x02014b50);
-  const book=await page.evaluate(files=>{
-    const xml=part=>new DOMParser().parseFromString(files['xl/'+part+'.xml'],'application/xml');
-    const sheet=n=>[...xml('worksheets/sheet'+n).querySelectorAll('row')].slice(1).map(row=>
-      [...row.querySelectorAll('c')].map(cell=>cell.textContent));
-    return {names:[...xml('workbook').querySelectorAll('sheet')].map(el=>el.getAttribute('name')),summary:sheet(1),details:sheet(2)};
-  },files);
+  const book=await downloadHealthWorkbook(page,expected.length);
   assert.deepEqual(book.names,['店铺汇总',reviews?'差评明细':'违规明细']);
   assert.equal(book.summary.length,expected.length);
   assert.equal(book.details.length,expected.length);

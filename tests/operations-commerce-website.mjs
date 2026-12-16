@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {sites, catalog} from './operations-commerce-seller.mjs';
+
+const units = {THB:'泰铢', USD:'美金'};
+
+// Exercise the real website with only the two sites just read by the extension.
+// No secondary mock of the account, catalog or finance APIs is installed.
+export async function checkCommerceWebsite({context, origin, account, directory, checkpoint}) {
+  const page = await context.newPage();
+  await page.setViewportSize({width:1600,height:1000});
+  const el = selector => page.locator(selector);
+  const shot = name => page.screenshot({path:path.join(directory,name+'.png'), animations:'disabled', fullPage:true});
+  const ready = async () => {
+    await el('#workspace:not([aria-busy]) .web-title').waitFor();
+    await el('#session').waitFor();
+    assert.equal(await el('[data-demo-guide]').count(), 0);
+    assert.doesNotMatch(await el('#workspace').innerText(), /PRIVATE|900719925474099680[12]|演示数据/);
+  };
+  const open = async route => {
+    const response = await page.goto(origin + '/tk' + route);
+    assert.equal(response.status(), 200);
+    await ready();
+  };
+  const count = async (selector, n) => {
+    if (n) await el(selector).nth(n-1).waitFor();
+    assert.equal(await el(selector).count(), n);
+  };
+  await page.goto(origin + '/tk');
+  await el('#guest-login').click();
+  await el('#login [name=username]').fill(account.username);
+  await el('#login [name=password]').fill(account.password);
+  await el('#login [type=submit]').click();
+  await ready();
+  await count('.money-home tbody tr', 2);
+  const scope = el('.web-list .ops-heading').filter({hasText:'家已绑定'});
+  assert.match(await scope.innerText(), /2 家有健康分 · 0 家已读违规或评价/);
+  for (const site of sites) {
+    const row = el('.money-home tbody tr').filter({hasText:units[site.currency]});
+    assert.ok((await row.innerText()).includes(site.balance));
+  }
+  assert.match(await el('.overview-tasks .money-due').innerText(),/1 家店保证金要补缴/);
+  await shot('commerce-home');
+  await el('.overview-tasks .money-due').click();
+  const moneyRows = '.money-stores > table > tbody > tr:not(.money-inline)';
+  await count(moneyRows,1);
+  assert.match(await el(moneyRows).innerText(), /模拟泰国店/);
+  assert.match(await el(moneyRows).innerText(), /44\.99/);
+  await el('.money-list [data-ops-reset]').click();
+  await count(moneyRows,2);
+  for (const site of sites) {
+    const row = el(moneyRows).filter({hasText:site.name});
+    assert.ok((await row.innerText()).includes(site.balance+' '+units[site.currency]));
+    const trigger = row.locator('[data-money-detail]');
+    await trigger.click();
+    const dialog = el('dialog[open]');
+    for (const id of ['fl-5','fl-2','rf-1']) await dialog.getByText(id,{exact:true}).waitFor();
+    assert.ok((await dialog.innerText()).includes(site.name));
+    assert.ok(!(await dialog.innerText()).includes(sites.find(s => s !== site).name));
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(await trigger.evaluate(button => document.activeElement === button),true);
+  }
+  await shot('commerce-deposits');
+  await open('/funds');
+  await count(moneyRows,2);
+  for (const site of sites) {
+    const row = el(moneyRows).filter({hasText:site.name});
+    const text = await row.innerText();
+    assert.ok(text.includes('45.00 '+units[site.currency]), text);
+    assert.ok(text.includes(site.payout+' 人民币'), text);
+    assert.ok(!text.includes('≈'), 'No estimate without an exchange rate');
+    const trigger = row.locator('[data-money-detail]');
+    await trigger.click();
+    const detail = el('.money-inline');
+    await detail.getByText('9007199254740993333',{exact:true}).waitFor();
+    assert.ok((await detail.innerText()).includes(site.payout));
+    assert.ok(!(await detail.innerText()).includes(sites.find(s => s !== site).payout));
+    if (site === sites[0]) await shot('commerce-funds');
+    await trigger.click();
+    await detail.waitFor({state:'detached'});
+  }
+  await open('/shops');
+  assert.match(await scope.innerText(), /2 家有健康分 · 0 家已读违规或评价/);
+  assert.equal(await el('[data-state="waiting"]').count(), 2);
+  for (const site of sites) {
+    const row = el('tbody tr').filter({hasText:site.name});
+    const text = await row.innerText();
+    for (const value of [site.region+'-SHOP',String(site.sps),String(site.score),site.balance,site.region === 'US'?'每日上限 0 单':'每日上限 30 单']) {
+      assert.ok(text.includes(value),text+' / '+value);
+    }
+  }
+  await checkpoint('Signed-in dashboard, deposit shortage, four ledger and two refund rows, transit and CNY payouts, SPS, order limits and scores agree with snapshots.');
+  await open('/products');
+  const table = '.catalog-table tbody tr';
+  await el('.catalog-title').getByText('全部商品',{exact:true}).click();
+  await count(table,10);
+  for (const site of sites) {
+    const expected = catalog(site);
+    const rows = el(table).filter({hasText:site.name});
+    assert.equal(await rows.count(),expected.length);
+    for (const item of expected) {
+      const row = rows.filter({hasText:item.product_id});
+      assert.ok((await row.innerText()).includes(item.product_name));
+    }
+  }
+  await shot('commerce-catalog');
+  await page.setViewportSize({width:610,height:620});
+  const list = el('.catalog-table');
+  const sort = el('[data-sort=created]');
+  const position = () => list.evaluate(node => [node.scrollLeft, node.scrollTop]);
+  const activeSort = () => sort.evaluate(node => node === document.activeElement);
+  const previous = page.url();
+  await list.evaluate(node => {
+    node.scrollIntoView({block:'center'});
+    node.scrollTo(node.scrollWidth, 177);
+  });
+  const offset = await position();
+  const windowTop = await page.evaluate(() => window.scrollY);
+  assert.ok(offset[0] > 0 && offset[1] > 0);
+  // A native pointer click on a pinned heading must not scroll the list.
+  const box = await sort.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForURL(url => url.href !== previous);
+  await count(table, 10);
+  assert.notEqual(page.url(), previous);
+  assert.ok(await activeSort());
+  assert.deepEqual(await position(), [offset[0],0]);
+  assert.equal(await page.evaluate(() => window.scrollY), windowTop);
+  await page.goBack();
+  await page.waitForURL(previous);
+  await count(table, 10);
+  assert.deepEqual(await page.evaluate(() => history.state.tables.at(-1)), offset, 'saved catalog position');
+  assert.deepEqual(await position(), offset);
+  assert.ok(await activeSort());
+  assert.equal(await page.evaluate(() => window.scrollY), windowTop);
+  const query = el('[data-catalog-query] [name=keyword]');
+  await query.fill('还未提交的搜索词');
+  const chooser = el('[data-catalog-query] [data-search-shop]');
+  await chooser.fill(sites[0].name);
+  await list.evaluate((node, [left, top]) => node.scrollTo(left, top), offset);
+  await Promise.all([
+    page.waitForResponse(origin + '/api/v1/products'),
+    el('#session [data-action=refresh]').click()
+  ]);
+  await count(table, 10);
+  assert.equal(await query.inputValue(), '还未提交的搜索词');
+  assert.equal(await chooser.inputValue(), sites[0].name);
+  await el('.web-chooser [role=status]').filter({hasText:'匹配 1 家'}).waitFor();
+  assert.deepEqual(await position(), offset);
+  await checkpoint('Signed-in asynchronous catalog restores both axes and sort focus on Back. Refresh keeps an unsubmitted search separate from the applied filter.');
+  await page.setViewportSize({width:1600,height:1000});
+  await open('/keywords');
+  const term = catalog(sites[0])[0].product_name;
+  await el('[data-product=import]').click();
+  const form = el('dialog[open] .word-form');
+  await form.locator('input[type=file]').setInputFiles({name:'词库.csv',mimeType:'text/csv',
+    buffer:Buffer.from(term+',模拟本人词\n'+term+',重复原因\n')});
+  await form.locator('button[type=submit]').click();
+  await form.waitFor({state:'detached'});
+  await count(table,1);
+  assert.match(await el(table).innerText(), /模拟本人词/);
+  assert.doesNotMatch(await el(table).innerText(), /重复原因/);
+  await open('/products');
+  await count(table,1);
+  const hit = await el(table).innerText();
+  assert.ok(hit.includes(term) && hit.includes(sites[0].name) && !hit.includes(sites[1].name),hit);
+  await shot('commerce-match');
+  await open('/keywords');
+  await el('[data-product=remove]').click();
+  await form.locator('button[type=submit]').click();
+  await form.waitFor({state:'detached'});
+  await open('/products');
+  await el('.catalog-title').waitFor();
+  await count(table,0);
+  await el('.catalog-title').getByText('全部商品',{exact:true}).click();
+  await count(table,10);
+  await el('#session [data-action=logout]').click();
+  await el('#login').waitFor();
+  assert.equal(await el('#workspace').innerHTML(),'');
+  await page.close();
+  await checkpoint('10 items, 5 repeated product IDs. Importing a duplicate personal keyword matches exactly one TH item. Removing it retains the full list.');
+}

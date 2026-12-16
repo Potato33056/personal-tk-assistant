@@ -7,6 +7,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {chromium} from 'playwright-core';
 import {createOperationsService} from './server.mjs';
 import {HEALTH_SYNC_INTERVAL} from '../src/operations-model.js';
+import {checkPairedLists} from '../tests/operations-health-paired.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const reports = path.join(root, 'reports');
@@ -105,7 +106,8 @@ async function prepareExtension() {
 async function device(shop, index, {onLogin, beforeBind} = {}) {
   const context = await chromium.launchPersistentContext(path.join(directory, 'profile-' + index), {
     executablePath, headless: true, ignoreDefaultArgs: ['--disable-extensions'],
-    args: ['--disable-background-networking', '--host-resolver-rules=MAP *.tiktok.com ~NOTFOUND',
+    args: ['--disable-background-networking', ...(remoteDevice ? ['--host-resolver-rules=MAP *.tiktok.com ~NOTFOUND'] :
+      ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']),
       '--disable-extensions-except=' + extensionDir, '--load-extension=' + extensionDir,
       '--enable-unsafe-extension-debugging']
   });
@@ -127,7 +129,8 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
       if (state.failViolations) return route.fulfill({status: 500, json: {code: 500}});
       const records = Array.from({length: index + 1}, (_, n) => ({
         record_id: violationId(n), create_time: Math.floor(Date.now() / 1000),
-        static_expression: {type: '模拟违规', reason: shop.name + '违规详情'},
+        static_expression: {type: '模拟违规', reason: shop.name + '违规详情',
+          ...(!remoteDevice && n === 0 ? {SuggestionWithoutSor: '<b>' + shop.name + '处理建议</b>'} : {})},
         state: {appeal_state: {can_appeal: true, appeal_deadline: Math.floor((Date.now() + (n ? 4 : 1) * 86400000) / 1000)}}
       }));
       return respond({total: records.length, records});
@@ -171,10 +174,12 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
       }
       if (url.hostname === shop.host && url.pathname === '/api/v3/seller/common/get') {
         self.sellerLookups++;
-        const globalId = String(BigInt(shop.id) + 100n);
+        const id = self.changedSeller ? '9007199254740993777' : shop.id;
+        const globalId = String(BigInt(id) + 100n);
         return Response.json({code: 0, data: {
           global_seller: {global_seller_id: globalId, base_region: shop.region},
-          seller: {seller_id: shop.id, shop_name: shop.name, shop_region: shop.region, shop_status: index === 0 ? 2 : 3, seller_type: 2}
+          seller: {seller_id: id, shop_name: self.changedSeller ? '模拟未绑定店' : shop.name, shop_region: shop.region,
+            shop_status: index === 0 ? 2 : 3, seller_type: 2}
         }});
       }
       if (url.hostname === shop.host && self.alarmFixtures?.[url.pathname] &&
@@ -219,12 +224,20 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
   await onLogin?.();
   const beforeEnabling = requests.length;
   if (!remoteDevice && index === 0) {
+    await checkFirstUse(context);
     for (const target of ['violations', 'reviews']) {
       await openHealth(frame, target);
       await checkDisabledHealth(frame);
     }
+    assert.equal(state.reviews, 0);
+    await frame.locator('[data-health-action=read]').click();
+    await frame.locator('.health-read-status').filter({hasText: '当前店铺 ID ' + shop.id}).waitFor();
+    await frame.locator('.health-details').getByText(shop.name + '差评详情', {exact: true}).waitFor();
+    assert.equal(state.reviews, 1);
+    assert.equal(successfulDeviceCalls('sync/start', beforeEnabling), 0);
     assert.equal(successfulDeviceCalls('health', beforeEnabling), 0);
     await onLogin?.();
+    report.checks.push('57: while disabled only an explicit local read opens the current reviews and it does not enable, bind or upload');
   }
   await openHealth(frame, mode);
   const sync = frame.locator('[data-ops-action=sync]');
@@ -298,12 +311,51 @@ async function openTab(context, trigger, url) {
   return page;
 }
 
+async function checkGuest(page) {
+  await page.locator('#workspace:not([aria-busy]) [data-demo-guide]').getByText('这是演示数据', {exact:true}).waitFor();
+  await page.locator('#guest-login').waitFor();
+  assert.equal(await page.locator('#session').isVisible(), false);
+  const keys = await page.locator('tbody [data-ops-shop]').evaluateAll(nodes => nodes.map(node => node.dataset.opsShop));
+  assert.ok(keys.length && keys.every(key => key.startsWith('demo-')));
+  for (const shop of shops) assert.equal(await page.locator('#workspace').getByText(shop.id).count(), 0);
+  assert.equal(await page.locator('[data-shelf-site], [data-confirm-shelf]').count(), 0);
+}
+
+async function checkFirstUse(context) {
+  const page = await context.newPage();
+  await page.goto(origin + '/tk');
+  await checkGuest(page);
+  await signInWebpage(page);
+  const guide = page.locator('[data-demo-guide]');
+  const toggle = guide.locator('[data-demo-toggle]');
+  await guide.getByText('正在查看演示数据', {exact:true}).waitFor();
+  await page.locator('#health-guide [data-action=enable-health]').waitFor();
+  assert.equal(await page.locator('#guest-login').isVisible(), false);
+  assert.equal(await guide.getByRole('button', {name:'下载插件'}).isDisabled(), true);
+  assert.equal(await page.locator('.overview-cards').first().locator('.overview-tile').count(), 4);
+  assert.equal(await page.locator('[data-shelf-site]').count(), 0);
+  await toggle.click();
+  await guide.getByText('还没有绑定店铺', {exact:true}).waitFor();
+  assert.equal(await page.locator('[data-ops-shop], [data-ops-pending]').count(), 0);
+  await guide.locator('[data-demo-refresh]').click();
+  await page.locator('#workspace:not([aria-busy])').waitFor();
+  assert.equal(await page.locator('[data-ops-shop]').count(), 0);
+  await toggle.click();
+  await guide.getByText('正在查看演示数据', {exact:true}).waitFor();
+  await page.locator('#session [data-action=logout]').click();
+  await page.locator('#login').waitFor();
+  await page.close();
+  report.checks.push('38, 86: guest, signed-in sample and empty account are distinct. Toggling examples and refreshing never binds or enables a shop');
+}
+
 async function checkWebsiteNeedsLogin(context, panel) {
   const [response, page] = await Promise.all([
     context.waitForEvent('response', result => result.url() === origin + '/api/v1/overview'),
     openTab(context, panel.locator('#workspace-nav [data-nav=operations]'), origin + '/tk')
   ]);
   assert.equal(response.status(), 401);
+  await checkGuest(page);
+  await page.locator('#guest-login').click();
   await page.locator('#login').waitFor();
   assert.equal(await page.locator('#workspace').isVisible(), false);
   await page.close();
@@ -330,7 +382,7 @@ async function checkStandaloneWebsite(savedShops) {
     });
     const page = await context.newPage();
     await page.goto(origin + '/tk');
-    await page.locator('#login').waitFor();
+    await checkGuest(page);
     const keys = savedShops.map(shop => shop.key).sort();
     for (const open of [() => signInWebpage(page), () => page.reload()]) {
       const [response] = await Promise.all([page.waitForResponse(origin + '/api/v1/overview'), open()]);
@@ -347,11 +399,14 @@ async function checkStandaloneWebsite(savedShops) {
     assert.equal(await page.locator('#workspace').innerHTML(), '');
     await page.close();
     const reopened = await context.newPage();
-    await reopened.goto(origin + '/tk/shops');
+    const [denied] = await Promise.all([reopened.waitForResponse(origin + '/api/v1/overview'), reopened.goto(origin + '/tk/shops')]);
+    assert.equal(denied.status(), 401);
+    await checkGuest(reopened);
+    await reopened.locator('[data-demo-guide] [data-login]').click();
     await reopened.locator('#login').waitFor();
     assert.equal(await reopened.locator('[data-ops-shop]').count(), 0);
     assert.deepEqual(blocked, []);
-    report.checks.push('81: an extension-free local browser signs in, sees both saved shops and pending counts after reload, and requires login on reopening after logout');
+    report.checks.push('81: an extension-free local browser shows only examples as a guest, sees both saved shops and pending counts after login and reload, and gets 401 with only public examples after logout');
   } finally {
     await browser.close();
   }
@@ -640,13 +695,52 @@ async function acceptance() {
     assert.doesNotMatch(JSON.stringify(snapshot), /仅留本地|775544332211009[78]/);
   }
   report.checks.push('normal and closed shops retain their own status and rating counts without buyer or non-negative review details');
+  const listStart = requests.length;
+  const readsBefore = [a, b].map(station => ({...station.state}));
+  await checkPairedLists([a,b], synced);
+  assert.deepEqual([a.state, b.state], readsBefore);
+  assert.equal(successfulDeviceCalls('sync/start', listStart), 0);
+  assert.deepEqual((await service('overview')).shops, synced);
+  report.checks.push('39, 47–51, 55: both shared lists show country, exact and relative times, filtered bars and shop-specific suggestions with no merchant reads. Five downloaded workbooks preserve source order, selections and duplicate record IDs');
+  for (const [index, station] of [a, b].entries()) {
+    const {frame, mode} = station;
+    await frame.locator('[data-health-action=current]').click();
+    const name = shops[index].name;
+    if (index === 0) {
+      // A explicitly opened the local report while health was disabled.
+      // Switching back must keep that report until the user refreshes it.
+      await frame.locator('.health-read-status').filter({hasText: '当前店铺 ID ' + shops[index].id}).waitFor();
+      assert.deepEqual(station.state, readsBefore[index]);
+      await frame.locator('[data-health-action=read]').click();
+      await until(() => station.state.reviews === readsBefore[index].reviews + 1);
+    }
+    await frame.locator('.health-read-status').filter({hasText: '当前店铺 ID ' + shops[index].id}).waitFor();
+    const detail = mode === 'reviews' ? name + '差评详情' : '原因　' + name + '违规详情';
+    await frame.locator('.health-details article').getByText(detail, {exact: true}).first().waitFor();
+    // Both views load the full local report. Reviews bypass the short-lived
+    // violation and score cache and prove the current shop was actually read.
+    assert.equal(station.state.reviews, readsBefore[index].reviews + 1);
+    assert.equal(await frame.locator('.health-shop-row').count(), 1);
+    await frame.locator('[data-health-action=shared]').click();
+    await frame.locator('.health-shop-row').nth(1).waitFor();
+  }
+  assert.equal(successfulDeviceCalls('sync/start',listStart),0);
+  assert.deepEqual((await service('overview')).shops,synced);
+  report.checks.push('39, 55, 57: explicit local reads work in both panels, only show the current shop and never upload a shared snapshot');
   for (const station of [a, b]) await checkWebsiteNeedsLogin(station.context, station.frame);
   report.checks.push('35, 82: both configured operations links open /tk in a new tab with no website session despite the extension being signed in');
   const aDashboard = await openDashboard(a);
   const bDashboard = await openDashboard(b);
   for (const dashboard of [aDashboard, bDashboard]) {
     for (const shop of shops) await dashboard.getByRole('button', {name: shop.name + ' · ' + shop.region}).waitFor();
+    const legacyLink = dashboard.getByRole('link', {name: /^在网页打开运营中心(?:\s*↗)?$/});
+    assert.equal(await legacyLink.getAttribute('href'), origin + '/tk');
+    const legacyPage = await openTab(dashboard.context(), legacyLink, origin + '/tk');
+    await checkGuest(legacyPage);
+    assert.equal(await legacyPage.evaluate(() => window.opener), null);
+    await legacyPage.close();
   }
+  report.checks.push('53, 54: both legacy tabs still offer an isolated /tk link. The main menu did not need an intermediate page or share credentials');
   report.checks.push('two independently signed-in Chrome profiles share both shop snapshots through the original extension deep link');
   const staleScope = await aDashboard.evaluate(async accountUsername => {
     const results = await Promise.all(['OVERVIEW', 'HEALTH', 'LOGOUT'].map(action => chrome.runtime.sendMessage({
@@ -666,6 +760,24 @@ async function acceptance() {
   await checkWebsiteReviews(webpage, 'both merchant pages open');
   assert.equal(successfulDeviceCalls('handoff', 0), 0);
   report.checks.push('combined dashboard links to the correct shop even with identical record IDs');
+  // A fresh merchant document may change the authenticated seller without
+  // changing its URL. A mere focus change below must not have this effect.
+  const changeStart = requests.length;
+  const unchanged = {...a.state};
+  await a.worker.evaluate(() => {self.changedSeller = true;});
+  await a.reload();
+  await until(() => successfulDeviceCalls('sync/start',changeStart) === 1);
+  const other = await a.openPanel();
+  await openHealth(other, a.mode);
+  await other.locator('[data-ops-action=sync]:enabled').click();
+  await bindingDialog(other).getByText('模拟未绑定店',{exact:true}).waitFor();
+  await bindingDialog(other).getByRole('button',{name:'取消',exact:true}).click();
+  await a.worker.evaluate(() => {self.changedSeller = false;});
+  assert.equal(successfulDeviceCalls('sync/finish',changeStart),0);
+  assert.equal(successfulDeviceCalls('shops/bind',changeStart),0);
+  assert.deepEqual(a.state,unchanged);
+  assert.deepEqual((await service('overview')).shops,synced);
+  report.checks.push('56: reloading the same URL with a different merchant asks for that merchant’s binding and cancellation preserves both old snapshots');
   const aReads = a.state.reads;
   const beforeReload = requests.length;
   await a.reload();
@@ -872,6 +984,12 @@ async function acceptance() {
   report.checks.push('turn health off, reload and re-enable it using the account-level settings switch');
   await toggle.uncheck();
   await work.waitForFunction(() => document.querySelector('[data-ops-health-switch]:not(:checked):enabled'));
+  const witness = await a.context.newPage();
+  await witness.goto(new URL('app.html?view=reviews', a.extensionUrl).href);
+  await witness.getByRole('heading', {name:'店铺健康统计尚未开启'}).waitFor();
+  const healthCache = () => witness.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
+    .find(([key]) => key.startsWith('operationsHealth:'))?.[1]?.enabled);
+  assert.equal(await healthCache(),false);
   await webpage.reload();
   const guide = webpage.locator('#health-guide');
   await guide.waitFor();
@@ -895,6 +1013,12 @@ async function acceptance() {
   assert.equal(afterWebEnable.healthEnabled, true);
   assert.equal(requests.slice(beforeTheme).filter(([path]) => path === '/api/v1/health').length, 1);
   assert.deepEqual(afterWebEnable.shops, beforeRestart.shops);
+  await witness.locator('[data-ops-action=reload]').click();
+  await witness.locator('.health-shop-row').nth(1).waitFor();
+  assert.equal(await healthCache(),true);
+  await witness.close();
+  assert.equal(successfulDeviceCalls('sync/finish',beforeTheme),0);
+  report.checks.push('43: B turned off health. A read the disabled state and refreshed after website enable, updating its own cache without a new sync');
   report.checks.push('38: the website can re-enable account health statistics without changing existing shops or snapshots');
   await open('account');
   await checkWebsiteLogin(work);
@@ -908,7 +1032,56 @@ async function acceptance() {
   assert.equal(recovered.healthEnabled, beforeRestart.healthEnabled);
   report.checks.push('restarting the service and database preserves bound shops, snapshots and health settings');
   await checkGrantActions(a, b, webpage, recovered);
+  await checkSecondRegion(b, webpage);
   report.passed = true;
+}
+
+async function checkSecondRegion(b, page) {
+  assert.equal(remoteDevice, undefined);
+  assert.equal(new URL(origin).hostname, '127.0.0.1');
+  const original = await service('overview');
+  assert.equal(original.bindings.length, 1);
+  const start = requests.length;
+  const {credential} = await sessionRequest('device/login', {input:{username,password}}).then(r => r.json());
+  const {bindingKey} = original.bindings[0];
+  // An artificial code exercises the unmapped-region fallback. Only add it to
+  // this disposable server, after all assertions for the original pair.
+  const shop = {sellerId:'9007199254740993129', name:'模拟未映射站点', origin:'https://seller-zz.tiktok.com', region:'ZZ', bindingKey};
+  const result = await sessionRequest('device/shops/bind', {credential, input:{shop}});
+  assert.equal(result.status, 200);
+  const saved = await service('overview');
+  assert.equal(saved.bindings.length, 1);
+  assert.equal(saved.bindings[0].siteKeys.length, 2);
+  assert.equal(saved.shops.length, 2);
+  assert.deepEqual(saved.shops.find(s => s.sellerId === shops[1].id), original.shops[0]);
+  await page.goto(origin + '/tk');
+  const tile = page.locator('.overview-cards').first().locator('.overview-tile').first();
+  assert.equal(await tile.locator('strong').innerText(), '2');
+  assert.match(await tile.innerText(), /已同步 1 家/);
+  const region = page.getByRole('row').filter({hasText:shop.name});
+  assert.match(await region.innerText(), /ZZ/);
+  await page.goto(origin + '/tk/shops');
+  await region.getByText('涉及 2 个站点').waitFor();
+  await region.locator('[data-shelf-site]').click();
+  const dialog = page.locator('dialog[open]');
+  for (const site of saved.shops) assert.ok((await dialog.innerText()).includes(site.name));
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  const panel = await b.context.newPage();
+  await panel.goto(new URL('app.html?view=account', b.extensionUrl).href);
+  const account = panel.locator('.ops-bindings');
+  await account.getByText('共 1 个授权').waitFor();
+  assert.equal(await account.locator('li').count(), 1);
+  for (const site of saved.shops) assert.ok((await account.locator('li').innerText()).includes(site.name + ' · ' + site.region));
+  await openHealth(panel, 'violations');
+  await panel.locator('.health-shop-row').filter({hasText:shop.name}).getByText(/ZZ · 同步/).waitFor();
+  await panel.locator('[data-health-filter=country]').selectOption('ZZ');
+  assert.equal(await panel.locator('.health-shop-row').count(), 1);
+  assert.deepEqual(await panel.locator('.health-score-bars progress').evaluateAll(bars => bars.map(bar => bar.value)), [0,0,0,0,100]);
+  await panel.close();
+  assert.equal(successfulDeviceCalls('sync/start', start), 0);
+  assert.deepEqual(await service('overview'), saved);
+  report.checks.push('47, 48, 79, 87: one grant with two sites, one synchronized. The unknown site keeps ZZ and an unknown score, and cancelling shelving changes neither site');
 }
 
 async function checkGrantActions(a, b, page, original) {
@@ -973,13 +1146,19 @@ async function checkGrantActions(a, b, page, original) {
 
 async function signInWebpage(webpage) {
   const login = webpage.locator('#login button[type=submit]');
-  await Promise.race([login.waitFor(), webpage.locator('#workspace').waitFor()]);
+  await webpage.locator('#login:visible, #workspace:not([aria-busy]):visible').waitFor();
+  if (await webpage.locator('#guest-login').isVisible()) {
+    await checkGuest(webpage);
+    await webpage.locator('#guest-login').click();
+    await login.waitFor();
+  }
   if (await login.isVisible()) {
     await webpage.getByLabel('星轨账号').fill(username);
     await webpage.getByLabel('密码').fill(password);
     await login.click();
   }
-  await webpage.locator('#workspace').waitFor();
+  await webpage.locator('#workspace:not([aria-busy])').waitFor();
+  await webpage.locator('#session').waitFor();
 }
 
 async function checkWebsiteCounts(page, ignoredA = false) {
@@ -1085,7 +1264,11 @@ async function checkWebsiteReviews(page, scenario) {
   for (const path of ['/tk/intro','/tk/shops']) {
     const document = await page.goto(origin + path);
     assert.equal(document.status(), 200);
-    await page.locator('nav [aria-current="page"][href="' + path + '"]').waitFor();
+    const current = page.locator('nav [aria-current="page"][href="' + path + '"]');
+    await current.waitFor({state: 'attached'});
+    const closedGroup = page.locator('nav details:not([open])').filter({has:page.locator('[aria-current="page"]')});
+    if (await closedGroup.count()) await closedGroup.locator('summary').click();
+    await current.waitFor();
   }
   await backToWebsiteHome(page);
   report.checks.push('89, 91, 93: ' + scenario + ' — refreshing preserves the filter, nested dialogs return correctly and direct links open the guide and shops');

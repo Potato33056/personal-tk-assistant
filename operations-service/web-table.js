@@ -32,7 +32,7 @@ export function sortButton(key,title,current,direction,scope='list') {
 export function storeChooser(shops,selected) {
   const items = shops.map(s=>[s.key,[shopName(s),s.remark && officialName(s),regionName(s),shopCode(s),s.sellerId,s.shelved && '已搁置'].filter(Boolean).join(' · ')]);
   if (selected && !items.some(([key])=>key===selected)) items.push([selected,'当前店铺已不在列表中']);
-  return `<div class="web-chooser"><input type="search" data-search-shop autocomplete="off" aria-label="搜索店铺选项" placeholder="搜备注、店名、店码或 ID">
+  return `<div class="web-chooser"><input type="search" data-search-shop autocomplete="off" aria-label="搜索店铺选项" placeholder="搜索店铺" title="搜备注、店名、店码或 ID">
     <select name="shop" aria-label="按店铺筛选"><option value="">全部店铺</option>${items.map(([key,text])=>
     `<option value="${e(key)}" ${key===selected?'selected':''}>${e(text)}</option>`).join('')}</select>
     <small role="status" hidden></small></div>`;

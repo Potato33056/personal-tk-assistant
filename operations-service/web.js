@@ -30,6 +30,7 @@ let targets, shelfBlocked = false;
 // Keep only the latest local selection draft. History gets an opaque entry
 // identifier, never a keyword, a shop name or the selected categories.
 let selectionDraft;
+let navigationSession = 0;
 
 const fromPlugin = () => location.pathname === '/' && location.search === '?auth=login&from=tk-plugin' && !location.hash;
 let pluginTimeout;
@@ -109,6 +110,7 @@ async function request(route, input) {
 }
 
 function signedOut(message = '', explicit = true) {
+  navigationSession++;
   if (data && !data.guest) history.replaceState(null,'',pathFor(scope.view.page));
   data = scope = examples = targets = null;
   selectionDraft = null;
@@ -147,7 +149,7 @@ function updateShelfButtons() {
   for (const button of host.querySelectorAll('[data-shelf-site]')) button.disabled = busy || shelfBlocked;
 }
 
-function render(catalogMessage = '') {
+function render(catalogMessage = '', ready) {
   const empty = !data.shops.length;
   const view=readView(new URL(location.href));
   const isCatalog=['products','keywords','penalty-library'].includes(view.page);
@@ -178,8 +180,10 @@ function render(catalogMessage = '') {
       selectionDraft={id,form};
     }
   }
-  if(isCatalog&&!demo){
+  const loadingCatalog = isCatalog && !demo;
+  if (loadingCatalog) {
     const current=scope;
+    const initialFocus = document.activeElement;
     void request('products',scope.view).then(result=>{
       if(scope!==current)return;
       if(!Array.isArray(result?.visible))throw new Error('未取得有效的列表，请重新读取。');
@@ -191,11 +195,14 @@ function render(catalogMessage = '') {
       if(error.status===401)return signedOut('网页登录已失效，请重新登录。');
       current.catalogError=error.message;
       paint();
+    }).then(() => {
+      if (scope === current) ready?.(document.activeElement === initialFocus);
     });
   }
   if(scope.view.page==='intro') mountGlobe(host);
   updateShelfButtons();
   host.hidden = false;
+  if (!loadingCatalog) ready?.(true);
 }
 
 document.querySelector('#nav-slot').addEventListener('click',event=>{
@@ -205,23 +212,48 @@ document.querySelector('#nav-slot').addEventListener('click',event=>{
   navigate(a.href,a);
 });
 
+const pageControls = () => [...host.querySelectorAll('a,button,input,select')].filter(node=>!node.closest('dialog,.money-inline'));
+const pageTables = () => [...host.querySelectorAll('.operations-scroll')].filter(node=>!node.closest('dialog,.money-inline'));
+const tablePositions = () => pageTables().map(node => [node.scrollLeft, node.scrollTop]);
+function restoreTables(positions) {
+  pageTables().forEach((table,index) => {
+    const [left,top] = positions?.[index] || [0,0];
+    table.scrollTo(left,top);
+  });
+}
+
 function navigate(url, trigger) {
-  const controls = [...host.querySelectorAll('a,button,input,select')].filter(node=>!node.closest('dialog'));
   const source = trigger?.closest('dialog') ? host.querySelector('[data-return]') : trigger;
-  history.replaceState({...history.state,top:window.scrollY, left:host.querySelector('.operations-scroll')?.scrollLeft || 0,
-    focus:controls.indexOf(source)},'');
+  const left = trigger?.closest('.operations-scroll')?.scrollLeft || 0;
+  const top = window.scrollY;
+  history.replaceState({...history.state, navigationSession, top,
+    tables:tablePositions(),focus:pageControls().indexOf(source)},'');
   history.pushState(null,'',url);
-  render();
+  render('', mayFocus => {
+    if (mayFocus) focusDestination(trigger, left, top);
+  });
+}
+
+function focusDestination(trigger, left, top) {
+  if (trigger?.matches('[data-page-prev],[data-page-next]')) {
+    const list = host.querySelector('.web-records,.money-stores,.catalog-table');
+    if (list) {
+      list.focus({preventScroll:true});
+      list.scrollIntoView({block:'nearest'});
+      return;
+    }
+  }
   if(trigger?.hasAttribute('data-publish-tab')){
     host.querySelector('[data-publish-tab][aria-pressed=true]')?.focus({preventScroll:true});
     return;
   }
-  if (trigger?.matches('[data-money-filters] select,[data-money-size],[data-sort]')) {
+  if (trigger?.matches('[data-money-filters] select,[data-money-size],[data-sort],.web-catalog select')) {
     const {sort,table} = trigger.dataset;
     const replacement = sort ? [...host.querySelectorAll('[data-sort]')].find(n=>n.dataset.sort===sort && n.dataset.table===table) :
       [...host.querySelectorAll('select')].find(n=>n.name===trigger.name);
     replacement?.focus({preventScroll:true});
-    replacement?.closest('.operations-scroll')?.scrollTo({left:trigger.closest('.operations-scroll')?.scrollLeft || 0});
+    replacement?.closest('.operations-scroll')?.scrollTo({left});
+    window.scrollTo(0,top);
     return;
   }
   const filter = trigger?.closest('[data-ops-filter-form]');
@@ -234,12 +266,13 @@ function navigate(url, trigger) {
 history.scrollRestoration = 'manual';
 window.addEventListener('popstate', event => {
   if (!data) return;
-  render();
-  const entry = event.state;
-  const table = host.querySelector('.operations-scroll');
-  if (table) table.scrollLeft = entry?.left || 0;
-  host.querySelectorAll('a,button,input,select')[entry?.focus]?.focus({preventScroll:true});
-  window.scrollTo(0,entry?.top || 0);
+  const entry = event.state?.navigationSession === navigationSession ? event.state : null;
+  render('', mayFocus => {
+    restoreTables(entry?.tables);
+    if (!mayFocus) return;
+    pageControls()[entry?.focus]?.focus({preventScroll:true});
+    window.scrollTo(0,entry?.top || 0);
+  });
 });
 
 async function run(action, target) {
@@ -280,6 +313,7 @@ async function run(action, target) {
       const result = await request('login', credentials);
       if (result?.ok !== true) throw new Error('未确认网页登录成功，请检查连接。');
       try {sessionStorage.removeItem('xinggui.web.signedOut');} catch {}
+      navigationSession++;
       // Sample keys must never become account filters after login.
       if (new URL(location.href).searchParams.get('shop')?.startsWith('demo-')) history.replaceState(null,'',location.pathname);
       login.reset();
@@ -301,6 +335,7 @@ async function run(action, target) {
     shelfBlocked = false;
     const switched = data && Boolean(data.shops.length) !== Boolean(result.shops.length);
     if (switched) {
+      navigationSession++;
       // Do not carry example shop keys or filters into an actual account, or vice versa.
       const {page,tab}=scope.view;
       history.replaceState(null,'',page==='ads/publish'?pageUrl(page,{tab}):pathFor(page));
@@ -310,19 +345,30 @@ async function run(action, target) {
     }
     data = result;
     const form = host.querySelector('[data-ops-filter-form]');
-    const draft = form && new FormData(form);
+    const preserve = !switched && (action === 'refresh' || shelf);
+    const draft = preserve && form && new FormData(form);
+    const shopSearch = preserve && form?.querySelector('[data-search-shop]')?.value;
+    const positions = preserve && tablePositions();
+    const previousTop = window.scrollY;
     session.hidden = false;
     if (pluginReady() && pluginLogin.hidden) showPluginState('ready');
     healthGuide.hidden = data.healthEnabled !== false;
-    render();
-    const refreshed = host.querySelector('[data-ops-filter-form]');
-    if (!switched && draft && refreshed) {
+    render('', mayFocus => {
+      if (positions) restoreTables(positions);
+      if (preserve && mayFocus) window.scrollTo(0,previousTop);
+      const refreshed = host.querySelector('[data-ops-filter-form]');
+      if (!draft || !refreshed) return;
       for (const [key, value] of draft) {
         const field = refreshed.elements.namedItem(key);
         if (field && field.type !== 'checkbox' && (!field.options || [...field.options].some(option => option.value === value))) field.value = value;
       }
       if (refreshed.elements.unreplied) refreshed.elements.unreplied.checked = draft.has('unreplied');
-    }
+      const search = refreshed.querySelector('[data-search-shop]');
+      if (search && shopSearch) {
+        search.value = shopSearch;
+        search.dispatchEvent(new Event('input', {bubbles:true}));
+      }
+    });
     status.textContent = shelf ? `已${target.binding.shelved ? '还原' : '搁置'} ${target.sites.length} 个站点。` : '';
   } catch (error) {
     if (!login.hidden) {
@@ -451,6 +497,7 @@ host.addEventListener('click', event => {
   if (button.hasAttribute('data-demo-refresh') && !data.guest) return void run('refresh');
   if (button.hasAttribute('data-demo-toggle') && !data.guest && !data.shops.length) {
     showDemo = !showDemo;
+    navigationSession++;
     history.replaceState(null,'',pathFor(v.page));
     render();
     host.querySelector('[data-demo-toggle]')?.focus();

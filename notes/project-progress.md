@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 运营中心配套复验。** 见[开发交接](operations-same-account-handoff.md#ops-paired-local)、[模拟验收](ui-acceptance-checklist.md#ops-paired-local)与[第九批进度](operations-phase1-progress.md#review-paired)。总表 02、07 关联的一期 38、39、47～57 通过本机配套复验。关联 29、30、32、33，补健康分覆盖、商品和资金跨站回读、长表与返回位置。旧版本实体机记录和原 95 项对照表保留，本次未动广州与比特 R5。
+
 **2026-12-15 · 运营中心资金复核。** 从 `c0f5747` 接续，复核总表 29 关联的专项 103、130、137～138、146、148～149、151～152。修正未开户、历史流水、月份覆盖、未来到账、同币排序及搜索失焦，保留原进度分类。见[开发交接](operations-same-account-handoff.md#ops-funds-review)、[模拟验收](ui-acceptance-checklist.md#ops-funds-review)和[专项执行表](operations-inventory-items.md)。未接入未核实的第三方操作，广州及比特 R5 未动。
 
 **2026-12-15 · 运营中心登录后复核。** 从 `6903602` 接续，见[登录后菜单和个人词库](operations-same-account-handoff.md#ops-auth-pages)、[本机验收](ui-acceptance-checklist.md#ops-auth-pages)和[206 项总表](operations-inventory.md)。已核访客 13 页和登录 15 页，新增选品筛选、发布与商务中心入口、个人词库文件导入。关联总表 17、32、33。云榜、广告和发布授权、员工权限及真实回执仍待核。未变更插件包、比特 R5 或广州。

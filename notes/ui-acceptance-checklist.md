@@ -4,6 +4,23 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-paired-local"></a>
+
+## 2026-12-16 · 本机配套与长表复验
+
+开发版 0.2.118，从 `a820267` 接续。对应[第九批](operations-phase1-progress.md#review-paired)和[开发交接](operations-same-account-handoff.md#ops-paired-local)。以下均为回环服务或离线拦截的合成数据。输出目录只保存在本机。
+
+| 验收方式 | 操作与预期 | 本次结果 |
+| --- | --- | --- |
+| `npm.cmd test` | 原功能及新增统计回归。仅商品首屏有分时须区分零分、未读和健康明细 | 1,136 项通过，无失败或跳过 |
+| `node operations-service/acceptance.mjs` | 独立扩展 A、B 及无插件浏览器。拒绝错账号和过期操作。首次启用不绑定。两入口直达，旧内页仍能跳转。主动本地读取不上传 | 50 项通过，`reports/operations-phase1-zSHyYm/result.json`。覆盖同网址换店取消、关页、重启、退出、搁置及模拟解绑 |
+| 同上，插件两表 | 切换国家和分数门槛，核验地区、时间与建议。核对默认导出、显式选择和被隐藏选择。混合忽略后从另一端恢复 | 5 个 XLSX 均按汇总和明细逐行核对，跨店重号不串。主请求失败、可选项失败、429 保留各自旧值。模拟到期与实际经过分开 |
+| `node tests/operations-health-ui-smoke.mjs --source` | 浅深色、标准与紧凑，1440、1366、1024、768、390、320。建议弹窗、筛选、导出、手动读取和关停 | 23 项、11 次下载通过，外部请求 0。一次未传 `--source` 的旧构建检查超时，未将旧包计为本轮通过 |
+| `node operations-service/acceptance-commerce.mjs` | 两站同商品号，插件到普通本地服务再到网页登录。比对 10 件商品、两个币种、四行流水、两行退款、分站回款。个人重复词只应命中一个站点 | 通过，`reports/operations-commerce-WhiPN3/result.json`。页面未触发额外卖家读取。610 像素宽下排序、返回保留滚动与焦点，刷新保留两个输入草稿 |
+| `node tests/operations-web-ui-smoke.mjs` | 浅深色、标准与紧凑，1440、1024、768、390、320。另在 320、768、1024、1280、1440、2560 滚动商品、店铺、在途和选品表 | 15 项、392 组布局、86 张截图。商品翻页返回恢复两轴，窄屏可横向滚动。选品仅临时加入 20 行做几何检查，撤回后空表保留，导出禁用，无云榜请求 |
+
+真实间隔另用 `node operations-service/acceptance-natural.mjs --natural` 及 `node operations-service/acceptance-commerce.mjs --natural`。前者核对 6 小时缓存与关页后 900 分钟闹钟，后者在各间隔前后从商品管理打开首屏。时间以实际请求日志为准。未测真实店、TUN、五台实体机或原私服，也未操作广州及比特 R5。
+
 <a id="ops-funds-review"></a>
 
 ## 2026-12-15 · 保证金、回款与原币排序

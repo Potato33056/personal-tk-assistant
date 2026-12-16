@@ -81,7 +81,6 @@
 .operations .selection-tools button { margin-inline-start: auto }
 .operations .selection-results .selection-scroll { overflow-x: auto; border-radius: 0; border-top: 1px solid var(--line) }
 .operations .selection-scroll table { min-width: 810px }
-.operations .selection-scroll th { position: sticky; top: 0; background: var(--soft) }
 .operations .selection-scroll th:first-child { width: 56px }
 .operations .selection-scroll th:nth-child(2) { width: 26% }
 .operations .selection-scroll th:nth-child(n+4):not(:last-child) { text-align: right }
@@ -90,6 +89,10 @@
 .operations .selection-scroll input[type=checkbox] { width: 16px; min-height: 16px; height: 16px; margin: 0; vertical-align: middle }
 .operations .selection-empty { padding: 56px var(--web-pad); text-align: center; color: var(--muted) }
 .operations .selection-pages { border-top: 1px solid var(--line) }
+.operations .selection-results:has(tbody tr) .selection-pages {
+  position: sticky; bottom: 0; z-index: 2; background: var(--surface);
+  border-radius: 0 0 var(--xg-panel-radius,12px) var(--xg-panel-radius,12px);
+}
 .operations .selection-pages span:first-child { margin-inline-end: auto }
 @container selection (max-width: 1050px) {
   .operations .selection-fields { grid-template-columns: repeat(6,minmax(0,1fr)) }

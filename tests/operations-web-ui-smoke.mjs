@@ -4,6 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium, testChromeExecutable} from './browser-runtime.mjs';
 import {operationsShopKey} from '../src/operations-model.js';
+import {checkCatalogHistory, checkLongTable} from './operations-web-scroll.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const reports = path.join(root, 'reports');
@@ -274,6 +275,11 @@ try {
   await el('[data-quick-filter=tab][value=all]').click();
   assert.match(await el('.web-pages').innerText(),/共 208 件/);
   await captureLayouts('all-products');
+  await checkLongTable(page, '.catalog-table', capture);
+  await appearance('theme').selectOption('light');
+  await appearance('density').selectOption('standard');
+  await checkLongTable(page, '.catalog-table', capture);
+  await checkCatalogHistory(page);
   await el('[data-page-next]').click();
   await expectPath('/tk/products',{page:'2'});
   await el('[data-sort=price]').click();
@@ -400,6 +406,14 @@ try {
     if(selection){
       assert.equal(await el('[data-selection] [name=keyword]').inputValue(),'模拟关键词');
       assert.ok(await el('[data-selection] [name=whiteLabel]').isChecked());
+      await el('[data-selection] [name=pageSize]').selectOption('20');
+      await checkLongTable(page, '.selection-scroll', capture);
+      await appearance('theme').selectOption('light');
+      await appearance('density').selectOption('standard');
+      await checkLongTable(page, '.selection-scroll', capture);
+      assert.equal(await el('.selection-scroll tbody tr').count(),0);
+      assert.ok(await el('[data-selection-export]').isDisabled());
+      checks.push('商品长表固定表头和筛选，翻页返回恢复位置。选品用临时排版行验证吸顶和贴底，清除后仍为空表');
       await el('[data-selection] [type=reset]').click();
     }
     await appearance('theme').selectOption('light');
@@ -652,6 +666,7 @@ try {
   assert.equal(await shelfButton(second).count(),0);
   await shown(el('[data-page-next]'));
   assert.equal(await el('[data-ops-shop]').count(), 20);
+  await checkLongTable(page, '.web-records', capture);
   const firstPageKeys = await el('[data-ops-shop]').evaluateAll(nodes => nodes.map(node => node.dataset.opsShop));
   await el('[data-page-next]').click();
   await el(shopSelector('data-ops-shop', {key: firstPageKeys[0]})).waitFor({state: 'hidden'});
@@ -664,6 +679,9 @@ try {
   await resetFilters();
   await shown(el('[data-ops-shop]').first());
   await captureLayouts('shops');
+  await open('/tk/funds');
+  await checkLongTable(page, '.money-stores', capture);
+  await open('/tk/shops');
   await filters('keyword').fill(second.name);
   await submitFilters();
   await shown(shopButton(second));
@@ -796,7 +814,7 @@ try {
   await shown(shopButton(second));
   assert.deepEqual(await el('.ops-metrics strong').allTextContents(),['23','—','22','—']);
   assert.match(await el('.ops-metrics').innerText(),/已绑定 25 家 · 搁置 2 家/);
-  assert.match(await el('.ops-metrics').innerText(),/有健康数据 24 家/);
+  assert.match(await el('.ops-metrics').innerText(),/已读违规或评价 24 家 · 含搁置/);
   await open('/tk');
   assert.equal(await violationsCard.locator('strong').innerText(),'1');
   assert.equal(await reviewsCard.locator('strong').innerText(),'1');

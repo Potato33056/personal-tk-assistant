@@ -45,7 +45,7 @@ function metricsBar(scope) {
     const b=shopBoard(stores,scope.demo);
     html=metric('在用店铺',b.active,'已绑定 '+m.bound+' 家 · 搁置 '+b.shelved+' 家')+
       metric('链接总数',b.links.total,'已读 '+b.links.known+' 家')+
-      metric('已同步店铺',b.synced,'有健康数据 '+m.withHealth+' 家 · 含搁置')+
+      metric('已同步店铺',b.synced,'已读违规或评价 '+m.withHealth+' 家 · 含搁置')+
       metric('需关注店铺',b.attention,scope.demo?'限单、新手期、二审或封店':'已知封店、每日上限或限单记录',link('shops',{...shopFilters,tag:'attention'}));
   } else if(v.page==='violations') {
     html=violationMetrics();
@@ -82,7 +82,7 @@ function filters({view:v, shops, metrics, demo}) {
   const shopSelect = () => storeChooser(shops,v.shop);
   const terms = values => values.filter(Boolean).map(value => [value,value]);
   const placeholder = isRecord ? '类型 / 原因 / 记录 ID' : '备注、店名、店码、站点或 ID';
-  const status = select('status','全部同步状态',Object.entries(states));
+  const status = select('status','违规与差评同步',Object.entries(states));
   const regions = select('region','全部站点',shops.map(s => [s.region,regionName(s)+' · '+s.region]));
   let extra = '';
   if (v.page === 'shops') extra = select('tag','全部标签',[['banned','封店'],['order_limited','每日上限或限单记录'],
@@ -277,13 +277,16 @@ function list(scope, targets) {
     const source = eligible(stores);
     notes.push('申诉待办覆盖 '+coverage(source,'violations')+' 家，差评待办覆盖 '+coverage(source,'reviews')+' 家');
   }
+  // Product-page metrics can supply a score before either detail list has
+  // been read. Count actual scores (including 0) separately on the same scope.
+  const withScore = stores.filter(shop => Number.isFinite(healthScore(shop)?.value)).length;
   const partial = stores.some(shop => ['reviews','violations'].some(t=>{
     const section = shop.snapshot?.[t];
     return section?.complete === false || ['failed','partial'].includes(section?.attempt);
   }));
   return `<section class="ops-panel web-list">
     <div class="ops-section-head"><div class="ops-heading"><h3>${header}</h3>
-      <span>${m.bound} 家已绑定 · ${m.withHealth} 家有健康数据</span>${v.page === 'shops' ? linkOverview(scope.rows) : ''}</div>
+      <span>${m.bound} 家已绑定 · ${withScore} 家有健康分 · ${m.withHealth} 家已读违规或评价</span>${v.page === 'shops' ? linkOverview(scope.rows) : ''}</div>
       ${v.page==='home'?'<a href="/tk/shops">店铺管理 →</a>':v.page==='shops'?shelfTabs(scope):groupTabs(scope)}</div>
     ${filters(scope)}
     ${notes.length ? `<p class="ops-foot">${e(notes.join('。'))}。</p>` : ''}
