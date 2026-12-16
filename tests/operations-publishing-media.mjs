@@ -79,7 +79,8 @@ export async function previewMedia({page,shot,fit,calls,publish}) {
   const next=at('[data-next-video]');
   const control=mode=>at('[data-cover="'+mode+'"]');
   const dialog=at('dialog[open]');
-  const sends=()=>calls.filter(c=>c.startsWith('POST '+publish));
+  const beforeMedia=calls.length;
+  const sends=()=>calls.slice(beforeMedia).filter(c=>c.startsWith('POST '+publish));
   const firstPixel=()=>at('[data-sample-cover] canvas').evaluate(c=>[...c.getContext('2d').getImageData(4,4,1,1).data]);
   await source.setInputFiles({name:'空文件.mp4',mimeType:'video/mp4',buffer:Buffer.alloc(0)});
   await wait('文件为空');

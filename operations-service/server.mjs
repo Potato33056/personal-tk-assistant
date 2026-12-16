@@ -14,6 +14,7 @@ import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
 import {changeDepositMarker, depositMarker, financeDetails, markerSchema, publicShopSummary} from './finance-summary.mjs';
 import {publishingProfiles,savePublishingLabels,seedPublishing,changePublishingConnection,sampleAuthors} from './publishing-samples.mjs';
 import {receiveSample} from './publishing-media.mjs';
+import {sampleVideoSource} from './publishing-library.mjs';
 import {publishingVideos} from './publishing-videos.mjs';
 import {seedPostingTimes,postingTimes,changePostingTime} from './publishing-time.mjs';
 import {musicSamples} from './web-posting-sound.js';
@@ -342,6 +343,7 @@ export async function createOperationsService({db, webOrigin, username, password
       'web-rule-model','web-rule-templates','web-rule-form','web-rule-presets','web-rule-scope','web-rule-log','web-rule-editor','web-rules',
       'web-ad-posts',
       'web-publish-model','web-publishing','web-publish-connection','web-video-model','web-video-reader','web-video-cover','web-video-editor',
+      'web-video-sources','web-sample-video',
       'web-video-data','web-video-stats','web-video-workbook','web-posting-time','web-posting-controls',
       'web-posting-list','web-posting-settings','web-posting-music','web-posting-sound'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
@@ -539,6 +541,7 @@ export async function createOperationsService({db, webOrigin, username, password
         if(pathname.endsWith('/adjust'))adAccess.authorize(adRevision,input?.rows);
         return json(200,pathname.endsWith('/adjust')?adChanges.apply(input,now()):adChanges.review(input));
       }
+      if(localPublishing&&pathname==='/api/v1/publishing/library')return json(200,sampleVideoSource(input));
       if(localPublishing&&pathname==='/api/v1/publishing/music')return json(200,musicSamples(input));
       if(localPublishing&&pathname==='/api/v1/publishing/videos'){
         return json(200,await publishingVideos(db,input));

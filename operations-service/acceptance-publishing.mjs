@@ -9,6 +9,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {chromium,testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {createOperationsService} from './server.mjs';
 import {previewMedia} from '../tests/operations-publishing-media.mjs';
+import {previewSources} from '../tests/operations-publishing-sources.mjs';
 import {previewData} from '../tests/operations-publishing-data.mjs';
 import {previewTiming} from '../tests/operations-publishing-timing.mjs';
 import {previewMusic} from '../tests/operations-publishing-music.mjs';
@@ -40,7 +41,7 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     const path=url.pathname,api=path.startsWith('/api/');
     const read=method==='GET'&&(!api||['/api/v1/overview',publish+'accounts',publish+'times'].includes(path));
     const write=method==='POST'&&['/api/v1/login','/api/v1/logout',publish+'labels',publish+'video',
-      publish+'cover',publish+'videos',publish+'times',publish+'music',publish+'connection'].includes(path);
+      publish+'cover',publish+'videos',publish+'times',publish+'music',publish+'connection',publish+'library'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     if(api)calls.push(method+' '+path);
@@ -104,6 +105,11 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   assert.match(await row('travel').innerText(),/重新连接才能发/);
   assert.match(await row('garden').innerText(),/重新连接才能看数据/);
   await shot('accounts');
+  await previewSources(t,{page,base,fit,shot,calls,publish});
+  assert.deepEqual(errors,[]);
+  if(process.argv.includes('--sources'))return;
+  await page.goto(base+'?tab=accounts');
+  await ready(page);
   await t.test('Visible selection is reversible, hidden selection and live filters survive appearance changes',async()=>{
     const start=calls.length;
     assert.ok(await at('[data-batch=tags]').isDisabled());

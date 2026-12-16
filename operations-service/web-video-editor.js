@@ -6,16 +6,18 @@ import {getFrame,readVideo,releaseVideo,sendSample} from './web-video-reader.js'
 import {mountPostingControls} from './web-posting-controls.js';
 import {mountPostSettings} from './web-posting-settings.js';
 import {mountMusic} from './web-posting-music.js';
+import {chooseSample,prepareSample,sourceName} from './web-video-sources.js';
 
 const editor=`<section class="ops-panel pub-editor">
   <div class="web-between"><h3>视频素材</h3>
     <div class="operations-controls">
+      <button type="button" data-library="generated">从生成记录选</button>
+      <button type="button" data-library="assets">从资产库选</button>
       <button type="button" data-pick-video>上传视频</button>
-      <button type="button" disabled title="资产库授权与返回数据待接入">从资产库选</button>
     </div>
     <input type="file" aria-label="上传视频" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" hidden>
   </div>
-  <small>仅传至本机模拟服务核对大小，不保存文件。支持 MP4、MOV 和 WebM，3 秒到 10 分钟，最大 500 MB。</small>
+  <small>生成记录和资产库提供本机样片。上传文件仅在本机核对大小，不保存。支持 MP4、MOV 和 WebM，3 秒到 10 分钟，最大 500 MB。</small>
   <div class="pub-loading" hidden>
     <progress aria-label="本机模拟上传" max="100"></progress>
     <button type="button" data-cancel-video>取消</button>
@@ -99,7 +101,7 @@ function review({root,openDialog},button,clip,account,caption,choice,{timing,opt
     <div class="pub-thumb"><div data-confirm-cover></div><small>主页封面 · ${e(choice.text)}</small></div>
     <div class="pub-fields"><h3>发到</h3><p>${e(publishingName(account))}</p>
       <h3>什么时候</h3><p data-confirm-time>${e(plan.label)}</p>
-      <h3>视频</h3><p>${e(clip.name)} · ${clip.seconds.toFixed(1)} 秒</p>
+      <h3>视频</h3><p data-confirm-source>${e(clip.name)} · ${clip.seconds.toFixed(1)} 秒 · ${sourceName(clip.item)}</p>
       <h3>标题和话题</h3><p class="web-original" data-confirm-caption>${e(caption||'未填写')}</p>
       <h3>音乐</h3><p data-confirm-music>${e(sound)}</p>
       <h3>其他</h3><p data-confirm-options>${e(settings)}</p>
@@ -120,6 +122,7 @@ export function mountVideoEditor(ctx) {
   body.insertAdjacentHTML('beforeend',editor);
   const root=body.querySelector('.pub-editor'),at=s=>root.querySelector(s);
   const source=at('[aria-label=上传视频]'),pick=at('[data-pick-video]'),next=at('[data-next-video]');
+  const libraries=root.querySelectorAll('[data-library]');
   const player=at('video'),edit=at('.pub-edit'),coverRoot=at('[data-cover-editor]');
   const loading=at('.pub-loading'),progress=at('progress'),status=at('[data-media-status]'),retry=at('[data-retry-video]');
   const caption=topicControls(root,ctx.recentTopics);
@@ -147,6 +150,7 @@ export function mountVideoEditor(ctx) {
   };
   const busy=value=>{
     loading.hidden=!value;next.disabled=value||at('[data-post-edit]').hidden;pick.disabled=value;
+    for(const button of libraries)button.disabled=value;
     if(value){progress.removeAttribute('value');music.clear();}
     if(clip)edit.inert=value;
   };
@@ -155,52 +159,64 @@ export function mountVideoEditor(ctx) {
     work.abort();
     work=null;failed=null;
     busy(false);
-    tell('已取消本机模拟上传。'+(clip?'保留原视频。':''));
+    tell('已取消本次选择。'+(clip?'保留原视频。':''));
   };
-  const load=async file=>{
-    if(!file)return;
+  const load=async selection=>{
+    if(!selection)return;
+    const {item}=selection;
     cancel();retry.hidden=true;failed=null;
     const operation=new AbortController();
     work=operation;
     const {signal}=operation;
     let candidate;
     try{
-      busy(true);tell('正在检查视频格式、时长和画面…');
+      progress.setAttribute('aria-label',item?'读取本机样片':'本机模拟上传');
+      busy(true);
+      if(item)tell('正在核对'+sourceName(item)+'中的视频…');
+      const file=item?await prepareSample(ctx.request,item,signal):selection.file;
+      signal.throwIfAborted();
+      tell('正在检查视频格式、时长和画面…');
       candidate=await readVideo(file,signal);
       const first=await getFrame(candidate,0,signal);
       signal.throwIfAborted();
-      tell('正在传到本机模拟服务…');
-      await sendSample(file,candidate.type,signal,percent=>{
-        if(signal.aborted)return;
-        progress.value=percent;
-        tell('正在传到本机模拟服务 '+percent+'%');
-      });
+      if(!item){
+        tell('正在传到本机模拟服务…');
+        await sendSample(file,candidate.type,signal,percent=>{
+          if(signal.aborted)return;
+          progress.value=percent;
+          tell('正在传到本机模拟服务 '+percent+'%');
+        });
+      }
       if(signal.aborted||!root.isConnected)return;
       cover?.stop();releaseVideo(player);drop(clip);
-      clip={...candidate,name:file.name};
+      clip={...candidate,item,name:item?.name||file.name};
       candidate=null;
       player.src=clip.url;
-      at('[data-video-label]').textContent=clip.name+' · '+clip.seconds.toFixed(1)+' 秒';
+      at('[data-video-label]').textContent=clip.name+' · '+clip.seconds.toFixed(1)+' 秒 · '+sourceName(item);
+      options.video(!!item?.generated);
       coverRoot.innerHTML=coverControls;
       cover=mountCover(coverRoot,clip,first,expired);
       edit.hidden=false;
       pick.textContent='更换视频';
       at('[role=alert]').textContent='';
-      tell('本机模拟传输完成。请核对标题、话题和封面。');
+      tell((item?'已选'+sourceName(item)+'样片。':'本机模拟传输完成。')+'请核对标题、话题和封面。');
     }catch(err){
       if(signal.aborted||!root.isConnected)return;
       if(err.status===401)return expired();
       tell(err.message+(clip?' 保留原视频。':''),true);
-      failed=file;retry.hidden=false;
+      if(!item||![404,409].includes(err.status)){failed=selection;retry.hidden=false;}
     }finally{
       drop(candidate);
       if(work===operation){work=null;busy(false);}
     }
   };
   pick.addEventListener('click',()=>source.click());
+  for(const button of libraries)button.addEventListener('click',()=>{
+    if(!work)chooseSample(ctx,button,item=>void load({item}));
+  });
   source.addEventListener('change',()=>{
     const file=source.files[0];source.value='';
-    void load(file);
+    if(file)void load({file});
   });
   at('[data-cancel-video]').addEventListener('click',cancel);
   retry.addEventListener('click',()=>load(failed));

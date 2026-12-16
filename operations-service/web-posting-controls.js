@@ -64,7 +64,7 @@ export function mountPostingControls(root,ctx,events){
     tried=false;
     for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.postMode===key));
     field.hidden=mode!=='later';
-    note.textContent=mode==='inbox'?'草稿需在 TikTok 收件箱打开，编辑后再发布。本机无法投递。':
+    note.textContent=mode==='inbox'?'草稿需在 TikTok 收件箱打开。AI 视频请在发布前开启「AI 生成内容」。本机无法投递。':
       mode==='now'?'本机只预览当前视频与账号，不能对外发布。':'';
     note.hidden=!note.textContent;
     sync();

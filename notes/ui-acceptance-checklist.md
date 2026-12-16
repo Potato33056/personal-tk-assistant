@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-video-sources"></a>
+
+## 2026-12-17 · 生成记录、资产库和文件切换
+
+[第三十九批](operations-phase1-progress.md#review-video-sources) · [交接](operations-same-account-handoff.md#ops-video-sources)。离线 1324 项、发布浏览器 14 项、广告回归 30 项通过。网页 30 项、419 组尺寸、115 张截图。
+
+- 登录后在生成记录选更早的帆布包，编辑标题、抽取其中一帧，确认有 AI 标记。再选同名的资产库自传片。模拟删除、取消和列表读取失败时旧封面未变。选片成功后时长 4 秒，360 × 640，取新首帧，旧标题仍在，声明可选。改用资产库中的生成视频，AI 标记重新锁定。
+- 1440 浅色、320 深色紧凑和 390 跟随系统检查焦点、Esc、翻阅、空态及重试。关闭选片后迟到的回复不会清空新页面。目录选片无重复上传。随后单独上传本地样片一次，原有换片、话题、封面、音乐、排期与撤销继续通过。
+- `tests/operations-video-library.test.mjs`、`node operations-service/acceptance-publishing.mjs --sources` 和完整发布验收。证据 `reports/operations-publishing-85kFcz`、`reports/ops-1216-paired/video49-*.log` 和 `label47.log`。早期连续换片超时已改为分批编码，上传断言按本组请求计数。未接第三方账号与资产。
+
 <a id="ops-ad-connections"></a>
 
 ## 2026-12-17 · 广告连接、计划及规则隔离

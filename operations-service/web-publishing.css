@@ -84,6 +84,18 @@
 .operations [data-recent-topics] { margin-top:4px }
 .operations [data-recent-topics] button { background:var(--surface); color:var(--muted) }
 .operations .pub-editor .operations-controls { margin:0; padding:0 }
+.operations .pub-source-grid {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr)); gap:10px; margin:12px 0;
+}
+.operations .pub-source-grid button {
+  height:auto; width:100%; min-width:0; text-align:start; white-space:normal; padding:8px;
+  display:grid; grid-template-columns:63px minmax(0,1fr); gap:12px; align-items:center;
+}
+.operations .pub-source-grid canvas { display:block; width:63px; height:112px; border-radius:var(--xg-control-radius,7px) }
+.operations .pub-source-grid[data-bank=generated] { grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)) }
+.operations .pub-source-grid button>span { display:grid; gap:5px; justify-items:start; overflow-wrap:anywhere }
+.operations [data-source-status].pub-error { color:var(--danger) }
+.operations [data-source-more][hidden] { display:none }
 .operations .pub-editor :is([role=alert],.pub-cover-state,[data-media-status],[data-caption-preview]):empty { display:none }
 .operations .pub-editor :is([role=alert],.pub-error) { color:var(--danger) }
 .operations .pub-editor [data-caption-preview] {

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29、35。** [三种来源选片](operations-same-account-handoff.md#ops-video-sources)和[预览验收](ui-acceptance-checklist.md#ops-video-sources)通过。第 195 项按本机选择范围完成，累计 132，剩 74。尚未接入真实素材库与投递。
+
 **2026-12-17 · 总表 29、35。** [广告账户连接](operations-same-account-handoff.md#ops-ad-connections)及[联动验收](ui-acceptance-checklist.md#ops-ad-connections)已验。第 182 项转为部分实现，完成 131，剩 75。第 80 项正式解绑尚未实现。
 
 **2026-12-17 · 总表 29、35。** [模拟发布账号连接与撤销](operations-same-account-handoff.md#ops-publisher-connections)及[双页回归](ui-acceptance-checklist.md#ops-publisher-connections)已验。第 194 项改为部分实现。完成 131，剩 75，其中 2 项尚未实现。
