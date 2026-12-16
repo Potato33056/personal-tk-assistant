@@ -245,7 +245,7 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/web-selection.css','./web-selection.css','text/css; charset=utf-8'],
     ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-details', 'web-table', 'web-money', 'web-finance',
       'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
-      'web-selection','web-ads'].map(name =>
+      'web-selection','web-selection-tree','web-selection-th','web-ads'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']

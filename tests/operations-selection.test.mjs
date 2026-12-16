@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {selectionMarkup, mountSelection} from '../operations-service/web-selection.js';
+import {selectionCategories,categoryRows} from '../operations-service/web-selection-tree.js';
+import {thaiCategories} from '../operations-service/web-selection-th.js';
 
 test('登录后选品仅呈现九个单选站点，默认泰国，筛选开关全关', () => {
   const html = selectionMarkup();
@@ -45,12 +47,76 @@ function labels() {
     .map(match=>match[1].replaceAll('&amp;','&'));
 }
 
-test('泰国只列已见一级标签，不生成平台类目 ID', () => {
+test('泰国默认折叠 26 个一级类目，按官网顺序保留所有二级和末级，不生成平台类目 ID', () => {
   assert.deepEqual(labels(), [
     '家居用品','厨房用品','家纺布艺','家电','女装与女士内衣','穆斯林时尚','鞋靴','美妆个护','手机与数码',
     '电脑办公','宠物用品','母婴用品','运动与户外','玩具和爱好','家具','五金工具','家装建材','汽车与摩托车',
     '时尚配件','保健','图书&杂志&音频','儿童时尚','男装与男士内衣','箱包','收藏品','珠宝与衍生品'
   ]);
+  const groups=thaiCategories.flatMap(([,children])=>children);
+  assert.equal(groups.length,177);
+  assert.equal(groups.flatMap(([,children])=>children).length,1518);
+  assert.deepEqual(groups.at(-1)[1].slice(-2),['蜜蜡摆挂件','蜜蜡半成品']);
+  assert.doesNotMatch(selectionMarkup(),/data-category-id|category_id|600001/);
+});
+
+test('176 分支展开、折叠、父子联动、半选和跨分支选择使用同一组末级选项',()=>{
+  const tree=selectionCategories();
+  const entry=name=>tree.rows().find(item=>item.label===name);
+  const pick=(name,checked)=>tree.select(entry(name).key,checked);
+  const open=name=>tree.toggle(entry(name).key);
+  assert.equal(tree.rows().length,26);
+  assert.equal(entry('家居收纳'),undefined);
+  open('家居用品');
+  assert.equal(entry('收纳盒'),undefined);
+  open('家居收纳');
+  pick('家居收纳',true);
+  assert.deepEqual(tree.labels(),['收纳盒','收纳篮','衣架和衣夹','收纳包','收纳架','收纳瓶罐','挂钩']);
+  assert.equal(entry('家居用品').partial,true);
+  assert.equal(entry('家居收纳').checked,true);
+  assert.equal(entry('收纳篮').checked,true);
+  pick('收纳盒',false);
+  assert.equal(tree.labels().length,6);
+  assert.equal(entry('家居收纳').partial,true);
+  open('家居用品');
+  assert.equal(entry('收纳篮'),undefined);
+  pick('厨房用品',true);
+  assert.equal(tree.labels().length,79);
+  open('家居用品');
+  assert.equal(entry('收纳篮').checked,true);
+  pick('家居用品',true);
+  assert.equal(tree.labels().length,157);
+  assert.ok(entry('家居用品').checked&&!entry('家居用品').partial);
+  pick('厨房用品',false);
+  assert.equal(tree.labels().length,84);
+  tree.clear();
+  assert.deepEqual(tree.labels(),[]);
+  assert.equal(tree.rows().length,26);
+});
+
+test('176 搜索保留上下级，选择后清空搜索，两个同层同名末级互不覆盖',()=>{
+  const tree=selectionCategories();
+  const find=value=>{tree.search(value);return tree.rows().map(row=>row.label);};
+  assert.deepEqual(find(' .* '),[]);
+  assert.deepEqual(find('收纳盒'),['家居用品','家居收纳','收纳盒','母婴用品','哺育用品','奶瓶收纳盒&干燥架']);
+  assert.equal(find('家居收纳').length,9);
+  assert.deepEqual(find('割草机'),['五金工具','园林工具','割草机','割草机']);
+  const [root,group,a,b]=tree.rows();
+  assert.notEqual(a.key,b.key);
+  tree.toggle(group.key);
+  assert.deepEqual(tree.rows().map(row=>row.label),[root.label,group.label]);
+  tree.toggle(group.key);
+  tree.select(b.key,true);
+  assert.equal(tree.rows().filter(row=>row.depth===0).length,26);
+  assert.equal(tree.rows().find(x=>x.key===a.key).checked,false);
+  tree.select(a.key,true);
+  assert.deepEqual(tree.labels(),['割草机','割草机']);
+  tree.select(b.key,false);
+  assert.deepEqual(tree.labels(),['割草机']);
+  assert.equal(tree.rows().find(x=>x.key===a.key).checked,true);
+  assert.equal(selectionCategories().labels().length,0);
+  assert.match(categoryRows(tree.rows()),/data-partial/);
+  assert.doesNotMatch(categoryRows([{...a,label:'"><img src=x>'}]),/<img/);
 });
 
 function fixture() {
@@ -61,14 +127,12 @@ function fixture() {
   const trigger = {querySelector:()=>summary,focus:()=>{trigger.focused=true;}};
   const search = Object.assign(new EventTarget(),{value:'',focus:()=>{search.focused=true;}});
   const empty = {hidden:true};
-  const choices = labels().map(value=>{
-    const label = {hidden:false};
-    return {value,checked:false,closest:()=>label};
-  });
+  const list = {innerHTML:'',querySelectorAll:()=>[],querySelector:()=>null};
+  const caption = {textContent:''};
   menu.matches = ()=>menu.open;
   menu.hidePopover = ()=>{menu.open=false;};
-  menu.querySelector = selector=>({'[data-selection-category-search]':search,'[data-selection-category-empty]':empty,'.selection-options':{}})[selector];
-  menu.querySelectorAll = selector=>selector==='[name=categoryLabel]' ? choices : [];
+  menu.querySelector = selector=>({'[data-selection-category-search]':search,'[data-selection-category-empty]':empty,'.selection-options':{},
+    '[data-selection-category-rows]':list,'[data-selection-category-summary]':caption})[selector];
   const buttons = [...selectionMarkup().matchAll(/data-selection-sort="(\w+)"/g)].map(([,key])=>{
     const button = new EventTarget();
     const heading = {
@@ -81,10 +145,11 @@ function fixture() {
   });
   form.matches = selector=>selector==='[data-selection-form]';
   form.querySelector = selector=>({'[data-selection-status]':status,'[name=category]':trigger,'[data-selection-categories]':menu})[selector];
-  form.querySelectorAll = selector=>selector==='[data-selection-sort]:enabled' ? buttons.filter(b=>b.dataset.selectionSort!=='growth') : [];
+  form.querySelectorAll = selector=>selector==='[data-selection-sort]:enabled' ? buttons.filter(b=>b.dataset.selectionSort!=='growth') :
+    selector==='[data-selection-sort]'?buttons:[];
   const click = name=>buttons.find(button=>button.dataset.selectionSort===name).dispatchEvent(new Event('click'));
   const active = ()=>buttons.filter(b=>b.closest('th').sort).map(b=>[b.dataset.selectionSort,b.closest('th').sort]);
-  return {form,status,click,active,menu,summary,trigger,search,choices,empty};
+  return {form,status,click,active,menu,summary,trigger,search,list,empty,caption};
 }
 
 test('查询只显示未接入提示，重置恢复销量降序，重复挂载不触发双切换或影响其他面板', () => {
@@ -99,11 +164,14 @@ test('查询只显示未接入提示，重置恢复销量降序，重复挂载�
   assert.deepEqual(first.active(),[['sales','ascending']]);
   first.click('growth');
   assert.deepEqual(first.active(),[['sales','ascending']]);
+  Object.assign(first.form,{name:'whiteLabel',checked:true});
+  first.form.dispatchEvent(new Event('change'));
+  assert.deepEqual(first.active(),[['growth','descending']]);
   current=second.form;
   mountSelection(host);
   second.click('price');
   assert.deepEqual(second.active(),[['price','descending']]);
-  assert.deepEqual(first.active(),[['sales','ascending']]);
+  assert.deepEqual(first.active(),[['growth','descending']]);
   assert.equal(second.form.dispatchEvent(new Event('submit',{cancelable:true})),false);
   assert.match(second.status.textContent,/未发送查询/);
   assert.equal(first.status.textContent,'');
@@ -113,7 +181,7 @@ test('查询只显示未接入提示，重置恢复销量降序，重复挂载�
 });
 
 test('类目字面过滤保留勾选，Escape 归还焦点，切换站点和重置均清空选择', () => {
-  const {form,menu,trigger,search,choices,empty,summary}=fixture();
+  const {form,menu,trigger,search,list,empty,summary,caption}=fixture();
   mountSelection(form);
   assert.equal(trigger.popoverTargetElement,menu);
   menu.open=true;
@@ -122,16 +190,17 @@ test('类目字面过滤保留勾选，Escape 归还焦点，切换站点和重�
   const filter = text=>{
     search.value=text;
     search.dispatchEvent(new Event('input'));
-    return choices.filter(choice=>!choice.closest('label').hidden).map(choice=>choice.value);
+    return list.innerHTML;
   };
-  choices[0].checked=true;
+  Object.assign(menu,{dataset:{categoryKey:'0.0'},checked:true});
   menu.dispatchEvent(new Event('change'));
-  assert.equal(summary.textContent,'家居用品');
-  assert.deepEqual(filter('.*'),[]);
+  assert.equal(summary.textContent,'收纳盒 + 6');
+  assert.match(caption.textContent,/已选 7 项/);
+  assert.equal(filter('.*'),'');
   assert.equal(empty.hidden,false);
-  assert.deepEqual(filter('&'),['图书&杂志&音频']);
+  assert.match(filter('&'),/图书&amp;杂志&amp;音频/);
   assert.equal(empty.hidden,true);
-  assert.equal(choices[0].checked,true);
+  assert.equal(summary.textContent,'收纳盒 + 6');
   const cancel = Object.assign(new Event('keydown',{cancelable:true}),{key:'Escape'});
   assert.equal(menu.dispatchEvent(cancel),false);
   assert.equal(menu.open,false);
@@ -140,15 +209,16 @@ test('类目字面过滤保留勾选，Escape 归还焦点，切换站点和重�
   form.dispatchEvent(new Event('change'));
   assert.equal(trigger.disabled,true);
   assert.equal(search.value,'');
-  assert.ok(choices.every(item=>item.disabled&&!item.checked));
+  assert.equal(list.innerHTML,'');
   form.value='TH';
   form.dispatchEvent(new Event('change'));
   assert.equal(trigger.disabled,false);
-  assert.ok(choices.every(item=>!item.disabled&&!item.checked));
-  choices[1].checked=true;
+  assert.match(list.innerHTML,/家居用品/);
+  assert.doesNotMatch(list.innerHTML,/checked|data-partial/);
+  menu.dispatchEvent(new Event('change'));
   menu.open=true;
   form.dispatchEvent(new Event('reset'));
   assert.equal(menu.open,false);
   assert.equal(summary.textContent,'请选择');
-  assert.ok(choices.every(item=>!item.checked));
+  assert.doesNotMatch(list.innerHTML,/checked|data-partial/);
 });

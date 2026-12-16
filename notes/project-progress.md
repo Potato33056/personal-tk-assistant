@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 截流选品类目。** 总表 17、33 关联的专项 175～179、181 已补泰国站三级类目和白牌排序指示。见[交接](operations-same-account-handoff.md#ops-selection-tree)、[本机验收](ui-acceptance-checklist.md#ops-selection-tree)和[专项进度](operations-inventory-items.md)。保留其他八站类目、云榜查询、收藏及导出待核。未动比特 R5 和广州服务。
+
 **2026-12-16 · 违规详情查看被罚商品。** 总表 02、07 关联的专项 125、163、172 已验同店商品与工单双向查看、多件主图和未整店同步。保留一期 73 的线上补查缺口。见[开发交接](operations-same-account-handoff.md#ops-penalty-link)、[验收记录](ui-acceptance-checklist.md#ops-penalty-link)和[专项执行表](operations-inventory-items.md)。本地开发版，未更新比特或广州。
 
 **2026-12-16 · 运营中心配套复验。** 见[开发交接](operations-same-account-handoff.md#ops-paired-local)、[模拟验收](ui-acceptance-checklist.md#ops-paired-local)与[第九批进度](operations-phase1-progress.md#review-paired)。总表 02、07 关联的一期 38、39、47～57 通过本机配套复验。关联 29、30、32、33，补健康分覆盖、商品和资金跨站回读、长表与返回位置。旧版本实体机记录和原 95 项对照表保留，本次未动广州与比特 R5。

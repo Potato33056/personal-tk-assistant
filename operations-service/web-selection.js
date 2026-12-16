@@ -1,11 +1,5 @@
-import {operationsEscape as escape} from '../src/operations-ui.js';
+import {categoryRows,selectionCategories} from './web-selection-tree.js';
 
-// Only first-level labels seen in the Thai site picker. These are not platform IDs.
-const thaiLabels = [
-  '家居用品','厨房用品','家纺布艺','家电','女装与女士内衣','穆斯林时尚','鞋靴','美妆个护','手机与数码',
-  '电脑办公','宠物用品','母婴用品','运动与户外','玩具和爱好','家具','五金工具','家装建材','汽车与摩托车',
-  '时尚配件','保健','图书&杂志&音频','儿童时尚','男装与男士内衣','箱包','收藏品','珠宝与衍生品'
-];
 const countries = [
   ['US','美国'], ['JP','日本'], ['TH','泰国'], ['SG','新加坡'], ['MY','马来'],
   ['PH','菲律宾'], ['VN','越南'], ['MX','墨西哥'], ['GB','英国']
@@ -16,7 +10,7 @@ const pending = '选品榜待接入。可填写筛选条件，当前不会发送
 
 function sortHeading([key,label]) {
   if (key === 'growth') return `<th scope="col">
-    <button type="button" class="web-sort" data-selection-sort="growth" disabled title="近期涨量的排序规则待核实">近期涨量<span aria-hidden="true">↓</span></button>
+    <button type="button" class="web-sort" data-selection-sort="growth" disabled title="开启潜力白牌后按近期涨量降序排列。涨量为相邻两次采集的销量差。">近期涨量<span aria-hidden="true">↓</span></button>
   </th>`;
   const selected = key === 'sales';
   return `<th scope="col"${selected ? ' aria-sort="descending"' : ''}>
@@ -46,12 +40,12 @@ export function selectionMarkup() {
         <label>最高销量<input name="maxSales" inputmode="numeric"></label>
         <div class="selection-actions"><button type="submit" class="primary">查询</button><button type="reset">重置</button></div>
       </div>
-      <div class="selection-category-menu" data-selection-categories popover="auto" role="dialog" aria-label="泰国一级类目">
+      <div class="selection-category-menu" data-selection-categories popover="auto" role="dialog" aria-label="泰国商品类目">
         <input type="search" aria-label="搜索类目" placeholder="搜索类目" data-selection-category-search>
-        <small>仅列出已核实的泰国一级类目，子类目待接入。</small>
+        <small data-selection-category-summary role="status">勾选上级会同时选中全部下级。</small>
         <div class="selection-options">
-          ${thaiLabels.map(label=>`<label><input type="checkbox" name="categoryLabel" value="${escape(label)}">${escape(label)}</label>`).join('')}
-          <p data-selection-category-empty hidden>无匹配的一级类目</p>
+          <div data-selection-category-rows>${categoryRows(selectionCategories().rows())}</div>
+          <p data-selection-category-empty hidden>无匹配的类目</p>
         </div>
       </div>
       <p class="ops-notice selection-status" role="status" data-selection-status>${pending}</p>
@@ -86,31 +80,37 @@ function bindCategories(form) {
   const menu = form.querySelector('[data-selection-categories]');
   const search = menu.querySelector('[data-selection-category-search]');
   const empty = menu.querySelector('[data-selection-category-empty]');
-  const choices = [...menu.querySelectorAll('[name=categoryLabel]')];
+  const options=menu.querySelector('.selection-options');
+  const list=menu.querySelector('[data-selection-category-rows]');
+  const caption=menu.querySelector('[data-selection-category-summary]');
+  const categories=selectionCategories();
   // Native auto popovers handle outside clicks and stay above a scrolling table.
   trigger.popoverTargetElement = menu;
   function describe() {
-    const selected = choices.filter(item=>item.checked).map(item=>item.value);
+    const selected=categories.labels();
     trigger.querySelector('span').textContent = trigger.disabled ? '类目待接入' :
-      selected.length > 1 ? `已选 ${selected.length} 项` : selected[0] || '请选择';
-    trigger.title = trigger.disabled ? '该站点的类目待接入' : selected.join('、') || '选择泰国一级类目';
+      selected.length > 1 ? `${selected[0]} + ${selected.length-1}` : selected[0] || '请选择';
+    trigger.title = trigger.disabled ? '该站点的类目待接入' : selected.join('、') || '选择泰国商品类目';
+    caption.textContent=(selected.length ? `已选 ${selected.length} 项。` : '')+'勾选上级会同时选中全部下级。';
+  }
+  function paint() {
+    const rows=trigger.disabled?[]:categories.rows();
+    list.innerHTML=categoryRows(rows);
+    for(const checkbox of list.querySelectorAll('[data-partial]'))checkbox.indeterminate=true;
+    empty.hidden=rows.length>0;
   }
   function filter() {
-    const keyword = search.value.trim();
-    const list = menu.querySelector('.selection-options');
-    for (const item of choices) item.closest('label').hidden = !item.value.includes(keyword);
-    empty.hidden = choices.some(item=>!item.closest('label').hidden);
-    list.scrollTop = 0;
+    categories.search(search.value);
+    paint();
+    options.scrollTop=0;
   }
   function site(country) {
     if (menu.matches(':popover-open')) menu.hidePopover();
     trigger.disabled = country !== 'TH';
     search.value = '';
-    for (const item of choices) {
-      item.checked = false;
-      item.disabled = trigger.disabled;
-    }
-    filter();
+    categories.clear();
+    paint();
+    options.scrollTop=0;
     describe();
   }
   menu.addEventListener('toggle', () => {
@@ -125,11 +125,33 @@ function bindCategories(form) {
     trigger.focus({preventScroll:true});
   });
   search.addEventListener('input', filter);
-  menu.addEventListener('change', describe);
+  function repaint(control) {
+    const top=options.scrollTop;
+    paint();
+    options.scrollTop=top;
+    const next=list.querySelector(control);
+    next?.focus({preventScroll:true});
+    next?.scrollIntoView({block:'nearest'});
+  }
+  menu.addEventListener('click', event=>{
+    const key=event.target.closest('[data-category-branch]')?.dataset.categoryBranch;
+    if(!key)return;
+    categories.toggle(key);
+    repaint(`[data-category-branch="${key}"]`);
+  });
+  menu.addEventListener('change', ({target})=>{
+    const key=target.dataset.categoryKey;
+    if(!key)return;
+    categories.select(key,target.checked);
+    search.value='';
+    describe();
+    repaint(`[data-category-key="${key}"]`);
+  });
   form.addEventListener('change', ({target})=>{
     if (target.name === 'country') site(target.value);
   });
   form.addEventListener('reset', ()=>site('TH'));
+  describe();
 }
 
 // The page shell reuses the host when navigating. Keep listeners on the disposable form only.
@@ -142,12 +164,12 @@ export function mountSelection(host) {
   bindCategories(form);
   const buttons = form.querySelectorAll('[data-selection-sort]:enabled');
   function applySort(key, descending) {
-    for (const button of buttons) {
+    for (const button of form.querySelectorAll('[data-selection-sort]')) {
       const active = button.dataset.selectionSort === key;
       const heading = button.closest('th');
       if (active) heading.setAttribute('aria-sort', descending ? 'descending' : 'ascending');
       else heading.removeAttribute('aria-sort');
-      button.querySelector('span').textContent = active ? descending ? '↓' : '↑' : '↕';
+      button.querySelector('span').textContent = button.dataset.selectionSort==='growth' ? '↓' : active ? descending ? '↓' : '↑' : '↕';
     }
   }
   for (const button of buttons) {
@@ -155,6 +177,9 @@ export function mountSelection(host) {
       applySort(button.dataset.selectionSort, button.closest('th').getAttribute('aria-sort') !== 'descending');
     });
   }
+  form.addEventListener('change', ({target})=>{
+    if(target.name==='whiteLabel'&&target.checked)applySort('growth',true);
+  });
   form.addEventListener('submit', event => {
     event.preventDefault();
     status.textContent = '选品榜尚未接入，未发送查询。可前往极光截流选品查看。';

@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {chromium, testChromeExecutable} from './browser-runtime.mjs';
 import {operationsShopKey} from '../src/operations-model.js';
 import {checkCatalogHistory, checkLongTable} from './operations-web-scroll.mjs';
+import {checkSelectionPicker} from './operations-selection-ui.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const reports = path.join(root, 'reports');
@@ -449,7 +450,8 @@ try {
       assert.equal(await el('.selection-scroll tbody tr').count(),0);
       assert.ok(await el('[data-selection-export]').isDisabled());
       checks.push('商品长表固定表头和筛选，翻页返回恢复位置。选品用临时排版行验证吸顶和贴底，清除后仍为空表');
-      await el('[data-selection] [type=reset]').click();
+      await checkSelectionPicker(page,capture,overflow);
+      checks.push('泰国三级类目搜索、部分勾选、键盘和焦点、主题与密度、弹层边界、白牌涨量排序与重置');
     }
     await appearance('theme').selectOption('light');
     await appearance('density').selectOption('standard');

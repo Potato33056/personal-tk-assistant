@@ -38,8 +38,8 @@
 }
 .operations .selection-picker:disabled { color: var(--muted); background: var(--soft); cursor: not-allowed; opacity: 1 }
 .operations .selection-category-menu {
-  --picker-width: min(296px,100vw - 24px);
-  --picker-height: min(368px,100dvh - 24px);
+  --picker-width: min(348px,100vw - 24px);
+  --picker-height: min(420px,100dvh - 24px);
   width: var(--picker-width); max-height: var(--picker-height); padding: 12px;
   position: fixed; inset: 0; margin: auto; border: 1px solid var(--control-line);
   background: var(--surface); color: var(--ink); border-radius: var(--xg-panel-radius,12px);
@@ -48,6 +48,9 @@
 .operations .selection-category-menu:popover-open {
   display: grid; gap: 8px; grid-template-rows: auto auto minmax(0,1fr);
 }
+/* On small or short viewports a fixed popover anchored inside the scrolled
+   form can be shifted above the screen. Keep the native centered placement. */
+@media (min-width: 1051px) and (min-height: 720px) {
 @supports (position-anchor: --selection-picker) {
   .operations .selection-category-menu {
     position-anchor: --selection-picker; inset: auto; margin: 0;
@@ -55,14 +58,29 @@
     top: clamp(12px,anchor(bottom) + 4px,100dvh - var(--picker-height) - 12px);
   }
 }
-.operations .selection-category-menu input[type=search] { width: 100% }
-.operations .selection-options { overflow-y: auto; min-height: 0; overscroll-behavior: contain }
-.operations .selection-options label {
-  display: flex; gap: 8px; align-items: center; min-height: var(--xg-control-height,36px);
-  border-radius: var(--xg-control-radius,7px); padding: 0 8px; cursor: pointer;
 }
-.operations .selection-options label:is(:hover,:focus-within,:has(:checked)) { color: var(--accent); background: var(--accent-wash) }
-.operations .selection-options input[type=checkbox] { width: 16px; height: 16px; min-height: 16px; padding: 0; margin: 0; accent-color: var(--button-bg) }
+.operations .selection-category-menu input[type=search] { width: 100% }
+.operations .selection-category-menu small { color: var(--muted); line-height: 1.5 }
+.operations .selection-options { overflow-y: auto; min-height: 0; overscroll-behavior: contain }
+.operations .selection-category-row {
+  display:grid; grid-template-columns: var(--xg-control-height,36px) minmax(0,1fr); align-items:start;
+}
+.operations .selection-category-row[data-depth="1"] { padding-inline-start: 18px }
+.operations .selection-category-row[data-depth="2"] { padding-inline-start: 36px }
+.operations .selection-category-row button {
+  display:grid; place-items:center; padding:0; border:0; color:var(--muted); background:transparent;
+}
+.operations .selection-category-row button:hover { background:var(--soft); color:var(--accent) }
+.operations .selection-category-row button::before {
+  content:""; width:6px; height:6px; border-bottom:2px solid; border-right:2px solid; transform:rotate(-45deg);
+}
+.operations .selection-category-row button[aria-expanded=true]::before { transform:rotate(45deg) }
+.operations .selection-options label {
+  display: flex; gap: 8px; grid-column:2; align-items: center; min-height: var(--xg-control-height,36px);
+  border-radius: var(--xg-control-radius,7px); padding: 4px 8px; cursor: pointer; overflow-wrap:anywhere;
+}
+.operations .selection-options label:is(:hover,:focus-within,:has(:checked,:indeterminate)) { color: var(--accent); background: var(--accent-wash) }
+.operations .selection-options input[type=checkbox] { flex:none; width: 16px; height: 16px; min-height: 16px; padding: 0; margin: 0; accent-color: var(--button-bg) }
 .operations .selection-options p { color: var(--muted); text-align: center; padding-block: 12px }
 .operations .selection-status { color: var(--xg-warning,var(--muted)); font-size: 13px }
 .operations .selection-tools { gap: 8px var(--web-pad); padding: var(--xg-row-pad,12px) var(--web-pad) }
@@ -107,7 +125,8 @@
   .operations .selection-sites span { gap: 4px; padding-inline: 0; font-size: 13px }
   .operations .selection-sites span, .operations .selection-tools label, .operations .selection-intro a,
   .operations .selection-fields :is(button,input), .operations .selection-results :is(button,select),
-  .operations .selection-options label, .operations .selection-category-menu input[type=search] { min-height: 44px }
+  .operations .selection-category-row { grid-template-columns:44px minmax(0,1fr) }
+  .operations .selection-options :is(label,button), .operations .selection-category-menu input[type=search] { min-height: 44px }
   .operations .selection-tools { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 8px }
   .operations .selection-tools button { width: 100% }
   .operations .selection-pages { gap: 8px }
