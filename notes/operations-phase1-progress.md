@@ -191,6 +191,15 @@
 - [官网广告页](https://vi.91jiguang.com/tk/ads)和[运营中心更新](https://www.91jiguang.com/changelog?product=hub)分别核对多店 GMV Max 计划、五项指标和 v2.8 的按日走势与明细。后续官网与 v3.3.2 插件分开记录。
 - 仅显式开启的本机服务可读模拟数据。四户五店共 18 个计划，支持计划筛选、排序、账户时区、跨币种显示、逐行同步时间和非 GMV Max 独立数据。真实广告户连接仍在 182，冲突及平台回执仍在 193。见[交接](operations-same-account-handoff.md#ops-ads-summary)和[验收](ui-acceptance-checklist.md#ops-ads-summary)。
 
+<a id="review-ad-batch"></a>
+
+## 第二十八批 · 批量调整已有广告计划
+
+2026-12-16。184 按本机模拟回执验收完成。193 的原站授权、冲突和实际回执仍缺依据。累计完成 122 项，剩 84 项，其中 12 项尚未实现。
+
+- [官网广告页](https://vi.91jiguang.com/tk/ads)和[运营中心 v2.5](https://www.91jiguang.com/changelog?product=hub)核对勾选计划、批量开关、日预算和 ROI 目标。一次最多改 50 个，计划详情未读、只能开关、非 ROI 出价和开关状态相同分别处理。
+- 先给出本机模拟确认清单，跨页选择、取消、同号跨户、一次部分失败与结果丢失后核对均单独验证。无真实接入或投放。见[交接](operations-same-account-handoff.md#ops-ad-batch)及[验收](ui-acceptance-checklist.md#ops-ad-batch)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

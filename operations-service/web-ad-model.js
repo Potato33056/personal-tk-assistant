@@ -27,6 +27,7 @@ export function adReport(data,requested) {
   const known=(a,c)=>selected.some(account=>account.id===a&&account.currency===c);
   if(!Array.isArray(data.plans)||!data.plans.every(p=>isId(p?.id)&&known(p.account,p.currency)&&
       typeof p.name==='string'&&data.shops.some(s=>s.id===p.shop)&&['on','balance','off','moved'].includes(p.state)&&
+      typeof p.roiBidding==='boolean'&&Number.isSafeInteger(p.revision)&&p.revision>=1&&
       typeof p.enabled==='boolean'&&typeof p.editable==='boolean'&&typeof p.hidden==='boolean'&&typeof p.detail==='boolean'&&
       (p.syncedAt===null||Number.isSafeInteger(p.syncedAt))&&isAmount(p.budget)&&isAmount(p.target)&&hasFields(p))||
       !allUnique(data.plans.map(identity)))bad();

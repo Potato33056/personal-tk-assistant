@@ -48,7 +48,8 @@ export function initialCampaigns(now) {
     ['8103','s5','13005','旧款夜灯',230,2.6,'off','old']
   ];
   return templates.map(([account,shop,id,name,budget,target,state='on',sample='normal'],index)=>({
-    account,shop,id,name,budget,target,enabled:state!=='off',balanceLow:state==='balance',
+    account,shop,id,name,budget,target,revision:1,enabled:state!=='off',balanceLow:state==='balance',
+    roiBidding:target!==null,
     editable:!['old','limited','moved','unknown'].includes(sample),detail:sample!=='unknown',
     syncedAt:sample==='unknown'?null:now-(index+1)*60000,sample,seed:index+2
   }));

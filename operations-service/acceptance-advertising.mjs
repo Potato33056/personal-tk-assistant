@@ -9,6 +9,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {chromium,testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {createOperationsService} from './server.mjs';
 import {fixture} from './acceptance-fixture.mjs';
+import {exerciseAdBatch} from '../tests/operations-ad-change-flow.mjs';
 
 const origin='http://127.0.0.1:18441',base=origin+'/tk/ads';
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
@@ -28,6 +29,25 @@ test('183/186: explicit loopback sample requires a website login, never a device
     await a.request('advertising/report',web,undefined,404);
     await a.request('advertising/report',web,{...filter,account:'x'},enabled?400:404);
     await a.request('advertising/connect',web,{},404);
+    const adjustment={id:randomUUID(),action:'budget',rows:[{account:'8101',id:'11001',value:170.31,revision:1}]};
+    for(const route of ['advertising/adjust','advertising/review']){
+      const command=route.endsWith('/review')?{id:adjustment.id}:adjustment;
+      await a.request(route,{...web,origin:'https://other.invalid'},command,403);
+      await a.request(route,{origin:web.origin},command,401);
+      await a.request('device/'+route,device,command,404);
+      await a.request(route,web,undefined,404);
+      const response=await a.request(route,web,command,enabled?200:404);
+      if(enabled)assert.equal(response.data.rows[0].outcome,'changed');
+    }
+    if(enabled){
+      const receipt=await a.request('advertising/adjust',web,adjustment);
+      assert.equal(receipt.data.rows[0].outcome,'changed');
+      await a.request('advertising/adjust',web,{...adjustment,rows:[{...adjustment.rows[0],value:101}]},409);
+      await a.request('advertising/adjust',web,{...adjustment,action:'delete'},400);
+      const result=await a.request('advertising/report',web,filter);
+      assert.equal(result.data.plans[0].revision,2);
+      assert.equal(result.data.plans[0].budget,170.31);
+    }
     await a.request('publishing/accounts',web,undefined,404);
     await a.request('logout',web,{});
     await a.request('advertising/report',web,filter,401);
@@ -47,11 +67,11 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
   t.after(()=>browser.close());
   const context=await browser.newContext({locale:'zh-CN',serviceWorkers:'block',viewport:{width:1440,height:900}});
   const errors=[],calls=[];
-  let hook;
+  let hook,adjustHook;
   await context.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method(),path=url.pathname;
     const read=method==='GET'&&(!path.startsWith('/api/')||path==='/api/v1/overview');
-    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',api+'report'].includes(path);
+    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',api+'report',api+'adjust',api+'review'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     if(path.startsWith('/api/'))calls.push(method+' '+path);
@@ -62,6 +82,7 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
       server.emit('request',req,{writeHead(code,h){status=code;headers=h;},end(body){resolve({status,headers,body});}});
     });
     if(path===api+'report'&&hook&&await hook(route,reply,JSON.parse(input)))return;
+    if([api+'adjust',api+'review'].includes(path)&&adjustHook&&await adjustHook(route,reply,JSON.parse(input)))return;
     await route.fulfill(reply);
   });
   if(context.routeWebSocket)await context.routeWebSocket('**/*',socket=>{errors.push('WebSocket');return socket.close();});
@@ -206,6 +227,7 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
     await choose('8102');
     assert.equal(await rows.count(),4);
   });
+  await exerciseAdBatch(t,{page,context,base,api,ready,at,calls,choose,fit,shot,intercept:f=>{adjustHook=f;}});
   await t.test('Response order, invalid replies, retry and expired login',async()=>{
     let release;
     const lock=new Promise(resolve=>{release=resolve;});

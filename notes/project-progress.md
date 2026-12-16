@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 02、07、29。** [批量调整已有计划](operations-same-account-handoff.md#ops-ad-batch)的[本机验收](ui-acceptance-checklist.md#ops-ad-batch)完成 184，累计 122 项，余 84 项。193 的真实授权、冲突和回执待证。
+
 **2026-12-16 · 总表 02、07、29。** [广告概览和日期明细](operations-same-account-handoff.md#ops-ads-summary)完成 183、186 的[本机模拟验收](ui-acceptance-checklist.md#ops-ads-summary)。累计 121 项，余 85 项。真实授权未接通，R10 未包含本批。
 
 **2026-12-16 · 总表 02、07、29。** [本机 R10](operations-same-account-handoff.md#ops-r10-local)按 `b6dbbca` 打包，完成 119 项，余 87 项。[本机预览、发布模拟与四版升级](ui-acceptance-checklist.md#ops-r10-local)已验证。广州和比特 R5 保持原样。

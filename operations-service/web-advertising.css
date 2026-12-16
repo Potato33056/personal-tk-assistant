@@ -62,8 +62,23 @@
 .operations .ad-days tr th:first-child { text-align:left }
 .operations .ad-work :is(.ad-days,.ad-plans) { max-height:clamp(260px,60dvh,720px); overflow:auto }
 .operations .ad-work th { position:sticky; top:0; z-index:1; background:var(--soft) }
-.operations .ad-work .ad-plans td:first-child { min-width:162px; max-width:244px; white-space:normal; overflow-wrap:anywhere }
-.operations .ad-work .ad-plans td:first-child b { font-weight:600 }
+.operations .ad-work .ad-plans td:nth-child(2) { min-width:162px; max-width:244px; white-space:normal; overflow-wrap:anywhere }
+.operations .ad-work .ad-plans td:nth-child(2) b { font-weight:600 }
+.operations .ad-work .ad-plans tr:has(:checked) { background:var(--accent-wash) }
+.operations .ad-work [data-ad-receipt]:empty,.operations .web-ad-adjust .ad-error:empty { display:none }
+.operations .ad-work [data-ad-receipt] { padding:var(--web-gap); border-radius:var(--xg-control-radius); background:var(--accent-wash) }
+.operations .ad-work [data-ad-receipt] li { overflow-wrap:anywhere }
+.operations .ad-work [data-ad-picked] { color:var(--accent); font-weight:600 }
+.operations .web-ad-adjust { width:min(970px,calc(100vw - 20px)) }
+.operations .web-ad-adjust .web-content { display:grid; gap:var(--web-gap); grid-template-columns:minmax(0,1fr) }
+.operations .web-ad-adjust .ad-error { color:var(--danger) }
+.operations .web-ad-adjust input[aria-invalid=true] { border-color:var(--danger) }
+.operations .web-ad-adjust input[type=number] { width:124px }
+.operations .ad-work .ad-targets { max-height:46dvh; overflow:auto }
+.operations .ad-work .ad-targets td small { max-width:190px; white-space:normal }
+.operations .web-ad-adjust footer > span { margin-inline-end:auto; font-size:13px }
+.operations .web-ad-adjust .ad-targets th { padding-block:9px }
+.operations .ad-work .web-ad-adjust .ad-targets td:first-child { white-space:normal; overflow-wrap:anywhere; min-width:132px; max-width:205px }
 .operations .ad-work .ad-status { font-weight:500 }
 .operations .ad-work .ad-on { color:var(--good) }
 .operations .ad-work .ad-off { color:var(--muted) }
@@ -76,6 +91,17 @@
   .operations .ad-cards { grid-template-columns:repeat(3,minmax(0,1fr)) }
 }
 @media(max-width:680px) {
+  .operations .ad-work .ad-targets table,.operations .ad-work .ad-targets tbody { display:block; width:100%; min-width:0 }
+  .operations .ad-work .ad-targets thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .operations .ad-work .ad-targets tr { display:grid; gap:6px; padding:12px 0; border-bottom:1px solid var(--line) }
+  .operations .ad-work .web-ad-adjust .ad-targets td[data-caption] {
+    display:block; position:relative; min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere;
+    padding:0 0 0 58px; border:0; height:auto; min-height:20px; text-align:left
+  }
+  .operations .ad-work .ad-targets td[data-caption]::before { content:attr(data-caption); position:absolute; left:0; color:var(--muted) }
+  .operations .ad-work .ad-targets td[data-caption]:has(input)::before { top:11px }
+  .operations .ad-work .ad-targets td[data-caption] input { width:min(124px,calc(100% - 38px)) }
+  .operations .ad-work .ad-targets td:first-child small { display:inline; margin-inline-start:8px }
   .operations .ad-cards { grid-template-columns:repeat(2,minmax(0,1fr)) }
   .operations .ad-card:first-child { grid-column:1/-1 }
   .operations .ad-work .ad-filter > :is(select,details,input) { width:100%; max-width:100% }
