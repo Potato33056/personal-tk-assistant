@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**2026-12-16 商品页风险徽标**　已复核 155、159、160 的同账号设置、同号商品跨站、停用与模拟撤权，见[交接](operations-same-account-handoff.md#ops-badge-clock)和[验收](ui-acceptance-checklist.md#ops-badge-clock)。星轨只显示已有检测证据。原版授权加载模式、实时检测源继续单列。
+
 **2026-12-16 违规筛选和截止**　已验 108、125、126 与[一期第十一批](operations-phase1-progress.md#review-violations)。保留两档待办的截止排序，列表只勾临期保持违规时间顺序。42 行演示区分处罚标签和原文，见[交接](operations-same-account-handoff.md#ops-violation-list)与[验收](ui-acceptance-checklist.md#ops-violation-list)。跨站代码、补查和 CSV 仍待核。
 
 **2026-12-16 侵权商品和判罚**　复核 125、161～163、165、172～174。按店切换统计和列表，商品可查同站历次判罚，品牌词可追溯来源。7 件商品共对应 9 张工单。见[交接](operations-same-account-handoff.md#ops-risk-view)及[验收](ui-acceptance-checklist.md#ops-risk-view)。未把演示命中、品牌提取或平台判罚当成真实服务能力。
@@ -105,7 +107,7 @@ P 代表本地 `tk-aurora-3.3.2-audit/recovered/` 中的原包恢复代码。B �
 | P3 | 原包 | 保证金 | B 7877～8020、72329。project/components/AccountPage__chance__agbwf.js 123 提到搁置后继续同步 |
 | P4 | 原包 | 在途和回款 | B 8022～8120、72329。结算四项、付款记录、覆盖起点与失败处理 |
 | P5 | 原包 | 自动商品同步 | modules/59afaef6fe178633bd75.js 13～49、e41b3b615418a0b9c2ec.js 238～288、ce4c9004861198d78044.js 58～182 |
-| P6 | 原包 | 商品风险 | project/hooks/useProductRiskBadges__chance__8IbbL.js 18～141、project/common/productRiskCache__background__ba1Sk.js 10～75、modules/53bf21c4bce1fcb47985.js 62～158 |
+| P6 | 原包 | 商品风险 | project/hooks/useProductRiskBadges__chance__8IbbL.js 18～141、project/common/productRiskCache__background__ba1Sk.js 10～124、modules/5e7daeaaf4ec56ee6d22.js 17～67、modules/53bf21c4bce1fcb47985.js 62～158 |
 | P7 | 原包 | 榜单嵌入 | modules/dd488c22b60832cbf13f.js 1305、1395，80b9e075cf8a4784337d.js 43～167。选品面板和外跳 |
 | P8 | 原包 | 国内同款 | C 136733～136748、148248～148333、149676～149694、156520～156552、159354～159363。图片和抽屉 |
 | P9 | 原包 | 检测与指纹 | project/common/productFingerprint__background__1PSGG.js、project/api/checkInfringement__background__91Cfn.js 97～221、project/common/infringementCache__chance__lCpjs.js 10～51 |

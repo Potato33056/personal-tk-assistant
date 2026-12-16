@@ -51,7 +51,9 @@ function fixture(session){
     calls.push([path,body]);
     if(path==='product-flags'){
       if(body)state.flags[body.name]=body.enabled;
-      return {...state.flags};
+      const result={...state.flags};
+      if(!body&&state.deferFlags)await state.deferFlags.promise;
+      return result;
     }
     if(path==='shops/status'){
       assert.deepEqual(body,{shop:state.site,productSite:true});
@@ -104,6 +106,54 @@ test('155/159/160 warm badge reads are scoped by account, grant, site and region
   await f.load();
   assert.equal(f.reads().length,8);
 });
+test('155/159/160 learning of a remote disable removes open badges across sites, even after a worker restart',async()=>{
+  const saved={};
+  const session={async get(){return {...saved};},async set(values){Object.assign(saved,values);},
+    async remove(key){delete saved[key];}};
+  const f=fixture(session);
+  assert.equal((await f.load()).enabled,true);
+  f.state.site={...store,region:'SG'};
+  f.state.frame.documentId='second';
+  assert.equal((await f.load({...target,tab:{...target.tab,id:10},documentId:'second'})).enabled,true);
+  const next=fixture(session);
+  next.state.flags.risk_badges_enabled=false;
+  assert.equal((await next.bridge.flags(account)).risk_badges_enabled,false);
+  assert.equal(next.reads().length,0);
+  assert.deepEqual(next.sent.map(([id,msg,options])=>[id,msg.clearOnly,options.documentId]),
+    [[9,true,'first'],[10,true,'second']]);
+  await next.bridge.flags(account);
+  assert.equal(next.sent.length,2,'a second disabled read must not resend the clear');
+});
+
+test('155/159 a remote disable invalidates an in-flight read and never stores its delayed result',async()=>{
+  const f=fixture();
+  f.state.defer=Promise.withResolvers();
+  const pending=f.load();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.reads().length,1);
+  f.state.flags.risk_badges_enabled=false;
+  await f.bridge.flags(account);
+  f.state.defer.resolve();
+  await assert.rejects(pending,{scopeChanged:true});
+  assert.deepEqual(f.data,{});
+  assert.equal(f.sent[0][1].clearOnly,true);
+});
+
+test('155 a delayed disabled settings query cannot hide a more recent local enable',async()=>{
+  const f=fixture();
+  await f.load();
+  f.state.flags.risk_badges_enabled=false;
+  f.state.deferFlags=Promise.withResolvers();
+  const read=f.bridge.flags(account);
+  await new Promise(resolve=>setImmediate(resolve));
+  const enable=f.bridge.flags(account,{name:'risk_badges_enabled',enabled:true});
+  await new Promise(resolve=>setImmediate(resolve));
+  f.state.deferFlags.resolve();
+  await Promise.all([read,enable]);
+  assert.equal(f.sent.at(-1)[1].clearOnly,false);
+  assert.equal((await f.load()).enabled,true);
+});
+
 test('159 a known grant is insufficient for a cached badge when the site becomes ambiguous',async()=>{
   for(const stale of [false,true]){
     const f=fixture();

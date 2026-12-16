@@ -49,7 +49,7 @@ export function createProductRiskBridge({chrome,storedSession,request,bindSeller
   const viewers=new Map(),queues=new Map();
   const session=chrome.storage.session;
   const viewKey='operationsRiskViewer:';
-  let revision=0;
+  let revision=0,observedBadges;
   const verify=async connection=>{
     const active=await storedSession();
     if(!connection?.credential||active?.credential!==connection.credential||active.origin!==connection.origin||
@@ -85,27 +85,33 @@ export function createProductRiskBridge({chrome,storedSession,request,bindSeller
   chrome.storage.onChanged?.addListener((changes,area)=>{
     if(area==='local'&&Object.hasOwn(changes,'operationsAccountSession')){
       revision++;
+      observedBadges=undefined;
       void notify(!changes.operationsAccountSession?.newValue?.credential);
     }
   });
 
   // Keep product reads/writes ordered without delaying unrelated health settings.
-  let writes=Promise.resolve();
+  let settings=Promise.resolve();
   async function flags(connection,patch){
-    const operation=writes.then(async()=>{
+    const operation=settings.then(async()=>{
       if(patch && (!flagFields.includes(patch.name)||typeof patch.enabled!=='boolean'))throw new Error('商品设置无效。');
       await verify(connection);
       const raw=await request(connection,'product-flags',patch);
       await verify(connection);
       if(!flagFields.every(key=>typeof raw?.[key]==='boolean'))throw new Error('服务未返回商品设置。');
       const result=Object.fromEntries(flagFields.map(key=>[key,raw[key]]));
-      if(patch?.name==='risk_badges_enabled'){
+      // Another device can turn badges off. Clear all registered documents
+      // once we observe that change, including after a worker restart. A
+      // settings read never enables automatic scans or refreshes other tabs.
+      const remoteOff=!result.risk_badges_enabled&&observedBadges!==false;
+      observedBadges=result.risk_badges_enabled;
+      if(patch?.name==='risk_badges_enabled'||remoteOff){
         revision++;
         await notify(!result.risk_badges_enabled);
       }
       return result;
     });
-    if(patch)writes=operation.catch(()=>{});
+    settings=operation.catch(()=>{});
     return operation;
   }
 

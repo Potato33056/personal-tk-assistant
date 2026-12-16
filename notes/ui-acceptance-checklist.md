@@ -4,6 +4,24 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-badge-clock"></a>
+
+## 2026-12-16 · 原商品页风险徽标和多站点缓存
+
+开发版 0.2.118。见[原包位置和实现范围](operations-same-account-handoff.md#ops-badge-clock)。使用本机独立的无头 Chrome、回环服务和临时数据库。检测证据由模拟数据提供。无真实卖家请求、外部检测、广告或付费操作。
+
+| 验收项 | 结果与记录 |
+| --- | --- |
+| 商品页交互 | 首次复现悬停与键盘展开两个面板。修复后 `node tests/native-product-tools-smoke.mjs` 16 项通过。Tab、Esc、回车、空格、触屏、外部点击、复用行、宽 320/390 像素、深浅色及跟随系统和两档密度均已复验。未改宿主勾选，无额外读取。见 `reports/native-product-tools-check.json`、`native-product-risk-dark.png`、`native-product-risk-320.png`。 |
+| 泰美同号 | `node operations-service/acceptance-commerce.mjs --badges`。两个模拟站共用首件商品编号，分别显示图片相似和标题相似。没有检测时间的站点不显示检测摘要。关闭、重开不重新提交商品。 |
+| 跨会话停用 | 首次复现第二会话关闭后已有标签页残留。修复后首次读回设置就清空两个页面。单独撤销模拟泰国授权后，重新打开仅泰国标签和缓存清空。美国站和已保存的两店快照不变。见 `reports/operations-commerce-4tmKDI/result.json`。 |
+| 自动测试 | 专项 44 项，含后台重启、延迟查询和已停用时的迟到回执。全量离线 1164 项通过。见 `reports/ops-1216-paired/badges-auth-1.log` 和 `badges-full-1.log`。 |
+| 关联回归 | 当前源码的 MV3 上传、丢回执、限流及人工验证通过，健康页 23 项含 11 次本地下载，外部请求为零。普通配套服务复测两站商品、保证金、在途、退款及词库通过。详见 `reports/ops-1216-paired/badges-{mv3,health,commerce}-1.log`、`reports/operations-commerce-wUjud7/result.json`。 |
+
+`node operations-service/acceptance-commerce.mjs --badges --natural` 另在普通本地服务验证实际经过 15 分钟与 1 小时。首轮在交互与跨会话修复前启动，第二轮使用修复后源码。按独立报告的检查点记录自然时间，和单测模拟时钟分开。
+
+原包真实检测源和授权加载模式未接入。未操作广州服务、比特 R5、真实店铺、TUN 或已有构建。
+
 <a id="ops-violation-list"></a>
 
 ## 2026-12-16 · 违规记录筛选、排序和处罚原文

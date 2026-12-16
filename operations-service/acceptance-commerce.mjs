@@ -1,6 +1,8 @@
 // Local-only paired test. No profile, data directory or service URL is accepted.
 // --natural adds real 5/15/30/60 minute failure recovery, 15 h metrics and
 // 20 h catalog checks. No clock is replaced, and no write is replayed.
+// --badges selects a separate two-site run. Add --natural for its 15 min
+// post-upload and 1 h regular cache windows, without starting a 20 h test.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -13,8 +15,10 @@ import {createOperationsService} from './server.mjs';
 import {chromium, testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {sites, catalog, merchantResponse, installCommerceTransport} from '../tests/operations-commerce-seller.mjs';
 import {checkCommerceWebsite} from '../tests/operations-commerce-website.mjs';
+import {badgeSellerHTML, checkCommerceBadges} from '../tests/operations-commerce-badges.mjs';
 
 const natural = process.argv.includes('--natural');
+const badges = process.argv.includes('--badges');
 const minute = 60_000;
 const hour = 60 * minute;
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -24,7 +28,7 @@ const directory = await fs.mkdtemp(path.join(reports, 'operations-commerce-'));
 const output = path.join(directory, 'result.json');
 const account = {username:'isolated-commerce', password:randomUUID()};
 const groups = ['identity','sps','growth','deposit','funds','health','violations'];
-const report = {mode:natural ? 'natural' : 'paired', started:Date.now(), checks:[], reads:[], calls:[], errors:[]};
+const report = {mode:(badges ? 'badges-' : '')+(natural ? 'natural' : 'paired'), started:Date.now(), checks:[], reads:[], calls:[], errors:[]};
 console.log(output);
 const db = new PGlite();
 let origin, service, context, control;
@@ -80,8 +84,8 @@ const listener = createServer(async (req,res) => {
 async function setup() {
   await new Promise((resolve,reject) => listener.once('error',reject).listen(0,'127.0.0.1',resolve));
   origin = 'http://127.0.0.1:' + listener.address().port;
-  // Use the normal service contracts and migration. Only the merchant is stubbed.
-  service = await createOperationsService({db, webOrigin:origin, ...account});
+  // Only the short badge test needs the fixture-only unbind operation.
+  service = await createOperationsService({db, webOrigin:origin, ...account,fixtureMode:badges&&!natural});
   const post = async (route, body, credential) => {
     const response = await fetch(origin + '/api/v1/device/' + route, {
       method:'POST', redirect:'error', body:JSON.stringify(body), headers:{
@@ -122,7 +126,8 @@ async function setup() {
     const site = sites.find(s => url.origin === s.origin);
     if (!site) {report.errors.push('Unexpected origin'); return route.abort();}
     if (url.pathname === '/favicon.ico') return route.fulfill({status:204});
-    if (url.pathname === '/product/manage') return route.fulfill({contentType:'text/html',body:'<main>本机模拟商品管理</main>'});
+    if (url.pathname === '/product/manage') return route.fulfill({contentType:'text/html',
+      body:badges ? badgeSellerHTML(site) : '<main>本机模拟商品管理</main>'});
     const json = merchant(site,url,request.method(),request.postData());
     return route.fulfill({status:json.code || 200,json});
   });
@@ -134,6 +139,7 @@ async function setup() {
     type:'OPERATIONS_LOGIN',accountOrigin:origin,accountUsername:account.username,origin,...account
   });
   assert.equal(login?.ok,true,login?.error);
+  return post;
 }
 async function clocks(site) {
   return control.evaluate(id => chrome.storage.local.get(null).then(data => {
@@ -281,10 +287,13 @@ async function naturalChecks(initial) {
 }
 
 try {
-  await setup();
-  const initial = await verifyInitial();
-  if (natural) await naturalChecks(initial);
+  const post = await setup();
+  if (badges) {
+    await checkCommerceBadges({account,actions,checkpoint,context,control,db,directory,groups,natural,
+      origin,post,read,report,saved,sleepTo});
+  } else if (natural) await naturalChecks(await verifyInitial());
   else {
+    await verifyInitial();
     const start = report.reads.length;
     const snapshots = await Promise.all(sites.map(saved));
     await checkCommerceWebsite({context,origin,account,directory,checkpoint});

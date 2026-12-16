@@ -136,8 +136,47 @@ function productActionIcon(action) {
 const riskSelector='[data-xg-native-risk]';
 function nativeRiskRows(doc,appearanceHost,signal){
   const nodes=new Map();
-  let result=null,risks=new Map();
-  const clear=()=>{for(const node of nodes.values())node.remove();nodes.clear();};
+  const win=doc.defaultView;
+  let result=null,risks=new Map(),opened=null;
+  function dismiss(){
+    if(!opened)return;
+    opened.removeAttribute('data-open');
+    opened.removeAttribute('aria-describedby');
+    opened=null;
+  }
+  function place(){
+    if(!opened)return;
+    const info=opened.firstElementChild,rect=opened.getBoundingClientRect();
+    if(!opened.isConnected||rect.bottom<=0||rect.top>=win.innerHeight||
+        rect.right<=0||rect.left>=win.innerWidth)return dismiss();
+    const top=rect.bottom+info.offsetHeight+8<=win.innerHeight?rect.bottom:rect.top-info.offsetHeight;
+    info.style.left=Math.max(8,Math.min(rect.left,win.innerWidth-info.offsetWidth-8))+'px';
+    info.style.top=Math.max(8,Math.min(top,win.innerHeight-info.offsetHeight-8))+'px';
+  }
+  function show(badge){
+    if(badge!==opened){
+      dismiss();
+      opened=badge;
+      badge.dataset.open='true';
+      badge.setAttribute('aria-describedby',badge.querySelector('ul').id);
+    }
+    place();
+  }
+  const clear=()=>{dismiss();for(const node of nodes.values())node.remove();nodes.clear();};
+  win.addEventListener('resize',place,{signal});
+  doc.addEventListener('scroll',place,{signal,capture:true,passive:true});
+  doc.addEventListener('pointerdown',event=>{
+    if(opened&&!opened.contains(event.target))dismiss();
+  },{signal,capture:true});
+  doc.addEventListener('keydown',event=>{
+    if(!opened||event.defaultPrevented||event.key!=='Escape')return;
+    const badge=opened;
+    if(badge.contains(event.target)){
+      event.preventDefault();event.stopPropagation();
+      if(event.target!==badge)badge.focus({preventScroll:true});
+    }else if(event.target!==doc.body&&event.target!==doc.documentElement)return;
+    dismiss();
+  },{signal});
   function appearance(){
     if(!appearanceHost)return;
     const tokens=doc.defaultView.getComputedStyle(appearanceHost);
@@ -148,6 +187,7 @@ function nativeRiskRows(doc,appearanceHost,signal){
       }
       node.style.setProperty('--xg-badge-pad',appearanceHost.dataset.xgDensity==='compact'?'1px 5px':'2px 6px');
     }
+    place();
   }
   if(appearanceHost){
     const observer=new doc.defaultView.MutationObserver(appearance);
@@ -162,7 +202,10 @@ function nativeRiskRows(doc,appearanceHost,signal){
     if(risk.removed)badge.dataset.removed='true';
     badge.textContent=high?'疑似侵权':'风险提示';
     badge.tabIndex=0;
+    badge.setAttribute('role','group');
+    badge.setAttribute('aria-label',badge.textContent+'，商品 '+risk.product_id);
     const info=doc.createElement('span'),head=doc.createElement('b'),list=doc.createElement('ul');
+    list.id='xg-product-reasons-'+crypto.randomUUID();
     head.textContent=high?'疑似侵权原因':'风险提示原因';
     const reasons=risk.reasons?.length?[...risk.reasons]:[high?'与判罚商品高度相似':'与判罚商品部分相似'];
     if(risk.removed)reasons.push('该商品已下架 / 删除');
@@ -178,14 +221,22 @@ function nativeRiskRows(doc,appearanceHost,signal){
     link.textContent='去运营中心查看';
     info.append(head,list,link);
     badge.append(info);
-    const place=()=>{
-      const rect=badge.getBoundingClientRect(),win=doc.defaultView;
-      info.style.left=Math.max(8,Math.min(rect.left,win.innerWidth-info.offsetWidth-8))+'px';
-      info.style.top=(rect.bottom+info.offsetHeight+8<=win.innerHeight?rect.bottom:Math.max(8,rect.top-info.offsetHeight))+'px';
-    };
-    badge.addEventListener('mouseenter',place);
-    badge.addEventListener('focusin',place);
-    badge.addEventListener('click',event=>event.stopPropagation());
+    badge.addEventListener('mouseenter',()=>show(badge));
+    badge.addEventListener('mouseleave',()=>{
+      if(opened===badge&&!badge.contains(doc.activeElement))dismiss();
+    });
+    badge.addEventListener('focusin',()=>show(badge));
+    badge.addEventListener('focusout',event=>{
+      if(opened===badge&&!badge.contains(event.relatedTarget))dismiss();
+    });
+    badge.addEventListener('keydown',event=>{
+      if(event.target!==badge||!['Enter',' '].includes(event.key))return;
+      event.preventDefault();event.stopPropagation();show(badge);
+    });
+    badge.addEventListener('click',event=>{
+      event.stopPropagation();
+      if(event.target===badge)show(badge);
+    });
     element.after(badge);
     nodes.set(element,badge);
   }
@@ -193,6 +244,7 @@ function nativeRiskRows(doc,appearanceHost,signal){
     for(const [element,node] of nodes){
       if(!element.isConnected||node!==element.nextElementSibling||
           node.dataset.xgNativeRisk!==element.textContent?.split(':')[1]?.trim()){
+        if(opened===node)dismiss();
         node.remove();nodes.delete(element);
       }
     }
@@ -241,12 +293,13 @@ export function mountNativeProductTools(host,{bridge,isCurrent=()=>host.isConnec
     ${riskSelector}{display:inline-flex; margin-left:6px; border-radius:4px; padding:var(--xg-badge-pad,2px 6px);
       font:600 12px/16px system-ui; white-space:nowrap; cursor:help; background:var(--xg-warning-wash,#fff3df); color:var(--xg-warning,#9b5600)}
     ${riskSelector}[data-level="high"]{background:var(--xg-danger-wash,#fdeef0); color:var(--xg-danger,#bf3541)}
-    ${riskSelector}[data-removed]:not(:hover,:focus-within){opacity:.65}
+    ${riskSelector}[data-removed]:not([data-open]){opacity:.65}
+    ${riskSelector}:focus-visible,${riskSelector} a:focus-visible{outline:2px solid var(--xg-accent,#285ed1);outline-offset:2px}
     ${riskSelector}>span{display:none;position:fixed;z-index:2147483646;box-sizing:border-box;
       width:min(300px,calc(100vw - 16px));max-height:50vh;overflow:auto;white-space:normal;
       padding:12px;border-radius:8px;border:1px solid var(--xg-line,#e2e7ef);color:var(--xg-ink,#17243b);
       background:var(--xg-surface,#fff);font:400 13px/20px system-ui;text-align:left;overflow-wrap:anywhere;box-shadow:0 4px 14px #10243d26}
-    ${riskSelector}:is(:focus-within,:hover)>span{display:block}
+    ${riskSelector}[data-open]>span{display:block}
     ${riskSelector} ul{list-style:disc;margin:6px 0;padding-left:18px}
     ${riskSelector} a{color:var(--xg-accent,#285ed1);text-decoration:underline}`;
   const riskRows=nativeRiskRows(doc,appearanceHost,signal);
