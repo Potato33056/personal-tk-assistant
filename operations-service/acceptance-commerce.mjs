@@ -3,6 +3,8 @@
 // 20 h catalog checks. No clock is replaced, and no write is replayed.
 // --badges selects a separate two-site run. Add --natural for its 15 min
 // post-upload and 1 h regular cache windows, without starting a 20 h test.
+// --limits isolates a deposit flow limit vs a statement limit. --natural
+// waits one hour before the previously blocked metrics can be read again.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -16,9 +18,13 @@ import {chromium, testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {sites, catalog, merchantResponse, installCommerceTransport} from '../tests/operations-commerce-seller.mjs';
 import {checkCommerceWebsite} from '../tests/operations-commerce-website.mjs';
 import {badgeSellerHTML, checkCommerceBadges} from '../tests/operations-commerce-badges.mjs';
+import {checkCommerceLimits} from '../tests/operations-commerce-limits.mjs';
 
 const natural = process.argv.includes('--natural');
 const badges = process.argv.includes('--badges');
+const limits = process.argv.includes('--limits');
+assert.ok(process.argv.slice(2).every(arg=>['--natural','--badges','--limits'].includes(arg))&&!(badges&&limits),
+  'Use one paired scenario at a time');
 const minute = 60_000;
 const hour = 60 * minute;
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -28,7 +34,7 @@ const directory = await fs.mkdtemp(path.join(reports, 'operations-commerce-'));
 const output = path.join(directory, 'result.json');
 const account = {username:'isolated-commerce', password:randomUUID()};
 const groups = ['identity','sps','growth','deposit','funds','health','violations'];
-const report = {mode:(badges ? 'badges-' : '')+(natural ? 'natural' : 'paired'), started:Date.now(), checks:[], reads:[], calls:[], errors:[]};
+const report = {mode:(badges ? 'badges-' : limits ? 'limits-' : '')+(natural ? 'natural' : 'paired'), started:Date.now(), checks:[], reads:[], calls:[], errors:[]};
 console.log(output);
 const db = new PGlite();
 let origin, service, context, control;
@@ -55,6 +61,10 @@ function merchant(site, url, method, body) {
   report.reads.push(entry);
   try {
     const data = merchantResponse(site, url, method, body);
+    if (limits && site.limitedPath === url.pathname) {
+      entry.status = 429;
+      return {code:429, data:null};
+    }
     if (!data) entry.failed = true;
     return {code:data ? 0 : 500, data};
   } catch (error) {
@@ -188,7 +198,8 @@ async function read(site, due, catalogMode = '') {
     assert.ok(stamps.every(t => t >= start && t <= Date.now()));
     assert.equal(new Set(stamps).size,1);
   }
-  for (const key of groups.filter(group => !due.includes(group))) assert.deepEqual(row.summary[key], before.summary[key]);
+  // A first visit may be interrupted before later groups have ever been read.
+  for (const key of groups.filter(group => !due.includes(group))) assert.deepEqual(row.summary[key], before.summary?.[key]);
   if (catalogMode) {
     assert.equal(row.mode,catalogMode);
     assert.deepEqual(row.items.map(p => [p.product_id,p.title]),catalog(site).map(p => [p.product_id,p.product_name]));
@@ -291,6 +302,8 @@ try {
   if (badges) {
     await checkCommerceBadges({account,actions,checkpoint,context,control,db,directory,groups,natural,
       origin,post,read,report,saved,sleepTo});
+  } else if (limits) {
+    await checkCommerceLimits({actions,checkpoint,groups,natural,read,report,saved,sleepTo});
   } else if (natural) await naturalChecks(await verifyInitial());
   else {
     await verifyInitial();

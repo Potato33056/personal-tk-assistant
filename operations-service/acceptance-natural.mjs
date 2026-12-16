@@ -1,5 +1,6 @@
 // Short preflight by default. --natural also waits for the unmodified 900-minute
 // Chrome alarms. No time travel, remote device option or real merchant traffic.
+// --five runs the separate shared-account concurrency test on this computer.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
@@ -11,9 +12,12 @@ import {PGlite} from '@electric-sql/pglite';
 import {chromium,testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {HEALTH_SYNC_INTERVAL} from '../src/operations-model.js';
 import {createOperationsService} from './server.mjs';
+import {checkFiveProfiles} from '../tests/operations-five-profiles.mjs';
 
 const natural=process.argv.includes('--natural');
-assert.ok(process.argv.slice(2).every(s=>s==='--natural'));
+const five=process.argv.includes('--five');
+assert.ok(process.argv.slice(2).every(s=>s==='--natural'||s==='--five')&&!(natural&&five),
+  'Run the two-profile alarm and the five-profile concurrency scenarios separately');
 const minute=60_000;
 assert.equal(HEALTH_SYNC_INTERVAL,900*minute);
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -22,11 +26,17 @@ const executablePath=testChromeExecutable(reports);
 const directory=await fs.mkdtemp(path.join(reports,'operations-clock-'));
 const output=path.join(directory,'result.json');
 const account={username:'local-clock',password:randomUUID()};
-const report={mode:natural?'natural':'preflight',profiles:2,physicalComputers:1,started:Date.now(),checks:[],events:[]};
 const devices=[
   {region:'US',id:'9007199254740993001',score:204},
-  {region:'TH',id:'9007199254740993002',score:205}
+  {region:'TH',id:'9007199254740993002',score:205},
+  ...(five?[
+    {region:'MY',id:'9007199254740993002',score:206},
+    {region:'PH',id:'9007199254740993003',score:207},
+    {region:'VN',id:'9007199254740993004',score:208}
+  ]:[])
 ].map(device=>({...device,origin:'https://seller-'+device.region.toLowerCase()+'.tiktok.com'}));
+const report={mode:five?'five-profiles':natural?'natural':'preflight',profiles:devices.length,
+  physicalComputers:1,started:Date.now(),checks:[],events:[]};
 const alarm='operations-health-sync';
 const record=(type,region='',details={})=>report.events.push({at:Date.now(),type,region,...details});
 const count=(type,region)=>report.events.filter(row=>row.type===type && (!region || row.region===region)).length;
@@ -95,9 +105,10 @@ let service,origin;
 const listener=createServer((req,res)=>{
   if(!service){res.writeHead(503);res.end();return;}
   const url=new URL(req.url,origin);
-  const match=/^\/__clock\/(TH|US)(\/.*)$/.exec(url.pathname);
+  const match=/^\/__clock\/([A-Z]{2})(\/.*)$/.exec(url.pathname);
   if(match){
     const d=devices.find(x=>x.region===match[1]);
+    if(!d){res.writeHead(404);return res.end();}
     if(match[2]==='/alarm'){
       record('alarm',d.region);
       res.writeHead(204);
@@ -186,7 +197,11 @@ async function setup(d) {
   // A new login schedules its own regular alarm. Give it a margin after
   // binding, so the first periodic check occurs beyond this site's due time.
   await send('LOGOUT');
-  await wait(3000);
+  return {visit,times,send,login,d,initial};
+}
+
+async function resume(station) {
+  const {login,times,initial,visit,d}=station;
   await login();
   const resumed=await times();
   assert.equal(resumed.nextSyncAt,initial.nextSyncAt);
@@ -197,7 +212,7 @@ async function setup(d) {
   await wait(1200);
   await seen.close();
   assert.equal(count('read-0',d.region),1);
-  return {visit,times,send,d,initial:await times()};
+  station.initial=await times();
 }
 
 async function saved() {
@@ -279,22 +294,33 @@ try{
   service=await createOperationsService({db,webOrigin:origin,...account,fixtureMode:true});
   const stations=[];
   for(const d of devices){
-    stations.push(await setup(d));
+    const station=await setup(d);
+    stations.push(station);
+    if(!five){
+      await wait(3000);
+      await resume(station);
+    }
     checkReads(d,1);
-    await checkpoint(d.region+' initial bind, single sync, sign-out and sign-in with original interval');
+    await checkpoint(d.region+' initial bind, single sync, sign-out'+(five?'':' and sign-in with original interval'));
+  }
+  if(five){
+    await wait(3000);
+    await Promise.all(stations.map(resume));
+    await checkpoint('Five independent Chrome profiles signed in concurrently and retained their original intervals.');
   }
   const before=await saved();
-  assert.deepEqual(Object.keys(before),['TH','US']);
+  assert.deepEqual(Object.keys(before),devices.map(d=>d.region).sort());
   for(const {d,send} of stations){
     assert.equal(before[d.region].sequence,1);
     assert.equal(before[d.region].score,d.score);
     assert.ok(before[d.region].times.every(t=>t===before[d.region].finishedAt));
-    assert.equal((await send('OVERVIEW')).shops.length,2);
+    assert.equal((await send('OVERVIEW')).shops.length,devices.length);
   }
   for(const station of stations)station.initial=await station.times();
   report.clocks=stations.map(s=>({region:s.d.region,...s.initial}));
   report.before=before;
-  await checkpoint('Both profiles share two snapshots. Merchant tabs closed, periodic alarms scheduled at 900 minutes');
+  if(five)await checkFiveProfiles({stations,before,saved,checkReads,checkpoint,db});
+  else await checkpoint('Both profiles share two snapshots. Merchant tabs closed, periodic alarms scheduled at 900 minutes');
   if(natural)await naturalChecks(stations,before);
   report.passed=true;
 }catch(error){
