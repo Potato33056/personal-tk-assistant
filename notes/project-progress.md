@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 29 的保证金和回款。** [增补 136、138、148](operations-inventory-items.md)已验演示冻结合计、封店与搁置筛选，以及一笔英国演示回款跨过北京月初。见[交接](operations-same-account-handoff.md#ops-freeze-view)和[验收](ui-acceptance-checklist.md#ops-freeze-view)。账户算法、比特 R5 和已交付 R7 均未改。
+
 **2026-12-16 · 总表 30 的商品预检。** [增补 155、156、158](operations-inventory-items.md)复核同店并发、切站、关停和手动读取优先。实测 60 秒后同一模拟店只完成一次，另一站未确认回执保留。见[交接](operations-same-account-handoff.md#ops-product-preflight)与[验收](ui-acceptance-checklist.md#ops-product-preflight)。授权线路未接，未开启商家页自动读取，未改已交付的 R7。
 
 **2026-12-16 · 总表 02、07、29、30、32 的并发与实测时间。** [第十二批](operations-phase1-progress.md#review-five)在同一台电脑的五份独立配置核对同账号并发、混选恢复和站点隔离。两份配置满 6 小时各重查开关。另验 15 分钟和 1 小时风险缓存、分项退避及[限流后的恢复](operations-same-account-handoff.md#ops-paired-checks)。[验收](ui-acceptance-checklist.md#ops-paired-checks)保留实体机和长周期待办，广州及比特 R5 未动。

@@ -49,6 +49,51 @@ test('103,135–139: eight shops, seven by default, two due, active scope and pe
   assert.match(render(due),/平台判定不足额/);
 });
 
+test('103/136–138: the published demo subtotal is separate from store balances, closed stores and account data',()=>{
+  for(const [options,visible,groups] of [[{},7,3],[{closed:'yes'},1,3],[{closed:'no'},6,3],
+    [{shelf:'active'},7,2],[{withdraw:'full'},1,3],[{issue:'due'},2,2]]) {
+    const scope=query('deposits',options);
+    assert.equal(scope.total,visible);
+    assert.equal(scope.groups.length,groups);
+    const usd=scope.groups.find(g=>g.currency==='USD');
+    assert.equal(usd.sampleFrozen,units('90'));
+    assert.equal(usd.frozen,units('120'));
+    assert.equal(usd.locked,units('90'));
+    assert.match(render(scope),/六家演示店的冻结明细合计 120\.00 美金/);
+  }
+  const us=shops.find(s=>s.region==='US');
+  const edited=structuredClone(shops);
+  edited.find(s=>s.region==='PH').summary.deposit.value.deposit_account.margin_freeze_amount='45';
+  for(const scope of [query('deposits',{},shops,false),query('deposits',{shelf:'only'}),
+    query('deposits',{},shops.filter(s=>s!==us)),query('deposits',{},shops.map(s=>s===us?{...s,key:'another'}:s)),
+    query('deposits',{},edited),query('deposits',{},shops.map(s=>s===us?shops[0]:s))]) {
+    assert.equal(scope.groups.some(g=>g.sampleFrozen!=null),false);
+    assert.doesNotMatch(render(scope),/演示店的冻结明细/);
+  }
+  assert.equal(query('deposits',{},edited).groups.find(g=>g.currency==='USD').frozen,units('135'));
+  assert.equal(query('deposits',{},shops,false).groups.find(g=>g.currency==='USD').frozen,units('120'));
+});
+
+test('148/149: the moving public sample rolls exactly one GB payment into November at Beijing midnight',()=>{
+  const scope=time=>{
+    const at=Date.parse('2026-12-16T'+time+'+08:00');
+    return websiteScope(demoShops(at),{page:'funds'},at,{demo:true});
+  };
+  const before=scope('12:54:59.999'),after=scope('12:55:00'),afternoon=scope('15:05');
+  const uk=result=>result.rows.find(row=>row.shop.region==='GB');
+  assert.equal(before.summary.previous,units('95311.35'));
+  assert.equal(uk(before).previous.count,4);
+  for(const result of [after,afternoon]){
+    assert.equal(result.summary.estimate,units('111043.10'));
+    assert.equal(result.summary.current,units('44906.36'));
+    assert.equal(result.summary.previous,units('97678.99'));
+    assert.equal(uk(result).previous.count,5);
+    assert.equal(uk(result).previous.sum,units('10435.41'));
+    assert.equal(uk(result).previous.sum-uk(before).previous.sum,units('2367.64'));
+    assert.equal(result.rows.reduce((n,r)=>n+r.entry.value.funds.payouts.length,0),85);
+  }
+});
+
 test('135–152: the labelled eight-site snapshot reconciles original amounts, eligible shops and both Beijing months',()=>{
   const at=Date.parse('2026-12-16T11:47+08:00'),list=demoShops(at);
   const scope=(page,opts={},demo=true)=>websiteScope(list,{page,...opts},at,{demo});

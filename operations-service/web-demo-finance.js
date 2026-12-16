@@ -1,6 +1,6 @@
 // Only the labelled public demo uses this snapshot. Keep the amounts, replace
 // identifiers and roll dates by the same offset as the rest of the demo.
-import {fundsRow, units, toCny} from './web-money.js';
+import {financeScope, fundsRow, units, toCny} from './web-money.js';
 
 export const demoRates=Object.freeze({USD:'6.70',THB:'0.2085',MYR:'1.62',PHP:'0.1225',
   VND:'0.000283',SGD:'5.52',IDR:'0.000448',GBP:'8.94'});
@@ -120,10 +120,25 @@ const deposits={
   VN:[90,90,'2026-04-20T09:10'], GB:[0,400,'2025-11-11T13:50'],
   TH:[0], ID:[0]
 };
+// The public example has two independent figures. Do not infer a rule about
+// closed shops or pending transactions from a single currency subtotal.
+const frozenUsd={SG:0,US:0,MY:0,PH:30,VN:90,TH:0};
+export function demoFinanceScope(shops,view,now) {
+  const scope=financeScope(shops,view,now,demoRates,demoFundsRow);
+  if(!scope.deposit)return scope;
+  const usd=scope.groups.find(g=>g.currency==='USD');
+  if(!usd || usd.missing || usd.count!==Object.keys(frozenUsd).length)return scope;
+  const matches=Object.entries(frozenUsd).every(([region,amount])=>scope.base.some(row=>
+    row.shop.key==='demo-'+region && row.shop.region===region && row.currency==='USD' &&
+    row.frozen===units(String(amount))));
+  if(matches)usd.sampleFrozen=units('90');
+  return scope;
+}
+
 function sampleDeposit(region,now,observedAt) {
   const currency=region==='GB'?'GBP':region==='ID'?'IDR':'USD';
   const [balance,topUp,when]=deposits[region];
-  const frozen=region==='PH'?30:region==='VN'?90:0;
+  const frozen=frozenUsd[region]??0;
   const flows=[];
   function flow(type,status,delta,time) {
     const create_time=relative(now,time);

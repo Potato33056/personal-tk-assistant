@@ -166,7 +166,7 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .operations .money-stats .ops-stat strong { overflow-wrap: anywhere }
 .operations [data-money-tip] { cursor:help }
 .operations [data-money-tip] :is(b,strong) { text-decoration:underline dotted var(--muted) 1px; text-underline-offset:4px }
-.operations .money-stores [data-money-tip] { border:0; padding:0; text-align:right; white-space:nowrap; font-weight:inherit }
+.operations :is(.money-stores,.money-currencies) [data-money-tip] { border:0; padding:0; text-align:right; white-space:nowrap; font-weight:inherit }
 .operations .money-stores > table > :is(thead,tbody) > tr > :nth-child(n+3):nth-child(-n+6),
 .operations .money-funds > table > :is(thead,tbody) > tr > :nth-child(7) { text-align:right }
 .operations .money-stores [data-money-tip] small { display:block }

@@ -4,6 +4,17 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-freeze-view"></a>
+
+## 2026-12-16 · 资金演示与登录账户隔离
+
+[136、138、148](operations-inventory-items.md)对应[两次公开演示复核](operations-same-account-handoff.md#ops-freeze-view)。模拟环境沿用看板和数据表、金额提示、主题和密度控件。
+
+- `tests/operations-finance-web.test.mjs` 共 16 项通过。复验默认、只看封店、只看未封店、不含搁置、已提取和待补缴。缺店、重复站点、替换店、改金额、本人模式均无演示汇总。月初前一毫秒与恰好零点，相差一笔英国回款，总笔数始终 85。
+- `node tests/operations-web-ui-smoke.mjs` 共 26 项、417 组尺寸、109 张截图。深浅、跟随系统、标准和紧凑密度回归。核对明细 7、1、6 行及仅搁置时英镑一组。悬停、Tab、Esc、轻触可查看和关闭演示差额说明。见 `reports/operations-web-ui/` 中的 `deposits-wide-2560.png`、`deposits-dark.png`、`deposits-dark-compact-320.png` 与 `deposits-frozen-touch-390.png`。
+- `node operations-service/acceptance-commerce.mjs --partial` 和 `node operations-service/acceptance-menu.mjs` 通过。两站模拟店首读失败、仅有回款、新余额搭配旧流水等场景均保留各自时间。演示、账号菜单和换肤无额外商家读取。见 `reports/operations-commerce-Ytr1W0/result.json`。
+- `npm.cmd test` 共 1180 项通过，未跳过。日志见 `reports/ops-1216-paired/freeze-*.log`。206 项工作簿与逐行进度一致，验证汇总、公式、筛选和原格式。不将演示差额当作本人规则。
+
 <a id="ops-product-preflight"></a>
 
 ## 2026-12-16 · 静默商品同步预检

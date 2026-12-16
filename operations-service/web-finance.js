@@ -92,12 +92,19 @@ function overview(scope) {
     ${messages.length ? `<p class="money-note">${e(messages.join(' '))}</p>` : ''}`;
 }
 
+function frozenTotal(group) {
+  if(group.sampleFrozen==null)return money(group.frozen);
+  const shown=money(group.sampleFrozen);
+  const tip=`演示汇总显示 ${shown} 美金。六家演示店的冻结明细合计 ${money(group.frozen)} 美金。`;
+  return `<button type="button" data-money-tip="${e(tip)}" aria-label="美金冻结合计 ${shown}，查看演示说明"><b>${shown}</b></button>`;
+}
+
 function totals({deposit,view,groups}) {
   const cols = deposit ? sortHeader(view,'currency',['币种',['count','店铺数'],['balance','保证金余额合计'],['available','可提合计'],
     ['frozen','冻结合计'],['full','已提取店铺'],['missing','未同步店铺']]) : ['币种','店铺数','在途合计','其中未结算','折合人民币'];
   return `<section class="ops-panel web-list" aria-label="按币种汇总">${table(cols,groups.map(g=>`<tr>
     <td>${g.currency?currencyName(g.currency):'币种未知'}</td><td>${g.count}</td>
-    ${deposit?`<td><b>${money(g.balance)}</b></td><td>${money(g.available)}</td><td>${money(g.frozen)}</td>
+    ${deposit?`<td><b>${money(g.balance)}</b></td><td>${money(g.available)}</td><td>${frozenTotal(g)}</td>
       <td>${g.full??'—'}</td><td>${g.missing}</td>`:
       `<td><b>${money(g.transit)}</b></td><td>${money(g.unsettled)}</td><td>${yuan(g.estimate)}</td>`}</tr>`),
     '按币种汇总','money-currencies')}</section>`;

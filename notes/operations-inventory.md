@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**2026-12-16 资金演示复查**　136、138、148 已验封店和搁置对两张表的不同影响。仅完整演示的美元冻结合计显示 90，可查看明细合计 120。两次演示的上月回款差额与英国单笔一致。见[逐项说明](operations-inventory-items.md)、[交接](operations-same-account-handoff.md#ops-freeze-view)和[验收](ui-acceptance-checklist.md#ops-freeze-view)。账户计价与付款状态仍待核。
+
 **2026-12-16 商品预检**　155、156、158 已区分原包设置、账号授权、完整缓存和预检时间。独立模拟服务按实际 60 秒验收一次，辅助边界用离线时钟。见[交接](operations-same-account-handoff.md#ops-product-preflight)与[验收](ui-acceptance-checklist.md#ops-product-preflight)。156 仍为部分实现，未启用商家页的自动读取。
 
 **2026-12-16 同机并发及自然计时**　[第十二批](operations-phase1-progress.md#review-five)复核 03、09、43、45、87 和增补 128、129、132、143、159。五份配置独立，健康开关、风险缓存和限流分别计时。见[交接](operations-same-account-handoff.md#ops-paired-checks)和[验收](ui-acceptance-checklist.md#ops-paired-checks)。未用同机结果替代实体机验证。

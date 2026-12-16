@@ -3,7 +3,7 @@ import {shopState} from '../src/operations-ui.js';
 import {healthCountryName} from '../src/shop-health-model.js';
 import {healthScore, linkCount, storeLabels, webMetrics} from './web-metrics.js';
 import {depositRow, financeScope} from './web-money.js';
-import {demoRates, demoFundsRow} from './web-demo-finance.js';
+import {demoFinanceScope} from './web-demo-finance.js';
 
 export const pages = {home:'数据大盘', intro:'功能介绍', shops:'店铺管理', health:'健康与评价',
   deposits:'保证金管理', funds:'在途资金', violations:'违规记录',products:'侵权商品',keywords:'侵权词库','penalty-library':'判罚库与品牌词',
@@ -192,7 +192,7 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
   if (restrictedPages.has(view.page))return {view,now};
   if (['products','keywords','penalty-library'].includes(view.page)) return {shops,stores:shops,view,now,demo};
   if (['deposits','funds'].includes(view.page)) return demo ?
-    financeScope(shops,view,now,demoRates,demoFundsRow) : financeScope(shops,view,now);
+    demoFinanceScope(shops,view,now) : financeScope(shops,view,now);
   const term = (view.page === 'violations' ? view.storeQuery : view.keyword)?.toLowerCase();
   const selected = shops.filter(shop => {
     // The public sample lists the shelved shop in the chooser only. Retain

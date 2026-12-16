@@ -882,6 +882,30 @@ try {
   await el('.money-list [data-ops-reset]').click();
   assert.equal(await moneyRows.count(),7);
   assert.deepEqual(await figures(),['¥12,194.00','8','1','1']);
+  const demoFrozen=el('.money-currencies [data-money-tip]');
+  assert.equal(await demoFrozen.innerText(),'90.00');
+  await demoFrozen.hover();
+  await assertTipFits();
+  assert.match(await tips.innerText(),/冻结明细合计 120\.00 美金/);
+  await page.keyboard.press('Escape');
+  await hidden(tips);
+  await page.mouse.move(1,1);
+  for(const [closed,count,amount] of [['yes',1,'90.00'],['no',6,'30.00']]){
+    await moneyFilter('closed').selectOption(closed);
+    assert.equal(await moneyRows.count(),count);
+    assert.equal(await demoFrozen.innerText(),'90.00');
+    const cells=await moneyRows.locator('td:nth-child(5)').allInnerTexts();
+    assert.deepEqual(cells.map(s=>s.split('\n')[0]).filter(s=>s!=='0.00'),[amount]);
+  }
+  await moneyFilter('closed').selectOption('');
+  await demoFrozen.focus();
+  await demoFrozen.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await assertTipFits();
+  assert.match(await tips.innerText(),/演示汇总显示 90\.00 美金/);
+  await page.keyboard.press('Escape');
+  await hidden(tips);
+  assert.equal(await demoFrozen.evaluate(node=>node===document.activeElement),true);
   await rateButton.hover();
   await assertTipFits();
   assert.match(await tips.innerText(),/1 美金 ≈ 6\.70 元/);
@@ -900,6 +924,7 @@ try {
   assert.equal(await moneyRows.count(),8);
   await moneyFilter('shelf').selectOption('only');
   assert.equal(await moneyRows.count(),1);
+  assert.equal(await demoFrozen.count(),0);
   await moneyDetail('GB').click();
   await shown(demoDetailMarker());
   assert.match(await activeDialog().innerText(),/RF-GB-01/);
@@ -1014,6 +1039,18 @@ try {
       assert.deepEqual(await sample.locator('.money-stats strong').allTextContents(),view==='funds'?
         ['¥111,043.10','¥44,906.36','¥95,311.35','1']:['¥12,194.00','8','1','1']);
       await picture(view+'-wide-2560');
+      if(view==='deposits'){
+        await sample.setViewportSize({width:390,height:760});
+        await sample.locator('.money-currencies [data-money-tip]').tap();
+        await tip.waitFor();
+        assert.match(await tip.innerText(),/冻结明细合计 120\.00 美金/);
+        const rect=await tip.boundingBox();
+        assert.ok(rect.x>=0 && rect.y>=0 && rect.x+rect.width<=390 && rect.y+rect.height<=760);
+        await picture('deposits-frozen-touch-390');
+        await sample.touchscreen.tap(4,4);
+        await tip.waitFor({state:'hidden'});
+        await sample.setViewportSize({width:2560,height:1306});
+      }
       if(view==='funds') {
         await sample.setViewportSize({width:390,height:760});
         assert.equal(await wide.locator('.money-shop-head').evaluateAll(rows=>rows.every(head=>{
@@ -1052,6 +1089,7 @@ try {
     await sample.touchscreen.tap(4,4);
     await penaltyText.waitFor({state:'hidden'});
     assert.equal(state.requests.length,before);
+    checks.push('演示冻结合计和明细独立，按是否封店与搁置筛选，悬停、键盘与触屏可核对两组金额');
     checks.push('12 月 16 日模拟快照两张资金宽屏表、两月回款和 390 像素触摸查看在途、选店和处罚原文');
   } finally {
     await touch.close();
