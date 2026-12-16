@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**2026-12-16 健康和评价**　复核 123、124 和[一期第十批](operations-phase1-progress.md#review-photos)。按筛选切店，详情取最近五条，全部记录另查，评价图可放大后原位返回。见[交接](operations-same-account-handoff.md#ops-health-detail)与[验收](ui-acceptance-checklist.md#ops-health-detail)。共享字段与进度分类不变。
+
 **2026-12-16 资金页**　复核 135～138、140、147～154。按店查看在途四项及摘要原时间。演示 8 店、8 币种、85 笔回款，详见[交接](operations-same-account-handoff.md#ops-money-view)和[验收](ui-acceptance-checklist.md#ops-money-view)。WD 逐店冻结与币种汇总差 30 美元，真实算法待证。更新 Excel 及逐项说明，未改变完成分类。
 
 **2026-12-16 选店和统计**　已复核 100、102、103、105、107、108、110、113～116、118～123、126。原站演示的全店汇总、筛选结果和演示行分别核实，见[交接](operations-same-account-handoff.md#ops-shop-scope)和[验收](ui-acceptance-checklist.md#ops-shop-scope)。已同步 206 项 Excel。演示数字只校准样本，原包字段和账号规则各自留证。
@@ -41,7 +43,7 @@
 | W0 | 首页 | [数据大盘](https://vi.91jiguang.com/tk) | 公开演示 | 已有 | 96～98、100～111 | 公开有独立待办、四卡、资金、差评、风险、四图及最近违规 |
 | WI | 首页 | [功能介绍](https://vi.91jiguang.com/tk/intro) | 公开页面 | 已有 | 99 | 可旋转地球、分主题示例与页面跳转 |
 | WS | 店铺 | [店铺管理](https://vi.91jiguang.com/tk/shops) | 公开演示 | 已有 | 115～122 | 在用7店、搁置1店，链接、SPS和需关注标签 |
-| WH | 店铺 | [健康与评价](https://vi.91jiguang.com/tk/health) | 公开演示 | 已有 | 123、124 | 严重违规分组、差评率、未回复和详情 |
+| WH | 店铺 | [健康与评价](https://vi.91jiguang.com/tk/health) | 公开演示 | 已有 | 123、124 | 严重违规、差评率、未回复、最近五条、切店及评价图片 |
 | WD | 店铺 | [保证金管理](https://vi.91jiguang.com/tk/deposits) | 公开演示 | 已有 | 130～142 | 切换提取状态，展开两家店的流水与退款 |
 | WF | 店铺 | [在途资金](https://vi.91jiguang.com/tk/funds) | 公开演示 | 已有 | 143～154 | 核对两类金额提示、按币种和逐店表、行内回款 |
 | WV | 风控 | [违规记录](https://vi.91jiguang.com/tk/violations) | 公开演示 | 已有 | 125、126 | 全部与严重、期限、处罚标签、详情和CSV入口 |

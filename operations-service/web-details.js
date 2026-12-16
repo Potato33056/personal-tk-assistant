@@ -1,4 +1,4 @@
-import {operationsEscape as e, sectionStatus, recordCount, reviewImages} from '../src/operations-ui.js';
+import {operationsEscape as e, sectionStatus, recordCount} from '../src/operations-ui.js';
 import {operationsTimestamp} from '../src/operations-model.js';
 import {suggestionContent} from '../src/shop-health-suggestion.js';
 import {shopName, officialName, shopCode, regionName, appealLabel, records, pageUrl} from './web-filters.js';
@@ -8,6 +8,8 @@ import {deadlineText} from './web-charts.js';
 import {picture} from './web-products.js';
 
 const recent = (rows,key) => [...rows].sort((a,b) => operationsTimestamp(b[key]) - operationsTimestamp(a[key]));
+const recentLimit = 5;
+const isNegative = r => [1,2].includes(Number(r.star_level));
 const shopLink = (shop,page) => e(pageUrl(page,{shop:shop.key}));
 const field = (label,value) => `<dt>${label}</dt><dd>${e(value ?? '—')}</dd>`;
 const reply = record => record.is_replied === true ? '已回复' : record.is_replied === false ? '未回复' : '回复状态未知';
@@ -68,39 +70,80 @@ function violation(shop,r,now,products) {
       ${r.enforcement_plan_id ? field('执法 ID',r.enforcement_plan_id) : ''}</dl>
     <div class="web-note">违规最近同步 ${sectionStatus(shop.snapshot?.violations,when)}</div>`;
 }
-function reviewItem(r) {
-  const images = reviewImages(r);
-  const product=[r.product_name,r.product_id,r.sku_specification || r.sku_id].filter(Boolean).join(' · ');
-  return `<article class="web-item">
-    ${product ? `<b class="web-product">${e(product)}</b>` : ''}
-    ${images ? `<div class="web-images">${images}</div>` : ''}
-    <div class="web-between"><strong>${e(r.star_level)} 星差评</strong><span>${reply(r)} · ${when(r.review_time)}</span></div>
+// The same host allowlist as product details controls all automatic loads.
+// An HTTPS address outside that list stays an explicit, user-opened link.
+function imageLink(url,label) {
+  return `<a href="${e(url)}" target="_blank" rel="noopener noreferrer">${e(label)}</a>`;
+}
+function reviewImage(source,title,caption,label) {
+  const media = typeof source === 'number' ? {illustration:source} : {image_url:source,title};
+  const thumbnail = picture(media);
+  if(!thumbnail) return imageLink(source,label);
+  return `<button type="button" data-review-zoom="${e(title)}" data-caption="${e(caption)}"
+    aria-label="放大${e(label)} · ${e(title)}">${thumbnail}</button>`;
+}
+function reviewItem(r,demo) {
+  const valid = url => typeof url === 'string' && /^https:\/\//i.test(url);
+  const sample = demo && r.sampleImages;
+  const main = sample ? sample.main : valid(r.product_image_url) && r.product_image_url;
+  const photos = sample ? sample.photos : Array.isArray(r.review_image_urls) ? r.review_image_urls.filter(valid) : [];
+  const title = r.product_name || '商品主图';
+  const id = r.product_id ? '商品 ID '+r.product_id : '';
+  const sku = r.sku_specification || r.sku_id;
+  const meta = [id,sku && 'SKU '+sku].filter(Boolean).join(' · ');
+  const product = main || r.product_name || meta;
+  return `<article class="web-item web-review">
+    ${product ? `<div class="product-cell">
+      ${main ? reviewImage(main,title,id,'商品图片') : ''}
+      <div>${r.product_name ? `<b class="web-product">${e(r.product_name)}</b>` : ''}${meta ? `<small>${e(meta)}</small>` : ''}</div>
+    </div>` : ''}
+    <div class="web-between"><strong>${e(r.star_level ?? '—')} 星${isNegative(r)?'差评':''}</strong><span>${reply(r)} · ${when(r.review_time)}</span></div>
     <p class="web-original">${e(r.review_text || '暂无评价内容')}</p>
+    ${photos.length ? `<div class="product-cell review-photos">${photos.map((photo,i)=>
+      reviewImage(photo,`买家图片 ${i+1} / ${photos.length}`,r.product_name,'评价图片 '+(i+1))).join('')}</div>` : ''}
     ${r.reply_text ? `<p class="web-original">店铺回复　${e(r.reply_text)}</p>` : ''}
     <small>订单 ID ${e(r.order_id || '—')} · 评价 ID ${e(r.review_id)}</small></article>`;
 }
+function enableReviewImages(host,dialog) {
+  // Delegation also covers newly painted review tabs and shop changes.
+  dialog.addEventListener('error',event=>{
+    const zoom = event.target.closest('[data-review-zoom]');
+    if(zoom) zoom.outerHTML = imageLink(event.target.src,'图片未加载，查看原图');
+  },true);
+  dialog.addEventListener('click',event=>{
+    const zoom = event.target.closest('[data-review-zoom]');
+    if(!zoom) return;
+    const image = zoom.querySelector('img,svg').cloneNode(true);
+    const {reviewZoom,caption} = zoom.dataset;
+    const viewer = openDialog(host,zoom,reviewZoom,
+      `${caption?`<p>${e(caption)}</p>`:''}${image.src?imageLink(image.src,'查看原图'):''}`,'catalog-image');
+    image.addEventListener('error',()=>image.replaceWith('图片未加载。'),{once:true});
+    viewer.querySelector('.web-content').prepend(image);
+  });
+}
 function unrepliedRows(scope,shop,all) {
-  return scope.view.unreplied === '1' ? scope.byStore.get(shop.key).unreplied : all.filter(r=>r.is_replied === false);
+  return scope.view.unreplied === '1' ? scope.byStore.get(shop.key).unreplied : all.filter(r=>isNegative(r) && r.is_replied === false);
 }
 function reviewList(shop,tab,scope) {
   // Only the rating counts accompany non-negative reviews. Never generate
   // individual rows from the counts or silently discard older saved records.
   const section = shop.snapshot?.reviews;
   const all = recent(records(shop,'reviews'),'review_time');
-  const groups = {negative:all.filter(r=>[1,2].includes(Number(r.star_level))),unreplied:recent(unrepliedRows(scope,shop,all),'review_time'),all};
+  const groups = {negative:all.filter(isNegative),unreplied:recent(unrepliedRows(scope,shop,all),'review_time'),all};
   const choices = {negative:'差评',unreplied:'未回复差评',all:'全部评价'};
   const list = groups[tab];
-  return `<div class="operations-controls" role="group" aria-label="评价范围">
+  return `<p>${e(officialName(shop))} · ${e(regionName(shop))}</p>
+    <div class="operations-controls" role="group" aria-label="评价范围">
     ${Object.entries(choices).map(([key,name])=>`<button type="button" data-review-tab="${key}" aria-pressed="${key===tab}">${name} ${Array.isArray(section?.records)?groups[key].length:'—'}</button>`).join('')}</div>
     <p class="web-note">${scope.view.unreplied === '1' ? '未回复差评只计近 30 天待办。' : ''}按评价时间从新到旧。全部评价仅展示已同步的明细，中评和好评只同步数量。</p>
     <small>中评 ${e(section?.neutral_review_count ?? '—')} · 好评 ${e(section?.positive_review_count ?? '—')} · 最近同步 ${sectionStatus(section,when)}</small>
-    ${list.length ? list.map(reviewItem).join('') : `<p>${noRecords(section)}</p>`}`;
+    ${list.length ? list.map(r=>reviewItem(r,scope.demo)).join('') : `<p>${noRecords(section)}</p>`}`;
 }
 function healthDetail(shop,scope) {
   const {violations,reviews,stats} = shop.snapshot || {};
   const score = healthScore(shop);
-  const list = recent(records(shop,'violations'),'create_time');
-  const negative = recent(records(shop,'reviews'),'review_time');
+  const list = recent(records(shop,'violations'),'create_time').slice(0,recentLimit);
+  const negative = recent(records(shop,'reviews').filter(isNegative),'review_time');
   const unread = unrepliedRows(scope,shop,negative).length;
   const rate = stats?.value?.total_rate;
   return `<p>${e(officialName(shop))} · ${e(regionName(shop))} · 健康分 ${e(score?.value ?? '—')}
@@ -115,7 +158,7 @@ function healthDetail(shop,scope) {
     <div class="web-between"><h3>最近差评</h3>
       <button type="button" data-ops-reviews="${e(shop.key)}">${Array.isArray(reviews?.records) ? '未回复 '+unread+' 条，' : ''}看全部评价 →</button></div>
     <small>最近同步 ${sectionStatus(reviews,when)}</small>
-    ${negative.length ? negative.map(reviewItem).join('') : `<p>${noRecords(reviews)}</p>`}`;
+    ${negative.length ? negative.slice(0,recentLimit).map(r=>reviewItem(r,scope.demo)).join('') : `<p>${noRecords(reviews)}</p>`}`;
 }
 
 // Native nested dialogs keep Escape and focus local to the active level.
@@ -163,6 +206,7 @@ export function confirmShelf(host, button, {binding, sites}, onConfirm) {
 
 function openHealth(host,button,scope,shop) {
   const dialog = openDialog(host,button,shopName(shop),'','health');
+  enableReviewImages(host,dialog);
   const footer = document.createElement('footer');
   footer.innerHTML = '<span></span><button type="button" data-step="-1">上一家</button><button type="button" data-step="1">下一家</button>';
   dialog.append(footer);
@@ -205,6 +249,7 @@ export function handleDetails(host,scope,button) {
   }
   if (opsReviews || shopReviews) {
     const dialog = openDialog(host,button,shopName(shop)+' 的评价',reviewList(shop,'negative',scope),'reviews');
+    enableReviewImages(host,dialog);
     dialog.addEventListener('click',event=>{
       const tab = event.target.closest('[data-review-tab]')?.dataset.reviewTab;
       if(!tab) return;

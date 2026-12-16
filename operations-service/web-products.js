@@ -23,7 +23,10 @@ const art=[
   'M17 17h30l-4 39H21z M15 11h34v6H15z M25 34c0-9 14-9 14 0s-14 9-14 0 M32 11V5h12',
   'M8 23h48l-5 29H13z M18 33h28 M19 40h26 M24 22V12h16v10',
   'M14 9h36v46H14z M21 9v46 M28 21h15 M28 29h10 M9 18h8 M9 32h8 M9 45h8',
-  'M16 24a16 16 0 0 1 32 0v16a16 16 0 0 1-32 0z M32 8v21 M16 30h32 M32 18v4'
+  'M16 24a16 16 0 0 1 32 0v16a16 16 0 0 1-32 0z M32 8v21 M16 30h32 M32 18v4',
+  // Local review samples, lid from above and the cup on its side.
+  'M6 32a26 26 0 1 0 52 0a26 26 0 1 0-52 0 M12 32a20 20 0 1 0 40 0a20 20 0 1 0-40 0 M31 18h8 M24 37l11-8-2 7 9-6',
+  'M9 16h6v32H9z M15 17l40 4v22l-40 4 M9 32H4V18 M35 25a7 7 0 1 0 0 14a7 7 0 1 0 0-14'
 ];
 export function picture(p) {
   if(Number.isInteger(p.illustration)&&art[p.illustration])return `<svg class="sample-product tone-${p.illustration%4}" viewBox="0 0 64 64" aria-hidden="true">

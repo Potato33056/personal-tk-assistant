@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 29 的健康与评价。** 专项 123、124 和[一期第十批](operations-phase1-progress.md#review-photos)已复验按当前列表切店、最近各五条、完整列表与主图晒图放大。未新增买家字段，中好评只同步计数。见[交接](operations-same-account-handoff.md#ops-health-detail)和[验收](ui-acceptance-checklist.md#ops-health-detail)。广州及比特 R5 不变。
+
 **2026-12-16 · 总表 29 的运营中心资金页面。** 专项 135～138、140、147～154 已复核资金选择范围、单店在途四项、退款与两月到账。8 店演示与本人数据分开，原站冻结汇总存在差异。见[交接](operations-same-account-handoff.md#ops-money-view)、[验收](ui-acceptance-checklist.md#ops-money-view)和[专项进度](operations-inventory-items.md)。保留本人汇率、数字枚举、标记与导出待核。未改广州及比特 R5。
 
 **2026-12-16 · 总表 02、07、29 相关的运营中心网页。** 已按 7 店公开演示复核店名直达、管理页与健康页分组、资金合计、42 条违规分布及三页分页。见[交接](operations-same-account-handoff.md#ops-shop-scope)、[本机验收](ui-acceptance-checklist.md#ops-shop-scope)和[专项进度](operations-inventory-items.md)。保留真实账号状态、差评率和金额口径待核。广州与比特 R5 保持原状。

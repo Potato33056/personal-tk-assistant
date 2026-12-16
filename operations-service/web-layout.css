@@ -208,6 +208,12 @@ main.operations {
 .operations .sample-product.tone-1 { color:var(--good); background:var(--xg-success-wash,var(--soft)) }
 .operations .sample-product.tone-2 { color:var(--xg-warning,#9b5600); background:var(--xg-warning-wash,#fff3df) }
 .operations .sample-product.tone-3 { color:var(--muted); background:var(--soft) }
+.operations .web-review .product-cell { min-width:0; gap:10px }
+.operations .web-review .product-cell button { width:46px; height:46px }
+.operations .web-review .product-cell small { display:block; color:var(--muted) }
+.operations .web-review .review-photos { flex-wrap:wrap; gap:8px }
+.operations :is(.web-item,.web-catalog-image h2,.web-catalog-image .web-content) { overflow-wrap:anywhere; min-width:0 }
+.operations .web-catalog-image .web-content { text-align:center }
 .operations .product-actions { display:grid; justify-items:start; gap:6px; min-width:132px }
 .operations .product-reasons { min-width:154px; line-height:1.8 }
 .operations .product-reasons button,.operations .product-actions button {

@@ -44,6 +44,10 @@ function shop(name, region, sellerId, score, {violations = [], reviews = [], ign
     }};
 }
 
+const penaltyImage='https://p.tiktokcdn.com/local-fixture/penalty.png';
+const buyerImage='https://p.ibyteimg.com/local-fixture/buyer.png?x=1&v=2';
+const brokenImage='https://p.tiktokcdn-us.com/local-fixture/gone.png';
+const manualImage='https://p.tiktokcdn.com.invalid/local-fixture/manual.png';
 const first = shop('清迈松露生活馆', 'TH', duplicateSeller, 217, {
   violations: [
     violation('模糊图片', '泰国店颜色描述缺失', 1),
@@ -53,12 +57,13 @@ const first = shop('清迈松露生活馆', 'TH', duplicateSeller, 217, {
     violation('不可申诉', '泰国店无申诉资格', 1, {record_id: '7512300100000000005', can_appeal: false})
   ],
   reviews: [
-    review('泰国店收到的颜色偏深', 1, false),
-    review('泰国店已回复的包装反馈', 2, true, {review_id: '7312200100000000002'}),
+    review('泰国店收到的颜色偏深', 1, false, {product_id:'9900112233445566778',product_image_url:penaltyImage,
+      review_image_urls:['',null,buyerImage,'javascript:void(0)',manualImage,brokenImage]}),
+    review('泰国店已回复的包装反馈', 2, true, {review_id: '7312200100000000002',
+      product_name:'<img src="/must-not-load"> '+ 'x'.repeat(72),product_image_url:buyerImage}),
     review('泰国店早于待办窗口的未回复评价', 31, false, {review_id: '7312200100000000003'})
   ]
 });
-const penaltyImage='https://p.tiktokcdn.com/local-fixture/penalty.png';
 first.penaltyProducts=[
   {record_id:duplicateViolation,product_id:'9900112233445566778',title:'模拟水杯 · 海蓝 / 350 ml',image_url:penaltyImage},
   {record_id:duplicateViolation,product_id:'9900112233445566779',title:'<img src="/must-not-load"> '+ 'x'.repeat(72),image_url:null},
@@ -102,8 +107,9 @@ async function routeFixture(route) {
   const request = route.request();
   const url = new URL(request.url());
   const method = request.method();
-  if(request.url()===penaltyImage && method==='GET' && request.resourceType()==='image') {
+  if([penaltyImage,buyerImage,brokenImage].includes(request.url()) && method==='GET' && request.resourceType()==='image') {
     assert.equal(request.headers().referer,undefined);
+    if(request.url()===brokenImage) return route.fulfill({status:404,body:''});
     return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" fill="#ebf5ff"/><path fill="#20669c" d="M23 23h34l-5 44H28zM21 14h38v6H21z"/></svg>'});
   }
   if (url.origin === origin) {
@@ -374,6 +380,8 @@ try {
   assert.deepEqual(state.requests,[guestRead,guestRead]);
   await page.reload();
   await el('[data-ops-health="demo-SG"]').click();
+  assert.ok(await activeDialog().locator('[data-step="-1"]').isDisabled());
+  assert.equal(await activeDialog().locator('[data-ops-reviews]').innerText(),'未回复 0 条，看全部评价 →');
   await activeDialog().locator('[data-ops-record="V-SG-0"]').click();
   await activeDialog().locator('[data-penalty-image]').click();
   await shown(activeDialog().locator('svg'));
@@ -382,8 +390,71 @@ try {
     await page.keyboard.press('Escape');
     await shown(el(selector+':focus'));
   }
+  {
+    const ph=el('[data-ops-health="demo-PH"]');
+    await ph.click();
+    const detail=el('dialog.web-health');
+    assert.equal(await detail.locator('footer span').innerText(),'第 5 / 7 家');
+    assert.deepEqual(await detail.locator('[data-ops-record]').evaluateAll(nodes=>nodes.map(n=>n.dataset.opsRecord)),
+      ['V-PH-0','V-PH-1','V-PH-2','V-PH-3','V-PH-4']);
+    assert.equal(await detail.locator('.web-review').count(),5);
+    assert.equal(await detail.locator('[data-review-zoom]').count(),9);
+    assert.equal(await detail.locator('.web-review').last().getByText(/R-PH-4/).count(),1);
+    await detail.locator('.web-review').first().locator('[data-review-zoom]').first().click();
+    await shown(activeDialog().locator('svg'));
+    assert.equal(await activeDialog().locator('h2').innerText(),'便携水杯');
+    assert.equal(await activeDialog().locator('p').innerText(),'商品 ID P-PH-0');
+    await page.keyboard.press('Escape');
+    await shown(detail.locator('[data-review-zoom]:focus'));
+    await detail.locator('[data-ops-reviews]').click();
+    const reviews=el('dialog.web-reviews');
+    assert.deepEqual(await reviews.locator('[data-review-tab]').allInnerTexts(),['差评 11','未回复差评 5','全部评价 11']);
+    assert.equal(await reviews.locator('.web-review').count(),11);
+    await capture('reviews-demo-light');
+    await reviews.locator('[data-review-tab=unreplied]').click();
+    assert.equal(await reviews.locator('.web-review').count(),5);
+    const photo=reviews.locator('.review-photos button').last();
+    await photo.focus();
+    const scroll=()=>reviews.locator('.web-content').evaluate(n=>n.scrollTop);
+    const before=await scroll();
+    await photo.press('Enter');
+    assert.equal(await dialogs().count(),3);
+    assert.equal(await activeDialog().locator('h2').innerText(),'买家图片 2 / 2');
+    assert.equal(await activeDialog().locator('p').innerText(),'便携水杯');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await activeDialog().locator('h2').innerText(),'买家图片 2 / 2');
+    await capture('review-photo-light');
+    await page.keyboard.press('Escape');
+    await shown(reviews.locator('[data-review-zoom]:focus'));
+    assert.equal(await scroll(),before);
+    assert.equal(await reviews.locator('[aria-pressed=true]').getAttribute('data-review-tab'),'unreplied');
+    await page.keyboard.press('Escape');
+    await shown(detail.locator('[data-ops-reviews]:focus'));
+    for(const [region,count,unread] of [['VN',5,6],['ID',1,1]]) {
+      await detail.locator('[data-step="1"]').click();
+      assert.equal(await detail.locator('.web-review').count(),count);
+      assert.match(await detail.locator('.web-review').first().innerText(),new RegExp('R-'+region+'-0'));
+      assert.match(await detail.locator('[data-ops-reviews]').innerText(),new RegExp('未回复 '+unread+' 条'));
+      assert.equal(await detail.locator('.web-content').evaluate(n=>n.scrollTop),0);
+    }
+    assert.ok(await detail.locator('[data-step="1"]').isDisabled());
+    await page.keyboard.press('Escape');
+    await shown(el('[data-ops-health="demo-PH"]:focus'));
+    await ph.click();
+    await detail.locator('a[href="/tk/violations?shop=demo-PH"]').click();
+    await expectPath('/tk/violations',{shop:'demo-PH'});
+    assert.equal(await el('[data-ops-record]').count(),8);
+    await page.goBack();
+    await expectPath('/tk/health');
+    await shown(ph);
+  }
   await el('[data-quick-filter=kind][value=severe]').click();
   assert.equal(await el('[data-ops-health]').count(),3);
+  await el('[data-ops-health="demo-PH"]').click();
+  assert.equal(await activeDialog().locator('footer span').innerText(),'第 2 / 3 家');
+  await page.keyboard.press('Escape');
+  await hidden(activeDialog());
+  checks.push('123、124 最近各五条，完整八条违规和十一条评价，未回复与切店首尾，主图、晒图和三层焦点');
   await el('[data-quick-filter=kind][value=""]').click();
   await el('[data-sort=health]').click();
   assert.equal(await el('[data-ops-health]').first().getAttribute('data-ops-health'),'demo-VN');
@@ -875,8 +946,12 @@ try {
   assert.equal(await demoHealth.count(), 1);
   await demoHealth.click();
   await shown(demoDetailMarker());
+  assert.ok(await activeDialog().locator('[data-step="-1"]').isDisabled());
+  assert.ok(await activeDialog().locator('[data-step="1"]').isDisabled());
   await activeDialog().locator('[data-ops-reviews]').click();
   await shown(activeDialog().locator('[data-review-tab=unreplied]'));
+  assert.equal(await activeDialog().locator('[aria-pressed=true]').getAttribute('data-review-tab'),'negative');
+  assert.deepEqual(await activeDialog().locator('[data-review-tab]').allInnerTexts(),['差评 6','未回复差评 1','全部评价 6']);
   await shown(demoDetailMarker());
   await page.keyboard.press('Escape');
   await shown(activeDialog().locator('[data-ops-reviews]'));
@@ -1064,12 +1139,24 @@ try {
   await shown(activeDialog().getByText(first.name, {exact: false}).first());
   await activeDialog().getByRole('button', {name: '下一家'}).click();
   await shown(activeDialog().getByText(second.name, {exact: false}).first());
+  assert.equal(await activeDialog().locator('[data-review-zoom]').count(),0);
   await activeDialog().getByRole('button', {name: '上一家'}).click();
   await shown(activeDialog().getByText(first.name, {exact: false}).first());
   await activeDialog().locator('[data-ops-reviews]').click();
   await shown(activeDialog().locator('[data-review-tab=negative]'));
   await activeDialog().locator('[data-review-tab=unreplied]').click();
   await shown(activeDialog().getByText('泰国店收到的颜色偏深'));
+  assert.equal(await activeDialog().locator('.review-photos button').count(),1);
+  assert.equal(await activeDialog().locator('.review-photos button').getAttribute('data-review-zoom'),'买家图片 1 / 3');
+  await shown(activeDialog().getByRole('link',{name:'图片未加载，查看原图'}));
+  assert.equal(await activeDialog().getByRole('link',{name:'评价图片 2'}).getAttribute('href'),manualImage);
+  assert.equal(await activeDialog().getByRole('link',{name:'评价图片 2'}).getAttribute('rel'),'noopener noreferrer');
+  assert.equal(await activeDialog().locator('a[href^=javascript]').count(),0);
+  await activeDialog().locator('.review-photos img').click();
+  assert.equal(await activeDialog().locator('img').getAttribute('src'),buyerImage);
+  assert.equal(await activeDialog().getByRole('link',{name:'查看原图'}).getAttribute('href'),buyerImage);
+  await page.keyboard.press('Escape');
+  await shown(activeDialog().locator('.review-photos button:focus'));
   assert.match(await activeDialog().locator('[data-review-tab=unreplied]').innerText(), /未回复差评\s*1$/);
   assert.equal(await activeDialog().getByText('泰国店早于待办窗口的未回复评价').count(), 0);
   assert.equal(await activeDialog().getByText('泰国店已回复的包装反馈').count(), 0);
@@ -1080,6 +1167,13 @@ try {
   await capture('review-detail');
   await page.setViewportSize({width: 320, height: 768});
   await overflow('review-detail-dark-compact', 320);
+  assert.ok(await activeDialog().locator('.web-content').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+  await activeDialog().locator('.web-review').nth(1).locator('[data-review-zoom]').click();
+  await overflow('review-image-dark-compact',320);
+  assert.match(await activeDialog().locator('h2').innerText(),/^<img src=/);
+  assert.equal(await activeDialog().locator('h2 img').count(),0);
+  await page.keyboard.press('Escape');
+  await shown(activeDialog().locator('[data-review-zoom]:focus'));
   await page.keyboard.press('Escape');
   await shown(activeDialog().locator('[data-ops-reviews]'));
   await page.keyboard.press('Escape');

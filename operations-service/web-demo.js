@@ -23,6 +23,8 @@ export function demoShops(now) {
     const reviews = Array.from({length:[1,6,4,9,11,8,1][index]}, (_, n) => ({
       review_id:'R-' + region + '-' + n, review_time:now - (n + 1) * day, star_level:1 + n % 2,
       is_replied:n >= [0,1,2,3,5,6,1][index], product_name:'便携水杯', product_id:'P-' + region + '-' + n,
+      sku_specification:n % 2 ? '浅蓝 / 350 ml' : '青绿 / 480 ml',
+      sampleImages:{main:4,photos:n % 3 === 0 ? [8,9] : []},
       review_text:n % 2 ? '收到的颜色与图片不同。' : '杯盖有划痕。',
       reply_text:n >= [0,1,2,3,5,6,1][index] ? '已收到您的反馈，我们会核对商品。' : ''
     }));
