@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29、35。** [广告账户连接](operations-same-account-handoff.md#ops-ad-connections)及[联动验收](ui-acceptance-checklist.md#ops-ad-connections)已验。第 182 项转为部分实现，完成 131，剩 75。第 80 项正式解绑尚未实现。
+
 **2026-12-17 · 总表 29、35。** [模拟发布账号连接与撤销](operations-same-account-handoff.md#ops-publisher-connections)及[双页回归](ui-acceptance-checklist.md#ops-publisher-connections)已验。第 194 项改为部分实现。完成 131，剩 75，其中 2 项尚未实现。
 
 **2026-12-17 · 总表 07、29、30、32。** [处罚商品补查](operations-same-account-handoff.md#ops-penalty-flow)及[同号隔离](ui-acceptance-checklist.md#ops-penalty-flow)已用给定清单验证。第 73 项改为部分实现，125、163、172 仍缺真实来源。完成 131，余 75，其中 3 项尚未实现。

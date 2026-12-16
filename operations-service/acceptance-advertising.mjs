@@ -14,6 +14,7 @@ import {exerciseCenters} from '../tests/operations-ad-center-flow.mjs';
 import {exerciseStudio} from '../tests/operations-ad-studio-flow.mjs';
 import {exercisePostLink} from '../tests/operations-ad-posts-flow.mjs';
 import {exerciseRules} from '../tests/operations-ad-rules-flow.mjs';
+import {exerciseConnections} from '../tests/operations-ad-connections-flow.mjs';
 
 const origin='http://127.0.0.1:18441',base=origin+'/tk/ads';
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
@@ -98,13 +99,13 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
   t.after(()=>browser.close());
   const context=await browser.newContext({locale:'zh-CN',serviceWorkers:'block',viewport:{width:1440,height:900}});
   const errors=[],calls=[];
-  let hook,adjustHook,centerHook,studioHook,ruleHook;
+  let hook,adjustHook,centerHook,studioHook,ruleHook,connectionHook;
   await context.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method(),path=url.pathname;
     const read=method==='GET'&&(!path.startsWith('/api/')||path==='/api/v1/overview'||
       /^\/api\/v1\/publishing\/(accounts|times|records)$/.test(path));
     const write=method==='POST'&&['/api/v1/login','/api/v1/logout',api+'report',api+'adjust',api+'review',api+'center',
-      api+'studio',api+'submit',api+'receipt',api+'rules',api+'rules-preview',api+'rules-change',api+'rules-receipt'].includes(path);
+      api+'studio',api+'submit',api+'receipt',api+'rules',api+'rules-preview',api+'rules-change',api+'rules-receipt',api+'connection'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     if(path.startsWith('/api/'))calls.push(method+' '+path);
@@ -115,6 +116,7 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
       server.emit('request',req,{writeHead(code,h){status=code;headers=h;},end(body){resolve({status,headers,body});}});
     });
     if(path===api+'report'&&hook&&await hook(route,reply,JSON.parse(input)))return;
+    if(path===api+'connection'&&connectionHook&&await connectionHook(route,reply,JSON.parse(input)))return;
     if(path===api+'center'&&centerHook&&await centerHook(route,reply,JSON.parse(input)))return;
     if(path.startsWith(api+'rules')&&ruleHook&&await ruleHook(route,reply,JSON.parse(input)))return;
     if([api+'adjust',api+'review'].includes(path)&&adjustHook&&await adjustHook(route,reply,JSON.parse(input)))return;
@@ -145,6 +147,13 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
   await at('#login [name=password]').fill(account.password);
   await at('#login button').click();
   await ready();
+  const connectionChecks=()=>exerciseConnections(t,{page,context,base,at,ready,choose,fit,shot,
+    advance:ms=>{sampleNow+=ms;},intercept:f=>{connectionHook=f;}});
+  if(process.argv.includes('--connections')){
+    await connectionChecks();
+    assert.deepEqual(errors,[]);
+    return;
+  }
   const search=at('[name=adQuery]');
   await t.test('Multi-currency order totals, non-GMV Max figures and plan filters stay separate',async()=>{
     await shot('all');
@@ -290,6 +299,7 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
     advance:ms=>{sampleNow+=ms;}});
   await exercisePostLink(t,{page,base,api,ready,at,calls,fit,shot});
   await exerciseRules(t,{page,base,api,ready,at,calls,choose,fit,shot,intercept:f=>{ruleHook=f;}});
+  await connectionChecks();
   await t.test('Expired session discards sample views',async()=>{
     await context.clearCookies();
     await at('[data-ad-reload]').click();

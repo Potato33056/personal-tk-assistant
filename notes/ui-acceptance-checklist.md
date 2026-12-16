@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-ad-connections"></a>
+
+## 2026-12-17 · 广告连接、计划及规则隔离
+
+[第三十八批](operations-phase1-progress.md#review-ad-connections) · [交接](operations-same-account-handoff.md#ops-ad-connections)。离线 1321 项、广告浏览器 30 项、发布 11 项、网页 30 项通过。网页 419 组尺寸，115 张截图。
+
+- 本机样例先验证未登录、设备、其他来源、非模拟拒绝。核对一小时边界和等锁跨界、换会话、取消、空选、双页版本、重启和不完整回执。模拟写入成功时丢回复，旧页暂停提交，刷新后按现有连接继续。两页竞争只成功一次。
+- 1440 浅色标准与 320 深色紧凑检查选择、确认与键盘取消。断开西岸后东岸同号计划仍可见，重连西岸时预算保留。商务中心和规则页在最后一户断开后可返回广告页重新连接。已修复空状态复用普通服务待接入文案。
+- `tests/operations-ad-connections.test.mjs`、`node operations-service/acceptance-advertising.mjs --connections` 和全量脚本。证据 `reports/operations-advertising-Wj8ZE2`、`reports/operations-publishing-kaaJb8`、`reports/ops-1216-paired/ads48-*.log`、`label48b.log`。所有业务请求止于本机。
+
 <a id="ops-publisher-connections"></a>
 
 ## 2026-12-17 · 发布连接、断开和历史回读

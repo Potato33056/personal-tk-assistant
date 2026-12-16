@@ -18,6 +18,7 @@ import {publishingVideos} from './publishing-videos.mjs';
 import {seedPostingTimes,postingTimes,changePostingTime} from './publishing-time.mjs';
 import {musicSamples} from './web-posting-sound.js';
 import {initialCampaigns,advertisingReport} from './advertising-samples.mjs';
+import {createAdConnections} from './advertising-connections.mjs';
 import {mockAdChanges} from './advertising-changes.mjs';
 import {centerReport} from './advertising-centers.mjs';
 import {createAdStudio} from './advertising-studio.mjs';
@@ -307,6 +308,7 @@ export async function createOperationsService({db, webOrigin, username, password
   const penalty=localMarkers&&Array.isArray(penaltySamples)&&penaltySamples.length?
     (await import('./penalty-samples.mjs')).createPenaltySamples(penaltySamples,now):null;
   const campaigns=localMarkers&&adsSamples===true?initialCampaigns(now()):null;
+  const adAccess=campaigns?await createAdConnections(db,now):null;
   const adChanges=campaigns?mockAdChanges(campaigns):null;
   if(localPublishing){
     await seedPublishing(db);
@@ -314,7 +316,7 @@ export async function createOperationsService({db, webOrigin, username, password
   }
   const published=localPublishing&&campaigns?publicationDirectory(sampleAuthors()):null;
   const studio=campaigns?createAdStudio(campaigns,now(),published):null;
-  const rules=studio?createRuleSamples(campaigns,studio,now()):null;
+  const rules=studio?createRuleSamples(campaigns,studio,now(),adAccess):null;
   if (username && password) {
     await db.query('INSERT INTO operations_owner (singleton, username, password_hash) VALUES (1, $1, $2) ON CONFLICT DO NOTHING',
       [username, passwordHash(password)]);
@@ -333,7 +335,7 @@ export async function createOperationsService({db, webOrigin, username, password
     ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups',
-      'web-advertising','web-ad-model','web-ad-chart',
+      'web-advertising','web-ad-model','web-ad-chart','web-ad-connections',
       'web-ad-batch-model','web-ad-batch',
       'web-bc-model','web-bc',
       'web-ad-studio-model','web-ad-studio','web-ad-plan','web-ad-videos',
@@ -471,11 +473,14 @@ export async function createOperationsService({db, webOrigin, username, password
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
           const result=await overview(db, fixtureMode, !deviceRoute, now(),localMarkers&&!deviceRoute);
           if(localPublishing&&!deviceRoute)result.publishingSample=true;
-          if(campaigns&&!deviceRoute)result.advertisingSample=true;
+          if(campaigns&&!deviceRoute){
+            result.advertisingSample=true;
+            result.sampleAdScope=adAccess.scope();
+          }
           return json(200,result);
         }
         if(localPublishing&&pathname==='/api/v1/publishing/accounts')return json(200,await publishingProfiles(db));
-        if(published&&pathname==='/api/v1/publishing/records')return json(200,publicationHistory(published,(await publishingProfiles(db)).accounts));
+        if(published&&pathname==='/api/v1/publishing/records')return json(200,publicationHistory(published,(await publishingProfiles(db)).accounts,adAccess));
         if(localPublishing&&pathname==='/api/v1/publishing/times')return json(200,await postingTimes(db,now));
         throw fail(404, '接口不存在。');
       }
@@ -490,28 +495,48 @@ export async function createOperationsService({db, webOrigin, username, password
       if(penalty&&['/api/v1/device/penalty/query','/api/v1/device/penalty/details'].includes(pathname)) {
         return json(200,await db.transaction(tx=>penalty.run(tx,pathname.split('/').at(-1),input,deviceDigest)));
       }
+      if(adAccess&&pathname==='/api/v1/advertising/connection'){
+        const session=hash(cookie);
+        const active=await db.query('SELECT 1 FROM operations_sessions WHERE digest=$1 AND expires_at>$2',[session,now()]);
+        if(!active.rows.length)throw fail(401,'请重新登录星轨。');
+        return json(200,await adAccess.change(input,session));
+      }
+      const adRevision=req.headers['x-xinggui-sample-revision'];
       if(studio&&pathname==='/api/v1/advertising/report'){
         const stamp=now();
         studio.settle(stamp);
-        return json(200,rules.addMembership(advertisingReport(campaigns,input,stamp)));
+        const report=advertisingReport(campaigns,input,stamp,adAccess.active());
+        report.sampleAdScope=adAccess.scope();
+        return json(200,report.disconnected?report:rules.addMembership(report));
       }
       if(rules&&pathname==='/api/v1/advertising/rules')return json(200,rules.read(input));
-      if(rules&&pathname==='/api/v1/advertising/rules-preview')return json(200,rules.preview(input,now()));
+      if(rules&&pathname==='/api/v1/advertising/rules-preview'){
+        adAccess.authorize(adRevision);
+        return json(200,rules.preview(input,now()));
+      }
       if(rules&&(pathname==='/api/v1/advertising/rules-change'||pathname==='/api/v1/advertising/rules-receipt')){
         const auth=await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[hash(cookie)]);
         if(!(auth.rows[0]?.expires_at>now()))throw fail(401,'请重新登录星轨。');
+        if(pathname.endsWith('/rules-change'))adAccess.authorize(adRevision);
         return json(200,pathname.endsWith('/rules-change')?rules.apply(input,now()):rules.review(input));
       }
-      if(campaigns&&pathname==='/api/v1/advertising/center')return json(200,centerReport(input));
-      if(studio&&pathname==='/api/v1/advertising/studio')return json(200,studio.read(input,now()));
+      if(campaigns&&pathname==='/api/v1/advertising/center')return json(200,centerReport(input,adAccess.active()));
+      if(studio&&pathname==='/api/v1/advertising/studio'){
+        if(typeof input?.account==='string'&&!adAccess.has(input.account))throw fail(403,'广告账户未连接。');
+        const sample=studio.read(input,now());
+        sample.stores=sample.stores.filter(s=>adAccess.has(s.owner));
+        return json(200,sample);
+      }
       if(studio&&(pathname==='/api/v1/advertising/submit'||pathname==='/api/v1/advertising/receipt')){
         const auth=await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[hash(cookie)]);
         if(!(auth.rows[0]?.expires_at>now()))throw fail(401,'请重新登录星轨。');
+        if(pathname.endsWith('/submit'))adAccess.authorize(adRevision,input?.rows);
         return json(200,pathname.endsWith('/submit')?studio.apply(input,now()):studio.review(input));
       }
       if(adChanges&&(pathname==='/api/v1/advertising/adjust'||pathname==='/api/v1/advertising/review')){
         const auth=await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[hash(cookie)]);
         if(!(auth.rows[0]?.expires_at>now()))throw fail(401,'请重新登录星轨。');
+        if(pathname.endsWith('/adjust'))adAccess.authorize(adRevision,input?.rows);
         return json(200,pathname.endsWith('/adjust')?adChanges.apply(input,now()):adChanges.review(input));
       }
       if(localPublishing&&pathname==='/api/v1/publishing/music')return json(200,musicSamples(input));

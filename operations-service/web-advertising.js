@@ -6,6 +6,7 @@ import {batchTools,pageCheck,planCheck,planToggle,startBatch} from './web-ad-bat
 import {startStudio,createButtons,planButtons} from './web-ad-studio.js';
 import {pageUrl} from './web-filters.js';
 import {assignFromAds} from './web-rules.js';
+import {adConnectionButtons,bindAdConnections,checkAdScope,noAdvertisers} from './web-ad-connections.js';
 
 const selected=(a,b)=>a===b?' selected':'';
 const labels=(data,key,match)=>data[key].find(s=>s.id===match)?.name||'—';
@@ -21,7 +22,7 @@ function controls(data,s) {
   const stores=data.shops.map(shop=>`<label><input type="checkbox" value="${e(shop.id)}" data-ad-shop${flag(s.stores.includes(shop.id))}>${e(shop.name)}</label>`).join('');
   const opts=data.accounts.map(a=>`<option value="${e(a.id)}"${selected(a.id,s.account)}>${e(a.name)} · ${e(a.currency)}</option>`);
   return `<header class="web-between">${note}<div class="ad-wrap">
-      <button type="button" disabled>连接账户</button><button type="button" disabled>断开</button>
+      ${adConnectionButtons(s.account)}
     </div></header>
     <div class="ad-wrap ad-filter">
       <select name="adAccount" aria-label="选择广告账户"><option value="">全部广告户（${data.accounts.length}）</option>${opts.join('')}</select>
@@ -136,12 +137,12 @@ function planList(data,s) {
       <button type="button" data-ad-old>${s.showOld?'隐藏':'显示'}</button></div>`:''}`;
 }
 
-export async function mountAdvertising(root,state,{request,expired,openDialog},account='',hang='') {
+export async function mountAdvertising(root,state,{request,expired,openDialog,syncedScope},account='',hang='') {
   if(state.filters?.account!==account)state.filters=null;
   const s=state.filters??={account,query:'',period:'14',start:'',end:'',status:'all',stores:[],
     showOld:false,page:1,size:20,tab:'chart',lines:['cost','orders']};
   const at=selector=>root.querySelector(selector);
-  let data,version=0;
+  let data,scope,version=0;
   const events=new AbortController();
   state.dispose=()=>{version++;events.abort();};
   const listen=(type,listener)=>root.addEventListener(type,listener,{signal:events.signal});
@@ -188,7 +189,7 @@ export async function mountAdvertising(root,state,{request,expired,openDialog},a
     const extra=at('.ad-extra');
     extra.addEventListener('toggle',()=>{if(extra.isConnected)s.extra=extra.open;});
   }
-  async function refresh() {
+  async function refresh(verifiedReport) {
     const cycle=++version;
     const input={account:s.account,period:s.period};
     if(s.period==='custom')Object.assign(input,{start:s.start,end:s.end});
@@ -198,9 +199,21 @@ export async function mountAdvertising(root,state,{request,expired,openDialog},a
       at('.ad-content').innerHTML='<p role="status">正在读取广告计划…</p>';
     }
     try {
-      const result=await request('advertising/report',input);
+      const result=verifiedReport??await request('advertising/report',input);
       if(cycle!==version||!root.isConnected)return;
+      const fresh=checkAdScope(result);
+      if(result.disconnected){
+        if(input.account)throw new Error('该广告户未连接。');
+        data=undefined;
+        scope=fresh;clear();
+        syncedScope?.(fresh);
+        root.innerHTML=noAdvertisers();
+        return;
+      }
       data=adReport(result,input);
+      if(scope&&scope.revision!==fresh.revision)s.chosen.clear();
+      scope=fresh;
+      syncedScope?.(scope);
       if(s.period!=='custom'){
         s.end=lastLocal(data,s.account);
         s.start=shiftDay(s.end,1-Number(s.period));
@@ -209,6 +222,7 @@ export async function mountAdvertising(root,state,{request,expired,openDialog},a
       paint();
     } catch(error) {
       if(cycle!==version||!root.isConnected)return;
+      if(verifiedReport)throw error;
       if(error.status===401)return expired();
       if(!at('.ad-content'))root.innerHTML=note+'<p role="alert" class="ad-error" data-ad-error></p><div class="ad-wrap"><button type="button" data-ad-reload>刷新</button><a href="/tk/ads">全部广告户</a></div>';
       else at('.ad-content').replaceChildren();
@@ -314,6 +328,24 @@ export async function mountAdvertising(root,state,{request,expired,openDialog},a
     }
   });
   const service={openDialog,request,expired,refresh,listen};
+  bindAdConnections(root,state,{...service,
+    read:()=>({scope,account:s.account,selected:data?.accounts.find(a=>a.id===s.account)}),
+    reset:async(report,notice)=>{
+      clear();
+      Object.assign(s,{account:'',period:'14',start:'',end:''});
+      history.replaceState(history.state,'',pageUrl('ads'));
+      await refresh(report);
+      if(!root.isConnected||scope?.revision!==report.sampleAdScope.revision)return;
+      const header=at('header')||at('.web-ads-empty');
+      if(header){
+        const label=document.createElement('p');
+        label.setAttribute('role','status');
+        label.className='ad-connection-result';
+        label.textContent=notice;
+        header.after(label);
+      }
+    }
+  });
   listen('click',event=>{
     const button=event.target.closest('[data-ad-assign]');
     if(!button||button.disabled)return;

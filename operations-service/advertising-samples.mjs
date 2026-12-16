@@ -124,7 +124,7 @@ function rollup(plans,spans,previous=false) {
 function otherAds(spans) {
   const rows=[];
   for(const [id,span] of spans) {
-    if(id==='8104'||span.end<shift(span.today,-729))continue;
+    if(id==='8104'||id==='8201'||span.end<shift(span.today,-729))continue;
     const days=span.length;
     const n=Number(id)%10;
     rows.push({id:'OTHER-'+id,name:['','陈列推广','节日直播','新品视频'][n],account:id,currency:span.currency,
@@ -133,16 +133,17 @@ function otherAds(spans) {
   return rows;
 }
 
-export function advertisingReport(plans,input,now) {
+export function advertisingReport(plans,input,now,connected=advertisers) {
   if(!input||typeof input!=='object'||Array.isArray(input)||
      Object.keys(input).some(k=>!['account','period','start','end'].includes(k)))throw invalid('广告筛选条件不正确。');
-  const selected=advertisers.filter(a=>input.account===''||input.account===a.id);
+  if(!connected.length&&input.account==='')return {sample:true,disconnected:true,accounts:[]};
+  const selected=connected.filter(a=>input.account===''||input.account===a.id);
   if(!selected.length)throw invalid('未找到这个模拟广告户。');
   const spans=new Map(selected.map(a=>[a.id,{...adWindow(input,now,a.zone),currency:a.currency,today:today(now,a.zone)}]));
   const visible=plans.filter(plan=>spans.has(plan.account));
   const {totals,...summary}=rollup(visible,spans);
   const before=rollup(visible,spans,true);
-  return {sample:true,accounts:advertisers.map(a=>({...a,today:today(now,a.zone)})),
+  return {sample:true,accounts:connected.map(a=>({...a,today:today(now,a.zone)})),
     shops:adShops.filter(s=>spans.has(s.owner)||visible.some(p=>p.shop===s.id)||input.account==='8104'&&s.id==='s2'),
     periods:Object.fromEntries(spans),...summary,previous:before.summary,
     plans:visible.map(plan=>{

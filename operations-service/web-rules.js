@@ -39,12 +39,14 @@ function layout(data,blocked){
       <div class="ad-wrap">${action('refresh','刷新')}<a href="/tk/ads">查看广告计划</a></div>
     </div>
     <div data-rule-notice role="status"></div>
+    ${data.paused?.length?'<p class="ad-caution">部分广告户已断开。只试运行仍可访问的计划。为保留原分配，修改相关组前请先重新连接。</p>':''}
     ${blocked?review():''}
     <div data-rule-main class="ad-section"${blocked?' inert':''}>
       <div class="web-between"><h3>规则组 <small>${data.groups.length} 组 · ${count} 条</small></h3>
         <div class="ad-wrap">${action('generator','按我的数生成一套')+action('starter','新手模板','class="primary"')+
           action('scope','新建规则组')+action('create','新建规则')+(count?action('all','全部试运行'):'')}</div>
       </div>
+      ${!data.shops.some(s=>s.owner)?'<p>当前广告户还没有可用的授权店铺。</p>':''}
       ${data.groups.length?data.groups.map((g,i)=>groupPanel(g,data,i)).join(''):
         `<section class="ops-panel ad-section rule-empty">
           <h3>还没有规则</h3><p>从新手模板开始，填写保本 ROI，勾选要试跑的规则，再分配店铺或计划。</p>

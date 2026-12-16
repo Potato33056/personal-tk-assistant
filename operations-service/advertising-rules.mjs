@@ -13,22 +13,28 @@ const previousExample={group:'模拟历史',rule:'恢复初始日预算',shop:'s
   state:'executed',executed:true,example:true,effect:'日预算 120 → 145 USD',action:'恢复初始日预算',
   reason:'这是内置的历史示例，与本次试运行无关。'};
 
-export function createRuleSamples(plans,studio,started){
+export function createRuleSamples(plans,studio,started,access){
   let version=1;
   let logs=[];
   const groups=[],requests=new Map();
+  const visible=id=>!access||access.has(id);
+  const missing=group=>group.scope.stores.some(id=>!visible(adShops.find(s=>s.id===id)?.owner))||
+    group.scope.plans.some(ref=>!visible(ref.split('/')[0]));
   function current(){
-    const shops=adShops.map(s=>({...s,currency:byOwner(s.owner).currency,zone:byOwner(s.owner).zone}));
-    for(const shop of centerReport({center:''}).shops)if(!shop.exclusive)shops.push({
+    const accessible=plans.filter(p=>visible(p.account));
+    const shops=adShops.filter(s=>visible(s.owner)||accessible.some(p=>p.shop===s.id)).map(s=>visible(s.owner)?
+      {...s,currency:byOwner(s.owner).currency,zone:byOwner(s.owner).zone}:{id:s.id,name:s.name,owner:null,known:false});
+    if(!access||access.active().length)for(const shop of centerReport({center:''},access?.active()).shops)if(!shop.exclusive)shops.push({
       id:shop.id,name:shop.name,owner:null,known:shop.exclusiveKnown
     });
-    const directory=plans.map(({account,id,shop,name,budget,enabled,revision})=>({
+    const directory=accessible.map(({account,id,shop,name,budget,enabled,revision})=>({
       account,id,shop,name,budget,enabled,revision,currency:byOwner(account).currency,
       promo:account==='8102'&&id==='12003'
     }));
     const known=new Set(directory.filter(p=>canScope(p,shops)).map(identity));
-    const active=groups.map(g=>({...g,scope:{...g.scope,plans:g.scope.plans.filter(id=>known.has(id))}}));
-    const snapshot=createHash('sha256').update(JSON.stringify([started,directory])).digest('hex');
+    const active=groups.filter(g=>shops.some(s=>s.owner&&s.currency===g.currency)).map(g=>({...g,scope:{
+      stores:g.scope.stores.filter(k=>shops.some(s=>s.id===k&&s.owner)),plans:g.scope.plans.filter(id=>known.has(id))}}));
+    const snapshot=createHash('sha256').update(JSON.stringify([started,directory,access?.scope()])).digest('hex');
     return {sample:true,version,snapshot,shops,plans:directory,groups:active};
   }
   function assigned(group,data){
@@ -49,7 +55,9 @@ export function createRuleSamples(plans,studio,started){
   }
   function read(input){
     if(!sameKeys(input,[]))reject('请刷新规则页。');
-    return structuredClone({...current(),logs,example:{...previousExample,stamp:started-86400000}});
+    const paused=groups.filter(missing).map(g=>g.id);
+    return structuredClone({...current(),logs,paused,
+      example:{...previousExample,stamp:started-86400000}});
   }
   function guard(input){
     const data=current();
@@ -79,6 +87,9 @@ export function createRuleSamples(plans,studio,started){
       return structuredClone(known.result);
     }
     const data=guard(input);
+    const source=groups.find(g=>g.id===(action==='save'?input.group?.id:input.group));
+    if(source&&action!=='trial'&&missing(source))
+      reject('这个组还有已断开的广告户。为保留原分配，请先重新连接。',409);
     const result={sample:true,id,state:'recorded',action,count:0,matched:0,conflicts:0};
     if(action==='save'){
       const group=verified(input.group,data);

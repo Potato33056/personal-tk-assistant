@@ -24,10 +24,12 @@ const centers=[
 const unconnected={id:'8201',name:'模拟北美 · 待连接',currency:'USD'};
 const localShops=[...adShops,{id:'s6',name:'模拟露营 · US',owner:null},{id:'s7',name:'模拟家饰 · US',owner:null}];
 
-export function centerReport(input) {
+export function centerReport(input,connected=advertisers) {
   if(!input||Object.keys(input).length!==1||typeof input.center!=='string')
     throw Object.assign(new Error('请指定商务中心。'),{status:400});
-  const selected=centers.find(c=>c.id===(input.center||centers[0].id));
+  const active=new Set(connected.map(a=>a.id));
+  const visible=centers.filter(c=>c.advertisers.some(([id])=>active.has(id)));
+  const selected=visible.find(c=>c.id===(input.center||visible[0]?.id));
   if(!selected)throw Object.assign(new Error('未找到这个模拟商务中心。'),{status:404});
   const shops=selected.shops.map(([id,relation,role,ownerName=''])=>{
     const shop=localShops.find(s=>s.id===id);
@@ -35,12 +37,13 @@ export function centerReport(input) {
   });
   const accounts=selected.profiles.map(([id,name,roles,advertiserIds])=>({id,name,roles,advertiserIds}));
   const rows=selected.advertisers.map(([id,role,balance,spend7d,status=''])=>{
-    const matched=advertisers.find(a=>a.id===id);
-    const account=matched||unconnected;
-    const stores=matched?shops.filter(s=>s.exclusive===id&&s.exclusiveKnown).map(s=>s.name):null;
-    return {id,role,balance,spend7d,status,name:account.name,currency:account.currency,connected:!!matched,stores};
+    const account=advertisers.find(a=>a.id===id)||unconnected;
+    const linked=active.has(id);
+    const stores=linked?shops.filter(s=>s.exclusive===id&&s.exclusiveKnown).map(s=>s.name):null;
+    return {id,role,balance:linked?balance:null,spend7d:linked?spend7d:null,status,
+      name:account.name,currency:account.currency,connected:linked,stores};
   });
   return {sample:true,id:selected.id,
-    centers:centers.map(({id,name,isAdmin,advertisers})=>({id,name,isAdmin,count:advertisers.length})),
+    centers:visible.map(({id,name,isAdmin,advertisers})=>({id,name,isAdmin,count:advertisers.length})),
     advertisers:rows,accounts,shops};
 }

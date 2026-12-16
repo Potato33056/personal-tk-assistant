@@ -29,10 +29,11 @@ export function publicationDirectory(profiles){
       publishedAt:Date.UTC(2026,11,12-i,5,30),stores:id&&mode==='direct'?shops.map(s=>s.id):[]}];
   });
 }
-export function publicationHistory(directory,profiles){
+export function publicationHistory(directory,profiles,access){
   const active=profiles&&new Set(profiles.filter(p=>!p.reconnect).map(p=>p.key));
   return {sample:true,rows:directory.map(({stores,...entry})=>active&&!active.has(entry.owner)?
-    {...entry,author:null,disconnected:true,eligible:false}:{...entry,eligible:stores.length>0})};
+    {...entry,author:null,disconnected:true,eligible:false}:{...entry,eligible:stores.some(id=>
+      !access||access.has(adShops.find(s=>s.id===id)?.owner))})};
 }
 
 export function whiteCatalog(directory,store){

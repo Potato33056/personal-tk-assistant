@@ -24,11 +24,14 @@ function publishing(tab,sample) {
       '需要使用准备发布视频的 TikTok 账号登录并同意授权。',connect('连接 TikTok 账号'),
       'TikTok 发布授权待接入。店铺或广告账户的授权不包含视频发布权限。')}`;
 }
-export function adsMarkup(view,publishingSample=false,advertisingSample=false) {
+export function adsMarkup(view,publishingSample=false,advertisingSample=false,adDetached=false) {
   const {page,tab}=view;
   let body;
   if(page==='ads/publish')body=publishing(tab||'',publishingSample);
   else if(page==='ads'&&advertisingSample)body=`<section class="ad-work" data-advertising aria-busy="true"><p role="status">正在读取模拟广告计划…</p></section>`;
+  else if(advertisingSample&&adDetached&&['ads/bc','ads/rules'].includes(page))
+    body=empty(page,'还没有连接广告账户',page==='ads/bc'?'连接广告户后可查看所属的商务中心。':'连接广告户后可查看计划并试运行规则。',
+      `<a class="web-ads-link" data-go-ads href="${pathFor('ads')}">去连接广告户</a>`,'仅限本机模拟，不会更改实际投放。');
   else if(page==='ads/bc'&&advertisingSample)body=`<section class="ad-work bc-work" data-ad-center aria-busy="true"><p role="status">正在读取模拟商务中心…</p></section>`;
   else if(page==='ads/rules'&&advertisingSample)body=`<section class="ad-work rule-work" data-ad-rules aria-busy="true"><p role="status">正在读取本机规则…</p></section>`;
   else if(page==='ads/bc')body=`<div class="web-between"><p>查看已连接广告户所属的商务中心。</p>

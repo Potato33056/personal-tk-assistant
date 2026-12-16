@@ -100,7 +100,7 @@ if (createUiAppearance) {
   });
 }
 
-async function request(route, input) {
+async function request(route, input, sampleAdRevision) {
   let result, value;
   try {
     const options = input === undefined ? {} : {
@@ -109,6 +109,8 @@ async function request(route, input) {
     if (route.startsWith('shops/') || route==='finance/mark' || route.startsWith('keywords/') || route.startsWith('publishing/') ||
         route.startsWith('advertising/') || (route === 'overview' && (shelfBlocked||markBlocked||remarkBlocked)))
       options.signal = AbortSignal.timeout(15_000);
+    if(Number.isSafeInteger(sampleAdRevision)&&route.startsWith('advertising/')&&options.headers)
+      options.headers['x-xinggui-sample-revision']=String(sampleAdRevision);
     result = await fetch('/api/v1/' + route, options);
     value = await result.json();
   } catch {
@@ -193,11 +195,18 @@ function render(catalogMessage = '', ready) {
   shell(scope.view.page,data.guest);
   const paint=()=>{host.innerHTML = renderWebsite(scope, {demo,empty:empty&&(demo||!isCatalog),targets,
     guest:data.guest,hasPluginSite:!!pluginSite,publishingSample:data.publishingSample===true,
-    advertisingSample:data.advertisingSample===true});};
+    advertisingSample:data.advertisingSample===true,adDetached:data.sampleAdScope?.ids?.length===0});};
   paint();
   const ads=host.querySelector('[data-advertising]');
   const center=host.querySelector('[data-ad-center]');
-  const adTools={request,openDialog,expired:()=>signedOut('网页登录已失效，请重新登录。')};
+  const snapshot=data;
+  let revision=snapshot.sampleAdScope?.revision;
+  const adTools={request:(route,input)=>request(route,input,revision),openDialog,
+    syncedScope:scope=>{
+      if(snapshot!==data||!ads?.isConnected)return;
+      revision=scope.revision;
+      snapshot.sampleAdScope=scope;
+    },expired:()=>signedOut('网页登录已失效，请重新登录。')};
   if(ads&&!data.guest)void mountAdvertising(ads,adState,adTools,view.advertiser,view.hang);
   if(center&&!data.guest)void mountCenters(center,adState,adTools);
   const rules=host.querySelector('[data-ad-rules]');

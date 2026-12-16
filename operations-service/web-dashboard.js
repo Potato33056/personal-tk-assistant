@@ -364,18 +364,18 @@ import {icon as navIcon} from './web-shell.js';
 import {selectionMarkup} from './web-selection.js';
 import {adsMarkup} from './web-ads.js';
 
-function restrictedPage(view,guest,publishingSample,advertisingSample) {
+function restrictedPage(view,guest,publishingSample,advertisingSample,adDetached) {
   const {page}=view;
   const content=guest?`${page==='selection'?'<p class="ops-foot">按国家和类目筛选 TikTok 热销商品，查看国内货源。</p>':''}
     <section class="ops-panel web-auth-required">${navIcon(page,30)}
       <h3>请先登录</h3><p>登录星轨后可查看此页面。</p>
       <button type="button" class="primary" data-login>立即登录</button>
-    </section>`:page==='selection'?selectionMarkup():adsMarkup(view,publishingSample,advertisingSample);
+    </section>`:page==='selection'?selectionMarkup():adsMarkup(view,publishingSample,advertisingSample,adDetached);
   return `<div class="operations-results"><div class="web-title"><h2 tabindex="-1">${pages[page]}</h2></div>${content}</div>`;
 }
-export function renderWebsite(scope,{demo,empty,targets,guest=false,hasPluginSite=false,publishingSample=false,advertisingSample=false}) {
+export function renderWebsite(scope,{demo,empty,targets,guest=false,hasPluginSite=false,publishingSample=false,advertisingSample=false,adDetached=false}) {
   const page = scope.view.page;
-  if(restrictedPages.has(page))return restrictedPage(scope.view,guest,publishingSample,advertisingSample);
+  if(restrictedPages.has(page))return restrictedPage(scope.view,guest,publishingSample,advertisingSample,adDetached);
   return `<div class="operations-results">
     ${empty ? firstUse(demo,guest,hasPluginSite) : ''}
     <div class="web-title"><h2 tabindex="-1">${page==='products'&&scope.view.tab==='all'?'店铺商品':pages[page]}</h2>${demo?'<span>演示数据</span>':''}

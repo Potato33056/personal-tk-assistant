@@ -45,6 +45,16 @@
 .operations .web-publisher .pub-remove:hover:enabled {
   color:var(--surface); background:color-mix(in srgb,var(--danger) 84%,var(--ink));
 }
+.operations .web-publisher .ad-consent {
+  display:grid; gap:2px; overflow:auto; max-height:40dvh; min-width:0;
+  border:1px solid var(--line); border-radius:var(--xg-control-radius,7px);
+}
+.operations .web-publisher .ad-consent label {
+  display:flex; gap:10px; align-items:center; padding:var(--xg-row-pad,12px);
+}
+.operations .web-publisher .ad-consent label:focus-within { background:var(--accent-wash) }
+.operations .web-publisher .ad-consent small { display:block; color:var(--muted) }
+.operations .ad-work .ad-connection-result { color:var(--good) }
 .operations .pub-table .pub-action { white-space:normal; min-width:138px; max-width:192px }
 .operations .pub-work .pub-list {
   display:grid; gap:5px; max-height:390px; overflow:auto; min-width:0; grid-auto-rows:max-content;
