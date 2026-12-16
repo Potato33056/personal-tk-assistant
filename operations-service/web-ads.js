@@ -24,10 +24,11 @@ function publishing(tab,sample) {
       '需要使用准备发布视频的 TikTok 账号登录并同意授权。',connect('连接 TikTok 账号'),
       'TikTok 发布授权待接入。店铺或广告账户的授权不包含视频发布权限。')}`;
 }
-export function adsMarkup(view,publishingSample=false) {
+export function adsMarkup(view,publishingSample=false,advertisingSample=false) {
   const {page,tab}=view;
   let body;
   if(page==='ads/publish')body=publishing(tab||'',publishingSample);
+  else if(page==='ads'&&advertisingSample)body=`<section class="ad-work" data-advertising aria-busy="true"><p role="status">正在读取模拟广告计划…</p></section>`;
   else if(page==='ads/bc')body=`<div class="web-between"><p>查看已连接广告户所属的商务中心。</p>
     <button type="button" data-bc-refresh>${icon('sync',16)} 刷新</button></div>
     ${empty(page,'先在「TikTok 广告」里连接广告户','商务中心根据已连接的广告户显示。',

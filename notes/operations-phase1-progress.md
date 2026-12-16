@@ -182,6 +182,15 @@
 - 依据[官网后续更新](https://www.91jiguang.com/changelog?product=hub)和[发布页](https://vi.91jiguang.com/tk/ads/publish)的可见控件，按国家选曲，单曲试听、换曲与移除。音乐和视频原声各为 0 至 100，均为 0 不能进入确认。
 - 本机只生成模拟测试音，数值用于确认预览。真实曲目、地区授权、曲库时效和平台最终混音未核。见[实现](operations-same-account-handoff.md#ops-posting-music)与[验收](ui-acceptance-checklist.md#ops-posting-music)。
 
+<a id="review-ads-summary"></a>
+
+## 第二十七批 · 广告概览和日期明细
+
+2026-12-16。183 和 186 按本机模拟验收完成，累计 121 项，剩 85 项。原 95 项的分类和待核对记录保留。
+
+- [官网广告页](https://vi.91jiguang.com/tk/ads)和[运营中心更新](https://www.91jiguang.com/changelog?product=hub)分别核对多店 GMV Max 计划、五项指标和 v2.8 的按日走势与明细。后续官网与 v3.3.2 插件分开记录。
+- 仅显式开启的本机服务可读模拟数据。四户五店共 18 个计划，支持计划筛选、排序、账户时区、跨币种显示、逐行同步时间和非 GMV Max 独立数据。真实广告户连接仍在 182，冲突及平台回执仍在 193。见[交接](operations-same-account-handoff.md#ops-ads-summary)和[验收](ui-acceptance-checklist.md#ops-ads-summary)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

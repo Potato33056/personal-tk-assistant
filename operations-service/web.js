@@ -9,6 +9,7 @@ import {catalogView,penaltyProductsFor} from './web-product-model.js';
 import {productAction} from './web-products.js';
 import {mountSelection} from './web-selection.js';
 import {mountPublishing} from './web-publishing.js';
+import {mountAdvertising} from './web-advertising.js';
 import {createUiAppearance} from './ui-appearance.js';
 import {demoExportGuide,installShell} from './web-shell.js';
 import {mountGlobe} from './web-intro.js';
@@ -30,6 +31,7 @@ const pluginSite = document.querySelector('meta[name="xinggui-plugin-site"]')?.c
 const pluginStatus = document.querySelector('#plugin-login-status');
 let data, scope, examples, showDemo = true, busy = false;
 let publishingState={};
+let adState={};
 let targets, shelfBlocked = false, markBlocked = false;
 // Keep only the latest local selection draft. History gets an opaque entry
 // identifier, never a keyword, a shop name or the selected categories.
@@ -103,7 +105,7 @@ async function request(route, input) {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(input)
     };
     if (route === 'shops/shelve' || route==='finance/mark' || route.startsWith('keywords/') || route.startsWith('publishing/') ||
-        (route === 'overview' && (shelfBlocked||markBlocked)))
+        route.startsWith('advertising/') || (route === 'overview' && (shelfBlocked||markBlocked)))
       options.signal = AbortSignal.timeout(15_000);
     result = await fetch('/api/v1/' + route, options);
     value = await result.json();
@@ -120,6 +122,8 @@ function signedOut(message = '', explicit = true) {
   data = scope = examples = targets = null;
   publishingState.disposePublishing?.();
   publishingState={};
+  adState.dispose?.();
+  adState={};
   selectionDraft = null;
   shell(null);
   if(explicit) {
@@ -161,6 +165,8 @@ function updateWriteButtons() {
 function render(catalogMessage = '', ready) {
   publishingState.disposePublishing?.();
   publishingState.disposePublishing=null;
+  adState.dispose?.();
+  adState.dispose=null;
   const empty = !data.shops.length;
   const view=readView(new URL(location.href));
   const isCatalog=['products','keywords','penalty-library'].includes(view.page);
@@ -182,8 +188,12 @@ function render(catalogMessage = '', ready) {
   targets = !empty && scope.view.page === 'shops' ? shelfTargets(data.shops, data.bindings) : null;
   shell(scope.view.page,data.guest);
   const paint=()=>{host.innerHTML = renderWebsite(scope, {demo,empty:empty&&(demo||!isCatalog),targets,
-    guest:data.guest,hasPluginSite:!!pluginSite,publishingSample:data.publishingSample===true});};
+    guest:data.guest,hasPluginSite:!!pluginSite,publishingSample:data.publishingSample===true,
+    advertisingSample:data.advertisingSample===true});};
   paint();
+  const ads=host.querySelector('[data-advertising]');
+  if(ads&&!data.guest)void mountAdvertising(ads,adState,
+    {request,openDialog,expired:()=>signedOut('网页登录已失效，请重新登录。')});
   const publisher=host.querySelector('[data-publishing]');
   if(publisher&&!data.guest)void mountPublishing(publisher,view.tab,publishingState,
     {request,openDialog,expired:()=>signedOut('网页登录已失效，请重新登录。')});

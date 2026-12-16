@@ -16,6 +16,7 @@ import {receiveSample} from './publishing-media.mjs';
 import {publishingVideos} from './publishing-videos.mjs';
 import {seedPostingTimes,postingTimes,changePostingTime} from './publishing-time.mjs';
 import {musicSamples} from './web-posting-sound.js';
+import {initialCampaigns,advertisingReport} from './advertising-samples.mjs';
 import {productFlags,productSchema,productSync} from './product-sync.mjs';
 import {badgeRows,changeKeyword,productPage,webRiskCounts} from './product-risk.mjs';
 
@@ -261,11 +262,12 @@ function publicPluginSite(value) {
   } catch {return '';}
 }
 
-export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false}) {
+export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false}) {
   await db.exec(schema);
   const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
   if(localMarkers)await db.exec(markerSchema);
   const localPublishing=localMarkers && publishSamples===true;
+  const campaigns=localMarkers&&adsSamples===true?initialCampaigns(now()):null;
   if(localPublishing){
     await seedPublishing(db);
     await seedPostingTimes(db);
@@ -283,9 +285,11 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/web-layout.css','./web-layout.css','text/css; charset=utf-8'],
     ['/web-selection.css','./web-selection.css','text/css; charset=utf-8'],
     ['/web-publishing.css','./web-publishing.css','text/css; charset=utf-8'],
+    ['/web-advertising.css','./web-advertising.css','text/css; charset=utf-8'],
     ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups',
+      'web-advertising','web-ad-model','web-ad-chart',
       'web-publish-model','web-publishing','web-video-model','web-video-reader','web-video-cover','web-video-editor',
       'web-video-data','web-video-stats','web-video-workbook','web-posting-time','web-posting-controls',
       'web-posting-list','web-posting-settings','web-posting-music','web-posting-sound'].map(name =>
@@ -411,6 +415,7 @@ export async function createOperationsService({db, webOrigin, username, password
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
           const result=await overview(db, fixtureMode, !deviceRoute, now(),localMarkers&&!deviceRoute);
           if(localPublishing&&!deviceRoute)result.publishingSample=true;
+          if(campaigns&&!deviceRoute)result.advertisingSample=true;
           return json(200,result);
         }
         if(localPublishing&&pathname==='/api/v1/publishing/accounts')return json(200,await publishingProfiles(db));
@@ -425,6 +430,7 @@ export async function createOperationsService({db, webOrigin, username, password
         }));
       }
       const input = await body(req);
+      if(campaigns&&pathname==='/api/v1/advertising/report')return json(200,advertisingReport(campaigns,input,now()));
       if(localPublishing&&pathname==='/api/v1/publishing/music')return json(200,musicSamples(input));
       if(localPublishing&&pathname==='/api/v1/publishing/videos'){
         return json(200,await publishingVideos(db,input));

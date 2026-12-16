@@ -1,0 +1,86 @@
+/* The advertising exercise stays within the existing page, panel and table grid. */
+.operations :is(.ad-work,.ad-content,.ad-section,.ad-extra [data-ad-other]) {
+  display:grid; gap:var(--web-gap); min-width:0; grid-template-columns:minmax(0,1fr)
+}
+.operations .ad-work .ops-panel { min-width:0; padding:var(--web-pad); overflow:visible }
+.operations .ad-work .ad-wrap { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0 }
+.operations .ad-work :is(button,input,select,details) { min-width:0; max-width:100% }
+.operations .ad-work :is(p,small,span,strong) { overflow-wrap:anywhere }
+.operations .ad-work .ad-interval { display:inline-block }
+.operations .ad-work .ad-filter > input { width:min(100%,248px) }
+.operations .ad-work .ad-filter > select { text-overflow:ellipsis }
+.operations .ad-work .ad-error:empty { display:none }
+.operations .ad-work :is(.ad-error,.ad-caution) { color:var(--danger) }
+.operations .ad-work summary { cursor:pointer; overflow-wrap:anywhere }
+.operations .ad-work .ad-shops { position:relative }
+.operations .ad-shops summary {
+  border:1px solid var(--control-line); padding:6px 10px; min-height:var(--xg-control-height,36px);
+  border-radius:var(--xg-control-radius,7px); background:var(--surface)
+}
+.operations .ad-shops > div {
+  position:absolute; inset:calc(100% + 4px) auto auto 0; z-index:5; width:max-content; min-width:100%;
+  max-width:min(300px,80vw); max-height:48dvh; overflow:auto; background:var(--surface);
+  border:1px solid var(--control-line); border-radius:var(--xg-control-radius,7px); padding:6px
+}
+.operations .ad-shops label { display:flex; gap:8px; align-items:center; padding:5px; min-height:var(--xg-control-height,36px); cursor:pointer }
+.operations .ad-shops label:hover { background:var(--accent-wash) }
+.operations .ad-work .ad-wrap [aria-pressed=true] { color:var(--accent); border-color:currentColor; background:var(--accent-wash) }
+.operations .ad-cards { display:grid; gap:8px; grid-template-columns:repeat(5,minmax(0,1fr)); font-variant-numeric:tabular-nums }
+.operations .ad-cards .ad-card {
+  display:grid; gap:5px; align-content:start; min-width:0; padding:var(--xg-row-pad,12px); text-align:start;
+  white-space:normal; height:auto; border-radius:var(--xg-control-radius,7px);
+  background:var(--soft); border:1px solid transparent; color:var(--ink)
+}
+.operations .ad-cards .ad-card:disabled { opacity:1; color:var(--muted) }
+.operations .ad-cards .ad-card[aria-pressed=true] { border-color:var(--series,var(--accent)); background:var(--accent-wash) }
+.operations .ad-card strong { font-size:clamp(18px,1.5vw,24px); line-height:1.25; font-weight:600 }
+.operations .ad-line-cost { --series:var(--accent) }
+.operations .ad-line-orders { --series:var(--good) }
+.operations .ad-line-costPerOrder { --series:var(--warning,#a36309) }
+.operations .ad-line-revenue { --series:var(--danger) }
+.operations .ad-line-roi { --series:color-mix(in srgb,var(--accent) 56%, var(--danger)) }
+.operations .ad-legend span,.operations .ad-reading span { display:inline-flex; align-items:center; gap:5px }
+.operations :is(.ad-legend,.ad-reading) span::before {
+  content:""; width:.75em; height:.35em; border-radius:1px; flex-shrink:0; background:var(--series)
+}
+.operations .ad-legend { color:var(--muted); font-size:13px }
+.operations .ad-chart { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; padding-inline:6px }
+.operations .ad-axis { height:198px; display:flex; flex-direction:column; justify-content:space-between; text-align:right }
+.operations .ad-axis,.operations .ad-ticks { font-size:12px; color:var(--muted); line-height:20px }
+.operations .ad-axis:last-child { text-align:left }
+.operations .ad-plot svg.ad-ticks { height:20px; fill:var(--muted) }
+.operations .ad-plot { position:relative; min-width:0; cursor:crosshair; touch-action:pan-y }
+.operations .ad-plot svg { width:100%; height:198px; display:block; overflow:visible }
+.operations .ad-plot g path { fill:none; stroke:var(--series); stroke-linejoin:round; stroke-linecap:round; stroke-width:2 }
+.operations .ad-plot .ad-dots { position:absolute; inset:0 0 auto; pointer-events:none }
+.operations .ad-plot circle { fill:var(--series) }
+.operations .ad-plot .ad-gridline { stroke:var(--line) }
+.operations .ad-plot .ad-cursor { stroke:var(--muted); stroke-dasharray:3 4 }
+.operations .ad-work :is(th,td) { white-space:nowrap }
+.operations .ad-work td small { display:block }
+.operations .ad-work :is(th:has(.web-sort),td.ad-num) { text-align:right }
+.operations .ad-days tr th:first-child { text-align:left }
+.operations .ad-work :is(.ad-days,.ad-plans) { max-height:clamp(260px,60dvh,720px); overflow:auto }
+.operations .ad-work th { position:sticky; top:0; z-index:1; background:var(--soft) }
+.operations .ad-work .ad-plans td:first-child { min-width:162px; max-width:244px; white-space:normal; overflow-wrap:anywhere }
+.operations .ad-work .ad-plans td:first-child b { font-weight:600 }
+.operations .ad-work .ad-status { font-weight:500 }
+.operations .ad-work .ad-on { color:var(--good) }
+.operations .ad-work .ad-off { color:var(--muted) }
+.operations .ad-work :is(.ad-balance,.ad-moved) { color:var(--danger) }
+.operations .ad-work .ad-extra summary { font-size:16px; font-weight:600 }
+.operations .ad-work .ad-extra[open] summary { margin-bottom:var(--web-gap) }
+.operations .ad-work .ad-totals { gap:8px 24px; color:var(--muted) }
+.operations .ad-work .ad-totals b { color:var(--ink) }
+@media(max-width:1050px) {
+  .operations .ad-cards { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
+@media(max-width:680px) {
+  .operations .ad-cards { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .operations .ad-card:first-child { grid-column:1/-1 }
+  .operations .ad-work .ad-filter > :is(select,details,input) { width:100%; max-width:100% }
+  .operations .ad-shops summary,.operations .ad-shops label { padding:10px; min-height:44px }
+  .operations .ad-chart { gap:5px; padding-inline:0 }
+  .operations .ad-ticks text:not(:first-child,:last-child) { display:none }
+  .operations .ad-ticks text:nth-child(4):nth-last-child(4) { display:block }
+}
