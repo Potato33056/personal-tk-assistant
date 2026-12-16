@@ -52,7 +52,9 @@ test('114/115/122: the attention card keeps the selected site even for duplicate
 function readCounters(list,page,options={},demo=list===samples) {
   const scope=query(list,page,options,demo);
   const html=renderWebsite(scope,{demo,empty:false});
-  const cards=[...html.matchAll(/class="ops-stat"[^>]*><span>[^<]*<\/span><strong>([^<]*)<\/strong>/g)].map(m=>m[1]);
+  const bar=html.match(/<section class="[^"]*\bops-metrics\b[^"]*"[^>]*>(.*?)<\/section>/s)?.[1]||'';
+  const cards=[...bar.matchAll(/<strong>([^<]*)<\/strong>/g)].map(m=>m[1]);
+  assert.equal((bar.match(/class="ops-panel ops-stat overview-tile"/g)||[]).length,cards.length);
   const tabs=[...html.matchAll(/data-quick-filter="kind"[^>]*>([^<]*)<\/button>/g)].map(m=>m[1]);
   return {cards,tabs,html,scope};
 }
@@ -108,6 +110,41 @@ test('104 and 123: only complete sample groups supply a rate, merchant-fault sta
   empty.snapshot.stats={value:{total_rate:0.75}};
   assert.deepEqual(reviewOverview(query([empty])),{unread:null,count:null,total:null,rate:null});
   assert.doesNotMatch(overview(query([empty])),/75%|3\.4%|1,183|新手期代码/);
+});
+
+test('68/77/104/123: the published health card and the shop row use separate display rates',()=>{
+  const scope=(filter,list=samples,demo=true)=>query(list,'health',filter,demo);
+  const card=(...args)=>reviewOverview(scope(...args));
+  for(const [filter,count,total,unread,rate] of [
+    [{},40,1183,18,'3.4%'],[{unreplied:'1'},39,1053,18,'3.7%'],
+    [{kind:'severe'},23,355,13,'6.5%'],[{kind:'severe',unreplied:'1'},23,355,13,'6.5%']
+  ]) {
+    assert.deepEqual(card(filter),{count,total,unread,rate});
+    assert.equal(card(filter,[...samples].reverse()).rate,rate);
+    assert.equal(card(filter,samples,false).rate,null);
+  }
+  for(const [region,head,line] of [['SG','0.8','0.4'],['US','1.5','0.9'],['MY','4.2','4.2'],
+    ['TH','3.4','3.1'],['PH','6','5.8'],['VN','10.7','10.7'],['ID','5.6','5.6']]){
+    const opts={shop:'demo-'+region};
+    assert.equal(card(opts).rate,head+'%',region);
+    const {html}=readCounters(samples,'health',opts);
+    const [top,table]=html.split('aria-label="健康与评价"');
+    assert.ok(top.includes('差评率 '+head+'%'),region);
+    assert.ok(table.includes('差评率 '+line+'%'),region);
+    assert.equal(card(opts,samples,false).rate,null);
+  }
+  assert.equal(card({shop:'demo-GB'}).rate,null);
+  assert.equal(card({shop:'demo-SG',unreplied:'1'}).rate,null);
+  assert.equal(card({},samples.slice(0,2)).rate,null);
+  for(const mutate of [
+    s=>{s.key='other';}, s=>{s.sample.total+=1;}, s=>{s.snapshot.reviews.records=[];},
+    s=>{s.snapshot.reviews.complete=false;},s=>{s.ignored=true;}
+  ]) {
+    const edited=structuredClone(samples);
+    mutate(edited.find(s=>s.region==='US'));
+    assert.equal(card({},edited).rate,null);
+    assert.equal(card({shop:'demo-US'},edited).rate,null);
+  }
 });
 
 test('100,102,118–122: official sample labels do not follow the presence of a daily numeric quota',()=>{

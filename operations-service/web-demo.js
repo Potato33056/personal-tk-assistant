@@ -4,6 +4,38 @@ import {demoViolations} from './web-demo-violations.js';
 import {sampleFinance} from './web-demo-finance.js';
 export {demoRates} from './web-demo-finance.js';
 
+// The public health card and table can differ even with one shop selected.
+// Store both observed labels. No merchant rate or rounding rule is inferred.
+const reviewExamples = {
+  SG:{total:130,count:1, unread:0,rate:0.4,card:'0.8%'},
+  US:{total:412,count:6, unread:1,rate:0.9,card:'1.5%'},
+  MY:{total:96, count:4, unread:2,rate:4.2,card:'4.2%'},
+  TH:{total:268,count:9, unread:3,rate:3.1,card:'3.4%'},
+  PH:{total:184,count:11,unread:5,rate:5.8,card:'6%'},
+  VN:{total:75, count:8, unread:6,rate:10.7,card:'10.7%'},
+  ID:{total:18, count:1, unread:1,rate:5.6,card:'5.6%'}
+};
+const healthRates = new Map([
+  ['ID MY PH SG TH US VN','3.4%'], ['ID MY PH TH US VN','3.7%'], ['MY PH VN','6.5%']
+]);
+
+export function demoReviewRate(active,metrics,page) {
+  if(!active.length || active.length>7)return null;
+  for(const shop of active) {
+    const example=reviewExamples[shop.region];
+    if(!example || shop.key!=='demo-'+shop.region || shop.ignored || !shop.snapshot?.reviews?.complete ||
+      example.total!==shop.sample?.total || example.rate!==shop.sample.rate ||
+      metrics.negative.filter(row=>row.shop===shop).length!==example.count ||
+      metrics.unreplied.filter(row=>row.shop===shop).length!==example.unread) return null;
+  }
+  if(active.length===1) {
+    const row=reviewExamples[active[0].region];
+    return page==='health'?row.card:row.rate+'%';
+  }
+  if(page!=='health' && active.length!==7)return null;
+  return healthRates.get(active.map(shop=>shop.region).sort().join(' '))??null;
+}
+
 export function demoShops(now) {
   const day = 86400000;
   const examples = [
@@ -16,17 +48,18 @@ export function demoShops(now) {
     const section = {observedAt, complete:true, attempt:'complete'};
     // Explicit sample labels stay here. They are not translations of seller
     // status codes or a formula for deriving the website's review rates.
+    const {total,count,unread,rate}=reviewExamples[region];
     const sample = {second:region==='PH', novice:['MY','ID'].includes(region), accu:region==='US',
       limited:['MY','PH'].includes(region),normal:['US','SG','TH','ID'].includes(region),
-      total:[130,412,96,268,184,75,18][index], rate:[0.4,0.9,4.2,3.1,5.8,10.7,5.6][index]};
+      total,rate};
     const violations = demoViolations(region,now);
-    const reviews = Array.from({length:[1,6,4,9,11,8,1][index]}, (_, n) => ({
+    const reviews = Array.from({length:count}, (_, n) => ({
       review_id:'R-' + region + '-' + n, review_time:now - (n + 1) * day, star_level:1 + n % 2,
-      is_replied:n >= [0,1,2,3,5,6,1][index], product_name:'便携水杯', product_id:'P-' + region + '-' + n,
+      is_replied:n >= unread, product_name:'便携水杯', product_id:'P-' + region + '-' + n,
       sku_specification:n % 2 ? '浅蓝 / 350 ml' : '青绿 / 480 ml',
       sampleImages:{main:4,photos:n % 3 === 0 ? [8,9] : []},
       review_text:n % 2 ? '收到的颜色与图片不同。' : '杯盖有划痕。',
-      reply_text:n >= [0,1,2,3,5,6,1][index] ? '已收到您的反馈，我们会核对商品。' : ''
+      reply_text:n >= unread ? '已收到您的反馈，我们会核对商品。' : ''
     }));
     const summary = {
       count:{observedAt,value:{count:[22,64,28,42,36,57,16][index]}},

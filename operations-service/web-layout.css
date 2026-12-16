@@ -128,7 +128,7 @@ main.operations {
 .operations [data-tone=warning] { --tint: var(--xg-warning,#9b5600); --wash: var(--xg-warning-wash,#fff3df) }
 .operations [data-tone=good] { --tint: var(--good); --wash: var(--xg-good-wash,#e4f6ef) }
 .operations [data-tone=danger] { --tint: var(--danger); --wash: var(--xg-danger-wash,#fdeef0) }
-.operations .money-stats [data-tone=neutral], .operations .money-stores [data-tone=neutral] {
+.operations [data-tone=neutral] {
   --tint: var(--xg-neutral,var(--muted)); --wash: var(--xg-neutral-wash,var(--soft));
 }
 .operations #workspace .web-pill {
@@ -290,7 +290,13 @@ main.operations {
 }
 .recent-row:hover { background: var(--soft) }
 .recent-row b { font-weight: 600 }
-.operations .metrics-health { grid-template-columns: repeat(6,minmax(0,1fr)) }
+.operations .ops-metrics.overview-cards { padding: 0; align-items: stretch }
+.operations .metrics-health.overview-cards { grid-template-columns: repeat(6,minmax(0,1fr)) }
+.operations .ops-metrics .overview-tile { overflow-wrap: anywhere; white-space: normal }
+.operations .ops-metrics .overview-tile small { color: var(--muted) }
+@container ops (max-width: 1120px) {
+  .operations .metrics-health.overview-cards { grid-template-columns: repeat(3,minmax(0,1fr)) }
+}
 .operations :is(.web-records,.catalog-table,.selection-scroll) { max-height: 61dvh }
 .operations :is(.web-records,.money-stores,.catalog-table,.selection-scroll) {
   scroll-padding-block-start: 56px;
@@ -392,7 +398,6 @@ main.operations {
 .intro-world .operations-controls { justify-content: center; padding-top: 12px }
 
 @container ops (max-width: 1020px) {
-  .operations .metrics-health { grid-template-columns: repeat(3,minmax(0,1fr)) }
   .operations .overview-pair,.operations .trend-grid { grid-template-columns: minmax(0,1fr) }
   .operations .recent-row { grid-template-columns: 1fr 1fr; gap: 6px }
   .operations .recent-row i { display: none }
@@ -401,7 +406,7 @@ main.operations {
   .operations .web-filter-actions { grid-column:1/-1 }
   .operations .web-filter-actions button { flex:1 }
   .operations .web-picker { grid-column:1/-1; width:100% }
-  .operations .overview-cards, .operations .metrics-health { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .operations .overview-cards, .operations .metrics-health.overview-cards { grid-template-columns: repeat(2,minmax(0,1fr)) }
   .operations .intro-feature { grid-template-columns: minmax(0,1fr) }
   .operations .web-first { align-items: flex-start }
   .operations .web-first > div:first-of-type { flex-basis: 75% }

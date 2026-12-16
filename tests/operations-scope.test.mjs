@@ -91,6 +91,13 @@ test('77: identical seller and record IDs on different sites contribute separate
   assert.deepEqual(ignored.metrics.unreplied.map(row => row.shop.key), [us.key]);
 });
 
+function pendingCount(html) {
+  const cards=[...html.matchAll(/<a class="ops-panel ops-stat overview-tile"[^>]*>(.*?)<\/a>/gs)];
+  const found=cards.filter(([,body])=>body.includes('>待处理违规<'));
+  assert.equal(found.length,1);
+  return found[0][1].match(/<strong>([^<]+)<\/strong>/)?.[1];
+}
+
 test('70, 72: an unknown appeal code stays separate from pending labels, deadlines and unreplied reviews', () => {
   const unknown = {record_id:'1', appeal_status:0, can_appeal:true, appeal_deadline:now + day};
   const pending = {record_id:'2', appeal_status:0, appeal_status_label:'申诉中', can_appeal:false};
@@ -106,7 +113,7 @@ test('70, 72: an unknown appeal code stays separate from pending labels, deadlin
   assert.deepEqual(records({dueDays:3, appeal:'pending'}), []);
   const scope = view(shops, 'violations', {appeal:'pending'});
   assert.deepEqual(scope.metrics.unreplied.map(row => row.record), [review]);
-  assert.match(render(scope), /待处理违规<\/span><strong>—<\/strong>/);
+  assert.equal(pendingCount(render(scope)),'—');
 });
 
 test('70, 77: incomplete records cannot establish a zero or an exact pending count', () => {
@@ -121,12 +128,12 @@ test('70, 77: incomplete records cannot establish a zero or an exact pending cou
       section.total = 2;
     }
     const health = () => render(view([store], 'health'));
-    assert.match(health(), /待处理违规<\/span><strong>—<\/strong>/, reason);
+    assert.equal(pendingCount(health()),'—',reason);
     assert.doesNotMatch(health(), /无待处理/, reason);
     Object.assign(known, {appeal_status_label:'未申诉', can_appeal:true, appeal_deadline:now + day});
     assert.match(health(), /已知待处理 1/, reason);
     const pending = view([store], 'violations', {appeal:'pending'});
-    assert.match(render(pending), /待处理违规<\/span><strong>—<\/strong>/, reason);
+    assert.equal(pendingCount(render(pending)),'—',reason);
     assert.deepEqual(pending.rows.map(row => row.record), [known], reason);
     assert.equal(pending.metrics.due3.length, 1, reason);
     assert.equal(pending.metrics.due30.length, 1, reason);
@@ -139,11 +146,11 @@ test('77: a site with no violation read leaves the total unknown only while it i
   delete unread.snapshot.violations;
   const shops = [store, unread];
   const health = query => render(view(shops, 'health', query));
-  assert.match(health(), /待处理违规<\/span><strong>—<\/strong>/);
+  assert.equal(pendingCount(health()),'—');
   assert.doesNotMatch(health({shop:unread.key}), /无待处理/);
   const complete = health({region:'US'});
-  assert.match(complete, /待处理违规<\/span><strong>0<\/strong>/);
+  assert.equal(pendingCount(complete),'0');
   assert.match(complete, /无待处理/);
   unread.snapshot.violations = {complete:true, records:[], total:0, observedAt:now};
-  assert.match(health(), /待处理违规<\/span><strong>0<\/strong>/);
+  assert.equal(pendingCount(health()),'0');
 });

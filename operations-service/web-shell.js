@@ -10,6 +10,7 @@ const symbols = {
   closed:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M6 6l12 12',
   paid:'M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18 M9 15l2 2 4-4',
   month:'M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18 M8 15h8',
+  deadline:'M20 13a8 8 0 1 1-16 0 8 8 0 0 1 16 0 M12 9v4l3 2 M3 6l4-4 M17 2l4 4 M7 20l-1 2 M17 20l1 2',
   violations:'M12 2l9 4v6q0 6-9 10-9-4-9-10V6z M12 7v6 M12 16v.1',
   shield:'M12 2l9 4v6q0 6-9 10-9-4-9-10V6z M8 12l3 3 5-6',
   pending:'M4 5h3m10 0h3v16H4V5 M8 3h8v4H8z M8 12h8 M8 16h5',

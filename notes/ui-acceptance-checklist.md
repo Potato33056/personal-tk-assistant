@@ -4,6 +4,17 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-health-display"></a>
+
+## 2026-12-16 · 健康筛选、单店差评率和概览卡
+
+[原版依据和范围](operations-same-account-handoff.md#ops-health-display)对应一期 68、77、89 与增补 104、122、123、126。店铺四卡、健康六卡和违规四卡沿用模板 C 和星轨线性图标。标签带明确文字。保留链接、筛选、未同步和读取不全提示。
+
+- 全量 `npm.cmd test` 1185 项通过，无跳过。核对同一站点概览与行内差异，缺失、样本改变、未知分组和本人账号都不套用演示比率。登录前后菜单另验 14 项通过。
+- `node tests/operations-web-ui-smoke.mjs` 通过 26 项、417 组尺寸、110 张截图。复验浅色、深色、标准和紧凑密度。健康页 320 像素两列，宽屏六列，筛选、回退、详情和待办跳转保留。完整搜索说明保留在输入框名称和悬停提示中。
+- `node operations-service/acceptance.mjs` 及 `node operations-service/acceptance-commerce.mjs` 均通过。覆盖跨窗口读回、同号商品、店铺资金、异步回退和关键词隔离。报告在 `reports/operations-phase1-vxjzv7/result.json`、`reports/operations-commerce-KBRIg7/result.json`。未接触真店或比特 R5。
+- 原站访客截图在 `reports/ops-1216-paired/` 的 `health-*.png` 和 `metrics-*.png`，本机可看 `reports/operations-web-ui/health-severe.png`。没有登录原站或发起写入。工作簿核对全部 206 行，104 项未完成，分类保持不变。
+
 <a id="ops-deposit-day"></a>
 
 ## 2026-12-16 · 两页资金卡片、流水和冻结时分

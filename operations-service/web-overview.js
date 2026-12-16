@@ -4,15 +4,16 @@ import {storeLabels, operatingStatus, shopBoard} from './web-metrics.js';
 import {homeDeposits} from './web-finance.js';
 import {charts, deadlineText, riskSeries} from './web-charts.js';
 import {icon} from './web-shell.js';
+import {demoReviewRate} from './web-demo.js';
 
 const val=n=>e(n??'—');
 const link=(page,fields)=>e(pageUrl(page,fields));
 const sectionHead=(title,href,action)=>`<div class="ops-section-head"><h3>${title}</h3><a href="${href}">${action} →</a></div>`;
 const covered=(shops,type)=>shops.some(s=>Array.isArray(s.snapshot?.[type]?.records));
-export function tile(title,value,caption,href,symbol,tone='info') {
+export function tile(title,value,caption,href,symbol,tone='info',dueDays=0) {
   const tag=href?'a':'div';
-  return `<${tag} class="ops-panel ops-stat overview-tile" data-tone="${tone}" ${href?'href="'+href+'"':''}>
-    <span>${icon(symbol)}${title}${href?'<i aria-hidden="true">→</i>':''}</span>
+  return `<${tag} class="ops-panel ops-stat overview-tile" data-tone="${tone}" ${href?'href="'+href+'"':''}${dueDays?' data-ops-due="'+e(dueDays)+'"':''}>
+    <span>${icon(symbol)}<span>${title}</span>${href?'<i aria-hidden="true">→</i>':''}</span>
     <strong>${val(value)}</strong><small>${caption}</small></${tag}>`;
 }
 
@@ -52,8 +53,7 @@ export function reviewOverview(scope) {
   // assumption about the private denominator, period or rounding is made.
   const sample=scope.demo && active.length>0 && active.every(s=>s.sample);
   const total=sample ? active.reduce((n,s)=>n+s.sample.total,0) : null;
-  const rate=sample && active.length===7 && total===1183 && count===40 ? '3.4%' :
-    sample && active.length===1 ? active[0].sample.rate+'%' : null;
+  const rate=sample ? demoReviewRate(active,scope.metrics,scope.view.page) : null;
   return {unread,count,total,rate};
 }
 

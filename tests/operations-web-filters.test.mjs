@@ -87,7 +87,7 @@ test('homepage links count scores strictly below 90 and open the verified sort a
 test('health rows only say no pending when status labels and the complete list are available', () => {
   const store = shop('a', {violations:[{type:'严重违规',appeal_status_label:'申诉中'}]});
   const html = () => renderWebsite(scope([store],'health',{}), {demo:false,empty:false});
-  assert.match(html(), /严重 1 · 待处理 1/);
+  assert.match(html(), /data-tone="danger">严重 1<\/span>\s*<span class="web-pill" data-tone="warning">待处理 1<\/span>/);
   const section = store.snapshot.violations;
   section.records[0].appeal_status_label = '已过期';
   assert.match(html(), /无待处理/);

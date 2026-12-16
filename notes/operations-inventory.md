@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**2026-12-16 三页概览**　[一期 68、77、89](operations-phase1-progress.md#review-health-display)与[增补 104、122～123、126](operations-inventory-items.md)已复验店铺、健康和违规页的四、六、四张概览卡。演示数据与账号统计分开，保留未知比率和待核状态。见[交接](operations-same-account-handoff.md#ops-health-display)和[验收](ui-acceptance-checklist.md#ops-health-display)。
+
 **2026-12-16 资金页面复验**　[135～141、149～150](operations-inventory-items.md)核过四卡、八币种、八家店十一笔流水和一笔退款。演示店七个标记入口，已提取的英国店无入口。保存、撤销、汇率、提取状态码和导出仍待核。见[交接](operations-same-account-handoff.md#ops-deposit-day)与[验收](ui-acceptance-checklist.md#ops-deposit-day)。
 
 **2026-12-16 安装引导**　[第十三批](operations-phase1-progress.md#review-install)复核 86、98。访客演示与空账号可打开已配置的独立安装页，缺省仍停用。星轨正式地址待验。见[交接](operations-same-account-handoff.md#ops-first-install)与[验收](ui-acceptance-checklist.md#ops-first-install)。

@@ -240,6 +240,16 @@ try {
           await page.setViewportSize({width, height: width >= 1024 ? 900 : 768});
           await overflow(view + '-' + theme + '-' + density, width);
           if (view==='deposits' || view==='funds') await checkMoneyLayout(view,width,density);
+          if(['shops','health','violations'].includes(view)){
+            const figures=await el('.ops-metrics > .overview-tile').evaluateAll(nodes=>nodes.map(n=>({
+              top:n.offsetTop,icon:!!n.querySelector('svg[aria-hidden=true]'),fits:n.scrollWidth<=n.clientWidth+1
+            })));
+            assert.equal(figures.length,view==='health'?6:4);
+            assert.ok(figures.every(x=>x.icon&&x.fits),view+' metric at '+width);
+            const firstRow=figures.filter(x=>x.top===figures[0].top).length;
+            if(width>=1440)assert.equal(firstRow,figures.length);
+            if(width<=390)assert.equal(firstRow,2);
+          }
           if(['products','all-products','keywords','penalty-library'].includes(view)) {
             const controls=el('[data-catalog-query] > :is(input,select,button,.web-picker)');
             const rects=await controls.evaluateAll(nodes=>nodes.map(n=>({top:n.offsetTop,height:n.offsetHeight})));
@@ -621,6 +631,9 @@ try {
   await shopInput.press('Enter');
   await expectPath('/tk/health',{shop:'demo-US'});
   assert.equal(await filters('keyword').inputValue(),'还没有提交');
+  const reviewCard=el('.metrics-health a').filter({hasText:'未回复差评'});
+  assert.match(await reviewCard.innerText(),/差评率 1\.5%/);
+  assert.match(await el('.web-records tbody').innerText(),/差评率 0\.9%/);
   assert.equal(new URL(page.url()).searchParams.has('keyword'),false);
   assert.equal(await el('[data-ops-health]').count(),1);
   await shopTrigger.click();
@@ -642,14 +655,27 @@ try {
   await shown(el('.web-copy-panel [role=status]').filter({hasText:/已复制|复制失败/}));
   await el('[data-shop-clear]').click();
   assert.equal(await el('[data-ops-health]').count(),7);
+  assert.match(await reviewCard.innerText(),/差评率 3\.4%/);
+  await el('[data-quick-filter=kind][value=severe]').click();
+  assert.deepEqual(await el('.metrics-health strong').allTextContents(),['21','7','5','2','13','1']);
+  assert.match(await reviewCard.innerText(),/差评率 6\.5%/);
+  assert.equal(await el('.web-records .web-pill').filter({hasText:'已封店'}).count(),1);
+  await capture('health-severe');
+  await form.locator('[name=unreplied]').check();
+  assert.match(await reviewCard.innerText(),/差评率 6\.5%/);
+  await el('[data-quick-filter=kind][value=""]').click();
   await form.locator('[name=unreplied]').check();
   assert.equal(await el('[data-ops-health]').count(),6);
+  assert.deepEqual(await el('.metrics-health strong').allTextContents(),['40','15','5','4','18','1']);
+  assert.match(await reviewCard.innerText(),/差评率 3\.7%/);
   assert.deepEqual(await el('[data-quick-filter=kind]').allTextContents(),['全部店铺 6','有严重违规 3']);
   await chooseShop('demo-TH');
   await el('[data-quick-filter=kind][value=severe]').click();
   assert.deepEqual(await el('[data-quick-filter=kind]').allTextContents(),['全部店铺 1','有严重违规 0']);
   assert.deepEqual(await el('.ops-metrics strong').allTextContents(),Array(6).fill('0'));
   await el('[data-quick-filter=kind][value=""]').click();
+  assert.match(await reviewCard.innerText(),/差评率 3\.4%/);
+  assert.match(await el('.web-records tbody').innerText(),/差评率 3\.1%/);
   await el('[data-ops-shop=demo-TH]').hover();
   await shown(el('.web-copy-panel'));
   assert.doesNotMatch(await el('.web-copy-panel').innerText(),/备注/);
