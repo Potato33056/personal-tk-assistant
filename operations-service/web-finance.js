@@ -98,10 +98,12 @@ function overview(scope) {
 }
 
 function frozenTotal(group) {
-  if(group.sampleFrozen==null)return money(group.frozen);
-  const shown=money(group.sampleFrozen);
-  const tip=`演示汇总显示 ${shown} 美金。六家演示店的冻结明细合计 ${money(group.frozen)} 美金。`;
-  return `<button type="button" data-money-tip="${e(tip)}" aria-label="美金冻结合计 ${shown}，查看演示说明"><b>${shown}</b></button>`;
+  const shown=money(group.locked);
+  if(group.locked==null || group.locked===group.frozen)return shown;
+  const name=currencyName(group.currency);
+  const detail=group.frozen==null?'部分店铺的冻结明细不完整。':`各店冻结明细合计 ${money(group.frozen)} ${name}。`;
+  const tip=`冻结合计按封店余额统计，共 ${shown} ${name}。${detail}`;
+  return `<button type="button" data-money-tip="${e(tip)}" aria-label="${e(name)}冻结合计 ${shown}，查看计算说明"><b>${shown}</b></button>`;
 }
 
 function totals({deposit,view,groups}) {
@@ -109,7 +111,7 @@ function totals({deposit,view,groups}) {
     ['frozen','冻结合计'],['full','已提取店铺'],['missing','未同步店铺']]) : ['币种','店铺数','在途合计','其中未结算','折合人民币'];
   return `<section class="ops-panel web-list" aria-label="按币种汇总">${table(cols,groups.map(g=>`<tr>
     <td>${g.currency?currencyName(g.currency):'币种未知'}</td><td>${g.count}</td>
-    ${deposit?`<td><b>${money(g.balance)}</b></td><td>${money(g.available)}</td><td${(g.sampleFrozen??g.frozen)>0n?' class="money-frozen"':''}>${frozenTotal(g)}</td>
+    ${deposit?`<td><b>${money(g.balance)}</b></td><td>${money(g.available)}</td><td${g.locked>0n?' class="money-frozen"':''}>${frozenTotal(g)}</td>
       <td>${g.full??'—'}</td><td>${g.missing}</td>`:
       `<td><b>${money(g.transit)}</b></td><td>${money(g.unsettled)}</td><td>${yuan(g.estimate)}</td>`}</tr>`),
     '按币种汇总','money-currencies money-summary')}</section>`;
@@ -156,16 +158,25 @@ function sync(row,now) {
 }
 
 const flags = row => row.status===3 ? tag('封店','danger') : '';
+function frozenDetail(row) {
+  const {frozen,hold,withdrawalHold,frozenAt}=row;
+  let text=money(frozen);
+  if(frozen==null) {
+    if(hold!=null)text+=note('保证金冻结 '+money(hold));
+    if(withdrawalHold!=null)text+=note('提现冻结 '+money(withdrawalHold));
+  }
+  return text+(frozenAt?note('冻结于 '+date(frozenAt)):'');
+}
 function depositList({view,visible,now}) {
   const cols = sortHeader(view,'list',['店铺','国家',['balance','保证金余额'],['available','可提金额'],['frozen','冻结金额 / 时间'],
     ['recent','最近提取流水'],'提取状态',['synced','最近同步'],'操作'],'balance');
   const rows = visible.map(r=>{
-    const {shop, account, balance, currency, payable, due, shortage} = r;
+    const {shop, account, balance, currency, margin, due, shortage} = r;
     const recent=r.recent==null?'—':`<b class="money-withdrawn">${money(r.recent)}</b>`;
     return `<tr><td>${shopCell(shop)}${flags(r)}${account?.opened===false?tag('未开户'):''}
       ${shortage?tag('平台判定不足额','danger'):''}${due?tag('待补缴 '+unit(due,currency),'warning'):''}</td>
-      <td>${e(regionName(shop))}</td><td><b>${unit(balance,currency)}</b>${due?note('应缴 '+money(payable)):''}</td>
-      <td>${money(r.available)}</td><td>${money(r.frozen)}${r.frozenAt?note('冻结于 '+date(r.frozenAt)):''}</td>
+      <td>${e(regionName(shop))}</td><td><b>${unit(balance,currency)}</b>${due && margin!=null?note('应缴 '+money(margin)):''}</td>
+      <td>${money(r.available)}</td><td>${frozenDetail(r)}</td>
       <td>${r.last?recent+note(date(r.last.create_time)):r.state==='none'?'无提取流水':'—'}</td>
       <td><div class="money-state">${tag(stateLabel[r.state],stateTone[r.state])}${['none','part'].includes(r.state)?`<button class="money-mark" type="button" data-money-mark
         aria-label="标记 ${e(shopName(shop))} 已提取保证金">标记已提取</button>`:''}</div></td>

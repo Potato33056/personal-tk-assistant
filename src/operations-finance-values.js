@@ -95,16 +95,24 @@ export function depositFlow(raw, currency) {
     exchange_rate:rate(raw.exchange_rate)};
 }
 
-// The original can retain arbitrary flattened refund properties. Only explicit
-// refund/order identifiers and display fields are allowed across this boundary.
+// The extension flattens one level before reading refunds. The public example
+// keeps the refund number separate from the record id. Never use a buyer id,
+// the display number or an arbitrary nested *.id as the key.
 export function depositRefund(raw) {
   if (!object(raw)) return null;
   const id = ['refund_order_id','refund_id','order_id','order_no','id','biz_order_id','trade_order_id','apply_id','statement_id']
     .map(key => simpleId(raw[key])).find(Boolean);
-  if (!id || id.length > 96) return null;
-  const field = object(raw.amount) ? raw.amount : raw;
-  return {refund_id:id, amount:decimalOrNull(field.amount),
-    currency:validCurrency(field.currency) ? field.currency : null,
+  if (!id || id.length > 96 || /[\x00-\x1f]/.test(id)) return null;
+  const flat = Object.hasOwn(raw,'refund_amount.amount') || Object.hasOwn(raw,'refund_amount.currency');
+  const nested = Object.hasOwn(raw,'refund_amount');
+  // Never pair a refund amount with the currency of a different transaction.
+  const field = flat ? {amount:raw['refund_amount.amount'], currency:raw['refund_amount.currency']} :
+    nested ? raw.refund_amount : object(raw.amount) ? raw.amount : raw;
+  const amount = decimalOrNull(field?.amount);
+  const currency = validCurrency(field?.currency) ? field.currency : null;
+  if (flat && nested && (amount !== decimalOrNull(raw.refund_amount?.amount) ||
+    currency !== (validCurrency(raw.refund_amount?.currency) ? raw.refund_amount.currency : null))) return null;
+  return {refund_id:id, amount, currency,
     create_time:millisecond(raw.create_time), update_time:millisecond(raw.update_time)};
 }
 

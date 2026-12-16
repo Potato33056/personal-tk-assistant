@@ -179,7 +179,12 @@ try {
   const workspace = el('#workspace');
   const dialogs = () => el('dialog[open]');
   const activeDialog = () => dialogs().last();
-  const refresh = () => el('#session [data-action=refresh]').click();
+  const refresh = async () => {
+    await el('#session [data-action=refresh]').click();
+    // The click starts an asynchronous overview read. Even an empty result
+    // or a simulated failure must finish before inspecting the old table.
+    await el('#workspace[aria-busy=true]').waitFor({state:'detached'});
+  };
   const appearance = name => el('#appearance select[name=' + name + ']');
   const nav = pathname => el('.web-nav a[href=' + JSON.stringify(pathname) + ']').first();
   const form = el('[data-ops-filter-form]');
@@ -946,6 +951,10 @@ try {
   }
   assert.equal(await moneyRows.count(),2);
   assert.match(await moneyRows.first().innerText(),/平台判定不足额/);
+  assert.match(await moneyRows.first().innerText(),/待补缴 40\.00 美金/);
+  assert.match(await moneyRows.first().locator('td').nth(2).innerText(),/50\.00 美金\s+应缴 90\.00/);
+  assert.match(await moneyRows.last().innerText(),/待补缴 90\.00 美金/);
+  assert.doesNotMatch(await moneyRows.last().innerText(),/平台判定不足额/);
   assert.equal(await moneyFilter('shelf').inputValue(),'active');
   await el('.money-list [data-ops-reset]').click();
   assert.equal(await moneyRows.count(),7);
@@ -954,7 +963,7 @@ try {
   assert.equal(await demoFrozen.innerText(),'90.00');
   await demoFrozen.hover();
   await assertTipFits();
-  assert.match(await tips.innerText(),/冻结明细合计 120\.00 美金/);
+  assert.match(await tips.innerText(),/冻结合计按封店余额统计，共 90\.00 美金。各店冻结明细合计 120\.00 美金/);
   await page.keyboard.press('Escape');
   await hidden(tips);
   await page.mouse.move(1,1);
@@ -970,7 +979,7 @@ try {
   await demoFrozen.press('Shift+Tab');
   await page.keyboard.press('Tab');
   await assertTipFits();
-  assert.match(await tips.innerText(),/演示汇总显示 90\.00 美金/);
+  assert.match(await tips.innerText(),/冻结合计按封店余额统计，共 90\.00 美金/);
   await page.keyboard.press('Escape');
   await hidden(tips);
   assert.equal(await demoFrozen.evaluate(node=>node===document.activeElement),true);

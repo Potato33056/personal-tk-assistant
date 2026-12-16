@@ -50,10 +50,12 @@ function withdrawals(value,balance,retained) {
   // alone is never evidence of a withdrawal.
   const last = group.filter(r=>flowStatus(r)==='成功').sort((a,b)=>(b.create_time||0)-(a.create_time||0))[0];
   const amount = units(last?.quote_amount);
+  const margin = units(account.margin_amount);
   // A retained flow can be displayed with its original date, but it cannot
   // establish the withdrawal state of a newer account balance.
   const state = retained || account.flows_error || group.some(r=>!['成功','失败'].includes(flowStatus(r))) || value.flows_capped ? 'unknown' :
-    !last ? 'none' : balance === 0n ? 'full' : balance > 0n ? 'part' : 'unknown';
+    !last ? 'none' : balance === 0n && margin === 0n ? 'full' :
+    balance > 0n || (balance === 0n && margin > 0n) ? 'part' : 'unknown';
   return {state, last, recent:amount == null ? null : amount < 0n ? -amount : amount};
 }
 
@@ -61,14 +63,21 @@ export function depositRow(shop,rates) {
   const entry = shop.summary?.deposit, value = entry?.value;
   const account = value?.deposit_account;
   const balance = units(value?.deposit_balance), currency = value?.deposit_currency;
+  const status = operatingStatus(shop);
   const payable = units(account?.margin_payable_amount);
   const shortage = account?.opened === true && account.enough === false;
-  const gap = account?.opened && payable != null && balance != null ? payable - balance : null;
-  const due = gap > 0n ? gap : null;
-  const frozen = units(account?.margin_freeze_amount);
+  // Payable is already the outstanding amount. The platform flag is separate.
+  const due = payable > 0n ? payable : null;
+  const hold = units(account?.margin_freeze_amount);
+  const withdrawalHold = units(account?.margin_withdraw_freeze_amount);
+  // The balance and the account's available_balance have the same source.
+  // Use the strictly parsed balance, including for closed stores.
+  const frozen = status===3 ? balance :
+    status===2 && hold!=null && withdrawalHold!=null ? hold + withdrawalHold : null;
   return {shop, entry, account, balance, currency, payable, due, shortage, needsTopUp:shortage || due !== null,
+    hold, withdrawalHold, margin:units(account?.margin_amount),
     available:units(account?.margin_withdrawable_amount), frozen, frozenAt:account?.frozen_at,
-    estimate:toCny(balance,currency,rates), status:operatingStatus(shop), synced:entry?.observedAt,
+    estimate:toCny(balance,currency,rates), status, synced:entry?.observedAt,
     ...withdrawals(value,balance,entry?.fieldObservedAt?.deposit_flows)};
 }
 
@@ -134,7 +143,7 @@ export function currencyGroups(rows) {
     const full=group.every(r=>r.state==='unknown') ? null : group.filter(r=>r.state==='full').length;
     return {currency,count:group.length,missing:group.length-known.length,full,
       balance:sum(known,'balance'),available:sum(known,'available'),frozen:sum(known,'frozen'),
-      locked:known.some(r=>![2,3].includes(r.status)) ? null : closed.length ? sum(closed,'frozen') : known.length ? 0n : null,
+      locked:known.some(r=>![2,3].includes(r.status)) ? null : closed.length ? sum(closed,'balance') : known.length ? 0n : null,
       transit:sum(known,'transit'),unsettled:sum(known,'unsettled'),estimate:sum(known,'estimate')};
   });
 }
@@ -185,7 +194,7 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
     const order = compareNumber(key,view.direction==='asc');
     rows.sort((a,b)=>(due && !view.sort ? Number(b.shortage)-Number(a.shortage) : 0) || order(a,b));
     if (['count','balance','available','frozen','full','missing'].includes(view.groupSort)) {
-      groups.sort(compareNumber(view.groupSort,view.groupDirection==='asc'));
+      groups.sort(compareNumber(view.groupSort==='frozen'?'locked':view.groupSort,view.groupDirection==='asc'));
     }
   } else {
     sortFunds(rows,view.sort);

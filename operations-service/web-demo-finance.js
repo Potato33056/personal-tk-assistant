@@ -124,9 +124,6 @@ const deposits={
   MY:[50,90,'2026-07-19T16:33'], TH:[0], ID:[0], GB:[0,400,'2025-11-11T13:50']
 };
 const sampleOrder=Object.keys(deposits);
-// The public example has two independent figures. Do not infer a rule about
-// closed shops or pending transactions from a single currency subtotal.
-const frozenUsd={SG:0,US:0,MY:0,PH:30,VN:90,TH:0};
 export function demoFinanceScope(shops,view,now) {
   if(view.page!=='deposits')return financeScope(shops,view,now,demoRates,demoFundsRow);
   // Preserve equal-balance ties in this fixture only. Leave picker order,
@@ -134,19 +131,14 @@ export function demoFinanceScope(shops,view,now) {
   const ordered=view.sort ? shops : [...shops].sort((a,b)=>sampleOrder.indexOf(a.region)-sampleOrder.indexOf(b.region));
   const scope=financeScope(ordered,view,now,demoRates);
   scope.shops=shops;
-  const usd=scope.groups.find(g=>g.currency==='USD');
-  if(!usd || usd.missing || usd.count!==Object.keys(frozenUsd).length)return scope;
-  const matches=Object.entries(frozenUsd).every(([region,amount])=>scope.base.some(row=>
-    row.shop.key==='demo-'+region && row.shop.region===region && row.currency==='USD' &&
-    row.frozen===units(String(amount))));
-  if(matches)usd.sampleFrozen=units('90');
   return scope;
 }
 
 function sampleDeposit(region,now,observedAt) {
   const currency=region==='GB'?'GBP':region==='ID'?'IDR':'USD';
   const [balance,topUp,when]=deposits[region];
-  const frozen=frozenUsd[region]??0;
+  const margin=region==='US'?1500:['ID','GB'].includes(region)?0:90;
+  const payable=region==='MY'?40:region==='TH'?90:0;
   const flows=[];
   function flow(type,subType,status,delta,time) {
     const create_time=depositTime(now,time);
@@ -165,10 +157,11 @@ function sampleDeposit(region,now,observedAt) {
   if(region==='PH')flow(2,21,2,-30,'2026-12-12T20:39');
   if(region==='MY')flow(2,20,3,-40,'2026-12-12T11:06');
   if(topUp)flow(1,10,3,topUp,when);
-  const account={opened:region!=='ID',currency,margin_payable_amount:decimal(['MY','TH'].includes(region)?90:balance),
-    margin_freeze_amount:decimal(frozen),margin_withdrawable_amount:decimal(region==='SG'?balance:0)};
-  if(region==='MY')account.enough=false;
-  if(frozen)account.frozen_at=depositTime(now,region==='PH'?'2026-12-12T20:06':'2026-12-10T23:03');
+  const account={opened:region!=='ID',currency,available_balance:decimal(balance),margin_amount:decimal(margin),
+    margin_payable_amount:decimal(payable),margin_freeze_amount:decimal(region==='PH'?30:0),
+    margin_withdraw_freeze_amount:decimal(0),margin_withdrawable_amount:decimal(region==='SG'?balance:0)};
+  if(account.opened)account.enough=region!=='MY';
+  if(region==='PH'||region==='VN')account.frozen_at=depositTime(now,region==='PH'?'2026-12-12T20:06':'2026-12-10T23:03');
   const refunds=region==='GB'?[{refund_id:'RF-GB-01',currency,amount:decimal(400),
     create_time:depositTime(now,'2026-12-06T14:02'),update_time:depositTime(now,'2026-12-08T14:02')}]:[];
   return {observedAt,value:{deposit_currency:currency,deposit_balance:decimal(balance),deposit_account:account,

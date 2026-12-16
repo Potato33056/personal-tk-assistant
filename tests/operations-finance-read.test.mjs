@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import {readShopMetric} from '../src/operations-summary-read.js';
 import {balanceAmount, displayAmount, statementAmounts} from '../src/operations-finance-values.js';
 import {payoutCutoff} from '../src/operations-finance-read.js';
+import {cleanFinance, mergeFinance, publicShopSummary} from '../operations-service/finance-summary.mjs';
 
 const now = Date.UTC(2026, 11, 15);
 const sellerId = '9007199254740993222', subject = '9007199254740996999';
@@ -83,6 +84,51 @@ test('130–133: identity, passport and region are distinct, only the refund lis
   assert.deepEqual(calls.slice(3,5).map(x=>new URL(x.url).searchParams.get('flow_type')),['5','2']);
   assert.deepEqual(JSON.parse(calls[5].body),{biz_scenario:2,statuses:[0],pagination:{page:1,size:20}});
   assert.equal(calls[5].headers['content-type'],'application/json');
+});
+
+test('133/140: one-level refund fields survive normalization without copying unrelated charge or bank data',async()=>{
+  const keyNames=['refund_order_id','refund_id','order_id','order_no','id','biz_order_id','trade_order_id','apply_id','statement_id'];
+  const records=keyNames.map((key,i)=>({
+    [key]:'RF'+i, ...(i+1<keyNames.length ? {[keyNames[i+1]]:'other'} : {}),
+    refund_order_no:'not-the-record-key',bank:'private',buyer:{id:'private'},amount:'900',currency:'USD',
+    create_time:now/1000,update_time:now+1000,status:123,
+    ...(i%2 ? {'refund_amount.amount':'400.05','refund_amount.currency':'GBP'} :
+      {refund_amount:{amount:'400.05',currency:'GBP',id:'private'}})
+  }));
+  const expected=records.map((_,i)=>({refund_id:'RF'+i,amount:'400.0500',currency:'GBP',create_time:now,update_time:now+1000}));
+  for(const name of ['list','records','orders','order_list','refund_orders','items','data']) {
+    const value=await run('deposit',(_,q,spec)=>spec.method==='POST'?{[name]:records,total:records.length}:undefined).result;
+    assert.deepEqual(value.deposit_refunds,expected,name);
+    const stored=cleanFinance('deposit',value);
+    assert.deepEqual(stored.deposit_refunds,expected);
+    assert.doesNotMatch(JSON.stringify(stored),/private|not-the-record-key|buyer|refund_order_no/);
+    const projected=publicShopSummary({deposit:{observedAt:now,value:stored}},true);
+    assert.doesNotMatch(JSON.stringify(projected),/RF\d|refund_id|deposit_refunds/);
+  }
+});
+
+test('133: a missing currency, conflicting representations or unrelated identifiers cannot make up a refund',async()=>{
+  const read=list=>run('deposit',(_,q,spec)=>spec.method==='POST'?{list,total:list.length}:undefined).result;
+  const old=await read([refund(1)]);
+  const prev={observedAt:now-5000,value:cleanFinance('deposit',old)};
+  const base={refund_order_id:'R',amount:'800',currency:'CNY',refund_amount:{amount:'3.017'}};
+  const missing=await read([base]);
+  assert.deepEqual(missing.deposit_refunds,[{refund_id:'R',amount:'3.0170',currency:null,create_time:null,update_time:null}]);
+  const row={...base,'refund_amount.amount':'3.01700'};
+  assert.deepEqual((await read([row])).deposit_refunds,missing.deposit_refunds);
+  for(const records of [
+    [{refund_order_no:'display',buyer_id:'private'}],[{payer:{id:'private'}}],
+    [{refund_id:'\r\n'}],[{refund_order_id:'a\nb'}],[{id:'1'.repeat(97)}],
+    [{...row,'refund_amount.amount':'700'}],[{...row,'refund_amount.currency':'USD'}],
+    [base,{...base,refund_amount:{amount:'8.55'}}]
+  ]) {
+    const value=await read(records);
+    assert.equal(value.deposit_account.refunds_error,'incomplete');
+    assert.equal(value.deposit_refunds,undefined);
+    const merged=mergeFinance(prev,'deposit',now,cleanFinance('deposit',value));
+    assert.deepEqual(merged.value.deposit_refunds,old.deposit_refunds);
+    assert.equal(merged.fieldObservedAt.deposit_refunds,prev.observedAt);
+  }
 });
 
 test('130–131: unknown subject or sale type stops, unopened is zero, opened needs a real balance',async()=>{

@@ -671,8 +671,10 @@ test('95: website navigation before and after sign-in, with no third-party autho
     const {sequence}=await device('summary/start',{shop,observedAt:now,financeVersion:1});
     const save=(group,value)=>device('summary/finish',{sequence,key,observedAt:now,group,value});
     await save('count',{count:0});
+    await save('identity',{shop_status:2});
     await save('deposit',{deposit_balance:'51.2300',deposit_currency:'USD',
-      deposit_account:{opened:true,margin_payable_amount:'100.0000',enough:false},
+      deposit_account:{opened:true,margin_amount:'100.0000',margin_payable_amount:'48.7700',enough:false,
+        margin_freeze_amount:'12.7000',margin_withdraw_freeze_amount:'3.2000'},
       deposit_flows:[{flow_id:'FL-9007199254740999999',flow_type:4,status:23,currency:'USD',quote_amount:'-99.0000'},
         {flow_id:'FL-2',flow_type:2,status:2,currency:'USD',quote_amount:'-10.0000'},
         {flow_id:'FL-3',flow_type:4,status:3,currency:'USD',quote_amount:'-25.0000',create_time:now-10},
@@ -689,7 +691,10 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await signIn();
     const detail=page.locator('[data-money-detail]');
     await detail.waitFor();
-    assert.match(await workspace.innerText(),/48\.77 美金/);
+    assert.match(await workspace.innerText(),/待补缴 48\.77 美金/);
+    assert.match(await workspace.innerText(),/51\.23 美金\s+应缴 100\.00/);
+    assert.equal(await workspace.locator('.money-stores tbody td').nth(4).innerText(),'15.90');
+    assert.equal(await workspace.locator('.money-currencies tbody td').nth(4).innerText(),'0.00');
     assert.match(await workspace.innerText(),/25\.00/);
     assert.match(await workspace.innerText(),/待核对/);
     assert.doesNotMatch(await workspace.innerText(),/演示汇率|RF-9|FL-9/);

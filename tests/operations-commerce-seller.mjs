@@ -44,13 +44,15 @@ export function merchantResponse(site, url, method, body) {
       return {user_id_str:site.subject, email:'PRIVATE'};
     case '/api/v1/seller/governance_margin/account/get':
       if (param('shop_id') !== site.subject) throw new Error('Wrong deposit account for ' + region);
-      return {opened:true, currency, available_balance:balance, margin_payable_amount:'250',
-        margin_withdrawable_amount:'35', margin_freeze_amount:'8', enough:region === 'US'};
+      return {opened:true, currency, available_balance:balance, margin_amount:'250',
+        margin_payable_amount:region==='US'?'0':balance==='227.82'?'22.18':'44.99',
+        margin_withdrawable_amount:'35', margin_freeze_amount:'8', margin_withdraw_freeze_amount:'1.35',
+        enough:region === 'US'};
     case '/api/v1/seller/governance_margin/flow/list':
       return {count:1, records:[{flow_id:'fl-'+param('flow_type'), quote_display:'-14.00', buyer:'PRIVATE'}]};
     case '/api/v1/finance/acquiring/security_deposit_refund/order/list':
       if (method !== 'POST' || JSON.parse(body).biz_scenario !== 2) throw new Error('Wrong refund lookup');
-      return {total:1, records:[{refund_id:'rf-1', amount:'2.00', bank:'PRIVATE'}]};
+      return {total:1, records:[{refund_id:'rf-1', refund_amount:money('2.00'), bank:'PRIVATE'}]};
     case '/api/v1/pay/statement/order/list':
       return {sum_settlement_amount:money(param('tradeType') === '1' ? '100' : '-5')};
     case '/api/v1/pay/statement/list/detail':

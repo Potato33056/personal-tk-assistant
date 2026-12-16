@@ -117,6 +117,12 @@
 
 本批完成增补 107、108、126，关联一期 23、72、77、88、93。七站 42 条演示工单按类型文字归入五类。处罚分项按记录去重，保留完整原文和历史链接。一期仍为 66 项完成，未把第 93 项未验的文件导出计入本批。[全表](operations-inventory.md#remaining)累计完成 115 项，剩 91 项。见[对照说明](operations-same-account-handoff.md#ops-violation-groups)和[验收](ui-acceptance-checklist.md#ops-violation-groups)。
 
+<a id="review-deposit-fields"></a>
+
+## 第十九批复核 · 2026-12-16
+
+核对[大盘和保证金的金额依据](operations-same-account-handoff.md#ops-deposit-fields)及[模拟验收](ui-acceptance-checklist.md#ops-deposit-fields)。103 已完成。大盘和币种表仅累计封店余额，店铺行区分封店和正常经营。136、138、139 沿用原状态，133、137 保留未确认部分。累计完成 116 / 206，一期 66 / 95。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

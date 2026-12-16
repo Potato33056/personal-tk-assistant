@@ -1,5 +1,17 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-deposit-fields"></a>
+
+## 2026-12-16 · 大盘资金与保证金管理
+
+从 `da842ca` 接续。[第十九批](operations-phase1-progress.md#review-deposit-fields)完成 103，同时复核 133、136～139。对照 [v3.3.2 原包范围](operations-inventory.md) P3、[数据大盘](https://vi.91jiguang.com/tk)、[保证金管理](https://vi.91jiguang.com/tk/deposits)公开八站样例和[官网多店指南](https://www.91jiguang.com/guides/tk-operations-center-multi-shop)。仅匿名核公开页面展示、分组条件和样例字段。未读实际店铺或操作原站资金。
+
+- 大盘只计在用店，保证金页按搁置范围分组。两页的冻结汇总都累计该币种封店余额。原包两种余额均来自 `available_balance`，使用严格解析的 `deposit_balance`，不把第三位小数当作千位。汇总按所示值排序。经营状态未知时不显示推算值。
+- 逐店金额单独处理。封店按余额，正常店将 `margin_freeze_amount` 与 `margin_withdraw_freeze_amount` 相加。缺分项时保留已读分项，合计显示 —。越南店冻结分项 0、封店余额 90。菲律宾店普通冻结 30。六店的封店汇总为 90 美元，各店冻结明细合计 120 美元。删除了旧版针对六家演示店的固定合计。首次冻结未从扣款推算。
+- 待补缴为已开户且明确不足额，或 `margin_payable_amount` 大于零。后者直接取原值。马来西亚店保证金 90，余额 50，待缴 40。泰国店余额 0，待缴 90，未显示平台不足额。已确认成功提取后，余额和 `margin_amount` 都为零才计已提取。旧快照金额缺失、未决流水或沿用旧流水时不确认全部提取。
+- v3.3.2 后台 7951～7969、8020、72329 行与公开退款样例共同核对。兼容一层嵌套与展开的 `refund_amount.amount`、`refund_amount.currency`，保留旧金额字段及原有九种明确标识的顺序。原包另可匹配任意 ID 结尾字段，沿用星轨最少上传约定，避免拿到买家等无关标识。无明确主键、展开值与嵌套值冲突时保留上次退款，不从显示单号推定主键。退款时间独立于提取。
+- 上述结果见[模拟验收](ui-acceptance-checklist.md#ops-deposit-fields)。未核实的个人账户首次冻结、退款其他字段、外部估值及手动标记回执仍独立跟踪。保留 R5 和旧测试包。
+
 <a id="ops-violation-groups"></a>
 
 ## 2026-12-16 · 违规大类和处罚

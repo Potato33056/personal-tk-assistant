@@ -50,16 +50,21 @@ export async function checkCommerceWebsite({context, origin, account, directory,
   const moneyRows = '.money-stores > table > tbody > tr:not(.money-inline)';
   await count(moneyRows,1);
   assert.match(await el(moneyRows).innerText(), /模拟泰国店/);
-  assert.match(await el(moneyRows).innerText(), /44\.99/);
+  assert.match(await el(moneyRows).innerText(), /待补缴 44\.99 泰铢/);
+  assert.match(await el(moneyRows).innerText(), /应缴 250\.00/);
   await el('.money-list [data-ops-reset]').click();
   await count(moneyRows,2);
   for (const site of sites) {
     const row = el(moneyRows).filter({hasText:site.name});
     assert.ok((await row.innerText()).includes(site.balance+' '+units[site.currency]));
+    assert.equal(await row.locator('td').nth(4).innerText(),'9.35');
     const trigger = row.locator('[data-money-detail]');
     await trigger.click();
     const dialog = el('dialog[open]');
     for (const id of ['fl-5','fl-2','rf-1']) await dialog.getByText(id,{exact:true}).waitFor();
+    const refund=dialog.locator('tr').filter({hasText:'rf-1'});
+    assert.equal(await refund.locator('td').nth(2).innerText(),'2.00 '+units[site.currency]);
+    assert.doesNotMatch(await dialog.innerText(),/PRIVATE/);
     assert.ok((await dialog.innerText()).includes(site.name));
     assert.ok(!(await dialog.innerText()).includes(sites.find(s => s !== site).name));
     await page.keyboard.press('Escape');

@@ -50,29 +50,98 @@ test('103,135–139: eight shops, seven by default, two due, active scope and pe
   assert.match(render(due),/平台判定不足额/);
 });
 
-test('103/136–138: the published demo subtotal is separate from store balances, closed stores and account data',()=>{
+test('103/136–138: the subtotal follows closed balances, while row filters leave currency groups alone',()=>{
   for(const [options,visible,groups] of [[{},7,3],[{closed:'yes'},1,3],[{closed:'no'},6,3],
     [{shelf:'active'},7,2],[{withdraw:'full'},1,3],[{issue:'due'},2,2]]) {
     const scope=query('deposits',options);
     assert.equal(scope.total,visible);
     assert.equal(scope.groups.length,groups);
     const usd=scope.groups.find(g=>g.currency==='USD');
-    assert.equal(usd.sampleFrozen,units('90'));
     assert.equal(usd.frozen,units('120'));
     assert.equal(usd.locked,units('90'));
-    assert.match(render(scope),/六家演示店的冻结明细合计 120\.00 美金/);
+    assert.match(render(scope),/冻结合计按封店余额统计，共 90\.00 美金。各店冻结明细合计 120\.00 美金/);
   }
   const us=shops.find(s=>s.region==='US');
   const edited=structuredClone(shops);
   edited.find(s=>s.region==='PH').summary.deposit.value.deposit_account.margin_freeze_amount='45';
-  for(const scope of [query('deposits',{},shops,false),query('deposits',{shelf:'only'}),
-    query('deposits',{},shops.filter(s=>s!==us)),query('deposits',{},shops.map(s=>s===us?{...s,key:'another'}:s)),
-    query('deposits',{},edited),query('deposits',{},shops.map(s=>s===us?shops[0]:s))]) {
-    assert.equal(scope.groups.some(g=>g.sampleFrozen!=null),false);
-    assert.doesNotMatch(render(scope),/演示店的冻结明细/);
+  for(const list of [shops,shops.filter(s=>s!==us),shops.map(s=>s===us?{...s,key:'another'}:s),edited]) {
+    const detail=list===edited?'135':'120';
+    for(const demo of [true,false]) {
+      const scope=query('deposits',{},list,demo);
+      const usd=scope.groups.find(g=>g.currency==='USD');
+      assert.equal(usd.locked,units('90'));
+      assert.equal(usd.frozen,units(detail));
+      assert.ok(render(scope).includes('各店冻结明细合计 '+detail+'.00 美金'));
+    }
   }
-  assert.equal(query('deposits',{},edited).groups.find(g=>g.currency==='USD').frozen,units('135'));
-  assert.equal(query('deposits',{},shops,false).groups.find(g=>g.currency==='USD').frozen,units('120'));
+  assert.doesNotMatch(render(query('deposits',{shelf:'only'})),/冻结明细合计/);
+});
+
+test('103/136/137: home and deposit totals use closed balances, row and group sorts use their own displayed values',()=>{
+  const site=(key,shop_status,currency,balance,hold,withdrawalHold,shelved=false)=>({
+    key,name:key,region:'TH',shelved,summary:{identity:{observedAt:now,value:{shop_status}},
+      deposit:{observedAt:now,value:{deposit_currency:currency,deposit_balance:balance,deposit_flows:[],
+        deposit_account:{opened:true,margin_freeze_amount:hold,margin_withdraw_freeze_amount:withdrawalHold,
+          margin_debt_freeze_amount:'999.00'}}}}
+  });
+  const a=site('a',3,'USD','105.25','12.70','3.20');
+  const b=site('b',2,'USD','200','16.5','10.75');
+  const c=site('c',3,'THB','110','2','0');
+  const d=site('d',3,'USD','8.25','2','1',true);
+  const list=[a,b,c,d];
+  const closed=homeDeposits(list,{groupSort:'locked'}).html;
+  assert.match(closed,/泰铢[\s\S]*110\.00[\s\S]*美金[\s\S]*305\.25[\s\S]*105\.25/);
+  assert.doesNotMatch(closed,/12\.70|113\.50/);
+  const options={groupSort:'frozen',sort:'frozen',shelf:'active'};
+  const scope=query('deposits',options,list,false);
+  assert.deepEqual(scope.groups.map(g=>[g.currency,g.locked,g.frozen]),[
+    ['THB',units('110'),units('110')],['USD',units('105.25'),units('132.50')]]);
+  assert.deepEqual(scope.rows.map(r=>[r.shop.key,r.frozen]),[
+    ['c',units('110')],['a',units('105.25')],['b',units('27.25')]]);
+  assert.match(render(scope),/共 105\.25 美金。各店冻结明细合计 132\.50 美金/);
+  const reverse=query('deposits',{...options,groupDirection:'asc',direction:'asc'},list,false);
+  assert.equal(reverse.groups[0].currency,'USD');
+  assert.equal(reverse.rows[0].shop.key,'b');
+  const all=query('deposits',{...options,shelf:''},list,false);
+  assert.equal(all.groups[0].locked,units('113.5'));
+  assert.equal(all.groups[0].currency,'USD');
+  delete b.summary.deposit.value.deposit_account.margin_withdraw_freeze_amount;
+  const partial=query('deposits',{},[a,b],false);
+  assert.equal(partial.groups[0].locked,units('105.25'));
+  assert.equal(partial.groups[0].frozen,null);
+  assert.equal(depositRow(b).frozen,null);
+  assert.match(render(partial),/保证金冻结 16\.50/);
+  assert.match(render(partial),/部分店铺的冻结明细不完整/);
+  delete b.summary.identity;
+  assert.equal(query('deposits',{},[a,b],false).groups[0].locked,null);
+  assert.doesNotMatch(homeDeposits([a,b]).html,/105\.25/);
+  assert.equal(query('deposits',{},[site('normal',2,'USD','100','55','3')],false).groups[0].locked,0n);
+});
+
+test('137–139: public input values distinguish payable, required margin, available funds and platform decision',()=>{
+  const rows=Object.fromEntries(shops.map(s=>[s.region,depositRow(s)]));
+  for(const [region,margin,balance,payable,hold,shortage] of [
+    ['US',1500,1500,0,0,false],['TH',90,0,90,0,false],['MY',90,50,40,0,true],
+    ['PH',90,90,0,30,false],['VN',90,90,0,0,false],['SG',90,90,0,0,false],
+    ['ID',0,0,0,0,false],['GB',0,0,0,0,false]
+  ]) {
+    const r=rows[region];
+    assert.deepEqual([r.margin,r.balance,r.payable,r.hold,r.withdrawalHold,r.shortage],
+      [...[margin,balance,payable,hold,0].map(n=>units(String(n))),shortage],region);
+  }
+  assert.equal(rows.VN.frozen,units('90'));
+  assert.equal(rows.PH.frozen,units('30'));
+  const profile=structuredClone(rows.MY.shop);
+  const a=profile.summary.deposit.value.deposit_account;
+  for(const [enough,payable,expected,priority] of [[true,'1.25',1,0],[null,'0.0001',1,0],
+    [false,'0',1,1],[false,null,1,1],[true,null,0,0],[true,'-1',0,0]]) {
+    Object.assign(a,{enough,margin_payable_amount:payable});
+    const home=homeDeposits([profile]);
+    assert.deepEqual([home.due,home.shortage],[expected,priority]);
+    const scope=query('deposits',{issue:'due'},[profile],false);
+    assert.equal(scope.total,expected);
+    assert.equal(depositRow(profile).due,units(payable)>0n?units(payable):null);
+  }
 });
 
 test('137/140: deposit event dates move by days, separately from refresh times and payouts',()=>{
@@ -439,8 +508,13 @@ test('137–138: retained withdrawal history cannot establish full withdrawal fr
   assert.match(render(known),/已提取店铺<\/span><strong>0<\/strong>/);
   assert.match(render(scope),/流水沿用上次/);
   assert.equal(query('deposits',{withdraw:'full'},[shop],false).total,0);
-  const restored=mergeFinance(merged,'deposit',now+1,{...old.value,deposit_balance:'0.0000'});
-  assert.equal(depositRow({summary:{deposit:restored}}).state,'full');
+  for(const [margin_amount,state] of [['90.0000','part'],['0.0000','full'],[null,'unknown']]) {
+    const restored=mergeFinance(merged,'deposit',now+1,{...old.value,deposit_balance:'0.0000',
+      deposit_account:{...old.value.deposit_account,available_balance:'0.0000',margin_amount}});
+    const refreshed={summary:{deposit:restored}};
+    assert.equal(depositRow(refreshed).state,state);
+    assert.equal(query('deposits',{withdraw:'full'},[refreshed],false).total,state==='full'?1:0);
+  }
 });
 
 test('145–149: retained payout snapshot cannot manufacture a zero for a month never read',()=>{

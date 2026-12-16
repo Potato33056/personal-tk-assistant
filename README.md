@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+运营中心[第十九批](notes/operations-same-account-handoff.md#ops-deposit-fields)完成首页资金表。封店冻结按余额统计，正常店分别核对两类冻结。待补缴金额直接取平台提供的差额。见[验收记录](notes/ui-acceptance-checklist.md#ops-deposit-fields)。
+
 **运营中心第十八批，2026-12-16。** [违规大类和处罚标签](notes/operations-same-account-handoff.md#ops-violation-groups)在大盘、健康、工单和筛选间共用，保留原始文字。累计完成 115 / 206。见[模拟验收](notes/ui-acceptance-checklist.md#ops-violation-groups)。
 
 **运营中心第十七批，2026-12-16。** [待处理和风险](notes/operations-same-account-handoff.md#ops-health-flags)按完整违规明细计算。大盘和店铺管理已按站点区分成长阶段、每日额度、关联二审和当前限单。累计完成 112 / 206，另见[验收记录](notes/ui-acceptance-checklist.md#ops-health-flags)。已交付 R8 不含本批改动。
