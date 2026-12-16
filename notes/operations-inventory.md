@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**2026-12-16 单次检测结果**　已复核 166～168 的回执、标题作废和跨店同款提示。原包只作单次任务及缓存依据，网站后续公告单列。见[交接](operations-same-account-handoff.md#ops-check-receipts)和[验收](ui-acceptance-checklist.md#ops-check-receipts)。实时识别未接，分类不变。
+
 **2026-12-16 商品页风险徽标**　已复核 155、159、160 的同账号设置、同号商品跨站、停用与模拟撤权，见[交接](operations-same-account-handoff.md#ops-badge-clock)和[验收](ui-acceptance-checklist.md#ops-badge-clock)。星轨只显示已有检测证据。原版授权加载模式、实时检测源继续单列。
 
 **2026-12-16 违规筛选和截止**　已验 108、125、126 与[一期第十一批](operations-phase1-progress.md#review-violations)。保留两档待办的截止排序，列表只勾临期保持违规时间顺序。42 行演示区分处罚标签和原文，见[交接](operations-same-account-handoff.md#ops-violation-list)与[验收](ui-acceptance-checklist.md#ops-violation-list)。跨站代码、补查和 CSV 仍待核。
@@ -110,7 +112,7 @@ P 代表本地 `tk-aurora-3.3.2-audit/recovered/` 中的原包恢复代码。B �
 | P6 | 原包 | 商品风险 | project/hooks/useProductRiskBadges__chance__8IbbL.js 18～141、project/common/productRiskCache__background__ba1Sk.js 10～124、modules/5e7daeaaf4ec56ee6d22.js 17～67、modules/53bf21c4bce1fcb47985.js 62～158 |
 | P7 | 原包 | 榜单嵌入 | modules/dd488c22b60832cbf13f.js 1305、1395，80b9e075cf8a4784337d.js 43～167。选品面板和外跳 |
 | P8 | 原包 | 国内同款 | C 136733～136748、148248～148333、149676～149694、156520～156552、159354～159363。图片和抽屉 |
-| P9 | 原包 | 检测与指纹 | project/common/productFingerprint__background__1PSGG.js、project/api/checkInfringement__background__91Cfn.js 97～221、project/common/infringementCache__chance__lCpjs.js 10～51 |
+| P9 | 原包 | 检测与指纹 | project/common/productFingerprint__background__1PSGG.js、project/api/checkInfringement__background__91Cfn.js 97～221、project/common/infringementCache__chance__lCpjs.js 10～80、project/common/infringementRequest__chance__iGfHI.js 57～72、93～189 |
 | P10 | 原包 | 判罚补查 | modules/a62d50a33ea1f5199b52.js、55da78b6d76e1a48c301.js 与 project/common/tiktokRequestPacing__background__atc4f.js。核顺序、退避及让位 |
 | S1 | 星轨 | 读写范围 | src/operations-summary-sync.js、operations-summary-read.js、operations-bridge.js 和 operations-service/ 下 server.mjs、shop-summary.mjs |
 | S2 | 星轨 | 五页呈现 | operations-service/ 下 web-dashboard.js、web-details.js、web-filters.js、web-metrics.js、web.css |

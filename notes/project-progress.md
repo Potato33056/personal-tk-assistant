@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 29、32 的侵权检测回读。** [增补 166～168](operations-inventory-items.md)已验旧标题作废、独立主图、取消与改名后提示撤下。新加坡、泰国模拟店同号，复核网页及插件结果。仅限已知回执，线上检测仍待接。见[交接](operations-same-account-handoff.md#ops-check-receipts)及[验收](ui-acceptance-checklist.md#ops-check-receipts)。未动广州或比特 R5。
+
 **2026-12-16 · 总表 30、32 的商品页风险徽标。** 已复核 155、159、160。相同商品编号的泰、美两店分别显示原因。已修复远端关闭后仍显示旧徽标，以及悬停和键盘同时展开两处原因。已验模拟撤权只清本店，授权加载模式和检测来源仍待核。见[交接](operations-same-account-handoff.md#ops-badge-clock)、[验收](ui-acceptance-checklist.md#ops-badge-clock)及[逐项进度](operations-inventory-items.md)。未动广州及比特 R5。
 
 **2026-12-16 · 总表 29 的违规记录和大盘待办。** 已复验[一期第十一批](operations-phase1-progress.md#review-violations)及增补 108、125、126。42 行演示核对到 18 种原因，处罚标签支持原文，已过截止和缺日期排在未来日期之后。未知状态码仍保留。见[交接](operations-same-account-handoff.md#ops-violation-list)和[验收](ui-acceptance-checklist.md#ops-violation-list)。未动广州和比特 R5。

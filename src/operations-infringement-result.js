@@ -13,54 +13,67 @@ export function infringementKey(input,account) {
     text(input.country).trim().toUpperCase(),account]);
 }
 
-function verified(info) {
+function validInfo(info) {
   const amount=info?.infringementProbability;
-  if(typeof info?.titleInfringement!=='boolean'||typeof info?.imageInfringement!=='boolean'||
-      !Number.isFinite(amount)||amount<0||amount>100||!(Number(String(info.infringementProbabilityText||'').replace('%',''))<=100))
-    return null;
-  const voided=text(info.titleReason).trimStart().startsWith('标题含判罚库品牌词');
+  const display=info?.infringementProbabilityText??'';
+  return typeof info?.titleInfringement==='boolean'&&typeof info?.imageInfringement==='boolean'&&
+    Number.isFinite(amount)&&amount>=0&&amount<=100&&
+    (typeof display==='string'||typeof display==='number')&&Number(String(display).replace('%',''))<=100;
+}
+
+function normalized(info) {
+  // A prior read already removed the invalid reason. Its flag must survive a
+  // second read, or the combined probability could be shown again.
+  const voided=info.titleVoided===true||text(info.titleReason).trimStart().startsWith('标题含判罚库品牌词');
   if(voided&&!info.imageInfringement)return null;
   return {titleInfringement:!voided&&info.titleInfringement,imageInfringement:info.imageInfringement,
     titleReason:voided?'':text(info.titleReason),imageReason:text(info.imageReason),titleChecked:!voided&&info.titleChecked!==false,
-    imageChecked:info.imageChecked!==false,infringementProbability:amount,
+    imageChecked:info.imageChecked!==false,infringementProbability:info.infringementProbability,
     infringementProbabilityText:voided?'':text(info.infringementProbabilityText),...(voided?{titleVoided:true}:{})};
 }
 
-export function readInfringementCache(entry,input,account,now) {
-  if(!account||entry?.key!==infringementKey(input,account)||entry.version!==version)return null;
-  const at=Number.isFinite(entry.checkedAt)?entry.checkedAt:entry.expiresAt-day;
-  if(!Number.isFinite(at)||at+15*day<=now)return null;
-  const data=verified(entry.info);
+export function readInfringementCache(entry,input,account,now=Date.now()) {
+  if(!account||!input||Array.isArray(entry)||entry?.key!==infringementKey(input,account)||entry.version!==version)return null;
+  const at=Number.isFinite(entry.checkedAt)?entry.checkedAt:Number.isFinite(entry.expiresAt)?entry.expiresAt-day:NaN;
+  if(!Number.isFinite(at)||!Number.isFinite(now)||at+15*day<=now||!validInfo(entry.info))return null;
+  const data=normalized(entry.info);
   return data?{...data,checkedAt:at}:null;
 }
 
 export function parseInfringementReceipt(task,account,http,reply) {
   const id=task?.requestId;
   if(!requestId(id)||!account||task.userScope!==account)return unknown(id,'ACCOUNT_CHANGED');
-  if(reply?.requestId!==id)return unknown(id);
+  if(reply?.requestId!==id||!Number.isInteger(http))return unknown(id);
   if(http===404)return unknown(id,reply.code==='REQUEST_NOT_FOUND'?'TASK_NOT_FOUND':undefined);
-  if(reply.status==='FAILED'||[400,401,403].includes(http))return {requestID:id,status:'FAILED'};
+  const taskKnown=['PROCESSING','SUCCESS','FAILED'].includes(reply.status);
+  if(reply.status==='FAILED'||[400,401,403].includes(http))return {requestID:id,status:'FAILED',taskKnown};
   if(!(http>=200&&http<300))return unknown(id);
-  if(reply.status==='PROCESSING')return {requestID:id,status:'PROCESSING'};
+  if(reply.status==='PROCESSING')return {requestID:id,status:'PROCESSING',taskKnown};
   if(http===202||reply.status!=='SUCCESS')return unknown(id);
   const result=reply.result??reply.data??reply;
   const probability=result.infringement_probability;
-  if(probability==null||typeof probability==='boolean'||String(probability).trim()==='')return unknown(id);
-  const data=verified({titleInfringement:result.title_infringement,imageInfringement:result.image_infringement,
+  if(!['number','string'].includes(typeof probability)||String(probability).trim()==='')return unknown(id);
+  const info={titleInfringement:result.title_infringement,imageInfringement:result.image_infringement,
     infringementProbability:Number(probability),infringementProbabilityText:result.infringement_probability_text??'0%',
-    titleReason:result.title_reason,imageReason:result.image_reason,titleChecked:result.title_checked,imageChecked:result.image_checked});
-  if(!data)return unknown(id);
-  return {requestID:id,status:'SUCCESS',data};
+    titleReason:result.title_reason,imageReason:result.image_reason,titleChecked:result.title_checked,imageChecked:result.image_checked};
+  if(!validInfo(info))return unknown(id);
+  const data=normalized(info);
+  if(!data)return {requestID:id,status:'FAILED',taskKnown,msg:'旧检测的标题结论因品牌词误判已作废。'};
+  return {requestID:id,status:'SUCCESS',taskKnown,data};
 }
 
 export async function checkPendingInfringement(task,{currentAccount,query,signal}) {
   const id=task?.requestId;
   if(!requestId(id)||!Number.isFinite(task.createdAt)||!task.userScope)return unknown(id,'LEGACY_TASK_NOT_CONFIRMED');
+  const userScope=task.userScope;
+  const stopped=()=>signal?.aborted||task.requestId!==id||task.userScope!==userScope;
   try{
-    if(await currentAccount()!==task.userScope)return unknown(id,'ACCOUNT_CHANGED');
-    if(signal?.aborted)return unknown(id);
+    if(await currentAccount()!==userScope)return unknown(id,'ACCOUNT_CHANGED');
+    if(stopped())return unknown(id);
     const {status,body}=await query({requestId:id,queryOnly:true,timeout:30000,signal});
-    if(signal?.aborted)return unknown(id);
-    return parseInfringementReceipt(task,await currentAccount(),status,body);
+    if(stopped())return unknown(id);
+    const account=await currentAccount();
+    if(stopped())return unknown(id);
+    return parseInfringementReceipt(task,account,status,body);
   }catch{return unknown(id);}
 }

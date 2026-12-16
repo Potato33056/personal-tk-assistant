@@ -47,6 +47,74 @@ test('166 query only, uncertain replies, invalid legacy results and exact per-us
   assert.equal(readInfringementCache(entry,{...input,country:'SG'},'A',expiry-1).checkedAt,now);
 });
 
+test('166 voided titles stay voided on cache reads and do not replace independent image findings',()=>{
+  const old={...result,title_infringement:true,title_reason:'  标题含判罚库品牌词 X'};
+  const hit=get(200,{...reply,result:old});
+  const input={title:'示例标题',imageUrl:image_url,country:'SG'};
+  const entry={version:'2026-10-09-v2',key:infringementKey(input,'A'),checkedAt:now,info:hit.data};
+  const read=(info,fields={})=>readInfringementCache({...entry,info,...fields},input,'A',now+1000);
+  const restored=read(hit.data);
+  assert.deepEqual(restored,{...hit.data,checkedAt:now});
+  assert.deepEqual(read(restored),restored);
+  assert.equal(restored.titleVoided,true);
+  assert.equal(restored.titleInfringement,false);
+  assert.equal(restored.titleChecked,false);
+  assert.equal(restored.infringementProbabilityText,'');
+  assert.equal(restored.imageReason,result.image_reason);
+  assert.equal(read({...restored,imageInfringement:false}),null);
+  const legacy={checkedAt:undefined,expiresAt:now+86400000};
+  assert.deepEqual(read(hit.data,legacy),restored);
+  assert.equal(read(hit.data,{...legacy,expiresAt:String(legacy.expiresAt)}),null);
+  const voided=get(200,{...reply,result:{...old,image_infringement:false}});
+  assert.equal(voided.status,'FAILED');
+  assert.equal(voided.taskKnown,true);
+  assert.match(voided.msg,/作废/);
+  assert.ok(!voided.data);
+  assert.equal(get(200,{...reply,result:{...old,image_infringement:false,infringement_probability:105}}).status,'UNKNOWN');
+});
+
+test('166 a cancelled, mismatched or unconfirmed task never publishes a result or submits another check',async()=>{
+  const stop=new AbortController();
+  let calls=0,checks=0;
+  const pending={...task};
+  const answer=await checkPendingInfringement(pending,{
+    signal:stop.signal,
+    currentAccount:async()=>{if(++checks===2)stop.abort();return task.userScope;},
+    query:async options=>{assert.equal(options.queryOnly,true);calls++;return {status:200,body:reply};}
+  });
+  assert.equal(answer.status,'UNKNOWN');
+  assert.equal(calls,1);
+  assert.deepEqual(pending,task);
+  const replaced=await checkPendingInfringement(pending,{
+    currentAccount:async()=>{pending.requestId='infr_replaced';return task.userScope;},
+    query:async()=>{calls++;return {status:200,body:reply};}
+  });
+  assert.equal(replaced.status,'UNKNOWN');
+  assert.equal(calls,1);
+  assert.equal(get('202').status,'UNKNOWN');
+  assert.equal(get(200,{...reply,requestId:'other-id'}).status,'UNKNOWN');
+  assert.equal(get(404,{requestId:task.requestId}).status,'UNKNOWN');
+  assert.equal(get(200,{...reply,status:'FAILED'}).taskKnown,true);
+  assert.equal(get(401,{requestId:task.requestId}).taskKnown,false);
+  assert.equal(get(200,{...reply,status:'PROCESSING'}).taskKnown,true);
+  assert.equal(get(200,{...reply,result:{...result,infringement_probability:[68]}}).status,'UNKNOWN');
+  assert.equal(get(200,{...reply,result:{...result,infringement_probability:'68'}}).data.infringementProbability,68);
+});
+
+test('166–168 a single check requires a matching item and the actual checked title or photo',()=>{
+  const check={key:'A',product_id:item.product_id,task,account:task.userScope,http:200,reply};
+  const evidence={...item,check};
+  const risk=(fields,source=evidence)=>productRisk(row('A',fields,source),[],[]).reasons;
+  assert.deepEqual(risk({}),['AI检测']);
+  assert.deepEqual(risk({title:'不同标题'}),[]);
+  assert.deepEqual(risk({image_url:'https://p.tiktokcdn.com/a/new.png'}),[]);
+  assert.deepEqual(productRisk({...row('A',{},{removed:false,check}),item:null},[],[]).reasons,[]);
+  assert.deepEqual(risk({image_url:null},{...evidence,image_url:null}),[]);
+  const titleOnly={...check,reply:{...reply,result:{...result,image_checked:false,image_infringement:false,title_infringement:true}}};
+  assert.deepEqual(risk({image_url:null},{...evidence,check:titleOnly,image_url:null}),['AI检测']);
+  assert.deepEqual(risk({title:''},{...evidence,check:titleOnly,title:''}),[]);
+});
+
 test('163–168 verified product can precede a catalog; no inferred penalty, thresholds, other shop identities or AI from a keyword',()=>{
   const own={key:'A',product_id:item.product_id,record_id:'7000001',category:'知识产权',reason:'示例'};
   const known={...item,penalty:own,removed:false,level:'high',detected_at:now,

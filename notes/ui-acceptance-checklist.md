@@ -4,6 +4,20 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-check-receipts"></a>
+
+## 2026-12-16 · 读取历史检测结果
+
+开发版 0.2.118。见[原包及保留范围](operations-same-account-handoff.md#ops-check-receipts)。本次更改既有回执解析及服务归集，不改变页面布局。单次识别结果用隔离样本，徽标及资金复验另走完整本地浏览器。
+
+| 验收项 | 结果与记录 |
+| --- | --- |
+| 故障复现 | `reports/ops-1216-paired/check-red-1.log` 的三个新增用例分别复现二次读取丢失作废标记、核对账号期间取消仍返回成功、商品和凭据同时缺图文导致误报。 |
+| 回执与历史 | 标题作废后只保留独立的主图命中。无主图命中则标明作废。已验 15 天边界、旧时间、换号、中止、任务替换、状态缺失、概率错误、请求不匹配与未知任务。没有自动提交或清理。 |
+| 两站同号 | 本地服务插入四份模拟回执。仅一份与商品和有效主图命中相符。新加坡店标明 AI 检测，泰国店提示其他店铺同款。重启后结果一致。模拟 20 小时后改名并增量更新，两站提示撤下，四份记录仍在。商品、网页概览及徽标均不含查询账号、任务号、原始原因或综合概率。 |
+| 离线 | `node --test tests/operations-product-catalog.test.mjs tests/operations-product-service.test.mjs tests/operations-product-risk.test.mjs` 共 32 项及 `npm.cmd test` 全部 1168 项通过，见 `reports/ops-1216-paired/check-service-2.log` 和 `check-full-1.log`。 |
+| 联动 | `node operations-service/acceptance-commerce.mjs --badges` 和不带参数的普通配套验收通过。泰美同号未串店。已验跨会话停用、模拟单店撤权及商品、资金、健康和个人词库回归。见 `reports/operations-commerce-fwxcbp/result.json` 和 `reports/operations-commerce-DGWlGu/result.json`。 |
+
 <a id="ops-badge-clock"></a>
 
 ## 2026-12-16 · 原商品页风险徽标和多站点缓存

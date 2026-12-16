@@ -208,6 +208,62 @@ test('125/163/172 owner sees only verified products per site and ticket before s
   assert.equal((await db.query('SELECT 1 FROM operations_product_evidence')).rows.length,8);
 });
 
+test('166–168 verified receipts, stale results and cross-site warnings agree on the dashboard, list and badges',{skip},async t=>{
+  const {start,db,send,web,request,upload,complete,advance,restart}=await setup(t);
+  const other={...shop,bindingKey:'9007199254740994123TH',name:'模拟 B 店',region:'TH',origin:'https://seller-th.tiktok.com'};
+  const peer={key:operationsShopKey(other),bindingKey:other.bindingKey};
+  await send('shops/bind',{shop:other});
+  await send('product-flags',{name:'risk_badges_enabled',enabled:true});
+  const items=[1,2,3,4].map(i=>({...product(i),image_url:'https://p.tiktokcdn.com/fixture/'+i+'.png'}));
+  const put=async(index,media,delta={})=>{
+    const {product_id}=items[index],requestId='test_receipt_'+index;
+    const account='local-check-only';
+    const result={title_infringement:true,title_reason:'标题含判罚库品牌词 X',image_infringement:true,
+      image_reason:'仅本机核对',infringement_probability:83,infringement_probability_text:'83%',...delta};
+    const check={key:scope.key,product_id,account,http:200,task:{userScope:account,requestId,createdAt:startTime},
+      reply:{requestId,status:'SUCCESS',result}};
+    await db.query('INSERT INTO operations_product_evidence VALUES ($1,$2,$3)',
+      [scope.key,product_id,JSON.stringify({...media,check,removed:false})]);
+  };
+  await put(0,items[0]);
+  await put(1,items[1],{image_infringement:false});
+  await put(2,items[2],{image_checked:false});
+  await put(3,{});
+  const review=async(expected)=>{
+    const overview=(await request('overview',web)).data.shops;
+    const page=(await request('products',web,{page:'products'})).data;
+    assert.equal(page.total,expected?2:0);
+    for(const grant of [scope,peer]){
+      const site=overview.find(s=>s.key===grant.key);
+      const badges=await send('products/risks',grant);
+      const rows=page.visible.filter(p=>p.key===grant.key);
+      assert.equal(badges.enabled,true);
+      assert.deepEqual(site.productRisk,expected?{live:1,penalized:0}:undefined);
+      const reason=grant===scope?'AI检测':'其他店铺同款 AI 检出';
+      const picks=list=>list.map(({product_id,reasons})=>[product_id,reasons]);
+      assert.deepEqual(picks(rows),expected?[[items[0].product_id,[reason]]]:[]);
+      assert.deepEqual(picks(badges.products),picks(rows));
+      assert.doesNotMatch(JSON.stringify([badges,site,rows]),/test_receipt_|local-check-only|仅本机核对|判罚库品牌词|83%/);
+    }
+  };
+  await review(false);
+  for(const site of [shop,other]){
+    const batch=await start(items.length,undefined,site);
+    await upload(batch,items);
+    await complete(batch,items);
+  }
+  await review(true);
+  await restart();
+  await review(true);
+  advance(20*hour);
+  const next=await start(items.length);
+  const replacement={...items[0],title:'已修改标题',update_time:2000};
+  await upload(next,[replacement]);
+  await complete(next,[replacement,...items.slice(1)]);
+  await review(false);
+  assert.equal((await db.query('SELECT 1 FROM operations_product_evidence')).rows.length,4);
+});
+
 test('159–174 owner keywords, risk signals, read scopes and revocation use separate authenticated views',{skip},async t=>{
   const {start,db,a,b,send,web,request,upload,complete}=await setup(t);
   const task=await start(2),items=[product(1),product(2)];

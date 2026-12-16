@@ -1,5 +1,17 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-check-receipts"></a>
+
+## 2026-12-16 · 单次侵权检测回执和跨店提示
+
+从 `6ff913a` 接续。对应[增补 166～168](operations-inventory-items.md)。极光 v3.3.2 [P9](operations-inventory.md#证据定位)中的 `infringementRequest` 57～72 区分格式错误与旧品牌词作废。`infringementCache` 10～80 核对 15 天、旧时间和标题标志。`checkInfringement` 137～221 区分请求是否已确认和本次查询是否成功。跨店同款另见官网后续 [3.0～3.1 更新](https://www.91jiguang.com/changelog)。
+
+1. `src/operations-infringement-result.js` 只处理传入的回执。标题品牌词误判时，若主图独立命中，保留主图及作废标志，重复读缓存不恢复标题或综合百分比。若没有主图命中，已确认的失效结果返回作废说明。坏数据、未知请求、身份变化和取消核对均不产生新命中。旧版时间仅兼容数值 `expiresAt` 减一天。缓存版本、账号、标题、图片和地区仍要完全匹配。
+2. 原版 `infringementRequest` 93～189 有待核对记录认领、轮询和特定条件下重新发起的逻辑。星轨未接原服务授权和计费，保留已有的一次只读核对，未发起新任务、改归属或删除历史。已确认字段 `taskKnown` 只表示请求编号和任务状态匹配。HTTP 鉴权失败本身不能确认旧任务的终态。
+3. `operations-service/product-risk.mjs` 只把能对应到现有商品和相应标题或主图的单次结果用于在售提示。缺失字段相等不能证明命中。自店平台判罚、独立检测来源及个人词仍单独工作。模拟服务以同标题和同主图地址核对跨店提示，实际判同算法、站点品牌范围、图中文字识别和线上检测仍待证。
+
+见[模拟验收](ui-acceptance-checklist.md#ops-check-receipts)。未读取原站任务、触发付费识别、改动原有待核对记录或执行店铺操作。
+
 <a id="ops-badge-clock"></a>
 
 ## 2026-12-16 · 商品页风险徽标、站点和缓存

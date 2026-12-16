@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-16 · 侵权检测历史，开发版。** 回读时保留旧标题的作废标记和独立主图结论。站点、编号或商品内容不符时，相关单次回执不再触发商品提示。见[交接](notes/operations-same-account-handoff.md#ops-check-receipts)和[验收](notes/ui-acceptance-checklist.md#ops-check-receipts)。只验证本地已有结果，未接在线检测。
+
 **2026-12-16 · 商品页风险徽标，开发版。** 在商品 ID 旁悬停、聚焦或轻触查看原因。按 Tab 进入运营中心链接，Esc 收起。其他设备关闭徽标后，本机下次读到关闭设置就清除已打开页面的提示。见[交接](notes/operations-same-account-handoff.md#ops-badge-clock)与[验收](notes/ui-acceptance-checklist.md#ops-badge-clock)。检测源仍待接入。
 
 **2026-12-16 · 违规记录，开发版。** 勾选「只看临期」可筛出 3 天内仍可申诉的记录。从大盘待办进入按最近截止排序。鼠标停在处罚标签上、键盘聚焦或轻触可看原文，详情保留具体截止时分。见[交接](notes/operations-same-account-handoff.md#ops-violation-list)与[验收](notes/ui-acceptance-checklist.md#ops-violation-list)。

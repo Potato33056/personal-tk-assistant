@@ -88,9 +88,13 @@ export function productRisk(row,terms,marks) {
   const wordHits=terms.filter(k=>k.keyword && title.includes(k.keyword) &&
     (k.audience==='self'&&k.audit==='effective'||k.audience==='global'&&k.audit==='approved'));
   const check=e.check;
-  const finding=check && check.key===key && check.product_id===product_id && e.title===item?.title &&
-    e.image_url===item?.image_url && parseInfringementReceipt(check.task,check.account,check.http,check.reply).data;
-  const flagged=finding && (finding.titleChecked&&finding.titleInfringement || finding.imageChecked&&finding.imageInfringement);
+  // A standalone receipt needs a current listing to match. Missing values on
+  // both sides do not identify a photo or a title. Independent penalties and
+  // published findings can still arrive before the catalog.
+  const finding=item && check && check.key===key && check.product_id===product_id && e.title===item.title &&
+    e.image_url===item.image_url && parseInfringementReceipt(check.task,check.account,check.http,check.reply).data;
+  const flagged=finding && (finding.titleChecked&&finding.titleInfringement&&title.length>0 ||
+    finding.imageChecked&&finding.imageInfringement&&image(item.image_url)!==null);
   const reasons=[...new Set([
     ...(samples.length && Array.isArray(e.reasons)?e.reasons.filter(x=>['图片相似','标题相似'].includes(x)):[]),
     ...brandHits.map(b=>'品牌词 '+b.keyword),...wordHits.map(k=>'侵权词 '+k.keyword),
