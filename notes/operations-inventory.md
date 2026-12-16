@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**本机 R12，2026-12-16。** 按 `ab4ceb3` 制作[更新包](operations-same-account-handoff.md#ops-r12-local)，含第 33～35 批。116 与 124 已完成，204 仍为部分实现。合计 131，余 75。[三个入口和六版升级验收](ui-acceptance-checklist.md#ops-r12-local)。
+
 **第三十五批，2026-12-16。** [第 204 项](operations-same-account-handoff.md#ops-read-tools)按[公开参数](https://vi.91jiguang.com/api/v1/openapi.json)接通八项[本机模拟查询](operations-read-sample.md)，真实响应与授权仍待核。合计 131 项，剩 75 项，尚未实现 4 项。
 
 **第三十四批，2026-12-16。** [网页评价详情](operations-same-account-handoff.md#ops-rating-rows)完成[第 124 项](ui-acceptance-checklist.md#ops-rating-rows)，共 131 项，剩 75 项。确认单行商责率优先、窗口计数与原始总数分开。个人账号的普通差评率、待办边界与上传范围仍待核。
