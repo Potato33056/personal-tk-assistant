@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 30、32。** [TK 检测范围和跨店提示](operations-same-account-handoff.md#ops-infringement-scope)及[模拟验收](ui-acceptance-checklist.md#ops-infringement-scope)更新。商品页按筛选交集排除缺图。修复编号矛盾和跨店警示重复。166～168 保留部分实现，累计 134 项，余 72。
+
 **2026-12-17 · 总表 02、07、17、33。** [R14 本机更新包](operations-same-account-handoff.md#ops-r14-local)基于 `0bd9ec6`，收录泰国模拟榜单、白牌筛选和国内货源。完成 134 项，剩 72 项。[三入口和八份独立升级验收](ui-acceptance-checklist.md#ops-r14-local)通过。未部署。
 
 **2026-12-17 · 总表 17、18、24、33。** [国内货源和收益筛选](operations-same-account-handoff.md#ops-selection-sources)与[本机验收](ui-acceptance-checklist.md#ops-selection-sources)更新。179 保持部分实现，181 缺少依据。累计 134，余 72。未接入真实搜图、各站费用和导出。

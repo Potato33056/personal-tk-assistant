@@ -32,6 +32,7 @@ import {mountPromotionCategory,mountPromotionExclusions,normalizeProductCategori
 import {mountShopHealthWorkspace} from './shop-health-workspace.js';
 import {mountOperationsWorkspace, openOperationsWebsite} from './operations-workspace.js';
 import {mountOperationsSettings} from './operations-settings.js';
+import {tkCheckLookup,matchesTkCheck,tkCheckScope,tkCheckScopeMarkup,tkCheckDisplay} from './tk-infringement.js';
 import {createImageStudioDraft,transitionImageStudioMode,renderImageStudioForm,mountImageStudioForm,IMAGE_STUDIO_MODES} from './image-studio-form.js';
 import {buildSourceStudioSetRequests,sourceStudioAspectSize,SOURCE_STUDIO_SET_MODES} from './studio-set-workflows.js';
 import {openImageStudioResource} from './image-studio-resources.js';
@@ -124,7 +125,12 @@ function scheduleProductPaint(changed=false){pendingProductPaint||=changed;produ
 function readScope(){return JSON.stringify([scopeGeneration,ctx.epoch,state.context?.origin,state.context?.region,state.context?.sellerId]);}
 function scheduledProductRead(options,priority=0,scope=readScope()){return coreReads.run(['products',options],()=>platform.readProducts(options),{scope,priority});}
 function productById(){if(productLookupSource!==state.products){productLookupSource=state.products;productLookup=new Map(state.products.map(product=>[product.id,product]));}return productLookup;}
-function sourcePageView(){const f=state.filters;return !!productDataset&&!state.sort.key&&!String(f.keyword||'').trim()&&!f.categoryId&&!f.categoryIds?.length&&!Number(f.days)&&!Number(f.updateDays)&&!f.duplicateTitleOnly&&!f.exposure?.length;}
+let checkStatus='all',checkMinimum=0;
+function checkFiltered(){return checkStatus!=='all'||checkMinimum>0;}
+// No merchant field is a detection credential. The unconnected platform
+// supplies no receipt snapshot and has no way to submit a new check.
+function checkLookup(){return tkCheckLookup(state.context,platform.infringementSnapshot?.());}
+function sourcePageView(){const f=state.filters;return !!productDataset&&!checkFiltered()&&!state.sort.key&&!String(f.keyword||'').trim()&&!f.categoryId&&!f.categoryIds?.length&&!Number(f.days)&&!Number(f.updateDays)&&!f.duplicateTitleOnly&&!f.exposure?.length;}
 function productDisplayCount(fallback=rows().length){return sourcePageView()?productDataset.total:fallback;}
 let productCategories=[],productCategoryChildren=new Map(),productCategorySelection=[],productCategoryRequest=null;
 let productFilterPopup=null;
@@ -190,7 +196,12 @@ const appearance=createUiAppearance({
   onError:(_,phase)=>toast(phase==='save'?'外观设置未保存，已恢复原设置。':'无法读取外观设置，暂时使用默认外观。')
 });
 bindAppearanceControls(root,appearance,toast);
-function rows(){return derivedProductRows(state.products,state.filters,state.sort);}
+function rows(){
+  const ordered=derivedProductRows(state.products,state.filters,state.sort);
+  if(!checkFiltered())return ordered;
+  const lookup=checkLookup();
+  return ordered.filter(product=>matchesTkCheck(lookup.get(product)?.result,checkStatus,checkMinimum));
+}
 function productPage(data=rows()){if(sourcePageView()){const lookup=productById();return productDataset.window(state.page,state.pageSize).items.map(product=>lookup.get(product.id)||productWithMetrics(product));}const start=(state.page-1)*state.pageSize;return data.slice(start,start+state.pageSize);}
 function preferences(){return {view:state.view,selectedMetrics:state.selectedMetrics,pageSize:state.pageSize,navCollapsed};}
 async function persistPreferences(){
@@ -857,7 +868,7 @@ function productSelectionScope(){
 function productExportScope({count,hidden}=productSelectionScope()){
   if(!state.selected.size){
     const {basic,exposure}=productFilterCounts();
-    return basic||exposure?`未勾选，将导出全部已读取商品（${state.products.length} 件）`:'导出全部已读取商品';
+    return basic||exposure||checkFiltered()?`未勾选，将导出全部已读取商品（${state.products.length} 件）`:'导出全部已读取商品';
   }
   if(!count)return '已选商品暂未读取';
   return `仅导出已选 ${count} 件`+(hidden>0?`，含筛选隐藏的 ${hidden} 件`:'');
@@ -891,8 +902,8 @@ function products(){
       ${btn('清理无流量','open-traffic-filter','class="product-command" title="从全部已读取商品中按曝光和时间筛选"')}
     </div>
   </div>`;
-  const pendingTools=`<details class="tk-product-pending-tools">
-    <summary>待接入工具<span>侵权检测、AI带货视频、素材库</span></summary>
+  const pendingTools=`<details class="tk-product-pending-tools" ${checkFiltered()?'open':''}>
+    <summary>待接入工具<span>侵权检测、AI带货视频、素材库</span><b data-tk-filter-note>${checkFiltered()?'已筛选检测结果':''}</b></summary>
     <div class="actions">
       ${btn('侵权检测','infringement-info')}
       <button type="button" disabled title="视频生成服务待接入">AI带货视频</button>
@@ -2311,12 +2322,49 @@ async function executeFlashPlan(plan,prefix,size){
   }
   return task;
 }
+function canFilterChecks(){
+  const lookup=checkLookup();
+  return checkFiltered()||lookup.enabled&&state.products.some(product=>lookup.get(product));
+}
 function infringementFilters(page){
   const [statusLabel,proportionLabel]=page.infringementLabel;
+  const enabled=canFilterChecks();
   return `<div class="actions" role="group" aria-label="${esc(statusLabel)}" aria-describedby="infringement-status">
-    ${page.infringementOptions.map(item=>btn(item.label,'',`aria-pressed="${item.value==='all'}"`)).join('')}
-    <select aria-label="${esc(proportionLabel)}" disabled>${page.infringementProportions.map(item=>option(item.value,item.label,0)).join('')}</select>
-    <span class="muted" id="infringement-status">侵权检测待接入</span></div>`;
+    ${page.infringementOptions.map(item=>btn(item.label,'check-filter',`value="${esc(item.value)}" aria-pressed="${item.value===checkStatus}" ${enabled?'':'disabled'}`)).join('')}
+    <label>${esc(proportionLabel)} <select data-tk-minimum aria-label="${esc(proportionLabel)}" ${enabled?'':'disabled'}>${page.infringementProportions.map(item=>option(item.value,item.label,checkMinimum)).join('')}</select></label>
+    <span class="muted" id="infringement-status"><span ${enabled?'':'hidden'}>只筛选已有结果，未检测的商品不计为安全。</span>侵权检测待接入</span></div>`;
+}
+function updateCheckFilter(status,minimum){
+  checkStatus=status;checkMinimum=minimum;
+  for(const control of root.querySelectorAll('[data-action="check-filter"]'))control.setAttribute('aria-pressed',control.value===status);
+  root.querySelector('[data-tk-filter-note]').textContent=checkFiltered()?'已筛选检测结果':'';
+  applyProductFilters();
+}
+function checkRange(){
+  const scope=tkCheckScope(rows(),state.selected,checkLookup());
+  return tkCheckScopeMarkup(scope,{loaded:state.products.length,total:state.total,loading:productListLoading});
+}
+function productCheckedTitle(product,title){
+  const name=`<p class="product-title" title="${title}">${title}</p>`;
+  const check=checkLookup().get(product);
+  if(!check)return name;
+  const {label,level,details,stamp}=tkCheckDisplay(check.result);
+  const summary=[label,...details].join(' · ');
+  const part=check.result.titleVoided?'主图':
+    level==='safe'&&check.result.titleChecked!==check.result.imageChecked?(check.result.titleChecked?'标题':'主图'):'';
+  return `<div class="tk-checked-title">${name}
+    <button type="button" class="tk-check-result" data-level="${level}" data-action="check-detail" data-id="${esc(product.id)}"
+      aria-label="${esc(summary)}" title="${esc(summary)}">${part}${esc(label)}${stamp?`<small>${esc(stamp)} <span>检测</span></small>`:''}</button></div>`;
+}
+function showCheckDetail(id){
+  const product=productById().get(id);
+  const check=checkLookup().get(product);
+  if(!check){toast('当前检测结果已失效，请重新核对。');refreshProductMetricsView(true);return;}
+  const {label,details}=tkCheckDisplay(check.result);
+  modal.innerHTML=dialogLayout('侵权检测结果',`<div class="tk-check-scope"><strong>${esc(label)}</strong>
+    <p>${esc(product.title)}<br>ID ${esc(id)}</p>${details.map(line=>`<p>${esc(line)}</p>`).join('')}
+    <p class="muted">${check.current?'本轮检测结果':'历史检测结果'}</p></div>`,{size:'compact'});
+  modal.showModal();
 }
 function productSummary(){
   const loaded=state.products.length,total=state.total;
@@ -2406,7 +2454,15 @@ function refreshProductMetricsView(listChanged=false){
     }else selection.remove();
   }
   refreshProductFilterActions();
+  const checkNote=root.querySelector('#infringement-status span');
+  if(checkNote&&listChanged){
+    const enabled=canFilterChecks();
+    checkNote.hidden=!enabled;
+    for(const control of root.querySelectorAll('[data-action="check-filter"],[data-tk-minimum]'))control.disabled=!enabled;
+  }
   if(modal.open&&trafficFilter)refreshTrafficPreview();
+  const range=modal.open&&modal.querySelector('[data-tk-check-range]');
+  if(range)range.innerHTML=checkRange();
   for(const control of root.querySelectorAll('[data-action="download-product-batch"],[data-action="open-image"]')){
     control.disabled=!state.context||productListLoading;
   }
@@ -2500,7 +2556,7 @@ function productTable(products,scrollTop=scrollPositions.get('products')?.tableT
   const allSelected=products.length>0&&products.every(product=>state.selected.has(product.id));
   const {basic,exposure}=productFilterCounts();
   const empty=sourcePageView()&&productDataset.window(state.page,state.pageSize).missing.length?'正在优先读取第 '+state.page+' 页…':
-    state.loading?'加载中…':!state.loadedAt?'尚未读取店铺商品':basic||exposure?'没有符合条件的商品，请调整或重置筛选。':'暂无数据';
+    state.loading?'加载中…':!state.loadedAt?'尚未读取店铺商品':basic||exposure||checkFiltered()?'没有符合条件的商品，请调整或重置筛选。':'暂无数据';
   productTableWindow=products.length>productWindowSize?{products,start:productWindowStart(products.length,scrollTop)}:null;
   const visible=productTableWindow?renderProductWindow(productTableWindow):products.map((product,index)=>productRow(product,index+2)).join('');
   return `<div class="table-wrap product-table-wrap" tabindex="0" role="region" aria-label="商品列表">
@@ -2558,7 +2614,7 @@ function productRow(product,rowIndex) {
       <div class="product-info">
         ${image?domesticThumbnail(product.image,product.title,productImagePreview(image),esc):''}
         <div class="product-details">
-          <p class="product-title" title="${title}">${title}</p>
+          ${productCheckedTitle(product,title)}
           <div class="product-meta">${product.categoryName?`<small class="product-category" title="${esc(product.categoryName)}">${esc(product.categoryName)}</small>`:''}
           <small class="product-id">ID: ${productId}</small>
           ${optimizedTitleIds.has(product.id)?'<span class="pill">已优化</span>':''}</div>
@@ -3570,6 +3626,7 @@ async function loadProducts({force=false,keepSelection=false}={}){
   }
 }
 function invalidateContext(epoch){
+  checkStatus='all';checkMinimum=0;
   document.querySelector('dialog.domestic-drawer[open]')?.close();
   coreReads.cancelScope(readScope());productPaint.cancel();productDataset=null;productPageLoader=null;visibleMetricsSession=null;productSnapshotAt=0;productCacheRevalidating=false;
   replacementState={records:[],pending:null};
@@ -4370,8 +4427,10 @@ async function handleClick(event){
         await platform.saveKey('');
         settingsDraft={...readSettingsForm(),key:''};state.apiKey='';render();toast('Key 已清除。');break;
       }
+      case 'check-filter':updateCheckFilter(button.value,checkMinimum);break;
+      case 'check-detail':showCheckDetail(button.dataset.id);break;
       case 'infringement-info':{
-        modal.innerHTML=dialogLayout('侵权检测','<p>检测及结果筛选已保留入口。原版通过极光账号和配额调用检测服务，授权暂缓接入。</p>'+
+        modal.innerHTML=dialogLayout('侵权检测',`<div data-tk-check-range>${checkRange()}</div>`+
           (platform.isExtension?btn('去运营中心查看','open-risk-products'):''),{size:'compact'});
         modal.showModal();break;
       }
@@ -4633,6 +4692,7 @@ modal.addEventListener('change',async event=>{if(event.target.dataset.metric){tr
 root.addEventListener('change',async event=>{
   const input=event.target;
   if(input.hasAttribute('data-xg-pref'))return;
+  if(input.hasAttribute('data-tk-minimum')){updateCheckFilter(checkStatus,Number(input.value));return;}
   if(input.dataset.productCategory){
     productCategorySelection=opportunityCategorySelection(productCategories,productCategorySelection,{id:input.dataset.productCategory,checked:input.checked},{strategy:'child'});
     refreshProductCategoryPicker();if(productFilterPopup)positionProductFilterPopup();return;

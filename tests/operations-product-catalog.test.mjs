@@ -115,6 +115,41 @@ test('166–168 a single check requires a matching item and the actual checked t
   assert.deepEqual(risk({title:''},{...evidence,check:titleOnly,title:''}),[]);
 });
 
+test('167–168 contradictory item identities never seed AI warnings or replace a local penalty',()=>{
+  const check={key:'A',product_id:item.product_id,task,account:task.userScope,http:200,reply};
+  const penalty={key:'A',product_id:item.product_id,record_id:'7000001'};
+  const evidence={...item,check,penalty};
+  for(const invalid of [
+    row('A',{product_id:'111111'},evidence),
+    row('A',{},{...evidence,product_id:'111111'}),
+    row('A',{},{...evidence,check:{...check,key:'B'}}),
+    row('A',{},{...evidence,check:{...check,product_id:'111111'}})
+  ]){
+    const [source,peer]=applyIdenticalWarnings([invalid,row('B')].map(value=>productRisk(value,[],[])));
+    assert.equal(source.penalty.record_id,penalty.record_id);
+    assert.deepEqual(source.reasons,[]);
+    assert.equal(peer.risk,false);
+  }
+});
+
+test('168 rechecking the same view replaces derived warnings without duplicating them or clearing other causes',()=>{
+  const receipt={...item,check:{key:'A',product_id:item.product_id,task,account:task.userScope,http:200,reply}};
+  const source=productRisk(row('A',{},receipt),[],[]);
+  const similar=productRisk(row('B'),[],[]);
+  const alsoFlagged=productRisk(row('C'),[{keyword:'商品',audience:'self',audit:'effective'}],[]);
+  const products=[source,similar,alsoFlagged];
+  applyIdenticalWarnings(products);
+  applyIdenticalWarnings(products);
+  assert.deepEqual(similar.reasons,['其他店铺同款 AI 检出']);
+  assert.deepEqual(alsoFlagged.reasons,['侵权词 商品','其他店铺同款 AI 检出']);
+  source.removed=true;
+  applyIdenticalWarnings(products);
+  assert.deepEqual(similar.reasons,[]);
+  assert.equal(similar.risk,false);
+  assert.deepEqual(alsoFlagged.reasons,['侵权词 商品']);
+  assert.equal(alsoFlagged.risk,true);
+});
+
 test('163–168 verified product can precede a catalog; no inferred penalty, thresholds, other shop identities or AI from a keyword',()=>{
   const own={key:'A',product_id:item.product_id,record_id:'7000001',category:'知识产权',reason:'示例'};
   const known={...item,penalty:own,removed:false,level:'high',detected_at:now,

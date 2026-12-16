@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-infringement-scope"></a>
+
+## 2026-12-17 · 侵权检测范围、单次回执和同款提示
+
+[第四十二批](operations-phase1-progress.md#review-infringement-scope) · [开发交接](operations-same-account-handoff.md#ops-infringement-scope)。
+
+- `node tests/tk-products-ui-smoke.mjs --source`。隔离浏览器、深浅两色、标准与紧凑，宽度 320、390、768、1024、1366、1440。64 件两页，未接服务时禁用检测，未选核对全部筛选结果。隐藏 1 件时范围为零，再选可见的 1 件，检测及下架均为 1 件，导出仍有 2 件，删除仍需先处理隐藏勾选。虚拟表格、输入、原有指标与翻页回归通过。
+- 隔离回执中 1 件无主图，剩 63 件。其中本轮 5、历史 2，默认待检测 58。标题已改、换账号均不沿用旧结果。命中阈值 80% 含边界，跨页返回 3 件。标题误判后保留主图，原因作为文字呈现。首轮历史日期撑高至 84 像素，修正后桌面行高均 80、触屏均 168，紧凑主题也通过。截图 `reports/tk-checks-light.png` 和 `reports/tk-checks-dark.png`。
+- `tests/tk-infringement.test.mjs` 及商品目录、服务测试通过。为编号矛盾、重复跨店提示加回归测试，修复前两项均失败。来源下架后撤下同款提示，保留本店判罚和个人词。`npm.cmd test` 1343 项全通过，无跳过。`reports/ops-1216-paired/infr52-tk3.log`、`infr52-all1.log`。未使用真实账号、付费服务及比特 R5。
+
 <a id="ops-r14-local"></a>
 
 ## 2026-12-17 · R14 解压件、选品和八版升级

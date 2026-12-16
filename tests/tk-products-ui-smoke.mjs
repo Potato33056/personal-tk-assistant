@@ -7,6 +7,7 @@ import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 const origin='http://127.0.0.1:4596',images='https://images.example.invalid';
 const dist=path.resolve(process.argv.includes('--source')?'src':'dist'),reports=path.resolve('reports');
 const files=new Set(await fs.readdir(dist));
+const source=process.argv.includes('--source');
 const titles=['Funda de silicona para teléfono con protección de cámara','Carcasa translúcida con bordes suaves y acabado mate',
   'Protector de celular con diseño minimalista y anillo magnético','Funda de TPU resistente a caídas para smartphone'];
 const products=Array.from({length:64},(_,i)=>({
@@ -32,6 +33,32 @@ export async function readProducts({scopeOnly,metricsOnly,countOnly,page=1,pageS
   return {products:countOnly?[]:products.slice((page-1)*pageSize,page*pageSize),page,pageSize,
     total:products.length,context:shop,metricsToken:'fixture',warnings:[]};
 }`;
+// Only the isolated source fixture supplies single-check receipts. The
+// seller data and the installed extension have no such authority.
+const checkFixture=`
+import {infringementKey} from './operations-infringement-result.js';
+const receipts={...shop,account:'sample',cache:new Map(),current:new Map()};
+export const infringementSnapshot=()=>receipts;
+const setCheck=(index,percent,extra={},cached=false)=>{
+  const {id,title,image}=products[index];
+  const input={title,imageUrl:image,country:shop.region};
+  receipts[cached?'cache':'current'].set(id,{
+    key:infringementKey(input,receipts.account),version:'2026-10-09-v2',
+    checkedAt:Date.now()-(cached?86400000:0),
+    info:{titleInfringement:false,imageInfringement:percent>0,infringementProbability:percent,
+      infringementProbabilityText:percent+'%',imageReason:'模拟 <img src=x> 原因',...extra}
+  });
+};
+if(new URLSearchParams(location.search).has('receipts')){
+  products[12].image='';
+  setCheck(0,80);setCheck(1,0,{imageChecked:false});setCheck(2,50,{},true);
+  setCheck(3,90,{titleInfringement:true,titleReason:'标题含判罚库品牌词 X'});
+  setCheck(4,40,{imageInfringement:false,titleInfringement:true,titleReason:'模拟标题'});
+  setCheck(5,97);products[5].title='标题已变化';
+  setCheck(60,79);setCheck(61,80,{},true);
+  self.switchAccount=()=>receipts.account='other';
+}
+`;
 
 function thumbnail(i){
   const color=['#91b4dc','#cb9e9a','#87948a','#a295ce','#c69b78','#497782'][i%6];
@@ -54,7 +81,7 @@ try{
     const url=new URL(route.request().url()),name=url.pathname.slice(1);
     if(url.origin===images)return route.fulfill({contentType:'image/svg+xml',body:thumbnail(Number.parseInt(name))});
     if(url.origin!==origin){errors.push(url.href);return route.abort();}
-    if(name==='platform.js')return route.fulfill({contentType:'text/javascript',body:platform});
+    if(name==='platform.js')return route.fulfill({contentType:'text/javascript',body:platform+(source?checkFixture:'')});
     return files.has(name)?route.fulfill({path:path.join(dist,name)}):route.fulfill({status:404});
   });
   const page=await context.newPage();
@@ -68,6 +95,18 @@ try{
   const keyword=find('#product-filters input[name=keyword]');
   const basicCount=find('[data-filter-count=basic]'),exposureCount=find('[data-filter-count=exposure]');
   const batchHint=find('.tk-product-select-hint'),writeScope=find('#tk-product-write-scope');
+  async function checkRange(pattern){
+    if(!source)return;
+    const tools=find('.tk-product-pending-tools');
+    if(!await tools.evaluate(node=>node.open))await tools.locator('summary').click();
+    await action('infringement-info').click();
+    const content=find('[data-tk-check-range]');
+    assert.match(await content.innerText(),pattern);
+    assert.match(await content.innerText(),/授权暂缓接入.*没有提交检测/);
+    assert.equal(await content.locator('button:enabled').count(),0);
+    await action('close-modal').click();
+    await tools.locator('summary').click();
+  }
   assert.ok(await batchHint.isVisible());
   assert.equal(await table.getAttribute('aria-rowcount'),'51');
   assert.ok(await mounted.count()<50);
@@ -80,14 +119,16 @@ try{
     const geometry=await page.evaluate(()=>{
       const main=document.querySelector('main'),table=document.querySelector('.product-table-wrap');
       const id=table.querySelector('.product-id');
+      const receipt=[...table.querySelectorAll('.tk-check-result')].every(node=>node.scrollWidth<=node.clientWidth+1);
       const dates=[...table.querySelectorAll('[data-product-date]')].map(node=>({
         fits:node.scrollWidth<=node.clientWidth+1,
         full:node.textContent.endsWith(node.title)
       }));
-      return {overflow:document.documentElement.scrollWidth-innerWidth,main:main.scrollWidth-main.clientWidth,id:id.scrollWidth-id.clientWidth,
+      return {receipt,overflow:document.documentElement.scrollWidth-innerWidth,main:main.scrollWidth-main.clientWidth,id:id.scrollWidth-id.clientWidth,
         dates,table:table.scrollWidth-table.clientWidth,heights:[...document.querySelectorAll('.product-data-row')].map(row=>row.offsetHeight)};
     });
     assert.ok(geometry.dates.length&&geometry.dates.every(date=>date.full&&date.fits),'Date label clipped at '+width);
+    assert.ok(geometry.receipt,'Receipt label clipped at '+width);
     assert.ok(geometry.overflow<=1&&geometry.main<=1&&geometry.id<=1,JSON.stringify({width,...geometry}));
     assert.ok(geometry.heights.every(h=>h===height),JSON.stringify({width,...geometry}));
     if(width<=600)assert.ok(geometry.table>0);
@@ -127,7 +168,9 @@ try{
   await find('.tk-product-pending-tools summary').click();
   assert.ok(await find('#infringement-status').isVisible());
   assert.ok(await page.getByRole('button',{name:'AI带货视频'}).isDisabled());
+  assert.ok(await page.getByRole('button',{name:'侵权',exact:true}).isDisabled());
   await find('.tk-product-pending-tools summary').click();
+  await checkRange(/共 64 件.*未勾选商品.*所有页/s);
   await master.check();
   await page.getByText('已选 50 件',{exact:true}).waitFor();
   assert.ok(await batchHint.isHidden());
@@ -175,10 +218,12 @@ try{
   assert.match(await exportScope.innerText(),/仅导出已选 1 件.*含筛选隐藏的 1 件/s);
   assert.match(await batch.innerText(),/筛选保留勾选，翻页会清空选择/);
   assert.match(await writeScope.innerText(),/全部被筛选隐藏/);
+  await checkRange(/共 0 件.*勾选 1 件，筛选后保留 0 件/s);
   assert.deepEqual(await exportIds(),[products[50].id]);
   await master.check();
   assert.match(await exportScope.innerText(),/仅导出已选 2 件.*含筛选隐藏的 1 件/s);
   assert.deepEqual(await exportIds(),[products[50].id,products[51].id]);
+  await checkRange(/共 1 件.*勾选 2 件，筛选后保留 1 件/s);
   await action('toggle-filter').click();
   for(const theme of ['dark','light']){
     await appearance(theme);
@@ -245,6 +290,72 @@ try{
   await checkLayout(390,168);
   await checkLayout(320,168,640);
   await checkScroll();
+  if(source){
+    await page.setViewportSize({width:1440,height:900});
+    await page.goto(origin+'/app.html?view=products&receipts');
+    await page.getByText('已选 0 项 · 共 64 条',{exact:true}).waitFor();
+    await find('[data-action=load-products]:enabled').waitFor();
+    const detail=action('check-detail'),status=value=>find('[data-action=check-filter][value="'+value+'"]');
+    const minimum=find('[data-tk-minimum]');
+    assert.equal(await detail.count(),5);
+    assert.match(await detail.first().innerText(),/高风险 80%/);
+    assert.match(await detail.nth(1).getAttribute('title'),/未发现侵权.*只检测了标题/);
+    assert.match(await detail.nth(2).getAttribute('title'),/中风险 50%.*检测时间/s);
+    assert.match(await detail.nth(1).innerText(),/标题未发现侵权/);
+    assert.match(await detail.nth(3).innerText(),/主图高风险/);
+    assert.doesNotMatch(await detail.nth(3).innerText(),/%/);
+    await detail.nth(3).click();
+    assert.match(await find('dialog[open]').innerText(),/主图侵权.*<img src=x>.*标题需重新检测/s);
+    assert.equal(await find('dialog[open] img').count(),0);
+    await action('close-modal').click();
+    for(const theme of ['light','dark']){
+      await appearance(theme);
+      for(const [width,height] of [[1440,80],[1024,80],[768,80],[390,168],[320,168]])await checkLayout(width,height);
+      await checkLayout(1366,80,768);
+      await page.mouse.move(0,0);
+      await find('#toast.visible').waitFor({state:'detached',timeout:8000});
+      await page.screenshot({path:path.join(reports,'tk-checks-'+theme+'.png'),animations:'disabled'});
+    }
+    await checkRange(/共 63 件.*缺主图的 1 件.*2 件有历史结果.*本轮已检测 5 件.*本轮未检测的 58 件/s);
+    const missing=find('[data-select="'+products[12].id+'"]');
+    await missing.check();
+    await checkRange(/共 0 件.*没有主图/s);
+    await missing.uncheck();
+    await action('next').click();
+    await find('.tk-product-pending-tools summary').click();
+    await minimum.selectOption('80');
+    assert.equal(await mounted.count(),3);
+    assert.equal(await mounted.first().locator('[data-select]').getAttribute('data-select'),products[0].id);
+    assert.equal(await mounted.last().locator('[data-select]').getAttribute('data-select'),products[61].id);
+    assert.match(await exportScope.innerText(),/将导出全部已读取商品.*64 件/);
+    await status('safe').click();
+    assert.equal(await mounted.count(),1);
+    assert.match(await mounted.first().innerText(),/未发现侵权/);
+    await checkRange(/本轮商品已全部检测/);
+    await find('.tk-product-pending-tools summary').click();
+    await status('infringed').click();
+    assert.equal(await mounted.count(),3);
+    await minimum.selectOption('50');
+    assert.equal(await mounted.count(),5);
+    await minimum.selectOption('0');
+    assert.equal(await mounted.count(),6);
+    await page.evaluate(()=>document.documentElement.dataset.xgDensity='compact');
+    await checkLayout(1366,80,768);
+    await checkLayout(390,168);
+    await checkLayout(320,168,640);
+    await page.setViewportSize({width:1366,height:768});
+    await status('all').click();
+    assert.equal(await table.getAttribute('aria-rowcount'),'51');
+    await status('infringed').click();
+    await page.evaluate(()=>self.switchAccount());
+    await detail.first().click();
+    assert.equal(await find('dialog[open]').count(),0);
+    assert.equal(await mounted.count(),0);
+    await status('all').click();
+    assert.equal(await detail.count(),0);
+    assert.ok(await status('infringed').isDisabled());
+    console.log('单次检测跨页、有效回执、时间、缺图、隐藏选中、比例边界、换账号、图文与旧回执隔离通过。');
+  }
   assert.deepEqual(errors,[]);
   console.log('TK 商品管理双主题、筛选草稿与生效条件、隐藏勾选的下架和删除范围、无流量提示、虚拟列表、分页及导出范围通过（隔离模拟）。');
 }finally{await browser.close();}

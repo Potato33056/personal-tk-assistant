@@ -99,7 +99,8 @@ export function productRisk(row,terms,marks) {
   // A standalone receipt needs a current listing to match. Missing values on
   // both sides do not identify a photo or a title. Independent penalties and
   // published findings can still arrive before the catalog.
-  const finding=item && check && check.key===key && check.product_id===product_id && e.title===item.title &&
+  const finding=item && check && item.product_id===product_id && (e.product_id==null||e.product_id===product_id) &&
+    check.key===key && check.product_id===product_id && e.title===item.title &&
     e.image_url===item.image_url && parseInfringementReceipt(check.task,check.account,check.http,check.reply).data;
   const flagged=finding && (finding.titleChecked&&finding.titleInfringement&&title.length>0 ||
     finding.imageChecked&&finding.imageInfringement&&image(item.image_url)!==null);
@@ -121,7 +122,7 @@ export function applyIdenticalWarnings(products) {
   // Later website behaviour requires both signals. A perceptual hash on its
   // own, a title alone or the same product ID at a different site is insufficient.
   const token=p=>p.title&&productImageAddress(p.image_url)&&JSON.stringify([p.title,p.image_url.split(/[?#]/)[0]]);
-  const sources=new Map();
+  const sources=new Map(),derived='其他店铺同款 AI 检出';
   for(const p of products)if(p.reasons.includes('AI检测')&&p.removed===false&&token(p)){
     const id=token(p);
     if(!sources.has(id))sources.set(id,new Set());
@@ -129,9 +130,16 @@ export function applyIdenticalWarnings(products) {
   }
   for(const p of products){
     const others=sources.get(token(p));
-    if(!others || p.removed!==false || !p.catalog || p.reasons.includes('AI检测') || ![...others].some(k=>k!==p.key))continue;
+    // This is derived from the visible sources, never evidence of its own.
+    // A refresh must also retract warnings whose last active source went away.
+    if(p.reasons.includes(derived)){
+      p.reasons=p.reasons.filter(reason=>reason!==derived);
+      p.risk=!!p.penalty||p.reasons.length>0;
+    }
+    if(!others || p.removed!==false || !p.catalog || p.reasons.includes('AI检测') ||
+      (others.size===1&&others.has(p.key)))continue;
     p.risk=true;
-    p.reasons.push('其他店铺同款 AI 检出');
+    p.reasons.push(derived);
   }
   return products;
 }
