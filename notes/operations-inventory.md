@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**本机 R11，2026-12-16 22:43。** [更新包](operations-same-account-handoff.md#ops-r11-local)以 `072320d` 为准，[独立解压件和五版升级](ui-acceptance-checklist.md#ops-r11-local)均通过。R10 后新增完成 183～189、191、192、202 共 10 项，合计 129，余 77 项。仅验证本机模拟范围。
+
 **第三十二批，2026-12-16。** [本机试运行与新手模板](operations-same-account-handoff.md#ops-rules)通过[验收](ui-acceptance-checklist.md#ops-rules)。新增 191、192，累计 129 项，余 77 项。190 仅配置和预览，原站真实授权、规则执行与回执继续待核。
 
 **第三十一批，2026-12-16。** [白号视频挂车与转广告](operations-same-account-handoff.md#ops-white-video)通过[本机验收](ui-acceptance-checklist.md#ops-white-video)，202 完成，累计 127 项，剩 79 项。203 保留缺证状态。
