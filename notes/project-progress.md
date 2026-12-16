@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 07、29、30、32。** [处罚商品补查](operations-same-account-handoff.md#ops-penalty-flow)及[同号隔离](ui-acceptance-checklist.md#ops-penalty-flow)已用给定清单验证。第 73 项改为部分实现，125、163、172 仍缺真实来源。完成 131，余 75，其中 3 项尚未实现。
+
 **2026-12-16 · 总表 02、07、14、29。** [R12 本机测试整包](operations-same-account-handoff.md#ops-r12-local)从 `ab4ceb3` 打包。新增可修改备注与评价翻页的独立店铺模拟、只读助手示例。累计完成 131 项，余 75 项。[离线验收](ui-acceptance-checklist.md#ops-r12-local)通过，未部署。
 
 **2026-12-16 · 总表 14、29。** [外部助手查询](operations-same-account-handoff.md#ops-read-tools)完成八项只读模拟及[授权边界验收](ui-acceptance-checklist.md#ops-read-tools)。第 204 项改为部分实现，完成 131，余 75，其中尚未实现 4 项。本机无需原站密钥。

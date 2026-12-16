@@ -75,12 +75,20 @@ function confirmed(item,evidence) {
   return evidence;
 }
 
+function savedPenaltyLinks(row) {
+  const details=row.evidence?.penalty_details;
+  if(!Array.isArray(details))return [];
+  return details.filter(p=>p?.key===row.shop_key&&p.product_id===row.product_id&&numeric(p.record_id)&&
+    (clean(p.title)||image(p.image_url)));
+}
+
 export function productRisk(row,terms,marks) {
   const {shop_key:key,product_id,region,item}=row;
   const e=confirmed(item,row.evidence);
   const title=clean(item?.title||e.title);
   const removed=item?row.removed:typeof e.removed==='boolean'?e.removed:null;
-  const own=e.penalty;
+  const details=savedPenaltyLinks(row);
+  const own=e.penalty||details[0];
   const penalty=own && numeric(own.record_id) && own.product_id===product_id && own.key===key ?
     {record_id:own.record_id,category:clean(own.category),reason:clean(own.reason),punishment:clean(own.punishment)}:null;
   const samples=(Array.isArray(e.samples)?e.samples:[]).map(ticket).filter(Boolean);
@@ -102,8 +110,8 @@ export function productRisk(row,terms,marks) {
   ])];
   const level=levels.has(e.level)?e.level:brandHits.length?'medium':null;
   const risk=!!penalty || reasons.length>0;
-  const result={key,product_id,title,catalog:!!item,removed,level,risk,penalty,reasons,samples,
-    image_url:image(item?.image_url||e.image_url),category_name:clean(item?.category_name),
+  const result={key,product_id,title:title||(!item?clean(details[0]?.title):''),catalog:!!item,removed,level,risk,penalty,reasons,samples,
+    image_url:image(item?.image_url||e.image_url||(!item&&details[0]?.image_url)),category_name:clean(item?.category_name),
     create_time:item?.create_time||null,min_price:item?.min_price??null,max_price:item?.max_price??null,
     fingerprinted:Boolean(item?.image_fp),detected_at:Number.isSafeInteger(e.detected_at)?e.detected_at:null};
   return result;
@@ -154,8 +162,14 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false}={}) 
     if(summary&&product.penalty) {
       // Preserve the evidence even if the listing has since changed. No new
       // reads from the seller, no product media in badges or device snapshots.
-      product.penalty.title=clean(r.evidence.title).replace(/\s+/g,' ').slice(0,500);
-      product.penalty.image_url=image(r.evidence.image_url);
+      if(r.evidence.penalty) {
+        product.penalty.title=clean(r.evidence.title).replace(/\s+/g,' ').slice(0,500);
+        product.penalty.image_url=image(r.evidence.image_url);
+      }
+      // Different tickets can identify the same product at different times.
+      // Never use a changed listing or an unrelated comparison as its media.
+      product.ticketLinks=savedPenaltyLinks(r).map(p=>({key:p.key,product_id:p.product_id,penalty:{
+        record_id:p.record_id,title:clean(p.title).replace(/\s+/g,' ').slice(0,500),image_url:image(p.image_url)}}));
     }
     return product;
   }));
@@ -180,7 +194,7 @@ export async function webRiskCounts(db,visible) {
     const site=grouped.get(shop.key);
     const {live,penalized}=riskTotals(site);
     if(live!=null)shop.productRisk={live,penalized};
-    const linked=penaltyProductsFor(shop,site);
+    const linked=penaltyProductsFor(shop,site.flatMap(p=>p.ticketLinks?.length?[...p.ticketLinks,p]:[p]));
     if(linked.length)shop.penaltyProducts=linked;
   }
 }

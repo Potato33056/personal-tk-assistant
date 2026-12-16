@@ -73,7 +73,7 @@ function markTried(state, attempted, at) {
 // Aurora 3.3.2 pluginPenaltyDetails. All I/O is injected. The caller must supply the
 // missing list for this exact scope and the result of the primary health sync.
 // The local pending journal is a Xinggui safeguard. Its ID is never sent as a server field.
-export function createPenaltyRunner({storageGet, storageSet, isCurrent, readDetail, upload,
+export function createPenaltyRunner({storageGet, storageSet, isCurrent, fetchMissing, readDetail, upload,
     computeFingerprint, pace, sleep, now = Date.now}) {
   const active = new Map();
   const load = async key => {
@@ -88,6 +88,13 @@ export function createPenaltyRunner({storageGet, storageSet, isCurrent, readDeta
     if (await isCurrent(scope) !== true) return skip('account_changed');
     if (state.pending) return {...skip('unconfirmed'), pendingId: state.pending.id};
     if (state.cooldownUntil > now()) return skip('cooldown');
+    // Load only after cooldown, deduplication and the pending journal. Never
+    // derive missing products from a local ticket, a title or a catalog.
+    if (missing === undefined && fetchMissing) {
+      if (task.yield) return skip('yielded');
+      missing = await fetchMissing(scope);
+      if (await isCurrent(scope) !== true) return skip('account_changed');
+    }
     if (missing?.enabled === false) return skip('disabled');
     const plan = planPenaltyDetails(missing, {scope, recentProductIds: new Set(Object.keys(state.tried))});
     if (!plan) return skip(planPenaltyDetails(missing, {scope}) ? 'all_recent' : 'nothing_missing');

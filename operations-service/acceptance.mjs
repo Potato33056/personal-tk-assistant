@@ -23,6 +23,15 @@ const shops = [
   {id: '9007199254740993124', region: 'TH', name: '模拟 B 店', host: 'seller-th.tiktok.com'}
 ];
 const violationId = index => '7711223344556677' + index;
+const penaltyMode=!remoteDevice&&process.argv.includes('--penalty');
+function penaltySample(s) {
+  const key=JSON.stringify([s.id,s.region,'https://'+s.host]),bindingKey=String(BigInt(s.id)+100n)+s.region;
+  const product_id='9512345678912345678';
+  const rows=[0,1].map(i=>({record_id:violationId(i),product_id}));
+  return {key,bindingKey,missing:{records:rows,query_gap_ms:1000},replies:Object.fromEntries(rows.map(({record_id},i)=>[
+    record_id,JSON.stringify({code:0,data:{detail:{record_id,dynamic_expression:{product_modules:[{product_expressions:[
+      {product_id,product_name:s.name+'商品'+i},{product_id:'12345678',product_name:'不在清单内'}]}]}}}})]))};
+}
 const browsers = [];
 const report = {directory, mode: remoteDevice ? 'isolated browser on acceptance device ' + remoteDevice : 'two local extension profiles and a separate browser without extensions', syntheticSellerPages: true, checks: []};
 let origin, db, server;
@@ -43,7 +52,8 @@ if (remoteDevice) {
 async function startFixtureService() {
   const port = Number(new URL(origin).port);
   db = new PGlite(path.join(directory, 'database'));
-  server = await createOperationsService({db, webOrigin: origin, username, password, now: () => clock, fixtureMode: true});
+  server = await createOperationsService({db, webOrigin: origin, username, password, now: () => clock, fixtureMode: true,
+    ...(penaltyMode?{penaltySamples:shops.map(penaltySample)}:{})});
   server.on('request', (req, res) => {
     const route = new URL(req.url, origin).pathname;
     if (route.startsWith('/api/v1/device/') || route === '/api/v1/handoff' || route === '/api/v1/health') {
@@ -685,6 +695,33 @@ async function acceptance() {
   report.checks.push('first manual sync in violations and reviews prompts only unbound shops, cancel makes no writes, and confirmation binds and syncs exactly once');
   await until(async () => (await service('overview')).shops.length === 2 &&
     (await service('overview')).shops.every(shop => shop.snapshot.reviews?.observedAt));
+  if(penaltyMode) {
+    await until(()=>successfulDeviceCalls('penalty/details',0)===2);
+    assert.equal(successfulDeviceCalls('penalty/missing',0),2);
+    assert.equal(successfulDeviceCalls('penalty/query',0),3);
+    const overview=await service('overview');
+    const site=a.context;
+    await site.addCookies([{name:'xinggui_session',value:cookie.split('=')[1],url:origin}]);
+    const page=await site.newPage();
+    await page.goto(origin+'/tk/violations');
+    for(const [i,s] of shops.entries()){
+      const row=overview.shops.find(x=>x.region===s.region);
+      assert.deepEqual(row.penaltyProducts.map(x=>x.title).sort(),[0,1].slice(0,i+1).map(n=>s.name+'商品'+n));
+      assert.doesNotMatch(JSON.stringify(row),/不在清单内/);
+      const records=page.locator('tr').filter({hasText:s.name});
+      for(let n=0;n<=i;n++){
+        await records.locator('[data-ops-record="'+violationId(n)+'"]').click();
+        const dialog=page.locator('dialog[open]').last();
+        await dialog.getByText(s.name+'商品'+n,{exact:true}).first().waitFor();
+        assert.doesNotMatch(await dialog.innerText(),new RegExp(shops[1-i].name+'商品'));
+        await page.screenshot({path:path.join(directory,'ticket-'+s.region+'-'+n+'.png')});
+        await page.keyboard.press('Escape');
+      }
+    }
+    report.checks.push('73: two isolated extension profiles completed primary health reads then fetched three simulated details and uploaded twice. Three website drawers matched their source shops and record IDs.');
+    report.passed=true;
+    return;
+  }
   const synced = (await service('overview')).shops;
   for (const [index, shop] of shops.entries()) {
     const {snapshot} = synced.find(row => row.sellerId === shop.id);

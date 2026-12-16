@@ -1,6 +1,7 @@
 import {HEALTH_SYNC_INTERVAL, normalizeOperationsOrigin, operationsShopKey, operationsSnapshot} from './operations-model.js';
 import {createShopSummarySync} from './operations-summary-sync.js';
 import {createProductRiskBridge} from './operations-product-risk.js';
+import {createPenaltyFlow} from './operations-penalty-flow.js';
 
 const sessionKey = 'operationsAccountSession';
 const browserKey = 'operationsBrowserId';
@@ -105,6 +106,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   }
 
   const products=createProductRiskBridge({chrome,storedSession,request,bindSeller,isMerchant,now});
+  const penalty=createPenaltyFlow({local,storedSession,request,now});
 
   async function readSettings(connection, route, input) {
     let result;
@@ -203,6 +205,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       if (!await healthEnabled(connection, force)) return {skipped: 'disabled'};
       const clock = (await local.get(clockKey))[clockKey];
       if (!force && clock?.nextSyncAt > now()) return {skipped: 'interval'};
+      await penalty.before(connection,bound.shop);
       await bound.assertCurrent();
       const nextSyncAt = now() + HEALTH_SYNC_INTERVAL;
       const revision = settingsRevision;
@@ -237,6 +240,12 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       }
       const result = await request(connection, 'sync/finish', {key, sequence, snapshot});
       if (result.saved) await local.set({[clockKey]: {lastSentAt: now(), nextSyncAt}});
+      if(result.penaltySample&&result.saved===true&&!rateLimited) {
+        // Receipt for this primary read is final. An optional fixture
+        // lookup cannot fail or replay the primary sync.
+        penalty.after(connection,bound,{key,sequence,job:result.penaltySample,saved:result.saved,rateLimited})
+          .catch(()=>{});
+      }
       const problems = [
         ...(!snapshot.violations.complete ? ['违规记录'] : []),
         ...(snapshot.score.error ? ['健康分'] : []),

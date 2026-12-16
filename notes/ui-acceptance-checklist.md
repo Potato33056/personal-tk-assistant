@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-penalty-flow"></a>
+
+## 2026-12-17 · 违规明细补查、主同步和网页回读
+
+[第三十六批](operations-phase1-progress.md#review-penalty-flow) · [交接](operations-same-account-handoff.md#ops-penalty-flow)。离线 1310 项、服务专项 7 组、双配置专项和常规验收通过。网页 30 项、419 组尺寸和 115 张截图通过。
+
+- `node --test operations-service/acceptance-penalty.mjs` 验证一单多商品、同商品两份标题、无效图源不落库、换页、额度、回执遗失、主同步优先、普通服务关闭。忽略、搁置再还原以及换设备后都不能沿用旧任务，重启不丢已核工单。
+- `node operations-service/acceptance.mjs --penalty` 用两个独立的扩展配置和一个不装扩展的网页。泰美两站故意使用相同商品号和工单号。主读取后查三条模拟详情，两次回传。三张抽屉逐一对照站点、工单和原商品。核对演示页、首次绑定、取消及关闭健康统计的原流程。
+- 本机证据 `reports/operations-phase1-G3BPJi/result.json`、`reports/ops-1216-paired/pen46-*.log`。普通用户环境、比特、广州、真实清单和远端图片均未验证。
+
 <a id="ops-r12-local"></a>
 
 ## 2026-12-16 · R12 更新整包及六版升级验收

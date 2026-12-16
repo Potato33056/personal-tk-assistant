@@ -208,6 +208,7 @@ async function changeBinding(tx, input, unbind) {
   } else {
     await tx.query('UPDATE operations_bindings SET shelved = $2, revision = revision + 1 WHERE binding_key = $1', [bindingKey, shelved]);
   }
+  return keys;
 }
 
 function sellerIdentity(value) {
@@ -298,11 +299,13 @@ function publicPluginSite(value) {
   } catch {return '';}
 }
 
-export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false}) {
+export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples}) {
   await db.exec(schema);
   const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
   if(localMarkers)await db.exec(markerSchema);
   const localPublishing=localMarkers && publishSamples===true;
+  const penalty=localMarkers&&Array.isArray(penaltySamples)&&penaltySamples.length?
+    (await import('./penalty-samples.mjs')).createPenaltySamples(penaltySamples,now):null;
   const campaigns=localMarkers&&adsSamples===true?initialCampaigns(now()):null;
   const adChanges=campaigns?mockAdChanges(campaigns):null;
   if(localPublishing){
@@ -454,6 +457,13 @@ export async function createOperationsService({db, webOrigin, username, password
         }
       }
       if (req.method === 'GET') {
+        if(penalty&&pathname==='/api/v1/device/penalty/missing') {
+          const params=new URL(req.url,webOrigin).searchParams;
+          const input=Object.fromEntries(params);
+          if(Object.keys(input).length!==params.size||!/^[1-9]\d*$/.test(input.sequence))throw fail(400,'请核对补查请求。');
+          input.sequence=Number(input.sequence);
+          return json(200,await db.transaction(tx=>penalty.run(tx,'missing',input,deviceDigest)));
+        }
         if (pathname === '/api/v1/device/product-flags') return json(200,await productFlags(db));
         if (pathname === '/api/v1/device/health') {
           return json(200, {healthEnabled: (await findOwner()).health_enabled});
@@ -477,6 +487,9 @@ export async function createOperationsService({db, webOrigin, username, password
         }));
       }
       const input = await body(req);
+      if(penalty&&['/api/v1/device/penalty/query','/api/v1/device/penalty/details'].includes(pathname)) {
+        return json(200,await db.transaction(tx=>penalty.run(tx,pathname.split('/').at(-1),input,deviceDigest)));
+      }
       if(studio&&pathname==='/api/v1/advertising/report'){
         const stamp=now();
         studio.settle(stamp);
@@ -601,6 +614,7 @@ export async function createOperationsService({db, webOrigin, username, password
           // Re-enabling the switch must not revive a read started before it was turned off.
           if (!enabled) await tx.query('UPDATE operations_shops SET sync_device = NULL WHERE finished_at IS NULL AND sync_device IS NOT NULL');
         });
+        if(!enabled)penalty?.invalidate();
         return json(200, {healthEnabled: enabled});
       }
       if (pathname === '/api/v1/shops/remark') {
@@ -614,13 +628,14 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if (pathname === '/api/v1/shops/shelve' || pathname === '/api/v1/device/shops/unbind') {
         if (deviceRoute && !fixtureMode) throw fail(403, '重新绑定和历史保留规则待核实，当前仅模拟服务支持解绑。');
-        await db.transaction(async tx => {
+        const keys=await db.transaction(async tx => {
           const valid = deviceRoute
             ? await tx.query('SELECT 1 FROM operations_devices WHERE digest = $1 AND expires_at > $2 FOR UPDATE', [deviceDigest, now()])
             : await tx.query('SELECT 1 FROM operations_sessions WHERE digest = $1 AND expires_at > $2 FOR UPDATE', [hash(cookie), now()]);
           if (!valid.rows.length) throw fail(401, '登录已失效，请重新登录。');
-          await changeBinding(tx, input, deviceRoute);
+          return changeBinding(tx, input, deviceRoute);
         });
+        penalty?.invalidate(keys);
         return json(200, {ok:true});
       }
       if (pathname === '/api/v1/device/shops/status') {
@@ -660,6 +675,7 @@ export async function createOperationsService({db, webOrigin, username, password
             sync_device = CASE WHEN $1 AND finished_at IS NULL THEN NULL ELSE sync_device END
             WHERE shop_key = ANY($2::text[])`, [input.ignored === true, keys]);
         });
+        if(input.ignored===true)penalty?.invalidate(keys);
         return json(200, {ok: true});
       }
       if (pathname === '/api/v1/device/summary/start' || pathname === '/api/v1/device/summary/finish') {
@@ -712,6 +728,7 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if (pathname === '/api/v1/device/sync/finish') {
         const key = String(input.key || '');
+        let fresh;
         if (!Number.isSafeInteger(input.sequence)) throw fail(400, '同步编号无效。');
         const saved = await db.transaction(async tx => {
           // Take the account lock before the site lock, in the same order as the toggle.
@@ -726,9 +743,11 @@ export async function createOperationsService({db, webOrigin, username, password
           if (OPERATIONS_SECTIONS.some(type => (shop.snapshot[type]?.attemptedAt ?? shop.snapshot[type]?.observedAt) > stamp)) return false;
           const snapshot = mergeOperationsSnapshot(shop.snapshot, cleanSnapshot(input, stamp), {newerSequence:true});
           await tx.query('UPDATE operations_shops SET snapshot = $1, finished_at = $2 WHERE shop_key = $3', [JSON.stringify(snapshot), stamp, key]);
+          if(penalty&&input.snapshot?.violations?.complete===true)fresh=snapshot;
           return true;
         });
-        return json(200, {saved});
+        const penaltySample=fresh&&penalty.offer({key,sequence:input.sequence,snapshot:fresh,deviceDigest});
+        return json(200, {saved,...(penaltySample?{penaltySample}:{})});
       }
       throw fail(404, '接口不存在。');
     } catch (error) {
