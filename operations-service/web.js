@@ -118,7 +118,7 @@ function signedOut(message = '', explicit = true) {
   navigationSession++;
   if (data && !data.guest) history.replaceState(null,'',pathFor(scope.view.page));
   data = scope = examples = targets = null;
-  publishingState.stopEditor?.();
+  publishingState.disposePublishing?.();
   publishingState={};
   selectionDraft = null;
   shell(null);
@@ -159,8 +159,8 @@ function updateWriteButtons() {
 }
 
 function render(catalogMessage = '', ready) {
-  publishingState.stopEditor?.();
-  publishingState.stopEditor=null;
+  publishingState.disposePublishing?.();
+  publishingState.disposePublishing=null;
   const empty = !data.shops.length;
   const view=readView(new URL(location.href));
   const isCatalog=['products','keywords','penalty-library'].includes(view.page);
@@ -544,6 +544,10 @@ host.addEventListener('click', event => {
     const tab=button.dataset.publishTab;
     if(tab!==v.tab && ['','data','accounts'].includes(tab))navigate(pageUrl(v.page,{tab}),button);
     return;
+  }
+  if(!data.guest&&data.publishingSample===true&&v.page==='ads/publish'&&button.hasAttribute('data-account-stats')){
+    publishingState.statsKey=button.dataset.accountStats;
+    return navigate(pageUrl(v.page,{tab:'data'}),button);
   }
   if(!data.guest && v.page==='ads/bc'){
     if(button.hasAttribute('data-go-ads'))return navigate(pathFor('ads'),button);

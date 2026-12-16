@@ -117,3 +117,34 @@
   .operations .pub-player video { max-height:320px }
   .operations .pub-strip { grid-template-columns:repeat(4,minmax(0,1fr)) }
 }
+
+.operations .pub-work .pub-video-list { padding-bottom:var(--web-pad) }
+.operations .pub-video-list .pub-filter { margin:0 }
+.operations .pub-video-list .pub-filter select { max-width:min(100%,310px) }
+.operations .pub-video-notes { color:var(--muted); margin-block:10px }
+.operations .pub-video-cards {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0;
+  margin:var(--web-gap) var(--web-pad); border-block:1px solid var(--line);
+}
+.operations .pub-video-cards:empty,.operations .pub-video-notes:empty { display:none }
+.operations .pub-video-cards .ops-stat {
+  display:flex; align-items:flex-start; flex-direction:column; gap:4px;
+  border:0; border-radius:0; padding:14px 12px; box-shadow:none;
+}
+.operations .pub-video-cards strong { color:var(--accent); font-size:24px; font-variant-numeric:tabular-nums }
+.operations .pub-video-cards :is(span,small),.operations .pub-video-list .pub-feedback { font-size:13px; color:var(--muted) }
+.operations .pub-video-list .pub-feedback { margin:12px var(--web-pad); display:flex; flex-wrap:wrap; align-items:center; gap:10px }
+.operations .pub-video-list :is(.pub-feedback p,.ops-foot) { margin-block:0 }
+.operations .pub-video-cell { display:flex; width:245px; gap:12px; align-items:center; white-space:normal }
+.operations .pub-video-cell small { display:block; margin-top:4px }
+.operations [data-video-cover] {
+  display:grid; place-content:center; width:36px; height:64px; border-radius:5px; overflow:hidden;
+  flex-shrink:0; background:var(--accent-wash); color:var(--muted);
+}
+.operations [data-video-cover] canvas { width:36px; height:64px }
+.operations .pub-video-list .pub-table :is(td,th):nth-child(n+4) { text-align:right; font-variant-numeric:tabular-nums }
+@media(max-width:800px) {
+  .operations .pub-video-cards { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .operations .pub-video-cards .ops-stat { padding-inline:4px }
+  .operations .pub-video-cell { width:185px }
+}

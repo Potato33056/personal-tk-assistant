@@ -9,6 +9,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {chromium,testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {createOperationsService} from './server.mjs';
 import {previewMedia} from '../tests/operations-publishing-media.mjs';
+import {previewData} from '../tests/operations-publishing-data.mjs';
 
 const origin='http://127.0.0.1:18440',base=origin+'/tk/ads/publish';
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
@@ -25,7 +26,7 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   t.after(()=>browser.close());
   const context=await browser.newContext({locale:'zh-CN',serviceWorkers:'block',viewport:{width:1440,height:900}});
   const errors=[],calls=[],writes=[];
-  let lose=false;
+  let lose=false,statsHook;
   // Exercise the real web listener in memory, with an allow list for every
   // request. No browser profile, TCP server or third-party connection.
   await context.route('**/*',async route=>{
@@ -33,7 +34,7 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     if(url.protocol==='blob:'&&url.origin===origin)return route.continue();
     const path=url.pathname,api=path.startsWith('/api/');
     const read=method==='GET'&&(!api||['/api/v1/overview',publish+'accounts'].includes(path));
-    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',publish+'labels',publish+'video',publish+'cover'].includes(path);
+    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',publish+'labels',publish+'video',publish+'cover',publish+'videos'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     if(api)calls.push(method+' '+path);
@@ -50,6 +51,7 @@ test('194/198: signed-in local publishing profile workflow without platform acce
       writes.push(reply.status);
       if(lose){lose=false;return route.abort('timedout');}
     }
+    if(path===publish+'videos'&&statsHook)await statsHook(JSON.parse(input),reply);
     await route.fulfill(reply);
   });
   if(context.routeWebSocket)await context.routeWebSocket('**/*',socket=>{errors.push('WebSocket');return socket.close();});
@@ -238,6 +240,9 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   });
   await t.test('195/196/199: local media validation, cancellation, frames, cover, review and return',async()=>{
     await previewMedia({page,shot,fit,calls,publish});
+  });
+  await t.test('201: load authorized accounts, sort and export all pages with pictures',async()=>{
+    await previewData({page,shot,fit,calls,tab,directory,hook:fn=>{statsHook=fn;}});
   });
   assert.deepEqual(errors,[]);
   await at('#session [data-action=logout]').click();

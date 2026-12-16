@@ -1,6 +1,7 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {table,when} from './web-table.js';
 import {mountVideoEditor} from './web-video-editor.js';
+import {mountVideoStats} from './web-video-stats.js';
 import {changeSelection,countryName,labelsConfirmed,publisherChange,publisherRows,publishingCountries,
   publishingMatches,publishingName,selectionState} from './web-publish-model.js';
 
@@ -35,6 +36,7 @@ function accountTable(visible,chosen,blocked) {
       <td>${when(r.connectedAt)}</td>
       <td><button class="web-text" type="button" data-edit-account="${e(r.key)}" aria-label="编辑 ${e(publishingName(r))}" ${blocked?'disabled':''}>编辑</button>
         ${r.reconnect||r.statsReconnect?'<button type="button" disabled>重新连接</button>':''}
+        ${!r.statsReconnect?`<button class="web-text" type="button" data-account-stats="${e(r.key)}">看数据</button>`:''}
         <button type="button" disabled title="连接与撤销待接入">断开</button></td>
     </tr>`),'TikTok 账号','pub-table');
 }
@@ -261,10 +263,10 @@ export async function mountPublishing(root,tab,state,{request,openDialog,expired
     finally {state.pending=null;if(root.isConnected)ctx.lock();}
   };
   if(tab==='accounts')accountList(ctx);
-  else if(tab==='data')empty(body,'视频统计仍待接入。');
+  else if(tab==='data')state.disposePublishing=mountVideoStats(ctx,request);
   else {
     accountChooser(ctx);
-    state.stopEditor=mountVideoEditor(ctx);
+    state.disposePublishing=mountVideoEditor(ctx);
   }
   root.removeAttribute('aria-busy');
 }

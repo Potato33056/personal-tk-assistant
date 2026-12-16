@@ -155,6 +155,15 @@
 
 见[明细](operations-same-account-handoff.md#ops-video-preview)和[浏览器验收](ui-acceptance-checklist.md#ops-video-preview)。确认预览只显示所选账号、标题、话题与封面，未生成平台发布任务。
 
+<a id="review-video-data"></a>
+
+## 第二十四批 · 视频数据与带图导出
+
+2026-12-16。201 按[单项验收](ui-acceptance-checklist.md#ops-video-data)完成，累计 119 项，剩 87 项。只在本机模拟资料上验证读取与文件内容。账号授权和正式统计来源由 194 单列，未接入。没有改动 01～95 的原始范围。
+
+- [官网发布页](https://vi.91jiguang.com/tk/ads/publish)和[后续更新](https://www.91jiguang.com/changelog?product=hub)明确跨账号统计、四个互动指标与带封面导出。限每个账号最近 2000 条，近 7 天统计使用独立的窗口数据，不能用列表累计观看量替代。
+- [实现边界](operations-same-account-handoff.md#ops-video-data)保留重新连接提示和缺失值。模拟样本用本机生成封面和不可访问的示例分享链接。导出字段已核，列名、格式和缺图占位按星轨处理，未取得原站导出文件。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

@@ -13,6 +13,7 @@ import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
 import {changeDepositMarker, depositMarker, financeDetails, markerSchema, publicShopSummary} from './finance-summary.mjs';
 import {publishingProfiles,savePublishingLabels,seedPublishing} from './publishing-samples.mjs';
 import {receiveSample} from './publishing-media.mjs';
+import {publishingVideos} from './publishing-videos.mjs';
 import {productFlags,productSchema,productSync} from './product-sync.mjs';
 import {badgeRows,changeKeyword,productPage,webRiskCounts} from './product-risk.mjs';
 
@@ -280,7 +281,8 @@ export async function createOperationsService({db, webOrigin, username, password
     ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups',
-      'web-publish-model','web-publishing','web-video-model','web-video-reader','web-video-cover','web-video-editor'].map(name =>
+      'web-publish-model','web-publishing','web-video-model','web-video-reader','web-video-cover','web-video-editor',
+      'web-video-data','web-video-stats','web-video-workbook'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
@@ -296,6 +298,9 @@ export async function createOperationsService({db, webOrigin, username, password
     '/tk/ads/publish','/tk/ads/bc']) assets.set(page, assets.get('/'));
   // The website and its Node tests use the same relative imports. Only these source modules are public.
   for (const path of ['/operations-model.js', '/operations-ui.js']) assets.set('/src' + path, assets.get(path));
+  if(localPublishing)assets.set('/src/store-zip.js',{
+    data:await readFile(new URL('../src/store-zip.js',import.meta.url)),type:'text/javascript; charset=utf-8'
+  });
   // Older service bundles omit the plugin's region labels and suggestion renderer.
   for (const [name,fallback] of [
     ['shop-health-model.js','export const healthCountryName = code => code; export const healthSyncTime = () => null;'],
@@ -413,6 +418,9 @@ export async function createOperationsService({db, webOrigin, username, password
         }));
       }
       const input = await body(req);
+      if(localPublishing&&pathname==='/api/v1/publishing/videos'){
+        return json(200,await publishingVideos(db,input));
+      }
       if(localPublishing&&pathname==='/api/v1/publishing/labels'){
         return json(200,await db.transaction(async tx=>{
           const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
