@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-16 · R8 本机测试包。** [启动与升级](notes/operations-same-account-handoff.md#ops-r8-local)和[实包验收](notes/ui-acceptance-checklist.md#ops-r8-local)。网页使用本机 18438，配套扩展为 `0.2.118.8`。R7 仍可单独使用。见[206 项进度变化](notes/operations-inventory.md#r8-progress)。
+
 **2026-12-16 · 健康与评价。** [第十四批](notes/operations-phase1-progress.md#review-health-display)复核健康页的七个演示站点、严重违规与未回复筛选。区分概览和表内差评率。见[交接](notes/operations-same-account-handoff.md#ops-health-display)和[验收](notes/ui-acceptance-checklist.md#ops-health-display)。
 
 **2026-12-16 · 保证金和在途。** 两页对照公开演示复核四项概览、币种表和店铺列表。保证金示例的流水、退款和冻结时分在同一北京日期内保持不变。见[时间与样本](notes/operations-same-account-handoff.md#ops-deposit-day)和[验收](notes/ui-acceptance-checklist.md#ops-deposit-day)。
