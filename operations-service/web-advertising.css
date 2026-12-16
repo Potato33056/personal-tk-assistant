@@ -96,6 +96,44 @@
 .operations .bc-work .web-bc-link footer span { margin-inline-end:auto }
 .operations .bc-work [aria-busy=true] { cursor:progress }
 .operations .bc-work[aria-busy=true] :is(.ad-wrap[role=group],.web-between span) { visibility:hidden }
+.operations .ad-work [data-studio-result]:empty,.operations .web-ad-studio .ad-error:empty { display:none }
+.operations .ad-work [data-studio-result] { background:var(--accent-wash); padding:var(--web-pad); border-radius:var(--xg-control-radius); overflow-wrap:anywhere }
+.operations .ad-work [data-studio-result] ul { margin:4px 0 0; padding-inline-start:20px }
+.operations .ad-work .ad-plans td:last-child .ad-wrap { flex-wrap:nowrap }
+.operations .web-ad-studio { width:min(880px,calc(100vw - 20px)); overflow-wrap:anywhere }
+.operations .web-ad-studio .web-content,.operations .web-ad-studio section {
+  display:grid; gap:var(--web-gap); grid-template-columns:minmax(0,1fr); align-content:start; min-width:0
+}
+.operations .web-ad-studio .web-content > * { min-width:0 }
+.operations .web-ad-studio section { padding-block-start:var(--web-gap); border-top:1px solid var(--line); gap:8px }
+.operations .web-ad-studio label { display:inline-flex; gap:7px; min-width:0; align-items:center; flex-wrap:wrap; cursor:pointer }
+.operations .web-ad-studio label:has(input:is([type=checkbox],[type=radio])) { min-height:var(--xg-control-height,36px) }
+.operations .web-ad-studio .studio-name input { flex:1 1 200px }
+.operations .web-ad-studio input[type=number] { width:118px }
+.operations .web-ad-studio input[type=radio] { width:16px; height:16px; margin:0; min-height:0; accent-color:var(--accent) }
+.operations .web-ad-studio textarea {
+  font:inherit; width:100%; resize:vertical; color:var(--ink); background:var(--surface); padding:8px 10px;
+  border-radius:var(--xg-control-radius); border:1px solid var(--control-line)
+}
+.operations .web-ad-studio :is(.operations-scroll,[data-pick-list],[data-pick-videos]) { width:100%; min-width:0 }
+.operations .web-ad-studio .operations-scroll { max-height:44dvh; overflow:auto }
+.operations .web-ad-studio footer > span { margin-inline-end:auto; color:var(--muted); font-size:13px }
+.operations .web-ad-studio :is(th,td) { text-align:start }
+.operations .web-ad-studio tr:has(:checked) { background:var(--accent-wash) }
+.operations .web-ad-studio .studio-videos td:first-child { white-space:normal; min-width:210px; max-width:310px; overflow-wrap:anywhere }
+.operations .web-ad-studio .studio-videos :is(td,th) label { flex-wrap:nowrap }
+.operations .web-ad-studio .studio-videos td:first-child small { font-variant-numeric:tabular-nums }
+.operations .web-ad-studio .studio-multi input[type=number] { width:96px }
+.operations .web-ad-studio .studio-multi { max-height:50dvh }
+.operations .web-ad-studio .studio-multi tr:has([data-include]:disabled) { color:var(--muted); background:var(--soft) }
+@media(max-width:680px){
+  .operations .web-ad-studio footer { flex-wrap:wrap }
+  .operations .web-ad-studio footer > span { flex-basis:100% }
+  .operations .web-ad-studio .studio-name { display:grid; grid-template-columns:minmax(0,1fr) }
+  .operations .web-ad-studio label:has(input[type=number]) { justify-content:space-between; flex:1 1 240px }
+  .operations .web-ad-studio .ad-wrap input[type=datetime-local] { width:100% }
+  .operations .web-ad-studio input:is([type=checkbox],[type=radio]) { flex:none }
+}
 @media(max-width:1050px) {
   .operations .ad-cards { grid-template-columns:repeat(3,minmax(0,1fr)) }
 }

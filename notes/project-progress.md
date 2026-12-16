@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 02、07、29。** [新建计划与素材](operations-same-account-handoff.md#ops-ad-create)通过[本机验收](ui-acceptance-checklist.md#ops-ad-create)，187～189 完成，累计 126，剩 80 项。平台授权和回执待核。
+
 **2026-12-16 · 总表 02、07、29。** [商务中心关系](operations-same-account-handoff.md#ops-ads-bc)对照官网完成 185 的[本机模拟验收](ui-acceptance-checklist.md#ops-ads-bc)。累计 123 项，余 83 项。真实扫码与绑定未接。
 
 **2026-12-16 · 总表 02、07、29。** [批量调整已有计划](operations-same-account-handoff.md#ops-ad-batch)的[本机验收](ui-acceptance-checklist.md#ops-ad-batch)完成 184，累计 122 项，余 84 项。193 的真实授权、冲突和回执待证。

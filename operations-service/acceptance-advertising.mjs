@@ -11,6 +11,7 @@ import {createOperationsService} from './server.mjs';
 import {fixture} from './acceptance-fixture.mjs';
 import {exerciseAdBatch} from '../tests/operations-ad-change-flow.mjs';
 import {exerciseCenters} from '../tests/operations-ad-center-flow.mjs';
+import {exerciseStudio} from '../tests/operations-ad-studio-flow.mjs';
 
 const origin='http://127.0.0.1:18441',base=origin+'/tk/ads';
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
@@ -36,6 +37,16 @@ test('183/186: explicit loopback sample requires a website login, never a device
     await a.request('advertising/center',{origin:web.origin},{center:''},401);
     await a.request('device/advertising/center',device,{center:'9101'},404);
     await a.request('advertising/center/bind',web,{center:'9101'},404);
+    for(const name of ['studio','submit','receipt']){
+      const route='advertising/'+name;
+      const body=name==='studio'?{}:name==='submit'?{id:randomUUID(),action:'authorize',rows:[{account:'8101',shop:'s1',code:'expired'}]}:{id:randomUUID()};
+      await a.request(route,web,body,enabled?200:404);
+      await a.request(route,{...web,origin:'https://other.invalid'},body,403);
+      await a.request(route,{origin:web.origin},body,401);
+      await a.request('device/'+route,device,body,404);
+      await a.request(route,web,undefined,404);
+      await a.request(route,web,{...body,extra:true},enabled?400:404);
+    }
     const adjustment={id:randomUUID(),action:'budget',rows:[{account:'8101',id:'11001',value:170.31,revision:1}]};
     for(const route of ['advertising/adjust','advertising/review']){
       const command=route.endsWith('/review')?{id:adjustment.id}:adjustment;
@@ -67,18 +78,20 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
   const db=new PGlite();
   t.after(()=>db.close());
   const account={username:'ads-fixture',password:randomUUID()};
+  let sampleNow=Date.UTC(2026,11,15);
   const server=await createOperationsService({db,webOrigin:origin,...account,fixtureMode:true,adsSamples:true,
-    now:()=>Date.UTC(2026,11,15)});
+    now:()=>sampleNow});
   const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true,
     args:['--disable-extensions','--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});
   t.after(()=>browser.close());
   const context=await browser.newContext({locale:'zh-CN',serviceWorkers:'block',viewport:{width:1440,height:900}});
   const errors=[],calls=[];
-  let hook,adjustHook,centerHook;
+  let hook,adjustHook,centerHook,studioHook;
   await context.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method(),path=url.pathname;
     const read=method==='GET'&&(!path.startsWith('/api/')||path==='/api/v1/overview');
-    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',api+'report',api+'adjust',api+'review',api+'center'].includes(path);
+    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',api+'report',api+'adjust',api+'review',api+'center',
+      api+'studio',api+'submit',api+'receipt'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     if(path.startsWith('/api/'))calls.push(method+' '+path);
@@ -91,6 +104,7 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
     if(path===api+'report'&&hook&&await hook(route,reply,JSON.parse(input)))return;
     if(path===api+'center'&&centerHook&&await centerHook(route,reply,JSON.parse(input)))return;
     if([api+'adjust',api+'review'].includes(path)&&adjustHook&&await adjustHook(route,reply,JSON.parse(input)))return;
+    if([api+'studio',api+'submit',api+'receipt'].includes(path)&&studioHook&&await studioHook(route,reply,JSON.parse(input)))return;
     await route.fulfill(reply);
   });
   if(context.routeWebSocket)await context.routeWebSocket('**/*',socket=>{errors.push('WebSocket');return socket.close();});
@@ -257,6 +271,10 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
     hook=null;
     await at('[data-ad-reload]').click();await ready();
     assert.equal(await rows.count(),4);
+  });
+  await exerciseStudio(t,{page,context,base,api,ready,at,calls,choose,fit,shot,intercept:f=>{studioHook=f;},
+    advance:ms=>{sampleNow+=ms;}});
+  await t.test('Expired session discards sample views',async()=>{
     await context.clearCookies();
     await at('[data-ad-reload]').click();
     await at('#login').waitFor();

@@ -3,6 +3,7 @@ import {table,when,sortButton} from './web-table.js';
 import {adMetrics,states,stateLabels,adReport,comparison,identity,orderAds,visibleAds,metricText} from './web-ad-model.js';
 import {dailyGraph,graphCursor} from './web-ad-chart.js';
 import {batchTools,pageCheck,planCheck,planToggle,startBatch} from './web-ad-batch.js';
+import {startStudio,createButtons,planButtons} from './web-ad-studio.js';
 import {pageUrl} from './web-filters.js';
 
 const selected=(a,b)=>a===b?' selected':'';
@@ -110,7 +111,7 @@ function planTable(data,s,view) {
       <td>${e(labels(data,'shops',p.shop))}</td>${multi?'<td>'+e(labels(data,'accounts',p.account))+'</td>':''}
       <td><span class="ad-status ad-${p.state}">${stateLabels[p.state]}</span></td><td>—</td>
       ${planMetrics.map(([key])=>num(key,p[key],money)).join('')}
-      <td>${p.syncedAt?e(when(p.syncedAt)):'还没同步过'}</td><td>${planToggle(p)}</td></tr>`;
+      <td>${p.syncedAt?e(when(p.syncedAt)):'还没同步过'}</td><td><div class="ad-wrap">${planToggle(p)}${planButtons(p,data)}</div></td></tr>`;
   });
   const sizes=[10,20,50,100].map(n=>`<option value="${n}"${selected(n,s.size)}>${n} 个/页</option>`).join('');
   const pager=`<div class="web-pages"><span>共 ${view.rows.length} 个</span>
@@ -128,7 +129,7 @@ function planList(data,s) {
   return `<header class="web-between"><h3>GMV Max 计划${data.currency?' · '+e(data.currency):''}</h3>
     <div class="ad-wrap" role="group" aria-label="按状态看">${filters.join('')}</div></header>
     <p>默认开着的在前。成本和订单按所选时间统计，未读到的数值显示 —。同步时间为北京时间。</p>
-    ${batchTools(view,s)}
+    <div class="web-between">${batchTools(view,s)}${createButtons}</div>
     ${view.current.length?planTable(data,s,view):`<div class="ad-wrap">没有符合条件的计划<button type="button" data-ad-reset>看全部</button></div>`}
     ${view.hidden?`<div class="ad-wrap"><p>${view.hidden} 个已关闭的旧计划不在商务中心，且没有支出。</p>
       <button type="button" data-ad-old>${s.showOld?'隐藏':'显示'}</button></div>`:''}`;
@@ -174,7 +175,7 @@ export async function mountAdvertising(root,state,{request,expired,openDialog},a
   function paint() {
     root.innerHTML=controls(data,s);
     const available=data.plans.length>0;
-    at('.ad-content').innerHTML=`<p>${periodText(data,s)}</p><div data-ad-receipt role="status"></div>`+
+    at('.ad-content').innerHTML=`<p>${periodText(data,s)}</p><div data-ad-receipt role="status"></div><div data-studio-result role="status"></div>`+
       (available?`<div class="ops-panel ad-section" data-ad-overview></div>
         <div class="ops-panel ad-section" data-ad-list></div>`:
         `<div class="ops-panel ad-section"><h3>暂无 GMV Max 计划</h3>
@@ -311,6 +312,8 @@ export async function mountAdvertising(root,state,{request,expired,openDialog},a
       at('.ad-shops summary').focus();
     }
   });
-  const syncBatch=startBatch(root,state,s,()=>data,{openDialog,request,expired,refresh,listen});
+  const service={openDialog,request,expired,refresh,listen};
+  const syncBatch=startBatch(root,state,s,()=>data,{...service,onSync:()=>syncStudio()});
+  const syncStudio=startStudio(root,state,()=>data,{...service,batchSync:syncBatch});
   await refresh();
 }

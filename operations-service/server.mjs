@@ -19,6 +19,7 @@ import {musicSamples} from './web-posting-sound.js';
 import {initialCampaigns,advertisingReport} from './advertising-samples.mjs';
 import {mockAdChanges} from './advertising-changes.mjs';
 import {centerReport} from './advertising-centers.mjs';
+import {createAdStudio} from './advertising-studio.mjs';
 import {productFlags,productSchema,productSync} from './product-sync.mjs';
 import {badgeRows,changeKeyword,productPage,webRiskCounts} from './product-risk.mjs';
 
@@ -271,6 +272,7 @@ export async function createOperationsService({db, webOrigin, username, password
   const localPublishing=localMarkers && publishSamples===true;
   const campaigns=localMarkers&&adsSamples===true?initialCampaigns(now()):null;
   const adChanges=campaigns?mockAdChanges(campaigns):null;
+  const studio=campaigns?createAdStudio(campaigns,now()):null;
   if(localPublishing){
     await seedPublishing(db);
     await seedPostingTimes(db);
@@ -295,6 +297,7 @@ export async function createOperationsService({db, webOrigin, username, password
       'web-advertising','web-ad-model','web-ad-chart',
       'web-ad-batch-model','web-ad-batch',
       'web-bc-model','web-bc',
+      'web-ad-studio-model','web-ad-studio','web-ad-plan','web-ad-videos',
       'web-publish-model','web-publishing','web-video-model','web-video-reader','web-video-cover','web-video-editor',
       'web-video-data','web-video-stats','web-video-workbook','web-posting-time','web-posting-controls',
       'web-posting-list','web-posting-settings','web-posting-music','web-posting-sound'].map(name =>
@@ -435,8 +438,18 @@ export async function createOperationsService({db, webOrigin, username, password
         }));
       }
       const input = await body(req);
-      if(campaigns&&pathname==='/api/v1/advertising/report')return json(200,advertisingReport(campaigns,input,now()));
+      if(studio&&pathname==='/api/v1/advertising/report'){
+        const stamp=now();
+        studio.settle(stamp);
+        return json(200,advertisingReport(campaigns,input,stamp));
+      }
       if(campaigns&&pathname==='/api/v1/advertising/center')return json(200,centerReport(input));
+      if(studio&&pathname==='/api/v1/advertising/studio')return json(200,studio.read(input,now()));
+      if(studio&&(pathname==='/api/v1/advertising/submit'||pathname==='/api/v1/advertising/receipt')){
+        const auth=await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[hash(cookie)]);
+        if(!(auth.rows[0]?.expires_at>now()))throw fail(401,'请重新登录星轨。');
+        return json(200,pathname.endsWith('/submit')?studio.apply(input,now()):studio.review(input));
+      }
       if(adChanges&&(pathname==='/api/v1/advertising/adjust'||pathname==='/api/v1/advertising/review')){
         const auth=await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[hash(cookie)]);
         if(!(auth.rows[0]?.expires_at>now()))throw fail(401,'请重新登录星轨。');

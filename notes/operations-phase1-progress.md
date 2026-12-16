@@ -209,6 +209,15 @@
 - [商务中心](https://vi.91jiguang.com/tk/ads/bc)及[官网更新 v2.8](https://www.91jiguang.com/changelog?product=hub)核对广告户、TikTok 号和店铺三个页签，区分管理员与成员。广告户按 ID 转到计划页。账号须有现有视频授权且已绑定本中心连接的广告户，才标记能挂车。
 - 仅显式开启本机样例时展示关系。管理员可预览待绑定广告户，扫码和真实绑定未接入。平台授权、回执以及实际投放仍按 182、193、202 单列。见[交接](operations-same-account-handoff.md#ops-ads-bc)和[验收](ui-acceptance-checklist.md#ops-ads-bc)。
 
+<a id="review-ad-create"></a>
+
+## 第三十批 · 新建计划、修改、视频和素材
+
+2026-12-16。按[网站 v2.7 更新](https://www.91jiguang.com/changelog?product=hub)与[广告页](https://vi.91jiguang.com/tk/ads)对照，187～189 通过本机模拟验收，累计 126 项，剩 80 项。原 95 项状态不变。
+
+- 单建可选店铺、商品和投放视频，广告户按店带出。批量按每店一条、推全店商品、自动选视频，预算分别按原币填写。核对修改计划的商品范围、结束时间、其他窗口先改、回执丢失。
+- 仅在显式启用的回环模拟服务验证视频授权、链接、统计和移除加回。素材提交与生效分开，20 分钟用模拟时钟核。真实连接、实际投放、平台回执仍按 182、193 核对，白号挂车与转广告另见 202。见[交接](operations-same-account-handoff.md#ops-ad-create)与[验收](ui-acceptance-checklist.md#ops-ad-create)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

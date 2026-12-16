@@ -107,7 +107,7 @@ function receiptText(result,data) {
   return `<p>${line}</p><ul>${other.map(row=>`<li>${e(data.accounts.find(a=>a.id===row.account)?.name||row.account)} · ${e(row.name)}（${e(row.id)}） · ${row.outcome==='failed'?'失败':'跳过'} · ${e(row.reason)}</li>`).join('')}</ul>`;
 }
 
-export function startBatch(root,state,s,getData,{openDialog,request,expired,refresh,listen}) {
+export function startBatch(root,state,s,getData,{openDialog,request,expired,refresh,listen,onSync}) {
   const at=query=>root.querySelector(query);
   s.chosen??=new Set();
   try {
@@ -123,7 +123,8 @@ export function startBatch(root,state,s,getData,{openDialog,request,expired,refr
       `<div class="ad-wrap"><p class="ad-caution">上次模拟调整的结果待核对，请勿重复提交。</p>
         <button type="button" data-ad-review>核对结果</button></div>`:
       state.receipt?receiptText(state.receipt,getData()):'';
-    const n=s.chosen.size,locked=!!state.pending||busy;
+    onSync?.();
+    const n=s.chosen.size,locked=!!state.pending||!!state.studioWait||busy;
     const picked=at('[data-ad-picked]');
     if(picked)picked.textContent=n?'已选 '+n+' 个计划':'勾选计划后可批量修改';
     for(const input of root.querySelectorAll('[data-ad-select]'))input.checked=s.chosen.has(input.dataset.adSelect);
@@ -176,7 +177,7 @@ export function startBatch(root,state,s,getData,{openDialog,request,expired,refr
     if(button.hasAttribute('data-ad-review'))return void submit();
     if(button.hasAttribute('data-ad-clear')){s.chosen.clear();sync();return;}
     const {adOperation,adToggle}=button.dataset;
-    if((!adOperation&&!adToggle)||state.pending||busy)return;
+    if((!adOperation&&!adToggle)||state.pending||state.studioWait||busy)return;
     const plans=view().rows.filter(p=>adToggle?identity(p)===adToggle:s.chosen.has(identity(p)));
     if(!plans.length)return;
     const action=adToggle?plans[0].enabled?'disable':'enable':adOperation;

@@ -72,7 +72,7 @@ function sampleDay(plan,date,localToday) {
   const age=(Date.parse(localToday)-Date.parse(date))/dayMs;
   // Unavailable report, a confirmed day without spend and an unread field
   // must remain distinguishable even though this sample is generated locally.
-  if(plan.sample==='missing'||age>=730)return null;
+  if(['missing','created'].includes(plan.sample)||age>=730)return null;
   if(['old','moved'].includes(plan.sample)||age===3||age%19===11)return {};
   const ordinal=Date.parse(date)/dayMs;
   const factor=plan.account==='8103'?9:1;
