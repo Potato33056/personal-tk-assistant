@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 02、07、29、30、32 的并发与实测时间。** [第十二批](operations-phase1-progress.md#review-five)在同一台电脑的五份独立配置核对同账号并发、混选恢复和站点隔离。两份配置满 6 小时各重查开关。另验 15 分钟和 1 小时风险缓存、分项退避及[限流后的恢复](operations-same-account-handoff.md#ops-paired-checks)。[验收](ui-acceptance-checklist.md#ops-paired-checks)保留实体机和长周期待办，广州及比特 R5 未动。
+
 **2026-12-16 · 总表 29、32 的资金明细与 R7。** [增补 103、129、132、133、140、146、149、152](operations-inventory-items.md)区分首次失败、仅有回款和保留上次的明细。页面显示各组原始同步时间。基于 `b36d8e9` 生成 Windows 64 位本机预览及插件 `0.2.118.7` 测试整包，见[交接](operations-same-account-handoff.md#ops-money-partial)与[解压验收](ui-acceptance-checklist.md#ops-money-partial)。广州、比特 R5 与正式版保持原状。
 
 **2026-12-16 · 总表 29、32 的侵权检测回读。** [增补 166～168](operations-inventory-items.md)已验旧标题作废、独立主图、取消与改名后提示撤下。新加坡、泰国模拟店同号，复核网页及插件结果。仅限已知回执，线上检测仍待接。见[交接](operations-same-account-handoff.md#ops-check-receipts)及[验收](ui-acceptance-checklist.md#ops-check-receipts)。未动广州或比特 R5。

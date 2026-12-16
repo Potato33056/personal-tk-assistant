@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**2026-12-16 同机并发及自然计时**　[第十二批](operations-phase1-progress.md#review-five)复核 03、09、43、45、87 和增补 128、129、132、143、159。五份配置独立，健康开关、风险缓存和限流分别计时。见[交接](operations-same-account-handoff.md#ops-paired-checks)和[验收](ui-acceptance-checklist.md#ops-paired-checks)。未用同机结果替代实体机验证。
+
 **2026-12-16 资金分项与 R7**　模拟两店验证 103、129、132、133、140、146、149、152。新余额和旧明细可同时存在。未取得摘要时仍显示已读回款。见[交接和使用说明](operations-same-account-handoff.md#ops-money-partial)与[解压验收](ui-acceptance-checklist.md#ops-money-partial)。下方[未完成事项索引](#remaining)按证据需要列出各项，保留原编号与分类。
 
 **2026-12-16 单次检测结果**　已复核 166～168 的回执、标题作废和跨店同款提示。原包只作单次任务及缓存依据，网站后续公告单列。见[交接](operations-same-account-handoff.md#ops-check-receipts)和[验收](ui-acceptance-checklist.md#ops-check-receipts)。实时识别未接，分类不变。

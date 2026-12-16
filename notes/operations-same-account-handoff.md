@@ -1,5 +1,15 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-paired-checks"></a>
+
+## 2026-12-16 · 五份独立配置与自然计时
+
+[一期第十二批](operations-phase1-progress.md#review-five)从 `6ff913a` 的测试入口复验 03、09、43、45、87。首次逐个绑定和读一次模拟店，再并发重登，无需再次绑定。分开核对共享开关、账号退出、跨站同号、并发忽略和混选恢复。09、10、40、41、43～45、87 的实体机待办仍在。15 小时和 20 小时分别记录健康定时、分项摘要与完整商品的实际进度。
+
+- `node operations-service/acceptance-natural.mjs --five` 使用本机五个独立 Chrome 配置。`--natural` 是另一次双配置实测，六小时后重开两站核对健康开关。两个脚本均不改系统时间。
+- `node operations-service/acceptance-commerce.mjs --badges --natural` 对照 [P6](operations-inventory.md#证据定位)，上传后仍待检测的商品与常规结果分别等 15 分钟和 1 小时。计时届满由下一次打开触发读取。只读已有结果，未连接实时检测。
+- `node operations-service/acceptance-commerce.mjs --natural` 复核 [P2](operations-inventory.md#证据定位) 分项失败后 5、15、30、60 分钟再读。`--limits --natural` 单独核对 P3 保证金流水与 P4 结算摘要的 HTTP 429。具体分项、时点和页面回读见[验收](ui-acceptance-checklist.md#ops-paired-checks)。真实平台回执、私服留存和跨机计时仍待核。
+
 <a id="ops-money-partial"></a>
 
 ## 2026-12-16 · 资金分项和 R7 本机测试包
