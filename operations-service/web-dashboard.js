@@ -1,7 +1,8 @@
 import {operationsEscape as e, sectionStatus, recordCount, shopState, states} from '../src/operations-ui.js';
 import {healthSyncTime} from '../src/shop-health-model.js';
 import {healthScore, lastHealthSync, lastSync, linkCount, linkTotals, operatingStatus, orderLimits, shopBoard, storeLabels} from './web-metrics.js';
-import {pages, pageUrl, listSizes, regionName, shopName, appealLabel, appealOptions, latestViolation, isPending, isSevere, punishments, knownAppeal, completeAppeals as hasCompleteAppeals} from './web-filters.js';
+import {pages, pageUrl, listSizes, regionName, shopName, appealLabel, appealOptions, latestViolation, isPending, isSevere,
+  punishments, matchesPenalty, violationReasons, knownAppeal, completeAppeals as hasCompleteAppeals} from './web-filters.js';
 import {demoPunishments} from './web-demo-violations.js';
 import {when, label, shopButton, shopCell, table, sortButton} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
@@ -69,12 +70,14 @@ function groupTabs({view:v,metrics:m,allMetrics,healthGroups,shops,stores}) {
   const tab=(key,text,value,pressed)=>`<button type="button" data-quick-filter="${key}" value="${value}" aria-pressed="${pressed}">${text}</button>`;
   const all=health?healthGroups.all:countOf(shops,'violations',allMetrics.violations.length);
   const severe=health?healthGroups.severe:countOf(shops,'violations',allMetrics.violations.filter(row=>isSevere(row.record)).length);
-  const due=tab('dueDays','只看临期',v.dueDays==='3'?'':'3',v.dueDays==='3');
-  const month=tab('dueDays','30 天内到期 '+display(countOf(eligible(stores),'violations',m.due30.length)),v.dueDays==='30'?'':'30',v.dueDays==='30');
+  const due=`<label class="web-check"><input type="checkbox" data-only-due ${v.dueDays?'checked':''}>
+    ${v.dueDays==='30'?'只看 30 天内要截止的':'只看临期'}</label>`;
+  const alternate=v.dueDays==='30'?tab('dueDays','只看临期','3',false):
+    tab('dueDays','30 天内到期 '+display(countOf(eligible(stores),'violations',m.due30.length)),'30',false);
   return `<div class="operations-controls web-shelf-tabs" role="group" aria-label="快捷筛选">
     ${tab('kind',(health?'全部店铺 ':'全部 ')+display(all),'',!v.kind)}
     ${tab('kind',(health?'有严重违规 ':'严重违规 ')+display(severe),'severe',v.kind==='severe')}
-    ${health?'':due+month}</div>`;
+    ${health?'':due+alternate}</div>`;
 }
 
 function filters({view:v, shops, metrics, demo}) {
@@ -91,7 +94,11 @@ function filters({view:v, shops, metrics, demo}) {
   const chosen = v.page==='shops' && v.shop && shops.find(shop=>shop.key===v.shop);
   const pin=chosen?`<label class="web-check web-pinned"><input type="checkbox" checked data-shop-pin>只看 ${e(shopName(chosen))} · ${e(chosen.region)}</label>`:'';
   const status = select('status','违规与差评同步',Object.entries(states));
-  const regions = select('region','全部站点',shops.map(s => [s.region,regionName(s)+' · '+s.region]));
+  // The demo lists the seven countries with tickets. Keep every authorized
+  // site in the account picker even if its snapshot is missing or empty.
+  const regionSites = demo && isRecord ? shops.filter(s=>s.snapshot?.violations?.records?.length)
+    .sort((a,b)=>a.region.localeCompare(b.region)) : shops;
+  const regions = select('region',isRecord?'全部国家':'全部站点',regionSites.map(s => [s.region,regionName(s)+' · '+s.region]));
   let extra = '';
   if (v.page === 'shops') extra = select('tag','全部标签',[['normal','正常经营'],
     ...(demo?[['graduated','已出村'],['novice','未出村']]:[]),['order_limited',demo?'限单':'每日上限或限单记录'],
@@ -100,16 +107,18 @@ function filters({view:v, shops, metrics, demo}) {
     ['health','健康分按表头'],['violations','按违规数'],['reviews','按差评数'],['latest','按最近违规']]) +
     `<label class="web-check"><input type="checkbox" value="1" name="unreplied" ${v.unreplied==='1'?'checked':''}>只看有未回复差评的店</label>`;
   if (isRecord) {
-    const values = key => terms(metrics.violations.map(({record}) => record[key]));
     const appeals = [['pending','待处理'], ...terms(appealOptions)];
     for (const {record} of metrics.violations) {
       const value = appealLabel(record);
       if (value !== '—') appeals.push([value,value]);
     }
-    const penalties=demo ? demoPunishments : metrics.violations.flatMap(r=>punishments(r.record));
+    const penalties=demo ? [...demoPunishments] : metrics.violations.flatMap(r=>punishments(r.record));
+    // An older chart may have linked here with a literal description.
+    if(v.punishment && !penalties.includes(v.punishment) &&
+        metrics.violations.some(({record})=>matchesPenalty(record,v.punishment)))penalties.push(v.punishment);
     extra = shopSelect() + select('period','全部时间',['7','30','90'].map(n=>[n,'近 '+n+' 天'])) +
       select('appeal','全部申诉状态',appeals) + select('punishment','全部处罚类型',terms(penalties)) +
-      select('reason','全部违规原因',values('reason')) + select('dueDays','全部申诉期限',[['3','3 天内截止'],['30','30 天内截止']]) +
+      select('reason','全部违规原因',violationReasons(metrics.violations)) + select('dueDays','全部申诉期限',[['3','3 天内截止'],['30','30 天内截止']]) +
       select('sort','违规时间从新到旧',[['deadline',v.sort==='deadline' && v.direction==='desc'?'申诉截止从远到近':'申诉截止从近到远'],
         ['created',v.sort==='created' && v.direction==='asc'?'违规时间从旧到新':'按违规时间']]);
   }
@@ -190,7 +199,8 @@ function header(scope,cols,base='') {
   let {sort,direction}=scope.view;
   if (sort==='health_asc') {sort='health';direction='asc';}
   if (sort==='deadline' && !direction) direction='asc';
-  return cols.map(v=>Array.isArray(v)?sortButton(v[0],v[1],sort||base,direction):v);
+  const group=scope.view.page==='violations'?'violations':'list';
+  return cols.map(v=>Array.isArray(v)?sortButton(v[0],v[1],sort||base,direction,group):v);
 }
 function scoreCell(shop) {
   const score = healthScore(shop);
@@ -248,13 +258,30 @@ function healthTable(scope) {
   }),'健康与评价','web-records');
 }
 
+function penaltyCell(record) {
+  const labels=punishments(record);
+  if (!labels.length) return '—';
+  return `<button type="button" data-penalty-tip="${e(record.punishment)}" aria-label="${e('处罚原文，'+record.punishment)}">
+    ${labels.map(t=>`<span class="web-pill">${e(t)}</span>`).join('')}</button>`;
+}
+function appealCell(record) {
+  const label=appealLabel(record);
+  if(label==='申诉失败（可再申诉）')return '申诉失败<small>可以再次申诉</small>';
+  if(label==='申诉失败（不可再申诉）')return '申诉失败<small>无法再次申诉</small>';
+  return e(label);
+}
+function deadlineCell(record,now) {
+  const stamp=when(record.appeal_deadline);
+  if(stamp==='—')return stamp;
+  return `<time title="${stamp}" aria-label="${stamp}">${stamp.slice(0,10)}</time><small>${deadlineText(record,now,{wholeDays:true})}</small>`;
+}
 function violationTable(scope) {
   const urgent = new Set(scope.metrics.due3.map(row => row.record));
   return table(header(scope,[['created','违规时间'],'店铺','违规类型与原因','处罚','申诉状态',['deadline','申诉截止'],'操作'],'created'),scope.visible.map(({shop,record:r})=>
-    `<tr><td>${when(r.create_time)}</td><td>${shopButton(shop)}</td>
-      <td class="web-reason"><b>${e(r.type || '违规记录')}</b><small>${e(r.reason || '—')}</small></td>
-      <td class="web-penalty" title="${e(r.punishment)}">${punishments(r).map(t=>`<span class="web-pill">${e(t)}</span>`).join('')||'—'}</td><td>${e(appealLabel(r))}</td>
-      <td class="${urgent.has(r) ? 'web-urgent' : ''}">${when(r.appeal_deadline)}<small>${deadlineText(r,scope.now)}</small></td>
+    `<tr><td>${when(r.create_time)}</td><td>${shopButton(shop)}<small>${e(regionName(shop))}</small></td>
+      <td class="web-reason"><b class="web-pill" data-tone="${isSevere(r)?'danger':'info'}">${e(r.type || '违规记录')}</b>${r.violation_type?` <span>${e(r.violation_type)}</span>`:''}<small>${e(r.reason || '—')}</small></td>
+      <td class="web-penalty">${penaltyCell(r)}</td><td>${appealCell(r)}</td>
+      <td class="${urgent.has(r) ? 'web-urgent' : ''}">${deadlineCell(r,scope.now)}</td>
       <td><button type="button" aria-haspopup="dialog" data-ops-record="${e(r.record_id)}" data-ops-store="${e(shop.key)}">查看详情</button></td></tr>`),'违规记录','web-records');
 }
 function footer({view:v,total,pageCount,size}) {

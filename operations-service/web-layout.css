@@ -297,6 +297,14 @@ main.operations {
 }
 .operations .web-records td:first-child:has([data-ops-shop]) { min-width: 182px }
 .operations .web-list .web-penalty { min-width: 155px; max-width: 232px }
+.operations .web-list .web-penalty [data-penalty-tip] {
+  display:flex; flex-wrap:wrap; gap:4px; align-items:center; padding:0; max-width:100%;
+  border:none; background:transparent; text-align:left; white-space:normal; cursor:help;
+}
+.operations .web-penalty .web-pill { white-space:normal; overflow-wrap:anywhere; max-width:100% }
+.operations .web-records .web-reason > span { white-space:nowrap }
+.operations .web-records:has(.web-penalty) .web-reason { min-width:190px }
+.operations .web-shelf-tabs .web-check { cursor:pointer; min-height:36px }
 .operations .web-list:has(.web-records) .web-filters, .operations .money-list .web-filters {
   padding-block: 8px;
 }
@@ -341,12 +349,12 @@ main.operations {
 .operations .web-picker-dialog [role=option]:hover { outline:1px solid var(--accent); outline-offset:-1px }
 .operations .web-option-meta { display:block; font-size:12px; font-weight:400; color:var(--muted) }
 .operations #workspace .web-list .ops-foot { padding-top: 6px }
-.operations :is(.web-copy-panel,.web-money-tip) {
+.operations :is(.web-copy-panel,.web-money-tip,.web-penalty-tip) {
   position: fixed; margin: 0; padding: 10px; border-radius: var(--xg-panel-radius,12px);
   color: var(--ink); background: var(--surface); width: min(330px,94vw); max-height: 42dvh;
   overflow: auto; border: 1px solid var(--line); box-shadow: 0 6px 24px #08122220; white-space: normal;
 }
-.operations .web-money-tip { white-space:pre-line; overflow-wrap:anywhere; line-height:1.65; font-size:13px; overscroll-behavior:contain }
+.operations :is(.web-money-tip,.web-penalty-tip) { white-space:pre-line; overflow-wrap:anywhere; line-height:1.65; font-size:13px; overscroll-behavior:contain }
 .web-copy-panel div { display: grid; grid-template-columns: 76px minmax(0,1fr) auto; gap: 8px; align-items: center }
 .web-copy-panel b { font-weight: 500; overflow-wrap: anywhere }
 .web-copy-panel span { color: var(--muted) }

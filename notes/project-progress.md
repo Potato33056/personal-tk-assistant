@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 29 的违规记录和大盘待办。** 已复验[一期第十一批](operations-phase1-progress.md#review-violations)及增补 108、125、126。42 行演示核对到 18 种原因，处罚标签支持原文，已过截止和缺日期排在未来日期之后。未知状态码仍保留。见[交接](operations-same-account-handoff.md#ops-violation-list)和[验收](ui-acceptance-checklist.md#ops-violation-list)。未动广州和比特 R5。
+
 **2026-12-16 · 总表 29 的侵权商品和判罚。** 专项 125、161～163、165、172～174 已复核七店、组合筛选和排序、商品反查同站历次工单与品牌词来源。演示判罚和本人数据隔离。实时补查与品牌提取待核。见[交接](operations-same-account-handoff.md#ops-risk-view)、[验收](ui-acceptance-checklist.md#ops-risk-view)及[逐项记录](operations-inventory-items.md)。广州和比特 R5 不变。
 
 **2026-12-16 · 总表 29 的健康与评价。** 专项 123、124 和[一期第十批](operations-phase1-progress.md#review-photos)已复验按当前列表切店、最近各五条、完整列表与主图晒图放大。未新增买家字段，中好评只同步计数。见[交接](operations-same-account-handoff.md#ops-health-detail)和[验收](ui-acceptance-checklist.md#ops-health-detail)。广州及比特 R5 不变。

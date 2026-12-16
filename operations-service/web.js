@@ -238,13 +238,13 @@ function restoreFilters(draft,shopSearch) {
 }
 
 function navigate(url, trigger, draft) {
-  // Product filters act independently of an unsubmitted title. Keep the draft
-  // in this render only, never in history, links or the catalog request.
-  if (!draft && scope?.view?.page==='products' && trigger?.closest('.web-catalog') &&
+  // Quick filters and sorting must not submit the search draft. Keep it in
+  // this render only, never in history, links or the catalog request.
+  if (!draft && ['products','violations'].includes(scope?.view?.page) && trigger?.closest('.web-catalog,.web-list') &&
       !trigger.matches('[type=submit],[data-ops-reset]')) {
     const next=readView(new URL(url,location.href));
-    const search=host.querySelector('[data-catalog-query] [name=keyword]');
-    if (search && next.page==='products' && next.keyword===scope.view.keyword) {
+    const search=host.querySelector('[data-ops-filter-form] [name=keyword]');
+    if (search && next.page===scope.view.page && next.keyword===scope.view.keyword) {
       draft=[['keyword',search.value]];
     }
   }
@@ -263,6 +263,12 @@ function navigate(url, trigger, draft) {
 }
 
 function focusDestination(trigger, left, top) {
+  if (trigger?.matches('[data-only-due],.web-shelf-tabs [data-quick-filter]')) {
+    const selector=trigger.matches('[data-only-due]')?'[data-only-due]':`[data-quick-filter="${trigger.dataset.quickFilter}"][aria-pressed=true]`;
+    (host.querySelector(selector) || host.querySelector('[data-only-due]'))?.focus({preventScroll:true});
+    window.scrollTo(0,top);
+    return;
+  }
   if(trigger?.matches('[data-shop-pin],[name=unreplied],[data-shop-trigger]')) {
     const selector=trigger.matches('[data-shop-pin]')?'[name=keyword]':trigger.name==='unreplied'?'[name=unreplied]':'[data-shop-trigger]';
     host.querySelector(selector)?.focus({preventScroll:true});
@@ -443,11 +449,19 @@ host.addEventListener('submit', event => {
   // The shop menu pins a site that is independent of the editable search text.
   if (page === 'shops') Object.assign(fields,{shop:scope.view.shop,shelved:scope.view.shelved,sort:scope.view.sort});
   if (page === 'violations') Object.assign(fields,{storeQuery,unreplied,storeKind});
-  if (fields.dueDays) fields.sort = 'deadline';
+  if (fields.dueDays && !fields.sort) fields.sort = 'deadline';
   if (fields.sort && fields.sort===scope.view.sort && scope.view.direction) fields.direction=scope.view.direction;
   navigate(pageUrl(page,fields),event.submitter);
 });
 host.addEventListener('change', ({target})=>{
+  if (data && target.matches('[data-only-due]') && scope.view.page==='violations') {
+    const v=scope.view;
+    // The list checkbox filters the current order. The dashboard's 30-day
+    // reminder instead enters nearest-first, and clearing it restores defaults.
+    const change=target.checked?{dueDays:'3',sort:v.sort||'created'}:
+      v.dueDays==='30' ? {dueDays:'',sort:'',direction:''} : {dueDays:''};
+    return navigate(pageUrl(v.page,{...v,...change,index:1}),target);
+  }
   if (data && target.matches('[data-list-size]')) {
     const v=scope.view;
     const draft=new FormData(host.querySelector('[data-ops-filter-form]'));
@@ -489,6 +503,7 @@ host.addEventListener('click', event => {
   }
   const button = event.target.closest('button[type=button]');
   if (!button || button.disabled || !host.contains(button)) return;
+  if(button.matches('[data-penalty-tip],[data-money-tip]'))return;
   const v = scope.view;
   if(button.hasAttribute('data-login')) return enterLogin();
   if(!data.guest && v.page==='ads/publish' && button.hasAttribute('data-publish-tab')) {
@@ -524,8 +539,9 @@ host.addEventListener('click', event => {
   if (button.hasAttribute('data-sort')) {
     if (button.closest('dialog')) return;
     const {table,sort,direction} = button.dataset;
+    const resetSort=table==='violations' && v.dueDays?'created':'';
     const patch = table==='currency' ? {groupSort:sort,groupDirection:direction} :
-      {sort:table==='catalog' && !direction?'':sort,direction,index:1};
+      {sort:direction?sort:resetSort,direction,index:1};
     return navigate(pageUrl(v.page,{...v,...patch}),button);
   }
   if (button.matches('[data-money-detail],[data-money-export],[data-money-mark]')) {

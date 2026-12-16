@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**2026-12-16 违规筛选和截止**　已验 108、125、126 与[一期第十一批](operations-phase1-progress.md#review-violations)。保留两档待办的截止排序，列表只勾临期保持违规时间顺序。42 行演示区分处罚标签和原文，见[交接](operations-same-account-handoff.md#ops-violation-list)与[验收](ui-acceptance-checklist.md#ops-violation-list)。跨站代码、补查和 CSV 仍待核。
+
 **2026-12-16 侵权商品和判罚**　复核 125、161～163、165、172～174。按店切换统计和列表，商品可查同站历次判罚，品牌词可追溯来源。7 件商品共对应 9 张工单。见[交接](operations-same-account-handoff.md#ops-risk-view)及[验收](ui-acceptance-checklist.md#ops-risk-view)。未把演示命中、品牌提取或平台判罚当成真实服务能力。
 
 **2026-12-16 健康和评价**　复核 123、124 和[一期第十批](operations-phase1-progress.md#review-photos)。按筛选切店，详情取最近五条，全部记录另查，评价图可放大后原位返回。见[交接](operations-same-account-handoff.md#ops-health-detail)与[验收](ui-acceptance-checklist.md#ops-health-detail)。共享字段与进度分类不变。

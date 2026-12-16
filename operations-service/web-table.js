@@ -26,7 +26,7 @@ export function table(head,rows,title='',style='') {
 export function sortButton(key,title,current,direction,scope='list') {
   const active = current===key;
   const asc = active && direction==='asc';
-  const restore = asc && scope==='catalog';
+  const restore = asc && (scope==='catalog'||scope==='violations');
   const hint = (active ? asc ? '，当前升序' : '，当前降序' : '') +
     (restore ? '，恢复默认顺序' : active && !asc ? '，切换为升序' : '，切换为降序');
   return `<button type="button" class="web-sort" data-sort="${key}" data-table="${scope}" data-direction="${restore?'':active && !asc?'asc':'desc'}"
@@ -34,12 +34,13 @@ export function sortButton(key,title,current,direction,scope='list') {
 }
 export function installTableTools(host) {
   installShopPicker(host);
+  const tip='[data-money-tip],[data-penalty-tip]';
   let owner,card,timer,openingFrame;
   const close=()=>{
     clearTimeout(timer);
     if(openingFrame!=null)cancelAnimationFrame(openingFrame);
     openingFrame=null;
-    if(owner?.hasAttribute('data-money-tip'))owner.removeAttribute('aria-describedby');
+    if(owner?.matches(tip))owner.removeAttribute('aria-describedby');
     card?.remove();
     owner=card=null;
   };
@@ -53,7 +54,7 @@ export function installTableTools(host) {
   const leave=()=>{
     clearTimeout(timer);
     timer=setTimeout(()=>{
-      if(!card?.matches(':hover,:focus-within') && !owner?.matches('[data-money-tip]:focus-visible'))close();
+      if(!card?.matches(':hover,:focus-within') && !owner?.matches(`:is(${tip}):focus-visible`))close();
     },180);
   };
   function reveal(node) {
@@ -62,11 +63,12 @@ export function installTableTools(host) {
     owner=node;
     card=document.createElement('div');
     card.setAttribute('popover','manual');
-    if(node.hasAttribute('data-money-tip')) {
-      card.className='web-money-tip';
-      card.id='money-explanation';
+    if(node.matches(tip)) {
+      const penalty=node.hasAttribute('data-penalty-tip');
+      card.className=penalty?'web-penalty-tip':'web-money-tip';
+      card.id=penalty?'penalty-explanation':'money-explanation';
       card.setAttribute('role','tooltip');
-      card.textContent=node.dataset.moneyTip;
+      card.textContent=penalty?node.dataset.penaltyTip:node.dataset.moneyTip;
       host.append(card);
       node.setAttribute('aria-describedby',card.id);
     } else {
@@ -87,7 +89,7 @@ export function installTableTools(host) {
     });
     card.addEventListener('pointerleave',leave);
     card.addEventListener('focusout',leave);
-    if(node.hasAttribute('data-money-tip'))return;
+    if(node.matches(tip))return;
     card.addEventListener('click',async event=>{
       const key=event.target.closest('[data-copy]')?.dataset.copy;
       if (!key || !owner) return;
@@ -99,12 +101,12 @@ export function installTableTools(host) {
   }
   host.addEventListener('pointerover',event=>{
     if(event.pointerType==='touch') return;
-    const node=event.target.closest('[data-ops-shop],[data-money-tip]');
+    const node=event.target.closest(`[data-ops-shop],${tip}`);
     if(node) reveal(node);
   });
   host.addEventListener('pointerout',event=>{if(owner?.contains(event.target) && !owner.contains(event.relatedTarget)) leave();});
   host.addEventListener('focusin',event=>{
-    if(event.target.matches(':is([data-ops-shop],[data-money-tip]):focus-visible')) reveal(event.target);
+    if(event.target.matches(`:is([data-ops-shop],${tip}):focus-visible`)) reveal(event.target);
     else if(!card?.contains(event.target)) close();
   });
   // Hovering a row does not move focus from the navigation or the document.
@@ -115,14 +117,14 @@ export function installTableTools(host) {
     close();
   });
   host.addEventListener('click',event=>{
-    const node=event.target.closest('[data-money-tip]');
+    const node=event.target.closest(tip);
     if(node)reveal(node);
   });
   document.addEventListener('pointerdown',event=>{
-    if(!card?.contains(event.target) && !(owner?.hasAttribute('data-money-tip') && owner.contains(event.target)))close();
+    if(!card?.contains(event.target) && !(owner?.matches(tip) && owner.contains(event.target)))close();
   });
   host.addEventListener('focusout',event=>{
-    if(event.target===owner && owner?.hasAttribute('data-money-tip') && !card?.contains(event.relatedTarget))close();
+    if(event.target===owner && owner?.matches(tip) && !card?.contains(event.relatedTarget))close();
   });
   document.addEventListener('scroll',event=>{if(card && openingFrame==null && !card.contains(event.target)) close();},true);
   window.addEventListener('resize',close);

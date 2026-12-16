@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {demoShops} from '../operations-service/web-demo.js';
-import {readView,websiteScope,pageUrl,punishments,sortBy} from '../operations-service/web-filters.js';
+import {readView,websiteScope,pageUrl,punishments,sortBy,violationReasons} from '../operations-service/web-filters.js';
 import {reviewOverview,overview} from '../operations-service/web-overview.js';
 import {shopBoard} from '../operations-service/web-metrics.js';
 import {deadlineText,riskSeries} from '../operations-service/web-charts.js';
@@ -211,4 +211,106 @@ test('101, 125 and 126: completed, expired, exact boundary and no-deadline cases
   const html=renderWebsite(scope,{demo:false,empty:false});
   assert.equal((html.match(/class="web-urgent"/g)||[]).length,1);
   assert.match(html,/部分记录或申诉状态待核对/);
+});
+
+test('88/126: list urgency keeps creation order, dashboard urgency uses the nearest deadline',()=>{
+  const ticketIds=opts=>query(samples,'violations',opts,true).rows.map(t=>t.record.record_id);
+  assert.deepEqual(ticketIds({dueDays:3,sort:'created'}),['V-PH-0','V-TH-2','V-TH-3','V-VN-1']);
+  assert.deepEqual(ticketIds({dueDays:3,sort:'created',kind:'severe'}),['V-PH-0','V-VN-1']);
+  assert.deepEqual(ticketIds({dueDays:30,sort:'deadline'}).slice(0,4),['V-VN-1','V-TH-2','V-PH-0','V-TH-3']);
+  const ascending=query(samples,'violations',{sort:'deadline',direction:'asc'},true);
+  const descending=query(samples,'violations',{sort:'deadline',direction:'desc'},true);
+  assert.equal(ascending.total,42);
+  for(const scope of [ascending,descending]) {
+    const times=scope.rows.map(({record})=>record.appeal_deadline);
+    assert.ok(times.slice(0,16).every(t=>t>now));
+    assert.ok(times.slice(16,36).every(t=>t>0 && t<now));
+    assert.deepEqual(times.slice(36),Array(6).fill(null));
+    assert.deepEqual(times.slice(16,36),times.slice(16,36).sort((a,b)=>b-a));
+    const labels=scope.rows.map(({record})=>deadlineText(record,now));
+    assert.equal(labels.filter(t=>t==='申诉已结束').length,21);
+    assert.equal(labels.filter(t=>t==='申诉中，等结果').length,3);
+    assert.equal(labels.filter(t=>t.startsWith('剩')).length,12);
+    assert.equal(labels.filter(t=>!t).length,6);
+  }
+  assert.deepEqual(ascending.rows.slice(16),descending.rows.slice(16));
+  assert.equal(ascending.rows[0].record.record_id,'V-VN-1');
+  assert.equal(descending.rows[0].record.record_id,'V-MY-0');
+  assert.equal(descending.rows[1].record.record_id,'V-VN-0');
+  assert.equal(descending.metrics.due30.length,12);
+  assert.equal(descending.metrics.due3.length,4);
+});
+
+test('126: a future deadline can be closed, dates use seconds or milliseconds, missing values go last',()=>{
+  const items=[
+    ['past',now-day], ['open',now+day], ['today',now/1000], ['bad',1e20],
+    ['later',(now+2*day)/1000],['none',null],['zero',0]
+  ].map(([record_id,appeal_deadline])=>({...r,record_id,appeal_deadline,can_appeal:false,appeal_status:0,
+    appeal_status_label:record_id==='later'?'申诉失败（不可再申诉）':null}));
+  const list=[site('a',items)];
+  for (const direction of ['asc','desc']) {
+    const scope=query(list,'violations',{sort:'deadline',direction});
+    assert.deepEqual(scope.rows.map(t=>t.record.record_id),[
+      ...(direction==='asc'?['open','later']:['later','open']),'today','past','bad','none','zero']);
+    assert.deepEqual(scope.metrics.due30,[]);
+  }
+  assert.equal(deadlineText(items[4],now),'申诉已结束');
+  assert.equal(deadlineText(items[1],now),'');
+  assert.equal(deadlineText({...items[3],can_appeal:true},now),'');
+  assert.equal(deadlineText({...items[5],appeal_status_label:'申诉中'},now),'');
+});
+
+test('125/126: exact penalties keep original descriptions searchable without assigning unknown codes',()=>{
+  const raw='商品冻结；AHR 违规分：15 分';
+  const original={...r,punishment:raw,punishment_types:[0,999]};
+  const list=[site('a',[original])];
+  assert.deepEqual(punishments(original),['商品冻结','违规扣分']);
+  for(const text of ['违规扣分','商品冻结','AHR 违规分：15 分',raw]) {
+    const result=readCounters(list,'violations',{punishment:text});
+    assert.equal(result.scope.total,1,text);
+    assert.ok(result.html.includes('value="'+text+'" selected'),text);
+  }
+  assert.deepEqual(punishments({punishment:'AHR 违规分：99 分；未核实文字；关店'}),['AHR 违规分：99 分','未核实文字','关店']);
+  assert.deepEqual(punishments({punishment_types:[0,999]}),[]);
+  assert.deepEqual(punishments({punishment:'商品曝光度降低；店铺曝光度降低'}),['降曝光']);
+  assert.equal(original.punishment,raw);
+  const html=readCounters([site('b',[{...r,punishment:'<img src=x>；每日订单创建数量已受限',reason:'<i>也是文本</i>'}])],'violations').html;
+  assert.doesNotMatch(html,/<img src=x>|<i>也是文本/);
+  assert.match(html,/data-penalty-tip="&lt;img src=x&gt;；每日订单创建数量已受限"/);
+  assert.match(html,/也是文本&lt;\/i&gt;（1）/);
+});
+
+test('126: count reasons before record filters, including repeated titles and cross-site records',()=>{
+  const full=query(samples,'violations',{},true);
+  const severe=query(samples,'violations',{kind:'severe'},true);
+  const ranked=violationReasons(full.metrics.violations);
+  assert.equal(ranked.length,18);
+  assert.equal(ranked[1][1],'侵犯商标（5）');
+  assert.deepEqual(violationReasons(severe.metrics.violations),ranked);
+  for(const [reason,label] of ranked) {
+    const result=query(samples,'violations',{reason},true);
+    assert.equal(label,reason+'（'+result.total+'）');
+  }
+  assert.equal(query(samples,'violations',{keyword:'侵犯商标'},true).total,5);
+  assert.equal(query(samples,'violations',{keyword:'服务指标违规'},true).total,8);
+  assert.equal(query(samples,'violations',{punishment:'违规扣分'},true).total,27);
+  assert.equal(query(samples,'violations',{punishment:'其他处罚'},true).total,2);
+  assert.equal(query(samples,'violations',{punishment:'仅通知'},true).total,4);
+  const dup={...r,reason:'可见原文'};
+  const limited=query([site('a',[dup,dup]),site('b',[dup,{record_id:'missing'}])],'violations');
+  assert.deepEqual(violationReasons(limited.metrics.violations),[['可见原文','可见原文（2）']]);
+});
+
+test('126: use whole Beijing dates in the list, and keep exact time and unrecognized labels available',()=>{
+  const list=[site('a',[r]),site('b',[],'GB')];
+  const {html}=readCounters(list,'violations');
+  assert.match(html,/title="2026-12-15 00:00"[^>]*>2026-12-15<\/time><small>剩 1 天/);
+  assert.match(html,/value="GB"/);
+  assert.equal(deadlineText(r,now),'剩不到 1 天');
+  const demo=readCounters(samples,'violations');
+  const choices=demo.html.match(/<select name="region"[^>]*>(.*?)<\/select>/s)[1];
+  assert.deepEqual([...choices.matchAll(/value="([^"]*)"/g)].map(m=>m[1]),['','ID','MY','PH','SG','TH','US','VN']);
+  assert.match(demo.html,/申诉失败<small>可以再次申诉/);
+  assert.match(demo.html,/申诉失败<small>无法再次申诉/);
+  assert.match(readCounters([site('u',[{...r,appeal_status_label:null,appeal_status:0}])],'violations').html,/代码 0/);
 });

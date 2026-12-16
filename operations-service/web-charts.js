@@ -86,11 +86,16 @@ function bars(groups,filters) {
   }).join('')}</div>`;
 }
 
-export function deadlineText(record,now) {
+export function deadlineText(record,now,{wholeDays=false}={}) {
   const until = operationsTimestamp(record.appeal_deadline);
-  if (!until || record.can_appeal!==true) return '';
+  if (!until || !Number.isFinite(new Date(until).getTime())) return '';
+  if (record.can_appeal!==true) {
+    if(record.appeal_status_label==='申诉中')return '申诉中，等结果';
+    if(['申诉成功','申诉失败（不可再申诉）','已过期'].includes(record.appeal_status_label))return '申诉已结束';
+    return '';
+  }
   const left = until-now;
-  return left<=0 ? '已过期' : left<day?'剩不到 1 天':'剩 '+Math.ceil(left/day)+' 天';
+  return left<=0 ? '已过期' : left<day && !wholeDays?'剩不到 1 天':'剩 '+Math.ceil(left/day)+' 天';
 }
 
 export function charts(scope,series,filters) {

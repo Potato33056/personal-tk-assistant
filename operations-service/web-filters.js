@@ -32,7 +32,38 @@ export const officialName = shop => shop.summary?.identity?.value?.shop_name || 
 export const shopName = shop => shop.remark || officialName(shop);
 export const shopCode = shop => shop.summary?.identity?.value?.shop_code || shop.shopCode;
 export const records = (shop,type) => shop.snapshot?.[type]?.records || [];
-export const punishments = record=>[...new Set(String(record.punishment||'').split(/[；;\n]+/).map(t=>t.trim()).filter(Boolean))];
+// Exact examples visible together on the original site. Keep other text
+// verbatim, including unseen point values. Numeric codes have no dictionary.
+const penaltyNames = new Map([
+  ['商品曝光度降低','降曝光'],['店铺曝光度降低','降曝光'],
+  ['店铺联盟计划已取消','联盟取消'],['每日订单创建数量已受限','限单'],
+  ['暂停资金提现功能','资金提现冻结'],['通知：未产生违规处罚。','仅通知'],
+  ...[2,3,4,6,15,50].map(n=>['AHR 违规分：'+n+' 分','违规扣分'])
+]);
+const combinedPenalties = new Map([
+  ['每日订单创建数量已受限；店铺曝光度降低；暂停资金提现功能；活动权限已暂停',['降曝光','限单','资金提现冻结','其他处罚']],
+  ['店铺订单已取消；关店；暂停资金提现功能',['关店/店铺暂停','资金提现冻结','其他处罚']],
+  ['店铺联盟计划已取消；商品冻结；AHR 违规分：50 分',['商品冻结','联盟取消','违规扣分']]
+]);
+const penaltyParts = record=>String(record.punishment||'').split(/[；;\n]+/).map(t=>t.trim()).filter(Boolean);
+export function punishments(record) {
+  const parts=penaltyParts(record);
+  const combined=combinedPenalties.get(parts.join('；'));
+  return combined ? [...combined] : [...new Set(parts.map(part=>penaltyNames.get(part)||part))];
+}
+export function matchesPenalty(record,value) {
+  return record.punishment===value || punishments(record).includes(value) || penaltyParts(record).includes(value);
+}
+
+export function violationReasons(violations) {
+  const counts=new Map();
+  for(const {record} of violations) {
+    const reason=String(record.reason??'');
+    if(reason)counts.set(reason,(counts.get(reason)||0)+1);
+  }
+  return [...counts].sort(([a,x],[b,y])=>y-x||a.localeCompare(b,'zh-CN'))
+    .map(([reason,count])=>[reason,reason+'（'+count+'）']);
+}
 export const knownAppeal = record => appealOptions.includes(record.appeal_status_label) || isPending(record);
 export const completeSection = section => Array.isArray(section?.records) && section.complete !== false && !(section.total > section.records.length);
 export const completeAppeals = section => completeSection(section) && section.records.every(knownAppeal);
@@ -49,7 +80,7 @@ export function readView(url) {
   if (page === 'violations') {
     if (!['3','30'].includes(view.dueDays)) view.dueDays = '';
     if (!['7','30','90'].includes(view.period)) view.period = '';
-    if (view.dueDays && !view.direction) view.sort = 'deadline';
+    if (view.dueDays && !view.direction && view.sort!=='created') view.sort = 'deadline';
   }
   return view;
 }
@@ -80,16 +111,28 @@ function filterViolations(metrics, view, now) {
     if (view.period && !(created > 0 && created >= now - Number(view.period) * day && created <= now)) return false;
     if (view.kind === 'severe' && !isSevere(r)) return false;
     if (view.appeal === 'pending' ? !isPending(r) : view.appeal && appealLabel(r) !== view.appeal) return false;
-    if (view.punishment && r.punishment !== view.punishment && !punishments(r).includes(view.punishment) ||
-        view.reason && r.reason !== view.reason) return false;
-    if(contains(term, [r.type, r.reason, r.product_id, r.record_id]))return true;
+    if (view.punishment && !matchesPenalty(r,view.punishment))return false;
+    if (view.reason && r.reason !== view.reason) return false;
+    if(contains(term, [r.type, r.violation_type, r.reason, r.product_id, r.record_id]))return true;
     if(r.product_id || !shop.penaltyProducts?.length)return false;
     if(!matches.has(shop))matches.set(shop,new Set(shop.penaltyProducts
       .filter(p=>contains(term,[p.product_id])).map(p=>p.record_id)));
     return matches.get(shop).has(r.record_id);
   });
-  const deadline = view.sort === 'deadline';
-  return sortBy(rows,row=>time(row.record,deadline?'appeal_deadline':'create_time') || null,view.direction || (deadline?'asc':'desc'));
+  const byDeadline = view.sort === 'deadline';
+  const byCreation=sortBy(rows,row=>time(row.record,'create_time') || null,byDeadline?'desc':view.direction);
+  if(!byDeadline)return byCreation;
+  // Only future dates switch direction. Past dates run newest first, then
+  // rows without a date. Eligibility belongs to the due filter, not sorting.
+  const future=[],past=[],missing=[];
+  const until=row=>time(row.record,'appeal_deadline');
+  for(const row of byCreation) {
+    const stamp=until(row);
+    if(!stamp || !Number.isFinite(new Date(stamp).getTime()))missing.push(row);
+    else if(stamp>now)future.push(row);
+    else past.push(row);
+  }
+  return sortBy(future,until,view.direction||'asc').concat(sortBy(past,until,'desc'),missing);
 }
 
 // Keep ties in source order and unavailable values last in either direction.

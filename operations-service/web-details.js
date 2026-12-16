@@ -58,7 +58,7 @@ function penaltyItems(products) {
 function violation(shop,r,now,products) {
   const appeal = r.can_appeal === true ? '是' : r.can_appeal === false ? '否' : '—';
   return `<p>${e(shopName(shop))} · ${e(regionName(shop))} · ${when(r.create_time)}</p>
-    <h3>${e(r.type || '违规记录')}</h3><p>${e(r.reason || '—')}</p>
+    <h3>${e(r.type || '违规记录')}</h3>${r.violation_type?`<b>${e(r.violation_type)}</b>`:''}<p>${e(r.reason || '—')}</p>
     ${penaltyItems(products)}
     <h3>官方处理建议</h3><div class="web-advice"></div>
     <h3>违规详情</h3>
