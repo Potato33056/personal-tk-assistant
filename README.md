@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[健康与评价](notes/operations-same-account-handoff.md#ops-rating-rows)店铺行优先显示商责差评率，普通差评率单独核对。评价明细可切换每页 20、50、100 条。更新后需要一次完整评价同步才有新的去重计数，旧记录继续可查。
+
 [网页店铺备注](notes/operations-same-account-handoff.md#ops-shop-remarks)可在「店铺管理」的店名旁编辑。清空并保存恢复原名。店铺筛选器可按备注找店，星轨不修改卖家后台的店名。此项为 R11 之后的源码更新。
 
 [R11 本机更新包](notes/operations-same-account-handoff.md#ops-r11-local)按 `072320d` 构建。解压到新目录，双击 `启动本机运营中心.cmd` 看[大盘](http://127.0.0.1:18441/tk)，或双击 `启动本机广告和发布模拟.cmd` 试[广告计划](http://127.0.0.1:18441/tk/ads)、商务中心、规则和发视频。一次只开一个，均使用模拟数据。

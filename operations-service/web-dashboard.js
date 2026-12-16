@@ -1,6 +1,6 @@
 import {operationsEscape as e, sectionStatus, recordCount, shopState, states} from '../src/operations-ui.js';
 import {healthSyncTime} from '../src/shop-health-model.js';
-import {hasHealthRecords, hasOperatingLabels, healthScore, lastHealthSync, lastSync, linkCount, linkTotals, operatingStatus, orderLimits, shopBoard, storeLabels} from './web-metrics.js';
+import {hasHealthRecords, hasOperatingLabels, healthScore, lastHealthSync, lastSync, linkCount, linkTotals, operatingStatus, orderLimits, reviewRow, shopBoard, storeLabels} from './web-metrics.js';
 import {pages, pageUrl, listSizes, regionName, shopName, appealFilterLabel, appealOptions, latestViolation, isPending, isSevere,
   punishments, matchesPenalty, violationReasons, knownAppeal, completeAppeals as hasCompleteAppeals} from './web-filters.js';
 import {penaltyOrder,violationCategory,violationTypeText} from './web-violation-groups.js';
@@ -255,14 +255,15 @@ function healthTable(scope) {
     const {violations,reviews} = shop.snapshot || {};
     const list = scope.byStore.get(shop.key);
     const count = Array.isArray(reviews?.records) ? list.reviews.length : null;
-    const sample = scope.demo && shop.sample;
+    const row = reviewRow(shop,count,scope.demo);
     const due = scope.metrics.due3.filter(row=>row.shop===shop).length;
     return `<tr><td>${shopCell(shop)}<small>${operatingStatus(shop)===3?badge('已封店','danger'):''}${lastHealthSync(shop) ? '同步于 '+when(lastHealthSync(shop)) : '未同步'}</small></td>
       <td>${e(regionName(shop))}</td>${scoreCell(shop)}
       <td><a href="${link('violations',{shop:shop.key})}">${recordCount(violations)}</a>${violationSummary(violations)}
         ${due?`<a class="web-urgent" href="${link('violations',{shop:shop.key,dueDays:3,sort:'deadline'})}">${badge('临期申诉 '+due,'danger')}</a>`:''}</td>
-      <td><button type="button" class="web-text" data-shop-reviews="${e(shop.key)}">${display(count)} / ${display(sample?.total)}</button>
-        <small>差评率 ${sample?sample.rate+'%':'—'}</small>
+      <td><button type="button" class="web-text" data-shop-reviews="${e(shop.key)}" title="差评数 / 最近完整同步的评价数">${display(count)} / ${display(row.total)}</button>
+        <small${row.source?` title="${e(row.source)}"`:''}>差评率 ${e(row.rate??'—')}</small>
+        ${row.staleCount||row.staleRate?`<small class="ops-warning">${[row.staleCount&&'评价数',row.staleRate&&'商责差评率'].filter(Boolean).join('、')}沿用上次数据</small>`:''}
         ${list.unreplied.length ? `<small>未回复 ${list.unreplied.length}</small>` : ''}</td>
       <td>${when(latestViolation(shop))}</td>
       <td><button type="button" aria-haspopup="dialog" data-ops-health="${e(shop.key)}">详情</button></td></tr>`;

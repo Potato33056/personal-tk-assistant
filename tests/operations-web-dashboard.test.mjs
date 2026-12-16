@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {demoShops} from '../operations-service/web-demo.js';
 import {readView,websiteScope,pageUrl,punishments,sortBy,violationReasons} from '../operations-service/web-filters.js';
 import {reviewOverview,overview} from '../operations-service/web-overview.js';
-import {shopBoard} from '../operations-service/web-metrics.js';
+import {reviewRow,shopBoard} from '../operations-service/web-metrics.js';
 import {deadlineText,riskSeries} from '../operations-service/web-charts.js';
 import {renderWebsite} from '../operations-service/web-dashboard.js';
 
@@ -162,6 +162,50 @@ test('68/77/104/123: the published health card and the shop row use separate dis
     assert.equal(card({},edited).rate,null);
     assert.equal(card({shop:'demo-US'},edited).rate,null);
   }
+});
+
+test('68/104/123: a website row prefers a reported merchant rate including zero, without changing either aggregate',()=>{
+  const sg=site('a',[],'SG'),th=site('b',[],'TH');
+  for(const s of [sg,th]){
+    s.snapshot.reviews={records:[{review_id:'same',star_level:1,review_time:now-1000,is_replied:false}],
+      total:801,review_count:47,complete:true,attempt:'complete',neutral_review_count:6,positive_review_count:40};
+    s.basic_negative_review_rate=.012;
+  }
+  sg.snapshot.stats={attempt:'complete',value:{total_rate:0}};
+  th.snapshot.stats={attempt:'failed',value:{total_rate:.0325}};
+  assert.equal(reviewRow(sg,1).rate,'0%');
+  assert.equal(reviewRow(sg,1).source,'商责差评率');
+  assert.equal(reviewRow(th,1).rate,'3.3%');
+  const {html}=readCounters([sg,th],'health',{});
+  assert.match(html,/1 \/ 47/);
+  assert.match(html,/差评率 0%/);
+  assert.match(html,/差评率 3\.3%/);
+  assert.match(html,/商责差评率沿用上次数据/);
+  assert.doesNotMatch(html,/801|1\.2%/);
+  for(const page of ['home','health']){
+    const result=reviewOverview(query([sg,th],page));
+    assert.deepEqual(result,{unread:2,count:2,total:94,rate:null});
+  }
+  for(const missing of [null,undefined,'',false,NaN,-1,Infinity]){
+    sg.snapshot.stats.value.total_rate=missing;
+    assert.equal(reviewRow(sg,1).rate,'1.2%');
+    assert.equal(reviewRow(sg,1).source,'普通差评率');
+  }
+  sg.basic_negative_review_rate='0';
+  assert.equal(reviewRow(sg,1).rate,'0%');
+  delete sg.basic_negative_review_rate;
+  assert.equal(reviewRow(sg,1).rate,null);
+  assert.equal(reviewRow(sg,0).total,null);
+  sg.snapshot.reviews.attempt='failed';
+  assert.equal(reviewRow(sg,1).staleCount,true);
+  assert.equal(reviewOverview(query([sg,th])).total,null);
+  sg.snapshot.reviews.attempt='complete';
+  sg.snapshot.reviews.records[0].review_time=now-31*day;
+  assert.equal(reviewOverview(query([sg,th])).total,null);
+  sg.snapshot.reviews.records[0].review_time=now-1000;
+  delete sg.snapshot.reviews.review_count;
+  assert.equal(reviewRow(sg,1).total,null);
+  assert.equal(reviewOverview(query([sg,th])).total,null);
 });
 
 test('100,102,118–122: official sample labels do not follow the presence of a daily numeric quota',()=>{

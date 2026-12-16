@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 02、07、29。** [评价抽屉、去重计数与店铺行](operations-same-account-handoff.md#ops-rating-rows)已完成[网页与插件验收](ui-acceptance-checklist.md#ops-rating-rows)。124 按网页范围结案，累计 131 项，余 75 项。本人普通率和服务端明细保留待核。
+
 **2026-12-16 · 总表 02、07、29。** [站点备注和头像显示](operations-same-account-handoff.md#ops-shop-remarks)已通过[网页验收](ui-acceptance-checklist.md#ops-shop-remarks)。116 计入网页范围，累计 130 项，余 76 项。真实头像来源未核，R11 包保持不变。
 
 **2026-12-16 · 总表 02、07、29。** [R11 本机测试整包](operations-same-account-handoff.md#ops-r11-local)基于 `072320d`，累计 129 项，余 77 项。已验[解压、模拟和五版升级](ui-acceptance-checklist.md#ops-r11-local)。未部署。

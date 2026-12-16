@@ -10,6 +10,36 @@ function stamp(value) {
 const observedAt = section => stamp(section?.observedAt);
 export const hasHealthRecords = ({snapshot}) => !!(observedAt(snapshot?.violations) || observedAt(snapshot?.reviews));
 
+const webPercent=new Intl.NumberFormat('zh-CN',{style:'percent',maximumFractionDigits:1});
+const rateValue=value=>{
+  const rate=typeof value==='string'&&value.trim()?Number(value):value;
+  return Number.isFinite(rate)&&rate>=0?rate:null;
+};
+
+// A rolling list may have lost negative rows since the last read. Never
+// pair a changed numerator with a historical pagination or window total.
+export function windowReviewCount(reviews,count) {
+  if(reviews?.complete!==true||!Array.isArray(reviews.records)||reviews.records.length!==count)return null;
+  const {review_count:total,neutral_review_count:neutral,positive_review_count:positive}=reviews;
+  return [total,neutral,positive].every(n=>Number.isSafeInteger(n)&&n>=0)&&total===count+neutral+positive?total:null;
+}
+
+// The website prefers the platform's rate on the individual row only.
+// A value of zero takes precedence. The dashboard, aggregate card and
+// plugin keep their independent rate fields.
+export function reviewRow(shop,count,demo=false) {
+  if(demo&&shop.sample)return {total:shop.sample.total,rate:shop.sample.rate+'%',source:'演示数据'};
+  const {reviews,stats}=shop.snapshot||{};
+  const merchant=rateValue(stats?.value?.total_rate);
+  const ordinary=rateValue(shop.basic_negative_review_rate);
+  const rate=merchant??ordinary;
+  const total=windowReviewCount(reviews,count);
+  return {total,rate:rate===null?null:webPercent.format(rate),
+    source:merchant!==null?'商责差评率':ordinary!==null?'普通差评率':'',
+    staleRate:merchant!==null&&['failed','partial'].includes(stats?.attempt),
+    staleCount:total!==null&&['failed','partial'].includes(reviews.attempt)};
+}
+
 export function lastHealthSync(shop) {
   return Math.max(observedAt(shop.summary?.health), ...OPERATIONS_SECTIONS.map(type => observedAt(shop.snapshot?.[type])));
 }

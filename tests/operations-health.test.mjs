@@ -60,16 +60,19 @@ test('only complete rating counts travel with the corresponding negative reviews
     return operationsSnapshot({shop,readStatus:{reviews:{complete,total:stars.length},violations:{complete:false},score:false,stats:false},finishedAt});
   };
   const first=collect([1,2,3,4,5],now);
+  assert.equal(first.reviews.review_count,5);
   assert.doesNotMatch(JSON.stringify(first),/buyer-private|local-only/);
   assert.deepEqual(first.reviews.records.map(row=>row.star_level),[1,2]);
   site.snapshot=mergeOperationsSnapshot({},first);
   const partial=collect([1],now+10,false);
+  assert.equal(Object.hasOwn(partial.reviews,'review_count'),false);
   assert.equal(Object.hasOwn(partial.reviews,'neutral_review_count'),false);
   assert.equal(sharedHealthShop({...site,snapshot:mergeOperationsSnapshot({},partial)}).positive_review_count,null);
   site.snapshot=mergeOperationsSnapshot(site.snapshot,partial);
   site.snapshot=mergeOperationsSnapshot(site.snapshot,collect([],now-10,true,2));
   const saved=sharedHealthShop(site);
   assert.deepEqual([saved.negative_review_count,saved.neutral_review_count,saved.positive_review_count],[2,1,2]);
+  assert.equal(saved.review_count,5);
   assert.equal(saved.reviewStale,true);
   assert.equal(saved.reviewUpdated,now);
   assert.equal(saved.shop_status,3);
@@ -80,14 +83,32 @@ test('only complete rating counts travel with the corresponding negative reviews
   assert.equal(exported[1].data.length,2);
   const legacy=collect([],now+20);
   delete legacy.shop_status;
+  delete legacy.reviews.review_count;
   delete legacy.reviews.neutral_review_count;
   delete legacy.reviews.positive_review_count;
   site.snapshot=mergeOperationsSnapshot(site.snapshot,legacy);
   const old=sharedHealthShop(site);
+  assert.equal(old.review_count,null);
   assert.deepEqual([old.shop_status,old.negative_review_count,old.neutral_review_count,old.positive_review_count],[3,0,null,null]);
   site.snapshot=mergeOperationsSnapshot(site.snapshot,collect([],now+30,true,2));
   const empty=sharedHealthShop(site);
+  assert.equal(empty.review_count,0);
   assert.deepEqual([empty.shop_status,empty.negative_review_count,empty.neutral_review_count,empty.positive_review_count],[2,0,0,0]);
+});
+
+test('review_count follows the complete window, not the historical source total or merchant-fault stats',()=>{
+  const a={review_id:'one',star_level:2},b={review_id:'two',star_level:1};
+  const full={review_count:4,neutral_review_count:1,positive_review_count:1,recent_negative_reviews:[a,b]};
+  const collect=(fields,status)=>operationsSnapshot({shop:{...full,...fields},finishedAt:now,
+    readStatus:{violations:{complete:true},reviews:{complete:true,total:901,...status},stats:false,score:false}}).reviews;
+  assert.equal(collect().review_count,4);
+  assert.equal(collect().total,901);
+  for(const override of [{review_count:2},{review_count:'4'},{review_count:undefined},{review_count:1001,positive_review_count:998},
+    {neutral_review_count:undefined},{positive_review_count:-1},{recent_negative_reviews:[a,a]},
+    {recent_negative_reviews:[{...a,star_level:3},b]},{recent_negative_reviews:[{...a,review_id:''},b]}])
+    assert.equal(collect(override).review_count,undefined);
+  assert.equal(collect({},{requestFailed:true}).review_count,undefined);
+  assert.equal(collect({},{complete:false}).review_count,undefined);
 });
 
 test('account totals, base-filtered problems and the keyword or score list have separate scopes',()=>{

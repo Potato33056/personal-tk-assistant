@@ -4,6 +4,15 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-rating-rows"></a>
+
+## 2026-12-16 · 健康页评价与店铺行
+
+[第三十四批](operations-phase1-progress.md#review-rating-rows) · [范围](operations-same-account-handoff.md#ops-rating-rows)。离线 1298 项通过，专项 54 项包含在内。另验网站 30 项、419 组尺寸、115 张截图，插件共享健康 25 项和本店、双配置、旧快照验收通过。两个插件界面脚本均指定 `--source`。
+
+- 模拟 101 条差评、11 条中评、41 条好评，接口原始总数 5021。店铺行 101 / 153，商责率 0 优先于另报的普通率，顶部汇总普通率未知。测试同号两店合计、去重、跨出时间窗、旧库、半途失败和非法数量，旧值与缺值分开。两个实际测试配置从临时插件同步，均为 1 条差评、3 条评价，无中好评正文传输。
+- 抽屉每页 20、50、100 条，切未回复 51 条后翻至最后 1 条，主图返回不丢页，关闭后焦点返回原店，地址与读取次数不变。截图在本机 `reports/operations-web-ui/review-pages-320.png`、`review-detail.png`。原站公开证据位于 `reports/ops-evidence-1216-1625/public-health-drawer.log` 及 `ui-health-ordinary-review-cv.log` 至 `-cz.log`。仅匿名核对分组、数字、公开网页字段和控件。运行记录 `reports/ops-1216-paired/review44-*.log`，未用真店、旧构建或联测环境。
+
 <a id="ops-shop-remarks"></a>
 
 ## 2026-12-16 · 按站点编辑店铺备注

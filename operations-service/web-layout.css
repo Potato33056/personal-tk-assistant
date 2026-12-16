@@ -395,6 +395,15 @@ main.operations {
   border: none; border-radius: 0; box-shadow: -6px 0 20px #0812222a;
 }
 .operations .web-dialog::backdrop { background: rgba(10,24,48,.42) }
+.operations .web-review-rows { display:grid; gap:12px; min-width:0; grid-template-columns:minmax(0,1fr) }
+.operations .web-reviews > footer.web-review-pages { flex-wrap:wrap; gap:8px; justify-content:flex-end }
+.operations .web-reviews > footer.web-review-pages[hidden] { display:none }
+.operations .web-review-pages select { width:auto; max-width:100% }
+@media (max-width:480px) {
+  .operations .web-review-pages span { flex-basis:100% }
+  .operations .web-reviews > footer.web-review-pages { gap:6px }
+  .operations .web-reviews > footer.web-review-pages :is(button,select) { flex:1 1 auto; min-width:0; padding-inline:6px }
+}
 .operations .web-product { font-size: 15px; font-weight: 600; line-height: 24px }
 .operations .web-advice { background: var(--soft); padding: var(--web-gap); border-radius: var(--xg-control-radius,7px) }
 .operations .intro-feature {

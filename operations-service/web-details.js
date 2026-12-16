@@ -1,7 +1,7 @@
 import {operationsEscape as e, sectionStatus, recordCount} from '../src/operations-ui.js';
 import {operationsTimestamp, canStartAppeal} from '../src/operations-model.js';
 import {suggestionContent} from '../src/shop-health-suggestion.js';
-import {shopName, officialName, shopCode, regionName, appealLabel, records, pageUrl} from './web-filters.js';
+import {shopName, officialName, shopCode, regionName, appealLabel, records, pageUrl, listSizes} from './web-filters.js';
 import {healthScore} from './web-metrics.js';
 import {when} from './web-table.js';
 import {deadlineText} from './web-charts.js';
@@ -126,20 +126,65 @@ function enableReviewImages(host,dialog) {
 function unrepliedRows(scope,shop,all) {
   return scope.view.unreplied === '1' ? scope.byStore.get(shop.key).unreplied : all.filter(r=>isNegative(r) && r.is_replied === false);
 }
-function reviewList(shop,tab,scope) {
+function openReviews(host,button,shop,scope) {
   // Only the rating counts accompany non-negative reviews. Never generate
   // individual rows from the counts or silently discard older saved records.
   const section = shop.snapshot?.reviews;
   const all = recent(records(shop,'reviews'),'review_time');
   const groups = {negative:all.filter(isNegative),unreplied:recent(unrepliedRows(scope,shop,all),'review_time'),all};
   const choices = {negative:'差评',unreplied:'未回复差评',all:'全部评价'};
-  const list = groups[tab];
-  return `<p>${e(officialName(shop))} · ${e(regionName(shop))}</p>
+  const body=`<p>${e(officialName(shop))} · ${e(regionName(shop))}</p>
     <div class="operations-controls" role="group" aria-label="评价范围">
-    ${Object.entries(choices).map(([key,name])=>`<button type="button" data-review-tab="${key}" aria-pressed="${key===tab}">${name} ${Array.isArray(section?.records)?groups[key].length:'—'}</button>`).join('')}</div>
+    ${Object.entries(choices).map(([key,name])=>`<button type="button" data-review-tab="${key}">${name} ${Array.isArray(section?.records)?groups[key].length:'—'}</button>`).join('')}</div>
     <p class="web-note">${scope.view.unreplied === '1' ? '未回复差评只计近 30 天待办。' : ''}按评价时间从新到旧。全部评价仅展示已同步的明细，中评和好评只同步数量。</p>
     <small>中评 ${e(section?.neutral_review_count ?? '—')} · 好评 ${e(section?.positive_review_count ?? '—')} · 最近同步 ${sectionStatus(section,when)}</small>
-    ${list.length ? list.map(r=>reviewItem(r,scope.demo)).join('') : `<p>${noRecords(section)}</p>`}`;
+    <div class="web-review-rows"></div>`;
+  const dialog=openDialog(host,button,shopName(shop)+' 的评价',body,'reviews');
+  enableReviewImages(host,dialog);
+  const area=dialog.querySelector('.web-content'),rows=area.querySelector('.web-review-rows');
+  const footer=document.createElement('footer');
+  footer.className='web-review-pages';
+  footer.innerHTML=`<span role="status"></span>
+    <select data-review-size aria-label="评价每页条数">${listSizes.map(n=>`<option value="${n}">${n} 条/页</option>`).join('')}</select>
+    <button type="button" data-review-prev>上一页</button><button type="button" data-review-next>下一页</button>`;
+  dialog.append(footer);
+  const prev=footer.querySelector('[data-review-prev]'),next=footer.querySelector('[data-review-next]');
+  const sizeSelect=footer.querySelector('select');
+  let tab='negative',page=1,size=listSizes[0];
+  function paint(){
+    const list=groups[tab],pages=Math.max(1,Math.ceil(list.length/size));
+    const start=(page-1)*size;
+    for(const control of area.querySelectorAll('[data-review-tab]'))control.setAttribute('aria-pressed',String(control.dataset.reviewTab===tab));
+    rows.innerHTML=list.length?list.slice(start,start+size).map(r=>reviewItem(r,scope.demo)).join(''):`<p>${noRecords(section)}</p>`;
+    footer.hidden=!Array.isArray(section?.records);
+    footer.querySelector('span').textContent=`共 ${list.length} 条 · ${page} / ${pages}`;
+    prev.disabled=page<=1;
+    next.disabled=page>=pages;
+    area.scrollTop=0;
+  }
+  area.addEventListener('click',event=>{
+    const control=event.target.closest('[data-review-tab]');
+    if(!control||control.dataset.reviewTab===tab)return;
+    tab=control.dataset.reviewTab;
+    page=1;
+    paint();
+    control.focus({preventScroll:true});
+  });
+  sizeSelect.addEventListener('change',()=>{
+    const value=Number(sizeSelect.value);
+    if(!listSizes.includes(value))return;
+    size=value;
+    page=1;
+    paint();
+  });
+  footer.addEventListener('click',event=>{
+    const control=event.target.closest('button');
+    if(!control||control.disabled)return;
+    page+=control===next?1:-1;
+    paint();
+    if(control.disabled)(control===prev?next:prev).focus({preventScroll:true});
+  });
+  paint();
 }
 function healthDetail(shop,scope) {
   const {violations,reviews,stats} = shop.snapshot || {};
@@ -279,16 +324,5 @@ export function handleDetails(host,scope,button) {
       }
     }
   }
-  if (opsReviews || shopReviews) {
-    const dialog = openDialog(host,button,shopName(shop)+' 的评价',reviewList(shop,'negative',scope),'reviews');
-    enableReviewImages(host,dialog);
-    dialog.addEventListener('click',event=>{
-      const tab = event.target.closest('[data-review-tab]')?.dataset.reviewTab;
-      if(!tab) return;
-      const area = dialog.querySelector('.web-content');
-      area.innerHTML = reviewList(shop,tab,scope);
-      area.scrollTop = 0;
-      area.querySelector('[aria-pressed=true]').focus({preventScroll:true});
-    });
-  }
+  if (opsReviews || shopReviews) openReviews(host,button,shop,scope);
 }

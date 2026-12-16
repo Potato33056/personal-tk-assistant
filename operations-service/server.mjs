@@ -275,6 +275,7 @@ function cleanSnapshot(payload, observedAt) {
     ...(Object.hasOwn(source, 'shop_status') ? {shop_status: source.shop_status} : {}),
     recent_records: select('violations', 'record_id'),
     recent_negative_reviews: select('reviews', 'review_id'),
+    review_count: source.reviews?.requestFailed ? undefined : source.reviews?.review_count,
     neutral_review_count: source.reviews?.neutral_review_count,
     positive_review_count: source.reviews?.positive_review_count,
     health_score: Number.isFinite(score) ? score : null,

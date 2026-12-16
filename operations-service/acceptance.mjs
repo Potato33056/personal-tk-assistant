@@ -692,6 +692,7 @@ async function acceptance() {
     assert.deepEqual(snapshot.reviews.records.map(record => record.star_level), [2]);
     assert.equal(snapshot.reviews.neutral_review_count, 1);
     assert.equal(snapshot.reviews.positive_review_count, 1);
+    assert.equal(snapshot.reviews.review_count, 3);
     assert.doesNotMatch(JSON.stringify(snapshot), /仅留本地|775544332211009[78]/);
   }
   report.checks.push('normal and closed shops retain their own status and rating counts without buyer or non-negative review details');

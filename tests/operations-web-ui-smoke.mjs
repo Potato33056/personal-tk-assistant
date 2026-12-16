@@ -1639,6 +1639,66 @@ try {
   checks.push('未回复差评按店筛选并只列待办窗口内记录，全部评价保留旧行，支持前后店和逐层 Esc 返回');
 
   const originalSites=state.shops;
+  {
+    const many=structuredClone(second);
+    many.snapshot.reviews={...many.snapshot.reviews,total:5021,review_count:153,
+      neutral_review_count:11,positive_review_count:41,
+      records:Array.from({length:101},(_,i)=>review('第 '+(i+1)+' 条模拟评价',1,i%2===1,{
+        review_id:String(7500011100000000000n+BigInt(i)),review_time:now-day-i*1000,
+        ...(i===20?{product_image_url:buyerImage}:{})}))};
+    many.basic_negative_review_rate=0.234;
+    many.snapshot.stats.value.total_rate=0;
+    state.shops=[many];
+    await refresh();
+    const trigger=el(shopSelector('data-shop-reviews',many));
+    await shown(trigger);
+    assert.equal(await trigger.innerText(),'101 / 153');
+    assert.match(await trigger.locator('xpath=..').innerText(),/差评率 0%/);
+    assert.match(await reviewCard.innerText(),/差评率 —/);
+    const address=page.url(),callsBefore=state.requests.length;
+    await trigger.click();
+    const drawer=el('dialog.web-reviews'),size=drawer.locator('[data-review-size]'),items=drawer.locator('.web-review');
+    const next=drawer.locator('[data-review-next]'),prev=drawer.locator('[data-review-prev]');
+    const count=drawer.locator('footer [role=status]');
+    await shown(next);
+    assert.deepEqual(await size.locator('option').allTextContents(),['20 条/页','50 条/页','100 条/页']);
+    assert.equal(await count.innerText(),'共 101 条 · 1 / 6');
+    assert.equal(await items.count(),20);
+    assert.ok(await prev.isDisabled());
+    await next.click();
+    assert.match(await items.first().innerText(),/第 21 条模拟评价/);
+    await items.first().locator('[data-review-zoom]').click();
+    await page.keyboard.press('Escape');
+    await shown(drawer.locator('[data-review-zoom]:focus'));
+    assert.equal(await count.innerText(),'共 101 条 · 2 / 6');
+    await size.selectOption('50');
+    assert.equal(await count.innerText(),'共 101 条 · 1 / 3');
+    await drawer.locator('[data-review-tab=unreplied]').click();
+    assert.equal(await count.innerText(),'共 51 条 · 1 / 2');
+    await next.click();
+    assert.equal(await items.count(),1);
+    assert.match(await items.first().innerText(),/第 101 条模拟评价/);
+    assert.ok(await next.isDisabled());
+    await shown(drawer.locator('[data-review-prev]:focus'));
+    await page.setViewportSize({width:320,height:720});
+    await overflow('review-pages-compact',320);
+    assert.ok(await drawer.locator('footer').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+    await capture('review-pages-320');
+    await drawer.locator('[data-review-tab=all]').click();
+    assert.equal(await count.innerText(),'共 101 条 · 1 / 3');
+    await size.selectOption('100');
+    assert.equal(await items.count(),100);
+    await next.click();
+    assert.equal(await items.count(),1);
+    await prev.click();
+    assert.equal(await items.count(),100);
+    await page.keyboard.press('Escape');
+    await shown(el('[data-shop-reviews]:focus'));
+    assert.equal(page.url(),address);
+    assert.equal(state.requests.length,callsBefore);
+    await page.setViewportSize({width:1440,height:900});
+    checks.push('104、123、124 区分商责零值、差评数和来源总数。抽屉 101 条，20、50、100 条独立翻页，换组、看图和窄屏返回');
+  }
   const stale=structuredClone(second);
   for(const section of Object.values(stale.snapshot))if(section?.observedAt)section.observedAt=now-31*day;
   stale.summary.sps.observedAt=now-31*day;

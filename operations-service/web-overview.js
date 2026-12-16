@@ -1,6 +1,6 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {pageUrl, completeAppeals, isPending, isSevere} from './web-filters.js';
-import {hasOperatingLabels, orderLimits, operatingStatus, shopBoard} from './web-metrics.js';
+import {hasOperatingLabels, orderLimits, operatingStatus, shopBoard, windowReviewCount} from './web-metrics.js';
 import {homeDeposits} from './web-finance.js';
 import {charts, deadlineText, riskSeries} from './web-charts.js';
 import {icon} from './web-shell.js';
@@ -57,7 +57,13 @@ export function reviewOverview(scope) {
   // A cross-shop rate is not the average of per-shop display rates. No
   // assumption about the private denominator, period or rounding is made.
   const sample=scope.demo && active.length>0 && active.every(s=>s.sample);
-  const total=sample ? active.reduce((n,s)=>n+s.sample.total,0) : null;
+  const totals=active.map(s=>{
+    if(sample)return s.sample.total;
+    const reviews=s.snapshot?.reviews;
+    if(!reviews||['failed','partial'].includes(reviews.attempt))return null;
+    return windowReviewCount(reviews,scope.byStore.get(s.key)?.reviews.length);
+  });
+  const total=totals.length&&totals.every(Number.isSafeInteger)?totals.reduce((n,x)=>n+x,0):null;
   const rate=sample ? demoReviewRate(active,scope.metrics,scope.view.page) : null;
   return {unread,count,total,rate};
 }

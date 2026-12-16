@@ -51,6 +51,14 @@ export function operationsSnapshot({shop, readStatus, finishedAt}) {
     for (const key of ['neutral_review_count', 'positive_review_count']) {
       if (Number.isSafeInteger(shop[key]) && shop[key] >= 0) counts[key] = shop[key];
     }
+    // v3.3.2 counts the deduplicated rows after the 30-day cutoff. The
+    // pagination total can include older reviews. Neither is a supplied rate.
+    const rows=shop.recent_negative_reviews;
+    const count=shop.review_count;
+    if(!readStatus.reviews.requestFailed&&Number.isSafeInteger(count)&&count<=1000&&
+        count===rows.length+counts.neutral_review_count+counts.positive_review_count&&
+        rows.every(r=>[1,2,'1','2'].includes(r?.star_level)&&typeof r.review_id==='string'&&r.review_id.trim())&&
+        new Set(rows.map(r=>r.review_id.trim())).size===rows.length)counts.review_count=count;
   }
   return {
     observedAt: finishedAt,
