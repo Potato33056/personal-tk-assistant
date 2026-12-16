@@ -23,9 +23,35 @@ const profile = v=>record(v) && text(v.key) && !!v.key && count(v.revision) && v
 
 export function publisherRows(data) {
   const rows=data?.accounts;
-  if(data?.sample!==true || !Array.isArray(rows) || !rows.length || !rows.every(profile) ||
-      new Set(rows.map(r=>r.key)).size!==rows.length)throw new Error('未取得完整的模拟发布账号，请刷新列表。');
+  const choices=data?.available===undefined?[]:data.available;
+  if(data?.sample!==true || !Array.isArray(rows) || !rows.every(profile) ||
+      !Array.isArray(choices) || !choices.every(choice=>fields(choice,['key','revision','username','displayName']) &&
+        text(choice.key) && choice.key && count(choice.revision) && text(choice.username) && choice.username && text(choice.displayName)) ||
+      !(rows.length+choices.length) || new Set([...rows,...choices].map(r=>r.key)).size!==rows.length+choices.length)
+    throw new Error('未取得完整的模拟发布账号，请刷新列表。');
   return rows;
+}
+
+// Local consent simulation only. A disconnected fixture can be selected
+// again from a fixed roster, but it never carries over its custom labels.
+export function publisherConnection(data,input) {
+  const rows=publisherRows(data);
+  if(!fields(input,['action','key','revision'])||!['connect','disconnect','reconnect'].includes(input.action)||
+     !text(input.key)||!input.key||!count(input.revision))invalid('请核对模拟账号。');
+  const {action,key,revision}=input;
+  const row=(action==='connect'?data.available||[]:rows).find(r=>r.key===key);
+  if(!row||row.revision!==revision||action==='reconnect'&&!row.reconnect&&!row.statsReconnect)
+    invalid('模拟账号的连接已变化，请刷新列表核对。',409);
+  return {action,key,revision:revision+1};
+}
+
+export function connectionConfirmed(expected,receipt,data) {
+  if(receipt?.sample!==true||!['key','action','revision'].every(k=>receipt[k]===expected[k]))return false;
+  const rows=publisherRows(data);
+  const detached=expected.action==='disconnect';
+  const current=(detached?data.available||[]:rows).find(r=>r.key===expected.key);
+  return current?.revision===expected.revision && (detached||(!current.reconnect&&!current.statsReconnect&&
+    (expected.action!=='connect'||current.country===null&&!current.tags.length&&current.note==='')));
 }
 
 export function publishingMatches(rows,{search='',country='',tag=''}={},picker=false) {

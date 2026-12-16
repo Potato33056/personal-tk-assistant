@@ -6,13 +6,15 @@ import {isPublishedId,matchesVideo,checkLinks} from './web-ad-studio-model.js';
 const modes={direct:'直接发布',inbox:'草稿箱'};
 const states={inbox:'已到草稿箱',published:'已发布',failed:'没发成',sending:'正在传'};
 const known=(table,key)=>typeof key==='string'&&Object.hasOwn(table,key);
-export function historyRows(data,accounts){
+export function historyRows(data,accounts,available=[]){
   const bad=()=>{throw new Error('无法核对本机发布记录。');};
   if(data?.sample!==true||!Array.isArray(data.rows))bad();
   const ids=new Set(),keys=new Set();
   return data.rows.map(r=>{
-    const profile=accounts.find(a=>a.key===r?.owner&&!a.reconnect);
-    if(!profile||r.author!=='@'+profile.username||typeof r.title!=='string'||!r.key||keys.has(r.key)||
+    const detached=r?.disconnected===true;
+    const profile=detached?{displayName:'已断开的模拟账号'}:accounts.find(a=>a.key===r?.owner&&!a.reconnect);
+    if(detached&&(!available.some(a=>a.key===r.owner)||accounts.some(a=>a.key===r.owner)||r.author!==null||r.eligible))bad();
+    if(!profile||(!detached&&r.author!=='@'+profile.username)||typeof r.title!=='string'||!r.key||keys.has(r.key)||
        !known(states,r.status)||!known(modes,r.mode)||typeof r.eligible!=='boolean'||
        !Number.isSafeInteger(r.publishedAt)||r.publishedAt<0||r.publishedAt>8640000000000000||
        (r.id!==null&&(!isPublishedId(r.id)||ids.has(r.id))))bad();
@@ -22,7 +24,7 @@ export function historyRows(data,accounts){
   });
 }
 
-export async function loadPostHistory({root,request,rows,expired}){
+export async function loadPostHistory({root,request,rows,expired,available}){
   const section=document.createElement('section');
   section.className='ops-panel pub-times';
   section.setAttribute('data-published','');
@@ -31,9 +33,9 @@ export async function loadPostHistory({root,request,rows,expired}){
   try{
     const data=await request('publishing/records');
     if(!section.isConnected)return;
-    const entries=historyRows(data,rows);
+    const entries=historyRows(data,rows,available);
     const body=entries.map(({profile,r,link})=>`<tr data-post="${e(r.key)}">
-      <td class="pub-wrap">${e(r.title)}</td><td class="pub-wrap">${e(profile.displayName)}<small>${e(r.author)}</small></td>
+      <td class="pub-wrap">${e(r.title)}</td><td class="pub-wrap">${e(profile.displayName)}<small>${e(r.author||'')}</small></td>
       <td>${states[r.status]}</td><td>${modes[r.mode]}</td><td>${e(when(r.publishedAt))}</td>
       <td>${link?`<a href="${e(link)}" aria-label="拿去投广告 · ${e(r.title)}">拿去投广告</a>`:'—'}</td></tr>`);
     section.innerHTML=`<h3>发布记录</h3><p>本机样例 · 已发布且有挂车权限的视频可转到新建计划。打开计划不会投放。</p>
@@ -42,7 +44,7 @@ export async function loadPostHistory({root,request,rows,expired}){
     if(!section.isConnected)return;
     if(error.status===401)return expired();
     section.innerHTML='<p role="alert">暂时未能读取发布记录。</p><button type="button">重试</button>';
-    section.querySelector('button').onclick=()=>{section.remove();void loadPostHistory({root,request,rows,expired});};
+    section.querySelector('button').onclick=()=>{section.remove();void loadPostHistory({root,request,rows,expired,available});};
   }
 }
 

@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[发布账号模拟](notes/operations-same-account-handoff.md#ops-publisher-connections)可在本机广告和发布模拟环境中选择预设账号，核对连接、补看数据、断开与资料清理。未接真实 TikTok 授权。
+
 [违规商品明细补查](notes/operations-same-account-handoff.md#ops-penalty-flow)在本机验收中使用预置清单。执行 `node operations-service/acceptance.mjs --penalty` 可复核两店同号与历史工单。普通服务不会发起补查。
 
 [R12 本机测试整包](notes/operations-same-account-handoff.md#ops-r12-local)保留 R11 两个启动入口。新入口 `启动本机店铺操作模拟.cmd` 用临时账号登录后可以改备注、查看 101 条差评并翻页。三个入口一次只开一个，关闭后清空样例。另附独立只读工具。

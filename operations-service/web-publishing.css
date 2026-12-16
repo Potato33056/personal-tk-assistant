@@ -37,6 +37,14 @@
 .operations .pub-table .pub-account { min-width:145px; max-width:210px }
 .operations .pub-table tr:has([data-account]:checked) { background:var(--accent-wash) }
 .operations .pub-table .pub-account small { display:block }
+.operations .pub-table [data-disconnect-publisher] { margin-inline-start:8px; color:var(--danger) }
+.operations .web-publisher .pub-remove {
+  color:var(--surface); border-color:var(--danger); background:var(--danger);
+  white-space:normal; height:auto; overflow-wrap:anywhere;
+}
+.operations .web-publisher .pub-remove:hover:enabled {
+  color:var(--surface); background:color-mix(in srgb,var(--danger) 84%,var(--ink));
+}
 .operations .pub-table .pub-action { white-space:normal; min-width:138px; max-width:192px }
 .operations .pub-work .pub-list {
   display:grid; gap:5px; max-height:390px; overflow:auto; min-width:0; grid-auto-rows:max-content;

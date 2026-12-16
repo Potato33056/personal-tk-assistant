@@ -10,6 +10,7 @@ function validate(data,profiles){
   if(data?.sample!==true||!Number.isSafeInteger(data.time)||!Array.isArray(data.items))throw rejected();
   for(const item of data.items){
     if(!item||typeof item.key!=='string'||!item.key||keys.has(item.key)||!profiles.has(item.account)||
+      (profiles.get(item.account).disconnected===true)!==(item.disconnected===true)||
       !postingZones.has(item.zone)||!Number.isSafeInteger(item.instant)||item.instant<0||
       item.instant>8640000000000000||!Number.isInteger(item.durationMs)||item.durationMs<3000||
       item.durationMs>600000||item.due!==(item.instant<=data.time))throw rejected();
@@ -18,7 +19,7 @@ function validate(data,profiles){
   return data;
 }
 
-export function mountPostingList({root,rows,request,state,expired}){
+export function mountPostingList({root,rows,available=[],request,state,expired}){
   root.insertAdjacentHTML('beforeend',`<section class="ops-panel pub-times" hidden>
     <div class="web-between"><h3>定时发布</h3><button type="button" data-read-times>刷新列表</button></div>
     <p role="status" tabindex="-1"></p>
@@ -28,6 +29,7 @@ export function mountPostingList({root,rows,request,state,expired}){
   const panel=root.querySelector('.pub-times'),list=panel.querySelector('[data-post-rows]');
   const feedback=panel.querySelector('[role=status]'),refresh=panel.querySelector('[data-read-times]');
   const profiles=new Map(rows.map(r=>[r.key,r]));
+  for(const {key} of available)profiles.set(key,{displayName:'已断开的模拟账号',reconnect:true,disconnected:true});
   let ended=false,block=true,pending=false,timer,snapshot;
   const live=()=>!ended&&root.isConnected;
   const focus=()=>{if(live())feedback.focus();};

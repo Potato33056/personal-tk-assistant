@@ -2,7 +2,8 @@ import {operationsEscape as e} from '../src/operations-ui.js';
 import {table,when} from './web-table.js';
 import {mountVideoEditor} from './web-video-editor.js';
 import {mountVideoStats} from './web-video-stats.js';
-import {changeSelection,countryName,labelsConfirmed,publisherChange,publisherRows,publishingCountries,
+import {confirmPublisher,disconnectedPanel} from './web-publish-connection.js';
+import {changeSelection,countryName,connectionConfirmed,labelsConfirmed,publisherChange,publisherRows,publishingCountries,
   publishingMatches,publishingName,selectionState} from './web-publish-model.js';
 
 const option=(key,name,current)=>`<option value="${e(key)}"${key===current?' selected':''}>${e(name)}</option>`;
@@ -35,9 +36,9 @@ function accountTable(visible,chosen,blocked) {
       <td class="pub-action">${r.reconnect?'要重新连接才能发':'能直接发'}${r.statsReconnect?'<small>重新连接才能看数据</small>':''}</td>
       <td>${when(r.connectedAt)}</td>
       <td><button class="web-text" type="button" data-edit-account="${e(r.key)}" aria-label="编辑 ${e(publishingName(r))}" ${blocked?'disabled':''}>编辑</button>
-        ${r.reconnect||r.statsReconnect?'<button type="button" disabled>重新连接</button>':''}
+        ${r.reconnect||r.statsReconnect?`<button type="button" data-reconnect-publisher="${e(r.key)}" aria-label="重新连接 ${e(publishingName(r))}">重新连接</button>`:''}
         ${!r.statsReconnect?`<button class="web-text" type="button" data-account-stats="${e(r.key)}">看数据</button>`:''}
-        <button type="button" disabled title="连接与撤销待接入">断开</button></td>
+        <button type="button" data-disconnect-publisher="${e(r.key)}" aria-label="断开 ${e(publishingName(r))}">断开</button></td>
     </tr>`),'TikTok 账号','pub-table');
 }
 
@@ -122,7 +123,7 @@ function accountList(ctx) {
   const filters=state.filters;
   if(!tagsOf(rows).includes(filters.tag))filters.tag='';
   body.innerHTML=`<section class="ops-panel web-list">
-    <div class="web-between"><h3>TikTok 账号</h3><button type="button" disabled>连接新账号</button></div>
+    <div class="web-between"><h3>TikTok 账号</h3><button type="button" data-connect-publisher>连接新账号</button></div>
     <p>国家、标签和备注仅自己可见。按国家、标签分组后，可在发视频时搜索和选择。</p>
     <div class="pub-filter">
       <input type="search" aria-label="搜账号、标签、备注" placeholder="搜账号、标签、备注" value="${e(filters.search)}">
@@ -145,7 +146,11 @@ function accountList(ctx) {
     const other=summary.hidden?'（含筛选外 '+summary.hidden+' 个）':'';
     body.querySelector('.pub-batch strong').textContent=`筛选出 ${visible.length} 个 · 已选 ${state.chosen.size} 个${other}`;
     for(const button of body.querySelectorAll('[data-batch]'))button.disabled=!state.chosen.size || !!state.pending || state.blocked;
-    for(const button of body.querySelectorAll('[data-edit-account]'))button.disabled=!!state.pending || state.blocked;
+    for(const button of body.querySelectorAll('[data-edit-account],[data-reconnect-publisher],[data-disconnect-publisher]'))
+      button.disabled=!!state.pending || state.blocked;
+    const add=body.querySelector('[data-connect-publisher]');
+    add.disabled=!!state.pending||state.blocked||!ctx.available.length;
+    add.title=ctx.available.length?'':'本机模拟账号均已连接';
   };
   const paint=()=>{
     visible=publishingMatches(rows,filters);
@@ -165,8 +170,12 @@ function accountList(ctx) {
     sync();
   };
   body.onclick=event=>{
-    const btn=event.target.closest('[data-batch],[data-edit-account]');
+    const btn=event.target.closest('[data-batch],[data-edit-account],[data-connect-publisher],[data-disconnect-publisher],[data-reconnect-publisher]');
     if(!btn||btn.disabled)return;
+    if(btn.hasAttribute('data-connect-publisher'))return confirmPublisher(ctx,btn,'connect');
+    const {disconnectPublisher,reconnectPublisher}=btn.dataset;
+    if(disconnectPublisher||reconnectPublisher)return confirmPublisher(ctx,btn,disconnectPublisher?'disconnect':'reconnect',
+      rows.find(r=>r.key===(disconnectPublisher||reconnectPublisher)));
     const mode=btn.dataset.batch||'edit';
     const targets=mode==='edit'?rows.filter(r=>r.key===btn.dataset.editAccount):selected(rows,state.chosen);
     editDialog(ctx,btn,mode,targets);
@@ -211,11 +220,13 @@ import {loadPostHistory} from './web-ad-posts.js';
 export async function mountPublishing(root,tab,state,{request,openDialog,expired,showHistory=false}) {
   if(state.pending)await state.pending;
   if(!root.isConnected)return;
-  let recentTopics=[];
+  let recentTopics=[],available=[];
   const read=async()=>{
     const result=await request('publishing/accounts');
     if(Array.isArray(result?.recentTopics))recentTopics=result.recentTopics.filter(t=>typeof t==='string'&&t.trim());
-    return publisherRows(result);
+    const profiles=publisherRows(result);
+    available=result.available||[];
+    return profiles;
   };
   let rows;
   try {rows=await read();}
@@ -233,45 +244,57 @@ export async function mountPublishing(root,tab,state,{request,openDialog,expired
     <span>账号和统计均为测试数据，不会连接或修改 TikTok。</span></div>
     <p class="pub-status" tabindex="-1" role="status"></p><div class="pub-body"></div>`;
   const status=root.querySelector('[role=status]'),body=root.querySelector('.pub-body');
-  const ctx={root,rows,state,openDialog,body,expired,recentTopics,request};
+  const ctx={root,rows,state,openDialog,body,expired,recentTopics,request,available};
+  const render=()=>{
+    body.oninput=body.onchange=body.onclick=null;
+    if(!ctx.rows.length)return disconnectedPanel(ctx);
+    if(tab==='accounts')accountList(ctx);
+    else if(tab==='data')state.disposePublishing=mountVideoStats(ctx,request);
+    else {
+      accountChooser(ctx);
+      state.disposePublishing=mountVideoEditor(ctx);
+      if(showHistory)void loadPostHistory(ctx);
+    }
+  };
   const show=(message,error=false)=>{
     status.textContent=message;
     status.classList.toggle('pub-error',error);
     status.focus({preventScroll:true});
   };
   const persist=async(draft,preview)=>{
+    const connection=!Array.isArray(preview);
     try {
-      const receipt=await request('publishing/labels',draft);
+      const receipt=await request(connection?'publishing/connection':'publishing/labels',draft);
       const fresh=await read();
-      if(!labelsConfirmed(preview,receipt,fresh))throw new Error('无法确认保存结果。');
+      const confirmed=connection?connectionConfirmed(preview,receipt,{sample:true,accounts:fresh,available}):
+        labelsConfirmed(preview,receipt,fresh);
+      if(!confirmed)throw new Error('无法确认保存结果。');
       if(!root.isConnected)return;
-      if(draft.action!=='edit')state.chosen=changeSelection(state.chosen,preview,false);
+      if(!connection&&draft.action!=='edit')state.chosen=changeSelection(state.chosen,preview,false);
       state.chosen=new Set(fresh.filter(r=>state.chosen.has(r.key)).map(r=>r.key));
+      if(!fresh.some(r=>r.key===state.publishKey))state.publishKey=undefined;
+      if(!fresh.some(r=>r.key===state.statsKey))state.statsKey=undefined;
       ctx.rows=fresh;
+      ctx.available=available;
       state.blocked=false;
-      accountList(ctx);
-      show('已核对 '+preview.length+' 个模拟账号的资料。');
+      render();
+      show(!connection?'已核对 '+preview.length+' 个模拟账号的资料。':draft.action==='disconnect'?
+        '模拟账号已断开，国家、标签和备注已清空。':draft.action==='connect'?'已连接模拟账号。':'已重新连接模拟账号。');
     }catch(err){
       if(!root.isConnected)return;
       if(err.status===401)return expired();
-      show((err.status===409?'账号资料已变化。':'尚未确认保存结果。')+'请先刷新列表核对，避免重复提交。',true);
+      show((err.status===409?'账号资料已变化。':connection?'尚未确认连接状态。':'尚未确认保存结果。')+'请先刷新列表核对，避免重复提交。',true);
     }
   };
   ctx.save=async(draft,preview)=>{
     if(!root.isConnected||state.pending||state.blocked)return;
     state.blocked=true;
     ctx.lock();
-    show('正在保存并核对账号资料…');
+    show(Array.isArray(preview)?'正在保存并核对账号资料…':'正在核对连接状态…');
     state.pending=persist(draft,preview);
     try {await state.pending;}
     finally {state.pending=null;if(root.isConnected)ctx.lock();}
   };
-  if(tab==='accounts')accountList(ctx);
-  else if(tab==='data')state.disposePublishing=mountVideoStats(ctx,request);
-  else {
-    accountChooser(ctx);
-    state.disposePublishing=mountVideoEditor(ctx);
-    if(showHistory)void loadPostHistory(ctx);
-  }
+  render();
   root.removeAttribute('aria-busy');
 }

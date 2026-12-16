@@ -16,12 +16,13 @@ export async function seedPostingTimes(db){
 }
 
 export async function postingTimes(db,now){
-  const {rows}=await db.query(`SELECT key,profile_key,zone,instant,duration_ms
-    FROM operations_publish_time_samples WHERE NOT canceled ORDER BY instant,key`);
+  const {rows}=await db.query(`SELECT key,profile_key,zone,instant,duration_ms,connected
+    FROM operations_publish_time_samples JOIN operations_publish_samples USING (profile_key)
+    WHERE NOT canceled ORDER BY instant,key`);
   const time=now();
   return {sample:true,time,items:rows.map(r=>({
     key:r.key,account:r.profile_key,zone:r.zone,instant:Number(r.instant),durationMs:r.duration_ms,
-    due:Number(r.instant)<=time
+    due:Number(r.instant)<=time,...(r.connected?{}:{disconnected:true})
   }))};
 }
 

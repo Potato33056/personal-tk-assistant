@@ -29,8 +29,10 @@ export function publicationDirectory(profiles){
       publishedAt:Date.UTC(2026,11,12-i,5,30),stores:id&&mode==='direct'?shops.map(s=>s.id):[]}];
   });
 }
-export function publicationHistory(directory){
-  return {sample:true,rows:directory.map(({stores,...entry})=>({...entry,eligible:stores.length>0}))};
+export function publicationHistory(directory,profiles){
+  const active=profiles&&new Set(profiles.filter(p=>!p.reconnect).map(p=>p.key));
+  return {sample:true,rows:directory.map(({stores,...entry})=>active&&!active.has(entry.owner)?
+    {...entry,author:null,disconnected:true,eligible:false}:{...entry,eligible:stores.length>0})};
 }
 
 export function whiteCatalog(directory,store){

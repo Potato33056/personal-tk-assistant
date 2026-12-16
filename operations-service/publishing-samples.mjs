@@ -1,4 +1,4 @@
-import {publisherChange,publisherRows} from './web-publish-model.js';
+import {publisherChange,publisherRows,publisherConnection} from './web-publish-model.js';
 
 // This list is only available when explicitly enabled by a loopback fixture.
 // Statistics are synthetic. Nothing in a shop grant enrolls a TikTok account.
@@ -7,7 +7,8 @@ const fixtures=[
   ['sample-orbit-us','星轨日用','sample_orbit_us','US',['日用'],'家居展示',850,2420,11,false,false],
   ['sample-garden','阳台花园','sample_garden','TH',['园艺'],'',1690,3407,16,false,true],
   ['sample-food','一日三餐','sample_food',null,[],'',0,0,0,false,false],
-  ['sample-travel','小城散步','sample_travel','GB',['旅行'],'伦敦',null,null,null,true,true]
+  ['sample-travel','小城散步','sample_travel','GB',['旅行'],'伦敦',null,null,null,true,true],
+  ['sample-canvas','手作日记','sample_canvas',null,[],'',0,0,0,false,false]
 ].map(([key,displayName,username,country,tags,note,followers,likes,videos,reconnect,statsReconnect],i)=>({
   key,displayName,username,country,tags,note,followers,likes,videos,reconnect,statsReconnect,
   connectedAt:Date.UTC(2026,10,3+i,4,15),
@@ -18,22 +19,46 @@ export async function seedPublishing(db) {
   await db.transaction(async tx=>{
     await tx.exec(`CREATE TABLE IF NOT EXISTS operations_publish_samples (
       profile_key text PRIMARY KEY, revision integer NOT NULL DEFAULT 0, label jsonb NOT NULL)`);
+    await tx.exec(`ALTER TABLE operations_publish_samples ADD COLUMN IF NOT EXISTS connected boolean NOT NULL DEFAULT true;
+      ALTER TABLE operations_publish_samples ADD COLUMN IF NOT EXISTS activated_at bigint`);
     for(const {key,country,tags,note} of fixtures)await tx.query(
-      'INSERT INTO operations_publish_samples (profile_key,label) VALUES ($1,$2) ON CONFLICT DO NOTHING',
-      [key,JSON.stringify({country,tags,note})]);
+      'INSERT INTO operations_publish_samples (profile_key,label,connected) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+      [key,JSON.stringify({country,tags,note}),key!=='sample-canvas']);
   });
 }
 
 export async function publishingProfiles(db,lock=false) {
-  const {rows}=await db.query('SELECT profile_key,revision,label FROM operations_publish_samples ORDER BY profile_key'+(lock?' FOR UPDATE':''));
+  const {rows}=await db.query('SELECT profile_key,revision,label,connected,activated_at FROM operations_publish_samples ORDER BY profile_key'+(lock?' FOR UPDATE':''));
   const labels=new Map(rows.map(r=>[r.profile_key,r]));
-  const accounts=fixtures.filter(f=>labels.has(f.key)).map(f=>{
-    const {revision,label:{country,tags,note}}=labels.get(f.key);
-    return {...f,country,tags,note,revision};
-  });
-  const data={sample:true,accounts,recentTopics:['居家','开箱','旅行']};
-  if(accounts.length)publisherRows(data);
+  const accounts=[],available=[];
+  for(const f of fixtures) {
+    if(!labels.has(f.key))continue;
+    const {revision,connected,activated_at,label:{country,tags,note}}=labels.get(f.key);
+    if(!connected)available.push({key:f.key,revision,username:f.username,displayName:f.displayName});
+    else accounts.push({...f,country,tags,note,revision,...(activated_at===null?{}:{
+      reconnect:false,statsReconnect:false,connectedAt:Number(activated_at)})});
+  }
+  const data={sample:true,accounts,available,recentTopics:['居家','开箱','旅行']};
+  publisherRows(data);
   return data;
+}
+
+// The ad mock has its own independent grants. Derive its fixed set of
+// historical posts from the original examples, including across a restart.
+export const sampleAuthors=()=>fixtures.filter(f=>f.key!=='sample-canvas').map(
+  ({key,username,reconnect})=>({key,username,reconnect}));
+
+export async function changePublishingConnection(tx,input,now) {
+  const data=await publishingProfiles(tx,true);
+  const step=publisherConnection(data,input);
+  const connected=step.action!=='disconnect';
+  const {affectedRows}=await tx.query(`UPDATE operations_publish_samples
+    SET connected=$1,activated_at=$2,revision=$3,
+        label=CASE WHEN $4 THEN label ELSE $5::jsonb END
+    WHERE profile_key=$6 AND revision=$7`,[connected,connected?now():null,step.revision,
+    step.action==='reconnect',JSON.stringify({country:null,tags:[],note:''}),step.key,input.revision]);
+  if(affectedRows!==1)throw Object.assign(new Error('模拟账号已变化，请刷新列表。'),{status:409});
+  return {sample:true,...step};
 }
 
 export async function savePublishingLabels(tx,input,checkSession) {

@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-publisher-connections"></a>
+
+## 2026-12-17 · 发布连接、断开和历史回读
+
+[第三十七批](operations-phase1-progress.md#review-publisher-connections) · [交接](operations-same-account-handoff.md#ops-publisher-connections)。离线 1314 项、发布浏览器 10 组通过。广告回归 27 项，网页 30 项、419 组尺寸、115 张截图。
+
+- 在账号页，用键盘取消、切换浅色 1440、深色紧凑 320、跟随系统 390，文字未截断。断开确认写明账号、数量和资料不可恢复的影响，焦点初始在取消。检查同名账号、重连后可查看数据、最后一户断开时三页签引导、从空表连入原先没有的账号。
+- 旧库第 7 版标签迁移后仍可读。两页竞争只有一次写入，模拟服务成功但返回丢失时，旧页先停，刷新后看到 4 户。重连后旧国家、标签和备注不复活。统计的可见视频由 43 条变 11 条，重连后完整恢复。断开不删除排期和历史视频编号。
+- `tests/operations-publish-connections.test.mjs`、`operations-service/acceptance-publishing.mjs`。本机证据 `reports/operations-publishing-pglTEi`、`reports/ops-1216-paired/pub47-*.log` 和 `label47.log`。未执行实际授权、撤销、发布或投放。
+
 <a id="ops-penalty-flow"></a>
 
 ## 2026-12-17 · 违规明细补查、主同步和网页回读

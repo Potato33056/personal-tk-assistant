@@ -12,7 +12,7 @@ import {operationsEscape} from '../src/operations-ui.js';
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
 import {changeDepositMarker, depositMarker, financeDetails, markerSchema, publicShopSummary} from './finance-summary.mjs';
-import {publishingProfiles,savePublishingLabels,seedPublishing} from './publishing-samples.mjs';
+import {publishingProfiles,savePublishingLabels,seedPublishing,changePublishingConnection,sampleAuthors} from './publishing-samples.mjs';
 import {receiveSample} from './publishing-media.mjs';
 import {publishingVideos} from './publishing-videos.mjs';
 import {seedPostingTimes,postingTimes,changePostingTime} from './publishing-time.mjs';
@@ -312,7 +312,7 @@ export async function createOperationsService({db, webOrigin, username, password
     await seedPublishing(db);
     await seedPostingTimes(db);
   }
-  const published=localPublishing&&campaigns?publicationDirectory((await publishingProfiles(db)).accounts):null;
+  const published=localPublishing&&campaigns?publicationDirectory(sampleAuthors()):null;
   const studio=campaigns?createAdStudio(campaigns,now(),published):null;
   const rules=studio?createRuleSamples(campaigns,studio,now()):null;
   if (username && password) {
@@ -339,7 +339,7 @@ export async function createOperationsService({db, webOrigin, username, password
       'web-ad-studio-model','web-ad-studio','web-ad-plan','web-ad-videos',
       'web-rule-model','web-rule-templates','web-rule-form','web-rule-presets','web-rule-scope','web-rule-log','web-rule-editor','web-rules',
       'web-ad-posts',
-      'web-publish-model','web-publishing','web-video-model','web-video-reader','web-video-cover','web-video-editor',
+      'web-publish-model','web-publishing','web-publish-connection','web-video-model','web-video-reader','web-video-cover','web-video-editor',
       'web-video-data','web-video-stats','web-video-workbook','web-posting-time','web-posting-controls',
       'web-posting-list','web-posting-settings','web-posting-music','web-posting-sound'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
@@ -475,7 +475,7 @@ export async function createOperationsService({db, webOrigin, username, password
           return json(200,result);
         }
         if(localPublishing&&pathname==='/api/v1/publishing/accounts')return json(200,await publishingProfiles(db));
-        if(published&&pathname==='/api/v1/publishing/records')return json(200,publicationHistory(published));
+        if(published&&pathname==='/api/v1/publishing/records')return json(200,publicationHistory(published,(await publishingProfiles(db)).accounts));
         if(localPublishing&&pathname==='/api/v1/publishing/times')return json(200,await postingTimes(db,now));
         throw fail(404, '接口不存在。');
       }
@@ -518,12 +518,12 @@ export async function createOperationsService({db, webOrigin, username, password
       if(localPublishing&&pathname==='/api/v1/publishing/videos'){
         return json(200,await publishingVideos(db,input));
       }
-      if(localPublishing&&(pathname==='/api/v1/publishing/labels'||pathname==='/api/v1/publishing/times')){
+      if(localPublishing&&['/api/v1/publishing/labels','/api/v1/publishing/times','/api/v1/publishing/connection'].includes(pathname)){
         return json(200,await db.transaction(async tx=>{
           const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
           if(!auth)throw fail(401,'请重新登录星轨。');
-          if(pathname==='/api/v1/publishing/times'){
-            const result=await changePostingTime(tx,input,now);
+          if(pathname!=='/api/v1/publishing/labels'){
+            const result=await (pathname==='/api/v1/publishing/times'?changePostingTime:changePublishingConnection)(tx,input,now);
             if(auth.expires_at<=now())throw fail(401,'请重新登录星轨。');
             return result;
           }

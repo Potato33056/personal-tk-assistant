@@ -30,7 +30,8 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   t.after(()=>browser.close());
   const context=await browser.newContext({locale:'zh-CN',serviceWorkers:'block',viewport:{width:1440,height:900}});
   const errors=[],calls=[],writes=[];
-  let lose=false,statsHook;
+  let lose=false,loseConnection=false,statsHook;
+  const connectionResults=[];
   // Exercise the real web listener in memory, with an allow list for every
   // request. No browser profile, TCP server or third-party connection.
   await context.route('**/*',async route=>{
@@ -39,7 +40,7 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     const path=url.pathname,api=path.startsWith('/api/');
     const read=method==='GET'&&(!api||['/api/v1/overview',publish+'accounts',publish+'times'].includes(path));
     const write=method==='POST'&&['/api/v1/login','/api/v1/logout',publish+'labels',publish+'video',
-      publish+'cover',publish+'videos',publish+'times',publish+'music'].includes(path);
+      publish+'cover',publish+'videos',publish+'times',publish+'music',publish+'connection'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     if(api)calls.push(method+' '+path);
@@ -57,6 +58,10 @@ test('194/198: signed-in local publishing profile workflow without platform acce
       if(lose){lose=false;return route.abort('timedout');}
     }
     if(path===publish+'videos'&&statsHook)await statsHook(JSON.parse(input),reply);
+    if(path===publish+'connection'){
+      connectionResults.push(reply.status);
+      if(loseConnection){loseConnection=false;return route.abort('timedout');}
+    }
     if(method==='POST'&&path===publish+'times'&&loseTime){loseTime=false;return route.abort('timedout');}
     await route.fulfill(reply);
   });
@@ -259,6 +264,98 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   });
   await t.test('201: load authorized accounts, sort and export all pages with pictures',async()=>{
     await previewData({page,shot,fit,calls,tab,directory,hook:fn=>{statsHook=fn;}});
+  });
+  await t.test('194: cancel, reconnect and clear one profile, reject stale tabs and recover a lost reply',async()=>{
+    await tab('accounts');await ready(page);
+    const confirm=at('dialog [data-confirm-connection]');
+    const scope='[data-disconnect-publisher]';
+    const add=at('[data-connect-publisher]');
+    const reset=at('#session [data-action=refresh]');
+    await search.fill('');
+    await country.selectOption('');
+    await tag.selectOption('');
+    await page.setViewportSize({width:1440,height:900});
+    await row('garden').locator('[data-reconnect-publisher]').click();
+    await at('dialog').filter({hasText:'仍能发视频'}).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(connectionResults.length,0);
+    await row('garden').locator('[data-reconnect-publisher]').click();
+    await confirm.click();
+    await status('已重新连接');
+    assert.equal(await row('garden').locator('[data-reconnect-publisher]').count(),0);
+    assert.ok(await row('garden').locator('[data-account-stats]').isEnabled());
+    await row('orbit_us').locator('[data-account]').check();
+    await row('orbit_th').locator(scope).click();
+    await at('dialog').filter({hasText:'标签和备注会清空'}).waitFor();
+    assert.ok(await at('dialog footer [data-close]').evaluate(n=>n===document.activeElement));
+    for(const [theme,density,width] of [['light','standard',1440],['dark','compact',320],['system','standard',390]]){
+      await page.setViewportSize({width,height:820});
+      await page.evaluate(([theme,density])=>{
+        for(const [name,value] of Object.entries({theme,density})){
+          const item=document.querySelector('#appearance [name="'+name+'"]');
+          item.value=value;
+          item.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+      },[theme,density]);
+      await fit();await shot('disconnect-'+theme);
+      assert.match(await at('dialog').innerText(),/@sample_orbit_th/);
+    }
+    await at('dialog footer [data-close]').click();
+    assert.deepEqual(connectionResults,[200]);
+    const other=await context.newPage();
+    await other.goto(base+'?tab=accounts');
+    await ready(other);
+    await row('orbit_th',other).locator(scope).click();
+    await row('orbit_th').locator(scope).click();
+    loseConnection=true;
+    await confirm.click();
+    await status('尚未确认连接状态');
+    assert.ok(await add.isDisabled());
+    assert.ok(await row('orbit_th').locator(scope).isDisabled());
+    await other.locator('dialog [data-confirm-connection]').click();
+    await status('账号资料已变化',other);
+    await other.close();
+    assert.deepEqual(connectionResults,[200,200,409]);
+    await reset.click();
+    await at('[data-account-table]').filter({hasNotText:'@sample_orbit_th'}).waitFor();
+    assert.equal(await at(table).count(),4);
+    await tab('');
+    await at('[data-choose=sample-orbit-us]').waitFor();
+    assert.equal(await at('[data-choose=sample-orbit-th]').count(),0);
+    await tab('accounts');await ready(page);
+    await add.click();
+    assert.ok(await confirm.isDisabled());
+    await at('[data-provider-choice]').selectOption('sample-orbit-th');
+    await fit();await shot('connect');
+    await confirm.click();
+    await status('已连接模拟账号');
+    assert.match(await row('orbit_th').innerText(),/没设国家/);
+    assert.doesNotMatch(await row('orbit_th').innerText(),/曼谷试验组|日用.*主号/);
+    assert.deepEqual(connectionResults,[200,200,409,200]);
+    await page.setViewportSize({width:1440,height:900});
+  });
+  await t.test('194: all three tabs handle an empty set, choosing a new profile is explicit',async()=>{
+    const confirm=at('dialog [data-confirm-connection]');
+    for(const key of ['orbit_us','orbit_th','travel','food','garden']){
+      await row(key).locator('[data-disconnect-publisher]').click();
+      await confirm.click();
+      await row(key).waitFor({state:'detached'});
+    }
+    for(const v of ['accounts','','data','']){
+      await tab(v);
+      await at('[data-connect-publisher]').waitFor();
+      assert.equal(await at('[data-choose],[data-account]').count(),0);
+    }
+    await shot('disconnected');
+    await at('[data-connect-publisher]').click();
+    await at('[data-provider-choice]').selectOption('sample-canvas');
+    await confirm.click();
+    await at('[data-choose=sample-canvas]').waitFor();
+    assert.equal(await at('[data-choose]').count(),1);
+    assert.equal(await at('[data-choose][aria-pressed=true]').count(),0);
+    await tab('accounts');await ready(page);
+    assert.equal(await at(table).count(),1);
+    assert.ok(await row('canvas').locator('[data-edit-account]').isEnabled());
   });
   assert.deepEqual(errors,[]);
   await at('#session [data-action=logout]').click();
