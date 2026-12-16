@@ -78,6 +78,7 @@ function install({shops,account,now}){
     if(type.startsWith('OPERATIONS_') && state.account.authenticated &&
        accountOrigin===account.origin && accountUsername===account.username && message.contextEpoch===7){
       if(type==='OPERATIONS_OVERVIEW'){
+        if(state.readTimeout)return {ok:false,error:'signal timed out'};
         const result=ok({healthEnabled:state.enabled,shops,summary:state.summary,currentShopKey:message.includeCurrentShop?state.currentShopKey:''});
         if(state.delayRead)await new Promise(resolve=>state.release=resolve);
         return result;
@@ -85,6 +86,7 @@ function install({shops,account,now}){
       if(type==='OPERATIONS_IGNORE'){
         state.writes.push({keys,ignored});
         for(const shop of shops)if(keys.includes(shop.key))shop.ignored=ignored;
+        if(state.loseReceipt)return {ok:false,error:'signal timed out'};
         return ok({ok:true});
       }
       if(type==='OPERATIONS_HEALTH'){
@@ -355,7 +357,44 @@ try{
   assert.equal(await action('ignore').count(),0);
   await filter('ignoreStatus').selectOption('ignored');
   await select(b).check();
+  if(process.argv.includes('--source'))await page.evaluate(()=>opsFixture.loseReceipt=true);
   await action('restore').click();
+  if(process.argv.includes('--source')){
+    const alert=page.locator('[data-health-notices] [role=alert]');
+    await alert.filter({hasText:'无法确认店铺状态是否已更新'}).waitFor();
+    assert.equal(await page.getByText(/signal timed out/).count(),0);
+    assert.ok(await action('restore').isDisabled());
+    assert.ok(await select(b).isChecked());
+    assert.match(await row(b).innerText(),/忽略状态待核对/);
+    assert.match(await details.innerText(),/上次为已忽略，请刷新核对/);
+    await action('restore').dispatchEvent('click');
+    assert.equal((await writes()).length,2);
+    for(const [theme,width,density] of [['dark',1366,'standard'],['light',320,'compact']]){
+      await page.evaluate(({theme,density})=>chrome.storage.local.set({'xinggui.ui.theme':theme,'xinggui.ui.density':density}),{theme,density});
+      await page.locator('html[data-xg-theme='+theme+'][data-xg-density='+density+']').waitFor({state:'attached'});
+      await page.setViewportSize({width,height:768});
+      await page.evaluate(()=>document.querySelector('.main').scrollTop=0);
+      assert.ok(await alert.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+      assert.ok(await action('restore').isDisabled());
+      assert.ok(await select(b).isChecked());
+      const name='pending-restore-'+theme+'-'+width+'.png';
+      await page.screenshot({path:path.join(out,name),animations:'disabled'});
+      shots.push(name);
+    }
+    await page.evaluate(()=>{opsFixture.readTimeout=true;opsFixture.loseReceipt=false;});
+    await action('refresh-shared').click();
+    await alert.filter({hasText:'刷新超时'}).waitFor();
+    assert.ok(await action('restore').isDisabled());
+    await action('clear').click();
+    await select(b).check();
+    assert.ok(await action('restore').isDisabled());
+    await page.evaluate(()=>{opsFixture.readTimeout=false;});
+    await action('refresh-shared').click();
+    await alert.waitFor({state:'detached'});
+    await action('clear').click();
+    await page.evaluate(()=>chrome.storage.local.set({'xinggui.ui.density':'standard'}));
+    await page.setViewportSize({width:1440,height:900});
+  }
   await row(b).waitFor({state:'detached'});
   await filter('ignoreStatus').selectOption('active');
   await row(b).waitFor();
@@ -449,6 +488,46 @@ try{
   assert.deepEqual(Object.keys(allReviews),['已绑定店铺','差评率','近30天差评','有差评店铺','商品问题']);
   assert.equal(allReviews['商品问题'],'5');
   await screenshots('reviews');
+  const reviewWrites=[];
+  if(process.argv.includes('--source')){
+    // One device ignored a shop. A restore then succeeds but its reply is lost.
+    await page.evaluate(key=>{
+      opsFixture.shops.find(s=>s.key===key).ignored=true;
+      opsFixture.loseReceipt=true;
+      chrome.storage.local.set({'xinggui.ui.theme':'light'});
+    },b.key);
+    await action('refresh-shared').click();
+    await row(b).waitFor({state:'detached'});
+    await filter('ignoreStatus').selectOption('ignored');
+    await select(b).check();
+    await action('restore').click();
+    const alert=page.getByText(/无法确认店铺状态是否已更新/);
+    await alert.waitFor();
+    assert.equal(await alert.count(),1);
+    assert.equal(await page.getByText(/signal timed out/).count(),0);
+    assert.ok(await select(b).isChecked());
+    assert.ok(await action('restore').isDisabled());
+    assert.match(await row(b).innerText(),/忽略状态待核对/);
+    assert.match(await details.innerText(),/上次为已忽略，请刷新核对/);
+    assert.doesNotMatch(await details.innerText(),/已忽略，暂停同步/);
+    await page.locator('html[data-xg-theme=light]').waitFor({state:'attached'});
+    await page.evaluate(()=>document.querySelector('.main').scrollTop=0);
+    const shot='pending-reviews-light-1440.png';
+    await page.screenshot({path:path.join(out,shot),animations:'disabled'});
+    shots.push(shot);
+    await action('clear').click();
+    await filter('ignoreStatus').selectOption('active');
+    await row(b).waitFor({state:'detached'});
+    await page.evaluate(()=>{opsFixture.loseReceipt=false;});
+    await action('refresh-shared').click();
+    await alert.waitFor({state:'detached'});
+    await row(b).waitFor();
+    assert.doesNotMatch(await row(b).innerText(),/忽略状态待核对|已忽略/);
+    assert.deepEqual(await metrics(),allReviews);
+    assert.equal(await page.locator('[data-health-select]:checked').count(),0);
+    reviewWrites.push({keys:[b.key],ignored:false});
+    assert.deepEqual((await writes()).slice(2),reviewWrites);
+  }
   await filter('keyword').fill(b.name);
   await row(a).waitFor({state:'detached'});
   assert.match(await distribution.innerText(),/差评问题分布 · 3 家 · 共 6 条/);
@@ -506,7 +585,7 @@ try{
   await page.locator('[data-ops-health-switch]:enabled:not(:checked)').waitFor();
   await toggle.check();
   await page.locator('[data-ops-health-switch]:enabled:checked').waitFor();
-  assert.deepEqual(await writes(),[{keys:[b.key],ignored:true},{keys:[b.key],ignored:false},{enabled:false},{enabled:true}]);
+  assert.deepEqual(await writes(),[{keys:[b.key],ignored:true},{keys:[b.key],ignored:false},...reviewWrites,{enabled:false},{enabled:true}]);
   const auto=page.getByRole('switch',{name:'商品自动同步'});
   const badges=page.getByRole('switch',{name:'商品风险徽标'});
   await auto.check();
@@ -549,6 +628,8 @@ try{
       'source order across both sheets despite pinning and sorting','region and relative time with precise title',
       'largest-group score bars including empty scope','safe formatted advice, empty, escape, focus and sign-out',
       'ignore/restore only checked shop','health setting off/on','late overview after sign out',
+      ...(process.argv.includes('--source')?['lost restore receipt, failed refresh, re-selection and readback without replay',
+        'review management: cancel selection, switch to active and refresh once to see restored shop']:[]),
       'global totals vs distribution vs list','known and unknown shop status','shop sync and sorting metrics',
       'ordinary rate sorting with missing, nonzero and zero values','seven published rate pairs, pin, both directions and actual workbook','explicit actionable and risk fields only',
       '42 cases, 15 pending, three risk states, closure priority, country filter and workbook',

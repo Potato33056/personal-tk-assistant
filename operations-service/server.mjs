@@ -673,11 +673,14 @@ export async function createOperationsService({db, webOrigin, username, password
       if (pathname === '/api/v1/shops/shelve' || pathname === '/api/v1/device/shops/unbind') {
         if (deviceRoute && !fixtureMode) throw fail(403, '重新绑定和历史保留规则待核实，当前仅模拟服务支持解绑。');
         const keys=await db.transaction(async tx => {
-          const valid = deviceRoute
-            ? await tx.query('SELECT 1 FROM operations_devices WHERE digest = $1 AND expires_at > $2 FOR UPDATE', [deviceDigest, now()])
-            : await tx.query('SELECT 1 FROM operations_sessions WHERE digest = $1 AND expires_at > $2 FOR UPDATE', [hash(cookie), now()]);
-          if (!valid.rows.length) throw fail(401, '登录已失效，请重新登录。');
-          return changeBinding(tx, input, deviceRoute);
+          const {rows:[valid]} = deviceRoute
+            ? await tx.query('SELECT expires_at FROM operations_devices WHERE digest = $1 AND expires_at > $2 FOR UPDATE', [deviceDigest, now()])
+            : await tx.query('SELECT expires_at FROM operations_sessions WHERE digest = $1 AND expires_at > $2 FOR UPDATE', [hash(cookie), now()]);
+          if (!valid) throw fail(401, '登录已失效，请重新登录。');
+          const changed=await changeBinding(tx, input, deviceRoute);
+          // Waiting on the grant or a linked site may outlast the session.
+          if (!(Number(valid.expires_at)>now())) throw fail(401, '登录已失效，请重新登录。');
+          return changed;
         });
         penalty?.invalidate(keys);
         return json(200, {ok:true});
@@ -709,17 +712,24 @@ export async function createOperationsService({db, webOrigin, username, password
         return json(200, {shop: result});
       }
       if (pathname === '/api/v1/device/shops/ignore') {
-        const keys = Array.isArray(input.keys) ? input.keys.filter(key => typeof key === 'string') : [];
-        if (keys.length) await db.transaction(async tx => {
-          await tx.query('SELECT shop_key FROM operations_shops WHERE shop_key = ANY($1::text[]) ORDER BY shop_key FOR UPDATE', [keys]);
+        const {keys,ignored}=input||{};
+        if(typeof ignored!=='boolean'||!Array.isArray(keys)||!keys.length||
+            keys.some(key=>typeof key!=='string'||!key.trim()||key.includes('\0'))||new Set(keys).size!==keys.length)
+          throw fail(400,'请重新核对勾选的店铺和忽略操作。');
+        await db.transaction(async tx => {
+          const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_devices WHERE digest=$1 AND expires_at>$2 FOR SHARE',[deviceDigest,now()]);
+          if(!auth)throw fail(401,'登录已失效，请重新登录。');
+          const locked=await tx.query('SELECT shop_key FROM operations_shops WHERE shop_key = ANY($1::text[]) ORDER BY shop_key FOR UPDATE', [keys]);
+          if(locked.rows.length!==keys.length)throw fail(409,'所选店铺已变化，请刷新列表核对。');
           const removed = await tx.query(`SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING (binding_key)
             WHERE l.shop_key = ANY($1::text[]) GROUP BY l.shop_key HAVING bool_and(b.revoked) LIMIT 1`, [keys]);
           if (removed.rows.length) throw fail(409, '所选店铺已解除绑定，请刷新列表核对。');
           await tx.query(`UPDATE operations_shops SET ignored = $1,
             sync_device = CASE WHEN $1 AND finished_at IS NULL THEN NULL ELSE sync_device END
-            WHERE shop_key = ANY($2::text[])`, [input.ignored === true, keys]);
+            WHERE shop_key = ANY($2::text[])`, [ignored, keys]);
+          if(!(Number(auth.expires_at)>now()))throw fail(401,'登录已失效，请重新登录。');
         });
-        if(input.ignored===true)penalty?.invalidate(keys);
+        if(ignored)penalty?.invalidate(keys);
         return json(200, {ok: true});
       }
       if (pathname === '/api/v1/device/summary/start' || pathname === '/api/v1/device/summary/finish') {

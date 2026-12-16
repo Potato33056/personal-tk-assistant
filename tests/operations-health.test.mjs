@@ -710,6 +710,8 @@ test('a timed-out restore is not resent and an acknowledged write keeps its rece
   await panel.click('restore');
   assert.match(panel.host.innerHTML,/无法确认店铺状态是否已更新。请先刷新列表核对/);
   assert.match(panel.host.innerHTML,/移除忽略 \(1\)/);
+  assert.match(panel.host.innerHTML,/data-health-action="restore"[^>]*disabled/);
+  await panel.click('restore');
   assert.doesNotMatch(host.innerHTML,/超时|已移除|signal timed out/);
   state.ignoreError=null;
   await panel.click('clear');
@@ -725,6 +727,58 @@ test('a timed-out restore is not resent and an acknowledged write keeps its rece
   assert.doesNotMatch(panel.host.innerHTML,/乙店|无法确认店铺状态/);
   assert.deepEqual(requests.filter(q=>q.type==='OPERATIONS_IGNORE').map(q=>q.ignored),[false,true]);
 });
+
+test('45 pending writes survive a failed read and overlap without blocking an unrelated site',async t=>{
+  const panel=mount({mode:'negativeReviews',epoch:94023});
+  const {state,click,requests}=await mountEnable(t,(data,actions)=>panel.controller.setShared(data,actions));
+  const a=fixture('甲店'),b=fixture('乙店','https://second.invalid','TH');
+  state.shops=[a,b];
+  await click('enable');
+  panel.check(a.key);
+  state.ignoreError={ok:false,error:'Failed to fetch'};
+  await panel.click('ignore');
+  assert.match(panel.host.innerHTML,/无法确认店铺状态是否已更新/);
+  await panel.click('clear');
+  state.overviewError={ok:false,error:'signal timed out'};
+  await panel.click('refresh-shared');
+  panel.selectAll();
+  assert.match(panel.host.innerHTML,/data-health-action="ignore"[^>]*disabled/);
+  assert.match(panel.host.innerHTML,/忽略 \(2\)/);
+  await panel.click('ignore');
+  const writes=()=>requests.filter(r=>r.type==='OPERATIONS_IGNORE').map(r=>r.keys);
+  assert.deepEqual(writes(),[[a.key]]);
+  await panel.click('clear');
+  panel.check(b.key);
+  assert.doesNotMatch(panel.host.innerHTML,/data-health-action="ignore"[^>]*disabled/);
+  state.overviewError=state.ignoreError=null;
+  await panel.click('ignore');
+  assert.deepEqual(writes(),[[a.key],[b.key]]);
+  panel.filter('ignoreStatus','ignored');
+  panel.selectAll();
+  await panel.click('restore');
+  assert.deepEqual(writes(),[[a.key],[b.key],[a.key,b.key]]);
+});
+
+for(const [i,response] of [{ok:true,data:{}},{ok:false,status:502,error:'上游暂不可用'}].entries()){
+  test('45 uncertain ignore receipt '+i+' cannot be replayed from the old view',async t=>{
+    const panel=mount({mode:'violations',epoch:94024+i});
+    const {state,click,requests,host}=await mountEnable(t,(data,actions)=>panel.controller.setShared(data,actions));
+    const shop=fixture('甲店');
+    state.shops=[shop];
+    await click('enable');
+    state.ignoreError=response;
+    panel.selectAll();
+    await panel.click('ignore');
+    assert.match(panel.host.innerHTML,/无法确认店铺状态是否已更新/);
+    assert.doesNotMatch(host.innerHTML,/已忽略|已保存/);
+    await panel.click('ignore');
+    state.ignoreError=null;
+    await panel.click('refresh-shared');
+    assert.equal(requests.filter(r=>r.type==='OPERATIONS_IGNORE').length,1);
+    assert.doesNotMatch(panel.host.innerHTML,/无法确认店铺状态|data-health-action="restore"[^>]*disabled/);
+    assert.match(panel.host.innerHTML,/移除忽略 \(1\)/);
+  });
+}
 
 test('the disabled health panel checks the account, enables once without binding, and refreshes',async t=>{
   const {host,requests,click}=await mountEnable(t);

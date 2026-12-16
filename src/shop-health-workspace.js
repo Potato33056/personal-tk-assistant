@@ -88,15 +88,18 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     else render();
   }
   const chosen=()=>source().filter(shop=>state.selected.has(shopHealthKey(shop)));
+  const needsIgnoreCheck=shop=>isShared()&&shared?.actions.needsRefresh?.(shopHealthKey(shop));
   function ignoreTargets(){
     const targets=chosen();
-    return {restore:targets.every(shop=>shop.ignored),targets};
+    const pending=targets.some(needsIgnoreCheck);
+    return {restore:targets.every(shop=>shop.ignored),targets,pending};
   }
   function ignoreControl(){
     if(!isShared())return disabled('忽略')+disabled('移除忽略')+(sharedHealth?'':disabled('开启店铺健康统计'));
     if(!state.selected.size||invalidSelection())return '';
-    const {restore,targets}=ignoreTargets();
-    return `<button type="button" data-health-action="${restore?'restore':'ignore'}" ${state.loading?'disabled':''}>${restore?'移除忽略':'忽略'} (${targets.length})</button>`;
+    const {restore,targets,pending}=ignoreTargets();
+    return `<button type="button" data-health-action="${restore?'restore':'ignore'}" ${state.loading||pending?'disabled':''}
+      ${pending?'title="忽略状态待核对，请先刷新列表"':''}>${restore?'移除忽略':'忽略'} (${targets.length})</button>`;
   }
   function shopLabel(row,sortBy){
     const name=`<strong>${esc(shopHealthName(row))}</strong>`;
@@ -106,7 +109,8 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
       sortLabels[sortBy]+' '+(reviews?formatHealthRate(row[sortBy]):display(row.health_score));
     const counts=reviews?`差评 ${display(row.negative_review_count)} · 中评 ${display(row.neutral_review_count)} · 好评 ${display(row.positive_review_count)}`:
       `违规 ${display(row.violation_count)} · 待处理 ${display(row.actionable_record_count)}`;
-    const flags=[shopHealthKey(row)===currentKey()?'当前店铺':'',row.ignored?'已忽略':'',row.shop_status===3?'关店':row.shop_status==null?'状态未知':''].filter(Boolean);
+    const ignoreFlag=needsIgnoreCheck(row)?'忽略状态待核对':row.ignored?'已忽略':'';
+    const flags=[shopHealthKey(row)===currentKey()?'当前店铺':'',ignoreFlag,row.shop_status===3?'关店':row.shop_status==null?'状态未知':''].filter(Boolean);
     return `<span class="health-shop-title">${name}<b>${esc(metric)}</b></span>
       <span>${esc(healthRegionLabel(row))} · 同步 ${syncTime(row.latest_sync_time)}</span>
       <span>${esc(counts)}</span>${flags.length?`<span class="health-shop-flags">${flags.join(' · ')}</span>`:''}`;
@@ -318,9 +322,10 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     const observed=reviews?shop.reviewUpdated:shop.violationUpdated;
     const stale=reviews?shop.reviewStale:shop.violationStale;
     const section=reviews?'差评':'违规';
+    const ignoreNote=needsIgnoreCheck(shop)?'上次为'+(shop.ignored?'已忽略':'未忽略')+'，请刷新核对':shop.ignored?'已忽略，暂停同步':'';
     const syncInfo=['最近同步 '+syncTime(shop.latest_sync_time),
       !observed?section+'暂无已同步数据':observed!==shop.latest_sync_time?section+'数据时间 '+esc(shownDate(observed)):'',
-      stale?section+'最近读取失败或未读完':'',shop.ignored?'已忽略，暂停同步':''].filter(Boolean).join(' · ');
+      stale?section+'最近读取失败或未读完':'',ignoreNote].filter(Boolean).join(' · ');
     const summary=reviews?
       `近30天差评 ${esc(display(shop.negative_review_count))} · 中评 ${esc(display(shop.neutral_review_count))} · 好评 ${esc(display(shop.positive_review_count))} · 差评率 ${esc(formatHealthRate(shop.basic_negative_review_rate))} · 商责差评率 ${esc(formatHealthRate(shop.negative_review_rate))} · 最近差评 ${esc(shownDate(shop.latest_negative_review_time))}`:
       `违规记录 ${esc(display(shop.violation_count))} · 待处理/可申诉 ${esc(display(shop.actionable_record_count))} · 最近违规 ${esc(shownDate(shop.latest_violation_time))}`;
@@ -346,9 +351,9 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
   async function updateShared(action){
     const active=shared;
     if(!active||!isShared()||active.loading)return;
-    const {restore,targets}=ignoreTargets();
+    const {restore,targets,pending}=ignoreTargets();
     const refresh=action==='refresh-shared';
-    if(!refresh&&(invalidSelection()||!targets.length||(action==='restore')!==restore))return;
+    if(!refresh&&(pending||invalidSelection()||!targets.length||(action==='restore')!==restore))return;
     active.loading=true;active.error='';render();
     try{
       if(refresh)await active.actions.refresh();

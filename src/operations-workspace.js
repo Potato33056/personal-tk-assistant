@@ -90,6 +90,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   let generation = 0, disposed = false, authorizing = false;
   const active = () => !disposed && host.isConnected;
   let account, data, view = {}, message = '', busy = false;
+  const uncertainIgnore=new Set();
   let confirmation = null, confirmLogout = false, showLogin = false, lastOrigin = '', lastUsername = '', isError = false;
   async function request(action, input = {}) {
     const start = generation;
@@ -105,6 +106,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   });
   function clearView() {
     account = data = confirmation = null;
+    uncertainIgnore.clear();
     confirmLogout = false;
     view = {};
     if (health && active()) onShared(null, {});
@@ -208,12 +210,17 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   function shareOverview() {
     if (!health || !active()) return;
     const current = account;
+    // A failed read or a change of filters cannot resolve an ambiguous write.
+    // Only a new account-scoped overview can replace the last saved state.
+    for(const shop of data?.shops||[])if(typeof shop.ignored==='boolean')uncertainIgnore.delete(shop.key);
+    const needsRefresh=key=>uncertainIgnore.has(key);
     const change = async (keys, ignored) => {
       if (!active() || !current?.authenticated || current !== account || busy || confirmation) throw new Error('店铺或登录状态已变化，请刷新列表。');
       const changing = Array.isArray(keys);
       if (changing) {
         const selected = new Set(keys);
         const targets = (data?.shops || []).filter(shop => selected.has(shop.key));
+        if(keys.some(needsRefresh))throw new Error('所选店铺的忽略状态待核对，请先刷新列表。');
         // A mixed selection ignores every checked shop. Only an all-ignored set can be restored.
         if (!targets.length || targets.length !== keys.length || ignored !== targets.some(shop => !shop.ignored)) {
           throw new Error('店铺选择已失效，请刷新后重新勾选。');
@@ -223,7 +230,8 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
       let saved = false;
       try {
         if (changing) {
-          await accountRequest('IGNORE', {keys, ignored});
+          const result=await accountRequest('IGNORE', {keys, ignored});
+          if(result?.ok!==true)throw new Error('未收到忽略状态的保存回执。');
           saved = true;
         }
         await load();
@@ -236,11 +244,13 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
       } catch (err) {
         if (!err.stale && (saved || err.status === 409)) {data = null; if (active()) onShared(null, {});}
         // Keep the warning beside the last list. A timeout does not tell us whether a write reached the server.
-        if (!saved && !err.stale && !err.status && current === account && data?.healthEnabled === true &&
-            /^(?:signal timed out|the operation timed out)\.?$/i.test(err.message)) {
-          throw new Error(changing
-            ? '请求超时，无法确认店铺状态是否已更新。请先刷新列表核对，避免重复提交。'
-            : '刷新超时，当前显示上次获取的店铺数据。请稍后刷新列表。');
+        if (!saved && !err.stale && current === account && data?.healthEnabled === true) {
+          const timedOut=err.status===408||/^(?:signal timed out|the operation timed out)\.?$/i.test(err.message);
+          if(changing&&(timedOut||!err.status||err.status>=500)){
+            for(const key of keys)uncertainIgnore.add(key);
+            throw new Error((timedOut?'请求超时，':'')+'无法确认店铺状态是否已更新。请先刷新列表核对，避免重复提交。');
+          }
+          if(!changing&&timedOut)throw new Error('刷新超时，当前显示上次获取的店铺数据。请稍后刷新列表。');
         }
         handleError(err);
         if (saved && !err.stale) {
@@ -251,7 +261,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
       } finally {busy = false; render();}
     };
     onShared(data, {scope: current?.authenticated ? JSON.stringify([current.origin,current.username]) : '',
-      ignore:change, refresh:()=>change()});
+      ignore:change, needsRefresh, refresh:()=>change()});
   }
   async function load() {
     const next = await request('CONNECTION');

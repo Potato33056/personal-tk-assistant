@@ -175,6 +175,53 @@ test('80: competing unbinds revoke only one grant, retain its snapshots and inva
   assert.deepEqual(await send('shops/status', {shop:c}), {bound:true});
 });
 
+test('45: an incomplete site selection or invalid action cannot change just the surviving shops',async t=>{
+  const {send,read}=await setup(t);
+  await send('shops/bind',{shop:a});
+  await send('shops/bind',{shop:c});
+  const key=operationsShopKey(a),another=operationsShopKey(c);
+  const before=await read();
+  for(const keys of [[],[key,key],[key,7],[key,null],[key,''],key]){
+    await send('shops/ignore',{keys,ignored:true},400);
+  }
+  for(const ignored of [null,undefined,'true',1])await send('shops/ignore',{keys:[key],ignored},400);
+  await send('shops/ignore',{keys:[key,operationsShopKey(b)],ignored:true},409);
+  assert.deepEqual(await read(),before);
+  assert.deepEqual(await send('shops/ignore',{keys:[key],ignored:true}),{ok:true});
+  await send('shops/ignore',{keys:[key,another],ignored:true});
+  assert.ok((await read()).shops.every(s=>s.ignored));
+  await send('shops/ignore',{keys:[key,another],ignored:false});
+  assert.deepEqual(await read(),before);
+});
+
+test('45,79,80: expiry while waiting for a site lock rolls back the action and authorization revision',async t=>{
+  const start=Date.UTC(2026,11,15);
+  let stamp=start,waits=0;
+  const {send,read,db,unbind,shelve}=await setup(t,{now:()=>stamp});
+  await send('shops/bind',{shop:a});
+  const before=await read(),current=grant(before);
+  const transaction=db.transaction.bind(db);
+  const wrapped=t.mock.method(db,'transaction',fn=>transaction(tx=>fn({
+    async query(sql,args){
+      const result=await tx.query(sql,args);
+      if(/FROM operations_shops\b[\s\S]*FOR UPDATE/.test(sql)){
+        stamp+=8*86400000;
+        waits++;
+      }
+      return result;
+    }
+  })));
+  try{
+    for(const run of [()=>send('shops/ignore',{keys:[operationsShopKey(a)],ignored:true},401),
+      ()=>shelve(current,true,401),()=>unbind(current,401)]){
+      stamp=start;
+      await run();
+    }
+  }finally{wrapped.mock.restore();stamp=start;}
+  assert.equal(waits,3);
+  assert.deepEqual(await read(),before);
+});
+
 test('79–80: wrong session type, invalid inputs and unknown grants never change the active site', async t => {
   const {send, read, web, request, device, shelve, unbind} = await setup(t);
   await send('shops/bind', {shop:a});

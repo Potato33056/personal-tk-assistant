@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-ignore-verification"></a>
+
+## 2026-12-17 · 忽略和恢复超时、过期时回滚
+
+[开发交接](operations-same-account-handoff.md#ops-ignore-verification) · [第四十三批](operations-phase1-progress.md#review-ignore-verification)。
+
+- `node tests/operations-health-ui-smoke.mjs --source`。模拟 3 店。扣分违规中恢复成功后丢失回执、刷新也超时，重新选择时仍不能重复提交。差评管理中模拟另一端先忽略，恢复回复丢失。确认只显示一次中文提示，列表与详情标出待核对。取消勾选、切回未忽略，刷新一次看到店铺，汇总恢复，没有第二次恢复请求。两色、两种密度、320 至 1440 六档宽度，13 次导出，0 外部请求。见 `reports/operations-health-ui/pending-reviews-light-1440.png` 和 `pending-restore-{dark-1366,light-320}.png`。
+- `node tests/operations-dashboard-ui-smoke.mjs src`、`node tests/tk-health-ui-smoke.mjs --source`、`node operations-service/acceptance.mjs` 及 `--penalty` 均通过。同机独立配置的结果为 `reports/operations-phase1-esyWKD/result.json` 与 `reports/operations-phase1-RpmOpm/result.json`。10 项并发、历史及备注专项通过。未替代比特 R5 实体机验证。
+- 6 个新增失败用例修复后连同原例共 61 项通过。含服务拒绝缺失站点、重复和空编号、操作类型错误及忽略、搁置、模拟解绑写入时过期整笔回滚。`npm.cmd test` 1346 项全通过，无跳过。见 `reports/ops-1216-paired/grant53-{before,after,all2,health3,conc1}.log`。
+
 <a id="ops-infringement-scope"></a>
 
 ## 2026-12-17 · 侵权检测范围、单次回执和同款提示

@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[忽略或移除忽略后超时](notes/operations-same-account-handoff.md#ops-ignore-verification)时，先刷新列表确认，避免重复提交。插件会标明旧状态，勾选项可以保留。
+
 [商品单次侵权检测范围](notes/operations-same-account-handoff.md#ops-infringement-scope)在「商品管理 → 待接入工具 → 侵权检测」查看筛选后可检查的商品数。不会提交检测。结果筛选仅用隔离测试回执验证。
 
 [R14 本机更新包](notes/operations-same-account-handoff.md#ops-r14-local)在「启动本机店铺操作模拟.cmd」中新增选品与货源。泰国样例 32 件，按潜力白牌筛到 16 件，再按国内有货筛到 4 件。榜单、报价均为本机样例。
