@@ -1,4 +1,5 @@
 import {categoryRows,selectionCategories} from './web-selection-tree.js';
+import {mountSelectionList} from './web-selection-list.js';
 
 const countries = [
   ['US','美国'], ['JP','日本'], ['TH','泰国'], ['SG','新加坡'], ['MY','马来'],
@@ -152,16 +153,17 @@ function bindCategories(form) {
   });
   form.addEventListener('reset', ()=>site('TH'));
   describe();
+  return categories;
 }
 
 // The page shell reuses the host when navigating. Keep listeners on the disposable form only.
 const mounted = new WeakSet();
-export function mountSelection(host) {
+export function mountSelection(host,sample=null) {
   const form = host.matches('[data-selection-form]') ? host : host.querySelector('[data-selection-form]');
   if (!form || mounted.has(form)) return;
   mounted.add(form);
   const status = form.querySelector('[data-selection-status]');
-  bindCategories(form);
+  const categories=bindCategories(form);
   const buttons = form.querySelectorAll('[data-selection-sort]:enabled');
   function applySort(key, descending) {
     for (const button of form.querySelectorAll('[data-selection-sort]')) {
@@ -172,6 +174,7 @@ export function mountSelection(host) {
       button.querySelector('span').textContent = button.dataset.selectionSort==='growth' ? '↓' : active ? descending ? '↓' : '↑' : '↕';
     }
   }
+  if(sample)return mountSelectionList(form,categories,applySort,sample);
   for (const button of buttons) {
     button.addEventListener('click', () => {
       applySort(button.dataset.selectionSort, button.closest('th').getAttribute('aria-sort') !== 'descending');

@@ -106,6 +106,33 @@
 .operations .selection-scroll th[aria-sort] { color: var(--accent) }
 .operations .selection-scroll input[type=checkbox] { width: 16px; min-height: 16px; height: 16px; margin: 0; vertical-align: middle }
 .operations .selection-empty { padding: 56px var(--web-pad); text-align: center; color: var(--muted) }
+.operations .selection-empty[hidden] { display: none }
+.operations .selection-sample .selection-status:not(.selection-warning) { color: var(--muted); background: var(--soft) }
+/* Keep the pager outside the data scroller. Its sticky bounds must not extend
+   up to the switches when only a corner of the result panel is visible. */
+.operations .selection-sample .selection-results { overflow: hidden }
+.operations .selection-sample .selection-results .selection-tools { top: 0 }
+.operations .selection-sample .selection-scroll { max-height: clamp(208px,61dvh,100dvh - 224px); overflow: auto }
+.operations .selection-sample .selection-scroll table { min-width: 980px }
+.operations .selection-sample .selection-scroll :is(th,td):first-child { min-width: 48px; width: 48px; padding-inline: 8px }
+.operations .selection-sample .selection-scroll [data-selection-sort=growth] { opacity: 1; cursor: help }
+.operations .selection-sample button:disabled { cursor: not-allowed }
+.operations .selection-sample td[data-measure] { font-variant-numeric: tabular-nums; text-align: right }
+.operations .selection-sample td small { display: block; color: var(--muted); margin-top: 4px }
+.operations .selection-sample .product-cell { white-space: normal; overflow-wrap: anywhere }
+.operations .selection-sample .product-cell .sample-product { flex: none; width: 46px; height: 46px; padding: 6px }
+.operations .selection-sample :is(th,td):first-child { text-align: center }
+.operations .selection-sample td:last-child { text-align: center }
+.operations .selection-sample tr:has([data-item-check]:checked) td { background: var(--accent-wash) }
+.operations .selection-sample [data-item-star] {
+  display: inline-grid; place-items: center; border-color: transparent; background: transparent; color: var(--muted);
+  padding: 0; min-width: var(--xg-control-height,36px);
+}
+.operations .selection-sample [data-item-star]:is(:hover,[aria-pressed=true]) { color: var(--accent); background: var(--accent-wash) }
+.operations .selection-sample-preview { max-width: 640px; margin: 5vh auto; padding: var(--web-pad); overflow-wrap: anywhere }
+.operations .selection-sample-preview :is(p,h1) { margin-block: 12px }
+.operations .selection-sample-preview small, .operations .selection-sample-preview p { color: var(--muted) }
+.operations .selection-sample-preview strong { font-size: 20px; color: var(--accent) }
 .operations .selection-pages { border-top: 1px solid var(--line) }
 .operations .selection-results:has(tbody tr) .selection-pages {
   position: sticky; bottom: 0; z-index: 2; background: var(--surface);
@@ -124,7 +151,8 @@
   .operations .selection-sites { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px }
   .operations .selection-sites span { gap: 4px; padding-inline: 0; font-size: 13px }
   .operations .selection-sites span, .operations .selection-tools label, .operations .selection-intro a,
-  .operations .selection-fields :is(button,input), .operations .selection-results :is(button,select),
+  .operations .selection-fields :is(button,input), .operations .selection-results :is(button,select) { min-height: 44px }
+  .operations .selection-sample [data-item-star] { min-width: 44px }
   .operations .selection-category-row { grid-template-columns:44px minmax(0,1fr) }
   .operations .selection-options :is(label,button), .operations .selection-category-menu input[type=search] { min-height: 44px }
   .operations .selection-tools { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 8px }

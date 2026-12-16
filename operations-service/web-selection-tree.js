@@ -69,7 +69,20 @@ export function selectionCategories() {
     for(const node of roots)visit(node,!term);
     return found;
   }
-  return {rows,search,select,toggle,labels:()=>[...checked].map(key=>nodes.get(key).label),
+  // Snapshot the current selection locally. Never post these menu positions
+  // as merchant category identifiers, even for the sample board.
+  function filter(){
+    if(!checked.size)return null;
+    const chosen=new Set(checked);
+    const allowed=new Set();
+    for(const n of nodes.values()){
+      if(n.depth!==2||!chosen.has(n.key))continue;
+      const parent=nodes.get(n.key.slice(0,n.key.lastIndexOf('.')));
+      if(parent.children.filter(c=>c.label===n.label).length===1)allowed.add(JSON.stringify([parent.label,n.label]));
+    }
+    return category=>category!==null&&allowed.has(JSON.stringify(category));
+  }
+  return {rows,search,select,toggle,filter,labels:()=>[...checked].map(key=>nodes.get(key).label),
     clear(){checked.clear();opened.clear();search('');}};
 }
 

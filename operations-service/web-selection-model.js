@@ -1,0 +1,77 @@
+export const currencies=Object.freeze({US:'USD',JP:'JPY',TH:'THB',SG:'SGD',MY:'MYR',PH:'PHP',VN:'VND',MX:'MXN',GB:'GBP'});
+const flags=['brand','officialStore','ip','food','drug','powered','liquidCosmetic'];
+const count=n=>Number.isSafeInteger(n)&&n>=0;
+const amount=n=>Number.isFinite(n)&&n>=0;
+const optional=(v,check)=>v===null||check(v);
+const text=v=>typeof v==='string'&&!!v.trim();
+const invalid=()=>{throw new Error('选品结果不完整，请重新查询。');};
+
+export function selectionRows(result,site){
+  if(typeof site!=='string'||!Object.hasOwn(currencies,site)||result?.sample!==true||result.site!==site||!Array.isArray(result.items))invalid();
+  const ids=new Set();
+  for(const r of result.items){
+    if(!r||r.site!==site||typeof r.id!=='string'||!/^demo-\d{2}$/.test(r.id)||ids.has(r.id)||
+      !text(r.shop)||!text(r.title)||!optional(r.illustration,n=>count(n)&&n<=7)||
+      !(r.category===null||site==='TH'&&Array.isArray(r.category)&&r.category.length===2&&r.category.every(text))||
+      !amount(r.price)||!optional(r.yuan,amount)||!count(r.sales)||!optional(r.previous,count)||
+      !optional(r.rating,n=>amount(n)&&n<=5)||!optional(r.comments,count)||
+      !optional(r.exclusions,v=>Array.isArray(v)&&v.every(f=>flags.includes(f)))||
+      ![null,'available','low'].includes(r.supply)||!count(r.revision)||typeof r.marked!=='boolean')invalid();
+    ids.add(r.id);
+  }
+  return result.items.map(r=>({...r,growth:recentGrowth(r)}));
+}
+export function recentGrowth(row){
+  return count(row.sales)&&count(row.previous)?row.sales-row.previous:null;
+}
+// The screening flags are supplied evidence. No title model or IP catalogue
+// is simulated. Unknown flags and a missing comparison never establish a hit.
+export function whiteLabel(row){
+  return Array.isArray(row.exclusions)&&!row.exclusions.length&&text(row.title)&&!row.title.includes('Official')&&
+    count(row.sales)&&row.sales>=10&&row.sales<=3000&&
+    (row.rating===0||amount(row.rating)&&row.rating>=4.2&&row.rating<=5)&&recentGrowth(row)>0;
+}
+export function checkedFavorite(result,input){
+  if(result?.sample!==true||result.site!==input.site||result.id!==input.id||
+    result.marked!==input.marked||result.revision!==input.revision+1)
+    throw new Error('收藏结果待核对，请重新查询。');
+  return {revision:result.revision,marked:result.marked};
+}
+
+export function selectionFilter(fields,category){
+  const filter={category};
+  for(const key of ['keyword','shop'])filter[key]=(fields[key]||'').trim().toLowerCase();
+  for(const [group,label] of [['Price','价格'],['Sales','销量']]){
+    for(const edge of ['min','max']){
+      const key=edge+group,value=(fields[key]||'').trim();
+      if(!value)continue;
+      const decimal=group==='Price';
+      if(!(decimal?/^(?:\d+\.?\d*|\.\d+)$/:/^\d+$/).test(value)||Number(value)>Number.MAX_SAFE_INTEGER)
+        throw Object.assign(new Error(label+(decimal?'请填写非负数字。':'请填写非负整数。')),{key});
+      filter[key]=Number(value);
+    }
+    if(filter['min'+group]>filter['max'+group])
+      throw Object.assign(new Error('最低'+label+'不能高于最高'+label+'。'),{key:'max'+group});
+  }
+  return filter;
+}
+
+export function selectionPage(rows,filter,{key,descending,size,page,white,favorite,stock}){
+  const results=rows.filter(row=>
+    (!filter.keyword||row.title.toLowerCase().includes(filter.keyword))&&
+    (!filter.shop||row.shop.toLowerCase().includes(filter.shop))&&
+    (!filter.category||filter.category(row.category))&&
+    !(row.sales<filter.minSales||row.sales>filter.maxSales||row.price<filter.minPrice||row.price>filter.maxPrice)&&
+    (!favorite||row.marked)&&(!white||whiteLabel(row))&&(!stock||row.supply==='available'));
+  if(['price','sales','growth','rating','comments'].includes(key))results.sort((a,b)=>{
+    const l=a[key],r=b[key];
+    if(l==null||r==null)return Number(l==null)-Number(r==null);
+    return (descending?r-l:l-r);
+  });
+  const total=results.length,pages=Math.max(1,Math.ceil(total/size));
+  const index=Math.min(pages,Math.max(page,1)),start=(index-1)*size;
+  return {index,pages,total,items:results.slice(start,start+size)};
+}
+
+export const priceText=row=>currencies[row.site]+' '+row.price.toLocaleString('zh-CN',{maximumFractionDigits:2});
+export const yuanText=value=>value==null?'—':'¥'+value.toLocaleString('zh-CN',{maximumFractionDigits:2});

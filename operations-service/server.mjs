@@ -15,6 +15,7 @@ import {changeDepositMarker, depositMarker, financeDetails, markerSchema, public
 import {publishingProfiles,savePublishingLabels,seedPublishing,changePublishingConnection,sampleAuthors} from './publishing-samples.mjs';
 import {receiveSample} from './publishing-media.mjs';
 import {sampleVideoSource} from './publishing-library.mjs';
+import {selectionSamples as createSelectionSamples} from './selection-samples.mjs';
 import {publishingVideos} from './publishing-videos.mjs';
 import {seedPostingTimes,postingTimes,changePostingTime} from './publishing-time.mjs';
 import {musicSamples} from './web-posting-sound.js';
@@ -301,11 +302,12 @@ function publicPluginSite(value) {
   } catch {return '';}
 }
 
-export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples}) {
+export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false}) {
   await db.exec(schema);
   const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
   if(localMarkers)await db.exec(markerSchema);
   const localPublishing=localMarkers && publishSamples===true;
+  const selection=localMarkers&&selectionSamples===true?await createSelectionSamples(db,now):null;
   const penalty=localMarkers&&Array.isArray(penaltySamples)&&penaltySamples.length?
     (await import('./penalty-samples.mjs')).createPenaltySamples(penaltySamples,now):null;
   const campaigns=localMarkers&&adsSamples===true?initialCampaigns(now()):null;
@@ -336,6 +338,7 @@ export async function createOperationsService({db, webOrigin, username, password
     ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups',
+      'web-selection-model','web-selection-list','web-selection-preview',
       'web-advertising','web-ad-model','web-ad-chart','web-ad-connections',
       'web-ad-batch-model','web-ad-batch',
       'web-bc-model','web-bc',
@@ -461,6 +464,14 @@ export async function createOperationsService({db, webOrigin, username, password
         }
       }
       if (req.method === 'GET') {
+        if(selection&&pathname.startsWith('/tk/selection/sample/')){
+          const match=/^\/tk\/selection\/sample\/([A-Z]{2})\/(demo-\d{2})$/.exec(pathname);
+          if(!match||req.url!==pathname)throw fail(404,'模拟商品不存在。');
+          const html=selection.preview(match[1],match[2]);
+          res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+            'Content-Security-Policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});
+          return res.end(html);
+        }
         if(penalty&&pathname==='/api/v1/device/penalty/missing') {
           const params=new URL(req.url,webOrigin).searchParams;
           const input=Object.fromEntries(params);
@@ -475,6 +486,7 @@ export async function createOperationsService({db, webOrigin, username, password
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
           const result=await overview(db, fixtureMode, !deviceRoute, now(),localMarkers&&!deviceRoute);
           if(localPublishing&&!deviceRoute)result.publishingSample=true;
+          if(selection&&!deviceRoute)result.selectionSample=true;
           if(campaigns&&!deviceRoute){
             result.advertisingSample=true;
             result.sampleAdScope=adAccess.scope();
@@ -494,6 +506,8 @@ export async function createOperationsService({db, webOrigin, username, password
         }));
       }
       const input = await body(req);
+      if(selection&&pathname==='/api/v1/selection/list')return json(200,await selection.read(input));
+      if(selection&&pathname==='/api/v1/selection/favorite')return json(200,await selection.favorite(input,hash(cookie)));
       if(penalty&&['/api/v1/device/penalty/query','/api/v1/device/penalty/details'].includes(pathname)) {
         return json(200,await db.transaction(tx=>penalty.run(tx,pathname.split('/').at(-1),input,deviceDigest)));
       }

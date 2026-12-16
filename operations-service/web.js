@@ -106,7 +106,7 @@ async function request(route, input, sampleAdRevision) {
     const options = input === undefined ? {} : {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(input)
     };
-    if (route.startsWith('shops/') || route==='finance/mark' || route.startsWith('keywords/') || route.startsWith('publishing/') ||
+    if (route.startsWith('shops/') || route==='finance/mark' || route.startsWith('keywords/') || route.startsWith('publishing/') || route.startsWith('selection/') ||
         route.startsWith('advertising/') || (route === 'overview' && (shelfBlocked||markBlocked||remarkBlocked)))
       options.signal = AbortSignal.timeout(15_000);
     if(Number.isSafeInteger(sampleAdRevision)&&route.startsWith('advertising/')&&options.headers)
@@ -216,13 +216,14 @@ function render(catalogMessage = '', ready) {
     {...adTools,showHistory:data.advertisingSample===true});
   if(view.page==='selection'&&!data.guest) {
     const form=host.querySelector('[data-selection-form]');
-    if(selectionDraft && history.state?.selectionId===selectionDraft.id) {
+    const sample=data.selectionSample===true;
+    if(selectionDraft && history.state?.selectionId===selectionDraft.id&&selectionDraft.sample===sample) {
       form.replaceWith(selectionDraft.form);
     } else {
       const id=crypto.getRandomValues(new Uint32Array(2)).join('-');
       history.replaceState({...history.state,selectionId:id},'');
-      mountSelection(form);
-      selectionDraft={id,form};
+      mountSelection(form,sample?{request,openDialog,expired:adTools.expired}:null);
+      selectionDraft={id,form,sample};
     }
   }
   const loadingCatalog = isCatalog && !demo;

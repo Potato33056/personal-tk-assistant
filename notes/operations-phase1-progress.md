@@ -299,6 +299,15 @@
 - 对照[网站 2.8 发布说明](https://www.91jiguang.com/changelog?product=hub)及[发布与授权说明](https://vi.91jiguang.com/privacy-policy)。生成记录排除已删和有水印例片，标出以前发过的视频。资产库根据原始来源处理 AI 标记。个人上传由本人选择。
 - 选择和核验只用本机预设记录及测试文件。保留已选视频直到新片可播放。成功换片使用新首帧，原有标题、话题不丢。未对接极光云端资产、实际生成任务、远端传输及投递。
 
+<a id="review-selection-list"></a>
+
+## 第四十批 · 选品列表、白牌和涨量
+
+2026-12-17。177、178 按给定样本后的本机分页、双币及公开筛选规则完成，累计 134，余 72。175、176、179 部分实现，181 缺少依据，原 180 外链不变。见[交接](operations-same-account-handoff.md#ops-selection-list)和[验收](ui-acceptance-checklist.md#ops-selection-list)。
+
+- 按[官网选品指南](https://www.91jiguang.com/guides/tiktok-white-label-1688-sourcing)和[运营中心 2.9](https://www.91jiguang.com/changelog?product=hub)核对九站、金额、销量差与白牌条件。九站各有 32 条本机记录，主动查询后才读。泰国可按已核类目筛选，其他站保留待接入。
+- 仅在本机已登录的选品样本页展示。已验本页勾选和本机收藏，未请求真实榜单、消耗额度、查询 1688 或导出数据。真实商品跳转、品牌识别、平台汇率和收藏接口不在这两项的本机验收内。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |
