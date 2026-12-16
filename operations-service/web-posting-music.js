@@ -1,0 +1,180 @@
+import {operationsEscape as e} from '../src/operations-ui.js';
+import {publishingCountries} from './web-publish-model.js';
+import {checkMusic,demoSound,musicRegion,readMusicSamples} from './web-posting-sound.js';
+
+const marketOptions=[...publishingCountries].map(([key,title])=>`<option value="${key}">${e(title)}</option>`).join('');
+const slider=(key,text)=>`<label><span>${text} <output data-volume="${key}">50</output></span>
+  <input type="range" min="0" max="100" step="1" value="50" aria-label="${text}" data-volume-input="${key}"></label>`;
+const content=`<div class="pub-music">
+  <div class="web-between"><h3>音乐 <small>选填</small></h3><div class="pub-checks">
+    <button type="button" data-open-music aria-expanded="false">选音乐</button>
+    <button type="button" data-remove-music hidden>去掉</button>
+  </div></div>
+  <div data-music-choice></div>
+  <section data-music-chooser hidden>
+    <div class="web-between"><strong>本周热门 · 模拟</strong>
+      <select aria-label="看哪个国家的热门">${marketOptions}</select></div>
+    <small>这里使用本机合成的测试音。没有接入 TikTok 商用曲库。</small>
+    <div data-music-results></div>
+    <button type="button" data-no-track>不加了</button>
+  </section>
+  <audio data-demo-audio preload="none"></audio>
+  <div class="pub-sliders" hidden>
+    ${slider('volume','音乐音量')+slider('originalVolume','视频原声音量')}
+    <small>数值用于确认预览，不会修改原视频或生成混音文件。</small>
+  </div>
+  <p role="status" data-music-status></p>
+</div>`;
+const time=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+const audition=track=>`<button type="button" data-audition="${track.key}"
+  aria-label="试听 ${track.name}" ${track.preview?'':'disabled'}>试听</button>`;
+
+export function mountMusic(root,ctx,video){
+  root.innerHTML=content;
+  const at=s=>root.querySelector(s),audio=at('audio'),open=at('[data-open-music]'),remove=at('[data-remove-music]');
+  const picker=at('select'),chooser=at('[data-music-chooser]'),results=at('[data-music-results]');
+  const choice=at('[data-music-choice]'),sliders=at('.pub-sliders'),status=at('[data-music-status]');
+  let account=null,region='US',list=[],selected=null,chosen,revision=0,current;
+  const label=(text='',error=false)=>{
+    status.textContent=text;
+    status.classList.toggle('pub-error',error);
+  };
+  function refreshPlay(){
+    for(const btn of root.querySelectorAll('[data-audition]')){
+      const track=list.find(t=>t.key===btn.dataset.audition)||chosen;
+      if(!track)continue;
+      const playing=track.key===current?.key;
+      btn.textContent=playing?'停止试听':'试听';
+      btn.setAttribute('aria-label',btn.textContent+' '+track.name);
+      btn.setAttribute('aria-pressed',String(playing));
+    }
+  }
+  const stop=()=>{
+    if(!current)return;
+    const url=current.url;
+    current=null;
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    URL.revokeObjectURL(url);
+    refreshPlay();
+  };
+  const play=async track=>{
+    const again=track.key===current?.key;
+    stop();
+    if(again||!track.preview)return;
+    video.pause();
+    const clip={key:track.key,url:URL.createObjectURL(demoSound(track.key.split('-')[0],track.key))};
+    current=clip;
+    audio.src=clip.url;
+    refreshPlay();
+    try{await audio.play();}
+    catch{
+      if(current!==clip)return;
+      stop();label('试听失败，请重新选择。',true);
+    }
+  };
+  audio.addEventListener('ended',()=>{if(audio.ended)stop();});
+  audio.addEventListener('error',()=>{if(current&&audio.error){stop();label('试听中断，请重试。',true);}});
+  video.addEventListener('play',stop);
+  function update(){
+    choice.innerHTML=selected?`<div class="pub-song">
+      <div><strong>${e(chosen.name)}</strong><small>${e(publishingCountries.get(selected.country))} · ${e(chosen.artist)} · ${time(chosen.durationSec)} · 从头开始放</small></div>
+      ${audition(chosen)}</div>`:'<small>不加音乐，保留视频原声</small>';
+    sliders.hidden=remove.hidden=!selected;
+    if(selected){
+      for(const slider of sliders.querySelectorAll('input')){
+        const key=slider.dataset.volumeInput;
+        slider.value=selected[key];
+        at('[data-volume="'+key+'"]').textContent=selected[key];
+      }
+    }
+    open.textContent=chooser.hidden?(selected?'换一首':'选音乐'):'收起';
+    open.setAttribute('aria-expanded',String(!chooser.hidden));
+    open.disabled=!account;
+  }
+
+  const load=async()=>{
+    const ticket=++revision,country=picker.value;
+    stop();list=[];results.replaceChildren();
+    label('正在读取模拟音乐…');
+    try{
+      const data=await ctx.request('publishing/music',{country});
+      if(!root.isConnected||ticket!==revision)return;
+      list=readMusicSamples(data,country);
+      label(list.length?'':'该国家没有本周模拟曲目，请换个国家。');
+      results.innerHTML=list.map((t,i)=>`<div class="pub-song">
+        <div><strong>${t.rank}. ${e(t.name)}</strong><small>${e(t.artist)} · ${time(t.durationSec)}</small></div>
+        <div class="pub-checks">${audition(t)}
+          <button type="button" data-use-track="${i}" ${selected?.key===t.key?'disabled':''}>${selected?.key===t.key?'已选':'用这首'}</button></div>
+      </div>`).join('');
+    }catch(err){
+      if(!root.isConnected||ticket!==revision)return;
+      if(err.status===401)return ctx.expired();
+      label('未读到模拟音乐，请重试。',true);
+      results.innerHTML='<button type="button" data-reload-music>重试</button>';
+    }
+  };
+  const clear=()=>{
+    revision++;stop();
+    list=[];results.replaceChildren();chooser.hidden=true;
+    label();update();
+  };
+  const drop=()=>{selected=null;chosen=null;clear();};
+  open.addEventListener('click',()=>{
+    if(!chooser.hidden){clear();return;}
+    stop();
+    picker.value=selected?.country||region;
+    chooser.hidden=false;
+    update();void load();
+  });
+  picker.addEventListener('change',load);
+  at('[data-no-track]').addEventListener('click',()=>{drop();open.focus();});
+  remove.addEventListener('click',()=>{drop();open.focus();});
+  root.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if(!button||button.disabled)return;
+    if(button.hasAttribute('data-reload-music'))return void load();
+    if(button.hasAttribute('data-use-track')){
+      const track=list[Number(button.dataset.useTrack)];
+      if(!track)return;
+      selected={country:picker.value,key:track.key,volume:selected?.volume??50,originalVolume:selected?.originalVolume??50};
+      chosen=track;
+      clear();open.focus();
+    }else if(button.hasAttribute('data-audition')){
+      const track=list.find(t=>t.key===button.dataset.audition)||
+        (chosen?.key===button.dataset.audition?chosen:null);
+      if(track)void play(track);
+    }
+  });
+  sliders.addEventListener('input',event=>{
+    const key=event.target.dataset.volumeInput;
+    if(!selected||!['volume','originalVolume'].includes(key))return;
+    selected[key]=event.target.valueAsNumber;
+    at('[data-volume="'+key+'"]').textContent=selected[key];
+    try{checkMusic(selected);label();}
+    catch(err){label(err.message,true);}
+  });
+  update();
+  return {
+    account(profile){
+      if(account===profile?.key)return;
+      account=profile?.key;
+      region=musicRegion(profile?.country);
+      const hadTrack=!!selected;
+      drop();
+      if(hadTrack)label('切换了模拟账号，请为当前账号重新选曲。');
+    },
+    read(){
+      stop();
+      try{return checkMusic(selected);}
+      catch(err){
+        label(err.message,true);
+        sliders.querySelector('input').focus();
+        return null;
+      }
+    },
+    clear,
+    stop(){revision++;stop();video.removeEventListener('play',stop);}
+  };
+}

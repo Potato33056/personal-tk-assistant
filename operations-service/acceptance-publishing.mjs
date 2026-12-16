@@ -11,6 +11,7 @@ import {createOperationsService} from './server.mjs';
 import {previewMedia} from '../tests/operations-publishing-media.mjs';
 import {previewData} from '../tests/operations-publishing-data.mjs';
 import {previewTiming} from '../tests/operations-publishing-timing.mjs';
+import {previewMusic} from '../tests/operations-publishing-music.mjs';
 
 const origin='http://127.0.0.1:18440',base=origin+'/tk/ads/publish';
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
@@ -38,7 +39,7 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     const path=url.pathname,api=path.startsWith('/api/');
     const read=method==='GET'&&(!api||['/api/v1/overview',publish+'accounts',publish+'times'].includes(path));
     const write=method==='POST'&&['/api/v1/login','/api/v1/logout',publish+'labels',publish+'video',
-      publish+'cover',publish+'videos',publish+'times'].includes(path);
+      publish+'cover',publish+'videos',publish+'times',publish+'music'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     if(api)calls.push(method+' '+path);
@@ -245,6 +246,9 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   });
   await t.test('195/196/199: local media validation, cancellation, frames, cover, review and return',async()=>{
     await previewMedia({page,shot,fit,calls,publish});
+  });
+  await t.test('200: switch sample audio, preserve the original video and verify mix levels',async()=>{
+    await previewMusic({page,shot,fit});
   });
   await t.test('197/203: preview local and Beijing time, recover a lost receipt and cancel before due',async()=>{
     const advance=async delta=>{

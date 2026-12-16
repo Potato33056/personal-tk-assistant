@@ -15,6 +15,7 @@ import {publishingProfiles,savePublishingLabels,seedPublishing} from './publishi
 import {receiveSample} from './publishing-media.mjs';
 import {publishingVideos} from './publishing-videos.mjs';
 import {seedPostingTimes,postingTimes,changePostingTime} from './publishing-time.mjs';
+import {musicSamples} from './web-posting-sound.js';
 import {productFlags,productSchema,productSync} from './product-sync.mjs';
 import {badgeRows,changeKeyword,productPage,webRiskCounts} from './product-risk.mjs';
 
@@ -287,7 +288,7 @@ export async function createOperationsService({db, webOrigin, username, password
       'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups',
       'web-publish-model','web-publishing','web-video-model','web-video-reader','web-video-cover','web-video-editor',
       'web-video-data','web-video-stats','web-video-workbook','web-posting-time','web-posting-controls',
-      'web-posting-list','web-posting-settings'].map(name =>
+      'web-posting-list','web-posting-settings','web-posting-music','web-posting-sound'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
@@ -424,6 +425,7 @@ export async function createOperationsService({db, webOrigin, username, password
         }));
       }
       const input = await body(req);
+      if(localPublishing&&pathname==='/api/v1/publishing/music')return json(200,musicSamples(input));
       if(localPublishing&&pathname==='/api/v1/publishing/videos'){
         return json(200,await publishingVideos(db,input));
       }

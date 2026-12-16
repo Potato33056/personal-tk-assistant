@@ -173,6 +173,15 @@
 - 对照[官网发布页](https://vi.91jiguang.com/tk/ads/publish)和[后续公告](https://www.91jiguang.com/changelog?product=hub)，核对 18 个时区、6 个候选时刻、当地日期、北京时间和 5 分钟至 10 天的窗口。模拟排期可在到时前取消。到期只显示未发布。
 - 区分现在发、定时发和收件箱草稿。核对互动开关、推广对象和 AI 标记的本机预览。真实直发、草稿与排期回执、发布 ID 和断开后的历史仍待核。详见[交接](operations-same-account-handoff.md#ops-posting-time)和[验收](ui-acceptance-checklist.md#ops-posting-time)。
 
+<a id="review-posting-music"></a>
+
+## 第二十六批 · 商用音乐控件与本机试听
+
+2026-12-16。200 改为部分实现。已完成 119 项，剩 87 项，其中 15 项尚未实现。没有把测试音当作真实曲库，也没有改变最早 95 项的范围。
+
+- 依据[官网后续更新](https://www.91jiguang.com/changelog?product=hub)和[发布页](https://vi.91jiguang.com/tk/ads/publish)的可见控件，按国家选曲，单曲试听、换曲与移除。音乐和视频原声各为 0 至 100，均为 0 不能进入确认。
+- 本机只生成模拟测试音，数值用于确认预览。真实曲目、地区授权、曲库时效和平台最终混音未核。见[实现](operations-same-account-handoff.md#ops-posting-music)与[验收](ui-acceptance-checklist.md#ops-posting-music)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+2026-12-16 · [TK 运营中心本机试听](operations-same-account-handoff.md#ops-posting-music)已验选择、换曲、移除和音量设置，200 部分实现。累计 119 项，剩 87 项，真实曲库与平台成片未核。
+
 2026-12-16 · [TK 运营中心发布时区与确认](operations-same-account-handoff.md#ops-posting-time)已验模拟排期与取消，197 部分实现，203 仍待原始回执。累计 119 项，剩 87 项。没有真实发布。
 
 2026-12-16 · [TK 运营中心视频数据](operations-same-account-handoff.md#ops-video-data)完成 201，累计 119 项，剩 87 项。已核过本机模拟数据和 Excel 中的逐行配图。正式账号授权与真实统计来源仍归 194。

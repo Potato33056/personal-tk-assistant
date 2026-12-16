@@ -172,9 +172,26 @@
 .operations .pub-post-options summary { cursor:pointer; line-height:1.6; color:var(--ink); font-weight:600 }
 .operations .pub-post-options summary small { padding-inline-start:8px; font-weight:400; color:var(--muted) }
 .operations .pub-post-options > div { display:grid; gap:6px; margin-top:12px }
-.operations .pub-post-options .pub-checks { display:flex; align-items:flex-start; gap:6px 14px; flex-wrap:wrap }
+.operations :is(.pub-post-options,.pub-music) .pub-checks { display:flex; align-items:flex-start; gap:6px 14px; flex-wrap:wrap }
 .operations .pub-post-options label { display:flex; gap:6px; align-items:center; min-width:0; min-height:30px; cursor:pointer }
 .operations .pub-post-options input[type=checkbox] { width:16px; height:16px; flex-shrink:0; min-height:0; margin:0; accent-color:var(--accent) }
 .operations .pub-post-options label:has(input:disabled) { color:var(--muted); cursor:default }
 .operations .pub-post-options [data-choose-promotion] { color:var(--danger) }
 .operations .pub-post-options [data-disabled-grants]:empty { display:none }
+.operations .pub-music, .operations .pub-music [data-music-chooser], .operations .pub-sliders {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:10px; align-items:center; min-width:0;
+}
+.operations .pub-music { border-top:1px solid var(--line); padding-top:var(--web-gap) }
+.operations .pub-music :is(.pub-song,h3) small { font-weight:400; font-size:13px; color:var(--muted) }
+.operations .pub-music .pub-song { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding-block:8px }
+.operations .pub-song > div:first-child { flex:1 1 145px }
+.operations .pub-song small { display:block; margin-top:3px }
+.operations .pub-song + .pub-song { border-top:1px solid var(--line) }
+.operations .pub-music [data-music-chooser] { background:var(--accent-wash); border-radius:var(--xg-control-radius,7px); padding:12px }
+.operations .pub-music [data-music-chooser] select { width:min(160px,100%) }
+.operations .pub-music [data-no-track] { justify-self:end }
+.operations .pub-music [aria-pressed=true] { background:var(--accent-wash); border-color:currentColor; color:var(--accent) }
+.operations .pub-sliders input[type=range] { padding:0; accent-color:var(--accent); width:100%; min-height:30px }
+.operations .pub-sliders output { color:var(--accent); font-variant-numeric:tabular-nums }
+.operations [data-music-status] { margin:0 }
+.operations [data-music-status]:empty { display:none }

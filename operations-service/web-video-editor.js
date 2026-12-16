@@ -5,6 +5,7 @@ import {coverControls,mountCover} from './web-video-cover.js';
 import {getFrame,readVideo,releaseVideo,sendSample} from './web-video-reader.js';
 import {mountPostingControls} from './web-posting-controls.js';
 import {mountPostSettings} from './web-posting-settings.js';
+import {mountMusic} from './web-posting-music.js';
 
 const editor=`<section class="ops-panel pub-editor">
   <div class="web-between"><h3>视频素材</h3>
@@ -34,6 +35,7 @@ const editor=`<section class="ops-panel pub-editor">
       <div class="web-between"><small data-topic-count></small><small data-text-count></small></div>
       <div data-caption-preview></div>
       <div data-cover-editor></div>
+      <div data-post-music></div>
       <div data-post-settings></div>
       </div>
       <p role="alert"></p>
@@ -86,17 +88,20 @@ function topicControls(root,recent) {
   return ()=>{accept();return checkCaption(title.value,topics);};
 }
 
-function review({root,openDialog},button,clip,account,caption,choice,timing,options) {
+function review({root,openDialog},button,clip,account,caption,choice,{timing,options,music}) {
   const plan=timing.read(account,clip);
   if(!plan)return;
   const settings=options.read();
   if(settings===null)return;
+  const sound=music.read();
+  if(sound===null)return;
   const dialog=openDialog(root,button,'确认视频信息',`<div class="pub-review">
     <div class="pub-thumb"><div data-confirm-cover></div><small>主页封面 · ${e(choice.text)}</small></div>
     <div class="pub-fields"><h3>发到</h3><p>${e(publishingName(account))}</p>
       <h3>什么时候</h3><p data-confirm-time>${e(plan.label)}</p>
       <h3>视频</h3><p>${e(clip.name)} · ${clip.seconds.toFixed(1)} 秒</p>
       <h3>标题和话题</h3><p class="web-original" data-confirm-caption>${e(caption||'未填写')}</p>
+      <h3>音乐</h3><p data-confirm-music>${e(sound)}</p>
       <h3>其他</h3><p data-confirm-options>${e(settings)}</p>
       <small>${plan.mode==='later'?'只记录本机模拟排期。到点前可取消，不会发布。':'仅本机预览。未连接 TikTok，不能提交发布或草稿。'}</small>
       <p role="alert" data-time-error></p>
@@ -119,10 +124,12 @@ export function mountVideoEditor(ctx) {
   const loading=at('.pub-loading'),progress=at('progress'),status=at('[data-media-status]'),retry=at('[data-retry-video]');
   const caption=topicControls(root,ctx.recentTopics);
   const options=mountPostSettings(at('[data-post-settings]'));
+  const music=mountMusic(at('[data-post-music]'),ctx,player);
   const timing=mountPostingControls(at('[data-posting-time]'),ctx,{
-    account:options.account,
+    account:profile=>{options.account(profile);music.account(profile);},
     mode:key=>{
       const inbox=key==='inbox';
+      if(inbox)music.clear();
       at('[data-post-edit]').hidden=inbox;
       next.textContent=inbox?'发到草稿箱':'下一步，确认';
       next.disabled=inbox;
@@ -140,7 +147,7 @@ export function mountVideoEditor(ctx) {
   };
   const busy=value=>{
     loading.hidden=!value;next.disabled=value||at('[data-post-edit]').hidden;pick.disabled=value;
-    if(value)progress.removeAttribute('value');
+    if(value){progress.removeAttribute('value');music.clear();}
     if(clip)edit.inert=value;
   };
   const cancel=()=>{
@@ -204,11 +211,11 @@ export function mountVideoEditor(ctx) {
       const account=rows.find(r=>r.key===state.publishKey&&!r.reconnect);
       if(!account)throw new Error('请先选择可用的模拟发布账号。');
       checkDuration(clip.seconds,account.maxVideoSeconds);
-      review(ctx,next,clip,account,caption(),cover.read(),timing,options);
+      review(ctx,next,clip,account,caption(),cover.read(),{timing,options,music});
     }catch(err){at('[role=alert]').textContent=err.message;}
   });
   return ()=>{
-    work?.abort();work=null;cover?.stop();timing.stop();
+    work?.abort();work=null;cover?.stop();timing.stop();music.stop();
     releaseVideo(player);drop(clip);clip=cover=failed=null;
   };
 }

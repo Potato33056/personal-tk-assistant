@@ -4,6 +4,15 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-posting-music"></a>
+
+## 2026-12-16 · 本机合成音试听
+
+[第二十六批](operations-phase1-progress.md#review-posting-music) · [实现和边界](operations-same-account-handoff.md#ops-posting-music)。全量离线 1245 项通过，无跳过。含 4 项试听专项。浏览器发布页 8 组流程通过。
+
+- 16 个国家、空列表、拒绝其他账号来源、异常响应、重试、无片段禁止试听。检查两段合成音的 WAV 头、长度、采样值和振幅。浏览器实际解码 8 秒和 10 秒的本机音频，核对播放进度、切换、暂停和地址释放。没有使用麦克风、外部音频或平台上传。
+- 默认 50 和 50，检查 0 和 100、100 和 0、全关拦截、越界和非整数。核对换曲、原声还原、切换账号、草稿、保留标题、封面和原视频地址。已复验排期取消与带图导出，查看 320 紧凑深色与 1440 标准浅色。截图在 `reports/operations-publishing-9jZKyW/`，日志见 `reports/ops-1216-paired/music-*.log`，公开依据见 `reports/ops-evidence-1216-1625/ui-publish-{sound-ay,settings-az,inbox-ba,music-bb}.log`。
+
 <a id="ops-posting-time"></a>
 
 ## 2026-12-16 · 发布当地时间与模拟排期
