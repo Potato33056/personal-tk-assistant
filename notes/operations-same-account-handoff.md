@@ -1,5 +1,16 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-read-tools"></a>
+
+## 2026-12-16 · 外部助手查询本机样例
+
+[第三十五批](operations-phase1-progress.md#review-read-tools) · [使用示例](operations-read-sample.md) · [验收](ui-acceptance-checklist.md#ops-read-tools)。204 改为部分实现。此批晚于 R11。
+
+- 按[官方 Agent 接入指南](https://vi.91jiguang.com/api/v1/agent-guide.md)及[OpenAPI](https://vi.91jiguang.com/api/v1/openapi.json)核对八个 GET 路径、名称、筛选、分页、600 次每分钟每账号的读取限制和 403、409 条件。这些是官网文档证据。插件 v3.3.2 未据此新增授权按钮。
+- `read-mcp.mjs` 只接受显式的 `--sample`。客户端遵循 [MCP 标准输入输出](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)和[工具调用](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)。查询由进程内模拟服务解析 GET 和独立临时授权，共用网页的演示模型、评价口径、截止时间、商品和财务筛选。不监听端口、不读线上数据库、不写账号信息，不向模型暴露令牌。
+- 只对当前模拟授权的站点计算各项计数、筛选和明细，品牌词是共享示例。只给金额、时间等必要信息，不传买家姓名、评价正文、订单、收款人、设备、请求头或快照。资金明细要求一对原样的店铺 ID 和地区，找不到唯一站点就拒绝。
+- 文档没有定义 data 内所有字段。本机返回标明 sample，未编造积分余额，未验证真实响应、账号授权签发和撤销时点。多余参数和不适用的筛选组合由星轨模拟拒绝，该限制只适用于本机。
+
 <a id="ops-rating-rows"></a>
 
 ## 2026-12-16 · 店铺行与概览的差评率、抽屉分页

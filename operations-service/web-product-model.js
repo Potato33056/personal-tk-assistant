@@ -69,19 +69,21 @@ export function penaltyProductsFor(shop,products,{demo=false}={}) {
   return links;
 }
 
-export function catalogView(data,view) {
+// The local read-only client uses the same filters before applying its own
+// documented page sizes. The website still selects one penalty tab at a time.
+export function catalogView(data,view,{paginate=visibleRows,allPenalties=false}={}) {
   const term=String(view.keyword||'').trim().toLowerCase();
   if(view.page==='keywords') {
     const rows=data.keywords.filter(k=>(!view.audience||k.audience===view.audience)&&
       (!view.audit||view.audit===k.audit)&&has(term,[k.keyword,k.created_by]));
-    return visibleRows(rows,view,20);
+    return paginate(rows,view,20);
   }
   if(view.page==='penalty-library') {
     const regions=[...new Set(data.brands.map(b=>b.region).filter(Boolean))];
     const rows=data.brands.filter(b=>(!view.status||(view.status==='ignored')===b.ignored)&&
       (!view.region||view.region===(b.region||'global'))&&has(term,[b.keyword]));
     if(view.sort==='occurrences')sortBy(rows,b=>b.occurrences,view,view.direction==='asc');
-    return {...visibleRows(rows,view,50),regions};
+    return {...paginate(rows,view,50),regions};
   }
   // Keep the stored catalog and badge evidence intact. Only an explicit
   // request for a shelved site may show its own historical rows.
@@ -97,7 +99,7 @@ export function catalogView(data,view) {
     const rows=scoped.filter(p=>p.catalog && p.removed===(view.removed==='1') && matches(p));
     if(view.sort==='price')sortBy(rows,p=>p.min_price==null?null:Number(p.min_price),view);
     else sortBy(rows,p=>p.create_time||null,view.sort==='created'?view:{});
-    return {...visibleRows(rows,view,20),...(history?{history:true}:{}),sites,synced:sites.filter(s=>s.completedAt).length,
+    return {...paginate(rows,view,20),...(history?{history:true}:{}),sites,synced:sites.filter(s=>s.completedAt).length,
       active:view.shop ? siteMap.get(view.shop)?.active ?? null :
         sites.some(s=>s.completedAt)?sites.reduce((n,s)=>n+(s.active||0),0):null,
       tooMany:sites.filter(s=>s.tooMany).length};
@@ -107,7 +109,7 @@ export function catalogView(data,view) {
   const risks=scoped.filter(p=>p.risk);
   const byViolation=p=>Boolean(p.penalty)===(view.penalized==='1');
   const byRemoved=p=>view.include==='1'||p.removed===false;
-  const filtered=risks.filter(byViolation);
+  const filtered=allPenalties?risks:risks.filter(byViolation);
   const listed=risks.filter(byRemoved);
   const rows=filtered.filter(p=>byRemoved(p) && (!view.level||p.level===view.level) && matches(p));
   if(view.sort==='level')sortBy(rows,p=>weight[p.level],view);
@@ -117,7 +119,7 @@ export function catalogView(data,view) {
     totals.detected=0;
     totals.last=data.demoCheckedAt;
   }
-  return {...visibleRows(rows,view,20),...(history?{history:true}:{}),totals,
+  return {...paginate(rows,view,20),...(history?{history:true}:{}),totals,
     counts:[listed.filter(p=>!p.penalty).length,listed.filter(p=>p.penalty).length,
       filtered.filter(p=>p.removed===false).length,filtered.length]};
 }
