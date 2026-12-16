@@ -5,6 +5,7 @@ import path from 'node:path';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 import {operationsShopKey} from '../src/operations-model.js';
 import {downloadHealthWorkbook} from './operations-health-workbook.mjs';
+import {demoShops} from '../operations-service/web-demo.js';
 
 const origin='https://operations-health.invalid';
 const root=path.resolve(process.argv.includes('--source')?'src':'dist');
@@ -349,6 +350,36 @@ try{
   assert.match(await row(a).innerText(),/差评 1 · 中评 — · 好评 —/);
   const order=()=>page.locator('[data-health-shop]').evaluateAll(nodes=>nodes.map(node=>node.dataset.healthShop));
   assert.deepEqual(await order(),[a.key,b.key,c.key]);
+  // Seven public sample pairs plus one shop without a rate. No login,
+  // fixture write or source-store calculation is required for this check.
+  const published=demoShops(now).map(({sample,...s})=>s);
+  await page.evaluate(examples=>{
+    opsFixture.prior=opsFixture.shops.splice(0,opsFixture.shops.length,...examples);
+    opsFixture.summary={basic_negative_review_rate:40/1183};
+  },published);
+  await action('refresh-shared').click();
+  await row(published[0]).getByText('差评率 0.77%',{exact:true}).waitFor();
+  assert.equal((await metrics())['差评率'],'3.4%');
+  const sampleOrder=async()=> (await order()).map(k=>k.slice(5));
+  assert.deepEqual(await sampleOrder(),['VN','PH','ID','MY','TH','US','SG','GB']);
+  await action('sort').click();
+  assert.deepEqual(await sampleOrder(),['SG','US','TH','MY','ID','PH','VN','GB']);
+  await action('sort').click();
+  await page.evaluate(()=>opsFixture.currentShopKey='demo-TH');
+  await action('refresh-shared').click();
+  await page.locator('[data-health-shop]').first().filter({hasText:published[3].name}).waitFor();
+  assert.deepEqual(await sampleOrder(),['TH','VN','PH','ID','MY','US','SG','GB']);
+  const sampleBook=await downloadHealthWorkbook(page,8);
+  downloads++;
+  assert.deepEqual(sampleBook.summary.map(r=>r[0]),published.map(s=>s.name));
+  assert.deepEqual(sampleBook.summary.map(r=>r[7]),['0.77%','1.5%','4.2%','3.4%','6.0%','10.7%','5.6%','—']);
+  assert.equal(sampleBook.details.length,40);
+  await screenshots('reviews-seven-sites');
+  await page.evaluate(()=>{
+    opsFixture.shops.splice(0,opsFixture.shops.length,...opsFixture.prior);
+    delete opsFixture.prior;
+    opsFixture.currentShopKey='';
+  });
   await page.evaluate(()=>{
     opsFixture.summary={basic_negative_review_rate:.018};
     opsFixture.shops[0].basic_negative_review_rate=0;
@@ -495,7 +526,7 @@ try{
       'largest-group score bars including empty scope','safe formatted advice, empty, escape, focus and sign-out',
       'ignore/restore only checked shop','health setting off/on','late overview after sign out',
       'global totals vs distribution vs list','known and unknown shop status','shop sync and sorting metrics',
-      'ordinary rate sorting with missing, nonzero and zero values','explicit actionable and risk fields only',
+      'ordinary rate sorting with missing, nonzero and zero values','seven published rate pairs, pin, both directions and actual workbook','explicit actionable and risk fields only',
       'no shared buyer names in details or export','typed appeal label and numeric fallback','review issue counts and ratios']};
   await fs.writeFile(path.join(out,'result.json'),JSON.stringify(report,null,2));
   console.log(report);

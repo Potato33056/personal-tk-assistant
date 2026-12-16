@@ -1,3 +1,5 @@
+import {hasPaymentTime, withdrawalType} from './web-finance-status.js';
+
 // Trust only normalized financial values, even for an authenticated device.
 // Reject conflicting records before replacing any part of a retained snapshot.
 const record = raw => raw && typeof raw === 'object' && !Array.isArray(raw);
@@ -132,19 +134,19 @@ export function mergeFinance(previous, group, observedAt, value) {
 
 // Web lists only require withdrawal indicators and the amounts/dates of paid
 // records. Identifiers, statement references and other rows are loaded on demand.
-export function publicShopSummary(summary, web) {
+export function publicShopSummary(summary, web, now=Date.now()) {
   if (!summary) return;
   const {deposit, funds, ...result} = summary;
   if (!web) return result;
   if (deposit?.value) {
     const {deposit_flows, deposit_refunds, ...value} = deposit.value;
-    if (deposit_flows) value.withdrawals = deposit_flows.filter(row => String(row.flow_type) === '4')
+    if (deposit_flows) value.withdrawals = deposit_flows.filter(withdrawalType)
       .map(({status,create_time,quote_amount}) => ({status,create_time,quote_amount}));
     result.deposit = {...deposit, value};
   } else if (deposit) result.deposit = deposit;
   if (funds?.value) {
     const value = {...funds.value.funds};
-    if (value.payouts) value.payouts = value.payouts.filter(row => row.paid_at)
+    if (value.payouts) value.payouts = value.payouts.filter(row=>hasPaymentTime(row) && row.paid_at<=now)
       .map(({paid_at, amount, currency}) => ({paid_at, amount, currency}));
     result.funds = {...funds, value:{funds:value}};
   } else if (funds) result.funds = funds;

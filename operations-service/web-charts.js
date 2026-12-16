@@ -1,6 +1,6 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
-import {operationsTimestamp} from '../src/operations-model.js';
-import {appealLabel, completeSection, pageUrl, punishments, regionName, shopName} from './web-filters.js';
+import {operationsTimestamp, canStartAppeal} from '../src/operations-model.js';
+import {appealLabel, appealFilterLabel, completeSection, pageUrl, punishments, regionName, shopName} from './web-filters.js';
 import {when} from './web-table.js';
 
 const day = 86_400_000;
@@ -89,9 +89,10 @@ function bars(groups,filters) {
 export function deadlineText(record,now,{wholeDays=false}={}) {
   const until = operationsTimestamp(record.appeal_deadline);
   if (!until || !Number.isFinite(new Date(until).getTime())) return '';
-  if (record.can_appeal!==true) {
-    if(record.appeal_status_label==='申诉中')return '申诉中，等结果';
-    if(['申诉成功','申诉失败（不可再申诉）','已过期'].includes(record.appeal_status_label))return '申诉已结束';
+  if (canStartAppeal(record)!==true) {
+    const label=appealFilterLabel(record);
+    if(label==='申诉中')return '申诉中，等结果';
+    if(['申诉成功','申诉失败（不可再申诉）','已过期'].includes(label))return '申诉已结束';
     return '';
   }
   const left = until-now;

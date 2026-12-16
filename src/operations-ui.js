@@ -1,4 +1,4 @@
-import {operationsPending, operationsTimestamp} from './operations-model.js';
+import {operationsPending, operationsTimestamp, appealStatusText} from './operations-model.js';
 
 const escapes = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
 export const operationsEscape = value => String(value ?? '').replace(/[&<>"']/g, match => escapes[match]);
@@ -53,7 +53,7 @@ function shopRows(shops) {
 function details(record, type) {
   if (type === 'violations') {
     return `<dl><dt>原因</dt><dd>${e(record.reason || '—')}</dd><dt>处罚</dt><dd>${e(record.punishment || '—')}</dd>
-      <dt>申诉状态</dt><dd>${e(record.appeal_status_label ?? record.appeal_status ?? '—')}</dd>
+      <dt>申诉状态</dt><dd>${e(appealStatusText(record) ?? record.appeal_status ?? '—')}</dd>
       <dt>申诉截止</dt><dd>${e(formatTime(record.appeal_deadline))}</dd><dt>官方建议</dt><dd>${e(record.suggestion || '—')}</dd>
       <dt>违规记录 ID</dt><dd>${e(record.record_id)}</dd></dl>`;
   }

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 02、07、29。** 运营中心[第十六批](operations-phase1-progress.md#review-public-status)完成 69、72、140、148，合计 106 / 206。[依据和兼容范围](operations-same-account-handoff.md#ops-public-status)及[验收](ui-acceptance-checklist.md#ops-public-status)均晚于 R8。
+
 **2026-12-16 · 总表 02、07、29 的演示导出。** [一期 93](operations-phase1-progress.md#review-csv-scope)及增补 142、153 已按演示状态提供登录和安装引导，实际文件格式与跨页范围仍待核。见[交接](operations-same-account-handoff.md#ops-csv-scope)与[验收](ui-acceptance-checklist.md#ops-csv-scope)。
 
 **2026-12-16 · 总表 02、07、29、30 的 R8 本机更新包。** 版号 `0.2.118.8`，基于 `a08d080`，实测 R6、R7 测试副本升级、备份、重开、登录及十五页。见[说明](operations-same-account-handoff.md#ops-r8-local)与[复验](ui-acceptance-checklist.md#ops-r8-local)。仍保留比特 R5 和广州服务。

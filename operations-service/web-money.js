@@ -1,4 +1,5 @@
 import {operatingStatus} from './web-metrics.js';
+import {flowStatus, hasPaymentTime, withdrawalType} from './web-finance-status.js';
 
 // Money is a signed integer in 1/10000 of the original currency. Conversion is
 // optional. A payment's historical exchange rate never prices today's balance.
@@ -42,16 +43,16 @@ export function months(now) {
 function withdrawals(value,balance,retained) {
   if (!value) return {state:'unknown'};
   const account = value.deposit_account;
-  const group = value.withdrawals ?? value.deposit_flows?.filter(row=>String(row.flow_type)==='4');
+  const group = value.withdrawals ?? value.deposit_flows?.filter(withdrawalType);
   if (!account?.opened) return {state:account?.opened === false ? 'none' : 'unknown'};
   if (!group) return {state:'unknown'};
-  // Flow type 4 identifies withdrawals. A numeric status has no verified
-  // success mapping. A refund or a negative amount alone is never evidence.
-  const last = group.filter(r=>r.status==='成功').sort((a,b)=>(b.create_time||0)-(a.create_time||0))[0];
+  // The list projection contains type 4 only. A refund or a negative amount
+  // alone is never evidence of a withdrawal.
+  const last = group.filter(r=>flowStatus(r)==='成功').sort((a,b)=>(b.create_time||0)-(a.create_time||0))[0];
   const amount = units(last?.quote_amount);
   // A retained flow can be displayed with its original date, but it cannot
   // establish the withdrawal state of a newer account balance.
-  const state = retained || account.flows_error || group.some(r=>!['成功','失败'].includes(r.status)) || value.flows_capped ? 'unknown' :
+  const state = retained || account.flows_error || group.some(r=>!['成功','失败'].includes(flowStatus(r))) || value.flows_capped ? 'unknown' :
     !last ? 'none' : balance === 0n ? 'full' : balance > 0n ? 'part' : 'unknown';
   return {state, last, recent:amount == null ? null : amount < 0n ? -amount : amount};
 }
@@ -78,7 +79,7 @@ function sum(list,key) {
 
 function paidDuring(list, start, end, rates, coverage) {
   if (!Array.isArray(list)) return {sum:null, count:null};
-  const paid = list.filter(row=>row.paid_at >= start && row.paid_at < end);
+  const paid = list.filter(row=>hasPaymentTime(row) && row.paid_at >= start && row.paid_at < end);
   // The statement and the retained payouts can come from different months.
   // A positive observation is still useful even if the initiation window is
   // partial. No rows outside that window give no evidence for a zero.
@@ -106,7 +107,7 @@ export function fundsRow(shop, period, rates) {
   const coverage={since,capped,now:period.now,observedAt:entry?.fieldObservedAt?.payouts ?? entry?.observedAt};
   const current = paidDuring(payouts,period.thisMonth,period.now+1,rates,coverage);
   const previous = paidDuring(payouts,period.lastMonth,period.thisMonth,rates,coverage);
-  const latest = payouts?.filter(row=>row.paid_at > 0 && row.paid_at <= period.now).sort((a,b)=>b.paid_at-a.paid_at)[0];
+  const latest = payouts?.filter(row=>hasPaymentTime(row) && row.paid_at <= period.now).sort((a,b)=>b.paid_at-a.paid_at)[0];
   return {shop,entry,status:operatingStatus(shop),currency,transit,unsettled,estimate:toCny(transit,currency,rates),
     current,previous,latest,since,capped, synced:entry?.fieldObservedAt?.statement ?? (statement ? entry.observedAt : null),
     currentSum:current.sum,previousSum:previous.sum,

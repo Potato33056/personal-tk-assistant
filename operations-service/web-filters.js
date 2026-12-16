@@ -1,4 +1,4 @@
-import {operationsTimestamp} from '../src/operations-model.js';
+import {operationsTimestamp, appealStatusText} from '../src/operations-model.js';
 import {shopState} from '../src/operations-ui.js';
 import {healthCountryName} from '../src/shop-health-model.js';
 import {healthScore, linkCount, storeLabels, webMetrics} from './web-metrics.js';
@@ -25,9 +25,14 @@ const fields = {home:[...common,'groupSort','groupDirection'], intro:[], shops:[
 const day = 86400000;
 const paramName = key => key === 'period' ? 'days' : key;
 export const appealOptions = ['未申诉','申诉中','申诉成功','申诉失败（可再申诉）','申诉失败（不可再申诉）','已过期','无需申诉'];
-export const isPending = record => ['未申诉','申诉中','申诉失败（可再申诉）','可再次申诉'].includes(record.appeal_status_label);
+// Filters use short labels. The drawer and the extension show the full text.
+const shortLabels=new Map([['申诉失败（可以再次申诉）','申诉失败（可再申诉）'],
+  ['申诉失败（无法再次申诉）','申诉失败（不可再申诉）']]);
+const shortLabel = label => shortLabels.get(label) || label;
+export const appealLabel = record => appealStatusText(record) || (record.appeal_status == null ? '—' : '代码 ' + record.appeal_status);
+export const appealFilterLabel = record => shortLabel(appealLabel(record));
+export const isPending = record => ['未申诉','申诉中','申诉失败（可再申诉）','可再次申诉'].includes(appealFilterLabel(record));
 export const isSevere = record => record.type === '严重违规';
-export const appealLabel = record => record.appeal_status_label || (record.appeal_status == null ? '—' : '代码 ' + record.appeal_status);
 export const officialName = shop => shop.summary?.identity?.value?.shop_name || shop.name || shop.sellerId || '—';
 export const shopName = shop => shop.remark || officialName(shop);
 export const shopCode = shop => shop.summary?.identity?.value?.shop_code || shop.shopCode;
@@ -64,7 +69,7 @@ export function violationReasons(violations) {
   return [...counts].sort(([a,x],[b,y])=>y-x||a.localeCompare(b,'zh-CN'))
     .map(([reason,count])=>[reason,reason+'（'+count+'）']);
 }
-export const knownAppeal = record => appealOptions.includes(record.appeal_status_label) || isPending(record);
+export const knownAppeal = record => appealOptions.includes(appealFilterLabel(record)) || isPending(record);
 export const completeSection = section => Array.isArray(section?.records) && section.complete !== false && !(section.total > section.records.length);
 export const completeAppeals = section => completeSection(section) && section.records.every(knownAppeal);
 const time = (record,key) => operationsTimestamp(record[key]);
@@ -78,6 +83,7 @@ export function readView(url) {
   if (page === 'shops' && view.shelved !== '1') view.shelved = '';
   if (page === 'ads/publish' && !['data','accounts'].includes(view.tab)) view.tab='';
   if (page === 'violations') {
+    view.appeal = shortLabel(view.appeal);
     if (!['3','30'].includes(view.dueDays)) view.dueDays = '';
     if (!['7','30','90'].includes(view.period)) view.period = '';
     if (view.dueDays && !view.direction && view.sort!=='created') view.sort = 'deadline';
@@ -110,7 +116,7 @@ function filterViolations(metrics, view, now) {
     const created = time(r,'create_time');
     if (view.period && !(created > 0 && created >= now - Number(view.period) * day && created <= now)) return false;
     if (view.kind === 'severe' && !isSevere(r)) return false;
-    if (view.appeal === 'pending' ? !isPending(r) : view.appeal && appealLabel(r) !== view.appeal) return false;
+    if (view.appeal === 'pending' ? !isPending(r) : view.appeal && appealFilterLabel(r) !== shortLabel(view.appeal)) return false;
     if (view.punishment && !matchesPenalty(r,view.punishment))return false;
     if (view.reason && r.reason !== view.reason) return false;
     if(contains(term, [r.type, r.violation_type, r.reason, r.product_id, r.record_id]))return true;

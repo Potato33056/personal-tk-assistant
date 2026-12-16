@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-16 · 运营中心状态核对。** [新增完成 69、72、140、148](notes/operations-phase1-progress.md#review-public-status)。修复未到账记录进入月回款，核对七站申诉状态、普通率排序与保证金抽屉。更新时同步服务和插件。详见[证据与范围](notes/operations-same-account-handoff.md#ops-public-status)及[验证](notes/ui-acceptance-checklist.md#ops-public-status)。
+
 **2026-12-16 · 演示导出提示。** 违规记录和两页资金按访客、已登录无店铺两种情况引导。已绑定账户的网页 CSV 及私服规则仍待核。见[演示边界](notes/operations-same-account-handoff.md#ops-csv-scope)和[验收](notes/ui-acceptance-checklist.md#ops-csv-scope)。
 
 **2026-12-16 · R8 本机测试包。** [启动与升级](notes/operations-same-account-handoff.md#ops-r8-local)和[实包验收](notes/ui-acceptance-checklist.md#ops-r8-local)。网页使用本机 18438，配套扩展为 `0.2.118.8`。R7 仍可单独使用。见[206 项进度变化](notes/operations-inventory.md#r8-progress)。

@@ -6,6 +6,7 @@ import {renderWebsite} from '../operations-service/web-dashboard.js';
 import {homeDeposits} from '../operations-service/web-finance.js';
 import {mergeFinance,publicShopSummary} from '../operations-service/finance-summary.mjs';
 import {units,money,toCny,months,depositRow,financeScope,fundsRow} from '../operations-service/web-money.js';
+import {flowType,flowStatus,withdrawalSucceeded,paymentLabel} from '../operations-service/web-finance-status.js';
 const now=Date.UTC(2026,11,15);
 const shops=demoShops(now);
 const query=(page,options={},list=shops,demo=true)=>websiteScope(list,readView(new URL(pageUrl(page,options),'https://test.invalid')),now,{demo});
@@ -261,6 +262,49 @@ test('132/133/146/152 per-field clocks still mark older data without a repeated 
   assert.match(status,/退款沿用上次/);
 });
 
+test('132/137/140: the 11 sample flows agree with the signed-in list projection and drawer',()=>{
+  const flows=shops.flatMap(shop=>shop.summary.deposit.value.deposit_flows.map(row=>[shop.region,row]));
+  assert.equal(flows.length,11);
+  assert.deepEqual(flows.filter(([,row])=>row.flow_type!==1)
+    .map(([site,r])=>[site,r.flow_sub_type,flowType(r),flowStatus(r),withdrawalSucceeded(r)]).sort(),[
+    ['GB',40,'提现','成功',true],['MY',20,'冻结/扣款','成功',false],['PH',21,'冻结/扣款','待处理',false],
+    ['SG',40,'提现','成功',true],['SG',40,'提现','失败',false]].sort());
+  assert.equal(flows.filter(([,row])=>flowType(row)==='充值' && flowStatus(row)==='成功').length,6);
+  for(const shop of shops) {
+    const projected=publicShopSummary(shop.summary,true).deposit;
+    const a=depositRow(shop),b=depositRow({summary:{deposit:projected}});
+    assert.deepEqual([a.state,a.recent,a.last?.create_time],[b.state,b.recent,b.last?.create_time]);
+    assert.doesNotMatch(JSON.stringify(projected),/flow_id|refund_id|payment_method|statement_id/);
+  }
+});
+
+test('137–140: only type 4 + status 3 or the equivalent legacy label confirms a withdrawal',()=>{
+  const shop=structuredClone(shops.at(-1));
+  const data=shop.summary.deposit.value;
+  for(const [flow_type,status,label,state] of [
+    [4,3,'成功','full'],['4','3','成功','full'],[4,'成功','成功','full'],[4,2,'待处理','unknown'],
+    [4,4,'失败','none'],[4,'失败','失败','none'],[4,0,0,'unknown'],[4,null,'—','unknown'],
+    [4,'03','03','unknown'],[4,23,23,'unknown'],[5,3,'成功','none'],[2,3,'成功','none']
+  ]) {
+    const flow={flow_type,status,create_time:now-9000,quote_amount:'-50.0000'};
+    data.deposit_flows=[flow];
+    assert.equal(flowStatus(flow),label);
+    assert.equal(withdrawalSucceeded(flow),state==='full');
+    for (const summary of [shop.summary,publicShopSummary(shop.summary,true)]) {
+      const row=depositRow({summary});
+      assert.equal(row.state,state);
+      assert.equal(row.recent,state==='full'?500000n:null);
+    }
+  }
+  for(const [flow_type,label] of [[5,'充值/提现'],[0,'类型 0'],['04','类型 04'],['constructor','类型 constructor'],[null,'—']])
+    assert.equal(flowType({flow_type}),label);
+  data.deposit_flows=[{flow_type:4,status:3},{flow_type:4,status:2}];
+  assert.equal(depositRow(shop).state,'unknown');
+  data.deposit_flows.pop();
+  data.flows_capped=true;
+  assert.equal(depositRow(shop).state,'unknown');
+});
+
 test('137–141: no false withdrawal from refunds, failure or unrecognized numeric status',()=>{
   const shop=structuredClone(shops.at(-1));
   const value=shop.summary.deposit.value;
@@ -332,6 +376,35 @@ test('145,148–152: Beijing success date, December rollover, no payout, unavail
   delete entry.value.funds.payouts;
   assert.equal(read().currentSum,null);
   assert.equal(read().current.count,null);
+});
+
+test('145/148/152: direct and projected records reject conflicting status even with a success timestamp',()=>{
+  const period=months(now);
+  const sample=shops.flatMap(s=>s.summary.funds.value.funds.payouts);
+  assert.equal(sample.length,85);
+  assert.ok(sample.every(r=>r.payment_status===20 && paymentLabel(r,now)==='已到账'));
+  const payment=(payment_status,paid_at,amount='500.0000')=>({payment_status,paid_at,amount,currency:'CNY'});
+  const payouts=[payment(20,period.thisMonth-1,'1.0000'),payment(20,period.thisMonth,'2.0000'),
+    payment(0,now-1),payment(10,period.thisMonth-1),payment(99,now),payment(null,now),
+    payment(20,null),payment(20,now+1),payment(20,0)];
+  const entry={observedAt:now,value:{funds:{payouts,payouts_since:period.lastMonth}}};
+  const summary={funds:entry};
+  const list=publicShopSummary(summary,true,now);
+  assert.deepEqual(list.funds.value.funds.payouts.map(r=>r.amount),['1.0000','2.0000']);
+  assert.equal(publicShopSummary(summary,true,now+1).funds.value.funds.payouts.length,3);
+  assert.equal(payouts.length,9);
+  assert.doesNotMatch(JSON.stringify(list),/payment_status|payment_id/);
+  for (const data of [summary,list]) {
+    const row=fundsRow({summary:data},period);
+    assert.equal(row.current.count,1);
+    assert.equal(row.previous.count,1);
+    assert.equal(row.currentSum,20000n);
+    assert.equal(row.previousSum,10000n);
+    assert.equal(row.latest.paid_at,period.thisMonth);
+  }
+  assert.deepEqual(payouts.map(r=>paymentLabel(r,now)),['已到账','已到账','未到账','未到账','未到账','待核对','待核对','待核对','待核对']);
+  assert.equal(paymentLabel({paid_at:now},now),'已到账');
+  assert.equal(paymentLabel({paid_at:now,payment_status:10},now),'未到账');
 });
 
 test('103/130: a successful unopened account without a currency stays distinct from a missing snapshot',()=>{

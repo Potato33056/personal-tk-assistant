@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {operationsShopKey} from '../src/operations-model.js';
+import {operationsShopKey,canStartAppeal} from '../src/operations-model.js';
+import {sharedHealthShop,healthExportSheets} from '../src/shop-health-model.js';
 import {appealLabel, pageUrl, readView, websiteScope} from '../operations-service/web-filters.js';
 import {demoShops} from '../operations-service/web-demo.js';
 import {renderWebsite} from '../operations-service/web-dashboard.js';
@@ -145,6 +146,56 @@ test('creation periods include the lower boundary, reject future and missing dat
     assert.equal(parsed.period, '');
     assert.equal(parsed.dueDays, '');
   }
+});
+
+test('70/72/88: all 42 published regional codes agree across the website, filters and extension workbook',()=>{
+  const list=demoShops(now);
+  const expected={
+    US:[1,6,2,3,5,4], TH:[1,1,1,1,8,5,3,4,5,3], MY:[1,6,2,1,5,3],
+    PH:[1,2,8,5,3,4,6,5], VN:[4,8,5,5,4,6,5], SG:[6,3], ID:[6,1,3], GB:[]
+  };
+  const labels={1:'未申诉',2:'申诉中',3:'申诉成功',4:'申诉失败（无法再次申诉）',
+    5:'已过期',6:'无需申诉',8:'申诉失败（可以再次申诉）'};
+  const find=appeal=>scope(list,'violations',{appeal});
+  for (const s of list) {
+    const raw=s.snapshot.violations.records;
+    assert.deepEqual(raw.map(r=>r.appeal_status),expected[s.region],s.region);
+    const text=expected[s.region].map(code=>labels[code]);
+    assert.deepEqual(raw.map(appealLabel),text);
+    const sheets=healthExportSheets([sharedHealthShop(s)],'violations');
+    assert.deepEqual(sheets[1].data.map(r=>r['申诉状态']),text);
+  }
+  for(const [code,count] of [[1,9],[2,3],[3,7],[4,5],[5,9],[6,6],[8,3]]){
+    const picked=find(labels[code]);
+    assert.equal(picked.total,count);
+    assert.ok(picked.rows.every(({record})=>record.appeal_status===code));
+  }
+  assert.equal(find('申诉失败（可再申诉）').total,3);
+  assert.equal(find('申诉失败（不可再申诉）').total,5);
+  const pending=find('pending');
+  assert.equal(pending.total,15);
+  assert.equal(pending.metrics.due30.length,12);
+  assert.equal(pending.metrics.due3.length,4);
+  assert.ok(pending.metrics.due30.every(({record})=>[1,8].includes(record.appeal_status)));
+});
+
+test('72: unknown codes, explicit denials, pending review and time boundaries remain distinct',()=>{
+  const record=(code,days,allow)=>({record_id:String(code)+'-'+days,appeal_status:code,appeal_deadline:now+days*day,
+    ...(allow==null?{}:{can_appeal:allow})});
+  const violations=[record(1,30),record(8,3),record(2,1,true),record(4,2,true),record(8,9,false),
+    record(0,2),record(7,2),record(3,1),record(5,1),record(6,1),record(1,0),record(1,31),record('1',1)];
+  const account=shop('1',{violations});
+  const {metrics}=scope([account],'violations',{});
+  assert.deepEqual(metrics.due30.map(x=>x.record.record_id),['1-1','8-3','1-30']);
+  assert.deepEqual(metrics.due3.map(x=>x.record.record_id),['1-1','8-3']);
+  assert.equal(appealLabel({appeal_status:'07'}),'代码 07');
+  assert.equal(appealLabel({appeal_status:7}),'代码 7');
+  assert.equal(appealLabel({appeal_status:0}),'代码 0');
+  assert.equal(appealLabel({appeal_status:8,appeal_status_label:'人工提供的状态'}),'人工提供的状态');
+  assert.equal(canStartAppeal({appeal_status:8,appeal_status_label:'申诉成功',can_appeal:true}),false);
+  assert.equal(canStartAppeal({appeal_status:1,can_appeal:false}),false);
+  assert.equal(canStartAppeal({appeal_status:0,can_appeal:true}),true);
+  assert.equal(canStartAppeal({appeal_deadline:now+day}),undefined);
 });
 
 test('pending appeals depend on explicit labels and keep unknown code zero separately searchable', () => {

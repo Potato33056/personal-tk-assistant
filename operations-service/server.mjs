@@ -74,10 +74,10 @@ const schema = `
   ${productSchema}
 `;
 
-function shopRecord(row, shelved = false, web = false) {
+function shopRecord(row, shelved = false, web = false, at) {
   return {key: row.shop_key, sellerId: row.seller_id, region: row.region, origin: row.origin,
     name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot: row.snapshot,
-    ...(row.summary ? {summary:publicShopSummary(row.summary,web)} : {})};
+    ...(row.summary ? {summary:publicShopSummary(row.summary,web,at)} : {})};
 }
 
 const sellerGrant = key => typeof key === 'string' && /^\d{1,32}(?:[A-Z][A-Z0-9-]{0,15}|-DEFT)$/.test(key);
@@ -95,7 +95,7 @@ async function linkSite(tx, bindingKey, shopKey) {
   await tx.query('UPDATE operations_bindings SET revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
 }
 
-async function overview(db, fixtureMode, web) {
+async function overview(db, fixtureMode, web, at) {
   const {rows} = await db.query(`SELECT o.health_enabled,
     (SELECT json_agg(s ORDER BY s.bound_at, s.shop_key) FROM (
       SELECT shop_key, seller_id, region, origin, name, bound_at, ignored, snapshot,
@@ -122,7 +122,7 @@ async function overview(db, fixtureMode, web) {
     const active = memberships.get(shop.shop_key);
     if (!active) return [shopRecord(shop)]; // Legacy snapshot, no confirmed link yet.
     if (!active.length) return []; // Retain the snapshot in storage after a simulated unbind.
-    return [shopRecord(shop, active.every(grant => grant.shelved), web)];
+    return [shopRecord(shop, active.every(grant => grant.shelved), web, at)];
   });
   if(web && visible.length)await webRiskCounts(db,visible);
   return {healthEnabled, shops:visible, ...(bindings.length ? {bindings} : {})};
@@ -255,7 +255,7 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/web-layout.css','./web-layout.css','text/css; charset=utf-8'],
     ['/web-selection.css','./web-selection.css','text/css; charset=utf-8'],
     ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
-      'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
+      'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-selection','web-selection-tree','web-selection-th','web-ads'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
@@ -373,7 +373,7 @@ export async function createOperationsService({db, webOrigin, username, password
           return json(200, {healthEnabled: (await findOwner()).health_enabled});
         }
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
-          return json(200, await overview(db, fixtureMode, !deviceRoute));
+          return json(200, await overview(db, fixtureMode, !deviceRoute, now()));
         }
         throw fail(404, '接口不存在。');
       }

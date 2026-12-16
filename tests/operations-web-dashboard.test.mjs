@@ -135,10 +135,20 @@ test('68/77/104/123: the published health card and the shop row use separate dis
   }
   assert.equal(card({shop:'demo-GB'}).rate,null);
   assert.equal(card({shop:'demo-SG',unreplied:'1'}).rate,null);
-  assert.equal(card({},samples.slice(0,2)).rate,null);
+  // The public demo computes totals before division, even in a subset
+  // without a preset label. SG + US is 7/542, not the mean of two rates.
+  assert.equal(card({},samples.slice(0,2)).rate,'1.3%');
+  for(let mask=1;mask<128;mask++){
+    const batch=samples.slice(0,7).filter((_,i)=>mask & 1<<i);
+    const count=batch.reduce((sum,s)=>sum+s.snapshot.reviews.records.length,0);
+    const total=batch.reduce((sum,s)=>sum+s.sample.total,0);
+    assert.equal(card({},batch).rate,Number((count*100/total).toFixed(1))+'%');
+    assert.equal(card({},batch,false).rate,null);
+  }
   for(const mutate of [
     s=>{s.key='other';}, s=>{s.sample.total+=1;}, s=>{s.snapshot.reviews.records=[];},
-    s=>{s.snapshot.reviews.complete=false;},s=>{s.ignored=true;}
+    s=>{s.snapshot.reviews.complete=false;},s=>{s.ignored=true;},s=>{s.basic_negative_review_rate=0;},
+    s=>{s.snapshot.reviews.attempt='failed';}
   ]) {
     const edited=structuredClone(samples);
     mutate(edited.find(s=>s.region==='US'));

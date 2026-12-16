@@ -97,7 +97,7 @@ function sampleFunds(region,now,observedAt) {
   const statement={currency,settled_amount:decimal(settled),adjustment_amount:decimal(adjustment),
     paid_amount:decimal(paid),unsettled_amount:decimal(unsettled)};
   const payouts=payments[region].map(([time,amount,settle_amount],i)=>({
-    payment_id:'P-'+region+'-'+i,paid_at:payoutTime(now,'2026-'+time),amount,currency:'CNY',
+    payment_id:'P-'+region+'-'+i,payment_status:20,paid_at:payoutTime(now,'2026-'+time),amount,currency:'CNY',
     settle_currency:currency,settle_amount,exchange_rate:Number(demoRates[currency]).toFixed(6)
   }));
   return {observedAt,value:{funds:{statement,payouts}}};
@@ -148,24 +148,23 @@ function sampleDeposit(region,now,observedAt) {
   const [balance,topUp,when]=deposits[region];
   const frozen=frozenUsd[region]??0;
   const flows=[];
-  function flow(type,status,delta,time) {
+  function flow(type,subType,status,delta,time) {
     const create_time=depositTime(now,time);
-    const record={flow_id:'D-'+region+'-'+flows.length,status,currency,create_time,quote_amount:decimal(delta)};
-    // A descriptive label in the demo does not establish a numeric seller enum.
-    if(type===null)record.sampleType='冻结/扣款';
-    else Object.assign(record,{flow_type:type,payment_amount:decimal(delta*Number(demoRates[currency])),
+    const record={flow_id:'D-'+region+'-'+flows.length,flow_type:type,flow_sub_type:subType,
+      status,currency,create_time,quote_amount:decimal(delta)};
+    if(type!==2)Object.assign(record,{payment_amount:decimal(delta*Number(demoRates[currency])),
       fee:decimal(0),exchange_rate:String(Number(demoRates[currency]))});
     if(type===1)Object.assign(record,{statement_id:'SD-'+region,payment_method_code:'个人网银'});
     flows.push(record);
   }
-  if(region==='GB')flow(4,'成功',-400,'2026-12-06T15:47');
+  if(region==='GB')flow(4,40,3,-400,'2026-12-06T15:47');
   if(region==='SG') {
-    flow(4,'成功',-90,'2026-11-26T16:30');
-    flow(4,'失败',-90,'2026-11-16T10:29');
+    flow(4,40,3,-90,'2026-11-26T16:30');
+    flow(4,40,4,-90,'2026-11-16T10:29');
   }
-  if(region==='PH')flow(null,'待处理',-30,'2026-12-12T20:39');
-  if(region==='MY')flow(null,'成功',-40,'2026-12-12T11:06');
-  if(topUp)flow(1,'成功',topUp,when);
+  if(region==='PH')flow(2,21,2,-30,'2026-12-12T20:39');
+  if(region==='MY')flow(2,20,3,-40,'2026-12-12T11:06');
+  if(topUp)flow(1,10,3,topUp,when);
   const account={opened:region!=='ID',currency,margin_payable_amount:decimal(['MY','TH'].includes(region)?90:balance),
     margin_freeze_amount:decimal(frozen),margin_withdrawable_amount:decimal(region==='SG'?balance:0)};
   if(region==='MY')account.enough=false;

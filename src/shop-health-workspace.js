@@ -1,6 +1,7 @@
 import {filterHealthShops,sortHealthShops,shopHealthKey,shopHealthName,healthScoreDistribution,healthRegionLabel,healthSyncTime,formatHealthRate,healthExportSheets,sharedHealthShop,sharedHealthSummary} from './shop-health-model.js';
 import {openHealthSuggestion,violationTitle} from './shop-health-suggestion.js';
 import {shopHealthWorkbook} from './shop-health-export.js';
+import {appealStatusText,canStartAppeal} from './operations-model.js';
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const safeImage=value=>{try{const url=new URL(value);return url.protocol==='https:'?url.href:'';}catch{return '';}};
 const display=value=>value==null?'—':String(value);
@@ -289,13 +290,14 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     </article>`;
   }
   function violationItem(record,index){
+    const status=appealStatusText(record),eligible=canStartAppeal(record);
     return `<article>
       <div class="health-line"><h3>${esc(violationTitle(record))}</h3>
-        ${typeof record.can_appeal==='boolean'?`<span class="health-state ${record.can_appeal?'health-warning':''}">${record.can_appeal?'可申诉':'不可申诉'}</span>`:''}
+        ${typeof eligible==='boolean'?`<span class="health-state ${eligible?'health-warning':''}">${eligible?'可申诉':'不可申诉'}</span>`:''}
         <span>${esc(dateLabel(record.violation_create_time))}</span></div>
       <p>原因　${esc(record.reason||'—')}</p><p>处罚　${esc(record.punishment||'—')}</p>
       <div class="health-line"><span>申诉期限 ${record.appeal_deadline?esc(dateLabel(record.appeal_deadline)):'—'}</span>
-        ${record.appeal_status_label?`<span>申诉状态 ${esc(record.appeal_status_label)}</span>`:record.appeal_status!=null?`<span>申诉状态代码 ${esc(record.appeal_status)}</span>`:''}</div>
+        ${status?`<span>申诉状态 ${esc(status)}</span>`:record.appeal_status!=null?`<span>申诉状态代码 ${esc(record.appeal_status)}</span>`:''}</div>
       <div class="health-line"><span>记录 ID ${esc(record.record_id||'—')}</span><span>执法 ID ${esc(record.enforcement_plan_id||'—')}</span></div>
       ${record.suggestion?`<button type="button" data-health-suggestion="${index}" aria-haspopup="dialog">查看官方建议</button>`:''}
     </article>`;

@@ -1,7 +1,7 @@
 import {operationsEscape as e, sectionStatus, recordCount, shopState, states} from '../src/operations-ui.js';
 import {healthSyncTime} from '../src/shop-health-model.js';
 import {healthScore, lastHealthSync, lastSync, linkCount, linkTotals, operatingStatus, orderLimits, shopBoard, storeLabels} from './web-metrics.js';
-import {pages, pageUrl, listSizes, regionName, shopName, appealLabel, appealOptions, latestViolation, isPending, isSevere,
+import {pages, pageUrl, listSizes, regionName, shopName, appealFilterLabel, appealOptions, latestViolation, isPending, isSevere,
   punishments, matchesPenalty, violationReasons, knownAppeal, completeAppeals as hasCompleteAppeals} from './web-filters.js';
 import {demoPunishments} from './web-demo-violations.js';
 import {when, label, shopButton, shopCell, table, sortButton} from './web-table.js';
@@ -112,7 +112,7 @@ function filters({view:v, shops, metrics, demo}) {
   if (isRecord) {
     const appeals = [['pending','待处理'], ...terms(appealOptions)];
     for (const {record} of metrics.violations) {
-      const value = appealLabel(record);
+      const value = appealFilterLabel(record);
       if (value !== '—') appeals.push([value,value]);
     }
     const penalties=demo ? [...demoPunishments] : metrics.violations.flatMap(r=>punishments(r.record));
@@ -268,7 +268,7 @@ function penaltyCell(record) {
     ${labels.map(t=>`<span class="web-pill">${e(t)}</span>`).join('')}</button>`;
 }
 function appealCell(record) {
-  const label=appealLabel(record);
+  const label=appealFilterLabel(record);
   if(label==='申诉失败（可再申诉）')return '申诉失败<small>可以再次申诉</small>';
   if(label==='申诉失败（不可再申诉）')return '申诉失败<small>无法再次申诉</small>';
   return e(label);

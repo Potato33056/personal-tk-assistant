@@ -85,6 +85,30 @@ export function operationsTimestamp(value) {
   return number > 0 ? (number < 1e12 ? number * 1000 : number) : 0;
 }
 
+// The public demo pairs these seven codes with labels across 42 records.
+// Keep the original field and any seller-supplied wording intact.
+const appealLabels = new Map([
+  [1,'未申诉'],[2,'申诉中'],[3,'申诉成功'],[4,'申诉失败（无法再次申诉）'],
+  [5,'已过期'],[6,'无需申诉'],[8,'申诉失败（可以再次申诉）']
+]);
+function appealCode(record) {
+  const raw=record.appeal_status;
+  const n=typeof raw==='string' && /^[1-8]$/.test(raw) ? Number(raw) : raw;
+  return appealLabels.has(n) ? n : null;
+}
+export function appealStatusText(record) {
+  return record.appeal_status_label || appealLabels.get(appealCode(record));
+}
+// Status 2 is pending, but is already in review. A deadline by itself
+// grants no eligibility. Preserve explicit permissions on legacy records.
+export function canStartAppeal(record) {
+  const code=appealCode(record), label=appealStatusText(record);
+  if (record.can_appeal===false || (code!=null && code!==1 && code!==8) ||
+      ['申诉中','申诉成功','申诉失败（无法再次申诉）','申诉失败（不可再申诉）','已过期','无需申诉'].includes(label)) return false;
+  if (typeof record.can_appeal==='boolean') return record.can_appeal;
+  if (record.can_appeal==null && (code===1 || code===8) && label===appealLabels.get(code)) return true;
+}
+
 export function operationsPending(shops, type, now = Date.now()) {
   const day = 86400000;
   return shops.filter(shop => !shop.ignored && !shop.shelved).flatMap(shop => {
@@ -95,7 +119,7 @@ export function operationsPending(shops, type, now = Date.now()) {
         return !record.is_replied && time >= now - 30 * day && time <= now;
       }
       const time = operationsTimestamp(record.appeal_deadline);
-      return record.can_appeal === true && time > now && time <= now + 30 * day;
+      return canStartAppeal(record) === true && time > now && time <= now + 30 * day;
     }).map(record => ({shop, record}));
   }).sort((a, b) => type === 'violations'
     ? operationsTimestamp(a.record.appeal_deadline) - operationsTimestamp(b.record.appeal_deadline)

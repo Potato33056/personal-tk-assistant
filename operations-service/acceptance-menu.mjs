@@ -673,17 +673,25 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await save('count',{count:0});
     await save('deposit',{deposit_balance:'51.2300',deposit_currency:'USD',
       deposit_account:{opened:true,margin_payable_amount:'100.0000',enough:false},
-      deposit_flows:[{flow_id:'FL-9007199254740999999',flow_type:4,status:23,currency:'USD',quote_amount:'-99.0000'}],
+      deposit_flows:[{flow_id:'FL-9007199254740999999',flow_type:4,status:23,currency:'USD',quote_amount:'-99.0000'},
+        {flow_id:'FL-2',flow_type:2,status:2,currency:'USD',quote_amount:'-10.0000'},
+        {flow_id:'FL-3',flow_type:4,status:3,currency:'USD',quote_amount:'-25.0000',create_time:now-10},
+        {flow_id:'FL-4',flow_type:4,status:4,currency:'USD',quote_amount:'-45.0000',create_time:now-1},
+        {flow_id:'FL-5',flow_type:5,status:3,currency:'USD',quote_amount:'-55.0000',create_time:now}],
       deposit_refunds:[{refund_id:'RF-9007199254740993888',currency:'USD',amount:'90.0000',create_time:now}]});
     await save('funds',{funds:{statement:{currency:'USD',settled_amount:'100.0000',adjustment_amount:'-5.0000',
       paid_amount:'70.0000',unsettled_amount:'20.0000'},payouts_since:now-70*86400000,
-      payouts:[{payment_id:'P-9007199254740995555',currency:'CNY',amount:'76.9900',paid_at:now-2*86400000},
-        {payment_id:'P-9007199254740995556',currency:'CNY',amount:'999.8800',paid_at:now+86400000}]}});
+      payouts:[{payment_id:'P-9007199254740995555',currency:'CNY',payment_status:20,amount:'76.9900',paid_at:now-2*86400000},
+        {payment_id:'P-9007199254740995556',currency:'CNY',payment_status:20,amount:'999.8800',paid_at:now+86400000},
+        {payment_id:'P-9007199254740995557',currency:'CNY',payment_status:0,amount:'621.0300',paid_at:now-10},
+        {payment_id:'P-9007199254740995558',currency:'CNY',payment_status:20,amount:'815.5000',started_at:now-1}]}});
     await direct('/tk/deposits?issue=due',401);
     await signIn();
     const detail=page.locator('[data-money-detail]');
     await detail.waitFor();
     assert.match(await workspace.innerText(),/48\.77 美金/);
+    assert.match(await workspace.innerText(),/25\.00/);
+    assert.match(await workspace.innerText(),/待核对/);
     assert.doesNotMatch(await workspace.innerText(),/演示汇率|RF-9|FL-9/);
     assert.equal(detailReads,0);
     await workspace.locator('[data-money-export]').click();
@@ -698,6 +706,13 @@ test('95: website navigation before and after sign-in, with no third-party autho
     const dialog=page.getByRole('dialog');
     await dialog.getByText('RF-9007199254740993888').waitFor();
     assert.match(await dialog.innerText(),/FL-9007199254740999999/);
+    const flows=dialog.locator('tbody tr').filter({hasText:'FL-'});
+    for (const [id,label,flag] of [['2','冻结/扣款 · 待处理','—'],['3','提现 · 成功','提取'],
+      ['4','提现 · 失败','—'],['5','充值/提现 · 成功','—'],['9007199254740999999','提现 · 23','—']]) {
+      const cells=flows.filter({hasText:'FL-'+id}).locator('td');
+      assert.equal(await cells.nth(2).innerText(),label);
+      assert.equal(await cells.last().innerText(),flag);
+    }
     await page.keyboard.press('Escape');
     await dialog.waitFor({state:'hidden'});
     // The fixture now has a real binding in the ephemeral database. Its shop grant
@@ -713,16 +728,20 @@ test('95: website navigation before and after sign-in, with no third-party autho
     assert.match(await workspace.innerText(),/45\.00 美金/);
     assert.doesNotMatch(await workspace.innerText(),/P-9|演示汇率/);
     assert.match(await workspace.innerText(),/76\.99 人民币/);
-    assert.doesNotMatch(await workspace.innerText(),/999\.88/);
+    assert.doesNotMatch(await workspace.innerText(),/999\.88|621\.03|815\.50/);
     await detail.click();
     await page.getByText('P-9007199254740995555').waitFor();
     const payouts=workspace.locator('.money-inline tbody tr');
-    assert.equal(await payouts.count(),2);
+    assert.equal(await payouts.count(),4);
     const paid=payouts.filter({hasText:'P-9007199254740995555'});
     const future=payouts.filter({hasText:'P-9007199254740995556'});
     assert.equal(await paid.locator('td').nth(2).innerText(),'已到账');
     assert.equal(await future.locator('td').nth(2).innerText(),'待核对');
     assert.match(await future.innerText(),/999\.88 人民币/);
+    const unpaid=payouts.filter({hasText:'P-9007199254740995557'});
+    assert.match(await unpaid.locator('td').nth(2).innerText(),/未到账\s*状态码 0/);
+    assert.match(await unpaid.innerText(),/621\.03 人民币/);
+    assert.equal(await payouts.filter({hasText:'P-9007199254740995558'}).locator('td').nth(2).innerText(),'待核对');
     await detail.click();
     assert.equal(detailReads,2);
     now+=86400000;

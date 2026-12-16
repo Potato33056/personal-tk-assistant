@@ -59,7 +59,7 @@ export function merchantResponse(site, url, method, body) {
       return {to_settle_amount_stat:{amount:money('20')}};
     case '/api/v1/pay/payout/seller/payment/list':
       return {payment_records:[{payment_id:'9007199254740993333', payment_start_time:Date.now()-60000,
-        payment_success_time:Date.now(), payment_amount:{amount:site.payout, currency:'CNY'}, payer:'PRIVATE'}]};
+        payment_status:20, payment_success_time:Date.now(), payment_amount:{amount:site.payout, currency:'CNY'}, payer:'PRIVATE'}]};
     case '/api/v1/account/ahr/score':
       return {score};
     case '/api/v1/seller/growth_center/shop/violation/records/list':

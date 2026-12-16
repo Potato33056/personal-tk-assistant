@@ -5,6 +5,7 @@ import {shopCell, table, sortButton, when} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {icon} from './web-shell.js';
 import {currencyName, denomination, money, compareNumber, units, depositRow, currencyGroups} from './web-money.js';
+import {flowType, flowStatus, paymentLabel, withdrawalSucceeded} from './web-finance-status.js';
 
 const date = n=>n ? when(n) : '—';
 const unit = (n,code) => n == null ? '—' : money(n,denomination(code))+(code?' '+currencyName(code):'');
@@ -234,7 +235,7 @@ function subhead(entry,key,label,rows,problem,capped,unitName='条') {
     ${capped?warn('已达到读取页数上限'):''}</div>`;
 }
 
-function depositDetails(entry,shop,demo,sort={}) {
+function depositDetails(entry,shop,sort={}) {
   const {deposit_flows:flows,deposit_refunds:refunds,deposit_account:account,deposit_currency:currency} = entry.value;
   const cells = (key,items) => {
     const order = key===sort.table ? sort : {};
@@ -252,15 +253,13 @@ function depositDetails(entry,shop,demo,sort={}) {
     const v = units(raw);
     return (v>0n?'+':'')+money(v);
   };
-  const type = row=>String(row.flow_type)==='4'?'提现':String(row.flow_type)==='1'?'充值':
-    demo && row.sampleType==='冻结/扣款'?'冻结/扣款':row.flow_type==null?'—':'类型 '+e(row.flow_type);
   const flowTable = flows?.length ? table(['时间（北京）','流水号','类型 / 状态',f.header('quote_amount','保证金金额'),
     f.header('payment_amount','支付金额'),f.header('fee','手续费'),f.header('exchange_rate','汇率'),'提取'],
     f.rows.map(row=>`<tr><td>${date(row.create_time)}</td><td>${label(row.flow_id)}${row.statement_id?note('对账单 '+row.statement_id):''}</td>
-      <td>${type(row)} · ${label(row.status)}${row.payment_method_code!=null?note(row.payment_method_code):''}</td>
+      <td>${label(flowType(row))} · ${label(flowStatus(row))}${row.payment_method_code!=null?note(row.payment_method_code):''}</td>
       <td>${signed(row.quote_amount)} ${currencyName(row.currency)}</td><td>${signed(row.payment_amount)}</td>
       <td>${money(units(row.fee))}</td><td>${label(row.exchange_rate)}</td>
-      <td>${String(row.flow_type)==='4' && row.status==='成功'?'提取':'—'}</td></tr>`),'保证金流水') :
+      <td>${withdrawalSucceeded(row)?'提取':'—'}</td></tr>`),'保证金流水') :
     `<p class="web-note">${flows?'没有保证金流水。':'尚无可用的保证金流水。'}</p>`;
   const refundTable = refunds?.length ? table(['时间（北京）','退款单号',r.header('amount','金额'),'更新时间'],
     r.rows.map(row=>`<tr><td>${date(row.create_time)}</td><td>${label(row.refund_id)}</td>
@@ -276,7 +275,7 @@ function payoutDetails(entry,now) {
   const {payouts,payouts_since:since,payouts_error,payouts_capped} = entry.value.funds;
   const list = [...(payouts||[])].sort((a,b)=>(b.paid_at||b.started_at||0)-(a.paid_at||a.started_at||0));
   const rows = list.map(r=>`<tr><td>${date(r.paid_at)}</td><td>${e(r.payment_id)}</td>
-    <td>${r.paid_at>0 && r.paid_at<=now?'已到账':r.paid_at || r.payment_status==null?'待核对':'状态码 '+e(r.payment_status)}</td>
+    <td>${paymentLabel(r,now)}${r.payment_status!=null && r.payment_status!==20?note('状态码 '+r.payment_status):''}</td>
     <td>${unit(units(r.amount),r.currency)}</td><td>${unit(units(r.settle_amount),r.settle_currency)}</td>
     <td>${e(r.exchange_rate ?? '—')}</td></tr>`);
   return `${subhead(entry,'payouts','回款记录',payouts,payouts_error,payouts_capped,'笔')}
@@ -333,7 +332,7 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
     if (data?.key!==key || data.group!==group || !data.entry?.value || data.entry.observedAt!==entry.observedAt) {
       throw new Error('明细和列表不一致，请刷新列表。');
     }
-    target.innerHTML=scope.deposit ? depositDetails(data.entry,shop,demo) : payoutDetails(data.entry,scope.now);
+    target.innerHTML=scope.deposit ? depositDetails(data.entry,shop) : payoutDetails(data.entry,scope.now);
     if (scope.deposit) target.addEventListener('click',event=>{
       const control=event.target.closest('[data-sort]');
       if (!control) return;
@@ -341,7 +340,7 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
       const {sort:key,table,direction}=control.dataset;
       const left = control.closest('.operations-scroll').scrollLeft;
       const top = target.scrollTop;
-      target.innerHTML=depositDetails(data.entry,shop,demo,{key,table,asc:direction==='asc'});
+      target.innerHTML=depositDetails(data.entry,shop,{key,table,asc:direction==='asc'});
       const next = [...target.querySelectorAll('[data-sort]')].find(b=>b.dataset.sort===key && b.dataset.table===table);
       next?.focus({preventScroll:true});
       if (next) next.closest('.operations-scroll').scrollLeft=left;

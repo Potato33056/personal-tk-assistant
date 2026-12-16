@@ -5,35 +5,34 @@ import {sampleFinance} from './web-demo-finance.js';
 export {demoRates} from './web-demo-finance.js';
 
 // The public health card and table can differ even with one shop selected.
-// Store both observed labels. No merchant rate or rounding rule is inferred.
+// The demo supplies both counts for the ordinary rate and a separate row
+// rate. These examples must never be a fallback for a signed-in shop.
 const reviewExamples = {
-  SG:{total:130,count:1, unread:0,rate:0.4,card:'0.8%'},
-  US:{total:412,count:6, unread:1,rate:0.9,card:'1.5%'},
-  MY:{total:96, count:4, unread:2,rate:4.2,card:'4.2%'},
-  TH:{total:268,count:9, unread:3,rate:3.1,card:'3.4%'},
-  PH:{total:184,count:11,unread:5,rate:5.8,card:'6%'},
-  VN:{total:75, count:8, unread:6,rate:10.7,card:'10.7%'},
-  ID:{total:18, count:1, unread:1,rate:5.6,card:'5.6%'}
+  SG:{total:130,count:1, unread:0,rate:0.4},
+  US:{total:412,count:6, unread:1,rate:0.9},
+  MY:{total:96, count:4, unread:2,rate:4.2},
+  TH:{total:268,count:9, unread:3,rate:3.1},
+  PH:{total:184,count:11,unread:5,rate:5.8},
+  VN:{total:75, count:8, unread:6,rate:10.7},
+  ID:{total:18, count:1, unread:1,rate:5.6}
 };
-const healthRates = new Map([
-  ['ID MY PH SG TH US VN','3.4%'], ['ID MY PH TH US VN','3.7%'], ['MY PH VN','6.5%']
-]);
 
 export function demoReviewRate(active,metrics,page) {
-  if(!active.length || active.length>7)return null;
+  if(!active.length || new Set(active.map(s=>s.region)).size!==active.length)return null;
+  let negative=0,total=0;
   for(const shop of active) {
-    const example=reviewExamples[shop.region];
-    if(!example || shop.key!=='demo-'+shop.region || shop.ignored || !shop.snapshot?.reviews?.complete ||
+    const example=Object.hasOwn(reviewExamples,shop.region) && reviewExamples[shop.region];
+    if(!example || shop.key!=='demo-'+shop.region || shop.ignored || shop.shelved || !shop.snapshot?.reviews?.complete ||
+      shop.snapshot.reviews.attempt!=='complete' || shop.basic_negative_review_rate!==example.count/example.total ||
       example.total!==shop.sample?.total || example.rate!==shop.sample.rate ||
       metrics.negative.filter(row=>row.shop===shop).length!==example.count ||
       metrics.unreplied.filter(row=>row.shop===shop).length!==example.unread) return null;
+    negative+=example.count;
+    total+=example.total;
   }
-  if(active.length===1) {
-    const row=reviewExamples[active[0].region];
-    return page==='health'?row.card:row.rate+'%';
-  }
-  if(page!=='health' && active.length!==7)return null;
-  return healthRates.get(active.map(shop=>shop.region).sort().join(' '))??null;
+  if(page!=='health' && active.length===1)return active[0].sample.rate+'%';
+  if(page!=='health' && active.length!==Object.keys(reviewExamples).length)return null;
+  return total>0 ? Number((100*negative/total).toFixed(1))+'%' : null;
 }
 
 export function demoShops(now) {
@@ -46,8 +45,8 @@ export function demoShops(now) {
     const key = 'demo-' + region;
     const observedAt = now - [9,6,32,14,48,180,1440][index] * 60000;
     const section = {observedAt, complete:true, attempt:'complete'};
-    // Explicit sample labels stay here. They are not translations of seller
-    // status codes or a formula for deriving the website's review rates.
+    // Keep the sample's numerator and denominator separate from the
+    // merchant review snapshot, which contains only negative reviews.
     const {total,count,unread,rate}=reviewExamples[region];
     const sample = {second:region==='PH', novice:['MY','ID'].includes(region), accu:region==='US',
       limited:['MY','PH'].includes(region),normal:['US','SG','TH','ID'].includes(region),
@@ -67,6 +66,7 @@ export function demoShops(now) {
       ...(['MY','ID'].includes(region) ? {growth:{observedAt,value:{order_limit:region==='MY'?20:200}}} : {})
     };
     return {key, name, region, remark, sample, sellerId:'DEMO-' + region, shopCode:'EX-' + region, ignored:false,
+      basic_negative_review_rate:total>0 ? count/total : null,
       summary:{...summary,...sampleFinance(region,now,observedAt)},
       snapshot:{score:{...section,value:score}, shop_status:region === 'VN' ? 3 : 2,
         violations:{...section, records:violations,total:violations.length},

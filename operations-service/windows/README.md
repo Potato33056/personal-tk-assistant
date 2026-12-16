@@ -2,6 +2,7 @@
 
 从开发源码准备联测网页时，保留 `operations-service` 与 `src` 的相对位置。插件联测 ZIP 不更新主机或证书。下表为脚本默认值，已配置环境沿用主机实际输出的验收地址。
 
+- [2026-12-16 · 申诉和付款状态](../../notes/operations-same-account-handoff.md#ops-public-status)需配套服务和插件。新文件 `web-finance-status.js` 供服务筛选和网页明细共用，原有 `src/operations-model.js` 与健康模块同步更新。无需迁库，R8 及旧主机未变。
 - [2026-12-16 · 首次使用](../../notes/operations-same-account-handoff.md#ops-first-install)需同版 `server.mjs`、`index.html`、`web.js`、`web-dashboard.js`、`web-shell.js` 和原配套 `src/operations-ui.js`。服务进程可选配置 `XINGGUI_OPERATIONS_PLUGIN_SITE`，填写自行维护且可公开的星轨 HTTPS 安装页。地址会出现在访客页面中，勿包含私有信息、凭据、查询参数或片段。未配置或无效时「下载插件」停用。此项不开设文件服务，不自动更新插件。在正式地址可用前继续使用随包文件。已交付 R7、广州和比特 R5 不变。
 
 - [2026-12-16 · R7](../../notes/operations-same-account-handoff.md#ops-money-partial)的「启动本机运营中心.cmd」使用内存库，只监听 `127.0.0.1:18437`。关闭即清除临时服务端数据。已有主机要显示本次资金分项，需配套同版 `web-finance.js`、`web-money.js` 及 `web.css`。未改数据库或既有主机。

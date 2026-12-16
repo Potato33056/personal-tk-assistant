@@ -115,7 +115,7 @@ async function checkDownload(page,button,mode,dates){
   const violations=[
     ['店铺名称','国家/地区','违规类型','原因','处罚','建议','申诉状态','违规时间','执法ID','记录ID'],
     ...records.map(({record_id,static_expression:info,strategy_information:plan},i)=>[...prefix,info.type,info.reason,
-      info.enforcement_expression.enforcement_descriptions[0],info.SuggestionWithoutSor||'-',i?'0':'1',i?dates.secondViolation:dates.firstViolation,plan.enforcement_plan_id,record_id])
+      info.enforcement_expression.enforcement_descriptions[0],info.SuggestionWithoutSor||'-',i?'0':'未申诉',i?dates.secondViolation:dates.firstViolation,plan.enforcement_plan_id,record_id])
   ];
   const negative=[
     ['店铺名称','国家/地区','星级分类','评价内容','是否已回复','回复内容','评价时间','商品名称','商品图片','买家评论图片','SKU','买家','订单ID','评价ID'],
@@ -302,7 +302,7 @@ try{
   assert.deepEqual(violationStats,{'健康分':'188','违规记录':'2','有违规店铺':'1','待处理/可申诉':'—','关店':'0','已绑定店铺':'—'});
   assert.deepEqual(reviewStats,{'近30天差评':'2','商责差评率':'1.4%','商品问题':'1','有差评店铺':'1','差评率':'—','已绑定店铺':'—'});
   for(const [index,row] of records.entries()){
-    for(const value of ['申诉期限',index?dates.past:dates.deadline,row.record_id,index?'申诉状态代码 0':'申诉状态代码 1'])assert.ok(violations[index].includes(value),value);
+    for(const value of ['申诉期限',index?dates.past:dates.deadline,row.record_id,index?'申诉状态代码 0':'申诉状态 未申诉'])assert.ok(violations[index].includes(value),value);
     assert.equal(violations[index].includes('不可申诉'),index===1);
     assert.ok(violations[index].includes('可申诉'));
   }

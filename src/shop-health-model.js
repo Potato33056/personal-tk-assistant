@@ -1,4 +1,5 @@
 // Source: Aurora v3.2.2 tiktokShopViolationUtils / tiktokShopReviewUtils and ShopManagement.
+import {appealStatusText} from './operations-model.js';
 const text=value=>value==null?'':Array.isArray(value)?value.map(text).filter(Boolean).join('；'):typeof value==='object'?JSON.stringify(value):String(value).trim();
 const number=(value,fallback=0)=>Number.isFinite(Number(value))?Number(value):fallback;
 const integer=(value,fallback=0)=>Math.floor(number(value,fallback));
@@ -246,7 +247,7 @@ export function healthExportSheets(shops,mode,{selected=new Set(),formatDate=val
     '商品名称':review.product_name||'-','商品图片':review.product_image_url||'-','买家评论图片':(review.review_image_urls||[]).join('\n')||'-',
     SKU:review.sku_specification||review.sku_id||'-','买家':review.user_name||'-','订单ID':review.order_id||'-','评价ID':review.review_id||'-'})):
     (shop.recent_records||[]).map(record=>({'店铺名称':shopHealthName(shop),'国家/地区':shop.country_name||healthRegionLabel(shop),'违规类型':record.violation_type||record.reason||'-',
-      '原因':record.reason||'-','处罚':record.punishment||'-','建议':record.suggestion||'-','申诉状态':record.appeal_status_label||(record.appeal_status==null?'-':String(record.appeal_status)),
+      '原因':record.reason||'-','处罚':record.punishment||'-','建议':record.suggestion||'-','申诉状态':appealStatusText(record)||(record.appeal_status==null?'-':String(record.appeal_status)),
       '违规时间':formatDate(record.violation_create_time),'执法ID':record.enforcement_plan_id||'-','记录ID':record.record_id||'-'})));
   return [{name:'店铺汇总',fields:healthSummaryFields,data:summary},{name:mode==='negativeReviews'?'差评明细':'违规明细',fields:mode==='negativeReviews'?healthReviewFields:healthViolationFields,data:details}];
 }

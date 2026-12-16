@@ -1,5 +1,5 @@
 import {operationsEscape as e, sectionStatus, recordCount} from '../src/operations-ui.js';
-import {operationsTimestamp} from '../src/operations-model.js';
+import {operationsTimestamp, canStartAppeal} from '../src/operations-model.js';
 import {suggestionContent} from '../src/shop-health-suggestion.js';
 import {shopName, officialName, shopCode, regionName, appealLabel, records, pageUrl} from './web-filters.js';
 import {healthScore} from './web-metrics.js';
@@ -56,7 +56,8 @@ function penaltyItems(products) {
   }).join('')}</section>`;
 }
 function violation(shop,r,now,products) {
-  const appeal = r.can_appeal === true ? '是' : r.can_appeal === false ? '否' : '—';
+  const eligible=canStartAppeal(r);
+  const appeal = eligible === true ? '是' : eligible === false ? '否' : '—';
   return `<p>${e(shopName(shop))} · ${e(regionName(shop))} · ${when(r.create_time)}</p>
     <h3>${e(r.type || '违规记录')}</h3>${r.violation_type?`<b>${e(r.violation_type)}</b>`:''}<p>${e(r.reason || '—')}</p>
     ${penaltyItems(products)}
