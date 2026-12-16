@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**本机 R10，2026-12-16 20:34。** [交付和安装](operations-same-account-handoff.md#ops-r10-local)及[配套验收](ui-acceptance-checklist.md#ops-r10-local)。R9 后完成 198、199、201，累计 119 项。余 87 项含 12 项待验证、38 项部分实现、15 项尚未实现、22 项缺少依据。排期、封面和音乐仅限本机模拟，未计为真实接通。
+
 **第二十六批，2026-12-16。** 200 转为部分实现，累计 119 项，剩 87 项，其中 15 项尚未实现。[音乐专项](ui-acceptance-checklist.md#ops-posting-music)仅用本机合成音，未验证真实授权、榜单和成片。
 
 **第二十五批，2026-12-16。** 197 转为部分实现，203 保留待核。累计 119 项，剩 87 项，其中 16 项尚未实现。已验[本机排期与取消](ui-acceptance-checklist.md#ops-posting-time)，未接入真实发布。

@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[R10 本机更新包](notes/operations-same-account-handoff.md#ops-r10-local)以 `b6dbbca` 为准。Windows x64 完整解压至新目录，双击 `启动本机运营中心.cmd` 看[本机大盘](http://127.0.0.1:18440/tk)，或开 `启动本机发布模拟.cmd` 试账号分组、选帧、试听、排期和带图统计。一次只开一个入口，均只用模拟数据。
+
 2026-12-16 · [视频音乐试听](notes/operations-same-account-handoff.md#ops-posting-music)使用本机合成音。选曲与音量仅用于本机确认预览，没有接入 TikTok 商用曲库，不生成混音文件。
 
 2026-12-16 · [视频排期、草稿与发布声明](notes/operations-same-account-handoff.md#ops-posting-time)只在本机模拟服务验证。已处理 18 个时区与到期前取消。只保存模拟排期信息，不保存素材，不向 TikTok 投递。

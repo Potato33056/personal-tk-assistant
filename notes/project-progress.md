@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 02、07、29。** [本机 R10](operations-same-account-handoff.md#ops-r10-local)按 `b6dbbca` 打包，完成 119 项，余 87 项。[本机预览、发布模拟与四版升级](ui-acceptance-checklist.md#ops-r10-local)已验证。广州和比特 R5 保持原样。
+
 2026-12-16 · [TK 运营中心本机试听](operations-same-account-handoff.md#ops-posting-music)已验选择、换曲、移除和音量设置，200 部分实现。累计 119 项，剩 87 项，真实曲库与平台成片未核。
 
 2026-12-16 · [TK 运营中心发布时区与确认](operations-same-account-handoff.md#ops-posting-time)已验模拟排期与取消，197 部分实现，203 仍待原始回执。累计 119 项，剩 87 项。没有真实发布。
