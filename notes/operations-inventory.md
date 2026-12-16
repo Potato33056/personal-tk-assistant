@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**本机 R13，2026-12-17。** [第 36～39 批测试包](operations-same-account-handoff.md#ops-r13-local)和[解压验收](ui-acceptance-checklist.md#ops-r13-local)。195 选片按本机范围完成，73、182、194 保持部分实现。完成 132，剩 74。未部署，也未接真实授权。
+
 **第三十九批，2026-12-17。** [第 195 项](operations-same-account-handoff.md#ops-video-sources)按本机三种来源选片与预览完成，关联 196、199、203。完成 132，剩 74。未接云端素材与真实投递。
 
 **第三十八批，2026-12-17。** [第 182 项及关联项](operations-same-account-handoff.md#ops-ad-connections)已验模拟广告账户连接、单户断开与重连。完成 131，剩 75。第 80 项正式解绑尚未实现。

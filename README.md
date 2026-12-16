@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[R13 本机更新包](notes/operations-same-account-handoff.md#ops-r13-local)在「启动本机广告和发布模拟.cmd」中可分别连接模拟广告户和发布账号，从生成记录、资产库和本地文件选片。店铺模拟、访客网页、只读助手与 R12 保持独立。
+
 [发布来源选择](notes/operations-same-account-handoff.md#ops-video-sources)支持本机生成记录、资产库样片与本地文件。平台生成样片在确认页标注 AI 生成。未读取第三方资产，不实际发布。
 
 [广告账户模拟](notes/operations-same-account-handoff.md#ops-ad-connections)可在本机选择一个或多个广告户，按单户断开与重连。模拟规则排除已断开的计划，独立的发布账号不变。未接真实投放。

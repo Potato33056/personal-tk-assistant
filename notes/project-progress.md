@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 02、07、14、29、35。** [R13 本机更新包](operations-same-account-handoff.md#ops-r13-local)基于 `ab24a51`，加入两类独立账号连接和三种选片来源。完成 132 项，剩 74 项。[解压验收](ui-acceptance-checklist.md#ops-r13-local)包括 R6～R12 七个独立副本。未部署。
+
 **2026-12-17 · 总表 29、35。** [三种来源选片](operations-same-account-handoff.md#ops-video-sources)和[预览验收](ui-acceptance-checklist.md#ops-video-sources)通过。第 195 项按本机选择范围完成，累计 132，剩 74。尚未接入真实素材库与投递。
 
 **2026-12-17 · 总表 29、35。** [广告账户连接](operations-same-account-handoff.md#ops-ad-connections)及[联动验收](ui-acceptance-checklist.md#ops-ad-connections)已验。第 182 项转为部分实现，完成 131，剩 75。第 80 项正式解绑尚未实现。
