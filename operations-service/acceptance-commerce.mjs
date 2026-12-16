@@ -22,13 +22,15 @@ import {checkCommerceWebsite} from '../tests/operations-commerce-website.mjs';
 import {badgeSellerHTML, checkCommerceBadges} from '../tests/operations-commerce-badges.mjs';
 import {checkCommerceLimits} from '../tests/operations-commerce-limits.mjs';
 import {checkCommercePartial} from '../tests/operations-commerce-partial.mjs';
+import {checkDepositMarkers} from '../tests/operations-commerce-markers.mjs';
 
 const natural = process.argv.includes('--natural');
 const badges = process.argv.includes('--badges');
 const limits = process.argv.includes('--limits');
 const partial = process.argv.includes('--partial');
-assert.ok(process.argv.slice(2).every(arg=>['--natural','--badges','--limits','--partial'].includes(arg))&&
-  [badges,limits,partial].filter(Boolean).length<=1&&!(partial&&natural),
+const markers=process.argv.includes('--markers');
+assert.ok(process.argv.slice(2).every(arg=>['--natural','--badges','--limits','--partial','--markers'].includes(arg))&&
+  [badges,limits,partial,markers].filter(Boolean).length<=1&&!((partial||markers)&&natural),
   'Use one paired scenario at a time');
 const minute = 60_000;
 const hour = 60 * minute;
@@ -39,7 +41,7 @@ const directory = await fs.mkdtemp(path.join(reports, 'operations-commerce-'));
 const output = path.join(directory, 'result.json');
 const account = {username:'isolated-commerce', password:randomUUID()};
 const groups = ['identity','sps','growth','deposit','funds','health','violations'];
-const report = {mode:(badges ? 'badges-' : limits ? 'limits-' : partial ? 'partial-' : '')+(natural ? 'natural' : 'paired'), started:Date.now(), checks:[], reads:[], calls:[], errors:[]};
+const report = {mode:(badges ? 'badges-' : limits ? 'limits-' : partial ? 'partial-' : markers?'markers-':'')+(natural ? 'natural' : 'paired'), started:Date.now(), checks:[], reads:[], calls:[], errors:[]};
 console.log(output);
 const db = new PGlite();
 let origin, service, context, control;
@@ -100,8 +102,8 @@ const listener = createServer(async (req,res) => {
 async function setup() {
   await new Promise((resolve,reject) => listener.once('error',reject).listen(0,'127.0.0.1',resolve));
   origin = 'http://127.0.0.1:' + listener.address().port;
-  // Only the short badge test needs the fixture-only unbind operation.
-  service = await createOperationsService({db, webOrigin:origin, ...account,fixtureMode:badges&&!natural});
+  // Only short isolated tests enable fixture-only actions.
+  service = await createOperationsService({db, webOrigin:origin, ...account,fixtureMode:(badges||markers)&&!natural});
   const post = async (route, body, credential) => {
     const response = await fetch(origin + '/api/v1/device/' + route, {
       method:'POST', redirect:'error', body:JSON.stringify(body), headers:{
@@ -317,7 +319,8 @@ try {
     await verifyInitial();
     const start = report.reads.length;
     const snapshots = await Promise.all(sites.map(saved));
-    await checkCommerceWebsite({context,origin,account,directory,checkpoint});
+    if(markers)await checkDepositMarkers({context,origin,account,directory,checkpoint,report});
+    else await checkCommerceWebsite({context,origin,account,directory,checkpoint});
     assert.equal(report.reads.length,start);
     assert.deepEqual(await Promise.all(sites.map(saved)),snapshots);
   }

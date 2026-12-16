@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-deposit-marker"></a>
+
+## 2026-12-16 · 仅模拟环境的保证金人工标记
+
+[第二十一批](operations-phase1-progress.md#review-deposit-marker) · [交接和限制](operations-same-account-handoff.md#ops-deposit-marker)。原站公开演示中 6 家未提取、1 家部分提取有入口，1 家已提取没有。只核对显示条件和汇总口径，未执行原站写入。
+
+- `npm.cmd test` 1215 项通过，零跳过。针对标记与授权的 50 项通过，含多重授权、跨店、重复提交、读取时间变化、重启和撤销。另跑菜单 15 项、网页 29 项、418 组尺寸和 114 张截图通过。常规、部分读取和双配置同步验收通过。
+- `node operations-service/acceptance-commerce.mjs --markers` 验证本机两站点两个标签页。用 Esc 和取消关闭时零写入，焦点回到原控件。标记泰国店后默认只剩美国店，单筛人工可见日期。泰铢余额 205.01、待补 44.99、两条流水和一笔退款保留。自动提取筛选不含人工。
+- 浅色标准和深色紧凑，1440 与 320 像素宽度下确认框可操作。另一标签页持旧版本被拒绝。模拟已撤销但网页未收到响应，按钮禁用，刷新后列表与原值逐项相同。三次写入返回 200、409、200，未重试。证据在本机 `reports/operations-commerce-Ac0tHm/`、`reports/operations-commerce-Kl80fY/`、`reports/operations-commerce-ZLdOqt/`、`reports/operations-phase1-Dh6q3Y/` 和 `reports/ops-1216-paired/marker-*.log`。未使用实际资金或真实店铺。
+
 <a id="ops-shelved-stats"></a>
 
 ## 2026-12-16 · 搁置店统计、历史与同步入口

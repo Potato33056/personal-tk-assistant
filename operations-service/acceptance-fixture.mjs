@@ -4,10 +4,9 @@ import {Readable} from 'node:stream';
 import {PGlite} from '@electric-sql/pglite';
 import {createOperationsService} from './server.mjs';
 
-const origin = 'https://operations.invalid';
 export const extension = {origin:'chrome-extension://' + 'a'.repeat(32)};
 
-export async function fixture(t, {fixtureMode = true, prepare,now} = {}) {
+export async function fixture(t, {fixtureMode = true, prepare,now,origin='https://operations.invalid'} = {}) {
   const db = new PGlite();
   t.after(() => db.close());
   if (prepare) await prepare(db);

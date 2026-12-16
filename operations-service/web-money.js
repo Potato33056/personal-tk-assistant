@@ -59,6 +59,35 @@ function withdrawals(value,balance,retained) {
   return {state, last, recent:amount == null ? null : amount < 0n ? -amount : amount};
 }
 
+function markerFor(shop) {
+  const mark=shop.depositMark;
+  const valid=n=>Number.isSafeInteger(n)&&n>=0;
+  const timestamp=n=>valid(n)&&n>0&&Number.isFinite(new Date(n).getTime());
+  if(!mark || typeof mark.bindingKey!=='string'||!mark.bindingKey.trim()||
+     !valid(mark.bindingRevision)||!valid(mark.revision)||
+     !timestamp(shop.summary?.deposit?.observedAt)||!shop.summary.deposit.value||
+     !(mark.markedAt===null||timestamp(mark.markedAt)))return;
+  return mark;
+}
+
+export function markRequest(row) {
+  if(!row?.shop?.key||!['none','part','manual'].includes(row.state))return;
+  const marker=markerFor(row.shop);
+  if(!marker || (row.state==='manual')!==(marker.markedAt!==null))return;
+  const {bindingKey,bindingRevision,revision}=marker;
+  return {key:row.shop.key,bindingKey,bindingRevision,revision,observedAt:row.entry.observedAt,marked:row.state!=='manual'};
+}
+
+export function markConfirmed(input,receipt,overview) {
+  const matches=overview.shops.filter(s=>s.key===input.key);
+  const marker=matches.length===1&&markerFor(matches[0]);
+  return !!marker&&marker.bindingKey===input.bindingKey&&marker.bindingRevision===input.bindingRevision&&
+    marker.revision===input.revision+1&&receipt?.key===input.key&&receipt.revision===marker.revision&&
+    matches[0].summary.deposit.observedAt===input.observedAt&&
+    (marker.markedAt!==null)===input.marked&&receipt.markedAt===marker.markedAt;
+}
+
+const withdrawn=row=>row.state==='full'||row.state==='manual';
 export function depositRow(shop,rates) {
   const entry = shop.summary?.deposit, value = entry?.value;
   const account = value?.deposit_account;
@@ -74,11 +103,13 @@ export function depositRow(shop,rates) {
   // Use the strictly parsed balance, including for closed stores.
   const frozen = status===3 ? balance :
     status===2 && hold!=null && withdrawalHold!=null ? hold + withdrawalHold : null;
+  const automatic=withdrawals(value,balance,entry?.fieldObservedAt?.deposit_flows);
+  const markedAt=markerFor(shop)?.markedAt;
   return {shop, entry, account, balance, currency, payable, due, shortage, needsTopUp:shortage || due !== null,
     hold, withdrawalHold, margin:units(account?.margin_amount),
     available:units(account?.margin_withdrawable_amount), frozen, frozenAt:account?.frozen_at,
     estimate:toCny(balance,currency,rates), status, synced:entry?.observedAt,
-    ...withdrawals(value,balance,entry?.fieldObservedAt?.deposit_flows)};
+    ...automatic,...(markedAt?{state:'manual',markedAt,automaticState:automatic.state}:{})};
 }
 
 function sum(list,key) {
@@ -140,7 +171,7 @@ export function currencyGroups(rows) {
   return [...groups].sort(([a],[b])=>!a?1:!b?-1:a.localeCompare(b)).map(([currency, group])=>{
     const known = group.filter(r=>r.synced);
     const closed = known.filter(r=>r.status===3);
-    const full=group.every(r=>r.state==='unknown') ? null : group.filter(r=>r.state==='full').length;
+    const full=group.every(r=>r.state==='unknown') ? null : group.filter(withdrawn).length;
     return {currency,count:group.length,missing:group.length-known.length,full,
       balance:sum(known,'balance'),available:sum(known,'available'),frozen:sum(known,'frozen'),
       locked:known.some(r=>![2,3].includes(r.status)) ? null : closed.length ? sum(closed,'balance') : known.length ? 0n : null,
@@ -187,7 +218,7 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
     if (!deposit) return true;
     if (due && !r.needsTopUp) return false;
     return view.withdraw==='all' || (!view.withdraw || view.withdraw==='open' ?
-      !['full','manual'].includes(r.state) : view.withdraw===r.state);
+      !withdrawn(r) : view.withdraw===r.state);
   });
   if (deposit) {
     const key = ['balance','frozen','available','recent','synced'].includes(view.sort) ? view.sort : 'balance';
@@ -206,7 +237,7 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
   const current = deposit?[]:base.filter(r=>r.current.count!==null);
   const previous = deposit?[]:base.filter(r=>r.previous.count!==null);
   const summary = {count:base.length,known:known.length,closed:base.filter(r=>r.status===3).length,
-    withdrawn:base.filter(r=>r.state==='full').length, estimate:sum(known,'estimate'),
+    withdrawn:base.filter(withdrawn).length, estimate:sum(known,'estimate'),
     current:sum(current,'currentSum'),previous:sum(previous,'previousSum'),
     paymentCoverage:current.length,previousPaymentCoverage:previous.length};
   return {view, shops, stores:rows.map(r=>r.shop), base, groups, rows, visible, total:rows.length,

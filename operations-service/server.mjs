@@ -10,7 +10,7 @@ import {Pool} from 'pg';
 import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountViolationHealth, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot, violationHealth} from '../src/operations-model.js';
 import {operationsEscape} from '../src/operations-ui.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
-import {financeDetails, publicShopSummary} from './finance-summary.mjs';
+import {changeDepositMarker, depositMarker, financeDetails, markerSchema, publicShopSummary} from './finance-summary.mjs';
 import {productFlags,productSchema,productSync} from './product-sync.mjs';
 import {badgeRows,changeKeyword,productPage,webRiskCounts} from './product-risk.mjs';
 
@@ -96,10 +96,11 @@ async function linkSite(tx, bindingKey, shopKey) {
   await tx.query('UPDATE operations_bindings SET revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
 }
 
-async function overview(db, fixtureMode, web, at) {
+async function overview(db, fixtureMode, web, at,markers=false) {
   const {rows} = await db.query(`SELECT o.health_enabled,
     (SELECT json_agg(s ORDER BY s.bound_at, s.shop_key) FROM (
       SELECT shop_key, seller_id, region, origin, name, bound_at, ignored, snapshot,
+        ${markers?'deposit_mark_at, deposit_mark_revision,':''}
         CASE WHEN $1::boolean THEN summary ELSE summary - 'funds' - 'deposit' END AS summary FROM operations_shops
     ) s) AS shops,
     (SELECT json_agg(g ORDER BY g.bound_at DESC, g.binding_key) FROM (
@@ -119,11 +120,17 @@ async function overview(db, fixtureMode, web, at) {
     return {bindingKey:g.binding_key, boundAt:Number(g.bound_at), siteKeys:g.sites, revision:g.revision,
       shelved:g.shelved, manageable, canUnbind:fixtureMode && manageable && !g.shelved};
   });
+  const owners=markers?new Map(bindings.map(b=>[b.bindingKey,b])):null;
   const visible = (shops || []).flatMap(shop => {
     const active = memberships.get(shop.shop_key);
     if (!active) return [shopRecord(shop)]; // Legacy snapshot, no confirmed link yet.
     if (!active.length) return []; // Retain the snapshot in storage after a simulated unbind.
-    return [shopRecord(shop, active.every(grant => grant.shelved), web, at)];
+    const item=shopRecord(shop, active.every(grant => grant.shelved), web, at);
+    if(markers&&active.length===1){
+      const marker=depositMarker(shop,owners.get(active[0].binding_key));
+      if(marker)item.depositMark=marker;
+    }
+    return [item];
   });
   if(web && visible.length)await webRiskCounts(db,visible);
   // Retain the plugin's account scope and the website's read-only history.
@@ -132,14 +139,10 @@ async function overview(db, fixtureMode, web, at) {
   return {healthEnabled, shops:visible, ...(summary ? {summary} : {}), ...(bindings.length ? {bindings} : {})};
 }
 
-async function changeBinding(tx, input, unbind) {
-  const {bindingKey, revision, shelved} = input || {};
-  if (!bindingKey || typeof bindingKey !== 'string' || !Number.isSafeInteger(revision) || revision < 0 ||
-      (!unbind && typeof shelved !== 'boolean')) throw fail(400, '请核对店铺授权和操作。');
+async function lockBindingSites(tx,bindingKey,revision,allowed=()=>true) {
   const changed = () => fail(409, '店铺授权或关联站点已变化，请刷新后核对。');
   const {rows:[grant]} = await tx.query('SELECT * FROM operations_bindings WHERE binding_key = $1 FOR UPDATE', [bindingKey]);
-  if (!grant || !sellerGrant(bindingKey) || grant.revoked || grant.revision !== revision ||
-      (unbind ? grant.shelved : grant.shelved === shelved)) throw changed();
+  if (!grant || !sellerGrant(bindingKey) || grant.revoked || grant.revision !== revision || !allowed(grant)) throw changed();
   // Lock linked sites in stable order. A site can have independent sync clocks under two grants.
   const {rows} = await tx.query(`SELECT s.shop_key FROM operations_shops s JOIN operations_binding_sites l USING (shop_key)
     WHERE l.binding_key = $1 ORDER BY s.shop_key FOR UPDATE OF s`, [bindingKey]);
@@ -148,6 +151,14 @@ async function changeBinding(tx, input, unbind) {
   const other = await tx.query(`SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING (binding_key)
     WHERE l.shop_key = ANY($1::text[]) AND b.binding_key <> $2 AND NOT b.revoked LIMIT 1`, [keys, bindingKey]);
   if (other.rows.length) throw changed();
+  return keys;
+}
+
+async function changeBinding(tx, input, unbind) {
+  const {bindingKey, revision, shelved} = input || {};
+  if (!bindingKey || typeof bindingKey !== 'string' || !Number.isSafeInteger(revision) || revision < 0 ||
+      (!unbind && typeof shelved !== 'boolean')) throw fail(400, '请核对店铺授权和操作。');
+  const keys=await lockBindingSites(tx,bindingKey,revision,grant=>unbind?!grant.shelved:grant.shelved!==shelved);
   if (unbind) {
     await tx.query('UPDATE operations_bindings SET revoked = true, revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
     // Refuse late finishes without deleting snapshots, clocks or the site's own ignore flag.
@@ -247,6 +258,8 @@ function publicPluginSite(value) {
 
 export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite}) {
   await db.exec(schema);
+  const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
+  if(localMarkers)await db.exec(markerSchema);
   if (username && password) {
     await db.query('INSERT INTO operations_owner (singleton, username, password_hash) VALUES (1, $1, $2) ON CONFLICT DO NOTHING',
       [username, passwordHash(password)]);
@@ -378,7 +391,7 @@ export async function createOperationsService({db, webOrigin, username, password
           return json(200, {healthEnabled: (await findOwner()).health_enabled});
         }
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
-          return json(200, await overview(db, fixtureMode, !deviceRoute, now()));
+          return json(200, await overview(db, fixtureMode, !deviceRoute, now(),localMarkers&&!deviceRoute));
         }
         throw fail(404, '接口不存在。');
       }
@@ -406,6 +419,19 @@ export async function createOperationsService({db, webOrigin, username, password
         return json(200,await db.transaction(tx=>productSync(tx,action,input,deviceDigest,now)));
       }
       if (pathname === '/api/v1/finance/details') return json(200, await financeDetails(db, input));
+      if (pathname === '/api/v1/finance/mark') {
+        if(!localMarkers)throw fail(403,'仅本机模拟服务支持人工标记。');
+        return json(200,await db.transaction(async tx=>{
+          const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
+          if(!auth)throw fail(401,'请重新登录星轨。');
+          return changeDepositMarker(tx,input,async (binding,revision)=> {
+            const keys=await lockBindingSites(tx,binding,revision);
+            const at=now();
+            if(Number(auth.expires_at)<=at)throw fail(401,'请重新登录星轨。');
+            return {keys,at};
+          });
+        }));
+      }
       if (webLogin) {
         await authenticate(input);
         const value = token();

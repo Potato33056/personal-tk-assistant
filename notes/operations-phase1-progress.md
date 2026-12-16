@@ -131,6 +131,14 @@
 
 [交接与依据](operations-same-account-handoff.md#ops-shelved-stats) · [本机验收](ui-acceptance-checklist.md#ops-shelved-stats)。原站其他同步、还原生效时点、健康忽略及本人完整状态仍缺证据，87 新版实体跨机待验。累计 116 项，余 90 项。
 
+<a id="review-deposit-marker"></a>
+
+## 第二十一批 · 2026-12-16 保证金标记与撤销
+
+[增补 136、138～141](operations-inventory-items.md)复核了[官网多店指南](https://www.91jiguang.com/guides/tk-operations-center-multi-shop)和[保证金演示](https://vi.91jiguang.com/tk/deposits)。退款不自动算作提现。未提取及部分提取可标记，人工标记可撤销，已提取无操作。两个完成状态分别筛选，按币种的已提取店数包含两者。人工标记不改变欠缴、余额、流水和退款。
+
+仅本机模拟服务支持网页登录后保存标记。两个窗口验证旧版本被拒绝和撤销已生效但回执丢失后只读核对。原站账号权限、并发处置和后续自动提取顺序仍待证据。第 141 项保持部分实现，累计完成 116 项，剩 90 项。详见[交接](operations-same-account-handoff.md#ops-deposit-marker)与[验收](ui-acceptance-checklist.md#ops-deposit-marker)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

@@ -2,6 +2,7 @@ import {pages, pageUrl, pathFor, readView, websiteScope, shelfTargets, shelfConf
 import {renderWebsite} from './web-dashboard.js';
 import {confirmShelf, handleDetails, openDialog} from './web-details.js';
 import {financeAction} from './web-finance.js';
+import {markConfirmed,markRequest} from './web-money.js';
 import {demoShops} from './web-demo.js';
 import {demoCatalog} from './web-product-demo.js';
 import {catalogView,penaltyProductsFor} from './web-product-model.js';
@@ -27,7 +28,7 @@ const pluginButton = pluginLogin.querySelector('[data-action="plugin-login"]');
 const pluginSite = document.querySelector('meta[name="xinggui-plugin-site"]')?.content;
 const pluginStatus = document.querySelector('#plugin-login-status');
 let data, scope, examples, showDemo = true, busy = false;
-let targets, shelfBlocked = false;
+let targets, shelfBlocked = false, markBlocked = false;
 // Keep only the latest local selection draft. History gets an opaque entry
 // identifier, never a keyword, a shop name or the selected categories.
 let selectionDraft;
@@ -99,7 +100,8 @@ async function request(route, input) {
     const options = input === undefined ? {} : {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(input)
     };
-    if (route === 'shops/shelve' || route.startsWith('keywords/') || (route === 'overview' && shelfBlocked))
+    if (route === 'shops/shelve' || route==='finance/mark' || route.startsWith('keywords/') ||
+        (route === 'overview' && (shelfBlocked||markBlocked)))
       options.signal = AbortSignal.timeout(15_000);
     result = await fetch('/api/v1/' + route, options);
     value = await result.json();
@@ -120,6 +122,7 @@ function signedOut(message = '', explicit = true) {
     try {sessionStorage.setItem('xinggui.web.signedOut','1');} catch {}
   }
   shelfBlocked = false;
+  markBlocked = false;
   showDemo = true;
   host.replaceChildren();
   host.hidden = session.hidden = healthGuide.hidden = true;
@@ -146,8 +149,9 @@ function initialGuest() {
   return true;
 }
 
-function updateShelfButtons() {
+function updateWriteButtons() {
   for (const button of host.querySelectorAll('[data-shelf-site]')) button.disabled = busy || shelfBlocked;
+  for (const button of host.querySelectorAll('[data-money-mark]')) button.disabled = busy || markBlocked;
 }
 
 function render(catalogMessage = '', ready) {
@@ -205,7 +209,7 @@ function render(catalogMessage = '', ready) {
     });
   }
   if(scope.view.page==='intro') mountGlobe(host);
-  updateShelfButtons();
+  updateWriteButtons();
   host.hidden = false;
   if (!loadingCatalog) ready?.(true);
 }
@@ -320,11 +324,14 @@ window.addEventListener('popstate', event => {
 async function run(action, target) {
   if (busy) return;
   const shelf = action === 'shelve';
+  const marking=action==='deposit-mark';
+  const marker=marking&&markRequest(target);
+  if(marking&&(!marker||markBlocked||!scope?.deposit||!scope.visible.includes(target)))return;
   if (shelf && (!target || shelfBlocked || targets?.get(target.binding.siteKeys[0]) !== target)) return;
   if (action === 'login' && login.hidden) return;
   if (action === 'enable-health' && (session.hidden || healthGuide.hidden || data?.healthEnabled !== false)) return;
   busy = true;
-  updateShelfButtons();
+  updateWriteButtons();
   retry.hidden = true;
   status.classList.remove('error');
   loginError.textContent = '';
@@ -370,10 +377,18 @@ async function run(action, target) {
       const result = await request('shops/shelve', {bindingKey, revision, shelved:!shelved});
       if (result?.ok !== true) throw new Error('未收到操作确认。');
     }
-    status.textContent = shelf ? '正在核对授权和站点状态…' : '正在读取店铺数据…';
+    let receipt;
+    if(marking){
+      markBlocked=true;
+      status.textContent=marker.marked?'正在保存人工标记…':'正在取消人工标记…';
+      receipt=await request('finance/mark',marker);
+    }
+    status.textContent = marking?'正在核对提取标记…':shelf ? '正在核对授权和站点状态…' : '正在读取店铺数据…';
     const result = await request('overview');
     if (!Array.isArray(result?.shops) || typeof result.healthEnabled !== 'boolean') throw new Error('无法确认店铺列表，请刷新后重试。');
     if (shelf && !shelfConfirmed(target,result)) throw new Error('授权或站点状态未确认。');
+    if(marking&&!markConfirmed(marker,receipt,result))throw new Error('提取标记未确认。');
+    markBlocked=false;
     shelfBlocked = false;
     const switched = data && Boolean(data.shops.length) !== Boolean(result.shops.length);
     if (switched) {
@@ -387,7 +402,7 @@ async function run(action, target) {
     }
     data = result;
     const form = host.querySelector('[data-ops-filter-form]');
-    const preserve = !switched && (action === 'refresh' || shelf);
+    const preserve = !switched && (action === 'refresh' || shelf || marking);
     const draft = preserve && form && new FormData(form);
     const shopSearch = preserve && form?.matches('[data-catalog-query]') && form.querySelector('[data-picker-search]')?.value;
     const positions = preserve && tablePositions();
@@ -401,6 +416,7 @@ async function run(action, target) {
       restoreFilters(draft,shopSearch);
     });
     status.textContent = shelf ? `已${target.binding.shelved ? '还原' : '搁置'} ${target.sites.length} 个站点。` : '';
+    if(marking)status.textContent=marker.marked?'已保存人工标记。可在「提取状态」选择「人工标记已提取」查看。':'已取消人工标记。';
   } catch (error) {
     if (!login.hidden) {
       loginError.textContent = error.message;
@@ -409,11 +425,14 @@ async function run(action, target) {
       if(action==='initial' && initialGuest()) return;
       signedOut(session.hidden || action === 'logout' ? '' : '网页登录已失效，请重新登录。');
     } else {
-      if (!shelf) healthGuide.hidden = true;
+      if (!shelf&&!marking) healthGuide.hidden = true;
       status.classList.add('error');
       const hint = action === 'enable-health' ? '请刷新列表核对开关状态。' :
         action === 'logout' ? '尚未确认退出，请重试。' : data ? '仍显示上次读取的数据。' : '';
-      if (shelfBlocked && (shelf || action === 'refresh')) {
+      if(markBlocked&&(marking||action==='refresh')){
+        status.textContent=(error.status===409?'授权、资金记录或提取标记已变化。':'尚未确认提取标记。')+
+          '仍显示上次读取的数据，请先刷新列表核对，避免重复提交。';
+      } else if (shelfBlocked && (shelf || action === 'refresh')) {
         status.textContent = (error.status === 409 ? '授权或关联站点已变化。' : '尚未确认店铺操作结果。') +
           '仍显示上次读取的数据，请先刷新列表核对，避免重复提交。';
       } else status.textContent = error.message + hint;
@@ -421,8 +440,8 @@ async function run(action, target) {
     }
   } finally {
     busy = false;
-    updateShelfButtons();
-    if (shelf && data) {
+    updateWriteButtons();
+    if ((shelf||marking) && data) {
       status.tabIndex = -1;
       status.focus();
     }
@@ -559,6 +578,7 @@ host.addEventListener('click', event => {
   if (button.matches('[data-money-detail],[data-money-export],[data-money-mark]')) {
     if (busy) return;
     return void financeAction(host,scope,button,{request,openDialog,demo:!data.shops.length,
+      onMark:row=>void run('deposit-mark',row),
       expire:()=>signedOut('网页登录已失效，请重新登录。')});
   }
   if (v.page === 'shops' && button.hasAttribute('data-shelf-tab')) {

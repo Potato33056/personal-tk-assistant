@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import {openCommerceWebsite} from './operations-commerce-website.mjs';
+import {sites} from './operations-commerce-seller.mjs';
+
+// Use the signed-in website and the actual local account service. Intercept
+// only the response being lost, after the service has persisted the change.
+export async function checkDepositMarkers({context,origin,account,directory,checkpoint,report}) {
+  const {page,el,shot,open,count}=await openCommerceWebsite({context,origin,account,directory});
+  page.setDefaultTimeout(9000);
+  const actions=()=>report.calls.filter(c=>c.path==='finance/mark').map(c=>c.status);
+  const rows='.money-stores > table > tbody > tr';
+  const row=(p,site)=>p.locator(rows).filter({hasText:site.name});
+  const [th,us]=sites;
+  const control=(p,site)=>row(p,site).locator('[data-money-mark]');
+  const filter=(p,value)=>p.locator('[data-money-filters] select[name=withdraw]').selectOption(value);
+  const status=(p,text)=>p.locator('#status').filter({hasText:text}).waitFor();
+  const ready=p=>p.locator('#workspace:not([aria-busy]) .money-stats').waitFor();
+  const confirm=p=>p.locator('dialog[open] [data-confirm-mark]').click();
+  const refresh=async p=>{
+    await p.locator('#session [data-action=refresh]').click();
+    await ready(p);
+  };
+  const narrow=async()=>{
+    const pass=await page.evaluate(()=>[document.documentElement,document.body,document.querySelector('dialog[open]')]
+      .every(node=>!node||node.scrollWidth<=node.clientWidth+1));
+    assert.ok(pass);
+  };
+  await open('/deposits');
+  await count(rows,2);
+  const before=await el(rows).allTextContents();
+  const active=control(page,th);
+  assert.equal(await active.innerText(),'标记已提取');
+  await active.click();
+  const dialog=el('dialog[open]');
+  assert.match(await dialog.innerText(),/只更新星轨标记/);
+  assert.ok((await dialog.innerText()).includes(th.name));
+  assert.ok(!(await dialog.innerText()).includes(us.name));
+  await shot('marker-confirm-light');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  assert.ok(await active.evaluate(b=>document.activeElement===b));
+  await active.click();
+  await el('[data-dismiss-mark]').click();
+  assert.deepEqual(actions(),[]);
+
+  const other=await context.newPage();
+  other.setDefaultTimeout(9000);
+  await other.goto(origin+'/tk/deposits?withdraw=all');
+  await ready(other);
+  await control(other,th).waitFor();
+  await active.click();
+  await confirm(page);
+  await status(page,'已保存人工标记');
+  await count(rows,1);
+  assert.ok((await el(rows).innerText()).includes(us.name));
+  assert.match(await el('.money-stats').innerText(),/含人工标记 1 家/);
+  assert.equal(await control(page,us).innerText(),'标记已提取');
+  await filter(page,'manual');
+  await active.waitFor();
+  assert.equal(await active.innerText(),'取消标记');
+  assert.match(await row(page,th).innerText(),/人工标记于/);
+  assert.ok((await row(page,th).innerText()).includes(th.balance));
+  await shot('marker-saved');
+  await filter(page,'full');
+  await count(rows,0);
+  await filter(page,'manual');
+  await active.waitFor();
+  await row(page,th).locator('[data-money-detail]').click();
+  for(const id of ['fl-2','fl-5','rf-1'])await dialog.getByText(id,{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  await checkpoint('Manual marker counts with withdrawals but has a separate filter. Both seller ledger entries and the refund are unchanged.');
+
+  await control(other,th).click();
+  await confirm(other);
+  await status(other,'提取标记已变化');
+  assert.ok(await control(other,th).isDisabled());
+  await refresh(other);
+  assert.equal(await control(other,th).innerText(),'取消标记');
+  assert.deepEqual(actions(),[200,409]);
+  await other.close();
+
+  await el('#appearance [name=theme]').selectOption('dark');
+  await el('#appearance [name=density]').selectOption('compact');
+  await page.setViewportSize({width:320,height:780});
+  await active.click();
+  await narrow();
+  await shot('marker-undo-compact');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  assert.deepEqual(actions(),[200,409]);
+  await page.setViewportSize({width:1440,height:900});
+  await active.click();
+  const endpoint=origin+'/api/v1/finance/mark';
+  await page.route(endpoint,async route=>{
+    const response=await route.fetch();
+    assert.equal(response.status(),200);
+    await route.abort('timedout');
+  },{times:1});
+  await confirm(page);
+  await status(page,'尚未确认提取标记');
+  assert.ok(await active.isDisabled());
+  assert.deepEqual(actions(),[200,409,200]);
+  await shot('marker-lost-reply');
+  await refresh(page);
+  await count(rows,0);
+  await filter(page,'');
+  await count(rows,2);
+  assert.deepEqual(await el(rows).allTextContents(),before);
+  assert.equal(await active.innerText(),'标记已提取');
+  assert.deepEqual(actions(),[200,409,200]);
+  await checkpoint('Dismiss and Esc are read-only. Second tab conflicts. Lost cancellation reply blocks writes until re-read, no replay or cross-site change.');
+  await page.close();
+}

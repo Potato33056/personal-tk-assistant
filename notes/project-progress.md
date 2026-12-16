@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+2026-12-16 · [TK 运营中心本机模拟标记及撤销](operations-same-account-handoff.md#ops-deposit-marker)已验证双窗口冲突和回执丢失。第 141 项仍为部分实现，合计完成 116 项，剩 90 项。R9 未包含此改动。
+
 **2026-12-16 · 总表 02、07、29、30。** [第二十批](operations-phase1-progress.md#review-shelved-stats)复核[搁置、还原与最近同步](operations-same-account-handoff.md#ops-shelved-stats)。[本机模拟验收](ui-acceptance-checklist.md#ops-shelved-stats)通过。79、92 仍需原站账号证据，进度 116 / 206。
 
 **2026-12-16 · 总表 02、07、29。** [本机 R9](operations-same-account-handoff.md#ops-r9-local)按 `79e534d` 打包，116 项完成，90 项未结。[三版升级、回退副本和配套验收](ui-acceptance-checklist.md#ops-r9-local)已验证。广州与比特 R5 保持原样。

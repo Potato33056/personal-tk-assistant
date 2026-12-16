@@ -1,4 +1,5 @@
 import {hasPaymentTime, withdrawalType} from './web-finance-status.js';
+import {depositRow} from './web-money.js';
 
 // Trust only normalized financial values, even for an authenticated device.
 // Reject conflicting records before replacing any part of a retained snapshot.
@@ -164,4 +165,43 @@ export async function financeDetails(db, input) {
     throw Object.assign(new Error('店铺授权或资金记录已更新，请刷新列表。'), {status:409});
   }
   return {key,group,entry:row.entry};
+}
+
+// Owner annotations belong to the isolated local fixture. Never include them
+// in seller snapshots, device responses or financial ledger records.
+export const markerSchema=`
+  ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS deposit_mark_at bigint;
+  ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS deposit_mark_revision integer NOT NULL DEFAULT 0;
+`;
+
+export function depositMarker(shop,binding) {
+  if(!binding?.manageable || !stamp(shop.summary?.deposit?.observedAt) || !shop.summary.deposit.value ||
+      !Number.isSafeInteger(shop.deposit_mark_revision))return;
+  return {bindingKey:binding.bindingKey,bindingRevision:binding.revision,
+    revision:shop.deposit_mark_revision,markedAt:shop.deposit_mark_at??null};
+}
+
+export async function changeDepositMarker(tx,input,lockSites) {
+  const {key,bindingKey,bindingRevision,revision,observedAt,marked}=input||{};
+  const version=n=>Number.isSafeInteger(n)&&n>=0;
+  if(!record(input)||Object.keys(input).length!==6||!identifier(bindingKey)||
+      typeof key!=='string'||!key||key.length>512||!version(bindingRevision)||!version(revision)||
+      !stamp(observedAt)||typeof marked!=='boolean') {
+    throw Object.assign(new Error('请核对店铺和提取标记。'),{status:400});
+  }
+  const conflict=()=>Object.assign(new Error('店铺授权、保证金或提取标记已变化，请刷新列表核对。'),{status:409});
+  // The same authorization as the binding controls locks all linked sites.
+  // A second grant on another site of this binding also makes it read-only.
+  const {keys,at}=await lockSites(bindingKey,bindingRevision);
+  if(!keys.includes(key))throw conflict();
+  const {rows:[shop]}=await tx.query(`SELECT summary->'deposit' AS entry, deposit_mark_at,deposit_mark_revision
+    FROM operations_shops WHERE shop_key=$1`,[key]);
+  if(!shop?.entry?.value||shop.entry.observedAt!==observedAt||shop.deposit_mark_revision!==revision||
+      marked===(shop.deposit_mark_at!=null))throw conflict();
+  if(marked&&!['none','part'].includes(depositRow({summary:{deposit:shop.entry}}).state))throw conflict();
+  const markedAt=marked?at:null;
+  if(marked&&!stamp(markedAt))throw conflict();
+  await tx.query(`UPDATE operations_shops SET deposit_mark_at=$2,deposit_mark_revision=deposit_mark_revision+1
+    WHERE shop_key=$1`,[key,markedAt]);
+  return {key,revision:revision+1,markedAt};
 }
