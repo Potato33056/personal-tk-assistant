@@ -176,9 +176,9 @@ test('95: website navigation before and after sign-in, with no third-party autho
       await home.addInitScript(()=>localStorage.setItem('pluginSite','https://other.invalid/'));
       await home.goto(origin+'/tk/deposits?closed=no&pluginSite=https://other.invalid/');
       const download=home.getByRole('button',{name:'下载插件',exact:true});
-      const visit=async(action,expected)=>{
-        await download.waitFor();
-        assert.equal(await download.isEnabled(),true);
+      const visit=async(action,expected,trigger=download)=>{
+        await trigger.waitFor();
+        assert.equal(await trigger.isEnabled(),true);
         assert.equal(visits.length,expected-1);
         const before=apiCalls.length,entry=home.url();
         const [opened]=await Promise.all([isolated.waitForEvent('page',{timeout:8000}),action()]);
@@ -202,13 +202,18 @@ test('95: website navigation before and after sign-in, with no third-party autho
       await home.locator('#appearance [name=theme]').selectOption('dark');
       await home.locator('#appearance [name=density]').selectOption('compact');
       await visit(()=>download.press('Enter'),2);
+      await home.locator('[data-money-export]').click();
+      const install=home.getByRole('dialog').getByRole('button',{name:'下载插件'});
+      await visit(()=>install.press('Enter'),3,install);
+      await home.getByRole('button',{name:'先看看'}).click();
+      await home.getByRole('dialog').waitFor({state:'hidden'});
       await home.locator('[data-demo-toggle]').click();
       await home.getByText('还没有绑定店铺',{exact:true}).waitFor();
-      await visit(()=>download.click(),3);
+      await visit(()=>download.click(),4);
       await home.goto(origin+'/tk/ads');
       await home.locator('[data-ads-access]').waitFor();
       assert.equal(await download.count(),0);
-      assert.equal(visits.length,3);
+      assert.equal(visits.length,4);
     }finally{await isolated.close();}
   });
   await t.test('all public demo entries show isolated examples before a session exists',async () => {
@@ -245,6 +250,62 @@ test('95: website navigation before and after sign-in, with no third-party autho
       await checkMenu(path);
       assert.equal(await page.locator('[data-ops-shop]').count(),0);
     }
+  });
+  await t.test('93/142/153: CSV guides distinguish a visitor from a signed-in demo without exporting or losing filters',async()=>{
+    const isolated=await browser.newContext({serviceWorkers:'block',locale:'zh-CN',acceptDownloads:false,
+      viewport:{width:320,height:610},hasTouch:true});
+    try {
+      await isolated.route('**/*',route=>dispatch(route,server));
+      const sample=await isolated.newPage();
+      sample.setDefaultTimeout(8000);
+      sample.on('pageerror',error=>errors.push(error.message));
+      sample.on('download',()=>errors.push('Unexpected export from demo'));
+      const paths=['/tk/violations?kind=severe','/tk/deposits?withdraw=part','/tk/funds?shop=demo-TH'];
+      const csv=sample.getByRole('button',{name:'导出 CSV',exact:true});
+      const guide=sample.getByRole('dialog',{name:'导出 CSV'});
+      for(const guest of [true,false]){
+        for(const path of paths) {
+          await sample.goto(origin+path);
+          await csv.waitFor();
+          const rows=sample.locator('.web-records tbody,.money-stores tbody');
+          const before=apiCalls.length, applied=await rows.innerText();
+          if(guest)await csv.tap(); else await csv.press('Enter');
+          await guide.waitFor();
+          assert.match(await guide.innerText(),/演示数据仅供查看，未生成文件/);
+          assert.equal(await guide.locator('[data-login]').count(),Number(guest));
+          assert.equal(await guide.locator('[data-plugin-site]').count(),Number(!guest));
+          if(!guest) {
+            assert.equal(await guide.locator('[data-plugin-site]').isDisabled(),true);
+            assert.match(await guide.innerText(),/未配置下载地址/);
+            assert.doesNotMatch(await guide.innerText(),/请登录|登录星轨/);
+          }
+          assert.ok(await guide.evaluate(d=>[d,d.querySelector('.web-content')].every(el=>el.scrollWidth<=el.clientWidth+1)));
+          if(guest)await guide.getByText('先看看').tap();else await sample.keyboard.press('Escape');
+          await guide.waitFor({state:'hidden'});
+          await sample.locator('.web-pages button[aria-haspopup=dialog]:focus').waitFor();
+          assert.equal(sample.url(),origin+path);
+          assert.equal(await rows.innerText(),applied);
+          assert.equal(apiCalls.length,before);
+        }
+        if(guest) {
+          await csv.click();
+          await guide.getByRole('button',{name:'登录星轨'}).click();
+          await sample.locator('#login [name=username]:focus').waitFor();
+          await sample.locator('#login [name=username]').fill(account.username);
+          await sample.locator('#login [name=password]').fill(account.password);
+          await sample.locator('#login button').click();
+          await sample.locator('[data-demo-toggle]').waitFor();
+          // Returning from the dialog keeps the filter. A new session must
+          // drop the demo site key while preserving the destination page.
+          assert.equal(sample.url(),origin+'/tk/funds');
+          assert.equal(await sample.locator('.money-stores tbody tr').count(),8);
+          await sample.setViewportSize({width:1440,height:900});
+          await sample.locator('#appearance [name=theme]').selectOption('dark');
+          await sample.locator('#appearance [name=density]').selectOption('compact');
+        }
+      }
+      assert.equal(isolated.pages().length,1);
+    }finally{await isolated.close();}
   });
   await t.test('205: direct links to signed-in pages keep the guest menu and survive website sign-in',async()=>{
     for (const [path] of signedInOnly) {
@@ -625,6 +686,14 @@ test('95: website navigation before and after sign-in, with no third-party autho
     assert.match(await workspace.innerText(),/48\.77 美金/);
     assert.doesNotMatch(await workspace.innerText(),/演示汇率|RF-9|FL-9/);
     assert.equal(detailReads,0);
+    await workspace.locator('[data-money-export]').click();
+    const csvDialog=page.getByRole('dialog',{name:'导出 CSV'});
+    await csvDialog.waitFor();
+    assert.match(await csvDialog.innerText(),/导出字段和范围待核实/);
+    assert.doesNotMatch(await csvDialog.innerText(),/演示数据|登录星轨|下载插件/);
+    await page.keyboard.press('Escape');
+    await csvDialog.waitFor({state:'hidden'});
+    assert.equal(detailReads,0);
     await detail.click();
     const dialog=page.getByRole('dialog');
     await dialog.getByText('RF-9007199254740993888').waitFor();
@@ -671,6 +740,8 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await db.query('INSERT INTO operations_product_evidence VALUES ($1,$2,$3)',[key,product_id,JSON.stringify(evidence)]);
     await direct('/tk/violations',401);
     await signIn();
+    assert.equal(await workspace.getByRole('button',{name:'导出 CSV'}).isDisabled(),true);
+    assert.equal(await workspace.locator('[data-violation-export]').count(),0);
     const detail=page.locator('[data-ops-record="'+record_id+'"]');
     const dialog=page.getByRole('dialog');
     const inspect=async()=>{

@@ -287,12 +287,14 @@ function violationTable(scope) {
       <td class="${urgent.has(r) ? 'web-urgent' : ''}">${deadlineCell(r,scope.now)}</td>
       <td><button type="button" aria-haspopup="dialog" data-ops-record="${e(r.record_id)}" data-ops-store="${e(shop.key)}">查看详情</button></td></tr>`),'违规记录','web-records');
 }
-function footer({view:v,total,pageCount,size}) {
+function footer({view:v,total,pageCount,size,demo}) {
   const unit = v.page === 'violations' ? '条' : '家';
+  const csv=demo?'<button type="button" data-violation-export aria-haspopup="dialog">导出 CSV</button>':
+    '<button type="button" disabled>导出 CSV</button> 导出范围待核实';
   const picker = v.page==='home'?'':`<select name="size" aria-label="每页条数" data-list-size>
     ${listSizes.map(n=>`<option value="${n}" ${n===size?'selected':''}>${n} ${unit}/页</option>`).join('')}</select>`;
   return `<footer class="web-pages">
-    ${v.page === 'violations' ? '<span><button type="button" disabled>导出 CSV</button> 导出范围待核实</span>' : ''}
+    ${v.page === 'violations' ? '<span>'+csv+'</span>' : ''}
     <span>共 ${total} ${unit}${picker?'':' · '+size+' '+unit+'/页'}</span>${picker}
     <button type="button" data-page-prev ${v.index<=1?'disabled':''}>上一页</button>${v.index} / ${pageCount}
     <button type="button" data-page-next ${v.index>=pageCount?'disabled':''}>下一页</button></footer>`;

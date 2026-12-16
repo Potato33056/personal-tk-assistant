@@ -8,7 +8,7 @@ import {catalogView,penaltyProductsFor} from './web-product-model.js';
 import {productAction} from './web-products.js';
 import {mountSelection} from './web-selection.js';
 import {createUiAppearance} from './ui-appearance.js';
-import {installShell} from './web-shell.js';
+import {demoExportGuide,installShell} from './web-shell.js';
 import {mountGlobe} from './web-intro.js';
 import {installTableTools} from './web-table.js';
 
@@ -549,6 +549,12 @@ host.addEventListener('click', event => {
     const patch = table==='currency' ? {groupSort:sort,groupDirection:direction} :
       {sort:direction?sort:resetSort,direction,index:1};
     return navigate(pageUrl(v.page,{...v,...patch}),button);
+  }
+  if (button.matches('[data-violation-export],[data-money-export]') && !data.shops.length && showDemo) {
+    if (busy) return;
+    const dialog=openDialog(host,button,'导出 CSV',demoExportGuide(data.guest,!!pluginSite),'menu');
+    dialog.querySelector('[data-login]')?.addEventListener('click',()=>dialog.close());
+    return;
   }
   if (button.matches('[data-money-detail],[data-money-export],[data-money-mark]')) {
     if (busy) return;

@@ -142,7 +142,7 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .web-dialog h2 { max-height: 22dvh; overflow: auto }
 .web-dialog footer { border-top: 1px solid var(--line) }
 .web-dialog footer span { margin-right: auto; color: var(--muted); font-size: 13px }
-.web-dialog [data-close] { font-size: 22px; border: none; flex: none; padding: 4px 10px }
+.web-dialog > header [data-close] { font-size: 22px; border: none; flex: none; padding: 4px 10px }
 .operations .web-content { display: grid; grid-template-columns: minmax(0,1fr); align-content: start; gap: 12px; padding: var(--web-pad); overflow: auto; overscroll-behavior: contain }
 .operations .web-dialog p { margin: 0 }
 .web-dialog .web-original { white-space: pre-wrap }

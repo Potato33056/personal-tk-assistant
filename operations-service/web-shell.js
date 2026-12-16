@@ -103,6 +103,22 @@ export function installShell(root) {
   };
 }
 
+function installButton(available) {
+  return `<button type="button" data-plugin-site ${available?'title="在新标签页打开星轨插件安装页"':
+    'disabled title="请使用配套的星轨验收包，当前未提供下载地址。"'}>下载插件</button>`;
+}
+
+export function demoExportGuide(guest,hasPluginSite) {
+  const help=guest?'登录星轨后，用插件确认绑定店铺，即可在这里查看自己的记录。':
+    '在星轨插件中登录同一账号，进入商家后台确认绑定店铺后，再查看自己的记录。';
+  return `<p>演示数据仅供查看，未生成文件。</p><p>${help}</p>
+    ${guest||hasPluginSite?'':'<p class="web-note">当前未配置下载地址，请使用配套的星轨验收包。</p>'}
+    <div class="operations-controls">
+      <button type="button" data-close>先看看</button>
+      ${guest?'<button type="button" class="primary" data-login>登录星轨</button>':installButton(hasPluginSite)}
+    </div>`;
+}
+
 export function firstUse(demo,guest,hasPluginSite=false) {
   const title=guest?'这是演示数据':demo?'正在查看演示数据':'还没有绑定店铺';
   const description=guest ? '登录星轨后，在商家后台用插件确认绑定店铺，即可在这里查看已同步的数据。' :
@@ -112,8 +128,7 @@ export function firstUse(demo,guest,hasPluginSite=false) {
     <div><h3>${title}</h3><p>${description}</p></div>
     <div class="operations-controls">
     ${guest?'<button type="button" class="primary" data-login>登录</button>':'<button type="button" class="primary" data-demo-refresh>已登录插件，刷新</button>'}
-    <button type="button" data-plugin-site ${hasPluginSite?'title="在新标签页打开星轨插件安装页"':
-      'disabled title="请使用配套的星轨验收包，当前未提供下载地址。"'}>下载插件</button>
+    ${installButton(hasPluginSite)}
     <a href="/tk/intro">看功能介绍</a>
     ${guest?'':`<button type="button" data-demo-toggle>${demo?'查看我的店铺':'查看演示数据'}</button>`}</div></section>`;
 }

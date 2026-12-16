@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**2026-12-16 CSV 复核**　[一期 93](operations-phase1-progress.md#review-csv-scope)及 142、153 已验证三页的两种演示提示。实际表格列名、跨页、金额格式与权限未核实，仍不生成文件。见[交接](operations-same-account-handoff.md#ops-csv-scope)和[验收](ui-acceptance-checklist.md#ops-csv-scope)。
+
 **2026-12-16 R8 交付**　基于 `a08d080`。见[实际变化及具体缺口](#r8-progress)、[本机使用说明](operations-same-account-handoff.md#ops-r8-local)与[解压验收](ui-acceptance-checklist.md#ops-r8-local)。R7 到 R8 期间没有新增整项完成。
 
 **2026-12-16 三页概览**　[一期 68、77、89](operations-phase1-progress.md#review-health-display)与[增补 104、122～123、126](operations-inventory-items.md)已复验店铺、健康和违规页的四、六、四张概览卡。演示数据与账号统计分开，保留未知比率和待核状态。见[交接](operations-same-account-handoff.md#ops-health-display)和[验收](ui-acceptance-checklist.md#ops-health-display)。
