@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 29、32 的资金明细与 R7。** [增补 103、129、132、133、140、146、149、152](operations-inventory-items.md)区分首次失败、仅有回款和保留上次的明细。页面显示各组原始同步时间。基于 `b36d8e9` 生成 Windows 64 位本机预览及插件 `0.2.118.7` 测试整包，见[交接](operations-same-account-handoff.md#ops-money-partial)与[解压验收](ui-acceptance-checklist.md#ops-money-partial)。广州、比特 R5 与正式版保持原状。
+
 **2026-12-16 · 总表 29、32 的侵权检测回读。** [增补 166～168](operations-inventory-items.md)已验旧标题作废、独立主图、取消与改名后提示撤下。新加坡、泰国模拟店同号，复核网页及插件结果。仅限已知回执，线上检测仍待接。见[交接](operations-same-account-handoff.md#ops-check-receipts)及[验收](ui-acceptance-checklist.md#ops-check-receipts)。未动广州或比特 R5。
 
 **2026-12-16 · 总表 30、32 的商品页风险徽标。** 已复核 155、159、160。相同商品编号的泰、美两店分别显示原因。已修复远端关闭后仍显示旧徽标，以及悬停和键盘同时展开两处原因。已验模拟撤权只清本店，授权加载模式和检测来源仍待核。见[交接](operations-same-account-handoff.md#ops-badge-clock)、[验收](ui-acceptance-checklist.md#ops-badge-clock)及[逐项进度](operations-inventory-items.md)。未动广州及比特 R5。

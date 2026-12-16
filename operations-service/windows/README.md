@@ -2,6 +2,8 @@
 
 从开发源码准备联测网页时，保留 `operations-service` 与 `src` 的相对位置。插件联测 ZIP 不更新主机或证书。下表为脚本默认值，已配置环境沿用主机实际输出的验收地址。
 
+- [2026-12-16 · R7](../../notes/operations-same-account-handoff.md#ops-money-partial)的「启动本机运营中心.cmd」使用内存库，只监听 `127.0.0.1:18437`。关闭即清除临时服务端数据。已有主机要显示本次资金分项，需配套同版 `web-finance.js`、`web-money.js` 及 `web.css`。未改数据库或既有主机。
+
 - [2026-12-16 · 侵权检测结果回读](../../notes/operations-same-account-handoff.md#ops-check-receipts)需同版 `product-risk.mjs` 及相邻 `src/operations-infringement-result.js`。后者供服务内部导入，继续保留原目录权限。不改表结构或增加在线检测接口。
 
 - [2026-12-16 · 资金明细](../../notes/operations-same-account-handoff.md#ops-money-view)需同版 `server.mjs`、`web.js`、`web.css`、`web-layout.css` 和 `web-*.js`。新增的 `web-demo-finance.js` 已登记到静态清单，只用于演示。账户明细沿用原接口。无需迁移数据库，本轮没有更新主机。
