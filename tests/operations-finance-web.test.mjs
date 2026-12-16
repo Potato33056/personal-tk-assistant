@@ -20,7 +20,7 @@ test('103,135–139: eight shops, seven by default, two due, active scope and pe
   assert.equal(initial.visible[0].shop.key,'demo-US');
   const usd=initial.groups.find(g=>g.currency==='USD');
   assert.equal(usd.balance,18200000n);
-  assert.equal(usd.frozen,1250000n);
+  assert.equal(usd.frozen,1200000n);
   assert.equal(usd.locked,900000n);
   assert.equal(usd.count,6);
   const amount=homeDeposits(shops);
@@ -47,6 +47,57 @@ test('103,135–139: eight shops, seven by default, two due, active scope and pe
   assert.equal(query('deposits',{sort:'balance',direction:'asc'}).rows[0].balance,0n);
   assert.match(render(initial),/保证金管理/);
   assert.match(render(due),/平台判定不足额/);
+});
+
+test('135–152: the labelled eight-site snapshot reconciles original amounts, eligible shops and both Beijing months',()=>{
+  const at=Date.parse('2026-12-16T11:47+08:00'),list=demoShops(at);
+  const scope=(page,opts={},demo=true)=>websiteScope(list,{page,...opts},at,{demo});
+  const deposits=scope('deposits'),funds=scope('funds');
+  assert.equal(deposits.summary.estimate,units('12194.00'));
+  assert.deepEqual(deposits.groups.map(group=>group.currency),['GBP','IDR','USD']);
+  assert.equal(deposits.visible.find(x=>x.shop.region==='PH').frozen,units('30'));
+  assert.equal(deposits.visible.find(x=>x.shop.region==='VN').frozen,units('90'));
+  assert.equal(deposits.visible.find(x=>x.shop.region==='SG').recent,units('90'));
+  assert.equal(scope('deposits',{withdraw:'full'}).visible[0].recent,units('400'));
+  assert.deepEqual(funds.rows.map(r=>r.shop.region),['VN','PH','SG','ID','TH','MY','US','GB']);
+  assert.deepEqual(funds.groups.map(g=>[g.currency,money(g.transit),money(g.unsettled),money(g.estimate)]),[
+    ['GBP','490.37','490.37','4,383.91'],['IDR','24,397,229.28','24,397,229.28','10,929.96'],
+    ['MYR','6,088.02','3,473.27','9,862.59'],['PHP','165,400.00','141,181.78','20,261.50'],
+    ['SGD','2,960.41','2,777.32','16,341.46'],['THB','51,966.78','51,966.78','10,835.07'],
+    ['USD','1,087.60','1,002.18','7,286.92'],['VND','110,041,316.84','4,721,735.83','31,141.69']
+  ]);
+  assert.deepEqual(funds.rows.map(r=>[r.current.count,r.previous.count]),[[0,4],[2,5],[3,4],[2,5],[2,5],[3,4],[2,5],[2,4]]);
+  assert.equal(funds.rows.reduce((n,r)=>n+r.entry.value.funds.payouts.length,0),85);
+  assert.equal(funds.summary.estimate,units('111043.10'));
+  assert.equal(funds.summary.current,units('44906.36'));
+  assert.equal(funds.summary.previous,units('95311.35'));
+  assert.equal(scope('funds',{sort:'current'}).rows[0].shop.region,'GB');
+  const one=scope('funds',{shop:'demo-ID'});
+  assert.deepEqual(one.summary,funds.summary);
+  assert.equal(one.total,1);
+  const shelf=scope('funds',{shelf:'only'});
+  assert.equal(shelf.summary.estimate,units('4383.91'));
+  assert.equal(shelf.summary.current,units('8108.10'));
+  assert.match(render(shelf),/1 英镑 ≈ 8\.94 元/);
+  assert.doesNotMatch(render(shelf),/1 美金 ≈/);
+  assert.match(render(funds),/1 印尼盾 ≈ 0\.000448 元/);
+  const own=scope('funds',{},false);
+  assert.equal(own.summary.estimate,null);
+  assert.equal(own.rows.find(r=>r.shop.region==='VN').transit,units('110041316.83'));
+  assert.doesNotMatch(render(own),/演示汇率|111,043\.10|1 美金 ≈/);
+});
+
+test('147–151: statement breakdown uses signed values and its own saved observation, never the payout clock',()=>{
+  const previous=Date.parse('2026-11-30T20:30+08:00');
+  const entry={observedAt:now,fieldObservedAt:{statement:previous},value:{funds:{statement:{
+    currency:'USD',settled_amount:'100',adjustment_amount:'-5',paid_amount:'70',unsettled_amount:'20'
+  },statement_error:'failed',payouts:[]}}};
+  const html=render(query('funds',{},[{key:'x',name:'<svg onload=alert(1)>',region:'US',summary:{funds:entry}}],false));
+  assert.match(html,/已结算 100\.00 美金\n调整 −5\.00 美金\n减去已付款 70\.00 美金\n未结算 20\.00 美金/);
+  assert.match(html,/同步于 2026-11-30 20:30（北京时间）\n本次未读全，沿用上次摘要/);
+  assert.doesNotMatch(html,/<svg onload|1 美金 ≈/);
+  delete entry.value.funds.statement;
+  assert.doesNotMatch(render(query('funds',{},[{key:'x',summary:{funds:entry}}],false)),/的在途资金明细/);
 });
 
 test('137–141: no false withdrawal from refunds, failure or unrecognized numeric status',()=>{
@@ -145,7 +196,7 @@ test('137–138: retained withdrawal history cannot establish full withdrawal fr
   assert.equal(scope.total,1);
   assert.equal(scope.summary.withdrawn,0);
   assert.equal(scope.visible[0].state,'unknown');
-  assert.equal(scope.visible[0].recent,1200000n);
+  assert.equal(scope.visible[0].recent,900000n);
   assert.match(render(scope),/流水沿用上次/);
   assert.equal(query('deposits',{withdraw:'full'},[shop],false).total,0);
   const restored=mergeFinance(merged,'deposit',now+1,{...old.value,deposit_balance:'0.0000'});

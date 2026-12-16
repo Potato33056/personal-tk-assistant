@@ -546,22 +546,42 @@ try {
   const moneyRows=el('.money-stores > table > tbody > tr:not(.money-inline)');
   const moneyFilter=name=>el('[data-money-filters] [name='+name+']');
   const moneyDetail=key=>el('[data-money-detail="demo-'+key+'"]');
+  const tips=el('.web-money-tip[role=tooltip]');
+  const figures=()=>el('.money-stats strong').allTextContents();
+  const rateButton=el('.money-stats [data-money-tip]').first();
+  async function assertTipFits() {
+    await shown(tips);
+    const rect=await tips.boundingBox(),size=page.viewportSize();
+    assert.ok(rect.x>=0 && rect.y>=0 && rect.x+rect.width<=size.width && rect.y+rect.height<=size.height,JSON.stringify(rect));
+    assert.equal(await tips.evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
+  }
   async function checkMoneyShopSearch() {
-    const search=el('[data-money-filters] [data-search-shop]');
     const chooser=moneyFilter('shop');
     const locationState=()=>page.evaluate(()=>({href:location.href,length:history.length,key:navigation.currentEntry.key}));
     const before=await locationState(), count=await moneyRows.count();
-    await search.fill('海风');
-    await search.press('Tab');
+    const summary=await figures();
+    await shopTrigger.click();
+    await shopInput.fill('海风');
+    assert.equal(await el('.web-picker [role=option]:visible').getAttribute('data-key'),'demo-TH');
+    await shopInput.press('Tab');
+    await hidden(shopInput);
     assert.deepEqual(await locationState(),before);
-    assert.equal(await search.inputValue(),'海风');
-    assert.equal(await chooser.evaluate(node=>node===document.activeElement),true);
-    assert.deepEqual(await chooser.evaluate(node=>[...node.options].filter(o=>o.value&&!o.hidden).map(o=>o.value)),['demo-TH']);
+    assert.equal(await chooser.inputValue(),'');
     assert.equal(await moneyRows.count(),count);
-    await chooser.selectOption('demo-TH');
+    await shopTrigger.click();
+    await shopInput.fill('ex-th');
+    await shopInput.press('Enter');
     await expectPath(new URL(before.href).pathname,{shop:'demo-TH'});
+    await shown(el('[data-shop-trigger]:focus'));
     assert.equal(await moneyRows.count(),1);
     assert.match(await moneyRows.first().innerText(),/海风百货/);
+    assert.deepEqual(await figures(),summary);
+    await el('[data-shop-clear]').click();
+    await page.waitForURL(before.href);
+    assert.equal(await moneyRows.count(),count);
+    await page.goBack();
+    await expectPath(new URL(before.href).pathname,{shop:'demo-TH'});
+    assert.equal(await chooser.inputValue(),'demo-TH');
     await page.goBack();
     await page.waitForURL(before.href);
     assert.equal((await locationState()).key,before.key);
@@ -573,7 +593,20 @@ try {
   assert.equal(await moneyFilter('shelf').inputValue(),'active');
   await el('.money-list [data-ops-reset]').click();
   assert.equal(await moneyRows.count(),7);
+  assert.deepEqual(await figures(),['¥12,194.00','8','1','1']);
+  await rateButton.hover();
+  await assertTipFits();
+  assert.match(await tips.innerText(),/1 美金 ≈ 6\.70 元/);
+  await page.keyboard.press('Escape');
+  await hidden(tips);
   await checkMoneyShopSearch();
+  await moneyDetail('PH').click();
+  await shown(demoDetailMarker());
+  assert.match(await activeDialog().innerText(),/冻结\/扣款 · 待处理/);
+  assert.match(await activeDialog().innerText(),/−30\.00 美金/);
+  await page.keyboard.press('Escape');
+  await hidden(activeDialog());
+  await page.evaluate(()=>window.scrollTo(0,0));
   await captureLayouts('deposits');
   await moneyFilter('withdraw').selectOption('all');
   assert.equal(await moneyRows.count(),8);
@@ -582,6 +615,7 @@ try {
   await moneyDetail('GB').click();
   await shown(demoDetailMarker());
   assert.match(await activeDialog().innerText(),/RF-GB-01/);
+  assert.match(await activeDialog().innerText(),/400\.00 英镑/);
   await capture('deposit-refund');
   await page.keyboard.press('Escape');
   await hidden(activeDialog());
@@ -602,17 +636,60 @@ try {
   await page.keyboard.press('Escape');
   await hidden(activeDialog());
   await open('/tk/funds');
+  assert.equal((await figures())[0],'¥111,043.10');
   await checkMoneyShopSearch();
   await appearance('theme').selectOption('light');
   await appearance('density').selectOption('standard');
   await page.evaluate(()=>window.scrollTo(0,0));
+  await appearance('density').focus();
+  await rateButton.hover();
+  await assertTipFits();
+  assert.match(await tips.innerText(),/已结算.*调整.*已付款.*未结算/);
+  assert.match(await tips.innerText(),/1 印尼盾 ≈ 0\.000448 元/);
+  await capture('funds-rates-light');
+  await page.keyboard.press('Escape');
+  await hidden(tips);
+  assert.equal(await appearance('density').evaluate(el=>el===document.activeElement),true);
+  await rateButton.press('Tab');
+  await shown(tips);
+  assert.match(await tips.innerText(),/北京时间自然月/);
+  await page.keyboard.press('Escape');
+  await hidden(tips);
+  await page.mouse.move(1,1);
   await captureLayouts('funds');
+  await moneyFilter('shelf').selectOption('only');
+  assert.equal(await moneyRows.count(),1);
+  assert.equal((await figures())[0],'¥4,383.91');
+  await rateButton.click();
+  await assertTipFits();
+  assert.match(await tips.innerText(),/1 英镑 ≈ 8\.94 元/);
+  assert.doesNotMatch(await tips.innerText(),/美金/);
+  await page.keyboard.press('Escape');
+  await shopTrigger.click();
+  assert.equal(await shopOptions.count(),9);
+  await shopInput.press('Escape');
+  assert.equal(await moneyFilter('currency').locator('option').count(),2);
+  await el('.money-list [data-ops-reset]').click();
   await moneyFilter('sort').selectOption('asc');
   await moneyFilter('closed').selectOption('yes');
   assert.equal(await moneyRows.count(),1);
+  const statementButton=el('.money-stores [data-money-tip]');
+  await page.setViewportSize({width:320,height:740});
+  await statementButton.click();
+  await assertTipFits();
+  assert.match(await tips.innerText(),/已结算 664,628,315 越南盾/);
+  assert.match(await tips.innerText(),/调整 −1,349,598 越南盾/);
+  assert.match(await tips.innerText(),/减去已付款 557,959,136 越南盾/);
+  assert.match(await tips.innerText(),/未结算 4,721,736 越南盾/);
+  await capture('funds-breakdown-dark-320');
+  await page.keyboard.press('Escape');
+  await hidden(tips);
+  assert.equal(await statementButton.getAttribute('aria-describedby'),null);
+  await page.setViewportSize({width:1440,height:900});
   await moneyDetail('VN').click();
   await shown(el('.money-inline'));
   assert.match(await el('.money-inline').innerText(),/结算金额/);
+  assert.equal(await el('.money-inline tbody tr').count(),8);
   await appearance('density').selectOption('standard');
   assert.equal(await moneyDetail('VN').getAttribute('aria-expanded'),'true');
   await el('.money-inline').evaluate(el=>el.scrollIntoView({block:'center'}));
@@ -624,8 +701,62 @@ try {
   await page.keyboard.press('Escape');
   await hidden(activeDialog());
   assert.equal(state.requests.length,moneyRequests);
+  // Inspect the dated public demo separately. The main history test keeps its
+  // earlier fixture date to exercise a different Beijing month boundary.
+  const touch=await browser.newContext({hasTouch:true,viewport:{width:2560,height:1306},timezoneId:'Asia/Shanghai',
+    locale:'zh-CN',serviceWorkers:'block',reducedMotion:'reduce'});
+  try {
+    await touch.addInitScript(()=>{Date.now=()=>Date.parse('2026-12-16T11:47+08:00');});
+    await touch.route('**/*',routeFixture);
+    const sample=await touch.newPage();
+    sample.setDefaultTimeout(7000);
+    sample.on('pageerror',error=>errors.push(error.message));
+    const tip=sample.locator('.web-money-tip');
+    const picture=async name=>{
+      await sample.evaluate(()=>document.fonts.ready);
+      await sample.screenshot({path:path.join(out,name+'.png'),animations:'disabled'});
+      screenshots.push(name+'.png');
+    };
+    for(const view of ['deposits','funds']) {
+      await sample.goto(origin+'/tk/'+view);
+      await sample.locator('.money-stats').waitFor();
+      const baseline=state.requests.length;
+      const wide=sample.locator('.money-stores');
+      assert.equal(await wide.evaluate(node=>node.scrollWidth<=node.clientWidth+1),true);
+      assert.deepEqual(await sample.locator('.money-stats strong').allTextContents(),view==='funds'?
+        ['¥111,043.10','¥44,906.36','¥95,311.35','1']:['¥12,194.00','8','1','1']);
+      await picture(view+'-wide-2560');
+      if(view==='funds') {
+        await sample.setViewportSize({width:390,height:760});
+        assert.equal(await wide.locator('.money-shop-head').evaluateAll(rows=>rows.every(head=>{
+          const arrow=head.querySelector('.money-expand').getBoundingClientRect();
+          const info=head.querySelector('.money-store').getBoundingClientRect();
+          return arrow.right<=info.left && Math.abs((arrow.top+arrow.bottom)-(info.top+info.bottom))<=2;
+        })),true);
+        const trigger=wide.locator('[data-money-tip]').first();
+        await trigger.tap();
+        await tip.waitFor();
+        assert.match(await tip.innerText(),/调整 −1,349,598 越南盾/);
+        const box=await tip.boundingBox();
+        assert.ok(box.x>=0 && box.x+box.width<=390 && box.y>=0 && box.y+box.height<=760);
+        await picture('funds-touch-390');
+        await sample.touchscreen.tap(4,4);
+        await tip.waitFor({state:'hidden'});
+        await sample.locator('[data-shop-trigger]').tap();
+        await sample.locator('[data-picker-search]').fill('EX-SG');
+        await sample.locator('[role=option][data-key=demo-SG]').tap();
+        await sample.locator('.money-stores [data-money-detail="demo-SG"]').waitFor();
+        assert.equal(await wide.locator('[data-money-detail]').count(),1);
+      }
+      assert.equal(state.requests.length,baseline);
+    }
+    checks.push('12 月 16 日模拟快照两张资金宽屏表、两月回款和 390 像素触摸查看与选店');
+  } finally {
+    await touch.close();
+  }
   await open('/tk');
   checks.push('补缴优先、保证金 8/7 店与两类明细、搁置、回款展开、主题切换及演示操作均未发业务请求');
+  checks.push('资金按站点选择、清除与返回，单店保留汇总，搁置收窄币种，键盘和窄屏查看汇率及在途四项');
   const beforeSummary = state.requests.length;
   await el('.web-shortcuts a[href="/tk/shops?tag=order_limited"]').click();
   await expectPath('/tk/shops', {tag:'order_limited'});

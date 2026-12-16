@@ -2,6 +2,8 @@
 
 从开发源码准备联测网页时，保留 `operations-service` 与 `src` 的相对位置。插件联测 ZIP 不更新主机或证书。下表为脚本默认值，已配置环境沿用主机实际输出的验收地址。
 
+- [2026-12-16 · 资金明细](../../notes/operations-same-account-handoff.md#ops-money-view)需同版 `server.mjs`、`web.js`、`web.css`、`web-layout.css` 和 `web-*.js`。新增的 `web-demo-finance.js` 已登记到静态清单，只用于演示。账户明细沿用原接口。无需迁移数据库，本轮没有更新主机。
+
 - [2026-12-16 · 选店和统计](../../notes/operations-same-account-handoff.md#ops-shop-scope)需同版 `server.mjs`、`web.js`、`web-layout.css` 和 `web-*.js`。新增 `web-shop-picker.js` 与 `web-demo-violations.js`，均已在静态文件清单中登记。代理继续保留店铺、筛选和分页参数。本轮只在隔离环境验收。
 
 - [2026-12-16 · 选品类目](../../notes/operations-same-account-handoff.md#ops-selection-tree)和[判罚商品](../../notes/operations-same-account-handoff.md#ops-penalty-link)沿用下列配套文件。网页需带上同版 `server.mjs`、`product-risk.mjs`、`web.js`、`web-*.js`、`web-layout.css` 和 `web-selection.css`。新增 `web-selection-tree.js` 和 `web-selection-th.js`，服务已登记这两个静态文件。未新增服务接口、数据库表或第三方凭据，未更新在用主机。

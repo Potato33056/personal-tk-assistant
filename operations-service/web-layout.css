@@ -338,11 +338,12 @@ main.operations {
 .operations .web-chooser { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100% }
 .operations #workspace .web-chooser input[type=search] { width: min(190px,100%); font-size: 13px }
 .operations #workspace .web-chooser select { max-width: min(210px,100%) }
-.operations .web-copy-panel {
+.operations :is(.web-copy-panel,.web-money-tip) {
   position: fixed; margin: 0; padding: 10px; border-radius: var(--xg-panel-radius,12px);
   color: var(--ink); background: var(--surface); width: min(330px,94vw); max-height: 42dvh;
   overflow: auto; border: 1px solid var(--line); box-shadow: 0 6px 24px #08122220; white-space: normal;
 }
+.operations .web-money-tip { white-space:pre-line; overflow-wrap:anywhere; line-height:1.65; font-size:13px; overscroll-behavior:contain }
 .web-copy-panel div { display: grid; grid-template-columns: 76px minmax(0,1fr) auto; gap: 8px; align-items: center }
 .web-copy-panel b { font-weight: 500; overflow-wrap: anywhere }
 .web-copy-panel span { color: var(--muted) }

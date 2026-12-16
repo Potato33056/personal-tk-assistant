@@ -64,12 +64,28 @@ export async function checkCommerceWebsite({context, origin, account, directory,
   await shot('commerce-deposits');
   await open('/funds');
   await count(moneyRows,2);
+  const tip=el('.web-money-tip');
+  await el('.money-stats [data-money-tip]').first().hover();
+  await tip.waitFor();
+  assert.match(await tip.innerText(),/缺少估算汇率/);
+  assert.doesNotMatch(await tip.innerText(),/演示汇率|≈/);
+  await page.keyboard.press('Escape');
+  await tip.waitFor({state:'hidden'});
   for (const site of sites) {
     const row = el(moneyRows).filter({hasText:site.name});
     const text = await row.innerText();
     assert.ok(text.includes('45.00 '+units[site.currency]), text);
     assert.ok(text.includes(site.payout+' 人民币'), text);
     assert.ok(!text.includes('≈'), 'No estimate without an exchange rate');
+    await row.locator('[data-money-tip]').click();
+    await tip.waitFor();
+    const statement=await tip.innerText();
+    for (const value of ['已结算 100.00','调整 −5.00','减去已付款 70.00','未结算 20.00']) {
+      assert.ok(statement.includes(value+' '+units[site.currency]),statement);
+    }
+    assert.doesNotMatch(statement,/演示汇率|≈/);
+    await page.keyboard.press('Escape');
+    await tip.waitFor({state:'hidden'});
     const trigger = row.locator('[data-money-detail]');
     await trigger.click();
     const detail = el('.money-inline');
@@ -90,7 +106,7 @@ export async function checkCommerceWebsite({context, origin, account, directory,
       assert.ok(text.includes(value),text+' / '+value);
     }
   }
-  await checkpoint('Signed-in dashboard, deposit shortage, four ledger and two refund rows, transit and CNY payouts, SPS, order limits and scores agree with snapshots.');
+  await checkpoint('Signed-in dashboard, deposit shortage, four ledger and two refund rows, four transit components per site without demo rates, CNY payouts, SPS, order limits and scores agree with snapshots.');
   await open('/products');
   const table = '.catalog-table tbody tr';
   await el('.catalog-title').getByText('全部商品',{exact:true}).click();

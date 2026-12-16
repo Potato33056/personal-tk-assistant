@@ -460,14 +460,15 @@ host.addEventListener('change', ({target})=>{
     const v=scope.view,form=target.closest('form');
     return navigate(pageUrl(v.page,{...v,...(form?Object.fromEntries(new FormData(form)):{}),[target.name]:target.value,index:1}),target);
   }
-  if (!data || !target.matches('[data-money-filters] select,[data-money-filters] input[name=issue],[data-money-size]')) return;
+  if (!data || !target.matches('[data-money-filters] select,[data-money-filters] input:is([name=issue],[name=shop]),[data-money-size]')) return;
   const {view:v} = scope;
   const fields = {...v,[target.name]:target.type==='checkbox' && !target.checked?'':target.value,index:1};
   if (!fields.issue) {
     if (fields.shelf==='all') fields.shelf='';
     if (fields.withdraw==='open') fields.withdraw='';
   }
-  navigate(pageUrl(v.page,fields),target);
+  const trigger=target.name==='shop'?target.closest('.web-picker').querySelector('[data-shop-trigger]'):target;
+  navigate(pageUrl(v.page,fields),trigger);
 });
 host.addEventListener('click', event => {
   if (!data) return;

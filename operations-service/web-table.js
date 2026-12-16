@@ -60,30 +60,44 @@ export function installTableTools(host) {
     clearTimeout(timer);
     if(openingFrame!=null)cancelAnimationFrame(openingFrame);
     openingFrame=null;
+    if(owner?.hasAttribute('data-money-tip'))owner.removeAttribute('aria-describedby');
     card?.remove();
     owner=card=null;
   };
   function position() {
     const rect=owner.getBoundingClientRect();
     card.style.left=Math.max(8,Math.min(rect.left,innerWidth-card.offsetWidth-12))+'px';
-    card.style.top=Math.max(8,rect.bottom+card.offsetHeight+10>innerHeight?rect.top-card.offsetHeight-4:rect.bottom+4)+'px';
+    const above=rect.top-card.offsetHeight-4,below=rect.bottom+4;
+    const top=below+card.offsetHeight+8>innerHeight && rect.top>innerHeight-rect.bottom ? above : below;
+    card.style.top=Math.max(8,Math.min(top,innerHeight-card.offsetHeight-8))+'px';
   }
   const leave=()=>{
     clearTimeout(timer);
-    timer=setTimeout(()=>{if (!card?.matches(':hover,:focus-within')) close();},180);
+    timer=setTimeout(()=>{
+      if(!card?.matches(':hover,:focus-within') && !owner?.matches('[data-money-tip]:focus-visible'))close();
+    },180);
   };
   function reveal(node) {
     if(node===owner && card?.isConnected) {clearTimeout(timer);return;}
     close();
     owner=node;
     card=document.createElement('div');
-    card.className='web-copy-panel';
     card.setAttribute('popover','manual');
-    const fields=[['店名','name'],['备注','remark'],['ShopCode','code'],['国家 / 地区','country']];
-    card.innerHTML=fields.filter(([,key])=>node.dataset[key]).map(([name,key])=>
-      `<div><span>${name}</span><b>${e(node.dataset[key])}</b>${key!=='country' && node.dataset[key]!=='—'?
-        `<button type="button" data-copy="${key}" aria-label="复制${name}">复制</button>`:''}</div>`).join('')+'<small role="status"></small>';
-    node.after(card);
+    if(node.hasAttribute('data-money-tip')) {
+      card.className='web-money-tip';
+      card.id='money-explanation';
+      card.setAttribute('role','tooltip');
+      card.textContent=node.dataset.moneyTip;
+      host.append(card);
+      node.setAttribute('aria-describedby',card.id);
+    } else {
+      card.className='web-copy-panel';
+      const fields=[['店名','name'],['备注','remark'],['ShopCode','code'],['国家 / 地区','country']];
+      card.innerHTML=fields.filter(([,key])=>node.dataset[key]).map(([name,key])=>
+        `<div><span>${name}</span><b>${e(node.dataset[key])}</b>${key!=='country' && node.dataset[key]!=='—'?
+          `<button type="button" data-copy="${key}" aria-label="复制${name}">复制</button>`:''}</div>`).join('')+'<small role="status"></small>';
+      node.after(card);
+    }
     card.showPopover();
     position();
     // The browser can scroll a table cell into view before delivering its
@@ -94,6 +108,7 @@ export function installTableTools(host) {
     });
     card.addEventListener('pointerleave',leave);
     card.addEventListener('focusout',leave);
+    if(node.hasAttribute('data-money-tip'))return;
     card.addEventListener('click',async event=>{
       const key=event.target.closest('[data-copy]')?.dataset.copy;
       if (!key || !owner) return;
@@ -105,16 +120,31 @@ export function installTableTools(host) {
   }
   host.addEventListener('pointerover',event=>{
     if(event.pointerType==='touch') return;
-    const node=event.target.closest('[data-ops-shop]');
+    const node=event.target.closest('[data-ops-shop],[data-money-tip]');
     if(node) reveal(node);
   });
   host.addEventListener('pointerout',event=>{if(owner?.contains(event.target) && !owner.contains(event.relatedTarget)) leave();});
   host.addEventListener('focusin',event=>{
-    if(event.target.matches('[data-ops-shop]:focus-visible')) reveal(event.target);
+    if(event.target.matches(':is([data-ops-shop],[data-money-tip]):focus-visible')) reveal(event.target);
     else if(!card?.contains(event.target)) close();
   });
-  host.addEventListener('keydown',event=>{if (card && event.key==='Escape') {owner?.focus();close();}});
-  document.addEventListener('pointerdown',event=>{if(!card?.contains(event.target)) close();});
+  // Hovering a row does not move focus from the navigation or the document.
+  // Return focus only when the user was inside the floating panel itself.
+  document.addEventListener('keydown',event=>{
+    if(!card || event.key!=='Escape')return;
+    if(card.contains(document.activeElement))owner?.focus({preventScroll:true});
+    close();
+  });
+  host.addEventListener('click',event=>{
+    const node=event.target.closest('[data-money-tip]');
+    if(node)reveal(node);
+  });
+  document.addEventListener('pointerdown',event=>{
+    if(!card?.contains(event.target) && !(owner?.hasAttribute('data-money-tip') && owner.contains(event.target)))close();
+  });
+  host.addEventListener('focusout',event=>{
+    if(event.target===owner && owner?.hasAttribute('data-money-tip') && !card?.contains(event.relatedTarget))close();
+  });
   document.addEventListener('scroll',event=>{if(card && openingFrame==null && !card.contains(event.target)) close();},true);
   window.addEventListener('resize',close);
   // Discard detached data immediately when navigation or logout clears a list.

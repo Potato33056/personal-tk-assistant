@@ -164,6 +164,12 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .web-item button { justify-self: start }
 .operations .money-note { font-size: 13px; color: var(--muted); line-height: 20px }
 .operations .money-stats .ops-stat strong { overflow-wrap: anywhere }
+.operations [data-money-tip] { cursor:help }
+.operations [data-money-tip] :is(b,strong) { text-decoration:underline dotted var(--muted) 1px; text-underline-offset:4px }
+.operations .money-stores [data-money-tip] { border:0; padding:0; text-align:right; white-space:nowrap; font-weight:inherit }
+.operations .money-stores > table > :is(thead,tbody) > tr > :nth-child(n+3):nth-child(-n+6),
+.operations .money-funds > table > :is(thead,tbody) > tr > :nth-child(7) { text-align:right }
+.operations .money-stores [data-money-tip] small { display:block }
 .operations .web-sort {
   display: inline-flex; align-items: center; gap: 6px; padding: 2px; border: 0; font: inherit;
   background: transparent; color: inherit; white-space: nowrap; min-height: 28px;
@@ -176,11 +182,12 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .operations .money-currencies :is(td,th):last-child { padding-right: var(--web-pad) }
 .operations .money-stores { max-height: max(360px,67dvh) }
 .operations .money-stores > table > thead th { position: sticky; top: 0; z-index: 1; background: var(--soft) }
-.operations .money-stores td:first-child { min-width: 190px }
+.operations .money-stores > table > tbody > tr > td:first-child:not([colspan]) { min-width: 190px }
 .operations .money-stores .money-mark { display: block; padding: 0; font-size: 12px }
-.operations .money-expand { margin-right: 4px; font-size: 22px; line-height: 22px; vertical-align: middle; width: 30px }
+.operations .money-shop-head { display: flex; align-items: center; gap: 4px; min-width: 174px }
+.operations .money-expand { font-size: 22px; line-height: 22px; flex: 0 0 32px }
 .operations .money-expand[aria-expanded=true] { transform: rotate(90deg) }
-.operations .money-store { display: inline-grid; vertical-align: middle }
+.operations .money-store { display: grid; min-width: 0; overflow-wrap: anywhere }
 .operations .money-inline > td { background: var(--soft); padding: var(--web-gap) var(--web-pad); white-space: normal }
 .operations .money-inline .operations-scroll { margin-top: 10px; max-height: 410px }
 .operations .web-money {

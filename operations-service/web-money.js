@@ -161,14 +161,14 @@ function sortFunds(rows,sort) {
   });
 }
 const scoped = (shop,shelf) => shelf === 'active' ? !shop.shelved : shelf === 'only' ? !!shop.shelved : true;
-export function financeScope(shops,input,now,rates) {
+export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
   const view = {...input};
   const deposit = view.page==='deposits';
   const due = deposit && view.issue==='due';
   if (due) {view.shelf ||= 'active'; view.withdraw ||= 'all';}
   const size = ['50','100'].includes(view.size) ? Number(view.size) : 20;
   const period = months(now);
-  const base = shops.filter(shop=>scoped(shop,view.shelf)).map(shop=>deposit?depositRow(shop,rates):fundsRow(shop,period,rates));
+  const base = shops.filter(shop=>scoped(shop,view.shelf)).map(shop=>deposit?depositRow(shop,rates):readFunds(shop,period,rates));
   const groups = currencyGroups(base);
   const rows = base.filter(r=>{
     if (view.shop && r.shop.key!==view.shop || view.currency && r.currency!==view.currency) return false;
