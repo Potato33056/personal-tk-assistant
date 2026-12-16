@@ -583,5 +583,38 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await signedOut();
     assert.equal(detailReads,3);
   });
+  await t.test('125/163/172: website-only evidence links an unsynced product and a violation in both directions',async()=>{
+    // Isolated local fixture. Only the test database supplies penalty evidence.
+    const {rows:[{shop_key:key}]}=await db.query("SELECT shop_key FROM operations_shops WHERE seller_id='9007199254740992999'");
+    const record_id='7700110099001100223',product_id='9800110099001100224';
+    const snapshot={violations:{observedAt:now,complete:true,records:[{record_id,type:'平台模拟违规',create_time:now,reason:'核对商品'}]}};
+    const evidence={title:'模拟保温杯',penalty:{key,product_id,record_id,category:'知识产权'}};
+    await db.query('UPDATE operations_shops SET snapshot=$1 WHERE shop_key=$2',[JSON.stringify(snapshot),key]);
+    await db.query('INSERT INTO operations_product_evidence VALUES ($1,$2,$3)',[key,product_id,JSON.stringify(evidence)]);
+    await direct('/tk/violations',401);
+    await signIn();
+    const detail=page.locator('[data-ops-record="'+record_id+'"]');
+    const dialog=page.getByRole('dialog');
+    const inspect=async()=>{
+      await detail.waitFor();
+      const before=apiCalls.length;
+      await detail.click();
+      await dialog.locator('.penalty-items').getByText(evidence.title,{exact:true}).waitFor();
+      assert.equal(await dialog.locator('.penalty-items small').innerText(),'商品 ID '+product_id);
+      assert.equal(await dialog.locator('[data-penalty-image]').count(),0);
+      await page.keyboard.press('Escape');
+      await page.locator('[data-ops-record]:focus').waitFor();
+      assert.equal(apiCalls.length,before);
+    };
+    await inspect();
+    await direct('/tk/products?penalized=1&include=1',200);
+    await inspect();
+    assert.equal((await db.query('SELECT 1 FROM operations_products WHERE shop_key=$1',[key])).rows.length,0);
+    assert.equal(await workspace.locator('[data-demo-guide]').count(),0);
+    now+=86400000;
+    await page.locator('#session [data-action=refresh]').click();
+    await signedOut();
+    assert.doesNotMatch(await page.locator('body').innerText(),/模拟保温杯|9800110099001100224/);
+  });
   assert.deepEqual(errors,[]);
 });

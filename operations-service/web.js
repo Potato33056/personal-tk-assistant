@@ -4,7 +4,7 @@ import {confirmShelf, handleDetails, openDialog} from './web-details.js';
 import {financeAction} from './web-finance.js';
 import {demoShops} from './web-demo.js';
 import {demoCatalog} from './web-product-demo.js';
-import {catalogView} from './web-product-model.js';
+import {catalogView,penaltyProductsFor} from './web-product-model.js';
 import {productAction} from './web-products.js';
 import {mountSelection} from './web-selection.js';
 import {createUiAppearance} from './ui-appearance.js';
@@ -156,8 +156,11 @@ function render(catalogMessage = '', ready) {
   const demo = !restrictedPages.has(view.page) && empty && showDemo && (data.guest || !['keywords','penalty-library'].includes(view.page));
   const now = Date.now();
   if (demo && !examples) examples = demoShops(now);
-  const sample=demo && (isCatalog||view.page==='home') ? demoCatalog(examples,now):null;
-  if(sample)for(const shop of examples)shop.productRisk=sample.riskBySite.get(shop.key);
+  const sample=demo && (isCatalog||['home','violations','health'].includes(view.page)) ? demoCatalog(examples,now):null;
+  if(sample)for(const shop of examples) {
+    shop.productRisk=sample.riskBySite.get(shop.key);
+    shop.penaltyProducts=penaltyProductsFor(shop,sample.products,{demo:true});
+  }
   scope = websiteScope(demo ? examples : data.shops, view, now, {demo});
   if(isCatalog)scope.catalogMessage=catalogMessage;
   if(isCatalog && sample) {

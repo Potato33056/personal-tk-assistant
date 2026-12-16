@@ -161,6 +161,53 @@ test('170 website import is atomic, session-only, limited to 1000 and cannot cre
   assert.deepEqual((await batch(Array.from({length:1000},(_,i)=>({keyword:'测试词'+i})))).data,{saved:1000,duplicates:0});
   assert.equal((await list()).total,1001);
 });
+test('125/163/172 owner sees only verified products per site and ticket before sync, after changes and until revocation',{skip},async t=>{
+  const {db,send,web,request,start,upload,complete}=await setup(t);
+  const other={...shop,bindingKey:'9007199254740994123TH',name:'模拟 B 店',region:'TH',origin:'https://seller-th.tiktok.com'};
+  const otherKey=operationsShopKey(other);
+  await send('shops/bind',{shop:other});
+  const record_id='9007199254740994222',image_url='https://p.tiktokcdn.com/verified/item123.png';
+  const ids=[1,2,3,4,5,6,7].map(i=>product(i).product_id);
+  const snapshot={violations:{records:[{record_id,type:'模拟违规',object_id:ids[4]}]}};
+  await db.query('UPDATE operations_shops SET snapshot=$1',[JSON.stringify(snapshot)]);
+  const put=async(key,i,media,identity={})=>{
+    const product_id=ids[i];
+    const data={...media,penalty:{record_id,key,product_id,...identity},samples:[{title:'他店样本',category:'知识产权'}]};
+    await db.query('INSERT INTO operations_product_evidence VALUES ($1,$2,$3)',[key,product_id,JSON.stringify(data)]);
+  };
+  await put(scope.key,0,{title:'  原题   \n  A ',image_url,secret:'无关信息'});
+  await put(scope.key,1,{title:'仅标题',image_url:'https://example.invalid/private'});
+  await put(scope.key,2,{image_url});
+  await put(scope.key,3,{title:'混站'},{key:otherKey});
+  await put(scope.key,4,{title:'同对象号'},{record_id:'1'});
+  await put(scope.key,5,{title:'商品冲突'},{product_id:ids[0]});
+  await put(scope.key,6,{image_url:'http://p.tiktokcdn.com/item.png'});
+  await put(otherKey,0,{title:'泰国店同号',ai:true});
+  const sites=async()=>(await request('overview',web)).data.shops;
+  const current=async()=>(await sites()).find(s=>s.key===scope.key);
+  const expected=[{record_id,product_id:ids[0],title:'原题 A',image_url},
+    {record_id,product_id:ids[1],title:'仅标题',image_url:null},
+    {record_id,product_id:ids[2],title:null,image_url}];
+  const before=await current();
+  assert.deepEqual(before.penaltyProducts,expected);
+  assert.equal(before.productRisk,undefined);
+  assert.deepEqual(before.snapshot,snapshot);
+  assert.doesNotMatch(JSON.stringify(await send('overview')),/penaltyProducts|原题|同号|他店样本/);
+  const task=await start(1),items=[{...product(1),title:'改名后的新标题'}];
+  await upload(task,items);
+  await complete(task,items);
+  assert.deepEqual((await current()).penaltyProducts,expected);
+  assert.deepEqual((await current()).productRisk,{live:1,penalized:1});
+  const page=(await request('products',web,{page:'products',shop:scope.key,tab:'all'})).data;
+  assert.equal(page.visible[0].title,items[0].title);
+  assert.doesNotMatch(JSON.stringify(page),/原题|无关信息|混站|商品冲突/);
+  const link=(await send('overview')).bindings.find(g=>g.bindingKey===scope.bindingKey);
+  await send('shops/unbind',{bindingKey:scope.bindingKey,revision:link.revision});
+  assert.equal(await current(),undefined);
+  assert.deepEqual((await sites())[0].penaltyProducts,[{record_id,product_id:ids[0],title:'泰国店同号',image_url:null}]);
+  assert.equal((await db.query('SELECT 1 FROM operations_product_evidence')).rows.length,8);
+});
+
 test('159–174 owner keywords, risk signals, read scopes and revocation use separate authenticated views',{skip},async t=>{
   const {start,db,a,b,send,web,request,upload,complete}=await setup(t);
   const task=await start(2),items=[product(1),product(2)];

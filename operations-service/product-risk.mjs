@@ -1,6 +1,6 @@
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {parseInfringementReceipt} from '../src/operations-infringement-result.js';
-import {catalogView,riskTotals} from './web-product-model.js';
+import {catalogView,riskTotals,penaltyProductsFor} from './web-product-model.js';
 import {productFlags} from './product-sync.mjs';
 
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
@@ -126,7 +126,7 @@ export function applyIdenticalWarnings(products) {
 
 // Trusted evidence can only come from a separate verified source. No plugin,
 // website form or unclassified violation can manufacture detection results.
-async function inventory(db,{summary=false}={}) {
+async function inventory(db,{summary=false,full=false}={}) {
   const {rows:sites}=await db.query(`SELECT s.shop_key AS key,s.region, r.last_complete,r.completed_at,
     r.started_at,r.cancelled,s.summary->'count'->'value'->'count' AS quantity FROM operations_shops s
     LEFT JOIN operations_product_runs r USING(shop_key) WHERE ${active} ORDER BY r.last_complete DESC NULLS LAST,s.shop_key`);
@@ -134,15 +134,24 @@ async function inventory(db,{summary=false}={}) {
   const [terms,marks]=await Promise.all([keywords(db),brands(db)]);
   const keys=sites.map(s=>s.key);
   // A home refresh with no terms or AI sources need only read known evidence.
-  const onlyEvidence=summary&&!terms.length&&!marks.length;
+  const onlyEvidence=summary&&!full&&!terms.length&&!marks.length;
   const {rows}=await db.query(`SELECT s.shop_key,s.region,coalesce(p.product_id,e.product_id) AS product_id,
     p.item,p.removed,e.evidence FROM operations_products p FULL JOIN operations_product_evidence e
     ON p.shop_key=e.shop_key AND p.product_id=e.product_id
     JOIN operations_shops s ON s.shop_key=coalesce(p.shop_key,e.shop_key)
     WHERE s.shop_key=ANY($1::text[]) AND ${active}
-    ${onlyEvidence?'AND e.product_id IS NOT NULL':''} ORDER BY s.shop_key,p.product_id`,[keys]);
-  if(onlyEvidence && rows.some(r=>r.evidence?.ai===true||r.evidence?.check))return inventory(db);
-  const products=applyIdenticalWarnings(rows.map(r=>productRisk(r,terms,marks)));
+    ${onlyEvidence?'AND e.product_id IS NOT NULL':''} ORDER BY s.shop_key,coalesce(p.product_id,e.product_id)`,[keys]);
+  if(onlyEvidence && rows.some(r=>r.evidence?.ai===true||r.evidence?.check))return inventory(db,{summary:true,full:true});
+  const products=applyIdenticalWarnings(rows.map(r=>{
+    const product=productRisk(r,terms,marks);
+    if(summary&&product.penalty) {
+      // Preserve the evidence even if the listing has since changed. No new
+      // reads from the seller, no product media in badges or device snapshots.
+      product.penalty.title=clean(r.evidence.title).replace(/\s+/g,' ').slice(0,500);
+      product.penalty.image_url=image(r.evidence.image_url);
+    }
+    return product;
+  }));
   const counts=new Map();
   for(const p of products)if(p.catalog&&!p.removed)counts.set(p.key,(counts.get(p.key)||0)+1);
   return {products,sites:sites.map(s=>({key:s.key,active:s.last_complete?(counts.get(s.key)||0):null,
@@ -157,8 +166,11 @@ export async function webRiskCounts(db,visible) {
     grouped.get(p.key).push(p);
   }
   for(const shop of visible)if(grouped.has(shop.key)){
-    const {live,penalized}=riskTotals(grouped.get(shop.key));
+    const site=grouped.get(shop.key);
+    const {live,penalized}=riskTotals(site);
     if(live!=null)shop.productRisk={live,penalized};
+    const linked=penaltyProductsFor(shop,site);
+    if(linked.length)shop.penaltyProducts=linked;
   }
 }
 

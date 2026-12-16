@@ -5,6 +5,7 @@ import {shopName, officialName, shopCode, regionName, appealLabel, records, page
 import {healthScore} from './web-metrics.js';
 import {when} from './web-table.js';
 import {deadlineText} from './web-charts.js';
+import {picture} from './web-products.js';
 
 const recent = (rows,key) => [...rows].sort((a,b) => operationsTimestamp(b[key]) - operationsTimestamp(a[key]));
 const shopLink = (shop,page) => e(pageUrl(page,{shop:shop.key}));
@@ -42,14 +43,25 @@ function menu(shop) {
     <a href="${e(pageUrl('shops',{shop:shop.key,shelved:shop.shelved?'1':''}))}">店铺管理</a></div>${summaryTimes(shop)}`;
 }
 
-function violation(shop,r,now) {
+function penaltyItems(products) {
+  if(!products.length)return '';
+  return `<section class="penalty-items"><h3>被罚商品</h3>${products.map((p,i)=>{
+    const image=picture(p);
+    return `<article class="product-cell">
+      ${image?`<button type="button" data-penalty-image="${i}" aria-label="放大主图 · ${e(p.title||p.product_id)}">${image}</button>`:''}
+      <div>${p.title?`<b>${e(p.title)}</b>`:''}<small>商品 ID ${e(p.product_id)}</small></div>
+      </article>`;
+  }).join('')}</section>`;
+}
+function violation(shop,r,now,products) {
   const appeal = r.can_appeal === true ? '是' : r.can_appeal === false ? '否' : '—';
   return `<p>${e(shopName(shop))} · ${e(regionName(shop))} · ${when(r.create_time)}</p>
     <h3>${e(r.type || '违规记录')}</h3><p>${e(r.reason || '—')}</p>
+    ${penaltyItems(products)}
     <h3>官方处理建议</h3><div class="web-advice"></div>
     <h3>违规详情</h3>
     <dl>${field('处罚原文',r.punishment || '—')}
-      ${r.product_id ? field('违规商品 ID',r.product_id) : ''}
+      ${r.product_id && !products.length ? field('违规商品 ID',r.product_id) : ''}
       ${Array.isArray(r.affected_countries) && r.affected_countries.length ? field('影响国家',r.affected_countries.join('、')) : ''}
       ${field('申诉状态',appealLabel(r))}${field('可申诉',appeal)}
       ${field('申诉截止',[when(r.appeal_deadline),deadlineText(r,now)].filter(Boolean).join(' · '))}${field('违规记录 ID',r.record_id)}
@@ -182,8 +194,13 @@ export function handleDetails(host,scope,button) {
   if (opsRecord) {
     const record = records(shop,'violations').find(r=>String(r.record_id) === opsRecord);
     if (record) {
-      const dialog = openDialog(host,button,'违规详情',violation(shop,record,scope.now),'violation');
+      const products=(shop.penaltyProducts||[]).filter(p=>p.record_id===record.record_id);
+      const dialog = openDialog(host,button,'违规详情',violation(shop,record,scope.now,products),'violation');
       suggestionContent(dialog.querySelector('.web-advice'),record.suggestion || '');
+      for(const zoom of dialog.querySelectorAll('[data-penalty-image]')) {
+        const item=products[zoom.dataset.penaltyImage];
+        zoom.addEventListener('click',()=>openDialog(host,zoom,'商品主图',picture(item),'catalog-image'));
+      }
     }
   }
   if (opsReviews || shopReviews) {

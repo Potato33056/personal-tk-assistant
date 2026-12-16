@@ -2,7 +2,7 @@ import {operationsEscape as e} from '../src/operations-ui.js';
 import {pageUrl,regionName,shopName} from './web-filters.js';
 import {table,sortButton,shopButton,storeChooser,when} from './web-table.js';
 import {tile} from './web-overview.js';
-import {parseKeywordRows,importPersonalKeywords,keywordBatchSize} from './web-product-model.js';
+import {parseKeywordRows,importPersonalKeywords,keywordBatchSize,linkedPenaltyId} from './web-product-model.js';
 
 const quick=(field,value,title,selected)=>`<button type="button" data-quick-filter="${field}" value="${value}" aria-pressed="${selected}">${title}</button>`;
 const pair=(key,title,a,b,value)=>`<div class="product-pair" role="group" aria-label="${title}">${quick(key,'',a,value!=='1')}${quick(key,'1',b,value==='1')}</div>`;
@@ -25,7 +25,7 @@ const art=[
   'M14 9h36v46H14z M21 9v46 M28 21h15 M28 29h10 M9 18h8 M9 32h8 M9 45h8',
   'M16 24a16 16 0 0 1 32 0v16a16 16 0 0 1-32 0z M32 8v21 M16 30h32 M32 18v4'
 ];
-function picture(p) {
+export function picture(p) {
   if(Number.isInteger(p.illustration)&&art[p.illustration])return `<svg class="sample-product tone-${p.illustration%4}" viewBox="0 0 64 64" aria-hidden="true">
     <path fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" d="${art[p.illustration]}"/></svg>`;
   if(p.image_url&&/^https:\/\/(?:[\w.-]+\.)?(?:tiktokcdn(?:-eu|-us)?\.com|ibyteimg\.com)\//i.test(p.image_url))
@@ -86,11 +86,10 @@ function reasons(p,i) {
 }
 function actions(p,shop,demo) {
   const edit=!demo && p.removed===false && /^\d+$/.test(p.product_id) && /^[A-Z]{2}$/.test(shop.region);
-  const record=p.penalty?.record_id;
-  const found=record&&shop.snapshot?.violations?.records?.some(r=>String(r.record_id)===record);
+  const record=p.penalty&&linkedPenaltyId(shop,p);
   return `<div class="product-actions">${edit?`<a href="https://seller.tiktokshopglobalselling.com/product/edit/${p.product_id}?shop_region=${shop.region}" target="_blank" rel="noopener noreferrer">去 TikTok 处理 ↗</a>`:
     demo&&!p.removed?'<button type="button" data-product="demo">去 TikTok 处理 ↗</button>':''}
-    ${found?`<button type="button" data-ops-record="${e(record)}" data-ops-store="${e(shop.key)}">看违规记录</button>`:''}</div>`;
+    ${record?`<button type="button" data-ops-record="${e(record)}" data-ops-store="${e(shop.key)}">看违规记录</button>`:''}</div>`;
 }
 function products(scope) {
   const {view:v,catalog:c,shops}=scope;

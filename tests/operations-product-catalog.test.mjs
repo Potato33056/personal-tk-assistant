@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readInfringementCache,parseInfringementReceipt,checkPendingInfringement,infringementKey} from '../src/operations-infringement-result.js';
 import {productRisk,applyIdenticalWarnings} from '../operations-service/product-risk.mjs';
-import {catalogView,parseKeywordRows,riskTotals,importPersonalKeywords} from '../operations-service/web-product-model.js';
+import {catalogView,parseKeywordRows,riskTotals,importPersonalKeywords,linkedPenaltyId,penaltyProductsFor} from '../operations-service/web-product-model.js';
 import {demoCatalog} from '../operations-service/web-product-demo.js';
 import {demoShops} from '../operations-service/web-demo.js';
 import {readView,pageUrl,websiteScope} from '../operations-service/web-filters.js';
@@ -71,6 +71,32 @@ test('163–168 verified product can precede a catalog; no inferred penalty, thr
   assert.equal(productRisk(row('A'),[{keyword:'商品',audience:'self',audit:'effective'}],[]).level,null);
   assert.equal(productRisk(row('A'),[],[{keyword:'商品',region:'SG'}]).level,'medium');
   assert.equal(productRisk(row('A'),[],[{keyword:'商品',region:'VN'}]).risk,false);
+});
+
+test('125/163/172 exact site and ticket; duplicate, unsupported and conflicting identities do not match',()=>{
+  const record_id='0009007199254740993123';
+  const store=(...records)=>({key:'A',snapshot:{violations:{records}}});
+  const product={key:'A',...item,penalty:{record_id,title:'留存商品',image_url:null}};
+  const ticket={record_id,object_id:'不可猜测'};
+  const shop=store(ticket);
+  assert.equal(linkedPenaltyId(shop,product),record_id);
+  const linked=penaltyProductsFor(shop,[product,product]);
+  assert.deepEqual(linked,[{record_id,product_id:item.product_id,title:'留存商品',image_url:null}]);
+  const second={...product,penalty:{...product.penalty,record_id:'123'}};
+  assert.deepEqual(penaltyProductsFor(store(ticket,{record_id:'123'}),[product,second]).map(x=>x.record_id),[record_id,'123']);
+  assert.deepEqual(penaltyProductsFor(store({...ticket,product_id:item.product_id}),[product]),linked);
+  for(const other of [store(ticket,ticket),store({...ticket,record_id:record_id.slice(3)}),
+    store({...ticket,product_id:'999999999999999998'}),store({...ticket,record_id:Number(record_id)}),
+    store({object_id:record_id}),{...shop,key:'B'},store()]) {
+    assert.equal(linkedPenaltyId(other,product),null);
+    assert.deepEqual(penaltyProductsFor(other,[product]),[]);
+  }
+  const wrong=[...['12345','x'.repeat(6),'1'.repeat(33),Number(item.product_id)].map(product_id=>({...product,product_id})),
+    {...product,penalty:{record_id},samples:[item]},{...product,penalty:null},{...product,key:'B'}];
+  assert.deepEqual(penaltyProductsFor(shop,wrong),[]);
+  const examples=demoShops(now),demo=demoCatalog(examples,now);
+  assert.equal(examples.flatMap(site=>penaltyProductsFor(site,demo.products,{demo:true})).length,7);
+  assert.deepEqual(examples.flatMap(site=>penaltyProductsFor(site,demo.products)),[]);
 });
 
 test('169–174 comma syntax, case-insensitive local deduplication, retained commas and scope isolation',()=>{

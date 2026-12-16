@@ -32,6 +32,43 @@ export function riskTotals(products) {
     last:detected.reduce((n,p)=>Math.max(n,p.detected_at),0)||null};
 }
 
+// A record number is only unique within a site. Keep duplicate record numbers
+// ambiguous rather than letting the order of a snapshot decide the link.
+function penaltyRecords(shop) {
+  const index=new Map();
+  for(const record of shop.snapshot?.violations?.records||[]) {
+    const id=record?.record_id;
+    if(typeof id==='string'&&id)index.set(id,index.has(id)?null:record);
+  }
+  return index;
+}
+export function linkedPenaltyId(shop,product,index=penaltyRecords(shop)) {
+  const id=product.penalty?.record_id;
+  const record=index.get(id);
+  if(!record||!shop.key||product.key!==shop.key||!product.product_id)return null;
+  if(record.product_id!=null&&record.product_id!==''&&record.product_id!==product.product_id)return null;
+  return id;
+}
+export function penaltyProductsFor(shop,products,{demo=false}={}) {
+  const index=penaltyRecords(shop),seen=new Set(),links=[];
+  if(!index.size)return links;
+  for(const p of products) {
+    const record_id=linkedPenaltyId(shop,p,index);
+    const {product_id}=p;
+    if(!record_id||typeof product_id!=='string')continue;
+    if(!demo&&(!/^\d{1,32}$/.test(record_id)||!/^\d{6,32}$/.test(product_id)))continue;
+    const pair=record_id+'/'+product_id;
+    if(seen.has(pair))continue;
+    // Live catalog titles, images and comparison samples are not evidence.
+    const {title,image_url}=demo?p:p.penalty;
+    if(!title&&!image_url&&!demo)continue;
+    seen.add(pair);
+    links.push({record_id,product_id,title:title||null,image_url:image_url||null,
+      ...(demo?{illustration:p.illustration}:{})});
+  }
+  return links;
+}
+
 export function catalogView(data,view) {
   const term=String(view.keyword||'').trim().toLowerCase();
   if(view.page==='keywords') {

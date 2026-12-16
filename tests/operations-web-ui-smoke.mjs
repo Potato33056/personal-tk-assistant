@@ -57,6 +57,12 @@ const first = shop('清迈松露生活馆', 'TH', duplicateSeller, 217, {
     review('泰国店早于待办窗口的未回复评价', 31, false, {review_id: '7312200100000000003'})
   ]
 });
+const penaltyImage='https://p.tiktokcdn.com/local-fixture/penalty.png';
+first.penaltyProducts=[
+  {record_id:duplicateViolation,product_id:'9900112233445566778',title:'模拟水杯 · 海蓝 / 350 ml',image_url:penaltyImage},
+  {record_id:duplicateViolation,product_id:'9900112233445566779',title:'<img src="/must-not-load"> '+ 'x'.repeat(72),image_url:null},
+  {record_id:'7512300100000000002',product_id:'9900112233445566780',title:null,image_url:penaltyImage}
+];
 const second = shop('滨海青石家居', 'MX', duplicateSeller, 208, {
   violations: [violation('规格缺项', '墨西哥店容量规格缺失', 15, {
     suggestion:'<p>请<strong>检查容量</strong></p><ol><li>更新说明</li></ol><img src="/must-not-load"><script>throw Error()</script>'
@@ -94,6 +100,10 @@ async function routeFixture(route) {
   const request = route.request();
   const url = new URL(request.url());
   const method = request.method();
+  if(request.url()===penaltyImage && method==='GET' && request.resourceType()==='image') {
+    assert.equal(request.headers().referer,undefined);
+    return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" fill="#ebf5ff"/><path fill="#20669c" d="M23 23h34l-5 44H28zM21 14h38v6H21z"/></svg>'});
+  }
   if (url.origin === origin) {
     const reply = (json, status = 200) => route.fulfill({json, status});
     if (url.pathname === '/favicon.ico' && method === 'GET') return route.fulfill({status: 204});
@@ -269,9 +279,17 @@ try {
   assert.deepEqual(await catalogCounts(),['未违规 5','已违规 7','仅看未下架 7','含已下架 7']);
   await el('[data-quick-filter=include][value="1"]').click();
   assert.deepEqual(await catalogCounts(),['未违规 9','已违规 7','仅看未下架 7','含已下架 7']);
-  await el('[data-ops-record]').first().click();
+  const penaltyButton=el('[data-ops-record]').first();
+  const listedTitle=await penaltyButton.locator('xpath=ancestor::tr').locator('.product-cell b').innerText();
+  await penaltyButton.click();
   await shown(activeDialog().locator('#web-title-violation'));
+  assert.equal(await activeDialog().locator('.penalty-items b').innerText(),listedTitle);
+  await activeDialog().locator('[data-penalty-image]').click();
+  await shown(activeDialog().locator('svg'));
   await page.keyboard.press('Escape');
+  await shown(el('[data-penalty-image]:focus'));
+  await page.keyboard.press('Escape');
+  await shown(el('[data-ops-record]:focus'));
   await el('[data-quick-filter=tab][value=all]').click();
   assert.match(await el('.web-pages').innerText(),/共 208 件/);
   await captureLayouts('all-products');
@@ -326,13 +344,30 @@ try {
   await page.goBack();
   await el('.recent-row').first().click();
   await expectPath('/tk/violations',{shop:'demo-SG',keyword:'V-SG-0'});
+  const guestRead={action:'overview',method:'GET'};
+  assert.deepEqual(state.requests,[guestRead]);
+  await page.reload();
+  await shown(el('[data-ops-record]'));
   assert.equal(await el('[data-ops-record]').count(),1);
   await el('[data-ops-record]').click();
+  assert.equal(await activeDialog().locator('.penalty-items small').innerText(),'商品 ID P-SG-0');
+  await capture('penalty-demo');
   const box=await activeDialog().boundingBox();
   assert.equal(box.x+box.width,1440);
   await page.keyboard.press('Escape');
   assert.equal(await el('[data-ops-record]').evaluate(b=>b===document.activeElement),true);
   await open('/tk/health');
+  assert.deepEqual(state.requests,[guestRead,guestRead]);
+  await page.reload();
+  await el('[data-ops-health="demo-SG"]').click();
+  await activeDialog().locator('[data-ops-record="V-SG-0"]').click();
+  await activeDialog().locator('[data-penalty-image]').click();
+  await shown(activeDialog().locator('svg'));
+  assert.equal(await dialogs().count(),3);
+  for(const selector of ['[data-penalty-image]','[data-ops-record]','[data-ops-health]']) {
+    await page.keyboard.press('Escape');
+    await shown(el(selector+':focus'));
+  }
   await el('[data-quick-filter=kind][value=severe]').click();
   assert.equal(await el('[data-ops-health]').count(),3);
   await el('[data-quick-filter=kind][value=""]').click();
@@ -360,7 +395,7 @@ try {
   assert.notEqual(await globe.locator('path').getAttribute('d'),geometry);
   await capture('intro-globe');
   await open('/tk');
-  assert.deepEqual(state.requests,[{action:'overview',method:'GET'}]);
+  assert.deepEqual(state.requests,[guestRead,guestRead,guestRead]);
   checks.push('访客只读，双布局及折叠宽度、店铺四卡、图表跳转、抽屉焦点、严重筛选、排序、店铺检索与复制、介绍地球');
   await el('#guest-login').click();
   await shown(el('#login'));
@@ -695,6 +730,7 @@ try {
   await shown(record(second));
   await record(second).click();
   await shown(activeDialog().getByText('墨西哥店容量规格缺失'));
+  assert.equal(await activeDialog().locator('.penalty-items').count(),0);
   assert.equal(await activeDialog().locator('.web-advice strong').innerText(), '检查容量');
   assert.equal(await activeDialog().locator('.web-advice li').innerText(), '更新说明');
   assert.equal(await activeDialog().locator('.web-advice :is(script,img)').count(), 0);
@@ -717,8 +753,30 @@ try {
   await record(first).click();
   await shown(activeDialog().getByText('泰国店颜色描述缺失'));
   assert.equal(await activeDialog().getByText('墨西哥店容量规格缺失').count(), 0);
+  assert.deepEqual(await activeDialog().locator('.penalty-items small').allTextContents(),
+    ['商品 ID 9900112233445566778','商品 ID 9900112233445566779']);
+  assert.equal(await activeDialog().locator('.penalty-items img').count(),1);
+  assert.match(await activeDialog().locator('.penalty-items b').last().innerText(),/^<img/);
+  await page.waitForFunction(()=>document.querySelector('.penalty-items img')?.naturalWidth>0);
+  await capture('penalty-multiple');
+  await page.setViewportSize({width:320,height:768});
+  await overflow('penalty-items-dark-compact',320);
+  assert.equal(await activeDialog().locator('.web-content').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
+  await capture('penalty-multiple-narrow');
+  await activeDialog().locator('[data-penalty-image]').click();
+  await shown(activeDialog().locator('img'));
+  await overflow('penalty-image-dark-compact',320);
+  await page.keyboard.press('Escape');
+  await shown(el('[data-penalty-image]:focus'));
+  await page.keyboard.press('Escape');
+  await shown(el('[data-ops-record]:focus'));
+  await record(first,'7512300100000000002').click();
+  await shown(activeDialog().getByRole('button',{name:'放大主图 · 9900112233445566780'}));
+  assert.equal(await activeDialog().locator('.penalty-items b').count(),0);
+  await page.setViewportSize({width:1440,height:900});
   await page.keyboard.press('Escape');
   await hidden(activeDialog());
+  checks.push('125、163、172 从商品页、违规直达和健康详情查看同店判罚商品，核对同号隔离、多件、仅图、转义、窄屏与三层焦点');
   await captureLayouts('violations');
   await open('/tk');
   await el('[data-ops-due="3"]').click();

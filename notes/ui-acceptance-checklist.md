@@ -4,6 +4,20 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-penalty-link"></a>
+
+## 2026-12-16 · 被罚商品与违规记录
+
+专项 125、163、172，关联一期 73。使用当前源码、临时 PGlite、本机 Chrome for Testing 和模拟店。证据边界见[开发交接](operations-same-account-handoff.md#ops-penalty-link)。
+
+| 操作与预期 | 实际与依据 |
+| --- | --- |
+| 同一工单有多件商品，同号跨站不互串。未经确认的外链、冲突工单及样本不作为本站判罚 | 通过。`npm.cmd test` 1,138 项，无跳过。`operations-product-service.test.mjs` 和 `operations-product-catalog.test.mjs` 覆盖长编号、改名、仅标题、仅图、重复、过期授权与插件概览隔离 |
+| 登录后先不做整店同步，从违规页和已违规商品分别打开同一工单，过期后清空详情 | 通过。`node operations-service/acceptance-menu.mjs` 13 项。实际网页、服务和临时库配套运行，打开详情无额外业务读写 |
+| 演示商品、直达违规、健康详情三个入口，主图放大后逐层 Esc 归还焦点。深浅色、标准紧凑和窄屏长标题不横溢 | 通过。`node tests/operations-web-ui-smoke.mjs` 16 项、394 组、89 张截图。全页覆盖 320～2560 像素，抽屉重点检查 1440 和 320。`reports/operations-web-ui/penalty-demo.png`、`penalty-multiple.png`、`penalty-multiple-narrow.png`。长标题内的标签按文字呈现，图片由本地路由返回 |
+
+本轮未访问真实商家或改动联测环境。原服务线上清单、实时补查、真实截图与平台处置待核。
+
 <a id="ops-paired-local"></a>
 
 ## 2026-12-16 · 本机配套与长表复验
