@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[商务中心关系](notes/operations-same-account-handoff.md#ops-ads-bc)使用本机广告样例。可查看两个商务中心的广告户、TikTok 号、店铺，按广告户打开计划，区分管理员和普通成员。扫码授权与绑定不会提交。
+
 [已有广告计划模拟调整](notes/operations-same-account-handoff.md#ops-ad-batch)沿用本机广告样例。批量开关、日预算与 ROI 目标均需预览确认。模拟失联后仅核对，不自动重交。未开启广告连接或真实投放。
 
 [广告概览及每日明细](notes/operations-same-account-handoff.md#ops-ads-summary)仅在本机回环模拟服务显式传入 `adsSamples:true` 且网页登录后可用。`node operations-service/acceptance-advertising.mjs` 验证四户五店的日期、币种、计划归属与空状态。普通服务保持原未连接页。

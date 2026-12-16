@@ -3,6 +3,7 @@ import {table,when,sortButton} from './web-table.js';
 import {adMetrics,states,stateLabels,adReport,comparison,identity,orderAds,visibleAds,metricText} from './web-ad-model.js';
 import {dailyGraph,graphCursor} from './web-ad-chart.js';
 import {batchTools,pageCheck,planCheck,planToggle,startBatch} from './web-ad-batch.js';
+import {pageUrl} from './web-filters.js';
 
 const selected=(a,b)=>a===b?' selected':'';
 const labels=(data,key,match)=>data[key].find(s=>s.id===match)?.name||'—';
@@ -133,8 +134,9 @@ function planList(data,s) {
       <button type="button" data-ad-old>${s.showOld?'隐藏':'显示'}</button></div>`:''}`;
 }
 
-export async function mountAdvertising(root,state,{request,expired,openDialog}) {
-  const s=state.filters??={account:'',query:'',period:'14',start:'',end:'',status:'all',stores:[],
+export async function mountAdvertising(root,state,{request,expired,openDialog},account='') {
+  if(state.filters?.account!==account)state.filters=null;
+  const s=state.filters??={account,query:'',period:'14',start:'',end:'',status:'all',stores:[],
     showOld:false,page:1,size:20,tab:'chart',lines:['cost','orders']};
   const at=selector=>root.querySelector(selector);
   let data,version=0;
@@ -206,7 +208,7 @@ export async function mountAdvertising(root,state,{request,expired,openDialog}) 
     } catch(error) {
       if(cycle!==version||!root.isConnected)return;
       if(error.status===401)return expired();
-      if(!at('.ad-content'))root.innerHTML=note+'<p role="alert" class="ad-error" data-ad-error></p><button type="button" data-ad-reload>刷新</button>';
+      if(!at('.ad-content'))root.innerHTML=note+'<p role="alert" class="ad-error" data-ad-error></p><div class="ad-wrap"><button type="button" data-ad-reload>刷新</button><a href="/tk/ads">全部广告户</a></div>';
       else at('.ad-content').replaceChildren();
       warn(error.message);
     } finally {
@@ -220,6 +222,7 @@ export async function mountAdvertising(root,state,{request,expired,openDialog}) 
     if(target.name==='adAccount'){
       clear();
       s.account=target.value;
+      history.replaceState(history.state,'',pageUrl('ads',{advertiser:s.account}));
       if(s.period==='custom'&&s.end>lastLocal(data,s.account)){
         const length=Date.parse(s.end)-Date.parse(s.start);
         s.end=lastLocal(data,s.account);s.start=shiftDay(s.end,-length/86400000);

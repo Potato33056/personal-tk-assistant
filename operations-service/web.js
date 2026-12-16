@@ -10,6 +10,7 @@ import {productAction} from './web-products.js';
 import {mountSelection} from './web-selection.js';
 import {mountPublishing} from './web-publishing.js';
 import {mountAdvertising} from './web-advertising.js';
+import {mountCenters} from './web-bc.js';
 import {createUiAppearance} from './ui-appearance.js';
 import {demoExportGuide,installShell} from './web-shell.js';
 import {mountGlobe} from './web-intro.js';
@@ -192,8 +193,10 @@ function render(catalogMessage = '', ready) {
     advertisingSample:data.advertisingSample===true});};
   paint();
   const ads=host.querySelector('[data-advertising]');
-  if(ads&&!data.guest)void mountAdvertising(ads,adState,
-    {request,openDialog,expired:()=>signedOut('网页登录已失效，请重新登录。')});
+  const center=host.querySelector('[data-ad-center]');
+  const adTools={request,openDialog,expired:()=>signedOut('网页登录已失效，请重新登录。')};
+  if(ads&&!data.guest)void mountAdvertising(ads,adState,adTools,view.advertiser);
+  if(center&&!data.guest)void mountCenters(center,adState,adTools);
   const publisher=host.querySelector('[data-publishing]');
   if(publisher&&!data.guest)void mountPublishing(publisher,view.tab,publishingState,
     {request,openDialog,expired:()=>signedOut('网页登录已失效，请重新登录。')});

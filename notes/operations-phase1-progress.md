@@ -200,6 +200,15 @@
 - [官网广告页](https://vi.91jiguang.com/tk/ads)和[运营中心 v2.5](https://www.91jiguang.com/changelog?product=hub)核对勾选计划、批量开关、日预算和 ROI 目标。一次最多改 50 个，计划详情未读、只能开关、非 ROI 出价和开关状态相同分别处理。
 - 先给出本机模拟确认清单，跨页选择、取消、同号跨户、一次部分失败与结果丢失后核对均单独验证。无真实接入或投放。见[交接](operations-same-account-handoff.md#ops-ad-batch)及[验收](ui-acceptance-checklist.md#ops-ad-batch)。
 
+<a id="review-ads-bc"></a>
+
+## 第二十九批 · 商务中心关系
+
+2026-12-16。185 的关系查看和权限条件通过本机模拟验收。累计 123 项，剩 83 项，部分实现 37 项。原 95 项状态未调整。
+
+- [商务中心](https://vi.91jiguang.com/tk/ads/bc)及[官网更新 v2.8](https://www.91jiguang.com/changelog?product=hub)核对广告户、TikTok 号和店铺三个页签，区分管理员与成员。广告户按 ID 转到计划页。账号须有现有视频授权且已绑定本中心连接的广告户，才标记能挂车。
+- 仅显式开启本机样例时展示关系。管理员可预览待绑定广告户，扫码和真实绑定未接入。平台授权、回执以及实际投放仍按 182、193、202 单列。见[交接](operations-same-account-handoff.md#ops-ads-bc)和[验收](ui-acceptance-checklist.md#ops-ads-bc)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

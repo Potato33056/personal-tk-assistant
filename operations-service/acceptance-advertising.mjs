@@ -10,6 +10,7 @@ import {chromium,testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {createOperationsService} from './server.mjs';
 import {fixture} from './acceptance-fixture.mjs';
 import {exerciseAdBatch} from '../tests/operations-ad-change-flow.mjs';
+import {exerciseCenters} from '../tests/operations-ad-center-flow.mjs';
 
 const origin='http://127.0.0.1:18441',base=origin+'/tk/ads';
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
@@ -29,6 +30,12 @@ test('183/186: explicit loopback sample requires a website login, never a device
     await a.request('advertising/report',web,undefined,404);
     await a.request('advertising/report',web,{...filter,account:'x'},enabled?400:404);
     await a.request('advertising/connect',web,{},404);
+    await a.request('advertising/center',web,{center:'9101'},enabled?200:404);
+    await a.request('advertising/center',web,{center:'9109'},404);
+    await a.request('advertising/center',web,{center:'9102',isAdmin:true},enabled?400:404);
+    await a.request('advertising/center',{origin:web.origin},{center:''},401);
+    await a.request('device/advertising/center',device,{center:'9101'},404);
+    await a.request('advertising/center/bind',web,{center:'9101'},404);
     const adjustment={id:randomUUID(),action:'budget',rows:[{account:'8101',id:'11001',value:170.31,revision:1}]};
     for(const route of ['advertising/adjust','advertising/review']){
       const command=route.endsWith('/review')?{id:adjustment.id}:adjustment;
@@ -67,11 +74,11 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
   t.after(()=>browser.close());
   const context=await browser.newContext({locale:'zh-CN',serviceWorkers:'block',viewport:{width:1440,height:900}});
   const errors=[],calls=[];
-  let hook,adjustHook;
+  let hook,adjustHook,centerHook;
   await context.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method(),path=url.pathname;
     const read=method==='GET'&&(!path.startsWith('/api/')||path==='/api/v1/overview');
-    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',api+'report',api+'adjust',api+'review'].includes(path);
+    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',api+'report',api+'adjust',api+'review',api+'center'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     if(path.startsWith('/api/'))calls.push(method+' '+path);
@@ -82,6 +89,7 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
       server.emit('request',req,{writeHead(code,h){status=code;headers=h;},end(body){resolve({status,headers,body});}});
     });
     if(path===api+'report'&&hook&&await hook(route,reply,JSON.parse(input)))return;
+    if(path===api+'center'&&centerHook&&await centerHook(route,reply,JSON.parse(input)))return;
     if([api+'adjust',api+'review'].includes(path)&&adjustHook&&await adjustHook(route,reply,JSON.parse(input)))return;
     await route.fulfill(reply);
   });
@@ -228,6 +236,7 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
     assert.equal(await rows.count(),4);
   });
   await exerciseAdBatch(t,{page,context,base,api,ready,at,calls,choose,fit,shot,intercept:f=>{adjustHook=f;}});
+  await exerciseCenters(t,{page,base,at,ready,api,fit,shot,calls,intercept:f=>{centerHook=f;}});
   await t.test('Response order, invalid replies, retry and expired login',async()=>{
     let release;
     const lock=new Promise(resolve=>{release=resolve;});

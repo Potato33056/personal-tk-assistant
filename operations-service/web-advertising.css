@@ -87,6 +87,15 @@
 .operations .ad-work .ad-extra[open] summary { margin-bottom:var(--web-gap) }
 .operations .ad-work .ad-totals { gap:8px 24px; color:var(--muted) }
 .operations .ad-work .ad-totals b { color:var(--ink) }
+.operations .bc-work :is(.bc-names,.bc-users td:first-child) { min-width:130px; max-width:260px; white-space:normal; overflow-wrap:anywhere }
+.operations .bc-work :is(.bc-ads th,.bc-ads td):is(:nth-child(3),:nth-child(4)) { text-align:right }
+.operations .bc-work .bc-eligible { color:var(--good); display:inline-block; margin-inline-start:5px }
+.operations .bc-work .bc-options { display:grid; padding-block:8px; gap:6px }
+.operations .bc-work .bc-options label { display:flex; align-items:center; gap:8px; min-height:var(--xg-control-height,36px); cursor:pointer }
+.operations .bc-work select { text-overflow:ellipsis }
+.operations .bc-work .web-bc-link footer span { margin-inline-end:auto }
+.operations .bc-work [aria-busy=true] { cursor:progress }
+.operations .bc-work[aria-busy=true] :is(.ad-wrap[role=group],.web-between span) { visibility:hidden }
 @media(max-width:1050px) {
   .operations .ad-cards { grid-template-columns:repeat(3,minmax(0,1fr)) }
 }
