@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**逐版复算，2026-12-17。** [离线进度页](operations-same-account-handoff.md#ops-progress-audit)核对了 10 个版本、11 个对比区间。R8 的 104 项未结至 `a5f774b` 分为新完成 32、转为部分实现 8、状态不变但进度记录更新 35、记录未变 29。复验、打包与文档不重复计数。
+
 **第四十四批，2026-12-17。** [166 旧任务和 159、167 的区别](operations-same-account-handoff.md#ops-check-recovery)。同一编号查询一次。隔离样本 6 件中 3 件仍待确认，旧记录保留。真实检测和模型未接。完成 134，剩 72。
 
 **第四十三批，2026-12-17。** [45、79、80、83、90、94](operations-same-account-handoff.md#ops-ignore-verification)复验混选、超时和过期写入，未增加整项。完成 134 项，剩 72 项。

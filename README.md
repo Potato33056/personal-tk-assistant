@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[逐版进度核对](notes/operations-same-account-handoff.md#ops-progress-audit)可用 `node tools/operations-progress.mjs` 从本地 Git 生成单文件对照页。选「12 月 16 日 09:34 至 R8」查看当时的 52 项记录更新，或对比 R8 至当前提交。
+
 [已有检测任务的回读](notes/operations-same-account-handoff.md#ops-check-recovery)仅在隔离样本中验证。真实检测与自动重发均未开放，旧任务保留。
 
 [忽略或移除忽略后超时](notes/operations-same-account-handoff.md#ops-ignore-verification)时，先刷新列表确认，避免重复提交。插件会标明旧状态，勾选项可以保留。

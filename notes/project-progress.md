@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29、30、32、33。** [专项进度逐版复算](operations-same-account-handoff.md#ops-progress-audit)与[离线对照页验收](ui-acceptance-checklist.md#ops-progress-audit)。从 R8 到 `a5f774b` 的 104 项未结中，32 项完成，8 项转为部分，35 项更新记录，29 项记录未变。尚余 72。页面不改变任何专项状态。
+
 **2026-12-17 · 总表 30、32。** [单次检测旧任务核对](operations-same-account-handoff.md#ops-check-recovery)及[浏览器验收](ui-acceptance-checklist.md#ops-check-recovery)。已有任务按请求号只读，停止后不再派发，未确认保留。159、166、167 的线上来源尚缺。完成 134，剩 72。
 
 **2026-12-17 · 总表 29、30。** [忽略与恢复的超时核对](operations-same-account-handoff.md#ops-ignore-verification)和[模拟验收](ui-acceptance-checklist.md#ops-ignore-verification)。45、79、80、83、90、94 复验丢失回执、混选与会话过期。普通服务未开放解绑。完成 134，剩 72。
