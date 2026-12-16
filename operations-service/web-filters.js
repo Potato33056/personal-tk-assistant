@@ -4,6 +4,8 @@ import {healthCountryName} from '../src/shop-health-model.js';
 import {hasOperatingLabels, healthScore, linkCount, orderLimits, storeLabels, webMetrics} from './web-metrics.js';
 import {depositRow, financeScope} from './web-money.js';
 import {demoFinanceScope} from './web-demo-finance.js';
+import {isSevere,matchesPenalty,violationCategory} from './web-violation-groups.js';
+export {isSevere,matchesPenalty,punishments} from './web-violation-groups.js';
 
 export const pages = {home:'数据大盘', intro:'功能介绍', shops:'店铺管理', health:'健康与评价',
   deposits:'保证金管理', funds:'在途资金', violations:'违规记录',products:'侵权商品',keywords:'侵权词库','penalty-library':'判罚库与品牌词',
@@ -32,33 +34,10 @@ const shortLabel = label => shortLabels.get(label) || label;
 export const appealLabel = record => appealStatusText(record) || (record.appeal_status == null ? '—' : '代码 ' + record.appeal_status);
 export const appealFilterLabel = record => shortLabel(appealLabel(record));
 export const isPending = record => ['未申诉','申诉中','申诉失败（可再申诉）','可再次申诉'].includes(appealFilterLabel(record));
-export const isSevere = record => record.type === '严重违规';
 export const officialName = shop => shop.summary?.identity?.value?.shop_name || shop.name || shop.sellerId || '—';
 export const shopName = shop => shop.remark || officialName(shop);
 export const shopCode = shop => shop.summary?.identity?.value?.shop_code || shop.shopCode;
 export const records = (shop,type) => shop.snapshot?.[type]?.records || [];
-// Exact examples visible together on the original site. Keep other text
-// verbatim, including unseen point values. Numeric codes have no dictionary.
-const penaltyNames = new Map([
-  ['商品曝光度降低','降曝光'],['店铺曝光度降低','降曝光'],
-  ['店铺联盟计划已取消','联盟取消'],['每日订单创建数量已受限','限单'],
-  ['暂停资金提现功能','资金提现冻结'],['通知：未产生违规处罚。','仅通知'],
-  ...[2,3,4,6,15,50].map(n=>['AHR 违规分：'+n+' 分','违规扣分'])
-]);
-const combinedPenalties = new Map([
-  ['每日订单创建数量已受限；店铺曝光度降低；暂停资金提现功能；活动权限已暂停',['降曝光','限单','资金提现冻结','其他处罚']],
-  ['店铺订单已取消；关店；暂停资金提现功能',['关店/店铺暂停','资金提现冻结','其他处罚']],
-  ['店铺联盟计划已取消；商品冻结；AHR 违规分：50 分',['商品冻结','联盟取消','违规扣分']]
-]);
-const penaltyParts = record=>String(record.punishment||'').split(/[；;\n]+/).map(t=>t.trim()).filter(Boolean);
-export function punishments(record) {
-  const parts=penaltyParts(record);
-  const combined=combinedPenalties.get(parts.join('；'));
-  return combined ? [...combined] : [...new Set(parts.map(part=>penaltyNames.get(part)||part))];
-}
-export function matchesPenalty(record,value) {
-  return record.punishment===value || punishments(record).includes(value) || penaltyParts(record).includes(value);
-}
 
 export function violationReasons(violations) {
   const counts=new Map();
@@ -119,7 +98,8 @@ function filterViolations(metrics, view, now) {
     if (view.appeal === 'pending' ? !isPending(r) : view.appeal && appealFilterLabel(r) !== shortLabel(view.appeal)) return false;
     if (view.punishment && !matchesPenalty(r,view.punishment))return false;
     if (view.reason && r.reason !== view.reason) return false;
-    if(contains(term, [r.type, r.violation_type, r.reason, r.product_id, r.record_id]))return true;
+    if(contains(term, [r.type, r.violation_type, r.reason, r.product_id, r.record_id]) ||
+        contains(term,[violationCategory(r)]))return true;
     if(r.product_id || !shop.penaltyProducts?.length)return false;
     if(!matches.has(shop))matches.set(shop,new Set(shop.penaltyProducts
       .filter(p=>contains(term,[p.product_id])).map(p=>p.record_id)));

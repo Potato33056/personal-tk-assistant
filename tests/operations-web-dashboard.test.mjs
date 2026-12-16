@@ -224,9 +224,9 @@ test('105–110: dates use China midnight, partial reports leave gaps and site I
   assert.equal(riskSeries(query([site('x',[{...r,create_time:now+10}])])).recent.length,0);
 });
 
-test('108, 126: a multi-penalty record appears once for each literal label and still supports legacy raw text',()=>{
+test('108, 126: a multi-penalty record appears once for each group and still supports legacy raw text',()=>{
   const one={...r,punishment:'冻结；降曝光；冻结；<img>'};
-  assert.deepEqual(punishments(one),['冻结','降曝光','<img>']);
+  assert.deepEqual(punishments(one),['商品冻结','降曝光','其他处罚']);
   const list=[site('s',[one,{...r,record_id:'b',punishment:'冻结；扣分'}])];
   const scope=query(list);
   assert.equal(riskSeries(scope).penalties[0][1],2);
@@ -324,7 +324,11 @@ test('125/126: exact penalties keep original descriptions searchable without ass
     assert.equal(result.scope.total,1,text);
     assert.ok(result.html.includes('value="'+text+'" selected'),text);
   }
-  assert.deepEqual(punishments({punishment:'AHR 违规分：99 分；未核实文字；关店'}),['AHR 违规分：99 分','未核实文字','关店']);
+  const unseen={punishment:'AHR 违规分：99 分；未核实文字；关店'};
+  assert.deepEqual(punishments(unseen),['违规扣分','关店/店铺暂停','其他处罚']);
+  for(const punishment of ['AHR 违规分：99 分','未核实文字','关店',unseen.punishment]){
+    assert.equal(query([site('old',[unseen])],'violations',{punishment}).total,1);
+  }
   assert.deepEqual(punishments({punishment_types:[0,999]}),[]);
   assert.deepEqual(punishments({punishment:'商品曝光度降低；店铺曝光度降低'}),['降曝光']);
   assert.equal(original.punishment,raw);

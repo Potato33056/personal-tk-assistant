@@ -2,6 +2,7 @@ import {operationsEscape as e} from '../src/operations-ui.js';
 import {operationsTimestamp, canStartAppeal} from '../src/operations-model.js';
 import {appealLabel, appealFilterLabel, completeSection, pageUrl, punishments, regionName, shopName} from './web-filters.js';
 import {when} from './web-table.js';
+import {isSevere,violationCategory} from './web-violation-groups.js';
 
 const day = 86_400_000;
 const localDay = time=>Math.floor((time + 8*3600000)/day);
@@ -32,11 +33,11 @@ export function riskSeries(scope) {
     const index = localDay(entry(record))-today+29;
     if (daily[index]) daily[index].count++;
   }
-  // Unknown days are gaps, not zero. No inferred category mapping or
-  // reassignment of the shop country using affected_countries.
+  // Unknown days stay empty. Count the shop country independently from
+  // the countries mentioned in an individual incident.
   if (!complete) for (const item of daily) if (!item.count) item.count=null;
   const countries = group(violations.map(({shop})=>regionName(shop)==='—' ? shop.region || '地区待核对' : regionName(shop)));
-  const categories = group(violations.map(({record})=>record.type || '类别待核对'));
+  const categories = group(violations.map(({record})=>violationCategory(record)));
   const penalties = group(violations.flatMap(({record})=>punishments(record)));
   const since = n=>recent.filter(({record})=>entry(record)>=now-day*n);
   return {complete,daily,penalties,categories,countries,recent:recent.slice(0,6),week:since(7),month:since(30)};
@@ -106,7 +107,7 @@ export function charts(scope,series,filters) {
     const href=e(pageUrl('violations',{shop:shop.key,keyword:id}));
     const label=deadlineText(r,scope.now);
     return `<a class="recent-row" href="${href}">
-      <span><b class="web-pill" data-tone="${r.type==='严重违规'?'danger':'info'}">${e(r.type||'类别待核对')}</b> ${e(appealLabel(r))}</span>
+      <span><b class="web-pill" data-tone="${isSevere(r)?'danger':'info'}">${e(violationCategory(r))}</b> ${e(appealLabel(r))}</span>
       <span><b>${e(shopName(shop))}</b> · ${e(regionName(shop))}<small>${when(r.create_time)}</small></span>
       <span>${e(r.reason||'—')}<small>${e(r.punishment||'—')}</small></span>
       <span>${label||'—'}<small>${when(r.appeal_deadline)}</small></span><i aria-hidden="true">→</i></a>`;

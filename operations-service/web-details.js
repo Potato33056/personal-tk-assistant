@@ -6,6 +6,7 @@ import {healthScore} from './web-metrics.js';
 import {when} from './web-table.js';
 import {deadlineText} from './web-charts.js';
 import {picture} from './web-products.js';
+import {violationCategory,violationTypeText} from './web-violation-groups.js';
 
 const recent = (rows,key) => [...rows].sort((a,b) => operationsTimestamp(b[key]) - operationsTimestamp(a[key]));
 const recentLimit = 5;
@@ -59,7 +60,7 @@ function violation(shop,r,now,products) {
   const eligible=canStartAppeal(r);
   const appeal = eligible === true ? '是' : eligible === false ? '否' : '—';
   return `<p>${e(shopName(shop))} · ${e(regionName(shop))} · ${when(r.create_time)}</p>
-    <h3>${e(r.type || '违规记录')}</h3>${r.violation_type?`<b>${e(r.violation_type)}</b>`:''}<p>${e(r.reason || '—')}</p>
+    <h3>${e(violationCategory(r))}</h3>${violationTypeText(r)?`<b>${e(violationTypeText(r))}</b>`:''}<p>${e(r.reason || '—')}</p>
     ${penaltyItems(products)}
     <h3>官方处理建议</h3><div class="web-advice"></div>
     <h3>违规详情</h3>
@@ -154,7 +155,8 @@ function healthDetail(shop,scope) {
       <a href="${shopLink(shop,'violations')}">违规记录 ${recordCount(violations)} · 看全部 →</a></div>
     <small>最近同步 ${sectionStatus(violations,when)}</small>
     ${list.length ? list.map(r=>`<article class="web-item">
-      <div class="web-between"><b>${e(r.type || '违规记录')}</b><span>${e(appealLabel(r))} · ${when(r.create_time)}</span></div>
+      <div class="web-between"><b>${e(violationCategory(r))}</b><span>${e(appealLabel(r))} · ${when(r.create_time)}</span></div>
+      ${violationTypeText(r)?`<p>${e(violationTypeText(r))}</p>`:''}
       <p>${e(r.reason || '—')}</p><p>处罚　${e(r.punishment || '—')}</p>${recordButton(shop,r)}</article>`).join('') : `<p>${noRecords(violations)}</p>`}
     <div class="web-between"><h3>最近差评</h3>
       <button type="button" data-ops-reviews="${e(shop.key)}">${Array.isArray(reviews?.records) ? '未回复 '+unread+' 条，' : ''}看全部评价 →</button></div>

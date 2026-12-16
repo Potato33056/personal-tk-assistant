@@ -212,7 +212,7 @@ test('pending appeals depend on explicit labels and keep unknown code zero separ
   assert.deepEqual(find('代码 0'), ['zero']);
 });
 
-test('severe violations require the exact type label on both health and violation pages', () => {
+test('severe violations exclude negated types, raw codes and matches found only in reasons on both pages', () => {
   const a = shop('a', {name:'总部', violations:[{record_id:'a1', type:'严重违规', reason:'描述', punishment:'下架'}]});
   const b = shop('b', {status:3, violations:[
     {record_id:'b1', type:'非严重违规'}, {record_id:'b2', type:1, reason:'严重违规', punishment:'下架'}

@@ -69,9 +69,6 @@ const rows = [
   ['TH',126481,'mark',3,-1944,3]
 ];
 
-export const demoPunishments = ['商品冻结','商品下架','降曝光','联盟取消','违规扣分','限单',
-  '关店/店铺暂停','发品受限','资金提现冻结','仅通知','其他处罚'];
-
 export function demoViolations(region,now) {
   return rows.filter(([code])=>code===region).map(([,minutes,example,status,hours,product],index)=>{
     const [type,reason,punishment]=examples[example];

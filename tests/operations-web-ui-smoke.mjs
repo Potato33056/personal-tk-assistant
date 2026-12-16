@@ -1386,6 +1386,47 @@ try {
   assert.equal((await el('.metrics-shops strong').allTextContents())[3],'1');
   assert.equal(posts().length,writesBeforeLabels);
   checks.push('同卖家三站按成长、每日额度和二审号分别打标，200 单正常，申诉成功刷新后撤销二审和关联限单，没有写操作');
+  const multiPenalty='Product listing suspended；AHR 违规分：7 分；违规分：1 分；资金冻结';
+  state.shops=[shop('分类店 A','TH',duplicateSeller,95,{violations:[
+    violation('Serious policy violation','跨类别工单',2,{punishment:multiPenalty}),
+    violation('订单履约违规','延迟',15,{record_id:'different',punishment:'商品已冻结'})
+  ]}),shop('分类店 B','MY',duplicateSeller,82,{violations:[
+    violation('Chính sách','同编号其他店',2,{punishment:'仅通知'})
+  ]})];
+  await open('/tk');
+  await refresh();
+  const chartLabels=el('.trend-donut li');
+  assert.equal(await chartLabels.count(),3);
+  for(const name of ['严重违规','订单履约','政策合规']){
+    assert.match(await chartLabels.filter({hasText:name}).innerText(),/33\.3%/);
+  }
+  const groupLink=el('.trend-bars a').filter({hasText:'发品受限'});
+  assert.equal(await groupLink.locator('b').innerText(),'1');
+  await groupLink.click();
+  await expectPath('/tk/violations',{punishment:'发品受限'});
+  assert.equal(await el('[data-ops-record]').count(),1);
+  assert.deepEqual(await el('[data-penalty-tip] .web-pill').allTextContents(),['违规扣分','发品受限','资金提现冻结']);
+  assert.equal(await el('[data-penalty-tip]').getAttribute('data-penalty-tip'),multiPenalty);
+  assert.match(await el('.web-reason').innerText(),/严重违规.*Serious policy violation/s);
+  await capture('violations-group-filter');
+  await el('[data-ops-record]').click();
+  await shown(activeDialog());
+  assert.ok((await activeDialog().innerText()).includes(multiPenalty));
+  await page.keyboard.press('Escape');
+  await hidden(activeDialog());
+  await page.goBack();
+  await expectPath('/tk');
+  await el('.trend-bars a').filter({hasText:'商品冻结'}).click();
+  await expectPath('/tk/violations',{punishment:'商品冻结'});
+  assert.equal(await el('[data-ops-record]').getAttribute('data-ops-record'),'different');
+  await open('/tk/health');
+  await el('[data-quick-filter=kind][value=severe]').click();
+  await expectPath('/tk/health',{kind:'severe'});
+  await shown(el('[data-ops-health]').first());
+  assert.equal(await el('[data-ops-health]').count(),1);
+  assert.match(await el('.web-records').innerText(),/分类店 A/);
+  assert.equal(posts().length,writesBeforeLabels);
+  checks.push('同号两站多语言违规，三类各占 33.3%，组合处罚按单去重，发品受限跳转及原文、资金冻结和商品冻结分离');
   await open('/tk');
   state.shops = shops;
   await refresh();

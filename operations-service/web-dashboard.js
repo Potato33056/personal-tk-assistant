@@ -3,7 +3,7 @@ import {healthSyncTime} from '../src/shop-health-model.js';
 import {hasOperatingLabels, healthScore, lastHealthSync, lastSync, linkCount, linkTotals, operatingStatus, orderLimits, shopBoard, storeLabels} from './web-metrics.js';
 import {pages, pageUrl, listSizes, regionName, shopName, appealFilterLabel, appealOptions, latestViolation, isPending, isSevere,
   punishments, matchesPenalty, violationReasons, knownAppeal, completeAppeals as hasCompleteAppeals} from './web-filters.js';
-import {demoPunishments} from './web-demo-violations.js';
+import {penaltyOrder,violationCategory,violationTypeText} from './web-violation-groups.js';
 import {when, label, shopButton, shopCell, table, sortButton} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {financePage} from './web-finance.js';
@@ -119,7 +119,7 @@ function filters({view:v, shops, metrics, demo}) {
       const value = appealFilterLabel(record);
       if (value !== '—') appeals.push([value,value]);
     }
-    const penalties=demo ? [...demoPunishments] : metrics.violations.flatMap(r=>punishments(r.record));
+    const penalties=[...penaltyOrder];
     // An older chart may have linked here with a literal description.
     if(v.punishment && !penalties.includes(v.punishment) &&
         metrics.violations.some(({record})=>matchesPenalty(record,v.punishment)))penalties.push(v.punishment);
@@ -286,7 +286,7 @@ function violationTable(scope) {
   const urgent = new Set(scope.metrics.due3.map(row => row.record));
   return table(header(scope,[['created','违规时间'],'店铺','违规类型与原因','处罚','申诉状态',['deadline','申诉截止'],'操作'],'created'),scope.visible.map(({shop,record:r})=>
     `<tr><td>${when(r.create_time)}</td><td>${shopButton(shop)}<small>${e(regionName(shop))}</small></td>
-      <td class="web-reason"><b class="web-pill" data-tone="${isSevere(r)?'danger':'info'}">${e(r.type || '违规记录')}</b>${r.violation_type?` <span>${e(r.violation_type)}</span>`:''}<small>${e(r.reason || '—')}</small></td>
+      <td class="web-reason"><b class="web-pill" data-tone="${isSevere(r)?'danger':'info'}">${e(violationCategory(r))}</b>${violationTypeText(r)?` <span>${e(violationTypeText(r))}</span>`:''}<small>${e(r.reason || '—')}</small></td>
       <td class="web-penalty">${penaltyCell(r)}</td><td>${appealCell(r)}</td>
       <td class="${urgent.has(r) ? 'web-urgent' : ''}">${deadlineCell(r,scope.now)}</td>
       <td><button type="button" aria-haspopup="dialog" data-ops-record="${e(r.record_id)}" data-ops-store="${e(shop.key)}">查看详情</button></td></tr>`),'违规记录','web-records');
