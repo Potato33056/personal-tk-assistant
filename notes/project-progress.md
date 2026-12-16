@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 02、07、29。** [本机 R9](operations-same-account-handoff.md#ops-r9-local)按 `79e534d` 打包，116 项完成，90 项未结。[三版升级、回退副本和配套验收](ui-acceptance-checklist.md#ops-r9-local)已验证。广州与比特 R5 保持原样。
+
 **2026-12-16 · 总表 02、07、29。** [第十九批](operations-phase1-progress.md#review-deposit-fields)完成 103，累计 116 / 206。已复核[封店冻结、待补缴和提取](operations-same-account-handoff.md#ops-deposit-fields)及[本机验收](ui-acceptance-checklist.md#ops-deposit-fields)。
 
 **2026-12-16 · 总表 02、07、29。** [第十八批](operations-phase1-progress.md#review-groups)完成 107、108、126，累计 115 / 206。见[分类依据](operations-same-account-handoff.md#ops-violation-groups)及[模拟验收](ui-acceptance-checklist.md#ops-violation-groups)。

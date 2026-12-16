@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**本机 R9，2026-12-16 18:24。** [交付及安装](operations-same-account-handoff.md#ops-r9-local)和[配套验收](ui-acceptance-checklist.md#ops-r9-local)。从 R8 的 102 项到 R9 的 116 项，共新增 14 项，分别为 69～72、100、102、103、107、108、120、122、126、140、148。剩余 90 项包括 12 项待验证、34 项部分实现、22 项尚未实现、22 项缺少依据。
+
 **第十九批，2026-12-16。** 完成 103，累计 116 项，剩 90 项。已核[首页和保证金页的封店金额、补缴条件、提取状态](operations-same-account-handoff.md#ops-deposit-fields)及[模拟验收](ui-acceptance-checklist.md#ops-deposit-fields)。133 的其他标识、137 的本人冻结时间仍待核对。
 
 **第十八批，2026-12-16。** 新增完成 107、108、126。已核[五类违规和十一类处罚](operations-same-account-handoff.md#ops-violation-groups)，核对七站 127 种组合的图表与列表。见[模拟验收](ui-acceptance-checklist.md#ops-violation-groups)。当批完成 115 项，剩 91 项。
