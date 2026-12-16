@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**2026-12-16 资金页面复验**　[135～141、149～150](operations-inventory-items.md)核过四卡、八币种、八家店十一笔流水和一笔退款。演示店七个标记入口，已提取的英国店无入口。保存、撤销、汇率、提取状态码和导出仍待核。见[交接](operations-same-account-handoff.md#ops-deposit-day)与[验收](ui-acceptance-checklist.md#ops-deposit-day)。
+
 **2026-12-16 安装引导**　[第十三批](operations-phase1-progress.md#review-install)复核 86、98。访客演示与空账号可打开已配置的独立安装页，缺省仍停用。星轨正式地址待验。见[交接](operations-same-account-handoff.md#ops-first-install)与[验收](ui-acceptance-checklist.md#ops-first-install)。
 
 **2026-12-16 资金演示复查**　136、138、148 已验封店和搁置对两张表的不同影响。仅完整演示的美元冻结合计显示 90，可查看明细合计 120。两次演示的上月回款差额与英国单笔一致。见[逐项说明](operations-inventory-items.md)、[交接](operations-same-account-handoff.md#ops-freeze-view)和[验收](ui-acceptance-checklist.md#ops-freeze-view)。账户计价与付款状态仍待核。

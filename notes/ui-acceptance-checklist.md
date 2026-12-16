@@ -4,6 +4,17 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-deposit-day"></a>
+
+## 2026-12-16 · 两页资金卡片、流水和冻结时分
+
+[交接与证据](operations-same-account-handoff.md#ops-deposit-day)对应 [135～141、149～150](operations-inventory-items.md)。两页沿用模板 C，保留星轨本机演示和登录后的独立引导。
+
+- 全量 `npm.cmd test` 1184 项通过，无跳过。其中资金页面 19 项。核过北京时间同日重开、本机跨日临界点、原有月回款归属，验证演示顺序不改账号排序。旧记录、缺金额、缺状态及未同步不标为已提取。
+- `node tests/operations-web-ui-smoke.mjs` 通过 26 项、417 组尺寸、109 张截图。标准、紧凑、浅色与深色下检查图标、冻结和提取金额、平台不足额和待补缴、标签及筛选。1440 宽度标题与筛选同一行，320、390 下卡片两列。检查滚动后的工具栏、未遮挡表头、横向末列及 End、Home 到达币种表末行和首行。390 触屏实测冻结说明切到估算说明，再轻触静态卡片关闭。
+- 浏览器实图见 `reports/operations-web-ui/` 中的 `deposits-wide-2560.png`、`deposits-frozen-touch-390.png`、`funds-dark.png` 和 `funds-details.png`。常规回归与日期样例使用不同固定时间，跨月回款金额可能不同。
+- `node operations-service/acceptance-commerce.mjs` 和 `--partial` 分别核对泰美同号、两页、四笔流水和两笔退款、无汇率及旧值。见 `reports/operations-commerce-XTFrpt/result.json`、`reports/operations-commerce-v1tpOr/result.json`。分项时间未串店，展开和切主题未触发商家读写。菜单 14 项通过，日志在 `reports/ops-1216-paired/day-*-6.log`。206 项与工作簿一致。
+
 <a id="ops-first-install"></a>
 
 ## 2026-12-16 · 首次使用的下载入口

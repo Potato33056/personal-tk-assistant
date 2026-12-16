@@ -26,7 +26,7 @@ export async function checkLongTable(page, selector, capture) {
         const header = box.querySelector('thead th');
         const nav = document.querySelector('.web-header');
         const panel = box.closest('.ops-panel');
-        const controls = panel.querySelector('.catalog-toolbar,.selection-tools,.web-filters');
+        const controls = panel.querySelector('.catalog-toolbar,.selection-tools,.money-toolbar,.web-filters');
         const footer = panel.querySelector('.web-pages');
         const top = getComputedStyle(nav).position === 'sticky' ? nav.getBoundingClientRect().bottom : 0;
         const original = box.getBoundingClientRect().top + scrollY;
@@ -38,11 +38,13 @@ export async function checkLongTable(page, selector, capture) {
         const bounds = box.getBoundingClientRect();
         const pinned = Math.abs(headTop - bounds.top) <= 2 && headTop >= top - 1;
         const labels = getComputedStyle(controls);
+        const filter = (controls.querySelector('[data-money-filters]')||controls).getBoundingClientRect();
         const bottom = footer?.getBoundingClientRect();
         const tail = box.querySelector('tbody tr:last-child').getBoundingClientRect();
         return {
           pinned, headTop, top, scroll: box.scrollTop, visibleHeight: box.clientHeight,
           filterMode: labels.position, controlsTop: controls.getBoundingClientRect().top,
+          filterTop: filter.top, filterBottom: filter.bottom,
           fits: document.documentElement.scrollWidth <= innerWidth + 1,
           footerMode: bottom && getComputedStyle(footer).position,
           footerVisible: bottom && bottom.bottom <= innerHeight + 1 && bottom.top > header.getBoundingClientRect().bottom,
@@ -55,6 +57,9 @@ export async function checkLongTable(page, selector, capture) {
       if (width > 1150) {
         assert.equal(geometry.filterMode, 'sticky', label);
         assert.ok(geometry.controlsTop >= geometry.top - 1, label);
+        if(selector==='.money-stores'){
+          assert.ok(geometry.filterTop>=geometry.top-1 && geometry.filterBottom<=geometry.headTop+1,label);
+        }
       }
       if (selection) {
         assert.equal(geometry.footerMode, 'sticky', label);

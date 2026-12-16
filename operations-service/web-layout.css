@@ -128,6 +128,9 @@ main.operations {
 .operations [data-tone=warning] { --tint: var(--xg-warning,#9b5600); --wash: var(--xg-warning-wash,#fff3df) }
 .operations [data-tone=good] { --tint: var(--good); --wash: var(--xg-good-wash,#e4f6ef) }
 .operations [data-tone=danger] { --tint: var(--danger); --wash: var(--xg-danger-wash,#fdeef0) }
+.operations .money-stats [data-tone=neutral], .operations .money-stores [data-tone=neutral] {
+  --tint: var(--xg-neutral,var(--muted)); --wash: var(--xg-neutral-wash,var(--soft));
+}
 .operations #workspace .web-pill {
   background: var(--wash); color: var(--tint); display: inline-block; font-size: 12px; line-height: 20px; font-weight: 500;
   padding: 2px 7px; border-radius: 5px; margin: 2px; vertical-align: middle; overflow-wrap: anywhere;
@@ -167,7 +170,7 @@ main.operations {
   padding: var(--web-gap); gap: 5px; border: 1px solid var(--line); border-radius: var(--xg-panel-radius,12px);
   background: var(--surface); text-decoration: none;
 }
-.operations #workspace a.overview-tile:hover { border-color: var(--accent); background: var(--soft) }
+.operations #workspace :is(a,button).overview-tile:hover { border-color: var(--accent); background: var(--soft) }
 .operations .overview-tile + .overview-tile::before { display: none }
 
 .operations .web-catalog { display:grid; gap:var(--web-gap); min-width:0; grid-template-columns:minmax(0,1fr) }
@@ -305,11 +308,17 @@ main.operations {
 .operations .web-records .web-reason > span { white-space:nowrap }
 .operations .web-records:has(.web-penalty) .web-reason { min-width:190px }
 .operations .web-shelf-tabs .web-check { cursor:pointer; min-height:36px }
-.operations .web-list:has(.web-records) .web-filters, .operations .money-list .web-filters {
-  padding-block: 8px;
+.operations .web-list:has(.web-records) .web-filters { padding-block: 8px }
+.operations .money-toolbar { padding-block: var(--xg-row-pad,12px); border-radius: var(--xg-panel-radius,12px) var(--xg-panel-radius,12px) 0 0 }
+.operations .money-toolbar .web-filters { padding: 0; max-width: 100% }
+@container ops (min-width: 1100px) {
+  .operations .money-toolbar .web-filters { flex: 1 1 860px; justify-content: flex-end }
+}
+@container ops (max-width: 760px) {
+  .operations .money-toolbar .web-filters { width: 100% }
 }
 @media (min-width: 1151px) and (min-height: 600px) {
-  .operations :is(.web-list:has(.web-records),.money-list) .web-filters,
+  .operations .web-list:has(.web-records) .web-filters, .operations .money-list .money-toolbar,
   .operations .catalog-panel .catalog-toolbar, .operations .selection-results .selection-tools {
     position: sticky; top: 60px; z-index: 3; background: var(--surface);
   }

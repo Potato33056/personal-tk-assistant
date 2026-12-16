@@ -163,7 +163,8 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .web-item { display: grid; gap: 6px; grid-template-columns: minmax(0,1fr); padding-block: 12px; border-top: 1px solid var(--line) }
 .web-item button { justify-self: start }
 .operations .money-note { font-size: 13px; color: var(--muted); line-height: 20px }
-.operations .money-stats .ops-stat strong { overflow-wrap: anywhere }
+.operations .money-stats .ops-stat { min-width: 0; white-space: normal; overflow-wrap: anywhere }
+.operations .money-stats .ops-stat strong { font-variant-numeric: tabular-nums }
 .operations [data-money-tip] { cursor:help }
 .operations [data-money-tip] :is(b,strong) { text-decoration:underline dotted var(--muted) 1px; text-underline-offset:4px }
 .operations :is(.money-stores,.money-currencies) [data-money-tip] { border:0; padding:0; text-align:right; white-space:nowrap; font-weight:inherit }
@@ -178,16 +179,25 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .operations .money-currencies :is(th,td):not(:first-child) { text-align: right }
 .operations .money-currencies table { min-width: max-content }
 .operations .money-currencies td { height: auto; padding-block: var(--xg-row-pad, 10px) }
+.operations .money-summary { max-height: 248px; overflow: auto }
+.operations .money-summary td { font-weight: 600; padding-block: min(var(--xg-row-pad,10px),10px) }
+.operations .money-summary td b { font-weight: inherit }
+.operations .money-summary td:has([data-money-tip]) { padding-block: 0 }
+.operations .money-summary td [data-money-tip] { min-width: 44px }
+.operations .money-summary :is(td.money-frozen,.money-frozen button) { color: var(--danger) }
+.operations .money-stores .money-withdrawn { color: var(--good) }
 .operations .web-list:has(> .money-currencies) { overflow: hidden }
 .operations .money-currencies :is(td,th):last-child { padding-right: var(--web-pad) }
 .operations .money-stores { max-height: max(360px,67dvh) }
 .operations .money-stores > table > thead th { position: sticky; top: 0; z-index: 1; background: var(--soft) }
 .operations .money-stores > table > tbody > tr > td:first-child:not([colspan]) { min-width: 190px }
-.operations .money-stores .money-mark { display: block; padding: 0; font-size: 12px }
+.operations .money-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 90px; max-width: 152px }
+.operations .money-stores .money-mark { color: var(--accent); background: var(--accent-wash); padding-inline: 8px; font-size: 12px }
 .operations .money-shop-head { display: flex; align-items: center; gap: 4px; min-width: 174px }
 .operations .money-expand { font-size: 22px; line-height: 22px; flex: 0 0 32px }
 .operations .money-expand[aria-expanded=true] { transform: rotate(90deg) }
 .operations .money-store { display: grid; min-width: 0; overflow-wrap: anywhere }
+.operations .money-store .web-pill { justify-self: start }
 .operations .money-inline > td { background: var(--soft); padding: var(--web-gap) var(--web-pad); white-space: normal }
 .operations .money-funds { container-type: inline-size }
 /* Keep the status and its timestamp readable when the outer table is wider

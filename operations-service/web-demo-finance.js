@@ -1,11 +1,15 @@
-// Only the labelled public demo uses this snapshot. Keep the amounts, replace
-// identifiers and roll dates by the same offset as the rest of the demo.
+// Only the labelled public demo uses this snapshot. Identifiers are local.
 import {financeScope, fundsRow, units, toCny} from './web-money.js';
 
 export const demoRates=Object.freeze({USD:'6.70',THB:'0.2085',MYR:'1.62',PHP:'0.1225',
   VND:'0.000283',SGD:'5.52',IDR:'0.000448',GBP:'8.94'});
 const sampledAt=Date.parse('2026-12-16T11:47+08:00');
-const relative=(now,stamp)=>now+(Date.parse(stamp+'+08:00')-sampledAt);
+const day=86400000;
+const beijingDay=ms=>Math.floor((ms+8*3600000)/day);
+// In the public sample, payouts advance with the clock. Deposit events
+// retain their Beijing hour and minute across visits on the same date.
+const payoutTime=(now,stamp)=>Date.parse(stamp+'+08:00')+(now-sampledAt);
+const depositTime=(now,stamp)=>Date.parse(stamp+'+08:00')+(beijingDay(now)-beijingDay(sampledAt))*day;
 const decimal=n=>n.toFixed(4);
 
 // Settlement currency, settled, adjustment, paid, unsettled. No seller codes,
@@ -93,7 +97,7 @@ function sampleFunds(region,now,observedAt) {
   const statement={currency,settled_amount:decimal(settled),adjustment_amount:decimal(adjustment),
     paid_amount:decimal(paid),unsettled_amount:decimal(unsettled)};
   const payouts=payments[region].map(([time,amount,settle_amount],i)=>({
-    payment_id:'P-'+region+'-'+i,paid_at:relative(now,'2026-'+time),amount,currency:'CNY',
+    payment_id:'P-'+region+'-'+i,paid_at:payoutTime(now,'2026-'+time),amount,currency:'CNY',
     settle_currency:currency,settle_amount,exchange_rate:Number(demoRates[currency]).toFixed(6)
   }));
   return {observedAt,value:{funds:{statement,payouts}}};
@@ -114,18 +118,22 @@ export function demoFundsRow(shop,period,rates) {
 }
 
 const deposits={
-  // Balance, original top-up, top-up date.
-  SG:[90,180,'2026-03-31T14:24'], US:[1500,1500,'2026-02-07T15:11'],
-  MY:[50,90,'2026-07-19T16:33'], PH:[90,90,'2026-06-19T10:30'],
-  VN:[90,90,'2026-04-20T09:10'], GB:[0,400,'2025-11-11T13:50'],
-  TH:[0], ID:[0]
+  // Balance, original top-up, top-up date, in the example's displayed order.
+  US:[1500,1500,'2026-02-07T15:11'], PH:[90,90,'2026-06-19T10:30'],
+  VN:[90,90,'2026-04-20T09:10'], SG:[90,180,'2026-03-31T14:24'],
+  MY:[50,90,'2026-07-19T16:33'], TH:[0], ID:[0], GB:[0,400,'2025-11-11T13:50']
 };
+const sampleOrder=Object.keys(deposits);
 // The public example has two independent figures. Do not infer a rule about
 // closed shops or pending transactions from a single currency subtotal.
 const frozenUsd={SG:0,US:0,MY:0,PH:30,VN:90,TH:0};
 export function demoFinanceScope(shops,view,now) {
-  const scope=financeScope(shops,view,now,demoRates,demoFundsRow);
-  if(!scope.deposit)return scope;
+  if(view.page!=='deposits')return financeScope(shops,view,now,demoRates,demoFundsRow);
+  // Preserve equal-balance ties in this fixture only. Leave picker order,
+  // explicit user sorts and account data independent of the example.
+  const ordered=view.sort ? shops : [...shops].sort((a,b)=>sampleOrder.indexOf(a.region)-sampleOrder.indexOf(b.region));
+  const scope=financeScope(ordered,view,now,demoRates);
+  scope.shops=shops;
   const usd=scope.groups.find(g=>g.currency==='USD');
   if(!usd || usd.missing || usd.count!==Object.keys(frozenUsd).length)return scope;
   const matches=Object.entries(frozenUsd).every(([region,amount])=>scope.base.some(row=>
@@ -141,7 +149,7 @@ function sampleDeposit(region,now,observedAt) {
   const frozen=frozenUsd[region]??0;
   const flows=[];
   function flow(type,status,delta,time) {
-    const create_time=relative(now,time);
+    const create_time=depositTime(now,time);
     const record={flow_id:'D-'+region+'-'+flows.length,status,currency,create_time,quote_amount:decimal(delta)};
     // A descriptive label in the demo does not establish a numeric seller enum.
     if(type===null)record.sampleType='冻结/扣款';
@@ -161,9 +169,9 @@ function sampleDeposit(region,now,observedAt) {
   const account={opened:region!=='ID',currency,margin_payable_amount:decimal(['MY','TH'].includes(region)?90:balance),
     margin_freeze_amount:decimal(frozen),margin_withdrawable_amount:decimal(region==='SG'?balance:0)};
   if(region==='MY')account.enough=false;
-  if(frozen)account.frozen_at=relative(now,region==='PH'?'2026-12-12T20:06':'2026-12-10T23:03');
+  if(frozen)account.frozen_at=depositTime(now,region==='PH'?'2026-12-12T20:06':'2026-12-10T23:03');
   const refunds=region==='GB'?[{refund_id:'RF-GB-01',currency,amount:decimal(400),
-    create_time:relative(now,'2026-12-06T14:02'),update_time:relative(now,'2026-12-08T14:02')}]:[];
+    create_time:depositTime(now,'2026-12-06T14:02'),update_time:depositTime(now,'2026-12-08T14:02')}]:[];
   return {observedAt,value:{deposit_currency:currency,deposit_balance:decimal(balance),deposit_account:account,
     deposit_flows:flows,deposit_refunds:refunds}};
 }

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 02、07 和 29 的资金显示。** [增补 135～141、149～150](operations-inventory-items.md)按官网两张演示页核对。已处理同日冻结时分、四卡、币种滚动、提取与补缴标签。本人资金时间、原有筛选及导出边界保留。见[交接](operations-same-account-handoff.md#ops-deposit-day)和[验收](ui-acceptance-checklist.md#ops-deposit-day)。
+
 **2026-12-16 · 总表 02、07 的首次引导。** [一期第十三批](operations-phase1-progress.md#review-install)复核 86 及增补 98。已验配置星轨安装页后独立打开，无地址时停用。正式地址待验，见[交接](operations-same-account-handoff.md#ops-first-install)和[验收](ui-acceptance-checklist.md#ops-first-install)。未调整已交付的测试包或云端。
 
 **2026-12-16 · 总表 29 的保证金和回款。** [增补 136、138、148](operations-inventory-items.md)已验演示冻结合计、封店与搁置筛选，以及一笔英国演示回款跨过北京月初。见[交接](operations-same-account-handoff.md#ops-freeze-view)和[验收](ui-acceptance-checklist.md#ops-freeze-view)。账户算法、比特 R5 和已交付 R7 均未改。

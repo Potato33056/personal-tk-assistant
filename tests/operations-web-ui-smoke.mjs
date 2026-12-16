@@ -239,6 +239,7 @@ try {
         for (const width of [1440, 1024, 768, 390, 320]) {
           await page.setViewportSize({width, height: width >= 1024 ? 900 : 768});
           await overflow(view + '-' + theme + '-' + density, width);
+          if (view==='deposits' || view==='funds') await checkMoneyLayout(view,width,density);
           if(['products','all-products','keywords','penalty-library'].includes(view)) {
             const controls=el('[data-catalog-query] > :is(input,select,button,.web-picker)');
             const rects=await controls.evaluateAll(nodes=>nodes.map(n=>({top:n.offsetTop,height:n.offsetHeight})));
@@ -837,6 +838,47 @@ try {
   const tips=el('.web-money-tip[role=tooltip]');
   const figures=()=>el('.money-stats strong').allTextContents();
   const rateButton=el('.money-stats [data-money-tip]').first();
+  async function checkMoneyLayout(view,width,density) {
+    const layout=await workspace.evaluate(root=>{
+      const $=s=>root.querySelector(s);
+      const cards=[...root.querySelectorAll('.money-stats .overview-tile')];
+      const summary=$('.money-summary');
+      const toolbar=$('.money-toolbar');
+      const controls=toolbar.querySelectorAll('.web-filters > :is(.web-picker,select,button)');
+      const mid=n=>n.offsetTop+n.offsetHeight/2;
+      const rows=[...summary.querySelectorAll('tbody tr')];
+      const bottom=summary.getBoundingClientRect().top+summary.clientHeight;
+      const probe=document.createElement('span');
+      const expected=(q,key)=>{
+        const target=$(q);
+        if(!target)return false;
+        const css=getComputedStyle(target);
+        probe.style.color=css.getPropertyValue('--xg-'+key).trim();
+        return css.color===probe.style.color;
+      };
+      return {cards:cards.length,iconCount:cards.filter(n=>n.querySelector('svg[aria-hidden=true]')).length,
+        clipped:cards.some(n=>n.scrollWidth>n.clientWidth+1),
+        firstLine:cards.filter(n=>n.offsetTop===cards[0].offsetTop).length,
+        centerDistance:Math.abs(mid(toolbar.querySelector('.ops-heading'))-mid(toolbar.querySelector('.web-filters'))),
+        filterLines:new Set([...controls].map(n=>n.offsetTop)).size,
+        rows:rows.length,firstPage:rows.filter(n=>n.getBoundingClientRect().bottom<=bottom+1).length,
+        scrollable:summary.scrollHeight>summary.clientHeight,
+        positive:expected('.money-withdrawn','good'),frozen:expected('.money-frozen b','danger'),
+        warnings:expected('.money-stores [data-tone=warning]','warning')};
+    });
+    const where=view+' '+width+' '+density+' '+JSON.stringify(layout);
+    assert.equal(layout.cards,4,where);
+    assert.equal(layout.iconCount,4,where);
+    assert.equal(layout.clipped,false,where);
+    if(width>=1024)assert.equal(layout.firstLine,4,where);
+    if(width<=390)assert.equal(layout.firstLine,2,where);
+    if(width===1440)assert.ok(layout.centerDistance<=1&&layout.filterLines===1,where);
+    assert.equal(layout.rows,view==='funds'?8:3,where);
+    assert.equal(layout.scrollable,view==='funds',where);
+    if(view==='funds'){
+      if(width>=1024&&density==='standard')assert.equal(layout.firstPage,5,where);
+    }else assert.ok(layout.positive&&layout.frozen&&layout.warnings,where);
+  }
   async function assertTipFits() {
     await shown(tips);
     const rect=await tips.boundingBox(),size=page.viewportSize();
@@ -912,8 +954,12 @@ try {
   await page.keyboard.press('Escape');
   await hidden(tips);
   await checkMoneyShopSearch();
+  assert.equal(await el('[data-money-mark]').count(),7);
+  assert.match(await moneyRows.filter({hasText:'菲律宾'}).innerText(),/冻结于 2026-12-11 20:06/);
+  assert.match(await moneyRows.filter({hasText:'越南'}).innerText(),/冻结于 2026-12-09 23:03/);
   await moneyDetail('PH').click();
   await shown(demoDetailMarker());
+  assert.match(await activeDialog().innerText(),/2026-12-11 20:39/);
   assert.match(await activeDialog().innerText(),/冻结\/扣款 · 待处理/);
   assert.match(await activeDialog().innerText(),/−30\.00 美金/);
   await page.keyboard.press('Escape');
@@ -925,17 +971,23 @@ try {
   await moneyFilter('shelf').selectOption('only');
   assert.equal(await moneyRows.count(),1);
   assert.equal(await demoFrozen.count(),0);
+  assert.equal(await el('[data-money-mark]').count(),0);
   await moneyDetail('GB').click();
   await shown(demoDetailMarker());
   assert.match(await activeDialog().innerText(),/RF-GB-01/);
   assert.match(await activeDialog().innerText(),/400\.00 英镑/);
+  for(const stamp of ['2026-12-05 15:47','2026-12-05 14:02','2026-12-07 14:02'])
+    assert.ok((await activeDialog().innerText()).includes(stamp),stamp);
   await capture('deposit-refund');
   await page.keyboard.press('Escape');
   await hidden(activeDialog());
   await el('.money-list [data-ops-reset]').click();
   await moneyFilter('withdraw').selectOption('part');
+  assert.equal(await el('[data-money-mark]').count(),1);
   await moneyDetail('SG').click();
   await shown(demoDetailMarker());
+  assert.match(await activeDialog().innerText(),/2026-11-25 16:30/);
+  assert.match(await activeDialog().innerText(),/2026-11-15 10:29/);
   await activeDialog().locator('[data-sort="quote_amount"]').click();
   assert.match(await activeDialog().innerText(),/失败/);
   assert.match(await activeDialog().innerText(),/没有保证金退款单/);
@@ -970,6 +1022,21 @@ try {
   await hidden(tips);
   await page.mouse.move(1,1);
   await captureLayouts('funds');
+  const currencies=el('.money-summary');
+  async function scrollCurrencies(key){
+    await currencies.focus();
+    await currencies.evaluate(node=>{
+      node.addEventListener('scrollend',()=>node.dataset.scrollDone='1',{once:true});
+      delete node.dataset.scrollDone;
+    });
+    await currencies.press(key);
+    await page.waitForFunction(()=>document.querySelector('.money-summary').dataset.scrollDone==='1');
+    return currencies.evaluate(n=>[n.scrollTop,n.scrollHeight-n.clientHeight]);
+  }
+  const [bottom,limit]=await scrollCurrencies('End');
+  assert.ok(limit>0 && Math.abs(bottom-limit)<=1);
+  assert.match(await currencies.locator('tbody tr').last().innerText(),/越南盾/);
+  assert.ok((await scrollCurrencies('Home'))[0]<=1);
   await moneyFilter('shelf').selectOption('only');
   assert.equal(await moneyRows.count(),1);
   assert.equal((await figures())[0],'¥4,383.91');
@@ -1047,7 +1114,13 @@ try {
         const rect=await tip.boundingBox();
         assert.ok(rect.x>=0 && rect.y>=0 && rect.x+rect.width<=390 && rect.y+rect.height<=760);
         await picture('deposits-frozen-touch-390');
-        await sample.touchscreen.tap(4,4);
+        // The top-left edge may be inside Chrome's expanded touch target
+        // for the first metric. Verify switching tips before tapping a
+        // specific static card, independent of the viewport scroll offset.
+        await sample.locator('.money-stats [data-money-tip]').tap();
+        await sample.getByRole('tooltip').filter({hasText:'仅按演示汇率估算'}).waitFor();
+        assert.equal(await sample.locator('.money-currencies [aria-describedby]').count(),0);
+        await sample.locator('.money-stats > div').last().tap();
         await tip.waitFor({state:'hidden'});
         await sample.setViewportSize({width:2560,height:1306});
       }

@@ -74,6 +74,69 @@ test('103/136–138: the published demo subtotal is separate from store balances
   assert.equal(query('deposits',{},shops,false).groups.find(g=>g.currency==='USD').frozen,units('120'));
 });
 
+test('137/140: deposit event dates move by days, separately from refresh times and payouts',()=>{
+  const at=stamp=>Date.parse(stamp+'+08:00');
+  const data=stamp=>Object.fromEntries(demoShops(at(stamp)).map(s=>[s.region,s.summary]));
+  const earlier=data('2026-12-10T12:00');
+  assert.equal(earlier.PH.deposit.value.deposit_account.frozen_at,at('2026-12-06T20:06'));
+  assert.equal(earlier.VN.deposit.value.deposit_account.frozen_at,at('2026-12-04T23:03'));
+  const morning=data('2026-12-16T11:47'),afternoon=data('2026-12-16T15:31:47');
+  const elapsed=at('2026-12-16T15:31:47')-at('2026-12-16T11:47');
+  let flows=0;
+  for(const [site,item] of Object.entries(afternoon)) {
+    const first=morning[site];
+    assert.deepEqual(item.deposit.value,first.deposit.value,site);
+    assert.equal(item.deposit.observedAt-first.deposit.observedAt,elapsed);
+    assert.equal(item.funds.value.funds.payouts[0].paid_at-first.funds.value.funds.payouts[0].paid_at,elapsed);
+    flows+=item.deposit.value.deposit_flows.length;
+  }
+  assert.equal(flows,11);
+  assert.equal(afternoon.PH.deposit.value.deposit_account.frozen_at,at('2026-12-12T20:06'));
+  assert.equal(afternoon.PH.deposit.value.deposit_flows[0].create_time,at('2026-12-12T20:39'));
+  assert.deepEqual(afternoon.SG.deposit.value.deposit_flows.map(r=>r.create_time),
+    ['2026-11-26T16:30','2026-11-16T10:29','2026-03-31T14:24'].map(at));
+  const {deposit_flows,deposit_refunds}=afternoon.GB.deposit.value;
+  assert.equal(deposit_flows[0].create_time,at('2026-12-06T15:47'));
+  assert.equal(deposit_refunds[0].create_time,at('2026-12-06T14:02'));
+  assert.equal(deposit_refunds[0].update_time,at('2026-12-08T14:02'));
+  const last=data('2026-12-16T23:59:59.999'),next=data('2026-12-17T00:00');
+  assert.deepEqual(last.GB.deposit.value,afternoon.GB.deposit.value);
+  assert.equal(next.GB.deposit.value.deposit_flows[1].create_time,at('2025-11-12T13:50'));
+  assert.equal(next.GB.deposit.value.deposit_refunds[0].update_time,at('2026-12-09T14:02'));
+  assert.equal(next.GB.deposit.observedAt-last.GB.deposit.observedAt,1);
+});
+
+test('135–139/149–150: example order and visual cues do not imply confirmed account status',()=>{
+  const all={withdraw:'all'};
+  const shuffled=[...shops].reverse();
+  const sample=query('deposits',all,shuffled);
+  assert.deepEqual(sample.visible.map(r=>r.shop.region),['US','PH','VN','SG','MY','TH','ID','GB']);
+  assert.deepEqual(sample.shops,shuffled);
+  const ties=scope=>scope.rows.filter(r=>r.balance===units('90')).map(r=>r.shop.region);
+  assert.deepEqual(ties(query('deposits',all,shuffled,false)),ties(query('deposits',{...all,sort:'balance'},shuffled)));
+  assert.deepEqual(ties(query('deposits',all,shuffled,false)),shuffled.filter(s=>['SG','VN','PH'].includes(s.region)).map(s=>s.region));
+  const html=render(sample);
+  assert.equal((html.match(/class="money-frozen"/g)||[]).length,1);
+  assert.equal((html.match(/class="money-withdrawn"/g)||[]).length,2);
+  for(const [tone,label] of [['danger','平台判定不足额'],['danger','封店'],['warning','待补缴 40.00 美金'],
+    ['neutral','未开户'],['neutral','未提取'],['warning','部分提取'],['good','已提取']]) {
+    assert.ok(html.includes(`data-tone="${tone}">${label}</span>`),label);
+  }
+  const unsynced=[{key:'unread',region:'US'}];
+  const unknown=render(query('deposits',all,unsynced,false));
+  assert.match(unknown,/data-tone="warning">待核对/);
+  assert.doesNotMatch(unknown,/money-frozen|money-withdrawn|data-tone="good"|data-money-mark/);
+  assert.doesNotMatch(render(query('funds',{},unsynced,false)),/data-tone="good"/);
+  for(const content of [html,render(query('funds'))])assert.equal((content.match(/ops-stat overview-tile/g)||[]).length,4);
+});
+
+test('138/141: the public demo marks only unwithdrawn or partially withdrawn rows as eligible for the guide',()=>{
+  for(const [withdraw,visible] of [['',7],['all',7],['none',6],['part',1],['full',0],['manual',0]]) {
+    const html=render(query('deposits',{withdraw}));
+    assert.equal((html.match(/data-money-mark/g)||[]).length,visible,withdraw);
+  }
+});
+
 test('148/149: the moving public sample rolls exactly one GB payment into November at Beijing midnight',()=>{
   const scope=time=>{
     const at=Date.parse('2026-12-16T'+time+'+08:00');
