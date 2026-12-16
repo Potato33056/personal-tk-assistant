@@ -4,6 +4,15 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-check-recovery"></a>
+
+## 2026-12-17 · 单次检测的批量回读
+
+[开发交接](operations-same-account-handoff.md#ops-check-recovery) · [第四十四批](operations-phase1-progress.md#review-check-recovery)。
+
+- `node tests/tk-products-ui-smoke.mjs --source`。64 件模拟商品分两页，进入页面请求数为零。在明确提供回执的隔离样本中，打开「侵权检测」后核对 6 件。安全 1、疑似违规 1、失败 1、待确认 3。再次打开只核后三件。另测前三路未返回时点击停止，6 件全保留、无迟到结果。回执核对完成后移除停止按钮，窄屏数字和标签一起换行。浅色 1366、深色 320 截图见 `reports/tk-check-recovery-{light,dark}.png`。主列表两色、紧凑与标准、320 至 1440、原有勾选和导出通过。没有真实检测授权、付费查询和产品提交。
+- `tests/tk-check-recovery.test.mjs` 等 28 项通过。补测无编号授权错误、任务同号冲突、缓存换店和任务身份矛盾，四项先失败，修复后通过。重复打开、停止、图文变更、站点与账号切换、旧记录保留均通过。原有 15 天缓存和独立的运营中心回执继续生效。`npm.cmd test` 1357 项通过。日志 `reports/ops-1216-paired/recovery54-{before2,before3,test3,ui4,all2}.log`。
+
 <a id="ops-ignore-verification"></a>
 
 ## 2026-12-17 · 忽略和恢复超时、过期时回滚

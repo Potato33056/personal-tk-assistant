@@ -1,5 +1,15 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-check-recovery"></a>
+
+## 2026-12-17 · 插件单次检测的旧任务
+
+接续 `d4da72a` 和[单次范围](#ops-infringement-scope)，见[第四十四批](operations-phase1-progress.md#review-check-recovery)与[验收](ui-acceptance-checklist.md#ops-check-recovery)。
+
+- v3.3.2 P9 及 `project/hooks/useInfringementCheck__chance__dJBLt.js` 12～96。每批最多同时处理 3 件，遇到额度、检测未开放或授权失效不再领取新的请求。`project/api/checkInfringement__background__91Cfn.js` 59～62、137～221 对应只读请求及 30 秒超时、401、403 和服务返回类型。`chance.c38897cc.js` 143953～144013、145734～145795 分列安全、疑似违规、失败与待确认，未轮到的仍待确认。
+- `infringementRequest__chance__iGfHI.js` 91～178 中原包有 15 分钟恢复窗口。部分非旧版任务收到相符的未受理状态后可再次提交，超时还有判断是否清理原标识的逻辑。星轨既有约束要求保留旧任务，授权和计费接入暂缓。此处只读，不重发、不定时轮询、不删除。商家数据不提供任务来源。正式插件没有可用的 `queryReceipt`，仍只展示范围，只有隔离测试传入已知回执。
+- `src/tk-check-recovery.js` 按账号、商家、地区、页面来源、商品、标题、主图及原请求号检查。未选取的商品不查，冲突的标识不能相互借用。只在相同数据源和读取轮次中接收结果，当前视图重复打开时跳过已确认的任务。无对应编号的授权拒绝会停止后续读取，不算某件商品检测失败。未知、未受理、过期记录不算安全。实际确认的结果带站点和来源，进入本轮结果及筛选。不会因此更改运营中心的在售清单、徽标复查时间或用户其他店铺。
+
 <a id="ops-ignore-verification"></a>
 
 ## 2026-12-17 · 忽略和恢复超时后的状态核对

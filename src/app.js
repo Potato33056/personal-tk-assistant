@@ -33,6 +33,7 @@ import {mountShopHealthWorkspace} from './shop-health-workspace.js';
 import {mountOperationsWorkspace, openOperationsWebsite} from './operations-workspace.js';
 import {mountOperationsSettings} from './operations-settings.js';
 import {tkCheckLookup,matchesTkCheck,tkCheckScope,tkCheckScopeMarkup,tkCheckDisplay} from './tk-infringement.js';
+import {recoverTkChecks} from './tk-check-recovery.js';
 import {createImageStudioDraft,transitionImageStudioMode,renderImageStudioForm,mountImageStudioForm,IMAGE_STUDIO_MODES} from './image-studio-form.js';
 import {buildSourceStudioSetRequests,sourceStudioAspectSize,SOURCE_STUDIO_SET_MODES} from './studio-set-workflows.js';
 import {openImageStudioResource} from './image-studio-resources.js';
@@ -2340,9 +2341,48 @@ function updateCheckFilter(status,minimum){
   root.querySelector('[data-tk-filter-note]').textContent=checkFiltered()?'已筛选检测结果':'';
   applyProductFilters();
 }
-function checkRange(){
-  const scope=tkCheckScope(rows(),state.selected,checkLookup());
+function checkRange(scope=tkCheckScope(rows(),state.selected,checkLookup())){
   return tkCheckScopeMarkup(scope,{loaded:state.products.length,total:state.total,loading:productListLoading});
+}
+async function readExistingChecks(targets){
+  const snapshot=platform.infringementSnapshot?.();
+  if(!snapshot?.pending?.size||typeof snapshot.queryReceipt!=='function')return;
+  const outlet=modal.querySelector('[data-tk-check-progress]');
+  const generation=scopeGeneration,serial=loadSerial,context=state.context,account=snapshot.account;
+  const live=()=>outlet.isConnected&&modal.open&&state.view==='products'&&generation===scopeGeneration&&
+    serial===loadSerial&&state.context===context&&platform.infringementSnapshot?.()===snapshot&&snapshot.account===account;
+  const controller=new AbortController();
+  const cancel=()=>controller.abort();
+  const statuses={auth_expired:'登录已失效',auth_forbidden:'授权不可用',detection_disabled:'检测未开放',
+    quota_exceeded:'检测额度不足',aborted:'已停止核对'};
+  function paint(result,done=false){
+    if(!live())return;
+    if(!outlet.childElementCount){
+      outlet.innerHTML=`<strong></strong>
+        <progress class="dialog-export-progress" aria-label="核对已有检测任务"></progress>
+        <p role="status"><span></span><span></span><span></span><span></span><span></span></p>
+        <button type="button" data-tk-stop-read>停止</button>`;
+      outlet.querySelector('button').addEventListener('click',cancel);
+      outlet.hidden=false;
+    }
+    const {total,current,safe,hit,failed,pending,stopReason}=result;
+    outlet.querySelector('strong').textContent=done?(statuses[stopReason]||(pending?'检测结果待确认':'已有任务核对完成')):'正在核对已有检测任务';
+    const bar=outlet.querySelector('progress');
+    bar.max=total;bar.value=current;
+    const labels=[`已核对 ${current} / ${total} 件`,'安全 '+safe,'疑似违规 '+hit,'失败 '+failed,'待确认 '+pending];
+    outlet.querySelectorAll('p span').forEach((el,i)=>el.textContent=labels[i]);
+    if(done)outlet.querySelector('button').remove();
+  }
+  modal.addEventListener('close',cancel,{once:true});
+  try{
+    const result=await recoverTkChecks({snapshot,targets,context,live,signal:controller.signal,
+      getProduct:id=>productById().get(id),onProgress:paint});
+    if(result)paint(result,true);
+    if(!live()||!result)outlet.hidden=true;
+  }finally{
+    modal.removeEventListener('close',cancel);
+    if(outlet.isConnected&&modal.open&&state.view==='products')refreshProductMetricsView(true);
+  }
 }
 function productCheckedTitle(product,title){
   const name=`<p class="product-title" title="${title}">${title}</p>`;
@@ -4430,9 +4470,13 @@ async function handleClick(event){
       case 'check-filter':updateCheckFilter(button.value,checkMinimum);break;
       case 'check-detail':showCheckDetail(button.dataset.id);break;
       case 'infringement-info':{
-        modal.innerHTML=dialogLayout('侵权检测',`<div data-tk-check-range>${checkRange()}</div>`+
+        const scope=tkCheckScope(rows(),state.selected,checkLookup());
+        modal.innerHTML=dialogLayout('侵权检测',`<div class="tk-check-scope" data-tk-check-progress hidden></div>
+          <div data-tk-check-range>${checkRange(scope)}</div>`+
           (platform.isExtension?btn('去运营中心查看','open-risk-products'):''),{size:'compact'});
-        modal.showModal();break;
+        modal.showModal();
+        await readExistingChecks(scope.targets);
+        break;
       }
       case 'open-risk-products':if(platform.isExtension)await openOperationsWebsite('products');break;
       case 'open-traffic-filter':await openTrafficFilter();break;

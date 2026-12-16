@@ -13,6 +13,12 @@ export function infringementKey(input,account) {
     text(input.country).trim().toUpperCase(),account]);
 }
 
+export function confirmedInfringementEntry(task,receipt,checkedAt){
+  if(!task?.key||!task.userScope||!requestId(task.requestId)||receipt?.requestID!==task.requestId||
+     receipt.status!=='SUCCESS'||!receipt.taskKnown||!Number.isFinite(checkedAt)||!validInfo(receipt.data))return null;
+  return {key:task.key,version,info:receipt.data,checkedAt};
+}
+
 function validInfo(info) {
   const amount=info?.infringementProbability;
   const display=info?.infringementProbabilityText??'';
@@ -43,10 +49,18 @@ export function readInfringementCache(entry,input,account,now=Date.now()) {
 export function parseInfringementReceipt(task,account,http,reply) {
   const id=task?.requestId;
   if(!requestId(id)||!account||task.userScope!==account)return unknown(id,'ACCOUNT_CHANGED');
-  if(reply?.requestId!==id||!Number.isInteger(http))return unknown(id);
+  if(!Number.isInteger(http))return unknown(id);
+  const refusal=http===401?'auth_expired':http===403?
+    (reply?.code==='INFRINGEMENT_DISABLED'?'detection_disabled':'quota_exceeded'):'';
+  // An HTTP refusal still stops this queue. Without a matching request ID,
+  // it says nothing about the outcome of the individual task.
+  if(reply?.requestId!==id)return refusal?{...unknown(id),errorType:refusal}:unknown(id);
   if(http===404)return unknown(id,reply.code==='REQUEST_NOT_FOUND'?'TASK_NOT_FOUND':undefined);
   const taskKnown=['PROCESSING','SUCCESS','FAILED'].includes(reply.status);
-  if(reply.status==='FAILED'||[400,401,403].includes(http))return {requestID:id,status:'FAILED',taskKnown};
+  if(reply.status==='FAILED'||[400,401,403].includes(http)){
+    const errorType=refusal||(http>=500?'server_error':reply.code==='data_inspection_failed'?'content_inspection_failed':'unknown');
+    return {requestID:id,status:'FAILED',taskKnown,errorType};
+  }
   if(!(http>=200&&http<300))return unknown(id);
   if(reply.status==='PROCESSING')return {requestID:id,status:'PROCESSING',taskKnown};
   if(http===202||reply.status!=='SUCCESS')return unknown(id);
@@ -65,8 +79,8 @@ export function parseInfringementReceipt(task,account,http,reply) {
 export async function checkPendingInfringement(task,{currentAccount,query,signal}) {
   const id=task?.requestId;
   if(!requestId(id)||!Number.isFinite(task.createdAt)||!task.userScope)return unknown(id,'LEGACY_TASK_NOT_CONFIRMED');
-  const userScope=task.userScope;
-  const stopped=()=>signal?.aborted||task.requestId!==id||task.userScope!==userScope;
+  const {userScope,createdAt,key}=task;
+  const stopped=()=>signal?.aborted||task.requestId!==id||task.userScope!==userScope||task.createdAt!==createdAt||task.key!==key;
   try{
     if(await currentAccount()!==userScope)return unknown(id,'ACCOUNT_CHANGED');
     if(stopped())return unknown(id);

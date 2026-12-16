@@ -1,19 +1,27 @@
 import {readInfringementCache} from './operations-infringement-result.js';
 
+const scopeKeys=['sellerId','region','origin'];
+// Existing cache entries have only the snapshot's scope. A narrower scope on
+// a task or a recovered receipt can never be widened by reusing the snapshot.
+export function matchesTkCheckShop(record,context){
+  return !!record&&scopeKeys.every(key=>record[key]===undefined||record[key]===context[key]);
+}
+
 // Only an account-scoped receipt source may supply this snapshot. A raw product,
 // a penalty or an operations-centre badge never constitutes a single check.
 export function tkCheckLookup(context,snapshot,now=Date.now()){
   const matches=context?.sellerId && context.region && context.origin && snapshot?.account &&
-    ['sellerId','region','origin'].every(key=>snapshot[key]===context[key]);
+    scopeKeys.every(key=>snapshot[key]===context[key]);
   const enabled=!!(matches&&(snapshot.current?.size||snapshot.cache?.size));
   const get=product=>{
     if(!enabled||!product?.id||!product.image)return null;
     const input={title:product.title,imageUrl:product.image,country:context.region};
     const current=snapshot.current?.get(product.id);
-    const valid=current&&readInfringementCache(current,input,snapshot.account,now);
+    const valid=matchesTkCheckShop(current,context)&&readInfringementCache(current,input,snapshot.account,now);
     if(valid)return {result:valid,current:true};
     if(!product.title)return null;
-    const cached=readInfringementCache(snapshot.cache?.get(product.id),input,snapshot.account,now);
+    const entry=snapshot.cache?.get(product.id);
+    const cached=matchesTkCheckShop(entry,context)&&readInfringementCache(entry,input,snapshot.account,now);
     return cached?{result:cached,current:false}:null;
   };
   return {enabled,get};
@@ -92,7 +100,7 @@ export function tkCheckScopeMarkup(scope,{loaded,total,loading}){
   return `<div class="tk-check-scope">
     <strong>符合检测条件的商品共 ${targets.length} 件</strong>
     <p>${lines.join('')}</p>${choices}
-    <p class="muted">原版检测需极光账号和配额，授权暂缓接入。本次仅核对范围，没有提交检测。</p>
+    <p class="muted">原版检测需极光账号和配额，授权暂缓接入。本次没有提交检测。</p>
     ${action}
     </div>`;
 }

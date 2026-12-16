@@ -58,6 +58,26 @@ if(new URLSearchParams(location.search).has('receipts')){
   setCheck(60,79);setCheck(61,80,{},true);
   self.switchAccount=()=>receipts.account='other';
 }
+const recovery=new URLSearchParams(location.search).get('recovery');
+if(recovery){
+  receipts.pending=new Map();
+  self.reads=[];
+  for(const [i,p] of products.slice(0,6).entries()){
+    const key=infringementKey({title:p.title,imageUrl:p.image,country:shop.region},receipts.account);
+    receipts.pending.set(p.id,{key,requestId:'mock_read_'+i,userScope:receipts.account,createdAt:Date.now()-1800000});
+  }
+  receipts.queryReceipt=async({requestId,queryOnly,signal})=>{
+    self.reads.push(queryOnly?requestId:'unexpected write');
+    if(recovery==='stop')await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+    const id=Number(requestId.slice(-1));
+    if(id===2)return {status:400,body:{requestId,status:'FAILED',code:'data_inspection_failed'}};
+    if(id===3)return {status:202,body:{requestId,status:'PROCESSING'}};
+    if(id===4)return {status:404,body:{requestId,code:'REQUEST_NOT_FOUND'}};
+    if(id===5)throw new Error('模拟断线');
+    return {status:200,body:{requestId,status:'SUCCESS',result:{title_infringement:false,image_infringement:!id,
+      infringement_probability:id?0:82,infringement_probability_text:id?'0%':'82%',image_reason:'模拟回执'}}};
+  };
+}
 `;
 
 function thumbnail(i){
@@ -355,6 +375,45 @@ try{
     assert.equal(await detail.count(),0);
     assert.ok(await status('infringed').isDisabled());
     console.log('单次检测跨页、有效回执、时间、缺图、隐藏选中、比例边界、换账号、图文与旧回执隔离通过。');
+    const progress=find('dialog[open] [data-tk-check-progress]');
+    const openReads=async mode=>{
+      await page.goto(origin+'/app.html?view=products&recovery='+mode);
+      await find('[data-action=load-products]:enabled').waitFor();
+      await page.getByText('已选 0 项 · 共 64 条',{exact:true}).waitFor();
+      assert.deepEqual(await page.evaluate(()=>self.reads),[]);
+      await find('.tk-product-pending-tools summary').click();
+      await action('infringement-info').click();
+    };
+    await openReads('normal');
+    await progress.getByText('检测结果待确认').waitFor();
+    const stats=()=>progress.locator('[role=status] span').allTextContents();
+    assert.deepEqual(await stats(),['已核对 6 / 6 件','安全 1','疑似违规 1','失败 1','待确认 3']);
+    assert.equal(await progress.locator('button:visible').count(),0);
+    assert.equal(await detail.count(),2);
+    assert.match(await find('[data-tk-check-range]').innerText(),/本轮已检测 2 件/);
+    assert.deepEqual(await page.evaluate(()=>self.reads),Array.from({length:6},(_,i)=>'mock_read_'+i));
+    for(const [theme,width] of [['light',1366],['dark',320]]){
+      await page.evaluate(value=>document.documentElement.dataset.xgTheme=value,theme);
+      await page.setViewportSize({width,height:768});
+      assert.ok(await progress.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await page.screenshot({path:path.join(reports,'tk-check-recovery-'+theme+'.png'),animations:'disabled'});
+    }
+    await action('close-modal').click();
+    await action('infringement-info').click();
+    await progress.getByText('检测结果待确认').waitFor();
+    assert.deepEqual(await page.evaluate(()=>self.reads.slice(6)),['mock_read_3','mock_read_4','mock_read_5']);
+    await action('close-modal').click();
+    await page.setViewportSize({width:1366,height:768});
+    await openReads('stop');
+    await page.waitForFunction(()=>self.reads.length===3);
+    await progress.getByRole('button',{name:'停止'}).click();
+    await progress.getByText('已停止核对').waitFor();
+    assert.deepEqual(await stats(),['已核对 0 / 6 件','安全 0','疑似违规 0','失败 0','待确认 6']);
+    assert.equal(await progress.locator('button:visible').count(),0);
+    assert.equal(await detail.count(),0);
+    assert.equal(await page.evaluate(()=>self.reads.length),3);
+    await action('close-modal').click();
+    console.log('第 166 项已有任务回读六件，待确认三件。再次核对跳过已终结的三件，中途停止不接收迟到结果。');
   }
   assert.deepEqual(errors,[]);
   console.log('TK 商品管理双主题、筛选草稿与生效条件、隐藏勾选的下架和删除范围、无流量提示、虚拟列表、分页及导出范围通过（隔离模拟）。');

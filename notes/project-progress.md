@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 30、32。** [单次检测旧任务核对](operations-same-account-handoff.md#ops-check-recovery)及[浏览器验收](ui-acceptance-checklist.md#ops-check-recovery)。已有任务按请求号只读，停止后不再派发，未确认保留。159、166、167 的线上来源尚缺。完成 134，剩 72。
+
 **2026-12-17 · 总表 29、30。** [忽略与恢复的超时核对](operations-same-account-handoff.md#ops-ignore-verification)和[模拟验收](ui-acceptance-checklist.md#ops-ignore-verification)。45、79、80、83、90、94 复验丢失回执、混选与会话过期。普通服务未开放解绑。完成 134，剩 72。
 
 **2026-12-17 · 总表 30、32。** [TK 检测范围和跨店提示](operations-same-account-handoff.md#ops-infringement-scope)及[模拟验收](ui-acceptance-checklist.md#ops-infringement-scope)更新。商品页按筛选交集排除缺图。修复编号矛盾和跨店警示重复。166～168 保留部分实现，累计 134 项，余 72。

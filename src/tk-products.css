@@ -105,6 +105,10 @@
 .tk-check-scope p { margin: 8px 0 }
 .tk-check-scope fieldset { min-width: 0; margin: 12px 0; padding: 8px 12px; border: 1px solid var(--xg-line); border-radius: var(--xg-control-radius) }
 .tk-check-scope label { display: block }
+[data-tk-check-progress] { margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--xg-line) }
+[data-tk-check-progress] progress { display: block; height: 6px; margin-top: 8px }
+[data-tk-check-progress] [role=status] { display: flex; flex-wrap: wrap; gap: 4px 16px; font-variant-numeric: tabular-nums }
+[data-tk-check-progress] [role=status] span { white-space: nowrap }
 .product-panel .tk-checked-title { display: flex; align-items: center; gap: 8px }
 .product-panel .tk-checked-title .product-title { flex: 1; min-width: 0 }
 .product-panel .tk-check-result {
