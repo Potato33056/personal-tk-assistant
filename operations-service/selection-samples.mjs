@@ -1,5 +1,7 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {priceText,yuanText} from './web-selection-model.js';
+import {fenText} from './web-selection-source-model.js';
+import {preloaded,sampleQuotes} from './selection-quotes.mjs';
 
 // Signed-in loopback samples. All product identifiers, classifications,
 // quotations and prices are invented examples. No rate or marketplace lookup.
@@ -32,7 +34,7 @@ const make=(site,i)=>{
   const id='demo-'+String(i+1).padStart(2,'0');
   const special=({15:'夹心饼干',16:'药品样例',17:'便携蓝牙耳机',18:'补水精华液'})[i];
   const title=(i===25?'Official ':'')+(special||label)+' · '+packs[option];
-  return {site,id,title,shop:shops[(i+option)%shops.length],
+  const row={site,id,title,shop:shops[(i+option)%shops.length],
     illustration:i===17?0:i===18?1:special?null:illustration,
     category:site==='TH'&&!special?[group,category]:null,price:examplePrice[site][option]+i%8,
     yuan:i===27?null:examples[option]+i%8*3,
@@ -40,9 +42,9 @@ const make=(site,i)=>{
     rating:i===20?null:i===6?4.1:i===2?0:i===3?4.2:4.5+(i%4)/10,
     comments:i===2?0:i===20?null:Math.floor(units/5),
     // Unknown screening is distinct from a completed, clear screen.
-    exclusions:i===24?null:flag?[flag]:[],
-    // Use a known sample result. Do not infer a merchant quote or profit.
-    supply:[0,3,21,28].includes(i)?'available':[1,4,29].includes(i)?'low':null};
+    exclusions:i===24?null:flag?[flag]:[]};
+  const {supply,quote}=preloaded(row)?sampleQuotes(row):{supply:null,quote:null};
+  return {...row,supply,quote};
 };
 const known=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
@@ -84,20 +86,30 @@ export async function selectionSamples(db,now){
       return {site,id,sample:true,...result};
     });
   }
-  const preview=(site,id)=>{
+  function sources(input){
+    if(!known(input,['site','id']))fail(400,'请核对货源所在站点和模拟商品。');
+    const {site,id}=input,row=item(site,id);
+    return {site,id,sample:true,yuan:row.yuan,...sampleQuotes(row)};
+  }
+  const preview=(site,id,offer)=>{
     const p=item(site,id);
+    const source=offer&&sampleQuotes(p).offers.find(entry=>entry.id===offer);
+    if(offer&&!source)fail(404,'模拟货源不存在。');
+    const title=source?.name||p.title;
+    const price=source?'拿货 '+fenText(source.buy)+' · 成本 '+fenText(source.cost)+' · 利润 '+fenText(source.profit):
+      priceText(p)+' · '+yuanText(p.yuan);
     return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
-      <title>${e(p.title)} · 星轨模拟商品</title>
+      <title>${e(title)} · 星轨模拟商品</title>
       <link rel="stylesheet" href="/ui-theme.css"><link rel="stylesheet" href="/app.css">
       <link rel="stylesheet" href="/operations-workspace.css"><link rel="stylesheet" href="/web-selection.css">
       <script type="module" src="/web-selection-preview.js"></script></head>
       <body><main class="operations"><article class="ops-panel selection-sample-preview">
-        <small>星轨 · 本机模拟商品 · ${e(site)}</small><h1>${e(p.title)}</h1>
+        <small>星轨 · ${source?'本机模拟货源':'本机模拟商品'} · ${e(site)}</small><h1>${e(title)}</h1>
         <p>${e(p.shop)} · ${e(p.id)}</p>
-        <strong>${e(priceText(p))} · ${e(yuanText(p.yuan))}</strong>
-        <p>本机选品演示，未打开实际商品或发起采集。金额仅为样例。</p>
+        <strong>${e(price)}</strong>
+        <p>本机选品演示，未连接 1688 或打开实际商品。金额仅为样例。</p>
       </article></main></body></html>`;
   };
-  return {read,favorite,preview};
+  return {read,favorite,preview,sources};
 }

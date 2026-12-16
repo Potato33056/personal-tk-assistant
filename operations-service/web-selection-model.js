@@ -1,3 +1,5 @@
+import {validQuote} from './web-selection-source-model.js';
+
 export const currencies=Object.freeze({US:'USD',JP:'JPY',TH:'THB',SG:'SGD',MY:'MYR',PH:'PHP',VN:'VND',MX:'MXN',GB:'GBP'});
 const flags=['brand','officialStore','ip','food','drug','powered','liquidCosmetic'];
 const count=n=>Number.isSafeInteger(n)&&n>=0;
@@ -16,7 +18,7 @@ export function selectionRows(result,site){
       !amount(r.price)||!optional(r.yuan,amount)||!count(r.sales)||!optional(r.previous,count)||
       !optional(r.rating,n=>amount(n)&&n<=5)||!optional(r.comments,count)||
       !optional(r.exclusions,v=>Array.isArray(v)&&v.every(f=>flags.includes(f)))||
-      ![null,'available','low'].includes(r.supply)||!count(r.revision)||typeof r.marked!=='boolean')invalid();
+      !validQuote(r)||!count(r.revision)||typeof r.marked!=='boolean')invalid();
     ids.add(r.id);
   }
   return result.items.map(r=>({...r,growth:recentGrowth(r)}));

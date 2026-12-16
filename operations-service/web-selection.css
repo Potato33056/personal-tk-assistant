@@ -119,6 +119,57 @@
 .operations .selection-sample button:disabled { cursor: not-allowed }
 .operations .selection-sample td[data-measure] { font-variant-numeric: tabular-nums; text-align: right }
 .operations .selection-sample td small { display: block; color: var(--muted); margin-top: 4px }
+.operations .selection-sample .selection-leaf {
+  background: var(--accent-wash); color: var(--accent); border-radius: 4px; padding: 2px 5px; margin-right: 6px;
+}
+.operations .selection-sample :is(th,td):nth-child(3) { text-align: center; min-width: 176px }
+.operations .selection-sample [data-selection-source] { padding: 4px 8px; font-size: 13px; line-height: 20px }
+.operations .selection-sample [data-selection-source] small { margin-top: 1px }
+.operations .selection-sample [data-selection-source=available] {
+  color: var(--good); background: var(--xg-success-wash,var(--soft)); border-color: color-mix(in srgb,var(--good) 40%,transparent);
+}
+.operations .selection-sample [data-selection-source=low] {
+  color: var(--xg-warning); background: var(--xg-warning-wash); border-color: color-mix(in srgb,var(--xg-warning) 40%,transparent);
+}
+.operations .selection-sample [data-selection-source][aria-expanded=true] { anchor-name: --selection-source; border-color: var(--accent) }
+.operations .selection-sources {
+  --source-width: min(480px,100vw - 24px);
+  --source-height: min(560px,100dvh - 24px);
+  position: fixed; inset: 0; width: var(--source-width); max-height: var(--source-height); margin: auto;
+  padding: var(--web-pad); color: var(--ink); background: var(--surface); border: 1px solid var(--control-line);
+  border-radius: var(--xg-panel-radius,12px); box-shadow: 0 8px 24px rgb(8 18 34 / 16%);
+}
+.operations .selection-sources:popover-open { display: grid; grid-template-rows: auto minmax(0,1fr); gap: 12px }
+.operations .selection-sources header { display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 8px }
+.operations .selection-sources header h3 { flex: none; font-size: 16px }
+.operations .selection-sources header span { margin-left: auto; color: var(--muted); font-size: 13px; text-align: right }
+.operations .selection-sources header button { flex: none; width: 36px; padding: 0; font-size: 18px }
+.operations .selection-source-body { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain }
+.operations .selection-source-note { color: var(--muted); margin-bottom: 10px; font-size: 12px }
+.operations .selection-sources ul { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none }
+.operations .selection-sources ul:focus-visible { outline-offset: -2px }
+.operations .selection-sources li {
+  display: flex; gap: 12px; align-items: start; padding: 12px; background: var(--soft);
+  border-radius: var(--xg-control-radius,7px); border: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.operations .selection-sources li > div { min-width: 0 }
+.operations .selection-sources .sample-product { width: 54px; height: 54px; flex: none; padding: 8px }
+.operations .selection-offer-name { font-size: 14px; font-weight: 500 }
+.operations .selection-amounts { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-block: 4px; font-size: 13px }
+.operations .selection-amounts span { white-space: nowrap; padding: 1px 6px; border-radius: 4px }
+.operations .selection-amounts span:first-child { color: var(--xg-warning); background: var(--xg-warning-wash) }
+.operations .selection-amounts span:nth-child(2) { color: var(--accent); background: var(--accent-wash) }
+.operations .selection-amounts span[data-tone] { color: var(--tint); background: var(--wash) }
+.operations .selection-sources li a { display: inline-flex; align-items: center; min-height: 30px; font-size: 13px }
+@media (min-width: 1051px) and (min-height: 720px) {
+  @supports (position-anchor: --selection-source) {
+    .operations .selection-sources {
+      inset: auto; margin: 0; position-anchor: --selection-source;
+      left: clamp(12px,anchor(left),100vw - var(--source-width) - 12px);
+      top: clamp(12px,anchor(bottom) + 6px,100dvh - var(--source-height) - 12px);
+    }
+  }
+}
 .operations .selection-sample .product-cell { white-space: normal; overflow-wrap: anywhere }
 .operations .selection-sample .product-cell .sample-product { flex: none; width: 46px; height: 46px; padding: 6px }
 .operations .selection-sample :is(th,td):first-child { text-align: center }
@@ -153,6 +204,11 @@
   .operations .selection-sites span, .operations .selection-tools label, .operations .selection-intro a,
   .operations .selection-fields :is(button,input), .operations .selection-results :is(button,select) { min-height: 44px }
   .operations .selection-sample [data-item-star] { min-width: 44px }
+  .operations .selection-sources { padding: 12px }
+  .operations .selection-sources :is(li a,button) { min-height: 44px }
+  .operations .selection-sources header button { width: 44px }
+  .operations .selection-sources li { padding: 10px; gap: 8px }
+  .operations .selection-sources .sample-product { width: 36px; height: 36px; padding: 4px }
   .operations .selection-category-row { grid-template-columns:44px minmax(0,1fr) }
   .operations .selection-options :is(label,button), .operations .selection-category-menu input[type=search] { min-height: 44px }
   .operations .selection-tools { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 8px }

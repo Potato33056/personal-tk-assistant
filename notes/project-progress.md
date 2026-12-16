@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 17、18、24、33。** [国内货源和收益筛选](operations-same-account-handoff.md#ops-selection-sources)与[本机验收](ui-acceptance-checklist.md#ops-selection-sources)更新。179 保持部分实现，181 缺少依据。累计 134，余 72。未接入真实搜图、各站费用和导出。
+
 **2026-12-17 · 总表 17、33。** [截流选品本机结果](operations-same-account-handoff.md#ops-selection-list)和[验收](ui-acceptance-checklist.md#ops-selection-list)通过。177、178 在样本分页、双币和明确属性下的白牌规则范围完成，累计 134，剩 72。未接真实云榜、线上收藏及导出。
 
 **2026-12-17 · 总表 02、07、14、29、35。** [R13 本机更新包](operations-same-account-handoff.md#ops-r13-local)基于 `ab24a51`，加入两类独立账号连接和三种选片来源。完成 132 项，剩 74 项。[解压验收](ui-acceptance-checklist.md#ops-r13-local)包括 R6～R12 七个独立副本。未部署。

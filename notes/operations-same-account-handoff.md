@@ -1,5 +1,15 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-selection-sources"></a>
+
+## 2026-12-17 · 模拟国内货源和同款收益门槛
+
+接续 `a952394`。[第四十一批](operations-phase1-progress.md#review-selection-sources) · [验收](ui-acceptance-checklist.md#ops-selection-sources)。179 仍为部分实现，181 缺少依据。R13 不含此功能。保留原插件榜单、商品和机会三处国内同款入口。
+
+- 只读查看[官网选品指南](https://www.91jiguang.com/guides/tiktok-white-label-1688-sourcing)的[榜单](https://www.91jiguang.com/guides/tiktok-white-label-1688-sourcing/real-list.webp)、[白牌](https://www.91jiguang.com/guides/tiktok-white-label-1688-sourcing/rules.webp)、[判断流程](https://www.91jiguang.com/guides/tiktok-white-label-1688-sourcing/domestic.webp)和[国内货源](https://www.91jiguang.com/guides/tiktok-white-label-1688-sourcing/real-sources.webp)四幅公开图示。来源为网站后续说明，未登录原站查榜或消耗额度。
+- 给定相似度顺序，先取前十，排除明确不算同款的记录。同款至少三家时，按进价中位数展示，用样本提供的单件利润及利润率分别比对 25 元和 25%。两项同时达标才有货。同款不足或数据不全时不判利润不足。核对商品、币种展示额、数量、报价及明细一致才显示。
+- 已有结果可点家数，未查过可点国内同款。弹层逐行查看样本拿货价、成本及利润。链接只在本机另开样本页。手动结果在本张表内保留，切站、重置清除。原站的缓存与刷新周期待核。未发起每日自动搜图，未推定采集范围、运费、扣点、税、异常价剔除阈值和导出格式。
+
 <a id="ops-selection-list"></a>
 
 ## 2026-12-17 · 选品结果、收藏与白牌筛选

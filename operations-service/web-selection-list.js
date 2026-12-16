@@ -1,23 +1,21 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {picture} from './web-products.js';
+import {sourceControl,sourcePanel} from './web-selection-sources.js';
 import {checkedFavorite,priceText,selectionFilter,selectionPage,selectionRows,yuanText} from './web-selection-model.js';
 
 const intro='本机模拟榜单 · 点「查询」读取本站样例，不会查询极光或消耗额度。';
 const number=n=>n==null?'—':n.toLocaleString('zh-CN');
 const field=(row,value)=>`<td data-measure="${row}">${value}</td>`;
-const sourceText={available:'国内有货',low:'利润不够'};
 function rowMarkup(row,selected,blocked){
   const name=e(row.title),url='/tk/selection/sample/'+row.site+'/'+row.id;
   const star=row.marked?'取消收藏':'收藏';
-  const source=sourceText[row.supply];
   return `<tr data-selection-item="${row.id}">
     <td><input type="checkbox" data-item-check aria-label="选择 ${name}" ${selected?'checked':''}></td>
     <td><div class="product-cell">${picture({illustration:row.illustration})}<div>
       <a href="${url}" title="在新标签页查看模拟商品" target="_blank" rel="noopener noreferrer">${name}</a>
-      <small>${e(row.shop)} · ${row.site}</small></div></div></td>
-    <td>${source?`<span class="web-pill" data-tone="${row.supply==='available'?'good':'warning'}">${source}</span>`:
-      '<button type="button" disabled title="没有本机结果，未连接 1688">国内同款</button>'}</td>
-    ${field('price',e(priceText(row))+'<small>'+e(yuanText(row.yuan))+'</small>')}
+      <small>${row.category?`<span class="selection-leaf">${e(row.category[1])}</span>`:''}${e(row.shop)} · ${row.site}</small></div></div></td>
+    <td>${sourceControl(row)}</td>
+    ${field('price',e(priceText(row))+'<small>'+(row.yuan===null?'':'≈ ')+e(yuanText(row.yuan))+'</small>')}
     ${field('sales',number(row.sales))}
     ${field('growth',(row.growth>0?'+':'')+number(row.growth))}
     ${field('rating',number(row.rating))}${field('comments',number(row.comments))}
@@ -33,7 +31,7 @@ export function mountSelectionList(form,categories,applySort,{request,expired}){
   const all=at('thead input[type=checkbox]'),count=at('.selection-pages span');
   const [prev,next]=form.querySelectorAll('.selection-pages button');
   const run=at('[type=submit]'),reset=at('[type=reset]'),exportButton=at('[data-selection-export]');
-  const chosen=new Set();
+  const chosen=new Set(),sources=sourcePanel(form,{request,expired});
   let rows=null,filter={},site='',version=0,busy=false,blocked=false;
   let index=1,key='sales',descending=true,view;
   form.classList.add('selection-sample');
@@ -55,6 +53,7 @@ export function mountSelectionList(form,categories,applySort,{request,expired}){
     if(chosen.size)count.textContent+=' · 本页已选 '+chosen.size+' 条';
   }
   function paint(start=true){
+    sources.close();
     view=selectionPage(rows||[],filter,{key,descending,page:index,size:Number(inputs.pageSize.value),
       favorite:inputs.favorite.checked,white:inputs.whiteLabel.checked,stock:inputs.inStock.checked});
     index=view.index;
@@ -68,6 +67,7 @@ export function mountSelectionList(form,categories,applySort,{request,expired}){
     if(start)scroll.scrollTop=0;
   }
   function clear(){
+    sources.close(true);
     version++;rows=null;filter={};site='';blocked=false;index=1;chosen.clear();
     form.removeAttribute('aria-busy');run.disabled=false;
     inform(intro);paint();
@@ -77,7 +77,7 @@ export function mountSelectionList(form,categories,applySort,{request,expired}){
     applySort(key,descending);
     index=1;paint();
   }
-  const list=async country=>selectionRows(await request('selection/list',{site:country}),country);
+  const list=async country=>sources.merge(selectionRows(await request('selection/list',{site:country}),country));
   const fresh=(sequence,country)=>sequence===version&&inputs.country.value===country;
   async function query(){
     if(busy||run.disabled)return;
@@ -162,6 +162,9 @@ export function mountSelectionList(form,categories,applySort,{request,expired}){
     }else if(b.dataset.selectionSort){
       const by=b.dataset.selectionSort;
       sort(by,key===by?!descending:true);
+    }else if(b.hasAttribute('data-selection-source')){
+      const id=b.closest('tr').dataset.selectionItem;
+      sources.show(b,view.items.find(row=>row.id===id));
     }else if(b.hasAttribute('data-item-star')){
       const id=b.closest('tr').dataset.selectionItem;
       void favorite(view.items.find(row=>row.id===id));

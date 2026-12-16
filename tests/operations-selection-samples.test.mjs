@@ -16,6 +16,7 @@ for(const [mode,options] of [['no opt-in',{origin}],['no fixture',{...enabled,fi
     assert.equal(Object.hasOwn((await f.request('overview',web)).data,'selectionSample'),false);
     await f.request(query,web,{site:'TH'},404);
     await f.request(write,web,star,404);
+    await f.request('selection/sources',web,{site:'TH',id:'demo-01'},404);
     assert.equal((await f.db.query("SELECT to_regclass('operations_sample_favorites') AS present")).rows[0].present,null);
   });
 }
@@ -87,7 +88,7 @@ test('176: only one writer wins and stale or cross-site favorites need a fresh r
 });
 test('177: malformed, duplicate, incomplete and cross-site results do not enter a page',()=>{
   const row={site:'TH',id:'demo-01',title:'折叠收纳盒',shop:'模拟',category:null,illustration:null,price:5,yuan:0,
-    sales:20,previous:10,rating:0,comments:0,exclusions:[],supply:null,revision:0,marked:false};
+    sales:20,previous:10,rating:0,comments:0,exclusions:[],supply:null,quote:null,revision:0,marked:false};
   const result={site:'TH',sample:true,items:[row]};
   assert.equal(selectionRows(result,'TH')[0].growth,10);
   for(const patch of [{site:'GB'},{sample:1},{items:null},{items:[row,row]}])

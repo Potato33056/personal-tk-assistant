@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[选品货源明细](notes/operations-same-account-handoff.md#ops-selection-sources)支持本机查看同款数、拿货价、成本和利润。仅验证给定报价，未发出真实查询，也不推算未公开的运费和税。
+
 [本机选品榜单](notes/operations-same-account-handoff.md#ops-selection-list)可在显式启用的网页登录样例中查询九站、查看相邻涨量、筛选白牌与收藏。无真实榜单、汇率或付费查询，原有无样本服务继续显示待接入。
 
 [R13 本机更新包](notes/operations-same-account-handoff.md#ops-r13-local)在「启动本机广告和发布模拟.cmd」中可分别连接模拟广告户和发布账号，从生成记录、资产库和本地文件选片。店铺模拟、访客网页、只读助手与 R12 保持独立。

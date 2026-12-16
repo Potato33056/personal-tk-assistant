@@ -308,6 +308,15 @@
 - 按[官网选品指南](https://www.91jiguang.com/guides/tiktok-white-label-1688-sourcing)和[运营中心 2.9](https://www.91jiguang.com/changelog?product=hub)核对九站、金额、销量差与白牌条件。九站各有 32 条本机记录，主动查询后才读。泰国可按已核类目筛选，其他站保留待接入。
 - 仅在本机已登录的选品样本页展示。已验本页勾选和本机收藏，未请求真实榜单、消耗额度、查询 1688 或导出数据。真实商品跳转、品牌识别、平台汇率和收藏接口不在这两项的本机验收内。
 
+<a id="review-selection-sources"></a>
+
+## 第四十一批 · 国内货源与收益门槛
+
+2026-12-17。179 保留部分实现，181 保留缺少原版依据。累计完成 134，余 72。见[货源交接](operations-same-account-handoff.md#ops-selection-sources)和[验收](ui-acceptance-checklist.md#ops-selection-sources)。
+
+- 对照[官网选品指南](https://www.91jiguang.com/guides/tiktok-white-label-1688-sourcing)中美国站榜单、白牌、货源判断及明细四图，已验明示的前十范围、进价中位数、同款数量和收益双门槛。已知结果和手动查找均限本机预置报价。
+- 不推测原站货源排序、异常价判定、运费表、税费、利润率计算及日更时刻。没有真实以图搜图、实际 1688 链接、付费查询和数据导出。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

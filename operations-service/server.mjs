@@ -339,6 +339,7 @@ export async function createOperationsService({db, webOrigin, username, password
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups',
       'web-selection-model','web-selection-list','web-selection-preview',
+      'web-selection-source-model','web-selection-sources',
       'web-advertising','web-ad-model','web-ad-chart','web-ad-connections',
       'web-ad-batch-model','web-ad-batch',
       'web-bc-model','web-bc',
@@ -465,9 +466,9 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if (req.method === 'GET') {
         if(selection&&pathname.startsWith('/tk/selection/sample/')){
-          const match=/^\/tk\/selection\/sample\/([A-Z]{2})\/(demo-\d{2})$/.exec(pathname);
+          const match=/^\/tk\/selection\/sample\/([A-Z]{2})\/(demo-\d{2})(?:\/(offer-\d{2}))?$/.exec(pathname);
           if(!match||req.url!==pathname)throw fail(404,'模拟商品不存在。');
-          const html=selection.preview(match[1],match[2]);
+          const html=selection.preview(match[1],match[2],match[3]);
           res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
             'Content-Security-Policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});
           return res.end(html);
@@ -507,6 +508,7 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       const input = await body(req);
       if(selection&&pathname==='/api/v1/selection/list')return json(200,await selection.read(input));
+      if(selection&&pathname==='/api/v1/selection/sources')return json(200,selection.sources(input));
       if(selection&&pathname==='/api/v1/selection/favorite')return json(200,await selection.favorite(input,hash(cookie)));
       if(penalty&&['/api/v1/device/penalty/query','/api/v1/device/penalty/details'].includes(pathname)) {
         return json(200,await db.transaction(tx=>penalty.run(tx,pathname.split('/').at(-1),input,deviceDigest)));

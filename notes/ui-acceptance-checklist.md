@@ -4,6 +4,15 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-selection-sources"></a>
+
+## 2026-12-17 · 国内货源弹层与门槛
+
+[第四十一批](operations-phase1-progress.md#review-selection-sources) · [交接](operations-same-account-handoff.md#ops-selection-sources)。离线 1337 项、`node operations-service/acceptance-selection.mjs` 共 9 项、网页 30 项和 419 组尺寸、115 张截图通过。
+
+- 泰国站模拟桌面收纳篮有 10 家结果，进价中位数 15 元，给定利润 62 元。第一家拿货 16.50、成本 85.50、利润 60.50。核对前十中剔除后不递补、奇偶中位数、仅两家、缺人民币报价、亏损、两项 25 及 24.99 边界。手查一件后白牌加有货从 4 到 5，切美国站仍是 4。
+- 核对回包异站、重试、关闭后迟到、登录过期、键盘焦点、同源预览及未命中。1280、768、390、320 及横屏 640 × 320 验深浅色、跟随系统和紧凑，最后一行可达。原站公开说明截图在 `reports/ops-1216-paired/guide51-0.png` 至 `guide51-3.png`。本机复验见 `reports/operations-selection-Rbw2GM` 及 `reports/ops-1216-paired/sel51-*.log`。
+
 <a id="ops-selection-list"></a>
 
 ## 2026-12-17 · 选品九站样本与交互

@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {PGlite} from '@electric-sql/pglite';
 import {chromium,testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {createOperationsService} from './server.mjs';
+import {checkLocalOffers} from '../tests/operations-selection-quotes.mjs';
 
 const origin='http://127.0.0.1:18442',base=origin+'/tk/selection',prefix='/api/v1/selection/';
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
@@ -24,12 +25,13 @@ test('175–179: signed-in local selection without third-party or quota requests
     args:['--disable-extensions','--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});
   t.after(()=>browser.close());
   const context=await browser.newContext({locale:'zh-CN',serviceWorkers:'block',viewport:{width:1440,height:900}});
-  const errors=[],queries=[],writes=[];
+  const errors=[],queries=[],writes=[],offers=[];
+  const intercept={};
   let loseWrite=false,holdList,breakList=false;
   await context.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method(),path=url.pathname;
     const read=method==='GET'&&(!path.startsWith('/api/')||path==='/api/v1/overview');
-    const post=method==='POST'&&['/api/v1/login','/api/v1/logout',prefix+'list',prefix+'favorite'].includes(path);
+    const post=method==='POST'&&['/api/v1/login','/api/v1/logout',prefix+'list',prefix+'favorite',prefix+'sources'].includes(path);
     if(url.origin!==origin||(!read&&!post)||url.search){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     const input=request.postDataBuffer();
@@ -51,6 +53,14 @@ test('175–179: signed-in local selection without third-party or quota requests
     if(path===prefix+'favorite'){
       writes.push([JSON.parse(input),reply.status]);
       if(loseWrite){loseWrite=false;return route.abort('timedout');}
+    }
+    if(path===prefix+'sources'){
+      offers.push(JSON.parse(input));
+      if(intercept.next){
+        const action=intercept.next;
+        delete intercept.next;
+        await action(reply);
+      }
     }
     await route.fulfill(reply);
   });
@@ -258,6 +268,9 @@ test('175–179: signed-in local selection without third-party or quota requests
     assert.equal(await star('04').getAttribute('aria-pressed'),'false');
     await reset.click();
   });
+  assert.equal(offers.length,0);
+  await checkLocalOffers(t,{page,base,context,intercept,offers,fit,appearance,id,read,reset,form,field,
+    country,rows,star,message,login,statusOf,advance:()=>{clockOffset+=86400001;},directory});
   await t.test('Late responses, malformed rows, navigation history and account expiration',async()=>{
     let release,ready;
     const blocked=new Promise(r=>{release=r;});
@@ -286,7 +299,7 @@ test('175–179: signed-in local selection without third-party or quota requests
     assert.equal(await field('keyword').inputValue(),'未提交草稿');
     assert.equal(queries.length,before);
     assert.ok(!JSON.stringify(await page.evaluate(()=>history.state)).includes('未提交草稿'));
-    clockOffset=86400001;
+    clockOffset+=86400001;
     await query.click();
     await at('#login').waitFor();
     assert.equal(await form.count(),0);
