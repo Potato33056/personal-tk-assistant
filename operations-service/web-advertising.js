@@ -135,7 +135,7 @@ function planList(data,s) {
       <button type="button" data-ad-old>${s.showOld?'隐藏':'显示'}</button></div>`:''}`;
 }
 
-export async function mountAdvertising(root,state,{request,expired,openDialog},account='') {
+export async function mountAdvertising(root,state,{request,expired,openDialog},account='',hang='') {
   if(state.filters?.account!==account)state.filters=null;
   const s=state.filters??={account,query:'',period:'14',start:'',end:'',status:'all',stores:[],
     showOld:false,page:1,size:20,tab:'chart',lines:['cost','orders']};
@@ -314,6 +314,13 @@ export async function mountAdvertising(root,state,{request,expired,openDialog},a
   });
   const service={openDialog,request,expired,refresh,listen};
   const syncBatch=startBatch(root,state,s,()=>data,{...service,onSync:()=>syncStudio()});
-  const syncStudio=startStudio(root,state,()=>data,{...service,batchSync:syncBatch});
+  const syncStudio=startStudio(root,state,()=>data,{...service,batchSync:syncBatch,hang});
   await refresh();
+  if(hang&&root.isConnected&&data){
+    const launch=at('[data-studio="create"]');
+    if(hang==='invalid'||!launch)return warn('请从已发布的视频重新打开新建计划。');
+    if(launch.disabled)return warn('请先核对上一次操作，再从发布记录打开视频。');
+    history.replaceState(history.state,'',pageUrl('ads'));
+    launch.click();
+  }
 }

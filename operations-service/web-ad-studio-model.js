@@ -56,14 +56,28 @@ export function videoReason(video,products,now){
   if(video.authorized!==true)return '未获投放授权';
   return '';
 }
-const formFields=['shop','account','name','scope','products','target','budget','mode','profiles','videos','start','end'];
+const formFields=['shop','account','name','scope','products','target','budget','mode','profiles','videos','links','start','end'];
+export const isPublishedId=s=>typeof s==='string'&&/^\d{15,20}$/.test(s);
+export function checkLinks(links,store,products,other=[]){
+  if(!Array.isArray(links)||links.length+other.length>planLimits.videos)return '白号视频和手选视频加起来最多 50 条。';
+  if(!unique([...links.map(p=>p?.video),...other]))return '同一条视频只选一次，换商品前请先取消原选择。';
+  for(const pair of links){
+    if(!exact(pair,['video','product'])||!isPublishedId(pair.video)||!digit(pair.product))return '请核对视频和商品编号。';
+    const clip=store.white?.find(c=>c.id===pair.video);
+    const product=store.products.find(p=>p.id===pair.product);
+    if(!clip)return '该视频未授权给这家店的广告户。';
+    if(!product||product.blocked||products.length&&!products.includes(pair.product))return '该商品不在当前推广范围。';
+    if(clip.denied.includes(product.id))return '该视频不能挂这个商品。';
+  }
+  return '';
+}
 export const isPlanInput=(row,edit)=>exact(row,edit?[...formFields,'id','revision']:formFields);
 export function checkCampaign(row,store,now,prior=null,batch=false){
   if(!isPlanInput(row,!!prior)||!store||row.shop!==store.id||row.account!==store.owner)return '店铺与广告户不匹配。';
   if(prior){
     if(!prior.editable||!prior.detail)return '当前计划不允许修改。';
     if(row.id!==prior.id||row.shop!==prior.shop||row.account!==prior.account||row.revision!==prior.revision)return '计划有变，请刷新核对。';
-    for(const key of ['start','scope','mode','profiles','videos'])
+    for(const key of ['start','scope','mode','profiles','videos','links'])
       if(JSON.stringify(row[key])!==JSON.stringify(prior[key]))return '不能更改开始时间、商品范围或视频方式。';
     if(!prior.roiBidding&&row.target!==prior.target)return '这项出价不能修改 ROI 目标。';
   }
@@ -85,11 +99,13 @@ export function checkCampaign(row,store,now,prior=null,batch=false){
   if(!unique(row.profiles)||!unique(row.videos)||!['custom','auto'].includes(row.mode))return '请核对视频选择。';
   if(batch&&(row.mode!=='auto'||row.scope!=='all'||row.profiles.length!==store.profiles.length))return '批量新建使用全店商品和全部可用账号。';
   if(prior)return '';
+  const grant=checkLinks(row.links,store,row.products,row.videos);
+  if(grant)return grant;
   if(row.mode==='auto'){
-    if(row.videos.length||row.profiles.length>planLimits.profiles||
+    if(row.links.length||row.videos.length||row.profiles.length>planLimits.profiles||
        row.profiles.some(id=>!store.profiles.some(p=>p.id===id)))return '请从本店选择最多 20 个可用的 TikTok 账号。';
   }else{
-    if(row.profiles.length||!row.videos.length||row.videos.length>planLimits.videos)return '请手选 1～50 条视频。';
+    if(row.profiles.length||!row.videos.length&&!row.links.length)return '请手选 1～50 条视频。';
     for(const id of row.videos){
       const video=store.videos.find(v=>v.id===id);
       if(!video)return '该视频不属于当前店铺与广告户。';
@@ -102,7 +118,7 @@ export function checkCampaign(row,store,now,prior=null,batch=false){
 
 export function newPlan(store,now){
   return {account:store.owner,shop:store.id,name:defaultCampaignName(store,now),scope:store.all?'all':'some',products:[],
-    budget:store.budget,target:store.target,mode:'auto',profiles:store.profiles.map(p=>p.id),videos:[],start:'',end:''};
+    budget:store.budget,target:store.target,mode:'auto',profiles:store.profiles.map(p=>p.id),videos:[],links:[],start:'',end:''};
 }
 export function selectedPlan(plan){
   return Object.fromEntries([...formFields,'id','revision'].map(key=>[key,plan[key]]));
@@ -120,6 +136,8 @@ export function readStudio(data,expected){
   if(data?.sample!==true||!Number.isSafeInteger(data.now)||!Array.isArray(data.stores)||!unique(data.stores.map(s=>s?.id))||
     !data.stores.every(s=>s&&typeof s.name==='string'&&/^s\d+$/.test(s.id)&&digit(s.owner)&&typeof s.accountName==='string'&&
       !!zoneKey(s.zone)&&/^[A-Z]{3}$/.test(s.currency)&&typeof s.all==='boolean'&&editValue('target',s.target)>0&&editValue('budget',s.budget)>0&&
+      (s.white==null||validItems(s.white)&&s.white.every(v=>isPublishedId(v.id)&&typeof v.title==='string'&&
+        typeof v.author==='string'&&unique(v.denied)&&v.denied.every(digit)))&&
       validItems(s.profiles)&&s.profiles.every(p=>typeof p.name==='string')&&validItems(s.products)&&s.products.every(p=>typeof p.name==='string'&&
          typeof p.blocked==='string'&&numberOrMissing(p.price)&&numberOrMissing(p.sold))&&
       validItems(s.videos)&&s.videos.every(v=>typeof v.title==='string'&&typeof v.author==='string'&&typeof v.authorized==='boolean'&&
@@ -130,6 +148,7 @@ export function readStudio(data,expected){
      !data.stores.some(s=>s.id===p.shop&&s.owner===p.account)||!['auto','custom'].includes(p.mode)||!['all','some'].includes(p.scope)||
      ![p.products,p.profiles,p.videos].every(ids=>unique(ids)&&ids.every(digit))||typeof p.name!=='string'||
      typeof p.start!=='string'||typeof p.end!=='string'||typeof p.editable!=='boolean'||typeof p.roiBidding!=='boolean'||typeof p.detail!=='boolean')bad();
+  if(checkLinks(p.links,data.stores[0],[],p.videos))bad();
   if(expected.range){
     const m=data.materials;
     if(!m||m.start!==expected.range.start||m.end!==expected.range.end||!validItems(m.rows)||
@@ -139,7 +158,7 @@ export function readStudio(data,expected){
   return data;
 }
 
-export const studioLabels={create:'新建',multi:'批量新建',edit:'修改',authorize:'授权',remove:'移除',restore:'加回'};
+export const studioLabels={create:'新建',multi:'批量新建',edit:'修改',authorize:'授权',remove:'移除',restore:'加回',attach:'挂商品'};
 export function readStudioResult(data,id,input){
   const bad=()=>{throw new Error('这次模拟操作的结果还需要核对。');};
   if(data?.sample!==true||data.id!==id||!Array.isArray(data.rows))bad();
@@ -154,7 +173,8 @@ export function readStudioResult(data,id,input){
        before&&(r.shop!==before.shop||r.account!==before.account||before.id&&r.id!==before.id)||
        r.outcome!=='failed'&&!digit(r.id))bad();
     if(['restore','remove'].includes(data.action)&&r.outcome!=='failed'&&(r.outcome!=='accepted'||before&&r.count!==before.videos.length))bad();
-    if(r.outcome==='failed'?r.count!==0:!['restore','remove'].includes(data.action)&&(r.outcome!=='changed'||r.count!==1))bad();
+    if(r.outcome==='failed'?r.count!==0:!['restore','remove'].includes(data.action)&&(r.outcome!=='changed'||
+      (data.action==='attach'?(!r.count||before&&r.count!==before.links.length):r.count!==1)))bad();
   }
   if(!unique(data.rows.map(row=>row.shop)))bad();
   return data;

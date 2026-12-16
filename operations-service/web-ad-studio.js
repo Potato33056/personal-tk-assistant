@@ -26,7 +26,7 @@ function report(result){
 }
 const titles={create:'新建 GMV Max 计划',multi:'批量新建 GMV Max 计划',edit:'修改计划',materials:'计划素材'};
 
-export function startStudio(root,state,getData,{openDialog,request,refresh,expired,listen,batchSync}){
+export function startStudio(root,state,getData,{openDialog,request,refresh,expired,listen,batchSync,hang}){
   try{
     const id=sessionStorage.getItem(pendingKey);
     if(!state.studioWait&&/^[a-f0-9-]{36}$/.test(id))state.studioWait=id;
@@ -64,6 +64,8 @@ export function startStudio(root,state,getData,{openDialog,request,refresh,expir
   }
   function launch(button,mode){
     const data=getData();
+    const originVideo=mode==='create'?hang:'';
+    hang='';
     const p=button.dataset.id?data.plans.find(p=>identity(p)===button.dataset.id):null;
     if(!p&&['edit','materials'].includes(mode))return;
     const range=p&&data.periods[p.account];
@@ -101,7 +103,7 @@ export function startStudio(root,state,getData,{openDialog,request,refresh,expir
       try{
         const setup=await read();
         if(!alive())return;
-        const options={dialog,mode,setup,draw,submit,warn,alive};
+        const options={dialog,mode,setup,draw,submit,warn,alive,originVideo};
         if(mode==='materials')materialDialog({...options,reload:load});
         else planDialog(options);
       }catch(error){

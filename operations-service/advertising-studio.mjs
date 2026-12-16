@@ -1,6 +1,7 @@
 import {campaignSamples,campaignDetails,initialMaterials,settleMaterials,measureMaterials} from './advertising-catalog.mjs';
-import {checkCampaign,planLimits,hasChanges,studioLabels,isPlanInput} from './web-ad-studio-model.js';
+import {checkCampaign,planLimits,hasChanges,studioLabels,isPlanInput,checkLinks} from './web-ad-studio-model.js';
 import {identity} from './web-ad-model.js';
+import {whiteCatalog} from './advertising-posts.mjs';
 
 const invalid=(message,status=400)=>Object.assign(new Error(message),{status});
 const exact=(obj,keys)=>obj!==null&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&
@@ -23,6 +24,9 @@ function checkRequest(input){
       if(!exact(row,['shop','account','id','revision','videos'])||!knownPlan(row)||!Array.isArray(row.videos)||
          !row.videos.length||row.videos.length>planLimits.materials||!row.videos.every(id)||repeated(row.videos))
         throw invalid('请选择同一计划内的 1～400 条不同视频。');
+    }else if(action==='attach'){
+      if(!exact(row,['shop','account','id','revision','links'])||!knownPlan(row)||!Array.isArray(row.links)||!row.links.length)
+        throw invalid('请选择要挂商品的视频。');
     }else if(action==='authorize'){
       if(!exact(row,['shop','account','code'])||!codes.includes(row.code))throw invalid('仅支持内置的模拟授权样例。');
     }else if(!isPlanInput(row,action==='edit')||action==='edit'&&!knownPlan(row))throw invalid('计划参数不完整。');
@@ -33,8 +37,9 @@ function checkRequest(input){
 
 // All changes belong to one authenticated local sample service. No external
 // platform keys, video URLs, bearer tokens, uploads, or persistent store.
-export function createAdStudio(campaigns,initialTime){
+export function createAdStudio(campaigns,initialTime,published=null){
   const stores=campaignSamples(initialTime),details=new Map(),media=new Map(),receipts=new Map();
+  if(published)for(const store of stores)store.white=whiteCatalog(published,store);
   let nextId=15001;
   const findStore=row=>stores.find(s=>s.id===row.shop&&s.owner===row.account);
   function attach(plan,store,detail,now){
@@ -91,16 +96,31 @@ export function createAdStudio(campaigns,initialTime){
     p.revision++;
     return {outcome:'accepted',count:selected.length,name:p.name};
   }
+  function place(p,store,links,now){
+    const detail=details.get(identity(p)),list=media.get(identity(p));
+    if(!p.editable||detail.mode!=='auto'||!store.white?.length)throw invalid('未取得当前计划的挂车权限。');
+    const error=checkLinks(links,store,detail.products);
+    if(error)throw invalid(error);
+    if(links.some(pair=>list.some(v=>v.id===pair.video)))throw invalid('视频已在当前计划中，请刷新素材核对。');
+    for(const {video,product} of links){
+      const v=store.white.find(c=>c.id===video);
+      list.push({id:v.id,title:v.title,author:v.author,status:'queued',pending:null,until:null,attached:product});
+    }
+    p.revision++;
+    p.syncedAt=now;
+    return {name:p.name,count:links.length};
+  }
   function handle(row,action,now){
     const store=findStore(row);
     if(!store)throw invalid('当前广告户没有这家店的授权。');
     if(action==='authorize')return authorize(store,row.code,now);
     const current=row.id?lookup(row,now):null;
+    if(action==='attach')return place(current,store,row.links,now);
     if(mediaActions.has(action))return changeVideos(current,action,row.videos,now);
     const prior=current&&{...current,...details.get(identity(current))};
     const error=checkCampaign(row,store,now,prior,action==='multi');
     if(error)throw invalid(error);
-    const {shop,account,budget,target,start,end,scope,mode,profiles,products,videos}=row;
+    const {shop,account,budget,target,start,end,scope,mode,profiles,products,videos,links}=row;
     const name=row.name.trim();
     if(current){
       if(!hasChanges(row,prior))throw invalid('没有需要修改的内容。');
@@ -111,7 +131,7 @@ export function createAdStudio(campaigns,initialTime){
     }
     const plan={id:String(nextId++),account,shop,name,budget,target,enabled:true,editable:true,roiBidding:true,
       detail:true,balanceLow:false,syncedAt:now,revision:1,sample:'created'};
-    attach(plan,store,structuredClone({start,end,scope,mode,profiles,products,videos}),now);
+    attach(plan,store,structuredClone({start,end,scope,mode,profiles,products,videos,links}),now);
     campaigns.push(plan);
     return {id:plan.id,name};
   }

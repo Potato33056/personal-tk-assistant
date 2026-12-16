@@ -1,6 +1,7 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {metricText} from './web-ad-model.js';
 import {table} from './web-table.js';
+import {whitePicker} from './web-ad-posts.js';
 import {creativeTabs,creativeStates,videoReason,matchesVideo,planLimits} from './web-ad-studio-model.js';
 
 const checked=yes=>yes?' checked':'';
@@ -31,7 +32,7 @@ export function videoPicker(dialog,store,row,now,draw,warn,finish){
           <span>${title(v)}</span></label></td><td>${e(p?.name??'—')}</td><td>${e(reason(v)||'可选')}</td></tr>`;
     });
     box.innerHTML=rows.length?table([head,'商品','投放资格'],rows,'模拟视频选择','studio-videos'):empty('没找到对应的模拟视频。');
-    at('[data-picked-videos]').textContent='已选 '+picked.size+' / '+planLimits.videos+' 条';
+    at('[data-picked-videos]').textContent='合计已选 '+(row.links.length+picked.size)+' / '+planLimits.videos+' 条';
   }
   query.oninput=render;
   box.onchange=({target})=>{
@@ -41,7 +42,7 @@ export function videoPicker(dialog,store,row,now,draw,warn,finish){
   };
   at('[data-return]').onclick=finish;
   at('[data-accept]').onclick=()=>{
-    if(picked.size>planLimits.videos)return warn('最多手选 50 条视频。');
+    if(picked.size+row.links.length>planLimits.videos)return warn('合计最多手选 50 条视频。');
     if(store.videos.some(v=>picked.has(v.id)&&reason(v)))return warn('请取消与当前商品或授权不匹配的视频。');
     row.videos=[...picked];finish();
   };
@@ -75,12 +76,14 @@ export function creatorPanel(dialog,store,draw,submit,cancelAction,after){
   };
 }
 
-function materialRow(v,picked,currency,canEdit){
+function materialRow(v,picked,store,canEdit){
+  const {currency}=store;
   const name=creativeStates[v.status][1];
   const state=v.pending?`<b class="ad-caution">${v.pending==='remove'?'正在移除':'正在加回'}</b>`:e(name);
   const select=canEdit?`<input type="checkbox" data-clip="${v.id}" aria-label="勾选 ${e(v.title)}"${checked(picked.has(v.id))}${off(v.pending)}>`:'';
   const values=['cost','orders','revenue','roi'].map(key=>`<td class="ad-num">${e(metricText(key,v[key],currency))}</td>`);
-  return `<tr><td><label>${select}<span>${title(v)}</span></label></td><td>${state}</td>${values.join('')}</tr>`;
+  const item=store.products.find(p=>p.id===v.attached);
+  return `<tr><td><label>${select}<span>${title(v)}${item?'<small>挂商品 · '+e(item.name)+'</small>':''}</span></label></td><td>${state}</td>${values.join('')}</tr>`;
 }
 const noVideos={running:'当前没有在投的视频。',idle:'没有停投的视频。',auth:'没有待授权的视频。',removed:'还没有移除过视频。'};
 export function materialDialog({dialog,setup,draw,warn,submit,reload}){
@@ -89,6 +92,7 @@ export function materialDialog({dialog,setup,draw,warn,submit,reload}){
   let tab='running';
   const inTab=key=>m.rows.filter(v=>creativeStates[v.status][0]===creativeTabs[key]);
   const editable=p.editable&&p.mode==='auto';
+  const candidates=store.white?.filter(v=>!m.rows.some(r=>r.id===v.id))??[];
   const restore=()=>tab==='removed';
   const label=()=>restore()?'加回计划':'从计划移除';
   function render(keep=false){
@@ -97,13 +101,14 @@ export function materialDialog({dialog,setup,draw,warn,submit,reload}){
     const items=inTab(tab),eligible=items.filter(v=>!v.pending);
     const canEdit=editable&&tab!=='auth';
     const head=canEdit?`<label><input type="checkbox" data-all-clips${checked(allChecked(eligible,picked))}${off(!eligible.length)}>本页视频</label>`:'视频';
-    const rows=items.map(v=>materialRow(v,picked,store.currency,canEdit));
+    const rows=items.map(v=>materialRow(v,picked,store,canEdit));
     const card=m.card?`<p>商品卡 · 花费 ${e(metricText('cost',m.card.cost,store.currency))} · 订单 ${e(m.card.orders??'—')} · ROI ${e(metricText('roi',m.card.roi))}</p>`:'';
     const message=m.rows.length?noVideos[tab]:'此计划没有视频，只投商品卡。';
     const buttons=`<button type="button" data-close>关闭</button>${canEdit?
       `<button class="primary" type="button" data-video-change${off(!picked.size||picked.size>planLimits.materials)}>${label()}（${picked.size}）</button>`:''}`;
     draw(`<div class="web-between"><h3>${e(p.name)} · ${e(store.name)}</h3>
       <div class="ad-wrap"><button type="button" data-material-refresh>刷新</button>
+      ${editable&&candidates.length?'<button type="button" data-place>挂白号视频</button>':''}
       ${editable?'<button type="button" data-add-creator>添加视频</button>':''}</div></div>
       <p>${e(store.accountName)} · ${e(m.start)} 至 ${e(m.end)} · 未读到的数据保留为 —</p>
       ${card}<div class="ad-wrap" role="group" aria-label="按状态看视频">${tabs.join('')}</div>
@@ -115,6 +120,16 @@ export function materialDialog({dialog,setup,draw,warn,submit,reload}){
     };
     at('[data-material-refresh]').onclick=reload;
     if(editable)at('[data-add-creator]').onclick=()=>creatorPanel(dialog,store,draw,submit,()=>render(),reload);
+    if(at('[data-place]'))at('[data-place]').onclick=()=>whitePicker({
+      dialog,draw,warn,store:{...store,white:candidates},row:{...p,links:[]},onCancel:()=>render(),onDone:links=>{
+        if(!links.length)return warn('请先勾选白号视频。');
+        const list=links.map(l=>`<li>${e(candidates.find(c=>c.id===l.video).title)} · ${e(store.products.find(i=>i.id===l.product).name)}</li>`);
+        draw(`<h3>核对商品和视频</h3><p>${e(store.name)} · ${e(store.accountName)} · ${e(p.name)}</p>
+          <ul>${list.join('')}</ul><p>仅在本机把视频加入这条模拟计划，实际授权和投放结果未接入。</p>`,cancel+done('确认挂上'));
+        at('[data-return]').onclick=()=>render();
+        at('[data-accept]').onclick=()=>submit('attach',[{id:p.id,shop:p.shop,account:p.account,revision:p.revision,links}]);
+      }
+    });
     if(!canEdit||!rows.length)return;
     at('[data-all-clips]').onchange=({target})=>{
       for(const v of eligible)toggle(picked,v.id,target.checked);

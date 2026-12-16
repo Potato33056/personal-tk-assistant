@@ -22,7 +22,7 @@ const fields = {home:[...common,'groupSort','groupDirection'], intro:[], shops:[
   deposits:[...finance,'issue','withdraw','direction','groupSort','groupDirection'], funds:finance,
   products:['keyword','shop','tab','penalized','include','removed','level',...sortable],
   keywords:['keyword','audience','audit','size'],'penalty-library':['keyword','region','status',...sortable],
-  selection:[],ads:['advertiser'],'ads/rules':[],'ads/publish':['tab'],'ads/bc':[],
+  selection:[],ads:['advertiser','hang'],'ads/rules':[],'ads/publish':['tab'],'ads/bc':[],
   violations:[...common,'shop','period','appeal','dueDays','kind','reason','punishment',...sortable,'storeQuery','unreplied','storeKind']};
 const day = 86400000;
 const paramName = key => key === 'period' ? 'days' : key;
@@ -63,6 +63,8 @@ export function readView(url) {
   if (page === 'shops' && !['stale','never'].includes(view.sync)) view.sync = '';
   if (page === 'ads/publish' && !['data','accounts'].includes(view.tab)) view.tab='';
   if (page === 'ads'&&view.advertiser&&(!/^\d+$/.test(view.advertiser)||url.searchParams.getAll('advertiser').length!==1))view.advertiser='invalid';
+  if(page==='ads'&&url.searchParams.has('hang')&&(!/^\d{15,20}$/.test(view.hang)||
+     url.searchParams.getAll('hang').length!==1||url.searchParams.has('advertiser')))view.hang='invalid';
   if (page === 'violations') {
     view.appeal = shortLabel(view.appeal);
     if (!['3','30'].includes(view.dueDays)) view.dueDays = '';

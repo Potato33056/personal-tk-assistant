@@ -218,6 +218,15 @@
 - 单建可选店铺、商品和投放视频，广告户按店带出。批量按每店一条、推全店商品、自动选视频，预算分别按原币填写。核对修改计划的商品范围、结束时间、其他窗口先改、回执丢失。
 - 仅在显式启用的回环模拟服务验证视频授权、链接、统计和移除加回。素材提交与生效分开，20 分钟用模拟时钟核。真实连接、实际投放、平台回执仍按 182、193 核对，白号挂车与转广告另见 202。见[交接](operations-same-account-handoff.md#ops-ad-create)与[验收](ui-acceptance-checklist.md#ops-ad-create)。
 
+<a id="review-white-video"></a>
+
+## 第三十一批 · 白号挂商品与转广告
+
+2026-12-16。202 从已发布视频打开新建计划、挑商品与白号视频、从已有计划添加素材均通过本机验收，累计 127 项，剩 79 项。203 更新已见的发布记录状态，不改变原分类。
+
+- 按[官网 v2.8 更新](https://www.91jiguang.com/changelog?product=hub)、[发布页](https://vi.91jiguang.com/tk/ads/publish)和[广告页](https://vi.91jiguang.com/tk/ads)公开入口，只为具备挂车关系的已发布视频提供转入入口，收件箱草稿、传输中和失败等不开放。进入编辑、预览、取消均不创建。
+- [交接](operations-same-account-handoff.md#ops-white-video)与[验收](ui-acceptance-checklist.md#ops-white-video)记录 9 条模拟历史及两种入口。真实账号、授权、挂商品回执和投放未接，真实记录的保留条件与发布 ID 仍待核。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

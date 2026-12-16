@@ -195,11 +195,11 @@ function render(catalogMessage = '', ready) {
   const ads=host.querySelector('[data-advertising]');
   const center=host.querySelector('[data-ad-center]');
   const adTools={request,openDialog,expired:()=>signedOut('网页登录已失效，请重新登录。')};
-  if(ads&&!data.guest)void mountAdvertising(ads,adState,adTools,view.advertiser);
+  if(ads&&!data.guest)void mountAdvertising(ads,adState,adTools,view.advertiser,view.hang);
   if(center&&!data.guest)void mountCenters(center,adState,adTools);
   const publisher=host.querySelector('[data-publishing]');
   if(publisher&&!data.guest)void mountPublishing(publisher,view.tab,publishingState,
-    {request,openDialog,expired:()=>signedOut('网页登录已失效，请重新登录。')});
+    {...adTools,showHistory:data.advertisingSample===true});
   if(view.page==='selection'&&!data.guest) {
     const form=host.querySelector('[data-selection-form]');
     if(selectionDraft && history.state?.selectionId===selectionDraft.id) {

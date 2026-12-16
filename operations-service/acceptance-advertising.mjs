@@ -12,6 +12,7 @@ import {fixture} from './acceptance-fixture.mjs';
 import {exerciseAdBatch} from '../tests/operations-ad-change-flow.mjs';
 import {exerciseCenters} from '../tests/operations-ad-center-flow.mjs';
 import {exerciseStudio} from '../tests/operations-ad-studio-flow.mjs';
+import {exercisePostLink} from '../tests/operations-ad-posts-flow.mjs';
 
 const origin='http://127.0.0.1:18441',base=origin+'/tk/ads';
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
@@ -67,6 +68,7 @@ test('183/186: explicit loopback sample requires a website login, never a device
       assert.equal(result.data.plans[0].budget,170.31);
     }
     await a.request('publishing/accounts',web,undefined,404);
+    await a.request('publishing/records',web,undefined,404);
     await a.request('logout',web,{});
     await a.request('advertising/report',web,filter,401);
   }
@@ -79,7 +81,7 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
   t.after(()=>db.close());
   const account={username:'ads-fixture',password:randomUUID()};
   let sampleNow=Date.UTC(2026,11,15);
-  const server=await createOperationsService({db,webOrigin:origin,...account,fixtureMode:true,adsSamples:true,
+  const server=await createOperationsService({db,webOrigin:origin,...account,fixtureMode:true,adsSamples:true,publishSamples:true,
     now:()=>sampleNow});
   const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true,
     args:['--disable-extensions','--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});
@@ -89,7 +91,8 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
   let hook,adjustHook,centerHook,studioHook;
   await context.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method(),path=url.pathname;
-    const read=method==='GET'&&(!path.startsWith('/api/')||path==='/api/v1/overview');
+    const read=method==='GET'&&(!path.startsWith('/api/')||path==='/api/v1/overview'||
+      /^\/api\/v1\/publishing\/(accounts|times|records)$/.test(path));
     const write=method==='POST'&&['/api/v1/login','/api/v1/logout',api+'report',api+'adjust',api+'review',api+'center',
       api+'studio',api+'submit',api+'receipt'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
@@ -274,6 +277,7 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
   });
   await exerciseStudio(t,{page,context,base,api,ready,at,calls,choose,fit,shot,intercept:f=>{studioHook=f;},
     advance:ms=>{sampleNow+=ms;}});
+  await exercisePostLink(t,{page,base,api,ready,at,calls,fit,shot});
   await t.test('Expired session discards sample views',async()=>{
     await context.clearCookies();
     await at('[data-ad-reload]').click();

@@ -4,6 +4,7 @@ import {metricText} from './web-ad-model.js';
 import {editValue} from './web-ad-batch-model.js';
 import {productIds,checkCampaign,hasChanges,newPlan,selectedPlan,planLimits} from './web-ad-studio-model.js';
 import {videoPicker,creatorPanel} from './web-ad-videos.js';
+import {whitePicker} from './web-ad-posts.js';
 
 const checked=yes=>yes?' checked':'';
 const off=yes=>yes?' disabled':'';
@@ -14,7 +15,16 @@ const close='<button type="button" data-close>取消</button>';
 const back='<button type="button" data-plan-back>返回修改</button>';
 const next=(label,deny=false)=>`<button type="button" class="primary" data-plan-next${off(deny)}>${label}</button>`;
 const scopeText=row=>row.scope==='all'?'所有商品':'指定商品';
-const mediaText=row=>row.mode==='custom'?'手选 '+row.videos.length+' 条视频':row.profiles.length?'自动选 · '+row.profiles.length+' 个账号':'只用商品图片';
+const mediaText=row=>row.mode==='custom'?'手选 '+(row.videos.length+row.links.length)+' 条视频'+
+  (row.links.length?'，其中白号 '+row.links.length+' 条':''):row.profiles.length?'自动选 · '+row.profiles.length+' 个账号':'只用商品图片';
+function linked(row,store){
+  if(!row.links.length||row.mode!=='custom')return '';
+  return '<ul>'+row.links.map(pair=>{
+    const title=store.white?.find(c=>c.id===pair.video)?.title;
+    const name=store.products.find(p=>p.id===pair.product)?.name;
+    return `<li>${e(title)}（${e(pair.video)}） · 挂 ${e(name)}（${e(pair.product)}）</li>`;
+  }).join('')+'</ul>';
+}
 const dateText=stamp=>stamp?e(stamp.replace('T',' ')):'';
 const schedule=(row,edit,multi)=>`<section>
   <h3>投放时间</h3><div class="ad-wrap">
@@ -38,13 +48,15 @@ function goods(row,store,edit){
     '<small>包括店内在售商品和以后新上架的商品。</small>'}</section>`;
 }
 function profiles(row,store,edit){
-  if(edit)return `<section><h3>视频方式</h3><p>${mediaText(row)} · 计划建好后不能更换方式。</p></section>`;
+  if(edit)return `<section><h3>视频方式</h3><p>${mediaText(row)} · 计划建好后不能更换方式。</p>${linked(row,store)}</section>`;
   const list=store.profiles.map(p=>`<label><input type="checkbox" data-profile="${e(p.id)}"${checked(row.profiles.includes(p.id))}>${e(p.name)}</label>`);
   const custom=row.mode==='custom';
   return `<section><h3>投哪些视频</h3>
     <div class="ad-wrap">${radio('mode','auto','自动选',row)}${radio('mode','custom','自己选',row)}</div>
     <div class="ad-wrap">${custom?`<button type="button" data-videos>选视频（${row.videos.length}）</button>`:list.join('')}
+      ${custom&&store.white?.length?`<button type="button" data-white>选白号视频（挂车） · ${row.links.length}</button>`:''}
       <button type="button" data-creator>添加达人视频</button></div>
+    ${linked(row,store)}
     <small>${custom?'最多手选 50 条，视频须关联要推广的商品。':row.profiles.length?'从选中的账号中自动选择视频。':'未选账号，只使用商品图片。'}</small></section>`;
 }
 function single(row,store,stores,edit,prior){
@@ -84,6 +96,7 @@ function confirmation(rows,stores,prior){
     const products=p=>p.map(id=>store.products.find(x=>x.id===id)?.name+'（'+id+'）').join('、');
     return `<section data-plan-confirmation><h3>${e(store.name)} · ${e(store.accountName)}</h3>
       <p>${compare(row,'name')}</p><p>${scopeText(row)} ${row.scope==='some'?compare(row,'products',products):''} · ${mediaText(row)}</p>
+      ${linked(row,store)}
       <p>日预算 ${compare(row,'budget')} ${e(store.currency)} · ROI 目标 ${compare(row,'target',v=>v??'—')}</p>
       <p>${e(store.zone)} · 开始 ${dateText(row.start)||(prior?'创建时':'现在')} · 结束 ${compare(row,'end',v=>v.replace('T',' ')||'不设')}</p></section>`;
   }).join('');
@@ -121,9 +134,15 @@ function productPicker(dialog,store,row,limit,draw,warn,done){
   render();
 }
 
-export function planDialog({dialog,mode,setup,draw,submit,warn,alive}){
+export function planDialog({dialog,mode,setup,draw,submit,warn,alive,originVideo}){
   const edit=mode==='edit',batch=mode==='multi',prior=setup.plan;
-  let stores=setup.stores,store=edit?stores[0]:null,draft=edit?asDraft(selectedPlan(prior)):null;
+  const selectable=source=>originVideo?source.filter(s=>s.white?.some(v=>v.id===originVideo)):source;
+  let stores=selectable(setup.stores),store=edit?stores[0]:null,draft=edit?asDraft(selectedPlan(prior)):null;
+  if(originVideo&&!stores.length){
+    draw('<p role="alert">未找到这条视频的挂车权限，请从发布记录核对账号和广告户。</p>','<button type="button" data-close>关闭</button>');
+    return;
+  }
+  const hint=originVideo?'<p>先选要投的店铺，再选商品和这条已发布的白号视频。确认创建前不会挂商品。</p>':'';
   const rows=batch?stores.map(s=>({...asDraft(newPlan(s,setup.now)),include:false})):[];
   const common={budget:'',target:'',timed:false,ending:false,start:'',end:''};
   const at=q=>dialog.querySelector(q);
@@ -144,7 +163,7 @@ export function planDialog({dialog,mode,setup,draw,submit,warn,alive}){
         if(ids.errors.length)return warn('请检查商品 ID · '+ids.errors.slice(0,3).join('、'));
         row.products=ids.ids;
       }else row.products=[];
-      if(row.mode==='auto')row.videos=[];else row.profiles=[];
+      if(row.mode==='auto'){row.videos=[];row.links=[];}else row.profiles=[];
       row.start=time.timed?time.start:'';
       row.end=time.ending?time.end:'';
       row.budget=editValue('budget',row.budget);
@@ -163,7 +182,7 @@ export function planDialog({dialog,mode,setup,draw,submit,warn,alive}){
     at('[data-plan-back]').focus();
   }
   function form(keep=false){
-    draw(batch?multi(rows,stores,common):single(draft,store,stores,edit,prior),close+
+    draw(batch?multi(rows,stores,common):(!store?hint:'')+single(draft,store,stores,edit,prior),close+
       next(edit?'预览修改':batch?'预览创建（'+rows.filter(s=>s.include).length+'）':'预览创建',batch?!rows.some(r=>r.include):!store),keep);
     const bind=(selector,fn,event='onclick')=>{const control=at(selector);if(control)control[event]=fn;};
     for(const input of dialog.querySelectorAll('[data-field]')){
@@ -177,9 +196,20 @@ export function planDialog({dialog,mode,setup,draw,submit,warn,alive}){
         }
       };
     }
+    function chooseWhite(initial=''){
+      if(draft.scope==='some'&&!draft.products.length)return warn('请先指定商品，再选白号视频。');
+      whitePicker({dialog,draw,warn,store,row:draft,initial,
+        onDone:links=>{draft.links=links;form();},onCancel:()=>form()});
+    }
     bind('[name=planStore]',({target})=>{
       store=stores.find(s=>s.id===target.value);
       draft=store?asDraft(newPlan(store,setup.now)):null;
+      if(originVideo&&draft){
+        draft.mode='custom';
+        if(store.all)return chooseWhite(originVideo);
+        form();
+        return warn('这家店请先指定商品，再选白号视频。');
+      }
       form();at('[name=planStore]').focus();
     },'onchange');
     bind('[data-plan-next]',preview);
@@ -209,10 +239,11 @@ export function planDialog({dialog,mode,setup,draw,submit,warn,alive}){
     };
     bind('[data-products]',()=>productPicker(dialog,store,draft,edit?planLimits.editing:planLimits.products,draw,warn,()=>form()));
     bind('[data-videos]',()=>videoPicker(dialog,store,draft,setup.now,draw,warn,()=>form()));
+    bind('[data-white]',()=>chooseWhite(draft.links.length?'':originVideo));
     bind('[data-creator]',()=>creatorPanel(dialog,store,draw,submit,()=>form(),async read=>{
       const fresh=await read();
       if(!alive())return;
-      stores=fresh.stores;store=stores.find(s=>s.id===draft.shop);setup.now=fresh.now;
+      stores=selectable(fresh.stores);store=stores.find(s=>s.id===draft.shop);setup.now=fresh.now;
       form();
     }));
   }

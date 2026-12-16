@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-16 · 总表 02、07、29。** [已发布视频挂商品与转广告](operations-same-account-handoff.md#ops-white-video)通过[本机验收](ui-acceptance-checklist.md#ops-white-video)，202 完成，累计 127，剩 79 项。203 真实历史仍待证。
+
 **2026-12-16 · 总表 02、07、29。** [新建计划与素材](operations-same-account-handoff.md#ops-ad-create)通过[本机验收](ui-acceptance-checklist.md#ops-ad-create)，187～189 完成，累计 126，剩 80 项。平台授权和回执待核。
 
 **2026-12-16 · 总表 02、07、29。** [商务中心关系](operations-same-account-handoff.md#ops-ads-bc)对照官网完成 185 的[本机模拟验收](ui-acceptance-checklist.md#ops-ads-bc)。累计 123 项，余 83 项。真实扫码与绑定未接。

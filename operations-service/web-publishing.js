@@ -206,7 +206,9 @@ function accountChooser(ctx) {
   });
 }
 
-export async function mountPublishing(root,tab,state,{request,openDialog,expired}) {
+import {loadPostHistory} from './web-ad-posts.js';
+
+export async function mountPublishing(root,tab,state,{request,openDialog,expired,showHistory=false}) {
   if(state.pending)await state.pending;
   if(!root.isConnected)return;
   let recentTopics=[];
@@ -269,6 +271,7 @@ export async function mountPublishing(root,tab,state,{request,openDialog,expired
   else {
     accountChooser(ctx);
     state.disposePublishing=mountVideoEditor(ctx);
+    if(showHistory)void loadPostHistory(ctx);
   }
   root.removeAttribute('aria-busy');
 }

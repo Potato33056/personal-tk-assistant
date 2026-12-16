@@ -20,6 +20,7 @@ import {initialCampaigns,advertisingReport} from './advertising-samples.mjs';
 import {mockAdChanges} from './advertising-changes.mjs';
 import {centerReport} from './advertising-centers.mjs';
 import {createAdStudio} from './advertising-studio.mjs';
+import {publicationDirectory,publicationHistory} from './advertising-posts.mjs';
 import {productFlags,productSchema,productSync} from './product-sync.mjs';
 import {badgeRows,changeKeyword,productPage,webRiskCounts} from './product-risk.mjs';
 
@@ -272,11 +273,12 @@ export async function createOperationsService({db, webOrigin, username, password
   const localPublishing=localMarkers && publishSamples===true;
   const campaigns=localMarkers&&adsSamples===true?initialCampaigns(now()):null;
   const adChanges=campaigns?mockAdChanges(campaigns):null;
-  const studio=campaigns?createAdStudio(campaigns,now()):null;
   if(localPublishing){
     await seedPublishing(db);
     await seedPostingTimes(db);
   }
+  const published=localPublishing&&campaigns?publicationDirectory((await publishingProfiles(db)).accounts):null;
+  const studio=campaigns?createAdStudio(campaigns,now(),published):null;
   if (username && password) {
     await db.query('INSERT INTO operations_owner (singleton, username, password_hash) VALUES (1, $1, $2) ON CONFLICT DO NOTHING',
       [username, passwordHash(password)]);
@@ -298,6 +300,7 @@ export async function createOperationsService({db, webOrigin, username, password
       'web-ad-batch-model','web-ad-batch',
       'web-bc-model','web-bc',
       'web-ad-studio-model','web-ad-studio','web-ad-plan','web-ad-videos',
+      'web-ad-posts',
       'web-publish-model','web-publishing','web-video-model','web-video-reader','web-video-cover','web-video-editor',
       'web-video-data','web-video-stats','web-video-workbook','web-posting-time','web-posting-controls',
       'web-posting-list','web-posting-settings','web-posting-music','web-posting-sound'].map(name =>
@@ -427,6 +430,7 @@ export async function createOperationsService({db, webOrigin, username, password
           return json(200,result);
         }
         if(localPublishing&&pathname==='/api/v1/publishing/accounts')return json(200,await publishingProfiles(db));
+        if(published&&pathname==='/api/v1/publishing/records')return json(200,publicationHistory(published));
         if(localPublishing&&pathname==='/api/v1/publishing/times')return json(200,await postingTimes(db,now));
         throw fail(404, '接口不存在。');
       }

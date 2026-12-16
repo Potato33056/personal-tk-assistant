@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-white-video"></a>
+
+## 2026-12-16 · 已发视频转计划与挂商品
+
+[第三十一批](operations-phase1-progress.md#review-white-video) · [范围](operations-same-account-handoff.md#ops-white-video)。1279 项离线通过，无跳过。隔离广告 23 项和原有发布 9 项通过。
+
+- 九条模拟发布记录，五条有入口。两号同昵称按独立权限隔离。已发布无绑定、仅到草稿箱、传输中和失败无入口。手改编号、店铺和广告户、重复参数、重复选择同条、超出 50 条均核对。切换店铺清掉上家选择，受限商品不能勾。
+- 从美区发布记录给两条不同视频分别选商品，确认前写入零次，确认后一次。核对素材中商品名称和未知成本。已有计划仅可在正确广告户挂，同编号另一广告户无入口。泰区店铺先指定商品再选白号。320～1440 像素均验过。发布回归覆盖深浅、密度、排期、音乐、封面、账号冲突、带图导出。
+- 截图 `reports/operations-advertising-lS4r3E/linked-history.png`、`link-product-390.png`、`link-preview.png`。验收日志 `reports/ops-1216-paired/white-{all1,model2,ui1,pub1}.log`。公开控件 `reports/ops-evidence-1216-1625/ui-ads-white-{ce,cf,cg,ch}.log`。只用本机数据。
+
 <a id="ops-ad-create"></a>
 
 ## 2026-12-16 · 广告单建、批建、编辑和视频素材

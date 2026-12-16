@@ -31,7 +31,7 @@ export function campaignSamples(now){
 export function campaignDetails(plan,store){
   const scope=plan.sample==='missing'||plan.shop==='s4'||plan.seed%2===0?'some':'all';
   return {scope,start:'',end:'',products:scope==='some'?store.products.slice(0,2).map(p=>p.id):[],
-    mode:'auto',profiles:store.profiles.map(p=>p.id),videos:[]};
+    mode:'auto',profiles:store.profiles.map(p=>p.id),videos:[],links:[]};
 }
 const statuses=['live','test','queued','idle','old','rejected','unusable','auth','auth','removed','unknown','auth'];
 export function initialMaterials(plan,store,detail,now){
@@ -40,7 +40,9 @@ export function initialMaterials(plan,store,detail,now){
     !videoReason(v,detail.products,now)&&(detail.mode==='custom'?detail.videos.includes(v.id):
       store.profiles.some(p=>p.name===v.author&&detail.profiles.includes(p.id)))):store.videos;
   if(detail.mode==='auto'&&!detail.profiles.length)return [];
-  return source.map((v,index)=>({id:v.id,title:v.title,author:v.author,
+  const linked=detail.links.map(pair=>store.white.find(v=>v.id===pair.video));
+  return [...source,...linked].map((v,index)=>({id:v.id,title:v.title,author:v.author,
+    attached:detail.links.find(l=>l.video===v.id)?.product??null,
     status:fresh?'queued':statuses[index],pending:null,until:null}));
 }
 
@@ -64,7 +66,7 @@ export function measureMaterials(plan,list,range,now){
   const allocate=(amount,weight,scale=100)=>amount===null?null:Math.floor(Math.round(amount*scale)*weight/100)/scale;
   const rows=list.map(({until,...v},i)=>{
     const weight=[40,20,10,5,4,3,2,null,null,1,null,null][i]??null;
-    if(weight===null||plan.sample==='created')return {...v,cost:null,orders:null,revenue:null,roi:null};
+    if(weight===null||plan.sample==='created'||v.attached)return {...v,cost:null,orders:null,revenue:null,roi:null};
     const cost=allocate(total.cost,weight),orders=allocate(total.orders,weight,1);
     const revenue=orders===null?null:orders?Math.floor(total.revenue*100*orders/total.orders)/100:0;
     return {...v,cost,orders,revenue,roi:cost>0&&revenue!==null?revenue/cost:null};
