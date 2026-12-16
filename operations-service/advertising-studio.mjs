@@ -160,5 +160,11 @@ export function createAdStudio(campaigns,initialTime,published=null){
     if(!receipts.has(input.id))receipts.set(input.id,{result:{sample:true,id:input.id,state:'notApplied',rows:[]}});
     return structuredClone(receipts.get(input.id).result);
   }
-  return {read,apply,review,settle};
+  // Rule previews must not acknowledge pending changes, even if the clock
+  // has passed their due time. Only a regular refresh observes settlement.
+  function trialMaterials(p,range,stamp){
+    const key=identity(p);
+    return {mode:details.get(key).mode,rows:measureMaterials(p,media.get(key),range,stamp).rows};
+  }
+  return {read,apply,review,settle,trialMaterials};
 }

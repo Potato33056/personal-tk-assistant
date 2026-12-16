@@ -10,6 +10,7 @@ import {productAction} from './web-products.js';
 import {mountSelection} from './web-selection.js';
 import {mountPublishing} from './web-publishing.js';
 import {mountAdvertising} from './web-advertising.js';
+import {mountRules} from './web-rules.js';
 import {mountCenters} from './web-bc.js';
 import {createUiAppearance} from './ui-appearance.js';
 import {demoExportGuide,installShell} from './web-shell.js';
@@ -197,6 +198,8 @@ function render(catalogMessage = '', ready) {
   const adTools={request,openDialog,expired:()=>signedOut('网页登录已失效，请重新登录。')};
   if(ads&&!data.guest)void mountAdvertising(ads,adState,adTools,view.advertiser,view.hang);
   if(center&&!data.guest)void mountCenters(center,adState,adTools);
+  const rules=host.querySelector('[data-ad-rules]');
+  if(rules&&!data.guest)void mountRules(rules,adState,adTools);
   const publisher=host.querySelector('[data-publishing]');
   if(publisher&&!data.guest)void mountPublishing(publisher,view.tab,publishingState,
     {...adTools,showHistory:data.advertisingSample===true});

@@ -43,7 +43,8 @@ export function initialMaterials(plan,store,detail,now){
   const linked=detail.links.map(pair=>store.white.find(v=>v.id===pair.video));
   return [...source,...linked].map((v,index)=>({id:v.id,title:v.title,author:v.author,
     attached:detail.links.find(l=>l.video===v.id)?.product??null,
-    status:fresh?'queued':statuses[index],pending:null,until:null}));
+    status:fresh?'queued':statuses[index],pending:null,until:null,
+    ...(!fresh&&plan.account==='8102'&&plan.id==='11001'&&index===9?{removedByRule:true}:{})}));
 }
 
 // A recorded action only becomes effective on a later observation. This
@@ -53,6 +54,7 @@ export function settleMaterials(list,plan,now){
   for(const item of list){
     if(!item.pending||item.until>now)continue;
     item.status=item.pending==='remove'?'removed':'queued';
+    delete item.removedByRule;
     item.pending=null;item.until=null;
     changed=true;
   }

@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[本机广告规则](notes/operations-same-account-handoff.md#ops-rules)可从广告计划分配规则组，或在 `/tk/ads/rules` 使用新手模板和保本参数。仅限显式开启广告样例的本机模拟服务。预览不写记录，试运行不修改广告。
+
 [已发布视频转广告](notes/operations-same-account-handoff.md#ops-white-video)需要本机同时开启发布与广告样例。发视频页底部可从模拟发布记录进入新建，先选店与商品，核对白号视频后再确认。没有接入真实投放或发布。
 
 [新建、批建和管理广告素材](notes/operations-same-account-handoff.md#ops-ad-create)仅显式开启本机广告样例后可用。按店选商品、达人授权演练、单视频指标和移除加回均无平台写入。

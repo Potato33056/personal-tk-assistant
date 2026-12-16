@@ -20,6 +20,7 @@ import {initialCampaigns,advertisingReport} from './advertising-samples.mjs';
 import {mockAdChanges} from './advertising-changes.mjs';
 import {centerReport} from './advertising-centers.mjs';
 import {createAdStudio} from './advertising-studio.mjs';
+import {createRuleSamples} from './advertising-rules.mjs';
 import {publicationDirectory,publicationHistory} from './advertising-posts.mjs';
 import {productFlags,productSchema,productSync} from './product-sync.mjs';
 import {badgeRows,changeKeyword,productPage,webRiskCounts} from './product-risk.mjs';
@@ -279,6 +280,7 @@ export async function createOperationsService({db, webOrigin, username, password
   }
   const published=localPublishing&&campaigns?publicationDirectory((await publishingProfiles(db)).accounts):null;
   const studio=campaigns?createAdStudio(campaigns,now(),published):null;
+  const rules=studio?createRuleSamples(campaigns,studio,now()):null;
   if (username && password) {
     await db.query('INSERT INTO operations_owner (singleton, username, password_hash) VALUES (1, $1, $2) ON CONFLICT DO NOTHING',
       [username, passwordHash(password)]);
@@ -293,6 +295,7 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/web-selection.css','./web-selection.css','text/css; charset=utf-8'],
     ['/web-publishing.css','./web-publishing.css','text/css; charset=utf-8'],
     ['/web-advertising.css','./web-advertising.css','text/css; charset=utf-8'],
+    ['/web-rules.css','./web-rules.css','text/css; charset=utf-8'],
     ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups',
@@ -300,6 +303,7 @@ export async function createOperationsService({db, webOrigin, username, password
       'web-ad-batch-model','web-ad-batch',
       'web-bc-model','web-bc',
       'web-ad-studio-model','web-ad-studio','web-ad-plan','web-ad-videos',
+      'web-rule-model','web-rule-templates','web-rule-form','web-rule-presets','web-rule-scope','web-rule-log','web-rule-editor','web-rules',
       'web-ad-posts',
       'web-publish-model','web-publishing','web-video-model','web-video-reader','web-video-cover','web-video-editor',
       'web-video-data','web-video-stats','web-video-workbook','web-posting-time','web-posting-controls',
@@ -445,7 +449,14 @@ export async function createOperationsService({db, webOrigin, username, password
       if(studio&&pathname==='/api/v1/advertising/report'){
         const stamp=now();
         studio.settle(stamp);
-        return json(200,advertisingReport(campaigns,input,stamp));
+        return json(200,rules.addMembership(advertisingReport(campaigns,input,stamp)));
+      }
+      if(rules&&pathname==='/api/v1/advertising/rules')return json(200,rules.read(input));
+      if(rules&&pathname==='/api/v1/advertising/rules-preview')return json(200,rules.preview(input,now()));
+      if(rules&&(pathname==='/api/v1/advertising/rules-change'||pathname==='/api/v1/advertising/rules-receipt')){
+        const auth=await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[hash(cookie)]);
+        if(!(auth.rows[0]?.expires_at>now()))throw fail(401,'请重新登录星轨。');
+        return json(200,pathname.endsWith('/rules-change')?rules.apply(input,now()):rules.review(input));
       }
       if(campaigns&&pathname==='/api/v1/advertising/center')return json(200,centerReport(input));
       if(studio&&pathname==='/api/v1/advertising/studio')return json(200,studio.read(input,now()));

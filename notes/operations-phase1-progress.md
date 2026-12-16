@@ -227,6 +227,15 @@
 - 按[官网 v2.8 更新](https://www.91jiguang.com/changelog?product=hub)、[发布页](https://vi.91jiguang.com/tk/ads/publish)和[广告页](https://vi.91jiguang.com/tk/ads)公开入口，只为具备挂车关系的已发布视频提供转入入口，收件箱草稿、传输中和失败等不开放。进入编辑、预览、取消均不创建。
 - [交接](operations-same-account-handoff.md#ops-white-video)与[验收](ui-acceptance-checklist.md#ops-white-video)记录 9 条模拟历史及两种入口。真实账号、授权、挂商品回执和投放未接，真实记录的保留条件与发布 ID 仍待核。
 
+<a id="review-rules"></a>
+
+## 第三十二批 · 广告规则模板、试运行和记录
+
+2026-12-16。191、192 按本机试运行与模板范围通过，累计 129 项，剩 77 项。190 已能配置条件和范围，真实执行及冲突顺序仍为部分实现。193 保留缺少原版依据。
+
+- 按[官网规则页](https://vi.91jiguang.com/tk/ads/rules)、[广告页](https://vi.91jiguang.com/tk/ads)与[更新记录](https://www.91jiguang.com/changelog?product=hub)区分新手模板、按自己的数字生成规则和单条模板。整店与单计划按广告户和币种核对，旧户排除，大促单独选择。视频区分自动选择、手动指定、移除来源与等待生效。
+- 本机不开自动检查。预览不写记录，手动试跑在同一快照独立判断，记录预计动作、失败原因和建议。保留可疑冲突与数据未知，历史示例单列，无真实回执。详见[交接](operations-same-account-handoff.md#ops-rules)及[验收](ui-acceptance-checklist.md#ops-rules)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

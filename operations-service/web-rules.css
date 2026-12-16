@@ -1,0 +1,75 @@
+/* Reuse the advertising page's workspace, table and dialog tokens. */
+.operations .rule-work [hidden],.operations .rule-block:empty,.operations [data-rule-notice]:empty {display:none}
+.operations .rule-work :is(h3,small,p),.operations .web-rule-editor {overflow-wrap:anywhere}
+.operations .rule-work h3 small {font-weight:400}
+.operations [data-rule-notice],.operations .rule-guide {
+  background:var(--accent-wash);padding:var(--web-gap);border-radius:var(--xg-control-radius)
+}
+.operations .rule-empty {min-height:164px;align-content:center;text-align:center}
+.operations .rule-status,.operations [data-result=hit] .rule-status {color:var(--accent);font-weight:600}
+.operations .rule-alert,.operations [data-result=unknown] .rule-status {color:var(--xg-warning)}
+.operations [data-result=failed] .rule-status {color:var(--danger)}
+.operations [data-result=executed] .rule-status {color:var(--good)}
+.operations [data-result=miss] .rule-status,.operations [data-result=skip] .rule-status {color:var(--muted)}
+.operations .ad-work .rule-list {overflow:auto;max-height:58dvh}
+.operations .ad-work .rule-list table {min-width:800px}
+.operations .ad-work .rule-list td {white-space:normal;overflow-wrap:anywhere;max-width:280px}
+.operations .rule-list td:last-child:has(button) {min-width:208px}
+.operations .rule-list td:has(input) {width:40px}
+.operations .ad-work .rule-list tr:has(:checked) {background:var(--accent-wash)}
+.operations .ad-work .rule-records td:nth-child(2) {min-width:150px}
+.operations .ad-work .rule-records td:nth-child(3) {min-width:180px}
+.operations .ad-work .rule-records td:nth-child(4) {min-width:88px}
+.operations .ad-work .rule-records td:last-child {min-width:190px}
+.operations .ad-work .rule-records td summary {color:var(--accent)}
+.operations .web-rule-editor {width:min(960px,calc(100vw - 20px))}
+.operations .web-rule-confirm {width:min(420px,calc(100vw - 20px))}
+.operations :is(.web-rule-editor,.web-rule-confirm) :is(.web-content,.rule-block:not(:empty),[data-scope-detail]) {
+  display:grid;gap:var(--web-gap);grid-template-columns:minmax(0,1fr);min-width:0;align-content:start
+}
+.operations .web-rule-editor :is(label,input:not([type=checkbox]),select,.rule-condition,.rule-shop) {
+  min-width:0;max-width:100%
+}
+.operations .web-rule-editor label:not(.rule-tick) {display:grid;gap:4px;min-width:0;align-content:start}
+.operations .web-rule-editor label:not(.rule-tick) :is(input,select) {width:100%}
+.operations .web-rule-editor .rule-block:not(:empty) {border-top:1px solid var(--line);padding-top:var(--web-gap)}
+.operations .web-rule-editor :is(.rule-guide,.rule-grid,.rule-plan-list,.rule-condition) {
+  display:grid;align-items:end;min-width:0;gap:var(--web-gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr))
+}
+.operations .web-rule-editor .rule-condition {grid-template-columns:1.6fr 1fr .8fr 1fr auto}
+.operations .web-rule-editor .rule-guide {grid-template-columns:minmax(120px,170px) 1fr;align-items:center}
+.operations .web-rule-editor .rule-guide p {margin-top:4px}
+.operations .web-rule-editor .rule-starter {
+  display:grid;gap:8px;grid-template-columns:minmax(0,1fr);background:var(--soft);
+  border-radius:var(--xg-control-radius);padding:var(--web-gap);border:1px solid var(--line)
+}
+.operations .web-rule-editor .rule-starter:has([data-enabled]:checked) {
+  border-inline-start:3px solid var(--accent);padding-inline-start:calc(var(--web-gap) - 2px)
+}
+.operations .web-rule-editor [data-template] [data-param=roi] {border-color:var(--xg-warning)}
+.operations .web-rule-editor .rule-starter .rule-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr))}
+.operations .web-rule-editor :is(.rule-starter select,[data-scope-search]) {width:min(100%,164px)}
+.operations .ad-work .rule-tick {
+  display:flex;align-items:center;gap:8px;min-width:0;min-height:var(--xg-control-height,36px);cursor:pointer
+}
+.operations .ad-work .rule-tick :is(input[type=checkbox],select) {flex:none}
+.operations .ad-work .rule-tick :is(small,span) {display:block}
+.operations .web-rule-editor .rule-scope {max-height:36dvh;overflow:auto;border:1px solid var(--line);border-radius:var(--xg-control-radius)}
+.operations .web-rule-editor .rule-shop {padding:var(--web-gap)}
+.operations .web-rule-editor .rule-shop+.rule-shop {border-top:1px solid var(--line)}
+.operations .web-rule-editor .rule-plan-list {align-items:stretch;gap:6px;margin-top:6px;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr))}
+.operations .web-rule-editor .rule-plan-list .rule-tick {padding:6px;border-radius:var(--xg-control-radius)}
+.operations .web-rule-editor .rule-plan-list .rule-tick:has(:checked) {background:var(--accent-wash)}
+.operations .web-rule-editor [data-scope-total] {color:var(--accent)}
+.operations .web-rule-editor [data-generation] ol {display:grid;gap:10px;padding-inline-start:22px}
+.operations .web-rule-editor [data-generation] small {display:block}
+.operations .web-rule-editor footer {flex-wrap:wrap;justify-content:flex-end}
+.operations .web-rule-editor footer [role=alert] {flex:1 1 180px;padding-inline-end:6px}
+.operations .web-rule-editor .rule-records {max-height:34dvh}
+@media(max-width:720px){
+  .operations .web-rule-editor .rule-condition {grid-template-columns:repeat(2,minmax(0,1fr));padding-bottom:10px;border-bottom:1px solid var(--line)}
+  .operations .web-rule-editor .rule-guide {grid-template-columns:minmax(0,1fr)}
+  .operations .web-rule-editor .rule-starter select {width:100%}
+  .operations .web-rule-editor footer [role=alert] {flex-basis:100%}
+  .operations .web-rule-editor .rule-starter .rule-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr))}
+}

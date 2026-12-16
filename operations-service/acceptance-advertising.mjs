@@ -13,6 +13,7 @@ import {exerciseAdBatch} from '../tests/operations-ad-change-flow.mjs';
 import {exerciseCenters} from '../tests/operations-ad-center-flow.mjs';
 import {exerciseStudio} from '../tests/operations-ad-studio-flow.mjs';
 import {exercisePostLink} from '../tests/operations-ad-posts-flow.mjs';
+import {exerciseRules} from '../tests/operations-ad-rules-flow.mjs';
 
 const origin='http://127.0.0.1:18441',base=origin+'/tk/ads';
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
@@ -38,6 +39,15 @@ test('183/186: explicit loopback sample requires a website login, never a device
     await a.request('advertising/center',{origin:web.origin},{center:''},401);
     await a.request('device/advertising/center',device,{center:'9101'},404);
     await a.request('advertising/center/bind',web,{center:'9101'},404);
+    for(const suffix of ['rules','rules-preview','rules-change','rules-receipt']){
+      const route='advertising/'+suffix;
+      await a.request(route,web,{},enabled?suffix==='rules'?200:400:404);
+      await a.request(route,{origin:web.origin},{},401);
+      await a.request(route,{...web,origin:'https://other.invalid'},{},403);
+      await a.request('device/'+route,device,{},404);
+      await a.request(route,web,undefined,404);
+    }
+    await a.request('advertising/rules-execute',web,{},404);
     for(const name of ['studio','submit','receipt']){
       const route='advertising/'+name;
       const body=name==='studio'?{}:name==='submit'?{id:randomUUID(),action:'authorize',rows:[{account:'8101',shop:'s1',code:'expired'}]}:{id:randomUUID()};
@@ -88,13 +98,13 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
   t.after(()=>browser.close());
   const context=await browser.newContext({locale:'zh-CN',serviceWorkers:'block',viewport:{width:1440,height:900}});
   const errors=[],calls=[];
-  let hook,adjustHook,centerHook,studioHook;
+  let hook,adjustHook,centerHook,studioHook,ruleHook;
   await context.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method(),path=url.pathname;
     const read=method==='GET'&&(!path.startsWith('/api/')||path==='/api/v1/overview'||
       /^\/api\/v1\/publishing\/(accounts|times|records)$/.test(path));
     const write=method==='POST'&&['/api/v1/login','/api/v1/logout',api+'report',api+'adjust',api+'review',api+'center',
-      api+'studio',api+'submit',api+'receipt'].includes(path);
+      api+'studio',api+'submit',api+'receipt',api+'rules',api+'rules-preview',api+'rules-change',api+'rules-receipt'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     if(path.startsWith('/api/'))calls.push(method+' '+path);
@@ -106,6 +116,7 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
     });
     if(path===api+'report'&&hook&&await hook(route,reply,JSON.parse(input)))return;
     if(path===api+'center'&&centerHook&&await centerHook(route,reply,JSON.parse(input)))return;
+    if(path.startsWith(api+'rules')&&ruleHook&&await ruleHook(route,reply,JSON.parse(input)))return;
     if([api+'adjust',api+'review'].includes(path)&&adjustHook&&await adjustHook(route,reply,JSON.parse(input)))return;
     if([api+'studio',api+'submit',api+'receipt'].includes(path)&&studioHook&&await studioHook(route,reply,JSON.parse(input)))return;
     await route.fulfill(reply);
@@ -278,6 +289,7 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
   await exerciseStudio(t,{page,context,base,api,ready,at,calls,choose,fit,shot,intercept:f=>{studioHook=f;},
     advance:ms=>{sampleNow+=ms;}});
   await exercisePostLink(t,{page,base,api,ready,at,calls,fit,shot});
+  await exerciseRules(t,{page,base,api,ready,at,calls,choose,fit,shot,intercept:f=>{ruleHook=f;}});
   await t.test('Expired session discards sample views',async()=>{
     await context.clearCookies();
     await at('[data-ad-reload]').click();

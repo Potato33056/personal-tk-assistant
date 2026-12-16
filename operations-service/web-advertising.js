@@ -5,6 +5,7 @@ import {dailyGraph,graphCursor} from './web-ad-chart.js';
 import {batchTools,pageCheck,planCheck,planToggle,startBatch} from './web-ad-batch.js';
 import {startStudio,createButtons,planButtons} from './web-ad-studio.js';
 import {pageUrl} from './web-filters.js';
+import {assignFromAds} from './web-rules.js';
 
 const selected=(a,b)=>a===b?' selected':'';
 const labels=(data,key,match)=>data[key].find(s=>s.id===match)?.name||'—';
@@ -109,7 +110,7 @@ function planTable(data,s,view) {
     const money=data.mixed?p.currency:'';
     return `<tr data-ad-plan="${e(identity(p))}"><td>${planCheck(p,s)}</td><td><b>${e(p.name)}</b><small>${e(p.id)}${sub}</small></td>
       <td>${e(labels(data,'shops',p.shop))}</td>${multi?'<td>'+e(labels(data,'accounts',p.account))+'</td>':''}
-      <td><span class="ad-status ad-${p.state}">${stateLabels[p.state]}</span></td><td>—</td>
+      <td><span class="ad-status ad-${p.state}">${stateLabels[p.state]}</span></td><td>${p.ruleGroups?.length?p.ruleGroups.map(e).join('<br>'):'—'}</td>
       ${planMetrics.map(([key])=>num(key,p[key],money)).join('')}
       <td>${p.syncedAt?e(when(p.syncedAt)):'还没同步过'}</td><td><div class="ad-wrap">${planToggle(p)}${planButtons(p,data)}</div></td></tr>`;
   });
@@ -313,6 +314,15 @@ export async function mountAdvertising(root,state,{request,expired,openDialog},a
     }
   });
   const service={openDialog,request,expired,refresh,listen};
+  listen('click',event=>{
+    const button=event.target.closest('[data-ad-assign]');
+    if(!button||button.disabled)return;
+    const notice=msg=>{
+      const panel=at('[data-ad-receipt]');
+      if(panel)panel.textContent=msg;
+    };
+    void assignFromAds(root,state,button,[...s.chosen],service,notice);
+  });
   const syncBatch=startBatch(root,state,s,()=>data,{...service,onSync:()=>syncStudio()});
   const syncStudio=startStudio(root,state,()=>data,{...service,batchSync:syncBatch,hang});
   await refresh();

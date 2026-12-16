@@ -27,6 +27,7 @@ export function batchTools(view,s) {
   return `<div class="ad-wrap ad-tools" role="group" aria-label="批量修改">
     <span data-ad-picked>${n?'已选 '+n+' 个计划':'勾选计划后可批量修改'}</span>
     ${Object.entries(adActions).map(([action,text])=>button(action,text,!n)).join('')}
+    <button type="button" data-ad-assign${disable(!n)}>放进规则组</button>
     <button type="button" data-ad-clear${disable(!n)}>取消选择</button>
   </div>`;
 }
@@ -128,7 +129,7 @@ export function startBatch(root,state,s,getData,{openDialog,request,expired,refr
     const picked=at('[data-ad-picked]');
     if(picked)picked.textContent=n?'已选 '+n+' 个计划':'勾选计划后可批量修改';
     for(const input of root.querySelectorAll('[data-ad-select]'))input.checked=s.chosen.has(input.dataset.adSelect);
-    for(const b of root.querySelectorAll('[data-ad-operation]'))b.disabled=locked||!n;
+    for(const b of root.querySelectorAll('[data-ad-operation],[data-ad-assign]'))b.disabled=locked||!n;
     for(const b of root.querySelectorAll('[data-ad-toggle]'))b.disabled=locked;
     if(at('[data-ad-clear]'))at('[data-ad-clear]').disabled=!n;
     const check=at('[data-ad-all]');

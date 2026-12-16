@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-rules"></a>
+
+## 2026-12-16 · 广告自动规则
+
+[第三十二批](operations-phase1-progress.md#review-rules) · [范围](operations-same-account-handoff.md#ops-rules)。离线 1296 项、广告隔离验收 27 项、发布 9 项、菜单 15 项通过，无跳过。
+
+- 模板默认值、三种生成入口、数值上下界、七个指标、六个比较符和最多五条件、账户日期、视频保留与恢复、冲突和归属均用模拟数据。此次专门核对未命中与权限不足同时出现时不记入日志。已提交的素材延迟 20 分钟，试跑跨过该时点也不主动结算。
+- 在 320～2560 像素核对明暗与两种密度。试跑前后广告提交次数相同。整店排除大促并包含新增计划，手选大促提示，旧广告户不可选，同编号不同广告户分开，增删组与批量启停、重载历史记录、丢失响应后核对、迟到请求和退出登录均验。普通服务、非回环、其他来源和插件接口不能操作。
+- 本机截图 `reports/operations-advertising-amXgRq/rule-starters.png`、`rule-generator-dark.png`、`rule-scope-390.png`、`rules-dark.png`、`rule-logs.png`。运行日志 `reports/ops-1216-paired/rules-{all1,ui2,pub2,menu2}.log`，公开表单核对 `reports/ops-evidence-1216-1625/ui-ads-rules-cj.log` 至 `ui-ads-rules-cq.log`。未请求真实投放或权限。
+
 <a id="ops-white-video"></a>
 
 ## 2026-12-16 · 已发视频转计划与挂商品

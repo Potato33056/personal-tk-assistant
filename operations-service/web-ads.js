@@ -30,6 +30,7 @@ export function adsMarkup(view,publishingSample=false,advertisingSample=false) {
   if(page==='ads/publish')body=publishing(tab||'',publishingSample);
   else if(page==='ads'&&advertisingSample)body=`<section class="ad-work" data-advertising aria-busy="true"><p role="status">正在读取模拟广告计划…</p></section>`;
   else if(page==='ads/bc'&&advertisingSample)body=`<section class="ad-work bc-work" data-ad-center aria-busy="true"><p role="status">正在读取模拟商务中心…</p></section>`;
+  else if(page==='ads/rules'&&advertisingSample)body=`<section class="ad-work rule-work" data-ad-rules aria-busy="true"><p role="status">正在读取本机规则…</p></section>`;
   else if(page==='ads/bc')body=`<div class="web-between"><p>查看已连接广告户所属的商务中心。</p>
     <button type="button" data-bc-refresh>${icon('sync',16)} 刷新</button></div>
     ${empty(page,'先在「TikTok 广告」里连接广告户','商务中心根据已连接的广告户显示。',
