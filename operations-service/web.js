@@ -215,7 +215,7 @@ document.querySelector('#nav-slot').addEventListener('click',event=>{
   navigate(a.href,a);
 });
 
-const pageControls = () => [...host.querySelectorAll('a,button,input,select')].filter(node=>!node.closest('dialog,.money-inline'));
+const pageControls = () => [...host.querySelectorAll('a,button,input,select')].filter(node=>!node.closest('dialog,.money-inline,[popover]'));
 const pageTables = () => [...host.querySelectorAll('.operations-scroll')].filter(node=>!node.closest('dialog,.money-inline'));
 const tablePositions = () => pageTables().map(node => [node.scrollLeft, node.scrollTop]);
 function restoreTables(positions) {
@@ -225,19 +225,43 @@ function restoreTables(positions) {
   });
 }
 
-function navigate(url, trigger) {
+function restoreFilters(draft,shopSearch) {
+  const form=host.querySelector('[data-ops-filter-form]');
+  if(!draft || !form)return;
+  for (const [key, value] of draft) {
+    const field = form.elements.namedItem(key);
+    if (field && field.type !== 'checkbox' && (!field.options || [...field.options].some(option => option.value === value))) field.value = value;
+  }
+  if (form.elements.unreplied) form.elements.unreplied.checked = draft.has('unreplied');
+  const search = form.querySelector('[data-search-shop]');
+  if (search && shopSearch) {
+    search.value = shopSearch;
+    search.dispatchEvent(new Event('input', {bubbles:true}));
+  }
+}
+
+function navigate(url, trigger, draft) {
   const source = trigger?.closest('dialog') ? host.querySelector('[data-return]') : trigger;
   const left = trigger?.closest('.operations-scroll')?.scrollLeft || 0;
   const top = window.scrollY;
-  history.replaceState({...history.state, navigationSession, top,
-    tables:tablePositions(),focus:pageControls().indexOf(source)},'');
-  history.pushState(null,'',url);
+  if (url!==location.pathname+location.search || trigger?.type!=='submit') {
+    history.replaceState({...history.state, navigationSession, top,
+      tables:tablePositions(),focus:pageControls().indexOf(source)},'');
+    history.pushState(null,'',url);
+  }
   render('', mayFocus => {
+    if (draft) restoreFilters(draft);
     if (mayFocus) focusDestination(trigger, left, top);
   });
 }
 
 function focusDestination(trigger, left, top) {
+  if(trigger?.matches('[data-shop-pin],[name=unreplied],[data-shop-trigger]')) {
+    const selector=trigger.matches('[data-shop-pin]')?'[name=keyword]':trigger.name==='unreplied'?'[name=unreplied]':'[data-shop-trigger]';
+    host.querySelector(selector)?.focus({preventScroll:true});
+    window.scrollTo(0,top);
+    return;
+  }
   if (trigger?.matches('[data-page-prev],[data-page-next]')) {
     const list = host.querySelector('.web-records,.money-stores,.catalog-table');
     if (list) {
@@ -250,7 +274,7 @@ function focusDestination(trigger, left, top) {
     host.querySelector('[data-publish-tab][aria-pressed=true]')?.focus({preventScroll:true});
     return;
   }
-  if (trigger?.matches('[data-money-filters] select,[data-money-size],[data-sort],.web-catalog select')) {
+  if (trigger?.matches('[data-money-filters] select,[data-money-size],[data-list-size],[data-sort],.web-catalog select')) {
     const {sort,table} = trigger.dataset;
     const replacement = sort ? [...host.querySelectorAll('[data-sort]')].find(n=>n.dataset.sort===sort && n.dataset.table===table) :
       [...host.querySelectorAll('select')].find(n=>n.name===trigger.name);
@@ -359,18 +383,7 @@ async function run(action, target) {
     render('', mayFocus => {
       if (positions) restoreTables(positions);
       if (preserve && mayFocus) window.scrollTo(0,previousTop);
-      const refreshed = host.querySelector('[data-ops-filter-form]');
-      if (!draft || !refreshed) return;
-      for (const [key, value] of draft) {
-        const field = refreshed.elements.namedItem(key);
-        if (field && field.type !== 'checkbox' && (!field.options || [...field.options].some(option => option.value === value))) field.value = value;
-      }
-      if (refreshed.elements.unreplied) refreshed.elements.unreplied.checked = draft.has('unreplied');
-      const search = refreshed.querySelector('[data-search-shop]');
-      if (search && shopSearch) {
-        search.value = shopSearch;
-        search.dispatchEvent(new Event('input', {bubbles:true}));
-      }
+      restoreFilters(draft,shopSearch);
     });
     status.textContent = shelf ? `已${target.binding.shelved ? '还原' : '搁置'} ${target.sites.length} 个站点。` : '';
   } catch (error) {
@@ -419,13 +432,30 @@ host.addEventListener('submit', event => {
   const fields = Object.fromEntries(new FormData(event.target));
   const {page, storeQuery, unreplied, storeKind} = scope.view;
   if(event.target.hasAttribute('data-catalog-query'))return navigate(pageUrl(page,{...scope.view,...fields,index:1}),event.submitter);
-  if (page === 'shops') Object.assign(fields,{shelved:scope.view.shelved,sort:scope.view.sort});
+  fields.size=scope.view.size;
+  // The shop menu pins a site that is independent of the editable search text.
+  if (page === 'shops') Object.assign(fields,{shop:scope.view.shop,shelved:scope.view.shelved,sort:scope.view.sort});
   if (page === 'violations') Object.assign(fields,{storeQuery,unreplied,storeKind});
   if (fields.dueDays) fields.sort = 'deadline';
   if (fields.sort && fields.sort===scope.view.sort && scope.view.direction) fields.direction=scope.view.direction;
   navigate(pageUrl(page,fields),event.submitter);
 });
 host.addEventListener('change', ({target})=>{
+  if (data && target.matches('[data-list-size]')) {
+    const v=scope.view;
+    const draft=new FormData(host.querySelector('[data-ops-filter-form]'));
+    return navigate(pageUrl(v.page,{...v,size:target.value,index:1}),target,draft);
+  }
+  if(data && target.form?.matches('[data-ops-filter-form]') &&
+      target.matches('[data-shop-pin],.web-picker [name=shop],input[name=unreplied]')) {
+    const v=scope.view;
+    const key=target.name||'shop';
+    const value=target.type==='checkbox' && !target.checked?'':target.value;
+    if(value===v[key])return;
+    const draft=new FormData(target.form);
+    const trigger=target.name==='shop'?target.form.querySelector('[data-shop-trigger]'):target;
+    return navigate(pageUrl(v.page,{...v,[key]:value,index:1}),trigger,draft);
+  }
   if(data && target.matches('.web-catalog select')){
     const v=scope.view,form=target.closest('form');
     return navigate(pageUrl(v.page,{...v,...(form?Object.fromEntries(new FormData(form)):{}),[target.name]:target.value,index:1}),target);
@@ -441,6 +471,7 @@ host.addEventListener('change', ({target})=>{
 });
 host.addEventListener('click', event => {
   if (!data) return;
+  if(event.target.closest('.web-picker,.web-copy-panel')) return;
   const anchor = event.target.closest('a[href]');
   if (anchor && anchor.origin === location.origin && !anchor.target && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey) {
     event.preventDefault();
@@ -506,7 +537,10 @@ host.addEventListener('click', event => {
     host.querySelector('[data-demo-toggle]')?.focus();
     return;
   }
-  if (button.hasAttribute('data-ops-reset')) return navigate(pageUrl(v.page,{shelved:v.shelved,tab:v.tab}),button);
+  if (button.hasAttribute('data-ops-reset')) {
+    const size=host.querySelector('[data-list-size]')?v.size:'';
+    return navigate(pageUrl(v.page,{shelved:v.shelved,tab:v.tab,size}),button);
+  }
   if (button.matches('[data-page-prev],[data-page-next]')) {
     return navigate(pageUrl(v.page,{...v,index:v.index+(button.hasAttribute('data-page-next')?1:-1)}),button);
   }

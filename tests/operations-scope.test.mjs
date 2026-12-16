@@ -47,7 +47,16 @@ test('76: website pagination keeps the 81st shop and all 51 saved records in sco
     assert.equal(page.metrics.due30.length, 51);
   }
   const html = render(pages[2]);
-  assert.match(html, /共 51 条 · 20 条\/页/);
+  assert.match(html, /共 51 条/);
+  assert.match(html, /<select [^>]*data-list-size[^>]*>\s*<option value="20" selected>20 条\/页/);
+  for (const size of [50,100]) {
+    const pages = Array.from({length:Math.ceil(51/size)}, (_,i) =>
+      view(shops,'violations',{dueDays:3,index:i+1,size:String(size)}));
+    assert.deepEqual(pages.flatMap(page=>page.visible.map(row=>row.record)),violations);
+    assert.equal(pages.at(-1).visible.length, size===50 ? 1 : 51);
+    assert.equal(view(shops,'shops',{size:String(size),index:2}).visible.at(-1),last);
+    assert.ok(render(pages.at(-1)).includes(`<option value="${size}" selected>${size} 条/页`));
+  }
   assert.match(html, /data-ops-record="51"/);
   assert.doesNotMatch(html, /data-ops-record="40"/);
 });

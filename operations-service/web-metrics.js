@@ -91,11 +91,13 @@ export function uniqueRecords(shop,type) {
 export function storeLabels(shop,demo=false) {
   const sample = demo && shop.sample;
   const banned = operatingStatus(shop)===3;
-  const limited = orderLimits(shop).relevant;
+  // In the sample an Indonesian store has a numeric cap, but is listed as
+  // normal. Do not infer an account status or a threshold from that example.
+  const limited = sample ? sample.limited : orderLimits(shop).relevant;
   const second = sample ? sample.second : null;
   const novice = sample ? sample.novice : null;
-  const normal = banned || limited || second ? false : second===false && operatingStatus(shop)===2 ? true : null;
-  return {banned,limited,second,novice,normal,accu:sample?.accu,attention:banned || limited || second || novice || false};
+  const normal = sample ? sample.normal : banned || limited ? false : null;
+  return {banned,limited,second,novice,normal,accu:sample?.accu,attention:banned || limited || second || false};
 }
 
 export function shopBoard(shops,demo=false) {

@@ -101,6 +101,22 @@ test('3 and 30 day appeal links sort eligible deadlines nearest first, separatel
   assert.deepEqual(find({dueDays:30, period:7}), ['first','end']);
 });
 
+test('113: the three verified lists offer 20, 50 and 100, clamp pages and reject other sizes',()=>{
+  const shops=Array.from({length:105},(_,i)=>shop(String(i),{violations:[{record_id:'r'+i}]}));
+  for(const page of ['shops','health','violations']){
+    for(const [size,count] of [[undefined,20],['20',20],['50',50],['100',100],['30',20],['1e2',20],['0',20]]) {
+      const first=scope(shops,page,{size});
+      assert.equal(first.visible.length,count);
+      const last=scope(shops,page,{size,index:999});
+      assert.equal(last.pageCount,Math.ceil(shops.length/count));
+      assert.equal(last.visible.length,5);
+      assert.equal(last.view.index,last.pageCount);
+      assert.deepEqual(last.visible,first.rows.slice(-5));
+    }
+  }
+  assert.equal(scope(shops,'home',{size:'100'}).visible.length,20);
+});
+
 test('creation periods include the lower boundary, reject future and missing dates and allow only listed windows', () => {
   const shops = [shop('a', {violations:[
     ...[90,91,30,7,0,-1].map(age => ({record_id:age, create_time:(now - age * day) / 1000})),

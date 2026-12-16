@@ -142,9 +142,10 @@ test('87: report available scores separately from successful violation or review
   assert.equal(scope(shops).metrics.withHealth,2);
 });
 
-test('demo summary shows partial link coverage and two quota examples without changing health data', () => {
+test('demo shows seven link totals while a missing observation remains missing', () => {
   const shops = demoShops(now);
-  assert.deepEqual(linkTotals(shops),{total:'295', known:6, retained:0});
-  assert.deepEqual(scope(shops,{tag:'order_limited'}).rows.map(s=>s.region),['MY','PH']);
+  assert.deepEqual(linkTotals(shops),{total:'265', known:7, retained:0});
+  delete shops[6].summary.count;
+  assert.deepEqual(linkTotals(shops),{total:'249', known:6, retained:0});
   assert.equal(scope(shops).metrics.violations.length,42);
 });

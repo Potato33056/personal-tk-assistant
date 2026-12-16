@@ -12,13 +12,14 @@ export const restrictedPages = new Set(['selection','ads','ads/rules','ads/publi
 export const pathFor = page => page === 'home' ? '/tk' : '/tk/' + page;
 export const regionName = shop => healthCountryName(shop.region) || '—';
 export const pageSize = 20;
+export const listSizes = [pageSize,50,100];
 const common = ['keyword', 'region', 'status'];
 const finance = ['shop','currency','closed','shelf','sort','size'];
-const sortable = ['sort','direction'];
+const sortable = ['sort','direction','size'];
 const fields = {home:[...common,'groupSort','groupDirection'], intro:[], shops:[...common,'shop','tag','shelved',...sortable], health:[...common,'shop','unreplied','kind',...sortable],
   deposits:[...finance,'issue','withdraw','direction','groupSort','groupDirection'], funds:finance,
-  products:['keyword','shop','tab','penalized','include','removed','level','size',...sortable],
-  keywords:['keyword','audience','audit','size'],'penalty-library':['keyword','region','status','size',...sortable],
+  products:['keyword','shop','tab','penalized','include','removed','level',...sortable],
+  keywords:['keyword','audience','audit','size'],'penalty-library':['keyword','region','status',...sortable],
   selection:[],ads:[],'ads/rules':[],'ads/publish':['tab'],'ads/bc':[],
   violations:[...common,'shop','period','appeal','dueDays','kind','reason','punishment',...sortable,'storeQuery','unreplied','storeKind']};
 const day = 86400000;
@@ -42,6 +43,7 @@ export function readView(url) {
   const page = Object.keys(pages).find(key => pathFor(key) === url.pathname) || 'home';
   const view = {page, index: Math.max(1, Math.trunc(Number(url.searchParams.get('page'))) || 1)};
   for (const key of fields[page]) view[key] = (url.searchParams.get(paramName(key)) || '').trim();
+  if (['shops','health','violations'].includes(page) && !listSizes.some(n=>String(n)===view.size)) view.size='';
   if (page === 'shops' && view.shelved !== '1') view.shelved = '';
   if (page === 'ads/publish' && !['data','accounts'].includes(view.tab)) view.tab='';
   if (page === 'violations') {
@@ -142,6 +144,9 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
   if (['deposits','funds'].includes(view.page)) return financeScope(shops,view,now,demo ? demoRates : undefined);
   const term = (view.page === 'violations' ? view.storeQuery : view.keyword)?.toLowerCase();
   const selected = shops.filter(shop => {
+    // The public sample lists the shelved shop in the chooser only. Retain
+    // account history until the behavior for populated shelved sites is known.
+    if (demo && view.page === 'health' && shop.shelved) return false;
     if (view.shop && shop.key !== view.shop || view.region && shop.region !== view.region) return false;
     if (view.status && shopState(shop) !== view.status) return false;
     if (view.tag) {
@@ -149,10 +154,9 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
       if (view.tag === 'order_limited' && (shop.ignored || !tags.limited)) return false;
       if (view.tag === 'second_review' && !tags.second || view.tag === 'normal' && !tags.normal ||
           view.tag === 'banned' && !tags.banned || view.tag==='novice' && !tags.novice ||
+          view.tag==='graduated' && tags.novice!==false ||
           view.tag==='accu' && !tags.accu || view.tag==='attention' && !tags.attention) return false;
     }
-    const storeKind = view.page === 'health' ? view.kind : view.storeKind;
-    if (storeKind === 'severe' && !records(shop,'violations').some(isSevere)) return false;
     return contains(term, [shop.name, shop.remark, officialName(shop), shopCode(shop), shop.shopCode, shop.sellerId, shop.region, regionName(shop)]);
   });
   let metrics = webMetrics(selected, now);
@@ -160,18 +164,32 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
   const byStore = new Map(selected.map(shop => [shop.key, {reviews:[],unreplied:[]}]));
   for (const {shop,record} of metrics.negative) byStore.get(shop.key).reviews.push(record);
   for (const {shop,record} of metrics.unreplied) byStore.get(shop.key).unreplied.push(record);
-  if (view.unreplied === '1') {
-    stores = selected.filter(shop => metrics.reviewStores.has(shop.key));
-    metrics = webMetrics(stores, now);
+  if (view.unreplied === '1') stores = selected.filter(shop => metrics.reviewStores.has(shop.key));
+  // Health groups count sites after the shop/reply filters, before severity.
+  // Work from the same deduplicated tickets as the cards and detail rows.
+  let healthGroups;
+  if (view.page === 'health' || view.storeKind === 'severe') {
+    const severe = new Set(metrics.violations.filter(row=>isSevere(row.record)).map(row=>row.shop));
+    const restricted = stores.filter(shop=>severe.has(shop));
+    if (view.page === 'health') {
+      const known = stores.some(s=>Array.isArray(s.snapshot?.violations?.records));
+      healthGroups = {all:stores.length,severe:known || demo ? restricted.length : null};
+    }
+    if ((view.page === 'health' ? view.kind : view.storeKind) === 'severe') stores = restricted;
   }
+  if (stores.length !== selected.length) metrics = webMetrics(stores, now);
   stores = sortStores(stores,view,byStore);
-  // The shelf tabs switch lists only. Keep the four metrics on the same site scope.
+  // Management and violations keep their account totals while filtering the
+  // list. All drill-downs, direct links and write targets retain their scope.
+  const allMetrics = ['shops','violations'].includes(view.page) && stores.length !== shops.length ?
+    webMetrics(shops,now) : metrics;
   const rows = view.page === 'violations' ? filterViolations(metrics, view, now) :
     view.page === 'shops' ? stores.filter(shop => (shop.shelved === true) === (view.shelved === '1')) : stores;
-  const total = rows.length, pageCount = Math.max(1, Math.ceil(total/pageSize));
+  const size = listSizes.find(n=>String(n)===view.size) || pageSize;
+  const total = rows.length, pageCount = Math.max(1, Math.ceil(total/size));
   view.index = Math.min(view.index || 1, pageCount);
-  const visible = rows.slice((view.index-1)*pageSize, view.index*pageSize);
-  return {view, shops, stores, rows, visible, total, pageCount, metrics, byStore, now, demo};
+  const visible = rows.slice((view.index-1)*size, view.index*size);
+  return {view, shops, stores, rows, visible, size, total, pageCount, metrics, allMetrics, healthGroups, byStore, now, demo};
 }
 
 export function latestViolation(shop) {

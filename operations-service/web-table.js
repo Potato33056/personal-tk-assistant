@@ -1,6 +1,7 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {operationsTimestamp} from '../src/operations-model.js';
 import {regionName, shopName, officialName, shopCode} from './web-filters.js';
+import {shopInitial,installShopPicker} from './web-shop-picker.js';
 
 const chinaTime = new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit',
   day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
@@ -11,7 +12,7 @@ export function when(value) {
 export const label = shop => shopName(shop)+' · '+(shop.region || '—');
 export function shopButton(shop) {
   return `<button type="button" aria-haspopup="dialog" data-ops-shop="${e(shop.key)}" data-name="${e(officialName(shop))}"
-    data-remark="${e(shop.remark||'')}" data-code="${e(shopCode(shop)||'')}">${e(label(shop))}</button>`;
+    data-remark="${e(shop.remark||'')}" data-code="${e(shopCode(shop)||'')}" data-country="${e(regionName(shop))}">${shopInitial(shop)}${e(label(shop))}</button>`;
 }
 export function shopCell(shop) {
   const code = shopCode(shop);
@@ -39,6 +40,7 @@ export function storeChooser(shops,selected) {
 }
 
 export function installTableTools(host) {
+  installShopPicker(host);
   host.addEventListener('input',({target})=>{
     if(!target.matches('[data-search-shop]')) return;
     const box=target.closest('.web-chooser'),select=box.querySelector('select'),status=box.querySelector('small');
@@ -53,8 +55,19 @@ export function installTableTools(host) {
     status.hidden=!term;
     status.textContent=count?'匹配 '+count+' 家，请选择店铺':'没有匹配店铺，保留原选择';
   });
-  let owner,card,timer;
-  const close=()=>{clearTimeout(timer);card?.remove();owner=card=null;};
+  let owner,card,timer,openingFrame;
+  const close=()=>{
+    clearTimeout(timer);
+    if(openingFrame!=null)cancelAnimationFrame(openingFrame);
+    openingFrame=null;
+    card?.remove();
+    owner=card=null;
+  };
+  function position() {
+    const rect=owner.getBoundingClientRect();
+    card.style.left=Math.max(8,Math.min(rect.left,innerWidth-card.offsetWidth-12))+'px';
+    card.style.top=Math.max(8,rect.bottom+card.offsetHeight+10>innerHeight?rect.top-card.offsetHeight-4:rect.bottom+4)+'px';
+  }
   const leave=()=>{
     clearTimeout(timer);
     timer=setTimeout(()=>{if (!card?.matches(':hover,:focus-within')) close();},180);
@@ -66,14 +79,19 @@ export function installTableTools(host) {
     card=document.createElement('div');
     card.className='web-copy-panel';
     card.setAttribute('popover','manual');
-    card.innerHTML=[['店名','name'],['备注','remark'],['ShopCode','code']].map(([name,key])=>
-      `<div><span>${name}</span><b>${e(node.dataset[key]||'—')}</b>${node.dataset[key]?
+    const fields=[['店名','name'],['备注','remark'],['ShopCode','code'],['国家 / 地区','country']];
+    card.innerHTML=fields.filter(([,key])=>node.dataset[key]).map(([name,key])=>
+      `<div><span>${name}</span><b>${e(node.dataset[key])}</b>${key!=='country' && node.dataset[key]!=='—'?
         `<button type="button" data-copy="${key}" aria-label="复制${name}">复制</button>`:''}</div>`).join('')+'<small role="status"></small>';
     node.after(card);
     card.showPopover();
-    const rect=node.getBoundingClientRect();
-    card.style.left=Math.max(8,Math.min(rect.left,innerWidth-card.offsetWidth-12))+'px';
-    card.style.top=Math.max(8,rect.bottom+card.offsetHeight+10>innerHeight?rect.top-card.offsetHeight-4:rect.bottom+4)+'px';
+    position();
+    // The browser can scroll a table cell into view before delivering its
+    // queued scroll events. Keep the copy actions through that opening frame.
+    openingFrame=requestAnimationFrame(()=>{
+      openingFrame=null;
+      if(owner?.isConnected)position();
+    });
     card.addEventListener('pointerleave',leave);
     card.addEventListener('focusout',leave);
     card.addEventListener('click',async event=>{
@@ -82,6 +100,7 @@ export function installTableTools(host) {
       const message=card.querySelector('small');
       try {await navigator.clipboard.writeText(node.dataset[key]);message.textContent='已复制';}
       catch {message.textContent='复制失败，请选中文字复制';}
+      if(message.isConnected)position();
     });
   }
   host.addEventListener('pointerover',event=>{
@@ -89,14 +108,14 @@ export function installTableTools(host) {
     const node=event.target.closest('[data-ops-shop]');
     if(node) reveal(node);
   });
-  host.addEventListener('pointerout',event=>{if(owner && owner===event.target) leave();});
+  host.addEventListener('pointerout',event=>{if(owner?.contains(event.target) && !owner.contains(event.relatedTarget)) leave();});
   host.addEventListener('focusin',event=>{
     if(event.target.matches('[data-ops-shop]:focus-visible')) reveal(event.target);
     else if(!card?.contains(event.target)) close();
   });
   host.addEventListener('keydown',event=>{if (card && event.key==='Escape') {owner?.focus();close();}});
   document.addEventListener('pointerdown',event=>{if(!card?.contains(event.target)) close();});
-  document.addEventListener('scroll',event=>{if(!card?.contains(event.target)) close();},true);
+  document.addEventListener('scroll',event=>{if(card && openingFrame==null && !card.contains(event.target)) close();},true);
   window.addEventListener('resize',close);
   // Discard detached data immediately when navigation or logout clears a list.
   new MutationObserver(()=>{if(owner && !owner.isConnected) close();}).observe(host,{childList:true});

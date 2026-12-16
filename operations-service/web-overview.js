@@ -1,6 +1,6 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {pageUrl, completeAppeals, isPending, isSevere} from './web-filters.js';
-import {orderLimits, operatingStatus, shopBoard} from './web-metrics.js';
+import {storeLabels, operatingStatus, shopBoard} from './web-metrics.js';
 import {homeDeposits} from './web-finance.js';
 import {charts, deadlineText, riskSeries} from './web-charts.js';
 import {icon} from './web-shell.js';
@@ -38,7 +38,7 @@ function reminders(scope,board,funds,stores,records,unread,limited) {
     ${task(link('health',{...stores,unreplied:1}),`<strong>${val(unread)}</strong> 条差评还没回复`,
       unread==null?'尚无可核对的评价明细':`涉及 ${m.reviewStores.size} 家店，点「详情」查看评价和回复`,'data-ops-pending="reviews"')}
     ${task(link('shops',{...stores,tag:'order_limited'}),board.novice==null?
-      '每日上限或限单记录'+(limited?' · '+limited+' 家':''):`${limited} 家店有每日上限，${board.novice} 家处于新手期`,
+      '每日上限或限单记录'+(limited?' · '+limited+' 家':''):`${limited} 家店有限单提示，${board.novice} 家处于新手期`,
       board.novice==null?'按已读额度和记录列出，新手期状态待核对':'每日上限和新手期可同时存在')}
   </section>`;
 }
@@ -70,7 +70,7 @@ export function overview(scope) {
   const review=reviewOverview(scope);
   const productRisk=stores.map(s=>s.productRisk).filter(r=>r?.live!=null);
   const countRisk=key=>productRisk.length?productRisk.reduce((n,r)=>n+r[key],0):null;
-  const limited=stores.filter(s=>!s.ignored && !s.shelved && orderLimits(s).relevant).length;
+  const limited=stores.filter(s=>!s.ignored && !s.shelved && storeLabels(s,scope.demo).limited).length;
   const all=covered(stores,'violations')?m.violations.length:null;
   const pending=all!=null && stores.every(s=>completeAppeals(s.snapshot?.violations))?m.violations.filter(({record})=>isPending(record)).length:null;
   const severe=rows=>rows.filter(({record})=>isSevere(record)).length;
@@ -80,7 +80,7 @@ export function overview(scope) {
     <section>${sectionHead('店铺盘面',shops(),'店铺管理')}
       <div class="overview-cards">
         ${tile('在用店铺',board.active,`已同步 ${board.synced} 家 · 搁置 ${board.shelved} 家`,shops(),'shops')}
-        ${tile('正常经营',board.normal,board.normal==null?'经营标签待核对':'无每日上限、二审或封店',shops({tag:'normal'}),'shield','good')}
+        ${tile('正常经营',board.normal,board.normal==null?'经营标签待核对':'无限单提示、二审或封店',shops({tag:'normal'}),'shield','good')}
         ${tile('二审中',board.second,board.second==null?'二审状态待核对':'查看相关店铺',shops({tag:'second_review'}),'violations','danger')}
         ${tile('健康分偏低',board.low,'健康分低于 90 · '+val(board.low)+' 家',health({sort:'health_asc'}),'health','warning')}
       </div>

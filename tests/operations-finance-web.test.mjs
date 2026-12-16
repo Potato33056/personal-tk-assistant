@@ -19,18 +19,18 @@ test('103,135–139: eight shops, seven by default, two due, active scope and pe
   assert.equal(initial.summary.closed,1);
   assert.equal(initial.visible[0].shop.key,'demo-US');
   const usd=initial.groups.find(g=>g.currency==='USD');
-  assert.equal(usd.balance,15650000n);
+  assert.equal(usd.balance,18200000n);
   assert.equal(usd.frozen,1250000n);
   assert.equal(usd.locked,900000n);
   assert.equal(usd.count,6);
   const amount=homeDeposits(shops);
   assert.equal(amount.due,2);
   assert.equal(amount.shortage,1);
-  assert.match(amount.html,/1,565\.00/);
+  assert.match(amount.html,/1,820\.00/);
   assert.doesNotMatch(amount.html,/英镑/);
   const due=query('deposits',{issue:'due'});
   assert.deepEqual(due.rows.map(row=>row.shop.key),['demo-MY','demo-TH']);
-  assert.equal(due.rows[0].due,350000n);
+  assert.equal(due.rows[0].due,400000n);
   assert.equal(due.rows[1].shortage,false);
   assert.equal(due.view.withdraw,'all');
   assert.equal(due.summary.count,7);
@@ -130,7 +130,7 @@ test('103/130: a successful unopened account without a currency stays distinct f
   assert.doesNotMatch(card.html,/尚未同步|读取商品列表首页/);
   const mixed=homeDeposits([shop,{},shops[1]]);
   assert.match(mixed.html,/1 家已同步但未开户，1 家尚未同步/);
-  assert.match(mixed.html,/1,200\.00/);
+  assert.match(mixed.html,/1,500\.00/);
   assert.match(homeDeposits([{}]).html,/尚未同步保证金/);
 });
 

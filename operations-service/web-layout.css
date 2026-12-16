@@ -301,6 +301,39 @@ main.operations {
   }
 }
 .operations .web-list:has(.web-records) .ops-section-head { padding-bottom: 6px }
+.operations .web-pinned { min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--accent) }
+@container ops (min-width: 761px) {
+  .operations .web-list .web-filters:has(.web-picker) input[name=keyword] { width:210px }
+}
+.operations .web-filter-actions { display:flex; gap:8px }
+.operations .web-initial {
+  display:inline-grid; place-items:center; width:22px; height:22px; flex:none; vertical-align:middle;
+  border-radius:50%; color:var(--accent); background:var(--accent-wash); font-size:12px; font-weight:600;
+}
+.operations [data-ops-shop] .web-initial { margin-right:6px; pointer-events:none }
+.operations .web-picker { display:flex; min-width:0; width:min(226px,100%); gap:4px; align-items:center }
+.operations #workspace [data-shop-trigger] { display:flex; flex:1; min-width:0; gap:6px; align-items:center; text-align:left }
+.operations .web-picker-title { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1 }
+.operations #workspace [data-shop-clear] { padding-inline:0; width:34px; flex:none; color:var(--muted); font-size:18px }
+.operations .web-picker-dialog {
+  position:fixed; inset:auto; margin:0; width:min(362px,100vw - 20px); padding:8px; overflow:auto;
+  border:1px solid var(--line); border-radius:var(--xg-panel-radius,12px); color:var(--ink);
+  background:var(--surface); box-shadow:0 6px 24px #08122220;
+}
+.operations .web-picker-dialog:popover-open { display:flex; flex-direction:column; gap:6px }
+.operations #workspace .web-picker-dialog input[type=search] { width:100%; flex:none }
+.operations .web-picker-dialog [role=listbox] {
+  position:relative; max-height:316px; overflow:auto; overscroll-behavior:contain; min-height:40px;
+}
+.operations .web-picker-dialog [role=option] {
+  display:flex; align-items:center; gap:8px; padding:6px 10px; min-height:36px; cursor:pointer;
+  border-radius:var(--xg-control-radius,7px); overflow-wrap:anywhere; line-height:1.5;
+}
+.operations .web-picker-dialog [aria-selected=true] { font-weight:600; color:var(--accent) }
+.operations .web-picker-dialog [aria-selected=true]::after { content:"✓"; margin-left:auto }
+.operations .web-picker-dialog [data-current] { background:var(--accent-wash) }
+.operations .web-picker-dialog [role=option]:hover { outline:1px solid var(--accent); outline-offset:-1px }
+.operations .web-option-meta { display:block; font-size:12px; font-weight:400; color:var(--muted) }
 .operations #workspace .web-list .ops-foot { padding-top: 6px }
 .operations .web-chooser { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100% }
 .operations #workspace .web-chooser input[type=search] { width: min(190px,100%); font-size: 13px }
@@ -344,6 +377,9 @@ main.operations {
   .operations .recent-row i { display: none }
 }
 @container ops (max-width: 760px) {
+  .operations .web-filter-actions { grid-column:1/-1 }
+  .operations .web-filter-actions button { flex:1 }
+  .operations .web-picker { grid-column:1/-1; width:100% }
   .operations .overview-cards, .operations .metrics-health { grid-template-columns: repeat(2,minmax(0,1fr)) }
   .operations .web-chooser { grid-column: 1/-1; display: grid; width: 100%; grid-template-columns: repeat(2,minmax(0,1fr)) }
   .operations #workspace .web-chooser :is(input[type=search],select) { grid-column: auto; width: 100%; max-width: 100% }
