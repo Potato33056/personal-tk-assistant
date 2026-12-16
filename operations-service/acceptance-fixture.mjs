@@ -54,6 +54,9 @@ export async function fixture(t, {fixtureMode = true, prepare,now,origin='https:
   }
   return {
     db, request, website, device, issue,
+    // Isolated browser tests pass Playwright-intercepted requests to the
+    // same service instance without binding a port or using a real account.
+    dispatch(req,res) { server.emit('request',req,res); },
     advance(ms) { clock += ms; },
     async restart() {
       // Recreate the application using the same database, without provisioning the account again.

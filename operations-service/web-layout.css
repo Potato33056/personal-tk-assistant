@@ -339,7 +339,23 @@ main.operations {
   display:inline-grid; place-items:center; width:22px; height:22px; flex:none; vertical-align:middle;
   border-radius:50%; color:var(--accent); background:var(--accent-wash); font-size:12px; font-weight:600;
 }
-.operations [data-ops-shop] .web-initial { margin-right:6px; pointer-events:none }
+.operations .web-initial { position:relative; overflow:hidden }
+.operations .web-initial img[data-shop-avatar] {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:var(--accent-wash);
+}
+.operations :is([data-ops-shop],.web-copy-panel) .web-initial { margin-right:6px; pointer-events:none }
+.operations .web-shop-name { display:flex; align-items:center; gap:4px }
+.operations .web-shop-name [data-ops-shop] { min-width:0; overflow-wrap:anywhere }
+.operations #workspace [data-remark-site] {
+  display:grid; place-items:center; padding:0; flex:0 0 32px; min-height:32px; color:var(--muted);
+  border-color:transparent; background:transparent;
+}
+.operations #workspace [data-remark-site]:is(:hover,:focus-visible) { color:var(--accent); background:var(--accent-wash) }
+.operations .web-remark { width:min(430px,calc(100vw - 28px)); overflow-wrap:anywhere }
+.operations .web-remark form { display:grid; gap:8px; min-width:0 }
+.operations .web-remark input { width:100%; min-width:0 }
+.operations .web-remark label { display:flex; justify-content:space-between; gap:6px }
+.operations .web-remark footer { justify-content:flex-end }
 .operations .web-picker { display:flex; min-width:0; width:min(226px,100%); gap:4px; align-items:center }
 .operations #workspace [data-shop-trigger] { display:flex; flex:1; min-width:0; gap:6px; align-items:center; text-align:left }
 .operations .web-picker-title { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1 }

@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-shop-remarks"></a>
+
+## 2026-12-16 · 按站点编辑店铺备注
+
+[第三十三批](operations-phase1-progress.md#review-shop-remarks) · [范围](operations-same-account-handoff.md#ops-shop-remarks)。第 116 项按网页显示和编辑验。新测 `node operations-service/acceptance-remarks.mjs` 两组，`node operations-service/acceptance-remark-ui.mjs` 一组，均通过。
+
+- 访客与插件无权写。SG 与 TH 同号共用授权，只改选中站点。零、50、51 字、引号和尖括号、取消、清空、持久化、换店名、搜索、两窗并发、过期、搁置、忽略、解绑和重复归属均验。服务端已保存但浏览器丢失回执或读回不符，保留旧列表并锁定写入，刷新核对后恢复。插件快照不变。
+- 网页截图在本机 `reports/operations-remark-0Za0xY/`，含 `edit.png`、`hover.png`、`edit-dark.png`、`edit-light.png`。1440、768、390、320 像素，浅色标准及深色紧凑。店名、备注、ShopCode 分开复制。图片由隔离测试拦截，未请求实际图床。
+- 原离线 1296 项、会话、网页 29 项和 418 组尺寸、菜单、双配置和资金标记回归通过。记录在本机 `reports/ops-1216-paired/remark-*.log`、`reports/operations-phase1-2M6Dd9/result.json` 与 `reports/operations-commerce-nmtKSb/result.json`。未测真实商家。
+
 <a id="ops-r11-local"></a>
 
 ## 2026-12-16 · R11 本机更新整包及升级

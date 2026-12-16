@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
 import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountViolationHealth, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot, violationHealth} from '../src/operations-model.js';
 import {operationsEscape} from '../src/operations-ui.js';
+import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
 import {changeDepositMarker, depositMarker, financeDetails, markerSchema, publicShopSummary} from './finance-summary.mjs';
 import {publishingProfiles,savePublishingLabels,seedPublishing} from './publishing-samples.mjs';
@@ -66,6 +67,9 @@ const schema = `
   CREATE SEQUENCE IF NOT EXISTS operations_summary_sequence;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS summary jsonb;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS summary_request jsonb;
+  ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS web_remark text NOT NULL DEFAULT '';
+  ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS web_remark_revision integer NOT NULL DEFAULT 0;
+  ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS avatar_url text;
   CREATE TABLE IF NOT EXISTS operations_sync_clocks (
     shop_key text REFERENCES operations_shops(shop_key), device_id text REFERENCES operations_devices(id) ON DELETE CASCADE,
     attempted_at bigint NOT NULL, PRIMARY KEY (shop_key, device_id)
@@ -111,6 +115,7 @@ async function overview(db, fixtureMode, web, at,markers=false) {
   const {rows} = await db.query(`SELECT o.health_enabled,
     (SELECT json_agg(s ORDER BY s.bound_at, s.shop_key) FROM (
       SELECT shop_key, seller_id, region, origin, name, bound_at, ignored, snapshot,
+        ${web?'web_remark, web_remark_revision, avatar_url,':''}
         ${markers?'deposit_mark_at, deposit_mark_revision,':''}
         CASE WHEN $1::boolean THEN summary ELSE summary - 'funds' - 'deposit' END AS summary FROM operations_shops
     ) s) AS shops,
@@ -137,6 +142,14 @@ async function overview(db, fixtureMode, web, at,markers=false) {
     if (!active) return [shopRecord(shop)]; // Legacy snapshot, no confirmed link yet.
     if (!active.length) return []; // Retain the snapshot in storage after a simulated unbind.
     const item=shopRecord(shop, active.every(grant => grant.shelved), web, at);
+    if(web) {
+      if(shop.web_remark_revision>0) {
+        item.remarkRevision=shop.web_remark_revision;
+        if(shop.web_remark)item.remark=shop.web_remark;
+      }
+      // Website metadata only. No merchant field or user-provided image is assumed.
+      if(productImageAddress(shop.avatar_url))item.avatar_url=shop.avatar_url;
+    }
     if(markers&&active.length===1){
       const marker=depositMarker(shop,owners.get(active[0].binding_key));
       if(marker)item.depositMark=marker;
@@ -163,6 +176,23 @@ async function lockBindingSites(tx,bindingKey,revision,allowed=()=>true) {
     WHERE l.shop_key = ANY($1::text[]) AND b.binding_key <> $2 AND NOT b.revoked LIMIT 1`, [keys, bindingKey]);
   if (other.rows.length) throw changed();
   return keys;
+}
+
+async function saveShopRemark(tx, input) {
+  const {bindingKey,revision,key,remark,remarkRevision}=input||{};
+  const version=n=>Number.isSafeInteger(n)&&n>=0;
+  if(!sellerGrant(bindingKey)||!version(revision)||!version(remarkRevision)||typeof key!=='string'||!key||
+      typeof remark!=='string'||remark.length>50||!remark.isWellFormed()||/[\x00-\x1f\x7f]/.test(remark)||
+      Object.keys(input).length!==5)throw fail(400,'请核对站点和备注，备注最多 50 个字。');
+  const keys=await lockBindingSites(tx,bindingKey,revision);
+  if(!keys.includes(key))throw fail(409,'店铺与授权不匹配，请刷新后核对。');
+  // The grant may span many sites. A label belongs to the exact site, never
+  // to the grant or the seller ID. Clearing it also advances the revision.
+  const {rows:[updated]}=await tx.query(`UPDATE operations_shops
+    SET web_remark=$1,web_remark_revision=web_remark_revision+1
+    WHERE shop_key=$2 AND web_remark_revision=$3 RETURNING web_remark_revision`,[remark.trim(),key,remarkRevision]);
+  if(!updated)throw fail(409,'该站点的备注已变化，请刷新后核对。');
+  return {ok:true,key,remarkRevision:updated.web_remark_revision};
 }
 
 async function changeBinding(tx, input, unbind) {
@@ -571,6 +601,15 @@ export async function createOperationsService({db, webOrigin, username, password
           if (!enabled) await tx.query('UPDATE operations_shops SET sync_device = NULL WHERE finished_at IS NULL AND sync_device IS NOT NULL');
         });
         return json(200, {healthEnabled: enabled});
+      }
+      if (pathname === '/api/v1/shops/remark') {
+        return json(200,await db.transaction(async tx=>{
+          const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
+          if(!auth)throw fail(401,'请重新登录星轨。');
+          const receipt=await saveShopRemark(tx,input);
+          if(Number(auth.expires_at)<=now())throw fail(401,'请重新登录星轨。');
+          return receipt;
+        }));
       }
       if (pathname === '/api/v1/shops/shelve' || pathname === '/api/v1/device/shops/unbind') {
         if (deviceRoute && !fixtureMode) throw fail(403, '重新绑定和历史保留规则待核实，当前仅模拟服务支持解绑。');

@@ -222,7 +222,10 @@ function shopsTable(scope, targets) {
     ...(management ? [['health','健康分'],'成长与限单',['sync','最近同步'],['deposit','保证金']] : ['健康分']),'违规记录','已读差评','违规最近同步','差评最近同步','违规与差评同步'];
   const rows = scope.visible.map(shop=>{
     const {violations,reviews} = shop.snapshot || {};
-    return `<tr><td>${shopCell(shop)}</td>
+    const edit=management && (scope.demo||targets?.has(shop.key)) && shop.sellerId
+      ? `<button type="button" data-remark-site="${e(shop.key)}" aria-haspopup="dialog" title="编辑店铺备注"
+          aria-label="编辑店铺备注 ${e(label(shop))}">${navIcon('edit',16)}</button>`:'';
+    return `<tr><td>${shopCell(shop,edit)}</td>
       ${targets ? `<td>${shelfControl(shop, targets.get(shop.key))}</td>` : ''}
       ${management ? shopIndicators(shop,scope.demo) : ''}
       ${scoreCell(shop)}

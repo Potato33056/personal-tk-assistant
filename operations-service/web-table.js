@@ -14,9 +14,10 @@ export function shopButton(shop) {
   return `<button type="button" aria-haspopup="dialog" data-ops-shop="${e(shop.key)}" data-name="${e(officialName(shop))}"
     data-remark="${e(shop.remark||'')}" data-code="${e(shopCode(shop)||'')}" data-country="${e(regionName(shop))}">${shopInitial(shop)}${e(label(shop))}</button>`;
 }
-export function shopCell(shop) {
+export function shopCell(shop,edit='') {
   const code = shopCode(shop);
-  return `${shopButton(shop)}<small>${shop.remark ? e(officialName(shop))+' · ' : ''}${e(code || shop.sellerId || '—')}${shop.shelved === true ? ' · 已搁置' : ''}</small>`;
+  const name=edit?`<div class="web-shop-name">${shopButton(shop)}${edit}</div>`:shopButton(shop);
+  return `${name}<small>${shop.remark ? e(officialName(shop))+' · ' : ''}${e(code || shop.sellerId || '—')}${shop.shelved === true ? ' · 已搁置' : ''}</small>`;
 }
 export function table(head,rows,title='',style='') {
   return `<div class="operations-scroll ${style}" tabindex="0"><table ${title?'aria-label="'+e(title)+'"':''}>
@@ -34,6 +35,9 @@ export function sortButton(key,title,current,direction,scope='list') {
 }
 export function installTableTools(host) {
   installShopPicker(host);
+  host.addEventListener('error',event=>{
+    if(event.target.matches?.('img[data-shop-avatar]'))event.target.remove();
+  },true);
   const tip='[data-money-tip],[data-penalty-tip]';
   let owner,card,timer,openingFrame;
   const close=()=>{
@@ -77,6 +81,8 @@ export function installTableTools(host) {
       card.innerHTML=fields.filter(([,key])=>node.dataset[key]).map(([name,key])=>
         `<div><span>${name}</span><b>${e(node.dataset[key])}</b>${key!=='country' && node.dataset[key]!=='—'?
           `<button type="button" data-copy="${key}" aria-label="复制${name}">复制</button>`:''}</div>`).join('')+'<small role="status"></small>';
+      const avatar=node.querySelector('img[data-shop-avatar]');
+      if(avatar)card.querySelector('b')?.prepend(avatar.parentElement.cloneNode(true));
       node.after(card);
     }
     card.showPopover();

@@ -186,6 +186,35 @@ export function openDialog(host,button,title,body,kind) {
   return dialog;
 }
 
+export function editShopRemark(host,button,shop,onSave) {
+  const dialog=openDialog(host,button,'店铺备注',
+    `<p>原店名　<strong>${e(officialName(shop))}</strong> · ${e(regionName(shop))}</p>
+    <form id="web-remark-form" autocomplete="off">
+      <label for="web-remark-field">备注 <output class="web-note"></output></label>
+      <input type="text" id="web-remark-field" maxlength="50" aria-describedby="web-remark-help" value="${e(shop.remark||'')}">
+      <p id="web-remark-help" class="web-note">备注会显示在运营中心的店铺列表和筛选器中。清空并保存即可恢复原店名。</p>
+    </form>`,'remark');
+  const footer=document.createElement('footer');
+  footer.innerHTML=`<button type="button" data-close>取消</button>
+    <button type="submit" class="primary" form="web-remark-form">保存</button>`;
+  dialog.append(footer);
+  const input=dialog.querySelector('input'),submit=footer.querySelector('[type=submit]');
+  const update=()=>{
+    dialog.querySelector('output').textContent=input.value.length+' / 50';
+    submit.disabled=input.value.trim()===(shop.remark||'')||input.value.length>50;
+  };
+  input.addEventListener('input',update);
+  input.form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(!dialog.open||!dialog.isConnected||submit.disabled)return;
+    dialog.close();
+    onSave(input.value.trim());
+  });
+  update();
+  input.focus();
+  input.select();
+}
+
 export function confirmShelf(host, button, {binding, sites}, onConfirm) {
   const action = binding.shelved ? '还原' : '搁置';
   const impact = binding.shelved ? '还原后，这些站点重新计入店铺、违规、健康和商品统计。未忽略的站点将重新计入待办提醒。' :

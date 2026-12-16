@@ -1,6 +1,7 @@
 import {pages,pathFor} from './web-filters.js';
 
 const symbols = {
+  edit:'M14 5l5 5 M4 16 16 4a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1z',
   home:'M3 3h7v9H3z M14 3h7v5h-7z M3 16h7v5H3z M14 12h7v9h-7z',
   intro:'M3 4h5q4 0 4 3 0-3 4-3h5v15h-5q-4 0-4 2 0-2-4-2H3z M12 7v14',
   shops:'M4 11v10h16V11 M2 10l2-7h16l2 7q-3 4-5 0-3 4-5 0-3 4-5 0-3 4-5 0 M9 21v-6h6v6',
@@ -108,10 +109,10 @@ function installButton(available) {
     'disabled title="请使用配套的星轨验收包，当前未提供下载地址。"'}>下载插件</button>`;
 }
 
-export function demoExportGuide(guest,hasPluginSite) {
+export function demoExportGuide(guest,hasPluginSite,remark=false) {
   const help=guest?'登录星轨后，用插件确认绑定店铺，即可在这里查看自己的记录。':
     '在星轨插件中登录同一账号，进入商家后台确认绑定店铺后，再查看自己的记录。';
-  return `<p>演示数据仅供查看，未生成文件。</p><p>${help}</p>
+  return `<p>${remark?'演示店铺仅供查看，绑定店铺后即可编辑备注。':'演示数据仅供查看，未生成文件。'}</p><p>${help}</p>
     ${guest||hasPluginSite?'':'<p class="web-note">当前未配置下载地址，请使用配套的星轨验收包。</p>'}
     <div class="operations-controls">
       <button type="button" data-close>先看看</button>

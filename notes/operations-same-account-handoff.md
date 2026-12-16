@@ -1,5 +1,15 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-shop-remarks"></a>
+
+## 2026-12-16 · 店铺备注、头像与复制
+
+[第三十三批](operations-phase1-progress.md#review-shop-remarks) · [测试和截图](ui-acceptance-checklist.md#ops-shop-remarks)。参考[店铺管理](https://vi.91jiguang.com/tk/shops)公开表单和[官网更新记录](https://www.91jiguang.com/changelog?product=hub)。网页可编辑已确认站点，最多 50 个字。去除两端空白，清空后回到店名。演示点击引导登录或绑定，不写示例。原站访客核对只点到登录引导。
+
+- 站点键含卖家、国家和来源，不按店名找店。写入核对来源、网页会话、唯一授权、关联站点、授权版本和备注版本。更新只改该站点的网页备注和版本，清除也增加版本。保存后要求回执和最新列表一致，失败或冲突先刷新。保留输入中的筛选草稿。旧库添加默认空列，不改快照、设备、授权或商家名称。无确认链接、归属不唯一的老数据不提供写入口。
+- 站点显示、搜索、商品搜索及复制卡读取网页备注，不在插件端返回备注。广告模拟店与本人绑定站点没有可靠关系，未按店名匹配。官网按钮和表单证据见本机 `reports/ops-evidence-1216-1625/ui-ads-shops-{cr,cs,cu}.log` 和 `reports/ops-1216-paired/guest-remark.log`。
+- 官网有头像展示字段，公开七店当次无图片。沿用商品图的 HTTPS 图床限制，已验模拟图片、坏图和缺图，保留首字。v3.3.2 的 `pluginShopSummary__background__bK9pW.js` 店铺摘要未见该字段，未增加采集和上传。没有真实头像的店仍显示首字。第 117 项单列。R11 之后的源码，未动联测环境。
+
 <a id="ops-r11-local"></a>
 
 ## 2026-12-16 · R11 本机更新整包

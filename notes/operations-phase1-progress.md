@@ -236,6 +236,15 @@
 - 按[官网规则页](https://vi.91jiguang.com/tk/ads/rules)、[广告页](https://vi.91jiguang.com/tk/ads)与[更新记录](https://www.91jiguang.com/changelog?product=hub)区分新手模板、按自己的数字生成规则和单条模板。整店与单计划按广告户和币种核对，旧户排除，大促单独选择。视频区分自动选择、手动指定、移除来源与等待生效。
 - 本机不开自动检查。预览不写记录，手动试跑在同一快照独立判断，记录预计动作、失败原因和建议。保留可疑冲突与数据未知，历史示例单列，无真实回执。详见[交接](operations-same-account-handoff.md#ops-rules)及[验收](ui-acceptance-checklist.md#ops-rules)。
 
+<a id="review-shop-remarks"></a>
+
+## 第三十三批 · 店铺备注、头像显示和复制
+
+2026-12-16。116 按网页显示、搜索、编辑和复制范围通过，累计 130 项，剩 76 项。见[交接](operations-same-account-handoff.md#ops-shop-remarks)及[验收](ui-acceptance-checklist.md#ops-shop-remarks)。
+
+- 按[官网更新记录](https://www.91jiguang.com/changelog?product=hub)和[店铺管理](https://vi.91jiguang.com/tk/shops)公开表单，在星轨已明确绑定的站点旁编辑和清除备注，三项复制保留原店名和店码。已覆盖两个窗口同时保存、搁置、解约、重启和丢失回执。插件名称、快照、忽略状态不变。
+- 已验网页有头像时展示，无图和坏图回退店名首字。v3.3.2 原包未见网站头像的可靠卖家来源，不上传图片、不推测接口。第 117 项仍须核实地区使用和授权。广告样例没有与本人店铺的可靠对应，不能按同名或同号串店。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

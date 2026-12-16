@@ -3,8 +3,10 @@ import {officialName, regionName, shopCode, shopName} from './web-filters.js';
 
 export function shopInitial(shop) {
   const name=String(officialName(shop)).trim();
+  const avatar=typeof shop.avatar_url==='string'&&/^https:\/\/(?:[\w.-]+\.)?(?:tiktokcdn(?:-eu|-us)?\.com|ibyteimg\.com)\//i.test(shop.avatar_url)
+    ? `<img alt="" data-shop-avatar src="${e(shop.avatar_url)}" loading="lazy" referrerpolicy="no-referrer">`:'';
   return !name || name==='—' ? '' :
-    `<span class="web-initial" aria-hidden="true">${e([...name][0])}</span>`;
+    `<span class="web-initial" aria-hidden="true">${e([...name][0])}${avatar}</span>`;
 }
 
 // Only one primary filter form is mounted in the workspace. Keep the full site
