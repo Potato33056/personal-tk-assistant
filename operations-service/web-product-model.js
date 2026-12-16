@@ -9,11 +9,11 @@ const visibleRows=(rows,view,defaultSize)=>{
   const index=Math.min(pageCount,Math.max(1,Math.trunc(+view.index)||1));
   return {visible:rows.slice((index-1)*size,index*size),total:rows.length,size,index,pageCount,unit:unit(view.page)};
 };
-function sortBy(rows,key,view) {
+function sortBy(rows,key,view,missingFirst=false) {
   const direction=view.direction==='asc'?1:-1;
   return rows.sort((a,b)=>{
     const x=key(a),y=key(b);
-    if(x==null||y==null)return Number(x==null)-Number(y==null);
+    if(x==null||y==null)return (Number(x==null)-Number(y==null))*(missingFirst?-1:1);
     return (x-y)*direction;
   });
 }
@@ -80,30 +80,39 @@ export function catalogView(data,view) {
     const regions=[...new Set(data.brands.map(b=>b.region).filter(Boolean))];
     const rows=data.brands.filter(b=>(!view.status||(view.status==='ignored')===b.ignored)&&
       (!view.region||view.region===(b.region||'global'))&&has(term,[b.keyword]));
-    if(view.sort==='occurrences')sortBy(rows,b=>b.occurrences,view);
+    if(view.sort==='occurrences')sortBy(rows,b=>b.occurrences,view,view.direction==='asc');
     return {...visibleRows(rows,view,50),regions};
   }
   const {products,sites}=data;
   const all=view.tab==='all';
   const siteMap=new Map(sites.map(s=>[s.key,s]));
-  const match=products.filter(p=>(!view.shop||p.key===view.shop)&&
-    has(term,[p.title,p.product_id,siteMap.get(p.key)?.remark]));
+  const scoped=view.shop?products.filter(p=>p.key===view.shop):products;
+  const matches=p=>has(term,[p.title,p.product_id,siteMap.get(p.key)?.remark]);
   if(all) {
-    const rows=match.filter(p=>p.catalog && p.removed===(view.removed==='1'));
+    const rows=scoped.filter(p=>p.catalog && p.removed===(view.removed==='1') && matches(p));
     if(view.sort==='price')sortBy(rows,p=>p.min_price==null?null:Number(p.min_price),view);
-    else if(view.sort==='created')sortBy(rows,p=>p.create_time||null,view);
+    else sortBy(rows,p=>p.create_time||null,view.sort==='created'?view:{});
     return {...visibleRows(rows,view,20),sites,synced:sites.filter(s=>s.completedAt).length,
-      active:sites.some(s=>s.completedAt)?sites.reduce((n,s)=>n+(s.active||0),0):null,
+      active:view.shop ? siteMap.get(view.shop)?.active ?? null :
+        sites.some(s=>s.completedAt)?sites.reduce((n,s)=>n+(s.active||0),0):null,
       tooMany:sites.filter(s=>s.tooMany).length};
   }
-  const risks=match.filter(p=>p.risk && (!view.level||p.level===view.level));
+  // Site limits apply to the entire page. The two pairs of counts intersect
+  // each other. A level filter narrows the rows without changing the totals.
+  const risks=scoped.filter(p=>p.risk);
   const byViolation=p=>Boolean(p.penalty)===(view.penalized==='1');
   const byRemoved=p=>view.include==='1'||p.removed===false;
   const filtered=risks.filter(byViolation);
   const listed=risks.filter(byRemoved);
-  const rows=filtered.filter(byRemoved);
-  sortBy(rows,p=>weight[p.level],view);
-  return {...visibleRows(rows,view,20),totals:riskTotals(products),
+  const rows=filtered.filter(p=>byRemoved(p) && (!view.level||p.level===view.level) && matches(p));
+  if(view.sort==='level')sortBy(rows,p=>weight[p.level],view);
+  else sortBy(rows,p=>p.removed==null?null:Number(p.removed),{direction:'asc'});
+  const totals=riskTotals(scoped);
+  if(data.demoCheckedAt && scoped.length && totals.detected===null) {
+    totals.detected=0;
+    totals.last=data.demoCheckedAt;
+  }
+  return {...visibleRows(rows,view,20),totals,
     counts:[listed.filter(p=>!p.penalty).length,listed.filter(p=>p.penalty).length,
       filtered.filter(p=>p.removed===false).length,filtered.length]};
 }

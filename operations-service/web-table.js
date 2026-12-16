@@ -26,35 +26,14 @@ export function table(head,rows,title='',style='') {
 export function sortButton(key,title,current,direction,scope='list') {
   const active = current===key;
   const asc = active && direction==='asc';
-  const hint = (active ? asc ? '，当前升序' : '，当前降序' : '') + (active && !asc ? '，切换为升序' : '，切换为降序');
-  return `<button type="button" class="web-sort" data-sort="${key}" data-table="${scope}" data-direction="${active && !asc?'asc':'desc'}"
+  const restore = asc && scope==='catalog';
+  const hint = (active ? asc ? '，当前升序' : '，当前降序' : '') +
+    (restore ? '，恢复默认顺序' : active && !asc ? '，切换为升序' : '，切换为降序');
+  return `<button type="button" class="web-sort" data-sort="${key}" data-table="${scope}" data-direction="${restore?'':active && !asc?'asc':'desc'}"
     aria-label="${e(title+hint)}">${e(title)} <span aria-hidden="true">${active ? asc ? '↑' : '↓' : '↕'}</span></button>`;
 }
-export function storeChooser(shops,selected) {
-  const items = shops.map(s=>[s.key,[shopName(s),s.remark && officialName(s),regionName(s),shopCode(s),s.sellerId,s.shelved && '已搁置'].filter(Boolean).join(' · ')]);
-  if (selected && !items.some(([key])=>key===selected)) items.push([selected,'当前店铺已不在列表中']);
-  return `<div class="web-chooser"><input type="search" data-search-shop autocomplete="off" aria-label="搜索店铺选项" placeholder="搜索店铺" title="搜备注、店名、店码或 ID">
-    <select name="shop" aria-label="按店铺筛选"><option value="">全部店铺</option>${items.map(([key,text])=>
-    `<option value="${e(key)}" ${key===selected?'selected':''}>${e(text)}</option>`).join('')}</select>
-    <small role="status" hidden></small></div>`;
-}
-
 export function installTableTools(host) {
   installShopPicker(host);
-  host.addEventListener('input',({target})=>{
-    if(!target.matches('[data-search-shop]')) return;
-    const box=target.closest('.web-chooser'),select=box.querySelector('select'),status=box.querySelector('small');
-    const term=target.value.trim().toLowerCase();
-    let count=0;
-    for(const option of select.options) {
-      if(!option.value) continue;
-      const match=option.textContent.toLowerCase().includes(term);
-      option.hidden=!match && !option.selected;
-      if(match) count++;
-    }
-    status.hidden=!term;
-    status.textContent=count?'匹配 '+count+' 家，请选择店铺':'没有匹配店铺，保留原选择';
-  });
   let owner,card,timer,openingFrame;
   const close=()=>{
     clearTimeout(timer);

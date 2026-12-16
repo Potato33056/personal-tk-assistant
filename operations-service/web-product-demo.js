@@ -1,6 +1,12 @@
 import {riskTotals} from './web-product-model.js';
 
-const inventory=[22,64,28,42,36,0,16];
+// Site counts and relative sync times observed in the public demo. All
+// names, item keys, titles and illustrations are local to the example.
+const inventory={SG:[22,1],US:[64,2],TH:[42,3],MY:[28,6],ID:[16,24],PH:[36,48],VN:[0,null]};
+const removedPrices=[
+  ['TH','349','559'],['PH','459'],['SG','16.99'],['US','12.99'],['MY','53.99'],['TH','659'],
+  ['US','16.99'],['PH','969'],['TH','1149','1359'],['US','33.99','39.99'],['US','36.99']
+];
 const labels=['晴岛','海风','飞鸟','野径','榕树','山谷','云帆','赤枫','雨桥','青禾','沐光',
   '蓝湾','极昼','夏木','栖风','白桦','竹影','暮山','远岚','橙屿','简行','寻光','晨星','麦田','春水','晚风','草间','新月','流沙','微澜'];
 const models=[
@@ -9,54 +15,101 @@ const models=[
   ['不锈钢随行保温杯','厨房用品'],['多用途桌面收纳筐','家居收纳'],
   ['软封面活页笔记本','办公文具'],['无线静音鼠标','电脑配件']
 ];
-const reason=['图片相似','品牌词 晴岛','品牌词 飞鸟','标题相似','标题相似'];
+const brandStats=[
+  [null,64,2],[null,51,5],[null,44,4],['US',38],[null,33,2],[null,31,3],[null,27,2],[null,22,2],
+  ['US',21],[null,19,2],['TH',18],[null,17,3],[null,16],[null,15,2],['GB',14],[null,13],
+  ['US',12],[null,12],['ID',11],[null,11,2],[null,10,2],['MY',9],['US',9],['US',8],
+  ['GB',7],['US',6],[null,null],['US',5],['TH',3],[null,2]
+];
+// The order in each group is independent of the clickable level sort.
+const risks=[
+  {region:'US',model:0,high:true,match:'图片相似'},
+  {region:'MY',model:1,brand:21},
+  {region:'US',model:2,brand:1,ai:true},
+  {region:'TH',model:1,match:'标题相似'},
+  {region:'US',model:7,match:'标题相似'},
+  {region:'SG',model:0,removed:true,high:true,match:'图片相似'},
+  {region:'US',model:2,removed:true,word:2,ai:true},
+  {region:'PH',model:3,removed:true,match:'标题相似'},
+  {region:'TH',model:4,removed:true,match:'图片相似'},
+  {region:'TH',model:1,high:true,brand:10,ticket:3,category:'知识产权'},
+  {region:'US',model:4,high:true,brand:3,ticket:0,category:'知识产权'},
+  {region:'TH',model:5,high:true,ticket:2,category:'商品安全与禁限售'},
+  {region:'MY',model:1,high:true,ticket:2,category:'商品安全与禁限售'},
+  {region:'PH',model:3,high:true,brand:4,ticket:2,category:'知识产权'},
+  {region:'VN',model:6,high:true,ticket:1,category:'知识产权'},
+  {region:'ID',model:5,ticket:1,category:'商品信息与资质'}
+];
+function addRisk(item,example,shop) {
+  const {model,brand,word,match,ai,high,ticket,category}=example;
+  const [name,category_name]=models[model];
+  const record=shop.snapshot.violations.records[ticket];
+  const prefix=labels[brand??word]||'蓝湾';
+  const points=brand==null?[10]:brand===10?[10,15]:[25,10];
+  const samples=match||brand!=null ? points.map((value,i)=>({
+    title:prefix+' '+name+' '+(i?'套装':'基础款'),region:shop.region,
+    category:'知识产权',reason:i||brand==null?'侵犯商标':'销售假冒商品',
+    punishment:'扣健康分 '+value+' 分 · 商品冻结',
+    illustration:model,brand:labels[brand]||''
+  })) : [];
+  Object.assign(item,{risk:true,title:prefix+' '+name,category_name,illustration:model,
+    level:high?'high':'medium',samples,
+    reasons:[match,labels[brand]&&'品牌词 '+prefix,labels[word]&&'违规词 '+prefix,ai&&'AI检测'].filter(Boolean)});
+  if(record) {
+    item.product_id=record.product_id;
+    item.penalty={record_id:record.record_id,category,reason:record.reason,punishment:record.punishment};
+  }
+}
 
 export function demoCatalog(shops,now) {
-  const sites=shops.filter(s=>!s.shelved).map((shop,i)=>({
-    key:shop.key,remark:shop.remark,active:inventory[i]||0,incomplete:i===4,tooMany:false,
-    completedAt:inventory[i]?now-[1,2,6,3,48,0,24][i]*3600000:null
-  }));
-  const products=[];
-  const riskBySite=new Map();
-  for(const [i,site] of sites.entries()) {
-    const shop=shops.find(s=>s.key===site.key);
-    if(!site.active)continue;
-    const source=shop.snapshot.violations.records;
+  const sites=[],products=[],ticketProducts=[],riskBySite=new Map(),checkedAt=now-23*60000,order=new Map();
+  for(const [region,[active,hours]] of Object.entries(inventory)) {
+    const shop=shops.find(s=>!s.shelved && s.region===region);
+    if(!shop)continue;
+    const key=shop.key;
+    sites.push({key,active,remark:shop.remark,incomplete:region==='PH',tooMany:false,
+      completedAt:hours?now-hours*3600000:null});
     const local=[];
-    for(let n=0;n<site.active+(i===0?1:2);n++) {
-      const removed=n>=site.active;
-      const index=[0,1,2,3,4,6].indexOf(i);
-      const suspect=n===0&&index<5;
-      const order=removed ? n-site.active : n;
-      const penalized=!removed && (n===1||i===1&&n===2);
-      const record=penalized?source[n-1]:null;
-      const risk=penalized||suspect||removed&&order===0&&index<4;
-      const model=(n+i)%models.length;
+    const removed=removedPrices.filter(row=>row[0]===region);
+    const examples=risks.filter(x=>x.region===region);
+    const current=examples.filter(x=>!x.removed);
+    const previous=examples.filter(x=>x.removed);
+    // VN has one explicit penalty without a catalog or a detection. Do not
+    // fabricate an inventory row to account for this specific demonstration.
+    const length=hours ? active+removed.length : examples.length;
+    for(let n=0;n<length;n++) {
+      const gone=removed[n-active];
+      const model=(n+sites.length)%models.length;
       const [name,category_name]=models[model];
-      const primary=suspect&&reason[i].startsWith('品牌词')?reason[i].slice(4):labels[(n+i)%labels.length];
-      const title=primary+' '+name+' '+(100+i*100+n);
-      const min=String(10+(n*7+i*3)%50)+'.90';
-      const reasons=suspect?[reason[i],...(i===2?['AI检测']:[])]:risk&&(!penalized||n===2)?['标题相似']:[];
-      const brand=reasons[0]?.startsWith('品牌词');
-      const samples=reasons.length?Array.from({length:brand?2:1},(_,k)=>({
-        title:(brand?reasons[0].slice(4):'演示')+' '+name+' '+(k?'套装':'基础款'),region:shop.region,
-        category:'知识产权',reason:k?'销售假冒商品':'侵犯商标',punishment:k?'扣健康分 25 分 · 商品冻结':'扣健康分 10 分 · 商品冻结',
-        illustration:model,brand:brand?reasons[0].slice(4):''
-      })):[];
-      const p={key:site.key,catalog:true,removed,risk,product_id:record?.product_id||'P-'+shop.region+'-'+(100+n),
-        title,category_name,illustration:model,level:risk?penalized||suspect&&i===0?'high':'medium':null,
-        reasons,samples,penalty:record?{record_id:record.record_id,category:record.type,reason:record.reason,punishment:record.punishment}:null,
-        min_price:min,max_price:model%3===1?String(parseFloat(min)+5):min,fingerprinted:n%8!==7,
-        create_time:now-(10+i*3+n*2)*86400000,detected_at:now-(23+i)*60000};
-      products.push(p);local.push(p);
+      const min=gone?gone[1]:String(10+(n*7+sites.length*3)%50)+'.90';
+      const p={key,catalog:!!hours,removed:!!gone,risk:false,product_id:'P-'+region+'-'+(100+n),
+        title:labels[(n+sites.length)%labels.length]+' '+name+' '+(100+n),category_name,illustration:model,
+        level:null,reasons:[],samples:[],penalty:null,min_price:min,
+        max_price:gone?gone[2]||min:model%3===1?String(parseFloat(min)+5):min,fingerprinted:n%8!==7,
+        create_time:now-(gone?20+removedPrices.indexOf(gone):10+sites.length+n*2)*86400000,
+        detected_at:hours?checkedAt:null};
+      const example=gone?previous[n-active]:current[n];
+      if(example){
+        addRisk(p,example,shop);
+        order.set(p,risks.indexOf(example));
+      }
+      products.push(p);
+      local.push(p);
     }
-    riskBySite.set(site.key,riskTotals(local));
+    // A repeated ticket gets its own detail without counting another item.
+    for(const r of shop.snapshot.violations.records) {
+      if(!r.product_id)continue;
+      const match=local.find(p=>p.penalty && p.product_id===r.product_id);
+      if(match)ticketProducts.push({...match,penalty:{record_id:r.record_id}});
+    }
+    riskBySite.set(key,riskTotals(local));
   }
+  products.sort((a,b)=>(order.get(a)??risks.length)-(order.get(b)??risks.length));
   const keywords=labels.slice(0,14).map((keyword,i)=>({id:String(3100+i),keyword,reason:['名称含品牌词','图案授权待核','商标使用范围待核'][i%3],
     audience:i<5||i===13?'global':'self',audit:i<3?'approved':i<5?'pending':i===13?'rejected':'effective',
     created_by:'演示账号',updated_at:now-(i+1)*86400000}));
-  const brands=labels.map((keyword,i)=>({keyword,region:[null,'US','MY',null,'TH','SG','ID'][i%7],
-    source:i%4===0?'手工':'AI 提炼',occurrences:i===26?null:Math.ceil((30-i)*1.7),ignored:i>=27,
-    reason:i>=27?'常用词，已忽略':'品牌名称',evidence:i%7===0?'多国判罚标题中出现':''}));
-  return {products,sites,keywords,brands,riskBySite};
+  const brands=brandStats.map(([region,occurrences,countries],i)=>({keyword:labels[i],region,
+    source:[2,19,26].includes(i)?'手工':'AI 提炼',occurrences,ignored:i>=27,
+    reason:i>=27?'常用词，已忽略':'品牌名称',evidence:countries?countries+' 个国家有判罚记录':''}));
+  return {products,ticketProducts,sites,keywords,brands,riskBySite,demoCheckedAt:checkedAt};
 }

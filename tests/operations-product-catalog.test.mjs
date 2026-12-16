@@ -96,7 +96,62 @@ test('125/163/172 exact site and ticket; duplicate, unsupported and conflicting 
   assert.deepEqual(penaltyProductsFor(shop,wrong),[]);
   const examples=demoShops(now),demo=demoCatalog(examples,now);
   assert.equal(examples.flatMap(site=>penaltyProductsFor(site,demo.products,{demo:true})).length,7);
+  const links=examples.flatMap(site=>penaltyProductsFor(site,demo.ticketProducts,{demo:true}));
+  assert.equal(links.length,9);
+  assert.equal(new Set(links.map(t=>t.product_id)).size,7);
+  assert.deepEqual(links.filter(t=>t.product_id==='P-PH-2').map(t=>t.record_id),['V-PH-2','V-PH-7']);
+  assert.ok(!links.some(t=>t.record_id==='V-TH-0'));
   assert.deepEqual(examples.flatMap(site=>penaltyProductsFor(site,demo.products)),[]);
+});
+
+test('161/162 site totals, pair counts and result filters have separate scopes',()=>{
+  const demo=demoCatalog(demoShops(now),now);
+  const page=q=>catalogView(demo,{page:'products',...q});
+  const cases=[
+    ['SG',0,0,1,23,22],['US',4,1,1,68,64],['TH',3,2,1,45,42],['MY',2,1,0,29,28],
+    ['ID',1,1,0,16,16],['PH',1,1,1,38,36],['VN',1,1,0,0,0]
+  ];
+  for (const [region,live,penalized,removed,detected,active] of cases) {
+    const shop='demo-'+region;
+    const result=page({shop});
+    assert.deepEqual(result.totals,{live,penalized,removed,detected,onSale:detected?active:null,last:now-23*60000});
+    const all=page({tab:'all',shop});
+    assert.deepEqual([all.active,all.synced,all.sites.length,all.total],[active,6,7,active]);
+    assert.equal(page({tab:'all',shop,removed:'1'}).total,detected-active);
+    assert.equal(page({shop,penalized:'1'}).total,penalized);
+    assert.equal(page({shop,include:'1'}).total,live-penalized+removed);
+  }
+  const th={shop:'demo-TH',include:'1'};
+  for(const filter of [{level:'high'},{keyword:'没有这样的商品'}]) {
+    const empty=page({...th,...filter});
+    assert.equal(empty.total,0);
+    assert.deepEqual(empty.counts,[2,2,1,2]);
+    assert.deepEqual(empty.totals,page(th).totals);
+  }
+  assert.equal(page({shop:'demo-US',keyword:'北美家居'}).total,3);
+  assert.equal(page({shop:'not-authorized'}).totals.live,null);
+  assert.equal(page({tab:'all',shop:'not-authorized'}).active,null);
+  assert.equal(page({shop:'demo-VN',penalized:'1'}).visible[0].catalog,false);
+  assert.equal(page({tab:'all'}).total,208);
+  assert.equal(demo.products.length,220);
+  const real={products:demo.products.filter(p=>!p.catalog),sites:[{key:'demo-VN',active:null,completedAt:null}]};
+  assert.equal(catalogView(real,{page:'products',shop:'demo-VN'}).totals.detected,null);
+  assert.equal(catalogView(real,{page:'products',tab:'all',shop:'demo-VN'}).active,null);
+});
+
+test('162 default live rows first, stable explicit sorting and lower price of a range',()=>{
+  const data=demoCatalog(demoShops(now),now);
+  const rows=input=>catalogView(data,{page:'products',include:'1',...input}).visible;
+  assert.deepEqual(rows({}).map(p=>p.removed),[false,false,false,false,false,true,true,true,true]);
+  assert.deepEqual(rows({}).map(p=>p.key.slice(5)),['US','MY','US','TH','US','SG','US','PH','TH']);
+  assert.deepEqual(rows({sort:'level'}).slice(0,2).map(p=>p.key),['demo-US','demo-SG']);
+  assert.equal(rows({sort:'level',direction:'asc'}).at(-1).key,'demo-SG');
+  const removed={tab:'all',removed:'1'};
+  assert.deepEqual(rows(removed).slice(0,3).map(p=>p.min_price),['349','459','16.99']);
+  assert.deepEqual(rows({...removed,sort:'price'}).slice(0,5).map(p=>p.min_price),['1149','969','659','459','349']);
+  const asc=rows({...removed,sort:'price',direction:'asc'});
+  assert.deepEqual(asc.slice(0,4).map(p=>p.min_price),['12.99','16.99','16.99','33.99']);
+  assert.deepEqual(asc.slice(1,3).map(p=>p.key),['demo-SG','demo-US']);
 });
 
 test('169–174 comma syntax, case-insensitive local deduplication, retained commas and scope isolation',()=>{
@@ -109,10 +164,15 @@ test('169–174 comma syntax, case-insensitive local deduplication, retained com
   assert.equal(catalogView(data,{page:'keywords',audit:'approved'}).total,3);
   assert.equal(catalogView(data,{page:'penalty-library',status:'ignored'}).total,3);
   assert.equal(catalogView(data,{page:'penalty-library',region:'US'}).visible.every(b=>b.region==='US'),true);
-  for(const direction of ['asc','desc']) {
-    const page=catalogView(data,{page:'penalty-library',sort:'occurrences',direction});
-    assert.equal(page.visible.at(-1).occurrences,null);
-  }
+  const brands=fields=>catalogView(data,{page:'penalty-library',...fields});
+  assert.equal(brands({region:'global'}).total,17);
+  assert.equal(brands({region:'global',status:'ignored'}).total,1);
+  assert.equal(brands({region:'US'}).total,7);
+  assert.deepEqual(brands({}).regions,['US','TH','GB','ID','MY']);
+  assert.deepEqual(brands({}).visible.slice(-4).map(b=>b.occurrences),[null,5,3,2]);
+  const sorted=direction=>brands({sort:'occurrences',direction}).visible.map(b=>b.occurrences);
+  assert.deepEqual(sorted('asc').slice(0,4),[null,2,3,5]);
+  assert.deepEqual(sorted('desc').slice(-4),[5,3,2,null]);
 });
 
 test('170 website import recognizes both separators, batches after deduplication and never retries unknown writes',async()=>{

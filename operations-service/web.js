@@ -159,7 +159,7 @@ function render(catalogMessage = '', ready) {
   const sample=demo && (isCatalog||['home','violations','health'].includes(view.page)) ? demoCatalog(examples,now):null;
   if(sample)for(const shop of examples) {
     shop.productRisk=sample.riskBySite.get(shop.key);
-    shop.penaltyProducts=penaltyProductsFor(shop,sample.products,{demo:true});
+    shop.penaltyProducts=penaltyProductsFor(shop,sample.ticketProducts,{demo:true});
   }
   scope = websiteScope(demo ? examples : data.shops, view, now, {demo});
   if(isCatalog)scope.catalogMessage=catalogMessage;
@@ -233,14 +233,21 @@ function restoreFilters(draft,shopSearch) {
     if (field && field.type !== 'checkbox' && (!field.options || [...field.options].some(option => option.value === value))) field.value = value;
   }
   if (form.elements.unreplied) form.elements.unreplied.checked = draft.has('unreplied');
-  const search = form.querySelector('[data-search-shop]');
-  if (search && shopSearch) {
-    search.value = shopSearch;
-    search.dispatchEvent(new Event('input', {bubbles:true}));
-  }
+  const search = form.querySelector('[data-picker-search]');
+  if (search && shopSearch) search.value = shopSearch;
 }
 
 function navigate(url, trigger, draft) {
+  // Product filters act independently of an unsubmitted title. Keep the draft
+  // in this render only, never in history, links or the catalog request.
+  if (!draft && scope?.view?.page==='products' && trigger?.closest('.web-catalog') &&
+      !trigger.matches('[type=submit],[data-ops-reset]')) {
+    const next=readView(new URL(url,location.href));
+    const search=host.querySelector('[data-catalog-query] [name=keyword]');
+    if (search && next.page==='products' && next.keyword===scope.view.keyword) {
+      draft=[['keyword',search.value]];
+    }
+  }
   const source = trigger?.closest('dialog') ? host.querySelector('[data-return]') : trigger;
   const left = trigger?.closest('.operations-scroll')?.scrollLeft || 0;
   const top = window.scrollY;
@@ -374,7 +381,7 @@ async function run(action, target) {
     const form = host.querySelector('[data-ops-filter-form]');
     const preserve = !switched && (action === 'refresh' || shelf);
     const draft = preserve && form && new FormData(form);
-    const shopSearch = preserve && form?.querySelector('[data-search-shop]')?.value;
+    const shopSearch = preserve && form?.matches('[data-catalog-query]') && form.querySelector('[data-picker-search]')?.value;
     const positions = preserve && tablePositions();
     const previousTop = window.scrollY;
     session.hidden = false;
@@ -458,7 +465,8 @@ host.addEventListener('change', ({target})=>{
   }
   if(data && target.matches('.web-catalog select')){
     const v=scope.view,form=target.closest('form');
-    return navigate(pageUrl(v.page,{...v,...(form?Object.fromEntries(new FormData(form)):{}),[target.name]:target.value,index:1}),target);
+    const fields=form && v.page!=='products'?Object.fromEntries(new FormData(form)):{};
+    return navigate(pageUrl(v.page,{...v,...fields,[target.name]:target.value,index:1}),target);
   }
   if (!data || !target.matches('[data-money-filters] select,[data-money-filters] input:is([name=issue],[name=shop]),[data-money-size]')) return;
   const {view:v} = scope;
@@ -505,7 +513,10 @@ host.addEventListener('click', event => {
   }
   if(button.hasAttribute('data-quick-filter')) {
     const key=button.dataset.quickFilter;
-    if(key==='tab')return navigate(pageUrl(v.page,{tab:button.value,shop:v.shop}),button);
+    if(key==='tab') {
+      if(button.value===v.tab)return;
+      return navigate(pageUrl(v.page,{tab:button.value,size:v.size}),button);
+    }
     const fields={...v,[key]:button.value,index:1};
     if(key==='dueDays') Object.assign(fields,{sort:fields.dueDays?'deadline':'',direction:''});
     return navigate(pageUrl(v.page,fields),button);
@@ -513,7 +524,8 @@ host.addEventListener('click', event => {
   if (button.hasAttribute('data-sort')) {
     if (button.closest('dialog')) return;
     const {table,sort,direction} = button.dataset;
-    const patch = table==='currency' ? {groupSort:sort,groupDirection:direction} : {sort,direction,index:1};
+    const patch = table==='currency' ? {groupSort:sort,groupDirection:direction} :
+      {sort:table==='catalog' && !direction?'':sort,direction,index:1};
     return navigate(pageUrl(v.page,{...v,...patch}),button);
   }
   if (button.matches('[data-money-detail],[data-money-export],[data-money-mark]')) {
@@ -539,7 +551,7 @@ host.addEventListener('click', event => {
     return;
   }
   if (button.hasAttribute('data-ops-reset')) {
-    const size=host.querySelector('[data-list-size]')?v.size:'';
+    const size=v.page==='products'||host.querySelector('[data-list-size]')?v.size:'';
     return navigate(pageUrl(v.page,{shelved:v.shelved,tab:v.tab,size}),button);
   }
   if (button.matches('[data-page-prev],[data-page-next]')) {

@@ -49,12 +49,25 @@ const rows = [
 export const demoPunishments = ['商品冻结','商品下架','降曝光','联盟取消','违规扣分','限单',
   '关店/店铺暂停','发品受限','资金提现冻结','仅通知','其他处罚'];
 
+// Only the ticket associations confirmed by the seven WP product links.
+// Each pair identifies a local example product and the reason on this ticket.
+const products={
+  TH:{2:[2,'禁运商品'],3:[3,'侵犯商标'],9:[3,'侵犯商标']},
+  US:{0:[0,'侵犯商标']},MY:{2:[2,'禁运商品']},VN:{1:[1,'销售假冒商品']},
+  PH:{2:[2,'销售假冒商品'],7:[2,'侵犯商标']},ID:{1:[1,'错误类目-高风险']}
+};
+function detail(region,index,type,reason) {
+  const item=products[region]?.[index];
+  if(item)return {product_id:'P-'+region+'-'+item[0],reason:item[1]};
+  return {reason:type==='服务指标'?'服务指标违规':reason};
+}
+
 export function demoViolations(region,now) {
   const reasons=['商品规格信息不一致','发货信息未按时更新','商品图片与说明不一致','客服回复超时','商品尺寸信息缺失','商品信息需核对','退货地址不完整'];
   return rows.filter(([code])=>code===region).map(([,minutes,type,punishment,appeal_status_label,days],index)=>({
     record_id:'V-'+region+'-'+index, create_time:now-minutes*60000,
-    type, reason:reasons[index%reasons.length], punishment, appeal_status_label,
-    product_id:'P-'+region+'-'+index, affected_countries:[region], can_appeal:days!=null,
+    type, ...detail(region,index,type,reasons[index%reasons.length]), punishment, appeal_status_label,
+    affected_countries:[region], can_appeal:days!=null,
     // The public example provides remaining days, not a merchant's expiry
     // instant. Use a constant fractional day for an illustrative deadline.
     appeal_deadline:days ? now+(days-0.5)*86400000 : null,

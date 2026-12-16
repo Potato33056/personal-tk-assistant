@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**2026-12-16 侵权商品和判罚**　复核 125、161～163、165、172～174。按店切换统计和列表，商品可查同站历次判罚，品牌词可追溯来源。7 件商品共对应 9 张工单。见[交接](operations-same-account-handoff.md#ops-risk-view)及[验收](ui-acceptance-checklist.md#ops-risk-view)。未把演示命中、品牌提取或平台判罚当成真实服务能力。
+
 **2026-12-16 健康和评价**　复核 123、124 和[一期第十批](operations-phase1-progress.md#review-photos)。按筛选切店，详情取最近五条，全部记录另查，评价图可放大后原位返回。见[交接](operations-same-account-handoff.md#ops-health-detail)与[验收](ui-acceptance-checklist.md#ops-health-detail)。共享字段与进度分类不变。
 
 **2026-12-16 资金页**　复核 135～138、140、147～154。按店查看在途四项及摘要原时间。演示 8 店、8 币种、85 笔回款，详见[交接](operations-same-account-handoff.md#ops-money-view)和[验收](ui-acceptance-checklist.md#ops-money-view)。WD 逐店冻结与币种汇总差 30 美元，真实算法待证。更新 Excel 及逐项说明，未改变完成分类。

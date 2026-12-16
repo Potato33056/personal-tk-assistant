@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-16 · 侵权商品和判罚，开发版。** 选店后可分开看平台判罚和比对提示。点「看违规记录」按站点和商品找历史工单，点「查看详情」直接看一条。演示可并排比对本人商品和品牌词来源。见[交接](notes/operations-same-account-handoff.md#ops-risk-view)与[验收](notes/ui-acceptance-checklist.md#ops-risk-view)。
+
 **2026-12-16 · 健康与评价，开发版。** 打开「详情」按当前列表顺序切店，先看最近五条违规和五条差评，点「看全部」查看其余记录。评价中的主图与晒图支持放大，按 Esc 返回原位置。中好评仍只同步数量。见[交接](notes/operations-same-account-handoff.md#ops-health-detail)与[验收](notes/ui-acceptance-checklist.md#ops-health-detail)。
 
 **2026-12-16 · 保证金和在途明细，开发版。** 在资金页按店名或店码选店。悬停、键盘聚焦或轻触在途金额，可查看该店四项原币金额与同步时间。已按演示核对 8 店、8 币种与 85 笔回款。本人账户缺汇率时保留原币。见[交接](notes/operations-same-account-handoff.md#ops-money-view)、[本机验收](notes/ui-acceptance-checklist.md#ops-money-view)和[配套文件](operations-service/windows/README.md)。

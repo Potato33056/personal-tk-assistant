@@ -19,6 +19,20 @@ function shop(sellerId, {violations = [], reviews = [], score = null, status = 2
   }};
 }
 
+test('165/172 product lookup uses same-site tickets, also for older snapshots without product IDs',()=>{
+  const product_id='9007199254740999001';
+  const a=shop('101',{violations:[{record_id:'a'},{record_id:'b',product_id},{record_id:'c',product_id:'555'}],
+    penaltyProducts:[{record_id:'a',product_id},{record_id:'c',product_id}]});
+  const b=shop('101',{region:'TH',violations:[{record_id:'a'},{record_id:'b'}],
+    penaltyProducts:[{record_id:'a',product_id:'666'}]});
+  const search=fields=>scope([a,b],'violations',{keyword:product_id,...fields});
+  assert.deepEqual(ids(search({})),['a','b']);
+  assert.deepEqual(ids(search({shop:a.key})),['a','b']);
+  assert.equal(search({shop:b.key}).total,0);
+  assert.equal(search({shop:'101'}).total,0);
+  assert.deepEqual(ids(search({shop:b.key,keyword:'666'})),['a']);
+});
+
 test('full shop keys select the exact origin and plain seller IDs must be unambiguous', () => {
   const a = shop('100', {violations:[{record_id:'a'}]});
   const b = shop('100', {origin:'https://second.test', violations:[{record_id:'b'}]});

@@ -152,8 +152,11 @@ export async function checkCommerceWebsite({context, origin, account, directory,
   assert.equal(await page.evaluate(() => window.scrollY), windowTop);
   const query = el('[data-catalog-query] [name=keyword]');
   await query.fill('还未提交的搜索词');
-  const chooser = el('[data-catalog-query] [data-search-shop]');
+  const picker = el('[data-catalog-query] [data-shop-trigger]');
+  const chooser = el('[data-catalog-query] [data-picker-search]');
+  await picker.click();
   await chooser.fill(sites[0].name);
+  await chooser.press('Escape');
   await list.evaluate((node, [left, top]) => node.scrollTo(left, top), offset);
   await Promise.all([
     page.waitForResponse(origin + '/api/v1/products'),
@@ -161,9 +164,11 @@ export async function checkCommerceWebsite({context, origin, account, directory,
   ]);
   await count(table, 10);
   assert.equal(await query.inputValue(), '还未提交的搜索词');
-  assert.equal(await chooser.inputValue(), sites[0].name);
-  await el('.web-chooser [role=status]').filter({hasText:'匹配 1 家'}).waitFor();
   assert.deepEqual(await position(), offset);
+  await picker.click();
+  assert.equal(await chooser.inputValue(), sites[0].name);
+  await el('.web-picker [role=status]').filter({hasText:'匹配 1 家'}).waitFor();
+  await chooser.press('Escape');
   await checkpoint('Signed-in asynchronous catalog restores both axes and sort focus on Back. Refresh keeps an unsubmitted search separate from the applied filter.');
   await page.setViewportSize({width:1600,height:1000});
   await open('/keywords');

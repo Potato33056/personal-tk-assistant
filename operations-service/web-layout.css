@@ -178,14 +178,12 @@ main.operations {
 .operations .catalog-title span { color:var(--muted); margin-right:auto }
 .operations .catalog-toolbar { padding:var(--web-gap); gap:12px }
 .operations #workspace .catalog-query { margin:0 0 0 auto; padding:0; width:auto; flex:0 1 auto }
+.operations #workspace .catalog-query > :is(select,button) { flex:none; white-space:nowrap }
 .operations #workspace .catalog-query > input[type=search] { width:222px; max-width:100% }
-.operations #workspace .catalog-query .web-chooser { min-width:0; max-width:100% }
-@media(min-width:1001px) {
-  .operations #workspace .catalog-query .web-chooser { width:372px }
-  .operations #workspace .catalog-query .web-chooser input[type=search] { width:190px }
-  .operations #workspace .catalog-query .web-chooser select { width:178px }
+@container ops (min-width:1200px) {
+  .operations #workspace .catalog-query { flex:1 1 710px; justify-content:flex-end }
+  .operations #workspace .catalog-query .web-picker { width:226px }
 }
-.operations .catalog-query .web-chooser select { max-width:100% }
 .operations .catalog-panel { min-width:0; overflow:clip; padding:0 }
 .operations .catalog-empty { padding:40px 20px; color:var(--muted); text-align:center }
 .operations .product-pair { gap:0; border-radius:var(--xg-control-radius,7px); background:var(--soft); padding:3px }
@@ -224,9 +222,11 @@ main.operations {
 .operations .catalog-sites summary { font-size:15px; font-weight:600; cursor:pointer }
 .operations .catalog-sites > div { display:grid; gap:10px; margin-top:12px; grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr)) }
 .operations .catalog-sites section { padding:10px 14px; background:var(--soft); border-radius:8px; display:grid; gap:5px }
+.operations .catalog-sites section.catalog-current { background:var(--accent-wash); box-shadow:inset 0 0 0 1px var(--accent) }
 .operations .catalog-sites section > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; align-items:center }
 .operations .catalog-sites section a { font-size:13px }
 .operations .catalog-evidence { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:16px }
+.operations .web-catalog-details:has(figure:nth-child(3)) { width:min(1020px,calc(100vw - 28px)) }
 .operations .catalog-evidence figure { display:grid; align-content:start; gap:12px; margin:0; overflow-wrap:anywhere }
 .operations .catalog-evidence :is(svg,img) { width:100%; height:210px; object-fit:contain }
 .operations .web-catalog-image :is(svg,img) { display:block; margin:auto; width:min(100%,560px); max-height:65vh; object-fit:contain }
@@ -341,9 +341,6 @@ main.operations {
 .operations .web-picker-dialog [role=option]:hover { outline:1px solid var(--accent); outline-offset:-1px }
 .operations .web-option-meta { display:block; font-size:12px; font-weight:400; color:var(--muted) }
 .operations #workspace .web-list .ops-foot { padding-top: 6px }
-.operations .web-chooser { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100% }
-.operations #workspace .web-chooser input[type=search] { width: min(190px,100%); font-size: 13px }
-.operations #workspace .web-chooser select { max-width: min(210px,100%) }
 .operations :is(.web-copy-panel,.web-money-tip) {
   position: fixed; margin: 0; padding: 10px; border-radius: var(--xg-panel-radius,12px);
   color: var(--ink); background: var(--surface); width: min(330px,94vw); max-height: 42dvh;
@@ -388,9 +385,6 @@ main.operations {
   .operations .web-filter-actions button { flex:1 }
   .operations .web-picker { grid-column:1/-1; width:100% }
   .operations .overview-cards, .operations .metrics-health { grid-template-columns: repeat(2,minmax(0,1fr)) }
-  .operations .web-chooser { grid-column: 1/-1; display: grid; width: 100%; grid-template-columns: repeat(2,minmax(0,1fr)) }
-  .operations #workspace .web-chooser :is(input[type=search],select) { grid-column: auto; width: 100%; max-width: 100% }
-  .operations .web-chooser small { grid-column: 1/-1 }
   .operations .intro-feature { grid-template-columns: minmax(0,1fr) }
   .operations .web-first { align-items: flex-start }
   .operations .web-first > div:first-of-type { flex-basis: 75% }

@@ -72,14 +72,21 @@ function shopKey(shops, value) {
 function filterViolations(metrics, view, now) {
   const term = view.keyword?.toLowerCase();
   const due = view.dueDays === '3' ? metrics.due3 : view.dueDays === '30' ? metrics.due30 : metrics.violations;
-  const rows = due.filter(({record:r}) => {
+  // The seller snapshot can omit the product number. Only the verified
+  // links on this same site may supply it. Never join sites by ticket ID.
+  const matches=new Map();
+  const rows = due.filter(({record:r,shop}) => {
     const created = time(r,'create_time');
     if (view.period && !(created > 0 && created >= now - Number(view.period) * day && created <= now)) return false;
     if (view.kind === 'severe' && !isSevere(r)) return false;
     if (view.appeal === 'pending' ? !isPending(r) : view.appeal && appealLabel(r) !== view.appeal) return false;
     if (view.punishment && r.punishment !== view.punishment && !punishments(r).includes(view.punishment) ||
         view.reason && r.reason !== view.reason) return false;
-    return contains(term, [r.type, r.reason, r.product_id, r.record_id]);
+    if(contains(term, [r.type, r.reason, r.product_id, r.record_id]))return true;
+    if(r.product_id || !shop.penaltyProducts?.length)return false;
+    if(!matches.has(shop))matches.set(shop,new Set(shop.penaltyProducts
+      .filter(p=>contains(term,[p.product_id])).map(p=>p.record_id)));
+    return matches.get(shop).has(r.record_id);
   });
   const deadline = view.sort === 'deadline';
   return sortBy(rows,row=>time(row.record,deadline?'appeal_deadline':'create_time') || null,view.direction || (deadline?'asc':'desc'));

@@ -91,12 +91,15 @@ export function installShopPicker(host) {
     panel.showPopover();
     active={box,panel,button,search,list,status:panel.querySelector('[role=status]')};
     button.setAttribute('aria-expanded','true');
-    search.value='';
+    // The catalog used to have a persistent second search field. Keep its
+    // unfinished query when the menu closes or the account sheet refreshes.
+    if(!box.closest('[data-catalog-query]'))search.value='';
     filter();
     search.focus({preventScroll:true});
   }
   function select(box,key) {
     const field=box.querySelector('[name=shop]');
+    box.querySelector('[data-picker-search]').value='';
     active?.panel.hidePopover();
     if(field.value===key)return box.querySelector('[data-shop-trigger]').focus({preventScroll:true});
     field.value=key;
