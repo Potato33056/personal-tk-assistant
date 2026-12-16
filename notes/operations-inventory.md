@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**本机 R14，2026-12-17。** [第 40、41 批测试包](operations-same-account-handoff.md#ops-r14-local)和[解压验收](ui-acceptance-checklist.md#ops-r14-local)。177、178 按本机范围完成，179 仍部分实现，未接真实榜单、1688 或付费导出。完成 134，剩 72。
+
 **第四十一批，2026-12-17。** [179、181](operations-same-account-handoff.md#ops-selection-sources)核对了官网公开四图及本机报价明细。真实图搜、费用和异常价算法仍无依据。本批未新增整项，已完成 134，剩 72。
 
 **第四十批，2026-12-17。** [177、178](operations-same-account-handoff.md#ops-selection-list)按本机给定样本范围完成，累计 134，剩 72。未接真实来源、八站类目、线上收藏和导出，见 175、176、179、181。

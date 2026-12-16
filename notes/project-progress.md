@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 02、07、17、33。** [R14 本机更新包](operations-same-account-handoff.md#ops-r14-local)基于 `0bd9ec6`，收录泰国模拟榜单、白牌筛选和国内货源。完成 134 项，剩 72 项。[三入口和八份独立升级验收](ui-acceptance-checklist.md#ops-r14-local)通过。未部署。
+
 **2026-12-17 · 总表 17、18、24、33。** [国内货源和收益筛选](operations-same-account-handoff.md#ops-selection-sources)与[本机验收](ui-acceptance-checklist.md#ops-selection-sources)更新。179 保持部分实现，181 缺少依据。累计 134，余 72。未接入真实搜图、各站费用和导出。
 
 **2026-12-17 · 总表 17、33。** [截流选品本机结果](operations-same-account-handoff.md#ops-selection-list)和[验收](ui-acceptance-checklist.md#ops-selection-list)通过。177、178 在样本分页、双币和明确属性下的白牌规则范围完成，累计 134，剩 72。未接真实云榜、线上收藏及导出。
