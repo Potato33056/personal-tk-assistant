@@ -1,6 +1,8 @@
 // Local-only paired test. No profile, data directory or service URL is accepted.
 // --natural adds real 5/15/30/60 minute failure recovery, 15 h metrics and
 // 20 h catalog checks. No clock is replaced, and no write is replayed.
+// --natural --metrics-only ends after the seven groups refresh at 15 h.
+// It verifies the unchanged catalog and does not certify the 20 h upload.
 // --badges selects a separate two-site run. Add --natural for its 15 min
 // post-upload and 1 h regular cache windows, without starting a 20 h test.
 // --limits isolates a deposit flow limit vs a statement limit. --natural
@@ -25,12 +27,14 @@ import {checkCommercePartial} from '../tests/operations-commerce-partial.mjs';
 import {checkDepositMarkers} from '../tests/operations-commerce-markers.mjs';
 
 const natural = process.argv.includes('--natural');
+const metricsOnly = process.argv.includes('--metrics-only');
 const badges = process.argv.includes('--badges');
 const limits = process.argv.includes('--limits');
 const partial = process.argv.includes('--partial');
 const markers=process.argv.includes('--markers');
-assert.ok(process.argv.slice(2).every(arg=>['--natural','--badges','--limits','--partial','--markers'].includes(arg))&&
-  [badges,limits,partial,markers].filter(Boolean).length<=1&&!((partial||markers)&&natural),
+assert.ok(process.argv.slice(2).every(arg=>['--natural','--metrics-only','--badges','--limits','--partial','--markers'].includes(arg))&&
+  [badges,limits,partial,markers,metricsOnly].filter(Boolean).length<=1&&!((partial||markers)&&natural)&&
+  (!metricsOnly||natural),
   'Use one paired scenario at a time');
 const minute = 60_000;
 const hour = 60 * minute;
@@ -41,7 +45,7 @@ const directory = await fs.mkdtemp(path.join(reports, 'operations-commerce-'));
 const output = path.join(directory, 'result.json');
 const account = {username:'isolated-commerce', password:randomUUID()};
 const groups = ['identity','sps','growth','deposit','funds','health','violations'];
-const report = {mode:(badges ? 'badges-' : limits ? 'limits-' : partial ? 'partial-' : markers?'markers-':'')+(natural ? 'natural' : 'paired'), started:Date.now(), checks:[], reads:[], calls:[], errors:[]};
+const report = {mode:(metricsOnly ? 'metrics-only-' : badges ? 'badges-' : limits ? 'limits-' : partial ? 'partial-' : markers?'markers-':'')+(natural ? 'natural' : 'paired'), started:Date.now(), checks:[], reads:[], calls:[], errors:[]};
 console.log(output);
 const db = new PGlite();
 let origin, service, context, control;
@@ -291,6 +295,13 @@ async function naturalChecks(initial) {
   assert.equal(fresh.timing.product,initial.TH.product);
   report.afterMetrics = fresh.timing;
   await checkpoint('15h: all seven TH groups refreshed on the first page. The catalog and US were untouched.');
+  if (metricsOnly) {
+    const repeat = await read(th,[]);
+    assert.deepEqual(repeat.timing,fresh.timing);
+    assert.deepEqual(await saved(us),unchanged);
+    await checkpoint('15h: reopening refreshed only the count. This run excludes the 20h catalog window.');
+    return;
+  }
   await sleepTo(initial.TH.product-minute);
   const early = await read(th,[]);
   assert.ok(early.start < initial.TH.product);
