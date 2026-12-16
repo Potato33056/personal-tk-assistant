@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {operationsShopKey} from '../src/operations-model.js';
 import {shelfTargets, shelfConfirmed, pageUrl, readView, websiteScope} from '../operations-service/web-filters.js';
 import {renderWebsite} from '../operations-service/web-dashboard.js';
+import {shopBoard,syncAge} from '../operations-service/web-metrics.js';
+import {riskSeries} from '../operations-service/web-charts.js';
+import {catalogView} from '../operations-service/web-product-model.js';
 
 const now = Date.parse('2026-12-15T04:00:00Z');
 function site(region, origin, extra = {}) {
@@ -79,7 +82,9 @@ test('79/87: tabs paginate separately, retain filters and total coverage, and ke
   assert.deepEqual(['bound','active','synced','withHealth'].map(key=>last.metrics[key]), [22,1,21,21]);
   assert.deepEqual(scope(shops,{status:'ignored'}).visible,[b]);
   assert.deepEqual(scope(shops,{shelved:'invalid'}).visible,[a,b]);
-  assert.equal(scope(shops,{shelved:'1'},'violations').total,21);
+  assert.equal(scope(shops,{shelved:'1'},'violations').total,0);
+  assert.equal(scope(shops,{shop:shelved[0].key},'violations').total,1);
+  assert.equal(scope(shops,{shop:shelved[0].key},'violations').allMetrics.violations.length,0);
   assert.equal(scope(shops,{dueDays:3},'violations').total,0);
   assert.equal(scope(shops,{unreplied:1},'health').total,0);
   assert.equal(last.metrics.negative.length,21);
@@ -88,4 +93,84 @@ test('79/87: tabs paginate separately, retain filters and total coverage, and ke
   assert.match(html, /已搁置 \(21\)/);
   assert.match(html, />还原<\/button>/);
   assert.doesNotMatch(html, />搁置<\/button>/);
+});
+
+test('79/87: shelving drops saved risks and health data from all active views without deleting history',()=>{
+  const snapshot = (name,n)=>({
+    shop_status:2,score:{value:100,observedAt:now},
+    reviews:{observedAt:now,records:[{review_time:now,star_level:2,is_replied:false}]},
+    violations:{observedAt:now,complete:true,total:n,records:Array.from({length:n},(_,i)=>({
+      record_id:String(i),type:'严重违规',reason:name,create_time:now,appeal_status:1,
+      can_appeal:true,appeal_deadline:now+86400000
+    }))}
+  });
+  const live = {...a,snapshot:snapshot('在用记录',1),productRisk:{live:2,penalized:1}};
+  const paused = {...b,ignored:false,shelved:true,snapshot:snapshot('历史原因',3),productRisk:{live:9,penalized:3}};
+  const input=[live,paused],copy=structuredClone(input);
+  const home=scope(input,{},'home');
+  assert.deepEqual(home.stores,[live]);
+  assert.deepEqual(riskSeries(home).daily.at(-1).count,1);
+  assert.equal(riskSeries(home).countries.length,1);
+  const html=renderWebsite(home,{});
+  assert.doesNotMatch(html,/历史原因/);
+  assert.match(html,/已同步 1 家 · 搁置 1 家/);
+  assert.match(html,/侵权商品在售[^]*?<strong>2<\/strong><small>其中已被平台判罚 1 件/);
+  for(const page of ['health','violations']){
+    const list=scope(input,{},page);
+    assert.equal(list.total,1);
+    assert.equal(list.allMetrics.violations.length,1);
+    assert.doesNotMatch(renderWebsite(list,{}),/历史原因/);
+    const old=scope(input,{shop:paused.key},page);
+    assert.equal(old.history,true);
+    assert.equal(old.metrics.due30.length,0);
+    assert.equal(old.metrics.violations.length,3);
+    assert.match(renderWebsite(old,{}),/当前查看历史记录/);
+    assert.equal(scope(input,{shop:paused.sellerId},page).total,0);
+    const restored=scope([live,{...paused,shelved:false}],{},page);
+    assert.equal(restored.allMetrics.violations.length,4);
+    assert.equal(restored.metrics.due30.length,4);
+  }
+  const empty=renderWebsite(scope([paused],{},'violations'),{});
+  assert.match(empty,/全部 —/);
+  assert.doesNotMatch(empty,/历史原因/);
+  assert.deepEqual(input,copy);
+});
+
+test('79/206: product filters, detection time and both risk counters exclude archived sites before paging',()=>{
+  const input={sites:[{key:'a',completedAt:now,active:1},{key:'b',completedAt:now,active:28,shelved:true}],
+    products:Array.from({length:29},(_,i)=>({key:i?'b':'a',product_id:String(i),catalog:true,
+      risk:true,removed:false,detected_at:now+i,penalty:i%2===1}))};
+  const current=catalogView(input,{page:'products',index:2});
+  assert.deepEqual([current.total,current.index,current.totals.live,current.totals.last],[1,1,1,now]);
+  assert.deepEqual(current.counts,[1,0,1,1]);
+  const old=catalogView(input,{page:'products',shop:'b',penalized:'1'});
+  assert.deepEqual([old.history,old.total,old.totals.live],[true,14,28]);
+  assert.ok(old.visible.every(p=>p.key==='b'));
+  input.sites[1].shelved=false;
+  assert.deepEqual(catalogView(input,{page:'products'}).counts,[15,14,15,15]);
+});
+
+test('92: whole-second cutoff, latest success, failures, archived sites, sorting and both dashboard links',()=>{
+  const cutoff=now-30*86400000;
+  const old={...a,summary:{growth:{observedAt:cutoff-1,failedAt:now},sps:{failedAt:now}}};
+  const recent={...other,summary:old.summary,productSyncedAt:cutoff};
+  const never={...b,boundAt:now,summary:{health:{failedAt:now},funds:{observedAt:'invalid'}}};
+  const missing=site('SG','https://missing.invalid',{shelved:true});
+  const shops=[never,old,recent,missing];
+  assert.deepEqual(shops.map(shop=>syncAge(shop,now+999)),['never','stale','recent','never']);
+  assert.equal(syncAge(recent,now+1000),'stale');
+  const board=shopBoard(shops,false,now);
+  assert.deepEqual([board.active,board.synced,board.stale,board.never],[3,2,1,1]);
+  const html=renderWebsite(scope(shops,{},'home'),{});
+  for (const [sync,expected] of [['never',never],['stale',old]]) {
+    assert.ok(html.includes('href="/tk/shops?sync='+sync+'"'));
+    assert.deepEqual(scope(shops,{sync}).rows,[expected]);
+    assert.deepEqual(scope(shops,{sync,region:'SG'}).rows,[]);
+    assert.ok(renderWebsite(scope(shops,{sync}),{}).includes('value="'+sync+'" selected'));
+    assert.equal(scope(shops,{sync},'health').view.sync,undefined);
+  }
+  assert.deepEqual(scope(shops,{sync:'never',shelved:'1'}).rows,[missing]);
+  assert.deepEqual(scope(shops,{sync:'unknown',sort:'sync'}).rows,[recent,old,never]);
+  assert.deepEqual(scope(shops,{sort:'sync',direction:'asc'}).rows,[old,recent,never]);
+  assert.doesNotMatch(renderWebsite(scope([recent,missing],{},'home'),{}),/shops\?sync=/);
 });

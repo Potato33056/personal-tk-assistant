@@ -246,7 +246,7 @@ test('demo counts agree across overview, pending appeals, due links and unreplie
   const shops = demoShops(now);
   const {metrics} = scope(shops, 'home');
   assert.equal(metrics.active, 7);
-  assert.equal(metrics.synced, 8); // Seven active sites plus the shelved financial example.
+  assert.equal(metrics.synced, 7); // Shelved financial history stays on the finance pages.
   assert.equal(metrics.violations.length, 42);
   assert.equal(scope(shops, 'violations').total, 42);
   assert.equal(scope(shops, 'violations', {appeal:'pending'}).total, 15);

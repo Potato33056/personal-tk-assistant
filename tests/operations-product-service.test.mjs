@@ -126,12 +126,21 @@ test('206 shelving preserves data, revocation hides finance and catalog and stop
   await db.query("UPDATE operations_shops SET summary=jsonb_set(summary,'{deposit}',$1::jsonb) WHERE shop_key=$2",
     [JSON.stringify(entry),scope.key]);
   const details=status=>request('finance/details',web,{group:'deposit',observedAt:startTime,key:scope.key},status);
-  const page=async()=>(await request('products',web,{page:'products',tab:'all'})).data;
+  const page=async(shop='')=>(await request('products',web,{page:'products',tab:'all',shop})).data;
   const grant=async()=>({bindingKey:scope.bindingKey,revision:(await send('overview')).bindings[0].revision});
   for(const shelved of [true,false]){
     await request('shops/shelve',web,{...await grant(),shelved});
     assert.deepEqual((await details(200)).data.entry,entry);
-    assert.equal((await page()).total,1);
+    const list=await page();
+    assert.deepEqual([list.total,list.synced,list.sites.length,list.active],shelved?[0,0,0,null]:[1,1,1,1]);
+    const historical=await page(scope.key);
+    assert.equal(!!historical.history,shelved);
+    assert.equal(historical.visible[0].product_id,product(1).product_id);
+    assert.equal((await stored()).length,1);
+    const overview=(await request('overview',web)).data;
+    assert.equal(overview.shops[0].productSyncedAt,historical.sites[0].completedAt);
+    assert.ok(overview.shops[0].productSyncedAt>0);
+    assert.equal((await send('overview')).shops[0].productSyncedAt,undefined);
   }
   advance(20*hour);
   const next=await start(1);
@@ -139,6 +148,7 @@ test('206 shelving preserves data, revocation hides finance and catalog and stop
   await send('shops/unbind',await grant());
   await details(409);
   assert.equal((await page()).total,0);
+  assert.equal((await page(scope.key)).total,0);
   assert.equal((await complete(next,[product(2)])).skip,'unbound');
   assert.equal((await db.query('SELECT cancelled FROM operations_product_runs')).rows[0].cancelled,true);
   assert.deepEqual((await stored()).map(r=>r.product_id),[product(1).product_id]);

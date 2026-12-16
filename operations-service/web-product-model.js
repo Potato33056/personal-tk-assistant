@@ -83,16 +83,21 @@ export function catalogView(data,view) {
     if(view.sort==='occurrences')sortBy(rows,b=>b.occurrences,view,view.direction==='asc');
     return {...visibleRows(rows,view,50),regions};
   }
-  const {products,sites}=data;
+  // Keep the stored catalog and badge evidence intact. Only an explicit
+  // request for a shelved site may show its own historical rows.
+  const shelved=new Set(data.sites.filter(s=>s.shelved).map(s=>s.key));
+  const history=shelved.has(view.shop);
+  const included=s=>history?s.key===view.shop:!shelved.has(s.key);
+  const sites=data.sites.filter(included);
   const all=view.tab==='all';
   const siteMap=new Map(sites.map(s=>[s.key,s]));
-  const scoped=view.shop?products.filter(p=>p.key===view.shop):products;
+  const scoped=data.products.filter(p=>view.shop?p.key===view.shop:included(p));
   const matches=p=>has(term,[p.title,p.product_id,siteMap.get(p.key)?.remark]);
   if(all) {
     const rows=scoped.filter(p=>p.catalog && p.removed===(view.removed==='1') && matches(p));
     if(view.sort==='price')sortBy(rows,p=>p.min_price==null?null:Number(p.min_price),view);
     else sortBy(rows,p=>p.create_time||null,view.sort==='created'?view:{});
-    return {...visibleRows(rows,view,20),sites,synced:sites.filter(s=>s.completedAt).length,
+    return {...visibleRows(rows,view,20),...(history?{history:true}:{}),sites,synced:sites.filter(s=>s.completedAt).length,
       active:view.shop ? siteMap.get(view.shop)?.active ?? null :
         sites.some(s=>s.completedAt)?sites.reduce((n,s)=>n+(s.active||0),0):null,
       tooMany:sites.filter(s=>s.tooMany).length};
@@ -112,7 +117,7 @@ export function catalogView(data,view) {
     totals.detected=0;
     totals.last=data.demoCheckedAt;
   }
-  return {...visibleRows(rows,view,20),totals,
+  return {...visibleRows(rows,view,20),...(history?{history:true}:{}),totals,
     counts:[listed.filter(p=>!p.penalty).length,listed.filter(p=>p.penalty).length,
       filtered.filter(p=>p.removed===false).length,filtered.length]};
 }

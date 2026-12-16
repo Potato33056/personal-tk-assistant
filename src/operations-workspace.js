@@ -59,7 +59,7 @@ function accountBindings(data, busy, pending) {
         '在用 ' + active.length + ' · 已搁置 ' + shelved.length : '共 ' + active.length + ' 个授权'}</span>` : ''}</div>
       <button type="button" data-ops-action="reload" ${busy ? 'disabled' : ''}>刷新列表</button>
     </div>
-    ${shelved.length ? `<p class="ops-notice">${shelved.some(current) ? '当前店铺已搁置。' : ''}搁置后仍保留授权，不再提醒。可在「TK运营中心 → 店铺管理 → 已搁置」还原。</p>` : ''}
+    ${shelved.length ? `<p class="ops-notice" role="note" aria-label="已搁置 ${shelved.length} 家店铺">${shelved.some(current) ? '当前店铺已搁置。' : ''}搁置后仍保留授权，保证金照常同步，不再提醒。可在「TK运营中心 → 店铺管理 → 已搁置」还原。</p>` : ''}
     ${rows ? `<ul>${rows}</ul>` : `<p class="ops-foot">${empty}</p>`}
     ${active.some(g => g.canUnbind) && !data.currentBindingKey ? '<p class="ops-foot">请从已登录的商家后台打开个人中心，核对当前店铺后再解绑。</p>' : ''}
     ${active.some(g => g.manageable && !g.canUnbind) ? '<p class="ops-foot">重新绑定条件和历史保留规则待核实，当前仅模拟服务支持解绑。</p>' : ''}

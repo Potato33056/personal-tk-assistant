@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+运营中心[第二十批](notes/operations-same-account-handoff.md#ops-shelved-stats)已排除搁置店对在用统计的影响，保留历史、授权及保证金。从大盘可按未同步或超过 30 天未更新进入店铺管理。见[验收记录](notes/ui-acceptance-checklist.md#ops-shelved-stats)。此项在 R9 打包之后。
+
 [R9 本机更新包](notes/operations-same-account-handoff.md#ops-r9-local)以 `79e534d` 为准。解压至新目录，双击 `启动本机运营中心.cmd` 后访问 [本机网页](http://127.0.0.1:18439/tk)。仅限 Windows x64 本机模拟店。云端和原有包保持不变。
 
 运营中心[第十九批](notes/operations-same-account-handoff.md#ops-deposit-fields)完成首页资金表。封店冻结按余额统计，正常店分别核对两类冻结。待补缴金额直接取平台提供的差额。见[验收记录](notes/ui-acceptance-checklist.md#ops-deposit-fields)。

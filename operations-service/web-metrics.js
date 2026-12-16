@@ -2,19 +2,29 @@ import {GROUP_RISK_LABEL, OPERATIONS_SECTIONS, operationsPending, operationsTime
 
 const day = 86_400_000;
 
-function observedAt(section) {
-  const value = section?.observedAt;
+function stamp(value) {
   if (typeof value !== 'number' && typeof value !== 'string') return 0;
   const time = operationsTimestamp(value);
-  return Number.isFinite(time) ? time : 0;
+  return time > 0 && Number.isFinite(new Date(time).getTime()) ? time : 0;
 }
+const observedAt = section => stamp(section?.observedAt);
+export const hasHealthRecords = ({snapshot}) => !!(observedAt(snapshot?.violations) || observedAt(snapshot?.reviews));
 
 export function lastHealthSync(shop) {
   return Math.max(observedAt(shop.summary?.health), ...OPERATIONS_SECTIONS.map(type => observedAt(shop.snapshot?.[type])));
 }
 
 export function lastSync(shop) {
-  return Math.max(lastHealthSync(shop), ...Object.values(shop.summary || {}).map(observedAt));
+  return Math.max(lastHealthSync(shop), stamp(shop.productSyncedAt),
+    ...Object.values(shop.summary || {}).map(observedAt));
+}
+
+// The public dashboard compares the latest successful read with a cutoff
+// in whole seconds. A failed attempt and a binding date are not reads.
+export function syncAge(shop,now) {
+  const latest = lastSync(shop);
+  if (!latest) return 'never';
+  return latest < Math.floor(now / 1000) * 1000 - 30 * day ? 'stale' : 'recent';
 }
 
 // A successful partial response can retain individual fields from an earlier read.
@@ -151,7 +161,7 @@ export function hasOperatingLabels(shops) {
   });
 }
 
-export function shopBoard(shops,demo=false) {
+export function shopBoard(shops,demo=false,now=Date.now()) {
   const active = shops.filter(s=>!s.shelved);
   const tags = active.map(s=>storeLabels(s,demo));
   const count = name=>tags.filter(tag=>tag[name]===true).length;
@@ -159,7 +169,10 @@ export function shopBoard(shops,demo=false) {
   const scores = active.map(s=>healthScore(s)?.value).filter(Number.isFinite);
   const attention = count('attention');
   const reminders=tags.filter((tag,i)=>!active[i].ignored);
-  return {active:active.length,synced:active.filter(s=>lastSync(s)).length,shelved:shops.length-active.length,
+  const ages = active.map(shop=>syncAge(shop,now));
+  const never = ages.filter(age=>age==='never').length;
+  return {active:active.length,synced:active.length-never,shelved:shops.length-active.length,
+    stale:ages.filter(age=>age==='stale').length,never,
     normal:all('normal'),second:all('second'),novice:all('novice'),attention:attention || (all('normal')!=null ? 0 : null),
     limited:reminders.length && reminders.every(t=>t.limited!==null) ? reminders.filter(t=>t.limited).length : null,
     low:scores.length ? scores.filter(n=>n<90).length : null, knownScores:scores.length, links:linkTotals(active)};
@@ -187,7 +200,7 @@ export function webMetrics(shops, now = Date.now()) {
     bound: shops.length,
     active: active.length,
     synced: shops.filter(shop => lastSync(shop) > 0).length,
-    withHealth: shops.filter(({snapshot}) => observedAt(snapshot?.violations) || observedAt(snapshot?.reviews)).length,
+    withHealth: shops.filter(hasHealthRecords).length,
     closed: shops.filter(shop => operatingStatus(shop) === 3).length,
     violations, negative, unreplied, due30, due3,
     reviewStores: new Set(unreplied.map(({shop}) => shop.key))

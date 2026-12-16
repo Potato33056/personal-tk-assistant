@@ -219,7 +219,7 @@ test('87: report available scores separately from successful violation or review
     assert.match(html(shops,{region:'MY'},page),/2 家有健康分 · 2 家已读违规或评价/);
     assert.doesNotMatch(html([scored],{},page),/0 家有健康数据/);
   }
-  assert.match(html([scored],{},'shops'),/已读违规或评价 0 家 · 含搁置/);
+  assert.match(html([scored],{},'shops'),/已读违规或评价 0 家 · 仅在用/);
   assert.match(html([scored],{},'home'),/1 家有健康分 · 0 家已读违规或评价/);
   assert.match(html([unknown],{},'home'),/0 家有健康分 · 0 家已读违规或评价/);
   assert.equal(scope(shops).metrics.withHealth,2);

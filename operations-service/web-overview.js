@@ -30,7 +30,7 @@ function reminders(scope,board,funds,stores,records,unread) {
   const due = n=>link('violations',{...records,dueDays:n,sort:'deadline'});
   const first = m.due30[0]?.record;
   const until=first?'，最近一条'+deadlineText(first,now):'';
-  const tagged=hasOperatingLabels(scope.shops);
+  const tagged=hasOperatingLabels(scope.active);
   const historical=tagged ? 0 : active.filter(s=>!s.ignored && orderLimits(s).relevant).length;
   return `<section class="ops-panel overview-tasks"><h3>需要你处理</h3>
     ${task(due(30),`<strong>${val(n30)}</strong> 条可申诉违规在 30 天内截止`,
@@ -40,6 +40,8 @@ function reminders(scope,board,funds,stores,records,unread) {
       funds.shortage?'其中 '+funds.shortage+' 家平台已判定不足额，建议优先核对':'请核对平台应缴金额','class="money-due"'):''}
     ${task(link('health',{...stores,unreplied:1}),`<strong>${val(unread)}</strong> 条差评还没回复`,
       unread==null?'尚无可核对的评价明细':`涉及 ${m.reviewStores.size} 家店，点「详情」查看评价和回复`,'data-ops-pending="reviews"')}
+    ${board.stale?task(link('shops',{...stores,sync:'stale'}),`${board.stale} 家店超过 30 天没更新数据`,'请在装有插件的浏览器中打开相应店铺的卖家中心'):''}
+    ${board.never?task(link('shops',{...stores,sync:'never'}),`${board.never} 家店还没同步过数据`,'请在装有插件的浏览器中登录相应店铺的卖家中心'):''}
     ${task(link('shops',{...stores,tag:'order_limited'}),tagged?
       `${val(board.limited)} 家店有限单提示，${val(board.novice)} 家处于新手期`:'每日上限或限单记录'+(historical?' · '+historical+' 家':''),
       !tagged?'按已读额度和记录列出，新手期状态待核对':board.limited==null || board.novice==null?
@@ -62,7 +64,7 @@ export function reviewOverview(scope) {
 
 export function overview(scope) {
   const {view:{keyword,region,status},stores,metrics:m}=scope;
-  const board=shopBoard(stores,scope.demo);
+  const board=shopBoard(scope.matched,scope.demo,scope.now);
   const finance=homeDeposits(scope.shops,scope.view);
   const series=riskSeries(scope);
   const storeParams={keyword,region,status};

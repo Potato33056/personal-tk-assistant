@@ -124,7 +124,8 @@ function products(scope) {
         `<td>${p.level==='high'?tag('高风险','danger'):p.level==='medium'?tag('中风险','warning'):'—'}</td><td>${reasons(p,i)}</td><td>${status}</td><td>${actions(p,shop,scope.demo)}</td>`}</tr>`];
   });
   return `<div class="catalog-title">${tabs}<span>${all?'在卖家中心用插件打开商品管理，按完整读取结果更新。':'平台判罚与比对提示分开显示。未取得检测结果的商品不计为已检测。'}</span></div>
-    ${all?sites(scope):riskHead(scope)}${panel(scope,controls,heading,rows,all?'全部商品':'侵权商品',all?'点击主图可放大。同步不完整时保留上次完整记录。':'')}`;
+    ${c.history?'<p class="ops-notice">该店已搁置，当前查看历史记录，不计入在用店铺统计。</p>':all?sites(scope):riskHead(scope)}
+    ${panel(scope,controls,heading,rows,all?'全部商品':'侵权商品',all?'点击主图可放大。同步不完整时保留上次完整记录。':'')}`;
 }
 
 const auditLabels={approved:'已通过',pending:'待审核',rejected:'已拒绝',effective:'已生效'};

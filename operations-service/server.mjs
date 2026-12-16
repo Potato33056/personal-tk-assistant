@@ -126,7 +126,9 @@ async function overview(db, fixtureMode, web, at) {
     return [shopRecord(shop, active.every(grant => grant.shelved), web, at)];
   });
   if(web && visible.length)await webRiskCounts(db,visible);
-  const summary=accountViolationHealth(visible);
+  // Retain the plugin's account scope and the website's read-only history.
+  // Only the website's operational total excludes shelved grants.
+  const summary=accountViolationHealth(web ? visible.filter(s=>!s.shelved) : visible);
   return {healthEnabled, shops:visible, ...(summary ? {summary} : {}), ...(bindings.length ? {bindings} : {})};
 }
 

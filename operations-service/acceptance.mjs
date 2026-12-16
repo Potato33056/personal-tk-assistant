@@ -1106,12 +1106,16 @@ async function checkGrantActions(a, b, page, original) {
     await page.getByText(shelved ? '已搁置 1 个站点。' : '已还原 1 个站点。', {exact:true}).waitFor();
     await page.goto(origin + '/tk');
     await checkWebsiteCounts(page, shelved);
+    const list=page.locator('.web-list .web-records tbody tr');
+    assert.equal(await list.count(),shelved?1:2);
+    assert.equal(await list.filter({hasText:shops[0].name}).count(),shelved?0:1);
     const expected = original.shops.map(s => s.sellerId === shops[0].id ? {...s, shelved} : s);
     assert.deepEqual((await service('overview')).shops, expected);
     await refresh.click();
   };
   await change(true);
   await frame.locator('.ops-bindings .ops-notice').filter({hasText:'当前店铺已搁置'}).waitFor();
+  await frame.getByRole('note',{name:'已搁置 1 家店铺'}).filter({hasText:'保证金照常同步'}).waitFor();
   assert.equal(await frame.locator('.ops-bindings li').count(), 1);
   await change(false);
   await first.filter({hasText:'当前店铺'}).waitFor();

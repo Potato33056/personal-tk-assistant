@@ -188,11 +188,11 @@ export function openDialog(host,button,title,body,kind) {
 
 export function confirmShelf(host, button, {binding, sites}, onConfirm) {
   const action = binding.shelved ? '还原' : '搁置';
-  const impact = binding.shelved ? '还原后，未忽略的站点将重新计入待办提醒。' :
-    '搁置后，这些站点将停止待办提醒。你可以在「已搁置」中还原。';
+  const impact = binding.shelved ? '还原后，这些站点重新计入店铺、违规、健康和商品统计。未忽略的站点将重新计入待办提醒。' :
+    '搁置后，这些站点不计入店铺、违规、健康和商品统计，停止待办提醒。保证金照常同步，你可以在「已搁置」中还原。';
   const dialog = openDialog(host,button,action+'店铺',
     `<p>将一起${action}同一授权下的全部 ${sites.length} 个站点，不受当前筛选或分页限制。</p>
-      <p>${impact}保留已同步的记录，站点忽略设置和健康同步规则不变。</p>
+      <p>${impact}</p><p>保留绑定和已同步的记录，站点忽略设置和健康同步规则不变。</p>
       <ul>${sites.map(shop=>`<li>${e(shopName(shop))} · ${e(regionName(shop))}${shop.ignored ? ' · 已忽略' : ''}
         <small>ID ${e(shop.sellerId)} · ${e(shop.origin)}</small></li>`).join('')}</ul>`,'shelf');
   const footer = document.createElement('footer');

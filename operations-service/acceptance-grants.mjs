@@ -102,6 +102,38 @@ test('79: shelving one grant applies to its sites without changing ignore flags 
   assert.deepEqual(await read(), restored);
 });
 
+test('79/87: website totals exclude a shelved grant, device totals and pinned history survive until restore',async t=>{
+  const {send,web,request,shelve,advance}=await setup(t);
+  const overview=async()=>(await request('overview',web)).data;
+  await send('health',{enabled:true});
+  for(const shop of [a,c]){
+    await send('shops/bind',{shop});
+    advance(1);
+    const {sequence}=await send('sync/start',{shop,force:true});
+    const records=[{record_id:'123456789',appeal_status:1}];
+    const snapshot={violations:{complete:true,records,total:records.length},
+      reviews:{complete:true,records:[]},score:{complete:true,value:201},stats:{complete:true,value:{total_count:0}}};
+    assert.deepEqual(await send('sync/finish',{key:operationsShopKey(shop),sequence,snapshot}),{saved:true});
+  }
+  const before=await overview();
+  assert.equal(before.summary.actionable_record_count,2);
+  await shelve(grant(before),true);
+  const hidden=await overview();
+  assert.equal(hidden.summary.actionable_record_count,1);
+  assert.equal((await send('overview')).summary.actionable_record_count,2);
+  assert.deepEqual(site(hidden,a).snapshot,site(before,a).snapshot);
+  assert.deepEqual(site(hidden,c),site(before,c));
+  await shelve(grant(hidden,otherGrant),true);
+  const none=await overview();
+  assert.equal(none.summary,undefined);
+  assert.equal((await send('overview')).summary.actionable_record_count,2);
+  await shelve(grant(none),false);
+  await shelve(grant(none,otherGrant),false);
+  const restored=await overview();
+  assert.deepEqual(restored.summary,before.summary);
+  assert.deepEqual(restored.shops,before.shops);
+});
+
 test('80: competing unbinds revoke only one grant, retain its snapshots and invalidate outstanding writes', async t => {
   const {send, read, request, device, unbind, sync, finish, restart, db} = await setup(t);
   await send('health', {enabled:true});

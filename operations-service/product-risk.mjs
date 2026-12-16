@@ -132,6 +132,8 @@ export function applyIdenticalWarnings(products) {
 // website form or unclassified violation can manufacture detection results.
 async function inventory(db,{summary=false,full=false}={}) {
   const {rows:sites}=await db.query(`SELECT s.shop_key AS key,s.region, r.last_complete,r.completed_at,
+    NOT EXISTS(SELECT 1 FROM operations_binding_sites l JOIN operations_bindings g USING(binding_key)
+      WHERE l.shop_key=s.shop_key AND NOT g.revoked AND NOT g.shelved) AS shelved,
     r.started_at,r.cancelled,s.summary->'count'->'value'->'count' AS quantity FROM operations_shops s
     LEFT JOIN operations_product_runs r USING(shop_key) WHERE ${active} ORDER BY r.last_complete DESC NULLS LAST,s.shop_key`);
   if(!sites.length)return {sites:[],products:[]};
@@ -159,11 +161,14 @@ async function inventory(db,{summary=false,full=false}={}) {
   const counts=new Map();
   for(const p of products)if(p.catalog&&!p.removed)counts.set(p.key,(counts.get(p.key)||0)+1);
   return {products,sites:sites.map(s=>({key:s.key,active:s.last_complete?(counts.get(s.key)||0):null,
+    ...(s.shelved?{shelved:true}:{}),
     completedAt:Number(s.last_complete)||null,incomplete:!!s.started_at&&!s.completed_at&&!s.cancelled,tooMany:s.quantity>9999}))};
 }
 
 export async function webRiskCounts(db,visible) {
-  const {products}=await inventory(db,{summary:true});
+  const {products,sites}=await inventory(db,{summary:true});
+  const completed=new Map(sites.map(s=>[s.key,s.completedAt]));
+  for(const shop of visible)if(completed.get(shop.key))shop.productSyncedAt=completed.get(shop.key);
   const grouped=new Map();
   for(const p of products) {
     if(!grouped.has(p.key))grouped.set(p.key,[]);

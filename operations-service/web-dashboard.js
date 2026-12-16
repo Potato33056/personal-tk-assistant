@@ -1,6 +1,6 @@
 import {operationsEscape as e, sectionStatus, recordCount, shopState, states} from '../src/operations-ui.js';
 import {healthSyncTime} from '../src/shop-health-model.js';
-import {hasOperatingLabels, healthScore, lastHealthSync, lastSync, linkCount, linkTotals, operatingStatus, orderLimits, shopBoard, storeLabels} from './web-metrics.js';
+import {hasHealthRecords, hasOperatingLabels, healthScore, lastHealthSync, lastSync, linkCount, linkTotals, operatingStatus, orderLimits, shopBoard, storeLabels} from './web-metrics.js';
 import {pages, pageUrl, listSizes, regionName, shopName, appealFilterLabel, appealOptions, latestViolation, isPending, isSevere,
   punishments, matchesPenalty, violationReasons, knownAppeal, completeAppeals as hasCompleteAppeals} from './web-filters.js';
 import {penaltyOrder,violationCategory,violationTypeText} from './web-violation-groups.js';
@@ -24,7 +24,7 @@ const eligible = stores => stores.filter(shop => !shop.ignored && !shop.shelved)
 function metricsBar(scope) {
   const {view:v,allMetrics:m}=scope;
   const health=v.page==='health';
-  const stores=health ? scope.stores : scope.shops;
+  const stores=health ? scope.stores : scope.active;
   const emptyDemo=scope.demo && !stores.length;
   const value=n=>emptyDemo?0:n;
   const source = eligible(stores);
@@ -38,7 +38,7 @@ function metricsBar(scope) {
   const pending = m.violations.filter(row => isPending(row.record)).length;
   const incomplete = stores.some(shop => !hasCompleteAppeals(shop.snapshot?.violations));
   const violationMetrics = () =>
-    tile('违规记录',value(total),(health?'已读':'全部店铺')+' · 覆盖 '+coverage(stores,'violations')+' 家',
+    tile('违规记录',value(total),(health?'已读':'在用店铺')+' · 覆盖 '+coverage(stores,'violations')+' 家',
       link('violations',toViolations),'violations','warning') +
     tile('待处理违规',value(incomplete || total == null ? null : pending),
       incomplete ? '部分记录或申诉状态待核对' : '未申诉、申诉中或可再次申诉',
@@ -48,10 +48,10 @@ function metricsBar(scope) {
     tile('临期申诉',value(n3),'可申诉且 3 天内截止',due(3),'deadline','danger',3);
   let html;
   if (v.page === 'shops') {
-    const b=shopBoard(stores,scope.demo);
-    html=tile('在用店铺',b.active,'已绑定 '+m.bound+' 家 · 搁置 '+b.shelved+' 家','','shops')+
+    const b=shopBoard(scope.shops,scope.demo,scope.now);
+    html=tile('在用店铺',b.active,'已绑定 '+scope.shops.length+' 家 · 搁置 '+b.shelved+' 家','','shops')+
       tile('链接总数',b.links.total,'已读 '+b.links.known+' 家','','products','neutral')+
-      tile('已同步店铺',b.synced,'已读违规或评价 '+m.withHealth+' 家 · 含搁置','','sync','neutral')+
+      tile('已同步店铺',b.synced,'已读违规或评价 '+m.withHealth+' 家 · 仅在用','','sync','neutral')+
       tile('需关注店铺',b.attention,'限单提示、二审或封店',
         link('shops',{...shopFilters,tag:'attention'}),'violations','warning');
   } else if(v.page==='violations') {
@@ -62,16 +62,16 @@ function metricsBar(scope) {
       tile('已封店',value(stores.some(s=>[2,3].includes(operatingStatus(s)))?m.closed:null),'按经营状态',
         link('shops',{...shopFilters,tag:'banned'}),'closed','danger');
   }
-  const title=health?'当前店铺范围概况':v.page==='shops'?'全部店铺概况':'全部店铺违规概况';
+  const title=health?(scope.history?'搁置店铺历史记录':'当前店铺范围概况'):v.page==='shops'?'全部店铺概况':'全部店铺违规概况';
   return `<section class="overview-cards ops-metrics metrics-${v.page}" aria-label="${title}">${html}</section>`;
 }
 
-function groupTabs({view:v,metrics:m,allMetrics,healthGroups,shops,stores}) {
+function groupTabs({view:v,metrics:m,allMetrics,healthGroups,active,stores}) {
   if(!['health','violations'].includes(v.page)) return '';
   const health=v.page==='health';
   const tab=(key,text,value,pressed)=>`<button type="button" data-quick-filter="${key}" value="${value}" aria-pressed="${pressed}">${text}</button>`;
-  const all=health?healthGroups.all:countOf(shops,'violations',allMetrics.violations.length);
-  const severe=health?healthGroups.severe:countOf(shops,'violations',allMetrics.violations.filter(row=>isSevere(row.record)).length);
+  const all=health?healthGroups.all:countOf(active,'violations',allMetrics.violations.length);
+  const severe=health?healthGroups.severe:countOf(active,'violations',allMetrics.violations.filter(row=>isSevere(row.record)).length);
   const due=`<label class="web-check"><input type="checkbox" data-only-due ${v.dueDays?'checked':''}>
     ${v.dueDays==='30'?'只看 30 天内要截止的':'只看临期'}</label>`;
   const alternate=v.dueDays==='30'?tab('dueDays','只看临期','3',false):
@@ -82,7 +82,7 @@ function groupTabs({view:v,metrics:m,allMetrics,healthGroups,shops,stores}) {
     ${health?'':due+alternate}</div>`;
 }
 
-function filters({view:v, shops, metrics, demo}) {
+function filters({view:v, shops, active, metrics, demo}) {
   const isRecord = v.page === 'violations';
   const select = (name, title, choices) => {
     const options = new Map(choices);
@@ -104,8 +104,9 @@ function filters({view:v, shops, metrics, demo}) {
   const regions = select('region',isRecord?'全部国家':'全部站点',regionSites.map(s => [s.region,regionName(s)+' · '+s.region]));
   let extra = '';
   if (v.page === 'shops') {
-    const tagged=hasOperatingLabels(shops);
-    extra = select('tag','全部标签',[['normal','正常经营'],
+    const tagged=hasOperatingLabels(v.shelved?shops:active);
+    extra = select('sync','最近同步',[['stale','超过 30 天没更新'],['never','还没同步过']]) +
+      select('tag','全部标签',[['normal','正常经营'],
       ...(tagged?[['graduated','已出村'],['novice','未出村']]:[]),['order_limited',tagged?'限单':'每日上限或限单记录'],
       ...(!demo && tagged?[['limit_records','每日上限或限单记录']]:[]),
       ['second_review','二审提示'],['banned','封店'],...(demo?[['accu','ACCU']]:[]),['attention','需关注']]);
@@ -149,11 +150,11 @@ function syncLabel(shop,now) {
   const text = healthSyncTime(stamp,now);
   return stamp ? `<time title="${when(stamp)}">${text?.relative || when(stamp)}</time>` : '未同步';
 }
-function shelfTabs({view,metrics,allMetrics}) {
+function shelfTabs({view,metrics,shops,allMetrics}) {
   const current = view.shelved === '1';
   return `<div class="operations-controls web-shelf-tabs" role="group" aria-label="店铺使用状态">
     <button type="button" data-shelf-tab="" aria-pressed="${!current}">在用${current?'':' ('+metrics.active+')'}</button>
-    <button type="button" data-shelf-tab="1" aria-pressed="${current}">已搁置 (${allMetrics.bound - allMetrics.active})</button></div>`;
+    <button type="button" data-shelf-tab="1" aria-pressed="${current}">已搁置 (${shops.length - allMetrics.active})</button></div>`;
 }
 function shelfControl(shop, target) {
   if (!target) return '<small>授权待核对</small>';
@@ -218,7 +219,7 @@ function scoreCell(shop) {
 function shopsTable(scope, targets) {
   const management = scope.view.page === 'shops';
   const head = ['店铺 / 站点', ...(targets ? ['授权操作'] : []), ...(management ? ['经营状态',['links','链接数'],['sps','SPS']] : []),
-    ...(management ? [['health','健康分'],'成长与限单','最近同步',['deposit','保证金']] : ['健康分']),'违规记录','已读差评','违规最近同步','差评最近同步','违规与差评同步'];
+    ...(management ? [['health','健康分'],'成长与限单',['sync','最近同步'],['deposit','保证金']] : ['健康分']),'违规记录','已读差评','违规最近同步','差评最近同步','违规与差评同步'];
   const rows = scope.visible.map(shop=>{
     const {violations,reviews} = shop.snapshot || {};
     return `<tr><td>${shopCell(shop)}</td>
@@ -313,15 +314,17 @@ function list(scope, targets) {
   if (v.storeQuery) notes.push('店铺搜索「'+v.storeQuery+'」');
   if (v.storeKind === 'severe') notes.push('只看有严重违规的店');
   if (v.dueDays) notes.push('可申诉且 '+v.dueDays+' 天内截止'+(v.sort==='deadline' && v.direction!=='desc'?'，按截止时间从近到远排列':''));
-  if (violations) notes.push('顶部四项和全部、严重违规按全部店铺统计。筛选条件只影响明细');
+  if (violations) notes.push('顶部四项和全部、严重违规按全部在用店铺统计。筛选条件只影响明细');
+  if (scope.history) notes.push('该店已搁置，当前查看历史记录，不计入在用店铺统计');
   if (v.appeal === 'pending' && m.violations.some(({record}) => !knownAppeal(record))) {
     notes.push('待处理仅列出已确认的申诉状态，未确认的记录可在全部申诉状态下查看');
   }
   if (health && !v.sort) notes.push('按健康分从高到低排列');
   if (health && v.sort === 'health_asc') notes.push('按健康分从低到高排列，未同步的店铺排在最后');
-  if (v.page === 'shops') notes.push('顶部四项按全部绑定站点统计。搁置会停止同一授权下所有站点的待办提醒，可在「已搁置」中还原。各站点的忽略设置和健康同步规则不变');
+  if (v.page === 'shops') notes.push('顶部四项按在用店铺统计。搁置后保留绑定和历史，保证金照常同步，可在「已搁置」中还原');
+  if (v.sync) notes.push(v.sync==='stale'?'只看超过 30 天没更新的店铺':'只看还没同步过的店铺');
   if (v.tag === 'order_limited' || v.tag === 'limit_records') notes.push(
-    v.tag==='order_limited' && hasOperatingLabels(scope.shops) ? '仅列出未忽略且有限单提示的店铺。每日上限与限单标签分开显示' :
+    v.tag==='order_limited' && hasOperatingLabels(v.shelved?scope.shops:scope.active) ? '仅列出未忽略且有限单提示的店铺。每日上限与限单标签分开显示' :
       '仅列出未忽略且有每日上限或限单记录的店铺。历史记录不能确认当前仍在限单');
   if (!scope.demo && ['normal','second_review'].includes(v.tag)) notes.push('仅列出已确认的店铺。二审提示按本站点的关联审核记录判断');
   if (v.sort==='deposit') notes.push('保证金按原币数值排序，不代表折算金额');
@@ -331,14 +334,16 @@ function list(scope, targets) {
   }
   // Product-page metrics can supply a score before either detail list has
   // been read. Count actual scores (including 0) separately on the same scope.
-  const withScore = stores.filter(shop => Number.isFinite(healthScore(shop)?.value)).length;
-  const partial = stores.some(shop => ['reviews','violations'].some(t=>{
+  const listed = v.page==='shops' ? scope.rows : stores;
+  const withScore = listed.filter(shop => Number.isFinite(healthScore(shop)?.value)).length;
+  const withHealth = v.page==='shops' ? listed.filter(hasHealthRecords).length : m.withHealth;
+  const partial = listed.some(shop => ['reviews','violations'].some(t=>{
     const section = shop.snapshot?.[t];
     return section?.complete === false || ['failed','partial'].includes(section?.attempt);
   }));
   return `<section class="ops-panel web-list">
     <div class="ops-section-head"><div class="ops-heading"><h3>${header}</h3>
-      <span>${m.bound} 家已绑定 · ${withScore} 家有健康分 · ${m.withHealth} 家已读违规或评价</span>${v.page === 'shops' ? linkOverview(scope.rows) : ''}</div>
+      <span>${listed.length} 家${v.shelved || scope.history?'已搁置':'已绑定'} · ${withScore} 家有健康分 · ${withHealth} 家已读违规或评价</span>${v.page === 'shops' ? linkOverview(scope.rows) : ''}</div>
       ${v.page==='home'?'<a href="/tk/shops">店铺管理 →</a>':v.page==='shops'?shelfTabs(scope):groupTabs(scope)}</div>
     ${filters(scope)}
     ${notes.length ? `<p class="ops-foot">${e(notes.join('。'))}。</p>` : ''}
