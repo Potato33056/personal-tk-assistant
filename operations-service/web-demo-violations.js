@@ -1,4 +1,5 @@
 import {demoViolationFacts} from './web-violation-advice.js';
+import {beijingDay,earlierHour} from './web-demo-clock.js';
 
 // Public demo on 2026-12-16/17. Synthetic descriptions and times preserve the
 // observed group counts, order, appeal codes and penalty / label pairs. These
@@ -22,14 +23,6 @@ const examples = {
   copyright:['政策合规','版权侵权投诉','商品下架'],
   banned:['政策合规','TikTok Shop禁售商品','商品下架；AHR 违规分：15 分'],
   auth:['政策合规','缺少品牌授权','商品下架；AHR 违规分：6 分']
-};
-
-// At two different hours the first two examples move with the hour. All
-// other example times keep their Beijing calendar day and minute of day.
-const earlierHour=(hours,minute)=>now=>(Math.floor(now/3600000)-hours)*3600000+minute*60000;
-const beijingDay=(days,hour,minute)=>now=>{
-  const start=Math.floor((now+8*3600000)/86400000)*86400000-8*3600000;
-  return start-days*86400000+(hour*60+minute)*60000;
 };
 
 // These are display anchors in the public example, never official deadlines.

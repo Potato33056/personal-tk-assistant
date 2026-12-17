@@ -8,7 +8,7 @@ import {reviewOverview,overview} from '../operations-service/web-overview.js';
 import {reviewRow,reviewReplyState,shopBoard} from '../operations-service/web-metrics.js';
 import {deadlineStamp,deadlineText,riskSeries} from '../operations-service/web-charts.js';
 import {renderWebsite} from '../operations-service/web-dashboard.js';
-import {pageButtons} from '../operations-service/web-table.js';
+import {pageButtons,when} from '../operations-service/web-table.js';
 
 const now=Date.parse('2026-12-14T16:00:01Z');
 test('numbered list buttons stay complete through seven pages and show only the neighbors, first and last thereafter',()=>{
@@ -518,6 +518,44 @@ test('75,89: a filtered empty list distinguishes all replied, no negatives, no s
   sg.snapshot.reviews={...original,records:[],total:500,review_count:5,neutral_review_count:2,positive_review_count:3};
   assert.equal(reviewReplyState(sg,now),'none');
   assert.match(text([sg]),/近 30 天没有差评/);
+});
+
+test('89/104/124: public review dates, rating and reply state match the seven drawers across midnight',()=>{
+  // Each line records the observed ratings, the length of the unread prefix
+  // and the dates in the second view. The first event moves with the hour.
+  const rows=[
+    ['SG','1',0,'17:40','12-17 21:40'],
+    ['US','121121',1,'16:38','12-17 20:38,12-12 10:46,12-10 19:12,12-08 23:36,12-04 23:12,11-30 16:45'],
+    ['MY','1211',2,'15:05','12-17 19:05,12-13 15:35,12-09 21:20,12-06 12:07'],
+    ['TH','121121121',3,'14:22','12-17 18:22,12-12 10:12,12-10 20:56,12-07 20:44,12-04 16:35,12-01 20:48,11-29 20:12,11-25 16:45,11-23 09:17'],
+    ['PH','12112112112',5,'16:39','12-17 20:39,12-14 22:14,12-10 17:20,12-06 20:01,12-04 10:56,12-02 22:52,11-27 09:25,11-24 08:31,11-23 14:11,11-19 23:33,11-19 21:03'],
+    ['VN','12112112',6,'16:55','12-17 20:55,12-12 22:24,12-10 11:46,12-07 21:38,12-04 15:53,11-30 16:18,11-28 14:04,11-26 14:42'],
+    ['ID','1',1,'13:33','12-17 17:33']
+  ];
+  const start=Date.parse('2026-12-17T20:12:59+08:00');
+  const end=Date.parse('2026-12-18T00:01:01+08:00');
+  const before=demoShops(start),after=demoShops(end);
+  for(const [region,ratings,unread,first,dates] of rows) {
+    const records=shops=>shops.find(s=>s.region===region).snapshot.reviews.records;
+    const a=records(before),b=records(after);
+    assert.equal(when(a[0].review_time),'2026-12-17 '+first);
+    assert.equal(b.map(r=>when(r.review_time).slice(5)).join(','),dates,region);
+    for(const data of [a,b]) {
+      assert.equal(data.map(r=>r.star_level).join(''),ratings);
+      assert.deepEqual(data.map(r=>r.is_replied),data.map((_,i)=>i>=unread));
+      assert.ok(data.every(r=>!!r.reply_text===r.is_replied));
+      assert.ok(data.every((r,i)=>r.review_id==='R-'+region+'-'+i));
+    }
+    assert.ok(b.every((r,i)=>r.review_time-a[i].review_time===(i===0?4*3600000:day)));
+  }
+  for(const clock of [start,end,Date.parse('2027-01-01T00:00:01+08:00')]){
+    const shops=demoShops(clock);
+    const view=websiteScope(shops,readView(new URL('https://example.invalid/tk/health?unreplied=1')),clock,{demo:true});
+    const full=websiteScope(shops,readView(new URL('https://example.invalid/tk/health')),clock,{demo:true});
+    assert.deepEqual([full.total,full.metrics.unreplied.length,full.metrics.negative.length],[7,18,40]);
+    assert.deepEqual([view.total,view.metrics.unreplied.length,view.metrics.negative.length],[6,18,39]);
+    assert.ok(full.metrics.negative.every(({record})=>record.review_time<=clock && record.review_time>=clock-30*day));
+  }
 });
 
 test('101, 125 and 126: completed, expired, exact boundary and no-deadline cases',()=>{

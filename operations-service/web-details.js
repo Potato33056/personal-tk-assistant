@@ -191,8 +191,13 @@ function openReviews(host,button,shop,scope) {
   dialog.append(footer);
   const prev=footer.querySelector('[data-review-prev]'),next=footer.querySelector('[data-review-next]');
   const sizeSelect=footer.querySelector('select');
-  let tab='negative',page=1,size=listSizes[0];
+  // Opening a different shop's reviews resets the choice. Visiting its
+  // summary alone does not. A page change or a new snapshot drops it too.
+  const previous=scope.view.page==='health'?scope.reviewChoice:null;
+  let tab=previous && previous.shopKey===shop.key && Object.hasOwn(groups,previous.tab)?previous.tab:'negative';
+  let page=1,size=listSizes[0];
   function paint(){
+    if(scope.view.page==='health')scope.reviewChoice={shopKey:shop.key,tab};
     const list=groups[tab],pages=Math.max(1,Math.ceil(list.length/size));
     const start=(page-1)*size;
     for(const control of area.querySelectorAll('[data-review-tab]'))control.setAttribute('aria-pressed',String(control.dataset.reviewTab===tab));

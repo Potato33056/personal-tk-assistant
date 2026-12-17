@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第七十八批，2026-12-17。** [演示评价](operations-phase1-progress.md#review-example-days)复核 75、89、104、123、124。七店合计 40 条，筛到有未回复的六店后为 39 条，其中未回复 18 条。本人账号跨日和服务端保存范围仍待核。完成 142，未结 64。
+
 **第七十七批，2026-12-17。** [申诉截止](operations-phase1-progress.md#review-demo-deadlines)复核 70、88、93、101、110、125、126。演示临期四条的日期随重开时刻变化，待处理 15 条中有 3 条正在审核。完成 142，未结 64。
 
 **第七十六批，2026-12-17。** [风险卡和近七天](operations-phase1-progress.md#review-home-risk)复核 105、106、110、159、163、167。官网的近七天数随访客示例时间变化，已核 13、12、11 三种结果。登录页只汇总已取得的站点数据。完成 142，未结 64。
@@ -326,6 +328,7 @@
 | [第七十五批](operations-phase1-progress.md#review-publishing-scope) | 142 | 64 | 0 | 断开或重连后不混算，带图导出逐页核对。复查广告历史与发布记录。 |
 | [第七十六批](operations-phase1-progress.md#review-home-risk) | 142 | 64 | 0 | 大盘显示已下架和已检测，保留在售中的判罚数。核实演示近七天的两个分界，跳转明细一致。 |
 | [第七十七批](operations-phase1-progress.md#review-demo-deadlines) | 142 | 64 | 0 | 逐条对照 42 条演示截止日期，复核四条临期、七天筛选和跨日刷新。保留账号时间精度。 |
+| [第七十八批](operations-phase1-progress.md#review-example-days) | 142 | 64 | 0 | 核对 40 条演示差评的日期、星级和回复。保留本页同店的评价分类，换店查看或离页后重置。 |
 
 <a id="remaining"></a>
 

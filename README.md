@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[健康与评价](notes/operations-same-account-handoff.md#ops-review-example-days)里从同一家店再打开评价会停在上次选的分类。查看别家的评价、离开健康页或刷新网页后，默认先看差评。
+
 [申诉期限](notes/operations-same-account-handoff.md#ops-demo-deadlines)在访客示例中按北京时间显示日期和剩余天数。账号快照若有具体时分，可在详情或悬停时查看。
 
 [大盘风险](notes/operations-same-account-handoff.md#ops-home-risk)现在能看到在售风险、下架风险、已检测和在售中已判罚的件数。演示中点「近 7 天新增违规」，可查看当时计入的记录。

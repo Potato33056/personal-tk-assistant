@@ -192,9 +192,17 @@ function render(catalogMessage = '', ready) {
     shop.productRisk=sample.riskBySite.get(shop.key);
     shop.penaltyProducts=penaltyProductsFor(shop,sample.ticketProducts,{demo:true});
   }
-  scope = websiteScope(demo ? examples : data.shops, view, now, {demo});
+  const shops=demo?examples:data.shops;
+  // Filters repaint the same health page. Keep only its last review tab,
+  // never rows, across those paints. A new overview gets a new shop list.
+  const reviewChoice=view.page==='health' && scope?.view.page==='health' && scope.shops===shops
+    ? scope.reviewChoice : null;
+  scope = websiteScope(shops, view, now, {demo});
   if(view.page==='shops')scope.storeDetails=storeDetails;
-  if(view.page==='health')scope.healthMore=healthMore;
+  if(view.page==='health'){
+    scope.healthMore=healthMore;
+    scope.reviewChoice=reviewChoice;
+  }
   else healthMore=undefined;
   scope.csvSample=!empty&&!data.guest&&data.csvSample===true;
   if(!empty&&!data.guest&&!scope.csvSample&&['deposits','funds','violations'].includes(view.page)&&

@@ -373,7 +373,7 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/web-publishing.css','./web-publishing.css','text/css; charset=utf-8'],
     ['/web-advertising.css','./web-advertising.css','text/css; charset=utf-8'],
     ['/web-rules.css','./web-rules.css','text/css; charset=utf-8'],
-    ...['web-dashboard', 'web-metrics', 'web-filters', 'web-csv', 'web-sample-sheet', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
+    ...['web-dashboard', 'web-metrics', 'web-filters', 'web-csv', 'web-sample-sheet', 'web-demo', 'web-demo-clock', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups','web-violation-advice',
       'web-selection-model','web-selection-list','web-selection-preview',

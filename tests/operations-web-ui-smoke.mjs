@@ -860,6 +860,11 @@ try {
     assert.equal(await detail.locator('.web-review').count(),5);
     assert.equal(await detail.locator('[data-review-zoom]').count(),9);
     assert.equal(await detail.locator('.web-review').last().getByText(/R-PH-4/).count(),1);
+    const recentRatings=detail.locator('.web-review .web-between');
+    assert.deepEqual(await recentRatings.locator('strong').allInnerTexts(),
+      [1,2,1,1,2].map(n=>n+' 星差评'));
+    assert.match(await recentRatings.first().innerText(),/未回复.*2026-12-15 08:39/);
+    assert.match(await recentRatings.last().innerText(),/未回复.*2026-12-01 10:56/);
     await detail.locator('.web-review').first().locator('[data-review-zoom]').first().click();
     await shown(activeDialog().locator('svg'));
     assert.equal(await activeDialog().locator('h2').innerText(),'便携水杯');
@@ -871,6 +876,7 @@ try {
     assert.deepEqual(await reviews.locator('[data-review-tab]').allInnerTexts(),['差评 11','未回复差评 5','全部评价 11']);
     assert.match(await reviews.innerText(),/中评 9 · 好评 164/);
     assert.equal(await reviews.locator('.web-review').count(),11);
+    assert.match(await reviews.locator('.web-review').last().innerText(),/已回复.*2026-11-16 21:03/);
     await capture('reviews-demo-light');
     await reviews.locator('[data-review-tab=unreplied]').click();
     assert.equal(await reviews.locator('.web-review').count(),5);
@@ -891,17 +897,45 @@ try {
     assert.equal(await reviews.locator('[aria-pressed=true]').getAttribute('data-review-tab'),'unreplied');
     await page.keyboard.press('Escape');
     await shown(detail.locator('[data-ops-reviews]:focus'));
+    const inspectTab=async (tab,count)=>{
+      await detail.locator('[data-ops-reviews]').click();
+      await shown(reviews);
+      assert.equal(await reviews.locator('[aria-pressed=true]').getAttribute('data-review-tab'),tab);
+      assert.equal(await reviews.locator('.web-review').count(),count);
+      await page.keyboard.press('Escape');
+      await shown(detail.locator('[data-ops-reviews]:focus'));
+    };
+    await inspectTab('unreplied',5);
+    await detail.locator('[data-step="1"]').click();
+    await detail.locator('[data-step="-1"]').click();
+    await inspectTab('unreplied',5);
+    await page.keyboard.press('Escape');
+    await shown(el('[data-ops-health="demo-PH"]:focus'));
+    await el('[data-quick-filter=kind][value=severe]').click();
+    await ph.click();
+    await inspectTab('unreplied',5);
+    await page.keyboard.press('Escape');
+    await shown(el('[data-ops-health="demo-PH"]:focus'));
+    await el('[data-quick-filter=kind][value=""]').click();
+    await ph.click();
     for(const [region,count,unread] of [['VN',5,6],['ID',1,1]]) {
       await detail.locator('[data-step="1"]').click();
       assert.equal(await detail.locator('.web-review').count(),count);
       assert.match(await detail.locator('.web-review').first().innerText(),new RegExp('R-'+region+'-0'));
       assert.match(await detail.locator('[data-ops-reviews]').innerText(),new RegExp('未回复 '+unread+' 条'));
       assert.equal(await detail.locator('.web-content').evaluate(n=>n.scrollTop),0);
+      if(region==='VN')await inspectTab('negative',8);
     }
     assert.ok(await detail.locator('[data-step="1"]').isDisabled());
     await page.keyboard.press('Escape');
     await shown(el('[data-ops-health="demo-PH"]:focus'));
     await ph.click();
+    await inspectTab('negative',11);
+    await detail.locator('[data-ops-reviews]').click();
+    await reviews.locator('[data-review-tab=all]').click();
+    await page.keyboard.press('Escape');
+    await shown(detail.locator('[data-ops-reviews]:focus'));
+    await inspectTab('all',11);
     await detail.locator('a[href="/tk/violations?shop=demo-PH"]').click();
     await expectPath('/tk/violations',{shop:'demo-PH'});
     assert.equal(await el('[data-ops-record]').count(),8);
