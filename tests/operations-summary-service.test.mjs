@@ -363,6 +363,53 @@ test('131–146: reject malformed or mismatched amounts, duplicate identifiers a
   assert.deepEqual(cleanShopSummary('funds',{funds:{...cash.funds,payouts:[{...pay,bank:'private'}]}}),cash);
 });
 
+test('94/133/137/140/145/154: old refund, flow and payout payloads stay out of web lists, details and device reads',{skip},async t=>{
+  const f=await setup(t,{fixtureMode:false});
+  await f.send('shops/bind',{shop:a});
+  const extra={raw:{recipient:'old-private'},buyer_id:'old-private',bank_number:'old-private'};
+  const prior=stamp-3600000;
+  const legacy={
+    deposit:{observedAt:stamp,first_frozen_at:prior-100,fieldObservedAt:{deposit_refunds:prior,...extra},...extra,
+      value:{...deposit,...extra,
+        deposit_account:{...deposit.deposit_account,refunds_error:'failed',frozen_at:prior,...extra},
+        deposit_flows:[{...deposit.deposit_flows[0],...extra}],
+        deposit_refunds:[{...deposit.deposit_refunds[0],...extra}],
+        withdrawals:[{...extra,quote_amount:'79.0000'}]}},
+    funds:{observedAt:stamp,...extra,value:{...extra,funds:{...cash.funds,...extra,
+      statement:{...cash.funds.statement,...extra},payouts:[{...pay,...extra},
+        {...pay,payment_id:'bad-state',payment_status:{...extra}},{...pay,payment_id:'waiting',payment_status:10}]}}}
+  };
+  const save=async data=>f.db.query('UPDATE operations_shops SET summary=$1::jsonb WHERE shop_key=$2',[JSON.stringify(data),key]);
+  const stored=async()=> (await f.db.query('SELECT summary FROM operations_shops WHERE shop_key=$1',[key])).rows[0].summary;
+  await save(legacy);
+  await f.restart();
+  const shop=await f.get();
+  const detail=async group=>(await f.request('finance/details',f.web,{key,group,observedAt:stamp})).data.entry;
+  const d=await detail('deposit'),p=await detail('funds');
+  assert.deepEqual(await stored(),legacy);
+  for(const result of [shop,d,p,await f.send('overview')]){
+    assert.doesNotMatch(JSON.stringify(result),/old-private|buyer_id|bank_number|recipient|79\.0000/);
+  }
+  assert.deepEqual(shop.summary.deposit.value.withdrawals,[{status:'成功',create_time:stamp,quote_amount:'-90.0000'}]);
+  assert.deepEqual(shop.summary.funds.value.funds.payouts,[{paid_at:stamp,amount:pay.amount,currency:'CNY'}]);
+  assert.doesNotMatch(JSON.stringify(shop),/rf-1|fl-1|payment_id|refund_id|settle_currency/);
+  assert.equal(shop.summary.deposit.first_frozen_at,prior-100);
+  assert.equal(d.value.deposit_account.frozen_at,prior);
+  assert.equal(d.value.deposit_account.refunds_error,'failed');
+  assert.equal(d.fieldObservedAt.deposit_refunds,prior);
+  assert.deepEqual(d.value.deposit_refunds,deposit.deposit_refunds);
+  assert.deepEqual(d.value.deposit_flows,deposit.deposit_flows);
+  assert.deepEqual(p.value.funds.statement,cash.funds.statement);
+  assert.deepEqual(p.value.funds.payouts[0],pay);
+  assert.equal(p.value.funds.payouts[1].payment_status,null);
+  assert.equal(p.value.funds.payouts[2].payment_status,10);
+  assert.equal(p.value.funds.payouts_since,stamp-1);
+  await save({deposit:{failedAt:stamp,...extra},funds:{failedAt:stamp,...extra}});
+  const failed=await f.get();
+  assert.deepEqual(failed.summary.deposit,{failedAt:stamp});
+  assert.deepEqual(failed.summary.funds,{failedAt:stamp});
+});
+
 test('130–154: paired service saves finance for a shelved site, website detail is session-only and pinned to the list', {skip},async t=>{
   const {send,web,request,finish,get,advance,read,restart}=await setup(t,{fixtureMode:false});
   await send('shops/bind',{shop:a});

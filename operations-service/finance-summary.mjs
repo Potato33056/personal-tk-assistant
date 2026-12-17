@@ -11,6 +11,24 @@ const rate = raw => typeof raw === 'string' && /^\d{1,16}(?:\.\d{1,15})?$/.test(
 const identifier = raw => typeof raw === 'string' && raw.length <= 96 && !!raw.trim() && !/[\x00-\x1f]/.test(raw);
 const attribute = raw => identifier(raw) || Number.isSafeInteger(raw);
 const problems = ['limited', 'failed', 'incomplete', 'skipped'];
+const flag=n=>typeof n==='boolean';
+const problem=s=>problems.includes(s);
+const accountFields={
+  currency:code, sale_type:n=>n===1||n===2, enough:flag, margin_amount:amount, available_balance:amount,
+  margin_payable_amount:amount, margin_freeze_amount:amount, margin_normal_amount:amount,
+  margin_withdrawable_amount:amount, margin_debt_freeze_amount:amount, margin_withdraw_freeze_amount:amount
+};
+const flowFields={
+  currency:code, statement_id:identifier, flow_type:attribute, flow_sub_type:attribute, status:attribute,
+  payment_method_code:attribute, region:attribute, create_time:stamp, update_time:stamp, quote_amount:amount,
+  payment_amount:amount, fee:amount, payment_fee:amount, exchange_rate:rate
+};
+const refundFields={currency:code, amount, create_time:stamp, update_time:stamp};
+const payoutFields={
+  currency:code, amount, settle_currency:code, settle_amount:amount, exchange_rate:rate,
+  payment_status:Number.isSafeInteger, started_at:stamp, paid_at:stamp
+};
+const statementFields={currency:code,settled_amount:amount,adjustment_amount:amount,paid_amount:amount,unsettled_amount:amount};
 
 function check(valid) {
   if (!valid) throw Object.assign(new Error('资金指标字段无效，本次未保存。'), {status:400});
@@ -48,26 +66,17 @@ function deposit(value) {
   check(record(account) && typeof account.opened === 'boolean');
   check(account.opened ? amount(balance) && code(currency) : balance === '0' && (currency === undefined || code(currency)));
   check(account.currency === undefined || (account.currency === currency && code(account.currency)));
-  const clean = {opened:account.opened, ...fields(account,{
-    currency:code, sale_type:n => n === 1 || n === 2, enough:n => typeof n === 'boolean',
-    margin_amount:amount, available_balance:amount, margin_payable_amount:amount, margin_freeze_amount:amount,
-    margin_normal_amount:amount, margin_withdrawable_amount:amount, margin_debt_freeze_amount:amount,
-    margin_withdraw_freeze_amount:amount
-  })};
+  const clean = {opened:account.opened, ...fields(account,accountFields)};
   const result = {deposit_balance:balance, ...(currency ? {deposit_currency:currency} : {}), deposit_account:clean};
   failure(account,clean,'flows_error',flows !== undefined);
   failure(account,clean,'refunds_error',refunds !== undefined);
   if (flows !== undefined) {
-    result.deposit_flows = details(flows,'flow_id',1000,{
-      currency:code, statement_id:identifier, flow_type:attribute, flow_sub_type:attribute, status:attribute,
-      payment_method_code:attribute, region:attribute, create_time:stamp, update_time:stamp, quote_amount:amount,
-      payment_amount:amount, fee:amount, payment_fee:amount, exchange_rate:rate
-    });
+    result.deposit_flows = details(flows,'flow_id',1000,flowFields);
     check(result.deposit_flows.every(row => account.opened && row.currency === currency));
     if (value.flows_capped === true) result.flows_capped = true;
   }
   if (refunds !== undefined) {
-    result.deposit_refunds = details(refunds,'refund_id',200,{currency:code, amount, create_time:stamp, update_time:stamp});
+    result.deposit_refunds = details(refunds,'refund_id',200,refundFields);
     check(account.opened || !refunds.length);
     if (value.refunds_capped === true) result.refunds_capped = true;
   }
@@ -88,10 +97,7 @@ function funds(raw) {
   }
   if (payouts !== undefined || since !== undefined) {
     check(stamp(since));
-    result.payouts = details(payouts,'payment_id',500,{
-      currency:code, amount, settle_currency:code, settle_amount:amount, exchange_rate:rate,
-      payment_status:Number.isSafeInteger, started_at:stamp, paid_at:stamp
-    });
+    result.payouts = details(payouts,'payment_id',500,payoutFields);
     check(result.payouts.every(row => /^[\w-]{1,64}$/.test(row.payment_id)));
     result.payouts_since = since;
     if (raw.payouts_capped === true) result.payouts_capped = true;
@@ -133,24 +139,69 @@ export function mergeFinance(previous, group, observedAt, value) {
   return result;
 }
 
+// Reading an older database is not the same as accepting a new submission.
+// Preserve the original field clocks and explicit nulls on partial reads.
+// In particular, an invalid payment status must not become a missing status
+// (the historical paid-only projection legitimately omits this property).
+function snapshot(raw,schema) {
+  if(!record(raw))return {};
+  const result={};
+  for(const [key,validate] of Object.entries(schema)){
+    if(!Object.hasOwn(raw,key))continue;
+    const value=raw[key];
+    const valid=validate===amount?typeof value==='string'&&/^-?\d{1,16}(?:\.\d{1,4})?$/.test(value):validate(value);
+    result[key]=valid?value:null;
+  }
+  return result;
+}
+const oldAccount={...accountFields,opened:flag,flows_error:problem,refunds_error:problem,frozen_at:stamp};
+const oldFlow={flow_id:identifier,...flowFields};
+const oldRefund={refund_id:identifier,...refundFields};
+const oldPayout={payment_id:identifier,...payoutFields};
+const summaryPayout={paid_at:stamp,amount,currency:code};
+const summaryWithdrawal={status:attribute,create_time:stamp,quote_amount:amount};
+function projectedDeposit(source,detail){
+  const data=snapshot(source,{deposit_balance:amount,deposit_currency:code,flows_capped:flag,refunds_capped:flag});
+  if(record(source.deposit_account))data.deposit_account=snapshot(source.deposit_account,oldAccount);
+  // Old flat snapshots exposed only these two fields to the detail view.
+  // Never merge them into a newer account or promote them to list balances.
+  if(detail&&!['deposit_account','deposit_balance','deposit_currency'].some(key=>Object.hasOwn(source,key))){
+    Object.assign(data,snapshot(source,{currency:code,available_balance:amount}));
+  }
+  const flows=source.deposit_flows;
+  if(Array.isArray(flows)){
+    if(detail)data.deposit_flows=flows.map(row=>snapshot(row,oldFlow));
+    else data.withdrawals=flows.filter(row=>record(row)&&withdrawalType(row)).map(row=>snapshot(row,summaryWithdrawal));
+  }
+  if(detail&&Array.isArray(source.deposit_refunds))data.deposit_refunds=source.deposit_refunds.map(row=>snapshot(row,oldRefund));
+  return data;
+}
+function projectedFunds(source,detail,now){
+  const funds=snapshot(source,{payouts_since:stamp,payouts_capped:flag,statement_error:problem,payouts_error:problem});
+  if(record(source?.statement))funds.statement=snapshot(source.statement,statementFields);
+  if(Array.isArray(source?.payouts)){
+    funds.payouts=detail ? source.payouts.map(row=>snapshot(row,oldPayout)) :
+      source.payouts.filter(row=>record(row)&&hasPaymentTime(row)&&row.paid_at<=now).map(row=>snapshot(row,summaryPayout));
+  }
+  return {funds};
+}
+function projectedEntry(group,entry,detail,now) {
+  const deposit=group==='deposit';
+  const result=snapshot(entry,deposit?{observedAt:stamp,failedAt:stamp,first_frozen_at:stamp}:{observedAt:stamp,failedAt:stamp});
+  const clocks=snapshot(entry.fieldObservedAt,deposit?{deposit_flows:stamp,deposit_refunds:stamp}:{statement:stamp,payouts:stamp});
+  if(Object.keys(clocks).length)result.fieldObservedAt=clocks;
+  if(record(entry.value))result.value=deposit?projectedDeposit(entry.value,detail):projectedFunds(entry.value.funds,detail,now);
+  return result;
+}
+
 // Web lists only require withdrawal indicators and the amounts/dates of paid
 // records. Identifiers, statement references and other rows are loaded on demand.
 export function publicShopSummary(summary, web, now=Date.now()) {
   if (!summary) return;
   const {deposit, funds, ...result} = summary;
   if (!web) return result;
-  if (deposit?.value) {
-    const {deposit_flows, deposit_refunds, ...value} = deposit.value;
-    if (deposit_flows) value.withdrawals = deposit_flows.filter(withdrawalType)
-      .map(({status,create_time,quote_amount}) => ({status,create_time,quote_amount}));
-    result.deposit = {...deposit, value};
-  } else if (deposit) result.deposit = deposit;
-  if (funds?.value) {
-    const value = {...funds.value.funds};
-    if (value.payouts) value.payouts = value.payouts.filter(row=>hasPaymentTime(row) && row.paid_at<=now)
-      .map(({paid_at, amount, currency}) => ({paid_at, amount, currency}));
-    result.funds = {...funds, value:{funds:value}};
-  } else if (funds) result.funds = funds;
+  if(record(deposit))result.deposit=projectedEntry('deposit',deposit,false,now);
+  if(record(funds))result.funds=projectedEntry('funds',funds,false,now);
   return result;
 }
 
@@ -164,7 +215,7 @@ export async function financeDetails(db, input) {
   if (!row?.entry?.value || row.entry.observedAt !== observedAt) {
     throw Object.assign(new Error('店铺授权或资金记录已更新，请刷新列表。'), {status:409});
   }
-  return {key,group,entry:row.entry};
+  return {key,group,entry:projectedEntry(group,row.entry,true)};
 }
 
 // Owner annotations belong to the isolated local fixture. Never include them

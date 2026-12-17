@@ -59,19 +59,15 @@ async function readFlows(request, saleType, region, currency, elapsed) {
 const refundLists = ['list','records','orders','order_list','refund_orders','items','data'];
 function refundRows(data, count) {
   for (const name of refundLists) {
-    if (Object.hasOwn(data,name) && Array.isArray(data[name])) return data[name];
+    if (Object.hasOwn(data,name) && Array.isArray(data[name])) return {list:data[name],fallback:false};
   }
   // The original also accepts the first array of objects. When the container
   // name is unknown, do not turn an unrelated list (or empty metadata) into
   // refunds. Require a refund-specific field before projecting its records.
   const rows = Object.values(data).find(list => Array.isArray(list) &&
     list.every(item => item && typeof item === 'object' && !Array.isArray(item)));
-  if (!rows?.length) return count === 0 ? [] : null;
-  const isRefund = item => Object.keys(item).some(key =>
-    /^refund(?:_order)?[._]id$/i.test(key) || key === 'refund_amount' ||
-    key === 'refund_amount.amount' || key === 'refund_amount.currency' ||
-    (/^refund(?:_order)?$/i.test(key) && item[key] && Object.hasOwn(item[key],'id')));
-  return rows.every(isRefund) ? rows : null;
+  if (!rows?.length && count!==0) incomplete();
+  return {list:rows??[],fallback:true};
 }
 
 async function readRefunds(request, elapsed) {
@@ -81,8 +77,8 @@ async function readRefunds(request, elapsed) {
     if (elapsed() > 150000) incomplete();
     const data = await request(refundList, {}, {biz_scenario:2, statuses:[0], pagination:{page, size:20}});
     count = total(data.total ?? data.count) ?? count;
-    const list = refundRows(data,count);
-    append(rows, list, depositRefund, 'refund_id');
+    const {list,fallback} = refundRows(data,count);
+    append(rows, list, raw=>depositRefund(raw,fallback), 'refund_id');
     if (list.length < 20 || (count !== null && rows.size >= count)) {
       if (count !== null && rows.size !== count) incomplete();
       return {deposit_refunds:[...rows.values()]};

@@ -157,8 +157,9 @@ test('206 shelving preserves data, revocation hides finance and catalog and stop
   await complete(first,[product(1)]);
   const value={currency:'SGD',available_balance:'9'};
   const entry={observedAt:startTime,value};
+  const storedEntry={...entry,value:{...value,recipient:'legacy-private'}};
   await db.query("UPDATE operations_shops SET summary=jsonb_set(summary,'{deposit}',$1::jsonb) WHERE shop_key=$2",
-    [JSON.stringify(entry),scope.key]);
+    [JSON.stringify(storedEntry),scope.key]);
   const details=status=>request('finance/details',web,{group:'deposit',observedAt:startTime,key:scope.key},status);
   const page=async(shop='')=>(await request('products',web,{page:'products',tab:'all',shop})).data;
   const grant=async()=>({bindingKey:scope.bindingKey,revision:(await send('overview')).bindings[0].revision});
@@ -172,6 +173,7 @@ test('206 shelving preserves data, revocation hides finance and catalog and stop
     assert.equal(historical.visible[0].product_id,product(1).product_id);
     assert.equal((await stored()).length,1);
     const overview=(await request('overview',web)).data;
+    assert.doesNotMatch(JSON.stringify(overview),/legacy-private|available_balance/);
     assert.equal(overview.shops[0].productSyncedAt,historical.sites[0].completedAt);
     assert.ok(overview.shops[0].productSyncedAt>0);
     assert.equal((await send('overview')).shops[0].productSyncedAt,undefined);
@@ -186,7 +188,7 @@ test('206 shelving preserves data, revocation hides finance and catalog and stop
   assert.equal((await complete(next,[product(2)])).skip,'unbound');
   assert.equal((await db.query('SELECT cancelled FROM operations_product_runs')).rows[0].cancelled,true);
   assert.deepEqual((await stored()).map(r=>r.product_id),[product(1).product_id]);
-  assert.deepEqual((await db.query('SELECT summary FROM operations_shops')).rows[0].summary.deposit,entry);
+  assert.deepEqual((await db.query('SELECT summary FROM operations_shops')).rows[0].summary.deposit,storedEntry);
 });
 
 test('170 website import is atomic, session-only, limited to 1000 and cannot create global words',{skip},async t=>{

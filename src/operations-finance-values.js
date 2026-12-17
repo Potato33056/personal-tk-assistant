@@ -97,18 +97,34 @@ export function depositFlow(raw, currency) {
 
 const refundKeys = ['refund_order_id','refund_id','order_id','order_no','id','biz_order_id','trade_order_id','apply_id','statement_id'];
 
-// The seller reader allows at most 60 scalars with one level of flattening.
-// Keep only key candidates. In particular, an earlier unrecognised *.id must
-// not cause a later, different identifier to win the fallback search.
-function refundKey(raw) {
+// The original reader flattens one level and stops at 60 scalars, even in the
+// middle of a money object. Apply that same window to *all* displayed fields.
+// Never copy the raw refund, buyer or bank details into a snapshot.
+function refundWindow(raw) {
   const candidates = new Map();
-  let remaining = 60, first, conflict = false;
-  function visit(key,value) {
+  const picked = Object.create(null);
+  let remaining = 60, first, conflict = false, recognizable = false;
+  function visit(key,value,parent) {
     if (!remaining || !(value === null || ['number','string','boolean'].includes(typeof value))) return;
     remaining--;
+    const path = parent===undefined ? key : parent+'.'+key;
+    if (/^(?:(?:refund_)?amount\.)?(?:amount|currency)$/.test(path) ||
+        ['refund_amount','create_time','update_time'].includes(path)) {
+      const text = typeof value === 'string' ? value.slice(0,300) : value;
+      if (text !== value && text.trim() !== value.trim()) conflict = true;
+      if(parent!==undefined) {
+        picked[parent] ??= Object.create(null);
+        picked[parent][key]=text;
+      } else picked[key]=text;
+      if(path==='refund_amount.amount' && decimalOrNull(text)!==null ||
+         path==='refund_amount.currency' && validCurrency(text))recognizable=true;
+      return;
+    }
+    key=path;
     const explicit = refundKeys.includes(key);
     if (!explicit && !/(^|[._])id$/i.test(key)) return;
     const id = simpleId(value);
+    if(id && /^refund(?:_order)?[._]id$/i.test(key))recognizable=true;
     // A clipped number could collide with another order. Keep the previous
     // list if the reader's string limit would change the chosen identifier.
     if (typeof value === 'string' && value.length > 300 && value.slice(0,300).trim() !== id) {
@@ -128,20 +144,25 @@ function refundKey(raw) {
   for (const key of Object.keys(raw)) {
     if (!remaining) break;
     const value = raw[key];
+    // A missing or malformed refund amount must not select the amount on
+    // another transaction in the same envelope.
+    if(key==='refund_amount'||key==='amount'&&typeof value==='object')picked[key]=Object.create(null);
     if (object(value)) {
       for (const sub of Object.keys(value)) {
         if (!remaining) break;
-        visit(key+'.'+sub,value[sub]);
+        visit(sub,value[sub],key);
       }
     } else visit(key,value);
   }
   if (conflict) return null;
-  return refundKeys.map(key => candidates.get(key)).find(Boolean) || first;
+  return {id:refundKeys.map(key => candidates.get(key)).find(Boolean) || first, picked, recognizable};
 }
 
-export function depositRefund(raw) {
-  if (!object(raw)) return null;
-  const id = refundKey(raw);
+export function depositRefund(record, requireRefundField=false) {
+  if (!object(record)) return null;
+  const result=refundWindow(record);
+  if(!result || (requireRefundField && !result.recognizable))return null;
+  const {id,picked:raw}=result;
   if (!id || id.length > 96 || /[\x00-\x1f]/.test(id)) return null;
   const flat = Object.hasOwn(raw,'refund_amount.amount') || Object.hasOwn(raw,'refund_amount.currency');
   const nested = Object.hasOwn(raw,'refund_amount');

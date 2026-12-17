@@ -387,6 +387,80 @@ test('133: compare one-level refund keys and fallback array order with the v3.3.
   assert.deepEqual(value.deposit_refunds.map(r=>r.refund_id),expected);
 });
 
+const refundBoundaryRecords=()=>{
+  const extras=count=>({meta:Object.fromEntries(rows(count,i=>['extra'+i,'private']))});
+  return [
+    {refund_id:'last-pair',...extras(57),refund_amount:money('100.56'),create_time:now/1000,update_time:now},
+    {refund_id:'last-amount',...extras(58),refund_amount:money('101.45'),currency:'THB'},
+    {refund_id:'no-money',...extras(59),refund_amount:money('3.50'),amount:money('900'),create_time:now/1000},
+    {order_id:'last-created',...extras(58),create_time:now/1000,update_time:now},
+    {order_id:'last-updated',...extras(58),update_time:now,create_time:now/1000},
+    {refund:{id:'ignore-conflict'},refund_amount:money('35.20'),...extras(57),'refund_amount.amount':'99.50'},
+    {refund:{id:'split'},...extras(58),'refund_amount.currency':'GBP','refund_amount.amount':'8.90'},
+    {refund_id:'item',...extras(57),amount:money('5.91','THB'),bank_account:'private'}
+  ];
+};
+
+test('133/140: order amount, currency and both times use the same 60 scalar window as the refund ID',async()=>{
+  const list=refundBoundaryRecords();
+  const result=await run('deposit',(_,q,spec)=>spec.method==='POST'?{list,total:list.length}:undefined).result;
+  const record=(refund_id,amount=null,currency=null,create_time=null,update_time=null)=>({refund_id,amount,currency,create_time,update_time});
+  const expected=[record('last-pair','100.5600','USD'),record('last-amount','101.4500'),record('no-money'),
+    record('last-created',null,null,now),record('last-updated',null,null,null,now),record('ignore-conflict','35.2000','USD'),
+    record('split',null,'GBP'),record('item','5.9100','THB')];
+  assert.deepEqual(list.map(r=>depositRefund(r)),expected);
+  assert.deepEqual(result.deposit_refunds,expected);
+  assert.deepEqual(cleanFinance('deposit',result).deposit_refunds,expected);
+  assert.doesNotMatch(JSON.stringify(result),/private|bank_account|extra1/);
+});
+
+test('133/140: Aurora v3.3.2 only flattens the first 60 scalars, even when this splits a money object',parity,async()=>{
+  const records=refundBoundaryRecords();
+  const {response}=await originalMetric('deposit',address=>new URL(address).pathname.endsWith('refund/order/list')?
+    {records,total:records.length}:fake(address));
+  const data=model().normalizeShopDeposit(response).deposit_refunds;
+  assert.equal(data.length,records.length);
+  const columns=Array.from(data,r=>Object.keys(r.raw).filter(k=>!k.startsWith('meta.')));
+  assert.deepEqual(columns,[
+    ['refund_id','refund_amount.amount','refund_amount.currency'],['refund_id','refund_amount.amount'],['refund_id'],
+    ['order_id','create_time'],['order_id','update_time'],['refund.id','refund_amount.amount','refund_amount.currency'],
+    ['refund.id','refund_amount.currency'],['refund_id','amount.amount','amount.currency']
+  ]);
+  assert.equal(data[5].raw['refund_amount.amount'],'35.20');
+});
+
+test('133: unrelated fallback arrays cannot claim a refund using fields outside the original limits',async()=>{
+  const read=record=>run('deposit',(_,q,spec)=>spec.method==='POST'?{unknown:[record],total:1}:undefined).result;
+  const prior={observedAt:now-50000,value:cleanFinance('deposit',await read(refund(7)))};
+  const fields=Object.fromEntries(rows(59,i=>['x'+i,i]));
+  for(const candidate of [
+    {id:'unrelated',...fields,refund_id:'late'},
+    {id:'unrelated',...fields,refund_amount:money(10)},
+    {id:'unrelated',refund_amount:[{bank:'private'}]},
+    {id:'unrelated',refund_amount:{amount:null,currency:null}},
+    {id:'unrelated','':{refund_id:'not-a-top-level-id'}},
+    {id:'unrelated',refund_amount:{nested:{currency:'USD'}}},
+    {id:'unrelated',refund_amount:{buyer:'private'}}
+  ]){
+    const value=await read(candidate);
+    assert.equal(value.deposit_account.refunds_error,'incomplete');
+    const kept=mergeFinance(prior,'deposit',now,cleanFinance('deposit',value));
+    assert.deepEqual(kept.value.deposit_refunds,prior.value.deposit_refunds);
+    assert.equal(kept.fieldObservedAt.deposit_refunds,prior.observedAt);
+  }
+});
+
+test('133/140: malformed fields cannot substitute a different currency or change a long clipped amount',()=>{
+  for(const refund_amount of [[],{},{other:'unrelated'},null]){
+    const result=depositRefund({refund_id:'A',refund_amount,amount:money('10','USD')});
+    assert.equal(result.amount,null);
+    assert.equal(result.currency,null);
+  }
+  assert.equal(depositRefund({id:'A',refund_amount:money(' '.repeat(299)+'90.00')}),null);
+  assert.equal(depositRefund({id:'A',create_time:' '.repeat(299)+now}),null);
+  assert.equal(depositRefund({id:'A',refund_amount:money('23.9'+' '.repeat(301))}).amount,'23.9000');
+});
+
 test('130–146: same query, method, body and normalized amounts as Aurora 3.3.2 in memory',parity,async()=>{
   const ref=model();
   for(const group of ['deposit','funds']){
