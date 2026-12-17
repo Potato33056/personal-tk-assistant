@@ -90,9 +90,28 @@ function topicControls(root,recent) {
   return ()=>{accept();return checkCaption(title.value,topics);};
 }
 
-function review({root,openDialog},button,clip,account,caption,choice,{timing,options,music}) {
+function review({root,openDialog,receipts},button,clip,account,caption,choice,{timing,options,music}) {
   const plan=timing.read(account,clip);
   if(!plan)return;
+  const confirmSample=dialog=>{
+    const draft=plan.mode==='inbox';
+    dialog.insertAdjacentHTML('beforeend',`<footer>
+      <button type="button" data-close>返回修改</button>
+      <button type="button" class="primary" data-confirm-post></button></footer>`);
+    receipts.confirm(dialog,{action:draft?'inbox':'direct',id:crypto.randomUUID(),
+      account:account.key,revision:account.revision,durationMs:Math.round(clip.seconds*1000),
+      source:clip.item?.source||'upload',item:clip.item?.key??null,ai:draft?null:options.ai()},
+      draft?'确认模拟草稿':'确认模拟直发');
+  };
+  if(plan.mode==='inbox'){
+    const dialog=openDialog(root,button,'确认模拟草稿',`<div class="pub-fields">
+      <h3>发到草稿箱</h3><p>${e(publishingName(account))}</p>
+      <h3>视频</h3><p data-confirm-source>${e(clip.name)} · ${clip.seconds.toFixed(1)} 秒 · ${sourceName(clip.item)}</p>
+      <p>草稿由你在 TikTok 收件箱中打开后决定是否发布。AI 视频请在发布前开启「AI 生成内容」。</p>
+      <small>只添加本机模拟记录，不会投递素材或公开发布。</small><p role="alert" data-time-error></p>
+    </div>`,'video-review');
+    return confirmSample(dialog);
+  }
   const settings=options.read();
   if(settings===null)return;
   const sound=music.read();
@@ -105,7 +124,7 @@ function review({root,openDialog},button,clip,account,caption,choice,{timing,opt
       <h3>标题和话题</h3><p class="web-original" data-confirm-caption>${e(caption||'未填写')}</p>
       <h3>音乐</h3><p data-confirm-music>${e(sound)}</p>
       <h3>其他</h3><p data-confirm-options>${e(settings)}</p>
-      <small>${plan.mode==='later'?'只记录本机模拟排期。到点前可取消，不会发布。':'仅本机预览。未连接 TikTok，不能提交发布或草稿。'}</small>
+      <small>${plan.mode==='later'?'只记录本机模拟排期。到点前可取消，不会发布。':receipts?'只添加本机模拟记录，不会发布到 TikTok。':'仅本机预览。未连接 TikTok，不能提交发布或草稿。'}</small>
       <p role="alert" data-time-error></p>
     </div>
   </div>`,'video-review');
@@ -114,7 +133,8 @@ function review({root,openDialog},button,clip,account,caption,choice,{timing,opt
   canvas.getContext('2d').drawImage(choice.canvas,0,0);
   canvas.setAttribute('aria-label',choice.text);
   dialog.querySelector('[data-confirm-cover]').append(canvas);
-  timing.confirm(dialog,plan);
+  if(receipts&&plan.mode==='now')confirmSample(dialog);
+  else timing.confirm(dialog,plan);
 }
 
 export function mountVideoEditor(ctx) {
@@ -134,8 +154,8 @@ export function mountVideoEditor(ctx) {
       const inbox=key==='inbox';
       if(inbox)music.clear();
       at('[data-post-edit]').hidden=inbox;
-      next.textContent=inbox?'发到草稿箱':'下一步，确认';
-      next.disabled=inbox;
+      next.textContent=inbox?(ctx.receipts?'核对模拟草稿':'发到草稿箱'):'下一步，确认';
+      next.disabled=inbox&&!ctx.receipts;
       at('[role=alert]').textContent='';
     }
   });
@@ -227,7 +247,8 @@ export function mountVideoEditor(ctx) {
       const account=rows.find(r=>r.key===state.publishKey&&!r.reconnect);
       if(!account)throw new Error('请先选择可用的模拟发布账号。');
       checkDuration(clip.seconds,account.maxVideoSeconds);
-      review(ctx,next,clip,account,caption(),cover.read(),{timing,options,music});
+      const inbox=timing.inbox();
+      review(ctx,next,clip,account,inbox?'':caption(),inbox?null:cover.read(),{timing,options,music});
     }catch(err){at('[role=alert]').textContent=err.message;}
   });
   return ()=>{

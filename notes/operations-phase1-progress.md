@@ -414,6 +414,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 规则展示记录单独按模拟时钟计时，30 天边界与历史示例分开验证。未确认操作、手动修改和规则组不按此期限清理。官网未单独列出试运行的留存期限，星轨本机试运行采用同一上限，未开启自动投放。193 从缺少依据转为部分实现，实际内测授权、冲突顺序和审批仍待核。完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-ad-receipt-history)及[验收](ui-acceptance-checklist.md#ops-ad-receipt-history)。
 
+<a id="review-publishing-receipts"></a>
+
+## 第五十四批 · 模拟直发和草稿记录
+
+按[官网授权说明](https://vi.91jiguang.com/privacy-policy)第 4 节区分直发、发往收件箱与用户在 App 中发布。两种选择都需本人确认。星轨本机模拟直发区分生成视频和自选上传的 AI 标记，草稿只提示在 App 内标注。两种本机记录都有模拟发布号，只有模拟直发有模拟视频号。均未传出视频。
+
+丢回执后按原操作编号查回，未查明前不再提交。删除单条只清除对应内容与展示编号，保留防止重放所需的操作编号。断开账号后保留历史和排期。原有可挂商品、转计划的样例另列，新建模拟记录不混入这些入口。203 从缺少依据转为部分实现。真实授权、平台返回及删除过程仍待核。完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-publishing-receipts)及[验收](ui-acceptance-checklist.md#ops-publishing-receipts)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

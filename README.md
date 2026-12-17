@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[模拟直发和收件箱草稿](notes/operations-same-account-handoff.md#ops-publishing-receipts)支持确认、原编号查回和单条删除。不保存视频、标题或文件名，不对外发布。
+
 [广告模拟修改记录](notes/operations-same-account-handoff.md#ops-ad-receipt-history)按已连接广告户查看日预算、目标和开关的修改前后值。修改结果未知时仍使用原编号核对。未接通投放。
 
 [判罚库与品牌词](notes/operations-same-account-handoff.md#ops-brand-scope)把判罚国家与生效范围分开。在多国提示上悬停、点击或按 Tab 可查看国家。重置保留页长和排序。

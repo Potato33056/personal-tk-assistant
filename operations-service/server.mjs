@@ -18,6 +18,7 @@ import {receiveSample} from './publishing-media.mjs';
 import {sampleVideoSource} from './publishing-library.mjs';
 import {selectionSamples as createSelectionSamples} from './selection-samples.mjs';
 import {publishingVideos} from './publishing-videos.mjs';
+import {initPostingReceipts,localPostHistory,changePostingReceipt} from './publishing-receipts.mjs';
 import {seedPostingTimes,postingTimes,changePostingTime} from './publishing-time.mjs';
 import {musicSamples} from './web-posting-sound.js';
 import {initialCampaigns,advertisingReport} from './advertising-samples.mjs';
@@ -319,6 +320,7 @@ export async function createOperationsService({db, webOrigin, username, password
   const adChanges=campaigns?mockAdChanges(campaigns):null;
   if(localPublishing){
     await seedPublishing(db);
+    await initPostingReceipts(db);
     await seedPostingTimes(db);
   }
   const published=localPublishing&&campaigns?publicationDirectory(sampleAuthors()):null;
@@ -354,7 +356,7 @@ export async function createOperationsService({db, webOrigin, username, password
       'web-ad-posts',
       'web-publish-model','web-publishing','web-publish-connection','web-video-model','web-video-reader','web-video-cover','web-video-editor',
       'web-video-sources','web-sample-video',
-      'web-video-data','web-video-stats','web-video-workbook','web-posting-time','web-posting-controls',
+      'web-video-data','web-video-stats','web-video-workbook','web-posting-time','web-posting-controls','web-posting-receipts',
       'web-posting-list','web-posting-settings','web-posting-music','web-posting-sound'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
@@ -507,7 +509,10 @@ export async function createOperationsService({db, webOrigin, username, password
           return json(200,result);
         }
         if(localPublishing&&pathname==='/api/v1/publishing/accounts')return json(200,await publishingProfiles(db));
-        if(published&&pathname==='/api/v1/publishing/records')return json(200,publicationHistory(published,(await publishingProfiles(db)).accounts,adAccess));
+        if(localPublishing&&pathname==='/api/v1/publishing/records'){
+          const history=published?publicationHistory(published,(await publishingProfiles(db)).accounts,adAccess):{sample:true,rows:[]};
+          return json(200,{...history,local:await localPostHistory(db)});
+        }
         if(localPublishing&&pathname==='/api/v1/publishing/times')return json(200,await postingTimes(db,now));
         throw fail(404, '接口不存在。');
       }
@@ -578,12 +583,15 @@ export async function createOperationsService({db, webOrigin, username, password
       if(localPublishing&&pathname==='/api/v1/publishing/videos'){
         return json(200,await publishingVideos(db,input));
       }
-      if(localPublishing&&['/api/v1/publishing/labels','/api/v1/publishing/times','/api/v1/publishing/connection'].includes(pathname)){
+      if(localPublishing&&['/api/v1/publishing/labels','/api/v1/publishing/times','/api/v1/publishing/connection',
+          '/api/v1/publishing/receipts'].includes(pathname)){
         return json(200,await db.transaction(async tx=>{
           const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
           if(!auth)throw fail(401,'请重新登录星轨。');
           if(pathname!=='/api/v1/publishing/labels'){
-            const result=await (pathname==='/api/v1/publishing/times'?changePostingTime:changePublishingConnection)(tx,input,now);
+            const action=pathname==='/api/v1/publishing/receipts'?changePostingReceipt:
+              pathname==='/api/v1/publishing/times'?changePostingTime:changePublishingConnection;
+            const result=await action(tx,input,now);
             if(auth.expires_at<=now())throw fail(401,'请重新登录星轨。');
             return result;
           }

@@ -247,13 +247,17 @@ export async function mountPublishing(root,tab,state,{request,openDialog,expired
   const ctx={root,rows,state,openDialog,body,expired,recentTopics,request,available};
   const render=()=>{
     body.oninput=body.onchange=body.onclick=null;
-    if(!ctx.rows.length)return disconnectedPanel(ctx);
+    if(!ctx.rows.length){
+      disconnectedPanel(ctx);
+      if(showHistory&&tab!=='accounts'&&tab!=='data')loadPostHistory(ctx);
+      return;
+    }
     if(tab==='accounts')accountList(ctx);
     else if(tab==='data')state.disposePublishing=mountVideoStats(ctx,request);
     else {
       accountChooser(ctx);
       state.disposePublishing=mountVideoEditor(ctx);
-      if(showHistory)void loadPostHistory(ctx);
+      if(showHistory)loadPostHistory(ctx);
     }
   };
   const show=(message,error=false)=>{

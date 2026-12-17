@@ -47,6 +47,7 @@ export function mountPostSettings(root){
   root.addEventListener('change',change);
   change();
   return {
+    ai:()=>generated||check('ai').checked,
     video(fixed){
       generated=fixed;
       check('ai').checked=generated;

@@ -213,7 +213,7 @@ function render(catalogMessage = '', ready) {
   if(rules&&!data.guest)void mountRules(rules,adState,adTools);
   const publisher=host.querySelector('[data-publishing]');
   if(publisher&&!data.guest)void mountPublishing(publisher,view.tab,publishingState,
-    {...adTools,showHistory:data.advertisingSample===true});
+    {...adTools,showHistory:data.publishingSample===true});
   if(view.page==='selection'&&!data.guest) {
     const form=host.querySelector('[data-selection-form]');
     const sample=data.selectionSample===true;

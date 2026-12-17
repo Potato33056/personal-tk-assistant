@@ -151,7 +151,8 @@ export async function previewMedia({page,shot,fit,calls,publish}) {
   await dialog.waitFor();
   assert.ok((await dialog.innerText()).includes('@sample_orbit_th'));
   assert.equal(await at('[data-confirm-caption]').innerText(),'星轨模拟片段 #本机 #预览');
-  assert.ok(await dialog.getByRole('button',{name:'确认发布'}).isDisabled());
+  assert.equal(await dialog.getByRole('button',{name:'确认发布',exact:true}).count(),0);
+  assert.ok(await dialog.getByRole('button',{name:'确认模拟直发'}).isEnabled());
   await dialog.getByRole('button',{name:'返回修改'}).click();
   await dialog.waitFor({state:'detached'});
   assert.equal(await title.inputValue(),'星轨模拟片段');

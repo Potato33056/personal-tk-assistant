@@ -26,7 +26,7 @@ export function mountPostingList({root,rows,available=[],request,state,expired})
     <div data-post-rows></div>
     <small>本机模拟排期只能在到点前取消。不会保存视频，也不会发布到 TikTok。</small>
   </section>`);
-  const panel=root.querySelector('.pub-times'),list=panel.querySelector('[data-post-rows]');
+  const list=root.querySelector('[data-post-rows]'),panel=list.closest('.pub-times');
   const feedback=panel.querySelector('[role=status]'),refresh=panel.querySelector('[data-read-times]');
   const profiles=new Map(rows.map(r=>[r.key,r]));
   for(const {key} of available)profiles.set(key,{displayName:'已断开的模拟账号',reconnect:true,disconnected:true});

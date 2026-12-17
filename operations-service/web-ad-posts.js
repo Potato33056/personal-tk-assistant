@@ -2,6 +2,7 @@ import {operationsEscape as e} from '../src/operations-ui.js';
 import {pageUrl} from './web-filters.js';
 import {table,when} from './web-table.js';
 import {isPublishedId,matchesVideo,checkLinks} from './web-ad-studio-model.js';
+import {mountPostReceipts} from './web-posting-receipts.js';
 
 const modes={direct:'直接发布',inbox:'草稿箱'};
 const states={inbox:'已到草稿箱',published:'已发布',failed:'没发成',sending:'正在传'};
@@ -24,28 +25,17 @@ export function historyRows(data,accounts,available=[]){
   });
 }
 
-export async function loadPostHistory({root,request,rows,expired,available}){
-  const section=document.createElement('section');
-  section.className='ops-panel pub-times';
-  section.setAttribute('data-published','');
-  root.append(section);
-  section.innerHTML='<p role="status">正在读取本机发布记录…</p>';
-  try{
-    const data=await request('publishing/records');
-    if(!section.isConnected)return;
-    const entries=historyRows(data,rows,available);
+export function loadPostHistory(ctx){
+  ctx.receipts=mountPostReceipts(ctx,data=>{
+    const entries=historyRows(data,ctx.rows,ctx.available);
+    if(!entries.length)return '';
     const body=entries.map(({profile,r,link})=>`<tr data-post="${e(r.key)}">
       <td class="pub-wrap">${e(r.title)}</td><td class="pub-wrap">${e(profile.displayName)}<small>${e(r.author||'')}</small></td>
       <td>${states[r.status]}</td><td>${modes[r.mode]}</td><td>${e(when(r.publishedAt))}</td>
       <td>${link?`<a href="${e(link)}" aria-label="拿去投广告 · ${e(r.title)}">拿去投广告</a>`:'—'}</td></tr>`);
-    section.innerHTML=`<h3>发布记录</h3><p>本机样例 · 已发布且有挂车权限的视频可转到新建计划。打开计划不会投放。</p>
+    return `<p>内置样例 · 已发布且有挂车权限的视频可转到新建计划。打开计划不会投放。</p>
       ${table(['视频','账号','状态','发法','时间','操作'],body,'模拟发布记录','pub-table')}`;
-  }catch(error){
-    if(!section.isConnected)return;
-    if(error.status===401)return expired();
-    section.innerHTML='<p role="alert">暂时未能读取发布记录。</p><button type="button">重试</button>';
-    section.querySelector('button').onclick=()=>{section.remove();void loadPostHistory({root,request,rows,expired,available});};
-  }
+  });
 }
 
 const mark=b=>b?' checked':'';

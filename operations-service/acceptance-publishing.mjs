@@ -24,6 +24,8 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   t.after(()=>db.close());
   const account={username:'publish-fixture',password:randomUUID()};
   let clockOffset=0,loseTime=false;
+  let losePost=false;
+  const changes=[];
   const server=await createOperationsService({db,webOrigin:origin,...account,fixtureMode:true,publishSamples:true,
     now:()=>Date.now()+clockOffset});
   const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true,
@@ -39,9 +41,9 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     const request=route.request(),url=new URL(request.url()),method=request.method();
     if(url.protocol==='blob:'&&url.origin===origin)return route.continue();
     const path=url.pathname,api=path.startsWith('/api/');
-    const read=method==='GET'&&(!api||['/api/v1/overview',publish+'accounts',publish+'times'].includes(path));
+    const read=method==='GET'&&(!api||['/api/v1/overview',publish+'accounts',publish+'times',publish+'records'].includes(path));
     const write=method==='POST'&&['/api/v1/login','/api/v1/logout',publish+'labels',publish+'video',
-      publish+'cover',publish+'videos',publish+'times',publish+'music',publish+'connection',publish+'library'].includes(path);
+      publish+'cover',publish+'videos',publish+'times',publish+'music',publish+'connection',publish+'library',publish+'receipts'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});
     if(api)calls.push(method+' '+path);
@@ -64,6 +66,10 @@ test('194/198: signed-in local publishing profile workflow without platform acce
       if(loseConnection){loseConnection=false;return route.abort('timedout');}
     }
     if(method==='POST'&&path===publish+'times'&&loseTime){loseTime=false;return route.abort('timedout');}
+    if(path===publish+'receipts'){
+      changes.push(JSON.parse(input));
+      if(losePost){losePost=false;return route.abort('timedout');}
+    }
     await route.fulfill(reply);
   });
   if(context.routeWebSocket)await context.routeWebSocket('**/*',socket=>{errors.push('WebSocket');return socket.close();});
@@ -106,6 +112,101 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   assert.match(await row('garden').innerText(),/重新连接才能看数据/);
   await shot('accounts');
   await previewSources(t,{page,base,fit,shot,calls,publish});
+  await t.test('197/203: local direct and inbox confirmation, missing replies, label choice, history and removal',async()=>{
+    const next=at('[data-next-video]'),confirm=at('dialog[open] [data-confirm-post]');
+    const history=at('[data-personal-posts]'),items=history.locator('tr[data-post-local-row]');
+    const pending=at('[data-post-review]');
+    const outcome=text=>at('[data-post-result]').filter({hasText:text}).waitFor();
+    assert.deepEqual(changes,[]);
+    await next.click();
+    await confirm.waitFor();
+    assert.equal(await confirm.innerText(),'确认模拟直发');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(changes,[]);
+    await next.click();
+    losePost=true;
+    await confirm.click();
+    await pending.waitFor();
+    assert.ok(await at('[data-post-reload]').isDisabled());
+    assert.equal(changes.length,1);
+    assert.equal(changes[0].ai,false);
+    assert.equal(changes[0].item,null);
+    assert.doesNotMatch(JSON.stringify(changes),/帆布包|色卡|blob:|webm/);
+    await next.click();
+    assert.ok(await confirm.isDisabled());
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await pending.click();
+    await outcome('模拟直发已记录');
+    assert.equal(await items.count(),1);
+    assert.match(await items.innerText(),/未标注 AI 生成/);
+    assert.match(await items.innerText(),/sample-video-/);
+    const older=await items.innerText();
+    assert.deepEqual(changes[1],{action:'review',id:changes[0].id});
+    await at('[data-choose=sample-orbit-th]').click();
+    await at('[data-library=generated]').click();
+    await at('[data-source-video=g-lamp]').click();
+    await at('[data-media-status]').filter({hasText:'已选生成记录'}).waitFor({timeout:18000});
+    await at('.pub-editor textarea').fill('不写入记录的标题');
+    await at('[data-post-mode=inbox]').click();
+    await next.click();
+    assert.equal(await confirm.innerText(),'确认模拟草稿');
+    const dialog=at('dialog[open]');
+    assert.match(await dialog.innerText(),/收件箱.*AI 生成内容/);
+    assert.doesNotMatch(await dialog.innerText(),/不写入记录|推广自己的|主页封面/);
+    await fit();await shot('receipt-inbox');
+    await confirm.click();
+    await outcome('模拟草稿已记录');
+    assert.equal(await items.count(),2);
+    assert.equal(changes[2].ai,null);
+    assert.doesNotMatch(await items.first().innerText(),/视频号|已发布/);
+    await at('[data-post-mode=now]').click();
+    await next.click();await confirm.click();
+    await outcome('模拟直发已记录');
+    assert.equal(changes[3].ai,true);
+    assert.equal(changes[3].item,'g-lamp');
+    assert.equal(await items.count(),3);
+    assert.match(await items.first().innerText(),/已标注 AI 生成/);
+    assert.doesNotMatch(JSON.stringify(changes),/不写入记录/);
+    await history.scrollIntoViewIfNeeded();
+    await shot('receipt-list');
+    await at('#appearance [name=theme]').selectOption('dark');
+    await at('#appearance [name=density]').selectOption('compact');
+    for(const width of [768,390,320]){
+      await page.setViewportSize({width,height:800});
+      await history.scrollIntoViewIfNeeded();
+      await fit();
+      assert.ok(await history.evaluate(el=>[el,...el.querySelectorAll('.pub-table,td,small')].every(
+        node=>node.scrollWidth<=node.clientWidth+1&&node.getBoundingClientRect().right<=window.innerWidth+1&&
+          node.scrollHeight<=node.clientHeight+1
+      )), 'Every local receipt, identifier and action should fit at '+width+'px');
+      if(width<=390)assert.ok(await items.evaluateAll(rows=>rows.every(row=>
+        row.querySelector('[data-remove-post]').getBoundingClientRect().top>=
+        row.querySelector('td:nth-child(3) small:last-child').getBoundingClientRect().bottom
+      )), 'An action must not cover any part of an identifier');
+      if(width===390)await page.screenshot({path:join(directory,'receipt-narrow.png'),animations:'disabled'});
+    }
+    const remove=items.nth(1).locator('[data-remove-post]');
+    await remove.click();
+    await dialog.getByRole('button',{name:'取消'}).click();
+    assert.equal(changes.length,4);
+    await remove.click();
+    losePost=true;
+    await confirm.click();
+    await pending.click();
+    await outcome('模拟记录已删除');
+    assert.equal(await items.count(),2);
+    assert.deepEqual(changes.map(s=>s.action),['direct','review','inbox','direct','remove','review']);
+    assert.equal(changes[4].target,changes[2].id);
+    assert.equal(changes[5].id,changes[4].id);
+    await page.setViewportSize({width:1440,height:900});
+    await at('#appearance [name=theme]').selectOption('light');
+    await at('#appearance [name=density]').selectOption('standard');
+    await page.reload();
+    await items.nth(1).waitFor();
+    assert.equal(await items.nth(1).innerText(),older);
+    assert.equal(await history.locator('a').count(),0);
+  });
   assert.deepEqual(errors,[]);
   if(process.argv.includes('--sources'))return;
   await page.goto(base+'?tab=accounts');

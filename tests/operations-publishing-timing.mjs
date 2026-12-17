@@ -26,8 +26,11 @@ export async function previewTiming({page,shot,fit,advance,loseReceipt}){
   await mode('inbox');
   assert.match(await at('[data-post-note]').innerText(),/收件箱/);
   assert.ok(!await at('[data-post-edit]').isVisible());
-  assert.equal(await next.innerText(),'发到草稿箱');
-  assert.ok(await next.isDisabled());
+  assert.equal(await next.innerText(),'核对模拟草稿');
+  await next.click();
+  assert.match(await dialog.innerText(),/不会投递/);
+  assert.equal(await dialog.locator('[data-confirm-options]').count(),0);
+  await back();
   await mode('now');
   assert.equal(await at('.pub-editor textarea').inputValue(),'星轨模拟片段');
   await flag('own').check();
@@ -35,7 +38,8 @@ export async function previewTiming({page,shot,fit,advance,loseReceipt}){
   await flag('stitch').uncheck();
   await next.click();
   assert.match(await at('[data-confirm-options]').innerText(),/允许评论、合拍 · 推广自己的商品或店铺 · 收费推广 · 标注 AI 生成/);
-  assert.ok(await action.isDisabled());
+  assert.equal(await action.count(),0);
+  assert.ok(await dialog.getByRole('button',{name:'确认模拟直发'}).isEnabled());
   await back();
   await flag('promotion').uncheck();
   assert.ok(!await flag('own').isChecked());
@@ -125,7 +129,9 @@ export async function previewTiming({page,shot,fit,advance,loseReceipt}){
   await shot('post-time-due');
   await mode('now');
   await next.click();
-  assert.ok(await action.isDisabled());
+  assert.equal(await action.count(),0);
+  assert.ok(await dialog.getByRole('button',{name:'确认模拟直发'}).isEnabled());
+  assert.equal(await dialog.locator('[data-confirm-time]').innerText(),'现在发 · 仅本机模拟');
   await back();
   await page.setViewportSize({width:1440,height:900});
 }

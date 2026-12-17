@@ -92,7 +92,10 @@ export async function previewSources(t,{page,base,fit,shot,calls,publish}){
     assert.ok(await ai.isChecked()&&await ai.isDisabled());
     await at('[data-post-mode=inbox]').click();
     assert.match(await at('[data-post-note]').innerText(),/AI 生成内容/);
-    assert.ok(await next.isDisabled());
+    assert.equal(await next.innerText(),'核对模拟草稿');
+    await next.click();
+    assert.equal(await at('[data-confirm-post]').innerText(),'确认模拟草稿');
+    await close();
     await at('[data-post-mode=now]').click();
     await at('#appearance [name=theme]').selectOption('light');
     await at('#appearance [name=density]').selectOption('standard');

@@ -64,7 +64,7 @@ export function mountPostingControls(root,ctx,events){
     tried=false;
     for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.postMode===key));
     field.hidden=mode!=='later';
-    note.textContent=mode==='inbox'?'草稿需在 TikTok 收件箱打开。AI 视频请在发布前开启「AI 生成内容」。本机无法投递。':
+    note.textContent=mode==='inbox'?'草稿需在 TikTok 收件箱打开。AI 视频请在发布前开启「AI 生成内容」。本机只模拟，不投递。':
       mode==='now'?'本机只预览当前视频与账号，不能对外发布。':'';
     note.hidden=!note.textContent;
     sync();
@@ -88,8 +88,8 @@ export function mountPostingControls(root,ctx,events){
   };
 
   const read=(account,clip)=>{
-    if(mode==='now')return {mode,label:'现在发 · 仅本机预览'};
-    if(mode==='inbox')return null;
+    if(mode==='now')return {mode,label:ctx.receipts?'现在发 · 仅本机模拟':'现在发 · 仅本机预览'};
+    if(mode==='inbox')return ctx.receipts?{mode,label:'草稿箱 · 仅本机模拟'}:null;
     let instant;
     try{instant=checkSchedule(local.value,zone.value,Date.now());}
     catch{tried=true;sync();local.focus();return null;}
@@ -127,5 +127,5 @@ export function mountPostingControls(root,ctx,events){
       }finally{pending=false;}
     });
   };
-  return {read,confirm,stop(){clearTimeout(timer);list.stop();ctx.onChoose=null;}};
+  return {read,confirm,inbox:()=>mode==='inbox',stop(){clearTimeout(timer);list.stop();ctx.onChoose=null;}};
 }

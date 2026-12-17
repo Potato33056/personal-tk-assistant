@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-publishing-receipts"></a>
+
+## 2026-12-17 · 模拟直发与草稿回查
+
+[开发交接](operations-same-account-handoff.md#ops-publishing-receipts)。发布和广告账号关联离线专项 27 项、发布页 15 项、广告页 31 项及网站入口 17 项全部通过。仅使用本机模拟数据。
+
+- 取消确认没有写入。自行上传直发不选 AI，生成记录直发固定标注，模拟草稿不带直发参数及视频号。模拟丢失直发回执，刷新页面后凭原编号查回，未再次写入。随后只删除草稿，模拟响应丢失后查回，另两条直发仍在。断开再接回、另一页旧版本、跨页视频带图导出和已有挂车样例通过。
+- `reports/operations-publishing-46Hjhv/receipt-narrow.png`、`receipt-list.png` 和 `receipt-inbox.png`。桌面与深色紧凑模式下检查 768、390 和 320 像素，模拟发布号与视频号能完整阅读，删除按钮不遮挡编号。定时、现在发和收件箱切换不误用上次的确认信息。
+- `reports/ops-1216-paired/64-publishing.log`、`64-publish-final.log`、`64-ads-web.log`、`64-menu.log` 和 `64-offline.log`，全量离线 1,395 项通过，无跳过。`reports/ops-1215-inventory/batch64` 复核工作簿 12 处更新，公式与全部 206 行一致。
+
 <a id="ops-ad-receipt-history"></a>
 
 ## 2026-12-17 · 广告历史与到期
