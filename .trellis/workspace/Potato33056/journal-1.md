@@ -403,3 +403,37 @@ User clarified that slash-separated purchase models denote compatibility. First 
 ### Next Steps
 
 - 按项目进度 19 与 27 收集明确授权的原生图库、完整保存回读和逐单推送回执依据，不接入未核实写入。
+
+
+## Session 15: 多鸿 V6 单页原生保存与整单推送
+<!-- trellis-session: v=2 fp=fb9efc1339df673b -->
+
+**Date**: 2026-12-17
+**Task**: 多鸿 V6 单页原生保存与整单推送
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+已接入多鸿方式 1 录单、完整字段回读、整单推送和回执核查。用户指定的 Ego 登录页只查看控件，未勾单、保存或推单。真实操作由用户实测。
+
+### Main Changes
+
+- 按 SKU 区分新旧链接。自动开关默认关闭，旧单及混合单手补后手推。核对无键子单、颜色原文、账号和单单推送范围。旧回执保留。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6aece49` | feat(workbench): save and dispatch verified Duohong V6 orders |
+
+### Testing
+
+- [OK] 388 项 Node 测试通过。独立 MV3 验收模拟保存 6 次和推送 2 次，0 次重发，0 外部请求。原型号、图库、窄屏、双标签隔离回归通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户用 reports/dh-live-1217-01a282da/dist 在双开关关闭时先核实一笔真实订单的图库关联及回读，推单结果不明时只查不重发。
