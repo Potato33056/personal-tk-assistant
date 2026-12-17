@@ -1,6 +1,6 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {healthSyncTime} from '../src/shop-health-model.js';
-import {shopName, regionName} from './web-filters.js';
+import {shopName, officialName, regionName} from './web-filters.js';
 import {shopCell, table, sortButton, when, pageButtons} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {csvButton} from './web-csv.js';
@@ -194,7 +194,7 @@ function stateControls(row) {
   const manual=state==='manual';
   const label=tag(stateLabel[state],stateTone[state]);
   if(!['none','part','manual'].includes(state))return label;
-  const description=manual?'取消 '+shopName(shop)+' 的已提取标记':'标记 '+shopName(shop)+' 已提取保证金';
+  const description=manual?'取消 '+officialName(shop)+' 的已提取标记':'标记 '+officialName(shop)+' 已提取保证金';
   return label+(manual?note('人工标记于 '+date(markedAt)):'')+
     `<button class="money-mark" type="button" data-money-mark="${e(shop.key)}" aria-haspopup="dialog"
       aria-label="${e(description)}">${manual?'取消标记':'标记已提取'}</button>`;
@@ -213,7 +213,7 @@ function depositList({view,visible,now}) {
       <td>${r.last?recent+note(date(r.last.create_time)):(r.automaticState||r.state)==='none'?'无提取流水':'—'}</td>
       <td><div class="money-state">${stateControls(r)}</div></td>
       <td>${sync(r,now)}</td><td><button type="button" aria-haspopup="dialog" data-money-detail="${e(shop.key)}"
-      aria-label="查看 ${e(shopName(shop))} 的保证金流水和退款单">查看详情</button></td></tr>`;
+      aria-label="查看 ${e(officialName(shop))} 的保证金流水和退款单">查看详情</button></td></tr>`;
   });
   return table(cols,rows,'店铺保证金','money-stores');
 }
@@ -242,7 +242,7 @@ function fundsList({period,visible,now}) {
   const rows = visible.map(r=>{
     const {shop,latest} = r;
     const latestText = latest?unit(units(latest.amount),latest.currency)+note(date(latest.paid_at)):'—';
-    return `<tr><td><div class="money-shop-head"><button type="button" class="web-text money-expand" aria-label="展开 ${e(shopName(shop))} 的回款记录"
+    return `<tr><td><div class="money-shop-head"><button type="button" class="web-text money-expand" aria-label="展开 ${e(officialName(shop))} 的回款记录"
       data-money-detail="${e(shop.key)}" aria-expanded="false">›</button><div class="money-store">${shopCell(shop)}${flags(r)}</div></div></td>
       <td>${e(regionName(shop))}</td><td>${transitCell(r)}</td>
       <td>${unit(r.unsettled,r.currency)}</td><td>${monthCell(r.current)}</td><td>${monthCell(r.previous)}</td>
@@ -277,10 +277,10 @@ function subhead(entry,key,label,rows,problem,capped,unitName='条') {
     ${capped?warn('已达到读取页数上限'):''}</div>`;
 }
 
-function depositDetails(entry,shop,sort={}) {
+function depositDetails(entry,shop,orders) {
   const {deposit_flows:flows,deposit_refunds:refunds,deposit_account:account,deposit_currency:currency} = entry.value;
   const cells = (key,items) => {
-    const order = key===sort.table ? sort : {};
+    const order = orders.get(key) || {};
     const rows = [...(items || [])].sort((a,b)=>(b.create_time||0)-(a.create_time||0));
     if (order.key) {
       const read = r=>order.key==='exchange_rate'? (r.exchange_rate==null?null:Number(r.exchange_rate)) : units(r[order.key]);
@@ -373,7 +373,7 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
     const tr=button.closest('tr');
     const expanded = button.getAttribute('aria-expanded')==='true';
     button.setAttribute('aria-expanded',String(!expanded));
-    button.setAttribute('aria-label',(expanded?'展开 ':'收起 ')+shopName(shop)+' 的回款记录');
+    button.setAttribute('aria-label',(expanded?'展开 ':'收起 ')+officialName(shop)+' 的回款记录');
     if (expanded) {tr.nextElementSibling?.matches('.money-inline') && tr.nextElementSibling.remove(); return;}
     const detail = document.createElement('tr');
     detail.className='money-inline';
@@ -396,18 +396,21 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
     if (data?.key!==key || data.group!==group || !data.entry?.value || data.entry.observedAt!==entry.observedAt) {
       throw new Error('明细和列表不一致，请刷新列表。');
     }
-    target.innerHTML=scope.deposit ? depositDetails(data.entry,shop) : payoutDetails(data.entry,scope.now);
+    const orders=new Map();
+    target.innerHTML=scope.deposit ? depositDetails(data.entry,shop,orders) : payoutDetails(data.entry,scope.now);
     if (scope.deposit) target.addEventListener('click',event=>{
       const control=event.target.closest('[data-sort]');
       if (!control) return;
       event.stopPropagation();
       const {sort:key,table,direction}=control.dataset;
-      const left = control.closest('.operations-scroll').scrollLeft;
+      if(direction)orders.set(table,{key,asc:direction==='asc'});
+      else orders.delete(table);
+      const scroll=[...target.querySelectorAll('.operations-scroll')].map(n=>[n.scrollLeft,n.scrollTop]);
       const top = target.scrollTop;
-      target.innerHTML=depositDetails(data.entry,shop,{key,table,asc:direction==='asc'});
+      target.innerHTML=depositDetails(data.entry,shop,orders);
+      target.querySelectorAll('.operations-scroll').forEach((n,i)=>n.scrollTo(...scroll[i]));
       const next = [...target.querySelectorAll('[data-sort]')].find(b=>b.dataset.sort===key && b.dataset.table===table);
       next?.focus({preventScroll:true});
-      if (next) next.closest('.operations-scroll').scrollLeft=left;
       target.scrollTop=top;
     });
   } catch (error) {

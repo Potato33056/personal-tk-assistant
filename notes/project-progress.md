@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [第六十五批，资金排序与店名识别](operations-same-account-handoff.md#ops-finance-order)。保证金流水和退款单分别排序，表头可恢复默认顺序，在途回款按店展开。完成 142，未结 64。
+
 **2026-12-17 · 总表 29。** [第六十四批，模拟店星轨样表](operations-same-account-handoff.md#ops-sample-sheets)。保证金、在途资金和违规记录支持按筛选导出模拟数据。原版文件另核。完成 142，未结 64。
 
 **2026-12-17 · 总表 29、30。** [第六十三批，列表页码](operations-same-account-handoff.md#ops-list-numbers)。八张表支持点数字跳页，保留筛选、排序和历史链接。完成 142，未结 64。

@@ -45,7 +45,10 @@ export function pageButtons(index,count) {
 export function sortButton(key,title,current,direction,scope='list') {
   const active = current===key;
   const asc = active && direction==='asc';
-  const restore = asc && (scope==='catalog'||scope==='violations');
+  // The extra sync column keeps its existing two directions. The public
+  // finance, shop and health headers restore their own default order.
+  const restore = asc && (['catalog','violations','currency','flows','refunds'].includes(scope) ||
+    scope==='list'&&key!=='sync');
   const hint = (active ? asc ? '，当前升序' : '，当前降序' : '') +
     (restore ? '，恢复默认顺序' : active && !asc ? '，切换为升序' : '，切换为降序');
   return `<button type="button" class="web-sort" data-sort="${key}" data-table="${scope}" data-direction="${restore?'':active && !asc?'asc':'desc'}"

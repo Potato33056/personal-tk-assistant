@@ -138,7 +138,10 @@ try{
   assert.ok(options.includes('R18 至 R19'));
   await find('#interval').selectOption({label:'R18 至 R19'});
   assert.deepEqual((await numbers()).slice(0,2),['64 → 64','0']);
-  assert.equal(options.at(-1),'R19 至 本次源码');
+  assert.ok(options.includes('R19 至 R20'));
+  await find('#interval').selectOption({label:'R19 至 R20'});
+  assert.deepEqual((await numbers()).slice(0,2),['64 → 64','0']);
+  assert.equal(options.at(-1),'R20 至 本次源码');
   await find('#interval').selectOption({label:'R15 至 R16'});
   assert.deepEqual((await numbers()).slice(0,2),['72 → 64','8']);
   const completedChanges=Number((await kind('revised').innerText()).split(' ').at(-1));

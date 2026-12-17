@@ -126,6 +126,16 @@ test('93, 142, 153 · signed simulated shops download only the displayed list, i
     await p.locator('[data-money-filters] [name=currency]').selectOption('USD');
     const usd=await download('保证金',6);
     assert.ok(usd.every(row=>row.includes('"USD"')));
+    const amounts=p.locator('.money-stores [data-sort=frozen]');
+    for(const step of ['desc','asc','']) {
+      await amounts.click();
+      const url=new URL(p.url());
+      assert.equal(url.searchParams.get('currency'),'USD');
+      assert.equal(url.searchParams.get('direction'),step||null);
+      const sorted=await download('保证金',6);
+      const ids=await p.locator('.money-stores [data-ops-shop]').evaluateAll(ns=>ns.map(n=>JSON.parse(n.dataset.opsShop)[0]));
+      for(const [i,id] of ids.entries())assert.ok(sorted[i].includes(id));
+    }
     await open('funds');
     await download('在途资金',8,true);
     await p.locator('[data-money-filters] [name=currency]').selectOption('USD');

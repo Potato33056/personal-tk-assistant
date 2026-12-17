@@ -647,7 +647,7 @@ host.addEventListener('click', event => {
     if (button.closest('dialog')) return;
     const {table,sort,direction} = button.dataset;
     const resetSort=table==='violations' && v.dueDays?'created':'';
-    const patch = table==='currency' ? {groupSort:sort,groupDirection:direction} :
+    const patch = table==='currency' ? {groupSort:direction?sort:'',groupDirection:direction} :
       {sort:direction?sort:resetSort,direction,index:1};
     return navigate(pageUrl(v.page,{...v,...patch}),button);
   }

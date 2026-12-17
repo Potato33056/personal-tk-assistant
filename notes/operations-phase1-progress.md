@@ -502,6 +502,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 三项均保留部分实现，不能据此推断极光导出列、金额格式或跨页规则。完成 142 项，未结 64 项。见[样表说明](operations-same-account-handoff.md#ops-sample-sheets)和[验收](ui-acceptance-checklist.md#ops-sample-sheets)。
 
+<a id="review-finance-order"></a>
+
+## 第六十五批 · 资金排序和店铺识别
+
+112、136、137、140、141、152 关联一期 69、91、93。官网演示核实币种表与店铺表互不影响，保证金流水和退款单可分别排序和复位。星轨修正了重排第二张表会清掉第一张表排序的问题。收起一家回款，其他已展开店铺继续保留。已核对健康和店铺的常用列。大盘继续保留星轨原有的店铺概览。
+
+按钮按店铺原名识别，店名和明细标题优先显示备注。冻结时间来源与原站人工标记权限仍待核，原 CSV 不据此改状态。完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-finance-order)与[验收](ui-acceptance-checklist.md#ops-finance-order)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

@@ -331,8 +331,8 @@ try {
   assert.match(await activeDialog().innerText(),/品牌词.*马来西亚.*的来源/);
   await page.keyboard.press('Escape');
   const column=async i=>el('.catalog-table tbody tr td:nth-child('+i+')').allInnerTexts();
-  const sortCycle=async (key,check)=>{
-    const header=el('[data-sort='+key+']');
+  const sortCycle=async (key,check,root='')=>{
+    const header=el(root+'[data-sort='+key+']');
     for (const order of ['desc','asc','']) {
       await header.click();
       assert.equal(new URL(page.url()).searchParams.get('sort'),order?key:null);
@@ -752,6 +752,11 @@ try {
   await hidden(activeDialog());
   checks.push('123、124 最近各五条，完整八条违规和十一条评价，未回复与切店首尾，主图、晒图和三层焦点');
   await el('[data-quick-filter=kind][value=""]').click();
+  const healthOrder=()=>el('[data-ops-health]').evaluateAll(nodes=>nodes.map(n=>n.dataset.opsHealth));
+  const defaultHealth=await healthOrder();
+  for(const field of ['violations','reviews','latest'])await sortCycle(field,async order=>{
+    if(!order)assert.deepEqual(await healthOrder(),defaultHealth);
+  });
   await el('[data-sort=health]').click();
   assert.equal(await el('[data-ops-health]').first().getAttribute('data-ops-health'),'demo-VN');
   await filters('keyword').fill('还没有提交');
@@ -1157,6 +1162,32 @@ try {
   await hidden(tips);
   await checkMoneyShopSearch();
   assert.equal(await el('[data-money-mark]').count(),7);
+  assert.equal(await moneyDetail('US').getAttribute('aria-label'),'查看 野径家居 的保证金流水和退款单');
+  assert.equal(await el('[data-money-mark="demo-US"]').getAttribute('aria-label'),'标记 野径家居 已提取保证金');
+  await moneyDetail('US').click();
+  await shown(demoDetailMarker());
+  assert.match(await activeDialog().innerText(),/北美家居店 的保证金/);
+  await page.keyboard.press('Escape');
+  await shown(el('[data-money-detail="demo-US"]:focus'));
+  const moneySites=()=>el('.money-stores [data-money-detail]').evaluateAll(ns=>ns.map(n=>n.dataset.moneyDetail));
+  const defaultMoney=await moneySites();
+  const groupColumn=el('.money-currencies [data-sort=count]');
+  await groupColumn.click();
+  await expectPath('/tk/deposits',{groupSort:'count',groupDirection:'desc'});
+  for(const key of ['available','recent','synced'])await sortCycle(key,async order=>{
+    assert.equal(new URL(page.url()).searchParams.get('groupSort'),'count');
+    if(!order)assert.deepEqual(await moneySites(),defaultMoney);
+  },'.money-stores ');
+  const frozenHeader=el('.money-stores [data-sort=frozen]');
+  await frozenHeader.click();
+  assert.equal((await moneySites())[0],'demo-VN');
+  await groupColumn.click();
+  assert.match(await groupColumn.getAttribute('aria-label'),/恢复默认顺序/);
+  await groupColumn.click();
+  await expectPath('/tk/deposits',{sort:'frozen',groupSort:null,groupDirection:null});
+  await frozenHeader.click();
+  await frozenHeader.click();
+  assert.deepEqual(await moneySites(),defaultMoney);
   assert.match(await moneyRows.filter({hasText:'菲律宾'}).innerText(),/冻结于 2026-12-11 20:06/);
   assert.match(await moneyRows.filter({hasText:'越南'}).innerText(),/冻结于 2026-12-09 23:03/);
   await moneyDetail('PH').click();
@@ -1184,7 +1215,25 @@ try {
   for (const [i,label] of ['时间（北京）','退款单号','金额','更新时间'].entries())
     assert.ok(refundColumns[i].includes(label),refundColumns[i]);
   assert.match(await activeDialog().innerText(),/退款单不会自动计为已提取/);
-  await refundTable.locator('[data-sort="amount"]').click();
+  const byFlow=activeDialog().locator('[data-sort="quote_amount"]');
+  const byRefund=refundTable.locator('[data-sort="amount"]');
+  const firstFlow=()=>activeDialog().locator('table[aria-label="保证金流水"] tbody tr').first().locator('td').nth(3).innerText();
+  assert.match(await firstFlow(),/−400/);
+  await byFlow.press('Enter');
+  assert.match(await firstFlow(),/\+400/);
+  await byRefund.press('Enter');
+  assert.match(await firstFlow(),/\+400/);
+  assert.match(await byFlow.getAttribute('aria-label'),/当前降序/);
+  await byFlow.press('Enter');
+  assert.match(await byFlow.getAttribute('aria-label'),/恢复默认顺序/);
+  await byFlow.press('Enter');
+  assert.match(await firstFlow(),/−400/);
+  assert.doesNotMatch(await byFlow.getAttribute('aria-label'),/当前/);
+  assert.match(await byRefund.getAttribute('aria-label'),/当前降序/);
+  assert.ok(await byFlow.evaluate(n=>n===document.activeElement));
+  await byRefund.click();
+  await byRefund.click();
+  assert.doesNotMatch(await byRefund.getAttribute('aria-label'),/当前/);
   assert.equal(await refundTable.locator('tbody tr').count(),1);
   for(const stamp of ['2026-12-05 15:47','2026-12-05 14:02','2026-12-07 14:02'])
     assert.ok((await activeDialog().innerText()).includes(stamp),stamp);
@@ -1284,6 +1333,18 @@ try {
   assert.equal(await moneyDetail('VN').getAttribute('aria-expanded'),'true');
   await el('.money-inline').evaluate(el=>el.scrollIntoView({block:'center'}));
   await capture('funds-details');
+  await moneyDetail('VN').click();
+  assert.equal(await el('.money-inline').count(),0);
+  await moneyFilter('closed').selectOption('');
+  assert.equal(await moneyRows.count(),8);
+  await moneyDetail('VN').click();
+  assert.equal(await moneyDetail('US').getAttribute('aria-label'),'展开 野径家居 的回款记录');
+  await moneyDetail('US').click();
+  assert.equal(await el('.money-inline').count(),2);
+  assert.equal(await moneyDetail('US').getAttribute('aria-label'),'收起 野径家居 的回款记录');
+  await moneyDetail('US').click();
+  assert.equal(await el('.money-inline').count(),1);
+  assert.equal(await moneyDetail('VN').getAttribute('aria-expanded'),'true');
   await moneyDetail('VN').click();
   assert.equal(await el('.money-inline').count(),0);
   await el('[data-money-export]').click();
@@ -1572,6 +1633,12 @@ try {
   checks.push('限单 MY、PH 和新手 MY、ID 分开，管理四卡 7/265/7/3。主题、密度和筛选不触发业务请求');
   await open('/tk/shops');
   assert.equal(await el('[data-shelf-site]').count(),0);
+  const shopOrder=()=>el('.web-records [data-ops-shop]').evaluateAll(ns=>ns.map(n=>n.dataset.opsShop));
+  const startingOrder=await shopOrder();
+  for(const key of ['links','sps','health','deposit'])await sortCycle(key,async order=>{
+    if(!order)assert.deepEqual(await shopOrder(),startingOrder);
+  });
+  checks.push('店铺、健康、保证金恢复默认顺序，汇总和列表分开。流水和退款分别记住排序，展开多家回款后可逐店收起');
   await open('/tk');
   await el('.web-shortcuts a[href="/tk/health?sort=health_asc"]').click();
   await expectPath('/tk/health', {sort: 'health_asc'});
