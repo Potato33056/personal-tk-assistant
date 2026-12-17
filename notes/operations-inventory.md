@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第八十三批，2026-12-17。** [旧评价回包与共享导出](operations-same-account-handoff.md#ops-review-sharing)修正 74、75、94 的旧记录兼容边界。模拟旧库、旧服务和共享导出复测通过。原站遮盖、上传和留存仍待核，完成数不变。
+
 **第八十二批，2026-12-17。** [资金明细及店名菜单](operations-phase1-progress.md#review-finance-detail-columns)复核 67、115、137、140、152。保证金、回款表的金额靠右，状态分开，六页店名菜单按已核顺序显示五项跨页入口。完成 142，未结 64。
 
 **第八十一批，2026-12-17。** [多店回款](operations-phase1-progress.md#review-funds-expanded)复核 151、152、153。筛选暂时隐藏店铺后回到全部币种，恢复已核明细。只在原列表内沿用，失效会话清空。已完成 142，未结 64。
@@ -341,6 +343,7 @@
 | [第八十批](operations-phase1-progress.md#review-list-pages) | 142 | 64 | 0 | 店铺、健康、违规、保证金和在途分页贴底。窄屏修正排序按钮和最后一行被遮挡的问题。 |
 | [第八十一批](operations-phase1-progress.md#review-funds-expanded) | 142 | 64 | 0 | 在途资金可同时展开多家店。调整排序、筛选和页长时保留已核明细，刷新后收起。 |
 | [第八十二批](operations-phase1-progress.md#review-finance-detail-columns) | 142 | 64 | 0 | 保证金流水、退款和回款分列状态，金额靠右。逐页核对店名菜单的五个去向，保留本页按店筛选。 |
+| [第八十三批](operations-phase1-progress.md#review-legacy-fields) | 142 | 64 | 0 | 旧库、旧服务与共享导出沿用评价上传范围，本店保留原有查看与导出 |
 
 <a id="remaining"></a>
 

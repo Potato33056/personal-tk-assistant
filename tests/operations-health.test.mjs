@@ -378,11 +378,15 @@ test('only local reviews retain buyer names, including when old responses or rea
   assert.equal(payload.reviews.positive_review_count,1);
   assert.deepEqual(payload.reviews.records[0].review_image_urls,['https://images.invalid/a']);
   const legacy=fixture('旧店');
-  legacy.snapshot.reviews.records=[{...review,review_image_urls:[]},other];
+  legacy.snapshot.reviews.records=[{...review,buyer_name:'buyer-private',order_id:{buyer:'buyer-private'},extra:{user:'buyer-private'}},
+    other,{review_id:'r3',star_level:[1],review_text:'local-only'}];
   const exported=row=>healthExportSheets([row],'negativeReviews')[1].data;
   assert.equal(exported(shop)[0]['买家'],'buyer-private');
   const shared=sharedHealthShop(legacy);
   assert.doesNotMatch(JSON.stringify(shared),/buyer-private|user_name|raw_review|local-only/);
+  assert.deepEqual(shared.recent_negative_reviews[0].review_image_urls,['https://images.invalid/a']);
+  assert.doesNotMatch(JSON.stringify(exported(shared)),/buyer-private|local-only/);
+  assert.equal(legacy.snapshot.reviews.records[0].buyer_name,'buyer-private');
   assert.equal(exported(shared).length,1);
   assert.equal(exported(shared)[0]['买家'],'-');
 });

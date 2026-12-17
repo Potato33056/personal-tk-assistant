@@ -7,7 +7,7 @@ import {createServer as createLockServer} from 'node:net';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
-import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountReviewHealth, accountViolationHealth, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot, violationHealth} from '../src/operations-model.js';
+import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountReviewHealth, accountViolationHealth, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot, sharedHealthSnapshot, violationHealth} from '../src/operations-model.js';
 import {acceptHealthBatch} from './health-batches.mjs';
 import {operationsEscape} from '../src/operations-ui.js';
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
@@ -98,10 +98,11 @@ const schema = `
 `;
 
 function shopRecord(row, shelved = false, web = false, at) {
+  const snapshot = sharedHealthSnapshot(row.snapshot);
   return {key: row.shop_key, sellerId: row.seller_id, region: row.region, origin: row.origin,
-    name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot: row.snapshot,
-    ...violationHealth(row.snapshot?.violations),
-    ...accountReviewHealth([{key:row.shop_key,snapshot:row.snapshot}],at),
+    name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot,
+    ...violationHealth(snapshot?.violations),
+    ...accountReviewHealth([{key:row.shop_key,snapshot}],at),
     ...(row.summary ? {summary:publicShopSummary(row.summary,web,at)} : {})};
 }
 

@@ -38,7 +38,8 @@ function fixture(t) {
       if (state.malformed) return Response.json({});
     }
     if (route === 'health' && init.body) state.enabled = JSON.parse(init.body).enabled;
-    if (route === 'health' || route === 'overview') return Response.json({healthEnabled:state.enabled, shops:[]});
+    if (route === 'health' || route === 'overview') return Response.json({healthEnabled:state.enabled, shops:state.shops??[]});
+    if (route === 'shops/bind' && state.boundShop) return Response.json({shop:state.boundShop});
     if (route === 'sync/start') {
       state.starts++;
       if (state.start) return state.start(JSON.parse(init.body));
@@ -82,6 +83,30 @@ function fixture(t) {
     alarm: () => alarm({name:'operations-health-sync'})
   });
 }
+
+test('74/75: old service responses are filtered before returning an overview to the plugin UI', async t => {
+  const f=fixture(t);
+  const kept={review_id:'old-1',star_level:'2',review_text:'保留内容',review_image_urls:['https://images.invalid/ok']};
+  const stale={complete:true,attempt:'failed',observedAt:f.time-2000,attemptedAt:f.time,error:'读取失败',pages:1,
+    neutral_review_count:1,positive_review_count:2,review_count:4,total:6,cutoffTime:f.time-2592000000};
+  f.shops=[{key:'a',snapshot:{score:{value:205},reviews:{...stale,buyer_name:'discard',records:[
+    {...kept,user_name:'discard',extra:{buyer:'discard'},sku_id:{user_name:'discard'},
+      review_image_urls:[...kept.review_image_urls,42,true,null,{buyer:'discard'}]}]}}},
+    {key:'b',snapshot:{}},{key:'c',snapshot:{reviews:{complete:false,records:null}}},
+    {key:'d',snapshot:{reviews:{complete:true,records:[]}}}];
+  const reply=await f.request('OPERATIONS_OVERVIEW');
+  assert.doesNotMatch(JSON.stringify(reply),/discard/);
+  assert.deepEqual(reply.shops,[{key:'a',snapshot:{score:{value:205},reviews:{...stale,records:[kept]}}},...f.shops.slice(1)]);
+  assert.equal(f.reads,0);
+  assert.equal(f.identityChecks,0);
+  f.boundShop=structuredClone(f.shops[0]);
+  f.boundShop.snapshot.reviews.records.push({review_id:'old-2',star_level:3,review_text:'discard'});
+  const bound=await f.request('OPERATIONS_BIND',{key:operationsShopKey(f.shop),bindingKey:f.shop.bindingKey});
+  assert.doesNotMatch(JSON.stringify(bound),/discard/);
+  assert.deepEqual(bound.shop.snapshot.reviews.records,[kept]);
+  assert.equal(bound.shop.snapshot.reviews.review_count,undefined);
+  assert.equal(f.reads,1);
+});
 
 function mixedRead(v, r) {
   return {finishedAt:1_800_000_000_000, shop:{

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [第八十三批，共享评价与旧库](operations-same-account-handoff.md#ops-review-sharing)。网页及插件收发沿用现有的共享字段，保留本店查看与导出。原版买家遮盖和留存规则待核，142 项完成，64 项未结。
+
 **2026-12-17 · 总表 29。** [运营中心第八十二批](operations-same-account-handoff.md#ops-finance-detail-columns)核对保证金、回款详情和六页店名菜单。保留星轨本页筛选和登录失效保护。
 
 **2026-12-17 · 总表 29。** [运营中心第八十一批](operations-same-account-handoff.md#ops-funds-expanded)修复在途资金切换条件时收起回款的差异。已验同号异站、跨页和失效会话。

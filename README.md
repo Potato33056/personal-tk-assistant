@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[跨店评价与旧库](notes/operations-same-account-handoff.md#ops-review-sharing)已核查旧服务回包、共享列表与下载的两张表。本店查看和本地导出保留。此修复在 R24 打包后提交，服务和插件都需要更新才能覆盖两端。
+
 [保证金流水和回款明细](notes/operations-same-account-handoff.md#ops-finance-detail-columns)金额靠右，状态同时显示文字和颜色。点店名可转到另外五页，也可以保留在本页只看这家店。
 
 [在途资金](notes/operations-same-account-handoff.md#ops-funds-expanded)可同时展开多家店铺。排序、换币种、翻页或改页长时保留已打开的回款明细。刷新列表或离开该页时收起。

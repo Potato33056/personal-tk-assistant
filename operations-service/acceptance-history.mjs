@@ -55,6 +55,34 @@ async function setup(t) {
   return {...f, web, first, other, send, read, start, finish, save, initial};
 }
 
+test('74/75/94: reading old review records filters both device and web results without rewriting stored history', async t => {
+  const {db,initial,read,web,request,first,send}=await setup(t);
+  const old=structuredClone(initial);
+  const row={review_id:'r-88',star_level:'2',review_time:initial.reviews.observedAt,review_text:'内容',
+    is_replied:false,review_image_urls:['https://images.invalid/ok'],product_id:'9007199254740994099'};
+  const allowed={...initial.reviews,records:[row],review_count:6,cutoffTime:row.review_time-2592000000};
+  old.reviews={...allowed,buyer_name:'discard',raw_review:{user:'discard'},records:[
+    {...row,user_name:'discard',buyer_name:'discard',extra:{user:'discard'},reply_text:{buyer:'discard'},
+      review_image_urls:[...row.review_image_urls,0,null,{buyer:'discard'}]},
+    {review_id:'r-89',star_level:5,review_text:'discard'}]};
+  const put=()=>db.query('UPDATE operations_shops SET snapshot=$1 WHERE shop_key=$2',[JSON.stringify(old),key]);
+  await put();
+  const mixed={...initial.reviews,records:[row],cutoffTime:allowed.cutoffTime};
+  assert.deepEqual(await read(),{...initial,reviews:mixed});
+  const result=(await request('overview',web)).data;
+  assert.doesNotMatch(JSON.stringify(result),/discard/);
+  assert.equal(result.shops[0].basic_negative_review_rate,undefined);
+  assert.equal(result.summary?.basic_negative_review_rate,undefined);
+  assert.deepEqual((await send(first,'shops/bind',{shop})).shop.snapshot.reviews,mixed);
+  assert.deepEqual((await db.query('SELECT snapshot FROM operations_shops WHERE shop_key=$1',[key])).rows[0].snapshot,old);
+  old.reviews.records.pop();
+  await put();
+  assert.equal((await request('overview',web)).data.shops[0].basic_negative_review_rate,1/6);
+  Object.assign(old.reviews,{attempt:'failed',error:'读取失败',attemptedAt:row.review_time+100});
+  await put();
+  assert.deepEqual((await read()).reviews,{...allowed,attempt:'failed',error:'读取失败',attemptedAt:row.review_time+100});
+});
+
 function largeWindow(at, v = 245, r = 156) {
   const data = full(213);
   data.violations = {complete:true, total:v, records:Array.from({length:v}, (_,i) => ({

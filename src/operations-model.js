@@ -34,14 +34,16 @@ export function violationLabel(record) {
   }
   return record.group_risk_l2===true ? GROUP_RISK_LABEL : '';
 }
-const listFields = new Set(['affected_countries', 'punishment_types', 'review_image_urls']);
+const listFields = new Set(['affected_countries', 'punishment_types']);
 const scalar = value => value === null || ['string', 'number', 'boolean'].includes(typeof value);
 function pick(value, keys) {
   const selected = {};
   for (const key of keys) {
     if (!Object.hasOwn(value || {}, key)) continue;
     const item = value[key];
-    if (listFields.has(key) && Array.isArray(item)) selected[key] = item.filter(scalar);
+    if (key === 'review_image_urls') {
+      if (Array.isArray(item)) selected[key] = item.filter(url => typeof url === 'string');
+    } else if (listFields.has(key) && Array.isArray(item)) selected[key] = item.filter(scalar);
     else if (scalar(item)) selected[key] = item;
   }
   return selected;
@@ -49,6 +51,32 @@ function pick(value, keys) {
 const readFields = ['complete', 'pages', 'total', 'error', 'requestFailed', 'cutoffTime'];
 const violationFields = ['record_id', 'type', 'reason', 'punishment', 'suggestion', 'appeal_status', 'appeal_status_label', 'can_appeal', 'appeal_deadline', 'create_time', 'enforcement_plan_id', 'affected_countries', 'punishment_types', 'order_limited'];
 const reviewFields = ['review_id', 'star_level', 'review_text', 'reply_text', 'is_replied', 'can_reply', 'review_time', 'product_id', 'product_name', 'sku_id', 'sku_specification', 'order_id', 'product_image_url', 'review_image_urls'];
+
+const sharedReviewFields = [...readFields, 'observedAt', 'attemptedAt', 'attempt',
+  'neutral_review_count', 'positive_review_count', 'review_count'];
+const negativeReview = row => [1, 2, '1', '2'].includes(row?.star_level);
+function sharedReviewRecords(records) {
+  if (!Array.isArray(records)) return null;
+  return records.filter(negativeReview).map(row => pick(row, reviewFields));
+}
+
+// Old database rows and responses from older servers did not necessarily go
+// through the current uploader. Apply the same field and rating limits on read.
+export function sharedReviewSection(section) {
+  if (section == null) return section;
+  const copy = pick(section, sharedReviewFields);
+  if (Object.hasOwn(section, 'records')) {
+    copy.records = sharedReviewRecords(section.records);
+    // Removing unrelated rows must not make an inconsistent denominator valid.
+    if (copy.records && copy.records.length !== section.records.length) delete copy.review_count;
+  }
+  return copy;
+}
+
+export function sharedHealthSnapshot(snapshot) {
+  if (snapshot?.reviews == null) return snapshot;
+  return {...snapshot, reviews: sharedReviewSection(snapshot.reviews)};
+}
 
 export function normalizeOperationsOrigin(value) {
   const message = '请输入星轨运营中心的 HTTPS 地址。';
@@ -91,7 +119,7 @@ export function operationsSnapshot({shop, readStatus, finishedAt}) {
     const count=shop.review_count;
     if(!readStatus.reviews.requestFailed&&Number.isSafeInteger(count)&&count<=1000&&
         count===rows.length+counts.neutral_review_count+counts.positive_review_count&&
-        rows.every(r=>[1,2,'1','2'].includes(r?.star_level)&&typeof r.review_id==='string'&&r.review_id.trim())&&
+        rows.every(r=>negativeReview(r)&&typeof r.review_id==='string'&&r.review_id.trim())&&
         new Set(rows.map(r=>r.review_id.trim())).size===rows.length)counts.review_count=count;
   }
   return {
@@ -99,8 +127,8 @@ export function operationsSnapshot({shop, readStatus, finishedAt}) {
     ...(Object.hasOwn(shop, 'shop_status') ? {shop_status: [2, 3].includes(shop.shop_status) ? shop.shop_status : null} : {}),
     violations: {records: shop.recent_records?.map(violationSnapshot) ?? null, ...pick(readStatus.violations, readFields)},
     // Failed review pages are inspectable locally, but never sync a subset as the latest reviews.
-    reviews: {records: readStatus.reviews.requestFailed ? null : shop.recent_negative_reviews?.filter(record => [1, 2, '1', '2'].includes(record?.star_level))
-      .map(record => pick(record, reviewFields)) ?? null, ...pick(readStatus.reviews, readFields), ...counts},
+    reviews: {records: readStatus.reviews.requestFailed ? null : sharedReviewRecords(shop.recent_negative_reviews),
+      ...pick(readStatus.reviews, readFields), ...counts},
     score: {value: shop.health_score, complete: readStatus.score, ...(readStatus.scoreError ? {error: readStatus.scoreError} : {})},
     stats: {value: shop.negative_review_stats, complete: readStatus.stats, ...(readStatus.statsError ? {error: readStatus.statsError} : {})}
   };
@@ -194,7 +222,7 @@ function reviewCounts(section,now) {
   for(const row of section.records) {
     const id=typeof row?.review_id==='string' && row.review_id.trim();
     const time=operationsTimestamp(row?.review_time);
-    if(!id || ids.has(id) || ![1,2,'1','2'].includes(row.star_level) ||
+    if(!id || ids.has(id) || !negativeReview(row) ||
        !time || time<cutoff || time>now)return null;
     ids.add(id);
   }

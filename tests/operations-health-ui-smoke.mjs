@@ -120,6 +120,7 @@ async function verifyExport(page,expected,reviews=false){
   assert.deepEqual(book.names,['店铺汇总',reviews?'差评明细':'违规明细']);
   assert.equal(book.summary.length,expected.length);
   assert.equal(book.details.length,expected.length);
+  assert.doesNotMatch(JSON.stringify(book),/private-fixture-buyer|local-fixture-only/);
   for(const rows of [book.summary,book.details])assert.deepEqual(rows.map(row=>row[0]),expected.map(shop=>shop.name));
   for(const {name,region,snapshot,ordinary='—',actionable='-'} of expected){
     const summary=book.summary.find(row=>row[0]===name);
@@ -447,7 +448,10 @@ try{
     opsFixture.summary={basic_negative_review_rate:.018};
     opsFixture.shops[0].basic_negative_review_rate=0;
     opsFixture.shops[1].health_status='watch';
-    opsFixture.shops[1].snapshot.reviews.records[0].user_name='private-fixture-buyer';
+    const records=opsFixture.shops[1].snapshot.reviews.records;
+    Object.assign(records[0],{user_name:'private-fixture-buyer',buyer_name:'private-fixture-buyer',
+      raw_review:{buyer:'private-fixture-buyer'},review_image_urls:[{buyer:'private-fixture-buyer'}]});
+    records.push({review_id:'high-1',star_level:4,review_text:'local-fixture-only'});
     opsFixture.shops[2].basic_negative_review_rate=.037;
   });
   await action('refresh-shared').click();
@@ -458,7 +462,7 @@ try{
   assert.deepEqual(await order(),[a.key,c.key,b.key]);
   await action('sort').click();
   await row(b).locator('button').click();
-  assert.doesNotMatch(await details.innerText(),/private-fixture-buyer|需关注/);
+  assert.doesNotMatch(await details.innerHTML(),/private-fixture-buyer|local-fixture-only|需关注/);
   await verifyExport(page,[{...a,ordinary:'0%'},b,{...c,ordinary:'3.7%'}],true);
   await screenshots('reviews-ordinary');
   await page.evaluate(()=>{

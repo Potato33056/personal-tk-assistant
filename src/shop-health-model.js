@@ -1,5 +1,5 @@
 // Source: Aurora v3.2.2 tiktokShopViolationUtils / tiktokShopReviewUtils and ShopManagement.
-import {appealStatusText,violationHealth} from './operations-model.js';
+import {appealStatusText,sharedHealthSnapshot,violationHealth} from './operations-model.js';
 const text=value=>value==null?'':Array.isArray(value)?value.map(text).filter(Boolean).join('；'):typeof value==='object'?JSON.stringify(value):String(value).trim();
 const number=(value,fallback=0)=>Number.isFinite(Number(value))?Number(value):fallback;
 const integer=(value,fallback=0)=>Math.floor(number(value,fallback));
@@ -172,9 +172,9 @@ const reportedCount=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 // Operations snapshots contain normalized records, not the raw merchant payload.
 // In particular the reviews total includes other ratings, the records do not.
 export function sharedHealthShop(shop){
-  const {violations,reviews,score,stats,shop_status}=shop.snapshot||{};
+  const {violations,reviews,score,stats,shop_status}=sharedHealthSnapshot(shop.snapshot)||{};
   const records=Array.isArray(violations?.records)?violations.records:null;
-  const negative=Array.isArray(reviews?.records)?reviews.records.filter(row=>[1,2].includes(Number(row?.star_level))):null;
+  const negative=reviews?.records??null;
   const failed=section=>['partial','failed'].includes(section?.attempt);
   const ratingCount=value=>negative&&reviews.complete===true&&Number.isSafeInteger(value)&&value>=0?value:null;
   return {
@@ -189,7 +189,7 @@ export function sharedHealthShop(shop){
     violation_count:records?(violations.total??(violations.complete?records.length:null)):null,
     violations_complete:!!records&&violations.complete===true&&!(violations.total>records.length),
     latest_violation_time:latestTime(records,'create_time',true),
-    recent_negative_reviews:negative?.map(({user_name,raw_review,...review})=>({...review,review_image_urls:Array.isArray(review.review_image_urls)?review.review_image_urls:[]}))??null,
+    recent_negative_reviews:negative?.map(review=>({...review,review_image_urls:review.review_image_urls??[]}))??null,
     review_count:ratingCount(reviews?.review_count),
     negative_review_count:negative?.length??null,unreplied_negative_review_count:negative?.filter(review=>review.is_replied===false).length??null,
     neutral_review_count:ratingCount(reviews?.neutral_review_count),positive_review_count:ratingCount(reviews?.positive_review_count),
