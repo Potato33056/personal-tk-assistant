@@ -132,14 +132,14 @@ try{
   assert.ok(options.includes('R14 至 R15'));
   assert.ok(options.includes('R15 至 R16'));
   assert.ok(options.includes('R16 至 R17'));
-  for(let v=17;v<25;v++){
+  for(let v=17;v<26;v++){
     const label=`R${v} 至 R${v+1}`;
     assert.ok(options.includes(label));
     await find('#interval').selectOption({label});
     assert.deepEqual((await numbers()).slice(0,2),['64 → 64','0'],label);
   }
-  assert.equal(options.at(-1),'R25 至 本次源码');
-  await find('#interval').selectOption({label:'R25 至 本次源码'});
+  assert.equal(options.at(-1),'R26 至 本次源码');
+  await find('#interval').selectOption({label:'R26 至 本次源码'});
   assert.equal((await numbers())[0],`64 → ${unresolved}`);
   await find('#interval').selectOption({label:'R15 至 R16'});
   assert.deepEqual((await numbers()).slice(0,2),['72 → 64','8']);
