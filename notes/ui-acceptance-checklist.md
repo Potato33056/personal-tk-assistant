@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-funds-shop-links"></a>
+
+## 2026-12-17 · 搁置店保证金和回款直达
+
+[开发交接](operations-same-account-handoff.md#ops-funds-shop-links)。`reports/ops-1217-public` 下的 `guest-money-gb-menu.mjs`、`guest-money-direct.mjs`、`guest-money-funds-records.mjs` 只读公开演示。没有访问真实店铺、调用财务服务或修改标记。
+
+- 19 位模拟店号、只带名称、错名称、旧站点键、重复参数、同号异站、无此店铺、补缴、手动过滤与后退。390 像素触屏从英国店回款跳保证金，详情关闭后焦点回到触发控件。`reports/operations-web-ui/deposit-gb-shop-link.png`。12 月 17 日 13 时 33 分的样本时钟核对两个月的到账记录、币种和退款日期。
+- `reports/ops-1216-paired/69-unit.log` 103 项，`69-ui.log` 33 项、421 组尺寸、127 张截图，`69-offline.log` 1,414 项通过，跳过 0 项。`reports/ops-1215-inventory/batch69` 复核 8 格、公式和 206 行。
+- `69-markers.log` 指向 `reports/operations-commerce-yqqDVq/result.json`。本机泰美两家模拟店登录后，只标记泰国店。独立标签用该店编号配美国店名称，仍只显示泰国店。验已标记店明细、刷新、双店号为空、旧窗口冲突、撤销及回执丢失。查看没有新增写入。
+
 <a id="ops-review-replies"></a>
 
 ## 2026-12-17 · 已回复、暂无差评与未同步

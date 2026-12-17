@@ -71,6 +71,34 @@ export async function checkDepositMarkers({context,origin,account,directory,chec
   await dialog.waitFor({state:'hidden'});
   await checkpoint('Manual marker counts with withdrawals but has a separate filter. Both seller ledger entries and the refund are unchanged.');
 
+  const direct=await context.newPage();
+  direct.setDefaultTimeout(9000);
+  try {
+    const link=origin+'/tk/deposits?shop='+th.sellerId+'&shopName='+encodeURIComponent(us.name);
+    await direct.goto(link);
+    await ready(direct);
+    assert.equal(await direct.locator(rows).count(),1);
+    assert.equal(await control(direct,th).innerText(),'取消标记');
+    assert.equal(await direct.locator('[data-money-filters] select[name=withdraw]').inputValue(),'all');
+    assert.equal(await row(direct,us).count(),0);
+    await row(direct,th).locator('[data-money-detail]').click();
+    await direct.locator('dialog[open]').getByText('rf-1',{exact:true}).waitFor();
+    await direct.keyboard.press('Escape');
+    await filter(direct,'');
+    assert.equal(await direct.locator(rows).count(),0);
+    await direct.reload();
+    await ready(direct);
+    assert.equal(await direct.locator(rows).count(),0);
+    await direct.goto(link+'&shop='+us.sellerId);
+    await ready(direct);
+    assert.equal(await direct.locator(rows).count(),0);
+    assert.equal(await direct.locator('[data-money-mark]').count(),0);
+    assert.deepEqual(actions(),[200]);
+  } finally {
+    await direct.close();
+  }
+  await checkpoint('A unique store ID finds a marked deposit. Names never override identity. Duplicate IDs expose no rows or write action.');
+
   await control(other,th).click();
   await confirm(other);
   await status(other,'提取标记已变化');

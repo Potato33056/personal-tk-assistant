@@ -62,6 +62,7 @@ export function readView(url) {
   if (['shops','health','violations'].includes(page) && !listSizes.some(n=>String(n)===view.size)) view.size='';
   if (page === 'shops' && view.shelved !== '1') view.shelved = '';
   if (page === 'shops' && !['stale','never'].includes(view.sync)) view.sync = '';
+  if (['funds','deposits'].includes(page) && url.searchParams.getAll('shop').length>1) view.shop='invalid';
   if (page === 'health') {
     // Keep the original low-score shortcut selected in the dropdown.
     const pair=/^(health|violations|reviews|latest)_(asc|desc)$/.exec(view.sort);
@@ -238,6 +239,12 @@ export function shelfConfirmed(target, overview) {
 
 export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
   const view = {...input, shop:shopKey(shops,input.shop)};
+  // Public store links carry a seller ID. Only a unique match is a shortcut.
+  // The picker uses a site key and must keep the user's current filters.
+  if (view.page==='deposits' && view.shop!==input.shop && !view.withdraw) {
+    if (['due','not_enough','payable'].includes(view.issue)) view.shop='';
+    view.withdraw='all';
+  }
   if (restrictedPages.has(view.page))return {view,now};
   if (['products','keywords','penalty-library'].includes(view.page)) return {shops,stores:shops,view,now,demo};
   if (['deposits','funds'].includes(view.page)) return demo ?

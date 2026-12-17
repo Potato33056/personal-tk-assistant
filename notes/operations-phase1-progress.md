@@ -454,6 +454,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 第 75 项更正。原包提交各星级记录，原站如何保留明细尚未核实。星轨继续只共享一二星明细和各星级统计，未增加买家信息或中好评正文。第 76 项仍待原服务返回范围。累计完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-review-replies)和[验收](ui-acceptance-checklist.md#ops-review-replies)。
 
+<a id="review-funds-shop"></a>
+
+## 第五十九批 · 保证金直达与回款明细
+
+复核 115、137、138、141、151、152、154。英国已搁置店从在途进入保证金，能查看两条流水与一张退款单。只带唯一店号直达时也包含已提取店铺。只带名称不选店。补缴快捷入口优先进入补缴范围，站点键和明确的提取筛选保留。回款逐笔核对到账币种和结算币种。
+
+原站本人汇率、历史修正和冻结来源仍待核，不扩大数据范围。累计完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-funds-shop-links)和[验收](ui-acceptance-checklist.md#ops-funds-shop-links)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

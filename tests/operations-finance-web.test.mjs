@@ -50,6 +50,65 @@ test('103,135–139: eight shops, seven by default, two due, active scope and pe
   assert.match(render(due),/平台判定不足额/);
 });
 
+test('115/138/141/151: a direct store link can find a withdrawn deposit without changing picker defaults',()=>{
+  const id='9007199254740993128';
+  const list=shops.map(s=>s.region==='GB'?{...s,sellerId:id}:s);
+  const open=(params,sites=list,page='deposits')=>websiteScope(sites,
+    readView(new URL('/tk/'+page+'?'+params,'https://test.invalid')),now);
+  const keys=scope=>scope.rows.map(r=>r.shop.key);
+  for(const suffix of ['', '&shopName=foreign','&shopName=%3Cfoo%3E']) {
+    const scope=open('shop='+id+suffix);
+    assert.deepEqual(keys(scope),['demo-GB']);
+    assert.equal(scope.view.withdraw,'all');
+    assert.equal(scope.visible[0].state,'full');
+    assert.equal(scope.summary.count,8);
+    assert.doesNotMatch(render(scope),/foreign|%3Cfoo|&lt;foo/);
+    assert.deepEqual(keys(websiteScope(list,readView(new URL(pageUrl('deposits',scope.view),'https://test.invalid')),now)),['demo-GB']);
+  }
+  assert.equal(open('shopName='+id).total,7);
+  assert.equal(open('shop=demo-GB').total,0);
+  assert.equal(open('shop='+id+'&shelf=active').total,0);
+  assert.equal(open('shop='+id+'&withdraw=open').view.withdraw,'');
+  assert.equal(open('shop='+id+'&withdraw=open').total,0);
+  assert.equal(open('shop='+id+'&withdraw=none').total,0);
+  assert.deepEqual(keys(open('shop='+id+'&withdraw=full')),['demo-GB']);
+  assert.deepEqual(keys(open('shop='+id+'&issue=due')),['demo-MY','demo-TH']);
+  assert.deepEqual(keys(open('shop='+id+'&issue=not_enough')),['demo-MY']);
+  assert.deepEqual(keys(open('shop='+id+'&issue=payable')),['demo-MY','demo-TH']);
+  assert.equal(open('shop=demo-GB&issue=due').total,0);
+  assert.equal(open('shop='+id+'&issue=due&withdraw=all').total,0);
+  const conflict=list.map(s=>s.region==='TH'?{...s,sellerId:id}:s);
+  for(const page of ['funds','deposits']) {
+    assert.deepEqual(keys(open('shop='+id,list,page)),['demo-GB']);
+    for(const issue of ['','&issue=due']) {
+      assert.equal(open('shop='+id+issue+'&shopName=GB',conflict,page).total,0);
+      assert.equal(open('shop=777'+issue,list,page).total,0);
+      assert.equal(open('shop=demo-TH&shop='+id+issue,list,page).total,0);
+    }
+    assert.deepEqual(keys(open('shop=demo-GB&withdraw=all',conflict,page)),['demo-GB']);
+  }
+});
+
+test('137/152/154: a shelved store keeps eleven receipts and two Beijing months separate from its refund',()=>{
+  const when=Date.parse('2026-12-17T13:33:00+08:00');
+  const sites=demoShops(when);
+  const pick=page=>websiteScope(sites,readView(new URL('https://test.invalid/tk/'+page+'?shop=DEMO-GB')),when,{demo:true});
+  const [fund]=pick('funds').rows;
+  assert.equal(fund.transit,units('490.37'));
+  assert.equal(fund.current.count,2);
+  assert.equal(fund.previous.count,5);
+  assert.equal(fund.current.currencies.get('CNY'),units('8108.10'));
+  assert.equal(fund.previous.currencies.get('CNY'),units('10435.41'));
+  assert.equal(fund.entry.value.funds.payouts.length,11);
+  assert.equal(fund.latest.paid_at,Date.parse('2026-12-14T01:39:00+08:00'));
+  const [gb]=pick('deposits').rows;
+  assert.equal(gb.state,'full');
+  assert.equal(gb.recent,units('400'));
+  assert.equal(gb.last.create_time,Date.parse('2026-12-07T15:47:00+08:00'));
+  assert.equal(gb.entry.value.deposit_flows.length,2);
+  assert.equal(gb.entry.value.deposit_refunds.length,1);
+});
+
 test('103/136–138: the subtotal follows closed balances, while row filters leave currency groups alone',()=>{
   for(const [options,visible,groups] of [[{},7,3],[{closed:'yes'},1,3],[{closed:'no'},6,3],
     [{shelf:'active'},7,2],[{withdraw:'full'},1,3],[{issue:'due'},2,2]]) {

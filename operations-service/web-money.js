@@ -277,7 +277,10 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
   const view = {...input};
   const deposit = view.page==='deposits';
   const due = deposit && ['due','not_enough','payable'].includes(view.issue);
-  if(deposit && !due) view.issue='';
+  if(deposit && !due) {
+    view.issue='';
+    if(view.withdraw==='open')view.withdraw='';
+  }
   if (due) {view.shelf ||= 'active'; view.withdraw ||= 'all';}
   const size = ['50','100'].includes(view.size) ? Number(view.size) : 20;
   const period = months(now);
