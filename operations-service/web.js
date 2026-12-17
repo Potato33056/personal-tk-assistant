@@ -169,6 +169,31 @@ function initialGuest() {
   return true;
 }
 
+// A sticky pager can cover a row, and a sliver of a sort button at the
+// horizontal edge is enough for native focus scrolling to leave it clipped.
+// Reveal only the hidden part on keyboard focus.
+host.addEventListener('focusin',({target})=>{
+  const list=target.closest('.web-paged-table > .operations-scroll');
+  if(!list||target===list||!target.matches(':focus-visible'))return;
+  requestAnimationFrame(()=>{
+    if(document.activeElement!==target||!target.isConnected)return;
+    const frame=list.getBoundingClientRect(),control=target.getBoundingClientRect();
+    const left=frame.left+list.clientLeft+6,right=left+list.clientWidth-12;
+    if(control.width<=right-left){
+      if(control.right>right)list.scrollLeft+=Math.ceil(control.right-right);
+      else if(control.left<left)list.scrollLeft-=Math.ceil(left-control.left);
+    }
+    const footer=list.nextElementSibling;
+    if(!footer?.matches('.web-pages')||getComputedStyle(footer).position!=='sticky')return;
+    // At the start of the table the pager may still be entering the screen.
+    // Reserve its full wrapped height, including on a phone in portrait.
+    const bounds=footer.getBoundingClientRect();
+    const edge=Math.min(bounds.top,innerHeight-bounds.height);
+    const overlap=Math.min(frame.bottom,control.bottom+6)-edge;
+    if(overlap>0)window.scrollBy(0,Math.ceil(overlap));
+  });
+});
+
 function updateWriteButtons() {
   for (const button of host.querySelectorAll('[data-remark-site]')) button.disabled = busy || remarkBlocked;
   for (const button of host.querySelectorAll('[data-shelf-site]')) button.disabled = busy || shelfBlocked;

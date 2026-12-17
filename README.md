@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[长表翻页](notes/operations-same-account-handoff.md#ops-list-pages)随店铺、健康、违规、保证金和在途表格显示。键盘切换时自动露出被截断的控件，低矮横屏可滚到表格末尾操作。
+
 [健康详情布局](notes/operations-same-account-handoff.md#ops-health-columns)在 1025 像素及以上并排显示违规和差评，较窄时上下排列。点「看全部评价」打开右侧抽屉，按 Esc 可逐层返回。
 
 [健康与评价](notes/operations-same-account-handoff.md#ops-review-example-days)里从同一家店再打开评价会停在上次选的分类。查看别家的评价、离开健康页或刷新网页后，默认先看差评。

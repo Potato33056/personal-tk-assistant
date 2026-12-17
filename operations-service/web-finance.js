@@ -254,10 +254,12 @@ export function financePage(scope) {
     <div class="ops-section-head money-toolbar"><div class="ops-heading"><h3>${deposit?'店铺保证金':'店铺在途与回款'}</h3><span>${total} 家</span></div>
       ${filters(scope)}</div>
     ${unknown?'<p class="ops-foot">未同步或提取状态待核对的店铺也列在这里，未计入已提取。</p>':''}
-    ${total ? deposit ? depositList(scope) : fundsList(scope) : '<p class="ops-empty">没有符合筛选条件的店铺。请尝试其他筛选条件。</p>'}
-    <footer class="web-pages"><span>${csvButton(scope)||'<button type="button" data-money-export aria-haspopup="dialog">导出 CSV</button>'}</span>共 ${total} 家
-    ${pageButtons(view.index,pageCount)}
-    <select aria-label="每页条数" name="size" data-money-size>${choices}</select></footer></section>
+    <div class="web-paged-table">
+      ${total ? deposit ? depositList(scope) : fundsList(scope) : '<p class="ops-empty">没有符合筛选条件的店铺。请尝试其他筛选条件。</p>'}
+      <footer class="web-pages"><span>${csvButton(scope)||'<button type="button" data-money-export aria-haspopup="dialog">导出 CSV</button>'}</span>共 ${total} 家
+      ${pageButtons(view.index,pageCount)}
+      <select aria-label="每页条数" name="size" data-money-size>${choices}</select></footer>
+    </div></section>
     <p class="ops-foot">时间均为北京时间。未取得的金额显示 —。${deposit?'退款单不会自动计为已提取。':'回款按到账时间计入当月，未确认到账的记录仅在明细中列出。'}</p>`;
 }
 

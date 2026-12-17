@@ -22,7 +22,26 @@ export async function checkLongTable(page, selector, capture) {
   try {
     for (const [width, height] of [[1440,900],[1280,720],[1024,768],[768,768],[320,640],[2560,1305]]) {
       await page.setViewportSize({width, height});
-      const geometry = await table.evaluate(async (box, selection) => {
+      const paged=await table.evaluate(box=>!!box.closest('.web-paged-table'));
+      if(paged && [1440,320].includes(width)){
+        // Put the start of the table just behind the pinned page controls,
+        // then tab into it as a keyboard user would.
+        await table.evaluate(box=>{
+          box.scrollTo(0,0);
+          box.focus({preventScroll:true});
+          window.scrollTo(0,scrollY+box.getBoundingClientRect().top-innerHeight+26);
+        });
+        await page.keyboard.press('Tab');
+        const focus=await table.evaluate(async box=>{
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+          const el=document.activeElement;
+          const b=el.getBoundingClientRect(),foot=box.nextElementSibling.getBoundingClientRect(),frame=box.getBoundingClientRect();
+          return {inside:box.contains(el),visible:el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)),
+            covered:b.bottom>foot.top+1||b.left<frame.left-1||b.right>frame.right+1};
+        });
+        assert.deepEqual(focus,{inside:true,visible:true,covered:false},selector+' at '+width);
+      }
+      const geometry = await table.evaluate(async box => {
         const header = box.querySelector('thead th');
         const nav = document.querySelector('.web-header');
         const panel = box.closest('.ops-panel');
@@ -48,9 +67,9 @@ export async function checkLongTable(page, selector, capture) {
           fits: document.documentElement.scrollWidth <= innerWidth + 1,
           footerMode: bottom && getComputedStyle(footer).position,
           footerVisible: bottom && bottom.bottom <= innerHeight + 1 && bottom.top > header.getBoundingClientRect().bottom,
-          tailReachable: !selection || tail.bottom <= bottom.top + 2
+          tailReachable: !bottom || tail.bottom <= bottom.top + 2
         };
-      }, selection);
+      });
       const label = selector + ' ' + width + ' ' + JSON.stringify(geometry);
       assert.ok(geometry.fits && geometry.pinned, label);
       assert.ok(geometry.scroll > 0 || height > 900, label);
@@ -61,7 +80,7 @@ export async function checkLongTable(page, selector, capture) {
           assert.ok(geometry.filterTop>=geometry.top-1 && geometry.filterBottom<=geometry.headTop+1,label);
         }
       }
-      if (selection) {
+      if (selection || paged) {
         assert.equal(geometry.footerMode, 'sticky', label);
         assert.ok(geometry.footerVisible && geometry.tailReachable, label);
       }
@@ -69,6 +88,19 @@ export async function checkLongTable(page, selector, capture) {
         const theme = await page.locator('html').getAttribute('data-xg-theme');
         await capture(selector.slice(1) + '-' + theme + '-' + width);
       }
+    }
+    if(await table.evaluate(box=>!!box.closest('.web-paged-table'))){
+      await page.setViewportSize({width:540,height:370});
+      const short=await table.evaluate(async box=>{
+        box.scrollTo(0,box.scrollHeight);
+        window.scrollTo(0,document.documentElement.scrollHeight);
+        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+        const footer=box.nextElementSibling,foot=footer.getBoundingClientRect();
+        const last=box.querySelector('tbody tr:last-child').getBoundingClientRect();
+        return getComputedStyle(footer).position!=='sticky' && last.bottom<=foot.top+2 &&
+          foot.top>=0 && foot.bottom<=innerHeight+1;
+      });
+      assert.ok(short,selector+' landscape pager and final row');
     }
   } finally {
     await page.setViewportSize(view);

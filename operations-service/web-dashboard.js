@@ -457,9 +457,11 @@ function list(scope, targets) {
     ${toolbar}
     ${notes.length ? `<p class="ops-foot">${e(notes.join('。'))}。</p>` : ''}
     ${partial?'<p class="ops-notice">部分数据读取失败或不完整，已保留上次可用记录。请核对各店同步时间。</p>':''}
-    ${total ? violations ? violationTable(scope) : health ? healthTable(scope) : shopsTable(scope, targets) :
-      `<p class="ops-empty" role="status">${emptyShopList(scope)}</p>`}
-    ${footer(scope,coverageNote)}
+    <div class="${v.page==='home'?'web-overview-table':'web-paged-table'}">
+      ${total ? violations ? violationTable(scope) : health ? healthTable(scope) : shopsTable(scope, targets) :
+        `<p class="ops-empty" role="status">${emptyShopList(scope)}</p>`}
+      ${footer(scope,coverageNote)}
+    </div>
   </section>`;
 }
 function healthHelp(scope) {

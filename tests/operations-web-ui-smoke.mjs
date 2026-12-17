@@ -1241,6 +1241,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.has('sort'),false);
   assert.deepEqual(await numbers(),['1','2','3']);
   assert.ok(await el('[data-page-prev]').isDisabled());
+  await checkLongTable(page,'.web-records',name=>capture('violations-'+name));
   const firstIds=await ticketIds();
   await jump(2);
   const nextIds=await ticketIds();
@@ -2436,6 +2437,9 @@ try {
   await page.setViewportSize({width:1440,height:900});
   await open('/tk/funds');
   await checkLongTable(page, '.money-stores', capture);
+  await open('/tk/deposits');
+  await checkLongTable(page, '.money-stores', (name)=>capture('deposits-'+name));
+  await open('/tk/funds');
   await jump(2);
   assert.ok(await el('[data-page-next]').isDisabled());
   await jump(1);

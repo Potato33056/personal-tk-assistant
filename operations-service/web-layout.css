@@ -313,6 +313,22 @@ main.operations {
   .operations .metrics-health.overview-cards { grid-template-columns: repeat(3,minmax(0,1fr)) }
 }
 .operations :is(.web-records,.catalog-table,.selection-scroll) { max-height: 61dvh }
+/* Bound the footer to the table so it cannot cover filters or notices.
+   Let the native row scroller give up space when the page controls wrap. */
+.operations .web-paged-table { min-width:0 }
+@media (min-height:540px) {
+  .operations .web-paged-table:has(> .operations-scroll) {
+    display:flex; flex-direction:column; max-height:calc(100dvh - 100px);
+  }
+  .operations .web-paged-table > .operations-scroll { min-height:0 }
+  .operations .web-paged-table > .operations-scroll + .web-pages {
+    flex:none; position:sticky; bottom:0; z-index:2; background:var(--surface);
+    border-top:1px solid var(--line); border-radius:0 0 var(--xg-panel-radius,12px) var(--xg-panel-radius,12px);
+  }
+}
+@media (min-width:1151px) and (min-height:600px) {
+  .operations .web-paged-table:has(> .operations-scroll) { max-height:calc(100dvh - 202px) }
+}
 .operations :is(.web-records,.money-stores,.catalog-table,.selection-scroll) {
   scroll-padding-block-start: 56px;
 }
