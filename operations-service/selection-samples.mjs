@@ -50,7 +50,7 @@ const known=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
 const changed=()=>fail(409,'收藏状态已变，请重新查询后再操作。');
 
-export async function selectionSamples(db,now){
+export async function selectionSamples(db){
   await db.exec(`CREATE TABLE IF NOT EXISTS operations_sample_favorites (
     site text NOT NULL, item text NOT NULL, marked boolean NOT NULL DEFAULT false,
     revision integer NOT NULL DEFAULT 0, PRIMARY KEY(site,item))`);
@@ -70,26 +70,23 @@ export async function selectionSamples(db,now){
     const marks=new Map(result.rows.map(({item,...state})=>[item,state]));
     return {site,sample:true,items:items.map(row=>({...row,...(marks.get(row.id)??{marked:false,revision:0})}))};
   }
-  async function favorite(input,session){
+  async function favorite(tx,input){
     if(!known(input,['site','id','marked','revision']))fail(400,'请核对收藏范围。');
     const {site,id,marked,revision}=input;
     item(site,id);
     if(typeof marked!=='boolean'||!Number.isSafeInteger(revision)||revision<0||revision>=2147483647)
       fail(400,'请核对收藏状态。');
-    return db.transaction(async tx=>{
-      const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_sessions WHERE digest=$1 FOR SHARE',[session]);
-      if(!auth||auth.expires_at<=now())fail(401,'请重新登录星轨。');
-      await tx.query('INSERT INTO operations_sample_favorites (site,item) VALUES ($1,$2) ON CONFLICT DO NOTHING',[site,id]);
-      const {rows:[result]}=await tx.query(`UPDATE operations_sample_favorites SET marked=$3,revision=revision+1
-        WHERE site=$1 AND item=$2 AND revision=$4 AND marked<>$3 RETURNING marked,revision`,[site,id,marked,revision]);
-      if(!result)changed();
-      return {site,id,sample:true,...result};
-    });
+    await tx.query('INSERT INTO operations_sample_favorites (site,item) VALUES ($1,$2) ON CONFLICT DO NOTHING',[site,id]);
+    const {rows:[result]}=await tx.query(`UPDATE operations_sample_favorites SET marked=$3,revision=revision+1
+      WHERE site=$1 AND item=$2 AND revision=$4 AND marked<>$3 RETURNING marked,revision`,[site,id,marked,revision]);
+    if(!result)changed();
+    return {site,id,sample:true,...result};
   }
   function sources(input){
     if(!known(input,['site','id']))fail(400,'请核对货源所在站点和模拟商品。');
     const {site,id}=input,row=item(site,id);
-    return {site,id,sample:true,yuan:row.yuan,...sampleQuotes(row)};
+    const {shop,title,illustration,price,yuan}=row;
+    return {site,id,sample:true,shop,title,illustration,price,yuan,...sampleQuotes(row)};
   }
   const preview=(site,id,offer)=>{
     const p=item(site,id);

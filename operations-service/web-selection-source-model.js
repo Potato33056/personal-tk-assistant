@@ -37,8 +37,15 @@ export function validQuote(row){
   catch{return false;}
 }
 
+// A manual quote can survive a favorite toggle or new sales figures, but it
+// belongs to one listing and the prices at which the profit was computed.
+export function sameQuoteItem(a,b){
+  return a.site===b.site&&a.id===b.id&&a.shop===b.shop&&a.title===b.title&&
+    a.illustration===b.illustration&&a.price===b.price&&a.yuan===b.yuan;
+}
+
 export function sourceDetails(result,row){
-  if(result?.sample!==true||result.site!==row.site||result.id!==row.id||result.yuan!==row.yuan||
+  if(result?.sample!==true||!sameQuoteItem(result,row)||
      !result.quote||!Array.isArray(result.offers)||result.offers.length>10)reject();
   const data=supplyQuote(result.offers,result.quote);
   if(data.offers.length!==result.offers.length||result.supply!==data.supply)reject();

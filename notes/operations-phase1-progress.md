@@ -726,6 +726,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 原版 CSV 文件列、格式和范围仍待核，93、142、153 保留部分实现。仍完成 142 项、未结 64 项。见[交接](operations-same-account-handoff.md#ops-sample-download)和[验收](ui-acceptance-checklist.md#ops-sample-download)。
 
+<a id="review-selection-quotes"></a>
+
+## 第九十三批 · 选品改价、货源与收藏
+
+复核原包 P7、P8 和[官网指南](https://www.91jiguang.com/guides/tiktok-white-label-1688-sourcing)。本机模拟榜单不再把原售价下的利润用于改价后的商品。同一商品仅销量或收藏变化时，仍能查看本张表内已查过的货源。重新登录、切站或重置后不带回其他列表的手查结果。
+
+登录在新增或取消收藏期间到期时，撤销本次变更，保留已有收藏和其他站点的记录。只验证本机模拟，未在原站查询、收藏或导出。仍完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-selection-quotes)和[验收](ui-acceptance-checklist.md#ops-selection-quotes)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

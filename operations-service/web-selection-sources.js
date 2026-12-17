@@ -1,6 +1,6 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {picture} from './web-products.js';
-import {fenText,medianText,sourceDetails} from './web-selection-source-model.js';
+import {fenText,medianText,sameQuoteItem,sourceDetails} from './web-selection-source-model.js';
 
 const names={available:'国内有货',low:'利润不够',unknown:'模拟同款'};
 function label({supply,quote}){
@@ -66,9 +66,9 @@ export function sourcePanel(form,{request,expired}){
       if(!active(entry))return;
       const data=sourceDetails(reply,row);
       if(!row.quote){
-        const update={supply:data.supply,quote:data.quote};
-        remembered.set(row.site+'/'+row.id,update);
-        Object.assign(row,update);
+        row.supply=data.supply;
+        row.quote=data.quote;
+        remembered.set(row.id,row);
         button.dataset.selectionSource=row.supply;
         button.innerHTML=label(row);
       }
@@ -95,9 +95,14 @@ export function sourcePanel(form,{request,expired}){
       void load(current);
     },
     merge(rows){
+      const previous=new Map(remembered);
+      remembered.clear();
       for(const row of rows){
-        const result=remembered.get(row.site+'/'+row.id);
-        if(result&&!row.quote)Object.assign(row,result);
+        const last=previous.get(row.id);
+        if(!last||row.quote||!sameQuoteItem(last,row))continue;
+        row.supply=last.supply;
+        row.quote=last.quote;
+        remembered.set(row.id,row);
       }
       return rows;
     },

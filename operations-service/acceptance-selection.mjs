@@ -43,6 +43,13 @@ test('175–179: signed-in local selection without third-party or quota requests
     if(path===prefix+'list'){
       queries.push(JSON.parse(input));
       if(holdList){const hold=holdList;holdList=null;await hold();}
+      if(intercept.catalog){
+        const change=intercept.catalog;
+        delete intercept.catalog;
+        const result=JSON.parse(reply.body);
+        change(result.items);
+        reply.body=JSON.stringify(result);
+      }
       if(breakList){
         breakList=false;
         const result=JSON.parse(reply.body);
@@ -280,10 +287,19 @@ test('175–179: signed-in local selection without third-party or quota requests
     await seen;
     await country('GB');
     await read();
+    const source=id('09').locator('[data-selection-source]');
+    await source.click();
+    await form.locator('#sample-sources:popover-open .selection-source-note').waitFor();
+    await page.keyboard.press('Escape');
+    const manual=offers.length;
+    assert.match(await source.innerText(),/模拟同款 · 2 家/);
     const pending=page.waitForResponse(res=>res.url()===origin+prefix+'list');
     release();
     await (await pending).finished();
     assert.match(await rows.first().innerText(),/GBP/);
+    await read();
+    assert.match(await source.innerText(),/模拟同款 · 2 家/);
+    assert.equal(offers.length,manual);
     breakList=true;
     await query.click();
     await message('未读到完整');

@@ -110,6 +110,43 @@ export async function checkLocalOffers(t,{page,base,context,intercept,offers,fit
     await appearance('light','standard');
     await reset.click();
   });
+  await t.test('176/179: a manual quote belongs to the current product and prices, even after a new query',async()=>{
+    await reset.click();
+    await field('whiteLabel').check();
+    await field('pageSize').selectOption('20');
+    await read();
+    const change=async edit=>{
+      intercept.catalog=items=>edit(items.find(row=>row.id==='demo-03'),items);
+      await read();
+    };
+    const atStart=offers.length;
+    try {
+      await show('03');
+      await close();
+      await field('inStock').check();
+      assert.equal(await rows.count(),5);
+      await change(row=>{row.sales++;});
+      assert.equal(await rows.count(),5);
+      await change(row=>{row.yuan-=50;});
+      assert.equal(await rows.count(),4);
+      assert.equal(await id('03').count(),0);
+      await field('inStock').uncheck();
+      assert.equal(await source('03').innerText(),'国内同款');
+      await read();
+      assert.equal(await source('03').innerText(),'国内同款');
+      assert.equal(offers.length,atStart+1);
+      for(const edit of [r=>{r.price++;},r=>{r.yuan=null;},r=>{r.shop+=' 新';},r=>{r.title+=' 新';},
+        r=>{r.illustration=0;},(r,items)=>items.splice(items.indexOf(r),1),
+        (r,items)=>{const other=items.find(it=>it.id==='demo-02');r.supply=other.supply;r.quote=other.quote;}]){
+        await show('03');
+        await close();
+        await change(edit);
+        assert.doesNotMatch(await form.locator('tbody').innerText(),/利润 ¥45\.00/);
+        await read();
+        assert.equal(await source('03').innerText(),'国内同款');
+      }
+    }finally {delete intercept.catalog;await reset.click();}
+  });
   await t.test('179: malformed quote, retry, late answer after switching site and expired session',async()=>{
     await read();
     intercept.next=async reply=>{

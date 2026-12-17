@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[本机选品](notes/operations-same-account-handoff.md#ops-selection-quotes)在售价或商品变化后移除旧手查利润。更新销量和收藏可保留原报价。收藏写入期间登录到期不会覆盖原记录。R26 未含此修正。
+
 [R26 本机测试整包](notes/operations-same-account-handoff.md#ops-r26-local)用 18449 端口。解压至新短路径，双击「启动本机运营中心.cmd」查看功能介绍。关闭访客窗口再开「启动本机店铺操作模拟.cmd」可导出星轨样表。R26 含新版介绍、退款字段核对和到期保护。使用本机模拟店时，等待下载结束再切换登录。
 
 [星轨样表](notes/operations-same-account-handoff.md#ops-sample-download)按已应用的筛选和排序导出全部匹配页。仅本机指定模拟店可用。首次生成期间换登录、数据变化或重新筛选时，原下载停止。此项在 R26 之后，原版 CSV 格式待核。

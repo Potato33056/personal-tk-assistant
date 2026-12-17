@@ -48,10 +48,11 @@ test('179: at least three matching merchants, per-unit profit and margin each me
 });
 test('179: the offer panel requires the selected site, product, price, known summary, and unique offer identifiers',()=>{
   const data=supplyQuote(ranks([900,1100,1000]),quote());
-  const row={...identity,yuan:146,quote:data.quote,supply:data.supply};
+  const row={...identity,shop:'模拟收纳屋',title:'模拟桌面收纳篮',illustration:5,price:593,yuan:146,quote:data.quote,supply:data.supply};
   const result={sample:true,...row,...data};
   assert.deepEqual(sourceDetails(result,row),data);
   for(const patch of [{sample:1},{site:'GB'},{yuan:148},{id:'demo-02'},{offers:[...data.offers,data.offers[0]]},
+    {shop:'模拟居家馆'},{title:'修改标题'},{illustration:1},{price:592},{price:undefined},
     {quote:{...data.quote,profit:4100}},{quote:{...data.quote,count:10}},{supply:'low'},
     {offers:data.offers.map(o=>({...o,match:false}))},{offers:data.offers.map(o=>({...o,buy:0}))}]){
     assert.throws(()=>sourceDetails({...result,...patch},row),/不完整/);

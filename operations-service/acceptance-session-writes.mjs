@@ -10,9 +10,9 @@ const shop={bindingKey:'9007199254740994134SG',sellerId:'9007199254740993234',na
 const key=operationsShopKey(shop);
 const observedAt=Date.UTC(2026,11,15);
 
-async function setup(t){
+async function setup(t,options={}){
   let clock=observedAt;
-  const f=await fixture(t,{now:()=>clock});
+  const f=await fixture(t,{...options,now:()=>clock});
   const id=randomUUID(),web=await f.website(),device=await f.device(id);
   const tx=f.db.transaction.bind(f.db);
   const query=f.db.query.bind(f.db);
@@ -131,6 +131,29 @@ test('84/169/170: late word imports, additions and removals cannot alter the per
   assert.equal(before.total,1);
   await f.expires('keywords/remove',f.web,{id:before.visible[0].id},'UPDATE operations_keywords');
   assert.deepEqual(await read(),before);
+});
+
+test('176: expiry during a selection favorite write leaves both sites at the old revision',async t=>{
+  const f=await setup(t,{origin:'http://127.0.0.1:18442',selectionSamples:true});
+  const first={site:'TH',id:'demo-03',marked:true,revision:0};
+  const route='selection/favorite';
+  const list=()=>f.state('SELECT site,item,marked,revision FROM operations_sample_favorites ORDER BY site');
+  await f.request(route,f.web,{...first,site:'US'});
+  const before=await list();
+  for(const sql of ['INSERT INTO operations_sample_favorites','UPDATE operations_sample_favorites']){
+    await f.expires(route,f.web,first,sql);
+    assert.deepEqual(await list(),before);
+  }
+  await f.request(route,f.web,first);
+  const marked=await list();
+  const undo={...first,marked:false,revision:1};
+  await f.expires(route,f.web,undo,'UPDATE operations_sample_favorites');
+  await f.late(route,f.web,undo,()=>f.request('logout',f.web,{}));
+  assert.deepEqual(await list(),marked);
+  const fresh=await f.website();
+  const result=await f.request(route,fresh,undo);
+  assert.equal(result.data.revision,2);
+  assert.deepEqual(await list(),[{site:'TH',item:first.id,marked:false,revision:2},...before]);
 });
 
 test('128/129/156/158: late product batches preserve count, sequence and the pending reservation',async t=>{

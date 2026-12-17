@@ -77,7 +77,7 @@ export function mountSelectionList(form,categories,applySort,{request,expired}){
     applySort(key,descending);
     index=1;paint();
   }
-  const list=async country=>sources.merge(selectionRows(await request('selection/list',{site:country}),country));
+  const list=async country=>selectionRows(await request('selection/list',{site:country}),country);
   const fresh=(sequence,country)=>sequence===version&&inputs.country.value===country;
   async function query(){
     if(busy||run.disabled)return;
@@ -90,7 +90,7 @@ export function mountSelectionList(form,categories,applySort,{request,expired}){
     try{
       const data=await list(country);
       if(!fresh(current,country))return;
-      site=country;rows=data;filter=criteria;index=1;blocked=false;chosen.clear();
+      site=country;rows=sources.merge(data);filter=criteria;index=1;blocked=false;chosen.clear();
       inform('本机模拟 · 只显示样例。收藏保存在本机，关闭模拟服务后清空。');
       paint();
     }catch(err){
@@ -115,7 +115,7 @@ export function mountSelectionList(form,categories,applySort,{request,expired}){
       if(!fresh(current,draft.site))return;
       const saved=data.find(p=>p.id===row.id);
       if(!saved||saved.revision!==result.revision||saved.marked!==result.marked)throw new Error();
-      rows=data;
+      rows=sources.merge(data);
       inform((saved.marked?'已收藏':'已取消收藏')+' · '+row.title+'（本机模拟）');
     }catch(err){
       if(!fresh(current,draft.site))return;

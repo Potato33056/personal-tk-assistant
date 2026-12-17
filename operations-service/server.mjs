@@ -355,7 +355,7 @@ export async function createOperationsService({db, webOrigin, username, password
   // fixture, a device or a mixed account never enables generated sheets.
   const sheetSites=localMarkers&&!localCsv&&Array.isArray(sampleSheetKeys)&&sampleSheetKeys.length?
     new Set(sampleSheetKeys):null;
-  const selection=localMarkers&&selectionSamples===true?await createSelectionSamples(db,now):null;
+  const selection=localMarkers&&selectionSamples===true?await createSelectionSamples(db):null;
   const penalty=localMarkers&&Array.isArray(penaltySamples)&&penaltySamples.length?
     (await import('./penalty-samples.mjs')).createPenaltySamples(penaltySamples,now):null;
   const campaigns=localMarkers&&adsSamples===true?initialCampaigns(now()):null;
@@ -616,7 +616,7 @@ export async function createOperationsService({db, webOrigin, username, password
       const input = await body(req);
       if(selection&&pathname==='/api/v1/selection/list')return await replyRead(selection.read(input));
       if(selection&&pathname==='/api/v1/selection/sources')return await replyRead(selection.sources(input));
-      if(selection&&pathname==='/api/v1/selection/favorite')return json(200,await selection.favorite(input,hash(cookie)));
+      if(selection&&pathname==='/api/v1/selection/favorite')return json(200,await saveWithSession(tx=>selection.favorite(tx,input)));
       if(penalty&&['/api/v1/device/penalty/query','/api/v1/device/penalty/details'].includes(pathname)) {
         return json(200,await db.transaction(tx=>penalty.run(tx,pathname.split('/').at(-1),input,deviceDigest)));
       }
