@@ -1,5 +1,6 @@
 import {operationsEscape as e, sectionStatus, recordCount} from '../src/operations-ui.js';
-import {operationsTimestamp, canStartAppeal} from '../src/operations-model.js';
+import {operationsTimestamp, violationLabel} from '../src/operations-model.js';
+import {violationAdvice} from './web-violation-advice.js';
 import {suggestionContent} from '../src/shop-health-suggestion.js';
 import {shopName, officialName, shopCode, regionName, appealLabel, records, pageUrl, listSizes} from './web-filters.js';
 import {healthScore,reviewReplyState,uniqueRecords} from './web-metrics.js';
@@ -48,27 +49,50 @@ function menu(shop) {
 
 function penaltyItems(products) {
   if(!products.length)return '';
-  return `<section class="penalty-items"><h3>被罚商品</h3>${products.map((p,i)=>{
+  return `<div class="penalty-items">${products.map((p,i)=>{
     const image=picture(p);
     return `<article class="product-cell">
       ${image?`<button type="button" data-penalty-image="${i}" aria-label="放大主图 · ${e(p.title||p.product_id)}">${image}</button>`:''}
       <div>${p.title?`<b>${e(p.title)}</b>`:''}<small>商品 ID ${e(p.product_id)}</small></div>
       </article>`;
-  }).join('')}</section>`;
+  }).join('')}</div>`;
 }
-function violation(shop,r,now,products) {
-  const eligible=canStartAppeal(r);
-  const appeal = eligible === true ? '是' : eligible === false ? '否' : '—';
+function adviceSection(guide) {
+  if(!guide)return '';
+  return `<section class="violation-guide">
+    <div><h3>处理建议</h3><span class="web-pill" data-tone="info">${e(guide.group)}</span></div>
+    <strong>${e(guide.action)}</strong>
+    <p>${e(guide.summary)}</p>
+    <ul>${guide.materials.map(text=>`<li>${e(text)}</li>`).join('')}</ul>
+  </section>`;
+}
+
+function violation(shop,r,scope,products) {
+  const {now}=scope;
+  // A true source flag can be shown during review. Starting another appeal
+  // is a separate condition, used in the deadline and pending filters.
+  const appeal = r.can_appeal === true ? '是' : r.can_appeal === false ? '否' : '—';
+  const example=scope.demo||!!scope.sheetRevision;
+  const guide=violationAdvice(r,now);
+  const object=products.length||r.product_id ? '商品' : example?r.sampleObject:null;
+  const subject=object==='店铺' && shop.sellerId ? '店铺 '+shop.sellerId : object;
+  const countries=Array.isArray(r.affected_countries) ? r.affected_countries
+    .filter(code=>typeof code==='string'&&code.trim()).map(code=>regionName({region:code})) : [];
+  const code=violationLabel(r);
   return `<p>${e(shopName(shop))} · ${e(regionName(shop))} · ${when(r.create_time)}</p>
-    <h3>${e(violationCategory(r))}</h3>${violationTypeText(r)?`<b>${e(violationTypeText(r))}</b>`:''}<p>${e(r.reason || '—')}</p>
-    ${penaltyItems(products)}
-    <h3>官方处理建议</h3><div class="web-advice"></div>
+    <div class="violation-reason"><h3>${e(violationCategory(r))}</h3>${violationTypeText(r)?`<b>${e(violationTypeText(r))}</b>`:''}
+    <p>${e(r.reason || '—')}</p></div>
+    ${adviceSection(guide)}
     <h3>违规详情</h3>
-    <dl>${field('处罚原文',r.punishment || '—')}
+    <dl>${field('违规对象',subject)}
+      ${products.length?`<dt>被罚商品</dt><dd>${penaltyItems(products)}</dd>`:''}
       ${r.product_id && !products.length ? field('违规商品 ID',r.product_id) : ''}
-      ${Array.isArray(r.affected_countries) && r.affected_countries.length ? field('影响国家',r.affected_countries.join('、')) : ''}
-      ${field('申诉状态',appealLabel(r))}${field('可申诉',appeal)}
-      ${field('申诉截止',[when(r.appeal_deadline),deadlineText(r,now)].filter(Boolean).join(' · '))}${field('违规记录 ID',r.record_id)}
+      ${countries.length ? field('影响国家',countries.join('、')) : ''}
+      ${field('申诉状态',appealLabel(r))}
+      ${field('申诉截止',[when(r.appeal_deadline),deadlineText(r,now)].filter(Boolean).join(' · '))}
+      ${field('可申诉',appeal)}${field('处罚原文',r.punishment || '—')}
+      <dt>官方建议</dt><dd class="web-advice"></dd>
+      ${field('违规记录 ID',[r.record_id,code].filter(Boolean).join(' · ')||'—')}
       ${r.enforcement_plan_id ? field('执法 ID',r.enforcement_plan_id) : ''}</dl>
     <div class="web-note">违规最近同步 ${sectionStatus(shop.snapshot?.violations,when)}</div>`;
 }
@@ -328,7 +352,7 @@ export function handleDetails(host,scope,button) {
     const record = records(shop,'violations').find(r=>String(r.record_id) === opsRecord);
     if (record) {
       const products=(shop.penaltyProducts||[]).filter(p=>p.record_id===record.record_id);
-      const dialog = openDialog(host,button,'违规详情',violation(shop,record,scope.now,products),'violation');
+      const dialog = openDialog(host,button,'违规详情',violation(shop,record,scope,products),'violation');
       suggestionContent(dialog.querySelector('.web-advice'),record.suggestion || '');
       for(const zoom of dialog.querySelectorAll('[data-penalty-image]')) {
         const item=products[zoom.dataset.penaltyImage];

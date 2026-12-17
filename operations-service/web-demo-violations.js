@@ -1,3 +1,5 @@
+import {demoViolationFacts} from './web-violation-advice.js';
+
 // Public demo on 2026-12-16. Synthetic descriptions and times preserve the
 // observed group counts, order, appeal codes and penalty / label pairs. These
 // fixtures never supply an account's record, appeal code or eligibility.
@@ -74,6 +76,7 @@ export function demoViolations(region,now) {
     const [type,reason,punishment]=examples[example];
     return {
       record_id:'V-'+region+'-'+index, create_time:now-minutes*60000, type, reason, punishment,
+      ...demoViolationFacts(example),
       ...(['服务指标','订单履约'].includes(type)?{violation_type:type+'违规'}:{}),
       ...(product!=null?{product_id:'P-'+region+'-'+product}:{}),
       affected_countries:[region], appeal_status:status,

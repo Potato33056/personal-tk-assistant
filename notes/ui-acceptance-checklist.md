@@ -4,6 +4,14 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-violation-advice"></a>
+
+## 2026-12-17 · 五类建议与申诉原值
+
+- 官网只读复查 42 条。离线按原顺序独立对照每条类别、对象、材料数量和处理方式。验证 18 个代码经两次清理保持稳定，任意字符串、未知标签、冲突状态、原始对象和模拟标志不进入账号数据。四项专测及店铺摘要、服务合计 28 项通过。全量离线 1,440 项通过，0 跳过。工作簿与 206 条文档一致。
+- `node operations-service/acceptance.mjs --advice` 使用两个独立 Chrome 和本机模拟服务，9 项检查通过。美国和泰国两条工单共用相同编号，建议分别为准备材料和等待审核，各自的官方文字、商品标题与工单对应。另一条未知代码只保留已有详情。两店总计查三单，只回传两个站点的已核商品。见 `reports/operations-phase1-Oa3YcR/result.json`。
+- 网页 36 项、421 组尺寸、131 张截图。核对 320 像素窄屏、深浅色、按键开启、三层退出回焦、角标、无代码和原文清理。关键画面见 `reports/operations-web-ui/violation-{service-light,pending-dark,review-narrow,flag-narrow}.png`。切换主题不发新请求。未触发真实申诉、商品补查或商家网络访问。[核对范围](operations-same-account-handoff.md#ops-violation-advice)。
+
 <a id="ops-finance-order"></a>
 
 ## 2026-12-17 · 独立排序与店名

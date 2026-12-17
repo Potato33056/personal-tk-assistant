@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[违规详情与申诉原值](notes/operations-same-account-handoff.md#ops-violation-advice)在 R21 之后。已核对的代码和状态组合才显示相应处理建议，平台原文单列。插件和配套服务需一起更新并有新读取，旧快照没有相应信息时不补猜。
+
 [资金明细和列表排序](notes/operations-same-account-handoff.md#ops-finance-order)按官网演示核对了表头复位、保证金两张明细表、在途回款和带备注的店名。
 
 [模拟店星轨样表](notes/operations-same-account-handoff.md#ops-sample-sheets)仅供明确启用的本机模拟店。保证金、在途资金、违规记录可按已应用的筛选和排序下载全部匹配页。原站文件格式和范围继续待核。

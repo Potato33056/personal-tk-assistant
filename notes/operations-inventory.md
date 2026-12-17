@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第六十六批，2026-12-17。** [违规详情与申诉原值](operations-same-account-handoff.md#ops-violation-advice)对应 50、72、88、125、126，关联 73、93、172。两站同号工单已验，原版补查清单与更多代码组合仍待核。125 保留部分实现。完成 142，未结 64。
+
 **第六十五批，2026-12-17。** [资金排序和店铺识别](operations-same-account-handoff.md#ops-finance-order)对应 112、136、137、140、141、152。实测排序不会清除另一张表的选择，分别恢复默认顺序。店铺标记的线上权限、本人冻结时间与极光导出文件仍待核。
 
 **第六十四批，2026-12-17。** [模拟店星轨样表](operations-same-account-handoff.md#ops-sample-sheets)对应 93、142、153。用户许可范围为本机预设模拟店。样表验证当前页以外的匹配数据、币种和排序，不能作为极光导出内容的证据。
@@ -282,6 +284,7 @@
 | [第六十三批](operations-phase1-progress.md#review-list-numbers) | 142 | 64 | 0 | 八张列表补页码跳转，核实 7 页全显、8 页起省略。原 CSV 格式继续待核。 |
 | [第六十四批](operations-phase1-progress.md#review-sample-sheets) | 142 | 64 | 0 | 模拟店可下载保证金、在途、违规星轨样表。原版列和导出范围仍待原件。 |
 | [第六十五批](operations-phase1-progress.md#review-finance-order) | 142 | 64 | 0 | 保证金、店铺和健康表头可恢复默认顺序，流水和退款单排序分别保留。 |
+| [第六十六批](operations-phase1-progress.md#review-violation-advice) | 142 | 64 | 0 | 逐行复核 42 张演示工单，区分五类处理建议、平台原文和申诉标记。 |
 
 <a id="remaining"></a>
 

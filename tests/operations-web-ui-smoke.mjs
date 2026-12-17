@@ -648,6 +648,11 @@ try {
   await el('[data-ops-record]').click();
   assert.equal(await activeDialog().locator('.penalty-items').count(),0);
   assert.match(await activeDialog().innerText(),/服务指标违规/);
+  assert.equal(await activeDialog().locator('.violation-guide strong').innerText(),'整改履约与服务');
+  assert.equal(await activeDialog().locator('.violation-guide li').count(),3);
+  assert.equal(await activeDialog().locator('.web-advice').innerText(),'请在卖家中心核对该条模拟记录和相关材料。');
+  assert.match(await activeDialog().locator('dl').innerText(),/店铺 DEMO-TH.*泰国.*Service_Negative_Feedback_Rate/s);
+  await capture('violation-service-light');
   const box=await activeDialog().boundingBox();
   assert.equal(box.x+box.width,1440);
   await page.keyboard.press('Escape');
@@ -1653,6 +1658,51 @@ try {
   await resetFilters();
   assert.equal(await el('[data-list-size]').inputValue(),'50');
   assert.equal(await el('[data-ops-record]').count(),42);
+  {
+    const byRow=el('[data-ops-record]');
+    const originalTheme=await appearance('theme').inputValue();
+    const before=state.requests.length;
+    for(const [row,group,action,flag] of [
+      [7,'账户合规','核对官方要求','是'],[12,'履约与服务','等平台结果','是'],
+      [14,'商品安全与禁限售','等平台结果','是'],[15,'商品信息与资质','等平台结果','是'],
+      [35,'知识产权','核对官方要求','否'],[42,'知识产权','准备材料申诉','否']
+    ]){
+      if(row===12)await appearance('theme').selectOption('dark');
+      if(row===14)await appearance('theme').selectOption('light');
+      const control=byRow.nth(row-1);
+      await control.focus();
+      await page.keyboard.press('Enter');
+      const dialog=activeDialog();
+      await shown(dialog);
+      assert.equal(await dialog.locator('.violation-guide .web-pill').innerText(),group);
+      assert.equal(await dialog.locator('.violation-guide strong').innerText(),action);
+      const fields=await dialog.locator('dl').evaluate(dl=>Object.fromEntries(
+        [...dl.querySelectorAll(':scope > dt')].map(k=>[k.textContent,k.nextElementSibling.innerText])));
+      assert.equal(fields['可申诉'],flag);
+      if(action==='等平台结果'){
+        assert.equal(fields['申诉状态'],'申诉中');
+        assert.match(fields['申诉截止'],/申诉中，等结果/);
+        assert.match(await dialog.innerText(),/避免重复提交/);
+      }
+      if(row===42)assert.match(await dialog.innerText(),/申诉已成功/);
+      if(row===12)await capture('violation-pending-dark');
+      if(row===14){
+        await page.setViewportSize({width:320,height:700});
+        const content=dialog.locator('.web-content');
+        assert.ok(await content.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+        await capture('violation-review-narrow');
+        await content.evaluate(n=>n.scrollTop=n.scrollHeight);
+        await capture('violation-flag-narrow');
+        await page.setViewportSize({width:1440,height:900});
+      }
+      await page.keyboard.press('Escape');
+      await shown(el('[data-ops-record]:focus'));
+      assert.equal(await control.evaluate(b=>document.activeElement===b),true);
+    }
+    await appearance('theme').selectOption(originalTheme);
+    assert.equal(state.requests.length,before);
+    checks.push('125 五类建议与官方建议分别显示，审核中保留源标记和等待提示，退出返回原记录');
+  }
   await filters('punishment').selectOption('限单');
   await submitFilters();
   assert.deepEqual(await demoSites(),['demo-MY','demo-PH']);
@@ -1779,7 +1829,8 @@ try {
   const multiPenalty='Product listing suspended；AHR 违规分：7 分；违规分：1 分；资金冻结';
   state.shops=[shop('分类店 A','TH',duplicateSeller,95,{violations:[
     violation('Serious policy violation','跨类别工单',2,{punishment:multiPenalty}),
-    violation('订单履约违规','延迟',15,{record_id:'different',punishment:'商品已冻结'})
+    violation('订单履约违规','延迟',15,{record_id:'different',punishment:'商品已冻结',appeal_status:2,
+      label_code:'Fulfillment_Late_Dispatch_Rate',sampleObject:'店铺',suggestion:'<b>保留物流记录</b><script>未授权</script>'})
   ]}),shop('分类店 B','MY',duplicateSeller,82,{violations:[
     violation('Chính sách','同编号其他店',2,{punishment:'仅通知'})
   ]})];
@@ -1802,6 +1853,8 @@ try {
   await el('[data-ops-record]').click();
   await shown(activeDialog());
   assert.ok((await activeDialog().innerText()).includes(multiPenalty));
+  assert.equal(await activeDialog().locator('.violation-guide').count(),0);
+  assert.doesNotMatch(await activeDialog().innerText(),/DEMO-|IPR_|Service_Negative/);
   await page.keyboard.press('Escape');
   await hidden(activeDialog());
   await page.goBack();
@@ -1809,6 +1862,15 @@ try {
   await el('.trend-bars a').filter({hasText:'商品冻结'}).click();
   await expectPath('/tk/violations',{punishment:'商品冻结'});
   assert.equal(await el('[data-ops-record]').getAttribute('data-ops-record'),'different');
+  await el('[data-ops-record]').click();
+  await shown(activeDialog());
+  assert.equal(await activeDialog().locator('.violation-guide strong').innerText(),'等平台结果');
+  assert.equal(await activeDialog().locator('.web-advice b').innerText(),'保留物流记录');
+  assert.equal(await activeDialog().locator('script').count(),0);
+  assert.equal(await activeDialog().locator('dt').filter({hasText:'违规对象'}).evaluate(el=>el.nextElementSibling.innerText),'—');
+  assert.match(await activeDialog().innerText(),/Fulfillment_Late_Dispatch_Rate/);
+  await page.keyboard.press('Escape');
+  await shown(el('[data-ops-record]:focus'));
   await open('/tk/health');
   await el('[data-quick-filter=kind][value=severe]').click();
   await expectPath('/tk/health',{kind:'severe'});

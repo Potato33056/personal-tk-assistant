@@ -23,7 +23,9 @@ const shops = [
   {id: '9007199254740993124', region: 'TH', name: '模拟 B 店', host: 'seller-th.tiktok.com'}
 ];
 const violationId = index => '7711223344556677' + index;
-const penaltyMode=!remoteDevice&&process.argv.includes('--penalty');
+const adviceMode=!remoteDevice&&process.argv.includes('--advice');
+const penaltyMode=adviceMode||(!remoteDevice&&process.argv.includes('--penalty'));
+const adviceLabels=['IPR_Trademark_Infringement','Listing_Non_Shippable_Products'];
 function penaltySample(s) {
   const key=JSON.stringify([s.id,s.region,'https://'+s.host]),bindingKey=String(BigInt(s.id)+100n)+s.region;
   const product_id='9512345678912345678';
@@ -139,9 +141,12 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
       if (state.failViolations) return route.fulfill({status: 500, json: {code: 500}});
       const records = Array.from({length: index + 1}, (_, n) => ({
         record_id: violationId(n), create_time: Math.floor(Date.now() / 1000),
+        ...(adviceMode?{strategy_information:{label_code:n?'Unknown_listing':adviceLabels[index],
+          object_id:'unverified-merchant-object',affected_countries:[shop.region]}}:{}),
         static_expression: {type: '模拟违规', reason: shop.name + '违规详情',
           ...(!remoteDevice && n === 0 ? {SuggestionWithoutSor: '<b>' + shop.name + '处理建议</b>'} : {})},
-        state: {appeal_state: {can_appeal: true, appeal_deadline: Math.floor((Date.now() + (n ? 4 : 1) * 86400000) / 1000)}}
+        state: {appeal_state: {...(adviceMode?{appeal_status:index+1}:{}),can_appeal: true,
+          appeal_deadline: Math.floor((Date.now() + (n ? 4 : 1) * 86400000) / 1000)}}
       }));
       return respond({total: records.length, records});
     }
@@ -714,11 +719,28 @@ async function acceptance() {
         const dialog=page.locator('dialog[open]').last();
         await dialog.getByText(s.name+'商品'+n,{exact:true}).first().waitFor();
         assert.doesNotMatch(await dialog.innerText(),new RegExp(shops[1-i].name+'商品'));
+        if(adviceMode){
+          const record=row.snapshot.violations.records.find(r=>r.record_id===violationId(n));
+          assert.doesNotMatch(JSON.stringify(row),/Unknown_listing|unverified-merchant-object|raw_record|sampleLabel|sampleObject/);
+          assert.equal(record.label_code,n?undefined:adviceLabels[i]);
+          const guide=dialog.locator('.violation-guide');
+          if(!n){
+            assert.equal(await guide.locator('.web-pill').innerText(),i?'商品安全与禁限售':'知识产权');
+            assert.equal(await guide.locator('strong').innerText(),i?'等平台结果':'准备材料申诉');
+            assert.equal(await dialog.locator('.web-advice b').innerText(),s.name+'处理建议');
+            assert.ok((await dialog.innerText()).includes(adviceLabels[i]));
+            assert.ok(!(await dialog.innerText()).includes(adviceLabels[1-i]));
+          }else{
+            assert.equal(await guide.count(),0);
+            assert.equal(await dialog.locator('.web-advice').innerText(),'暂无建议内容');
+          }
+        }
         await page.screenshot({path:path.join(directory,'ticket-'+s.region+'-'+n+'.png')});
         await page.keyboard.press('Escape');
       }
     }
     report.checks.push('73: two isolated extension profiles completed primary health reads then fetched three simulated details and uploaded twice. Three website drawers matched their source shops and record IDs.');
+    if(adviceMode)report.checks.push('125: two sites sharing a record ID kept distinct verified advice and official text. An unrecognised code did not create a recommendation or expose the raw object.');
     report.passed=true;
     return;
   }

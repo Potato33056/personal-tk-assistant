@@ -142,6 +142,23 @@ test('70,71,77: derive the unfiltered account from complete site histories witho
   assert.equal(unknown.shops.find(s=>s.key===secondKey).health_status,undefined);
 });
 
+test('125: verified labels survive the plugin and website read paths without carrying raw objects or synthetic facts', {skip},async t=>{
+  const {send,get}=await setup(t);
+  await send('health',{enabled:true});
+  await send('shops/bind',{shop:a});
+  const {sequence}=await send('sync/start',{shop:a,force:true});
+  const records=['Listing_Non_Shippable_Products','other-label','__proto__',review.label_code].map((label_code,i)=>({
+    record_id:String(30+i),label_code,appeal_status:2,can_appeal:true,object_id:'not-a-product',object_type:1,
+    sampleObject:'商品',sampleLabel:'not-a-label',raw_record:{secret:true}
+  }));
+  await send('sync/finish',{key,sequence,snapshot:{violations:{complete:true,total:4,records}}});
+  const result=await get();
+  const rows=result.snapshot.violations.records;
+  assert.deepEqual(rows.map(r=>r.label_code),['Listing_Non_Shippable_Products',undefined,undefined,undefined]);
+  assert.deepEqual(rows.map(r=>r.group_risk_l2),[false,false,false,true]);
+  assert.doesNotMatch(JSON.stringify(result),/other-label|__proto__|object_id|object_type|sampleLabel|sampleObject|raw_record/);
+});
+
 test('100,120–122: only the same site’s current case produces a second-review reminder across both read paths', {skip},async t=>{
   const {send,get,start,finish,advance}=await setup(t);
   await send('health',{enabled:true});

@@ -162,6 +162,15 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .web-advice pre { white-space: pre-wrap }
 .web-advice :is(ol,ul) { padding-inline-start: 20px; margin-block: 4px }
 .web-advice :is(td,th) { white-space: normal }
+.operations .web-violation .web-content { overflow-wrap: anywhere }
+.operations .web-violation dl { margin: 0 }
+.operations .web-violation dd { min-width: 0 }
+.operations .violation-reason, .operations .violation-guide { display: grid; gap: 6px; min-width: 0 }
+.operations .violation-guide { padding: var(--xg-row-pad,12px); background: var(--accent-wash); border-radius: 8px }
+.operations .violation-guide > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.operations .violation-guide ul { margin: 0; padding-inline-start: 20px }
+.operations .web-violation .penalty-items .product-cell { min-width: 0; flex-wrap: wrap }
+.operations .web-violation .penalty-items .product-cell > div { min-width: 0; flex: 1 1 140px }
 .web-dialog .web-note, .web-item span { color: var(--muted); font-size: 13px }
 .web-links { display: grid; gap: 4px }
 .web-links a { padding: 10px 12px; border-radius: var(--xg-control-radius,7px); color: var(--accent); background: var(--accent-wash); text-decoration: none }

@@ -2,6 +2,38 @@ export const HEALTH_SYNC_INTERVAL = 15 * 60 * 60 * 1000;
 export const HEALTH_BATCH_SIZE = 200;
 export const OPERATIONS_SECTIONS = ['violations', 'reviews', 'score', 'stats'];
 export const GROUP_RISK_LABEL = 'RiskControl_GroupControl_GroupRisk_L2_01';
+// The source label identifies an observed violation, not its object, a
+// callback target, or a permission to appeal. Retain only fixed public codes.
+export const VIOLATION_LABELS=Object.freeze({
+  feedback:'Service_Negative_Feedback_Rate',
+  misleading:'Listing_Misleading_Information',
+  address:'Account_Return_Address_Incomplete',
+  mark:'IPR_Trademark_Infringement',
+  deposit:'Account_Deposit_Insufficient',
+  linked:GROUP_RISK_LABEL,
+  embargo:'Listing_Non_Shippable_Products',
+  reply:'Service_IM_Response_Rate',
+  shipment:'Fulfillment_Fake_Tracking_Number',
+  late:'Fulfillment_Late_Dispatch_Rate',
+  category:'Listing_Wrong_Category_High_Risk',
+  price:'Listing_Abnormal_Low_Price',
+  fake:'IPR_Counterfeit_Goods',
+  cancel:'Fulfillment_Seller_Fault_Cancellation_Rate',
+  logistics:'Fulfillment_Invalid_Tracking',
+  copyright:'IPR_IPPC_Copyright_Content_Infringement',
+  banned:'Listing_Prohibited_Products',
+  auth:'IPR_Brand_Governance_Missing_Brand_Authorization'
+});
+const knownLabels=new Set(Object.values(VIOLATION_LABELS));
+export function violationLabel(record) {
+  if(record.label_code!=null){
+    const code=record.label_code;
+    if(!knownLabels.has(code))return '';
+    if(typeof record.group_risk_l2==='boolean' && record.group_risk_l2!==(code===GROUP_RISK_LABEL))return '';
+    return code;
+  }
+  return record.group_risk_l2===true ? GROUP_RISK_LABEL : '';
+}
 const listFields = new Set(['affected_countries', 'punishment_types', 'review_image_urls']);
 const scalar = value => value === null || ['string', 'number', 'boolean'].includes(typeof value);
 function pick(value, keys) {
@@ -33,11 +65,12 @@ export function operationsShopKey({sellerId, region, origin}) {
 }
 
 // The health list and the independently read shop summary can finish in
-// either order. Keep only the fact needed to recognise the matching L2 case.
+// either order. Keep the existing boolean representation for the L2 case.
 function violationSnapshot(record) {
   const row=pick(record,violationFields);
   if (typeof record?.label_code==='string' && record.label_code.trim()) {
     row.group_risk_l2=record.label_code===GROUP_RISK_LABEL;
+    if(!row.group_risk_l2 && knownLabels.has(record.label_code))row.label_code=record.label_code;
   } else if (typeof record?.group_risk_l2==='boolean') {
     row.group_risk_l2=record.group_risk_l2;
   }
