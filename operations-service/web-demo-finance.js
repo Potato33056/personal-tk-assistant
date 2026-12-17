@@ -125,13 +125,13 @@ const deposits={
 };
 const sampleOrder=Object.keys(deposits);
 export function demoFinanceScope(shops,view,now) {
-  if(view.page!=='deposits')return financeScope(shops,view,now,demoRates,demoFundsRow);
+  if(view.page!=='deposits')return {...financeScope(shops,view,now,demoRates,demoFundsRow),demoRates:true};
   // Preserve equal-balance ties in this fixture only. Leave picker order,
   // explicit user sorts and account data independent of the example.
   const ordered=view.sort ? shops : [...shops].sort((a,b)=>sampleOrder.indexOf(a.region)-sampleOrder.indexOf(b.region));
   const scope=financeScope(ordered,view,now,demoRates);
   scope.shops=shops;
-  return scope;
+  return {...scope,demoRates:true};
 }
 
 function sampleDeposit(region,now,observedAt) {
@@ -164,7 +164,7 @@ function sampleDeposit(region,now,observedAt) {
   if(region==='PH'||region==='VN')account.frozen_at=depositTime(now,region==='PH'?'2026-12-12T20:06':'2026-12-10T23:03');
   const refunds=region==='GB'?[{refund_id:'RF-GB-01',currency,amount:decimal(400),
     create_time:depositTime(now,'2026-12-06T14:02'),update_time:depositTime(now,'2026-12-08T14:02')}]:[];
-  return {observedAt,value:{deposit_currency:currency,deposit_balance:decimal(balance),deposit_account:account,
+  return {observedAt,first_frozen_at:account.frozen_at??null,value:{deposit_currency:currency,deposit_balance:decimal(balance),deposit_account:account,
     deposit_flows:flows,deposit_refunds:refunds}};
 }
 

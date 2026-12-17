@@ -562,6 +562,91 @@ test('150–151: missing rates preserve same-currency order, signed values, real
   assert.equal(page.rows[2].currentSum,0n);
 });
 
+test('135/136/138/139: quote the currency subtotal once, keep shortage separate from a payable and retain the original sort when no rates exist',()=>{
+  const store=(key,currency,balance,enough=true,payable='0',shelved=false)=>({key,name:key,shelved,summary:{deposit:{
+    observedAt:now,value:{deposit_balance:balance,deposit_currency:currency,deposit_flows:[],
+      deposit_account:{opened:true,enough,margin_payable_amount:payable,margin_withdrawable_amount:balance}}
+  }}});
+  const source=[store('a','USD','0.0049',false),store('b','USD','0.0049',true,'5'),
+    store('c','THB','1',false,'1'),store('d','JPY','0'),store('e','SGD','50',true,'20',true)];
+  const read=(view={},rates={USD:'1.0',THB:'0.15'})=>financeScope(source,{page:'deposits',...view},now,rates);
+  const full=read();
+  assert.equal(full.summary.estimate,units('0.16'));
+  assert.deepEqual(full.valuationByCard.estimate.missing,['SGD']);
+  assert.deepEqual(full.valuationByCard.estimate.used,['THB','USD']);
+  assert.match(render(full),/新加坡元 没有汇率，未计入人民币合计/);
+  assert.match(render(full),/1 泰铢 ≈ 0\.1500 元/);
+  assert.match(render(full),/1 美金 ≈ 1\.00 元/);
+  assert.doesNotMatch(render(full),/日元 没有汇率|演示汇率/);
+  assert.equal(read({currency:'USD'}).summary.estimate,full.summary.estimate);
+  assert.equal(read({shelf:'only'}).summary.estimate,null);
+  assert.equal(read({shelf:'active'}).valuationByCard.estimate.missing.length,0);
+  assert.equal(read({},{USD:'0',THB:'NaN',SGD:'-7',JPY:'<img>'}).summary.estimate,null);
+  assert.deepEqual(read({},Object.create({SGD:'30'})).valuationByCard.estimate.used,[]);
+  const keys=options=>read(options).rows.map(row=>row.shop.key);
+  assert.deepEqual(keys({issue:'payable',sort:'balance',direction:'asc'}),['c','b']);
+  assert.deepEqual(keys({issue:'not_enough'}),['c','a']);
+  assert.deepEqual(keys({issue:'due'}),['c','a','b']);
+  assert.deepEqual(keys({issue:'payable',shelf:'only'}),['e']);
+  assert.deepEqual(keys({issue:'bad'}),keys({}));
+  const ranked=read({sort:'available',groupSort:'balance'},{USD:'1.00',THB:'0.15',SGD:'0.001'});
+  assert.equal(ranked.rows[0].shop.key,'c');
+  assert.equal(ranked.groups[0].currency,'THB');
+  assert.equal(read({sort:'available'},{}).rows[0].shop.key,'e');
+});
+
+test('137: only an explicit first freeze supplies the time, independent of flows, dates, and shop closure',()=>{
+  const closed=structuredClone(shops.find(shop=>shop.region==='VN'));
+  const entry=closed.summary.deposit;
+  const show=()=>render(query('deposits',{},[closed],false));
+  entry.first_frozen_at=Date.parse('2026-12-12T13:02+08:00');
+  entry.value.deposit_flows=[{flow_type:2,create_time:now}];
+  assert.match(show(),/冻结于 2026-12-12 13:02/);
+  for(const missing of [null,0,-1,Number.MAX_SAFE_INTEGER,'2026-12-12','<svg>']){
+    entry.first_frozen_at=missing;
+    assert.doesNotMatch(show(),/冻结于|<svg>/);
+    assert.match(show(),/封店，暂时取不出/);
+  }
+  delete entry.first_frozen_at;
+  assert.equal(depositRow(closed).frozenAt,entry.value.deposit_account.frozen_at);
+  entry.value.deposit_account.frozen_at=null;
+  closed.snapshot.shop_status=2;
+  assert.doesNotMatch(show(),/冻结于|封店，暂时取不出/);
+});
+
+test('149–151: scope follows shelving, mixed currencies use only confirmed quotes, statements and payment months stay separate',()=>{
+  const payout=(currency,amount,paid_at=now)=>({currency,amount,paid_at,exchange_rate:'88.88',settle_currency:'GBP'});
+  const make=(key,currency,amount,payouts=[],shelved=false)=>({key,shelved,summary:{funds:{observedAt:now,value:{funds:{
+    statement:{currency,settled_amount:amount,paid_amount:'0',unsettled_amount:'0',adjustment_amount:'0'},payouts
+  }}}}});
+  const list=[make('a','THB','100',[payout('JPY','60'),payout('CNY','2.12'),payout('GBP','5',months(now).thisMonth-1)]),
+    make('b','USD','2',[payout('THB','6')]),make('c','CNY','5'),make('d','EUR','20',[payout('EUR','2')],true)];
+  const read=(view={},rates={USD:'6.7',THB:'0.1'})=>financeScope(list,{page:'funds',...view},now,rates);
+  const scope=read();
+  assert.equal(scope.summary.estimate,units('28.40'));
+  assert.equal(scope.summary.current,units('2.72'));
+  assert.equal(scope.summary.previous,null);
+  assert.deepEqual(scope.valuationByCard.estimate.missing,['EUR']);
+  assert.deepEqual(scope.valuationByCard.current.missing,['EUR','JPY']);
+  assert.deepEqual(scope.valuationByCard.previous.missing,['GBP']);
+  assert.deepEqual(scope.rows.map(r=>r.shop.key),['b','a','c','d']);
+  assert.deepEqual(read({sort:'asc'}).rows.map(r=>r.shop.key),['c','a','b','d']);
+  assert.deepEqual(read({shop:'b'}).summary,scope.summary);
+  assert.deepEqual(read({shelf:'active'}).valuationByCard.current.missing,['JPY']);
+  assert.equal(read({shelf:'only'}).summary.current,null);
+  const no=read({},{});
+  assert.equal(no.summary.estimate,units('5'));
+  assert.equal(no.summary.current,units('2.12'));
+  assert.equal(no.summary.previous,null);
+  assert.match(render(no),/欧元、泰铢、美金 没有汇率/);
+  assert.match(render(scope),/欧元、日元 没有汇率/);
+  assert.match(render(scope),/英镑 没有汇率/);
+  assert.doesNotMatch(render(scope),/88\.88|1 人民币 ≈/);
+  const signed=financeScope([make('a','USD','-5.005'),make('b','SGD','10')],{page:'funds'},now,{USD:'1',SGD:'1.000496'});
+  assert.deepEqual(signed.groups.map(group=>group.estimate),[units('10'),units('-5')]);
+  assert.equal(signed.summary.estimate,units('5'));
+});
+
 test('138,151–153: same seller on different sites, missing data, hostile labels and 20/50/100 paging',()=>{
   const list=Array.from({length:101},(_,i)=>({...shops[1],name:'<img src=x onerror=boom>',key:'S-'+i}));
   for(const page of ['deposits','funds']){

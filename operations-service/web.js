@@ -565,6 +565,10 @@ host.addEventListener('change', ({target})=>{
   if (!data || !target.matches('[data-money-filters] select,[data-money-filters] input:is([name=issue],[name=shop]),[data-money-size]')) return;
   const {view:v} = scope;
   const fields = {...v,[target.name]:target.type==='checkbox' && !target.checked?'':target.value,index:1};
+  if (target.name==='issue' && !target.checked) {
+    fields.withdraw='';
+    fields.shelf='';
+  }
   if (!fields.issue) {
     if (fields.shelf==='all') fields.shelf='';
     if (fields.withdraw==='open') fields.withdraw='';

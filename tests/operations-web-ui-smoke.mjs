@@ -1132,6 +1132,30 @@ try {
       await sample.screenshot({path:path.join(out,name+'.png'),animations:'disabled'});
       screenshots.push(name+'.png');
     };
+    for(const [issue,expected] of [['not_enough',1],['payable',2],['due',2]]) {
+      await sample.goto(origin+'/tk/deposits?issue='+issue);
+      const selection=sample.locator('[data-money-filters] [name=issue]');
+      await selection.waitFor();
+      const start=state.requests.length;
+      const issueRows=sample.locator('.money-stores tbody tr');
+      assert.equal(await issueRows.count(),expected);
+      assert.match(await issueRows.first().innerText(),/平台判定不足额/);
+      const choice=key=>sample.locator('[data-money-filters] [name='+key+']');
+      assert.equal(await choice('withdraw').inputValue(),'all');
+      assert.equal(await choice('shelf').inputValue(),'active');
+      await sample.locator('.money-stores th button').filter({hasText:'保证金余额'}).tap();
+      assert.match(await issueRows.first().innerText(),/平台判定不足额/);
+      await choice('currency').selectOption('USD');
+      if(issue==='payable')await picture('deposits-payable-2560');
+      await selection.tap();
+      await selection.waitFor({state:'detached'});
+      assert.equal(new URL(sample.url()).searchParams.has('issue'),false);
+      assert.equal(await choice('currency').inputValue(),'USD');
+      assert.equal(await choice('withdraw').inputValue(),'');
+      assert.equal(await choice('shelf').inputValue(),'');
+      assert.equal(await issueRows.count(),6);
+      assert.equal(state.requests.length,start);
+    }
     for(const view of ['deposits','funds']) {
       await sample.goto(origin+'/tk/'+view);
       await sample.locator('.money-stats').waitFor();

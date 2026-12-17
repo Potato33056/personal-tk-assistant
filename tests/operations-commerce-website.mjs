@@ -54,6 +54,9 @@ export async function checkCommerceWebsite({context, origin, account, directory,
   assert.match(await el(moneyRows).innerText(), /应缴 250\.00/);
   await el('.money-list [data-ops-reset]').click();
   await count(moneyRows,2);
+  const valuation=el('.money-stats [data-money-tip]');
+  assert.equal(await valuation.first().locator('strong').innerText(),'—');
+  assert.match(await valuation.first().innerText(),/泰铢、美金 没有汇率，未计入人民币合计/);
   for (const site of sites) {
     const row = el(moneyRows).filter({hasText:site.name});
     assert.ok((await row.innerText()).includes(site.balance+' '+units[site.currency]));
@@ -75,12 +78,22 @@ export async function checkCommerceWebsite({context, origin, account, directory,
   await open('/funds');
   await count(moneyRows,2);
   const tip=el('.web-money-tip');
-  await el('.money-stats [data-money-tip]').first().hover();
+  assert.equal(await el('.money-summary tbody tr').filter({hasText:'没有汇率'}).count(),2);
+  await valuation.first().hover();
   await tip.waitFor();
   assert.match(await tip.innerText(),/缺少估算汇率/);
+  assert.match(await tip.innerText(),/泰铢、美金 没有汇率，未计入人民币合计/);
   assert.doesNotMatch(await tip.innerText(),/演示汇率|≈/);
   await page.keyboard.press('Escape');
   await tip.waitFor({state:'hidden'});
+  for(const month of [1,2]) {
+    await valuation.nth(month).hover();
+    await tip.waitFor();
+    assert.match(await tip.innerText(),/按北京时间自然月统计/);
+    assert.doesNotMatch(await tip.innerText(),/泰铢|美金|没有汇率，未计入/);
+    await page.keyboard.press('Escape');
+    await tip.waitFor({state:'hidden'});
+  }
   for (const site of sites) {
     const row = el(moneyRows).filter({hasText:site.name});
     const text = await row.innerText();

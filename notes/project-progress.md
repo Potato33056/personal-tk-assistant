@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [第四十六批资金页](operations-same-account-handoff.md#ops-money-rates)。135、149～151 的网页估值、覆盖和排序已验。保证金支持三种补缴条件。累计完成 138 项，余 68 项。本人取价与历史保留仍见 154。
+
 **2026-12-17 · 总表 29、30、32。** [第四十五批自然计时和升级](operations-same-account-handoff.md#ops-natural-time)。同机两配置健康 15 小时、开发期商品 20 小时增量、R15 解压件分项退避与九版带数据升级通过。完成 134 项，剩 72 项。[跨日和计时证据](ui-acceptance-checklist.md#ops-natural-time)与实体机待办分开。
 
 **2026-12-17 · 总表 29、30、32。** [R15 本机更新包](operations-same-account-handoff.md#ops-r15-local)基于 `333253a`，包含 206 项离线对照、忽略超时核对与检测旧任务保护。完成 134，剩 72。[三入口、解压插件与九份独立升级验收](ui-acceptance-checklist.md#ops-r15-local)。未部署。

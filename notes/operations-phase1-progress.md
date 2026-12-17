@@ -350,6 +350,14 @@
 
 R15 解压副本复验同机五配置、两类资金限流、四次评分重试与同号商品的分站提示。R6～R14 九个临时副本升级后旧任务和外观保留。137、140 另核[官网保证金演示](https://vi.91jiguang.com/tk/deposits)跨日，未据此推断本人冻结时间。详见[交接](operations-same-account-handoff.md#ops-natural-time)与[验收](ui-acceptance-checklist.md#ops-natural-time)。保留 R5 和实体跨机待办，完成 134 项，剩 72 项。
 
+<a id="review-money-rates"></a>
+
+## 第四十六批 · 保证金、在途与回款的估值范围
+
+按[保证金](https://vi.91jiguang.com/tk/deposits)和[在途资金](https://vi.91jiguang.com/tk/funds)的公开演示核对。135、149～151 的网页范围已完成。按币种汇总后折算到分，显示没有汇率的币种。回款使用实际到账币种，分月标明未计入的金额范围。演示汇率仅在演示页使用。本人汇率时点和历史修正仍在 154。
+
+另补 136～139 的折算排序、首次冻结缺值、三种补缴直达和清除筛选。137 保留本人首次冻结来源待核。详见[交接](operations-same-account-handoff.md#ops-money-rates)与[验收](ui-acceptance-checklist.md#ops-money-rates)。新增完成 4 项，累计 138 项，剩 68 项。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

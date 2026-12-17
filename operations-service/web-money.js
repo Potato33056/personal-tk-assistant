@@ -23,14 +23,54 @@ export function money(value, digits = 2) {
     (digits ? '.' + String(abs%base).padStart(digits,'0') : '');
 }
 export const denomination = code => ['VND','IDR','JPY'].includes(code) ? 0 : 2;
-export function toCny(value, currency, rates) {
-  if (value == null) return null;
-  if (currency === 'CNY' || value === 0n) return value;
-  const rate = rates?.[currency];
-  if (!/^\d{1,8}(?:\.\d{1,12})?$/.test(rate)) return null;
+function quote(currency,rates) {
+  if (currency==='CNY') return {numerator:1n,divisor:1n};
+  if (!/^[A-Z]{3}$/.test(currency) || !rates || !Object.hasOwn(rates,currency)) return null;
+  const rate = rates[currency];
+  if (!['string','number'].includes(typeof rate) || !/^\d{1,8}(?:\.\d{1,12})?$/.test(rate)) return null;
   const [whole, part=''] = String(rate).split('.');
   const numerator = BigInt(whole+part);
-  return numerator > 0n ? round(value*numerator,10n ** BigInt(part.length)) : null;
+  return numerator > 0n ? {numerator,divisor:10n ** BigInt(part.length)} : null;
+}
+export function toCny(value, currency, rates) {
+  if (value == null || value === 0n) return value ?? null;
+  const q=quote(currency,rates);
+  return q ? round(value*q.numerator,q.divisor) : null;
+}
+
+// Convert one original-currency subtotal directly to cents. The public
+// example rounds a halfway amount towards positive infinity. Avoid both
+// binary floating point and rounding an intermediate four-place value.
+function priced(value,currency,rates) {
+  if (value==null) return null;
+  const q=quote(currency,rates);
+  if (!q) return null;
+  const scaled=value*q.numerator, unit=q.divisor*100n;
+  return ((scaled+unit/2n-(scaled<0n?unit-1n:0n))/unit)*100n;
+}
+function valuation(items,rates) {
+  const missing=new Set(), used=new Set();
+  let sum=null;
+  for(const [currency,amount] of items) {
+    if (amount==null || !currency) continue;
+    const value=priced(amount,currency,rates);
+    if(value==null) {
+      if(amount!==0n) missing.add(currency);
+      continue;
+    }
+    if(currency!=='CNY') used.add(currency);
+    sum=(sum??0n)+value;
+  }
+  return {sum,missing:[...missing].sort(),used:[...used].sort()};
+}
+function paymentValuation(rows,key,rates) {
+  const values=rows.map(row=>row[key]);
+  const result=valuation(values.flatMap(month=>[...month.currencies]),rates);
+  // An empty, covered month is genuine zero. An unpriced payment or
+  // unavailable window must never turn into an apparent zero payment.
+  if (values.some(month=>month.incomplete)) result.sum=null;
+  else if(values.length && values.every(month=>!month.count)) result.sum=0n;
+  return result;
 }
 export function months(now) {
   const offset = 8 * 3600000;
@@ -105,9 +145,13 @@ export function depositRow(shop,rates) {
     status===2 && hold!=null && withdrawalHold!=null ? hold + withdrawalHold : null;
   const automatic=withdrawals(value,balance,entry?.fieldObservedAt?.deposit_flows);
   const markedAt=markerFor(shop)?.markedAt;
+  // First freeze is a separate read-only observation. A debit, a sync time
+  // and a shop closure alone do not supply it. Keep the old example field.
+  const first=entry && Object.hasOwn(entry,'first_frozen_at') ? entry.first_frozen_at : account?.frozen_at;
+  const frozenAt=Number.isSafeInteger(first)&&first>0&&Number.isFinite(new Date(first).getTime())?first:null;
   return {shop, entry, account, balance, currency, payable, due, shortage, needsTopUp:shortage || due !== null,
     hold, withdrawalHold, margin:units(account?.margin_amount),
-    available:units(account?.margin_withdrawable_amount), frozen, frozenAt:account?.frozen_at,
+    available:units(account?.margin_withdrawable_amount), frozen, frozenAt,
     estimate:toCny(balance,currency,rates), status, synced:entry?.observedAt,
     ...automatic,...(markedAt?{state:'manual',markedAt,automaticState:automatic.state}:{})};
 }
@@ -161,7 +205,7 @@ export function compareNumber(key, ascending=false) {
     return x===y ? 0 : (x<y ? -1 : 1)*(ascending ? 1 : -1);
   };
 }
-export function currencyGroups(rows) {
+export function currencyGroups(rows,rates) {
   const groups = new Map();
   for (const row of rows) {
     const key = row.currency || '';
@@ -172,10 +216,12 @@ export function currencyGroups(rows) {
     const known = group.filter(r=>r.synced);
     const closed = known.filter(r=>r.status===3);
     const full=group.every(r=>r.state==='unknown') ? null : group.filter(withdrawn).length;
+    const balance=sum(known,'balance'),transit=sum(known,'transit');
+    const estimate=priced(balance??transit,currency,rates);
     return {currency,count:group.length,missing:group.length-known.length,full,
-      balance:sum(known,'balance'),available:sum(known,'available'),frozen:sum(known,'frozen'),
+      balance,available:sum(known,'available'),frozen:sum(known,'frozen'),
       locked:known.some(r=>![2,3].includes(r.status)) ? null : closed.length ? sum(closed,'balance') : known.length ? 0n : null,
-      transit:sum(known,'transit'),unsettled:sum(known,'unsettled'),estimate:sum(known,'estimate')};
+      transit,unsettled:sum(known,'unsettled'),estimate};
   });
 }
 // Use the actual payment currency, which can differ from the statement's.
@@ -189,11 +235,21 @@ function sortValue(row,current) {
   const [[currency,amount]]=month.currencies;
   return {currency,amount};
 }
-function sortFunds(rows,sort) {
+function sortFunds(rows,sort,rates) {
   const values=new Map(rows.map(row=>[row,sortValue(row,sort==='current')]));
+  const amounts=new Map(rows.map(row=>[row,sort==='current' ?
+    (row.current.count && row.currentSum!=null ? valuation(row.current.currencies,rates).sum : null) :
+    priced(row.transit,row.currency,rates)]));
   const ascending=sort==='asc', order=compareNumber('amount',ascending);
   const sign=n=>n<0n?-1:n>0n?1:0;
+  const identity=({shop})=>[shop.sellerId,shop.region].join('::');
   rows.sort((a,b)=>{
+    const first=amounts.get(a),second=amounts.get(b);
+    if(first!=null||second!=null) {
+      if(first==null||second==null)return first==null?1:-1;
+      if(first!==second)return (first<second?-1:1)*(ascending?1:-1);
+      return identity(a).localeCompare(identity(b));
+    }
     const x=values.get(a),y=values.get(b);
     if (!x || !y) return Number(!x)-Number(!y);
     // Zero has a valid estimate even when no rate is available. It must
@@ -202,33 +258,53 @@ function sortFunds(rows,sort) {
     return side*(ascending?1:-1) || x.currency.localeCompare(y.currency) || order(x,y);
   });
 }
+// Sort comparable totals in yuan. Retain the existing face-value ordering
+// when no quote is available and keep unpriced values after priced ones.
+function moneyOrder(rows,key,ascending,rates) {
+  const values=new Map(rows.map(row=>[row,priced(row[key],row.currency,rates)]));
+  const raw=compareNumber(key,ascending);
+  return (a,b)=>{
+    const x=values.get(a),y=values.get(b);
+    if(x==null||y==null) {
+      if(x!==y)return x==null?1:-1;
+      return raw(a,b);
+    }
+    return x===y?0:(x<y?-1:1)*(ascending?1:-1);
+  };
+}
 const scoped = (shop,shelf) => shelf === 'active' ? !shop.shelved : shelf === 'only' ? !!shop.shelved : true;
 export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
   const view = {...input};
   const deposit = view.page==='deposits';
-  const due = deposit && view.issue==='due';
+  const due = deposit && ['due','not_enough','payable'].includes(view.issue);
+  if(deposit && !due) view.issue='';
   if (due) {view.shelf ||= 'active'; view.withdraw ||= 'all';}
   const size = ['50','100'].includes(view.size) ? Number(view.size) : 20;
   const period = months(now);
   const base = shops.filter(shop=>scoped(shop,view.shelf)).map(shop=>deposit?depositRow(shop,rates):readFunds(shop,period,rates));
-  const groups = currencyGroups(base);
+  const groups = currencyGroups(base,rates);
   const rows = base.filter(r=>{
     if (view.shop && r.shop.key!==view.shop || view.currency && r.currency!==view.currency) return false;
     if (view.closed==='yes' && r.status!==3 || view.closed==='no' && r.status!==2) return false;
     if (!deposit) return true;
-    if (due && !r.needsTopUp) return false;
+    if (view.issue==='due' && !r.needsTopUp || view.issue==='not_enough' && !r.shortage ||
+        view.issue==='payable' && r.due==null) return false;
     return view.withdraw==='all' || (!view.withdraw || view.withdraw==='open' ?
       !withdrawn(r) : view.withdraw===r.state);
   });
   if (deposit) {
     const key = ['balance','frozen','available','recent','synced'].includes(view.sort) ? view.sort : 'balance';
-    const order = compareNumber(key,view.direction==='asc');
-    rows.sort((a,b)=>(due && !view.sort ? Number(b.shortage)-Number(a.shortage) : 0) || order(a,b));
+    const asc=view.direction==='asc';
+    const order = key==='synced' ? compareNumber(key,asc) : moneyOrder(rows,key,asc,rates);
+    rows.sort((a,b)=>(due ? Number(b.shortage)-Number(a.shortage) : 0) || order(a,b));
     if (['count','balance','available','frozen','full','missing'].includes(view.groupSort)) {
-      groups.sort(compareNumber(view.groupSort==='frozen'?'locked':view.groupSort,view.groupDirection==='asc'));
+      const groupKey=view.groupSort==='frozen'?'locked':view.groupSort;
+      const ascending=view.groupDirection==='asc';
+      groups.sort(['locked','balance','available'].includes(groupKey) ?
+        moneyOrder(groups,groupKey,ascending,rates) : compareNumber(groupKey,ascending));
     }
   } else {
-    sortFunds(rows,view.sort);
+    sortFunds(rows,view.sort,rates);
   }
   const pageCount = Math.max(1,Math.ceil(rows.length/size));
   view.index = Math.min(Math.max(1,view.index||1),pageCount);
@@ -236,10 +312,14 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
   const known = base.filter(row=>row.synced);
   const current = deposit?[]:base.filter(r=>r.current.count!==null);
   const previous = deposit?[]:base.filter(r=>r.previous.count!==null);
+  const valuationByCard={
+    estimate:valuation(groups.map(g=>[g.currency,deposit?g.balance:g.transit]),rates),
+    current:paymentValuation(current,'current',rates),previous:paymentValuation(previous,'previous',rates)
+  };
   const summary = {count:base.length,known:known.length,closed:base.filter(r=>r.status===3).length,
-    withdrawn:base.filter(withdrawn).length, estimate:sum(known,'estimate'),
-    current:sum(current,'currentSum'),previous:sum(previous,'previousSum'),
+    withdrawn:base.filter(withdrawn).length, estimate:valuationByCard.estimate.sum,
+    current:valuationByCard.current.sum,previous:valuationByCard.previous.sum,
     paymentCoverage:current.length,previousPaymentCoverage:previous.length};
   return {view, shops, stores:rows.map(r=>r.shop), base, groups, rows, visible, total:rows.length,
-    size, pageCount, period, summary, deposit, due, now, rates};
+    size, pageCount, period, summary, deposit, due, now, rates, valuationByCard};
 }

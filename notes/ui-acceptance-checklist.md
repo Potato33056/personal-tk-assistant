@@ -4,6 +4,17 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-money-rates"></a>
+
+## 2026-12-17 · 混合币种、补缴直达和冻结缺值
+
+[交接](operations-same-account-handoff.md#ops-money-rates)。12 月 17 日仅通过未登录的公开演示核对三种筛选及页面显示规则。`reports/ops-1217-public` 中的 `issues-visible.mjs`、`money-fields.mjs`、`sample-calculation.mjs` 供对照。访客页面资源指纹前 16 位为保证金 `2962b3331693c73b`、在途 `a15d6b0cba5d2ec4`、公开样例 `c2bdb2b569044821`。未下载本人文件。
+
+- `npm.cmd test` 通过 1,364 项，跳过 0。专项 37 项。两笔 0.0049 按同币种先相加再折算。验证正负值、半分、错误或继承的汇率、有效零值及独立的月度缺价。输入泰铢 100、美金 2、人民币 5 和缺价的欧元 20，给定两种模拟汇率后只有 28.40 元可合计。本月 2.72 元，上月仅有未报价的英镑，显示 —。
+- `node tests/operations-web-ui-smoke.mjs` 复验深浅色、标准与紧凑、320～2560 宽度、触屏、汇率悬停和收起。三种筛选按行数和默认值核对。点取消后确认控件移除，地址清除补缴条件，币种仍为美金，共 6 店。无额外业务请求。见 `reports/operations-web-ui/deposits-payable-2560.png`。
+- `node operations-service/acceptance-commerce.mjs` 与 `--partial` 模式均通过。美国、泰国模拟店均无当前估值。在途卡与币种表提示缺汇率，人民币回款仍可读。首次失败、分项旧值、历史时间和单店明细保留。记录见 `reports/ops-1216-paired/r16-finance-page-56.log`、`r16-finance-partial-56.log`、`r16-web-finance-56b.log`、`r16-56-all.log`。
+- 逐项表同步 9 行，状态更新 4 项。Excel 的 206 项、公式缓存、链接、筛选、样式及冻结窗格已复核。见 `reports/ops-1215-inventory/batch56/check-*.png`。
+
 <a id="ops-natural-time"></a>
 
 ## 2026-12-17 · 自然计时、公开演示跨日与 R15 带数据升级
