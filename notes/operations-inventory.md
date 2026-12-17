@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第八十四批，2026-12-17。** [窄屏导航和待办](operations-same-account-handoff.md#ops-mobile-menu)复核 86、95～98、100 和 205。官网访客 1024 与 1025 像素分界已核，星轨宽窄入口统一。尚未据此确认员工权限。142 项完成，64 项未结。
+
 **R24 本机更新，2026-12-17。** [使用与验收](operations-same-account-handoff.md#ops-r24-local)。源提交 192d570，包含第七十五至八十二批。较 R23 有 14 个未结项和 17 个已完成项更新验收记录，完成数未变。从 R8 当时剩下的 104 项看，40 项完成、55 项推进、9 项表内记录未动。第八十三批对 74 的复核在此包之后。
 
 **第八十三批，2026-12-17。** [旧评价回包与共享导出](operations-same-account-handoff.md#ops-review-sharing)修正 74、75、94 的旧记录兼容边界。模拟旧库、旧服务和共享导出复测通过。原站遮盖、上传和留存仍待核，完成数不变。
@@ -346,6 +348,7 @@
 | [第八十一批](operations-phase1-progress.md#review-funds-expanded) | 142 | 64 | 0 | 在途资金可同时展开多家店。调整排序、筛选和页长时保留已核明细，刷新后收起。 |
 | [第八十二批](operations-phase1-progress.md#review-finance-detail-columns) | 142 | 64 | 0 | 保证金流水、退款和回款分列状态，金额靠右。逐页核对店名菜单的五个去向，保留本页按店筛选。 |
 | [第八十三批](operations-phase1-progress.md#review-legacy-fields) | 142 | 64 | 0 | 旧库、旧服务与共享导出沿用评价上传范围，本店保留原有查看与导出 |
+| [第八十四批](operations-phase1-progress.md#review-mobile-menu) | 142 | 64 | 0 | 窄屏从左侧展开菜单，大盘五行待办收紧间距。保留外观和桌面布局，员工权限待核 |
 
 <a id="remaining"></a>
 

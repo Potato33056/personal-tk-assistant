@@ -226,6 +226,8 @@ try {
   }
 
   async function open(pathname) {
+    const menu=el('[data-mobile-nav]');
+    if(await menu.isVisible() && !await el('.mobile-navigation[open]').count())await menu.click();
     if(!await nav(pathname).isVisible()) await nav(pathname).locator('xpath=ancestor::details/summary').click();
     await nav(pathname).click();
     await expectPath(pathname);
@@ -287,6 +289,86 @@ try {
   // Authentication changes come only from the intercepted, synthetic service.
   await page.goto(origin + '/tk');
   await shown(el('#guest-login'));
+  const menuToggle=el('[data-mobile-nav]');
+  const drawer=el('dialog.mobile-navigation[open]');
+  async function mobileHeader(width,signed=false,height=844){
+    await page.setViewportSize({width,height});
+    await shown(menuToggle);
+    await overflow('mobile-header-'+(signed?'account':'guest'),width);
+    const header=el('.web-header');
+    assert.ok((await header.boundingBox()).height<=60,'single header row at '+width);
+    assert.ok(!await nav('/tk').isVisible());
+    assert.ok(!await el('button[data-layout]').isVisible());
+    const icons=header.locator('button svg:visible,summary svg:visible,#appearance label svg:visible');
+    assert.equal(await icons.count(),width<=560?(signed?6:4):2);
+    for(const svg of await icons.all()){
+      const box=await svg.boundingBox();
+      assert.ok(box.y>=0 && box.y+box.height<=60 && box.width>=16);
+    }
+    for(const item of await header.locator('button:visible,summary:visible,select:visible').all()){
+      const box=await item.boundingBox();
+      assert.ok(box.height>=44 && box.width>=44 && box.x>=0 && box.x+box.width<=width,'mobile hit area '+JSON.stringify(box));
+    }
+  }
+  async function checkDrawer(signed=false){
+    const before=state.requests.length;
+    for(const w of [1024,768,561,560,390,360,320])await mobileHeader(w,signed);
+    await appearance('theme').selectOption('dark');
+    await appearance('density').selectOption('compact');
+    await shown(el('html[data-xg-theme=dark][data-xg-density=compact]'));
+    await el('#site-tools summary').first().click();
+    await shown(el('#site-tools details[open] section'));
+    await page.keyboard.press('Escape');
+    await menuToggle.press('Enter');
+    await shown(drawer);
+    assert.equal(await el('.web-nav').count(),1);
+    assert.equal(await drawer.locator('a:not([target]):visible').count(),signed?15:13);
+    assert.equal(await drawer.locator('a[target=_blank][rel*="noopener"]').count(),1);
+    assert.equal(await drawer.locator('[aria-current=page]').count(),1);
+    assert.equal(await drawer.locator('.web-group-name:visible').count(),4);
+    assert.ok((await drawer.locator('section').innerText()).includes('插件同步'));
+    await shown(drawer.locator('[aria-label="收起菜单"]:focus'));
+    await overflow('mobile-menu',320);
+    await capture('mobile-menu-'+(signed?'account':'guest')+'-320');
+    await page.keyboard.press('Tab');
+    await shown(drawer.locator('a[href="/tk"]:focus'));
+    await page.keyboard.press('Escape');
+    await shown(el('[data-mobile-nav][aria-expanded=false]:focus'));
+    await mobileHeader(580,signed,340);
+    await menuToggle.click();
+    await drawer.locator('section').scrollIntoViewIfNeeded();
+    assert.ok(await drawer.locator('section').evaluate(node=>node.parentElement.scrollTop>0));
+    await page.mouse.click(510,150);
+    assert.equal(await drawer.count(),0);
+    await mobileHeader(390,signed);
+    await appearance('theme').selectOption('light');
+    await appearance('density').selectOption('standard');
+    await shown(el('html[data-xg-theme=light][data-xg-density=standard]'));
+    await menuToggle.click();
+    await drawer.locator('[aria-label="收起菜单"]').click();
+    await shown(el('[data-mobile-nav]:focus'));
+    await menuToggle.click();
+    await page.setViewportSize({width:1025,height:900});
+    await shown(nav('/tk'));
+    assert.equal(await drawer.count(),0);
+    assert.ok(!await menuToggle.isVisible());
+    await overflow('desktop-breakpoint',1025);
+    assert.equal(state.requests.length,before);
+    await page.setViewportSize({width:1440,height:900});
+  }
+  await checkDrawer();
+  await mobileHeader(390);
+  const lastTodo=await el('.overview-task').last().boundingBox();
+  assert.ok(lastTodo.y+lastTodo.height<=844);
+  await capture('mobile-overview-390');
+  await open('/tk/health');
+  assert.equal(await drawer.count(),0);
+  await menuToggle.click();
+  assert.equal(await nav('/tk/health').getAttribute('aria-current'),'page');
+  await capture('mobile-menu-health-390');
+  await open('/tk');
+  await page.setViewportSize({width:1440,height:900});
+  checks.push('1024 及以下左侧菜单与同步说明，访客 13 页和货盘，390 像素首屏五条待办，点遮罩、按 Esc、键盘和跨页收起');
   const overviewWidth=async (w,layout,expected)=>{
     await page.setViewportSize({width:w,height:w>2000?1306:900});
     await overflow('overview-'+layout,w);
@@ -313,6 +395,11 @@ try {
   await overviewWidth(2560,'rail',[579,1624]);
   await el('[data-rail-fold]').click();
   await overviewWidth(2560,'fold',[497,1624]);
+  await mobileHeader(1024);
+  await menuToggle.click();
+  await page.setViewportSize({width:1440,height:900});
+  await shown(el('main[data-layout=fold] [data-rail-fold]'));
+  assert.equal(await drawer.count(),0);
   await open('/tk/health');
   assert.equal(await nav('/tk/health').getAttribute('aria-current'),'page');
   await el('[data-rail-fold]').click();
@@ -1334,6 +1421,8 @@ try {
   checks.push('错误登录清空密码，登录空账号后可在首次演示与真实空态之间切换');
 
   const beforeAccess=state.requests.length;
+  await checkDrawer(true);
+  checks.push('登录后窄屏 15 页与货盘，外观、密度、刷新和退出可用，恢复桌面布局不引发读取');
   assert.equal(await el('.web-nav a:not([target])').count(),15);
   for(const url of ['/tk/selection','/tk/ads','/tk/ads/rules','/tk/ads/publish','/tk/ads/bc']){
     await open(url);

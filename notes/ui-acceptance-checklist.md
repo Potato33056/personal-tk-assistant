@@ -4,6 +4,15 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-mobile-menu"></a>
+
+## 2026-12-17 · 窄屏菜单、登录和待办
+
+- [范围及信息来源](operations-same-account-handoff.md#ops-mobile-menu)。`reports/ops-1216-paired/t95-mobile-nav.log`、`t95-menu-threshold.log` 记录官网访客菜单断点与遮罩操作。`reports/ops-1217-public/t95-official-dashboard-390.png` 与 `t95-xinggui-dashboard-390.png` 为官网和修改前的本机页面。
+- 修改后 `reports/operations-web-ui/mobile-overview-390.png`、`mobile-menu-health-390.png`、`mobile-menu-account-320.png`。390 × 844 首屏五条演示待办和前两张店铺卡，页头从四行收至一行。320 像素暗色紧凑、580 × 340 横屏、1024/1025 断点、折叠侧栏恢复。复查 Tab、Enter、Esc、遮罩、收起按钮、当前页、同步说明、货盘另开、主题和密度，访客与登录分别验证。修正初次截图中主题、密度图标未显示的问题后，按实际可见图标计数。
+- `t95-wide-mobile.log` 访客和模拟登录各 21 种宽度，320 至 1440 像素，均未横溢、换行或触发多余读取。`t95-actions-check.log` 实测 3 天、30 天与右侧箭头、更多筛选草稿、菜单焦点和窄屏刷新、退出。`t95-web-unit.log` 89 项网页单测与服务验收，`t95-web-ui-rerun.log` 49 项网页检查、469 组尺寸和 165 张截图通过。
+- `t95-offline.log` 离线全量 1,463 项通过，未跳过。工作簿复核全部 206 条，与 Markdown 一致。
+
 <a id="ops-r24-local"></a>
 
 ## 2026-12-17 · R24 解压件与旧版升级

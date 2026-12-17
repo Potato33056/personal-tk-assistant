@@ -19,7 +19,7 @@ export function tile(title,value,caption,href,symbol,tone='info',dueDays=0) {
 }
 
 const task=(href,title,caption,extra='')=>`<div class="overview-task">
-  <a href="${href}" ${extra}><b>${title}</b><span>去处理 →</span></a><div>${caption}</div></div>`;
+  <a href="${href}" ${extra}><b>${title}</b><span>去处理 <i aria-hidden="true">→</i></span></a><div>${caption}</div></div>`;
 
 function reminders(scope,board,funds,stores,records,unread) {
   const {metrics:m,now}=scope;

@@ -27,6 +27,12 @@ const symbols = {
   'ads/bc':'M3 7h18v13H3z M8 7V4h8v3 M3 11l9 3 9-3 M12 12v4',
   rail:'M3 4h18v16H3z M10 4v16',
   top:'M3 4h18v16H3z M3 10h18',
+  menu:'M3 5h18M3 12h18M3 19h18',
+  close:'M5 5l14 14M19 5L5 19',
+  theme:'M21 13a9 9 0 1 1-10-10 8 8 0 0 0 10 10z',
+  density:'M4 7h16M4 12h16M4 17h16M12 2v2m-2-2 2 2 2-2M12 22v-2m-2 2 2-2 2 2',
+  refresh:'M20 10a8 8 0 1 0 0 4M20 4v6h-6',
+  logout:'M11 4H4v16h7M9 12h12m-5-5 5 5-5 5',
   sync:'M3 10h4l3-6 4 16 3-9h4',
   log:'M5 3h14v16q0 2-2 2H5z M9 8h6 M9 12h6 M9 16h4',
   external:'M10 5H4v15h15v-6 M14 4h6v6 M20 4l-9 9'
@@ -38,9 +44,11 @@ const commonGroups = [['店铺',['shops','health','deposits','funds']],['风控'
 function navigation(page,guest) {
   const groups=[...commonGroups,guest?['广告',['ads','ads/rules']]:
     ['广告与视频',['ads','ads/rules','ads/publish','ads/bc']]];
-  const badge=key=>guest?'':key==='ads'?' data-nav-badge="内测"':
-    ['deposits','funds','products'].includes(key)?' data-nav-badge="新"':'';
-  const anchor=key=>key==='sourcing'?`<a href="https://huopan.91jiguang.com/" title="极光货盘" target="_blank" rel="noopener noreferrer">${icon('external')}<span>极光货盘</span></a>`:
+  const badge=key=>{
+    const label=key==='ads'?'内测':['deposits','funds','products','sourcing'].includes(key)?'新':'';
+    return label?` data-${guest||key==='sourcing'?'mobile':'nav'}-badge="${label}"`:'';
+  };
+  const anchor=key=>key==='sourcing'?`<a href="https://huopan.91jiguang.com/" title="极光货盘" target="_blank" rel="noopener noreferrer"${badge(key)}>${icon('external')}<span>极光货盘</span></a>`:
     `<a href="${pathFor(key)}" title="${pages[key]}"${badge(key)} ${key===page?'aria-current="page"':''}>${icon(key)}<span>${pages[key]}</span></a>`;
   return `<nav class="web-nav" aria-label="TK运营中心"><strong>星轨</strong>
     ${anchor('home')}${anchor('intro')}
@@ -53,10 +61,53 @@ export function installShell(root) {
   const slot=root.querySelector('#nav-slot');
   const tools=root.querySelector('#site-tools');
   const button=root.querySelector('[data-layout]');
-  const desktop=matchMedia('(min-width:1001px)');
+  const desktop=matchMedia('(min-width:1025px)');
+  const toggle=root.querySelector('[data-mobile-nav]');
+  toggle.innerHTML=icon('menu',20);
+  // Keep the native selects and account controls. Icons only replace their
+  // visual labels where the full text would wrap the toolbar onto extra rows.
+  for(const [selector,symbol] of [['#site-tools summary','log'],['#session [data-action=refresh]','refresh'],['#session [data-action=logout]','logout']]){
+    const control=root.querySelector(selector);
+    control.title=control.textContent.trim();
+    control.setAttribute('aria-label',control.title);
+    control.insertAdjacentHTML('afterbegin',icon(symbol));
+  }
+  for(const select of root.querySelectorAll('#appearance select')){
+    select.parentElement.insertAdjacentHTML('afterbegin',icon(select.name));
+  }
+  let drawer;
+  function closeMenu() {
+    if (!drawer) return;
+    const nav=drawer.querySelector('.web-nav');
+    drawer.close();
+    drawer.remove();
+    drawer=null;
+    slot.append(nav);
+    toggle.setAttribute('aria-expanded','false');
+  }
+  toggle.addEventListener('click',()=>{
+    const nav=slot.querySelector('.web-nav');
+    if (desktop.matches || !nav || drawer) return;
+    dismiss(null);
+    // Move the existing links into a modal. Only one set of routes and one
+    // current item exist, even after a resize or a change of session.
+    drawer=document.createElement('dialog');
+    drawer.className='mobile-navigation';
+    drawer.setAttribute('aria-label','运营中心菜单');
+    drawer.innerHTML=`<button type="button" aria-label="收起菜单" autofocus>${icon('close',20)}</button><div></div>`;
+    const content=drawer.querySelector('div');
+    content.append(nav,tools.querySelector('details:last-of-type section').cloneNode(true));
+    drawer.querySelector('button').addEventListener('click',closeMenu);
+    drawer.addEventListener('click',event=>{if(event.target===drawer)closeMenu();});
+    drawer.addEventListener('cancel',event=>{event.preventDefault();closeMenu();});
+    slot.append(drawer);
+    toggle.setAttribute('aria-expanded','true');
+    drawer.showModal();
+  });
   let mode='top';
   try {const saved=localStorage.getItem('xinggui.web.layout');if (['rail','fold'].includes(saved)) mode=saved;} catch {}
   function layout(save=false) {
+    closeMenu();
     const state=desktop.matches ? mode:'top';
     const side=state!=='top';
     root.dataset.layout=state;
@@ -68,7 +119,8 @@ export function installShell(root) {
     button.innerHTML=icon(side?'top':'rail');
     button.title=side?'切换顶部布局':'切换侧栏布局';
     button.setAttribute('aria-label',button.title);
-    for(const menu of slot.querySelectorAll('details')) menu.open=side;
+    toggle.hidden=desktop.matches||!slot.querySelector('.web-nav');
+    for(const menu of slot.querySelectorAll('details')) menu.open=side||!desktop.matches;
     const fold=slot.querySelector('[data-rail-fold]');
     if(!fold) return;
     fold.title=state==='fold'?'展开侧栏':'收起侧栏';
@@ -78,6 +130,7 @@ export function installShell(root) {
   desktop.addEventListener('change',()=>layout());
   button.addEventListener('click',()=>{mode=mode==='top'?'rail':'top'; layout(true);});
   slot.addEventListener('click',event=>{
+    if(drawer && event.target.closest('a[href]') && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) closeMenu();
     if(event.target.closest('[data-rail-fold]')) {
       mode=mode==='rail'?'fold':'rail';
       layout(true);
@@ -85,7 +138,7 @@ export function installShell(root) {
   });
   function dismiss(except,keyboard=false) {
     for (const menu of root.querySelectorAll('.web-header details[open]')) {
-      if (menu.contains(except) || (menu.closest('#nav-slot') && root.dataset.layout!=='top')) continue;
+      if (menu.contains(except) || (menu.closest('#nav-slot') && (!desktop.matches || root.dataset.layout!=='top'))) continue;
       menu.open=false;
       if(keyboard) menu.querySelector('summary').focus();
     }
@@ -96,6 +149,7 @@ export function installShell(root) {
     if(event.key==='Escape' && !root.querySelector('dialog[open]')) dismiss(null,true);
   });
   return (page,guest=false)=>{
+    closeMenu();
     root.dataset.view=page||'login';
     slot.innerHTML=page?navigation(page,guest):'';
     tools.hidden=!page;

@@ -76,7 +76,7 @@ main.operations {
 #site-tools details + details summary::before { content: ""; height: 6px; width: 6px; background: currentColor; border-radius: 50% }
 #session span { font-size: 12px; margin-inline: 4px }
 .operations .web-header [data-layout] { padding: 5px }
-@media (min-width: 1001px) {
+@media (min-width: 1025px) {
   .operations:not([data-layout=top]) .web-nav {
     display: flex; flex-direction: column; align-items: stretch; position: fixed; inset: 0 auto 0 0; z-index: 9;
     width: var(--rail); overflow: auto; background: var(--xg-nav,#121f37); padding: 16px 12px;
@@ -104,19 +104,80 @@ main.operations {
   .operations #appearance label { font-size: 0; gap: 0 }
   .operations .web-nav :is(a,summary) { padding-inline: 8px; font-size: 13px }
 }
-@media (max-width: 1150px) {
-  .operations[data-layout=top] #nav-slot { order: 3; flex-basis: 100%; justify-content: start }
-  .operations .web-header h1 { margin-right: auto }
+.operations :is(#appearance,#session,#site-tools summary) svg { display:none; pointer-events:none }
+@media (min-width:1025px) and (max-width:1150px) {
+  .operations .web-header { gap:5px; padding-inline:12px }
+  .operations .web-nav :is(a,summary) { padding-inline:6px }
+  .operations .web-header #site-tools details:first-child summary { font-size:0; gap:0 }
+  .operations #site-tools summary svg { display:block }
 }
-@media (max-width: 1000px) { .operations .web-header [data-layout] { display: none } }
+@media (max-width:1024px) {
+  .operations .web-header { flex-wrap:nowrap; gap:6px; min-height:56px; padding-block:5px }
+  .operations .web-header h1 { margin-right:auto }
+  .operations .web-header [data-layout], .operations #site-tools details + details,
+  .operations #nav-slot > .web-nav { display:none }
+  .operations #nav-slot { display:contents }
+  .operations .web-header :is(button,select,summary,a) { min-height:44px }
+  .operations .web-header [data-mobile-nav], .operations .mobile-navigation > button {
+    display:grid; place-items:center; width:44px; padding:0; border:0; color:var(--ink)
+  }
+  .operations .web-header #site-tools summary { width:44px; padding:0; font-size:0; gap:0 }
+  .operations #site-tools summary svg { display:block }
+  html:has(.mobile-navigation[open]) { overflow:hidden }
+  .operations dialog.mobile-navigation {
+    position:fixed; inset:0; margin:0; width:100%; height:100dvh; max-width:none; max-height:none;
+    padding:6px var(--edge) 12px; color:var(--ink); background:transparent; border:0; overflow:hidden
+  }
+  .operations .mobile-navigation::backdrop { background:rgb(8 18 34 / 38%) }
+  .operations .mobile-navigation > div {
+    width:min(268px,calc(100% - 24px)); max-height:calc(100% - 50px); overflow:auto;
+    overscroll-behavior:contain; margin-top:4px; padding:12px; background:var(--surface);
+    border:1px solid var(--line); border-radius:var(--xg-dialog-radius,14px); box-shadow:0 8px 28px #08122226
+  }
+  .operations .mobile-navigation .web-nav { display:block }
+  .operations .mobile-navigation .web-nav summary { display:none }
+  .operations .mobile-navigation .web-nav details > div {
+    position:static; border:0; padding:0; background:none; box-shadow:none; min-width:0
+  }
+  .operations .mobile-navigation .web-group-name {
+    display:block; margin-top:10px; padding:4px 10px; font-size:12px; color:var(--muted); font-weight:600
+  }
+  .operations .mobile-navigation .web-nav a {
+    justify-content:flex-start; padding:8px 10px; gap:10px; font-size:14px; min-height:44px
+  }
+  .operations .mobile-navigation .web-nav svg { display:block; flex:none }
+  .operations .mobile-navigation .web-nav [data-mobile-badge]::after {
+    content:attr(data-mobile-badge); margin-left:auto; font-size:11px; line-height:16px; color:var(--accent);
+    background:var(--accent-wash); border-radius:4px; padding:1px 5px
+  }
+  .operations .mobile-navigation section { margin-top:10px; padding:12px; background:var(--soft); border-radius:8px }
+  .operations .mobile-navigation h2 { display:flex; align-items:center; gap:6px; font-size:13px }
+  .operations .mobile-navigation h2::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--good) }
+  .operations .mobile-navigation p { font-size:13px; line-height:20px; margin-top:6px; color:var(--muted) }
+}
 @media (max-width: 780px) {
   main.operations { --edge: 12px }
-  .operations .web-header { position: relative; gap: 6px; flex-wrap: wrap; padding-block: 6px }
-  .operations .web-nav { flex-wrap: wrap; gap: 2px }
-  .operations .web-header :is(button,select,summary,a) { min-height: 44px }
-  .operations .web-header :is(details,#nav-slot) { position: static }
-  .operations .web-header details > :is(div,section) { inset: auto 12px auto 12px; width: auto; max-height: 52dvh; overflow: auto }
-  .operations .web-nav :is(a,summary) { padding-inline: 6px }
+  .operations .web-header { position:relative }
+  .operations #site-tools details { position:static }
+  .operations #site-tools section { inset:calc(100% - 4px) 12px auto auto; width:min(360px,calc(100vw - 24px)); max-height:65dvh; overflow:auto }
+}
+@media (max-width:560px) {
+  .operations .web-header { gap:4px }
+  .operations .web-header :is(#appearance,#session) { flex-wrap:nowrap; gap:2px }
+  .operations .web-header :is(#appearance label,#session button) {
+    position:relative; display:flex; align-items:center; justify-content:center; gap:0; font-size:0; width:44px; height:44px;
+    padding:0; color:var(--muted); border:0; border-radius:var(--xg-control-radius,7px)
+  }
+  .operations .web-header :is(#appearance,#session) svg { display:block }
+  .operations #appearance select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
+  .operations #appearance label:hover { background:var(--accent-wash); color:var(--accent) }
+  .operations #appearance label:focus-within { outline:2px solid var(--accent); outline-offset:-2px }
+}
+@media (max-width:359px) {
+  .operations .web-header { padding-inline:8px; gap:1px }
+  .operations .web-header h1 span { font-size:17px }
+  .operations .web-header :is(#appearance,#session) { gap:0 }
+  .operations dialog.mobile-navigation { padding-inline:8px }
 }
 .operations #workspace :is(.ops-filters,.ops-metrics,.web-first .operations-controls) { margin-block: 0 }
 .operations .web-first { padding: var(--xg-row-pad,12px) var(--web-pad); background: var(--surface); border-color: var(--control-line) }
@@ -161,6 +222,7 @@ main.operations {
 .operations .overview-task strong { font-weight: inherit }
 .operations .overview-task > a::before { content: ""; position: absolute; inset: 0 }
 .operations .overview-task > a span { position: absolute; right: var(--web-pad); top: 50%; transform: translateY(-50%) }
+.operations .overview-task > a i { font-style:normal }
 .operations .overview-task [data-ops-due] { position: relative; color: var(--danger); font-weight: 600 }
 .overview-cards, .overview-pair, .overview-reviews > div:last-child, .trend-grid {
   display: grid; gap: var(--web-gap); grid-template-columns: repeat(2,minmax(0,1fr));
@@ -593,10 +655,14 @@ main.operations {
   .operations .web-first > div:first-of-type { flex-basis: 75% }
 }
 @container ops (max-width: 530px) {
-  .operations .overview-task { padding: 10px 12px 10px 24px }
-  .operations .overview-task::before { left: 10px }
-  .operations .overview-task > a span, .operations .overview-tile i { display: none }
-  .operations .overview-task a { display: inline-flex; align-items: center }
+  .operations .overview-task { display:block; padding:11px 34px 11px 28px; line-height:21px }
+  .operations .overview-task::before { top:50%; transform:translateY(-50%); left:11px }
+  .operations .overview-tile i { display:none }
+  .operations .overview-task > a span { right:12px; font-size:0 }
+  .operations .overview-task > a i { font-size:16px }
+  .operations .overview-task > div { margin-top:2px }
+  .operations .overview-task:focus-within { outline:2px solid var(--accent); outline-offset:-3px }
+  .operations .overview-task > a:focus-visible { outline:none }
   .operations .overview-tile > span { gap: 5px; font-size: 13px }
   .operations .overview-tile svg { width: 20px; height: 20px; padding: 3px }
   .operations #workspace .overview-tile { padding: 10px }

@@ -89,7 +89,10 @@ if (createUiAppearance) {
   const controls = document.querySelector('#appearance');
   const warning = document.querySelector('#appearance-error');
   const sync = state => {
-    for (const select of controls.querySelectorAll('select')) select.value = state[select.name];
+    for (const select of controls.querySelectorAll('select')) {
+      select.value = state[select.name];
+      select.title = (select.name==='theme'?'主题':'密度')+' · '+select.selectedOptions[0]?.textContent;
+    }
   };
   const appearance = createUiAppearance({
     root: document.documentElement, onChange: sync,
