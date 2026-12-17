@@ -101,7 +101,7 @@ test('health rows only say no pending when status labels and the complete list a
   assert.doesNotMatch(html(), /无待处理/);
 });
 
-test('3 and 30 day appeal links sort eligible deadlines nearest first, separately from creation dates', () => {
+test('dashboard links request deadline order explicitly, deadline windows alone retain creation order', () => {
   const due = (record_id, days, age, can_appeal = true) => ({
     record_id, can_appeal, appeal_deadline:(now + days * day) / 1000, create_time:now - age * day
   });
@@ -111,9 +111,12 @@ test('3 and 30 day appeal links sort eligible deadlines nearest first, separatel
     shop('c', {ignored:true, violations:[due('ignored',2,1)]})
   ];
   const find = query => ids(scope(shops, 'violations', query));
-  assert.deepEqual(find({dueDays:3}), ['first','third']);
-  assert.deepEqual(find({dueDays:30}), ['first','third','end']);
-  assert.deepEqual(find({dueDays:30, period:7}), ['first','end']);
+  assert.deepEqual(find({dueDays:3,sort:'deadline'}), ['first','third']);
+  assert.deepEqual(find({dueDays:30,sort:'deadline'}), ['first','third','end']);
+  assert.deepEqual(find({dueDays:30,period:7,sort:'deadline'}), ['first','end']);
+  assert.deepEqual(find({dueDays:30}), ['end','first','third']);
+  assert.deepEqual(find({dueDays:30,period:7}), ['end','first']);
+  assert.deepEqual(find({dueDays:31,sort:'deadline'}), ['first','third','end','late']);
 });
 
 test('113: the three verified lists offer 20, 50 and 100, clamp pages and reject other sizes',()=>{
@@ -141,7 +144,8 @@ test('creation periods include the lower boundary, reject future and missing dat
   assert.deepEqual(find(7), [0,7]);
   assert.deepEqual(find(30), [0,7,30]);
   assert.deepEqual(find(90), [0,7,30,90]);
-  for (const query of [{period:'3',dueDays:'7'}, {period:'abc',dueDays:'-1'}]) {
+  assert.equal(view('violations',{period:'3',dueDays:'7'}).dueDays,'7');
+  for (const query of [{period:'3',dueDays:'91'}, {period:'abc',dueDays:'-1'}]) {
     const parsed = view('violations', query);
     assert.equal(parsed.period, '');
     assert.equal(parsed.dueDays, '');

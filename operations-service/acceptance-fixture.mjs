@@ -6,13 +6,13 @@ import {createOperationsService} from './server.mjs';
 
 export const extension = {origin:'chrome-extension://' + 'a'.repeat(32)};
 
-export async function fixture(t, {fixtureMode = true, prepare,now,origin='https://operations.invalid',publishSamples=false,adsSamples=false,penaltySamples,selectionSamples=false} = {}) {
+export async function fixture(t, {fixtureMode = true, prepare,now,origin='https://operations.invalid',publishSamples=false,adsSamples=false,penaltySamples,selectionSamples=false,csvSample} = {}) {
   const db = new PGlite();
   t.after(() => db.close());
   if (prepare) await prepare(db);
   const account = {username:'local-fixture', password:randomUUID()};
   let clock = Date.UTC(2026, 11, 15);
-  const options = {db, webOrigin:origin, fixtureMode, publishSamples,adsSamples,penaltySamples,selectionSamples, now:now??(()=>clock)};
+  const options = {db, webOrigin:origin, fixtureMode, publishSamples,adsSamples,penaltySamples,selectionSamples,csvSample, now:now??(()=>clock)};
   let server = await createOperationsService({...options, ...account});
 
   // Call the request listener directly. No network, browser profiles or disk database.
@@ -30,7 +30,7 @@ export async function fixture(t, {fixtureMode = true, prepare,now,origin='https:
     if (Array.isArray(expected)) assert.ok(expected.includes(status), route + ' unexpected HTTP ' + status);
     else assert.equal(status, expected, route + ' HTTP status');
     if (route !== 'login' && route !== 'logout') assert.equal(cookie, null);
-    return {data:JSON.parse(body), cookie, status};
+    return {data:Buffer.isBuffer(body)&&route.startsWith('export/')?body:JSON.parse(body), cookie, status};
   }
 
   async function website() {

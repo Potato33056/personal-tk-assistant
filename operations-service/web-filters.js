@@ -1,4 +1,5 @@
-import {operationsTimestamp, appealStatusText} from '../src/operations-model.js';
+import {operationsTimestamp, appealStatusText, canStartAppeal} from '../src/operations-model.js';
+import {appealCodes,penaltyCodes} from './web-csv.js';
 import {shopState} from '../src/operations-ui.js';
 import {healthCountryName} from '../src/shop-health-model.js';
 import {hasOperatingLabels, healthScore, lastSync, linkCount, orderLimits, storeLabels, syncAge, webMetrics} from './web-metrics.js';
@@ -23,7 +24,7 @@ const fields = {home:[...common,'groupSort','groupDirection'], intro:[], shops:[
   products:['keyword','shop','tab','penalized','include','removed','level',...sortable],
   keywords:['keyword','audience','audit','size'],'penalty-library':['keyword','region','status',...sortable],
   selection:[],ads:['advertiser','hang'],'ads/rules':[],'ads/publish':['tab'],'ads/bc':[],
-  violations:[...common,'shop','period','appeal','dueDays','kind','reason','punishment',...sortable,'storeQuery','unreplied','storeKind']};
+  violations:[...common,'shop','period','appeal','dueDays','dueSoon','kind','reason','punishment',...sortable,'storeQuery','unreplied','storeKind']};
 const day = 86400000;
 const paramName = key => key === 'period' ? 'days' : key;
 export const appealOptions = ['未申诉','申诉中','申诉成功','申诉失败（可再申诉）','申诉失败（不可再申诉）','已过期','无需申诉'];
@@ -84,10 +85,15 @@ export function readView(url) {
   if(page==='ads'&&url.searchParams.has('hang')&&(!/^\d{15,20}$/.test(view.hang)||
      url.searchParams.getAll('hang').length!==1||url.searchParams.has('advertiser')))view.hang='invalid';
   if (page === 'violations') {
-    view.appeal = shortLabel(view.appeal);
-    if (!['3','30'].includes(view.dueDays)) view.dueDays = '';
+    const label=(codes,value)=>[...codes].find(([,code])=>code===value)?.[0]||value;
+    view.appeal = view.appeal==='actionable'?'pending':shortLabel(label(appealCodes,view.appeal));
+    view.punishment=label(penaltyCodes,view.punishment);
+    const days=Number(view.dueDays);
+    view.dueDays=Number.isInteger(days)&&days>=1&&days<=90?String(days):'';
+    if(view.dueDays||view.dueSoon!=='1')view.dueSoon='';
     if (!['7','30','90'].includes(view.period)) view.period = '';
-    if (view.dueDays && !view.direction && view.sort!=='created') view.sort = 'deadline';
+    if(view.sort==='time_asc'){view.sort='created';view.direction='asc';}
+    if(view.sort==='deadline_desc'){view.sort='deadline';view.direction='desc';}
   }
   return view;
 }
@@ -109,7 +115,12 @@ function shopKey(shops, value) {
 
 function filterViolations(metrics, view, now) {
   const term = view.keyword?.toLowerCase();
-  const due = view.dueDays === '3' ? metrics.due3 : view.dueDays === '30' ? metrics.due30 : metrics.violations;
+  const days=view.dueSoon==='1'?3:Number(view.dueDays);
+  const due=days===3?metrics.due3:days===30?metrics.due30:days>=1&&days<=90?
+    metrics.violations.filter(({shop,record})=>{
+      const deadline=time(record,'appeal_deadline');
+      return !shop.ignored&&!shop.shelved&&canStartAppeal(record)===true&&deadline>now&&deadline<=now+days*day;
+    }):metrics.violations;
   // The seller snapshot can omit the product number. Only the verified
   // links on this same site may supply it. Never join sites by ticket ID.
   const matches=new Map();

@@ -6,6 +6,7 @@ import {pages, pageUrl, listSizes, regionName, shopName, appealFilterLabel, appe
 import {penaltyOrder,violationCategory,violationTypeText} from './web-violation-groups.js';
 import {when, whenWithSeconds, label, shopButton, shopCell, table, sortButton} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
+import {csvButton} from './web-csv.js';
 import {financePage} from './web-finance.js';
 import {depositRow, denomination, currencyName, money} from './web-money.js';
 import {overview,reviewOverview,tile} from './web-overview.js';
@@ -72,8 +73,8 @@ function groupTabs({view:v,metrics:m,allMetrics,healthGroups,active,stores}) {
   const tab=(key,text,value,pressed)=>`<button type="button" data-quick-filter="${key}" value="${value}" aria-pressed="${pressed}">${text}</button>`;
   const all=health?healthGroups.all:countOf(active,'violations',allMetrics.violations.length);
   const severe=health?healthGroups.severe:countOf(active,'violations',allMetrics.violations.filter(row=>isSevere(row.record)).length);
-  const due=`<label class="web-check"><input type="checkbox" data-only-due ${v.dueDays?'checked':''}>
-    ${v.dueDays==='30'?'只看 30 天内要截止的':'只看临期'}</label>`;
+  const due=`<label class="web-check"><input type="checkbox" data-only-due ${v.dueDays||v.dueSoon?'checked':''}>
+    ${v.dueDays?'只看 '+e(v.dueDays)+' 天内要截止的':'只看临期'}</label>`;
   const alternate=v.dueDays==='30'?tab('dueDays','只看临期','3',false):
     tab('dueDays','30 天内到期 '+display(countOf(eligible(stores),'violations',m.due30.length)),'30',false);
   return `<div class="operations-controls web-shelf-tabs" role="group" aria-label="快捷筛选">
@@ -124,9 +125,10 @@ function filters({view:v, shops, active, metrics, demo}) {
     // An older chart may have linked here with a literal description.
     if(v.punishment && !penalties.includes(v.punishment) &&
         metrics.violations.some(({record})=>matchesPenalty(record,v.punishment)))penalties.push(v.punishment);
+    const deadlines=[...new Set(['3','30',v.dueDays].filter(Boolean))].map(n=>[n,n+' 天内截止']);
     extra = shopSelect() + select('period','全部时间',['7','30','90'].map(n=>[n,'近 '+n+' 天'])) +
       select('appeal','全部申诉状态',appeals) + select('punishment','全部处罚类型',terms(penalties)) +
-      select('reason','全部违规原因',violationReasons(metrics.violations)) + select('dueDays','全部申诉期限',[['3','3 天内截止'],['30','30 天内截止']]) +
+      select('reason','全部违规原因',violationReasons(metrics.violations)) + select('dueDays','全部申诉期限',deadlines) +
       select('sort','违规时间从新到旧',[['deadline',v.sort==='deadline' && v.direction==='desc'?'申诉截止从远到近':'申诉截止从近到远'],
         ['created',v.sort==='created' && v.direction==='asc'?'违规时间从旧到新':'按违规时间']]);
   }
@@ -300,10 +302,10 @@ function violationTable(scope) {
       <td class="${urgent.has(r) ? 'web-urgent' : ''}">${deadlineCell(r,scope.now)}</td>
       <td><button type="button" aria-haspopup="dialog" data-ops-record="${e(r.record_id)}" data-ops-store="${e(shop.key)}">查看详情</button></td></tr>`),'违规记录','web-records');
 }
-function footer({view:v,total,pageCount,size,demo}) {
+function footer({view:v,total,pageCount,size,demo,csvSample}) {
   const unit = v.page === 'violations' ? '条' : '家';
   const csv=demo?'<button type="button" data-violation-export aria-haspopup="dialog">导出 CSV</button>':
-    '<button type="button" disabled>导出 CSV</button> 导出范围待核实';
+    csvSample?csvButton:'<button type="button" disabled>导出 CSV</button> 导出范围待核实';
   const picker = v.page==='home'?'':`<select name="size" aria-label="每页条数" data-list-size>
     ${listSizes.map(n=>`<option value="${n}" ${n===size?'selected':''}>${n} ${unit}/页</option>`).join('')}</select>`;
   return `<footer class="web-pages">

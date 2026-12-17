@@ -3,6 +3,7 @@ import {healthSyncTime} from '../src/shop-health-model.js';
 import {shopName, regionName} from './web-filters.js';
 import {shopCell, table, sortButton, when} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
+import {csvButton} from './web-csv.js';
 import {icon} from './web-shell.js';
 import {currencyName, denomination, money, compareNumber, units, depositRow, currencyGroups, markRequest} from './web-money.js';
 import {flowType, flowStatus, paymentLabel, withdrawalSucceeded} from './web-finance-status.js';
@@ -260,7 +261,7 @@ export function financePage(scope) {
       ${filters(scope)}</div>
     ${unknown?'<p class="ops-foot">未同步或提取状态待核对的店铺也列在这里，未计入已提取。</p>':''}
     ${total ? deposit ? depositList(scope) : fundsList(scope) : '<p class="ops-empty">没有符合筛选条件的店铺。请尝试其他筛选条件。</p>'}
-    <footer class="web-pages"><span><button type="button" data-money-export aria-haspopup="dialog">导出 CSV</button></span>共 ${total} 家
+    <footer class="web-pages"><span>${scope.csvSample?csvButton:'<button type="button" data-money-export aria-haspopup="dialog">导出 CSV</button>'}</span>共 ${total} 家
     <button type="button" data-page-prev ${view.index<=1?'disabled':''}>上一页</button>${view.index} / ${pageCount}
     <button type="button" data-page-next ${view.index>=pageCount?'disabled':''}>下一页</button>
     <select aria-label="每页条数" name="size" data-money-size>${choices}</select></footer></section>

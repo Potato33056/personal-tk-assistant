@@ -809,6 +809,9 @@ try {
   assert.equal((await ticketIds()).length,20);
   await dueOnly.check();
   await shown(el('[data-only-due]:focus'));
+  assert.equal(new URL(page.url()).searchParams.get('dueSoon'),'1');
+  assert.equal(new URL(page.url()).searchParams.has('dueDays'),false);
+  assert.equal((await dueOnly.locator('..').innerText()).trim(),'只看临期');
   assert.deepEqual(await ticketIds(),urgentTickets);
   assert.equal(await filters('keyword').inputValue(),'侵犯商标');
   assert.equal(new URL(page.url()).searchParams.has('keyword'),false);
@@ -864,6 +867,18 @@ try {
   assert.match(await el('.web-pages').innerText(),/共 42 条/);
   assert.equal((await ticketIds())[0],'V-TH-0');
   assert.equal(new URL(page.url()).searchParams.has('sort'),false);
+  for(const [days,total] of [[1,1],[3,4],[7,10],[30,12],[90,12]]){
+    await page.evaluate(n=>{
+      history.pushState(null,'','/tk/violations?dueDays='+n);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    },days);
+    await shown(el('[data-only-due]'));
+    assert.equal((await ticketIds()).length,total,'direct deadline filter '+days);
+    assert.equal(await filters('dueDays').inputValue(),String(days));
+    assert.equal((await dueOnly.locator('..').innerText()).trim(),'只看 '+days+' 天内要截止的');
+  }
+  await dueOnly.uncheck();
+  assert.equal((await ticketIds()).length,20);
   await appearance('theme').selectOption('light');
   await appearance('density').selectOption('standard');
   await page.setViewportSize({width:2560,height:1306});

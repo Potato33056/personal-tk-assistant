@@ -1,5 +1,6 @@
 import {pages, pageUrl, pathFor, readView, websiteScope, shelfTargets, shelfConfirmed,restrictedPages} from './web-filters.js';
 import {renderWebsite} from './web-dashboard.js';
+import {downloadCsv} from './web-csv.js';
 import {confirmShelf, editShopRemark, handleDetails, openDialog} from './web-details.js';
 import {financeAction} from './web-finance.js';
 import {markConfirmed,markRequest} from './web-money.js';
@@ -32,6 +33,7 @@ const pluginButton = pluginLogin.querySelector('[data-action="plugin-login"]');
 const pluginSite = document.querySelector('meta[name="xinggui-plugin-site"]')?.content;
 const pluginStatus = document.querySelector('#plugin-login-status');
 let data, scope, examples, showDemo = true, busy = false;
+let csvDownload;
 let publishingState={};
 let adState={};
 let targets, shelfBlocked = false, markBlocked = false, remarkBlocked = false;
@@ -121,6 +123,7 @@ async function request(route, input, sampleAdRevision) {
 }
 
 function signedOut(message = '', explicit = true) {
+  csvDownload?.abort();
   navigationSession++;
   if (data && !data.guest) history.replaceState(null,'',pathFor(scope.view.page));
   data = scope = examples = targets = null;
@@ -169,6 +172,7 @@ function updateWriteButtons() {
 }
 
 function render(catalogMessage = '', ready) {
+  csvDownload?.abort();
   publishingState.disposePublishing?.();
   publishingState.disposePublishing=null;
   adState.dispose?.();
@@ -185,6 +189,7 @@ function render(catalogMessage = '', ready) {
     shop.penaltyProducts=penaltyProductsFor(shop,sample.ticketProducts,{demo:true});
   }
   scope = websiteScope(demo ? examples : data.shops, view, now, {demo});
+  scope.csvSample=!empty&&!data.guest&&data.csvSample===true;
   if(isCatalog)scope.catalogMessage=catalogMessage;
   if(isCatalog && sample) {
     scope.catalog=catalogView(sample,scope.view);
@@ -378,6 +383,7 @@ async function run(action, target) {
   if (shelf && (!target || shelfBlocked || targets?.get(target.binding.siteKeys[0]) !== target)) return;
   if (action === 'login' && login.hidden) return;
   if (action === 'enable-health' && (session.hidden || healthGuide.hidden || data?.healthEnabled !== false)) return;
+  csvDownload?.abort();
   busy = true;
   updateWriteButtons();
   retry.hidden = true;
@@ -529,7 +535,8 @@ host.addEventListener('submit', event => {
   // The shop menu pins a site that is independent of the editable search text.
   if (page === 'shops') Object.assign(fields,{shop:scope.view.shop,shelved:scope.view.shelved,sort:scope.view.sort});
   if (page === 'violations') Object.assign(fields,{storeQuery,unreplied,storeKind});
-  if (fields.dueDays && !fields.sort) fields.sort = 'deadline';
+  if (fields.dueDays && !fields.sort && fields.dueDays!==scope.view.dueDays) fields.sort = 'deadline';
+  if(page==='violations'&&!fields.dueDays)fields.dueSoon=scope.view.dueSoon;
   if (fields.sort && fields.sort===scope.view.sort && scope.view.direction) fields.direction=scope.view.direction;
   navigate(pageUrl(page,fields),event.submitter);
 });
@@ -538,8 +545,8 @@ host.addEventListener('change', ({target})=>{
     const v=scope.view;
     // The list checkbox filters the current order. The dashboard's 30-day
     // reminder instead enters nearest-first, and clearing it restores defaults.
-    const change=target.checked?{dueDays:'3',sort:v.sort||'created'}:
-      v.dueDays==='30' ? {dueDays:'',sort:'',direction:''} : {dueDays:''};
+    const change=target.checked?{dueSoon:'1',dueDays:''}:
+      v.dueDays ? {dueDays:'',dueSoon:'',sort:'',direction:''} : {dueSoon:''};
     return navigate(pageUrl(v.page,{...v,...change,index:1}),target);
   }
   if (data && target.matches('[data-list-size]')) {
@@ -625,7 +632,7 @@ host.addEventListener('click', event => {
       return navigate(pageUrl(v.page,{tab:button.value,size:v.size}),button);
     }
     const fields={...v,[key]:button.value,index:1};
-    if(key==='dueDays') Object.assign(fields,{sort:fields.dueDays?'deadline':'',direction:''});
+    if(key==='dueDays') Object.assign(fields,{dueSoon:'',sort:fields.dueDays?'deadline':'',direction:''});
     return navigate(pageUrl(v.page,fields),button);
   }
   if (button.hasAttribute('data-sort')) {
@@ -635,6 +642,12 @@ host.addEventListener('click', event => {
     const patch = table==='currency' ? {groupSort:sort,groupDirection:direction} :
       {sort:direction?sort:resetSort,direction,index:1};
     return navigate(pageUrl(v.page,{...v,...patch}),button);
+  }
+  if(button.matches('[data-read-csv]')) {
+    if(busy||button.disabled||!scope.csvSample)return;
+    csvDownload?.abort();
+    csvDownload=new AbortController();
+    return void downloadCsv(scope,button,csvDownload.signal,()=>signedOut('网页登录已失效，请重新登录。'));
   }
   if (button.matches('[data-violation-export],[data-money-export]') && !data.shops.length && showDemo) {
     if (busy) return;

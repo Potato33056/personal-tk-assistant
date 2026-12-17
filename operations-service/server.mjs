@@ -15,6 +15,7 @@ import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
 import {changeDepositMarker, depositMarker, financeDetails, markerSchema, publicShopSummary} from './finance-summary.mjs';
 import {publishingProfiles,savePublishingLabels,seedPublishing,changePublishingConnection,sampleAuthors} from './publishing-samples.mjs';
 import {receiveSample} from './publishing-media.mjs';
+import {validCsvQuery} from './web-csv.js';
 import {sampleVideoSource} from './publishing-library.mjs';
 import {selectionSamples as createSelectionSamples} from './selection-samples.mjs';
 import {publishingVideos} from './publishing-videos.mjs';
@@ -307,11 +308,28 @@ function publicPluginSite(value) {
   } catch {return '';}
 }
 
-export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false}) {
+// A test may supply an opaque CSV response. The public UI does not establish
+// the server's columns, formatting, record limit or a local data conversion.
+async function csvBindings(db,page,params,digest,at) {
+  const {rows}=await db.query(`SELECT b.binding_key,b.revision,b.shelved,s.shop_key,s.seller_id
+    FROM operations_bindings b JOIN operations_binding_sites x ON b.binding_key=x.binding_key
+    JOIN operations_shops s ON x.shop_key=s.shop_key WHERE NOT b.revoked
+    ORDER BY b.binding_key,s.shop_key`);
+  const login=await db.query('SELECT 1 FROM operations_sessions WHERE digest=$1 AND expires_at>$2',[digest,at()]);
+  if(!login.rows.length)throw fail(401,'请登录星轨运营中心。');
+  const selected=params.get(page==='violations'?'shop':'keyword');
+  const sites=selected?rows.filter(s=>s.seller_id===selected):rows;
+  if(!sites.length||selected&&(sites.length!==1||page==='violations'&&sites[0].shelved))
+    throw fail(409,'请刷新店铺后重试。');
+  return JSON.stringify(rows);
+}
+
+export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false, csvSample}) {
   await db.exec(schema);
   const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
   if(localMarkers)await db.exec(markerSchema);
   const localPublishing=localMarkers && publishSamples===true;
+  const localCsv=localMarkers&&typeof csvSample==='function';
   const selection=localMarkers&&selectionSamples===true?await createSelectionSamples(db,now):null;
   const penalty=localMarkers&&Array.isArray(penaltySamples)&&penaltySamples.length?
     (await import('./penalty-samples.mjs')).createPenaltySamples(penaltySamples,now):null;
@@ -343,7 +361,7 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/web-publishing.css','./web-publishing.css','text/css; charset=utf-8'],
     ['/web-advertising.css','./web-advertising.css','text/css; charset=utf-8'],
     ['/web-rules.css','./web-rules.css','text/css; charset=utf-8'],
-    ...['web-dashboard', 'web-metrics', 'web-filters', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
+    ...['web-dashboard', 'web-metrics', 'web-filters', 'web-csv', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups',
       'web-selection-model','web-selection-list','web-selection-preview',
@@ -501,12 +519,31 @@ export async function createOperationsService({db, webOrigin, username, password
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
           const result=await overview(db, fixtureMode, !deviceRoute, now(),localMarkers&&!deviceRoute);
           if(localPublishing&&!deviceRoute)result.publishingSample=true;
+          if(localCsv&&!deviceRoute&&result.bindings?.length)result.csvSample=true;
           if(selection&&!deviceRoute)result.selectionSample=true;
           if(campaigns&&!deviceRoute){
             result.advertisingSample=true;
             result.sampleAdScope=adAccess.scope();
           }
           return json(200,result);
+        }
+        const csv=localCsv&&/^\/api\/v1\/export\/(deposits|funds|violations)$/.exec(pathname);
+        if(csv){
+          if(req.headers.origin&&req.headers.origin!==webOrigin||
+            req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')
+            throw fail(403,'网页来源不匹配。');
+          const page=csv[1],params=new URL(req.url,webOrigin).searchParams;
+          if(!validCsvQuery(page,params))throw fail(400,'请核对导出条件。');
+          const signature=()=>csvBindings(db,page,params,hash(cookie),now);
+          const before=await signature();
+          const sample=await csvSample(page,Object.freeze(Object.fromEntries(params)));
+          if(before!==await signature())throw fail(409,'店铺已有变化，请刷新后重试。');
+          if(!Buffer.isBuffer(sample?.bytes)||!sample.bytes.length||
+            sample.disposition!==undefined&&!/^[\x20-\x7e]{1,1024}$/.test(sample.disposition))
+            throw fail(502,'未取得模拟文件。');
+          res.writeHead(200,{'Content-Type':'text/csv','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+            'Content-Disposition':sample.disposition||'attachment'});
+          return res.end(sample.bytes);
         }
         if(localPublishing&&pathname==='/api/v1/publishing/accounts')return json(200,await publishingProfiles(db));
         if(localPublishing&&pathname==='/api/v1/publishing/records'){
