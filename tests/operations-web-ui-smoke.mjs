@@ -1379,6 +1379,10 @@ try {
   await rateButton.press('Tab');
   await shown(tips);
   assert.match(await tips.innerText(),/北京时间自然月/);
+  await assertTipFits();
+  assert.equal((await tips.innerText()).match(/≈/g)?.length,8);
+  assert.match(await tips.innerText(),/1 美金 ≈ 6\.70 元[\s\S]*1 英镑 ≈ 8\.94 元/);
+  await capture('funds-month-rates-light');
   await page.keyboard.press('Escape');
   await hidden(tips);
   await page.mouse.move(1,1);
@@ -1523,6 +1527,26 @@ try {
       }
       if(view==='funds') {
         await sample.setViewportSize({width:390,height:760});
+        const shelf=sample.locator('[data-money-filters] [name=shelf]');
+        const previous=sample.locator('.money-stats [data-money-tip]').nth(2);
+        await sample.locator('#appearance [name=theme]').selectOption('dark');
+        for(const [filter,count] of [['',8],['active',7],['only',1]]){
+          await shelf.selectOption(filter);
+          await previous.tap();
+          await tip.waitFor();
+          const body=await tip.innerText();
+          assert.match(body,/北京时间自然月/);
+          assert.equal(body.match(/≈/g)?.length,count);
+          assert.equal(body.includes('1 英镑 ≈ 8.94 元'),filter!=='active');
+          const bounds=await tip.boundingBox();
+          assert.ok(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=390&&bounds.y+bounds.height<=760);
+          if(!filter)await picture('funds-previous-rates-dark-390');
+          await sample.locator('.money-stats > div').last().tap();
+          await tip.waitFor({state:'hidden'});
+        }
+        await sample.locator('#appearance [name=theme]').selectOption('light');
+        await shelf.selectOption('');
+        checks.push('资金卡参考汇率，按含搁置、不含搁置和只看搁置分别显示八、七、一种，回款按到账月统计');
         assert.equal(await wide.locator('.money-shop-head').evaluateAll(rows=>rows.every(head=>{
           const arrow=head.querySelector('.money-expand').getBoundingClientRect();
           const info=head.querySelector('.money-store').getBoundingClientRect();
@@ -1555,7 +1579,7 @@ try {
     const receipts=sample.locator('.money-inline tbody tr');
     assert.equal(await receipts.count(),11);
     assert.deepEqual(await receipts.first().locator('td').allTextContents(),
-      ['2026-12-12 23:53','P-GB-0','已到账','4,459.87 人民币','498.87 英镑','8.940000']);
+      ['2026-12-12 23:54','P-GB-0','已到账','4,459.87 人民币','498.87 英镑','8.940000']);
     await gb.tap();
     assert.equal(await receipts.count(),0);
     await sample.locator('[data-ops-shop="demo-GB"]').tap();

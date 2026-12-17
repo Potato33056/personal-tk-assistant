@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[回款与参考汇率](notes/operations-same-account-handoff.md#ops-funds-card-rates)在演示的在途、本月及上月回款卡上按同一范围列示。键盘聚焦、悬停或点按查看。单笔回款按实际到账时间归月，个人账号不沿用演示汇率。此项晚于 R22。
+
 [全部商品的主图指纹](notes/operations-same-account-handoff.md#ops-fingerprint-status)区分已算、待重算、未算、纯色图。点状态或用键盘聚焦查看说明。下次已获准的商品同步会重新处理旧算法或不完整的缓存。
 
 [侵权商品的判罚来源](notes/operations-same-account-handoff.md#ops-brand-proof)分别列出品牌词范围和工单国家。点「看品牌词来源」查看对应证据，已判罚商品可同时对照自身工单。未同步的商品另标来源。

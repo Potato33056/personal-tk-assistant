@@ -72,11 +72,15 @@ function overview(scope) {
   const empty = hasPayouts?'暂无可用的在途摘要':failed?'读取失败，暂无可用记录':'暂无同步数据';
   const caption = missing || (fx.length===1 ? fx[0] : fx.length ? (scope.demoRates?'按演示汇率估算':'按币种折算') :
     s.known ? s.estimate==null?'按原币汇总':'按人民币汇总' : empty);
+  // The three public funds cards share one reference list in sample order.
+  // A yuan payment is already priced. Keep actual card valuations independent.
+  const reference=scope.demoRates&&!deposit ? Object.keys(rates).filter(code=>values.estimate.used.includes(code)) : [];
   const explain=(key,rule)=>{
     const details=values[key];
-    const rateNote=details.used.length ? (scope.demoRates?'仅按演示汇率估算':'按币种折算')+'，实际金额以 TikTok 结算为准。' :
+    const codes=reference.length?[...new Set([...reference,...details.used])]:details.used;
+    const rateNote=codes.length ? (scope.demoRates?'仅按演示汇率估算':'按币种折算')+'，实际金额以 TikTok 结算为准。' :
       '缺少估算汇率时保留原币金额。单笔回款汇率仅适用于该笔回款。';
-    return [rule,rateNote,...details.used.map(code=>rateHint(code,rates)),excluded(details)].filter(Boolean).join('\n');
+    return [rule,rateNote,...codes.map(code=>rateHint(code,rates)),excluded(details)].filter(Boolean).join('\n');
   };
   const payoutTip=key=>explain(key,'按北京时间自然月统计，只计入已到账的回款。');
   const closure = base.some(r=>r.status===2 || r.status===3) ? s.closed : '—';

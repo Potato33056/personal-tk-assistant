@@ -12,6 +12,48 @@ const shops=demoShops(now);
 const query=(page,options={},list=shops,demo=true)=>websiteScope(list,readView(new URL(pageUrl(page,options),'https://test.invalid')),now,{demo});
 const render=scope=>renderWebsite(scope,{demo:true,empty:true});
 
+test('148/152: the demo uses the precise payment time at Beijing midnight, never its initiation time',()=>{
+  const midnight=Date.parse('2027-01-01T00:00:00+08:00');
+  const transition=midnight+301944663;
+  const read=at=>websiteScope(demoShops(at),{page:'funds',shelf:'only'},at,{demo:true});
+  const earlier=read(transition-1),later=read(transition);
+  const single=later.rows[0];
+  assert.equal(single.shop.region,'GB');
+  assert.equal(single.latest.paid_at,midnight);
+  assert.equal(single.latest.started_at,midnight-4000);
+  assert.equal(earlier.rows[0].latest.paid_at,midnight-1);
+  assert.equal(earlier.summary.current,0n);
+  assert.equal(later.summary.current,units('4459.87'));
+  assert.equal(earlier.summary.previous-later.summary.previous,units('4459.87'));
+  const list=demoShops(transition).flatMap(s=>s.summary.funds.value.funds.payouts);
+  assert.equal(list.length,85);
+  assert.ok(list.every(r=>r.started_at===r.paid_at-4000&&r.paid_at>transition-75*86400000));
+});
+
+test('135/149/150/154: public rate lists follow the shelf selection for each card, without repricing paid yuan',()=>{
+  const at=Date.parse('2026-12-17T18:37:00+08:00');
+  const list=demoShops(at);
+  const get=(page,shelf,extra={},demo=true)=>websiteScope(list,{page,shelf,...extra},at,{demo});
+  const tips=scope=>[...render(scope).matchAll(/data-money-tip="([^"]*)"/g)].slice(0,scope.deposit?1:3)
+    .map(([,t])=>[...t.matchAll(/1 ([^≈\n]+) ≈ ([0-9.]+) 元/g)].map(([,name,rate])=>name+' '+rate));
+  const rates=['美金 6.70','泰铢 0.2085','马来西亚林吉特 1.62','菲律宾比索 0.1225',
+    '越南盾 0.000283','新加坡元 5.52','印尼盾 0.000448','英镑 8.94'];
+  for(const [shelf,expected,totals,depositCodes] of [
+    ['',rates,['111043.10','50931.55','91653.80'],[7,6,0]],
+    ['active',rates.slice(0,7),['106659.19','42823.45','81218.39'],[6,0]],
+    ['only',rates.slice(7),['4383.91','8108.10','10435.41'],[7]]
+  ]) {
+    const funds=get('funds',shelf);
+    assert.deepEqual(['estimate','current','previous'].map(k=>funds.summary[k]),totals.map(units));
+    for(const month of ['current','previous'])assert.deepEqual(funds.valuationByCard[month].used,[]);
+    assert.deepEqual(tips(funds),[expected,expected,expected]);
+    assert.deepEqual(tips(get('deposits',shelf)),[depositCodes.map(i=>rates[i])]);
+  }
+  assert.deepEqual(tips(get('funds','',{currency:'GBP'})),[rates,rates,rates]);
+  assert.deepEqual(tips(get('funds','',{},false)),[[],[],[]]);
+  assert.deepEqual(tips(get('deposits','',{},false)),[[]]);
+});
+
 test('103,135–139: eight shops, seven by default, two due, active scope and per-currency sorting',()=>{
   const initial=query('deposits');
   assert.equal(initial.total,7);
@@ -100,7 +142,7 @@ test('137/152/154: a shelved store keeps eleven receipts and two Beijing months 
   assert.equal(fund.current.currencies.get('CNY'),units('8108.10'));
   assert.equal(fund.previous.currencies.get('CNY'),units('10435.41'));
   assert.equal(fund.entry.value.funds.payouts.length,11);
-  assert.equal(fund.latest.paid_at,Date.parse('2026-12-14T01:39:00+08:00'));
+  assert.equal(fund.latest.paid_at,Date.parse('2026-12-14T01:40:35.337+08:00'));
   const [gb]=pick('deposits').rows;
   assert.equal(gb.state,'full');
   assert.equal(gb.recent,units('400'));
@@ -271,11 +313,13 @@ test('148/149: the moving public sample rolls exactly one GB payment into Novemb
     const at=Date.parse('2026-12-16T'+time+'+08:00');
     return websiteScope(demoShops(at),{page:'funds'},at,{demo:true});
   };
-  const before=scope('12:54:59.999'),after=scope('12:55:00'),afternoon=scope('15:05');
+  const before=scope('12:53:52.057'),after=scope('12:53:52.058'),afternoon=scope('15:05');
   const uk=result=>result.rows.find(row=>row.shop.region==='GB');
+  assert.equal(uk(before).entry.value.funds.payouts[6].paid_at,Date.parse('2026-10-31T23:59:59.999+08:00'));
+  assert.equal(uk(after).entry.value.funds.payouts[6].paid_at,Date.parse('2026-11-01T00:00:00+08:00'));
   assert.equal(before.summary.previous,units('95311.35'));
   assert.equal(uk(before).previous.count,4);
-  for(const result of [after,afternoon]){
+  for(const result of [after,scope('12:55:00'),afternoon]){
     assert.equal(result.summary.estimate,units('111043.10'));
     assert.equal(result.summary.current,units('44906.36'));
     assert.equal(result.summary.previous,units('97678.99'));
