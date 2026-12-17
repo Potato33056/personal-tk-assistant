@@ -24,58 +24,66 @@ const examples = {
   auth:['政策合规','缺少品牌授权','商品下架；AHR 违规分：6 分']
 };
 
-// Region, age in minutes, example, state, illustrative hours to deadline,
+// At two different hours the first two examples move with the hour. All
+// other example times keep their Beijing calendar day and minute of day.
+const earlierHour=(hours,minute)=>now=>(Math.floor(now/3600000)-hours)*3600000+minute*60000;
+const beijingDay=(days,hour,minute)=>now=>{
+  const start=Math.floor((now+8*3600000)/86400000)*86400000-8*3600000;
+  return start-days*86400000+(hour*60+minute)*60000;
+};
+
+// Region, example timestamp, scenario, state, illustrative hours to deadline,
 // optional local product suffix. Only seven confirmed products link to tickets.
 const rows = [
-  ['TH',298,'feedback',1,173],
-  ['MY',515,'misleading',1,315],
-  ['ID',2633,'address',6],
-  ['US',2926,'mark',1,129,0],
-  ['TH',4010,'feedback',1,101],
-  ['MY',5824,'deposit',6],
-  ['PH',6728,'linked',1,40],
-  ['TH',7022,'embargo',1,29,2],
-  ['US',7208,'reply',6],
-  ['VN',8047,'shipment',4,199],
-  ['TH',8723,'mark',1,54,3],
-  ['PH',9944,'late',2,151],
-  ['ID',10145,'category',1,129,1],
-  ['MY',11148,'embargo',2,151,2],
-  ['US',12689,'price',2,129],
-  ['VN',12693,'fake',8,12,1],
-  ['TH',14287,'misleading',8,101],
-  ['VN',14339,'late',5,-72],
-  ['PH',15176,'fake',8,129,2],
-  ['SG',17341,'reply',6],
-  ['PH',18860,'feedback',5,-150],
-  ['VN',19725,'cancel',5,-168],
-  ['MY',21552,'logistics',1,151],
-  ['VN',23116,'logistics',4,-216],
-  ['TH',24019,'late',5,-240],
-  ['PH',27063,'cancel',3,-288],
-  ['ID',28582,'category',3,-144],
-  ['US',30357,'late',3,-336],
-  ['VN',31132,'feedback',6],
-  ['PH',34551,'category',4,-240],
-  ['TH',37480,'category',3,-288],
-  ['MY',41257,'feedback',5,-528],
-  ['TH',46914,'cancel',4,-624],
-  ['PH',51865,'reply',6],
-  ['VN',57268,'mark',5,-792],
-  ['US',62825,'copyright',5,-888],
-  ['SG',67539,'price',3,-792],
-  ['TH',74786,'banned',5,-1080],
-  ['MY',83610,'price',3,-1056],
-  ['US',90513,'auth',4,-1344],
-  ['PH',100602,'mark',5,-1512,2],
-  ['TH',126481,'mark',3,-1944,3]
+  ['TH',earlierHour(5,12),'feedback',1,173],
+  ['MY',earlierHour(9,35),'misleading',1,315],
+  ['ID',beijingDay(2,15,17),'address',6],
+  ['US',beijingDay(2,10,24),'mark',1,129,0],
+  ['TH',beijingDay(3,16,20),'feedback',1,101],
+  ['MY',beijingDay(4,10,6),'deposit',6],
+  ['PH',beijingDay(5,19,2),'linked',1,40],
+  ['TH',beijingDay(5,14,8),'embargo',1,29,2],
+  ['US',beijingDay(5,11,2),'reply',6],
+  ['VN',beijingDay(6,21,3),'shipment',4,199],
+  ['TH',beijingDay(6,9,47),'mark',1,54,3],
+  ['PH',beijingDay(7,13,26),'late',2,151],
+  ['ID',beijingDay(7,10,5),'category',1,129,1],
+  ['MY',beijingDay(8,17,22),'embargo',2,151,2],
+  ['US',beijingDay(9,15,41),'price',2,129],
+  ['VN',beijingDay(9,15,37),'fake',8,12,1],
+  ['TH',beijingDay(10,13,3),'misleading',8,101],
+  ['VN',beijingDay(10,12,11),'late',5,-72],
+  ['PH',beijingDay(11,22,14),'fake',8,129,2],
+  ['SG',beijingDay(12,10,9),'reply',6],
+  ['PH',beijingDay(13,8,50),'feedback',5,-150],
+  ['VN',beijingDay(14,18,25),'cancel',5,-168],
+  ['MY',beijingDay(15,11,58),'logistics',1,151],
+  ['VN',beijingDay(16,9,54),'logistics',4,-216],
+  ['TH',beijingDay(17,18,51),'late',5,-240],
+  ['PH',beijingDay(19,16,7),'cancel',3,-288],
+  ['ID',beijingDay(20,14,48),'category',3,-144],
+  ['US',beijingDay(21,9,13),'late',3,-336],
+  ['VN',beijingDay(22,20,18),'feedback',6],
+  ['PH',beijingDay(24,11,19),'category',4,-240],
+  ['TH',beijingDay(26,10,30),'category',3,-288],
+  ['MY',beijingDay(29,19,33),'feedback',5,-528],
+  ['TH',beijingDay(33,21,16),'cancel',4,-624],
+  ['PH',beijingDay(36,10,45),'reply',6],
+  ['VN',beijingDay(40,16,42),'mark',5,-792],
+  ['US',beijingDay(44,20,5),'copyright',5,-888],
+  ['SG',beijingDay(47,13,31),'price',3,-792],
+  ['TH',beijingDay(52,12,44),'banned',5,-1080],
+  ['MY',beijingDay(58,9,40),'price',3,-1056],
+  ['US',beijingDay(63,14,37),'auth',4,-1344],
+  ['PH',beijingDay(70,14,28),'mark',5,-1512,2],
+  ['TH',beijingDay(88,15,9),'mark',3,-1944,3]
 ];
 
 export function demoViolations(region,now) {
-  return rows.filter(([code])=>code===region).map(([,minutes,example,status,hours,product],index)=>{
+  return rows.filter(([code])=>code===region).map(([,created,example,status,hours,product],index)=>{
     const [type,reason,punishment]=examples[example];
     return {
-      record_id:'V-'+region+'-'+index, create_time:now-minutes*60000, type, reason, punishment,
+      record_id:'V-'+region+'-'+index, create_time:created(now), type, reason, punishment,
       ...demoViolationFacts(example),
       ...(['服务指标','订单履约'].includes(type)?{violation_type:type+'违规'}:{}),
       ...(product!=null?{product_id:'P-'+region+'-'+product}:{}),

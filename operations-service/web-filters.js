@@ -123,7 +123,15 @@ function shopKey(shops, value) {
   return matches.length === 1 ? matches[0].key : value;
 }
 
-function filterViolations(metrics, view, now) {
+// Only the public seven-day example was confirmed at minute precision.
+// Real shop snapshots and other time ranges keep their original precision.
+export function violationStart(now,days,demo) {
+  const end=demo&&days===7?Math.floor(now/60000)*60000:now;
+  return end-days*day;
+}
+
+function filterViolations(metrics, view, now, demo) {
+  const start=violationStart(now,Number(view.period),demo);
   const term = view.keyword?.toLowerCase();
   const days=view.dueSoon==='1'?3:Number(view.dueDays);
   const due=days===3?metrics.due3:days===30?metrics.due30:days>=1&&days<=90?
@@ -139,7 +147,7 @@ function filterViolations(metrics, view, now) {
   const shopMatches=new Map();
   const rows = due.filter(({record:r,shop}) => {
     const created = time(r,'create_time');
-    if (view.period && !(created > 0 && created >= now - Number(view.period) * day && created <= now)) return false;
+    if (view.period && !(created > 0 && created >= start && created <= now)) return false;
     if (view.kind === 'severe' && !isSevere(r)) return false;
     if (view.appeal === 'pending' ? !isPending(r) : view.appeal && appealFilterLabel(r) !== shortLabel(view.appeal)) return false;
     if (view.punishment && !matchesPenalty(r,view.punishment))return false;
@@ -303,7 +311,7 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
   // list. All drill-downs, direct links and write targets retain their scope.
   const allMetrics = ['shops','violations'].includes(view.page) &&
     (active.length!==stores.length || metrics.active!==stores.length) ? webMetrics(active,now) : metrics;
-  const rows = view.page === 'violations' ? filterViolations(metrics, view, now) :
+  const rows = view.page === 'violations' ? filterViolations(metrics, view, now, demo) :
     view.page === 'shops' ? stores.filter(shop => (shop.shelved === true) === (view.shelved === '1')) : stores;
   const size = listSizes.find(n=>String(n)===view.size) || pageSize;
   const total = rows.length, pageCount = Math.max(1, Math.ceil(total/size));

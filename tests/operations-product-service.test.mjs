@@ -241,7 +241,7 @@ test('125/163/172 owner sees only verified products per site and ticket before s
   await upload(task,items);
   await complete(task,items);
   assert.deepEqual((await current()).penaltyProducts,expected);
-  assert.deepEqual((await current()).productRisk,{live:1,penalized:1});
+  assert.deepEqual((await current()).productRisk,{live:1,penalized:1,removed:0,detected:null});
   const page=(await request('products',web,{page:'products',shop:scope.key,tab:'all'})).data;
   assert.equal(page.visible[0].title,items[0].title);
   assert.doesNotMatch(JSON.stringify(page),/原题|无关信息|混站|商品冲突/);
@@ -250,6 +250,36 @@ test('125/163/172 owner sees only verified products per site and ticket before s
   assert.equal(await current(),undefined);
   assert.deepEqual((await sites())[0].penaltyProducts,[{record_id,product_id:ids[0],title:'泰国店同号',image_url:null}]);
   assert.equal((await db.query('SELECT 1 FROM operations_product_evidence')).rows.length,8);
+});
+
+test('105/159/163: website risk counters follow complete lists, retained detections and a later title change',{skip},async t=>{
+  const {start,db,send,web,website,request,upload,complete,advance}=await setup(t);
+  const items=[product(1),product(2)];
+  const check=async(expected,session=web)=>{
+    const summary=(await request('overview',session)).data.shops[0].productRisk;
+    const page=(await request('products',session,{page:'products',shop:scope.key,include:'1'})).data;
+    const {live,penalized,removed,detected}=page.totals;
+    assert.deepEqual(summary,{live,penalized,removed,detected});
+    assert.deepEqual(summary,expected);
+    assert.doesNotMatch(JSON.stringify(await send('overview')),/productRisk|detected_at|模拟商品/);
+  };
+  const initial=await start(2);
+  await upload(initial,items);
+  await complete(initial,items);
+  for(const [i,{product_id,title}] of items.entries())await db.query('INSERT INTO operations_product_evidence VALUES ($1,$2,$3)',
+    [scope.key,product_id,JSON.stringify({title,detected_at:startTime,...(i?{}:{penalty:{key:scope.key,record_id:'11001',product_id}})})]);
+  await check({live:1,penalized:1,removed:0,detected:2});
+  advance(20*hour);
+  const shorter=await start(1);
+  await check({live:1,penalized:1,removed:0,detected:2});
+  await complete(shorter,[items[1]]);
+  await check({live:0,penalized:0,removed:1,detected:2});
+  advance(20*hour);
+  const changed=await start(1),update={...items[1],title:'新标题',update_time:9000};
+  await upload(changed,[update]);
+  await complete(changed,[update]);
+  await request('overview',web,undefined,401);
+  await check({live:0,penalized:0,removed:1,detected:1},await website());
 });
 
 test('166–168 verified receipts, stale results and cross-site warnings agree on the dashboard, list and badges',{skip},async t=>{
@@ -282,7 +312,7 @@ test('166–168 verified receipts, stale results and cross-site warnings agree o
       const badges=await send('products/risks',grant);
       const rows=page.visible.filter(p=>p.key===grant.key);
       assert.equal(badges.enabled,true);
-      assert.deepEqual(site.productRisk,expected?{live:1,penalized:0}:undefined);
+      assert.deepEqual(site.productRisk,expected?{live:1,penalized:0,removed:0,detected:null}:undefined);
       const reason=grant===scope?'AI检测':'其他店铺同款 AI 检出';
       const picks=list=>list.map(({product_id,reasons})=>[product_id,reasons]);
       assert.deepEqual(picks(rows),expected?[[items[0].product_id,[reason]]]:[]);
@@ -338,7 +368,7 @@ test('159–174 owner keywords, risk signals, read scopes and revocation use sep
   await send('product-flags',{name:'risk_badges_enabled',enabled:true});
   assert.equal((await risks()).products.length,1);
   assert.equal((await risks({bindingKey:'777SG'})).enabled,false);
-  assert.deepEqual((await request('overview',web)).data.shops[0].productRisk,{live:1,penalized:0});
+  assert.deepEqual((await request('overview',web)).data.shops[0].productRisk,{live:1,penalized:0,removed:0,detected:null});
   assert.doesNotMatch(JSON.stringify(await send('overview')),/productRisk|private|模拟商品/);
   await db.query(`INSERT INTO operations_keywords (keyword,reason,audience,audit,created_by,updated_at)
     VALUES ('模拟商品 2','审核','global','pending','local-fixture',1),('私有','X','self','effective','other',1)`);

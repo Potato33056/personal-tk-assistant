@@ -219,8 +219,8 @@ export async function webRiskCounts(db,visible) {
   }
   for(const shop of visible)if(grouped.has(shop.key)){
     const site=grouped.get(shop.key);
-    const {live,penalized}=riskTotals(site);
-    if(live!=null)shop.productRisk={live,penalized};
+    const {live,penalized,removed,detected}=riskTotals(site);
+    if(live!=null||detected!=null)shop.productRisk={live,penalized,removed,detected};
     const linked=penaltyProductsFor(shop,site.flatMap(p=>p.ticketLinks?.length?[...p.ticketLinks,p]:[p]));
     if(linked.length)shop.penaltyProducts=linked;
   }

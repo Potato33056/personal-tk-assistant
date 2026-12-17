@@ -1,6 +1,6 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {operationsTimestamp, canStartAppeal} from '../src/operations-model.js';
-import {appealLabel, appealFilterLabel, completeSection, pageUrl, punishments, regionName, shopName} from './web-filters.js';
+import {appealLabel, appealFilterLabel, completeSection, pageUrl, punishments, regionName, shopName, violationStart} from './web-filters.js';
 import {when} from './web-table.js';
 import {isSevere,violationCategory} from './web-violation-groups.js';
 
@@ -39,7 +39,10 @@ export function riskSeries(scope) {
   const countries = group(violations.map(({shop})=>regionName(shop)==='—' ? shop.region || '地区待核对' : regionName(shop)));
   const categories = group(violations.map(({record})=>violationCategory(record)));
   const penalties = group(violations.flatMap(({record})=>punishments(record)));
-  const since = n=>recent.filter(({record})=>entry(record)>=now-day*n);
+  const since = n=>{
+    const start=violationStart(now,n,scope.demo);
+    return recent.filter(({record})=>entry(record)>=start);
+  };
   return {complete,daily,penalties,categories,countries,recent:recent.slice(0,6),week:since(7),month:since(30)};
 }
 

@@ -21,7 +21,7 @@ function sortBy(rows,key,view,missingFirst=false) {
     return (x-y)*direction;
   });
 }
-export function riskTotals(products) {
+export function riskTotals(products,demoCheckedAt=null) {
   const detected=products.filter(p=>p.detected_at>0);
   const risks=products.filter(p=>p.risk);
   const live=risks.filter(p=>p.removed===false);
@@ -30,10 +30,13 @@ export function riskTotals(products) {
   // alone cannot establish that the live and removed counts are both zero.
   const detectedState=detected.some(p=>typeof p.removed==='boolean');
   const known=live.length>0||removed.length>0||detectedState;
+  // Only the public fixture has a confirmed zero for a site without a
+  // separate detection row. A signed-in penalty alone proves no scan.
+  const example=products.length&&demoCheckedAt;
   return {live:known?live.length:null,penalized:known?live.filter(p=>p.penalty).length:null,
-    removed:known?removed.length:null,detected:detected.length||null,
+    removed:known?removed.length:null,detected:detected.length||(example?0:null),
     onSale:detectedState?detected.filter(p=>p.removed===false).length:null,
-    last:detected.reduce((n,p)=>Math.max(n,p.detected_at),0)||null};
+    last:detected.reduce((n,p)=>Math.max(n,p.detected_at),0)||example||null};
 }
 
 // A record number is only unique within a site. Keep duplicate record numbers
@@ -158,11 +161,7 @@ export function catalogView(data,view,{paginate=visibleRows,allPenalties=false}=
   const rows=filtered.filter(p=>byRemoved(p) && (!view.level||p.level===view.level) && matches(p));
   if(view.sort==='level')sortBy(rows,p=>weight[p.level],view);
   else sortBy(rows,p=>p.removed==null?null:Number(p.removed),{direction:'asc'});
-  const totals=riskTotals(scoped);
-  if(data.demoCheckedAt && scoped.length && totals.detected===null) {
-    totals.detected=0;
-    totals.last=data.demoCheckedAt;
-  }
+  const totals=riskTotals(scoped,data.demoCheckedAt);
   return {...paginate(rows,view,20),...(history?{history:true}:{}),totals,
     counts:[listed.filter(p=>!p.penalty).length,listed.filter(p=>p.penalty).length,
       filtered.filter(p=>p.removed===false).length,filtered.length]};

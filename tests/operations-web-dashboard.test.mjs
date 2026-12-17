@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {demoShops} from '../operations-service/web-demo.js';
+import {demoCatalog} from '../operations-service/web-product-demo.js';
+import {catalogView} from '../operations-service/web-product-model.js';
 import {readView,websiteScope,pageUrl,punishments,sortBy,violationReasons} from '../operations-service/web-filters.js';
 import {reviewOverview,overview} from '../operations-service/web-overview.js';
 import {reviewRow,reviewReplyState,shopBoard} from '../operations-service/web-metrics.js';
@@ -306,9 +308,62 @@ test('79/87: the archived GB example keeps an independent shelf date and scores 
   assert.equal(sampleDate('2026-12-14T15:59:59Z'),beijingMidnight-day);
 });
 
+test('105/159/167: risk card and inventory agree on active and removed risks, detections and live penalties',()=>{
+  const shops=demoShops(now);
+  const catalog=demoCatalog(shops,now);
+  for(const s of shops)s.productRisk=catalog.riskBySite.get(s.key);
+  const card=(view={},rows=shops)=>overview(query(rows,'home',view,true)).match(/侵权商品在售[^]*?<strong>([^<]*)<\/strong><small>([^<]*)<\/small>/).slice(1);
+  assert.deepEqual(card(),['12','已下架 4 件 · 已检测 219 件 · 在售中已判罚 7 件']);
+  for(const s of shops.filter(s=>!s.shelved)){
+    const t=catalogView(catalog,{page:'products',shop:s.key}).totals;
+    assert.deepEqual(card({region:s.region}),[String(t.live),'已下架 '+t.removed+' 件 · 已检测 '+t.detected+' 件 · 在售中已判罚 '+t.penalized+' 件']);
+  }
+  const [first,second]=shops;
+  const legacy={...first,productRisk:{live:2,penalized:1}};
+  assert.deepEqual(card({},[legacy]),['2','其中已被平台判罚 1 件']);
+  assert.deepEqual(card({},[{...first,productRisk:null}]),['—','暂无已核实的检测结果']);
+  const known={...first,productRisk:{live:1,penalized:0,removed:0,detected:null}};
+  const unlisted={...second,productRisk:{live:null,penalized:null,removed:null,detected:3}};
+  assert.deepEqual(card({},[known]),['1','已下架 0 件 · 已检测 — 件 · 在售中已判罚 0 件']);
+  assert.deepEqual(card({},[unlisted]),['—','已下架 — 件 · 已检测 3 件']);
+  assert.deepEqual(card({},[known,unlisted]),['1','已下架 0 件 · 已检测 3 件 · 在售中已判罚 0 件']);
+  assert.deepEqual(card({},[known,{...unlisted,shelved:true}]),card({},[known]));
+  assert.deepEqual(card({keyword:first.name},[known,unlisted]),card({},[known]));
+});
+
+test('105/106/110: the two public seven-day boundaries match the clicked list without rounding signed-in records',()=>{
+  const home=readView(new URL('https://example.invalid/tk'));
+  const list=readView(new URL('https://example.invalid/tk/violations?days=7'));
+  for(const [time,count,first,second] of [
+    ['17T00:01:00',13,'16 19:12','16 15:35'],
+    ['17T10:05:59',13,'17 05:12','17 01:35'],
+    ['17T10:06:00',12,'17 05:12','17 01:35'],
+    ['17T11:10:00',12,'17 06:12','17 02:35'],
+    ['17T13:26:59',12,'17 08:12','17 04:35'],
+    ['17T13:27:00',11,'17 08:12','17 04:35'],
+    ['17T20:10:00',11,'17 15:12','17 11:35'],
+    ['17T23:59:59',11,'17 18:12','17 14:35'],
+    ['18T00:01:00',13,'17 19:12','17 15:35']
+  ]){
+    const at=Date.parse('2026-12-'+time+'+08:00'),examples=demoShops(at);
+    const series=riskSeries(websiteScope(examples,home,at,{demo:true}));
+    const page=websiteScope(examples,list,at,{demo:true});
+    const ids=rows=>rows.map(r=>r.record.record_id);
+    assert.equal(series.week.length,count,time);
+    assert.deepEqual(ids(page.rows),ids(series.week));
+    assert.equal(ids(page.rows).at(-1),({11:'V-TH-3',12:'V-PH-1',13:'V-ID-1'})[count]);
+    for(const [i,stamp] of [first,second].entries())assert.equal(series.recent[i].record.create_time,
+      Date.parse('2026-12-'+stamp.replace(' ','T')+':00+08:00'));
+    if(time==='17T10:05:59'||time==='17T13:26:59'){
+      assert.equal(riskSeries(websiteScope(examples,home,at)).week.length,count-1);
+      assert.equal(websiteScope(examples,list,at).total,count-1);
+    }
+  }
+});
+
 test('105–110/123/126: demo charts, recent records and shop drill-downs share the observed distribution',()=>{
   const series=riskSeries(query(samples,'home',{},true));
-  assert.equal(series.week.length,12);
+  assert.equal(series.week.length,13);
   assert.deepEqual(Object.fromEntries(series.categories),{严重违规:5,订单履约:9,政策合规:19,服务指标:8,其他:1});
   assert.deepEqual(Object.fromEntries(series.penalties),{违规扣分:27,商品冻结:15,降曝光:8,仅通知:4,商品下架:3,限单:2,
     资金提现冻结:2,其他处罚:2,联盟取消:2,'关店/店铺暂停':1});

@@ -590,6 +590,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 政策关于服务端缓存的说明不能推出浏览器页面的刷新周期。模拟统计按需生成，未接平台令牌或撤销接口。真实账号断开、排期、注销与分项删除后的历史仍待核，206 保留原状态。完成 142，未结 64。见[交接](operations-same-account-handoff.md#ops-publishing-scope)和[验收](ui-acceptance-checklist.md#ops-publishing-scope)。
 
+<a id="review-home-risk"></a>
+
+## 第七十六批 · 风险大盘和明细
+
+复核 105、106、110、159、163、167，关联 70、76、77、126。[官网访客大盘](https://vi.91jiguang.com/tk)与[侵权商品](https://vi.91jiguang.com/tk/products)显示在售 12 件、下架 4 件、检测 219 件，在售中判罚 7 件。星轨保留判罚数，补上另外两项。用站点内已取得的结果合计，判罚和检测分开，未知不记为零。
+
+对照[近 7 天新增违规](https://vi.91jiguang.com/tk/violations?days=7)从大盘实际进入列表。原有 12 条是特定时段的演示值。用隔离访客页分别在北京时间 10:05:59、10:06:00、13:26:59、13:27:00 观察到 13、12、12、11 条。核对 42 条演示的发生时间与次日首条。仅访客示例使用已核实的分钟规则，登录后真实时间戳不舍入。检测服务、判罚清单和实际回流仍待核。完成 142，未结 64。详见[交接](operations-same-account-handoff.md#ops-home-risk)与[验收](ui-acceptance-checklist.md#ops-home-risk)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

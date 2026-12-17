@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第七十六批，2026-12-17。** [风险卡和近七天](operations-phase1-progress.md#review-home-risk)复核 105、106、110、159、163、167。官网的近七天数随访客示例时间变化，已核 13、12、11 三种结果。登录页只汇总已取得的站点数据。完成 142，未结 64。
+
 **R23 本机更新，2026-12-17。** [使用和验收](operations-same-account-handoff.md#ops-r23-local)。对应第七十至七十四批。随包进度对照页从 R22 至 aa0f617 有 9 个未结项和 16 个已完成项更新验收记录，完成数未变。从 R8 开始的 104 个未结项里，40 个完成，55 个推进，9 个记录不变。
 
 **第七十五批，2026-12-17。** [发布账号变更和带图导出](operations-phase1-progress.md#review-publishing-scope)复查 182、194、201、203、206。模拟读数不混用旧账号，导出前复核全部页。真实授权与远端删除待核。完成 142，未结 64。
@@ -320,6 +322,7 @@
 | [第七十三批](operations-phase1-progress.md#review-store-list) | 142 | 64 | 0 | 店铺管理八列、标签、跨页筛选和访客搁置引导。星轨原有成长与同步明细保留。 |
 | [第七十四批](operations-phase1-progress.md#review-health-list) | 142 | 64 | 0 | 健康页按店铺、严重和未回复联动。普通率、商责率分开。按秒显示最近违规。保留高级条件。 |
 | [第七十五批](operations-phase1-progress.md#review-publishing-scope) | 142 | 64 | 0 | 断开或重连后不混算，带图导出逐页核对。复查广告历史与发布记录。 |
+| [第七十六批](operations-phase1-progress.md#review-home-risk) | 142 | 64 | 0 | 大盘显示已下架和已检测，保留在售中的判罚数。核实演示近七天的两个分界，跳转明细一致。 |
 
 <a id="remaining"></a>
 

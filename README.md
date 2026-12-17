@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[大盘风险](notes/operations-same-account-handoff.md#ops-home-risk)现在能看到在售风险、下架风险、已检测和在售中已判罚的件数。演示中点「近 7 天新增违规」，可查看当时计入的记录。
+
 [R23 本机更新整包](notes/operations-same-account-handoff.md#ops-r23-local)解压到新目录，使用 18446 端口。先看店铺主表和健康分组。要下载三份星轨样表，请关闭访客启动窗口再用「启动本机店铺操作模拟.cmd」。R22 的插件可沿用。
 
 [发布账号与视频数据](notes/operations-same-account-handoff.md#ops-publishing-scope)按本次可查看的模拟账号计算。另一页断开或重新连接后，请点「重新读取」。若原账号已断开，需要再选一个账号。

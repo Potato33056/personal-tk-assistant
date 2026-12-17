@@ -298,6 +298,13 @@ try {
   assert.equal(await el('.overview-task').count(),5);
   assert.deepEqual(await el('.overview-cards').first().locator('strong').allTextContents(),['7','4','1','3']);
   assert.deepEqual(await el('.overview-cards').last().locator('strong').allTextContents(),['15','5','12','12']);
+  const riskCard=el('.overview a[href="/tk/products"]');
+  assert.match(await riskCard.locator('small').innerText(),/已下架 4 件 · 已检测 219 件 · 在售中已判罚 7 件/);
+  await riskCard.click();
+  await expectPath('/tk/products');
+  assert.deepEqual((await el('.web-catalog .overview-cards strong').allTextContents()).slice(0,3),['12','4','219']);
+  await page.goBack();
+  await shown(riskCard);
   assert.match(await el('.overview').innerText(),/1,820\.00/);
   await overviewWidth(1280,'top',[20,1230]);
   await overviewWidth(2560,'top',[463,1624]);

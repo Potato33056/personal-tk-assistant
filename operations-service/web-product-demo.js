@@ -146,7 +146,7 @@ export function demoCatalog(shops,now) {
       const match=local.find(p=>p.penalty && p.product_id===r.product_id);
       if(match)ticketProducts.push({...match,penalty:{record_id:r.record_id}});
     }
-    riskBySite.set(key,riskTotals(local));
+    riskBySite.set(key,riskTotals(local,checkedAt));
   }
   products.sort((a,b)=>(order.get(a)??risks.length)-(order.get(b)??risks.length));
   // The public examples show a review time for reviewed terms. Keep the

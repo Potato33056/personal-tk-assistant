@@ -69,6 +69,22 @@ export function reviewOverview(scope) {
   return {unread,count,total,rate};
 }
 
+// Website summaries only contain per-site counts. Earlier services sent
+// just the two live counts. Never infer a scan from a penalty or a listing.
+function overviewRisk(stores) {
+  const totals={};
+  for(const key of ['live','penalized','removed','detected']){
+    const counts=stores.map(shop=>shop.productRisk?.[key]).filter(n=>Number.isSafeInteger(n)&&n>=0);
+    const sum=counts.reduce((n,value)=>n+value,0);
+    totals[key]=counts.length&&Number.isSafeInteger(sum)?sum:null;
+  }
+  const {live,penalized,removed,detected}=totals;
+  const detail=removed==null&&detected==null?'':'已下架 '+val(removed)+' 件 · 已检测 '+val(detected)+' 件';
+  const label=penalized==null?'':(detail?'在售中已判罚 ':'其中已被平台判罚 ')+penalized+' 件';
+  const caption=[detail,label].filter(Boolean).join(' · ')||'暂无已核实的检测结果';
+  return tile('侵权商品在售',live,caption,link('products',stores.length===1?{shop:stores[0].key}:{}),'products','warning');
+}
+
 export function overview(scope) {
   const {view:{keyword,region,status},stores,metrics:m}=scope;
   const board=shopBoard(scope.matched,scope.demo,scope.now);
@@ -80,8 +96,6 @@ export function overview(scope) {
   const violations=options=>link('violations',{...recParams,...options});
   const health=options=>link('health',{...storeParams,...options});
   const review=reviewOverview(scope);
-  const productRisk=stores.map(s=>s.productRisk).filter(r=>r?.live!=null);
-  const countRisk=key=>productRisk.length?productRisk.reduce((n,r)=>n+r[key],0):null;
   const all=covered(stores,'violations')?m.violations.length:null;
   const pending=all!=null && stores.every(s=>completeAppeals(s.snapshot?.violations))?m.violations.filter(({record})=>isPending(record)).length:null;
   const severe=rows=>rows.filter(({record})=>isSevere(record)).length;
@@ -107,7 +121,7 @@ export function overview(scope) {
         ${tile('待处理违规',pending,`违规共 ${val(all)} 条`,violations({appeal:'pending'}),'pending','warning')}
         ${tile('严重违规',all==null?null:severe(m.violations),'近 30 天 '+val(known(series.month)==null?null:severe(series.month))+' 条',violations({kind:'severe'}),'violations','danger')}
         ${tile('近 7 天新增违规',known(series.week),series.complete?'按违规时间统计':'仅含已读记录',violations({period:7}),'rate')}
-        ${tile('侵权商品在售',countRisk('live'),productRisk.length?'其中已被平台判罚 '+countRisk('penalized')+' 件':'暂无已核实的检测结果',link('products',stores.length===1?{shop:stores[0].key}:{}),'products','warning')}
+        ${overviewRisk(stores)}
       </div>
     </section>
     ${charts(scope,series,recParams)}
