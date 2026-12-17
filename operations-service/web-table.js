@@ -42,7 +42,7 @@ export function installTableTools(host) {
   host.addEventListener('error',event=>{
     if(event.target.matches?.('img[data-shop-avatar]'))event.target.remove();
   },true);
-  const tipTypes=['money','penalty','sync','keyword'];
+  const tipTypes=['money','penalty','sync','keyword','brand'];
   const tip=tipTypes.map(type=>'[data-'+type+'-tip]').join(',');
   let owner,card,timer,openingFrame;
   const close=()=>{

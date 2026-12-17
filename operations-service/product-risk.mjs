@@ -19,7 +19,7 @@ async function keywords(db) {
     .map(row=>({...row,updated_at:Number(row.updated_at),can_delete:row.audience==='self'}));
 }
 async function brands(db) {
-  return (await db.query(`SELECT keyword,region,source,occurrences,reason,evidence,ignored FROM operations_brands
+  return (await db.query(`SELECT id::text,keyword,region,source,occurrences,reason,evidence,ignored FROM operations_brands
     ORDER BY ignored,occurrences DESC NULLS LAST,id`)).rows;
 }
 

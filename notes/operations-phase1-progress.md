@@ -398,6 +398,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 169、170 的全局审核和撤销仍待核。171 的十四行顺序和筛选已复测。累计 142 项完成，64 项未结。见[交接](operations-same-account-handoff.md#ops-keyword-import-preview)及[验收](ui-acceptance-checklist.md#ops-keyword-import-preview)。
 
+<a id="review-brand-scope"></a>
+
+## 第五十二批 · 品牌词覆盖范围和判罚国家
+
+按[公开判罚库](https://vi.91jiguang.com/tk/penalty-library)逐行核对 30 个词的来源、出现次数、范围和状态。先确定哪些同名分国词被全局生效词覆盖，再按国家和状态筛选。全局忽略后分国词重新可见。判罚国家与生效范围分开，已核 12 行多国提示和 3 行单国提示。重置保留排序及每页条数。星轨不根据判罚库的显示顺序改变商品风险判定。
+
+173 的提取和线上数据仍待核。174 已复验。累计 142 项完成，64 项未结。见[交接](operations-same-account-handoff.md#ops-brand-scope)及[验收](ui-acceptance-checklist.md#ops-brand-scope)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

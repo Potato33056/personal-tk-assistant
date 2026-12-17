@@ -15,11 +15,15 @@ const models=[
   ['不锈钢随行保温杯','厨房用品'],['多用途桌面收纳筐','家居收纳'],
   ['软封面活页笔记本','办公文具'],['无线静音鼠标','电脑配件']
 ];
+// Country evidence is separate from the coverage of the term. A global
+// entry may come from tickets in just one country.
 const brandStats=[
-  [null,64,2],[null,51,5],[null,44,4],['US',38],[null,33,2],[null,31,3],[null,27,2],[null,22,2],
-  ['US',21],[null,19,2],['TH',18],[null,17,3],[null,16],[null,15,2],['GB',14],[null,13],
-  ['US',12],[null,12],['ID',11],[null,11,2],[null,10,2],['MY',9],['US',9],['US',8],
-  ['GB',7],['US',6],[null,null],['US',5],['TH',3],[null,2]
+  [null,64,'TH MY'],[null,51,'US MY PH TH GB'],[null,44,'US GB MY ID'],['US',38],
+  [null,33,'SG PH'],[null,31,'PH TH VN'],[null,27,'PH VN'],[null,22,'VN ID'],
+  ['US',21],[null,19,'US GB'],['TH',18],[null,17,'PH US GB'],[null,16,'SG'],[null,15,'PH VN'],
+  ['GB',14],[null,13],['US',12],[null,12,'US'],['ID',11],[null,11,'SG MY'],
+  [null,10,'MX US'],['MY',9],['US',9],['US',8],['GB',7],['US',6],
+  [null,null,'US'],['US',5],['TH',3],[null,2]
 ];
 // The order in each group is independent of the clickable level sort.
 const risks=[
@@ -111,8 +115,8 @@ export function demoCatalog(shops,now) {
     audience:i<5||i===13?'global':'self',audit:i<3?'approved':i<5?'pending':i===13?'rejected':'effective',
     can_delete:true,audit_by_username:i<3?'平台审核':null,
     created_by:'演示账号',updated_at:now-(i+1)*86400000}));
-  const brands=brandStats.map(([region,occurrences,countries],i)=>({keyword:labels[i],region,
+  const brands=brandStats.map(([region,occurrences,countries],i)=>({id:String(brandStats.length-i),keyword:labels[i],region,
     source:[2,19,26].includes(i)?'手工':'AI 提炼',occurrences,ignored:i>=27,
-    reason:i>=27?'常用词，已忽略':'品牌名称',evidence:countries?countries+' 个国家有判罚记录':''}));
+    reason:i>=27?'常用词，已忽略':'品牌名称',reason_tags:{countries:countries?.split(' ')||[]}}));
   return {products,ticketProducts,sites,keywords,brands,riskBySite,demoCheckedAt:checkedAt};
 }

@@ -525,6 +525,27 @@ try {
   await page.keyboard.press('Escape');
   await open('/tk/penalty-library');
   assert.match(await el('.web-pages').innerText(),/共 30 个/);
+  assert.deepEqual(await filters('region').locator('option').allInnerTexts(),
+    ['全部国家','全局','美国','泰国','英国','印度尼西亚','马来西亚']);
+  assert.equal((await column(3)).filter(v=>v==='手工').length,3);
+  const brandHints=el('[data-brand-tip]'),brandHint=el('.web-brand-tip');
+  assert.equal(await brandHints.count(),12);
+  assert.match((await column(5))[12],/新加坡有违规罚单/);
+  assert.match((await column(5))[26],/美国有违规罚单/);
+  await page.mouse.move(1,1);
+  await el('[data-sort=occurrences]').focus();
+  await page.keyboard.press('Tab');
+  await shown(brandHint);
+  assert.ok(await brandHints.first().evaluate(node=>node.matches(':focus-visible')));
+  assert.match(await brandHint.innerText(),/泰国、马来西亚/);
+  await capture('brand-countries-dark');
+  await page.keyboard.press('Escape');
+  await hidden(brandHint);
+  await brandHints.nth(1).hover();
+  await shown(brandHint);
+  assert.match(await brandHint.innerText(),/美国、马来西亚、菲律宾、泰国、英国/);
+  await page.keyboard.press('Escape');
+  await hidden(brandHint);
   await captureLayouts('penalty-library');
   await sortCycle('occurrences',async order=>{
     const rows=await column(4);
@@ -534,8 +555,43 @@ try {
   assert.equal(await el('.catalog-table tbody tr').count(),17);
   await el('[data-quick-filter=status][value=ignored]').click();
   assert.equal(await el('.catalog-table tbody tr').count(),1);
+  // Restore a bookmarked scope in the same app session. Guest navigation
+  // must keep the single initial overview request for all demo pages.
+  await page.evaluate(()=>{
+    history.pushState(null,'','/tk/penalty-library?country=us&status=active&sort=hits_asc&pageSize=20');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await shown(el('.catalog-table'));
+  assert.equal(await filters('region').inputValue(),'US');
+  assert.equal((await column(4))[0],'6 次');
+  assert.equal((await column(4)).length,6);
+  await form.locator('[data-ops-reset]').click();
+  assert.equal(await filters('region').inputValue(),'');
+  assert.equal((await column(4))[0],'—');
+  assert.equal((await column(4)).length,20);
+  await el('[data-page-next]').click();
+  assert.equal((await column(4)).length,10);
+  assert.equal((await column(4)).at(-1),'64 次');
   await appearance('theme').selectOption('light');
   await appearance('density').selectOption('standard');
+  await el('[data-page-prev]').click();
+  await open('/tk/penalty-library');
+  await page.setViewportSize({width:390,height:768});
+  await brandHints.first().click();
+  await shown(brandHint);
+  assert.equal(await brandHints.first().locator('.web-pill').evaluate(node=>{
+    const range=document.createRange();
+    range.selectNodeContents(node);
+    return new Set(Array.from(range.getClientRects(),rect=>Math.round(rect.top))).size;
+  }),1);
+  assert.ok(await brandHint.evaluate(node=>{
+    const rect=node.getBoundingClientRect();
+    return rect.left>=0&&rect.right<=innerWidth&&rect.top>=0&&rect.bottom<=innerHeight;
+  }));
+  await capture('brand-countries-narrow');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({width:1440,height:900});
+  checks.push('173、174 多国证据可键盘、悬停、点击展开。单国来源与全局覆盖分开，重置保留排序和页长');
   checks.push('风险四卡、判罚和品牌来源、已下架交叉计数、全部商品翻页、个人词库只读、品牌分国和忽略');
   for(const url of ['/tk/selection','/tk/ads','/tk/ads/rules']){
     await open(url);

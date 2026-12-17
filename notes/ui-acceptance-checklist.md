@@ -4,6 +4,15 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-brand-scope"></a>
+
+## 2026-12-17 · 品牌词列表和证据
+
+[开发交接](operations-same-account-handoff.md#ops-brand-scope)。本机 81 项商品和只读查询通过，含精确大整数编号、55 行翻页、无次数、同名和不同范围、忽略全局后恢复、未知旧值、危险文本转义。账号服务内保留原始 15 次的分国记录，恢复后商品中风险提示不丢失。
+
+- `reports/ops-1215-inventory/batch62` 对三处更新、公式及 206 行逐项复核。离线测试 1,387 项通过，无跳过。
+- 网页 31 项、419 组尺寸及 121 张截图通过。390 像素窄屏提示不拆行，1440 像素深色键盘触发后可用 Esc 关闭。筛选后重置仍按原顺序翻两页，再切换页面只保留一次访客总览读取。见 `reports/operations-web-ui/brand-countries-narrow.png` 与 `brand-countries-dark.png`，`reports/ops-1216-paired/62-scope.log`、`62final-web.log`、`62-offline.log`。
+
 <a id="ops-keyword-import-preview"></a>
 
 ## 2026-12-17 · 个人词预览、已知失败和待核对

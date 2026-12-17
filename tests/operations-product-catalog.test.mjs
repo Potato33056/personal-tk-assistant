@@ -279,6 +279,80 @@ test('169–174 comma syntax, case-insensitive local deduplication, retained com
   assert.deepEqual(sorted('desc').slice(-4),[5,3,2,null]);
 });
 
+test('173: eligible global terms cover regional rows before search and status without deleting evidence',()=>{
+  const mark=(id,keyword,region,occurrences,ignored=false,source='AI 提炼')=>
+    ({id:String(id),keyword,region,occurrences,ignored,source});
+  const brands=[
+    mark(1,'ABC',null,0,false,'手工'),mark(2,'Abc','US',9),mark(3,'abc','GB',8,true),
+    mark(4,'Sea','*',0),mark(5,'SEA','SG',12),
+    mark(6,'tree',null,7,true),mark(7,'Tree','SG',6),mark(8,'old','MY',0,true),
+    mark(9,'manual','TH',null,false,'manual'),mark(10,'legacy','TH',null,false,null),
+    {...mark(11,'Label','SG',3),normalized:'alias'}
+  ];
+  const query=fields=>catalogView({brands},{page:'penalty-library',...fields});
+  const ids=fields=>query(fields).visible.map(b=>b.id);
+  const saved=structuredClone(brands);
+  assert.deepEqual(ids({}),['5','7','11','10','9','1','6','8']);
+  assert.deepEqual(ids({status:'ignored'}),['6','8']);
+  assert.deepEqual(ids({region:'US'}),[]);
+  assert.deepEqual(ids({region:'global'}),['1','6']);
+  assert.deepEqual(ids({keyword:'ALIas'}),['11']);
+  assert.deepEqual(query({keyword:'missing'}).regions,['SG','TH','MY']);
+  assert.deepEqual(brands,saved);
+  brands[0].ignored=true;
+  assert.deepEqual(ids({keyword:'abc'}),['2','3','1']);
+  assert.deepEqual(ids({region:'GB',status:'ignored'}),['3']);
+  brands[3].occurrences=1;
+  assert.deepEqual(ids({keyword:'sea'}),['4']);
+  brands[3].occurrences=0;
+  assert.deepEqual(ids({keyword:'sea'}),['5']);
+  // Country evidence alone cannot assign a new risk to an unrelated product.
+  assert.deepEqual(ids({keyword:'ab c'}),[]);
+});
+
+test('173/174: brand ranks use precise IDs, explicit hits span status groups, deep links retain older page names',()=>{
+  const brands=Array.from({length:55},(_,i)=>({keyword:'word'+i,region:'TH',ignored:i===54,
+    id:String(9007199254741000n+BigInt(i)),source:'AI 提炼',occurrences:i===54?101:4,updated_at:i===0?12:1}));
+  const query=fields=>catalogView({brands},{page:'penalty-library',...fields});
+  assert.deepEqual(query({}).visible.slice(0,3).map(b=>b.keyword),['word0','word53','word52']);
+  assert.deepEqual(query({index:2}).visible.map(b=>b.keyword),['word4','word3','word2','word1','word54']);
+  const read=s=>readView(new URL('https://mock.invalid/tk/penalty-library?'+s));
+  const current=read('country=th&sort=hits_desc&status=all&pageSize=20');
+  assert.equal(current.status,'');
+  assert.equal(query(current).size,20);
+  assert.deepEqual(query(current).visible.slice(0,3).map(b=>b.keyword),['word54','word53','word52']);
+  assert.deepEqual(current,read('region=TH&sort=occurrences&direction=desc&size=20'));
+  assert.equal(read('country=*&keyword='+('k'.repeat(91))).keyword.length,80);
+  assert.equal(read('country=*').region,'global');
+  assert.equal(query(read('country=*&status=active')).total,0);
+  assert.equal(query(read('country=abc&sort=hits_invalid&pageSize=-1')).total,55);
+  assert.equal(query({}).hasGlobal,false);
+});
+
+test('173: known country evidence is distinct from coverage, notes supersede hints and older strings remain text',()=>{
+  const brands=[
+    {keyword:'A',region:null,source:'manual',occurrences:0,reason_tags:{what:'演示品牌',countries:['SG']}},
+    {keyword:'B',region:'TH',source:'ai',occurrences:8,reason_tags:{countries:['TH']}},
+    {keyword:'C',region:null,source:'ai',occurrences:6,reason_tags:{countries:['US','GB','US','<b>']}},
+    {keyword:'D',region:'SG',source:'手工',occurrences:null,reason_tags:{countries:['MY','MX'],note:{kind:'only_in',countries:['SG','TH']}}},
+    {keyword:'E',region:null,source:'ai',occurrences:0,ignored:true,reason_tags:{note:{kind:'rejected',text:'<b>未取用</b>'}}},
+    {keyword:'F',region:null,ignored:true,reason:'公开旧例',evidence:'<img src="x">'}
+  ].map(b=>({ignored:false,...b}));
+  const view={page:'penalty-library'};
+  const html=productMarkup({view,catalog:catalogView({brands},view)});
+  assert.match(html,/演示品牌/);
+  assert.match(html,/新加坡有违规罚单/);
+  assert.doesNotMatch(html,/泰国有违规罚单|墨西哥|<b>未取用|<img/);
+  assert.match(html,/只在新加坡、泰国生效/);
+  assert.match(html,/美国、英国均有违规罚单/);
+  assert.equal(html.match(/data-brand-tip=/g).length,1);
+  assert.equal(html.match(/class="brand-hits">0 次/g).length,1);
+  assert.equal(html.match(/class="brand-hits">—/g).length,3);
+  assert.match(html,/&lt;b&gt;未取用/);
+  assert.match(html,/公开旧例/);
+  assert.match(html,/&lt;img/);
+});
+
 test('169/171: personal terms bypass review and only global rows participate in audit filters',()=>{
   const data=demoCatalog(demoShops(now),now);
   const view=fields=>catalogView(data,{page:'keywords',...fields});

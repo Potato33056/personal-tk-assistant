@@ -324,6 +324,19 @@ test('159–174 owner keywords, risk signals, read scopes and revocation use sep
   await db.query("UPDATE operations_brands SET region='SG' WHERE NOT ignored");
   assert.equal((await page({level:'medium'})).total,1);
   assert.equal((await page({page:'penalty-library',region:'SG'})).total,1);
+  // Changing active scope hides a country row, but never removes its
+  // original ticket, nor allows the ignored global to shadow it later.
+  await db.query('UPDATE operations_brands SET ignored=false WHERE region IS NULL');
+  const library=fields=>page({page:'penalty-library',...fields});
+  const covered=await library({});
+  assert.equal(covered.total,1);
+  assert.equal(covered.visible[0].region,null);
+  assert.match(covered.visible[0].id,/^\d+$/);
+  assert.equal((await library({region:'SG'})).total,0);
+  await db.query('UPDATE operations_brands SET ignored=true WHERE region IS NULL');
+  assert.equal((await library({status:'active',region:'SG'})).visible[0].occurrences,15);
+  assert.equal((await library({status:'ignored',region:'global'})).total,1);
+  assert.equal((await page({level:'medium'})).total,1);
   const evidence={title:items[1].title,penalty:{key:scope.key,record_id:'111111',product_id:items[1].product_id,reason:'演示'},
     level:'high',ai:true,detected_at:startTime,samples:[{title:'公开标题',category:'知识产权',secret:'secret',seller_id:'foreign'}]};
   await db.query('INSERT INTO operations_product_evidence VALUES ($1,$2,$3)',[scope.key,items[1].product_id,JSON.stringify(evidence)]);

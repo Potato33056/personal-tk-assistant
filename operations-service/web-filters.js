@@ -61,6 +61,17 @@ export function readView(url) {
   if (['shops','health','violations'].includes(page) && !listSizes.some(n=>String(n)===view.size)) view.size='';
   if (page === 'shops' && view.shelved !== '1') view.shelved = '';
   if (page === 'shops' && !['stale','never'].includes(view.sync)) view.sync = '';
+  if (page === 'penalty-library') {
+    const country=(view.region||url.searchParams.get('country')||'').trim().toUpperCase();
+    view.region=country==='*'||country==='GLOBAL'?'global':/^[A-Z]{2}$/.test(country)?country:'';
+    view.keyword=view.keyword.slice(0,80);
+    if(!['active','ignored'].includes(view.status))view.status='';
+    const hits=/^hits_(asc|desc)$/.exec(view.sort);
+    if(hits){view.sort='occurrences';view.direction=hits[1];}
+    if(view.sort!=='occurrences')view.sort=view.direction='';
+    if(!view.size)view.size=url.searchParams.get('pageSize')||'';
+    if(!['20','50','100'].includes(view.size))view.size='';
+  }
   if (page === 'shops') {
     const pair=/^(count|sps|health|deposit)_(asc|desc)$/.exec(view.sort);
     if (pair) {

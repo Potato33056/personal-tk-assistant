@@ -680,6 +680,7 @@ host.addEventListener('click', event => {
     return;
   }
   if (button.hasAttribute('data-ops-reset')) {
+    if (v.page==='penalty-library')return navigate(pageUrl(v.page,{size:v.size,sort:v.sort,direction:v.direction}),button);
     const size=v.page==='products'||host.querySelector('[data-list-size]')?v.size:'';
     return navigate(pageUrl(v.page,{shelved:v.shelved,tab:v.tab,size}),button);
   }

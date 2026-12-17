@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [第五十二批品牌词](operations-same-account-handoff.md#ops-brand-scope)。按全局、分国、生效范围筛选，显示多国判罚依据。原始商品和在售提示保留。173 仍缺提取及线上来源。完成 142 项，余 64 项。
+
 **2026-12-17 · 总表 29。** [第五十一批词库导入和生效状态](operations-same-account-handoff.md#ops-keyword-import-preview)。增加导入前 50 条预览、GBK、可核对的结果与失败明细。169、170 保留全局审核和撤销待核。累计 142 项完成、64 项未结。
 
 **2026-12-17 · 总表 29。** [第五十批退款读取](operations-same-account-handoff.md#ops-refund-order-keys)。七种列表之外识别有退款字段的对象数组，核对一层展开和编号顺序。R16 封包后的开发，133 保留部分实现。完成 142 项，余 64 项。

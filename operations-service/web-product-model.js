@@ -73,6 +73,36 @@ const newestId=(a,b)=>String(b.id??'').localeCompare(String(a.id??''),'en',{nume
 const auditRank=k=>k.audit==='approved'?3:k.audit==='pending'||k.audit==='effective'?2:1;
 const newestKeyword=(a,b)=>auditRank(b)-auditRank(a)||b.updated_at-a.updated_at||newestId(a,b);
 
+export const manualBrand=row=>row.source==='手工'||row.source==='manual';
+const brandKey=row=>String(row.normalized||row.keyword||'').toLowerCase();
+const brandCountry=row=>row.region==='*'||!row.region?'global':row.region;
+const hasBrandEvidence=row=>manualBrand(row)||row.occurrences>0;
+
+// Coverage belongs to the library view, not to the evidence used for a
+// product. Filtering to one country must not bring a covered term back.
+function brandLibrary(brands,view,paginate) {
+  const global=new Set(brands.filter(b=>!b.ignored&&brandCountry(b)==='global'&&hasBrandEvidence(b)).map(brandKey));
+  const eligible=brands.filter(b=>(b.ignored||hasBrandEvidence(b)||(!b.source&&b.occurrences==null))&&
+    (brandCountry(b)==='global'||!global.has(brandKey(b))));
+  const counts=new Map();
+  for(const b of eligible) {
+    const region=brandCountry(b);
+    if(region!=='global')counts.set(region,(counts.get(region)||0)+1);
+  }
+  const regions=[...counts.keys()].sort((a,b)=>counts.get(b)-counts.get(a));
+  const term=String(view.keyword||'').trim().slice(0,80).toLowerCase();
+  const rows=eligible.filter(b=>(!['active','ignored'].includes(view.status)||(view.status==='ignored')===b.ignored)&&
+    (!view.region||view.region===brandCountry(b))&&has(term,[b.keyword,b.normalized]));
+  const explicit=view.sort==='occurrences';
+  const direction=explicit&&view.direction==='asc'?1:-1;
+  rows.sort((a,b)=>{
+    if(!explicit&&a.ignored!==b.ignored)return Number(a.ignored)-Number(b.ignored);
+    const hits=((a.occurrences??0)-(b.occurrences??0))*direction;
+    return hits||(!explicit&&b.updated_at-a.updated_at)||newestId(a,b);
+  });
+  return {...paginate(rows,view,50),regions,hasGlobal:eligible.some(row=>brandCountry(row)==='global')};
+}
+
 // No site field on a legacy local row means it belongs to this service. A
 // provider explicitly reporting a missing site is a different situation.
 export function keywordStatus(k) {
@@ -94,13 +124,7 @@ export function catalogView(data,view,{paginate=visibleRows,allPenalties=false}=
       (!view.audit||(k.audience==='global'&&view.audit===k.audit))&&has(term,[k.keyword,k.created_by]));
     return paginate(rows.sort(newestKeyword),view,20);
   }
-  if(view.page==='penalty-library') {
-    const regions=[...new Set(data.brands.map(b=>b.region).filter(Boolean))];
-    const rows=data.brands.filter(b=>(!view.status||(view.status==='ignored')===b.ignored)&&
-      (!view.region||view.region===(b.region||'global'))&&has(term,[b.keyword]));
-    if(view.sort==='occurrences')sortBy(rows,b=>b.occurrences,view,view.direction==='asc');
-    return {...paginate(rows,view,50),regions};
-  }
+  if(view.page==='penalty-library')return brandLibrary(data.brands,view,paginate);
   // Keep the stored catalog and badge evidence intact. Only an explicit
   // request for a shelved site may show its own historical rows.
   const shelved=new Set(data.sites.filter(s=>s.shelved).map(s=>s.key));
