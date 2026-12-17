@@ -758,7 +758,7 @@ test('95: website navigation before and after sign-in, with no third-party autho
     assert.equal(again.status(),401);
     await signedOut();
   });
-  await t.test('130–154: the paired service returns private financial rows only on demand, never after expiry',async()=>{
+  async function loginDevice() {
     let credential;
     async function device(route, body) {
       const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]),{
@@ -773,6 +773,10 @@ test('95: website navigation before and after sign-in, with no third-party autho
       });
     }
     credential=(await device('login',{...account,browserId:randomUUID()})).credential;
+    return device;
+  }
+  await t.test('130–154: the paired service returns private financial rows only on demand, never after expiry',async()=>{
+    const device=await loginDevice();
     const shop={name:'模拟月结店',region:'TH',bindingKey:'123TH',sellerId:'9007199254740992999',origin:'https://seller-th.tiktok.com'};
     const key=operationsShopKey(shop);
     await device('shops/bind',{shop});
@@ -900,6 +904,47 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await page.locator('#session [data-action=refresh]').click();
     await signedOut();
     assert.doesNotMatch(await page.locator('body').innerText(),/模拟保温杯|9800110099001100224/);
+  });
+  await t.test('159/163/168: peer AI tag keeps the source clear and retracts when that evidence no longer matches',async()=>{
+    const device=await loginDevice();
+    const shop={name:'模拟同款店',region:'US',bindingKey:'456US',sellerId:'9007199254740993111',origin:'https://seller-us.tiktok.com'};
+    await device('shops/bind',{shop});
+    const {rows:[{shop_key:key}]}=await db.query("SELECT shop_key FROM operations_shops WHERE seller_id='9007199254740992999'");
+    const peer=operationsShopKey(shop);
+    const image_url='https://p.tiktokcdn.com/test/mug.png';
+    await page.route(image_url,r=>r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#315eda" d="M12 10h32v42H12zM44 16h12v22H44v-5h7V21h-7z"/></svg>'}));
+    const item={product_id:'9911223344556677001',title:'模拟随行杯',image_url};
+    const other={...item,product_id:'9911223344556677002'};
+    for(const [site,p] of [[key,item],[peer,other]])await db.query(
+      'INSERT INTO operations_products (shop_key,product_id,item) VALUES ($1,$2,$3)',[site,p.product_id,JSON.stringify(p)]);
+    const evidence={...item,key,ai:true,detected_at:now};
+    await db.query('INSERT INTO operations_product_evidence VALUES ($1,$2,$3)',[key,item.product_id,JSON.stringify(evidence)]);
+    await direct('/tk/products',401);
+    await signIn();
+    const rows=workspace.locator('.catalog-table tbody tr');
+    const directRow=rows.filter({hasText:item.product_id});
+    const peerRow=rows.filter({hasText:other.product_id});
+    const note=peerRow.getByText('其他店铺同款',{exact:true});
+    await note.waitFor();
+    assert.equal(await rows.count(),2);
+    assert.equal(await directRow.getByText('其他店铺同款',{exact:true}).count(),0);
+    for(const row of [directRow,peerRow])assert.equal(await row.getByText('AI检测',{exact:true}).count(),1);
+    const before=apiCalls.length;
+    for(const [theme,density,width] of [['dark','compact',320],['system','standard',1024],['light','standard',1440]]) {
+      await page.locator('#appearance [name=theme]').selectOption(theme);
+      await page.locator('#appearance [name=density]').selectOption(density);
+      await page.setViewportSize({width,height:820});
+      await note.scrollIntoViewIfNeeded();
+      assert.equal(await note.evaluate(n=>n.scrollWidth<=n.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth),true);
+      await page.screenshot({path:fileURLToPath(new URL('../reports/operations-product-peer-'+theme+'.png',import.meta.url))});
+    }
+    assert.equal(apiCalls.length,before);
+    await db.query('UPDATE operations_product_evidence SET evidence=$3 WHERE shop_key=$1 AND product_id=$2',
+      [key,item.product_id,JSON.stringify({...evidence,key:peer})]);
+    await direct('/tk/products',200);
+    await workspace.locator('.catalog-empty').waitFor();
+    assert.equal(await rows.count(),0);
+    assert.doesNotMatch(await workspace.innerText(),/其他店铺同款|AI检测/);
   });
   assert.deepEqual(errors,[]);
 });

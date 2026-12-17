@@ -4,6 +4,15 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-linked-product-warning"></a>
+
+## 2026-12-17 · 两店同款、在售检测与来源撤回
+
+- [交接](operations-same-account-handoff.md#ops-linked-product-warning)。只读查看[公开演示](https://vi.91jiguang.com/tk/products)，默认 5 行中 1 行在品牌词旁标「AI检测」，未见该标签单独展示来源店。截图 `reports/ops-1217-public/t102-products.png`。未上传商品、发起检测、登录或导出。
+- `reports/ops-1216-paired/t102-red.log` 先复现两处问题，店铺编号冲突仍出现图片相似和 AI 检测，跨店未单列检测标签。`t102-product.log` 87 项通过。`t102-service.log` 再验服务重启、来源店或商品误配、恢复原回执和改标题。对照大盘、两店网页与插件徽标，不把命中样本或本店判罚当成新增检测。
+- `t102-menu.log` 18 项通过。模拟两店同图同标题，仅来源店有检测时间，在售 2 件、已检测 1 件。改变证据所属店后列表变空。深色紧凑 320、跟随系统标准 1024、浅色标准 1440，切换外观和滚动未新增业务读取，表格可横滑，页面无外溢。见 `reports/operations-product-peer-{dark,system,light}.png`。
+- `t102-all.log` 1,478 项离线检查通过，未跳过。`t102-ui.log` 49 项网页检查、469 组尺寸、165 张截图。`reports/ops-1215-inventory/batch101` 逐项核对 206 行、状态、公式与格式。未操作真实店铺。
+
 <a id="ops-late-shop-changes"></a>
 
 ## 2026-12-17 · 提交操作期间登录变化

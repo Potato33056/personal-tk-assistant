@@ -1,6 +1,6 @@
 import {PRODUCT_FP_ALGO,productImageAddress} from '../src/operations-product-fingerprint.js';
 import {parseInfringementReceipt} from '../src/operations-infringement-result.js';
-import {catalogView,riskTotals,penaltyProductsFor,keywordStatus} from './web-product-model.js';
+import {catalogView,riskTotals,penaltyProductsFor,keywordStatus,identicalProductWarning} from './web-product-model.js';
 import {productFlags} from './product-sync.mjs';
 
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
@@ -74,14 +74,23 @@ function ticket(row,brandHits) {
   return entry;
 }
 
-function confirmed(item,evidence) {
+// Older published comparisons may lack embedded IDs. An explicit mismatch
+// cannot stand in for this row, even before its first catalog sync.
+function matchesRow(row,value) {
+  return (value?.key==null || value.key===row.shop_key) &&
+    (value?.product_id==null || value.product_id===row.product_id);
+}
+
+function confirmed(row,item) {
+  const {evidence}=row;
   if(!evidence)return {};
+  if(!matchesRow(row,evidence)||row.item&&!item)return {};
   if(!item)return evidence;
   // A title/image change invalidates prior comparison results. Penalties remain
   // attached to their verified site and product ID, not to a look-alike title.
   if(evidence.title && item.title!==evidence.title || evidence.image_url &&
     productImageAddress(item.image_url)?.uri!==productImageAddress(evidence.image_url)?.uri)
-    return {penalty:evidence.penalty};
+    return {};
   return evidence;
 }
 
@@ -101,14 +110,20 @@ function fingerprintStatus(item) {
   return item.fp_algo===PRODUCT_FP_ALGO?'current':'outdated';
 }
 
+function ownPenalty(row) {
+  const p=row.evidence?.penalty;
+  return p && numeric(p.record_id) && p.product_id===row.product_id && p.key===row.shop_key ? p:null;
+}
+
 export function productRisk(row,terms,marks) {
-  const {shop_key:key,product_id,region,item}=row;
-  const e=confirmed(item,row.evidence);
+  const {shop_key:key,product_id,region}=row;
+  const item=matchesRow(row,row.item)?row.item:null;
+  const e=confirmed(row,item);
   const title=clean(item?.title||e.title);
   const removed=item?row.removed:typeof e.removed==='boolean'?e.removed:null;
   const details=savedPenaltyLinks(row);
-  const own=e.penalty||details[0];
-  const penalty=own && numeric(own.record_id) && own.product_id===product_id && own.key===key ?
+  const own=ownPenalty(row)||details[0];
+  const penalty=own ?
     {record_id:own.record_id,category:clean(own.category),reason:clean(own.reason),punishment:clean(own.punishment)}:null;
   const brandHits=marks.filter(b=>!b.ignored && (!b.region||b.region===region) && b.keyword && title.includes(b.keyword));
   const samples=(Array.isArray(e.samples)?e.samples:[]).map(r=>ticket(r,brandHits)).filter(Boolean);
@@ -117,7 +132,7 @@ export function productRisk(row,terms,marks) {
   // A standalone receipt needs a current listing to match. Missing values on
   // both sides do not identify a photo or a title. Independent penalties and
   // published findings can still arrive before the catalog.
-  const finding=item && check && item.product_id===product_id && (e.product_id==null||e.product_id===product_id) &&
+  const finding=item && check && item.product_id===product_id &&
     check.key===key && check.product_id===product_id && e.title===item.title &&
     e.image_url===item.image_url && parseInfringementReceipt(check.task,check.account,check.http,check.reply).data;
   const flagged=finding && (finding.titleChecked&&finding.titleInfringement&&title.length>0 ||
@@ -141,7 +156,7 @@ export function applyIdenticalWarnings(products) {
   // Later website behaviour requires both signals. A perceptual hash on its
   // own, a title alone or the same product ID at a different site is insufficient.
   const token=p=>p.title&&productImageAddress(p.image_url)&&JSON.stringify([p.title,p.image_url.split(/[?#]/)[0]]);
-  const sources=new Map(),derived='其他店铺同款 AI 检出';
+  const sources=new Map(),derived=identicalProductWarning;
   for(const p of products)if(p.reasons.includes('AI检测')&&p.removed===false&&token(p)){
     const id=token(p);
     if(!sources.has(id))sources.set(id,new Set());
@@ -189,7 +204,7 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false}={}) 
     if(summary&&product.penalty) {
       // Preserve the evidence even if the listing has since changed. No new
       // reads from the seller, no product media in badges or device snapshots.
-      if(r.evidence.penalty) {
+      if(ownPenalty(r) && matchesRow(r,r.evidence)) {
         product.penalty.title=clean(r.evidence.title).replace(/\s+/g,' ').slice(0,500);
         product.penalty.image_url=image(r.evidence.image_url);
       }

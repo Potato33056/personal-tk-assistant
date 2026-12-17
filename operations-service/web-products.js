@@ -3,7 +3,7 @@ import {pageUrl,regionName,shopName} from './web-filters.js';
 import {table,sortButton,shopButton,when,pageButtons} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {tile} from './web-overview.js';
-import {catalogPageSizes,keywordDraft,decodeKeywordFile,keywordStatus,importPersonalKeywords,keywordBatchSize,linkedPenaltyId,manualBrand} from './web-product-model.js';
+import {catalogPageSizes,keywordDraft,decodeKeywordFile,keywordStatus,importPersonalKeywords,keywordBatchSize,linkedPenaltyId,manualBrand,identicalProductWarning} from './web-product-model.js';
 
 const quick=(field,value,title,selected)=>`<button type="button" data-quick-filter="${field}" value="${value}" aria-pressed="${selected}">${title}</button>`;
 const pair=(key,title,a,b,value)=>`<div class="product-pair" role="group" aria-label="${title}">${quick(key,'',a,value!=='1')}${quick(key,'1',b,value==='1')}</div>`;
@@ -100,9 +100,10 @@ function fingerprintBadge(p) {
 }
 function reasons(p,i) {
   const brand=p.samples.some(s=>s.brand);
+  const labels=p.reasons.map(r=>r===identicalProductWarning?tag('AI检测')+'<small>其他店铺同款</small>':tag(r));
   const caption=brand?(p.penalty?'看判罚原因和品牌词来源':'看品牌词来源'):(p.samples.length?'查看判罚库工单':'看判罚原因');
   return `<div class="product-reasons">${p.penalty?'<b>已被平台判罚</b> '+e(p.penalty.category):''}
-    ${p.reasons.length?'<div>'+(p.penalty?'比对还发现疑似侵权':'比对疑似侵权')+'</div>'+p.reasons.map(r=>tag(r)).join(' '):''}
+    ${labels.length?'<div>'+(p.penalty?'比对还发现疑似侵权':'比对疑似侵权')+'</div>'+labels.join(' '):''}
     ${p.samples.length||p.penalty?`<button type="button" data-product="evidence" data-item="${i}">${caption}</button>`:''}</div>`;
 }
 function actions(p,shop,demo) {

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29、30、32。** [第九十一批 · 跨店同款检测来源](operations-same-account-handoff.md#ops-linked-product-warning)。同款显示来源，不多算已检测件数。店铺或商品编号冲突时移除旧检测提示，已核实的本店判罚保留。此项在 R26 之后。
+
 **2026-12-17 · 总表 29、30。** [第九十批 · 提交中途登录到期](operations-same-account-handoff.md#ops-late-shop-changes)。已验绑定、健康与商品开关、分项同步、商品及个人词。过期请求回滚，不中断原批次，不丢历史。原站时限与实体联测仍待核。
 
 **2026-12-17 · 总表 29。** [第八十九批 · 查询期间退出](operations-same-account-handoff.md#ops-detail-session)扩展到退款、回款、词库、商品、风险提示和本机演示。页面或插件查询期间登录失效只返回错误，其他登录独立。保留 142 项完成、64 项未结。

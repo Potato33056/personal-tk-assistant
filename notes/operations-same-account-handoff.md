@@ -1,5 +1,14 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-linked-product-warning"></a>
+
+## 2026-12-17 · 第九十一批，跨店同款检测来源
+
+- 接续 `63c04c6`。复核 v3.3.2 原包 P6 的 `productRiskCache` 和 `useProductRiskBadges`。插件读取商品编号、原因和下架状态，继续按原因显示，保留既有回执及缓存期限。网页参考[官网更新记录 v3.0、3.1](https://www.91jiguang.com/changelog)和[侵权商品](https://vi.91jiguang.com/tk/products)。公开页面能核到「AI检测」标签，无法由该标签反推来源店或识别流程。
+- 本机模拟采用相同标题和主图地址的在售商品。网页沿用现有标签，下方保留「其他店铺同款」说明，避免当成本店另做过检测。判罚、侵权词与同款仍可并列。同款提示不带来源店编号、等级、工单和检测时间，不能给第三家店充当新的检测结果。原站图片判同、模型、地区来源和真实回流待核。
+- 旧记录中有明确站点或商品编号且与所属行不符时，不沿用检测标志、回执、样本、风险等级或时间。目录商品身份冲突时不能接收同款提示。独立按店、商品与工单核对的判罚仍可查看，错误关联不覆盖有效补查，错配图文不带入工单。按当前有效标题匹配个人词和品牌词。保留未提供可选编号的旧格式。
+- [验收](ui-acceptance-checklist.md#ops-linked-product-warning)及[专项进度](operations-phase1-progress.md#review-linked-product-warning)。本批在 R26 之后。
+
 <a id="ops-late-shop-changes"></a>
 
 ## 2026-12-17 · 操作未完成时退出或到期

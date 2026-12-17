@@ -710,6 +710,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 分项同步的预约和保存、商品分批上传和完成、个人词增删导入均在提交前核对原登录。已确认的旧记录不改，未确认的回执仍须核对。完成 142 项，未结 64 项。正式解绑、原版续期、跨机计时与私服规则继续待核。见[交接](operations-same-account-handoff.md#ops-late-shop-changes)和[验收](ui-acceptance-checklist.md#ops-late-shop-changes)。
 
+<a id="review-linked-product-warning"></a>
+
+## 第九十一批 · 跨店同款与检测来源
+
+按[官网更新记录](https://www.91jiguang.com/changelog)的 v3.1 同款说明和[侵权商品演示](https://vi.91jiguang.com/tk/products)的标签调整。网页原因栏显示「AI检测」，跨店提示另注明「其他店铺同款」。插件继续保留原有原因。另一店未重新检测时，不增加已检测数，不复制来源店的等级、检测时间或判罚。
+
+商品或店铺编号冲突时，旧检测与比对样本不再进入列表、大盘或插件徽标。独立核实的本店判罚和有效标题命中仍保留。真实判同、云样本和检测服务待核。仍完成 142 项、未结 64 项。见[交接](operations-same-account-handoff.md#ops-linked-product-warning)和[验收](ui-acceptance-checklist.md#ops-linked-product-warning)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

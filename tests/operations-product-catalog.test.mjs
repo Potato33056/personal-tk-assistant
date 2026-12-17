@@ -133,6 +133,54 @@ test('167–168 contradictory item identities never seed AI warnings or replace 
   }
 });
 
+test('159/166–168 a published flag cannot override contradictory site, listing, or penalty evidence',()=>{
+  const penalty={key:'A',product_id:item.product_id,record_id:'7000111'};
+  const evidence={...item,key:'A',ai:true,level:'high',detected_at:now,removed:false,penalty,
+    samples:[{title:'外部标题',category:'知识产权'}],reasons:['图片相似']};
+  const term={keyword:'商品',audience:'self',audit:'effective'};
+  for(const delta of [{key:'B'},{product_id:'111'},{product_id:Number(item.product_id)}]){
+    const input=row('A',{},{...evidence,...delta});
+    for(const local of [input,{...input,item:null}]){
+      const [direct,other]=applyIdenticalWarnings([productRisk(local,[term],[]),productRisk(row('B'),[],[])]);
+      assert.equal(direct.penalty.record_id,penalty.record_id);
+      assert.deepEqual(direct.reasons,local.item?['侵权词 商品']:[]);
+      assert.equal(direct.level,null);
+      assert.equal(direct.detected_at,null);
+      assert.deepEqual(direct.samples,[]);
+      assert.equal(other.risk,false);
+    }
+  }
+  const conflict=productRisk(row('A',{product_id:'111'},evidence),[],[]);
+  assert.deepEqual(conflict.reasons,[]);
+  assert.equal(conflict.penalty.record_id,penalty.record_id);
+  const [valid,wrong]=applyIdenticalWarnings([productRisk(row('A',{},{ai:true}),[],[]),
+    productRisk(row('B',{product_id:'111'}),[],[])]);
+  assert.deepEqual(valid.reasons,['AI检测']);
+  assert.equal(wrong.risk,false);
+  const fallback=productRisk(row('A',{},{penalty:{...penalty,key:'B'},penalty_details:[{...penalty,title:'已核实'}]}),[],[]);
+  assert.equal(fallback.penalty.record_id,penalty.record_id);
+});
+
+test('159/163/168 web comparison label identifies another shop without claiming a new detection',()=>{
+  const shops=demoShops(now),view={page:'products'};
+  const source=productRisk(row('demo-US',{},{ai:true,detected_at:now}),[],[]);
+  const word={keyword:'测试商品',audience:'self',audit:'effective'};
+  const peer=productRisk(row('demo-TH',{},{penalty:{key:'demo-TH',product_id:item.product_id,record_id:'7800112'}}),[word],[]);
+  const onlyWord=productRisk(row('demo-SG',{image_url:null}),[word],[]);
+  const products=applyIdenticalWarnings([source,peer,onlyWord]);
+  const render=p=>productMarkup({shops,demo:true,now,view,
+    catalog:{...catalogView({products,sites:[]},view),visible:[p]}});
+  assert.match(render(source),/>AI检测<\/span>/);
+  assert.doesNotMatch(render(source),/其他店铺同款/);
+  assert.deepEqual(peer.reasons,['侵权词 测试商品','其他店铺同款 AI 检出']);
+  const html=render(peer);
+  assert.match(html,/已被平台判罚[\s\S]*侵权词 测试商品[\s\S]*>AI检测<\/span>\s*<small>其他店铺同款<\/small>/);
+  assert.equal(html.match(/>AI检测<\/span>/g).length,1);
+  assert.equal(peer.detected_at,null);
+  assert.equal(riskTotals(products).detected,1);
+  assert.doesNotMatch(render(onlyWord),/>AI检测<|其他店铺同款/);
+});
+
 test('168 rechecking the same view replaces derived warnings without duplicating them or clearing other causes',()=>{
   const receipt={...item,check:{key:'A',product_id:item.product_id,task,account:task.userScope,http:200,reply}};
   const source=productRisk(row('A',{},receipt),[],[]);

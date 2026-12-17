@@ -331,6 +331,18 @@ test('166–168 verified receipts, stale results and cross-site warnings agree o
   await review(true);
   await restart();
   await review(true);
+  // A published flag and a valid receipt must not override conflicting
+  // listing identity. Recompute the dashboard, website and device together.
+  const replace=async value=>db.query('UPDATE operations_product_evidence SET evidence=$3 WHERE shop_key=$1 AND product_id=$2',
+    [scope.key,items[0].product_id,JSON.stringify(value)]);
+  const {rows:[{evidence}]}=await db.query('SELECT evidence FROM operations_product_evidence WHERE shop_key=$1 AND product_id=$2',
+    [scope.key,items[0].product_id]);
+  for(const bad of [{key:peer.key},{product_id:items[2].product_id}]) {
+    await replace({...evidence,...bad,ai:true,detected_at:startTime});
+    await review(false);
+  }
+  await replace(evidence);
+  await review(true);
   advance(20*hour);
   const next=await start(items.length);
   const replacement={...items[0],title:'已修改标题',update_time:2000};

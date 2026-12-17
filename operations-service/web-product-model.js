@@ -2,6 +2,8 @@
 // Counts are over the same site keys as the list. Unconfirmed state stays out of both live and removed counts.
 const has=(text,fields)=>!text || fields.some(field=>String(field??'').toLowerCase().includes(text));
 const weight={high:2,medium:1};
+// The API distinguishes a peer match from a check made on this listing.
+export const identicalProductWarning='其他店铺同款 AI 检出';
 const unit=p=>p==='penalty-library'?'个':p==='keywords'?'条':'件';
 // Existing bookmarks can still request 20 brands per page. Fresh views
 // offer the three sizes shown by the public brand library.
