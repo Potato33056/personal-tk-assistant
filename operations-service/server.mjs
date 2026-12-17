@@ -537,8 +537,13 @@ export async function createOperationsService({db, webOrigin, username, password
       // Expiry can still occur at any await and must abort the entire write.
       const saveWithSession=action=>db.transaction(async tx=>{
         const expiresAt=await checkSession(tx,deviceRoute,deviceRoute?deviceDigest:hash(cookie),now,true);
-        const result=await action(tx);
-        if(!(expiresAt>now()))throw fail(401,'登录已失效，请重新登录。');
+        const sessionTime=()=>{
+          const stamp=now();
+          if(!(expiresAt>stamp))throw fail(401,'登录已失效，请重新登录。');
+          return stamp;
+        };
+        const result=await action(tx,sessionTime);
+        sessionTime();
         return result;
       });
       if (req.method === 'GET') {
@@ -674,19 +679,11 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if(localPublishing&&['/api/v1/publishing/labels','/api/v1/publishing/times','/api/v1/publishing/connection',
           '/api/v1/publishing/receipts'].includes(pathname)){
-        return json(200,await db.transaction(async tx=>{
-          const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
-          if(!auth)throw fail(401,'请重新登录星轨。');
-          if(pathname!=='/api/v1/publishing/labels'){
-            const action=pathname==='/api/v1/publishing/receipts'?changePostingReceipt:
-              pathname==='/api/v1/publishing/times'?changePostingTime:changePublishingConnection;
-            const result=await action(tx,input,now);
-            if(auth.expires_at<=now())throw fail(401,'请重新登录星轨。');
-            return result;
-          }
-          return savePublishingLabels(tx,input,()=>{
-            if(auth.expires_at<=now())throw fail(401,'请重新登录星轨。');
-          });
+        return json(200,await saveWithSession((tx,sessionTime)=>{
+          if(pathname==='/api/v1/publishing/labels')return savePublishingLabels(tx,input,sessionTime);
+          const action=pathname==='/api/v1/publishing/receipts'?changePostingReceipt:
+            pathname==='/api/v1/publishing/times'?changePostingTime:changePublishingConnection;
+          return action(tx,input,now);
         }));
       }
       if(pathname==='/api/v1/products')return await replyRead(productPage(db,input));
@@ -705,16 +702,11 @@ export async function createOperationsService({db, webOrigin, username, password
       if (pathname === '/api/v1/finance/details') return await replyRead(financeDetails(db,input));
       if (pathname === '/api/v1/finance/mark') {
         if(!localMarkers)throw fail(403,'仅本机模拟服务支持人工标记。');
-        return json(200,await db.transaction(async tx=>{
-          const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
-          if(!auth)throw fail(401,'请重新登录星轨。');
-          return changeDepositMarker(tx,input,async (binding,revision)=> {
+        return json(200,await saveWithSession((tx,sessionTime)=>
+          changeDepositMarker(tx,input,async (binding,revision)=>{
             const keys=await lockBindingSites(tx,binding,revision);
-            const at=now();
-            if(Number(auth.expires_at)<=at)throw fail(401,'请重新登录星轨。');
-            return {keys,at};
-          });
-        }));
+            return {keys,at:sessionTime()};
+          })));
       }
       if (webLogin) {
         await authenticate(input);
@@ -730,9 +722,12 @@ export async function createOperationsService({db, webOrigin, username, password
         // Keep only the latest code on the issuing session. Web logout revokes any unclaimed code.
         const handoff = token();
         const stamp = now();
-        const {rows} = await db.query(`UPDATE operations_sessions SET handoff_digest = $1, handoff_expires_at = $2
-          WHERE digest = $3 AND expires_at > $4 RETURNING 1`, [hash(handoff), stamp + handoffLifetime, hash(cookie), stamp]);
-        if (!rows.length) throw fail(401, '请登录星轨运营中心。');
+        await db.transaction(async tx => {
+          const {rows:[issued]} = await tx.query(`UPDATE operations_sessions SET handoff_digest = $1, handoff_expires_at = $2
+            WHERE digest = $3 AND expires_at > $4 RETURNING expires_at`, [hash(handoff), stamp + handoffLifetime, hash(cookie), stamp]);
+          const at = now();
+          if (!(Number(issued?.expires_at) > at && stamp + handoffLifetime > at)) throw fail(401, '登录交接已失效，请重新登录。');
+        });
         return json(200, {handoff});
       }
       if (deviceHandoff) {
@@ -740,12 +735,19 @@ export async function createOperationsService({db, webOrigin, username, password
         if (typeof input?.handoff !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(input.handoff)) throw invalid();
         if (!input.browserId) throw fail(400, '浏览器标识无效。');
         const session = await db.transaction(async tx => {
-          // Concurrent exchanges race on this UPDATE. Only the winner may mint a device session.
-          const {rows} = await tx.query(`UPDATE operations_sessions SET handoff_digest = NULL, handoff_expires_at = NULL
-            WHERE handoff_digest = $1 AND handoff_expires_at > $2 AND expires_at > $2
-            RETURNING (SELECT username FROM operations_owner WHERE singleton = 1) AS username`, [hash(input.handoff), now()]);
-          if (!rows[0]?.username) throw invalid();
-          return startDeviceSession(tx, rows[0].username, input.browserId);
+          // Keep both deadlines under the same row lock until the device and
+          // its outstanding reads are settled. A late exchange rolls back both.
+          const digest = hash(input.handoff);
+          const {rows:[source]} = await tx.query(`SELECT handoff_expires_at, expires_at,
+            (SELECT username FROM operations_owner WHERE singleton = 1) AS username
+            FROM operations_sessions WHERE handoff_digest = $1 FOR UPDATE`, [digest]);
+          const deadline = Math.min(Number(source?.expires_at), Number(source?.handoff_expires_at));
+          if (!source?.username || !(deadline > now())) throw invalid();
+          await tx.query(`UPDATE operations_sessions SET handoff_digest = NULL, handoff_expires_at = NULL
+            WHERE handoff_digest = $1`, [digest]);
+          const result = await startDeviceSession(tx, source.username, input.browserId);
+          if (!(deadline > now())) throw invalid();
+          return result;
         });
         return json(200, session);
       }

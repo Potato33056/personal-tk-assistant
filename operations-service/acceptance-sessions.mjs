@@ -251,6 +251,77 @@ test('81–83: the website can read a saved shop independently and logout affect
   assert.deepEqual((await request('overview', await website())).data, saved);
 });
 
+function pauseSessionQuery(t,f) {
+  const transaction=f.db.transaction.bind(f.db);
+  const query=f.db.query.bind(f.db);
+  let pending;
+  const instrument=execute=>async (...args)=>{
+    const result=await execute(...args);
+    if(pending && args[0].includes(pending.sql)){
+      f.advance(pending.delay);
+      pending=null;
+    }
+    return result;
+  };
+  t.mock.method(f.db,'query',instrument(query));
+  t.mock.method(f.db,'transaction',fn=>transaction(tx=>fn({query:instrument(tx.query.bind(tx))})));
+  return async (sql,delay,operation)=>{
+    pending={sql,delay};
+    const result=await operation();
+    assert.equal(pending,null,'Did not reach '+sql);
+    return result;
+  };
+}
+
+test('37/84: a handoff that expires while being issued is not returned or saved',async t=>{
+  const f=await fixture(t);
+  const pause=pauseSessionQuery(t,f);
+  for(const delay of [60000,1]){
+    const web=await f.website();
+    if(delay===1)f.advance(day-1);
+    const result=await pause('SET handoff_digest = $1',delay,()=>f.request('handoff',web,{},[200,401]));
+    assert.equal(result.status,401);
+    assert.deepEqual(Object.keys(result.data),['error']);
+    const active=await f.db.query('SELECT 1 FROM operations_sessions WHERE handoff_digest IS NOT NULL');
+    assert.equal(active.rows.length,0);
+  }
+});
+
+for(const until of ['code','website']){
+  test('37/82–85: '+until+' expiry during exchange keeps the original login and unfinished shop read',async t=>{
+    const f=await fixture(t);
+    const browserId=randomUUID(),first=await f.device(browserId),other=await f.device();
+    const shop={sellerId:'9007199254740993109',bindingKey:'9007199254740993110TH',region:'TH',origin:'https://seller-th.tiktok.com',name:'模拟交接店'};
+    await f.request('device/shops/bind',first,{shop});
+    await f.request('device/health',first,{enabled:true});
+    const web=await f.website();
+    if(until==='website')f.advance(day-1);
+    const handoff=await f.issue(web);
+    if(until==='code')f.advance(59999);
+    const {data}=await f.request('device/sync/start',first,{shop,force:true});
+    assert.ok(data.sequence);
+    const state=async()=> (await f.db.query('SELECT sync_device,sync_sequence,started_at FROM operations_shops')).rows;
+    const before=await state();
+    assert.ok(before[0].sync_device);
+    const pause=pauseSessionQuery(t,f);
+    const response=await pause('UPDATE operations_shops SET sync_device = NULL',1,
+      ()=>f.request('device/handoff',extension,{browserId,handoff},[200,401]));
+    assert.equal(response.status,401);
+    assert.deepEqual(Object.keys(response.data),['error']);
+    assert.deepEqual(await state(),before);
+    await f.request('device/overview',first);
+    await f.request('device/overview',other);
+    await f.request('device/handoff',extension,{browserId,handoff},401);
+    const newWeb=await f.website();
+    const valid=await f.issue(newWeb);
+    const attempts=await Promise.all([1,2].map(()=>f.request('device/handoff',extension,{browserId,handoff:valid},[200,401])));
+    assert.deepEqual(attempts.map(x=>x.status).sort(),[200,401]);
+    await f.request('device/overview',first,undefined,401);
+    assert.equal((await state())[0].sync_device,null);
+    await f.request('device/overview',other);
+  });
+}
+
 test('37, 82–83: only the latest handoff per website session works, once and strictly before 60 seconds', async t => {
   const {request, website, device, issue, advance, restart} = await fixture(t);
   const web = await website();

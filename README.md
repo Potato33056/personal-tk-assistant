@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[保证金标记、账号分组和网页登录交接](notes/operations-same-account-handoff.md#ops-final-marker-session)在写入完成前核对原登录期限。过期保留原数据和任务。提取标记仅本机模拟使用，不会操作资金。
+
 [R27 本机测试整包](notes/operations-same-account-handoff.md#ops-r27-local)使用本机 18450 端口。按说明解压到新目录，可直接查看在途资金。切换到本机店铺操作模拟，登录模拟账号即可按当前筛选下载保证金、在途资金和违规记录三种星轨样表。原版 CSV 仍待核。
 
 [在途单店估值](notes/operations-same-account-handoff.md#ops-transit-values)与同币种小计均直接折算到分。回款按北京到账月统计，星轨样表保留原币和原始精度。

@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import {fixture} from './acceptance-fixture.mjs';
 import {HEALTH_BATCH_SIZE,operationsShopKey} from '../src/operations-model.js';
+import {depositRow,markRequest} from './web-money.js';
 
 const day=86_400_000;
 const shop={bindingKey:'9007199254740994134SG',sellerId:'9007199254740993234',name:'模拟延时店',
@@ -31,7 +32,7 @@ async function setup(t,options={}){
   t.mock.method(f.db,'transaction',fn=>tx(scope=>fn({
     async query(...args){
       const result=await scope.query(...args);
-      if(expiring&&args[0].includes(expiring)){
+      if(expiring&&args[0].includes(expiring.sql)&&--expiring.remaining===0){
         expiring=null;
         clock+=8*day;
       }
@@ -47,8 +48,8 @@ async function setup(t,options={}){
   };
   // Roll the test clock back only after the transaction has settled so an
   // independent control read can inspect the database with the same fixture.
-  const expires=async(route,headers,input,sql)=>{
-    expiring=sql;
+  const expires=async(route,headers,input,sql,remaining=1)=>{
+    expiring={sql,remaining};
     try{
       const result=await f.request(route,headers,input,[200,401]);
       assert.equal(expiring,null,route+' did not reach its write');
@@ -196,6 +197,90 @@ test('128/129/156/158: late product batches preserve count, sequence and the pen
   const receipt=await f.send('products/complete',finish);
   assert.equal(receipt.status,'completed');
   assert.deepEqual(await f.send('products/status',run),receipt);
+});
+
+test('84/141: expiry after a mark or undo leaves its version, ledger and the other site intact',async t=>{
+  const f=await setup(t,{origin:'http://127.0.0.1:18461'});
+  const other={...shop,bindingKey:'9007199254740994199MY',region:'MY',origin:'https://seller-my.tiktok.com'};
+  const web=await f.website();
+  const ledger={deposit:{observedAt,value:{deposit_currency:'USD',deposit_balance:'15.0000',
+    deposit_account:{opened:true,available_balance:'15.0000'},deposit_flows:[],deposit_refunds:[]}}};
+  for(const site of [shop,other]){
+    await f.send('shops/bind',{shop:site});
+    await f.db.query('UPDATE operations_shops SET summary=$1 WHERE shop_key=$2',[JSON.stringify(ledger),operationsShopKey(site)]);
+  }
+  const state=()=>f.state('SELECT shop_key,summary,deposit_mark_revision,deposit_mark_at FROM operations_shops ORDER BY shop_key');
+  const initial=await state();
+  for(const marked of [true,false]){
+    const before=await state();
+    const shops=(await f.overview()).shops;
+    const edit=markRequest(depositRow(shops.find(s=>s.key===key)));
+    assert.equal(edit.marked,marked);
+    await f.expires('finance/mark',f.web,edit,'UPDATE operations_shops SET deposit_mark_at');
+    assert.deepEqual(await state(),before);
+    assert.deepEqual((await f.request('overview',web)).data.shops,shops);
+    const result=(await f.request('finance/mark',web,edit)).data;
+    assert.equal(result.revision,marked?1:2);
+    assert.equal(result.markedAt,marked?observedAt:null);
+  }
+  for(const entry of await state()){
+    assert.deepEqual(entry.summary,ledger);
+    if(entry.shop_key!==key)assert.deepEqual(entry,initial.find(row=>row.shop_key===entry.shop_key));
+  }
+});
+
+test('84/194/198: expiry during a single edit or the last profile in a batch leaves all revisions unchanged',async t=>{
+  const f=await setup(t,{origin:'http://127.0.0.1:18440',publishSamples:true});
+  const web=await f.website();
+  const list=async()=> (await f.request('publishing/accounts',web)).data;
+  const before=await list();
+  const targets=before.accounts.slice(0,3).map(({key,revision})=>({key,revision}));
+  const single={action:'edit',targets:targets.slice(0,1),country:'JP',tags:['本机'],note:'测试备注'};
+  const batch={action:'tags',targets,tags:['复核']};
+  for(const input of [single,batch,{action:'country',targets,country:'JP'}]){
+    await f.expires('publishing/labels',f.web,input,'UPDATE operations_publish_samples SET label',input.targets.length);
+    assert.deepEqual(await list(),before);
+  }
+  const result=(await f.request('publishing/labels',web,batch)).data;
+  assert.deepEqual(result.saved,targets.map(({key,revision})=>({key,revision:revision+1})));
+  const after=await list();
+  assert.ok(after.accounts.slice(0,3).every(row=>row.tags.includes('复核')));
+  assert.deepEqual(after.accounts.slice(3),before.accounts.slice(3));
+  assert.deepEqual(after.available,before.available);
+});
+
+test('84/194/197/203: a late publishing operation preserves the original schedule, post and connection',async t=>{
+  const f=await setup(t,{origin:'http://127.0.0.1:18440',publishSamples:true});
+  const other=await f.website();
+  const send=async (route,input)=>(await f.request('publishing/'+route,other,input)).data;
+  const expires=(route,input,sql)=>f.expires('publishing/'+route,f.web,input,sql);
+  const before=await send('accounts');
+  const account='sample-orbit-th',revision=0,durationMs=4000;
+  const schedule={key:randomUUID(),account,revision,durationMs,zone:'TH',
+    value:'2026-12-15T08:00',instant:observedAt+3600000};
+  await expires('times',schedule,'INSERT INTO operations_publish_time_samples');
+  assert.deepEqual((await send('times')).items,[]);
+  assert.equal((await send('times',{key:schedule.key,id:schedule.key,review:true})).state,'notApplied');
+  const created=await send('times',{...schedule,key:randomUUID()});
+  const cancel={key:created.key,id:randomUUID(),cancel:true};
+  await expires('times',cancel,'INSERT INTO operations_publish_time_checks');
+  assert.equal((await send('times',{key:cancel.key,id:cancel.id,review:true})).state,'notApplied');
+  const times=await send('times');
+  assert.deepEqual(times.items.map(row=>row.key),[created.key]);
+  const direct={id:randomUUID(),action:'direct',account,revision,source:'generated',item:'g-bag',durationMs,ai:true};
+  for(const input of [direct,{...direct,id:randomUUID(),action:'inbox',ai:null}]){
+    await expires('receipts',input,"SET state='recorded'");
+    assert.equal((await send('receipts',{action:'review',id:input.id})).state,'notApplied');
+  }
+  assert.deepEqual((await send('records')).local,[]);
+  const {post}=await send('receipts',{...direct,id:randomUUID()});
+  const remove={action:'remove',id:randomUUID(),target:post.id,publishId:post.publishId};
+  await expires('receipts',remove,"SET state='removed'");
+  assert.equal((await send('receipts',{action:'review',id:remove.id})).state,'notApplied');
+  await expires('connection',{key:account,action:'disconnect',revision},'SET connected=');
+  assert.deepEqual(await send('accounts'),before);
+  assert.deepEqual(await send('times'),times);
+  assert.deepEqual((await send('records')).local,[post]);
 });
 
 test('04/41/45: expiry rolls back a site link even when an ignored shop skips the read',async t=>{
