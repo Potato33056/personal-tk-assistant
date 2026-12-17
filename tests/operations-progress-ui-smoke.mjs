@@ -144,7 +144,10 @@ try{
   assert.ok(options.includes('R20 至 R21'));
   await find('#interval').selectOption({label:'R20 至 R21'});
   assert.deepEqual((await numbers()).slice(0,2),['64 → 64','0']);
-  assert.equal(options.at(-1),'R21 至 本次源码');
+  assert.ok(options.includes('R21 至 R22'));
+  await find('#interval').selectOption({label:'R21 至 R22'});
+  assert.deepEqual((await numbers()).slice(0,2),['64 → 64','0']);
+  assert.equal(options.at(-1),'R22 至 本次源码');
   await find('#interval').selectOption({label:'R15 至 R16'});
   assert.deepEqual((await numbers()).slice(0,2),['72 → 64','8']);
   const completedChanges=Number((await kind('revised').innerText()).split(' ').at(-1));
