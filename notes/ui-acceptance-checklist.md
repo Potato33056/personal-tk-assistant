@@ -4,6 +4,14 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-brand-proof"></a>
+
+## 2026-12-17 · 侵权商品来源、范围和状态
+
+- 本机 `reports/ops-1216-paired/t79-{public,search,order,evidence}.log`，逐项核对[官网公开演示](https://vi.91jiguang.com/tk/products)和[判罚库](https://vi.91jiguang.com/tk/penalty-library)。仅限公开演示文字，禁止下载和商家操作。
+- 商品列表、本机模拟库和只读助手 47 项通过。数据库切换同名词的有效范围，验证全局、分国和范围冲突、已忽略、改名失效和历史样本。来源样本不传店铺标识，徽标不带工单和范围。全量离线 1,443 项通过，0 跳过。工作簿 206 项一致。
+- 网页两轮各 38 项、422 组尺寸和 134 张截图。1440 像素宽屏四栏查看，320 像素窗口滚到最后一张工单，无横向截断。核对浅色、深色、键盘开启、退出回焦、未同步单和已有违规跳转。见 `reports/operations-web-ui/risk-{global-sources-light,multi-country-dark,brand-origin-dark}.png`。未验证私服品牌提取或真实工单主图。[范围与差异](operations-same-account-handoff.md#ops-brand-proof)。
+
 <a id="ops-r15-timed"></a>
 
 ## 2026-12-17 · R15 两组 15 小时通过

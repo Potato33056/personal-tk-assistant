@@ -58,6 +58,12 @@ export function installTableTools(host) {
   installShopPicker(host);
   host.addEventListener('error',event=>{
     if(event.target.matches?.('img[data-shop-avatar]'))event.target.remove();
+    if(event.target.matches?.('.catalog-evidence img,.web-catalog-image img')) {
+      const notice=document.createElement('span');
+      notice.className='catalog-no-image';
+      notice.textContent='主图未加载';
+      event.target.replaceWith(notice);
+    }
   },true);
   const tipTypes=['money','penalty','sync','keyword','brand','shop'];
   const tip=tipTypes.map(type=>'[data-'+type+'-tip]').join(',');

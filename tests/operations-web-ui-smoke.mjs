@@ -330,6 +330,27 @@ try {
   assert.equal(await activeDialog().locator('figure').count(),3);
   assert.match(await activeDialog().innerText(),/品牌词.*马来西亚.*的来源/);
   await page.keyboard.press('Escape');
+  {
+    await appearance('theme').selectOption('light');
+    await page.setViewportSize({width:1440,height:900});
+    const proof=el('[data-product=evidence]').nth(2);
+    await proof.focus();
+    await page.keyboard.press('Enter');
+    const dlg=activeDialog();
+    await shown(dlg);
+    const sources=dlg.locator('figure:not(:first-child)');
+    assert.equal(await sources.count(),3);
+    assert.ok((await sources.locator('b').allInnerTexts()).every(h=>h.includes('（全局）的来源')));
+    assert.deepEqual(await sources.locator('figcaption small').allInnerTexts(),['判罚国家 马来西亚','判罚国家 菲律宾','判罚国家 泰国']);
+    assert.match(await dlg.locator('figure').first().innerText(),/店铺站点 美国 · 在售/);
+    assert.ok(await sources.locator('p:last-child').evaluateAll(nodes=>
+      nodes.length===3&&nodes.every(n=>n.offsetHeight<2*parseFloat(getComputedStyle(n).lineHeight))));
+    assert.equal(await dlg.locator('figure').evaluateAll(nodes=>new Set(nodes.map(n=>n.offsetTop)).size),1);
+    await capture('risk-global-sources-light');
+    await page.keyboard.press('Escape');
+    assert.ok(await proof.evaluate(b=>document.activeElement===b));
+    await appearance('theme').selectOption('dark');
+  }
   const column=async i=>el('.catalog-table tbody tr td:nth-child('+i+')').allInnerTexts();
   const sortCycle=async (key,check,root='')=>{
     const header=el(root+'[data-sort='+key+']');
@@ -423,6 +444,31 @@ try {
   await el('[data-quick-filter=include][value="1"]').click();
   assert.deepEqual(await catalogCounts(),['未违规 9','已违规 7','仅看未下架 7','含已下架 7']);
   assert.equal((await column(5)).filter(t=>t==='未同步').length,1);
+  {
+    const unsynced=el('.catalog-table tbody tr').filter({hasText:'商品尚未同步'});
+    assert.equal(await unsynced.count(),1);
+    assert.match(await unsynced.innerText(),/违规记录中的商品信息/);
+    await unsynced.locator('[data-product=evidence]').click();
+    assert.match(await activeDialog().innerText(),/已被平台判罚[\s\S]*判罚国家 越南 · 未同步/);
+    assert.doesNotMatch(await activeDialog().innerText(),/在售|已下架/);
+    await page.keyboard.press('Escape');
+    const ph=el('[data-product=evidence]').nth(4);
+    await ph.click();
+    const cards=activeDialog().locator('figure');
+    assert.equal(await cards.count(),4);
+    assert.deepEqual(await cards.locator('figcaption small').allInnerTexts().then(txt=>txt.slice(1)),
+      ['判罚国家 美国','判罚国家 英国','判罚国家 菲律宾']);
+    assert.match(await cards.first().innerText(),/判罚国家 菲律宾 · 在售/);
+    await page.setViewportSize({width:320,height:768});
+    await overflow('risk-multi-country-dark',320);
+    await cards.last().scrollIntoViewIfNeeded();
+    assert.ok(await activeDialog().locator('.web-content').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+    await capture('risk-multi-country-dark');
+    await page.keyboard.press('Escape');
+    assert.ok(await ph.evaluate(b=>document.activeElement===b));
+    await page.setViewportSize({width:1440,height:900});
+    checks.push('163、164、172、173 全局词分列三地工单，判罚商品和样本区分国家，未同步商品保留来源，键盘关闭回焦');
+  }
   await el('[data-product=evidence]').first().click();
   assert.equal(await activeDialog().locator('h2').innerText(),'判罚原因和品牌词来源');
   assert.equal(await activeDialog().locator('figure').count(),3);

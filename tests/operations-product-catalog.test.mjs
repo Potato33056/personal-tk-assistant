@@ -7,7 +7,7 @@ import {catalogView,parseKeywordRows,riskTotals,importPersonalKeywords,linkedPen
 import {demoCatalog} from '../operations-service/web-product-demo.js';
 import {demoShops} from '../operations-service/web-demo.js';
 import {readView,pageUrl,websiteScope} from '../operations-service/web-filters.js';
-import {productMarkup} from '../operations-service/web-products.js';
+import {productAction,productMarkup} from '../operations-service/web-products.js';
 
 const now=Date.UTC(2026,11,15);
 const task={requestId:'infr_123456789',userScope:'mock-user',createdAt:now};
@@ -206,6 +206,58 @@ test('125/163/172 exact site and ticket; duplicate, unsupported and conflicting 
   assert.deepEqual(links.filter(t=>t.product_id==='P-PH-2').map(t=>t.record_id),['V-PH-2','V-PH-7']);
   assert.ok(!links.some(t=>t.record_id==='V-TH-0'));
   assert.deepEqual(examples.flatMap(site=>penaltyProductsFor(site,demo.products)),[]);
+});
+
+test('164/173 country of a comparison ticket never supplies the coverage of a brand match',()=>{
+  const sample={category:'知识产权',title:'<样本>',region:'MY',brand:'商品',brand_scope:'TH',seller_id:'not-visible'};
+  const proof={title:item.title,samples:[sample,{...sample,region:'PH'},{...sample,category:'其他'}]};
+  const mark=region=>({keyword:'商品',region,ignored:false});
+  const check=(marks,scope,expected)=>{
+    const product=productRisk(row('A',{},proof),[],marks);
+    assert.equal(product.samples.length,2);
+    assert.deepEqual(product.samples.map(t=>t.region),['MY','PH']);
+    assert.deepEqual(product.samples.map(t=>t.brand_scope),[scope,scope]);
+    assert.ok(product.samples.every(t=>!Object.hasOwn(t,'seller_id')));
+    const {body}=productAction(null,{catalog:{visible:[product]},shops:[{key:'A',region:'SG'}]},
+      {dataset:{product:'evidence',item:'0'}},{openDialog:(_h,_b,_t,body)=>({body})});
+    assert.ok(body.includes('品牌词「商品」（'+expected+'）的来源'));
+    assert.match(body,/店铺站点 新加坡[\s\S]*判罚国家 马来西亚[\s\S]*判罚国家 菲律宾/);
+    assert.doesNotMatch(body,/<样本>|not-visible|（马来西亚）|（菲律宾）|（泰国）/);
+    assert.equal(body.match(/没有主图/g)?.length,2);
+    assert.equal(body.match(/&lt;样本&gt;/g)?.length,2);
+  };
+  check([mark(null)],'global','全局');
+  check([mark('SG'),mark('SG')],'SG','新加坡');
+  check([mark(null),{...mark('SG'),ignored:true}],'global','全局');
+  for(const list of [[],[mark('MY')],[mark(null),mark('SG')],[mark(undefined)],[{...mark(null),ignored:true}]])
+    check(list,undefined,'范围待核');
+  assert.equal(productRisk(row('A',{title:'修改后'},proof),[],[mark(null)]).samples.length,0);
+  assert.equal(sample.brand_scope,'TH');
+});
+
+test('161–164/172/173 public risk example has separate ticket countries, global coverage and the unsynced penalty',()=>{
+  const shops=demoShops(now),data=demoCatalog(shops,now),risk=data.products.filter(p=>p.risk);
+  const matches=risk.filter(p=>p.samples.some(s=>s.brand));
+  assert.equal(risk.length,16);
+  assert.equal(risk.filter(p=>p.penalty).length,7);
+  assert.equal(risk.filter(p=>!p.catalog&&p.penalty).length,1);
+  assert.deepEqual(matches.map(p=>[p.key,p.samples.map(s=>s.brand_scope+':'+s.region)]),[
+    ['demo-MY',['MY:MY','MY:MY']],['demo-US',['global:MY','global:PH','global:TH']],
+    ['demo-TH',['TH:TH','TH:TH']],['demo-US',['US:US','US:US']],['demo-PH',['global:US','global:GB','global:PH']]
+  ]);
+  for(const p of matches)for(const sample of p.samples){
+    const mark=data.brands.find(b=>b.keyword===sample.brand&&!b.ignored);
+    assert.equal(sample.brand_scope,mark.region??'global');
+    if(!mark.region)assert.ok(mark.reason_tags.countries.includes(sample.region));
+  }
+  assert.deepEqual(risk.filter(p=>p.samples[0]&&!p.samples[0].brand).map(p=>p.samples[0].category),
+    ['知识产权','商品信息与资质','其他','知识产权','其他','其他']);
+  for(const [tab,n] of [['',3],['all',64]]){
+    const count=keyword=>catalogView(data,{page:'products',tab,keyword}).total;
+    assert.equal(count('  北美家居店  '),n);
+    assert.equal(count('P-US-100'),1);
+    for(const term of ['野径家居','EX-US','DEMO-US','马来西亚','手机配件','AI检测'])assert.equal(count(term),0,term);
+  }
 });
 
 test('161/162 site totals, pair counts and result filters have separate scopes',()=>{

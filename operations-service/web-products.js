@@ -42,7 +42,8 @@ export function picture(p) {
 function cell(p,i) {
   const image=picture(p);
   return `<div class="product-cell">${image?`<button type="button" aria-label="放大主图 · ${e(p.title)}" data-item="${i}" data-product="image">${image}</button>`:''}
-    <div><b>${e(p.title||'—')}</b><small>${e(p.product_id)}</small><small>${e(p.category_name||'—')}</small></div></div>`;
+    <div><b>${e(p.title||'—')}</b><small>${e(p.product_id)}</small>
+    ${!p.catalog&&p.penalty?'<small>商品尚未同步，当前显示违规记录中的商品信息</small>':'<small>'+e(p.category_name||'—')+'</small>'}</div></div>`;
 }
 function filters(scope,placeholder,choices) {
   const v=scope.view;
@@ -187,16 +188,23 @@ export function productMarkup(scope) {
   return `${notice}<div class="web-catalog">${scope.view.page==='products'?products(scope):scope.view.page==='keywords'?keywords(scope):brands(scope)}</div>`;
 }
 
+function sampleTitle(t) {
+  if(!t.brand)return '判罚库里的商品';
+  const scope=t.brand_scope==='global'?'全局':/^[A-Z]{2}$/.test(t.brand_scope)?regionName({region:t.brand_scope}):'范围待核';
+  return '品牌词「'+e(t.brand)+'」（'+e(scope)+'）的来源';
+}
 function evidence(p,shop) {
   const own=p.penalty;
+  const photo=t=>picture(t)||'<span class="catalog-no-image">没有主图</span>';
+  const region=own?.region?'判罚国家 '+regionName(own):'店铺站点 '+regionName(shop);
   const ticket=t=>`<p>判罚类别　${e(t.category||'—')}<br>原因　${e(t.reason||'—')}</p>
-    ${t.punishment?`<p>受到的处罚　${e(t.punishment)}</p>`:''}`;
-  const item=`<figure><b>${own?'我的商品 · 已被平台判罚':'我的商品'}</b>${picture(p)}
-    <figcaption>${e(p.title)}<small>${e(p.product_id)} · ${e(regionName(shop))} · ${state(p)}</small></figcaption>
+    ${t.punishment?`<p>处罚　${e(t.punishment)}</p>`:''}`;
+  const item=`<figure><b>${own?'我的商品 · 已被平台判罚':'我的商品'}</b>${photo(p)}
+    <figcaption>${e(p.title||'—')}<small>${e(p.product_id)} · ${e(region)} · ${state(p)}</small></figcaption>
     ${own?ticket(own):''}</figure>`;
   return `<div class="catalog-evidence">${item}${p.samples.map(t=>`<figure>
-    <b>${t.brand?'品牌词「'+e(t.brand)+'」'+(t.region?'（'+e(regionName(t))+'）':'')+'的来源':'判罚库里的商品'}</b>
-    ${picture(t)}<figcaption>${e(t.title)}<small>${e(regionName(t))}</small></figcaption>
+    <b>${sampleTitle(t)}</b>
+    ${photo(t)}<figcaption>${e(t.title)}<small>判罚国家 ${e(regionName(t))}</small></figcaption>
     ${ticket(t)}</figure>`).join('')}</div>`;
 }
 function previewKeywords(panel,draft) {

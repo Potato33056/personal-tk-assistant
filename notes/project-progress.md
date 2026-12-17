@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29、32。** [第六十八批，判罚来源](operations-same-account-handoff.md#ops-brand-proof)核对 16 件风险商品，区分品牌词适用范围、店铺站点与工单国家。记录公开演示与 2.6 公告冲突。晚于 R21。
+
 **2026-12-17 · 总表 29。** [R15 解压副本的两组 15 小时复验](operations-same-account-handoff.md#ops-r15-timed)均通过。关页验身份，商品首屏只刷新到期分项。实体双机仍待验。
 
 **2026-12-17 · 总表 29。** [第六十七批，违规记录的店铺检索](operations-same-account-handoff.md#ops-violation-shop-search)。可按原名、备注、店铺编号查违规，六页可按店互跳，已提交的条件控制星轨样表。晚于 R21。

@@ -324,6 +324,14 @@ test('159–174 owner keywords, risk signals, read scopes and revocation use sep
   await db.query("UPDATE operations_brands SET region='SG' WHERE NOT ignored");
   assert.equal((await page({level:'medium'})).total,1);
   assert.equal((await page({page:'penalty-library',region:'SG'})).total,1);
+  const sample={brand:items[0].title,category:'知识产权',title:'境外判罚',region:'MY',seller_id:'foreign',brand_scope:'TH'};
+  await db.query('INSERT INTO operations_product_evidence VALUES ($1,$2,$3)',
+    [scope.key,items[0].product_id,JSON.stringify({title:items[0].title,samples:[sample]})]);
+  const source=async()=> (await page({level:'medium'})).visible[0].samples[0];
+  assert.equal((await source()).brand_scope,'SG');
+  assert.equal((await source()).region,'MY');
+  assert.equal((await source()).seller_id,undefined);
+  assert.doesNotMatch(JSON.stringify(await risks()),/brand_scope|境外判罚|foreign/);
   // Changing active scope hides a country row, but never removes its
   // original ticket, nor allows the ignored global to shadow it later.
   await db.query('UPDATE operations_brands SET ignored=false WHERE region IS NULL');
@@ -333,7 +341,12 @@ test('159–174 owner keywords, risk signals, read scopes and revocation use sep
   assert.equal(covered.visible[0].region,null);
   assert.match(covered.visible[0].id,/^\d+$/);
   assert.equal((await library({region:'SG'})).total,0);
+  assert.equal((await source()).brand_scope,undefined);
+  await db.query("UPDATE operations_brands SET ignored=true WHERE region='SG'");
+  assert.equal((await source()).brand_scope,'global');
+  await db.query("UPDATE operations_brands SET ignored=false WHERE region='SG'");
   await db.query('UPDATE operations_brands SET ignored=true WHERE region IS NULL');
+  assert.equal((await source()).brand_scope,'SG');
   assert.equal((await library({status:'active',region:'SG'})).visible[0].occurrences,15);
   assert.equal((await library({status:'ignored',region:'global'})).total,1);
   assert.equal((await page({level:'medium'})).total,1);

@@ -232,6 +232,7 @@ main.operations {
 .operations .web-catalog-details:has(figure:nth-child(3)) { width:min(1020px,calc(100vw - 28px)) }
 .operations .catalog-evidence figure { display:grid; align-content:start; gap:12px; margin:0; overflow-wrap:anywhere }
 .operations .catalog-evidence :is(svg,img) { width:100%; height:210px; object-fit:contain }
+.operations .catalog-evidence .catalog-no-image { display:grid; place-items:center; height:210px; color:var(--muted); border:1px dashed var(--line); border-radius:8px }
 .operations .web-catalog-image :is(svg,img) { display:block; margin:auto; width:min(100%,560px); max-height:65vh; object-fit:contain }
 .operations .word-form,.operations .word-form label { display:grid; grid-template-columns:minmax(0,1fr); gap:10px }
 .operations .word-form :is(input,textarea) { min-width:0; max-width:100% }

@@ -58,10 +58,18 @@ export async function changeKeyword(tx,action,input,now) {
   fail(400,'缺少有效关键词 ID。');
 }
 
-function ticket(row) {
+function ticket(row,brandHits) {
   if(!row || !allowedReasons.has(row.category) || !clean(row.title))return null;
-  return {category:row.category,title:clean(row.title),image_url:image(row.image_url),
+  const entry={category:row.category,title:clean(row.title),image_url:image(row.image_url),
     region:clean(row.region),reason:clean(row.reason),punishment:clean(row.punishment),brand:clean(row.brand)};
+  if(entry.brand) {
+    // The ticket's country is evidence, not the coverage of the matched term.
+    // A historical sample can outlive its entry or match two current entries.
+    const scopes=new Set(brandHits.filter(b=>b.keyword===entry.brand).map(b=>b.region===null?'global':b.region));
+    const [scope]=scopes;
+    if(scopes.size===1 && (scope==='global'||/^[A-Z]{2}$/.test(scope)))entry.brand_scope=scope;
+  }
+  return entry;
 }
 
 function confirmed(item,evidence) {
@@ -91,8 +99,8 @@ export function productRisk(row,terms,marks) {
   const own=e.penalty||details[0];
   const penalty=own && numeric(own.record_id) && own.product_id===product_id && own.key===key ?
     {record_id:own.record_id,category:clean(own.category),reason:clean(own.reason),punishment:clean(own.punishment)}:null;
-  const samples=(Array.isArray(e.samples)?e.samples:[]).map(ticket).filter(Boolean);
   const brandHits=marks.filter(b=>!b.ignored && (!b.region||b.region===region) && b.keyword && title.includes(b.keyword));
+  const samples=(Array.isArray(e.samples)?e.samples:[]).map(r=>ticket(r,brandHits)).filter(Boolean);
   const wordHits=terms.filter(k=>k.keyword && title.includes(k.keyword) && keywordStatus(k).active);
   const check=e.check;
   // A standalone receipt needs a current listing to match. Missing values on

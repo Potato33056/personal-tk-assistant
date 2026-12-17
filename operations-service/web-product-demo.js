@@ -40,28 +40,50 @@ const risks=[
   {region:'US',model:4,high:true,brand:3,ticket:0,category:'知识产权'},
   {region:'TH',model:5,high:true,ticket:2,category:'商品安全与禁限售'},
   {region:'MY',model:1,high:true,ticket:2,category:'商品安全与禁限售'},
-  {region:'PH',model:3,high:true,brand:4,ticket:2,category:'知识产权'},
+  {region:'PH',model:3,high:true,brand:11,ticket:2,category:'知识产权'},
   {region:'VN',model:6,high:true,ticket:1,category:'知识产权'},
   {region:'ID',model:5,ticket:1,category:'商品信息与资质'}
 ];
+// These are the observed sources of the five brand matches in the public
+// demonstration. Only the examples carry this data. The service does not
+// use the public samples as candidates for new comparisons.
+const brandSources={
+  21:[['MY',25,'销售假冒商品'],['MY',10,'侵犯商标']],
+  1:[['MY',10,'侵犯商标'],['PH',15,'版权侵权投诉'],['TH',25,'侵犯商标']],
+  10:[['TH',10,'销售假冒商品'],['TH',15,'侵犯商标']],
+  3:[['US',10,'缺少品牌授权'],['US',15,'侵犯商标']],
+  11:[['US',15,'侵犯商标'],['GB',25,'侵犯商标'],['PH',10,'销售假冒商品']]
+};
+const comparisonSources={
+  'US:0':['知识产权','侵犯商标','扣健康分 10 分 · 商品冻结'],
+  'TH:1':['商品信息与资质','标题、主图与实物不符','商品冻结'],
+  'US:7':['其他','商品取消率过高','降曝光 · 联盟取消'],
+  'SG:0':['知识产权','侵犯商标','扣健康分 25 分 · 商品冻结'],
+  'PH:3':['其他','商品负面评价率过高','降曝光 · 联盟取消'],
+  'TH:4':['其他','商品取消率过高','降曝光 · 联盟取消']
+};
+function demoSources({brand,match,model,region},title) {
+  if(brand!=null)return brandSources[brand].map(([country,points,reason],index)=>({
+    title:title+' '+['基础款','套装','轻便款'][index],region:country,
+    category:'知识产权',reason,punishment:'扣健康分 '+points+' 分 · 商品冻结',
+    illustration:model,brand:labels[brand],brand_scope:brandStats[brand][0]??'global'
+  }));
+  if(!match)return [];
+  const [category,reason,punishment]=comparisonSources[region+':'+model];
+  return [{title:title+' 基础款',region,category,reason,punishment,illustration:model,brand:''}];
+}
 function addRisk(item,example,shop) {
   const {model,brand,word,match,ai,high,ticket,category}=example;
   const [name,category_name]=models[model];
   const record=shop.snapshot.violations.records[ticket];
   const prefix=labels[brand??word]||'蓝湾';
-  const points=brand==null?[10]:brand===10?[10,15]:[25,10];
-  const samples=match||brand!=null ? points.map((value,i)=>({
-    title:prefix+' '+name+' '+(i?'套装':'基础款'),region:shop.region,
-    category:'知识产权',reason:i||brand==null?'侵犯商标':'销售假冒商品',
-    punishment:'扣健康分 '+value+' 分 · 商品冻结',
-    illustration:model,brand:labels[brand]||''
-  })) : [];
+  const samples=demoSources(example,prefix+' '+name);
   Object.assign(item,{risk:true,title:prefix+' '+name,category_name,illustration:model,
     level:high?'high':'medium',samples,
     reasons:[match,labels[brand]&&'品牌词 '+prefix,labels[word]&&'违规词 '+prefix,ai&&'AI检测'].filter(Boolean)});
   if(record) {
     item.product_id=record.product_id;
-    item.penalty={record_id:record.record_id,category,reason:record.reason,punishment:record.punishment};
+    item.penalty={record_id:record.record_id,category,region:shop.region,reason:record.reason,punishment:record.punishment};
   }
 }
 

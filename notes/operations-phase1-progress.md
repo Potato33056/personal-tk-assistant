@@ -526,6 +526,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 验收覆盖同号跨站、空结果、手动改备注、浏览器回退和未提交的输入。模拟店按已提交的关键词下载全部匹配页。原 CSV 和地区字段用途仍待核。完成 142，未结 64。见[交接](operations-same-account-handoff.md#ops-violation-shop-search)与[验收](ui-acceptance-checklist.md#ops-violation-shop-search)。
 
+<a id="review-brand-proof"></a>
+
+## 第六十八批 · 品牌词范围和判罚国家
+
+关联 73、93、125，更新增补 163、164、165、172、173。复查官网侵权商品，9 件未违规、7 件已违规。5 件有品牌词来源，共 12 张工单。词适用的范围和工单所属国家分开显示。未做整店同步的商品保留判罚来源。
+
+公开演示的 6 张图文比对工单中有 4 张超出 2.6 公告所列类别，仅用于访客样例。服务仍按公告三类核取已给证据，不据此猜测私服筛选、提取模型或匹配阈值。完成 142，未结 64。见[交接](operations-same-account-handoff.md#ops-brand-proof)与[验收](ui-acceptance-checklist.md#ops-brand-proof)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |
