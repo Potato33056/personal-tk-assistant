@@ -157,8 +157,61 @@ export async function previewData({page,shot,fit,calls,tab,directory,hook}) {
   assert.ok(await download.isDisabled());
   assert.equal(await rows.count(),0);
   assert.deepEqual(downloads,[]);
+  for(const change of ['lastPage','report','scope']){
+    hook();
+    await at('[data-reload-videos]').click();
+    await status('已读 43 条');
+    let intercepted=false;
+    hook((input,reply)=>{
+      if(input.offset!==(change==='lastPage'?32:0))return;
+      const data=JSON.parse(reply.body);
+      if(change==='lastPage')data.entries.at(-1).views++;
+      if(change==='report')data.reports[0].views++;
+      if(change==='scope')data.version+='-changed';
+      reply.body=JSON.stringify(data);
+      intercepted=true;
+    });
+    await download.click();
+    await status('可见数据已发生变化');
+    assert.ok(intercepted);
+    assert.equal(await rows.count(),0);
+    assert.equal(await totals.count(),0);
+    assert.ok(await picker.isDisabled());
+    assert.ok(await download.isDisabled());
+    assert.deepEqual(downloads,[]);
+  }
   page.off('download',track);
   hook();
   await at('[data-reload-videos]').click();
   await status('已读 43 条');
+}
+
+// Read from a separate tab while the operator disconnects the original
+// selection. Re-fetching must not expand a single account to all accounts.
+export async function watchSelectedAccount(context,base){
+  const viewer=await context.newPage();
+  const at=s=>viewer.locator(s);
+  const status=text=>at('.pub-video-list [role=status]').filter({hasText:text}).waitFor();
+  const select=at('.pub-video-list select'),downloads=[];
+  viewer.on('download',d=>downloads.push(d));
+  await viewer.goto(base+'?tab=data');
+  await select.selectOption('sample-orbit-th');
+  await status('已读 32 条');
+  return async()=>{
+    try{
+      await at('[data-video-export]').click();
+      await status('可见数据已发生变化');
+      await at('[data-reload-videos]').click();
+      await status('原先选择的账号已断开');
+      assert.equal(await select.inputValue(),'');
+      assert.equal(await at('.pub-video-list option[value=sample-orbit-th]').count(),0);
+      assert.equal(await at('.pub-video-cards strong,[data-video-results] tr').count(),0);
+      assert.ok(await at('[data-video-export]').isDisabled());
+      await select.selectOption('sample-orbit-us');
+      await status('已读 11 条');
+      assert.deepEqual(await at('.pub-video-cards strong').allTextContents(),['850','2,420','11','8,320']);
+      assert.ok(await at('[data-video-export]').isEnabled());
+      assert.deepEqual(downloads,[]);
+    }finally{await viewer.close();}
+  };
 }

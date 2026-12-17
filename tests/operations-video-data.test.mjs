@@ -6,12 +6,12 @@ import {allowedProfiles,readVideoBatch,recentLimit,orderVideos,videoTotals} from
 import {videoWorkbook} from '../operations-service/web-video-workbook.js';
 
 const profiles=['th','us','restricted'].map((key,i)=>({
-  key,username:'demo_'+key,displayName:'同名号',statsReconnect:i===2,followers:100,likes:200,videos:2
+  key,revision:0,username:'demo_'+key,displayName:'同名号',statsReconnect:i===2,followers:100,likes:200,videos:2
 }));
 const first={owner:'th',key:'01',caption:'=1 + <b>&🍋\u0000',createdAt:Date.UTC(2026,11,16,16),durationSec:14,
   views:0,likes:0,comments:0,shares:null,shareUrl:'https://example.invalid/th',cover:0};
 const second={...first,owner:'us',caption:'@user',views:20,shares:0,shareUrl:'',cover:null};
-const input={sample:true,version:'a.b',account:'all',offset:0,entries:[first,second],done:true,total:2,reports:[]};
+const input={sample:true,version:'th-0.us-0',account:'all',offset:0,entries:[first,second],done:true,total:2,reports:[]};
 const read=(obj={})=>readVideoBatch(null,{...input,...obj},profiles,'all');
 
 test('201: only the opted-in, authenticated website can read any sample videos',async t=>{
@@ -44,6 +44,34 @@ test('201: only the opted-in, authenticated website can read any sample videos',
   assert.equal((await collect('sample-food')).totals.views,null);
   f.advance(86400000);
   await items('all',0,401);
+});
+test('194/201/206: an earlier roster cannot supply totals after another window disconnects or re-connects a profile',async t=>{
+  const f=await fixture(t,{origin:'http://127.0.0.1',publishSamples:true});
+  const a=await f.website(),b=await f.website();
+  const profiles=async()=>(await f.request('publishing/accounts',a)).data;
+  const page=async(account='all',offset=0)=>(await f.request('publishing/videos',a,{account,offset})).data;
+  const {accounts:old}=await profiles();
+  const {key,revision}=old.find(r=>r.key==='sample-orbit-th');
+  const before=readVideoBatch(null,await page(),old,'all');
+  const single=await page('sample-orbit-us');
+  await f.request('publishing/connection',b,{action:'disconnect',key,revision});
+  const first=await page(),current=await profiles();
+  assert.throws(()=>readVideoBatch(null,first,old,'all'),{status:409});
+  const remaining=readVideoBatch(null,first,current.accounts,'all');
+  assert.equal(remaining.totals.followers,850);
+  assert.equal(remaining.totals.videos,11);
+  assert.equal(remaining.totals.views,8320);
+  assert.equal(remaining.entries.length,11);
+  assert.deepEqual(readVideoBatch(null,await page('sample-orbit-us'),old,'sample-orbit-us'),
+    readVideoBatch(null,single,old,'sample-orbit-us'));
+  const choice=current.available.find(r=>r.key===key);
+  await f.request('publishing/connection',b,{action:'connect',key,revision:choice.revision});
+  const renewed=await page(),next=await page('all',16);
+  assert.throws(()=>readVideoBatch(null,renewed,old,'all'),{status:409});
+  assert.throws(()=>readVideoBatch(before,next,old,'all'),{status:409});
+  const latest=(await profiles()).accounts;
+  assert.throws(()=>readVideoBatch(before,next,latest,'all'),{status:409});
+  assert.equal(readVideoBatch(null,renewed,latest,'all').totals.followers,4450);
 });
 test('201: no sample data route on a normal local service',async t=>{
   const f=await fixture(t,{origin:'http://127.0.0.1',fixtureMode:false,publishSamples:true});

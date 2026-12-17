@@ -11,6 +11,15 @@ export function allowedProfiles(rows,account) {
   return rows.filter(r=>r.statsReconnect===false&&(account==='all'||r.key===account));
 }
 
+// The loopback service has a fixed roster. A disconnect followed by a new
+// connection can have exactly the same names, clips and counts as before.
+export function videoScope(profiles) {
+  if(profiles.some(p=>!integer(p.revision)))invalid();
+  return profiles.map(p=>p.key+'-'+p.revision).join('.');
+}
+
+const changed=()=>{throw Object.assign(new Error('可见数据已发生变化，请重新读取。'),{status:409});};
+
 export function orderVideos(videos,sort='createdAt',dir='desc') {
   const key=videoFields.has(sort)?sort:'createdAt';
   return [...videos].sort((a,b)=>{
@@ -39,12 +48,15 @@ export function videoTotals(profiles,reports){
 export function readVideoBatch(before,response,profiles,account) {
   const visible=allowedProfiles(profiles,account);
   const owners=new Map(visible.map(p=>[p.key,p]));
+  if(response?.sample===true&&response.account===account&&(
+      response.version!==videoScope(visible)||before&&(
+        before.version!==response.version||before.total!==response.total||
+        JSON.stringify(before.reports)!==JSON.stringify(response.reports))))changed();
   if(!visible.length||response?.sample!==true||response.account!==account||
       !Array.isArray(response.entries)||!Array.isArray(response.reports)||
       !integer(response.total)||response.total>owners.size*recentLimit||typeof response.done!=='boolean'||
       response.offset!==(before?.entries.length||0)||before?.done||
-      (before&&(before.account!==account||before.total!==response.total||before.version!==response.version||
-        JSON.stringify(before.reports)!==JSON.stringify(response.reports)))||
+      before&&before.account!==account||
       typeof response.version!=='string'||!response.version)invalid();
   const reports=response.reports;
   const checked=new Set();

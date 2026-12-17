@@ -261,7 +261,15 @@ export async function mountPublishing(root,tab,state,{request,openDialog,expired
       return;
     }
     if(tab==='accounts')accountList(ctx);
-    else if(tab==='data')state.disposePublishing=mountVideoStats(ctx,request);
+    else if(tab==='data')state.disposePublishing=mountVideoStats(ctx,request,async signal=>{
+      const fresh=await read();
+      if(signal.aborted||!root.isConnected)return;
+      state.disposePublishing?.();
+      state.disposePublishing=undefined;
+      ctx.rows=fresh;
+      ctx.available=available;
+      render();
+    });
     else {
       accountChooser(ctx);
       state.disposePublishing=mountVideoEditor(ctx);

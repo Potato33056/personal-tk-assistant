@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [运营中心第七十五批](operations-same-account-handoff.md#ops-publishing-scope)修复断开、重连后混算视频统计的问题。带图导出逐页复核，原选账号断开后须重新选择。仅本机模拟，晚于 R23。
+
 **2026-12-17 · 总表 29。** [运营中心第七十四批](operations-same-account-handoff.md#ops-health-list)复核健康页六卡、店群和未回复条件。保留站点、同步状态和搜索，区分普通差评率与商责差评率。
 
 **2026-12-17 · 总表 29。** [运营中心第七十三批](operations-same-account-handoff.md#ops-store-list)按官网店铺管理排列八列。星轨原有成长和同步六列可展开，已忽略、待同步与读取异常在主表直接显示。

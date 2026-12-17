@@ -1,5 +1,5 @@
 import {publishingProfiles} from './publishing-samples.mjs';
-import {allowedProfiles,orderVideos,recentLimit} from './web-video-data.js';
+import {allowedProfiles,orderVideos,recentLimit,videoScope} from './web-video-data.js';
 
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
 const daily=86400000;
@@ -36,6 +36,6 @@ export async function publishingVideos(db,input) {
   const all=orderVideos(profiles.flatMap(demoClips));
   if(offset>all.length)fail(409,'可见账号已变化，请重新读取。');
   const entries=all.slice(offset,offset+16);
-  const version=profiles.map(p=>p.key+'-'+p.revision).join('.');
+  const version=videoScope(profiles);
   return {sample:true,account,offset,reports,entries,done:offset+entries.length===all.length,total:all.length,version};
 }

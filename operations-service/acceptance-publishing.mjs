@@ -10,7 +10,7 @@ import {chromium,testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {createOperationsService} from './server.mjs';
 import {previewMedia} from '../tests/operations-publishing-media.mjs';
 import {previewSources} from '../tests/operations-publishing-sources.mjs';
-import {previewData} from '../tests/operations-publishing-data.mjs';
+import {previewData,watchSelectedAccount} from '../tests/operations-publishing-data.mjs';
 import {previewTiming} from '../tests/operations-publishing-timing.mjs';
 import {previewMusic} from '../tests/operations-publishing-music.mjs';
 
@@ -423,6 +423,7 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     }
     await at('dialog footer [data-close]').click();
     assert.deepEqual(connectionResults,[200]);
+    const checkStats=await watchSelectedAccount(context,base);
     const other=await context.newPage();
     await other.goto(base+'?tab=accounts');
     await ready(other);
@@ -437,6 +438,7 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     await status('账号资料已变化',other);
     await other.close();
     assert.deepEqual(connectionResults,[200,200,409]);
+    await checkStats();
     await reset.click();
     await at('[data-account-table]').filter({hasNotText:'@sample_orbit_th'}).waitFor();
     assert.equal(await at(table).count(),4);

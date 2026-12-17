@@ -65,12 +65,13 @@ function videoTable(entries,sort,dir,index) {
   return {content:table(heads,content,'视频数据','pub-table')+nav,selected};
 }
 
-export function mountVideoStats(ctx,request){
+export function mountVideoStats(ctx,request,reloadAccounts){
   const {body,rows,state,expired}=ctx;
-  let account=rows.some(r=>r.key===state.statsKey)?state.statsKey:'all';
+  let account=state.statsKey||'all';
+  if(account!=='all'&&!rows.some(r=>r.key===account))account='';
   body.innerHTML=`<section class="ops-panel web-list pub-video-list">
     <div class="web-between"><h3>视频数据</h3>
-      <div class="pub-filter"><select aria-label="看哪个账号">${[null,...rows].map(r=>accountOption(r,account)).join('')}</select>
+      <div class="pub-filter"><select aria-label="看哪个账号">${account?'':'<option value="" selected disabled>请选择账号</option>'}${[null,...rows].map(r=>accountOption(r,account)).join('')}</select>
         <button type="button" data-video-export disabled>导出表格</button></div>
     </div>
     <p class="pub-video-notes"></p>
@@ -82,7 +83,7 @@ export function mountVideoStats(ctx,request){
   const at=s=>body.querySelector(s);
   const feedback=at('[role=status]'),list=at('[data-video-results]'),cards=at('.pub-video-cards');
   const picker=at('select'),retry=at('[data-reload-videos]'),download=at('[data-video-export]');
-  let batch,sorted=[],sort='createdAt',dir='desc',page=1,active,exporting=false;
+  let batch,sorted=[],sort='createdAt',dir='desc',page=1,active,exporting=false,stale=false;
   const valid=op=>body.isConnected&&!op.signal.aborted&&active===op;
   const show=(message,error=false)=>{
     feedback.textContent=message;
@@ -91,6 +92,19 @@ export function mountVideoStats(ctx,request){
   const allowExport=()=>{
     download.disabled=exporting||!batch?.done||!batch.entries.length;
     download.title=exporting?'正在生成表格':batch?.done?'':'视频读完后才能导出';
+  };
+  const clearResults=()=>{
+    batch=null;sorted=[];page=1;
+    list.replaceChildren();cards.replaceChildren();allowExport();
+  };
+  const changed=()=>{
+    stale=true;
+    clearResults();
+    at('.pub-video-notes').textContent='';
+    picker.replaceChildren(new Option('请重新读取账号',''));
+    picker.disabled=true;
+    retry.textContent='重新读取';retry.hidden=false;
+    show('可见数据已发生变化，请重新读取。',true);
   };
   const paint=(control)=>{
     sorted=orderVideos(batch.entries,sort,dir);
@@ -112,8 +126,18 @@ export function mountVideoStats(ctx,request){
   const read=async()=>{
     active?.abort();active=new AbortController();
     const op=active;
-    exporting=false;batch=null;page=1;
-    list.replaceChildren();cards.replaceChildren();retry.hidden=true;allowExport();
+    exporting=false;retry.hidden=true;clearResults();
+    if(stale){
+      show('正在重新读取账号…');
+      try{await reloadAccounts(op.signal);}
+      catch(err){
+        if(!valid(op))return;
+        if(err.status===401)return expired();
+        show('暂时无法重新读取账号，请重试。',true);retry.hidden=false;
+      }
+      return;
+    }
+    if(!account){show('原先选择的账号已断开，请选择其他账号。');return;}
     const profiles=allowedProfiles(rows,account);
     const denied=rows.filter(r=>r.statsReconnect&&(account==='all'||r.key===account));
     at('.pub-video-notes').textContent=denied.length?
@@ -134,7 +158,7 @@ export function mountVideoStats(ctx,request){
     }catch(err){
       if(!valid(op))return;
       if(err.status===401)return expired();
-      if(err.status===403||err.status===409){list.replaceChildren();cards.replaceChildren();batch=null;}
+      if(err.status===403||err.status===409)return changed();
       show('未能读完视频，请重新读取。',true);retry.hidden=false;
     }
   };
@@ -163,12 +187,16 @@ export function mountVideoStats(ctx,request){
       if(!valid(op))return;
       // Check the signed-in scope again after encoding the images. Discard
       // a file that finished after sign-out or an account change.
-      const fresh=await request('publishing/videos',{account,offset:0});
-      if(!valid(op))return;
-      const first=readVideoBatch(null,fresh,rows,account);
-      if(first.version!==batch.version||first.total!==batch.total||
-         JSON.stringify(first.entries)!==JSON.stringify(batch.entries.slice(0,first.entries.length)))
-        throw Object.assign(new Error('账号数据已发生变化。'),{status:409});
+      let check;
+      do{
+        const offset=check?.entries.length||0;
+        const fresh=await request('publishing/videos',{account,offset});
+        if(!valid(op))return;
+        check=readVideoBatch(check,fresh,rows,account);
+        if(check.total!==batch.total||JSON.stringify(check.reports)!==JSON.stringify(batch.reports)||
+            JSON.stringify(check.entries.slice(offset))!==JSON.stringify(batch.entries.slice(offset,check.entries.length)))
+          return changed();
+      }while(!check.done);
       const link=document.createElement('a');
       link.href=URL.createObjectURL(blob);
       link.download='TikTok视频数据-'+when(Date.now()).slice(0,10)+'.xlsx';
@@ -178,10 +206,8 @@ export function mountVideoStats(ctx,request){
     }catch(err){
       if(!valid(op))return;
       if(err.status===401)return expired();
-      if(err.status===403||err.status===409){
-        list.replaceChildren();cards.replaceChildren();batch=null;retry.hidden=false;
-        show('可见数据已发生变化，请重新读取。',true);
-      }else show('表格未能导出，请重试。',true);
+      if(err.status===403||err.status===409)return changed();
+      show('表格未能导出，请重试。',true);
     }finally{
       if(valid(op)){exporting=false;allowExport();}
     }
@@ -204,5 +230,5 @@ export function mountVideoStats(ctx,request){
   download.addEventListener('click',exportVideos);
   retry.addEventListener('click',read);
   void read();
-  return ()=>active?.abort();
+  return ()=>{active?.abort();batch=null;sorted=[];};
 }
