@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[首次登录与跨页授权](notes/operations-same-account-handoff.md#ops-login-access)增加等待浏览器确认的提示。等待期间另一页已登录或退出时，旧申请失效，保留先登录的账号。
+
 [R19 更新整包](notes/operations-same-account-handoff.md#ops-r19-local)使用本机 18442 端口。解压后双击「启动本机运营中心.cmd」看资金和大盘。试忽略、移除忽略请用「启动本机店铺操作模拟.cmd」。模拟排期支持核对失联结果。
 
 [同账号查看模拟店](notes/operations-same-account-handoff.md#ops-preview-pair)已核对插件和网页的店铺身份、差评、忽略与还原，以及退出后的访问范围。离线进度页增加 R18 构建点，旧版整包保持原样。

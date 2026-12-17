@@ -107,6 +107,26 @@ test('a replaced or closed login tab cannot sign in and a pending page cannot re
   assert.equal(f.local.operationsAccountSession,undefined);
 });
 
+test('82/83/86: a queued sign-in from a previously empty plugin must not replace an account',async t=>{
+  const f=fixture(t);
+  const direct={type:'OPERATIONS_LOGIN',origin,username:'店员甲',password:'fixture',onlyWhenSignedOut:true};
+  const active={origin,username:'另一页登录',credential:'keep'};
+  f.local.operationsAccountSession=active;
+  await assert.rejects(f.send(direct,app),{status:409});
+  assert.equal(f.local.operationsAccountSession,active);
+  assert.deepEqual(f.requests,[]);
+  await f.send({type:'OPERATIONS_LOGOUT',accountOrigin:origin,accountUsername:active.username},app);
+  const attempts=await Promise.allSettled([f.send(direct,app),f.send({...direct,username:'店员乙'},app)]);
+  assert.deepEqual(attempts.map(x=>x.status),['fulfilled','rejected']);
+  assert.equal(attempts[1].reason.status,409);
+  assert.equal(f.requests.length,2);
+  assert.equal(f.requests[1].address,origin+'/api/v1/device/login');
+  const body=JSON.parse(f.requests[1].options.body);
+  assert.equal(body.username,'店员甲');
+  assert.equal(Object.hasOwn(body,'onlyWhenSignedOut'),false);
+  assert.equal(f.local.operationsAccountSession.username,'模拟账号');
+});
+
 async function grantFixture(t) {
   const current='授权甲', other='授权乙';
   const sender={...app,tab:{id:42,url:'https://seller.invalid/products'}};

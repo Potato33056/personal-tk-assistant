@@ -35,7 +35,7 @@ function init({shops,address}){
     switch(type){
       case 'CONTEXT': return ok({connected:true,platform:'tiktok',canReadProducts:true,epoch:8});
       case 'PANEL_STATE': return ok(null);
-      case 'OPERATIONS_CONNECTION':return ok({authenticated:state.authenticated,username:'演示账号',origin:address});
+      case 'OPERATIONS_CONNECTION':return ok({authenticated:state.authenticated,username:state.username||'演示账号',origin:address});
       case 'OPERATIONS_LOGIN':state.authenticated=true;return ok({});
       case 'OPERATIONS_OVERVIEW':
         if(state.grants && message.includeCurrentBinding) return ok({healthEnabled:false,shops,bindings:state.grants,currentBindingKey:state.current});
@@ -52,7 +52,11 @@ function init({shops,address}){
       default:state.errors.push(type);return {ok:false,error:type};
     }
   };
-  self.chrome={tabs:{create:async({url})=>{state.opened=url;}},permissions:{request:async()=>true},runtime:{id:'test',getURL:p=>address+'/'+p,getManifest:()=>({version:'0.2.118'}),
+  self.chrome={tabs:{create:async({url})=>{state.opened=url;}},permissions:{request:async({origins})=>{
+    if(!state.hold)return true;
+    state.originRequests=(state.originRequests||[]).concat(origins);
+    return new Promise(resolve=>{state.resolveAccess=resolve;});
+  }},runtime:{id:'test',getURL:p=>address+'/'+p,getManifest:()=>({version:'0.2.118'}),
     onMessage:{addListener(){}},sendMessage},storage:{local:{get:async()=>structuredClone(local),set:async changes=>{
       Object.assign(local,changes);
       listeners.forEach(fn=>fn(Object.fromEntries(Object.entries(changes).map(([k,newValue])=>[k,{newValue}])),'local'));
@@ -108,6 +112,62 @@ try{
   await el('[data-ops-action=website]').waitFor();
   assert.equal(await field.isEditable(),true);
   await capture('account-login');
+  const submit=el('[data-ops-login] button[type=submit]');
+  const website=el('[data-ops-action=website]');
+  const password=el('[data-ops-login] [name=password]');
+  const startGrant=async viaWebsite=>{
+    await page.evaluate(()=>{sample.hold=true;sample.resolveAccess=null;});
+    await field.fill('http://127.0.0.1:18442');
+    await password.fill('fixture-only');
+    await (viaWebsite?website:submit).click();
+    await page.waitForFunction(()=>!!sample.resolveAccess);
+    assert.equal(await password.inputValue(),'');
+    assert.equal(await submit.isDisabled(),true);
+    assert.equal(await website.isDisabled(),true);
+    assert.equal(await (viaWebsite?website:submit).innerText(),'等待授权…');
+    assert.match(await el('[data-ops-login] [role=status]').innerText(),viaWebsite?/确认访问权限.*网站登录页/:/确认访问权限.*提交登录信息/);
+    assert.equal(await page.evaluate(()=>sample.originRequests.at(-1)),'http://127.0.0.1:18442/*');
+  };
+  const authAttempts=()=>page.evaluate(()=>sample.actions.filter(t=>['OPERATIONS_OPEN_LOGIN','OPERATIONS_LOGIN'].includes(t)));
+  await startGrant(false);
+  await capture('account-access');
+  await page.evaluate(()=>sample.resolveAccess(false));
+  await el('[data-ops-login] .ops-error').filter({hasText:'访问权限未授予'}).waitFor();
+  assert.equal(await submit.isEnabled(),true);
+  assert.equal(await password.inputValue(),'');
+  assert.equal(await field.inputValue(),'http://127.0.0.1:18442');
+  assert.deepEqual(await authAttempts(),[]);
+  // If sign-out invalidates the old grant and a user retries, a late result for
+  // the first request must neither fire a login nor unlock the second form.
+  await startGrant(true);
+  await page.evaluate(async()=>{
+    sample.oldGrant=sample.resolveAccess;
+    await chrome.storage.local.set({operationsAccountSession:null});
+  });
+  assert.equal(await submit.isEnabled(),true);
+  await startGrant(false);
+  await page.evaluate(()=>sample.oldGrant(true));
+  assert.equal(await submit.isDisabled(),true);
+  assert.deepEqual(await authAttempts(),[]);
+  await page.evaluate(()=>sample.resolveAccess(false));
+  await el('[data-ops-login] .ops-error').waitFor();
+  for(const viaWebsite of [false,true]){
+    await startGrant(viaWebsite);
+    assert.deepEqual(await authAttempts(),[]);
+    await page.evaluate(async()=>{
+      sample.authenticated=true;
+      sample.username='另一页账号';
+      await chrome.storage.local.set({operationsAccountSession:{username:sample.username}});
+    });
+    await el('.ops-profile').waitFor();
+    assert.equal(await el('[data-ops-action=logout]').isEnabled(),true);
+    await page.evaluate(()=>sample.resolveAccess(true));
+    await page.waitForFunction(()=>!document.querySelector('[data-ops-action=logout]')?.disabled);
+    assert.deepEqual(await authAttempts(),[],'a later browser grant must not submit stale credentials or open another sign-in page');
+    assert.equal(await el('.ops-profile dd').first().innerText(),'另一页账号');
+    await page.reload();
+    await website.waitFor();
+  }
   await el('[name=password]').fill('fixture-only');
   await el('[data-ops-login] button[type=submit]').click();
   await el('.ops-profile').waitFor();

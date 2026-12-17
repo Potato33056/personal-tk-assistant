@@ -87,7 +87,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
     host.textContent = '请在星轨扩展中登录运营中心。';
     return;
   }
-  let generation = 0, disposed = false, authorizing = false;
+  let generation = 0, disposed = false, authorizing = false, waitingAccess = null;
   const active = () => !disposed && host.isConnected;
   let account, data, view = {}, message = '', busy = false;
   const uncertainIgnore=new Set();
@@ -118,8 +118,8 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
     ${status()}
     <div class="operations-controls">
       ${health ? `<button type="button" data-ops-action="cancel" ${busy ? 'disabled' : ''}>取消</button>` : ''}
-      <button type="submit" class="primary" ${busy ? 'disabled' : ''}>${busy?'登录中…':'登录'}</button>
-      ${accountCenter ? `<button type="button" data-ops-action="website" ${busy ? 'disabled' : ''}>网站登录</button>` : ''}
+      <button type="submit" class="primary" ${busy ? 'disabled' : ''}>${!busy || waitingAccess?.website ? '登录' : waitingAccess ? '等待授权…' : '登录中…'}</button>
+      ${accountCenter ? `<button type="button" data-ops-action="website" ${busy ? 'disabled' : ''}>${waitingAccess?.website ? '等待授权…' : '网站登录'}</button>` : ''}
     </div></form>`;
   const status = () => `<p data-ops-status role="status" class="${isError?'ops-error':''}">${e(message)}</p>`;
   function render() {
@@ -345,14 +345,6 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         confirmLogout = false;
         render();
         await accountRequest('LOGOUT'); clearView(); break;
-      case 'website': {
-        const origin = normalizeOperationsOrigin(lastOrigin);
-        if (!await chrome.permissions.request({origins: [origin + '/*']})) throw new Error('运营中心访问权限未授予。');
-        if (!active()) return;
-        await request('OPEN_LOGIN', {origin});
-        message = '请在新打开的网页完成登录，成功后插件会自动登录。';
-        break;
-      }
       case 'sync': {
         const {shop, alreadyBound} = await accountRequest('CURRENT_SHOP');
         if (!active()) return;
@@ -405,24 +397,57 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
     if (!event.target.hasAttribute('data-ops-login')) return;
     event.preventDefault();
     if (busy) return;
-    const fields = Object.fromEntries(new FormData(event.target));
-    lastOrigin = fields.origin;
-    lastUsername = fields.username;
-    event.target.elements.password.value = '';
-    busy = true; message = ''; isError = false; render();
+    await startLogin(event.target, false);
+  });
+  // The browser owns the permission prompt. A new session or a closed
+  // workspace invalidates the attempt even if that prompt resolves later.
+  function discardAccess() {
+    if (!waitingAccess) return;
+    waitingAccess.discarded = true;
+    waitingAccess.password = '';
+    waitingAccess = null;
+    busy = false;
+  }
+  async function startLogin(form, website) {
+    lastOrigin = form.elements.origin.value;
+    lastUsername = form.elements.username.value;
+    const username = lastUsername;
+    const attempt = {website, password: website ? '' : form.elements.password.value};
+    form.elements.password.value = '';
+    waitingAccess = attempt;
+    busy = true;
+    isError = false;
+    message = website ? '请在浏览器中确认访问权限，允许后将打开网站登录页。' :
+      '请在浏览器中确认访问权限，允许后才会提交登录信息。';
+    render();
     try {
-      const origin = normalizeOperationsOrigin(fields.origin);
-      if (!await chrome.permissions.request({origins: [origin + '/*']})) throw new Error('运营中心访问权限未授予。');
-      if (!active()) return;
+      const origin = normalizeOperationsOrigin(lastOrigin);
+      const allowed = await chrome.permissions.request({origins: [origin + '/*']});
+      if (attempt.discarded || !active()) return;
+      waitingAccess = null;
+      if (!allowed) throw new Error('运营中心访问权限未授予。');
+      if (website) {
+        await request('OPEN_LOGIN', {origin});
+        message = '请在新打开的网页完成登录，成功后插件会自动登录。';
+        return;
+      }
+      message = '';
+      render();
       authorizing = true;
-      try {await request('LOGIN', {origin, username: fields.username, password: fields.password});}
+      try {await request('LOGIN', {origin, username, password:attempt.password, onlyWhenSignedOut:true});}
       finally {authorizing = false;}
       if (showLogin) message = '已登录，请重试同步。';
       showLogin = false;
       await load();
-    } catch (error) {handleError(error);}
-    finally {busy = false; render();}
-  });
+    } catch (error) {
+      if (attempt.discarded || !active()) return;
+      handleError(error);
+      if (error.status === 409) await load().catch(handleError);
+    } finally {
+      attempt.password = '';
+      if (!attempt.discarded) {waitingAccess = null; busy = false; render();}
+    }
+  }
   host.addEventListener('click', async event => {
     const button = event.target.closest('button[type=button]');
     if (!button || busy) return;
@@ -451,8 +476,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
     if (!action) return;
     if (action === 'website') {
       if (!button.form.elements.origin.reportValidity()) return;
-      lastOrigin = button.form.elements.origin.value;
-      lastUsername = button.form.elements.username.value;
+      return startLogin(button.form, true);
     }
     busy = true; message = ''; isError = false; render();
     try {await doAction(action, button);}
@@ -471,6 +495,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   const changes = globalThis.chrome?.storage?.onChanged;
   function onSessionChange(update, area) {
     if (area !== 'local' || !Object.hasOwn(update, 'operationsAccountSession') || !active()) return;
+    discardAccess();
     generation++;
     clearView();
     showLogin = false;
@@ -480,7 +505,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
     if (update.operationsAccountSession.newValue && !authorizing) void load().catch(handleError).finally(render);
   }
   changes?.addListener(onSessionChange);
-  unmount = () => {disposed = true; generation++; changes?.removeListener(onSessionChange);};
+  unmount = () => {disposed = true; discardAccess(); generation++; changes?.removeListener(onSessionChange);};
   host.innerHTML = '<p role="status">正在核对星轨登录状态…</p>';
   void load().catch(handleError).finally(render);
 }

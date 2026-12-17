@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [第六十二批，首次登录](operations-same-account-handoff.md#ops-login-access)。等待浏览器授权时不发登录请求，其他页面先登录后原申请失效。四个插件页面只提交一次。完成 142，未结 64。
+
 **2026-12-17 · 总表 29。** [R19 本机模拟更新包](operations-same-account-handoff.md#ops-r19-local)。已复核模拟排期、插件与网页同号店铺和 R6～R18 升级。完成 142，未结 64。
 
 **2026-12-17 · 总表 29。** [模拟店同账号联测](operations-same-account-handoff.md#ops-preview-pair)。插件忽略、还原美国站后，网站未回复数 68 → 17 → 68。资金和历史一致。完成 142，未结 64。

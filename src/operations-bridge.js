@@ -408,8 +408,13 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       const allowed = await chrome.permissions.contains({origins: [origin + '/*']});
       if (!allowed) throw new Error('请授予星轨运营中心访问权限。');
       if (message.type === 'OPERATIONS_OPEN_LOGIN') return navigator.locks.request(authLock, () => openLogin(origin));
-      const connection = await navigator.locks.request(authLock, () =>
-        signIn(origin, 'login', {username: message.username, password: message.password}));
+      const connection = await navigator.locks.request(authLock, async () => {
+        // An empty login form may have been waiting for a permission prompt
+        // while a different tab finished signing in. Recheck under the lock.
+        if (message.onlyWhenSignedOut && await storedSession())
+          throw Object.assign(new Error('另一页面已登录，已保留当前账号。'), {status:409});
+        return signIn(origin, 'login', {username: message.username, password: message.password});
+      });
       void collectObserved(connection).catch(() => {});
       return {origin, username: connection.username};
     }
