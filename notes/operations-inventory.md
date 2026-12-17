@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第八十七批，2026-12-17。** [99 与 86、91](operations-same-account-handoff.md#ops-intro-demos)按公开功能介绍重验三主题。补互动和窄屏演示，仍按原编号计。安装地址与人工授权未结。
+
 **R25 本机更新，2026-12-17。** [使用与验收](operations-same-account-handoff.md#ops-r25-local)。从 3daab7c 打包，较 R24 复核 14 个未结项和 9 个已完成项。R8 剩下的 104 项中，40 项完成、15 项状态前进、其余 49 项补充证据或限制。仍有 64 项未结。
 
 **第八十六批，2026-12-17。** [手动同步与回执](operations-same-account-handoff.md#ops-manual-sync-receipt)复核 04、08、12、40、44、61、65、94。确认单次和分批保存后掉线均不自动重发，手机宽度及桌面已验。实体跨机和原站留存待核。142 项完成，64 项未结。
@@ -357,6 +359,7 @@
 | [第八十四批](operations-phase1-progress.md#review-mobile-menu) | 142 | 64 | 0 | 窄屏从左侧展开菜单，大盘五行待办收紧间距。保留外观和桌面布局，员工权限待核 |
 | [第八十五批](operations-phase1-progress.md#review-session-overview) | 142 | 64 | 0 | 核对同账号多端和无插件登录。查询期间原会话退出、到期或被替换时不再交付旧列表 |
 | [第八十六批](operations-phase1-progress.md#review-manual-receipt) | 142 | 64 | 0 | 绑定和同步分开提示。已验数据库保存后丢回执，刷新可核对结果，未重复提交 |
+| [第八十七批](operations-phase1-progress.md#review-intro-demos) | 142 | 64 | 0 | 按官网复核介绍页。补七个地球视角、四项安全检查和三币种示例，保留绑定指引 |
 
 <a id="remaining"></a>
 

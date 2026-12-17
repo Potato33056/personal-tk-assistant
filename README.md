@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[功能介绍](notes/operations-same-account-handoff.md#ops-intro-demos)进入 `/tk/intro` 默认收起完整菜单。可选示例站点，旋转地球，逐项查看店铺安全及分币种保证金。数字独立于账号店铺。点击左上角可展开菜单或返回数据大盘。保留绑定指引。此项在 R25 之后。
+
 [R25 本机测试更新整包](notes/operations-same-account-handoff.md#ops-r25-local)使用 18448 端口。从新目录运行「启动本机运营中心.cmd」。想导出星轨样表，先关闭访客窗口，再用「启动本机店铺操作模拟.cmd」。本版更新了插件和本机服务，增加同步回执保护，优化窄屏导航和旧评价读取。
 
 [手动同步提示](notes/operations-same-account-handoff.md#ops-manual-sync-receipt)把已绑定、同步已保存和结果待核对分开。遇到“未能确认”先刷新列表查看同步时间和明细。此项在 R24 之后更新。

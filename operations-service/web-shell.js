@@ -63,6 +63,9 @@ export function installShell(root) {
   const button=root.querySelector('[data-layout]');
   const desktop=matchMedia('(min-width:1025px)');
   const toggle=root.querySelector('[data-mobile-nav]');
+  const presentation=root.querySelector('[data-intro-menu]');
+  const back=root.querySelector('[data-intro-back]');
+  let compactIntro=false;
   toggle.innerHTML=icon('menu',20);
   // Keep the native selects and account controls. Icons only replace their
   // visual labels where the full text would wrap the toolbar onto extra rows.
@@ -108,7 +111,7 @@ export function installShell(root) {
   try {const saved=localStorage.getItem('xinggui.web.layout');if (['rail','fold'].includes(saved)) mode=saved;} catch {}
   function layout(save=false) {
     closeMenu();
-    const state=desktop.matches ? mode:'top';
+    const state=desktop.matches && !compactIntro ? mode:'top';
     const side=state!=='top';
     root.dataset.layout=state;
     if(save) {
@@ -119,7 +122,16 @@ export function installShell(root) {
     button.innerHTML=icon(side?'top':'rail');
     button.title=side?'切换顶部布局':'切换侧栏布局';
     button.setAttribute('aria-label',button.title);
-    toggle.hidden=desktop.matches||!slot.querySelector('.web-nav');
+    toggle.hidden=compactIntro||desktop.matches||!slot.querySelector('.web-nav');
+    presentation.hidden=root.dataset.view!=='intro';
+    back.hidden=!compactIntro;
+    root.toggleAttribute('data-intro-focus',compactIntro);
+    if(!presentation.hidden){
+      presentation.title=compactIntro?'展开完整菜单':'收起菜单进入全屏演示';
+      presentation.setAttribute('aria-label',presentation.title);
+      presentation.setAttribute('aria-expanded',String(!compactIntro));
+      presentation.innerHTML=icon(compactIntro?'menu':'close',18);
+    }
     for(const menu of slot.querySelectorAll('details')) menu.open=side||!desktop.matches;
     const fold=slot.querySelector('[data-rail-fold]');
     if(!fold) return;
@@ -128,6 +140,13 @@ export function installShell(root) {
     fold.innerHTML=icon('rail')+'<span>'+fold.title+'</span>';
   }
   desktop.addEventListener('change',()=>layout());
+  presentation.addEventListener('click',()=>{
+    if(root.dataset.view!=='intro')return;
+    dismiss(null);
+    compactIntro=!compactIntro;
+    layout();
+    if(!desktop.matches&&!compactIntro)toggle.click();
+  });
   button.addEventListener('click',()=>{mode=mode==='top'?'rail':'top'; layout(true);});
   slot.addEventListener('click',event=>{
     if(drawer && event.target.closest('a[href]') && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) closeMenu();
@@ -150,6 +169,7 @@ export function installShell(root) {
   });
   return (page,guest=false)=>{
     closeMenu();
+    if(page!=='intro'||root.dataset.view!==page)compactIntro=page==='intro';
     root.dataset.view=page||'login';
     slot.innerHTML=page?navigation(page,guest):'';
     tools.hidden=!page;

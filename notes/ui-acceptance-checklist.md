@@ -4,6 +4,14 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-intro-demos"></a>
+
+## 2026-12-17 · 功能介绍三主题
+
+- [交接及来源](operations-same-account-handoff.md#ops-intro-demos)。`reports/ops-1217-public/t98-overview-ready.png`、`t98-official-safety.png`、`t98-official-deposit.png` 和 390 像素宽度的官网截图用于比对。`reports/ops-1216-paired/t98-intro-motion.log` 记录自动步进、点击和悬停，URL 保持原页。
+- `node tests/operations-intro-ui-smoke.mjs` 用隔离浏览器拦截非本地请求。访客、空账号各验 1440、1366、1025、1024、820、768、390、320 像素宽度，三主题合计 48 组。检查侧栏偏好、当前菜单、44 像素触控、键盘、拖动、地形加载和缺失回退、安全轮播暂停、分币金额与链接。首轮 320 像素标题断词、装饰占位超宽已修。18 张截图见 `reports/operations-intro-ui/`。
+- `reports/ops-1216-paired/t98-*.log`。离线 1,471 项无跳过。`node tests/operations-web-ui-smoke.mjs` 49 项、469 组尺寸、165 张截图。`node --test operations-service/acceptance-menu.mjs` 17 项通过，覆盖访客与已登录菜单、原有首次引导、授权门槛、样表提醒和过期时拒绝返回明细。
+
 <a id="ops-r25-local"></a>
 
 ## 2026-12-17 · R25 解压件与旧版升级

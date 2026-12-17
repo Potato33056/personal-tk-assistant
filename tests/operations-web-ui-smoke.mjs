@@ -226,6 +226,8 @@ try {
   }
 
   async function open(pathname) {
+    const introMenu=el('[data-intro-menu][aria-expanded=false]');
+    if(await introMenu.isVisible())await introMenu.click();
     const menu=el('[data-mobile-nav]');
     if(await menu.isVisible() && !await el('.mobile-navigation[open]').count())await menu.click();
     if(!await nav(pathname).isVisible()) await nav(pathname).locator('xpath=ancestor::details/summary').click();
@@ -1372,11 +1374,12 @@ try {
   await open('/tk/intro');
   await el('[data-intro="2"]').click();
   await shown(el('.intro-feature article:visible').filter({hasText:'冻结'}));
+  await el('[data-intro="0"]').click();
   await el('[data-site="2"]').click();
   const globe=el('.intro-world svg');
-  const geometry=await globe.locator('path').getAttribute('d');
+  const geometry=await globe.locator('path.intro-grid').getAttribute('d');
   await globe.press('ArrowRight');
-  assert.notEqual(await globe.locator('path').getAttribute('d'),geometry);
+  assert.notEqual(await globe.locator('path.intro-grid').getAttribute('d'),geometry);
   await capture('intro-globe');
   await open('/tk/shops');
   for(const shelf of ['','1']){

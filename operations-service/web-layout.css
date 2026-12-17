@@ -624,21 +624,6 @@ main.operations {
 }
 .operations .web-product { font-size: 15px; font-weight: 600; line-height: 24px }
 .operations .web-advice { background: var(--soft); padding: var(--web-gap); border-radius: var(--xg-control-radius,7px) }
-.operations .intro-feature {
-  display: grid; grid-template-columns: 1fr 1fr; gap: var(--web-pad); padding: clamp(16px,4vw,56px); align-items: center;
-}
-.intro-text > h3 { margin-block: var(--web-pad); font-size: clamp(20px,2vw,28px); line-height: 1.4 }
-.intro-text article, .intro-example { margin-top: 24px }
-.intro-text p { color: var(--muted); padding-block: 8px 16px }
-.intro-example { background: var(--soft); padding: var(--web-gap); border-radius: var(--xg-control-radius) }
-.intro-example small { margin-bottom: 6px }
-.intro-world { text-align: center; min-width: 0 }
-.intro-world svg { width: min(100%,310px); touch-action: none; cursor: grab }
-.intro-world svg:active { cursor: grabbing }
-.intro-sphere { fill: var(--accent-wash); stroke: var(--accent) }
-.intro-grid { fill: none; stroke: var(--accent); stroke-opacity: .42 }
-.intro-node { fill: var(--good); stroke: var(--surface); stroke-width: 1.5px }
-.intro-world .operations-controls { justify-content: center; padding-top: 12px }
 
 @container ops (max-width: 1020px) {
   .operations .overview-pair,.operations .trend-grid { grid-template-columns: minmax(0,1fr) }
@@ -650,7 +635,6 @@ main.operations {
   .operations .web-filter-actions button { flex:1 }
   .operations .web-picker { grid-column:1/-1; width:100% }
   .operations .overview-cards, .operations .metrics-health.overview-cards { grid-template-columns: repeat(2,minmax(0,1fr)) }
-  .operations .intro-feature { grid-template-columns: minmax(0,1fr) }
   .operations .web-first { align-items: flex-start }
   .operations .web-first > div:first-of-type { flex-basis: 75% }
 }

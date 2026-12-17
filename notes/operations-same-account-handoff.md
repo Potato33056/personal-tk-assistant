@@ -1,5 +1,16 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-intro-demos"></a>
+
+## 2026-12-17 · 功能介绍的总览、店铺安全与保证金
+
+- 复核增补 99 和一期 86、91。原实现三段文字、经纬网和数字可切换，仍缺少[官网公开演示](https://vi.91jiguang.com/tk/intro)的主题细节。这批按 12 月 17 日未登录桌面和窄屏展示补齐交互。该页属网站证据，不据此推断插件 v3.3.2 的接口。
+- 进入 `/tk/intro` 收起全站菜单，返回或展开时沿用原布局偏好。总览两侧整卡能进入对应主题，地球可拖动和用方向键转动。六站与全球视角均有示例。店铺安全约 2.6 秒轮换一项，按编号或悬停可定位状态、评价、违规、侵权。四个入口分别到店铺管理、健康与评价、违规记录、侵权商品。
+- 保证金示例按美元、英镑、马币分开。美国示例 28,400 美元，冻结 1,200 美元，展示 95.8% 未冻结和 4.2% 冻结。独立示例不参与本人余额、待办和星轨样表。真实汇率、首次冻结时刻、原版 CSV 和权限范围仍按原条目待核。
+- 沿用星轨的主题、密度、图标和说明。为保留键盘与减少动态效果的使用方式，提供暂停，系统要求减少动态效果时手动切换。原来的登录、绑定、同步以及首次使用指引在下方。未增加商家读取、自动登录或交易操作。
+- 地形由 [Natural Earth 1:110m](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/) [公共领域数据](https://www.naturalearthdata.com/about/terms-of-use/)生成。将[源 GeoJSON](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson)存到本机，SHA-256 应为 `9e0729ee253ca7d7a5c4ae9395fb1902264c5377c52e224d13dd85010e2835d9`。在仓库根执行 `node .trellis/tasks/archive/2026-12/12-17-ops-intro-demos/land.mjs reports/ops-1217-public/ne_110m_land.geojson --check` 核对 127 个多边形、180 条纬带和 11,925 个点。生成器默认只写新文件。网页只在介绍页读取本机纬带，离线可用。
+- 见[验收](ui-acceptance-checklist.md#ops-intro-demos)。这次在 R25 打包之后，未替换已交付版本。
+
 <a id="ops-r25-local"></a>
 
 ## 2026-12-17 · R25 本机更新和旧版升级复核

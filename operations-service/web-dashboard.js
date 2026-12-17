@@ -489,13 +489,17 @@ function restrictedPage(view,guest,publishingSample,advertisingSample,adDetached
 export function renderWebsite(scope,{demo,empty,targets,guest=false,hasPluginSite=false,publishingSample=false,advertisingSample=false,adDetached=false}) {
   const page = scope.view.page;
   if(restrictedPages.has(page))return restrictedPage(scope.view,guest,publishingSample,advertisingSample,adDetached);
+  if(page==='intro')return `<div class="operations-results intro-page">
+    ${introduction()}
+    ${empty ? firstUse(demo,guest,hasPluginSite) : ''}
+  </div>`;
   return `<div class="operations-results">
     ${empty ? firstUse(demo,guest,hasPluginSite) : ''}
     <div class="web-title"><h2 tabindex="-1">${page==='products'&&scope.view.tab==='all'?'店铺商品':pages[page]}</h2>${demo?'<span>演示数据</span>':''}
       ${page==='shops'&&scope.shops.length?'<p class="web-store-about">点击店名可查看各项记录。顶部四项按在用店铺统计。搁置后保留绑定和历史，保证金照常同步，可在「已搁置」中还原。</p>':''}
       ${page==='health'&&scope.shops.length?healthHelp(scope):''}
       ${scope.view.shop ? '<a href="/tk/shops" data-ops-all>返回店铺列表</a>' : ''}</div>
-    ${['products','keywords','penalty-library'].includes(page)?productMarkup(scope):page==='intro' ? introduction() : ['deposits','funds'].includes(page) && scope.shops.length ? financePage(scope) :
+    ${['products','keywords','penalty-library'].includes(page)?productMarkup(scope):['deposits','funds'].includes(page) && scope.shops.length ? financePage(scope) :
       scope.shops.length ? (page==='home' ? overview(scope) : metricsBar(scope)) +
       list(scope, page === 'shops' && !demo && !empty ? targets : null) +
       '<p class="ops-foot">时间均为北京时间。待办仅计在用且未忽略店铺的已读记录。未同步的数值显示 —，未更新的店铺保留上次数据。</p>' : ''}

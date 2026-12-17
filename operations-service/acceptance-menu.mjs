@@ -100,6 +100,14 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await nav.waitFor();
   }
   async function checkMenu(path,guest=false) {
+    if(path==='/tk/intro'){
+      const toggle=page.locator('[data-intro-menu]');
+      await toggle.waitFor();
+      if(await toggle.getAttribute('aria-expanded')==='false'){
+        assert.equal(await nav.isVisible(),false);
+        await toggle.click();
+      }
+    }
     await nav.waitFor();
     const expected = guest ? guestMenu : menu;
     const links = await nav.locator('a:not([target])').evaluateAll(nodes => nodes.map(a=>[a.getAttribute('href'),a.textContent.trim()]));

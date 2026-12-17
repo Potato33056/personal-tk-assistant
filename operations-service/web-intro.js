@@ -1,25 +1,108 @@
-const sites=[['全球',100,20],['美国',-99,38],['英国',-3,53],['马来西亚',102,4],
-  ['印尼',113,-3],['泰国',101,15],['越南',107,16]];
-const notes=[
-  ['多店总览','在一个页面查看每家店的健康、违规、评价和资金。筛选店铺或站点可缩小范围。','/tk','进入数据大盘'],
-  ['店铺安全','从临期、严重违规和未回复差评进入明细。可申诉且 3 天内到期的记录会标红。','/tk/health','查看健康与评价'],
-  ['保证金','美元、英镑和马币分别汇总。进入店铺查看应缴、冻结、可提、流水和退款记录。','/tk/deposits','查看保证金管理']
+import {icon} from './web-shell.js';
+import {globeMarkup,installGlobe} from './web-intro-globe.js';
+
+// Fixed public examples. Never pass a shop snapshot or request merchant data here.
+const topics=[['home','总览'],['shield','店铺安全'],['funds','保证金']];
+const safety=[
+  ['shops','店铺状态','按状态找店','分开查看正常、限单、未出村、二审和封店的店铺。'],
+  ['health','健康与评价','核对健康分和差评','按店查看健康分、近 30 天差评和未回复的评价。'],
+  ['violations','违规与申诉','留意申诉期限','查看处罚和已有建议。可申诉且 3 天内到期的记录标红。'],
+  ['products','侵权商品','排查商品风险','查看图片、标题或品牌词匹配的疑似侵权商品。']
 ];
-export function introduction() {
-  return `<section class="ops-panel intro-feature">
-    <div class="intro-text"><small>星轨 · TK运营中心</small><h3>查看店铺风险和保证金</h3>
-      <div role="group" class="operations-controls web-shelf-tabs" aria-label="介绍主题">
-        ${['总览','店铺安全','保证金'].map((s,i)=>`<button type="button" data-intro="${i}" aria-pressed="${!i}">${s}</button>`).join('')}</div>
-      ${notes.map(([name,description,url,action],i)=>`<article ${i?'hidden':''}><h3>${name}</h3><p>${description}</p>
-        <a href="${url}">${action} →</a></article>`).join('')}
-      <div class="intro-example"><small>演示数据</small><b data-example></b></div>
-    </div>
-    <div class="intro-world"><svg viewBox="0 0 300 300" tabindex="0" aria-label="示例站点地球，按左右方向键旋转" role="img"></svg>
-      <small>拖动或按方向键旋转 · 仅展示示例站点</small>
-      <div class="operations-controls web-shelf-tabs" role="group" aria-label="选择示例站点">
-        ${sites.map(([name],i)=>`<button type="button" data-site="${i}" aria-pressed="${!i}">${name}</button>`).join('')}</div>
-    </div>
-  </section><section class="ops-panel web-intro">
+const deposits=[
+  ['funds','分币种查余额','按币种分别查看已同步的金额，未同步的店铺单独标明。'],
+  ['closed','核对封店冻结金额','区分封店冻结和未冻结的保证金，按店核对余额。'],
+  ['pending','查流水和退款进度','打开店铺明细查看收支和退款单。星轨样表导出仅限模拟店。']
+];
+const currencies=[
+  ['美元','USD','$28,400','美国','冻结 $1,200'],
+  ['英镑','GBP','£6,200','英国','未冻结'],
+  ['马币','MYR','RM14,500','马来西亚','冻结 RM800']
+];
+const examples=['在用 7 家 · 待处理违规 15 条 · 搁置 1 家','健康分 96.8 · 临期申诉 1 条 · 未回复差评 3 条',
+  'USD 28,400 · GBP 6,200 · MYR 14,500'];
+const hints=[
+  ['同步','在插件中登录并确认绑定'],['健康','先在健康与评价开启统计'],['申诉','3 天内到期标红'],
+  ['保证金','封店冻结金额单列'],['侵权','按商品查看疑似风险'],['站点','按国家或地区筛选店铺']
+];
+const number=i=>String(i+1).padStart(2,'0');
+function summary(i,caption,content,notes,more) {
+  const [key,title]=topics[i];
+  return `<button type="button" class="intro-summary" data-topic="${i}" aria-label="了解${title}">
+    <span class="intro-cap"><span class="intro-symbol">${icon(key,21)}</span>
+      <span><strong>${title}</strong><small>${caption}</small></span><small>演示数据</small></span>
+    ${content}
+    <span class="intro-notes">${notes.map(([name,detail])=>`<span><b>${name}</b><span>${detail}</span></span>`).join('')}</span>
+    <span class="intro-more">${more}<span aria-hidden="true">→</span></span></button>`;
+}
+function overview() {
+  const health=summary(1,'违规 · 申诉 · 差评',`
+    <span><span class="intro-amount">96.8<small> 分</small></span><small>店铺健康分</small></span>
+    <svg class="intro-trend" aria-hidden="true" viewBox="0 0 300 46" preserveAspectRatio="none">
+      <defs><linearGradient id="score-wash" x1="0" x2="0" y1="0" y2="1">
+        <stop stop-color="currentColor" stop-opacity=".18"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient>
+        <path id="score-line" d="M4 38C33 37 45 16 76 19S122 9 152 13S195 6 222 10S266 4 295 7"/></defs>
+      <path fill="url(#score-wash)" d="M4 38C33 37 45 16 76 19S122 9 152 13S195 6 222 10S266 4 295 7V46H4Z"/>
+      <use href="#score-line" fill="none" stroke="currentColor" stroke-width="2"/>
+      <circle cx="295" cy="7" r="4" fill="currentColor"/></svg>
+    <span class="intro-stats">${['待处理违规','临期申诉','未回复差评'].map((s,j)=>
+      `<span><small>${s}</small><b>${[2,1,3][j]} 条</b></span>`).join('')}</span>`,
+    [['店铺状态','正常、限单、二审、封店等'],['申诉提醒','3 天内到期标红'],['侵权商品','比对图片和标题']],'了解 4 项安全检查');
+  const money=summary(2,'余额 · 冻结 · 流水',`
+    <span><span class="intro-amount">${currencies[0][2]}</span><small>美国店铺保证金 · 美元</small></span>
+    <span class="intro-ratio"><small>未冻结 95.8%</small><small>封店冻结 4.2%</small></span>
+    <span class="intro-stats">${currencies.map(([name,code,amount])=>
+      `<span><small>${name} ${code}</small><b>${amount}</b></span>`).join('')}</span>`,
+    [['分币种','不同币种分开统计'],['封店冻结','单列冻结部分'],['收支流水','查看充值、扣款和提现']],'了解保证金明细');
+  return `<article class="intro-overview" aria-label="多店总览">${health}${globeMarkup()}${money}</article>`;
+}
+function spotlight(isSafety) {
+  const keys=isSafety?safety:deposits;
+  const title=isSafety?'从店铺状态查到申诉期限':'逐笔核对保证金和退款';
+  return `<div class="intro-details"><small>${isSafety?'店铺安全':'保证金'} · ${keys.length} 项</small>
+    <h3>${title}</h3>
+    ${keys.map(([key,...entry],i)=>{
+      const [name,description]=entry.slice(-2);
+      return `<a href="/tk/${isSafety?key:'deposits'}" ${isSafety?`data-safety-link="${i}"`:''}>
+        <small>${number(i)}</small><span class="intro-symbol">${icon(key,20)}</span>
+        <span><b>${name}</b><small>${description}</small></span><span aria-hidden="true">→</span></a>`;
+    }).join('')}
+  </div>`;
+}
+function security() {
+  return `<article class="intro-details-page" aria-label="店铺安全" hidden>
+    <div class="intro-radar">
+      <div class="intro-key"><small>演示数据</small><small>${icon('deadline',15)} 申诉 3 天内到期标红</small></div>
+      <div class="intro-orbits" aria-hidden="true">
+        <div class="intro-sweep"></div>
+        ${safety.map(([key,title],i)=>`<div class="intro-target" ${i?'hidden':''}>
+          ${icon(key,30)}<small>${i+1} / 4</small><b>${title}</b></div>`).join('')}
+      </div>
+      <div role="group" aria-label="安全检查演示" class="intro-steps">
+        ${safety.map(([,title],i)=>`<button type="button" data-step="${i}" aria-label="${title}" aria-pressed="${!i}">${number(i)}</button>`).join('')}
+        <button type="button" data-step-pause>暂停</button>
+      </div>
+    </div>${spotlight(true)}</article>`;
+}
+function deposit() {
+  return `<article class="intro-details-page intro-deposit" aria-label="保证金" hidden>
+    <div class="intro-flow">
+      <div class="intro-cards">${currencies.map(([label,code,value,site,state])=>
+        `<div><small>${label} ${code}</small><b>${value}</b><small>${site}店铺</small><small>${state}</small></div>`).join('')}</div>
+      <svg viewBox="0 0 600 144" preserveAspectRatio="none" aria-hidden="true">
+        <g fill="none" stroke-width="1.6">
+          <path d="M100 1 Q100 48 300 66 M300 1V66 M500 1 Q500 48 300 66"/>
+          <path d="M300 66 Q150 80 150 143" class="flow-free"/>
+          <path d="M300 66 Q450 80 450 143" class="flow-locked"/>
+        </g>
+        <circle cx="300" cy="66" r="10" stroke-width="2"/><circle cx="300" cy="66" r="4"/>
+      </svg>
+      <div class="intro-split"><span><small>美国店铺 · 未冻结</small><b>95.8%</b></span><span><small>美国店铺 · 封店冻结</small><b>4.2%</b></span></div>
+      <small>演示数据 · 占比仅按美元计算</small>
+    </div>${spotlight(false)}</article>`;
+}
+function guide() {
+  return `<section class="ops-panel web-intro">
     <h3>从绑定店铺到查看待办</h3>
     <ol>
       <li><strong>登录星轨插件</strong><p>在各店铺的浏览器使用同一个星轨账号。首次使用请在「健康与评价」开启健康统计。</p></li>
@@ -28,73 +111,66 @@ export function introduction() {
     </ol>
     <div class="operations-controls"><a href="/tk/health">健康与评价</a>查看健康分、近 30 天差评和回复情况。</div>
     <div class="operations-controls"><a href="/tk/violations">违规记录</a>查看申诉截止时间、处罚和已有的处理建议。3 天内到期的可申诉记录标红。</div>
+    <div class="operations-controls"><small>数据大盘示例</small><b data-example>${examples[0]}</b></div>
   </section>`;
+}
+export function introduction() {
+  return `<section class="intro-feature">
+    <div class="web-title"><b>星轨 · TK运营中心</b><h2 tabindex="-1">功能介绍</h2></div>
+    <h3><span>店铺安全</span>与<em>保证金</em>，<wbr>多店一起看</h3>
+    <p>在商家后台登录星轨插件并绑定店铺，<wbr>就能在这里查看同步的数据。</p>
+    <div role="group" class="intro-topics" aria-label="介绍主题">
+      ${topics.map(([key,s],i)=>`<button type="button" data-intro="${i}" aria-pressed="${!i}">${icon(key,16)}${s}</button>`).join('')}</div>
+    ${overview()}${security()}${deposit()}
+    <ul class="intro-hints" aria-label="使用提示">${hints.map(([name,hint])=>`<li><b>${name}</b>${hint}</li>`).join('')}</ul>
+    <div class="intro-links">${[['','进入数据大盘 →'],['/shops','店铺管理'],['/violations','违规记录'],['/products','侵权商品'],['/deposits','保证金管理']].map(
+      ([url,title])=>`<a href="/tk${url}">${title}</a>`).join('')}</div>
+  </section>${guide()}`;
 }
 
 export function mountGlobe(root) {
   const panel=root.querySelector('.intro-feature');
-  const globe=panel.querySelector('svg');
-  let lng=sites[0][1],lat=sites[0][2],start,topic=0,site=0;
-  const rad=Math.PI/180;
-  function project(lon,latitude) {
-    const a=(lon-lng)*rad,b=latitude*rad,c=lat*rad;
-    const z=Math.sin(b)*Math.sin(c)+Math.cos(b)*Math.cos(a)*Math.cos(c);
-    if(z<0) return null;
-    return [(150+134*Math.sin(a)*Math.cos(b)).toFixed(1),(150-134*(Math.sin(b)*Math.cos(c)-Math.cos(b)*Math.cos(a)*Math.sin(c))).toFixed(1)];
-  }
-  function curve(points) {
-    let on=false;
-    return points.map(([x,y])=>{
-      const point=project(x,y);
-      const next=point?(on?'L':'M')+point.join(','):'';
-      on=!!point;
-      return next;
-    }).join('');
-  }
-  function draw() {
-    lat=Math.min(80,Math.max(-80,lat));
-    const angles=Array.from({length:121},(_,i)=>-180+i*3);
-    const mesh=angles.filter(n=>n%30===0).map(a=>curve(angles.map(v=>[a,v/2]))+
-      (Math.abs(a)<90?curve(angles.map(v=>[v,a])):'')).join(' ');
-    const nodes=sites.slice(1).map(([name,x,y],i)=>{
-      const point=project(x,y);
-      if(!point) return '';
-      return `<circle cx="${point[0]}" cy="${point[1]}" r="${i+1===site?6:3}" class="intro-node"><title>${name}</title></circle>`;
+  const tabs=panel.querySelectorAll('[data-intro]');
+  const topics=panel.querySelectorAll('article');
+  const steps=panel.querySelectorAll('[data-step]');
+  const links=panel.querySelectorAll('[data-safety-link]');
+  const targets=panel.querySelectorAll('.intro-target');
+  const sweep=panel.querySelector('.intro-sweep');
+  const pause=panel.querySelector('[data-step-pause]');
+  let current=0;
+  function showStep(n){
+    current=n;
+    steps.forEach((b,i)=>{
+      b.setAttribute('aria-pressed',String(n===i));
+      targets[i].hidden=n!==i;
+      links[i].toggleAttribute('data-active',n===i);
     });
-    globe.innerHTML=`<circle cx="150" cy="150" r="134" class="intro-sphere"/><path d="${mesh}" class="intro-grid"/>${nodes.join('')}`;
-    panel.querySelector('[data-example]').textContent=['在用 7 家 · 待处理违规 15 条 · 搁置 1 家','健康分 96.8 · 临期申诉 1 条 · 未回复差评 3 条',
-      'USD 28,400 · GBP 6,200 · MYR 14,500'][topic];
   }
+  for(const [i,control] of [...steps.entries(),...links.entries()]){
+    const activate=()=>showStep(i);
+    control.addEventListener('pointerenter',activate);
+    control.addEventListener('focus',activate);
+    if(control.matches('button'))control.addEventListener('click',activate);
+  }
+  pause.addEventListener('click',()=>{
+    const paused=topics[1].toggleAttribute('data-paused');
+    pause.textContent=paused?'播放':'暂停';
+  });
+  sweep.addEventListener('animationiteration',()=>showStep((current+1)%steps.length));
+  showStep(0);
   panel.addEventListener('click',event=>{
-    const b=event.target.closest('[data-intro],[data-site]');
-    if(!b) return;
-    for(const button of b.parentNode.querySelectorAll('button')) button.setAttribute('aria-pressed',String(button===b));
-    if(b.hasAttribute('data-intro')) {
-      topic=Number(b.dataset.intro);
-      panel.querySelectorAll('article').forEach((a,i)=>a.hidden=i!==topic);
-    } else {
-      site=Number(b.dataset.site);
-      [,lng,lat]=sites[site];
+    const b=event.target.closest('[data-intro],[data-topic]');
+    if(!b)return;
+    const topic=Number(b.dataset.intro??b.dataset.topic);
+    tabs.forEach((tab,i)=>{
+      tab.setAttribute('aria-pressed',String(i===topic));
+      topics[i].hidden=i!==topic;
+    });
+    root.querySelector('[data-example]').textContent=examples[topic];
+    if(b.hasAttribute('data-topic')){
+      tabs[topic].focus({preventScroll:true});
+      panel.querySelector('.intro-topics').scrollIntoView({block:'nearest'});
     }
-    draw();
   });
-  globe.addEventListener('pointerdown',e=>{
-    globe.setPointerCapture(e.pointerId);
-    start={x:e.clientX,y:e.clientY,lng,lat};
-  });
-  globe.addEventListener('pointermove',e=>{
-    if(!start||!globe.hasPointerCapture(e.pointerId))return;
-    lng=start.lng-(e.clientX-start.x)*.6;
-    lat=start.lat+(e.clientY-start.y)*.6;
-    draw();
-  });
-  globe.addEventListener('lostpointercapture',()=>{start=null;});
-  globe.addEventListener('keydown',e=>{
-    if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return;
-    e.preventDefault();
-    lng+=e.key==='ArrowRight'?12:e.key==='ArrowLeft'?-12:0;
-    lat+=e.key==='ArrowUp'?10:e.key==='ArrowDown'?-10:0;
-    draw();
-  });
-  draw();
+  installGlobe(panel);
 }
