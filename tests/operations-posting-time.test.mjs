@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import {fixture} from '../operations-service/acceptance-fixture.mjs';
+import {timeResult} from '../operations-service/web-posting-list.js';
 import {checkSchedule,defaultZone,minimumLead,maximumLead,wallTime,postingChoices,postingInstant,postingZones,
   timePair} from '../operations-service/web-posting-time.js';
 
@@ -64,6 +65,21 @@ test('197: choose up to four local slots, skip the past and advance the calendar
   assert.equal(postingChoices('US-E',Date.UTC(2026,2,8,4,59))[0].value,'2026-03-08T07:00');
 });
 
+test('197: foreign, wrong-action and malformed schedule receipts cannot clear a pending operation',()=>{
+  const key=randomUUID(),create={key,id:key},cancel={key,id:randomUUID()};
+  const reply=(attempt,state)=>({sample:true,...attempt,state});
+  assert.match(timeResult(reply(create,'scheduled'),create),/已记录/);
+  assert.match(timeResult(reply(create,'gone'),create),/之后已取消/);
+  assert.match(timeResult(reply(cancel,'canceled'),cancel),/已取消/);
+  for(const attempt of [create,cancel]){
+    const ok=reply(attempt,'notApplied');
+    assert.match(timeResult(ok,attempt),/未执行/);
+    for(const corrupt of [null,{...ok,id:randomUUID()},{...ok,key:randomUUID()},{...ok,sample:false},
+      {...ok,state:'unknown'},reply(attempt,attempt===create?'canceled':'scheduled')])
+      assert.throws(()=>timeResult(corrupt,attempt),{uncertain:true});
+  }
+});
+
 test('197: an authenticated local schedule stores no content, permits one cancellation and never claims publication',async t=>{
   const f=await fixture(t,{origin:'http://127.0.0.1',publishSamples:true});
   const web=await f.website(),route='publishing/times';
@@ -105,9 +121,81 @@ test('197: an authenticated local schedule stores no content, permits one cancel
   await action(undefined,401);
   await action(item,401);
 });
+test('197: reviewing the original id stops a late create or cancellation without stopping intentional new schedules',async t=>{
+  const f=await fixture(t,{origin:'http://127.0.0.1',publishSamples:true});
+  let web=await f.website();
+  const action=async(body,status=200,headers=web)=>(await f.request('publishing/times',headers,body,status)).data;
+  const late=sample();
+  const check=({key,id=key})=>({key,id,review:true});
+  const receipt=({key,id=key},state)=>({sample:true,key,id,state});
+  await action(check(late),401,{origin:web.origin});
+  await action(check(late),403,await f.device());
+  await action({...check(late),caption:'private'},400);
+  await action({...check(late),id:null},400);
+  await action({...check(late),review:false},400);
+  assert.deepEqual(await action(check(late)),receipt(late,'notApplied'));
+  await f.restart();
+  await action(late,409);
+  const item=sample();
+  await action(item);
+  assert.deepEqual(await action(check(item)),receipt(item,'scheduled'));
+  assert.equal((await action()).items.length,1);
+
+  const lateCancel={key:item.key,id:randomUUID(),cancel:true};
+  assert.deepEqual(await action(check(lateCancel)),receipt(lateCancel,'notApplied'));
+  await action(lateCancel,409);
+  await action({...lateCancel,id:late.key},409);
+  await action({...lateCancel,id:item.key},400);
+  await action({...lateCancel,id:42},400);
+  await action({...lateCancel,id:randomUUID(),durationMs:3000},400);
+  assert.equal((await action()).items.length,1);
+  const cancel={key:item.key,id:randomUUID(),cancel:true};
+  const saved=await action(cancel);
+  assert.deepEqual(saved,{sample:true,key:item.key,id:cancel.id,canceled:true});
+  await f.restart();
+  assert.deepEqual(await action(cancel),saved);
+  assert.deepEqual(await action(check(cancel)),receipt(cancel,'canceled'));
+  assert.deepEqual(await action(check(item)),receipt(item,'gone'));
+  assert.deepEqual(await action(check(lateCancel)),receipt(lateCancel,'notApplied'));
+  await action({...cancel,key:late.key},409);
+  await action({...check(cancel),key:late.key},409);
+  await action({...item,key:cancel.id},409);
+  await action(item,409);
+  assert.deepEqual((await action()).items,[]);
+  f.advance(86400000);
+  await action(check(cancel),401);
+  web=await f.website();
+  assert.deepEqual(await action(check(cancel)),receipt(cancel,'canceled'));
+});
+
+test('197: the first of a schedule and its verification wins even after a page was refreshed',async t=>{
+  const f=await fixture(t,{origin:'http://127.0.0.1',publishSamples:true});
+  const web=await f.website(),route='publishing/times';
+  const send=(body,status=200)=>f.request(route,web,body,status);
+  for(const reviewFirst of [true,false]){
+    const draft=sample(),review={key:draft.key,id:draft.key,review:true};
+    const [read,write]=await (reviewFirst
+      ?Promise.all([send(review),send(draft,[200,409])])
+      :Promise.all([send(draft,[200,409]),send(review)]).then(([w,r])=>[r,w]));
+    const accepted=write.status===200;
+    assert.equal(read.data.state,accepted?'scheduled':'notApplied');
+    assert.equal((await send()).data.items.some(row=>row.key===draft.key),accepted);
+    assert.deepEqual((await send(review)).data,read.data);
+    if(accepted){
+      const cancel={key:draft.key,id:randomUUID(),cancel:true};
+      const lookup={key:draft.key,id:cancel.id,review:true};
+      const [removed,checked]=await Promise.all([send(cancel,[200,409]),send(lookup)]);
+      assert.equal(checked.data.state,removed.status===200?'canceled':'notApplied');
+      assert.equal((await send()).data.items.some(row=>row.key===draft.key),removed.status!==200);
+    }
+  }
+});
+
 test('197: time samples stay off without an opted-in loopback fixture',async t=>{
   const f=await fixture(t,{origin:'https://operations.invalid',publishSamples:true});
   const web=await f.website();
   await f.request('publishing/times',web,undefined,404);
   await f.request('publishing/times',web,sample(),404);
+  const key=randomUUID();
+  await f.request('publishing/times',web,{key,id:key,review:true},404);
 });

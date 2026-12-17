@@ -5,6 +5,7 @@ const fail=(status,message)=>{throw Object.assign(new Error(message),{status});}
 const matches=(obj,fields)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&
   fields.length===Object.keys(obj).length&&fields.every(k=>Object.hasOwn(obj,k));
 const shape=['key','account','revision','zone','value','instant','durationMs'];
+const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
 
 // The local exercise records only the selected clock time and a sample profile.
 // There is no media reference, caption, platform task or background publisher.
@@ -12,6 +13,10 @@ export async function seedPostingTimes(db){
   await db.exec(`CREATE TABLE IF NOT EXISTS operations_publish_time_samples (
     key uuid PRIMARY KEY, profile_key text NOT NULL REFERENCES operations_publish_samples(profile_key),
     zone text NOT NULL, instant bigint NOT NULL, duration_ms integer NOT NULL, canceled boolean NOT NULL DEFAULT false
+  );
+  CREATE TABLE IF NOT EXISTS operations_publish_time_checks (
+    id uuid PRIMARY KEY, target uuid NOT NULL, applied boolean NOT NULL,
+    CHECK (NOT applied OR id<>target)
   )`);
 }
 
@@ -26,18 +31,52 @@ export async function postingTimes(db,now){
   }))};
 }
 
+// Called with the same profile locks as the writer. Existing schedules are
+// their own receipts, including older rows. A lookup that beats a write
+// retires exactly that operation id, never the account or time slot.
+async function timeReceipt(tx,key,id,review) {
+  const {rows:[check]}=await tx.query('SELECT target,applied FROM operations_publish_time_checks WHERE id=$1',[id]);
+  const conflict=()=>fail(409,'本次操作编号已使用或停用，请核对模拟排期。');
+  const reply={sample:true,key,id};
+  if(check){
+    if(check.target!==key)conflict();
+    if(review)return {...reply,state:check.applied?'canceled':'notApplied'};
+    if(!check.applied)conflict();
+    return {...reply,canceled:true};
+  }
+  if(review||id!==key){
+    const {rows:[created]}=await tx.query('SELECT canceled FROM operations_publish_time_samples WHERE key=$1',[id]);
+    if(created){
+      if(id!==key)conflict();
+      return {...reply,state:created.canceled?'gone':'scheduled'};
+    }
+  }
+  if(!review)return null;
+  await tx.query('INSERT INTO operations_publish_time_checks (id,target,applied) VALUES ($1,$2,false)',[id,key]);
+  return {...reply,state:'notApplied'};
+}
+
 export async function changePostingTime(tx,input,now){
-  if(typeof input?.key!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(input.key))
-    fail(400,'请核对模拟排期。');
-  const removing=matches(input,['key','cancel'])&&input.cancel===true;
-  if(!removing&&!matches(input,shape))fail(400,'模拟排期信息不完整。');
+  if(!uuid(input?.key))fail(400,'请核对模拟排期。');
+  const review=matches(input,['key','id','review'])&&input.review===true&&uuid(input.id);
+  const tracked=matches(input,['key','id','cancel'])&&uuid(input.id)&&input.id!==input.key;
+  const removing=(tracked||matches(input,['key','cancel']))&&input.cancel===true;
+  if(!review&&!removing&&!matches(input,shape))fail(400,'模拟排期信息不完整。');
   const {key,account,revision,zone,value,instant,durationMs}=input;
   const {accounts}=await publishingProfiles(tx,true);
+  if(!removing||tracked){
+    const receipt=await timeReceipt(tx,key,input.id??key,review);
+    if(receipt)return receipt;
+  }
   const {rows:[found]}=await tx.query('SELECT * FROM operations_publish_time_samples WHERE key=$1 FOR UPDATE',[key]);
   if(removing){
     if(!found||!accounts.some(r=>r.key===found.profile_key&&!r.reconnect))fail(404,'未找到可取消的模拟排期。');
     if(found.canceled||Number(found.instant)<=now())fail(409,'排期已取消或已到时间，请核对最新列表。');
     await tx.query('UPDATE operations_publish_time_samples SET canceled=true WHERE key=$1',[key]);
+    if(tracked){
+      await tx.query('INSERT INTO operations_publish_time_checks (id,target,applied) VALUES ($1,$2,true)',[input.id,key]);
+      return {sample:true,key,id:input.id,canceled:true};
+    }
     return {sample:true,key,canceled:true};
   }
   const p=accounts.find(row=>row.key===account&&!row.reconnect);

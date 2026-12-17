@@ -197,20 +197,23 @@
 .operations .pub-times [role=status] { margin-block:10px }
 .operations .pub-times .pub-table td.pub-wrap:nth-child(3) { min-width:200px; max-width:340px }
 .operations .pub-times[hidden],.operations [data-time-error]:empty { display:none }
-.operations [data-personal-posts] { container-type:inline-size; min-width:0 }
+.operations .pub-times [data-time-pending]:not([hidden]) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:10px;
+}
+.operations :is([data-personal-posts],[data-post-rows]) { container-type:inline-size; min-width:0 }
 .operations [data-personal-posts] small { margin-top:4px }
 @container (max-width: 680px) {
-  .operations [data-personal-posts] :is(table,tbody,tr) { display:block; min-width:0; width:100% }
-  .operations [data-personal-posts] thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
-  .operations [data-personal-posts] tr { height:auto; padding-block:10px; border-top:1px solid var(--line) }
-  .operations .pub-times [data-personal-posts] .pub-table td:nth-child(n) {
+  .operations :is([data-personal-posts],[data-post-rows]) :is(table,tbody,tr) { display:block; min-width:0; width:100% }
+  .operations :is([data-personal-posts],[data-post-rows]) thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
+  .operations :is([data-personal-posts],[data-post-rows]) tr { height:auto; padding-block:10px; border-top:1px solid var(--line) }
+  .operations .pub-times :is([data-personal-posts],[data-post-rows]) .pub-table td:nth-child(n) {
     display:block; position:relative; white-space:normal; overflow-wrap:anywhere; width:auto;
     min-width:0; max-width:100%; height:auto; text-align:left; border:0; padding:5px 0 5px 70px;
   }
-  .operations [data-personal-posts] td[data-caption]::before {
+  .operations :is([data-personal-posts],[data-post-rows]) td[data-caption]::before {
     content:attr(data-caption); position:absolute; left:0; color:var(--muted)
   }
-  .operations .pub-times [data-personal-posts] .pub-table td:last-child { text-align:right }
+  .operations .pub-times :is([data-personal-posts],[data-post-rows]) .pub-table td:last-child { text-align:right }
 }
 .operations [data-time-error] { color:var(--danger) }
 .operations .pub-post-options { border-block:1px solid var(--line); padding-block:12px }

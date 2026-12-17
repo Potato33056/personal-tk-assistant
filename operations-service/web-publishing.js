@@ -216,6 +216,7 @@ function accountChooser(ctx) {
 }
 
 import {loadPostHistory} from './web-ad-posts.js';
+import {mountPostingList} from './web-posting-list.js';
 
 export async function mountPublishing(root,tab,state,{request,openDialog,expired,showHistory=false}) {
   if(state.pending)await state.pending;
@@ -245,11 +246,18 @@ export async function mountPublishing(root,tab,state,{request,openDialog,expired
     <p class="pub-status" tabindex="-1" role="status"></p><div class="pub-body"></div>`;
   const status=root.querySelector('[role=status]'),body=root.querySelector('.pub-body');
   const ctx={root,rows,state,openDialog,body,expired,recentTopics,request,available};
+  let detachedTimes;
   const render=()=>{
+    detachedTimes?.stop();
+    detachedTimes=undefined;
     body.oninput=body.onchange=body.onclick=null;
     if(!ctx.rows.length){
       disconnectedPanel(ctx);
-      if(showHistory&&tab!=='accounts'&&tab!=='data')loadPostHistory(ctx);
+      if(tab!=='accounts'&&tab!=='data'){
+        detachedTimes=mountPostingList(ctx);
+        state.disposePublishing=detachedTimes.stop;
+        if(showHistory)loadPostHistory(ctx);
+      }
       return;
     }
     if(tab==='accounts')accountList(ctx);

@@ -90,6 +90,10 @@ export function mountPostingControls(root,ctx,events){
   const read=(account,clip)=>{
     if(mode==='now')return {mode,label:ctx.receipts?'现在发 · 仅本机模拟':'现在发 · 仅本机预览'};
     if(mode==='inbox')return ctx.receipts?{mode,label:'草稿箱 · 仅本机模拟'}:null;
+    if(list.waiting()){
+      list.focus();
+      return null;
+    }
     let instant;
     try{instant=checkSchedule(local.value,zone.value,Date.now());}
     catch{tried=true;sync();local.focus();return null;}

@@ -24,6 +24,8 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   t.after(()=>db.close());
   const account={username:'publish-fixture',password:randomUUID()};
   let clockOffset=0,loseTime=false;
+  let holdTime=false,delayedTime;
+  const timeChanges=[];
   let losePost=false;
   const changes=[];
   const server=await createOperationsService({db,webOrigin:origin,...account,fixtureMode:true,publishSamples:true,
@@ -52,10 +54,20 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     // HTTP adds this header after the browser interception stage. The in-memory
     // listener must see the same length as the real loopback listener.
     if(input&&[publish+'video',publish+'cover'].includes(path))req.headers['content-length']??=String(input.length);
-    const reply=await new Promise(resolve=>{
+    const deliver=()=>new Promise(resolve=>{
       let status,headers;
       server.emit('request',req,{writeHead(code,h){status=code;headers=h;},end(body){resolve({status,headers,body});}});
     });
+    if(method==='POST'&&path===publish+'times'){
+      const data=JSON.parse(input);
+      timeChanges.push(data.review?'review':data.cancel?'cancel':'create');
+      if(holdTime){
+        holdTime=false;
+        delayedTime=deliver;
+        return route.abort('timedout');
+      }
+    }
+    const reply=await deliver();
     if(path===publish+'labels'){
       writes.push(reply.status);
       if(lose){lose=false;return route.abort('timedout');}
@@ -367,7 +379,9 @@ test('194/198: signed-in local publishing profile workflow without platform acce
       clockOffset+=delta;
       await page.clock.setFixedTime(new Date(Date.now()+clockOffset));
     };
-    await previewTiming({page,shot,fit,advance,loseReceipt:()=>{loseTime=true;}});
+    await previewTiming({page,shot,fit,advance,loseReceipt:()=>{loseTime=true;},
+      holdCreate:()=>{holdTime=true;},finishCreate:async()=>{assert.equal((await delayedTime()).status,409);}});
+    assert.deepEqual(timeChanges,['create','cancel','create','cancel','review','review','create','cancel','create','review']);
   });
   await t.test('201: load authorized accounts, sort and export all pages with pictures',async()=>{
     await previewData({page,shot,fit,calls,tab,directory,hook:fn=>{statsHook=fn;}});
@@ -453,11 +467,14 @@ test('194/198: signed-in local publishing profile workflow without platform acce
       await at('[data-connect-publisher]').waitFor();
       assert.equal(await at('[data-choose],[data-account]').count(),0);
     }
+    await at('[data-post-rows]').filter({hasText:'已断开的模拟账号'}).waitFor();
+    assert.equal(await at('[data-cancel-time]').count(),0);
     await shot('disconnected');
     await at('[data-connect-publisher]').click();
     await at('[data-provider-choice]').selectOption('sample-canvas');
     await confirm.click();
     await at('[data-choose=sample-canvas]').waitFor();
+    assert.equal(await at('[data-post-rows]').count(),1);
     assert.equal(await at('[data-choose]').count(),1);
     assert.equal(await at('[data-choose][aria-pressed=true]').count(),0);
     await tab('accounts');await ready(page);

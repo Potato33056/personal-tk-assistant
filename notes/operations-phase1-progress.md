@@ -470,6 +470,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 同时验证 89、93、123、138 和 152 对应网页与只读查询的范围。只读账户真实返回和授权撤销时点无新证据。累计完成 142 项，未结 64 项。见[使用说明](operations-read-sample.md)、[交接](operations-same-account-handoff.md#ops-read-todo)及[验收](ui-acceptance-checklist.md#ops-read-todo)。
 
+<a id="review-time-receipts"></a>
+
+## 第六十一批 · 模拟排期核对
+
+197 仍为部分实现。R18 中新建排期的请求可能晚于刷新返回，仅看空列表会误判。现在用原编号核对创建和取消。核对先到时停用原编号，刷新和切换外观都不重发。保留 18 个时区、5 分钟至 10 天的原校验和已有排期。
+
+这是星轨模拟环境的防重复保护。真实平台的排期接收、执行与回传待核，未对外上传或发布。累计完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-time-receipts)及[验收](ui-acceptance-checklist.md#ops-time-receipts)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

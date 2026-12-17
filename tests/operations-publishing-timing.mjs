@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {wallTime,timePair} from '../operations-service/web-posting-time.js';
 
-export async function previewTiming({page,shot,fit,advance,loseReceipt}){
+export async function previewTiming({page,shot,fit,advance,loseReceipt,holdCreate,finishCreate}){
   const at=s=>page.locator(s),mode=key=>at('[data-post-mode="'+key+'"]').click();
   const next=at('[data-next-video]'),dialog=at('dialog[open]'),action=at('[data-queue-time]');
   const local=at('[data-post-local]'),zone=at('[data-post-zone]');
@@ -118,6 +118,22 @@ export async function previewTiming({page,shot,fit,advance,loseReceipt}){
   assert.equal(await list.count(),0);
   await at('[data-read-times]').click();
   await message('没有模拟排期');
+  const check=at('[data-review-time]');
+  const held=()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem('xinggui.sample.schedule.pending')));
+  const pending=await held();
+  assert.deepEqual(Object.keys(pending).sort(),['id','key']);
+  assert.notEqual(pending.key,pending.id);
+  await set(wallTime(soon+10*60000,'US-W'));
+  await next.click();
+  assert.equal(await dialog.count(),0);
+  await check.waitFor();
+  loseReceipt();
+  await check.click();
+  await message('未能核对原操作');
+  assert.deepEqual(await held(),pending);
+  await check.click();
+  await message('本次模拟排期已取消');
+  assert.equal(await held(),null);
   await submit(soon+10*60000);
   await advance(16*60000);
   await at('[data-cancel-time]').click();
@@ -133,5 +149,48 @@ export async function previewTiming({page,shot,fit,advance,loseReceipt}){
   assert.ok(await dialog.getByRole('button',{name:'确认模拟直发'}).isEnabled());
   assert.equal(await dialog.locator('[data-confirm-time]').innerText(),'现在发 · 仅本机模拟');
   await back();
+  // An earlier refresh can be empty while a request has not reached the
+  // service yet. Only an explicit review may retire that operation id.
+  await mode('later');
+  await set(wallTime(soon+65*60000,'US-W'));
+  await next.click();
+  holdCreate();
+  await action.click();
+  await at('[data-time-error]').filter({hasText:'结果未确认'}).waitFor();
+  await back();
+  const heldCreate=await held();
+  assert.equal(heldCreate.key,heldCreate.id);
+  await page.reload();
+  await check.waitFor();
+  await list.filter({hasText:'已到时间'}).waitFor();
+  assert.deepEqual(await held(),heldCreate);
+  for(const [theme,density,width] of [['light','standard',1440],['dark','compact',320],['system','standard',390]]){
+    await page.setViewportSize({width,height:860});
+    await page.evaluate(([theme,density])=>{
+      for(const [name,value] of Object.entries({theme,density})){
+        const item=document.querySelector('#appearance [name="'+name+'"]');
+        item.value=value;
+        item.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+    },[theme,density]);
+    await fit();
+    const inline=await list.evaluate(row=>{
+      const viewport=row.closest('[data-post-rows]').getBoundingClientRect();
+      return [...row.cells].every(cell=>{
+        const box=cell.getBoundingClientRect();
+        return box.width>0&&box.left>=viewport.left-1&&box.right<=viewport.right+1&&cell.scrollWidth<=cell.clientWidth+1;
+      });
+    });
+    assert.ok(inline,'all five schedule fields fit without sideways scrolling at '+width);
+    await shot('post-time-pending-'+theme);
+    assert.deepEqual(await held(),heldCreate);
+  }
+  await check.click();
+  await message('原编号已停用');
+  await finishCreate();
+  assert.equal(await held(),null);
+  await at('[data-read-times]').click();
+  await message('仅列出本机模拟排期');
+  assert.equal(await list.count(),1);
   await page.setViewportSize({width:1440,height:900});
 }

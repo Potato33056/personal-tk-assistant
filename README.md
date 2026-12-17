@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[模拟定时发布](notes/operations-same-account-handoff.md#ops-time-receipts)出现结果待核对时，点「核对排期结果」。刷新列表不会再次提交。此修复在 R18 构建之后。
+
 [R18 本机测试包](notes/operations-same-account-handoff.md#ops-r18-local)可查看店铺搁置时间、评价回复和英国店的保证金及回款。完整解压到新目录，运行「启动本机运营中心.cmd」看访客演示。核对表的[未结依据](notes/operations-inventory.md#verification)同步到离线进度页。
 
 [未结的每一项还缺什么](notes/operations-inventory.md#verification)已按编号列出本机复查范围和需要补充的证据。离线进度页可选「还缺什么」或搜索，展开编号查看。
