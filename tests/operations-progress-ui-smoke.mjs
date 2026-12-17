@@ -132,22 +132,15 @@ try{
   assert.ok(options.includes('R14 至 R15'));
   assert.ok(options.includes('R15 至 R16'));
   assert.ok(options.includes('R16 至 R17'));
-  assert.ok(options.includes('R17 至 R18'));
-  await find('#interval').selectOption({label:'R17 至 R18'});
-  assert.deepEqual((await numbers()).slice(0,2),['64 → 64','0']);
-  assert.ok(options.includes('R18 至 R19'));
-  await find('#interval').selectOption({label:'R18 至 R19'});
-  assert.deepEqual((await numbers()).slice(0,2),['64 → 64','0']);
-  assert.ok(options.includes('R19 至 R20'));
-  await find('#interval').selectOption({label:'R19 至 R20'});
-  assert.deepEqual((await numbers()).slice(0,2),['64 → 64','0']);
-  assert.ok(options.includes('R20 至 R21'));
-  await find('#interval').selectOption({label:'R20 至 R21'});
-  assert.deepEqual((await numbers()).slice(0,2),['64 → 64','0']);
-  assert.ok(options.includes('R21 至 R22'));
-  await find('#interval').selectOption({label:'R21 至 R22'});
-  assert.deepEqual((await numbers()).slice(0,2),['64 → 64','0']);
-  assert.equal(options.at(-1),'R22 至 本次源码');
+  for(let v=17;v<23;v++){
+    const label=`R${v} 至 R${v+1}`;
+    assert.ok(options.includes(label));
+    await find('#interval').selectOption({label});
+    assert.deepEqual((await numbers()).slice(0,2),['64 → 64','0'],label);
+  }
+  assert.equal(options.at(-1),'R23 至 本次源码');
+  await find('#interval').selectOption({label:'R23 至 本次源码'});
+  assert.equal((await numbers())[0],`64 → ${unresolved}`);
   await find('#interval').selectOption({label:'R15 至 R16'});
   assert.deepEqual((await numbers()).slice(0,2),['72 → 64','8']);
   const completedChanges=Number((await kind('revised').innerText()).split(' ').at(-1));
