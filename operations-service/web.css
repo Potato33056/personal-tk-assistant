@@ -129,6 +129,15 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .operations .web-list .web-penalty { min-width: 100px; max-width: 180px }
 .operations .web-pages { color: var(--muted); font-size: 13px; padding: var(--xg-row-pad,12px) var(--web-pad); justify-content: flex-end }
 .web-pages span:has(button) { margin-right: auto }
+.web-page-numbers { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end;
+  gap: 4px; font-variant-numeric: tabular-nums }
+.web-page-numbers button { display: inline-grid; place-items: center; padding-inline: 7px;
+  min-width: var(--xg-control-height, 36px); flex: none }
+.web-page-numbers [data-page-prev]::before, .web-page-numbers [data-page-next]::before {
+  content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: translateX(1px) rotate(135deg) }
+.web-page-numbers [data-page-next]::before { transform: translateX(-1px) rotate(-45deg) }
+.web-page-numbers button:disabled { opacity: .5 }
 .operations .web-text { padding: 0 6px; color: var(--accent); background: none; border: none }
 .operations .web-dialog {
   width: min(720px,calc(100vw - 28px)); max-height: calc(100dvh - 32px);

@@ -1,6 +1,6 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {pageUrl,regionName,shopName} from './web-filters.js';
-import {table,sortButton,shopButton,when} from './web-table.js';
+import {table,sortButton,shopButton,when,pageButtons} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {tile} from './web-overview.js';
 import {keywordDraft,decodeKeywordFile,keywordStatus,importPersonalKeywords,keywordBatchSize,linkedPenaltyId,manualBrand} from './web-product-model.js';
@@ -53,8 +53,7 @@ function filters(scope,placeholder,choices) {
 }
 function footer({index,size,pageCount,total,unit}) {
   return `<footer class="web-pages"><span>共 ${total} ${unit}</span>
-    <button type="button" data-page-prev ${index<=1?'disabled':''}>上一页</button>${index} / ${pageCount}
-    <button type="button" data-page-next ${index>=pageCount?'disabled':''}>下一页</button>
+    ${pageButtons(index,pageCount)}
     ${select('size','每页条数',[20,50,100].map(n=>[String(n),n+' '+unit+'/页']),String(size))}</footer>`;
 }
 function panel(scope,controls,head,rows,label,note='') {

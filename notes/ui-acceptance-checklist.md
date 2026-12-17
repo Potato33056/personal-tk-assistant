@@ -4,6 +4,14 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-list-numbers"></a>
+
+## 2026-12-17 · 页码与分页边界
+
+- 独立未登录浏览器，仅访问公开演示，拦截写入、下载和跨站请求。[违规](https://vi.91jiguang.com/tk/violations)共 42 条，按 1、2、3、上一页显示 20、20、2、20 条，切每页 50 条再切 20 条回到第一页。[商品](https://vi.91jiguang.com/tk/products)全部 208 件，逐页核完 11 页，末页 8 件。筛出 112、125、147 件时分别有 6、7、8 页，从 8 页起显示省略号。第 6 页显示 1、…、5、6、7、…、11。
+- [保证金](https://vi.91jiguang.com/tk/deposits)、[在途](https://vi.91jiguang.com/tk/funds)、[店铺](https://vi.91jiguang.com/tk/shops)、[健康](https://vi.91jiguang.com/tk/health)、[词库](https://vi.91jiguang.com/tk/keywords)、[判罚库](https://vi.91jiguang.com/tk/penalty-library)可见当前页和前后页按钮。资金表点击国家列没有触发明细或弹窗。对照记录在本机 `reports/ops-1216-paired/t74-{pager,long,mid,edge}.log`。
+- 本机网页模拟 34 项通过，421 组尺寸，127 张截图。实测键盘、末页、重复点击、搜索草稿和在途翻页。离线测试 1,425 项通过，0 跳过。工作簿 206 行与逐项记录核对，未变更完成数。[操作说明](operations-same-account-handoff.md#ops-list-numbers)。
+
 <a id="ops-r20-local"></a>
 
 ## 2026-12-17 · R20 解压件复验

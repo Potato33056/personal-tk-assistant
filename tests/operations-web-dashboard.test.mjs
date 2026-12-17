@@ -6,8 +6,24 @@ import {reviewOverview,overview} from '../operations-service/web-overview.js';
 import {reviewRow,reviewReplyState,shopBoard} from '../operations-service/web-metrics.js';
 import {deadlineText,riskSeries} from '../operations-service/web-charts.js';
 import {renderWebsite} from '../operations-service/web-dashboard.js';
+import {pageButtons} from '../operations-service/web-table.js';
 
 const now=Date.parse('2026-12-14T16:00:01Z');
+test('numbered list buttons stay complete through seven pages and show only the neighbors, first and last thereafter',()=>{
+  for(const [index,count,expected] of [
+    [1,1,[1]], [2,3,[1,2,3]], [1,7,[1,2,3,4,5,6,7]], [1,8,[1,2,8]],
+    [3,11,[1,2,3,4,11]], [4,11,[1,3,4,5,11]], [6,11,[1,5,6,7,11]], [11,11,[1,10,11]],
+    [5000,1000000,[1,4999,5000,5001,1000000]]
+  ]) {
+    const html=pageButtons(index,count);
+    assert.deepEqual([...html.matchAll(/data-page-number="(\d+)"/g)].map(m=>Number(m[1])),expected);
+    assert.equal(html.match(/aria-current="page"/g)?.length,1);
+    assert.ok(html.includes('data-page-number="'+index+'" aria-current="page"'));
+    assert.equal(/data-page-prev[^>]*disabled/.test(html),index===1);
+    assert.equal(/data-page-next[^>]*disabled/.test(html),index===count);
+    assert.equal((html.match(/…/g)||[]).length,expected.filter((n,i)=>n-expected[i-1]>1).length);
+  }
+});
 const day=86400000;
 const samples=demoShops(now);
 const query=(list,page='home',options={},demo=false)=>websiteScope(list,

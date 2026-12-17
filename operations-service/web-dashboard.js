@@ -4,7 +4,7 @@ import {hasHealthRecords, hasOperatingLabels, healthScore, lastHealthSync, shopS
 import {pages, pageUrl, listSizes, regionName, shopName, appealFilterLabel, appealOptions, latestViolation, isPending, isSevere,
   punishments, matchesPenalty, violationReasons, knownAppeal, completeAppeals as hasCompleteAppeals} from './web-filters.js';
 import {penaltyOrder,violationCategory,violationTypeText} from './web-violation-groups.js';
-import {when, whenWithSeconds, label, shopButton, shopCell, table, sortButton} from './web-table.js';
+import {when, whenWithSeconds, label, shopButton, shopCell, table, sortButton, pageButtons} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {csvButton} from './web-csv.js';
 import {financePage} from './web-finance.js';
@@ -334,11 +334,11 @@ function footer({view:v,total,pageCount,size,demo,csvSample}) {
     csvSample?csvButton:'<button type="button" disabled>导出 CSV</button> 导出范围待核实';
   const picker = v.page==='home'?'':`<select name="size" aria-label="每页条数" data-list-size>
     ${listSizes.map(n=>`<option value="${n}" ${n===size?'selected':''}>${n} ${unit}/页</option>`).join('')}</select>`;
+  const buttons=picker?pageButtons(v.index,pageCount):`<button type="button" data-page-prev ${v.index<=1?'disabled':''}>上一页</button>${v.index} / ${pageCount}
+    <button type="button" data-page-next ${v.index>=pageCount?'disabled':''}>下一页</button>`;
   return `<footer class="web-pages">
     ${v.page === 'violations' ? '<span>'+csv+'</span>' : ''}
-    <span>共 ${total} ${unit}${picker?'':' · '+size+' '+unit+'/页'}</span>${picker}
-    <button type="button" data-page-prev ${v.index<=1?'disabled':''}>上一页</button>${v.index} / ${pageCount}
-    <button type="button" data-page-next ${v.index>=pageCount?'disabled':''}>下一页</button></footer>`;
+    <span>共 ${total} ${unit}${picker?'':' · '+size+' '+unit+'/页'}</span>${buttons}${picker}</footer>`;
 }
 
 function emptyShopList(scope) {

@@ -323,6 +323,11 @@ function focusDestination(trigger, left, top) {
     window.scrollTo(0,top);
     return;
   }
+  if (trigger?.matches('[data-page-number]')) {
+    host.querySelector('[data-page-number][aria-current="page"]')?.focus({preventScroll:true});
+    window.scrollTo(0,top);
+    return;
+  }
   if (trigger?.matches('[data-page-prev],[data-page-next]')) {
     const list = host.querySelector('.web-records,.money-stores,.catalog-table');
     if (list) {
@@ -696,6 +701,12 @@ host.addEventListener('click', event => {
     if (v.page==='penalty-library')return navigate(pageUrl(v.page,{size:v.size,sort:v.sort,direction:v.direction}),button);
     const size=v.page==='products'||host.querySelector('[data-list-size]')?v.size:'';
     return navigate(pageUrl(v.page,{shelved:v.shelved,tab:v.tab,size}),button);
+  }
+  if (button.hasAttribute('data-page-number')) {
+    const index=Number(button.dataset.pageNumber);
+    if (Number.isSafeInteger(index) && index>0 && index<=(scope.catalog?.pageCount??scope.pageCount) && index!==v.index)
+      navigate(pageUrl(v.page,{...v,index}),button);
+    return;
   }
   if (button.matches('[data-page-prev],[data-page-next]')) {
     return navigate(pageUrl(v.page,{...v,index:v.index+(button.hasAttribute('data-page-next')?1:-1)}),button);

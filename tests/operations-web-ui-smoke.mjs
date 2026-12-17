@@ -193,6 +193,13 @@ try {
   const nav = pathname => el('.web-nav a[href=' + JSON.stringify(pathname) + ']').first();
   const form = el('[data-ops-filter-form]');
   const filters = name => form.locator('[name=' + name + ']');
+  const numbers=()=>el('[data-page-number]').allTextContents();
+  const jump=async n=>{
+    const item=el('[data-page-number="'+n+'"]');
+    await item.press('Enter');
+    await shown(el('[data-page-number="'+n+'"][aria-current=page]:focus'));
+    assert.equal(new URL(page.url()).searchParams.get('page'),n===1?null:String(n));
+  };
   const shopTrigger=el('[data-shop-trigger]');
   const shopInput=el('[data-picker-search]');
   const shopOptions=el('.web-picker [role=option]');
@@ -350,10 +357,23 @@ try {
   await checkDraft(7);
   await el('[data-quick-filter=tab][value=all]').click();
   await checkDraft(208);
+  assert.deepEqual(await numbers(),['1','2','11']);
+  await jump(11);
+  assert.equal((await column(1)).length,8);
+  assert.deepEqual(await numbers(),['1','10','11']);
+  assert.ok(await el('[data-page-next]').isDisabled());
+  await checkDraft(208);
+  for(const n of [10,9,8,7,6])await jump(n);
+  assert.deepEqual(await numbers(),['1','5','6','7','11']);
+  assert.equal(await el('.web-page-numbers span').count(),2);
+  assert.equal(new URL(page.url()).searchParams.get('tab'),'all');
+  await checkDraft(208);
+  await jump(1);
   await el('[data-page-next]').click();
   await checkDraft(208);
   const catalogSize=el('.web-catalog [name=size]');
   await catalogSize.selectOption('50');
+  assert.deepEqual(await numbers(),['1','2','3','4','5']);
   assert.equal((await column(1)).length,50);
   await checkDraft(208);
   await el('.catalog-sites a').first().click();
@@ -882,6 +902,27 @@ try {
   assert.match(await el('.web-pages').innerText(),/共 42 条/);
   assert.equal((await ticketIds())[0],'V-TH-0');
   assert.equal(new URL(page.url()).searchParams.has('sort'),false);
+  assert.deepEqual(await numbers(),['1','2','3']);
+  assert.ok(await el('[data-page-prev]').isDisabled());
+  const firstIds=await ticketIds();
+  await jump(2);
+  const nextIds=await ticketIds();
+  assert.equal(nextIds.length,20);
+  await jump(3);
+  const lastIds=await ticketIds();
+  assert.equal(lastIds.length,2);
+  const historyDepth=await page.evaluate(()=>history.length);
+  await jump(3);
+  assert.equal(await page.evaluate(()=>history.length),historyDepth);
+  assert.ok(await el('[data-page-next]').isDisabled());
+  await el('[data-page-prev]').click();
+  assert.deepEqual(await ticketIds(),nextIds);
+  await el('[data-list-size]').selectOption('50');
+  assert.deepEqual(await ticketIds(),[...firstIds,...nextIds,...lastIds]);
+  assert.deepEqual(await numbers(),['1']);
+  await el('[data-list-size]').selectOption('20');
+  assert.deepEqual(await ticketIds(),firstIds);
+  checks.push('核对商品 11 页首尾和省略页、违规 20/20/2、切换每页条数、草稿、焦点、重复点当前页');
   for(const [days,total] of [[1,1],[3,4],[7,10],[30,12],[90,12]]){
     await page.evaluate(n=>{
       history.pushState(null,'','/tk/violations?dueDays='+n);
@@ -1748,6 +1789,9 @@ try {
   await captureLayouts('shops');
   await open('/tk/funds');
   await checkLongTable(page, '.money-stores', capture);
+  await jump(2);
+  assert.ok(await el('[data-page-next]').isDisabled());
+  await jump(1);
   await shopButton(second).click();
   assert.match(await activeDialog().innerText(), /SPS.*读取失败.*沿用上次/s);
   await capture('shop-sps-retained');

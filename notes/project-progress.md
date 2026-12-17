@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29、30。** [第六十三批，列表页码](operations-same-account-handoff.md#ops-list-numbers)。八张表支持点数字跳页，保留筛选、排序和历史链接。完成 142，未结 64。
+
 **2026-12-17 · 总表 29。** [R20 本机测试整包](operations-same-account-handoff.md#ops-r20-local)修复首次授权等待和跨页面登录冲突，独立启动。完成 142，未结 64。
 
 **2026-12-17 · 总表 29。** [第六十二批，首次登录](operations-same-account-handoff.md#ops-login-access)。等待浏览器授权时不发登录请求，其他页面先登录后原申请失效。四个插件页面只提交一次。完成 142，未结 64。

@@ -28,6 +28,20 @@ export function table(head,rows,title='',style='') {
     <thead><tr>${head.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead>
     <tbody>${rows.join('')}</tbody></table></div>`;
 }
+// Keep the list footer bounded even for large catalogs. Page numbers never
+// include a search draft and the ellipsis is a separator, not a control.
+export function pageButtons(index,count) {
+  const pages=count<=7?Array.from({length:count},(_,i)=>i+1):
+    [...new Set([1,index-1,index,index+1,count])].filter(n=>n>0&&n<=count);
+  const buttons=pages.map((n,i)=>{
+    const gap=n-pages[i-1]>1?'<span aria-hidden="true">…</span>':'';
+    return `${gap}<button type="button" data-page-number="${n}"${n===index?' aria-current="page" class="primary"':''}>${n}</button>`;
+  }).join('');
+  return `<div class="web-page-numbers" role="group" aria-label="列表分页">
+    <button type="button" data-page-prev aria-label="上一页" title="上一页"${index<=1?' disabled':''}></button>
+    ${buttons}
+    <button type="button" data-page-next aria-label="下一页" title="下一页"${index>=count?' disabled':''}></button></div>`;
+}
 export function sortButton(key,title,current,direction,scope='list') {
   const active = current===key;
   const asc = active && direction==='asc';
