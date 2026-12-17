@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[R16 本机测试包](notes/operations-same-account-handoff.md#ops-r16-local)含离线核对表、本机演示网页和插件。先完整解压至新目录，再运行「启动本机运营中心.cmd」。更新助手仅用于 R6 到 R15 的独立测试插件，不能更新服务器。
+
 [店铺最近同步](notes/operations-same-account-handoff.md#ops-shop-sync-times)可悬停或聚焦查看北京时间、商品及指标时间。单独的保证金或在途读数不刷新这两类时间。
 
 [健康同步分批及旧版兼容](notes/operations-same-account-handoff.md#ops-health-batch)。新版配对时每批违规和评价合计最多 200 条。中途失败可继续查看上一次完整数据。
