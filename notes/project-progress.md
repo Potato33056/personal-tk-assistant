@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [第五十八批未回复差评](operations-same-account-handoff.md#ops-review-replies)。官网七店八种排序与评价空结果已核，75 更正原包上报范围。89 转为部分实现，累计完成 142 项，余 64 项。
+
 **2026-12-17 · 总表 29、30。** [第五十七批商品分页](operations-same-account-handoff.md#ops-silent-pages)。已验 60 秒预检、按返回页长读取、手动优先和旧回执保护。156 的原服务授权未接。完成 142 项，余 64 项。
 
 **2026-12-17 · 总表 29。** [第五十六批店铺搁置与标签](operations-same-account-handoff.md#ops-shelf-indicators)。网页保留本次搁置时间，已核还原、旧库和分站提示。79 改为部分实现。完成 142 项，余 64 项。

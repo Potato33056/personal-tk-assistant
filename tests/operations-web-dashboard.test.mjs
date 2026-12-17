@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {demoShops} from '../operations-service/web-demo.js';
 import {readView,websiteScope,pageUrl,punishments,sortBy,violationReasons} from '../operations-service/web-filters.js';
 import {reviewOverview,overview} from '../operations-service/web-overview.js';
-import {reviewRow,shopBoard} from '../operations-service/web-metrics.js';
+import {reviewRow,reviewReplyState,shopBoard} from '../operations-service/web-metrics.js';
 import {deadlineText,riskSeries} from '../operations-service/web-charts.js';
 import {renderWebsite} from '../operations-service/web-dashboard.js';
 
@@ -374,6 +374,61 @@ test('112: missing values always last, stable ties, sortable health links and ex
   assert.ok(first.rows[0].record.appeal_deadline>first.rows[1].record.appeal_deadline);
   const top=query(samples,'health',{sort:'health_asc'});
   assert.equal(top.rows[0].region,'VN');
+});
+
+test('89,123: all eight public health sort links, with the basic rate as the second review key',()=>{
+  for(const [sort,expected] of Object.entries({
+    health_desc:'SG US MY TH PH VN ID',health_asc:'VN PH TH MY US SG ID',
+    reviews_desc:'PH TH VN US MY ID SG',reviews_asc:'SG ID MY US VN TH PH',
+    violations_desc:'TH PH VN US MY ID SG',violations_asc:'SG ID US MY VN PH TH',
+    latest_desc:'TH MY ID US PH VN SG',latest_asc:'SG VN PH US ID MY TH'
+  })) {
+    const result=query(samples,'health',{sort},true);
+    assert.equal(result.rows.map(s=>s.region).join(' '),expected,sort);
+    const [field,direction]=sort.split('_');
+    assert.deepEqual(result.rows,query(samples,'health',{sort:field,direction},true).rows);
+    assert.deepEqual(result.rows,query(samples,'health',result.view,true).rows);
+  }
+  const pair=structuredClone(samples.filter(s=>['SG','ID'].includes(s.region)));
+  pair[0].snapshot.stats={value:{total_rate:0.88}};
+  pair[1].snapshot.stats={value:{total_rate:0.01}};
+  assert.equal(query(pair,'health',{sort:'reviews_desc'}).rows[0].region,'ID');
+  delete pair[1].basic_negative_review_rate;
+  assert.equal(query(pair,'health',{sort:'reviews_asc'}).rows[0].region,'ID');
+  assert.equal(query(pair,'health',{sort:'reviews_desc'}).rows[0].region,'SG');
+  assert.equal(query(samples,'health',{sort:'reviews_asc',unreplied:1,kind:'severe'},true).rows.map(s=>s.region).join(' '),'MY VN PH');
+});
+
+test('75,89: a filtered empty list distinguishes all replied, no negatives, no sync and inconclusive readings',()=>{
+  const sg=structuredClone(samples[0]);
+  const original=sg.snapshot.reviews;
+  const text=(shops,more={})=>renderWebsite(query(shops,'health',{unreplied:'1',...more}),{demo:false,empty:false});
+  assert.equal(reviewReplyState(sg,now),'replied');
+  assert.match(text([sg]),/差评都回复过了/);
+  const missing={...sg,key:'missing',snapshot:null};
+  assert.match(text([missing]),/尚无可查看的同步记录/);
+  for(const inputs of [[sg,missing],[{...sg,ignored:true}],[{...sg,shelved:true}]]){
+    assert.doesNotMatch(text(inputs),/差评都回复过了/);
+  }
+  for(const filter of [{kind:'severe'},{shop:'no-such-site'},{keyword:'never-match'}]){
+    assert.doesNotMatch(text([sg],filter),/差评都回复过了/);
+  }
+  const row=original.records[0];
+  for(const update of [{complete:false},{attempt:'partial'},{attempt:'failed'},{error:'HTTP'},{requestFailed:true},
+      {observedAt:now-31*day},{observedAt:now+1},{records:[row,row]},{records:[{...row,review_id:''}]},
+      {review_count:12,neutral_review_count:3,positive_review_count:4},{records:[{...row,star_level:3}]},
+      {records:[{...row,review_time:now+1}]},{records:[{...row,review_time:now-30*day-1}]},
+      {records:[{...row,is_replied:null}]},{records:[{...row,is_replied:undefined}]}]) {
+    sg.snapshot.reviews={...original,...update};
+    assert.equal(reviewReplyState(sg,now),'unknown');
+    assert.doesNotMatch(text([sg]),/差评都回复过了/);
+    assert.match(text([sg]),/暂时无法确认/);
+  }
+  sg.snapshot.reviews={...original,records:[{...row,review_time:now-30*day}]};
+  assert.equal(reviewReplyState(sg,now),'replied');
+  sg.snapshot.reviews={...original,records:[],total:500,review_count:5,neutral_review_count:2,positive_review_count:3};
+  assert.equal(reviewReplyState(sg,now),'none');
+  assert.match(text([sg]),/近 30 天没有差评/);
 });
 
 test('101, 125 and 126: completed, expired, exact boundary and no-deadline cases',()=>{

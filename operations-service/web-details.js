@@ -2,7 +2,7 @@ import {operationsEscape as e, sectionStatus, recordCount} from '../src/operatio
 import {operationsTimestamp, canStartAppeal} from '../src/operations-model.js';
 import {suggestionContent} from '../src/shop-health-suggestion.js';
 import {shopName, officialName, shopCode, regionName, appealLabel, records, pageUrl, listSizes} from './web-filters.js';
-import {healthScore} from './web-metrics.js';
+import {healthScore,reviewReplyState,uniqueRecords} from './web-metrics.js';
 import {when} from './web-table.js';
 import {deadlineText} from './web-charts.js';
 import {picture} from './web-products.js';
@@ -126,18 +126,29 @@ function enableReviewImages(host,dialog) {
 function unrepliedRows(scope,shop,all) {
   return scope.view.unreplied === '1' ? scope.byStore.get(shop.key).unreplied : all.filter(r=>isNegative(r) && r.is_replied === false);
 }
+function emptyReviews(tab,state) {
+  if(state==='missing')return '尚无可查看的同步记录。';
+  if(tab==='all')return '还没有同步到评价明细。';
+  if(state==='none')return '近 30 天没有差评。';
+  if(state==='replied'&&tab==='unreplied')return '差评都回复过了。';
+  if(state==='unknown')return tab==='unreplied'?'暂时无法确认是否还有未回复的差评。请核对最近同步情况。':'暂时无法确认差评数量。请核对最近同步情况。';
+  return '已读取的数据中暂无符合条件的记录。';
+}
 function openReviews(host,button,shop,scope) {
   // Only the rating counts accompany non-negative reviews. Never generate
   // individual rows from the counts or silently discard older saved records.
   const section = shop.snapshot?.reviews;
-  const all = recent(records(shop,'reviews'),'review_time');
+  const sample=scope.demo?shop.sample:null;
+  const all = recent(uniqueRecords(shop,'reviews'),'review_time');
+  const state=reviewReplyState(shop,scope.now);
   const groups = {negative:all.filter(isNegative),unreplied:recent(unrepliedRows(scope,shop,all),'review_time'),all};
   const choices = {negative:'差评',unreplied:'未回复差评',all:'全部评价'};
+  const count=tab=>groups[tab].length||(['missing','unknown'].includes(state)?'—':0);
   const body=`<p>${e(officialName(shop))} · ${e(regionName(shop))}</p>
     <div class="operations-controls" role="group" aria-label="评价范围">
-    ${Object.entries(choices).map(([key,name])=>`<button type="button" data-review-tab="${key}">${name} ${Array.isArray(section?.records)?groups[key].length:'—'}</button>`).join('')}</div>
+    ${Object.entries(choices).map(([key,name])=>`<button type="button" data-review-tab="${key}">${name} ${count(key)}</button>`).join('')}</div>
     <p class="web-note">${scope.view.unreplied === '1' ? '未回复差评只计近 30 天待办。' : ''}按评价时间从新到旧。全部评价仅展示已同步的明细，中评和好评只同步数量。</p>
-    <small>中评 ${e(section?.neutral_review_count ?? '—')} · 好评 ${e(section?.positive_review_count ?? '—')} · 最近同步 ${sectionStatus(section,when)}</small>
+    <small>中评 ${e(sample?.neutral ?? section?.neutral_review_count ?? '—')} · 好评 ${e(sample?.positive ?? section?.positive_review_count ?? '—')} · 最近同步 ${sectionStatus(section,when)}</small>
     <div class="web-review-rows"></div>`;
   const dialog=openDialog(host,button,shopName(shop)+' 的评价',body,'reviews');
   enableReviewImages(host,dialog);
@@ -155,8 +166,8 @@ function openReviews(host,button,shop,scope) {
     const list=groups[tab],pages=Math.max(1,Math.ceil(list.length/size));
     const start=(page-1)*size;
     for(const control of area.querySelectorAll('[data-review-tab]'))control.setAttribute('aria-pressed',String(control.dataset.reviewTab===tab));
-    rows.innerHTML=list.length?list.slice(start,start+size).map(r=>reviewItem(r,scope.demo)).join(''):`<p>${noRecords(section)}</p>`;
-    footer.hidden=!Array.isArray(section?.records);
+    rows.innerHTML=list.length?list.slice(start,start+size).map(r=>reviewItem(r,scope.demo)).join(''):`<p class="ops-empty" role="status">${emptyReviews(tab,state)}</p>`;
+    footer.hidden=!list.length;
     footer.querySelector('span').textContent=`共 ${list.length} 条 · ${page} / ${pages}`;
     prev.disabled=page<=1;
     next.disabled=page>=pages;
@@ -190,7 +201,8 @@ function healthDetail(shop,scope) {
   const {violations,reviews,stats} = shop.snapshot || {};
   const score = healthScore(shop);
   const list = recent(records(shop,'violations'),'create_time').slice(0,recentLimit);
-  const negative = recent(records(shop,'reviews').filter(isNegative),'review_time');
+  const negative = recent(uniqueRecords(shop,'reviews').filter(isNegative),'review_time');
+  const reviewState=reviewReplyState(shop,scope.now);
   const unread = unrepliedRows(scope,shop,negative).length;
   const rate = stats?.value?.total_rate;
   return `<p>${e(officialName(shop))} · ${e(regionName(shop))} · 健康分 ${e(score?.value ?? '—')}
@@ -204,9 +216,9 @@ function healthDetail(shop,scope) {
       ${violationTypeText(r)?`<p>${e(violationTypeText(r))}</p>`:''}
       <p>${e(r.reason || '—')}</p><p>处罚　${e(r.punishment || '—')}</p>${recordButton(shop,r)}</article>`).join('') : `<p>${noRecords(violations)}</p>`}
     <div class="web-between"><h3>最近差评</h3>
-      <button type="button" data-ops-reviews="${e(shop.key)}">${Array.isArray(reviews?.records) ? '未回复 '+unread+' 条，' : ''}看全部评价 →</button></div>
+      <button type="button" data-ops-reviews="${e(shop.key)}">${unread||!['missing','unknown'].includes(reviewState) ? '未回复 '+unread+' 条，' : ''}看全部评价 →</button></div>
     <small>最近同步 ${sectionStatus(reviews,when)}</small>
-    ${negative.length ? negative.slice(0,recentLimit).map(r=>reviewItem(r,scope.demo)).join('') : `<p>${noRecords(reviews)}</p>`}`;
+    ${negative.length ? negative.slice(0,recentLimit).map(r=>reviewItem(r,scope.demo)).join('') : `<p>${emptyReviews('negative',reviewState)}</p>`}`;
 }
 
 // Native nested dialogs keep Escape and focus local to the active level.

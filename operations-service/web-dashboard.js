@@ -1,6 +1,6 @@
 import {operationsEscape as e, sectionStatus, recordCount, shopState, states} from '../src/operations-ui.js';
 import {healthSyncTime} from '../src/shop-health-model.js';
-import {hasHealthRecords, hasOperatingLabels, healthScore, lastHealthSync, shopSyncTimes, linkCount, linkTotals, operatingStatus, orderLimits, reviewRow, shopBoard, storeLabels} from './web-metrics.js';
+import {hasHealthRecords, hasOperatingLabels, healthScore, lastHealthSync, shopSyncTimes, linkCount, linkTotals, operatingStatus, orderLimits, reviewReplyState, reviewRow, shopBoard, storeLabels} from './web-metrics.js';
 import {pages, pageUrl, listSizes, regionName, shopName, appealFilterLabel, appealOptions, latestViolation, isPending, isSevere,
   punishments, matchesPenalty, violationReasons, knownAppeal, completeAppeals as hasCompleteAppeals} from './web-filters.js';
 import {penaltyOrder,violationCategory,violationTypeText} from './web-violation-groups.js';
@@ -341,6 +341,24 @@ function footer({view:v,total,pageCount,size,demo,csvSample}) {
     <button type="button" data-page-next ${v.index>=pageCount?'disabled':''}>下一页</button></footer>`;
 }
 
+function emptyShopList(scope) {
+  const {view,shops,stores,matched,now}=scope;
+  if(view.page==='shops'&&stores.length)return view.shelved?'当前范围内没有已搁置的店铺。':'当前范围内的店铺均已搁置。';
+  if(view.shop&&!shops.some(s=>s.key===view.shop))return '该店铺已不在当前范围内。';
+  if(view.page==='violations')return '已读取的数据中暂无符合条件的记录。';
+  if(view.page==='health'&&view.unreplied==='1'&&view.kind!=='severe') {
+    const sources=matched.filter(shop=>!shop.shelved&&!shop.ignored);
+    if(sources.length) {
+      const states=sources.map(shop=>reviewReplyState(shop,now));
+      if(states.every(s=>s==='none'))return '近 30 天没有差评。';
+      if(states.every(s=>s==='none'||s==='replied'))return '差评都回复过了。取消「只看有未回复差评的店」可查看其他店铺。';
+      if(states.every(s=>s==='missing'))return '尚无可查看的同步记录。';
+      return '暂时无法确认是否还有未回复的差评。请核对最近同步情况。';
+    }
+  }
+  return '没有符合条件的店铺，请重置筛选。';
+}
+
 function list(scope, targets) {
   const {view:v, metrics:m, stores, total} = scope;
   const health = v.page === 'health', violations = v.page === 'violations';
@@ -385,8 +403,7 @@ function list(scope, targets) {
     ${notes.length ? `<p class="ops-foot">${e(notes.join('。'))}。</p>` : ''}
     ${partial?'<p class="ops-notice">部分数据读取失败或不完整，已保留上次可用记录。请核对各店同步时间。</p>':''}
     ${total ? violations ? violationTable(scope) : health ? healthTable(scope) : shopsTable(scope, targets) :
-      `<p class="ops-empty">${v.page === 'shops' && stores.length ? (v.shelved ? '当前范围内没有已搁置的店铺。' : '当前范围内的店铺均已搁置。') :
-        v.shop && !scope.shops.some(s=>s.key===v.shop) ? '该店铺已不在当前范围内。' : violations ? '已读取的数据中暂无符合条件的记录。' : '没有符合条件的店铺，请重置筛选。'}</p>`}
+      `<p class="ops-empty" role="status">${emptyShopList(scope)}</p>`}
     ${footer(scope)}
   </section>`;
 }

@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-review-replies"></a>
+
+## 2026-12-17 · 已回复、暂无差评与未同步
+
+[开发交接](operations-same-account-handoff.md#ops-review-replies)。官网只读访客演示。`reports/ops-1217-public` 下 `guest-reply-sg.mjs` 核对新加坡店，`guest-review-order.mjs` 按八种排序直达公开页。`guest-health-sort-fields.mjs`、`guest-review-counts.mjs`、`guest-review-range.mjs` 核对字段和筛选。演示未提交任何数据。
+
+- 官网和星轨模拟店七行顺序逐一比对。健康分以 100 到 41 或反向排列，缺值最后。差评降序为 PH、TH、VN、US、MY、ID、SG。ID 和 SG 都有一条，普通率作为第二排序字段。完整账户样本另测行内商责率相反、普通率缺值、未回复和严重店群。
+- 新加坡店通过键盘选择未回复，明确显示已回复。中好评示例为新加坡 3 和 126，菲律宾 9 和 164。登录样本使用本店的 0，忽略演示值。测重复编号、未知回复、已有中好评数量但没有差评、空站、缺同步、失败、旧快照、时间边界、查看原图、保留历史状态和分层返回焦点。`reports/operations-web-ui/review-replied-light.png` 和 `review-unknown-compact.png` 分别覆盖浅色标准、320 像素深色紧凑。
+- `reports/ops-1216-paired/68-unit.log` 52 项，`68-ui.log` 33 项网页检查、421 组尺寸、126 张截图，`68-offline.log` 1,412 项通过，跳过 0。`reports/ops-1215-inventory/batch68` 校验 8 格、公式和所有 206 行。
+
 <a id="ops-silent-pages"></a>
 
 ## 2026-12-17 · 跨站商品预检和分页

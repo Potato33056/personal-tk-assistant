@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[健康与评价](notes/operations-same-account-handoff.md#ops-review-replies)兼容八种升降序链接。同数差评再按普通率排序。评价按站点去重，区分已全部回复、没有差评、尚未同步和暂时无法确认。
+
 [模拟商品自动读取](notes/operations-same-account-handoff.md#ops-silent-pages)支持预检后读取完整分页，遇到手动操作让位。只在隔离测试提供授权和数据，日常手动读取沿用原入口。
 
 [店铺搁置与标签](notes/operations-same-account-handoff.md#ops-shelf-indicators)在网页显示本次搁置的北京时间。每日限额与二审等违规工单分列提示，按站点核对。插件保留原来折叠和还原后的展示。

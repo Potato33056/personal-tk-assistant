@@ -130,6 +130,27 @@ export function uniqueRecords(shop,type) {
   });
 }
 
+// A filtered list can be empty even with unresolved, ignored or old reviews.
+// Only a successful, internally consistent reading can confirm a zero.
+export function reviewReplyState(shop,now) {
+  const section=shop.snapshot?.reviews;
+  if(!Array.isArray(section?.records))return 'missing';
+  const at=observedAt(section);
+  const cutoff=now-30*day;
+  if(!at||at<cutoff||at>now||section.complete!==true||section.requestFailed||section.error||
+    (section.attempt!=null&&section.attempt!=='complete'))return 'unknown';
+  const rows=uniqueRecords(shop,'reviews');
+  if(rows.length!==section.records.length||
+    (section.review_count!=null&&reviewWindowCount(section,rows.length)===null))return 'unknown';
+  for(const row of rows) {
+    const time=stamp(row.review_time);
+    if(!String(row.review_id??'').trim()||![1,2].includes(Number(row.star_level))||
+      !time||time<cutoff||time>now||typeof row.is_replied!=='boolean')return 'unknown';
+  }
+  if(!rows.length)return 'none';
+  return rows.every(r=>r.is_replied)?'replied':'pending';
+}
+
 // The summary contains only L2 tickets. A full health read can supersede
 // it, but earlier clients omitted the label completely. A missing signal
 // from those clients must not turn a site into a confirmed normal shop.

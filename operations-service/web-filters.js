@@ -62,6 +62,14 @@ export function readView(url) {
   if (['shops','health','violations'].includes(page) && !listSizes.some(n=>String(n)===view.size)) view.size='';
   if (page === 'shops' && view.shelved !== '1') view.shelved = '';
   if (page === 'shops' && !['stale','never'].includes(view.sync)) view.sync = '';
+  if (page === 'health') {
+    // Keep the original low-score shortcut selected in the dropdown.
+    const pair=/^(health|violations|reviews|latest)_(asc|desc)$/.exec(view.sort);
+    if(pair&&view.sort!=='health_asc') {
+      view.sort=pair[1];
+      view.direction=pair[2];
+    }
+  }
   if (page === 'penalty-library') {
     const country=(view.region||url.searchParams.get('country')||'').trim().toUpperCase();
     view.region=country==='*'||country==='GLOBAL'?'global':/^[A-Z]{2}$/.test(country)?country:'';
@@ -179,8 +187,15 @@ function sortStores(rows,view,byStore,demo) {
   if (!health && view.page!=='shops') return rows;
   if (!health) rows=byShopSync(rows);
   const score = shop=>healthScore(shop)?.value;
-  const available = health ? {health:score, violations:s=>s.snapshot?.violations?.records?.length,
-    reviews:s=>s.snapshot?.reviews?.records ? byStore.get(s.key)?.reviews.length : null, latest:s=>latestViolation(s) || null} :
+  // The public health sort uses the ordinary negative rate only to break
+  // count ties. Zero fallbacks here do not change the displayed values.
+  if(health&&view.sort==='reviews') {
+    const byRate=sortBy(rows,s=>Number.isFinite(Number(s.basic_negative_review_rate))?
+      Number(s.basic_negative_review_rate):0,view.direction);
+    return sortBy(byRate,s=>byStore.get(s.key)?.reviews.length??0,view.direction);
+  }
+  const available = health ? {health:score, violations:s=>s.snapshot?.violations?.records?.length??0,
+    latest:s=>latestViolation(s) || null} :
     {health:score,links:linkCount,sync:s=>lastSync(s)||null,sps:s=>s.summary?.sps?.value?.sps_score,
       deposit:view.sort==='deposit' ? shopDeposits(rows,demo) : null};
   const read = Object.hasOwn(available,view.sort) ? available[view.sort] : health ? score : null;

@@ -8,13 +8,13 @@ export {demoRates} from './web-demo-finance.js';
 // The demo supplies both counts for the ordinary rate and a separate row
 // rate. These examples must never be a fallback for a signed-in shop.
 const reviewExamples = {
-  SG:{total:130,count:1, unread:0,rate:0.4},
-  US:{total:412,count:6, unread:1,rate:0.9},
-  MY:{total:96, count:4, unread:2,rate:4.2},
-  TH:{total:268,count:9, unread:3,rate:3.1},
-  PH:{total:184,count:11,unread:5,rate:5.8},
-  VN:{total:75, count:8, unread:6,rate:10.7},
-  ID:{total:18, count:1, unread:1,rate:5.6}
+  SG:{total:130,neutral:3, count:1, unread:0,rate:0.4},
+  US:{total:412,neutral:14,count:6, unread:1,rate:0.9},
+  MY:{total:96, neutral:5, count:4, unread:2,rate:4.2},
+  TH:{total:268,neutral:11,count:9, unread:3,rate:3.1},
+  PH:{total:184,neutral:9, count:11,unread:5,rate:5.8},
+  VN:{total:75, neutral:4, count:8, unread:6,rate:10.7},
+  ID:{total:18, neutral:2, count:1, unread:1,rate:5.6}
 };
 
 export function demoReviewRate(active,metrics,page) {
@@ -57,8 +57,8 @@ export function demoShops(now) {
     const section = {observedAt, complete:true, attempt:'complete'};
     // Keep the sample's numerator and denominator separate from the
     // merchant review snapshot, which contains only negative reviews.
-    const {total,count,unread,rate}=reviewExamples[region];
-    const sample = {accu:region==='US',total,rate};
+    const {total,count,neutral,unread,rate}=reviewExamples[region];
+    const sample = {accu:region==='US',total,rate,neutral,positive:total-count-neutral};
     const violations = demoViolations(region,now);
     const reviews = Array.from({length:count}, (_, n) => ({
       review_id:'R-' + region + '-' + n, review_time:now - (n + 1) * day, star_level:1 + n % 2,

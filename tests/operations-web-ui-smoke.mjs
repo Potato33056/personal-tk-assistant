@@ -638,6 +638,16 @@ try {
   await el('[data-ops-health="demo-SG"]').click();
   assert.ok(await activeDialog().locator('[data-step="-1"]').isDisabled());
   assert.equal(await activeDialog().locator('[data-ops-reviews]').innerText(),'未回复 0 条，看全部评价 →');
+  await activeDialog().locator('[data-ops-reviews]').click();
+  assert.deepEqual(await activeDialog().locator('[data-review-tab]').allInnerTexts(),['差评 1','未回复差评 0','全部评价 1']);
+  assert.match(await activeDialog().innerText(),/中评 3 · 好评 126/);
+  await activeDialog().locator('[data-review-tab=unreplied]').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await activeDialog().locator('.web-review-rows [role=status]').innerText(),'差评都回复过了。');
+  assert.equal(await activeDialog().locator('.web-review-pages').isVisible(),false);
+  await capture('review-replied-light');
+  await page.keyboard.press('Escape');
+  await shown(el('[data-ops-reviews]:focus'));
   await activeDialog().locator('[data-ops-record="V-SG-0"]').click();
   assert.equal(await activeDialog().locator('[data-penalty-image]').count(),0);
   await page.keyboard.press('Escape');
@@ -674,6 +684,7 @@ try {
     await detail.locator('[data-ops-reviews]').click();
     const reviews=el('dialog.web-reviews');
     assert.deepEqual(await reviews.locator('[data-review-tab]').allInnerTexts(),['差评 11','未回复差评 5','全部评价 11']);
+    assert.match(await reviews.innerText(),/中评 9 · 好评 164/);
     assert.equal(await reviews.locator('.web-review').count(),11);
     await capture('reviews-demo-light');
     await reviews.locator('[data-review-tab=unreplied]').click();
@@ -1917,6 +1928,62 @@ try {
     assert.equal(state.requests.length,callsBefore);
     await page.setViewportSize({width:1440,height:900});
     checks.push('104、123、124 区分商责零值、差评数和来源总数。抽屉 101 条，20、50、100 条独立翻页，换组、看图和窄屏返回');
+  }
+  {
+    const store=structuredClone(second);
+    const originalView=page.url(),previousTheme=await appearance('theme').inputValue();
+    store.sample={neutral:20,positive:30};
+    const previousDensity=await appearance('density').inputValue();
+    const rows=store.snapshot.reviews.records;
+    rows[0].is_replied=true;
+    state.shops=[store];
+    await page.goto(origin+'/tk/health?sort=reviews_desc&unreplied=1');
+    await shown(el('.web-list .ops-empty'));
+    assert.match(await el('.web-list .ops-empty').innerText(),/^差评都回复过了/);
+    rows[0].is_replied=null;
+    await refresh();
+    assert.match(await el('.web-list .ops-empty').innerText(),/暂时无法确认/);
+    await resetFilters();
+    await shown(healthButton(store));
+    rows.push({...rows[0],review_text:'同号重复记录'});
+    await refresh();
+    await appearance('theme').selectOption('dark');
+    await appearance('density').selectOption('compact');
+    await page.setViewportSize({width:320,height:750});
+    const countBefore=state.requests.length;
+    await healthButton(store).click();
+    assert.equal(await activeDialog().locator('.web-review').count(),1);
+    assert.doesNotMatch(await activeDialog().innerText(),/同号重复记录|未回复 0 条/);
+    await activeDialog().locator('[data-ops-reviews]').click();
+    assert.deepEqual(await activeDialog().locator('[data-review-tab]').allInnerTexts(),['差评 1','未回复差评 —','全部评价 1']);
+    assert.match(await activeDialog().innerText(),/中评 0 · 好评 0/);
+    await activeDialog().locator('[data-review-tab=unreplied]').click();
+    assert.match(await activeDialog().locator('.web-review-rows [role=status]').innerText(),/暂时无法确认/);
+    await overflow('unknown reply status',320);
+    await capture('review-unknown-compact');
+    await activeDialog().locator('[data-review-tab=all]').click();
+    assert.equal(await activeDialog().locator('.web-review').count(),1);
+    assert.match(await activeDialog().locator('.web-review').innerText(),/回复状态未知/);
+    await page.keyboard.press('Escape');
+    await shown(el('[data-ops-reviews]:focus'));
+    await page.keyboard.press('Escape');
+    await shown(el('[data-ops-health]:focus'));
+    assert.equal(state.requests.length,countBefore);
+    await page.setViewportSize({width:1440,height:900});
+    await appearance('theme').selectOption(previousTheme);
+    await appearance('density').selectOption(previousDensity);
+    state.shops=[waiting,shop('无差评模拟店','TH','7496000000000000133',100)];
+    await refresh();
+    for(const [store,expected] of [[waiting,/尚无可查看/],[state.shops[1],/近 30 天没有差评/]]) {
+      await el(shopSelector('data-shop-reviews',store)).click();
+      assert.match(await activeDialog().locator('.web-review-rows').innerText(),expected);
+      await page.keyboard.press('Escape');
+      await shown(el('[data-shop-reviews]:focus'));
+    }
+    state.shops=originalSites;
+    await page.goto(originalView);
+    await shown(healthButton(first));
+    checks.push('75、89、123、124 未回复的空结果区分已回复、无差评、状态不明和未同步。同店重号去重，旧记录不删。');
   }
   const stale=structuredClone(second);
   for(const section of Object.values(stale.snapshot))if(section?.observedAt)section.observedAt=now-31*day;
