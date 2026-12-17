@@ -69,14 +69,30 @@ export function penaltyProductsFor(shop,products,{demo=false}={}) {
   return links;
 }
 
+const newestId=(a,b)=>String(b.id??'').localeCompare(String(a.id??''),'en',{numeric:true});
+const auditRank=k=>k.audit==='approved'?3:k.audit==='pending'||k.audit==='effective'?2:1;
+const newestKeyword=(a,b)=>auditRank(b)-auditRank(a)||b.updated_at-a.updated_at||newestId(a,b);
+
+// No site field on a legacy local row means it belongs to this service. A
+// provider explicitly reporting a missing site is a different situation.
+export function keywordStatus(k) {
+  if(k.app_tag===null)return {text:'归属缺失',tone:'',hint:'缺少站点归属，暂不生效。',active:false};
+  if(k.audience==='self')return {text:'已生效',tone:'good',hint:'只对本人有效，无需审核。',active:true};
+  if(k.audience!=='global')return {text:'—',tone:'',hint:'尚未取得生效范围。',active:false};
+  if(k.audit==='approved')return {text:'已通过',tone:'good',active:true,
+    hint:k.audit_by_username?'已全局生效，审核人 '+k.audit_by_username:'已全局生效。'};
+  if(k.audit==='rejected')return {text:'已拒绝',tone:'danger',hint:k.audit_note||'审核未通过，暂不生效。',active:false};
+  return {text:'待审核',tone:'warning',hint:'平台审核通过后，对所有人有效。',active:false};
+}
+
 // The local read-only client uses the same filters before applying its own
 // documented page sizes. The website still selects one penalty tab at a time.
 export function catalogView(data,view,{paginate=visibleRows,allPenalties=false}={}) {
   const term=String(view.keyword||'').trim().toLowerCase();
   if(view.page==='keywords') {
     const rows=data.keywords.filter(k=>(!view.audience||k.audience===view.audience)&&
-      (!view.audit||view.audit===k.audit)&&has(term,[k.keyword,k.created_by]));
-    return paginate(rows,view,20);
+      (!view.audit||(k.audience==='global'&&view.audit===k.audit))&&has(term,[k.keyword,k.created_by]));
+    return paginate(rows.sort(newestKeyword),view,20);
   }
   if(view.page==='penalty-library') {
     const regions=[...new Set(data.brands.map(b=>b.region).filter(Boolean))];
@@ -124,33 +140,91 @@ export function catalogView(data,view,{paginate=visibleRows,allPenalties=false}=
       filtered.filter(p=>p.removed===false).length,filtered.length]};
 }
 
-// The website also accepts a full-width vertical line. The first separator
-// ends the keyword. Subsequent punctuation belongs to the reason.
-export function parseKeywordRows(text,reason='',existing=[]) {
-  const seen=new Set(existing.map(item=>item.keyword.toLowerCase()));
-  const rows=[];
-  for(const raw of text.split(/\r\n?|\n/)) {
-    const line=raw.trim(),split=line.search(/[｜,]/);
-    const keyword=split>=0?line.slice(0,split).trim():line;
-    if(!keyword||seen.has(keyword.toLowerCase()))continue;
-    seen.add(keyword.toLowerCase());
-    const custom=split>0?line.slice(split+1).trim():'';
-    rows.push({keyword,violationReason:custom||reason.trim()});
-  }
-  return rows;
+export const keywordBatchSize=1000;
+const keywordHeaders=new Set(['关键词','违规词','侵权词','词','keyword','keywords','word']);
+const keywordIdentity=s=>s.trim().toLowerCase().replace(/\s+/gu,' ');
+const separator=/[|｜,，;；\t]/;
+function unquote(input) {
+  const s=input.trim();
+  return s.length>=2 && (s[0]==='"'||s[0]==="'") && s.at(-1)===s[0] ? s.slice(1,-1).trim() : s;
 }
 
-export const keywordBatchSize=1000;
+// These are two-field term lists. A quoted keyword can itself contain commas.
+// Only leading separators are discarded from the reason.
+function keywordFields(line) {
+  const end=line.startsWith('"')||line.startsWith("'")?line.indexOf(line[0],1):-1;
+  const split=end>0?end:line.search(separator);
+  if(split<0)return [unquote(line),''];
+  const term=end>0?line.slice(1,end).trim():unquote(line.slice(0,split));
+  const rest=line.slice(split+1).trimStart().replace(/^[|｜,，;；\t]+/,'');
+  return [term,unquote(rest)];
+}
+
+export function keywordDraft(text,reason='',existing=[]) {
+  const seen=new Set(existing.map(item=>keywordIdentity(item.keyword)));
+  const rows=[];
+  let skipped=0,duplicates=0;
+  const lines=text.replace(/^\uFEFF/,'').split(/\r\n?|\n/);
+  for(const [index,raw] of lines.entries()) {
+    const line=raw.trim();
+    if(!line)continue;
+    if(line.startsWith('#')){skipped++;continue;}
+    const [keyword,custom]=keywordFields(line);
+    const identity=keywordIdentity(keyword);
+    if(!keyword||index===0&&keywordHeaders.has(identity)){skipped++;continue;}
+    if(seen.has(identity)){duplicates++;continue;}
+    seen.add(identity);
+    rows.push({keyword,violationReason:custom||reason.trim()});
+  }
+  return {rows,skipped,duplicates,batches:Math.ceil(rows.length/keywordBatchSize)};
+}
+export function parseKeywordRows(text,reason='',existing=[]) {
+  return keywordDraft(text,reason,existing).rows;
+}
+export function decodeKeywordFile(buffer) {
+  // Reject malformed byte sequences instead of importing a replacement
+  // character. A failed read must not overwrite the current draft.
+  let text;
+  try{text=new TextDecoder('utf-8',{fatal:true}).decode(buffer);}
+  catch {text=new TextDecoder('gbk',{fatal:true}).decode(buffer);}
+  if(text.includes('\0'))throw new Error('无效的词库文本');
+  return text;
+}
+
+// An explicit rejection is safe to show. A missing or contradictory receipt
+// must stop the batch before another write is attempted.
+function keywordReceipt(reply,part) {
+  const incomplete=()=>{throw new Error('未收到完整的导入确认。');};
+  const count=v=>typeof v==='string'&&/^\d+$/.test(v)?Number(v):v;
+  const local=reply?.saved!==undefined || reply?.duplicates!==undefined;
+  const saved=local?reply.saved:count(reply?.success_count);
+  const duplicates=local?reply.duplicates:0;
+  const failed=local?0:count(reply?.failed_count??0);
+  if(![saved,duplicates,failed].every(v=>Number.isSafeInteger(v)&&v>=0)||
+    saved+duplicates+failed!==part.length)return incomplete();
+  if(local && (reply.success_count!=null||reply.failed_count!=null||reply.failed_items!=null))return incomplete();
+  const items=reply.failed_items??[];
+  if(!Array.isArray(items)||items.length>failed)return incomplete();
+  const remaining=new Set(part.map(row=>row.keyword));
+  const rejected=items.map(item=>{
+    if(!remaining.delete(item?.keyword))return incomplete();
+    return {keyword:item.keyword,reason:typeof item.reason==='string'&&item.reason.trim()?item.reason:'未能添加'};
+  });
+  return {saved,duplicates,failed,rejected};
+}
+
 export async function importPersonalKeywords(rows,request,progress,isCurrent) {
-  let saved=0,duplicates=0;
+  const totals={saved:0,duplicates:0,failed:0,rejected:[]};
   for(let i=0;i<rows.length;i+=keywordBatchSize){
     if(!isCurrent())return;
     const part=rows.slice(i,i+keywordBatchSize);
     const reply=await request('keywords/import',{rows:part});
-    if(!Number.isSafeInteger(reply?.saved)||reply.saved<0||!Number.isSafeInteger(reply?.duplicates)||
-        reply.duplicates<0||reply.saved+reply.duplicates!==part.length)throw new Error('未收到完整的导入确认。');
-    saved+=reply.saved;
-    duplicates+=reply.duplicates;
-    progress(saved,duplicates);
+    const receipt=keywordReceipt(reply,part);
+    totals.saved+=receipt.saved;
+    totals.duplicates+=receipt.duplicates;
+    totals.failed+=receipt.failed;
+    totals.rejected.push(...receipt.rejected);
+    progress(totals.saved,totals.duplicates,totals.failed);
   }
+  return totals;
 }

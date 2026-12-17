@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readInfringementCache,parseInfringementReceipt,checkPendingInfringement,infringementKey} from '../src/operations-infringement-result.js';
 import {productRisk,applyIdenticalWarnings} from '../operations-service/product-risk.mjs';
-import {catalogView,parseKeywordRows,riskTotals,importPersonalKeywords,linkedPenaltyId,penaltyProductsFor} from '../operations-service/web-product-model.js';
+import {catalogView,parseKeywordRows,riskTotals,importPersonalKeywords,linkedPenaltyId,penaltyProductsFor,
+  keywordDraft,decodeKeywordFile,keywordStatus} from '../operations-service/web-product-model.js';
 import {demoCatalog} from '../operations-service/web-product-demo.js';
 import {demoShops} from '../operations-service/web-demo.js';
 import {readView,pageUrl,websiteScope} from '../operations-service/web-filters.js';
@@ -278,6 +279,58 @@ test('169–174 comma syntax, case-insensitive local deduplication, retained com
   assert.deepEqual(sorted('desc').slice(-4),[5,3,2,null]);
 });
 
+test('169/171: personal terms bypass review and only global rows participate in audit filters',()=>{
+  const data=demoCatalog(demoShops(now),now);
+  const view=fields=>catalogView(data,{page:'keywords',...fields});
+  assert.deepEqual(view({}).visible.map(k=>k.id),
+    '3102 3101 3100 3104 3103 3106 3108 3107 3109 3110 3111 3112 3113 3105'.split(' '));
+  assert.equal(view({audience:'self'}).total,8);
+  assert.equal(view({audience:'global'}).total,6);
+  for(const [audit,n] of Object.entries({approved:3,pending:2,rejected:1})){
+    assert.equal(view({audit}).total,n);
+    assert.equal(view({audience:'self',audit}).total,0);
+  }
+  const personal={id:'9007199254740993000',created_by:'Local',keyword:'青',audience:'self',audit:'pending',updated_at:5};
+  const approved={...personal,id:'5',audience:'global',audit:'approved',audit_by_username:'张',updated_at:1};
+  const rejected={...approved,id:'7',audit:'rejected',audit_note:'示例原因',updated_at:6};
+  const missing={...approved,id:'1',app_tag:null};
+  const pending={...approved,id:'2',audit:'pending',updated_at:4};
+  assert.equal(keywordStatus(personal).active,true);
+  assert.equal(keywordStatus(approved).active,true);
+  assert.match(keywordStatus(approved).hint,/张/);
+  assert.equal(keywordStatus(missing).active,false);
+  assert.equal(keywordStatus(missing).text,'归属缺失');
+  assert.equal(keywordStatus(pending).active,false);
+  assert.equal(keywordStatus(rejected).hint,'示例原因');
+  data.keywords=[personal,rejected,pending,approved,missing,{...personal,id:'9007199254740993001'}];
+  assert.deepEqual(view({keyword:'LoCaL'}).visible.map(k=>k.id),['5','1','9007199254740993001',personal.id,'2','7']);
+  assert.equal(view({audit:'pending'}).total,1);
+  assert.equal(view({keyword:'示例原因'}).total,0);
+});
+
+test('170: term preview handles headers, quoted delimiters, punctuation and the first spelling per draft',()=>{
+  const input=['\uFEFF"KEYword",Reason','  # 备注','', '  "Air,  Sea"｜"使用范围,  US"',"' 蓝|山 ';;'原因一，原因二'",
+    ' "air, SEA" ,重复','春草\t\t注释,留着','冬雪，原因；后缀','秋水；', '｜没有词','夏风|理由,2','词,首行之外'].join('\r\n');
+  const draft=keywordDraft(input,' 默认 ');
+  assert.deepEqual(draft,{duplicates:1,skipped:3,batches:1,rows:[
+    ['Air,  Sea','使用范围,  US'],['蓝|山','原因一，原因二'],['春草','注释,留着'],['冬雪','原因；后缀'],
+    ['秋水','默认'],['夏风','理由,2'],['词','首行之外']
+  ].map(([keyword,violationReason])=>({keyword,violationReason}))});
+  for(const label of ['关键词','侵权词','违规词','词','keyword','KEYWORDS','Word']){
+    assert.deepEqual(keywordDraft(label+',原因\n#说明\n\n'),{rows:[],duplicates:0,skipped:2,batches:0});
+  }
+  assert.deepEqual(parseKeywordRows('  A   b  ;重复\nC,新','',[{keyword:'a b'}]),[{keyword:'C',violationReason:'新'}]);
+  const two=Array.from({length:1001},(_,i)=>'词'+i);
+  assert.equal(keywordDraft(two.join('\n')).batches,2);
+  assert.equal(keywordDraft([...two.slice(0,-1),'词1'].join('\n')).batches,1);
+});
+
+test('170: UTF-8 and GBK term files decode without replacing damaged bytes or accepting NUL',()=>{
+  assert.equal(decodeKeywordFile(Buffer.from('\uFEFF平安｜测试')),'平安｜测试');
+  assert.equal(decodeKeywordFile(Buffer.from('d6d0cec42cb2e2cad4','hex')),'中文,测试');
+  for(const bytes of [[0xc3,0x28],[0x00],[0x61,0x00,0x62],[0x81]])assert.throws(()=>decodeKeywordFile(Uint8Array.from(bytes)));
+});
+
 test('170 website import recognizes both separators, batches after deduplication and never retries unknown writes',async()=>{
   const terms=parseKeywordRows('\ufeff词一｜理由,二\r词二,理由｜三\r\nABC\nabc,已重复\n,缺词\n｜缺词','默认');
   assert.deepEqual(terms,[{keyword:'词一',violationReason:'理由,二'},{keyword:'词二',violationReason:'理由｜三'},
@@ -289,7 +342,10 @@ test('170 website import recognizes both separators, batches after deduplication
     calls.push(rows.length);
     return {saved:rows.length-1,duplicates:1};
   };
-  const progress=(...totals)=>history.push(totals);
+  const progress=(added,duplicates,failed)=>{
+    assert.equal(failed,0);
+    history.push([added,duplicates]);
+  };
   await importPersonalKeywords(rows,send,progress,()=>true);
   assert.deepEqual(calls,[1000,1000,1]);
   assert.deepEqual(history,[[999,1],[1998,2],[1998,3]]);
@@ -303,6 +359,26 @@ test('170 website import recognizes both separators, batches after deduplication
   },progress,()=>true),/未收到完整/);
   assert.deepEqual(calls,[1000,1000]);
   assert.deepEqual(history,[[999,1]]);
+});
+
+test('170: explicit failures are distinct from lost receipts and may not report another batch',async()=>{
+  const rows=Array.from({length:1001},(_,i)=>({keyword:'词'+i,violationReason:''}));
+  const one=rows.slice(0,1);
+  const submit=(block,answer)=>importPersonalKeywords(block,async()=>answer,()=>{},()=>true);
+  const item={keyword:'词0',reason:'模拟拒绝'};
+  for(const bad of [
+    null,{saved:1,duplicates:0,failed_count:1},{success_count:0,failed_count:0},
+    {success_count:0,failed_count:1,failed_items:[{keyword:'词1'}]},
+    {success_count:1,failed_count:0,failed_items:[item]},
+    {success_count:0,failed_count:1,failed_items:[item,item]},
+    {success_count:-1,failed_count:2},{success_count:1.1}
+  ])await assert.rejects(submit(one,bad),/未收到完整/);
+  const history=[];
+  const saved=await importPersonalKeywords(rows,async(url,{rows})=>rows.length===1000?
+    {success_count:999,failed_count:1,failed_items:[item]}:{saved:0,duplicates:1},
+    (...data)=>history.push(data),()=>true);
+  assert.deepEqual(saved,{saved:999,duplicates:1,failed:1,rejected:[item]});
+  assert.deepEqual(history,[[999,0,1],[999,1,1]]);
 });
 
 test('160–165 only numeric seller IDs on a known site can expose an edit link; unsafe rendering is escaped',()=>{

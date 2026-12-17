@@ -295,6 +295,7 @@ test('159–174 owner keywords, risk signals, read scopes and revocation use sep
   const word=(await page({page:'keywords',audience:'self'})).visible[0];
   assert.equal(word.reason,'演示原因');
   assert.equal(word.audit,'effective');
+  assert.equal(word.can_delete,true);
   assert.equal((await page({})).visible[0].product_id,items[0].product_id);
   assert.equal((await page({})).totals.detected,null);
   const risks=async(extra={})=>send('products/risks',{...scope,...extra},200,b);
@@ -309,6 +310,8 @@ test('159–174 owner keywords, risk signals, read scopes and revocation use sep
   const words=await page({page:'keywords'});
   assert.equal(words.total,2);
   const globalId=words.visible.find(k=>k.audience==='global').id;
+  assert.equal(words.visible.find(k=>k.id===globalId).can_delete,false);
+  await request('keywords/remove',web,{id:globalId,can_delete:true,audience:'self'},409);
   await request('keywords/remove',web,{id:globalId},409);
   await request('keywords/remove',web,{id:word.id});
   await request('keywords/remove',web,{id:word.id},409);

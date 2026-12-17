@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[个人词导入](notes/operations-same-account-handoff.md#ops-keyword-import-preview)可粘贴或选择 UTF-8、GBK 的 TXT 和 CSV。先核对有效词、重复、跳过和分批数，确认后再导入。丢失回执要先看列表，避免重复提交。
+
 [退款单读取](notes/operations-same-account-handoff.md#ops-refund-order-keys)兼容可识别的备用列表和一层展开编号。明细冲突时保留上次退款单，退款不自动计为提取。
 
 [R16 本机测试包](notes/operations-same-account-handoff.md#ops-r16-local)含离线核对表、本机演示网页和插件。先完整解压至新目录，再运行「启动本机运营中心.cmd」。更新助手仅用于 R6 到 R15 的独立测试插件，不能更新服务器。

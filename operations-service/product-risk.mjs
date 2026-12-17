@@ -1,6 +1,6 @@
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {parseInfringementReceipt} from '../src/operations-infringement-result.js';
-import {catalogView,riskTotals,penaltyProductsFor} from './web-product-model.js';
+import {catalogView,riskTotals,penaltyProductsFor,keywordStatus} from './web-product-model.js';
 import {productFlags} from './product-sync.mjs';
 
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
@@ -16,7 +16,7 @@ async function keywords(db) {
   return (await db.query(`SELECT id::text,keyword,reason,audience,audit,created_by,updated_at FROM operations_keywords
     WHERE removed_at IS NULL AND (created_by=(SELECT username FROM operations_owner WHERE singleton=1)
       OR (audience='global' AND audit='approved')) ORDER BY updated_at DESC,id DESC`)).rows
-    .map(row=>({...row,updated_at:Number(row.updated_at)}));
+    .map(row=>({...row,updated_at:Number(row.updated_at),can_delete:row.audience==='self'}));
 }
 async function brands(db) {
   return (await db.query(`SELECT keyword,region,source,occurrences,reason,evidence,ignored FROM operations_brands
@@ -93,8 +93,7 @@ export function productRisk(row,terms,marks) {
     {record_id:own.record_id,category:clean(own.category),reason:clean(own.reason),punishment:clean(own.punishment)}:null;
   const samples=(Array.isArray(e.samples)?e.samples:[]).map(ticket).filter(Boolean);
   const brandHits=marks.filter(b=>!b.ignored && (!b.region||b.region===region) && b.keyword && title.includes(b.keyword));
-  const wordHits=terms.filter(k=>k.keyword && title.includes(k.keyword) &&
-    (k.audience==='self'&&k.audit==='effective'||k.audience==='global'&&k.audit==='approved'));
+  const wordHits=terms.filter(k=>k.keyword && title.includes(k.keyword) && keywordStatus(k).active);
   const check=e.check;
   // A standalone receipt needs a current listing to match. Missing values on
   // both sides do not identify a photo or a title. Independent penalties and

@@ -390,6 +390,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 [保证金公开演示](https://vi.91jiguang.com/tk/deposits)的状态表为空，明细只列时间、退款单号、金额、更新时间。133 继续部分实现，140 保持已完成。累计 142 项，余 64 项。见[交接](operations-same-account-handoff.md#ops-refund-order-keys)及[验收](ui-acceptance-checklist.md#ops-refund-order-keys)。
 
+<a id="review-keyword-import-preview"></a>
+
+## 第五十一批 · 侵权词预览、权限和生效状态
+
+复核[原站词库](https://vi.91jiguang.com/tk/keywords)公开演示、前端导入处理和此前普通账号表单。UTF-8 与 GBK 文件只在本地读取，可粘贴、编辑和取消。导入前显示有效、重复、跳过和分批数量，最多展开 50 条供检查。第一行表头、注释和引号内的分隔符分别处理。本人词即时生效，全局词按审核状态区分。删除由服务端再次核验。已知失败显示词条和原因，未知回执停在当批，保留后续未发数量。
+
+169、170 的全局审核和撤销仍待核。171 的十四行顺序和筛选已复测。累计 142 项完成，64 项未结。见[交接](operations-same-account-handoff.md#ops-keyword-import-preview)及[验收](ui-acceptance-checklist.md#ops-keyword-import-preview)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

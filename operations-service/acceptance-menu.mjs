@@ -465,6 +465,13 @@ test('95: website navigation before and after sign-in, with no third-party autho
     assert.deepEqual(apiCalls.slice(before),[]);
     assert.deepEqual(errors,[]);
   });
+  async function closeImport(saved){
+    const form=page.getByRole('dialog').locator('.word-form');
+    await form.getByRole('region',{name:'导入结果'}).filter({hasText:'成功 '+saved+' 条'}).waitFor();
+    assert.equal(await form.locator('textarea').inputValue(),'');
+    assert.equal(await form.locator('[type=submit]').isDisabled(),true);
+    await form.getByRole('button',{name:'关闭',exact:true}).click();
+  }
   await t.test('169–171 personal terms use authenticated requests and never modify global terms',async()=>{
     await direct('/tk/keywords',200);
     await page.locator('[data-product=import]').click();
@@ -472,6 +479,7 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await dialog.locator('textarea').fill('演示商标,测试理由\n演示商标,忽略重复\nTestWord\ntestword');
     await dialog.locator('[name=reason]').fill('临时测试');
     await dialog.locator('[type=submit]').click();
+    await closeImport(2);
     await page.getByText('已新增 2 条。',{exact:true}).waitFor();
     await page.getByText('测试理由').waitFor();
     assert.deepEqual(keywordImports,[{rows:[
@@ -483,6 +491,44 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await page.getByText('已删除 1 条。',{exact:true}).waitFor();
     await page.locator('[data-product=remove]').first().waitFor();
     assert.equal(await page.locator('tbody tr').count(),1);
+  });
+  await t.test('170: GBK, header and quoted preview reflect the current local draft in both themes',async()=>{
+    const before=apiCalls.length,viewport=page.viewportSize();
+    const dialog=page.getByRole('dialog'),box=dialog.locator('textarea');
+    const preview=dialog.getByRole('region',{name:'导入预览'});
+    const submit=dialog.locator('[type=submit]');
+    try{
+      for(const [theme,density,width] of [['dark','compact',390],['light','standard',1440]]){
+        await page.locator('#appearance [name=theme]').selectOption(theme);
+        await page.locator('#appearance [name=density]').selectOption(density);
+        await page.setViewportSize({width,height:820});
+        await page.locator('[data-product=import]').click();
+        await dialog.locator('input[type=file]').setInputFiles({
+          name:'分国词库.csv',mimeType:'text/csv',buffer:Buffer.from('d6d0cec42cb2e2cad4','hex')
+        });
+        await preview.getByText('中文',{exact:true}).waitFor();
+        assert.equal(await box.inputValue(),'中文,测试');
+        assert.equal(await preview.locator('li span').innerText(),'测试');
+        await box.fill('关键词,原因\n#本周');
+        assert.equal(await submit.isDisabled(),true);
+        await box.fill('关键词,原因\n#本周\n"红杉,  海岸"；"名称,需复核"\n"红杉, 海岸"｜重复\n<em>样例</em>,<img src=no>\n溪流');
+        await dialog.locator('input[name=reason]').fill('默认原因');
+        assert.equal(await preview.locator('li').count(),3);
+        assert.equal(await preview.locator('img,em').count(),0);
+        assert.equal(await preview.locator('li span').last().innerText(),'默认原因');
+        assert.equal(await preview.locator('li span').first().innerText(),'名称,需复核');
+        assert.match(await preview.innerText(),/将导入 3 条.*合并 1 行重复词.*跳过 2 行/);
+        assert.equal(await submit.innerText(),'导入 3 条');
+        await box.fill('关键词,原因\n#本周\n"红杉, 海岸"；"名称,需复核"\n"红杉, 海岸"｜重复\n飞鸟｜包装图案\n溪流\n星河，商品授权');
+        await preview.scrollIntoViewIfNeeded();
+        assert.equal(await preview.locator('li').count(),4);
+        assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+        await dialog.screenshot({path:fileURLToPath(new URL('../reports/operations-keywords/import-'+theme+'.png',import.meta.url))});
+        await dialog.getByRole('button',{name:'取消',exact:true}).click();
+        await dialog.waitFor({state:'hidden'});
+      }
+    }finally{await page.setViewportSize(viewport);}
+    assert.deepEqual(apiCalls.slice(before),[]);
   });
   await t.test('169–171: file previews are editable, local until submission and deduplicated before one batch write', async()=>{
     const dialog = page.getByRole('dialog');
@@ -551,6 +597,7 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await reason.fill('模拟默认原因');
     assert.deepEqual(apiCalls.slice(start),[]);
     await submit.click();
+    await closeImport(3);
     await page.getByText('已新增 3 条。',{exact:true}).waitFor();
     await page.getByText('编辑后,保留逗号',{exact:true}).waitFor();
     assert.equal(await page.locator('tbody tr').count(),4);
@@ -571,6 +618,7 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await dialog.locator('textarea[name=keyword]').fill('FileWord｜不能覆盖\nfileword,同文件重复\n新增示例词,新增原因');
     await dialog.locator('[type=submit]').click();
     const message = '已新增 1 条，重复 1 条已跳过。';
+    await closeImport(1);
     await page.getByText(message,{exact:true}).waitFor();
     await page.getByText('新增原因',{exact:true}).waitFor();
     assert.deepEqual(keywordImports.slice(prior),[{rows:[
@@ -587,6 +635,41 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await original.waitFor();
     assert.equal(await page.getByText(message,{exact:true}).count(),0);
     assert.equal(keywordImports.length,prior+1);
+  });
+  await t.test('170: only confirmed rejections have inline reasons and can be edited',async()=>{
+    const url=origin+'/api/v1/keywords/import';
+    const dialog=page.getByRole('dialog'),draft=dialog.locator('textarea');
+    let calls=0;
+    const intercept=route=>{
+      calls++;
+      const rows=route.request().postDataJSON().rows;
+      return route.fulfill({json:{success_count:rows.length-1,failed_count:1,
+        failed_items:[{keyword:rows[0].keyword,reason:'<b>模拟原因</b>'}]}});
+    };
+    await page.route(url,intercept);
+    try{
+      await page.locator('[data-product=import]').click();
+      await draft.fill('测试词一');
+      await dialog.locator('[type=submit]').click();
+      await dialog.getByText(/没有导入成功的词/).waitFor();
+      assert.equal(await draft.inputValue(),'测试词一');
+      assert.equal(await dialog.locator('[type=submit]').isEnabled(),true);
+      assert.equal(calls,1);
+      await draft.fill('测试词一,修订后\n测试词二');
+      await dialog.locator('[type=submit]').click();
+      const result=dialog.getByRole('region',{name:'导入结果'});
+      await result.getByText('成功 1 条 · 失败 1 条',{exact:true}).waitFor();
+      const rejected=result.getByRole('list',{name:'失败明细'});
+      assert.equal(await rejected.locator('li').count(),1);
+      assert.equal(await rejected.locator('span').innerText(),'<b>模拟原因</b>');
+      assert.equal(await rejected.locator('span b').count(),0);
+      assert.equal(await result.locator('[data-word-retry]').innerText(),'');
+      assert.equal(calls,2);
+      await dialog.screenshot({path:fileURLToPath(new URL('../reports/operations-keywords/partial.png',import.meta.url))});
+      await closeImport(1);
+      await page.getByText('已新增 1 条，失败 1 条。',{exact:true}).waitFor();
+      assert.equal(await page.locator('tbody tr').count(),5);
+    }finally{await page.unroute(url,intercept);}
   });
   await t.test('170: missing second receipt stops a 2001-row import and explains what remains',async()=>{
     const endpoint=origin+'/api/v1/keywords/import';
@@ -605,6 +688,10 @@ test('95: website navigation before and after sign-in, with no third-party autho
         name:'多批次测试.txt',mimeType:'text/plain',buffer:Buffer.from(batch)
       });
       await dialog.getByText('文件已读入，确认内容后再导入。',{exact:true}).waitFor();
+      assert.equal(await dialog.locator('.word-preview li').count(),50);
+      assert.equal(await dialog.locator('.word-preview li b').last().innerText(),'模拟49');
+      assert.match(await dialog.getByRole('region',{name:'导入预览'}).locator('[data-word-count]').innerText(),/将导入 2001 条.*分 3 批/);
+      assert.match(await dialog.locator('[data-word-rest]').innerText(),/1951/);
       await dialog.locator('[type=submit]').click();
       await dialog.getByText(/本批 1000 条待核对，后续 1 条未发送/).waitFor();
       assert.match(await dialog.getByRole('status').innerText(),/已新增 999 条，重复 1 条已跳过/);

@@ -201,6 +201,8 @@ export async function checkCommerceWebsite({context, origin, account, directory,
   await form.locator('input[type=file]').setInputFiles({name:'词库.csv',mimeType:'text/csv',
     buffer:Buffer.from(term+',模拟本人词\n'+term+',重复原因\n')});
   await form.locator('button[type=submit]').click();
+  await form.getByRole('region',{name:'导入结果'}).filter({hasText:'成功 1 条'}).waitFor();
+  await form.getByRole('button',{name:'关闭',exact:true}).click();
   await form.waitFor({state:'detached'});
   await count(table,1);
   assert.match(await el(table).innerText(), /模拟本人词/);

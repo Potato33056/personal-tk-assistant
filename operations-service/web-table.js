@@ -42,7 +42,8 @@ export function installTableTools(host) {
   host.addEventListener('error',event=>{
     if(event.target.matches?.('img[data-shop-avatar]'))event.target.remove();
   },true);
-  const tip='[data-money-tip],[data-penalty-tip],[data-sync-tip]';
+  const tipTypes=['money','penalty','sync','keyword'];
+  const tip=tipTypes.map(type=>'[data-'+type+'-tip]').join(',');
   let owner,card,timer,openingFrame;
   const close=()=>{
     clearTimeout(timer);
@@ -72,7 +73,7 @@ export function installTableTools(host) {
     card=document.createElement('div');
     card.setAttribute('popover','manual');
     if(node.matches(tip)) {
-      const kind=node.hasAttribute('data-penalty-tip')?'penalty':node.hasAttribute('data-sync-tip')?'sync':'money';
+      const kind=tipTypes.find(type=>node.hasAttribute('data-'+type+'-tip'));
       card.className='web-'+kind+'-tip';
       card.id=kind+'-explanation';
       card.setAttribute('role','tooltip');

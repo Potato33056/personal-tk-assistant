@@ -105,8 +105,11 @@ export function demoCatalog(shops,now) {
     riskBySite.set(key,riskTotals(local));
   }
   products.sort((a,b)=>(order.get(a)??risks.length)-(order.get(b)??risks.length));
-  const keywords=labels.slice(0,14).map((keyword,i)=>({id:String(3100+i),keyword,reason:['名称含品牌词','图案授权待核','商标使用范围待核'][i%3],
+  // Keep local example terms, with the visible ordering of the public demo.
+  const termIds=[3102,3101,3100,3104,3103,3106,3108,3107,3109,3110,3111,3112,3113,3105];
+  const keywords=labels.slice(0,14).map((keyword,i)=>({id:String(termIds[i]),keyword,reason:['名称含品牌词','图案授权待核','商标使用范围待核'][i%3],
     audience:i<5||i===13?'global':'self',audit:i<3?'approved':i<5?'pending':i===13?'rejected':'effective',
+    can_delete:true,audit_by_username:i<3?'平台审核':null,
     created_by:'演示账号',updated_at:now-(i+1)*86400000}));
   const brands=brandStats.map(([region,occurrences,countries],i)=>({keyword:labels[i],region,
     source:[2,19,26].includes(i)?'手工':'AI 提炼',occurrences,ignored:i>=27,
