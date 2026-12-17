@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**R27 本机测试更新，2026-12-18。** [解压和使用](operations-same-account-handoff.md#ops-r27-local)。按 57517c8 构建，较 R26 复核 19 个未结项及 8 个已完成项。完成 142 项，未结 64 项。第九十七批起的改动另计。
+
 **第九十六批，2026-12-18。** [在途资金、回款和样表](operations-same-account-handoff.md#ops-transit-values)复验 147～151、153、154。完成 142 项，未结 64 项。原站历史取价、修正及 CSV 列和范围待核。
 
 **第九十五批，2026-12-18。** [广告户确认与素材接收](operations-same-account-handoff.md#ops-sample-grants)复核 84、182、193、196、199。原站登录期限、授权、平台回执和媒体清理待核，完成 142 项，未结 64 项。

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-18 · 总表 29、30、32。** [R27 本机整包与升级复验](operations-same-account-handoff.md#ops-r27-local)基于 57517c8，涵盖第九十一至九十六批。含三种模拟星轨样表和配套服务。广州和比特 R5 保持原样。
+
 **2026-12-18 · 总表 29、30、32。** [第九十六批 · 在途估值](operations-same-account-handoff.md#ops-transit-values)。单店估值直接折算到分，核对 8 店月初回款、三种排序和模拟样表原币精度。
 
 **2026-12-18 · 总表 29、30、35。** [第九十五批 · 广告账户确认和媒体接收](operations-same-account-handoff.md#ops-sample-grants)。一小时内未完成的模拟连接不改变账户。断开、接收视频或封面时复查登录状态。
