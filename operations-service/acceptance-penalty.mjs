@@ -58,6 +58,82 @@ const missing=({job,sequence},s=scope)=>'penalty/missing?'+new URLSearchParams({
 const query=({job,sequence},record_id=a)=>({job,sequence,record_id,view_source:0});
 const upload=({job,sequence},items)=>({job,sequence,...scope,items});
 
+function expireDuring(t,f,statement,after=1){
+  const original=f.db.transaction.bind(f.db),jump=8*86400000;
+  let advanced=false;
+  t.mock.method(f.db,'transaction',fn=>original(tx=>fn({async query(...args){
+    const result=await tx.query(...args);
+    if(!advanced&&args[0].includes(statement)&&--after===0){advanced=true;f.advance(jump);}
+    return result;
+  }})));
+  return ()=>{
+    assert.equal(advanced,true);
+    // Restore the fixture's clock only to observe state and try a valid control.
+    f.advance(-jump);
+  };
+}
+
+for(const stage of ['missing','query','details']){
+  test('73/125/163/172: expired device during '+stage+' does not consume a ticket or commit partial media',async t=>{
+    const {f,send,save,website}=await setup(t);
+    const job=await save();
+    const items=[{product_id:one,title:'旧款 茶杯',image_url:null},{product_id:two,title:'托盘',image_url:null}];
+    if(stage!=='missing')await send(missing(job));
+    if(stage==='details'){
+      await send('penalty/query',query(job));
+      await send('penalty/query',query(job,b));
+    }
+    const old={title:'既有比对',level:'medium',penalty_details:[{key,product_id:one,record_id:b,title:'既有单据'}]};
+    await f.db.query('INSERT INTO operations_product_evidence VALUES ($1,$2,$3)',[key,one,JSON.stringify(old)]);
+    const next=stage==='details'?'INSERT INTO operations_product_evidence':'FOR UPDATE OF s,b';
+    const route=stage==='missing'?missing(job):'penalty/'+stage;
+    const input=stage==='details'?upload(job,items):stage==='query'?query(job):undefined;
+    const restore=expireDuring(t,f,next);
+    const out=await send(route,input,401);
+    assert.deepEqual(Object.keys(out),['error']);
+    restore();
+    const stored=async()=>(await f.db.query('SELECT evidence FROM operations_product_evidence WHERE shop_key=$1 ORDER BY product_id',[key])).rows;
+    assert.deepEqual(await stored(),[{evidence:old}]);
+    if(stage==='missing')await send('penalty/query',query(job),409);
+    const control=await send(route,input);
+    if(stage==='details'){
+      assert.equal(control.data.written,2);
+      const records=await stored();
+      assert.equal(records.length,2);
+      assert.equal(records[0].evidence.title,old.title);
+      assert.equal(records[0].evidence.penalty_details.length,2);
+      await send(route,input,409);
+    }
+    const shops=(await website()).shops;
+    assert.equal(shops.find(s=>s.key===key).snapshot.violations.records.length,2);
+    assert.equal(shops.find(s=>s.key!==key).penaltyProducts,undefined);
+  });
+}
+
+test('73: expiry at the end of a multi-product upload rolls back both items and keeps the original pending ID',async t=>{
+  const {f,save,flow,send,connection,journal,calls}=await setup(t);
+  const job=await save();
+  const restore=expireDuring(t,f,'INSERT INTO operations_product_evidence',2);
+  const p=flow({transport:async(path,input)=>{
+    if(path!=='penalty/details')return send(path,input);
+    const res=await f.request('device/'+path,{authorization:'Bearer '+connection.credential},input,[200,401]);
+    if(res.status===401)throw Object.assign(new Error(res.data.error),{status:401});
+    return res.data;
+  }});
+  const result=await p.after(connection,bound,job);
+  restore();
+  assert.equal(result.reason,'unconfirmed');
+  const pending=[...journal.values()][0].pending;
+  assert.ok(pending.id);
+  assert.equal(result.pendingId,pending.id);
+  assert.equal((await f.db.query('SELECT 1 FROM operations_product_evidence')).rows.length,0);
+  const before=calls.length;
+  const next=await flow().after(connection,bound,await save());
+  assert.equal(next.reason,'unconfirmed');
+  assert.equal(next.pendingId,pending.id);
+  assert.equal(calls.length,before);
+});
+
 test('73/75: the completed last batch alone offers a penalty lookup exactly once',async t=>{
   const {send,connection,flow}=await setup(t);
   const {sequence,batchId}=await send('sync/start',{shop,force:true,batchSize:200});

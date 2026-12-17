@@ -76,8 +76,12 @@ export function createPenaltySamples(samples,now) {
     const job=jobs.get(input?.job);
     if(!job||digest!==job.deviceDigest||input.sequence!==job.sequence)reject();
     const {key,template}=job;
-    const auth=await tx.query('SELECT 1 FROM operations_devices WHERE digest=$1 AND expires_at>$2 FOR SHARE',[digest,now()]);
-    if(!auth.rows.length)reject(401);
+    const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_devices WHERE digest=$1 FOR SHARE',[digest]);
+    // The lock pins the original device login, but time can pass while
+    // waiting for the shop or saving a batch. Never mark an expired read
+    // as consumed, or mark rolled-back product details as processed.
+    const checkLogin=()=>{if(!(auth?.expires_at>now()))reject(401);};
+    checkLogin();
     const enabled=await tx.query('SELECT 1 FROM operations_owner WHERE singleton=1 AND health_enabled FOR SHARE');
     if(!enabled.rows.length)reject();
     const {rows}=await tx.query(`SELECT s.seller_id,s.region,b.binding_key,b.shelved,b.revision
@@ -85,6 +89,7 @@ export function createPenaltySamples(samples,now) {
       JOIN operations_bindings b USING (binding_key) JOIN operations_devices d ON s.sync_device=d.id
       WHERE s.shop_key=$1 AND s.sync_sequence=$2 AND d.digest=$3 AND NOT s.ignored AND NOT b.revoked
       AND s.finished_at IS NOT NULL FOR UPDATE OF s,b`,[key,job.sequence,digest]);
+    checkLogin();
     const shop=rows[0];
     if(jobs.get(input.job)!==job||rows.length!==1||shop.shelved||shop.binding_key!==template.bindingKey||
         job.revision!=null&&job.revision!==shop.revision)reject();
@@ -123,7 +128,10 @@ export function createPenaltySamples(samples,now) {
       ids.add(item.product_id);
     }
     let written=0;
-    for(const item of input.items)if(await saveItem(tx,job,item))written++;
+    for(const item of input.items){
+      if(await saveItem(tx,job,item))written++;
+      checkLogin();
+    }
     if(jobs.get(input.job)!==job)reject();
     for(const [id,p] of job.matches)if(ids.has(p.product_id))job.processed.add(id);
     return {ok:true,code:0,data:{written}};

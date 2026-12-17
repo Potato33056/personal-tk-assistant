@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第九十四批，2026-12-18。** [处罚商品补查](operations-same-account-handoff.md#ops-penalty-login)。复验 73、125、163、172。模拟服务在原设备登录到期后不再返回工单或保存半批商品。完成 142 项，未结 64 项。
+
 **第九十三批，2026-12-18。** [选品报价和分站收藏](operations-same-account-handoff.md#ops-selection-quotes)。复验 175～179。真实选品查询、外部价格与收费导出未接。仍完成 142 项、未结 64 项。
 
 **R26 本机更新，12 月 17 日打包，12 月 18 日复验。** [本机使用和版本范围](operations-same-account-handoff.md#ops-r26-local)。构建点 63c04c6 较 R25 复核 16 个未结项和 9 个已完成项。完成 142 项，未结 64 项。第九十一批及以后的修正另计。
@@ -380,6 +382,7 @@
 | [第九十一批](operations-phase1-progress.md#review-linked-product-warning) | 142 | 64 | 0 | 同款标「AI检测」并说明来自其他店，错误归属不传播，已核实的本店判罚保留 |
 | [第九十二批](operations-phase1-progress.md#review-sample-download) | 142 | 64 | 0 | 首次生成星轨样表前复核登录和模拟店铺，拦截账号或列表变化后的旧文件 |
 | [第九十三批](operations-phase1-progress.md#review-selection-quotes) | 142 | 64 | 0 | 选品按当前商品和售价核对旧报价。模拟收藏过期回滚，跨站记录保持原状 |
+| [第九十四批](operations-phase1-progress.md#review-penalty-login) | 142 | 64 | 0 | 补查工单与多件处罚商品逐次核对设备登录，过期整批撤回。真实清单待核 |
 
 <a id="remaining"></a>
 

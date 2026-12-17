@@ -1,5 +1,13 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-penalty-login"></a>
+
+## 2026-12-18 · 处罚商品补查期间的设备登录
+
+- 接续 `196a56e`。复核极光 v3.3.2 P10 的 `shopHealth__background__TBfBl.js` 第 272～278、347～362 行和 `tkRisk__background__734nS.js` 第 11～59 行。继续按已有清单逐项核对店铺、工单与处罚对象。仅以商品编号相同不能认定处罚，未提供模拟清单时不发起补查。
+- 星轨本机模拟服务等到店铺和绑定记录可用时，再核对原设备登录。到期不交付清单或工单。批量保存每件商品后复核，末件也检查。期间到期整批撤回，原商品比对、工单和旧同步快照保留。
+- 回执未确认的批次保留原编号，下次同步不自动重发。真实清单的筛选条件、指纹校验与线上详情未验证。见[验收](ui-acceptance-checklist.md#ops-penalty-login)与[执行表](operations-phase1-progress.md#review-penalty-login)。
+
 <a id="ops-selection-quotes"></a>
 
 ## 2026-12-18 · 选品改价时的国内有货筛选与收藏
