@@ -61,6 +61,7 @@ const schema = `
     binding_key text PRIMARY KEY, bound_at bigint NOT NULL
   );
   ALTER TABLE operations_bindings ADD COLUMN IF NOT EXISTS shelved boolean NOT NULL DEFAULT false;
+  ALTER TABLE operations_bindings ADD COLUMN IF NOT EXISTS shelved_at bigint;
   ALTER TABLE operations_bindings ADD COLUMN IF NOT EXISTS revoked boolean NOT NULL DEFAULT false;
   ALTER TABLE operations_bindings ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
   CREATE TABLE IF NOT EXISTS operations_shops (
@@ -151,6 +152,12 @@ async function overview(db, fixtureMode, web, at,markers=false) {
     if (!active.length) return []; // Retain the snapshot in storage after a simulated unbind.
     const item=shopRecord(shop, active.every(grant => grant.shelved), web, at);
     if(web) {
+      // A legacy shelf has no timestamp. Do not guess from the binding or
+      // the latest sync, or attribute a time to a site with multiple owners.
+      if(item.shelved && active.length===1 && sellerGrant(active[0].binding_key)) {
+        const stamp=Number(active[0].shelved_at);
+        if(Number.isSafeInteger(stamp) && stamp>0)item.shelvedAt=stamp;
+      }
       if(shop.web_remark_revision>0) {
         item.remarkRevision=shop.web_remark_revision;
         if(shop.web_remark)item.remark=shop.web_remark;
@@ -204,7 +211,7 @@ async function saveShopRemark(tx, input) {
   return {ok:true,key,remarkRevision:updated.web_remark_revision};
 }
 
-async function changeBinding(tx, input, unbind) {
+async function changeBinding(tx, input, unbind, now) {
   const {bindingKey, revision, shelved} = input || {};
   if (!bindingKey || typeof bindingKey !== 'string' || !Number.isSafeInteger(revision) || revision < 0 ||
       (!unbind && typeof shelved !== 'boolean')) throw fail(400, '请核对店铺授权和操作。');
@@ -215,7 +222,8 @@ async function changeBinding(tx, input, unbind) {
     await tx.query('UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL, summary_request = NULL WHERE shop_key = ANY($1::text[])', [keys]);
     await tx.query('UPDATE operations_product_runs SET cancelled=true WHERE shop_key=ANY($1::text[]) AND completed_at IS NULL',[keys]);
   } else {
-    await tx.query('UPDATE operations_bindings SET shelved = $2, revision = revision + 1 WHERE binding_key = $1', [bindingKey, shelved]);
+    await tx.query(`UPDATE operations_bindings SET shelved = $2, shelved_at = $3, revision = revision + 1
+      WHERE binding_key = $1`, [bindingKey, shelved, shelved ? now() : null]);
   }
   return keys;
 }
@@ -742,7 +750,7 @@ export async function createOperationsService({db, webOrigin, username, password
             ? await tx.query('SELECT expires_at FROM operations_devices WHERE digest = $1 AND expires_at > $2 FOR UPDATE', [deviceDigest, now()])
             : await tx.query('SELECT expires_at FROM operations_sessions WHERE digest = $1 AND expires_at > $2 FOR UPDATE', [hash(cookie), now()]);
           if (!valid) throw fail(401, '登录已失效，请重新登录。');
-          const changed=await changeBinding(tx, input, deviceRoute);
+          const changed=await changeBinding(tx, input, deviceRoute, now);
           // Waiting on the grant or a linked site may outlast the session.
           if (!(Number(valid.expires_at)>now())) throw fail(401, '登录已失效，请重新登录。');
           return changed;

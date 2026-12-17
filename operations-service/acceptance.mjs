@@ -1151,7 +1151,8 @@ async function checkGrantActions(a, b, page, original) {
     const list=page.locator('.web-list .web-records tbody tr');
     assert.equal(await list.count(),shelved?1:2);
     assert.equal(await list.filter({hasText:shops[0].name}).count(),shelved?0:1);
-    const expected = original.shops.map(s => s.sellerId === shops[0].id ? {...s, shelved} : s);
+    const expected = original.shops.map(s => s.sellerId === shops[0].id ?
+      {...s, shelved, ...(shelved ? {shelvedAt:clock} : {})} : s);
     assert.deepEqual((await service('overview')).shops, expected);
     await refresh.click();
   };

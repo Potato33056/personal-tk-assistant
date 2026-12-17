@@ -51,6 +51,17 @@ test('79: reject missing, ambiguous, duplicate, inconsistent or unmanageable aut
   }
 });
 
+test('79: only a shelved shop with a recorded timestamp offers its Beijing shelf time',()=>{
+  const row={...a,shelved:true,boundAt:now-5*86400000,metricsSyncedAt:now};
+  const web=(shelvedAt,shelved=true)=>renderWebsite(scope([{...row,shelved,shelvedAt}],{shelved:shelved?'1':''}),{});
+  assert.match(web(now-3000),/data-shop-tip="搁置于 2026-12-15 11:59:57（北京时间）"/);
+  assert.doesNotMatch(web(now,false),/搁置于/);
+  for(const invalid of [null,undefined,'2026-01-01',-1,0,Number.MAX_SAFE_INTEGER]){
+    assert.match(web(invalid),/>已搁置</);
+    assert.doesNotMatch(web(invalid),/搁置于/);
+  }
+});
+
 test('79: a success requires a newer matching readback for all original sites, including after restoration', () => {
   const initial = shelfTargets([a,b],[grant]).get(a.key);
   const shops = [a,b].map(shop=>({...shop,shelved:true}));

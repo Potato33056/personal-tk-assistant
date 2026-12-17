@@ -125,9 +125,11 @@ export async function checkCommerceWebsite({context, origin, account, directory,
   for (const site of sites) {
     const row = el('tbody tr').filter({hasText:site.name});
     const text = await row.innerText();
-    for (const value of [site.region+'-SHOP',String(site.sps),String(site.score),site.balance,site.region === 'US'?'每日上限 0 单':'每日上限 30 单']) {
+    const quota=site.region==='US'?0:30;
+    for (const value of [site.region+'-SHOP',String(site.sps),String(site.score),site.balance,'每日限单 '+quota]) {
       assert.ok(text.includes(value),text+' / '+value);
     }
+    assert.equal(await row.locator('[data-shop-tip]').getAttribute('data-shop-tip'),'成长额度 · 每日上限 '+quota+' 单');
   }
   await checkpoint('Signed-in dashboard, deposit shortage, four ledger and two refund rows, four transit components per site without demo rates, CNY payouts, SPS, order limits and scores agree with snapshots.');
   await open('/products');

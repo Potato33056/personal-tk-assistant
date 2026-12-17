@@ -133,7 +133,7 @@ export function uniqueRecords(shop,type) {
 // The summary contains only L2 tickets. A full health read can supersede
 // it, but earlier clients omitted the label completely. A missing signal
 // from those clients must not turn a site into a confirmed normal shop.
-function secondReview(shop) {
+function openReviewCases(shop) {
   const summary=shop.summary?.violations;
   const section=shop.snapshot?.violations;
   const lastRead=Math.max(observedAt(summary),observedAt(section));
@@ -146,7 +146,7 @@ function secondReview(shop) {
       rows.length!==section.total))) return null;
   let unknown=false;
   const seen=new Set();
-  let active=false;
+  const active=[];
   for (const row of rows) {
     const id=typeof row?.record_id==='string' && row.record_id.trim();
     if (!id || seen.has(id)) return null;
@@ -156,9 +156,9 @@ function secondReview(shop) {
     if (!match) continue;
     // The public badge is cleared by successful and no-appeal cases.
     const code=row.appeal_status;
-    if (![3,6,'3','6'].includes(code)) active=true;
+    if (![3,6,'3','6'].includes(code)) active.push(row);
   }
-  return active || (unknown ? null : false);
+  return active.length || !unknown ? active : null;
 }
 
 function growthStage(shop) {
@@ -171,14 +171,15 @@ function growthStage(shop) {
 export function storeLabels(shop,demo=false) {
   const status=operatingStatus(shop), banned=status===3;
   const novice=growthStage(shop);
-  const second=secondReview(shop);
+  const cases=openReviewCases(shop);
+  const second=cases===null ? null : cases.length>0;
   const {quota}=orderLimits(shop);
   const capped=novice===false ? false :
     novice===true && quota!==null && !shop.summary.growth.fieldObservedAt?.order_limit ? quota<50 : null;
   const limited=second || capped ? true : second===false && capped===false ? false : null;
   const attention=banned || limited===true;
   const normal=attention ? false : status===2 && limited===false ? true : null;
-  return {banned,limited,second,novice,normal,accu:demo && shop.sample?.accu===true,attention};
+  return {banned,limited,second,novice,normal,accu:demo && shop.sample?.accu===true,attention,cases};
 }
 
 // Retain the quota/history view for legacy accounts that have no stage or

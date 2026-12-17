@@ -20,7 +20,10 @@ async function setup(t, options) {
   const send = async (path, data, status) => (await f.request('device/' + path, device, data, status)).data;
   const read = async () => {
     const result = (await f.request('overview', web)).data;
-    assert.deepEqual(await send('overview'), result);
+    // Only the website shows the time. All other fields in these samples
+    // should still agree, including the device's shelving and ignore flags.
+    const deviceData=await send('overview');
+    assert.deepEqual(deviceData,{...result,shops:result.shops.map(({shelvedAt,...row})=>row)});
     return result;
   };
   const shelve = (binding, shelved, status) =>
@@ -81,7 +84,8 @@ test('79: shelving one grant applies to its sites without changing ignore flags 
   assert.equal(current.shelved, true);
   assert.equal(current.manageable, true);
   assert.equal(current.canUnbind, false);
-  for (const shop of [a,b]) assert.deepEqual(site(paused, shop), {...site(before, shop), shelved:true});
+  for (const shop of [a,b]) assert.deepEqual(site(paused, shop), {...site(before, shop), shelved:true,
+    shelvedAt:Date.UTC(2026,11,15)+2});
   assert.deepEqual(site(paused, c), site(before, c));
   await shelve(initial, false, 409);
   await shelve(current, true, 409);
@@ -89,6 +93,7 @@ test('79: shelving one grant applies to its sites without changing ignore flags 
   assert.deepEqual(await send('sync/start', {shop:a, force:true}), {skipped:'ignored'});
   await sync(b, 203);
   assert.equal(site(await read(), b).snapshot.score.value, 203);
+  assert.equal(site(await read(), b).shelvedAt,site(paused,b).shelvedAt);
 
   assert.deepEqual((await shelve(current, false)).data, {ok:true});
   const restored = await read();
@@ -100,6 +105,40 @@ test('79: shelving one grant applies to its sites without changing ignore flags 
   assert.equal(site(restored, b).snapshot.score.value, 203);
   await unbind(initial, 409);
   assert.deepEqual(await read(), restored);
+});
+
+test('79: upgraded shelves have no inferred time, restoration clears it and a new pause uses the server clock',async t=>{
+  const {send,read,shelve,advance,restart,request,web,db}=await setup(t,{fixtureMode:false});
+  await send('shops/bind',{shop:a});
+  await send('shops/bind',{shop:c});
+  const before=await read();
+  await shelve(grant(before),true);
+  // Simulate the schema used before the timestamp existed.
+  await db.exec('ALTER TABLE operations_bindings DROP COLUMN shelved_at');
+  await restart();
+  const legacy=await read();
+  assert.deepEqual(site(legacy,a),{...site(before,a),shelved:true});
+  assert.equal(grant(legacy).manageable,true);
+  await shelve(grant(legacy),false);
+  advance(45678);
+  const current=grant(await read());
+  await request('shops/shelve',web,{...target(current),shelved:true,shelvedAt:1});
+  const first=await read();
+  assert.equal(site(first,a).shelvedAt,Date.UTC(2026,11,15)+45678);
+  assert.deepEqual(site(first,c),site(before,c));
+  advance(1000);
+  await shelve(current,true,409);
+  assert.deepEqual(await read(),first);
+  await shelve(grant(first),false);
+  await restart();
+  const restored=await read();
+  assert.deepEqual(restored.shops,before.shops);
+  assert.equal((await db.query('SELECT shelved_at FROM operations_bindings WHERE binding_key=$1',[firstGrant])).rows[0].shelved_at,null);
+  advance(5000);
+  await shelve(grant(restored),true);
+  const final=await read();
+  assert.equal(site(final,a).shelvedAt,site(first,a).shelvedAt+6000);
+  assert.deepEqual(site(final,c),site(before,c));
 });
 
 test('79/87: website totals exclude a shelved grant, device totals and pinned history survive until restore',async t=>{

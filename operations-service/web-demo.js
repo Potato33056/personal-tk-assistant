@@ -82,8 +82,15 @@ export function demoShops(now) {
         violations:{...section, records:violations,total:violations.length},
         reviews:{...section, records:reviews,total:reviews.length}}};
   });
+  // The demo schedules the shelf twelve Beijing calendar days ago at 16:20.
+  // Its stored metrics belong to this site only and stay out of active totals.
+  const beijingMidnight=Math.floor((now+8*3600000)/day)*day-8*3600000;
+  const gb=times('GB');
   return [...active,{key:'demo-GB',name:'山谷工坊',region:'GB',sellerId:'DEMO-GB',shopCode:'EX-GB',
-    shelved:true,ignored:false,...times('GB'),snapshot:{violations:{records:[],total:0,complete:true,observedAt:now-day}},
+    shelved:true,shelvedAt:beijingMidnight-12*day+(16*60+20)*60000,ignored:false,...gb,
+    snapshot:{violations:{records:[],total:0,complete:true,observedAt:now-day}},
     summary:{...sampleFinance('GB',now,now-2*day),identity:{observedAt:now-day,value:{shop_status:2}},
+      count:{observedAt:gb.productSyncedAt,value:{count:133}},sps:{observedAt:gb.metricsSyncedAt,value:{sps_score:4.3}},
+      health:{observedAt:gb.metricsSyncedAt,value:{health_score:93}},
       growth:{observedAt:now-day,value:{novice_status:4,order_limit:-1}}}}];
 }

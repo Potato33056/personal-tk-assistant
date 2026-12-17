@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-shelf-indicators"></a>
+
+## 2026-12-17 · 店铺管理、旧库和设备隔离
+
+[开发交接](operations-same-account-handoff.md#ops-shelf-indicators)。`reports/ops-1217-public` 下的 `guest-grant-labels.mjs`、`guest-shelf-time.mjs`、`guest-shelf-tab.mjs`、`guest-shelf-indicators.mjs`、`guest-label-hover.mjs`、`guest-tag-list.mjs` 记录官网访客复核内容。
+
+- 测试同授权多站、无时间旧记录、重启、新一轮搁置、批量冲突回滚、插件折叠与网页还原。网页按秒显示北京时间，设备侧不增加时间。资金和快照继续按原范围返回。旧库测试只在临时数据库执行。
+- 测试深浅色、标准与紧凑、键盘提示、320 像素窄屏和滚动。核对演示 7 店与 1 店分离、不同站点同号、撤销后的工单和 0、30 单额度。登录态模拟泰美两店验证商品、资金和额度。
+- `reports/ops-1216-paired` 的 `66-shop-unit.log` 80 项，`66-shelf-grants.log` 12 项，`66-commerce.log` 泰美同号，`66-ui.log` 32 项、420 组尺寸、124 张截图。`reports/ops-1215-inventory/batch66` 复核 6 处更新、公式和 206 行。 `66-paired.log` 指向 `operations-phase1-mEpX0M/result.json`，两配置 50 项通过。`66-offline.log` 全量离线 1,403 项通过，跳过 0 项。
+
 <a id="ops-r17-local"></a>
 
 ## 2026-12-17 · R17 解压件与旧任务复验

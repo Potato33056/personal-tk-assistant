@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[店铺搁置与标签](notes/operations-same-account-handoff.md#ops-shelf-indicators)在网页显示本次搁置的北京时间。每日限额与二审等违规工单分列提示，按站点核对。插件保留原来折叠和还原后的展示。
+
 [R17 本机更新包与使用说明](notes/operations-same-account-handoff.md#ops-r17-local)可从 R16 对照 19 项变动。含关键词文件预览、品牌国家证据、申诉日期筛选、退款单识别、广告调整历史和模拟视频回执。启动器仅用于本机测试。
 
 [临期与 CSV 筛选](notes/operations-same-account-handoff.md#ops-csv-scope)区分勾选临期和按指定天数查看。网页导出只在给定文件的本机测试中启用，访客、普通服务和插件 Excel 沿用原行为。

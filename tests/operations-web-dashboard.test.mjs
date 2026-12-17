@@ -248,9 +248,28 @@ test('100,102,118–122: official sample labels do not follow the presence of a 
   const result=readCounters(samples,'shops',{shop:'demo-ID'});
   assert.deepEqual(result.cards,['7','265','7','3']);
   assert.match(result.html,/每日上限 200 单/);
+  assert.match(result.html,/data-shop-tip="成长额度 · 每日上限 200 单"[^>]*><span [^>]*data-tone="neutral">每日限单 200</);
+  assert.match(readCounters(samples,'shops',{shop:'demo-MY'}).html,/data-shop-tip="成长额度 · 每日上限 20 单"[^>]*><span [^>]*data-tone="warning">每日限单 20</);
   assert.equal(result.scope.metrics.active,1);
   assert.deepEqual(samples.slice(0,7).map(s=>s.summary.sps?.value.sps_score),[4.8,4.6,3.8,4.1,3.5,2.7,undefined]);
   assert.match(overview(query(samples,'home',{},true)),/2 家店有限单提示，2 家处于新手期/);
+});
+
+test('79/87: the archived GB example keeps an independent shelf date and scores outside active totals',()=>{
+  const sample=readCounters(samples,'shops',{shelved:'1'});
+  const [gb]=sample.scope.rows;
+  assert.equal(sample.scope.rows.length,1);
+  assert.equal(gb.region,'GB');
+  assert.deepEqual(sample.cards,['7','265','7','3']);
+  assert.match(sample.html,/搁置于 2026-12-03 16:20:00（北京时间）/);
+  assert.match(sample.html,/>已搁置<.*已出村/);
+  assert.match(sample.html,/>133</);
+  assert.match(sample.html,/>4\.3</);
+  assert.match(sample.html,/>93</);
+  const sampleDate=at=>demoShops(Date.parse(at)).find(s=>s.region==='GB').shelvedAt;
+  const beijingMidnight=sampleDate('2026-12-14T16:00:00Z');
+  assert.equal(beijingMidnight,gb.shelvedAt);
+  assert.equal(sampleDate('2026-12-14T15:59:59Z'),beijingMidnight-day);
 });
 
 test('105–110/123/126: demo charts, recent records and shop drill-downs share the observed distribution',()=>{

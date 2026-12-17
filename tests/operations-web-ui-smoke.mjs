@@ -138,7 +138,11 @@ async function routeFixture(route) {
           }
           grant.revision++;
           grant.shelved = input.shelved;
-          for (const site of state.shops) if (grant.siteKeys.includes(site.key)) site.shelved = input.shelved;
+          for (const site of state.shops) if (grant.siteKeys.includes(site.key)) {
+            site.shelved = input.shelved;
+            if(input.shelved)site.shelvedAt=now-3000;
+            else delete site.shelvedAt;
+          }
           if (state.fault === 'lost-reply') return route.abort('timedout');
           return reply({ok:true});
         }
@@ -1369,7 +1373,14 @@ try {
   await filters('tag').selectOption('novice');
   await submitFilters();
   assert.deepEqual(await demoSites(),['demo-ID','demo-MY']);
-  assert.match(await el('.web-records').innerText(),/每日上限 200 单/);
+  assert.match(await el('.web-records').innerText(),/每日限单 200/);
+  const shopTip=el('.web-shop-tip[role=tooltip]');
+  const shopBadge=(region,tag)=>el('tr:has([data-ops-shop="demo-'+region+'"]) [data-shop-tip]').filter({hasText:tag});
+  await shopBadge('ID','每日限单').click();
+  await shown(shopTip);
+  assert.equal(await shopTip.innerText(),'成长额度 · 每日上限 200 单');
+  await page.keyboard.press('Escape');
+  await hidden(shopTip);
   await filters('tag').selectOption('graduated');
   await submitFilters();
   assert.deepEqual(await demoSites(),['demo-PH','demo-SG','demo-TH','demo-US','demo-VN']);
@@ -1396,6 +1407,45 @@ try {
   await page.keyboard.press('Escape');
   await hidden(timeTip);
   assert.equal(await timeFor('US').getAttribute('aria-describedby'),null);
+  const detailTip=shopBadge('PH','二审提示');
+  await detailTip.hover();
+  await shown(shopTip);
+  assert.match(await shopTip.innerText(),/^V-PH-\d+ · 未申诉$/);
+  await capture('shop-review-cause-light');
+  await shopBadge('PH','限单提示').hover();
+  await shown(shopTip);
+  assert.match(await shopTip.innerText(),/^违规记录中的订单限制\nV-PH-\d+ · 未申诉$/);
+  await el('[data-shelf-tab="1"]').click();
+  await hidden(shopTip);
+  assert.deepEqual(await demoSites(),['demo-GB']);
+  assert.deepEqual(await el('.metrics-shops strong').allTextContents(),['7','265','7','3']);
+  assert.match(await el('.web-links-total').innerText(),/133.*1\s*\/\s*1/);
+  const shelfTime=shopBadge('GB','已搁置');
+  await shelfTime.hover();
+  await shown(shopTip);
+  assert.match(await shopTip.innerText(),/^搁置于 \d{4}-\d\d-\d\d 16:20:00（北京时间）$/);
+  assert.equal(await shelfTime.getAttribute('aria-describedby'),'shop-explanation');
+  await capture('shelf-time-light');
+  await page.keyboard.press('Escape');
+  await hidden(shopTip);
+  assert.equal(await shelfTime.getAttribute('aria-describedby'),null);
+  await appearance('theme').selectOption('dark');
+  await appearance('density').selectOption('compact');
+  await page.setViewportSize({width:320,height:750});
+  await page.mouse.move(1,1);
+  await page.keyboard.press('Tab');
+  await shelfTime.focus();
+  await shown(shopTip);
+  await overflow('shelf-time-compact',320);
+  const shelfRect=await shopTip.boundingBox();
+  assert.ok(shelfRect.x>=0 && shelfRect.x+shelfRect.width<=320);
+  await capture('shelf-time-compact');
+  await page.keyboard.press('Escape');
+  await hidden(shopTip);
+  await page.setViewportSize({width:1440,height:900});
+  await el('[data-shelf-tab=""]').click();
+  assert.equal(await shelfTime.count(),0);
+  checks.push('英国店搁置时间使用北京时间，键盘、指针和窄屏停靠已验。成长额度与违规工单各自说明，在用汇总不含搁置店');
   await appearance('theme').selectOption('dark');
   await appearance('density').selectOption('compact');
   await page.mouse.move(1,1);
@@ -1977,6 +2027,10 @@ try {
   await expectPath('/tk/shops',{status:'ignored',shelved:'1'});
   await shown(shelfButton(ignored));
   assert.equal(await shopButton(first).count(),0);
+  const pausedTip=el('[data-shop-tip]').filter({hasText:'已搁置'});
+  await pausedTip.click();
+  await shown(shopTip);
+  assert.equal(await shopTip.innerText(),'搁置于 2026-12-15 11:59:57（北京时间）');
   await shelfButton(ignored).click();
   await shown(activeDialog().getByText(new RegExp(first.name)));
   state.fault = 'lost-reply';
@@ -1988,6 +2042,7 @@ try {
   await hidden(shelfButton(ignored));
   await el('[data-shelf-tab=""]').click();
   await shown(shelfButton(ignored));
+  assert.equal(await pausedTip.count(),0);
   assert.equal(await filters('status').inputValue(),'ignored');
   assert.deepEqual(state.shops,shops.map(shop=>({...shop,shelved:false})));
   assert.deepEqual(shelfWrites(), [1,2,3].map(revision=>({bindingKey:grant.bindingKey,revision,shelved:revision !== 3})));

@@ -179,16 +179,43 @@ function readWarning(entry, previous = entry?.observedAt) {
   }
   return '';
 }
+function currentQuota(shop) {
+  const entry=shop.summary?.growth;
+  if(![2,4].includes(entry?.value?.novice_status) || entry.failedAt ||
+      entry.fieldObservedAt?.novice_status || entry.fieldObservedAt?.order_limit)return null;
+  return orderLimits(shop).quota;
+}
 function growthInfo(shop) {
   const {growth,violations} = shop.summary || {};
   const novice = growth?.value?.novice_status;
   const {quota,hasRecord} = orderLimits(shop);
   const old = key => growth?.fieldObservedAt?.[key] ? '（上次）' : '';
-  const limit = quota !== null ? '每日上限 '+quota+' 单' : growth?.value?.order_limit === -1 && novice!==4 ? '上限代码 -1 待核' : '—';
+  const limit = quota !== null && currentQuota(shop)===null ? '每日上限 '+quota+' 单' :
+    growth?.value?.order_limit === -1 && novice!==4 ? '上限代码 -1 待核' : hasRecord ? '' : '—';
   return `<td>${limit}${old('order_limit')}
     ${Number.isSafeInteger(novice) && (![2,4].includes(novice) || old('novice_status') || growth.failedAt) ? '<small>新手期代码 '+novice+old('novice_status')+'</small>' : ''}
     ${hasRecord ? '<small class="ops-warning">有限单记录</small>' : ''}
     ${readWarning(growth)}${violations?.failedAt ? '<small class="ops-warning">限单记录读取失败</small>' : ''}</td>`;
+}
+function shopBadge(label,tone,detail) {
+  const pill=badge(label,tone);
+  return detail ? `<span tabindex="0" data-shop-tip="${e(detail)}">${pill}</span>` : pill;
+}
+function operatingBadges(shop,tags) {
+  const shelf=shop.shelved && Number.isSafeInteger(shop.shelvedAt) && shop.shelvedAt>0
+    ? whenWithSeconds(shop.shelvedAt) : '—';
+  const cases=tags.cases?.map(row=>row.record_id+' · '+appealFilterLabel(row)) || [];
+  const quota=currentQuota(shop);
+  const limits=[];
+  if(quota!==null)limits.push('成长额度 · 每日上限 '+quota+' 单');
+  if(cases.length)limits.push('违规记录中的订单限制',...cases);
+  return [
+    shop.shelved ? shopBadge('已搁置','neutral',shelf!=='—'?'搁置于 '+shelf+'（北京时间）':'') : '',
+    tags.novice===true?badge('未出村','warning'):tags.novice===false?badge('已出村','good'):'',
+    tags.second ? shopBadge('二审提示','danger',cases.join('\n')) : '',
+    limits.length ? shopBadge(quota!==null?'每日限单 '+quota:'限单提示',tags.limited?'warning':'neutral',limits.join('\n')) : '',
+    tags.accu ? badge('ACCU','info') : ''
+  ].join('');
 }
 function shopIndicators(shop,demo) {
   const {count,identity,sps} = shop.summary || {};
@@ -196,11 +223,10 @@ function shopIndicators(shop,demo) {
   const state = operatingStatus(shop);
   const tags=storeLabels(shop,demo);
   const status = state === 3 ? badge('封店','danger') : state === 2 ? (tags.normal===true?'正常':tags.attention?'':'营业中') : '—';
-  const badges=[tags.novice===true?badge('未出村','warning'):tags.novice===false?badge('已出村','good'):'',
-    tags.second?badge('二审提示','danger'):'',tags.limited?badge(tags.second?'限单提示':'限单','warning'):'',tags.accu?badge('ACCU','info'):''];
+  const badges=operatingBadges(shop,tags);
   const rating = Number.isFinite(score) && score >= 0 && score <= 5 ? score : null;
   return `<td>${status}${identity?.fieldObservedAt?.shop_status && state === identity.value?.shop_status ? '<small>沿用上次</small>' : ''}${readWarning(identity)}
-      ${badges.join('')}</td>
+      ${badges}</td>
     <td>${display(linkCount(shop))}${readWarning(count)}</td>
     <td>${display(rating)}${score === null ? '<small>暂无评分</small>' : ''}${readWarning(sps)}</td>`;
 }
@@ -231,7 +257,7 @@ function shopsTable(scope, targets) {
     const edit=management && (scope.demo||targets?.has(shop.key)) && shop.sellerId
       ? `<button type="button" data-remark-site="${e(shop.key)}" aria-haspopup="dialog" title="编辑店铺备注"
           aria-label="编辑店铺备注 ${e(label(shop))}">${navIcon('edit',16)}</button>`:'';
-    return `<tr><td>${shopCell(shop,edit)}</td>
+    return `<tr><td>${shopCell(shop,edit,!management)}</td>
       ${targets ? `<td>${shelfControl(shop, targets.get(shop.key))}</td>` : ''}
       ${management ? shopIndicators(shop,scope.demo) : ''}
       ${scoreCell(shop)}

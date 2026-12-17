@@ -151,11 +151,16 @@ test('100,102,120–122: only the matching site and outstanding GroupRisk cases 
   assert.deepEqual(scope(shops,{tag:'second_review'}).rows,[ph]);
   const board=shopBoard(shops);
   assert.deepEqual([board.limited,board.second,board.attention,board.normal],[1,1,1,1]);
-  assert.match(html(shops,{tag:'second_review'}),/已出村.*二审提示.*限单提示/);
+  const open=html(shops,{tag:'second_review'});
+  assert.match(open,/>已出村<\/span>.*>二审提示<\/span>.*>限单提示<\/span>/s);
+  assert.match(open,/data-shop-tip="2 · 申诉中\n3 · 未申诉"/);
+  assert.match(open,/data-shop-tip="违规记录中的订单限制\n2 · 申诉中\n3 · 未申诉"/);
+  assert.doesNotMatch(open,/1 · 申诉成功/);
   assert.equal(storeLabels(cases([{...item(1),label_code:'other'}])).second,null);
   assert.equal(storeLabels(cases([item(1),item(3)])).second,null);
   ph.summary.violations.failedAt=now+1;
   assert.equal(storeLabels(ph).second,null);
+  assert.doesNotMatch(html([ph]),/data-shop-tip|2 · 申诉中/);
   assert.equal(shopBoard(shops).normal,null);
   delete my.summary.growth;
   assert.equal(scope([my],{tag:'order_limited'}).total,0,'resolved cases must not reopen the historical quota view');
@@ -226,10 +231,13 @@ test('87: report available scores separately from successful violation or review
   assert.equal(scope(shops).metrics.withHealth,2);
 });
 
-test('demo shows seven link totals while a missing observation remains missing', () => {
+test('demo shows seven active link totals separately from the shelf and a missing observation remains missing', () => {
   const shops = demoShops(now);
-  assert.deepEqual(linkTotals(shops),{total:'265', known:7, retained:0});
+  const active=()=>scope(shops).rows;
+  assert.deepEqual(linkTotals(active()),{total:'265', known:7, retained:0});
+  assert.deepEqual(linkTotals(scope(shops,{shelved:'1'}).rows),{total:'133',known:1,retained:0});
+  assert.deepEqual(linkTotals(shops),{total:'398',known:8,retained:0});
   delete shops[6].summary.count;
-  assert.deepEqual(linkTotals(shops),{total:'249', known:6, retained:0});
+  assert.deepEqual(linkTotals(active()),{total:'249', known:6, retained:0});
   assert.equal(scope(shops).metrics.violations.length,42);
 });

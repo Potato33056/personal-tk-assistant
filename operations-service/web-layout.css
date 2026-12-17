@@ -394,18 +394,18 @@ main.operations {
 .operations .web-picker-dialog [role=option]:hover { outline:1px solid var(--accent); outline-offset:-1px }
 .operations .web-option-meta { display:block; font-size:12px; font-weight:400; color:var(--muted) }
 .operations #workspace .web-list .ops-foot { padding-top: 6px }
-.operations :is(.web-copy-panel,.web-money-tip,.web-penalty-tip,.web-sync-tip,.web-keyword-tip,.web-brand-tip) {
+.operations :is(.web-copy-panel,.web-money-tip,.web-penalty-tip,.web-sync-tip,.web-keyword-tip,.web-brand-tip,.web-shop-tip) {
   position: fixed; margin: 0; padding: 10px; border-radius: var(--xg-panel-radius,12px);
   color: var(--ink); background: var(--surface); width: min(330px,94vw); max-height: 42dvh;
   overflow: auto; border: 1px solid var(--line); box-shadow: 0 6px 24px #08122220; white-space: normal;
 }
-.operations :is(.web-money-tip,.web-penalty-tip,.web-sync-tip,.web-keyword-tip,.web-brand-tip) { white-space:pre-line; overflow-wrap:anywhere; line-height:1.65; font-size:13px; overscroll-behavior:contain }
-.operations :is([data-keyword-tip],[data-brand-tip]) { display:inline-flex; align-items:center; min-height:28px; border-radius:4px; cursor:help }
-.operations :is([data-keyword-tip],[data-brand-tip]):focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+.operations :is(.web-money-tip,.web-penalty-tip,.web-sync-tip,.web-keyword-tip,.web-brand-tip,.web-shop-tip) { white-space:pre-line; overflow-wrap:anywhere; line-height:1.65; font-size:13px; overscroll-behavior:contain }
+.operations :is([data-keyword-tip],[data-brand-tip],[data-shop-tip]) { display:inline-flex; align-items:center; min-height:28px; border-radius:4px; cursor:help }
+.operations :is([data-keyword-tip],[data-brand-tip],[data-shop-tip]):focus-visible { outline:2px solid var(--accent); outline-offset:2px }
 .operations .brand-evidence { display:flex; align-items:center; gap:4px 6px; flex-wrap:wrap; min-width:116px }
-.operations .web-brand-tip { width:max-content; max-width:min(330px,94vw) }
+.operations :is(.web-brand-tip,.web-shop-tip) { width:max-content; max-width:min(330px,94vw) }
 .operations .brand-evidence .web-pill { white-space:normal; max-width:100%; overflow-wrap:anywhere }
-.operations [data-brand-tip] .web-pill { text-decoration:underline dotted; text-underline-offset:3px }
+.operations :is([data-brand-tip],[data-shop-tip]) .web-pill { text-decoration:underline dotted; text-underline-offset:3px }
 .operations .brand-hits { font-variant-numeric:tabular-nums }
 .operations .web-sync-tip { width:min(254px,94vw); font-variant-numeric:tabular-nums }
 .operations [data-sync-tip] { display:inline-flex; align-items:center; min-height:28px; border-radius:4px;

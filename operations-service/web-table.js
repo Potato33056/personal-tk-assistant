@@ -18,10 +18,10 @@ export function shopButton(shop) {
   return `<button type="button" aria-haspopup="dialog" data-ops-shop="${e(shop.key)}" data-name="${e(officialName(shop))}"
     data-remark="${e(shop.remark||'')}" data-code="${e(shopCode(shop)||'')}" data-country="${e(regionName(shop))}">${shopInitial(shop)}${e(label(shop))}</button>`;
 }
-export function shopCell(shop,edit='') {
+export function shopCell(shop,edit='',showShelf=true) {
   const code = shopCode(shop);
   const name=edit?`<div class="web-shop-name">${shopButton(shop)}${edit}</div>`:shopButton(shop);
-  return `${name}<small>${shop.remark ? e(officialName(shop))+' · ' : ''}${e(code || shop.sellerId || '—')}${shop.shelved === true ? ' · 已搁置' : ''}</small>`;
+  return `${name}<small>${shop.remark ? e(officialName(shop))+' · ' : ''}${e(code || shop.sellerId || '—')}${showShelf && shop.shelved === true ? ' · 已搁置' : ''}</small>`;
 }
 export function table(head,rows,title='',style='') {
   return `<div class="operations-scroll ${style}" tabindex="0"><table ${title?'aria-label="'+e(title)+'"':''}>
@@ -42,7 +42,7 @@ export function installTableTools(host) {
   host.addEventListener('error',event=>{
     if(event.target.matches?.('img[data-shop-avatar]'))event.target.remove();
   },true);
-  const tipTypes=['money','penalty','sync','keyword','brand'];
+  const tipTypes=['money','penalty','sync','keyword','brand','shop'];
   const tip=tipTypes.map(type=>'[data-'+type+'-tip]').join(',');
   let owner,card,timer,openingFrame;
   const close=()=>{

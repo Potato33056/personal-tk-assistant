@@ -83,6 +83,7 @@ async function setup(t, options) {
     const result = (await f.request('overview', web)).data;
     const deviceCopy = structuredClone(result);
     for (const shop of deviceCopy.shops) {
+      delete shop.shelvedAt;
       delete shop.summary?.deposit;
       delete shop.summary?.funds;
     }
@@ -360,6 +361,7 @@ test('130–154: paired service saves finance for a shelved site, website detail
   await restart();
   const shop=await get();
   assert.equal(shop.shelved,true);
+  assert.equal(shop.shelvedAt,Date.UTC(2026,11,15));
   assert.doesNotMatch(JSON.stringify(shop),/fl-1|rf-1|payment_id|9007199254740994129/);
   assert.equal(shop.summary.deposit.value.withdrawals[0].quote_amount,'-90.0000');
   assert.equal(shop.summary.funds.value.funds.payouts[0].amount,'1.2300');
