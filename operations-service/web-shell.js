@@ -109,10 +109,12 @@ function installButton(available) {
     'disabled title="请使用配套的星轨验收包，当前未提供下载地址。"'}>下载插件</button>`;
 }
 
-export function demoExportGuide(guest,hasPluginSite,remark=false) {
+export function demoExportGuide(guest,hasPluginSite,action='export') {
   const help=guest?'登录星轨后，用插件确认绑定店铺，即可在这里查看自己的记录。':
     '在星轨插件中登录同一账号，进入商家后台确认绑定店铺后，再查看自己的记录。';
-  return `<p>${remark?'演示店铺仅供查看，绑定店铺后即可编辑备注。':'演示数据仅供查看，未生成文件。'}</p><p>${help}</p>
+  const intro=action==='shelf'?'演示数据仅供查看，未变更店铺状态。':
+    action==='remark'?'演示店铺仅供查看，绑定店铺后即可编辑备注。':'演示数据仅供查看，未生成文件。';
+  return `<p>${intro}</p><p>${help}</p>
     ${guest||hasPluginSite?'':'<p class="web-note">当前未配置下载地址，请使用配套的星轨验收包。</p>'}
     <div class="operations-controls">
       <button type="button" data-close>先看看</button>

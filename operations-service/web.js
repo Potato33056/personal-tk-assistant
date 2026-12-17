@@ -33,6 +33,7 @@ const pluginButton = pluginLogin.querySelector('[data-action="plugin-login"]');
 const pluginSite = document.querySelector('meta[name="xinggui-plugin-site"]')?.content;
 const pluginStatus = document.querySelector('#plugin-login-status');
 let data, scope, examples, showDemo = true, busy = false;
+let storeDetails=false;
 let csvDownload;
 let publishingState={};
 let adState={};
@@ -127,6 +128,7 @@ function signedOut(message = '', explicit = true) {
   navigationSession++;
   if (data && !data.guest) history.replaceState(null,'',pathFor(scope.view.page));
   data = scope = examples = targets = null;
+  storeDetails=false;
   publishingState.disposePublishing?.();
   publishingState={};
   adState.dispose?.();
@@ -189,6 +191,7 @@ function render(catalogMessage = '', ready) {
     shop.penaltyProducts=penaltyProductsFor(shop,sample.ticketProducts,{demo:true});
   }
   scope = websiteScope(demo ? examples : data.shops, view, now, {demo});
+  if(view.page==='shops')scope.storeDetails=storeDetails;
   scope.csvSample=!empty&&!data.guest&&data.csvSample===true;
   if(!empty&&!data.guest&&!scope.csvSample&&['deposits','funds','violations'].includes(view.page)&&
     ['127.0.0.1','localhost','[::1]'].includes(location.hostname)&&/^[a-f0-9]{64}$/.test(data.sheetRevision)&&
@@ -291,7 +294,7 @@ function restoreFilters(draft,shopSearch) {
 function navigate(url, trigger, draft) {
   // Quick filters and sorting must not submit the search draft. Keep it in
   // this render only, never in history, links or the catalog request.
-  if (!draft && ['products','keywords','penalty-library','violations'].includes(scope?.view?.page) && trigger?.closest('.web-catalog,.web-list') &&
+  if (!draft && ['products','keywords','penalty-library','shops','violations'].includes(scope?.view?.page) && trigger?.closest('.web-catalog,.web-list') &&
       !trigger.matches('[type=submit],[data-ops-reset]')) {
     const next=readView(new URL(url,location.href));
     const search=host.querySelector('[data-ops-filter-form] [name=keyword]');
@@ -343,7 +346,7 @@ function focusDestination(trigger, left, top) {
     host.querySelector('[data-publish-tab][aria-pressed=true]')?.focus({preventScroll:true});
     return;
   }
-  if (trigger?.matches('[data-money-filters] select,[data-money-size],[data-list-size],[data-sort],.web-catalog select')) {
+  if (trigger?.matches('[data-money-filters] select,[data-money-size],[data-list-size],[data-sort],.web-catalog select,.web-store-list select')) {
     const {sort,table} = trigger.dataset;
     const replacement = sort ? [...host.querySelectorAll('[data-sort]')].find(n=>n.dataset.sort===sort && n.dataset.table===table) :
       [...host.querySelectorAll('select')].find(n=>n.name===trigger.name);
@@ -462,6 +465,7 @@ async function run(action, target) {
     const switched = data && Boolean(data.shops.length) !== Boolean(result.shops.length);
     if (switched) {
       navigationSession++;
+      storeDetails=false;
       // Do not carry example shop keys or filters into an actual account, or vice versa.
       const {page,tab}=scope.view;
       history.replaceState(null,'',page==='ads/publish'?pageUrl(page,{tab}):pathFor(page));
@@ -552,6 +556,14 @@ host.addEventListener('submit', event => {
   navigate(pageUrl(page,fields),event.submitter);
 });
 host.addEventListener('change', ({target})=>{
+  if(data && scope.view.page==='shops' && target.matches('[data-store-details]')){
+    storeDetails=target.checked;
+    return;
+  }
+  if(data && scope.view.page==='shops' && target.matches('.web-store-list [data-ops-filter-form] select')){
+    const v=scope.view;
+    return navigate(pageUrl('shops',{...v,[target.name]:target.value,index:1}),target);
+  }
   if (data && target.matches('[data-only-due]') && scope.view.page==='violations') {
     const v=scope.view;
     // The list checkbox filters the current order. The dashboard's 30-day
@@ -671,10 +683,16 @@ host.addEventListener('click', event => {
       onMark:row=>void run('deposit-mark',row),
       expire:()=>signedOut('网页登录已失效，请重新登录。')});
   }
+  if(v.page==='shops'&&scope.demo&&button.hasAttribute('data-demo-shelf')){
+    if(busy)return;
+    const dialog=openDialog(host,button,'这是演示数据',demoExportGuide(data.guest,!!pluginSite,'shelf'),'menu');
+    dialog.querySelector('[data-login]')?.addEventListener('click',()=>dialog.close());
+    return;
+  }
   if (v.page === 'shops' && button.hasAttribute('data-remark-site')) {
     if(busy||remarkBlocked)return;
     if(scope.demo){
-      const dialog=openDialog(host,button,'店铺备注',demoExportGuide(data.guest,!!pluginSite,true),'menu');
+      const dialog=openDialog(host,button,'店铺备注',demoExportGuide(data.guest,!!pluginSite,'remark'),'menu');
       dialog.querySelector('[data-login]')?.addEventListener('click',()=>dialog.close());
       return;
     }
@@ -686,7 +704,9 @@ host.addEventListener('click', event => {
     return;
   }
   if (v.page === 'shops' && button.hasAttribute('data-shelf-tab')) {
-    return navigate(pageUrl('shops',{...v,shelved:button.dataset.shelfTab,index:1}),button);
+    const shelved=button.dataset.shelfTab;
+    const region=scope.shops.some(s=>s.region===v.region && !!s.shelved===(shelved==='1'))?v.region:'';
+    return navigate(pageUrl('shops',{...v,region,shelved,index:1}),button);
   }
   if (button.hasAttribute('data-shelf-site')) {
     const target = targets?.get(button.dataset.shelfSite);
@@ -703,7 +723,7 @@ host.addEventListener('click', event => {
     return;
   }
   if (button.hasAttribute('data-ops-reset')) {
-    if (v.page==='penalty-library')return navigate(pageUrl(v.page,{size:v.size,sort:v.sort,direction:v.direction}),button);
+    if (v.page==='penalty-library'||v.page==='shops')return navigate(pageUrl(v.page,{size:v.size,shelved:v.shelved,sort:v.sort,direction:v.direction}),button);
     const size=['products','keywords'].includes(v.page)||host.querySelector('[data-list-size]')?v.size:'';
     return navigate(pageUrl(v.page,{shelved:v.shelved,tab:v.tab,size}),button);
   }

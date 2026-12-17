@@ -100,17 +100,19 @@ function filters({view:v, shops, active, metrics, demo}) {
   const status = select('status','违规与差评同步',Object.entries(states));
   // The demo lists the seven countries with tickets. Keep every authorized
   // site in the account picker even if its snapshot is missing or empty.
-  const regionSites = demo && isRecord ? shops.filter(s=>s.snapshot?.violations?.records?.length)
+  const regionSites = v.page==='shops' ? shops.filter(s=>!!s.shelved===(v.shelved==='1'))
+    .sort((a,b)=>String(a.region).localeCompare(String(b.region))) :
+    demo && isRecord ? shops.filter(s=>s.snapshot?.violations?.records?.length)
     .sort((a,b)=>a.region.localeCompare(b.region)) : shops;
-  const regions = select('region',isRecord?'全部国家':'全部站点',regionSites.map(s => [s.region,regionName(s)+' · '+s.region]));
+  const regions = select('region',isRecord||v.page==='shops'?'全部国家':'全部站点',regionSites.map(s => [s.region,regionName(s)+' · '+s.region]));
   let extra = '';
   if (v.page === 'shops') {
     const tagged=hasOperatingLabels(v.shelved?shops:active);
-    extra = select('sync','最近同步',[['stale','超过 30 天没更新'],['never','还没同步过']]) +
-      select('tag','全部标签',[['normal','正常经营'],
+    extra = select('tag','全部标签',[['normal','正常经营'],
       ...(tagged?[['graduated','已出村'],['novice','未出村']]:[]),['order_limited',tagged?'限单':'每日上限或限单记录'],
       ...(!demo && tagged?[['limit_records','每日上限或限单记录']]:[]),
-      ['second_review','二审提示'],['banned','封店'],...(demo?[['accu','ACCU']]:[]),['attention','需关注']]);
+      ['second_review','二审提示'],['banned','封店'],...(demo?[['accu','ACCU']]:[]),['attention','需关注']])+
+      status+select('sync','最近同步',[['stale','超过 30 天没更新'],['never','还没同步过']]);
   }
   if (v.page === 'health') extra = shopSelect() + select('sort','健康分从高到低',[['health_asc','健康分从低到高'],
     ['health','健康分按表头'],['violations','按违规数'],['reviews','按差评数'],['latest','按最近违规']]) +
@@ -136,16 +138,36 @@ function filters({view:v, shops, active, metrics, demo}) {
   return `<form data-ops-filter-form class="ops-filters web-filters">
     ${pin}
     <input type="search" name="keyword" placeholder="${placeholder}" aria-label="${searchLabel}" title="${searchLabel}" value="${e(v.keyword)}">
-    ${regions}${status}${extra}
+    ${regions}${v.page==='shops'?'':status}${extra}
     <div class="web-filter-actions"><button type="submit" class="primary">筛选</button><button type="button" data-ops-reset>重置</button></div>
   </form>`;
 }
 
+const extraReadings=[['score','健康分'],['stats','商责差评率']];
 function stateBadge(shop) {
   const state = shopState(shop);
-  const warnings = [['score','健康分'],['stats','商责差评率']].filter(([field]) => ['failed','partial'].includes(shop.snapshot?.[field]?.attempt));
+  const warnings = extraReadings.filter(([field]) => ['failed','partial'].includes(shop.snapshot?.[field]?.attempt));
   return `<span class="ops-state" data-state="${state}">${states[state]}</span>
     ${warnings.map(([field,title])=>`<small class="ops-warning">${title} · ${sectionStatus(shop.snapshot[field],when)}</small>`).join('')}`;
+}
+// Keep failures visible when the six diagnostic columns are collapsed.
+function compactStatus(shop) {
+  const state=shopState(shop);
+  const failed=[],partial=[];
+  for(const [field,name] of [['violations','违规'],['reviews','差评'],...extraReadings]){
+    const attempt=shop.snapshot?.[field]?.attempt;
+    if(attempt==='failed')failed.push(name);
+    if(attempt==='partial')partial.push(name);
+  }
+  if(shop.summary?.growth?.failedAt)failed.push('成长');
+  if(shop.summary?.violations?.failedAt)failed.push('限单记录');
+  const warning=failed.length || partial.length;
+  const notes=[
+    state!=='ready' && (state!=='partial' || !warning) && states[state],
+    failed.length && failed.join('、')+'读取失败',
+    partial.length && partial.join('、')+'读取不完整'
+  ].filter(Boolean);
+  return notes.length?`<small class="web-short-status${warning || state==='partial'?' ops-warning':''}">${notes.join(' · ')}</small>`:'';
 }
 function syncLabel(shop,now) {
   const {latest,product,metrics} = shopSyncTimes(shop);
@@ -159,7 +181,7 @@ function syncLabel(shop,now) {
 function shelfTabs({view,metrics,shops,allMetrics}) {
   const current = view.shelved === '1';
   return `<div class="operations-controls web-shelf-tabs" role="group" aria-label="店铺使用状态">
-    <button type="button" data-shelf-tab="" aria-pressed="${!current}">在用${current?'':' ('+metrics.active+')'}</button>
+    <button type="button" data-shelf-tab="" aria-pressed="${!current}">在用店铺${current?'':' ('+metrics.active+')'}</button>
     <button type="button" data-shelf-tab="1" aria-pressed="${current}">已搁置 (${shops.length - allMetrics.active})</button></div>`;
 }
 function shelfControl(shop, target) {
@@ -167,6 +189,12 @@ function shelfControl(shop, target) {
   const action = shop.shelved ? '还原' : '搁置';
   return `<button type="button" aria-haspopup="dialog" aria-label="${action} ${e(label(shop))}" data-shelf-site="${e(shop.key)}">${action}</button>
     ${target.sites.length > 1 ? `<small>涉及 ${target.sites.length} 个站点</small>` : ''}`;
+}
+
+function storeAction(shop,scope,targets) {
+  if(!scope.demo)return shelfControl(shop,targets?.get(shop.key));
+  const action=shop.shelved?'还原':'搁置';
+  return `<button type="button" aria-haspopup="dialog" data-demo-shelf aria-label="${action}店铺 ${e(label(shop))}">${action}</button>`;
 }
 
 function linkOverview(rows) {
@@ -214,6 +242,7 @@ function operatingBadges(shop,tags) {
     tags.novice===true?badge('未出村','warning'):tags.novice===false?badge('已出村','good'):'',
     tags.second ? shopBadge('二审提示','danger',cases.join('\n')) : '',
     limits.length ? shopBadge(quota!==null?'每日限单 '+quota:'限单提示',tags.limited?'warning':'neutral',limits.join('\n')) : '',
+    tags.banned ? badge('封店','danger') : '',
     tags.accu ? badge('ACCU','info') : ''
   ].join('');
 }
@@ -222,18 +251,22 @@ function shopIndicators(shop,demo) {
   const score = sps?.value?.sps_score;
   const state = operatingStatus(shop);
   const tags=storeLabels(shop,demo);
-  const status = state === 3 ? badge('封店','danger') : state === 2 ? (tags.normal===true?'正常':tags.attention?'':'营业中') : '—';
+  const status = tags.normal===true?'<span class="web-store-normal">正常</span>':
+    state===2 && tags.novice===null && !tags.attention?'营业中':state!==2 && state!==3?'—':'';
   const badges=operatingBadges(shop,tags);
   const rating = Number.isFinite(score) && score >= 0 && score <= 5 ? score : null;
-  return `<td>${status}${identity?.fieldObservedAt?.shop_status && state === identity.value?.shop_status ? '<small>沿用上次</small>' : ''}${readWarning(identity)}
-      ${badges}</td>
+  const tone=rating===null?'':rating<=3.5?'danger':rating>=4.5?'good':'';
+  return `<td><div class="web-store-badges">${status}${badges}</div>
+      ${identity?.fieldObservedAt?.shop_status && state === identity.value?.shop_status ? '<small>沿用上次</small>' : ''}${readWarning(identity)}</td>
     <td>${display(linkCount(shop))}${readWarning(count)}</td>
-    <td>${display(rating)}${score === null ? '<small>暂无评分</small>' : ''}${readWarning(sps)}</td>`;
+    <td${tone?' data-sps="'+tone+'"':''}>${display(rating)}${score === null ? '<small>暂无评分</small>' : ''}${readWarning(sps)}</td>`;
 }
 function balanceCell(shop) {
   const {entry,balance,currency}=depositRow(shop);
   const amount=balance!=null && currency?money(balance,denomination(currency))+' '+currencyName(currency):'—';
-  return `<td><a href="${link('deposits',{shop:shop.key,withdraw:'all'})}">${e(amount)}</a>${readWarning(entry)}</td>`;
+  const tip=entry?.value && entry.observedAt ? '可用余额 · '+whenWithSeconds(entry.observedAt)+'（北京时间）' :
+    entry?.failedAt?'保证金读取失败':'保证金尚未同步';
+  return `<td><a href="${link('deposits',{shop:shop.key,withdraw:'all'})}" data-money-tip="${e(tip)}">${e(amount)}</a>${readWarning(entry)}</td>`;
 }
 function header(scope,cols,base='') {
   let {sort,direction}=scope.view;
@@ -250,21 +283,22 @@ function scoreCell(shop) {
 }
 function shopsTable(scope, targets) {
   const management = scope.view.page === 'shops';
-  const head = ['店铺 / 站点', ...(targets ? ['授权操作'] : []), ...(management ? ['经营状态',['links','链接数'],['sps','SPS']] : []),
-    ...(management ? [['health','健康分'],'成长与限单',['sync','最近同步'],['deposit','保证金']] : ['健康分']),'违规记录','已读差评','违规最近同步','差评最近同步','违规与差评同步'];
+  const extra=['违规记录','已读差评','违规最近同步','差评最近同步','违规与差评同步'];
+  const head = management?['店铺','状态',['links','链接数量'],['sps','SPS'],['health','健康分'],['sync','最近同步'],
+    ['deposit','保证金'],'成长与限单',...extra,'操作']:['店铺 / 站点','健康分',...extra];
   const rows = scope.visible.map(shop=>{
     const {violations,reviews} = shop.snapshot || {};
     const edit=management && (scope.demo||targets?.has(shop.key)) && shop.sellerId
       ? `<button type="button" data-remark-site="${e(shop.key)}" aria-haspopup="dialog" title="编辑店铺备注"
           aria-label="编辑店铺备注 ${e(label(shop))}">${navIcon('edit',16)}</button>`:'';
-    return `<tr><td>${shopCell(shop,edit,!management)}</td>
-      ${targets ? `<td>${shelfControl(shop, targets.get(shop.key))}</td>` : ''}
+    return `<tr><td>${shopCell(shop,{edit,management})}</td>
       ${management ? shopIndicators(shop,scope.demo) : ''}
       ${scoreCell(shop)}
-      ${management ? growthInfo(shop)+'<td>'+syncLabel(shop,scope.now)+'</td>'+balanceCell(shop) : ''}
+      ${management ? '<td>'+syncLabel(shop,scope.now)+compactStatus(shop)+'</td>'+balanceCell(shop)+growthInfo(shop) : ''}
       <td>${recordCount(violations)}</td>
       <td>${display(reviews?.records?.length)}</td>
-      <td>${sectionStatus(violations,when)}</td><td>${sectionStatus(reviews,when)}</td><td>${stateBadge(shop)}</td></tr>`;
+      <td>${sectionStatus(violations,when)}</td><td>${sectionStatus(reviews,when)}</td><td>${stateBadge(shop)}</td>
+      ${management?'<td>'+storeAction(shop,scope,targets)+'</td>':''}</tr>`;
   });
   return table(header(scope,head),rows,'店铺与同步状态','web-records');
 }
@@ -328,7 +362,7 @@ function violationTable(scope) {
       <td class="${urgent.has(r) ? 'web-urgent' : ''}">${deadlineCell(r,scope.now)}</td>
       <td><button type="button" aria-haspopup="dialog" data-ops-record="${e(r.record_id)}" data-ops-store="${e(shop.key)}">查看详情</button></td></tr>`),'违规记录','web-records');
 }
-function footer(scope) {
+function footer(scope,summary='') {
   const {view:v,total,pageCount,size,demo}=scope;
   const unit = v.page === 'violations' ? '条' : '家';
   const csv=demo?'<button type="button" data-violation-export aria-haspopup="dialog">导出 CSV</button>':
@@ -338,6 +372,7 @@ function footer(scope) {
   const buttons=picker?pageButtons(v.index,pageCount):`<button type="button" data-page-prev ${v.index<=1?'disabled':''}>上一页</button>${v.index} / ${pageCount}
     <button type="button" data-page-next ${v.index>=pageCount?'disabled':''}>下一页</button>`;
   return `<footer class="web-pages">
+    ${summary}
     ${v.page === 'violations' ? '<span>'+csv+'</span>' : ''}
     <span>共 ${total} ${unit}${picker?'':' · '+size+' '+unit+'/页'}</span>${buttons}${picker}</footer>`;
 }
@@ -376,7 +411,6 @@ function list(scope, targets) {
   }
   if (health && !v.sort) notes.push('按健康分从高到低排列');
   if (health && v.sort === 'health_asc') notes.push('按健康分从低到高排列，未同步的店铺排在最后');
-  if (v.page === 'shops') notes.push('顶部四项按在用店铺统计。搁置后保留绑定和历史，保证金照常同步，可在「已搁置」中还原');
   if (v.sync) notes.push(v.sync==='stale'?'只看超过 30 天没更新的店铺':'只看还没同步过的店铺');
   if (v.tag === 'order_limited' || v.tag === 'limit_records') notes.push(
     v.tag==='order_limited' && hasOperatingLabels(v.shelved?scope.shops:scope.active) ? '仅列出未忽略且有限单提示的店铺。每日上限与限单标签分开显示' :
@@ -396,16 +430,20 @@ function list(scope, targets) {
     const section = shop.snapshot?.[t];
     return section?.complete === false || ['failed','partial'].includes(section?.attempt);
   }));
-  return `<section class="ops-panel web-list">
-    <div class="ops-section-head"><div class="ops-heading"><h3>${header}</h3>
-      <span>${listed.length} 家${v.shelved || scope.history?'已搁置':'已绑定'} · ${withScore} 家有健康分 · ${withHealth} 家已读违规或评价</span>${v.page === 'shops' ? linkOverview(scope.rows) : ''}</div>
-      ${v.page==='home'?'<a href="/tk/shops">店铺管理 →</a>':v.page==='shops'?shelfTabs(scope):groupTabs(scope)}</div>
-    ${filters(scope)}
+  const management=v.page==='shops';
+  const detailSwitch=management?`<label class="web-check web-store-switch"><input type="checkbox" data-store-details${scope.storeDetails?' checked':''}>显示成长和同步明细</label>`:'';
+  const summary=`<span>${listed.length} 家${v.shelved || scope.history?'已搁置':'已绑定'} · ${withScore} 家有健康分 · ${withHealth} 家已读违规或评价</span>`;
+  const toolbar=management?
+    `<div class="web-store-toolbar"><div class="web-store-options">${shelfTabs(scope)}${detailSwitch}</div>${filters(scope)}</div>`:
+    `<div class="ops-section-head"><div class="ops-heading"><h3>${header}</h3>${summary}</div>
+      ${v.page==='home'?'<a href="/tk/shops">店铺管理 →</a>':groupTabs(scope)}</div>${filters(scope)}`;
+  return `<section class="ops-panel web-list${management?' web-store-list':''}" aria-label="${header}">
+    ${toolbar}
     ${notes.length ? `<p class="ops-foot">${e(notes.join('。'))}。</p>` : ''}
     ${partial?'<p class="ops-notice">部分数据读取失败或不完整，已保留上次可用记录。请核对各店同步时间。</p>':''}
     ${total ? violations ? violationTable(scope) : health ? healthTable(scope) : shopsTable(scope, targets) :
       `<p class="ops-empty" role="status">${emptyShopList(scope)}</p>`}
-    ${footer(scope)}
+    ${footer(scope,management?`<div class="web-store-coverage">${summary}${linkOverview(scope.rows)}</div>`:'')}
   </section>`;
 }
 import {productMarkup} from './web-products.js';
@@ -429,6 +467,7 @@ export function renderWebsite(scope,{demo,empty,targets,guest=false,hasPluginSit
   return `<div class="operations-results">
     ${empty ? firstUse(demo,guest,hasPluginSite) : ''}
     <div class="web-title"><h2 tabindex="-1">${page==='products'&&scope.view.tab==='all'?'店铺商品':pages[page]}</h2>${demo?'<span>演示数据</span>':''}
+      ${page==='shops'&&scope.shops.length?'<p class="web-store-about">点击店名可查看各项记录。顶部四项按在用店铺统计。搁置后保留绑定和历史，保证金照常同步，可在「已搁置」中还原。</p>':''}
       ${scope.view.shop ? '<a href="/tk/shops" data-ops-all>返回店铺列表</a>' : ''}</div>
     ${['products','keywords','penalty-library'].includes(page)?productMarkup(scope):page==='intro' ? introduction() : ['deposits','funds'].includes(page) && scope.shops.length ? financePage(scope) :
       scope.shops.length ? (page==='home' ? overview(scope) : metricsBar(scope)) +

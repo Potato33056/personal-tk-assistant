@@ -26,7 +26,7 @@ export async function checkLongTable(page, selector, capture) {
         const header = box.querySelector('thead th');
         const nav = document.querySelector('.web-header');
         const panel = box.closest('.ops-panel');
-        const controls = panel.querySelector('.catalog-toolbar,.selection-tools,.money-toolbar,.web-filters');
+        const controls = panel.querySelector('.catalog-toolbar,.selection-tools,.money-toolbar,.web-store-toolbar,.web-filters');
         const footer = panel.querySelector('.web-pages');
         const top = getComputedStyle(nav).position === 'sticky' ? nav.getBoundingClientRect().bottom : 0;
         const original = box.getBoundingClientRect().top + scrollY;
@@ -38,7 +38,7 @@ export async function checkLongTable(page, selector, capture) {
         const bounds = box.getBoundingClientRect();
         const pinned = Math.abs(headTop - bounds.top) <= 2 && headTop >= top - 1;
         const labels = getComputedStyle(controls);
-        const filter = (controls.querySelector('[data-money-filters]')||controls).getBoundingClientRect();
+        const filter = (controls.querySelector('[data-money-filters],.web-filters')||controls).getBoundingClientRect();
         const bottom = footer?.getBoundingClientRect();
         const tail = box.querySelector('tbody tr:last-child').getBoundingClientRect();
         return {
@@ -57,7 +57,7 @@ export async function checkLongTable(page, selector, capture) {
       if (width > 1150) {
         assert.equal(geometry.filterMode, 'sticky', label);
         assert.ok(geometry.controlsTop >= geometry.top - 1, label);
-        if(selector==='.money-stores'){
+        if(selector==='.money-stores'||selector==='.web-records'){
           assert.ok(geometry.filterTop>=geometry.top-1 && geometry.filterBottom<=geometry.headTop+1,label);
         }
       }

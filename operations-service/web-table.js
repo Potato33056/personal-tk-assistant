@@ -18,10 +18,11 @@ export function shopButton(shop) {
   return `<button type="button" aria-haspopup="dialog" aria-expanded="false" data-ops-shop="${e(shop.key)}" data-name="${e(officialName(shop))}"
     data-remark="${e(shop.remark||'')}" data-code="${e(shopCode(shop)||'')}" data-country="${e(regionName(shop))}">${shopInitial(shop)}${e(label(shop))}</button>`;
 }
-export function shopCell(shop,edit='',showShelf=true) {
+export function shopCell(shop,{edit='',management=false}={}) {
   const code = shopCode(shop);
   const name=edit?`<div class="web-shop-name">${shopButton(shop)}${edit}</div>`:shopButton(shop);
-  return `${name}<small>${shop.remark ? e(officialName(shop))+' · ' : ''}${e(code || shop.sellerId || '—')}${showShelf && shop.shelved === true ? ' · 已搁置' : ''}</small>`;
+  const country=management?e(regionName(shop))+' · ':'';
+  return `${name}<small>${country}${shop.remark ? e(officialName(shop))+' · ' : ''}${e(code || shop.sellerId || '—')}${!management && shop.shelved === true ? ' · 已搁置' : ''}</small>`;
 }
 export function table(head,rows,title='',style='') {
   return `<div class="operations-scroll ${style}" tabindex="0"><table ${title?'aria-label="'+e(title)+'"':''}>

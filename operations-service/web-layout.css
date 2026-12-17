@@ -329,6 +329,45 @@ main.operations {
 .operations .web-records .web-reason > span { white-space:nowrap }
 .operations .web-records:has(.web-penalty) .web-reason { min-width:190px }
 .operations .web-shelf-tabs .web-check { cursor:pointer; min-height:36px }
+/* The management view keeps the primary shop columns together. A single
+   local switch reveals all older sync columns without a new request. */
+.web-store-list .web-store-toolbar {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  padding:4px var(--web-pad); gap:4px 14px; background:var(--surface);
+}
+.operations .web-store-about { font-size:13px; color:var(--muted); line-height:20px; margin:0; flex:1 1 520px }
+.web-store-options,.web-store-coverage { display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px; max-width:100% }
+.web-store-coverage { margin-inline-end:auto; font-size:12px }
+.operations .web-store-list .web-store-toolbar .web-filters {
+  min-width:0; max-width:100%; padding-inline:0; position:static; flex:1 1 810px; justify-content:flex-end;
+}
+.operations .web-store-list .web-shelf-tabs { margin:0; flex-wrap:wrap }
+.operations .web-store-list .web-store-switch { min-height:32px; cursor:pointer; white-space:nowrap; color:var(--muted) }
+.web-store-list .web-records table { font-variant-numeric:tabular-nums }
+.web-store-list .web-records :is(th,td):is(:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(7),:last-child) { text-align:right }
+.web-store-list .web-records th:is(:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(7)) button { justify-content:flex-end }
+.operations .web-store-list .web-records :is(td,th):last-child { padding-inline-end:var(--web-pad) }
+.web-store-list .web-records td:is(:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(7)) { font-weight:600 }
+.web-store-list .web-records td small { font-weight:400 }
+.operations .web-store-list .web-records td a[data-money-tip] { color:var(--ink); cursor:pointer; text-underline-offset:4px; text-decoration-color:var(--line) }
+.operations .web-store-list .web-records td a[data-money-tip]:hover { color:var(--accent); text-decoration-color:currentColor }
+.web-store-list td[data-sps=good] { color:var(--good) }
+.web-store-list td[data-sps=danger] { color:var(--danger) }
+.web-store-badges { display:flex; gap:4px; align-items:center; flex-wrap:wrap; min-width:148px; max-width:296px }
+.web-store-list:not(:has([data-store-details]:checked)) .web-records :is(th,td):nth-child(n+8):not(:last-child),
+.web-store-list:not(:has([data-store-details]:checked)) .web-store-normal,
+.web-store-list:has([data-store-details]:checked) .web-short-status { display:none }
+@container ops (min-width: 1100px) {
+  .operations .web-store-list .web-store-toolbar .web-filters input[type=search] { width:clamp(168px,15cqi,248px) }
+  .operations .web-store-list .web-store-toolbar select:is([name=tag],[name=sync],[name=region]) { max-width:clamp(100px,9.2cqi,154px) }
+}
+@container ops (max-width: 760px) {
+  .operations .web-store-list .web-store-toolbar .web-filters { width:100% }
+}
+@media (min-width: 1151px) and (min-height: 600px) {
+  .operations .web-store-list:has(.web-records) .web-store-toolbar { position:sticky; top:60px; z-index:3 }
+  .operations .web-store-list:has(.web-records) .web-store-toolbar .web-filters { position:static }
+}
 .operations .web-list:has(.web-records) .web-filters { padding-block: 8px }
 .operations .money-toolbar { padding-block: var(--xg-row-pad,12px); border-radius: var(--xg-panel-radius,12px) var(--xg-panel-radius,12px) 0 0 }
 .operations .money-toolbar .web-filters { padding: 0; max-width: 100% }

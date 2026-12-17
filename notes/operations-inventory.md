@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第七十三批，2026-12-17。** [店铺主表与筛选](operations-phase1-progress.md#review-store-list)对照官网公开演示。补齐搁置和还原引导、独立的保证金同步时间与 SPS 颜色。117、121 的字段来源仍待核，完成 142，未结 64。
+
 **第七十二批，2026-12-17。** [三份星轨样表](operations-phase1-progress.md#review-sample-freshness)在本机模拟店分别核对每页 20、50、100 条的导出范围。资金分项失败和沿用的数据与网页一致。93、142、153 仍缺极光原件，完成 142，未结 64。
 
 **第七十一批，2026-12-17。** [词库与判罚库](operations-phase1-progress.md#review-keyword-drafts)核对 169～171、174，关联 162、172、173。判罚库支持每页 200 个，保留每页 20 个的星轨旧链接。本人标志与删除权限分别核对。全局审核与撤销仍待核，完成 142，未结 64。
@@ -309,6 +311,7 @@
 | [第七十批](operations-phase1-progress.md#review-funds-card-rates) | 142 | 64 | 0 | 在途和两月回款三卡共用演示范围的汇率说明，逐笔核对 85 笔到账并修正跨月时间。 |
 | [第七十一批](operations-phase1-progress.md#review-keyword-drafts) | 142 | 64 | 0 | 词库和判罚库保留未提交输入，区分本人标记与删除权限。判罚库新增每页 200 个，保留旧链接。 |
 | [第七十二批](operations-phase1-progress.md#review-sample-freshness) | 142 | 64 | 0 | 三张星轨样表逐页核对 201 行。分开账户与流水、摘要与回款时间，区分跳过、失败和沿用。 |
+| [第七十三批](operations-phase1-progress.md#review-store-list) | 142 | 64 | 0 | 店铺管理八列、标签、跨页筛选和访客搁置引导。星轨原有成长与同步明细保留。 |
 
 <a id="remaining"></a>
 

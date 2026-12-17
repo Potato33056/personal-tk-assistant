@@ -120,8 +120,12 @@ export async function checkCommerceWebsite({context, origin, account, directory,
     await detail.waitFor({state:'detached'});
   }
   await open('/shops');
-  assert.match(await scope.innerText(), /2 家有健康分 · 0 家已读违规或评价/);
-  assert.equal(await el('[data-state="waiting"]').count(), 2);
+  assert.match(await el('.web-store-coverage').innerText(), /2 家已绑定 · 2 家有健康分 · 0 家已读违规或评价/);
+  assert.equal(await el('.web-records th:visible').count(), 8);
+  assert.deepEqual(await el('.web-short-status:visible').allInnerTexts(), ['待同步','待同步']);
+  await el('[data-store-details]').check();
+  assert.equal(await el('[data-state="waiting"]:visible').count(), 2);
+  await el('[data-store-details]').uncheck();
   for (const site of sites) {
     const row = el('tbody tr').filter({hasText:site.name});
     const text = await row.innerText();

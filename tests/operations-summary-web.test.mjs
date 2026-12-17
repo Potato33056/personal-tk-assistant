@@ -54,7 +54,12 @@ test('118: link totals span filtered pages, distinguish zero and missing, and ke
 test('119: SPS and health stay separate for zero, absent, explicitly unscored, invalid and retained data', () => {
   const shop = site(1,{sps:entry({sps_score:0}),health:entry({health_score:88})});
   assert.match(html([shop]),/data-sort="sps"[^>]+>SPS .+?<\/th><th scope="col"><button[^>]+>健康分 /s);
-  assert.match(html([shop]),/<td>0<\/td>\s*<td><b>88<\/b>/);
+  assert.match(html([shop]),/<td data-sps="danger">0<\/td>\s*<td><b>88<\/b>/);
+  for(const [rating,tone] of [[3.5,'danger'],[3.51,''],[4.49,''],[4.5,'good']]){
+    shop.summary.sps=entry({sps_score:rating});
+    const attr=tone?' data-sps="'+tone+'"':'';
+    assert.ok(html([shop]).includes('<td'+attr+'>'+rating+'</td>'));
+  }
   shop.summary.sps = entry({sps_score:null});
   assert.match(html([shop]),/—<small>暂无评分/);
   delete shop.summary.sps;
@@ -64,7 +69,7 @@ test('119: SPS and health stay separate for zero, absent, explicitly unscored, i
     assert.match(html([shop]),/<td>—<\/td>\s*<td><b>88/);
   }
   shop.summary.sps = {...entry({sps_score:5},old),failedAt:now};
-  assert.match(html([shop]),/<td>5<small[^>]+>读取失败 · 沿用上次/);
+  assert.match(html([shop]),/<td data-sps="good">5<small[^>]+>读取失败 · 沿用上次/);
   assert.ok(summaryTimes(shop).includes(when(now)+' 读取失败 · 沿用上次'));
   shop.summary.sps = {failedAt:now};
   assert.match(html([shop]),/<td>—<small[^>]+>读取失败<\/small>/);
