@@ -2,9 +2,9 @@ import {operationsEscape as e, sectionStatus, recordCount} from '../src/operatio
 import {operationsTimestamp, violationLabel} from '../src/operations-model.js';
 import {violationAdvice} from './web-violation-advice.js';
 import {suggestionContent} from '../src/shop-health-suggestion.js';
-import {shopName, officialName, shopCode, regionName, appealLabel, records, pageUrl, listSizes} from './web-filters.js';
+import {shopName, officialName, shopCode, regionName, appealLabel, isPending, isSevere, records, pageUrl, listSizes} from './web-filters.js';
 import {healthScore,reviewReplyState,uniqueRecords} from './web-metrics.js';
-import {when} from './web-table.js';
+import {badge,when} from './web-table.js';
 import {deadlineStamp, deadlineText} from './web-charts.js';
 import {picture} from './web-products.js';
 import {violationCategory,violationTypeText} from './web-violation-groups.js';
@@ -14,8 +14,9 @@ const recentLimit = 5;
 const isNegative = r => [1,2].includes(Number(r.star_level));
 const shopLink = (shop,page) => e(pageUrl(page,{shop:shop.key}));
 const field = (label,value) => `<dt>${label}</dt><dd>${e(value ?? '—')}</dd>`;
-const reply = record => record.is_replied === true ? '已回复' : record.is_replied === false ? '未回复' : '回复状态未知';
-const recordButton = (shop,record) => `<button type="button" data-ops-record="${e(record.record_id)}" data-ops-store="${e(shop.key)}">查看详情</button>`;
+const reply = record => record.is_replied === true ? badge('已回复','good') :
+  record.is_replied === false ? badge('未回复','warning') : badge('回复状态未知','neutral');
+const recordButton = (shop,record) => `<button type="button" class="web-text" aria-haspopup="dialog" data-ops-record="${e(record.record_id)}" data-ops-store="${e(shop.key)}">查看详情</button>`;
 const noRecords = section => Array.isArray(section?.records) ? '已读取的数据中暂无符合条件的记录。' : '尚无可查看的同步记录。';
 
 const syncGroups = {count:'商品链接', identity:'店铺信息', sps:'SPS', growth:'成长与限单',
@@ -129,11 +130,14 @@ function reviewItem(r,demo) {
       ${main ? reviewImage(main,title,id,'商品图片') : ''}
       <div>${r.product_name ? `<b class="web-product">${e(r.product_name)}</b>` : ''}${meta ? `<small>${e(meta)}</small>` : ''}</div>
     </div>` : ''}
-    <div class="web-between"><strong>${e(r.star_level ?? '—')} 星${isNegative(r)?'差评':''}</strong><span>${reply(r)} · ${when(r.review_time)}</span></div>
+    <div class="web-between review-meta"><strong${isNegative(r)?' data-tone="warning"':''}>
+      <svg aria-hidden="true" viewBox="0 0 20 20"><path fill="currentColor" d="M10 1 12.8 6.7 19 7.6 14.5 12 15.6 18.2 10 15.3 4.4 18.2 5.5 12 1 7.6 7.2 6.7Z"/></svg>
+      ${e(r.star_level ?? '—')} 星${isNegative(r)?'差评':''}</strong>
+      <span>${reply(r)} · ${when(r.review_time)}</span></div>
     <p class="web-original">${e(r.review_text || '暂无评价内容')}</p>
     ${photos.length ? `<div class="product-cell review-photos">${photos.map((photo,i)=>
       reviewImage(photo,`买家图片 ${i+1} / ${photos.length}`,r.product_name,'评价图片 '+(i+1))).join('')}</div>` : ''}
-    ${r.reply_text ? `<p class="web-original">店铺回复　${e(r.reply_text)}</p>` : ''}
+    ${r.reply_text ? `<p class="web-original review-reply"><b>店铺回复</b>　${e(r.reply_text)}</p>` : ''}
     <small>订单 ID ${e(r.order_id || '—')} · 评价 ID ${e(r.review_id)}</small></article>`;
 }
 function enableReviewImages(host,dialog) {
@@ -232,6 +236,18 @@ function openReviews(host,button,shop,scope) {
   });
   paint();
 }
+function recentTicket(shop,r) {
+  const state=appealLabel(r);
+  const tone=state==='申诉成功'?'good':isPending(r)?'warning':'neutral';
+  const type=violationTypeText(r);
+  return `<article class="web-item health-ticket">
+    <div class="ticket-meta">${badge(violationCategory(r),isSevere(r)?'danger':'info')}
+      ${type?`<b>${e(type)}</b>`:''}${badge(state,tone)}
+      <span>${when(r.create_time)}</span></div>
+    <p>${e(r.reason || '—')}</p><p class="web-note">处罚　${e(r.punishment || '—')}</p>
+    ${recordButton(shop,r)}</article>`;
+}
+
 function healthDetail(shop,scope) {
   const {violations,reviews,stats} = shop.snapshot || {};
   const score = healthScore(shop);
@@ -240,20 +256,23 @@ function healthDetail(shop,scope) {
   const reviewState=reviewReplyState(shop,scope.now);
   const unread = unrepliedRows(scope,shop,negative).length;
   const rate = stats?.value?.total_rate;
-  return `<p>${e(officialName(shop))} · ${e(regionName(shop))} · 健康分 ${e(score?.value ?? '—')}
-    · 商责差评率 ${Number.isFinite(rate) ? (100*rate).toFixed(2)+'%' : '—'}</p>
-    <small>健康分 ${sectionStatus(score,when)} · 商责差评率 ${sectionStatus(stats,when)}</small>
-    <div class="web-between"><h3>最近违规</h3>
-      <a href="${shopLink(shop,'violations')}">违规记录 ${recordCount(violations)} · 看全部 →</a></div>
-    <small>最近同步 ${sectionStatus(violations,when)}</small>
-    ${list.length ? list.map(r=>`<article class="web-item">
-      <div class="web-between"><b>${e(violationCategory(r))}</b><span>${e(appealLabel(r))} · ${when(r.create_time)}</span></div>
-      ${violationTypeText(r)?`<p>${e(violationTypeText(r))}</p>`:''}
-      <p>${e(r.reason || '—')}</p><p>处罚　${e(r.punishment || '—')}</p>${recordButton(shop,r)}</article>`).join('') : `<p>${noRecords(violations)}</p>`}
-    <div class="web-between"><h3>最近差评</h3>
-      <button type="button" data-ops-reviews="${e(shop.key)}">${unread||!['missing','unknown'].includes(reviewState) ? '未回复 '+unread+' 条，' : ''}看全部评价 →</button></div>
-    <small>最近同步 ${sectionStatus(reviews,when)}</small>
-    ${negative.length ? negative.slice(0,recentLimit).map(r=>reviewItem(r,scope.demo)).join('') : `<p>${emptyReviews('negative',reviewState)}</p>`}`;
+  return `<div class="health-facts"><p>${e(officialName(shop))} · ${e(regionName(shop))} · <span>健康分 ${e(score?.value ?? '—')}</span>
+    <span>· 商责差评率 ${Number.isFinite(rate) ? (100*rate).toFixed(2)+'%' : '—'}</span></p>
+    <small>健康分 ${sectionStatus(score,when)} · 商责差评率 ${sectionStatus(stats,when)}</small></div>
+    <div class="health-pair">
+      <section aria-labelledby="recent-violations">
+        <div class="web-between"><h3 id="recent-violations">最近违规</h3>
+          <a href="${shopLink(shop,'violations')}">违规记录 ${recordCount(violations)} · 看全部 →</a></div>
+        <small>最近同步 ${sectionStatus(violations,when)}</small>
+        ${list.length ? list.map(r=>recentTicket(shop,r)).join('') : `<p>${noRecords(violations)}</p>`}
+      </section>
+      <section aria-labelledby="recent-reviews">
+        <div class="web-between"><h3 id="recent-reviews">最近差评</h3>
+          <button type="button" class="web-text" aria-haspopup="dialog" data-ops-reviews="${e(shop.key)}">${unread||!['missing','unknown'].includes(reviewState) ? '未回复 '+unread+' 条，' : ''}看全部评价 →</button></div>
+        <small>最近同步 ${sectionStatus(reviews,when)}</small>
+        ${negative.length ? negative.slice(0,recentLimit).map(r=>reviewItem(r,scope.demo)).join('') : `<p>${emptyReviews('negative',reviewState)}</p>`}
+      </section>
+    </div>`;
 }
 
 // Native nested dialogs keep Escape and focus local to the active level.

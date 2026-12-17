@@ -820,6 +820,58 @@ try {
   await open('/tk/health');
   assert.deepEqual(state.requests,[guestRead,guestRead]);
   await page.reload();
+  {
+    const original={theme:await appearance('theme').inputValue(),density:await appearance('density').inputValue()};
+    const listEntry=el('[data-ops-health="demo-US"]');
+    const detail=el('dialog.web-health'),drawer=el('dialog.web-reviews');
+    const checkInside=async dialog=>{
+      assert.deepEqual(await dialog.locator('header,footer,.web-content,.health-pair,section,.web-item,.review-meta,.review-reply')
+        .evaluateAll(nodes=>nodes.filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.className||n.tagName)),[]);
+    };
+    for(const [theme,density] of [['light','standard'],['dark','compact']]){
+      await appearance('theme').selectOption(theme);
+      await appearance('density').selectOption(density);
+      await listEntry.click();
+      await shown(detail);
+      assert.equal(await detail.locator('.health-pair > section').count(),2);
+      assert.equal(await detail.locator('.health-ticket').count(),5);
+      assert.equal(await detail.locator('.health-ticket [aria-haspopup=dialog]').count(),5);
+      assert.equal(await detail.locator('.web-review .web-pill[data-tone=warning]').count(),1);
+      assert.equal(await detail.locator('.web-review .web-pill[data-tone=good]').count(),4);
+      assert.equal(await detail.locator('.web-review .review-reply').count(),4);
+      for(const width of [1440,1025,1024,768,390,320]){
+        await page.setViewportSize({width,height:width>1000?900:760});
+        const dialog=await detail.boundingBox();
+        assert.equal(dialog.width,Math.min(980,width-32));
+        assert.ok(Math.abs(2*dialog.x+dialog.width-width)<2);
+        const left=await detail.locator('#recent-violations').boundingBox();
+        const right=await detail.locator('#recent-reviews').boundingBox();
+        if(width>1024)assert.ok(left.x<right.x && Math.abs(left.y-right.y)<2);
+        else assert.ok(left.y<right.y && Math.abs(left.x-right.x)<2);
+        await checkInside(detail);
+        await overflow('health-summary-'+theme,width);
+        if(width===1440 || width===320)await capture('health-summary-'+theme+'-'+width);
+      }
+      await detail.locator('[data-ops-reviews]').click();
+      await shown(drawer);
+      for(const width of [320,390,560,768,1440]){
+        await page.setViewportSize({width,height:width>1000?900:760});
+        const box=await drawer.boundingBox();
+        assert.equal(box.width,Math.min(width,560));
+        assert.equal(box.width+box.x,width);
+        await checkInside(drawer);
+        await overflow('review-drawer-'+theme,width);
+        if(width===320||width===1440)await capture('review-drawer-'+theme+'-'+width);
+      }
+      await page.keyboard.press('Escape');
+      await shown(detail.locator('[data-ops-reviews]:focus'));
+      await page.keyboard.press('Escape');
+      await shown(el('[data-ops-health=demo-US]:focus'));
+    }
+    await appearance('theme').selectOption(original.theme);
+    await appearance('density').selectOption(original.density);
+    checks.push('123～124 健康摘要 1024 与 1025 宽度切换，左右标签、回复与 560 评价抽屉，深浅色和键盘返回');
+  }
   await el('[data-ops-health="demo-SG"]').click();
   assert.ok(await activeDialog().locator('[data-step="-1"]').isDisabled());
   assert.equal(await activeDialog().locator('[data-ops-reviews]').innerText(),'未回复 0 条，看全部评价 →');
@@ -2645,6 +2697,8 @@ try {
     await healthButton(store).click();
     assert.equal(await activeDialog().locator('.web-review').count(),1);
     assert.doesNotMatch(await activeDialog().innerText(),/同号重复记录|未回复 0 条/);
+    assert.equal(await activeDialog().locator('.web-review .web-pill[data-tone=neutral]').innerText(),'回复状态未知');
+    assert.ok(await activeDialog().locator('.web-content').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
     await activeDialog().locator('[data-ops-reviews]').click();
     assert.deepEqual(await activeDialog().locator('[data-review-tab]').allInnerTexts(),['差评 1','未回复差评 —','全部评价 1']);
     assert.match(await activeDialog().innerText(),/中评 0 · 好评 0/);

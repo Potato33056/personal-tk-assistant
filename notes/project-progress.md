@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [运营中心第七十九批](operations-same-account-handoff.md#ops-health-columns)调整健康详情。宽屏同时查看违规与差评，窄屏上下排列。保留原有功能和各自同步时间。
+
 **2026-12-17 · 总表 29。** [运营中心第七十八批](operations-same-account-handoff.md#ops-review-example-days)补齐七店差评时间与星级，复核按店筛选和评价分类保留。
 
 **2026-12-17 · 总表 29。** [运营中心第七十七批](operations-same-account-handoff.md#ops-demo-deadlines)核对 42 个申诉截止栏、七天条件和四条紧急记录。访客不再显示推算的截止时分，账号保留原值。

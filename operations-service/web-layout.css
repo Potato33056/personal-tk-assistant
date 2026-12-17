@@ -485,9 +485,54 @@ main.operations {
 .web-copy-panel b { font-weight: 500; overflow-wrap: anywhere }
 .web-copy-panel span { color: var(--muted) }
 .operations .web-copy-panel button { padding: 3px 6px; min-height: 32px; color: var(--accent); border: none }
-.operations .web-dialog:is(.web-violation,.web-health,.web-reviews) {
+.operations .web-dialog:is(.web-violation,.web-reviews) {
   margin: 0 0 0 auto; width: min(680px,100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh;
   border: none; border-radius: 0; box-shadow: -6px 0 20px #0812222a;
+}
+.operations .web-dialog.web-health {
+  width:min(980px,calc(100vw - 32px)); max-width:100vw; max-height:calc(100dvh - 48px); margin:auto;
+}
+.operations .web-dialog.web-reviews { width:min(560px,100vw) }
+.operations :is(.web-health,.web-reviews) :is(h2,.web-content) { min-width:0; overflow-wrap:anywhere }
+.operations .web-health .web-content { background:var(--soft) }
+.operations .health-facts { display:grid; gap:4px }
+.operations .health-facts p > span { display:inline-block; max-width:100% }
+.operations .health-pair { display:grid; grid-template-columns:minmax(0,1fr); gap:12px }
+@media (min-width:1025px) {
+  .operations .health-pair { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+.operations .health-pair > section {
+  min-width:0; padding:0 var(--xg-row-pad,12px) 4px; background:var(--surface);
+  border:1px solid var(--line); border-radius:var(--xg-control-radius,7px);
+}
+.operations .health-pair > section > .web-between { min-height:42px; gap:0 8px; padding-top:4px }
+.operations .health-pair h3 { margin:0; font-size:14px; line-height:24px }
+.operations .health-pair :is(.web-text,a) { font-size:13px; font-weight:500; padding-inline:0; text-decoration:none }
+.operations .health-pair :is(.web-text,a):hover { text-decoration:underline; text-underline-offset:3px }
+.operations .health-pair > section > small { display:block; margin-block:0 8px; color:var(--muted) }
+.operations .health-pair > section > p { padding-block:var(--xg-row-pad,12px) }
+.operations .health-pair .web-item { padding-block:var(--xg-row-pad,12px); border-top-style:dashed }
+.operations .health-ticket { gap:4px }
+.operations .health-ticket .web-text { min-height:30px; padding-block:2px }
+.operations .ticket-meta,.operations .web-review .review-meta {
+  display:flex; justify-content:flex-start; align-items:center; flex-wrap:wrap; gap:2px 6px;
+  font-variant-numeric:tabular-nums; font-size:13px;
+}
+.operations #workspace :is(.ticket-meta,.review-meta) .web-pill { margin:0 }
+.operations .web-review .review-meta strong { display:inline-flex; align-items:center; gap:4px }
+.operations .review-meta strong[data-tone=warning] { color:var(--tint) }
+.operations .review-meta svg { width:14px; height:14px; flex:none }
+.operations .web-review .review-reply {
+  padding:8px 10px; background:var(--soft); color:var(--muted); border-radius:var(--xg-control-radius,7px); font-size:13px;
+}
+.operations .web-review .product-cell > div { min-width:0 }
+.operations .web-review .review-photos button { width:60px; height:60px }
+.operations .web-review > small { color:var(--muted) }
+.operations .web-reviews .operations-controls { display:flex; flex-wrap:wrap; gap:6px }
+@media (max-width:480px) {
+  .operations .web-health > footer { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:6px }
+  .operations .web-health > footer button { padding-inline:8px }
+  .operations .web-health > footer span { font-size:12px; overflow-wrap:anywhere }
 }
 .operations .web-dialog::backdrop { background: rgba(10,24,48,.42) }
 .operations .web-review-rows { display:grid; gap:12px; min-width:0; grid-template-columns:minmax(0,1fr) }

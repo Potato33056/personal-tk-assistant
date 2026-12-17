@@ -14,6 +14,7 @@ export function whenWithSeconds(value) {
   return date === '—' ? date : date + ':' + String(new Date(operationsTimestamp(value)).getUTCSeconds()).padStart(2,'0');
 }
 export const label = shop => shopName(shop)+' · '+(shop.region || '—');
+export const badge = (label,tone) => `<span class="web-pill" data-tone="${tone}">${e(label)}</span>`;
 export function shopButton(shop) {
   return `<button type="button" aria-haspopup="dialog" aria-expanded="false" data-ops-shop="${e(shop.key)}" data-name="${e(officialName(shop))}"
     data-remark="${e(shop.remark||'')}" data-code="${e(shopCode(shop)||'')}" data-country="${e(regionName(shop))}">${shopInitial(shop)}${e(label(shop))}</button>`;

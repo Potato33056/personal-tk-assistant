@@ -4,6 +4,14 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-health-columns"></a>
+
+## 2026-12-17 · 健康详情宽屏与窄屏
+
+- [范围](operations-same-account-handoff.md#ops-health-columns)。`reports/ops-1216-paired/t90-health-sizes.log`、`t90-health-boundary.log` 记录公开访客详情窗口、两侧标题和评价页签的位置。包括 320、390、768、1024、1025、1080、1440 和 1640 像素。没有读取买家资料或评论正文。官网分界已在 1024 与 1025 实测。
+- 本地先在 768 像素发现浏览器默认最大宽度将应为 736 的窗口缩至 734。覆盖该限制后 `t90-width.log` 通过。补上商责率与数字一起换行及回复未知标签断言。`t90-final.log` 46 项网页模拟检查、445 组尺寸、154 张截图。`t90-offline.log` 1,462 项通过，无跳过。工作簿更新 4 个文本格，206 行及汇总一致。
+- 抽查 `reports/operations-web-ui/health-summary-light-1440.png`、`health-summary-dark-320.png`、`review-drawer-light-320.png`。检查多行文字、标签转义、长标题、未回复、已回复、未知、重复记录、前后店和键盘返回。三级图片可关闭且焦点回到原图，切换分类返回原行。
+
 <a id="ops-review-example-days"></a>
 
 ## 2026-12-17 · 评价抽屉和跨日示例

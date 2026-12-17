@@ -4,7 +4,7 @@ import {hasHealthRecords, hasOperatingLabels, healthScore, lastHealthSync, shopS
 import {pages, pageUrl, listSizes, regionName, shopName, appealFilterLabel, appealOptions, latestViolation, isPending, isSevere,
   punishments, matchesPenalty, violationReasons, knownAppeal, completeAppeals as hasCompleteAppeals} from './web-filters.js';
 import {penaltyOrder,violationCategory,violationTypeText} from './web-violation-groups.js';
-import {when, whenWithSeconds, label, shopButton, shopCell, table, sortButton, pageButtons} from './web-table.js';
+import {when, whenWithSeconds, label, badge, shopButton, shopCell, table, sortButton, pageButtons} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {csvButton} from './web-csv.js';
 import {financePage} from './web-finance.js';
@@ -17,7 +17,6 @@ export {when};
 const link = (page, params = {}) => e(pageUrl(page,params));
 const display = n => e(n ?? '—');
 
-const badge = (label,tone) => `<span class="web-pill" data-tone="${tone}">${e(label)}</span>`;
 const coverage = (stores, type) => stores.filter(s => Array.isArray(s.snapshot?.[type]?.records)).length;
 const countOf = (stores, type, count) => coverage(stores,type) ? count : null;
 const eligible = stores => stores.filter(shop => !shop.ignored && !shop.shelved);
