@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第八十九批，2026-12-17。** [03、04、81～85、140、152、159](operations-same-account-handoff.md#ops-detail-session)补证本机登录期间的明细保护。保留登录时限和旧回执。原站的免登、退出联动和续期规则仍待核。
+
 **第八十八批，2026-12-17。** [94、133、137、140、145、154](operations-same-account-handoff.md#ops-refund-fields)用原包和模拟库复核退款字段及旧凭证。其他退款标识、本人汇率与历史修正仍待核。本批没有新增完成项。
 
 **第八十七批，2026-12-17。** [99 与 86、91](operations-same-account-handoff.md#ops-intro-demos)按公开功能介绍重验三主题。补互动和窄屏演示，仍按原编号计。安装地址与人工授权未结。
@@ -363,6 +365,7 @@
 | [第八十六批](operations-phase1-progress.md#review-manual-receipt) | 142 | 64 | 0 | 绑定和同步分开提示。已验数据库保存后丢回执，刷新可核对结果，未重复提交 |
 | [第八十七批](operations-phase1-progress.md#review-intro-demos) | 142 | 64 | 0 | 按官网复核介绍页。补七个地球视角、四项安全检查和三币种示例，保留绑定指引 |
 | [第八十八批](operations-phase1-progress.md#review-refund-fields) | 142 | 64 | 0 | 退款单的金额、币种、时间与单号同取原包前 60 个值。旧库仅返回已核资金字段 |
+| [第八十九批](operations-phase1-progress.md#review-detail-session) | 142 | 64 | 0 | 读取资金、商品和授权时退出、过期或重登，原请求不再返回数据。其他会话独立 |
 
 <a id="remaining"></a>
 

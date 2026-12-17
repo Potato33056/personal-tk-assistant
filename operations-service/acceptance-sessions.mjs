@@ -7,38 +7,152 @@ const day = 86_400_000;
 
 // Complete the data read on an in-memory shop, then change only the session
 // that issued it. No browser wall clock, network or real credentials needed.
-async function whileReading(t) {
-  const f=await fixture(t);
+async function whileReading(t,options) {
+  const f=await fixture(t,options);
   const id=randomUUID();
   const web=await f.website();
   const direct=await f.device(id);
   const paired=await f.device(randomUUID(),await f.issue(web));
   const shop={sellerId:'9007199254740993107',region:'TH',origin:'https://seller-th.tiktok.com',name:'模拟迟到店'};
-  await f.request('device/shops/bind',direct,{shop});
+  const {data:bound}=await f.request('device/shops/bind',direct,{shop});
   const query=f.db.query.bind(f.db);
-  let change;
+  let change,match;
   t.mock.method(f.db,'query',async (...args)=>{
     const result=await query(...args);
-    if (change && String(args[0]).includes('SELECT o.health_enabled')) {
+    if (change && String(args[0]).includes(match)) {
       const run=change;
       change=null;
       await run();
     }
     return result;
   });
-  const overview=async (session,during)=>{
+  const read=async (route,session,input,sql,during)=>{
+    match=sql;
     change=during;
-    const route=session.cookie?'overview':'device/overview';
-    const result=await f.request(route,session,undefined,[200,401]);
-    if(during)assert.equal(change,null,'the change must occur after the overview read');
+    const result=await f.request(route,session,input,[200,401]);
+    if(during)assert.equal(change,null,'the change must occur during '+route);
     if(result.status===401){
       assert.deepEqual(Object.keys(result.data),['error']);
-      assert.doesNotMatch(JSON.stringify(result.data),/模拟迟到店/);
-    }else assert.equal(result.data.shops[0].name,shop.name);
+      assert.doesNotMatch(JSON.stringify(result.data),/模拟迟到店|late-payment|late-refund/);
+    }
+    return result;
+  };
+  const overview=async (session,during)=>{
+    const route=session.cookie?'overview':'device/overview';
+    const result=await read(route,session,undefined,'SELECT o.health_enabled',during);
+    if(result.status===200)assert.equal(result.data.shops[0].name,shop.name);
     return result.status;
   };
-  return {...f,id,web,direct,paired,overview};
+  return {...f,id,web,direct,paired,overview,read,shop,key:bound.shop.key,bindingKey:bound.shop.key};
 }
+
+test('81/84/140/152: refund and payout details recheck their own session before returning',async t=>{
+  const f=await whileReading(t);
+  const {key,web}=f, observedAt=Date.UTC(2026,11,14);
+  const second=await f.website();
+  const summary={
+    deposit:{observedAt,value:{deposit_refunds:[{refund_id:'late-refund',amount:'9.0000',currency:'USD'}]}},
+    funds:{observedAt,value:{funds:{payouts:[{payment_id:'late-payment',amount:'7.0000',currency:'THB'}]}}}
+  };
+  await f.db.query('UPDATE operations_shops SET summary=$1::jsonb WHERE shop_key=$2',[JSON.stringify(summary),key]);
+  const details=(group,session,during)=>f.read('finance/details',session,{key,group,observedAt},'SELECT summary ->',during);
+  assert.equal((await details('deposit',web,()=>f.request('logout',web,{}))).status,401);
+  f.advance(day-1);
+  assert.equal((await details('deposit',second)).data.entry.value.deposit_refunds[0].refund_id,'late-refund');
+  const fresh=await f.website();
+  assert.equal((await details('funds',second,()=>f.advance(1))).status,401);
+  assert.equal((await details('funds',fresh)).data.entry.value.funds.payouts[0].payment_id,'late-payment');
+  assert.equal(await f.overview(f.paired),200);
+});
+
+test('81/83/159/169/172: product, word and penalty lists cannot outlast a web logout',async t=>{
+  const f=await whileReading(t);
+  for(const [view,sql] of [
+    [{page:'products',tab:'all'},'FROM operations_products p'],
+    [{page:'keywords',audience:'self'},'FROM operations_keywords'],
+    [{page:'penalty-library'},'FROM operations_brands']
+  ]){
+    const web=await f.website();
+    const result=await f.read('products',web,view,sql,()=>f.request('logout',web,{}));
+    assert.equal(result.status,401,view.page);
+    await f.request('products',f.web,view);
+  }
+  assert.equal(await f.overview(f.direct),200);
+});
+
+test('03/82/85/159: plugin flags, badges and health require the original device session',async t=>{
+  const f=await whileReading(t);
+  const {key,bindingKey}=f;
+  const flags=await f.request('device/product-flags',f.direct,{name:'risk_badges_enabled',enabled:true});
+  assert.equal(flags.data.risk_badges_enabled,true);
+  const badges=(session,during)=>f.read('device/products/risks',session,{key,bindingKey},'FROM operations_products p',during);
+  let renewed;
+  assert.equal((await badges(f.direct,async()=>{renewed=await f.device(f.id);})).status,401);
+  assert.equal((await badges(renewed)).data.enabled,true);
+  const logout=()=>f.request('device/logout',renewed,{});
+  assert.equal((await f.read('device/product-flags',renewed,undefined,'SELECT product_auto_sync_enabled',logout)).status,401);
+  f.advance(7*day-1);
+  const fresh=await f.device();
+  assert.equal((await badges(f.paired)).data.enabled,true);
+  assert.equal((await f.read('device/health',f.paired,undefined,'SELECT * FROM operations_owner',()=>f.advance(1))).status,401);
+  assert.equal((await badges(fresh)).data.enabled,true);
+});
+
+test('04/85/159: a late site permission must not enable the next device session',async t=>{
+  const f=await whileReading(t);
+  const input={shop:f.shop,productSite:true};
+  await f.request('device/product-flags',f.direct,{name:'risk_badges_enabled',enabled:true});
+  const status=(session,during)=>f.read('device/shops/status',session,input,'SELECT binding_key FROM operations_binding_sites',during);
+  const stale=await status(f.direct,()=>f.request('device/logout',f.direct,{}));
+  assert.equal(stale.status,401);
+  assert.deepEqual((await status(f.paired)).data,{bound:true,productSite:true});
+});
+
+test('84/176/182/194/203: simulated selection, ad and video reads cannot finish after logout',async t=>{
+  const f=await whileReading(t,{origin:'http://127.0.0.1:18703',publishSamples:true,adsSamples:true,selectionSamples:true});
+  for(const [route,input,sql='FROM operations_sessions'] of [
+    ['publishing/accounts',undefined,'FROM operations_publish_samples'],
+    ['publishing/records',undefined,'FROM operations_publish_receipts'],
+    ['publishing/times',undefined,'FROM operations_publish_time_samples'],
+    ['publishing/videos',{account:'all',offset:0},'FROM operations_publish_samples'],
+    ['selection/list',{site:'TH'}],
+    ['selection/sources',{site:'TH',id:'demo-01'}],
+    ['advertising/report',{period:'14',account:''}],
+    ['advertising/center',{center:'9101'}]
+  ]){
+    const web=await f.website();
+    const result=await f.read(route,web,input,sql,()=>f.request('logout',web,{}));
+    assert.equal(result.status,401,route);
+    await f.request(route,f.web,input);
+  }
+});
+
+test('84/93/142/153: the last in-memory file check can expire while waiting for its result',async t=>{
+  let prepared=false;
+  const bytes=Buffer.from('test-data');
+  const f=await fixture(t,{origin:'http://127.0.0.1:18702',csvSample:()=>{prepared=true;return {bytes};}});
+  const shop={sellerId:'9007199254740993123',region:'SG',origin:'https://seller-sg.tiktok.com',name:'模拟店'};
+  await f.request('device/shops/bind',await f.device(),{shop});
+  const web=await f.website();
+  const query=f.db.query.bind(f.db);
+  f.advance(day-1);
+  const second=await f.website();
+  let crossed=false;
+  t.mock.method(f.db,'query',async (...args)=>{
+    const result=await query(...args);
+    if(prepared&&!crossed&&String(args[0]).includes('FROM operations_sessions')){
+      crossed=true;
+      f.advance(1);
+    }
+    return result;
+  });
+  const route='export/deposits?sort=withdrawable_asc';
+  const old=await f.request(route,web,undefined,[200,401]);
+  assert.ok(crossed);
+  assert.equal(old.status,401);
+  assert.deepEqual(Object.keys(old.data),['error']);
+  assert.deepEqual((await f.request(route,second)).data,bytes);
+});
 
 test('81/83/84: web overview held across logout never returns shops and leaves other sessions active',async t=>{
   const f=await whileReading(t);

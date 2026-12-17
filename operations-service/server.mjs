@@ -317,6 +317,17 @@ function publicPluginSite(value) {
   } catch {return '';}
 }
 
+async function checkReader(db,deviceRoute,digest,now) {
+  const {rows:[current]}=deviceRoute
+    ? await db.query('SELECT expires_at FROM operations_devices WHERE digest=$1',[digest])
+    : await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[digest]);
+  // Compare after the database wait. A check with a timestamp passed into
+  // the query can still accept a session that expired while it was running.
+  if(!(Number(current?.expires_at)>now())){
+    throw fail(401,deviceRoute?'登录已失效，请在星轨插件中重新登录。':'请登录星轨运营中心。');
+  }
+}
+
 // A test may supply an opaque CSV response. The public UI does not establish
 // the server's columns, formatting, record limit or a local data conversion.
 async function csvBindings(db,page,params,digest,at) {
@@ -324,8 +335,7 @@ async function csvBindings(db,page,params,digest,at) {
     FROM operations_bindings b JOIN operations_binding_sites x ON b.binding_key=x.binding_key
     JOIN operations_shops s ON x.shop_key=s.shop_key WHERE NOT b.revoked
     ORDER BY b.binding_key,s.shop_key`);
-  const login=await db.query('SELECT 1 FROM operations_sessions WHERE digest=$1 AND expires_at>$2',[digest,at()]);
-  if(!login.rows.length)throw fail(401,'请登录星轨运营中心。');
+  await checkReader(db,false,digest,at);
   const selected=params.get(page==='violations'?'shop':'keyword');
   const sites=selected?rows.filter(s=>s.seller_id===selected):rows;
   if(!sites.length||selected&&(sites.length!==1||page==='violations'&&sites[0].shelved))
@@ -511,6 +521,15 @@ export async function createOperationsService({db, webOrigin, username, password
           if (!session) throw fail(401, '请登录星轨运营中心。');
         }
       }
+      // A successful initial check doesn't authorize handing data to a
+      // session that expired, signed out or was replaced during the read.
+      // Check the original credential, never another login on the same device.
+      // Writes and their receipts keep their own transactional checks.
+      const replyRead=async pending=>{
+        const result=await pending;
+        await checkReader(db,deviceRoute,deviceRoute?deviceDigest:hash(cookie),now);
+        return json(200,result);
+      };
       if (req.method === 'GET') {
         if(selection&&pathname.startsWith('/tk/selection/sample/')){
           const match=/^\/tk\/selection\/sample\/([A-Z]{2})\/(demo-\d{2})(?:\/(offer-\d{2}))?$/.exec(pathname);
@@ -527,9 +546,9 @@ export async function createOperationsService({db, webOrigin, username, password
           input.sequence=Number(input.sequence);
           return json(200,await db.transaction(tx=>penalty.run(tx,'missing',input,deviceDigest)));
         }
-        if (pathname === '/api/v1/device/product-flags') return json(200,await productFlags(db));
+        if (pathname === '/api/v1/device/product-flags') return await replyRead(productFlags(db));
         if (pathname === '/api/v1/device/health') {
-          return json(200, {healthEnabled: (await findOwner()).health_enabled});
+          return await replyRead({healthEnabled:(await findOwner()).health_enabled});
         }
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
           const result=await overview(db, fixtureMode, !deviceRoute, now(),localMarkers&&!deviceRoute);
@@ -548,15 +567,7 @@ export async function createOperationsService({db, webOrigin, username, password
             result.advertisingSample=true;
             result.sampleAdScope=adAccess.scope();
           }
-          // The overview can span several reads. Its initial session may have
-          // expired, signed out or been replaced while those reads completed.
-          const {rows:[current]}=deviceRoute
-            ? await db.query('SELECT expires_at FROM operations_devices WHERE digest=$1',[deviceDigest])
-            : await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[hash(cookie)]);
-          if(!(Number(current?.expires_at)>now())){
-            throw fail(401,deviceRoute?'登录已失效，请在星轨插件中重新登录。':'请登录星轨运营中心。');
-          }
-          return json(200,result);
+          return await replyRead(result);
         }
         const csv=localCsv&&/^\/api\/v1\/export\/(deposits|funds|violations)$/.exec(pathname);
         if(csv){
@@ -576,12 +587,12 @@ export async function createOperationsService({db, webOrigin, username, password
             'Content-Disposition':sample.disposition||'attachment'});
           return res.end(sample.bytes);
         }
-        if(localPublishing&&pathname==='/api/v1/publishing/accounts')return json(200,await publishingProfiles(db));
+        if(localPublishing&&pathname==='/api/v1/publishing/accounts')return await replyRead(publishingProfiles(db));
         if(localPublishing&&pathname==='/api/v1/publishing/records'){
           const history=published?publicationHistory(published,(await publishingProfiles(db)).accounts,adAccess):{sample:true,rows:[]};
-          return json(200,{...history,local:await localPostHistory(db)});
+          return await replyRead({...history,local:await localPostHistory(db)});
         }
-        if(localPublishing&&pathname==='/api/v1/publishing/times')return json(200,await postingTimes(db,now));
+        if(localPublishing&&pathname==='/api/v1/publishing/times')return await replyRead(postingTimes(db,now));
         throw fail(404, '接口不存在。');
       }
       if (req.method !== 'POST') throw fail(405, '请求方法不支持。');
@@ -592,8 +603,8 @@ export async function createOperationsService({db, webOrigin, username, password
         }));
       }
       const input = await body(req);
-      if(selection&&pathname==='/api/v1/selection/list')return json(200,await selection.read(input));
-      if(selection&&pathname==='/api/v1/selection/sources')return json(200,selection.sources(input));
+      if(selection&&pathname==='/api/v1/selection/list')return await replyRead(selection.read(input));
+      if(selection&&pathname==='/api/v1/selection/sources')return await replyRead(selection.sources(input));
       if(selection&&pathname==='/api/v1/selection/favorite')return json(200,await selection.favorite(input,hash(cookie)));
       if(penalty&&['/api/v1/device/penalty/query','/api/v1/device/penalty/details'].includes(pathname)) {
         return json(200,await db.transaction(tx=>penalty.run(tx,pathname.split('/').at(-1),input,deviceDigest)));
@@ -610,12 +621,12 @@ export async function createOperationsService({db, webOrigin, username, password
         studio.settle(stamp);
         const report=advertisingReport(campaigns,input,stamp,adAccess.active());
         report.sampleAdScope=adAccess.scope();
-        return json(200,report.disconnected?report:rules.addMembership(report));
+        return await replyRead(report.disconnected?report:rules.addMembership(report));
       }
-      if(rules&&pathname==='/api/v1/advertising/rules')return json(200,rules.read(input,now()));
+      if(rules&&pathname==='/api/v1/advertising/rules')return await replyRead(rules.read(input,now()));
       if(rules&&pathname==='/api/v1/advertising/rules-preview'){
         adAccess.authorize(adRevision);
-        return json(200,rules.preview(input,now()));
+        return await replyRead(rules.preview(input,now()));
       }
       if(rules&&(pathname==='/api/v1/advertising/rules-change'||pathname==='/api/v1/advertising/rules-receipt')){
         const auth=await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[hash(cookie)]);
@@ -623,12 +634,12 @@ export async function createOperationsService({db, webOrigin, username, password
         if(pathname.endsWith('/rules-change'))adAccess.authorize(adRevision);
         return json(200,pathname.endsWith('/rules-change')?rules.apply(input,now()):rules.review(input));
       }
-      if(campaigns&&pathname==='/api/v1/advertising/center')return json(200,centerReport(input,adAccess.active()));
+      if(campaigns&&pathname==='/api/v1/advertising/center')return await replyRead(centerReport(input,adAccess.active()));
       if(studio&&pathname==='/api/v1/advertising/studio'){
         if(typeof input?.account==='string'&&!adAccess.has(input.account))throw fail(403,'广告账户未连接。');
         const sample=studio.read(input,now());
         sample.stores=sample.stores.filter(s=>adAccess.has(s.owner));
-        return json(200,sample);
+        return await replyRead(sample);
       }
       if(studio&&(pathname==='/api/v1/advertising/submit'||pathname==='/api/v1/advertising/receipt')){
         const auth=await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[hash(cookie)]);
@@ -638,7 +649,7 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if(adChanges&&pathname==='/api/v1/advertising/adjustments'){
         adAccess.authorize(adRevision);
-        return json(200,adChanges.history(input,adAccess));
+        return await replyRead(adChanges.history(input,adAccess));
       }
       if(adChanges&&(pathname==='/api/v1/advertising/adjust'||pathname==='/api/v1/advertising/review')){
         const auth=await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[hash(cookie)]);
@@ -646,10 +657,10 @@ export async function createOperationsService({db, webOrigin, username, password
         if(pathname.endsWith('/adjust'))adAccess.authorize(adRevision,input?.rows);
         return json(200,pathname.endsWith('/adjust')?adChanges.apply(input,now()):adChanges.review(input));
       }
-      if(localPublishing&&pathname==='/api/v1/publishing/library')return json(200,sampleVideoSource(input));
-      if(localPublishing&&pathname==='/api/v1/publishing/music')return json(200,musicSamples(input));
+      if(localPublishing&&pathname==='/api/v1/publishing/library')return await replyRead(sampleVideoSource(input));
+      if(localPublishing&&pathname==='/api/v1/publishing/music')return await replyRead(musicSamples(input));
       if(localPublishing&&pathname==='/api/v1/publishing/videos'){
-        return json(200,await publishingVideos(db,input));
+        return await replyRead(publishingVideos(db,input));
       }
       if(localPublishing&&['/api/v1/publishing/labels','/api/v1/publishing/times','/api/v1/publishing/connection',
           '/api/v1/publishing/receipts'].includes(pathname)){
@@ -668,8 +679,8 @@ export async function createOperationsService({db, webOrigin, username, password
           });
         }));
       }
-      if(pathname==='/api/v1/products')return json(200,await productPage(db,input));
-      if(pathname==='/api/v1/device/products/risks')return json(200,await badgeRows(db,input));
+      if(pathname==='/api/v1/products')return await replyRead(productPage(db,input));
+      if(pathname==='/api/v1/device/products/risks')return await replyRead(badgeRows(db,input));
       if(/^\/api\/v1\/keywords\/(add|remove|import)$/.test(pathname)){
         return json(200,await db.transaction(async tx=>{
           const auth=await tx.query('SELECT 1 FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
@@ -689,7 +700,7 @@ export async function createOperationsService({db, webOrigin, username, password
         const action=pathname.split('/').pop();
         return json(200,await db.transaction(tx=>productSync(tx,action,input,deviceDigest,now)));
       }
-      if (pathname === '/api/v1/finance/details') return json(200, await financeDetails(db, input));
+      if (pathname === '/api/v1/finance/details') return await replyRead(financeDetails(db,input));
       if (pathname === '/api/v1/finance/mark') {
         if(!localMarkers)throw fail(403,'仅本机模拟服务支持人工标记。');
         return json(200,await db.transaction(async tx=>{
@@ -791,7 +802,7 @@ export async function createOperationsService({db, webOrigin, username, password
             key: operationsShopKey(shop), bindingKey: shop.bindingKey
           }, {statusOnly:true})).enabled;
         }
-        return json(200, status);
+        return await replyRead(status);
       }
       if (pathname === '/api/v1/device/shops/bind') {
         const shop = sellerIdentity(input.shop);

@@ -4,6 +4,13 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-detail-session"></a>
+
+## 2026-12-17 · 查询中途登录失效
+
+- [交接](operations-same-account-handoff.md#ops-detail-session)。使用 `operations-service/acceptance-sessions.mjs` 在本机临时数据库读到目标记录后退出、同设备重新登录或前进到期前的最后 1 毫秒。`reports/ops-1216-paired/t100-red.log`、`t100-status-red.log` 与 `t100-csv-red.log` 记录修复前仍会收到数据。
+- `t100-sessions-v2.log` 12 项通过，覆盖独立退出、旧请求只回错误、其他登录照常读取、交接和重启。`t100-service.log` 服务回归 36 项含五配置、历史、授权、备注、判罚样例及 60 秒真实计时。`t100-web-services.log` 本机浏览器及配套服务 83 项覆盖广告、选品、发布、菜单、样表和模拟下载。`t100-offline.log` 离线 1,476 项无跳过。未调整页面外观，未连接原站授权、真店或远端服务。
+
 <a id="ops-refund-fields"></a>
 
 ## 2026-12-17 · 退款单和旧库资金字段
