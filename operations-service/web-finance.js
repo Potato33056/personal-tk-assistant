@@ -233,17 +233,25 @@ function transitCell(row) {
   return `<button type="button" data-money-tip="${e(detail.join('\n'))}"
     aria-label="${e(shopName(shop))} 的在途资金明细，${e(primary)}"><b>${primary}</b>${converted}</button>`;
 }
-function fundsList({period,visible,now}) {
+function payoutRow(columns,content='') {
+  return `<tr class="money-inline"><td colspan="${columns}"><div class="money-payouts" aria-live="polite">${content}</div></td></tr>`;
+}
+
+function fundsList({period,visible,now,openPayouts}) {
+  const columns=['店铺','国家','在途资金','其中未结算',period.current,period.previous,'最近一笔回款','最近同步'];
   const rows = visible.map(r=>{
     const {shop,latest} = r;
+    const saved=openPayouts?.get(shop);
+    const expanded=!!saved && saved.key===shop.key && saved.entry.observedAt===r.entry?.observedAt;
     const latestText = latest?unit(units(latest.amount),latest.currency)+note(date(latest.paid_at)):'—';
-    return `<tr><td><div class="money-shop-head"><button type="button" class="web-text money-expand" aria-label="展开 ${e(officialName(shop))} 的回款记录"
-      data-money-detail="${e(shop.key)}" aria-expanded="false">›</button><div class="money-store">${shopCell(shop)}${flags(r)}</div></div></td>
+    return `<tr><td><div class="money-shop-head"><button type="button" class="web-text money-expand" aria-label="${expanded?'收起':'展开'} ${e(officialName(shop))} 的回款记录"
+      data-money-detail="${e(shop.key)}" aria-expanded="${expanded}">›</button><div class="money-store">${shopCell(shop)}${flags(r)}</div></div></td>
       <td>${e(regionName(shop))}</td><td>${transitCell(r)}</td>
       <td>${unit(r.unsettled,r.currency)}</td><td>${monthCell(r.current)}</td><td>${monthCell(r.previous)}</td>
-      <td>${latestText}</td><td>${sync(r,now)}${r.partial?warn('回款覆盖有限'):''}</td></tr>`;
+      <td>${latestText}</td><td>${sync(r,now)}${r.partial?warn('回款覆盖有限'):''}</td></tr>
+      ${expanded?payoutRow(columns.length,payoutDetails(saved.entry,now)):''}`;
   });
-  return table(['店铺','国家','在途资金','其中未结算',period.current,period.previous,'最近一笔回款','最近同步'],rows,'店铺在途与回款','money-stores money-funds');
+  return table(columns,rows,'店铺在途与回款','money-stores money-funds');
 }
 export function financePage(scope) {
   const {view,due,deposit,total,pageCount,size} = scope;
@@ -371,15 +379,13 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
     const expanded = button.getAttribute('aria-expanded')==='true';
     button.setAttribute('aria-expanded',String(!expanded));
     button.setAttribute('aria-label',(expanded?'展开 ':'收起 ')+officialName(shop)+' 的回款记录');
-    if (expanded) {tr.nextElementSibling?.matches('.money-inline') && tr.nextElementSibling.remove(); return;}
-    const detail = document.createElement('tr');
-    detail.className='money-inline';
-    const cell=detail.insertCell();
-    cell.colSpan=tr.cells.length;
-    target=document.createElement('div');
-    target.className='money-payouts';
-    cell.append(target);
-    tr.after(detail);
+    if (expanded) {
+      scope.openPayouts?.delete(shop);
+      if(tr.nextElementSibling?.matches('.money-inline'))tr.nextElementSibling.remove();
+      return;
+    }
+    tr.insertAdjacentHTML('afterend',payoutRow(tr.cells.length));
+    target=tr.nextElementSibling.querySelector('.money-payouts');
   }
   if (!entry?.value) {
     target.textContent=entry?.failedAt?'本次读取失败，暂无可查看的记录。':'这家店尚未同步该项数据。';
@@ -395,6 +401,9 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
     }
     const orders=new Map();
     target.innerHTML=scope.deposit ? depositDetails(data.entry,shop,orders) : payoutDetails(data.entry,scope.now);
+    // Only remember a completed, matched read. An error, a retired table
+    // or a request still in flight must not reopen a row on a later paint.
+    if(!scope.deposit)scope.openPayouts?.set(shop,{key,entry:data.entry});
     if (scope.deposit) target.addEventListener('click',event=>{
       const control=event.target.closest('[data-sort]');
       if (!control) return;
@@ -411,8 +420,8 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
       target.scrollTop=top;
     });
   } catch (error) {
-    if (!target.isConnected) return;
     if (error.status===401) return expire();
+    if (!target.isConnected) return;
     target.textContent=error.message || '未取得明细，请刷新后重试。';
   }
 }

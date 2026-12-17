@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第八十一批，2026-12-17。** [多店回款](operations-phase1-progress.md#review-funds-expanded)复核 151、152、153。筛选暂时隐藏店铺后回到全部币种，恢复已核明细。只在原列表内沿用，失效会话清空。已完成 142，未结 64。
+
 **第八十批，2026-12-17。** [长表分页](operations-phase1-progress.md#review-list-pages)核对 67、93、113、142、153。五页的分页跟随表格下缘，低矮横屏正常滚动。三份星轨样表继续按已应用的条件导出，原文件范围待核。已完成 142，未结 64。
 
 **第七十九批，2026-12-17。** [健康详情双栏](operations-phase1-progress.md#review-health-columns)复核 67、123、124。用原站公开演示核实 1024 与 1025 像素两侧布局和右侧评价抽屉。保留星轨深浅色、状态文字和明细操作。完成 142，未结 64。
@@ -335,6 +337,7 @@
 | [第七十八批](operations-phase1-progress.md#review-example-days) | 142 | 64 | 0 | 核对 40 条演示差评的日期、星级和回复。保留本页同店的评价分类，换店查看或离页后重置。 |
 | [第七十九批](operations-phase1-progress.md#review-health-columns) | 142 | 64 | 0 | 健康详情居中显示，宽屏并排查看最近违规和差评。全部评价保留在右侧，补齐状态与键盘验收。 |
 | [第八十批](operations-phase1-progress.md#review-list-pages) | 142 | 64 | 0 | 店铺、健康、违规、保证金和在途分页贴底。窄屏修正排序按钮和最后一行被遮挡的问题。 |
+| [第八十一批](operations-phase1-progress.md#review-funds-expanded) | 142 | 64 | 0 | 在途资金可同时展开多家店。调整排序、筛选和页长时保留已核明细，刷新后收起。 |
 
 <a id="remaining"></a>
 

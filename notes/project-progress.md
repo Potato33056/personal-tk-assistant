@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [运营中心第八十一批](operations-same-account-handoff.md#ops-funds-expanded)修复在途资金切换条件时收起回款的差异。已验同号异站、跨页和失效会话。
+
 **2026-12-17 · 总表 29。** [运营中心第八十批](operations-same-account-handoff.md#ops-list-pages)调整店铺、健康、违规、保证金和在途分页。窄屏可看到焦点所在的完整排序按钮，手机横屏可滚到末行和翻页。
 
 **2026-12-17 · 总表 29。** [运营中心第七十九批](operations-same-account-handoff.md#ops-health-columns)调整健康详情。宽屏同时查看违规与差评，窄屏上下排列。保留原有功能和各自同步时间。

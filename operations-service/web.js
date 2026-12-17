@@ -222,7 +222,15 @@ function render(catalogMessage = '', ready) {
   // never rows, across those paints. A new overview gets a new shop list.
   const reviewChoice=view.page==='health' && scope?.view.page==='health' && scope.shops===shops
     ? scope.reviewChoice : null;
+  // Sorting and filtering repaint the same overview. Never carry payout
+  // detail over to a new overview, even if it reuses the demo shop objects.
+  const openPayouts=view.page==='funds' && scope?.view.page==='funds' &&
+    scope.shops===shops && scope.overviewShops===data.shops ? scope.openPayouts : null;
   scope = websiteScope(shops, view, now, {demo});
+  if(view.page==='funds'){
+    scope.overviewShops=data.shops;
+    scope.openPayouts=openPayouts||new Map();
+  }
   if(view.page==='shops')scope.storeDetails=storeDetails;
   if(view.page==='health'){
     scope.healthMore=healthMore;
@@ -733,9 +741,10 @@ host.addEventListener('click', event => {
   }
   if (button.matches('[data-money-detail],[data-money-export],[data-money-mark]')) {
     if (busy) return;
+    const overview=data;
     return void financeAction(host,scope,button,{request,openDialog,demo:!data.shops.length,
       onMark:row=>void run('deposit-mark',row),
-      expire:()=>signedOut('网页登录已失效，请重新登录。')});
+      expire:()=>{if(data===overview)signedOut('网页登录已失效，请重新登录。');}});
   }
   if(v.page==='shops'&&scope.demo&&button.hasAttribute('data-demo-shelf')){
     if(busy)return;

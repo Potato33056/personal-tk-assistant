@@ -630,6 +630,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 三种星轨样表仍只允许本机模拟店按当前已应用筛选导出，原版 CSV 内容、格式和范围待核。完成 142，未结 64。见[交接](operations-same-account-handoff.md#ops-list-pages)及[验收](ui-acceptance-checklist.md#ops-list-pages)。
 
+<a id="review-funds-expanded"></a>
+
+## 第八十一批 · 在途回款和列表条件
+
+复核 151、152、153。在[官网在途资金](https://vi.91jiguang.com/tk/funds)同时展开菲律宾、美国两家示例。切换升降序保留两家，只筛菲律宾显示一家，切到越南时均隐藏，恢复全部币种后显示原两家。改为每页 50 家仍保留两家，重载网页后收起。
+
+星轨只在同次列表内保留已核对的明细，按店铺站点匹配。切换列表条件不会重读明细。手动收起会移除该店记录，再次打开时另行核对。星轨样表仅限本机模拟店，原版 CSV 继续待核。完成 142，未结 64。见[交接](operations-same-account-handoff.md#ops-funds-expanded)及[验收](ui-acceptance-checklist.md#ops-funds-expanded)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

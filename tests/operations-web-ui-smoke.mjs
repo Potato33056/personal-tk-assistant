@@ -6,6 +6,7 @@ import {chromium, testChromeExecutable} from './browser-runtime.mjs';
 import {operationsShopKey} from '../src/operations-model.js';
 import {checkCatalogHistory, checkLongTable, checkShopCopyNavigation} from './operations-web-scroll.mjs';
 import {checkSelectionPicker} from './operations-selection-ui.mjs';
+import {checkPayouts} from './operations-web-payments.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const reports = path.join(root, 'reports');
@@ -1688,8 +1689,24 @@ try {
   assert.equal(await moneyDetail('US').getAttribute('aria-label'),'展开 野径家居 的回款记录');
   await moneyDetail('US').click();
   assert.equal(await el('.money-inline').count(),2);
+  const payoutRows=()=>el('.money-inline').evaluateAll(rs=>rs.map(tr=>[
+    tr.previousElementSibling.querySelector('[data-money-detail]').dataset.moneyDetail,
+    tr.querySelector('tbody').innerText
+  ]).sort(([a],[b])=>a.localeCompare(b)));
+  const openedRows=await payoutRows();
+  await moneyFilter('sort').selectOption('current');
+  assert.deepEqual(await payoutRows(),openedRows);
+  await moneyFilter('currency').selectOption('VND');
+  assert.deepEqual(await payoutRows(),openedRows.filter(([key])=>key==='demo-VN'));
+  await moneyFilter('currency').selectOption('PHP');
+  assert.deepEqual(await payoutRows(),[]);
+  await moneyFilter('currency').selectOption('');
+  await el('[data-money-size]').selectOption('50');
+  assert.deepEqual(await payoutRows(),openedRows);
+  assert.equal(await el('[data-money-size]:focus').count(),1);
   assert.equal(await moneyDetail('US').getAttribute('aria-label'),'收起 野径家居 的回款记录');
   await moneyDetail('US').click();
+  await moneyFilter('sort').selectOption('');
   assert.equal(await el('.money-inline').count(),1);
   assert.equal(await moneyDetail('VN').getAttribute('aria-expanded'),'true');
   await moneyDetail('VN').click();
@@ -1699,6 +1716,8 @@ try {
   await page.keyboard.press('Escape');
   await hidden(activeDialog());
   assert.equal(state.requests.length,moneyRequests);
+  await checkPayouts(context,origin,shops,now);
+  checks.push('多店回款按站点保留，筛选、分页、迟到与失效回执互不串店');
   // Inspect the dated public demo separately. The main history test keeps its
   // earlier fixture date to exercise a different Beijing month boundary.
   const touch=await browser.newContext({hasTouch:true,viewport:{width:2560,height:1306},timezoneId:'Asia/Shanghai',
