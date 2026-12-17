@@ -6,6 +6,8 @@ import {createSampleReader} from '../operations-service/read-grants.mjs';
 import {openSampleTools} from '../operations-service/read-mcp.mjs';
 import {readTools} from '../operations-service/read-contract.mjs';
 import {readSample,sampleResult} from '../operations-service/read-sample.mjs';
+import {websiteScope} from '../operations-service/web-filters.js';
+import {lastHealthSync} from '../operations-service/web-metrics.js';
 
 const now=Date.parse('2026-12-16T12:00:00Z');
 const make=()=>createSampleReader({clock:()=>now});
@@ -46,13 +48,28 @@ test('read grants enforce a rolling account limit across keys',()=>{
   let time=now;
   const service=createSampleReader({clock:()=>time}),account=service.owner();
   const a=account.grant(),b=account.grant();
-  for(let i=0;i<600;i++)assert.equal(get(service,i%2?a:b,'brand-words?page_size=1').status,200);
+  assert.deepEqual(get(service,{},'shops').headers,{});
+  assert.deepEqual(get(service,service.owner({enabled:false}).grant(),'shops').headers,{});
+  const reset=String(Math.ceil((now+60000)/1000));
+  for(let i=0;i<600;i++) {
+    const reply=get(service,i%2?a:b,'brand-words?page_size=1');
+    assert.equal(reply.status,200);
+    assert.deepEqual(reply.headers,{'X-RateLimit-Limit':'600','X-RateLimit-Remaining':String(599-i),'X-RateLimit-Reset':reset});
+    assert.ok(!reply.body.headers);
+  }
+  assert.equal(get(service,a,'shops').headers['Retry-After'],'60');
   time+=59999;
-  assert.equal(get(service,a,'shops').status,429);
+  const limited=get(service,a,'shops');
+  assert.equal(limited.status,429);
+  assert.equal(limited.headers['Retry-After'],'1');
+  assert.equal(limited.headers['X-RateLimit-Reset'],reset);
   assert.equal(get(service,account.grant(),'shops').status,429);
   assert.equal(get(service,service.owner().grant(),'shops').status,200);
   time++;
-  assert.equal(get(service,b,'shops').status,200);
+  const resumed=get(service,b,'shops');
+  assert.equal(resumed.status,200);
+  assert.equal(resumed.headers['X-RateLimit-Remaining'],'599');
+  assert.equal(resumed.headers['Retry-After'],undefined);
 });
 test('ownership applies before filters, totals and detail lookups, shared words are independent',()=>{
   const us=reader({siteKeys:['demo-US']}),none=reader({siteKeys:[]});
@@ -89,6 +106,86 @@ test('dashboard trends and reminders agree with list filters and the demo page',
   for(const n of [3,30])assert.equal(home.pending['due_'+n],ask('violations?due_days='+n).total);
   assert.equal(home.pending.unreplied,ask('shop-health').items.reduce((n,s)=>n+s.unreplied,0));
   assert.ok(home.deposits.some(r=>r.currency==='USD'));
+});
+test('204: overview exposes todo and the legacy pending for this grant only',()=>{
+  for(const opts of [{},{siteKeys:[]},{siteKeys:['demo-US']},{siteKeys:['demo-GB']},{health:false}]) {
+    const ask=reader(opts),home=ask('overview');
+    assert.deepEqual(home.todo,home.pending);
+    const {todo}=home;
+    for(const sync of ['never','stale'])assert.equal(todo[sync],ask('shops?sync='+sync).total);
+    assert.equal(todo.deposit_due,ask('deposits?issue=due').total);
+    if(opts.health===false) {
+      assert.deepEqual(Object.keys(todo).sort(),['deposit_due','never','stale']);
+    } else {
+      for(const n of [3,30])assert.equal(todo['due_'+n],ask('violations?due_days='+n).total);
+      const selected=ask('shop-health').items;
+      assert.equal(todo.unreplied,selected.length?selected.reduce((n,s)=>n+s.unreplied,0):null);
+    }
+    todo.stale=777;
+    assert.notEqual(ask('overview').todo.stale,777);
+  }
+});
+test('204: timestamps use the source section even if a newer partial attempt retained old details',()=>{
+  const ctx={now,health:true,...readSample(now)};
+  const s=ctx.shops.find(s=>s.region==='SG');
+  ctx.shops=[s];
+  const pick=(route,q={})=>sampleResult(route,ctx,{page:1,page_size:100,recent_limit:3,...q});
+  const recent=now-15*60*1000,earlier=now-36*3600000;
+  s.snapshot.violations.observedAt=earlier;
+  s.snapshot.reviews.observedAt=recent;
+  const health=pick('shop-health').items[0];
+  assert.equal(health.synced_at,lastHealthSync(s));
+  assert.equal(health.recent[0].synced_at,earlier);
+  assert.equal(pick('violations').items[0].synced_at,earlier);
+  const all=pick('products',{view:'all'}).items;
+  assert.ok(all.length>0);
+  const catalogTime=ctx.catalog.sites.find(site=>site.key===s.key).completedAt;
+  assert.notEqual(catalogTime,s.productSyncedAt);
+  assert.ok(all.every(item=>item.synced_at===catalogTime));
+  const penalties=reader({siteKeys:['demo-VN']})('products?penalized=true');
+  assert.ok(penalties.items.length);
+  assert.ok(penalties.items.every(item=>item.synced_at===null));
+  for(const [route,field,section] of [['deposits','deposit_flows','deposit'],['funds','payouts','funds']]) {
+    const entry=s.summary[section];
+    entry.observedAt=recent;
+    entry.fieldObservedAt={[field]:earlier};
+    const row=pick(route).items[0];
+    const detail=pick(route,{shop_id:row.shop_id,region_code:row.region_code,limit:1});
+    assert.equal(row.synced_at,recent);
+    assert.equal(detail.synced_at,earlier);
+    assert.equal(detail.items.length,1);
+    delete entry.fieldObservedAt;
+    assert.equal(pick(route,{shop_id:row.shop_id,region_code:row.region_code,limit:1}).synced_at,recent);
+  }
+});
+test('204: the same website scope drives due deadlines and prioritized top-ups',()=>{
+  const ctx={now,health:true,...readSample(now)};
+  const ask=(route,q)=>sampleResult(route,ctx,{page:1,page_size:100,...q});
+  const web=q=>websiteScope(ctx.shops,q,now,{demo:true});
+  for (const days of [1,3,7,30,60,90]) {
+    const expected=web({page:'violations',dueDays:String(days),sort:'deadline',direction:'asc'});
+    assert.deepEqual(ask('violations',{due_days:days,sort:'deadline'}).items.map(r=>r.record_id),
+      expected.rows.map(r=>r.record.record_id));
+  }
+  for(const issue of ['not_enough','payable','due']) {
+    for(const direction of ['asc','desc']) {
+      const expected=web({page:'deposits',sort:'balance',direction,issue});
+      assert.deepEqual(ask('deposits',{issue,sort:'balance_'+direction}).items.map(r=>r.shop_id),
+        expected.rows.map(r=>r.shop.sellerId));
+    }
+  }
+  assert.equal(ask('deposits',{keyword:'DEMO-GB'}).items[0].withdrawn_at>0,true);
+});
+test('204: incorrect combinations name the known argument without echoing private values',()=>{
+  const ask=reader();
+  for(const [input,field] of [['funds?shop_id=private','region_code'],['deposits?region_code=TH','shop_id'],
+    ['shops?tag=private&tag=private','tag'],['funds?shop_id=private&region_code=US&page=1','page'],
+    ['products?view=all&level=high','level'],['products?state=removed','state'],['products?sort=price_desc','sort']]) {
+    const {message}=ask(input,400);
+    assert.ok(message.includes(field),message);
+    assert.doesNotMatch(message,/private/);
+  }
+  assert.doesNotMatch(JSON.stringify(ask('shops?private=value',400)),/private|value/);
 });
 test('shop tags, name, code, sync, shelf and health filters preserve missing and zero values',()=>{
   const ask=reader();
@@ -183,6 +280,19 @@ test('malformed and unknown arguments fail closed and never echo private inputs'
   for(const t of readTools)assert.doesNotMatch(JSON.stringify(ask(t.route)),
     /"(?:snapshot|summary|origin|key|token|buyer|order_id|review_text|review_image_urls|payouts|deposit_account|created_by|device|request_headers)"\s*:/);
 });
+test('204: the assistant can explain a 429 without exposing transport headers or a token',()=>{
+  const client=openSampleTools();
+  client.handle(message(1,'initialize',init));
+  client.handle(message(undefined,'notifications/initialized'));
+  const ask=i=>client.handle(message(i,'tools/call',{name:'tk_list_brand_words',arguments:{page_size:1}})).result;
+  for(let i=2;i<602;i++)assert.equal(ask(i).isError,false);
+  const limited=ask(602);
+  assert.equal(limited.isError,true);
+  assert.equal(limited.structuredContent.status,429);
+  assert.match(limited.structuredContent.error.message,/请在 \d+ 秒后重试/);
+  assert.doesNotMatch(JSON.stringify(limited),/Bearer|X-RateLimit|Retry-After|authorization/i);
+  client.close();
+});
 test('MCP initialization, typed input, errors, tool results and closing',()=>{
   const client=openSampleTools();
   const run=(method,params={})=>client.handle(message(1,method,params));
@@ -203,6 +313,7 @@ test('MCP initialization, typed input, errors, tool results and closing',()=>{
     assert.equal(result.isError,false);
     assert.deepEqual(JSON.parse(result.content[0].text),result.structuredContent);
     assert.ok(result.structuredContent.data.sample);
+    if(name==='tk_get_overview')assert.equal(result.structuredContent.data.todo.unreplied,18);
   }
   client.close();
   assert.ok(run('tools/list').error);

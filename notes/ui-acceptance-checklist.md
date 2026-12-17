@@ -4,6 +4,15 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-read-todo"></a>
+
+## 2026-12-17 · 模拟助手待办和明细联查
+
+[开发交接](operations-same-account-handoff.md#ops-read-todo)。`reports/ops-1217-public/guest-developer-spec.mjs` 及 `guest-developer-parameters.mjs` 核对公开说明。`guest-developer-docs.mjs` 已读到指南，首次在原标签等待文档跳转超时，后续直接打开站内文档链接成功。
+
+- `reports/ops-1216-paired/70-before.log` 复现缺少 todo、无同步时间、补缴顺序差异及组合参数提示不明。`70-read.log` 修复后 69 项通过。测单站、无站点、只有搁置店、关闭统计、过期申诉、已撤销授权、滚动 60 秒边界和第 601 次查询。模拟响应不得有令牌、请求头和买家明细。
+- 1、3、7、30、60、90 天截止条件及三种补缴条件双向排序逐一比对。新旧大盘字段、资金旧明细时间、只有判罚的商品、店铺与商品清单不同时间已核。`70-offline.log` 1,419 项离线通过，未跳过。`reports/ops-1215-inventory/batch70` 复查三处进度文字、公式及 206 行。
+
 <a id="ops-funds-shop-links"></a>
 
 ## 2026-12-17 · 搁置店保证金和回款直达

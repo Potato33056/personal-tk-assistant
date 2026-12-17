@@ -462,6 +462,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 原站本人汇率、历史修正和冻结来源仍待核，不扩大数据范围。累计完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-funds-shop-links)和[验收](ui-acceptance-checklist.md#ops-funds-shop-links)。
 
+<a id="review-read-todo"></a>
+
+## 第六十批 · 助手查待办与明细
+
+204 仍为部分实现。官网[接入指南](https://vi.91jiguang.com/api/v1/agent-guide.md)列出大盘的 `todo`。保留旧 `pending`，查违规临期和保证金补缴使用网页口径。模拟查询注明各项同步时间。模拟限流回传剩余次数与等待时间，未知参数不回显。
+
+同时验证 89、93、123、138 和 152 对应网页与只读查询的范围。只读账户真实返回和授权撤销时点无新证据。累计完成 142 项，未结 64 项。见[使用说明](operations-read-sample.md)、[交接](operations-same-account-handoff.md#ops-read-todo)及[验收](ui-acceptance-checklist.md#ops-read-todo)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

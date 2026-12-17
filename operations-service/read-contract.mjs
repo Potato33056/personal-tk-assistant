@@ -68,7 +68,8 @@ export function validateRead(tool,input) {
   if(!http&&(!input||Array.isArray(input)||typeof input!=='object'))invalid('需要参数对象。');
   const result={};
   for(let [key,value] of http?input:Object.entries(input)) {
-    if(!Object.hasOwn(properties,key)||Object.hasOwn(result,key))invalid('参数未定义或重复。');
+    if(!Object.hasOwn(properties,key))invalid('参数未定义，请核对工具的参数表。');
+    if(Object.hasOwn(result,key))invalid('请勿重复传入 '+key+'。');
     const rule=properties[key];
     if(http) {
       if(rule.type==='boolean'&&['true','false'].includes(value))value=value==='true';
@@ -81,13 +82,15 @@ export function validateRead(tool,input) {
   }
   if(['deposits','funds'].includes(tool.route)) {
     const detail=result.shop_id!==undefined||result.region_code!==undefined||result.limit!==undefined;
-    if(detail&&(!result.shop_id||!result.region_code))invalid('查明细时需要同时提供店铺 ID 和地区代码。');
-    if(detail&&['keyword','page','page_size','sort','issue'].some(k=>Object.hasOwn(result,k)))invalid('本机单店明细请只传店铺 ID、地区和可选的 limit。');
+    if(detail&&(!result.shop_id||!result.region_code))invalid('查明细时需要同时提供店铺 ID（shop_id）和地区代码（region_code）。');
+    const extra=['keyword','page','page_size','sort','issue'].find(k=>Object.hasOwn(result,k));
+    if(detail&&extra)invalid('本机单店明细不接受 '+extra+'，请只传 shop_id、region_code 和可选的 limit。');
   }
   if(tool.route==='products') {
     const all=result.view==='all';
-    if((all?['level','penalized','include_resolved']:['state']).some(k=>Object.hasOwn(result,k))||
-        result.sort&&result.sort.startsWith('level_')===all)invalid('请核对商品视图对应的筛选与排序。');
+    const extra=(all?['level','penalized','include_resolved']:['state']).find(k=>Object.hasOwn(result,k));
+    if(extra)invalid('当前商品视图不接受 '+extra+'，请核对 view。');
+    if(result.sort&&result.sort.startsWith('level_')===all)invalid('请核对当前商品视图（view）允许的排序（sort）。');
   }
   for(const [key,rule] of Object.entries(properties))if(rule.default!==undefined)result[key]??=rule.default;
   return result;

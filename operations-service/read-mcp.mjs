@@ -22,7 +22,8 @@ export function openSampleTools() {
       // rounded. GET defaults are applied only after decoding the query.
       validateRead(tool,args);
       const path=tool.path+'?'+new URLSearchParams(args);
-      const {status,body}=service.request(path,grant);
+      const {status,body,headers}=service.request(path,grant);
+      if(status===429&&headers['Retry-After'])body.error.message+='请在 '+headers['Retry-After']+' 秒后重试。';
       return {jsonrpc:'2.0',id,result:status===200?content(body):content({...body,status},true)};
     } catch(e) {
       if(e instanceof ReadFailure)return {jsonrpc:'2.0',id,result:content({status:e.status,error:{code:e.code,message:e.message}},true)};

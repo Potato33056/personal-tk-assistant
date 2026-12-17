@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[用助手查询内置模拟店](notes/operations-read-sample.md)可从大盘待办查到临期、差评、补缴和未同步店铺。沿用只读进程，不连接真实账号。
+
 [保证金和在途资金](notes/operations-same-account-handoff.md#ops-funds-shop-links)支持按唯一店铺编号直达已提取店。站点同号时请从店铺菜单进入。手动选择提取状态后刷新仍保留。
 
 [健康与评价](notes/operations-same-account-handoff.md#ops-review-replies)兼容八种升降序链接。同数差评再按普通率排序。评价按站点去重，区分已全部回复、没有差评、尚未同步和暂时无法确认。

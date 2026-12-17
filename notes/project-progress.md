@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [第六十批助手查待办](operations-same-account-handoff.md#ops-read-todo)。补齐 todo 和分项同步时间。已验模拟限流与旧字段，真实授权另核。完成 142，未结 64。
+
 **2026-12-17 · 总表 29。** [第五十九批资金页直达](operations-same-account-handoff.md#ops-funds-shop-links)。修复只带店铺编号时已提取店被筛掉的问题，已验英国店流水、退款和回款。完成 142，未结 64。
 
 **2026-12-17 · 总表 29。** [第五十八批未回复差评](operations-same-account-handoff.md#ops-review-replies)。官网七店八种排序与评价空结果已核，75 更正原包上报范围。89 转为部分实现，累计完成 142 项，余 64 项。
