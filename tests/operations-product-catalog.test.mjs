@@ -405,6 +405,18 @@ test('173/174: brand ranks use precise IDs, explicit hits span status groups, de
   assert.equal(query({}).hasGlobal,false);
 });
 
+test('174: 200 rows applies to the brand library only, with the last row on the next page',()=>{
+  const brands=Array.from({length:201},(_,i)=>({keyword:'示例'+i,id:String(i+1),ignored:false,source:'手工',occurrences:201-i}));
+  const query=s=>catalogView({brands},readView(new URL('https://mock.invalid/tk/penalty-library?'+s)));
+  assert.equal(query('').size,50);
+  assert.equal(query('size=200').visible.length,200);
+  assert.deepEqual(query('pageSize=200&page=2').visible.map(k=>k.id),['201']);
+  assert.equal(query('size=201').size,50);
+  assert.equal(query('size=20').pageCount,11);
+  assert.equal(catalogView({keywords:[]},{page:'keywords',size:'200'}).size,20);
+  assert.equal(catalogView({products:[],sites:[]},{page:'products',size:'200'}).size,20);
+});
+
 test('173: known country evidence is distinct from coverage, notes supersede hints and older strings remain text',()=>{
   const brands=[
     {keyword:'A',region:null,source:'manual',occurrences:0,reason_tags:{what:'演示品牌',countries:['SG']}},
@@ -427,6 +439,36 @@ test('173: known country evidence is distinct from coverage, notes supersede hin
   assert.match(html,/&lt;b&gt;未取用/);
   assert.match(html,/公开旧例/);
   assert.match(html,/&lt;img/);
+});
+
+test('169/171: creator labels do not grant deletion, change searches or imply ownership of imported rows',()=>{
+  const view={page:'keywords'};
+  const example=demoCatalog(demoShops(now),now);
+  const find=keyword=>catalogView(example,{...view,keyword}).total;
+  assert.equal(find('演示'),14);
+  for(const keyword of ['3102','#3102','我','名称含品牌词','未通过'])assert.equal(find(keyword),0);
+  const sample=example.keywords[0];
+  const keywords=[
+    {...sample,created_by:'本人',can_delete:false},
+    {...sample,created_by:'其他人',is_mine:false,can_delete:true},
+    {...sample,created_by:'未确定',is_mine:undefined,can_delete:false}
+  ];
+  const html=productMarkup({view,catalog:catalogView({keywords},view)});
+  assert.equal(html.match(/>我<\/span>/g).length,1);
+  assert.match(html,/本人 <span [^>]+>我<\/span>/);
+  assert.match(html,/其他人<\/td>/);
+  assert.equal(html.match(/data-product="remove"/g).length,1);
+});
+
+test('169/171: keyword examples use Beijing minute stamps independent of sorting or elapsed time',()=>{
+  const at=t=>catalogView(demoCatalog(demoShops(t),t),{page:'keywords'}).visible.map(k=>k.updated_at);
+  const t=Date.parse('2027-01-01T00:00:00+08:00');
+  const list=at(t);
+  assert.deepEqual(list,at(t+86399999));
+  assert.deepEqual(at(t-1),list.map(time=>time-86400000));
+  assert.equal(list[0],Date.parse('2026-11-26T10:30:00+08:00'));
+  assert.equal(list.at(-1),Date.parse('2026-12-24T10:30:00+08:00'));
+  assert.equal(list[6]-list[7],60000);
 });
 
 test('169/171: personal terms bypass review and only global rows participate in audit filters',()=>{

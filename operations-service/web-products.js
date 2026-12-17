@@ -3,7 +3,7 @@ import {pageUrl,regionName,shopName} from './web-filters.js';
 import {table,sortButton,shopButton,when,pageButtons} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {tile} from './web-overview.js';
-import {keywordDraft,decodeKeywordFile,keywordStatus,importPersonalKeywords,keywordBatchSize,linkedPenaltyId,manualBrand} from './web-product-model.js';
+import {catalogPageSizes,keywordDraft,decodeKeywordFile,keywordStatus,importPersonalKeywords,keywordBatchSize,linkedPenaltyId,manualBrand} from './web-product-model.js';
 
 const quick=(field,value,title,selected)=>`<button type="button" data-quick-filter="${field}" value="${value}" aria-pressed="${selected}">${title}</button>`;
 const pair=(key,title,a,b,value)=>`<div class="product-pair" role="group" aria-label="${title}">${quick(key,'',a,value!=='1')}${quick(key,'1',b,value==='1')}</div>`;
@@ -52,15 +52,15 @@ function filters(scope,placeholder,choices) {
     ${choices}<button type="submit" class="primary">筛选</button><button type="button" data-ops-reset>重置</button>
     </form>`;
 }
-function footer({index,size,pageCount,total,unit}) {
+function footer({index,size,pageCount,total,unit},page) {
   return `<footer class="web-pages"><span>共 ${total} ${unit}</span>
     ${pageButtons(index,pageCount)}
-    ${select('size','每页条数',[20,50,100].map(n=>[String(n),n+' '+unit+'/页']),String(size))}</footer>`;
+    ${select('size','每页条数',catalogPageSizes(page,size).map(n=>[String(n),n+' '+unit+'/页']),String(size))}</footer>`;
 }
 function panel(scope,controls,head,rows,label,note='') {
   return `<section class="ops-panel catalog-panel">${controls}
     ${rows.length?table(head,rows,label,'catalog-table'):'<p class="catalog-empty">暂无匹配记录</p>'}
-    ${note?'<p class="ops-foot">'+note+'</p>':''}${footer(scope.catalog)}</section>`;
+    ${note?'<p class="ops-foot">'+note+'</p>':''}${footer(scope.catalog,scope.view.page)}</section>`;
 }
 function sites(scope) {
   const {sites,active,synced,tooMany}=scope.catalog;
@@ -155,7 +155,7 @@ function keywords(scope) {
   const rows=c.visible.map((k,i)=>`<tr><td><b>${e(k.keyword)}</b> <small>#${e(k.id)}</small></td><td>${e(k.reason||'—')}</td>
     <td>${k.audience==='self'?'仅本人':'全局'}</td>
     <td>${keywordBadge(k)}</td>
-    <td>${e(k.created_by)}</td><td>${when(k.updated_at)}</td>
+    <td>${e(k.created_by)}${k.is_mine===true?' '+tag('我'):''}</td><td>${when(k.updated_at)}</td>
     <td>${mayRemove(k)?`<button type="button" data-product="remove" data-item="${i}" aria-label="删除 ${e(k.keyword)}">删除</button>`:'—'}</td></tr>`);
   return `<div class="catalog-title"><span>个人词即时生效，标题命中后显示提示。全局词经平台审核后生效。</span>
     <button type="button" data-product="import">批量导入</button><button type="button" class="primary" data-product="add">新增词</button></div>

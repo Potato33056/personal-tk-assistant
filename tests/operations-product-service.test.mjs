@@ -329,6 +329,7 @@ test('159–174 owner keywords, risk signals, read scopes and revocation use sep
   const word=(await page({page:'keywords',audience:'self'})).visible[0];
   assert.equal(word.reason,'演示原因');
   assert.equal(word.audit,'effective');
+  assert.equal(word.is_mine,true);
   assert.equal(word.can_delete,true);
   assert.equal((await page({})).visible[0].product_id,items[0].product_id);
   assert.equal((await page({})).totals.detected,null);
@@ -344,7 +345,13 @@ test('159–174 owner keywords, risk signals, read scopes and revocation use sep
   const words=await page({page:'keywords'});
   assert.equal(words.total,2);
   const globalId=words.visible.find(k=>k.audience==='global').id;
+  assert.equal(words.visible.find(k=>k.id===globalId).is_mine,true);
   assert.equal(words.visible.find(k=>k.id===globalId).can_delete,false);
+  await db.query(`INSERT INTO operations_keywords (keyword,reason,audience,audit,created_by,updated_at)
+    VALUES ('其他账号公开示例','审核','global','approved','other',2)`);
+  const shared=(await page({page:'keywords',keyword:'other',is_mine:true})).visible;
+  assert.deepEqual(shared.map(k=>[k.keyword,k.is_mine,k.can_delete]),[['其他账号公开示例',false,false]]);
+  await request('keywords/remove',web,{id:shared[0].id,is_mine:true,can_delete:true},409);
   await request('keywords/remove',web,{id:globalId,can_delete:true,audience:'self'},409);
   await request('keywords/remove',web,{id:globalId},409);
   await request('keywords/remove',web,{id:word.id});

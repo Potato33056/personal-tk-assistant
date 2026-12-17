@@ -13,10 +13,12 @@ const active=`EXISTS(SELECT 1 FROM operations_binding_sites link JOIN operations
   WHERE link.shop_key=s.shop_key AND NOT grant_row.revoked)`;
 
 async function keywords(db) {
-  return (await db.query(`SELECT id::text,keyword,reason,audience,audit,created_by,updated_at FROM operations_keywords
-    WHERE removed_at IS NULL AND (created_by=(SELECT username FROM operations_owner WHERE singleton=1)
+  return (await db.query(`SELECT id::text,keyword,reason,audience,audit,created_by,updated_at,
+    created_by=owner.username AS is_mine FROM operations_keywords
+    LEFT JOIN (SELECT username FROM operations_owner WHERE singleton=1) AS owner ON TRUE
+    WHERE removed_at IS NULL AND (created_by=owner.username
       OR (audience='global' AND audit='approved')) ORDER BY updated_at DESC,id DESC`)).rows
-    .map(row=>({...row,updated_at:Number(row.updated_at),can_delete:row.audience==='self'}));
+    .map(row=>({...row,updated_at:Number(row.updated_at),can_delete:row.is_mine===true&&row.audience==='self'}));
 }
 async function brands(db) {
   return (await db.query(`SELECT id::text,keyword,region,source,occurrences,reason,evidence,ignored FROM operations_brands

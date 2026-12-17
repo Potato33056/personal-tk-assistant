@@ -5,6 +5,7 @@ import {healthCountryName} from '../src/shop-health-model.js';
 import {hasOperatingLabels, healthScore, lastSync, linkCount, orderLimits, storeLabels, syncAge, webMetrics} from './web-metrics.js';
 import {depositRow, financeScope} from './web-money.js';
 import {demoFinanceScope,demoRates} from './web-demo-finance.js';
+import {catalogPageSizes} from './web-product-model.js';
 import {isSevere,matchesPenalty,violationCategory} from './web-violation-groups.js';
 export {isSevere,matchesPenalty,punishments} from './web-violation-groups.js';
 
@@ -80,7 +81,7 @@ export function readView(url) {
     if(hits){view.sort='occurrences';view.direction=hits[1];}
     if(view.sort!=='occurrences')view.sort=view.direction='';
     if(!view.size)view.size=url.searchParams.get('pageSize')||'';
-    if(!['20','50','100'].includes(view.size))view.size='';
+    if(!catalogPageSizes(page,view.size).some(n=>String(n)===view.size))view.size='';
   }
   if (page === 'shops') {
     const pair=/^(count|sps|health|deposit)_(asc|desc)$/.exec(view.sort);

@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第七十一批，2026-12-17。** [词库与判罚库](operations-phase1-progress.md#review-keyword-drafts)核对 169～171、174，关联 162、172、173。判罚库支持每页 200 个，保留每页 20 个的星轨旧链接。本人标志与删除权限分别核对。全局审核与撤销仍待核，完成 142，未结 64。
+
 **R22 本机更新，2026-12-17。** [使用和验收](operations-same-account-handoff.md#ops-r22-local)。构建点 628a3dc。R8 的 104 个未结项中，40 项完成，55 项状态或验收说明有变化，9 项记录不变。R21 至 R22 有 8 个未结项和 9 个已完成项的验收记录更新。仍为 142 项完成、64 项未结。原版 CSV 与云端检测继续待核。
 
 **第七十批，2026-12-17。** [在途与月回款](operations-same-account-handoff.md#ops-funds-card-rates)更新 135、148～150、152、154，核对 85 笔与 3 种搁置范围。仅演示使用样例时点和汇率。第 154 项未取得原服务取价与留存依据，保持 142 项完成、64 项未结。
@@ -303,6 +305,7 @@
 | [第六十八批](operations-phase1-progress.md#review-brand-proof) | 142 | 64 | 0 | 核对 16 件风险商品和 15 份详情。全局词可有多国来源，保留未同步商品和公告限定的比对范围。 |
 | [第六十九批](operations-phase1-progress.md#review-fingerprint-status) | 142 | 64 | 0 | 逐店核对 219 行的四种指纹状态。旧算法与不完整缓存按图重算，保留正常增量和旧回执。 |
 | [第七十批](operations-phase1-progress.md#review-funds-card-rates) | 142 | 64 | 0 | 在途和两月回款三卡共用演示范围的汇率说明，逐笔核对 85 笔到账并修正跨月时间。 |
+| [第七十一批](operations-phase1-progress.md#review-keyword-drafts) | 142 | 64 | 0 | 词库和判罚库保留未提交输入，区分本人标记与删除权限。判罚库新增每页 200 个，保留旧链接。 |
 
 <a id="remaining"></a>
 

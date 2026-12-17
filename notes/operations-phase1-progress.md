@@ -550,6 +550,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 原星轨样例取自多次打开的页面，分钟精度会影响月初归属。现按各笔与演示时刻的实际间隔生成，按北京时间验月初前后 1 毫秒。保证金按日变化的样例沿用原时分。本人取价、留存、修正和去重未确认，154 继续待核。完成 142，未结 64。见[交接](operations-same-account-handoff.md#ops-funds-card-rates)与[验收](ui-acceptance-checklist.md#ops-funds-card-rates)。
 
+<a id="review-keyword-drafts"></a>
+
+## 第七十一批 · 词库和判罚库的检索、权限与页长
+
+更新 169～171、174，关联 162、172、173。按[官网侵权词库](https://vi.91jiguang.com/tk/keywords)和[判罚库](https://vi.91jiguang.com/tk/penalty-library)核对输入后直接切换条件、回车提交和重置。切换下拉、状态、排序或每页数量时，列表使用已提交的词，草稿仍在输入框。重置清空搜索，保留页长。判罚库每页 50、100、200 个。星轨旧地址带每页 20 个时继续支持。
+
+本人标记取自服务归属。全局词审核和撤销流程继续待核，未从演示按钮推断写权限。完成 142，未结 64。见[交接](operations-same-account-handoff.md#ops-keyword-drafts)与[验收](ui-acceptance-checklist.md#ops-keyword-drafts)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

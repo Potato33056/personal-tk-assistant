@@ -291,7 +291,7 @@ function restoreFilters(draft,shopSearch) {
 function navigate(url, trigger, draft) {
   // Quick filters and sorting must not submit the search draft. Keep it in
   // this render only, never in history, links or the catalog request.
-  if (!draft && ['products','violations'].includes(scope?.view?.page) && trigger?.closest('.web-catalog,.web-list') &&
+  if (!draft && ['products','keywords','penalty-library','violations'].includes(scope?.view?.page) && trigger?.closest('.web-catalog,.web-list') &&
       !trigger.matches('[type=submit],[data-ops-reset]')) {
     const next=readView(new URL(url,location.href));
     const search=host.querySelector('[data-ops-filter-form] [name=keyword]');
@@ -538,7 +538,10 @@ host.addEventListener('submit', event => {
   if (!data || !event.target.hasAttribute('data-ops-filter-form')) return;
   const fields = Object.fromEntries(new FormData(event.target));
   const {page, storeQuery, unreplied, storeKind} = scope.view;
-  if(event.target.hasAttribute('data-catalog-query'))return navigate(pageUrl(page,{...scope.view,...fields,index:1}),event.submitter);
+  if(event.target.hasAttribute('data-catalog-query')){
+    fields.keyword=fields.keyword.trim();
+    return navigate(pageUrl(page,{...scope.view,...fields,index:1}),event.submitter);
+  }
   fields.size=scope.view.size;
   // The shop menu pins a site that is independent of the editable search text.
   if (page === 'shops') Object.assign(fields,{shop:scope.view.shop,shelved:scope.view.shelved,sort:scope.view.sort});
@@ -573,9 +576,8 @@ host.addEventListener('change', ({target})=>{
     return navigate(pageUrl(v.page,{...v,[key]:value,index:1}),trigger,draft);
   }
   if(data && target.matches('.web-catalog select')){
-    const v=scope.view,form=target.closest('form');
-    const fields=form && v.page!=='products'?Object.fromEntries(new FormData(form)):{};
-    return navigate(pageUrl(v.page,{...v,...fields,[target.name]:target.value,index:1}),target);
+    const v=scope.view;
+    return navigate(pageUrl(v.page,{...v,[target.name]:target.value,index:1}),target);
   }
   if (!data || !target.matches('[data-money-filters] select,[data-money-filters] input:is([name=issue],[name=shop]),[data-money-size]')) return;
   const {view:v} = scope;
@@ -702,7 +704,7 @@ host.addEventListener('click', event => {
   }
   if (button.hasAttribute('data-ops-reset')) {
     if (v.page==='penalty-library')return navigate(pageUrl(v.page,{size:v.size,sort:v.sort,direction:v.direction}),button);
-    const size=v.page==='products'||host.querySelector('[data-list-size]')?v.size:'';
+    const size=['products','keywords'].includes(v.page)||host.querySelector('[data-list-size]')?v.size:'';
     return navigate(pageUrl(v.page,{shelved:v.shelved,tab:v.tab,size}),button);
   }
   if (button.hasAttribute('data-page-number')) {

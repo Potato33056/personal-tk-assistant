@@ -149,12 +149,19 @@ export function demoCatalog(shops,now) {
     riskBySite.set(key,riskTotals(local));
   }
   products.sort((a,b)=>(order.get(a)??risks.length)-(order.get(b)??risks.length));
-  // Keep local example terms, with the visible ordering of the public demo.
-  const termIds=[3102,3101,3100,3104,3103,3106,3108,3107,3109,3110,3111,3112,3113,3105];
-  const keywords=labels.slice(0,14).map((keyword,i)=>({id:String(termIds[i]),keyword,reason:['名称含品牌词','图案授权待核','商标使用范围待核'][i%3],
+  // The public examples show a review time for reviewed terms. Keep the
+  // displayed Beijing day offsets and minutes separate from the local names.
+  const midnight=Math.floor((now+8*3600000)/86400000)*86400000-8*3600000;
+  const termTimes=[
+    [3102,36,10,30],[3101,40,10,30],[3100,57,10,30],[3104,1,20,16],[3103,2,16,15],
+    [3106,5,9,18],[3108,6,17,20],[3107,6,17,19],[3109,11,22,21],[3110,15,13,22],
+    [3111,23,10,23],[3112,30,18,24],[3113,44,9,25],[3105,8,10,30]
+  ];
+  const keywords=termTimes.map(([id,days,hour,minute],i)=>({id:String(id),keyword:labels[i],reason:['名称含品牌词','图案授权待核','商标使用范围待核'][i%3],
     audience:i<5||i===13?'global':'self',audit:i<3?'approved':i<5?'pending':i===13?'rejected':'effective',
-    can_delete:true,audit_by_username:i<3?'平台审核':null,
-    created_by:'演示账号',updated_at:now-(i+1)*86400000}));
+    is_mine:true,can_delete:true,audit_by_username:i<3?'平台审核':null,
+    audit_note:i===13?'审核未通过。用作普通描述的词容易误判正常商品。':null,
+    created_by:'演示账号',updated_at:midnight-days*86400000+(hour*60+minute)*60000}));
   const brands=brandStats.map(([region,occurrences,countries],i)=>({id:String(brandStats.length-i),keyword:labels[i],region,
     source:[2,19,26].includes(i)?'手工':'AI 提炼',occurrences,ignored:i>=27,
     reason:i>=27?'常用词，已忽略':'品牌名称',reason_tags:{countries:countries?.split(' ')||[]}}));

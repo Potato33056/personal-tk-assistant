@@ -3,8 +3,12 @@
 const has=(text,fields)=>!text || fields.some(field=>String(field??'').toLowerCase().includes(text));
 const weight={high:2,medium:1};
 const unit=p=>p==='penalty-library'?'个':p==='keywords'?'条':'件';
+// Existing bookmarks can still request 20 brands per page. Fresh views
+// offer the three sizes shown by the public brand library.
+export const catalogPageSizes=(page,current)=>page==='penalty-library'?
+  (String(current)==='20'?[20,50,100,200]:[50,100,200]):[20,50,100];
 const visibleRows=(rows,view,defaultSize)=>{
-  const size=[20,50,100].includes(Number(view.size))?Number(view.size):defaultSize;
+  const size=catalogPageSizes(view.page,view.size).includes(Number(view.size))?Number(view.size):defaultSize;
   const pageCount=Math.max(1,Math.ceil(rows.length/size));
   const index=Math.min(pageCount,Math.max(1,Math.trunc(+view.index)||1));
   return {visible:rows.slice((index-1)*size,index*size),total:rows.length,size,index,pageCount,unit:unit(view.page)};

@@ -599,6 +599,38 @@ try {
   await open('/tk/keywords');
   assert.match(await el('.web-pages').innerText(),/共 14 条/);
   assert.equal(await el('[data-product=remove]').count(),14);
+  const sizeOptions=()=>catalogSize.locator('option').evaluateAll(opts=>opts.map(o=>o.value));
+  const appliedKeyword=()=>new URL(page.url()).searchParams.get('keyword');
+  assert.deepEqual(await sizeOptions(),['20','50','100']);
+  assert.ok((await column(5)).every(name=>/演示账号\s*我/.test(name)));
+  await filters('keyword').fill('  飞鸟  ');
+  await filters('keyword').press('Enter');
+  assert.equal(appliedKeyword(),'飞鸟');
+  await filters('keyword').fill('夏木');
+  await filters('audience').selectOption('global');
+  assert.equal(await filters('keyword').inputValue(),'夏木');
+  assert.match((await column(1))[0],/飞鸟/);
+  await filters('audit').selectOption('rejected');
+  assert.equal((await column(1)).length,0);
+  assert.equal(appliedKeyword(),'飞鸟');
+  await filters('keyword').press('Enter');
+  assert.match((await column(1))[0],/夏木/);
+  await filters('keyword').fill('海风');
+  await catalogSize.selectOption('100');
+  assert.equal(appliedKeyword(),'夏木');
+  assert.equal(await filters('keyword').inputValue(),'海风');
+  assert.match((await column(1))[0],/夏木/);
+  await capture('keywords-draft-light');
+  await appearance('theme').selectOption('dark');
+  await el('html[data-xg-theme=dark]').waitFor({state:'attached'});
+  assert.equal(await filters('keyword').inputValue(),'海风');
+  assert.equal(appliedKeyword(),'夏木');
+  await capture('keywords-draft-dark');
+  await form.locator('[data-ops-reset]').click();
+  assert.equal(await filters('keyword').inputValue(),'');
+  assert.equal(await catalogSize.inputValue(),'100');
+  assert.equal((await column(1)).length,14);
+  checks.push('169、171 词库按回车查词，切范围、审核状态、页长保留草稿，重置保留页长，创建人单列本人标志');
   const keywordTip=el('.web-keyword-tip');
   const wordBadges=el('[data-keyword-tip]');
   const focusKeywordStatus=async()=>{
@@ -633,7 +665,7 @@ try {
   assert.equal(await wordBadges.count(),1);
   await wordBadges.first().click();
   await shown(keywordTip);
-  assert.match(await keywordTip.innerText(),/未通过/);
+  assert.match(await keywordTip.innerText(),/未通过.*误判/);
   await page.keyboard.press('Escape');
   await filters('audit').selectOption('approved');
   assert.match(await el('.web-pages').innerText(),/共 3 条/);
@@ -646,6 +678,8 @@ try {
   await page.keyboard.press('Escape');
   await open('/tk/penalty-library');
   assert.match(await el('.web-pages').innerText(),/共 30 个/);
+  assert.deepEqual(await sizeOptions(),['50','100','200']);
+  assert.equal(await catalogSize.inputValue(),'50');
   assert.deepEqual(await filters('region').locator('option').allInnerTexts(),
     ['全部国家','全局','美国','泰国','英国','印度尼西亚','马来西亚']);
   assert.equal((await column(3)).filter(v=>v==='手工').length,3);
@@ -668,14 +702,32 @@ try {
   await page.keyboard.press('Escape');
   await hidden(brandHint);
   await captureLayouts('penalty-library');
+  await filters('keyword').fill('海风');
   await sortCycle('occurrences',async order=>{
     const rows=await column(4);
     assert.equal(rows.indexOf('—'),order==='asc'?0:order==='desc'?29:26);
+    assert.equal(await filters('keyword').inputValue(),'海风');
   });
+  await catalogSize.selectOption('200');
   await filters('region').selectOption('global');
   assert.equal(await el('.catalog-table tbody tr').count(),17);
   await el('[data-quick-filter=status][value=ignored]').click();
   assert.equal(await el('.catalog-table tbody tr').count(),1);
+  assert.equal(await filters('keyword').inputValue(),'海风');
+  assert.equal(appliedKeyword(),null);
+  await form.locator('[data-ops-reset]').click();
+  assert.equal(await catalogSize.inputValue(),'200');
+  assert.equal(await filters('keyword').inputValue(),'');
+  await filters('keyword').fill('晴岛');
+  await filters('keyword').press('Enter');
+  await filters('keyword').fill('海风');
+  await el('[data-quick-filter=status][value=ignored]').click();
+  assert.equal((await column(1)).length,0);
+  await el('[data-quick-filter=status][value=""]').click();
+  assert.deepEqual(await column(1),['晴岛']);
+  await filters('keyword').press('Enter');
+  assert.deepEqual(await column(1),['海风']);
+  checks.push('174 判罚库切状态、国家、排序、200 个每页沿用已应用条件，保留输入直至提交或重置');
   // Restore a bookmarked scope in the same app session. Guest navigation
   // must keep the single initial overview request for all demo pages.
   await page.evaluate(()=>{
@@ -690,7 +742,11 @@ try {
   assert.equal(await filters('region').inputValue(),'');
   assert.equal((await column(4))[0],'—');
   assert.equal((await column(4)).length,20);
+  assert.equal(await catalogSize.inputValue(),'20');
+  await filters('keyword').fill('草稿');
   await el('[data-page-next]').click();
+  assert.equal(await filters('keyword').inputValue(),'草稿');
+  assert.equal(appliedKeyword(),null);
   assert.equal((await column(4)).length,10);
   assert.equal((await column(4)).at(-1),'64 次');
   await appearance('theme').selectOption('light');

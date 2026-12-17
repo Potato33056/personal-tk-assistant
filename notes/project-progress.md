@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29、32。** [运营中心第七十一批](operations-same-account-handoff.md#ops-keyword-drafts)修复词库和判罚库切换条件时误提交草稿，区分「我」与删除权限，支持判罚库每页 200 个。全局审核和撤销待核。
+
 **2026-12-17 · 总表 29、30、32。** [R22 本机测试整包](operations-same-account-handoff.md#ops-r22-local)已验违规处理说明、店名检索、品牌来源和商品图指纹。源提交 628a3dc。仅本机，未更改广州及比特 R5。
 
 **2026-12-17 · 总表 29。** [第七十批，资金与到账时间](operations-same-account-handoff.md#ops-funds-card-rates)。已核八店 85 笔回款和三卡汇率，修正示例在月界的时间误差。晚于 R22，真实取价和历史仍待核。
