@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**R26 本机更新，12 月 17 日打包，12 月 18 日复验。** [本机使用和版本范围](operations-same-account-handoff.md#ops-r26-local)。构建点 63c04c6 较 R25 复核 16 个未结项和 9 个已完成项。完成 142 项，未结 64 项。第九十一批及以后的修正另计。
+
 **第九十二批，2026-12-18。** [93、142、153 的下载核对](operations-same-account-handoff.md#ops-sample-download)。三种星轨样表先加载生成组件，再核对同一登录和列表。未新增导出入口。原 CSV 未取得，仍完成 142 项、未结 64 项。
 
 **第九十一批，2026-12-17。** [同款提示与归属](operations-same-account-handoff.md#ops-linked-product-warning)。更新 159、163、166～168、172。站点或商品编号冲突时不沿用检测记录。保留单独核实的本店判罚与标题命中。仍为 142 项完成、64 项未结。

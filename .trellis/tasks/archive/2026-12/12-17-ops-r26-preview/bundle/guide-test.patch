@@ -1,0 +1,29 @@
+diff --git a/operations-service/acceptance-guide.mjs b/operations-service/acceptance-guide.mjs
+index b28ed3f..de14180 100644
+--- a/operations-service/acceptance-guide.mjs
++++ b/operations-service/acceptance-guide.mjs
+@@ -1335,9 +1335,24 @@ async function checkWebsiteReviews(page, scenario) {
+     assert.equal(document.status(), 200);
+     const current = page.locator('nav [aria-current="page"][href="' + path + '"]');
+     await current.waitFor({state: 'attached'});
++    if (path === '/tk/intro') {
++      const expand = page.getByRole('button', {name: '展开完整菜单', exact: true});
++      await expand.waitFor();
++      assert.equal(await current.isVisible(), false);
++      await expand.click();
++      await page.locator('[data-intro-menu][aria-expanded="true"]').waitFor();
++    }
+     const closedGroup = page.locator('nav details:not([open])').filter({has:page.locator('[aria-current="page"]')});
+     if (await closedGroup.count()) await closedGroup.locator('summary').click();
+     await current.waitFor();
++    if (path === '/tk/intro') {
++      const shops = page.locator('nav a[href="/tk/shops"]');
++      const group = page.locator('nav details:not([open])').filter({has:page.locator('a[href="/tk/shops"]')});
++      if (await group.count()) await group.locator('summary').click();
++      await shops.click();
++      await page.waitForURL(origin + '/tk/shops');
++      await page.locator('nav [aria-current="page"][href="/tk/shops"]').waitFor({state: 'attached'});
++    }
+   }
+   await backToWebsiteHome(page);
+   report.checks.push('89, 91, 93: ' + scenario + ' — refreshing preserves the filter, nested dialogs return correctly and direct links open the guide and shops');
