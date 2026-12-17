@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第七十七批，2026-12-17。** [申诉截止](operations-phase1-progress.md#review-demo-deadlines)复核 70、88、93、101、110、125、126。演示临期四条的日期随重开时刻变化，待处理 15 条中有 3 条正在审核。完成 142，未结 64。
+
 **第七十六批，2026-12-17。** [风险卡和近七天](operations-phase1-progress.md#review-home-risk)复核 105、106、110、159、163、167。官网的近七天数随访客示例时间变化，已核 13、12、11 三种结果。登录页只汇总已取得的站点数据。完成 142，未结 64。
 
 **R23 本机更新，2026-12-17。** [使用和验收](operations-same-account-handoff.md#ops-r23-local)。对应第七十至七十四批。随包进度对照页从 R22 至 aa0f617 有 9 个未结项和 16 个已完成项更新验收记录，完成数未变。从 R8 开始的 104 个未结项里，40 个完成，55 个推进，9 个记录不变。
@@ -323,6 +325,7 @@
 | [第七十四批](operations-phase1-progress.md#review-health-list) | 142 | 64 | 0 | 健康页按店铺、严重和未回复联动。普通率、商责率分开。按秒显示最近违规。保留高级条件。 |
 | [第七十五批](operations-phase1-progress.md#review-publishing-scope) | 142 | 64 | 0 | 断开或重连后不混算，带图导出逐页核对。复查广告历史与发布记录。 |
 | [第七十六批](operations-phase1-progress.md#review-home-risk) | 142 | 64 | 0 | 大盘显示已下架和已检测，保留在售中的判罚数。核实演示近七天的两个分界，跳转明细一致。 |
+| [第七十七批](operations-phase1-progress.md#review-demo-deadlines) | 142 | 64 | 0 | 逐条对照 42 条演示截止日期，复核四条临期、七天筛选和跨日刷新。保留账号时间精度。 |
 
 <a id="remaining"></a>
 

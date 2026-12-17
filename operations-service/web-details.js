@@ -5,7 +5,7 @@ import {suggestionContent} from '../src/shop-health-suggestion.js';
 import {shopName, officialName, shopCode, regionName, appealLabel, records, pageUrl, listSizes} from './web-filters.js';
 import {healthScore,reviewReplyState,uniqueRecords} from './web-metrics.js';
 import {when} from './web-table.js';
-import {deadlineText} from './web-charts.js';
+import {deadlineStamp, deadlineText} from './web-charts.js';
 import {picture} from './web-products.js';
 import {violationCategory,violationTypeText} from './web-violation-groups.js';
 
@@ -95,7 +95,7 @@ function violation(shop,r,scope,products) {
       ${r.product_id && !products.length ? field('违规商品 ID',r.product_id) : ''}
       ${countries.length ? field('影响国家',countries.join('、')) : ''}
       ${field('申诉状态',appealLabel(r))}
-      ${field('申诉截止',[when(r.appeal_deadline),deadlineText(r,now)].filter(Boolean).join(' · '))}
+      ${field('申诉截止',[deadlineStamp(r,scope.demo),deadlineText(r,now,{wholeDays:scope.demo})].filter(Boolean).join(' · '))}
       ${field('可申诉',appeal)}${field('处罚原文',r.punishment || '—')}
       <dt>官方建议</dt><dd class="web-advice"></dd>
       ${field('违规记录 ID',[r.record_id,code].filter(Boolean).join(' · ')||'—')}

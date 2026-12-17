@@ -6,7 +6,7 @@ import {catalogView} from '../operations-service/web-product-model.js';
 import {readView,websiteScope,pageUrl,punishments,sortBy,violationReasons} from '../operations-service/web-filters.js';
 import {reviewOverview,overview} from '../operations-service/web-overview.js';
 import {reviewRow,reviewReplyState,shopBoard} from '../operations-service/web-metrics.js';
-import {deadlineText,riskSeries} from '../operations-service/web-charts.js';
+import {deadlineStamp,deadlineText,riskSeries} from '../operations-service/web-charts.js';
 import {renderWebsite} from '../operations-service/web-dashboard.js';
 import {pageButtons} from '../operations-service/web-table.js';
 
@@ -557,6 +557,42 @@ test('88/126: list urgency keeps creation order, dashboard urgency uses the near
   assert.equal(descending.rows[1].record.record_id,'V-VN-0');
   assert.equal(descending.metrics.due30.length,12);
   assert.equal(descending.metrics.due3.length,4);
+});
+
+test('88/101/126: 42 public dates, including closed and absent deadlines, never expose synthetic times',()=>{
+  const clock=Date.parse('2026-12-17T20:13:00+08:00');
+  const view=websiteScope(demoShops(clock),readView(new URL('https://example.invalid/tk/violations')),clock,{demo:true});
+  assert.deepEqual(view.rows.map(({record:r})=>deadlineStamp(r,true).replace('2026-','')),[
+    '12-24','12-30','—','12-22','12-21','—','12-19','12-19','—','12-25','12-20','12-23','12-22','12-23',
+    '12-22','12-18','12-21','12-14','12-22','—','12-11','12-10','12-23','12-08','12-07','12-05','12-11','12-03',
+    '—','12-07','12-05','11-25','11-21','—','11-14','11-10','11-14','11-02','11-03','10-22','10-15','09-27'
+  ]);
+  const html=renderWebsite(view,{demo:true,empty:false});
+  assert.match(html,/<time title="2026-12-24" aria-label="2026-12-24">2026-12-24<\/time><small>剩 7 天/);
+  assert.equal(deadlineStamp(r,false),'2026-12-15 00:00');
+  assert.equal(deadlineStamp({appeal_deadline:1e20},true),'—');
+});
+
+test('88/126: guest deadline dates turn at 04, 07 and 18 Beijing time, only the seven-day total changes',()=>{
+  for(const [moment,count,dates] of [
+    ['17T03:59:59',10,'17 18 18 19'],['17T04:00:00',10,'18 18 18 19'],
+    ['17T06:59:59',10,'18 18 18 19'],['17T07:00:00',10,'18 18 19 19'],
+    ['17T17:59:59',10,'18 18 19 19'],['17T18:00:00',11,'18 19 19 20'],
+    ['17T23:59:59',11,'18 19 19 20'],['18T00:01:00',10,'18 19 19 20']
+  ]) {
+    const clock=Date.parse('2026-12-'+moment+'+08:00');
+    const data=demoShops(clock);
+    const due=options=>websiteScope(data,readView(new URL(pageUrl('violations',options),'https://example.invalid')),clock,{demo:true});
+    const week=due({dueDays:7,sort:'deadline'});
+    assert.equal(week.total,count,moment);
+    assert.equal(week.rows.some(({record:r})=>r.record_id==='V-TH-0'),count===11,moment);
+    assert.deepEqual([due({dueDays:1}).total,week.metrics.due3.length,week.metrics.due30.length,
+      due({appeal:'pending'}).total],[1,4,12,15],moment);
+    const urgent=week.rows.slice(0,4).map(({record})=>record);
+    assert.deepEqual(urgent.map(r=>r.record_id),['V-VN-1','V-TH-2','V-PH-0','V-TH-3']);
+    assert.equal(urgent.map(r=>deadlineStamp(r,true).slice(-2)).join(' '),dates,moment);
+    assert.deepEqual(urgent.map(r=>deadlineText(r,clock,{wholeDays:true})),['剩 1 天','剩 2 天','剩 2 天','剩 3 天']);
+  }
 });
 
 test('126: a future deadline can be closed, dates use seconds or milliseconds, missing values go last',()=>{

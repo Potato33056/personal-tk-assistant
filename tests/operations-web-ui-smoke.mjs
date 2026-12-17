@@ -1098,6 +1098,17 @@ try {
   await el('[data-quick-filter=kind][value=severe]').click();
   assert.deepEqual(await ticketIds(),['V-PH-0','V-VN-1']);
   assert.match(await el('.web-urgent').last().innerText(),/剩 1 天/);
+  const urgentTime=el('.web-urgent time').last();
+  const urgentDate=await urgentTime.innerText();
+  assert.match(urgentDate,/^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(await urgentTime.getAttribute('title'),urgentDate);
+  assert.equal(await urgentTime.getAttribute('aria-label'),urgentDate);
+  await el('[data-ops-record="V-VN-1"]').click();
+  await shown(activeDialog());
+  assert.equal(await activeDialog().locator('dt').filter({hasText:'申诉截止'}).evaluate(n=>n.nextElementSibling.innerText),
+    urgentDate+' · 剩 1 天');
+  await page.keyboard.press('Escape');
+  await shown(el('[data-ops-record="V-VN-1"]:focus'));
   assert.match(await el('.web-records').innerText(),/可以再次申诉/);
   assert.equal(await filters('reason').locator('option').count(),19);
   await el('[data-quick-filter=kind][value=""]').click();

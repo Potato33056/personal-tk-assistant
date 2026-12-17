@@ -90,6 +90,13 @@ function bars(groups,filters) {
   }).join('')}</div>`;
 }
 
+// The public example confirms a date and countdown only. Do not present
+// the local simulation anchor as a precise time in a tooltip or detail.
+export function deadlineStamp(record,demo) {
+  const stamp=when(record.appeal_deadline);
+  return demo?stamp.slice(0,10):stamp;
+}
+
 export function deadlineText(record,now,{wholeDays=false}={}) {
   const until = operationsTimestamp(record.appeal_deadline);
   if (!until || !Number.isFinite(new Date(until).getTime())) return '';
@@ -113,7 +120,7 @@ export function charts(scope,series,filters) {
       <span><b class="web-pill" data-tone="${isSevere(r)?'danger':'info'}">${e(violationCategory(r))}</b> ${e(appealLabel(r))}</span>
       <span><b>${e(shopName(shop))}</b> · ${e(regionName(shop))}<small>${when(r.create_time)}</small></span>
       <span>${e(r.reason||'—')}<small>${e(r.punishment||'—')}</small></span>
-      <span>${label||'—'}<small>${when(r.appeal_deadline)}</small></span><i aria-hidden="true">→</i></a>`;
+      <span>${label||'—'}<small>${deadlineStamp(r,scope.demo)}</small></span><i aria-hidden="true">→</i></a>`;
   }).join('');
   return `<div class="trend-grid">
     ${area('近 30 天每日新增违规',complete?'北京时间':'记录不全，空缺日期待核对',lineChart(series))}

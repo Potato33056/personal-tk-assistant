@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [运营中心第七十七批](operations-same-account-handoff.md#ops-demo-deadlines)核对 42 个申诉截止栏、七天条件和四条紧急记录。访客不再显示推算的截止时分，账号保留原值。
+
 **2026-12-17 · 总表 29、30。** [运营中心第七十六批](operations-same-account-handoff.md#ops-home-risk)补充大盘风险卡的下架、检测数。演示近七天按钟点核对，点击后条数一致。原始登录数据继续按原时间精度处理。
 
 **2026-12-17 · 总表 29、30、32。** [R23 本机更新整包](operations-same-account-handoff.md#ops-r23-local)含第七十至七十四批，源提交 aa0f617。店铺与健康列表、资金时间、样表和词库。后续发布账号修复 bbafc03 未入包。

@@ -1,6 +1,6 @@
 import {demoViolationFacts} from './web-violation-advice.js';
 
-// Public demo on 2026-12-16. Synthetic descriptions and times preserve the
+// Public demo on 2026-12-16/17. Synthetic descriptions and times preserve the
 // observed group counts, order, appeal codes and penalty / label pairs. These
 // fixtures never supply an account's record, appeal code or eligibility.
 const examples = {
@@ -32,55 +32,61 @@ const beijingDay=(days,hour,minute)=>now=>{
   return start-days*86400000+(hour*60+minute)*60000;
 };
 
-// Region, example timestamp, scenario, state, illustrative hours to deadline,
+// These are display anchors in the public example, never official deadlines.
+// Four dates move during the day. The other countdowns change at 18:00
+// Beijing time. Use the same day key to keep equal dates in creation order.
+const afterHours=hours=>now=>now+hours*3600000;
+const deadlineDay=offset=>beijingDay(-offset,18,0);
+
+// Region, example timestamp, scenario, state, optional deadline,
 // optional local product suffix. Only seven confirmed products link to tickets.
 const rows = [
-  ['TH',earlierHour(5,12),'feedback',1,173],
-  ['MY',earlierHour(9,35),'misleading',1,315],
+  ['TH',earlierHour(5,12),'feedback',1,deadlineDay(7)],
+  ['MY',earlierHour(9,35),'misleading',1,deadlineDay(13)],
   ['ID',beijingDay(2,15,17),'address',6],
-  ['US',beijingDay(2,10,24),'mark',1,129,0],
-  ['TH',beijingDay(3,16,20),'feedback',1,101],
+  ['US',beijingDay(2,10,24),'mark',1,deadlineDay(5),0],
+  ['TH',beijingDay(3,16,20),'feedback',1,deadlineDay(4)],
   ['MY',beijingDay(4,10,6),'deposit',6],
-  ['PH',beijingDay(5,19,2),'linked',1,40],
-  ['TH',beijingDay(5,14,8),'embargo',1,29,2],
+  ['PH',beijingDay(5,19,2),'linked',1,afterHours(41)],
+  ['TH',beijingDay(5,14,8),'embargo',1,afterHours(30),2],
   ['US',beijingDay(5,11,2),'reply',6],
-  ['VN',beijingDay(6,21,3),'shipment',4,199],
-  ['TH',beijingDay(6,9,47),'mark',1,54,3],
-  ['PH',beijingDay(7,13,26),'late',2,151],
-  ['ID',beijingDay(7,10,5),'category',1,129,1],
-  ['MY',beijingDay(8,17,22),'embargo',2,151,2],
-  ['US',beijingDay(9,15,41),'price',2,129],
-  ['VN',beijingDay(9,15,37),'fake',8,12,1],
-  ['TH',beijingDay(10,13,3),'misleading',8,101],
-  ['VN',beijingDay(10,12,11),'late',5,-72],
-  ['PH',beijingDay(11,22,14),'fake',8,129,2],
+  ['VN',beijingDay(6,21,3),'shipment',4,deadlineDay(8)],
+  ['TH',beijingDay(6,9,47),'mark',1,afterHours(54),3],
+  ['PH',beijingDay(7,13,26),'late',2,deadlineDay(6)],
+  ['ID',beijingDay(7,10,5),'category',1,deadlineDay(5),1],
+  ['MY',beijingDay(8,17,22),'embargo',2,deadlineDay(6),2],
+  ['US',beijingDay(9,15,41),'price',2,deadlineDay(5)],
+  ['VN',beijingDay(9,15,37),'fake',8,afterHours(20),1],
+  ['TH',beijingDay(10,13,3),'misleading',8,deadlineDay(4)],
+  ['VN',beijingDay(10,12,11),'late',5,deadlineDay(-3)],
+  ['PH',beijingDay(11,22,14),'fake',8,deadlineDay(5),2],
   ['SG',beijingDay(12,10,9),'reply',6],
-  ['PH',beijingDay(13,8,50),'feedback',5,-150],
-  ['VN',beijingDay(14,18,25),'cancel',5,-168],
-  ['MY',beijingDay(15,11,58),'logistics',1,151],
-  ['VN',beijingDay(16,9,54),'logistics',4,-216],
-  ['TH',beijingDay(17,18,51),'late',5,-240],
-  ['PH',beijingDay(19,16,7),'cancel',3,-288],
-  ['ID',beijingDay(20,14,48),'category',3,-144],
-  ['US',beijingDay(21,9,13),'late',3,-336],
+  ['PH',beijingDay(13,8,50),'feedback',5,deadlineDay(-6)],
+  ['VN',beijingDay(14,18,25),'cancel',5,deadlineDay(-7)],
+  ['MY',beijingDay(15,11,58),'logistics',1,deadlineDay(6)],
+  ['VN',beijingDay(16,9,54),'logistics',4,deadlineDay(-9)],
+  ['TH',beijingDay(17,18,51),'late',5,deadlineDay(-10)],
+  ['PH',beijingDay(19,16,7),'cancel',3,deadlineDay(-12)],
+  ['ID',beijingDay(20,14,48),'category',3,deadlineDay(-6)],
+  ['US',beijingDay(21,9,13),'late',3,deadlineDay(-14)],
   ['VN',beijingDay(22,20,18),'feedback',6],
-  ['PH',beijingDay(24,11,19),'category',4,-240],
-  ['TH',beijingDay(26,10,30),'category',3,-288],
-  ['MY',beijingDay(29,19,33),'feedback',5,-528],
-  ['TH',beijingDay(33,21,16),'cancel',4,-624],
+  ['PH',beijingDay(24,11,19),'category',4,deadlineDay(-10)],
+  ['TH',beijingDay(26,10,30),'category',3,deadlineDay(-12)],
+  ['MY',beijingDay(29,19,33),'feedback',5,deadlineDay(-22)],
+  ['TH',beijingDay(33,21,16),'cancel',4,deadlineDay(-26)],
   ['PH',beijingDay(36,10,45),'reply',6],
-  ['VN',beijingDay(40,16,42),'mark',5,-792],
-  ['US',beijingDay(44,20,5),'copyright',5,-888],
-  ['SG',beijingDay(47,13,31),'price',3,-792],
-  ['TH',beijingDay(52,12,44),'banned',5,-1080],
-  ['MY',beijingDay(58,9,40),'price',3,-1056],
-  ['US',beijingDay(63,14,37),'auth',4,-1344],
-  ['PH',beijingDay(70,14,28),'mark',5,-1512,2],
-  ['TH',beijingDay(88,15,9),'mark',3,-1944,3]
+  ['VN',beijingDay(40,16,42),'mark',5,deadlineDay(-33)],
+  ['US',beijingDay(44,20,5),'copyright',5,deadlineDay(-37)],
+  ['SG',beijingDay(47,13,31),'price',3,deadlineDay(-33)],
+  ['TH',beijingDay(52,12,44),'banned',5,deadlineDay(-45)],
+  ['MY',beijingDay(58,9,40),'price',3,deadlineDay(-44)],
+  ['US',beijingDay(63,14,37),'auth',4,deadlineDay(-56)],
+  ['PH',beijingDay(70,14,28),'mark',5,deadlineDay(-63),2],
+  ['TH',beijingDay(88,15,9),'mark',3,deadlineDay(-81),3]
 ];
 
 export function demoViolations(region,now) {
-  return rows.filter(([code])=>code===region).map(([,created,example,status,hours,product],index)=>{
+  return rows.filter(([code])=>code===region).map(([,created,example,status,deadline,product],index)=>{
     const [type,reason,punishment]=examples[example];
     return {
       record_id:'V-'+region+'-'+index, create_time:created(now), type, reason, punishment,
@@ -93,7 +99,7 @@ export function demoViolations(region,now) {
       // The public fixture flags status 2 too. The due list still excludes
       // a ticket that is already under review.
       can_appeal:[1,2,8].includes(status),
-      appeal_deadline:hours==null?null:now+hours*3600000,
+      appeal_deadline:deadline?.(now)??null,
       suggestion:'请在卖家中心核对该条模拟记录和相关材料。'
     };
   });

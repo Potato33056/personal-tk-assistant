@@ -10,7 +10,7 @@ import {csvButton} from './web-csv.js';
 import {financePage} from './web-finance.js';
 import {depositRow, denomination, currencyName, money} from './web-money.js';
 import {overview,reviewOverview,tile} from './web-overview.js';
-import {deadlineText} from './web-charts.js';
+import {deadlineStamp, deadlineText} from './web-charts.js';
 import {firstUse} from './web-shell.js';
 import {introduction} from './web-intro.js';
 export {when};
@@ -365,8 +365,8 @@ function appealCell(record) {
   if(label==='申诉失败（不可再申诉）')return '申诉失败<small>无法再次申诉</small>';
   return e(label);
 }
-function deadlineCell(record,now) {
-  const stamp=when(record.appeal_deadline);
+function deadlineCell(record,{now,demo}) {
+  const stamp=deadlineStamp(record,demo);
   if(stamp==='—')return stamp;
   return `<time title="${stamp}" aria-label="${stamp}">${stamp.slice(0,10)}</time><small>${deadlineText(record,now,{wholeDays:true})}</small>`;
 }
@@ -376,7 +376,7 @@ function violationTable(scope) {
     `<tr><td>${when(r.create_time)}</td><td>${shopButton(shop)}<small>${e(regionName(shop))}</small></td>
       <td class="web-reason"><b class="web-pill" data-tone="${isSevere(r)?'danger':'info'}">${e(violationCategory(r))}</b>${violationTypeText(r)?` <span>${e(violationTypeText(r))}</span>`:''}<small>${e(r.reason || '—')}</small></td>
       <td class="web-penalty">${penaltyCell(r)}</td><td>${appealCell(r)}</td>
-      <td class="${urgent.has(r) ? 'web-urgent' : ''}">${deadlineCell(r,scope.now)}</td>
+      <td class="${urgent.has(r) ? 'web-urgent' : ''}">${deadlineCell(r,scope)}</td>
       <td><button type="button" aria-haspopup="dialog" data-ops-record="${e(r.record_id)}" data-ops-store="${e(shop.key)}">查看详情</button></td></tr>`),'违规记录','web-records');
 }
 function footer(scope,summary='') {
