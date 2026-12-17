@@ -332,12 +332,16 @@ async function csvBindings(db,page,params,digest,at) {
   return JSON.stringify(rows);
 }
 
-export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false, csvSample}) {
+export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false, csvSample, sampleSheetKeys}) {
   await db.exec(schema);
   const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
   if(localMarkers)await db.exec(markerSchema);
   const localPublishing=localMarkers && publishSamples===true;
   const localCsv=localMarkers&&typeof csvSample==='function';
+  // The offline kit explicitly names its seeded sites. A regular local
+  // fixture, a device or a mixed account never enables generated sheets.
+  const sheetSites=localMarkers&&!localCsv&&Array.isArray(sampleSheetKeys)&&sampleSheetKeys.length?
+    new Set(sampleSheetKeys):null;
   const selection=localMarkers&&selectionSamples===true?await createSelectionSamples(db,now):null;
   const penalty=localMarkers&&Array.isArray(penaltySamples)&&penaltySamples.length?
     (await import('./penalty-samples.mjs')).createPenaltySamples(penaltySamples,now):null;
@@ -369,7 +373,7 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/web-publishing.css','./web-publishing.css','text/css; charset=utf-8'],
     ['/web-advertising.css','./web-advertising.css','text/css; charset=utf-8'],
     ['/web-rules.css','./web-rules.css','text/css; charset=utf-8'],
-    ...['web-dashboard', 'web-metrics', 'web-filters', 'web-csv', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
+    ...['web-dashboard', 'web-metrics', 'web-filters', 'web-csv', 'web-sample-sheet', 'web-demo', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups',
       'web-selection-model','web-selection-list','web-selection-preview',
@@ -528,6 +532,14 @@ export async function createOperationsService({db, webOrigin, username, password
           const result=await overview(db, fixtureMode, !deviceRoute, now(),localMarkers&&!deviceRoute);
           if(localPublishing&&!deviceRoute)result.publishingSample=true;
           if(localCsv&&!deviceRoute&&result.bindings?.length)result.csvSample=true;
+          if(sheetSites&&!deviceRoute&&result.shops.length&&result.bindings?.every(b=>b.manageable)) {
+            const bound=new Set(result.bindings.flatMap(b=>b.siteKeys));
+            if(bound.size===result.shops.length&&result.shops.every(shop=>shop.origin===webOrigin&&
+              shop.key===operationsShopKey(shop)&&sheetSites.has(shop.key)&&bound.has(shop.key))) {
+              // Rechecked from the same authenticated overview immediately before download.
+              result.sheetRevision=hash(JSON.stringify(['sheet',hash(cookie),result.bindings,result.shops]));
+            }
+          }
           if(selection&&!deviceRoute)result.selectionSample=true;
           if(campaigns&&!deviceRoute){
             result.advertisingSample=true;

@@ -190,6 +190,9 @@ function render(catalogMessage = '', ready) {
   }
   scope = websiteScope(demo ? examples : data.shops, view, now, {demo});
   scope.csvSample=!empty&&!data.guest&&data.csvSample===true;
+  if(!empty&&!data.guest&&!scope.csvSample&&['deposits','funds','violations'].includes(view.page)&&
+    ['127.0.0.1','localhost','[::1]'].includes(location.hostname)&&/^[a-f0-9]{64}$/.test(data.sheetRevision)&&
+    data.shops.every(shop=>shop.origin===location.origin))scope.sheetRevision=data.sheetRevision;
   if(isCatalog)scope.catalogMessage=catalogMessage;
   if(isCatalog && sample) {
     scope.catalog=catalogView(sample,scope.view);
@@ -649,7 +652,7 @@ host.addEventListener('click', event => {
     return navigate(pageUrl(v.page,{...v,...patch}),button);
   }
   if(button.matches('[data-read-csv]')) {
-    if(busy||button.disabled||!scope.csvSample)return;
+    if(busy||button.disabled||!(scope.csvSample||scope.sheetRevision))return;
     csvDownload?.abort();
     csvDownload=new AbortController();
     return void downloadCsv(scope,button,csvDownload.signal,()=>signedOut('网页登录已失效，请重新登录。'));

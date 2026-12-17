@@ -1,0 +1,80 @@
+// Explicit Xinggui simulation only. Keep these labels and rows independent
+// from the supplied CSV bytes used to verify the original site's transport.
+import {appealFilterLabel, officialName, regionName} from './web-filters.js';
+import {when} from './web-table.js';
+import {stateLabel, units} from './web-money.js';
+import {punishments, violationCategory} from './web-violation-groups.js';
+
+const titles={deposits:'保证金',funds:'在途资金',violations:'违规记录'};
+const blank='—';
+const date=value=>value?when(value):blank;
+
+// Stored amounts are signed 1/10000 units. Do not round through Number or
+// format a missing amount as a paid zero. Keep at least two decimal places.
+function decimal(value) {
+  if(typeof value!=='bigint')return blank;
+  const n=value<0n?-value:value;
+  const fraction=String(n%10000n).padStart(4,'0').replace(/0{1,2}$/,'');
+  return (value<0n?'-':'')+n/10000n+'.'+fraction;
+}
+
+function cell(value) {
+  let text=typeof value==='bigint'?decimal(value):String(value??blank);
+  // Delimit every field. Keep long IDs and leading zeroes as text and prevent
+  // pasted labels, titles or remarks from becoming spreadsheet expressions.
+  if(typeof value==='string' && (/^[\s\p{Cf}\p{Cc}]*[=+\-@＝＋－＠]/u.test(text)||
+      /^[\t\r\n]/.test(text)||/^(?:\d{15,}|0\d+)$/.test(text)))text="'"+text;
+  return '"'+text.replaceAll('"','""')+'"';
+}
+
+function payout(month) {
+  if(month.count==null)return blank;
+  if(!month.count)return '0.00';
+  const values=[...month.currencies].map(([code,n])=>code+' '+decimal(n));
+  if(month.incomplete)values.push('金额待核对');
+  return values.join(' / ')||blank;
+}
+
+function columns(page,period) {
+  if(page==='violations')return ['记录 ID','违规时间（北京）','违规类别','违规类型','违规原因','处罚','处罚原文','申诉状态','申诉截止（北京）'];
+  if(page==='deposits')return ['币种','保证金余额','可提金额','冻结金额','冻结时间（北京）','待补缴','最近提取金额',
+    '最近提取时间（北京）','提取状态','人工标记时间（北京）','最近同步（北京）','数据提示'];
+  return ['币种','在途资金','其中未结算',period.current,period.current+'笔数',period.previous,period.previous+'笔数',
+    '最近回款币种','最近回款金额','最近到账（北京）','最近同步（北京）','数据提示'];
+}
+
+function values(page,row) {
+  if(page==='violations') {
+    const r=row.record;
+    return [r.record_id,date(r.create_time),violationCategory(r),r.violation_type||r.type||blank,r.reason||blank,
+      punishments(r).join(' / ')||blank,r.punishment||blank,appealFilterLabel(r),date(r.appeal_deadline)];
+  }
+  const hints=[];
+  if(!row.synced)hints.push('未同步');
+  if(row.entry?.failedAt || Object.keys(row.entry?.fieldObservedAt||{}).length)hints.push('本次未读全');
+  if(page==='deposits') {
+    if(row.account?.opened===false)hints.push('未开户');
+    if(row.shortage)hints.push('平台判定不足额');
+    return [row.currency,row.balance,row.available,row.frozen,date(row.frozenAt),row.due,row.recent,
+      date(row.last?.create_time),stateLabel[row.state],date(row.markedAt),date(row.synced),hints.join(' / ')];
+  }
+  if(row.partial)hints.push('回款覆盖有限');
+  return [row.currency,row.transit,row.unsettled,payout(row.current),row.current.count,payout(row.previous),row.previous.count,
+    row.latest?.currency,units(row.latest?.amount),date(row.latest?.paid_at),date(row.synced),hints.join(' / ')];
+}
+
+export function sampleSheet(scope) {
+  const {view:{page},rows,shops,period}=scope;
+  if(!Object.hasOwn(titles,page)||!scope.sheetRevision||scope.demo||!rows.length||rows.length!==scope.total)
+    throw new Error('无法生成星轨样表。');
+  const title=titles[page];
+  const lines=[['星轨样表 · '+title,'店铺','店铺备注','店铺 ID','国家 / 地区','站点',...columns(page,period)]];
+  const sites=new Set(shops);
+  for(const row of rows) {
+    const {shop}=row;
+    if(!sites.has(shop))throw new Error('请刷新店铺后重试。');
+    lines.push(['模拟店',officialName(shop),shop.remark||'',shop.sellerId,regionName(shop),shop.region,...values(page,row)]);
+  }
+  const csv='\ufeff'+lines.map(line=>line.map(cell).join(',')).join('\r\n')+'\r\n';
+  return {filename:'星轨样表-'+title+'.csv',blob:new Blob([csv],{type:'text/csv;charset=utf-8'})};
+}

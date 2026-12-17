@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第六十四批，2026-12-17。** [模拟店星轨样表](operations-same-account-handoff.md#ops-sample-sheets)对应 93、142、153。用户许可范围为本机预设模拟店。样表验证当前页以外的匹配数据、币种和排序，不能作为极光导出内容的证据。
+
 **第六十三批，2026-12-17。** [页码跳转](operations-same-account-handoff.md#ops-list-numbers)复核 93、113、142、153、162。公开演示核到 42 条违规和 208 件商品的翻页、页长、焦点与省略规则。原文件范围另核。
 
 **R20 本机更新，2026-12-17。** [整包与验收](operations-same-account-handoff.md#ops-r20-local)。进度页现在有 16 个区间。自 R8 的 104 个未结项中，40 个已完成，53 个有状态或记录变化，11 个记录未变。与 R19 相比仅更新 36、37、83、86 的核对结果。完成 142，未结 64。
@@ -276,6 +278,7 @@
 | [第六十一批](operations-phase1-progress.md#review-time-receipts) | 142 | 64 | 0 | 模拟定时发布按原编号核对，阻止迟到的创建和取消。 |
 | [第六十二批](operations-phase1-progress.md#review-login-access) | 142 | 64 | 0 | 首次登录等待访问权限，其他页面已登录或退出时丢弃旧请求。 |
 | [第六十三批](operations-phase1-progress.md#review-list-numbers) | 142 | 64 | 0 | 八张列表补页码跳转，核实 7 页全显、8 页起省略。原 CSV 格式继续待核。 |
+| [第六十四批](operations-phase1-progress.md#review-sample-sheets) | 142 | 64 | 0 | 模拟店可下载保证金、在途、违规星轨样表。原版列和导出范围仍待原件。 |
 
 <a id="remaining"></a>
 

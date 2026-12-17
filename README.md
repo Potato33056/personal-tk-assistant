@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[模拟店星轨样表](notes/operations-same-account-handoff.md#ops-sample-sheets)仅供明确启用的本机模拟店。保证金、在途资金、违规记录可按已应用的筛选和排序下载全部匹配页。原站文件格式和范围继续待核。
+
 [列表分页](notes/operations-same-account-handoff.md#ops-list-numbers)已核对八张表，7 页内完整显示，8 页起保留首尾及相邻页。商品与违规列表保留未提交的搜索词。
 
 [R20 更新整包](notes/operations-same-account-handoff.md#ops-r20-local)修正多页同时登录的问题。本机端口 18443。看资金和大盘请运行「启动本机运营中心.cmd」。同账号联测请用「启动本机店铺操作模拟.cmd」。

@@ -6,6 +6,7 @@ import {flowStatus, hasPaymentTime, withdrawalType} from './web-finance-status.j
 const labels = {USD:'美金', CNY:'人民币', SGD:'新加坡元', THB:'泰铢', GBP:'英镑', IDR:'印尼盾',
   MYR:'马来西亚林吉特', PHP:'菲律宾比索', VND:'越南盾', EUR:'欧元', JPY:'日元', MXN:'墨西哥比索', BRL:'巴西雷亚尔'};
 export const currencyName = code => Object.hasOwn(labels,code) ? labels[code] : /^[A-Z]{3}$/.test(code) ? code : '—';
+export const stateLabel = {unknown:'待核对',none:'未提取',part:'部分提取',full:'已提取',manual:'人工标记已提取'};
 export function units(value) {
   if (typeof value !== 'string' || !/^-?\d{1,16}(?:\.\d{1,4})?$/.test(value)) return null;
   const [whole, fraction=''] = value.split('.');

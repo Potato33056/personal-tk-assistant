@@ -110,7 +110,14 @@ export function csvName(page,header='') {
   return name;
 }
 
-export const csvButton='<button type="button" data-read-csv>导出 CSV</button> <span role="status" data-csv-progress></span>';
+export function csvButton({csvSample,sheetRevision,total,view}) {
+  if(!csvSample&&!sheetRevision)return '';
+  const status='<span role="status" data-csv-progress></span>';
+  if(csvSample)return '<button type="button" data-read-csv>导出 CSV</button>'+status;
+  const range=total?'当前筛选共 '+total+(view.page==='violations'?' 条':' 家')+'，含所有页':'没有符合条件的记录';
+  return '<button type="button" data-read-csv'+(total?'':' disabled')+'>导出星轨样表 CSV</button>'+
+    '<small>仅模拟店 · '+range+'</small>'+status;
+}
 
 export async function downloadCsv(scope,button,signal,onExpired) {
   const page=scope.view.page;
@@ -121,26 +128,47 @@ export async function downloadCsv(scope,button,signal,onExpired) {
   info.textContent='正在导出…';
   let failure='导出失败，请稍后重试。';
   try{
-    let query;
-    try{query=csvQuery(scope);}
-    catch(error){failure=error.message;throw error;}
-    const response=await fetch('/api/v1/export/'+page+(query.size?'?'+query:''),{
+    let path='/api/v1/overview';
+    if(!scope.sheetRevision) {
+      let query;
+      try{query=csvQuery(scope);}
+      catch(error){failure=error.message;throw error;}
+      path='/api/v1/export/'+page+(query.size?'?'+query:'');
+    }
+    const response=await fetch(path,{
       signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),cache:'no-store',redirect:'error',
-      credentials:'same-origin',headers:{Accept:'text/csv'}
+      credentials:'same-origin',headers:{Accept:scope.sheetRevision?'application/json':'text/csv'}
     });
     if(!live())return;
     if(response.status===401)return onExpired();
-    if(response.status!==200||!/^text\/csv(?:\s*;|$)/i.test(response.headers.get('Content-Type')||''))throw new Error();
-    const blob=await response.blob();
+    if(response.status!==200)throw new Error();
+    let blob,filename;
+    if(scope.sheetRevision) {
+      // Keep the exact list snapshot. Never widen a filter by reconstructing
+      // it from an incomplete export query or from unsubmitted form values.
+      const latest=await response.json();
+      if(!live())return;
+      if(latest?.sheetRevision!==scope.sheetRevision) {
+        failure='账号或店铺数据已变化，请刷新列表后再导出。';
+        throw new Error();
+      }
+      const {sampleSheet}=await import('./web-sample-sheet.js');
+      if(!live())return;
+      ({blob,filename}=sampleSheet(scope));
+    } else {
+      if(!/^text\/csv(?:\s*;|$)/i.test(response.headers.get('Content-Type')||''))throw new Error();
+      blob=await response.blob();
+      filename=csvName(page,response.headers.get('Content-Disposition')||'');
+    }
     if(!live())return;
     if(!blob.size)throw new Error();
     const link=document.createElement('a');
-    link.download=csvName(page,response.headers.get('Content-Disposition')||'');
+    link.download=filename;
     link.href=URL.createObjectURL(blob);
     try{
       document.body.append(link);
       link.click();
-      info.textContent='';
+      info.textContent=scope.sheetRevision?'已生成星轨样表。':'';
     }finally{
       link.remove();
       setTimeout(()=>URL.revokeObjectURL(link.href),1000);

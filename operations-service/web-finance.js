@@ -5,7 +5,7 @@ import {shopCell, table, sortButton, when, pageButtons} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {csvButton} from './web-csv.js';
 import {icon} from './web-shell.js';
-import {currencyName, denomination, money, compareNumber, units, depositRow, currencyGroups, markRequest} from './web-money.js';
+import {currencyName, denomination, money, compareNumber, units, depositRow, currencyGroups, markRequest, stateLabel} from './web-money.js';
 import {flowType, flowStatus, paymentLabel, withdrawalSucceeded} from './web-finance-status.js';
 
 const date = n=>n ? when(n) : '—';
@@ -13,7 +13,6 @@ const unit = (n,code) => n == null ? '—' : money(n,denomination(code))+(code?'
 const yuan = n => n == null ? '—' : '¥'+money(n);
 const warn = text => `<small class="ops-warning">${e(text)}</small>`;
 const note = text => `<small>${e(text)}</small>`;
-const stateLabel = {unknown:'待核对',none:'未提取',part:'部分提取',full:'已提取',manual:'人工标记已提取'};
 const stateTone = {unknown:'warning',none:'neutral',part:'warning',full:'good',manual:'neutral'};
 const tag = (text,tone='neutral') => `<span class="web-pill" data-tone="${tone}">${e(text)}</span>`;
 const sortHeader = (v,group,cols,defaultKey='') => {
@@ -261,7 +260,7 @@ export function financePage(scope) {
       ${filters(scope)}</div>
     ${unknown?'<p class="ops-foot">未同步或提取状态待核对的店铺也列在这里，未计入已提取。</p>':''}
     ${total ? deposit ? depositList(scope) : fundsList(scope) : '<p class="ops-empty">没有符合筛选条件的店铺。请尝试其他筛选条件。</p>'}
-    <footer class="web-pages"><span>${scope.csvSample?csvButton:'<button type="button" data-money-export aria-haspopup="dialog">导出 CSV</button>'}</span>共 ${total} 家
+    <footer class="web-pages"><span>${csvButton(scope)||'<button type="button" data-money-export aria-haspopup="dialog">导出 CSV</button>'}</span>共 ${total} 家
     ${pageButtons(view.index,pageCount)}
     <select aria-label="每页条数" name="size" data-money-size>${choices}</select></footer></section>
     <p class="ops-foot">时间均为北京时间。未取得的金额显示 —。${deposit?'退款单不会自动计为已提取。':'回款按到账时间计入当月，未确认到账的记录仅在明细中列出。'}</p>`;

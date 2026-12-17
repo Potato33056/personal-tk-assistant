@@ -1,0 +1,183 @@
+// Real browser downloads over an ephemeral loopback service. No installed
+// extensions, stored profile, external account or merchant requests.
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {mkdir} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {join} from 'node:path';
+import {chromium,testChromeExecutable} from '../tests/browser-runtime.mjs';
+import {previewShopPlan} from './preview-shops.mjs';
+import {fixture} from './acceptance-fixture.mjs';
+
+const reports=fileURLToPath(new URL('../reports/',import.meta.url));
+const output=join(reports,'operations-sample-sheets');
+const save=process.argv.includes('--keep-samples');
+test('93, 142, 153 · signed simulated shops download only the displayed list, in applied order',async t=>{
+  const errors=[],downloads=[],paths=[];
+  let app;
+  const server=createServer((req,res)=>app.dispatch(req,res));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const plan=previewShopPlan(origin);
+  app=await fixture(t,{origin,sampleSheetKeys:plan.keys,now:Date.now});
+  await plan.populate(app.db);
+  const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true,
+    args:['--disable-background-networking','--disable-extensions','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+  t.after(()=>browser.close());
+  const ctx=await browser.newContext({locale:'zh-CN',serviceWorkers:'block',acceptDownloads:true,
+    viewport:{width:1440,height:900}});
+  let intercept;
+  await ctx.route('**/*',async route=>{
+    const req=route.request(),u=new URL(req.url());
+    if(u.origin!==origin||req.method()!=='GET'||(u.pathname.startsWith('/api/')&&u.pathname!=='/api/v1/overview')){
+      errors.push(req.method()+' '+u.pathname);
+      return route.abort();
+    }
+    if(u.pathname==='/favicon.ico')return route.fulfill({status:204});
+    if(u.pathname==='/api/v1/overview'){
+      paths.push(u.pathname+u.search);
+      if(intercept)return intercept(route);
+    }
+    return route.continue();
+  });
+  const p=await ctx.newPage();
+  p.setDefaultTimeout(13000);
+  p.on('pageerror',e=>errors.push(e.message));
+  p.on('download',d=>downloads.push(d.suggestedFilename()));
+  const button=p.getByRole('button',{name:'导出星轨样表 CSV',exact:true});
+  const status=p.locator('[data-csv-progress]');
+  const open=async path=>{
+    await p.goto(origin+'/tk/'+path);
+    await button.waitFor();
+    assert.match(await p.locator('.web-pages').innerText(),/仅模拟店/);
+  };
+  const download=async (title,expected,keep=false)=>{
+    const [d]=await Promise.all([p.waitForEvent('download'),button.press('Enter')]);
+    assert.equal(d.suggestedFilename(),'星轨样表-'+title+'.csv');
+    const chunks=[];
+    for await(const part of await d.createReadStream())chunks.push(part);
+    const bytes=Buffer.concat(chunks);
+    assert.equal(bytes.subarray(0,3).toString('hex'),'efbbbf');
+    const [head,...rows]=bytes.subarray(3).toString().trimEnd().split('\r\n');
+    assert.ok(head.startsWith('"星轨样表 · '+title+'"'));
+    assert.equal(rows.length,expected);
+    assert.ok(rows.every(r=>r.startsWith('"模拟店",')));
+    assert.doesNotMatch(bytes.toString(),/bindingKey|http:|https:|xinggui_session|sheetRevision/);
+    if(save&&keep)await d.saveAs(join(output,d.suggestedFilename()));
+    await d.delete();
+    await status.filter({hasText:'已生成星轨样表'}).waitFor();
+    assert.ok(await button.isEnabled());
+    return rows;
+  };
+  const layout=async (name,width,theme,density)=>{
+    await p.setViewportSize({width,height:820});
+    await p.locator('#appearance [name=theme]').selectOption(theme);
+    await p.locator('#appearance [name=density]').selectOption(density);
+    const footer=p.locator('.web-pages');
+    await footer.scrollIntoViewIfNeeded();
+    assert.ok(await footer.evaluate(f=>document.documentElement.scrollWidth<=innerWidth&&f.scrollWidth<=f.clientWidth+1));
+    if(save)await footer.screenshot({path:join(output,name+'.png')});
+  };
+  const refresh=async()=>{
+    await p.locator('#session [data-action=refresh]').click();
+    await p.locator('#workspace[aria-busy=true]').waitFor({state:'detached'});
+  };
+  if(save)await mkdir(output,{recursive:true});
+  await p.goto(origin+'/tk/violations');
+  await p.locator('[data-violation-export]').waitFor();
+  assert.equal(await button.count(),0);
+  const login=async()=>{
+    const {cookie}=await app.website();
+    await ctx.addCookies([{name:'xinggui_session',value:cookie.split('=')[1],url:origin,httpOnly:true}]);
+  };
+  await login();
+  await t.test('record order, previous pages, draft, direct filter, empty results and narrow theme',async()=>{
+    await open('violations?sort=created&direction=asc');
+    const ids=()=>p.locator('[data-ops-record]').evaluateAll(els=>els.map(el=>el.dataset.opsRecord));
+    const all=await ids();
+    for(const n of [2,3]) {
+      await p.locator('[data-page-number="'+n+'"]').click();
+      all.push(...await ids());
+    }
+    assert.equal(all.length,42);
+    assert.equal((await ids()).length,2);
+    await layout('violations-light',1440,'light','standard');
+    await layout('violations-dark-320',320,'dark','compact');
+    await p.locator('[name=keyword]').fill('尚未提交');
+    const rows=await download('违规记录',42,true);
+    for(const [i,id] of all.entries())assert.ok(rows[i].includes('"'+id+'"'));
+    assert.equal(await p.locator('[name=keyword]').inputValue(),'尚未提交');
+    await p.locator('[name=keyword]').press('Enter');
+    assert.ok(await button.isDisabled());
+    await open('violations?dueDays=3&sort=deadline');
+    await download('违规记录',(await ids()).length);
+  });
+  await t.test('deposit currency, in-transit amount, original currency and shelf filters',async()=>{
+    await open('deposits?withdraw=all&sort=balance&direction=asc');
+    await layout('deposits-light',1280,'light','standard');
+    const all=await download('保证金',8,true);
+    const keys=await p.locator('.money-stores [data-ops-shop]').evaluateAll(ns=>ns.map(n=>JSON.parse(n.dataset.opsShop)[0]));
+    assert.equal(keys.length,8);
+    for(const [i,id] of keys.entries())assert.ok(all[i].includes('"\''+id+'"'));
+    await p.locator('[data-money-filters] [name=currency]').selectOption('USD');
+    const usd=await download('保证金',6);
+    assert.ok(usd.every(row=>row.includes('"USD"')));
+    await open('funds');
+    await download('在途资金',8,true);
+    await p.locator('[data-money-filters] [name=currency]').selectOption('USD');
+    const [us]=await download('在途资金',1);
+    assert.match(us,/"US","USD","1087.60","1002.18"/);
+    await open('funds?shelf=only');
+    const [shelved]=await download('在途资金',1);
+    assert.match(shelved,/"GB"/);
+    await layout('funds-dark',390,'dark','compact');
+  });
+  await t.test('hold or reject downloads after changed bindings, expired sessions, aborted reads and unrelated data',async()=>{
+    await open('violations');
+    const initial=downloads.length;
+    await app.db.query("UPDATE operations_shops SET web_remark='改过的备注',web_remark_revision=web_remark_revision+1 WHERE region='US'");
+    await button.click();
+    await status.filter({hasText:'数据已变化'}).waitFor();
+    assert.equal(downloads.length,initial);
+    await refresh();
+    await login();
+    await button.click();
+    await status.filter({hasText:'数据已变化'}).waitFor();
+    assert.equal(downloads.length,initial);
+    await refresh();
+    const wait=Promise.withResolvers(),got=Promise.withResolvers();
+    intercept=async route=>{
+      got.resolve();
+      await wait.promise;
+      await route.continue().catch(()=>{});
+    };
+    try {
+      await button.click();
+      await Promise.race([got.promise,p.waitForTimeout(12000).then(()=>{throw new Error('未收到样表核对请求');})]);
+      assert.ok(await button.isDisabled());
+      await p.locator('[data-page-number="2"]').click();
+    }finally{
+      intercept=null;
+      wait.resolve();
+    }
+    await p.locator('[data-page-number="2"][aria-current=page]').waitFor();
+    const latest=await download('违规记录',42);
+    assert.ok(latest.some(row=>row.includes('改过的备注')));
+    assert.equal(downloads.length,initial+1);
+    await ctx.clearCookies();
+    await button.click();
+    await p.locator('#login').waitFor();
+    assert.equal(downloads.length,initial+1);
+    await login();
+    await app.db.query("UPDATE operations_shops SET origin='https://other.invalid' WHERE region='US'");
+    await p.goto(origin+'/tk/violations');
+    await p.locator('.web-pages').waitFor();
+    assert.equal(await button.count(),0);
+    assert.deepEqual([...new Set(paths)],['/api/v1/overview']);
+    assert.deepEqual(errors,[]);
+  });
+});
