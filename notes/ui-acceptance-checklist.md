@@ -4,6 +4,13 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-r15-timed"></a>
+
+## 2026-12-17 · R15 两组 15 小时通过
+
+- [复验范围](operations-same-account-handoff.md#ops-r15-timed)。相对于 `reports/ops-1216-paired/pair-r15-cmzEaY/reports/`，`operations-clock-0orNFU/result.json` 共 7 个检查点，`operations-commerce-XkjsyZ/result.json` 共 22 个检查点。两份最终结果均为 `passed: true`，进程返回 0。
+- 两组均检查了到期前后的真实请求。身份变化的站点未被覆盖，恢复后只补读一次。七组分项到期未触发商品重传。两站使用相同编号，仍单独验各自数据。未连接比特、广州、真店，也未把这轮记作双机或 20 小时验收。
+
 <a id="ops-violation-shop-search"></a>
 
 ## 2026-12-17 · 店名检索和六页定位

@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[R15 解压副本两组自然计时](notes/operations-same-account-handoff.md#ops-r15-timed)已走完 15 小时。实测关页健康同步和进入商品首屏更新七组指标，限本机独立配置。
+
 [按店名查违规](notes/operations-same-account-handoff.md#ops-violation-shop-search)支持店铺原名、备注和店铺编号，按回车应用。点店名进入其他页面，或在店铺信息下方选择「本页只看这家店」。
 
 [R21 本机模拟更新包](notes/operations-same-account-handoff.md#ops-r21-local)用独立目录，端口 18444。下载样表请选择「启动本机店铺操作模拟.cmd」，按窗口中的临时账号登录。只看大盘和资金可选「启动本机运营中心.cmd」。
