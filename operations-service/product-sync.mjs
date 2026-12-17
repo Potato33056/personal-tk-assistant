@@ -198,11 +198,23 @@ async function complete(tx,run,ids,at) {
 }
 
 export async function productSync(tx,action,input,deviceDigest,now) {
-  const {key,bindingKey,sequence,sync_key:syncKey}=input||{};
+  const {key,bindingKey}=input||{};
   if(typeof key!=='string'||typeof bindingKey!=='string')invalid();
   const at=now();
-  const session=await tx.query('SELECT 1 FROM operations_devices WHERE digest=$1 AND expires_at>$2 FOR SHARE',[deviceDigest,at]);
-  if(!session.rows.length)throw Object.assign(new Error('请重新登录星轨。'),{status:401});
+  const {rows:[session]}=await tx.query('SELECT expires_at FROM operations_devices WHERE digest=$1 AND expires_at>$2 FOR SHARE',[deviceDigest,at]);
+  const check=()=>{
+    if(!(Number(session?.expires_at)>now()))throw Object.assign(new Error('请重新登录星轨。'),{status:401});
+  };
+  check();
+  const result=await syncWithGrant(tx,action,input,deviceDigest,at);
+  // Expiry rolls back batches, catalog replacements and the completion
+  // receipt together. A read-only status check must use the same login.
+  check();
+  return result;
+}
+
+async function syncWithGrant(tx,action,input,deviceDigest,at) {
+  const {key,bindingKey,sequence,sync_key:syncKey}=input;
   if(action==='preflight' || action==='begin'&&input.silent===true) {
     const {rows:[flags]}=await tx.query('SELECT product_auto_sync_enabled FROM operations_owner WHERE singleton=1 FOR SHARE');
     if(!flags.product_auto_sync_enabled)return {skip:'disabled'};

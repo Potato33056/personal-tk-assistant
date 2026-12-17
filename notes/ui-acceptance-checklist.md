@@ -4,6 +4,14 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-late-shop-changes"></a>
+
+## 2026-12-17 · 提交操作期间登录变化
+
+- [交接](operations-same-account-handoff.md#ops-late-shop-changes)。`reports/ops-1216-paired/t101-red.log` 和 `t101-link-red.log` 复现原请求仍能提交。`node --test operations-service/acceptance-session-writes.mjs` 七项通过。比对原库的授权关联、正在同步的批次、个人词与商品。确认过期回滚后未新增完成回执。备用模拟登录仍可用。
+- `t101-service.log` 配套服务 48 项，包含实际等待 60 秒的商品预检。`t101-menu.log` 17 项，覆盖登录菜单、空账号开启、窄屏和原有出错引导。`t101-offline.log` 离线 1,476 项，无跳过。
+- `node operations-service/acceptance.mjs --advice`。`reports/operations-phase1-WQDzf7/result.json` 两套独立插件加无插件网页，9 项通过。未开健康时引导，开启后不绑定，首次同步取消不写入，确认只绑定同步一次。两个站点同号违规显示各自的原文与建议，未知代码不生成建议。仅模拟店，未变更 UI 布局或正式环境。
+
 <a id="ops-detail-session"></a>
 
 ## 2026-12-17 · 查询中途登录失效

@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第九十批，2026-12-17。** [04、38、41、43、83～85、129、155、156、158、170](operations-same-account-handoff.md#ops-late-shop-changes)核对登录到期和提交先后。完成 142 项，未结 64 项。模拟事务验证不能证明原站有效期及跨机同步。
+
 **第八十九批，2026-12-17。** [03、04、81～85、140、152、159](operations-same-account-handoff.md#ops-detail-session)补证本机登录期间的明细保护。保留登录时限和旧回执。原站的免登、退出联动和续期规则仍待核。
 
 **第八十八批，2026-12-17。** [94、133、137、140、145、154](operations-same-account-handoff.md#ops-refund-fields)用原包和模拟库复核退款字段及旧凭证。其他退款标识、本人汇率与历史修正仍待核。本批没有新增完成项。
@@ -366,6 +368,7 @@
 | [第八十七批](operations-phase1-progress.md#review-intro-demos) | 142 | 64 | 0 | 按官网复核介绍页。补七个地球视角、四项安全检查和三币种示例，保留绑定指引 |
 | [第八十八批](operations-phase1-progress.md#review-refund-fields) | 142 | 64 | 0 | 退款单的金额、币种、时间与单号同取原包前 60 个值。旧库仅返回已核资金字段 |
 | [第八十九批](operations-phase1-progress.md#review-detail-session) | 142 | 64 | 0 | 读取资金、商品和授权时退出、过期或重登，原请求不再返回数据。其他会话独立 |
+| [第九十批](operations-phase1-progress.md#review-shop-changes) | 142 | 64 | 0 | 提交前退出或到期，撤回未提交的绑定、开关、指标、商品和个人词变更，保留已有任务 |
 
 <a id="remaining"></a>
 

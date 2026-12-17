@@ -317,15 +317,17 @@ function publicPluginSite(value) {
   } catch {return '';}
 }
 
-async function checkReader(db,deviceRoute,digest,now) {
+async function checkSession(db,deviceRoute,digest,now,lock=false) {
+  const suffix=lock?' FOR SHARE':'';
   const {rows:[current]}=deviceRoute
-    ? await db.query('SELECT expires_at FROM operations_devices WHERE digest=$1',[digest])
-    : await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[digest]);
+    ? await db.query('SELECT expires_at FROM operations_devices WHERE digest=$1'+suffix,[digest])
+    : await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1'+suffix,[digest]);
   // Compare after the database wait. A check with a timestamp passed into
   // the query can still accept a session that expired while it was running.
   if(!(Number(current?.expires_at)>now())){
     throw fail(401,deviceRoute?'登录已失效，请在星轨插件中重新登录。':'请登录星轨运营中心。');
   }
+  return Number(current.expires_at);
 }
 
 // A test may supply an opaque CSV response. The public UI does not establish
@@ -335,7 +337,7 @@ async function csvBindings(db,page,params,digest,at) {
     FROM operations_bindings b JOIN operations_binding_sites x ON b.binding_key=x.binding_key
     JOIN operations_shops s ON x.shop_key=s.shop_key WHERE NOT b.revoked
     ORDER BY b.binding_key,s.shop_key`);
-  await checkReader(db,false,digest,at);
+  await checkSession(db,false,digest,at);
   const selected=params.get(page==='violations'?'shop':'keyword');
   const sites=selected?rows.filter(s=>s.seller_id===selected):rows;
   if(!sites.length||selected&&(sites.length!==1||page==='violations'&&sites[0].shelved))
@@ -527,9 +529,18 @@ export async function createOperationsService({db, webOrigin, username, password
       // Writes and their receipts keep their own transactional checks.
       const replyRead=async pending=>{
         const result=await pending;
-        await checkReader(db,deviceRoute,deviceRoute?deviceDigest:hash(cookie),now);
+        await checkSession(db,deviceRoute,deviceRoute?deviceDigest:hash(cookie),now);
         return json(200,result);
       };
+      // Lock the login before any shop rows. Logout and same-device login
+      // take effect before this transaction starts or after it commits.
+      // Expiry can still occur at any await and must abort the entire write.
+      const saveWithSession=action=>db.transaction(async tx=>{
+        const expiresAt=await checkSession(tx,deviceRoute,deviceRoute?deviceDigest:hash(cookie),now,true);
+        const result=await action(tx);
+        if(!(expiresAt>now()))throw fail(401,'登录已失效，请重新登录。');
+        return result;
+      });
       if (req.method === 'GET') {
         if(selection&&pathname.startsWith('/tk/selection/sample/')){
           const match=/^\/tk\/selection\/sample\/([A-Z]{2})\/(demo-\d{2})(?:\/(offer-\d{2}))?$/.exec(pathname);
@@ -682,18 +693,10 @@ export async function createOperationsService({db, webOrigin, username, password
       if(pathname==='/api/v1/products')return await replyRead(productPage(db,input));
       if(pathname==='/api/v1/device/products/risks')return await replyRead(badgeRows(db,input));
       if(/^\/api\/v1\/keywords\/(add|remove|import)$/.test(pathname)){
-        return json(200,await db.transaction(async tx=>{
-          const auth=await tx.query('SELECT 1 FROM operations_sessions WHERE digest=$1 AND expires_at>$2 FOR SHARE',[hash(cookie),now()]);
-          if(!auth.rows.length)throw fail(401,'请重新登录星轨。');
-          return changeKeyword(tx,pathname.split('/').pop(),input,now);
-        }));
+        return json(200,await saveWithSession(tx=>changeKeyword(tx,pathname.split('/').pop(),input,now)));
       }
       if(pathname==='/api/v1/device/product-flags') {
-        const flags=await db.transaction(async tx=>{
-          const auth=await tx.query('SELECT 1 FROM operations_devices WHERE digest=$1 AND expires_at>$2 FOR SHARE',[deviceDigest,now()]);
-          if(!auth.rows.length)throw fail(401,'登录已失效。');
-          return productFlags(tx,input);
-        });
+        const flags=await saveWithSession(tx=>productFlags(tx,input));
         return json(200,flags);
       }
       if(/^\/api\/v1\/device\/products\/(preflight|begin|upload|complete|status)$/.test(pathname)) {
@@ -760,7 +763,7 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if (pathname === '/api/v1/health' || pathname === '/api/v1/device/health') {
         const enabled = input.enabled === true;
-        await db.transaction(async tx => {
+        await saveWithSession(async tx => {
           await tx.query('UPDATE operations_owner SET health_enabled = $1 WHERE singleton = 1', [enabled]);
           // Re-enabling the switch must not revive a read started before it was turned off.
           if (!enabled) await tx.query('UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL WHERE finished_at IS NULL AND sync_device IS NOT NULL');
@@ -806,7 +809,7 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if (pathname === '/api/v1/device/shops/bind') {
         const shop = sellerIdentity(input.shop);
-        const result = await db.transaction(async tx => {
+        const result = await saveWithSession(async tx => {
           await tx.query('INSERT INTO operations_bindings (binding_key, bound_at) VALUES ($1, $2) ON CONFLICT DO NOTHING', [shop.bindingKey, now()]);
           const {rows:[grant]} = await tx.query('SELECT revoked, shelved FROM operations_bindings WHERE binding_key = $1 FOR UPDATE', [shop.bindingKey]);
           if (grant.revoked) throw fail(409, '该授权已解除，重新绑定规则待核实。');
@@ -841,9 +844,7 @@ export async function createOperationsService({db, webOrigin, username, password
         return json(200, {ok: true});
       }
       if (pathname === '/api/v1/device/summary/start' || pathname === '/api/v1/device/summary/finish') {
-        const result = await db.transaction(async tx => {
-          const session = await tx.query('SELECT 1 FROM operations_devices WHERE digest = $1 AND expires_at > $2 FOR SHARE', [deviceDigest, now()]);
-          if (!session.rows.length) throw fail(401, '登录已失效，请重新登录。');
+        const result = await saveWithSession(async tx => {
           if (pathname.endsWith('/start')) {
             const shop = sellerIdentity(input?.shop);
             if (!sellerGrant(shop.bindingKey)) return {skipped:'unbound'};
@@ -858,9 +859,9 @@ export async function createOperationsService({db, webOrigin, username, password
         const stamp = now();
         const current = sellerIdentity(input.shop);
         const key = operationsShopKey(current);
-        const result = await db.transaction(async tx => {
-          const {rows:[auth]} = await tx.query('SELECT expires_at FROM operations_devices WHERE digest=$1 AND expires_at>$2 FOR SHARE', [deviceDigest, now()]);
-          if (!auth) throw fail(401, '登录已失效，请重新登录。');
+        // Even an ignored or recently read site may have just been linked.
+        // Recheck expiry on those early returns as well.
+        const result = await saveWithSession(async tx => {
           const binding = (await tx.query('SELECT bound_at FROM operations_bindings WHERE binding_key = $1 AND NOT revoked FOR UPDATE', [current.bindingKey])).rows[0];
           if (!binding) return {skipped: 'unbound'};
           const enabled = (await tx.query('SELECT health_enabled FROM operations_owner WHERE singleton = 1 FOR SHARE')).rows[0]?.health_enabled;
@@ -888,7 +889,6 @@ export async function createOperationsService({db, webOrigin, username, password
           const {rows} = await tx.query(`UPDATE operations_shops SET sync_sequence = sync_sequence + 1, sync_device = $2,
             started_at = $3, finished_at = NULL, sync_batch = $4 WHERE shop_key = $1 RETURNING sync_sequence`,
             [key, device.id, stamp, batch && JSON.stringify(batch)]);
-          if (!(Number(auth.expires_at) > now())) throw fail(401, '登录已失效，请重新登录。');
           return {sequence: rows[0].sync_sequence, ...(batch ? {batchId:batch.batchId, batchSize:HEALTH_BATCH_SIZE} : {})};
         });
         return json(200, result);

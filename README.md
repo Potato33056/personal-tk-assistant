@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[操作时登录失效](notes/operations-same-account-handoff.md#ops-late-shop-changes)会撤回尚未提交的绑定、统计开关、商品批次和个人词更改。回执不明仍请先刷新核对。此项在 R25 之后。
+
 [读取明细时退出](notes/operations-same-account-handoff.md#ops-detail-session)会中止旧会话的资金和商品读取。其他网页与插件仍可用各自的登录继续查询。此项在 R25 之后。
 
 [退款和历史资金明细](notes/operations-same-account-handoff.md#ops-refund-fields)跟随 v3.3.2 的退款字段读取顺序。旧库可继续查看已核明细，原始记录不改。此项在 R25 之后。
