@@ -1,5 +1,15 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-r24-local"></a>
+
+## 2026-12-17 · R24 本机更新和旧版升级复核
+
+- [复验方法](../.trellis/tasks/archive/2026-12/12-17-ops-r24-preview/bundle/README.md)。从 `192d5702f2b5be8aca710a9aac89c6af4fbfc359` 生成，按锁文件用离线依赖，禁用安装脚本。包含第七十五至八十二批。[旧评价回包](#ops-review-sharing)的修复 `c6f047a` 在打包后提交，未列入这个版本。
+- `reports/ops-1217-r24/星轨-0.2.118.24-运营中心测试-更新整包.zip` 为 125,362,549 字节，617 个文件。整包 SHA-256 为 `45ad2ee1a8f2c45e1f47220c73f9b99f2b6766eafc763107abf93de7d128717d`。内层插件为 `086634ab379fb91153e31eb148cef0cea739f9aa86f1a994fe915f6df179111c`。另见同级 `SHA256SUMS.txt`。
+- 整包解压至新的短路径目录，双击「启动本机运营中心.cmd」。可对照[风险与店铺](#ops-home-risk)、[申诉期限](#ops-demo-deadlines)、[评价日期](#ops-review-example-days)、[健康详情](#ops-health-columns)、[分页](#ops-list-pages)、[回款展开](#ops-funds-expanded)及[资金列与店名菜单](#ops-finance-detail-columns)。
+- 关闭访客启动窗口后，再用「启动本机店铺操作模拟.cmd」。以 `r24-shops` 配合新窗口里的临时密码登录。保证金、在途和违规记录可按已应用条件导出星轨样表，覆盖全部匹配页。仅限本机模拟店，原站 CSV 格式与导出范围待核。[发布账号切换](#ops-publishing-scope)在「启动本机广告和发布模拟.cmd」验收，所有启动器同用 `18447`，一次只运行一个。
+- 只看网页无需插件。若单独验收插件，请使用本机隔离配置与 `http://127.0.0.1:18447`，保留原任务和原扩展 ID，勿先卸载。广州和比特 R5 未改，正式包及已有加载目录保持原状。见[验证记录](ui-acceptance-checklist.md#ops-r24-local)。
+
 <a id="ops-review-sharing"></a>
 
 ## 2026-12-17 · 旧评价回包、共享列表和导出

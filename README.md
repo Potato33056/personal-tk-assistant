@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[R24 本机更新整包](notes/operations-same-account-handoff.md#ops-r24-local)解压到新目录，使用 18447 端口。先用「启动本机运营中心.cmd」查看健康、保证金与在途明细。下载星轨样表需先关闭该窗口，再运行「启动本机店铺操作模拟.cmd」。R23 插件可沿用。第八十三批起的改动未入 R24。
+
 [跨店评价与旧库](notes/operations-same-account-handoff.md#ops-review-sharing)已核查旧服务回包、共享列表与下载的两张表。本店查看和本地导出保留。此修复在 R24 打包后提交，服务和插件都需要更新才能覆盖两端。
 
 [保证金流水和回款明细](notes/operations-same-account-handoff.md#ops-finance-detail-columns)金额靠右，状态同时显示文字和颜色。点店名可转到另外五页，也可以保留在本页只看这家店。

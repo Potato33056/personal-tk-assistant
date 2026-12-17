@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29、30、32。** [R24 本机整包和升级复核](operations-same-account-handoff.md#ops-r24-local)从 192d570 生成，包含第七十五至八十二批。18 个旧版副本升级、10 组登录过期和配对模拟通过。后续 c6f047a 共享评价修复未入包。
+
 **2026-12-17 · 总表 29。** [第八十三批，共享评价与旧库](operations-same-account-handoff.md#ops-review-sharing)。网页及插件收发沿用现有的共享字段，保留本店查看与导出。原版买家遮盖和留存规则待核，142 项完成，64 项未结。
 
 **2026-12-17 · 总表 29。** [运营中心第八十二批](operations-same-account-handoff.md#ops-finance-detail-columns)核对保证金、回款详情和六页店名菜单。保留星轨本页筛选和登录失效保护。
