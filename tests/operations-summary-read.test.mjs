@@ -3,6 +3,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import {normalizeProductCount, normalizeShopIdentity, readShopMetric} from '../src/operations-summary-read.js';
+import {syncDueShopMetrics} from '../src/operations-summary-sync.js';
 import {readShopHealth} from '../src/shop-health-adapter.js';
 
 const id = '9007199254740993128';
@@ -249,6 +250,39 @@ test('summary never reads on unbound, spoofed, wrong-origin, wrong-seller or sta
     if (++checks > 1) throw Object.assign(new Error('shop changed'), {scopeChanged: true});
   }};
   await assert.rejects(run('sps', [ok(score(2)), ok(score(3, 2))], changed).result, {scopeChanged: true});
+});
+
+test('128: a refresh between the original document response and delivery keeps only confirmed failure clocks', async () => {
+  const at = Date.UTC(2026, 11, 18);
+  for (const [response, minutes] of [
+    [{status:429, text:''}, 60], [asPage({code:1, message:'请求过于频繁'}), 60],
+    [{status:503, text:''}, 5], [asPage(ok(identity)), 0], [null, 0], [undefined, 0]
+  ]) {
+    let current = true;
+    const data = {}, writes = [];
+    const check = async () => {
+      if (!current) throw Object.assign(new Error('refreshed'), {scopeChanged:true});
+    };
+    const bound = {...scope, documentId:'old', assertPage:check, assertCurrent:check};
+    const readInPage = async () => { current = false; return response; };
+    await assert.rejects(syncDueShopMetrics({
+      bound, clockKey:'original', financeVersion:1, now:()=>at, pace:noWait,
+      local:{get:async()=>data, set:async patch=>Object.assign(data, patch)},
+      read:(site, group, options)=>readShopMetric(site, group, {...options, readInPage}),
+      save:async value=>{ writes.push(value); return {saved:true}; }
+    }), {scopeChanged:true});
+    assert.deepEqual(writes, []);
+    if (!minutes) {
+      assert.deepEqual(data, {});
+      continue;
+    }
+    const retryAt = at + minutes * 60000;
+    const expected = {identity:{fails:1, retryAt}};
+    if (minutes === 60) for (const group of ['sps','growth','deposit','funds','health','violations']) {
+      expected[group] = {retryAt};
+    }
+    assert.deepEqual(data, {original:expected});
+  }
 });
 
 test('summary propagates verification, throttling, missing payload and stale document outcomes', async () => {

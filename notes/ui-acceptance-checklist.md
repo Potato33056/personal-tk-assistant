@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-metric-backoff"></a>
+
+## 2026-12-18 · 分项重试、同浏览器刷新与同站点两路登录
+
+- [依据和范围](operations-same-account-handoff.md#ops-metric-backoff)。日志在 `reports/ops-1216-paired/`。`t108-before.log` 4 处失败，`t108-after.log` 28 项通过。旧序号、回执缺失、权限变化和另一个登录抢先保存，原店都不会立即重试。保留新数量 23 和 THB 17.7500，不产生二次失败记录。
+- `t108-delivery-before.log` 复现商家文档已返回，插件交付前被新首屏接管时丢等待。`t108-delivery-after.log` 94 项通过。HTTP 429 和正文限流均等一小时，503 只延后本组五分钟，换页时未返回或成功的旧结果不写入。`t108-delivery-all.log` 1,488 项通过，零失败、零跳过。
+- `t108-limits.log` 与 `reports/operations-commerce-3mONAL` 验两个站点的不同限流。`t108-tabs.log` 与 `reports/operations-commerce-D3v9AM` 双标签页通过。首次长测 `t108-windows-hour.log` 将预读请求计入第二页准备完成，多计一次回执，未用于验收。改等插件渲染最后一件商品，并检查旧页仍处于读取中。
+- `t108-rendered-1.log`、`t108-rendered-2.log` 和 `t108-race-recheck.log` 分别复跑两次双标签页和一次同机独立登录。修正后的检查均通过。
+- `t108-race.log` 和 `t108-windows-natural.log` 分别记录同机两路登录、同一浏览器双标签页。已通过最初等待和重开检查。一小时前后结果随长测单独记录。未在真实店铺或比特端重演。
+
 <a id="ops-final-marker-session"></a>
 
 ## 2026-12-18 · 过期保存与单向交接

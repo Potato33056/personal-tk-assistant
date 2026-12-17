@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-18 · 总表 29、30、32。** [店铺分项同步与刷新](operations-same-account-handoff.md#ops-metric-backoff)修正限流后刷新或另一登录抢先保存时会提前再读的问题。失败等待留在原店，另一端的新结果不变。实体机继续待验。
+
 **2026-12-18 · 总表 29、30、32。** [保证金标记、发布账号与单向登录交接](operations-same-account-handoff.md#ops-final-marker-session)在保存结束时复核原登录。过期操作不会覆盖原标记、账号、发布记录或进行中的同步。R27 构建后修正。
 
 **2026-12-18 · 总表 29、30、32。** [R27 本机整包与升级复验](operations-same-account-handoff.md#ops-r27-local)基于 57517c8，涵盖第九十一至九十六批。含三种模拟星轨样表和配套服务。广州和比特 R5 保持原样。

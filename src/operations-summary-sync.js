@@ -41,29 +41,37 @@ export async function syncDueShopMetrics({bound, clockKey, local, save, now, acc
       if (error.scopeChanged || error.productReadMessage) throw error;
       failure = error;
     }
-    // Never retry a possibly accepted write as a failed observation.
-    await bound.assertPage();
-    // A storage or network error cannot clear the seller's verification request.
     const verificationRequired = failure?.manualVerification;
-    if (failure || Object.keys(value).length) {
-      try {
-        const receipt = await save({group, observedAt, ...(failure ? {failed:true} : {value})});
-        if (receipt?.saved !== true) return;
-      } catch (error) {
-        if (error.scopeChanged || [401,403,409].includes(error.status)) throw error;
-        if (!isRateLimited(failure)) failure = error;
+    let stop = false;
+    try {
+      await bound.assertPage();
+      if (failure || Object.keys(value).length) {
+        try {
+          const receipt = await save({group, observedAt, ...(failure ? {failed:true} : {value})});
+          if (receipt?.saved !== true) return;
+        } catch (error) {
+          if (error.scopeChanged || [401,403,409].includes(error.status)) throw error;
+          // Never retry a possibly accepted write as a failed observation.
+          if (!isRateLimited(failure)) failure = error;
+        }
+      }
+    } finally {
+      // The original shop still owes the wait even if a newer page or device won the write.
+      if (failure) {
+        stop = isRateLimited(failure);
+        const fails = (clocks[group]?.fails || 0) + 1;
+        const retryAt = now() + (stop ? 3600000 : backoff[Math.min(3, fails - 1)]);
+        clocks[group] = {...clocks[group], fails, retryAt};
+        if (stop) {
+          for (const rest of due.slice(index + 1)) clocks[rest] = {...clocks[rest], retryAt};
+        }
+        await local.set({[clockKey]:clocks});
       }
     }
-    const stop = isRateLimited(failure);
-    const at = now();
-    if (failure) {
-      const fails = (clocks[group]?.fails || 0) + 1;
-      clocks[group] = {...clocks[group], fails, retryAt:at + (stop ? 3600000 : backoff[Math.min(3, fails - 1)])};
-      if (stop) {
-        for (const rest of due.slice(index + 1)) clocks[rest] = {...clocks[rest], retryAt:at + 3600000};
-      }
-    } else clocks[group] = {successAt:at};
-    await local.set({[clockKey]:clocks});
+    if (!failure) {
+      clocks[group] = {successAt:now()};
+      await local.set({[clockKey]:clocks});
+    }
     if (stop || verificationRequired || failure?.manualVerification) return;
   }
 }

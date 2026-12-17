@@ -453,6 +453,59 @@ test('130–154: paired service saves finance for a shelved site, website detail
   await detail('deposit',401);
 });
 
+test('128–129: a newer device keeps its funds while the throttled device waits for the remaining collectors', {skip}, async t => {
+  const {send, finish, get, advance, device} = await setup(t);
+  await send('shops/bind', {shop:a});
+  const other = await device();
+  const clocks = {}, reads = [], rejected = [];
+  const local = {get:async () => structuredClone(clocks), set:async patch => Object.assign(clocks, structuredClone(patch))};
+  let now = stamp;
+  async function begin(headers, count) {
+    const {sequence} = await send('summary/start', {shop:a, observedAt:now, financeVersion:1}, 200, headers);
+    assert.deepEqual(await finish(sequence, 'count', {count}, {observedAt:now}, 200, headers), {saved:true});
+    return sequence;
+  }
+  async function round() {
+    const sequence = await begin(undefined, 17);
+    await syncDueShopMetrics({
+      bound:{assertPage() {}}, clockKey:'first', local, now:() => now, financeVersion:1,
+      read:async (_, group) => {
+        reads.push(group);
+        if (group === 'funds' && now === stamp) {
+          const newer = await begin(other, 23);
+          assert.deepEqual(await finish(newer, 'funds', groups.funds, {}, 200, other), {saved:true});
+          throw Object.assign(Error('限流'), {status:429});
+        }
+        return groups[group];
+      },
+      save:async patch => {
+        const reply = await send('summary/finish', {key, sequence, ...patch});
+        if (!reply.saved) rejected.push(patch);
+        return reply;
+      }
+    });
+  }
+  await round();
+  assert.deepEqual(rejected, [{group:'funds', observedAt:stamp, failed:true}]);
+  const {summary} = await get();
+  assert.equal(summary.count.value.count, 23);
+  assert.deepEqual(summary.funds, {observedAt:stamp, value:groups.funds});
+  assert.deepEqual(clocks.first.funds, {fails:1, retryAt:stamp+3600000});
+  assert.deepEqual(clocks.first.health, {retryAt:stamp+3600000});
+  assert.deepEqual(clocks.first.violations, {retryAt:stamp+3600000});
+  advance(3599999);
+  now+=3599999;
+  await round();
+  assert.deepEqual(reads, ['identity','sps','growth','deposit','funds']);
+  assert.deepEqual((await get()).summary.funds, summary.funds);
+  advance(1);
+  now++;
+  await round();
+  assert.deepEqual(reads.slice(5), ['funds','health','violations']);
+  assert.deepEqual(clocks.first.funds, {successAt:now});
+  assert.equal((await get()).summary.funds.observedAt, now);
+});
+
 test('128–129: seven simulated collectors write through the scheduler and only the failed group retries', {skip}, async t => {
   const {send, start, finish, get, advance} = await setup(t);
   await send('shops/bind', {shop:a});

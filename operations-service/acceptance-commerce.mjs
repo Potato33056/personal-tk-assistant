@@ -7,6 +7,9 @@
 // post-upload and 1 h regular cache windows, without starting a 20 h test.
 // --limits isolates a deposit flow limit vs a statement limit. --natural
 // waits one hour before the previously blocked metrics can be read again.
+// --limit-race also saves a newer observation through a second device before
+// the browser receives its simulated 429.
+// --limit-refresh opens a newer first page in the same browser during the 429.
 // --partial uses the signed-in site to compare first failures, payment-only
 // success, and partial readings with earlier records from a second device.
 // --silent uses the real 60s timer and the local-only product provider.
@@ -30,12 +33,15 @@ import {checkDepositMarkers} from '../tests/operations-commerce-markers.mjs';
 const natural = process.argv.includes('--natural');
 const metricsOnly = process.argv.includes('--metrics-only');
 const badges = process.argv.includes('--badges');
-const limits = process.argv.includes('--limits');
+const race = process.argv.includes('--limit-race');
+const refresh = process.argv.includes('--limit-refresh');
+const limits = race || refresh || process.argv.includes('--limits');
 const partial = process.argv.includes('--partial');
 const crossMinute=process.argv.includes('--marker-minute');
 const markers=process.argv.includes('--markers')||crossMinute;
 const silent=process.argv.includes('--silent');
-assert.ok(process.argv.slice(2).every(arg=>['--natural','--metrics-only','--badges','--limits','--partial','--markers','--marker-minute','--silent'].includes(arg))&&
+assert.ok(process.argv.slice(2).every(arg=>['--natural','--metrics-only','--badges','--limits','--limit-race','--limit-refresh','--partial','--markers','--marker-minute','--silent'].includes(arg))&&
+  [race,refresh,process.argv.includes('--limits')].filter(Boolean).length<=1&&
   [badges,limits,partial,markers,metricsOnly,silent].filter(Boolean).length<=1&&!((partial||markers||silent)&&natural)&&
   (!metricsOnly||natural),
   'Use one paired scenario at a time');
@@ -70,7 +76,7 @@ async function until(predicate, label, timeout = 45_000) {
 const sleepTo = async at => {
   while (Date.now() < at) await wait(Math.min(15 * minute, at - Date.now()));
 };
-function merchant(site, url, method, body) {
+async function merchant(site, url, method, body) {
   const entry = {at:Date.now(), region:site.region, path:url.pathname};
   report.reads.push(entry);
   try {
@@ -78,6 +84,7 @@ function merchant(site, url, method, body) {
     const simulated = partial && site.errors?.[url.pathname] || (limits && site.limitedPath===url.pathname ? 429 : null);
     if (simulated) {
       entry.status = simulated;
+      if (site.onLimit) await site.onLimit();
       return {code:simulated, data:null};
     }
     if (!data) entry.failed = true;
@@ -96,7 +103,7 @@ const listener = createServer(async (req,res) => {
     url.pathname = match[2];
     let body = '';
     for await (const chunk of req) body += chunk;
-    const json = merchant(site,url,req.method,body);
+    const json = await merchant(site,url,req.method,body);
     res.writeHead(json.code || 200, {'Content-Type':'application/json','Cache-Control':'no-store'});
     return res.end(JSON.stringify(json));
   }
@@ -153,7 +160,7 @@ async function setup() {
     if (url.pathname === '/favicon.ico') return route.fulfill({status:204});
     if (url.pathname === '/product/manage') return route.fulfill({contentType:'text/html',
       body:badges ? badgeSellerHTML(site) : '<main>本机模拟商品管理</main>'});
-    const json = merchant(site,url,request.method(),request.postData());
+    const json = await merchant(site,url,request.method(),request.postData());
     return route.fulfill({status:json.code || 200,json});
   });
   context.on('weberror', e => report.errors.push(e.error().message));
@@ -181,10 +188,7 @@ async function saved(site) {
   return row;
 }
 const actions = (start, name) => report.calls.slice(start).filter(call => call.path === 'device/' + name);
-async function read(site, due, catalogMode = '') {
-  const before = await saved(site);
-  const calls = report.calls.length;
-  const start = Date.now();
+async function openSeller(site) {
   const page = await context.newPage();
   await page.goto(site.origin + '/product/manage');
   await page.evaluate(async id => {
@@ -193,6 +197,13 @@ async function read(site, due, catalogMode = '') {
   }, site.sellerId);
   await page.locator('#tk-personal-page-root [data-open-main]').click();
   await page.frameLocator('iframe[src*="app.html"]').locator('main').waitFor();
+  return page;
+}
+async function read(site, due, catalogMode = '') {
+  const before = await saved(site);
+  const calls = report.calls.length;
+  const start = Date.now();
+  const page = await openSeller(site);
   await until(async () => {
     const row = await saved(site);
     if (!row.seq || row.seq === before.seq || row.written.length < 1 + due.length) return false;
@@ -329,7 +340,8 @@ try {
     await checkCommerceBadges({account,actions,checkpoint,context,control,db,directory,groups,natural,
       origin,post,read,report,saved,sleepTo});
   } else if (limits) {
-    await checkCommerceLimits({actions,checkpoint,groups,natural,read,report,saved,sleepTo});
+    if (race || refresh) report.mode = (race ? 'limit-race-' : 'limit-refresh-') + (natural ? 'natural' : 'paired');
+    await checkCommerceLimits({account,actions,checkpoint,clocks,groups,natural,openSeller,post,race,refresh,read,report,saved,sleepTo,until});
   } else if (partial) {
     await checkCommercePartial({account,checkpoint,context,directory,groups,origin,post,read,report,saved});
   } else if (natural) await naturalChecks(await verifyInitial());

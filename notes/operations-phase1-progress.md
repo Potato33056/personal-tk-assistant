@@ -768,6 +768,16 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-final-marker-session)和[验收](ui-acceptance-checklist.md#ops-final-marker-session)。
 
+<a id="review-metric-backoff"></a>
+
+## 第九十八批 · 分项等待时间和跨窗口保存顺序
+
+复核 128、129，关联 09、10、40。极光 v3.3.2 在本地保留各项成功和重试时间。星轨的分项失败另有服务回执。修正商家读取已经失败、回执因另一端抢先保存或页面切换而中止时，原店下一次首屏会过早再读的问题。
+
+原店外层遇限流时，本组和本轮后续到期组等一小时。普通失败只推迟本组。已成功的组、尚未到期的组和其他站保持原样。未收到确认的成功结果不会记作已同步。原服务留存和实体机仍待验。
+
+完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-metric-backoff)和[验收](ui-acceptance-checklist.md#ops-metric-backoff)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

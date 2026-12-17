@@ -188,9 +188,17 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
           'x-tt-oec-region': country(shop), ...(body ? {'content-type':'application/json'} : {})}};
     }
     const response = await (readInPage || execute)(url, spec);
+    // A response from the pinned document can already prove a failure. Classify
+    // it before a newer first page cancels delivery, so that the original site
+    // still observes its retry time. No response is not evidence of a throttle.
+    if (!response) {
+      await assertPage();
+      return checkedPayload(response);
+    }
+    const result = spec.kind === 'passport' && response.ok && !response.challenge
+      ? response.subject : checkedPayload(response);
     await assertPage();
-    if (spec.kind === 'passport' && response?.ok && !response.challenge) return response.subject;
-    return checkedPayload(response);
+    return result;
   }
 
   // The product receipt pins this document and checks the binding before the

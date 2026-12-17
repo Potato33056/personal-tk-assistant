@@ -237,6 +237,73 @@ test('128: a throttled group defers only remaining due groups for one hour, incl
   assert.deepEqual(reads.slice(2),['sps','deposit','funds','health','violations']);
 });
 
+test('128/129: a rejected or missing receipt keeps a real platform throttle without repeating the write', async ()=>{
+  for (const status of [undefined, false, 401, 403, 409]) {
+    const f=setup();
+    f.readHook=group=>{if(group==='sps') throw Object.assign(Error('限流'),{status:429});};
+    f.saveHook=({group})=>{
+      if(group!=='sps')return {saved:true};
+      if(status)throw Object.assign(Error('本轮已失效'),{status});
+      return status===false ? {saved:false} : undefined;
+    };
+    if(status)await assert.rejects(f.run(),{status});
+    else await f.run();
+    assert.deepEqual(f.writes.map(x=>x.group),['count','identity','sps']);
+    assert.equal(f.writes.at(-1).failed,true);
+    f.readHook=f.saveHook=null;
+    f.time+=hour-1;
+    await f.run();
+    assert.deepEqual(f.reads,['identity','sps']);
+    assert.deepEqual(f.writes.slice(3).map(x=>x.group),['count']);
+    f.time++;
+    await f.run();
+    assert.deepEqual(f.reads.slice(2),metrics.slice(1));
+  }
+});
+
+test('128: a stale observation delays only the group that actually failed, never an unconfirmed success', async ()=>{
+  for(const failed of [true,false]) {
+    const f=setup();
+    f.readHook=group=>{if(failed && group==='sps')throw Error('读取失败');};
+    f.saveHook=({group})=>({saved:group!=='sps'});
+    await f.run();
+    f.readHook=f.saveHook=null;
+    f.time+=5*minute-1;
+    await f.run();
+    assert.deepEqual(f.reads.slice(2),metrics.slice(failed?2:1));
+    f.reads=[];
+    f.time++;
+    await f.run();
+    assert.deepEqual(f.reads,failed?['sps']:[]);
+  }
+});
+
+test('128: a superseded page keeps the throttle on its original shop and sends no stale observation', async ()=>{
+  const f=setup();
+  let replacement;
+  f.readHook=async ()=>{
+    f.readHook=null;
+    const report=await f.start(7);
+    replacement=report(...f.args(6));
+    throw Object.assign(Error('限流'),{status:429});
+  };
+  await assert.rejects(f.run(5),{scopeChanged:true});
+  await replacement;
+  assert.deepEqual(f.writes.map(x=>[x.group,x.value.count]),[['count',5],['count',6]]);
+  assert.deepEqual(f.reads,['identity']);
+  f.shop.bindingKey='920TH';
+  await f.run();
+  assert.deepEqual(f.reads.slice(1),metrics);
+  f.shop.bindingKey=seller.bindingKey;
+  f.time+=hour-1;
+  f.reads=[];
+  await f.run();
+  assert.deepEqual(f.reads,[]);
+  f.time++;
+  await f.run();
+  assert.deepEqual(f.reads,metrics);
+});
+
 test('128: unknown write outcomes do not overwrite data with a second request, and platform verification stops the round', async ()=>{
   const f=setup();
   f.saveHook=({group})=>{if(group==='identity') throw Error('超时');return {saved:true};};
