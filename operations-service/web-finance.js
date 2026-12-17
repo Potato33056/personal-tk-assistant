@@ -15,6 +15,8 @@ const warn = text => `<small class="ops-warning">${e(text)}</small>`;
 const note = text => `<small>${e(text)}</small>`;
 const stateTone = {unknown:'warning',none:'neutral',part:'warning',full:'good',manual:'neutral'};
 const tag = (text,tone='neutral') => `<span class="web-pill" data-tone="${tone}">${e(text)}</span>`;
+const flowTones = new Map([['待处理','warning'],['成功','good'],['失败','danger']]);
+const paymentTones = new Map([['已到账','good'],['未到账','warning']]);
 const sortHeader = (v,group,cols,defaultKey='') => {
   const groupMode = group==='currency';
   return cols.map(x=>Array.isArray(x) ? sortButton(x[0],x[1],(groupMode?v.groupSort:v.sort)||defaultKey,
@@ -300,17 +302,21 @@ function depositDetails(entry,shop,orders) {
     const v = units(raw);
     return (v>0n?'+':'')+money(v);
   };
+  const flowLabel = row => {
+    const status=flowStatus(row);
+    return `<span class="money-kind">${label(flowType(row))}</span> · ${tag(status,flowTones.get(status))}`;
+  };
   const flowTable = flows?.length ? table(['时间（北京）','流水号','类型 / 状态',f.header('quote_amount','保证金金额'),
     f.header('payment_amount','支付金额'),f.header('fee','手续费'),f.header('exchange_rate','汇率'),'提取'],
     f.rows.map(row=>`<tr><td>${date(row.create_time)}</td><td>${label(row.flow_id)}${row.statement_id?note('对账单 '+row.statement_id):''}</td>
-      <td>${label(flowType(row))} · ${label(flowStatus(row))}${row.payment_method_code!=null?note(row.payment_method_code):''}</td>
-      <td>${signed(row.quote_amount)} ${currencyName(row.currency)}</td><td>${signed(row.payment_amount)}</td>
+      <td>${flowLabel(row)}${row.payment_method_code!=null?note(row.payment_method_code):''}</td>
+      <td${units(row.quote_amount)<0n?' class="money-negative"':''}>${signed(row.quote_amount)} ${currencyName(row.currency)}</td><td>${signed(row.payment_amount)}</td>
       <td>${money(units(row.fee))}</td><td>${label(row.exchange_rate)}</td>
-      <td>${withdrawalSucceeded(row)?'提取':'—'}</td></tr>`),'保证金流水') :
+      <td>${withdrawalSucceeded(row)?'提取':'—'}</td></tr>`),'保证金流水','money-flows') :
     `<p class="web-note">${flows?'没有保证金流水。':'尚无可用的保证金流水。'}</p>`;
   const refundTable = refunds?.length ? table(['时间（北京）','退款单号',r.header('amount','金额'),'更新时间'],
     r.rows.map(row=>`<tr><td>${date(row.create_time)}</td><td>${label(row.refund_id)}</td>
-      <td>${unit(units(row.amount),row.currency)}</td><td>${date(row.update_time)}</td></tr>`),'保证金退款订单') :
+      <td>${unit(units(row.amount),row.currency)}</td><td>${date(row.update_time)}</td></tr>`),'保证金退款订单','money-refunds') :
     `<p class="web-note">${refunds?'没有保证金退款单。':'尚无可用的退款记录。'}</p>`;
   return `<p>${e(regionName(shop))} · 余额 ${unit(units(entry.value.deposit_balance),currency)} · ${date(entry.observedAt)}${account?.opened===false?' · 未开户':''}</p>
     ${subhead(entry,'deposit_flows','保证金流水',flows,account?.flows_error,entry.value.flows_capped)}${flowTable}
@@ -321,10 +327,13 @@ function depositDetails(entry,shop,orders) {
 function payoutDetails(entry,now) {
   const {payouts,payouts_since:since,payouts_error,payouts_capped} = entry.value.funds;
   const list = [...(payouts||[])].sort((a,b)=>(b.paid_at||b.started_at||0)-(a.paid_at||a.started_at||0));
-  const rows = list.map(r=>`<tr><td>${date(r.paid_at)}</td><td>${e(r.payment_id)}</td>
-    <td>${paymentLabel(r,now)}${r.payment_status!=null && r.payment_status!==20?note('状态码 '+r.payment_status):''}</td>
+  const rows = list.map(r=>{
+    const status=paymentLabel(r,now);
+    return `<tr><td>${date(r.paid_at)}</td><td>${e(r.payment_id)}</td>
+    <td>${tag(status,paymentTones.get(status))}${r.payment_status!=null && r.payment_status!==20?note('状态码 '+r.payment_status):''}</td>
     <td>${unit(units(r.amount),r.currency)}</td><td>${unit(units(r.settle_amount),r.settle_currency)}</td>
-    <td>${e(r.exchange_rate ?? '—')}</td></tr>`);
+    <td>${e(r.exchange_rate ?? '—')}</td></tr>`;
+  });
   return `${subhead(entry,'payouts','回款记录',payouts,payouts_error,payouts_capped,'笔')}
     <p class="web-note">到账金额为实际收到的款项，结算金额按原币列示。可在卖家中心「财务 → 付款」核对。</p>
     ${since?note('按发起时间回溯至 '+date(since)+'，按到账时间统计月回款。'):''}

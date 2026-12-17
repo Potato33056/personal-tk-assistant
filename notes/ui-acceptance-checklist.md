@@ -4,6 +4,14 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-finance-detail-columns"></a>
+
+## 2026-12-17 · 资金明细和店名菜单
+
+- [范围](operations-same-account-handoff.md#ops-finance-detail-columns)。`reports/ops-1216-paired/t91-finance-rows.log` 核抽屉宽度，`t93-funds-cells.log` 核成功、失败、待处理、列对齐和三次排序。`t93-demo-cells.log` 前九行核八店 11 笔流水与一笔退款，排除流水编号。后续误定位汇总表，改取展开行内的表头，`t93-funds-align.log` 六列通过。`t93-guest-six-menus.log` 六个公开页面各查五个跨页标题及路径。
+- `t93-preview.log` 复查本地两种主题、320 至 1440 像素。`t93-ui.log` 通过后另查带登录的菜单，`t93-menu.log` 发现旧测试还把当前页列入跨页列表，未走到时钟过期步骤。确认官网和星轨的区别后分别断言本页筛选和五个跨页链接。保留 401、付款状态、未同步商品与工单互查。`t93-menu-renew.log` 17 项全部通过。
+- `t93-menu-ui.log` 47 项检查，445 组尺寸，161 张截图，含窄屏键盘排序、退款独立排序、金额对齐和六页菜单。`t93-offline.log` 离线 1,462 项通过。抽查 `reports/operations-web-ui/deposit-ph-1440.png`、`deposit-sg-right-320.png`。工作簿 6 格与 206 条明细、汇总、公式和样式已核。
+
 <a id="ops-funds-expanded"></a>
 
 ## 2026-12-17 · 在途资金多店回款

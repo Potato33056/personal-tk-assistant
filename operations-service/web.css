@@ -229,11 +229,21 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 }
 .operations .money-inline .operations-scroll { margin-top: 10px; max-height: 410px }
 .operations .web-money {
-  margin: 0 0 0 auto; width: min(1040px,100vw); height: 100dvh; max-height: 100dvh;
+  margin: 0 0 0 auto; width: min(960px,100vw); height: 100dvh; max-height: 100dvh;
   max-width: 100vw; border: none; border-radius: 0; box-shadow: -6px 0 20px #0812222a;
 }
 .operations .web-money h2 { overflow-wrap: anywhere }
 .operations .web-money table { min-width: max-content }
+.operations .money-kind {
+  display:inline-block; padding:1px 6px; border-radius:4px; line-height:20px; font-size:12px;
+  font-weight:500; background:var(--soft); border:1px solid var(--line); vertical-align:middle;
+}
+.operations .money-flows :is(th,td):nth-child(n+4):nth-child(-n+6),
+.operations .money-refunds :is(th,td):nth-child(3),
+.operations .money-payouts :is(th,td):is(:nth-child(4),:nth-child(5)) {
+  text-align:right; font-variant-numeric:tabular-nums; font-weight:600;
+}
+.operations .money-flows td.money-negative { color:var(--danger) }
 .operations .money-detail-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px }
 .operations .money-detail-title .ops-warning { color: var(--xg-warning,#9b5600) }
 .operations .money-inline .operations-scroll table { min-width: 0 }

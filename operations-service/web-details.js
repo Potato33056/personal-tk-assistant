@@ -40,7 +40,7 @@ export function summaryTimes(shop) {
 }
 function menu(shop,current) {
   const destinations=[
-    ['violations','违规记录'],['health','健康分与差评'],['deposits','保证金管理',{withdraw:'all'}],
+    ['violations','违规记录'],['health','健康分与差评'],['deposits','保证金',{withdraw:'all'}],
     ['funds','在途资金与回款'],['products','侵权商品'],['shops','店铺管理',{shelved:shop.shelved?'1':''}]
   ];
   let same='';

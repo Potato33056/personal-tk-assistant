@@ -712,10 +712,12 @@ test('95: website navigation before and after sign-in, with no third-party autho
     const key = await shop.getAttribute('data-ops-shop');
     await shop.click();
     const dialog = page.getByRole('dialog');
-    const links = await dialog.locator('a').evaluateAll(nodes=>nodes.map(a=>[a.textContent.trim(),a.getAttribute('href')]));
+    const links = await dialog.locator('.web-links a').evaluateAll(nodes=>nodes.map(a=>[a.textContent.trim(),a.getAttribute('href')]));
     const query = '?' + new URLSearchParams({shop:key});
+    assert.equal(await dialog.locator('a').count(),6);
+    assert.equal(await dialog.getByRole('link',{name:'本页只看这家店',exact:true}).getAttribute('href'),'/tk/shops'+query);
     assert.deepEqual(links,[['违规记录','/tk/violations'+query],['健康分与差评','/tk/health'+query],
-      ['保证金管理','/tk/deposits'+query+'&withdraw=all'],['在途资金','/tk/funds'+query],['侵权商品','/tk/products'+query],['店铺管理','/tk/shops'+query]]);
+      ['保证金','/tk/deposits'+query+'&withdraw=all'],['在途资金与回款','/tk/funds'+query],['侵权商品','/tk/products'+query]]);
     await dialog.getByRole('link',{name:'健康分与差评'}).click();
     await checkMenu('/tk/health');
     assert.equal(page.url(),origin+'/tk/health'+query);
@@ -803,6 +805,8 @@ test('95: website navigation before and after sign-in, with no third-party autho
       ['4','提现 · 失败','—'],['5','充值/提现 · 成功','—'],['9007199254740999999','提现 · 23','—']]) {
       const cells=flows.filter({hasText:'FL-'+id}).locator('td');
       assert.equal(await cells.nth(2).innerText(),label);
+      assert.equal(await cells.nth(2).locator('.web-pill').getAttribute('data-tone'),
+        ({2:'warning',3:'good',4:'danger',5:'good'})[id]??'neutral');
       assert.equal(await cells.last().innerText(),flag);
     }
     await page.keyboard.press('Escape');
@@ -829,6 +833,8 @@ test('95: website navigation before and after sign-in, with no third-party autho
     const future=payouts.filter({hasText:'P-9007199254740995556'});
     assert.equal(await paid.locator('td').nth(2).innerText(),'已到账');
     assert.equal(await future.locator('td').nth(2).innerText(),'待核对');
+    assert.equal(await paid.locator('.web-pill').getAttribute('data-tone'),'good');
+    assert.equal(await future.locator('.web-pill').getAttribute('data-tone'),'neutral');
     assert.match(await future.innerText(),/999\.88 人民币/);
     const unpaid=payouts.filter({hasText:'P-9007199254740995557'});
     assert.match(await unpaid.locator('td').nth(2).innerText(),/未到账\s*状态码 0/);

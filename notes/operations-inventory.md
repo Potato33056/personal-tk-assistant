@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第八十二批，2026-12-17。** [资金明细及店名菜单](operations-phase1-progress.md#review-finance-detail-columns)复核 67、115、137、140、152。保证金、回款表的金额靠右，状态分开，六页店名菜单按已核顺序显示五项跨页入口。完成 142，未结 64。
+
 **第八十一批，2026-12-17。** [多店回款](operations-phase1-progress.md#review-funds-expanded)复核 151、152、153。筛选暂时隐藏店铺后回到全部币种，恢复已核明细。只在原列表内沿用，失效会话清空。已完成 142，未结 64。
 
 **第八十批，2026-12-17。** [长表分页](operations-phase1-progress.md#review-list-pages)核对 67、93、113、142、153。五页的分页跟随表格下缘，低矮横屏正常滚动。三份星轨样表继续按已应用的条件导出，原文件范围待核。已完成 142，未结 64。
@@ -338,6 +340,7 @@
 | [第七十九批](operations-phase1-progress.md#review-health-columns) | 142 | 64 | 0 | 健康详情居中显示，宽屏并排查看最近违规和差评。全部评价保留在右侧，补齐状态与键盘验收。 |
 | [第八十批](operations-phase1-progress.md#review-list-pages) | 142 | 64 | 0 | 店铺、健康、违规、保证金和在途分页贴底。窄屏修正排序按钮和最后一行被遮挡的问题。 |
 | [第八十一批](operations-phase1-progress.md#review-funds-expanded) | 142 | 64 | 0 | 在途资金可同时展开多家店。调整排序、筛选和页长时保留已核明细，刷新后收起。 |
+| [第八十二批](operations-phase1-progress.md#review-finance-detail-columns) | 142 | 64 | 0 | 保证金流水、退款和回款分列状态，金额靠右。逐页核对店名菜单的五个去向，保留本页按店筛选。 |
 
 <a id="remaining"></a>
 

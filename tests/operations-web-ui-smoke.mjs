@@ -1537,6 +1537,25 @@ try {
   await moneyDetail('PH').click();
   await shown(demoDetailMarker());
   assert.match(await activeDialog().innerText(),/2026-12-11 20:39/);
+  const checkAmountColumns=async (table,indexes)=>{
+    const positions=await table.evaluate(node=>Array.from(node.rows,tr=>Array.from(tr.cells,(td,i)=>
+      getComputedStyle(td).textAlign==='right'?i+1:0).filter(Boolean)));
+    assert.ok(positions.length>1);
+    for(const cols of positions)assert.deepEqual(cols,indexes);
+  };
+  const flows=activeDialog().locator('.money-flows table');
+  await checkAmountColumns(flows,[4,5,6]);
+  assert.equal(await flows.locator('.web-pill[data-tone=warning]').innerText(),'待处理');
+  assert.equal(await flows.locator('.web-pill[data-tone=good]').innerText(),'成功');
+  assert.equal(await flows.locator('.money-negative').innerText(),'−30.00 美金');
+  for(const width of [1440,1024,960,768,390,320]){
+    await page.setViewportSize({width,height:820});
+    const bounds=await activeDialog().boundingBox();
+    assert.equal(bounds.width,Math.min(width,960));
+    assert.equal(bounds.x+bounds.width,width);
+    if(width===1440||width===320)await capture('deposit-ph-'+width);
+  }
+  await page.setViewportSize({width:1440,height:900});
   assert.match(await activeDialog().innerText(),/冻结\/扣款 · 待处理/);
   assert.match(await activeDialog().innerText(),/−30\.00 美金/);
   await page.keyboard.press('Escape');
@@ -1554,6 +1573,7 @@ try {
   assert.match(await activeDialog().innerText(),/RF-GB-01/);
   assert.match(await activeDialog().innerText(),/400\.00 英镑/);
   const refundTable=activeDialog().locator('table').filter({hasText:'RF-GB-01'});
+  await checkAmountColumns(refundTable,[3]);
   const refundColumns=await refundTable.locator('thead th').allInnerTexts();
   assert.equal(refundColumns.length,4);
   for (const [i,label] of ['时间（北京）','退款单号','金额','更新时间'].entries())
@@ -1591,11 +1611,22 @@ try {
   await shown(demoDetailMarker());
   assert.match(await activeDialog().innerText(),/2026-11-25 16:30/);
   assert.match(await activeDialog().innerText(),/2026-11-15 10:29/);
+  assert.equal(await flows.locator('td.money-negative').count(),2);
+  assert.deepEqual(await flows.locator('tbody td:last-child').allInnerTexts(),['提取','—','—']);
+  assert.equal(await flows.locator('[data-tone=danger]').innerText(),'失败');
   await activeDialog().locator('[data-sort="quote_amount"]').click();
   assert.match(await activeDialog().innerText(),/失败/);
   assert.match(await activeDialog().innerText(),/没有保证金退款单/);
   await page.setViewportSize({width:320,height:740});
   await overflow('money-drawer',320);
+  const rateSort=flows.locator('[data-sort=exchange_rate]');
+  await rateSort.focus();
+  await rateSort.press('Enter');
+  assert.ok(await rateSort.evaluate(el=>{
+    const frame=el.closest('.operations-scroll').getBoundingClientRect(),button=el.getBoundingClientRect();
+    return document.activeElement===el && button.left>=frame.left && button.right<=frame.right;
+  }));
+  await capture('deposit-sg-right-320');
   await page.keyboard.press('Escape');
   await hidden(activeDialog());
   await page.setViewportSize({width:1440,height:900});
@@ -1677,6 +1708,7 @@ try {
   await shown(el('.money-inline'));
   assert.match(await el('.money-inline').innerText(),/结算金额/);
   assert.equal(await el('.money-inline tbody tr').count(),8);
+  await checkAmountColumns(el('.money-inline table'),[4,5]);
   await appearance('density').selectOption('standard');
   assert.equal(await moneyDetail('VN').getAttribute('aria-expanded'),'true');
   await el('.money-inline').evaluate(el=>el.scrollIntoView({block:'center'}));
@@ -2214,6 +2246,7 @@ try {
   assert.equal(await demoRecords.count(), 15);
   {
     const destinations=['violations','health','deposits','funds','products','shops'];
+    const labels=['违规记录','健康分与差评','保证金','在途资金与回款','侵权商品','店铺管理'];
     for(const target of destinations){
       await open('/tk/'+target);
       const button=el('tbody [data-ops-shop]:visible').first();
@@ -2228,7 +2261,9 @@ try {
       assert.equal(await button.getAttribute('aria-controls'),await dialog.getAttribute('id'));
       const links=await dialog.locator('.web-links a').evaluateAll(nodes=>nodes.map(a=>a.href));
       assert.deepEqual(links.map(href=>new URL(href).pathname),destinations.filter(s=>s!==target).map(s=>'/tk/'+s));
+      assert.deepEqual(await dialog.locator('.web-links a').allInnerTexts(),labels.filter((_,i)=>destinations[i]!==target));
       const here=dialog.locator('a.web-shop-here');
+      assert.equal(await here.innerText(),'本页只看这家店');
       const url=await here.getAttribute('href');
       assert.equal(new URL(url,origin).pathname,'/tk/'+target);
       for(const href of links.concat(url))assert.equal(new URL(href,origin).searchParams.get('shop'),key);
