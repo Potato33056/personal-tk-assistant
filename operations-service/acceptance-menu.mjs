@@ -703,7 +703,7 @@ test('95: website navigation before and after sign-in, with no third-party autho
       await page.unroute(endpoint,intercept);
     }
   });
-  await t.test('the shop menu scopes every link and disappears on a session expiry response',async () => {
+  await t.test('the shop menu scopes every link and disappears if the session expires during the read',async sub => {
     await direct('/tk/shops',200);
     await follow('/tk/selection');
     await selection.locator('[name=keyword]').fill('仅本次会话');
@@ -721,9 +721,20 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await dialog.getByRole('link',{name:'健康分与差评'}).click();
     await checkMenu('/tk/health');
     assert.equal(page.url(),origin+'/tk/health'+query);
-    now += 86_400_000;
+    const queryDb=db.query.bind(db);
+    let held=true;
+    sub.mock.method(db,'query',async (...args)=>{
+      const result=await queryDb(...args);
+      if(held && String(args[0]).includes('SELECT o.health_enabled')){
+        held=false;
+        now+=86_400_000;
+      }
+      return result;
+    });
     const [expired] = await Promise.all([page.waitForResponse(overview),page.locator('#session [data-action=refresh]').click()]);
+    assert.equal(held,false);
     assert.equal(expired.status(),401);
+    assert.deepEqual(Object.keys(await expired.json()),['error']);
     await signedOut();
     assert.equal(page.url(),origin+'/tk/health');
     await page.goBack();

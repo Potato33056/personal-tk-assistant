@@ -546,6 +546,14 @@ export async function createOperationsService({db, webOrigin, username, password
             result.advertisingSample=true;
             result.sampleAdScope=adAccess.scope();
           }
+          // The overview can span several reads. Its initial session may have
+          // expired, signed out or been replaced while those reads completed.
+          const {rows:[current]}=deviceRoute
+            ? await db.query('SELECT expires_at FROM operations_devices WHERE digest=$1',[deviceDigest])
+            : await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[hash(cookie)]);
+          if(!(Number(current?.expires_at)>now())){
+            throw fail(401,deviceRoute?'登录已失效，请在星轨插件中重新登录。':'请登录星轨运营中心。');
+          }
           return json(200,result);
         }
         const csv=localCsv&&/^\/api\/v1\/export\/(deposits|funds|violations)$/.exec(pathname);

@@ -88,6 +88,13 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     }
   };
 
+  function assertOverviewSession(connection, current) {
+    if (!current?.credential) throw Object.assign(new Error('请登录星轨运营中心。'), {status:401});
+    if (connection.credential !== current.credential || accountKey(connection) !== accountKey(current)) {
+      throw Object.assign(new Error('星轨登录状态已变化，请刷新列表。'), {status:409});
+    }
+  }
+
   async function request(connection, route, input) {
     if ((await storedSession())?.credential !== connection.credential) {
       throw Object.assign(new Error('请登录星轨运营中心。'), {status: 401});
@@ -138,7 +145,9 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       // R4 exposes this flag with the shared list only.
       result = await request(connection, 'overview');
     }
-    if (typeof result.healthEnabled === 'boolean' && (await storedSession())?.credential === connection.credential) {
+    const current = await storedSession();
+    if (route === 'overview') assertOverviewSession(connection, current);
+    if (typeof result.healthEnabled === 'boolean' && current?.credential === connection.credential) {
       await local.set({[settingsKey(connection)]: {enabled: result.healthEnabled, checkedAt: now()}});
       settingsRevision++;
     }
@@ -459,6 +468,9 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         result.currentShopKey = cached && cached.account === accountKey(connection) &&
           cached.epoch === message.contextEpoch && cached.url === sender.tab.url ? cached.key : '';
       }
+      // The same username may have a new session by the time seller identity
+      // and the current tab have been resolved.
+      assertOverviewSession(connection, await storedSession());
       return result;
     }
     if (message.type === 'OPERATIONS_UNBIND') return unbind(connection, message, sender);

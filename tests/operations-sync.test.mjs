@@ -38,6 +38,7 @@ function fixture(t) {
       if (state.malformed) return Response.json({});
     }
     if (route === 'health' && init.body) state.enabled = JSON.parse(init.body).enabled;
+    if (route === 'overview' && state.overview) return state.overview();
     if (route === 'health' || route === 'overview') return Response.json({healthEnabled:state.enabled, shops:state.shops??[]});
     if (route === 'shops/bind' && state.boundShop) return Response.json({shop:state.boundShop});
     if (route === 'sync/start') {
@@ -54,7 +55,7 @@ function fixture(t) {
   const bind = async () => {
     state.identityChecks++;
     if (state.noIdentity) throw new Error('无法确认卖家');
-    return {shop: state.shop, url: page.url, assertCurrent() {state.check?.();}, assertPage() {}};
+    return {shop: state.shop, url: page.url, assertCurrent() {state.check?.();}, assertPage() {state.onPageCheck?.();}};
   };
   const send = createOperationsBridge({
     chrome, now: () => state.time, isMerchant: url => url === page.url, bindSeller: bind,
@@ -106,6 +107,36 @@ test('74/75: old service responses are filtered before returning an overview to 
   assert.deepEqual(bound.shop.snapshot.reviews.records,[kept]);
   assert.equal(bound.shop.snapshot.reviews.review_count,undefined);
   assert.equal(f.reads,1);
+});
+
+test('03/82/85: device overview held after a session change is not passed to an extension page',async t=>{
+  const f=fixture(t);
+  const reentered={...f.account,credential:'session-2'};
+  let reads=0;
+  f.overview=()=>{
+    reads++;
+    f.local.operationsAccountSession=reentered;
+    return Response.json({shops:[{key:'previous-session'}],healthEnabled:true});
+  };
+  await assert.rejects(f.request('OPERATIONS_OVERVIEW'),{status:409});
+  assert.equal(reads,1);
+  assert.equal(Object.keys(f.local).some(k=>k.startsWith('operationsHealth:')),false);
+  assert.deepEqual(f.local.operationsAccountSession,reentered);
+  f.overview=()=>Response.json({shops:[{key:'current-session'}],healthEnabled:false});
+  assert.equal((await f.request('OPERATIONS_OVERVIEW')).shops[0].key,'current-session');
+  f.overview=()=>{
+    delete f.local.operationsAccountSession;
+    return Response.json({shops:[{key:'prior-login'}],healthEnabled:true});
+  };
+  await assert.rejects(f.request('OPERATIONS_OVERVIEW'),{status:401});
+  assert.equal(f.reads+f.identityChecks,0);
+  f.local.operationsAccountSession=reentered;
+  f.overview=()=>Response.json({bindings:[{bindingKey:f.shop.bindingKey}],shops:[{key:'old-shop'}]});
+  f.onPageCheck=()=>{f.local.operationsAccountSession={...f.account,credential:'session-3'};};
+  await assert.rejects(f.request('OPERATIONS_OVERVIEW',{includeCurrentBinding:true}),{status:409});
+  assert.equal(f.local.operationsAccountSession.credential,'session-3');
+  assert.equal(f.reads,0);
+  assert.equal(f.identityChecks,1);
 });
 
 function mixedRead(v, r) {
