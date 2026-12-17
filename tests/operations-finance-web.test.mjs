@@ -645,6 +645,59 @@ test('145–149: retained payout snapshot cannot manufacture a zero for a month 
   assert.match(render(both),/仅计已读的到账记录/);
 });
 
+test('148/149/151: the moving US receipt crosses Beijing midnight once and all three public sort orders reconcile',()=>{
+  const view=(stamp,sort='')=>websiteScope(demoShops(stamp),readView(new URL(pageUrl('funds',{sort}),'https://test.invalid')),stamp,{demo:true});
+  const crossing=Date.parse('2026-12-17T23:34:26.443+08:00');
+  const before=view(crossing-1),after=view(crossing);
+  assert.equal(after.summary.current-before.summary.current,units('608.26'));
+  assert.equal(before.summary.previous-after.summary.previous,units('608.26'));
+  const us=scope=>scope.rows.find(r=>r.shop.region==='US');
+  assert.equal(us(after).current.count,us(before).current.count+1);
+  assert.equal(us(before).previous.count,us(after).previous.count+1);
+  const stamp=Date.parse('2026-12-18T00:28:00+08:00');
+  for(const [sort,order] of [['','VN PH SG ID TH MY US GB'],['asc','GB US MY TH ID SG PH VN'],['current','PH ID GB MY SG US TH VN']]){
+    const s=view(stamp,sort);
+    assert.equal(s.rows.map(r=>r.shop.region).join(' '),order);
+    assert.equal(s.summary.current,units('51539.81'));
+    assert.equal(s.summary.previous,units('91045.54'));
+    assert.equal(s.summary.estimate,units('111043.10'));
+  }
+});
+
+test('147/149/150/151: round a single shop once in yuan, including just below half a cent',()=>{
+  const shop=(key,currency,amount)=>({key,sellerId:key,region:'TH',summary:{funds:{observedAt:now,value:{
+    funds:{statement:{currency,settled_amount:amount,adjustment_amount:'0',paid_amount:'0',unsettled_amount:'0'}}
+  }}}});
+  const scope=(list,rates)=>financeScope(list,{page:'funds'},now,rates);
+  for(const [currency,rate,amount,expected] of [
+    ['THB',demoRates.THB,'2.23','0.46'],
+    ['PHP',demoRates.PHP,'1.51','0.18'],
+    ['VND',demoRates.VND,'17.50','0.00'],
+    ['USD','1.00499','1','1.00'],
+    ['USD','1.005','1','1.01'],
+    ['USD','1.005','-1','-1.00'],
+    ['USD','1.005000000001','-1','-1.01'],
+    ['GBP','8.04','-0.125','-1.00'],
+    ['GBP','8.04','0.125','1.01'],
+    ['THB',demoRates.THB,'9876543210123456.7890','2059259259310740.74']
+  ]){
+    const s=scope([shop('1',currency,amount)],{[currency]:rate});
+    assert.equal(s.rows[0].transit,units(amount));
+    assert.equal(s.summary.estimate,units(expected),amount);
+    assert.equal(s.groups[0].estimate,s.summary.estimate);
+    assert.equal(s.rows[0].estimate,s.summary.estimate,currency+' '+amount);
+  }
+  // Rounding each row first must not change the currency subtotal.
+  const both=scope([shop('a','THB','2.23'),shop('b','THB','2.23')],demoRates);
+  assert.deepEqual(both.rows.map(row=>row.estimate),[4600n,4600n]);
+  assert.equal(both.summary.estimate,9300n);
+  assert.equal(both.groups[0].estimate,9300n);
+  assert.equal(scope([shop('z','THB','2.23')]).rows[0].estimate,null);
+  const demo=query('funds');
+  for(const row of demo.rows)assert.equal(row.estimate,demo.groups.find(g=>g.currency===row.currency).estimate);
+  assert.equal(demo.summary.estimate,units('111043.10'));
+});
+
 test('150–151: missing rates preserve same-currency order, signed values, real zeros and unknown amounts',()=>{
   const make=(key,n,amounts=[['USD',n]])=>({key,summary:{funds:{observedAt:now,value:{funds:{
     statement:{currency:'THB',settled_amount:n,adjustment_amount:'0',paid_amount:'0',unsettled_amount:'0'},

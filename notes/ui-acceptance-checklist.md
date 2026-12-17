@@ -4,6 +4,14 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-transit-values"></a>
+
+## 2026-12-18 · 在途人民币估值对账与月初边界
+
+- [交接](operations-same-account-handoff.md#ops-transit-values)。`reports/ops-1216-paired/t107-before.log` 复现泰铢 2.23 乘 0.2085，单店中间值 0.4650 显示 0.47，与小计 0.46 不同。修复后单店显示 0.46。两店原币 4.46 合计折算 0.93。另验比索、越南盾、正负半分、16 位整数与四位小数、缺汇率及样表负数。
+- `reports/ops-1217-public/t107-funds-switch.log` 来自官网独立未登录临时页面，仅同站 GET。网址中的导出排序值不能代替选择菜单。用「在途从高到低」「在途从低到高」「本月回款从高到低」来回切换，逐行与 `reports/ops-1216-paired/t107-local-matched.log` 的地区、回款金额和笔数对照。浅色标准 1640 × 1030，截图 `t107-funds-guest.png` 和 `t107-funds-star-matched.png`。未调用原站导出。
+- `t107-rates-month.log` 89 项通过，含原包 P4 只读对照和跨月前后 1 毫秒。`t107-browser.log` 15 项样表与传输验收通过，`t107-ui.log` 49 项网页模拟覆盖 469 组尺寸、165 张截图，含浅色、深色、跟随系统与两种密度。`reports/ops-1215-inventory/batch106` 校验 206 项和工作簿。
+
 <a id="ops-sample-grants"></a>
 
 ## 2026-12-18 · 广告与发布的时限核对

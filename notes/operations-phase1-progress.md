@@ -750,6 +750,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 仅本机模拟。原站会话时限、实际授权、远端接收和清理待核。复查 84、182、193、196、199，仍完成 142 项、未结 64 项。见[交接](operations-same-account-handoff.md#ops-sample-grants)和[验收](ui-acceptance-checklist.md#ops-sample-grants)。
 
+<a id="review-transit-values"></a>
+
+## 第九十六批 · 在途估值、回款归月和样表
+
+复查极光 3.3.2 P4 原币字段及[官方在途资金演示](https://vi.91jiguang.com/tk/funds)。用页面菜单切换三种排序，核对 8 家店的次序与金额。北京时间 2026 年 12 月 18 日 00:28，在途合计 111,043.10 元，本月 51,539.81 元，上月 91,045.54 元。示例到账时刻随观察时间移动，复核时两边要使用同一时刻。
+
+星轨单店人民币估值只舍入一次，同币先合计再折算。样表保留原币、符号和精度。真实取价、历史修正和原版 CSV 继续待核，完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-transit-values)和[验收](ui-acceptance-checklist.md#ops-transit-values)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

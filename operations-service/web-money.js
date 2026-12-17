@@ -49,6 +49,11 @@ function priced(value,currency,rates) {
   const scaled=value*q.numerator, unit=q.divisor*100n;
   return ((scaled+unit/2n-(scaled<0n?unit-1n:0n))/unit)*100n;
 }
+// Match the currency subtotal even just below a half-cent. Preserve the
+// known zero used by the fallback sort when a quote is unavailable.
+export function transitEstimate(value,currency,rates) {
+  return value===0n ? 0n : priced(value,currency,rates);
+}
 function valuation(items,rates) {
   const missing=new Set(), used=new Set();
   let sum=null;
@@ -218,7 +223,7 @@ export function fundsRow(shop, period, rates) {
   const current = paidDuring(payouts,period.thisMonth,period.now+1,rates,coverage);
   const previous = paidDuring(payouts,period.lastMonth,period.thisMonth,rates,coverage);
   const latest = payouts?.filter(row=>hasPaymentTime(row) && row.paid_at <= period.now).sort((a,b)=>b.paid_at-a.paid_at)[0];
-  return {shop,entry,status:operatingStatus(shop),currency,transit,unsettled,estimate:toCny(transit,currency,rates),
+  return {shop,entry,status:operatingStatus(shop),currency,transit,unsettled,estimate:transitEstimate(transit,currency,rates),
     current,previous,latest,since,capped, synced:entry?.fieldObservedAt?.statement ?? (statement ? entry.observedAt : null),
     currentSum:current.sum,previousSum:previous.sum,
     partial:!!(current.partial || previous.partial)};

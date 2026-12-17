@@ -1,5 +1,5 @@
 // Only the labelled public demo uses this snapshot. Identifiers are local.
-import {financeScope, fundsRow, units, toCny} from './web-money.js';
+import {financeScope, fundsRow, units, transitEstimate} from './web-money.js';
 
 export const demoRates=Object.freeze({USD:'6.70',THB:'0.2085',MYR:'1.62',PHP:'0.1225',
   VND:'0.000283',SGD:'5.52',IDR:'0.000448',GBP:'8.94'});
@@ -112,9 +112,8 @@ export function demoFundsRow(shop,period,rates) {
   if(shop.key!=='demo-'+shop.region || row.transit==null)return row;
   if(shop.region==='VN' && row.currency==='VND') {
     row.transit=units('110041316.84');
-    row.estimate=toCny(row.transit,row.currency,rates);
+    row.estimate=transitEstimate(row.transit,row.currency,rates);
   }
-  if(row.estimate!=null)row.estimate=((row.estimate+(row.estimate<0n?-50n:50n))/100n)*100n;
   return row;
 }
 

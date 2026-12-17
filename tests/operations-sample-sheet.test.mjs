@@ -6,6 +6,7 @@ import {mergeFinance,publicShopSummary} from '../operations-service/finance-summ
 import {demoShops} from '../operations-service/web-demo.js';
 import {readView,websiteScope,pageUrl} from '../operations-service/web-filters.js';
 import {sampleSheet} from '../operations-service/web-sample-sheet.js';
+import {financeScope} from '../operations-service/web-money.js';
 import {csvButton} from '../operations-service/web-csv.js';
 
 const now=Date.parse('2026-12-17T08:00:00Z');
@@ -102,6 +103,24 @@ test('93/142/153: export all 201 matching rows across every supported page size,
       assert.deepEqual(rows.map(row=>row.split('","')[3]),expected,page+' size '+size);
     }
   }
+});
+
+test('149/150/153: applied filters export signed original amounts independently of yuan rounding',async()=>{
+  const list=demoShops(now).slice(0,3).map((shop,i)=>({
+    ...shop,summary:{funds:{observedAt:now,value:{funds:{statement:{
+      settled_amount:['2.23','-0.1251','10'][i],unsettled_amount:'0',adjustment_amount:'0',paid_amount:'0',
+      currency:i===2?'GBP':'THB'
+    }}}}}
+  }));
+  const options={page:'funds',currency:'THB',sort:'asc'};
+  const sheet=rates=>read({...financeScope(list,options,now,rates),sheetRevision:'a'.repeat(64)});
+  const {text}=await sheet({THB:'0.2085',GBP:'8.94'});
+  assert.equal(text,(await sheet()).text);
+  const lines=text.trimEnd().split('\r\n');
+  assert.equal(lines.length,3);
+  assert.match(lines[1],/"THB","-0\.1251","0\.00"/);
+  assert.match(lines[2],/"THB","2\.23","0\.00"/);
+  assert.doesNotMatch(text,/"GBP"|"0\.46"|"0\.47"/);
 });
 
 test('153: payment-only, skipped, retained and failed reads preserve independent timestamps and notices',async()=>{

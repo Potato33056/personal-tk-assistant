@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第九十六批，2026-12-18。** [在途资金、回款和样表](operations-same-account-handoff.md#ops-transit-values)复验 147～151、153、154。完成 142 项，未结 64 项。原站历史取价、修正及 CSV 列和范围待核。
+
 **第九十五批，2026-12-18。** [广告户确认与素材接收](operations-same-account-handoff.md#ops-sample-grants)复核 84、182、193、196、199。原站登录期限、授权、平台回执和媒体清理待核，完成 142 项，未结 64 项。
 
 **第九十四批，2026-12-18。** [处罚商品补查](operations-same-account-handoff.md#ops-penalty-login)。复验 73、125、163、172。模拟服务在原设备登录到期后不再返回工单或保存半批商品。完成 142 项，未结 64 项。
@@ -386,6 +388,7 @@
 | [第九十三批](operations-phase1-progress.md#review-selection-quotes) | 142 | 64 | 0 | 选品按当前商品和售价核对旧报价。模拟收藏过期回滚，跨站记录保持原状 |
 | [第九十四批](operations-phase1-progress.md#review-penalty-login) | 142 | 64 | 0 | 补查工单与多件处罚商品逐次核对设备登录，过期整批撤回。真实清单待核 |
 | [第九十五批](operations-phase1-progress.md#review-sample-grants) | 142 | 64 | 0 | 模拟广告连接超时、断开时登录到期保留原账户。视频和封面传完后复核登录 |
+| [第九十六批](operations-phase1-progress.md#review-transit-values) | 142 | 64 | 0 | 单店在途估值直接折算到分，核 8 店 3 种排序、回款归月和模拟样表原币 |
 
 <a id="remaining"></a>
 

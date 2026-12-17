@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[在途单店估值](notes/operations-same-account-handoff.md#ops-transit-values)与同币种小计均直接折算到分。回款按北京到账月统计，星轨样表保留原币和原始精度。
+
 [广告连接和素材接收](notes/operations-same-account-handoff.md#ops-sample-grants)在等待结束时复核原登录和连接时限。超时不会改变广告账户，视频和封面仅在本机核对字节数。
 
 [处罚商品补查](notes/operations-same-account-handoff.md#ops-penalty-login)在等待店铺和批量保存期间复核设备登录，过期保留原资料。仅在有模拟清单时演练，真实待补清单仍待核。
