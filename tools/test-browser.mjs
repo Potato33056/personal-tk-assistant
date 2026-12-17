@@ -5,7 +5,7 @@ const scripts=[
   'ui-appearance-smoke','native-dialog-appearance-smoke','workbench-product-management-smoke','workbench-publish-preview-smoke',
   'workbench-task-history-smoke','workbench-settings-ui-smoke',
   'tk-products-ui-smoke','tk-opportunities-ui-smoke','tk-health-ui-smoke',
-  'tk-promotions-ui-smoke','flash-ui-smoke','tk-secondary-ui-smoke','duohong-ui-smoke','duohong-desk-smoke',
+  'tk-promotions-ui-smoke','flash-ui-smoke','tk-secondary-ui-smoke','duohong-ui-smoke','duohong-desk-smoke','duohong-live-desk-smoke',
   'browser-smoke','page-entry-responsive-smoke','page-integration-smoke','page-tools-integration-smoke','ai-history-smoke','ai-history-race-smoke','flash-config-smoke','promotion-progress-smoke','promotion-filter-controls-smoke','promotion-layout-diagnostic','promotion-loading-smoke',
   'image-studio-form-smoke','image-studio-picker-smoke','image-studio-upload-smoke','studio-set-workflows-smoke','studio-workspace-layout-smoke','workspace-responsive-smoke',
   'parity-workspaces-smoke','title-workspace-smoke','title-app-integration-smoke','miaoshou-workspace-smoke',

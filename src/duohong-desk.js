@@ -4,15 +4,31 @@ import {createDeskSession,eligibleSelection} from './duohong-desk-session.js';
 import {createDemoOrders} from './duohong-demo.js';
 import {renderDesk} from './duohong-desk-view.js';
 import {deskPanels} from './duohong-desk-panels.js';
+import {savePlan} from './duohong-order-flow.js';
 
-// Keep the live adapter read-only for full orders. The separately approved
-// single-model flow still uses prepareModel -> approvalId -> saveModel.
+// Only a freshly bound V6 read can activate production actions.
 export function nativeOrderSource(request) {
+  let resume='';
+  async function read(connection) {
+    const last=resume;
+    resume='';
+    const data=await request('read',{desk:true,...(connection?{connection}:{}),...(last?{continueDesk:last}:{})});
+    if (data.nativeDesk?.autoSave||data.nativeDesk?.autoPush) resume=data.connection.token;
+    return data;
+  }
   return {
     capabilities:{save:false,push:false},
-    read:()=>request('read'),
-    page:(direction,connection)=>request('page',{direction,connection}),
-    status:(status,connection)=>request('status',{status,connection}),
+    read,forget:()=>{resume='';},
+    async arm(connection,arm) {
+      resume='';
+      const data=await request('read',{desk:true,connection,arm});
+      if (data.nativeDesk?.autoSave||data.nativeDesk?.autoPush) resume=data.connection.token;
+      return data;
+    },
+    page:(direction,connection)=>request('page',{desk:true,direction,connection}),
+    status:(status,connection)=>request('status',{desk:true,status,connection}),
+    send:(connection,fields)=>request('deskSubmit',{connection,...fields}),
+    check:(connection,operation)=>request('deskVerify',{connection,operation}),
     pending:async()=> (await request('pendingModels')).pending,
     lookup:(connection,order,line)=>request('lookupModel',{connection,shop:order.shop,orderId:order.id,
       skuId:line.skuId,productId:line.productId,lineIndex:order.lines.indexOf(line)}),
@@ -102,6 +118,16 @@ export function mountDuohongWorkspace(host, options={}) {
     const simulated=mode==='demo';
     const adapter=simulated?createDemoOrders(store):nativeOrderSource(request);
     session=createDeskSession({storage:store,adapter,signal:operation.signal,simulated});
+    if (!simulated && !isolated) {
+      const timer=doc.defaultView.setInterval(()=>{
+        const state=session?.state;
+        if (!state || state.simulated || !state.snapshot || !(state.autoSave || state.autoPush) ||
+            state.editor || state.confirm || state.busy || state.selected.size || doc.hidden ||
+            doc.querySelector('dialog[open]')) return;
+        void run(()=>session.refresh('poll'));
+      },20000);
+      operation.signal.addEventListener('abort',()=>doc.defaultView.clearInterval(timer),{once:true});
+    }
     if (isolated&&!simulated) {
       report({code:'DUOHONG_EXTENSION'});
       paint();
@@ -136,6 +162,11 @@ export function mountDuohongWorkspace(host, options={}) {
   }
   async function nativeVerify(index) {
     const state=session.state;
+    if (index==null || state.orders[index]?.deskPending) {
+      const hasReceipts=session.records().some(r=>r.outcome==='unknown');
+      if (hasReceipts) await session.verify(index);
+      if (index!=null || !state.nativePending.length) return;
+    }
     const visible=state.orders.filter(o=>index==null || o.index===index);
     const pending=state.nativePending.filter(r=>visible.some(o=>o.id===r.orderId&&(!r.shop||r.shop===o.shop)));
     let verified=0;
@@ -146,6 +177,17 @@ export function mountDuohongWorkspace(host, options={}) {
     }
     if (!signal.aborted) await session.refresh();
     state.message='核对型号保存结果 '+verified+' / '+pending.length+' 单，未重新提交';
+  }
+
+  function saveChecked(index,completion) {
+    const {state}=session;
+    const targets=completion?[state.orders[index]]:session.selection(index).filter(o=>o.status==='ready');
+    const submit=()=>run(()=>completion?session.apply():session.save(targets),{focus:'.dh-desk-editor'});
+    if (state.simulated) return submit();
+    const rows=targets.flatMap(order=>savePlan(order,completion).map(item=>({order,item})));
+    if (!rows.length) throw new Error('没有可保存的子单。');
+    const push=targets.filter(order=>state.autoIds.has(order.index)).length;
+    panels.confirmSave(rows,push,submit);
   }
 
   const number = s=>s==null?undefined:Number(s);
@@ -160,7 +202,7 @@ export function mountDuohongWorkspace(host, options={}) {
     const order=state.orders[index];
     state.issue=state.message='';
     if (name==='sku-table') return panels.catalogue();
-    if (name==='records'||name==='result') return panels.records(session,order,()=>run(()=>session.verify()));
+    if (name==='records'||name==='result') return panels.records(session,order,()=>run(()=>state.simulated?session.verify():nativeVerify()));
     if (name==='photo') return panels.photo(order.lines[child],state.simulated);
     if (name==='gallery') return panels.gallery(file=>{
       session.update('design',file);
@@ -184,7 +226,11 @@ export function mountDuohongWorkspace(host, options={}) {
       if (!signal.aborted) panels.observed(result);
     });
     if (name==='verify') return run(()=>state.simulated?session.verify(index):nativeVerify(index));
-    if (name==='save') return run(()=>session.save(session.selection(index)));
+    if (name==='save') return saveChecked(index);
+    if (name==='apply' && state.editor?.mode==='complete' && state.canSave) {
+      const {index,child,values}=state.editor;
+      return saveChecked(index,{child,values});
+    }
     if (name==='apply') return run(()=>session.apply(),{focus:'.dh-desk-editor'});
     if (name==='confirm-push') return run(()=>session.push());
     if (name==='tab') session.filter({tab:value});
@@ -234,7 +280,13 @@ export function mountDuohongWorkspace(host, options={}) {
       state.selected.clear();
       if (el.checked) for (const order of state.visible.filter(eligibleSelection)) state.selected.add(order.index);
     }
-    if (name==='auto-save'||name==='auto-push') return void run(()=>session.toggle(name,el.checked));
+    if (name==='auto-save'||name==='auto-push') {
+      const enabled=el.checked;
+      const change=()=>run(()=>session.toggle(name,enabled));
+      if (state.simulated || !enabled) return void change();
+      el.checked=false;
+      return panels.confirmAuto(name,state.autoPush||name==='auto-push',change);
+    }
     if (name==='shop'||name==='link') session.filter({[name]:el.value});
     paint({reset:name==='shop'||name==='link'});
   },{signal});

@@ -3,6 +3,10 @@ import {recognizeDuohongModels} from './duohong-model-page.js';
 
 export {skuPairs};
 
+// V6's color dropdown and generated code can display a trailing [0]. Keep
+// the raw ERP code for verification. Do not strip material/finish suffixes.
+export const sheetColor = value => typeof value==='string' ? value.replace(/\[0\]$/u,'') : value;
+
 const bySuffix = new Map(skuPairs.map(pair => [pair.matCode + '-' + pair.colorCode, pair]));
 const byName = new Map(skuPairs.map(pair => [pair.material + '\0' + pair.color, pair]));
 const materials = new Map(skuPairs.map(pair => [pair.matCode, pair.material]));
@@ -105,7 +109,7 @@ function originalFields(line, issues) {
       // is proof of a chosen design. Keep the actual source code untouched.
       const name = image.trim();
       const design = name === '无图' || /^\d+$/.test(name) ? '' : name;
-      Object.assign(fields, {factory, material, model, color, design});
+      Object.assign(fields, {factory, material, model, color:sheetColor(color), design});
     }
   }
   for (const field of productionFields) {

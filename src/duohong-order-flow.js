@@ -11,7 +11,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // A change of contents invalidates a reviewed selection. A change of contents must
 // never hide an uncertain receipt for the same parent order.
 export function orderRevision(order) {
-  return JSON.stringify([order.status, order.notes, order.lines.map(line => [
+  return JSON.stringify([order.status, order.notes, order.deskProof, order.lines.map(line => [
     line.productId, line.skuId, line.attributes, line.quantity, line.code,
     line.values, line.confirmed, line.skuRaw, line.skuIssue, line.reviewed, line.image
   ]), order.pushed, order.notesChecked]);
@@ -42,16 +42,19 @@ export function describeOrder(snapshot, index, {edits = {}, lookups = {}, pendin
   const types = new Set(lines.map(line => line.kind));
   const kind = types.has('invalid') ? 'invalid' : types.size > 1 ? 'mixed' : lines[0]?.kind || 'invalid';
   const hasOld = types.has('old');
+  const factories = new Set(lines.map(line=>line.values.factory).filter(Boolean));
   const manualNote = (source.notes || []).some(note => note.kind === 'flag' || /缺货|取消|暂缓|不要发|先联系|等通知|改款/.test(note.text));
   const reason = !unique || !source.id || !source.shop || !lines.length ? '订单或店铺标识不完整' :
     source.status !== '已付款' ? '请核对付款状态' :
+    factories.size>1 ? '同一订单有多个工厂，请在多鸿核对' :
     lines.flatMap(line => line.issues)[0] || (manualNote && !source.notesChecked && !edits.notesChecked ? '请人工核对订单备注' : '');
   const complete = lines.length > 0 && lines.every(line => line.filled);
   const basicSaved = hasOld && lines.every(line => line.filled ||
     (line.kind === 'old' && line.confirmed === 'basic' && !line.changed));
   const status = pending ? 'unknown' :
     source.pushed || snapshot.status === '已推工厂' ? 'pushed' :
-    reason || snapshot.status !== '待审核' ? 'review' : complete ? 'waiting' : basicSaved ? 'partial' : 'ready';
+    reason || !(snapshot.status==='待审核'||snapshot.status==='待推送'&&complete) ? 'review' :
+      complete ? 'waiting' : basicSaved ? 'partial' : 'ready';
   return {...source, lines, kind, hasOld, index, status, view:viewBinding(snapshot), reason:reason ||
     (status === 'review' ? '请在待审核页核对生产资料' : ''), revision:orderRevision(source)};
 }

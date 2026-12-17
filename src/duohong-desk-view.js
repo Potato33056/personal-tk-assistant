@@ -355,7 +355,7 @@ function pushPanel(state) {
   const totals = orders => summary(orders).map(value => `<span>${value}</span>`).join('');
   return `<section class="dh-desk-confirm" tabindex="-1" aria-label="确认手动推单">
     <div class="desk-editor-title">
-      <h2>${icon('send')}确认手动推单</h2>
+        <h2>${icon('send')}${simulated?'确认手动推单':'确认向多鸿工厂推送'}</h2>
       <span class="desk-green">${icon('check')}${count(confirm.length)} 单的全部子单均已在${simulated ? '本机模拟环境' : '多鸿'}保存并核对</span>
       ${iconButton('cancel-push', 'close', '关闭推单确认', disabled(state.busy))}
     </div>
@@ -408,7 +408,7 @@ function footer(state) {
       ${iconButton('next', 'next', '下一页', disabled(locked(state) || !(snapshot.page < snapshot.pages)))}
     </div>` : ''}
     <div class="desk-feedback" role="status">
-      ${message ? escape(message) : unknown ? `${icon('clock')}本页 ${count(unknown)} 单待核对，请勿重复提交。` : simulated ? info : ''}
+      ${message ? escape(message) : unknown ? `${icon('clock')}本页 ${count(unknown)} 单待核对，请勿重复提交。` : simulated || state.autoSave || state.autoPush ? info : ''}
     </div>
     ${unknown ? button('verify', icon('refresh') + '查询结果', off) : ''}
     ${button('records', icon('history') + '查看记录', disabled(busy))}
@@ -422,7 +422,9 @@ function workspaceTools(state) {
     ${simulated ? `<span>${icon('info')}仅在本机模拟，不会提交到多鸿。</span>
       ${button('seed', '模拟新订单', disabled(locked(state) || !canSeed), 'desk-link')}
       ${button('back', '退出模拟', off, 'desk-link')}` :
-      `${!canSave || !canPush || !canAutomate ? '<span>多鸿完整保存、推单和自动处理暂未接入。可先核对草稿，或在原工具中仅补填型号。</span>' : ''}
+      `<span>${!state.snapshot?.nativeDesk?'请先连接多鸿 V6。可在本机模拟中演练。':
+        !canSave&&!canPush?'当前列表仅供核对。请切换到待审核订单录单。':
+        canAutomate?'多鸿实单 · 自动操作仅处理当前待审核第一页的新订单。':'多鸿实单 · 自动操作仅在待审核第一页可用。'}</span>
       ${button('legacy', hasLegacyPending ? '图库与型号工具（有待核对）' : '图库与型号工具', off, 'desk-link')}
       ${button('demo', '本机模拟', off, 'desk-link')}`}
   </div>`;

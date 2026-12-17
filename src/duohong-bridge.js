@@ -1,10 +1,12 @@
 import {readDuohongPage} from './duohong-page.js';
 import {operateDuohongModel, recognizeDuohongModels} from './duohong-model-page.js';
 import {trustedWorkbenchSender} from './workbench-bridge.js';
+import {createNativeOrders,targetOf} from './duohong-native-orders.js';
+import {pushDuohongOrder} from './duohong-push-page.js';
 
 const permission = {origins: ['https://fx.obrase.com/*']};
 const orderUrl = 'https://fx.obrase.com/hpiApp/web-shell/home2.html*';
-const modelActions = new Set(['inspectOrder', 'lookupModel', 'prepareModel', 'saveModel', 'verifyModel', 'pendingModels']);
+const modelActions = new Set(['inspectOrder', 'lookupModel', 'prepareModel', 'saveModel', 'verifyModel', 'pendingModels','deskSubmit','deskVerify']);
 const pendingKey = 'duohong.model.pending.v1';
 const approvalKey = 'duohong.model.approval.v1';
 const approvalAge = 3 * 60 * 1000;
@@ -120,6 +122,7 @@ function publicFields(fields) {
 }
 
 export function installDuohongBridge({chromeApi = globalThis.chrome, validatePanel} = {}) {
+  const desk=createNativeOrders(chromeApi.storage?.local);
   const locks = new Set();
   const issued = new Map();
   const invalidated = new Set();
@@ -226,6 +229,67 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
     return {ok: true, data: {accountScope: final.accountScope, orderId, shop, status: final.status, orderStatus: order.status, lines}};
   }
 
+  async function runDesk(action,payload,sender,pending) {
+    const {connection}=payload;
+    if (!validConnection(connection)||!sameConnection(issued.get(connection.tabId),connection)) return failure('DUOHONG_SCOPE');
+    const tab=await orderTabFor(sender,connection.tabId);
+    if (!tab) return failure('DUOHONG_TAB');
+    if (locks.has(tab.id)) return failure('DUOHONG_BUSY');
+    locks.add(tab.id);
+    const check=()=>{
+      if (!sameConnection(issued.get(tab.id),connection) || invalidated.has(tab.id))
+        throw new Error('订单标签页或连接发生变化，请重新读取。');
+    };
+    try {
+      const salt=await scopeSalt();
+      const current=async()=>{
+        check();
+        const response=await execute(tab,connection.documentId,readDuohongPage,
+          {action:'read',salt,accountSalt:await accountSalt(),modelBinding:true});
+        check();
+        return response?.result?.ok?response.result.data:null;
+      };
+      const fresh=async()=>{
+        check();
+        const result=await probe(tab,connection.documentId,{connection,salt});
+        check();
+        return result?.result.data;
+      };
+      const snapshot=await fresh();
+      if (!snapshot) return failure('DUOHONG_SCOPE');
+      const call=async(func,command)=>{
+        check();
+        const result=await execute(tab,connection.documentId,func,command);
+        check();
+        return result?.result;
+      };
+      const base=data=>({salt,viewProof:data.viewProof,status:data.status});
+      const io={current,fresh,
+        async inspect(order,index,data) {
+          if (!validLine(order.lines[index])) throw new Error('第 '+(index+1)+' 条平台标识或数量无法核实。');
+          const result=await call(operateDuohongModel,{action:'inspect',target:targetOf(order,order.lines[index],index),...base(data)});
+          if (!result?.ok) throw new Error('第 '+(index+1)+' 条子单。'+
+            (preparationDetails[result?.reason] || '原生资料无法核实，请刷新。'));
+          return result.before;
+        },
+        async save(order,index,data,before,patch) {
+          const result=await call(operateDuohongModel,{action:'saveLine',target:targetOf(order,order.lines[index],index),
+            ...base(data),before,patch});
+          if (result && !result.detail) result.detail=preparationDetails[result.reason]||'';
+          return result;
+        },
+        push:(order,data)=>call(pushDuohongOrder,{order,...base(data)})
+      };
+      const data=await desk.submit(snapshot,{...payload,verify:action==='deskVerify'},sender,pending,io);
+      return {ok:true,data};
+    } catch (e) {
+      return {...failure('DUOHONG_MODEL'),detail:e.message||'请刷新订单并核对未确认记录。'};
+    } finally {
+      locks.delete(tab.id);
+      invalidated.delete(tab.id);
+    }
+  }
+
   async function changeModel(action, payload, sender) {
     const owner = currentOwner(sender);
     if (!Number.isSafeInteger(owner.tabId) || typeof owner.documentId !== 'string' || !owner.documentId) return failure('DUOHONG_SCOPE');
@@ -237,6 +301,7 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
     try {
       const records = (await chromeApi.storage.local.get(pendingKey))[pendingKey] ?? [];
       const pending = records.filter(record => record.outcome !== 'verified' && record.outcome !== 'unsent');
+      if (action==='deskSubmit'||action==='deskVerify') return await runDesk(action,payload,sender,pending);
       const savedApproval = action === 'saveModel' && uuid(payload.approvalId)
         ? (await chromeApi.storage.session.get(approvalKey))[approvalKey] : null;
       const receipt = action === 'verifyModel' && uuid(payload.receiptId)
@@ -294,6 +359,8 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
       if (bindingNew && !sameConnection(issued.get(tab.id), payload.connection)) return failure('DUOHONG_CHANGED');
 
       if (receipt?.outcome === 'unsent') return {ok: true, data: {outcome: 'unsent', receiptId: receipt.id}};
+      if ((preparing || savedApproval) && await desk.blocked(nativeSnapshot.accountScope,
+          {shop:target.shop,id:target.orderId})) return failure('DUOHONG_PENDING');
 
       if ((bindingNew || savedApproval) && pending.some(record =>
         sameTarget(record.target, target) && sameAccount(record, nativeSnapshot))) return failure('DUOHONG_PENDING');
@@ -391,6 +458,7 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
         ? {tabId: tab.id, documentIds: [connection.documentId]}
         : {tabId: tab.id, frameIds: [0]};
       const command = {action: rechecking ? 'read' : action, salt: await scopeSalt(), accountSalt: await accountSalt(),
+        ...(payload.desk===true?{deskBinding:true}:{}),
         ...(connection ? {page: connection.page, scope: connection.scope} : {}),
         ...(action === 'page' ? {direction} : {}), ...(switching ? {status} : {})};
       const results = await chromeApi.scripting.executeScript({target, world: 'ISOLATED', func: readDuohongPage, args: [command]});
@@ -410,8 +478,12 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
       const token = rechecking && sameView ? present.token : action === 'read' && connection ? connection.token : crypto.randomUUID();
       const nextConnection = {tabId: tab.id, documentId: result.documentId, scope, page: data.page, token};
       if (!validConnection(nextConnection) || !/^[a-f0-9]{64}$/.test(data.accountScope)) return failure('DUOHONG_PARSE');
+      if (payload.arm!==undefined && (!connection || action!=='read'||payload.desk!==true)) return failure('DUOHONG_SCOPE');
+      const continuation=present?.token===payload.continueDesk ? present?.token : null;
+      const output=payload.desk===true ? await desk.decorate(data,nextConnection,sender,payload.arm,continuation) : data;
+      if (invalidated.has(tab.id)) return failure('DUOHONG_SCOPE');
       issued.set(tab.id, nextConnection);
-      return {ok: true, data: {...data, connection: nextConnection}};
+      return {ok: true, data: {...output, connection: nextConnection}};
     } catch {
       return failure(connection ? 'DUOHONG_SCOPE' : 'DUOHONG_PARSE');
     } finally {

@@ -337,7 +337,7 @@ try{
   await native.evaluate(()=>{erpFixture.sharedOptions=['苹果18PRO'];erpFixture.disabledOptions=['苹果17PRO'];});
   await app.locator('[data-dh="refresh"]').click();
   await app.locator('.dh-desk[aria-busy=false]').waitFor();
-  assert.equal(await app.locator('[data-dh="auto-push"]').isEnabled(),false);
+  assert.equal(await app.locator('[data-dh="auto-push"]').isChecked(),false);
   assert.equal(await app.locator('.dh-desk article').count(),1);
   await app.locator('[data-dh="legacy"]').click();
   await clickOrderAction(app,'order-draft');

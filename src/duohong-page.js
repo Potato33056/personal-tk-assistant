@@ -429,7 +429,7 @@ export async function readDuohongPage(command) {
         if (!item) return null;
         // The worker alone receives native child IDs on internal model probes.
         // A repeated SKU cannot be chosen for a lookup by its row number alone.
-        if (command.modelBinding && nativeTable && row.matches('tr.dropDiv')) {
+        if ((command.modelBinding || command.deskBinding) && nativeTable && row.matches('tr.dropDiv')) {
           const key = row.getAttribute('data-moid');
           if (key) item.nativeChild = key;
         }
@@ -472,7 +472,11 @@ export async function readDuohongPage(command) {
         .map(node => [node.tagName, node.name, node.type, node.value, node.checked]);
       modelView = JSON.stringify([location.href, account, String(pager.page), productionFilters]);
     }
-    return {ok: true, accountKey: JSON.stringify(account), scopeKey, transitionKey, tabs, tableRoot: table?.root, pager, modelView, data: {status, statusOptions, page: orders.length ? pager.page : null,
+    // A verified empty first page may receive the first new order. Preserve
+    // only an actual V6 page number and explicit zero total for the desk.
+    const emptyFirst = command.deskBinding && nativeRoot && status === '待审核' &&
+      pager.page === 1 && total === 0 && !orders.length;
+    return {ok: true, accountKey: JSON.stringify(account), scopeKey, transitionKey, tabs, tableRoot: table?.root, pager, modelView, data: {status, statusOptions, page: orders.length || emptyFirst ? pager.page : null,
       pages: orders.length ? pages : null, total: orders.length ? total : 0,
       pageSize: orders.length ? pageSize : null, orders}};
   }

@@ -3,7 +3,7 @@ import {duohongOrderImage} from './duohong-auto-entry.js';
 import {designStem,isDesignFilename,listDesignImages,loadDesignScopes,scopePermission} from './duohong-library.js';
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const statusText = {unknown:'待核对',verified:'已核实',unsent:'未提交',rejected:'未成功'};
+const statusText = {unknown:'待核对',verified:'已核实',unsent:'未提交',rejected:'未成功',partial:'部分保存'};
 const timeFormat=new Intl.DateTimeFormat('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 
 export function deskPanels(document,signal) {
@@ -122,7 +122,7 @@ export function deskPanels(document,signal) {
     show((state.simulated?'本机模拟 · ':'')+(order?'订单结果':'操作记录'),intro+(rows.length?
       table(['时间','店铺','订单编号','操作','子单 / 件数','核对结果','说明'],rows):'<p>'+empty+'</p>')+
       '<p>已推工厂仅表示多鸿确认推送。结果不明时请先核对，避免重复提交。</p>',
-      !order && state.simulated && logs.some(l=>l.outcome==='unknown') ?
+      !order && logs.some(l=>l.outcome==='unknown') ?
         '<button type="button" data-check-receipts class="primary">核对全部未确认结果</button>' : '');
     const check=dialog.querySelector('[data-check-receipts]');
     if (check) check.onclick=()=>{close();verify();};
@@ -140,5 +140,26 @@ export function deskPanels(document,signal) {
       '<button type="button" data-confirm-model class="primary">确认保存型号</button>');
     dialog.querySelector('[data-confirm-model]').onclick=()=>{close();submit(ready.approvalId);};
   }
-  return {close,catalogue,photo,gallery,records,observed,approve};
+  function confirmSave(rows,push,submit) {
+    const details=rows.map(({order,item})=>{
+      const {factory,model,material,color,design}=item.patch;
+      return [order.shop,order.id,item.skuId,factory||'保留',model||'保留',material||'保留',
+        color||'保留',design||'保留',item.quantity];
+    });
+    show('确认保存到多鸿','<p>将逐条保存并重新打开核对。标为「保留」的字段不会改动。</p>'+
+      table(['店铺','订单号','SKU ID','工厂','型号','材质','颜色','图片名称','数量'],details)+
+      (push?'<p>保存核对后将自动推送 '+push+' 单到工厂。</p>':'<p>本次只保存，不推单。</p>'),
+      '<button type="button" data-confirm-save class="primary">'+(push?'确认保存并自动推单':'确认保存')+'</button>');
+    dialog.querySelector('[data-confirm-save]').onclick=()=>{close();submit();};
+  }
+  function confirmAuto(name,push,enable) {
+    const action=name==='auto-save'?'自动保存':'自动推单';
+    show('开启多鸿'+action+'？','<p>这会操作真实订单。仅在本页打开并可见时，约每 20 秒读取当前多鸿待审核第一页，处理启用后新出现的订单。切换账号、翻页或重开工作台后需重新开启。</p>'+
+      '<p>仅处理多鸿当前筛选范围。工作台内的搜索和筛选不会限制自动操作。</p>'+
+      (push?'<p>全新链接的订单保存核对成功后会直接推送到工厂。旧链接和混合单始终要手动推送。</p>':
+        '<p>仅保存，不推单。旧链接只保存工厂和型号。</p>'),
+      '<button type="button" data-confirm-auto class="primary">开启'+action+'</button>');
+    dialog.querySelector('[data-confirm-auto]').onclick=()=>{close();enable();};
+  }
+  return {close,catalogue,photo,gallery,records,observed,approve,confirmSave,confirmAuto};
 }

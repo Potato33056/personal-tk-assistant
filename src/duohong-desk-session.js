@@ -1,5 +1,5 @@
 import {completionIssues} from './duohong-sku.js';
-import {orderKey,orderRevision,orderScope,describeOrder,filterOrders,createArrivalTracker,createOrderFlow} from './duohong-order-flow.js';
+import {orderKey,orderRevision,orderScope,describeOrder,filterOrders,createArrivalTracker,createOrderFlow,savePlan} from './duohong-order-flow.js';
 
 const blankFilter = {tab:'all',shop:'',link:'all',query:''};
 const selectedRows = state => state.visible.filter(order => state.selected.has(order.index));
@@ -24,6 +24,43 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
   let entries = new Map();
   const ctx = order => entries.get(orderKey(order));
   const records = () => flow?.records() ?? [];
+  // The native ledger and submission lock live in the worker. The foreground
+  // never retries a request if a response is lost.
+  const nativeFlow={
+    records:()=>state.snapshot.nativeDesk.records,
+    pending:()=>Object.fromEntries(nativeFlow.records().filter(r=>r.outcome==='unknown').map(r=>[orderKey(r),r])),
+    async submit(action,orders,{automatic=false,completion}={}) {
+      const outcomes=[];
+      for (const order of orders) {
+        signal.throwIfAborted();
+        if (state.snapshot.orders[order.index]?.deskProof!==order.deskProof || !order.deskProof)
+          throw new Error('该单已变化，请重新读取。');
+        const changes=action==='save'?savePlan(order,completion):[];
+        let reply;
+        try {
+          reply=await adapter.send(state.snapshot.connection,{action,orderId:order.id,shop:order.shop,
+            proof:order.deskProof,changes,automatic});
+        } catch (error) {
+          if (error.code==='DUOHONG_MODEL' && error.detail) {
+            reply={outcome:'unsent',detail:error.detail};
+          } else {
+            try { await bind(await adapter.read()); } catch { clear(); }
+            throw Object.assign(new Error('连接中断，请刷新并查询结果，切勿重复提交。'),{detail:error.detail});
+          }
+        }
+        outcomes.push(reply.outcome);
+        if (reply.outcome!=='verified') {
+          state.issue=[state.issue,order.id+'　'+(reply.detail||'结果待核对，请勿重复提交。')].filter(Boolean).join('　');
+        }
+      }
+      return outcomes;
+    },
+    async check(record) {
+      const reply=await adapter.check(state.snapshot.connection,record.operation||record.deskPending);
+      if (reply.outcome!=='verified') state.issue=reply.detail;
+      return reply.outcome;
+    }
+  };
 
   function project() {
     const pending = flow?.pending() || {};
@@ -74,7 +111,15 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
     signal.throwIfAborted();
     const arrivals=track(snapshot,observe && samePage);
     entries=new Map(rows);
-    flow=simulated ? createOrderFlow({adapter,storage,scope:orderScope(snapshot),signal}) : null;
+    const connected=!!snapshot.nativeDesk && !!adapter.send;
+    flow=simulated ? createOrderFlow({adapter,storage,scope:orderScope(snapshot),signal}) : connected?nativeFlow:null;
+    if (!simulated) {
+      state.canSave=connected && snapshot.status==='待审核' && Boolean(snapshot.page);
+      state.canPush=connected && ['待审核','待推送'].includes(snapshot.status) && Boolean(snapshot.page);
+      state.canAutomate=state.canSave && snapshot.page===1;
+      state.autoSave=state.canAutomate && !!snapshot.nativeDesk.autoSave;
+      state.autoPush=state.canAutomate && !!snapshot.nativeDesk.autoPush;
+    }
     state.snapshot=snapshot;
     state.canSeed=simulated && snapshot.page===1;
     state.selected.clear();
@@ -82,14 +127,16 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
     state.confirm=null;
     project();
     state.visible.filter(o=>previous.has(orderKey(o)+o.revision) && eligibleSelection(o)).forEach(o=>state.selected.add(o.index));
-    return arrivals;
+    return simulated ? arrivals : arrivals.filter(k=>snapshot.orders.some(o=>orderKey(o)===k && o.deskArrival));
   }
   function clear() {
+    adapter.forget?.();
     state.snapshot=null;
     state.confirm=state.editor=null;
     state.autoSave=state.autoPush=false;
     state.nativePending=[];
     state.hasLegacyPending=false;
+    if (!simulated) state.canSave=state.canPush=state.canAutomate=false;
     state.selected.clear();
     autoParents.clear();
     entries.clear();
@@ -105,15 +152,32 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
         adapter.seed();
       }
       data=action==='page' ? await adapter.page(value,state.snapshot.connection) :
-        action==='status' ? await adapter.status(value,state.snapshot.connection) : await adapter.read();
+        action==='status' ? await adapter.status(value,state.snapshot.connection) :
+          await adapter.read(action==='poll'?state.snapshot.connection:undefined);
       if (!simulated) {
         state.nativePending=await adapter.pending();
         state.hasLegacyPending=state.nativePending.length>0;
       }
-      const arrivals=await bind(data,action==='read' || action==='seed');
+      const arrivals=await bind(data,action==='read' || action==='seed' || action==='poll');
       if (state.autoPush) for (const key of arrivals) autoParents.add(key);
       project();
       if (state.autoSave && arrivals.length) {
+        if (!simulated) {
+          // Resolve slash alternatives and a blank factory against the current
+          // native catalogue. Never use an inferred global factory constant.
+          for (const order of state.orders.filter(o=>arrivals.includes(orderKey(o)) && o.kind!=='invalid')) {
+            for (const [child,line] of order.lines.entries()) {
+              if (!line.candidates.length || line.values.factory && line.candidates.length===1) continue;
+              try { await lookup(order.index,child); }
+              catch(error) {
+                if (!['DUOHONG_MODEL','DUOHONG_MODEL_ATTRIBUTES'].includes(error.code)) throw error;
+                ctx(order).lookups[child]={factory:'',model:''};
+                state.issue=error.detail || '部分新订单的在售型号未核实。';
+              }
+            }
+          }
+          project();
+        }
         const targets=state.orders.filter(o=>arrivals.includes(orderKey(o)) && o.status==='ready' &&
           o.kind !== 'invalid' && !o.lines.some(l=>l.changed));
         if (targets.length) await save(targets,true);
@@ -126,6 +190,16 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
 
   async function toggle(name,checked) {
     if (!state.canAutomate || !state.snapshot) return;
+    if (!simulated) {
+      const arm={save:name==='auto-save'?checked:state.autoSave,push:name==='auto-push'?checked:state.autoPush};
+      try {
+        const latest=await adapter.arm(state.snapshot.connection,arm);
+        autoParents.clear();
+        await bind(latest);
+        state.message='已更新开关。仅处理开启后待审核第一页新出现的订单。';
+      } catch (error) { clear(); throw error; }
+      return;
+    }
     if (checked) {
       const prior=state.snapshot, current=await adapter.read();
       await bind(current);
@@ -156,7 +230,7 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
       } else if (outcome==='unknown') uncertain++;
       else failed++;
     }
-    await bind(await adapter.read());
+    await afterWrite();
     for (const order of state.orders) {
       if (!saved.includes(orderKey(order)) || order.status !== 'waiting' || !automaticPushEligible(order)) continue;
       const [outcome]=await flow.submit('push',[order],{automatic:true,context:ctx});
@@ -166,13 +240,28 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
       } else if (outcome==='unknown') uncertain++;
       else failed++;
     }
-    if (pushed.length || uncertain || failed) await bind(await adapter.read());
+    if (pushed.length || uncertain || failed) await afterWrite();
     state.message='已保存 '+saved.length+' 单'+(pushed.length?'，已自动推送 '+pushed.length+' 单':'')+
       (uncertain?'，'+uncertain+' 单结果待核对':'')+(failed?'，'+failed+' 单失败，请查看记录':'')+
       (planned.length<targets.length?'，跳过 '+(targets.length-planned.length)+' 单':'');
   }
   function selection(index) {
     return index==null ? selectedRows(state) : state.visible.filter(o=>o.index===index);
+  }
+  async function afterWrite() {
+    const prior=state.snapshot;
+    try {
+      const latest=await adapter.read();
+      if (orderScope(latest)!==orderScope(prior)) throw new Error('账号已变化，请切回原账号核对结果。');
+      if (!simulated) {
+        state.nativePending=await adapter.pending();
+        state.hasLegacyPending=state.nativePending.length>0;
+      }
+      await bind(latest);
+    } catch(error) {
+      clear();
+      throw error;
+    }
   }
   function preparePush(index) {
     if (!state.canPush || state.editor || state.confirm) return;
@@ -187,7 +276,7 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
     const results=await flow.submit('push',targets,{context:ctx});
     const count=outcome=>results.filter(r=>r===outcome).length;
     reset();
-    await bind(await adapter.read());
+    await afterWrite();
     state.message='已推工厂 '+count('verified')+' 单'+(count('unknown')?'，'+count('unknown')+' 单待核对，请勿重复推送':'')+
       (count('rejected')+count('unsent')?'，未成功 '+(count('rejected')+count('unsent'))+' 单，见记录':'');
   }
@@ -197,7 +286,7 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
       state.orders.filter(o=>o.status==='unknown'&&o.index===index);
     let count=0;
     for (const order of targets) if(await flow.check(order)==='verified') count++;
-    await bind(await adapter.read());
+    await afterWrite();
     state.message='本次核对成功 '+count+' 单，未重新提交';
   }
 
