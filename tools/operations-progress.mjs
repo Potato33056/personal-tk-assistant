@@ -21,6 +21,7 @@ const releases=[
   ['R14','0bd9ec6',134,'本机验证泰国选品样本、白牌筛选、涨量和货源明细。'],
   ['R15','333253a',134,'提供逐项离线对照和模拟升级，保留超时后的核对提示及侵权检测旧任务。'],
   ['R16','568a00b',142,'复核商品与指标时间、保证金及在途金额、健康评价窗口和每批 200 条的违规差评同步。'],
+  ['R17','c40afbf',142,'复核退款单、个人词导入、品牌词范围、临期筛选，以及本机广告记录、直发和草稿。'],
 ];
 function ensure(ok,reason){if(!ok)throw new Error(reason);}
 function plain(value){
@@ -71,6 +72,27 @@ export function verifyOpenGroups(doc,items){
   }
   for(const row of items)ensure(groups.has(row.id)===(row.status!=='已完成'),'分组和逐项未结状态不符 '+row.id);
   return groups;
+}
+
+// Current evidence belongs only to the revision that supplied it. Historical
+// snapshots retain their own status and notes, even for the same ID.
+export function verificationRows(doc,groups) {
+  const sections=doc.split('<a id="verification"></a>');
+  ensure(sections.length===2,'未结核验说明缺失或重复');
+  const table=sections[1].split('\n## 大盘还原与验收')[0];
+  const result=new Map();
+  for(const line of table.split(/\r?\n/)){
+    if(!/^\| \d/.test(line))continue;
+    const parts=line.split('|').map(plain);
+    const [,raw,category,local,needed]=parts;
+    ensure(parts.length===6&&/^\d{2,3}$/.test(raw)&&category&&local&&needed,'未结说明列数或内容不全 '+raw);
+    const id=Number(raw);
+    ensure(groups.has(id),'编号不属于未结事项 '+raw);
+    ensure(!result.has(id),'核验编号重复 '+raw);
+    result.set(id,{category,local,needed});
+  }
+  for(const key of groups.keys())ensure(result.has(key),'缺少核验说明 '+key);
+  return result;
 }
 
 // Kept self-contained so the report and the command line use exactly the same rules.
@@ -131,6 +153,8 @@ export function buildProgress(revision='HEAD'){
     return {label,hash:hash.slice(0,7),time:stamp(time),summary,items,done};
   });
   const groups=verifyOpenGroups(sources.at(-1),versions.at(-1).items);
+  const evidence=sources.at(-1).includes('<a id="verification"></a>')?
+    [...verificationRows(sources.at(-1),groups)]:[];
   const changedIds=(i,j)=>compareProgress(versions[i].items,versions[j].items).changes
     .filter(item=>['moved','edited'].includes(item.kind)).map(item=>item.row.id);
   const early=changedIds(0,1),late=changedIds(1,2);
@@ -138,7 +162,7 @@ export function buildProgress(revision='HEAD'){
   const combined=changedIds(0,2);
   ensure(early.length===39&&late.length===26&&overlap.length===13&&combined.length===52&&
     [...early,...late].every(id=>combined.includes(id)),'R7、R8 两段历史记录不一致');
-  return {versions,groups:[...groups],labels,early:early.length,late:late.length,overlap};
+  return {versions,groups:[...groups],evidence,labels,early:early.length,late:late.length,overlap};
 }
 
 export function renderProgress(report){

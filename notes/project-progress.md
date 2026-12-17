@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [64 项本机可复查范围与缺口](operations-inventory.md#verification)已逐项对照。可按七种依据筛选，R8 至此完成数从 102 变为 142。[离线验收](ui-acceptance-checklist.md#ops-progress-evidence)。
+
 **2026-12-17 · 总表 29。** [第六十批助手查待办](operations-same-account-handoff.md#ops-read-todo)。补齐 todo 和分项同步时间。已验模拟限流与旧字段，真实授权另核。完成 142，未结 64。
 
 **2026-12-17 · 总表 29。** [第五十九批资金页直达](operations-same-account-handoff.md#ops-funds-shop-links)。修复只带店铺编号时已提取店被筛掉的问题，已验英国店流水、退款和回款。完成 142，未结 64。

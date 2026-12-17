@@ -22,6 +22,7 @@ h1 { font-size:22px; line-height:1.4 }
 h2 { font-size:16px }
 p,.sub,footer,small,label,dt { color:var(--muted); font-size:13px }
 label { display:flex; gap:8px; align-items:center }
+label[hidden] { display:none }
 input,select,button { padding:var(--xg-control-padding) 11px; color:var(--ink); background:var(--surface); border:1px solid var(--control-line); border-radius:var(--xg-control-radius); font:inherit; min-height:var(--xg-control-height); max-width:100%; min-width:0 }
 button,summary,select { cursor:pointer }
 button:hover:not(:disabled),select:hover { border-color:var(--accent); color:var(--accent) }
@@ -78,6 +79,10 @@ nav button { font-size:13px }
 .history dl { display:grid; grid-template-columns:minmax(10em,auto) 1fr; gap:12px; margin:12px 0 0 }
 .history dd { margin:0 }
 .history dt strong { color:var(--ink) }
+.verification { display:grid; grid-template-columns:1fr 1fr; gap:var(--xg-pad); margin-top:12px; padding:12px 0; border-block:1px solid var(--line) }
+.verification b { display:block; margin-bottom:4px; font-weight:600; color:var(--ink) }
+.verification p { color:var(--ink) }
+.verification p:last-child b,.kind small { color:var(--accent) }
 #count { margin-left:auto; color:var(--muted); font-size:13px }
 #empty { text-align:center; padding:32px var(--xg-pad); border-bottom:1px solid var(--line) }
 footer { padding:12px var(--xg-pad); justify-content:flex-end; gap:10px }
@@ -118,6 +123,7 @@ footer button { min-width:66px }
  .item .kind { grid-column:2/5; font-size:12px; color:var(--muted) }
  .note { grid-column:1/-1 }
  .history dl { display:block }
+ .verification { grid-template-columns:1fr; gap:10px }
  .history dt { margin:10px 0 3px }
  .history small { display:inline; margin-left:6px }
  .history dd { font-size:13px }
@@ -161,7 +167,8 @@ footer button { min-width:66px }
   <nav aria-label="变化类型"></nav>
   <section class="panel" aria-label="逐项记录">
     <div class="filters">
-      <label>查找<input id="query" type="search" placeholder="编号、名称或进度内容"></label>
+      <label>查找<input id="query" type="search" placeholder="编号、名称、进度或待核内容"></label>
+      <label id="evidence-filter" hidden>还缺什么<select id="evidence"><option value="">不限</option></select></label>
       <label>状态<select id="status"><option value="">全部状态</option></select></label>
       <label>编号<select id="section"><option value="">全部编号</option><option value="1">一期 01～95</option><option value="2">增补 96～206</option></select></label>
       <button type="button" id="reset">重置</button>
@@ -214,9 +221,23 @@ for(const status of labels)get('status').add(new Option(status,status));
 const names={all:'全部',open:'未结',new:'新完成',changed:'有更新，仍未结',moved:'状态变化',edited:'进度说明更新',same:'记录未变',done:'此前已完成',revised:'已完成项更新',reopen:'重新打开'};
 const nav=document.querySelector('nav'),pageSize=20;
 const lastGroups=new Map(report.groups);
+const evidence=new Map(report.evidence);
+const categories=new Map();
+for(const {category} of evidence.values())categories.set(category,(categories.get(category)||0)+1);
+for(const [category,count] of [...categories].sort((a,b)=>b[1]-a[1])){
+  get('evidence').add(new Option(category+' · '+count+' 项',category));
+}
+get('evidence').onchange=()=>{
+  if(get('evidence').value){
+    mode='open';
+    if(get('status').value==='已完成')get('status').value='';
+  }
+  render();
+};
 let a,b,changes,counts,mode='new',page=1;
 function pick(kind,retainQuery=false){
   mode=kind;
+  get('evidence').value='';
   get('status').value='';if(!retainQuery)get('query').value='';get('section').value='';
   render();
 }
@@ -232,6 +253,7 @@ for(const node of document.querySelectorAll('button[data-filter]'))node.onclick=
 };
 function compare(){
   [a,b]=menu.value.split('-').map(Number);
+  get('evidence-filter').hidden=b!==latest||!evidence.size;
   const start=versions[a],end=versions[b];
   ({changes,counts}=compareProgress(start.items,end.items));
   const changed=counts.edited+counts.moved;
@@ -265,10 +287,21 @@ function detail(item){
   const title=el('strong',row.title);
   title.append(el('small',row.group));
   const number=String(row.id).padStart(2,'0');
-  head.append(el('span',number,'id'),title,tag(row.status),el('span',names[kind],'kind'),el('span',row.note,'note'));
+  const proof=b===latest&&evidence.get(row.id),change=el('span',names[kind],'kind');
+  if(proof)change.append(el('small',proof.category));
+  head.append(el('span',number,'id'),title,tag(row.status),change,el('span',row.note,'note'));
   const body=el('section',null,'history');
   body.append(el('h3',number+'  '+row.title),el('p',(row.id>95?'原版行为或待核范围　':'原表验收边界　')+row.scope));
   if(b===latest&&lastGroups.has(row.id))body.append(el('p','待办分组　'+lastGroups.get(row.id)));
+  if(proof){
+    const section=el('div',null,'verification');
+    for(const [heading,text] of [['本机可复查',proof.local],['还需核实 · '+proof.category,proof.needed]]){
+      const p=el('p');
+      p.append(el('b',heading),document.createTextNode(text));
+      section.append(p);
+    }
+    body.append(section);
+  }
   const table=el('dl');
   let prior;
   for(let i=a;i<=b;i++){
@@ -283,15 +316,17 @@ function detail(item){
   return box;
 }
 function render(next=1){
-  const status=get('status').value,part=get('section').value;
+  const status=get('status').value,part=get('section').value,category=get('evidence').value;
   const query=get('query').value.trim().toLowerCase();
   const id=query.match(/^(?:#|第)?\s*(\d{1,3})\s*项?$/)?.[1];
   const filtered=changes.filter(({before,row,kind,open})=>{
     if(mode==='open'?!open:mode==='changed'?!['moved','edited'].includes(kind):mode!=='all'&&mode!==kind)return false;
     if(status&&row.status!==status)return false;
     if(part&&Number(part)!==(row.id>95?2:1))return false;
+    const proof=b===latest&&evidence.get(row.id);
+    if(category&&category!==proof?.category)return false;
     if(id!=null)return Number(id)===row.id;
-    return [row.title,row.group,before.note,row.note,row.scope].join(' ').toLowerCase().includes(query);
+    return [row.title,row.group,before.note,row.note,row.scope,proof?.category,proof?.local,proof?.needed].join(' ').toLowerCase().includes(query);
   });
   for(const button of nav.children)button.setAttribute('aria-pressed',button.dataset.kind===mode);
   for(const button of document.querySelectorAll('button[data-filter]'))button.setAttribute('aria-pressed',button.dataset.filter===mode);
@@ -299,7 +334,7 @@ function render(next=1){
   page=Math.max(1,Math.min(pages,next));
   get('items').replaceChildren(...filtered.slice((page-1)*pageSize,page*pageSize).map(detail));
   get('empty').hidden=!!filtered.length;
-  const restricted=mode!=='all'||status||part;
+  const restricted=mode!=='all'||status||part||category;
   txt('widen',restricted?'在全部 206 项中查找':'清除搜索');
   get('widen').onclick=()=>{pick('all',!!restricted);get('query').focus();};
   get('prev').disabled=page<=1;get('next').disabled=page>=pages;

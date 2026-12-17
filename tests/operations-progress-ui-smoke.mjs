@@ -26,6 +26,8 @@ try{
   assert.equal(await find('html').getAttribute('data-xg-theme'),'light');
   await page.screenshot({path:resolve(output,'206-light.png')});
   await find('#interval').selectOption('0-2');
+  assert.equal(await find('#evidence-filter').isVisible(),false);
+  assert.equal(await find('.verification').count(),0);
   assert.deepEqual(await numbers(),['104 → 104','0','52','52']);
   assert.match(await find('#count').innerText(),/52 项/);
   await find('#status').selectOption('部分实现');
@@ -71,6 +73,54 @@ try{
   assert.match(await find('.item').innerText(),/取消店铺授权/);
   await kind('open').click();
   assert.match(await find('#count').innerText(),/未结/);
+  const proof=find('#evidence');
+  assert.equal(await proof.isVisible(),true);
+  const reasons=await find('#evidence option').evaluateAll(nodes=>nodes.filter(n=>n.value)
+    .map(n=>[n.value,Number(n.textContent.match(/\d+/)[0])]));
+  const unresolved=Number(initial[0].split(' → ')[1]);
+  assert.equal(reasons.reduce((n,[,c])=>n+c,0),unresolved);
+  const unique=new Set();
+  for (const [reason,count] of reasons) {
+    await kind('new').click();
+    await proof.selectOption(reason);
+    assert.equal(await kind('open').getAttribute('aria-pressed'),'true');
+    assert.ok((await find('#count').innerText()).endsWith(count+' 项'));
+    for(let i=0;i<count;i+=20) {
+      const matches=await find('.item').evaluateAll(items=>items.map(n=>[n.dataset.id,n.querySelector('.kind small')?.textContent]));
+      assert.equal(matches.length,Math.min(count-i,20));
+      for(const [id,label] of matches) {
+        assert.equal(label,reason);
+        assert.ok(!unique.has(id));
+        unique.add(id);
+      }
+      if(i+20<count)await find('#next').click();
+    }
+  }
+  assert.equal(unique.size,unresolved);
+  await proof.selectOption('服务规则');
+  await find('#query').fill('重绑条件');
+  const revoke=find('.item[data-id="80"]');
+  await revoke.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  assert.match(await revoke.locator('.verification').innerText(),/本机可复查[\s\S]*模拟服务[\s\S]*还需核实[\s\S]*重绑/);
+  for(const [theme,width] of [['dark',320],['light',1366]]){
+    await find('#theme').selectOption(theme);
+    await page.setViewportSize({width,height:900});
+    await find('html[data-xg-theme="'+theme+'"]').waitFor({state:'attached'});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    await page.screenshot({path:resolve(output,'206-evidence-'+theme+'.png'),fullPage:true});
+  }
+  await find('#theme').selectOption('dark');
+  await find('#interval').selectOption('0-2');
+  assert.equal(await proof.inputValue(),'');
+  assert.equal(await proof.isVisible(),false);
+  await find('#interval').selectOption({index:0});
+  await proof.selectOption('导出原件');
+  await find('#section').selectOption('1');
+  assert.equal(await find('.item').count(),1);
+  assert.equal(await find('.item').first().getAttribute('data-id'),'93');
+  await find('#reset').click();
+  assert.equal(await proof.inputValue(),'');
   await kind('all').click();
   await find('#query').fill('保证金');
   assert.ok(await find('.item').count()>1);
@@ -81,6 +131,7 @@ try{
   assert.equal(await find('#versions li').count(),options.length-1);
   assert.ok(options.includes('R14 至 R15'));
   assert.ok(options.includes('R15 至 R16'));
+  assert.ok(options.includes('R16 至 R17'));
   await find('#interval').selectOption({label:'R15 至 R16'});
   assert.deepEqual((await numbers()).slice(0,2),['72 → 64','8']);
   const completedChanges=Number((await kind('revised').innerText()).split(' ').at(-1));

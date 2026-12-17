@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {parseInventory,verifyOpenGroups,compareProgress,renderProgress} from '../tools/operations-progress.mjs';
+import {parseInventory,verifyOpenGroups,verificationRows,compareProgress,renderProgress} from '../tools/operations-progress.mjs';
 
 const note=name=>readFileSync(new URL('../notes/operations-'+name+'.md',import.meta.url),'utf8');
 const first=note('phase1-progress'),added=note('inventory-items'),index=note('inventory');
@@ -15,6 +15,26 @@ test('the 206 operations items are unique, consecutive and match the open groups
   const groups=verifyOpenGroups(index,rows);
   assert.equal(groups.size,rows.filter(row=>row.status!=='已完成').length);
   for(const row of rows)assert.equal(groups.has(row.id),row.status!=='已完成');
+});
+
+test('every open item has one verification note and resolved IDs cannot remain in the evidence table',()=>{
+  const groups=verifyOpenGroups(index,parseInventory(first,added));
+  const entries=verificationRows(index,groups);
+  assert.equal(entries.size,groups.size);
+  assert.deepEqual([...entries.keys()].sort((a,b)=>a-b),[...groups.keys()].sort((a,b)=>a-b));
+  for(const [id,{category,local,needed}] of entries) {
+    assert.ok(category.length&&local.length&&needed.length,id);
+    assert.notEqual(local,needed);
+  }
+  const start=index.indexOf('<a id="verification"></a>');
+  const doc=index.slice(start),row=doc.match(/^\| \d{2,3} \| .*$/m)?.[0];
+  assert.throws(()=>verificationRows(index.slice(0,start),groups),/缺失/);
+  if(row) {
+    assert.throws(()=>verificationRows(doc.replace(row,''),groups),/缺少核验说明/);
+    assert.throws(()=>verificationRows(doc.replace(row,row+'\n'+row),groups),/核验编号重复/);
+    assert.throws(()=>verificationRows(doc.replace(row,row.replace(/\d+/,'999')),groups),/不属于未结/);
+    assert.throws(()=>verificationRows(doc.replace(row,row.split('|').slice(0,4).join('|')+' |'),groups),/内容不全/);
+  }
 });
 
 test('a missing, duplicate, unmapped, misclassified or shifted row fails verification',()=>{
