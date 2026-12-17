@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**R19 本机更新，2026-12-17。** [构建和验收](operations-same-account-handoff.md#ops-r19-local)。与 R18 相比，197 补核本机创建和取消的结果。完成 142，未结 64。15 个对照区间可在随包进度页查阅。
+
 **本机复查，2026-12-17。** [同一模拟账号](operations-same-account-handoff.md#ops-preview-pair)交叉核对 45、83、87、89、90。按网站备注和实际店名核对同一站点。实体机与原站结果仍待核实，计数不变。
 
 **第六十一批，2026-12-17。** [197 模拟排期失联](operations-same-account-handoff.md#ops-time-receipts)。核对后拒绝相同编号的迟到请求。实际平台执行结果待核。完成 142 项，未结 64 项。
