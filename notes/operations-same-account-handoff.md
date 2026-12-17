@@ -1,5 +1,13 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-sample-grants"></a>
+
+## 2026-12-18 · 模拟广告连接和素材接收时限
+
+- 接续 `ece9faf`。依据[广告页](https://vi.91jiguang.com/tk/ads)的一小时提示复查[广告户单独连接与断开](#ops-ad-connections)。本机在读取候选账户和确认变更时核对原网页登录。写入前后均检查时限。连接一小时内未完成返回 409，断开期间登录到期返回 401。没有更新账户范围或版本，未连接到平台。原站共享授权的影响和撤销权限仍待核。
+- 对照[发布页](https://vi.91jiguang.com/tk/ads/publish)与[更新记录](https://www.91jiguang.com/changelog?product=hub)。延续本机文件限制、取消和重试。接收器只计字节数，核实格式和长度后再次检查原登录。在最后一次检查期间到期也不返回传输成功，不保留素材。未测试平台接收、远程保存或清理。
+- 星轨网页 24 小时是既有本机时限。没有据此推断原版网站的会话。见[验收](ui-acceptance-checklist.md#ops-sample-grants)与[专项](operations-phase1-progress.md#review-sample-grants)。
+
 <a id="ops-penalty-login"></a>
 
 ## 2026-12-18 · 处罚商品补查期间的设备登录

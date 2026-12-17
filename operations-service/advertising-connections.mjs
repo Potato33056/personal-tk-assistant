@@ -61,11 +61,16 @@ export async function createAdConnections(db,now) {
     }else fail(400,'请核对模拟广告账户。');
     const update=await db.transaction(async tx=>{
       const {rows:[auth]}=await tx.query('SELECT expires_at FROM operations_sessions WHERE digest=$1 FOR SHARE',[session]);
-      const stamp=now();
-      if(!auth||auth.expires_at<=stamp)fail(401,'请重新登录星轨。');
-      if(deadline!==undefined&&stamp>=deadline)fail(409,'模拟连接已结束或超过一小时，请重新连接。');
+      const checkAccess=()=>{
+        const stamp=now();
+        if(!(auth?.expires_at>stamp))fail(401,'请重新登录星轨。');
+        if(deadline!==undefined&&stamp>=deadline)fail(409,'模拟连接已结束或超过一小时，请重新连接。');
+      };
+      checkAccess();
       const {rows:[item]}=await tx.query(`UPDATE operations_ad_sample_scope SET revision=revision+1,active=$1
         WHERE singleton=1 AND revision=$2 RETURNING revision,active`,[next,revision]);
+      // Waiting for the account row can outlast either the login or the consent.
+      checkAccess();
       if(!item)changed();
       return item;
     });

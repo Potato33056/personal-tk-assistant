@@ -609,8 +609,8 @@ export async function createOperationsService({db, webOrigin, username, password
       if (req.method !== 'POST') throw fail(405, '请求方法不支持。');
       if(localPublishing&&(pathname==='/api/v1/publishing/video'||pathname==='/api/v1/publishing/cover')){
         return json(200,await receiveSample(req,pathname.endsWith('/cover'),async()=>{
-          const session=await db.query('SELECT 1 FROM operations_sessions WHERE digest=$1 AND expires_at>$2',[hash(cookie),now()]);
-          return session.rows.length===1;
+          await checkSession(db,false,hash(cookie),now);
+          return true;
         }));
       }
       const input = await body(req);
@@ -622,8 +622,7 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if(adAccess&&pathname==='/api/v1/advertising/connection'){
         const session=hash(cookie);
-        const active=await db.query('SELECT 1 FROM operations_sessions WHERE digest=$1 AND expires_at>$2',[session,now()]);
-        if(!active.rows.length)throw fail(401,'请重新登录星轨。');
+        await checkSession(db,false,session,now);
         return json(200,await adAccess.change(input,session));
       }
       const adRevision=req.headers['x-xinggui-sample-revision'];

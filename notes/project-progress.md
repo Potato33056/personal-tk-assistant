@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-18 · 总表 29、30、35。** [第九十五批 · 广告账户确认和媒体接收](operations-same-account-handoff.md#ops-sample-grants)。一小时内未完成的模拟连接不改变账户。断开、接收视频或封面时复查登录状态。
+
 **2026-12-18 · 总表 29、30、32。** [第九十四批 · 处罚商品补查](operations-same-account-handoff.md#ops-penalty-login)。核对等待店铺和批量保存时的设备登录，过期保留原明细与待核对编号。
 
 **2026-12-18 · 总表 17、18、24、29、30、33。** [第九十三批 · 选品的货源与收藏](operations-same-account-handoff.md#ops-selection-quotes)。仅在本机模拟榜单上，改价不沿用旧利润，收藏或取消期间登录到期则撤回变更。没有查原站榜单或消耗查询额度。

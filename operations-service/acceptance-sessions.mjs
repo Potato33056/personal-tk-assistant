@@ -127,6 +127,35 @@ test('84/176/182/194/203: simulated selection, ad and video reads cannot finish 
   }
 });
 
+for(const [route,input,type] of [
+  ['advertising/connection',{action:'begin',revision:0}],
+  ['publishing/video',{},'video/mp4'],
+  ['publishing/cover',{},'image/jpeg']
+]){
+  test('84/182/196/199: expiry during the final login check blocks '+route,async t=>{
+    const f=await fixture(t,{origin:'http://127.0.0.1:18704',publishSamples:true,adsSamples:true});
+    const first=await f.website();
+    f.advance(day-1);
+    const other=await f.website();
+    // The loopback receiver counts bytes only. The fixture encodes {} as two bytes.
+    const headers=web=>type?{...web,'content-type':type,'content-length':'2'}:web;
+    const query=f.db.query.bind(f.db);
+    let checks=0;
+    t.mock.method(f.db,'query',async (...args)=>{
+      const result=await query(...args);
+      if(String(args[0]).includes('FROM operations_sessions')&&++checks===2)f.advance(1);
+      return result;
+    });
+    const old=await f.request(route,headers(first),input,[200,401]);
+    assert.equal(checks,2);
+    assert.equal(old.status,401);
+    assert.deepEqual(Object.keys(old.data),['error']);
+    const {data}=await f.request(route,headers(other),input);
+    if(type)assert.deepEqual(data,{sample:true,received:2,type});
+    else assert.equal(data.choices.length,5);
+  });
+}
+
 test('84/93/142/153: the last in-memory file check can expire while waiting for its result',async t=>{
   let prepared=false;
   const bytes=Buffer.from('test-data');

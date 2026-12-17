@@ -51,6 +51,36 @@ test('182: consent exists only for local ad fixtures and authenticated websites'
   await post(begin(0),401);
 });
 
+for(const action of ['confirm','disconnect']){
+  test('182/193: '+action+' rolls back if its deadline is reached during the account update',async t=>{
+    const {f,post}=await sample(t);
+    const ticket=await post(begin(0));
+    const connecting=action==='confirm';
+    const input=connecting?confirm(ticket,['8201']):drop('8101',0);
+    f.advance((connecting?3600000:86400000)-1);
+    const another=await f.website();
+    const transaction=f.db.transaction.bind(f.db);
+    let writes=0;
+    t.mock.method(f.db,'transaction',fn=>transaction(tx=>fn({...tx,async query(...args){
+      const result=await tx.query(...args);
+      if(String(args[0]).includes('UPDATE operations_ad_sample_scope')&&++writes===1)f.advance(1);
+      return result;
+    }})));
+    const denied=await post(input,connecting?409:401);
+    assert.equal(writes,1);
+    assert.deepEqual(Object.keys(denied),['error']);
+    const read=async()=>(await f.request('overview',another)).data.sampleAdScope;
+    const expected={revision:0,ids:all};
+    assert.deepEqual(await read(),expected);
+    if(connecting)await post(input,409);
+    await f.restart();
+    assert.deepEqual(await read(),expected);
+    const retry=connecting?confirm(await post(begin(0),200,another),['8201']):input;
+    await post(retry,200,another);
+    assert.deepEqual(await read(),{revision:1,ids:connecting?[...all,'8201']:all.slice(1)});
+  });
+}
+
 test('182: reject expired consent, switch of session, cancellation and duplicate confirmation',async t=>{
   const {post,scope,second,f}=await sample(t);
   const pending=await post(begin(0));

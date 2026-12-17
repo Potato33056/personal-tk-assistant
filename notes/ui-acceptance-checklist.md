@@ -4,6 +4,14 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-sample-grants"></a>
+
+## 2026-12-18 · 广告与发布的时限核对
+
+- [交接](operations-same-account-handoff.md#ops-sample-grants)。在临时数据库把时钟从到期前 1 毫秒推进到到期。`reports/ops-1216-paired/t106-before.log` 记录原先 5 处错误成功。`t106-fixed.log` 验证获取候选账户、确认、断开、视频和封面均拒绝。重建服务前后都保留原四户和版本 0，另一有效登录可以操作。
+- `t106-all-related.log` 119 项，`t106-browser.log` 46 项通过，无跳过。联验更换账户、键盘取消、旧窗口与回执丢失、恢复四户和跨币种计划。另验取消视频、换片、选帧、上传封面、话题、三种来源、音乐、定时、模拟直发和带图导出。外观切换保留筛选和选择。沿用原页面布局。
+- 浏览器证据在 `reports/operations-advertising-gmM4sc` 与 `reports/operations-publishing-9JUkUm`。`reports/ops-1215-inventory/batch105` 复核 206 项与工作簿。没有提交真实授权或发布。
+
 <a id="ops-penalty-login"></a>
 
 ## 2026-12-18 · 补查工单和保存商品期间的设备登录
