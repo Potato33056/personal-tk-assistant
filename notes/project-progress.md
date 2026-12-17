@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29、30、32。** [R22 本机测试整包](operations-same-account-handoff.md#ops-r22-local)已验违规处理说明、店名检索、品牌来源和商品图指纹。源提交 628a3dc。仅本机，未更改广州及比特 R5。
+
 **2026-12-17 · 总表 29。** [第七十批，资金与到账时间](operations-same-account-handoff.md#ops-funds-card-rates)。已核八店 85 笔回款和三卡汇率，修正示例在月界的时间误差。晚于 R22，真实取价和历史仍待核。
 
 **2026-12-17 · 总表 29、30、32。** [第六十九批，主图指纹](operations-same-account-handoff.md#ops-fingerprint-status)。按官网演示逐行核对 219 件。旧算法及不完整缓存按图重算，保留增量、原回执和风险等级。晚于 R21。
