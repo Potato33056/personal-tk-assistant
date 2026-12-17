@@ -1,6 +1,7 @@
 // Short preflight by default. --natural also waits for the unmodified 900-minute
 // Chrome alarms. No time travel, remote device option or real merchant traffic.
 // --five runs the separate shared-account concurrency test on this computer.
+// --account-ui exercises the personal-center forms in each temporary profile.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
@@ -16,13 +17,15 @@ import {checkFiveProfiles} from '../tests/operations-five-profiles.mjs';
 
 const natural=process.argv.includes('--natural');
 const five=process.argv.includes('--five');
-assert.ok(process.argv.slice(2).every(s=>s==='--natural'||s==='--five')&&!(natural&&five),
+const accountUI=process.argv.includes('--account-ui');
+assert.ok(process.argv.slice(2).every(s=>s==='--natural'||s==='--five'||s==='--account-ui')&&!(natural&&five),
   'Run the two-profile alarm and the five-profile concurrency scenarios separately');
 const minute=60_000;
 assert.equal(HEALTH_SYNC_INTERVAL,900*minute);
 const root=fileURLToPath(new URL('../',import.meta.url));
 const reports=path.join(root,'reports');
 const executablePath=testChromeExecutable(reports);
+await fs.mkdir(reports,{recursive:true});
 const directory=await fs.mkdtemp(path.join(reports,'operations-clock-'));
 const output=path.join(directory,'result.json');
 const account={username:'local-clock',password:randomUUID()};
@@ -35,7 +38,7 @@ const devices=[
     {region:'VN',id:'9007199254740993004',score:208}
   ]:[])
 ].map(device=>({...device,origin:'https://seller-'+device.region.toLowerCase()+'.tiktok.com'}));
-const report={mode:five?'five-profiles':natural?'natural':'preflight',profiles:devices.length,
+const report={mode:five?'five-profiles':natural?'natural':'preflight',profiles:devices.length,accountUI,
   physicalComputers:1,started:Date.now(),checks:[],events:[]};
 const alarm='operations-health-sync';
 const record=(type,region='',details={})=>report.events.push({at:Date.now(),type,region,...details});
@@ -164,7 +167,23 @@ async function setup(d) {
     assert.equal(result?.ok,true,result?.error || type);
     return result.data;
   };
-  const login=()=>send('LOGIN',{origin,...account});
+  const form=control.locator('[data-ops-login]');
+  const logout=control.locator('[data-ops-action=logout]');
+  const login=async()=>{
+    if(!accountUI)return send('LOGIN',{origin,...account});
+    await form.waitFor();
+    assert.equal(await form.locator('[name=password]').inputValue(),'');
+    await form.locator('[name=origin]').fill(origin);
+    await form.locator('[name=username]').fill(account.username);
+    await form.locator('[name=password]').fill(account.password);
+    await form.locator('button[type=submit]').click();
+    await logout.waitFor();
+    await control.locator('.ops-profile dd').filter({hasText:account.username}).waitFor();
+    const session=await send('CONNECTION');
+    assert.equal(session.authenticated,true);
+    assert.equal(session.origin,origin);
+    assert.equal(session.username,account.username);
+  };
   const times=()=>control.evaluate(async name=>{
     const data=await chrome.storage.local.get(null);
     const setting=Object.entries(data).find(([key])=>key.startsWith('operationsHealth:'))?.[1];
@@ -196,7 +215,13 @@ async function setup(d) {
   assert.ok(initial.nextSyncAt>Date.now() && initial.lastSentAt && initial.checkedAt);
   // A new login schedules its own regular alarm. Give it a margin after
   // binding, so the first periodic check occurs beyond this site's due time.
-  await send('LOGOUT');
+  if(accountUI){
+    await logout.click();
+    await control.locator('[data-ops-action=confirm-logout]').click();
+    await form.waitFor();
+    assert.equal((await send('CONNECTION')).authenticated,false);
+    assert.equal(await form.locator('[name=password]').inputValue(),'');
+  }else await send('LOGOUT');
   return {visit,times,send,login,d,initial};
 }
 
@@ -322,6 +347,12 @@ try{
   if(five)await checkFiveProfiles({stations,before,saved,checkReads,checkpoint,db});
   else await checkpoint('Both profiles share two snapshots. Merchant tabs closed, periodic alarms scheduled at 900 minutes');
   if(natural)await naturalChecks(stations,before);
+  if(accountUI){
+    const attempts=report.events.filter(e=>e.type==='POST login');
+    assert.equal(attempts.length,2*devices.length+(five?1:0));
+    assert.ok(attempts.every(e=>e.status===200));
+    await checkpoint('Account UI: '+attempts.length+' expected sign-ins, no extra sign-ins or failed submissions');
+  }
   report.passed=true;
 }catch(error){
   report.error=error.stack;

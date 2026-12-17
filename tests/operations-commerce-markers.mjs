@@ -1,14 +1,25 @@
 import assert from 'node:assert/strict';
+import {setTimeout as wait} from 'node:timers/promises';
 import {openCommerceWebsite} from './operations-commerce-website.mjs';
 import {sites} from './operations-commerce-seller.mjs';
 
 // Use the signed-in website and the actual local account service. Intercept
 // only the response being lost, after the service has persisted the change.
-export async function checkDepositMarkers({context,origin,account,directory,checkpoint,report}) {
+export async function checkDepositMarkers({context,origin,account,directory,checkpoint,report,crossMinute=false}) {
   const {page,el,shot,open,count}=await openCommerceWebsite({context,origin,account,directory});
   page.setDefaultTimeout(9000);
   const actions=()=>report.calls.filter(c=>c.path==='finance/mark').map(c=>c.status);
   const rows='.money-stores > table > tbody > tr';
+  // Re-reading after a lost receipt can advance a relative time label. Compare
+  // its absolute timestamp, the site and the rest of the row including controls.
+  const savedRows=()=>el(rows).evaluateAll(list=>list.map(row=>{
+    const copy=row.cloneNode(true);
+    const clock=copy.querySelector('time[title]');
+    const control=copy.querySelector('[data-money-mark]');
+    if(!clock?.title||!clock.textContent.trim()||!control?.dataset.moneyMark)throw new Error('Missing sync time or site');
+    clock.textContent=clock.title;
+    return {site:control.dataset.moneyMark,disabled:control.disabled,cells:[...copy.cells].map(c=>c.textContent)};
+  }));
   const row=(p,site)=>p.locator(rows).filter({hasText:site.name});
   const [th,us]=sites;
   const control=(p,site)=>row(p,site).locator('[data-money-mark]');
@@ -27,7 +38,9 @@ export async function checkDepositMarkers({context,origin,account,directory,chec
   };
   await open('/deposits');
   await count(rows,2);
-  const before=await el(rows).allTextContents();
+  const before=await savedRows();
+  const elapsed=()=>el(rows+' time').allTextContents();
+  const labels=await elapsed(),started=Date.now();
   const active=control(page,th);
   assert.equal(await active.innerText(),'标记已提取');
   await active.click();
@@ -130,11 +143,16 @@ export async function checkDepositMarkers({context,origin,account,directory,chec
   assert.ok(await active.isDisabled());
   assert.deepEqual(actions(),[200,409,200]);
   await shot('marker-lost-reply');
+  if(crossMinute)await wait(Math.max(0,started+61_000-Date.now()));
   await refresh(page);
   await count(rows,0);
   await filter(page,'');
   await count(rows,2);
-  assert.deepEqual(await el(rows).allTextContents(),before);
+  assert.deepEqual(await savedRows(),before);
+  if(crossMinute){
+    assert.notDeepEqual(await elapsed(),labels);
+    await checkpoint('Relative labels advanced, site keys, absolute sync times, amounts and controls stayed identical.');
+  }
   assert.equal(await active.innerText(),'标记已提取');
   assert.deepEqual(actions(),[200,409,200]);
   await checkpoint('Dismiss and Esc are read-only. Second tab conflicts. Lost cancellation reply blocks writes until re-read, no replay or cross-site change.');

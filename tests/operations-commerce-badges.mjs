@@ -130,6 +130,35 @@ export async function checkCommerceBadges({account,actions,checkpoint,context,co
   await expectBadge(b,origin,'medium','标题相似',true);
   assert.equal(actions(calls,'products/risks').length,0);
   await checkpoint('Both open tabs cleared on disable and reused their own authorized cache after re-enable.');
+  {
+    // Simulate leaving both seller tabs open across Personal Center logout.
+    // The same numeric product ID must still resolve to each site's own risk.
+    const beforeLogin=report.calls.length;
+    await control.locator('[data-ops-action=logout]').click();
+    await control.locator('[data-ops-action=confirm-logout]').click();
+    const form=control.locator('[data-ops-login]');
+    await form.waitFor();
+    assert.equal(await form.locator('[name=password]').inputValue(),'');
+    for (const page of [a,b]) {
+      await page.locator(selector+',.tk-risk-summary').first().waitFor({state:'detached'});
+    }
+    assert.equal(actions(beforeLogin,'logout').length,1);
+    assert.equal(actions(beforeLogin,'login').length,0);
+    assert.equal(actions(calls,'products/risks').length,0);
+    await form.locator('[name=origin]').fill(origin);
+    await form.locator('[name=username]').fill(account.username);
+    await form.locator('[name=password]').fill(account.password);
+    await form.locator('button[type=submit]').click();
+    await control.locator('[data-ops-action=logout]').waitFor();
+    await expectBadge(a,origin,'high','图片相似',false);
+    await expectBadge(b,origin,'medium','标题相似',true);
+    assert.equal(actions(beforeLogin,'login').length,1);
+    assert.ok(actions(beforeLogin,'shops/status').length>=2);
+    assert.equal(actions(calls,'products/risks').length,0);
+    assert.deepEqual(await cache(control,th),pending);
+    assert.deepEqual(await cache(control,us),regular);
+    await checkpoint('Personal Center logout cleared both seller tabs. A single sign-in rechecked grants and restored each site without a scan.');
+  }
   if (!natural) {
     // A second device turns off the owner's shared preference. Do not poll.
     // The next ordinary settings read in this extension confirms the change.

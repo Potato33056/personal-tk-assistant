@@ -32,9 +32,10 @@ const metricsOnly = process.argv.includes('--metrics-only');
 const badges = process.argv.includes('--badges');
 const limits = process.argv.includes('--limits');
 const partial = process.argv.includes('--partial');
-const markers=process.argv.includes('--markers');
+const crossMinute=process.argv.includes('--marker-minute');
+const markers=process.argv.includes('--markers')||crossMinute;
 const silent=process.argv.includes('--silent');
-assert.ok(process.argv.slice(2).every(arg=>['--natural','--metrics-only','--badges','--limits','--partial','--markers','--silent'].includes(arg))&&
+assert.ok(process.argv.slice(2).every(arg=>['--natural','--metrics-only','--badges','--limits','--partial','--markers','--marker-minute','--silent'].includes(arg))&&
   [badges,limits,partial,markers,metricsOnly,silent].filter(Boolean).length<=1&&!((partial||markers||silent)&&natural)&&
   (!metricsOnly||natural),
   'Use one paired scenario at a time');
@@ -336,7 +337,7 @@ try {
     await verifyInitial();
     const start = report.reads.length;
     const snapshots = await Promise.all(sites.map(saved));
-    if(markers)await checkDepositMarkers({context,origin,account,directory,checkpoint,report});
+    if(markers)await checkDepositMarkers({context,origin,account,directory,checkpoint,report,crossMinute});
     else await checkCommerceWebsite({context,origin,account,directory,checkpoint});
     assert.equal(report.reads.length,start);
     assert.deepEqual(await Promise.all(sites.map(saved)),snapshots);
