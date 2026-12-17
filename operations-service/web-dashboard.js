@@ -93,8 +93,8 @@ function filters({view:v, shops, active, metrics, demo}) {
   };
   const shopSelect = () => shopPicker(shops,v.shop);
   const terms = values => values.filter(Boolean).map(value => [value,value]);
-  const searchLabel = isRecord ? '类型 / 原因 / 商品或记录 ID' : '备注、店名、店码、站点或 ID';
-  const placeholder = isRecord ? '类型/原因/商品或记录 ID' : '备注/店名/店码/站点/ID';
+  const searchLabel = isRecord ? '类型、原因、店名、备注、店铺 ID、商品 ID 或记录 ID' : '备注、店名、店码、站点或 ID';
+  const placeholder = isRecord ? '类型/原因/店名/备注/ID' : '备注/店名/店码/站点/ID';
   const chosen = v.page==='shops' && v.shop && shops.find(shop=>shop.key===v.shop);
   const pin=chosen?`<label class="web-check web-pinned"><input type="checkbox" checked data-shop-pin>只看 ${e(shopName(chosen))} · ${e(chosen.region)}</label>`:'';
   const status = select('status','违规与差评同步',Object.entries(states));

@@ -37,14 +37,20 @@ export function summaryTimes(shop) {
   }
   return rows.length ? `<h3>分项同步时间</h3><dl>${rows.join('')}</dl>` : '';
 }
-function menu(shop) {
-  return `<p>${e(officialName(shop))} · ${e(regionName(shop))} · ID ${e(shop.sellerId)}${shopCode(shop) ? ' · 店码 '+e(shopCode(shop)) : ''}</p>
-    <div class="web-links"><a href="${shopLink(shop,'violations')}">违规记录</a>
-    <a href="${shopLink(shop,'health')}">健康分与差评</a>
-    <a href="${e(pageUrl('deposits',{shop:shop.key,withdraw:'all'}))}">保证金管理</a>
-    <a href="${shopLink(shop,'funds')}">在途资金</a>
-    <a href="${shopLink(shop,'products')}">侵权商品</a>
-    <a href="${e(pageUrl('shops',{shop:shop.key,shelved:shop.shelved?'1':''}))}">店铺管理</a></div>${summaryTimes(shop)}`;
+function menu(shop,current) {
+  const destinations=[
+    ['violations','违规记录'],['health','健康分与差评'],['deposits','保证金管理',{withdraw:'all'}],
+    ['funds','在途资金与回款'],['products','侵权商品'],['shops','店铺管理',{shelved:shop.shelved?'1':''}]
+  ];
+  let same='';
+  const links=[];
+  for(const [page,label,options] of destinations){
+    const href=e(pageUrl(page,{shop:shop.key,...options}));
+    if(page===current)same=`<a class="web-shop-here" href="${href}">本页只看这家店</a>`;
+    else links.push(`<a href="${href}">${label}</a>`);
+  }
+  return `<p>${e(officialName(shop))} · ${e(regionName(shop))} · ID ${e(shop.sellerId)}${shopCode(shop) ? ' · 店码 '+e(shopCode(shop)) : ''} ${same}</p>
+    <div class="web-links">${links.join('')}</div>${summaryTimes(shop)}`;
 }
 
 function penaltyItems(products) {
@@ -346,7 +352,16 @@ export function handleDetails(host,scope,button) {
   const {opsShop,opsRecord,opsStore,opsHealth,opsReviews,shopReviews} = button.dataset;
   const shop = scope.stores.find(s=>s.key === (opsShop || opsStore || opsHealth || opsReviews || shopReviews));
   if (!shop) return;
-  if (opsShop) openDialog(host,button,shopName(shop)+' · 店铺详情',menu(shop),'menu');
+  if (opsShop) {
+    const dialog=openDialog(host,button,shopName(shop)+' · 店铺详情',menu(shop,scope.view.page),'menu');
+    dialog.id='web-dialog-menu';
+    button.setAttribute('aria-controls',dialog.id);
+    button.setAttribute('aria-expanded','true');
+    dialog.addEventListener('close',()=>{
+      button.setAttribute('aria-expanded','false');
+      button.removeAttribute('aria-controls');
+    },{once:true});
+  }
   if (opsHealth) openHealth(host,button,scope,shop);
   if (opsRecord) {
     const record = records(shop,'violations').find(r=>String(r.record_id) === opsRecord);

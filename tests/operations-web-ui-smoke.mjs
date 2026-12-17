@@ -1740,6 +1740,53 @@ try {
   await pendingDemo.click();
   await expectPath('/tk/violations', {appeal: 'pending'});
   assert.equal(await demoRecords.count(), 15);
+  {
+    const destinations=['violations','health','deposits','funds','products','shops'];
+    for(const target of destinations){
+      await open('/tk/'+target);
+      const button=el('tbody [data-ops-shop]:visible').first();
+      await shown(button);
+      const key=await button.getAttribute('data-ops-shop');
+      assert.equal(await button.getAttribute('aria-expanded'),'false');
+      await button.focus();
+      await page.keyboard.press('Enter');
+      const dialog=activeDialog();
+      await shown(dialog);
+      assert.equal(await button.getAttribute('aria-expanded'),'true');
+      assert.equal(await button.getAttribute('aria-controls'),await dialog.getAttribute('id'));
+      const links=await dialog.locator('.web-links a').evaluateAll(nodes=>nodes.map(a=>a.href));
+      assert.deepEqual(links.map(href=>new URL(href).pathname),destinations.filter(s=>s!==target).map(s=>'/tk/'+s));
+      const here=dialog.locator('a.web-shop-here');
+      const url=await here.getAttribute('href');
+      assert.equal(new URL(url,origin).pathname,'/tk/'+target);
+      for(const href of links.concat(url))assert.equal(new URL(href,origin).searchParams.get('shop'),key);
+      if(target==='violations'){
+        await capture('violation-shop-links');
+        await here.click();
+        await expectPath('/tk/violations',{shop:key});
+        assert.deepEqual([...new Set(await demoSites())],[key]);
+      }else{
+        await page.keyboard.press('Escape');
+        await hidden(activeDialog());
+        assert.equal(await button.getAttribute('aria-expanded'),'false');
+        assert.equal(await button.getAttribute('aria-controls'),null);
+        assert.equal(await button.evaluate(b=>document.activeElement===b),true);
+      }
+    }
+    await open('/tk/violations');
+    const search=filters('keyword');
+    for(const [keyword,count] of [['北美家居',6],['野径家居',6],['EX-US',0],['新加坡',0],['海风百货',10]]){
+      await search.fill(keyword);
+      await search.press('Enter');
+      assert.equal(await demoRecords.count(),count,keyword);
+    }
+    await page.goBack();
+    await expectPath('/tk/violations',{keyword:'新加坡'});
+    assert.equal(await demoRecords.count(),0);
+    await resetFilters();
+    assert.equal(await demoRecords.count(),20);
+    checks.push('93、115 违规可查原名和备注，选店菜单只列另外五页，本页单店筛选保留，回退和重置不发写请求');
+  }
   await open('/tk');
 
   await reviewsCard.click();

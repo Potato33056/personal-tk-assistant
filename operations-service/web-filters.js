@@ -133,6 +133,9 @@ function filterViolations(metrics, view, now) {
   // The seller snapshot can omit the product number. Only the verified
   // links on this same site may supply it. Never join sites by ticket ID.
   const matches=new Map();
+  // The public record search also matches the store's original name,
+  // remark and number. The country and ShopCode stay in their own filters.
+  const shopMatches=new Map();
   const rows = due.filter(({record:r,shop}) => {
     const created = time(r,'create_time');
     if (view.period && !(created > 0 && created >= now - Number(view.period) * day && created <= now)) return false;
@@ -140,6 +143,9 @@ function filterViolations(metrics, view, now) {
     if (view.appeal === 'pending' ? !isPending(r) : view.appeal && appealFilterLabel(r) !== shortLabel(view.appeal)) return false;
     if (view.punishment && !matchesPenalty(r,view.punishment))return false;
     if (view.reason && r.reason !== view.reason) return false;
+    if(!term)return true;
+    if(!shopMatches.has(shop))shopMatches.set(shop,contains(term,[officialName(shop),shop.remark,shop.sellerId]));
+    if(shopMatches.get(shop))return true;
     if(contains(term, [r.type, r.violation_type, r.reason, r.product_id, r.record_id]) ||
         contains(term,[violationCategory(r)]))return true;
     if(r.product_id || !shop.penaltyProducts?.length)return false;

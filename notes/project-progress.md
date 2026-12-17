@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [第六十七批，违规记录的店铺检索](operations-same-account-handoff.md#ops-violation-shop-search)。可按原名、备注、店铺编号查违规，六页可按店互跳，已提交的条件控制星轨样表。晚于 R21。
+
 **2026-12-17 · 总表 29。** [R21 本机模拟整包](operations-same-account-handoff.md#ops-r21-local)包含页码、资金明细排序、模拟店星轨样表。构建点 76d1f89。第六十六批违规详情晚于此包。
 
 **2026-12-17 · 总表 29。** [第六十六批，违规处理建议](operations-same-account-handoff.md#ops-violation-advice)。按 42 条演示核对 18 种代码与 5 类建议，保留申诉原值、商品清单和来源边界。晚于 R21，完成 142，未结 64。

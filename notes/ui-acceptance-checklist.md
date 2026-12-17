@@ -4,6 +4,14 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-violation-shop-search"></a>
+
+## 2026-12-17 · 店名检索和六页定位
+
+- 全量离线 1,441 项通过，无跳过。原名变更、备注更新、同号跨站、二十位店铺号、已搁置店、严重、期限及筛选交集通过。没有用原名或店号代替店铺站点键。
+- `node tests/operations-web-ui-smoke.mjs` 通过 37 项、421 组尺寸、132 张截图。六页用回车打开，逐项核对跳转顺序和店铺，退出恢复焦点和展开状态。核对本页只看、回退、空结果和重置。截图见 `reports/operations-web-ui/violation-shop-links.png`。
+- `node operations-service/acceptance-sheets.mjs` 共 5 项通过。本机模拟账号按美国店原名、备注和编号分别下载 6 条。未提交泰国店名时仍为美国 6 条，应用后改为泰国 10 条。店码无匹配时禁用，重置后 42 条。工作簿 206 项逐行一致。未在原站执行导出。[依据与范围](operations-same-account-handoff.md#ops-violation-shop-search)。
+
 <a id="ops-r21-local"></a>
 
 ## 2026-12-17 · R21 解压件复验

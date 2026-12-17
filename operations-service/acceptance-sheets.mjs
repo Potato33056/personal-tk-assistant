@@ -116,6 +116,26 @@ test('93, 142, 153 · signed simulated shops download only the displayed list, i
     await open('violations?dueDays=3&sort=deadline');
     await download('违规记录',(await ids()).length);
   });
+  await t.test('store keyword narrows every page of the simulated violation download, with a separate unsubmitted draft',async()=>{
+    await open('violations');
+    const input=p.locator('[name=keyword]');
+    for(const term of ['北美家居店','野径家居','99120000000000011']){
+      await input.fill(term);
+      await input.press('Enter');
+      assert.equal(await p.locator('[data-ops-record]').count(),6);
+      await input.fill('海风百货');
+      const rows=await download('违规记录',6);
+      assert.ok(rows.every(row=>row.includes('"US"')&&row.includes('北美家居店')&&!row.includes('海风百货')));
+    }
+    await input.press('Enter');
+    assert.equal(await p.locator('[data-ops-record]').count(),10);
+    assert.ok((await download('违规记录',10)).every(row=>row.includes('"TH"')));
+    await input.fill('DEMO-TH');
+    await input.press('Enter');
+    assert.ok(await button.isDisabled());
+    await p.locator('[data-ops-reset]').click();
+    assert.equal((await download('违规记录',42)).length,42);
+  });
   await t.test('deposit currency, in-transit amount, original currency and shelf filters',async()=>{
     await open('deposits?withdraw=all&sort=balance&direction=asc');
     await layout('deposits-light',1280,'light','standard');

@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第六十七批，2026-12-17。** [按店名查违规](operations-same-account-handoff.md#ops-violation-shop-search)复核 93、115、117、126。六个页面各自跳转另外五页，保留本页按店筛选。完成 142 项，未结 64 项。93 原站导出和 117 地区字段用途待核。
+
 **R21 本机更新，2026-12-17。** [使用和复验](operations-same-account-handoff.md#ops-r21-local)。构建点 76d1f89 包含第六十三至六十五批。206 项完成 142、未结 64。R8 起的 104 项中，40 项完成、53 项进展有变化、11 项记录未变。三张模拟店 CSV 已验，原版列和范围另核。
 
 **第六十六批，2026-12-17。** [违规详情与申诉原值](operations-same-account-handoff.md#ops-violation-advice)对应 50、72、88、125、126，关联 73、93、172。两站同号工单已验，原版补查清单与更多代码组合仍待核。125 保留部分实现。完成 142，未结 64。
@@ -287,6 +289,7 @@
 | [第六十四批](operations-phase1-progress.md#review-sample-sheets) | 142 | 64 | 0 | 模拟店可下载保证金、在途、违规星轨样表。原版列和导出范围仍待原件。 |
 | [第六十五批](operations-phase1-progress.md#review-finance-order) | 142 | 64 | 0 | 保证金、店铺和健康表头可恢复默认顺序，流水和退款单排序分别保留。 |
 | [第六十六批](operations-phase1-progress.md#review-violation-advice) | 142 | 64 | 0 | 逐行复核 42 张演示工单，区分五类处理建议、平台原文和申诉标记。 |
+| [第六十七批](operations-phase1-progress.md#review-violation-shop-search) | 142 | 64 | 0 | 违规记录可查店名、备注与店铺编号。六个店名菜单各保留另外五页，样表沿用已应用的筛选。 |
 
 <a id="remaining"></a>
 

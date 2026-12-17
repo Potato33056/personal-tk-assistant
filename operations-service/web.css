@@ -122,6 +122,7 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .operations .web-menu :is(.web-content,h2) { overflow-wrap: anywhere }
 .operations .web-menu dl { margin: 0; font-size: 13px; line-height: 20px }
 .operations .web-menu dd small { display: block }
+.operations .web-menu .web-shop-here { display: inline-block; margin-inline-start: 4px; color: var(--accent) }
 .operations .web-list :is(td,th) { padding-inline: 12px }
 .operations .web-list :is(td,th):first-child { padding-left: var(--web-pad) }
 .operations .web-list .operations-scroll { border-radius: 0 }

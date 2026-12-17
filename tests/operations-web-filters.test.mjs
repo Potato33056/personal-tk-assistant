@@ -20,6 +20,36 @@ function shop(sellerId, {violations = [], reviews = [], score = null, status = 2
   }};
 }
 
+test('93: violation keyword matches official name, remark or exact long store number within the selected sites',()=>{
+  const id='90071992547409930001';
+  const rows=[{record_id:'one',type:'服务指标',reason:'物流',appeal_status:1,create_time:now-day},
+    {record_id:'two',type:'严重违规',reason:'授权',appeal_status:6,create_time:now-12*day}];
+  const a=shop(id,{name:'历史名称',remark:'北岸一店',shopCode:'XG-999',violations:rows,
+    summary:{identity:{value:{shop_name:'Moon Lake'}}}});
+  const b=shop(id,{name:'other',region:'TH',remark:'东区',violations:[rows[0]]});
+  const c=shop('201',{name:'Moon Lake 已搁置',shelved:true,violations:[rows[1]]});
+  const search=(keyword,options={})=>scope([a,b,c],'violations',{keyword,...options});
+  for(const term of ['北岸','   MOON lake  ','moon L','一店']){
+    const match=search(term);
+    assert.deepEqual(ids(match),['one','two']);
+    assert.deepEqual(match.rows.map(row=>row.shop.key),[a.key,a.key]);
+    assert.equal(match.allMetrics.violations.length,3);
+  }
+  assert.equal(search(id).total,3);
+  assert.equal(search(id,{shop:id}).total,0);
+  assert.deepEqual(ids(search(id,{shop:b.key})),['one']);
+  assert.equal(search('北岸',{region:'TH'}).total,0);
+  assert.equal(search('北岸',{shop:b.key}).total,0);
+  assert.deepEqual(ids(search('北岸',{period:'7'})),['one']);
+  assert.deepEqual(ids(search('北岸',{kind:'severe',reason:'授权'})),['two']);
+  for(const term of ['历史名称','新加坡','XG-999','北岸一店 Moon Lake','申诉中','已搁置'])
+    assert.equal(search(term).total,0,term);
+  assert.deepEqual(ids(search('东区')),['one']);
+  b.remark='新备注';
+  assert.equal(search('东区').total,0);
+  assert.equal(search('新备注').total,1);
+});
+
 test('165/172 product lookup uses same-site tickets, also for older snapshots without product IDs',()=>{
   const product_id='9007199254740999001';
   const a=shop('101',{violations:[{record_id:'a'},{record_id:'b',product_id},{record_id:'c',product_id:'555'}],
