@@ -64,6 +64,7 @@ test('a shared seller grant keeps site snapshots, automatic clocks and ignore fl
   const origin = 'https://operations.invalid';
   const server = await createOperationsService({db, ...account, webOrigin: origin, now: () => now, fixtureMode: true});
   const parts = [];
+  let dropReceipt = false, dropped = 0;
   // Use the real service handler and database without opening a network port.
   t.mock.method(globalThis, 'fetch', (url, init = {}) => new Promise(resolve => {
     const target = new URL(url);
@@ -88,7 +89,15 @@ test('a shared seller grant keeps site snapshots, automatic clocks and ignore fl
     let options;
     server.emit('request', req, {
       writeHead(status, headers) {options = {status, headers};},
-      end(body) {resolve(new Response(body, options));}
+      end(body) {
+        if (dropReceipt && options.status === 200 && /\/sync\/(finish|batch)$/.test(target.pathname) &&
+            JSON.parse(body).saved === true) {
+          dropped++;
+          resolve(Promise.reject(new DOMException('signal timed out','TimeoutError')));
+          return;
+        }
+        resolve(new Response(body, options));
+      }
     });
   }));
   const login = await fetch(origin + '/api/v1/device/login', {method: 'POST', body: JSON.stringify(account)});
@@ -237,4 +246,27 @@ test('a shared seller grant keeps site snapshots, automatic clocks and ignore fl
   assert.equal(saved.violations.records.at(-1).record_id,'499');
   assert.equal(saved.reviews.records[0].review_id,'200');
   assert.equal(latest.find(s=>s.key===scope(th).key).snapshot.violations.records.length,1);
+
+  // Simulate loss of the reply *after* the actual database committed.
+  // A list refresh recovers the saved snapshot without posting again.
+  const refreshed = latest.find(s=>s.key===scope(th).key).snapshot;
+  const clock = Object.keys(local).find(k=>k.startsWith('operationsSync:') && k.includes('"US"'));
+  const confirmedAt = local[clock].lastSentAt;
+  const before = reads.length;
+  dropReceipt = true;
+  for (const many of [false,true]) {
+    now += 1000;
+    large = many;
+    await assert.rejects(request('OPERATIONS_SYNC',scope(us)),/未能确认本次同步结果.*刷新列表/);
+    assert.deepEqual(local[clock],{lastSentAt:confirmedAt,nextSyncAt:now+HEALTH_SYNC_INTERVAL});
+    const list = await shops();
+    const updated = list.find(s=>s.key===scope(us).key).snapshot;
+    assert.equal(updated.violations.records.length,many ? 400 : 1);
+    assert.equal(updated.violations.observedAt,now);
+    assert.deepEqual(list.find(s=>s.key===scope(th).key).snapshot,refreshed);
+    assert.equal((await auto()).skipped,'interval');
+  }
+  assert.equal(reads.length,before+2);
+  assert.equal(dropped,2);
+  assert.deepEqual(parts,[1,2,3,1,2,3]);
 });

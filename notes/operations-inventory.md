@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第八十六批，2026-12-17。** [手动同步与回执](operations-same-account-handoff.md#ops-manual-sync-receipt)复核 04、08、12、40、44、61、65、94。确认单次和分批保存后掉线均不自动重发，手机宽度及桌面已验。实体跨机和原站留存待核。142 项完成，64 项未结。
+
 **第八十五批，2026-12-17。** [多端列表与会话有效期](operations-same-account-handoff.md#ops-overview-session)复核 03、81～85。已验网页和插件到期前后、读取中途退出与同设备重登。原站期限和授权数据范围仍待核。142 项完成，64 项未结。
 
 **第八十四批，2026-12-17。** [窄屏导航和待办](operations-same-account-handoff.md#ops-mobile-menu)复核 86、95～98、100 和 205。官网访客 1024 与 1025 像素分界已核，星轨宽窄入口统一。尚未据此确认员工权限。142 项完成，64 项未结。
@@ -352,6 +354,7 @@
 | [第八十三批](operations-phase1-progress.md#review-legacy-fields) | 142 | 64 | 0 | 旧库、旧服务与共享导出沿用评价上传范围，本店保留原有查看与导出 |
 | [第八十四批](operations-phase1-progress.md#review-mobile-menu) | 142 | 64 | 0 | 窄屏从左侧展开菜单，大盘五行待办收紧间距。保留外观和桌面布局，员工权限待核 |
 | [第八十五批](operations-phase1-progress.md#review-session-overview) | 142 | 64 | 0 | 核对同账号多端和无插件登录。查询期间原会话退出、到期或被替换时不再交付旧列表 |
+| [第八十六批](operations-phase1-progress.md#review-manual-receipt) | 142 | 64 | 0 | 绑定和同步分开提示。已验数据库保存后丢回执，刷新可核对结果，未重复提交 |
 
 <a id="remaining"></a>
 

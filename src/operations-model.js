@@ -1,5 +1,7 @@
 export const HEALTH_SYNC_INTERVAL = 15 * 60 * 60 * 1000;
 export const HEALTH_BATCH_SIZE = 200;
+export const UNCONFIRMED_HEALTH_SYNC = '未能确认本次同步结果，请先刷新列表核对，避免重复提交。';
+export const UNCONFIRMED_BIND = '未能确认店铺绑定，请先刷新列表核对，避免重复提交。';
 export const OPERATIONS_SECTIONS = ['violations', 'reviews', 'score', 'stats'];
 export const GROUP_RISK_LABEL = 'RiskControl_GroupControl_GroupRisk_L2_01';
 // The source label identifies an observed violation, not its object, a

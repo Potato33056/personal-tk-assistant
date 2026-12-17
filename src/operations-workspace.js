@@ -1,5 +1,5 @@
 import {sendBackgroundMessage} from './background-message-retry.js';
-import {normalizeOperationsOrigin, operationsShopKey} from './operations-model.js';
+import {UNCONFIRMED_BIND, UNCONFIRMED_HEALTH_SYNC, normalizeOperationsOrigin, operationsShopKey} from './operations-model.js';
 import {operationsEscape as e, operationsSelection, renderOperationsOverview} from './operations-ui.js';
 
 // A deployment with a fixed website supplies its HTTPS origin here at packaging time.
@@ -7,10 +7,12 @@ import {operationsEscape as e, operationsSelection, renderOperationsOverview} fr
 const packagedOrigin = '';
 
 const syncStatus = {disabled: '请先开启店铺健康统计。', ignored: '当前店铺已忽略。', unbound: '当前店铺尚未授权，请重试。', interval: '当前店铺尚未到自动同步时间。'};
-function syncMessage(result = {}) {
+function syncMessage(result) {
+  if (!result) return UNCONFIRMED_HEALTH_SYNC;
   if (result.error) return result.error;
-  if (result.skipped) return syncStatus[result.skipped] || '';
-  if (!result.saved) return '同步未保存，请刷新列表核对。';
+  if (result.skipped) return Object.hasOwn(syncStatus,result.skipped) ? syncStatus[result.skipped] : UNCONFIRMED_HEALTH_SYNC;
+  if (result.saved === false) return '同步未保存，请刷新列表核对。';
+  if (result.saved !== true) return UNCONFIRMED_HEALTH_SYNC;
   const count = result.recordCount;
   const counted = Number.isSafeInteger(count) && count >= 0 && !result.problems?.includes('违规记录');
   if (result.problems?.length) {
@@ -94,11 +96,18 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   let confirmation = null, confirmLogout = false, showLogin = false, lastOrigin = '', lastUsername = '', isError = false;
   async function request(action, input = {}) {
     const start = generation;
-    const result = await sendBackgroundMessage({type: 'OPERATIONS_' + action, contextEpoch: epoch, ...input});
+    const uncertain = action === 'BIND' ? UNCONFIRMED_BIND : action === 'SYNC' ? UNCONFIRMED_HEALTH_SYNC : '';
+    let result;
+    try {result = await sendBackgroundMessage({type: 'OPERATIONS_' + action, contextEpoch: epoch, ...input});}
+    catch (error) {
+      // Chrome can close a channel after the worker has already received the request.
+      if (!uncertain || !/message (?:port|channel) closed|signal timed out/i.test(error.message)) throw error;
+      result = {ok:false,error:uncertain};
+    }
     if (!active() || (start !== generation && action !== 'LOGIN' && action !== 'LOGOUT')) {
       throw Object.assign(new Error('登录状态已变化，请刷新后再试。'), {stale:true});
     }
-    if (!result?.ok) throw Object.assign(new Error(result?.error || '运营中心请求失败。'), {status: result?.status});
+    if (result?.ok !== true) throw Object.assign(new Error(result?.error || uncertain || '运营中心请求失败。'), {status: result?.status});
     return result.data;
   }
   const accountRequest = (action, input = {}) => request(action, {
@@ -276,8 +285,11 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
     shareOverview();
   }
   const shopScope = shop => ({key: operationsShopKey(shop), bindingKey: shop.bindingKey});
-  async function refreshAfterSync(receipt) {
+  async function refreshAfterSync(result, bound = false) {
     const previous = account;
+    const detail = syncMessage(result);
+    const receipt = (bound ? '已绑定。' : '') + detail;
+    isError = detail === UNCONFIRMED_HEALTH_SYNC || !!result?.error || result?.saved === false;
     message = receipt;
     render();
     try {
@@ -350,7 +362,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         if (!active()) return;
         if (!alreadyBound) {confirmation = shop; break;}
         const result = await accountRequest('SYNC', shopScope(shop));
-        await refreshAfterSync(syncMessage(result));
+        await refreshAfterSync(result);
         break;
       }
       case 'cancel': confirmation = null; showLogin = confirmLogout = false; break;
@@ -358,8 +370,10 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         const pendingShop = confirmation;
         confirmation = null;
         render();
-        const result = await accountRequest('BIND', shopScope(pendingShop));
-        await refreshAfterSync('已绑定。' + syncMessage(result.sync));
+        const scope = shopScope(pendingShop);
+        const result = await accountRequest('BIND', scope);
+        if (result?.shop?.key !== scope.key) throw new Error(UNCONFIRMED_BIND);
+        await refreshAfterSync(result.sync, true);
         break;
       }
       case 'enable': {

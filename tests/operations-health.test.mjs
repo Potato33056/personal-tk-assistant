@@ -669,7 +669,8 @@ async function mountEnable(t,onShared){
       return ok({healthEnabled:state.enabled});
     }
     if(message.type==='OPERATIONS_CURRENT_SHOP')return ok({shop:fixture('本店'),alreadyBound:!state.firstBind});
-    if(message.type==='OPERATIONS_BIND')return ok({sync:state.sync});
+    if(state.transport && ['OPERATIONS_BIND','OPERATIONS_SYNC'].includes(message.type))return state.transport();
+    if(message.type==='OPERATIONS_BIND')return ok({shop:{key:message.key},sync:state.sync});
     if(message.type==='OPERATIONS_SYNC')return ok(state.sync);
     return {ok:false,error:'Unexpected request'};
   }}};
@@ -863,6 +864,45 @@ test('manual sync reports this attempt’s violation count only for saved, compl
     assert.match(host.innerHTML,expected);
     if(!result.saved||result.recordCount==null||result.problems?.includes('违规记录'))assert.doesNotMatch(host.innerHTML,/违规记录 \d+ 条/);
   }
+});
+
+test('44: ambiguous sync receipt cannot produce a success count, an unsaved claim or a blank message',async t=>{
+  const {host,state,click,requests}=await mountEnable(t);
+  await click('enable');
+  const cases=[{saved:'false',recordCount:9},{saved:1},null,{}, {skipped:'unknown'}, {skipped:'constructor'}];
+  for (const sync of cases) {
+    state.sync=sync;
+    await click('sync');
+    assert.match(host.innerHTML,/未能确认本次同步结果.*刷新列表/);
+    assert.doesNotMatch(host.innerHTML,/已同步|同步未保存|违规记录 \d+ 条|signal timed out/);
+  }
+  state.firstBind=true;
+  state.sync={error:'未能确认本次同步结果，请先刷新列表核对，避免重复提交。'};
+  await click('sync');
+  await click('bind');
+  assert.match(host.innerHTML,/已绑定。未能确认本次同步结果/);
+  assert.equal(requests.filter(r=>r.type==='OPERATIONS_SYNC').length,cases.length);
+  assert.equal(requests.filter(r=>r.type==='OPERATIONS_BIND').length,1);
+});
+
+test('44: closed message channel or absent worker reply never confirms a binding or repeats a write',async t=>{
+  const {host,state,click,requests}=await mountEnable(t);
+  await click('enable');
+  const cases=[()=>undefined,()=>{throw new Error('The message port closed before a response was received.');},
+    ()=>({ok:true,data:{}})];
+  for(const transport of cases) {
+    state.transport=transport;
+    state.firstBind=false;
+    await click('sync');
+    assert.match(host.innerHTML,/未能确认本次同步结果.*避免重复提交/);
+    state.firstBind=true;
+    await click('sync');
+    await click('bind');
+    assert.match(host.innerHTML,/未能确认店铺绑定.*避免重复提交/);
+    assert.doesNotMatch(host.innerHTML,/已绑定。|已同步|同步未保存/);
+  }
+  assert.equal(requests.filter(r=>r.type==='OPERATIONS_SYNC').length,cases.length);
+  assert.equal(requests.filter(r=>r.type==='OPERATIONS_BIND').length,cases.length);
 });
 
 test('manual sync receipt precedes the refresh and remains visible if only the list failed',async t=>{

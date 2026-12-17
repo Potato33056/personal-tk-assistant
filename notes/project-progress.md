@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [第八十六批，绑定与同步结果](operations-same-account-handoff.md#ops-manual-sync-receipt)。手动同步只在确认保存且违规完整时显示条数。已模拟服务写入成功后回执丢失，刷新能读回结果，实体跨机待验。
+
 **2026-12-17 · 总表 29。** [第八十五批，列表晚到与登录过期](operations-same-account-handoff.md#ops-overview-session)。服务和插件在交付概览前再次核对会话，防止换登录后收到旧列表。保留原账号时限、单向交接和独立退出，异机及原站规则待核。
 
 **2026-12-17 · 总表 29。** [第八十四批，窄屏导航和待办首屏](operations-same-account-handoff.md#ops-mobile-menu)。1024 像素及以下从左侧展开，宽屏恢复顶部或侧栏偏好。保留访客 13 页、登录 15 页和外部货盘。员工权限仍待核。

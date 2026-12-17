@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[手动同步提示](notes/operations-same-account-handoff.md#ops-manual-sync-receipt)把已绑定、同步已保存和结果待核对分开。遇到“未能确认”先刷新列表查看同步时间和明细。此项在 R24 之后更新。
+
 [列表读取与会话有效期](notes/operations-same-account-handoff.md#ops-overview-session)已核对退出、重登、查询中途过期与多端共用。无网页会话时可看访客演示，查看本人数据仍需网页登录。R24 之后修复，需配套服务和插件。
 
 [窄屏菜单与首页](notes/operations-same-account-handoff.md#ops-mobile-menu)在 1024 像素及以下从左上角展开，下滑可看插件同步说明。390 像素宽首屏可看五项待办。恢复宽屏后继续使用原有布局。此改动晚于 R24。

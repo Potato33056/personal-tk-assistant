@@ -39,7 +39,9 @@ function fixture(t) {
     }
     if (route === 'health' && init.body) state.enabled = JSON.parse(init.body).enabled;
     if (route === 'overview' && state.overview) return state.overview();
+    if (route === 'shops/status') return state.status();
     if (route === 'health' || route === 'overview') return Response.json({healthEnabled:state.enabled, shops:state.shops??[]});
+    if (route === 'shops/bind' && state.bind) return state.bind();
     if (route === 'shops/bind' && state.boundShop) return Response.json({shop:state.boundShop});
     if (route === 'sync/start') {
       state.starts++;
@@ -50,6 +52,7 @@ function fixture(t) {
     assert.equal(route, 'sync/finish');
     state.snapshot = JSON.parse(init.body).snapshot;
     state.finishes++;
+    if (state.finish) return state.finish();
     return Response.json({saved:true});
   });
   const bind = async () => {
@@ -100,7 +103,7 @@ test('74/75: old service responses are filtered before returning an overview to 
   assert.deepEqual(reply.shops,[{key:'a',snapshot:{score:{value:205},reviews:{...stale,records:[kept]}}},...f.shops.slice(1)]);
   assert.equal(f.reads,0);
   assert.equal(f.identityChecks,0);
-  f.boundShop=structuredClone(f.shops[0]);
+  f.boundShop={...structuredClone(f.shops[0]),...f.shop,key:operationsShopKey(f.shop)};
   f.boundShop.snapshot.reviews.records.push({review_id:'old-2',star_level:3,review_text:'discard'});
   const bound=await f.request('OPERATIONS_BIND',{key:operationsShopKey(f.shop),bindingKey:f.shop.bindingKey});
   assert.doesNotMatch(JSON.stringify(bound),/discard/);
@@ -148,6 +151,109 @@ function mixedRead(v, r) {
     }))
   }, readStatus:{score:true, stats:false, violations:{complete:true,total:v}, reviews:{complete:true,total:r}}};
 }
+
+const syncClock = f => Object.entries(f.local).find(([key])=>key.startsWith('operationsSync:'))?.[1];
+
+test('44: missing authorization receipt never offers first binding or a sync', async t => {
+  const f = fixture(t);
+  for (const body of [null,{}, {bound:'false'}, {bound:true,error:'invalid'}]) {
+    f.status = () => Response.json(body);
+    await assert.rejects(f.request('OPERATIONS_CURRENT_SHOP'),/未能确认授权状态/);
+  }
+  f.status = () => {throw new DOMException('signal timed out','TimeoutError');};
+  await assert.rejects(f.request('OPERATIONS_CURRENT_SHOP'),/未能确认授权状态/);
+  assert.equal(f.starts + f.reads + f.finishes,0);
+});
+
+test('44: bind receipt must identify the confirmed shop before any health read', async t => {
+  const f = fixture(t);
+  const key = operationsShopKey(f.shop);
+  const bind = () => f.request('OPERATIONS_BIND',{key,bindingKey:f.shop.bindingKey});
+  for (const body of [{},null,{shop:{...f.shop,key:'other'}},{shop:{...f.shop,key,region:'TH'}},
+      {shop:{...f.shop,key},error:'ambiguous'}]) {
+    f.bind = () => Response.json(body);
+    await assert.rejects(bind(), /未能确认店铺绑定.*刷新列表/);
+  }
+  f.bind = () => {throw new DOMException('signal timed out','TimeoutError');};
+  await assert.rejects(bind(), /未能确认店铺绑定.*刷新列表/);
+  f.bind = () => Response.json({error:'该授权已解除。'},{status:409});
+  await assert.rejects(bind(), {status:409,message:'该授权已解除。'});
+  assert.equal(f.starts + f.reads + f.finishes,0);
+  assert.equal(syncClock(f), undefined);
+  f.bind = () => Response.json({shop:{...f.shop,key}});
+  f.finish = () => {throw new TypeError('Failed to fetch');};
+  const result = await bind();
+  assert.equal(result.shop.key,key);
+  assert.match(result.sync.error,/未能确认本次同步结果.*刷新列表/);
+  assert.equal(f.reads,1);
+  assert.equal(f.finishes,1);
+});
+
+test('44: malformed start receipt cannot authorize a read or start a local timer', async t => {
+  const f = fixture(t);
+  for (const reply of [{},null,{sequence:'1'},{sequence:0},{sequence:1.5},{sequence:2,batchSize:200},
+      {sequence:2,batchId:'test',batchSize:42},{sequence:2,batchId:' ',batchSize:200},
+      {sequence:1,error:'invalid'},{sequence:1,skipped:'ignored'}]) {
+    f.start = () => Response.json(reply);
+    await assert.rejects(f.manual(), /未能确认同步请求/);
+  }
+  f.start = () => {throw new DOMException('signal timed out','TimeoutError');};
+  await assert.rejects(f.manual(), /未能确认同步请求/);
+  f.start = () => {
+    f.local.operationsAccountSession={...f.account,credential:'session-2'};
+    return Response.json({sequence:1});
+  };
+  await assert.rejects(f.manual(), {status:409});
+  assert.equal(f.reads + f.finishes,0);
+  assert.equal(syncClock(f), undefined);
+});
+
+test('44: no success receipt, last-sent time or automatic replay after ambiguous finish', async t => {
+  const f = fixture(t);
+  f.readResult = mixedRead(3,1);
+  const initial = f.time;
+  assert.equal((await f.manual()).recordCount,3);
+  const replies = [
+    ...[{saved:'false'}, {saved:1}, {}, null, {saved:true,skipped:'ignored'}, {saved:true,error:'ambiguous'}]
+      .map(body => () => Response.json(body)),
+    () => {throw new TypeError('Failed to fetch');},
+    () => {throw new DOMException('signal timed out','TimeoutError');},
+    () => new Response('not JSON'),
+    () => Response.json({error:'网关错误'},{status:502})
+  ];
+  for (const [index,finish] of replies.entries()) {
+    f.time+=1000;
+    f.finish = finish;
+    await assert.rejects(f.manual(), /未能确认本次同步结果.*刷新列表.*避免重复提交/);
+    assert.deepEqual(syncClock(f),{lastSentAt:initial,nextSyncAt:f.time+HEALTH_SYNC_INTERVAL});
+    assert.equal((await f.auto()).skipped,'interval');
+    assert.deepEqual([f.reads,f.starts,f.finishes],Array(3).fill(index+2));
+  }
+  f.finish = () => Response.json({saved:false});
+  const unsaved = await f.manual();
+  assert.equal(unsaved.saved,false);
+  assert.equal(unsaved.recordCount,null);
+  assert.equal(syncClock(f).lastSentAt,initial);
+});
+
+test('44/75: incomplete, contradictory or lost final batch receipt cannot confirm the sync', async t => {
+  const f = fixture(t);
+  f.start = () => Response.json({sequence:f.starts,batchId:'test',batchSize:200});
+  f.readResult = mixedRead(201,0);
+  for (const last of [() => Response.json(null),
+      () => Response.json({received:2,saved:true,skipped:'ignored'}),
+      () => {throw new DOMException('signal timed out','TimeoutError');}]) {
+    const parts=[];
+    f.batch = body => {
+      parts.push(body.part);
+      return body.part===1 ? Response.json({received:1,saved:false}) : last();
+    };
+    await assert.rejects(f.manual(),/未能确认.*刷新列表/);
+    assert.deepEqual(parts,[1,2]);
+    assert.equal(syncClock(f).lastSentAt,0);
+    assert.equal(f.finishes,0);
+  }
+});
 
 test('61/65/75: one 200-row budget fills violations first with metadata on the head only', () => {
   for (const [v,r] of [[0,0],[199,0],[0,200],[201,0],[0,201],[150,80],[200,1],[199,202],[1000,1000]]) {

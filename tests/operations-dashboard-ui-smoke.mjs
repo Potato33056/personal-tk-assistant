@@ -46,7 +46,13 @@ function init({shops,address}){
         state.grants=state.grants.filter(g=>g.bindingKey!==message.bindingKey);
         return ok({unbound:true});
       case 'OPERATIONS_HEALTH':state.enabled=true;state.binding=true;return ok({healthEnabled:true});
-      case 'OPERATIONS_CURRENT_SHOP':return ok({shop:shops[0],alreadyBound:false});
+      case 'OPERATIONS_CURRENT_SHOP':return ok({shop:shops[0],alreadyBound:!state.binding});
+      case 'OPERATIONS_BIND':
+        state.binding=false;
+        return ok({shop:shops[0],sync:{saved:true,recordCount:2}});
+      case 'OPERATIONS_SYNC':
+        if(state.dropReply)throw new Error('The message port closed before a response was received.');
+        return ok({saved:true,recordCount:0});
       case 'READ_SHOP_HEALTH':return ok({context:shops[0],finishedAt:Date.now(),shop:{shop_id:'600001',shop_name:shops[0].name,
         health_score:196,region_code:'TH',seller_shop_region:'TH',recent_records:[],recent_negative_reviews:[],reviews_complete:true,violations_complete:true}});
       default:state.errors.push(type);return {ok:false,error:type};
@@ -260,6 +266,23 @@ try{
   await page.keyboard.press('Escape');
   await el('dialog[data-ops-dialog]').waitFor({state:'detached'});
   assert.equal(await page.evaluate(()=>sample.actions.includes('OPERATIONS_BIND')),false);
+  await el('[data-ops-action=sync]').click();
+  await el('[data-ops-action=bind]').click();
+  const receipt=el('[data-ops-status]');
+  await receipt.filter({hasText:'已绑定。当前店铺已同步，违规记录 2 条'}).waitFor();
+  await page.evaluate(()=>sample.dropReply=true);
+  await el('[data-ops-action=sync]').click();
+  await receipt.filter({hasText:'未能确认本次同步结果'}).waitFor();
+  assert.match(await receipt.innerText(),/刷新列表.*避免重复提交/);
+  assert.doesNotMatch(await receipt.innerText(),/已同步|未保存|违规记录 \d+ 条/);
+  await capture('sync-unconfirmed');
+  await el('[data-health-action=refresh-shared]').click();
+  assert.equal(await page.evaluate(()=>sample.actions.filter(t=>t==='OPERATIONS_SYNC').length),1);
+  assert.equal(await page.evaluate(()=>sample.actions.filter(t=>t==='OPERATIONS_BIND').length),1);
+  await page.evaluate(()=>sample.dropReply=false);
+  await el('[data-ops-action=sync]').click();
+  await receipt.filter({hasText:'当前店铺已同步，违规记录 0 条'}).waitFor();
+  assert.equal(await page.evaluate(()=>sample.actions.filter(t=>t==='OPERATIONS_SYNC').length),2);
   // Navigate via the same extension route with a fresh mock session for read-only checks.
   const before=await page.evaluate(()=>sample.errors);
   assert.deepEqual(before,[]);

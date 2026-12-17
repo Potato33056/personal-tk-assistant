@@ -1,4 +1,4 @@
-import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, healthSyncBatches, normalizeOperationsOrigin, operationsShopKey, operationsSnapshot, sharedHealthSnapshot} from './operations-model.js';
+import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, UNCONFIRMED_BIND, UNCONFIRMED_HEALTH_SYNC, healthSyncBatches, normalizeOperationsOrigin, operationsShopKey, operationsSnapshot, sharedHealthSnapshot} from './operations-model.js';
 import {createShopSummarySync} from './operations-summary-sync.js';
 import {createProductRiskBridge} from './operations-product-risk.js';
 import {createPenaltyFlow} from './operations-penalty-flow.js';
@@ -14,6 +14,8 @@ const tabShopKey = id => 'operationsCurrentShop:' + id;
 const sellerKey = 'operationsObservedSeller';
 const alarmName = 'operations-health-sync';
 const settingsLifetime = 6 * 60 * 60 * 1000;
+const unconfirmedStart = '未能确认同步请求，未读取店铺健康数据。';
+const unknownBinding = '未能确认授权状态，请先刷新列表核对。';
 const accountKey = connection => JSON.stringify([connection.origin, connection.username]);
 const settingsKey = connection => 'operationsHealth:' + accountKey(connection);
 
@@ -57,8 +59,11 @@ async function operationsRequest(connection, route, input) {
     headers: {'Content-Type': 'application/json', ...(connection.credential ? {Authorization: 'Bearer ' + connection.credential} : {})},
     credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(20000)
   });
+  if (!result.ok) {
+    const response = await result.json().catch(() => null);
+    throw Object.assign(new Error(response?.error || '星轨运营中心请求失败。'), {status: result.status});
+  }
   const response = await result.json();
-  if (!result.ok) throw Object.assign(new Error(response.error || '星轨运营中心请求失败。'), {status: result.status});
   if (route === 'shops/bind' && response?.shop) response.shop = sharedShop(response.shop);
   if ((route === 'overview' || route === 'health') && Array.isArray(response?.shops)) {
     response.shops = response.shops.map(sharedShop);
@@ -88,7 +93,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     }
   };
 
-  function assertOverviewSession(connection, current) {
+  function assertCurrentSession(connection, current) {
     if (!current?.credential) throw Object.assign(new Error('请登录星轨运营中心。'), {status:401});
     if (connection.credential !== current.credential || accountKey(connection) !== accountKey(current)) {
       throw Object.assign(new Error('星轨登录状态已变化，请刷新列表。'), {status:409});
@@ -110,16 +115,34 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     }
   }
 
+  // A timeout or an unreadable response does not tell us whether the server committed a write.
+  async function healthRequest(connection, route, input, uncertain) {
+    try {return await request(connection, route, input);}
+    catch (error) {
+      if (error.status === 408 || error.status >= 500 || error instanceof SyntaxError ||
+          ['AbortError','TimeoutError'].includes(error.name) ||
+          /^(?:failed to fetch|signal timed out|the operation timed out)\.?$/i.test(error.message)) {
+        throw Object.assign(new Error(uncertain), {status:error.status});
+      }
+      throw error;
+    }
+  }
+
   async function sendHealth(connection, bound, ticket, snapshot) {
     const batches = ticket.batchId && healthSyncBatches(snapshot);
-    if (!batches || batches.length === 1) return request(connection, 'sync/finish', {...ticket, snapshot});
+    if (!batches || batches.length === 1) {
+      const reply = await healthRequest(connection, 'sync/finish', {...ticket, snapshot}, UNCONFIRMED_HEALTH_SYNC);
+      if (typeof reply?.saved !== 'boolean' || reply.skipped || reply.error) throw new Error(UNCONFIRMED_HEALTH_SYNC);
+      return reply;
+    }
     for (const batch of batches) {
       if (batch.part > 1) await bound.assertCurrent();
-      const reply = await request(connection, 'sync/batch', {...ticket, ...batch});
+      const reply = await healthRequest(connection, 'sync/batch', {...ticket, ...batch}, UNCONFIRMED_HEALTH_SYNC);
+      if (!reply || reply.skipped || reply.error) throw new Error(UNCONFIRMED_HEALTH_SYNC);
       if (reply.saved === false && reply.received == null) return {saved:false};
       const last = batch.part === batches.length;
       if (reply.received !== batch.part || reply.saved !== last) {
-        throw new Error('未能确认本批同步结果，请刷新列表核对。');
+        throw new Error(UNCONFIRMED_HEALTH_SYNC);
       }
       if (last) return reply;
     }
@@ -146,7 +169,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       result = await request(connection, 'overview');
     }
     const current = await storedSession();
-    if (route === 'overview') assertOverviewSession(connection, current);
+    if (route === 'overview') assertCurrentSession(connection, current);
     if (typeof result.healthEnabled === 'boolean' && current?.credential === connection.credential) {
       await local.set({[settingsKey(connection)]: {enabled: result.healthEnabled, checkedAt: now()}});
       settingsRevision++;
@@ -240,7 +263,10 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       await bound.assertCurrent();
       const nextSyncAt = now() + HEALTH_SYNC_INTERVAL;
       const revision = settingsRevision;
-      const start = await request(connection, 'sync/start', {shop: bound.shop, force, batchSize: HEALTH_BATCH_SIZE});
+      const start = await healthRequest(connection, 'sync/start',
+        {shop: bound.shop, force, batchSize: HEALTH_BATCH_SIZE}, unconfirmedStart);
+      if (!start || start.error || (start.skipped &&
+          (typeof start.skipped !== 'string' || start.sequence != null))) throw new Error(unconfirmedStart);
       if (start.skipped === 'disabled') {
         await withSettings(async () => {
           if (revision === settingsRevision) {
@@ -249,12 +275,18 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
           }
         });
       }
-      if (start.skipped) return start;
+      if (start.skipped) return {skipped:start.skipped};
       const {sequence} = start;
+      if (!Number.isSafeInteger(sequence) || sequence <= 0) throw new Error(unconfirmedStart);
       const ticket = {key, sequence};
-      if (start.batchSize === HEALTH_BATCH_SIZE && typeof start.batchId === 'string' && start.batchId) {
+      // Older services acknowledge just the sequence. A partial batch ticket is not a legacy reply.
+      if ('batchId' in start || 'batchSize' in start) {
+        if (start.batchSize !== HEALTH_BATCH_SIZE || typeof start.batchId !== 'string' || !start.batchId.trim()) {
+          throw new Error(unconfirmedStart);
+        }
         ticket.batchId = start.batchId;
       }
+      assertCurrentSession(connection, await storedSession());
       let snapshot, rateLimited;
       try {
         // Reserve the interval before the first request, including failed attempts.
@@ -274,7 +306,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         throw error;
       }
       const result = await sendHealth(connection, bound, ticket, snapshot);
-      if (result.saved) await local.set({[clockKey]: {lastSentAt: now(), nextSyncAt}});
+      if (result.saved === true) await local.set({[clockKey]: {lastSentAt: now(), nextSyncAt}});
       if(result.penaltySample&&result.saved===true&&!rateLimited) {
         // Receipt for this primary read is final. An optional fixture
         // lookup cannot fail or replay the primary sync.
@@ -287,7 +319,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         ...(!snapshot.reviews.complete ? ['差评'] : []),
         ...(snapshot.stats.error ? ['商责差评率'] : [])
       ];
-      const recordCount = result.saved && snapshot.violations.complete && Array.isArray(snapshot.violations.records)
+      const recordCount = result.saved === true && snapshot.violations.complete && Array.isArray(snapshot.violations.records)
         ? snapshot.violations.records.length : null;
       return {saved: result.saved, problems, recordCount, ...(rateLimited ? {rateLimited: true} : {})};
     })();
@@ -470,7 +502,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       }
       // The same username may have a new session by the time seller identity
       // and the current tab have been resolved.
-      assertOverviewSession(connection, await storedSession());
+      assertCurrentSession(connection, await storedSession());
       return result;
     }
     if (message.type === 'OPERATIONS_UNBIND') return unbind(connection, message, sender);
@@ -488,10 +520,11 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     }
     const bound = await observeSeller(connection, sender, message.contextEpoch);
     if (message.type === 'OPERATIONS_CURRENT_SHOP') {
-      const {bound: alreadyBound, revoked} = await request(connection, 'shops/status', {shop: bound.shop});
+      const status = await healthRequest(connection, 'shops/status', {shop: bound.shop}, unknownBinding);
       await bound.assertPage();
-      if (revoked) throw new Error('该授权已解除，重新绑定规则待核实。');
-      return {shop: bound.shop, alreadyBound};
+      if (status?.revoked) throw new Error('该授权已解除，重新绑定规则待核实。');
+      if (typeof status?.bound !== 'boolean' || status.error) throw new Error(unknownBinding);
+      return {shop: bound.shop, alreadyBound:status.bound};
     }
     if (message.type === 'OPERATIONS_BIND' || message.type === 'OPERATIONS_SYNC') {
       if (operationsShopKey(bound.shop) !== message.key || bound.shop.bindingKey !== message.bindingKey) {
@@ -499,7 +532,11 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       }
       await bound.assertCurrent();
       if (message.type === 'OPERATIONS_SYNC') return collect(connection, bound, {force: true});
-      const result = await request(connection, 'shops/bind', {shop: bound.shop});
+      const result = await healthRequest(connection, 'shops/bind', {shop: bound.shop}, UNCONFIRMED_BIND);
+      if (!result?.shop || result.error || result.shop.key !== message.key || operationsShopKey(result.shop) !== message.key) {
+        throw new Error(UNCONFIRMED_BIND);
+      }
+      assertCurrentSession(connection, await storedSession());
       await chrome.storage.session.set({[tabKey]: {id: sender.tab.id, url: bound.url, epoch: message.contextEpoch}});
       // The confirmed binding is part of the already requested manual sync.
       try {result.sync = await collect(connection, bound, {force: true});}
