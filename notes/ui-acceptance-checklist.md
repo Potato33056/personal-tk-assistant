@@ -4,6 +4,16 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-silent-pages"></a>
+
+## 2026-12-17 · 跨站商品预检和分页
+
+[开发交接](operations-same-account-handoff.md#ops-silent-pages)。本轮只改读取与验收，沿用商品管理、网页商品与资金页面。日志在 `reports/ops-1216-paired`。
+
+- `67-silent.log` 对应 `operations-commerce-SVr9Gn/result.json`。`node operations-service/acceptance-commerce.mjs --silent` 使用独立扩展、本机回环和模拟泰美两店。三次延迟均为 60,016 毫秒。泰站同店计时两次，提交一次。首页请求 50 件，实际页长 2，第三页先于第二页，5 个大整数编号仍按序入库。美站首屏让位，手动读回两件，不写数量、缓存或商品。核对不传私有样本、完整网址和登录凭据。
+- `67-timer.log` 为原计时测试，60,123 毫秒后只读本站一次，另一站未确认记录保留。`67-manual.log` 对应 `operations-commerce-UItNp5/result.json`。两家手动商品、资金和七组数据通过，重开只更新数量。
+- `67-product.log` 76 项通过，涵盖未同步与空店、9,999 件分 50 批、10,000 件只记数量、乱序、跨店、缺页、失联、撤权和手动优先。`67-offline.log` 全量 1,410 项通过，无跳过。`reports/ops-1215-inventory/batch67` 校验 5 格、公式以及全部 206 行。
+
 <a id="ops-shelf-indicators"></a>
 
 ## 2026-12-17 · 店铺管理、旧库和设备隔离

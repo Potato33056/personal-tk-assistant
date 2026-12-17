@@ -9,6 +9,7 @@
 // waits one hour before the previously blocked metrics can be read again.
 // --partial uses the signed-in site to compare first failures, payment-only
 // success, and partial readings with earlier records from a second device.
+// --silent uses the real 60s timer and the local-only product provider.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -32,8 +33,9 @@ const badges = process.argv.includes('--badges');
 const limits = process.argv.includes('--limits');
 const partial = process.argv.includes('--partial');
 const markers=process.argv.includes('--markers');
-assert.ok(process.argv.slice(2).every(arg=>['--natural','--metrics-only','--badges','--limits','--partial','--markers'].includes(arg))&&
-  [badges,limits,partial,markers,metricsOnly].filter(Boolean).length<=1&&!((partial||markers)&&natural)&&
+const silent=process.argv.includes('--silent');
+assert.ok(process.argv.slice(2).every(arg=>['--natural','--metrics-only','--badges','--limits','--partial','--markers','--silent'].includes(arg))&&
+  [badges,limits,partial,markers,metricsOnly,silent].filter(Boolean).length<=1&&!((partial||markers||silent)&&natural)&&
   (!metricsOnly||natural),
   'Use one paired scenario at a time');
 const minute = 60_000;
@@ -318,7 +320,11 @@ async function naturalChecks(initial) {
 
 try {
   const post = await setup();
-  if (badges) {
+  if (silent) {
+    report.mode='silent-paired';
+    const {checkCommerceSilent}=await import('../tests/operations-commerce-silent.mjs');
+    await checkCommerceSilent({control,context,origin,checkpoint,report,actions,db,saved});
+  } else if (badges) {
     await checkCommerceBadges({account,actions,checkpoint,context,control,db,directory,groups,natural,
       origin,post,read,report,saved,sleepTo});
   } else if (limits) {

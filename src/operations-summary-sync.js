@@ -8,7 +8,7 @@ const backoff = [5, 15, 30, 60].map(minutes => minutes * 60000);
 const groups = ['identity', 'sps', 'growth', 'deposit', 'funds', 'health', 'violations'];
 const changed = () => Object.assign(new Error('首屏所属的账号、页面或店铺已切换。'), {scopeChanged:true});
 
-function matchesReceipt({sourceUrl, rawCount}, context, total, shop) {
+export function matchesReceipt({sourceUrl, rawCount}, context, total, shop) {
   const count = normalizeProductCount(rawCount);
   if (count === null || total !== count || context?.sellerId !== shop.sellerId ||
       context.origin !== shop.origin || (context.region && context.region.toUpperCase().replace(/^LOCAL-/, '') !== shop.region)) return false;

@@ -11,7 +11,16 @@ const invalid=()=>{throw new Error('商品列表不完整，未提交。');};
 const tasks=new Map();
 const checking=new Set();
 const catalogIdentity=(account,scope)=>JSON.stringify([...account,scope.bindingKey,scope.key]);
+const syncClock=(account,scope)=>'operationsProductSync:'+catalogIdentity(account,scope);
 const hasScope=shop=>validId(shop?.sellerId)&&shop.region&&shop.origin&&shop.bindingKey;
+
+export async function productUploadBlock(account,scope,local,at) {
+  const key=syncClock(account,scope);
+  const clock=(await local.get(key))[key];
+  if(tasks.has(key))return 'syncing';
+  if(clock?.pending)return 'unconfirmed';
+  if(clock?.until>at)return 'synced_recently';
+}
 
 function normalizeItem(p) {
   if(!validId(p?.id) || typeof p.title!=='string')invalid();
@@ -30,17 +39,22 @@ export function createProductPages({sender,epoch,token=crypto.randomUUID()}) {
   const {documentId,frameId}=sender;
   const tabId=sender.tab?.id;
   const discard=()=>{closed=true;pages.clear();ready=null;};
-  function flush() {
-    if(!ready||!first||closed||pages.size!==Math.ceil(first.total/first.pageSize))return;
+  function take() {
+    if(!first||closed||pages.size!==Math.ceil(first.total/first.pageSize))return;
     const items=[];
     for(let i=1;i<=pages.size;i++)items.push(...pages.get(i));
-    const submit=ready;
     discard();
     if(items.length!==first.total||new Set(items.map(i=>i.product_id)).size!==items.length)return;
-    void submit(items).catch(()=>{});
+    return items;
+  }
+  function flush() {
+    const submit=ready;
+    if(!submit)return;
+    const items=take();
+    if(items)void submit(items).catch(()=>{});
   }
   return {
-    token,tabId,discard,get closed(){return closed;},
+    token,tabId,discard,take,get closed(){return closed;},
     matches(next,version,id) {
       return !closed && token===id && epoch===version && documentId===next.documentId &&
         frameId===next.frameId && tabId===next.tab?.id;
@@ -80,10 +94,11 @@ export function scheduleProductSync({schedule=setTimeout,isSellerPage,mode,scope
       if(answer?.run!==true||answer.shop_id!==site.sellerId||!await active())return;
       // A manual read, navigation or account switch can win during preflight.
       if(!await enabled(site)||await fresh(site))return;
+      if(!await active())return;
       const current=await scope();
-      if(!await isSellerPage()||signal?.aborted||current?.bindingKey!==site.bindingKey||
+      if(signal?.aborted||current?.bindingKey!==site.bindingKey||
          operationsShopKey(current)!==operationsShopKey(site))return;
-      await load(site,{silent:true});
+      return await load(site,{silent:true});
     }catch{/* Unsupported, logged out or switched shops. Leave the local cache alone. */}
   },60000);
 }
@@ -106,7 +121,6 @@ export async function checkProductPreflight({shop,storedSession,local,request,no
   if(!origin||!username||!credential)return {skip:'signed_out'};
   const identity=catalogIdentity([origin,username],scope);
   const checkKey='operationsProductPreflight:'+identity;
-  const syncKey='operationsProductSync:'+identity;
   if(checking.has(checkKey))return {skip:'checking'};
   checking.add(checkKey);
   const at=now();
@@ -114,10 +128,7 @@ export async function checkProductPreflight({shop,storedSession,local,request,no
     if(operationsShopKey(shop)!==scope.key||shop.bindingKey!==bindingKey)return 'scope_changed';
     const current=await storedSession();
     if(current?.credential!==credential||current.origin!==origin||current.username!==username)return 'account_changed';
-    const clock=(await local.get(syncKey))[syncKey];
-    if(tasks.has(syncKey))return 'syncing';
-    if(clock?.pending)return 'unconfirmed';
-    if(clock?.until>at)return 'synced_recently';
+    return productUploadBlock([origin,username],scope,local,at);
   }
   try {
     if((await local.get(checkKey))[checkKey]?.until>at)return {skip:'local_recent'};
@@ -173,7 +184,7 @@ async function attachFingerprints(items,local,cacheKey,read,check) {
 export async function uploadCatalog({items,total,scope,account,assertPage,request,now=Date.now,local,
     read=readFingerprint,refresh=async()=>{},silent=false}) {
   const identity=catalogIdentity(account,scope);
-  const clockKey='operationsProductSync:'+identity;
+  const clockKey=syncClock(account,scope);
   if(tasks.has(clockKey))return {skip:'running'};
   if(!Number.isSafeInteger(total)||total<0||!Array.isArray(items))invalid();
   if(!total||total>limit)return {skip:total?'too_many':'empty'};
@@ -190,6 +201,9 @@ export async function uploadCatalog({items,total,scope,account,assertPage,reques
     await assertPage();
     clock=(await local.get(clockKey))[clockKey];
     if(clock?.pending) {
+      // A manual receipt can appear after a silent preflight. Only a manual
+      // read can reconcile it, even when its temporary retry delay has elapsed.
+      if(silent)return {skip:'unconfirmed'};
       // A lost response is never an invitation to replay a write.
       let result;
       try{result=await send('status',{sync_key:clock.pending,includeNext:true});}
