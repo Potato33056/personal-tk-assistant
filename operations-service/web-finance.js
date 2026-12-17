@@ -5,7 +5,7 @@ import {shopCell, table, sortButton, when, pageButtons} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {csvButton} from './web-csv.js';
 import {icon} from './web-shell.js';
-import {currencyName, denomination, money, compareNumber, units, depositRow, currencyGroups, markRequest, stateLabel} from './web-money.js';
+import {currencyName, denomination, money, compareNumber, units, depositRow, currencyGroups, markRequest, stateLabel, financeSyncInfo} from './web-money.js';
 import {flowType, flowStatus, paymentLabel, withdrawalSucceeded} from './web-finance-status.js';
 
 const date = n=>n ? when(n) : '—';
@@ -165,22 +165,13 @@ function filters({view:v,deposit,shops,base,due}) {
 }
 
 function sync(row,now) {
-  const {entry,synced}=row;
-  const data = entry?.value;
-  if (!data) return entry?.failedAt ? warn('读取失败') : '未同步';
+  const {synced,payoutAt,notices}=financeSyncInfo(row);
   const clock = at=>`<time title="${date(at)}">${healthSyncTime(at,now)?.relative || date(at)}</time>`;
-  const payoutAt = Array.isArray(data.funds?.payouts) ? entry.fieldObservedAt?.payouts ?? entry.observedAt : null;
   // A failed first statement has no timestamp. A successful payment list
   // still has its own, even when the two sections arrived in different rounds.
   let text = synced ? clock(synced) : '';
   if (payoutAt && payoutAt!==synced) text = (synced?'摘要 '+text+'<br>':'')+'回款 '+clock(payoutAt);
-  const parts = entry.failedAt ? ['读取失败，沿用上次'] : [];
-  for (const [value,key,field,label] of [[row.account,'flows_error','deposit_flows','流水'],[row.account,'refunds_error','deposit_refunds','退款'],
-    [data?.funds,'statement_error','statement','摘要'],[data?.funds,'payouts_error','payouts','回款']]) {
-    if (entry.fieldObservedAt?.[field]) parts.push(label+'沿用上次');
-    else if (value?.[key]) parts.push(label+(value[key]==='skipped'?'已跳过':'未读全'));
-  }
-  return text+parts.map(warn).join('') || '未同步';
+  return text+notices.map(warn).join('') || '未同步';
 }
 
 const flags = row => row.status===3 ? tag('封店','danger') : '';

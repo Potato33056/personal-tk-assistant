@@ -129,6 +129,31 @@ export function markConfirmed(input,receipt,overview) {
 }
 
 const withdrawn=row=>row.state==='full'||row.state==='manual';
+
+// A successful read of one section says nothing about the age of the
+// others. Both the money table and the opt-in sample file use these clocks.
+export function financeSyncInfo(row) {
+  const {entry,account}=row;
+  const data=entry?.value;
+  const notices=[];
+  if(!data) {
+    if(entry?.failedAt)notices.push('读取失败');
+    return {notices};
+  }
+  const observed=entry.fieldObservedAt||{};
+  const synced=row.synced;
+  const payoutAt=Array.isArray(data.funds?.payouts)?observed.payouts??entry.observedAt:null;
+  // The website receives only withdrawal rows from the deposit ledger.
+  const flowAt=Array.isArray(data.withdrawals??data.deposit_flows)?observed.deposit_flows??entry.observedAt:null;
+  if(entry.failedAt)notices.push('读取失败，沿用上次');
+  for(const [value,key,field,label] of [[account,'flows_error','deposit_flows','流水'],[account,'refunds_error','deposit_refunds','退款'],
+    [data.funds,'statement_error','statement','摘要'],[data.funds,'payouts_error','payouts','回款']]) {
+    if(observed[field])notices.push(label+'沿用上次');
+    else if(value?.[key])notices.push(label+(value[key]==='skipped'?'已跳过':'未读全'));
+  }
+  return {synced,payoutAt,flowAt,notices};
+}
+
 export function depositRow(shop,rates) {
   const entry = shop.summary?.deposit, value = entry?.value;
   const account = value?.deposit_account;

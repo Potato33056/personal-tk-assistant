@@ -2,7 +2,7 @@
 // from the supplied CSV bytes used to verify the original site's transport.
 import {appealFilterLabel, officialName, regionName} from './web-filters.js';
 import {when} from './web-table.js';
-import {stateLabel, units} from './web-money.js';
+import {financeSyncInfo, stateLabel, units} from './web-money.js';
 import {punishments, violationCategory} from './web-violation-groups.js';
 
 const titles={deposits:'保证金',funds:'在途资金',violations:'违规记录'};
@@ -38,9 +38,9 @@ function payout(month) {
 function columns(page,period) {
   if(page==='violations')return ['记录 ID','违规时间（北京）','违规类别','违规类型','违规原因','处罚','处罚原文','申诉状态','申诉截止（北京）'];
   if(page==='deposits')return ['币种','保证金余额','可提金额','冻结金额','冻结时间（北京）','待补缴','最近提取金额',
-    '最近提取时间（北京）','提取状态','人工标记时间（北京）','最近同步（北京）','数据提示'];
+    '最近提取时间（北京）','提取状态','人工标记时间（北京）','账户同步（北京）','流水同步（北京）','数据提示'];
   return ['币种','在途资金','其中未结算',period.current,period.current+'笔数',period.previous,period.previous+'笔数',
-    '最近回款币种','最近回款金额','最近到账（北京）','最近同步（北京）','数据提示'];
+    '最近回款币种','最近回款金额','最近到账（北京）','摘要同步（北京）','回款同步（北京）','数据提示'];
 }
 
 function values(page,row) {
@@ -49,18 +49,19 @@ function values(page,row) {
     return [r.record_id,date(r.create_time),violationCategory(r),r.violation_type||r.type||blank,r.reason||blank,
       punishments(r).join(' / ')||blank,r.punishment||blank,appealFilterLabel(r),date(r.appeal_deadline)];
   }
-  const hints=[];
-  if(!row.synced)hints.push('未同步');
-  if(row.entry?.failedAt || Object.keys(row.entry?.fieldObservedAt||{}).length)hints.push('本次未读全');
+  const {synced,flowAt,payoutAt,notices:hints}=financeSyncInfo(row);
+  if(!synced&&!payoutAt&&!hints.length)hints.push('未同步');
   if(page==='deposits') {
     if(row.account?.opened===false)hints.push('未开户');
     if(row.shortage)hints.push('平台判定不足额');
+    if(row.entry?.value?.flows_capped)hints.push('流水覆盖有限');
+    if(row.entry?.value?.refunds_capped)hints.push('退款覆盖有限');
     return [row.currency,row.balance,row.available,row.frozen,date(row.frozenAt),row.due,row.recent,
-      date(row.last?.create_time),stateLabel[row.state],date(row.markedAt),date(row.synced),hints.join(' / ')];
+      date(row.last?.create_time),stateLabel[row.state],date(row.markedAt),date(synced),date(flowAt),hints.join(' / ')];
   }
   if(row.partial)hints.push('回款覆盖有限');
   return [row.currency,row.transit,row.unsettled,payout(row.current),row.current.count,payout(row.previous),row.previous.count,
-    row.latest?.currency,units(row.latest?.amount),date(row.latest?.paid_at),date(row.synced),hints.join(' / ')];
+    row.latest?.currency,units(row.latest?.amount),date(row.latest?.paid_at),date(synced),date(payoutAt),hints.join(' / ')];
 }
 
 export function sampleSheet(scope) {

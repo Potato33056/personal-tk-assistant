@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {chromium,testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {previewShopPlan} from './preview-shops.mjs';
+import {when} from './web-table.js';
 import {fixture} from './acceptance-fixture.mjs';
 
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
@@ -64,6 +65,8 @@ test('93, 142, 153 · signed simulated shops download only the displayed list, i
     assert.equal(bytes.subarray(0,3).toString('hex'),'efbbbf');
     const [head,...rows]=bytes.subarray(3).toString().trimEnd().split('\r\n');
     assert.ok(head.startsWith('"星轨样表 · '+title+'"'));
+    if(title==='保证金')assert.match(head,/"账户同步（北京）","流水同步（北京）","数据提示"$/);
+    if(title==='在途资金')assert.match(head,/"摘要同步（北京）","回款同步（北京）","数据提示"$/);
     assert.equal(rows.length,expected);
     assert.ok(rows.every(r=>r.startsWith('"模拟店",')));
     assert.doesNotMatch(bytes.toString(),/bindingKey|http:|https:|xinggui_session|sheetRevision/);
@@ -165,6 +168,43 @@ test('93, 142, 153 · signed simulated shops download only the displayed list, i
     const [shelved]=await download('在途资金',1);
     assert.match(shelved,/"GB"/);
     await layout('funds-dark',390,'dark','compact');
+  });
+  await t.test('the file and table share clocks and error messages after a partial read in the local fixture',async()=>{
+    const {rows:[{summary}]}=await app.db.query("SELECT summary FROM operations_shops WHERE region='US'");
+    const write=fields=>app.db.query("UPDATE operations_shops SET summary=$1::jsonb WHERE region='US'",[JSON.stringify(fields)]);
+    const initial=downloads.length;
+    await open('funds');
+    const at=Date.now()-60000,old=at-7200000;
+    const next=structuredClone(summary);
+    delete next.funds.value.funds.statement;
+    next.funds.value.funds.statement_error='failed';
+    next.funds.observedAt=at;
+    next.deposit.observedAt=at;
+    next.deposit.fieldObservedAt={deposit_flows:old};
+    next.deposit.value.deposit_account.flows_error='failed';
+    next.deposit.value.deposit_account.refunds_error='skipped';
+    delete next.deposit.value.deposit_refunds;
+    try {
+      await write(next);
+      await button.click();
+      await status.filter({hasText:'数据已变化'}).waitFor();
+      assert.equal(downloads.length,initial);
+      await refresh();
+      const store=p.locator('.money-stores tr').filter({hasText:'北美家居店'});
+      assert.match(await store.innerText(),/摘要未读全/);
+      assert.doesNotMatch(await store.innerText(),/未同步/);
+      const payments=(await download('在途资金',8)).filter(row=>row.includes('"US"'));
+      assert.equal(payments.length,1);
+      assert.ok(payments[0].includes('"—","'+when(at)+'","摘要未读全'));
+      assert.doesNotMatch(payments[0],/未同步/);
+      await open('deposits?withdraw=all');
+      assert.match(await store.innerText(),/流水沿用上次[\s\S]*退款已跳过/);
+      const deposits=(await download('保证金',8)).filter(row=>row.includes('"US"'));
+      assert.equal(deposits.length,1);
+      assert.ok(deposits[0].includes('"'+when(at)+'","'+when(old)+'","流水沿用上次 / 退款已跳过'));
+    } finally {
+      await write(summary);
+    }
   });
   await t.test('hold or reject downloads after changed bindings, expired sessions, aborted reads and unrelated data',async()=>{
     await open('violations');

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [运营中心第七十二批](operations-same-account-handoff.md#ops-sample-freshness)修复星轨样表只读到回款时误写「未同步」的问题。三张表均验证 201 条筛选结果，原版 CSV 继续待核。
+
 **2026-12-17 · 总表 29、32。** [运营中心第七十一批](operations-same-account-handoff.md#ops-keyword-drafts)修复词库和判罚库切换条件时误提交草稿，区分「我」与删除权限，支持判罚库每页 200 个。全局审核和撤销待核。
 
 **2026-12-17 · 总表 29、30、32。** [R22 本机测试整包](operations-same-account-handoff.md#ops-r22-local)已验违规处理说明、店名检索、品牌来源和商品图指纹。源提交 628a3dc。仅本机，未更改广州及比特 R5。

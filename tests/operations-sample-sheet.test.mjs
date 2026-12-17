@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture} from '../operations-service/acceptance-fixture.mjs';
 import {previewShopPlan} from '../operations-service/preview-shops.mjs';
+import {mergeFinance,publicShopSummary} from '../operations-service/finance-summary.mjs';
 import {demoShops} from '../operations-service/web-demo.js';
 import {readView,websiteScope,pageUrl} from '../operations-service/web-filters.js';
 import {sampleSheet} from '../operations-service/web-sample-sheet.js';
@@ -69,6 +70,77 @@ test('142/153: per-currency amounts, missing versus zero, four-place precision a
   assert.equal(out.filename,'星轨样表-保证金.csv');
   assert.ok(out.text.includes('"USD","0.00","—","12.34"'));
   assert.match(out.text,/"人工标记已提取","2026-12-17 16:00"/);
+});
+
+test('93/142/153: export all 201 matching rows across every supported page size, keeping the selected order',async()=>{
+  const template=demoShops(now).find(s=>s.region==='US');
+  const shops=Array.from({length:203},(_,i)=>{
+    const shop=structuredClone(template);
+    const id=String(2345678900+i);
+    const {violations}=shop.snapshot;
+    violations.records=[{...violations.records[0],record_id:id,create_time:now-(203-i)*60000}];
+    violations.total=1;
+    shop.summary.deposit.value.deposit_balance=String(203-i);
+    shop.summary.funds.value.funds.statement.settled_amount=String(100000+i);
+    if(i>=201){
+      shop.region='TH';
+      shop.summary.deposit.value.deposit_currency='THB';
+      shop.summary.funds.value.funds.statement.currency='THB';
+    }
+    return {...shop,key:'sample-'+id,sellerId:id};
+  });
+  for(const [page,options] of [['deposits',{currency:'USD',withdraw:'all',direction:'asc'}],
+    ['funds',{currency:'USD',sort:'asc'}],['violations',{region:'US',sort:'created',direction:'asc'}]]) {
+    const expected=shops.slice(0,201).map(s=>s.sellerId);
+    if(page==='deposits')expected.reverse();
+    for(const size of ['20','50','100']) {
+      const scope=make(page,{...options,size,index:999},shops);
+      assert.equal(scope.size,Number(size));
+      assert.equal(scope.view.index,Math.ceil(201/Number(size)));
+      assert.equal(scope.visible.length,1);
+      const rows=(await read(scope)).text.trimEnd().split('\r\n').slice(1);
+      assert.deepEqual(rows.map(row=>row.split('","')[3]),expected,page+' size '+size);
+    }
+  }
+});
+
+test('153: payment-only, skipped, retained and failed reads preserve independent timestamps and notices',async()=>{
+  const source=demoShops(now).find(s=>s.region==='US').summary.funds;
+  const {statement}=source.value.funds;
+  const at=now-3600000;
+  const sheet=async funds=>(await read(make('funds',{},[{key:'x',region:'US',summary:publicShopSummary({funds},true,now)}]))).text;
+  const one={observedAt:now,value:{funds:{statement_error:'failed',payouts_since:now-60*86400000,
+    payouts:[{paid_at:at,amount:'2.0000',currency:'CNY'}]}}};
+  const payment=await sheet(one);
+  assert.match(payment,/"摘要同步（北京）","回款同步（北京）","数据提示"/);
+  assert.match(payment,/"CNY","2.00","2026-12-17 15:00","—","2026-12-17 16:00","摘要未读全"/);
+  assert.doesNotMatch(payment,/未同步|沿用上次/);
+  const skipped=await sheet({observedAt:now,value:{funds:{statement,payouts_error:'skipped'}}});
+  assert.match(skipped,/"2026-12-17 16:00","—","回款已跳过"/);
+  const older={...source,observedAt:at};
+  const previous=await sheet(mergeFinance(older,'funds',now,{funds:{statement,payouts_error:'failed'}}));
+  assert.match(previous,/"2026-12-17 16:00","2026-12-17 15:00","回款沿用上次/);
+  const fresh=await sheet(mergeFinance(older,'funds',now,one.value));
+  assert.match(fresh,/"2026-12-17 15:00","2026-12-17 16:00","摘要沿用上次/);
+  assert.match(await sheet({failedAt:now}),/"—","—","读取失败"/);
+  assert.match(await sheet(undefined),/"—","—","未同步"/);
+  assert.match(await sheet({...older,failedAt:now}),/"2026-12-17 15:00","2026-12-17 15:00","读取失败，沿用上次/);
+});
+
+test('142: an old withdrawal ledger has its own date even when no refund detail is exposed',async()=>{
+  const source=demoShops(now).find(s=>s.region==='US').summary.deposit;
+  const sheet=async deposit=>(await read(make('deposits',{withdraw:'all'},[
+    {key:'x',region:'US',summary:publicShopSummary({deposit},true,now)}]))).text;
+  const {deposit_flows,deposit_refunds,...fresh}=source.value;
+  const old={...source,observedAt:now-7200000};
+  const current=await sheet(mergeFinance(old,'deposit',now,fresh));
+  assert.match(current,/"账户同步（北京）","流水同步（北京）","数据提示"/);
+  assert.match(current,/"2026-12-17 16:00","2026-12-17 14:00","流水沿用上次 \/ 退款沿用上次/);
+  const missing={observedAt:now,value:{...fresh,deposit_account:{...fresh.deposit_account,flows_error:'failed',refunds_error:'skipped'}}};
+  assert.match(await sheet(missing),/"2026-12-17 16:00","—","流水未读全 \/ 退款已跳过/);
+  const limited=await sheet({observedAt:now,value:{...source.value,flows_capped:true,refunds_capped:true}});
+  assert.match(limited,/"2026-12-17 16:00","2026-12-17 16:00"/);
+  assert.match(limited,/流水覆盖有限 \/ 退款覆盖有限/);
 });
 
 test('93: protect long and zero-prefixed identifiers and escape formulas, line breaks, commas and quotes as text',async()=>{
