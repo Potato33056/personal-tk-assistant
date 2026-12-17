@@ -267,6 +267,82 @@ test('finance lists keep decimal precision and require exact site pairs for deta
     ask(route+'?shop_id='+shop_id+'&region_code=sg',404);
   }
 });
+test('204: explicit empty filters never widen a sample read, omitted fields still list the same shops',()=>{
+  const ask=reader();
+  const filters={shops:['keyword','region','tag'],'shop-health':['keyword'],
+    violations:['keyword','country','reason'],products:['keyword'],deposits:['keyword'],
+    funds:['keyword'],'brand-words':['country','keyword']};
+  const client=openSampleTools();
+  client.handle(message(1,'initialize',init));
+  client.handle(message(undefined,'notifications/initialized'));
+  for(const {route,definition:{name,inputSchema:{properties}}} of readTools){
+    assert.ok(ask(route).sample);
+    for(const field of filters[route]||[]){
+      const error=ask(route+'?'+field+'=',400);
+      assert.ok(error.message.includes(field));
+      const result=client.handle(message(2,'tools/call',{name,arguments:{[field]:''}})).result;
+      assert.equal(result.isError,true);
+      assert.equal(result.structuredContent.status,400);
+      assert.ok(!result.structuredContent.data);
+      assert.equal(properties[field].minLength,1);
+      // String limits use Unicode code points, not UTF-16 code units.
+      if(field==='keyword')assert.equal(ask(route+'?'+new URLSearchParams({keyword:'𠀀'.repeat(properties[field].maxLength)})).total,0);
+    }
+  }
+  client.close();
+});
+
+test('204: IDs stay strings, valid numeric forms and existing DEMO pairs survive the public format checks',()=>{
+  const ask=reader();
+  for(const route of ['products','deposits','funds']){
+    const suffix=route==='products'?'':'&region_code=US';
+    for(const raw of ['secret-test','9'.repeat(21),'12.5','1e3','DEMO-US-1','-1','123\n']){
+      const error=ask(route+'?'+new URLSearchParams({shop_id:raw})+suffix,400);
+      assert.match(error.message,/shop_id/);
+      assert.doesNotMatch(error.message,/secret-test|DEMO-US-1/);
+    }
+    for(const raw of ['1','0'.repeat(20),'9'.repeat(20)]) {
+      const result=ask(route+'?shop_id='+raw+suffix,route==='products'?200:404);
+      if(route==='products')assert.equal(result.total,0);
+    }
+    const {properties}=readTools.find(t=>t.route===route).definition.inputSchema;
+    const sampleIds=ask('shops?shelved=all').items.map(row=>row.shop_id);
+    assert.equal(sampleIds.length,8);
+    assert.ok(sampleIds.every(id=>new RegExp(properties.shop_id.pattern).test(id)));
+    if(route==='products')continue;
+    for(const region of ['S','SG2','US_TH','A'.repeat(13),'SG\n','星轨']){
+      const error=ask(route+'?'+new URLSearchParams({shop_id:'DEMO-SG',region_code:region}),400);
+      assert.match(error.message,/region_code/);
+    }
+    ask(route+'?shop_id=DEMO-SG&region_code=LOCAL-SG',404);
+    assert.ok(ask(route+'?shop_id=DEMO-SG&region_code=SG&limit=1').items.length);
+  }
+});
+
+test('204: a sorted list retains the same items across pages for every declared sort',()=>{
+  const ask=reader();
+  for (const {route,definition:{inputSchema:{properties}}} of readTools) {
+    if(!properties.sort)continue;
+    for(const sort of properties.sort.enum) {
+      const extra=route==='products'&&!sort.startsWith('level_')?'&view=all':'';
+      const path=route+'?sort='+sort+extra;
+      const collect=size=>{
+        const first=ask(path+'&page_size='+size);
+        const rows=[...first.items];
+        for(let page=2;page<=Math.ceil(first.total/size);page++){
+          const part=ask(path+'&page='+page+'&page_size='+size);
+          assert.equal(part.total,first.total);
+          assert.equal(part.page,page);
+          rows.push(...part.items);
+        }
+        assert.equal(rows.length,first.total);
+        return rows;
+      };
+      assert.deepEqual(collect(route==='products'?40:5),collect(100),path);
+    }
+  }
+});
+
 test('malformed and unknown arguments fail closed and never echo private inputs',()=>{
   const ask=reader();
   for(const path of ['overview?page=1','shops?page=0','shops?page=100001','shops?page=NaN','shops?page_size=101',

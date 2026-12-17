@@ -2,13 +2,16 @@
 // Sources: https://vi.91jiguang.com/api/v1/{openapi.json,agent-guide.md}
 const integer=(minimum,maximum,initial)=>({type:'integer',minimum,maximum,default:initial});
 const flag=description=>({type:'boolean',description});
-const term=(maxLength,description)=>({type:'string',maxLength,description});
+const term=(maxLength,description)=>({type:'string',minLength:1,maxLength,description});
 const choice=(values,description)=>({type:'string',enum:values.split(' '),description});
 const sorted=names=>choice(names.split(' ').flatMap(key=>[key+'_desc',key+'_asc']).join(' '),'desc 降序，asc 升序');
 const page={page:integer(1,100000,1),page_size:integer(1,100,20)};
 const country=term(16,'国家代码，例如 US 或 TH');
-const shop_id={type:'string',minLength:1,description:'列表原样返回的店铺 ID，不能转成数字'};
-const detail={shop_id,region_code:{type:'string',minLength:1,description:'列表原样返回的地区，和店铺 ID 配对使用'},
+// The public API uses decimal strings. Keep the named local samples usable
+// without converting an ID to Number or relaxing the numeric length limit.
+const formats={shop_id:/^(?:\d{1,20}|DEMO-[A-Z]{2})$/,region_code:/^[A-Za-z-]{2,12}$/};
+const shop_id={type:'string',pattern:formats.shop_id.source,description:'原样传回店铺 ID 字符串，模拟店使用 DEMO- 加两位大写地区码'};
+const detail={shop_id,region_code:{type:'string',pattern:formats.region_code.source,description:'原样传回地区代码，和店铺 ID 配对使用'},
   limit:{...integer(1,2000,500),description:'仅用于单店明细'}};
 const identity=term(255,'店名、店铺 ID 或备注');
 export const kinds={severe:'严重违规',policy:'政策合规',fulfillment:'订单履约',service:'服务指标',other:'其他'};
@@ -91,6 +94,11 @@ export function validateRead(tool,input) {
     const extra=(all?['level','penalized','include_resolved']:['state']).find(k=>Object.hasOwn(result,k));
     if(extra)invalid('当前商品视图不接受 '+extra+'，请核对 view。');
     if(result.sort&&result.sort.startsWith('level_')===all)invalid('请核对当前商品视图（view）允许的排序（sort）。');
+  }
+  // Report missing partners or incompatible list options before checking the
+  // two identifiers. Never put the supplied ID into an error message.
+  for(const [key,format] of Object.entries(formats)){
+    if(Object.hasOwn(result,key)&&!format.test(result[key]))invalid('请原样传入列表中的 '+key+'。');
   }
   for(const [key,rule] of Object.entries(properties))if(rule.default!==undefined)result[key]??=rule.default;
   return result;

@@ -778,6 +778,16 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-metric-backoff)和[验收](ui-acceptance-checklist.md#ops-metric-backoff)。
 
+<a id="review-read-input"></a>
+
+## 第九十九批 · 只读助手输入与列表范围
+
+复核 204，关联 66 及总表 14、29、30、32。对照极光公开接入指南与八项 GET 参数说明。星轨内置助手与本机只读请求均拒绝显式空关键词、国家、地区、标签或违规原因。漏传筛选仍采用原默认值。资金明细必须原样传回相配的店铺与站点，DEMO 示例保留。
+
+本机以同一批模拟记录比对 250 组排序、筛选和截止时间。未访问真实查询接口，未取得实际账号的响应字段。
+
+完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-read-input)和[验收](ui-acceptance-checklist.md#ops-read-input)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |
