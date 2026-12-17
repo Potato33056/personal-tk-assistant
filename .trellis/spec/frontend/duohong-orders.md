@@ -4,9 +4,14 @@
 
 Apply this contract to the `workbench-orders` tab in Product Workbench. Read the signed-in V6 order page, use its native paginator, support the verified native model-only change and offer local production drafts. Any production push needs its own protocol and receipt evidence.
 
+The default desk matches each original SKU ID. The image-based draft, gallery index, material correction and undo contracts below also continue to apply to the separate gallery and model tools. Keep their session data and native receipts intact.
+
 ## 2. Signatures
 
 - `mountDuohongWorkspace(host, {modal, isolated})` returns `{destroy()}`. The app owns the host and shared modal.
+- `parseSkuId(skuId)` returns `{kind, design, matCode, colorCode, material, color, issue}`. `matchSkuLine(line, {factory, edits, availableModels, pairModels})` keeps source fields and returns candidates, values and issues.
+- `requestDuohong('lookupModel', {connection, orderId, shop, productId, skuId, lineIndex})` uses the zero-based position in the parent. If the same product and SKU appear twice, require a unique native child key. Older callers may omit the index for a unique line.
+- `requestDuohong('inspectOrder', {connection, orderId, shop})` returns `{accountScope, orderId, shop, status, orderStatus, lines}`. Each ordered line carries `productId, skuId, model, code, factory, material, color, image, quantity, attributes`. Cancel every native editor. Reject the entire result if the final parent, native children, account or document differ.
 - `requestDuohong('read', {})` loads the current page. A read with `{connection}` checks the previously loaded page before opening its preview.
 - `requestDuohong('recheck', {connection})` recreates a read connection for a matching preview when its worker-local capability is absent or rotated. It still reads the exact Chrome tab and document and compares the account, order view and page. The scope salt is local to the current Chrome extension session. The request never performs paging or native writes. Compare the ordered product-line identities and fields before generating a draft.
 - `requestDuohong('page', {direction, connection})` accepts `'next'` or `'previous'`. The background bridge accepts the RPC actions from the extension's `app.html` document and targets the native order page's top frame.
@@ -15,6 +20,10 @@ Apply this contract to the `workbench-orders` tab in Product Workbench. Read the
 - `saveModel({approvalId})` accepts approval from the same app document for three minutes. The worker persists the intent before releasing the native click. Save outcomes are `verified`, `unsent` or `unknown`. `pendingModels({})` lists pending receipts for the matching current view, and `verifyModel({receiptId})` reopens the child without submitting.
 
 ## 3. Data and behavior
+
+- Treat platform SKU IDs as strings throughout. Only all-ASCII digits identify an old link. For a new link split at the two rightmost hyphens and require a nonempty design and one exact suffix from the user workbook. Preserve malformed or clipped text separately as `skuRaw` with `skuIssue`. Never use prices, thumbnails, titles, product IDs or existing production codes as classifiers.
+- The V6 reader returns a separate `accountScope` hash for matching pending receipts across sessions. Continue to validate the original session-salted view and native child. Preserve pre-upgrade unresolved records without weakening the replay guard. Keep native keys and unredacted account values internal.
+- The demo adapter is local to one tab. Its records in `xinggui.dh.receipts.v1.<scope>` are separate from `duohong.model.pending.v1`. At each switch activation take a fresh baseline. Record an intent by account, shop and parent before the adapter call. Verify acknowledgements by operation, scope, action, key and matching source readback. Lost or contradictory responses stay pending even when the row has left the page. Any production adapter requires worker-owned durable claims and verified evidence.
 
 - The connection binds the Chrome tab and document to the observed company, account, filter and page scope. Each fresh read and each successful page transition issues a new token. Only request the specific host permission on an explicit user gesture.
 - Order IDs, product IDs, SKU IDs, attributes and existing production codes stay strings. Each order retains its own product lines, with quantity read for each line. A parent order count and a product line count have different meanings.
@@ -43,6 +52,10 @@ Group children under a clearly identified parent order. Present each native flag
 
 | Condition | Expected behavior |
 | --- | --- |
+| Numeric or mixed parent | Save only factory and model on each unfilled old line. Preserve other fields. Require manual whole-parent push even after completion |
+| Missing SKU, unknown suffix, conflicting values or unconfirmed model restrictions | Review that order. Continue other eligible orders |
+| Either switch newly enabled, page or identity changes | Never treat existing rows as arrivals |
+| Lost acknowledgement or unverifiable readback | Keep pending. Query by identity without resubmitting |
 | Missing optional host grant | Show an explicit authorization control |
 | Missing native tab or visible login | Explain which tab or login is needed |
 | Tab, document, visible order scope or current page changes | Clear stale records and offer a fresh read |
@@ -57,6 +70,9 @@ Group children under a clearly identified parent order. Present each native flag
 
 | Case | Expected result |
 | --- | --- |
+| `631003MX000175-TYJT-GD` with `iPhone 16 Pro Max` | Candidate `苹果16PROMAX`, 天眼阶梯, 古董白 and `631003MX000175` |
+| `000123` plus a valid new line | Complete the numeric line manually without replacing the new sibling |
+| `631003MX000175-TYJT-XX` | Retain the unknown suffix for review even after a manual correction |
 | An order has two different purchased variants | Show two SKU lines under the same parent number |
 | Current code is incomplete, such as `520005----无图` | Show the original source value and keep production matching pending |
 | Company changed after a read | Reject bound preview and pagination through the prior connection |
@@ -65,12 +81,15 @@ Group children under a clearly identified parent order. Present each native flag
 
 ## 6. Verification
 
+Use `python tools/import-duohong-sku.py <workbook> --check` to compare the generated pairs. Run `node --test tests/duohong-*.test.mjs` for the pair matrix, all four switch modes, identity changes, stale edits, interrupted operations, paging, repeated SKU children and receipt recovery. The offline `tests/duohong-desk-smoke.mjs` exercises keyboard and pointer actions, same-page completion, manual confirmation, partial batch results and responsive views.
+
 `tests/duohong-orders-smoke.mjs` covers passive reads and paging. `tests/duohong-model-save-smoke.mjs` exercises the built MV3 workbench against native-shaped simulated order and editor pages, including preflight, approval, exact readback and unknown result recovery. Record real native or extension actions, fixture evidence and remaining coverage in [the V6 verification record](../../../notes/duohong-order-v6-verification.md).
 
 ## 7. Correct and incorrect patterns
 
 | Use | Avoid |
 | --- | --- |
+| `parseSkuId(line.skuId)` and ordered child identities | Coercing IDs to numbers, inventing missing codes or pushing only the eligible part of a mixed order |
 | Recheck the document and scope before using the snapshot | Continue from a stale tab, account or page |
 | Keep an order grouped with its original product lines | Flatten lines or convert a long ID to a number |
 | Show source fields and any evidence gaps | Generate a factory code or present a successful match from a nonempty code |

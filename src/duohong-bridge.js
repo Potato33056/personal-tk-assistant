@@ -4,7 +4,7 @@ import {trustedWorkbenchSender} from './workbench-bridge.js';
 
 const permission = {origins: ['https://fx.obrase.com/*']};
 const orderUrl = 'https://fx.obrase.com/hpiApp/web-shell/home2.html*';
-const modelActions = new Set(['lookupModel', 'prepareModel', 'saveModel', 'verifyModel', 'pendingModels']);
+const modelActions = new Set(['inspectOrder', 'lookupModel', 'prepareModel', 'saveModel', 'verifyModel', 'pendingModels']);
 const pendingKey = 'duohong.model.pending.v1';
 const approvalKey = 'duohong.model.approval.v1';
 const approvalAge = 3 * 60 * 1000;
@@ -79,9 +79,21 @@ function sameConnection(first, second) {
 }
 
 const nativeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+const nativeSku = value => typeof value === 'string' && value && value.trim() === value
+  && !/[\p{Cc}\p{Cf}\uFFFD…⋯]|\.{3,}/u.test(value);
+const validLine = line => nativeId(line.productId) && nativeSku(line.skuId) && !line.skuIssue
+  && (!line.nativeChild || /^[A-Za-z0-9_.-]{1,160}$/.test(line.nativeChild))
+  && Number.isSafeInteger(line.quantity) && line.quantity > 0;
+const sameLine = (line, state) => state && line.code === state.code
+  && (!line.nativeChild || line.nativeChild === state.childKey)
+  && line.quantity === state.quantity && line.attributes === state.attributes;
 const uuid = value => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(value);
 const validModel = value => typeof value === 'string' && /^[\p{L}\p{N}#.+/()（） _-]{1,80}$/u.test(value);
 const sameTarget = (a, b) => a.orderId === b.orderId && a.skuId === b.skuId && a.productId === b.productId && a.shop === b.shop;
+// Legacy receipts have only the original salted view. Never infer that an
+// unbound legacy intent belongs to a different account and allow a replay.
+const sameAccount = (record, snapshot) => Boolean(snapshot && (!Object.hasOwn(record, 'accountScope')
+  || record.accountScope === snapshot.accountScope));
 const currentOwner = sender => ({tabId: sender.tab?.id, documentId: sender.documentId});
 
 function confirmedLine(snapshot, target, lookup = false) {
@@ -91,7 +103,14 @@ function confirmedLine(snapshot, target, lookup = false) {
   const [order] = orders;
   if (!order.shop || (!lookup && (order.status !== '已付款' || order.lines.length !== 1))) return null;
   const lines = order.lines.filter(line => line.skuId === target.skuId && line.productId === target.productId);
-  return lines.length === 1 ? {order, line: lines[0]} : null;
+  if (lookup && Object.hasOwn(target, 'lineIndex')) {
+    if (!Number.isSafeInteger(target.lineIndex) || target.lineIndex < 0) return null;
+    const line = order.lines[target.lineIndex];
+    if (!lines.includes(line) || !validLine(line)) return null;
+    if (lines.length > 1 && (!line.nativeChild || order.lines.filter(item => item.nativeChild === line.nativeChild).length !== 1)) return null;
+    return {order, line, lineIndex: target.lineIndex};
+  }
+  return lines.length === 1 && validLine(lines[0]) ? {order, line: lines[0]} : null;
 }
 
 function publicFields(fields) {
@@ -106,20 +125,34 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
   const invalidated = new Set();
   let modelBusy = false;
   let saltReady;
+  let accountSaltReady;
+
+  async function loadSalt(storage, key) {
+    const records = await storage.get(key);
+    if (uuid(records[key])) return records[key];
+    if (Object.hasOwn(records, key)) throw new Error('多鸿身份校验值不可用。');
+    const salt = crypto.randomUUID();
+    await storage.set({[key]: salt});
+    return salt;
+  }
 
   function scopeSalt() {
-    const key = 'duohongScopeSalt';
     // A read-only scope remains comparable when Chrome restarts the worker.
-    saltReady ??= chromeApi.storage.session.get(key).then(async records => {
-      if (uuid(records[key])) return records[key];
-      const salt = crypto.randomUUID();
-      await chromeApi.storage.session.set({[key]: salt});
-      return salt;
-    }).catch(error => {
+    saltReady ??= loadSalt(chromeApi.storage.session, 'duohongScopeSalt').catch(error => {
       saltReady = undefined;
       throw error;
     });
     return saltReady;
+  }
+
+  function accountSalt() {
+    // Only the account hash persists across browser sessions. It is never
+    // accepted in place of a tab, document or current view capability.
+    accountSaltReady ??= loadSalt(chromeApi.storage.local, 'duohong.account.salt.v1').catch(error => {
+      accountSaltReady = undefined;
+      throw error;
+    });
+    return accountSaltReady;
   }
 
   async function orderTabFor(sender, tabId) {
@@ -149,9 +182,48 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
 
   async function probe(tab, documentId, binding) {
     const result = await execute(tab, documentId, readDuohongPage, {
-      action: 'read', salt: binding.salt, scope: binding.connection.scope, page: binding.connection.page, modelBinding: true
+      action: 'read', salt: binding.salt, accountSalt: await accountSalt(),
+      scope: binding.connection.scope, page: binding.connection.page, modelBinding: true
     });
-    return result?.result?.ok && result.result.data?.viewProof ? result : null;
+    const data = result?.result?.data;
+    return result?.result?.ok && data?.viewProof && /^[a-f0-9]{64}$/.test(data.accountScope)
+      && data.scope === binding.connection.scope && data.page === binding.connection.page
+      && sameAccount(binding, data) ? result : null;
+  }
+
+  async function inspectOrder(tab, payload, binding, snapshot) {
+    const {connection, orderId, shop} = payload;
+    const order = snapshot?.orders.find(item => item.id === orderId && item.shop === shop);
+    if (!order?.lines.length || !order.lines.every(validLine)
+      || !sameConnection(issued.get(tab.id), connection)) return failure('DUOHONG_CHANGED');
+    const children = new Set();
+    const lines = [];
+    for (const [lineIndex, line] of order.lines.entries()) {
+      const {productId, skuId} = line;
+      const target = {orderId, shop, productId, skuId, lineIndex, lineCount: order.lines.length};
+      if (line.nativeChild) target.nativeChild = line.nativeChild;
+      const result = await execute(tab, connection.documentId, operateDuohongModel, {
+        action: 'inspect', target, status: snapshot.status, viewProof: snapshot.viewProof, salt: binding.salt
+      });
+      const inspected = result?.result;
+      if (!inspected || inspected.reason === 'order-scope') return failure('DUOHONG_CHANGED');
+      if (!inspected.ok) {
+        const detail = Object.hasOwn(preparationDetails, inspected.reason) ? preparationDetails[inspected.reason] : undefined;
+        return {...failure('DUOHONG_MODEL'), detail};
+      }
+      const {before} = inspected;
+      if (!sameLine(line, before) || !before.childKey || children.has(before.childKey)) return failure('DUOHONG_CHANGED');
+      children.add(before.childKey);
+      lines.push({productId, skuId, ...publicFields(before)});
+    }
+    // Return a single all-or-nothing observation. A sibling can be replaced
+    // while another child's native editor is open, even in the same document.
+    const final = (await probe(tab, connection.documentId, binding))?.result.data;
+    const observedOrder = final?.orders.find(item => item.id === orderId && item.shop === shop);
+    if (!sameConnection(issued.get(tab.id), connection) || final?.viewProof !== snapshot.viewProof
+      || final.accountScope !== snapshot.accountScope || final.status !== snapshot.status
+      || JSON.stringify(observedOrder) !== JSON.stringify(order)) return failure('DUOHONG_CHANGED');
+    return {ok: true, data: {accountScope: final.accountScope, orderId, shop, status: final.status, orderStatus: order.status, lines}};
   }
 
   async function changeModel(action, payload, sender) {
@@ -170,11 +242,14 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
       const receipt = action === 'verifyModel' && uuid(payload.receiptId)
         ? records.find(record => record.id === payload.receiptId) : null;
       const lookup = action === 'lookupModel';
+      const inspecting = action === 'inspectOrder';
       const preparing = action === 'prepareModel';
-      const bindingNew = lookup || preparing;
+      const bindingNew = lookup || inspecting || preparing;
       if (bindingNew && (!validConnection(payload.connection)
         || !sameConnection(issued.get(payload.connection.tabId), payload.connection)
-        || ![payload.orderId, payload.skuId, payload.productId].every(nativeId)
+        || !nativeId(payload.orderId)
+        || (inspecting ? typeof payload.shop !== 'string' || !payload.shop : !nativeSku(payload.skuId) || !nativeId(payload.productId))
+        || (preparing && !/^(?:\d+|[A-Za-z0-9_-]{8,64})$/.test(payload.skuId))
         || Object.hasOwn(payload, 'model') || Object.hasOwn(payload, 'models'))) return failure('DUOHONG_CHANGED');
       if (action === 'saveModel' && (!savedApproval || savedApproval.id !== payload.approvalId
         || savedApproval.owner.tabId !== owner.tabId
@@ -197,8 +272,8 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
         for (const record of pending) {
           const snapshot = await probe(tab, undefined, record);
           if (confirmedLine(snapshot?.result.data, record.target)) {
-            const {orderId, skuId} = record.target;
-            visible.push({receiptId: record.id, orderId, skuId, model: record.model});
+            const {orderId, shop, skuId} = record.target;
+            visible.push({receiptId: record.id, orderId, shop, skuId, model: record.model});
           }
         }
         return {ok: true, data: {pending: visible}};
@@ -207,15 +282,22 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
       const probeResult = await probe(tab, receipt ? undefined : binding.connection.documentId, binding);
       const savedTarget = savedApproval?.target ?? receipt?.target;
       const nativeSnapshot = probeResult?.result.data;
+      if (inspecting) return await inspectOrder(tab, payload, binding, nativeSnapshot);
       const found = confirmedLine(nativeSnapshot, savedTarget ?? payload, lookup);
       if (!found) return failure('DUOHONG_CHANGED');
       const target = {orderId: found.order.id, skuId: found.line.skuId, productId: found.line.productId, shop: found.order.shop};
+      if (found.lineIndex !== undefined) {
+        target.lineIndex = found.lineIndex;
+        target.lineCount = found.order.lines.length;
+        if (found.line.nativeChild) target.nativeChild = found.line.nativeChild;
+      }
       if (bindingNew && !sameConnection(issued.get(tab.id), payload.connection)) return failure('DUOHONG_CHANGED');
 
       if (receipt?.outcome === 'unsent') return {ok: true, data: {outcome: 'unsent', receiptId: receipt.id}};
 
+      if ((bindingNew || savedApproval) && pending.some(record =>
+        sameTarget(record.target, target) && sameAccount(record, nativeSnapshot))) return failure('DUOHONG_PENDING');
       if (bindingNew) {
-        if (pending.some(record => sameTarget(record.target, target))) return failure('DUOHONG_PENDING');
         const options = {requireCompleteAlternatives: lookup};
         const models = recognizeDuohongModels(found.line.attributes, options);
         if (!models.length || !models.every(validModel)) return failure('DUOHONG_MODEL_ATTRIBUTES');
@@ -225,7 +307,7 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
         });
         const prepared = result?.result;
         const verifiedModels = recognizeDuohongModels(prepared?.before?.attributes, options);
-        if (!prepared?.ok || prepared.before.code !== found.line.code || !models.includes(prepared.model)
+        if (!prepared?.ok || !sameLine(found.line, prepared.before) || !models.includes(prepared.model)
           || verifiedModels.length !== models.length || !verifiedModels.every((name, index) => name === models[index])) {
           if (lookup && ['order-scope', 'editor-code-conflict', 'catalogue-fields'].includes(prepared?.reason)) {
             return failure('DUOHONG_CHANGED');
@@ -234,7 +316,7 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
           return {...failure('DUOHONG_MODEL'), detail};
         }
         if (lookup) return {ok: true, data: {model: prepared.model, factory: prepared.before.factory}};
-        const approval = {id: crypto.randomUUID(), owner, target, ...binding, createdAt: Date.now(),
+        const approval = {id: crypto.randomUUID(), owner, target, ...binding, accountScope: nativeSnapshot.accountScope, createdAt: Date.now(),
           model: prepared.model, before: prepared.before, afterCode: prepared.afterCode};
         await chromeApi.storage.session.set({[approvalKey]: approval});
         return {ok: true, data: {approvalId: approval.id, orderId: target.orderId, skuId: target.skuId,
@@ -243,8 +325,7 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
 
       if (savedApproval) {
         // Consume the approval and durably record the uncertain operation before granting a native click.
-        if (pending.some(record => sameTarget(record.target, target))) return failure('DUOHONG_PENDING');
-        if (savedApproval.before.code !== found.line.code) return failure('DUOHONG_CHANGED');
+        if (!sameLine(found.line, savedApproval.before)) return failure('DUOHONG_CHANGED');
         await chromeApi.storage.session.remove(approvalKey);
         const {owner: ignoredOwner, ...entry} = savedApproval;
         await chromeApi.storage.local.set({[pendingKey]: [...records, entry]});
@@ -309,7 +390,7 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
       const target = connection
         ? {tabId: tab.id, documentIds: [connection.documentId]}
         : {tabId: tab.id, frameIds: [0]};
-      const command = {action: rechecking ? 'read' : action, salt: await scopeSalt(),
+      const command = {action: rechecking ? 'read' : action, salt: await scopeSalt(), accountSalt: await accountSalt(),
         ...(connection ? {page: connection.page, scope: connection.scope} : {}),
         ...(action === 'page' ? {direction} : {}), ...(switching ? {status} : {})};
       const results = await chromeApi.scripting.executeScript({target, world: 'ISOLATED', func: readDuohongPage, args: [command]});
@@ -328,7 +409,7 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
       const sameView = present?.documentId === result.documentId && present.scope === scope && present.page === data.page;
       const token = rechecking && sameView ? present.token : action === 'read' && connection ? connection.token : crypto.randomUUID();
       const nextConnection = {tabId: tab.id, documentId: result.documentId, scope, page: data.page, token};
-      if (!validConnection(nextConnection)) return failure('DUOHONG_PARSE');
+      if (!validConnection(nextConnection) || !/^[a-f0-9]{64}$/.test(data.accountScope)) return failure('DUOHONG_PARSE');
       issued.set(tab.id, nextConnection);
       return {ok: true, data: {...data, connection: nextConnection}};
     } catch {

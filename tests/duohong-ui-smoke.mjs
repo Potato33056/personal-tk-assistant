@@ -105,6 +105,7 @@ try{
     assert.deepEqual(overflow,[],'Unexpected horizontal overflow at '+page.viewportSize().width+': '+JSON.stringify(overflow));
   }
   await page.goto(origin+'/app.html?view=workbench-orders&panel=orders-mock');
+  await page.locator('[data-dh="legacy"]').click();
   await first.waitFor();
   assert.equal(await orders.count(),15);
   assert.equal(await lines.count(),2);

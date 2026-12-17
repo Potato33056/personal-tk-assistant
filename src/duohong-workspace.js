@@ -10,7 +10,7 @@ import {chooseDesignDirectory, designStem, isDesignFilename, loadDesignScopes, r
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const button = (label, action, attributes = '') => `<button type="button" data-duohong-action="${action}" ${attributes}>${label}</button>`;
 const toText = value => escape(value || '未读取');
-const statusMessages = {
+export const statusMessages = {
   DUOHONG_EXTENSION: ['请在已安装的扩展中使用', '此页面可查看工作台入口。请从扩展读取多鸿订单。'],
   DUOHONG_PERMISSION: ['需要授权读取多鸿订单', '点击「授权读取」允许扩展访问多鸿页面。'],
   DUOHONG_TAB: ['请打开多鸿「我的订单（V6）」', '在当前 Chrome 窗口登录多鸿并打开订单列表，再回到工作台读取。'],
@@ -136,7 +136,7 @@ async function readDroppedDesigns(directory, signal) {
 }
 
 export function mountDuohongWorkspace(host, {
-  modal, isolated = false, request = requestDuohong, grant = grantDuohongReadPermission
+  modal, isolated = false, request = requestDuohong, grant = grantDuohongReadPermission, returnToDesk = false
 } = {}) {
   const listeners = new AbortController();
   const {signal} = listeners;
@@ -271,7 +271,7 @@ export function mountDuohongWorkspace(host, {
     const scrollTop = host.querySelector('.dh-scroll')?.scrollTop ?? 0;
     const outer = host.closest('main, .main');
     const outerTop = outer?.scrollTop;
-    host.innerHTML = renderOrderList(listContext());
+    host.innerHTML = renderOrderList({...listContext(), returnToDesk});
     const partialSelection = host.querySelector('[data-order-select-all][aria-checked="mixed"]');
     if (partialSelection) partialSelection.indeterminate = true;
     const list = host.querySelector('.dh-scroll');

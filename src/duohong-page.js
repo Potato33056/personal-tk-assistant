@@ -36,6 +36,7 @@ export async function readDuohongPage(command) {
   function welcome() {
     const pattern = /欢迎您\s*[,，:：]?\s*([^,，:：\s]{1,80})\s*公司\s*id\s*[:：]\s*(\d+)/i;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let identity = null;
     while (walker.nextNode()) {
       if (!walker.currentNode.nodeValue.includes('欢迎您')) continue;
       let element = walker.currentNode.parentElement;
@@ -44,10 +45,13 @@ export async function readDuohongPage(command) {
         const text = content(element);
         if (text.length > 300) break;
         const match = text.match(pattern);
-        if (match) return [match[1], match[2]];
+        if (!match) continue;
+        if (identity && (identity[0] !== match[1] || identity[1] !== match[2])) return null;
+        identity = [match[1], match[2]];
+        break;
       }
     }
-    return null;
+    return identity;
   }
 
   function currentStatus() {
@@ -230,7 +234,7 @@ export async function readDuohongPage(command) {
       let scope = marker.parentElement;
       while (scope && scope !== cell) {
         if (markers(scope, '复制商品ID').length !== 1) return null;
-        if (find(scope, 'a').some(link => content(link).length > 5) && /SKUID\s*[:：]/i.test(content(scope))) return scope;
+        if (find(scope, 'a').some(link => content(link).length > 5) && /商品\s*ID\s*[:：]/i.test(content(scope))) return scope;
         scope = scope.parentElement;
       }
       return markers(cell, '复制商品ID').length === 1 ? cell : null;
@@ -277,6 +281,32 @@ export async function readDuohongPage(command) {
     return inRow.size === 1 ? [...inRow][0] : '';
   }
 
+  // Adjacent native spans are rendered as "SKUID:…商品ID:…". A character
+  // whitelist or a fixed-length match could turn half a new SKU into an old
+  // numeric SKU. Use the actual field boundaries and keep unreadable rows.
+  function identifiers(scope, details) {
+    const fields = Array.from(details.matchAll(/(SKU|商品)\s*ID\s*[:：]/gi));
+    const sku = fields.find(field => field[1].toUpperCase() === 'SKU');
+    const product = fields.find(field => field[1] === '商品');
+    if (!product || fields.length !== (sku ? 2 : 1)) return null;
+    const value = field => details.slice(field.index + field[0].length, fields[fields.indexOf(field) + 1]?.index).trim();
+    const productId = value(product);
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(productId)) return null;
+    const attributes = normalize(details.slice(0, fields[0].index));
+    const skuText = sku ? value(sku) : '';
+    const label = /^\s*SKU\s*ID\s*[:：]\s*/i;
+    const span = sku && find(scope, 'span').find(node => label.test(content(node))
+      && content(node).replace(label, '') === skuText);
+    const skuRaw = span ? String(span.innerText ?? span.textContent).replace(label, '').trim() : skuText;
+    const alternate = span?.getAttribute('title')?.replace(label, '').trim();
+    let skuIssue = '';
+    if (!skuRaw) skuIssue = 'missing';
+    else if (/\.{3,}|[…⋯]/u.test(skuRaw)) skuIssue = 'truncated';
+    else if (alternate && alternate !== skuRaw) skuIssue = 'conflict';
+    else if (/[\p{Cc}\p{Cf}\uFFFD]/u.test(skuRaw) || normalize(skuRaw) !== skuRaw) skuIssue = 'invalid';
+    return {productId, attributes, ...(skuIssue ? {skuId: '', skuRaw, skuIssue} : {skuId: skuRaw})};
+  }
+
   function product(scope, productCell, row, quantityCell, single) {
     const text = content(scope);
     const links = find(scope, 'a').filter(link => {
@@ -287,19 +317,16 @@ export async function readDuohongPage(command) {
     const title = content(titleLink);
     if (!title) return null;
     const details = text.slice(text.indexOf(title) + title.length);
-    const skuMarker = /SKU\s*ID\s*[:：]/i;
-    const skuId = details.match(/SKU\s*ID\s*[:：]\s*([A-Za-z0-9_-]{1,64})/i)?.[1] ?? '';
-    const productId = details.match(/商品\s*ID\s*[:：]\s*([A-Za-z0-9_-]{1,64})/i)?.[1] ?? '';
-    if (!productId || !skuId) return null;
-    const attributes = normalize(details.split(skuMarker)[0]).slice(0, 800);
+    const ids = identifiers(scope, details);
+    if (!ids) return null;
     const codeFields = find(scope, 'input[type="text"],input:not([type])').filter(field => !field.matches('[role="spinbutton"],[inputmode="numeric"]'));
-    const code = codeFields.length === 1 ? String(codeFields[0].value).slice(0, 500) : '';
+    const code = codeFields.length === 1 ? String(codeFields[0].value) : '';
     const quantityScope = single ? quantityCell ?? row : scope;
     const controls = find(quantityScope, 'input[type="number"],[role="spinbutton"]');
     const rawQuantity = controls.length === 1 ? controls[0].value ?? controls[0].getAttribute('aria-valuenow') : content(quantityScope);
     const quantity = countOf(rawQuantity);
     const image = productImage(scope, productCell, row, titleLink, single);
-    return {productId, skuId, title: title.slice(0, 500), attributes, code, quantity, image};
+    return {...ids, title: title.slice(0, 500), code, quantity, image};
   }
 
   function collectOrderNotes(order, cell, row) {
@@ -356,6 +383,7 @@ export async function readDuohongPage(command) {
           if (nested.length) {
             const children = find(nested[0], ':scope > tbody > tr');
             if (nested.length !== 1 || !children.length || children.some(child => !child.matches('tr.dropDiv'))
+              || nested[0].querySelectorAll(':scope > tbody > tr.dropDiv').length !== children.length
               || markers(row, '复制订单号').length
               || markers(row, '复制商品ID').some(marker => !children.includes(marker.closest('tr')))) return null;
             // The native wrapper and its child rows expose the same product markers.
@@ -386,9 +414,10 @@ export async function readDuohongPage(command) {
       const marked = markers(row, '复制商品ID');
       const productCell = cellAt(indexes.product)?.cell;
       const detailText = content(productCell);
-      const skuLabels = detailText.match(/SKU\s*ID\s*[:：]\s*[A-Za-z0-9_-]/gi) ?? [];
-      const productLabels = detailText.match(/商品\s*ID\s*[:：]\s*[A-Za-z0-9_-]/gi) ?? [];
-      if (skuLabels.length !== marked.length || productLabels.length !== marked.length) return null;
+      const skuLabels = detailText.match(/SKU\s*ID\s*[:：]/gi) ?? [];
+      const productLabels = detailText.match(/商品\s*ID\s*[:：]/gi) ?? [];
+      if (skuLabels.length > marked.length || productLabels.length !== marked.length
+        || (nativeTable && row.matches('tr.dropDiv') && marked.length !== 1)) return null;
       if (!handles.length && !marked.length && cells.some(cell => cell !== buyer?.cell && orderHeader(cell))) return null;
       if (!marked.length) continue;
       if (!current || !productCell || !marked.every(marker => productCell.contains(marker))) return null;
@@ -398,6 +427,12 @@ export async function readDuohongPage(command) {
       for (const scope of scopes) {
         const item = product(scope, productCell, row, quantityCell === productCell ? undefined : quantityCell, scopes.length === 1);
         if (!item) return null;
+        // The worker alone receives native child IDs on internal model probes.
+        // A repeated SKU cannot be chosen for a lookup by its row number alone.
+        if (command.modelBinding && nativeTable && row.matches('tr.dropDiv')) {
+          const key = row.getAttribute('data-moid');
+          if (key) item.nativeChild = key;
+        }
         current.lines.push(item);
       }
     }
@@ -437,18 +472,19 @@ export async function readDuohongPage(command) {
         .map(node => [node.tagName, node.name, node.type, node.value, node.checked]);
       modelView = JSON.stringify([location.href, account, String(pager.page), productionFilters]);
     }
-    return {ok: true, scopeKey, transitionKey, tabs, tableRoot: table?.root, pager, modelView, data: {status, statusOptions, page: orders.length ? pager.page : null,
+    return {ok: true, accountKey: JSON.stringify(account), scopeKey, transitionKey, tabs, tableRoot: table?.root, pager, modelView, data: {status, statusOptions, page: orders.length ? pager.page : null,
       pages: orders.length ? pages : null, total: orders.length ? total : 0,
       pageSize: orders.length ? pageSize : null, orders}};
   }
 
-  const hash = async (scopeKey) => {
-    const bytes = new TextEncoder().encode(command.salt + ':' + scopeKey);
+  const hash = async (scopeKey, salt = command.salt) => {
+    const bytes = new TextEncoder().encode(salt + ':' + scopeKey);
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
       .map(byte => byte.toString(16).padStart(2, '0')).join('');
   };
   const orderKey = snapshot => JSON.stringify(snapshot.data.orders);
-  const result = (snapshot, scope) => ({ok: true, data: {...snapshot.data, scope}});
+  let accountScope;
+  const result = (snapshot, scope) => ({ok: true, data: {...snapshot.data, scope, accountScope}});
   const sleep = () => new Promise(resolve => setTimeout(resolve, 140));
 
   async function switchStatus(before) {
@@ -495,6 +531,8 @@ export async function readDuohongPage(command) {
   try {
     const initial = read();
     if (!initial.ok) return initial;
+    if (!/^[a-f0-9-]{36}$/.test(command.accountSalt)) return fail('DUOHONG_SCOPE');
+    accountScope = await hash(initial.accountKey, command.accountSalt);
     const scope = await hash(initial.scopeKey);
     // Chrome's scripting serialization can omit a null command property on verified empty lists.
     const expectedPage = command.page ?? null;

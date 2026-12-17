@@ -66,7 +66,9 @@ export function recognizeDuohongModels(attributes, {requireCompleteAlternatives 
 export async function operateDuohongModel(command) {
   const origin = 'https://fx.obrase.com';
   const {action, target, model, models, before, afterCode, viewProof, salt, status: expectedStatus} = command ?? {};
-  const lookup = action === 'lookup';
+  const inspect = action === 'inspect';
+  const lookup = action === 'lookup' || inspect;
+  const indexed = inspect || (lookup && target?.lineIndex !== undefined);
   const readOnly = lookup || action === 'prepare';
   const candidates = readOnly ? models : [model];
   const normalize = value => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -133,8 +135,8 @@ export async function operateDuohongModel(command) {
     const statusText = normalize(content(status).replaceAll('\uF059', ''));
     const pages = find(root, 'div.pull-right.el-pagination.is-background').map(pager =>
       content(exact(find(pager, ':scope > ul.el-pager > li.number.active'))));
-    const correctStatus = lookup ? Boolean(expectedStatus && statusText.replace(/\s*\d+$/, '') === expectedStatus)
-      : /^待审核(?:\s*\d+)?$/.test(statusText);
+    const statusName = statusText.replace(/\s*[（(]?\s*\d+\s*[）)]?$/, '').trim();
+    const correctStatus = lookup ? Boolean(expectedStatus && statusName === expectedStatus) : statusName === '待审核';
     if (!account || !correctStatus
       || pages.length !== 2 || pages[0] !== pages[1] || !/^[1-9]\d*$/.test(pages[0])) return '';
     const filters = find(document, 'input,select').filter(node => !node.closest('table,.el-pagination,' + popupSelector)
@@ -187,18 +189,26 @@ export async function operateDuohongModel(command) {
       }
       if (!orderMatches) continue;
       const children = find(row, ':scope > td[colspan] > div.box-body.no-padding > table > tbody > tr.dropDiv');
-      childCount += children.length;
-      if (!lookup && childCount > 1) return null;
+      if (!lookup && childCount + children.length > 1) return null;
       for (const child of children) {
+        const index = childCount++;
+        if (indexed && index !== target.lineIndex) continue;
+        if (target.nativeChild && child.getAttribute('data-moid') !== target.nativeChild) continue;
         const marker = exact(markers(child, '复制商品ID').filter(node => node.closest('tr') === child));
         if (!marker) continue;
         const item = marker.closest('td,th');
         const text = content(item);
-        const skuMatches = Array.from(text.matchAll(/SKU\s*ID\s*[:：]\s*([A-Za-z0-9_-]{1,64})/gi));
-        const productMatches = Array.from(text.matchAll(/商品\s*ID\s*[:：]\s*([A-Za-z0-9_-]{1,64})/gi));
-        if (skuMatches.length !== 1 || productMatches.length !== 1
-          || skuMatches[0][1] !== target.skuId || productMatches[0][1] !== target.productId) continue;
         const title = content(find(item, 'a').find(link => content(link) && !/^(?:复制|修改|查看|原订单)/.test(content(link))));
+        const details = text.slice(text.indexOf(title) + title.length);
+        const ids = Array.from(details.matchAll(/(SKU|商品)\s*ID\s*[:：]/gi));
+        if (ids.length !== 2 || ids[0][1].toUpperCase() === ids[1][1].toUpperCase()) continue;
+        const value = (field, index) => details.slice(field.index + field[0].length, ids[index + 1]?.index).trim();
+        if (ids.some((field, index) => value(field, index) !== (field[1] === '商品' ? target.productId : target.skuId))) continue;
+        const skuLabel = /^\s*SKU\s*ID\s*[:：]\s*/i;
+        const span = find(item, 'span').find(node => skuLabel.test(content(node))
+          && content(node).replace(skuLabel, '') === target.skuId);
+        const alternate = span?.getAttribute('title')?.replace(skuLabel, '').trim();
+        if (alternate && alternate !== target.skuId) continue;
         const editor = exact(markers(child, '修改子订单New').filter(node => node.matches('img') && node.closest('tr') === child));
         const codeField = exact(find(item, 'input[type="text"],input:not([type])').filter(node => !node.matches('[role="spinbutton"],[inputmode="numeric"]')));
         let column = 0;
@@ -217,11 +227,12 @@ export async function operateDuohongModel(command) {
           editorIssue = 'order-fields';
           return null;
         }
-        const attributes = normalize(text.slice(text.indexOf(title) + title.length, skuMatches[0].index));
+        const attributes = normalize(details.slice(0, ids[0].index));
         candidates.push({editor, attributes, code: codeField.value, quantity, childKey: child.getAttribute('data-moid')});
       }
     }
-    const result = matchingParents === 1 && (lookup || childCount === 1) ? exact(candidates) : null;
+    const result = matchingParents === 1 && (lookup || childCount === 1)
+      && (!indexed || childCount === target.lineCount) ? exact(candidates) : null;
     if (!result) editorIssue = 'order-child';
     return result;
   }
@@ -293,6 +304,12 @@ export async function operateDuohongModel(command) {
     if (!cancel) return false;
     cancel.click();
     return Boolean(await until(() => !visible(active.frame), 2500));
+  }
+
+  function unchangedLine(state) {
+    const line = viewKey() === originalView && lineTarget();
+    return line && line.code === state.code && line.quantity === state.quantity && line.attributes === state.attributes
+      && (!line.childKey || line.childKey === state.childKey);
   }
 
   function parseEditor(active) {
@@ -455,11 +472,15 @@ export async function operateDuohongModel(command) {
     editables: await digest(JSON.stringify([originalView, snapshot.editables]))});
 
   try {
-    if (!['lookup', 'prepare', 'save', 'verify'].includes(action) || !target
-      || !['orderId', 'skuId', 'productId'].every(field => typeof target[field] === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(target[field]))
+    if (!['lookup', 'inspect', 'prepare', 'save', 'verify'].includes(action) || !target
+      || !['orderId', 'productId'].every(field => typeof target[field] === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(target[field]))
+      || typeof target.skuId !== 'string' || !target.skuId || normalize(target.skuId) !== target.skuId
+      || /[\p{Cc}\p{Cf}\uFFFD…⋯]|\.{3,}/u.test(target.skuId)
+      || (indexed && (!Number.isSafeInteger(target.lineIndex) || !Number.isSafeInteger(target.lineCount)
+        || target.lineIndex < 0 || target.lineIndex >= target.lineCount))
       || typeof target.shop !== 'string' || !target.shop || target.shop.length > 140
-      || !Array.isArray(candidates) || !candidates.length
-      || !candidates.every(name => typeof name === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}()（） .+/_#-]{0,79}$/u.test(name) && name === name.trim())
+      || (!inspect && (!Array.isArray(candidates) || !candidates.length
+        || !candidates.every(name => typeof name === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}()（） .+/_#-]{0,79}$/u.test(name) && name === name.trim())))
       || typeof salt !== 'string' || !/^[a-f0-9-]{36}$/.test(salt) || typeof viewProof !== 'string' || !/^[a-f0-9]{64}$/.test(viewProof)
       || (!readOnly && (!before || !expectedCode(before, model) || expectedCode(before, model) !== afterCode
         || typeof before.childKey !== 'string' || !/^[a-f0-9]{64}$/.test(before.editables)))) {
@@ -473,6 +494,16 @@ export async function operateDuohongModel(command) {
     if (!initial) return failure(editorIssue);
     if (initial.state.code !== owned.line.code) return failure('editor-code-conflict');
     const initialProtected = await protectedState(initial.state);
+    // A manual edit can only be inspected by opening the original child and
+    // cancelling it. Do not open a catalogue, select a value or confirm here.
+    if (inspect) {
+      const latest = parseEditor(owned);
+      if (latest?.doc !== initial.doc || !sameFields(latest.state, initial.state)) return failure('editor-changed');
+      if (!await closeEditor(owned)) return failure('editor-close');
+      owned = null;
+      if (!unchangedLine(initial.state)) return failure('order-scope');
+      return {ok: true, before: initialProtected};
+    }
     if (action === 'verify') {
       const closed = await closeEditor(owned);
       if (closed) owned = null;
@@ -486,11 +517,11 @@ export async function operateDuohongModel(command) {
     if (readOnly) {
       // The search input temporarily holds the query. The preview only needs
       // the exact catalogue entry and the unchanged production fields.
-      const lookup = parseEditor(owned);
-      if (!lookup || !sameFields(lookup.state, {...initial.state, model: lookup.state.model})) return failure('catalogue-fields');
+      const current = parseEditor(owned);
+      if (current?.doc !== initial.doc || !sameFields(current.state, {...initial.state, model: current.state.model})) return failure('catalogue-fields');
       if (!await closeEditor(owned)) return failure('editor-close');
       owned = null;
-      if (lookup && (viewKey() !== originalView || lineTarget()?.code !== initial.state.code)) return failure('order-scope');
+      if (!unchangedLine(initial.state)) return failure('order-scope');
       return {ok: true, before: initialProtected, model: catalogue.model, afterCode: expectedCode(initial.state, catalogue.model)};
     }
     const selected = await selectModel(owned, catalogue);
