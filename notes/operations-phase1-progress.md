@@ -382,6 +382,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 92 改为部分实现。原表要求用实际账号核对完整分类，模拟店不能证明私服何时写入指标。累计完成 142 项，剩 64 项。见[交接](operations-same-account-handoff.md#ops-shop-sync-times)和[验收](ui-acceptance-checklist.md#ops-shop-sync-times)。
 
+<a id="review-refund-order-keys"></a>
+
+## 第五十批 · 退款列表与订单编号
+
+在同一份模拟响应上分别运行极光 v3.3.2 离线读取函数和星轨。优先找七种已知列表、九种明确标识，核对一层展开、六十个标量和同名候选顺序。继续只传退款所需内容。原版按 ID 结尾回退时可能拿到无关标识，星轨只接受已核实订单字段的展开或大小写形式。无法确认就保留上次退款，不清空旧记录。退款出现不等于已提取。
+
+[保证金公开演示](https://vi.91jiguang.com/tk/deposits)的状态表为空，明细只列时间、退款单号、金额、更新时间。133 继续部分实现，140 保持已完成。累计 142 项，余 64 项。见[交接](operations-same-account-handoff.md#ops-refund-order-keys)及[验收](ui-acceptance-checklist.md#ops-refund-order-keys)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

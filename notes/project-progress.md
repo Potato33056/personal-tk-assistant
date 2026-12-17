@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [第五十批退款读取](operations-same-account-handoff.md#ops-refund-order-keys)。七种列表之外识别有退款字段的对象数组，核对一层展开和编号顺序。R16 封包后的开发，133 保留部分实现。完成 142 项，余 64 项。
+
 **2026-12-17 · 总表 29。** [R16 独立测试包](operations-same-account-handoff.md#ops-r16-local)取自 568a00b。R6～R15 副本逐版更新、备份、扩展身份和旧任务均复验。相对 R15 新增完成 8 项，142 项已完成，64 项未结。未部署。
 
 **2026-12-17 · 总表 29。** [第四十九批店铺时间和排序](operations-same-account-handoff.md#ops-shop-sync-times)。按官网演示核对三类时间及筛选，保留本人状态待核。92 调整为部分实现。完成 142 项，余 64 项。

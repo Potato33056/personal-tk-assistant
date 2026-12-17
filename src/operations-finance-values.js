@@ -95,13 +95,53 @@ export function depositFlow(raw, currency) {
     exchange_rate:rate(raw.exchange_rate)};
 }
 
-// The extension flattens one level before reading refunds. The public example
-// keeps the refund number separate from the record id. Never use a buyer id,
-// the display number or an arbitrary nested *.id as the key.
+const refundKeys = ['refund_order_id','refund_id','order_id','order_no','id','biz_order_id','trade_order_id','apply_id','statement_id'];
+
+// The seller reader allows at most 60 scalars with one level of flattening.
+// Keep only key candidates. In particular, an earlier unrecognised *.id must
+// not cause a later, different identifier to win the fallback search.
+function refundKey(raw) {
+  const candidates = new Map();
+  let remaining = 60, first, conflict = false;
+  function visit(key,value) {
+    if (!remaining || !(value === null || ['number','string','boolean'].includes(typeof value))) return;
+    remaining--;
+    const explicit = refundKeys.includes(key);
+    if (!explicit && !/(^|[._])id$/i.test(key)) return;
+    const id = simpleId(value);
+    // A clipped number could collide with another order. Keep the previous
+    // list if the reader's string limit would change the chosen identifier.
+    if (typeof value === 'string' && value.length > 300 && value.slice(0,300).trim() !== id) {
+      conflict = true;
+      return;
+    }
+    // Match the original candidate order without sending a buyer, bank or
+    // unknown account identifier. The display-only refund_order_no stays out.
+    if (!explicit && !refundKeys.includes(key.toLowerCase().replace(/\.id$/,'_id'))) {
+      if (id && first === undefined) first = null;
+      return;
+    }
+    if (candidates.has(key) && candidates.get(key) !== id) conflict = true;
+    candidates.set(key,id);
+    if (id && first === undefined) first = id;
+  }
+  for (const key of Object.keys(raw)) {
+    if (!remaining) break;
+    const value = raw[key];
+    if (object(value)) {
+      for (const sub of Object.keys(value)) {
+        if (!remaining) break;
+        visit(key+'.'+sub,value[sub]);
+      }
+    } else visit(key,value);
+  }
+  if (conflict) return null;
+  return refundKeys.map(key => candidates.get(key)).find(Boolean) || first;
+}
+
 export function depositRefund(raw) {
   if (!object(raw)) return null;
-  const id = ['refund_order_id','refund_id','order_id','order_no','id','biz_order_id','trade_order_id','apply_id','statement_id']
-    .map(key => simpleId(raw[key])).find(Boolean);
+  const id = refundKey(raw);
   if (!id || id.length > 96 || /[\x00-\x1f]/.test(id)) return null;
   const flat = Object.hasOwn(raw,'refund_amount.amount') || Object.hasOwn(raw,'refund_amount.currency');
   const nested = Object.hasOwn(raw,'refund_amount');

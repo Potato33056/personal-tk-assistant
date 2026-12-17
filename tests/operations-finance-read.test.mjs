@@ -3,7 +3,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import {readShopMetric} from '../src/operations-summary-read.js';
-import {balanceAmount, displayAmount, statementAmounts} from '../src/operations-finance-values.js';
+import {balanceAmount, depositRefund, displayAmount, statementAmounts} from '../src/operations-finance-values.js';
 import {payoutCutoff} from '../src/operations-finance-read.js';
 import {cleanFinance, mergeFinance, publicShopSummary} from '../operations-service/finance-summary.mjs';
 
@@ -129,6 +129,87 @@ test('133: a missing currency, conflicting representations or unrelated identifi
     assert.deepEqual(merged.value.deposit_refunds,old.deposit_refunds);
     assert.equal(merged.fieldObservedAt.deposit_refunds,prev.observedAt);
   }
+});
+
+test('133: named containers win, then the first object list and the first in-scope flattened key',async()=>{
+  const read=page=>run('deposit',(_,q,spec)=>spec.method==='POST'?page:undefined).result;
+  const fields={refund_amount:{amount:'72.90',currency:'THB'},refund_order_no:'display-only',status:3};
+  const cases=[
+    [{refund:{id:' R1 '},buyer_id:'private'},'R1'],
+    [{'refund_order.id':'R2'},'R2'],
+    [{REFUND_ID:' R3 ',order:{id:'other'}},'R3'],
+    [{refund_order:{id:0}},'0'],
+    [{refund:{id:4},refund_id:5,refund_order_id:'R6'},'R6'],
+    [{payer:{id:'private'},order_no:'R7'},'R7'],
+    [{order:{id:'R8'},'order.id':'R8'},'R8'],
+    [{refund_order_id:' ',trade_order:{id:'R9'}},'R9'],
+    [{ignored:[{id:'private'}],statement:{id:'R10'}},'R10']
+  ];
+  const sample=cases.map(([key])=>({...key,...fields}));
+  const value=await read({tags:['ignored'],unfamiliar:sample,other:[refund(20)],total:sample.length});
+  const expected=cases.map(([,refund_id])=>({refund_id,amount:'72.9000',currency:'THB',create_time:null,update_time:null}));
+  assert.deepEqual(value.deposit_refunds,expected);
+  const saved=cleanFinance('deposit',value);
+  assert.deepEqual(saved.deposit_refunds,expected);
+  assert.doesNotMatch(JSON.stringify(saved),/private|buyer|payer|display-only|REFUND_ID|refund_order_no|unfamiliar/);
+  assert.doesNotMatch(JSON.stringify(publicShopSummary({deposit:{observedAt:now,value:saved}},true)),/refund_id|R10/);
+  const named=await read({unfamiliar:sample,data:[refund(4)],list:[refund(5)],total:1});
+  assert.equal(named.deposit_refunds[0].refund_id,'RF5');
+  assert.deepEqual((await read({unfamiliar:[],total:0})).deposit_refunds,[]);
+});
+
+test('133: unverified fallbacks and collisions cannot overwrite the last refund summary',async()=>{
+  const read=page=>run('deposit',(_,q,spec)=>spec.method==='POST'?page:undefined).result;
+  const previous=cleanFinance('deposit',await read({list:[refund(1)],total:1}));
+  const previousAt=now-100000;
+  for(const page of [
+    {unfamiliar:[{id:'private',amount:'1'}]},
+    {options:[],unfamiliar:[refund(2)]},
+    {first:[{user_id:8}],second:[refund(1)]},
+    {unfamiliar:[refund(2),{id:'private'}]},
+    {list:[{buyer_id:123,refund:{id:456}}]},
+    {list:[{bank:{id:123},'refund_order.id':456}]},
+    {list:[{refund:{id:123},'refund.id':456}]},
+    {list:[{refund:{nested:{id:'R'}}}]},
+    {list:[{refund:{id:4.5}}]},
+    {list:[{refund_order:{id:'x'.repeat(97)}}]},
+    {list:[{refund_order:{id:' '.repeat(298)+'1234'}}]},
+    {list:[{refund_order_no:'not-id',status:3}]},
+    {list:[{REFUND_ID:'first\nsecond'}]}
+  ]) {
+    const value=await read(page);
+    assert.equal(value.deposit_account.refunds_error,'incomplete',JSON.stringify(page));
+    assert.equal(value.deposit_refunds,undefined);
+    const merged=mergeFinance({observedAt:previousAt,value:previous},'deposit',now,cleanFinance('deposit',value));
+    assert.deepEqual(merged.value.deposit_refunds,previous.deposit_refunds);
+    assert.equal(merged.fieldObservedAt.deposit_refunds,previousAt);
+  }
+});
+
+test('133: the first 60 scalar values include child keys but exclude arrays and deeper objects',async()=>{
+  const read=record=>run('deposit',(_,q,spec)=>spec.method==='POST'?{list:[record],count:1}:undefined).result;
+  // The transport preserves long integer tokens as strings. A rounded number
+  // reaching the normalizer without that protection is not a usable key.
+  assert.equal(depositRefund({refund:{id:2**53}}),null);
+  assert.equal((await read({refund:{id:2**53}})).deposit_refunds[0].refund_id,'9007199254740992');
+  const extra=Object.fromEntries(rows(56,i=>['key'+i,'x']));
+  const before={meta:{...extra,skip:{x:1},null:null,yes:true},irrelevant:[],one:0};
+  assert.equal((await read({...before,refund:{id:'last'}})).deposit_refunds[0].refund_id,'last');
+  assert.equal((await read({...before,empty:'',refund:{id:'past-limit'}})).deposit_account.refunds_error,'incomplete');
+  const limit=await read({...before,REFUND_ID:'last',refund_order_id:'past-limit'});
+  assert.equal(limit.deposit_refunds[0].refund_id,'last');
+});
+
+test('133: a second page can change list labels without losing order or duplicating records',async()=>{
+  const ids=rows(21,i=>String(9007199254740993100n+BigInt(i)));
+  const records=ids.map(id=>({refund_order:{id},refund_amount:money('123')}));
+  const {result,calls}=run('deposit',(_,q,spec)=>{
+    if(spec.method!=='POST')return;
+    const page=JSON.parse(spec.body).pagination.page;
+    return page===1?{items:records.slice(0,20),total:21}:{unfamiliar:records.slice(20),total:21};
+  });
+  assert.deepEqual((await result).deposit_refunds.map(row=>row.refund_id),ids);
+  assert.deepEqual(calls.filter(c=>c.method==='POST').map(c=>JSON.parse(c.body).pagination),[{page:1,size:20},{page:2,size:20}]);
 });
 
 test('130–131: unknown subject or sale type stops, unopened is zero, opened needs a real balance',async()=>{
@@ -272,21 +353,44 @@ test('131/144: offline comparison with the v3.3.2 balance and formatted money pa
 
 // Only evaluate the standalone metric reader with a mock location, clock
 // and functions. The extension, credentials and network are never loaded.
-test('130–146: same query, method, body and normalized amounts as Aurora 3.3.2 in memory',parity,async()=>{
+async function originalMetric(group,fixture=fake) {
   const text=readFileSync(background,'utf8');
   const source=JSON.parse(text.match(/let _0x2f6437 = (".*");\r?$/m)[1]);
+  const expected=[];
+  const window={location:new URL(url),fetch:async(address,init)=>{
+    expected.push({url:address,method:init.method,body:init.body,headers:init.headers??{}});
+    return Response.json(ok(fixture(address)));
+  }};
+  const read=vm.runInNewContext(source,{window,URL,URLSearchParams,AbortController,
+    Date:class extends Date{static now(){return now;}},
+    setTimeout:(cb,ms)=>{if(ms<=1000)cb();},clearTimeout:noop},{timeout:1000});
+  const response=await read({shop_id:sellerId,region_code:shop.region,source_url:sourceUrl,operation:group});
+  assert.equal(response.error,undefined);
+  return {response,expected};
+}
+
+test('133: compare one-level refund keys and fallback array order with the v3.3.2 reader and normalizer',parity,async()=>{
+  const extra=Object.fromEntries(rows(58,i=>['k'+i,i]));
+  const records=[
+    {refund_order:{id:100},order_no:'explicit',refund:{id:200}},
+    {'refund_order.id':'DE-2',id:' '},
+    {refund:{id:301},REFUND_ID:'second'},
+    {REFUND_ID:' DE-4 ',refund:{id:40}},
+    {refund_order:{id:0}},
+    {meta:extra,noop:[],flag:true,refund:{id:'60th'},refund_id:'outside'}
+  ];
+  const page={tags:['abc'],another:records,unrelated:[refund(91)],total:records.length};
+  const {response}=await originalMetric('deposit',address=>new URL(address).pathname.endsWith('refund/order/list')?page:fake(address));
+  const expected=Array.from(model().normalizeShopDeposit(response).deposit_refunds,r=>r.refund_id);
+  assert.deepEqual(expected,['explicit','DE-2','301','DE-4','0','60th']);
+  const value=await run('deposit',(_,q,spec)=>spec.method==='POST'?page:undefined).result;
+  assert.deepEqual(value.deposit_refunds.map(r=>r.refund_id),expected);
+});
+
+test('130–146: same query, method, body and normalized amounts as Aurora 3.3.2 in memory',parity,async()=>{
   const ref=model();
   for(const group of ['deposit','funds']){
-    const expected=[];
-    const window={location:new URL(url),fetch:async(address,init)=>{
-      expected.push({url:address,method:init.method,body:init.body,headers:init.headers??{}});
-      return Response.json(ok(fake(address)));
-    }};
-    const read=vm.runInNewContext(source,{window,URL,URLSearchParams,AbortController,
-      Date:class extends Date{static now(){return now;}},
-      setTimeout:(cb,ms)=>{if(ms<=1000)cb();},clearTimeout:noop},{timeout:1000});
-    const response=await read({shop_id:sellerId,region_code:shop.region,source_url:sourceUrl,operation:group});
-    assert.equal(response.error,undefined);
+    const {response,expected}=await originalMetric(group);
     const {result,calls}=run(group);
     const value=await result;
     const plain=value=>JSON.parse(JSON.stringify(value));

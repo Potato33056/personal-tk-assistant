@@ -1011,6 +1011,14 @@ try {
   await shown(demoDetailMarker());
   assert.match(await activeDialog().innerText(),/RF-GB-01/);
   assert.match(await activeDialog().innerText(),/400\.00 英镑/);
+  const refundTable=activeDialog().locator('table').filter({hasText:'RF-GB-01'});
+  const refundColumns=await refundTable.locator('thead th').allInnerTexts();
+  assert.equal(refundColumns.length,4);
+  for (const [i,label] of ['时间（北京）','退款单号','金额','更新时间'].entries())
+    assert.ok(refundColumns[i].includes(label),refundColumns[i]);
+  assert.match(await activeDialog().innerText(),/退款单不会自动计为已提取/);
+  await refundTable.locator('[data-sort="amount"]').click();
+  assert.equal(await refundTable.locator('tbody tr').count(),1);
   for(const stamp of ['2026-12-05 15:47','2026-12-05 14:02','2026-12-07 14:02'])
     assert.ok((await activeDialog().innerText()).includes(stamp),stamp);
   await capture('deposit-refund');
