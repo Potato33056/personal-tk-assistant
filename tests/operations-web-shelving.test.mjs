@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {operationsShopKey} from '../src/operations-model.js';
 import {shelfTargets, shelfConfirmed, pageUrl, readView, websiteScope} from '../operations-service/web-filters.js';
 import {renderWebsite} from '../operations-service/web-dashboard.js';
-import {shopBoard,syncAge} from '../operations-service/web-metrics.js';
+import {shopBoard,shopSyncTimes,syncAge} from '../operations-service/web-metrics.js';
 import {riskSeries} from '../operations-service/web-charts.js';
 import {catalogView} from '../operations-service/web-product-model.js';
 
@@ -148,6 +148,31 @@ test('79/206: product filters, detection time and both risk counters exclude arc
   assert.ok(old.visible.every(p=>p.key==='b'));
   input.sites[1].shelved=false;
   assert.deepEqual(catalogView(input,{page:'products'}).counts,[15,14,15,15]);
+});
+
+test('92/127: the latest catalog or shop metric sets the clock, finance and failed attempts stay separate',()=>{
+  const old = now-31*86400000+23000;
+  const finance = {deposit:{observedAt:now},funds:{observedAt:now}};
+  const financialOnly = {...a,summary:finance};
+  const countsOnly = {...b,summary:{...finance, count:{value:{count:57},observedAt:old,failedAt:now}}};
+  const product = {...other,summary:countsOnly.summary,productSyncedAt:now/1000};
+  assert.deepEqual(shopSyncTimes(financialOnly),{product:0,metrics:0,latest:0});
+  assert.deepEqual(shopSyncTimes(countsOnly),{product:0,metrics:old,latest:old});
+  assert.deepEqual(shopSyncTimes(product),{product:now,metrics:old,latest:now});
+  assert.deepEqual(shopSyncTimes({...product,metricsSyncedAt:null}),{product:now,metrics:0,latest:now});
+  assert.deepEqual(shopSyncTimes({...product,metricsSyncedAt:now,productSyncedAt:old}),
+    {product:old,metrics:now,latest:now});
+  assert.deepEqual(shopSyncTimes({...product,metricsSyncedAt:'invalid',productSyncedAt:Infinity}),
+    {product:0,metrics:0,latest:0});
+  const shops = [financialOnly,countsOnly,product];
+  assert.deepEqual(scope(shops,{sync:'never'}).rows,[financialOnly]);
+  assert.deepEqual(scope(shops,{sync:'stale'}).rows,[countsOnly]);
+  assert.deepEqual(scope(shops,{sort:'sync',direction:'asc'}).rows,[countsOnly,product,financialOnly]);
+  const html = renderWebsite(scope(shops),{});
+  assert.match(html,/北京时间\n最近同步：2026-11-14 12:00:23\n商品同步：未同步\n指标同步：2026-11-14 12:00:23/);
+  assert.match(html,/最近同步：2026-12-15 12:00:00\n商品同步：2026-12-15 12:00:00\n指标同步：2026-11-14 12:00:23/);
+  assert.match(html,/最近同步：未同步\n商品同步：未同步\n指标同步：未同步/);
+  assert.equal(shopBoard(shops,false,now).stale,1);
 });
 
 test('92: whole-second cutoff, latest success, failures, archived sites, sorting and both dashboard links',()=>{

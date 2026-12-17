@@ -29,6 +29,15 @@ test('76: website pagination keeps the 81st shop and all 51 saved records in sco
   }));
   const last = site('81', 'TH', violations, reviews);
   const shops = Array.from({length:80}, (_, i) => site(String(i + 1), 'US')).concat(last);
+  const tied = [1,2,3,4,5].flatMap(index=>view(shops,'shops',{index}).visible);
+  assert.equal(tied.length,81);
+  assert.equal(new Set(tied.map(shop=>shop.key)).size,81);
+  assert.equal(tied.at(-1).sellerId,'9');
+  assert.deepEqual(tied.find(s=>s.key===last.key).snapshot.violations.records,violations);
+  assert.deepEqual(view([...shops].reverse(),'shops',{size:'100'}).visible,tied);
+  // Move the detail-rich shop to the last page using the default time order.
+  last.snapshot.reviews.observedAt=now-1;
+  last.snapshot.violations.observedAt=now-1;
   const home = view(shops, 'home');
   assert.equal(home.metrics.bound, 81);
   assert.equal(home.metrics.violations.length, 51);

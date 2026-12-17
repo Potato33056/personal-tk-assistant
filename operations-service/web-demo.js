@@ -41,9 +41,19 @@ export function demoShops(now) {
     ['SG','晴岛文具',100], ['US','野径家居',96,'北美家居店'], ['MY','榕树小铺',91],
     ['TH','海风百货',86], ['PH','飞鸟旅行',72], ['VN','白桦生活',41], ['ID','远岚日用',null]
   ];
+  const minute = Math.floor(now/60000)*60000;
+  // Public shop demo, ordered here by site. A missing product time can
+  // coexist with a link count and a successful metrics read.
+  const syncMinutes = {SG:[9,95], US:[6,128], MY:[32,410], TH:[14,205],
+    PH:[48,2950], VN:[184,null], ID:[1560,1560], GB:[2880,17400]};
+  const financeMinutes = {SG:9,US:6,MY:32,TH:14,PH:48,VN:180,ID:1440};
+  const times = region => {
+    const [metrics,products] = syncMinutes[region];
+    return {metricsSyncedAt:minute-metrics*60000,productSyncedAt:products==null?null:minute-products*60000};
+  };
   const active = examples.map(([region,name,score,remark], index) => {
     const key = 'demo-' + region;
-    const observedAt = now - [9,6,32,14,48,180,1440][index] * 60000;
+    const observedAt = times(region).metricsSyncedAt;
     const section = {observedAt, complete:true, attempt:'complete'};
     // Keep the sample's numerator and denominator separate from the
     // merchant review snapshot, which contains only negative reviews.
@@ -64,15 +74,16 @@ export function demoShops(now) {
       growth:{observedAt,value:['MY','ID'].includes(region) ?
         {novice_status:2,order_limit:region==='MY'?20:200} : {novice_status:4,order_limit:-1}}
     };
-    return {key, name, region, remark, sample, sellerId:'DEMO-' + region, shopCode:'EX-' + region, ignored:false,
+    return {key, name, region, remark, sample, ...times(region), sellerId:'DEMO-' + region, shopCode:'EX-' + region, ignored:false,
       basic_negative_review_rate:total>0 ? count/total : null,
-      summary:{...summary,...sampleFinance(region,now,observedAt)},
+      // Finance uses its own refresh time, including seconds.
+      summary:{...summary,...sampleFinance(region,now,now-financeMinutes[region]*60000)},
       snapshot:{score:{...section,value:score}, shop_status:region === 'VN' ? 3 : 2,
         violations:{...section, records:violations,total:violations.length},
         reviews:{...section, records:reviews,total:reviews.length}}};
   });
   return [...active,{key:'demo-GB',name:'山谷工坊',region:'GB',sellerId:'DEMO-GB',shopCode:'EX-GB',
-    shelved:true,ignored:false,snapshot:{violations:{records:[],total:0,complete:true,observedAt:now-day}},
+    shelved:true,ignored:false,...times('GB'),snapshot:{violations:{records:[],total:0,complete:true,observedAt:now-day}},
     summary:{...sampleFinance('GB',now,now-2*day),identity:{observedAt:now-day,value:{shop_status:2}},
       growth:{observedAt:now-day,value:{novice_status:4,order_limit:-1}}}}];
 }

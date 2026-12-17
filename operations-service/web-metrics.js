@@ -41,10 +41,17 @@ export function lastHealthSync(shop) {
   return Math.max(observedAt(shop.summary?.health), ...OPERATIONS_SECTIONS.map(type => observedAt(shop.snapshot?.[type])));
 }
 
-export function lastSync(shop) {
-  return Math.max(lastHealthSync(shop), stamp(shop.productSyncedAt),
-    ...Object.values(shop.summary || {}).map(observedAt));
+// The shop list compares its product and metric reads, independently of the
+// deposit and settlement pages. Only a completed catalog has a product time.
+// For local snapshots the link count is a shop metric, never a full catalog.
+const shopMetrics = ['count','identity','growth','sps','violations'];
+export function shopSyncTimes(shop) {
+  const product = stamp(shop.productSyncedAt);
+  const metrics = Object.hasOwn(shop,'metricsSyncedAt') ? stamp(shop.metricsSyncedAt) :
+    Math.max(lastHealthSync(shop), ...shopMetrics.map(group => observedAt(shop.summary?.[group])));
+  return {product,metrics,latest:Math.max(product,metrics)};
 }
+export const lastSync = shop => shopSyncTimes(shop).latest;
 
 // The public dashboard compares the latest successful read with a cutoff
 // in whole seconds. A failed attempt and a binding date are not reads.

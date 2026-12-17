@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [第四十九批店铺时间和排序](operations-same-account-handoff.md#ops-shop-sync-times)。按官网演示核对三类时间及筛选，保留本人状态待核。92 调整为部分实现。完成 142 项，余 64 项。
+
 **2026-12-17 · 总表 29。** [第四十八批健康分批同步](operations-same-account-handoff.md#ops-health-batch)。两端支持才启用，末批生效。75 更新为部分实现，累计完成 142 项，余 64 项。
 
 **2026-12-17 · 总表 29。** [第四十七批普通差评率](operations-same-account-handoff.md#ops-window-rates)。68、77、104、123 通过本机模拟。完整近 30 天计数先合计再计算比例，未改商责率和旧库。完成 142 项，余 64 项。

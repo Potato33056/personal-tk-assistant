@@ -9,6 +9,10 @@ export function when(value) {
   const stamp = operationsTimestamp(value);
   return stamp && Number.isFinite(new Date(stamp).getTime()) ? chinaTime.format(stamp).replaceAll('/','-') : '—';
 }
+export function whenWithSeconds(value) {
+  const date = when(value);
+  return date === '—' ? date : date + ':' + String(new Date(operationsTimestamp(value)).getUTCSeconds()).padStart(2,'0');
+}
 export const label = shop => shopName(shop)+' · '+(shop.region || '—');
 export function shopButton(shop) {
   return `<button type="button" aria-haspopup="dialog" data-ops-shop="${e(shop.key)}" data-name="${e(officialName(shop))}"
@@ -38,7 +42,7 @@ export function installTableTools(host) {
   host.addEventListener('error',event=>{
     if(event.target.matches?.('img[data-shop-avatar]'))event.target.remove();
   },true);
-  const tip='[data-money-tip],[data-penalty-tip]';
+  const tip='[data-money-tip],[data-penalty-tip],[data-sync-tip]';
   let owner,card,timer,openingFrame;
   const close=()=>{
     clearTimeout(timer);
@@ -68,11 +72,11 @@ export function installTableTools(host) {
     card=document.createElement('div');
     card.setAttribute('popover','manual');
     if(node.matches(tip)) {
-      const penalty=node.hasAttribute('data-penalty-tip');
-      card.className=penalty?'web-penalty-tip':'web-money-tip';
-      card.id=penalty?'penalty-explanation':'money-explanation';
+      const kind=node.hasAttribute('data-penalty-tip')?'penalty':node.hasAttribute('data-sync-tip')?'sync':'money';
+      card.className='web-'+kind+'-tip';
+      card.id=kind+'-explanation';
       card.setAttribute('role','tooltip');
-      card.textContent=penalty?node.dataset.penaltyTip:node.dataset.moneyTip;
+      card.textContent=node.dataset[kind+'Tip'];
       host.append(card);
       node.setAttribute('aria-describedby',card.id);
     } else {

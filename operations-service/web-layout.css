@@ -380,12 +380,16 @@ main.operations {
 .operations .web-picker-dialog [role=option]:hover { outline:1px solid var(--accent); outline-offset:-1px }
 .operations .web-option-meta { display:block; font-size:12px; font-weight:400; color:var(--muted) }
 .operations #workspace .web-list .ops-foot { padding-top: 6px }
-.operations :is(.web-copy-panel,.web-money-tip,.web-penalty-tip) {
+.operations :is(.web-copy-panel,.web-money-tip,.web-penalty-tip,.web-sync-tip) {
   position: fixed; margin: 0; padding: 10px; border-radius: var(--xg-panel-radius,12px);
   color: var(--ink); background: var(--surface); width: min(330px,94vw); max-height: 42dvh;
   overflow: auto; border: 1px solid var(--line); box-shadow: 0 6px 24px #08122220; white-space: normal;
 }
-.operations :is(.web-money-tip,.web-penalty-tip) { white-space:pre-line; overflow-wrap:anywhere; line-height:1.65; font-size:13px; overscroll-behavior:contain }
+.operations :is(.web-money-tip,.web-penalty-tip,.web-sync-tip) { white-space:pre-line; overflow-wrap:anywhere; line-height:1.65; font-size:13px; overscroll-behavior:contain }
+.operations .web-sync-tip { width:min(254px,94vw); font-variant-numeric:tabular-nums }
+.operations [data-sync-tip] { display:inline-flex; align-items:center; min-height:28px; border-radius:4px;
+  text-decoration:underline dotted var(--muted) 1px; text-underline-offset:4px; cursor:help }
+.operations [data-sync-tip]:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
 .web-copy-panel div { display: grid; grid-template-columns: 76px minmax(0,1fr) auto; gap: 8px; align-items: center }
 .web-copy-panel b { font-weight: 500; overflow-wrap: anywhere }
 .web-copy-panel span { color: var(--muted) }

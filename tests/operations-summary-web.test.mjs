@@ -76,7 +76,8 @@ test('120: numeric quotas, explicit order-limit records and unknown growth codes
   const c = site('code',{growth:entry({order_limit:-1,novice_status:1})});
   const d = site('historical',{}, {snapshot:{violations:{observedAt:old,records:[{order_limited:true}]}}});
   const e = site('unknown',{violations:entry({review_cases:[{order_limited:'true'}]})});
-  assert.deepEqual(scope([a,b,c,d,e],{tag:'order_limited'}).rows,[a,b,d]);
+  // Identical sync times use seller and region order before older history.
+  assert.deepEqual(scope([a,b,c,d,e],{tag:'order_limited'}).rows,[b,a,d]);
   const page = html([a,b,c,d,e]);
   assert.match(page,/每日上限 0 单/);
   assert.match(page,/新手期代码 29/);

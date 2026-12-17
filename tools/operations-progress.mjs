@@ -19,6 +19,7 @@ const releases=[
   ['R12','ab4ceb3',131,'补充店铺备注、评价明细和翻页。只读助手只查本机样例。'],
   ['R13','ab24a51',132,'本机验证三种视频来源，复核账号连接、撤销和判罚补查。'],
   ['R14','0bd9ec6',134,'本机验证泰国选品样本、白牌筛选、涨量和货源明细。'],
+  ['R15','333253a',134,'提供逐项离线对照和模拟升级，保留超时后的核对提示及侵权检测旧任务。'],
 ];
 function ensure(ok,reason){if(!ok)throw new Error(reason);}
 function plain(value){
@@ -116,7 +117,7 @@ export function buildProgress(revision='HEAD'){
   const definitions=[...releases,['本次源码',revision,null,'详见下方各编号的核验记录。']];
   const hashes=git(['log','--no-walk=unsorted','--pretty=format:%H %ct',...definitions.map(x=>x[1]),'--'])
     .trim().split(/\r?\n/).map(line=>line.split(' '));
-  ensure(hashes.length===definitions.length,'源码提交需晚于 R14，不能与既有版本相同');
+  ensure(hashes.length===definitions.length,'源码提交需晚于 '+releases.at(-1)[0]+'，不能与既有版本相同');
   const requests=hashes.flatMap(([hash])=>files.map(file=>hash+':'+file));
   const last=hashes.at(-1)[0];
   const sources=blobs([...requests,last+':notes/operations-inventory.md']);

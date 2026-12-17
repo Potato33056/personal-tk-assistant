@@ -3,7 +3,7 @@ import {shopState} from '../src/operations-ui.js';
 import {healthCountryName} from '../src/shop-health-model.js';
 import {hasOperatingLabels, healthScore, lastSync, linkCount, orderLimits, storeLabels, syncAge, webMetrics} from './web-metrics.js';
 import {depositRow, financeScope} from './web-money.js';
-import {demoFinanceScope} from './web-demo-finance.js';
+import {demoFinanceScope,demoRates} from './web-demo-finance.js';
 import {isSevere,matchesPenalty,violationCategory} from './web-violation-groups.js';
 export {isSevere,matchesPenalty,punishments} from './web-violation-groups.js';
 
@@ -61,6 +61,13 @@ export function readView(url) {
   if (['shops','health','violations'].includes(page) && !listSizes.some(n=>String(n)===view.size)) view.size='';
   if (page === 'shops' && view.shelved !== '1') view.shelved = '';
   if (page === 'shops' && !['stale','never'].includes(view.sync)) view.sync = '';
+  if (page === 'shops') {
+    const pair=/^(count|sps|health|deposit)_(asc|desc)$/.exec(view.sort);
+    if (pair) {
+      view.sort=pair[1]==='count'?'links':pair[1];
+      view.direction=pair[2];
+    }
+  }
   if (page === 'ads/publish' && !['data','accounts'].includes(view.tab)) view.tab='';
   if (page === 'ads'&&view.advertiser&&(!/^\d+$/.test(view.advertiser)||url.searchParams.getAll('advertiser').length!==1))view.advertiser='invalid';
   if(page==='ads'&&url.searchParams.has('hang')&&(!/^\d{15,20}$/.test(view.hang)||
@@ -132,13 +139,28 @@ export function sortBy(rows,read,direction) {
   pairs.sort(({value:a},{value:b})=>a==null ? Number(b!=null) : b==null ? -1 : a===b ? 0 : (a<b?-1:1)*sign);
   return pairs.map(pair=>pair.row);
 }
-function sortStores(rows,view,byStore) {
+// Establish the public shop order before the stable sort for a chosen
+// column. Nulls stay last, and ties use the same order even across pages.
+export function byShopSync(rows) {
+  const id = s => [s.sellerId ?? s.key,s.region].join('::');
+  return [...rows].sort((a,b)=>lastSync(b)-lastSync(a)||id(a).localeCompare(id(b)));
+}
+function shopDeposits(rows,demo) {
+  const entries = rows.map(s=>depositRow(s,demo ? demoRates : undefined));
+  const currencies = new Set(entries.filter(r=>r.synced && r.balance!=null).map(r=>r.currency));
+  const amounts = new Map(entries.map(r=>[r.shop,!r.synced || !r.currency ? null :
+    currencies.size===1 ? r.balance : r.estimate]));
+  return s=>amounts.get(s);
+}
+function sortStores(rows,view,byStore,demo) {
   const health = view.page==='health';
   if (!health && view.page!=='shops') return rows;
+  if (!health) rows=byShopSync(rows);
   const score = shop=>healthScore(shop)?.value;
   const available = health ? {health:score, violations:s=>s.snapshot?.violations?.records?.length,
     reviews:s=>s.snapshot?.reviews?.records ? byStore.get(s.key)?.reviews.length : null, latest:s=>latestViolation(s) || null} :
-    {health:score,links:linkCount,sync:s=>lastSync(s)||null,sps:s=>s.summary?.sps?.value?.sps_score,deposit:s=>depositRow(s).balance};
+    {health:score,links:linkCount,sync:s=>lastSync(s)||null,sps:s=>s.summary?.sps?.value?.sps_score,
+      deposit:view.sort==='deposit' ? shopDeposits(rows,demo) : null};
   const read = Object.hasOwn(available,view.sort) ? available[view.sort] : health ? score : null;
   return read ? sortBy(rows,read,view.sort==='health_asc'?'asc':view.direction) : rows;
 }
@@ -225,7 +247,7 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
     if ((view.page === 'health' ? view.kind : view.storeKind) === 'severe') stores = restricted;
   }
   if (stores.length !== selected.length) metrics = webMetrics(stores, now);
-  stores = sortStores(stores,view,byStore);
+  stores = sortStores(stores,view,byStore,demo);
   // Management and violations keep their account totals while filtering the
   // list. All drill-downs, direct links and write targets retain their scope.
   const allMetrics = ['shops','violations'].includes(view.page) &&

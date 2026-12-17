@@ -1,10 +1,10 @@
 import {operationsEscape as e, sectionStatus, recordCount, shopState, states} from '../src/operations-ui.js';
 import {healthSyncTime} from '../src/shop-health-model.js';
-import {hasHealthRecords, hasOperatingLabels, healthScore, lastHealthSync, lastSync, linkCount, linkTotals, operatingStatus, orderLimits, reviewRow, shopBoard, storeLabels} from './web-metrics.js';
+import {hasHealthRecords, hasOperatingLabels, healthScore, lastHealthSync, shopSyncTimes, linkCount, linkTotals, operatingStatus, orderLimits, reviewRow, shopBoard, storeLabels} from './web-metrics.js';
 import {pages, pageUrl, listSizes, regionName, shopName, appealFilterLabel, appealOptions, latestViolation, isPending, isSevere,
   punishments, matchesPenalty, violationReasons, knownAppeal, completeAppeals as hasCompleteAppeals} from './web-filters.js';
 import {penaltyOrder,violationCategory,violationTypeText} from './web-violation-groups.js';
-import {when, label, shopButton, shopCell, table, sortButton} from './web-table.js';
+import {when, whenWithSeconds, label, shopButton, shopCell, table, sortButton} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {financePage} from './web-finance.js';
 import {depositRow, denomination, currencyName, money} from './web-money.js';
@@ -146,9 +146,13 @@ function stateBadge(shop) {
     ${warnings.map(([field,title])=>`<small class="ops-warning">${title} · ${sectionStatus(shop.snapshot[field],when)}</small>`).join('')}`;
 }
 function syncLabel(shop,now) {
-  const stamp = lastSync(shop);
-  const text = healthSyncTime(stamp,now);
-  return stamp ? `<time title="${when(stamp)}">${text?.relative || when(stamp)}</time>` : '未同步';
+  const {latest,product,metrics} = shopSyncTimes(shop);
+  const time = healthSyncTime(latest,now);
+  const exact = value => value ? whenWithSeconds(value) : '未同步';
+  const tip = ['北京时间','最近同步：'+exact(latest),'商品同步：'+exact(product),
+    '指标同步：'+exact(metrics)].join('\n');
+  const label = time ? `<time datetime="${time.iso}">${time.relative}</time>` : '未同步';
+  return `<span tabindex="0" data-sync-tip="${e(tip)}">${label}</span>`;
 }
 function shelfTabs({view,metrics,shops,allMetrics}) {
   const current = view.shelved === '1';

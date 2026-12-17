@@ -99,6 +99,7 @@ test('shop tags, name, code, sync, shelf and health filters preserve missing and
   assert.equal(ask('shops?tag=order_limited').total,2);
   assert.equal(ask('shops?sync=never').total,0);
   assert.equal(ask('shops?sync=stale').total,0);
+  assert.deepEqual(ask('shops').items.map(s=>s.region_code),['US','SG','TH','MY','PH','VN','ID']);
   assert.equal(ask('shops?sort=count_desc').items[0].count,64);
   assert.equal(ask('shops?sort=health_asc').items.at(-1).health,null);
   const result=ask('shop-health?severe=true&unreplied=true&recent_limit=1&sort=reviews_desc');

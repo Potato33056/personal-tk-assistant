@@ -77,8 +77,10 @@ try{
   await page.reload();
   await find('html[data-xg-theme=dark][data-xg-density=compact]').waitFor({state:'attached'});
   await find('#versions summary').click();
-  assert.equal(await find('#versions li').count(),10);
   const options=await find('#interval option').allTextContents();
+  assert.equal(await find('#versions li').count(),options.length-1);
+  assert.ok(options.includes('R14 至 R15'));
+  assert.match(options.at(-1),/ 至 本次源码$/);
   for(let i=0;i<options.length;i++){
     await find('#interval').selectOption({index:i});
     const [range,...numbersInRange]=await numbers();

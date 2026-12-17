@@ -3,7 +3,7 @@
 import {operationsTimestamp,canStartAppeal} from '../src/operations-model.js';
 import {demoShops,demoRates} from './web-demo.js';
 import {demoCatalog} from './web-product-demo.js';
-import {websiteScope,sortBy,officialName,shopCode,appealFilterLabel,violationReasons} from './web-filters.js';
+import {websiteScope,byShopSync,sortBy,officialName,shopCode,appealFilterLabel,violationReasons} from './web-filters.js';
 import {shopBoard,healthScore,linkCount,storeLabels,reviewRow,syncAge,lastSync} from './web-metrics.js';
 import {reviewOverview} from './web-overview.js';
 import {riskSeries} from './web-charts.js';
@@ -62,7 +62,7 @@ function overview(ctx) {
   return result;
 }
 function listShops(ctx,q) {
-  const rows=ctx.shops.filter(s=>(q.shelved==='all'||Boolean(s.shelved)===(q.shelved==='only'))&&
+  const rows=byShopSync(ctx.shops).filter(s=>(q.shelved==='all'||Boolean(s.shelved)===(q.shelved==='only'))&&
     (!q.region||s.region===q.region.toUpperCase())&&(!q.sync||q.sync===syncAge(s,ctx.now))&&
     (matches(q,s)||contains(q.keyword,shopCode(s)))).map(s=>{
     const d=depositRow(s,demoRates);

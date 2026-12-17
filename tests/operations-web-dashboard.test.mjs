@@ -308,6 +308,36 @@ test('108, 126: a multi-penalty record appears once for each group and still sup
   assert.match(overview(scope),/&lt;img&gt;/);
 });
 
+test('92/112/118/122: shop default, ties, direct sort links, full catalog and metric fallback',()=>{
+  const shops=demoShops(now);
+  const list=(sort,rows=shops)=>query(rows,'shops',{sort},true).rows.map(s=>s.region);
+  assert.deepEqual(list(''),['US','SG','TH','MY','PH','VN','ID']);
+  for(const [field,local] of Object.entries({count:'links',health:'health',deposit:'deposit',sps:'sps'})){
+    for(const direction of ['asc','desc']){
+      assert.deepEqual(list(field+'_'+direction),query(shops,'shops',{sort:local,direction},true).rows.map(s=>s.region));
+    }
+  }
+  assert.deepEqual(list('count_asc'),['ID','SG','MY','PH','TH','VN','US']);
+  assert.deepEqual(list('sps_desc').at(-1),'ID');
+  assert.deepEqual(list('health_asc').at(-1),'ID');
+  const vn=shops.find(s=>s.region==='VN');
+  assert.equal(vn.summary.count.value.count,57);
+  assert.equal(vn.productSyncedAt,null);
+  assert.equal(vn.metricsSyncedAt,Math.floor(now/60000)*60000-184*60000);
+  const more=shops.filter(s=>['SG','US','TH'].includes(s.region));
+  for (const s of more) {
+    s.summary.count.value.count=0;
+    s.summary.deposit={observedAt:now,value:{deposit_balance:s.region==='TH'?'100':'10',
+      deposit_currency:s.region==='TH'?'THB':'USD'}};
+  }
+  assert.deepEqual(list('deposit_desc',more),['US','SG','TH']);
+  assert.deepEqual(list('deposit_asc',more),['TH','US','SG']);
+  assert.deepEqual(list('count_asc',more),['US','SG','TH']);
+  for (const s of more) s.metricsSyncedAt=now;
+  assert.deepEqual(list('',more),['SG','TH','US']);
+  assert.deepEqual(list('count_desc',[...more].reverse()),['SG','TH','US']);
+});
+
 test('112: missing values always last, stable ties, sortable health links and explicit deadline direction',()=>{
   const input=[null,7,0,1,undefined,7];
   assert.deepEqual(sortBy(input,x=>x,'asc'),[0,1,7,7,null,undefined]);
