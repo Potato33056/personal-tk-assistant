@@ -509,6 +509,55 @@ try {
   await el('.catalog-sites a').first().click();
   await expectPath('/tk/products',{tab:'all',shop:'demo-SG'});
   assert.deepEqual(await risks(),['6','22','0']);
+  {
+    await catalogSize.selectOption('50');
+    const badge=text=>el('.catalog-table td:nth-child(5) [data-sync-tip]').filter({hasText:text}).first();
+    const hint=el('.web-sync-tip[role=tooltip]');
+    const tip=async(text,expected,by)=>{
+      const node=badge(text);
+      await node.scrollIntoViewIfNeeded();
+      if(by==='keyboard'){
+        await page.mouse.move(1,1);
+        await node.locator('xpath=ancestor::tr').locator('[data-ops-shop]').focus();
+        await page.keyboard.press('Tab');
+        assert.ok(await node.evaluate(n=>n===document.activeElement));
+      }else if(by==='hover')await node.hover();
+      else await node.click();
+      await shown(hint);
+      assert.match(await hint.innerText(),expected);
+      assert.equal(await node.getAttribute('aria-describedby'),await hint.getAttribute('id'));
+      assert.ok(await hint.evaluate(t=>{
+        const r=t.getBoundingClientRect();
+        return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;
+      }));
+      return node;
+    };
+    const clear=async node=>{
+      await page.keyboard.press('Escape');
+      await hidden(hint);
+      assert.equal(await node.getAttribute('aria-describedby'),null);
+    };
+    assert.equal((await column(5)).filter(v=>v==='已算').length,19);
+    const active=await tip('待重算',/算法.*下次同步/,'keyboard');
+    await capture('product-fingerprint-outdated-dark');
+    await clear(active);
+    await clear(await tip('已算',/可用于侵权比对/,'hover'));
+    await appearance('theme').selectOption('light');
+    await clear(await tip('未算',/旧版插件.*下载主图/,'hover'));
+    await page.setViewportSize({width:320,height:768});
+    const plain=await tip('纯色图',/高风险.*不采用/,'click');
+    await capture('product-fingerprint-plain-light');
+    await clear(plain);
+    await page.setViewportSize({width:1440,height:900});
+    await appearance('theme').selectOption('dark');
+    await catalogSize.selectOption('20');
+    await tip('待重算',/算法/,'click');
+    await el('[data-page-next]').click();
+    await hidden(hint);
+    assert.deepEqual(await column(5),['纯色图','已算']);
+    await jump(1);
+    checks.push('158、162 指纹按版本及图片信息显示四种状态，排序分页不改变标志，键盘、悬停、点击及窄屏提示');
+  }
   assert.equal(await el('.catalog-current a').innerText(),'看全部');
   await el('.catalog-current a').click();
   assert.deepEqual(await risks(),['6','208','0']);
@@ -534,6 +583,8 @@ try {
   await el('[data-sort=price]').click();
   await el('[data-quick-filter=removed][value="1"]').click();
   assert.match(await el('.web-pages').innerText(),/共 11 件/);
+  assert.equal((await column(5)).filter(text=>text==='已算').length,10);
+  assert.equal((await column(5)).filter(text=>text==='未算').length,1);
   await el('[data-sort=price]').click();
   await el('[data-sort=price]').click();
   await sortCycle('price',async order=>{
@@ -1559,6 +1610,21 @@ try {
     await sample.touchscreen.tap(4,4);
     await penaltyText.waitFor({state:'hidden'});
     assert.equal(state.requests.length,before);
+    await sample.goto(origin+'/tk/products?tab=all&shop=demo-SG');
+    const outdated=sample.locator('.catalog-table [data-sync-tip]').filter({hasText:'待重算'}).first();
+    const fpTip=sample.locator('.web-sync-tip');
+    await outdated.waitFor();
+    const beforeStatus=state.requests.length;
+    await outdated.tap();
+    await fpTip.waitFor();
+    assert.match(await fpTip.innerText(),/算法.*下次同步/);
+    const bounds=await fpTip.boundingBox();
+    assert.ok(bounds.x>=0&&bounds.x+bounds.width<=390&&bounds.y>=0&&bounds.y+bounds.height<=760);
+    await picture('product-fingerprint-touch-390');
+    await sample.touchscreen.tap(4,4);
+    await fpTip.waitFor({state:'hidden'});
+    assert.equal(state.requests.length,beforeStatus);
+    checks.push('162 触屏查看和关闭指纹说明，不发起新的同步或查询');
     checks.push('演示冻结合计和明细独立，按是否封店与搁置筛选，悬停、键盘与触屏可核对两组金额');
     checks.push('12 月 16 日模拟快照两张资金宽屏表、两月回款和 390 像素触摸查看在途、选店和处罚原文');
   } finally {

@@ -114,6 +114,45 @@ test('158 incremental includes changed, unknown dates and fresh fingerprints; ca
   await uploadCatalog({...args,account:['https://example.invalid','other']});
   assert.equal(reads,12);
 });
+test('158/162 a stale or incomplete photo is recalculated once per URI and cannot invalidate the whole upload',async()=>{
+  const {args,calls,tick,store}=mock(7,{mode:'incremental',since_update_time:100});
+  const good={algo:PRODUCT_FP_ALGO,hash:'a'.repeat(16),trimHash:null,lowInformation:false};
+  const reads=[];
+  args.items.forEach((item,i)=>{item.image_url='https://p.tiktokcdn.com/img/'+(i===6?1:i)+'~tplv-a-small.jpg?r='+i;});
+  args.read=async()=>({...good});
+  await uploadCatalog(args);
+  const key=Object.keys(store).find(k=>k.startsWith('operationsProductImages:'));
+  const cached=store[key];
+  cached['img/1']={...good,lowInformation:0};
+  cached['img/2']={...good,algo:'fixture-previous'};
+  cached['img/3']={...good,trimHash:'bad'};
+  delete cached['img/4'].lowInformation;
+  const next=async()=>{
+    tick(20*hour);
+    calls.length=0;
+    reads.length=0;
+    await uploadCatalog(args);
+    assert.equal(calls.at(-1)[1].product_ids.length,7);
+    return calls.filter(c=>c[0].endsWith('upload')).flatMap(c=>c[1].items);
+  };
+  args.read=async url=>{
+    const uri=new URL(url).pathname.split('~')[0];
+    reads.push(uri);
+    return uri==='/img/4'?{...good,hash:'bad'}:{...good,lowInformation:uri==='/img/2'};
+  };
+  const rows=await next();
+  assert.deepEqual(reads.sort(),['/img/1','/img/2','/img/3','/img/4']);
+  assert.deepEqual(rows.map(p=>p.product_id),[1,2,3,6].map(i=>args.items[i].product_id));
+  assert.deepEqual(rows.map(p=>p.image_low_info),[false,true,false,false]);
+  assert.ok(rows.every(p=>p.fp_algo===good.algo&&p.image_fp===good.hash&&p.image_fp_trim===null));
+  assert.equal(Object.hasOwn(store[key],'img/4'),false);
+  args.read=async url=>{reads.push(url);return good;};
+  assert.deepEqual((await next()).map(p=>p.product_id),[args.items[4].product_id]);
+  assert.equal(reads.length,1);
+  assert.deepEqual(await next(),[]);
+  assert.deepEqual(reads,[]);
+});
+
 test('158 late receipt lookup preserves the original window and does not replay a completed write',async()=>{
   const {args,calls,tick}=mock();
   const send=args.request;

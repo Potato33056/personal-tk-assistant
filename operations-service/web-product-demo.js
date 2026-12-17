@@ -7,6 +7,23 @@ const removedPrices=[
   ['TH','349','559'],['PH','459'],['SG','16.99'],['US','12.99'],['MY','53.99'],['TH','659'],
   ['US','16.99'],['PH','969'],['TH','1149','1359'],['US','33.99','39.99'],['US','36.99']
 ];
+// Zero-based positions in each site's default listing, independent of the
+// presentation sort. These are examples only, never used for owner data.
+const fingerprintExamples={
+  SG:{missing:[8],outdated:[10],plain:[20]},
+  US:{missing:[8,24,40],outdated:[10,22,35,59],plain:[20,47]},
+  TH:{missing:[8,24,40],outdated:[10,22,34],plain:[19]},
+  MY:{missing:[9,25],outdated:[11,23],plain:[20]},
+  ID:{missing:[9],outdated:[11],plain:[]},
+  PH:{missing:[8,25],outdated:[10,23,35],plain:[20]}
+};
+function exampleFingerprint(region,index,removed) {
+  const states=fingerprintExamples[region];
+  if(!states)return {fingerprinted:false,fingerprint:'missing',low_information:false};
+  const missing=removed?region==='US'&&index===3:states.missing.includes(index);
+  return {fingerprinted:!missing,fingerprint:missing?'missing':!removed&&states.outdated.includes(index)?'outdated':'current',
+    low_information:!removed&&states.plain.includes(index)};
+}
 const labels=['晴岛','海风','飞鸟','野径','榕树','山谷','云帆','赤枫','雨桥','青禾','沐光',
   '蓝湾','极昼','夏木','栖风','白桦','竹影','暮山','远岚','橙屿','简行','寻光','晨星','麦田','春水','晚风','草间','新月','流沙','微澜'];
 const models=[
@@ -111,7 +128,8 @@ export function demoCatalog(shops,now) {
       const p={key,catalog:!!hours,removed:!!gone,risk:false,product_id:'P-'+region+'-'+(100+n),
         title:labels[(n+sites.length)%labels.length]+' '+name+' '+(100+n),category_name,illustration:model,
         level:null,reasons:[],samples:[],penalty:null,min_price:min,
-        max_price:gone?gone[2]||min:model%3===1?String(parseFloat(min)+5):min,fingerprinted:n%8!==7,
+        max_price:gone?gone[2]||min:model%3===1?String(parseFloat(min)+5):min,
+        ...exampleFingerprint(region,gone?n-active:n,!!gone),
         create_time:now-(gone?20+removedPrices.indexOf(gone):10+sites.length+n*2)*86400000,
         detected_at:hours?checkedAt:null};
       const example=gone?previous[n-active]:current[n];

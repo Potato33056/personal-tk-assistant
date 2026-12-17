@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第六十九批，2026-12-17。** [主图指纹](operations-same-account-handoff.md#ops-fingerprint-status)更新 158、159、161、162、164。官网在架 208、下架 11 件，已逐行核对。未改检测口径和判同规则。完成 142 项，未结 64 项。
+
 **第六十八批，2026-12-17。** [品牌词范围与判罚来源](operations-same-account-handoff.md#ops-brand-proof)更新 163～165、172、173。5 件商品有 12 张品牌来源工单。原版云样本、判同阈值及提取规则仍待核。完成 142 项，未结 64 项。
 
 **R15 解压副本，2026-12-17。** [两组 15 小时复验](operations-same-account-handoff.md#ops-r15-timed)补充 09、10、40、41、43、128、129。未覆盖实体机或 R15 商品 20 小时更新。仍为 142 项完成、64 项未结。
@@ -295,6 +297,7 @@
 | [第六十六批](operations-phase1-progress.md#review-violation-advice) | 142 | 64 | 0 | 逐行复核 42 张演示工单，区分五类处理建议、平台原文和申诉标记。 |
 | [第六十七批](operations-phase1-progress.md#review-violation-shop-search) | 142 | 64 | 0 | 违规记录可查店名、备注与店铺编号。六个店名菜单各保留另外五页，样表沿用已应用的筛选。 |
 | [第六十八批](operations-phase1-progress.md#review-brand-proof) | 142 | 64 | 0 | 核对 16 件风险商品和 15 份详情。全局词可有多国来源，保留未同步商品和公告限定的比对范围。 |
+| [第六十九批](operations-phase1-progress.md#review-fingerprint-status) | 142 | 64 | 0 | 逐店核对 219 行的四种指纹状态。旧算法与不完整缓存按图重算，保留正常增量和旧回执。 |
 
 <a id="remaining"></a>
 

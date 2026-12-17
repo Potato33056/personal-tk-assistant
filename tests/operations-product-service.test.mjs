@@ -3,6 +3,7 @@ import test from 'node:test';
 import {createRequire} from 'node:module';
 import {operationsShopKey} from '../src/operations-model.js';
 import {cleanProduct} from '../operations-service/product-sync.mjs';
+import {PRODUCT_FP_ALGO} from '../src/operations-product-fingerprint.js';
 
 const origin='https://seller-sg.tiktok.com';
 const shop={bindingKey:'9007199254740994123SG',sellerId:'9007199254740993234',name:'模拟 A 店',region:'SG',origin};
@@ -43,6 +44,39 @@ test('158 only the product contract crosses the device boundary',()=>{
   for(const extra of [{product_id:9007199254740995},{sku_count:'2'},{max_price:'bad'},{product_id:''},{product_id:'9x'},
     {image_fp:'f'.repeat(16)},{update_time:-1},{title:[]},{title:'x\0'}])assert.throws(()=>cleanProduct({...item,...extra}),{status:400});
 });
+test('158/161/162 owner page reports current, earlier, low information and missing without sharing hashes',{skip},async t=>{
+  const {db,web,start,advance,upload,complete,request,send}=await setup(t);
+  const fp={image_url:'https://p.tiktokcdn.com/demo/fp.png',image_fp:'a'.repeat(16),
+    fp_algo:PRODUCT_FP_ALGO,image_low_info:false,image_fp_trim:'b'.repeat(16)};
+  const items=[{...product(0),...fp},{...product(1),...fp},{...product(2),...fp,image_low_info:true},
+    {...product(3),fingerprint:'current',low_information:true},{...product(4),...fp}];
+  assert.throws(()=>cleanProduct({...items[0],fp_algo:'fixture-previous'}),{status:400});
+  const task=await start(items.length);
+  await upload(task,items);
+  await complete(task,items);
+  const page=async()=> (await request('products',web,{page:'products',tab:'all'})).data;
+  const read=async()=>{
+    const result=await page();
+    assert.doesNotMatch(JSON.stringify(result),/aaaaaaaaaaaaaaaa|bbbbbbbbbbbbbbbb|image_fp|fp_algo|image_low_info|fixture-previous/);
+    return result.visible.sort((a,b)=>a.product_id.localeCompare(b.product_id)).map(p=>[p.fingerprint,p.low_information]);
+  };
+  const inputs=[['current',false],['current',false],['current',true],['missing',false],['current',false]];
+  assert.deepEqual(await read(),inputs);
+  // Simulate a saved catalog from before the current algorithm. Device writes
+  // still require the current version and a complete fingerprint object.
+  await db.query("UPDATE operations_products SET item=item || $1::jsonb WHERE product_id=$2",
+    [JSON.stringify({fp_algo:'fixture-previous'}),items[1].product_id]);
+  await db.query("UPDATE operations_products SET item=item - 'fp_algo' WHERE product_id=$1",[items[4].product_id]);
+  assert.deepEqual(await read(),[inputs[0],['outdated',false],inputs[2],inputs[3],[null,false]]);
+  assert.doesNotMatch(JSON.stringify(await send('overview')),/fingerprint|low_information|image_fp|fp_algo/);
+  advance(20*hour+1);
+  const delta=await start(items.length);
+  assert.equal(delta.mode,'incremental');
+  await upload(delta,[items[1],items[4]]);
+  await complete(delta,items);
+  assert.deepEqual(await read(),inputs);
+});
+
 test('155/156 three independent account switches, preflight requires a matching active grant',{skip},async t=>{
   const {send,web,b,restart}=await setup(t);
   const flags={risk_badges_enabled:false,product_auto_sync_enabled:false};

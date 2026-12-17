@@ -149,6 +149,12 @@ export async function checkProductPreflight({shop,storedSession,local,request,no
   finally{checking.delete(checkKey);}
 }
 
+// Match the complete fingerprint contract accepted by the service. A
+// partially written cache entry should only affect its own photo.
+const imageHash=value=>typeof value==='string'&&/^[a-f0-9]{16}$/.test(value);
+const usableFingerprint=fp=>fp?.algo===PRODUCT_FP_ALGO&&imageHash(fp.hash)&&
+  (fp.trimHash==null||imageHash(fp.trimHash))&&typeof fp.lowInformation==='boolean';
+
 async function attachFingerprints(items,local,cacheKey,read,check) {
   const cache=(await local.get(cacheKey).catch(()=>({})))[cacheKey]||{};
   const used=Object.create(null),todo=new Map(),fresh=new Set();
@@ -156,7 +162,7 @@ async function attachFingerprints(items,local,cacheKey,read,check) {
   items.forEach((p,i)=>{
     const id=uris[i];
     if(!id)return;
-    if(cache[id]?.algo===PRODUCT_FP_ALGO && /^[a-f0-9]{16}$/.test(cache[id].hash))used[id]=cache[id];
+    if(usableFingerprint(cache[id]))used[id]=cache[id];
     else if(!todo.has(id))todo.set(id,p.image_url);
   });
   const jobs=[...todo.entries()];
@@ -168,7 +174,7 @@ async function attachFingerprints(items,local,cacheKey,read,check) {
         const [id,url]=part[next++];
         await check();
         const fp=await read(url).catch(()=>null);
-        if(fp?.algo===PRODUCT_FP_ALGO){used[id]=fp;fresh.add(id);}
+        if(usableFingerprint(fp)){used[id]=fp;fresh.add(id);}
       }
     }));
     await check();

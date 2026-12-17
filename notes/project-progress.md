@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29、30、32。** [第六十九批，主图指纹](operations-same-account-handoff.md#ops-fingerprint-status)。按官网演示逐行核对 219 件。旧算法及不完整缓存按图重算，保留增量、原回执和风险等级。晚于 R21。
+
 **2026-12-17 · 总表 29、32。** [第六十八批，判罚来源](operations-same-account-handoff.md#ops-brand-proof)核对 16 件风险商品，区分品牌词适用范围、店铺站点与工单国家。记录公开演示与 2.6 公告冲突。晚于 R21。
 
 **2026-12-17 · 总表 29。** [R15 解压副本的两组 15 小时复验](operations-same-account-handoff.md#ops-r15-timed)均通过。关页验身份，商品首屏只刷新到期分项。实体双机仍待验。

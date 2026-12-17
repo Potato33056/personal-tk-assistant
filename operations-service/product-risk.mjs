@@ -1,4 +1,4 @@
-import {productImageAddress} from '../src/operations-product-fingerprint.js';
+import {PRODUCT_FP_ALGO,productImageAddress} from '../src/operations-product-fingerprint.js';
 import {parseInfringementReceipt} from '../src/operations-infringement-result.js';
 import {catalogView,riskTotals,penaltyProductsFor,keywordStatus} from './web-product-model.js';
 import {productFlags} from './product-sync.mjs';
@@ -90,6 +90,15 @@ function savedPenaltyLinks(row) {
     (clean(p.title)||image(p.image_url)));
 }
 
+// Expose eligibility to the table without exposing image hashes. A stored
+// legacy hash alone cannot prove which algorithm created it.
+function fingerprintStatus(item) {
+  if(!item?.image_fp)return 'missing';
+  if(typeof item.image_fp!=='string'||!/^[a-f0-9]{16}$/.test(item.image_fp)||
+    typeof item.fp_algo!=='string'||!item.fp_algo.trim())return null;
+  return item.fp_algo===PRODUCT_FP_ALGO?'current':'outdated';
+}
+
 export function productRisk(row,terms,marks) {
   const {shop_key:key,product_id,region,item}=row;
   const e=confirmed(item,row.evidence);
@@ -121,7 +130,8 @@ export function productRisk(row,terms,marks) {
   const result={key,product_id,title:title||(!item?clean(details[0]?.title):''),catalog:!!item,removed,level,risk,penalty,reasons,samples,
     image_url:image(item?.image_url||e.image_url||(!item&&details[0]?.image_url)),category_name:clean(item?.category_name),
     create_time:item?.create_time||null,min_price:item?.min_price??null,max_price:item?.max_price??null,
-    fingerprinted:Boolean(item?.image_fp),detected_at:Number.isSafeInteger(e.detected_at)?e.detected_at:null};
+    fingerprinted:Boolean(item?.image_fp),fingerprint:fingerprintStatus(item),
+    low_information:item?.image_low_info===true,detected_at:Number.isSafeInteger(e.detected_at)?e.detected_at:null};
   return result;
 }
 

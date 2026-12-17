@@ -295,6 +295,30 @@ test('161/162 site totals, pair counts and result filters have separate scopes',
   assert.equal(catalogView(real,{page:'products',tab:'all',shop:'demo-VN'}).active,null);
 });
 
+test('158/161/162 fingerprint labels cover 219 catalog rows independently from risk or price order',()=>{
+  const shops=demoShops(now),data=demoCatalog(shops,now);
+  const listing=(filter={})=>catalogView(data,{page:'products',tab:'all',size:'100',...filter});
+  const tally=rows=>['current','outdated','missing','plain'].map(status=>rows.filter(p=>
+    (p.low_information?'plain':p.fingerprint)===status).length);
+  const active=[1,2,3].flatMap(index=>listing({index}).visible);
+  assert.deepEqual(tally(active),[176,14,12,6]);
+  assert.deepEqual(tally(listing({removed:'1',sort:'price'}).visible),[10,0,1,0]);
+  for(const [site,counts] of Object.entries({SG:[19,1,1,1],US:[55,4,3,2],TH:[35,3,3,1],
+    MY:[23,2,2,1],ID:[14,1,1,0],PH:[30,3,2,1],VN:[0,0,0,0]}))
+    assert.deepEqual(tally(listing({shop:'demo-'+site,sort:'price',direction:'asc'}).visible),counts,site);
+  const catalog=listing();
+  const render=fields=>productMarkup({shops,demo:true,now,view:{page:'products',tab:'all'},
+    catalog:{...catalog,visible:[{...active[0],...fields}]}});
+  assert.match(render({fingerprint:'outdated',low_information:true}),/高风险时[^>]*><span[^>]*>纯色图/);
+  assert.match(render({fingerprint:'current'}),/data-kind="good">已算/);
+  assert.match(render({fingerprint:'outdated'}),/data-kind="warning">待重算/);
+  assert.match(render({fingerprint:'missing'}),/data-kind="">未算/);
+  assert.doesNotMatch(render({fingerprint:'<unknown>'}),/unknown|待重算|未算|已算/);
+  const before=riskTotals(data.products);
+  for(const p of data.products){p.fingerprint='missing';p.low_information=false;}
+  assert.deepEqual(riskTotals(data.products),before);
+});
+
 test('162 default live rows first, stable explicit sorting and lower price of a range',()=>{
   const data=demoCatalog(demoShops(now),now);
   const rows=input=>catalogView(data,{page:'products',include:'1',...input}).visible;

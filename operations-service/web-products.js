@@ -84,6 +84,20 @@ function riskHead(scope) {
     ${tile('上次检测',rel(last,scope.now),when(last),'','sync','good')}</div>`;
 }
 const price=p=>p.min_price==null?'—':e(p.min_price)+(p.max_price!=null&&p.min_price!==p.max_price?' ~ '+e(p.max_price):'');
+const fingerprints={
+  current:['已算','good','主图指纹已生成，可用于侵权比对。'],
+  outdated:['待重算','warning','指纹算法已更新。插件下次同步商品时会尝试重新计算。'],
+  missing:['未算','','还没有主图指纹。可能使用了旧版插件，或未能下载主图。'],
+  plain:['纯色图','','主图接近纯色，判断高风险时不采用这张图的指纹。']
+};
+function fingerprintBadge(p) {
+  const status=p.low_information===true?'plain':p.fingerprint;
+  // Old services return just the original computed flag, with no version.
+  if(!Object.hasOwn(p,'fingerprint') && !status)return p.fingerprinted?'已算':'未算';
+  if(!Object.hasOwn(fingerprints,status))return '—';
+  const [text,tone,hint]=fingerprints[status];
+  return `<span tabindex="0" data-sync-tip="${e(hint)}">${tag(text,tone)}</span>`;
+}
 function reasons(p,i) {
   const brand=p.samples.some(s=>s.brand);
   const caption=brand?(p.penalty?'看判罚原因和品牌词来源':'看品牌词来源'):(p.samples.length?'查看判罚库工单':'看判罚原因');
@@ -120,7 +134,7 @@ function products(scope) {
     if(!shop)return [];
     const status=tag(state(p),p.removed===false&&p.catalog?'good':'');
     return [`<tr><td>${cell(p,i)}</td><td>${shopButton(shop)}<small>${e(regionName(shop))}</small></td>
-      ${all?`<td>${price(p)}</td><td>${status}</td><td>${p.fingerprinted?'已算':'未算'}</td><td>${when(p.create_time)}</td>`:
+      ${all?`<td>${price(p)}</td><td>${status}</td><td>${fingerprintBadge(p)}</td><td>${when(p.create_time)}</td>`:
         `<td>${p.level==='high'?tag('高风险','danger'):p.level==='medium'?tag('中风险','warning'):'—'}</td><td>${reasons(p,i)}</td><td>${status}</td><td>${actions(p,shop,scope.demo)}</td>`}</tr>`];
   });
   return `<div class="catalog-title">${tabs}<span>${all?'在卖家中心用插件打开商品管理，按完整读取结果更新。':'平台判罚与比对提示分开显示。未取得检测结果的商品不计为已检测。'}</span></div>
