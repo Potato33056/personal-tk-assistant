@@ -324,6 +324,8 @@ export async function createOperationsService({db, webOrigin, username, password
   const published=localPublishing&&campaigns?publicationDirectory(sampleAuthors()):null;
   const studio=campaigns?createAdStudio(campaigns,now(),published):null;
   const rules=studio?createRuleSamples(campaigns,studio,now(),adAccess):null;
+  const ruleCleanup=rules?setInterval(()=>rules.expire(now()),3600000):null;
+  ruleCleanup?.unref();
   if (username && password) {
     await db.query('INSERT INTO operations_owner (singleton, username, password_hash) VALUES (1, $1, $2) ON CONFLICT DO NOTHING',
       [username, passwordHash(password)]);
@@ -537,7 +539,7 @@ export async function createOperationsService({db, webOrigin, username, password
         report.sampleAdScope=adAccess.scope();
         return json(200,report.disconnected?report:rules.addMembership(report));
       }
-      if(rules&&pathname==='/api/v1/advertising/rules')return json(200,rules.read(input));
+      if(rules&&pathname==='/api/v1/advertising/rules')return json(200,rules.read(input,now()));
       if(rules&&pathname==='/api/v1/advertising/rules-preview'){
         adAccess.authorize(adRevision);
         return json(200,rules.preview(input,now()));
@@ -560,6 +562,10 @@ export async function createOperationsService({db, webOrigin, username, password
         if(!(auth.rows[0]?.expires_at>now()))throw fail(401,'请重新登录星轨。');
         if(pathname.endsWith('/submit'))adAccess.authorize(adRevision,input?.rows);
         return json(200,pathname.endsWith('/submit')?studio.apply(input,now()):studio.review(input));
+      }
+      if(adChanges&&pathname==='/api/v1/advertising/adjustments'){
+        adAccess.authorize(adRevision);
+        return json(200,adChanges.history(input,adAccess));
       }
       if(adChanges&&(pathname==='/api/v1/advertising/adjust'||pathname==='/api/v1/advertising/review')){
         const auth=await db.query('SELECT expires_at FROM operations_sessions WHERE digest=$1',[hash(cookie)]);
@@ -887,7 +893,7 @@ async function openDatabase(env) {
   return {db: {
     exec: sql => pool.query(sql),
     query: (sql, args) => pool.query(sql, args),
-    close: () => pool.end(),
+    close: () => {clearInterval(ruleCleanup);return pool.end();},
     async transaction(run) {
       const client = await pool.connect();
       try {

@@ -1,5 +1,6 @@
 import {adActions,actionField,editValue,skipPlan,batchLimit} from './web-ad-batch-model.js';
 import {identity} from './web-ad-model.js';
+import {advertisers} from './advertising-samples.mjs';
 
 function exact(obj,keys) {
   return obj!==null&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&
@@ -29,13 +30,30 @@ function checked(input) {
 // do not represent a platform result, financial transaction or live ad task.
 export function mockAdChanges(campaigns) {
   const receipts=new Map();
+  // Keep a reference to each original outcome, not the campaign object.
+  // A later edit or a rule-log expiry must not rewrite the manual history.
+  const recorded=[];
+  function history(input,access) {
+    if(!exact(input,['account','before'])||typeof input.account!=='string'||
+        input.account!==''&&!/^\d+$/.test(input.account)||!Number.isSafeInteger(input.before)||input.before<0)
+      throw bad('请核对广告账户和修改记录范围。');
+    if(input.account&&!access.has(input.account))throw bad('广告账户未连接。',403);
+    const rows=[];
+    for(let i=recorded.length-1;i>=0;i--){
+      const r=recorded[i];
+      if((input.before&&r.sequence>=input.before)||!access.has(r.account)||input.account&&r.account!==input.account)continue;
+      rows.push(r);
+      if(rows.length>20)break;
+    }
+    return structuredClone({sample:true,account:input.account,rows:rows.slice(0,20),more:rows.length>20});
+  }
   function review(input) {
     if(!exact(input,['id'])||!validToken(input.id))throw bad('没有有效的本机调整编号。');
     if(!receipts.has(input.id)){
       // Fence out a delayed request before reporting that nothing ran.
       receipts.set(input.id,{reply:{sample:true,id:input.id,state:'notApplied',rows:[]}});
     }
-    return receipts.get(input.id).reply;
+    return structuredClone(receipts.get(input.id).reply);
   }
 
   function apply(input,now) {
@@ -44,19 +62,21 @@ export function mockAdChanges(campaigns) {
     const prior=receipts.get(id);
     if(prior) {
       if(prior.signature!==signature)throw bad('此调整编号已处理或已停止，请先核对。',409);
-      return prior.reply;
+      return structuredClone(prior.reply);
     }
     const available=new Map(campaigns.map(p=>[identity(p),p]));
     const changes=[];
     const rows=input.rows.map(row=>{
       const plan=available.get(identity(row));
-      const report={account:row.account,id:row.id,name:plan?.name??'未找到计划',value:row.value};
+      const before=plan?.[field]??null;
+      const report={account:row.account,id:row.id,name:plan?.name??'未找到计划',value:row.value,
+        before,after:before,currency:advertisers.find(a=>a.id===row.account)?.currency??null};
       if(!plan)return {...report,outcome:'failed',reason:'未找到这个广告户的计划。'};
       if(plan.revision!==row.revision)return {...report,outcome:'failed',reason:'计划已有变更，请刷新核对。'};
       const reason=skipPlan(plan,action);
       if(reason||row.value===plan[field])return {...report,outcome:'skipped',reason:reason||'与当前值相同'};
       changes.push([plan,row.value]);
-      return {...report,outcome:'changed',reason:''};
+      return {...report,outcome:'changed',after:row.value,reason:''};
     });
     // No await between revision checks, the local effects and the receipt.
     for(const [plan,value] of changes){
@@ -64,9 +84,10 @@ export function mockAdChanges(campaigns) {
       plan.revision++;
       plan.syncedAt=now;
     }
-    const reply={id,sample:true,state:'recorded',action,rows};
+    const reply={id,sample:true,state:'recorded',action,rows,stamp:now};
+    for(const row of rows)recorded.push({...row,sequence:recorded.length+1,action,stamp:now});
     receipts.set(id,{signature,reply});
-    return reply;
+    return structuredClone(reply);
   }
-  return {apply,review};
+  return {apply,review,history};
 }

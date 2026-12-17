@@ -34,7 +34,7 @@ export function installLog(root,data){
     const view=list.slice(page*limit,(page+1)*limit);
     root.innerHTML=`<div class="web-between"><h3>规则记录 <small>${list.length} 条</small></h3>
       <label class="rule-tick">结果<select data-log-filter><option value="">全部</option>${options(filters,filter)}</select></label></div>
-      <p>试运行只记录预计动作和异常。未命中不记，真实执行待接入。记录保存在本次模拟服务中。</p>
+      <p>试运行只记录预计动作和异常，未命中不记。本机模拟记录最多保留 30 天，重启服务后清空。手动修改记录单独保存。</p>
       ${view.length?logTable(view,'规则执行记录'):'<p data-no-record>'+(!filter?'还没有记录，请先试运行。':'当前结果下还没有记录。')+'</p>'}
       ${pages>1?`<div class="ad-wrap"><button type="button" data-log-page="-1" ${page===0?'disabled':''}>上一页</button>
         ${page+1} / ${pages}<button type="button" data-log-page="1" ${page===pages-1?'disabled':''}>下一页</button></div>`:''}

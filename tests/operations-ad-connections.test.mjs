@@ -6,7 +6,7 @@ import {adReport} from '../operations-service/web-ad-model.js';
 import {checkAdScope,verifyAdChoices,checkedAdResult} from '../operations-service/web-ad-connections.js';
 import {createAdConnections} from '../operations-service/advertising-connections.mjs';
 import {readCenter} from '../operations-service/web-bc-model.js';
-import {checkDirectory,freshGroup} from '../operations-service/web-rule-model.js';
+import {checkDirectory,freshGroup,ruleDraft} from '../operations-service/web-rule-model.js';
 
 const origin='http://127.0.0.1:18441';
 const route='advertising/connection',options={origin,adsSamples:true,publishSamples:true};
@@ -118,6 +118,9 @@ test('182/183/185/187/193/202: independent grants, same plan number, membership 
   const update=items=>({action:'budget',id:randomUUID(),rows:items});
   const edit=update([row(west,173.25)]);
   const done=await get('adjust',edit);
+  const query={account:'',before:0};
+  const changes=await get('adjustments',query);
+  assert.deepEqual(changes.rows.map(r=>[r.account,r.before,r.after]),[['8101',120,173.25]]);
   assert.equal((await report('8101')).plans[0].budget,173.25);
   const old=await post(begin(0));
   await post(drop('8101',0));
@@ -139,6 +142,9 @@ test('182/183/185/187/193/202: independent grants, same plan number, membership 
   await get('adjust',stale,1,403);
   await get('submit',{id:randomUUID(),action:'authorize',rows:[{shop:west.shop,account:west.account,code:'valid'}]},1,403);
   assert.deepEqual(await get('review',{id:edit.id},1),done);
+  await get('adjustments',query,0,409);
+  await get('adjustments',{...query,account:'8101'},1,403);
+  assert.deepEqual((await get('adjustments',query,1)).rows,[]);
   assert.equal((await report(east.account)).plans[0].budget,east.budget);
   const hidden=await readHistory();
   assert.ok(history.some(p=>p.eligible&&!hidden.find(r=>r.key===p.key).eligible));
@@ -150,6 +156,10 @@ test('182/183/185/187/193/202: independent grants, same plan number, membership 
   assert.equal((await report('8101')).plans[0].budget,173.25);
   const revised=(await report('8101')).plans[0];
   await get('adjust',update([row(revised,183.25)]),2);
+  const recent=await get('adjustments',query,2);
+  assert.deepEqual(recent.rows.map(r=>[r.before,r.after]),[[173.25,183.25],[120,173.25]]);
+  assert.deepEqual(recent.rows[1],changes.rows[0]);
+  assert.deepEqual((await get('adjustments',{...query,account:'8102'},2)).rows,[]);
   assert.equal((await report('8101')).plans[0].budget,183.25);
   assert.deepEqual(await scope(),{revision:2,ids:all});
 });
@@ -179,6 +189,35 @@ test('182/190: filter trial targets without deleting stored groups, stale snapsh
   assert.deepEqual(restored.paused,[]);
 });
 
+test('184/191/193: the service clock expires trial rows without losing manual changes, original results or group settings',async t=>{
+  const {f,get,report}=await sample(t);
+  const plan=(await report('8101')).plans[0];
+  const change={action:'budget',id:randomUUID(),rows:[
+    {account:plan.account,id:plan.id,revision:plan.revision,value:139.58}]};
+  await get('adjust',change);
+  const draft={...freshGroup(),name:'月度样例',scope:{stores:['s1'],plans:[]},
+    rules:[ruleDraft('恢复日预算',[],{type:'setBudget',value:150})]};
+  async function command(action,group){
+    const {version,snapshot}=await get('rules',{});
+    return get('rules-change',{action,id:randomUUID(),version,snapshot,group});
+  }
+  const saved=await command('save',draft);
+  const trial=await command('trial',saved.group);
+  assert.ok(trial.count>0);
+  f.advance(30*86400000-1);
+  await get('rules',{},0,401);
+  const web=await f.website();
+  const read=async(route,input={})=>(await f.request('advertising/'+route,web,input)).data;
+  assert.equal((await read('rules')).logs.length,trial.count);
+  f.advance(1);
+  const expired=await read('rules');
+  assert.deepEqual(expired.logs,[]);
+  assert.equal(expired.example,null);
+  assert.equal(expired.groups[0].id,saved.group);
+  assert.deepEqual(await read('rules-receipt',{id:trial.id}),trial);
+  const manual=await read('adjustments',{account:'8101',before:0});
+  assert.deepEqual(manual.rows.map(r=>[r.before,r.after]),[[plan.budget,139.58]]);
+});
 test('182: last connection, empty center, fresh permission after restart, zero-plan account',async t=>{
   const {f,get,post,report,scope}=await sample(t);
   for(const [i,id] of all.entries())await post(drop(id,i));

@@ -22,6 +22,7 @@ function controls(data,s) {
   const stores=data.shops.map(shop=>`<label><input type="checkbox" value="${e(shop.id)}" data-ad-shop${flag(s.stores.includes(shop.id))}>${e(shop.name)}</label>`).join('');
   const opts=data.accounts.map(a=>`<option value="${e(a.id)}"${selected(a.id,s.account)}>${e(a.name)} · ${e(a.currency)}</option>`);
   return `<header class="web-between">${note}<div class="ad-wrap">
+      <button type="button" data-ad-history>修改记录</button>
       ${adConnectionButtons(s.account)}
     </div></header>
     <div class="ad-wrap ad-filter">

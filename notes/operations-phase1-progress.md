@@ -406,6 +406,14 @@ R15 解压副本复验同机五配置、两类资金限流、四次评分重试�
 
 173 的提取和线上数据仍待核。174 已复验。累计 142 项完成，64 项未结。见[交接](operations-same-account-handoff.md#ops-brand-scope)及[验收](ui-acceptance-checklist.md#ops-brand-scope)。
 
+<a id="review-ad-history"></a>
+
+## 第五十三批 · 广告修改历史与规则记录
+
+按[官网授权说明](https://vi.91jiguang.com/privacy-policy)第 4、6 节和[运营中心公告](https://www.91jiguang.com/changelog?product=hub)核对。模拟计划开关、日预算、ROI 目标逐条显示原值、改后值和结果。失败与跳过另列提交值，计划随后再改也不覆盖原记录。断开期间隐藏相应广告户的历史列表，原操作编号仍可查回，重新连接能回看旧值。
+
+规则展示记录单独按模拟时钟计时，30 天边界与历史示例分开验证。未确认操作、手动修改和规则组不按此期限清理。官网未单独列出试运行的留存期限，星轨本机试运行采用同一上限，未开启自动投放。193 从缺少依据转为部分实现，实际内测授权、冲突顺序和审批仍待核。完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-ad-receipt-history)及[验收](ui-acceptance-checklist.md#ops-ad-receipt-history)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

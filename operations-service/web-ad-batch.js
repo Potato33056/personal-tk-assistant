@@ -1,7 +1,7 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {identity,visibleAds,metricText} from './web-ad-model.js';
-import {adActions,batchDraft,withValue,actionField,skipPlan,readBatchResult} from './web-ad-batch-model.js';
-import {table} from './web-table.js';
+import {adActions,batchDraft,withValue,actionField,skipPlan,readBatchResult,readAdjustments} from './web-ad-batch-model.js';
+import {table,when} from './web-table.js';
 
 const pendingKey='xinggui.sample.ad.pending';
 function pending(state,value) {
@@ -100,6 +100,57 @@ function reviewDialog(root,button,plans,data,action,openDialog,onSend) {
   validate();
 }
 
+function historyTable(rows,accounts) {
+  const labels={changed:'已修改',failed:'失败',skipped:'跳过'};
+  const body=rows.map(r=>{
+    const name=accounts.find(a=>a.id===r.account)?.name;
+    const display=value=>e(valueText(r,actionField(r.action),value));
+    return `<tr data-ad-history-row="${e(identity(r))}">
+      <td data-caption="计划">${e(r.name)}<small>${e(r.id)}</small></td>
+      <td data-caption="广告户">${e(name)}<small>${e(r.account)}</small></td>
+      <td data-caption="操作">${adActions[r.action]}<small>${when(r.stamp)}</small></td>
+      <td data-caption="修改前">${display(r.before)}</td>
+      <td data-caption="修改后">${display(r.after)}</td>
+      <td data-caption="结果"><b class="${r.outcome==='failed'?'ad-error':''}">${labels[r.outcome]}</b>
+        ${r.outcome==='changed'?'':`<small>申请值 ${display(r.value)}</small><small>${e(r.reason)}</small>`}</td>
+    </tr>`;
+  });
+  return table(['计划','广告户','操作 / 北京时间','修改前','修改后','结果'],body,'手动修改记录','ad-targets');
+}
+
+function showHistory(root,button,account,accounts,{openDialog,request,expired}) {
+  const label=account?accounts.find(a=>a.id===account)?.name:'全部已连接广告户';
+  if(!label)return;
+  const dialog=openDialog(root,button,'修改记录',
+    `<p>${e(label)} · 仅显示本次模拟服务中的手动开关、日预算和 ROI 目标调整。</p>
+      <div data-history-list></div>`,'ad-adjust');
+  const list=dialog.querySelector('[data-history-list]');
+  const cursors=[0];
+  async function load() {
+    const input={account,before:cursors.at(-1)};
+    list.innerHTML='<p role="status">正在读取修改记录…</p>';
+    try {
+      const result=await request('advertising/adjustments',input);
+      if(!dialog.open||!dialog.isConnected)return;
+      const {rows,more}=readAdjustments(result,input,accounts);
+      list.innerHTML=rows.length?historyTable(rows,accounts):'<p>暂无手动修改记录。</p>';
+      if(more||cursors.length>1){
+        list.insertAdjacentHTML('beforeend',`<div class="web-pages"><button type="button" data-prev${disable(cursors.length===1)}>上一页</button>
+          <span>第 ${cursors.length} 页</span><button type="button" data-next${disable(!more)}>下一页</button></div>`);
+        list.querySelector('[data-prev]').onclick=()=>{cursors.pop();void load();};
+        list.querySelector('[data-next]').onclick=()=>{cursors.push(rows.at(-1).sequence);void load();};
+      }
+      list.querySelector('.ad-targets')?.focus({preventScroll:true});
+    } catch(error) {
+      if(!dialog.open||!dialog.isConnected)return;
+      if(error.status===401){dialog.close();expired();return;}
+      list.innerHTML='<p role="alert" class="ad-error">'+
+        ([403,409].includes(error.status)?'广告户连接已变化，请关闭后刷新列表。':'未能核对修改记录，请关闭后重试。')+'</p>';
+    }
+  }
+  void load();
+}
+
 function receiptText(result,data) {
   if(result.state==='notApplied')return '<p>当前模拟服务没有这次调整记录，已停用该编号。若服务重启，旧结果无法恢复。</p>';
   const other=result.rows.filter(r=>r.outcome!=='changed');
@@ -176,6 +227,8 @@ export function startBatch(root,state,s,getData,{openDialog,request,expired,refr
     const button=event.target.closest('button');
     if(!button||button.disabled||button.closest('dialog'))return;
     if(button.hasAttribute('data-ad-review'))return void submit();
+    if(button.hasAttribute('data-ad-history')&&getData())
+      return showHistory(root,button,s.account,getData().accounts,{openDialog,request,expired});
     if(button.hasAttribute('data-ad-clear')){s.chosen.clear();sync();return;}
     const {adOperation,adToggle}=button.dataset;
     if((!adOperation&&!adToggle)||state.pending||state.studioWait||busy)return;

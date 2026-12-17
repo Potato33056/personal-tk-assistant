@@ -60,6 +60,12 @@ test('183/186: explicit loopback sample requires a website login, never a device
       await a.request(route,web,{...body,extra:true},enabled?400:404);
     }
     const adjustment={id:randomUUID(),action:'budget',rows:[{account:'8101',id:'11001',value:170.31,revision:1}]};
+    const history={account:'8101',before:0};
+    await a.request('advertising/adjustments',web,history,enabled?200:404);
+    await a.request('advertising/adjustments',{origin:web.origin},history,401);
+    await a.request('advertising/adjustments',{...web,origin:'https://other.invalid'},history,403);
+    await a.request('device/advertising/adjustments',device,history,404);
+    await a.request('advertising/adjustments',web,undefined,404);
     for(const route of ['advertising/adjust','advertising/review']){
       const command=route.endsWith('/review')?{id:adjustment.id}:adjustment;
       await a.request(route,{...web,origin:'https://other.invalid'},command,403);
@@ -77,6 +83,9 @@ test('183/186: explicit loopback sample requires a website login, never a device
       const result=await a.request('advertising/report',web,filter);
       assert.equal(result.data.plans[0].revision,2);
       assert.equal(result.data.plans[0].budget,170.31);
+      const records=(await a.request('advertising/adjustments',web,history)).data;
+      assert.deepEqual(records.rows.map(r=>[r.before,r.after,r.currency]),[[120,170.31,'USD']]);
+      assert.ok(!JSON.stringify(records).includes(adjustment.id));
     }
     await a.request('publishing/accounts',web,undefined,404);
     await a.request('publishing/records',web,undefined,404);
@@ -104,7 +113,7 @@ test('183/186: signed-in mock advertiser workflow using the actual app and no ex
     const request=route.request(),url=new URL(request.url()),method=request.method(),path=url.pathname;
     const read=method==='GET'&&(!path.startsWith('/api/')||path==='/api/v1/overview'||
       /^\/api\/v1\/publishing\/(accounts|times|records)$/.test(path));
-    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',api+'report',api+'adjust',api+'review',api+'center',
+    const write=method==='POST'&&['/api/v1/login','/api/v1/logout',api+'report',api+'adjust',api+'adjustments',api+'review',api+'center',
       api+'studio',api+'submit',api+'receipt',api+'rules',api+'rules-preview',api+'rules-change',api+'rules-receipt',api+'connection'].includes(path);
     if(url.origin!==origin||(!read&&!write)){errors.push(method+' '+path);return route.abort();}
     if(path==='/favicon.ico')return route.fulfill({status:204});

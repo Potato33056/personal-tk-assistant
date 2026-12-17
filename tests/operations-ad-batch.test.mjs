@@ -3,7 +3,7 @@ import test from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {mockAdChanges} from '../operations-service/advertising-changes.mjs';
 import {initialCampaigns,advertisingReport} from '../operations-service/advertising-samples.mjs';
-import {batchDraft,editValue,skipPlan,readBatchResult} from '../operations-service/web-ad-batch-model.js';
+import {batchDraft,editValue,skipPlan,readBatchResult,readAdjustments} from '../operations-service/web-ad-batch-model.js';
 import {identity} from '../operations-service/web-ad-model.js';
 
 const now=Date.UTC(2026,11,15);
@@ -106,6 +106,57 @@ test('184/193: stale and missing targets are distinct from success, repeated or 
   assert.throws(()=>apply({...a,rows:a.rows.slice(0,1)},now),{status:409});
   assert.throws(()=>review({id:a.id,rows:[]}),{status:400});
 });
+test('184/193: adjustment history keeps actual values on skips, stale plans and lost receipts',()=>{
+  const {plans,apply,review,history}=setup(),account='8101';
+  const permissions=new Set([account,'8102','8103']);
+  const query={account,before:0};
+  const planned=change('budget',row(plans[0],421),row(plans[1],60),row(plans[9],301),
+    {...row(plans[0],411),id:'9999'});
+  const disable=change('disable',row(plans[0],false));
+  apply(disable,now);
+  const receipt=apply(planned,now+1);
+  const after=receipt.rows.map(r=>[r.before,r.after,r.outcome]);
+  assert.deepEqual(after,[[120,120,'failed'],[60,60,'skipped'],[145,301,'changed'],[null,null,'failed']]);
+  assert.deepEqual(history(query,permissions).rows.at(-1).after,false);
+  receipt.rows.pop();
+  assert.equal(review({id:planned.id}).rows.length,4);
+  assert.equal(apply(planned,now+2).rows.length,4);
+  assert.equal(history(query,permissions).rows.length,4);
+  const record=history({...query,account:'8102'},permissions).rows[0];
+  assert.ok(!JSON.stringify(record).includes(planned.id));
+  record.before='changed by caller';
+  assert.equal(history({...query,account:'8102'},permissions).rows[0].before,145);
+  permissions.delete('8102');
+  assert.throws(()=>history({...query,account:'8102'},permissions),{status:403});
+  assert.equal(history({...query,account:''},permissions).rows.length,4);
+  for(const bad of [{},null,{...query,before:-1},{...query,includeDisconnected:true},{...query,account:[]}])
+    assert.throws(()=>history(bad,permissions),{status:400});
+  const legacy=review({id:planned.id});
+  delete legacy.stamp;
+  for(const r of legacy.rows){delete r.before;delete r.after;delete r.currency;}
+  assert.deepEqual(readBatchResult(legacy,planned.id,planned),legacy);
+});
+
+test('184/193: an intervening edit cannot duplicate older history pages or change their amounts',()=>{
+  const {plans,apply,history}=setup(),p=plans[0],access=new Set([p.account]);
+  const query={account:p.account,before:0},accounts=[{id:p.account,currency:'USD'}];
+  for(let i=1;i<=41;i++)apply(change('budget',row(p,120+i)),now);
+  const get=q=>readAdjustments(history(q,access),q,accounts);
+  const first=get(query);
+  apply(change('budget',row(p,900)),now+1);
+  const second=get({...query,before:first.rows.at(-1).sequence});
+  const last=get({...query,before:second.rows.at(-1).sequence});
+  assert.deepEqual([first.more,second.more,last.more],[true,true,false]);
+  assert.deepEqual([...first.rows,...second.rows,...last.rows].map(r=>r.after),Array.from({length:41},(_,i)=>161-i));
+  assert.equal(get(query).rows[0].after,900);
+  for(const change of [a=>a.rows[0].account='8103',a=>a.rows[0].currency='THB',a=>a.rows[0].after=0,
+    a=>a.rows[0].before=true,a=>a.rows[1].sequence=a.rows[0].sequence,a=>a.rows[0].stamp=0,
+    a=>a.rows[0].action='other',a=>a.rows.pop(),a=>a.sample=false]){
+    const bad=structuredClone(first);
+    change(bad);
+    assert.throws(()=>readAdjustments(bad,query,accounts),/核对/);
+  }
+});
 test('184/193: reviewing a lost request fences any late write without resubmission',()=>{
   const {plans,apply,review}=setup();
   const input=change('disable',row(plans[0],false));
@@ -121,7 +172,8 @@ test('184/193: malformed, swapped, altered, truncated or unrelated replies remai
   const reply=apply(input,now);
   for(const damage of [r=>r.rows.pop(),r=>r.rows.reverse(),r=>r.id=randomUUID(),r=>r.action='budget',
     r=>r.rows[0].value=7,r=>r.rows[1].outcome='pending',r=>r.rows[0].outcome='failed',
-    r=>r.rows[1].account='999',r=>r.rows[1]=r.rows[0],r=>r.sample=false]){
+    r=>r.rows[1].account='999',r=>r.rows[1]=r.rows[0],r=>r.sample=false,
+    r=>r.rows[0].after=99,r=>delete r.rows[0].before,r=>r.rows[0].currency='<b>' ]){
     const bad=structuredClone(reply);
     damage(bad);
     assert.throws(()=>readBatchResult(bad,input.id,input),/核对/);

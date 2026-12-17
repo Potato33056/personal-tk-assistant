@@ -85,7 +85,8 @@ export function bindAdConnections(root,state,{request,expired,openDialog,listen,
     if(!selected||!scope.ids.includes(selected.id))return;
     const dialog=openDialog(root,button,'断开这个广告账户？',
       `<strong>${e(selected.name)} · ${e(selected.id)} · ${e(selected.currency)}</strong>
-       <p>断开后，要重新连接才能查看数据和修改广告。平台原有的计划会保持原状态。</p>
+       <p>断开后，要重新连接才能查看数据和修改广告。原有计划保持原状态，其他广告户仍可使用。</p>
+       <p>已同步的计划、报表和修改记录保留在本次模拟服务中。未确认的操作仍可用原编号核对。</p>
        <small>仅断开本机模拟账户，不会影响 TikTok 上的广告。</small>`,'publisher');
     dialog.insertAdjacentHTML('beforeend',`<footer><button type="button" data-close>取消</button>
       <button type="button" class="pub-remove" data-ad-confirm>断开 1 个广告户</button></footer>`);

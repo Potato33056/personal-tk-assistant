@@ -76,6 +76,9 @@
 .operations .web-ad-adjust input[type=number] { width:124px }
 .operations .ad-work .ad-targets { max-height:46dvh; overflow:auto }
 .operations .ad-work .ad-targets td small { max-width:190px; white-space:normal }
+.operations .ad-work [data-history-list] { min-width:0 }
+.operations .ad-work [data-history-list] td small { overflow-wrap:anywhere }
+.operations .ad-work [data-history-list] td:is(:nth-child(4),:nth-child(5)) { font-variant-numeric:tabular-nums }
 .operations .web-ad-adjust footer > span { margin-inline-end:auto; font-size:13px }
 .operations .web-ad-adjust .ad-targets th { padding-block:9px }
 .operations .ad-work .web-ad-adjust .ad-targets td:first-child { white-space:normal; overflow-wrap:anywhere; min-width:132px; max-width:205px }

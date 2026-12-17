@@ -9,6 +9,7 @@ import {simulateRules} from './advertising-rule-trial.mjs';
 const reject=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const token=s=>typeof s==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(s);
 const byOwner=id=>advertisers.find(a=>a.id===id);
+const retained=30*86400000;
 const previousExample={group:'模拟历史',rule:'恢复初始日预算',shop:'s3',key:'8102/11001',name:'院子里的花',
   state:'executed',executed:true,example:true,effect:'日预算 120 → 145 USD',action:'恢复初始日预算',
   reason:'这是内置的历史示例，与本次试运行无关。'};
@@ -16,6 +17,14 @@ const previousExample={group:'模拟历史',rule:'恢复初始日预算',shop:'s
 export function createRuleSamples(plans,studio,started,access){
   let version=1;
   let logs=[];
+  let example={...previousExample,stamp:started-86400000};
+  // The in-memory sample applies the same limit to its trial display.
+  // The request fence and manual adjustment receipts are separate stores.
+  function expire(now) {
+    if(!Number.isSafeInteger(now))return;
+    logs=logs.filter(row=>row.stamp>now-retained);
+    if(example&&example.stamp<=now-retained)example=null;
+  }
   const groups=[],requests=new Map();
   const visible=id=>!access||access.has(id);
   const missing=group=>group.scope.stores.some(id=>!visible(adShops.find(s=>s.id===id)?.owner))||
@@ -53,11 +62,11 @@ export function createRuleSamples(plans,studio,started,access){
     for(const p of report.plans)p.ruleGroups=members.get(identity(p))||[];
     return report;
   }
-  function read(input){
+  function read(input,now=started){
     if(!sameKeys(input,[]))reject('请刷新规则页。');
+    expire(now);
     const paused=groups.filter(missing).map(g=>g.id);
-    return structuredClone({...current(),logs,paused,
-      example:{...previousExample,stamp:started-86400000}});
+    return structuredClone({...current(),logs,paused,example});
   }
   function guard(input){
     const data=current();
@@ -126,6 +135,7 @@ export function createRuleSamples(plans,studio,started,access){
           if(row.conflict)result.conflicts++;
         }
         result.count=entries.length;
+        expire(now);
         logs=entries.concat(logs);
       }
     }
@@ -139,5 +149,5 @@ export function createRuleSamples(plans,studio,started,access){
     if(!requests.has(input.id))requests.set(input.id,{result:{sample:true,state:'notApplied',id:input.id}});
     return structuredClone(requests.get(input.id).result);
   }
-  return {read,preview,apply,review,addMembership};
+  return {read,preview,apply,review,addMembership,expire};
 }

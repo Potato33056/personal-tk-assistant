@@ -41,6 +41,35 @@ export function batchDraft(plans,action,values) {
   return {rows,skips,invalid,error};
 }
 
+function validResultRow(row,action,withHistory) {
+  if(!row||typeof row.name!=='string'||typeof row.account!=='string'||typeof row.id!=='string'||
+    !/^[0-9]+$/.test(row.id)||!/^[0-9]+$/.test(row.account)||!['changed','failed','skipped'].includes(row.outcome)||
+    typeof row.reason!=='string'||(row.outcome!=='changed'&&!row.reason)||
+    editValue(action,row.value)===null||editValue(action,row.value)!==row.value)return false;
+  // Older in-memory receipts have no before/after pair.
+  if(!withHistory&&!Object.hasOwn(row,'before')&&!Object.hasOwn(row,'after'))return true;
+  const scalar=v=>v===null||(withValue(action)?Number.isFinite(v)&&v>=0:typeof v==='boolean');
+  if(!scalar(row.before)||!scalar(row.after)||row.currency!==null&&
+      (typeof row.currency!=='string'||!/^[A-Z]{3}$/.test(row.currency)))return false;
+  return row.outcome==='changed'?row.after===row.value&&row.before!==row.after:row.before===row.after;
+}
+
+export function readAdjustments(data,input,accounts) {
+  const bad=()=>{throw new Error('未能核对修改记录，请重新打开。');};
+  if(data?.sample!==true||data.account!==input.account||!Array.isArray(data.rows)||data.rows.length>20||
+     typeof data.more!=='boolean'||data.more&&data.rows.length!==20)bad();
+  let cursor=input.before||Infinity;
+  for(const row of data.rows){
+    if(!row||!Number.isSafeInteger(row.sequence)||row.sequence<1||row.sequence>=cursor||
+        !Number.isSafeInteger(row.stamp)||row.stamp<=0||typeof row.action!=='string'||
+        !Object.hasOwn(adActions,row.action)||!validResultRow(row,row.action,true)||
+        input.account&&row.account!==input.account||
+        !accounts.some(a=>a.id===row.account&&a.currency===row.currency))bad();
+    cursor=row.sequence;
+  }
+  return data;
+}
+
 export function readBatchResult(data,id,expected) {
   const bad=()=>{throw new Error('未能核对这次调整的结果。');};
   if(data?.sample!==true||data?.id!==id||!Array.isArray(data.rows))bad();
@@ -49,12 +78,9 @@ export function readBatchResult(data,id,expected) {
   if(expected&&(expected.action!==data.action||expected.rows.length!==data.rows.length))bad();
   const unique=new Set();
   for(const [i,row] of data.rows.entries()){
-    if(!row||typeof row.name!=='string'||typeof row.account!=='string'||typeof row.id!=='string'||
-      !/^[0-9]+$/.test(row.id)||!/^[0-9]+$/.test(row.account)||!['changed','failed','skipped'].includes(row.outcome)||
-      typeof row.reason!=='string'||(row.outcome!=='changed'&&!row.reason)||unique.has(identity(row)))bad();
+    if(!validResultRow(row,data.action,data.stamp!==undefined)||unique.has(identity(row)))bad();
     const original=expected?.rows[i];
     if(original&&(identity(original)!==identity(row)||original.value!==row.value))bad();
-    if(editValue(data.action,row.value)!==row.value)bad();
     unique.add(identity(row));
   }
   return data;

@@ -205,6 +205,30 @@ test('191: no history for previews or misses, trial logs survive deletion and ex
   assert.deepEqual(data().logs,logs);
   assert.deepEqual(plans,before);
 });
+test('191/193: rule display expiry at exactly 30 days leaves groups, pending fences and original receipts intact',()=>{
+  const {svc,send,change,plans}=setup(),day=86400000;
+  const before=structuredClone(plans);
+  const saved=send('save',scoped([reset()],['s1']));
+  const trial=change('trial',saved.group),receipt=svc.apply(trial,now);
+  const late=change('trial',saved.group);
+  assert.equal(svc.review({id:late.id}).state,'notApplied');
+  const later=svc.apply(change('trial',saved.group),now+day);
+  assert.ok(receipt.count>0&&later.count>0);
+  assert.ok(svc.read({},now+29*day-1).example);
+  assert.equal(svc.read({},now+29*day).example,null);
+  assert.equal(svc.read({},now+30*day-1).logs.length,receipt.count+later.count);
+  const atLimit=svc.read({},now+30*day);
+  assert.equal(atLimit.logs.length,later.count);
+  assert.ok(atLimit.logs.every(r=>r.run===later.id));
+  svc.expire(now+31*day);
+  assert.equal(svc.read({}).logs.length,0);
+  assert.equal(svc.read({}).groups[0].id,saved.group);
+  assert.deepEqual(svc.review({id:trial.id}),receipt);
+  assert.deepEqual(svc.apply(trial,now+40*day),receipt);
+  assert.throws(()=>svc.apply(late,now+40*day),{status:409});
+  assert.equal(svc.read({}).logs.length,0);
+  assert.deepEqual(plans,before);
+});
 test('191: removal limits never silently select a winner, only removed-by-rule entries qualify for restoration',()=>{
   const {see}=setup();
   const run=action=>see(scoped([make(action)],[],['8101/11001','8102/11001']));

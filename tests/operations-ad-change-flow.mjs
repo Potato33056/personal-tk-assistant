@@ -8,6 +8,11 @@ export async function exerciseAdBatch(t,{page,context,base,api,ready,at,calls,ch
   const picked=at('[data-ad-picked]'),confirm=at('[data-ad-confirm]'),dialog=at('.web-ad-adjust[open]');
   const before=()=>calls.filter(c=>c==='POST '+api+'adjust').length;
   const cancel=()=>dialog.locator('footer [data-close]').click();
+  const changes=dialog.locator('[data-ad-history-row]');
+  const showHistory=async()=>{
+    await at('[data-ad-history]').click();
+    await changes.first().waitFor();
+  };
   const receipt=part=>at('[data-ad-receipt]').filter({hasText:part}).waitFor();
   const clear=()=>at('[data-ad-clear]').click();
   const fill=async value=>{
@@ -93,6 +98,24 @@ export async function exerciseAdBatch(t,{page,context,base,api,ready,at,calls,ch
     assert.match(await row('8101/11001').innerText(),/4.50/);
     assert.match(await row('8102/11001').innerText(),/4.50/);
   });
+  await t.test('184/193: manual history shows the original price and the confirmed result by advertiser and currency',async()=>{
+    const count=before();
+    await showHistory();
+    assert.equal(await changes.count(),4);
+    assert.match(await changes.filter({hasText:'233.12 USD'}).innerText(),/120\.00 USD/);
+    assert.match(await changes.filter({hasText:'345.23 THB'}).innerText(),/8103/);
+    assert.equal(await changes.filter({hasText:'4.50'}).count(),2);
+    await shot('adjustments-dark',false);
+    for(const width of [768,390,320]){
+      await page.setViewportSize({width,height:800});
+      await fit();
+      if(width<680)assert.ok(await dialog.locator('.ad-targets').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      if(width===390)await shot('adjustments-mobile',false);
+    }
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({width:1440,height:900});
+    assert.equal(before(),count);
+  });
   await t.test('184: status skip, isolated single toggle and a pre-existing plan in two independent tabs',async()=>{
     await choose('8101');
     await select('8101/11002').check();
@@ -120,6 +143,13 @@ export async function exerciseAdBatch(t,{page,context,base,api,ready,at,calls,ch
       assert.match(await row('8101/11002').innerText(),/已关/);
       assert.match(await row('8101/11002').innerText(),/60.00/);
       await shot('batch-conflict');
+      await showHistory();
+      const failed=changes.filter({hasText:'已有变更'});
+      assert.equal(await failed.count(),1);
+      assert.match(await failed.innerText(),/申请值 251\.11 USD/);
+      for(const key of ['修改前','修改后'])assert.equal(await failed.locator('[data-caption="'+key+'"]').innerText(),'60.00 USD');
+      assert.ok((await changes.allInnerTexts()).every(text=>text.includes('8101')&&!text.includes('8102')));
+      await page.keyboard.press('Escape');
     } finally {await second.close();}
   });
   await t.test('184/193: response lost after an applied change, reload and lookup without a duplicate mutation',async()=>{
@@ -139,6 +169,10 @@ export async function exerciseAdBatch(t,{page,context,base,api,ready,at,calls,ch
     await ready();
     await receipt('待核对');
     assert.match(await row('8101/11001').innerText(),/已关/);
+    await showHistory();
+    assert.match(await changes.first().innerText(),/关闭/);
+    await page.keyboard.press('Escape');
+    await receipt('待核对');
     assert.ok(await row('8101/11001').locator('[data-ad-toggle]').isDisabled());
     await at('[data-ad-review]').click();
     await receipt('模拟关闭 · 已改 1 个');
@@ -149,6 +183,10 @@ export async function exerciseAdBatch(t,{page,context,base,api,ready,at,calls,ch
     await choose('8102');
     await at('#appearance [name=theme]').selectOption('light');
     await at('#appearance [name=density]').selectOption('standard');
+    await showHistory();
+    assert.equal(await changes.count(),1);
+    await shot('adjustments-light',false);
+    await page.keyboard.press('Escape');
   });
   await t.test('184/193: a malformed reply is not confirmation, and a review never submits',async()=>{
     const count=before();
