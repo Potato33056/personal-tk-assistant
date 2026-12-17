@@ -34,8 +34,10 @@ test('status changes, edited notes, reopened checks and new completions have sep
   const before=[make(1,'待验证'),make(2,'部分实现'),make(3,'尚未实现'),make(4,'缺少原版依据'),make(5,'已完成'),make(6,'已完成')];
   const after=[make(1,'已完成'),make(2,'部分实现','回读通过'),make(3,'部分实现','模拟完成'),make(4,'缺少原版依据'),make(5,'已完成','复测'),make(6,'待验证')];
   const {counts,changes}=compareProgress(before,after);
-  assert.deepEqual(counts,{all:6,initial:4,open:4,new:1,moved:1,edited:1,reopen:1,same:1,done:1});
-  assert.deepEqual(changes.map(item=>item.kind),['new','edited','moved','same','done','reopen']);
+  assert.deepEqual(counts,{all:6,initial:4,open:4,new:1,moved:1,edited:1,reopen:1,same:1,done:0,revised:1});
+  assert.deepEqual(changes.map(item=>item.kind),['new','edited','moved','same','revised','reopen']);
+  assert.equal(compareProgress(before,before).counts.done,2);
+  assert.equal(compareProgress(before,before).counts.revised,0);
   assert.throws(()=>compareProgress(before,after.toReversed()),/编号错位/);
 });
 

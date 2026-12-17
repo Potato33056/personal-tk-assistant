@@ -80,6 +80,15 @@ try{
   const options=await find('#interval option').allTextContents();
   assert.equal(await find('#versions li').count(),options.length-1);
   assert.ok(options.includes('R14 至 R15'));
+  assert.ok(options.includes('R15 至 R16'));
+  await find('#interval').selectOption({label:'R15 至 R16'});
+  assert.deepEqual((await numbers()).slice(0,2),['72 → 64','8']);
+  const completedChanges=Number((await kind('revised').innerText()).split(' ').at(-1));
+  assert.ok(completedChanges>0);
+  await kind('revised').click();
+  assert.equal(await find('.item').count(),Math.min(20,completedChanges));
+  assert.match(await find('.item').first().innerText(),/已完成项更新/);
+  assert.deepEqual((await numbers()).slice(0,2),['72 → 64','8']);
   assert.match(options.at(-1),/ 至 本次源码$/);
   for(let i=0;i<options.length;i++){
     await find('#interval').selectOption({index:i});

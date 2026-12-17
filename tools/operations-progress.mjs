@@ -20,6 +20,7 @@ const releases=[
   ['R13','ab24a51',132,'本机验证三种视频来源，复核账号连接、撤销和判罚补查。'],
   ['R14','0bd9ec6',134,'本机验证泰国选品样本、白牌筛选、涨量和货源明细。'],
   ['R15','333253a',134,'提供逐项离线对照和模拟升级，保留超时后的核对提示及侵权检测旧任务。'],
+  ['R16','568a00b',142,'复核商品与指标时间、保证金及在途金额、健康评价窗口和每批 200 条的违规差评同步。'],
 ];
 function ensure(ok,reason){if(!ok)throw new Error(reason);}
 function plain(value){
@@ -79,10 +80,10 @@ export function compareProgress(from,to){
     if(before.id!==row.id)throw new Error('编号错位 '+row.id);
     const moved=row.status!==before.status;
     const edited=row.note!==before.note;
-    const kind=done?(previous?'done':'new'):previous?'reopen':moved?'moved':edited?'edited':'same';
+    const kind=done?(previous?(edited?'revised':'done'):'new'):previous?'reopen':moved?'moved':edited?'edited':'same';
     return {before,row,kind,open:!done};
   });
-  const counts={all:changes.length,initial:0,open:0,new:0,moved:0,edited:0,reopen:0,same:0,done:0};
+  const counts={all:changes.length,initial:0,open:0,new:0,moved:0,edited:0,reopen:0,same:0,done:0,revised:0};
   for(const item of changes){
     counts[item.kind]++;
     if(item.before.status!=='已完成')counts.initial++;
@@ -157,7 +158,7 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const {versions}=report;
   for(const [i,v] of versions.entries()){
     const {counts}=compareProgress(versions[Math.max(0,i-1)].items,v.items);
-    console.log(v.label,v.hash,v.time,{done:v.done,open:counts.open,new:counts.new,moved:counts.moved,edited:counts.edited});
+    console.log(v.label,v.hash,v.time,{done:v.done,open:counts.open,new:counts.new,moved:counts.moved,edited:counts.edited,revised:counts.revised});
   }
   const until=compareProgress(versions[0].items,versions[2].items).counts;
   ensure(until.open===104&&until.moved+until.edited===52&&until.new===0,'09:34 到 R8 的历史记录不符');

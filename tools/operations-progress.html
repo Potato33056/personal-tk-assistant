@@ -211,7 +211,7 @@ for(const [i,version] of versions.entries()){
   historyList.append(item);
 }
 for(const status of labels)get('status').add(new Option(status,status));
-const names={all:'全部',open:'未结',new:'新完成',changed:'有更新，仍未结',moved:'状态变化',edited:'进度说明更新',same:'记录未变',done:'此前已完成',reopen:'重新打开'};
+const names={all:'全部',open:'未结',new:'新完成',changed:'有更新，仍未结',moved:'状态变化',edited:'进度说明更新',same:'记录未变',done:'此前已完成',revised:'已完成项更新',reopen:'重新打开'};
 const nav=document.querySelector('nav'),pageSize=20;
 const lastGroups=new Map(report.groups);
 let a,b,changes,counts,mode='new',page=1;
@@ -220,7 +220,7 @@ function pick(kind,retainQuery=false){
   get('status').value='';if(!retainQuery)get('query').value='';get('section').value='';
   render();
 }
-for(const kind of ['new','open','moved','edited','same','all']){
+for(const kind of ['new','open','moved','edited','same','revised','all']){
   const control=el('button');
   control.type='button';control.dataset.kind=kind;
   control.onclick=()=>pick(kind);
@@ -242,14 +242,16 @@ function compare(){
   const title=start.label+' 至 '+end.label;
   txt('headline',a===0&&b===2?
     `从 09:34 到 R8，先后更新 ${report.early} 项和 ${report.late} 项，其中 ${report.overlap.length} 项重复。合并后 ${changed} 项有更新，新增完成 ${counts.new} 项。`:
-    title+'，完成总数从 '+start.done+' 项变为 '+end.done+' 项。'+(counts.reopen?'重新打开 '+counts.reopen+' 项。':''));
+    title+(start.done===end.done?'，完成总数保持 '+end.done+' 项。':'，完成总数从 '+start.done+' 项变为 '+end.done+' 项。')+
+    (counts.reopen?'重新打开 '+counts.reopen+' 项。':'')+
+    (counts.revised?'另有 '+counts.revised+' 项此前已完成，本次更新了核对记录。':''));
   txt('breakdown',end.label+' 未结 '+counts.open+' 项，'+labels.slice(1).map(status=>status+' '+end.items.filter(x=>x.status===status).length+' 项').join('、')+'。');
   for(const button of nav.children){
     const kind=button.dataset.kind;
     button.textContent=names[kind]+' '+counts[kind];
   }
   txt('stamp','依据本地 Git 提交 '+start.hash+' 与 '+end.hash+' 中的专项表。此页仅显示生成时的记录，不访问店铺或云端。');
-  pick(counts.new?'new':changed?'changed':'open');
+  pick(counts.new?'new':changed?'changed':counts.revised?'revised':'open');
 }
 function tag(status){
   const value=el('span',status,'tag');
