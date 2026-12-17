@@ -4,6 +4,14 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-preview-pair"></a>
+
+## 2026-12-17 · 同账号模拟店铺交叉核对
+
+- [模拟账号步骤](operations-same-account-handoff.md#ops-preview-pair)。同一台电脑、一个独立的 Chrome for Testing 配置、一个随包服务。对浏览器临时副本预授回环权限并屏蔽外网，未测首次授权弹窗。启动「店铺操作模拟」后在插件登录，从菜单打开 /tk，网站仍为访客。用本次临时账号在网页主动登录，核对在用、搁置、未回复差评以及保证金和在途资金。
+- 以美国店为例，差评抽屉显示 101 / 153，未回复 51 条，每页 20 条共 3 页。单店忽略、还原后，逐一对照 8 家店快照、7 个保证金操作入口和 8 行在途资金。插件退出，重开差评页无旧店铺，网站仍能读取。网页退出后读取返回 401。主动网页登录能交接到未登录的插件，重开差评页恢复 8 店，网页记录与原始记录相同。
+- 脚本见 [verify-account.mjs](../.trellis/tasks/archive/2026-12/12-17-ops-fixture-account-pair/verify-account.mjs)。复制到 `reports/ops-1217-account`，在以上临时副本上运行 `node reports/ops-1217-account/verify-account.mjs 18 --pregrant`。日志为 `reports/ops-1216-paired/t72-pair.log`，图在 `reports/ops-1217-account/check/R18-pair-*.png`。独立进度页复核 R17 至 R18 和 R18 至本次源码两个区间，未结数保持 64。
+
 <a id="ops-time-receipts"></a>
 
 ## 2026-12-17 · 197 定时发布失联

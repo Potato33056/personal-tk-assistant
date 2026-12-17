@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [模拟店同账号联测](operations-same-account-handoff.md#ops-preview-pair)。插件忽略、还原美国站后，网站未回复数 68 → 17 → 68。资金和历史一致。完成 142，未结 64。
+
 **2026-12-17 · 总表 29。** [第六十一批模拟排期核对](operations-same-account-handoff.md#ops-time-receipts)。197 已解决本机排期失联后重复创建及取消的风险。未接平台。完成 142，未结 64。
 
 **2026-12-17 · 总表 29。** [R18 本机模拟更新整包](operations-same-account-handoff.md#ops-r18-local)。基于 `d03a1ca`，79、89 转为部分实现。206 项中完成 142，余 64 项可逐项查看缺少的依据。未修改比特 R5 或广州。

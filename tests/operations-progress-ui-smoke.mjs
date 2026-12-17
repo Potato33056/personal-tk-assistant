@@ -132,6 +132,10 @@ try{
   assert.ok(options.includes('R14 至 R15'));
   assert.ok(options.includes('R15 至 R16'));
   assert.ok(options.includes('R16 至 R17'));
+  assert.ok(options.includes('R17 至 R18'));
+  await find('#interval').selectOption({label:'R17 至 R18'});
+  assert.deepEqual((await numbers()).slice(0,2),['64 → 64','0']);
+  assert.equal(options.at(-1),'R18 至 本次源码');
   await find('#interval').selectOption({label:'R15 至 R16'});
   assert.deepEqual((await numbers()).slice(0,2),['72 → 64','8']);
   const completedChanges=Number((await kind('revised').innerText()).split(' ').at(-1));
