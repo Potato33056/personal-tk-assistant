@@ -312,6 +312,25 @@ try {
       assert.ok(box.height>=44 && box.width>=44 && box.x>=0 && box.x+box.width<=width,'mobile hit area '+JSON.stringify(box));
     }
   }
+  async function checkMobileLinks(signed){
+    const links=await drawer.locator('.web-nav a:visible').evaluateAll(nodes=>nodes.map(link=>{
+      const badge=getComputedStyle(link,'::after').content;
+      return [link.getAttribute('href'),link.innerText.trim(),badge==='none'||badge==='normal'?'':JSON.parse(badge)];
+    }));
+    const expected=[
+      ['/tk','数据大盘',''],['/tk/intro','功能介绍',''],
+      ['/tk/shops','店铺管理',''],['/tk/health','健康与评价',''],
+      ['/tk/deposits','保证金管理','新'],['/tk/funds','在途资金','新'],
+      ['/tk/violations','违规记录',''],['/tk/products','侵权商品','新'],
+      ['/tk/keywords','侵权词库',''],['/tk/penalty-library','判罚库与品牌词',''],
+      ['/tk/selection','TK截流选品',''],['https://huopan.91jiguang.com/','极光货盘','新'],
+      ['/tk/ads','TikTok 广告','内测'],['/tk/ads/rules','自动规则','']
+    ];
+    if(signed)expected.push(['/tk/ads/publish','发布到 TikTok',''],['/tk/ads/bc','商务中心','']);
+    assert.deepEqual(links,expected);
+    assert.deepEqual(await drawer.locator('.web-group-name:visible').allInnerTexts(),
+      ['店铺','风控','选品与货源',signed?'广告与视频':'广告']);
+  }
   async function checkDrawer(signed=false){
     const before=state.requests.length;
     for(const w of [1024,768,561,560,390,360,320])await mobileHeader(w,signed);
@@ -328,6 +347,7 @@ try {
     assert.equal(await drawer.locator('a[target=_blank][rel*="noopener"]').count(),1);
     assert.equal(await drawer.locator('[aria-current=page]').count(),1);
     assert.equal(await drawer.locator('.web-group-name:visible').count(),4);
+    await checkMobileLinks(signed);
     assert.ok((await drawer.locator('section').innerText()).includes('插件同步'));
     await shown(drawer.locator('[aria-label="收起菜单"]:focus'));
     await overflow('mobile-menu',320);
@@ -342,11 +362,21 @@ try {
     assert.ok(await drawer.locator('section').evaluate(node=>node.parentElement.scrollTop>0));
     await page.mouse.click(510,150);
     assert.equal(await drawer.count(),0);
-    await mobileHeader(390,signed);
+    await mobileHeader(390,signed,820);
     await appearance('theme').selectOption('light');
     await appearance('density').selectOption('standard');
     await shown(el('html[data-xg-theme=light][data-xg-density=standard]'));
     await menuToggle.click();
+    await checkMobileLinks(signed);
+    await capture('mobile-menu-'+(signed?'account':'guest')+'-390');
+    const lastPath=signed?'/tk/ads/bc':'/tk/ads/rules';
+    const lastLink=drawer.locator('a[href="'+lastPath+'"]');
+    await lastLink.scrollIntoViewIfNeeded();
+    assert.ok(await lastLink.evaluate(link=>{
+      const {left,top,width,height}=link.getBoundingClientRect();
+      return height>=44 && document.elementFromPoint(left+width/2,top+height/2)?.closest('a')===link;
+    }),'last menu entry must be reachable at 390px');
+    await capture('mobile-menu-'+(signed?'account':'guest')+'-end-390');
     await drawer.locator('[aria-label="收起菜单"]').click();
     await shown(el('[data-mobile-nav]:focus'));
     await menuToggle.click();

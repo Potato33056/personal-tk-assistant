@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[登录和访客菜单](notes/operations-same-account-handoff.md#ops-signed-menu)已在 390 像素宽复核。登录后从左上角打开菜单，向下滚动可见「广告与视频」里的发布与商务中心。
+
 [本机助手](notes/operations-read-sample.md)的八项只读工具只访问内置模拟数据。无需筛选时省略相应参数。单店回款和保证金流水须原样使用同一行的店铺 ID 和地区。
 
 [分项同步等待与刷新](notes/operations-same-account-handoff.md#ops-metric-backoff)在商家页返回限流后保留原店的等待时间。另一端已经保存的数量和回款不会被旧页面覆盖。
