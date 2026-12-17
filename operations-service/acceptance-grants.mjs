@@ -112,14 +112,22 @@ test('79/87: website totals exclude a shelved grant, device totals and pinned hi
     const {sequence}=await send('sync/start',{shop,force:true});
     const records=[{record_id:'123456789',appeal_status:1}];
     const snapshot={violations:{complete:true,records,total:records.length},
-      reviews:{complete:true,records:[]},score:{complete:true,value:201},stats:{complete:true,value:{total_count:0}}};
+      reviews:{complete:true,records:[{review_id:'same',star_level:2,review_time:Date.UTC(2026,11,14)}],
+        total:2000,review_count:shop===a?4:96,neutral_review_count:1,positive_review_count:shop===a?2:94},
+      basic_negative_review_rate:0.98,score:{complete:true,value:201},stats:{complete:true,value:{total_count:0,total_rate:0}}};
     assert.deepEqual(await send('sync/finish',{key:operationsShopKey(shop),sequence,snapshot}),{saved:true});
   }
   const before=await overview();
   assert.equal(before.summary.actionable_record_count,2);
+  assert.equal(before.summary.basic_negative_review_rate,.02);
+  assert.equal(site(before,a).basic_negative_review_rate,.25);
+  assert.equal(site(before,c).basic_negative_review_rate,1/96);
+  assert.equal(site(before,a).snapshot.basic_negative_review_rate,undefined);
   await shelve(grant(before),true);
   const hidden=await overview();
   assert.equal(hidden.summary.actionable_record_count,1);
+  assert.equal(hidden.summary.basic_negative_review_rate,1/96);
+  assert.equal((await send('overview')).summary.basic_negative_review_rate,.02);
   assert.equal((await send('overview')).summary.actionable_record_count,2);
   assert.deepEqual(site(hidden,a).snapshot,site(before,a).snapshot);
   assert.deepEqual(site(hidden,c),site(before,c));

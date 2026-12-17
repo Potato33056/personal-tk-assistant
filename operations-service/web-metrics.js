@@ -1,4 +1,4 @@
-import {GROUP_RISK_LABEL, OPERATIONS_SECTIONS, operationsPending, operationsTimestamp} from '../src/operations-model.js';
+import {GROUP_RISK_LABEL, OPERATIONS_SECTIONS, operationsPending, operationsTimestamp, reviewWindowCount} from '../src/operations-model.js';
 
 const day = 86_400_000;
 
@@ -18,11 +18,8 @@ const rateValue=value=>{
 
 // A rolling list may have lost negative rows since the last read. Never
 // pair a changed numerator with a historical pagination or window total.
-export function windowReviewCount(reviews,count) {
-  if(reviews?.complete!==true||!Array.isArray(reviews.records)||reviews.records.length!==count)return null;
-  const {review_count:total,neutral_review_count:neutral,positive_review_count:positive}=reviews;
-  return [total,neutral,positive].every(n=>Number.isSafeInteger(n)&&n>=0)&&total===count+neutral+positive?total:null;
-}
+export const windowReviewCount=reviewWindowCount;
+export const formatReviewRate=rate=>rate==null?null:webPercent.format(rate);
 
 // The website prefers the platform's rate on the individual row only.
 // A value of zero takes precedence. The dashboard, aggregate card and
@@ -34,7 +31,7 @@ export function reviewRow(shop,count,demo=false) {
   const ordinary=rateValue(shop.basic_negative_review_rate);
   const rate=merchant??ordinary;
   const total=windowReviewCount(reviews,count);
-  return {total,rate:rate===null?null:webPercent.format(rate),
+  return {total,rate:formatReviewRate(rate),
     source:merchant!==null?'商责差评率':ordinary!==null?'普通差评率':'',
     staleRate:merchant!==null&&['failed','partial'].includes(stats?.attempt),
     staleCount:total!==null&&['failed','partial'].includes(reviews.attempt)};

@@ -161,8 +161,8 @@ export function currentHealthShop(context,{violations,reviews,score,stats},now=D
     violations_complete:violations?.complete??false,reviews_complete:reviews?.complete??false};
 }
 
-// v3.3.2 supplies independent ordinary rates on each shop and on the account summary.
-// Merchant snapshots contain neither the ordinary rate nor its denominator.
+// Read the shop and account fields independently. A merchant fault rate or
+// the total number of paged reviews cannot stand in for either one.
 function basicReviewRate(value){
   const rate=typeof value==='string'&&value.trim()?Number(value):value;
   return Number.isFinite(rate)&&rate>=0?rate:null;

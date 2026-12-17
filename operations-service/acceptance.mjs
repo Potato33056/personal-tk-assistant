@@ -722,9 +722,13 @@ async function acceptance() {
     report.passed=true;
     return;
   }
-  const synced = (await service('overview')).shops;
+  const overviewAfterSync=await service('overview');
+  const synced = overviewAfterSync.shops;
+  assert.equal(overviewAfterSync.summary.basic_negative_review_rate,2/6);
   for (const [index, shop] of shops.entries()) {
-    const {snapshot} = synced.find(row => row.sellerId === shop.id);
+    const {snapshot,basic_negative_review_rate} = synced.find(row => row.sellerId === shop.id);
+    assert.equal(basic_negative_review_rate,1/3);
+    assert.equal(snapshot.stats.value.total_rate,0.01);
     assert.equal(snapshot.shop_status, index === 0 ? 2 : 3);
     assert.deepEqual(snapshot.reviews.records.map(record => record.star_level), [2]);
     assert.equal(snapshot.reviews.neutral_review_count, 1);
@@ -732,7 +736,7 @@ async function acceptance() {
     assert.equal(snapshot.reviews.review_count, 3);
     assert.doesNotMatch(JSON.stringify(snapshot), /仅留本地|775544332211009[78]/);
   }
-  report.checks.push('normal and closed shops retain their own status and rating counts without buyer or non-negative review details');
+  report.checks.push('68,75,77: normal and closed sites each retain 1 of 3 reviews as negative, account 2/6. Merchant fault 1% stays separate. No buyer or non-negative review details.');
   const listStart = requests.length;
   const readsBefore = [a, b].map(station => ({...station.state}));
   await checkPairedLists([a,b], synced);

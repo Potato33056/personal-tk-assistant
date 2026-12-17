@@ -11,7 +11,7 @@ async function checkWorkbook({seller, frame, mode}, expected) {
     shop.name, regions[shop.region], shop.snapshot.shop_status === 2 ? '正常' : '关店',
     String(shop.snapshot.score.value), String(shop.snapshot.violations.records.length)
   ]));
-  assert.ok(book.summary.every(row => row[5] === '-' && row[7] === '—'));
+  assert.ok(book.summary.every(row => row[5] === '-' && row[7] === '33.3%' && row[8] === '1.0%'));
   const key = reviews ? 'reviews' : 'violations';
   assert.deepEqual(book.details.map(row => [row[0], row[1], row[3], row.at(-1)]),
     expected.flatMap(shop => shop.snapshot[key].records.map(record => [
@@ -36,6 +36,10 @@ export async function checkPairedLists(stations, saved) {
     await rows.nth(1).waitFor();
     await rows.first().getByText('当前店铺', {exact:false}).waitFor();
     assert.match(await rows.first().innerText(), new RegExp(current.name));
+    if(mode==='reviews') {
+      await frame.locator('.health-summary').getByText('33.3%',{exact:true}).waitFor();
+      assert.equal(await rows.getByText('差评率 33.3%',{exact:true}).count(),2);
+    }
     for (const shop of saved) {
       await row(shop).locator('button').click();
       assert.ok((await row(shop).innerText()).includes(regions[shop.region] + ' · 同步'));

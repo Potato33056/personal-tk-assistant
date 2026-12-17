@@ -106,6 +106,52 @@ export function operationsTimestamp(value) {
   return number > 0 ? (number < 1e12 ? number * 1000 : number) : 0;
 }
 
+// The merchant pagination total may include earlier months. A complete
+// snapshot has its own count after deduplication and the 30-day cutoff.
+export function reviewWindowCount(section,negative) {
+  if(section?.complete!==true || !Array.isArray(section.records) || section.records.length!==negative)return null;
+  const {review_count:total,neutral_review_count:neutral,positive_review_count:positive}=section;
+  return [total,neutral,positive].every(n=>Number.isSafeInteger(n)&&n>=0)&&
+    total<=1000 && total===negative+neutral+positive ? total : null;
+}
+
+// Keep the numerator and denominator from one successful read. An older
+// snapshot can still be inspected after its count window has expired.
+function reviewCounts(section,now) {
+  const count=section?.records?.length;
+  const total=reviewWindowCount(section,count);
+  if(total===null || section.requestFailed || section.error ||
+     (section.attempt!=null && section.attempt!=='complete') || !Number.isSafeInteger(now))return null;
+  const cutoff=now-30*86400000;
+  const observed=operationsTimestamp(section.observedAt);
+  if(!observed || observed<cutoff || observed>now)return null;
+  const ids=new Set();
+  for(const row of section.records) {
+    const id=typeof row?.review_id==='string' && row.review_id.trim();
+    const time=operationsTimestamp(row?.review_time);
+    if(!id || ids.has(id) || ![1,2,'1','2'].includes(row.star_level) ||
+       !time || time<cutoff || time>now)return null;
+    ids.add(id);
+  }
+  return {count,total};
+}
+
+// The public dashboard and health group divide after adding the counts.
+// Never average percentages or substitute the merchant-fault indicator.
+export function accountReviewHealth(shops,now) {
+  let count=0,total=0;
+  const seen=new Set();
+  for(const shop of shops) {
+    if(!shop.key || seen.has(shop.key))return null;
+    seen.add(shop.key);
+    const values=reviewCounts(shop.snapshot?.reviews,now);
+    if(!values)return null;
+    count+=values.count;
+    total+=values.total;
+  }
+  return total>0 ? {basic_negative_review_rate:count/total} : null;
+}
+
 // The public demo pairs these seven codes with labels across 42 records.
 // Keep the original field and any seller-supplied wording intact.
 const appealLabels = new Map([

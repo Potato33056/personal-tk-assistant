@@ -208,6 +208,33 @@ test('68/104/123: a website row prefers a reported merchant rate including zero,
   assert.equal(reviewOverview(query([sg,th])).total,null);
 });
 
+test('68/77/104/123: ordinary rate divides selected window totals before paging, independently of merchant fault',()=>{
+  const source=Array.from({length:21},(_,i)=>{
+    const shop=site(String(i),i===20?[{...r,type:'严重违规'}]:[],i===20?'SG':'TH');
+    shop.sellerId='seller-'+i;
+    shop.snapshot.stats={value:{total_rate:0}};
+    shop.snapshot.reviews={records:[{review_id:'same',star_level:2,review_time:now-day,is_replied:i!==20}],
+      observedAt:now,total:3098,review_count:i===20?80:1,complete:true,attempt:'complete',
+      neutral_review_count:0,positive_review_count:i===20?79:0};
+    return shop;
+  });
+  const read=(options={},page='health')=>reviewOverview(query(source,page,options));
+  assert.deepEqual(read(),{unread:1,count:21,total:100,rate:'21%'});
+  assert.deepEqual(read({index:2}),read());
+  assert.deepEqual(read({},'home'),read());
+  assert.equal(read({region:'TH'}).rate,'100%');
+  assert.equal(read({unreplied:'1'}).rate,'1.3%');
+  assert.equal(read({shop:'20'}).rate,'1.3%');
+  assert.match(overview(query(source,'home')), /差评 21 \/ 评价 100/);
+  source[0].shelved=true;
+  assert.equal(read().rate,'20.2%');
+  source[1].snapshot.reviews.attempt='partial';
+  assert.equal(read().rate,null);
+  assert.equal(read({unreplied:'1'}).rate,'1.3%');
+  source[20].snapshot.reviews.records[0].review_time=now-30*day-1;
+  assert.equal(read({shop:'20'}).rate,null);
+});
+
 test('100,102,118–122: official sample labels do not follow the presence of a daily numeric quota',()=>{
   const tags=tag=>query(samples,'shops',{tag},true).rows.map(shop=>shop.region).sort();
   assert.deepEqual(tags('normal'),['ID','SG','TH','US']);

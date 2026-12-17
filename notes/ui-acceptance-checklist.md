@@ -4,6 +4,18 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-window-rates"></a>
+
+## 2026-12-17 · 近 30 天差评率的分母、店群和导出
+
+[开发交接](operations-same-account-handoff.md#ops-window-rates)。另核对 12 月 17 日未登录官网公开演示。大盘、健康和演示数据资源指纹前 16 位分别为 `b03ed58232b82e34`、`d4da5fbd4f16444b`、`c2bdb2b569044821`。未使用本人店铺数据。以下均在本机用模拟店完成。
+
+- 78 项离线专项通过。`operations-health`、`operations-web-dashboard`、`operations-binding`、`shop-health` 覆盖站点内去重、正好 30 天、逾期、缺失、失败、重复、极小值和零值。21 店 21 / 100，翻页仍为 21%。仅看未回复店时为 1 / 80，显示 1.3%。演示 127 种组合保留。
+- `operations-service/acceptance-history.mjs` 和 `acceptance-grants.mjs` 共 19 项通过。两个站点同名评价号分别为 1 / 4 和 1 / 96。两站合计 2%，网页搁置第一站后只算第二站，插件全账号仍为 2%。服务重开、到期前后 1 毫秒、过期回执、伪造比例、部分读取和重复编号均复核。
+- `node operations-service/acceptance.mjs` 两插件配置和独立网页通过。两店各一条差评、一条中评和一条好评。普通率 2 / 6，商责率 1%。五份工作簿逐站核对两列、勾选范围及明细。未传中好评正文或买家资料。记录 `reports/operations-phase1-LWia0z/result.json`。
+- `node tests/operations-web-ui-smoke.mjs` 通过 30 项、419 组尺寸、116 张截图。模拟历史总数 5021，窗口 153 条，差评 101 条，顶部 66%、单行商责率 0%。去掉窗口数后顶部为 —，恢复数据后回到 66%。`node tests/operations-health-ui-smoke.mjs --source` 深浅色、排序、选店和导出复验通过。记录在 `reports/ops-1216-paired/r16-*-57.log`。
+- Excel 逐项复核全部 206 行，状态更新 4 项。检查 13 个单元格、汇总缓存和布局，见 `reports/ops-1215-inventory/batch57/check-*.png`。
+
 <a id="ops-money-rates"></a>
 
 ## 2026-12-17 · 混合币种、补缴直达和冻结缺值

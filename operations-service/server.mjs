@@ -7,7 +7,7 @@ import {createServer as createLockServer} from 'node:net';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
-import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountViolationHealth, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot, violationHealth} from '../src/operations-model.js';
+import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountReviewHealth, accountViolationHealth, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot, violationHealth} from '../src/operations-model.js';
 import {operationsEscape} from '../src/operations-ui.js';
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
@@ -96,6 +96,7 @@ function shopRecord(row, shelved = false, web = false, at) {
   return {key: row.shop_key, sellerId: row.seller_id, region: row.region, origin: row.origin,
     name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot: row.snapshot,
     ...violationHealth(row.snapshot?.violations),
+    ...accountReviewHealth([{key:row.shop_key,snapshot:row.snapshot}],at),
     ...(row.summary ? {summary:publicShopSummary(row.summary,web,at)} : {})};
 }
 
@@ -142,7 +143,7 @@ async function overview(db, fixtureMode, web, at,markers=false) {
   const owners=markers?new Map(bindings.map(b=>[b.bindingKey,b])):null;
   const visible = (shops || []).flatMap(shop => {
     const active = memberships.get(shop.shop_key);
-    if (!active) return [shopRecord(shop)]; // Legacy snapshot, no confirmed link yet.
+    if (!active) return [shopRecord(shop,false,false,at)]; // Legacy snapshot, no confirmed link yet.
     if (!active.length) return []; // Retain the snapshot in storage after a simulated unbind.
     const item=shopRecord(shop, active.every(grant => grant.shelved), web, at);
     if(web) {
@@ -162,8 +163,9 @@ async function overview(db, fixtureMode, web, at,markers=false) {
   if(web && visible.length)await webRiskCounts(db,visible);
   // Retain the plugin's account scope and the website's read-only history.
   // Only the website's operational total excludes shelved grants.
-  const summary=accountViolationHealth(web ? visible.filter(s=>!s.shelved) : visible);
-  return {healthEnabled, shops:visible, ...(summary ? {summary} : {}), ...(bindings.length ? {bindings} : {})};
+  const included=web ? visible.filter(s=>!s.shelved) : visible;
+  const summary={...accountViolationHealth(included),...accountReviewHealth(included,at)};
+  return {healthEnabled, shops:visible, ...(Object.keys(summary).length ? {summary} : {}), ...(bindings.length ? {bindings} : {})};
 }
 
 async function lockBindingSites(tx,bindingKey,revision,allowed=()=>true) {
@@ -245,7 +247,7 @@ function cleanSnapshot(payload, observedAt) {
   const source = payload?.snapshot || {};
   const status = Object.fromEntries(OPERATIONS_SECTIONS.map(type => [type, {
     complete: source[type]?.complete === true,
-    ...(type==='violations' && source[type]?.requestFailed===true ? {requestFailed:true,complete:false} : {}),
+    ...(['violations','reviews'].includes(type) && source[type]?.requestFailed===true ? {requestFailed:true,complete:false} : {}),
     error: String(source[type]?.error || '').slice(0, 400),
     ...(Number.isSafeInteger(source[type]?.pages) ? {pages: source[type].pages} : {}),
     ...(Number.isSafeInteger(source[type]?.total) ? {total: source[type].total} : {})
@@ -707,7 +709,7 @@ export async function createOperationsService({db, webOrigin, username, password
             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (shop_key)
             DO UPDATE SET name = EXCLUDED.name RETURNING *`, [operationsShopKey(shop), shop.sellerId, shop.region, shop.origin, shop.name, now()]);
           await linkSite(tx, shop.bindingKey, rows[0].shop_key);
-          return shopRecord(rows[0], grant.shelved);
+          return shopRecord(rows[0], grant.shelved,false,now());
         });
         return json(200, {shop: result});
       }

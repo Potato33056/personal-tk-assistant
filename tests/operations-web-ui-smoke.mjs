@@ -1678,7 +1678,15 @@ try {
     await shown(trigger);
     assert.equal(await trigger.innerText(),'101 / 153');
     assert.match(await trigger.locator('xpath=..').innerText(),/差评率 0%/);
+    assert.match(await reviewCard.innerText(),/差评率 66%/);
+    const received=many.snapshot.reviews.review_count;
+    delete many.snapshot.reviews.review_count;
+    await refresh();
     assert.match(await reviewCard.innerText(),/差评率 —/);
+    many.snapshot.reviews.review_count=received;
+    await refresh();
+    await shown(trigger);
+    assert.match(await reviewCard.innerText(),/差评率 66%/);
     const address=page.url(),callsBefore=state.requests.length;
     await trigger.click();
     const drawer=el('dialog.web-reviews'),size=drawer.locator('[data-review-size]'),items=drawer.locator('.web-review');

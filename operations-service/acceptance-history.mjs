@@ -55,6 +55,46 @@ async function setup(t) {
   return {...f, web, first, other, send, read, start, finish, save, initial};
 }
 
+test('68/75/77: project complete counts at read time, decline stale or invalid windows and keep older detail through a failure',async t=>{
+  const {send,first,save,initial,restart,advance}=await setup(t);
+  const window=async()=>{
+    const {shops,summary}=await send(first,'overview');
+    assert.equal(shops[0].basic_negative_review_rate,summary?.basic_negative_review_rate);
+    return shops[0].basic_negative_review_rate;
+  };
+  assert.equal(await window(),undefined);
+  const at=initial.reviews.observedAt, day=86400000;
+  const snapshot=full(205);
+  const review=snapshot.reviews;
+  const record=review.records[0];
+  Object.assign(review,{review_count:6,total:2001});
+  Object.assign(record,{review_time:at-30*day+3});
+  snapshot.basic_negative_review_rate=.7;
+  snapshot.stats.value.total_rate=0;
+  const saved=await save(snapshot);
+  assert.equal(saved.reviews.review_count,6);
+  assert.equal(saved.basic_negative_review_rate,undefined);
+  assert.equal(await window(),1/6);
+  await restart();
+  advance(2);
+  assert.equal(await window(),1/6);
+  advance(1);
+  assert.equal(await window(),undefined);
+  record.review_time=at;
+  await save(snapshot);
+  assert.equal(await window(),1/6);
+  const failed=await save({...snapshot,reviews:{...review,requestFailed:true,records:[],review_count:5}});
+  assert.equal(failed.reviews.attempt,'failed');
+  assert.deepEqual(failed.reviews.records,[record]);
+  assert.equal(await window(),undefined);
+  await save({...snapshot,reviews:{...review,records:[],review_count:5}});
+  assert.equal(await window(),0);
+  await save({...snapshot,reviews:{...review,records:[record,record],review_count:7}});
+  assert.equal(await window(),undefined);
+  await save({...snapshot,reviews:{...review,review_count:2001}});
+  assert.equal(await window(),undefined);
+});
+
 test('94: a late or repeated receipt cannot overwrite the winning snapshot, even after service restart', async t => {
   const {first, other, read, start, finish, initial, restart, advance} = await setup(t);
   const old = await start(first);

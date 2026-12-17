@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {operationsShopKey,operationsSnapshot,mergeOperationsSnapshot,violationHealth,accountViolationHealth} from '../src/operations-model.js';
+import {operationsShopKey,operationsSnapshot,mergeOperationsSnapshot,violationHealth,accountReviewHealth,accountViolationHealth} from '../src/operations-model.js';
 import {demoShops} from '../operations-service/web-demo.js';
 import {currentHealthShop,sharedHealthShop,sharedHealthSummary,filterHealthShops,sortHealthShops,shopHealthKey,healthExportSheets,normalizeReviewRecord} from '../src/shop-health-model.js';
 import {mountShopHealthWorkspace} from '../src/shop-health-workspace.js';
@@ -109,6 +109,45 @@ test('review_count follows the complete window, not the historical source total 
     assert.equal(collect(override).review_count,undefined);
   assert.equal(collect({},{requestFailed:true}).review_count,undefined);
   assert.equal(collect({},{complete:false}).review_count,undefined);
+});
+
+test('68/77: each site keeps its own ID set, and a trusted ordinary rate needs one complete window per site',()=>{
+  const a=fixture('A'),b=fixture('B','https://second.invalid','TH');
+  Object.assign(a.snapshot.reviews,{review_count:4,neutral_review_count:1,positive_review_count:2,attempt:'complete'});
+  Object.assign(b.snapshot.reviews,{review_count:96,neutral_review_count:1,positive_review_count:94,total:1802});
+  const rate=(...shops)=>accountReviewHealth(shops,now)?.basic_negative_review_rate;
+  assert.equal(rate(a,b),.02);
+  assert.equal(rate(b,a),.02);
+  assert.equal(rate(a),.25);
+  assert.equal(rate(a,a),undefined);
+  assert.equal(rate(),undefined);
+  const edge=now-30*86400000;
+  a.snapshot.reviews.records[0].review_time=edge;
+  assert.equal(rate(a),.25);
+  const same=a.snapshot.reviews.records[0];
+  for(const changes of [
+    {total:9999,review_count:undefined},{review_count:3},{review_count:1001,positive_review_count:999},
+    {neutral_review_count:-1,positive_review_count:4},{positive_review_count:'2'},
+    {records:[same,{...same,review_id:' r1 '}],review_count:5},
+    {requestFailed:true},{error:'read failed'},{attempt:'failed'},{attempt:'partial'},{complete:false},
+    {observedAt:edge-1},{observedAt:now+1},{observedAt:null},
+    ...[{star_level:4},{review_id:' '},{review_time:0},{review_time:edge-1},{review_time:now+1}].map(row=>({records:[{...same,...row}]}))
+  ]) {
+    const bad={...a,snapshot:{...a.snapshot,reviews:{...a.snapshot.reviews,...changes}}};
+    assert.equal(rate(b,bad),undefined,JSON.stringify(changes));
+  }
+  a.snapshot.reviews={...a.snapshot.reviews,records:[],review_count:3};
+  assert.equal(rate(a),0);
+  assert.equal(rate(a,b),1/99);
+  Object.assign(a.snapshot.reviews,{review_count:0,neutral_review_count:0,positive_review_count:0});
+  assert.equal(rate(a),undefined);
+  assert.equal(rate(a,b),1/96);
+  const record=sharedHealthShop({...b,...accountReviewHealth([b],now)});
+  assert.equal(record.basic_negative_review_rate,1/96);
+  assert.equal(record.negative_review_rate,0);
+  const row=healthExportSheets([record],'negativeReviews')[0].data[0];
+  assert.equal(row['差评率'],'1.0%');
+  assert.equal(row['商责差评率'],'0%');
 });
 
 test('account totals, base-filtered problems and the keyword or score list have separate scopes',()=>{

@@ -1,6 +1,7 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {pageUrl, completeAppeals, isPending, isSevere} from './web-filters.js';
-import {hasOperatingLabels, orderLimits, operatingStatus, shopBoard, windowReviewCount} from './web-metrics.js';
+import {accountReviewHealth} from '../src/operations-model.js';
+import {formatReviewRate, hasOperatingLabels, orderLimits, operatingStatus, shopBoard, windowReviewCount} from './web-metrics.js';
 import {homeDeposits} from './web-finance.js';
 import {charts, deadlineText, riskSeries} from './web-charts.js';
 import {icon} from './web-shell.js';
@@ -54,8 +55,7 @@ export function reviewOverview(scope) {
   const shops=active.filter(s=>!s.ignored);
   const count=covered(active,'reviews')?scope.metrics.negative.filter(({shop})=>!shop.shelved).length:null;
   const unread=covered(shops,'reviews')?scope.metrics.unreplied.length:null;
-  // A cross-shop rate is not the average of per-shop display rates. No
-  // assumption about the private denominator, period or rounding is made.
+  // Scope the ordinary rate to all selected shops, before pagination.
   const sample=scope.demo && active.length>0 && active.every(s=>s.sample);
   const totals=active.map(s=>{
     if(sample)return s.sample.total;
@@ -64,7 +64,8 @@ export function reviewOverview(scope) {
     return windowReviewCount(reviews,scope.byStore.get(s.key)?.reviews.length);
   });
   const total=totals.length&&totals.every(Number.isSafeInteger)?totals.reduce((n,x)=>n+x,0):null;
-  const rate=sample ? demoReviewRate(active,scope.metrics,scope.view.page) : null;
+  const rate=sample ? demoReviewRate(active,scope.metrics,scope.view.page) :
+    total>0 && count!=null ? formatReviewRate(accountReviewHealth(active,scope.now)?.basic_negative_review_rate) : null;
   return {unread,count,total,rate};
 }
 
