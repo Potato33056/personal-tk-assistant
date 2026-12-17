@@ -1,4 +1,5 @@
 export const HEALTH_SYNC_INTERVAL = 15 * 60 * 60 * 1000;
+export const HEALTH_BATCH_SIZE = 200;
 export const OPERATIONS_SECTIONS = ['violations', 'reviews', 'score', 'stats'];
 export const GROUP_RISK_LABEL = 'RiskControl_GroupControl_GroupRisk_L2_01';
 const listFields = new Set(['affected_countries', 'punishment_types', 'review_image_urls']);
@@ -70,6 +71,37 @@ export function operationsSnapshot({shop, readStatus, finishedAt}) {
     score: {value: shop.health_score, complete: readStatus.score, ...(readStatus.scoreError ? {error: readStatus.scoreError} : {})},
     stats: {value: shop.negative_review_stats, complete: readStatus.stats, ...(readStatus.statsError ? {error: readStatus.statsError} : {})}
   };
+}
+
+// Both record lists share one limit. A page can end in the middle of either
+// list, and a read without records still carries its status and score once.
+export function healthBatchLayout(violationsCount, reviewsCount, part) {
+  const start = (part - 1) * HEALTH_BATCH_SIZE;
+  const violations = Math.min(HEALTH_BATCH_SIZE, Math.max(0, violationsCount - start));
+  const reviewStart = Math.max(0, start - violationsCount);
+  return {start, violations, reviewStart,
+    reviews: Math.min(HEALTH_BATCH_SIZE - violations, Math.max(0, reviewsCount - reviewStart)),
+    parts: Math.max(1, Math.ceil((violationsCount + reviewsCount) / HEALTH_BATCH_SIZE))};
+}
+
+export function healthSyncBatches(snapshot) {
+  const violationsCount = snapshot.violations.records?.length ?? 0;
+  const reviewsCount = snapshot.reviews.records?.length ?? 0;
+  const {parts} = healthBatchLayout(violationsCount, reviewsCount, 1);
+  return Array.from({length: parts}, (_, index) => {
+    const part = index + 1;
+    const {start, violations, reviewStart, reviews} = healthBatchLayout(violationsCount, reviewsCount, part);
+    const head = index === 0 ? snapshot : null;
+    const section = (type, offset, length) => ({
+      ...head?.[type],
+      records: snapshot[type].records?.slice(offset, offset + length) ?? (head ? null : [])
+    });
+    return {part, violationsCount, reviewsCount, snapshot: {
+      ...head,
+      violations: section('violations', start, violations),
+      reviews: section('reviews', reviewStart, reviews)
+    }};
+  });
 }
 
 export function mergeOperationsSnapshot(previous, observed, {newerSequence = false} = {}) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createOperationsBridge} from '../src/operations-bridge.js';
-import {HEALTH_SYNC_INTERVAL, operationsShopKey, mergeOperationsSnapshot} from '../src/operations-model.js';
+import {HEALTH_SYNC_INTERVAL, healthSyncBatches, operationsShopKey, operationsSnapshot, mergeOperationsSnapshot} from '../src/operations-model.js';
 
 const sixHours = 6 * 60 * 60 * 1000;
 const seller = {
@@ -41,9 +41,10 @@ function fixture(t) {
     if (route === 'health' || route === 'overview') return Response.json({healthEnabled:state.enabled, shops:[]});
     if (route === 'sync/start') {
       state.starts++;
-      if (state.start) return state.start();
+      if (state.start) return state.start(JSON.parse(init.body));
       return Response.json(state.enabled ? {sequence: state.starts} : {skipped:'disabled'});
     }
+    if (route === 'sync/batch') return state.batch(JSON.parse(init.body));
     assert.equal(route, 'sync/finish');
     state.snapshot = JSON.parse(init.body).snapshot;
     state.finishes++;
@@ -52,7 +53,7 @@ function fixture(t) {
   const bind = async () => {
     state.identityChecks++;
     if (state.noIdentity) throw new Error('无法确认卖家');
-    return {shop: state.shop, url: page.url, assertCurrent() {}, assertPage() {}};
+    return {shop: state.shop, url: page.url, assertCurrent() {state.check?.();}, assertPage() {}};
   };
   const send = createOperationsBridge({
     chrome, now: () => state.time, isMerchant: url => url === page.url, bindSeller: bind,
@@ -79,6 +80,94 @@ function fixture(t) {
     auto: () => send({type:'OPERATIONS_AUTO', contextEpoch:0}, page),
     manual: () => request('OPERATIONS_SYNC', {key:operationsShopKey(state.shop), bindingKey:state.shop.bindingKey}),
     alarm: () => alarm({name:'operations-health-sync'})
+  });
+}
+
+function mixedRead(v, r) {
+  return {finishedAt:1_800_000_000_000, shop:{
+    health_score:216, neutral_review_count:0, positive_review_count:0, review_count:r,
+    recent_records:Array.from({length:v}, (_, i) => ({record_id:'v'+i, raw_record:'discard'})),
+    recent_negative_reviews:Array.from({length:r}, (_, i) => ({
+      review_id:'r'+i, star_level:2, raw_review:'discard', user_name:'discard'
+    }))
+  }, readStatus:{score:true, stats:false, violations:{complete:true,total:v}, reviews:{complete:true,total:r}}};
+}
+
+test('61/65/75: one 200-row budget fills violations first with metadata on the head only', () => {
+  for (const [v,r] of [[0,0],[199,0],[0,200],[201,0],[0,201],[150,80],[200,1],[199,202],[1000,1000]]) {
+    const snapshot = operationsSnapshot(mixedRead(v,r));
+    const before = structuredClone(snapshot);
+    const batches = healthSyncBatches(snapshot);
+    assert.equal(batches.length, Math.max(1, Math.ceil((v+r)/200)));
+    assert.equal(batches[0].snapshot.reviews.review_count, r);
+    assert.equal(batches[0].snapshot.score.value, 216);
+    const merged = [];
+    for (const [i, batch] of batches.entries()) {
+      const {violations,reviews} = batch.snapshot;
+      assert.equal(batch.part, i+1);
+      assert.equal(violations.records.length + reviews.records.length, Math.min(200, v+r-i*200));
+      if (i) {
+        assert.deepEqual(Object.keys(batch.snapshot), ['violations','reviews']);
+        for (const part of [violations,reviews]) assert.deepEqual(Object.keys(part), ['records']);
+      }
+      merged.push(...violations.records,...reviews.records);
+    }
+    assert.deepEqual(merged, [...snapshot.violations.records,...snapshot.reviews.records]);
+    assert.doesNotMatch(JSON.stringify(batches), /discard/);
+    assert.deepEqual(snapshot, before);
+  }
+  const failed = mixedRead(202,1);
+  failed.readStatus.reviews.requestFailed = true;
+  assert.equal(healthSyncBatches(operationsSnapshot(failed))[0].snapshot.reviews.records, null);
+});
+
+test('75: compatible service, negotiated short read and new mixed batches use the same receipt and sync interval', async t => {
+  const f = fixture(t);
+  f.readResult = mixedRead(245,156);
+  assert.equal((await f.manual()).recordCount,245);
+  assert.equal(f.snapshot.reviews.records.length,156);
+  f.start = body => {
+    assert.equal(body.batchSize,200);
+    return Response.json({sequence:f.starts,batchSize:200,batchId:'test'});
+  };
+  const seen = [];
+  f.batch = body => {
+    assert.equal(body.batchId,'test');
+    assert.equal(body.sequence,2);
+    assert.equal(body.key,operationsShopKey(seller));
+    seen.push([body.snapshot.violations.records.length,body.snapshot.reviews.records.length]);
+    return Response.json({saved:body.part === 3,received:body.part});
+  };
+  assert.equal((await f.manual()).recordCount,245);
+  assert.deepEqual(seen,[[200,0],[45,155],[0,1]]);
+  assert.equal((await f.auto()).skipped,'interval');
+  f.readResult = mixedRead(100,100);
+  assert.equal((await f.manual()).recordCount,100);
+  assert.equal(f.finishes,2);
+  assert.equal(f.reads,3);
+});
+
+for (const mode of ['account','shop','invalid','rejected','timeout']) {
+  test('61/75: stop without a success clock after interrupted batch '+mode, async t => {
+    const f = fixture(t);
+    f.readResult = mixedRead(245,156);
+    f.start = () => Response.json({sequence:1,batchSize:200,batchId:'test'});
+    let sent = 0;
+    f.batch = () => {
+      sent++;
+      if (mode === 'account') f.local.operationsAccountSession = {...f.account,credential:'other'};
+      if (mode === 'shop') f.check = () => {throw new Error('店铺已切换');};
+      if (mode === 'timeout') throw new Error('模拟断线');
+      if (mode === 'invalid') return Response.json({received:2,saved:true});
+      if (mode === 'rejected') return Response.json({saved:false});
+      return Response.json({received:1,saved:false});
+    };
+    if (mode === 'rejected') assert.equal((await f.manual()).saved,false);
+    else await assert.rejects(f.manual(), /登录|店铺已切换|未能确认|模拟断线/);
+    assert.equal(sent,1);
+    assert.equal(f.finishes,0);
+    const clock = Object.entries(f.local).find(([k])=>k.startsWith('operationsSync:'))[1];
+    assert.deepEqual(clock,{lastSentAt:0,nextSyncAt:f.time+HEALTH_SYNC_INTERVAL});
   });
 }
 

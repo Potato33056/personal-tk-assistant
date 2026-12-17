@@ -1,4 +1,4 @@
-import {HEALTH_SYNC_INTERVAL, normalizeOperationsOrigin, operationsShopKey, operationsSnapshot} from './operations-model.js';
+import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, healthSyncBatches, normalizeOperationsOrigin, operationsShopKey, operationsSnapshot} from './operations-model.js';
 import {createShopSummarySync} from './operations-summary-sync.js';
 import {createProductRiskBridge} from './operations-product-risk.js';
 import {createPenaltyFlow} from './operations-penalty-flow.js';
@@ -93,6 +93,21 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         await chrome.alarms.clear(alarmName);
       });
       throw error;
+    }
+  }
+
+  async function sendHealth(connection, bound, ticket, snapshot) {
+    const batches = ticket.batchId && healthSyncBatches(snapshot);
+    if (!batches || batches.length === 1) return request(connection, 'sync/finish', {...ticket, snapshot});
+    for (const batch of batches) {
+      if (batch.part > 1) await bound.assertCurrent();
+      const reply = await request(connection, 'sync/batch', {...ticket, ...batch});
+      if (reply.saved === false && reply.received == null) return {saved:false};
+      const last = batch.part === batches.length;
+      if (reply.received !== batch.part || reply.saved !== last) {
+        throw new Error('未能确认本批同步结果，请刷新列表核对。');
+      }
+      if (last) return reply;
     }
   }
 
@@ -209,7 +224,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       await bound.assertCurrent();
       const nextSyncAt = now() + HEALTH_SYNC_INTERVAL;
       const revision = settingsRevision;
-      const start = await request(connection, 'sync/start', {shop: bound.shop, force});
+      const start = await request(connection, 'sync/start', {shop: bound.shop, force, batchSize: HEALTH_BATCH_SIZE});
       if (start.skipped === 'disabled') {
         await withSettings(async () => {
           if (revision === settingsRevision) {
@@ -220,6 +235,10 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       }
       if (start.skipped) return start;
       const {sequence} = start;
+      const ticket = {key, sequence};
+      if (start.batchSize === HEALTH_BATCH_SIZE && typeof start.batchId === 'string' && start.batchId) {
+        ticket.batchId = start.batchId;
+      }
       let snapshot, rateLimited;
       try {
         // Reserve the interval before the first request, including failed attempts.
@@ -234,11 +253,11 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         // A missing merchant identity is not a failed read attributed to the previous shop.
         if (error.scopeChanged || error.productReadMessage) throw error;
         const detail = {error: error.message};
-        await request(connection, 'sync/finish', {key, sequence,
+        await request(connection, 'sync/finish', {...ticket,
           snapshot: {violations: detail, reviews: detail, score: detail, stats: detail}}).catch(() => {});
         throw error;
       }
-      const result = await request(connection, 'sync/finish', {key, sequence, snapshot});
+      const result = await sendHealth(connection, bound, ticket, snapshot);
       if (result.saved) await local.set({[clockKey]: {lastSentAt: now(), nextSyncAt}});
       if(result.penaltySample&&result.saved===true&&!rateLimited) {
         // Receipt for this primary read is final. An optional fixture

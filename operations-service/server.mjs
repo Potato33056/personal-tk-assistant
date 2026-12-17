@@ -7,7 +7,8 @@ import {createServer as createLockServer} from 'node:net';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
-import {HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountReviewHealth, accountViolationHealth, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot, violationHealth} from '../src/operations-model.js';
+import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountReviewHealth, accountViolationHealth, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot, violationHealth} from '../src/operations-model.js';
+import {acceptHealthBatch} from './health-batches.mjs';
 import {operationsEscape} from '../src/operations-ui.js';
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
@@ -70,6 +71,7 @@ const schema = `
   CREATE SEQUENCE IF NOT EXISTS operations_summary_sequence;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS summary jsonb;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS summary_request jsonb;
+  ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS sync_batch jsonb;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS web_remark text NOT NULL DEFAULT '';
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS web_remark_revision integer NOT NULL DEFAULT 0;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS avatar_url text;
@@ -208,7 +210,7 @@ async function changeBinding(tx, input, unbind) {
   if (unbind) {
     await tx.query('UPDATE operations_bindings SET revoked = true, revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
     // Refuse late finishes without deleting snapshots, clocks or the site's own ignore flag.
-    await tx.query('UPDATE operations_shops SET sync_device = NULL, summary_request = NULL WHERE shop_key = ANY($1::text[])', [keys]);
+    await tx.query('UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL, summary_request = NULL WHERE shop_key = ANY($1::text[])', [keys]);
     await tx.query('UPDATE operations_product_runs SET cancelled=true WHERE shop_key=ANY($1::text[]) AND completed_at IS NULL',[keys]);
   } else {
     await tx.query('UPDATE operations_bindings SET shelved = $2, revision = revision + 1 WHERE binding_key = $1', [bindingKey, shelved]);
@@ -243,7 +245,7 @@ async function body(req) {
   try {return JSON.parse(Buffer.concat(chunks).toString());} catch {throw fail(400, '请求数据无效。');}
 }
 
-function cleanSnapshot(payload, observedAt) {
+function cleanSnapshot(payload, observedAt, {fragment = false} = {}) {
   const source = payload?.snapshot || {};
   const status = Object.fromEntries(OPERATIONS_SECTIONS.map(type => [type, {
     complete: source[type]?.complete === true,
@@ -263,7 +265,7 @@ function cleanSnapshot(payload, observedAt) {
     }
     // A complete violation read must account for the reported records. Review
     // totals include other ratings and cannot be checked against the shared subset.
-    if (type === 'violations' && status.violations.complete &&
+    if (!fragment && type === 'violations' && status.violations.complete &&
         status.violations.total > new Set(rows.map(row => row.record_id.trim())).size) {
       throw fail(400, '违规记录少于声明的总数，本次未保存。请核对读取结果。');
     }
@@ -409,6 +411,11 @@ export async function createOperationsService({db, webOrigin, username, password
     return owner.username;
   }
 
+  async function cancelDeviceReads(tx, id) {
+    await tx.query(`UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL
+      WHERE sync_device = $1 AND finished_at IS NULL`, [id]);
+  }
+
   async function startDeviceSession(tx, username, browserId) {
     if (browserId !== undefined && (typeof browserId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(browserId))) {
       throw fail(400, '浏览器标识无效。');
@@ -419,6 +426,7 @@ export async function createOperationsService({db, webOrigin, username, password
     await tx.query(`INSERT INTO operations_devices (id, digest, label, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)
       ON CONFLICT (id) DO UPDATE SET digest = EXCLUDED.digest, expires_at = EXCLUDED.expires_at`,
       [id, hash(credential), username, stamp, stamp + deviceSessionLifetime]);
+    if (browserId) await cancelDeviceReads(tx, id);
     return {credential, username};
   }
 
@@ -647,10 +655,14 @@ export async function createOperationsService({db, webOrigin, username, password
         return json(200, session);
       }
       if (deviceLogin) {
-        return json(200, await startDeviceSession(db, await authenticate(input), input.browserId));
+        const user = await authenticate(input);
+        return json(200, await db.transaction(tx => startDeviceSession(tx, user, input.browserId)));
       }
       if (pathname === '/api/v1/device/logout') {
-        await db.query('UPDATE operations_devices SET expires_at = $1 WHERE id = $2 AND digest = $3', [now(), device.id, deviceDigest]);
+        await db.transaction(async tx => {
+          const updated = await tx.query('UPDATE operations_devices SET expires_at = $1 WHERE id = $2 AND digest = $3 RETURNING id', [now(), device.id, deviceDigest]);
+          if (updated.rows.length) await cancelDeviceReads(tx, device.id);
+        });
         return json(200, {ok: true});
       }
       if (pathname === '/api/v1/health' || pathname === '/api/v1/device/health') {
@@ -658,7 +670,7 @@ export async function createOperationsService({db, webOrigin, username, password
         await db.transaction(async tx => {
           await tx.query('UPDATE operations_owner SET health_enabled = $1 WHERE singleton = 1', [enabled]);
           // Re-enabling the switch must not revive a read started before it was turned off.
-          if (!enabled) await tx.query('UPDATE operations_shops SET sync_device = NULL WHERE finished_at IS NULL AND sync_device IS NOT NULL');
+          if (!enabled) await tx.query('UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL WHERE finished_at IS NULL AND sync_device IS NOT NULL');
         });
         if(!enabled)penalty?.invalidate();
         return json(200, {healthEnabled: enabled});
@@ -727,6 +739,7 @@ export async function createOperationsService({db, webOrigin, username, password
             WHERE l.shop_key = ANY($1::text[]) GROUP BY l.shop_key HAVING bool_and(b.revoked) LIMIT 1`, [keys]);
           if (removed.rows.length) throw fail(409, '所选店铺已解除绑定，请刷新列表核对。');
           await tx.query(`UPDATE operations_shops SET ignored = $1,
+            sync_batch = CASE WHEN $1 AND finished_at IS NULL THEN NULL ELSE sync_batch END,
             sync_device = CASE WHEN $1 AND finished_at IS NULL THEN NULL ELSE sync_device END
             WHERE shop_key = ANY($2::text[])`, [ignored, keys]);
           if(!(Number(auth.expires_at)>now()))throw fail(401,'登录已失效，请重新登录。');
@@ -753,6 +766,8 @@ export async function createOperationsService({db, webOrigin, username, password
         const current = sellerIdentity(input.shop);
         const key = operationsShopKey(current);
         const result = await db.transaction(async tx => {
+          const {rows:[auth]} = await tx.query('SELECT expires_at FROM operations_devices WHERE digest=$1 AND expires_at>$2 FOR SHARE', [deviceDigest, now()]);
+          if (!auth) throw fail(401, '登录已失效，请重新登录。');
           const binding = (await tx.query('SELECT bound_at FROM operations_bindings WHERE binding_key = $1 AND NOT revoked FOR UPDATE', [current.bindingKey])).rows[0];
           if (!binding) return {skipped: 'unbound'};
           const enabled = (await tx.query('SELECT health_enabled FROM operations_owner WHERE singleton = 1 FOR SHARE')).rows[0]?.health_enabled;
@@ -776,34 +791,56 @@ export async function createOperationsService({db, webOrigin, username, password
             WHERE $6 OR operations_grant_clocks.attempted_at <= $7 RETURNING attempted_at`,
           [device.id, current.bindingKey, current.sellerId, current.region, stamp, input.force === true, cutoff]);
           if (!clock.rows.length) return {skipped: 'interval'};
+          const batch = input.batchSize === HEALTH_BATCH_SIZE ? {batchId:token(16), owner:deviceDigest} : null;
           const {rows} = await tx.query(`UPDATE operations_shops SET sync_sequence = sync_sequence + 1, sync_device = $2,
-            started_at = $3, finished_at = NULL WHERE shop_key = $1 RETURNING sync_sequence`, [key, device.id, stamp]);
-          return {sequence: rows[0].sync_sequence};
+            started_at = $3, finished_at = NULL, sync_batch = $4 WHERE shop_key = $1 RETURNING sync_sequence`,
+            [key, device.id, stamp, batch && JSON.stringify(batch)]);
+          if (!(Number(auth.expires_at) > now())) throw fail(401, '登录已失效，请重新登录。');
+          return {sequence: rows[0].sync_sequence, ...(batch ? {batchId:batch.batchId, batchSize:HEALTH_BATCH_SIZE} : {})};
         });
         return json(200, result);
       }
-      if (pathname === '/api/v1/device/sync/finish') {
+      if (pathname === '/api/v1/device/sync/finish' || pathname === '/api/v1/device/sync/batch') {
+        const split = pathname.endsWith('/batch');
         const key = String(input.key || '');
         let fresh;
         if (!Number.isSafeInteger(input.sequence)) throw fail(400, '同步编号无效。');
-        const saved = await db.transaction(async tx => {
+        const receipt = await db.transaction(async tx => {
+          const {rows:[auth]} = await tx.query('SELECT expires_at FROM operations_devices WHERE digest=$1 AND expires_at>$2 FOR SHARE', [deviceDigest, now()]);
+          if (!auth) throw fail(401, '登录已失效，请重新登录。');
           // Take the account lock before the site lock, in the same order as the toggle.
           const enabled = (await tx.query('SELECT health_enabled FROM operations_owner WHERE singleton = 1 FOR SHARE')).rows[0]?.health_enabled;
-          if (!enabled) return false;
+          if (!enabled) return {saved:false};
           const {rows} = await tx.query('SELECT * FROM operations_shops WHERE shop_key = $1 FOR UPDATE', [key]);
           const shop = rows[0];
-          if (!shop || shop.ignored || shop.sync_sequence !== input.sequence || shop.sync_device !== device.id) return false;
-          if (shop.finished_at !== null) return true;
+          if (!shop || shop.ignored || shop.sync_sequence !== input.sequence || shop.sync_device !== device.id) return {saved:false};
+          const batch = shop.sync_batch;
+          if (batch?.batchId !== input.batchId || (batch && batch.owner !== deviceDigest) ||
+              (split ? !batch || (shop.finished_at !== null && !batch.hashes) : batch?.hashes)) return {saved:false};
           const stamp = now();
+          if (!(Number(auth.expires_at) > stamp)) throw fail(401, '登录已失效，请重新登录。');
+          const part = split && acceptHealthBatch(batch, input, stamp, cleanSnapshot);
+          if (split && !part.next) return part.receipt;
+          if (shop.finished_at !== null) return {saved:true};
           // Older saved sections may have only the last successful read time.
-          if (OPERATIONS_SECTIONS.some(type => (shop.snapshot[type]?.attemptedAt ?? shop.snapshot[type]?.observedAt) > stamp)) return false;
-          const snapshot = mergeOperationsSnapshot(shop.snapshot, cleanSnapshot(input, stamp), {newerSequence:true});
-          await tx.query('UPDATE operations_shops SET snapshot = $1, finished_at = $2 WHERE shop_key = $3', [JSON.stringify(snapshot), stamp, key]);
-          if(penalty&&input.snapshot?.violations?.complete===true)fresh=snapshot;
-          return true;
+          if (OPERATIONS_SECTIONS.some(type => (shop.snapshot[type]?.attemptedAt ?? shop.snapshot[type]?.observedAt) > stamp)) return {saved:false};
+          if (split && !part.completed) {
+            await tx.query('UPDATE operations_shops SET sync_batch = $1 WHERE shop_key = $2', [JSON.stringify(part.next), key]);
+          } else {
+            if (!split && batch && (input.snapshot?.violations?.records?.length ?? 0) +
+                (input.snapshot?.reviews?.records?.length ?? 0) > HEALTH_BATCH_SIZE) throw fail(400, '请分批同步记录。');
+            const incoming = split ? part.completed : cleanSnapshot(input, stamp);
+            const snapshot = mergeOperationsSnapshot(shop.snapshot, incoming, {newerSequence:true});
+            const final = split ? part.next : batch;
+            await tx.query('UPDATE operations_shops SET snapshot = $1, finished_at = $2, sync_batch = $4 WHERE shop_key = $3',
+              [JSON.stringify(snapshot), stamp, key, final && JSON.stringify(final)]);
+            if (penalty && incoming.violations.complete) fresh = snapshot;
+          }
+          if (!(Number(auth.expires_at) > now())) throw fail(401, '登录已失效，请重新登录。');
+          return split ? part.receipt : {saved:true};
         });
         const penaltySample=fresh&&penalty.offer({key,sequence:input.sequence,snapshot:fresh,deviceDigest});
-        return json(200, {saved,...(penaltySample?{penaltySample}:{})});
+        return json(200, {...receipt,...(penaltySample?{penaltySample}:{})});
       }
       throw fail(404, '接口不存在。');
     } catch (error) {

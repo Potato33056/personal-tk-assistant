@@ -4,6 +4,17 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-health-batch"></a>
+
+## 2026-12-17 · 违规和差评共同分批
+
+[交接](operations-same-account-handoff.md#ops-health-batch)。均为隔离的模拟店，网页和插件只读已保存的完整结果。
+
+- `npm.cmd test` 通过 1,373 项，无跳过。`tests/operations-sync.test.mjs` 验证空结果、199、200、201、混合排列、两种各 1,000 条的拆分和换店、切账号、拒绝、超时及错误回执。`tests/operations-binding.test.mjs` 用插件桥和实际服务完成 400 条违规加一条差评，另一站保留一条。
+- 同步、绑定、历史和补查共 38 项通过。`operations-service/acceptance-history.mjs` 以 245 条违规和 156 条差评跨三批验证。首批后重开服务，前两批网页和两设备都读旧结果。末批同毫秒更新一次，普通率分母仍为 161。断批、旧序号、跨站、改包、撤权、重登和重复提交均核对。`acceptance-penalty.mjs` 重放首尾回执，仅一次取得补查任务。另跑授权、并发及补查基础回归 19 项，部分用例重叠。
+- `node operations-service/acceptance.mjs` 两个插件配置及无插件网页通过。`node tests/operations-health-ui-smoke.mjs --source` 浅色、深色、筛选及导出复验通过。记录在 `reports/operations-phase1-hE0UMe/result.json` 及 `reports/ops-1216-paired/58-*.log`。
+- `reports/ops-1215-inventory/batch58` 复核 206 行，更新 7 处及公式缓存。75 改为部分实现。保留 73、94 的外部待核记录。
+
 <a id="ops-window-rates"></a>
 
 ## 2026-12-17 · 近 30 天差评率的分母、店群和导出

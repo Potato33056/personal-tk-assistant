@@ -63,11 +63,16 @@ test('a shared seller grant keeps site snapshots, automatic clocks and ignore fl
   t.after(() => db.close());
   const origin = 'https://operations.invalid';
   const server = await createOperationsService({db, ...account, webOrigin: origin, now: () => now, fixtureMode: true});
+  const parts = [];
   // Use the real service handler and database without opening a network port.
   t.mock.method(globalThis, 'fetch', (url, init = {}) => new Promise(resolve => {
     const target = new URL(url);
     assert.equal(target.origin, origin);
     let body = init.body;
+    if (target.pathname.endsWith('/sync/batch')) {
+      assert.doesNotMatch(body, /user_name|raw_review|raw_record|basic_negative_review_rate|actionable_record_count/);
+      parts.push(JSON.parse(body).part);
+    }
     if (target.pathname.endsWith('/sync/finish')) {
       assert.doesNotMatch(body, /user_name|raw_review|raw_record|basic_negative_review_rate|actionable_record_count/);
       // A mismatched client may still send extra fields. Enforce the allowlist at both ends.
@@ -91,7 +96,7 @@ test('a shared seller grant keeps site snapshots, automatic clocks and ignore fl
   const session = {origin, ...await login.json()};
   const us = {sellerId, region: 'US', origin: merchant, name: 'US shop', bindingKey: globalId + 'MX'};
   const th = {...us, region: 'TH', origin: 'https://seller-th.tiktok.com', name: 'TH shop'};
-  let current = us;
+  let current = us, large = false;
   const reads = [];
   const page = () => ({frameId: 0, documentId: 'fixture', tab: {id: 1}, url: current.origin});
   const app = {url: 'https://extension.invalid/app.html', tab: {id: 1}};
@@ -122,7 +127,9 @@ test('a shared seller grant keeps site snapshots, automatic clocks and ignore fl
           positive_review_count: shop === us ? 8 : 0,
           basic_negative_review_rate: 0.1, actionable_record_count: 9,
           health_score: shop === us ? 0 : 190,
-          recent_records: [{record_id: '100', reason: shop.region, raw_record: {extra: 'discard'}}],
+          recent_records: Array.from({length:large ? 400 : 1},(_,i)=>({
+            record_id:String(i+100),reason:shop.region,raw_record:{extra:'discard'}
+          })),
           recent_negative_reviews: [{review_id: '200', star_level: 1, review_text: shop.name,
             user_name: 'discard', raw_review: {buyer: 'discard'}}]
         },
@@ -220,4 +227,14 @@ test('a shared seller grant keeps site snapshots, automatic clocks and ignore fl
   assert.equal((await device('sync/start', legacy)).skipped, 'interval');
   now += HEALTH_SYNC_INTERVAL;
   assert.ok((await device('sync/start', legacy)).sequence);
+  large = true;
+  const last = await request('OPERATIONS_SYNC',scope(us));
+  assert.equal(last.recordCount,400);
+  assert.deepEqual(parts,[1,2,3]);
+  const latest = await shops();
+  const saved = latest.find(s=>s.key===scope(us).key).snapshot;
+  assert.equal(saved.violations.records.length,400);
+  assert.equal(saved.violations.records.at(-1).record_id,'499');
+  assert.equal(saved.reviews.records[0].review_id,'200');
+  assert.equal(latest.find(s=>s.key===scope(th).key).snapshot.violations.records.length,1);
 });

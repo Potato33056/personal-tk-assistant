@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {operationsShopKey} from '../src/operations-model.js';
+import {healthSyncBatches, operationsShopKey} from '../src/operations-model.js';
 import {fixture} from './acceptance-fixture.mjs';
 
 const shop = {sellerId:'9007199254740993101', bindingKey:'9007199254740994101SG',
@@ -54,6 +54,144 @@ async function setup(t) {
   assert.equal(initial.score.value, 201);
   return {...f, web, first, other, send, read, start, finish, save, initial};
 }
+
+function largeWindow(at, v = 245, r = 156) {
+  const data = full(213);
+  data.violations = {complete:true, total:v, records:Array.from({length:v}, (_,i) => ({
+    record_id:'v-'+i, reason:'模拟', raw_record:'discard'
+  }))};
+  Object.assign(data.reviews, {total:3000, review_count:r+5, records:Array.from({length:r}, (_,i) => ({
+    review_id:'r-'+i, review_time:at, star_level:i%2+1, user_name:'discard', raw_review:{value:'discard'}
+  }))});
+  return data;
+}
+
+async function openBatches(f, {client=f.first, site=shop, data=largeWindow(f.initial.score.observedAt)}={}) {
+  const ticket = await f.send(client,'sync/start',{shop:site, force:true, batchSize:200});
+  assert.equal(ticket.batchSize,200);
+  assert.ok(ticket.batchId);
+  const packets = healthSyncBatches(data).map(p => ({...p, key:operationsShopKey(site),
+    batchId:ticket.batchId, sequence:ticket.sequence}));
+  const post = (index, patch={}, status=200, sender=client) =>
+    f.send(sender,'sync/batch',{...packets[index],...patch},status);
+  return {post, packets};
+}
+
+test('61/65/75/94: readers see a single atomic update across a restart and duplicate receipts', async t => {
+  const f = await setup(t);
+  const pending = async () => (await f.db.query('SELECT sync_batch FROM operations_shops WHERE shop_key=$1',[key])).rows[0].sync_batch;
+  const {post, packets} = await openBatches(f);
+  const old = f.initial;
+  const first = {received:1,saved:false};
+  assert.deepEqual(await post(0),first);
+  assert.equal((await pending()).pending.violations.records.length,200);
+  assert.doesNotMatch(JSON.stringify(await pending()),/discard|user_name|raw_review/);
+  assert.deepEqual(await f.read(),old);
+  await f.restart();
+  assert.deepEqual(await post(0),first);
+  assert.deepEqual(await post(1),{received:2,saved:false});
+  assert.deepEqual(await f.read(),old);
+  assert.doesNotMatch(JSON.stringify(await f.send(f.first,'overview')),/batchId|sync_batch|pending|discard/);
+  assert.deepEqual(await post(2),{received:3,saved:true});
+  assert.equal((await pending()).pending,undefined);
+  const saved = await f.read();
+  assert.equal(saved.score.observedAt,old.score.observedAt);
+  assert.equal(saved.score.value,213);
+  assert.equal(saved.violations.records.length,245);
+  assert.equal(saved.violations.records.at(-1).record_id,'v-244');
+  assert.equal(saved.reviews.records.length,156);
+  assert.equal(saved.reviews.records.at(-1).review_id,'r-155');
+  assert.equal(saved.reviews.review_count,161);
+  assert.equal(saved.reviews.total,3000);
+  assert.equal((await f.send(f.other,'overview')).summary.basic_negative_review_rate,156/161);
+  assert.doesNotMatch(JSON.stringify(saved),/discard|user_name|raw_review/);
+  f.advance(10);
+  assert.deepEqual(await post(2),{received:3,saved:true});
+  assert.deepEqual(await post(0),first);
+  await post(2,{snapshot:packets[1].snapshot},400);
+  assert.deepEqual(await f.read(),saved);
+  assert.equal((await f.send(f.first,'sync/start',{shop})).skipped,'interval');
+});
+
+test('75/94: reject gaps, mismatched retries, forged head data, duplicate IDs, invalid ratings and truncated lists', async t => {
+  const f = await setup(t);
+  const {post, packets} = await openBatches(f);
+  await post(1,{},400);
+  await post(0,{reviewsCount:1001},400);
+  await post(0,{part:0},400);
+  await post(0,{snapshot:{...packets[0].snapshot,violations:{records:[]}}},400);
+  assert.deepEqual(await post(0),{received:1,saved:false});
+  await post(0,{snapshot:{...packets[0].snapshot,shop_status:3}},400);
+  await post(1,{violationsCount:246},400);
+  await post(1,{snapshot:{...packets[1].snapshot,score:{complete:true,value:0}}},400);
+  const invalid = structuredClone(packets[1].snapshot);
+  invalid.violations.records[0].record_id = ' v-0 ';
+  await post(1,{snapshot:invalid},400);
+  invalid.violations.records[0].record_id = 'v-200';
+  invalid.reviews.records[0].star_level = 4;
+  await post(1,{snapshot:invalid},400);
+  assert.deepEqual(await f.send(f.first,'sync/finish',packets[0]),{saved:false});
+  assert.deepEqual(await post(1),{received:2,saved:false});
+  await post(2,{snapshot:{violations:{records:[]},reviews:{records:[{review_id:'r-0',star_level:1}]}}},400);
+  const data = largeWindow(f.initial.score.observedAt,201,0);
+  data.violations.total++;
+  const next = await openBatches(f,{data});
+  assert.deepEqual(await post(2),{saved:false});
+  await next.post(0);
+  await next.post(1,{},400);
+  assert.deepEqual(await f.read(),f.initial);
+  const partial = largeWindow(f.initial.score.observedAt,201,0);
+  partial.reviews = {complete:false,requestFailed:true,records:null,error:'模拟读取失败'};
+  const final = await openBatches(f,{data:partial});
+  await final.post(0);
+  assert.deepEqual(await final.post(1),{received:2,saved:true});
+  const saved = await f.read();
+  assert.deepEqual(saved.reviews.records,f.initial.reviews.records);
+  assert.equal(saved.reviews.attempt,'failed');
+  assert.equal(saved.violations.records.length,201);
+});
+
+test('75/94: another device, site, login, disabled switch, ignore or revoked grant cannot continue a pending read', async t => {
+  const f = await setup(t);
+  const clear = async () => assert.equal((await f.db.query('SELECT sync_batch FROM operations_shops WHERE shop_key=$1',[key])).rows[0].sync_batch,null);
+  const start = async (client = f.first) => {
+    const batch = await openBatches(f,{client});
+    await batch.post(0);
+    return batch;
+  };
+  const {post,packets} = await start();
+  assert.deepEqual(await post(1,{},200,f.other),{saved:false});
+  assert.deepEqual(await post(1,{batchId:'invalid'}),{saved:false});
+  await f.start(f.first,sister);
+  const twin = await openBatches(f,{site:sister});
+  assert.equal(twin.packets[0].sequence,packets[0].sequence);
+  assert.deepEqual(await post(0,{key:siblingKey}),{saved:false});
+  await f.send(f.other,'shops/ignore',{keys:[key],ignored:true});
+  await clear();
+  await f.send(f.other,'shops/ignore',{keys:[key],ignored:false});
+  assert.deepEqual(await post(1),{saved:false});
+  const before = await start();
+  await f.send(f.other,'health',{enabled:false});
+  await clear();
+  await f.send(f.other,'health',{enabled:true});
+  assert.deepEqual(await before.post(1),{saved:false});
+  const browser = '81000000-0000-4000-8000-000000000000';
+  const old = await start(await f.device(browser));
+  const renewed = await f.device(browser);
+  await clear();
+  await old.post(1,{},401);
+  assert.deepEqual(await old.post(1,{},200,renewed),{saved:false});
+  const logout = await start(renewed);
+  await f.send(renewed,'logout',{});
+  await clear();
+  await logout.post(1,{},401);
+  assert.deepEqual(await f.read(),f.initial);
+  const unlink = await start();
+  const {revision} = (await f.send(f.other,'overview')).bindings[0];
+  await f.send(f.other,'shops/unbind',{bindingKey:shop.bindingKey,revision});
+  await clear();
+  assert.deepEqual(await unlink.post(1),{saved:false});
+});
 
 test('68/75/77: project complete counts at read time, decline stale or invalid windows and keep older detail through a failure',async t=>{
   const {send,first,save,initial,restart,advance}=await setup(t);

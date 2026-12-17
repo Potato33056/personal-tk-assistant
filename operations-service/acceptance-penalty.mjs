@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {operationsShopKey} from '../src/operations-model.js';
+import {healthSyncBatches, operationsShopKey} from '../src/operations-model.js';
 import {createPenaltyFlow} from '../src/operations-penalty-flow.js';
 import {fixture} from './acceptance-fixture.mjs';
 import {productPage} from './product-risk.mjs';
@@ -57,6 +57,24 @@ const scope={seller_key:shop.bindingKey,shop_id:shop.sellerId,region_code:shop.r
 const missing=({job,sequence},s=scope)=>'penalty/missing?'+new URLSearchParams({...s,job,sequence});
 const query=({job,sequence},record_id=a)=>({job,sequence,record_id,view_source:0});
 const upload=({job,sequence},items)=>({job,sequence,...scope,items});
+
+test('73/75: the completed last batch alone offers a penalty lookup exactly once',async t=>{
+  const {send,connection,flow}=await setup(t);
+  const {sequence,batchId}=await send('sync/start',{shop,force:true,batchSize:200});
+  const data=structuredClone(snapshot);
+  data.reviews.records=Array.from({length:200},(_,i)=>({review_id:'r-'+i,star_level:2}));
+  data.reviews.total=200;
+  const batches=healthSyncBatches(data);
+  const submit=i=>send('sync/batch',{...batches[i],sequence,batchId,key});
+  assert.deepEqual(await submit(0),{received:1,saved:false});
+  assert.deepEqual(await submit(0),{received:1,saved:false});
+  const result=await submit(1);
+  assert.equal(result.saved,true);
+  assert.ok(result.penaltySample);
+  assert.deepEqual(await submit(1),{received:2,saved:true});
+  const receipt=await flow().after(connection,bound,{job:result.penaltySample,key,sequence,saved:true,rateLimited:false});
+  assert.equal(receipt.written,2);
+});
 
 test('73: confirmed list after a saved sync, one product under two tickets, no cross-site or device media',async t=>{
   const {f,send,save,website,connection,calls,journal,flow}=await setup(t);
