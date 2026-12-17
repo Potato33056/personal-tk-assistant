@@ -206,6 +206,61 @@ test('93, 142, 153 · signed simulated shops download only the displayed list, i
       await write(summary);
     }
   });
+  for(const [page,change] of [
+    ['violations',login],
+    ['deposits',()=>app.db.query("UPDATE operations_shops SET web_remark_revision=web_remark_revision+1, web_remark='样表更新' WHERE region='US'")],
+    ['funds',()=>ctx.clearCookies()]
+  ])await t.test(page+' rechecks the original session and shop list after loading the sample generator',async()=>{
+    await open(page);
+    const initial=downloads.length,before=paths.length;
+    const slow=Promise.withResolvers();
+    const resource=origin+'/web-sample-sheet.js';
+    await p.route(resource,async route=>{
+      await slow.promise;
+      await route.continue();
+    },{times:1});
+    try {
+      await Promise.all([p.waitForRequest(resource),button.click()]);
+      assert.ok(await button.isDisabled());
+      assert.equal(paths.length,before);
+      await change();
+    } finally {
+      slow.resolve();
+    }
+    if(page==='funds'){
+      try {
+        await p.locator('#login:visible,[data-read-csv]:enabled').first().waitFor();
+        assert.equal(await p.locator('#login').isVisible(),true);
+      } finally {await login();}
+    }else{
+      await p.locator('[data-read-csv]:enabled').waitFor();
+      assert.match(await status.innerText(),/数据已变化/);
+    }
+    assert.equal(paths.length,before+1);
+    assert.equal(downloads.length,initial);
+  });
+  await t.test('leave the original list during module loading, then export the new filter only',async()=>{
+    await open('violations');
+    const resource=origin+'/web-sample-sheet.js';
+    const slow=Promise.withResolvers();
+    const initial=downloads.length,before=paths.length;
+    await p.route(resource,async route=>{
+      await slow.promise;
+      await route.continue();
+    },{times:1});
+    const finished=p.waitForResponse(resource);
+    try {
+      await Promise.all([p.waitForRequest(resource),button.click()]);
+      await p.locator('[name=keyword]').fill('海风百货');
+      await p.locator('[name=keyword]').press('Enter');
+      assert.equal(await p.locator('[data-ops-record]').count(),10);
+    } finally {slow.resolve();}
+    await finished;
+    const rows=await download('违规记录',10);
+    assert.ok(rows.every(row=>row.includes('海风百货')));
+    assert.equal(paths.length,before+1);
+    assert.equal(downloads.length,initial+1);
+  });
   await t.test('hold or reject downloads after changed bindings, expired sessions, aborted reads and unrelated data',async()=>{
     await open('violations');
     const initial=downloads.length;

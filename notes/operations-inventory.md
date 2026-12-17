@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第九十二批，2026-12-18。** [93、142、153 的下载核对](operations-same-account-handoff.md#ops-sample-download)。三种星轨样表先加载生成组件，再核对同一登录和列表。未新增导出入口。原 CSV 未取得，仍完成 142 项、未结 64 项。
+
 **第九十一批，2026-12-17。** [同款提示与归属](operations-same-account-handoff.md#ops-linked-product-warning)。更新 159、163、166～168、172。站点或商品编号冲突时不沿用检测记录。保留单独核实的本店判罚与标题命中。仍为 142 项完成、64 项未结。
 
 **第九十批，2026-12-17。** [04、38、41、43、83～85、129、155、156、158、170](operations-same-account-handoff.md#ops-late-shop-changes)核对登录到期和提交先后。完成 142 项，未结 64 项。模拟事务验证不能证明原站有效期及跨机同步。
@@ -372,6 +374,7 @@
 | [第八十九批](operations-phase1-progress.md#review-detail-session) | 142 | 64 | 0 | 读取资金、商品和授权时退出、过期或重登，原请求不再返回数据。其他会话独立 |
 | [第九十批](operations-phase1-progress.md#review-shop-changes) | 142 | 64 | 0 | 提交前退出或到期，撤回未提交的绑定、开关、指标、商品和个人词变更，保留已有任务 |
 | [第九十一批](operations-phase1-progress.md#review-linked-product-warning) | 142 | 64 | 0 | 同款标「AI检测」并说明来自其他店，错误归属不传播，已核实的本店判罚保留 |
+| [第九十二批](operations-phase1-progress.md#review-sample-download) | 142 | 64 | 0 | 首次生成星轨样表前复核登录和模拟店铺，拦截账号或列表变化后的旧文件 |
 
 <a id="remaining"></a>
 

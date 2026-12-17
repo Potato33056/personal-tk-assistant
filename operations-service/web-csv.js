@@ -128,6 +128,10 @@ export async function downloadCsv(scope,button,signal,onExpired) {
   info.textContent='正在导出…';
   let failure='导出失败，请稍后重试。';
   try{
+    // First use may wait on a module fetch. Do not leave that gap between
+    // checking the current session/list revision and creating the download.
+    const sheet=scope.sheetRevision?await import('./web-sample-sheet.js'):null;
+    if(!live())return;
     let path='/api/v1/overview';
     if(!scope.sheetRevision) {
       let query;
@@ -152,9 +156,7 @@ export async function downloadCsv(scope,button,signal,onExpired) {
         failure='账号或店铺数据已变化，请刷新列表后再导出。';
         throw new Error();
       }
-      const {sampleSheet}=await import('./web-sample-sheet.js');
-      if(!live())return;
-      ({blob,filename}=sampleSheet(scope));
+      ({blob,filename}=sheet.sampleSheet(scope));
     } else {
       if(!/^text\/csv(?:\s*;|$)/i.test(response.headers.get('Content-Type')||''))throw new Error();
       blob=await response.blob();
