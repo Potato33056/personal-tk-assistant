@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-17 · 总表 29。** [R18 本机模拟更新整包](operations-same-account-handoff.md#ops-r18-local)。基于 `d03a1ca`，79、89 转为部分实现。206 项中完成 142，余 64 项可逐项查看缺少的依据。未修改比特 R5 或广州。
+
 **2026-12-17 · 总表 29。** [64 项本机可复查范围与缺口](operations-inventory.md#verification)已逐项对照。可按七种依据筛选，R8 至此完成数从 102 变为 142。[离线验收](ui-acceptance-checklist.md#ops-progress-evidence)。
 
 **2026-12-17 · 总表 29。** [第六十批助手查待办](operations-same-account-handoff.md#ops-read-todo)。补齐 todo 和分项同步时间。已验模拟限流与旧字段，真实授权另核。完成 142，未结 64。
