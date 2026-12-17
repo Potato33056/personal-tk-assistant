@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[健康与评价](notes/operations-same-account-handoff.md#ops-health-list)直接切换严重违规、未回复和店铺。「更多筛选」保留原来的搜索、站点、同步状态和排序。店铺条件不改变评价详情的默认页签。
+
 [店铺管理](notes/operations-same-account-handoff.md#ops-store-list)默认显示八列，勾选「显示成长和同步明细」查看另外六列。在用和已搁置按可用国家切换，未提交的关键词单独保留。
 
 [星轨样表的同步时间](notes/operations-same-account-handoff.md#ops-sample-freshness)分列保证金账户和流水、在途摘要和回款。仅限本机指定模拟店，下载覆盖按当前筛选与排序匹配的全部页面。

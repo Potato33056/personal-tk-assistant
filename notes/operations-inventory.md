@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第七十四批，2026-12-17。** [健康与评价](operations-phase1-progress.md#review-health-list)核对七店、六店、严重三店、单店和空组。未回复店的评价详情仍从差评开始。89 的原站本人账号跨日边界未核。完成 142，未结 64。
+
 **第七十三批，2026-12-17。** [店铺主表与筛选](operations-phase1-progress.md#review-store-list)对照官网公开演示。补齐搁置和还原引导、独立的保证金同步时间与 SPS 颜色。117、121 的字段来源仍待核，完成 142，未结 64。
 
 **第七十二批，2026-12-17。** [三份星轨样表](operations-phase1-progress.md#review-sample-freshness)在本机模拟店分别核对每页 20、50、100 条的导出范围。资金分项失败和沿用的数据与网页一致。93、142、153 仍缺极光原件，完成 142，未结 64。
@@ -312,6 +314,7 @@
 | [第七十一批](operations-phase1-progress.md#review-keyword-drafts) | 142 | 64 | 0 | 词库和判罚库保留未提交输入，区分本人标记与删除权限。判罚库新增每页 200 个，保留旧链接。 |
 | [第七十二批](operations-phase1-progress.md#review-sample-freshness) | 142 | 64 | 0 | 三张星轨样表逐页核对 201 行。分开账户与流水、摘要与回款时间，区分跳过、失败和沿用。 |
 | [第七十三批](operations-phase1-progress.md#review-store-list) | 142 | 64 | 0 | 店铺管理八列、标签、跨页筛选和访客搁置引导。星轨原有成长与同步明细保留。 |
+| [第七十四批](operations-phase1-progress.md#review-health-list) | 142 | 64 | 0 | 健康页按店铺、严重和未回复联动。普通率、商责率分开。按秒显示最近违规。保留高级条件。 |
 
 <a id="remaining"></a>
 

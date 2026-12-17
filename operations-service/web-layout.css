@@ -357,6 +357,35 @@ main.operations {
 .web-store-list:not(:has([data-store-details]:checked)) .web-records :is(th,td):nth-child(n+8):not(:last-child),
 .web-store-list:not(:has([data-store-details]:checked)) .web-store-normal,
 .web-store-list:has([data-store-details]:checked) .web-short-status { display:none }
+.operations .web-health-controls { display:block; padding-block:12px; margin:0; background:var(--surface) }
+.web-health-main { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px }
+.operations .web-health-main .web-shelf-tabs { margin:0 auto 0 0; flex-wrap:wrap }
+.operations .web-health-main .web-check { min-height:36px; cursor:pointer }
+.operations .web-health-main button[aria-expanded=true][data-health-more] { border-color:var(--accent); color:var(--accent); background:var(--accent-wash) }
+.operations #health-options { margin:10px 0 0; padding-top:10px; border-top:1px solid var(--line) }
+.operations #health-options[hidden] { display:none }
+.web-health-list .web-records table { font-variant-numeric:tabular-nums }
+.operations .web-health-store { display:flex; flex-wrap:wrap; align-items:center; gap:3px 8px; max-width:320px }
+.operations .web-health-store [data-ops-shop] { min-width:0; overflow-wrap:anywhere }
+.operations .web-health-store small { margin:0; overflow-wrap:anywhere }
+.operations .web-health-store small:first-of-type { order:1; flex-basis:auto; max-width:100% }
+.operations .web-health-store small:last-of-type { order:2 }
+.operations .web-health-store::before { content:""; flex-basis:100%; order:1; height:0 }
+.operations .web-health-list .web-health-badges { display:flex; gap:4px; flex-wrap:wrap; align-items:center; max-width:240px }
+.operations .web-health-list .web-health-badges .web-urgent { display:inline-flex; margin:0 }
+.operations .web-health-list td:is(:nth-child(4),:nth-child(5)) > :is(a,button) {
+  font-weight:600; color:var(--ink); text-decoration:underline; text-underline-offset:4px; text-decoration-color:var(--line);
+}
+.operations .web-health-list td:is(:nth-child(4),:nth-child(5)) > :is(a,button):hover { color:var(--accent); text-decoration-color:currentColor }
+.operations .web-health-list td:nth-child(6) { white-space:nowrap; color:var(--muted) }
+.operations .web-health-list td:last-child,.operations .web-health-list th:last-child { text-align:right; padding-inline-end:var(--web-pad) }
+@container ops (max-width:950px) {
+  .web-health-main .web-shelf-tabs { flex-basis:100% }
+}
+@container ops (max-width:580px) {
+  .web-health-main .web-check { flex-basis:100% }
+  .operations .web-health-main .web-picker { flex:1 1 130px }
+}
 @container ops (min-width: 1100px) {
   .operations .web-store-list .web-store-toolbar .web-filters input[type=search] { width:clamp(168px,15cqi,248px) }
   .operations .web-store-list .web-store-toolbar select:is([name=tag],[name=sync],[name=region]) { max-width:clamp(100px,9.2cqi,154px) }
@@ -369,6 +398,7 @@ main.operations {
   .operations .web-store-list:has(.web-records) .web-store-toolbar .web-filters { position:static }
 }
 .operations .web-list:has(.web-records) .web-filters { padding-block: 8px }
+.operations .web-health-list:has(.web-records) .web-filters { padding-block:12px }
 .operations .money-toolbar { padding-block: var(--xg-row-pad,12px); border-radius: var(--xg-panel-radius,12px) var(--xg-panel-radius,12px) 0 0 }
 .operations .money-toolbar .web-filters { padding: 0; max-width: 100% }
 @container ops (min-width: 1100px) {

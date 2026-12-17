@@ -34,6 +34,7 @@ const pluginSite = document.querySelector('meta[name="xinggui-plugin-site"]')?.c
 const pluginStatus = document.querySelector('#plugin-login-status');
 let data, scope, examples, showDemo = true, busy = false;
 let storeDetails=false;
+let healthMore;
 let csvDownload;
 let publishingState={};
 let adState={};
@@ -129,6 +130,7 @@ function signedOut(message = '', explicit = true) {
   if (data && !data.guest) history.replaceState(null,'',pathFor(scope.view.page));
   data = scope = examples = targets = null;
   storeDetails=false;
+  healthMore=undefined;
   publishingState.disposePublishing?.();
   publishingState={};
   adState.dispose?.();
@@ -192,6 +194,8 @@ function render(catalogMessage = '', ready) {
   }
   scope = websiteScope(demo ? examples : data.shops, view, now, {demo});
   if(view.page==='shops')scope.storeDetails=storeDetails;
+  if(view.page==='health')scope.healthMore=healthMore;
+  else healthMore=undefined;
   scope.csvSample=!empty&&!data.guest&&data.csvSample===true;
   if(!empty&&!data.guest&&!scope.csvSample&&['deposits','funds','violations'].includes(view.page)&&
     ['127.0.0.1','localhost','[::1]'].includes(location.hostname)&&/^[a-f0-9]{64}$/.test(data.sheetRevision)&&
@@ -286,7 +290,9 @@ function restoreFilters(draft,shopSearch) {
     const field = form.elements.namedItem(key);
     if (field && field.type !== 'checkbox' && (!field.options || [...field.options].some(option => option.value === value))) field.value = value;
   }
-  if (form.elements.unreplied) form.elements.unreplied.checked = draft.has('unreplied');
+  // Only a complete form also carries the unchecked state. A partial draft
+  // must leave the newly applied quick filter alone.
+  if (form.elements.unreplied && draft instanceof FormData) form.elements.unreplied.checked = draft.has('unreplied');
   const search = form.querySelector('[data-picker-search]');
   if (search && shopSearch) search.value = shopSearch;
 }
@@ -294,12 +300,19 @@ function restoreFilters(draft,shopSearch) {
 function navigate(url, trigger, draft) {
   // Quick filters and sorting must not submit the search draft. Keep it in
   // this render only, never in history, links or the catalog request.
-  if (!draft && ['products','keywords','penalty-library','shops','violations'].includes(scope?.view?.page) && trigger?.closest('.web-catalog,.web-list') &&
+  if (!draft && ['products','keywords','penalty-library','shops','health','violations'].includes(scope?.view?.page) && trigger?.closest('.web-catalog,.web-list') &&
       !trigger.matches('[type=submit],[data-ops-reset]')) {
     const next=readView(new URL(url,location.href));
     const search=host.querySelector('[data-ops-filter-form] [name=keyword]');
     if (search && next.page===scope.view.page && next.keyword===scope.view.keyword) {
       draft=[['keyword',search.value]];
+      if(next.page==='health'){
+        for(const name of ['region','status','sort','kind']){
+          if(next[name]===scope.view[name] && (name!=='sort'||next.direction===scope.view.direction)){
+            draft.push([name,search.form.elements.namedItem(name).value]);
+          }
+        }
+      }
     }
   }
   const source = trigger?.closest('dialog') ? host.querySelector('[data-return]') : trigger;
@@ -466,6 +479,7 @@ async function run(action, target) {
     if (switched) {
       navigationSession++;
       storeDetails=false;
+      healthMore=undefined;
       // Do not carry example shop keys or filters into an actual account, or vice versa.
       const {page,tab}=scope.view;
       history.replaceState(null,'',page==='ads/publish'?pageUrl(page,{tab}):pathFor(page));
@@ -618,6 +632,13 @@ host.addEventListener('click', event => {
   if (!button || button.disabled || !host.contains(button)) return;
   if(button.matches('[data-penalty-tip],[data-money-tip]'))return;
   const v = scope.view;
+  if (v.page==='health' && button.hasAttribute('data-health-more')) {
+    const panel=button.form.querySelector('#health-options');
+    healthMore=panel.hidden;
+    panel.hidden=!healthMore;
+    button.setAttribute('aria-expanded',String(healthMore));
+    return;
+  }
   if(button.hasAttribute('data-login')) return enterLogin();
   if(button.hasAttribute('data-plugin-site') && pluginSite) {
     window.open(pluginSite,'_blank','noopener,noreferrer');
@@ -723,6 +744,7 @@ host.addEventListener('click', event => {
     return;
   }
   if (button.hasAttribute('data-ops-reset')) {
+    if(v.page==='health')healthMore=true;
     if (v.page==='penalty-library'||v.page==='shops')return navigate(pageUrl(v.page,{size:v.size,shelved:v.shelved,sort:v.sort,direction:v.direction}),button);
     const size=['products','keywords'].includes(v.page)||host.querySelector('[data-list-size]')?v.size:'';
     return navigate(pageUrl(v.page,{shelved:v.shelved,tab:v.tab,size}),button);

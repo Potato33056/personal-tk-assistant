@@ -86,7 +86,9 @@ test('123: shop and unreplied filter both groups, severity only narrows the curr
   for(const [opts,all,severe,shown,records] of [
     [{},7,3,7,42], [{unreplied:'1'},6,3,6,40], [{kind:'severe'},7,3,3,21],
     [{shop:'demo-MY'},1,1,1,6], [{shop:'demo-TH'},1,0,1,10],
-    [{shop:'demo-TH',kind:'severe'},1,0,0,0], [{shop:'demo-GB'},0,0,0,0]
+    [{shop:'demo-TH',kind:'severe'},1,0,0,0], [{shop:'demo-GB'},0,0,0,0],
+    [{shop:'demo-US',unreplied:'1',kind:'severe'},1,0,0,0], [{unreplied:'1',kind:'severe'},6,3,3,21],
+    [{shop:'demo-SG',unreplied:'1'},0,0,0,0]
   ]) {
     const {scope,tabs,cards,html}=readCounters(samples,'health',opts);
     assert.equal(scope.rows.length,shown,JSON.stringify(opts));
@@ -100,6 +102,21 @@ test('123: shop and unreplied filter both groups, severity only narrows the curr
   const {cards,tabs}=readCounters([{key:'unread',region:'VN'}],'health',{shop:'unread'});
   assert.deepEqual(cards,Array(6).fill('—'));
   assert.deepEqual(tabs,['全部店铺 1','有严重违规 —']);
+});
+
+test('89/123: health quick options remain outside the additional filters and preserve the active criteria',()=>{
+  const {html}=readCounters(samples,'health',{unreplied:'1',kind:'severe'});
+  assert.match(html,/web-health-main[\s\S]*name="unreplied" [^>]*checked[\s\S]*data-shop-trigger[\s\S]*id="health-options" hidden/);
+  assert.match(html,/只看有未回复差评的店，点「详情」/);
+  const {html:chosen,scope}=readCounters(samples,'health',{keyword:'EX-US',region:'US',sort:'latest'});
+  assert.match(chosen,/aria-controls="health-options" aria-expanded="true">更多筛选 \(2\)/);
+  assert.match(chosen,/>6 条<\/a>/);
+  assert.match(chosen,/差评率 0\.9% · 未回复 1/);
+  scope.healthMore=false;
+  assert.match(renderWebsite(scope,{demo:true,empty:false}),/aria-expanded="false">更多筛选 \(2\)/);
+  assert.match(readCounters(samples,'health',{shop:'demo-ID'}).html,/<b>暂无<\/b>/);
+  const actual=readCounters([{region:'ID',key:'no-snapshot'}],'health',{}).html;
+  assert.doesNotMatch(actual,/暂无<\/b>|— 条<\/a>|商责差评率 0%/);
 });
 
 test('122/126: management and violation totals span all authorized sites while rows keep the chosen site',()=>{
@@ -194,8 +211,8 @@ test('68/104/123: a website row prefers a reported merchant rate including zero,
   assert.equal(reviewRow(th,1).rate,'3.3%');
   const {html}=readCounters([sg,th],'health',{});
   assert.match(html,/1 \/ 47/);
-  assert.match(html,/差评率 0%/);
-  assert.match(html,/差评率 3\.3%/);
+  assert.match(html,/商责差评率 0% · 未回复 1/);
+  assert.match(html,/商责差评率 3\.3% · 未回复 1/);
   assert.match(html,/商责差评率沿用上次数据/);
   assert.doesNotMatch(html,/801|1\.2%/);
   for(const page of ['home','health']){
@@ -209,6 +226,7 @@ test('68/104/123: a website row prefers a reported merchant rate including zero,
   }
   sg.basic_negative_review_rate='0';
   assert.equal(reviewRow(sg,1).rate,'0%');
+  assert.match(readCounters([sg],'health').html,/普通差评率 0% · 未回复 1/);
   delete sg.basic_negative_review_rate;
   assert.equal(reviewRow(sg,1).rate,null);
   assert.equal(reviewRow(sg,0).total,null);

@@ -83,7 +83,8 @@ function groupTabs({view:v,metrics:m,allMetrics,healthGroups,active,stores}) {
     ${health?'':due+alternate}</div>`;
 }
 
-function filters({view:v, shops, active, metrics, demo}) {
+function filters(scope) {
+  const {view:v, shops, active, metrics, demo}=scope;
   const isRecord = v.page === 'violations';
   const select = (name, title, choices) => {
     const options = new Map(choices);
@@ -105,6 +106,24 @@ function filters({view:v, shops, active, metrics, demo}) {
     demo && isRecord ? shops.filter(s=>s.snapshot?.violations?.records?.length)
     .sort((a,b)=>a.region.localeCompare(b.region)) : shops;
   const regions = select('region',isRecord||v.page==='shops'?'全部国家':'全部站点',regionSites.map(s => [s.region,regionName(s)+' · '+s.region]));
+  const search=`<input type="search" name="keyword" placeholder="${placeholder}" aria-label="${searchLabel}" title="${searchLabel}" value="${e(v.keyword)}">`;
+  const actions='<div class="web-filter-actions"><button type="submit" class="primary">筛选</button><button type="button" data-ops-reset>重置</button></div>';
+  if(v.page==='health'){
+    const activeCount=[v.keyword,v.region,v.status].filter(Boolean).length;
+    const expanded=scope.healthMore??(activeCount>0);
+    const sort=select('sort','健康分从高到低',[['health_asc','健康分从低到高'],
+      ['health','健康分按表头'],['violations','按违规数'],['reviews','按差评数'],['latest','按最近违规']]);
+    return `<form data-ops-filter-form class="web-filters web-health-controls">
+      <div class="web-health-main">${groupTabs(scope)}
+        <label class="web-check"><input type="checkbox" value="1" name="unreplied" ${v.unreplied==='1'?'checked':''}>只看有未回复差评的店</label>
+        ${shopSelect()}
+        <button type="button" data-health-more aria-controls="health-options" aria-expanded="${expanded}">更多筛选${activeCount?' ('+activeCount+')':''}</button>
+      </div>
+      <div class="ops-filters" id="health-options"${expanded?'':' hidden'}>
+        ${search}${regions}${status}${sort}${select('kind','全部违规',[['severe','有严重违规的店']])}${actions}
+      </div>
+    </form>`;
+  }
   let extra = '';
   if (v.page === 'shops') {
     const tagged=hasOperatingLabels(v.shelved?shops:active);
@@ -114,9 +133,6 @@ function filters({view:v, shops, active, metrics, demo}) {
       ['second_review','二审提示'],['banned','封店'],...(demo?[['accu','ACCU']]:[]),['attention','需关注']])+
       status+select('sync','最近同步',[['stale','超过 30 天没更新'],['never','还没同步过']]);
   }
-  if (v.page === 'health') extra = shopSelect() + select('sort','健康分从高到低',[['health_asc','健康分从低到高'],
-    ['health','健康分按表头'],['violations','按违规数'],['reviews','按差评数'],['latest','按最近违规']]) +
-    `<label class="web-check"><input type="checkbox" value="1" name="unreplied" ${v.unreplied==='1'?'checked':''}>只看有未回复差评的店</label>`;
   if (isRecord) {
     const appeals = [['pending','待处理'], ...terms(appealOptions)];
     for (const {record} of metrics.violations) {
@@ -134,12 +150,9 @@ function filters({view:v, shops, active, metrics, demo}) {
       select('sort','违规时间从新到旧',[['deadline',v.sort==='deadline' && v.direction==='desc'?'申诉截止从远到近':'申诉截止从近到远'],
         ['created',v.sort==='created' && v.direction==='asc'?'违规时间从旧到新':'按违规时间']]);
   }
-  if (isRecord || v.page === 'health') extra += select('kind','全部违规',[['severe',isRecord ? '严重违规' : '有严重违规的店']]);
+  if (isRecord) extra += select('kind','全部违规',[['severe','严重违规']]);
   return `<form data-ops-filter-form class="ops-filters web-filters">
-    ${pin}
-    <input type="search" name="keyword" placeholder="${placeholder}" aria-label="${searchLabel}" title="${searchLabel}" value="${e(v.keyword)}">
-    ${regions}${v.page==='shops'?'':status}${extra}
-    <div class="web-filter-actions"><button type="submit" class="primary">筛选</button><button type="button" data-ops-reset>重置</button></div>
+    ${pin}${search}${regions}${v.page==='shops'?'':status}${extra}${actions}
   </form>`;
 }
 
@@ -275,11 +288,11 @@ function header(scope,cols,base='') {
   const group=scope.view.page==='violations'?'violations':'list';
   return cols.map(v=>Array.isArray(v)?sortButton(v[0],v[1],sort||base,direction,group):v);
 }
-function scoreCell(shop) {
+function scoreCell(shop,empty='—') {
   const score = healthScore(shop);
   const summary = shop.summary?.health;
   const warning = summary?.failedAt >= (score?.observedAt || 0) ? readWarning(summary,score?.observedAt) : '';
-  return `<td><b>${display(score?.value)}</b>${warning}</td>`;
+  return `<td><b>${display(score?.value??empty)}</b>${warning}</td>`;
 }
 function shopsTable(scope, targets) {
   const management = scope.view.page === 'shops';
@@ -303,7 +316,7 @@ function shopsTable(scope, targets) {
   return table(header(scope,head),rows,'店铺与同步状态','web-records');
 }
 
-function violationSummary(violations) {
+function violationSummary(violations,urgent) {
   const records = violations?.records;
   if (!records?.length) return '';
   const severe = records.filter(isSevere).length;
@@ -313,26 +326,30 @@ function violationSummary(violations) {
   if (severe) parts.push(badge('严重 ' + severe,'danger'));
   if (pending) parts.push(badge((complete ? '待处理 ' : '已知待处理 ') + pending,'warning'));
   else if (complete) parts.push('无待处理');
-  return parts.length ? '<small>' + parts.join(' ') + '</small>' : '';
+  if(urgent)parts.push(urgent);
+  return parts.length ? '<small class="web-health-badges">' + parts.join(' ') + '</small>' : '';
 }
 
 function healthTable(scope) {
-  return table(header(scope,['店铺','国家 / 地区',['health','健康分'],['violations','违规'],['reviews','差评（近 30 天）'],['latest','最近违规'],'操作'],'health'), scope.visible.map(shop=>{
+  return table(header(scope,['店铺','国家',['health','健康分'],['violations','违规'],['reviews','差评（近 30 天）'],['latest','最近违规'],'操作'],'health'), scope.visible.map(shop=>{
     const {violations,reviews} = shop.snapshot || {};
     const list = scope.byStore.get(shop.key);
     const count = Array.isArray(reviews?.records) ? list.reviews.length : null;
     const row = reviewRow(shop,count,scope.demo);
     const due = scope.metrics.due3.filter(row=>row.shop===shop).length;
-    return `<tr><td>${shopCell(shop)}<small>${operatingStatus(shop)===3?badge('已封店','danger'):''}${lastHealthSync(shop) ? '同步于 '+when(lastHealthSync(shop)) : '未同步'}</small></td>
-      <td>${e(regionName(shop))}</td>${scoreCell(shop)}
-      <td><a href="${link('violations',{shop:shop.key})}">${recordCount(violations)}</a>${violationSummary(violations)}
-        ${due?`<a class="web-urgent" href="${link('violations',{shop:shop.key,dueDays:3,sort:'deadline'})}">${badge('临期申诉 '+due,'danger')}</a>`:''}</td>
+    const urgent=due?`<a class="web-urgent" href="${link('violations',{shop:shop.key,dueDays:3,sort:'deadline'})}">${badge('临期申诉 '+due,'danger')}</a>`:'';
+    const synced=lastHealthSync(shop);
+    const rateLabel=row.source==='商责差评率'?'商责差评率':row.source==='普通差评率'?'普通差评率':'差评率';
+    const tickets=recordCount(violations);
+    return `<tr><td><div class="web-health-store">${shopCell(shop)}${operatingStatus(shop)===3?badge('已封店','danger'):''}
+        <small>${synced?'同步于 '+when(synced):'未同步'}</small></div></td>
+      <td>${e(regionName(shop))}</td>${scoreCell(shop,scope.demo?'暂无':'—')}
+      <td><a href="${link('violations',{shop:shop.key})}">${tickets}${tickets==='—'?'':' 条'}</a>${violationSummary(violations,urgent)}</td>
       <td><button type="button" class="web-text" data-shop-reviews="${e(shop.key)}" title="差评数 / 最近完整同步的评价数">${display(count)} / ${display(row.total)}</button>
-        <small${row.source?` title="${e(row.source)}"`:''}>差评率 ${e(row.rate??'—')}</small>
-        ${row.staleCount||row.staleRate?`<small class="ops-warning">${[row.staleCount&&'评价数',row.staleRate&&'商责差评率'].filter(Boolean).join('、')}沿用上次数据</small>`:''}
-        ${list.unreplied.length ? `<small>未回复 ${list.unreplied.length}</small>` : ''}</td>
-      <td>${when(latestViolation(shop))}</td>
-      <td><button type="button" aria-haspopup="dialog" data-ops-health="${e(shop.key)}">详情</button></td></tr>`;
+        <small${row.source?` title="${e(row.source)}"`:''}>${rateLabel} ${e(row.rate??'—')}${list.unreplied.length?' · 未回复 '+list.unreplied.length:''}</small>
+        ${row.staleCount||row.staleRate?`<small class="ops-warning">${[row.staleCount&&'评价数',row.staleRate&&'商责差评率'].filter(Boolean).join('、')}沿用上次数据</small>`:''}</td>
+      <td>${whenWithSeconds(latestViolation(shop))}</td>
+      <td><button type="button" aria-haspopup="dialog" aria-label="查看${e(label(shop))}的违规和差评详情" data-ops-health="${e(shop.key)}">详情</button></td></tr>`;
   }),'健康与评价','web-records');
 }
 
@@ -382,6 +399,7 @@ function emptyShopList(scope) {
   if(view.page==='shops'&&stores.length)return view.shelved?'当前范围内没有已搁置的店铺。':'当前范围内的店铺均已搁置。';
   if(view.shop&&!shops.some(s=>s.key===view.shop))return '该店铺已不在当前范围内。';
   if(view.page==='violations')return '已读取的数据中暂无符合条件的记录。';
+  if(view.page==='health'&&scope.demo)return '没有符合条件的店铺。换个筛选条件试试。';
   if(view.page==='health'&&view.unreplied==='1'&&view.kind!=='severe') {
     const sources=matched.filter(shop=>!shop.shelved&&!shop.ignored);
     if(sources.length) {
@@ -400,7 +418,7 @@ function list(scope, targets) {
   const health = v.page === 'health', violations = v.page === 'violations';
   const header = {home:'店铺概览',shops:'已绑定店铺',health:'按店铺查看',violations:'违规明细'}[v.page];
   const notes = [];
-  if (v.unreplied === '1') notes.push('只看有未回复差评的店');
+  if (!health && v.unreplied === '1') notes.push('只看有未回复差评的店');
   if (v.storeQuery) notes.push('店铺搜索「'+v.storeQuery+'」');
   if (v.storeKind === 'severe') notes.push('只看有严重违规的店');
   if (v.dueDays) notes.push('可申诉且 '+v.dueDays+' 天内截止'+(v.sort==='deadline' && v.direction!=='desc'?'，按截止时间从近到远排列':''));
@@ -409,8 +427,6 @@ function list(scope, targets) {
   if (v.appeal === 'pending' && m.violations.some(({record}) => !knownAppeal(record))) {
     notes.push('待处理仅列出已确认的申诉状态，未确认的记录可在全部申诉状态下查看');
   }
-  if (health && !v.sort) notes.push('按健康分从高到低排列');
-  if (health && v.sort === 'health_asc') notes.push('按健康分从低到高排列，未同步的店铺排在最后');
   if (v.sync) notes.push(v.sync==='stale'?'只看超过 30 天没更新的店铺':'只看还没同步过的店铺');
   if (v.tag === 'order_limited' || v.tag === 'limit_records') notes.push(
     v.tag==='order_limited' && hasOperatingLabels(v.shelved?scope.shops:scope.active) ? '仅列出未忽略且有限单提示的店铺。每日上限与限单标签分开显示' :
@@ -435,16 +451,24 @@ function list(scope, targets) {
   const summary=`<span>${listed.length} 家${v.shelved || scope.history?'已搁置':'已绑定'} · ${withScore} 家有健康分 · ${withHealth} 家已读违规或评价</span>`;
   const toolbar=management?
     `<div class="web-store-toolbar"><div class="web-store-options">${shelfTabs(scope)}${detailSwitch}</div>${filters(scope)}</div>`:
-    `<div class="ops-section-head"><div class="ops-heading"><h3>${header}</h3>${summary}</div>
+    health?filters(scope):`<div class="ops-section-head"><div class="ops-heading"><h3>${header}</h3>${summary}</div>
       ${v.page==='home'?'<a href="/tk/shops">店铺管理 →</a>':groupTabs(scope)}</div>${filters(scope)}`;
-  return `<section class="ops-panel web-list${management?' web-store-list':''}" aria-label="${header}">
+  const coverageNote=management||health?`<div class="web-store-coverage">${summary}${management?linkOverview(scope.rows):''}</div>`:'';
+  return `<section class="ops-panel web-list${management?' web-store-list':health?' web-health-list':''}" aria-label="${header}">
     ${toolbar}
     ${notes.length ? `<p class="ops-foot">${e(notes.join('。'))}。</p>` : ''}
     ${partial?'<p class="ops-notice">部分数据读取失败或不完整，已保留上次可用记录。请核对各店同步时间。</p>':''}
     ${total ? violations ? violationTable(scope) : health ? healthTable(scope) : shopsTable(scope, targets) :
       `<p class="ops-empty" role="status">${emptyShopList(scope)}</p>`}
-    ${footer(scope,management?`<div class="web-store-coverage">${summary}${linkOverview(scope.rows)}</div>`:'')}
+    ${footer(scope,coverageNote)}
   </section>`;
+}
+function healthHelp(scope) {
+  const v=scope.view;
+  const order=!v.sort?'按健康分从高到低排列。':v.sort==='health_asc'?'按健康分从低到高排列，未同步的店铺排在最后。':'';
+  const help=v.unreplied==='1'?'只看有未回复差评的店，点「详情」查看评价。':order+'点数字查看明细，点店名查看其他记录。';
+  const rate=scope.demo?'顶部差评率按所选店铺汇总，表内显示各店演示值。':'顶部显示普通差评率，表内优先显示商责差评率。';
+  return `<p class="web-store-about">${help}${rate}</p>`;
 }
 import {productMarkup} from './web-products.js';
 import {restrictedPages} from './web-filters.js';
@@ -468,6 +492,7 @@ export function renderWebsite(scope,{demo,empty,targets,guest=false,hasPluginSit
     ${empty ? firstUse(demo,guest,hasPluginSite) : ''}
     <div class="web-title"><h2 tabindex="-1">${page==='products'&&scope.view.tab==='all'?'店铺商品':pages[page]}</h2>${demo?'<span>演示数据</span>':''}
       ${page==='shops'&&scope.shops.length?'<p class="web-store-about">点击店名可查看各项记录。顶部四项按在用店铺统计。搁置后保留绑定和历史，保证金照常同步，可在「已搁置」中还原。</p>':''}
+      ${page==='health'&&scope.shops.length?healthHelp(scope):''}
       ${scope.view.shop ? '<a href="/tk/shops" data-ops-all>返回店铺列表</a>' : ''}</div>
     ${['products','keywords','penalty-library'].includes(page)?productMarkup(scope):page==='intro' ? introduction() : ['deposits','funds'].includes(page) && scope.shops.length ? financePage(scope) :
       scope.shops.length ? (page==='home' ? overview(scope) : metricsBar(scope)) +
