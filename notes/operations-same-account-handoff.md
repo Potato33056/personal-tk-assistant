@@ -1,5 +1,15 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-disconnect-reads"></a>
+
+## 2026-12-18 · 未结清单与账号断开时的读取
+
+- [未结事项](operations-open.md)按进度及七类主要缺口分别索引。共 64 项，来自 95 项一期和 111 项增补。进度取自两表，已验内容及缺口取自[逐项核验](operations-inventory.md#verification)。更新后用 `node tools/operations-open.mjs` 生成清单，`node tools/operations-open.mjs --check` 复查。保留总表和 Excel。
+- 81～85 的依据仍分两端。3.3.2 原包 `project/background/siteBridgeAuth__background__cRaXG.js` 第 13～27 行只返回插件是否登录、是否允许交接和处理状态。`project/common/authState__background__9larW.js` 第 103～109 行核对原身份再清本机状态。不能据此确认新网页免登、网页退出对插件的影响或极光两端实际期限。
+- 182、190、193、194、201、206 参考[官网说明第 4、6 节](https://vi.91jiguang.com/privacy-policy)。星轨两个本机窗口登录仍有效时，一个读取报表或视频，另一个已断开对应账号，以前旧结果仍可能返回。现在保留原来的登录核对，再检查本次读取期间的连接变化。断开后立即重连仍需重新读取。单个发布账号的读取不受其他发布账号或广告户变化影响。
+- 发布记录的转广告入口取决于两边的连接。已发出的操作仍可按原编号核对，排期、历史和已保存的规则不随旧查询一起清除。只校验当前本机进程中已确认的连接变化，没有加入真实平台令牌、平台授权或撤销请求。
+- 计时补录。此前 R18 尚未到期的商品读取于 12 月 18 日 10:07 完成，只有泰国站写入差异，重开未重复上传。见[三版结果](ui-acceptance-checklist.md#ops-observed-17-20)。[本批验收](ui-acceptance-checklist.md#ops-disconnect-reads)不含真实平台、比特 R5 或广州试用机。
+
 <a id="ops-penalty-refund"></a>
 
 ## 2026-12-18 · 同店多工单与退款金额

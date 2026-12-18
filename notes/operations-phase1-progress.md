@@ -816,6 +816,14 @@ R17、R18 实测评分四档等待以及首屏七组指标。R20 从个人中心
 
 完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-penalty-refund)和[验收](ui-acceptance-checklist.md#ops-penalty-refund)。
 
+<a id="review-disconnect-reads"></a>
+
+## 第一百零三批 · 未结清单与账号断开时的读取
+
+新增[未结清单](operations-open.md)，直接复用 206 项的原编号和状态。182、190、193、194、201、206 复查已登录窗口在读取完成前断开或重新连接同一账号的情况。旧范围失效，另一发布账号仍可读取。未改变店铺绑定、历史回执和真实授权范围。
+
+完成 142 项，未结 64 项。见[交接](operations-same-account-handoff.md#ops-disconnect-reads)和[验收](ui-acceptance-checklist.md#ops-disconnect-reads)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

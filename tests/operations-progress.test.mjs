@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {parseInventory,verifyOpenGroups,verificationRows,compareProgress,renderProgress} from '../tools/operations-progress.mjs';
+import {openItems,renderOpen} from '../tools/operations-open.mjs';
 
 const note=name=>readFileSync(new URL('../notes/operations-'+name+'.md',import.meta.url),'utf8');
 const first=note('phase1-progress'),added=note('inventory-items'),index=note('inventory');
@@ -35,6 +36,23 @@ test('every open item has one verification note and resolved IDs cannot remain i
     assert.throws(()=>verificationRows(doc.replace(row,row.replace(/\d+/,'999')),groups),/不属于未结/);
     assert.throws(()=>verificationRows(doc.replace(row,row.split('|').slice(0,4).join('|')+' |'),groups),/内容不全/);
   }
+});
+
+test('standalone checklist covers every unresolved ID exactly once with its title, evidence and next check',()=>{
+  const data=openItems(),doc=renderOpen(data),expected=parseInventory(first,added).filter(row=>row.status!=='已完成');
+  assert.equal(data.total,206);
+  assert.equal(note('open').replaceAll('\r\n','\n').trimEnd(),doc.trimEnd());
+  const found=[...doc.matchAll(/^\| (\d{2,3}) \| ([^|]+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$/gm)];
+  assert.equal(found.length,expected.length);
+  assert.deepEqual(found.map(r=>Number(r[1])).sort((a,b)=>a-b),expected.map(r=>r.id));
+  for(const [,number,title,status,checked,needed] of found){
+    const item=expected.find(r=>r.id===Number(number));
+    assert.equal(item.title,title);
+    assert.equal(item.status,status);
+    assert.ok(checked.trim()&&needed.trim());
+  }
+  for(const [,target] of doc.matchAll(/\]\(#(open-\d+)\)/g))
+    assert.equal(doc.split('<a id="'+target+'"></a>').length,2);
 });
 
 test('a missing, duplicate, unmapped, misclassified or shifted row fails verification',()=>{

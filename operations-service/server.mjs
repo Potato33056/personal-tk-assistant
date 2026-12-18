@@ -361,6 +361,10 @@ export async function createOperationsService({db, webOrigin, username, password
   const campaigns=localMarkers&&adsSamples===true?initialCampaigns(now()):null;
   const adAccess=campaigns?await createAdConnections(db,now):null;
   const adChanges=campaigns?mockAdChanges(campaigns):null;
+  // These loopback fixtures have one server and a fixed roster. Remember
+  // committed changes, including a disconnect followed by an immediate reconnect.
+  let publisherRevision=0;
+  const publisherChanges=new Map();
   if(localPublishing){
     await seedPublishing(db);
     await initPostingReceipts(db);
@@ -527,9 +531,21 @@ export async function createOperationsService({db, webOrigin, username, password
       // session that expired, signed out or was replaced during the read.
       // Check the original credential, never another login on the same device.
       // Writes and their receipts keep their own transactional checks.
+      const readsAds=adAccess&&(pathname.startsWith('/api/v1/advertising/')||pathname==='/api/v1/publishing/records');
+      const adVersion=readsAds?adAccess.scope().revision:null;
+      const readsProfiles=localPublishing&&['accounts','records','times','videos'].some(name=>
+        pathname==='/api/v1/publishing/'+name);
+      const publisherVersion=publisherRevision;
       const replyRead=async pending=>{
         const result=await pending;
         await checkSession(db,deviceRoute,deviceRoute?deviceDigest:hash(cookie),now);
+        if(readsAds&&adVersion!==adAccess.scope().revision)
+          throw fail(409,'广告账户连接已变化，请刷新列表再核对。');
+        if(readsProfiles&&publisherVersion!==publisherRevision){
+          const key=pathname==='/api/v1/publishing/videos'?result.account:'all';
+          if(key==='all'||publisherChanges.get(key)>publisherVersion)
+            throw fail(409,'发布账号已变化，请重新读取。');
+        }
         return json(200,result);
       };
       // Lock the login before any shop rows. Logout and same-device login
@@ -679,12 +695,14 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if(localPublishing&&['/api/v1/publishing/labels','/api/v1/publishing/times','/api/v1/publishing/connection',
           '/api/v1/publishing/receipts'].includes(pathname)){
-        return json(200,await saveWithSession((tx,sessionTime)=>{
+        const result=await saveWithSession((tx,sessionTime)=>{
           if(pathname==='/api/v1/publishing/labels')return savePublishingLabels(tx,input,sessionTime);
           const action=pathname==='/api/v1/publishing/receipts'?changePostingReceipt:
             pathname==='/api/v1/publishing/times'?changePostingTime:changePublishingConnection;
           return action(tx,input,now);
-        }));
+        });
+        if(pathname==='/api/v1/publishing/connection')publisherChanges.set(result.key,++publisherRevision);
+        return json(200,result);
       }
       if(pathname==='/api/v1/products')return await replyRead(productPage(db,input));
       if(pathname==='/api/v1/device/products/risks')return await replyRead(badgeRows(db,input));
