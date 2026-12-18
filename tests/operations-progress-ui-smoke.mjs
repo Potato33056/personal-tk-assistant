@@ -132,18 +132,18 @@ try{
   assert.ok(options.includes('R14 至 R15'));
   assert.ok(options.includes('R15 至 R16'));
   assert.ok(options.includes('R16 至 R17'));
-  const lastVersion=32;
+  const lastVersion=33;
   for(let v=17;v<lastVersion;v++){
     const label=`R${v} 至 R${v+1}`;
     assert.ok(options.includes(label));
     await find('#interval').selectOption({label});
-    const expected=v===29?['64 → 61','3']:v>=30?['61 → 61','0']:['64 → 64','0'];
+    const expected=v===32?['61 → 60','1']:v===29?['64 → 61','3']:v>=30?['61 → 61','0']:['64 → 64','0'];
     assert.deepEqual((await numbers()).slice(0,2),expected,label);
   }
   const currentLabel=`R${lastVersion} 至 本次源码`;
   assert.equal(options.at(-1),currentLabel);
   await find('#interval').selectOption({label:currentLabel});
-  assert.equal((await numbers())[0],`61 → ${unresolved}`);
+  assert.equal((await numbers())[0],`60 → ${unresolved}`);
   await find('#interval').selectOption({label:'R15 至 R16'});
   assert.deepEqual((await numbers()).slice(0,2),['72 → 64','8']);
   const completedChanges=Number((await kind('revised').innerText()).split(' ').at(-1));
