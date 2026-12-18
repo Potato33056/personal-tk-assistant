@@ -22,12 +22,12 @@
 | 版本和副本 | 双配置定时 | 其他场景 |
 | --- | --- | --- |
 | R17 · `reports/ops-1217-r17/pair-r17-G9VAn9` | `operations-clock-tVpoY5`，12 月 18 日 03:30 结束 | `operations-commerce-IdH31Z`，08:28 结束 |
-| R18 · `reports/ops-1217-r18/pair-r18-1h17aC` | `operations-clock-eqlmh1`，12 月 18 日 05:08 结束 | `operations-commerce-3Pmhq7` |
+| R18 · `reports/ops-1217-r18/pair-r18-1h17aC` | `operations-clock-eqlmh1`，12 月 18 日 05:08 结束 | `operations-commerce-3Pmhq7`，10:07 结束 |
 | R20 · `reports/ops-1217-r20/pair-r20-pOh0N8` | `operations-clock-fOxe1x`，12 月 18 日 09:11 结束 | `operations-commerce-BkhGGm`、`operations-commerce-8UVYFG`，12 月 17 日 16:59 和 17:16 结束 |
 
 - R17、R18 用原测试脚本登录，R20 使用个人中心。三次双配置均经过 6 小时的开关复查和 15 小时的定时读取。美国站关页后保存一次，泰国站换身份时保留原值，身份恢复后只补一次。
 - R20 两站退出重登和提示缓存独立于定时检查。美国站流水限流时保留原账户，跳过退款。泰国站结算限流后提前一分钟仍只更新数量，1 小时到期后补读在途资金、健康和违规。未触发商品上传。
-- R17 商品在 20 小时后首次打开执行增量更新，只有泰国站发生变化，立即重开未重复上传。R18 商品满 20 小时前只记录已完成的分项观察。表内未注明结束时间的场景仍在运行。
+- R17、R18 的商品同步分别实等 20 小时。R18 从 12 月 17 日 14:07:01 运行至次日 10:07:41。到期首次打开商家页时完整读取商品，只向泰国站写增量。美国站未变，立即重开未重复上传。两次结果均通过，进程退出码为 0。同机的两个独立配置不计入实体双机验收。
 
 <a id="ops-r28-local"></a>
 
