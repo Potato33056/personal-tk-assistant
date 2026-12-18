@@ -111,6 +111,13 @@
 .dh-desk .desk-controls :is(input,select) { width:100%; padding-inline-start:32px; }
 .dh-desk :is(.desk-selection,.desk-error) { padding:6px var(--desk-pad); background:var(--xg-accent-wash); color:var(--xg-accent); }
 .dh-desk .desk-error { color:var(--xg-warning); background:var(--xg-warning-wash); }
+.dh-desk .desk-guide {
+  display:flex; flex-wrap:wrap; align-items:center; flex:none; gap:4px 18px; padding:7px var(--desk-pad);
+  background:var(--xg-accent-wash); color:var(--xg-ink); font-size:13px; line-height:1.45;
+}
+.dh-desk .desk-guide strong { color:var(--xg-accent); }
+.dh-desk .desk-source-detail { font-size:13px; overflow-wrap:anywhere; color:var(--xg-muted); }
+.dh-desk .desk-source-detail strong { color:var(--xg-ink); }
 .dh-desk .desk-selection [data-dh=clear],.dh-desk .desk-footer > strong { margin-inline-end:auto; }
 .dh-desk .dh-desk-scroll { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; scrollbar-color:var(--xg-control-line) transparent; }
 .dh-desk .dh-desk-scroll:focus-visible { outline-offset:-2px; }
@@ -147,6 +154,19 @@
 .dh-desk .desk-item small svg,.dh-desk .desk-amber svg { margin-inline-end:3px; }
 .dh-desk :is(.desk-status,.desk-actions) { display:flex; justify-content:center; flex-wrap:wrap; }
 .dh-desk .desk-actions { gap:0 6px; }
+.dh-desk.is-native .desk-status { flex-direction:column; align-items:center; gap:5px; min-width:0; }
+.dh-desk.is-native .desk-status small { font-size:12px; text-align:center; overflow-wrap:anywhere; }
+.dh-desk.is-native .desk-actions { padding-block:5px; align-items:center; }
+.dh-desk.is-native .desk-actions .desk-next {
+  font-size:13px; padding:5px 9px; color:var(--xg-accent); border:1px solid var(--xg-control-line);
+  background:var(--xg-surface); min-height:30px; white-space:normal; line-height:1.4;
+}
+.dh-desk.is-native .desk-actions .desk-next:hover:enabled,
+.dh-desk.is-native .desk-actions .desk-next:focus-visible { border-color:var(--xg-accent); background:var(--xg-accent-wash); }
+.dh-desk.is-native .desk-next:disabled { color:var(--xg-muted); }
+.dh-desk.is-native .desk-actions .desk-link { min-height:24px; font-size:12px; }
+.dh-desk.is-native .desk-value:enabled { font-weight:600; }
+.dh-desk.is-native .desk-item [data-label="生产型号"] small { margin-top:2px; }
 .dh-desk .desk-actions:not(:has([data-dh=result],[data-dh=push])) button { font-weight:600; }
 .dh-desk :is(.desk-badge,.desk-actions,.desk-item,.desk-order-title) svg { width:14px; height:14px; }
 .dh-desk .desk-sku { display:flex; align-items:center; gap:10px; }
@@ -194,6 +214,7 @@
 .dh-desk .desk-editor-title > .desk-icon { margin-inline-start:auto; }
 .dh-desk .desk-fields { display:grid; align-items:end; gap:var(--xg-gap); grid-template-columns:1fr 1.36fr 1.36fr 1fr 1.5fr .53fr; }
 .dh-desk .desk-fields.is-complete { grid-template-columns:1.4fr 1fr 1.65fr auto; }
+.dh-desk .desk-fields.is-basic { grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,.5fr); max-width:680px; }
 .dh-desk .desk-fields label { display:grid; gap:7px; min-width:0; }
 .dh-desk .desk-fields label > span { font-size:14px; font-weight:600; }
 .dh-desk .desk-fields small { font-weight:400; }
@@ -274,6 +295,9 @@
   .dh-desk .desk-feedback { justify-content:flex-start; }
 }
 @container desk (max-width:720px) {
+  .dh-desk.is-native .desk-actions { max-width:120px; }
+  .dh-desk .desk-guide { font-size:12px; gap:3px 10px; padding:5px 8px; }
+  .dh-desk.is-native .desk-status small { max-width:125px; }
   .dh-desk .desk-panel { min-height:430px; }
   .dh-desk .desk-automation { column-gap:16px; }
   .dh-desk .desk-tip { flex-basis:100%; }
@@ -295,6 +319,10 @@
   .dh-desk .desk-summary { font-size:12px; }
 }
 @container desk (max-width:500px) {
+  .dh-desk.is-native .desk-actions { max-width:130px; }
+  .dh-desk.is-native .desk-status { align-items:flex-start; }
+  .dh-desk.is-native .desk-status small { max-width:100%; text-align:left; }
+  .dh-desk .desk-guide { display:none; }
   .dh-desk .desk-panel { min-height:520px; }
   .dh-desk .desk-filters { padding-inline:8px; }
   .dh-desk .desk-grid { grid-template-columns:minmax(0,1fr) auto; padding-inline:8px; }
@@ -315,10 +343,14 @@
   .dh-desk .desk-editor-actions { gap:6px; }
 }
 @container desk (min-width:941px) {
+  .dh-desk.is-native .desk-grid { grid-template-columns:minmax(174px,1.73fr) minmax(0,6.86fr) minmax(88px,.84fr) minmax(124px,.95fr); }
+  .dh-desk.is-native .desk-actions { flex-direction:column; }
+  .dh-desk.is-native .desk-actions .desk-next { min-width:112px; }
   [data-xg-density=compact] .dh-desk .desk-item { --desk-picture:42px; min-height:56px; padding-block:3px; }
   [data-xg-density=compact] .dh-desk .desk-order-title { padding-block:3px; }
 }
 @media (max-height:580px) {
+  .dh-desk .desk-guide { display:none; }
   .dh-desk .desk-head { min-height:40px; padding-block:4px; }
   .dh-desk .desk-footer,.dh-desk .desk-controls { padding-block:4px; }
   .dh-desk .desk-tab { min-height:38px; }

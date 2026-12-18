@@ -8,25 +8,32 @@ function order(suffix, ...lines) {
   const id = '57812026121700' + suffix;
   return {
     id, shop:'TikTok_TEST-' + suffix[0] + '_墨西哥', status:'已付款',
-    lines:lines.map(([sku, attributes, quantity], index) => ({
+    lines:lines.map(([sku, attributes, quantity, production], index) => ({
       child:'hpi.DAO.itao_utf8.Order.C123T' + id + 'S' + index,
       product:'173801155894088' + suffix + index, sku, attributes, quantity,
-      factory:'520005', model:'', material:'', color:'', image:'6', code:'520005----6'
+      factory:'520005', model:'', material:'', color:'', image:'6', code:'520005----6', ...production
     }))
   };
 }
 
+const originalCode = '7990000000000123001';
 export const samples = {
   fresh:order('1206', ['631003-MX-000175-TYJT-GD','iPhone 16 Pro Max',2]),
   old:order('1235', ['001729463512850012034','iPhone 17 Pro Max',2]),
   mixed:order('2273', ['631003MX000186-TYJT-JH','iPhone 16 Pro Max',1], ['1729463534600017019','iPhone 16',3]),
   arrival:order('2427', ['631003MX000312-TYJT-GD','iPhone 15 Pro',1]),
-  ambiguous:order('1321', ['631003MX000229-TYJT-GD','iPhone 16 Pro',1])
+  ambiguous:order('1321', ['631003MX000229-TYJT-GD','iPhone 16 Pro',1]),
+  oldPair:order('3401',
+    ['7910000000000001001','White-2, iPhone 15.',1,{factory:'',code:originalCode}],
+    ['7910000000000001002','White-2, iPhone 14 Pro.',2,{factory:'',code:originalCode,image:'93'}]),
+  oldSuffix:order('3402',
+    ['7910000000000001003','White-2, iPhone 15.',1,{factory:'',code:originalCode + '-93'}])
 };
 
 function installList(initial) {
   const fixture = window.erpFixture = {
     orders:initial, saves:[], pushes:[], opened:[], wrongActions:[], confirmations:[],
+    cancelled:[], factorySelections:[], modelQueries:[],
     withholdPush:false, ambiguousMaterial:false, split:false
   };
   const table = document.getElementById('orders');
@@ -72,8 +79,10 @@ function installList(initial) {
     const changed = [];
     for (const line of order.lines) {
       const values = fields.find(field => field.child === line.child);
+      // A sibling can have an opaque platform code even with empty controls.
+      if (Object.keys(values).every(key => line[key] === values[key])) continue;
       const code = [values.factory,values.material,values.model,values.color,values.image].join('-');
-      if (code !== line.code || line.quantity !== values.quantity) changed.push(line.child);
+      changed.push(line.child);
       Object.assign(line, values, {code});
     }
     fixture.saves.push({id,changed,opened:fixture.opened.length,lines:structuredClone(order.lines)});
@@ -114,7 +123,8 @@ function installEditor() {
   const params = new URLSearchParams(location.hash.split('?')[1]);
   const order = fixture.orders.find(order => order.id === params.get('tid'));
   const catalogue = {
-    型号:['苹果16PROMAX','苹果17PROMAX','苹果16','苹果15PRO','苹果16PRO'],
+    请选择工厂:['520005 /'],
+    型号:['苹果16PROMAX','苹果17PROMAX','苹果16','苹果15PRO','苹果16PRO','苹果15','苹果14PRO'],
     材质:fixture.ambiguousMaterial ? ['天眼阶梯','天眼阶梯'] : ['天眼阶梯[光油]','天眼阶梯','仿原水晶壳'],
     颜色:['黑色[0]','古董白[0]','酒红','橙色[0]']
   };
@@ -123,6 +133,7 @@ function installEditor() {
 
   function attachCatalogue(input, value) {
     const name = input.placeholder;
+    const child = input.closest('[data-moid]').dataset.moid;
     const popup = document.createElement('div');
     popup.className = 'el-select-dropdown el-popper popper-wrapper';
     popup.hidden = true;
@@ -139,16 +150,21 @@ function installEditor() {
       item.className = 'el-select-dropdown__item';
       item.innerHTML = `<span>${text}</span> <span>${text}</span>`;
       item.onmousedown = event => event.preventDefault();
-      item.onclick = () => { value = text; close(); };
+      item.onclick = () => {
+        if (name === '请选择工厂') fixture.factorySelections.push(child);
+        value = text;
+        close();
+      };
       list.append(item);
     }
     input.value = value;
     input.onclick = () => {
       popup.hidden = false;
-      input.readOnly = false;
+      input.readOnly = name === '请选择工厂';
       input.focus();
     };
     input.oninput = () => {
+      if (name === '型号') fixture.modelQueries.push([child,input.value]);
       for (const item of list.children) item.hidden = !item.textContent.includes(input.value);
     };
     input.onblur = close;
@@ -162,24 +178,28 @@ function installEditor() {
       <div>属性: <span>${line.attributes}</span></div><div>编码: <span>${line.code}</span></div><div>平台编码: <span></span></div>
       <div>商品ID: <span>${line.product}</span> skuID: <span>${line.sku}</span> 一级编码: <span>TEST-10</span></div></div>
       <div class="flex items-center px-4 mt-1">
-        <div class="el-select"><input class="el-input__inner" placeholder="请选择工厂" readonly value="${line.factory} /"></div>
+        <div class="el-select"><input class="el-input__inner" placeholder="请选择工厂" readonly></div>
         ${field('型号')}${field('材质')}${field('颜色')}
         <input placeholder="图片" value="${line.image}"><input type="number" value="${line.quantity}">
       </div>`;
     document.querySelector('.overflow-auto').append(group);
     const input = name => group.querySelector('input[placeholder="' + name + '"]');
+    const factory = attachCatalogue(input('请选择工厂'), line.factory ? line.factory + ' /' : '');
     const model = attachCatalogue(input('型号'), line.model);
     const material = attachCatalogue(input('材质'), line.material);
     const color = attachCatalogue(input('颜色'), line.color);
     let image = line.image;
     input('图片').oninput = event => { image = event.target.value; };
     return () => ({
-      child:line.child, factory:input('请选择工厂').value.split('/')[0].trim(),
+      child:line.child, factory:factory().split('/')[0].trim(),
       model:model(), material:material(), color:color(), image,
       quantity:Number(group.querySelector('input[type=number]').value)
     });
   });
-  document.getElementById('cancel').onclick = fixture.close;
+  document.getElementById('cancel').onclick = () => {
+    fixture.cancelled.push(params.get('moId'));
+    fixture.close();
+  };
   document.getElementById('save').onclick = () => fixture.save(order.id,readLines.map(read => read()));
   document.getElementById('combined').onclick = () => fixture.wrongActions.push('修改并推送');
 }
@@ -204,8 +224,14 @@ export const listHtml = `<!doctype html><meta charset="utf-8"><header>欢迎您,
   </main><script>(${installList.toString()})(${JSON.stringify([samples.fresh])})</script>`;
 
 export const editorHtml = `<!doctype html><meta charset="utf-8">
-  <div class="el-radio-group" role="radiogroup"><label class="el-radio-button is-active" role="radio" aria-checked="true">方式1</label>
-    <label class="el-radio-button" role="radio">方式2</label></div>
+  <div class="el-radio-group" role="radiogroup">
+    <label class="el-radio-button el-radio-button--normal is-active" role="radio" aria-checked="true">
+      <input type="radio" class="el-radio-button__orig-radio" name="method" value="方式1" checked hidden>
+      <span class="el-radio-button__inner">方式1</span></label>
+    <label class="el-radio-button el-radio-button--normal" role="radio" aria-checked="false">
+      <input type="radio" class="el-radio-button__orig-radio" name="method" value="方式2" hidden>
+      <span class="el-radio-button__inner">方式2</span></label>
+  </div>
   <div class="middle"><div class="overflow-auto"></div></div>
   <div class="bottom flex"><button type="button" id="cancel">取消</button>
     <button type="button" id="combined">修改并推送</button><button type="button" id="save">确定</button></div>

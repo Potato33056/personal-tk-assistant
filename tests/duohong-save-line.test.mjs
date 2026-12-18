@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
-import {operateDuohongModel} from '../src/duohong-model-page.js';
+import {operateDuohongModel, recognizeDuohongModels} from '../src/duohong-model-page.js';
 
 const page = 'https://fx.obrase.com/hpiApp/web-shell/home2.html#/orderV6';
 const target = {orderId: '000987654321098765437', shop: 'TikTok_FIXTURE', productId: '0017380115589408818800',
@@ -23,6 +23,28 @@ function element(innerText = '', attrs = {}, selectors = {}) {
     closest: () => null, querySelectorAll(selector) { return this.selectors[selector] ?? []; },
     querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
   };
+}
+
+function methodGroup(state) {
+  const mode = state.method;
+  const nativeClick = () => { state.methodClicks = (state.methodClicks ?? 0) + 1; };
+  const labels = [1, 2].map(index => {
+    const active = mode === 'both' || (mode !== 'none' && index === (mode === 'two' ? 2 : 1));
+    const checked = mode === 'checked-conflict' ? !active : active;
+    const value = mode === 'wrong-value' && index === 1 ? '方式2' : '方式' + index;
+    const radio = Object.assign(element('', {'aria-checked': mode === 'input-conflict' ? String(!active) : null}), {
+      type: 'radio', value, checked, getClientRects: () => [], click: nativeClick
+    });
+    const attrs = {};
+    if (mode === 'aria') Object.assign(attrs, {role: 'radio', 'aria-checked': String(active)});
+    if (mode === 'aria-conflict') attrs['aria-checked'] = String(!active);
+    const inputs = mode === 'missing' && index === 2 ? [] : mode === 'duplicate-input' ? [radio, radio] : [radio];
+    const label = element(' 方式 \n ' + index + ' ', attrs, {input: inputs});
+    label.matches = selector => selector === '.is-active' && active;
+    label.click = nativeClick;
+    return label;
+  });
+  return element('', mode === 'aria' ? {role: 'radiogroup'} : {}, {':scope > label.el-radio-button': labels});
 }
 
 // The page world runs serialized function bodies. Polling advances virtual time.
@@ -184,7 +206,9 @@ function fixture(mode = '', skuId = target.skuId) {
     const cancel = button('取消', () => { counts.cancels++; frame.isConnected = false; });
     const buttons = [save, cancel, button('修改并推送', () => { counts.push++; })];
     if (mode === 'buttons') buttons.push(save);
-    doc.selectors = {'div.el-radio-group[role="radiogroup"]': [methods],
+    const groupSelectors = state.method ? {'.el-radio-group': state.method === 'duplicate-group'
+      ? [methodGroup(state), methodGroup(state)] : [methodGroup(state)]} : {'div.el-radio-group[role="radiogroup"]': [methods]};
+    doc.selectors = {...groupSelectors,
       'div.middle .overflow-auto > div[data-moid]': [other, product], 'div.bottom.flex': [element('', {}, {button: buttons})]};
   }
 
@@ -203,6 +227,51 @@ function fixture(mode = '', skuId = target.skuId) {
   };
   return {run, save, counts, state};
 }
+
+test('numbered White variants do not obscure the purchase model or weaken conflicts and version guards', () => {
+  for (const requireCompleteAlternatives of [false, true]) {
+    for (const [attributes, model] of [
+      ['White-2, iPhone 15.', '苹果15'],
+      ['White-2, iPhone 14 Pro.', '苹果14PRO'],
+      ['white-1, iPhone 16.', '苹果16']
+    ]) {
+      assert.deepEqual(recognizeDuohongModels(attributes, {requireCompleteAlternatives}), [model]);
+    }
+    for (const attributes of ['White-2', 'White-2, iPhone 15, iPhone 14 Pro', 'White-2, iPhone 15., Pro',
+      'White-2G, iPhone 15.', 'A55-2, iPhone 15.', '型号: White-2, iPhone 15.', 'White-1, iPhone 16., 5G']) {
+      assert.deepEqual(recognizeDuohongModels(attributes, {requireCompleteAlternatives}), [], attributes);
+    }
+  }
+  assert.deepEqual(recognizeDuohongModels('White-2, iPhone 15., Global', {requireCompleteAlternatives: true}), []);
+  assert.deepEqual(recognizeDuohongModels('white-1, iPhone 16e/17e', {requireCompleteAlternatives: true}), ['苹果16E', '苹果17E']);
+});
+
+test('visible native method labels can use real checked radios without ARIA, and never trigger a method switch', async () => {
+  for (const mode of ['native', 'aria']) {
+    const {save, counts, state} = fixture();
+    state.method = mode;
+    const reply = await save();
+    assert.equal(reply.outcome, 'verified', reply.detail);
+    assert.equal(counts.saves, 1);
+    assert.equal(state.methodClicks, undefined);
+  }
+});
+
+test('method two is distinguished from conflicting, incomplete or ambiguous radio evidence before saving', async () => {
+  for (const mode of ['two', 'checked-conflict', 'input-conflict', 'wrong-value', 'aria-conflict', 'missing',
+    'duplicate-input', 'duplicate-group', 'both', 'none']) {
+    const {run, counts, state} = fixture();
+    const {before} = await run('inspect');
+    state.method = mode;
+    const reply = await run('saveLine', {before, patch});
+    assert.equal(reply.outcome, 'unsent', mode);
+    assert.equal(reply.reason, mode === 'two' ? 'editor-method-two' : 'editor-method', mode);
+    assert.match(reply.detail, mode === 'two' ? /正在用「方式 2」/ : /读不到多鸿的录单方式.*刷新订单/, mode);
+    assert.equal(counts.saves, 0);
+    assert.equal(counts.cancels, 2);
+    assert.equal(state.methodClicks, undefined);
+  }
+});
 
 test('a full isolated line save uses the observed native code and repeats as a read-only check', async () => {
   const {save, counts, state} = fixture();

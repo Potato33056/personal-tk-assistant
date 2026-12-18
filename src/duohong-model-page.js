@@ -21,6 +21,9 @@ export function recognizeDuohongModels(attributes, {requireCompleteAlternatives 
     .replace(/\bGALAXIA\b/g, 'GALAXY').split(/[,，;；|\n]+/);
   for (const field of variants) {
     const trimmed = field.trim();
+    // A separate White-1/White-2 colour variant was observed on numeric
+    // links. Do not drop unknown alphanumeric fields or a labelled model.
+    if (/^WHITE-\d+$/.test(trimmed)) continue;
     const name = trimmed.replace(modelLabel, '').replace(/\.$/, '').replace(/\s+/g, ' ');
     // Preserve the already confirmed shorthand even when neither side names Apple.
     const shared = name.match(/^(16|17)\s*E\s*\/\s*(16|17)\s*E\.?$/);
@@ -98,7 +101,8 @@ export async function operateDuohongModel(command) {
     'editor-open': '未打开与核对时相同的多鸿子单。',
     'editor-login': '请先在多鸿重新登录。',
     'editor-loading': '原生子单编辑器仍在加载。',
-    'editor-method': '未确认原生编辑器已选中方式1。',
+    'editor-method': '读不到多鸿的录单方式。请关闭多鸿弹窗，刷新订单后重新匹配。',
+    'editor-method-two': '多鸿正在用「方式 2」。请在多鸿的商品编辑窗切回「方式 1」，再回星轨重新匹配。',
     'editor-child': '编辑器中的商品、SKU 或购买规格与列表不一致。',
     'editor-fields': '方式1生产字段缺失或重复。',
     'editor-factory': '无法核实工厂编号，或原工厂与指定工厂不同。',
@@ -125,6 +129,8 @@ export async function operateDuohongModel(command) {
     if (saveLine && submitted) reply.submittedColor = submittedColor;
     if (saveLine) reply.detail = (field ? fieldLabels[field] + ' · ' : '') + (lineErrors[reason]
       || (submitted ? '原生确认后核对中断，结果待核对。' : '读取方式1控件时中断，未提交。'));
+    if (saveLine && submitted && (reason === 'editor-method' || reason === 'editor-method-two'))
+      reply.detail = '已点击确定，暂时读不到原单。请先查结果，切勿重复保存。';
     return reply;
   };
   const safeButton = button => visible(button) && button.matches('button') && (!button.form || button.type === 'button')
@@ -372,6 +378,55 @@ export async function operateDuohongModel(command) {
         mutable?.has(node) ? null : node.value ?? content(node), node.checked ?? false]);
   }
 
+  function editorMethod(doc) {
+    const methodName = value => normalize(value).replace(/\s/g, '');
+    const isMethod = value => /^方式[12]$/.test(methodName(value));
+    const ariaGroups = find(doc, 'div.el-radio-group[role="radiogroup"]');
+    const groups = new Set([...ariaGroups, ...find(doc, '.el-radio-group')]);
+    const candidates = [];
+    for (const group of groups) {
+      const ariaLabels = find(group, ':scope > label.el-radio-button[role="radio"]');
+      const labels = new Set([...ariaLabels, ...find(group, ':scope > label.el-radio-button')]);
+      const choices = Array.from(labels, label => ({
+        label, name: methodName(content(label)),
+        // Element UI hides the actual radios under the visible labels. Read
+        // the live checked property, never the initial checked attribute.
+        inputs: Array.from(label.querySelectorAll('input'))
+      }));
+      if (choices.some(choice => isMethod(choice.name) || choice.inputs.some(input => isMethod(input.value))))
+        candidates.push({group, choices, ariaLabels});
+    }
+    const candidate = exact(candidates);
+    if (!candidate) return '';
+    const {group, choices, ariaLabels} = candidate;
+    if (choices.length !== 2 || new Set(choices.map(choice => choice.name)).size !== 2) return '';
+    const native = choices.some(choice => choice.inputs.length);
+    const ariaActive = find(group, ':scope > label.el-radio-button.is-active[aria-checked="true"]');
+    // Retain the verified ARIA-only layout, but never let that fallback
+    // override a missing, duplicate or contradictory native radio.
+    if (!native && (!ariaGroups.includes(group) || ariaLabels.length !== 2 || ariaActive.length !== 1)) return '';
+    const role = group.getAttribute('role');
+    if (role !== null && role !== 'radiogroup') return '';
+    let selected = '';
+    for (const {label, name, inputs} of choices) {
+      const labelRole = label.getAttribute('role');
+      if (!isMethod(name) || (labelRole !== null && labelRole !== 'radio')) return '';
+      const active = label.matches('.is-active') || ariaActive.includes(label);
+      const agrees = node => {
+        const checked = node.getAttribute('aria-checked');
+        return checked === null || checked === String(active);
+      };
+      if (!agrees(label) || (active && selected)) return '';
+      if (native) {
+        const radio = exact(inputs);
+        if (radio?.type !== 'radio' || radio.indeterminate || methodName(radio.value) !== name
+          || radio.checked !== active || !agrees(radio)) return '';
+      }
+      if (active) selected = name;
+    }
+    return selected;
+  }
+
   function parseEditor(active, searching) {
     const incomplete = reason => {
       editorIssue = reason;
@@ -381,12 +436,8 @@ export async function operateDuohongModel(command) {
     if (!doc?.body) return incomplete(viewKey() === originalView ? 'editor-loading' : 'order-scope');
     if (find(doc, 'input[type="password"]').length) return incomplete('editor-login');
     if (doc.readyState === 'loading' || find(doc, '.el-loading-mask,[aria-busy="true"]').length) return incomplete('editor-loading');
-    const methodGroup = exact(find(doc, 'div.el-radio-group[role="radiogroup"]').filter(group => {
-      const choices = find(group, ':scope > label.el-radio-button[role="radio"]').map(content);
-      return choices.length === 2 && choices.includes('方式1') && choices.includes('方式2');
-    }));
-    const method = methodGroup && exact(find(methodGroup, ':scope > label.el-radio-button.is-active[aria-checked="true"]'));
-    if (content(method) !== '方式1') return incomplete('editor-method');
+    const method = editorMethod(doc);
+    if (method !== '方式1') return incomplete(method === '方式2' ? 'editor-method-two' : 'editor-method');
     const groups = find(doc, 'div.middle .overflow-auto > div[data-moid]');
     const group = exact(lookup || saveLine ? groups.filter(node => node.getAttribute('data-moid') === active.childKey) : groups);
     if (!group || group.getAttribute('data-moid') !== active.childKey) return incomplete('editor-child');

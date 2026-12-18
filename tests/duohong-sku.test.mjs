@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {completionIssues, matchSkuLine, parseSkuId, skuPairs} from '../src/duohong-sku.js';
+import {completionIssues, isLegacyReference, matchSkuLine, parseSkuId, skuPairs} from '../src/duohong-sku.js';
 
 function line(overrides = {}) {
   return {skuId: '631003MX000175-TYJT-GD', attributes: 'A, iPhone 16 Pro Max', code: '830001----6',
@@ -123,6 +123,60 @@ test('old links retain existing fields but never infer an image or pair from oth
   assert.deepEqual(completionIssues({...result.values, design:'无图'}), []);
   assert.ok(completionIssues({...result.values, design:'  '}).length);
   assert.ok(completionIssues({...result.values, color:'酒红'}).length);
+});
+
+test('legacy numeric references preserve the source and require a separate factory lookup', () => {
+  const skuId = '0000000000000000007';
+  const reference = '0000000000000000042';
+  for (const [code, attributes, model] of [
+    [reference, 'White-2, iPhone 15.', '苹果15'],
+    [reference + '-93', 'White-2, iPhone 14 Pro.', '苹果14PRO'],
+    [reference + '-0', 'iPhone 15.', '苹果15'],
+    [reference + '-09', 'iPhone 14 Pro.', '苹果14PRO']
+  ]) {
+    const source = Object.freeze(line({skuId, code, attributes}));
+    assert.equal(isLegacyReference(source), true);
+    const draft = matchSkuLine(source);
+    assert.equal(draft.kind, 'old');
+    assert.deepEqual(draft.issues, ['请确认工厂']);
+    assert.deepEqual(draft.values, {factory:'', model, material:'', color:'', design:'', quantity:'2'});
+    assert.deepEqual(matchSkuLine(source, {edits:{factory:'830001'}}).issues, ['请确认工厂']);
+    const checked = matchSkuLine(source, {factory:'830001', availableModels:[model]});
+    assert.deepEqual(checked.issues, []);
+    assert.deepEqual(checked.values, {...draft.values, factory:'830001'});
+    assert.equal(source.code, code);
+  }
+});
+
+test('only complete numeric old SKUs can carry the observed 19-digit reference format', () => {
+  const code = '1234567890123456789';
+  const old = line({skuId:'00007', code});
+  for (const invalid of [code.slice(1), code + '0', code + '-', code + '-123', code + '-9A',
+    code + '--9', code + '-9-3', code + '－93', code + ' ', ' ' + code, code + '\n', 123, [code]]) {
+    const source = {...old, code:invalid};
+    assert.equal(isLegacyReference(source), false);
+    assert.ok(matchSkuLine(source, {factory:'830001'}).issues.includes('原生产编码无法核对'));
+  }
+  for (const source of [line({code}), {...old, skuIssue:'conflict'}, ...['', 'A12', '12-3', '１２３', 123, [123]]
+    .map(skuId => ({...old, skuId}))]) {
+    assert.equal(isLegacyReference(source), false);
+    assert.ok(matchSkuLine(source, {factory:'830001'}).issues.includes('原生产编码无法核对'));
+  }
+  assert.equal(isLegacyReference(null), false);
+  assert.equal(isLegacyReference({...old, code:'830001----6'}), false);
+});
+
+test('legacy references cannot override existing production fields or clear a conflict', () => {
+  const values = Object.freeze({factory:'830001', model:'苹果16PROMAX', material:'天眼阶梯', color:'古董白', design:'图-07'});
+  const source = line({skuId:'123', code:'1234567890123456789-93', values, confirmed:'full'});
+  const checked = matchSkuLine(source, {factory:values.factory, availableModels:[values.model]});
+  assert.deepEqual(checked.issues, []);
+  assert.deepEqual(checked.values, {...values, quantity:'2'});
+  const conflict = matchSkuLine(source, {factory:'830002', availableModels:['苹果14PRO']});
+  assert.deepEqual(conflict.values, checked.values);
+  assert.ok(conflict.issues.includes('工厂与当前选项不符'));
+  assert.ok(conflict.issues.includes('当前工厂未确认唯一在售型号'));
+  assert.ok(matchSkuLine({...source, values:{}}, {factory:'830001'}).issues.includes('已保存资料缺少原值，请重新核对'));
 });
 
 test('existing values win over suggestions, edits can explicitly clear every production field', () => {

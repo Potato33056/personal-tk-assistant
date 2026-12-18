@@ -315,6 +315,29 @@ test('an indexed catalogue lookup binds the repeated SKU to one native child and
   assert.deepEqual([state.opens, state.cancels, state.unexpected], [2, 2, 0]);
 });
 
+test('desk lookup checks the complete parent before and after reading a child', async () => {
+  for (const change of ['none','before','during','existing']) {
+    const {rpc,state} = fixture([{...line}, {...line,code:'7910000000000000001',model:change==='existing'?'苹果14':''}]);
+    state.catalogues=[];
+    const initial = await rpc('read',{desk:true});
+    assert.equal(initial.ok,true);
+    const {orders,connection}=initial.data;
+    const proof=orders[0].deskProof;
+    assert.ok(proof);
+    if (change==='before') state.lines[0].quantity=3;
+    if (change==='during') state.onCancel=()=>{state.lines[0].quantity=3;};
+    const result=await rpc('lookupModel',{connection,...target,productId,skuId:line.skuId,lineIndex:1,proof});
+    if (change==='existing') {
+      assert.equal(result.code,'DUOHONG_MODEL');
+      assert.match(result.detail,/已有其他型号/);
+    } else if (change==='none') assert.deepEqual(result.data,{factory:'520005',model:'苹果17PRO'});
+    else assert.equal(result.code,'DUOHONG_CHANGED',change);
+    assert.equal(state.opens,change==='before'?0:1);
+    assert.equal(state.opens,state.cancels);
+    assert.equal(state.unexpected,0);
+  }
+});
+
 test('pending native model writes remain idempotent after restart and isolated by account', async () => {
   const {read, rpc, restart, state, local} = fixture();
   const key = 'duohong.model.pending.v1';

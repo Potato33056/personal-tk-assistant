@@ -68,6 +68,7 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
       const order = describeOrder(state.snapshot,index,{...ctx(source), pending:!!pending[orderKey(source)]});
       if (state.nativePending?.some(record => record.orderId === source.id && (!record.shop || record.shop===source.shop))) {
         order.status = 'unknown';
+        order.matchNeeded = false;
         order.reason = '请在图库与型号工具核对原型号保存回执';
       }
       return order;
@@ -165,7 +166,7 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
         if (!simulated) {
           // Resolve slash alternatives and a blank factory against the current
           // native catalogue. Never use an inferred global factory constant.
-          for (const order of state.orders.filter(o=>arrivals.includes(orderKey(o)) && o.kind!=='invalid')) {
+          for (const order of state.orders.filter(o=>active(o) && arrivals.includes(orderKey(o)) && o.kind!=='invalid')) {
             for (const [child,line] of order.lines.entries()) {
               if (!line.candidates.length || line.values.factory && line.candidates.length===1) continue;
               try { await lookup(order.index,child); }
@@ -295,11 +296,13 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
     if (!line || !active(order)) return;
     const mode=order.status==='partial'&&line.kind==='old'&&!line.filled?'complete':order.status==='review'?'review':'edit';
     const basicOnly=state.canSave && line.kind==='old' && line.confirmed!=='full' && mode!=='complete';
-    state.editor={index,child,mode,basicOnly,values:{...line.values},issues:[...line.issues],original:{...line.values}};
+    const lookupFactory=!simulated && (line.needsLookup || line.checkSource) && !line.values.factory;
+    state.editor={index,child,mode,basicOnly,lookupFactory,values:{...line.values},issues:[...line.issues],original:{...line.values}};
   }
   function update(field,value) {
     const editor=state.editor;
     if (!editor || !editableFields.includes(field)) return;
+    if (editor.lookupFactory && field==='factory') return;
     if (editor.basicOnly && !['factory','model'].includes(field)) return;
     if (editor.mode==='complete' && !['material','color','design'].includes(field)) return;
     if (field==='material'&&value!==editor.values.material) editor.values.color='';
@@ -347,6 +350,9 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
     ctx(order).lookups[child]=result;
     project();
     if (state.editor) {
+      // A successful lookup can move a row out of the review filter. The
+      // editor must remain visible until the user applies or cancels it.
+      if (!state.visible.some(o=>o.index===index)) filter({tab:'all'});
       const next=state.orders[index].lines[child];
       for (const k of ['factory','model']) {
         if (state.editor.values[k]===state.editor.original[k]) state.editor.values[k]=state.editor.original[k]=next.values[k];
@@ -356,27 +362,54 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
     state.message='原生目录已核对工厂和型号，尚未保存';
   }
 
+  async function collectMatches(order,allLines=false) {
+    const original=state.snapshot;
+    const results={};
+    for (const [child,line] of order.lines.entries()) {
+      if (allLines ? line.skuIssue || !line.skuId || !line.candidates.length : !line.needsLookup) continue;
+      signal.throwIfAborted();
+      try {
+        const value=await adapter.lookup(original.connection,order,line);
+        signal.throwIfAborted();
+        if (original!==state.snapshot || !value?.factory || !line.candidates.includes(value.model))
+          throw Object.assign(new Error('商品或型号已变化，请刷新订单。'),{code:'DUOHONG_CHANGED'});
+        results[child]=value;
+      } catch(error) {
+        if (!['DUOHONG_MODEL','DUOHONG_MODEL_ATTRIBUTES'].includes(error.code)) throw error;
+        const which=order.lines.length>1?'第 '+(child+1)+' 件商品':'这件商品';
+        state.issue=(allLines ? order.id+'　' : '')+which+'未匹配。'+
+          (error.detail || '请核对购买属性和多鸿的型号目录。')+' 本次没有保存或推单。';
+        return null;
+      }
+    }
+    // Apply one complete observation, never the first half of a failed order.
+    Object.assign(ctx(order).lookups,results);
+    project();
+    return results;
+  }
+
+  async function matchOrder(index) {
+    const order=state.orders[index];
+    if (!order?.matchNeeded || order.status!=='review' || simulated || !state.canSave || state.editor || state.confirm) return;
+    if (!await collectMatches(order)) return;
+    const next=state.orders[index];
+    if (next.status==='ready' && state.tab==='review') filter({tab:'all'});
+    state.message=next.status==='ready' ?
+      (next.kind==='old'?'工厂和型号已匹配。核对后点「保存工厂和型号」。':'已匹配。请核对资料后保存。') :
+      '已查多鸿目录。'+(next.reason || '请核对剩余商品。');
+  }
+
   async function checkSelection() {
-    if (simulated || !adapter.lookup || !state.snapshot) return;
+    if (simulated || !adapter.lookup || !state.snapshot || state.editor || state.confirm) return;
     const chosen=selection();
     let checked=0, unresolved=0;
     for (const order of chosen) {
-      for (const [child,line] of order.lines.entries()) {
-        signal.throwIfAborted();
-        if (line.skuIssue || !line.skuId || !line.candidates.length) {
-          unresolved++;
-          continue;
-        }
-        try {
-          await lookup(order.index,child);
-          const updated=state.orders[order.index].lines[child];
-          if (updated.issues.length) unresolved++;
-          else checked++;
-        } catch (error) {
-          // A changed connection, identity or unavailable editor stops the batch.
-          if (error.code!=='DUOHONG_MODEL_ATTRIBUTES') throw error;
-          unresolved++;
-        }
+      if (!eligibleSelection(order)) continue;
+      const results=await collectMatches(order,true);
+      if (!results) return;
+      for (const [child,line] of state.orders[order.index].lines.entries()) {
+        if (!results[child] || line.issues.length) unresolved++;
+        else checked++;
       }
     }
     state.message='已核对 '+checked+' 条子单'+(unresolved?'，另有 '+unresolved+' 条需复核':'')+'，未保存或推送';
@@ -392,5 +425,5 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
           .some(k=>line[k]!==order.lines[i][k]))) throw new Error('原订单已变化，请刷新后重试');
     return result;
   }
-  return {state,filter,reset,refresh,clear,toggle,selection,save,preparePush,push,verify,edit,update,restore,apply,lookup,checkSelection,inspect,records};
+  return {state,filter,reset,refresh,clear,toggle,selection,save,preparePush,push,verify,edit,update,restore,apply,lookup,matchOrder,checkSelection,inspect,records};
 }

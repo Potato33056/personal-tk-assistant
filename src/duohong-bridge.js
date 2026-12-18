@@ -3,6 +3,7 @@ import {operateDuohongModel, recognizeDuohongModels} from './duohong-model-page.
 import {trustedWorkbenchSender} from './workbench-bridge.js';
 import {createNativeOrders,targetOf} from './duohong-native-orders.js';
 import {pushDuohongOrder} from './duohong-push-page.js';
+import {isLegacyReference} from './duohong-sku.js';
 
 const permission = {origins: ['https://fx.obrase.com/*']};
 const orderUrl = 'https://fx.obrase.com/hpiApp/web-shell/home2.html*';
@@ -21,10 +22,11 @@ const preparationDetails = {
   'editor-open': '未定位到同一子订单的原生编辑器。',
   'editor-loading': '多鸿原生编辑器加载超时。请确认多鸿页面已加载，再重新识别。',
   'editor-login': '原生编辑器要求重新登录多鸿。',
-  'editor-method': '未能确认原生编辑器已选择方式1。',
+  'editor-method': '读不到多鸿的录单方式。请关闭多鸿弹窗，刷新订单后重新匹配。无需手填工厂编号。',
+  'editor-method-two': '多鸿正在用「方式 2」。请在多鸿的商品编辑窗切回「方式 1」，再回星轨重新匹配。',
   'editor-child': '原生编辑器中的商品、SKU 或购买规格无法与列表核对。',
   'editor-fields': '原生方式1的型号、工厂、材质、颜色、图片或数量控件缺失或重复。',
-  'editor-factory': '未能从原生方式1确认工厂编号。',
+  'editor-factory': '未能核对唯一可用的工厂编号。请检查这件商品的工厂选项。',
   'editor-quantity': '原生方式1的数量与订单列表不一致，或数量不可读取。',
   'editor-code-conflict': '同一子订单的列表编码与方式1中的当前编码不同。请在多鸿核对生产字段后重新读取。',
   'editor-changed': '生产字段不符合本次型号补填的范围。',
@@ -350,6 +352,8 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
       if (inspecting) return await inspectOrder(tab, payload, binding, nativeSnapshot);
       const found = confirmedLine(nativeSnapshot, savedTarget ?? payload, lookup);
       if (!found) return failure('DUOHONG_CHANGED');
+      const boundLookup = lookup && Object.hasOwn(payload, 'proof');
+      if (boundLookup && await desk.proof(found.order) !== payload.proof) return failure('DUOHONG_CHANGED');
       const target = {orderId: found.order.id, skuId: found.line.skuId, productId: found.line.productId, shop: found.order.shop};
       if (found.lineIndex !== undefined) {
         target.lineIndex = found.lineIndex;
@@ -382,7 +386,20 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
           const detail = Object.hasOwn(preparationDetails, prepared?.reason) ? preparationDetails[prepared.reason] : undefined;
           return {...failure('DUOHONG_MODEL'), detail};
         }
-        if (lookup) return {ok: true, data: {model: prepared.model, factory: prepared.before.factory}};
+        if (lookup) {
+          // A previous child may change while this editor is open. Only combine
+          // observations from the same order that was visible in the desk.
+          if (boundLookup) {
+            const latest = (await probe(tab, probeResult.documentId, binding))?.result.data;
+            const fresh = confirmedLine(latest, payload, true);
+            if (!fresh || latest.viewProof !== nativeSnapshot.viewProof || latest.status !== nativeSnapshot.status
+                || latest.accountScope !== nativeSnapshot.accountScope || !sameConnection(issued.get(tab.id), payload.connection)
+                || await desk.proof(fresh.order) !== payload.proof) return failure('DUOHONG_CHANGED');
+          }
+          if (isLegacyReference(found.line) && prepared.before.model && prepared.before.model !== prepared.model)
+            return {...failure('DUOHONG_MODEL'), detail:'多鸿已有其他型号。请点「查看详情」核对多鸿原单。'};
+          return {ok: true, data: {model: prepared.model, factory: prepared.before.factory}};
+        }
         const approval = {id: crypto.randomUUID(), owner, target, ...binding, accountScope: nativeSnapshot.accountScope, createdAt: Date.now(),
           model: prepared.model, before: prepared.before, afterCode: prepared.afterCode};
         await chromeApi.storage.session.set({[approvalKey]: approval});

@@ -14,7 +14,7 @@ The default desk matches each original SKU ID. The image-based draft, gallery in
 
 - `mountDuohongWorkspace(host, {modal, isolated})` returns `{destroy()}`. The app owns the host and shared modal.
 - `parseSkuId(skuId)` returns `{kind, design, matCode, colorCode, material, color, issue}`. `matchSkuLine(line, {factory, edits, availableModels, pairModels})` keeps source fields and returns candidates, values and issues.
-- `requestDuohong('lookupModel', {connection, orderId, shop, productId, skuId, lineIndex})` uses the zero-based position in the parent. If the same product and SKU appear twice, require a unique native child key. Older callers may omit the index for a unique line.
+- `requestDuohong('lookupModel', {connection, orderId, shop, productId, skuId, lineIndex, proof})` uses the zero-based position in the parent. The desk sends the current parent’s `deskProof`. Recheck the entire order before opening the editor and after cancelling it. If the same product and SKU appear twice, require a unique native child key. Older callers may omit proof and use an unindexed lookup for a unique line.
 - `requestDuohong('inspectOrder', {connection, orderId, shop})` returns `{accountScope, orderId, shop, status, orderStatus, lines}`. Each ordered line carries `productId, skuId, model, code, factory, material, color, image, quantity, attributes`. Cancel every native editor. Reject the entire result if the final parent, native children, account or document differ.
 - `requestDuohong('read', {})` loads the current page. A read with `{connection}` checks the previously loaded page before opening its preview.
 - `requestDuohong('recheck', {connection})` recreates a read connection for a matching preview when its worker-local capability is absent or rotated. It still reads the exact Chrome tab and document and compares the account, order view and page. The scope salt is local to the current Chrome extension session. The request never performs paging or native writes. Compare the ordered product-line identities and fields before generating a draft.
@@ -24,6 +24,10 @@ The default desk matches each original SKU ID. The image-based draft, gallery in
 - `saveModel({approvalId})` accepts approval from the same app document for three minutes. The worker persists the intent before releasing the native click. Save outcomes are `verified`, `unsent` or `unknown`. `pendingModels({})` lists pending receipts for the matching current view, and `verifyModel({receiptId})` reopens the child without submitting.
 
 ## 3. Data and behavior
+
+- For paid orders that lack a factory, expose a single order-level lookup when the purchased attributes supply a model candidate. Verify each missing factory against that line's unique option. Apply results together only after all lookups for that parent succeed. Keep an active editor visible if its row leaves the review filter. A read-only match must never submit a save or push.
+- Keep a numeric SKU's 19-digit source reference intact, including an optional dash with one or two more digits. It supplies no production fields. A typed factory alone cannot verify it. Stop if the editor shows a different existing model. When a model cannot be recognized and the reference does not identify the factory, direct the operator to the native order.
+- For native radio buttons require exactly one visible two-choice method group, matching method labels and input values, and agreement between active styling, live checked state and any ARIA state. Preserve the verified ARIA-only layout. Distinguish method 2 from missing or contradictory evidence. Never change the method.
 
 - Write an intent to `chrome.storage.local` under `duohong.orders.ledger.v1` before each native submission. Scope by hashed account, shop and parent. Keep outstanding claims separate from the latest 300 completed records and from the model-only ledger. A lost response must block both write paths until readback. Hide raw native child keys, shipping information and account names from the desk log.
 - On a list without child IDs require an ordered, unique tuple of product ID, SKU ID and purchased attributes. Never use `index` or `iindex` as identity. Cross-check the editor route's `tid` and `moId` against its product group, then recheck raw code, quantity, all fields and sibling controls. If the list has native keys require one per child, all distinct. Reopen the same child after saving. An unchanged row can be verified by cancelling without a write.
@@ -82,6 +86,8 @@ Group children under a clearly identified parent order. Present each native flag
 | --- | --- |
 | `631003MX000175-TYJT-GD` with `iPhone 16 Pro Max` | Candidate `苹果16PROMAX`, 天眼阶梯, 古董白 and `631003MX000175` |
 | `000123` plus a valid new line | Complete the numeric line manually without replacing the new sibling |
+| `White-2, iPhone 15.` and `White-2, iPhone 14 Pro.` on two numeric lines | Ignore the distinct color token, show 苹果15 and 苹果14PRO, and offer one parent lookup |
+| A sibling changes during lookup or a later lookup fails | Discard the current parent’s staged matches and leave all production data untouched |
 | `631003MX000175-TYJT-XX` | Retain the unknown suffix for review even after a manual correction |
 | An order has two different purchased variants | Show two SKU lines under the same parent number |
 | Current code is incomplete, such as `520005----无图` | Show the original source value and keep production matching pending |
@@ -92,7 +98,7 @@ Group children under a clearly identified parent order. Present each native flag
 
 ## 6. Verification
 
-Run `tests/duohong-live-desk-smoke.mjs` on a private, isolated build with synthetic V6 pages and blocked external traffic. Require six saves, two whole-order confirmations, zero replays and zero external requests. `tests/duohong-native-ledger.test.mjs` covers failed storage, stale scope, swapped or absent keys, partial completion, restart and switch baseline. Track signed-in read-only inspection separately from write verification. Production submissions are left to the user for this change.
+Run `tests/duohong-live-desk-smoke.mjs` on a private, isolated build with synthetic V6 pages and blocked external traffic. Require eight saves, two whole-order confirmations, zero replays and zero external requests. Include the two-line legacy order, cancellation and filter transitions. `tests/duohong-entry-repair.test.mjs` checks lookup failures, editor state and stale drafts. `tests/duohong-native-ledger.test.mjs` covers failed storage, stale scope, swapped or absent keys, partial completion, restart and switch baseline. Track signed-in read-only inspection separately from write verification. Production submissions are left to the user for this change.
 
 Use `python tools/import-duohong-sku.py <workbook> --check` to compare the generated pairs. Run `node --test tests/duohong-*.test.mjs` for the pair matrix, all four switch modes, identity changes, stale edits, interrupted operations, paging, repeated SKU children and receipt recovery. The offline `tests/duohong-desk-smoke.mjs` exercises keyboard and pointer actions, same-page completion, manual confirmation, partial batch results and responsive views.
 

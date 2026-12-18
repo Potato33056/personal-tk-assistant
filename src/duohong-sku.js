@@ -98,9 +98,16 @@ export function completionIssues(values = {}, {availableModels, pairModels} = {}
   return issues;
 }
 
-function originalFields(line, issues) {
+// These old-link references carry no production fields. Keep the complete
+// source string for the V6 readback, including leading zeros and the suffix.
+export function isLegacyReference(line) {
+  return !line?.skuIssue && /^\d+$/.test(text(line?.skuId)) &&
+    /^\d{19}(?:-\d{1,2})?$/.test(text(line?.code));
+}
+
+function originalFields(line, issues, legacyReference) {
   const fields = {};
-  if (line.code != null && line.code !== '') {
+  if (line.code != null && line.code !== '' && !legacyReference) {
     const code = text(line.code).match(/^(\d{1,24})-([^-]*)-([^-]*)-([^-]*)-(.*)$/);
     if (!code) issues.push('原生产编码无法核对');
     else {
@@ -131,7 +138,8 @@ export function matchSkuLine(line, {factory = '', edits = {}, availableModels, p
   const parsed = parseSkuId(line.skuId);
   const {kind} = parsed;
   const issues = [];
-  const original = originalFields(line, issues);
+  const legacyReference = isLegacyReference(line);
+  const original = originalFields(line, issues, legacyReference);
   const edited = field => Object.hasOwn(edits ?? {}, field);
   const choose = (field, suggested) => edited(field) ? text(edits[field]) : original[field] || suggested;
   const candidates = recognizeDuohongModels(line.attributes, {requireCompleteAlternatives: true});
@@ -144,7 +152,8 @@ export function matchSkuLine(line, {factory = '', edits = {}, availableModels, p
     quantity: Number.isSafeInteger(line.quantity) && line.quantity > 0 ? String(line.quantity) : ''
   };
   if (!values.quantity) issues.push('请核对本行购买数量');
-  if (!values.factory.trim()) issues.push('请确认工厂');
+  const needsFactory = !values.factory.trim() || (legacyReference && !original.factory && !text(factory).trim());
+  if (needsFactory) issues.push('请确认工厂');
   else if (factory && values.factory !== factory) issues.push('工厂与当前选项不符');
 
   // In draft mode the first candidate is a suggestion. A supplied catalogue
@@ -174,5 +183,5 @@ export function matchSkuLine(line, {factory = '', edits = {}, availableModels, p
     }
     issues.push(...completionIssues(values, {availableModels, pairModels}));
   }
-  return {kind, values, issues: [...new Set(issues)], candidates, parsed};
+  return {kind, values, issues: [...new Set(issues)], candidates, parsed, needsFactory};
 }

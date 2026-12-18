@@ -72,12 +72,13 @@ function toolbar(state) {
   const toggle = (key, label, enabled) => `<label class="desk-switch">${label}
     <input type="checkbox" role="switch" data-dh="${key}"${checked(enabled)}${disabled(locked(state) || !canAutomate)}>
     <span aria-hidden="true">${icon('tick')}</span></label>`;
-  const factory = factoryLabel(state, factoryName(state.orders));
+  const factory = !simulated && state.orders.some(o=>o.lines.some(l=>!l.values.factory || l.needsLookup)) ?
+    '' : factoryLabel(state, factoryName(state.orders));
   const source = simulated ? '本机模拟' : snapshot ? '多鸿已连接' : '多鸿 V6';
   return `<header class="desk-head">
     <h1>订单匹配与推单</h1>
     <span class="desk-source${simulated ? ' is-demo' : snapshot ? ' is-live' : ''}">${source}</span>
-    ${factory ? `<span class="desk-factory">${icon('factory')}${escape(factory)}</span>` : ''}
+    ${factory ? `<span class="desk-factory">${icon('factory')}${simulated?'':'工厂 '}${escape(factory)}</span>` : ''}
     <div class="desk-automation">
       ${toggle('auto-save', '自动保存', autoSave)}
       ${toggle('auto-push', '自动推单', autoPush)}
@@ -96,6 +97,9 @@ function filters(state) {
   if (shop) shops.add(shop);
   const tabs = Object.entries(statuses).map(([key, [label, tone]]) => {
     const total = key === 'all' ? orders.length : orders.filter(order => order.status === key).length;
+    if (key === 'review' && orders.some(order=>order.matchNeeded)) {
+      label = orders.every(order=>order.status!=='review' || order.matchNeeded) ? '待匹配' : '待匹配或复核';
+    }
     if (key === 'unknown' && !total && key !== tab) return '';
     return button('tab', `${label}<span class="desk-count ${tone && total ? 'tone-' + tone : ''}">${snapshot ? count(total) : '—'}</span>`,
       ` data-value="${key}" aria-pressed="${key === tab}"${off}`, 'desk-tab');
@@ -123,7 +127,7 @@ function selection(state) {
     ${skipped && state.canSave ? `<span>待补齐或复核，跳过 ${count(skipped)} 单</span>` : ''}
     ${state.autoPush && auto ? `<strong>保存核对后将自动推送 ${count(auto)} 单</strong>` : ''}
     ${button('clear', '取消选择', disabled(locked(state)), 'desk-link')}
-    ${!state.simulated ? button('check-selection','核对所选型号',disabled(locked(state)),'primary') : ''}
+    ${!state.simulated ? button('check-selection','匹配所选工厂和型号',disabled(locked(state)),save?'':'primary') : ''}
     ${button('save', `批量保存（${count(save)}）`, disabled(locked(state) || !state.canSave || !save), push ? '' : 'primary')}
     ${button('push', `手动推单（${count(push)}）`, disabled(locked(state) || !state.canPush || !push), push ? 'primary' : '')}
   </div>`;
@@ -191,10 +195,11 @@ function lineItem(state, order, line, child) {
   const modelOnly = !state.simulated && old && state.snapshot?.status === '待审核' &&
     source?.status === '已付款' && source.lines.length === 1 && /^\d+----\d+$/.test(line.code || '');
   const model = values.model ? escape(values.model) : warning('型号不明确');
+  const basic = old && !saved && !['partial','pushed','unknown'].includes(order.status);
   const modelNote = old && (saved || order.status === 'partial')
     ? `<small class="desk-green">${icon('check')}${saved ? '资料已补齐' : '工厂和型号已保存'}</small>`
-    : old && !line.filled ? '<small>仅录工厂和型号</small>' : '';
-  const missing = empty => `<span class="desk-muted">${old && order.status === 'ready' ? '—' : empty}</span>`;
+    : state.simulated && basic ? '<small>仅录工厂和型号</small>' : '';
+  const missing = empty => `<span class="desk-muted">${basic ? '—' : empty}</span>`;
   const material = values.material ? escape(values.material) : missing('待选择');
   const color = values.color ? tone(values.color) + escape(values.color)
     : colorCode && kind !== 'old' ? warning('未知 ' + colorCode) : missing('待选择');
@@ -207,15 +212,13 @@ function lineItem(state, order, line, child) {
         <strong title="${escape(description)}">${sku(line)}</strong>
         <small>${escape(line.attributes || '购买属性未读取')}</small>
         ${!state.simulated && line.title ? `<small class="desk-title" title="${escape(line.title)}">${escape(line.title)}</small>` : ''}
-        ${!state.simulated && line.code ? `<small>原编码 ${escape(line.code)}</small>` : ''}
       </div>
     </div>
     <div data-label="生产型号" title="${escape([values.factory, ...issues].filter(Boolean).join(' · '))}">
       ${selectable(order) ? button('edit', model, `${attrs} aria-label="${escape(editLabel)}"${disabled(locked(state))}`, 'desk-value') : model}
       ${modelNote}
-      ${!state.simulated ? '<small>'+escape(values.factory ? '工厂 '+values.factory : '工厂待核对')+'</small>' : ''}
-      ${!state.simulated && !locked(state) && selectable(order) ? button('lookup', '核对目录', attrs, 'desk-link') : ''}
-      ${modelOnly && selectable(order) ? button('prepare-model', '仅补型号', attrs + disabled(locked(state)), 'desk-link') : ''}
+      ${!state.simulated ? '<small>'+escape(values.factory ? '工厂 '+values.factory : '工厂待匹配')+'</small>' : ''}
+      ${modelOnly && selectable(order) && state.selected.has(order.index) ? button('prepare-model', '仅补型号', attrs + disabled(locked(state)), 'desk-link') : ''}
     </div>
     <div data-label="材质">${material}</div>
     <div data-label="颜色">${color}</div>
@@ -238,13 +241,22 @@ function actions(state, order, editing) {
   if (status === 'pushed') return button('result', '查看结果', attrs, 'desk-link');
   if (editing) return button('cancel-edit', '收起' + icon('up'), target(index, state.editor.child) + disabled(state.busy), 'desk-link');
   if (!lines.length) return '—';
-  if (status === 'waiting') return button('push', '手动推单', target(index) + disabled(locked(state) || !state.canPush), 'desk-link');
+  const main = state.simulated ? 'desk-link' : 'desk-next';
+  if (status === 'waiting') return button('push', '手动推单', target(index) + disabled(locked(state) || !state.canPush), main);
   const child = Math.max(0, lines.findIndex(line => status === 'partial' ? line.kind === 'old' && !line.filled : line.issues?.length));
-  const caption = status === 'partial' ? '补齐资料' : status === 'review' ? editCaption(lines[child]) : '编辑';
-  const edit = button('edit', caption + icon('down'), target(index, child) + disabled(locked(state)), 'desk-link');
+  const editAttrs = target(index, child) + disabled(locked(state));
+  if (lines[child].checkSource && !order.matchNeeded) return button('inspect','核对多鸿原单',editAttrs,main);
+  const note = order.reason==='请人工核对订单备注';
+  const caption = status === 'partial' ? '补齐资料' : note ? '查看备注' : status === 'review' ? editCaption(lines[child]) : '编辑';
+  const edit = button('edit', caption + icon('down'), editAttrs, status==='partial'?main:'desk-link');
+  if (order.matchNeeded && state.canSave) {
+    return button('match-order', state.matching===index ? '匹配中…' : '匹配工厂和型号', attrs, main) +
+      button('edit', '查看详情', editAttrs, 'desk-link');
+  }
   const auto = state.autoPush && state.autoIds?.has(index);
-  const save = status === 'ready' && state.canSave ? button('save', auto ? '保存后自动推单' : '保存', attrs, 'desk-link') : '';
-  return edit + save;
+  const saveText = auto ? '保存后自动推单' : state.simulated ? '保存' : order.kind==='old' ? '保存工厂和型号' : '保存到多鸿';
+  const save = status === 'ready' && state.canSave ? button('save', saveText, attrs, main) : '';
+  return state.simulated ? edit + save : save + edit;
 }
 
 function orderRow(state, order) {
@@ -259,7 +271,8 @@ function orderRow(state, order) {
         ${lines.map((line, child) => lineItem(state, order, line, child)).join('') || '<span class="desk-amber">未读取到子单明细</span>'}
       </div>
       <div class="desk-status">
-        <span class="desk-badge tone-${tone}" title="${escape(reason)}">${icon(symbol)}${label}</span>
+        <span class="desk-badge tone-${tone}" title="${escape(reason)}">${icon(symbol)}${order.matchNeeded?'待匹配':label}</span>
+        ${!state.simulated && status==='review' && !order.matchNeeded && reason ? `<small>${escape(reason)}</small>` : ''}
       </div>
       <div class="desk-actions">${actions(state, order, editing)}</div>
     </div>
@@ -291,13 +304,13 @@ function editFields(editor, line, attrs) {
     </fieldset>`;
   }
   const complete = mode === 'complete';
-  return `<div class="desk-fields${complete ? ' is-complete' : ''}">
-    ${complete ? '' : `<label><span>工厂</span><input type="text"${field('factory')} value="${escape(factory)}"${factory ? ' readonly' : ''}></label>
+  return `<div class="desk-fields${complete ? ' is-complete' : editor.basicOnly ? ' is-basic' : ''}">
+    ${complete ? '' : `<label><span>工厂</span><input type="text"${field('factory')} value="${escape(factory)}"${factory || editor.lookupFactory ? ' readonly' : ''} placeholder="${editor.lookupFactory?'从多鸿匹配':''}"></label>
     <label><span>型号 <small>购买属性</small></span>
       <input type="text" list="desk-models" autocomplete="off"${field('model')} value="${escape(model)}">
       <datalist id="desk-models">${models.map(item => `<option value="${escape(item)}"></option>`).join('')}</datalist>
     </label>`}
-    ${editor.basicOnly ? '<span class="desk-muted">先保存工厂和型号，再补齐材质、颜色和图片名称。</span>' : `
+    ${editor.basicOnly ? '' : `
     <label><span>材质 <small class="desk-blue">${escape(line.matCode)}</small></span><select${field('material')}>${materials}</select></label>
     <label><span>颜色 <small class="desk-green">${escape(line.colorCode)}</small></span><select${field('color')}>${colors}</select></label>
     <label><span>图片名称 ${line.kind === 'new' ? '<small>SKU ID 前缀</small>' : ''}</span><input type="text" autocomplete="off"${field('design')} value="${escape(design)}"></label>
@@ -312,11 +325,15 @@ function editorPanel(state, order, line) {
   const attrs = target(index, child) + disabled(busy);
   const complete = mode === 'complete';
   const colorOnly = mode === 'review' && editCaption(line) === '补颜色';
-  const caption = complete ? '补齐资料' : mode === 'review' ? editCaption(line) : '核对匹配结果';
+  const notes = order.reason==='请人工核对订单备注';
+  const caption = complete ? '补齐资料' : notes ? '核对订单备注' : editor.basicOnly ? '核对工厂和型号' : mode === 'review' ? editCaption(line) : '核对匹配结果';
   const details = `第 ${child + 1} 条子单 · ${escape(values.factory)} · ${escape(values.model)} · ${escape(line.quantity ?? values.quantity)} 件`;
-  const errors = issues?.length ? issues : mode === 'review' ? line.issues?.length ? line.issues : [order.reason].filter(Boolean) : [];
+  const errors = (issues?.length ? issues : mode === 'review' ? line.issues?.length ? line.issues : [order.reason].filter(Boolean) : [])
+    .filter(issue=>!(editor.lookupFactory && issue==='请确认工厂'));
   const save = complete && state.canSave;
   const hint = save ? '这笔订单含旧链接。保存后，整单仍需手动推送。' : '仅修改本行草稿，保留原始 SKU ID。';
+  const lookup = editor.lookupFactory && !line.checkSource && !values.factory;
+  const applyCaption = save ? '保存资料' : state.simulated ? '应用到本行' : notes ? '我已核对备注' : '更新草稿';
   return `<section class="dh-desk-editor${colorOnly ? ' is-short' : ''}" aria-label="${caption}" tabindex="-1">
     ${picture(state, line, attrs, true)}
     <div class="desk-editor-body">
@@ -325,14 +342,17 @@ function editorPanel(state, order, line) {
         ${complete ? `<span>${details}</span>` : `<span>原始 SKU ID <strong>${sku(line)}</strong>${iconButton('copy', 'copy', '复制原始 SKU ID', attrs+disabled(!line.skuId&&!line.skuRaw))}</span>`}
         ${iconButton('cancel-edit', 'close', '关闭编辑', attrs)}
       </div>
+      ${!state.simulated && !complete ? `<p class="desk-source-detail">购买属性　<strong>${escape(line.attributes)}</strong>${line.code?'　·　原编码 '+escape(line.code):''}</p>` : ''}
+      ${!state.simulated && editor.basicOnly ? '<p>旧链接先保存工厂和型号，再补材质、颜色和图片名称，最后手动推单。</p>' : ''}
       ${errors?.length ? `<p class="desk-amber" role="alert">${icon('alert')}${escape(errors.join(' · '))}</p>` : ''}
       ${editFields(editor, line, attrs)}
       <div class="desk-editor-actions">
         ${complete || colorOnly ? `<span>${icon('info')} ${hint}</span>` :
           button('restore', icon('refresh') + '恢复匹配值', attrs, 'desk-link') + (editor.basicOnly ? '' : button('gallery', icon('photo') + '从图库选择', attrs, 'desk-link'))}
-        ${!state.simulated ? button('lookup', '核对目录', attrs, 'desk-link') + button('inspect', '核对多鸿原单', attrs, 'desk-link') : ''}
+        ${!state.simulated && !line.checkSource ? (lookup ? '' : button('lookup', '核对目录', attrs, 'desk-link')) + button('inspect', '核对多鸿原单', attrs, 'desk-link') : ''}
         ${button('cancel-edit', '取消', attrs, 'desk-link')}
-        ${button('apply', icon('tick') + (save ? '保存资料' : '应用到本行'), attrs, 'primary')}
+        ${line.checkSource ? button('inspect','核对多鸿原单',attrs,'primary') :
+          lookup ? button('lookup', '匹配工厂和型号', attrs, 'primary') : button('apply', icon('tick') + applyCaption, attrs, 'primary')}
       </div>
     </div>
   </section>`;
@@ -444,10 +464,13 @@ function empty(state) {
 export function renderDesk(state) {
   const displayed = state.confirm || state.visible;
   const issue = Array.isArray(state.issue) ? state.issue.join(' ') : state.issue;
-  return `<div class="dh-desk" aria-busy="${Boolean(state.busy)}">
+  const live = !state.simulated && state.snapshot?.nativeDesk;
+  return `<div class="dh-desk${live?' is-native':''}" aria-busy="${Boolean(state.busy)}">
     ${toolbar(state)}
     <section class="desk-panel" aria-label="订单列表">
       ${filters(state)}
+      ${live && state.canSave && state.orders.some(o=>o.hasOld) && !state.confirm && !issue ?
+        '<div class="desk-guide"><strong>旧链接</strong><span>① 匹配并保存工厂和型号</span><span>② 补齐材质、颜色、图片名称</span><span>③ 手动推单</span></div>' : ''}
       ${issue ? `<div class="desk-error" role="alert">${icon('alert')}${escape(issue)}</div>` : ''}
       ${selection(state)}
       <div class="dh-desk-scroll" tabindex="0" role="region" aria-label="订单和子单">

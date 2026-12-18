@@ -31,7 +31,7 @@ export function nativeOrderSource(request) {
     check:(connection,operation)=>request('deskVerify',{connection,operation}),
     pending:async()=> (await request('pendingModels')).pending,
     lookup:(connection,order,line)=>request('lookupModel',{connection,shop:order.shop,orderId:order.id,
-      skuId:line.skuId,productId:line.productId,lineIndex:order.lines.indexOf(line)}),
+      skuId:line.skuId,productId:line.productId,lineIndex:order.lines.indexOf(line),proof:order.deskProof}),
     inspect:(connection,order)=>request('inspectOrder',{connection,orderId:order.id,shop:order.shop})
   };
 }
@@ -219,6 +219,12 @@ export function mountDuohongWorkspace(host, options={}) {
       },{refresh:true,reset:name!=='refresh'});
     }
     if (name==='prepare-model') return run(()=>prepare(index,child));
+    if (name==='match-order') {
+      state.matching=index;
+      return run(async()=>{
+        try { await session.matchOrder(index); } finally { state.matching=null; }
+      },{focus:'.desk-order[data-index="'+index+'"] .desk-actions button:first-child'});
+    }
     if (name==='lookup') return run(()=>session.lookup(index,child));
     if (name==='check-selection') return run(()=>session.checkSelection());
     if (name==='inspect') return run(async()=>{

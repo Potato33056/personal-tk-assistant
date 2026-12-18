@@ -1,4 +1,4 @@
-import {matchSkuLine, completionIssues} from './duohong-sku.js';
+import {matchSkuLine, completionIssues, isLegacyReference} from './duohong-sku.js';
 
 export const orderKey = order => JSON.stringify([order.shop, order.id]);
 export const orderScope = snapshot => snapshot.accountScope || snapshot.connection.scope;
@@ -36,7 +36,10 @@ export function describeOrder(snapshot, index, {edits = {}, lookups = {}, pendin
       problems.unshift('保存的资料与复核结果不符');
     if (line.confirmed === 'full') problems.push(...completionIssues(values, {availableModels}));
     const changed = fields.some(k => Object.hasOwn(edits[i] || {}, k) && values[k] !== line.values?.[k]);
-    return {...line, kind, values, issues:[...new Set(problems)], candidates,
+    const needsLookup = match.needsFactory && !!candidates.length && !line.skuIssue && !!line.skuId;
+    const checkSource = !!snapshot.nativeDesk && match.needsFactory && !candidates.length && isLegacyReference(line);
+    if (checkSource) problems.unshift('请在多鸿核对购买属性和工厂');
+    return {...line, kind, values, issues:[...new Set(problems)], candidates, needsLookup, checkSource,
       matCode:parsed.matCode, colorCode:parsed.colorCode, changed, filled:line.confirmed === 'full' && !changed};
   });
   const types = new Set(lines.map(line => line.kind));
@@ -55,7 +58,10 @@ export function describeOrder(snapshot, index, {edits = {}, lookups = {}, pendin
     source.pushed || snapshot.status === '已推工厂' ? 'pushed' :
     reason || !(snapshot.status==='待审核'||snapshot.status==='待推送'&&complete) ? 'review' :
       complete ? 'waiting' : basicSaved ? 'partial' : 'ready';
-  return {...source, lines, kind, hasOld, index, status, view:viewBinding(snapshot), reason:reason ||
+  const matchNeeded = !!snapshot.nativeDesk && status==='review' && unique && !!source.shop && !!source.id &&
+    snapshot.status==='待审核' && source.status==='已付款' && factories.size<=1 &&
+    lines.some(l=>l.needsLookup);
+  return {...source, lines, kind, hasOld, index, status, matchNeeded, view:viewBinding(snapshot), reason:reason ||
     (status === 'review' ? '请在待审核页核对生产资料' : ''), revision:orderRevision(source)};
 }
 

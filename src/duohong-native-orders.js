@@ -1,4 +1,4 @@
-import {matchSkuLine, completionIssues, parseSkuId, sheetColor} from './duohong-sku.js';
+import {matchSkuLine, completionIssues, parseSkuId, sheetColor, isLegacyReference} from './duohong-sku.js';
 
 const ledgerKey='duohong.orders.ledger.v1';
 const parentKey=(scope,order)=>JSON.stringify([scope,order.shop,order.id]);
@@ -301,6 +301,12 @@ export function createNativeOrders(storage) {
         '子单保存范围与原始 SKU 不一致。');
       const base=valuesOf(before),values={...base,...patch};
       requireThat(!base.factory || values.factory===base.factory,'工厂已变化，请重新核对。');
+      // A platform reference carries no proof of an existing production model.
+      // Preserve any different value the editor reveals after matching.
+      if (isLegacyReference(line) && basic) {
+        requireThat(!base.model || values.model===base.model,
+          '多鸿已有其他型号。请先核对原单，未覆盖已有型号。');
+      }
       const automaticMatch=matchSkuLine(line,{factory:values.factory,availableModels:[values.model]});
       const changed=keys.some(k=>values[k]!==automaticMatch.values[k]);
       if (automatic) requireThat(!changed&&!automaticMatch.issues.length&&!verified,
@@ -358,7 +364,7 @@ export function createNativeOrders(storage) {
     if (eligible) eligible.proof=await proof(expected);
     return settle(book,entry,'verified','已逐项核对 '+entry.saved+' 条子单。');
   }
-  return {blocked,decorate,submit};
+  return {blocked,decorate,submit,proof};
 }
 
 export {targetOf};

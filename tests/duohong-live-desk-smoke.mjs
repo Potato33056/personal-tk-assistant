@@ -13,7 +13,7 @@ const executablePath = testChromeExecutable(path.resolve('reports'));
 const temp = await fs.mkdtemp(path.join(os.tmpdir(),'xinggui-duohong-live-'));
 const extension = path.join(temp,'extension');
 const errors = [], unexpected = [];
-const {fresh, old, mixed, arrival, ambiguous} = samples;
+const {fresh, old, mixed, arrival, ambiguous, oldPair, oldSuffix} = samples;
 
 async function install() {
   await fs.cp(build,extension,{recursive:true});
@@ -66,9 +66,17 @@ async function exercise(native, app) {
   const control = (order,name) => row(order).locator('.desk-actions [data-dh="' + name + '"]');
   const idle = () => app.locator('.dh-desk[aria-busy=false]').waitFor({timeout:180000});
   const log = () => native.evaluate(() => {
-    const {orders,opened,saves,pushes,confirmations,wrongActions} = window.erpFixture;
-    return {orders,opened,saves,pushes,confirmations,wrongActions};
+    const {orders,opened,saves,pushes,confirmations,wrongActions,cancelled,factorySelections,modelQueries} = window.erpFixture;
+    return {orders,opened,saves,pushes,confirmations,wrongActions,cancelled,factorySelections,modelQueries};
   });
+  const entryShot = async name => {
+    const directory = process.env.TK_DH_ENTRY_SHOTS?.trim();
+    if (!directory) return;
+    await fs.mkdir(directory,{recursive:true});
+    if (app.viewportSize()?.width < 1440) await app.setViewportSize({width:1440,height:900});
+    await row(oldPair).scrollIntoViewIfNeeded();
+    await app.screenshot({path:path.join(directory,name + '.png'),animations:'disabled',caret:'hide'});
+  };
   const refresh = async () => {
     await action('refresh').click();
     await idle();
@@ -280,10 +288,117 @@ async function exercise(native, app) {
   assert.equal(await action('auto-push').isChecked(),true);
   await assertUnchanged(pending);
   console.log('已核对空白待审核第一页的定时读单，仅开自动推单不会自行保存');
+
+  // Both old lines have the same opaque code. The other parent, with a
+  // suffixed code, must not take part in this parent's matching or save.
+  await action('auto-push').click({force:true});
+  await idle();
+  assert.equal(await action('auto-push').isChecked(),false);
+  assert.equal(await action('auto-save').isChecked(),false);
+  await append(oldPair,oldSuffix);
+  const beforeMatch = await log();
+  const models = ['苹果15','苹果14PRO'];
+  const children = oldPair.lines.map(line => line.child);
+  const items = row(oldPair).locator('.desk-item');
+  const codeTitle = item => item.locator('.desk-sku strong').getAttribute('title');
+  await checkStatus(oldPair,'待匹配');
+  await checkStatus(oldSuffix,'待匹配');
+  assert.equal(await items.count(),2);
+  for (const [i,line] of oldPair.lines.entries()) {
+    const item = items.nth(i);
+    assert.ok((await item.innerText()).includes(line.attributes));
+    assert.ok((await codeTitle(item)).includes(line.code));
+    assert.equal(await item.getByText(models[i],{exact:true}).count(),1);
+  }
+  assert.ok((await codeTitle(row(oldSuffix))).includes(oldSuffix.lines[0].code));
+  const match = control(oldPair,'match-order');
+  assert.equal(await match.count(),1);
+  assert.equal((await match.innerText()).trim(),'匹配工厂和型号');
+  assert.equal(await row(oldPair).locator('[data-dh=save]:enabled').count(),0);
+  await entryShot('01-before-match');
+  const size=app.viewportSize();
+  const theme=await app.evaluate(()=>[document.documentElement.dataset.xgTheme,document.documentElement.dataset.xgDensity]);
+  const layout=async (width,height,scheme,density)=>{
+    await app.setViewportSize({width,height});
+    await app.evaluate(([scheme,density])=>{
+      const data=document.documentElement.dataset;
+      if (scheme) data.xgTheme=scheme; else delete data.xgTheme;
+      if (density) data.xgDensity=density; else delete data.xgDensity;
+    },[scheme,density]);
+    const overflow=await app.evaluate(()=>[document.documentElement,...document.querySelectorAll(
+      '.main,.dh-desk,.desk-panel,.desk-head,.desk-filters,.desk-guide,.desk-footer,.dh-desk-editor,.dh-desk-scroll,.desk-next')]
+      .filter(el=>el.scrollWidth>el.clientWidth+2).map(el=>[el.className,el.clientWidth,el.scrollWidth]));
+    assert.deepEqual(overflow,[],[width,height,scheme,density].join('/'));
+  };
+  await control(oldPair,'edit').click();
+  const detail=row(oldPair).locator('.dh-desk-editor');
+  assert.equal(await detail.locator('[data-field=factory]').isEditable(),false);
+  assert.equal(await detail.locator('[data-field=model]').inputValue(),models[0]);
+  assert.equal(await detail.getByRole('button',{name:'匹配工厂和型号'}).count(),1);
+  assert.equal(await detail.locator('[data-dh=apply]').count(),0);
+  for (const args of [[1366,768,'dark','compact'],[1080,540,'light','compact'],[768,850,'dark','standard'],
+    [390,844,'light','standard'],[320,640,'dark','compact']]) await layout(...args);
+  await layout(size.width,size.height,...theme);
+  await detail.getByRole('button',{name:'取消',exact:true}).click();
+  await action('tab').and(app.locator('[data-value=review]')).click();
+  await match.click();
+  await idle();
+  assert.equal(await action('tab').and(app.locator('[data-value=all]')).getAttribute('aria-pressed'),'true');
+  await checkStatus(oldPair,'可录单');
+  const matched = await log();
+  assert.deepEqual(matched.opened.slice(beforeMatch.opened.length),children);
+  assert.deepEqual(matched.factorySelections.slice(beforeMatch.factorySelections.length),children);
+  assert.deepEqual(matched.modelQueries.slice(beforeMatch.modelQueries.length),children.map((child,i) => [child,models[i]]));
+  assert.deepEqual(matched.cancelled.slice(beforeMatch.cancelled.length),children);
+  assert.deepEqual(matched.orders,beforeMatch.orders);
+  assert.equal(await native.locator('.edit-trade-layer').count(),0);
+  await assertUnchanged(pending);
+  await entryShot('02-matched');
+
+  const savePair = control(oldPair,'save');
+  await savePair.click();
+  await app.locator('dialog[open] [data-confirm-save]').waitFor();
+  const details = await app.locator('dialog[open] tbody tr').evaluateAll(rows =>
+    rows.map(row => Array.from(row.cells,cell => cell.textContent.trim())));
+  assert.deepEqual(details,oldPair.lines.map((line,i) => [oldPair.shop,oldPair.id,line.sku,
+    '520005',models[i],'保留','保留','保留',String(line.quantity)]));
+  await app.keyboard.press('Escape');
+  await app.locator('dialog[open]').waitFor({state:'hidden'});
+  await assertUnchanged(matched);
+  assert.deepEqual((await log()).orders,beforeMatch.orders);
+  await savePair.click();
+  await confirm('save');
+  await checkStatus(oldPair,'待补齐');
+  assert.equal(await control(oldPair,'push').count(),0);
+  const saved = await log();
+  const writes = saved.saves.slice(matched.saves.length);
+  assert.deepEqual(writes.map(s => [s.id,s.changed]),children.map(child => [oldPair.id,[child]]));
+  for (const [i,write] of writes.entries()) {
+    assert.equal(saved.opened[write.opened],children[i],'each saved child must be reopened for verification');
+  }
+  assert.deepEqual(writes[0].lines[1],oldPair.lines[1]);
+  assert.deepEqual(writes[1].lines[0],writes[0].lines[0]);
+  assert.deepEqual(fields(saved,oldPair),oldPair.lines.map((line,i) => expected(line,models[i],'','',line.image)));
+  assert.deepEqual(saved.orders.find(order => order.id === oldSuffix.id),oldSuffix);
+  assert.deepEqual(saved.confirmations,beforeMatch.confirmations);
+  assert.deepEqual(saved.pushes,pending.pushes);
+  assert.deepEqual(saved.wrongActions,[]);
+  await entryShot('03-saved');
+  await action('tab').and(app.locator('[data-value=review]')).click();
+  await control(oldSuffix,'edit').click();
+  const single=row(oldSuffix).locator('.dh-desk-editor');
+  await single.locator('[data-dh=lookup]').click();
+  await idle();
+  assert.equal(await single.locator('[data-field=factory]').inputValue(),'520005');
+  await single.getByRole('button',{name:'取消',exact:true}).click();
+  assert.equal(await control(oldSuffix,'save').isEnabled(),true);
+  await assertUnchanged(saved);
+  assert.deepEqual((await log()).orders,saved.orders);
+  console.log('已核对双行旧链接的工厂和型号匹配、取消、逐行保存及原值保留');
   assert.deepEqual(errors,[]);
   assert.deepEqual(unexpected,[]);
-  console.log(JSON.stringify({simulated:true, passed:true, nativeSaves:pending.saves.length,
-    nativePushes:pending.pushes.length, retriedSubmissions:0, externalRequests:unexpected.length}));
+  console.log(JSON.stringify({simulated:true, passed:true, nativeSaves:saved.saves.length,
+    nativePushes:saved.pushes.length, retriedSubmissions:0, externalRequests:unexpected.length}));
 }
 
 let context, pages;
