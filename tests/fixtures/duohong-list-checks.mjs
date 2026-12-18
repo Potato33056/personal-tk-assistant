@@ -29,6 +29,9 @@ export async function checkListDrafts(app, native, reports) {
   }, nativeDesign);
   await app.setViewportSize({width:1600,height:1000});
   await app.goto(new URL('app.html?view=workbench-orders', app.url()).href);
+  await app.locator('.dh-desk[aria-busy=false]').waitFor();
+  assert.equal(await app.locator('.desk-order').count(),3);
+  await app.locator('[data-dh="legacy"]').click();
   const select = app.locator('[data-order-select]');
   const batch = app.locator('[data-duohong-action="batch-entry"]');
   const row = (order, child) => app.locator(`[data-order-line][data-index="${order}"][data-child="${child}"]`);
@@ -157,6 +160,7 @@ export async function checkListDrafts(app, native, reports) {
   await field(0,0,'material').fill('手填材质');
   await field(0,0,'color').fill('');
   await app.reload();
+  await app.locator('[data-dh="legacy"]').click();
   await row(0,0).waitFor();
   assert.equal(await material(0,0),'手填材质');
   assert.equal(await field(0,0,'color').inputValue(),'','an intentionally cleared field stays empty after reload');
