@@ -132,7 +132,7 @@ try{
   assert.ok(options.includes('R14 至 R15'));
   assert.ok(options.includes('R15 至 R16'));
   assert.ok(options.includes('R16 至 R17'));
-  const lastVersion=27;
+  const lastVersion=28;
   for(let v=17;v<lastVersion;v++){
     const label=`R${v} 至 R${v+1}`;
     assert.ok(options.includes(label));
