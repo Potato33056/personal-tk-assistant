@@ -373,3 +373,67 @@ User clarified that slash-separated purchase models denote compatibility. First 
 ### Status
 
 [OK] **Completed**
+
+
+## Session 14: 多鸿订单按原始 SKU 匹配与整单推送离线验证
+<!-- trellis-session: v=2 fp=f22bfc24b5faaf3d -->
+
+**Date**: 2026-12-17
+**Task**: 多鸿订单按原始 SKU 匹配与整单推送离线验证
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+0.2.118 订单分支新建单页工作台。按原始 SKU 区分新旧，混合单按行保存，含旧行整单手推。原生读单、订单核对、目录与单条型号确认保留，完整提交仅限隔离模拟。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `df62d0d` | feat(workbench): match Duohong SKU orders and rehearse whole-order dispatch |
+
+### Testing
+
+- [OK] 361 项相关离线测试和五组浏览器模拟通过。单文件试用页无外部请求。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 按项目进度 19 与 27 收集明确授权的原生图库、完整保存回读和逐单推送回执依据，不接入未核实写入。
+
+
+## Session 15: 多鸿 V6 单页原生保存与整单推送
+<!-- trellis-session: v=2 fp=fb9efc1339df673b -->
+
+**Date**: 2026-12-17
+**Task**: 多鸿 V6 单页原生保存与整单推送
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+已接入多鸿方式 1 录单、完整字段回读、整单推送和回执核查。用户指定的 Ego 登录页只查看控件，未勾单、保存或推单。真实操作由用户实测。
+
+### Main Changes
+
+- 按 SKU 区分新旧链接。自动开关默认关闭，旧单及混合单手补后手推。核对无键子单、颜色原文、账号和单单推送范围。旧回执保留。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6aece49` | feat(workbench): save and dispatch verified Duohong V6 orders |
+
+### Testing
+
+- [OK] 388 项 Node 测试通过。独立 MV3 验收模拟保存 6 次和推送 2 次，0 次重发，0 外部请求。原型号、图库、窄屏、双标签隔离回归通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户用 reports/dh-live-1217-01a282da/dist 在双开关关闭时先核实一笔真实订单的图库关联及回读，推单结果不明时只查不重发。

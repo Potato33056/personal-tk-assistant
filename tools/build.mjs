@@ -16,5 +16,7 @@ await fs.access(path.join(destination,'workbench-tabs.js'));
 for(const name of ['operations-bridge.js','operations-model.js','operations-summary-read.js','operations-summary-sync.js','operations-ui.js','operations-settings.js','operations-workspace.js','operations-workspace.css'])await fs.access(path.join(destination,name));
 for(const name of ['ui-theme.css','ui-appearance.js','ui-appearance-controls.js','ui-appearance-controls.css'])await fs.access(path.join(destination,name));
 for(const name of ['workbench-phone-models.js','workbench-shops.js','workbench-assets/phone-models.json'])await fs.access(path.join(destination,name));
+for(const name of ['duohong-native-orders.js','duohong-push-page.js'])await fs.access(path.join(destination,name));
+for(const name of ['desk.js','desk.css','desk-view.js','desk-panels.js','desk-panels.css','desk-session.js','demo.js','demo.png','sku.js','sku-data.js','order-flow.js'])await fs.access(path.join(destination,'duohong-'+name));
 for(const name of ['duohong-client.js','duohong-workspace.js','duohong-workspace.css','duohong-list-view.js','duohong-draft-match.js','duohong-bridge.js','duohong-page.js','duohong-model-page.js','duohong-auto-entry.js','duohong-library.js','duohong-vision.js','duohong-vision-worker.js','duohong-shell-geometry.js','duohong-shell-index.js','duohong-shell-trim.js','duohong-reference-photo.js','workbench-assets/shell-geometry.json'])await fs.access(path.join(destination,name));
 console.log('构建完成：'+destination);
