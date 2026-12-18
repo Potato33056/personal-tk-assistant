@@ -52,24 +52,40 @@ function penaltyRecords(shop) {
   return index;
 }
 export function linkedPenaltyId(shop,product,index=penaltyRecords(shop)) {
-  const id=product.penalty?.record_id;
+  const {penalty}=product,id=penalty?.record_id;
   const record=index.get(id);
   if(!record||!shop.key||product.key!==shop.key||!product.product_id)return null;
+  if(penalty.key!=null&&penalty.key!==shop.key||penalty.product_id!=null&&penalty.product_id!==product.product_id)return null;
   if(record.product_id!=null&&record.product_id!==''&&record.product_id!==product.product_id)return null;
   return id;
 }
+// The current snapshot can identify products directly. Supplemental media
+// only belongs to a unique ticket on this site, even in older snapshots.
+export function penaltyLookup(shop) {
+  const tickets=penaltyRecords(shop),productIds=new Set(),byRecord=new Map();
+  for(const ticket of tickets.values()) {
+    if(typeof ticket?.product_id==='string'&&ticket.product_id)productIds.add(ticket.product_id);
+  }
+  for(const link of Array.isArray(shop.penaltyProducts)?shop.penaltyProducts:[]) {
+    if(typeof link?.product_id!=='string')continue;
+    const id=linkedPenaltyId(shop,{key:shop.key,product_id:link.product_id,penalty:link},tickets);
+    if(!id)continue;
+    productIds.add(link.product_id);
+    if(!byRecord.has(id))byRecord.set(id,[]);
+    byRecord.get(id).push(link);
+  }
+  return {tickets,productIds,byRecord};
+}
+
 // A product search can still reach later tickets when the original has aged
 // out. The detail action always refers to the original, never a replacement.
-export function penaltyNavigation(shop,product) {
+export function penaltyNavigation(shop,product,lookups=new Map()) {
   const {key,product_id,penalty}=product;
   if(!penalty||!key||key!==shop.key||typeof product_id!=='string'||!product_id)
     return {record:null,searchable:false};
-  const index=penaltyRecords(shop);
-  const record=linkedPenaltyId(shop,product,index);
-  const searchable=index.get(record)?.product_id===product_id || !!shop.penaltyProducts?.some(link=>
-    link?.product_id===product_id && (link.key==null||link.key===key) &&
-    linkedPenaltyId(shop,{key,product_id,penalty:link},index));
-  return {record,searchable};
+  if(!lookups.has(shop))lookups.set(shop,penaltyLookup(shop));
+  const {tickets,productIds}=lookups.get(shop);
+  return {record:linkedPenaltyId(shop,product,tickets),searchable:productIds.has(product_id)};
 }
 export function penaltyProductsFor(shop,products,{demo=false}={}) {
   const index=penaltyRecords(shop),seen=new Set(),links=[];

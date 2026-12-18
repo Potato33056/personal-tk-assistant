@@ -2740,8 +2740,40 @@ try {
     await page.keyboard.press('Escape');
     await page.goBack();
     await shown(el('.product-actions a:focus').filter({hasText:'看违规记录'}));
-    delete state.catalog;
     checks.push('73、125、163、172 原判罚已移出，商品仍能查同站剩余工单，隔离异站同号，返回定位原入口');
+    const saved=state.shops;
+    try {
+      state.shops=structuredClone(saved);
+      const current=state.shops.find(site=>site.key===key);
+      const [same,other]=current.snapshot.violations.records;
+      same.product_id=product_id;
+      current.penaltyProducts=[
+        {key:second.key,record_id,product_id,title:'异站同号商品',image_url:penaltyImage},
+        {key:second.key,record_id:other.record_id,product_id,title:'另一店的补查'}
+      ];
+      await page.reload();
+      await shown(link);
+      assert.equal(await el('.product-actions [data-ops-record]').count(),0);
+      await link.click();
+      await expectPath('/tk/violations',{shop:key,keyword:product_id});
+      await shown(record(first));
+      assert.equal(await el('[data-ops-record]').count(),1);
+      await record(first).click();
+      await shown(activeDialog().getByText('违规商品 ID',{exact:true}));
+      await shown(activeDialog().getByText(product_id,{exact:true}));
+      assert.doesNotMatch(await activeDialog().innerText(),/异站同号商品|另一店的补查/);
+      assert.equal(await activeDialog().locator('[data-penalty-image]').count(),0);
+      await capture('penalty-direct-id');
+      await page.keyboard.press('Escape');
+      await page.goBack();
+      await shown(el('.product-actions a:focus').filter({hasText:'看违规记录'}));
+      checks.push('73、93、125、163、172 原单移出后仍可按新单商品号搜索，错站旧图不进入搜索或抽屉');
+    } finally {
+      delete state.catalog;
+      state.shops=saved;
+    }
+    await page.goto(origin+'/tk');
+    await shown(workspace);
   }
   await open('/tk');
   await el('[data-ops-due="3"]').click();

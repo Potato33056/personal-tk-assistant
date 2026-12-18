@@ -244,7 +244,8 @@ test('125/163/172 exact site and ticket; duplicate, unsupported and conflicting 
     assert.deepEqual(penaltyProductsFor(other,[product]),[]);
   }
   const wrong=[...['12345','x'.repeat(6),'1'.repeat(33),Number(item.product_id)].map(product_id=>({...product,product_id})),
-    {...product,penalty:{record_id},samples:[item]},{...product,penalty:null},{...product,key:'B'}];
+    {...product,penalty:{record_id},samples:[item]},{...product,penalty:null},{...product,key:'B'},
+    {...product,penalty:{...product.penalty,key:'B'}},{...product,penalty:{...product.penalty,product_id:'999999999999999998'}}];
   assert.deepEqual(penaltyProductsFor(shop,wrong),[]);
   const examples=demoShops(now),demo=demoCatalog(examples,now);
   assert.equal(examples.flatMap(site=>penaltyProductsFor(site,demo.products,{demo:true})).length,7);
@@ -289,6 +290,30 @@ test('73/125/163/172 retain the product search when only a later verified ticket
     assert.doesNotMatch(invalid,/看违规记录|data-ops-record/);
   assert.match(paint([{record_id:primary.record_id}],[]),/data-ops-record=.*>看违规记录<\/button>/);
   assert.match(paint([{record_id:primary.record_id,product_id}],[]),/>查看详情<\/button>/);
+  // A later ticket may already identify the product and need no media lookup.
+  const direct={...ticket,product_id};
+  const later=paint([direct],[]);
+  assert.ok(later.includes('>看违规记录</a>'));
+  assert.doesNotMatch(later,/data-ops-record/);
+  for(const rows of [[direct,direct],[{...direct,product_id:product_id.slice(1)}],[{object_id:product_id,record_id:'123'}]])
+    assert.doesNotMatch(paint(rows,[]),/看违规记录|data-ops-record/);
+  const onlyLater={...shop,snapshot:{violations:{records:[direct]}}};
+  assert.deepEqual(websiteScope([onlyLater,{...onlyLater,key:'B'}],target,now).rows.map(r=>r.record),[direct]);
+});
+
+test('73/93/125 malformed or obsolete supplemental links cannot match a different store or an ambiguous ticket',()=>{
+  const product_id=item.product_id;
+  const ticket={record_id:'1001'},link={record_id:'1001',product_id,title:'证据'};
+  const filter=(links,records=[ticket])=>{
+    const store={key:'A',region:'TH',name:'模拟',snapshot:{violations:{records}},penaltyProducts:links};
+    return websiteScope([store],{page:'violations',shop:'A',keyword:product_id},now).total;
+  };
+  assert.equal(filter([link]),1);
+  assert.equal(filter([{...link,key:'A'}]),1);
+  assert.equal(filter([{...link,key:'B'}]),0);
+  assert.equal(filter([link],[ticket,ticket]),0);
+  assert.equal(filter([link],[{...ticket,product_id:'999999999999999998'}]),0);
+  assert.equal(filter([null,{...link,product_id:null}]),0);
 });
 
 test('164/173 country of a comparison ticket never supplies the coverage of a brand match',()=>{

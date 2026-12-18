@@ -7,6 +7,7 @@ import {healthScore,reviewReplyState,uniqueRecords} from './web-metrics.js';
 import {badge,when} from './web-table.js';
 import {deadlineStamp, deadlineText} from './web-charts.js';
 import {picture} from './web-products.js';
+import {penaltyLookup} from './web-product-model.js';
 import {violationCategory,violationTypeText} from './web-violation-groups.js';
 
 const recent = (rows,key) => [...rows].sort((a,b) => operationsTimestamp(b[key]) - operationsTimestamp(a[key]));
@@ -390,7 +391,7 @@ export function handleDetails(host,scope,button) {
   if (opsRecord) {
     const record = records(shop,'violations').find(r=>String(r.record_id) === opsRecord);
     if (record) {
-      const products=(shop.penaltyProducts||[]).filter(p=>p.record_id===record.record_id);
+      const products=shop.penaltyProducts?.length?penaltyLookup(shop).byRecord.get(record.record_id)||[]:[];
       const dialog = openDialog(host,button,'违规详情',violation(shop,record,scope,products),'violation');
       suggestionContent(dialog.querySelector('.web-advice'),record.suggestion || '');
       for(const zoom of dialog.querySelectorAll('[data-penalty-image]')) {

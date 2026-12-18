@@ -106,10 +106,10 @@ function reasons(p,i) {
     ${labels.length?'<div>'+(p.penalty?'比对还发现疑似侵权':'比对疑似侵权')+'</div>'+labels.join(' '):''}
     ${p.samples.length||p.penalty?`<button type="button" data-product="evidence" data-item="${i}">${caption}</button>`:''}</div>`;
 }
-function actions(p,shop,demo) {
+function actions(p,shop,demo,lookups) {
   const sample=p.previewOnly===true;
   const edit=!demo && !sample && p.removed===false && /^\d+$/.test(p.product_id) && /^[A-Z]{2}$/.test(shop.region);
-  const {record,searchable}=penaltyNavigation(shop,p);
+  const {record,searchable}=penaltyNavigation(shop,p,lookups);
   return `<div class="product-actions">${edit?`<a href="https://seller.tiktokshopglobalselling.com/product/edit/${p.product_id}?shop_region=${shop.region}" target="_blank" rel="noopener noreferrer">去 TikTok 处理 ↗</a>`:
     sample&&!p.removed?'<small>本机模拟商品</small>':demo&&!p.removed?'<button type="button" data-product="demo">去 TikTok 处理 ↗</button>':''}
     ${p.removed===true?'<small>已下架，无需处理</small>':''}
@@ -129,13 +129,14 @@ function products(scope) {
   const controls=`<div class="catalog-toolbar">${counters}${filters(scope,'搜索标题 / 商品 ID / 备注',
     (all?'':select('level','按风险等级筛选',[['','全部等级'],['high','高风险'],['medium','中风险']],v.level))+
       shopPicker(scope.demo?shops.filter(s=>!s.shelved):shops,v.shop))}</div>`;
+  const lookups=new Map();
   const rows=c.visible.flatMap((p,i)=>{
     const shop=shops.find(s=>s.key===p.key);
     if(!shop)return [];
     const status=tag(state(p),p.removed===false&&p.catalog?'good':'');
     return [`<tr><td>${cell(p,i)}</td><td>${shopButton(shop)}<small>${e(regionName(shop))}</small></td>
       ${all?`<td>${price(p)}</td><td>${status}</td><td>${fingerprintBadge(p)}</td><td>${when(p.create_time)}</td>`:
-        `<td>${p.level==='high'?tag('高风险','danger'):p.level==='medium'?tag('中风险','warning'):'—'}</td><td>${reasons(p,i)}</td><td>${status}</td><td>${actions(p,shop,scope.demo)}</td>`}</tr>`];
+        `<td>${p.level==='high'?tag('高风险','danger'):p.level==='medium'?tag('中风险','warning'):'—'}</td><td>${reasons(p,i)}</td><td>${status}</td><td>${actions(p,shop,scope.demo,lookups)}</td>`}</tr>`];
   });
   return `<div class="catalog-title">${tabs}<span>${all?'在卖家中心用插件打开商品管理，按完整读取结果更新。':'平台判罚与比对提示分开显示。未取得检测结果的商品不计为已检测。'}</span></div>
     ${c.history?'<p class="ops-notice">该店已搁置，当前查看历史记录，不计入在用店铺统计。</p>':all?sites(scope):riskHead(scope)}

@@ -5,7 +5,7 @@ import {healthCountryName} from '../src/shop-health-model.js';
 import {hasOperatingLabels, healthScore, lastSync, linkCount, orderLimits, storeLabels, syncAge, webMetrics} from './web-metrics.js';
 import {depositRow, financeScope} from './web-money.js';
 import {demoFinanceScope,demoRates} from './web-demo-finance.js';
-import {catalogPageSizes} from './web-product-model.js';
+import {catalogPageSizes,penaltyLookup} from './web-product-model.js';
 import {isSevere,matchesPenalty,violationCategory} from './web-violation-groups.js';
 export {isSevere,matchesPenalty,punishments} from './web-violation-groups.js';
 
@@ -159,9 +159,8 @@ function filterViolations(metrics, view, now, demo) {
     if(contains(term, [r.type, r.violation_type, r.reason, r.product_id, r.record_id]) ||
         contains(term,[violationCategory(r)]))return true;
     if(r.product_id || !shop.penaltyProducts?.length)return false;
-    if(!matches.has(shop))matches.set(shop,new Set(shop.penaltyProducts
-      .filter(p=>contains(term,[p.product_id])).map(p=>p.record_id)));
-    return matches.get(shop).has(r.record_id);
+    if(!matches.has(shop))matches.set(shop,penaltyLookup(shop).byRecord);
+    return matches.get(shop).get(r.record_id)?.some(p=>contains(term,[p.product_id]));
   });
   const byDeadline = view.sort === 'deadline';
   const byCreation=sortBy(rows,row=>time(row.record,'create_time') || null,byDeadline?'desc':view.direction);

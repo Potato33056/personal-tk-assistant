@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-18 判罚商品。** [同店商品反查](notes/operations-same-account-handoff.md#ops-penalty-links-check)可用当前工单自身的商品号。搜索和抽屉一并核对店铺和工单归属。同一工单可关联多件商品。原单移出后不能用其他单代开详情。
+
 **2026-12-18 健康与评价。** [卡片和明细保留当前店铺筛选](notes/operations-same-account-handoff.md#ops-health-link-scope)。用户已确认这里与官网演示的跳转有差异。模拟违规样表按生效的明细范围生成。原版文件和真实账号行为仍按[未结清单](notes/operations-open.md)核实。
 
 [双机分项保存及最终验收安排](notes/ui-acceptance-checklist.md#ops-metrics-observed)。运营中心 146 项完成，60 项未结。所有长测已暂停，统一移至最终验收。继续使用 R32 时无需启动联测工具。
