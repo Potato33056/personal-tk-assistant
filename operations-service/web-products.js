@@ -107,10 +107,11 @@ function reasons(p,i) {
     ${p.samples.length||p.penalty?`<button type="button" data-product="evidence" data-item="${i}">${caption}</button>`:''}</div>`;
 }
 function actions(p,shop,demo) {
-  const edit=!demo && p.removed===false && /^\d+$/.test(p.product_id) && /^[A-Z]{2}$/.test(shop.region);
+  const sample=p.previewOnly===true;
+  const edit=!demo && !sample && p.removed===false && /^\d+$/.test(p.product_id) && /^[A-Z]{2}$/.test(shop.region);
   const {record,searchable}=penaltyNavigation(shop,p);
   return `<div class="product-actions">${edit?`<a href="https://seller.tiktokshopglobalselling.com/product/edit/${p.product_id}?shop_region=${shop.region}" target="_blank" rel="noopener noreferrer">去 TikTok 处理 ↗</a>`:
-    demo&&!p.removed?'<button type="button" data-product="demo">去 TikTok 处理 ↗</button>':''}
+    sample&&!p.removed?'<small>本机模拟商品</small>':demo&&!p.removed?'<button type="button" data-product="demo">去 TikTok 处理 ↗</button>':''}
     ${p.removed===true?'<small>已下架，无需处理</small>':''}
     ${searchable?`<a href="${link('violations',{shop:shop.key,keyword:p.product_id})}">看违规记录</a>`:''}
     ${record?`<button type="button" data-ops-record="${e(record)}" data-ops-store="${e(shop.key)}">${searchable?'查看详情':'看违规记录'}</button>`:''}</div>`;

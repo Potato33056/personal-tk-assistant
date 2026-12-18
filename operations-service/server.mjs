@@ -241,7 +241,7 @@ function sellerIdentity(value) {
   return {...shop, bindingKey: sellerGrant(value.bindingKey) ? value.bindingKey : operationsShopKey(shop)};
 }
 
-function passwordHash(password, salt = token(16)) {
+export function passwordHash(password, salt = token(16)) {
   return salt + ':' + scryptSync(password, salt, 64).toString('hex');
 }
 
@@ -345,7 +345,7 @@ async function csvBindings(db,page,params,digest,at) {
   return JSON.stringify(rows);
 }
 
-export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false, csvSample, sampleSheetKeys}) {
+export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false, csvSample, sampleSheetKeys, previewCatalog}) {
   await db.exec(schema);
   const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
   if(localMarkers)await db.exec(markerSchema);
@@ -373,8 +373,6 @@ export async function createOperationsService({db, webOrigin, username, password
   const published=localPublishing&&campaigns?publicationDirectory(sampleAuthors()):null;
   const studio=campaigns?createAdStudio(campaigns,now(),published):null;
   const rules=studio?createRuleSamples(campaigns,studio,now(),adAccess):null;
-  const ruleCleanup=rules?setInterval(()=>rules.expire(now()),3600000):null;
-  ruleCleanup?.unref();
   if (username && password) {
     await db.query('INSERT INTO operations_owner (singleton, username, password_hash) VALUES (1, $1, $2) ON CONFLICT DO NOTHING',
       [username, passwordHash(password)]);
@@ -411,6 +409,15 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
   ].map(async ([route, file, type]) => [route, {data: await readFile(new URL(file, import.meta.url)), type}])));
+  const localSuite=localMarkers&&localPublishing&&selection&&campaigns&&sheetSites&&typeof previewCatalog==='function';
+  if(localSuite){
+    const shell=assets.get('/');
+    shell.data=Buffer.from(shell.data.toString()
+      .replace('<span>网页已登录</span>','<span>本机模拟 · 已登录</span>')
+      .replace('使用插件里的星轨账号，查看各店已同步的数据。','请填写启动窗口里的本次密码。此入口仅使用本机模拟店。')
+      .replace('name="username" autocomplete="username"',()=>'name="username" value="'+operationsEscape(username)+'" readonly autocomplete="off"')
+      .replace('autocomplete="current-password"','autocomplete="off"'));
+  }
   const site=publicPluginSite(pluginSite);
   if(site) {
     const shell=assets.get('/');
@@ -704,7 +711,10 @@ export async function createOperationsService({db, webOrigin, username, password
         if(pathname==='/api/v1/publishing/connection')publisherChanges.set(result.key,++publisherRevision);
         return json(200,result);
       }
-      if(pathname==='/api/v1/products')return await replyRead(productPage(db,input));
+      if(pathname==='/api/v1/products'){
+        const result=productPage(db,input);
+        return await replyRead(localSuite&&input?.page==='products'?result.then(previewCatalog):result);
+      }
       if(pathname==='/api/v1/device/products/risks')return await replyRead(badgeRows(db,input));
       if(/^\/api\/v1\/keywords\/(add|remove|import)$/.test(pathname)){
         return json(200,await saveWithSession(tx=>changeKeyword(tx,pathname.split('/').pop(),input,now)));
@@ -960,12 +970,18 @@ export async function createOperationsService({db, webOrigin, username, password
       if (!res.headersSent) json(error.status || 500, {error: error.status ? error.message : '运营中心暂时无法处理请求。'});
     }
   };
-  return tls ? createHttpsServer({minVersion: 'TLSv1.2', ...tls}, handle) : createHttpServer(handle);
+  const server=tls ? createHttpsServer({minVersion: 'TLSv1.2', ...tls}, handle) : createHttpServer(handle);
+  if(rules){
+    const cleanup=setInterval(()=>rules.expire(now()),3600000);
+    cleanup.unref();
+    server.once('close',()=>clearInterval(cleanup));
+  }
+  return server;
 }
 
 const closeServer = server => new Promise((done, reject) => server.close(error => error ? reject(error) : done()));
 
-async function lockDatabaseDirectory(directory) {
+export async function lockDatabaseDirectory(directory) {
   // The listener belongs to the process and the OS releases it even after a forced stop.
   const windows = process.platform === 'win32';
   const key = hash(windows ? directory.toLowerCase() : directory);
@@ -999,7 +1015,7 @@ async function openDatabase(env) {
   return {db: {
     exec: sql => pool.query(sql),
     query: (sql, args) => pool.query(sql, args),
-    close: () => {clearInterval(ruleCleanup);return pool.end();},
+    close: () => pool.end(),
     async transaction(run) {
       const client = await pool.connect();
       try {
