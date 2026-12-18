@@ -20,12 +20,13 @@ export const listSizes = [pageSize,50,100];
 const common = ['keyword', 'region', 'status'];
 const finance = ['shop','currency','closed','shelf','sort','size'];
 const sortable = ['sort','direction','size'];
-const fields = {home:[...common,'groupSort','groupDirection'], intro:[], shops:[...common,'shop','tag','shelved','sync',...sortable], health:[...common,'shop','unreplied','kind',...sortable],
+const healthScope=['unreplied','storeKind'];
+const fields = {home:[...common,'groupSort','groupDirection'], intro:[], shops:[...common,'shop','tag','shelved','sync',...sortable,...healthScope], health:[...common,'shop','unreplied','kind',...sortable],
   deposits:[...finance,'issue','withdraw','direction','groupSort','groupDirection'], funds:finance,
   products:['keyword','shop','tab','penalized','include','removed','level',...sortable],
   keywords:['keyword','audience','audit','size'],'penalty-library':['keyword','region','status',...sortable],
   selection:[],ads:['advertiser','hang'],'ads/rules':[],'ads/publish':['tab'],'ads/bc':[],
-  violations:[...common,'shop','period','appeal','dueDays','dueSoon','kind','reason','punishment',...sortable,'storeQuery','unreplied','storeKind']};
+  violations:[...common,'shop','period','appeal','dueDays','dueSoon','kind','reason','punishment',...sortable,'storeQuery',...healthScope]};
 const day = 86400000;
 const paramName = key => key === 'period' ? 'days' : key;
 export const appealOptions = ['未申诉','申诉中','申诉成功','申诉失败（可再申诉）','申诉失败（不可再申诉）','已过期','无需申诉'];

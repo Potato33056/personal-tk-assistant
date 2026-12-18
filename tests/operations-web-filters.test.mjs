@@ -260,6 +260,53 @@ test('severe violations exclude negated types, raw codes and matches found only 
   assert.deepEqual(ids(scope(shops, 'violations', {...query, punishment:'冻结'})), []);
 });
 
+// Exercise the rendered href, URL field allowlist and destination together.
+function followCards(shops,query) {
+  const source=scope(shops,'health',query);
+  const html=renderWebsite(source,{});
+  const cards=new Map();
+  for(const [,href,label] of html.matchAll(/<a class="ops-panel ops-stat overview-tile"[^>]*href="([^"]+)"[^>]*>\s*<span>.*?<span>([^<]+)<\/span>/g)) {
+    const url=new URL(href.replaceAll('&amp;','&'),'https://example.test');
+    cards.set(label,websiteScope(shops,readView(url),now));
+  }
+  assert.equal(cards.size,6);
+  return label=>cards.get(label);
+}
+
+test('health cards keep a store group distinct from ticket severity, including pending replies and banned stores',()=>{
+  const reviews=[{review_time:now,is_replied:false}];
+  const violations=[{record_id:'v',type:'严重违规',appeal_status:1,appeal_deadline:now+day},
+    {record_id:'w',type:'一般违规',appeal_status:1,appeal_deadline:now+day*10}];
+  const closed={name:'东岸 & 西岸',status:3,reviews,violations};
+  const a=shop('101',closed);
+  const shops=[a,shop('102',{...closed,reviews:[]}),shop('103',{...closed,violations:violations.slice(1)}),
+    shop('104',{...closed,ignored:true}),shop('105',{...closed,name:'北岸'}),shop('101',{...closed,region:'TH'}),
+    shop('106',{...closed,shelved:true})];
+  const query={kind:'severe',unreplied:'1',keyword:'东岸 &',region:'SG',index:2};
+  const card=followCards(shops,query);
+  for(const label of ['违规记录','待处理违规','严重违规','临期申诉','已封店','未回复差评']){
+    const result=card(label);
+    assert.deepEqual([...new Set(result.rows.map(row=>(row.shop||row).key))],[a.key],label);
+    assert.equal(result.view.index,1);
+  }
+  assert.equal(card('已封店').total,1);
+  assert.match(renderWebsite(card('已封店'),{}),/只看有未回复差评的店。只看有严重违规的店/);
+  assert.equal(card('未回复差评').total,1);
+  assert.deepEqual(ids(card('待处理违规')),['v','w']);
+  assert.deepEqual(ids(card('严重违规')),['v']);
+  assert.deepEqual(ids(card('临期申诉')),['v']);
+  assert.deepEqual(ids(card('违规记录')),['v','w']);
+  const history=followCards(shops,{shop:shops.at(-1).key,kind:'severe'});
+  assert.deepEqual(history('已封店').rows,[shops.at(-1)]);
+  assert.equal(history('已封店').view.shelved,'1');
+  assert.equal(history('违规记录').history,true);
+  assert.equal(history('临期申诉').total,0);
+  for(const key of ['101','gone']){
+    const missing=followCards(shops,{shop:key});
+    for(const label of ['已封店','临期申诉','未回复差评'])assert.equal(missing(label).total,0);
+  }
+});
+
 test('unreplied links select only stores with explicit replies pending within 30 days', () => {
   const pending = {review_time:(now - 30 * day) / 1000, is_replied:false};
   const replied = {review_time:now, is_replied:true};

@@ -2,6 +2,8 @@
 
 [总览、菜单、证据和顺序](operations-inventory.md) · [含一期进度的总表](operations-inventory.xlsx) · [一期 01～95](operations-phase1-progress.md#逐项进度)
 
+[第一百零七批](operations-phase1-progress.md#review-health-link-scope)复核健康、封店与违规记录联动。用户确认保留店铺筛选，模拟样表以明细生效范围为准。
+
 [第一百零六批](operations-phase1-progress.md#review-metrics-observed)核对两台电脑同一模拟店的观察时间、旧回执和新金额。129 已完成，原服务留存仍见 94、154。128 单独验收退避和恢复。
 
 [第一百零四批](operations-phase1-progress.md#review-original-evidence)关联 154、181、206。复核[原版依据与缺口](operations-original-evidence.md)，本地商城采集表与云端榜单分开验收，保留资金换汇和逐项删除的原始待核记录。

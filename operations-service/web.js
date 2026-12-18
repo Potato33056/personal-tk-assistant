@@ -606,7 +606,7 @@ host.addEventListener('submit', event => {
   }
   fields.size=scope.view.size;
   // The shop menu pins a site that is independent of the editable search text.
-  if (page === 'shops') Object.assign(fields,{shop:scope.view.shop,shelved:scope.view.shelved,sort:scope.view.sort});
+  if (page === 'shops') Object.assign(fields,{shop:scope.view.shop,shelved:scope.view.shelved,sort:scope.view.sort,unreplied,storeKind});
   if (page === 'violations') Object.assign(fields,{storeQuery,unreplied,storeKind});
   if (fields.dueDays && !fields.sort && fields.dueDays!==scope.view.dueDays) fields.sort = 'deadline';
   if(page==='violations'&&!fields.dueDays)fields.dueSoon=scope.view.dueSoon;

@@ -28,9 +28,11 @@ function metricsBar(scope) {
   const emptyDemo=scope.demo && !stores.length;
   const value=n=>emptyDemo?0:n;
   const source = eligible(stores);
-  const shopFilters = {shop:v.shop, region:v.region, status:v.status, keyword:v.keyword};
-  const toViolations = {shop:v.shop, region:v.region, status:v.status, unreplied:v.unreplied,
-    storeQuery:v.page === 'violations' ? v.storeQuery : v.keyword, storeKind:v.page === 'health' ? v.kind : v.storeKind};
+  // A group of stores with severe tickets can also have ordinary tickets.
+  // Carry the store constraints separately from the destination record filter.
+  const sites={shop:v.shop,region:v.region,status:v.status,unreplied:v.unreplied,storeKind:health?v.kind:v.storeKind};
+  const shopFilters={...sites,keyword:v.keyword,shelved:scope.history?'1':v.shelved};
+  const toViolations={...sites,storeQuery:health?v.keyword:v.storeQuery};
   const due = n => link('violations', {...toViolations, dueDays:n, sort:'deadline'});
   const n3 = countOf(source,'violations',m.due3.length);
   const {unread,rate}=reviewOverview(scope);
