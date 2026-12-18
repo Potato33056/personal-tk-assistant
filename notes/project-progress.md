@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-18 · 总表 14、30、32、33。** [R33 完整扩展更新与本机模拟](operations-portable-kit.md#r33-extension)。工作台整页匹配和备注筛选已并入扩展 0.2.118.33。R32 升级、回退和待核对任务保留通过。[分支与验收记录](operations-same-account-handoff.md#ops-r33-portable)。专项完成 146/206，长测留到最后。
+
 **2026-12-18 · 总表 30、32。** [主图和检测任务归属](operations-same-account-handoff.md#ops-risk-task-scope)。商品、店铺或账号不符的旧检测不再触发同款提醒，保留独立处罚与已知缓存。统一星轨全局品牌词。未接实际检测，专项完成 146/206。
 
 **2026-12-18 · 总表 14、33。** [九站类目和个人使用](operations-same-account-handoff.md#ops-selection-countries)。九站按可见类目独立筛选和清空。星轨本机选品及只读助手不限次数。个人自用暂不做会员、计费和商业授权。原站收藏、导出和真实授权另核。专项 146/206。

@@ -1,0 +1,31 @@
+diff --git a/reports/ops-1218-r33/combined/tests/platform-drawer-r33.mjs b/reports/ops-1218-r33/combined/tests/platform-drawer-r33.mjs
+index 86d77ad..7a2018f 100644
+--- a/reports/ops-1218-r33/combined/tests/platform-drawer-r33.mjs
++++ b/reports/ops-1218-r33/combined/tests/platform-drawer-r33.mjs
+@@ -39,7 +39,25 @@ async function openDrawer(page, view, beforeCount) {
+   await frame.waitForURL(url => url.protocol === 'chrome-extension:' && url.pathname === '/app.html');
+   assert.equal(new URL(frame.url()).searchParams.get('view'), view);
+   assert.equal(context.pages().length, beforeCount, 'opening the embedded app stays in the host tab');
+-  if (view === 'workbench-orders') await frame.locator('[data-dh="legacy"]').click();
++  if (view === 'workbench-orders') {
++    const t0=Date.now();
++    const button=frame.locator('[data-dh="legacy"]');
++    await button.waitFor();
++    const status=async()=>frame.evaluate(()=>({
++      busy:document.querySelector('.dh-desk')?.getAttribute('aria-busy'),
++      locked:document.querySelector('[data-dh="legacy"]')?.disabled,
++      progress:document.querySelector('.desk-match')?.innerText.slice(0,135),
++      writes:document.querySelector('[data-dh="auto-save"]')?.checked,
++      pushes:document.querySelector('[data-dh="auto-push"]')?.checked
++    }));
++    console.log('tools entry',page.viewportSize(),await status());
++    try {
++      await frame.locator('[data-dh="legacy"]:enabled').waitFor({timeout:120000});
++    } finally {
++      console.log('tools state',Date.now()-t0,await status());
++    }
++    await button.click();
++  }
+   return frame;
+ }
+ async function closeDrawer(page, originalUrl, beforeCount) {

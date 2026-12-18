@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>旧订单三步图解 · 星轨</title>
+<style>
+*{box-sizing:border-box}
+:root{--fg:#14223d;--dim:#425372;--bg:#f4f6fa;--paper:#fff;--line:#d8e0ee;--act:#2557c8;--cta:#fff;--good:#02684b}
+@media(prefers-color-scheme:dark){:root{--fg:#f4f7ff;--dim:#c4d0e6;--bg:#0d1525;--paper:#15223a;--line:#34486a;--act:#9ebeff;--cta:#102143;--good:#7edfc2}}
+body{margin:0;font:16px/1.65 "Microsoft YaHei UI",system-ui,sans-serif;color:var(--fg);background:var(--bg)}
+main{width:min(1380px,96%);margin:auto;padding:clamp(18px,3vw,38px) 0}
+header,footer,nav{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+header,footer{justify-content:space-between}header span{color:var(--good);font-weight:600;font-size:14px}
+h1,h2,p,figure{margin:0}h1{font-size:clamp(20px,2vw,26px)}h2{font-size:clamp(18px,1.6vw,22px)}
+nav{margin:18px 0}a{color:var(--act);text-underline-offset:3px}a:focus-visible{outline:3px solid #db6e10;outline-offset:3px}
+nav a,.next{text-decoration:none;background:var(--paper);border:1px solid var(--line);padding:8px 16px;border-radius:8px;font-weight:600;font-size:15px}
+article{display:none;background:var(--paper);border:1px solid var(--line);padding:clamp(12px,2vw,24px);border-radius:14px}
+#match:target~main .match,#check:target~main .check,#fill:target~main .fill,body:not(:has(:target)) .match{display:block}
+#match:target~main nav a:first-child,#check:target~main nav a:nth-child(2),#fill:target~main nav a:last-child,
+body:not(:has(:target)) nav a:first-child,.next{color:var(--cta);background:var(--act);border-color:var(--act)}
+p{margin:6px 0 18px;color:var(--dim)}
+figure{position:relative;overflow:hidden;aspect-ratio:1560/464;border:1px solid var(--line);border-radius:9px;background:#fff}
+img{display:block;width:100%;height:auto}
+.mark{position:absolute;top:72.3%;right:1.82%;width:8.3%;height:10%;border:3px solid #c05701;border-radius:8px;box-shadow:0 0 0 3px #ffe8d1}
+.fill .mark{top:74.9%}a.mark:hover{background:#ef991825}
+footer{margin-top:18px}footer strong{font-size:15px;flex:1 1 450px}
+.full{display:inline-block;margin-top:12px;font-size:14px}
+body>span{position:absolute;top:0}
+@media(max-width:800px){
+  main{width:94%}nav{gap:5px}nav a{padding:7px 8px;font-size:13px}header span{font-size:13px}
+  p,footer strong{font-size:15px}figure{aspect-ratio:1.35}
+  img{position:absolute;right:0;width:299%;top:-18%}.mark{right:5.44%;width:24.8%;top:68.8%;height:12.3%}.fill .mark{top:72%}
+}
+</style>
+</head>
+<body>
+<span id="match"></span><span id="check"></span><span id="fill"></span>
+<main>
+<header><h1>星轨 · 旧订单三步图解</h1><span>R33 离线演示　图中为模拟多鸿页面，点击不会改动订单</span></header>
+<nav aria-label="选择步骤"><a href="#match">1　匹配</a><a href="#check">2　核对保存</a><a href="#fill">3　补齐</a></nav>
+<article class="match">
+<h2>先匹配工厂和型号</h2><p>找到尾号 3401 的第二笔订单。它有两行商品。点橙框中的「匹配工厂和型号」一起查。</p>
+<figure>
+<img src="程序/演示/01-before-match.png" alt="星轨模拟多鸿工作台，先匹配工厂和型号" width="1560" height="1000">
+<a class="mark" href="#check" aria-label="查看匹配结果"></a>
+</figure>
+<footer><strong>两行都写着 White-2，购买属性分别是 iPhone 15 和 iPhone 14 Pro。匹配时只查资料。</strong><a class="next" href="#check">查看匹配结果 →</a></footer>
+<a href="程序/演示/01-before-match.png" target="_blank" rel="noopener" class="full">放大看完整截图 ↗</a>
+</article>
+<article class="check">
+<h2>核对每一行，再决定是否保存</h2><p>第一行是苹果15，数量 1。第二行是苹果14PRO，数量 2。工厂编号由多鸿返回。</p>
+<figure>
+<img src="程序/演示/02-matched.png" alt="星轨模拟多鸿工作台，核对每一行，再决定是否保存" width="1560" height="1000">
+<a class="mark" href="#fill" aria-label="看确认后的状态"></a>
+</figure>
+<footer><strong>实际操作还有确认窗。取消不会改订单，确认后才会保存工厂和型号。此图解只翻页。</strong><a class="next" href="#fill">看确认后的状态 →</a></footer>
+<a href="程序/演示/02-matched.png" target="_blank" rel="noopener" class="full">放大看完整截图 ↗</a>
+</article>
+<article class="fill">
+<h2>「待补齐」表示已保存工厂和型号</h2><p>用「补齐资料」为两行分别选择材质、颜色，填写图片名称。第三笔订单仍在「待匹配」。</p>
+<figure>
+<img src="程序/演示/03-saved.png" alt="星轨模拟多鸿工作台，「待补齐」表示已保存工厂和型号" width="1560" height="1000">
+<span class="mark"></span>
+</figure>
+<footer><strong>旧链接和混合单始终需要手动推单。所有资料核对完成前，请保留待办。</strong><a class="next" href="#match">从头看一次 →</a></footer>
+<a href="程序/演示/03-saved.png" target="_blank" rel="noopener" class="full">放大看完整截图 ↗</a>
+</article>
+</main>
+</body></html>
