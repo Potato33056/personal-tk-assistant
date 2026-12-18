@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+[13 项原版依据与缺口](operations-original-evidence.md)按编号列明证据。181 复核 3.3.2 商城采集导出，区分原插件本地文件与榜单内嵌页。82～84 补充插件日志和官网会话说明。
+
 **第一百零三批，2026-12-18。** [单独查看未结 64 项](operations-open.md)。保留 206 项中的原编号，列出本机已验范围和每项缺口。[断开账号时的读取](operations-same-account-handoff.md#ops-disconnect-reads)关联 182、190、193、194、201、206。完成 142 项，未结 64 项。
 
 **第一百零二批，2026-12-18。** [同店多工单与退款金额](operations-same-account-handoff.md#ops-penalty-refund)。修复剩余工单入口消失和退款金额、币种错配。冻结时间按已存独立记录核对。涉及 73、125、133、137、140、142、163、172。完成 142 项，未结 64 项。
@@ -414,6 +416,7 @@
 | [第一百零一批](operations-phase1-progress.md#review-observed-17-20) | 142 | 64 | 0 | R17、R18、R20 实等 6 和 15 小时。重开不重发，身份变化保留原店数据，R20 另验分站缓存和限流 |
 | [第一百零二批](operations-phase1-progress.md#review-penalty-refund) | 142 | 64 | 0 | 主工单移出仍可看同店违规。退款保留展开金额与原币种，冻结时间不取扣款时间 |
 | [第一百零三批](operations-phase1-progress.md#review-disconnect-reads) | 142 | 64 | 0 | 列出未结 64 项。广告户或发布账号断开后，原请求不再返回该范围的报表和视频 |
+| [第一百零四批](operations-phase1-progress.md#review-original-evidence) | 142 | 64 | 0 | 列明 13 项已证事实与待核内容，区分本地采集模板和云端榜单 |
 
 <a id="remaining"></a>
 
@@ -535,7 +538,7 @@
 | 175 | 数据来源 | 复查销量榜嵌入、超时、外跳及本机登录后的手动查询。 | 线上榜单数据来源和网页与插件之间的选品联动。 |
 | 176 | 原站账号 | 泰国样本复查筛选、翻页和分站收藏，保存时登录到期仍保留原收藏版本。 | 其余八站的类目、线上收藏与选中导出行为。不得据泰国类目推定。 |
 | 179 | 数据来源 | 用给定货源复查同款数、中位价及利润双门槛。改价后不沿用上次利润。 | 真实搜图、货源报价和各站运费及费用来源。 |
-| 181 | 导出原件 | 核对公开指南中的示例和当前本机禁用导出提示。 | 原站榜单和 POD 导出范围，还缺采集周期、异常价与费用算法。 |
+| 181 | 导出原件 | 用两件模拟商品核对原插件的本地采集普通表和四个模板。官网指南另列销量榜勾选导出。 | 云端榜单和 POD 的原始文件与选中范围，还缺采集周期、异常价与费用算法。 |
 | 182 | 平台授权 | 模拟单户断开、重连及同号计划隔离。读取中断开后，即便立刻重连也不再返回旧报表。 | 真实广告账户的授权范围和撤销结果，共用授权的处理。 |
 | 190 | 服务规则 | 模拟计划按币种分组、整店排除大促。读取期间断开后不再返回旧目录，重连保留原分配。 | 规则执行次数、顺序和多条规则冲突时的处理。 |
 | 193 | 平台授权 | 检查模拟冲突和原编号查回。连接变化时拦截旧报表，断开时登录到期不改变版本。 | 线上广告权限、审批、冲突优先级及正式执行回执。 |
@@ -579,12 +582,16 @@ P 代表本地 `tk-aurora-3.3.2-audit/recovered/` 中的原包恢复代码。B �
 | P8 | 原包 | 国内同款 | C 136733～136748、148248～148333、149676～149694、156520～156552、159354～159363。图片和抽屉 |
 | P9 | 原包 | 检测与指纹 | project/common/productFingerprint__background__1PSGG.js、project/api/checkInfringement__background__91Cfn.js 97～221、project/common/infringementCache__chance__lCpjs.js 10～80、project/common/infringementRequest__chance__iGfHI.js 57～72、93～189 |
 | P10 | 原包 | 判罚补查 | modules/a62d50a33ea1f5199b52.js、55da78b6d76e1a48c301.js 与 project/common/tiktokRequestPacing__background__atc4f.js。核顺序、退避及让位 |
+| P11 | 原包 | 本地采集导出 | project/pages/exportTools__chance__2clbN.js 28～31、64～110 和 project/common/exportPlus__chance__lKgjT.js 229～299。只核对本地采集表，不推断 P7 内嵌网页的导出 |
 | S1 | 星轨 | 读写范围 | src/operations-summary-sync.js、operations-summary-read.js、operations-bridge.js 和 operations-service/ 下 server.mjs、shop-summary.mjs |
 | S2 | 星轨 | 五页呈现 | operations-service/ 下 web-dashboard.js、web-details.js、web-filters.js、web-metrics.js、web-violation-groups.js、web.css |
 | S3 | 星轨 | 独立功能 | src/pending-pages.js 14～25、src/operations-penalty-details.js、src/app.js 890～894。项目进度总表 14、17、18、24、29、30、32、33、35、36 |
 | U1 | 实测 | 布局 | 2026-12-15 公开页量测与用户提供的星轨大盘截图。只记录分区与宽度，不保存店铺标识 |
 | G1 | 指南 | [截流选品](https://www.91jiguang.com/guides/tiktok-white-label-1688-sourcing) | 极光官方白牌及国内货源指南。当前网站行为，后续功能按网站2.9单列 |
-| G3 | 平台声明 | [授权范围](https://vi.91jiguang.com/privacy-policy) | 隐私说明第1、4、6节。声明不证明某个角色具备写权限 |
+| G3 | 平台声明 | [授权范围](https://vi.91jiguang.com/privacy-policy) | 隐私说明第 1、4、5、6 节。声明不证明某个角色具备写权限 |
+| G4 | 指南 | [选品采集](https://www.91jiguang.com/guides/tk-jiguang-creator-outreach-sourcing) | 销量榜勾选、热卖榜 Excel 与商城店铺模板分开列明 |
+| G5 | 插件日志 | [插件 2.5.0](https://www.91jiguang.com/changelog?product=plugin) | 网页已登录可带入插件，主动退出后不自动登回。反向免登和退出范围另核 |
+| G6 | 指南 | [多店运营](https://www.91jiguang.com/guides/tk-operations-center-multi-shop) | 多店数据来源和常用入口。本人账号与员工权限另核 |
 | L12 L13 | 网站日志 | [1.2、1.3](https://www.91jiguang.com/changelog) | 判罚商品关联、图文比对、自店判罚纳入 |
 | L21 L22 | 网站日志 | [2.1、2.2](https://www.91jiguang.com/changelog) | 体验、比对、保证金折算、跨页联动和吸顶 |
 | L23 L24 | 网站日志 | [2.3、2.4](https://www.91jiguang.com/changelog) | 在途及回款、店名信息、表头排序和只读AI接入 |

@@ -4,7 +4,7 @@
 
 沿用专项编号。每项只按主要缺口列一次。模拟店结果和实体机、原站结果分开记录。
 
-[206 项总表](operations-inventory.xlsx) · [一期 01～95](operations-phase1-progress.md#逐项进度) · [增补 96～206](operations-inventory-items.md) · [证据说明](operations-inventory.md#verification)
+[206 项总表](operations-inventory.xlsx) · [一期 01～95](operations-phase1-progress.md#逐项进度) · [增补 96～206](operations-inventory-items.md) · [证据说明](operations-inventory.md#verification) · [原版依据与缺口](operations-original-evidence.md)
 
 <a id="by-status"></a>
 
@@ -123,7 +123,7 @@
 | 93 | 搜索、筛选和详情 | 部分实现 | 复查搜索、抽屉与临期。星轨样表按已生效筛选跨页导出，首载时重登不下载旧列表。 | 原站违规文件的实际列、条数和跨页范围。 |
 | 142 | 保证金CSV导出 | 部分实现 | 模拟样表按筛选和排序跨页导出，冻结时间逐店取值。生成前备注发生变化会停止下载。 | 原站保证金文件的表头、金额格式、记录条数及范围。 |
 | 153 | 在途CSV及分页 | 部分实现 | 核对在途资金筛选、三种排序和跨页导出。星轨样表保留原币、负号和四位精度，首载时退出即停。 | 原站在途文件的列、单位、记录范围与跨页行为。 |
-| 181 | 云端口径与导出细则 | 缺少原版依据 | 核对公开指南中的示例和当前本机禁用导出提示。 | 原站榜单和 POD 导出范围，还缺采集周期、异常价与费用算法。 |
+| 181 | 云端口径与导出细则 | 缺少原版依据 | 用两件模拟商品核对原插件的本地采集普通表和四个模板。官网指南另列销量榜勾选导出。 | 云端榜单和 POD 的原始文件与选中范围，还缺采集周期、异常价与费用算法。 |
 
 <a id="open-156"></a>
 

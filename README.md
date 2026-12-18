@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[13 项原版依据与缺口](notes/operations-original-evidence.md)列出极光已公开的行为和每项仍需核对的事实。商城采集的导出模板已离线核对，未用于云端榜单。
+
 [运营中心未结 64 项](notes/operations-open.md)可按进度、编号和主要缺口查阅。当前有 38 项部分实现、12 项待验证、13 项缺少原版依据、1 项尚未实现。另见[模拟广告和发布账号断开复验](notes/operations-same-account-handoff.md#ops-disconnect-reads)。
 
 [同店多工单与保证金退款](notes/operations-same-account-handoff.md#ops-penalty-refund)修复两个问题。商品主工单移出后仍可查同站其他有效工单。退款单里已展开的金额和币种现在能成对读取。这两处改动晚于 R28。

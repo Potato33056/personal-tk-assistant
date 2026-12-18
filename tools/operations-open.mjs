@@ -28,7 +28,7 @@ export function renderOpen({total,open}){
     '共 '+total+' 项，已完成 '+(total-open.length)+' 项。余下的 '+open.length+' 项中，'+
       states.map(s=>s+' '+open.filter(r=>r.status===s).length+' 项').join('、')+'。','',
     '沿用专项编号。每项只按主要缺口列一次。模拟店结果和实体机、原站结果分开记录。','',
-    '[206 项总表](operations-inventory.xlsx) · [一期 01～95](operations-phase1-progress.md#逐项进度) · [增补 96～206](operations-inventory-items.md) · [证据说明](operations-inventory.md#verification)','',
+    '[206 项总表](operations-inventory.xlsx) · [一期 01～95](operations-phase1-progress.md#逐项进度) · [增补 96～206](operations-inventory-items.md) · [证据说明](operations-inventory.md#verification) · [原版依据与缺口](operations-original-evidence.md)','',
     '<a id="by-status"></a>','','## 按进度查编号','',
     '| 当前进度 | 项数 | 原编号 |','| --- | ---: | --- |'];
   for(const state of states){

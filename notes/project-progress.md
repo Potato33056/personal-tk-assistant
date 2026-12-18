@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-18 · 总表 17、29、33。** [原版依据复查](operations-same-account-handoff.md#ops-original-evidence)覆盖 13 项。181 的本地采集模板和销量榜下载分开记录。82～84 保留会话期限与退出联动待核。未改业务和原有待核任务。
+
 **2026-12-18 · 总表 29、30、32。** [运营中心未结 64 项](operations-open.md)分列星轨进度、已验内容与缺口。[广告和视频断开复验](operations-same-account-handoff.md#ops-disconnect-reads)已拦截旧窗口的迟到数据，保留排期和原回执。R18 满 20 小时商品检查通过。
 
 **2026-12-18 · 总表 29、30、32。** [同店多工单与保证金退款](operations-same-account-handoff.md#ops-penalty-refund)。商品主工单已移出仍可查同站有效记录。退款金额与币种同源，星轨样表不以扣款时间填冻结时间。仅本机模拟，晚于 R28。
