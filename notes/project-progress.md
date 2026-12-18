@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-18 · 总表 17、19、27、29、30、32、33。** [R31 启动入口修订](operations-same-account-handoff.md#ops-preview-navigation)从工作台直达已登录的本机模拟网站，保留主动插件登录和退出边界。补充入口不覆盖原文件。记录工作台的新只读观察 5b6aec7，程序与 522921a 一致。
+
 **2026-12-18 · 总表 17、19、27、29、30、32、33。** [R31 离线体验包](operations-same-account-handoff.md#ops-r31-portable)合并商品工作台 522921a 和运营中心 f631cfc。双击一次打开两个模块，保留旧单三步图解和 R30 回退副本。已复验双行旧单、网页 15 页和 R29、R30 升降级。仍按模拟验收登记。
 
 **2026-12-18 · 总表 17、19、27、29、30、32、33。** [R30 本地整合源码](operations-same-account-handoff.md#ops-r30-source)保存在 codex/operations-workbench-r30 的 ec815c5。保留原工作区和两个开发分支，未推送。以此为 R30 回退点，后续工作台修复另验。

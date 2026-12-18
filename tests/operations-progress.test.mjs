@@ -2,11 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {parseInventory,verifyOpenGroups,verificationRows,compareProgress,renderProgress} from '../tools/operations-progress.mjs';
+import {parseInventory,verifyOpenGroups,verificationRows,compareProgress,renderProgress,releaseHistory} from '../tools/operations-progress.mjs';
 import {openItems,renderOpen} from '../tools/operations-open.mjs';
 
 const note=name=>readFileSync(new URL('../notes/operations-'+name+'.md',import.meta.url),'utf8');
 const first=note('phase1-progress'),added=note('inventory-items'),index=note('inventory');
+
+test('release markers stay within the requested history, including an R31 source rebuild',()=>{
+  const base=['a08d080','b36d8e9','59ff74c'];
+  const labels=history=>releaseHistory(history).map(row=>row[0]).slice(3);
+  assert.deepEqual(labels(['f631cfc47bd66d51a5b1eb079040e7ce70d91f39','f46b921','6652986',...base]),['R29','R30']);
+  assert.deepEqual(labels(['4a02221','f631cfc','f46b921','6652986',...base]),['R29','R30','R31']);
+  assert.deepEqual(labels(['ec815c5','f46b921','6652986',...base]),['R29','R30']);
+  assert.throws(()=>releaseHistory(base),/R8/);
+  assert.throws(()=>releaseHistory(['1234567','a08d080','59ff74c']),/R7/);
+});
 
 test('the 206 operations items are unique, consecutive and match the open groups exactly',()=>{
   const rows=parseInventory(first,added);

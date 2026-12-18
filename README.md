@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+R31 首次体验请优先用[含工作台直达的整包](notes/operations-portable-kit.md#使用含工作台直达入口的版本)。从工作台侧栏可回到当前本机运营中心。旧 R31 可追加两个启动文件，插件、服务、模拟资料均保留。见[使用检查](notes/ui-acceptance-checklist.md#ops-preview-navigation)。
+
 [R31 运营中心与商品工作台离线包](notes/operations-portable-kit.md)可在 Windows x64 双击体验。第一个标签页已登录本机模拟运营中心，第二个是含 7 张样例订单的工作台。包内另附双行旧单的匹配、核对和补齐图解。源码 `codex/operations-workbench-r31` 的 `b8a4b8d` 包含 522921a 修复。详见[验收](notes/ui-acceptance-checklist.md#ops-r31-portable)。
 
 R30 的本地整合源码为 `codex/operations-workbench-r30` 的 `ec815c5`。见[版本与验收范围](notes/operations-same-account-handoff.md#ops-r30-source)。

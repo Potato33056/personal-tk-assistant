@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+[R31 入口修订](operations-same-account-handoff.md#ops-preview-navigation)核对本机体验工作台直达大盘和商品页。进度页增加 R31，重建旧版对照时只列当时的历史。此次保持完成 145 项、未结 61 项。
+
 [R31 离线包](operations-portable-kit.md)同时带有运营中心、独立测试浏览器、插件和旧订单三步图解。工作台修正按原项目总表记录，未重复计算到运营中心 206 项。此包进度快照为 145 项完成、61 项未结。
 
 [R30 源码核对](operations-same-account-handoff.md#ops-r30-source)补充新旧商品工作台的提交关系及双机首轮进度。进度页可查看 R29 到 R30 的 3 项变化。

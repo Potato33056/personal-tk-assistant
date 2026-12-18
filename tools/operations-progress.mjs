@@ -1,6 +1,7 @@
 // Build a stand-alone, read-only comparison from the two committed inventories.
 // Release points use the package sources. R30 uses the commit containing
 // the service overlay and its reproducible two-branch build instructions.
+// R31 uses the operations parent of the packaged workbench merge.
 import {execFileSync} from 'node:child_process';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
@@ -36,6 +37,7 @@ const releases=[
   ['R28','7b9f20c',142,'复核跨端限流等待、登录到期回滚、只读助手参数和窄屏菜单。'],
   ['R29','6652986',142,'补查同一商品的多张有效工单，核对退款金额及币种、断开账号后迟到的报表和视频。'],
   ['R30','f46b921',145,'运营中心与新版商品工作台整合。两台电脑复验同步提示、混选忽略和四份绑定五个站点。原包内的历史清单保留 R29 时点。'],
+  ['R31','f631cfc',145,'本机离线包双击打开运营中心和商品工作台。已复核双行旧单的匹配、取消、逐行保存和升级回退。工作台修复不额外计入 206 项。'],
 ];
 function ensure(ok,reason){if(!ok)throw new Error(reason);}
 function plain(value){
@@ -149,12 +151,22 @@ function stamp(seconds){
   const date=new Date((Number(seconds)+8*3600)*1000);
   return date.toISOString().slice(5,16).replace('T',' ');
 }
+// A report for an older checkout must not compare with later releases or
+// count its own commit twice. Keep the requested tree as the final snapshot.
+export function releaseHistory(history){
+  const [current,...parents]=history;
+  const prior=new Set(parents.map(hash=>hash.slice(0,7)));
+  const selected=releases.filter(([,hash])=>hash!==current.slice(0,7)&&prior.has(hash));
+  ensure(releases.slice(0,3).every(item=>selected.includes(item)),'请使用含 R7、R8 基线的完整本地历史，并选择 R8 之后的提交');
+  return selected;
+}
 export function buildProgress(revision='HEAD'){
   ensure(revision==='HEAD'||/^[a-f0-9]{7,40}$/.test(revision),'仅接受本地提交号');
-  const definitions=[...releases,['本次源码',revision,null,'详见下方各编号的核验记录。']];
+  const history=git(['rev-list',revision+'^{commit}','--']).trim().split(/\r?\n/);
+  const definitions=[...releaseHistory(history),['本次源码',history[0],null,'详见下方各编号的核验记录。']];
   const hashes=git(['log','--no-walk=unsorted','--pretty=format:%H %ct',...definitions.map(x=>x[1]),'--'])
     .trim().split(/\r?\n/).map(line=>line.split(' '));
-  ensure(hashes.length===definitions.length,'源码提交需晚于 '+releases.at(-1)[0]+'，不能与既有版本相同');
+  ensure(hashes.length===definitions.length,'版本与当前源码不得有重复提交');
   const requests=hashes.flatMap(([hash])=>files.map(file=>hash+':'+file));
   const last=hashes.at(-1)[0];
   const sources=blobs([...requests,last+':notes/operations-inventory.md']);
