@@ -473,3 +473,37 @@ User clarified that slash-separated purchase models denote compatibility. First 
 ### Next Steps
 
 - 用户允许并登录后只读核对现场录单方式结构。实际写入、图库关联和推送由用户自己实测。
+
+
+## Session 17: 多鸿带数字尾号的旧编码重配工厂和型号
+<!-- trellis-session: v=2 fp=b349fed1c42c645a -->
+
+**Date**: 2026-12-18
+**Task**: 多鸿带数字尾号的旧编码重配工厂和型号
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+用户确认多鸿拆填旧编码时重选当前下拉唯一工厂，按购买属性重查型号。Ego 真实多鸿页面临时运行修正版匹配代码成功，取消后原订单回读一致，未保存、未推单。
+
+### Main Changes
+
+- 仅在原编码、工厂、型号逐字相符且其他生产资料为空时重配。兼容型号检索框回显尾号和实际目录中的重复标签。保留已填资料、未决回执和禁自动推单规则。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3f8634a` | fix(workbench): rematch split Duohong legacy references against native catalogues |
+
+### Testing
+
+- [OK] 411 项离线自动测试通过。隔离 V6 9 次模拟保存、2 次模拟推单，未重发且无外部请求。单独的型号保存模拟验收通过。Ego 原码 -07 匹配唯一工厂 520005 和苹果17PROMAX，通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Ego 原装 0.2.116 保持不变。新版界面和实际写入、推送由用户自己验收。

@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 16
+- **Total Sessions**: 17
 - **Last Active**: 2026-12-18
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~475 | Active |
+| `journal-1.md` | ~509 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 17 | 2026-12-18 | 多鸿带数字尾号的旧编码重配工厂和型号 | `3f8634a` | `codex/product-workbench-1217` |
 | 16 | 2026-12-18 | 多鸿旧链接录单可用性修复 | `28959b0` | `codex/product-workbench-1217` |
 | 15 | 2026-12-17 | 多鸿 V6 单页原生保存与整单推送 | `6aece49` | `codex/product-workbench-1217` |
 | 14 | 2026-12-17 | 多鸿订单按原始 SKU 匹配与整单推送离线验证 | `df62d0d` | `codex/product-workbench-1217` |
