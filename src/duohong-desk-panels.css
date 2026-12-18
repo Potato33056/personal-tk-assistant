@@ -1,0 +1,20 @@
+.dh-order-panel {
+  width: min(800px, 94vw); max-width: 94vw; max-height: 88dvh; padding: 0;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+}
+.dh-order-panel[open] {display: flex; flex-direction: column}
+.dh-order-panel::backdrop {background: rgb(10 24 47 / 42%)}
+.dh-order-panel :is(header,footer) {display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--line)}
+.dh-order-panel footer {justify-content: flex-end; border-top: 1px solid var(--line); border-bottom: 0}
+.dh-order-panel h2 {font-size: 17px; margin: 0 auto 0 0}
+.dh-order-panel .dh-order-body {padding: 14px 18px; min-height: 0; overflow: auto; overscroll-behavior: contain}
+.dh-order-panel .dh-order-body input {max-width: 100%}
+.dh-order-panel [type=search] {width: 100%}
+.dh-order-panel table {width: 100%; font-size: 13px; border-collapse: collapse}
+.dh-order-panel :is(td,th) {padding: 9px; overflow-wrap: anywhere; text-align: left; min-width: 72px; border-bottom: 1px solid var(--line); white-space: pre-line}
+.dh-order-panel [data-library] {display: grid; gap: 6px; margin-top: 10px}
+.dh-order-panel [data-library] button {height: auto; text-align: left; white-space: normal; overflow-wrap: anywhere}
+.dh-order-panel .dh-zoom {max-width: 520px; margin: auto}
+.dh-order-panel .dh-zoom > * {width: 100%; max-width: none; display: block; margin: auto}
+.dh-order-panel .dh-sample-photo {background-image: url('./duohong-demo.png'); background-size: 300% 300%; aspect-ratio: 1}
+.main:has(> [data-duohong-workbench] .dh-desk) > .heading {display: none}
