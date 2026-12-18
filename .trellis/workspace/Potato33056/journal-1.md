@@ -437,3 +437,39 @@ User clarified that slash-separated purchase models denote compatibility. First 
 ### Next Steps
 
 - 用户用 reports/dh-live-1217-01a282da/dist 在双开关关闭时先核实一笔真实订单的图库关联及回读，推单结果不明时只查不重发。
+
+
+## Session 16: 多鸿旧链接录单可用性修复
+<!-- trellis-session: v=2 fp=c73ef44a00b7cc3a -->
+
+**Date**: 2026-12-18
+**Task**: 多鸿旧链接录单可用性修复
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+根据用户截图调整多鸿方式 1 识别和双行旧链接录单流程。独立 Ego 页仍需登录，现场控件尚未复核。未对真实订单执行保存或推送。
+
+### Main Changes
+
+- 按购买属性区分 White-2 颜色与型号。长数字原码保留原文，工厂逐行核对。匹配前后校验完整父单，失败不合并部分结果。
+- 将匹配工厂和型号、确认保存、补齐资料分开。遇到原型号冲突或方式不明明确提示。保留原工具和旧回执防重。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `28959b0` | fix(workbench): simplify Duohong factory and model matching for legacy orders |
+
+### Testing
+
+- [OK] 401 项 Node 测试通过。独立 V6 走过 8 次模拟保存与 2 次整单模拟推送，未重发且无外部请求。覆盖双行旧单、取消、方式冲突、已有型号保护、筛选、主题、密度和 320 到 1366 像素布局。
+- [OK] 原单页、型号保存、图库 UI 和只读订单模拟回归通过。离线三步演示在桌面和窄屏验证通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户允许并登录后只读核对现场录单方式结构。实际写入、图库关联和推送由用户自己实测。
