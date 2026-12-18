@@ -57,6 +57,22 @@ test('166 loaded history filters TK results but is not a successful check in thi
   assert.equal(tkCheckLookup(null,state,now).get(fake),null);
 });
 
+test('166 explicit receipt identity narrows the map index, while legacy image and title keys still work',()=>{
+  const p=products[0],state=example(),lookup=tkCheckLookup(context,state,now);
+  const stored={...entry(p),...context,productId:p.id,userScope:account};
+  for(const delta of [{productId:products[1].id},{productId:Number(p.id)},{userScope:'other'},{sellerId:'different'}]){
+    state.current.set(p.id,{...stored,...delta});
+    state.cache.set(p.id,entry(p,now-day));
+    assert.equal(lookup.get(p).current,false);
+    state.cache.set(p.id,{...stored,...delta});
+    assert.equal(lookup.get(p),null);
+    state.current.set(p.id,stored);
+    assert.equal(lookup.get(p).current,true);
+  }
+  state.current.set(p.id,entry(p));
+  assert.equal(lookup.get(p).current,true);
+});
+
 test('166 TK inclusive probability threshold, unknown and safe results stay distinct',()=>{
   for(const minimum of [0,40,50,60,70,80,90]){
     for(const status of ['all','safe','infringed']){

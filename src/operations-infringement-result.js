@@ -7,6 +7,19 @@ const text=value=>typeof value==='string'?value:'';
 const requestId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{8,100}$/.test(value);
 const unknown=(id,errorCode)=>({requestID:id,status:'UNKNOWN',...(errorCode?{errorCode}:{})});
 
+export const checkSiteFields=Object.freeze(['sellerId','region','origin']);
+// An older receipt may omit the optional site fields. An explicit field
+// still has to agree with the site reading the result.
+export function matchesTkCheckShop(record,context){
+  return !!record&&checkSiteFields.every(key=>record[key]===undefined||record[key]===context[key]);
+}
+
+export function matchesTkCheckTarget(record,context,productId,account){
+  return matchesTkCheckShop(record,context)&&
+    (record.productId==null||record.productId===productId)&&
+    (record.userScope===undefined||record.userScope===account);
+}
+
 export function infringementKey(input,account) {
   if(!account)return null;
   return 'infringement:'+JSON.stringify([version,text(input.title).trim(),text(input.imageUrl).trim(),

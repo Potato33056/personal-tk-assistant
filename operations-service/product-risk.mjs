@@ -1,6 +1,6 @@
 import {PRODUCT_FP_ALGO,productImageAddress} from '../src/operations-product-fingerprint.js';
-import {parseInfringementReceipt} from '../src/operations-infringement-result.js';
-import {catalogView,riskTotals,penaltyProductsFor,keywordStatus,identicalProductWarning} from './web-product-model.js';
+import {infringementKey,matchesTkCheckTarget,parseInfringementReceipt} from '../src/operations-infringement-result.js';
+import {catalogView,riskTotals,penaltyProductsFor,keywordStatus,identicalProductWarning,globalBrand} from './web-product-model.js';
 import {productFlags} from './product-sync.mjs';
 
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
@@ -67,7 +67,7 @@ function ticket(row,brandHits) {
   if(entry.brand) {
     // The ticket's country is evidence, not the coverage of the matched term.
     // A historical sample can outlive its entry or match two current entries.
-    const scopes=new Set(brandHits.filter(b=>b.keyword===entry.brand).map(b=>b.region===null?'global':b.region));
+    const scopes=new Set(brandHits.filter(b=>b.keyword===entry.brand).map(b=>globalBrand(b)?'global':b.region));
     const [scope]=scopes;
     if(scopes.size===1 && (scope==='global'||/^[A-Z]{2}$/.test(scope)))entry.brand_scope=scope;
   }
@@ -88,10 +88,25 @@ function confirmed(row,item) {
   if(!item)return evidence;
   // A title/image change invalidates prior comparison results. Penalties remain
   // attached to their verified site and product ID, not to a look-alike title.
-  if(evidence.title && item.title!==evidence.title || evidence.image_url &&
-    productImageAddress(item.image_url)?.uri!==productImageAddress(evidence.image_url)?.uri)
-    return {};
+  if(evidence.title && item.title!==evidence.title)return {};
+  if(evidence.image_url){
+    const prior=productImageAddress(evidence.image_url);
+    if(!prior||productImageAddress(item.image_url)?.uri!==prior.uri)return {};
+  }
   return evidence;
+}
+
+function sameTask(row,item,check){
+  const {task,account}=check;
+  const scope={sellerId:row.seller_id,region:row.region,origin:row.origin};
+  if(!matchesTkCheckTarget(task,scope,row.product_id,account)||
+      !matchesTkCheckTarget(check,scope,row.product_id,account))return false;
+  // Legacy results sometimes contain only a request number and user scope.
+  // Never discard a more specific binding supplied by a newer check.
+  if(task.key===undefined)return true;
+  return typeof task.key==='string'&&task.key===infringementKey({
+    title:item.title,imageUrl:item.image_url,country:row.region
+  },account);
 }
 
 function savedPenaltyLinks(row) {
@@ -125,7 +140,7 @@ export function productRisk(row,terms,marks) {
   const own=ownPenalty(row)||details[0];
   const penalty=own ?
     {record_id:own.record_id,category:clean(own.category),reason:clean(own.reason),punishment:clean(own.punishment)}:null;
-  const brandHits=marks.filter(b=>!b.ignored && (!b.region||b.region===region) && b.keyword && title.includes(b.keyword));
+  const brandHits=marks.filter(b=>!b.ignored && (globalBrand(b)||!b.region||b.region===region) && b.keyword && title.includes(b.keyword));
   const samples=(Array.isArray(e.samples)?e.samples:[]).map(r=>ticket(r,brandHits)).filter(Boolean);
   const wordHits=terms.filter(k=>k.keyword && title.includes(k.keyword) && keywordStatus(k).active);
   const check=e.check;
@@ -134,7 +149,8 @@ export function productRisk(row,terms,marks) {
   // published findings can still arrive before the catalog.
   const finding=item && check && item.product_id===product_id &&
     check.key===key && check.product_id===product_id && e.title===item.title &&
-    e.image_url===item.image_url && parseInfringementReceipt(check.task,check.account,check.http,check.reply).data;
+    e.image_url===item.image_url && sameTask(row,item,check) &&
+    parseInfringementReceipt(check.task,check.account,check.http,check.reply).data;
   const flagged=finding && (finding.titleChecked&&finding.titleInfringement&&title.length>0 ||
     finding.imageChecked&&finding.imageInfringement&&image(item.image_url)!==null);
   const reasons=[...new Set([
@@ -192,7 +208,7 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false}={}) 
   const keys=sites.map(s=>s.key);
   // A home refresh with no terms or AI sources need only read known evidence.
   const onlyEvidence=summary&&!full&&!terms.length&&!marks.length;
-  const {rows}=await db.query(`SELECT s.shop_key,s.region,coalesce(p.product_id,e.product_id) AS product_id,
+  const {rows}=await db.query(`SELECT s.shop_key,s.region,s.seller_id,s.origin,coalesce(p.product_id,e.product_id) AS product_id,
     p.item,p.removed,e.evidence FROM operations_products p FULL JOIN operations_product_evidence e
     ON p.shop_key=e.shop_key AND p.product_id=e.product_id
     JOIN operations_shops s ON s.shop_key=coalesce(p.shop_key,e.shop_key)

@@ -113,7 +113,10 @@ const newestKeyword=(a,b)=>auditRank(b)-auditRank(a)||b.updated_at-a.updated_at|
 
 export const manualBrand=row=>row.source==='手工'||row.source==='manual';
 const brandKey=row=>String(row.normalized||row.keyword||'').toLowerCase();
-const brandCountry=row=>row.region==='*'||!row.region?'global':row.region;
+// The local brand library accepts both its null global region and the
+// explicit wildcard. A missing field cannot establish a ticket's coverage.
+export const globalBrand=row=>row.region===null||row.region==='*';
+const brandCountry=row=>globalBrand(row)||!row.region?'global':row.region;
 const hasBrandEvidence=row=>manualBrand(row)||row.occurrences>0;
 
 // Coverage belongs to the library view, not to the evidence used for a

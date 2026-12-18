@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-18 商品风险。** [旧任务归属和主图核对](notes/operations-same-account-handoff.md#ops-risk-task-scope)在插件、运营中心和徽标中复查旧检测。错店、错商品和无法识别的历史图片不作相同证据，独立判罚仍保留。未调用真实检测。
+
 **2026-12-18 截流选品。** [九个站点的三级类目](notes/operations-same-account-handoff.md#ops-selection-countries)均可搜索和多选。切换站点会清空旧选择。个人使用不设次数、会员或充值门槛。[本机只读助手](notes/operations-read-sample.md)使用内置模拟数据，真实平台的授权与限流照常处理。
 
 **2026-12-18 判罚商品。** [同店商品反查](notes/operations-same-account-handoff.md#ops-penalty-links-check)可用当前工单自身的商品号。搜索和抽屉一并核对店铺和工单归属。同一工单可关联多件商品。原单移出后不能用其他单代开详情。

@@ -878,6 +878,14 @@ R17、R18 实测评分四档等待以及首屏七组指标。R20 从个人中心
 
 完成 146 项，未结 60 项。见[交接](operations-same-account-handoff.md#ops-selection-countries)和[验收](ui-acceptance-checklist.md#ops-selection-countries)。
 
+<a id="review-risk-task-scope"></a>
+
+## 第一百一十批 · 主图、旧检测任务和品牌词范围
+
+159、164、166～168 按已有的任务店铺、商品、账号和图文逐项匹配。失效主图不互认，错站结果不扩散，独立判罚仍保留。173 统一星轨两种全局标记，缺少范围时不从工单国家补写。未请求检测。
+
+完成 146 项，未结 60 项。见[交接](operations-same-account-handoff.md#ops-risk-task-scope)和[验收](ui-acceptance-checklist.md#ops-risk-task-scope)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

@@ -1,27 +1,21 @@
-import {readInfringementCache} from './operations-infringement-result.js';
-
-const scopeKeys=['sellerId','region','origin'];
-// Existing cache entries have only the snapshot's scope. A narrower scope on
-// a task or a recovered receipt can never be widened by reusing the snapshot.
-export function matchesTkCheckShop(record,context){
-  return !!record&&scopeKeys.every(key=>record[key]===undefined||record[key]===context[key]);
-}
+import {checkSiteFields,matchesTkCheckShop,matchesTkCheckTarget,readInfringementCache} from './operations-infringement-result.js';
+export {matchesTkCheckShop};
 
 // Only an account-scoped receipt source may supply this snapshot. A raw product,
 // a penalty or an operations-centre badge never constitutes a single check.
 export function tkCheckLookup(context,snapshot,now=Date.now()){
   const matches=context?.sellerId && context.region && context.origin && snapshot?.account &&
-    scopeKeys.every(key=>snapshot[key]===context[key]);
+    checkSiteFields.every(key=>snapshot[key]===context[key]);
   const enabled=!!(matches&&(snapshot.current?.size||snapshot.cache?.size));
   const get=product=>{
     if(!enabled||!product?.id||!product.image)return null;
     const input={title:product.title,imageUrl:product.image,country:context.region};
-    const current=snapshot.current?.get(product.id);
-    const valid=matchesTkCheckShop(current,context)&&readInfringementCache(current,input,snapshot.account,now);
+    const read=entry=>matchesTkCheckTarget(entry,context,product.id,snapshot.account)&&
+      readInfringementCache(entry,input,snapshot.account,now);
+    const valid=read(snapshot.current?.get(product.id));
     if(valid)return {result:valid,current:true};
     if(!product.title)return null;
-    const entry=snapshot.cache?.get(product.id);
-    const cached=matchesTkCheckShop(entry,context)&&readInfringementCache(entry,input,snapshot.account,now);
+    const cached=read(snapshot.cache?.get(product.id));
     return cached?{result:cached,current:false}:null;
   };
   return {enabled,get};

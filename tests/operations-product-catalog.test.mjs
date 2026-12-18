@@ -116,6 +116,43 @@ test('166–168 a single check requires a matching item and the actual checked t
   assert.deepEqual(risk({title:''},{...evidence,check:titleOnly,title:''}),[]);
 });
 
+test('159/164/167: missing and unreadable main images cannot confirm a historic comparison',()=>{
+  const penalty={key:'A',product_id:item.product_id,record_id:'7000002'};
+  const prior={...item,key:'A',removed:false,detected_at:now,ai:true,level:'high',penalty,
+    samples:[{title:'旧判罚图',category:'知识产权'}],reasons:['图片相似']};
+  for(const address of ['无效主图','https://example.invalid/not-a-listing',42,'https://p.tiktokcdn.com/']){
+    for(const current of [null,'另一个无效地址',address]){
+      const risk=productRisk(row('A',{image_url:current},{...prior,image_url:address}),[],[]);
+      assert.deepEqual(risk.reasons,[]);
+      assert.equal(risk.level,null);
+      assert.equal(risk.detected_at,null);
+      assert.deepEqual(risk.samples,[]);
+      assert.equal(risk.penalty.record_id,penalty.record_id);
+    }
+  }
+  const signed=productRisk(row('A',{image_url:image_url.replace('version=1','version=2')},prior),[],[]);
+  assert.deepEqual(signed.reasons,['图片相似','AI检测']);
+  assert.equal(signed.detected_at,now);
+});
+
+test('166–168: the task itself must agree with the current site, product, country, account and media',()=>{
+  const input={title:item.title,imageUrl:image_url,country:'SG'};
+  const here={sellerId:'9007199254740999000',origin:'https://seller-sg.tiktok.com',region:'SG'};
+  const account=task.userScope;
+  const entry={...task,...here,productId:item.product_id,key:infringementKey(input,account)};
+  const check={key:'A',product_id:item.product_id,account,http:200,reply};
+  const evaluate=changes=>{
+    const evidence={...item,check:{...check,task:{...entry,...changes}}};
+    const source=productRisk({...row('A',{},evidence),seller_id:here.sellerId,origin:here.origin},[],[]);
+    return applyIdenticalWarnings([source,productRisk(row('B'),[],[])]).map(p=>p.reasons);
+  };
+  assert.deepEqual(evaluate({}),[['AI检测'],['其他店铺同款 AI 检出']]);
+  for(const changes of [{sellerId:'9007199254740999001'},{region:'TH'},{origin:'https://seller-th.tiktok.com'},
+    {productId:'123'},{productId:Number(item.product_id)},{userScope:'旧账号'},{key:''},{key:infringementKey(input,'其他账号')},
+    ...[{country:'US'},{imageUrl:image_url+'-different'},{title:'另一个标题'}].map(p=>({key:infringementKey({...input,...p},account)}))])
+    assert.deepEqual(evaluate(changes),[[],[]],JSON.stringify(changes));
+});
+
 test('167–168 contradictory item identities never seed AI warnings or replace a local penalty',()=>{
   const check={key:'A',product_id:item.product_id,task,account:task.userScope,http:200,reply};
   const penalty={key:'A',product_id:item.product_id,record_id:'7000001'};
@@ -335,6 +372,12 @@ test('164/173 country of a comparison ticket never supplies the coverage of a br
     assert.equal(body.match(/&lt;样本&gt;/g)?.length,2);
   };
   check([mark(null)],'global','全局');
+  check([mark('*')],'global','全局');
+  check([mark(null),mark('*')],'global','全局');
+  check([mark('*'),mark('SG')],undefined,'范围待核');
+  check([{...mark('*'),ignored:true},mark('SG')],'SG','新加坡');
+  assert.equal(productRisk(row('A'),[],[mark('*')]).level,'medium');
+  assert.equal(productRisk(row('A'),[],[{...mark('*'),ignored:true}]).risk,false);
   check([mark('SG'),mark('SG')],'SG','新加坡');
   check([mark(null),{...mark('SG'),ignored:true}],'global','全局');
   for(const list of [[],[mark('MY')],[mark(null),mark('SG')],[mark(undefined)],[{...mark(null),ignored:true}]])

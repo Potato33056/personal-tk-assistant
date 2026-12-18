@@ -7,6 +7,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {chromium, testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {createOperationsService} from './server.mjs';
 import {operationsShopKey} from '../src/operations-model.js';
+import {infringementKey} from '../src/operations-infringement-result.js';
 
 // Keep both menus independent of the application's route registry.
 // A website session proves no third-party account or edition rights.
@@ -950,6 +951,28 @@ test('95: website navigation before and after sign-in, with no third-party autho
       await page.screenshot({path:fileURLToPath(new URL('../reports/operations-product-peer-'+theme+'.png',import.meta.url))});
     }
     assert.equal(apiCalls.length,before);
+    const input={title:item.title,imageUrl:image_url,country:'TH'};
+    const account='sample_receipt_owner',requestId='test_task_scope_only';
+    const task={requestId,userScope:account,createdAt:now,region:'TH',productId:item.product_id};
+    const reply={requestId,status:'SUCCESS',result:{title_infringement:true,image_infringement:true,
+      infringement_probability:84,infringement_probability_text:'84%'}};
+    for(const country of ['US','TH']){
+      const check={key,product_id:item.product_id,http:200,account,reply,
+        task:{...task,key:infringementKey({...input,country},account)}};
+      await db.query('UPDATE operations_product_evidence SET evidence=$3 WHERE shop_key=$1 AND product_id=$2',
+        [key,item.product_id,JSON.stringify({...item,key,check})]);
+      await direct('/tk/products',200);
+      if(country==='US'){
+        await workspace.locator('.catalog-empty').waitFor();
+        assert.equal(await rows.count(),0);
+        assert.doesNotMatch(await workspace.innerText(),/其他店铺同款|AI检测/);
+      }else{
+        await note.waitFor();
+        assert.equal(await rows.count(),2);
+        assert.equal(await directRow.getByText('AI检测',{exact:true}).count(),1);
+      }
+      assert.doesNotMatch(await workspace.innerText(),/sample_receipt_owner|test_task_scope_only/);
+    }
     await db.query('UPDATE operations_product_evidence SET evidence=$3 WHERE shop_key=$1 AND product_id=$2',
       [key,item.product_id,JSON.stringify({...evidence,key:peer})]);
     await direct('/tk/products',200);

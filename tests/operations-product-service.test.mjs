@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createRequire} from 'node:module';
 import {operationsShopKey} from '../src/operations-model.js';
+import {infringementKey} from '../src/operations-infringement-result.js';
 import {cleanProduct} from '../operations-service/product-sync.mjs';
 import {PRODUCT_FP_ALGO} from '../src/operations-product-fingerprint.js';
 
@@ -341,6 +342,17 @@ test('166–168 verified receipts, stale results and cross-site warnings agree o
     await replace({...evidence,...bad,ai:true,detected_at:startTime});
     await review(false);
   }
+  const {title,image_url:imageUrl,product_id:productId}=items[0];
+  const scoped={...evidence.check.task,productId,sellerId:shop.sellerId,region:shop.region,origin,
+    key:infringementKey({title,imageUrl,country:shop.region},evidence.check.account)};
+  const setTask=async task=>replace({...evidence,check:{...evidence.check,task}});
+  await setTask(scoped);
+  await review(true);
+  for(const change of [{origin:other.origin},{sellerId:'9007199254740993235'},{region:other.region},
+      {productId:items[1].product_id},{key:infringementKey({title,imageUrl,country:other.region},evidence.check.account)}]){
+    await setTask({...scoped,...change});
+    await review(false);
+  }
   await replace(evidence);
   await review(true);
   advance(20*hour);
@@ -429,6 +441,12 @@ test('159–174 owner keywords, risk signals, read scopes and revocation use sep
   assert.equal((await source()).brand_scope,undefined);
   await db.query("UPDATE operations_brands SET ignored=true WHERE region='SG'");
   assert.equal((await source()).brand_scope,'global');
+  await db.query("UPDATE operations_brands SET region='*' WHERE region IS NULL");
+  assert.equal((await library({region:'global'})).total,1);
+  assert.equal((await source()).brand_scope,'global');
+  assert.equal((await source()).region,'MY');
+  assert.deepEqual((await risks()).products.filter(p=>p.level==='medium').map(p=>p.product_id),[items[0].product_id]);
+  await db.query("UPDATE operations_brands SET region=null WHERE region='*'");
   await db.query("UPDATE operations_brands SET ignored=false WHERE region='SG'");
   await db.query('UPDATE operations_brands SET ignored=true WHERE region IS NULL');
   assert.equal((await source()).brand_scope,'SG');
