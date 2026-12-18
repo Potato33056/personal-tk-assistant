@@ -1,0 +1,27 @@
+{
+  "ops": "f631cfc47bd66d51a5b1eb079040e7ce70d91f39",
+  "product": "522921ab8480f25b4da9669639918c8a5da67d5e",
+  "base": "782614eae8a8ae390fab8c06d18255baf408ffe2",
+  "tree": "2bce7eea99117b4f5ae199a7ad37c930043424cd",
+  "left": 106,
+  "right": 39,
+  "delta": [
+    "src/duohong-bridge.js",
+    "src/duohong-desk-session.js",
+    "src/duohong-desk-view.js",
+    "src/duohong-desk.css",
+    "src/duohong-desk.js",
+    "src/duohong-model-page.js",
+    "src/duohong-native-orders.js",
+    "src/duohong-order-flow.js",
+    "src/duohong-sku.js",
+    "tests/duohong-entry-repair.test.mjs",
+    "tests/duohong-live-desk-smoke.mjs",
+    "tests/duohong-native-order.test.mjs",
+    "tests/duohong-save-line.test.mjs",
+    "tests/duohong-sku.test.mjs",
+    "tests/fixtures/duohong-live-v6.mjs"
+  ],
+  "extension_files": 310,
+  "extension_sha256": "a18cfa55f05fb329120051a73341d6687e931ed273bb88b86c2d8b25d9027f02"
+}

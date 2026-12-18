@@ -27,7 +27,8 @@ with ZipFile(BytesIO(git('archive','--format=zip',ref,'src','tests','tools','ope
     assert all((area/n).resolve().is_relative_to(area) for n in archive.namelist())
     archive.extractall(area)
 # Both opportunity parity tests require this public 54-type fixture.
-reference='undefined'
+reference='.trellis/tasks/11-24-business-parity-audit/research/0.2.37-opportunity-config.json'
+assert git('rev-parse',ref+':'+reference).strip()==b'8ce46730ea3514be96a893bfd21d9887d821d7cc'
 (area/reference).parent.mkdir(parents=True,exist_ok=True)
 (area/reference).write_bytes(git('show',ref+':'+reference))
 for folder in ['operations-service/node_modules','node_modules/playwright-core']:
