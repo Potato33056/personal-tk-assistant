@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+[同店多工单与保证金退款](notes/operations-same-account-handoff.md#ops-penalty-refund)修复两个问题。商品主工单移出后仍可查同站其他有效工单。退款单里已展开的金额和币种现在能成对读取。这两处改动晚于 R28。
+
 [R17、R18 和 R20 计时记录](notes/operations-same-account-handoff.md#ops-observed-17-20)分开记载同机多配置的实测结果。退出再登录保留原先的定时时间，另列实体多机和原服务待验范围。
 
 [R28 本机测试整包](notes/operations-same-account-handoff.md#ops-r28-local)含插件和配套服务。先解压到新目录。看资金可直接启动本机运营中心。下载星轨样表请改用本机店铺操作模拟，按命令窗口里的账号和临时密码登录。三个入口共用本机 18450 端口。

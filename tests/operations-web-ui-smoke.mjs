@@ -4,6 +4,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium, testChromeExecutable} from './browser-runtime.mjs';
 import {operationsShopKey} from '../src/operations-model.js';
+import {catalogView} from '../operations-service/web-product-model.js';
+import {productRisk} from '../operations-service/product-risk.mjs';
 import {checkCatalogHistory, checkLongTable, checkShopCopyNavigation} from './operations-web-scroll.mjs';
 import {checkSelectionPicker} from './operations-selection-ui.mjs';
 import {checkPayouts} from './operations-web-payments.mjs';
@@ -132,6 +134,8 @@ async function routeFixture(route) {
       if (state.authenticated) {
         if (action === state.fault) return reply({error: '模拟服务暂时不可用'}, 503);
         if (action === 'overview' && method === 'GET') return reply({healthEnabled: state.enabled, shops: state.shops, bindings:state.bindings});
+        if (action === 'products' && input?.page==='products' && state.catalog)
+          return reply(catalogView(state.catalog,input));
         if (action === 'shops/shelve' && method === 'POST') {
           const grant = state.bindings?.find(g=>g.bindingKey === input.bindingKey);
           if (!grant?.manageable || grant.revision !== input.revision || grant.shelved === input.shelved) {
@@ -2714,6 +2718,31 @@ try {
   await hidden(activeDialog());
   checks.push('125、163、172 从商品页、违规直达和健康详情查看同店判罚商品，核对同号隔离、多件、仅图、转义、窄屏与三层焦点');
   await captureLayouts('violations');
+  {
+    const {product_id,record_id,title}=first.penaltyProducts[0],key=first.key;
+    const item={product_id,title};
+    const penalty={key,product_id,record_id:'7512300100000000000'};
+    const evidence={penalty,penalty_details:[{key,product_id,record_id,title}]};
+    const p=productRisk({shop_key:key,region:first.region,product_id,item,removed:false,evidence},[],[]);
+    state.catalog={products:[p],sites:[{key,active:1,completedAt:now}]};
+    await page.goto(origin+'/tk/products?penalized=1&shop='+encodeURIComponent(key));
+    const link=el('.product-actions a').filter({hasText:'看违规记录'});
+    await shown(link);
+    assert.equal(await el('.product-actions [data-ops-record]').count(),0);
+    await capture('penalty-remaining-ticket');
+    await link.click();
+    await expectPath('/tk/violations',{shop:key,keyword:product_id});
+    await shown(record(first));
+    assert.equal(await el('[data-ops-record]').count(),1);
+    await record(first).click();
+    await shown(activeDialog().getByText('泰国店颜色描述缺失'));
+    await shown(activeDialog().getByText('商品 ID '+product_id,{exact:true}));
+    await page.keyboard.press('Escape');
+    await page.goBack();
+    await shown(el('.product-actions a:focus').filter({hasText:'看违规记录'}));
+    delete state.catalog;
+    checks.push('73、125、163、172 原判罚已移出，商品仍能查同站剩余工单，隔离异站同号，返回定位原入口');
+  }
   await open('/tk');
   await el('[data-ops-due="3"]').click();
   await expectPath('/tk/violations', {dueDays: '3', sort: 'deadline'});

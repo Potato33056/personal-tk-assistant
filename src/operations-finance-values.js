@@ -164,15 +164,18 @@ export function depositRefund(record, requireRefundField=false) {
   if(!result || (requireRefundField && !result.recognizable))return null;
   const {id,picked:raw}=result;
   if (!id || id.length > 96 || /[\x00-\x1f]/.test(id)) return null;
-  const flat = Object.hasOwn(raw,'refund_amount.amount') || Object.hasOwn(raw,'refund_amount.currency');
-  const nested = Object.hasOwn(raw,'refund_amount');
-  // Never pair a refund amount with the currency of a different transaction.
-  const field = flat ? {amount:raw['refund_amount.amount'], currency:raw['refund_amount.currency']} :
-    nested ? raw.refund_amount : object(raw.amount) ? raw.amount : raw;
+  // Flattened "amount.amount" and "amount.currency" form the same pair as
+  // their nested form. Never fill a missing member from the outer charge.
+  const dotted = key => Object.hasOwn(raw,key+'.amount') || Object.hasOwn(raw,key+'.currency');
+  const key = Object.hasOwn(raw,'refund_amount') || dotted('refund_amount') ? 'refund_amount' : 'amount';
+  const flat = dotted(key);
+  const nested = raw[key];
+  const field = flat ? {amount:raw[key+'.amount'], currency:raw[key+'.currency']} :
+    key==='amount' && !object(nested) ? raw : nested;
   const amount = decimalOrNull(field?.amount);
   const currency = validCurrency(field?.currency) ? field.currency : null;
-  if (flat && nested && (amount !== decimalOrNull(raw.refund_amount?.amount) ||
-    currency !== (validCurrency(raw.refund_amount?.currency) ? raw.refund_amount.currency : null))) return null;
+  if (flat && Object.hasOwn(raw,key) && (amount !== decimalOrNull(nested?.amount) ||
+    currency !== (validCurrency(nested?.currency) ? nested.currency : null))) return null;
   return {refund_id:id, amount, currency,
     create_time:millisecond(raw.create_time), update_time:millisecond(raw.update_time)};
 }

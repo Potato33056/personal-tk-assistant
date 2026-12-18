@@ -387,6 +387,44 @@ test('133: compare one-level refund keys and fallback array order with the v3.3.
   assert.deepEqual(value.deposit_refunds.map(r=>r.refund_id),expected);
 });
 
+const plainRefundAmounts=()=>[
+  {refund_id:'nested',amount:money('4.12','THB'),currency:'USD'},
+  {refund_id:'flat','amount.amount':'4.12','amount.currency':'THB',currency:'USD'},
+  {refund_id:'no-code','amount.amount':'0',currency:'USD'},
+  {refund_id:'no-value','amount.currency':'GBP'},
+  {refund_id:'both',amount:money('4.1200','THB'),'amount.amount':'4.12','amount.currency':'THB'},
+  {refund_id:'specific','amount.amount':'4.12','amount.currency':'THB',refund_amount:money('3.12','SGD')},
+  {refund_id:'sixty',meta:Object.fromEntries(rows(58,i=>['key'+i,'private'])),'amount.amount':'5','amount.currency':'MYR'}
+];
+
+test('133/140: original 3.3.2 records have identical plain money keys for nested and dotted input',parity,async()=>{
+  const records=plainRefundAmounts();
+  const {response}=await originalMetric('deposit',address=>new URL(address).pathname.endsWith('refund/order/list')?
+    {records,total:records.length}:fake(address));
+  const data=model().normalizeShopDeposit(response).deposit_refunds;
+  assert.deepEqual(Array.from(data,r=>[r.refund_id,r.raw['amount.amount'],r.raw['amount.currency']]),[
+    ['nested','4.12','THB'],['flat','4.12','THB'],['no-code','0',undefined],['no-value',undefined,'GBP'],
+    ['both','4.12','THB'],['specific','4.12','THB'],['sixty','5',undefined]
+  ]);
+});
+
+test('133/140: normalize already flattened plain money without borrowing any outer currency or overwriting a conflict',async()=>{
+  const read=list=>run('deposit',(_,q,spec)=>spec.method==='POST'?{list,total:list.length}:undefined).result;
+  const current=cleanFinance('deposit',await read(plainRefundAmounts()));
+  assert.deepEqual(current.deposit_refunds.map(r=>[r.refund_id,r.amount,r.currency]),[
+    ['nested','4.1200','THB'],['flat','4.1200','THB'],['no-code','0.0000',null],['no-value',null,'GBP'],
+    ['both','4.1200','THB'],['specific','3.1200','SGD'],['sixty','5.0000',null]
+  ]);
+  assert.doesNotMatch(JSON.stringify(current),/private|amount\.amount|amount\.currency/);
+  for(const delta of [{'amount.amount':'9'},{'amount.currency':'GBP'}, {amount:'5',currency:'USD'}]){
+    const bad=cleanFinance('deposit',await read([{...plainRefundAmounts()[4],...delta}]));
+    assert.equal(bad.deposit_account.refunds_error,'incomplete');
+    const next=mergeFinance({value:current,observedAt:now-3000},'deposit',now,bad);
+    assert.deepEqual(next.value.deposit_refunds,current.deposit_refunds);
+    assert.equal(next.fieldObservedAt.deposit_refunds,now-3000);
+  }
+});
+
 const refundBoundaryRecords=()=>{
   const extras=count=>({meta:Object.fromEntries(rows(count,i=>['extra'+i,'private']))});
   return [

@@ -256,6 +256,41 @@ test('125/163/172 exact site and ticket; duplicate, unsupported and conflicting 
   assert.deepEqual(examples.flatMap(site=>penaltyProductsFor(site,demo.products)),[]);
 });
 
+test('73/125/163/172 retain the product search when only a later verified ticket is current',()=>{
+  const key='A',product_id=item.product_id;
+  const primary={key,product_id,record_id:'0009007199254740993123'};
+  const other={...primary,record_id:'0009007199254740993124',title:'留存凭据'};
+  const product=productRisk(row(key,{},{penalty:primary,penalty_details:[other]}),[],[]);
+  const ticket={record_id:other.record_id};
+  const shop={key,region:'SG',name:'模拟店',snapshot:{violations:{records:[ticket,{record_id:'23'}]}}};
+  const links=penaltyProductsFor(shop,[{key,product_id,penalty:other}]);
+  const view=readView(new URL(pageUrl('products',{shop:key,penalized:'1'}),'https://test.invalid'));
+  const paint=(records,penaltyProducts=links)=>productMarkup({
+    ...websiteScope([{...shop,penaltyProducts,snapshot:{violations:{records}}}],view,now),
+    catalog:catalogView({products:[product],sites:[]},view)});
+  const html=paint([ticket]);
+  assert.ok(html.includes('>看违规记录</a>'));
+  assert.doesNotMatch(html,/data-ops-record/);
+  const href=html.match(/href="([^"]+)">看违规记录<\/a>/)[1].replaceAll('&amp;','&');
+  const target=readView(new URL(href,'https://test.invalid'));
+  assert.equal(target.shop,key);
+  assert.equal(target.keyword,product_id);
+  const current={...shop,penaltyProducts:links};
+  const scope=websiteScope([current,{...current,key:'B'}],target,now);
+  assert.deepEqual(scope.rows.map(r=>[r.shop.key,r.record.record_id]),[[key,other.record_id]]);
+  const both=paint([ticket,{record_id:primary.record_id}]);
+  assert.ok(both.includes('>看违规记录</a>'));
+  assert.ok(both.includes('data-ops-record="'+primary.record_id+'"'));
+  assert.ok(!both.includes('data-ops-record="'+other.record_id+'"'));
+  for(const invalid of [paint([]),paint([ticket,ticket]),paint([ticket],[]),
+    paint([{...ticket,product_id:'999999999999999998'}]),
+    paint([ticket],[{...other,key:'B'}]),paint([ticket],[{...other,product_id:'999999999999999998'}]),
+    paint([{record_id:other.record_id.slice(3)}]),paint([{object_id:other.record_id}])])
+    assert.doesNotMatch(invalid,/看违规记录|data-ops-record/);
+  assert.match(paint([{record_id:primary.record_id}],[]),/data-ops-record=.*>看违规记录<\/button>/);
+  assert.match(paint([{record_id:primary.record_id,product_id}],[]),/>查看详情<\/button>/);
+});
+
 test('164/173 country of a comparison ticket never supplies the coverage of a brand match',()=>{
   const sample={category:'知识产权',title:'<样本>',region:'MY',brand:'商品',brand_scope:'TH',seller_id:'not-visible'};
   const proof={title:item.title,samples:[sample,{...sample,region:'PH'},{...sample,category:'其他'}]};

@@ -73,6 +73,37 @@ test('142/153: per-currency amounts, missing versus zero, four-place precision a
   assert.match(out.text,/"人工标记已提取","2026-12-17 16:00"/);
 });
 
+test('137/142: the sample sheet uses only the independent freeze observation from the selected site',async()=>{
+  const shop=structuredClone(demoShops(now).find(s=>s.region==='PH'));
+  const entry=shop.summary.deposit;
+  entry.observedAt=now;
+  entry.first_frozen_at=Date.parse('2026-12-12T20:06+08:00');
+  entry.value.deposit_account.frozen_at=Date.parse('2026-12-11T14:33+08:00');
+  entry.value.deposit_flows=[{flow_id:'debit',flow_type:2,create_time:Date.parse('2026-12-12T20:39+08:00')}];
+  entry.value.deposit_refunds=[{refund_id:'private',create_time:Date.parse('2026-12-13T17:35+08:00')}];
+  const other=structuredClone(shop);
+  other.key='unrelated';
+  other.summary.deposit.first_frozen_at=now-60000;
+  const check=async(expected)=>{
+    const selected={...shop,summary:publicShopSummary(shop.summary,true,now)};
+    const scope=make('deposits',{shop:shop.key,withdraw:'all'},[other,selected]);
+    assert.equal(scope.total,1);
+    const {text}=await read(scope);
+    const [heading,data]=text.trimEnd().split('\r\n').map(line=>line.slice(1,-1).split('","'));
+    assert.equal(data[heading.indexOf('冻结时间（北京）')],expected);
+    assert.doesNotMatch(text,/20:39|17:35|15:59|private/);
+  };
+  await check('2026-12-12 20:06');
+  for(const missing of [null,0,'2026-12-12',Number.MAX_SAFE_INTEGER]){
+    entry.first_frozen_at=missing;
+    await check('—');
+  }
+  delete entry.first_frozen_at;
+  await check('2026-12-11 14:33');
+  delete entry.value.deposit_account.frozen_at;
+  await check('—');
+});
+
 test('93/142/153: export all 201 matching rows across every supported page size, keeping the selected order',async()=>{
   const template=demoShops(now).find(s=>s.region==='US');
   const shops=Array.from({length:203},(_,i)=>{

@@ -3,7 +3,7 @@ import {pageUrl,regionName,shopName} from './web-filters.js';
 import {table,sortButton,shopButton,when,pageButtons} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {tile} from './web-overview.js';
-import {catalogPageSizes,keywordDraft,decodeKeywordFile,keywordStatus,importPersonalKeywords,keywordBatchSize,linkedPenaltyId,manualBrand,identicalProductWarning} from './web-product-model.js';
+import {catalogPageSizes,keywordDraft,decodeKeywordFile,keywordStatus,importPersonalKeywords,keywordBatchSize,penaltyNavigation,manualBrand,identicalProductWarning} from './web-product-model.js';
 
 const quick=(field,value,title,selected)=>`<button type="button" data-quick-filter="${field}" value="${value}" aria-pressed="${selected}">${title}</button>`;
 const pair=(key,title,a,b,value)=>`<div class="product-pair" role="group" aria-label="${title}">${quick(key,'',a,value!=='1')}${quick(key,'1',b,value==='1')}</div>`;
@@ -108,9 +108,7 @@ function reasons(p,i) {
 }
 function actions(p,shop,demo) {
   const edit=!demo && p.removed===false && /^\d+$/.test(p.product_id) && /^[A-Z]{2}$/.test(shop.region);
-  const record=p.penalty&&linkedPenaltyId(shop,p);
-  const searchable=record && (shop.penaltyProducts?.some(t=>t.record_id===record&&t.product_id===p.product_id) ||
-    shop.snapshot?.violations?.records?.some(t=>t.record_id===record&&t.product_id===p.product_id));
+  const {record,searchable}=penaltyNavigation(shop,p);
   return `<div class="product-actions">${edit?`<a href="https://seller.tiktokshopglobalselling.com/product/edit/${p.product_id}?shop_region=${shop.region}" target="_blank" rel="noopener noreferrer">去 TikTok 处理 ↗</a>`:
     demo&&!p.removed?'<button type="button" data-product="demo">去 TikTok 处理 ↗</button>':''}
     ${p.removed===true?'<small>已下架，无需处理</small>':''}

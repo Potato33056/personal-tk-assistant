@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**第一百零二批，2026-12-18。** [同店多工单与退款金额](operations-same-account-handoff.md#ops-penalty-refund)。修复剩余工单入口消失和退款金额、币种错配。冻结时间按已存独立记录核对。涉及 73、125、133、137、140、142、163、172。完成 142 项，未结 64 项。
+
 **第一百零一批，2026-12-18。** [同机双配置计时复验](operations-same-account-handoff.md#ops-observed-17-20)。R17、R18、R20 均通过 6 小时开关和 15 小时自动读取检查。R20 从个人中心实际登录 4 次。完成 142 项，未结 64 项。实体双机仍需另验。
 
 **R28 本机测试更新，2026-12-18。** [解压和使用](operations-same-account-handoff.md#ops-r28-local)。按 7b9f20c 构建，较 R27 复核 13 个未结项和 2 个已完成项。完成 142 项，未结 64 项。原版 CSV 的列及范围仍未核实。
@@ -408,6 +410,7 @@
 | [第九十九批](operations-phase1-progress.md#review-read-input) | 142 | 64 | 0 | 8 个工具核对 57 个查询参数。拒绝显式空筛选和格式错误的编号，保留模拟店用法 |
 | [第一百批](operations-phase1-progress.md#review-signed-menu) | 142 | 64 | 0 | 官网原登录账号窄屏复核 15 页与独立货盘，访客 13 页。补齐星轨两种外观的逐项比较 |
 | [第一百零一批](operations-phase1-progress.md#review-observed-17-20) | 142 | 64 | 0 | R17、R18、R20 实等 6 和 15 小时。重开不重发，身份变化保留原店数据，R20 另验分站缓存和限流 |
+| [第一百零二批](operations-phase1-progress.md#review-penalty-refund) | 142 | 64 | 0 | 主工单移出仍可看同店违规。退款保留展开金额与原币种，冻结时间不取扣款时间 |
 
 <a id="remaining"></a>
 

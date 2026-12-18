@@ -58,6 +58,19 @@ export function linkedPenaltyId(shop,product,index=penaltyRecords(shop)) {
   if(record.product_id!=null&&record.product_id!==''&&record.product_id!==product.product_id)return null;
   return id;
 }
+// A product search can still reach later tickets when the original has aged
+// out. The detail action always refers to the original, never a replacement.
+export function penaltyNavigation(shop,product) {
+  const {key,product_id,penalty}=product;
+  if(!penalty||!key||key!==shop.key||typeof product_id!=='string'||!product_id)
+    return {record:null,searchable:false};
+  const index=penaltyRecords(shop);
+  const record=linkedPenaltyId(shop,product,index);
+  const searchable=index.get(record)?.product_id===product_id || !!shop.penaltyProducts?.some(link=>
+    link?.product_id===product_id && (link.key==null||link.key===key) &&
+    linkedPenaltyId(shop,{key,product_id,penalty:link},index));
+  return {record,searchable};
+}
 export function penaltyProductsFor(shop,products,{demo=false}={}) {
   const index=penaltyRecords(shop),seen=new Set(),links=[];
   if(!index.size)return links;
