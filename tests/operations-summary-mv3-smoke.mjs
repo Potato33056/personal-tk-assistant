@@ -60,7 +60,7 @@ try {
           const patch=JSON.parse(init.body);
           fixture.uploads.push(patch);
           if(fixture.loseFailure && patch.group==='deposit' && patch.failed)throw Error('simulated lost failure receipt');
-          return Response.json(url.pathname.endsWith('/start') ? {sequence:++fixture.sequence,financeVersion:1,
+          return Response.json(url.pathname.endsWith('/start') ? {sequence:++fixture.sequence,financeVersion:1,payoutRateChars:32,
             ...(fixture.paired?{productVersion:1}:{})} : {saved:true});
         }
         if(url.pathname.startsWith('/api/v1/device/products/') && init.headers?.Authorization==='Bearer fixture'
@@ -114,7 +114,7 @@ try {
       case '/api/v1/pay/statement/stat/info':return reply({to_settle_amount_stat:{amount:{amount:'20',currency:'USD'}}});
       case '/api/v1/pay/payout/seller/payment/list':return reply({payment_records:[{
         payment_id:'9007199254740993333',payment_start_time:Date.now()-60000,payment_success_time:Date.now(),
-        payment_amount:{amount:'400.34',currency:'CNY'},payer:'PRIVATE'}]});
+        payment_amount:{amount:'400.34',currency:'CNY'},payment_exchange_rate:' 0.00336778123456789012 ',payer:'PRIVATE'}]});
       case '/api/v1/account/ahr/score':return reply({score:204});
       case '/api/v1/seller/growth_center/shop/violation/records/list':return reply({total:0,records:[]});
       default:errors.push(url.pathname);return route.abort();
@@ -158,6 +158,7 @@ try {
   const {funds}=state.uploads[6].value;
   assert.equal(funds.statement.adjustment_amount,'-5.0000');
   assert.equal(funds.payouts[0].amount,'400.3400');
+  assert.equal(funds.payouts[0].exchange_rate,'0.00336778123456789012');
   const order=values=>values.map(x=>x.action);
   const fullRun=['begin','upload','upload','upload','complete'];
   assert.deepEqual(order(state.catalog),fullRun,JSON.stringify(state.messages));

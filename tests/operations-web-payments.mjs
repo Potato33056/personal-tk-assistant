@@ -17,7 +17,7 @@ export async function checkPayouts(context,origin,shops,now) {
     const payout={amount,currency,paid_at:now-1000};
     overview[index].summary={funds:{observedAt:now,value:{funds:{statement,payouts:[payout]}}}};
     const record={...payout,payment_id:'900719925474099330'+index,payment_status:20,
-      settle_amount:amount,settle_currency:currency,exchange_rate:'1.000000'};
+      settle_amount:amount,settle_currency:currency,exchange_rate:index?'1.000000':'0.12345678901234567890'};
     return {key,group:'funds',entry:{observedAt:now,value:{funds:{statement,payouts:[record]}}}};
   });
   let outcome='';
@@ -31,6 +31,7 @@ export async function checkPayouts(context,origin,shops,now) {
     const json=structuredClone(details[index]);
     if(outcome==='site')json.key=sites[1-index].key;
     if(outcome==='time')json.entry.observedAt--;
+    if(outcome==='revision')json.entry.readRevision=1;
     return route.fulfill({json});
   });
   const at=s=>page.locator(s);
@@ -45,13 +46,15 @@ export async function checkPayouts(context,origin,shops,now) {
     const got=await payouts.evaluateAll(rows=>rows.map(row=>[
       row.previousElementSibling.querySelector('.money-expand[aria-expanded=true]').dataset.moneyDetail,
       row.querySelector('tbody tr td:nth-child(2)').innerText,
-      row.querySelector('tbody tr td:nth-child(4)').innerText
+      row.querySelector('tbody tr td:nth-child(4)').innerText,
+      row.querySelector('tbody tr td:nth-child(6)').innerText
     ]));
     assert.equal(got.length,ids.length);
     for(const i of ids){
       const row=got.find(([key])=>key===sites[i].key);
       assert.equal(row?.[1],expected(i).payment_id);
       assert.ok(row[2].includes(expected(i).amount));
+      assert.equal(row[3],expected(i).exchange_rate);
     }
   };
   const filter=(name,value)=>at('[data-money-filters] [name='+name+']').selectOption(value);
@@ -91,13 +94,20 @@ export async function checkPayouts(context,origin,shops,now) {
     await check([1]);
     await refresh();
     await check([]);
-    for(outcome of ['site','time']){
+    for(outcome of ['site','time','revision']){
       await button(0).click();
       await payouts.getByText('明细和列表不一致，请刷新列表。',{exact:true}).waitFor();
-      await filter('sort',outcome==='site'?'current':'asc');
+      await filter('sort',outcome==='time'?'asc':'current');
       await check([]);
     }
     outcome='';
+    overview[0].summary.funds.readRevision=details[0].entry.readRevision=2;
+    await refresh();
+    await read(0);
+    assert.deepEqual(reads.at(-1),{key:sites[0].key,group:'funds',observedAt:now,readRevision:2});
+    await filter('sort','asc');
+    await check([0]);
+    await button(0).click();
     await read(1);
     const deposit=at('.web-nav a[href="/tk/deposits"]').first();
     if(!await deposit.isVisible())await deposit.locator('xpath=ancestor::details/summary').click();

@@ -415,10 +415,12 @@ test('130–154: paired service saves finance for a shelved site, website detail
   await send('shops/bind',{shop:a});
   const [grant]=(await read()).bindings;
   await request('shops/shelve',web,{bindingKey:a.bindingKey,revision:grant.revision,shelved:true});
-  const {sequence,financeVersion}=await send('summary/start',{shop:a,observedAt:stamp,financeVersion:1});
+  const {sequence,financeVersion,payoutRateChars}=await send('summary/start',{shop:a,observedAt:stamp,financeVersion:1});
   assert.equal(financeVersion,1);
+  assert.equal(payoutRateChars,32);
+  const precise={funds:{...cash.funds,payouts:[{...pay,exchange_rate:'10.00000000000000000001'}]}};
   await finish(sequence,'count',{count:0});
-  for(const [name,value] of [['deposit',deposit],['funds',cash]]){
+  for(const [name,value] of [['deposit',deposit],['funds',precise]]){
     assert.deepEqual(await finish(sequence,name,value),{saved:true});
     assert.deepEqual(await finish(sequence,name,value),{saved:true});
   }
@@ -436,7 +438,7 @@ test('130–154: paired service saves finance for a shelved site, website detail
   await detail('count',400);
   await detail('deposit',409,{key:secondKey});
   assert.deepEqual((await detail('deposit')).data.entry.value,deposit);
-  assert.deepEqual((await detail('funds')).data.entry.value,cash);
+  assert.deepEqual((await detail('funds')).data.entry.value,precise);
   advance(9);
   const later={observedAt:stamp+9};
   const next=await send('summary/start',{shop:a,...later,financeVersion:1});
@@ -451,6 +453,36 @@ test('130–154: paired service saves finance for a shelved site, website detail
   assert.equal(entry.value.funds.statement.settled_amount,'100.0000');
   await request('logout',web,{});
   await detail('deposit',401);
+});
+
+test('94/152/154: simultaneous changed payouts require a fresh list even for the same timestamp', {skip},async t=>{
+  const {send,web,request,finish,get,advance}=await setup(t,{fixtureMode:false});
+  await send('shops/bind',{shop:a});
+  const publish=async(amount,observedAt=stamp)=>{
+    const {sequence}=await send('summary/start',{shop:a,observedAt,financeVersion:1});
+    const value={funds:{...cash.funds,payouts:[{...pay,amount}]}};
+    await finish(sequence,'count',{count:1},{observedAt});
+    assert.equal((await finish(sequence,'funds',value,{observedAt})).saved,true);
+    assert.equal((await finish(sequence,'funds',value,{observedAt})).saved,true);
+    return (await get()).summary.funds;
+  };
+  const detail=({observedAt,readRevision},status=200)=>request('finance/details',web,{key,group:'funds',observedAt,readRevision},status);
+  const old=await publish('1.0000');
+  const edited=await publish('2.0000');
+  await detail(old,409);
+  assert.equal(edited.readRevision,1);
+  assert.equal((await detail(edited)).data.entry.value.funds.payouts[0].amount,'2.0000');
+  assert.deepEqual(await publish('2.0000'),edited);
+  const restored=await publish('1.0000');
+  assert.equal(restored.readRevision,2);
+  await detail(old,409);
+  await detail(edited,409);
+  await detail(restored);
+  advance(1);
+  const later=await publish('3.0000',stamp+1);
+  assert.equal(later.readRevision,undefined);
+  await detail(restored,409);
+  await detail(later);
 });
 
 test('128–129: a newer device keeps its funds while the throttled device waits for the remaining collectors', {skip}, async t => {

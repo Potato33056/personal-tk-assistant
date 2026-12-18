@@ -81,7 +81,19 @@ function attribute(value) {
   if (typeof value === 'string') return value.trim().slice(0,96) || null;
   return Number.isSafeInteger(value) ? value : null;
 }
-const rate = value => /^(?:\d{1,16})(?:\.\d{1,15})?$/.test(String(value).trim()) ? String(value).trim() : null;
+function rate(value, payoutRateChars) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  const text = String(value).trim();
+  if (/^\d{1,16}(?:\.\d{1,15})?$/.test(text)) return text;
+  // Only a paired reader accepts high precision payout rates. Keep the
+  // original digits, never use this receipt to price another transaction.
+  if (payoutRateChars !== 32 || !/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(text) ||
+      !Number.isFinite(Number(text))) return null;
+  if (text.length <= 32) return text;
+  // Truncate fractional digits only. Never drop part of a whole number or
+  // an exponent, which would change the scale of the recorded rate.
+  return /^\d{1,30}\.\d+$/.test(text) ? text.slice(0,32) : null;
+}
 
 export function depositFlow(raw, currency) {
   const id = simpleId(raw?.flow_id);
@@ -205,13 +217,13 @@ export function statementAmounts(values) {
   return statement;
 }
 
-export function payoutRecord(item) {
+export function payoutRecord(item, payoutRateChars) {
   const id = simpleId(item?.payment_id);
   if (!/^[\w-]{1,64}$/.test(id)) return null;
   const {payment_status:status, payment_amount:money, settle_amount:settlement} = item;
   return {payment_id:id, payment_status:!optional(status) && Number.isSafeInteger(Number(status)) ? Number(status) : null,
     amount:decimalOrNull(money?.amount), currency:validCurrency(money?.currency) ? money.currency : null,
     settle_amount:decimalOrNull(settlement?.amount), settle_currency:validCurrency(settlement?.currency) ? settlement.currency : null,
-    exchange_rate:rate(item.payment_exchange_rate),
+    exchange_rate:rate(item.payment_exchange_rate,payoutRateChars),
     started_at:millisecond(item.payment_start_time), paid_at:millisecond(item.payment_success_time)};
 }

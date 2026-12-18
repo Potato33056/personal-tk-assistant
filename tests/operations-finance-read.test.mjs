@@ -212,6 +212,42 @@ test('133: a second page can change list labels without losing order or duplicat
   assert.deepEqual(calls.filter(c=>c.method==='POST').map(c=>JSON.parse(c.body).pagination),[{page:1,size:20},{page:2,size:20}]);
 });
 
+function repeatedRefundPages(pages) {
+  return page=>{
+    const list=rows(20,refund,(page-1)*20);
+    if(page>=pages)list[19]=refund(pages===1?0:19);
+    return {list,total:20*pages};
+  };
+}
+
+test('133/140/94: repeated refund IDs cannot replace history or turn a short result into a capped success',async()=>{
+  const good=cleanFinance('deposit',await run('deposit').result);
+  let previous={value:good,observedAt:now};
+  for(const pages of [1,2,10]){
+    const get=repeatedRefundPages(pages);
+    const {calls,result}=run('deposit',(path,q,spec)=>spec.body?get(JSON.parse(spec.body).pagination.page):undefined);
+    const value=await result;
+    assert.equal(calls.filter(r=>r.body).length,pages);
+    assert.equal(value.deposit_account.refunds_error,'incomplete');
+    assert.equal(value.deposit_refunds,undefined);
+    assert.equal(value.refunds_capped,undefined);
+    assert.equal(value.deposit_flows.length,2);
+    previous=mergeFinance(previous,'deposit',now+pages,cleanFinance('deposit',value));
+    assert.deepEqual(previous.value.deposit_refunds,good.deposit_refunds);
+    assert.equal(previous.fieldObservedAt.deposit_refunds,now);
+    assert.equal(previous.observedAt,now+pages);
+    assert.doesNotMatch(JSON.stringify(publicShopSummary({deposit:previous},true)),/RF1|bank|private/);
+  }
+  const empty=await run('deposit',(path,q,spec)=>spec.body?{orders:[],total:0}:undefined).result;
+  const cleared=mergeFinance(previous,'deposit',now+11,cleanFinance('deposit',empty));
+  assert.deepEqual(cleared.value.deposit_refunds,[]);
+  assert.equal(cleared.fieldObservedAt,undefined);
+  const repeating=repeatedRefundPages(1)(1).list;
+  const stuck=await run('deposit',(_,q,spec)=>spec.body?{orders:repeating,total:340}:undefined).result;
+  assert.equal(stuck.deposit_account.refunds_error,'incomplete');
+  assert.equal(stuck.refunds_capped,undefined);
+});
+
 test('130–131: unknown subject or sale type stops, unopened is zero, opened needs a real balance',async()=>{
   for (const [seller,expected] of [[{seller_type:1,shop_biz_type:5},1],[{shop_type:2},2],[{shop_biz_type:5},2]]) {
     const {calls,result} = run('deposit',path=>path.endsWith('common/get') ?
@@ -327,6 +363,21 @@ const base = new URL('../../tk-aurora-3.3.2-audit/recovered/',import.meta.url);
 const factoryPath = new URL('project/common/pluginShopSummary__background__bK9pW.js',base);
 const background = new URL('readable/static/background/index.js',base);
 const parity = {skip:existsSync(factoryPath) && existsSync(background) ? false : '未配置极光 v3.3.2 原包'};
+
+test('133: a full page stops at the raw total exactly as in the 3.3.2 POST reader',parity,async()=>{
+  for(const pages of [1,2,10]){
+    let page=0;
+    const get=repeatedRefundPages(pages);
+    const {response,expected}=await originalMetric('deposit',url=>url.includes('refund/order/list')?get(++page):fake(url));
+    const {calls,result}=run('deposit',(_,q,spec)=>spec.body?get(JSON.parse(spec.body).pagination.page):undefined);
+    await result;
+    const bodies=calls=>calls.filter(r=>r.method==='POST').map(r=>r.body);
+    assert.equal(model().normalizeShopDeposit(response).deposit_refunds.length,20*pages);
+    assert.equal(bodies(expected).length,pages);
+    assert.deepEqual(bodies(calls),bodies(expected));
+  }
+});
+
 function model() {
   const factory=vm.runInNewContext(readFileSync(factoryPath,'utf8'),{
     _0x503239:noop,_0x3814db:noop,a0_0x3997:noop
@@ -368,6 +419,39 @@ async function originalMetric(group,fixture=fake) {
   assert.equal(response.error,undefined);
   return {response,expected};
 }
+
+const payoutList=rates=>({payment_records:rates.map((payment_exchange_rate,i)=>({
+  ...payout(i),payment_exchange_rate,payment_status:20
+}))});
+const payoutFixture=data=>path=>path.endsWith('/payment/list')?data:undefined;
+
+test('145/152/154: compare 3.3.2 receipt precision including long decimals, numeric exponents and whitespace',parity,async()=>{
+  const data=payoutList(['  0.12345678901234567890  ','1.'+'23456789'.repeat(5),1e-7,'1.44E-6',null,'',4.01,'0']);
+  const {response}=await originalMetric('funds',url=>payoutFixture(data)(new URL(url).pathname)??fake(url));
+  const result=await run('funds',payoutFixture(data),{payoutRateChars:32}).result;
+  const actual=cleanFinance('funds',result);
+  const expected=JSON.parse(JSON.stringify(model().normalizeShopFunds(response)));
+  assert.deepEqual(actual,expected);
+  assert.equal(actual.funds.payouts[1].exchange_rate.length,32);
+  const projected=publicShopSummary({funds:{value:actual,observedAt:now}},true,now);
+  assert.equal(projected.funds.value.funds.payouts.length,data.payment_records.length);
+  assert.doesNotMatch(JSON.stringify(projected),/exchange_rate|payment_id|23456789/);
+});
+
+test('145/152/154: keep v1 validators for older services and never upload free text when a receipt format changes',async()=>{
+  const data=payoutList(['1.45','0.123456789012345678',[1.2],{},'private','1234 private',Infinity,'1e309',true,'1.2e-7']);
+  for(const payoutRateChars of [undefined,0,'32',999,32]) {
+    const current=await run('funds',payoutFixture(data),{payoutRateChars}).result;
+    const {payouts}=cleanFinance('funds',current).funds;
+    const expanded=payoutRateChars===32;
+    assert.deepEqual(payouts.map(row=>row.exchange_rate),['1.45',expanded?'0.123456789012345678':null,
+      null,null,null,null,null,null,null,expanded?'1.2e-7':null]);
+    assert.equal(current.funds.statement.adjustment_amount,'-5.0000');
+  }
+  for(const exchange_rate of ['1'.repeat(33),'1 e-7','1.2 '.repeat(3),'private','+2%',1.45,['3.14'],'4e5000']) {
+    assert.throws(()=>cleanFinance('funds',{funds:{payouts_since:now,payouts:[{payment_id:'a',exchange_rate}]}}),/资金指标/);
+  }
+});
 
 test('133: compare one-level refund keys and fallback array order with the v3.3.2 reader and normalizer',parity,async()=>{
   const extra=Object.fromEntries(rows(58,i=>['k'+i,i]));

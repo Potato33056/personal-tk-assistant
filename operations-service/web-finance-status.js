@@ -9,6 +9,14 @@ export const flowType = row => types.get(code(row.flow_type)) ?? (row.flow_type=
 export const flowStatus = row => states.get(code(row.status)) ?? (row.status ?? '—');
 export const withdrawalSucceeded = row => withdrawalType(row) && flowStatus(row)==='成功';
 
+// Existing snapshots are identified by their observation time alone.
+export function financeReadRef({observedAt,readRevision}) {
+  return readRevision===undefined ? {observedAt} : {observedAt,readRevision};
+}
+export function sameFinanceRead(a,b) {
+  return !!a && !!b && a.observedAt===b.observedAt && a.readRevision===b.readRevision;
+}
+
 // Older list projections only carry the payment success timestamp. Explicit
 // status, including a null/invalid code in a full record, takes precedence.
 export function hasPaymentTime(row) {

@@ -72,18 +72,22 @@ function refundRows(data, count) {
 
 async function readRefunds(request, elapsed) {
   const rows = new Map();
-  let count = null;
+  let count = null, read = 0;
   for (let page = 1; page <= 10; page++) {
     if (elapsed() > 150000) incomplete();
     const data = await request(refundList, {}, {biz_scenario:2, statuses:[0], pagination:{page, size:20}});
     count = total(data.total ?? data.count) ?? count;
     const {list,fallback} = refundRows(data,count);
     append(rows, list, raw=>depositRefund(raw,fallback), 'refund_id');
-    if (list.length < 20 || (count !== null && rows.size >= count)) {
+    // The seller total counts returned rows. A repeated ID may make the
+    // snapshot incomplete, but it must not cause extra POSTs past that total.
+    read += list.length;
+    if (list.length < 20 || (count !== null && read >= count)) {
       if (count !== null && rows.size !== count) incomplete();
       return {deposit_refunds:[...rows.values()]};
     }
   }
+  if (rows.size !== read) incomplete();
   return {deposit_refunds:[...rows.values()], refunds_capped:true};
 }
 
@@ -135,7 +139,7 @@ export function payoutCutoff(now) {
   return Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 1, 1) - 8 * 3600000 - 7 * day;
 }
 
-async function readPayouts(request, now, elapsed) {
+async function readPayouts(request, now, elapsed, payoutRateChars) {
   const cutoff = payoutCutoff(now());
   const rows = new Map();
   let oldest;
@@ -145,7 +149,7 @@ async function readPayouts(request, now, elapsed) {
       pagination_type:'1', from:String(from), size:'50', need_total_amount:'true', page_type:'2'
     });
     const list = data.payment_records ?? [];
-    append(rows, list, payoutRecord, 'payment_id');
+    append(rows, list, raw=>payoutRecord(raw,payoutRateChars), 'payment_id');
     oldest = millisecond(list.at(-1)?.payment_start_time);
     if (list.length < 50 || data.search_next_has_more === false || (oldest && oldest < cutoff)) {
       return {payouts:[...rows.values()], payouts_since:cutoff};
@@ -155,7 +159,7 @@ async function readPayouts(request, now, elapsed) {
   return {payouts:[...rows.values()], payouts_since:oldest, payouts_capped:true};
 }
 
-export async function readFunds({request, sellerId, now = Date.now, elapsed}) {
+export async function readFunds({request, sellerId, now = Date.now, elapsed, payoutRateChars}) {
   const funds = {};
   let problem;
   try {
@@ -166,7 +170,7 @@ export async function readFunds({request, sellerId, now = Date.now, elapsed}) {
     funds.statement_error = failureCode(error);
   }
   try {
-    Object.assign(funds, await readPayouts(request, now, elapsed));
+    Object.assign(funds, await readPayouts(request, now, elapsed,payoutRateChars));
   } catch (error) {
     if (interrupted(error) || error.rateLimited) throw error;
     if (!funds.statement) throw problem || error;

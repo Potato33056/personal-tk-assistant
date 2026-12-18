@@ -1,4 +1,4 @@
-import {hasPaymentTime, withdrawalType} from './web-finance-status.js';
+import {hasPaymentTime, sameFinanceRead, withdrawalType} from './web-finance-status.js';
 import {depositRow} from './web-money.js';
 
 // Trust only normalized financial values, even for an authenticated device.
@@ -7,7 +7,10 @@ const record = raw => raw && typeof raw === 'object' && !Array.isArray(raw);
 const code = raw => typeof raw === 'string' && /^[A-Z]{3}$/.test(raw);
 const amount = raw => typeof raw === 'string' && /^-?\d{1,16}\.\d{4}$/.test(raw);
 const stamp = raw => Number.isSafeInteger(raw) && raw > 0 && Number.isFinite(new Date(raw).getTime());
+const revisionNumber = raw => Number.isSafeInteger(raw) && raw>0;
 const rate = raw => typeof raw === 'string' && /^\d{1,16}(?:\.\d{1,15})?$/.test(raw);
+const payoutRate = raw => typeof raw === 'string' && raw.length <= 32 &&
+  /^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(raw) && Number.isFinite(Number(raw));
 const identifier = raw => typeof raw === 'string' && raw.length <= 96 && !!raw.trim() && !/[\x00-\x1f]/.test(raw);
 const attribute = raw => identifier(raw) || Number.isSafeInteger(raw);
 const problems = ['limited', 'failed', 'incomplete', 'skipped'];
@@ -25,7 +28,7 @@ const flowFields={
 };
 const refundFields={currency:code, amount, create_time:stamp, update_time:stamp};
 const payoutFields={
-  currency:code, amount, settle_currency:code, settle_amount:amount, exchange_rate:rate,
+  currency:code, amount, settle_currency:code, settle_amount:amount, exchange_rate:payoutRate,
   payment_status:Number.isSafeInteger, started_at:stamp, paid_at:stamp
 };
 const statementFields={currency:code,settled_amount:amount,adjustment_amount:amount,paid_amount:amount,unsettled_amount:amount};
@@ -188,6 +191,7 @@ function projectedFunds(source,detail,now){
 function projectedEntry(group,entry,detail,now) {
   const deposit=group==='deposit';
   const result=snapshot(entry,deposit?{observedAt:stamp,failedAt:stamp,first_frozen_at:stamp}:{observedAt:stamp,failedAt:stamp});
+  if(revisionNumber(entry.readRevision))result.readRevision=entry.readRevision;
   const clocks=snapshot(entry.fieldObservedAt,deposit?{deposit_flows:stamp,deposit_refunds:stamp}:{statement:stamp,payouts:stamp});
   if(Object.keys(clocks).length)result.fieldObservedAt=clocks;
   if(record(entry.value))result.value=deposit?projectedDeposit(entry.value,detail):projectedFunds(entry.value.funds,detail,now);
@@ -208,11 +212,12 @@ export function publicShopSummary(summary, web, now=Date.now()) {
 export async function financeDetails(db, input) {
   const {key,group,observedAt} = input || {};
   check(typeof key === 'string' && ['deposit','funds'].includes(group) && stamp(observedAt));
+  check(input.readRevision===undefined||revisionNumber(input.readRevision));
   const {rows:[row]} = await db.query(
     "SELECT summary -> ($2::text) AS entry FROM operations_shops AS s WHERE shop_key=$1 AND EXISTS (" +
     "SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING (binding_key) " +
     "WHERE l.shop_key=s.shop_key AND NOT b.revoked)", [key,group]);
-  if (!row?.entry?.value || row.entry.observedAt !== observedAt) {
+  if (!row?.entry?.value || !sameFinanceRead(row.entry,input)) {
     throw Object.assign(new Error('店铺授权或资金记录已更新，请刷新列表。'), {status:409});
   }
   return {key,group,entry:projectedEntry(group,row.entry,true)};
@@ -235,7 +240,8 @@ export function depositMarker(shop,binding) {
 export async function changeDepositMarker(tx,input,lockSites) {
   const {key,bindingKey,bindingRevision,revision,observedAt,marked}=input||{};
   const version=n=>Number.isSafeInteger(n)&&n>=0;
-  if(!record(input)||Object.keys(input).length!==6||!identifier(bindingKey)||
+  if(!record(input)||Object.keys(input).length!==(input.readRevision===undefined?6:7)||
+      (input.readRevision!==undefined&&!revisionNumber(input.readRevision))||!identifier(bindingKey)||
       typeof key!=='string'||!key||key.length>512||!version(bindingRevision)||!version(revision)||
       !stamp(observedAt)||typeof marked!=='boolean') {
     throw Object.assign(new Error('请核对店铺和提取标记。'),{status:400});
@@ -247,7 +253,7 @@ export async function changeDepositMarker(tx,input,lockSites) {
   if(!keys.includes(key))throw conflict();
   const {rows:[shop]}=await tx.query(`SELECT summary->'deposit' AS entry, deposit_mark_at,deposit_mark_revision
     FROM operations_shops WHERE shop_key=$1`,[key]);
-  if(!shop?.entry?.value||shop.entry.observedAt!==observedAt||shop.deposit_mark_revision!==revision||
+  if(!shop?.entry?.value||!sameFinanceRead(shop.entry,input)||shop.deposit_mark_revision!==revision||
       marked===(shop.deposit_mark_at!=null))throw conflict();
   if(marked&&!['none','part'].includes(depositRow({summary:{deposit:shop.entry}}).state))throw conflict();
   const markedAt=marked?at:null;

@@ -61,7 +61,17 @@ export function cleanShopSummary(group, value, fixtureMode = false) {
 export function mergeShopSummary(previous, group, observedAt, value) {
   if (observedAt < (previous?.failedAt ?? previous?.observedAt ?? 0)) return null;
   if (value === undefined) return {...previous, failedAt:observedAt};
-  if (group === 'deposit' || group === 'funds') return mergeFinance(previous,group,observedAt,value);
+  if (group === 'deposit' || group === 'funds') {
+    const next=mergeFinance(previous,group,observedAt,value);
+    // Distinct device rounds can share the same millisecond (including
+    // clamped clocks). Keep the real time and distinguish only changed
+    // snapshots within it. Identical retries must remain idempotent.
+    if(previous?.observedAt===observedAt && previous.value) {
+      if(Number.isSafeInteger(previous.readRevision) && previous.readRevision>0)next.readRevision=previous.readRevision;
+      if(!isDeepStrictEqual(previous,next))next.readRevision=(next.readRevision||0)+1;
+    }
+    return next;
+  }
   if (!previous?.value || (group !== 'identity' && group !== 'growth')) return {value, observedAt};
   const fieldObservedAt = {};
   for (const field of Object.keys(previous.value)) {
@@ -92,7 +102,7 @@ export async function startShopSummary(tx, key, bindingKey, deviceDigest, observ
       'countTime', $4::jsonb, 'groups', '[]'::jsonb, 'financeVersion', $5::integer, 'productVersion', $6::integer)
     WHERE shop_key = $1 RETURNING summary_request`,
     [key, bindingKey, deviceDigest, JSON.stringify({reported:observedAt, effective}), financeVersion === 1 ? 1 : 0,productVersion===1?1:0]);
-  return {sequence:rows[0].summary_request.sequence, ...(financeVersion === 1 ? {financeVersion:1} : {})};
+  return {sequence:rows[0].summary_request.sequence, ...(financeVersion === 1 ? {financeVersion:1,payoutRateChars:32} : {})};
 }
 
 export async function finishShopSummary(tx, input, deviceDigest, now, fixtureMode) {

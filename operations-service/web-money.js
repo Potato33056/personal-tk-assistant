@@ -1,5 +1,5 @@
 import {operatingStatus} from './web-metrics.js';
-import {flowStatus, hasPaymentTime, withdrawalType} from './web-finance-status.js';
+import {financeReadRef, flowStatus, hasPaymentTime, sameFinanceRead, withdrawalType} from './web-finance-status.js';
 
 // Money is a signed integer in 1/10000 of the original currency. Conversion is
 // optional. A payment's historical exchange rate never prices today's balance.
@@ -121,7 +121,7 @@ export function markRequest(row) {
   const marker=markerFor(row.shop);
   if(!marker || (row.state==='manual')!==(marker.markedAt!==null))return;
   const {bindingKey,bindingRevision,revision}=marker;
-  return {key:row.shop.key,bindingKey,bindingRevision,revision,observedAt:row.entry.observedAt,marked:row.state!=='manual'};
+  return {key:row.shop.key,bindingKey,bindingRevision,revision,...financeReadRef(row.entry),marked:row.state!=='manual'};
 }
 
 export function markConfirmed(input,receipt,overview) {
@@ -129,7 +129,7 @@ export function markConfirmed(input,receipt,overview) {
   const marker=matches.length===1&&markerFor(matches[0]);
   return !!marker&&marker.bindingKey===input.bindingKey&&marker.bindingRevision===input.bindingRevision&&
     marker.revision===input.revision+1&&receipt?.key===input.key&&receipt.revision===marker.revision&&
-    matches[0].summary.deposit.observedAt===input.observedAt&&
+    sameFinanceRead(matches[0].summary.deposit,input)&&
     (marker.markedAt!==null)===input.marked&&receipt.markedAt===marker.markedAt;
 }
 

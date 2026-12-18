@@ -135,7 +135,8 @@ export function createShopSummarySync({chrome, storedSession, request, bindSelle
               refresh:async()=>refreshRisks?.(connection,bound,assertPage)});
           });
         } else catalog?.discard();
-        const metricScope = {...bound, documentId:frame.documentId, sourceUrl:receipt.sourceUrl, assertPage};
+        const metricScope = {...bound, documentId:frame.documentId, sourceUrl:receipt.sourceUrl,
+          payoutRateChars:start.payoutRateChars, assertPage};
         await syncDueShopMetrics({bound:metricScope, clockKey, local:chrome.storage.local, now, save, read,
           accountScope:connection.credential, financeVersion:start.financeVersion});
       });

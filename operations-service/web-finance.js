@@ -6,7 +6,7 @@ import {shopPicker} from './web-shop-picker.js';
 import {csvButton} from './web-csv.js';
 import {icon} from './web-shell.js';
 import {currencyName, denomination, money, compareNumber, units, depositRow, currencyGroups, markRequest, stateLabel, financeSyncInfo} from './web-money.js';
-import {flowType, flowStatus, paymentLabel, withdrawalSucceeded} from './web-finance-status.js';
+import {financeReadRef, flowType, flowStatus, paymentLabel, sameFinanceRead, withdrawalSucceeded} from './web-finance-status.js';
 
 const date = n=>n ? when(n) : '—';
 const unit = (n,code) => n == null ? '—' : money(n,denomination(code))+(code?' '+currencyName(code):'');
@@ -244,7 +244,7 @@ function fundsList({period,visible,now,openPayouts}) {
   const rows = visible.map(r=>{
     const {shop,latest} = r;
     const saved=openPayouts?.get(shop);
-    const expanded=!!saved && saved.key===shop.key && saved.entry.observedAt===r.entry?.observedAt;
+    const expanded=!!saved && saved.key===shop.key && sameFinanceRead(saved.entry,r.entry);
     const latestText = latest?unit(units(latest.amount),latest.currency)+note(date(latest.paid_at)):'—';
     return `<tr><td><div class="money-shop-head"><button type="button" class="web-text money-expand" aria-label="${expanded?'收起':'展开'} ${e(officialName(shop))} 的回款记录"
       data-money-detail="${e(shop.key)}" aria-expanded="${expanded}">›</button><div class="money-store">${shopCell(shop)}${flags(r)}</div></div></td>
@@ -403,9 +403,9 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
   target.setAttribute('aria-live','polite');
   target.textContent='正在读取明细…';
   try {
-    const data = demo ? {key,group,entry} : await request('finance/details',{key,group,observedAt:entry.observedAt});
+    const data = demo ? {key,group,entry} : await request('finance/details',{key,group,...financeReadRef(entry)});
     if (!target.isConnected) return;
-    if (data?.key!==key || data.group!==group || !data.entry?.value || data.entry.observedAt!==entry.observedAt) {
+    if (data?.key!==key || data.group!==group || !data.entry?.value || !sameFinanceRead(data.entry,entry)) {
       throw new Error('明细和列表不一致，请刷新列表。');
     }
     const orders=new Map();

@@ -89,7 +89,7 @@ async function setup(t,options={}) {
   const details=async(key=a,observedAt=now)=> (await f.request('finance/details',web,{key,observedAt,group:'deposit'})).data.entry;
   await add();
   await fill(a,deposit());
-  return {...f,web,device,overview,annotation,add,fill,read,details};
+  return {...f,web,device,otherDevice:f.device,overview,annotation,add,fill,read,details};
 }
 
 test('141: owner-only mark survives restart and a new statement. Cancel shows the latest ledger and does not modify it',{skip},async t=>{
@@ -128,6 +128,48 @@ test('141: owner-only mark survives restart and a new statement. Cancel shows th
   await f.annotation(undo,409);
   await f.annotation(input,409);
   assert.deepEqual(await f.read(b),second);
+});
+
+test('137/141: two devices reporting the same millisecond cannot apply a stale mark or undo to a replacement balance',{skip},async t=>{
+  const f=await setup(t);
+  const other=await f.otherDevice();
+  const stale=markRequest(await f.read());
+  const publish=async (device,amount)=>{
+    const {sequence}=(await f.request('device/summary/start',device,{shop:th,observedAt:now,financeVersion:1})).data;
+    const value=deposit().value;
+    value.deposit_balance=value.deposit_account.available_balance=amount;
+    const save=(group,value)=>f.request('device/summary/finish',device,{key:a,observedAt:now,sequence,group,value});
+    assert.equal((await save('count',{count:1})).data.saved,true);
+    assert.equal((await save('deposit',value)).data.saved,true);
+    assert.equal((await save('deposit',value)).data.saved,true);
+  };
+  await publish(other,'12.0000');
+  await f.annotation(stale,409);
+  const row=await f.read();
+  assert.equal(row.balance,120000n);
+  assert.equal(row.state,'none');
+  const mark=markRequest(row);
+  const details=(request,status)=>f.request('finance/details',f.web,{key:a,group:'deposit',observedAt:now,
+    readRevision:request.readRevision},status);
+  await details(stale,409);
+  assert.equal((await details(mark,200)).data.entry.value.deposit_balance,'12.0000');
+  const receipt=(await f.annotation(mark)).data;
+  assert.ok(markConfirmed(mark,receipt,await f.overview()));
+  const undo=markRequest(await f.read());
+  await publish(f.device,'15.0000');
+  await f.restart();
+  assert.equal(markConfirmed(mark,receipt,await f.overview()),false);
+  await details(mark,409);
+  await f.annotation(undo,409);
+  await f.annotation({...undo,readRevision:'1'},400);
+  const current=await f.read();
+  assert.equal(current.state,'manual');
+  assert.equal(current.balance,150000n);
+  const pending=markRequest(current);
+  assert.equal(pending.readRevision,2);
+  await f.annotation(pending);
+  assert.equal((await f.read()).state,'none');
+  assert.equal((await details(pending,200)).data.entry.value.deposit_balance,'15.0000');
 });
 
 test('141: device, wrong origin, stale grant, unknown state and unbound requests cannot write',{skip},async t=>{

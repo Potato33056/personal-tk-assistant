@@ -210,7 +210,7 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
   if (financial) {
     const {seller} = (await request({}, paths.identity)).data;
     if (String(seller?.seller_id) !== shop.sellerId || seller.shop_region !== country(shop)) throw changed();
-    const context = {seller, sellerId:shop.sellerId, region:country(shop), now,
+    const context = {seller, sellerId:shop.sellerId, region:country(shop), now, payoutRateChars:bound.payoutRateChars,
       elapsed:() => Date.now() - started,
       request:async (path, params, body) => (await request(params, path, body)).data,
       passport:() => request({aid:query.get('aid') || '6556', language:'en', get_info_type:'2'}, '/passport/account/info/v2/')};

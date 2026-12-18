@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-18 资金核对。** [退款停止条件、回款精度和旧页面](notes/operations-same-account-handoff.md#ops-finance-pages)按相同样本对照极光 v3.3.2。星轨同一毫秒内的不同资金记录须先刷新再打开或标记。未调用真实财务接口。
+
 **2026-12-18 · 0.2.118.33。** [完整扩展更新](notes/operations-portable-kit.md#r33-extension)已核对最新商品工作台分支，包含整页匹配和备注筛选。更新原测试扩展请保留内层 ZIP，运行随包的「更新助手.cmd」，然后在原扩展卡片重新加载。[含运营网站的离线体验](notes/operations-portable-kit.md#r33)可另行使用。两者共用相同的扩展。未动正式下载、比特 R5 或广州试用机。
 
 **2026-12-18 商品风险。** [旧任务归属和主图核对](notes/operations-same-account-handoff.md#ops-risk-task-scope)在插件、运营中心和徽标中复查旧检测。错店、错商品和无法识别的历史图片不作相同证据，独立判罚仍保留。未调用真实检测。

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-18 · 总表 29、30。** [保证金退款、单笔汇率与同一时间更新](operations-same-account-handoff.md#ops-finance-pages)。退款重复后不多翻页，旧明细、标记和撤销会检查同一毫秒内的金额变化。仅本机模拟。完成 146/206，R33 后的源码。
+
 **2026-12-18 · 总表 14、30、32、33。** [R33 完整扩展更新与本机模拟](operations-portable-kit.md#r33-extension)。工作台整页匹配和备注筛选已并入扩展 0.2.118.33。R32 升级、回退和待核对任务保留通过。[分支与验收记录](operations-same-account-handoff.md#ops-r33-portable)。专项完成 146/206，长测留到最后。
 
 **2026-12-18 · 总表 30、32。** [主图和检测任务归属](operations-same-account-handoff.md#ops-risk-task-scope)。商品、店铺或账号不符的旧检测不再触发同款提醒，保留独立处罚与已知缓存。统一星轨全局品牌词。未接实际检测，专项完成 146/206。
