@@ -1,5 +1,11 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-legacy-order-practice"></a>
+
+## 2026-12-18 · R31 双行旧单练习
+
+[单文件练习入口](operations-portable-kit.md#如何看双行旧订单)补齐图解与 7 张内置练习单之间的差异。双件订单和目录来自整合提交 `b8a4b8d` 的合成用例。只在内存模拟目录查询与保存回读，不接真实站点。前后对照单不参与保存，后续资料不代填。没有推单动作，不代表实单黄条已复现。详见[界面检查](ui-acceptance-checklist.md#ops-legacy-order-practice)。
+
 <a id="ops-preview-navigation"></a>
 
 ## 2026-12-18 · R31 模拟工作台直达网站
