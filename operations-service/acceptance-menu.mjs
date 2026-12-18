@@ -401,7 +401,7 @@ test('95: website navigation before and after sign-in, with no third-party autho
     const choices = selection.locator('[data-selection-categories]');
     await choices.waitFor();
     const labels = choices.locator('input[type=checkbox][name=categoryLabel]');
-    assert.equal(await labels.count(),26);
+    assert.equal(await labels.count(),28);
     const search = choices.locator('[data-selection-category-search]');
     const choice=name=>choices.getByRole('checkbox',{name,exact:true});
     const toggle=name=>choices.getByRole('button',{name,exact:true}).click();
@@ -432,8 +432,19 @@ test('95: website navigation before and after sign-in, with no third-party autho
     for (const site of await sites.all()) {
       await site.check();
       assert.equal(await site.isChecked(),true);
-      assert.equal(await category.isDisabled(),(await site.inputValue())!=='TH');
+      await category.click();
+      await choices.waitFor();
+      assert.equal(await category.innerText(),'请选择');
+      assert.equal(await search.inputValue(),'');
+      assert.equal(await labels.count(),28);
+      assert.equal(await choices.locator('input:indeterminate').count(),0);
       assert.equal(await selection.locator('[name=categoryLabel]:checked').count(),0);
+      await search.fill('收纳盒');
+      await choice('收纳盒').check();
+      assert.equal(await category.innerText(),'收纳盒');
+      await choice('收纳盒').uncheck();
+      await page.keyboard.press('Escape');
+      await choices.waitFor({state:'hidden'});
     }
     await pageSize.selectOption('20');
     for (const [name,value] of Object.entries(fields)) await input(name).fill(value);

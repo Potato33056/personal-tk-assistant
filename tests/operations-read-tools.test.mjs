@@ -44,9 +44,29 @@ test('read grants only serve the eight public GET routes and can be revoked inde
   const denied=reader({enabled:false});
   for(const t of readTools)assert.equal(denied(t.route,403).code,'tk_access_denied');
 });
-test('read grants enforce a rolling account limit across keys',()=>{
+test('204: personal samples have no read allowance, counting headers or purchase step',()=>{
+  const service=make(),account=service.owner({siteKeys:['demo-US']});
+  const a=account.grant(),b=account.grant();
+  const client=openSampleTools();
+  client.handle(message(1,'initialize',init));
+  client.handle(message(undefined,'notifications/initialized'));
+  for(let i=0;i<605;i++){
+    const response=get(service,i%2?a:b,'shops?page_size=1');
+    assert.equal(response.status,200);
+    assert.deepEqual(response.headers,{});
+    assert.equal(response.body.data.total,1);
+    const call=client.handle(message(i+2,'tools/call',{name:'tk_list_brand_words',arguments:{page_size:1}}));
+    assert.equal(call.result.isError,false);
+    assert.equal(call.result.structuredContent.data.sample,true);
+  }
+  a.revoke();
+  assert.equal(get(service,a,'shops').status,401);
+  assert.equal(get(service,b,'shops').status,200);
+  client.close();
+});
+test('an explicit upstream simulation enforces the rolling account limit across keys',()=>{
   let time=now;
-  const service=createSampleReader({clock:()=>time}),account=service.owner();
+  const service=createSampleReader({clock:()=>time,simulateUpstreamLimit:true}),account=service.owner();
   const a=account.grant(),b=account.grant();
   assert.deepEqual(get(service,{},'shops').headers,{});
   assert.deepEqual(get(service,service.owner({enabled:false}).grant(),'shops').headers,{});
@@ -357,7 +377,7 @@ test('malformed and unknown arguments fail closed and never echo private inputs'
     /"(?:snapshot|summary|origin|key|token|buyer|order_id|review_text|review_image_urls|payouts|deposit_account|created_by|device|request_headers)"\s*:/);
 });
 test('204: the assistant can explain a 429 without exposing transport headers or a token',()=>{
-  const client=openSampleTools();
+  const client=openSampleTools({simulateUpstreamLimit:true});
   client.handle(message(1,'initialize',init));
   client.handle(message(undefined,'notifications/initialized'));
   const ask=i=>client.handle(message(i,'tools/call',{name:'tk_list_brand_words',arguments:{page_size:1}})).result;

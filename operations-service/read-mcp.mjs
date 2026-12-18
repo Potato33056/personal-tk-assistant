@@ -10,8 +10,8 @@ const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 function content(result,isError=false) {
   return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:result,isError};
 }
-export function openSampleTools() {
-  const service=createSampleReader();
+export function openSampleTools({simulateUpstreamLimit=false}={}) {
+  const service=createSampleReader({simulateUpstreamLimit});
   const grant=service.owner().grant();
   let stage='start';
   function call({name,arguments:args={}},id) {

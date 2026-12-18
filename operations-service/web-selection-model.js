@@ -1,4 +1,6 @@
 import {validQuote} from './web-selection-source-model.js';
+import {categoryMenus} from './web-selection-menus.js';
+import {hasSelectionPath} from './web-selection-tree.js';
 
 export const currencies=Object.freeze({US:'USD',JP:'JPY',TH:'THB',SG:'SGD',MY:'MYR',PH:'PHP',VN:'VND',MX:'MXN',GB:'GBP'});
 const flags=['brand','officialStore','ip','food','drug','powered','liquidCosmetic'];
@@ -14,7 +16,7 @@ export function selectionRows(result,site){
   for(const r of result.items){
     if(!r||r.site!==site||typeof r.id!=='string'||!/^demo-\d{2}$/.test(r.id)||ids.has(r.id)||
       !text(r.shop)||!text(r.title)||!optional(r.illustration,n=>count(n)&&n<=7)||
-      !(r.category===null||site==='TH'&&Array.isArray(r.category)&&r.category.length===2&&r.category.every(text))||
+      !(r.category===null||hasSelectionPath(categoryMenus.get(site),r.category))||
       !amount(r.price)||!optional(r.yuan,amount)||!count(r.sales)||!optional(r.previous,count)||
       !optional(r.rating,n=>amount(n)&&n<=5)||!optional(r.comments,count)||
       !optional(r.exclusions,v=>Array.isArray(v)&&v.every(f=>flags.includes(f)))||

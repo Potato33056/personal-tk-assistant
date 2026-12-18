@@ -2,6 +2,8 @@ import {operationsEscape as e} from '../src/operations-ui.js';
 import {priceText,yuanText} from './web-selection-model.js';
 import {fenText} from './web-selection-source-model.js';
 import {preloaded,sampleQuotes} from './selection-quotes.mjs';
+import {categoryMenus} from './web-selection-menus.js';
+import {hasSelectionPath} from './web-selection-tree.js';
 
 // Signed-in loopback samples. All product identifiers, classifications,
 // quotations and prices are invented examples. No rate or marketplace lookup.
@@ -34,9 +36,10 @@ const make=(site,i)=>{
   const id='demo-'+String(i+1).padStart(2,'0');
   const special=({15:'夹心饼干',16:'药品样例',17:'便携蓝牙耳机',18:'补水精华液'})[i];
   const title=(i===25?'Official ':'')+(special||label)+' · '+packs[option];
+  const pair=[group,category];
   const row={site,id,title,shop:shops[(i+option)%shops.length],
     illustration:i===17?0:i===18?1:special?null:illustration,
-    category:site==='TH'&&!special?[group,category]:null,price:examplePrice[site][option]+i%8,
+    category:!special&&hasSelectionPath(categoryMenus.get(site),pair)?pair:null,price:examplePrice[site][option]+i%8,
     yuan:i===27?null:examples[option]+i%8*3,
     sales:units,previous:i===26?null:units-delta,
     rating:i===20?null:i===6?4.1:i===2?0:i===3?4.2:4.5+(i%4)/10,

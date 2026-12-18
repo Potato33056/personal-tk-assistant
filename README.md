@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-18 截流选品。** [九个站点的三级类目](notes/operations-same-account-handoff.md#ops-selection-countries)均可搜索和多选。切换站点会清空旧选择。个人使用不设次数、会员或充值门槛。[本机只读助手](notes/operations-read-sample.md)使用内置模拟数据，真实平台的授权与限流照常处理。
+
 **2026-12-18 判罚商品。** [同店商品反查](notes/operations-same-account-handoff.md#ops-penalty-links-check)可用当前工单自身的商品号。搜索和抽屉一并核对店铺和工单归属。同一工单可关联多件商品。原单移出后不能用其他单代开详情。
 
 **2026-12-18 健康与评价。** [卡片和明细保留当前店铺筛选](notes/operations-same-account-handoff.md#ops-health-link-scope)。用户已确认这里与官网演示的跳转有差异。模拟违规样表按生效的明细范围生成。原版文件和真实账号行为仍按[未结清单](notes/operations-open.md)核实。
@@ -286,7 +288,7 @@ R30 的本地整合源码为 `codex/operations-workbench-r30` 的 `ec815c5`。�
 
 **2026-12-16 · 商品同步与验证中断，开发版。** 丢失商品完成回执后，核对旧任务和服务给出的到期时间，新一轮完整读取可按时提交。店铺指标遇人工验证时，即使失败通知丢失，也会停下后续读取。见[交接](notes/operations-same-account-handoff.md#ops-sync-receipts)和[本机验收](notes/ui-acceptance-checklist.md#ops-sync-receipts)。
 
-**2026-12-16 · 截流选品，开发版。** 登录星轨后可在泰国站按三级类目搜索和多选，开启潜力白牌后显示近期涨量降序。只保留本地筛选，不发送付费查询。其他站点类目、云榜和导出仍待接入。见[开发交接](notes/operations-same-account-handoff.md#ops-selection-tree)、[验收](notes/ui-acceptance-checklist.md#ops-selection-tree)和[配套文件](operations-service/windows/README.md)。
+**2026-12-16 · 截流选品，开发版。** 当时先接入泰国站三级类目搜索和多选，开启潜力白牌后显示近期涨量降序。12 月 18 日扩展至[全部九站](notes/operations-same-account-handoff.md#ops-selection-countries)。保留[首次开发交接](notes/operations-same-account-handoff.md#ops-selection-tree)、[验收](notes/ui-acceptance-checklist.md#ops-selection-tree)和[配套文件](operations-service/windows/README.md)。
 
 **2026-12-16 · 违规详情查看被罚商品，开发版。** 违规详情可展示有明确关联的商品标题、编号和主图。已核对未整店同步、多商品与跨站同号的情况。缺少原版线上清单时不会自动补查。见[开发交接](notes/operations-same-account-handoff.md#ops-penalty-link)和[本机验收](notes/ui-acceptance-checklist.md#ops-penalty-link)。
 

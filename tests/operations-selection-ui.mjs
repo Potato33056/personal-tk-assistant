@@ -74,7 +74,7 @@ export async function checkSelectionPicker(page,capture,overflow) {
   assert.equal(await trigger.innerText(),'请选择');
   assert.equal(await form.locator('th[aria-sort=descending] [data-selection-sort=sales]').count(),1);
   await open();
-  assert.equal(await menu.getByRole('checkbox').count(),26);
+  assert.equal(await menu.getByRole('checkbox').count(),28);
   assert.equal(await menu.locator('input:is(:checked,:indeterminate)').count(),0);
   await close();
 }

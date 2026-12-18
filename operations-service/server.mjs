@@ -392,7 +392,7 @@ export async function createOperationsService({db, webOrigin, username, password
     ...['web-dashboard', 'web-metrics', 'web-filters', 'web-csv', 'web-sample-sheet', 'web-demo', 'web-demo-clock', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-intro-globe','web-intro-land',
-      'web-selection','web-selection-tree','web-selection-th','web-ads','web-violation-groups','web-violation-advice',
+      'web-selection','web-selection-tree','web-selection-th','web-selection-menus','web-ads','web-violation-groups','web-violation-advice',
       'web-selection-model','web-selection-list','web-selection-preview',
       'web-selection-source-model','web-selection-sources',
       'web-advertising','web-ad-model','web-ad-chart','web-ad-connections',

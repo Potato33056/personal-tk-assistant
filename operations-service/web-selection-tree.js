@@ -3,10 +3,10 @@ import {thaiCategories} from './web-selection-th.js';
 
 // Positions only distinguish equal labels in this copy of the menu. They are
 // never sent to the service or interpreted as platform category identifiers.
-let index;
-function thaiTree() {
-  if(index)return index;
-  const nodes=new Map();
+const indexes=new WeakMap();
+function menuTree(menu) {
+  if(indexes.has(menu))return indexes.get(menu);
+  const nodes=new Map(),paths=new Map();
   function branch(items,prefix='',depth=0) {
     return items.map((item,i)=>{
       const [label,sub]=Array.isArray(item)?item:[item,[]];
@@ -18,12 +18,25 @@ function thaiTree() {
       return node;
     });
   }
-  index={roots:branch(thaiCategories),nodes};
+  const roots=branch(menu);
+  // Local samples carry the group and leaf, not a platform category ID.
+  // Check the whole menu, including equal group names under other roots.
+  for(const root of roots)for(const group of root.children)for(const leaf of group.children){
+    const pair=JSON.stringify([group.label,leaf.label]);
+    paths.set(pair,paths.has(pair)?null:leaf.key);
+  }
+  const index={roots,nodes,paths};
+  indexes.set(menu,index);
   return index;
 }
 
-export function selectionCategories() {
-  const {roots,nodes}=thaiTree();
+export function hasSelectionPath(menu,category) {
+  return Array.isArray(menu)&&Array.isArray(category)&&category.length===2&&
+    menuTree(menu).paths.get(JSON.stringify(category))!=null;
+}
+
+export function selectionCategories(menu=thaiCategories) {
+  const {roots,nodes,paths}=menuTree(menu);
   const checked=new Set(),opened=new Set(),foldedMatches=new Set();
   let term='';
   function search(value) {
@@ -74,13 +87,7 @@ export function selectionCategories() {
   function filter(){
     if(!checked.size)return null;
     const chosen=new Set(checked);
-    const allowed=new Set();
-    for(const n of nodes.values()){
-      if(n.depth!==2||!chosen.has(n.key))continue;
-      const parent=nodes.get(n.key.slice(0,n.key.lastIndexOf('.')));
-      if(parent.children.filter(c=>c.label===n.label).length===1)allowed.add(JSON.stringify([parent.label,n.label]));
-    }
-    return category=>category!==null&&allowed.has(JSON.stringify(category));
+    return category=>Array.isArray(category)&&chosen.has(paths.get(JSON.stringify(category)));
   }
   return {rows,search,select,toggle,filter,labels:()=>[...checked].map(key=>nodes.get(key).label),
     clear(){checked.clear();opened.clear();search('');}};

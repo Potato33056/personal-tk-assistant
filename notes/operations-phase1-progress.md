@@ -870,6 +870,14 @@ R17、R18 实测评分四档等待以及首屏七组指标。R20 从个人中心
 
 完成 146 项，未结 60 项。见[交接](operations-same-account-handoff.md#ops-penalty-links-check)和[验收](ui-acceptance-checklist.md#ops-penalty-links-check)。
 
+<a id="review-selection-countries"></a>
+
+## 第一百零九批 · 截流选品九站类目和个人使用范围
+
+176 按站点核对可见目录，保留同名项。进入和切站不发榜单请求，搜索、选择及结果不跨站。204 的本机助手默认不计次。第 601 次触发 429 只在显式构造的原站兼容测试中保留。登录、权限、撤销及外部平台的实际限制照常处理。
+
+完成 146 项，未结 60 项。见[交接](operations-same-account-handoff.md#ops-selection-countries)和[验收](ui-acceptance-checklist.md#ops-selection-countries)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

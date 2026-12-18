@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {fixture} from '../operations-service/acceptance-fixture.mjs';
 import {currencies,priceText,yuanText,selectionRows,selectionPage,selectionFilter,checkedFavorite,
   recentGrowth,whiteLabel} from '../operations-service/web-selection-model.js';
-import {selectionCategories} from '../operations-service/web-selection-tree.js';
+import {hasSelectionPath,selectionCategories} from '../operations-service/web-selection-tree.js';
+import {categoryMenus} from '../operations-service/web-selection-menus.js';
 
 const origin='http://127.0.0.1:18442',enabled={origin,selectionSamples:true};
 const star={site:'TH',id:'demo-01',marked:true,revision:0};
@@ -42,8 +43,15 @@ test('175–178: nine signed-in boards with explicit dual prices and separate we
       assert.ok(priceText(row).startsWith(unit+' '));
       assert.equal(row.site,site);
       assert.equal(row.marked,false);
-      if(site!=='TH')assert.equal(row.category,null);
+      if(row.category)assert.ok(hasSelectionPath(categoryMenus.get(site),row.category),site+' '+row.id);
     }
+    assert.deepEqual(rows.filter(row=>!row.category).map(row=>row.id),['demo-16','demo-17','demo-18','demo-19'],site);
+    const picker=selectionCategories(categoryMenus.get(site));
+    picker.search('收纳盒');
+    picker.select(picker.rows().find(r=>r.label==='收纳盒').key,true);
+    const filtered=selectionPage(rows,{category:picker.filter()},ui);
+    assert.deepEqual(filtered.items.map(r=>r.id).sort(),
+      ['demo-01','demo-07','demo-09','demo-15','demo-23','demo-25','demo-31'],site);
     assert.equal(yuanText(rows[27].yuan),'—');
     assert.equal(yuanText(rows[0].yuan),'¥137');
     assert.equal(rows[26].growth,null);
@@ -94,6 +102,7 @@ test('177: malformed, duplicate, incomplete and cross-site results do not enter 
   for(const patch of [{site:'GB'},{sample:1},{items:null},{items:[row,row]}])
     assert.throws(()=>selectionRows({...result,...patch},'TH'),/不完整/);
   for(const patch of [{site:'GB'},{id:'demo-01?a'},{illustration:30},{previous:'1'},{rating:6},{category:[]},
+    {category:['家居收纳','保温杯']},{category:['园林工具','割草机']},{category:[0,'收纳盒']},
     {title:null},{price:-1},{yuan:NaN},{sales:1.5},{comments:undefined},{exclusions:['not-known']},{supply:'unknown'}])
     assert.throws(()=>selectionRows({...result,items:[{...row,...patch}]},'TH'),/不完整/);
 });
@@ -115,6 +124,19 @@ test('176/177: inclusive price and volume, partial words, nulls last, page bound
   for(const fields of [{minSales:'-1'},{minSales:'1.1'},{minPrice:'1e8'},{maxPrice:'NaN'},
     {maxSales:'9007199254740993'},{minPrice:'2.0',maxPrice:'1'},{minSales:'2',maxSales:'1'}])
     assert.throws(()=>selectionFilter(fields),err=>!!err.key);
+});
+test('176: reject partial, duplicate and ambiguous sample paths even across departments',()=>{
+  const menu=[['甲',[['标签',['重复','重复','同名','唯一']]]],['乙',[['标签',['同名']]]]];
+  const tree=selectionCategories(menu);
+  tree.select('0',true);
+  for(const value of [null,{},['标签'],['标签','同名'],['标签','重复'],['标签','唯一','额外'],['乙','唯一']]){
+    assert.equal(hasSelectionPath(menu,value),false);
+    assert.equal(tree.filter()(value),false);
+  }
+  assert.equal(hasSelectionPath(undefined,['标签','唯一']),false);
+  assert.equal(hasSelectionPath(menu,['标签','唯一']),true);
+  assert.equal(tree.filter()(['标签','唯一']),true);
+  assert.equal(selectionCategories(menu).filter(),null);
 });
 test('176: Thai parent filters resolve by unambiguous path and freeze the applied selection',()=>{
   const c=selectionCategories();

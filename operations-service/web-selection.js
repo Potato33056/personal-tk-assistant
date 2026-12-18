@@ -1,4 +1,5 @@
 import {categoryRows,selectionCategories} from './web-selection-tree.js';
+import {categoryMenus} from './web-selection-menus.js';
 import {mountSelectionList} from './web-selection-list.js';
 
 const countries = [
@@ -84,34 +85,40 @@ function bindCategories(form) {
   const options=menu.querySelector('.selection-options');
   const list=menu.querySelector('[data-selection-category-rows]');
   const caption=menu.querySelector('[data-selection-category-summary]');
-  const categories=selectionCategories();
+  let categories=selectionCategories(),region='TH';
   // Native auto popovers handle outside clicks and stay above a scrolling table.
   trigger.popoverTargetElement = menu;
   function describe() {
-    const selected=categories.labels();
+    const selected=categories?.labels()||[];
+    const siteName=countries.find(([code])=>code===region)?.[1]||'';
+    menu.ariaLabel=siteName+'商品类目';
     trigger.querySelector('span').textContent = trigger.disabled ? '类目待接入' :
       selected.length > 1 ? `${selected[0]} + ${selected.length-1}` : selected[0] || '请选择';
-    trigger.title = trigger.disabled ? '该站点的类目待接入' : selected.join('、') || '选择泰国商品类目';
+    trigger.title = trigger.disabled ? '该站点的类目待接入' : selected.join('、') || '选择'+siteName+'商品类目';
     caption.textContent=(selected.length ? `已选 ${selected.length} 项。` : '')+'勾选上级会同时选中全部下级。';
   }
   function paint() {
-    const rows=trigger.disabled?[]:categories.rows();
+    const rows=categories?.rows()??[];
     list.innerHTML=categoryRows(rows);
     for(const checkbox of list.querySelectorAll('[data-partial]'))checkbox.indeterminate=true;
     empty.hidden=rows.length>0;
   }
   function filter() {
-    categories.search(search.value);
+    categories?.search(search.value);
     paint();
     options.scrollTop=0;
   }
   function site(country) {
     if (menu.matches(':popover-open')) menu.hidePopover();
-    trigger.disabled = country !== 'TH';
+    region=country;
     search.value = '';
-    categories.clear();
-    paint();
     options.scrollTop=0;
+    // Even sites with identical labels get a fresh selection. Switching
+    // countries needs neither a catalog query nor an asynchronous response.
+    const data=categoryMenus.get(country);
+    categories=data?selectionCategories(data):null;
+    trigger.disabled=!categories;
+    paint();
     describe();
   }
   menu.addEventListener('toggle', () => {
@@ -136,13 +143,13 @@ function bindCategories(form) {
   }
   menu.addEventListener('click', event=>{
     const key=event.target.closest('[data-category-branch]')?.dataset.categoryBranch;
-    if(!key)return;
+    if(!key||!categories)return;
     categories.toggle(key);
     repaint(`[data-category-branch="${key}"]`);
   });
   menu.addEventListener('change', ({target})=>{
     const key=target.dataset.categoryKey;
-    if(!key)return;
+    if(!key||!categories)return;
     categories.select(key,target.checked);
     search.value='';
     describe();
@@ -153,7 +160,7 @@ function bindCategories(form) {
   });
   form.addEventListener('reset', ()=>site('TH'));
   describe();
-  return categories;
+  return {filter:()=>categories?.filter()??null};
 }
 
 // The page shell reuses the host when navigating. Keep listeners on the disposable form only.

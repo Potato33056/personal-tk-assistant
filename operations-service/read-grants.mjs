@@ -4,14 +4,29 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {ReadFailure,readTools,validateRead} from './read-contract.mjs';
 import {readSample,sampleResult} from './read-sample.mjs';
 
-const maxReads=600,windowMs=60000;
+// Reproduce the documented upstream 429 only in explicit compatibility tests.
+// A personal sample does not count requests or return allowance headers.
+function simulateWindow(account,now,headers) {
+  const maxReads=600,windowMs=60000;
+  account.reads=account.reads.filter(t=>t>now-windowMs);
+  const reset=(account.reads[0]??now)+windowMs;
+  headers['X-RateLimit-Limit']=String(maxReads);
+  headers['X-RateLimit-Remaining']=String(Math.max(0,maxReads-account.reads.length-1));
+  headers['X-RateLimit-Reset']=String(Math.ceil(reset/1000));
+  if(account.reads.length>=maxReads) {
+    headers['Retry-After']=String(Math.max(1,Math.ceil((reset-now)/1000)));
+    throw new ReadFailure(429,'sample_rate_limit','模拟上游请求过于频繁。');
+  }
+  account.reads.push(now);
+}
 
-export function createSampleReader({clock=Date.now}={}) {
+export function createSampleReader({clock=Date.now,simulateUpstreamLimit=false}={}) {
   const source=readSample(clock());
   const grants=new Map();
   function owner({siteKeys=source.shops.map(s=>s.key),enabled=true,health=true}={}) {
     const allowed=new Set(siteKeys);
-    const account={shops:source.shops.filter(s=>allowed.has(s.key)),enabled,health,reads:[]};
+    const account={shops:source.shops.filter(s=>allowed.has(s.key)),enabled,health};
+    if(simulateUpstreamLimit===true)account.reads=[];
     return {grant(){
       const token=randomBytes(32).toString('base64url');
       grants.set(token,account);
@@ -33,18 +48,7 @@ export function createSampleReader({clock=Date.now}={}) {
       if(!account)throw new ReadFailure(401,'sample_unauthorized','需要有效的本机模拟授权。');
       if(!account.enabled)throw new ReadFailure(403,'tk_access_denied','此模拟账号未开通运营中心。');
       const now=clock();
-      account.reads=account.reads.filter(t=>t>now-windowMs);
-      // This sample uses a rolling window per owner. Never reveal quota
-      // information before checking the grant and account.
-      const reset=(account.reads[0]??now)+windowMs;
-      headers['X-RateLimit-Limit']=String(maxReads);
-      headers['X-RateLimit-Remaining']=String(Math.max(0,maxReads-account.reads.length-1));
-      headers['X-RateLimit-Reset']=String(Math.ceil(reset/1000));
-      if(account.reads.length>=maxReads) {
-        headers['Retry-After']=String(Math.max(1,Math.ceil((reset-now)/1000)));
-        throw new ReadFailure(429,'sample_rate_limit','每个模拟账号每分钟最多读取 600 次。');
-      }
-      account.reads.push(now);
+      if(account.reads)simulateWindow(account,now,headers);
       const query=validateRead(tool,new URLSearchParams(queryAt<0?'':route.slice(queryAt+1)));
       const data=sampleResult(tool.route,{now,shops:account.shops,catalog:source.catalog,health:account.health},query);
       return {status:200,headers,body:{request_id,data:structuredClone(data)}};

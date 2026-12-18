@@ -250,7 +250,8 @@ test('175–179: signed-in local selection without third-party or quota requests
     assert.equal(await rows.count(),1);
     await country('US');
     assert.equal(await rows.count(),0);
-    assert.ok(await field('category').isDisabled());
+    await form.locator('[name=category]:enabled').waitFor();
+    assert.equal(await field('category').innerText(),'请选择');
     await read();
     assert.equal(await rows.count(),0);
     await country('TH');
@@ -274,6 +275,49 @@ test('175–179: signed-in local selection without third-party or quota requests
     await field('favorite').uncheck();
     assert.equal(await star('04').getAttribute('aria-pressed'),'false');
     await reset.click();
+  });
+  await t.test('176: all local boards support independent categories and repeated queries without a credit check',async()=>{
+    const modal=at('[data-selection-categories]');
+    const menuSearch=at('[data-selection-category-search]');
+    const pick=name=>modal.getByRole('checkbox',{name,exact:true});
+    const before=queries.length,priorWrites=writes.length;
+    const sites=['US','JP','TH','SG','MY','PH','VN','MX','GB'];
+    for(const [i,site] of sites.entries()){
+      await country(site);
+      assert.equal(await rows.count(),0);
+      await field('category').click();
+      await modal.waitFor();
+      assert.equal(await menuSearch.inputValue(),'');
+      assert.equal(await modal.locator('input:is(:checked,:indeterminate)').count(),0);
+      await menuSearch.fill('收纳盒');
+      await pick('收纳盒').check();
+      assert.ok(await pick('家居收纳').evaluate(n=>n.indeterminate));
+      await page.keyboard.press('Escape');
+      assert.equal(queries.length,before+i*2);
+      for(let attempt=0;attempt<2;attempt++){
+        await read();
+        assert.deepEqual(queries.at(-1),{site});
+        assert.equal(await rows.count(),7,site);
+        assert.deepEqual(await rows.locator('.selection-leaf').allTextContents(),Array(7).fill('收纳盒'));
+        assert.ok((await rows.locator('td:nth-child(2) small').allTextContents()).every(s=>s.endsWith(' · '+site)));
+        assert.doesNotMatch(await form.innerText(),/剩余次数|充值余额|会员|付费|购买套餐|使用上限/);
+      }
+      if(site==='JP'||site==='MX'){
+        await appearance(site==='JP'?'dark':'light',site==='JP'?'compact':'standard');
+        await field('category').click();
+        await modal.waitFor();
+        assert.ok(await pick('收纳盒').isChecked());
+        await fit();
+        await shot('selection-categories-'+site);
+        await page.keyboard.press('Escape');
+      }
+    }
+    assert.equal(queries.length,before+sites.length*2);
+    assert.equal(writes.length,priorWrites);
+    await reset.click();
+    assert.equal(await field('category').innerText(),'请选择');
+    assert.equal(await form.locator('[name=country]:checked').inputValue(),'TH');
+    assert.equal(await rows.count(),0);
   });
   assert.equal(offers.length,0);
   await checkLocalOffers(t,{page,base,context,intercept,offers,fit,appearance,id,read,reset,form,field,
