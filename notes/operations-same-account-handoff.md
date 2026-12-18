@@ -1,5 +1,13 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-r30-source"></a>
+
+## 2026-12-18 · R30 本地整合源码
+
+本地 `codex/operations-workbench-r30` 只保存交付时点的两个模块，提交 `ec815c5`。父提交为运营中心 `f46b921` 和工作台 `5075e9f`。原商品分支 `codex/product-workbench` 的历史全部包含在 `codex/product-workbench-1217` 内。两个开发分支仍可独立推进。未取工作台其他会话的未提交内容。
+
+插件源码与实际打包所用的临时树一致，构建包在隔离目录增加版本后缀。服务及预览入口和归档提交一致。新进度页以 `f46b921` 记录 R30 交付验收点。包内「构建时记录」仍是 R29 原始快照。用 `node tools/operations-progress.mjs ec815c5` 从含 R30 对照区间的版本生成只读 HTML。[整合验收](ui-acceptance-checklist.md#ops-r30-source)。
+
 <a id="ops-integrated-kit"></a>
 
 ## 2026-12-18 · R30 运营中心和商品工作台

@@ -1,5 +1,6 @@
 // Build a stand-alone, read-only comparison from the two committed inventories.
-// The version labels refer to package sources, not the later handoff commits.
+// Release points use the package sources. R30 uses the commit containing
+// the service overlay and its reproducible two-branch build instructions.
 import {execFileSync} from 'node:child_process';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
@@ -34,6 +35,7 @@ const releases=[
   ['R27','57517c8',142,'复核首次下载星轨样表时的筛选和登录、在途估算、同款提示、货源报价和广告连接。'],
   ['R28','7b9f20c',142,'复核跨端限流等待、登录到期回滚、只读助手参数和窄屏菜单。'],
   ['R29','6652986',142,'补查同一商品的多张有效工单，核对退款金额及币种、断开账号后迟到的报表和视频。'],
+  ['R30','f46b921',145,'运营中心与新版商品工作台整合。两台电脑复验同步提示、混选忽略和四份绑定五个站点。原包内的历史清单保留 R29 时点。'],
 ];
 function ensure(ok,reason){if(!ok)throw new Error(reason);}
 function plain(value){

@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+R30 的本地整合源码为 `codex/operations-workbench-r30` 的 `ec815c5`。见[版本与验收范围](notes/operations-same-account-handoff.md#ops-r30-source)。
+
 [R30 运营中心和新版商品工作台](notes/operations-integrated-kit.md)支持本机双击体验，也可解压 Windows 测试包。插件含 5075e9f 的订单匹配与推单及运营分支能力。首次试用请选择「本机模拟」，无需授权多鸿。真实店铺、广告和发布授权仍分项待核。参见[整合验收](notes/ui-acceptance-checklist.md#ops-integrated-kit)。
 
 [R29 双机模拟验收](notes/ui-acceptance-checklist.md#ops-two-hosts)核对 4 个绑定、5 个健康站点。44、45、87 转为已完成。主机另用 R30 复验同一列表和商品工作台入口。两台电脑的自然计时单独记录。
