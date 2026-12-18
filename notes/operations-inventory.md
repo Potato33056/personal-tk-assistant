@@ -6,6 +6,8 @@
 
 ## 先看结论
 
+**R29 本机模拟更新。** [构建和升级](operations-same-account-handoff.md#ops-r29-local)基于 6652986。包内进度为当时的 142 项完成、64 项未结，后续验收继续按原编号记入本表。
+
 [13 项原版依据与缺口](operations-original-evidence.md)按编号列明证据。181 复核 3.3.2 商城采集导出，区分原插件本地文件与榜单内嵌页。82～84 补充插件日志和官网会话说明。
 
 **第一百零三批，2026-12-18。** [单独查看未结 64 项](operations-open.md)。保留 206 项中的原编号，列出本机已验范围和每项缺口。[断开账号时的读取](operations-same-account-handoff.md#ops-disconnect-reads)关联 182、190、193、194、201、206。完成 142 项，未结 64 项。

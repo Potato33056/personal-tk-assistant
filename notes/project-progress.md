@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-18 · 总表 17、29、30、32、33。** [R29 本机测试整包](operations-same-account-handoff.md#ops-r29-local)按 6652986 构建，含同店多工单、退款及断开后的旧请求修复。从 R6 至 R28 的 23 个插件版本升级检查通过。真实商家和广州环境未动。
+
 **2026-12-18 · 总表 17、29、33。** [原版依据复查](operations-same-account-handoff.md#ops-original-evidence)覆盖 13 项。181 的本地采集模板和销量榜下载分开记录。82～84 保留会话期限与退出联动待核。未改业务和原有待核任务。
 
 **2026-12-18 · 总表 29、30、32。** [运营中心未结 64 项](operations-open.md)分列星轨进度、已验内容与缺口。[广告和视频断开复验](operations-same-account-handoff.md#ops-disconnect-reads)已拦截旧窗口的迟到数据，保留排期和原回执。R18 满 20 小时商品检查通过。
