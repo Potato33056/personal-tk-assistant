@@ -507,3 +507,25 @@ User clarified that slash-separated purchase models denote compatibility. First 
 ### Next Steps
 
 - Ego 原装 0.2.116 保持不变。新版界面和实际写入、推送由用户自己验收。
+
+
+## Session 18: 多鸿整页自动匹配、备注与预览，更新 Ego
+<!-- trellis-session: v=2 fp=549e51e2ee9ffd0b -->
+
+**Date**: 2026-12-18
+**Task**: 多鸿整页自动匹配、备注与预览，更新 Ego
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+自动匹配按本页串行查目录，支持暂停与原单保留。旗标、买家留言分色并按单筛选。6 单 8 件离线通过，批量预览 1 单和 5 单，原生模拟零重发。Node 1384 通过，121 按条件跳过，0 失败。先核验备份再就地更新 D:/dist 的 9 个文件，310 文件一致，仅重载 Ego。实单由用户测试。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4292150` | feat(workbench): match the current Duohong page and highlight order notes before batch review |
+
+### Status
+
+[OK] **Completed**
