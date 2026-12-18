@@ -66,8 +66,8 @@ async function exercise(native, app) {
   const control = (order,name) => row(order).locator('.desk-actions [data-dh="' + name + '"]');
   const idle = () => app.locator('.dh-desk[aria-busy=false]').waitFor({timeout:180000});
   const log = () => native.evaluate(() => {
-    const {orders,opened,saves,pushes,confirmations,wrongActions,cancelled,factorySelections,modelQueries} = window.erpFixture;
-    return {orders,opened,saves,pushes,confirmations,wrongActions,cancelled,factorySelections,modelQueries};
+    const {orders,opened,saves,pushes,confirmations,wrongActions,cancelled,factorySelections,factoryChanges,modelQueries} = window.erpFixture;
+    return {orders,opened,saves,pushes,confirmations,wrongActions,cancelled,factorySelections,factoryChanges,modelQueries};
   });
   const entryShot = async name => {
     const directory = process.env.TK_DH_ENTRY_SHOTS?.trim();
@@ -355,18 +355,20 @@ async function exercise(native, app) {
   await assertUnchanged(pending);
   await entryShot('02-matched');
 
-  const savePair = control(oldPair,'save');
-  await savePair.click();
-  await app.locator('dialog[open] [data-confirm-save]').waitFor();
-  const details = await app.locator('dialog[open] tbody tr').evaluateAll(rows =>
-    rows.map(row => Array.from(row.cells,cell => cell.textContent.trim())));
-  assert.deepEqual(details,oldPair.lines.map((line,i) => [oldPair.shop,oldPair.id,line.sku,
-    '520005',models[i],'保留','保留','保留',String(line.quantity)]));
+  const previewBasic = async (order,models) => {
+    await control(order,'save').click();
+    await app.locator('dialog[open] [data-confirm-save]').waitFor();
+    const details = await app.locator('dialog[open] tbody tr').evaluateAll(rows =>
+      rows.map(row => Array.from(row.cells,cell => cell.textContent.trim())));
+    assert.deepEqual(details,order.lines.map((line,i) => [order.shop,order.id,line.sku,
+      '520005',models[i],'保留','保留','保留',String(line.quantity)]));
+  };
+  await previewBasic(oldPair,models);
   await app.keyboard.press('Escape');
   await app.locator('dialog[open]').waitFor({state:'hidden'});
   await assertUnchanged(matched);
   assert.deepEqual((await log()).orders,beforeMatch.orders);
-  await savePair.click();
+  await control(oldPair,'save').click();
   await confirm('save');
   await checkStatus(oldPair,'待补齐');
   assert.equal(await control(oldPair,'push').count(),0);
@@ -384,21 +386,63 @@ async function exercise(native, app) {
   assert.deepEqual(saved.pushes,pending.pushes);
   assert.deepEqual(saved.wrongActions,[]);
   await entryShot('03-saved');
+  console.log('已核对双行旧链接的工厂和型号匹配、取消、逐行保存及原值保留');
+
+  // V6 misread the two parts of a legacy reference as editable production
+  // fields. Matching may replace them only in the editor that gets cancelled.
+  const suffix = oldSuffix.lines[0];
+  const suffixModel = '苹果17PROMAX';
+  assert.match(suffix.code,/^\d{19}-07$/);
+  assert.deepEqual(fields(saved,oldSuffix),[[suffix.child,suffix.sku,suffix.code.slice(0,19),'07','','','',suffix.quantity]]);
+  const checkReselections = (before,after,count) => {
+    assert.deepEqual(after.factorySelections.slice(before.factorySelections.length),Array(count).fill(suffix.child));
+    assert.deepEqual(after.factoryChanges.slice(before.factoryChanges.length),
+      Array(count).fill([suffix.child,suffix.factory,'520005','07','07']));
+    assert.deepEqual(after.modelQueries.slice(before.modelQueries.length),Array(count).fill([suffix.child,suffixModel]));
+  };
   await action('tab').and(app.locator('[data-value=review]')).click();
   await control(oldSuffix,'edit').click();
   const single=row(oldSuffix).locator('.dh-desk-editor');
   await single.locator('[data-dh=lookup]').click();
   await idle();
   assert.equal(await single.locator('[data-field=factory]').inputValue(),'520005');
+  assert.equal(await single.locator('[data-field=model]').inputValue(),suffixModel);
+  const suffixMatch = await log();
+  checkReselections(saved,suffixMatch,1);
+  assert.deepEqual(suffixMatch.opened.slice(saved.opened.length),[suffix.child]);
+  assert.deepEqual(suffixMatch.cancelled.slice(saved.cancelled.length),[suffix.child]);
+  assert.equal(await native.locator('.edit-trade-layer').count(),0);
+  assert.deepEqual(suffixMatch.orders,saved.orders);
   await single.getByRole('button',{name:'取消',exact:true}).click();
+  await checkStatus(oldSuffix,'可录单');
   assert.equal(await control(oldSuffix,'save').isEnabled(),true);
   await assertUnchanged(saved);
   assert.deepEqual((await log()).orders,saved.orders);
-  console.log('已核对双行旧链接的工厂和型号匹配、取消、逐行保存及原值保留');
+  await previewBasic(oldSuffix,[suffixModel]);
+  await assertUnchanged(saved);
+  await confirm('save');
+  await checkStatus(oldSuffix,'待补齐');
+  assert.equal(await control(oldSuffix,'push').count(),0);
+  const final = await log();
+  // The worker verifies the catalogue again before reopening for the write.
+  checkReselections(suffixMatch,final,2);
+  const suffixWrites = final.saves.slice(saved.saves.length);
+  assert.deepEqual(suffixWrites.map(write => [write.id,write.changed]),[[oldSuffix.id,[suffix.child]]]);
+  assert.equal(final.opened[suffixWrites[0].opened],suffix.child);
+  assert.deepEqual(fields(final,oldSuffix),[expected(suffix,suffixModel,'','','')]);
+  assert.deepEqual(final.orders.filter(order => order.id !== oldSuffix.id),saved.orders.filter(order => order.id !== oldSuffix.id));
+  assert.deepEqual(final.confirmations,saved.confirmations);
+  assert.deepEqual(final.pushes,[arrival.id,mixed.id]);
+  assert.equal(final.saves.length,9);
+  await refresh();
+  await checkStatus(oldSuffix,'待补齐');
+  assert.equal(await control(oldSuffix,'save').count() + await control(oldSuffix,'push').count(),0);
+  await assertUnchanged(final);
+  console.log('已核对旧编码尾号误填、重选唯一工厂、按购买属性查型号、取消和确认保存后待补齐');
   assert.deepEqual(errors,[]);
   assert.deepEqual(unexpected,[]);
-  console.log(JSON.stringify({simulated:true, passed:true, nativeSaves:saved.saves.length,
-    nativePushes:saved.pushes.length, retriedSubmissions:0, externalRequests:unexpected.length}));
+  console.log(JSON.stringify({simulated:true, passed:true, nativeSaves:final.saves.length,
+    nativePushes:final.pushes.length, retriedSubmissions:0, externalRequests:unexpected.length}));
 }
 
 let context, pages;

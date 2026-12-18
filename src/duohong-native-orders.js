@@ -1,4 +1,5 @@
-import {matchSkuLine, completionIssues, parseSkuId, sheetColor, isLegacyReference} from './duohong-sku.js';
+import {matchSkuLine, completionIssues, parseSkuId, sheetColor, isLegacyReference,
+  isSplitLegacyReference, lookupFactory} from './duohong-sku.js';
 
 const ledgerKey='duohong.orders.ledger.v1';
 const parentKey=(scope,order)=>JSON.stringify([scope,order.shop,order.id]);
@@ -249,7 +250,13 @@ export function createNativeOrders(storage) {
       originals.push(state);
     }
     await checkPage(order);
-    const factories=new Set(originals.map(item=>item.factory).filter(Boolean));
+    // Only a matching old reference split across two otherwise empty editor
+    // controls can be replaced. Keep the original state for save and readback.
+    const split=new Set(), factories=new Set();
+    for (const [i,state] of originals.entries()) {
+      if (action==='save' && isSplitLegacyReference(order.lines[i],state)) split.add(i);
+      else if (state.factory) factories.add(state.factory);
+    }
     if (action==='save' && Array.isArray(changes)) {
       for (const change of changes) if (change?.patch?.factory) factories.add(change.patch.factory);
     }
@@ -284,13 +291,19 @@ export function createNativeOrders(storage) {
     }
     requireThat(Array.isArray(changes)&&changes.length>0&&changes.length<=order.lines.length &&
       new Set(changes.map(c=>c.child)).size===changes.length,'保存子单选择有误。');
-    const tasks=[];
+    const verifiedAt=i=>{
+      const line=order.lines[i], before=originals[i], mark=fact.lines[i];
+      return mark && before && mark.childKey===before.childKey && mark.code===line.code &&
+        mark.rawColor===before.color && savedFields(line,before,mark.values);
+    };
+    if (split.size) requireThat(order.lines.every((_,i)=>changes.some(change=>change.child===i) ||
+      (!split.has(i) && verifiedAt(i))),'拆填旧编码的订单须包含所有尚未核对的子单。');
+    const tasks=[], lookups=[];
     for(const change of changes) {
       const {child,patch,stage}=change;
       const line=order.lines[child], before=originals[child], mark=fact.lines[child];
       const old=kinds[child]==='old';
-      const verified=mark && before && mark.childKey===before.childKey && mark.code===line.code && mark.rawColor===before.color &&
-        savedFields(line,before,mark.values);
+      const verified=verifiedAt(child);
       const completing=old && stage==='full' && verified && mark.stage==='basic';
       const basic=stage==='basic';
       const keys=basic?['factory','model']:completing?['material','color','design']:columns;
@@ -300,18 +313,22 @@ export function createNativeOrders(storage) {
           stage==='full' && (!old||!automatic&&verified)) && keySet(patch,keys) && keys.every(k=>safeText(patch[k])),
         '子单保存范围与原始 SKU 不一致。');
       const base=valuesOf(before),values={...base,...patch};
-      requireThat(!base.factory || values.factory===base.factory,'工厂已变化，请重新核对。');
-      // A platform reference carries no proof of an existing production model.
-      // Preserve any different value the editor reveals after matching.
-      if (isLegacyReference(line) && basic) {
-        requireThat(!base.model || values.model===base.model,
-          '多鸿已有其他型号。请先核对原单，未覆盖已有型号。');
-      }
       const automaticMatch=matchSkuLine(line,{factory:values.factory,availableModels:[values.model]});
       const changed=keys.some(k=>values[k]!==automaticMatch.values[k]);
+      if (split.has(child)) {
+        requireThat(basic && !verified && /^\d{1,24}$/.test(values.factory) && values.factory!==base.factory,
+          '拆填旧编码仅允许重新匹配工厂和型号。');
+        requireThat(!changed && !automaticMatch.issues.length && automaticMatch.candidates.includes(values.model) &&
+          (!automatic || !change.reviewed),'请按原购买属性重新匹配型号。');
+        lookups.push({child,models:automaticMatch.candidates,values});
+      } else {
+        requireThat(!base.factory || values.factory===base.factory,'工厂已变化，请重新核对。');
+        if (isLegacyReference(line) && basic) requireThat(!base.model || values.model===base.model,
+          '多鸿已有其他型号。请先核对原单，未覆盖已有型号。');
+      }
       if (automatic) requireThat(!changed&&!automaticMatch.issues.length&&!verified,
         '自动匹配与当前生产字段有冲突，请人工复核。');
-      if (automatic) requireThat(keys.every(k=>!base[k] || base[k]===patch[k] ||
+      if (automatic && !split.has(child)) requireThat(keys.every(k=>!base[k] || base[k]===patch[k] ||
         k==='design' && /^(?:\d+|无图)$/.test(base[k])),'原生生产资料与自动匹配结果冲突，请人工复核。');
       const edits=completing&&mark.reviewed?{...patch,model:values.model}:patch;
       const manual=matchSkuLine(line,{factory:values.factory,availableModels:[values.model],edits});
@@ -328,6 +345,19 @@ export function createNativeOrders(storage) {
     if (automatic) requireThat(tasks.length===order.lines.length,'自动保存须包括全部子单。');
     entry.total=tasks.length;
     let current=snapshot;
+    // Resolve every replacement before writing even the first sibling. A
+    // matching user-supplied code alone is never native catalogue evidence.
+    for (const {child,models,values} of lookups) {
+      current=await checkPage(order);
+      const match=await io.lookup(order,child,current,models);
+      const original=originals[child];
+      requireThat(match?.ok===true && match.before && /^[a-f0-9]{64}$/.test(original.editables) &&
+        ['childKey','attributes','quantity','code','factory','model','material','color','image','editables']
+          .every(k=>match.before[k]===original[k]),
+        '第 '+(child+1)+' 条子单的原值或目录无法核实，未保存。');
+      requireThat(lookupFactory(order.lines[child],match)===values.factory && match.model===values.model,
+        '第 '+(child+1)+' 条子单的工厂或型号与多鸿目录不符，未保存。');
+    }
     const expected=structuredClone(order);
     for (const task of tasks) {
       const {index,patch,values,childKey}=task;

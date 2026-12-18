@@ -3,7 +3,7 @@ import {operateDuohongModel, recognizeDuohongModels} from './duohong-model-page.
 import {trustedWorkbenchSender} from './workbench-bridge.js';
 import {createNativeOrders,targetOf} from './duohong-native-orders.js';
 import {pushDuohongOrder} from './duohong-push-page.js';
-import {isLegacyReference} from './duohong-sku.js';
+import {lookupFactory} from './duohong-sku.js';
 
 const permission = {origins: ['https://fx.obrase.com/*']};
 const orderUrl = 'https://fx.obrase.com/hpiApp/web-shell/home2.html*';
@@ -27,6 +27,7 @@ const preparationDetails = {
   'editor-child': '原生编辑器中的商品、SKU 或购买规格无法与列表核对。',
   'editor-fields': '原生方式1的型号、工厂、材质、颜色、图片或数量控件缺失或重复。',
   'editor-factory': '未能核对唯一可用的工厂编号。请检查这件商品的工厂选项。',
+  'legacy-conflict': '原编码与多鸿现有生产资料不一致。请先核对原单，未覆盖已有资料。',
   'editor-quantity': '原生方式1的数量与订单列表不一致，或数量不可读取。',
   'editor-code-conflict': '同一子订单的列表编码与方式1中的当前编码不同。请在多鸿核对生产字段后重新读取。',
   'editor-changed': '生产字段不符合本次型号补填的范围。',
@@ -274,6 +275,13 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
             (preparationDetails[result?.reason] || '原生资料无法核实，请刷新。'));
           return result.before;
         },
+        async lookup(order,index,data,models) {
+          const result=await call(operateDuohongModel,{action:'lookup',target:targetOf(order,order.lines[index],index),
+            ...base(data),models});
+          if (!result?.ok) throw new Error('第 '+(index+1)+' 条子单。'+
+            (preparationDetails[result?.reason] || '未核对到工厂和型号。'));
+          return result;
+        },
         async save(order,index,data,before,patch) {
           const result=await call(operateDuohongModel,{action:'saveLine',target:targetOf(order,order.lines[index],index),
             ...base(data),before,patch});
@@ -396,9 +404,10 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
                 || latest.accountScope !== nativeSnapshot.accountScope || !sameConnection(issued.get(tab.id), payload.connection)
                 || await desk.proof(fresh.order) !== payload.proof) return failure('DUOHONG_CHANGED');
           }
-          if (isLegacyReference(found.line) && prepared.before.model && prepared.before.model !== prepared.model)
+          const factory = lookupFactory(found.line, prepared);
+          if (!factory)
             return {...failure('DUOHONG_MODEL'), detail:'多鸿已有其他型号。请点「查看详情」核对多鸿原单。'};
-          return {ok: true, data: {model: prepared.model, factory: prepared.before.factory}};
+          return {ok: true, data: {model: prepared.model, factory}};
         }
         const approval = {id: crypto.randomUUID(), owner, target, ...binding, accountScope: nativeSnapshot.accountScope, createdAt: Date.now(),
           model: prepared.model, before: prepared.before, afterCode: prepared.afterCode};

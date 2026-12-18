@@ -105,6 +105,28 @@ export function isLegacyReference(line) {
     /^\d{19}(?:-\d{1,2})?$/.test(text(line?.code));
 }
 
+// V6 can split an old reference across the factory and model inputs. Only
+// this exact, otherwise empty pair may be replaced from the live catalogues.
+export function isSplitLegacyReference(line, before) {
+  return isLegacyReference(line) && !!before && before.code === line.code &&
+    /^\d{19}$/.test(before.factory) && /^\d{1,2}$/.test(before.model) &&
+    typeof before.factory === 'string' && typeof before.model === 'string' &&
+    before.code === before.factory + '-' + before.model &&
+    before.material === '' && before.color === '' && before.image === '';
+}
+
+export function lookupFactory(line, result) {
+  if (!result?.ok || !result.before) return '';
+  if (isSplitLegacyReference(line, result.before)) {
+    const matched = result.matchedFactory;
+    return typeof matched === 'string' && /^\d{1,24}$/.test(matched) &&
+      matched !== result.before.factory ? matched : '';
+  }
+  if (result.matchedFactory !== undefined) return '';
+  if (isLegacyReference(line) && result.before.model && result.before.model !== result.model) return '';
+  return result.before.factory;
+}
+
 function originalFields(line, issues, legacyReference) {
   const fields = {};
   if (line.code != null && line.code !== '' && !legacyReference) {

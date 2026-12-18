@@ -106,6 +106,7 @@ export async function operateDuohongModel(command) {
     'editor-child': '编辑器中的商品、SKU 或购买规格与列表不一致。',
     'editor-fields': '方式1生产字段缺失或重复。',
     'editor-factory': '无法核实工厂编号，或原工厂与指定工厂不同。',
+    'legacy-conflict': '旧编码与已有生产资料不一致，请先核对多鸿原单。',
     'editor-quantity': '原生数量与该子单的购买数量不一致。',
     'editor-code-conflict': '列表和编辑器的当前编码不同，请先核对。',
     'editor-changed': '核对后生产字段、数量或其他子单发生变化。',
@@ -371,10 +372,10 @@ export async function operateDuohongModel(command) {
 
   const factoryNumber = value => normalize(value).match(/^(\d{1,24})(?:\s*\/\s*(?:[\p{L}][^/]*)?)?$/u)?.[1] ?? '';
 
-  function controlValues(root, excluded, mutable) {
+  function controlValues(root, excluded, mutable, boundModel) {
     return find(root, editableSelector)
       .filter(node => !excluded?.contains(node) && !node.matches('[type="hidden"],[type="button"],[type="submit"],[type="file"]'))
-      .map(node => [node.tagName, node.name ?? '', node.type ?? '', node.placeholder ?? '',
+      .map(node => [node.tagName, node.name ?? '', node.type ?? '', node === boundModel ? '型号' : node.placeholder ?? '',
         mutable?.has(node) ? null : node.value ?? content(node), node.checked ?? false]);
   }
 
@@ -475,6 +476,8 @@ export async function operateDuohongModel(command) {
     const quantity = exact(find(row, 'input[type="number"],input[role="spinbutton"],.el-input-number input'));
     if (!selector || !factory || !material || !color || !image || !quantity) return incomplete('editor-fields');
     const factoryCode = factoryNumber(factory.value);
+    if (/^\d+$/.test(target.skuId) && /^\d{19}-\d{1,2}$/.test(code) &&
+        factoryCode === code.slice(0,19) && factory.value !== factoryCode) return incomplete('legacy-conflict');
     const count = /^[1-9]\d{0,6}$/.test(quantity.value) ? Number(quantity.value) : null;
     if (!factoryCode && (factory.value !== '' || (!saveLine && !lookup))) return incomplete('editor-factory');
     if (count !== active.line.quantity) return incomplete('editor-quantity');
@@ -489,7 +492,7 @@ export async function operateDuohongModel(command) {
     // model-only approvals. During a line edit also protect every other control
     // and every sibling that shares the same editor's confirmation button.
     const fixed = (saveLine || lookup) && JSON.stringify([labeled.get('平台编码'), labeled.get('一级编码'),
-      controlValues(group, null, new Set(Object.values(inputs))),
+      controlValues(group, null, new Set(Object.values(inputs)), modelInput),
       groups.filter(other => other !== group).map(other => [other.getAttribute('data-moid'), content(other), controlValues(other)])]);
     return {doc, state, selector, modelInput, inputs, row, fixed};
   }
@@ -512,7 +515,30 @@ export async function operateDuohongModel(command) {
     }, waitMs);
   }
 
-  async function findCatalogueOption(active, snapshot) {
+  // For a split reference, V6 may put the old suffix back into the open
+  // search field after loading results. Only tolerate this exact old value
+  // on the same editable input, with the matching suffix as its placeholder.
+  function modelQueryMatches(input, name, suffix) {
+    return input.value === name || Boolean(suffix && !input.readOnly &&
+      input.placeholder === suffix && input.value === suffix);
+  }
+
+  function exactModelOption(node, name) {
+    if (!enabled(node) || node.querySelector('a,button,input,select,textarea')) return false;
+    if (optionName(node) === name) return true;
+    const wrappers = Array.from(node.children || []).filter(visible);
+    if (wrappers.length !== 1 || content(wrappers[0]) !== content(node)) return false;
+    const wrapper = wrappers[0];
+    if (optionName(wrapper) === name) return true;
+    // V6 also renders the same model as a text node and a second span
+    // separated by icons. Verify both pieces, never split an arbitrary string.
+    const parts = Array.from(wrapper.childNodes || []).filter(n => n.nodeType === 3 ||
+      (n.tagName === 'SPAN' && visible(n))).map(content).filter(Boolean);
+    return parts.length === 2 && parts.every(text => text === name) &&
+      (content(node) === parts.join(' ') || content(node) === parts.join(''));
+  }
+
+  async function findCatalogueOption(active, snapshot, suffix = '') {
     const {doc, modelInput} = snapshot;
     const dropdownSelector = 'div.el-select-dropdown.el-popper';
     editorIssue = 'catalogue-open';
@@ -536,12 +562,9 @@ export async function operateDuohongModel(command) {
       let previousOption = null;
       let optionSince = 0;
       const option = await until(() => {
-        if (editorDocument(active) !== doc || !visible(dropdown) || !modelInput.isConnected || modelInput.value !== name) return null;
-        const available = exact(find(dropdown, '.el-select-dropdown__item').filter(node => {
-          if (node.closest('[aria-disabled="true"],.is-disabled,.disabled') || node.querySelector('a,button,input')) return false;
-          const text = content(node);
-          return text === name || text === name + name || text === name + ' ' + name;
-        }));
+        if (editorDocument(active) !== doc || !visible(dropdown) || !modelInput.isConnected || modelInput.readOnly ||
+            !modelQueryMatches(modelInput, name, suffix)) return null;
+        const available = exact(find(dropdown, '.el-select-dropdown__item').filter(node => exactModelOption(node, name)));
         if (available !== previousOption) {
           previousOption = available;
           optionSince = Date.now();
@@ -614,18 +637,37 @@ export async function operateDuohongModel(command) {
   function optionName(option) {
     // V6 can render the same label twice. Only collapse two equal elements,
     // never a single string which happens to repeat the desired name.
-    const parts = Array.from(option.children).filter(visible).map(content);
+    const parts = Array.from(option.children || []).filter(visible).map(content);
     const text = content(option);
     return parts.length === 2 && parts[0] && parts[0] === parts[1]
       && (text === parts.join('') || text === parts.join(' ')) ? parts[0] : text;
   }
 
-  // Selecting a factory is possible only from a blank field and a single
-  // unfiltered enabled option. Never change an existing factory implicitly.
+  // This script runs in isolation. Keep this test in sync with
+  // isSplitLegacyReference in duohong-sku.js. An actual factory is protected.
+  function splitReference(state) {
+    return /^\d+$/.test(target.skuId) && /^\d{19}$/.test(state.factory) &&
+      /^\d{1,2}$/.test(state.model) && state.code === state.factory + '-' + state.model &&
+      state.material === '' && state.color === '' && state.image === '';
+  }
+
+  function unchangedAfterFactory(initial, next) {
+    return next.fixed === initial.fixed && next.doc === initial.doc &&
+      ['childKey','attributes','quantity','material','color','image'].every(key => next.state[key] === initial.state[key]) &&
+      (next.state.model === initial.state.model || (splitReference(initial.state) && next.state.model === ''));
+  }
+
+  // Use a single unfiltered enabled option. Never type or guess a factory.
   async function chooseField(active, current, field, value) {
     const {doc, inputs} = current;
     const input = inputs[field];
     const factory = field === 'factory';
+    const suffix = field === 'model' && saveLine && splitReference(before) && current.state.model === before.model
+      ? before.model : '';
+    if (factory && current.state.factory && !splitReference(current.state)) {
+      editorIssue = 'editor-factory';
+      return null;
+    }
     // The only confirmed display variant is the literal [0] suffix on a
     // colour. Material finishes in brackets are distinct catalogue entries.
     const color = field === 'color';
@@ -649,29 +691,30 @@ export async function operateDuohongModel(command) {
     const matchingOption = () => {
       if (editorDocument(active) !== doc || !enabled(input) || !enabled(dropdown)
         || exact(find(doc, dropdownSelector)) !== dropdown || find(doc, '.el-loading-mask,[aria-busy="true"]').length
-        || (!input.readOnly && input.value !== (factory ? '' : name))) return null;
+        || (!input.readOnly && !modelQueryMatches(input, factory ? '' : name, suffix))) return null;
       const options = find(dropdown, '.el-select-dropdown__item').filter(enabled);
       const option = factory ? exact(options) : exact(options.filter(item => {
+        if (field === 'model') return exactModelOption(item, name);
         const label = optionName(item);
         return label === name || (color && label === name + '[0]');
       }));
       if (!option || option.querySelector('a,button,input,select,textarea')) return null;
       if (factory) {
         const code = factoryNumber(optionName(option));
-        if (!code || (value && code !== value)) return null;
+        if (!code || code === current.state.factory || (value && code !== value)) return null;
       }
       return option;
     };
     const option = await stableOption(matchingOption);
     if (!option || matchingOption() !== option) return null;
-    const expected = factory ? factoryNumber(optionName(option)) : optionName(option);
+    const expected = factory ? factoryNumber(optionName(option)) : field === 'model' ? name : optionName(option);
     editorIssue = 'catalogue-selected';
     if (current.state[field] === expected) {
       input.blur();
       await until(() => !visible(dropdown), 400);
     }
     if (visible(dropdown)) {
-      if (matchingOption() !== option || (!factory && optionName(option) !== expected)) return null;
+      if (matchingOption() !== option || (!factory && field !== 'model' && optionName(option) !== expected)) return null;
       option.dispatchEvent(new doc.defaultView.MouseEvent('click', {
         bubbles: true, cancelable: true, composed: true, detail: 1, view: doc.defaultView
       }));
@@ -773,7 +816,10 @@ export async function operateDuohongModel(command) {
     if (!sameFields(initialProtected, before)) return failure('editor-changed');
     const requested = Object.fromEntries(Object.entries(patch).map(([key, value]) => [key === 'design' ? 'image' : key, value]));
     const wanted = {...before, ...requested};
-    if (!wanted.factory || (before.factory && before.factory !== wanted.factory)) return failure('editor-factory');
+    const split = splitReference(initial.state);
+    if (split && (!requested.factory || requested.factory === before.factory || !requested.model ||
+        requested.model === before.model || Object.keys(requested).length !== 2)) return failure('legacy-conflict');
+    if (!wanted.factory || (before.factory && !split && before.factory !== wanted.factory)) return failure('editor-factory');
     if (!wanted.model) return failure('catalogue-option', 'model');
     const originalLine = owned.line;
     const sameSource = line => line && line.quantity === before.quantity && line.attributes === before.attributes
@@ -792,7 +838,7 @@ export async function operateDuohongModel(command) {
     for (const field of keys) {
       if (!pending.has(field) && field !== 'model') continue;
       if (!unchangedSource() || current.doc !== editorDocument(owned)) return failure('editor-changed');
-      if (field === 'factory' && before.factory) {
+      if (field === 'factory' && before.factory && !split) {
         if (!current.inputs.factory.readOnly && !current.inputs.factory.disabled) return failure('editor-factory');
       } else if (field === 'image') {
         if (current.state.image !== wanted.image) current = await setImage(owned, current, wanted.image);
@@ -801,6 +847,7 @@ export async function operateDuohongModel(command) {
       }
       pending.delete(field);
       if (!current) return failure(editorIssue, field);
+      if (field === 'factory' && split && !unchangedAfterFactory(initial, current)) return failure('catalogue-fields', field);
       // chooseField verified the exact native spelling. Pin it for the
       // remaining controls, the final confirmation and reopened editor.
       if (field === 'color') wanted.color = current.state.color;
@@ -908,24 +955,30 @@ export async function operateDuohongModel(command) {
     const expected = expectedCode(initial.state, candidates[0]);
     if ((!lookup && !expected) || (action === 'save' && (!sameFields(initialProtected, before) || expected !== afterCode))) return failure('editor-changed');
     let factorySelection = initial;
-    if (lookup && !initial.state.factory) {
+    const split = lookup && splitReference(initial.state);
+    if (lookup && !split && /^\d+$/.test(target.skuId) && /^\d{19}-\d{1,2}$/.test(initial.state.code) &&
+        initial.state.factory === initial.state.code.slice(0,19)) return failure('legacy-conflict');
+    if (lookup && (!initial.state.factory || split)) {
       factorySelection = await chooseField(owned, initial, 'factory', '');
       if (!factorySelection || !factorySelection.state.factory) return failure('editor-factory');
-      if (factorySelection.fixed !== initial.fixed || ['model', 'material', 'color', 'image'].some(key =>
-        factorySelection.state[key] !== initial.state[key])) return failure('catalogue-fields');
+      if (!unchangedAfterFactory(initial, factorySelection)) return failure('catalogue-fields');
     }
-    const catalogue = await findCatalogueOption(owned, factorySelection);
+    const suffix = split && factorySelection.state.model === initial.state.model ? initial.state.model : '';
+    const catalogue = await findCatalogueOption(owned, factorySelection, suffix);
     if (!catalogue) return failure(editorIssue);
     if (readOnly) {
       // The search input temporarily holds the query. The preview only needs
       // the exact catalogue entry and the unchanged production fields.
       const current = parseEditor(owned, factorySelection);
-      if (current?.doc !== initial.doc || !visible(catalogue.option)
+      if (current?.doc !== initial.doc || current.modelInput !== factorySelection.modelInput ||
+        current.fixed !== initial.fixed || !modelQueryMatches(current.modelInput, catalogue.model, suffix) ||
+        !exactModelOption(catalogue.option, catalogue.model)
         || exact(find(current.doc, dropdownSelector)) !== catalogue.dropdown
-        || !sameFields(current.state, {...factorySelection.state, model: catalogue.model})) return failure('catalogue-fields');
+        || !sameFields(current.state, {...factorySelection.state, model: current.modelInput.value})) return failure('catalogue-fields');
       if (!await closeEditor(owned)) return failure('editor-close');
       owned = null;
       if (!unchangedLine(initial.state)) return failure('order-scope');
+      if (split) return {ok:true, before:initialProtected, matchedFactory:factorySelection.state.factory, model:catalogue.model};
       return {ok: true, before: {...initialProtected, factory: factorySelection.state.factory},
         model: catalogue.model, afterCode: expectedCode(initial.state, catalogue.model)};
     }

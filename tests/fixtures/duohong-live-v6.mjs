@@ -27,13 +27,14 @@ export const samples = {
     ['7910000000000001001','White-2, iPhone 15.',1,{factory:'',code:originalCode}],
     ['7910000000000001002','White-2, iPhone 14 Pro.',2,{factory:'',code:originalCode,image:'93'}]),
   oldSuffix:order('3402',
-    ['7910000000000001003','White-2, iPhone 15.',1,{factory:'',code:originalCode + '-93'}])
+    ['7910000000000001003','White-2, iPhone 17 Pro Max.',1,
+      {factory:originalCode,model:'07',image:'',code:originalCode + '-07'}])
 };
 
 function installList(initial) {
   const fixture = window.erpFixture = {
     orders:initial, saves:[], pushes:[], opened:[], wrongActions:[], confirmations:[],
-    cancelled:[], factorySelections:[], modelQueries:[],
+    cancelled:[], factorySelections:[], factoryChanges:[], modelQueries:[],
     withholdPush:false, ambiguousMaterial:false, split:false
   };
   const table = document.getElementById('orders');
@@ -131,7 +132,7 @@ function installEditor() {
   const field = name => `<div class="el-select custom-select"><div class="el-input">
     <input class="el-input__inner" placeholder="${name}" readonly></div></div>`;
 
-  function attachCatalogue(input, value) {
+  function attachCatalogue(input, value, {options, onSelect} = {}) {
     const name = input.placeholder;
     const child = input.closest('[data-moid]').dataset.moid;
     const popup = document.createElement('div');
@@ -142,33 +143,41 @@ function installEditor() {
     document.body.append(popup);
     const close = () => {
       input.value = value;
+      input.placeholder = name;
       input.readOnly = true;
       popup.hidden = true;
     };
-    for (const text of catalogue[name]) {
-      const item = document.createElement('li');
-      item.className = 'el-select-dropdown__item';
-      item.innerHTML = `<span>${text}</span> <span>${text}</span>`;
-      item.onmousedown = event => event.preventDefault();
-      item.onclick = () => {
-        if (name === '请选择工厂') fixture.factorySelections.push(child);
-        value = text;
-        close();
-      };
-      list.append(item);
-    }
     input.value = value;
     input.onclick = () => {
+      list.replaceChildren();
+      for (const text of options ? options() : catalogue[name]) {
+        const item = document.createElement('li');
+        item.className = 'el-select-dropdown__item';
+        item.innerHTML = name==='型号' && value==='07'
+          ? `<span>${text} <img alt=""><span>${text}</span><img alt=""></span>`
+          : `<span>${text}</span> <span>${text}</span>`;
+        item.onmousedown = event => event.preventDefault();
+        item.onclick = () => {
+          const previous = value;
+          value = text;
+          close();
+          onSelect?.(previous,text);
+        };
+        list.append(item);
+      }
       popup.hidden = false;
       input.readOnly = name === '请选择工厂';
+      if (name==='型号' && value==='07') { input.placeholder=value; input.value=''; }
       input.focus();
     };
     input.oninput = () => {
       if (name === '型号') fixture.modelQueries.push([child,input.value]);
       for (const item of list.children) item.hidden = !item.textContent.includes(input.value);
+      // V6 restores the old tail in the still-open field after filtering.
+      if (name==='型号' && value==='07') queueMicrotask(()=>{if(!popup.hidden) input.value=value;});
     };
     input.onblur = close;
-    return () => value;
+    return {read:() => value, clear:() => { value = ''; close(); }};
   }
   const readLines = order.lines.map(line => {
     const group = document.createElement('div');
@@ -184,15 +193,30 @@ function installEditor() {
       </div>`;
     document.querySelector('.overflow-auto').append(group);
     const input = name => group.querySelector('input[placeholder="' + name + '"]');
-    const factory = attachCatalogue(input('请选择工厂'), line.factory ? line.factory + ' /' : '');
-    const model = attachCatalogue(input('型号'), line.model);
+    const number = label => label.split('/')[0].trim();
+    const initial = line.factory === '520005' ? line.factory + ' /' : line.factory;
+    const factory = attachCatalogue(input('请选择工厂'), initial, {
+      onSelect(previous,next) {
+        fixture.factorySelections.push(line.child);
+        if (previous && number(previous) !== number(next)) {
+          const before = model.read();
+          if (before!=='07') model.clear();
+          fixture.factoryChanges.push([line.child,number(previous),number(next),before,model.read()]);
+        }
+      }
+    });
+    // A split legacy reference initially exposes only its numeric suffix.
+    // The production catalogue belongs to the newly selected factory.
+    const model = attachCatalogue(input('型号'), line.model, {
+      options:() => number(factory.read()) === '520005' ? catalogue.型号 : [line.model].filter(Boolean)
+    });
     const material = attachCatalogue(input('材质'), line.material);
     const color = attachCatalogue(input('颜色'), line.color);
     let image = line.image;
     input('图片').oninput = event => { image = event.target.value; };
     return () => ({
-      child:line.child, factory:factory().split('/')[0].trim(),
-      model:model(), material:material(), color:color(), image,
+      child:line.child, factory:number(factory.read()),
+      model:model.read(), material:material.read(), color:color.read(), image,
       quantity:Number(group.querySelector('input[type=number]').value)
     });
   });

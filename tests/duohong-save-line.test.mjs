@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
 import {operateDuohongModel, recognizeDuohongModels} from '../src/duohong-model-page.js';
+import {isSplitLegacyReference, lookupFactory} from '../src/duohong-sku.js';
 
 const page = 'https://fx.obrase.com/hpiApp/web-shell/home2.html#/orderV6';
 const target = {orderId: '000987654321098765437', shop: 'TikTok_FIXTURE', productId: '0017380115589408818800',
@@ -135,6 +136,7 @@ function fixture(mode = '', skuId = target.skuId) {
         }
         if (key === 'material' && mode === 'duplicate') options.push(patch.material);
         if (key === 'factory' && mode === 'factories') options.push('000009');
+        if (key === 'factory' && mode === 'echo') options[0] = state.factory;
         const original = input.value;
         const close = text => {
           input.placeholder = placeholder;
@@ -148,12 +150,31 @@ function fixture(mode = '', skuId = target.skuId) {
         if (key === 'model' && original) {
           input.placeholder = mode === 'wrong-placeholder' ? '未知控件' : original;
           input.value = '';
+          if (mode.startsWith('redisplay')) input.dispatchEvent = () => {
+            input.value = mode === 'redisplay-wrong' ? '09' : original;
+          };
         }
         doc.selectors[dropdown] = [element('', {}, {'.el-select-dropdown__item': options.map(text => {
           const option = element(text);
           option.children = [element(text)];
-          option.disabled = key === 'color' && mode === 'disabled';
+          if (key === 'model' && mode.startsWith('redisplay')) {
+            const wrapper = element(text+' '+text);
+            const first = {nodeType:3,textContent:text}, copy = Object.assign(element(text),{tagName:'SPAN'});
+            const icon = Object.assign(element(),{tagName:'IMG'});
+            wrapper.childNodes = [first,icon,copy,icon];
+            wrapper.children = [icon,copy,icon];
+            option.innerText = wrapper.innerText;
+            option.children = [wrapper];
+          }
+          if (key === 'model' && mode === 'duplicate-text') {
+            option.innerText = text + text;
+            option.children = [element(option.innerText)];
+          }
+          option.disabled = (key === 'model' && mode === 'disabled-model') || (key === 'color' && mode === 'disabled');
           option.dispatchEvent = () => {
+            if (key === 'factory' && mode === 'split-reset') inputs.model.value = '';
+            if (key === 'factory' && mode === 'split-model') inputs.model.value = '苹果13';
+            if (key === 'factory' && mode === 'split-image') inputs.image.value = 'changed';
             if (mode === 'sibling') siblingInput.value = '改变';
             if (mode === 'quantity') inputs.quantity.value = '4';
             close(key === 'color' && mode === 'color-trimmed' ? patch.color : text);
@@ -285,6 +306,82 @@ test('a full isolated line save uses the observed native code and repeats as a r
   const repeated = await save();
   assert.equal(repeated.outcome, 'verified', repeated.detail);
   assert.equal(counts.saves, 1);
+});
+
+function splitFixture(mode, suffix='07', skuId='00012345678901234567') {
+  const test=fixture(mode,skuId);
+  const prefix='0010000000000000101';
+  Object.assign(test.state,{code:prefix+'-'+suffix,factory:prefix,model:suffix,image:''});
+  return {...test,line:{skuId,code:test.state.code}};
+}
+
+test('V6 split references are matched by exact purchase model without treating the suffix as an existing model',async()=>{
+  for(const [mode,tail] of [['split-reset','07'],['redisplay','07'],['','3'],['','93']]){
+    const {run,save,counts,state,line}=splitFixture(mode,tail);
+    const raw=structuredClone(state);
+    const preview=await run('lookup',{models:[patch.model]});
+    assert.equal(preview.ok,true,preview.reason);
+    assert.equal(isSplitLegacyReference(line,preview.before),true);
+    assert.equal(preview.before.factory,raw.factory);
+    assert.equal(preview.before.model,tail);
+    assert.equal(lookupFactory(line,preview),patch.factory);
+    assert.equal(preview.model,patch.model);
+    assert.deepEqual(state,raw);
+    assert.deepEqual([counts.cancels,counts.saves,counts.push],[1,0,0]);
+    const saved=await save({factory:patch.factory,model:patch.model});
+    assert.equal(saved.outcome,'verified',saved.detail);
+    assert.deepEqual([state.factory,state.model,state.material,state.color,state.image,state.quantity],
+      [patch.factory,patch.model,'','','',3]);
+    assert.equal(counts.saves,1);
+    assert.equal(counts.push,0);
+  }
+});
+
+test('split references never accept ambiguous, stale or redirected options or unrelated changes',async()=>{
+  for(const mode of ['factories','echo','split-model','split-image','sibling','quantity',
+    'redisplay-wrong','duplicate-text','disabled-model']){
+    const {run,save,counts,state}=splitFixture(mode);
+    const raw=structuredClone(state);
+    const preview=await run('lookup',{models:[patch.model]});
+    assert.equal(preview.ok,false,mode);
+    const saved=await save({factory:patch.factory,model:patch.model});
+    assert.equal(saved.outcome,'unsent',mode);
+    assert.deepEqual(state,raw);
+    assert.equal(counts.saves+counts.push,0);
+  }
+});
+
+test('a displayed factory name is never a split reference, even if the number matches the prefix',async()=>{
+  const {run,state,counts}=splitFixture('');
+  state.factory+=' / 已选工厂';
+  const preview=await run('lookup',{models:[patch.model]});
+  assert.equal(preview.ok,false);
+  assert.equal(preview.reason,'legacy-conflict');
+  assert.equal(counts.saves+counts.push,0);
+});
+
+test('only untouched numeric SKU reference fragments can be replaced',async()=>{
+  for(const updates of [{model:'7'},{model:'苹果13'},{image:'6'},{material:'天眼阶梯'},{color:'白色'},
+    {code:'0010000000000000101-007',model:'007'},{factory:'520007'},{skuId:target.skuId}]){
+    const {run,save,counts,state,line}=splitFixture('','07',updates.skuId);
+    const {skuId,...changed}=updates;
+    Object.assign(state,changed);
+    line.code=state.code;
+    const before=(await run('inspect')).before;
+    assert.equal(isSplitLegacyReference(line,before),false);
+    assert.equal(lookupFactory(line,{ok:true,before,matchedFactory:patch.factory,model:patch.model}),'');
+    assert.equal((await save({factory:patch.factory,model:patch.model})).outcome,'unsent');
+    assert.equal(counts.saves+counts.push,0);
+  }
+  const {run,save,counts,state,line}=splitFixture('');
+  const {before}=await run('inspect');
+  for(const matchedFactory of [undefined,'',state.factory,'unknown']){
+    assert.equal(lookupFactory(line,{ok:true,before,matchedFactory,model:patch.model}),'');
+  }
+  for(const partial of [{model:patch.model},{factory:patch.factory},{factory:'520006',model:patch.model},patch]){
+    assert.equal((await save(partial)).outcome,'unsent');
+  }
+  assert.equal(counts.saves+counts.push,0);
 });
 
 test('a blank factory can be resolved only from the single enabled option, and omitted fields survive', async () => {
