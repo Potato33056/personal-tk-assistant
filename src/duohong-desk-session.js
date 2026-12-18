@@ -4,7 +4,7 @@ import {orderKey,orderRevision,orderScope,describeOrder,filterOrders,createArriv
 const blankFilter = {tab:'all',shop:'',link:'all',query:''};
 const selectedRows = state => state.visible.filter(order => state.selected.has(order.index));
 const editableFields = ['factory','model','material','color','design'];
-const active = order => !['pushed','unknown'].includes(order.status);
+const active = order => !['pushed','unknown','kept','queued'].includes(order.status);
 export const eligibleSelection = order => active(order) && order.lines.length > 0;
 
 async function draftId(snapshot, order) {
@@ -13,8 +13,9 @@ async function draftId(snapshot, order) {
   return 'xinggui.dh.draft.' + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,'0')).join('');
 }
 
-export function createDeskSession({storage, adapter, signal, simulated=false}) {
+export function createDeskSession({storage, adapter, signal, simulated=false, autoMatch=true}) {
   const state = {...blankFilter, simulated, snapshot:null, orders:[], visible:[], selected:new Set(),
+    autoMatch, scan:null, reviewIndex:null,
     autoIds:new Set(), busy:false, autoSave:false, autoPush:false, issue:'', message:'', editor:null, confirm:null,
     canSave:adapter.capabilities.save, canPush:adapter.capabilities.push,
     canAutomate:adapter.capabilities.save && adapter.capabilities.push, canSeed:simulated, stats:{saved:0,pushed:0}};
@@ -65,11 +66,22 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
   function project() {
     const pending = flow?.pending() || {};
     state.orders = state.snapshot?.orders.map((source,index) => {
-      const order = describeOrder(state.snapshot,index,{...ctx(source), pending:!!pending[orderKey(source)]});
+      const entry=ctx(source);
+      const order = describeOrder(state.snapshot,index,{...entry, pending:!!source.deskPending || !!pending[orderKey(source)]});
       if (state.nativePending?.some(record => record.orderId === source.id && (!record.shop || record.shop===source.shop))) {
         order.status = 'unknown';
         order.matchNeeded = false;
         order.reason = '请在图库与型号工具核对原型号保存回执';
+      }
+      if (active(order) && entry.matchIssue) {
+        order.matchIssue=entry.matchIssue;
+        order.reason=entry.matchIssue;
+        order.status=entry.kept?'kept':'review';
+        order.matchNeeded=false;
+      }
+      if (active(order) && state.scan?.todo.has(index)) {
+        order.status='queued';
+        order.matchNeeded=false;
       }
       return order;
     }) || [];
@@ -79,6 +91,7 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
   function filter(patch = {}) {
     Object.assign(state,patch);
     state.visible = filterOrders(state.orders,state);
+    if (!state.visible.some(o=>o.index===state.reviewIndex)) state.reviewIndex=null;
     const visible = new Set(state.visible.filter(eligibleSelection).map(o=>o.index));
     for (const index of state.selected) if (!visible.has(index)) state.selected.delete(index);
   }
@@ -107,7 +120,7 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
       const id=await draftId(snapshot,order);
       const old=samePage && ctx(order);
       const edits = JSON.parse(storage.getItem(id) || '{}');
-      return [orderKey(order), {id, edits, lookups:old?.id===id ? old.lookups : {}}];
+      return [orderKey(order), old?.id===id ? {...old,edits} : {id,edits,lookups:{}}];
     }));
     signal.throwIfAborted();
     const arrivals=track(snapshot,observe && samePage);
@@ -122,6 +135,7 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
       state.autoPush=state.canAutomate && !!snapshot.nativeDesk.autoPush;
     }
     state.snapshot=snapshot;
+    state.scan=state.reviewIndex=null;
     state.canSeed=simulated && snapshot.page===1;
     state.selected.clear();
     state.editor=null;
@@ -132,6 +146,7 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
   }
   function clear() {
     adapter.forget?.();
+    state.scan=state.reviewIndex=null;
     state.snapshot=null;
     state.confirm=state.editor=null;
     state.autoSave=state.autoPush=false;
@@ -217,6 +232,8 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
 
   async function save(targets,automatic=false,completion) {
     if (!flow || !state.canSave) throw new Error('当前仅支持核对和本地草稿');
+    if (state.scan?.running || targets.some(o=>state.orders[o.index]!==o))
+      throw new Error('匹配结果已更新，请重新预览。');
     const planned=targets.filter(o=>o.status===(completion?'partial':'ready'));
     if (!planned.length) throw new Error('没有可保存的订单');
     const saved=[], pushed=[];
@@ -294,6 +311,7 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
   function edit(index, child) {
     const order=state.orders[index], line=order?.lines[child];
     if (!line || !active(order)) return;
+    state.reviewIndex=null;
     const mode=order.status==='partial'&&line.kind==='old'&&!line.filled?'complete':order.status==='review'?'review':'edit';
     const basicOnly=state.canSave && line.kind==='old' && line.confirmed!=='full' && mode!=='complete';
     const lookupFactory=!simulated && (line.needsLookup || line.checkSource) && !line.values.factory;
@@ -362,11 +380,12 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
     state.message='原生目录已核对工厂和型号，尚未保存';
   }
 
-  async function collectMatches(order,allLines=false) {
+  async function collectMatches(order,allLines=false,page=false) {
     const original=state.snapshot;
     const results={};
     for (const [child,line] of order.lines.entries()) {
       if (allLines ? line.skuIssue || !line.skuId || !line.candidates.length : !line.needsLookup) continue;
+      if (page && (line.confirmed || line.reviewed || line.changed)) continue;
       signal.throwIfAborted();
       try {
         const value=await adapter.lookup(original.connection,order,line);
@@ -375,17 +394,101 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
           throw Object.assign(new Error('商品或型号已变化，请刷新订单。'),{code:'DUOHONG_CHANGED'});
         results[child]=value;
       } catch(error) {
+        signal.throwIfAborted();
+        if (original!==state.snapshot) throw Object.assign(new Error('订单页已变化。'),{code:'DUOHONG_CHANGED'});
         if (!['DUOHONG_MODEL','DUOHONG_MODEL_ATTRIBUTES'].includes(error.code)) throw error;
         const which=order.lines.length>1?'第 '+(child+1)+' 件商品':'这件商品';
-        state.issue=(allLines ? order.id+'　' : '')+which+'未匹配。'+
-          (error.detail || '请核对购买属性和多鸿的型号目录。')+' 本次没有保存或推单。';
+        const issue=which+'未匹配。'+(error.detail || '请核对购买属性和多鸿的型号目录。');
+        if (page) ctx(order).matchIssue=issue;
+        else state.issue=(allLines ? order.id+'　' : '')+issue+' 本次没有保存或推单。';
         return null;
       }
     }
     // Apply one complete observation, never the first half of a failed order.
-    Object.assign(ctx(order).lookups,results);
-    project();
+    const entry=ctx(order);
+    Object.assign(entry.lookups,results);
+    if (allLines && Object.keys(results).length) entry.matchIssue='';
+    if (!page) project();
     return results;
+  }
+
+  // Scope is always the bound native page. Local filters only change the view.
+  // Catalogue calls are serial because V6 has a single editor. Pause between
+  // parents so neither a half-observed order nor an open editor can escape.
+  function pageCandidate(order) {
+    return !simulated && order.deskProof && order.status !== 'kept' && !order.deskPending &&
+      ['ready','review'].includes(order.status) && order.kind!=='invalid' &&
+      order.id && order.shop && state.snapshot.orders[order.index].status==='已付款' &&
+      state.orders.filter(other=>orderKey(other)===orderKey(order)).length===1 &&
+      !order.lines.some(line=>line.changed || line.skuIssue || !line.skuId) &&
+      order.lines.some(line=>!line.confirmed && !line.reviewed && line.candidates.length);
+  }
+
+  async function matchPage(paint,mode='auto') {
+    if (!state.canSave || !state.snapshot || state.snapshot.status!=='待审核' || state.editor ||
+        state.confirm || state.scan?.running || (mode==='auto' && !state.autoMatch)) return;
+    const original=state.snapshot;
+    if (!state.scan?.paused || mode==='restart') {
+      state.scan=null;
+      project();
+      const todo=state.orders.filter(o=>pageCandidate(o) && (mode==='restart' || !ctx(o).checked));
+      state.scan={todo:new Set(todo.map(o=>o.index)),current:null};
+    }
+    const scan=state.scan;
+    state.reviewIndex=null;
+    Object.assign(scan,{running:true,pause:false,paused:false});
+    try {
+      for (const index of scan.todo) {
+        signal.throwIfAborted();
+        if (scan.pause || original!==state.snapshot) break;
+        scan.current=index;
+        project();
+        paint();
+        const order=state.orders[index];
+        await collectMatches(order,true,true);
+        if (original!==state.snapshot) return;
+        const entry=ctx(order);
+        entry.checked=true;
+        if (entry.matchIssue) autoParents.delete(orderKey(order));
+        scan.todo.delete(index);
+      }
+    } finally {
+      Object.assign(scan,{running:false,paused:!!scan.todo.size,current:null});
+      if (scan.stop && scan===state.scan) state.scan=null;
+      if (!signal.aborted && original===state.snapshot) project();
+    }
+  }
+
+  function pauseMatch() {
+    if (state.scan?.running) state.scan.pause=true;
+  }
+
+  function setAutoMatch(enabled) {
+    state.autoMatch=enabled;
+    const scan=state.scan;
+    if (scan?.running) {
+      scan.stop=scan.pause=!enabled;
+    } else if (!enabled && scan?.paused) {
+      state.scan=null;
+      project();
+    }
+  }
+
+  function keepOriginal(index,kept) {
+    const order=state.orders[index];
+    if (!order?.matchIssue || state.scan?.running || state.editor || state.confirm) return;
+    ctx(order).kept=kept;
+    state.reviewIndex=null;
+    autoParents.delete(orderKey(order));
+    project();
+  }
+
+  async function retryMatch(index) {
+    const order=state.orders[index];
+    if (!order?.matchIssue || !pageCandidate(order) || state.scan?.running || state.editor || state.confirm) return;
+    await collectMatches(order,true,true);
+    state.reviewIndex=null;
+    project();
   }
 
   async function matchOrder(index) {
@@ -425,5 +528,6 @@ export function createDeskSession({storage, adapter, signal, simulated=false}) {
           .some(k=>line[k]!==order.lines[i][k]))) throw new Error('原订单已变化，请刷新后重试');
     return result;
   }
-  return {state,filter,reset,refresh,clear,toggle,selection,save,preparePush,push,verify,edit,update,restore,apply,lookup,matchOrder,checkSelection,inspect,records};
+  return {state,filter,reset,refresh,clear,toggle,selection,save,preparePush,push,verify,edit,update,restore,apply,lookup,
+    matchPage,pauseMatch,setAutoMatch,keepOriginal,retryMatch,matchOrder,checkSelection,inspect,records};
 }

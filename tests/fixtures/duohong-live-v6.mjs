@@ -54,7 +54,9 @@ function installList(initial) {
     document.getElementById('empty').hidden = fixture.orders.length > 0;
     table.innerHTML = fixture.orders.map(order => `<tr class="vm bg-muted small-tr tr-top"><td colspan="2"><label class="cp"><input type="checkbox" value="${order.id}"></label>
       ${order.shop} ${order.id} <img title="复制订单号" alt="复制订单号" width="9" height="10"></td>
-      <td>合计：${order.lines.length}</td><td>PRIVATE-BUYER</td><td><button type="button">${order.status}</button></td></tr>
+      <td>合计：${order.lines.length}</td><td>PRIVATE-BUYER</td><td><button type="button">${order.status}</button>
+        ${order.flag?'<div><i class="fa fa-flag">&#xf024;</i> '+order.flag+'</div>':''}
+        ${order.buyer?'<div><i class="fa fa-comment">&#xf075;</i> '+order.buyer+'</div>':''}</td></tr>
       <tr><td colspan="99"><div class="box-body no-padding"><table><tbody>
         ${order.lines.map(lineRow).join('')}
       </tbody></table></div></td></tr>`).join('');
@@ -184,7 +186,7 @@ function installEditor() {
     group.className = 'mb-2 bg-blue-100';
     group.dataset.moid = line.child;
     group.innerHTML = `<div class="goodsItem">
-      <div>属性: <span>${line.attributes}</span></div><div>编码: <span>${line.code}</span></div><div>平台编码: <span></span></div>
+      <div>属性: <span>${line.attributes}</span></div><div>编码: <span>${line.editorCode??line.code}</span></div><div>平台编码: <span></span></div>
       <div>商品ID: <span>${line.product}</span> skuID: <span>${line.sku}</span> 一级编码: <span>TEST-10</span></div></div>
       <div class="flex items-center px-4 mt-1">
         <div class="el-select"><input class="el-input__inner" placeholder="请选择工厂" readonly></div>

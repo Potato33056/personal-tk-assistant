@@ -117,6 +117,9 @@ async function exercise(native, app) {
   };
 
   await enter();
+  assert.equal(await action('auto-match').isChecked(),true);
+  assert.deepEqual((await log()).cancelled,[fresh.lines[0].child]);
+  assert.equal(await desk.getByRole('progressbar').getAttribute('aria-valuenow'),'1');
   await checkStatus(fresh,'可录单');
   assert.doesNotMatch(await desk.innerText(),/PRIVATE-|hpi\.DAO/);
   const initial = await log();
@@ -295,6 +298,9 @@ async function exercise(native, app) {
   await idle();
   assert.equal(await action('auto-push').isChecked(),false);
   assert.equal(await action('auto-save').isChecked(),false);
+  // Keep the explicit row and editor paths under test with automatic lookup disabled.
+  await action('auto-match').click({force:true});
+  assert.equal(await action('auto-match').isChecked(),false);
   await append(oldPair,oldSuffix);
   const beforeMatch = await log();
   const models = ['苹果15','苹果14PRO'];
@@ -439,6 +445,87 @@ async function exercise(native, app) {
   assert.equal(await control(oldSuffix,'save').count() + await control(oldSuffix,'push').count(),0);
   await assertUnchanged(final);
   console.log('已核对旧编码尾号误填、重选唯一工厂、按购买属性查型号、取消和确认保存后待补齐');
+  const sample=(parent,end,notes={})=>{
+    const copy=structuredClone(parent);
+    copy.id=copy.id.slice(0,-4)+end;
+    for (const [i,line] of copy.lines.entries()) line.child='hpi.DAO.itao_utf8.Order.C123T'+copy.id+'S'+i;
+    return Object.assign(copy,notes);
+  };
+  const pair=sample(oldPair,'7111');
+  const conflict=sample(oldSuffix,'7112',{flag:'定制款，确认前请勿推单'});
+  Object.assign(conflict.lines[0],{factory:'520005',model:'苹果16',material:'天眼阶梯',color:'古董白[0]',
+    image:'原图',editorCode:'520005-天眼阶梯-苹果16-古董白[0]-原图'});
+  const note=sample(old,'7113',{flag:'请先核实购买型号',buyer:'请核对 iPhone 17 Pro Max，谢谢'});
+  const combined=sample(mixed,'7114'),pure=sample(fresh,'7115'),suffixOrder=sample(oldSuffix,'7116');
+  const batch=[pair,conflict,note,combined,pure,suffixOrder];
+  await native.evaluate(rows=>{
+    window.erpFixture.orders=rows;
+    window.erpFixture.draw();
+  },batch);
+  await refresh();
+  await checkStatus(pair,'待匹配');
+  const atStart=await log();
+  await action('auto-match').click({force:true});
+  await desk.locator('.is-matching').waitFor();
+  await action('run-match').click();
+  await idle();
+  assert.match(await desk.locator('.desk-match').innerText(),/已暂停/);
+  assert.equal(await action('preview-save').isEnabled(),false);
+  assert.equal(await native.locator('.edit-trade-layer').count(),0);
+  await action('run-match').click();
+  await idle();
+  const scanned=await log();
+  const visited=batch.flatMap(order=>order.lines.map(l=>l.child));
+  assert.deepEqual(scanned.opened.slice(atStart.opened.length),visited);
+  assert.deepEqual(scanned.cancelled.slice(atStart.cancelled.length),visited);
+  assert.deepEqual(scanned.orders,batch);
+  assert.equal(await desk.getByRole('progressbar').getAttribute('aria-valuenow'),'6');
+  for (const item of [pair,combined,pure,suffixOrder]) await checkStatus(item,'可录单');
+  await checkStatus(conflict,'待复核');
+  await checkStatus(note,'待复核');
+  await assertUnchanged(final);
+  const tab=kind=>desk.locator('[data-dh=tab][data-value='+kind+']');
+  assert.match(await tab('notes').innerText(),/2/);
+  await tab('notes').click();
+  assert.equal(await desk.locator('article').count(),2);
+  assert.equal(await desk.locator('.desk-note.is-flag').count(),2);
+  assert.equal(await row(note).locator('.desk-note.is-buyer span').textContent(),note.buyer);
+  assert.doesNotMatch(await desk.innerText(),/PRIVATE-/);
+  await control(conflict,'review-match').click();
+  assert.match(await row(conflict).locator('.desk-review-detail').innerText(),/编码不同/);
+  await action('keep-original').click();
+  await checkStatus(conflict,'已保留');
+  await row(note).locator('.desk-badge').click();
+  await action('apply').click();
+  await idle();
+  await checkStatus(note,'可录单');
+  assert.equal(await row(note).locator('.desk-note').count(),2);
+  await action('preview-save').click();
+  assert.match(await app.locator('dialog[open]').innerText(),/筛选 2 单，可保存 1 单，跳过 1 单/);
+  await app.keyboard.press('Escape');
+  await tab('all').click();
+  await action('preview-save').click();
+  const preview=app.locator('dialog[open]');
+  assert.match(await preview.innerText(),/筛选 6 单，可保存 5 单，跳过 1 单/);
+  assert.match(await preview.innerText(),/新链接 1 单.*旧链接 3 单.*混合单 1 单/);
+  assert.equal(await preview.locator('table').last().locator('tbody tr').count(),7);
+  await app.keyboard.press('Escape');
+  for (const args of [[1440,900,'light','standard'],[1366,768,'dark','compact'],[1080,540,'light','compact'],
+      [768,850,'dark','standard'],[390,844,'light','standard'],[320,640,'dark','compact']]) {
+    await layout(...args);
+    const directory=process.env.TK_DH_ENTRY_SHOTS;
+    if (directory) await app.screenshot({path:path.join(directory,'page-'+args[0]+'.png'),animations:'disabled'});
+  }
+  await layout(size.width,size.height,...theme);
+  await refresh();
+  assert.deepEqual((await log()).opened,scanned.opened,'unchanged page should not reopen the same editors');
+  await action('run-match').click();
+  await idle();
+  assert.deepEqual((await log()).opened.slice(scanned.opened.length),visited.filter(key=>key!==conflict.lines[0].child));
+  await assertUnchanged(final);
+  assert.deepEqual((await log()).orders,batch);
+  assert.equal(await native.locator('.edit-trade-layer, #orders input:checked').count(),0);
+  console.log('已核对 6 单 8 件本页匹配、暂停继续、保留冲突原单、备注筛选与复核、两种保存预览及重新匹配');
   assert.deepEqual(errors,[]);
   assert.deepEqual(unexpected,[]);
   console.log(JSON.stringify({simulated:true, passed:true, nativeSaves:final.saves.length,

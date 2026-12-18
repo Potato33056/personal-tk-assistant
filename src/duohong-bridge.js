@@ -385,6 +385,19 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
           viewProof: nativeSnapshot.viewProof, salt: binding.salt
         });
         const prepared = result?.result;
+        if (boundLookup) {
+          // A conflict inside the cancelled editor can be local to one order.
+          // Never continue a batch on a stale list, even after a failed lookup.
+          const latest = (await probe(tab, probeResult.documentId, binding))?.result.data;
+          const fresh = confirmedLine(latest, payload, true);
+          if (!fresh || latest.viewProof !== nativeSnapshot.viewProof || latest.status !== nativeSnapshot.status
+              || latest.accountScope !== nativeSnapshot.accountScope || !sameConnection(issued.get(tab.id), payload.connection)
+              || await desk.proof(fresh.order) !== payload.proof) return failure('DUOHONG_CHANGED');
+          if (prepared?.reason === 'editor-code-conflict')
+            return {...failure('DUOHONG_MODEL'), detail:preparationDetails[prepared.reason]};
+          if (['editor-close','editor-obstructed','editor-login','catalogue-document'].includes(prepared?.reason))
+            return {...failure('DUOHONG_CHANGED'), detail:preparationDetails[prepared.reason]};
+        }
         const verifiedModels = recognizeDuohongModels(prepared?.before?.attributes, options);
         if (!prepared?.ok || !sameLine(found.line, prepared.before) || !models.includes(prepared.model)
           || verifiedModels.length !== models.length || !verifiedModels.every((name, index) => name === models[index])) {
@@ -395,15 +408,6 @@ export function installDuohongBridge({chromeApi = globalThis.chrome, validatePan
           return {...failure('DUOHONG_MODEL'), detail};
         }
         if (lookup) {
-          // A previous child may change while this editor is open. Only combine
-          // observations from the same order that was visible in the desk.
-          if (boundLookup) {
-            const latest = (await probe(tab, probeResult.documentId, binding))?.result.data;
-            const fresh = confirmedLine(latest, payload, true);
-            if (!fresh || latest.viewProof !== nativeSnapshot.viewProof || latest.status !== nativeSnapshot.status
-                || latest.accountScope !== nativeSnapshot.accountScope || !sameConnection(issued.get(tab.id), payload.connection)
-                || await desk.proof(fresh.order) !== payload.proof) return failure('DUOHONG_CHANGED');
-          }
           const factory = lookupFactory(found.line, prepared);
           if (!factory)
             return {...failure('DUOHONG_MODEL'), detail:'多鸿已有其他型号。请点「查看详情」核对多鸿原单。'};

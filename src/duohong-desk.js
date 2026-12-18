@@ -51,12 +51,16 @@ export function mountDuohongWorkspace(host, options={}) {
   let session, tools, operation, current;
   let returnTo;
   const modeKey='xinggui.dh.mode';
+  const matchKey='xinggui.dh.autoMatch';
   const selector='.dh-desk-scroll';
 
   function paint({reset=false,focus=''}={}) {
     if (signal.aborted || tools || !session) return;
     const state=session.state;
     const top=reset?0:host.querySelector(selector)?.scrollTop??0;
+    const deskTop=host.querySelector('.dh-desk')?.scrollTop??0;
+    const panelTop=host.querySelector('.desk-panel')?.scrollTop??0;
+    const tabLeft=host.querySelector('.desk-tabs')?.scrollLeft??0;
     const active=doc.activeElement;
     const target=host.contains(active) && active.dataset.dh ? {...active.dataset}:null;
     const selection=target && typeof active.selectionStart==='number' ? [active.selectionStart,active.selectionEnd] : null;
@@ -67,6 +71,9 @@ export function mountDuohongWorkspace(host, options={}) {
     if (all) all.indeterminate=true;
     const list=host.querySelector(selector);
     if (list) list.scrollTop=top;
+    host.querySelector('.dh-desk').scrollTop=deskTop;
+    host.querySelector('.desk-panel').scrollTop=panelTop;
+    host.querySelector('.desk-tabs').scrollLeft=tabLeft;
     if (outer) outer.scrollTop=outerTop;
     const explicit=focus && host.querySelector(focus);
     const replacement=explicit || (target && [...host.querySelectorAll('[data-dh]:not(:disabled)')].find(node=>
@@ -89,12 +96,14 @@ export function mountDuohongWorkspace(host, options={}) {
     if (!session || session.state.busy || signal.aborted) return;
     const binding=session;
     const state=binding.state;
+    const original=state.snapshot;
     state.busy=true;
     state.issue=state.message='';
     paint();
     try {
       await task();
       if (refresh) state.permissionRequired=false;
+      if (original!==state.snapshot && binding===session && !signal.aborted) await binding.matchPage(paint);
     } catch (e) {
       if (binding===session && !signal.aborted) report(e);
     } finally {
@@ -117,12 +126,12 @@ export function mountDuohongWorkspace(host, options={}) {
     }
     const simulated=mode==='demo';
     const adapter=simulated?createDemoOrders(store):nativeOrderSource(request);
-    session=createDeskSession({storage:store,adapter,signal:operation.signal,simulated});
+    session=createDeskSession({storage:store,adapter,signal:operation.signal,simulated,autoMatch:store.getItem(matchKey)!=='off'});
     if (!simulated && !isolated) {
       const timer=doc.defaultView.setInterval(()=>{
         const state=session?.state;
         if (!state || state.simulated || !state.snapshot || !(state.autoSave || state.autoPush) ||
-            state.editor || state.confirm || state.busy || state.selected.size || doc.hidden ||
+            state.editor || state.confirm || state.busy || state.scan?.paused || state.reviewIndex!=null || state.selected.size || doc.hidden ||
             doc.querySelector('dialog[open]')) return;
         void run(()=>session.refresh('poll'));
       },20000);
@@ -179,15 +188,16 @@ export function mountDuohongWorkspace(host, options={}) {
     state.message='核对型号保存结果 '+verified+' / '+pending.length+' 单，未重新提交';
   }
 
-  function saveChecked(index,completion) {
+  function saveChecked(index,completion,preview=false) {
     const {state}=session;
-    const targets=completion?[state.orders[index]]:session.selection(index).filter(o=>o.status==='ready');
+    const scope=preview?state.visible:session.selection(index);
+    const targets=completion?[state.orders[index]]:scope.filter(o=>o.status==='ready');
     const submit=()=>run(()=>completion?session.apply():session.save(targets),{focus:'.dh-desk-editor'});
-    if (state.simulated) return submit();
+    if (state.simulated && !preview) return submit();
     const rows=targets.flatMap(order=>savePlan(order,completion).map(item=>({order,item})));
     if (!rows.length) throw new Error('没有可保存的子单。');
     const push=targets.filter(order=>state.autoIds.has(order.index)).length;
-    panels.confirmSave(rows,push,submit);
+    panels.confirmSave(rows,push,submit,{scope,preview,simulated:state.simulated});
   }
 
   const number = s=>s==null?undefined:Number(s);
@@ -195,12 +205,22 @@ export function mountDuohongWorkspace(host, options={}) {
     const {dh:name, value}=button.dataset;
     const index=number(button.dataset.index);
     const child=number(button.dataset.child);
-    if (session?.state.busy || signal.aborted) return;
+    if (signal.aborted) return;
+    if (session?.state.scan?.running && name==='run-match') {
+      session.pauseMatch();
+      return paint();
+    }
+    if (session?.state.busy && !(session.state.scan?.running && ['tab','reset'].includes(name))) return;
     if (['demo','back','legacy'].includes(name)) return switchMode(name==='demo'?'demo':name==='legacy'?'tools':'native');
     if (!session) return;
     const {state}=session;
     const order=state.orders[index];
-    state.issue=state.message='';
+    if (!state.scan?.running) state.issue=state.message='';
+    if (name==='run-match') return run(()=>session.matchPage(paint,state.scan?.paused?'resume':'restart'));
+    if (name==='preview-save') return saveChecked(undefined,undefined,true);
+    if (name==='review-match') state.reviewIndex=state.reviewIndex===index?null:index;
+    if (name==='keep-original'||name==='undo-keep') session.keepOriginal(index,name==='keep-original');
+    if (name==='retry-match') return run(()=>session.retryMatch(index));
     if (name==='sku-table') return panels.catalogue();
     if (name==='records'||name==='result') return panels.records(session,order,()=>run(()=>state.simulated?session.verify():nativeVerify()));
     if (name==='photo') return panels.photo(order.lines[child],state.simulated);
@@ -240,6 +260,7 @@ export function mountDuohongWorkspace(host, options={}) {
     if (name==='apply') return run(()=>session.apply(),{focus:'.dh-desk-editor'});
     if (name==='confirm-push') return run(()=>session.push());
     if (name==='tab') session.filter({tab:value});
+    if (name==='filters') state.filtersOpen=!state.filtersOpen;
     if (name==='reset') session.reset();
     if (name==='clear') state.selected.clear();
     if (name==='edit') {
@@ -269,10 +290,17 @@ export function mountDuohongWorkspace(host, options={}) {
     if (session && event.target.dataset.dh==='query') {session.filter({query:event.target.value});paint({reset:true});}
   },{signal});
   host.addEventListener('change',event=>{
-    if (!session || session.state.busy) return;
+    if (!session) return;
     const el=event.target;
     const {dh:name,index,field}=el.dataset;
     const {state}=session;
+    if (name==='auto-match' && (!state.busy || state.scan?.running)) {
+      session.setAutoMatch(el.checked);
+      if (!state.simulated) store.setItem(matchKey,el.checked?'on':'off');
+      if (el.checked && !state.busy) return void run(()=>session.matchPage(paint));
+      return paint();
+    }
+    if (state.busy) return;
     if (!name || name==='query') return;
     if (name==='status') return void run(()=>session.refresh('status',el.value),{refresh:true,reset:true});
     if (name==='field') {

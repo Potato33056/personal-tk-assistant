@@ -1,5 +1,7 @@
 import {duohongOrderImage} from './duohong-auto-entry.js';
 import {skuPairs} from './duohong-sku.js';
+import {orderNotes} from './duohong-order-flow.js';
+import {eligibleSelection as selectable} from './duohong-desk-session.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
@@ -7,13 +9,13 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
 const disabled = value => value ? ' disabled' : '';
 const checked = value => value ? ' checked' : '';
 const count = value => Number.isSafeInteger(value) ? value.toLocaleString('zh-CN') : '—';
-const selectable = order => order.lines.length && !['pushed', 'unknown'].includes(order.status);
 const locked = state => state.busy || state.confirm || state.editor;
 
 const statuses = {
   all: ['全部'], ready: ['可录单', 'active', 'tick'], partial: ['待补齐', 'active', 'pencil'],
   review: ['待复核', 'warning', 'alert'], waiting: ['待推送', 'neutral', 'send'],
-  pushed: ['已推工厂', 'good', 'check'], unknown: ['待核对', 'warning', 'clock']
+  pushed: ['已推工厂', 'good', 'check'], unknown: ['待核对', 'warning', 'clock'],
+  kept: ['已保留','neutral','check'], notes:['有备注','danger','flag']
 };
 const links = {all: '全部链接', new: '新链接', old: '旧链接', mixed: '混合订单', invalid: '无法识别'};
 const icons = {
@@ -26,6 +28,7 @@ const icons = {
   link: 'M9 15l6-6M7 12l-2 2a4 4 0 1 0 6 6l3-3M10 7l3-3a4 4 0 1 1 6 6l-2 2',
   copy: 'M9 9h11v12H9zM5 15H3V3h12v2',
   note: 'M4 4h16v13H9l-5 4V4ZM8 9h8M8 13h5',
+  flag: 'M5 21V4c6-5 9 5 15 0v11c-6 5-9-5-15 0',
   pencil: 'M3 21l5-1L21 7l-4-4L4 16zM14 6l4 4',
   tick: 'M4 12l5 5L20 6',
   info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 16v-5M12 8h.1',
@@ -90,23 +93,57 @@ function toolbar(state) {
   </header>`;
 }
 
+function matchProgress(state) {
+  const {scan,snapshot,autoMatch,orders}=state;
+  if (!state.canSave || !snapshot || state.confirm || snapshot.status!=='待审核') return '';
+  const running=scan?.running;
+  const total=orders.length;
+  const done=scan ? total-scan.todo.size : 0;
+  const current=orders[scan?.current];
+  const ready=orders.filter(o=>o.status==='ready').length;
+  const review=orders.filter(o=>['review','kept','unknown'].includes(o.status)).length;
+  const title=!total?'本页暂无订单':running ? (scan.pause?'本单结束后暂停':'正在核对 #'+current.id) :
+    scan?.paused?'已暂停':scan?'本页匹配完成':autoMatch?'等待匹配':'自动匹配已关闭';
+  const run=running?'暂停':scan?.paused?'继续匹配':scan?'重新匹配本页':'匹配本页';
+  const off=disabled(!running && locked(state));
+  const percent=n=>total?Math.round(n*10000/total)/100:0;
+  const checkedCount=scan?done+' / '+total+' 单':'共 '+total+' 单';
+  return `<div class="desk-match">
+    <strong>待审核 · 第 ${count(snapshot.page)} 页</strong>
+    <label class="desk-switch">自动匹配<input type="checkbox" role="switch" data-dh="auto-match"${checked(autoMatch)}${off}>
+      <span aria-hidden="true">${icon('tick')}</span></label>
+    ${button('run-match',run,off+disabled(!total || running && scan.pause))}
+    <div class="desk-match-flow">
+      <div role="status"><strong>${escape(title)}</strong><span>${checkedCount}</span></div>
+      <div class="desk-match-track" role="progressbar" aria-label="本页核对进度" aria-valuemin="0" aria-valuemax="${total||1}" aria-valuenow="${done}">
+        <i style="width:${percent(scan?ready:0)}%"></i><i style="width:${percent(scan?review:0)}%"></i>
+        <i style="width:${percent(Math.max(0,done-ready-review))}%"></i>
+      </div>
+    </div>
+    <span class="desk-match-hint">匹配只查目录，不保存、不推单</span>
+  </div>`;
+}
+
 function filters(state) {
   const {orders, snapshot, shop, query, link, tab} = state;
   const off = disabled(locked(state));
   const shops = new Set(orders.map(order => order.shop).filter(Boolean));
   if (shop) shops.add(shop);
   const tabs = Object.entries(statuses).map(([key, [label, tone]]) => {
-    const total = key === 'all' ? orders.length : orders.filter(order => order.status === key).length;
+    const total = key === 'all' ? orders.length : key==='notes' ? orders.filter(o=>orderNotes(o).length).length :
+      orders.filter(order => order.status === key).length;
     if (key === 'review' && orders.some(order=>order.matchNeeded)) {
       label = orders.every(order=>order.status!=='review' || order.matchNeeded) ? '待匹配' : '待匹配或复核';
     }
-    if (key === 'unknown' && !total && key !== tab) return '';
-    return button('tab', `${label}<span class="desk-count ${tone && total ? 'tone-' + tone : ''}">${snapshot ? count(total) : '—'}</span>`,
-      ` data-value="${key}" aria-pressed="${key === tab}"${off}`, 'desk-tab');
+    if (['unknown','kept'].includes(key) && !total && key !== tab) return '';
+    return button('tab', `${key==='notes'?icon('flag'):''}${label}<span class="desk-count ${tone && total ? 'tone-' + tone : ''}">${snapshot ? count(total) : '—'}</span>`,
+      ` data-value="${key}" aria-pressed="${key === tab}"${state.scan?.running?'':off}`, 'desk-tab');
   }).join('');
   return `<div class="desk-filters">
-    <div role="group" aria-label="本页订单状态" class="desk-tabs">${tabs}</div>
-    <div class="desk-controls">
+    <div role="group" aria-label="本页订单状态" class="desk-tabs">${tabs}
+      ${button('filters',icon('search')+(state.filtersOpen?'收起筛选':'筛选'),off+' aria-expanded="'+!!state.filtersOpen+'"','desk-link desk-more')}
+    </div>
+    <div class="desk-controls${state.filtersOpen?' is-open':''}${shop || query || link!=='all'?' is-filtered':''}">
       <label>${icon('link')}<select data-dh="link" aria-label="链接类型"${off}>${choices(Object.entries(links), link)}</select></label>
       <label>${icon('shop')}<select data-dh="shop" aria-label="本页店铺"${off}>${choices([['', '全部店铺'], ...[...shops].map(name => [name, name])], shop)}</select></label>
       <label class="desk-query">${icon('search')}<input data-dh="query" type="search" autocomplete="off" value="${escape(query)}" aria-label="搜索本页订单号、SKU ID 或图片名称" placeholder="搜本页订单号 / SKU ID / 图片名称"${off}></label>
@@ -170,19 +207,25 @@ function sku(line) {
 const tone = color => `<i class="desk-swatch" data-color="${escape(color)}" aria-hidden="true"></i>`;
 
 function orderHeader(state, order) {
-  const {id, index, shop, notes, kind, status} = order;
+  const {id, index, shop, kind, status} = order;
   const select = selectable(order)
     ? `<input type="checkbox" data-dh="select"${target(index)} aria-label="选择订单 ${escape(id)}"${checked(state.selected.has(index) || Boolean(state.confirm))}${disabled(locked(state))}>`
-    : icon(status === 'pushed' ? 'check' : status === 'unknown' ? 'clock' : 'alert');
-  const messages = (notes ?? []).filter(note => ['flag', 'buyer'].includes(note.kind) && note.text?.trim());
+    : icon(['pushed','kept'].includes(status) ? 'check' : 'clock');
   return `<header class="desk-order-title">
     ${select}
     <div>
       <h3>${escape(id)}${iconButton('copy', 'copy', '复制订单号', target(index))}</h3>
       <span>${escape(shop || '—')}${kind === 'mixed' ? '<span class="desk-tag">混合订单</span>' : ''}</span>
-      ${messages.map(note => `<p>${icon('note')}<span>${note.kind === 'flag' ? '旗标备注' : '买家留言'}　${escape(note.text)}</span></p>`).join('')}
     </div>
   </header>`;
+}
+
+function noteBlock(order) {
+  const notes=orderNotes(order);
+  if (!notes.length) return '';
+  return `<div class="desk-notes" role="group" aria-label="订单 ${escape(order.id)} 的备注">${notes.map(note=>
+    `<div class="desk-note is-${note.kind}"><strong>${icon(note.kind==='flag'?'flag':'note')}${note.kind==='flag'?'旗标备注':'买家留言'}</strong>
+      <span>${escape(note.text)}</span></div>`).join('')}</div>`;
 }
 
 function lineItem(state, order, line, child) {
@@ -194,11 +237,13 @@ function lineItem(state, order, line, child) {
   const source = state.snapshot?.orders?.[order.index];
   const modelOnly = !state.simulated && old && state.snapshot?.status === '待审核' &&
     source?.status === '已付款' && source.lines.length === 1 && /^\d+----\d+$/.test(line.code || '');
-  const model = values.model ? escape(values.model) : warning('型号不明确');
+  const held=order.matchIssue && !line.confirmed;
+  const model = held ? (order.status==='kept'?'保留原单':'待核对原单') :
+    order.status==='queued' && !line.confirmed?'—':values.model ? escape(values.model) : warning('型号不明确');
   const basic = old && !saved && !['partial','pushed','unknown'].includes(order.status);
   const modelNote = old && (saved || order.status === 'partial')
     ? `<small class="desk-green">${icon('check')}${saved ? '资料已补齐' : '工厂和型号已保存'}</small>`
-    : state.simulated && basic ? '<small>仅录工厂和型号</small>' : '';
+    : basic && !held ? '<small>仅录工厂和型号</small>' : '';
   const missing = empty => `<span class="desk-muted">${basic ? '—' : empty}</span>`;
   const material = values.material ? escape(values.material) : missing('待选择');
   const color = values.color ? tone(values.color) + escape(values.color)
@@ -215,10 +260,10 @@ function lineItem(state, order, line, child) {
       </div>
     </div>
     <div data-label="生产型号" title="${escape([values.factory, ...issues].filter(Boolean).join(' · '))}">
-      ${selectable(order) ? button('edit', model, `${attrs} aria-label="${escape(editLabel)}"${disabled(locked(state))}`, 'desk-value') : model}
+      ${selectable(order) && !order.matchIssue ? button('edit', model, `${attrs} aria-label="${escape(editLabel)}"${disabled(locked(state))}`, 'desk-value') : model}
       ${modelNote}
-      ${!state.simulated ? '<small>'+escape(values.factory ? '工厂 '+values.factory : '工厂待匹配')+'</small>' : ''}
-      ${modelOnly && selectable(order) && state.selected.has(order.index) ? button('prepare-model', '仅补型号', attrs + disabled(locked(state)), 'desk-link') : ''}
+      ${!state.simulated ? '<small>'+escape(held?'未改动':values.factory ? '工厂 '+values.factory : '工厂待匹配')+'</small>' : ''}
+      ${modelOnly && selectable(order) && !order.matchIssue && state.selected.has(order.index) ? button('prepare-model', '仅补型号', attrs + disabled(locked(state)), 'desk-link') : ''}
     </div>
     <div data-label="材质">${material}</div>
     <div data-label="颜色">${color}</div>
@@ -237,6 +282,10 @@ function editCaption(line) {
 function actions(state, order, editing) {
   const {index, lines, status} = order;
   const attrs = target(index) + disabled(locked(state));
+  if (status==='queued') return state.scan?.current===index?'核对目录中':'—';
+  if (status==='kept') return button('undo-keep','恢复复核',attrs,'desk-link');
+  if (order.matchIssue) return button('review-match',state.reviewIndex===index?'收起':'查看原因',
+    attrs+' aria-expanded="'+(state.reviewIndex===index)+'"','desk-next');
   if (status === 'unknown') return button('verify', '查结果', attrs, 'desk-link');
   if (status === 'pushed') return button('result', '查看结果', attrs, 'desk-link');
   if (editing) return button('cancel-edit', '收起' + icon('up'), target(index, state.editor.child) + disabled(state.busy), 'desk-link');
@@ -261,21 +310,35 @@ function actions(state, order, editing) {
 
 function orderRow(state, order) {
   const {index, status, reason, lines} = order;
-  const [label, tone, symbol] = statuses[status] || statuses.review;
+  const current=state.scan?.current===index;
+  const [label, tone, symbol] = status==='queued' ? [current?'匹配中…':'排队中',current?'active':'neutral','clock'] :
+    status==='ready'?['可录单','good','tick']:statuses[status] || statuses.review;
   const selected = state.selected.has(index) || state.confirm;
   const editing = state.editor?.index === index;
-  return `<article class="desk-order${editing ? ' is-editing' : selected ? ' is-selected' : ''}" data-index="${escape(index)}" aria-label="订单 ${escape(order.id)}">
+  const reviewing=order.matchIssue && state.reviewIndex===index;
+  const badge=icon(symbol)+(order.matchNeeded?'待匹配':label);
+  const reviewControl=order.matchIssue?'review-match':'edit';
+  const reviewChild=Math.max(0,lines.findIndex(line=>line.issues.length));
+  const canReview=status==='review' && !order.matchNeeded && lines.length && !lines[reviewChild].checkSource;
+  return `<article class="desk-order${current?' is-matching':editing ? ' is-editing' : selected ? ' is-selected' : ''}" data-index="${escape(index)}" aria-label="订单 ${escape(order.id)}">
     <div class="desk-grid">
       ${orderHeader(state, order)}
       <div class="desk-lines">
         ${lines.map((line, child) => lineItem(state, order, line, child)).join('') || '<span class="desk-amber">未读取到子单明细</span>'}
       </div>
       <div class="desk-status">
-        <span class="desk-badge tone-${tone}" title="${escape(reason)}">${icon(symbol)}${order.matchNeeded?'待匹配':label}</span>
-        ${!state.simulated && status==='review' && !order.matchNeeded && reason ? `<small>${escape(reason)}</small>` : ''}
+        ${canReview ? button(reviewControl,badge,target(index,reviewChild)+disabled(locked(state))+' title="'+escape(reason)+'"','desk-badge tone-'+tone) :
+          `<span class="desk-badge tone-${tone}" title="${escape(reason)}">${badge}</span>`}
+        ${!state.simulated && status==='review' && !order.matchNeeded && reason ? `<small>${escape(order.matchIssue?'已跳过，未覆盖':reason)}</small>` : ''}
       </div>
       <div class="desk-actions">${actions(state, order, editing)}</div>
     </div>
+    ${noteBlock(order)}
+    ${reviewing?`<section class="desk-review-detail">
+      <span>${escape(reason)}</span>
+      ${button('retry-match','重新核对',target(index)+disabled(locked(state)))}
+      ${button('keep-original','保留原单',target(index)+disabled(locked(state)),'primary')}
+    </section>`:''}
     ${editing && lines[state.editor.child] ? editorPanel(state, order, lines[state.editor.child]) : ''}
   </article>`;
 }
@@ -333,7 +396,7 @@ function editorPanel(state, order, line) {
   const save = complete && state.canSave;
   const hint = save ? '这笔订单含旧链接。保存后，整单仍需手动推送。' : '仅修改本行草稿，保留原始 SKU ID。';
   const lookup = editor.lookupFactory && !line.checkSource && !values.factory;
-  const applyCaption = save ? '保存资料' : state.simulated ? '应用到本行' : notes ? '我已核对备注' : '更新草稿';
+  const applyCaption = save ? '保存资料' : notes ? '已核对备注，确认型号' : state.simulated ? '应用到本行' : '更新草稿';
   return `<section class="dh-desk-editor${colorOnly ? ' is-short' : ''}" aria-label="${caption}" tabindex="-1">
     ${picture(state, line, attrs, true)}
     <div class="desk-editor-body">
@@ -415,6 +478,7 @@ function footer(state) {
   const options = [...new Set([snapshot?.status, ...(snapshot?.statusOptions ?? [])].filter(Boolean))];
   const partial = orders.filter(order => order.status === 'partial').length;
   const unknown = orders.filter(order => order.status === 'unknown').length;
+  const ready=visible.filter(order=>order.status==='ready').length;
   const info = state.autoSave || state.autoPush
     ? `<span>仅处理开启后的新订单</span><span>自动保存 ${count(stats?.saved)} 单</span><span class="desk-green">自动推单 ${count(stats?.pushed)} 单</span><span class="desk-blue">待补齐 ${count(partial)} 单</span>`
     : '<span>自动保存已关闭，核对后可批量保存。</span>';
@@ -432,6 +496,8 @@ function footer(state) {
     </div>
     ${unknown ? button('verify', icon('refresh') + '查询结果', off) : ''}
     ${button('records', icon('history') + '查看记录', disabled(busy))}
+    ${state.canSave && !state.selected.size ? button('preview-save','预览批量保存（'+count(ready)+'）',
+      disabled(!ready || locked(state) || state.scan?.paused)+' title="仅预览当前筛选结果中的可录单订单"','primary') : ''}
   </footer>`;
 }
 
@@ -444,7 +510,7 @@ function workspaceTools(state) {
       ${button('back', '退出模拟', off, 'desk-link')}` :
       `<span>${!state.snapshot?.nativeDesk?'请先连接多鸿 V6。可在本机模拟中演练。':
         !canSave&&!canPush?'当前列表仅供核对。请切换到待审核订单录单。':
-        canAutomate?'多鸿实单 · 自动操作仅处理当前待审核第一页的新订单。':'多鸿实单 · 自动操作仅在待审核第一页可用。'}</span>
+        canAutomate?'多鸿实单 · 自动保存和推单仅处理开启后待审核第一页的新订单。':'多鸿实单 · 自动保存和推单仅在待审核第一页可用。'}</span>
       ${button('legacy', hasLegacyPending ? '图库与型号工具（有待核对）' : '图库与型号工具', off, 'desk-link')}
       ${button('demo', '本机模拟', off, 'desk-link')}`}
   </div>`;
@@ -468,9 +534,10 @@ export function renderDesk(state) {
   return `<div class="dh-desk${live?' is-native':''}" aria-busy="${Boolean(state.busy)}">
     ${toolbar(state)}
     <section class="desk-panel" aria-label="订单列表">
+      ${matchProgress(state)}
       ${filters(state)}
       ${live && state.canSave && state.orders.some(o=>o.hasOld) && !state.confirm && !issue ?
-        '<div class="desk-guide"><strong>旧链接</strong><span>① 匹配并保存工厂和型号</span><span>② 补齐材质、颜色、图片名称</span><span>③ 手动推单</span></div>' : ''}
+        '<div class="desk-guide"><strong>旧链接和混合单</strong><span>旧链接先保存工厂和型号，补齐材质、颜色和图片名称后整单手动推送。</span></div>' : ''}
       ${issue ? `<div class="desk-error" role="alert">${icon('alert')}${escape(issue)}</div>` : ''}
       ${selection(state)}
       <div class="dh-desk-scroll" tabindex="0" role="region" aria-label="订单和子单">

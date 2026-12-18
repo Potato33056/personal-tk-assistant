@@ -65,9 +65,13 @@ export function describeOrder(snapshot, index, {edits = {}, lookups = {}, pendin
     (status === 'review' ? '请在待审核页核对生产资料' : ''), revision:orderRevision(source)};
 }
 
+export function orderNotes(order) {
+  return (order.notes || []).filter(note => ['flag','buyer'].includes(note.kind) && note.text?.trim());
+}
+
 export function filterOrders(orders, {tab='all', shop='', link='all', query=''}) {
   const term = query.trim().toLowerCase();
-  return orders.filter(o => (tab === 'all' || tab === o.status) && (!shop || o.shop === shop) &&
+  return orders.filter(o => (tab === 'all' || tab === o.status || tab === 'notes' && orderNotes(o).length) && (!shop || o.shop === shop) &&
     (link === 'all' || o.kind === link) && (!term || [o.id, ...o.lines.flatMap(l => [l.skuId,l.skuRaw,l.values.design])]
       .some(field => String(field || '').toLowerCase().includes(term))));
 }

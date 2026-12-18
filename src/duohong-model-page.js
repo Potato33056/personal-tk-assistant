@@ -933,7 +933,13 @@ export async function operateDuohongModel(command) {
     if (!owned) return failure(editorIssue);
     const initial = await stableEditor(owned, () => true, readOnly || saveLine ? 12000 : 5000);
     if (!initial) return failure(editorIssue);
-    if (initial.state.code !== owned.line.code) return failure('editor-code-conflict');
+    if (initial.state.code !== owned.line.code) {
+      if (action === 'lookup') {
+        if (!await closeEditor(owned)) return failure('editor-close');
+        owned = null;
+      }
+      return failure('editor-code-conflict');
+    }
     const initialProtected = await protectedState(initial.state);
     if (saveLine) return await saveProductionLine(initial, initialProtected);
     // A manual edit can only be inspected by opening the original child and

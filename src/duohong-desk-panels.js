@@ -140,16 +140,28 @@ export function deskPanels(document,signal) {
       '<button type="button" data-confirm-model class="primary">确认保存型号</button>');
     dialog.querySelector('[data-confirm-model]').onclick=()=>{close();submit(ready.approvalId);};
   }
-  function confirmSave(rows,push,submit) {
+  function confirmSave(rows,push,submit,{scope,preview,simulated}) {
     const details=rows.map(({order,item})=>{
       const {factory,model,material,color,design}=item.patch;
       return [order.shop,order.id,item.skuId,factory||'保留',model||'保留',material||'保留',
         color||'保留',design||'保留',item.quantity];
     });
-    show('确认保存到多鸿','<p>将逐条保存并重新打开核对。标为「保留」的字段不会改动。</p>'+
+    const targets=[...new Set(rows.map(r=>r.order))];
+    const skip=scope.filter(order=>!targets.includes(order));
+    const groups=[['new','新链接'],['old','旧链接'],['mixed','混合单'],['invalid','手动复核']]
+      .map(([kind,label])=>[label,targets.filter(o=>o.kind===kind).length])
+      .filter(([,n])=>n).map(([label,n])=>label+' '+n+' 单').join(' · ');
+    const status={review:'待复核',unknown:'结果待核对',partial:'待补齐',pushed:'已推工厂',waiting:'已保存',kept:'已保留原单',queued:'待匹配'};
+    const range=preview?'本页当前筛选':'本次选择';
+    const summary=preview || scope.length>1 ? '<p><strong>'+range+' '+scope.length+' 单，可保存 '+targets.length+
+      ' 单，跳过 '+skip.length+' 单</strong></p><p>'+groups+'。旧链接仅保存工厂和型号，混合单按商品分别保存。</p>':'';
+    const omitted=skip.length?'<details><summary>查看跳过的 '+skip.length+' 单和原因</summary>'+
+      table(['店铺','订单号','跳过原因'],skip.map(o=>[o.shop,o.id,o.reason || status[o.status]]))+'</details>':'';
+    show(preview?'预览批量保存':simulated?'本机模拟保存':'确认保存到多鸿',summary+omitted+
+      (simulated?'<p>仅在本机模拟，不写入多鸿。</p>':'<p>确认后将逐条保存到多鸿并重新打开核对。标为「保留」的字段不会改动。</p>')+
       table(['店铺','订单号','SKU ID','工厂','型号','材质','颜色','图片名称','数量'],details)+
       (push?'<p>保存核对后将自动推送 '+push+' 单到工厂。</p>':'<p>本次只保存，不推单。</p>'),
-      '<button type="button" data-confirm-save class="primary">'+(push?'确认保存并自动推单':'确认保存')+'</button>');
+      '<button type="button" data-confirm-save class="primary">'+(simulated?'确认模拟保存':push?'确认保存并自动推单':'确认保存')+'</button>');
     dialog.querySelector('[data-confirm-save]').onclick=()=>{close();submit();};
   }
   function confirmAuto(name,push,enable) {
