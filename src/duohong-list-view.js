@@ -182,7 +182,8 @@ export function renderOrderList(ctx) {
   return `<div class="wb-workspace dh-workspace">
     <div class="wb-toolbar"><p class="dh-source"><strong>多鸿 ERP</strong><span class="muted">我的订单（V6）</span><span class="wb-state${snapshot ? ' wb-state--good' : ''}">${snapshot ? '已读取' : '待读取'}</span>
       ${snapshot ? `<span class="dh-counts"><span>订单总数 <b>${count(snapshot.total)}</b></span><span>当前页 <b>${count(orders.length)} 单</b></span><span>子单 <b>${count(orders.reduce((sum, order) => sum + order.lines.length, 0))} 条</b></span></span>` : ''}</p>
-      <div>${button('图库', 'gallery', locked ? 'disabled' : '')}
+      <div>${ctx.returnToDesk ? `<button type="button" class="wb-link" data-dh="back" ${locked ? 'disabled' : ''}>返回匹配</button>` : ''}
+      ${button('图库', 'gallery', locked ? 'disabled' : '')}
       ${hasResults && !isolated ? button(hasPending ? '核对保存结果' : '查看保存结果', 'model-result', `class="wb-link" ${locked ? 'disabled' : ''}`) : ''}
       ${button(readLabel, permissionRequired ? 'authorize' : 'read', `${snapshot ? '' : 'class="primary"'} ${locked || isolated ? 'disabled' : ''}`)}</div></div>
     <section class="surface wb-products dh-orders" aria-labelledby="dh-orders-title" aria-busy="${busy}">

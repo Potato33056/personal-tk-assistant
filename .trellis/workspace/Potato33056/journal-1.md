@@ -373,3 +373,103 @@ User clarified that slash-separated purchase models denote compatibility. First 
 ### Status
 
 [OK] **Completed**
+
+
+## Session 14: 多鸿订单按原始 SKU 匹配与整单推送离线验证
+<!-- trellis-session: v=2 fp=f22bfc24b5faaf3d -->
+
+**Date**: 2026-12-17
+**Task**: 多鸿订单按原始 SKU 匹配与整单推送离线验证
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+0.2.118 订单分支新建单页工作台。按原始 SKU 区分新旧，混合单按行保存，含旧行整单手推。原生读单、订单核对、目录与单条型号确认保留，完整提交仅限隔离模拟。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `df62d0d` | feat(workbench): match Duohong SKU orders and rehearse whole-order dispatch |
+
+### Testing
+
+- [OK] 361 项相关离线测试和五组浏览器模拟通过。单文件试用页无外部请求。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 按项目进度 19 与 27 收集明确授权的原生图库、完整保存回读和逐单推送回执依据，不接入未核实写入。
+
+
+## Session 15: 多鸿 V6 单页原生保存与整单推送
+<!-- trellis-session: v=2 fp=fb9efc1339df673b -->
+
+**Date**: 2026-12-17
+**Task**: 多鸿 V6 单页原生保存与整单推送
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+已接入多鸿方式 1 录单、完整字段回读、整单推送和回执核查。用户指定的 Ego 登录页只查看控件，未勾单、保存或推单。真实操作由用户实测。
+
+### Main Changes
+
+- 按 SKU 区分新旧链接。自动开关默认关闭，旧单及混合单手补后手推。核对无键子单、颜色原文、账号和单单推送范围。旧回执保留。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6aece49` | feat(workbench): save and dispatch verified Duohong V6 orders |
+
+### Testing
+
+- [OK] 388 项 Node 测试通过。独立 MV3 验收模拟保存 6 次和推送 2 次，0 次重发，0 外部请求。原型号、图库、窄屏、双标签隔离回归通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户用 reports/dh-live-1217-01a282da/dist 在双开关关闭时先核实一笔真实订单的图库关联及回读，推单结果不明时只查不重发。
+
+
+## Session 16: 多鸿旧链接录单可用性修复
+<!-- trellis-session: v=2 fp=c73ef44a00b7cc3a -->
+
+**Date**: 2026-12-18
+**Task**: 多鸿旧链接录单可用性修复
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+根据用户截图调整多鸿方式 1 识别和双行旧链接录单流程。独立 Ego 页仍需登录，现场控件尚未复核。未对真实订单执行保存或推送。
+
+### Main Changes
+
+- 按购买属性区分 White-2 颜色与型号。长数字原码保留原文，工厂逐行核对。匹配前后校验完整父单，失败不合并部分结果。
+- 将匹配工厂和型号、确认保存、补齐资料分开。遇到原型号冲突或方式不明明确提示。保留原工具和旧回执防重。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `28959b0` | fix(workbench): simplify Duohong factory and model matching for legacy orders |
+
+### Testing
+
+- [OK] 401 项 Node 测试通过。独立 V6 走过 8 次模拟保存与 2 次整单模拟推送，未重发且无外部请求。覆盖双行旧单、取消、方式冲突、已有型号保护、筛选、主题、密度和 320 到 1366 像素布局。
+- [OK] 原单页、型号保存、图库 UI 和只读订单模拟回归通过。离线三步演示在桌面和窄屏验证通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户允许并登录后只读核对现场录单方式结构。实际写入、图库关联和推送由用户自己实测。

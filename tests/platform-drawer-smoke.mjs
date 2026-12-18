@@ -39,6 +39,7 @@ async function openDrawer(page, view, beforeCount) {
   await frame.waitForURL(url => url.protocol === 'chrome-extension:' && url.pathname === '/app.html');
   assert.equal(new URL(frame.url()).searchParams.get('view'), view);
   assert.equal(context.pages().length, beforeCount, 'opening the embedded app stays in the host tab');
+  if (view === 'workbench-orders') await frame.locator('[data-dh="legacy"]').click();
   return frame;
 }
 async function closeDrawer(page, originalUrl, beforeCount) {

@@ -21,6 +21,9 @@ export function recognizeDuohongModels(attributes, {requireCompleteAlternatives 
     .replace(/\bGALAXIA\b/g, 'GALAXY').split(/[,，;；|\n]+/);
   for (const field of variants) {
     const trimmed = field.trim();
+    // A separate White-1/White-2 colour variant was observed on numeric
+    // links. Do not drop unknown alphanumeric fields or a labelled model.
+    if (/^WHITE-\d+$/.test(trimmed)) continue;
     const name = trimmed.replace(modelLabel, '').replace(/\.$/, '').replace(/\s+/g, ' ');
     // Preserve the already confirmed shorthand even when neither side names Apple.
     const shared = name.match(/^(16|17)\s*E\s*\/\s*(16|17)\s*E\.?$/);
@@ -65,8 +68,11 @@ export function recognizeDuohongModels(attributes, {requireCompleteAlternatives 
 // Chrome serializes this function into the isolated world of the native order tab.
 export async function operateDuohongModel(command) {
   const origin = 'https://fx.obrase.com';
-  const {action, target, model, models, before, afterCode, viewProof, salt, status: expectedStatus} = command ?? {};
-  const lookup = action === 'lookup';
+  const {action, target, model, models, before, afterCode, viewProof, salt, status: expectedStatus, patch} = command ?? {};
+  const saveLine = action === 'saveLine';
+  const inspect = action === 'inspect';
+  const lookup = action === 'lookup' || inspect;
+  const indexed = saveLine || inspect || (lookup && target?.lineIndex !== undefined);
   const readOnly = lookup || action === 'prepare';
   const candidates = readOnly ? models : [model];
   const normalize = value => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -82,7 +88,51 @@ export async function operateDuohongModel(command) {
   const fields = ['model', 'code', 'factory', 'material', 'color', 'image', 'quantity', 'childKey', 'attributes', 'editables'];
   const sameFields = (actual, expected) => Boolean(actual && expected && fields.every(field => actual[field] === expected[field]));
   const result = (outcome, reason, observed) => ({outcome, ...(reason ? {reason} : {}), ...(observed ? {observed} : {})});
-  const failure = reason => readOnly ? {ok: false, reason} : result(action === 'save' && !submitted ? 'unsent' : 'unknown', reason);
+  const fieldLabels = {factory: '工厂', model: '型号', material: '材质', color: '颜色', image: '图片名称'};
+  const lineErrors = {
+    'invalid-target': '订单标识、原生字段或允许保存的内容不完整。',
+    'order-scope': '多鸿账号、页面、状态或筛选已变化。',
+    'order-table': '未能唯一识别多鸿订单表。',
+    'order-payment': '未能确认同一订单仍为已付款。',
+    'order-child': '未能核对同一笔订单及其全部子单。',
+    'order-fields': '原商品行的生产编码或数量不可读取。',
+    'editor-trigger': '未找到可确认的原生子单编辑入口。',
+    'editor-obstructed': '原订单页已有弹窗或页面范围已变化。',
+    'editor-open': '未打开与核对时相同的多鸿子单。',
+    'editor-login': '请先在多鸿重新登录。',
+    'editor-loading': '原生子单编辑器仍在加载。',
+    'editor-method': '读不到多鸿的录单方式。请关闭多鸿弹窗，刷新订单后重新匹配。',
+    'editor-method-two': '多鸿正在用「方式 2」。请在多鸿的商品编辑窗切回「方式 1」，再回星轨重新匹配。',
+    'editor-child': '编辑器中的商品、SKU 或购买规格与列表不一致。',
+    'editor-fields': '方式1生产字段缺失或重复。',
+    'editor-factory': '无法核实工厂编号，或原工厂与指定工厂不同。',
+    'editor-quantity': '原生数量与该子单的购买数量不一致。',
+    'editor-code-conflict': '列表和编辑器的当前编码不同，请先核对。',
+    'editor-changed': '核对后生产字段、数量或其他子单发生变化。',
+    'editor-close': '多鸿子单编辑器未关闭。',
+    'catalogue-fields': '选择过程中其他生产字段发生变化，已停止保存。',
+    'catalogue-open': '未能打开唯一可用的原生选项列表。',
+    'catalogue-option': '未找到唯一启用且名称完整一致的原生选项。',
+    'catalogue-selected': '无法核实原生选项已经选中。',
+    'gallery-control': '未找到可编辑的图片名称或本行可核实的图库入口。',
+    'gallery-result': '原生图库没有唯一、可选择且名称完全一致的图片。',
+    'gallery-value': '未能确认原生图片字段已完整填入。',
+    'confirm-control': '未能确认唯一的「确定」按钮或订单原值，未提交。',
+    'confirm-close': '已点击「确定」，编辑器未关闭，请核对结果。',
+    'list-readback': '已点击「确定」，未读到同一子单更新后的编码。',
+    'editor-readback-open': '已点击「确定」，未能重新打开同一子单。',
+    'readback-fields': '提交后的生产资料、数量或列表编码尚未核对一致。'
+  };
+  const failure = (reason, field) => {
+    if (readOnly) return {ok: false, reason};
+    const reply = result((action === 'save' || saveLine) && !submitted ? 'unsent' : 'unknown', reason);
+    if (saveLine && submitted) reply.submittedColor = submittedColor;
+    if (saveLine) reply.detail = (field ? fieldLabels[field] + ' · ' : '') + (lineErrors[reason]
+      || (submitted ? '原生确认后核对中断，结果待核对。' : '读取方式1控件时中断，未提交。'));
+    if (saveLine && submitted && (reason === 'editor-method' || reason === 'editor-method-two'))
+      reply.detail = '已点击确定，暂时读不到原单。请先查结果，切勿重复保存。';
+    return reply;
+  };
   const safeButton = button => visible(button) && button.matches('button') && (!button.form || button.type === 'button')
     && !button.closest(':disabled,[aria-disabled="true"],.disabled,.is-disabled');
   const popupSelector = '[aria-modal="true"],dialog[open],.el-dialog__wrapper,.layui-layer-dialog,.layui-layer-iframe,.modal.show';
@@ -98,8 +148,9 @@ export async function operateDuohongModel(command) {
     polling.port2.postMessage(null);
   });
   const preparationBudget = 25000 + Math.min(candidates?.length ?? 1, 13) * 5000;
-  const deadline = Date.now() + (readOnly ? preparationBudget : 24000);
+  const deadline = Date.now() + (saveLine ? 90000 : readOnly ? preparationBudget : 24000);
   let submitted = false;
+  let submittedColor;
   let owned = null;
   let submittedFrame = null;
   let originalView = '';
@@ -133,8 +184,8 @@ export async function operateDuohongModel(command) {
     const statusText = normalize(content(status).replaceAll('\uF059', ''));
     const pages = find(root, 'div.pull-right.el-pagination.is-background').map(pager =>
       content(exact(find(pager, ':scope > ul.el-pager > li.number.active'))));
-    const correctStatus = lookup ? Boolean(expectedStatus && statusText.replace(/\s*\d+$/, '') === expectedStatus)
-      : /^待审核(?:\s*\d+)?$/.test(statusText);
+    const statusName = statusText.replace(/\s*[（(]?\s*\d+\s*[）)]?$/, '').trim();
+    const correctStatus = lookup ? Boolean(expectedStatus && statusName === expectedStatus) : statusName === '待审核';
     if (!account || !correctStatus
       || pages.length !== 2 || pages[0] !== pages[1] || !/^[1-9]\d*$/.test(pages[0])) return '';
     const filters = find(document, 'input,select').filter(node => !node.closest('table,.el-pagination,' + popupSelector)
@@ -160,6 +211,7 @@ export async function operateDuohongModel(command) {
     }
     const {table, quantityIndex} = listing;
     const candidates = [];
+    const siblings = [];
     let orderMatches = false;
     let matchingParents = 0;
     let childCount = 0;
@@ -187,18 +239,32 @@ export async function operateDuohongModel(command) {
       }
       if (!orderMatches) continue;
       const children = find(row, ':scope > td[colspan] > div.box-body.no-padding > table > tbody > tr.dropDiv');
-      childCount += children.length;
-      if (!lookup && childCount > 1) return null;
+      if (!lookup && !saveLine && childCount + children.length > 1) return null;
       for (const child of children) {
+        const index = childCount++;
+        if (indexed && index !== target.lineIndex) {
+          if (saveLine) {
+            if (child.getAttribute('data-moid') === before.childKey) return null;
+            siblings.push([child.getAttribute('data-moid'), content(child), controlValues(child)]);
+          }
+          continue;
+        }
+        if (target.nativeChild && child.getAttribute('data-moid') !== target.nativeChild) continue;
         const marker = exact(markers(child, '复制商品ID').filter(node => node.closest('tr') === child));
         if (!marker) continue;
         const item = marker.closest('td,th');
         const text = content(item);
-        const skuMatches = Array.from(text.matchAll(/SKU\s*ID\s*[:：]\s*([A-Za-z0-9_-]{1,64})/gi));
-        const productMatches = Array.from(text.matchAll(/商品\s*ID\s*[:：]\s*([A-Za-z0-9_-]{1,64})/gi));
-        if (skuMatches.length !== 1 || productMatches.length !== 1
-          || skuMatches[0][1] !== target.skuId || productMatches[0][1] !== target.productId) continue;
         const title = content(find(item, 'a').find(link => content(link) && !/^(?:复制|修改|查看|原订单)/.test(content(link))));
+        const details = text.slice(text.indexOf(title) + title.length);
+        const ids = Array.from(details.matchAll(/(SKU|商品)\s*ID\s*[:：]/gi));
+        if (ids.length !== 2 || ids[0][1].toUpperCase() === ids[1][1].toUpperCase()) continue;
+        const value = (field, index) => details.slice(field.index + field[0].length, ids[index + 1]?.index).trim();
+        if (ids.some((field, index) => value(field, index) !== (field[1] === '商品' ? target.productId : target.skuId))) continue;
+        const skuLabel = /^\s*SKU\s*ID\s*[:：]\s*/i;
+        const span = find(item, 'span').find(node => skuLabel.test(content(node))
+          && content(node).replace(skuLabel, '') === target.skuId);
+        const alternate = span?.getAttribute('title')?.replace(skuLabel, '').trim();
+        if (alternate && alternate !== target.skuId) continue;
         const editor = exact(markers(child, '修改子订单New').filter(node => node.matches('img') && node.closest('tr') === child));
         const codeField = exact(find(item, 'input[type="text"],input:not([type])').filter(node => !node.matches('[role="spinbutton"],[inputmode="numeric"]')));
         let column = 0;
@@ -217,12 +283,14 @@ export async function operateDuohongModel(command) {
           editorIssue = 'order-fields';
           return null;
         }
-        const attributes = normalize(text.slice(text.indexOf(title) + title.length, skuMatches[0].index));
+        const attributes = normalize(details.slice(0, ids[0].index));
         candidates.push({editor, attributes, code: codeField.value, quantity, childKey: child.getAttribute('data-moid')});
       }
     }
-    const result = matchingParents === 1 && (lookup || childCount === 1) ? exact(candidates) : null;
+    const result = matchingParents === 1 && (lookup || saveLine || childCount === 1)
+      && (!indexed || childCount === target.lineCount) ? exact(candidates) : null;
     if (!result) editorIssue = 'order-child';
+    if (result && saveLine) result.siblings = JSON.stringify(siblings);
     return result;
   }
 
@@ -295,7 +363,71 @@ export async function operateDuohongModel(command) {
     return Boolean(await until(() => !visible(active.frame), 2500));
   }
 
-  function parseEditor(active) {
+  function unchangedLine(state) {
+    const line = viewKey() === originalView && lineTarget();
+    return line && line.code === state.code && line.quantity === state.quantity && line.attributes === state.attributes
+      && (!line.childKey || line.childKey === state.childKey);
+  }
+
+  const factoryNumber = value => normalize(value).match(/^(\d{1,24})(?:\s*\/\s*(?:[\p{L}][^/]*)?)?$/u)?.[1] ?? '';
+
+  function controlValues(root, excluded, mutable) {
+    return find(root, editableSelector)
+      .filter(node => !excluded?.contains(node) && !node.matches('[type="hidden"],[type="button"],[type="submit"],[type="file"]'))
+      .map(node => [node.tagName, node.name ?? '', node.type ?? '', node.placeholder ?? '',
+        mutable?.has(node) ? null : node.value ?? content(node), node.checked ?? false]);
+  }
+
+  function editorMethod(doc) {
+    const methodName = value => normalize(value).replace(/\s/g, '');
+    const isMethod = value => /^方式[12]$/.test(methodName(value));
+    const ariaGroups = find(doc, 'div.el-radio-group[role="radiogroup"]');
+    const groups = new Set([...ariaGroups, ...find(doc, '.el-radio-group')]);
+    const candidates = [];
+    for (const group of groups) {
+      const ariaLabels = find(group, ':scope > label.el-radio-button[role="radio"]');
+      const labels = new Set([...ariaLabels, ...find(group, ':scope > label.el-radio-button')]);
+      const choices = Array.from(labels, label => ({
+        label, name: methodName(content(label)),
+        // Element UI hides the actual radios under the visible labels. Read
+        // the live checked property, never the initial checked attribute.
+        inputs: Array.from(label.querySelectorAll('input'))
+      }));
+      if (choices.some(choice => isMethod(choice.name) || choice.inputs.some(input => isMethod(input.value))))
+        candidates.push({group, choices, ariaLabels});
+    }
+    const candidate = exact(candidates);
+    if (!candidate) return '';
+    const {group, choices, ariaLabels} = candidate;
+    if (choices.length !== 2 || new Set(choices.map(choice => choice.name)).size !== 2) return '';
+    const native = choices.some(choice => choice.inputs.length);
+    const ariaActive = find(group, ':scope > label.el-radio-button.is-active[aria-checked="true"]');
+    // Retain the verified ARIA-only layout, but never let that fallback
+    // override a missing, duplicate or contradictory native radio.
+    if (!native && (!ariaGroups.includes(group) || ariaLabels.length !== 2 || ariaActive.length !== 1)) return '';
+    const role = group.getAttribute('role');
+    if (role !== null && role !== 'radiogroup') return '';
+    let selected = '';
+    for (const {label, name, inputs} of choices) {
+      const labelRole = label.getAttribute('role');
+      if (!isMethod(name) || (labelRole !== null && labelRole !== 'radio')) return '';
+      const active = label.matches('.is-active') || ariaActive.includes(label);
+      const agrees = node => {
+        const checked = node.getAttribute('aria-checked');
+        return checked === null || checked === String(active);
+      };
+      if (!agrees(label) || (active && selected)) return '';
+      if (native) {
+        const radio = exact(inputs);
+        if (radio?.type !== 'radio' || radio.indeterminate || methodName(radio.value) !== name
+          || radio.checked !== active || !agrees(radio)) return '';
+      }
+      if (active) selected = name;
+    }
+    return selected;
+  }
+
+  function parseEditor(active, searching) {
     const incomplete = reason => {
       editorIssue = reason;
       return null;
@@ -304,14 +436,10 @@ export async function operateDuohongModel(command) {
     if (!doc?.body) return incomplete(viewKey() === originalView ? 'editor-loading' : 'order-scope');
     if (find(doc, 'input[type="password"]').length) return incomplete('editor-login');
     if (doc.readyState === 'loading' || find(doc, '.el-loading-mask,[aria-busy="true"]').length) return incomplete('editor-loading');
-    const methodGroup = exact(find(doc, 'div.el-radio-group[role="radiogroup"]').filter(group => {
-      const choices = find(group, ':scope > label.el-radio-button[role="radio"]').map(content);
-      return choices.length === 2 && choices.includes('方式1') && choices.includes('方式2');
-    }));
-    const method = methodGroup && exact(find(methodGroup, ':scope > label.el-radio-button.is-active[aria-checked="true"]'));
-    if (content(method) !== '方式1') return incomplete('editor-method');
+    const method = editorMethod(doc);
+    if (method !== '方式1') return incomplete(method === '方式2' ? 'editor-method-two' : 'editor-method');
     const groups = find(doc, 'div.middle .overflow-auto > div[data-moid]');
-    const group = exact(lookup ? groups.filter(node => node.getAttribute('data-moid') === active.childKey) : groups);
+    const group = exact(lookup || saveLine ? groups.filter(node => node.getAttribute('data-moid') === active.childKey) : groups);
     if (!group || group.getAttribute('data-moid') !== active.childKey) return incomplete('editor-child');
     const header = exact([...(group.matches('.goodsItem') ? [group] : []), ...find(group, '.goodsItem')]);
     if (!header) return incomplete('editor-child');
@@ -329,30 +457,41 @@ export async function operateDuohongModel(command) {
     if (typeof code !== 'string' || !attributes || comparableAttributes(attributes) !== comparableAttributes(active.line.attributes)) {
       return incomplete('editor-child');
     }
-    const inputOf = (root, placeholder) => exact(find(root, 'input').filter(input => input.placeholder === placeholder));
+    // While filtering a populated Element UI select, the placeholder can be
+    // the old selection. Recognize only the already bound input in its own row.
+    const inputOf = (root, placeholder) => exact(find(root, 'input').filter(input => input.placeholder === placeholder
+      || (placeholder === '型号' && searching?.modelInput === input && root === searching.row
+        && doc === searching.doc && !input.readOnly && input.placeholder === searching.state.model)));
     const row = exact(find(group, 'div.flex.items-center.px-4.mt-1').filter(node => inputOf(node, '型号')));
     if (!row) return incomplete('editor-fields');
     const modelInput = inputOf(row, '型号');
-    const selector = modelInput?.closest('div.el-select.custom-select');
+    const selector = modelInput?.closest('div.el-select.custom-select') || ((lookup || saveLine) && modelInput?.closest('div.el-select'));
+    if (searching && (searching.doc !== doc || searching.row !== row || searching.modelInput !== modelInput
+      || searching.selector !== selector || modelInput.readOnly)) return incomplete('editor-changed');
     const factory = inputOf(row, '请选择工厂');
     const material = inputOf(row, '材质');
     const color = inputOf(row, '颜色');
-    const image = inputOf(row, '图片');
+    const image = exact(find(row, 'input').filter(input => ['图片', '图片名称'].includes(input.placeholder)));
     const quantity = exact(find(row, 'input[type="number"],input[role="spinbutton"],.el-input-number input'));
     if (!selector || !factory || !material || !color || !image || !quantity) return incomplete('editor-fields');
-    const factoryCode = factory.value.match(/^(\d{1,24})\s*\/\s*$/)?.[1];
+    const factoryCode = factoryNumber(factory.value);
     const count = /^[1-9]\d{0,6}$/.test(quantity.value) ? Number(quantity.value) : null;
-    if (!factoryCode) return incomplete('editor-factory');
+    if (!factoryCode && (factory.value !== '' || (!saveLine && !lookup))) return incomplete('editor-factory');
     if (count !== active.line.quantity) return incomplete('editor-quantity');
     // Capture the production controls other than the model selector. They must
     // remain stable through preparation, confirmation and readback.
-    const controls = find(group, editableSelector)
-      .filter(node => !selector.contains(node) && !node.matches('[type="hidden"],[type="button"],[type="submit"],[type="file"]'))
-      .map(node => [node.tagName, node.name ?? '', node.type ?? '', node.placeholder ?? '', node.value ?? content(node), node.checked ?? false]);
+    const controls = controlValues(group, selector);
     const editables = JSON.stringify([labeled.get('平台编码'), labeled.get('一级编码'), controls]);
     const state = {model: modelInput.value, code, factory: factoryCode, material: material.value, color: color.value,
       image: image.value, quantity: count, childKey: active.childKey, attributes: active.line.attributes, editables};
-    return {doc, state, selector, modelInput};
+    const inputs = {factory, model: modelInput, material, color, image};
+    // The original editables signature stays byte-compatible with outstanding
+    // model-only approvals. During a line edit also protect every other control
+    // and every sibling that shares the same editor's confirmation button.
+    const fixed = (saveLine || lookup) && JSON.stringify([labeled.get('平台编码'), labeled.get('一级编码'),
+      controlValues(group, null, new Set(Object.values(inputs))),
+      groups.filter(other => other !== group).map(other => [other.getAttribute('data-moid'), content(other), controlValues(other)])]);
+    return {doc, state, selector, modelInput, inputs, row, fixed};
   }
 
   async function stableEditor(active, accept, waitMs) {
@@ -364,7 +503,7 @@ export async function operateDuohongModel(command) {
         previous = null;
         return null;
       }
-      if (!previous || previous.doc !== next.doc || !sameFields(previous.state, next.state)) {
+      if (!previous || previous.doc !== next.doc || previous.fixed !== next.fixed || !sameFields(previous.state, next.state)) {
         previous = next;
         stableSince = Date.now();
         return null;
@@ -439,6 +578,277 @@ export async function operateDuohongModel(command) {
     });
   }
 
+  const dropdownSelector = 'div.el-select-dropdown.el-popper';
+  const enabled = node => visible(node) && node.checkVisibility?.({checkOpacity: true}) !== false
+    && !node.disabled && !node.closest(':disabled,[aria-disabled="true"],.is-disabled,.disabled');
+  const editableText = input => enabled(input) && !input.readOnly && ['text', 'search'].includes(input.type)
+    && !input.closest('a,button,[role="link"]');
+  function enterValue(input, value, commit = false) {
+    const win = input.ownerDocument.defaultView;
+    input.focus({preventScroll: true});
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new win.Event('input', {bubbles: true}));
+    if (commit && input.isConnected) {
+      input.dispatchEvent(new win.Event('change', {bubbles: true}));
+      input.blur();
+    }
+  }
+
+  function stableOption(probe, wait = 4200) {
+    let last;
+    let lastText;
+    let since;
+    return until(() => {
+      const option = probe();
+      const text = content(option);
+      if (!option || option !== last || text !== lastText) {
+        last = option;
+        lastText = text;
+        since = Date.now();
+        return null;
+      }
+      return Date.now() - since >= 500 ? option : null;
+    }, wait);
+  }
+
+  function optionName(option) {
+    // V6 can render the same label twice. Only collapse two equal elements,
+    // never a single string which happens to repeat the desired name.
+    const parts = Array.from(option.children).filter(visible).map(content);
+    const text = content(option);
+    return parts.length === 2 && parts[0] && parts[0] === parts[1]
+      && (text === parts.join('') || text === parts.join(' ')) ? parts[0] : text;
+  }
+
+  // Selecting a factory is possible only from a blank field and a single
+  // unfiltered enabled option. Never change an existing factory implicitly.
+  async function chooseField(active, current, field, value) {
+    const {doc, inputs} = current;
+    const input = inputs[field];
+    const factory = field === 'factory';
+    // The only confirmed display variant is the literal [0] suffix on a
+    // colour. Material finishes in brackets are distinct catalogue entries.
+    const color = field === 'color';
+    const name = color ? value.replace(/\[0\]$/, '') : value;
+    if (color && (!name || /\[\d+\]$/.test(name))) {
+      editorIssue = 'catalogue-option';
+      return null;
+    }
+    editorIssue = 'catalogue-open';
+    if (!enabled(input) || !input.closest('div.el-select') || !input.readOnly || input.closest('button,a,label')
+      || editorDocument(active) !== doc || find(doc, dropdownSelector).length) return null;
+    input.click();
+    const dropdown = await until(() => editorDocument(active) === doc && enabled(input)
+      && exact(find(doc, dropdownSelector)), 3000);
+    if (!dropdown) return null;
+    if (!factory && !input.readOnly) {
+      if (!editableText(input)) return null;
+      enterValue(input, name);
+    }
+    editorIssue = factory ? 'editor-factory' : 'catalogue-option';
+    const matchingOption = () => {
+      if (editorDocument(active) !== doc || !enabled(input) || !enabled(dropdown)
+        || exact(find(doc, dropdownSelector)) !== dropdown || find(doc, '.el-loading-mask,[aria-busy="true"]').length
+        || (!input.readOnly && input.value !== (factory ? '' : name))) return null;
+      const options = find(dropdown, '.el-select-dropdown__item').filter(enabled);
+      const option = factory ? exact(options) : exact(options.filter(item => {
+        const label = optionName(item);
+        return label === name || (color && label === name + '[0]');
+      }));
+      if (!option || option.querySelector('a,button,input,select,textarea')) return null;
+      if (factory) {
+        const code = factoryNumber(optionName(option));
+        if (!code || (value && code !== value)) return null;
+      }
+      return option;
+    };
+    const option = await stableOption(matchingOption);
+    if (!option || matchingOption() !== option) return null;
+    const expected = factory ? factoryNumber(optionName(option)) : optionName(option);
+    editorIssue = 'catalogue-selected';
+    if (current.state[field] === expected) {
+      input.blur();
+      await until(() => !visible(dropdown), 400);
+    }
+    if (visible(dropdown)) {
+      if (matchingOption() !== option || (!factory && optionName(option) !== expected)) return null;
+      option.dispatchEvent(new doc.defaultView.MouseEvent('click', {
+        bubbles: true, cancelable: true, composed: true, detail: 1, view: doc.defaultView
+      }));
+    }
+    return stableEditor(active, next => next.doc === doc && next.state[field] === expected
+      && next.inputs[field].readOnly && !find(doc, dropdownSelector).length, 4200);
+  }
+
+  async function setImage(active, current, value) {
+    const input = current.inputs.image;
+    if (input.closest('div.el-select')) return chooseField(active, current, 'image', value);
+    editorIssue = 'gallery-control';
+    if (editorDocument(active) !== current.doc) return null;
+    if (editableText(input) && !input.list && !input.closest('[role="combobox"],.el-autocomplete')) {
+      enterValue(input, value, true);
+    } else if (!await selectGalleryImage(active, current, value)) return null;
+    editorIssue = 'gallery-value';
+    return stableEditor(active, next => next.doc === current.doc && next.state.image === value
+      && !find(next.doc, dropdownSelector).length, 4200);
+  }
+
+  // A read-only image field is not a text input. Only a gallery opened by
+  // this very row, with its own visible image-name search and unique selectable
+  // result, can write back. Never attempt an upload or use another tab.
+  async function selectGalleryImage(active, current, value) {
+    const {doc, row} = current;
+    const button = (root, name) => exact(find(root, 'button').filter(node =>
+      content(node) === name && safeButton(node) && enabled(node)));
+    const trigger = button(row, '图库');
+    if (!trigger) return false;
+    const frames = () => [...find(document, 'iframe'), ...find(doc, 'iframe')];
+    const existing = new Set(frames());
+    let frame;
+    const gallery = () => {
+      try {
+        if (editorDocument(active) !== doc || !visible(frame)) return null;
+        const url = new URL(frame.getAttribute('src'), frame.ownerDocument.location.href);
+        if (url.origin !== origin || url.username || url.password || !/^#\/imagesSelect(?:\?|$)/.test(url.hash)
+          || frame.contentWindow.location.href !== url.href) return null;
+        return frame.contentDocument;
+      } catch {
+        return null;
+      }
+    };
+    trigger.click();
+    frame = await until(() => exact(frames().filter(item => !existing.has(item))), 3000);
+    if (!frame) return false;
+    let selected = false;
+    try {
+      const search = await until(() => {
+        const page = gallery();
+        if (!page?.body || find(page, 'input[type="password"],.el-loading-mask,[aria-busy="true"]').length) return null;
+        const input = exact(find(page, 'input').filter(item => item.placeholder === '图片名称' && editableText(item)));
+        return input && button(page, '查询') && {input, page};
+      }, 3500);
+      if (!search) return false;
+      const {input, page} = search;
+      enterValue(input, value, true);
+      const query = button(page, '查询');
+      if (!query || gallery() !== page || input.value !== value) return false;
+      query.click();
+      editorIssue = 'gallery-result';
+      const resultButton = () => {
+        if (gallery() !== page || !visible(input) || input.value !== value
+          || find(page, 'input[type="password"],.el-loading-mask,[aria-busy="true"]').length
+          || find(page, '.btn-next,.btn-prev,[aria-label="上一页"],[aria-label="下一页"]').some(enabled)) return null;
+        const tables = find(page, 'table').filter(table => find(table, 'th').some(cell => content(cell) === '图片名称'));
+        const table = exact(tables);
+        if (!table) return null;
+        const header = exact(find(table, 'th').filter(cell => content(cell) === '图片名称'));
+        if (!header || header.colSpan !== 1) return null;
+        const match = exact(find(table, 'tbody > tr').filter(item => item.closest('table') === table
+          && item.cells[header.cellIndex]?.colSpan === 1 && content(item.cells[header.cellIndex]) === value));
+        return match && button(match, '选择');
+      };
+      const choice = await stableOption(resultButton);
+      if (!choice || resultButton() !== choice) return false;
+      selected = true;
+      choice.click();
+      return Boolean(await until(() => !visible(frame), 3000));
+    } finally {
+      if (!selected) {
+        const page = gallery();
+        if (page) button(page, '取消')?.click();
+      }
+    }
+  }
+
+  function validLinePatch() {
+    if (expectedStatus !== '待审核' || !before || !/^[A-Za-z0-9_.-]{1,160}$/.test(before.childKey)
+      || (target.nativeChild && target.nativeChild !== before.childKey) || !/^[a-f0-9]{64}$/.test(before.editables)
+      || !patch || typeof patch !== 'object' || Array.isArray(patch) || !Object.keys(patch).length) return false;
+    return Object.entries(patch).every(([key, value]) => ['factory', 'model', 'material', 'color', 'design'].includes(key)
+      && typeof value === 'string' && value && value === value.trim() && !/[\p{Cc}\p{Cf}\uFFFD]/u.test(value)
+      && (key !== 'factory' || /^\d{1,24}$/.test(value)));
+  }
+
+  async function saveProductionLine(initial, initialProtected) {
+    if (!sameFields(initialProtected, before)) return failure('editor-changed');
+    const requested = Object.fromEntries(Object.entries(patch).map(([key, value]) => [key === 'design' ? 'image' : key, value]));
+    const wanted = {...before, ...requested};
+    if (!wanted.factory || (before.factory && before.factory !== wanted.factory)) return failure('editor-factory');
+    if (!wanted.model) return failure('catalogue-option', 'model');
+    const originalLine = owned.line;
+    const sameSource = line => line && line.quantity === before.quantity && line.attributes === before.attributes
+      && (!line.childKey || line.childKey === before.childKey) && line.siblings === originalLine.siblings;
+    const unchangedSource = () => {
+      const line = viewKey() === originalView && lineTarget();
+      return sameSource(line) && line.editor === originalLine.editor && line.editor.isConnected && line.code === before.code;
+    };
+    const keys = Object.keys(fieldLabels);
+    const pending = new Set(Object.keys(requested));
+    const matches = (snapshot, remaining) => snapshot && snapshot.fixed === initial.fixed
+      && snapshot.state.childKey === before.childKey && snapshot.state.quantity === before.quantity
+      && snapshot.state.attributes === before.attributes
+      && keys.every(key => remaining?.has(key) || snapshot.state[key] === wanted[key]);
+    let current = initial;
+    for (const field of keys) {
+      if (!pending.has(field) && field !== 'model') continue;
+      if (!unchangedSource() || current.doc !== editorDocument(owned)) return failure('editor-changed');
+      if (field === 'factory' && before.factory) {
+        if (!current.inputs.factory.readOnly && !current.inputs.factory.disabled) return failure('editor-factory');
+      } else if (field === 'image') {
+        if (current.state.image !== wanted.image) current = await setImage(owned, current, wanted.image);
+      } else {
+        current = await chooseField(owned, current, field, wanted[field]);
+      }
+      pending.delete(field);
+      if (!current) return failure(editorIssue, field);
+      // chooseField verified the exact native spelling. Pin it for the
+      // remaining controls, the final confirmation and reopened editor.
+      if (field === 'color') wanted.color = current.state.color;
+      if (!matches(current, pending)) return failure('catalogue-fields', field);
+    }
+    const stable = await stableEditor(owned, item => item.doc === initial.doc && matches(item), 2500);
+    const latest = parseEditor(owned);
+    if (!stable || latest?.doc !== initial.doc || !matches(latest) || !sameFields(latest.state, stable.state)
+      || !unchangedSource() || find(latest.doc, popupSelector + ',' + dropdownSelector).length
+      || find(document, popupSelector).some(node => !node.contains(owned.frame))) return failure('confirm-control');
+
+    // A repeated review of an already saved item may require a fresh catalogue
+    // check, but it must not produce another native submission.
+    if (keys.every(field => before[field] === wanted[field])) {
+      if (!before.code || !sameFields(initial.state, latest.state)) return failure('editor-changed');
+      if (!await closeEditor(owned)) return failure('editor-close');
+      owned = null;
+      return unchangedSource() ? result('verified', null, initialProtected) : failure('editor-changed');
+    }
+    const save = buttonOf(latest.doc, '确定');
+    if (!enabled(save) || Date.now() >= deadline) return failure('confirm-control');
+    submittedColor = latest.state.color;
+    submitted = true;
+    submittedFrame = owned.frame;
+    save.click();
+    if (!await until(() => !visible(submittedFrame), 5500)) return failure('confirm-close');
+    owned = null;
+    // Read the ERP-generated code. A locally composed string is not evidence
+    // of the native write, even if it resembles previously observed codes.
+    const changed = await until(() => {
+      const line = viewKey() === originalView && lineTarget();
+      return sameSource(line) && line.code.trim() && line.code !== before.code && line;
+    }, 6500);
+    if (!changed) return failure('list-readback');
+    owned = await openEditor(before.childKey);
+    if (!owned) return failure('editor-readback-open');
+    const reopened = await stableEditor(owned, next => matches(next) && next.state.code === changed.code, 8500);
+    if (!reopened || !sameSource(owned.line) || owned.line.code !== changed.code) return failure('readback-fields');
+    const observed = await protectedState(reopened.state);
+    const final = parseEditor(owned);
+    if (final?.doc !== reopened.doc || !sameFields(final.state, reopened.state) || !matches(final)) return failure('readback-fields');
+    if (!await closeEditor(owned)) return failure('readback-fields');
+    owned = null;
+    const last = viewKey() === originalView && lineTarget();
+    return sameSource(last) && last.code === observed.code
+      ? result('verified', null, observed) : failure('readback-fields');
+  }
+
   function expectedCode(snapshot, selection) {
     if (snapshot.model !== '' || snapshot.material !== '' || snapshot.color !== ''
       || !/^\d{1,24}$/.test(snapshot.factory) || !/^\d{1,24}$/.test(snapshot.image)
@@ -455,13 +865,18 @@ export async function operateDuohongModel(command) {
     editables: await digest(JSON.stringify([originalView, snapshot.editables]))});
 
   try {
-    if (!['lookup', 'prepare', 'save', 'verify'].includes(action) || !target
-      || !['orderId', 'skuId', 'productId'].every(field => typeof target[field] === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(target[field]))
+    if (!['lookup', 'inspect', 'prepare', 'save', 'verify', 'saveLine'].includes(action) || !target
+      || !['orderId', 'productId'].every(field => typeof target[field] === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(target[field]))
+      || typeof target.skuId !== 'string' || !target.skuId || normalize(target.skuId) !== target.skuId
+      || /[\p{Cc}\p{Cf}\uFFFD…⋯]|\.{3,}/u.test(target.skuId)
+      || (indexed && (!Number.isSafeInteger(target.lineIndex) || !Number.isSafeInteger(target.lineCount)
+        || target.lineIndex < 0 || target.lineIndex >= target.lineCount))
       || typeof target.shop !== 'string' || !target.shop || target.shop.length > 140
-      || !Array.isArray(candidates) || !candidates.length
-      || !candidates.every(name => typeof name === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}()（） .+/_#-]{0,79}$/u.test(name) && name === name.trim())
+      || (saveLine && !validLinePatch())
+      || (!inspect && !saveLine && (!Array.isArray(candidates) || !candidates.length
+        || !candidates.every(name => typeof name === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}()（） .+/_#-]{0,79}$/u.test(name) && name === name.trim())))
       || typeof salt !== 'string' || !/^[a-f0-9-]{36}$/.test(salt) || typeof viewProof !== 'string' || !/^[a-f0-9]{64}$/.test(viewProof)
-      || (!readOnly && (!before || !expectedCode(before, model) || expectedCode(before, model) !== afterCode
+      || (!readOnly && !saveLine && (!before || !expectedCode(before, model) || expectedCode(before, model) !== afterCode
         || typeof before.childKey !== 'string' || !/^[a-f0-9]{64}$/.test(before.editables)))) {
       return failure('invalid-target');
     }
@@ -469,10 +884,21 @@ export async function operateDuohongModel(command) {
     if (!originalView || await digest(salt + ':' + originalView) !== viewProof || viewKey() !== originalView) return failure('order-scope');
     owned = await openEditor(before?.childKey);
     if (!owned) return failure(editorIssue);
-    const initial = await stableEditor(owned, () => true, readOnly ? 12000 : 5000);
+    const initial = await stableEditor(owned, () => true, readOnly || saveLine ? 12000 : 5000);
     if (!initial) return failure(editorIssue);
     if (initial.state.code !== owned.line.code) return failure('editor-code-conflict');
     const initialProtected = await protectedState(initial.state);
+    if (saveLine) return await saveProductionLine(initial, initialProtected);
+    // A manual edit can only be inspected by opening the original child and
+    // cancelling it. Do not open a catalogue, select a value or confirm here.
+    if (inspect) {
+      const latest = parseEditor(owned);
+      if (latest?.doc !== initial.doc || !sameFields(latest.state, initial.state)) return failure('editor-changed');
+      if (!await closeEditor(owned)) return failure('editor-close');
+      owned = null;
+      if (!unchangedLine(initial.state)) return failure('order-scope');
+      return {ok: true, before: initialProtected};
+    }
     if (action === 'verify') {
       const closed = await closeEditor(owned);
       if (closed) owned = null;
@@ -481,17 +907,27 @@ export async function operateDuohongModel(command) {
     }
     const expected = expectedCode(initial.state, candidates[0]);
     if ((!lookup && !expected) || (action === 'save' && (!sameFields(initialProtected, before) || expected !== afterCode))) return failure('editor-changed');
-    const catalogue = await findCatalogueOption(owned, initial);
+    let factorySelection = initial;
+    if (lookup && !initial.state.factory) {
+      factorySelection = await chooseField(owned, initial, 'factory', '');
+      if (!factorySelection || !factorySelection.state.factory) return failure('editor-factory');
+      if (factorySelection.fixed !== initial.fixed || ['model', 'material', 'color', 'image'].some(key =>
+        factorySelection.state[key] !== initial.state[key])) return failure('catalogue-fields');
+    }
+    const catalogue = await findCatalogueOption(owned, factorySelection);
     if (!catalogue) return failure(editorIssue);
     if (readOnly) {
       // The search input temporarily holds the query. The preview only needs
       // the exact catalogue entry and the unchanged production fields.
-      const lookup = parseEditor(owned);
-      if (!lookup || !sameFields(lookup.state, {...initial.state, model: lookup.state.model})) return failure('catalogue-fields');
+      const current = parseEditor(owned, factorySelection);
+      if (current?.doc !== initial.doc || !visible(catalogue.option)
+        || exact(find(current.doc, dropdownSelector)) !== catalogue.dropdown
+        || !sameFields(current.state, {...factorySelection.state, model: catalogue.model})) return failure('catalogue-fields');
       if (!await closeEditor(owned)) return failure('editor-close');
       owned = null;
-      if (lookup && (viewKey() !== originalView || lineTarget()?.code !== initial.state.code)) return failure('order-scope');
-      return {ok: true, before: initialProtected, model: catalogue.model, afterCode: expectedCode(initial.state, catalogue.model)};
+      if (!unchangedLine(initial.state)) return failure('order-scope');
+      return {ok: true, before: {...initialProtected, factory: factorySelection.state.factory},
+        model: catalogue.model, afterCode: expectedCode(initial.state, catalogue.model)};
     }
     const selected = await selectModel(owned, catalogue);
     if (!selected) return failure(editorIssue);
