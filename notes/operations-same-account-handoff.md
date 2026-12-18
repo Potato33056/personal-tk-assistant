@@ -1,5 +1,18 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-clock-reference"></a>
+
+## 2026-12-18 · 09、10、40、43、128、129 的原包计时对照
+
+只从本地极光 3.3.2 恢复目录加载以下独立函数。测试时注入模拟时间、店铺和内存存储，不加载扩展、登录或访问商家。与[双机模拟店第一轮](#ops-two-hosts)分开记录。以下结果不能证明极光服务器如何保存历史或决定授权。
+
+| 原包模块 | 验收方式 | 核对结果 |
+| --- | --- | --- |
+| `project/background/shopHealth__background__TBfBl.js` | [定时和开关](../tests/operations-sync.test.mjs)使用[模拟依赖](../tests/fixtures/operations-health-clock.mjs)。原函数在预约读取时停下，星轨继续走模拟回执。 | 首次及周期均为 900 分钟，已有定时器沿用。健康统计开关两种状态均满 6 小时重查，刷新失败保留原检查时间。先查开关再判断是否已满 15 小时。手动同步另行计时。 |
+| `modules/be82cd4e40ea18ff6f83.js` 及 `project/common/tiktokRequestPacing__background__atc4f.js` | [七组分项](../tests/operations-summary-clock-parity.test.mjs)使用同一组已归一化的模拟输入，比较读取顺序、非空上报内容、观察时间和每组独立时钟。 | 一轮共用一个观察时间。有效空结果记成功但不发空值，零分照常上报。各组自成功起分别满 15 小时到期。普通失败按 5、15、30、60 分钟重试，继续失败仍等 60 分钟。限流只暂停当前及尚未读取的到期分项。 |
+
+星轨服务另存失败回执，不带替换值。上传结果不明时不重发为失败值。对照只验已确认行为，不以模拟结果确定极光的私服规则。见[测试范围](ui-acceptance-checklist.md#ops-clock-reference)。
+
 <a id="ops-legacy-order-practice"></a>
 
 ## 2026-12-18 · R31 双行旧单练习

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-18 · 总表 02、07、17、29、33。** [原包计时函数对照](operations-same-account-handoff.md#ops-clock-reference)核对 09、10、40、43、128、129。六个新用例与原包结果一致。真实时长和跨机证据另计。
+
 **2026-12-18 · 总表 17、19、27、29、30、32、33 的整合体验。** [双行旧单练习](operations-same-account-handoff.md#ops-legacy-order-practice)沿用 R31 商品工作台的匹配、保存与待补齐流程。单文件离线演练，不动七张原样例或业务分支。未改变 206 项统计。
 
 **2026-12-18 · 总表 17、19、27、29、30、32、33。** [R31 启动入口修订](operations-same-account-handoff.md#ops-preview-navigation)从工作台直达已登录的本机模拟网站，保留主动插件登录和退出边界。补充入口不覆盖原文件。记录工作台的新只读观察 5b6aec7，程序与 522921a 一致。

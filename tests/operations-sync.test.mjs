@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createOperationsBridge} from '../src/operations-bridge.js';
+import {healthReference, originalHealthClock} from './fixtures/operations-health-clock.mjs';
 import {HEALTH_SYNC_INTERVAL, healthSyncBatches, operationsShopKey, operationsSnapshot, mergeOperationsSnapshot} from '../src/operations-model.js';
 
 const sixHours = 6 * 60 * 60 * 1000;
@@ -9,7 +10,7 @@ const seller = {
   region: 'US', origin: 'https://seller-us.tiktok.com'
 };
 
-function fixture(t) {
+function fixture(t, startup) {
   const app = {url: 'chrome-extension://fixture/app.html', tab: {id: 1, url:seller.origin}};
   const page = {url: seller.origin, frameId: 0, documentId: 'test', tab: {id: 1}};
   const account = {username: 'owner', origin: 'https://fixture.invalid', credential: 'session-1'};
@@ -22,9 +23,9 @@ function fixture(t) {
   let alarm;
   const chrome = {
     storage: {local: storage(local), session: storage({})},
-    runtime: {getURL: () => app.url},
+    runtime: {getURL: () => app.url, onStartup:startup?.listener},
     webNavigation: {getFrame: async () => page},
-    alarms: {onAlarm: {addListener: callback => {alarm = callback;}}}
+    alarms: {...startup?.alarms, onAlarm: {addListener: callback => {alarm = callback;}}}
   };
   const state = {
     shop: {...seller}, enabled: true, time: 1_800_000_000_000,
@@ -513,4 +514,73 @@ test('43: a late disabled start cannot supersede a newer settings change', async
   f.start = null;
   assert.equal((await f.auto()).saved, true);
   assert.equal(f.settings, 1);
+});
+
+test('09/10/40: v3.3.2 reuses an existing alarm and otherwise creates one with both 900-minute fields', healthReference, async t=>{
+  const current=[], original=[];
+  let activate, registrations=0;
+  const f=fixture(t,{
+    listener:{addListener(fn){activate=fn;}},
+    alarms:{get:async()=>current[0],create:async(_,spec)=>current.push(spec)}
+  });
+  const alarm={
+    onAlarm:{addListener(){registrations++;}},
+    get(_,reply){reply(original[0]);},
+    create(_,spec){original.push(structuredClone(spec));}
+  };
+  const ref=originalHealthClock(f,alarm);
+  assert.deepEqual(ref.periods,[sixHours,sixHours,HEALTH_SYNC_INTERVAL]);
+  for(let n=0;n<2;n++){
+    ref.register();
+    activate();
+    await new Promise(resolve=>setImmediate(resolve));
+  }
+  assert.equal(registrations,1);
+  assert.deepEqual(original,[{delayInMinutes:900,periodInMinutes:900}]);
+  assert.deepEqual(current,original);
+  originalHealthClock(f,alarm).register();
+  assert.equal(registrations,2);
+  assert.equal(original.length,1);
+  assert.equal(f.starts,0);
+});
+
+test('09/10/40/43: v3.3.2 checks a six-hour setting before the fifteen-hour interval and resets on manual sync',healthReference,async t=>{
+  const f=fixture(t), ref=originalHealthClock(f);
+  const {origin,username}=f.account;
+  const setting='operationsHealth:'+JSON.stringify([origin,username]);
+  const key='operationsSync:'+JSON.stringify([origin,username,seller.bindingKey,seller.sellerId,seller.region]);
+  async function compare(expected,force=false){
+    const original=await ref.probe(force);
+    const response=await (force?f.manual():f.auto());
+    assert.equal(original,expected);
+    assert.equal(response.saved?f.local[key].nextSyncAt:response.skipped,original);
+    assert.equal(f.settings,ref.lookups());
+    assert.equal(f.local[setting]?.checkedAt,ref.checkedAt());
+  }
+  f.enabled=false;
+  await compare('disabled');
+  f.enabled=true;
+  f.time+=sixHours-1;
+  await compare('disabled');
+  f.time++;
+  const due=f.time+HEALTH_SYNC_INTERVAL;
+  await compare(due);
+  f.time+=sixHours-1;
+  await compare('interval');
+  f.time++;
+  f.settingsError=500;
+  await compare('interval');
+  await compare('interval');
+  f.settingsError=0;
+  f.enabled=false;
+  await compare('disabled');
+  f.enabled=true;
+  f.time=due-1;
+  await compare('interval');
+  f.time++;
+  await compare(f.time+HEALTH_SYNC_INTERVAL);
+  f.time+=1;
+  await compare(f.time+HEALTH_SYNC_INTERVAL,true);
+  await compare('interval');
+  assert.equal(f.reads,3);
 });

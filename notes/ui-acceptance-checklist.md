@@ -4,6 +4,14 @@
 
 本页是实施后的验收模板。复制适用项到本次模块记录，填入实际证据。下面的预期结果不代表已经通过。纯文档更新只核对内容、引用、图稿与改动范围。设计图不能替代插件实测，模拟回执和真实平台结果分开记录。
 
+<a id="ops-clock-reference"></a>
+
+## 2026-12-18 · 计时函数和原包逐组对照
+
+运营中心分支使用 `node --test --test-reporter=spec --test-concurrency=3 tests/*.test.mjs`，1,513 个用例通过，失败及跳过均为零。`operations-sync`、`operations-summary-sync` 和 `operations-summary-clock-parity` 复查 43 个用例通过，包含六个新增原函数对照。未配置 v3.3.2 原包的设备会明确跳过原包对照。
+
+核对 6 小时及 15 小时到期前 1 毫秒和到期值。分别令七组中的每一组触发限流，跳过仍在成功期内的组，恢复后仅复查该次延迟的部分。另验普通失败五次、成功重置、上报无回执和手动重置。日志在本机 `reports/ops-1216-paired/full-metrics-pair.log`、`clock-ref-125.log`。仅验时钟及回执，未改外观、业务代码或设备时间。双机真实计时不并入本组。见[原包定位](operations-same-account-handoff.md#ops-clock-reference)。
+
 <a id="ops-legacy-order-practice"></a>
 
 ## 2026-12-18 · R31 双行旧订单离线练习
