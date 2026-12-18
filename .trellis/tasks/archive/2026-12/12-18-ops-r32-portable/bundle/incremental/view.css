@@ -1,0 +1,53 @@
+html,body.patch{min-height:100%;height:auto;overflow:visible}
+.patch {overflow-wrap:anywhere;line-height:1.65}
+.patch [hidden]{display:none!important}
+.patch :is(main,header>.row){width:min(850px,100% - 2 * var(--xg-gutter));margin-inline:auto}
+.patch main{padding-block:clamp(20px,5vw,48px) 2rem}
+.patch header{background:var(--nav);color:var(--nav-text);padding-block:15px;font-size:13px}
+.patch .brand{color:#fff;font-size:19px;font-weight:700}
+.patch :is(.row,.brand,.options,.actions,label,ol,ol li){display:flex;align-items:center;gap:var(--xg-row-pad);flex-wrap:wrap}
+.patch .row{justify-content:space-between}
+.patch label{gap:6px;color:var(--muted)}
+.patch .options{font-size:13px}
+.patch main>p,.patch aside p,.patch .pane>p,.patch #after p{color:var(--muted);margin-top:6px}
+.patch section,.patch aside{margin-top:var(--xg-gutter);border:1px solid var(--line);border-radius:var(--xg-panel-radius);background:var(--surface)}
+.patch ol{margin:0;list-style:none;gap:var(--xg-gap);padding:var(--xg-row-pad) var(--xg-pad);border-bottom:1px solid var(--line)}
+.patch ol li{font-weight:600;color:var(--muted);gap:8px}
+.patch ol li+li::before{content:"";width:44px;height:1px;background:var(--control-line);margin-right:6px}
+.patch ol b{display:grid;place-items:center;background:var(--xg-neutral-wash);border-radius:50%;width:24px;height:24px;font-size:13px}
+.patch ol [aria-current="step"]{color:var(--accent)}
+.patch ol [aria-current="step"] b {background:var(--accent);color:var(--on-accent)}
+.patch ol .done{color:var(--good)}
+.patch ol .done b{background:var(--xg-good-wash)}
+.patch .pane,.patch aside{padding:var(--xg-pad)}
+.patch .pane h2{font-size:18px}
+.patch .pane #filename {font-size:13px;color:var(--ink)}
+.patch #status:not(:empty){margin-top:var(--xg-row-pad);color:var(--muted)}
+.patch #status[data-kind=ready]{color:var(--good)}
+.patch #status[data-kind=error]{color:var(--danger)}
+.patch .progress {flex-wrap:nowrap;gap:16px;margin-top:var(--xg-gap);font-variant-numeric:tabular-nums;color:var(--accent)}
+.patch progress {flex:1 1 0;min-width:0;accent-color:var(--xg-progress)}
+.patch #pct {flex:0 0 auto;white-space:nowrap;min-width:4ch;text-align:right}
+.patch .actions {margin-top:var(--xg-gap)}
+.patch .actions #save{order:-1;display:inline-flex;align-items:center;background:var(--xg-button-bg);color:var(--xg-button-text);padding:var(--xg-control-padding) 14px;min-height:var(--xg-control-height);border-radius:var(--radius);font-weight:600;text-decoration:none}
+.patch .actions #save:hover{background:var(--xg-button-hover)}
+.patch :is(summary,a):focus-visible {outline:2px solid var(--accent);outline-offset:4px}
+.patch #after,.patch details{margin-top:var(--xg-gap);border-top:1px solid var(--line);padding-top:var(--xg-row-pad)}
+.patch #after strong{color:var(--ink)}
+.patch aside h2{font-size:15px}
+.patch aside{font-size:13px}
+.patch summary{color:var(--accent);cursor:pointer}
+.patch code{font-size:12px;user-select:all}
+.patch ul{margin:10px 0;padding-left:1.5em}
+@media(max-width:560px){
+ .patch :is(main,header>.row){width:calc(100% - 24px)}
+ .patch ol{padding:12px 10px;justify-content:space-between;gap:6px;font-size:12px}
+ .patch ol li{gap:4px}
+ .patch ol li+li::before{display:none}
+ .patch ol b{width:19px;height:19px;font-size:11px}
+ .patch .pane,.patch aside{padding:14px}
+ .patch main>p,.patch .pane>p{font-size:13px}
+ .patch .pane h2{font-size:16px}
+ .patch header{font-size:12px}
+ .patch .options select{padding-inline:8px}
+}

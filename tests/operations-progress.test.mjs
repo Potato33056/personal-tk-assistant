@@ -8,11 +8,14 @@ import {openItems,renderOpen} from '../tools/operations-open.mjs';
 const note=name=>readFileSync(new URL('../notes/operations-'+name+'.md',import.meta.url),'utf8');
 const first=note('phase1-progress'),added=note('inventory-items'),index=note('inventory');
 
-test('release markers stay within the requested history, including an R31 source rebuild',()=>{
+test('release markers stay within the requested history, including R31 and R32 source rebuilds',()=>{
   const base=['a08d080','b36d8e9','59ff74c'];
   const labels=history=>releaseHistory(history).map(row=>row[0]).slice(3);
   assert.deepEqual(labels(['f631cfc47bd66d51a5b1eb079040e7ce70d91f39','f46b921','6652986',...base]),['R29','R30']);
   assert.deepEqual(labels(['4a02221','f631cfc','f46b921','6652986',...base]),['R29','R30','R31']);
+  const prior=['4a02221','f631cfc','f46b921','6652986',...base];
+  assert.deepEqual(labels(['f3e28fc',...prior]),['R29','R30','R31']);
+  assert.deepEqual(labels(['f023e34','f3e28fc',...prior]),['R29','R30','R31','R32']);
   assert.deepEqual(labels(['ec815c5','f46b921','6652986',...base]),['R29','R30']);
   assert.throws(()=>releaseHistory(base),/R8/);
   assert.throws(()=>releaseHistory(['1234567','a08d080','59ff74c']),/R7/);

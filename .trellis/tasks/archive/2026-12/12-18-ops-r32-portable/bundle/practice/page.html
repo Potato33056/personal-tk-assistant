@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<!--POLICY-->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>旧订单匹配练习 · 星轨 R32</title>
+<!--STYLE-->
+</head>
+<body class="practice">
+<header class="brandbar">
+  <div class="bar">
+    <div class="brand"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 28 28" fill="none">
+      <path d="M14 1.5C15.8 10.4 17.6 12.2 26.5 14 17.6 15.8 15.8 17.6 14 26.5 12.2 17.6 10.4 15.8 1.5 14 10.4 12.2 12.2 10.4 14 1.5Z" fill="currentColor"/>
+    </svg>星轨<span>商品工作台</span></div>
+    <span class="offline">离线练习 · R32</span>
+  </div>
+</header>
+<main>
+  <div class="bar head">
+    <div><h1>旧订单匹配练习</h1><p>只改本页的模拟数据。不会连接多鸿，也不会推单。刷新可重新开始。</p></div>
+    <div class="bar tools">
+      <label>主题<select id="theme"><option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option></select></label>
+      <label>密度<select id="density"><option value="standard">标准</option><option value="compact">紧凑</option></select></label>
+      <button type="button" id="reset">重新练习</button>
+    </div>
+  </div>
+  <div class="cases" role="group" aria-label="选择订单样例">
+    <button type="button" data-case="1" aria-pressed="true">双行旧订单</button>
+    <button type="button" data-case="2" aria-pressed="false">旧编码尾号 -07</button>
+  </div>
+  <section class="steps" aria-label="操作进度">
+    <ol><li><i>1</i>匹配工厂和型号</li><li><i>2</i>核对并保存</li><li><i>3</i>查看待补齐项</li></ol>
+    <div role="status" aria-atomic="true" id="help">
+      <h2 id="action">正在准备本机样例</h2><p id="reason">请使用新版 Edge 或 Chrome 浏览器打开此文件。</p>
+    </div>
+  </section>
+  <div role="alert" id="error" hidden></div>
+  <section class="dh-desk is-native" aria-label="样例订单" aria-busy="true" id="desk"></section>
+  <section id="finish" hidden tabindex="-1" aria-labelledby="done">
+    <h2 id="done">两行都要分别补齐</h2>
+    <p>还需核对材质、颜色和图片名称。这里没有真实商品资料，练习到此结束。</p>
+    <div id="next"></div>
+  </section>
+  <aside>
+    <div id="pair-note">
+      <h2>为什么两行都写着 White-2，型号却不同？</h2>
+      <p>看每行的购买属性。第一行是 iPhone 15，第二行是 iPhone 14 Pro。同一订单共 3 件，不能直接把第一行的型号套给第二行。</p>
+    </div>
+    <div id="suffix-note" hidden>
+      <h2>为什么要重新匹配尾号 07？</h2>
+      <p>样例的原编码被拆进了两个输入框。工厂恰好是前 19 位，型号恰好是 07，材质、颜色和图片都为空。07 是原编码的尾号，购买属性写的是 iPhone 17 Pro Max。</p>
+      <p>本例的模拟目录只有一家工厂，且只有一个准确型号。已有其他资料、工厂或型号无法唯一确认时，不能直接照这个结果填写。</p>
+    </div>
+    <p>这里的工厂编号只来自测试样例。处理实际订单时，请以对应订单的工厂和在售型号为准。结果不明确时先查回执，避免重复提交。</p>
+  </aside>
+</main>
+<!--SCRIPT-->
+</body>
+</html>

@@ -1,7 +1,7 @@
 // Build a stand-alone, read-only comparison from the two committed inventories.
 // Release points use the package sources. R30 uses the commit containing
 // the service overlay and its reproducible two-branch build instructions.
-// R31 uses the operations parent of the packaged workbench merge.
+// Starting with R31 the anchor is the operations parent of the packaged workbench merge.
 import {execFileSync} from 'node:child_process';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
@@ -38,6 +38,7 @@ const releases=[
   ['R29','6652986',142,'补查同一商品的多张有效工单，核对退款金额及币种、断开账号后迟到的报表和视频。'],
   ['R30','f46b921',145,'运营中心与新版商品工作台整合。两台电脑复验同步提示、混选忽略和四份绑定五个站点。原包内的历史清单保留 R29 时点。'],
   ['R31','f631cfc',145,'本机离线包双击打开运营中心和商品工作台。已复核双行旧单的匹配、取消、逐行保存和升级回退。工作台修复不额外计入 206 项。'],
+  ['R32','f3e28fc',145,'双击体验保留工作台直达。核对多鸿旧编码尾号和双行旧单。原包计时函数对照已通过，实体机到期结果按观察时间另记。'],
 ];
 function ensure(ok,reason){if(!ok)throw new Error(reason);}
 function plain(value){
