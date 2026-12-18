@@ -27,7 +27,7 @@ function markup(row,{offers}){
     ${offers.length?`<ul tabindex="0" aria-label="模拟国内货源">${details}</ul>`:'<p role="status">本机没有这件商品的同款样例。</p>'}`;
 }
 
-export function sourcePanel(form,{request,expired}){
+export function sourcePanel(form,{request,expired,preview}){
   const panel=document.createElement('div');
   panel.className='selection-sources';
   panel.popover='auto';
@@ -73,6 +73,7 @@ export function sourcePanel(form,{request,expired}){
         button.innerHTML=label(row);
       }
       body.innerHTML=markup(row,data);
+      if(preview)body.querySelectorAll('li a').forEach((link,i)=>preview(link,row,data.offers[i]));
     }catch(err){
       if(!active(entry))return;
       if(err.status===401){dismiss();return expired();}

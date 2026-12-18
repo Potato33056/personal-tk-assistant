@@ -1,4 +1,8 @@
 /* Selection uses the web workspace's controls, theme and density. */
+main.operations.selection-embed {
+  padding: min(16px,var(--xg-gutter,16px));
+  min-width: 0;
+}
 .operations .selection-page {
   display: grid; gap: var(--web-gap); grid-template-columns: minmax(0,1fr);
   min-width: 0; margin: 0; container: selection / inline-size;

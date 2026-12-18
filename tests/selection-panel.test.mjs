@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {rankingUrl,rankingMessage,domesticImage,domesticUrl,domesticThumbnail} from '../src/selection-panel.js';
+import {validSelectionInput} from '../src/selection-sample.js';
+
+test('175/176/179: local selection forwards only the expected fields of three fixture actions',()=>{
+  const site={site:'TH'},item={...site,id:'demo-03'},favorite={...item,marked:true,revision:1};
+  for(const [path,input] of [['selection/list',site],['selection/sources',item],['selection/favorite',favorite]]){
+    assert.ok(validSelectionInput(path,input));
+    for(const bad of [null,{},[],{...input,site:'th'},{...input,site:['TH']},{...input,credential:'x'},{...input,url:'https://other.invalid'}])
+      assert.equal(validSelectionInput(path,bad),false);
+  }
+  for(const path of ['selection/export','selection/../logout','login','shops/unbind','selection/list?site=TH'])
+    assert.equal(validSelectionInput(path,site),false);
+  for(const revision of [-1,null,'1',0.5,Number.MAX_SAFE_INTEGER+1])assert.equal(validSelectionInput('selection/favorite',{...favorite,revision}),false);
+  assert.equal(validSelectionInput('selection/sources',{...item,id:'seller-99'}),false);
+});
 
 const origin='https://vi.91jiguang.com',image='https://images.example.invalid/photo.png?a=1&b=2#id';
 

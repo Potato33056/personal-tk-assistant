@@ -157,6 +157,28 @@ test('176: expiry during a selection favorite write leaves both sites at the old
   assert.deepEqual(await list(),[{site:'TH',item:first.id,marked:false,revision:2},...before]);
 });
 
+test('85/175/176: a replaced or expired plugin session cannot change a website favorite',async t=>{
+  const f=await setup(t,{origin:'http://127.0.0.1:18442',selectionSamples:true,selectionEmbed:true});
+  const before={site:'JP',id:'demo-08',revision:0,marked:true};
+  const route='device/selection/favorite';
+  const read=async()=>(await f.request('selection/list',f.web,{site:before.site})).data.items.find(r=>r.id===before.id);
+  for(const sql of ['INSERT INTO operations_sample_favorites','UPDATE operations_sample_favorites']){
+    await f.expires(route,f.original,before,sql);
+    assert.equal((await read()).revision,0);
+  }
+  await f.request('selection/favorite',f.web,before);
+  const after={...before,revision:1,marked:false};
+  await f.request(route,f.original,before,409);
+  await f.expires(route,f.original,after,'UPDATE operations_sample_favorites');
+  await f.late(route,f.original,after,()=>f.device(f.id));
+  assert.equal((await read()).marked,true);
+  assert.equal((await read()).revision,1);
+  const fresh=await f.device(f.id);
+  await f.request(route,fresh,after);
+  assert.equal((await read()).marked,false);
+  assert.equal((await read()).revision,2);
+});
+
 test('128/129/156/158: late product batches preserve count, sequence and the pending reservation',async t=>{
   const f=await setup(t);
   await f.send('shops/bind',{shop});

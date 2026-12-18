@@ -1,6 +1,4 @@
-import {operationsEscape as e} from '../src/operations-ui.js';
-import {priceText,yuanText} from './web-selection-model.js';
-import {fenText} from './web-selection-source-model.js';
+import {sampleDetail} from './web-selection-detail.js';
 import {preloaded,sampleQuotes} from './selection-quotes.mjs';
 import {categoryMenus} from './web-selection-menus.js';
 import {hasSelectionPath} from './web-selection-tree.js';
@@ -95,21 +93,7 @@ export async function selectionSamples(db){
     const p=item(site,id);
     const source=offer&&sampleQuotes(p).offers.find(entry=>entry.id===offer);
     if(offer&&!source)fail(404,'模拟货源不存在。');
-    const title=source?.name||p.title;
-    const price=source?'拿货 '+fenText(source.buy)+' · 成本 '+fenText(source.cost)+' · 利润 '+fenText(source.profit):
-      priceText(p)+' · '+yuanText(p.yuan);
-    return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-      <meta name="viewport" content="width=device-width,initial-scale=1">
-      <title>${e(title)} · 星轨模拟商品</title>
-      <link rel="stylesheet" href="/ui-theme.css"><link rel="stylesheet" href="/app.css">
-      <link rel="stylesheet" href="/operations-workspace.css"><link rel="stylesheet" href="/web-selection.css">
-      <script type="module" src="/web-selection-preview.js"></script></head>
-      <body><main class="operations"><article class="ops-panel selection-sample-preview">
-        <small>星轨 · ${source?'本机模拟货源':'本机模拟商品'} · ${e(site)}</small><h1>${e(title)}</h1>
-        <p>${e(p.shop)} · ${e(p.id)}</p>
-        <strong>${e(price)}</strong>
-        <p>本机选品演示，未连接 1688 或打开实际商品。金额仅为样例。</p>
-      </article></main></body></html>`;
+    return sampleDetail(p,source);
   };
   return {read,favorite,preview,sources};
 }

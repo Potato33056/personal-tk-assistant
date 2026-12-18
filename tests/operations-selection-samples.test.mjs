@@ -13,11 +13,14 @@ const ui={key:'sales',descending:true,size:10,page:1};
 
 for(const [mode,options] of [['no opt-in',{origin}],['no fixture',{...enabled,fixtureMode:false}],['non-loopback',{selectionSamples:true}]]){
   test('176: no sample routes or claims with '+mode,async t=>{
-    const f=await fixture(t,options),web=await f.website();
+    const f=await fixture(t,{...options,selectionEmbed:true}),web=await f.website(),device=await f.device();
     assert.equal(Object.hasOwn((await f.request('overview',web)).data,'selectionSample'),false);
     await f.request(query,web,{site:'TH'},404);
     await f.request(write,web,star,404);
     await f.request('selection/sources',web,{site:'TH',id:'demo-01'},404);
+    await f.request('device/selection/list',device,{site:'TH'},404);
+    await f.request('device/selection/favorite',device,star,404);
+    await f.request('device/selection/sources',device,{site:'TH',id:'demo-01'},404);
     assert.equal((await f.db.query("SELECT to_regclass('operations_sample_favorites') AS present")).rows[0].present,null);
   });
 }

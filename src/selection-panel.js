@@ -1,5 +1,6 @@
 // v3.3.2 SelectionCollectionEmbed and DomesticMatchDrawer. Only the region
 // is sent to the ranking page. This is not the seller's native ranking tool.
+import {mountSampleRanking} from './selection-sample.js';
 const rankingOrigin='https://vi.91jiguang.com';
 
 export function rankingUrl(region) {
@@ -58,9 +59,16 @@ export function rankingPanel(page,esc) {
 
 export function mountRankingPanel(host,region,openMatch) {
   if(!host||region===null)return;
+  const url=rankingUrl(region);
+  const standard=()=>mountOriginal(host,url,openMatch);
+  if(globalThis.chrome?.runtime?.id)return mountSampleRanking(host,new URL(url),standard);
+  return standard();
+}
+
+function mountOriginal(host,url,openMatch){
   const status=host.querySelector('[role=status]');
   const frame=document.createElement('iframe');
-  frame.src=rankingUrl(region);
+  frame.src=url;
   frame.title='销量榜单';
   frame.allow='clipboard-write';
   frame.referrerPolicy='no-referrer';

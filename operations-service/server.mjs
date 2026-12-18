@@ -345,7 +345,7 @@ async function csvBindings(db,page,params,digest,at) {
   return JSON.stringify(rows);
 }
 
-export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false, csvSample, sampleSheetKeys, previewCatalog}) {
+export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false, selectionEmbed = false, csvSample, sampleSheetKeys, previewCatalog}) {
   await db.exec(schema);
   const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
   if(localMarkers)await db.exec(markerSchema);
@@ -356,6 +356,7 @@ export async function createOperationsService({db, webOrigin, username, password
   const sheetSites=localMarkers&&!localCsv&&Array.isArray(sampleSheetKeys)&&sampleSheetKeys.length?
     new Set(sampleSheetKeys):null;
   const selection=localMarkers&&selectionSamples===true?await createSelectionSamples(db):null;
+  const embeddedSelection=!!selection&&selectionEmbed===true;
   const penalty=localMarkers&&Array.isArray(penaltySamples)&&penaltySamples.length?
     (await import('./penalty-samples.mjs')).createPenaltySamples(penaltySamples,now):null;
   const campaigns=localMarkers&&adsSamples===true?initialCampaigns(now()):null;
@@ -393,7 +394,7 @@ export async function createOperationsService({db, webOrigin, username, password
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-intro-globe','web-intro-land',
       'web-selection','web-selection-tree','web-selection-th','web-selection-menus','web-ads','web-violation-groups','web-violation-advice',
-      'web-selection-model','web-selection-list','web-selection-preview',
+      'web-selection-model','web-selection-list','web-selection-preview','web-selection-detail',
       'web-selection-source-model','web-selection-sources',
       'web-advertising','web-ad-model','web-ad-chart','web-ad-connections',
       'web-ad-batch-model','web-ad-batch',
@@ -410,6 +411,10 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
   ].map(async ([route, file, type]) => [route, {data: await readFile(new URL(file, import.meta.url)), type}])));
   const localSuite=localMarkers&&localPublishing&&selection&&campaigns&&sheetSites&&typeof previewCatalog==='function';
+  if(embeddedSelection) {
+    assets.set('/web-selection-embed.js',{type:'text/javascript; charset=utf-8',
+      data:await readFile(new URL('./web-selection-embed.js',import.meta.url))});
+  }
   if(localSuite){
     const shell=assets.get('/');
     shell.data=Buffer.from(shell.data.toString()
@@ -487,7 +492,7 @@ export async function createOperationsService({db, webOrigin, username, password
       ON CONFLICT (id) DO UPDATE SET digest = EXCLUDED.digest, expires_at = EXCLUDED.expires_at`,
       [id, hash(credential), username, stamp, stamp + deviceSessionLifetime]);
     if (browserId) await cancelDeviceReads(tx, id);
-    return {credential, username};
+    return {credential, username,...(embeddedSelection?{selectionSample:true}:{})};
   }
 
   const handle = async (req, res) => {
@@ -498,6 +503,26 @@ export async function createOperationsService({db, webOrigin, username, password
     try {
       if (tls && req.headers.host?.toLowerCase() !== authority) throw fail(421, '请使用星轨运营中心配置的 HTTPS 地址。');
       const {pathname} = new URL(req.url, webOrigin);
+      // Only this empty, loopback-only shell can be framed. It never reads
+      // website cookies. The extension handles the three sample operations.
+      if (embeddedSelection && req.method==='GET' && pathname==='/embed/tiktok-selection') {
+        const params=new URL(req.url,webOrigin).searchParams;
+        if (req.headers.host!==authority || params.size!==2 ||
+            !/^[A-Z]{2}$/.test(params.get('country')||'') || params.get('scroll')!=='inner')
+          throw fail(400,'请从星轨销量榜单打开。');
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+          'Referrer-Policy':'no-referrer',
+          'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'self' chrome-extension:; form-action 'none'"});
+        return res.end(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>销量榜单 · 星轨本机模拟</title>
+          <link rel="stylesheet" href="/ui-theme.css"><link rel="stylesheet" href="/app.css">
+          <link rel="stylesheet" href="/operations-workspace.css"><link rel="stylesheet" href="/web-layout.css">
+          <link rel="stylesheet" href="/web-selection.css"><script type="module" src="/web-selection-embed.js"></script>
+          </head><body><main class="operations selection-embed">
+            <div id="workspace" class="operations-workspace">请从星轨插件的销量榜单打开。</div>
+          </main></body></html>`);
+      }
       if (req.method === 'GET' && assets.has(pathname)) {
         const asset = assets.get(pathname);
         res.writeHead(200, {'Content-Type': asset.type, 'Cache-Control': 'no-cache',
@@ -642,9 +667,12 @@ export async function createOperationsService({db, webOrigin, username, password
         }));
       }
       const input = await body(req);
-      if(selection&&pathname==='/api/v1/selection/list')return await replyRead(selection.read(input));
-      if(selection&&pathname==='/api/v1/selection/sources')return await replyRead(selection.sources(input));
-      if(selection&&pathname==='/api/v1/selection/favorite')return json(200,await saveWithSession(tx=>selection.favorite(tx,input)));
+      if(selection&&(!deviceRoute||embeddedSelection)) {
+        const endpoint=deviceRoute?'/api/v1/device/selection/':'/api/v1/selection/';
+        if(pathname===endpoint+'list')return await replyRead(selection.read(input));
+        if(pathname===endpoint+'sources')return await replyRead(selection.sources(input));
+        if(pathname===endpoint+'favorite')return json(200,await saveWithSession(tx=>selection.favorite(tx,input)));
+      }
       if(penalty&&['/api/v1/device/penalty/query','/api/v1/device/penalty/details'].includes(pathname)) {
         return json(200,await db.transaction(tx=>penalty.run(tx,pathname.split('/').at(-1),input,deviceDigest)));
       }

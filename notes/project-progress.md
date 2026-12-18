@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-18 · 总表 17、18、33。** [插件销量榜与网页选品](operations-same-account-handoff.md#ops-ranking-panel)可共用本机模拟榜单、收藏和货源。无需额外登录网页即可预览样例。R33 之后的源码，未更新安装包和云端。仍为 146/206。
+
 **2026-12-18 · 总表 29、30。** [保证金退款、单笔汇率与同一时间更新](operations-same-account-handoff.md#ops-finance-pages)。退款重复后不多翻页，旧明细、标记和撤销会检查同一毫秒内的金额变化。仅本机模拟。完成 146/206，R33 后的源码。
 
 **2026-12-18 · 总表 14、30、32、33。** [R33 完整扩展更新与本机模拟](operations-portable-kit.md#r33-extension)。工作台整页匹配和备注筛选已并入扩展 0.2.118.33。R32 升级、回退和待核对任务保留通过。[分支与验收记录](operations-same-account-handoff.md#ops-r33-portable)。专项完成 146/206，长测留到最后。

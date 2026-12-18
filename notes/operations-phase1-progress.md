@@ -894,6 +894,14 @@ R17、R18 实测评分四档等待以及首屏七组指标。R20 从个人中心
 
 完成 146 项，未结 60 项。见[交接](operations-same-account-handoff.md#ops-finance-pages)和[验收](ui-acceptance-checklist.md#ops-finance-pages)。
 
+<a id="review-ranking-panel"></a>
+
+## 第一百一十二批 · 插件销量榜与网页选品
+
+在已开启联动的本机模拟服务中，销量榜按地区打开。插件和网页可互查收藏更新，同一编号在不同站点互不影响。旧页提交发生冲突时需先查询。插件只读取已登录会话的模拟商品和报价，新标签页能独立预览。未启用云端选品、导出或计次。
+
+完成 146 项，未结 60 项。见[交接](operations-same-account-handoff.md#ops-ranking-panel)和[验收](ui-acceptance-checklist.md#ops-ranking-panel)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

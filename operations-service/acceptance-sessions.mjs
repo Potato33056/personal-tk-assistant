@@ -108,6 +108,19 @@ test('04/85/159: a late site permission must not enable the next device session'
   assert.deepEqual((await status(f.paired)).data,{bound:true,productSite:true});
 });
 
+test('83/85/175/179: embedded reads require the same plugin login even if the website remains open',async t=>{
+  const f=await whileReading(t,{origin:'http://127.0.0.1:18703',selectionSamples:true,selectionEmbed:true});
+  for(const [route,input] of [['selection/list',{site:'MX'}],['selection/sources',{site:'MX',id:'demo-01'}]]){
+    const original=await f.device(f.id);
+    const result=await f.read('device/'+route,original,input,'FROM operations_devices',()=>f.device(f.id));
+    assert.equal(result.status,401);
+    const website=await f.request(route,f.web,input);
+    const linked=await f.request('device/'+route,f.paired,input);
+    assert.deepEqual(website.data,linked.data);
+    await f.request('device/'+route,f.web,input,401);
+  }
+});
+
 test('84/176/182/194/203: simulated selection, ad and video reads cannot finish after logout',async t=>{
   const f=await whileReading(t,{origin:'http://127.0.0.1:18703',publishSamples:true,adsSamples:true,selectionSamples:true});
   for(const [route,input,sql='FROM operations_sessions'] of [

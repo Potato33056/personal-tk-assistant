@@ -25,13 +25,13 @@ function rowMarkup(row,selected,blocked){
   </tr>`;
 }
 
-export function mountSelectionList(form,categories,applySort,{request,expired}){
+export function mountSelectionList(form,categories,applySort,{request,expired,preview}){
   const at=s=>form.querySelector(s),inputs=form.elements,scroll=at('.selection-scroll');
   const body=at('tbody'),empty=at('.selection-empty'),message=at('[data-selection-status]');
   const all=at('thead input[type=checkbox]'),count=at('.selection-pages span');
   const [prev,next]=form.querySelectorAll('.selection-pages button');
   const run=at('[type=submit]'),reset=at('[type=reset]'),exportButton=at('[data-selection-export]');
-  const chosen=new Set(),sources=sourcePanel(form,{request,expired});
+  const chosen=new Set(),sources=sourcePanel(form,{request,expired,preview});
   let rows=null,filter={},site='',version=0,busy=false,blocked=false;
   let index=1,key='sales',descending=true,view;
   form.classList.add('selection-sample');
@@ -60,6 +60,7 @@ export function mountSelectionList(form,categories,applySort,{request,expired}){
     const visible=new Set(view.items.map(row=>row.id));
     for(const id of chosen)if(!visible.has(id))chosen.delete(id);
     body.innerHTML=view.items.map(row=>rowMarkup(row,chosen.has(row.id),blocked||busy)).join('');
+    if(preview)body.querySelectorAll('a').forEach((link,i)=>preview(link,view.items[i]));
     prev.disabled=index<=1;next.disabled=index>=view.pages;
     empty.hidden=view.total>0;
     empty.textContent=rows===null?'暂无数据':'没有符合条件的模拟商品';
@@ -91,7 +92,7 @@ export function mountSelectionList(form,categories,applySort,{request,expired}){
       const data=await list(country);
       if(!fresh(current,country))return;
       site=country;rows=sources.merge(data);filter=criteria;index=1;blocked=false;chosen.clear();
-      inform('本机模拟 · 只显示样例。收藏保存在本机，关闭模拟服务后清空。');
+      inform(preview?'本机模拟 · 收藏与网页按站点共享，重新查询可查看更新。':'本机模拟 · 只显示样例。收藏按站点保存在本机，重新查询可查看更新。');
       paint();
     }catch(err){
       if(!fresh(current,country))return;

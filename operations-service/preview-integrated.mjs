@@ -17,7 +17,8 @@ const username='xinggui-local';
 const signature='xinggui-ops-isolated-preview-v1\n';
 const databaseName='本机模拟数据';
 const deviceRoutes=new Set(['login','handoff','logout','overview','health','product-flags','shops/status',
-  'shops/ignore','shops/unbind','products/risks'].map(s=>'/api/v1/device/'+s));
+  'shops/ignore','shops/unbind','products/risks','selection/list','selection/sources','selection/favorite']
+  .map(s=>'/api/v1/device/'+s));
 const guardMessage='本机整合包仅供模拟店使用，不能绑定或同步商家数据。';
 const unknown='本机模拟数据目录无法核对。已停止启动，请保留原目录并将整包解压到另一新目录。';
 
@@ -95,7 +96,7 @@ export async function launchSuite(base) {
           rows.some(row=>row.origin!==webOrigin||!plan.keys.includes(row.shop_key)))throw new Error(unknown);
     }
     const app=await createOperationsService({db,webOrigin,username,password,requireOwner:true,fixtureMode:true,
-      publishSamples:true,adsSamples:true,selectionSamples:true,sampleSheetKeys:plan.keys,
+      publishSamples:true,adsSamples:true,selectionSamples:true,selectionEmbed:true,sampleSheetKeys:plan.keys,
       previewCatalog:previewPictures(db,plan.keys)});
     if(first){
       await plan.populate(db);

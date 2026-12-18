@@ -17,6 +17,13 @@ const settingsLifetime = 6 * 60 * 60 * 1000;
 const unconfirmedStart = '未能确认同步请求，未读取店铺健康数据。';
 const unknownBinding = '未能确认授权状态，请先刷新列表核对。';
 const accountKey = connection => JSON.stringify([connection.origin, connection.username]);
+const localSelectionOrigin = origin => {
+  try {
+    const url=new URL(origin);
+    return url.origin===origin && ['http:','https:'].includes(url.protocol) &&
+      ['127.0.0.1','localhost','[::1]'].includes(url.hostname);
+  } catch {return false;}
+};
 const settingsKey = connection => 'operationsHealth:' + accountKey(connection);
 
 function syncKey(connection, shop) {
@@ -334,6 +341,9 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     if (!result?.username || !result.credential) throw new Error('登录未完成，请重新登录。');
     const previous = await storedSession();
     const next = {origin, credential: result.credential, username: result.username};
+    // Each explicit login gets a fresh UI generation. Never expose the
+    // device credential to the app or the embedded selection document.
+    if(result.selectionSample===true && localSelectionOrigin(origin)) next.selectionId=crypto.randomUUID();
     await chrome.storage.session.remove(websiteKey);
     await chrome.storage.local.set({[sessionKey]: next, [browserKey]: browserId, [loginKey]: {origin, username: result.username}});
     await chrome.storage.local.remove('operationsDevice');
@@ -475,6 +485,19 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       return null;
     }
     const connection = await storedSession();
+    if (message.type === 'OPERATIONS_SELECTION') {
+      const active=connection?.selectionId && localSelectionOrigin(connection.origin) &&
+        sender.id===chrome.runtime.id && (sender.frameId===0 || sender.tab?.url?.startsWith(connection.origin+'/'));
+      if(message.action==='open')return active?{origin:connection.origin,selectionId:connection.selectionId}:null;
+      if(!active || message.selectionId!==connection.selectionId)
+        throw Object.assign(new Error('本机选品登录已变化，请重新打开销量榜单。'),{status:401});
+      if(!['list','sources','favorite'].includes(message.action)||!message.input||typeof message.input!=='object')
+        throw new Error('不支持此选品操作。');
+      const data=await request(connection,'selection/'+message.action,message.input);
+      assertCurrentSession(connection,await storedSession());
+      if(data?.sample!==true||data.site!==message.input.site)throw new Error('请重新查询当前站点。');
+      return data;
+    }
     if (message.type === 'OPERATIONS_CONNECTION') {
       const profile = connection || (await chrome.storage.local.get(loginKey))[loginKey];
       return {authenticated: Boolean(connection), origin: profile?.origin || '', username: profile?.username || ''};
