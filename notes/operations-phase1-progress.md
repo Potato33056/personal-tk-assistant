@@ -840,6 +840,16 @@ R17、R18 实测评分四档等待以及首屏七组指标。R20 从个人中心
 
 完成 145 项，未结 61 项。见[交接](operations-same-account-handoff.md#ops-two-hosts)和[验收](ui-acceptance-checklist.md#ops-two-hosts)。
 
+<a id="review-metrics-observed"></a>
+
+## 第一百零六批 · 跨机写入顺序和观察时间
+
+两台实体电脑对同一模拟店先后写入。泰国店先保存商品数 23 和回款 17.7500 THB，迟到的失败回执没有覆盖这两项。第二台刷新仅更新数量，限流满一小时再补读资金、健康分和违规。美国店四次读取表现分失败，原成功分值和观察时间保持不变。同轮七组共用观察时间，数量单独计时。129 原包可见范围完成，原服务的保留、修正和去重仍列 94、154。128 最后一档重试移至最终验收。
+
+完成 146 项，未结 60 项。见[交接](operations-same-account-handoff.md#ops-metrics-observed)和[验收](ui-acceptance-checklist.md#ops-metrics-observed)。
+
+**2026-12-18 更新。** 用户要求长测统一留到最终验收。已停止本轮所有计时与临时服务。09、10、40、41、43 和增补 128 保留待验证。[最终验收安排](ui-acceptance-checklist.md#ops-metrics-observed)列出各项已验范围，之前各批次的等待时间仅作历史记录。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |
