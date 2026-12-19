@@ -248,6 +248,28 @@ test('133/140/94: repeated refund IDs cannot replace history or turn a short res
   assert.equal(stuck.refunds_capped,undefined);
 });
 
+test('94/133/140: a repeated refund without a total cannot silently replace history on the last short page',async()=>{
+  const old=cleanFinance('deposit',await run('deposit').result);
+  const read=pages=>run('deposit',(_,q,spec)=>spec.body?pages[JSON.parse(spec.body).pagination.page-1]:undefined);
+  for(const pages of [
+    [{records:[refund(2),refund(2)]}],
+    [{orders:rows(20,refund)},{items:[refund(19),refund(20)]}],
+    [{orders:rows(20,refund),total:21},{items:[refund(19),refund(20)],total:21}]
+  ]){
+    const {calls,result}=read(pages);
+    const value=await result;
+    assert.equal(calls.filter(c=>c.body).length,pages.length);
+    assert.equal(value.deposit_account.refunds_error,'incomplete');
+    const kept=mergeFinance({observedAt:now-1,value:old},'deposit',now,cleanFinance('deposit',value));
+    assert.deepEqual(kept.value.deposit_refunds,old.deposit_refunds);
+    assert.equal(kept.fieldObservedAt.deposit_refunds,now-1);
+    assert.equal(kept.value.deposit_flows.length,2);
+  }
+  assert.deepEqual((await read([{records:[]}]).result).deposit_refunds,[]);
+  const verified=await read([{orders:rows(20,refund)},{orders:[refund(20)]}]).result;
+  assert.equal(verified.deposit_refunds.length,21);
+});
+
 test('130–131: unknown subject or sale type stops, unopened is zero, opened needs a real balance',async()=>{
   for (const [seller,expected] of [[{seller_type:1,shop_biz_type:5},1],[{shop_type:2},2],[{shop_biz_type:5},2]]) {
     const {calls,result} = run('deposit',path=>path.endsWith('common/get') ?
@@ -419,6 +441,59 @@ async function originalMetric(group,fixture=fake) {
   assert.equal(response.error,undefined);
   return {response,expected};
 }
+
+test('133: a valid 3.3.2 refund key takes precedence over an unrelated truncated identifier',parity,async()=>{
+  const privateId='private'.repeat(50);
+  const list=[
+    {payer_id:privateId,refund_id:'RF1'},
+    {refund_order_id:'RF2',order_id:privateId},
+    {refund:{id:'RF3'},buyer:{id:privateId}}
+  ].map(ids=>({...ids,refund_amount:money('7')}));
+  const page={list,total:list.length};
+  const {response}=await originalMetric('deposit',url=>url.includes('refund/order/list')?page:fake(url));
+  const expected=Array.from(model().normalizeShopDeposit(response).deposit_refunds,r=>r.refund_id);
+  const read=data=>run('deposit',(_,q,spec)=>spec.method==='POST'?data:undefined).result;
+  const saved=cleanFinance('deposit',await read(page));
+  assert.deepEqual(expected,['RF1','RF2','RF3']);
+  assert.deepEqual(saved.deposit_refunds?.map(r=>r.refund_id),expected);
+  assert.doesNotMatch(JSON.stringify(saved),/private|payer|buyer/);
+  for(const entry of [{payer_id:privateId,refund:{id:'RF4'}},{refund_order_id:' '.repeat(298)+'1234',refund_id:'RF5'}]){
+    const rejected=await read({list:[entry],total:1});
+    assert.equal(rejected.deposit_account.refunds_error,'incomplete');
+    assert.equal(rejected.deposit_refunds,undefined);
+  }
+});
+
+test('94/145/154: capped window keeps the last known page boundary as in 3.3.2 when later timestamps are missing',parity,async()=>{
+  for(const lastKnown of [8,7,-1]){
+    const page=from=>{
+      const list=rows(50,payout,from);
+      if(from/50>lastKnown)delete list.at(-1).payment_start_time;
+      return {payment_records:list,search_next_has_more:true};
+    };
+    const original=await originalMetric('funds',endpoint=>{
+      const target=new URL(endpoint);
+      return target.pathname.endsWith('/payment/list')?page(+target.searchParams.get('from')):fake(endpoint);
+    });
+    const expected=model().normalizeShopFunds(original.response).funds;
+    const {result,calls}=run('funds',(path,q)=>path.endsWith('/payment/list')?page(+q.get('from')):undefined);
+    const {funds}=await result;
+    assert.equal(calls.filter(c=>c.url.includes('/payment/list')).length,10);
+    assert.equal(funds.payouts_since,expected.payouts_since);
+    if(lastKnown<0){
+      assert.equal(funds.payouts_error,'incomplete');
+      assert.equal(funds.payouts,undefined);
+      assert.ok(funds.statement);
+    }else{
+      assert.equal(funds.payouts_since,payout((lastKnown+1)*50-1).payment_start_time);
+      assert.equal(funds.payouts_capped,true);
+      assert.equal(funds.payouts.length,500);
+      assert.equal(funds.payouts.at(-1).started_at,null);
+      assert.deepEqual(funds.payouts,JSON.parse(JSON.stringify(expected.payouts)));
+      assert.deepEqual(cleanFinance('funds',{funds}).funds,funds);
+    }
+  }
+});
 
 const payoutList=rates=>({payment_records:rates.map((payment_exchange_rate,i)=>({
   ...payout(i),payment_exchange_rate,payment_status:20

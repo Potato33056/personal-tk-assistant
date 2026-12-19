@@ -83,7 +83,7 @@ async function readRefunds(request, elapsed) {
     // snapshot incomplete, but it must not cause extra POSTs past that total.
     read += list.length;
     if (list.length < 20 || (count !== null && read >= count)) {
-      if (count !== null && rows.size !== count) incomplete();
+      if (rows.size !== read || (count !== null && read !== count)) incomplete();
       return {deposit_refunds:[...rows.values()]};
     }
   }
@@ -150,8 +150,11 @@ async function readPayouts(request, now, elapsed, payoutRateChars) {
     });
     const list = data.payment_records ?? [];
     append(rows, list, raw=>payoutRecord(raw,payoutRateChars), 'payment_id');
-    oldest = millisecond(list.at(-1)?.payment_start_time);
-    if (list.length < 50 || data.search_next_has_more === false || (oldest && oldest < cutoff)) {
+    // At the page cap the original reader keeps the last dated page end.
+    // An undated page cannot move that boundary or end the search by date.
+    const boundary = millisecond(list.at(-1)?.payment_start_time);
+    if (boundary) oldest = boundary;
+    if (list.length < 50 || data.search_next_has_more === false || (boundary && boundary < cutoff)) {
       return {payouts:[...rows.values()], payouts_since:cutoff};
     }
   }

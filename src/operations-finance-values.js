@@ -114,6 +114,7 @@ const refundKeys = ['refund_order_id','refund_id','order_id','order_no','id','bi
 // Never copy the raw refund, buyer or bank details into a snapshot.
 function refundWindow(raw) {
   const candidates = new Map();
+  const clipped = new Set();
   const picked = Object.create(null);
   let remaining = 60, first, conflict = false, recognizable = false;
   function visit(key,value,parent) {
@@ -137,21 +138,18 @@ function refundWindow(raw) {
     if (!explicit && !/(^|[._])id$/i.test(key)) return;
     const id = simpleId(value);
     if(id && /^refund(?:_order)?[._]id$/i.test(key))recognizable=true;
-    // A clipped number could collide with another order. Keep the previous
-    // list if the reader's string limit would change the chosen identifier.
-    if (typeof value === 'string' && value.length > 300 && value.slice(0,300).trim() !== id) {
-      conflict = true;
-      return;
-    }
     // Match the original candidate order without sending a buyer, bank or
     // unknown account identifier. The display-only refund_order_no stays out.
     if (!explicit && !refundKeys.includes(key.toLowerCase().replace(/\.id$/,'_id'))) {
       if (id && first === undefined) first = null;
       return;
     }
+    // Only the selected identifier must survive the reader's 300-character
+    // limit. A lower-priority order number cannot invalidate an explicit ID.
+    if (typeof value === 'string' && value.length > 300 && value.slice(0,300).trim() !== id) clipped.add(key);
     if (candidates.has(key) && candidates.get(key) !== id) conflict = true;
     candidates.set(key,id);
-    if (id && first === undefined) first = id;
+    if (id && first === undefined) first = key;
   }
   for (const key of Object.keys(raw)) {
     if (!remaining) break;
@@ -166,8 +164,9 @@ function refundWindow(raw) {
       }
     } else visit(key,value);
   }
-  if (conflict) return null;
-  return {id:refundKeys.map(key => candidates.get(key)).find(Boolean) || first, picked, recognizable};
+  const chosen = refundKeys.find(key => candidates.get(key)) || first;
+  if (conflict || clipped.has(chosen)) return null;
+  return {id:candidates.get(chosen), picked, recognizable};
 }
 
 export function depositRefund(record, requireRefundField=false) {
