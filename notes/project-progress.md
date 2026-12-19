@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-19 · 运营中心专项 163、164、172、176。** [选品和判罚来源](operations-same-account-handoff.md#ops-choice-proofs)补齐网页和插件的本页取消勾选，区分判罚工单、品牌词来源和无标题记录。
+
 **2026-12-19 · 运营中心专项 190、193。** [模拟规则冲突](operations-same-account-handoff.md#ops-rule-conflicts)按广告户、计划和不同视频核对预计剔除后的可用条数。预览不写记录，试运行不修改计划。
 
 **2026-12-19 · 总表 32。** [词库与品牌判罚依据](operations-same-account-handoff.md#ops-library-evidence)在新建模拟库中保留本人词的审核说明和判罚国家。未明确范围的记录不再遮挡同名分国词。原站全局审核和提取规则仍待核实。

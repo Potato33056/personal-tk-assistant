@@ -116,6 +116,13 @@ test('175/176/179 · isolated MV3 and the website share local selection without 
     assert.equal(await rank.locator('[data-selection-item]').count(),10);
     await star(rank,false).click();
     await star(rank,true).waitFor();
+    const clear=rank.locator('[data-selection-clear]');
+    const original=calls.length;
+    await rank.locator('thead input').check();
+    await clear.click();
+    assert.ok(await star(rank,true).isVisible());
+    assert.equal(await rank.locator('[data-item-check]:checked').count(),0);
+    assert.equal(calls.length,original);
     await inspect(rank.locator('[data-selection-item="demo-04"] a'),/THB 593 · ¥146/);
     await web.goto(origin+'/tk/selection');
     await web.locator('#guest-login').click();
@@ -148,6 +155,16 @@ test('175/176/179 · isolated MV3 and the website share local selection without 
     await fit(1024,820,'dark');
     await inspect(chosen.locator('a'),/THB 593 · ¥146/,true);
     await fit(390,800,'narrow');
+    const afterPreview=calls.length;
+    await rank.locator('.selection-tools').screenshot({path:join(directory,'narrow-selection.png')});
+    const exportTop=()=>rank.locator('[data-selection-export]').evaluate(n=>n.offsetTop);
+    const previousTop=await exportTop();
+    assert.ok(await clear.isVisible());
+    await clear.click();
+    assert.ok(await clear.isHidden());
+    assert.equal(await exportTop(),previousTop);
+    assert.equal(await chosen.locator('[data-item-check]').isChecked(),false);
+    assert.equal(calls.length,afterPreview);
     await page.setViewportSize({width:1440,height:900});
     for(const code of ['US','JP','SG','MY','PH','VN','MX','GB','TH']){
       const previous=calls.length;

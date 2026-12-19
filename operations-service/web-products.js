@@ -42,9 +42,11 @@ export function picture(p) {
 }
 function cell(p,i) {
   const image=picture(p);
+  const source=!p.catalog&&p.penalty?
+    (p.title?'商品尚未同步，当前显示违规记录中的商品信息':'商品尚未同步，违规记录中没有商品标题'):p.category_name;
   return `<div class="product-cell">${image?`<button type="button" aria-label="放大主图 · ${e(p.title)}" data-item="${i}" data-product="image">${image}</button>`:''}
     <div><b>${e(p.title||'—')}</b><small>${e(p.product_id)}</small>
-    ${!p.catalog&&p.penalty?'<small>商品尚未同步，当前显示违规记录中的商品信息</small>':'<small>'+e(p.category_name||'—')+'</small>'}</div></div>`;
+    <small>${e(source||'—')}</small></div></div>`;
 }
 function filters(scope,placeholder,choices) {
   const v=scope.view;
@@ -58,9 +60,17 @@ function footer({index,size,pageCount,total,unit},page) {
     ${pageButtons(index,pageCount)}
     ${select('size','每页条数',catalogPageSizes(page,size).map(n=>[String(n),n+' '+unit+'/页']),String(size))}</footer>`;
 }
+function productEmpty({shops,view:v,catalog:c}) {
+  if(!shops.length)return '还没有绑定店铺。请在卖家中心用星轨插件确认绑定。';
+  if(c.history||v.keyword||v.level||v.shop||v.tab==='all')return '没有符合条件的商品。请调整筛选条件。';
+  if(v.include!=='1'&&c.counts[3]>c.counts[2])
+    return '当前没有确认在架的匹配商品。切换到「含已下架」可查看其他记录。';
+  if(v.penalized==='1')return '当前范围内没有被平台判罚的商品。';
+  return '当前范围内暂无疑似侵权商品。'+(c.counts[1]?'平台判罚可在「已违规」中查看。':'');
+}
 function panel(scope,controls,head,rows,label,note='') {
   return `<section class="ops-panel catalog-panel">${controls}
-    ${rows.length?table(head,rows,label,'catalog-table'):'<p class="catalog-empty">暂无匹配记录</p>'}
+    ${rows.length?table(head,rows,label,'catalog-table'):'<p class="catalog-empty">'+(scope.view.page==='products'?productEmpty(scope):'暂无匹配记录')+'</p>'}
     ${note?'<p class="ops-foot">'+note+'</p>':''}${footer(scope.catalog,scope.view.page)}</section>`;
 }
 function sites(scope) {
@@ -99,10 +109,19 @@ function fingerprintBadge(p) {
   const [text,tone,hint]=fingerprints[status];
   return `<span tabindex="0" data-sync-tip="${e(hint)}">${tag(text,tone)}</span>`;
 }
-function reasons(p,i) {
+function evidenceLabel(p) {
   const brand=p.samples.some(s=>s.brand);
+  const ticket=p.samples.some(s=>!s.brand);
+  if(ticket&&!(brand&&p.penalty)){
+    const title=brand?'判罚库工单和品牌词来源':'判罚库工单';
+    return {title,caption:'查看'+title};
+  }
+  const title=brand?(p.penalty?'判罚原因和品牌词来源':'品牌词来源'):'判罚原因';
+  return {title,caption:'看'+title};
+}
+function reasons(p,i) {
   const labels=p.reasons.map(r=>r===identicalProductWarning?tag('AI检测')+'<small>其他店铺同款</small>':tag(r));
-  const caption=brand?(p.penalty?'看判罚原因和品牌词来源':'看品牌词来源'):(p.samples.length?'查看判罚库工单':'看判罚原因');
+  const {caption}=evidenceLabel(p);
   return `<div class="product-reasons">${p.penalty?'<b>已被平台判罚</b> '+e(p.penalty.category):''}
     ${labels.length?'<div>'+(p.penalty?'比对还发现疑似侵权':'比对疑似侵权')+'</div>'+labels.join(' '):''}
     ${p.samples.length||p.penalty?`<button type="button" data-product="evidence" data-item="${i}">${caption}</button>`:''}</div>`;
@@ -271,8 +290,7 @@ export function productAction(host,scope,button,{openDialog,request,expire,refre
     if(!shop)return;
     if(action==='image')return openDialog(host,button,p.title||'商品主图',
       `<b>我的商品</b>${picture(p)}<p>${e(p.product_id)} · ${e(regionName(shop))}</p>`,'catalog-image');
-    const title=p.samples.some(s=>s.brand)?(p.penalty?'判罚原因和品牌词来源':'品牌词来源'):p.samples.length?'判罚库工单':'判罚原因';
-    return openDialog(host,button,title,evidence(p,shop),'catalog-details');
+    return openDialog(host,button,evidenceLabel(p).title,evidence(p,shop),'catalog-details');
   }
   if(scope.demo){
     const dialog=openDialog(host,button,'演示数据',`<p>演示中的商品和词条仅供查看。</p>

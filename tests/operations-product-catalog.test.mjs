@@ -353,6 +353,55 @@ test('73/93/125 malformed or obsolete supplemental links cannot match a differen
   assert.equal(filter([null,{...link,product_id:null}]),0);
 });
 
+test('163/164/172 product evidence names the actual sources in both the action and dialog',()=>{
+  const shop={key:'A',region:'SG',sellerId:'17',name:'模拟店'};
+  const ticket={category:'知识产权',title:'<样本>',region:'MY'};
+  const brand={...ticket,brand:'商品',region:'PH'};
+  const own={category:'知识产权',record_id:'99',reason:'本人判罚原因'};
+  for(const [samples,penalty,caption,title] of [
+    [[ticket,brand],null,'查看判罚库工单和品牌词来源','判罚库工单和品牌词来源'],
+    [[brand],null,'看品牌词来源','品牌词来源'],
+    [[ticket],null,'查看判罚库工单','判罚库工单'],
+    [[ticket],own,'查看判罚库工单','判罚库工单'],
+    [[brand,ticket],own,'看判罚原因和品牌词来源','判罚原因和品牌词来源'],
+    [[brand],own,'看判罚原因和品牌词来源','判罚原因和品牌词来源'],
+    [[],own,'看判罚原因','判罚原因']
+  ]){
+    const product=productRisk(row('A',{},{title:item.title,samples,reasons:['标题相似']}),[],[{keyword:'商品',region:'SG'}]);
+    const view={page:'products',penalized:penalty?'1':''};
+    const catalog=catalogView({sites:[shop],products:[{...product,penalty}]},view);
+    const scope={shops:[shop],catalog,view,now,demo:true};
+    assert.ok(productMarkup(scope).includes('data-product="evidence" data-item="0">'+caption+'</button>'),caption);
+    const modal=productAction(null,scope,{dataset:{product:'evidence',item:'0'}},
+      {openDialog:(_host,_button,name,body)=>({name,body})});
+    assert.equal(modal.name,title);
+    assert.equal(modal.body.includes('判罚库里的商品'),samples.includes(ticket));
+    assert.equal(modal.body.includes('品牌词「商品」（新加坡）的来源'),samples.includes(brand));
+    assert.equal(modal.body.includes(own.reason),!!penalty);
+    assert.doesNotMatch(modal.body,/<样本>/);
+  }
+});
+
+test('163/172 empty product results distinguish filters, binding and incomplete penalty listings',()=>{
+  const shops=[{key:'A',region:'SG',sellerId:'17',name:'模拟店'}];
+  const paint=(fields={},products=[],sites=shops)=>{
+    const view={page:'products',...fields};
+    return productMarkup({shops:sites,catalog:catalogView({sites,products},view),view,now,demo:true});
+  };
+  const absent={...productRisk(row('A'),[],[]),catalog:false,risk:true,title:'',removed:null,penalty:{category:'知识产权'}};
+  assert.match(paint({},[],[]),/还没有绑定店铺/);
+  assert.match(paint({keyword:'无匹配'}),/没有符合条件的商品/);
+  assert.match(paint({level:'high'}),/没有符合条件的商品/);
+  assert.match(paint({tab:'all'}),/没有符合条件的商品/);
+  assert.match(paint(),/暂无疑似侵权商品/);
+  assert.match(paint({penalized:'1'}),/没有被平台判罚的商品/);
+  assert.match(paint({penalized:'1'},[absent]),/切换到「含已下架」/);
+  const shown=paint({penalized:'1',include:'1'},[absent]);
+  assert.match(shown,/违规记录中没有商品标题/);
+  assert.doesNotMatch(shown,/已下架，无需处理|当前显示违规记录中的商品信息/);
+  assert.match(paint({penalized:'1',include:'1'},[{...absent,title:'已知标题'}]),/当前显示违规记录中的商品信息/);
+});
+
 test('164/173 country of a comparison ticket never supplies the coverage of a brand match',()=>{
   const sample={category:'知识产权',title:'<样本>',region:'MY',brand:'商品',brand_scope:'TH',seller_id:'not-visible'};
   const proof={title:item.title,samples:[sample,{...sample,region:'PH'},{...sample,category:'其他'}]};

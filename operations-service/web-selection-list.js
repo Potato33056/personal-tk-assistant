@@ -29,6 +29,7 @@ export function mountSelectionList(form,categories,applySort,{request,expired,pr
   const at=s=>form.querySelector(s),inputs=form.elements,scroll=at('.selection-scroll');
   const body=at('tbody'),empty=at('.selection-empty'),message=at('[data-selection-status]');
   const all=at('thead input[type=checkbox]'),count=at('.selection-pages span');
+  const summary=at('.selection-chosen'),selected=at('[data-selection-count]'),uncheck=at('[data-selection-clear]');
   const [prev,next]=form.querySelectorAll('.selection-pages button');
   const run=at('[type=submit]'),reset=at('[type=reset]'),exportButton=at('[data-selection-export]');
   const chosen=new Set(),sources=sourcePanel(form,{request,expired,preview});
@@ -49,6 +50,8 @@ export function mountSelectionList(form,categories,applySort,{request,expired,pr
     all.disabled=!view.items.length;
     all.checked=!all.disabled&&n===view.items.length;
     all.indeterminate=!all.checked&&n>0;
+    summary.hidden=!n;
+    selected.textContent=n?'已勾选 '+n+' 个':'';
     count.textContent=rows===null?'共 — 条':'共 '+view.total+' 条 · '+view.index+' / '+view.pages;
     if(chosen.size)count.textContent+=' · 本页已选 '+chosen.size+' 条';
   }
@@ -157,7 +160,12 @@ export function mountSelectionList(form,categories,applySort,{request,expired,pr
   form.addEventListener('click',event=>{
     const b=event.target.closest('button');
     if(!b||b.disabled)return;
-    if(b===prev||b===next){
+    if(b===uncheck){
+      chosen.clear();
+      for(const input of body.querySelectorAll('[data-item-check]:checked'))input.checked=false;
+      select();
+      all.focus({preventScroll:true});
+    }else if(b===prev||b===next){
       index+=b===next?1:-1;chosen.clear();paint();
       if(b.disabled)(b===next?prev:next).focus({preventScroll:true});
     }else if(b.dataset.selectionSort){

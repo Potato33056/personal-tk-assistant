@@ -926,6 +926,18 @@ test('95: website navigation before and after sign-in, with no third-party autho
       assert.equal(apiCalls.length,before);
     };
     await inspect();
+    await direct('/tk/products?penalized=1',200);
+    await workspace.locator('.catalog-empty').filter({hasText:'切换到「含已下架」'}).waitFor();
+    await workspace.locator('[data-quick-filter=include][value="1"]').click();
+    await workspace.getByText('商品尚未同步，当前显示违规记录中的商品信息',{exact:true}).waitFor();
+    const setEvidence=value=>db.query('UPDATE operations_product_evidence SET evidence=$3 WHERE shop_key=$1 AND product_id=$2',
+      [key,product_id,JSON.stringify(value)]);
+    await setEvidence({penalty:evidence.penalty});
+    await direct('/tk/products?penalized=1&include=1',200);
+    await workspace.getByText('商品尚未同步，违规记录中没有商品标题',{exact:true}).waitFor();
+    assert.equal(await workspace.getByText(product_id,{exact:true}).count(),1);
+    assert.doesNotMatch(await workspace.innerText(),/已下架，无需处理|模拟保温杯/);
+    await setEvidence(evidence);
     await direct('/tk/products?penalized=1&include=1',200);
     await inspect();
     assert.equal((await db.query('SELECT 1 FROM operations_products WHERE shop_key=$1',[key])).rows.length,0);

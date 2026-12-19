@@ -100,7 +100,10 @@ main.operations.selection-embed {
 }
 .operations .selection-tools input[role=switch]:checked { background: var(--button-bg) }
 .operations .selection-tools input[role=switch]:checked::before { transform: translateX(14px); background: var(--button-text) }
-.operations .selection-tools button { margin-inline-start: auto }
+.operations .selection-chosen:not([hidden]) {
+  display: flex; align-items: center; gap: 8px; margin-inline-start: auto; font-size: 13px;
+}
+.operations .selection-chosen[hidden] + button { margin-inline-start: auto }
 .operations .selection-results .selection-scroll { overflow-x: auto; border-radius: 0; border-top: 1px solid var(--line) }
 .operations .selection-scroll table { min-width: 810px }
 .operations .selection-scroll th:first-child { width: 56px }
@@ -217,6 +220,9 @@ main.operations.selection-embed {
   .operations .selection-options :is(label,button), .operations .selection-category-menu input[type=search] { min-height: 44px }
   .operations .selection-tools { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 8px }
   .operations .selection-tools button { width: 100% }
+  .operations .selection-tools [data-selection-export] { grid-area: 2 / 2 }
+  .operations .selection-chosen:not([hidden]) { grid-column: 1 / -1; margin: 0; justify-content: space-between }
+  .operations .selection-chosen button { width: calc(50% - 4px) }
   .operations .selection-pages { gap: 8px }
 }
 @container selection (max-width: 360px) {

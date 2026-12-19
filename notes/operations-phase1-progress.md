@@ -976,6 +976,12 @@ R17、R18 实测评分四档等待以及首屏七组指标。R20 从个人中心
 
 2026-12-19。第 190、193 项关联第 191 项。核实官网每日、每次检查、一次性规则提示，补齐无管理权限时的跳过记录。合计剔除后可能违反保留要求时，模拟预览与试运行日志都会提示。实际优先级、计时与审批仍待核实，分类不变。见[交接](operations-same-account-handoff.md#ops-rule-conflicts)和[验收](ui-acceptance-checklist.md#ops-rule-conflicts)。
 
+<a id="review-choice-proofs"></a>
+
+## 第一百二十四批 · 本页取消勾选和判罚来源
+
+2026-12-19。第 163、164、172、176 项补齐匿名公开页面可核对的入口与提示。星轨模拟页已验的内容见[交接](operations-same-account-handoff.md#ops-choice-proofs)和[验收](ui-acceptance-checklist.md#ops-choice-proofs)。原站文件、线上收藏和服务端证据仍待核，保持 147 项完成、59 项未结。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

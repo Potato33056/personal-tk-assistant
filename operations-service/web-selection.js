@@ -55,6 +55,10 @@ export function selectionMarkup() {
     <section class="ops-panel selection-results" aria-label="选品列表">
       <div class="selection-tools">
         ${toggles.map(([key,label])=>`<label><input type="checkbox" role="switch" name="${key}">${label}</label>`).join('')}
+        <div class="selection-chosen" hidden>
+          <span data-selection-count role="status"></span>
+          <button type="button" data-selection-clear>取消勾选</button>
+        </div>
         <button type="button" data-selection-export disabled title="暂无可勾选的商品">导出数据</button>
       </div>
       <div class="operations-scroll selection-scroll" tabindex="0" role="region" aria-label="选品表格">
