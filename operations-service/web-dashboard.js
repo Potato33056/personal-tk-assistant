@@ -1,6 +1,6 @@
 import {operationsEscape as e, sectionStatus, recordCount, shopState, states} from '../src/operations-ui.js';
 import {healthSyncTime} from '../src/shop-health-model.js';
-import {hasHealthRecords, hasOperatingLabels, healthScore, lastHealthSync, shopSyncTimes, linkCount, linkTotals, operatingStatus, orderLimits, reviewReplyState, reviewRow, shopBoard, storeLabels} from './web-metrics.js';
+import {hasHealthRecords, hasOperatingLabels, healthScore, lastHealthSync, shopSyncTimes, linkCount, linkTotals, operatingStatus, orderLimits, reviewReplyState, reviewRow, shopBoard, storeLabels, violationRead} from './web-metrics.js';
 import {pages, pageUrl, listSizes, regionName, shopName, appealFilterLabel, appealOptions, latestViolation, isPending, isSevere,
   punishments, matchesPenalty, violationReasons, knownAppeal, completeAppeals as hasCompleteAppeals} from './web-filters.js';
 import {penaltyOrder,violationCategory,violationTypeText} from './web-violation-groups.js';
@@ -38,6 +38,8 @@ function metricsBar(scope) {
   const {unread,rate}=reviewOverview(scope);
   const total = countOf(stores,'violations',m.violations.length);
   const pending = m.violations.filter(row => isPending(row.record)).length;
+  // Deduplicate the visible rows without discarding an authoritative
+  // completeness flag for the previously confirmed appeal states.
   const incomplete = stores.some(shop => !hasCompleteAppeals(shop.snapshot?.violations));
   const violationMetrics = () =>
     tile('违规记录',value(total),(health?'已读':'在用店铺')+' · 覆盖 '+coverage(stores,'violations')+' 家',
@@ -301,7 +303,7 @@ function shopsTable(scope, targets) {
   const head = management?['店铺','状态',['links','链接数量'],['sps','SPS'],['health','健康分'],['sync','最近同步'],
     ['deposit','保证金'],'成长与限单',...extra,'操作']:['店铺 / 站点','健康分',...extra];
   const rows = scope.visible.map(shop=>{
-    const {violations,reviews} = shop.snapshot || {};
+    const violations=violationRead(shop),reviews=shop.snapshot?.reviews;
     const edit=management && (scope.demo||targets?.has(shop.key)) && shop.sellerId
       ? `<button type="button" data-remark-site="${e(shop.key)}" aria-haspopup="dialog" title="编辑店铺备注"
           aria-label="编辑店铺备注 ${e(label(shop))}">${navIcon('edit',16)}</button>`:'';
@@ -317,12 +319,11 @@ function shopsTable(scope, targets) {
   return table(header(scope,head),rows,'店铺与同步状态','web-records');
 }
 
-function violationSummary(violations,urgent) {
+function violationSummary(violations,urgent,complete) {
   const records = violations?.records;
   if (!records?.length) return '';
   const severe = records.filter(isSevere).length;
   const pending = records.filter(isPending).length;
-  const complete = hasCompleteAppeals(violations);
   const parts = [];
   if (severe) parts.push(badge('严重 ' + severe,'danger'));
   if (pending) parts.push(badge((complete ? '待处理 ' : '已知待处理 ') + pending,'warning'));
@@ -333,7 +334,7 @@ function violationSummary(violations,urgent) {
 
 function healthTable(scope) {
   return table(header(scope,['店铺','国家',['health','健康分'],['violations','违规'],['reviews','差评（近 30 天）'],['latest','最近违规'],'操作'],'health'), scope.visible.map(shop=>{
-    const {violations,reviews} = shop.snapshot || {};
+    const violations=violationRead(shop),reviews=shop.snapshot?.reviews;
     const list = scope.byStore.get(shop.key);
     const count = Array.isArray(reviews?.records) ? list.reviews.length : null;
     const row = reviewRow(shop,count,scope.demo);
@@ -345,7 +346,7 @@ function healthTable(scope) {
     return `<tr><td><div class="web-health-store">${shopCell(shop)}${operatingStatus(shop)===3?badge('已封店','danger'):''}
         <small>${synced?'同步于 '+when(synced):'未同步'}</small></div></td>
       <td>${e(regionName(shop))}</td>${scoreCell(shop,scope.demo?'暂无':'—')}
-      <td><a href="${link('violations',{shop:shop.key})}">${tickets}${tickets==='—'?'':' 条'}</a>${violationSummary(violations,urgent)}</td>
+      <td><a href="${link('violations',{shop:shop.key})}">${tickets}${tickets==='—'?'':' 条'}</a>${violationSummary(violations,urgent,hasCompleteAppeals(shop.snapshot?.violations))}</td>
       <td><button type="button" class="web-text" data-shop-reviews="${e(shop.key)}" title="差评数 / 最近完整同步的评价数">${display(count)} / ${display(row.total)}</button>
         <small${row.source?` title="${e(row.source)}"`:''}>${rateLabel} ${e(row.rate??'—')}${list.unreplied.length?' · 未回复 '+list.unreplied.length:''}</small>
         ${row.staleCount||row.staleRate?`<small class="ops-warning">${[row.staleCount&&'评价数',row.staleRate&&'商责差评率'].filter(Boolean).join('、')}沿用上次数据</small>`:''}</td>

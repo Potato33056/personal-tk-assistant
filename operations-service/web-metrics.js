@@ -130,6 +130,15 @@ export function uniqueRecords(shop,type) {
   });
 }
 
+// Preserve the original snapshot for later reconciliation. A duplicate
+// ticket cannot account for a second distinct row in a complete reading.
+export function violationRead(shop){
+  const section=shop.snapshot?.violations;
+  if(!section?.records?.length)return section;
+  const records=uniqueRecords(shop,'violations');
+  return records.length===section.records.length?section:{...section,records,complete:false};
+}
+
 // A filtered list can be empty even with unresolved, ignored or old reviews.
 // Only a successful, internally consistent reading can confirm a zero.
 export function reviewReplyState(shop,now) {

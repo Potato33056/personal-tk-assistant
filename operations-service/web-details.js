@@ -3,7 +3,7 @@ import {operationsTimestamp, violationLabel} from '../src/operations-model.js';
 import {violationAdvice} from './web-violation-advice.js';
 import {suggestionContent} from '../src/shop-health-suggestion.js';
 import {shopName, officialName, shopCode, regionName, appealLabel, isPending, isSevere, records, pageUrl, listSizes} from './web-filters.js';
-import {healthScore,reviewReplyState,uniqueRecords} from './web-metrics.js';
+import {healthScore,reviewReplyState,uniqueRecords,violationRead} from './web-metrics.js';
 import {badge,when} from './web-table.js';
 import {deadlineStamp, deadlineText} from './web-charts.js';
 import {picture} from './web-products.js';
@@ -250,9 +250,10 @@ function recentTicket(shop,r) {
 }
 
 function healthDetail(shop,scope) {
-  const {violations,reviews,stats} = shop.snapshot || {};
+  const {reviews,stats} = shop.snapshot || {};
+  const violations=violationRead(shop);
   const score = healthScore(shop);
-  const list = recent(records(shop,'violations'),'create_time').slice(0,recentLimit);
+  const list = recent(violations?.records||[],'create_time').slice(0,recentLimit);
   const negative = recent(uniqueRecords(shop,'reviews').filter(isNegative),'review_time');
   const reviewState=reviewReplyState(shop,scope.now);
   const unread = unrepliedRows(scope,shop,negative).length;

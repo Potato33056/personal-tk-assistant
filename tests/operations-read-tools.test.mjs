@@ -7,6 +7,7 @@ import {openSampleTools} from '../operations-service/read-mcp.mjs';
 import {readTools} from '../operations-service/read-contract.mjs';
 import {readSample,sampleResult} from '../operations-service/read-sample.mjs';
 import {websiteScope} from '../operations-service/web-filters.js';
+import {renderWebsite} from '../operations-service/web-dashboard.js';
 import {lastHealthSync} from '../operations-service/web-metrics.js';
 
 const now=Date.parse('2026-12-16T12:00:00Z');
@@ -247,6 +248,100 @@ test('violations accept documented filters, exact returned reasons and only elig
   r.can_appeal=false;
   assert.equal(find(90),0);
 });
+test('73/93/125/172/204: read-only searches and recent tickets only use evidence for the current shop and product',()=>{
+  const ctx={now,health:true,...readSample(now)};
+  const shop=ctx.shops.find(s=>s.region==='US');
+  const id='V-US-0',product='P-US-0';
+  const record=shop.snapshot.violations.records.find(r=>r.record_id===id);
+  record.product_id=product;
+  record.create_time=now-1000;
+  const linked={record_id:id,product_id:product,key:shop.key,title:'本单标题',image_url:'https://sample.tiktokcdn.com/path/main.jpg'};
+  const conflict={...linked,product_id:'wrong-product',title:'冲突的标题'};
+  const other={...linked,key:'demo-TH',title:'别店的标题'};
+  shop.penaltyProducts=[other,conflict,linked];
+  const read=(route,args={})=>sampleResult(route,ctx,{page:1,page_size:100,recent_limit:20,...args});
+  const ticket=()=>read('violations',{keyword:id}).items.find(r=>r.record_id===id);
+  const expected=[{product_id:product,title:linked.title,image_url:linked.image_url}];
+  assert.deepEqual(ticket().products,expected);
+  assert.equal(read('violations',{keyword:conflict.product_id}).total,0);
+  const row=read('shop-health').items.find(s=>s.shop_id===shop.sellerId);
+  assert.deepEqual(row.recent.find(r=>r.record_id===id).products,expected);
+  assert.deepEqual(read('overview').violations.recent.find(r=>r.record_id===id).products,expected);
+  for(const image_url of [null,'https://example.invalid/main.jpg',linked.image_url+'?sign=private',linked.image_url+'#extra']){
+    linked.image_url=image_url;
+    assert.deepEqual(ticket().products,[{product_id:product,title:linked.title}]);
+  }
+  shop.snapshot.violations.records.push({...record});
+  assert.deepEqual(ticket().products,[{product_id:product}]);
+});
+
+test('73/163/172/204: reverse search includes direct IDs without media and supplemental IDs on unique tickets only',()=>{
+  const ctx={now,health:true,...readSample(now)};
+  const s=ctx.shops.find(shop=>shop.region==='US'),product_id='P-US-0';
+  const lookup=()=>sampleResult('products',ctx,{page:1,page_size:100,penalized:true})
+    .items.find(p=>p.product_id===product_id).penalty.tickets;
+  const original=s.snapshot.violations.records.find(r=>r.product_id===product_id);
+  assert.ok(original);
+  const direct={...original,record_id:'new-order'},supplement={...original,record_id:'supplement',product_id:null};
+  s.snapshot.violations.records=[direct,supplement];
+  const link={product_id,record_id:'supplement',title:'留存标题'};
+  s.penaltyProducts=[...s.penaltyProducts,link,{...link},{...link,record_id:'expired'}];
+  assert.deepEqual(lookup().sort(),['new-order','supplement']);
+  s.penaltyProducts=[{...link,key:'demo-VN'}];
+  assert.deepEqual(lookup(),['new-order']);
+  s.snapshot.violations.records.push({...direct});
+  assert.deepEqual(lookup(),[]);
+});
+
+test('93/125/204: duplicate ticket numbers do not inflate health badges or reorder the same published list',()=>{
+  const ctx={now,health:true,...readSample(now)};
+  const [a,b]=['US','TH'].map(region=>ctx.shops.find(shop=>shop.region===region));
+  ctx.shops=[a,b];
+  const first={...a.snapshot.violations.records[0],create_time:now-30000};
+  const second={...first,record_id:'B1',create_time:now-20000};
+  a.snapshot.violations.records=[first,{...first,create_time:now-1000},{...first}];
+  a.snapshot.violations.total=3;
+  b.snapshot.violations.records=[second,{...second,record_id:'B2'}];
+  b.snapshot.violations.total=2;
+  for(const sort of ['violations','latest']){
+    const scope=websiteScope(ctx.shops,{page:'health',sort,direction:'desc'},now,{demo:true});
+    assert.deepEqual(scope.stores.map(s=>s.region),['TH','US']);
+    const html=renderWebsite(scope,{demo:true});
+    assert.match(html,/已读 1 条/);
+    const result=sampleResult('shop-health',ctx,{sort:sort+'_desc',page:1,page_size:10,recent_limit:3});
+    assert.deepEqual(result.items.map(s=>[s.region_code,s.violations,s.recent.length]),[['TH',2,2],['US',1,1]]);
+  }
+  assert.equal(a.snapshot.violations.records.length,3);
+  assert.equal(a.snapshot.violations.total,3);
+});
+
+test('89/90/92/204: read-only reminders and shop filters stay aligned across midnight, ignore, shelf and restore',()=>{
+  const ctx={now:Date.parse('2026-12-16T16:00:00.450Z'),health:true,...readSample(now)};
+  const sample=ctx.shops.find(s=>s.region==='US');
+  ctx.shops=[sample];
+  const cutoff=ctx.now-30*86400000;
+  sample.snapshot.reviews.records=[{review_id:'edge',review_time:cutoff,is_replied:false,star_level:1},
+    {review_id:'old',review_time:cutoff-1,is_replied:false,star_level:1}];
+  const ask=(route,args={})=>sampleResult(route,ctx,{page:1,page_size:20,...args});
+  const check=()=>{
+    const expected=websiteScope(ctx.shops,{page:'health',unreplied:'1'},ctx.now,{demo:true});
+    const items=ask('shop-health',{unreplied:true}).items;
+    assert.deepEqual(items.map(r=>r.shop_id),expected.stores.map(s=>s.sellerId));
+    assert.equal(items.reduce((n,r)=>n+r.unreplied,0),ask('overview').todo.unreplied??0);
+    for(const sync of ['stale','never'])assert.equal(ask('shops',{sync}).total,ask('overview').todo[sync]);
+  };
+  sample.productSyncedAt=0;sample.metricsSyncedAt=Math.floor(cutoff/1000)*1000;
+  check();
+  assert.equal(ask('shops',{sync:'stale'}).total,0);
+  sample.metricsSyncedAt--;
+  assert.equal(ask('shops',{sync:'stale'}).total,1);
+  sample.ignored=true;check();
+  sample.shelved=true;check();
+  sample.shelved=false;sample.ignored=false;sample.metricsSyncedAt=0;check();
+  assert.equal(ask('shops',{sync:'never'}).total,1);
+  ctx.now+=1;check();
+});
+
 test('catalog supports both penalty branches, all-products state, brand status and pagination',()=>{
   const ask=reader();
   assert.equal(ask('products').total,12);

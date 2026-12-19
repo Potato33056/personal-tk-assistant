@@ -1,6 +1,7 @@
 // No database, cookies, files or network. Each grant sees only its bound sample
 // sites. Never serialize a raw shop, snapshot, row or diagnostic from the UI.
 import {operationsTimestamp} from '../src/operations-model.js';
+import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {demoShops,demoRates} from './web-demo.js';
 import {demoCatalog} from './web-product-demo.js';
 import {websiteScope,byShopSync,sortBy,officialName,shopCode,appealFilterLabel,violationReasons} from './web-filters.js';
@@ -9,7 +10,7 @@ import {reviewOverview} from './web-overview.js';
 import {riskSeries} from './web-charts.js';
 import {isSevere,violationCategory,punishments} from './web-violation-groups.js';
 import {currencyGroups,depositRow,money} from './web-money.js';
-import {penaltyProductsFor,catalogView} from './web-product-model.js';
+import {penaltyProductsFor,penaltyLookup,catalogView} from './web-product-model.js';
 import {ReadFailure,appealFilter,kinds,penalties} from './read-contract.mjs';
 
 const stamp=value=>operationsTimestamp(value)||null;
@@ -32,13 +33,41 @@ export function readSample(now) {
   for(const s of shops)s.penaltyProducts=penaltyProductsFor(s,catalog.ticketProducts,{demo:true});
   return {shops,catalog};
 }
-function ticket({shop,record:r}) {
-  const products=(shop.penaltyProducts||[]).filter(p=>p.record_id===r.record_id);
+// Build once per shop per read. A new snapshot or a different account must
+// not inherit an earlier ticket number, title or image.
+function evidenceIndex(){
+  const cache=new Map();
+  return shop=>{
+    if(cache.has(shop))return cache.get(shop);
+    const {tickets,byRecord}=penaltyLookup(shop),byProduct=new Map();
+    const add=(product,id)=>{
+      if(typeof product!=='string'||!product)return;
+      if(!byProduct.has(product))byProduct.set(product,new Set());
+      byProduct.get(product).add(id);
+    };
+    for(const [id,record] of tickets){
+      if(!record)continue;
+      add(record.product_id,id);
+      for(const row of byRecord.get(id)||[])add(row.product_id,id);
+    }
+    const result={byRecord,byProduct};
+    cache.set(shop,result);
+    return result;
+  };
+}
+function ticketProduct({product_id,title,image_url}){
+  const item={product_id,title:typeof title==='string'?title:null};
+  // Never forward signed URLs or substitute a live catalog/illustration.
+  if(productImageAddress(image_url)&&!/[?#]/.test(image_url))item.image_url=image_url;
+  return item;
+}
+function ticket({shop,record:r},index) {
+  const products=index(shop).byRecord.get(r.record_id)||[];
   return {...identity(shop),...pick(r,'record_id reason punishment suggestion'),type:r.violation_type||r.type||null,
     category:violationCategory(r),penalties:punishments(r),appeal:appealFilterLabel(r),
     appeal_deadline:stamp(r.appeal_deadline),create_time:stamp(r.create_time),
     synced_at:stamp(shop.snapshot?.violations?.observedAt),
-    products:products.length?products.map(p=>pick(p,'product_id title')):r.product_id?[{product_id:r.product_id}]:[]};
+    products:products.length?products.map(ticketProduct):r.product_id?[{product_id:r.product_id}]:[]};
 }
 function overview(ctx) {
   const scope=view(ctx,{page:'home'});
@@ -59,7 +88,7 @@ function overview(ctx) {
   const series=riskSeries(scope);
   result.reviews=reviewOverview(scope);
   result.violations={total:m.violations.length,severe:m.violations.filter(r=>isSevere(r.record)).length,
-    week:series.week.length,month:series.month.length,trend:series.daily,recent:series.recent.map(ticket)};
+    week:series.week.length,month:series.month.length,trend:series.daily,recent:series.recent.map(row=>ticket(row,ctx.evidence))};
   Object.assign(todo,{due_3:m.due3.length,due_30:m.due30.length,unreplied:result.reviews.unread});
   return result;
 }
@@ -92,7 +121,7 @@ function listHealth(ctx,q) {
       severe:known?records.filter(r=>isSevere(r.record)).length:null,
       reviews:s.snapshot?.reviews?.records?rows.reviews.length:null,rate:reviews.rate,
       unreplied:s.snapshot?.reviews?.records?rows.unreplied.length:null,
-      recent:sortBy(records,r=>stamp(r.record.create_time),'desc').slice(0,q.recent_limit).map(ticket)};
+      recent:sortBy(records,r=>stamp(r.record.create_time),'desc').slice(0,q.recent_limit).map(row=>ticket(row,ctx.evidence))};
   });
 }
 function listTickets(ctx,q) {
@@ -103,9 +132,9 @@ function listTickets(ctx,q) {
   const filtered=scope.rows.filter(({shop,record:r})=>{
     if(q.kind&&violationCategory(r)!==kinds[q.kind])return false;
     return matches(q,shop)||contains(q.keyword,r.type,r.violation_type,r.reason,r.record_id,r.product_id)||
-      shop.penaltyProducts?.some(p=>p.record_id===r.record_id&&contains(q.keyword,p.product_id));
+      ctx.evidence(shop).byRecord.get(r.record_id)?.some(p=>contains(q.keyword,p.product_id));
   });
-  return {...page(filtered,q,ticket),reasons:violationReasons(filtered).map(([value])=>value)};
+  return {...page(filtered,q,row=>ticket(row,ctx.evidence)),reasons:violationReasons(filtered).map(([value])=>value)};
 }
 
 function listCatalog(ctx,q,brands) {
@@ -124,7 +153,7 @@ function listCatalog(ctx,q,brands) {
     const shop=sites.get(p.key);
     // A platform ticket is independent of a comparison sample. Several
     // tickets may point to the same product without duplicating its row.
-    const tickets=shop.penaltyProducts.filter(link=>link.product_id===p.product_id).map(link=>link.record_id);
+    const tickets=p.penalty?Array.from(ctx.evidence(shop).byProduct.get(p.product_id)||[]):[];
     return {...identity(shop),...pick(p,'product_id title removed min_price max_price level'),
       created_at:stamp(p.create_time),synced_at:p.catalog?completed.get(p.key)??null:null,
       reasons:p.reasons??[],penalized:!!p.penalty,
@@ -176,5 +205,5 @@ const routes={overview,shops:listShops,'shop-health':listHealth,violations:listT
 export function sampleResult(route,ctx,query) {
   if(!ctx.health&&['shop-health','violations'].includes(route))
     throw new ReadFailure(409,'tk_shop_health_disabled','请到运营中心的健康与评价页开启店铺健康统计。');
-  return {sample:true,...routes[route](ctx,query)};
+  return {sample:true,...routes[route]({...ctx,evidence:evidenceIndex()},query)};
 }

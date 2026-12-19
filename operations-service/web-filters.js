@@ -2,7 +2,7 @@ import {operationsTimestamp, appealStatusText, canStartAppeal} from '../src/oper
 import {appealCodes,penaltyCodes} from './web-csv.js';
 import {shopState} from '../src/operations-ui.js';
 import {healthCountryName} from '../src/shop-health-model.js';
-import {hasOperatingLabels, healthScore, lastSync, linkCount, orderLimits, storeLabels, syncAge, webMetrics} from './web-metrics.js';
+import {hasOperatingLabels, healthScore, lastSync, linkCount, orderLimits, storeLabels, syncAge, webMetrics, violationRead} from './web-metrics.js';
 import {depositRow, financeScope} from './web-money.js';
 import {demoFinanceScope,demoRates} from './web-demo-finance.js';
 import {catalogPageSizes,penaltyLookup} from './web-product-model.js';
@@ -210,7 +210,7 @@ function sortStores(rows,view,byStore,demo) {
       Number(s.basic_negative_review_rate):0,view.direction);
     return sortBy(byRate,s=>byStore.get(s.key)?.reviews.length??0,view.direction);
   }
-  const available = health ? {health:score, violations:s=>s.snapshot?.violations?.records?.length??0,
+  const available = health ? {health:score, violations:s=>violationRead(s)?.records?.length??0,
     latest:s=>latestViolation(s) || null} :
     {health:score,links:linkCount,sync:s=>lastSync(s)||null,sps:s=>s.summary?.sps?.value?.sps_score,
       deposit:view.sort==='deposit' ? shopDeposits(rows,demo) : null};
@@ -322,5 +322,5 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
 }
 
 export function latestViolation(shop) {
-  return records(shop,'violations').reduce((latest,r) => Math.max(latest,time(r,'create_time')),0);
+  return (violationRead(shop)?.records||[]).reduce((latest,r) => Math.max(latest,time(r,'create_time')),0);
 }

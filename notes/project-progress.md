@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-19 · 总表 33。** [网页和只读查询](operations-same-account-handoff.md#ops-read-evidence)已统一工单与商品的关联，补验待办、健康排序与同步时间。第 113～116 批共核对 19 个未结项和 4 个关联项。完成 146/206，长测留到最后。
+
 **2026-12-19 · 总表 33。** [多窗口发布记录和排期](operations-same-account-handoff.md#ops-publish-history)在模拟删除和取消后拦截旧列表，重连后须按当前账号操作。仅本机验证。完成 146/206。
 
 **2026-12-19 · 总表 33。** [广告操作记录](operations-same-account-handoff.md#ops-ad-history)补齐模拟计划和素材入口。可分户核对修改前后值，视频已受理和已生效分别记录。平台权限与回执仍待验。完成 146/206。
