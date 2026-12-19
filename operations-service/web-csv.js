@@ -115,7 +115,11 @@ import {saveCsv,exportRows} from './web-export.js';
 export function csvButton({csvSample,sheetRevision,ownerExport,total,view}) {
   if(!csvSample&&!sheetRevision&&!ownerExport)return '';
   const status='<span role="status" data-csv-progress></span>';
-  if(ownerExport)return '<button type="button" data-read-csv'+(total?'':' disabled')+'>导出筛选结果 ('+total+')</button>'+status;
+  if(ownerExport){
+    const links=view.page==='violations'&&total?
+      '<button type="button" data-penalty-sheet title="按已选或筛选范围生成本人清单，含店铺授权标识。仅填写已核实的商品号。">导出工单配对表</button>':'';
+    return '<button type="button" data-read-csv'+(total?'':' disabled')+'>导出筛选结果 ('+total+')</button>'+links+status;
+  }
   if(csvSample)return '<button type="button" data-read-csv>导出 CSV</button>'+status;
   const range=total?'当前筛选共 '+total+(view.page==='violations'?' 条':' 家')+'，含所有页':'没有符合条件的记录';
   return '<button type="button" data-read-csv'+(total?'':' disabled')+'>导出星轨样表 CSV</button>'+
@@ -150,7 +154,7 @@ export async function downloadCsv(scope,button,signal,onExpired) {
     if(!live())return;
     if(response.status===401)return onExpired();
     if(response.status!==200)throw new Error();
-    let blob,filename;
+    let blob,filename,summary;
     if(sheet) {
       // Keep the exact list snapshot. Never widen a filter by reconstructing
       // it from an incomplete export query or from unsubmitted form values.
@@ -160,7 +164,12 @@ export async function downloadCsv(scope,button,signal,onExpired) {
         failure='账号或店铺数据已变化，请刷新列表后再导出。';
         throw new Error();
       }
-      ({blob,filename}=selection?sheet.ownerSheet(scope,selection):sheet.sampleSheet(scope));
+      if(selection&&button.hasAttribute('data-penalty-sheet')){
+        const table=sheet.penaltyWorksheet(scope,selection,latest);
+        if(!table.count){info.textContent='此范围没有能唯一核对店铺和记录号的工单。';return;}
+        ({blob,filename}=table);
+        summary='已导出 '+table.count+' 行。'+(table.skipped?'跳过 '+table.skipped+' 条归属不明确的工单。':'')+'仅补已确认的商品，表格留在本机。';
+      }else ({blob,filename}=selection?sheet.ownerSheet(scope,selection):sheet.sampleSheet(scope));
     } else {
       if(!/^text\/csv(?:\s*;|$)/i.test(response.headers.get('Content-Type')||''))throw new Error();
       blob=await response.blob();
@@ -169,7 +178,7 @@ export async function downloadCsv(scope,button,signal,onExpired) {
     if(!live())return;
     if(!blob.size)throw new Error();
     saveCsv(blob,filename);
-    info.textContent=selection?'已导出 '+selection.length+' 条。':scope.sheetRevision?'已生成星轨样表。':'';
+    info.textContent=summary??(selection?'已导出 '+selection.length+' 条。':scope.sheetRevision?'已生成星轨样表。':'');
   }catch{
     if(live())info.textContent=failure;
   }finally{

@@ -7,10 +7,11 @@ import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {parseInfringementReceipt} from '../src/operations-infringement-result.js';
 import {penaltyPair,parsePenaltyDetail} from '../src/operations-penalty-details.js';
 import {parseSellerJson} from '../src/seller-json.js';
+import {withOwnerTables} from './owner-tables.mjs';
 
 export async function loadOwnerData(file) {
   if(!file)return null;
-  try{return parseSellerJson((await readFile(file,'utf8')).replace(/^\ufeff/,''));}
+  try{return await withOwnerTables(file,parseSellerJson((await readFile(file,'utf8')).replace(/^\ufeff/,'')));}
   catch{console.warn('星轨自备清单无法读取，请核对路径和 JSON 格式。其余功能照常使用。');return null;}
 }
 
@@ -19,48 +20,61 @@ const amount=v=>Number.isSafeInteger(v)&&v>=0;
 const error=(status,message)=>{throw Object.assign(new Error(message),{status});};
 const pair=(record,product)=>record+'/'+product;
 
-// An offline detail response can supply media, never new targets. The limits
-// on live requests do not apply to a list of already known pairs.
-function batchPenalties(batch){
-  if(!Array.isArray(batch?.missing?.records)||batch.missing.enabled===false)return [];
-  const {bindingKey,sellerId,region}=batch;
-  const scope=JSON.stringify([bindingKey,sellerId,region]);
-  const tickets=new Map();
-  for(const item of batch.missing.records){
-    const target=penaltyPair(item);
-    if(!target)continue;
-    const {recordId:record_id,productId:product_id}=target;
+const scopeOf=r=>JSON.stringify([r.bindingKey,r.sellerId,r.region]);
+function supplement(row,fragment){
+  if(!row.title)row.title=text(fragment.title).replace(/\s+/gu,' ').slice(0,500);
+  if(!row.image_url&&productImageAddress(fragment.image_url))row.image_url=fragment.image_url;
+}
+
+// Build the target list before matching any replies. An offline reply can
+// arrive separately, but never authorizes an additional ticket or product.
+function indexPenalties(manual,batches){
+  const groups=new Map();
+  function add(r,record_id,product_id){
+    if(!text(r?.bindingKey)||!text(r.sellerId)||!text(r.region))return;
+    const scope=scopeOf(r);
+    if(!groups.has(scope))groups.set(scope,new Map());
+    const tickets=groups.get(scope);
     if(!tickets.has(record_id))tickets.set(record_id,new Map());
-    tickets.get(record_id).set(product_id,{bindingKey,sellerId,region,record_id,product_id});
+    const products=tickets.get(record_id);
+    if(!products.has(product_id))products.set(product_id,{record_id,product_id,title:'',image_url:null});
+    return products.get(product_id);
   }
-  for(const reply of Array.isArray(batch.replies)?batch.replies:[]){
-    const recordId=String(reply?.data?.detail?.record_id??'');
-    const rows=tickets.get(recordId);
-    if(!rows)continue;
-    const query={scope,recordId,productIds:[...rows.keys()]};
-    let detail;
-    try{detail=parsePenaltyDetail(JSON.stringify(reply),query,scope);}
-    catch{continue;} // Keep the confirmed IDs, including on a failed detail read.
-    for(const {product_id,title,image_url} of detail.products){
-      const row=rows.get(product_id);
-      row.title??=title;
-      row.image_url??=image_url;
+  for(const r of manual){
+    const record=text(r?.record_id),product=text(r?.product_id);
+    if(!/^\d{1,32}$/.test(record)||!/^\d{6,32}$/.test(product))continue;
+    const row=add(r,record,product);
+    if(row)supplement(row,r);
+  }
+  const enabled=batches.filter(b=>b&&b.missing?.enabled!==false);
+  for(const batch of enabled){
+    if(!Array.isArray(batch.missing?.records))continue;
+    for(const item of batch.missing.records){
+      const target=penaltyPair(item);
+      if(target)add(batch,target.recordId,target.productId);
     }
   }
-  return [...tickets.values()].flatMap(rows=>[...rows.values()]);
+  for(const batch of enabled){
+    const scope=scopeOf(batch),tickets=groups.get(scope);
+    if(!tickets||!Array.isArray(batch.replies))continue;
+    for(const reply of batch.replies){
+      const recordId=String(reply?.data?.detail?.record_id??'').trim();
+      const rows=tickets.get(recordId);
+      if(!rows)continue;
+      const query={scope,recordId,productIds:[...rows.keys()]};
+      let detail;
+      try{detail=parsePenaltyDetail(JSON.stringify(reply),query,scope,{offlineImage:productImageAddress});}
+      catch{continue;}
+      for(const item of detail.products)supplement(rows.get(item.product_id),item);
+    }
+  }
+  return groups;
 }
 
 // A link survives only while its own ticket, site and original grant are
 // present. Removing a row from the file also removes the derived association.
-export function ownerPenalties(rows) {
-  const groups=new Map();
-  for(const r of rows){
-    if(!text(r?.bindingKey)||!text(r.sellerId)||!text(r.region)||!/^\d{1,32}$/.test(text(r.record_id))||
-       !/^\d{6,32}$/.test(text(r.product_id)))continue;
-    const key=JSON.stringify([r.bindingKey,r.sellerId,r.region]);
-    if(!groups.has(key))groups.set(key,[]);
-    groups.get(key).push(r);
-  }
+export function ownerPenalties(rows,batches=[]) {
+  const groups=indexPenalties(rows,batches);
   return {async references(db){
     if(!groups.size)return [];
     const {rows:sites}=await db.query(`SELECT s.shop_key AS key,g.binding_key,s.seller_id,s.region,
@@ -73,14 +87,14 @@ export function ownerPenalties(rows) {
       if(!group||!Array.isArray(tickets))continue;
       const known=new Map();
       for(const t of tickets)if(t?.record_id)known.set(t.record_id,known.has(t.record_id)?null:t);
-      for(const r of group){
-        const record_id=text(r.record_id),product_id=text(r.product_id);
+      for(const products of group.values())for(const r of products.values()){
+        const {record_id,product_id}=r;
         const ticket=known.get(record_id);
         if(!ticket||ticket.product_id&&ticket.product_id!==product_id)continue;
         const id=key+'/'+pair(record_id,product_id);
         if(links.has(id))continue;
         links.set(id,{key,record_id,product_id,owner:true,reason:ticket.reason,punishment:ticket.punishment,
-          title:text(r.title).replace(/\s+/gu,' ').slice(0,500),image_url:productImageAddress(r.image_url)?r.image_url:null});
+          title:r.title,image_url:r.image_url});
       }
     }
     return [...links.values()];
@@ -93,7 +107,7 @@ export function ownerEvidence(data,now){
   if(!data)return null;
   const manual=Array.isArray(data.penalties)?data.penalties:[];
   const batches=Array.isArray(data.penaltyBatches)?data.penaltyBatches:[];
-  const source=ownerPenalties([...manual,...batches.flatMap(batchPenalties)]);
+  const source=ownerPenalties(manual,batches);
   if(!Array.isArray(data.checks)||!data.checks.length)return source;
   const key=(scope,id)=>JSON.stringify([scope.bindingKey,scope.sellerId,scope.region,id]);
   const entries=new Map();
@@ -141,9 +155,9 @@ function quotation(row,yuan) {
   // establishes neither a supplier count nor stock availability.
   if(!Array.isArray(row.offers))return {quote:null,supply:null,offers:[],estimate};
   const ranked=row.offers.slice(0,10).flatMap((o,i)=>{
-    if(o?.match!==true||!amount(o.buy)||!text(o.name))return [];
+    if(o?.match!==true||!amount(o.buy))return [];
     const cost=amount(o.cost)?o.cost:null;
-    return [{id:'offer-'+String(i+1).padStart(2,'0'),match:true,name:text(o.name),buy:o.buy,cost,
+    return [{id:'offer-'+String(i+1).padStart(2,'0'),match:true,name:text(o.name)||'报价 '+(i+1),buy:o.buy,cost,
       profit:sale&&cost!==null?sale-cost:null}];
   });
   return supplyQuote(ranked,estimate);
@@ -163,6 +177,7 @@ export async function ownerSelection(db,records) {
     if(!item||details.has(site+'/'+id)){list.push(null);continue;}
     let quote;
     try{quote=quotation(r,item.yuan);}catch{quote={quote:null,supply:null,offers:[]};}
+    if(amount(r.cost))item.cost=r.cost;
     details.set(site+'/'+id,{...item,...quote});
     list.push({...item,quote:quote.quote,supply:quote.supply,...(quote.estimate?.profit!=null?{estimate:quote.estimate}:{})});
   }

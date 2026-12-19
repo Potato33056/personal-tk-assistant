@@ -241,5 +241,6 @@
 .operations .pub-music [aria-pressed=true] { background:var(--accent-wash); border-color:currentColor; color:var(--accent) }
 .operations .pub-sliders input[type=range] { padding:0; accent-color:var(--accent); width:100%; min-height:30px }
 .operations .pub-sliders output { color:var(--accent); font-variant-numeric:tabular-nums }
+.operations .pub-sliders [data-render-controls]:not([hidden]) { display:grid; gap:8px; min-width:0 }
 .operations [data-music-status] { margin:0 }
 .operations [data-music-status]:empty { display:none }

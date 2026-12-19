@@ -39,10 +39,14 @@ export function selectionSheet(items,site){
   const rows=[['星轨样表 · 选品','商品 ID','商品标题','店铺','类目','币种','售价','折合人民币','销量','涨量','评分','评价数','收藏','国内同款数','进价中位数（元）','利润（元）','利润率（%）']];
   for(const item of items){
     if(item.site!==site)invalid();
-    if(item.owner)rows[0][0]='星轨选品 · 自备清单';
+    if(item.owner&&rows.length===1){
+      rows[0][0]='星轨选品 · 自备清单';
+      rows[0].splice(13,0,'总成本（元）');
+    }
     const q=item.quote,profit=q??(item.owner?item.estimate:null);
     rows.push([site,item.id,item.title,item.shop,item.category?.join(' / '),currencies[site],item.price,
-      item.yuan,item.sales,item.growth,item.rating,item.comments,item.marked==null?'':item.marked?'是':'否',q?.count,
+      item.yuan,item.sales,item.growth,item.rating,item.comments,item.marked==null?'':item.marked?'是':'否',
+      ...(item.owner?[item.cost==null?'':item.cost/100]:[]),q?.count,
       q?.medianTwice==null?'':q.medianTwice/200,profit?.profit==null?'':profit.profit/100,profit?.marginBps==null?'':profit.marginBps/100]);
   }
   return new Blob(['\ufeff'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'});

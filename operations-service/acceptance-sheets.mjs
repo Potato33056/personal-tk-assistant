@@ -24,6 +24,16 @@ test('93/142/153: personal exports keep applied order, separate selections and t
   const origin='http://127.0.0.1:'+server.address().port;
   app=await fixture(t,{origin,fixtureMode:false,now:Date.now});
   await previewShopPlan(origin).populate(app.db);
+  // The preview catalog uses V- and P- labels, which must not be usable as
+  // actual owner ticket/product pairs. Give these isolated rows numeric IDs.
+  let ticket=9234567890123456789n;
+  for(const {shop_key,snapshot} of (await app.db.query('SELECT shop_key,snapshot FROM operations_shops')).rows){
+    for(const r of snapshot?.violations?.records||[]){
+      r.record_id=String(ticket++);
+      delete r.product_id;
+    }
+    await app.db.query('UPDATE operations_shops SET snapshot=$1 WHERE shop_key=$2',[JSON.stringify(snapshot),shop_key]);
+  }
   const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true,
     args:['--disable-background-networking','--disable-extensions','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
   t.after(()=>browser.close());
@@ -60,6 +70,17 @@ test('93/142/153: personal exports keep applied order, separate selections and t
   const chosen=await download('违规记录');
   assert.equal(chosen.length,2);
   assert.ok(chosen[0].includes(a)&&chosen[1].includes(b));
+  const [file]=await Promise.all([p.waitForEvent('download'),p.locator('[data-penalty-sheet]').click()]);
+  assert.equal(file.suggestedFilename(),'penalties.csv');
+  const chunks=[];
+  for await(const chunk of await file.createReadStream())chunks.push(chunk);
+  await file.delete();
+  const [header,...links]=Buffer.concat(chunks).toString().trimEnd().split('\r\n');
+  assert.match(header,/授权标识.+店铺 ID.+站点.+记录 ID.+商品 ID/);
+  assert.equal(links.length,2);
+  assert.ok(links.some(r=>r.includes(a))&&links.some(r=>r.includes(b)));
+  assert.ok(links.every(r=>r.includes(a)||r.includes(b)));
+  assert.doesNotMatch(links.join(''),/xinggui_session|https?:|ownerExport/);
   await p.getByRole('button',{name:'取消勾选'}).click();
   assert.equal(await button.innerText(),'导出筛选结果 (42)');
   for(const [page,title] of [['deposits','保证金'],['funds','在途资金']]){

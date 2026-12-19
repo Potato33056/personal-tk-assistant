@@ -445,7 +445,7 @@ export async function createOperationsService({db, webOrigin, username, password
       'web-publish-model','web-publishing','web-publish-connection','web-video-model','web-video-reader','web-video-cover','web-video-editor',
       'web-video-sources','web-sample-video',
       'web-video-data','web-video-stats','web-video-workbook','web-posting-time','web-posting-controls','web-posting-receipts',
-      'web-posting-list','web-posting-settings','web-posting-music','web-posting-sound'].map(name =>
+      'web-posting-list','web-posting-settings','web-posting-music','web-posting-sound','web-local-mix'].map(name =>
       ['/' + name + '.js', './' + name + '.js', 'text/javascript; charset=utf-8']),
     ['/operations-ui.js', '../src/operations-ui.js', 'text/javascript; charset=utf-8'],
     ['/operations-model.js', '../src/operations-model.js', 'text/javascript; charset=utf-8']
@@ -569,7 +569,7 @@ export async function createOperationsService({db, webOrigin, username, password
         const asset = assets.get(pathname);
         res.writeHead(200, {'Content-Type': asset.type, 'Cache-Control': 'no-cache',
           'Content-Security-Policy': "default-src 'self'; img-src 'self' https:"+
-            (localPublishing?" blob:; media-src 'self' blob:":"")+"; base-uri 'self'; frame-ancestors 'none'"});
+            (localPublishing?" blob:":"")+"; media-src 'self' blob:; base-uri 'self'; frame-ancestors 'none'"});
         return res.end(asset.data);
       }
       if (req.method === 'GET' && pathname === '/api/health') return json(200, {ok: true, ...(fixtureMode ? {fixtures: true} : {})});

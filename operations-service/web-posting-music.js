@@ -1,12 +1,15 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {publishingCountries} from './web-publish-model.js';
 import {checkMusic,demoSound,musicRegion,readMusicSamples} from './web-posting-sound.js';
+import {renderLocalMix} from './web-local-mix.js';
 
 const marketOptions=[...publishingCountries].map(([key,title])=>`<option value="${key}">${e(title)}</option>`).join('');
 const slider=(key,text)=>`<label><span>${text} <output data-volume="${key}">50</output></span>
   <input type="range" min="0" max="100" step="1" value="50" aria-label="${text}" data-volume-input="${key}"></label>`;
 const content=`<div class="pub-music">
   <div class="web-between"><h3>音乐 <small>选填</small></h3><div class="pub-checks">
+    <button type="button" data-pick-audio>选本机音频</button>
+    <input type="file" data-local-audio hidden accept="audio/*" aria-label="选择本机试听音频">
     <button type="button" data-open-music aria-expanded="false">选音乐</button>
     <button type="button" data-remove-music hidden>去掉</button>
   </div></div>
@@ -22,13 +25,17 @@ const content=`<div class="pub-music">
   <div class="pub-sliders" hidden>
     ${slider('volume','音乐音量')+slider('originalVolume','视频原声音量')}
     <button type="button" data-mix-audio aria-pressed="false">合并试听</button>
-    <small>合并试听从片头播放，测试音循环。不会修改原视频或生成混音文件。</small>
+    <small>合并试听从片头播放，音乐循环，原视频不变。</small>
+    <div data-render-controls hidden>
+      <button type="button" data-render-mix>保存混音 WebM</button>
+      <small>约需一段视频的时长。请保留此页，只使用有权使用的音频。</small>
+    </div>
   </div>
   <p role="status" data-music-status></p>
 </div>`;
 const time=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
 const audition=track=>`<button type="button" data-audition="${track.key}"
-  aria-label="试听 ${track.name}" ${track.preview?'':'disabled'}>试听</button>`;
+  aria-label="试听 ${e(track.name)}" ${track.preview?'':'disabled'}>试听</button>`;
 
 export function mountMusic(root,ctx,video){
   root.innerHTML=content;
@@ -36,10 +43,47 @@ export function mountMusic(root,ctx,video){
   const picker=at('select'),chooser=at('[data-music-chooser]'),results=at('[data-music-results]');
   const choice=at('[data-music-choice]'),sliders=at('.pub-sliders'),status=at('[data-music-status]');
   const mix=at('[data-mix-audio]');
-  let account=null,region='US',list=[],selected=null,chosen,revision=0,current;
+  const local=at('[data-local-audio]'),pick=at('[data-pick-audio]');
+  open.hidden=!!ctx.localOnly;
+  const save=at('[data-render-mix]');
+  let account=null,region='US',list=[],selected=null,chosen,revision=0,current,rendering;
+  const checkLevels=()=>{
+    if(!chosen?.file)return checkMusic(selected);
+    if(!selected.volume&&!selected.originalVolume)throw new Error('音乐和视频原声都已关闭，请至少保留一种声音。');
+  };
   const label=(text='',error=false)=>{
     status.textContent=text;
     status.classList.toggle('pub-error',error);
+  };
+  function cancelMix(){
+    if(!rendering)return;
+    rendering.abort();rendering=null;
+    save.textContent='保存混音 WebM';
+    label('已取消本机混音。');
+  }
+  save.onclick=async()=>{
+    if(rendering)return cancelMix();
+    if(!ctx.localOnly||!chosen?.file)return;
+    try{checkLevels();}catch(error){label(error.message,true);return;}
+    stop();video.pause();
+    const job=rendering=new AbortController();
+    save.textContent='取消混音';
+    label('正在准备本机混音…');
+    try{
+      const file=await renderLocalMix(video.src,chosen.file,selected,job.signal,seconds=>{
+        if(rendering===job)label('正在混音，已处理 '+seconds+' 秒。');
+      });
+      if(job.signal.aborted||!root.isConnected)return;
+      const a=document.createElement('a');
+      a.download='星轨-本机混音.webm';
+      a.href=URL.createObjectURL(file);
+      try{a.click();label('已生成混音视频，请查看浏览器下载。');}
+      finally{setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+    }catch(error){
+      if(!job.signal.aborted)label(error.message||'本机混音未完成。',true);
+    }finally{
+      if(job===rendering){rendering=null;save.textContent='保存混音 WebM';}
+    }
   };
   function refreshPlay(){
     for(const btn of root.querySelectorAll('[data-audition]')){
@@ -77,15 +121,16 @@ export function mountMusic(root,ctx,video){
     video.muted=!video.volume;
   };
   const play=async (track,together=false)=>{
+    cancelMix();
     const again=track.key===current?.key&&!!current?.video===together;
     stop();
     if(again||!track.preview)return;
     if(together){
-      try{checkMusic(selected);}
+      try{checkLevels();}
       catch(err){label(err.message,true);return;}
     }
     video.pause();
-    const clip={key:track.key,url:URL.createObjectURL(demoSound(track.key.split('-')[0],track.key))};
+    const clip={key:track.key,url:URL.createObjectURL(track.file||demoSound(track.key.split('-')[0],track.key))};
     current=clip;
     audio.src=clip.url;
     audio.playbackRate=together?video.playbackRate:1;
@@ -113,10 +158,13 @@ export function mountMusic(root,ctx,video){
   onVideo('ratechange',()=>{if(current?.video)audio.playbackRate=video.playbackRate;});
   mix.addEventListener('click',()=>{if(chosen)void play(chosen,true);});
   function update(){
+    const description=chosen?.file?(ctx.localOnly?'本机音频 · 仅在此页使用':'本机试听 · 音频不上传、不随任务保存'):
+      chosen?publishingCountries.get(selected.country)+' · '+chosen.artist+' · '+time(chosen.durationSec)+' · 从头开始放':'';
     choice.innerHTML=selected?`<div class="pub-song">
-      <div><strong>${e(chosen.name)}</strong><small>${e(publishingCountries.get(selected.country))} · ${e(chosen.artist)} · ${time(chosen.durationSec)} · 从头开始放</small></div>
+      <div><strong>${e(chosen.name)}</strong><small>${e(description)}</small></div>
       ${audition(chosen)}</div>`:'<small>不加音乐，保留视频原声</small>';
     sliders.hidden=remove.hidden=!selected;
+    at('[data-render-controls]').hidden=!ctx.localOnly||!chosen?.file;
     mix.hidden=!chosen?.preview;
     if(selected){
       for(const slider of sliders.querySelectorAll('input')){
@@ -128,6 +176,7 @@ export function mountMusic(root,ctx,video){
     open.textContent=chooser.hidden?(selected?'换一首':'选音乐'):'收起';
     open.setAttribute('aria-expanded',String(!chooser.hidden));
     open.disabled=!account;
+    pick.textContent=chosen?.file?'换本机音频':'选本机音频';
   }
 
   const load=async()=>{
@@ -152,11 +201,20 @@ export function mountMusic(root,ctx,video){
     }
   };
   const clear=()=>{
-    revision++;stop();
+    revision++;cancelMix();stop();
     list=[];results.replaceChildren();chooser.hidden=true;
     label();update();
   };
   const drop=()=>{selected=null;chosen=null;clear();};
+  pick.addEventListener('click',()=>local.click());
+  local.addEventListener('change',()=>{
+    const file=local.files[0];
+    local.value='';
+    if(!file)return;
+    chosen={key:'local',name:file.name,file,preview:true};
+    selected={key:'local',volume:selected?.volume??50,originalVolume:selected?.originalVolume??50};
+    clear();pick.focus();
+  });
   open.addEventListener('click',()=>{
     if(!chooser.hidden){clear();return;}
     stop();
@@ -186,10 +244,12 @@ export function mountMusic(root,ctx,video){
   sliders.addEventListener('input',event=>{
     const key=event.target.dataset.volumeInput;
     if(!selected||!['volume','originalVolume'].includes(key))return;
+    const wasRendering=!!rendering;
+    cancelMix();
     selected[key]=event.target.valueAsNumber;
     levels();
     at('[data-volume="'+key+'"]').textContent=selected[key];
-    try{checkMusic(selected);label();}
+    try{checkLevels();label(wasRendering?'音量已调整，请重新保存混音。':'');}
     catch(err){label(err.message,true);}
   });
   update();
@@ -204,6 +264,7 @@ export function mountMusic(root,ctx,video){
     },
     read(){
       stop();
+      if(chosen?.file)return '本机音频仅供试听，模拟任务保留视频原声。';
       try{return checkMusic(selected);}
       catch(err){
         label(err.message,true);
@@ -212,6 +273,6 @@ export function mountMusic(root,ctx,video){
       }
     },
     clear,
-    stop(){revision++;stop();events.abort();}
+    stop(){revision++;cancelMix();stop();events.abort();chosen=selected=null;}
   };
 }

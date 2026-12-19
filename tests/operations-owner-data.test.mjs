@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdtemp,readFile,writeFile,unlink,rmdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {operationsShopKey} from '../src/operations-model.js';
 import {selectionReading,selectionSheet} from '../operations-service/web-selection-model.js';
 import {sourceDetails} from '../operations-service/web-selection-source-model.js';
+import {penaltyWorksheet} from '../operations-service/web-sample-sheet.js';
 import {ownerPenalties,ownerEvidence,loadOwnerData,ownerSelection} from '../operations-service/owner-data.mjs';
 
 const require=createRequire(new URL('../operations-service/package.json',import.meta.url));
@@ -82,6 +84,34 @@ test('73/163/172: offline batches use only listed ticket products, retaining exa
   assert.deepEqual(await read('MY'),[]);
 });
 
+test('73/163/172: worksheet keeps each known product separate and leaves unverified IDs or media empty',async()=>{
+  const first={record_id,reason:'=说明'},second={record_id:'321',object_id:product_id},duplicate={record_id:'322'};
+  const s={...shop,key,shelved:false,snapshot:{violations:{records:[first,second,duplicate,duplicate]}},
+    penaltyProducts:[{key,record_id,product_id,title:'历史',image_url:'https://p.tiktokcdn.com/private.jpg',
+      listing:{title:'当前'}},{key,record_id,product_id:'333333',title:null}]};
+  const binding={bindingKey:shop.bindingKey,manageable:true,revision:0,shelved:false,siteKeys:[key]};
+  const scope={ownerExport:'local',view:{page:'violations'}},overview={shops:[s],bindings:[binding]};
+  const selected=[first,second,duplicate].map(record=>({shop:s,record}));
+  const table=penaltyWorksheet(scope,selected,overview);
+  assert.equal(table.count,3);assert.equal(table.skipped,1);
+  const text=await table.blob.text();
+  assert.match(text,/'=说明/);
+  assert.doesNotMatch(text,/private|当前/);
+  assert.ok(text.includes('"321","","","","'));
+  assert.equal(penaltyWorksheet(scope,selected,{...overview,bindings:[binding,binding]}).count,0);
+  assert.throws(()=>penaltyWorksheet({...scope,demo:true},selected,overview));
+  const root=await mkdtemp(join(tmpdir(),'xg-link-'));
+  const file=join(root,'owner-data.json'),links=join(root,table.filename);
+  try{
+    await writeFile(file,JSON.stringify({username,tables:true}));
+    await writeFile(links,text);
+    const evidence=ownerEvidence(await loadOwnerData(file));
+    const rows=await evidence.references({query:async()=>({rows:[{key,binding_key:shop.bindingKey,
+      seller_id:shop.sellerId,region:shop.region,tickets:s.snapshot.violations.records}]})});
+    assert.deepEqual(rows.map(r=>[r.product_id,r.title]),[[product_id,'历史'],['333333','']]);
+  }finally{await unlink(file);await unlink(links);await rmdir(root);}
+});
+
 test('73/163/172: the documented batch can be used as-is against an authorized site',async()=>{
   const doc=await readFile(new URL('../notes/operations-owner-data.md',import.meta.url),'utf8');
   const example=doc.split('```json').slice(1).map(block=>JSON.parse(block.split('```')[0]))
@@ -90,6 +120,67 @@ test('73/163/172: the documented batch can be used as-is against an authorized s
   const links=await source.references({query:async()=>({rows:[{key,binding_key:shop.bindingKey,
     seller_id:shop.sellerId,region:shop.region,tickets:[{record_id}]}]})});
   assert.deepEqual(links.map(l=>[l.product_id,l.title]),[[product_id,'模拟工单当时的商品']]);
+});
+
+test('73/163/172: separate replies supplement existing pairs field by field, never introduce targets',async()=>{
+  const image='https://p.tiktokcdn.com/history/image.jpg',second=product_id+'1';
+  const reply=(name,url)=>({code:0,data:{detail:{record_id,dynamic_expression:{product_modules:[{product_expressions:[
+    {product_id},{product_id,product_name:name},{product_id,product_image_urls:['https://untrusted.invalid/img',url]},
+    {product_id:second,product_name:'另件'},{product_id:'888888',product_name:'名单外'}]}]}}}});
+  const source=ownerEvidence({penalties:[{...ref,image_url:'https://untrusted.invalid'}, {...ref,title:' 清单标题  '}],
+    penaltyBatches:[{...shop,region:'TH',replies:[reply('异站',image+'1')]},
+      {...shop,missing:{enabled:false},replies:[reply('禁用',image+'2')]},
+      {...shop,replies:[reply('旧标题',image)]},
+      {...shop,missing:{records:[{record_id,product_id:second}]}}]});
+  const links=await source.references({query:async()=>({rows:[{key,binding_key:shop.bindingKey,
+    seller_id:shop.sellerId,region:shop.region,tickets:[{record_id}]}]})});
+  assert.deepEqual(links.map(p=>[p.product_id,p.title,p.image_url]),[[product_id,'清单标题',image],[second,'另件',null]]);
+});
+
+test('175/179/181/73: local CSV tables are optional, use explicit matches, and round trip the owner export',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'xg-tables-'));
+  const files=new Set();
+  const put=async(name,content)=>{
+    const path=join(root,name);
+    files.add(path);
+    await writeFile(path,'\ufeff'+content);
+    return path;
+  };
+  t.after(async()=>{for(const file of files)await unlink(file);await rmdir(root);});
+  const config=await put('owner-data.json',JSON.stringify({username}));
+  const csv=await put('selection.csv','站点,商品 ID,商品标题,店铺,售价,销量,前期销量,折合人民币,总成本（元）\r\n'+
+    'SG,\''+product_id+',"=折叠, ""椅""\r\n收纳",本店,23.5,11,15,100,75.00\r\n'+
+    'SG,001,另件,本店,13,0,,50,51.07');
+  assert.deepEqual(await loadOwnerData(config),{username});
+  await put('owner-data.json',JSON.stringify({username,tables:true}));
+  await put('offers.csv','站点,商品 ID,同款,进价（元）,总成本（元）,货源\n'+
+    [0,1,2,3,4,5,6,7,8,9,10].map(i=>'SG,'+product_id+','+([0,2,4,10].includes(i)?'是':'否')+','+(10+i)+'.01,80.25,').join('\n')+
+    '\nTH,'+product_id+',是,2,5,跨站');
+  await put('penalties.csv','授权标识,店铺 ID,站点,记录 ID,商品 ID,历史标题\n'+
+    [shop.bindingKey,shop.sellerId,shop.region,record_id,product_id,'标题'].join(','));
+  const load=async()=>{
+    const data=await loadOwnerData(pathToFileURL(config));
+    const db={exec:async()=>{},query:async()=>({rows:[]})};
+    const source=await ownerSelection(db,data.selection);
+    const {rows}=selectionReading(await source.read({site:'SG'}),'SG');
+    return {data,rows,source};
+  };
+  const {data,rows,source}=await load();
+  assert.equal(data.penalties[0].product_id,product_id);
+  assert.equal(rows[0].title,'=折叠, "椅"\r\n收纳');
+  assert.equal(rows[0].growth,-4);
+  assert.equal(rows[0].supply,'available');
+  assert.equal(rows[0].quote.medianTwice,2402);
+  const quote=sourceDetails(await source.sources(rows[0]),rows[0]);
+  assert.deepEqual(quote.offers.map(o=>o.profit),[1975,1975,1975]);
+  assert.equal(rows[1].estimate.profit,-107);
+  await writeFile(csv,await selectionSheet(rows,'SG').text());
+  assert.deepEqual((await load()).rows,rows);
+  await put('offers.csv','站点,商品 ID,同款,进价（元）\nSG,"未闭合');
+  const noQuotes=await loadOwnerData(config);
+  assert.equal(noQuotes.selection[0].offers,undefined);
+  assert.equal(noQuotes.selection[1].id,'001');
+  assert.equal(noQuotes.penalties[0].record_id,record_id);
 });
 
 test('73/125/163/172/206: owner catalog lookup supplements only verified pairs and retracts on removal', {skip},async t=>{

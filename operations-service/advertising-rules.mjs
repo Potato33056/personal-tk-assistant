@@ -65,8 +65,12 @@ export function createRuleSamples(plans,studio,started,access){
   function read(input,now=started){
     if(!sameKeys(input,[]))reject('请刷新规则页。');
     expire(now);
-    const paused=groups.filter(missing).map(g=>g.id);
-    return structuredClone({...current(),logs,paused,example});
+    const data=current(),active=new Set(data.groups.map(g=>g.id));
+    const paused=groups.filter(g=>active.has(g.id)&&missing(g)).map(g=>g.id);
+    // History uses the account at the time of the trial, even if the group
+    // was later deleted or another account owns a plan with the same ID.
+    const readable=row=>visible(row.key.split('/')[0]);
+    return structuredClone({...data,logs:logs.filter(readable),paused,example:example&&readable(example)?example:null});
   }
   function guard(input){
     const data=current();

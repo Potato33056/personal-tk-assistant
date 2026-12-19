@@ -80,12 +80,14 @@ export async function changePostingTime(tx,input,now,onChange){
       fail(409,'发布账号已变化，请刷新页面后核对排期。');
     if(found.canceled||Number(found.instant)<=now())fail(409,'排期已取消或已到时间，请核对最新列表。');
     await tx.query('UPDATE operations_publish_time_samples SET canceled=true WHERE key=$1',[key]);
-    onChange?.();
     if(tracked){
       await tx.query('INSERT INTO operations_publish_time_checks (id,target,applied) VALUES ($1,$2,true)',[input.id,key]);
-      return {sample:true,key,id:input.id,canceled:true};
     }
-    return {sample:true,key,canceled:true};
+    // Waiting for either write can cross the scheduled instant. Roll back
+    // the cancellation and its receipt together, leaving the due row visible.
+    if(Number(found.instant)<=now())fail(409,'排期已到时间，请核对最新列表。');
+    onChange?.();
+    return {sample:true,key,...(tracked?{id:input.id}:{}),canceled:true};
   }
   const p=accounts.find(row=>row.key===account&&!row.reconnect);
   if(!p)fail(403,'模拟发布账号不可用。');
@@ -106,6 +108,7 @@ export async function changePostingTime(tx,input,now,onChange){
   if(checked!==instant)fail(400,'本机和服务端换算的时间不同，请核对时区。');
   await tx.query(`INSERT INTO operations_publish_time_samples (key,profile_key,zone,instant,duration_ms)
     VALUES ($1,$2,$3,$4,$5)`,[key,account,zone,instant,durationMs]);
+  if(instant<=now())fail(409,'排期已到时间，请选择新的时间。');
   onChange?.();
   return {sample:true,key,canceled:false};
 }

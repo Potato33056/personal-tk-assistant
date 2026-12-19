@@ -11,6 +11,7 @@ import {catalogView,penaltyProductsFor} from './web-product-model.js';
 import {productAction} from './web-products.js';
 import {mountSelection} from './web-selection.js';
 import {mountPublishing} from './web-publishing.js';
+import {mountLocalPreview} from './web-video-editor.js';
 import {mountAdvertising} from './web-advertising.js';
 import {mountRules} from './web-rules.js';
 import {mountCenters} from './web-bc.js';
@@ -283,6 +284,10 @@ function render(catalogMessage = '', ready) {
   const publisher=host.querySelector('[data-publishing]');
   if(publisher&&!data.guest)void mountPublishing(publisher,view.tab,publishingState,
     {...adTools,showHistory:data.publishingSample===true});
+  if(!publisher&&!data.guest&&view.page==='ads/publish'&&!view.tab){
+    const tabs=host.querySelector('.web-ads-tabs');
+    if(tabs)publishingState.disposePublishing=mountLocalPreview(tabs);
+  }
   if(view.page==='selection'&&!data.guest) {
     const form=host.querySelector('[data-selection-form]');
     const sample=data.selectionOwner===true?'owner':data.selectionSample===true;
@@ -740,7 +745,7 @@ host.addEventListener('click', event => {
       {sort:direction?sort:resetSort,direction,index:1};
     return navigate(pageUrl(v.page,{...v,...patch}),button);
   }
-  if(button.matches('[data-read-csv]')) {
+  if(button.matches('[data-read-csv],[data-penalty-sheet]')) {
     if(busy||button.disabled||!(scope.csvSample||scope.sheetRevision||scope.ownerExport))return;
     csvDownload?.abort();
     csvDownload=new AbortController();

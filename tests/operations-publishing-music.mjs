@@ -1,4 +1,98 @@
 import assert from 'node:assert/strict';
+import {captureTestMedia} from './operations-publishing-media.mjs';
+import {demoSound} from '../operations-service/web-posting-sound.js';
+
+const localTrack=async()=>({name:'本机音频 & 试听.wav',mimeType:'audio/wav',
+  buffer:Buffer.from(await demoSound('TH','TH-0').arrayBuffer())});
+
+export async function previewLocalFiles(page){
+  const root=page.locator('[data-local-preview]'),at=s=>root.locator(s);
+  const {video}=await captureTestMedia(page);
+  const choose=async file=>{
+    const [picker]=await Promise.all([page.waitForEvent('filechooser'),at('[data-local-pick]').click()]);
+    await picker.setFiles(file);
+  };
+  const player=at('video'),audio=at('audio');
+  const viewport=page.viewportSize(),theme=page.locator('#appearance [name=theme]'),density=page.locator('#appearance [name=density]');
+  const before=[await theme.inputValue(),await density.inputValue()];
+  await choose(video);
+  await player.waitFor();
+  await at('[data-local-audio]').setInputFiles(await localTrack());
+  assert.match(await at('[data-music-choice]').innerText(),/本机音频 & 试听/);
+  assert.ok(await at('[data-open-music]').isHidden());
+  const src=await player.getAttribute('src');
+  await at('[data-mix-audio]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-local-preview] audio')?.currentTime>0);
+  assert.deepEqual(await player.evaluate(v=>[v.paused,v.volume]),[false,.5]);
+  await at('[data-volume-input=volume]').press('End');
+  assert.equal(await audio.evaluate(a=>a.volume),1);
+  await at('[data-mix-audio]').click();
+  assert.ok(await audio.evaluate(a=>a.paused&&!a.hasAttribute('src')));
+  assert.equal(await player.evaluate(v=>v.volume),1);
+  for(const [width,mode,size] of [[1440,'light','standard'],[320,'dark','compact']]){
+    await page.setViewportSize({width,height:850});
+    await theme.selectOption(mode);await density.selectOption(size);
+    assert.equal(await player.getAttribute('src'),src);
+    assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&document.body.scrollWidth<=innerWidth+1));
+    await root.screenshot({path:'reports/operations-local-preview-'+width+'.png'});
+  }
+  await page.setViewportSize(viewport);
+  await theme.selectOption(before[0]);await density.selectOption(before[1]);
+  const save=at('[data-render-mix]');
+  await save.click();
+  await at('[data-music-status]').filter({hasText:/已处理/}).waitFor();
+  await save.click();
+  assert.match(await at('[data-music-status]').innerText(),/已取消/);
+  const render=async()=>{
+    const [download]=await Promise.all([page.waitForEvent('download',{timeout:20000}),save.click()]);
+    assert.equal(download.suggestedFilename(),'星轨-本机混音.webm');
+    const bytes=[];
+    for await(const chunk of await download.createReadStream())bytes.push(chunk);
+    await download.delete();
+    const buffer=Buffer.concat(bytes);
+    const rms=await page.evaluate(async data=>{
+      const context=new OfflineAudioContext(1,1,48000);
+      const pcm=await context.decodeAudioData(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer);
+      const samples=pcm.getChannelData(0);
+      return Math.sqrt(samples.reduce((n,v)=>n+v*v,0)/samples.length);
+    },buffer.toString('base64'));
+    return {clip:{buffer,name:'组合.webm',mimeType:'video/webm'},rms};
+  };
+  const first=await render();
+  assert.ok(first.rms>.005,'saved music must be audible');
+  assert.equal(await player.getAttribute('src'),src);
+  await choose({...video,buffer:Buffer.alloc(0)});
+  await at('[data-media-status]').filter({hasText:'保留原视频'}).waitFor();
+  assert.equal(await player.getAttribute('src'),src);
+  await at('[data-audition]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-local-preview] audio')?.currentTime>0);
+  const handle=await audio.elementHandle();
+  await at('[data-local-clear]').click();
+  assert.equal(await root.locator('video,audio').count(),0);
+  assert.ok(await handle.evaluate(a=>a.paused&&!a.hasAttribute('src')));
+  await choose(first.clip);
+  await player.waitFor();
+  await at('[data-video-label]').filter({hasText:'组合.webm'}).waitFor();
+  assert.deepEqual(await player.evaluate(v=>{
+    const stream=v.captureStream();
+    const kinds=stream.getTracks().map(track=>track.kind).sort();
+    stream.getTracks().forEach(track=>track.stop());
+    return kinds;
+  }),['audio','video']);
+  await at('[data-local-audio]').setInputFiles(await localTrack());
+  // Re-encode with the added track muted and original sound at half volume.
+  await at('[data-volume-input=volume]').press('Home');
+  const second=await render();
+  assert.ok(second.rms>first.rms*.35&&second.rms<first.rms*.65,'the source track must use the original gain');
+  await at('[data-volume-input=volume]').press('End');
+  await at('[data-mix-audio]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-local-preview] audio')?.currentTime>0);
+  const playing=await audio.elementHandle();
+  await page.locator('[data-publish-tab="data"]').click();
+  assert.ok(await playing.evaluate(a=>a.paused&&!a.hasAttribute('src')));
+  await page.locator('[data-publish-tab=""]').click();
+  assert.equal(await root.locator('video,audio').count(),0);
+}
 
 export async function previewMusic({page,shot,fit}){
   const at=s=>page.locator(s);
@@ -122,5 +216,15 @@ export async function previewMusic({page,shot,fit}){
   assert.equal(await video.getAttribute('src'),source);
   assert.equal(await at('[data-cover-caption]').innerText(),'视频第一帧');
   assert.equal(await at('.pub-editor textarea').inputValue(),'星轨模拟片段');
+  await at('[data-local-audio]').setInputFiles(await localTrack());
+  await mix.click();
+  await active(8);
+  await next.click();
+  await stopped();
+  assert.match(await at('[data-confirm-music]').innerText(),/本机音频仅供试听/);
+  assert.doesNotMatch(await dialog.innerText(),/\.wav/);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'detached'});
   await choose('sample-orbit-th');
+  assert.match(await at('[data-music-choice]').innerText(),/保留视频原声/);
 }

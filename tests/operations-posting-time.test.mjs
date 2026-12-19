@@ -121,6 +121,41 @@ test('197: an authenticated local schedule stores no content, permits one cancel
   await action(undefined,401);
   await action(item,401);
 });
+test('194/197/203/206: cancellation crossing the deadline rolls back both writes and cannot revive a deleted draft',async t=>{
+  const f=await fixture(t,{origin:'http://127.0.0.1',publishSamples:true});
+  const web=await f.website(),item=sample();
+  const send=async(route,input,status=200)=>(await f.request('publishing/'+route,web,input,status)).data;
+  const submit={action:'inbox',account:item.account,revision:0,id:randomUUID(),source:'upload',item:null,
+    durationMs:item.durationMs,ai:null};
+  const {post}=await send('receipts',submit);
+  await send('times',item);
+  const connection=(action,revision)=>send('connection',{action,key:item.account,revision});
+  await connection('disconnect',0);
+  await connection('connect',1);
+  const cancel={key:item.key,account:item.account,revision:0,id:randomUUID(),cancel:true};
+  await send('times',cancel,409);
+  await send('receipts',{action:'remove',target:post.id,id:randomUUID(),publishId:post.publishId});
+  const run=f.db.transaction.bind(f.db);
+  let held=false;
+  const mock=t.mock.method(f.db,'transaction',fn=>run(tx=>fn({
+    ...tx,async query(sql,args){
+      const result=await tx.query(sql,args);
+      if(sql.startsWith('INSERT INTO operations_publish_time_checks')&&!held){held=true;f.advance(1);}
+      return result;
+    }
+  })));
+  f.advance(hr-1);
+  await send('times',{...cancel,revision:2},409);
+  mock.mock.restore();
+  assert.ok(held);
+  assert.equal((await send('times')).items[0].due,true);
+  assert.equal((await send('times',{key:item.key,id:cancel.id,review:true})).state,'notApplied');
+  await f.restart();
+  assert.equal((await send('times')).items[0].due,true);
+  assert.equal((await send('receipts',{id:post.id,action:'review'})).state,'gone');
+  assert.deepEqual((await send('records')).local,[]);
+});
+
 test('197: reviewing the original id stops a late create or cancellation without stopping intentional new schedules',async t=>{
   const f=await fixture(t,{origin:'http://127.0.0.1',publishSamples:true});
   let web=await f.website();
