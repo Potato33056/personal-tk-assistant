@@ -4,6 +4,8 @@
 
 **开发进度**见[项目进度总表](notes/project-progress.md)。按 01～36 查看每项的验收记录、下一步和极光私服依赖。完成或复验一项时，同步更新该编号。
 
+**2026-12-19 · R34。** [完整扩展 0.2.118.34 与运营中心配套服务](notes/operations-portable-kit.md#r34)合并当前商品工作台、运营中心和自用 AI 初筛。含本机自用服务和隔离的模拟店入口。
+
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
 **2026-12-19 运营中心自用版。** [商品侵权初筛](notes/operations-ai-check.md)复用插件 AI 配置，支持仅标题、图文检测和在售结果归集。自用进度 184/206，原版核对 147/206。[52 项执行表](notes/operations-personal.md)列出 37 项本机通过、6 项支持自备资料、7 项含模拟环节和 2 项待接入。普通服务已支持重绑、提取标记与筛选导出。详见[清单模板与本机只读用法](notes/operations-owner-data.md)。实体机长测另列。

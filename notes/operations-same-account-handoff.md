@@ -1,5 +1,15 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-r34-package"></a>
+
+## 2026-12-19 · R34 完整扩展与配套服务
+
+工作台 `codex/product-workbench-1217` 仍在 `3b73108`，核对时工作区干净。功能提交 `4292150` 后到该分支头无业务源码差异。保留多鸿整页匹配、订单备注筛选和旧单目录回读。实际保存和推单回执核对继续单列。
+
+本地 `codex/operations-workbench-r34` 的 `bd36930` 合并运营 `d8dc4f2` 和工作台 `3b73108`。相对共同祖先 `782614e`，两侧在 src、operations-service、tests、tools 分别变更 189 和 41 个文件，仅 app.js 重叠。合并后相对运营版的 app.js 仅切换到新版多鸿入口，服务与运营提交完全一致。只对隔离构建写入 0.2.118.34。自用进度 184/206，原版核对 147/206。
+
+见[使用和校验](operations-portable-kit.md#r34)、[验收](ui-acceptance-checklist.md#ops-r34-package)及[打包记录](../.trellis/tasks/archive/2026-12/12-19-ops-r34-package/bundle/README.md)。本次无部署、推送、真店操作和长测。
+
 <a id="ops-ai-159"></a>
 
 ## 2026-12-19 · 159、166、167 自有 AI 初筛

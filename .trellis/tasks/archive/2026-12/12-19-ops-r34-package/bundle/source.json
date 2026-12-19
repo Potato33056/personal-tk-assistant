@@ -1,0 +1,39 @@
+{
+  "ops": "d8dc4f2edbe32e55bfa7b861236877b590a78fb9",
+  "product": "3b73108b54036636eef88c04487b9e398c6ec4fa",
+  "prev": "870d9a2f4b397499e3cc539cc085db24b55283ef",
+  "tree": "e08252bebb65aee3d705d2e9fd9f0d6eaa6d82b6",
+  "version": "0.2.118.34",
+  "commit": "bd369305807b10e4c27fb85da6a83f5c746dd315",
+  "base": "782614eae8a8ae390fab8c06d18255baf408ffe2",
+  "files": 313,
+  "added": [
+    "dist/selection-sample.js",
+    "dist/tk-own-check-ui.js",
+    "dist/tk-own-check.js"
+  ],
+  "changes": [
+    "dist/app.js",
+    "dist/manifest.json",
+    "dist/operations-bridge.js",
+    "dist/operations-finance-read.js",
+    "dist/operations-finance-values.js",
+    "dist/operations-model.js",
+    "dist/operations-penalty-details.js",
+    "dist/operations-product-risk.js",
+    "dist/operations-product-sync.js",
+    "dist/operations-summary-read.js",
+    "dist/operations-summary-sync.js",
+    "dist/operations-ui.js",
+    "dist/operations-workspace.js",
+    "dist/platform.js",
+    "dist/providers.js",
+    "dist/selection-panel.js",
+    "dist/selection-sample.js",
+    "dist/shop-health-model.js",
+    "dist/tk-infringement.js",
+    "dist/tk-own-check-ui.js",
+    "dist/tk-own-check.js"
+  ],
+  "sha256": "db92e1b3b56b0a9d7843bd0040c11a32ea7425c9a910fe352488c68700ad0d1f"
+}
