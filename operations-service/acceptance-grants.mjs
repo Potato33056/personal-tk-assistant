@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {randomUUID} from 'node:crypto';
 import {operationsShopKey} from '../src/operations-model.js';
 import {fixture} from './acceptance-fixture.mjs';
 
@@ -181,6 +182,44 @@ test('79/87: website totals exclude a shelved grant, device totals and pinned hi
   assert.deepEqual(restored.shops,before.shops);
 });
 
+test('80/83/206: a fixture removal receipt belongs to one login, operation, revision and complete grant',async t=>{
+  const f=await setup(t);
+  const browser=randomUUID(),client=await f.device(browser);
+  await f.send('shops/bind',{shop:a});
+  await f.send('shops/bind',{shop:b});
+  await f.send('shops/bind',{shop:c});
+  const before=await f.read(),grantA=grant(before);
+  const input={...target(grantA),requestId:randomUUID()};
+  const receipt=(patch={},headers=client,status=200)=>f.request('device/shops/unbind-receipt',headers,{...input,...patch},status).then(r=>r.data);
+  assert.deepEqual(await receipt(),{ok:false});
+  await receipt({},f.web,401);
+  await receipt({requestId:null},client,400);
+  await receipt({bindingKey:1},client,400);
+  await receipt({revision:'2'},client,400);
+  await f.request('device/shops/unbind',client,{...input,requestId:''},400);
+  assert.deepEqual(await f.read(),before);
+  const competing={...input,requestId:randomUUID()};
+  const attempts=await Promise.all([input,competing].map(data=>f.request('device/shops/unbind',client,data,[200,409])));
+  const winner=attempts.findIndex(response=>response.status===200);
+  assert.deepEqual(attempts.map(result=>result.status).sort(),[200,409]);
+  const saved=[input,competing][winner],lost=[competing,input][winner];
+  assert.deepEqual(attempts[winner].data,{...saved,ok:true});
+  assert.deepEqual(await receipt(lost),{ok:false});
+  assert.deepEqual(await receipt(saved),{ok:true,...saved});
+  assert.deepEqual(await f.send('shops/unbind-receipt',saved),{ok:false});
+  assert.deepEqual(await receipt({...saved,bindingKey:otherGrant}),{ok:false});
+  assert.deepEqual(await receipt({...saved,revision:saved.revision-1}),{ok:false});
+  await f.restart();
+  assert.deepEqual(await receipt(saved),{ok:true,...saved});
+  const current=await f.read();
+  assert.deepEqual(current.shops,[site(before,c)]);
+  assert.ok(!JSON.stringify(current).includes(saved.requestId));
+  const next=await f.device(browser);
+  await receipt(saved,client,401);
+  assert.deepEqual(await receipt(saved,next),{ok:false});
+  assert.deepEqual(await f.read(),current);
+});
+
 test('80: competing unbinds revoke only one grant, retain its snapshots and invalidate outstanding writes', async t => {
   const {send, read, request, device, unbind, sync, finish, restart, db} = await setup(t);
   await send('health', {enabled:true});
@@ -247,6 +286,7 @@ test('45,79,80: expiry while waiting for a site lock rolls back the action and a
   const {send,read,db,unbind,shelve}=await setup(t,{now:()=>stamp});
   await send('shops/bind',{shop:a});
   const before=await read(),current=grant(before);
+  const input={...target(current),requestId:randomUUID()};
   const transaction=db.transaction.bind(db);
   const wrapped=t.mock.method(db,'transaction',fn=>transaction(tx=>fn({
     async query(sql,args){
@@ -260,12 +300,13 @@ test('45,79,80: expiry while waiting for a site lock rolls back the action and a
   })));
   try{
     for(const run of [()=>send('shops/ignore',{keys:[operationsShopKey(a)],ignored:true},401),
-      ()=>shelve(current,true,401),()=>unbind(current,401)]){
+      ()=>shelve(current,true,401),()=>unbind(current,401),()=>send('shops/unbind',input,401)]){
       stamp=start;
       await run();
     }
   }finally{wrapped.mock.restore();stamp=start;}
-  assert.equal(waits,3);
+  assert.equal(waits,4);
+  assert.deepEqual(await send('shops/unbind-receipt',input),{ok:false});
   assert.deepEqual(await read(),before);
 });
 
@@ -331,6 +372,7 @@ test('80: a service outside fixture mode rejects unbinding even with a current r
   const before = await read();
   assert.equal(grant(before).canUnbind, false);
   await unbind(grant(before), 403);
+  await send('shops/unbind-receipt',{...target(grant(before)),requestId:randomUUID()},404);
   assert.deepEqual(await read(), before);
 });
 

@@ -212,13 +212,23 @@ async function saveShopRemark(tx, input) {
   return {ok:true,key,remarkRevision:updated.web_remark_revision};
 }
 
-async function changeBinding(tx, input, unbind, now) {
+// A missing response is not proof of removal. Keep the receipt on the
+// revoked fixture grant and scope it to the issuing device login and revision.
+function removalProof(input,digest) {
+  const {requestId,bindingKey,revision}=input||{};
+  if(typeof requestId!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(requestId)||
+      !sellerGrant(bindingKey)||!Number.isSafeInteger(revision)||revision<0||revision>=2147483647)
+    throw fail(400,'请核对本次解绑申请。');
+  return hash(JSON.stringify([digest,bindingKey,revision,requestId]));
+}
+
+async function changeBinding(tx, input, unbind, now, proof) {
   const {bindingKey, revision, shelved} = input || {};
   if (!bindingKey || typeof bindingKey !== 'string' || !Number.isSafeInteger(revision) || revision < 0 ||
       (!unbind && typeof shelved !== 'boolean')) throw fail(400, '请核对店铺授权和操作。');
   const keys=await lockBindingSites(tx,bindingKey,revision,grant=>unbind?!grant.shelved:grant.shelved!==shelved);
   if (unbind) {
-    await tx.query('UPDATE operations_bindings SET revoked = true, revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
+    await tx.query('UPDATE operations_bindings SET revoked = true, revision = revision + 1, removal_proof = $2 WHERE binding_key = $1', [bindingKey,proof??null]);
     // Refuse late finishes without deleting snapshots, clocks or the site's own ignore flag.
     await tx.query('UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL, summary_request = NULL WHERE shop_key = ANY($1::text[])', [keys]);
     await tx.query('UPDATE operations_product_runs SET cancelled=true WHERE shop_key=ANY($1::text[]) AND completed_at IS NULL',[keys]);
@@ -347,6 +357,7 @@ async function csvBindings(db,page,params,digest,at) {
 
 export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false, selectionEmbed = false, csvSample, sampleSheetKeys, previewCatalog}) {
   await db.exec(schema);
+  if(fixtureMode)await db.exec('ALTER TABLE operations_bindings ADD COLUMN IF NOT EXISTS removal_proof text');
   const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
   if(localMarkers)await db.exec(markerSchema);
   const localPublishing=localMarkers && publishSamples===true;
@@ -366,6 +377,14 @@ export async function createOperationsService({db, webOrigin, username, password
   // committed changes, including a disconnect followed by an immediate reconnect.
   let publisherRevision=0;
   const publisherChanges=new Map();
+  // A list may already have read a shop when a second client changes its
+  // grant. Fence in-flight replies, including a change followed by a restore.
+  let shopRevision=0;
+  const shopChanges=new Map();
+  function changedShops(keys){
+    shopRevision++;
+    for(const key of keys)shopChanges.set(key,shopRevision);
+  }
   if(localPublishing){
     await seedPublishing(db);
     await initPostingReceipts(db);
@@ -492,7 +511,7 @@ export async function createOperationsService({db, webOrigin, username, password
       ON CONFLICT (id) DO UPDATE SET digest = EXCLUDED.digest, expires_at = EXCLUDED.expires_at`,
       [id, hash(credential), username, stamp, stamp + deviceSessionLifetime]);
     if (browserId) await cancelDeviceReads(tx, id);
-    return {credential, username,...(embeddedSelection?{selectionSample:true}:{})};
+    return {credential, username,...(fixtureMode?{unbindReceipt:true}:{}),...(embeddedSelection?{selectionSample:true}:{})};
   }
 
   const handle = async (req, res) => {
@@ -568,9 +587,12 @@ export async function createOperationsService({db, webOrigin, username, password
       const readsProfiles=localPublishing&&['accounts','records','times','videos'].some(name=>
         pathname==='/api/v1/publishing/'+name);
       const publisherVersion=publisherRevision;
-      const replyRead=async pending=>{
+      const shopVersion=shopRevision;
+      const replyRead=async (pending,shopScope)=>{
         const result=await pending;
         await checkSession(db,deviceRoute,deviceRoute?deviceDigest:hash(cookie),now);
+        if(shopVersion!==shopRevision&&(shopScope===true||shopChanges.get(shopScope)>shopVersion))
+          throw fail(409,'店铺状态已变化，请刷新后重新核对。');
         if(readsAds&&adVersion!==adAccess.scope().revision)
           throw fail(409,'广告账户连接已变化，请刷新列表再核对。');
         if(readsProfiles&&publisherVersion!==publisherRevision){
@@ -631,7 +653,7 @@ export async function createOperationsService({db, webOrigin, username, password
             result.advertisingSample=true;
             result.sampleAdScope=adAccess.scope();
           }
-          return await replyRead(result);
+          return await replyRead(result,true);
         }
         const csv=localCsv&&/^\/api\/v1\/export\/(deposits|funds|violations)$/.exec(pathname);
         if(csv){
@@ -741,9 +763,9 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if(pathname==='/api/v1/products'){
         const result=productPage(db,input);
-        return await replyRead(localSuite&&input?.page==='products'?result.then(previewCatalog):result);
+        return await replyRead(localSuite&&input?.page==='products'?result.then(previewCatalog):result,input?.page!=='keywords');
       }
-      if(pathname==='/api/v1/device/products/risks')return await replyRead(badgeRows(db,input));
+      if(pathname==='/api/v1/device/products/risks')return await replyRead(badgeRows(db,input),input?.key);
       if(/^\/api\/v1\/keywords\/(add|remove|import)$/.test(pathname)){
         return json(200,await saveWithSession(tx=>changeKeyword(tx,pathname.split('/').pop(),input,now)));
       }
@@ -755,7 +777,7 @@ export async function createOperationsService({db, webOrigin, username, password
         const action=pathname.split('/').pop();
         return json(200,await db.transaction(tx=>productSync(tx,action,input,deviceDigest,now)));
       }
-      if (pathname === '/api/v1/finance/details') return await replyRead(financeDetails(db,input));
+      if (pathname === '/api/v1/finance/details') return await replyRead(financeDetails(db,input),input?.key);
       if (pathname === '/api/v1/finance/mark') {
         if(!localMarkers)throw fail(403,'仅本机模拟服务支持人工标记。');
         return json(200,await saveWithSession((tx,sessionTime)=>
@@ -837,19 +859,29 @@ export async function createOperationsService({db, webOrigin, username, password
           return receipt;
         }));
       }
+      if(fixtureMode && pathname==='/api/v1/device/shops/unbind-receipt'){
+        const proof=removalProof(input,deviceDigest);
+        const {bindingKey,revision,requestId}=input;
+        const {rows}=await db.query(`SELECT 1 FROM operations_bindings
+          WHERE binding_key=$1 AND revoked AND revision=$2 AND removal_proof=$3`,[bindingKey,revision+1,proof]);
+        return await replyRead(rows.length?{ok:true,bindingKey,revision,requestId}:{ok:false});
+      }
       if (pathname === '/api/v1/shops/shelve' || pathname === '/api/v1/device/shops/unbind') {
         if (deviceRoute && !fixtureMode) throw fail(403, '重新绑定和历史保留规则待核实，当前仅模拟服务支持解绑。');
+        const proof=deviceRoute&&input?.requestId!==undefined?removalProof(input,deviceDigest):null;
         const keys=await db.transaction(async tx => {
           const {rows:[valid]} = deviceRoute
             ? await tx.query('SELECT expires_at FROM operations_devices WHERE digest = $1 AND expires_at > $2 FOR UPDATE', [deviceDigest, now()])
             : await tx.query('SELECT expires_at FROM operations_sessions WHERE digest = $1 AND expires_at > $2 FOR UPDATE', [hash(cookie), now()]);
           if (!valid) throw fail(401, '登录已失效，请重新登录。');
-          const changed=await changeBinding(tx, input, deviceRoute, now);
+          const changed=await changeBinding(tx, input, deviceRoute, now,proof);
           // Waiting on the grant or a linked site may outlast the session.
           if (!(Number(valid.expires_at)>now())) throw fail(401, '登录已失效，请重新登录。');
           return changed;
         });
+        changedShops(keys);
         penalty?.invalidate(keys);
+        if(proof)return json(200,{ok:true,bindingKey:input.bindingKey,revision:input.revision,requestId:input.requestId});
         return json(200, {ok:true});
       }
       if (pathname === '/api/v1/device/shops/status') {
@@ -862,7 +894,7 @@ export async function createOperationsService({db, webOrigin, username, password
             key: operationsShopKey(shop), bindingKey: shop.bindingKey
           }, {statusOnly:true})).enabled;
         }
-        return await replyRead(status);
+        return await replyRead(status,operationsShopKey(shop));
       }
       if (pathname === '/api/v1/device/shops/bind') {
         const shop = sellerIdentity(input.shop);
@@ -897,6 +929,7 @@ export async function createOperationsService({db, webOrigin, username, password
             WHERE shop_key = ANY($2::text[])`, [ignored, keys]);
           if(!(Number(auth.expires_at)>now()))throw fail(401,'登录已失效，请重新登录。');
         });
+        changedShops(keys);
         if(ignored)penalty?.invalidate(keys);
         return json(200, {ok: true});
       }

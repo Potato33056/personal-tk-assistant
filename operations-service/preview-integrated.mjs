@@ -17,7 +17,7 @@ const username='xinggui-local';
 const signature='xinggui-ops-isolated-preview-v1\n';
 const databaseName='本机模拟数据';
 const deviceRoutes=new Set(['login','handoff','logout','overview','health','product-flags','shops/status',
-  'shops/ignore','shops/unbind','products/risks','selection/list','selection/sources','selection/favorite']
+  'shops/ignore','shops/unbind','shops/unbind-receipt','products/risks','selection/list','selection/sources','selection/favorite']
   .map(s=>'/api/v1/device/'+s));
 const guardMessage='本机整合包仅供模拟店使用，不能绑定或同步商家数据。';
 const unknown='本机模拟数据目录无法核对。已停止启动，请保留原目录并将整包解压到另一新目录。';

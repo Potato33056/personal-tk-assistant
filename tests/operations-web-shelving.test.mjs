@@ -68,12 +68,13 @@ test('79: a success requires a newer matching readback for all original sites, i
   const updated = {...grant,revision:1,shelved:true,siteKeys:[b.key,a.key]};
   const confirmed = patch => shelfConfirmed(initial,{shops,bindings:[{...updated,...patch}]});
   assert.ok(confirmed({}));
-  for (const patch of [{revision:0},{shelved:false},{bindingKey:'different'},{siteKeys:[a.key]},{manageable:false}]) {
+  for (const patch of [{revision:0},{revision:3},{shelved:false},{bindingKey:'different'},{siteKeys:[a.key]},{manageable:false}]) {
     assert.equal(confirmed(patch),false);
   }
   assert.equal(shelfConfirmed(initial,{shops:[a,b],bindings:[{...grant,revision:2}]}), false);
   const restore = shelfTargets(shops,[updated]).get(a.key);
   assert.equal(shelfConfirmed(restore,{shops:[a,b],bindings:[{...grant,revision:2}]}),true);
+  assert.equal(shelfConfirmed(restore,{shops:[a,b],bindings:[{...grant,revision:4}]}),false);
 });
 
 test('79/87: tabs paginate separately, retain filters and total coverage, and keep history outside pending lists', () => {

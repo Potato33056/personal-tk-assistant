@@ -144,11 +144,12 @@ async function grantFixture(t) {
         if(f.seller!==bindingKey)throw new Error('模拟切店');
       }};
     },
-    respond(address){
+    respond(address,options){
       const route=address.slice((origin+'/api/v1/device/').length);
       steps.push(route);
       if(route==='overview')return Response.json({bindings:[{bindingKey:current},{bindingKey:other}]});
-      if(route==='shops/unbind')return f.onUnbind();
+      if(route==='shops/unbind')return f.onUnbind(JSON.parse(options.body));
+      if(route==='shops/unbind-receipt')return f.onReceipt(JSON.parse(options.body));
       if(route==='logout')return f.onLogout();
       throw new Error('意外请求 '+route);
     }
@@ -244,5 +245,58 @@ test('an unconfirmed logout after successful removal preserves identity pending 
   f.onLogout=()=>Response.json({ok:false});
   assert.deepEqual(await f.unbind(),{unbound:true,logoutUnconfirmed:true});
   assert.deepEqual(f.steps,['identify','recheck','shops/unbind','recheck','logout']);
+  f.intact();
+});
+
+test('80/83: a lost response can only be confirmed by reading the exact original removal once',async t=>{
+  const f=await grantFixture(t);
+  const unbindSession=f.local.operationsAccountSession.unbindSession=crypto.randomUUID();
+  const view=await f.overview();
+  assert.equal(view.unbindSession,unbindSession);
+  assert.ok(!JSON.stringify(view).includes('fixture-device'));
+  let submitted;
+  f.onUnbind=body=>{submitted=body;throw new Error('signal timed out');};
+  f.onReceipt=body=>{
+    assert.deepEqual(body,submitted);
+    assert.deepEqual(Object.keys(body).sort(),['bindingKey','requestId','revision']);
+    return Response.json({...body,ok:true});
+  };
+  assert.deepEqual(await f.unbind({unbindSession}),{unbound:true,signedOut:true});
+  assert.deepEqual(f.steps.slice(3),['identify','recheck','shops/unbind','shops/unbind-receipt','recheck','logout']);
+  assert.equal(f.local.operationsAccountSession,undefined);
+});
+
+test('80/83: same-name replacement invalidates a pending confirmation before submitting',async t=>{
+  const f=await grantFixture(t);
+  f.local.operationsAccountSession.unbindSession=crypto.randomUUID();
+  await assert.rejects(f.unbind({unbindSession:crypto.randomUUID()}),{status:409});
+  await assert.rejects(f.unbind(),{status:409});
+  assert.deepEqual(f.steps,[]);
+  f.intact();
+});
+
+test('80: an ambiguous removal never retries the write or logs out for an unrelated receipt',async t=>{
+  const f=await grantFixture(t);
+  const unbindSession=f.local.operationsAccountSession.unbindSession=crypto.randomUUID();
+  f.onUnbind=()=>Response.json({ok:true});
+  for(const patch of [{ok:false},{requestId:crypto.randomUUID()},{revision:6},{bindingKey:f.other}]){
+    f.onReceipt=body=>Response.json({ok:true,...body,...patch});
+    await assert.rejects(f.unbind({unbindSession}),/解绑结果待核对/);
+    f.intact();
+  }
+  assert.equal(f.steps.filter(step=>step==='shops/unbind').length,4);
+  assert.equal(f.steps.filter(step=>step==='shops/unbind-receipt').length,4);
+  f.onUnbind=()=>Response.json({error:'授权有变'},{status:409});
+  await assert.rejects(f.unbind({unbindSession}),{status:409});
+  assert.equal(f.steps.at(-1),'shops/unbind');
+  f.intact();
+});
+
+test('80: switching seller while checking the receipt keeps both the new identity and the login',async t=>{
+  const f=await grantFixture(t);
+  const unbindSession=f.local.operationsAccountSession.unbindSession=crypto.randomUUID();
+  f.onUnbind=()=>Response.json({},{status:502});
+  f.onReceipt=body=>{f.seller=f.other;return Response.json({ok:true,...body});};
+  assert.deepEqual(await f.unbind({unbindSession}),{unbound:true,logoutUnconfirmed:true});
   f.intact();
 });

@@ -247,7 +247,8 @@ export function shelfTargets(shops, bindings) {
 export function shelfConfirmed(target, overview) {
   const {binding} = target;
   const fresh = shelfTargets(overview.shops, overview.bindings).get(binding.siteKeys[0])?.binding;
-  return fresh?.bindingKey === binding.bindingKey && fresh.revision > binding.revision &&
+  // A second window may have restored and re-shelved the same sites.
+  return fresh?.bindingKey === binding.bindingKey && fresh.revision === binding.revision + 1 &&
     fresh.shelved !== binding.shelved && fresh.siteKeys.length === binding.siteKeys.length &&
     binding.siteKeys.every(key => fresh.siteKeys.includes(key));
 }

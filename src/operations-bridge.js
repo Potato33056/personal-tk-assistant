@@ -344,6 +344,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     // Each explicit login gets a fresh UI generation. Never expose the
     // device credential to the app or the embedded selection document.
     if(result.selectionSample===true && localSelectionOrigin(origin)) next.selectionId=crypto.randomUUID();
+    if(result.unbindReceipt===true)next.unbindSession=crypto.randomUUID();
     await chrome.storage.session.remove(websiteKey);
     await chrome.storage.local.set({[sessionKey]: next, [browserKey]: browserId, [loginKey]: {origin, username: result.username}});
     await chrome.storage.local.remove('operationsDevice');
@@ -416,14 +417,29 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
 
   async function unbind(connection, message, sender) {
     const {bindingKey, revision, currentBindingKey} = message;
+    if(connection.unbindSession!==message.unbindSession)
+      throw Object.assign(new Error('登录状态已变化，请重新核对授权。'),{status:409});
     if (!bindingKey || !currentBindingKey || !Number.isSafeInteger(revision)) throw new Error('请刷新后核对店铺授权。');
     const bound = await bindSeller(sender, message.contextEpoch);
     if (bound.shop.bindingKey !== currentBindingKey) {
       throw Object.assign(new Error('当前店铺已切换，请刷新授权列表。'), {status:409});
     }
     await bound.assertCurrent();
-    const receipt = await request(connection, 'shops/unbind', {bindingKey, revision});
-    if (receipt?.ok !== true) throw new Error('解绑结果待核对。');
+    const input={bindingKey,revision};
+    if(connection.unbindSession)input.requestId=crypto.randomUUID();
+    const matches=value=>value?.ok===true && (!input.requestId ||
+      (value.requestId===input.requestId&&value.bindingKey===bindingKey&&value.revision===revision));
+    let receipt;
+    try{receipt=await request(connection,'shops/unbind',input);}
+    catch(error){
+      if(!input.requestId||error.status&&error.status!==408&&error.status<500)throw error;
+    }
+    // Read once on a lost or ambiguous response. Never replay the removal.
+    if(input.requestId&&!matches(receipt)){
+      assertCurrentSession(connection,await storedSession());
+      receipt=await request(connection,'shops/unbind-receipt',input);
+    }
+    if(!matches(receipt))throw new Error('解绑结果待核对。');
     products.invalidate(bindingKey);
     if (bindingKey !== currentBindingKey) return {unbound:true};
     // The seller or plugin session can change while the service is processing the write.
@@ -509,6 +525,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     if (message.type === 'OPERATIONS_OVERVIEW') {
       const result = await withSettings(() => readSettings(connection, 'overview'));
       if (message.includeCurrentBinding && sender.tab?.id && result.bindings?.length) {
+        if(connection.unbindSession)result.unbindSession=connection.unbindSession;
         // The label is advisory. Recheck the actual seller before and after removal.
         try {
           const bound = await bindSeller(sender, message.contextEpoch);

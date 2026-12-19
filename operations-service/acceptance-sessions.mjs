@@ -7,13 +7,13 @@ const day = 86_400_000;
 
 // Complete the data read on an in-memory shop, then change only the session
 // that issued it. No browser wall clock, network or real credentials needed.
-async function whileReading(t,options) {
+async function whileReading(t,options,identity={}) {
   const f=await fixture(t,options);
   const id=randomUUID();
   const web=await f.website();
   const direct=await f.device(id);
   const paired=await f.device(randomUUID(),await f.issue(web));
-  const shop={sellerId:'9007199254740993107',region:'TH',origin:'https://seller-th.tiktok.com',name:'模拟迟到店'};
+  const shop={sellerId:'9007199254740993107',region:'TH',origin:'https://seller-th.tiktok.com',name:'模拟迟到店',...identity};
   const {data:bound}=await f.request('device/shops/bind',direct,{shop});
   const query=f.db.query.bind(f.db);
   let change,match;
@@ -29,9 +29,9 @@ async function whileReading(t,options) {
   const read=async (route,session,input,sql,during)=>{
     match=sql;
     change=during;
-    const result=await f.request(route,session,input,[200,401]);
+    const result=await f.request(route,session,input,[200,401,409]);
     if(during)assert.equal(change,null,'the change must occur during '+route);
-    if(result.status===401){
+    if(result.status===401||result.status===409){
       assert.deepEqual(Object.keys(result.data),['error']);
       assert.doesNotMatch(JSON.stringify(result.data),/模拟迟到店|late-payment|late-refund/);
     }
@@ -43,8 +43,31 @@ async function whileReading(t,options) {
     if(result.status===200)assert.equal(result.data.shops[0].name,shop.name);
     return result.status;
   };
-  return {...f,id,web,direct,paired,overview,read,shop,key:bound.shop.key,bindingKey:bound.shop.key};
+  return {...f,id,web,direct,paired,overview,read,shop,key:bound.shop.key,bindingKey:shop.bindingKey??bound.shop.key};
 }
+
+test('79/80/90/206: a delayed overview, product list or payment cannot return a stale shop scope',async t=>{
+  const f=await whileReading(t,{}, {bindingKey:'9007199254740994101TH'});
+  const {key,bindingKey,web,direct,paired,shop}=f;
+  const observedAt=Date.UTC(2026,11,14);
+  const summary={funds:{observedAt,value:{funds:{payouts:[{payment_id:'late-payment',amount:'7.0000',currency:'THB'}]}}}};
+  await f.db.query('UPDATE operations_shops SET summary=$1::jsonb WHERE shop_key=$2',[JSON.stringify(summary),key]);
+  let revision=(await f.request('overview',web)).data.bindings[0].revision;
+  const change=shelved=>f.request('shops/shelve',web,{bindingKey,revision:revision++,shelved});
+  const reverse=async()=>{await change(true);await change(false);};
+  const payment=during=>f.read('finance/details',web,{key,group:'funds',observedAt},'SELECT summary ->',during);
+  assert.equal(await f.overview(web,reverse),409);
+  assert.equal(await f.overview(direct,()=>f.request('device/shops/ignore',paired,{keys:[key],ignored:true})),409);
+  await f.request('device/shops/ignore',paired,{keys:[key],ignored:false});
+  assert.equal((await f.read('products',web,{page:'products',tab:'all'},'FROM operations_products p',reverse)).status,409);
+  const other={...shop,sellerId:'9007199254740993108',bindingKey:'9007199254740994102TH'};
+  await f.request('device/shops/bind',paired,{shop:other});
+  const otherGrant=(await f.request('overview',web)).data.bindings.find(b=>b.bindingKey===other.bindingKey);
+  assert.equal((await payment(()=>f.request('shops/shelve',web,{...otherGrant,shelved:true}))).status,200);
+  assert.equal((await payment(()=>f.request('device/shops/unbind',paired,{bindingKey,revision}))).status,409);
+  const refreshed=await f.request('overview',web);
+  assert.ok(!refreshed.data.shops.some(s=>s.key===key));
+});
 
 test('81/84/140/152: refund and payout details recheck their own session before returning',async t=>{
   const f=await whileReading(t);

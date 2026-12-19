@@ -38,7 +38,7 @@ function init({shops,address}){
       case 'OPERATIONS_CONNECTION':return ok({authenticated:state.authenticated,username:state.username||'演示账号',origin:address});
       case 'OPERATIONS_LOGIN':state.authenticated=true;return ok({});
       case 'OPERATIONS_OVERVIEW':
-        if(state.grants && message.includeCurrentBinding) return ok({healthEnabled:false,shops,bindings:state.grants,currentBindingKey:state.current});
+        if(state.grants && message.includeCurrentBinding) return ok({healthEnabled:false,shops,bindings:state.grants,currentBindingKey:state.current,unbindSession:state.generation});
         return ok({healthEnabled:state.enabled,shops:state.enabled?shops.slice(state.binding?1:0):[]});
       case 'OPERATIONS_UNBIND':
         state.request=message;
@@ -228,12 +228,13 @@ try{
   await page.keyboard.press('Escape');
   assert.equal(await el('dialog[open]').count(),0);
   assert.equal(await page.evaluate(()=>sample.actions.includes('OPERATIONS_UNBIND')),false);
-  await page.evaluate(()=>sample.timeout=true);
+  await page.evaluate(()=>{sample.generation='new-login';sample.timeout=true;});
   await remove.last().click();
   assert.doesNotMatch(await el('dialog[open]').innerText(),/退出此浏览器/);
   await confirm.click();
   await el('.ops-error').waitFor();
   assert.match(await el('.ops-error').innerText(),/解绑结果待核对/);
+  assert.equal(await page.evaluate(()=>sample.request.unbindSession),undefined);
   assert.equal(await remove.count(),0);
   await reload.click();
   assert.equal(await page.evaluate(()=>sample.actions.filter(t=>t==='OPERATIONS_UNBIND').length),1);
@@ -243,6 +244,7 @@ try{
   await el('[data-ops-status]').filter({hasText:'已解除绑定'}).waitFor();
   assert.equal(await remove.count(),2);
   assert.equal(await page.evaluate(()=>sample.request.revision),7);
+  assert.equal(await page.evaluate(()=>sample.request.unbindSession),'new-login');
   assert.equal(await page.evaluate(()=>sample.request.bindingKey),shops[3].sellerId+shops[3].region);
   await page.evaluate(()=>sample.current=sample.grants[1].bindingKey);
   await reload.click();

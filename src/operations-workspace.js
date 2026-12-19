@@ -320,21 +320,21 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
       case 'unbind': {
         const grant = data?.bindings?.find(g => g.bindingKey === button.dataset.grant);
         if (!accountCenter || !grant?.canUnbind || !grant.manageable || grant.shelved || !data.currentBindingKey) break;
-        confirmation = {...grant, username:account.username};
+        confirmation = {...grant, username:account.username, unbindSession:data.unbindSession};
         break;
       }
       case 'confirm-unbind': {
         if (!accountCenter || !confirmation?.canUnbind) break;
-        const {bindingKey, revision} = confirmation;
+        const {bindingKey, revision, unbindSession} = confirmation;
         const currentBindingKey = data.currentBindingKey;
         confirmation = data = null;
         render();
         let receipt;
         try {
-          receipt = await accountRequest('UNBIND', {bindingKey, revision, currentBindingKey});
+          receipt = await accountRequest('UNBIND', {bindingKey, revision, currentBindingKey, unbindSession});
           if (!receipt?.unbound) throw new Error();
         } catch (error) {
-          if (error.stale || error.status && error.status < 500) throw error;
+          if (error.stale || error.status && error.status !== 408 && error.status < 500) throw error;
           throw new Error('解绑结果待核对，请先刷新列表，避免重复提交。');
         }
         if (receipt.signedOut) {clearView(); break;}
