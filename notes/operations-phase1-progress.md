@@ -946,6 +946,12 @@ R17、R18 实测评分四档等待以及首屏七组指标。R20 从个人中心
 
 2026-12-19。第 94 项区分原包读取规则与星轨本地历史保留。涉及 133、140、145、152、154。复现无总数末页重单、非选中编号过长和末页时间缺失，见[交接](operations-same-account-handoff.md#ops-finance-coverage)和[验收](ui-acceptance-checklist.md#ops-finance-coverage)。
 
+<a id="review-badge-readback"></a>
+
+## 第一百一十九批 · 商品风险提示的时间和刷新
+
+2026-12-19。第 155、159、160 项关联原有商品工具和登录。按原版核对检测摘要、刷新与定时复查。只用模拟回执核对失效和写入失败，见[交接](operations-same-account-handoff.md#ops-badge-readback)和[验收](ui-acceptance-checklist.md#ops-badge-readback)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

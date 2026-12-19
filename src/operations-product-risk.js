@@ -34,11 +34,11 @@ export function normalizeProductRisks(input,at,{afterSync=false,started=at}={}){
   return {fetched_at:waiting?Math.min(at,started-ttl+pending):at,detected_at,products};
 }
 export function productRiskStale(cache,at){
-  const fetched=cache?.fetched_at;
+  const fetched=Number(cache?.fetched_at);
   return !Array.isArray(cache?.products)||!Number.isFinite(fetched)||fetched<=0||at-fetched>=ttl||fetched-at>ttl;
 }
 
-export function summarizeProductRisks({products,detected_at},at){
+export function summarizeProductRisks({products,detected_at=null},at){
   return {detected_at,days_ago:detected_at===null?null:Math.max(0,Math.floor((at-detected_at)/86400000)),
     total:products.length,high:products.filter(p=>p.level==='high').length,medium:products.filter(p=>p.level!=='high').length,
     on_sale:products.filter(p=>!p.removed).length};
@@ -47,6 +47,9 @@ export function summarizeProductRisks({products,detected_at},at){
 export function createProductRiskBridge({chrome,storedSession,request,bindSeller,isMerchant,now}){
   const local=chrome.storage.local;
   const viewers=new Map(),queues=new Map();
+  // A full local store must not revive a superseded result in the next
+  // document. Keep only unsaved, normalized replies for this worker session.
+  const unsaved=new Map();
   const session=chrome.storage.session;
   const viewKey='operationsRiskViewer:';
   let revision=0,observedBadges;
@@ -85,6 +88,7 @@ export function createProductRiskBridge({chrome,storedSession,request,bindSeller
   chrome.storage.onChanged?.addListener((changes,area)=>{
     if(area==='local'&&Object.hasOwn(changes,'operationsAccountSession')){
       revision++;
+      unsaved.clear();
       observedBadges=undefined;
       void notify(!changes.operationsAccountSession?.newValue?.credential);
     }
@@ -107,6 +111,7 @@ export function createProductRiskBridge({chrome,storedSession,request,bindSeller
       observedBadges=result.risk_badges_enabled;
       if(patch?.name==='risk_badges_enabled'||remoteOff){
         revision++;
+        if(!result.risk_badges_enabled)unsaved.clear();
         await notify(!result.risk_badges_enabled);
       }
       return result;
@@ -126,9 +131,18 @@ export function createProductRiskBridge({chrome,storedSession,request,bindSeller
     // Serialize native reads with post-upload refreshes for this account and site.
     const result=(queues.get(key)||Promise.resolve()).catch(()=>{}).then(async()=>{
       await check();
-      let cached=(await local.get(key).catch(()=>({})))[key],received=false;
-      const clear=async()=>{
+      const lookupAt=now();
+      let cached,received=false;
+      if(!force){
+        cached=unsaved.get(key)?.value??(await local.get(key).catch(()=>({})))[key];
+        await check();
+      }
+      const discard=async()=>{
+        unsaved.delete(key);
         await local.remove(key).catch(()=>{});
+      };
+      const clear=async()=>{
+        await discard();
         await notify(true,site);
         return disabled();
       };
@@ -137,15 +151,15 @@ export function createProductRiskBridge({chrome,storedSession,request,bindSeller
         await check();
         return status?.bound===true&&!status.revoked ? status.productSite : false;
       };
-      if(!force&&!productRiskStale(cached,now())){
+      if(!force&&!productRiskStale(cached,lookupAt)){
         const allowed=await verifySite();
         if(allowed===false)return clear();
         // Older services only confirm the grant. Re-read the exact site's
         // badges instead of trusting a cached answer for an ambiguous link.
         if(allowed!==true)cached=null;
       }
-      if(force||productRiskStale(cached,now())){
-        const started=now();
+      if(force||productRiskStale(cached,lookupAt)){
+        const started=lookupAt;
         let raw;
         try{raw=await request(connection,'products/risks',{key:operationsShopKey(shop),bindingKey:shop.bindingKey});}
         catch(error){
@@ -162,11 +176,19 @@ export function createProductRiskBridge({chrome,storedSession,request,bindSeller
       await bound.assertCurrent();
       await check();
       if(received){
-        await local.set({[key]:cached}).catch(()=>{});
-        await check();
+        try{
+          await local.set({[key]:cached});
+          unsaved.delete(key);
+        }catch{
+          await discard();
+          unsaved.set(key,{bindingKey:shop.bindingKey,value:cached});
+        }
+        // Writes are serialized per site. A delayed write that outlived its
+        // viewer or permission can be removed before any later read sees it.
+        try{await check();}catch(error){await discard();throw error;}
       }
       if(force)await notify(false,site);
-      return {enabled:true,risks:cached.products,summary:summarizeProductRisks(cached,now()),
+      return {enabled:true,risks:cached.products,summary:summarizeProductRisks(cached,lookupAt),
         centerUrl:normalizeOperationsOrigin(connection.origin)+'/tk/products'};
     });
     queues.set(key,result);
@@ -210,5 +232,11 @@ export function createProductRiskBridge({chrome,storedSession,request,bindSeller
     if(!(await flags(connection)).risk_badges_enabled)return;
     return read(connection,bound,assertPage,true,version);
   }
-  return {flags,load,refresh,invalidate(bindingKey){revision++;void notify(true,null,bindingKey);}};
+  return {flags,load,refresh,invalidate(bindingKey){
+    revision++;
+    for(const [key,entry] of unsaved){
+      if(!bindingKey||entry.bindingKey===bindingKey)unsaved.delete(key);
+    }
+    void notify(true,null,bindingKey);
+  }};
 }

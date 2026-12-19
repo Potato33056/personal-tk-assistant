@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-19 · 总表 30、32、33。** [检测摘要和商品风险提示](operations-same-account-handoff.md#ops-badge-readback)核对读到一半跨过 24 小时、写不进缓存和切换页面时的结果。沿用原版复查时间。
+
 **2026-12-19 · 总表 29、33。** [退款和回款](operations-same-account-handoff.md#ops-finance-coverage)核对重复单号和覆盖时间。模拟退款缺单时保留上次结果，回款读满十页仍可用已确认的页尾时间。
 
 **2026-12-19 · 总表 30、32、33。** [自店判罚](operations-same-account-handoff.md#ops-penalty-list)在有明确工单和商品关系时先显示商品号，图文随后补齐，不要求先同步在售清单。原站清单来源待核。

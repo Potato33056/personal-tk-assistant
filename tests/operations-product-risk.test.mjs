@@ -20,10 +20,16 @@ const examples=[
   {product_id:'',level:'high'},null
 ];
 const source=new URL('../../tk-aurora-3.3.2-audit/recovered/project/common/productRiskCache__background__ba1Sk.js',import.meta.url);
-test('159 risk normalization, first ID and date variants match the optional 3.3.2 reference',{skip:!existsSync(source)},()=>{
+const reader=new URL('../../tk-aurora-3.3.2-audit/recovered/modules/5e7daeaaf4ec56ee6d22.js',import.meta.url);
+function originalRiskModule(file,cache){
   const ref={},noop=()=>{};
-  const factory=runInNewContext(readFileSync(source,'utf8'),{_0x503239:noop,_0x3814db:noop},{timeout:1000});
-  factory(()=>({defineInteropFlag:noop,tenantStorageKey:s=>s,export(obj,key,get){Object.defineProperty(obj,key,{get});}}),{},ref);
+  const factory=runInNewContext(readFileSync(file,'utf8'),{_0x503239:noop,_0x3814db:noop},{timeout:1000});
+  const helpers={defineInteropFlag:noop,tenantStorageKey:s=>s,export(obj,key,get){Object.defineProperty(obj,key,{get});}};
+  factory(name=>name==='~common/productRiskCache'?cache:helpers,{},ref);
+  return ref;
+}
+test('159 risk normalization, first ID and date variants match the optional 3.3.2 reference',{skip:!existsSync(source)},()=>{
+  const ref=originalRiskModule(source);
   for(const date of [null,first,first/1000,String(first/1000),new Date(first).toISOString(),'invalid']){
     const reply={products:examples,detected_at:date};
     const actual=normalizeProductRisks(reply,first);
@@ -62,13 +68,19 @@ function fixture(session){
     if(path==='products/risks'){
       if(state.defer)await state.defer.promise;
       if(state.fail)throw state.fail;
-      return {enabled:state.grant&&!state.ambiguous,products:examples,detected_at:state.detected_at};
+      state.now+=state.latency||0;
+      return {enabled:state.grant&&!state.ambiguous,products:state.products??examples,detected_at:state.detected_at};
     }
     assert.fail(path);
   };
   const chrome={runtime:{id:'ext'},storage:{session,local:{
-    async get(key){return {[key]:data[key]};},
-    async set(values){Object.assign(data,values);},async remove(key){delete data[key];}
+    async get(key){if(state.deferGet)await state.deferGet.promise;return {[key]:data[key]};},
+    async set(values){
+      if(state.deferSet)await state.deferSet.promise;
+      if(state.quota)throw Error('QUOTA_BYTES');
+      Object.assign(data,values);
+    },
+    async remove(key){delete data[key];}
   },onChanged:{addListener:fn=>events.push(fn)}},webNavigation:{getFrame:async()=>state.frame},
     tabs:{sendMessage:async(...args)=>sent.push(args)}};
   const bindSeller=async()=>({shop:state.site,assertPage:async()=>{},assertCurrent:async()=>{if(state.switched)throw Error('seller changed');}});
@@ -78,6 +90,120 @@ function fixture(session){
     sync:async()=>bridge.refresh(state.connection,await bindSeller(),async()=>{}),
     reads:()=>calls.filter(([path])=>path==='products/risks')};
 }
+test('159: 3.3.2 measures days at lookup, stores at receipt and rechecks pending work from sync start',
+  {skip:!existsSync(source)||!existsSync(reader)},async()=>{
+  const ref=originalRiskModule(reader,originalRiskModule(source));
+  const user={user_id:'fixture',seller_ids:[store.bindingKey]};
+  const seller={seller_id:store.bindingKey,seller:{seller_id:store.sellerId,shop_region:store.region}};
+  const scope=ref.resolveCurrentShopScope(user,seller);
+  let clock=first,cache,detected=first-86400000+1;
+  const deps={getAuth:async()=>user,getSellerInfo:async()=>seller,riskBadgesEnabled:async()=>true,
+    now:()=>clock,storageGet:async()=>cache,storageSet:async(key,value)=>{cache=value;},
+    fetchRisks:async()=>{clock+=2000;return {products:examples,detected_at:detected};}};
+  const f=fixture();
+  f.state.latency=2000;
+  f.state.detected_at=detected;
+  for(let i=0;i<2;i++){
+    const original=await ref.getProductRiskStatusForCurrentShop(deps),local=await f.load();
+    assert.equal(original.summary.days_ago,i);
+    assert.deepEqual(local.summary,structuredClone(original.summary));
+    assert.deepEqual(Object.values(f.data)[0],structuredClone(cache));
+  }
+  assert.equal(f.reads().length,1);
+  for(const age of [minute,minute+1,null]){
+    detected=f.state.detected_at=age===null?null:clock-age;
+    assert.equal(await ref.refreshProductRisksAfterSync(scope,deps),true);
+    await f.sync();
+    assert.deepEqual(Object.values(f.data)[0],structuredClone(cache));
+  }
+});
+
+test('159: legacy time fields use the original numeric cache age and missing detection has no summary date',async()=>{
+  const f=fixture();
+  await f.load();
+  const entry=Object.values(f.data)[0];
+  entry.fetched_at=String(first);
+  delete entry.detected_at;
+  f.state.now+=60*minute-1;
+  const {summary}=await f.load();
+  assert.equal(f.reads().length,1);
+  assert.equal(summary.detected_at,null);
+  assert.equal(summary.days_ago,null);
+  f.state.now++;
+  await f.load();
+  assert.equal(f.reads().length,2);
+});
+
+test('159/160: the old warning cannot return on refresh if storing the new result fails',async()=>{
+  const f=fixture();
+  await f.load();
+  f.state.site={...store,region:'SG'};
+  await f.load();
+  const other=Object.entries(f.data).find(([key])=>key.includes('"SG"'));
+  f.state.site=store;
+  f.state.products=[];
+  f.state.detected_at=null;
+  f.state.quota=true;
+  assert.equal((await f.sync()).summary.total,0);
+  assert.deepEqual(Object.entries(f.data),[other]);
+  f.state.now+=15*minute-1;
+  assert.deepEqual((await f.load()).risks,[]);
+  assert.equal(f.reads().length,3);
+  f.state.now++;
+  f.state.quota=false;
+  f.state.products=[examples[2]];
+  assert.equal((await f.load()).summary.total,1);
+  assert.equal(f.reads().length,4);
+  assert.equal(Object.keys(f.data).length,2);
+  f.state.site={...store,region:'SG'};
+  assert.equal((await f.load()).summary.total,3);
+});
+
+test('155/159: unsaved badges require the original grant and cannot be reused across logout or disable',async()=>{
+  for(const action of ['revoke','logout','disable','unbind']){
+    const f=fixture();
+    f.state.quota=true;
+    await f.sync();
+    assert.equal((await f.load()).summary.total,3);
+    assert.equal(f.reads().length,1);
+    if(action==='revoke'){
+      f.state.grant=false;
+      assert.equal((await f.load()).enabled,false);
+      f.state.grant=true;
+    }else if(action==='logout'){
+      f.events[0]({operationsAccountSession:{}},'local');
+      f.state.connection={...account,credential:'renewed'};
+    }else if(action==='disable'){
+      await f.bridge.flags(account,{name:'risk_badges_enabled',enabled:false});
+      await f.bridge.flags(account,{name:'risk_badges_enabled',enabled:true});
+    }else f.bridge.invalidate(store.bindingKey);
+    f.state.products=[];
+    assert.equal((await f.load()).summary.total,0);
+    assert.equal(f.reads().length,2);
+    assert.deepEqual(f.data,{});
+  }
+});
+
+test('155/159: setting or session changes during storage cannot repopulate the cache or start a late read',async()=>{
+  for(const phase of ['deferGet','deferSet']){
+    for(const change of ['session','disable','site']){
+      const f=fixture();
+      const delay=f.state[phase]=Promise.withResolvers();
+      const pending=f.load();
+      await new Promise(resolve=>setImmediate(resolve));
+      if(change==='session'){
+        f.state.connection=null;
+        f.events[0]({operationsAccountSession:{}},'local');
+      }else if(change==='disable')await f.bridge.flags(account,{name:'risk_badges_enabled',enabled:false});
+      else f.state.frame.documentId='other';
+      delay.resolve();
+      await assert.rejects(pending,{scopeChanged:true});
+      assert.equal(f.reads().length,phase==='deferGet'?0:1);
+      assert.deepEqual(f.data,{});
+    }
+  }
+});
+
 test('155/159/160 warm badge reads are scoped by account, grant, site and region and verify revocation',async()=>{
   const f=fixture(),{state}=f;
   const result=await f.load();
