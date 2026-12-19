@@ -97,13 +97,13 @@ const schema = `
   ${productSchema}
 `;
 
-function shopRecord(row, shelved = false, web = false, at) {
+function shopRecord(row, shelved = false, web = false, at, fixtureMode=false) {
   const snapshot = sharedHealthSnapshot(row.snapshot);
   return {key: row.shop_key, sellerId: row.seller_id, region: row.region, origin: row.origin,
     name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot,
     ...violationHealth(snapshot?.violations),
     ...accountReviewHealth([{key:row.shop_key,snapshot}],at),
-    ...(row.summary ? {summary:publicShopSummary(row.summary,web,at)} : {})};
+    ...(row.summary ? {summary:publicShopSummary(row.summary,web,at,fixtureMode)} : {})};
 }
 
 const sellerGrant = key => typeof key === 'string' && /^\d{1,32}(?:[A-Z][A-Z0-9-]{0,15}|-DEFT)$/.test(key);
@@ -151,7 +151,7 @@ async function overview(db, fixtureMode, web, at,markers=false,penalty) {
     const active = memberships.get(shop.shop_key);
     if (!active) return [shopRecord(shop,false,false,at)]; // Legacy snapshot, no confirmed link yet.
     if (!active.length) return []; // Retain the snapshot in storage after a simulated unbind.
-    const item=shopRecord(shop, active.every(grant => grant.shelved), web, at);
+    const item=shopRecord(shop, active.every(grant => grant.shelved), web, at, fixtureMode);
     if(web) {
       // A legacy shelf has no timestamp. Do not guess from the binding or
       // the latest sync, or attribute a time to a site with multiple owners.
@@ -923,7 +923,7 @@ export async function createOperationsService({db, webOrigin, username, password
             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (shop_key)
             DO UPDATE SET name = EXCLUDED.name RETURNING *`, [operationsShopKey(shop), shop.sellerId, shop.region, shop.origin, shop.name, now()]);
           await linkSite(tx, shop.bindingKey, rows[0].shop_key);
-          return shopRecord(rows[0], grant.shelved,false,now());
+          return shopRecord(rows[0], grant.shelved,false,now(),fixtureMode);
         });
         return json(200, {shop: result});
       }

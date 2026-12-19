@@ -2,6 +2,49 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {operationsPending} from '../src/operations-model.js';
 import {renderOperationsOverview} from '../src/operations-ui.js';
+import {sharedHealthShop,healthExportSheets} from '../src/shop-health-model.js';
+import {webMetrics} from '../operations-service/web-metrics.js';
+
+test('75,89: the plugin, website and export count one known ticket per shop and preserve the saved reading',()=>{
+  const now=Date.now();
+  const shops=['a','b'].map(key=>({key,name:key,region:'TH',snapshot:{
+    reviews:{observedAt:now,complete:true,review_count:2,records:['r',' r '].map(review_id=>({
+      review_id,star_level:1,is_replied:false,review_time:now-1000}))},
+    violations:{observedAt:now,complete:true,total:2,records:[' v ','v'].map(record_id=>({
+      record_id,can_appeal:true,appeal_deadline:now+86400000}))}
+  }}));
+  const saved=structuredClone(shops);
+  for(const type of ['reviews','violations']){
+    assert.deepEqual(operationsPending(shops,type,now).map(r=>r.shop.key),['a','b']);
+    const overview=renderOperationsOverview({shops},{shop:'a',type});
+    assert.equal(overview.match(/data-ops-store="a"/g)?.length,1);
+  }
+  const {unreplied,due30}=webMetrics(shops,now);
+  assert.deepEqual([unreplied.length,due30.length],[2,2]);
+  const shared=sharedHealthShop(shops[0]);
+  assert.equal(shared.negative_review_count,1);
+  assert.equal(shared.unreplied_negative_review_count,1);
+  assert.equal(shared.review_count,null);
+  assert.equal(shared.reviews_complete,false);
+  assert.equal(shared.violations_complete,false);
+  for(const mode of ['negativeReviews','violations']){
+    assert.equal(healthExportSheets([shared],mode)[1].data.length,1);
+  }
+  assert.deepEqual(shops,saved);
+  shops[0].snapshot.reviews.records[0].is_replied=true;
+  assert.equal(sharedHealthShop(shops[0]).all_negative_reviews_replied,false);
+  assert.deepEqual(operationsPending(shops,'reviews',now).map(r=>r.shop.key),['b']);
+});
+
+test('89: missing reply state is not an unreplied reminder and stays unknown in the retained plugin',()=>{
+  const now=Date.now();
+  const shop={key:'x',name:'模拟',region:'TH',snapshot:{reviews:{observedAt:now,complete:true,
+    records:[{review_id:'r',review_time:now-1000,star_level:2,is_replied:null}]}}};
+  assert.equal(operationsPending([shop],'reviews',now).length,0);
+  const html=renderOperationsOverview({shops:[shop]},{shop:'x',type:'reviews',record:{shop:'x',type:'reviews',id:'r'}});
+  assert.match(html,/回复状态未知/);
+  assert.doesNotMatch(html,/<dd>未回复<\/dd>/);
+});
 
 test('79, 90: the retained extension dashboard excludes shelved grants only from reminders and their coverage', () => {
   const now = Date.now();

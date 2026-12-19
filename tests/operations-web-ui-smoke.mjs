@@ -2700,6 +2700,8 @@ try {
   assert.deepEqual(await activeDialog().locator('.penalty-items small').allTextContents(),
     ['商品 ID 9900112233445566778','商品 ID 9900112233445566779','商品 ID 9900112233445566781']);
   assert.equal(await activeDialog().locator('.penalty-items article').last().locator('button,b,img').count(),0);
+  const idOnly=activeDialog().locator('.penalty-items article').last();
+  assert.match(await idOnly.innerText(),/没有商品标题[\s\S]*9900112233445566781[\s\S]*没有主图/);
   assert.equal(await activeDialog().locator('.penalty-items img').count(),1);
   assert.match(await activeDialog().locator('.penalty-items b').last().innerText(),/^<img/);
   await page.waitForFunction(()=>document.querySelector('.penalty-items img')?.naturalWidth>0);
@@ -2717,6 +2719,8 @@ try {
   await shown(el('[data-ops-record]:focus'));
   await record(first,'7512300100000000002').click();
   await shown(activeDialog().getByRole('button',{name:'放大主图 · 9900112233445566780'}));
+  assert.match(await activeDialog().locator('.penalty-items').innerText(),/没有商品标题/);
+  assert.doesNotMatch(await activeDialog().locator('.penalty-items').innerText(),/没有主图/);
   assert.equal(await activeDialog().locator('.penalty-items b').count(),0);
   await page.setViewportSize({width:1440,height:900});
   await page.keyboard.press('Escape');

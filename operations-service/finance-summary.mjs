@@ -1,5 +1,6 @@
 import {hasPaymentTime, sameFinanceRead, withdrawalType} from './web-finance-status.js';
 import {depositRow} from './web-money.js';
+import {sharedShopMetrics} from '../src/operations-model.js';
 
 // Trust only normalized financial values, even for an authenticated device.
 // Reject conflicting records before replacing any part of a retained snapshot.
@@ -200,9 +201,10 @@ function projectedEntry(group,entry,detail,now) {
 
 // Web lists only require withdrawal indicators and the amounts/dates of paid
 // records. Identifiers, statement references and other rows are loaded on demand.
-export function publicShopSummary(summary, web, now=Date.now()) {
+export function publicShopSummary(summary, web, now=Date.now(), fixtureMode=false) {
   if (!summary) return;
-  const {deposit, funds, ...result} = summary;
+  const {deposit, funds} = summary;
+  const result=sharedShopMetrics(summary,fixtureMode);
   if (!web) return result;
   if(record(deposit))result.deposit=projectedEntry('deposit',deposit,false,now);
   if(record(funds))result.funds=projectedEntry('funds',funds,false,now);

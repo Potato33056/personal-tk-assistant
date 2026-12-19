@@ -398,8 +398,12 @@ function footer(scope,summary='') {
 
 function emptyShopList(scope) {
   const {view,shops,stores,matched,now}=scope;
-  if(view.page==='shops'&&stores.length)return view.shelved?'当前范围内没有已搁置的店铺。':'当前范围内的店铺均已搁置。';
   if(view.shop&&!shops.some(s=>s.key===view.shop))return '该店铺已不在当前范围内。';
+  if(view.page==='shops'&&view.shelved){
+    if(shops.some(s=>s.shelved))return '没有符合筛选条件的已搁置店铺，请调整筛选条件。';
+    return '还没有已搁置的店铺。在「在用店铺」中搁置后，可在这里查看和还原。';
+  }
+  if(view.page==='shops'&&stores.length)return '当前范围内的店铺均已搁置。';
   if(view.page==='violations')return '已读取的数据中暂无符合条件的记录。';
   if(view.page==='health'&&scope.demo)return '没有符合条件的店铺。换个筛选条件试试。';
   if(view.page==='health'&&view.unreplied==='1'&&view.kind!=='severe') {

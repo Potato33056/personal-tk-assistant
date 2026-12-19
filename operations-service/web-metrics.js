@@ -1,4 +1,4 @@
-import {GROUP_RISK_LABEL, OPERATIONS_SECTIONS, operationsPending, operationsTimestamp, reviewWindowCount} from '../src/operations-model.js';
+import {GROUP_RISK_LABEL, OPERATIONS_SECTIONS, distinctReading, operationsPending, operationsTimestamp, reviewWindowCount} from '../src/operations-model.js';
 
 const day = 86_400_000;
 
@@ -118,25 +118,13 @@ function recordsFor(shops, type) {
 }
 
 export function uniqueRecords(shop,type) {
-  const rows = shop.snapshot?.[type]?.records || [];
-  const seen = new Set();
-  const key = type==='violations' ? 'record_id' : 'review_id';
-  return rows.filter(row=>{
-    const id = String(row[key] ?? '');
-    if (!id) return true;
-    if (seen.has(id)) return false;
-    seen.add(id);
-    return true;
-  });
+  return distinctReading(shop.snapshot?.[type],type)?.records || [];
 }
 
 // Preserve the original snapshot for later reconciliation. A duplicate
 // ticket cannot account for a second distinct row in a complete reading.
 export function violationRead(shop){
-  const section=shop.snapshot?.violations;
-  if(!section?.records?.length)return section;
-  const records=uniqueRecords(shop,'violations');
-  return records.length===section.records.length?section:{...section,records,complete:false};
+  return distinctReading(shop.snapshot?.violations,'violations');
 }
 
 // A filtered list can be empty even with unresolved, ignored or old reviews.
@@ -253,13 +241,8 @@ export function webMetrics(shops, now = Date.now()) {
     const time = operationsTimestamp(record.review_time);
     return time > 0 && time >= now - 30 * day && time <= now;
   });
-  const pending = type=>{
-    const ready = new Map(active.map(shop=>[shop, new Set(uniqueRecords(shop,type))]));
-    return operationsPending(active,type,now).filter(({shop,record})=>ready.get(shop).delete(record));
-  };
-  const unreplied = pending('reviews')
-    .filter(({record}) => record.is_replied === false);
-  const due30 = pending('violations');
+  const unreplied = operationsPending(active,'reviews',now);
+  const due30 = operationsPending(active,'violations',now);
   const due3 = due30.filter(({record}) => operationsTimestamp(record.appeal_deadline) <= now + 3 * day);
   return {
     bound: shops.length,

@@ -12,6 +12,23 @@ const shops=demoShops(now);
 const query=(page,options={},list=shops,demo=true)=>websiteScope(list,readView(new URL(pageUrl(page,options),'https://test.invalid')),now,{demo});
 const render=scope=>renderWebsite(scope,{demo:true,empty:true});
 
+test('141/142: show how to recover withdrawn shops only if the remaining filters really match',()=>{
+  const full=query('deposits',{withdraw:'all'}).rows.find(r=>r.state==='full');
+  assert.ok(full);
+  const options={shop:full.shop.key};
+  const empty=query('deposits',options);
+  assert.equal(empty.total,0);
+  assert.equal(empty.hiddenWithdrawn,1);
+  assert.match(render(empty),/将「提取状态」切换到「全部状态」/);
+  assert.equal(query('deposits',{...options,withdraw:'all'}).total,1);
+  for(const other of [{...options,currency:'XYZ'},{...options,withdraw:'none'},{shop:'absent'},{shelf:'only',currency:'XYZ'}]){
+    const scope=query('deposits',other);
+    assert.equal(scope.hiddenWithdrawn,0);
+    assert.doesNotMatch(render(scope),/将「提取状态」切换/);
+  }
+  assert.equal(query('funds',options).hiddenWithdrawn,0);
+});
+
 test('148/152: the demo uses the precise payment time at Beijing midnight, never its initiation time',()=>{
   const midnight=Date.parse('2027-01-01T00:00:00+08:00');
   const transition=midnight+301944663;

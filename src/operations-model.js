@@ -80,6 +80,41 @@ export function sharedHealthSnapshot(snapshot) {
   return {...snapshot, reviews: sharedReviewSection(snapshot.reviews)};
 }
 
+// Apply the same boundary to existing database rows and to devices talking
+// to an older service. Finance has a separate, website-only projection.
+const metricKeys = {
+  count:['count'], identity:['shop_name','shop_code','shop_status'],
+  growth:['novice_status','order_limit'], sps:['sps_score'], health:['health_score'], violations:[]
+};
+export function sharedShopMetrics(summary,fixtureMode=false) {
+  const result={};
+  for(const [group,fields] of Object.entries(metricKeys)){
+    const entry=summary?.[group];
+    if(!entry || typeof entry!=='object' || Array.isArray(entry))continue;
+    const value=entry.value;
+    const paired=fixtureMode && group==='identity' &&
+      typeof value?.base_region==='string' && typeof value?.ubo_region==='string';
+    const keys=paired?[...fields,'base_region','ubo_region']:fields;
+    const safe=pick(entry,['observedAt','failedAt']);
+    const retained=pick(entry.fieldObservedAt,keys);
+    if(Object.keys(retained).length)safe.fieldObservedAt=retained;
+    if(value && typeof value==='object' && !Array.isArray(value)){
+      safe.value=pick(value,keys);
+      if(group==='violations' && Array.isArray(value.review_cases)){
+        // Keep an incomplete row unknown. Dropping it could instead confirm
+        // that the shop has no open case.
+        safe.value.review_cases=value.review_cases.map(row=>{
+          const item=pick(row,['record_id','order_limited','appeal_status']);
+          if(row?.label_code===GROUP_RISK_LABEL)item.label_code=GROUP_RISK_LABEL;
+          return item;
+        });
+      }
+    }
+    result[group]=safe;
+  }
+  return result;
+}
+
 export function normalizeOperationsOrigin(value) {
   const message = '请输入星轨运营中心的 HTTPS 地址。';
   let address;
@@ -308,14 +343,31 @@ export function canStartAppeal(record) {
   if (record.can_appeal==null && (code===1 || code===8) && label===appealLabels.get(code)) return true;
 }
 
+// Match the uploader's ID comparison. Keep the first occurrence in the
+// original order and leave the source intact. An incomplete reading cannot
+// confirm a rate or an all-replied state. Missing IDs do not prove equality.
+export function distinctReading(section,type) {
+  if(!Array.isArray(section?.records)||section.records.length<2)return section;
+  const key=type==='violations'?'record_id':'review_id';
+  const seen=new Set();
+  const records=section.records.filter(row=>{
+    const id=String(row?.[key]??'').trim();
+    if(!id)return true;
+    if(seen.has(id))return false;
+    seen.add(id);
+    return true;
+  });
+  return records.length===section.records.length?section:{...section,records,complete:false};
+}
+
 export function operationsPending(shops, type, now = Date.now()) {
   const day = 86400000;
   return shops.filter(shop => !shop.ignored && !shop.shelved).flatMap(shop => {
-    const records = shop.snapshot?.[type]?.records || [];
+    const records = distinctReading(shop.snapshot?.[type],type)?.records || [];
     return records.filter(record => {
       if (type === 'reviews') {
         const time = operationsTimestamp(record.review_time);
-        return !record.is_replied && time >= now - 30 * day && time <= now;
+        return record.is_replied===false && time >= now - 30 * day && time <= now;
       }
       const time = operationsTimestamp(record.appeal_deadline);
       return canStartAppeal(record) === true && time > now && time <= now + 30 * day;

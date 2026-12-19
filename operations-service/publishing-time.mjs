@@ -1,4 +1,4 @@
-import {publishingProfiles} from './publishing-samples.mjs';
+import {publishingProfiles,checkPostingDuration} from './publishing-samples.mjs';
 import {checkSchedule,wallTime,postingZones} from './web-posting-time.js';
 
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
@@ -99,6 +99,7 @@ export async function changePostingTime(tx,input,now,onChange){
         found.duration_ms!==durationMs||wallTime(instant,zone)!==value)fail(409,'原排期已变化，请刷新核对。');
     return {sample:true,key,canceled:false};
   }
+  checkPostingDuration(p,durationMs);
   let checked;
   try{checked=checkSchedule(value,zone,now());}
   catch(err){fail(400,err.message);}

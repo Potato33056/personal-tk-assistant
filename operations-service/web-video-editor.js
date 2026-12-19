@@ -148,18 +148,29 @@ export function mountVideoEditor(ctx) {
   const caption=topicControls(root,ctx.recentTopics);
   const options=mountPostSettings(at('[data-post-settings]'));
   const music=mountMusic(at('[data-post-music]'),ctx,player);
+  let work,clip,cover,failed,inboxMode=false;
+  const ready=()=>{
+    next.disabled=!!work || (inboxMode&&!ctx.receipts);
+  };
+  const durationHint=profile=>{
+    const alert=at('[role=alert]');
+    alert.textContent='';
+    if(!clip||!profile)return;
+    try{checkDuration(clip.seconds,profile.maxVideoSeconds);}
+    catch(error){alert.textContent=error.message;}
+  };
   const timing=mountPostingControls(at('[data-posting-time]'),ctx,{
-    account:profile=>{options.account(profile);music.account(profile);},
+    account:profile=>{options.account(profile);music.account(profile);durationHint(profile);},
     mode:key=>{
       const inbox=key==='inbox';
       if(inbox)music.clear();
       at('[data-post-edit]').hidden=inbox;
       next.textContent=inbox?(ctx.receipts?'核对模拟草稿':'发到草稿箱'):'下一步，确认';
-      next.disabled=inbox&&!ctx.receipts;
-      at('[role=alert]').textContent='';
+      inboxMode=inbox;
+      ready();
+      durationHint(rows.find(r=>r.key===state.publishKey));
     }
   });
-  let work,clip,cover,failed;
   const tell=(text,error=false)=>{
     status.textContent=text;
     status.classList.toggle('pub-error',error);
@@ -169,7 +180,7 @@ export function mountVideoEditor(ctx) {
     releaseVideo(entry.video);URL.revokeObjectURL(entry.url);
   };
   const busy=value=>{
-    loading.hidden=!value;next.disabled=value||at('[data-post-edit]').hidden;pick.disabled=value;
+    loading.hidden=!value;ready();pick.disabled=value;
     for(const button of libraries)button.disabled=value;
     if(value){progress.removeAttribute('value');music.clear();}
     if(clip)edit.inert=value;
@@ -218,7 +229,7 @@ export function mountVideoEditor(ctx) {
       cover=mountCover(coverRoot,clip,first,expired);
       edit.hidden=false;
       pick.textContent='更换视频';
-      at('[role=alert]').textContent='';
+      durationHint(rows.find(r=>r.key===state.publishKey));
       tell((item?'已选'+sourceName(item)+'样片。':'本机模拟传输完成。')+'请核对标题、话题和封面。');
     }catch(err){
       if(signal.aborted||!root.isConnected)return;

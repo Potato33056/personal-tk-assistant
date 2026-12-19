@@ -128,7 +128,9 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   assert.match(await row('travel').innerText(),/重新连接才能发/);
   assert.match(await row('garden').innerText(),/重新连接才能看数据/);
   await shot('accounts');
+  await db.query("UPDATE operations_publish_samples SET max_video_seconds=3 WHERE profile_key='sample-food'");
   await previewSources(t,{page,base,fit,shot,calls,publish});
+  await db.query("UPDATE operations_publish_samples SET max_video_seconds=NULL WHERE profile_key='sample-food'");
   await t.test('197/203: local direct and inbox confirmation, missing replies, label choice, history and removal',async()=>{
     const next=at('[data-next-video]'),confirm=at('dialog[open] [data-confirm-post]');
     const history=at('[data-personal-posts]'),items=history.locator('tr[data-post-local-row]');

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-19 · 运营中心专项。** [逐项复核 59 项](operations-same-account-handoff.md#ops-offline-verification)后，12 项补了已核实的行为和本机修复。另 40 项仍缺来源、规则、文件或授权，7 项留到实体机联测。本轮无新增整项完成，累计 147/206。
+
 **2026-12-19 · 运营中心专项 163、164、172、176。** [选品和判罚来源](operations-same-account-handoff.md#ops-choice-proofs)补齐网页和插件的本页取消勾选，区分判罚工单、品牌词来源和无标题记录。
 
 **2026-12-19 · 运营中心专项 190、193。** [模拟规则冲突](operations-same-account-handoff.md#ops-rule-conflicts)按广告户、计划和不同视频核对预计剔除后的可用条数。预览不写记录，试运行不修改计划。

@@ -1,4 +1,5 @@
 import {publisherChange,publisherRows,publisherConnection} from './web-publish-model.js';
+import {checkDuration} from './web-video-model.js';
 
 // This list is only available when explicitly enabled by a loopback fixture.
 // Statistics are synthetic. Nothing in a shop grant enrolls a TikTok account.
@@ -20,7 +21,9 @@ export async function seedPublishing(db) {
     await tx.exec(`CREATE TABLE IF NOT EXISTS operations_publish_samples (
       profile_key text PRIMARY KEY, revision integer NOT NULL DEFAULT 0, label jsonb NOT NULL)`);
     await tx.exec(`ALTER TABLE operations_publish_samples ADD COLUMN IF NOT EXISTS connected boolean NOT NULL DEFAULT true;
-      ALTER TABLE operations_publish_samples ADD COLUMN IF NOT EXISTS activated_at bigint`);
+      ALTER TABLE operations_publish_samples ADD COLUMN IF NOT EXISTS activated_at bigint;
+      ALTER TABLE operations_publish_samples ADD COLUMN IF NOT EXISTS max_video_seconds integer
+        CHECK (max_video_seconds > 0)`);
     for(const {key,country,tags,note} of fixtures)await tx.query(
       'INSERT INTO operations_publish_samples (profile_key,label,connected) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
       [key,JSON.stringify({country,tags,note}),key!=='sample-canvas']);
@@ -28,19 +31,27 @@ export async function seedPublishing(db) {
 }
 
 export async function publishingProfiles(db,lock=false) {
-  const {rows}=await db.query('SELECT profile_key,revision,label,connected,activated_at FROM operations_publish_samples ORDER BY profile_key'+(lock?' FOR UPDATE':''));
+  const {rows}=await db.query('SELECT profile_key,revision,label,connected,activated_at,max_video_seconds FROM operations_publish_samples ORDER BY profile_key'+(lock?' FOR UPDATE':''));
   const labels=new Map(rows.map(r=>[r.profile_key,r]));
   const accounts=[],available=[];
   for(const f of fixtures) {
     if(!labels.has(f.key))continue;
-    const {revision,connected,activated_at,label:{country,tags,note}}=labels.get(f.key);
+    const {revision,connected,activated_at,max_video_seconds,label:{country,tags,note}}=labels.get(f.key);
     if(!connected)available.push({key:f.key,revision,username:f.username,displayName:f.displayName});
-    else accounts.push({...f,country,tags,note,revision,...(activated_at===null?{}:{
+    else accounts.push({...f,country,tags,note,revision,
+      ...(max_video_seconds==null?{}:{maxVideoSeconds:max_video_seconds}),...(activated_at===null?{}:{
       reconnect:false,statsReconnect:false,connectedAt:Number(activated_at)})});
   }
   const data={sample:true,accounts,available,recentTopics:['居家','开箱','旅行']};
   publisherRows(data);
   return data;
+}
+
+// This optional value belongs to the current sample connection. Neither the
+// user nor the country supplies a limit. Never revalidate a saved receipt.
+export function checkPostingDuration(profile,milliseconds) {
+  try{checkDuration(milliseconds/1000,profile.maxVideoSeconds);}
+  catch(error){throw Object.assign(error,{status:400});}
 }
 
 // The ad mock has its own independent grants. Derive its fixed set of
@@ -53,7 +64,7 @@ export async function changePublishingConnection(tx,input,now) {
   const step=publisherConnection(data,input);
   const connected=step.action!=='disconnect';
   const {affectedRows}=await tx.query(`UPDATE operations_publish_samples
-    SET connected=$1,activated_at=$2,revision=$3,
+    SET connected=$1,activated_at=$2,revision=$3,max_video_seconds=NULL,
         label=CASE WHEN $4 THEN label ELSE $5::jsonb END
     WHERE profile_key=$6 AND revision=$7`,[connected,connected?now():null,step.revision,
     step.action==='reconnect',JSON.stringify({country:null,tags:[],note:''}),step.key,input.revision]);

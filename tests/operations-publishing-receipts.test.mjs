@@ -40,6 +40,37 @@ test('194/203: publication receipts are restricted to a signed-in, loopback publ
   await post(task(),401);
 });
 
+test('194/196/197/203: explicit mock duration only applies to new requests for this connected profile',async t=>{
+  const {f,web,post,history}=await ready(t);
+  const schedule=(row,status=200)=>f.request('publishing/times',web,row,status);
+  const create=()=>({key:randomUUID(),account:'sample-orbit-th',revision:0,zone:'TH',
+    value:'2026-12-15T08:00',instant:Date.UTC(2026,11,15,1),durationMs:4000});
+  const saved=task(),scheduled=create();
+  const receipt=await post(saved);
+  await schedule(scheduled);
+  await f.db.query('UPDATE operations_publish_samples SET max_video_seconds=3 WHERE profile_key=$1',[saved.account]);
+  const profiles=async()=>(await f.request('publishing/accounts',web)).data.accounts;
+  assert.equal((await profiles()).find(p=>p.key===saved.account).maxVideoSeconds,3);
+  for(const action of ['direct','inbox']){
+    const row=task({action,ai:action==='inbox'?null:true,durationMs:3001,source:'upload',item:null});
+    await post(row,400);
+    await post({...row,durationMs:3000});
+  }
+  await schedule(create(),400);
+  await schedule({...create(),durationMs:3001},400);
+  assert.equal((await schedule()).data.items.length,1);
+  assert.equal((await history()).local.length,3);
+  await schedule({...create(),durationMs:3000});
+  await schedule({...create(),account:'sample-orbit-us'});
+  await post(task({account:'sample-orbit-us'}));
+  assert.deepEqual(await post(saved),receipt);
+  await schedule(scheduled);
+  const change=async(action,revision)=>f.request('publishing/connection',web,{action,key:saved.account,revision});
+  await change('disconnect',0);await change('connect',1);
+  assert.equal((await profiles()).find(p=>p.key===saved.account).maxVideoSeconds,undefined);
+  assert.deepEqual(await post(check(saved.id)),receipt);
+});
+
 test('194/197/203: direct and inbox checkpoints, strict fields, AI disclosure and identity changes',async t=>{
   const {f,web,post,history}=await ready(t);
   for(const fields of [{id:'bad'},{source:'file'},{action:'live'},{revision:-1},{durationMs:2999},

@@ -1,5 +1,5 @@
 // Source: Aurora v3.2.2 tiktokShopViolationUtils / tiktokShopReviewUtils and ShopManagement.
-import {appealStatusText,sharedHealthSnapshot,violationHealth} from './operations-model.js';
+import {appealStatusText,distinctReading,sharedHealthSnapshot,violationHealth} from './operations-model.js';
 const text=value=>value==null?'':Array.isArray(value)?value.map(text).filter(Boolean).join('；'):typeof value==='object'?JSON.stringify(value):String(value).trim();
 const number=(value,fallback=0)=>Number.isFinite(Number(value))?Number(value):fallback;
 const integer=(value,fallback=0)=>Math.floor(number(value,fallback));
@@ -172,7 +172,10 @@ const reportedCount=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 // Operations snapshots contain normalized records, not the raw merchant payload.
 // In particular the reviews total includes other ratings, the records do not.
 export function sharedHealthShop(shop){
-  const {violations,reviews,score,stats,shop_status}=sharedHealthSnapshot(shop.snapshot)||{};
+  const snapshot=sharedHealthSnapshot(shop.snapshot)||{};
+  const {score,stats,shop_status}=snapshot;
+  const violations=distinctReading(snapshot.violations,'violations');
+  const reviews=distinctReading(snapshot.reviews,'reviews');
   const records=Array.isArray(violations?.records)?violations.records:null;
   const negative=reviews?.records??null;
   const failed=section=>['partial','failed'].includes(section?.attempt);

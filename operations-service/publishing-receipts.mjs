@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {publishingProfiles} from './publishing-samples.mjs';
+import {publishingProfiles,checkPostingDuration} from './publishing-samples.mjs';
 import {sampleVideoSource} from './publishing-library.mjs';
 
 // Only enabled in the loopback publishing exercise. No file name, URL,
@@ -73,6 +73,7 @@ export async function changePostingReceipt(tx,input,now,onChange) {
   const {accounts}=await publishingProfiles(tx,true);
   const profile=accounts.find(p=>p.key===input.account);
   if(!profile||profile.reconnect||profile.revision!==input.revision)fail('发布账号已变化，请刷新核对。',409);
+  checkPostingDuration(profile,input.durationMs);
   const details=Object.fromEntries(fields.map(k=>[k,input[k]]));
   details.publishId=localId('publish');
   details.videoId=action==='direct'?localId('video'):null;

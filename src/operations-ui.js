@@ -1,4 +1,4 @@
-import {operationsPending, operationsTimestamp, appealStatusText} from './operations-model.js';
+import {operationsPending, operationsTimestamp, appealStatusText, distinctReading} from './operations-model.js';
 
 const escapes = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
 export const operationsEscape = value => String(value ?? '').replace(/[&<>"']/g, match => escapes[match]);
@@ -58,7 +58,8 @@ function details(record, type) {
       <dt>违规记录 ID</dt><dd>${e(record.record_id)}</dd></dl>`;
   }
   const images = reviewImages(record);
-  return `<dl><dt>评价</dt><dd>${e(record.review_text || '—')}</dd><dt>回复</dt><dd>${e(record.reply_text || (record.is_replied ? '已回复' : '未回复'))}</dd>
+  const reply=record.is_replied===true?'已回复':record.is_replied===false?'未回复':'回复状态未知';
+  return `<dl><dt>评价</dt><dd>${e(record.review_text || '—')}</dd><dt>回复</dt><dd>${e(record.reply_text || reply)}</dd>
     <dt>商品</dt><dd>${e(record.product_name || record.product_id || '—')}${record.sku_specification ? ' · ' + e(record.sku_specification) : ''}</dd>
     ${images ? '<dt>图片</dt><dd>' + images + '</dd>' : ''}<dt>订单 ID</dt><dd>${e(record.order_id || '—')}</dd>
     <dt>评价 ID</dt><dd>${e(record.review_id)}</dd></dl>`;
@@ -124,7 +125,14 @@ function recordList(selected, view, pending) {
 }
 
 export function renderOperationsOverview(data, view = {}, {healthGuide = false} = {}) {
-  const shops = data.shops || [];
+  const shops = (data.shops || []).map(shop=>{
+    const {snapshot}=shop;
+    if(!snapshot)return shop;
+    const reviews=distinctReading(snapshot.reviews,'reviews');
+    const violations=distinctReading(snapshot.violations,'violations');
+    if(reviews===snapshot.reviews && violations===snapshot.violations)return shop;
+    return {...shop,snapshot:{...snapshot,reviews,violations}};
+  });
   const filtered = filterOperationsShops(shops, view);
   const selected = filtered.find(s => s.key === view.shop);
   const scope = view.shop ? (selected ? [selected] : []) : filtered;

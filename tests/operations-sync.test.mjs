@@ -113,6 +113,21 @@ test('74/75: old service responses are filtered before returning an overview to 
   assert.equal(f.reads,1);
 });
 
+test('74/117: plugin strips stale identity and review-case extras even without a review snapshot',async t=>{
+  const f=fixture(t);
+  const extra={buyer:'not-shared',ubo_region:'not-shared',base_region:'not-shared'};
+  const row={record_id:'00900',label_code:'RiskControl_GroupControl_GroupRisk_L2_01',order_limited:true,appeal_status:3};
+  const identity={shop_code:'TH-1',shop_status:2};
+  f.shops=[{key:'shop',snapshot:{},summary:{
+    identity:{observedAt:f.time,value:{...identity,...extra}},
+    violations:{observedAt:f.time,value:{review_cases:[{...row,...extra}]}},
+    unknown:extra,funds:extra,deposit:extra}}];
+  const reply=await f.request('OPERATIONS_OVERVIEW');
+  assert.doesNotMatch(JSON.stringify(reply),/not-shared|base_region|ubo_region/);
+  assert.deepEqual(reply.shops[0].summary,{identity:{observedAt:f.time,value:identity},
+    violations:{observedAt:f.time,value:{review_cases:[row]}}});
+});
+
 test('03/82/85: device overview held after a session change is not passed to an extension page',async t=>{
   const f=fixture(t);
   const reentered={...f.account,credential:'session-2'};

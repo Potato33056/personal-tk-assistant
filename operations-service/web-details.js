@@ -61,7 +61,8 @@ function penaltyItems(products) {
     const image=picture(p);
     return `<article class="product-cell">
       ${image?`<button type="button" data-penalty-image="${i}" aria-label="放大主图 · ${e(p.title||p.product_id)}">${image}</button>`:''}
-      <div>${p.title?`<b>${e(p.title)}</b>`:''}<small>商品 ID ${e(p.product_id)}</small></div>
+      <div>${p.title?`<b>${e(p.title)}</b>`:'<span>没有商品标题</span>'}<small>商品 ID ${e(p.product_id)}</small>
+        ${image?'':'<span>没有主图</span>'}</div>
       </article>`;
   }).join('')}</div>`;
 }

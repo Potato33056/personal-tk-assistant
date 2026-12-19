@@ -317,15 +317,18 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
   const period = months(now);
   const base = shops.filter(shop=>scoped(shop,view.shelf)).map(shop=>deposit?depositRow(shop,rates):readFunds(shop,period,rates));
   const groups = currencyGroups(base,rates);
-  const rows = base.filter(r=>{
+  const matching = base.filter(r=>{
     if (view.shop && r.shop.key!==view.shop || view.currency && r.currency!==view.currency) return false;
     if (view.closed==='yes' && r.status!==3 || view.closed==='no' && r.status!==2) return false;
     if (!deposit) return true;
     if (view.issue==='due' && !r.needsTopUp || view.issue==='not_enough' && !r.shortage ||
         view.issue==='payable' && r.due==null) return false;
-    return view.withdraw==='all' || (!view.withdraw || view.withdraw==='open' ?
-      !withdrawn(r) : view.withdraw===r.state);
+    return true;
   });
+  const open=deposit&&(!view.withdraw||view.withdraw==='open');
+  const rows = !deposit||view.withdraw==='all'?matching:
+    matching.filter(r=>open?!withdrawn(r):view.withdraw===r.state);
+  const hiddenWithdrawn=open?matching.length-rows.length:0;
   if (deposit) {
     const key = ['balance','frozen','available','recent','synced'].includes(view.sort) ? view.sort : 'balance';
     const asc=view.direction==='asc';
@@ -354,6 +357,6 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
     withdrawn:base.filter(withdrawn).length, estimate:valuationByCard.estimate.sum,
     current:valuationByCard.current.sum,previous:valuationByCard.previous.sum,
     paymentCoverage:current.length,previousPaymentCoverage:previous.length};
-  return {view, shops, stores:rows.map(r=>r.shop), base, groups, rows, visible, total:rows.length,
+  return {view, shops, stores:rows.map(r=>r.shop), base, groups, rows, visible, total:rows.length, hiddenWithdrawn,
     size, pageCount, period, summary, deposit, due, now, rates, valuationByCard};
 }

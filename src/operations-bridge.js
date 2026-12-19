@@ -1,4 +1,4 @@
-import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, UNCONFIRMED_BIND, UNCONFIRMED_HEALTH_SYNC, healthSyncBatches, normalizeOperationsOrigin, operationsShopKey, operationsSnapshot, sharedHealthSnapshot} from './operations-model.js';
+import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, UNCONFIRMED_BIND, UNCONFIRMED_HEALTH_SYNC, healthSyncBatches, normalizeOperationsOrigin, operationsShopKey, operationsSnapshot, sharedHealthSnapshot, sharedShopMetrics} from './operations-model.js';
 import {createShopSummarySync} from './operations-summary-sync.js';
 import {createProductRiskBridge} from './operations-product-risk.js';
 import {createPenaltyFlow} from './operations-penalty-flow.js';
@@ -57,8 +57,12 @@ function listenForWebsiteLogin(expectedUrl) {
   document.dispatchEvent(new Event('xinggui:login-ready'));
 }
 
-const sharedShop = shop => shop?.snapshot?.reviews == null ? shop :
-  {...shop, snapshot: sharedHealthSnapshot(shop.snapshot)};
+function sharedShop(shop) {
+  if(!shop)return shop;
+  return {...shop,
+    ...(shop.snapshot?{snapshot:sharedHealthSnapshot(shop.snapshot)}:{}),
+    ...(shop.summary?{summary:sharedShopMetrics(shop.summary)}:{})};
+}
 
 async function operationsRequest(connection, route, input) {
   const result = await fetch(connection.origin + '/api/v1/device/' + route, {

@@ -363,6 +363,38 @@ test('131–146: reject malformed or mismatched amounts, duplicate identifiers a
   assert.deepEqual(cleanShopSummary('funds',{funds:{...cash.funds,payouts:[{...pay,bank:'private'}]}}),cash);
 });
 
+test('74/117/121: normal website, plugin and rebind project only known metrics from a legacy shop',{skip},async t=>{
+  const f=await setup(t,{fixtureMode:false});
+  await f.send('shops/bind',{shop:a});
+  const extra={raw_data:'old-private',buyer_name:'old-private'};
+  const entry=value=>({observedAt:stamp,...extra,value:{...value,...extra}});
+  const identity={shop_name:'模拟名称',shop_code:'SG-0',shop_status:2};
+  const legacy={...extra,archived:{...extra},
+    identity:{...entry({...identity,base_region:'old-private',ubo_region:'old-private'}),
+      fieldObservedAt:{shop_status:stamp-1,ubo_region:stamp-2,...extra}},
+    sps:entry({sps_score:null}),count:entry({count:0}),growth:{...entry(groups.growth),failedAt:stamp+1},
+    health:entry(groups.health),violations:entry({review_cases:[{...review,...extra}]})};
+  const save=async data=>f.db.query('UPDATE operations_shops SET summary=$1::jsonb WHERE shop_key=$2',[JSON.stringify(data),key]);
+  await save(legacy);
+  await f.restart();
+  const shop=await f.get();
+  for(const row of [shop,(await f.send('shops/bind',{shop:a})).shop]){
+    assert.doesNotMatch(JSON.stringify(row),/old-private|buyer_name|base_region|ubo_region|archived/);
+    assert.deepEqual(row.summary.identity,{value:identity,observedAt:stamp,fieldObservedAt:{shop_status:stamp-1}});
+    assert.deepEqual(row.summary.violations.value,groups.violations);
+    assert.deepEqual(row.summary.sps.value,{sps_score:null});
+    assert.equal(row.summary.count.value.count,0);
+    assert.equal(row.summary.growth.failedAt,stamp+1);
+    assert.equal(storeLabels(row).second,true);
+  }
+  assert.deepEqual((await f.db.query('SELECT summary FROM operations_shops WHERE shop_key=$1',[key])).rows[0].summary,legacy);
+  const unknown={...review,label_code:'old-private',order_limited:false};
+  await save({...legacy,violations:entry({review_cases:[unknown]})});
+  const uncertain=await f.get();
+  assert.doesNotMatch(JSON.stringify(uncertain),/old-private/);
+  assert.equal(storeLabels(uncertain).second,null);
+});
+
 test('94/133/137/140/145/154: old refund, flow and payout payloads stay out of web lists, details and device reads',{skip},async t=>{
   const f=await setup(t,{fixtureMode:false});
   await f.send('shops/bind',{shop:a});

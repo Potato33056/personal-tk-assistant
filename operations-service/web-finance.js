@@ -255,6 +255,10 @@ function fundsList({period,visible,now,openPayouts}) {
   });
   return table(columns,rows,'店铺在途与回款','money-stores money-funds');
 }
+function emptyFinance(scope) {
+  if(scope.hiddenWithdrawn)return '符合其他条件的店铺均已提取或已人工标记。将「提取状态」切换到「全部状态」即可查看。';
+  return '没有符合筛选条件的店铺。请尝试其他筛选条件。';
+}
 export function financePage(scope) {
   const {view,due,deposit,total,pageCount,size} = scope;
   const choices=[20,50,100].map(n=>`<option value="${n}" ${size===n?'selected':''}>${n} 家/页</option>`).join('');
@@ -265,7 +269,7 @@ export function financePage(scope) {
       ${filters(scope)}</div>
     ${unknown?'<p class="ops-foot">未同步或提取状态待核对的店铺也列在这里，未计入已提取。</p>':''}
     <div class="web-paged-table">
-      ${total ? deposit ? depositList(scope) : fundsList(scope) : '<p class="ops-empty">没有符合筛选条件的店铺。请尝试其他筛选条件。</p>'}
+      ${total ? deposit ? depositList(scope) : fundsList(scope) : '<p class="ops-empty">'+emptyFinance(scope)+'</p>'}
       <footer class="web-pages"><span>${csvButton(scope)||'<button type="button" data-money-export aria-haspopup="dialog">导出 CSV</button>'}</span>共 ${total} 家
       ${pageButtons(view.index,pageCount)}
       <select aria-label="每页条数" name="size" data-money-size>${choices}</select></footer>

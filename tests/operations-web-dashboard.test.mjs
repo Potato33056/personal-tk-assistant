@@ -35,6 +35,15 @@ const site=(key,records,region='VN')=>({key,region,sellerId:'9007199254740993333
 const id='9007199254740993214';
 const r={record_id:id,create_time:now,can_appeal:true,appeal_deadline:now+1000,appeal_status_label:'未申诉',type:'严重违规'};
 
+test('79/92: an empty shelf differs from a filter hiding existing shelf history',()=>{
+  const shelf=(shops,options={})=>renderWebsite(query(shops,'shops',{shelved:'1',...options}),{demo:false,empty:false});
+  const active=samples.filter(s=>!s.shelved);
+  assert.match(shelf(active),/还没有已搁置的店铺/);
+  assert.match(shelf(samples,{keyword:'no-such-shop'}),/没有符合筛选条件的已搁置店铺/);
+  assert.match(shelf(samples,{shop:'absent'}),/该店铺已不在当前范围内/);
+  assert.doesNotMatch(shelf(samples),/没有符合筛选条件的已搁置店铺|还没有已搁置/);
+});
+
 test('100–102 and 120–122: current fields drive the labels even without sample flags, while missing fields and ACCU stay separate',()=>{
   const board=shopBoard(samples,true);
   assert.deepEqual([board.active,board.shelved,board.synced,board.normal,board.second,board.novice,board.low,board.attention],[7,1,7,4,1,2,3,3]);
@@ -486,6 +495,18 @@ test('89,123: all eight public health sort links, with the basic rate as the sec
   assert.equal(query(pair,'health',{sort:'reviews_asc'}).rows[0].region,'ID');
   assert.equal(query(pair,'health',{sort:'reviews_desc'}).rows[0].region,'SG');
   assert.equal(query(samples,'health',{sort:'reviews_asc',unreplied:1,kind:'severe'},true).rows.map(s=>s.region).join(' '),'MY VN PH');
+});
+
+test('75/89/121: whitespace around duplicate legacy IDs cannot inflate the shop count or confirm replies',()=>{
+  const s=structuredClone(samples[0]);
+  const r=s.snapshot.reviews.records[0];
+  const repeated=[r,{...r,review_id:' '+r.review_id+' '}];
+  s.snapshot.reviews={complete:true,observedAt:now,records:repeated};
+  assert.equal(reviewReplyState(s,now),'unknown');
+  for(const item of repeated)item.is_replied=false;
+  const active=query([s],'health',{unreplied:'1'});
+  assert.equal(active.byStore.get(s.key).unreplied.length,1);
+  assert.equal(s.snapshot.reviews.records.length,2);
 });
 
 test('75,89: a filtered empty list distinguishes all replied, no negatives, no sync and inconclusive readings',()=>{
