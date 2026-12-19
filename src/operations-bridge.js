@@ -525,6 +525,24 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     }
     if (!connection) throw Object.assign(new Error('请登录星轨运营中心。'), {status: 401});
     assertAccount(connection, message);
+    if(message.type==='OPERATIONS_OWN_CHECK'){
+      const bound=await bindSeller(sender,message.contextEpoch),{shop}=bound;
+      if(operationsShopKey(shop)!==message.key)throw new Error('店铺已变化，检测结果只保留在本机。');
+      assertCurrentSession(connection,await storedSession());
+      if(message.action==='prepare'){
+        const status=await request(connection,'shops/status',{shop,ownCheck:true});
+        assertCurrentSession(connection,await storedSession());
+        return {revision:status.bound?status.checkRevision:null};
+      }
+      if(message.action!=='save'||!Number.isInteger(message.revision))throw new Error('请重新核对店铺授权。');
+      const {requestId,productId,signature,titleHit,imageHit,score,checkedAt}=message.receipt;
+      const reply=await request(connection,'products/own-check',{key:message.key,bindingKey:shop.bindingKey,
+        revision:message.revision,requestId,productId,signature,titleHit,imageHit,score,checkedAt});
+      assertCurrentSession(connection,await storedSession());
+      if(reply?.saved!==true||reply.requestId!==requestId)throw new Error('未确认运营中心收到结果。');
+      if(reply.matched)await products.refresh(connection,bound,bound.assertPage).catch(()=>{});
+      return {saved:true,matched:reply.matched===true};
+    }
     if(message.type==='OPERATIONS_PRODUCT_FLAGS')return products.flags(connection,
       message.name===undefined?undefined:{name:message.name,enabled:message.enabled});
     if (message.type === 'OPERATIONS_OVERVIEW') {

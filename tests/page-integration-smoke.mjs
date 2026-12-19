@@ -9,6 +9,7 @@ await fs.mkdir(reports,{recursive:true});
 const testingChrome=testChromeExecutable(reports);
 const desktopAudit=process.argv.includes('--desktop-audit');
 const desktopSweep=process.argv.includes('--desktop-sweep');
+const ownCheckSmoke=process.argv.includes('--own-check');
 const headed=desktopAudit||desktopSweep||process.argv.includes('--headed');
 const report={startedAt:new Date().toISOString(),executable:testingChrome,dist,headed,realNetworkRequests:0,realShopLogin:false,tests:{},limitations:[]};
 const manifest=JSON.parse(await fs.readFile(path.join(dist,'manifest.json'),'utf8'));
@@ -62,6 +63,7 @@ try {
         const props={product_name:name,total_available_stock:0,price_range:prices,image:{thumb_url_list:['https://seller-us.tiktok.com/fixture-reference.gif']},
           categories:[{id:'77',name:'配件',level:3}],edit_time:{create_time:1750000000,update_time:1755000000},
           effective_promotions:[{promotion_name:'测试促销 A'},{promotion_name:'测试促销 B'}]};
+        if(ownCheckSmoke)props.image.thumb_url_list=['https://p.tiktokcdn.com/fixture-reference.gif'];
         return '{"product_id":'+(BigInt(fixtureId)+BigInt(i))+','+JSON.stringify(props).slice(1);
       });
       const fixtureList='{"code":0,"data":{"total_product_count":50,"products":['+fixtureRows.join(',')+']}}';
@@ -143,6 +145,24 @@ try {
         }
         return route.abort();
       });
+      const assessments=[];
+      if(ownCheckSmoke){
+        await context.route('https://p.tiktokcdn.com/fixture-reference.gif',route=>route.fulfill({
+          contentType:'image/gif',headers:{'Access-Control-Allow-Origin':'*'},
+          body:Buffer.from('R0lGODlhAQABAIAAAHSMuAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAw==','base64')}));
+        await context.route('https://ai.invalid/v1/chat/completions',route=>{
+          const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'POST, OPTIONS'};
+          if(route.request().method()==='OPTIONS')return route.fulfill({headers,status:204});
+          assessments.push(route.request().postDataJSON());
+          return route.fulfill({headers,json:{choices:[{message:{content:JSON.stringify({title_checked:true,image_checked:true,
+            title_infringement:false,image_infringement:true,image_reason:'图案示例 <span>仅作核对</span>',infringement_probability:82})}}]}});
+        });
+        await worker.evaluate(async()=>{
+          const settings={type:'compatible',preset:'compatible',textModel:'fixture-vision',baseUrl:'https://ai.invalid/v1'};
+          await chrome.storage.local.set({settings});
+          await chrome.storage.session.set({aiCredential:{scope:JSON.stringify([settings.type,settings.baseUrl]),key:'fixture-only'}});
+        });
+      }
       const seller=await context.newPage();const sellerErrors=[];seller.on('pageerror',error=>sellerErrors.push(error.message));await seller.goto('https://seller-us.tiktok.com/product/manage');
       if(desktopAudit||desktopSweep){
         await seller.evaluate(async()=>{
@@ -310,6 +330,14 @@ try {
       report.tests.productsVisibleWhileMetricsPending=true;
       if(await alert.count())throw Error('Error alert remained after successful retry');
       report.tests.retryRecoversWithoutReload=true;
+      if(ownCheckSmoke){
+        await worker.evaluate(()=>{
+          self.fetch=async url=>new URL(url).pathname==='/api/v3/seller/common/get'
+            ?Response.json({code:0,data:{global_seller:{global_seller_id:'17'},seller:{seller_id:'1234567890123456789',shop_region:'US',seller_type:2}}})
+            :new Response(null,{status:403});
+        });
+        await frame.locator('tbody tr').filter({hasText:fixtureTitle}).first().locator('input[type=checkbox]').first().check();
+      }
       const pendingTools=frame.locator('.tk-product-pending-tools');
       const pendingToggle=pendingTools.locator('summary');
       await pendingToggle.getByText(/侵权检测/).waitFor();
@@ -319,7 +347,40 @@ try {
       assert.ok(await infringement.getByRole('button',{name:'侵权',exact:true}).isDisabled());
       assert.ok(await infringement.getByRole('combobox',{name:'比例≥'}).isDisabled());
       await frame.getByRole('button',{name:'侵权检测',exact:true}).click();
-      await frame.getByRole('dialog').getByText(/授权暂缓接入/).waitFor();
+      await frame.getByRole('dialog').getByText(/可检测/).first().waitFor({timeout:5000});
+      if(ownCheckSmoke){
+        const dialog=frame.getByRole('dialog');
+        const start=dialog.getByRole('button',{name:'开始检测 1 件',exact:true});
+        await start.waitFor({timeout:3000});assert.equal(assessments.length,0);
+        for(const [theme,width] of [['light',1366],['dark',420]]){
+          await frame.evaluate(theme=>document.documentElement.dataset.xgTheme=theme,theme);
+          await seller.setViewportSize({width,height:850});
+          assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+          await seller.screenshot({path:path.join(reports,'own-check-'+theme+'.png')});
+        }
+        await start.click();
+        await dialog.locator('[data-check-report]').getByText(/疑似风险 1/).waitFor({timeout:7000})
+          .catch(async err=>{throw new Error(err.message+' '+await dialog.innerText()+' '+sellerErrors);});
+        assert.equal(assessments.length,1);
+        assert.equal(assessments[0].model,'fixture-vision');
+        assert.match(assessments[0].messages.at(-1).content[1].image_url.url,/^data:image\/gif/);
+        assert.doesNotMatch(JSON.stringify(assessments),/tiktokcdn|fixture-only|1234567890123456789/);
+        await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+        const detail=frame.locator('[data-action=check-detail]').first();
+        await detail.click({timeout:4000});
+        assert.match(await dialog.innerText(),/初筛/);
+        assert.match(await dialog.innerText(),/主图风险 · 图案示例/);
+        assert.match(await dialog.innerText(),/<span>仅作核对<\/span>/);
+        await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+        await frame.locator('[data-action=infringement-info]').click();
+        await dialog.getByText('没有需要新检测的商品').waitFor({timeout:3000});
+        await dialog.locator('[data-force-check]').check();
+        await start.waitFor({timeout:3000});
+        assert.equal(assessments.length,1);
+        assert.deepEqual(sellerErrors,[]);assert.deepEqual(errors,[]);
+        console.log('MV3 自有 AI 图文、勾选范围、双主题、检测详情与防重通过，仅一条拦截请求。');
+        await context.close();process.exit(0);
+      }
       await frame.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
       await pendingToggle.click();
       assert.equal(await pendingTools.evaluate(el=>el.open),false);

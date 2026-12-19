@@ -84,7 +84,7 @@ function embed(host,url,{origin,selectionId,owner=false}){
     if(!active())return;
     if(data?.type==='resize'&&Number.isFinite(data.height)&&data.height>0){
       clearTimeout(timer);
-      status.textContent='本机模拟榜单 · 与运营中心共用收藏';
+      status.textContent=(owner?'自备选品清单':'本机模拟榜单')+' · 与运营中心共用收藏';
       return;
     }
     const {seq,path,input}=data||{};
@@ -109,7 +109,7 @@ function embed(host,url,{origin,selectionId,owner=false}){
     port.postMessage(appearance());
     observe.observe(document.documentElement,{attributes:true,attributeFilter:['data-xg-theme','data-xg-density']});
   }
-  const failed=()=>end('本机模拟榜单加载失败，请确认模拟服务仍在运行，再重新打开销量榜单。');
+  const failed=()=>end(owner?'自备选品清单加载失败，请确认运营中心服务仍在运行，再重新打开销量榜单。':'本机模拟榜单加载失败，请确认模拟服务仍在运行，再重新打开销量榜单。');
   const timer=setTimeout(failed,15000);
   chrome.storage.onChanged.addListener(change);
   window.addEventListener('message',connect);

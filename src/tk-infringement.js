@@ -8,15 +8,16 @@ export function tkCheckLookup(context,snapshot,now=Date.now()){
     checkSiteFields.every(key=>snapshot[key]===context[key]);
   const enabled=!!(matches&&(snapshot.current?.size||snapshot.cache?.size));
   const get=product=>{
-    if(!enabled||!product?.id||!product.image)return null;
+    if(!enabled||!product?.id)return null;
     const input={title:product.title,imageUrl:product.image,country:context.region};
-    const read=entry=>matchesTkCheckTarget(entry,context,product.id,snapshot.account)&&
+    const read=entry=>(product.image||entry?.own&&entry.info?.imageChecked===false)&&
+      matchesTkCheckTarget(entry,context,product.id,snapshot.account)&&
       readInfringementCache(entry,input,snapshot.account,now);
     const valid=read(snapshot.current?.get(product.id));
-    if(valid)return {result:valid,current:true};
-    if(!product.title)return null;
+    if(valid)return {result:valid,current:true,...(snapshot.current.get(product.id).own?{own:true}:{})};
+    if(!product.title&&!snapshot.cache?.get(product.id)?.own)return null;
     const cached=read(snapshot.cache?.get(product.id));
-    return cached?{result:cached,current:false}:null;
+    return cached?{result:cached,current:false,...(snapshot.cache.get(product.id).own?{own:true}:{})}:null;
   };
   return {enabled,get};
 }
@@ -54,20 +55,20 @@ function beijingTime(at){
   return Number.isFinite(date.getTime())?date.toISOString().slice(0,16).replace('T',' '):'';
 }
 
-export function tkCheckDisplay(info,now=Date.now()){
+export function tkCheckDisplay(info,now=Date.now(),own=false){
   const time=beijingTime(info.checkedAt);
   const today=beijingTime(now).slice(0,10);
   const day=time.slice(0,10);
   const stamp=day===today?'':day.slice(0,4)===today.slice(0,4)?day.slice(5):day;
   const details=[];
-  let level='safe',label='未发现侵权';
+  let level='safe',label=own?'未发现风险':'未发现侵权';
   if(hit(info)){
     const p=info.infringementProbability;
     level=p>=80?'high':p>=50?'medium':'low';
     label={high:'高风险',medium:'中风险',low:'低风险'}[level];
     if(!info.titleVoided&&info.infringementProbabilityText)label+=' '+info.infringementProbabilityText;
-    if(info.titleInfringement)details.push('标题侵权 · '+(info.titleReason||'—'));
-    if(info.imageInfringement)details.push('主图侵权 · '+(info.imageReason||'—'));
+    if(info.titleInfringement)details.push((own?'标题风险':'标题侵权')+' · '+(info.titleReason||'—'));
+    if(info.imageInfringement)details.push((own?'主图风险':'主图侵权')+' · '+(info.imageReason||'—'));
     if(info.titleVoided)details.push('旧标题结论因品牌词误判已作废，标题需重新检测。');
   }else if(!info.titleChecked&&info.imageChecked)details.push('只检测了主图');
   else if(info.titleChecked&&!info.imageChecked)details.push('只检测了标题');

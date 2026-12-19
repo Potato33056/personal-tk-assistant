@@ -5,6 +5,23 @@ import {PROMOTION_PREFERENCE_KEYS,promotionPreferenceKey,serializePromotionPrefe
 const extension=!!globalThis.chrome?.runtime?.id;
 let token='';
 export const isExtension=extension;
+export async function ownCheckSettings(){
+  if(!extension)return null;
+  const [local,session,profile]=await Promise.all([chrome.storage.local.get('settings'),
+    chrome.storage.session.get('aiCredential'),sendBackgroundMessage({type:'OPERATIONS_CONNECTION'})]);
+  if(!profile?.ok)throw new Error('星轨账号状态读取失败，请重新打开商品管理。');
+  const login=profile.data.authenticated?profile.data:null;
+  return {account:login?JSON.stringify([login.origin,login.username]):'local',login,
+    provider:{...local.settings,apiKey:scopedKey(local.settings,session.aiCredential)}};
+}
+export async function shareOwnCheck(login,context,contextEpoch,revision,receipt){
+  if(!login)return null;
+  const response=await sendBackgroundMessage({type:'OPERATIONS_OWN_CHECK',accountOrigin:login.origin,
+    accountUsername:login.username,key:JSON.stringify([String(context.sellerId),context.region,context.origin]),
+    contextEpoch,action:receipt?'save':'prepare',revision,receipt});
+  if(!response?.ok)throw new Error(response?.error||'结果已在本机保存，请稍后再回传。');
+  return response.data;
+}
 export function providerScope(settings){
   return JSON.stringify([settings.type,normalizeBaseUrl(settings.baseUrl)]);
 }

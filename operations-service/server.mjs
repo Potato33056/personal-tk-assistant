@@ -31,7 +31,7 @@ import {centerReport} from './advertising-centers.mjs';
 import {createAdStudio} from './advertising-studio.mjs';
 import {createRuleSamples} from './advertising-rules.mjs';
 import {publicationDirectory,publicationHistory} from './advertising-posts.mjs';
-import {productFlags,productSchema,productSync} from './product-sync.mjs';
+import {productFlags,productSchema,productSync,saveOwnCheck} from './product-sync.mjs';
 import {badgeRows,changeKeyword,productPage,webRiskCounts} from './product-risk.mjs';
 
 const hour = 3600000;
@@ -416,7 +416,7 @@ export async function createOperationsService({db, webOrigin, username, password
   if (requireOwner && !await findOwner()) throw new Error('新数据库需要先设置星轨账号和密码。');
   const personal=!fixtureMode&&ownerData?.username&&ownerData.username===(await findOwner())?.username?ownerData:null;
   if(ownerData&&!personal)console.warn('自备清单与当前星轨账号不匹配，已跳过。');
-  const evidenceSource=penalty||ownerEvidence(personal,now);
+  const evidenceSource={...(penalty||ownerEvidence(personal,now)),now};
   const selection=localMarkers&&selectionSamples===true?await createSelectionSamples(db):
     Array.isArray(personal?.selection)?await ownerSelection(db,personal.selection):null;
   const embeddedSelection=!!selection&&(selection.owner?loopback(new URL(webOrigin).hostname):selectionEmbed===true);
@@ -810,6 +810,10 @@ export async function createOperationsService({db, webOrigin, username, password
         return await replyRead(localSuite&&input?.page==='products'?result.then(previewCatalog):result,input?.page!=='keywords');
       }
       if(pathname==='/api/v1/device/products/risks')return await replyRead(badgeRows(db,input,{source:evidenceSource}),input?.key);
+      if(pathname==='/api/v1/device/products/own-check'){
+        const saved=await saveWithSession((tx,sessionTime)=>saveOwnCheck(tx,input,sessionTime));
+        return json(200,saved);
+      }
       if(/^\/api\/v1\/keywords\/(add|remove|import)$/.test(pathname)){
         return json(200,await saveWithSession(tx=>changeKeyword(tx,pathname.split('/').pop(),input,now)));
       }
@@ -931,6 +935,7 @@ export async function createOperationsService({db, webOrigin, username, password
         const shop = sellerIdentity(input.shop);
         const {rows:[grant]} = await db.query('SELECT revoked,revision FROM operations_bindings WHERE binding_key = $1', [shop.bindingKey]);
         const status = {bound: grant?.revoked === false, ...(grant?.revoked ? {revoked:true} : {})};
+        if(input.ownCheck===true&&status.bound)status.checkRevision=grant.revision;
         if(input.reconnect===true&&grant?.revoked){
           const offer=await rebindOffer(db,shop,grant,deviceDigest);
           if(offer)status.rebind={count:offer.count,ticket:offer.ticket};

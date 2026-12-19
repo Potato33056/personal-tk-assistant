@@ -28,6 +28,11 @@ export const productSchema=`
     shop_key text REFERENCES operations_shops(shop_key), product_id text NOT NULL, evidence jsonb NOT NULL,
     PRIMARY KEY(shop_key,product_id)
   );
+  CREATE TABLE IF NOT EXISTS operations_own_checks (
+    shop_key text REFERENCES operations_shops(shop_key), product_id text NOT NULL,
+    binding_key text NOT NULL, checked_at bigint NOT NULL, receipt jsonb NOT NULL,
+    PRIMARY KEY(shop_key,product_id)
+  );
   CREATE TABLE IF NOT EXISTS operations_keywords (
     id bigserial PRIMARY KEY, keyword text NOT NULL, reason text NOT NULL, audience text NOT NULL,
     audit text NOT NULL, created_by text NOT NULL, updated_at bigint NOT NULL, removed_at bigint
@@ -97,12 +102,41 @@ export function cleanProduct(input) {
   return item;
 }
 
-async function checkSite(tx,key,binding) {
-  const grants=await tx.query(`SELECT b.binding_key FROM operations_bindings b
+async function checkSite(tx,key,binding,revision) {
+  const grants=await tx.query(`SELECT b.binding_key,b.revision FROM operations_bindings b
     JOIN operations_binding_sites l USING(binding_key) WHERE l.shop_key=$1 AND NOT b.revoked FOR SHARE OF b`,[key]);
   if(grants.rows.length!==1||grants.rows[0].binding_key!==binding)return null;
+  if(revision!==undefined&&grants.rows[0].revision!==revision)return null;
   return (await tx.query(`SELECT seller_id,summary->'count' AS count,summary_request FROM operations_shops
     WHERE shop_key=$1 FOR UPDATE`,[key])).rows[0];
+}
+
+// First-party AI is a personal assessment. It never writes platform evidence,
+// product fields, image URLs, model credentials, raw outputs or prompts.
+export async function saveOwnCheck(tx,input,now) {
+  const {key,bindingKey,revision,productId,requestId,signature,checkedAt,titleHit,imageHit,score}=input||{};
+  const at=now();
+  if(!numericId(productId)||typeof key!=='string'||typeof bindingKey!=='string'||!Number.isInteger(revision)||
+     typeof requestId!=='string'||!/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)||
+     typeof signature!=='string'||!/^[a-f0-9]{64}$/.test(signature)||
+     !Number.isSafeInteger(checkedAt)||checkedAt<=at-15*86400000||checkedAt>at+60000||
+     typeof titleHit!=='boolean'||typeof imageHit!=='boolean'||!Number.isFinite(score)||score<0||score>100)
+    throw Object.assign(new Error('请核对自用检测结果和检测时间。'),{status:400});
+  if(!await checkSite(tx,key,bindingKey,revision))changed();
+  const receipt={requestId,signature,titleHit,imageHit,score};
+  const {rows}=await tx.query(`INSERT INTO operations_own_checks(shop_key,product_id,binding_key,checked_at,receipt)
+    VALUES ($1,$2,$3,$4,$5::jsonb) ON CONFLICT(shop_key,product_id) DO UPDATE
+    SET binding_key=excluded.binding_key,checked_at=excluded.checked_at,receipt=excluded.receipt
+    WHERE operations_own_checks.checked_at<excluded.checked_at OR
+      (operations_own_checks.checked_at=excluded.checked_at AND operations_own_checks.receipt=excluded.receipt)
+    RETURNING product_id`,[key,productId,bindingKey,checkedAt,JSON.stringify(receipt)]);
+  if(!rows.length)throw Object.assign(new Error('运营中心已有更新的检测结果。'),{status:409});
+  const {rows:[product]}=await tx.query('SELECT item,removed FROM operations_products WHERE shop_key=$1 AND product_id=$2',[key,productId]);
+  return {requestId,saved:true,matched:!!product&&!product.removed&&matchesOwnCheck(product.item,signature)};
+}
+
+export function matchesOwnCheck(item,signature){
+  return !!item?.image_url&&digest([item.title,item.image_url])===signature;
 }
 function allowed(run,at) {
   const retry=run && !run.cancelled && (run.completed_at?Number(run.completed_at)+syncWindow:Number(run.started_at)+hour);

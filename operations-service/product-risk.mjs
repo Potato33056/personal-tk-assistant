@@ -1,7 +1,7 @@
 import {PRODUCT_FP_ALGO,productImageAddress} from '../src/operations-product-fingerprint.js';
 import {infringementKey,matchesTkCheckTarget,parseInfringementReceipt} from '../src/operations-infringement-result.js';
 import {catalogView,riskTotals,penaltyProductsFor,keywordStatus,identicalProductWarning,brandCountry} from './web-product-model.js';
-import {productFlags} from './product-sync.mjs';
+import {productFlags,matchesOwnCheck} from './product-sync.mjs';
 
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
 const clean=value=>typeof value==='string'?value.trim():'';
@@ -195,7 +195,14 @@ export function productRisk(row,terms,marks,prints) {
     create_time:item?.create_time||null,min_price:item?.min_price??null,max_price:item?.max_price??null,
     fingerprinted:Boolean(item?.image_fp),fingerprint:fingerprintStatus(item),
     low_information:item?.image_low_info===true,detected_at:Number.isSafeInteger(e.detected_at)?e.detected_at:null};
-  if(supplied){result.detected_at=supplied.checkedAt;result.ownerCheck=true;}
+  if(supplied){
+    result.detected_at=supplied.checkedAt;result.ownerCheck=true;
+    if(supplied.plugin&&flagged){
+      result.pluginCheck={title:finding.titleInfringement,image:finding.imageInfringement,score:finding.infringementProbability};
+      if(finding.infringementProbability>=80)result.level='high';
+      else if(!result.level&&finding.infringementProbability>=50)result.level='medium';
+    }
+  }
   if(prints && result.fingerprint==='current' && item.image_low_info===false && image(item.image_url) && clean(item.title))
     prints.set(result,item.image_fp);
   return result;
@@ -235,8 +242,7 @@ export function applyIdenticalWarnings(products,prints) {
   return products;
 }
 
-// Trusted evidence can only come from a separate verified source. No plugin,
-// website form or unclassified violation can manufacture detection results.
+// Keep the owner's model assessments distinct from platform findings.
 async function inventory(db,{summary=false,full=false,includeRemarks=false,source}={}) {
   const {rows:sites}=await db.query(`SELECT s.shop_key AS key,s.region, r.last_complete,r.completed_at,
     ${includeRemarks?'s.web_remark,':''}
@@ -248,15 +254,18 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false,sourc
   const [terms,marks]=await Promise.all([keywords(db),brands(db)]);
   const keys=sites.map(s=>s.key);
   // A home refresh with no terms or AI sources need only read known evidence.
-  const references=source?await source.references(db):[];
+  const references=await source?.references?.(db)??[];
   const onlyEvidence=summary&&!full&&!terms.length&&!marks.length&&!references.length&&!source?.attachChecks;
   const {rows}=await db.query(`SELECT s.shop_key,s.region,s.seller_id,s.origin,coalesce(p.product_id,e.product_id) AS product_id,
-    p.item,p.removed,e.evidence FROM operations_products p FULL JOIN operations_product_evidence e
+    p.item,p.removed,e.evidence,c.receipt,c.checked_at FROM operations_products p FULL JOIN operations_product_evidence e
     ON p.shop_key=e.shop_key AND p.product_id=e.product_id
     JOIN operations_shops s ON s.shop_key=coalesce(p.shop_key,e.shop_key)
+    LEFT JOIN operations_own_checks c ON c.shop_key=p.shop_key AND c.product_id=p.product_id AND NOT p.removed
+      AND c.checked_at>$2 AND EXISTS(SELECT 1 FROM operations_binding_sites l JOIN operations_bindings g USING(binding_key)
+        WHERE l.shop_key=c.shop_key AND g.binding_key=c.binding_key AND NOT g.revoked)
     WHERE s.shop_key=ANY($1::text[]) AND ${active}
-    ${onlyEvidence?'AND e.product_id IS NOT NULL':''} ORDER BY s.shop_key,coalesce(p.product_id,e.product_id)`,[keys]);
-  if(onlyEvidence && rows.some(r=>r.evidence?.ai===true||r.evidence?.check))return inventory(db,{summary:true,full:true,source});
+    ${onlyEvidence?'AND (e.product_id IS NOT NULL OR c.product_id IS NOT NULL)':''} ORDER BY s.shop_key,coalesce(p.product_id,e.product_id)`,[keys,(source?.now?.()??Date.now())-15*86400000]);
+  if(onlyEvidence && rows.some(r=>r.receipt||r.evidence?.ai===true||r.evidence?.check))return inventory(db,{summary:true,full:true,source});
   // A site may have confirmed penalties before its first inventory. Do
   // not turn those into listings, scan results, or inferred availability.
   if(references.length) {
@@ -275,6 +284,12 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false,sourc
     }
   }
   if(source?.attachChecks)await source.attachChecks(db,rows);
+  for(const row of rows)if(row.receipt&&matchesOwnCheck(row.item,row.receipt.signature)&&
+      Number(row.checked_at)>(row.ownerCheck?.checkedAt||0)){
+    const {titleHit,imageHit,score}=row.receipt;
+    row.ownerCheck={plugin:true,checkedAt:Number(row.checked_at),finding:{
+      titleChecked:true,imageChecked:true,titleInfringement:titleHit,imageInfringement:imageHit,infringementProbability:score}};
+  }
   const prints=new Map();
   const products=applyIdenticalWarnings(rows.map(r=>{
     const product=productRisk(r,terms,marks,prints);

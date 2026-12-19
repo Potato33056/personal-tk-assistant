@@ -134,16 +134,19 @@ export function ownerEvidence(data,now){
 // All prices below are integer fen. Only explicitly matched offers enter
 // the median. Total cost must be supplied, never inferred from purchase price.
 function quotation(row,yuan) {
-  if(!Array.isArray(row.offers))return {quote:null,supply:null,offers:[]};
   const sale=Number.isFinite(yuan)&&yuan>0?Math.round(yuan*100):null;
+  const profit=sale&&amount(row.cost)?sale-row.cost:null;
+  const estimate={profit,marginBps:profit===null?null:Math.round(profit*10000/sale)};
+  // Known total cost is sufficient to show profit. Missing supplier data
+  // establishes neither a supplier count nor stock availability.
+  if(!Array.isArray(row.offers))return {quote:null,supply:null,offers:[],estimate};
   const ranked=row.offers.slice(0,10).flatMap((o,i)=>{
     if(o?.match!==true||!amount(o.buy)||!text(o.name))return [];
     const cost=amount(o.cost)?o.cost:null;
     return [{id:'offer-'+String(i+1).padStart(2,'0'),match:true,name:text(o.name),buy:o.buy,cost,
       profit:sale&&cost!==null?sale-cost:null}];
   });
-  const profit=sale&&amount(row.cost)?sale-row.cost:null;
-  return supplyQuote(ranked,{profit,marginBps:profit===null?null:Math.round(profit*10000/sale)});
+  return supplyQuote(ranked,estimate);
 }
 
 export async function ownerSelection(db,records) {
@@ -161,7 +164,7 @@ export async function ownerSelection(db,records) {
     let quote;
     try{quote=quotation(r,item.yuan);}catch{quote={quote:null,supply:null,offers:[]};}
     details.set(site+'/'+id,{...item,...quote});
-    list.push({...item,quote:quote.quote,supply:quote.supply});
+    list.push({...item,quote:quote.quote,supply:quote.supply,...(quote.estimate?.profit!=null?{estimate:quote.estimate}:{})});
   }
   await db.exec(`CREATE TABLE IF NOT EXISTS operations_owner_favorites (
     site text NOT NULL, item text NOT NULL, marked boolean NOT NULL DEFAULT false,

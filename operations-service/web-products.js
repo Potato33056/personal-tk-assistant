@@ -121,7 +121,10 @@ function evidenceLabel(p) {
 }
 function reasons(p,i) {
   const labels=p.reasons.map(r=>r===identicalProductWarning?tag('AI检测')+'<small>其他店铺同款</small>':tag(r));
-  if(p.ownerCheck&&p.reasons.includes('AI检测'))labels.push('<small>来自自备检测回执</small>');
+  if(p.pluginCheck){
+    const {title,image,score}=p.pluginCheck;
+    labels.push('<small>自用 AI 初筛 · '+[title?'标题':'',image?'主图':''].filter(Boolean).join('、')+' · '+e(score)+'%</small>');
+  }else if(p.ownerCheck&&p.reasons.includes('AI检测'))labels.push('<small>来自自备检测回执</small>');
   const {caption}=evidenceLabel(p);
   return `<div class="product-reasons">${p.penalty?(p.penalty.owner?'<b>自备清单关联工单</b> ':'<b>已被平台判罚</b> ')+e(p.penalty.category):''}
     ${labels.length?'<div>'+(p.penalty?'比对还发现疑似侵权':'比对疑似侵权')+'</div>'+labels.join(' '):''}

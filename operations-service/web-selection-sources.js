@@ -5,12 +5,12 @@ import {fenText,medianText,sameQuoteItem,sourceDetails} from './web-selection-so
 const names={available:'国内有货',low:'利润不够',unknown:'模拟同款'};
 function label({supply,quote,owner}){
   if(!quote)return '国内同款';
-  if(!quote.count)return owner?'暂无同款':'暂无模拟同款';
+  if(!quote.count)return owner?'暂无同款'+(quote.profit!=null?'<small>利润 '+fenText(quote.profit)+'</small>':''):'暂无模拟同款';
   return `<b>${owner&&supply==='unknown'?'同款待核对':names[supply]} · ${quote.count} 家</b>
     <small>进价 ${medianText(quote.medianTwice)} · 利润 ${fenText(quote.profit)}</small>`;
 }
 export function sourceControl(row){
-  if(row.owner&&!row.quote)return '<span>暂无报价</span>';
+  if(row.owner&&!row.quote)return '<span>暂无报价</span>'+(row.estimate?.profit!=null?'<small>利润 '+fenText(row.estimate.profit)+'</small>':'');
   return `<button type="button" data-selection-source="${row.supply||'new'}" aria-haspopup="dialog"
     aria-expanded="false" aria-controls="sample-sources" title="${row.owner?'查看自备报价':'查看本机模拟货源'}">${label(row)}</button>`;
 }

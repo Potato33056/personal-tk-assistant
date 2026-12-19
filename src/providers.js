@@ -108,22 +108,31 @@ export async function listModels(input,{signal}={}){
   return {models:[...new Map(models.map(model=>[model.id,model])).values()],hasMore,nextPageToken:hasMore?cursor:null};
 }
 
-export async function generateText(input,{prompt,system='',signal}={}){
+export async function generateText(input,{prompt,system='',signal,visionImage}={}){
   const config=configuration(input);const model=chosenModel(config,'text');prompt=promptText(prompt);
+  // Send the image bytes, never a seller URL or its query parameters.
+  const photo=visionImage==null?null:await imageReference(visionImage);
+  if(photo&&!photo.startsWith('data:'))throw new ProviderError('识图需要已读取的主图。','INVALID_IMAGE');
+  const mime=photo?.slice(5,photo.indexOf(';')),bytes=photo?.slice(photo.indexOf(',')+1);
   let data,text;
   if(config.type==='openai'){
-    data=await request(config,'responses',{signal,body:{model,input:prompt,store:false,...(system?{instructions:String(system)}:{})}});
+    const content=photo?[{role:'user',content:[{type:'input_text',text:prompt},{type:'input_image',image_url:photo}]}]:prompt;
+    data=await request(config,'responses',{signal,body:{model,input:content,store:false,...(system?{instructions:String(system)}:{})}});
     text=typeof data.output_text==='string'?data.output_text:(data.output||[]).map(item=>textContent(item.content)).filter(Boolean).join('\n');
   }else if(config.type==='compatible'){
-    data=await request(config,'chat/completions',{signal,body:{model,messages:[...(system?[{role:'system',content:String(system)}]:[]),{role:'user',content:prompt}],stream:false}});
+    const parts=photo?[{type:'text',text:prompt},{type:'image_url',image_url:{url:photo}}]:prompt;
+    data=await request(config,'chat/completions',{signal,body:{model,messages:[...(system?[{role:'system',content:String(system)}]:[]),{role:'user',content:parts}],stream:false}});
     const content=data.choices?.[0]?.message?.content;text=typeof content==='string'?content:textContent(Array.isArray(content)?content:[]);
   }else if(config.type==='anthropic'){
     const maxTokens=Number(config.maxTokens);
-    data=await request(config,'messages',{signal,body:{model,max_tokens:Number.isSafeInteger(maxTokens)&&maxTokens>0?maxTokens:4096,messages:[{role:'user',content:prompt}],...(system?{system:String(system)}:{})}});
+    const content=photo?[{type:'image',source:{type:'base64',media_type:mime,data:bytes}},{type:'text',text:prompt}]:prompt;
+    data=await request(config,'messages',{signal,body:{model,max_tokens:Number.isSafeInteger(maxTokens)&&maxTokens>0?maxTokens:4096,messages:[{role:'user',content}],...(system?{system:String(system)}:{})}});
     text=textContent(data.content);
   }else{
     const id=model.replace(/^models\//,'');
-    data=await request(config,'models/'+encodeURIComponent(id)+':generateContent',{signal,body:{contents:[{role:'user',parts:[{text:prompt}]}],...(system?{systemInstruction:{parts:[{text:String(system)}]}}:{})}});
+    const parts=[{text:prompt}];
+    if(photo)parts.push({inlineData:{mimeType:mime,data:bytes}});
+    data=await request(config,'models/'+encodeURIComponent(id)+':generateContent',{signal,body:{contents:[{role:'user',parts}],...(system?{systemInstruction:{parts:[{text:String(system)}]}}:{})}});
     text=(data.candidates?.[0]?.content?.parts||[]).filter(part=>!part.thought).map(part=>part.text||'').join('\n');
   }
   return {text:requireText(text||''),model:data.model||data.modelVersion||model,id:data.id||data.responseId||null,usage:data.usage||data.usageMetadata||null};

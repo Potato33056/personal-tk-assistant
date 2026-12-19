@@ -34,6 +34,8 @@ import {mountOperationsWorkspace, openOperationsWebsite} from './operations-work
 import {mountOperationsSettings} from './operations-settings.js';
 import {tkCheckLookup,matchesTkCheck,tkCheckScope,tkCheckScopeMarkup,tkCheckDisplay} from './tk-infringement.js';
 import {recoverTkChecks} from './tk-check-recovery.js';
+import {createOwnChecks} from './tk-own-check.js';
+import {mountOwnCheck} from './tk-own-check-ui.js';
 import {createImageStudioDraft,transitionImageStudioMode,renderImageStudioForm,mountImageStudioForm,IMAGE_STUDIO_MODES} from './image-studio-form.js';
 import {buildSourceStudioSetRequests,sourceStudioAspectSize,SOURCE_STUDIO_SET_MODES} from './studio-set-workflows.js';
 import {openImageStudioResource} from './image-studio-resources.js';
@@ -128,9 +130,48 @@ function scheduledProductRead(options,priority=0,scope=readScope()){return coreR
 function productById(){if(productLookupSource!==state.products){productLookupSource=state.products;productLookup=new Map(state.products.map(product=>[product.id,product]));}return productLookup;}
 let checkStatus='all',checkMinimum=0;
 function checkFiltered(){return checkStatus!=='all'||checkMinimum>0;}
-// No merchant field is a detection credential. The unconnected platform
-// supplies no receipt snapshot and has no way to submit a new check.
-function checkLookup(){return tkCheckLookup(state.context,platform.infringementSnapshot?.());}
+// Model receipts stay scoped to the current profile and merchant site.
+// The standalone preview keeps its existing read-only receipt source.
+let ownChecks,ownCheckBusy=false,ownCheckEpoch=0;
+const ownChecksEnabled=platform.isExtension&&typeof platform.ownCheckSettings==='function';
+function checkLookup(){return tkCheckLookup(state.context,ownChecks?.snapshot??platform.infringementSnapshot?.());}
+async function restoreOwnChecks(context){
+  if(!ownChecksEnabled||!context?.sellerId||!context.region||!context.origin)return;
+  const token=++ownCheckEpoch,epoch=ctx.epoch;
+  const {account,login}=await platform.ownCheckSettings();
+  const engine=createOwnChecks({context,account,storage:chrome.storage.local,locks:navigator.locks,
+    settings:platform.ownCheckSettings,verify:()=>assertMerchantProductMediaScope(context,epoch),
+    generate:(provider,input,signal)=>platform.callAI('generateText',provider,input,signal),
+    share:(revision,receipt)=>platform.shareOwnCheck(login,context,epoch,revision,receipt)});
+  await engine.restore();
+  if(token!==ownCheckEpoch||state.context!==context||ctx.epoch!==epoch)return;
+  ownChecks=engine;
+  refreshProductMetricsView(true);
+  return engine;
+}
+if(ownChecksEnabled)chrome.storage.onChanged.addListener((changes,area)=>{
+  if(area!=='local'||!changes.operationsAccountSession)return;
+  ownChecks=undefined;ownCheckEpoch++;checkStatus='all';checkMinimum=0;
+  if(modal.querySelector('[data-own-check]'))modal.close();
+  if(state.view==='products'){refreshProductMetricsView(true);void restoreOwnChecks(state.context).catch(()=>{});}
+});
+async function openOwnChecks(){
+  if(ownCheckBusy)throw new Error('上一件商品正在处理，请稍后查看。');
+  const context=state.context,epoch=ctx.epoch,serial=loadSerial;
+  if(!context?.sellerId||!context.region||!context.origin)throw new Error('请在当前商家页面读取商品。');
+  const engine=ownChecks??await restoreOwnChecks(context);
+  const settings=await platform.ownCheckSettings();
+  if(!engine||engine!==ownChecks||settings.account!==engine.snapshot.account||context!==state.context||
+      serial!==loadSerial||epoch!==ctx.epoch||state.view!=='products')return;
+  modal.innerHTML=dialogLayout('侵权检测','<div data-own-check></div>'+btn('去运营中心查看','open-risk-products'),{size:'compact'});
+  modal.showModal();
+  const host=modal.querySelector('[data-own-check]');
+  mountOwnCheck({host,engine,context,settings,esc,products:rows(),selected:state.selected,loaded:state.products.length,
+    total:state.total,loading:productListLoading,getProduct:id=>productById().get(id),
+    live:()=>modal.open&&host.isConnected&&engine===ownChecks&&context===state.context&&ctx.epoch===epoch&&state.view==='products'&&serial===loadSerial,
+    changed:()=>refreshProductMetricsView(true),busy:value=>{ownCheckBusy=value;notifyPanel();},
+    prepare:()=>platform.shareOwnCheck(settings.login,context,epoch)});
+}
 function sourcePageView(){const f=state.filters;return !!productDataset&&!checkFiltered()&&!state.sort.key&&!String(f.keyword||'').trim()&&!f.categoryId&&!f.categoryIds?.length&&!Number(f.days)&&!Number(f.updateDays)&&!f.duplicateTitleOnly&&!f.exposure?.length;}
 function productDisplayCount(fallback=rows().length){return sourcePageView()?productDataset.total:fallback;}
 let productCategories=[],productCategoryChildren=new Map(),productCategorySelection=[],productCategoryRequest=null;
@@ -186,7 +227,7 @@ function currentErpDrawer(){return embeddedPanelId && Object.hasOwn(erpDrawers,c
 let miaoshouBusy=false;
 function notifyPanel(){
   const scope=state.view==='opportunities'?opportunities.context:promotionView()?flashSale.context:state.view==='collections'?collectionScope:state.context;
-  if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||miaoshouBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
+  if(platform.isExtension&&embeddedPanelId)chrome.runtime.sendMessage({type:'PANEL_STATE',panelId:embeddedPanelId,busy:ownCheckBusy||active.size>0||titleWorkspaceBusy||collectionBusy||healthBusy||miaoshouBusy||opportunities.actions.submissionRunning||opportunities.actions.collectionRunning||productWriteBusy||productMediaBusy||flashTask?.running===true,sellerId:scope?.sellerId||'',apiOrigin:scope?.origin||'',region:scope?.region||''}).catch(()=>{});
 }
 function toast(text){const node=document.getElementById('toast');node.textContent=text;node.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.classList.remove('visible'),5000);}
 // The authorized workspace owns the preference. Never call render() on a theme event:
@@ -904,7 +945,7 @@ function products(){
     </div>
   </div>`;
   const pendingTools=`<details class="tk-product-pending-tools" ${checkFiltered()?'open':''}>
-    <summary>待接入工具<span>侵权检测、AI带货视频、素材库</span><b data-tk-filter-note>${checkFiltered()?'已筛选检测结果':''}</b></summary>
+    <summary>${ownChecksEnabled?'侵权检测与更多工具':'待接入工具'}<span>${ownChecksEnabled?'自用 AI':'侵权检测'}、AI带货视频、素材库</span><b data-tk-filter-note>${checkFiltered()?'已筛选检测结果':''}</b></summary>
     <div class="actions">
       ${btn('侵权检测','infringement-info')}
       <button type="button" disabled title="视频生成服务待接入">AI带货视频</button>
@@ -2333,7 +2374,7 @@ function infringementFilters(page){
   return `<div class="actions" role="group" aria-label="${esc(statusLabel)}" aria-describedby="infringement-status">
     ${page.infringementOptions.map(item=>btn(item.label,'check-filter',`value="${esc(item.value)}" aria-pressed="${item.value===checkStatus}" ${enabled?'':'disabled'}`)).join('')}
     <label>${esc(proportionLabel)} <select data-tk-minimum aria-label="${esc(proportionLabel)}" ${enabled?'':'disabled'}>${page.infringementProportions.map(item=>option(item.value,item.label,checkMinimum)).join('')}</select></label>
-    <span class="muted" id="infringement-status"><span ${enabled?'':'hidden'}>只筛选已有结果，未检测的商品不计为安全。</span>侵权检测待接入</span></div>`;
+    <span class="muted" id="infringement-status"><span ${enabled?'':'hidden'}>只筛选已有结果，未检测的商品不计为安全。</span>${ownChecksEnabled?'初筛结果保留 15 天。':'侵权检测待接入'}</span></div>`;
 }
 function updateCheckFilter(status,minimum){
   checkStatus=status;checkMinimum=minimum;
@@ -2388,9 +2429,9 @@ function productCheckedTitle(product,title){
   const name=`<p class="product-title" title="${title}">${title}</p>`;
   const check=checkLookup().get(product);
   if(!check)return name;
-  const {label,level,details,stamp}=tkCheckDisplay(check.result);
+  const {label,level,details,stamp}=tkCheckDisplay(check.result,Date.now(),check.own);
   const summary=[label,...details].join(' · ');
-  const part=check.result.titleVoided?'主图':
+  const part=check.own&&!check.result.imageChecked?'仅标题 · ':check.result.titleVoided?'主图':
     level==='safe'&&check.result.titleChecked!==check.result.imageChecked?(check.result.titleChecked?'标题':'主图'):'';
   return `<div class="tk-checked-title">${name}
     <button type="button" class="tk-check-result" data-level="${level}" data-action="check-detail" data-id="${esc(product.id)}"
@@ -2400,10 +2441,10 @@ function showCheckDetail(id){
   const product=productById().get(id);
   const check=checkLookup().get(product);
   if(!check){toast('当前检测结果已失效，请重新核对。');refreshProductMetricsView(true);return;}
-  const {label,details}=tkCheckDisplay(check.result);
+  const {label,details}=tkCheckDisplay(check.result,Date.now(),check.own);
   modal.innerHTML=dialogLayout('侵权检测结果',`<div class="tk-check-scope"><strong>${esc(label)}</strong>
     <p>${esc(product.title)}<br>ID ${esc(id)}</p>${details.map(line=>`<p>${esc(line)}</p>`).join('')}
-    <p class="muted">${check.current?'本轮检测结果':'历史检测结果'}</p></div>`,{size:'compact'});
+    <p class="muted">${check.current?'本轮检测结果':'历史检测结果'}${check.own?' · 自用 AI 初筛，'+(!check.result.imageChecked?'仅检查了标题，':'')+'仅供人工复核':''}</p></div>`,{size:'compact'});
   modal.showModal();
 }
 function productSummary(){
@@ -3612,6 +3653,10 @@ async function loadProducts({force=false,keepSelection=false}={}){
     const currentContext=state.context&&['origin','region','sellerId'].every(key=>state.context[key]===data.context[key])?state.context:data.context;
     freshDataset=createPagedProductDataset({total:data.total,pageSize:data.pageSize,pages:new Map([[1,data.products]])});
     Object.assign(state,{context:currentContext,warnings:data.warnings||[],loadedAt:Date.now(),loading:false});dirty=true;commit();
+    if(ownChecksEnabled){
+      ownChecks=undefined;
+      void restoreOwnChecks(currentContext).catch(()=>{});
+    }
     void restoreProductTitleMarkers(data.context);
     void restoreNativeEditorPending(data.context);
     if(data.metricsToken){metricsAllowedProductIds=new Set(data.products.map(product=>product.id));void loadStoreMetrics(()=>platform.readProductMetrics(data.metricsToken),{token:data.metricsToken,allowedProductIds:metricsAllowedProductIds});}
@@ -3666,6 +3711,7 @@ async function loadProducts({force=false,keepSelection=false}={}){
   }
 }
 function invalidateContext(epoch){
+  ownChecks=undefined;ownCheckEpoch++;
   checkStatus='all';checkMinimum=0;
   document.querySelector('dialog.domestic-drawer[open]')?.close();
   coreReads.cancelScope(readScope());productPaint.cancel();productDataset=null;productPageLoader=null;visibleMetricsSession=null;productSnapshotAt=0;productCacheRevalidating=false;
@@ -4470,6 +4516,7 @@ async function handleClick(event){
       case 'check-filter':updateCheckFilter(button.value,checkMinimum);break;
       case 'check-detail':showCheckDetail(button.dataset.id);break;
       case 'infringement-info':{
+        if(ownChecksEnabled){await openOwnChecks();break;}
         const scope=tkCheckScope(rows(),state.selected,checkLookup());
         modal.innerHTML=dialogLayout('侵权检测',`<div class="tk-check-scope" data-tk-check-progress hidden></div>
           <div data-tk-check-range>${checkRange(scope)}</div>`+

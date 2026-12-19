@@ -33,6 +33,20 @@ test('175/179: the distributed JSON example yields three suppliers and 25 yuan p
   assert.equal(item.supply,'available');
 });
 
+test('179/181: total cost alone is enough for profit, never invent suppliers or availability',async()=>{
+  const data=await loadOwnerData(new URL('../operations-service/owner-data.example.json',import.meta.url));
+  const [a]=data.selection;
+  delete a.offers;
+  const db={exec:async()=>{},query:async()=>({rows:[]})};
+  const source=await ownerSelection(db,[a,{...a,id:'two',cost:11000},{...a,id:'three',cost:null}]);
+  const {rows}=selectionReading(await source.read({site:a.site}),a.site);
+  assert.deepEqual(rows.map(r=>r.estimate?.profit),[2500,-1000,undefined]);
+  assert.ok(rows.every(r=>r.quote===null&&r.supply===null));
+  const csv=await selectionSheet(rows,a.site).text();
+  assert.deepEqual(csv.trim().split('\r\n').slice(1).map(s=>s.split(',').slice(-4).join(',')),
+    ['"","","25","25"','"","","-10","-10"','"","","",""']);
+});
+
 test('73/125/163/172: owner references use a unique current ticket and the same authorized site',async t=>{
   const rows=[ref,{...ref,product_id:product_id+'1'},{...ref,product_id:1234567890},{...ref,product_id:'123456',region:'TH'},
     {...ref,bindingKey:'other',product_id:'333333'},{...ref,record_id:'9876'}];
