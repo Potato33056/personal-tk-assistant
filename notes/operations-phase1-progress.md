@@ -952,6 +952,12 @@ R17、R18 实测评分四档等待以及首屏七组指标。R20 从个人中心
 
 2026-12-19。第 155、159、160 项关联原有商品工具和登录。按原版核对检测摘要、刷新与定时复查。只用模拟回执核对失效和写入失败，见[交接](operations-same-account-handoff.md#ops-badge-readback)和[验收](ui-acceptance-checklist.md#ops-badge-readback)。
 
+<a id="review-preflight-timing"></a>
+
+## 第一百二十批 · 商品同步的预检间隔与身份变化
+
+2026-12-19。第 156、158 项关联手动同步与旧任务保护。核实预检正常返回空结果与请求抛错的不同处理，阻止在等待本机记录时换店仍沿用原身份。见[交接](operations-same-account-handoff.md#ops-preflight-timing)和[验收](ui-acceptance-checklist.md#ops-preflight-timing)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

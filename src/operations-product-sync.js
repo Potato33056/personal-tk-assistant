@@ -104,9 +104,10 @@ export function scheduleProductSync({schedule=setTimeout,isSellerPage,mode,scope
 }
 
 export function preflightUntil(reply,at) {
-  if(reply?.run===true||!reply)return at+6*hour;
-  if(Number.isFinite(reply.next_sync_at) && reply.next_sync_at>at)return reply.next_sync_at;
-  const reason=reply.reason??reply.skip;
+  if(reply?.run===true)return at+6*hour;
+  if(Number.isFinite(reply?.next_sync_at) && reply.next_sync_at>at)return reply.next_sync_at;
+  // 3.3.2 distinguishes a failed request from a resolved, empty denial.
+  const reason=reply?.skip||reply?.reason;
   if(['preflight_failed','recent'].includes(reason))return at+6*hour;
   return at+(reason==='owned_by_other'?7*24*hour:duration);
 }
@@ -125,10 +126,12 @@ export async function checkProductPreflight({shop,storedSession,local,request,no
   checking.add(checkKey);
   const at=now();
   async function blocked() {
-    if(operationsShopKey(shop)!==scope.key||shop.bindingKey!==bindingKey)return 'scope_changed';
+    // Reading the manual receipt can outlive the session or the seller tab.
+    const block=await productUploadBlock([origin,username],scope,local,at);
     const current=await storedSession();
+    if(operationsShopKey(shop)!==scope.key||shop.bindingKey!==bindingKey)return 'scope_changed';
     if(current?.credential!==credential||current.origin!==origin||current.username!==username)return 'account_changed';
-    return productUploadBlock([origin,username],scope,local,at);
+    return tasks.has(syncClock([origin,username],scope))?'syncing':block;
   }
   try {
     if((await local.get(checkKey))[checkKey]?.until>at)return {skip:'local_recent'};
@@ -140,8 +143,13 @@ export async function checkProductPreflight({shop,storedSession,local,request,no
     if(reply?.run===true&&reply.shop_id!==sellerId)return {skip:'scope_changed'};
     const after=await blocked();
     if(after)return {skip:after};
-    await local.set({[checkKey]:{until:preflightUntil(reply,at)}});
-    if(reply?.run!==true)return {skip:reply?.skip||reply?.reason||'preflight_failed'};
+    const reservation={[checkKey]:{until:preflightUntil(reply,at)}};
+    if(reply?.run!==true){
+      // A refusal remains a refusal even if its retry time cannot be saved.
+      try{await local.set(reservation);}catch{/* No load to release. */}
+      return {skip:reply?.skip||reply?.reason||'disabled'};
+    }
+    await local.set(reservation);
     const changed=await blocked();
     if(changed)return {skip:changed};
     return {run:true,shop_id:reply.shop_id};

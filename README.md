@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-19 商品同步预检。** [本机模拟](notes/operations-same-account-handoff.md#ops-preflight-timing)按原包区分空结果和请求失败，切换账号或店铺不再沿用旧预检。未开启真实商家页自动读取。
+
 **2026-12-19 商品风险提示。** [检测摘要](notes/operations-same-account-handoff.md#ops-badge-readback)按开始读取时的时间计算。浏览器存储写满时，刷新商品页不会把已消失的提示重新读出来。
 
 **2026-12-19 资金分页。** [退款与回款](notes/operations-same-account-handoff.md#ops-finance-coverage)按原包核对单号顺序和十页回溯。模拟退款重单时保留旧明细与时间，其他分项可独立更新。

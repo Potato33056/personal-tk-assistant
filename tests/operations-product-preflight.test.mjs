@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {existsSync,readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {operationsShopKey} from '../src/operations-model.js';
 import * as products from '../src/operations-product-sync.js';
 
@@ -25,6 +27,88 @@ function harness(initial={run:true,shop_id:shop.sellerId}) {
   });
   return state;
 }
+
+const modulePath=id=>new URL('../../tk-aurora-3.3.2-audit/recovered/modules/'+id+'.js',import.meta.url);
+const gate=modulePath('c4028dd37307f5893aa3'),risk=modulePath('5e7daeaaf4ec56ee6d22');
+function reference(file,scope){
+  const ref={},noop=()=>{};
+  const factory=runInNewContext(readFileSync(file,'utf8'),{
+    _0x503239:noop,_0x3814db:noop,a14_0x4ab8:noop,a0_0x3997:noop
+  },{timeout:1000});
+  const helpers={defineInteropFlag:noop,export(obj,key,get){Object.defineProperty(obj,key,{get});}};
+  factory(name=>name==='./pluginProductRisks'?scope:helpers,{},ref);
+  return ref;
+}
+
+test('156: compare the 3.3.2 gate with the local worker including empty replies and failed requests',
+  {skip:!existsSync(gate)||!existsSync(risk)},async()=>{
+  const ref=reference(gate,reference(risk));
+  const at=1700000000000;
+  const cases=[
+    {allowed:true,next_sync_at:at+1234},{allowed:false,reason:'recent'},
+    {allowed:false,reason:'owned_by_other'},{allowed:false,reason:'unbound'},
+    {allowed:false,reason:'disabled',next_sync_at:at+4321},
+    {allowed:false,reason:'recent',next_sync_at:at-1},
+    {allowed:false,next_sync_at:String(at+1234)},new Error('unavailable'),null,{},undefined
+  ];
+  for(const reply of cases){
+    let until;
+    const read=async()=>{if(reply instanceof Error)throw reply;return reply;};
+    const expected=await ref.checkProductAutoSync({
+      getAuth:async()=>({user_id:'fixture',seller_ids:[shop.bindingKey]}),enabled:async()=>true,
+      getSellerInfo:async()=>({seller_id:shop.bindingKey,seller:{seller_id:shop.sellerId,shop_region:shop.region}}),
+      now:()=>at,storageGet:async()=>undefined,storageSet:async(key,entry)=>{until=entry.next_at;},
+      syncInFlight:()=>false,preflight:read
+    });
+    // Map the two explicit contracts only in this fixture. Real preflight
+    // requests continue to require a confirmed matching seller from our server.
+    const h=harness(async()=>{
+      const data=await read();
+      if(!data)return data;
+      return data.allowed?{run:true,shop_id:shop.sellerId}:{skip:data.reason,next_sync_at:data.next_sync_at};
+    });
+    const actual=await h.check();
+    assert.equal(Object.values(h.records)[0].until,until,JSON.stringify(reply));
+    assert.deepEqual(actual,expected.run?{run:true,shop_id:shop.sellerId}:{skip:expected.reason});
+    h.time=until-1;
+    assert.equal((await h.check()).skip,'local_recent');
+    h.time=until;
+    await h.check();
+    assert.equal(h.calls.length,2);
+  }
+});
+
+test('156: a switch while reading manual state blocks the former seller before the request, save and release',async()=>{
+  for(const change of ['user','binding','region']){
+    for(const stage of [1,2,3]){
+      const site={...shop},h=harness(),get=h.local.get;
+      let reads=0;
+      h.local.get=async key=>{
+        const data=await get(key);
+        if(key===clock&&++reads===stage){
+          if(change==='user')h.user={...owner,credential:'renewed'};
+          if(change==='binding')site.bindingKey='different';
+          if(change==='region')site.region='MY';
+        }
+        return data;
+      };
+      const result=await h.check(site);
+      assert.equal(h.calls.length,stage===1?0:1,change+' at '+stage);
+      assert.equal(result.skip,change==='user'?'account_changed':'scope_changed');
+      if(stage<3)assert.deepEqual(h.records,{});
+      assert.equal(h.records[clock],undefined);
+    }
+  }
+});
+
+test('156: denying preflight still returns its reason on quota errors and cannot release a load',async()=>{
+  for(const [response,reason] of [[null,'disabled'],[{skip:'owned_by_other'},'owned_by_other'],[()=>{throw Error('offline');},'preflight_failed']]){
+    const h=harness(response);
+    h.local.set=async()=>{throw Error('quota');};
+    assert.deepEqual(await h.check(),{skip:reason});
+    assert.deepEqual(h.records,{});
+  }
+});
 
 test('156: recheck the seller, mode, binding, feature and manual cache after a slow preflight',async()=>{
   for(const field of ['seller','binding','region','origin','page','disabled','manual','mode','aborted','none']){
