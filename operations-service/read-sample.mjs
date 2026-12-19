@@ -10,7 +10,7 @@ import {reviewOverview} from './web-overview.js';
 import {riskSeries} from './web-charts.js';
 import {isSevere,violationCategory,punishments} from './web-violation-groups.js';
 import {currencyGroups,depositRow,money} from './web-money.js';
-import {penaltyProductsFor,penaltyLookup,catalogView} from './web-product-model.js';
+import {penaltyProductsFor,penaltyLookup,catalogView,brandStatus} from './web-product-model.js';
 import {ReadFailure,appealFilter,kinds,penalties} from './read-contract.mjs';
 
 const stamp=value=>operationsTimestamp(value)||null;
@@ -142,7 +142,7 @@ function listCatalog(ctx,q,brands) {
   if(brands) {
     const result=catalogView(ctx.catalog,{page:'penalty-library',keyword:q.keyword,status:q.status,
       region:q.country?.toUpperCase(),sort:q.sort?'occurrences':'',direction:dir(q.sort)},opts);
-    return page(result.rows,q,b=>({country:b.region,keyword:b.keyword,hits:b.occurrences,status:b.ignored?'ignored':'active'}));
+    return page(result.rows,q,b=>({country:b.region,keyword:b.keyword,hits:b.occurrences,status:brandStatus(b)}));
   }
   const sites=new Map(ctx.shops.filter(s=>!s.shelved&&(!q.shop_id||s.sellerId===q.shop_id)).map(s=>[s.key,s]));
   const completed=new Map(ctx.catalog.sites.filter(s=>sites.has(s.key)).map(s=>[s.key,stamp(s.completedAt)]));

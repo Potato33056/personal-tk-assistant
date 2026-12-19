@@ -964,6 +964,12 @@ R17、R18 实测评分四档等待以及首屏七组指标。R20 从个人中心
 
 2026-12-19。按原始五表确认网页四卡、空店与演示刷新。修复空店商品列表读完失去入口，补验取消绑定和首家模拟店同步后的原窗口。第 86 项完成，一期 72 项完成，全部 147 项完成、59 项未结。见[交接](operations-same-account-handoff.md#ops-first-use-complete)。[发布安装验收](ui-acceptance-checklist.md#ops-install-release)仍保留。
 
+<a id="review-library-evidence"></a>
+
+## 第一百二十二批 · 模拟词库保留审核和判罚说明
+
+2026-12-19。增补 164、169、170、173 关联一期的商品与判罚核对。模拟词库按本人、审核状态和适用国家分别读取。缺失范围不再覆盖分国词，实际审核与提取仍待原版证据。见[交接](operations-same-account-handoff.md#ops-library-evidence)和[验收](ui-acceptance-checklist.md#ops-library-evidence)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

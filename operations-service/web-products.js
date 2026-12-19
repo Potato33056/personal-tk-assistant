@@ -3,7 +3,8 @@ import {pageUrl,regionName,shopName} from './web-filters.js';
 import {table,sortButton,shopButton,when,pageButtons} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {tile} from './web-overview.js';
-import {catalogPageSizes,keywordDraft,decodeKeywordFile,keywordStatus,importPersonalKeywords,keywordBatchSize,penaltyNavigation,manualBrand,identicalProductWarning} from './web-product-model.js';
+import {catalogPageSizes,keywordDraft,decodeKeywordFile,keywordStatus,importPersonalKeywords,keywordBatchSize,penaltyNavigation,
+  manualBrand,brandCountry,brandStatus,globalBrand,identicalProductWarning} from './web-product-model.js';
 
 const quick=(field,value,title,selected)=>`<button type="button" data-quick-filter="${field}" value="${value}" aria-pressed="${selected}">${title}</button>`;
 const pair=(key,title,a,b,value)=>`<div class="product-pair" role="group" aria-label="${title}">${quick(key,'',a,value!=='1')}${quick(key,'1',b,value==='1')}</div>`;
@@ -147,14 +148,14 @@ function keywordBadge(word) {
   const {text,tone,hint}=keywordStatus(word);
   return `<span tabindex="0" data-keyword-tip="${e(hint)}">${tag(text,tone)}</span>`;
 }
-const mayRemove=k=>k?.can_delete===true || (k?.can_delete===undefined && k?.audience==='self');
+const mayRemove=k=>k?.can_delete===true || (k?.can_delete===undefined && k?.audience==='self' && k.is_mine!==false);
 function keywords(scope) {
   const {view:v,catalog:c}=scope;
   const controls=`<div class="catalog-toolbar"><b>我的词库</b>${filters(scope,'搜索侵权词 / 创建人',
     select('audience','按范围筛选',[['','全部范围'],['self','仅本人'],['global','全局']],v.audience)+
     select('audit','按审核状态筛选',[['','全部状态'],['pending','待审核'],['approved','已通过'],['rejected','已拒绝']],v.audit))}</div>`;
   const rows=c.visible.map((k,i)=>`<tr><td><b>${e(k.keyword)}</b> <small>#${e(k.id)}</small></td><td>${e(k.reason||'—')}</td>
-    <td>${k.audience==='self'?'仅本人':'全局'}</td>
+    <td>${k.audience==='self'?'仅本人':k.audience==='global'?'全局':'—'}</td>
     <td>${keywordBadge(k)}</td>
     <td>${e(k.created_by)}${k.is_mine===true?' '+tag('我'):''}</td><td>${when(k.updated_at)}</td>
     <td>${mayRemove(k)?`<button type="button" data-product="remove" data-item="${i}" aria-label="删除 ${e(k.keyword)}">删除</button>`:'—'}</td></tr>`);
@@ -175,7 +176,7 @@ function brandEvidence(b) {
   } else {
     const evidence=names(countries);
     if(evidence.length>1)tags.push(`<span tabindex="0" data-brand-tip="${e(evidence.join('、')+'均有违规罚单')}">${tag(evidence.length+' 个国家有判罚','warning')}</span>`);
-    else if(evidence.length&&(!b.region||b.region==='*'))tags.push(tag(evidence[0]+'有违规罚单','warning'));
+    else if(evidence.length&&globalBrand(b))tags.push(tag(evidence[0]+'有违规罚单','warning'));
     if(note?.kind==='rejected'&&typeof note.text==='string'&&note.text)tags.push(tag(note.text));
   }
   return `<div class="brand-evidence">${tags.join('')||'—'}</div>${typeof b.evidence==='string'&&b.evidence?`<small>${e(b.evidence)}</small>`:''}`;
@@ -189,10 +190,10 @@ function brands(scope) {
   const controls=`<div class="catalog-toolbar"><div class="product-pair" role="group" aria-label="品牌词状态">${quick('status','','全部',!v.status)}
     ${quick('status','active','生效',v.status==='active')}${quick('status','ignored','已忽略',v.status==='ignored')}</div>
     ${filters(scope,'搜索品牌词',select('region','按国家筛选',options,v.region))}</div>`;
-  const rows=c.visible.map(b=>`<tr><td><b>${e(b.keyword)}</b></td><td>${b.region&&b.region!=='*'?e(regionName(b)):'全局'}</td>
+  const rows=c.visible.map(b=>`<tr><td><b>${e(b.keyword)}</b></td><td>${globalBrand(b)?'全局':brandCountry(b)?e(regionName(b)):'范围待核'}</td>
     <td>${tag(manualBrand(b)?'手工':b.source==='ai'?'AI 提炼':b.source||'—')}</td>
     <td class="brand-hits">${b.occurrences==null||manualBrand(b)&&b.occurrences===0?'—':e(b.occurrences)+' 次'}</td>
-    <td>${brandEvidence(b)}</td><td>${tag(b.ignored?'已忽略':'生效',b.ignored?'':'good')}</td></tr>`);
+    <td>${brandEvidence(b)}</td><td>${brandStatus(b)==='active'?tag('生效','good'):tag(b.ignored?'已忽略':'—')}</td></tr>`);
   return `<p class="ops-foot">品牌词来自各国知识产权类判罚商品标题，标题命中生效词时显示中风险。补充或纠正请联系管理员。</p>
     ${panel(scope,controls,['品牌词','国家','来源',sortButton('occurrences','判罚标题出现',v.sort,v.direction,'catalog'),'原因与证据','状态'],rows,'判罚库与品牌词')}`;
 }

@@ -537,6 +537,39 @@ test('173: eligible global terms cover regional rows before search and status wi
   assert.deepEqual(ids({keyword:'ab c'}),[]);
 });
 
+test('164/173: missing brand coverage cannot override country evidence or trigger a cross-site warning',()=>{
+  const local={id:'1',keyword:'商品',region:'TH',source:'手工',occurrences:2,ignored:false};
+  const unknown={id:'2',keyword:'商品',source:'手工',occurrences:4,ignored:false,reason_tags:{countries:['SG']}};
+  const brands=[unknown,local];
+  const listing=view=>catalogView({brands},{page:'penalty-library',...view});
+  assert.deepEqual(listing({}).visible,[unknown,local]);
+  assert.deepEqual(listing({}).regions,['TH']);
+  assert.equal(listing({}).hasGlobal,false);
+  assert.deepEqual(listing({region:'global'}).visible,[]);
+  assert.deepEqual(listing({region:'TH',status:'active'}).visible,[local]);
+  assert.deepEqual(listing({status:'active'}).visible,[local]);
+  const html=productMarkup({view:{page:'penalty-library'},catalog:listing({})});
+  assert.match(html,/范围待核/);
+  assert.doesNotMatch(html,/>全局</);
+  for(const region of [undefined,'','-','global','sg','SG,TH']) {
+    assert.equal(productRisk(row('A'),[],[{...unknown,region},local]).risk,false);
+  }
+  assert.equal(productRisk({...row('A'),region:'TH'},[],brands).level,'medium');
+  const retained=productRisk(row('A'),[{keyword:'商品',audience:'self'}],brands);
+  assert.deepEqual(retained.reasons,['侵权词 商品']);
+  assert.equal(retained.level,null);
+});
+
+test('169/170: missing scope stays unknown and another author is not treated as the current owner',()=>{
+  const word={id:'3',keyword:'商品',created_by:'示例',is_mine:false};
+  const visible=[word,{...word,id:'4',audience:'self'}];
+  const view={page:'keywords'};
+  const html=productMarkup({view,catalog:catalogView({keywords:visible},view)});
+  assert.doesNotMatch(html,/<td>全局<\/td>|data-product="remove"/);
+  assert.match(html,/尚未取得生效范围/);
+  assert.equal(productRisk(row('A'),[word],[]).risk,false);
+});
+
 test('173/174: brand ranks use precise IDs, explicit hits span status groups, deep links retain older page names',()=>{
   const brands=Array.from({length:55},(_,i)=>({keyword:'word'+i,region:'TH',ignored:i===54,
     id:String(9007199254741000n+BigInt(i)),source:'AI 提炼',occurrences:i===54?101:4,updated_at:i===0?12:1}));

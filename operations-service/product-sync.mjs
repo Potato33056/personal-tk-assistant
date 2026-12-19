@@ -34,10 +34,13 @@ export const productSchema=`
   );
   CREATE UNIQUE INDEX IF NOT EXISTS operations_keyword_self ON operations_keywords(lower(keyword))
     WHERE audience='self' AND removed_at IS NULL;
+  ALTER TABLE operations_keywords ADD COLUMN IF NOT EXISTS audit_by_username text;
+  ALTER TABLE operations_keywords ADD COLUMN IF NOT EXISTS audit_note text;
   CREATE TABLE IF NOT EXISTS operations_brands (
     id bigserial PRIMARY KEY, keyword text NOT NULL, region text, source text, occurrences integer,
     reason text NOT NULL, evidence text, ignored boolean NOT NULL
   );
+  ALTER TABLE operations_brands ADD COLUMN IF NOT EXISTS evidence_countries text[];
 `;
 
 const hour=3600000;

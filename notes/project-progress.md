@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-19 · 总表 32。** [词库与品牌判罚依据](operations-same-account-handoff.md#ops-library-evidence)在新建模拟库中保留本人词的审核说明和判罚国家。未明确范围的记录不再遮挡同名分国词。原站全局审核和提取规则仍待核实。
+
 **2026-12-19 · 总表 29。** [首页首次使用](operations-same-account-handoff.md#ops-first-use-complete)核到首家模拟店。空店商品页可回到演示，取消绑定不会写店。正式下载地址和浏览器人工安装仍见[发布验收](ui-acceptance-checklist.md#ops-install-release)。
 
 **2026-12-19 · 总表 30。** [商品同步预检](operations-same-account-handoff.md#ops-preflight-timing)用原版函数区分空结果和请求异常。读取手动任务时换账号、授权或站点会终止原先的预检。

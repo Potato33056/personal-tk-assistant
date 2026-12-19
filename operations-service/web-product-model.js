@@ -129,23 +129,25 @@ const brandKey=row=>String(row.normalized||row.keyword||'').toLowerCase();
 // The local brand library accepts both its null global region and the
 // explicit wildcard. A missing field cannot establish a ticket's coverage.
 export const globalBrand=row=>row.region===null||row.region==='*';
-const brandCountry=row=>globalBrand(row)||!row.region?'global':row.region;
+export const brandCountry=row=>globalBrand(row)?'global':
+  typeof row.region==='string'&&/^[A-Z]{2}$/.test(row.region)?row.region:null;
+export const brandStatus=row=>row.ignored?'ignored':brandCountry(row)?'active':null;
 const hasBrandEvidence=row=>manualBrand(row)||row.occurrences>0;
 
 // Coverage belongs to the library view, not to the evidence used for a
 // product. Filtering to one country must not bring a covered term back.
 function brandLibrary(brands,view,paginate) {
-  const global=new Set(brands.filter(b=>!b.ignored&&brandCountry(b)==='global'&&hasBrandEvidence(b)).map(brandKey));
+  const global=new Set(brands.filter(b=>!b.ignored&&globalBrand(b)&&hasBrandEvidence(b)).map(brandKey));
   const eligible=brands.filter(b=>(b.ignored||hasBrandEvidence(b)||(!b.source&&b.occurrences==null))&&
-    (brandCountry(b)==='global'||!global.has(brandKey(b))));
+    (!brandCountry(b)||globalBrand(b)||!global.has(brandKey(b))));
   const counts=new Map();
   for(const b of eligible) {
     const region=brandCountry(b);
-    if(region!=='global')counts.set(region,(counts.get(region)||0)+1);
+    if(region&&region!=='global')counts.set(region,(counts.get(region)||0)+1);
   }
   const regions=[...counts.keys()].sort((a,b)=>counts.get(b)-counts.get(a));
   const term=String(view.keyword||'').trim().slice(0,80).toLowerCase();
-  const rows=eligible.filter(b=>(!['active','ignored'].includes(view.status)||(view.status==='ignored')===b.ignored)&&
+  const rows=eligible.filter(b=>(!['active','ignored'].includes(view.status)||view.status===brandStatus(b))&&
     (!view.region||view.region===brandCountry(b))&&has(term,[b.keyword,b.normalized]));
   const explicit=view.sort==='occurrences';
   const direction=explicit&&view.direction==='asc'?1:-1;

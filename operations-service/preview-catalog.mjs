@@ -39,13 +39,13 @@ export async function seedPreviewCatalog(tx,origin,username,keys,now) {
       VALUES ($1,1,'local-sample',$2,$3,$4,'full',$5,$6,$7)`,
       [key,'preview-'+key,binding.binding_key,active,completedAt,incomplete?null:completedAt,completedAt]);
   }
-  for(const {keyword,reason,audience,audit,updated_at} of catalog.keywords){
-    await tx.query(`INSERT INTO operations_keywords(keyword,reason,audience,audit,created_by,updated_at)
-      VALUES ($1,$2,$3,$4,$5,$6)`,[keyword,reason,audience,audit,username,updated_at]);
+  for(const {keyword,reason,audience,audit,updated_at,audit_by_username,audit_note} of catalog.keywords){
+    await tx.query(`INSERT INTO operations_keywords(keyword,reason,audience,audit,created_by,updated_at,audit_by_username,audit_note)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,[keyword,reason,audience,audit,username,updated_at,audit_by_username,audit_note]);
   }
-  for(const {keyword,region,source,occurrences,reason,ignored} of catalog.brands){
-    await tx.query(`INSERT INTO operations_brands(keyword,region,source,occurrences,reason,ignored)
-      VALUES ($1,$2,$3,$4,$5,$6)`,[keyword,region,source,occurrences,reason,ignored]);
+  for(const {keyword,region,source,occurrences,reason,ignored,reason_tags} of catalog.brands){
+    await tx.query(`INSERT INTO operations_brands(keyword,region,source,occurrences,reason,ignored,evidence_countries)
+      VALUES ($1,$2,$3,$4,$5,$6,$7)`,[keyword,region,source,occurrences,reason,ignored,reason_tags?.countries??null]);
   }
   const products=[],evidence=[];
   for(const p of catalog.products){

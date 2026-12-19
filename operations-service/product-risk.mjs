@@ -1,6 +1,6 @@
 import {PRODUCT_FP_ALGO,productImageAddress} from '../src/operations-product-fingerprint.js';
 import {infringementKey,matchesTkCheckTarget,parseInfringementReceipt} from '../src/operations-infringement-result.js';
-import {catalogView,riskTotals,penaltyProductsFor,keywordStatus,identicalProductWarning,globalBrand} from './web-product-model.js';
+import {catalogView,riskTotals,penaltyProductsFor,keywordStatus,identicalProductWarning,brandCountry} from './web-product-model.js';
 import {productFlags} from './product-sync.mjs';
 
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
@@ -12,17 +12,31 @@ const allowedReasons=new Set(['知识产权','商品安全','禁限售']);
 const active=`EXISTS(SELECT 1 FROM operations_binding_sites link JOIN operations_bindings grant_row USING(binding_key)
   WHERE link.shop_key=s.shop_key AND NOT grant_row.revoked)`;
 
-async function keywords(db) {
+async function keywords(db,details=false) {
+  // Review text is for the owner's library. Keep it out of shared results,
+  // stale statuses and the product matching query.
+  const review=details?`CASE WHEN created_by=owner.username AND audience='global' AND audit='approved'
+      THEN audit_by_username END AS audit_by_username,
+    CASE WHEN created_by=owner.username AND audience='global' AND audit='rejected'
+      THEN audit_note END AS audit_note,`:'';
   return (await db.query(`SELECT id::text,keyword,reason,audience,audit,created_by,updated_at,
-    created_by=owner.username AS is_mine FROM operations_keywords
+    ${review} created_by=owner.username AS is_mine FROM operations_keywords
     LEFT JOIN (SELECT username FROM operations_owner WHERE singleton=1) AS owner ON TRUE
     WHERE removed_at IS NULL AND (created_by=owner.username
       OR (audience='global' AND audit='approved')) ORDER BY updated_at DESC,id DESC`)).rows
     .map(row=>({...row,updated_at:Number(row.updated_at),can_delete:row.is_mine===true&&row.audience==='self'}));
 }
-async function brands(db) {
-  return (await db.query(`SELECT id::text,keyword,region,source,occurrences,reason,evidence,ignored FROM operations_brands
-    ORDER BY ignored,occurrences DESC NULLS LAST,id`)).rows;
+async function brands(db,details=false) {
+  const {rows}=await db.query(`SELECT id::text,keyword,region,source,occurrences,reason,evidence,ignored
+    ${details?',evidence_countries':''} FROM operations_brands ORDER BY ignored,occurrences DESC NULLS LAST,id`);
+  if(!details)return rows;
+  return rows.map(({evidence_countries,...row})=>{
+    if(Array.isArray(evidence_countries)){
+      const countries=evidence_countries.filter(c=>typeof c==='string'&&/^[A-Z]{2}$/.test(c));
+      row.reason_tags={countries:[...new Set(countries)]};
+    }
+    return row;
+  });
 }
 
 // The service has one owner. Never turn a personal entry into a global submission.
@@ -67,7 +81,7 @@ function ticket(row,brandHits) {
   if(entry.brand) {
     // The ticket's country is evidence, not the coverage of the matched term.
     // A historical sample can outlive its entry or match two current entries.
-    const scopes=new Set(brandHits.filter(b=>b.keyword===entry.brand).map(b=>globalBrand(b)?'global':b.region));
+    const scopes=new Set(brandHits.filter(b=>b.keyword===entry.brand).map(brandCountry));
     const [scope]=scopes;
     if(scopes.size===1 && (scope==='global'||/^[A-Z]{2}$/.test(scope)))entry.brand_scope=scope;
   }
@@ -140,7 +154,11 @@ export function productRisk(row,terms,marks) {
   const own=ownPenalty(row)||details[0]||row.references?.[0];
   const penalty=own ?
     {record_id:own.record_id,category:clean(own.category),reason:clean(own.reason),punishment:clean(own.punishment)}:null;
-  const brandHits=marks.filter(b=>!b.ignored && (globalBrand(b)||!b.region||b.region===region) && b.keyword && title.includes(b.keyword));
+  const brandHits=marks.filter(b=>{
+    if(b.ignored||!b.keyword||!title.includes(b.keyword))return false;
+    const country=brandCountry(b);
+    return country==='global'||(country!==null&&country===region);
+  });
   const samples=(Array.isArray(e.samples)?e.samples:[]).map(r=>ticket(r,brandHits)).filter(Boolean);
   const wordHits=terms.filter(k=>k.keyword && title.includes(k.keyword) && keywordStatus(k).active);
   const check=e.check;
@@ -280,8 +298,8 @@ export async function webRiskCounts(db,visible,source) {
 }
 
 export async function productPage(db,view,source) {
-  if(view?.page==='keywords')return catalogView({keywords:await keywords(db)},view);
-  if(view?.page==='penalty-library')return catalogView({brands:await brands(db)},view);
+  if(view?.page==='keywords')return catalogView({keywords:await keywords(db,true)},view);
+  if(view?.page==='penalty-library')return catalogView({brands:await brands(db,true)},view);
   if(view?.page!=='products')fail(400,'请指定商品页面。');
   return catalogView(await inventory(db,{includeRemarks:true,source}),view);
 }
