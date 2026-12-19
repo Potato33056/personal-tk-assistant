@@ -4,6 +4,7 @@ import {healthSyncBatches, operationsShopKey} from '../src/operations-model.js';
 import {createPenaltyFlow} from '../src/operations-penalty-flow.js';
 import {fixture} from './acceptance-fixture.mjs';
 import {productPage} from './product-risk.mjs';
+import {penaltyLookup,penaltyNavigation} from './web-product-model.js';
 
 const origin='http://127.0.0.1:18441';
 const shop={sellerId:'9007199254740993101',bindingKey:'9007199254740994101SG',region:'SG',
@@ -181,6 +182,56 @@ test('73: confirmed list after a saved sync, one product under two tickets, no c
   assert.doesNotMatch(JSON.stringify([...journal]),/旧款|托盘|新款|credential/);
   await f.restart();
   assert.deepEqual((await website()).shops.find(s=>s.key===key).penaltyProducts,links);
+});
+
+test('163: confirmed ticket and product pairs are visible before media or the first catalog, once per product',async t=>{
+  const {f,save,website,web,send,connection,flow,calls}=await setup(t);
+  const page=async(extra={})=>(await f.request('products',web,{page:'products',penalized:'1',include:'1',...extra})).data;
+  assert.equal((await page()).total,0);
+  await save(sister);
+  const job=await save();
+  const first=await page();
+  assert.equal(first.total,2);
+  assert.deepEqual(first.visible.map(p=>p.product_id).sort(),[one,two]);
+  assert.equal((await page({shop:operationsShopKey(sister)})).total,0);
+  assert.equal((await page({include:''})).total,0);
+  assert.equal((await page({tab:'all'})).total,0);
+  assert.ok(first.visible.every(p=>p.key===key && p.removed===null && !p.catalog && p.level===null &&
+    p.detected_at===null && !p.title && !p.image_url && p.penalty.record_id===a && p.penalty.reason==='模拟一'));
+  assert.deepEqual([first.totals.live,first.totals.removed,first.totals.detected],[null,null,null]);
+  const site=async()=>(await website()).shops.find(s=>s.key===key);
+  const before=await site();
+  assert.deepEqual(penaltyNavigation(before,first.visible[0]),{record:a,searchable:true});
+  const links=penaltyLookup(before).byRecord;
+  assert.deepEqual(links.get(a).map(p=>p.product_id).sort(),[one,two]);
+  assert.deepEqual(links.get(b).map(p=>p.product_id),[one]);
+  assert.ok(!links.has(c));
+  assert.doesNotMatch(JSON.stringify(await send('overview')),/penaltyReferences|penaltyProducts|9800000000000000001/);
+  assert.deepEqual(calls,[]);
+  await flow().after(connection,bound,job);
+  const after=penaltyLookup(await site()).byRecord;
+  assert.deepEqual(after.get(a).map(p=>p.title).sort(),['托盘','旧款 茶杯'].sort());
+  assert.deepEqual(after.get(b).map(p=>p.title),['新款 茶杯']);
+  assert.equal((await page()).total,2);
+});
+
+test('163: only the current verified grant and unique tickets can contribute references without media',async t=>{
+  const {f,save,website,web,send}=await setup(t);
+  const page=async()=>(await f.request('products',web,{page:'products',penalized:'1',include:'1'})).data;
+  // The current device rejects duplicates. Reproduce an older stored snapshot.
+  const legacy={violations:{attempt:'complete',complete:true,total:2,records:[{record_id:a},{record_id:a}]}};
+  await f.db.query('UPDATE operations_shops SET snapshot=$1 WHERE shop_key=$2',[JSON.stringify(legacy),key]);
+  assert.equal((await page()).total,0);
+  await save();
+  assert.equal((await page()).total,2);
+  await f.restart();
+  assert.equal((await page()).total,2);
+  await save(shop,{...snapshot,violations:{complete:true,total:1,records:[{record_id:b}]}});
+  const last=await page();
+  assert.deepEqual(last.visible.map(p=>[p.product_id,p.penalty.record_id]),[[one,b]]);
+  assert.equal(penaltyLookup((await website()).shops.find(s=>s.key===key)).byRecord.size,1);
+  await send('shops/bind',{shop:{...shop,bindingKey:'9111111111111111111SG'}});
+  assert.equal((await page()).total,0);
 });
 
 test('73: scope, payload, new sync, ignore and health changes fence delayed receipts',async t=>{

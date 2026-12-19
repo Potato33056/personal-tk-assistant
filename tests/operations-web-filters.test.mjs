@@ -62,6 +62,9 @@ test('165/172 product lookup uses same-site tickets, also for older snapshots wi
   assert.equal(search({shop:b.key}).total,0);
   assert.equal(search({shop:'101'}).total,0);
   assert.deepEqual(ids(search({shop:b.key,keyword:'666'})),['a']);
+  const c=shop('102',{violations:[{record_id:'110'},{record_id:'111',product_id:'555'}],
+    penaltyReferences:[{record_id:'110',product_id},{record_id:'111',product_id}]});
+  assert.deepEqual(ids(scope([b,c],'violations',{keyword:product_id})),['110']);
 });
 
 test('full shop keys select the exact origin and plain seller IDs must be unambiguous', () => {

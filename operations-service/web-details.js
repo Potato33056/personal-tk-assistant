@@ -392,7 +392,7 @@ export function handleDetails(host,scope,button) {
   if (opsRecord) {
     const record = records(shop,'violations').find(r=>String(r.record_id) === opsRecord);
     if (record) {
-      const products=shop.penaltyProducts?.length?penaltyLookup(shop).byRecord.get(record.record_id)||[]:[];
+      const products=penaltyLookup(shop).byRecord.get(record.record_id)||[];
       const dialog = openDialog(host,button,'违规详情',violation(shop,record,scope,products),'violation');
       suggestionContent(dialog.querySelector('.web-advice'),record.suggestion || '');
       for(const zoom of dialog.querySelectorAll('[data-penalty-image]')) {

@@ -1,7 +1,7 @@
 // Isolated local fixture only. Missing lists and seller responses are inputs to
 // the test. Neither the website nor a device can create targets or raw replies.
 import {randomBytes} from 'node:crypto';
-import {planPenaltyDetails,parsePenaltyDetail} from '../src/operations-penalty-details.js';
+import {penaltyPair,planPenaltyDetails,parsePenaltyDetail} from '../src/operations-penalty-details.js';
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
 
 const reject=(status=409)=>{throw Object.assign(new Error('补查记录或店铺授权已变化，请核对当前店铺。'),{status});};
@@ -59,14 +59,46 @@ async function saveItem(tx,job,item) {
 
 export function createPenaltySamples(samples,now) {
   const templates=structuredClone(samples),jobs=new Map();
+  const bySite=new Map();
+  for(const t of templates)if(typeof t?.key==='string' && t.key)
+    bySite.set(t.key,bySite.has(t.key)?null:t);
+  // These server-supplied pairs are already known before a detail query.
+  // A fetch limit only applies to the missing media, never the known pairs.
+  async function references(db) {
+    if(!bySite.size)return [];
+    const {rows}=await db.query(`SELECT s.shop_key,g.binding_key,s.snapshot->'violations' AS violations,
+      count(*) OVER (PARTITION BY s.shop_key) AS grants
+      FROM operations_shops s JOIN operations_binding_sites l USING(shop_key)
+      JOIN operations_bindings g USING(binding_key)
+      WHERE s.shop_key=ANY($1::text[]) AND NOT g.revoked`,[[...bySite.keys()]]);
+    const result=[];
+    for(const {shop_key:key,binding_key,violations,grants} of rows) {
+      const template=bySite.get(key);
+      if(!template||template.bindingKey!==binding_key||Number(grants)!==1)continue;
+      const scope=eligible(template,{violations});
+      if(!scope)continue;
+      const seen=new Set();
+      for(const r of scope.input.records){
+        const ref=penaltyPair(r);
+        if(!ref)continue;
+        const {recordId:record_id,productId:product_id}=ref;
+        const id=pair(record_id,product_id);
+        if(seen.has(id))continue;
+        seen.add(id);
+        const ticket=scope.tickets.get(record_id);
+        result.push({key,record_id,product_id,reason:ticket.reason,punishment:ticket.punishment});
+      }
+    }
+    return result;
+  }
   function invalidate(keys) {
     for(const [token,job] of jobs)if(!keys||keys.includes(job.key))jobs.delete(token);
   }
   function offer({key,sequence,snapshot,deviceDigest}) {
-    const matches=templates.filter(t=>t?.key===key);
-    if(matches.length!==1)return;
+    const template=bySite.get(key);
+    if(!template)return;
     invalidate([key]);
-    const template=matches[0],scope=eligible(template,snapshot);
+    const scope=eligible(template,snapshot);
     if(!scope)return;
     const token=randomBytes(24).toString('hex');
     jobs.set(token,{...scope,template,key,sequence,deviceDigest,matches:new Map(),read:new Set(),processed:new Set()});
@@ -136,5 +168,5 @@ export function createPenaltySamples(samples,now) {
     for(const [id,p] of job.matches)if(ids.has(p.product_id))job.processed.add(id);
     return {ok:true,code:0,data:{written}};
   }
-  return {offer,run,invalidate};
+  return {offer,run,invalidate,references};
 }

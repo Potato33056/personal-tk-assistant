@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-19 · 总表 30、32、33。** [自店判罚](operations-same-account-handoff.md#ops-penalty-list)在有明确工单和商品关系时先显示商品号，图文随后补齐，不要求先同步在售清单。原站清单来源待核。
+
 **2026-12-19 · 总表 33。** [网页和只读查询](operations-same-account-handoff.md#ops-read-evidence)已统一工单与商品的关联，补验待办、健康排序与同步时间。第 113～116 批共核对 19 个未结项和 4 个关联项。完成 146/206，长测留到最后。
 
 **2026-12-19 · 总表 33。** [多窗口发布记录和排期](operations-same-account-handoff.md#ops-publish-history)在模拟删除和取消后拦截旧列表，重连后须按当前账号操作。仅本机验证。完成 146/206。

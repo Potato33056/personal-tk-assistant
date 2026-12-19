@@ -237,9 +237,13 @@ test('125/163/172 owner sees only verified products per site and ticket before s
     {record_id,product_id:ids[2],title:null,image_url}];
   const before=await current();
   assert.deepEqual(before.penaltyProducts,expected);
+  // No usable photo or title on this confirmed pair. The number is
+  // available to the website but cannot be replaced by a catalog photo.
+  assert.deepEqual(before.penaltyReferences,[{record_id,product_id:ids[6]}]);
+  assert.doesNotMatch(JSON.stringify(before),/http:\/\/p\.tiktokcdn/);
   assert.equal(before.productRisk,undefined);
   assert.deepEqual(before.snapshot,snapshot);
-  assert.doesNotMatch(JSON.stringify(await send('overview')),/penaltyProducts|原题|同号|他店样本/);
+  assert.doesNotMatch(JSON.stringify(await send('overview')),/penaltyProducts|penaltyReferences|原题|同号|他店样本/);
   const task=await start(1),items=[{...product(1),title:'改名后的新标题'}];
   await upload(task,items);
   await complete(task,items);

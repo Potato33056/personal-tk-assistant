@@ -158,7 +158,7 @@ function filterViolations(metrics, view, now, demo) {
     if(shopMatches.get(shop))return true;
     if(contains(term, [r.type, r.violation_type, r.reason, r.product_id, r.record_id]) ||
         contains(term,[violationCategory(r)]))return true;
-    if(r.product_id || !shop.penaltyProducts?.length)return false;
+    if(r.product_id || !(shop.penaltyProducts?.length||shop.penaltyReferences?.length))return false;
     if(!matches.has(shop))matches.set(shop,penaltyLookup(shop).byRecord);
     return matches.get(shop).get(r.record_id)?.some(p=>contains(term,[p.product_id]));
   });

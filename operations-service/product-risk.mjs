@@ -137,7 +137,7 @@ export function productRisk(row,terms,marks) {
   const title=clean(item?.title||e.title);
   const removed=item?row.removed:typeof e.removed==='boolean'?e.removed:null;
   const details=savedPenaltyLinks(row);
-  const own=ownPenalty(row)||details[0];
+  const own=ownPenalty(row)||details[0]||row.references?.[0];
   const penalty=own ?
     {record_id:own.record_id,category:clean(own.category),reason:clean(own.reason),punishment:clean(own.punishment)}:null;
   const brandHits=marks.filter(b=>!b.ignored && (globalBrand(b)||!b.region||b.region===region) && b.keyword && title.includes(b.keyword));
@@ -196,7 +196,7 @@ export function applyIdenticalWarnings(products) {
 
 // Trusted evidence can only come from a separate verified source. No plugin,
 // website form or unclassified violation can manufacture detection results.
-async function inventory(db,{summary=false,full=false,includeRemarks=false}={}) {
+async function inventory(db,{summary=false,full=false,includeRemarks=false,source}={}) {
   const {rows:sites}=await db.query(`SELECT s.shop_key AS key,s.region, r.last_complete,r.completed_at,
     ${includeRemarks?'s.web_remark,':''}
     NOT EXISTS(SELECT 1 FROM operations_binding_sites l JOIN operations_bindings g USING(binding_key)
@@ -207,14 +207,32 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false}={}) 
   const [terms,marks]=await Promise.all([keywords(db),brands(db)]);
   const keys=sites.map(s=>s.key);
   // A home refresh with no terms or AI sources need only read known evidence.
-  const onlyEvidence=summary&&!full&&!terms.length&&!marks.length;
+  const references=source?await source.references(db):[];
+  const onlyEvidence=summary&&!full&&!terms.length&&!marks.length&&!references.length;
   const {rows}=await db.query(`SELECT s.shop_key,s.region,s.seller_id,s.origin,coalesce(p.product_id,e.product_id) AS product_id,
     p.item,p.removed,e.evidence FROM operations_products p FULL JOIN operations_product_evidence e
     ON p.shop_key=e.shop_key AND p.product_id=e.product_id
     JOIN operations_shops s ON s.shop_key=coalesce(p.shop_key,e.shop_key)
     WHERE s.shop_key=ANY($1::text[]) AND ${active}
     ${onlyEvidence?'AND e.product_id IS NOT NULL':''} ORDER BY s.shop_key,coalesce(p.product_id,e.product_id)`,[keys]);
-  if(onlyEvidence && rows.some(r=>r.evidence?.ai===true||r.evidence?.check))return inventory(db,{summary:true,full:true});
+  if(onlyEvidence && rows.some(r=>r.evidence?.ai===true||r.evidence?.check))return inventory(db,{summary:true,full:true,source});
+  // A site may have confirmed penalties before its first inventory. Do
+  // not turn those into listings, scan results, or inferred availability.
+  if(references.length) {
+    const sitesByKey=new Map(sites.map(s=>[s.key,s]));
+    const index=new Map(rows.map(r=>[r.shop_key+'/'+r.product_id,r]));
+    for(const reference of references) {
+      const {key,product_id}=reference,site=sitesByKey.get(key);
+      if(!site)continue;
+      const id=key+'/'+product_id;
+      if(!index.has(id)){
+        const row={shop_key:key,region:site.region,product_id};
+        rows.push(row);
+        index.set(id,row);
+      }
+      (index.get(id).references??=[]).push(reference);
+    }
+  }
   const products=applyIdenticalWarnings(rows.map(r=>{
     const product=productRisk(r,terms,marks);
     if(summary&&product.penalty) {
@@ -228,6 +246,8 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false}={}) 
       // Never use a changed listing or an unrelated comparison as its media.
       product.ticketLinks=savedPenaltyLinks(r).map(p=>({key:p.key,product_id:p.product_id,penalty:{
         record_id:p.record_id,title:clean(p.title).replace(/\s+/g,' ').slice(0,500),image_url:image(p.image_url)}}));
+      for(const {key,product_id,record_id} of r.references||[])
+        product.ticketLinks.push({key,product_id,penalty:{record_id}});
     }
     return product;
   }));
@@ -239,8 +259,8 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false}={}) 
     completedAt:Number(s.last_complete)||null,incomplete:!!s.started_at&&!s.completed_at&&!s.cancelled,tooMany:s.quantity>9999}))};
 }
 
-export async function webRiskCounts(db,visible) {
-  const {products,sites}=await inventory(db,{summary:true});
+export async function webRiskCounts(db,visible,source) {
+  const {products,sites}=await inventory(db,{summary:true,source});
   const completed=new Map(sites.map(s=>[s.key,s.completedAt]));
   for(const shop of visible)if(completed.get(shop.key))shop.productSyncedAt=completed.get(shop.key);
   const grouped=new Map();
@@ -252,19 +272,21 @@ export async function webRiskCounts(db,visible) {
     const site=grouped.get(shop.key);
     const {live,penalized,removed,detected}=riskTotals(site);
     if(live!=null||detected!=null)shop.productRisk={live,penalized,removed,detected};
-    const linked=penaltyProductsFor(shop,site.flatMap(p=>p.ticketLinks?.length?[...p.ticketLinks,p]:[p]));
+    const references=[];
+    const linked=penaltyProductsFor(shop,site.flatMap(p=>p.ticketLinks?.length?[...p.ticketLinks,p]:[p]),{references});
+    if(references.length)shop.penaltyReferences=references;
     if(linked.length)shop.penaltyProducts=linked;
   }
 }
 
-export async function productPage(db,view) {
+export async function productPage(db,view,source) {
   if(view?.page==='keywords')return catalogView({keywords:await keywords(db)},view);
   if(view?.page==='penalty-library')return catalogView({brands:await brands(db)},view);
   if(view?.page!=='products')fail(400,'请指定商品页面。');
-  return catalogView(await inventory(db,{includeRemarks:true}),view);
+  return catalogView(await inventory(db,{includeRemarks:true,source}),view);
 }
 
-export async function badgeRows(db,input,{statusOnly=false}={}) {
+export async function badgeRows(db,input,{statusOnly=false,source}={}) {
   const {key,bindingKey}=input||{};
   const none={enabled:false,products:[],detected_at:null};
   if(typeof key!=='string'||typeof bindingKey!=='string'||!(await productFlags(db)).risk_badges_enabled)return none;
@@ -272,7 +294,7 @@ export async function badgeRows(db,input,{statusOnly=false}={}) {
     WHERE shop_key=$1 AND NOT revoked`,[key]);
   if(rows.length!==1||rows[0].binding_key!==bindingKey)return none;
   if(statusOnly)return {enabled:true};
-  const site=(await inventory(db)).products.filter(p=>p.key===key);
+  const site=(await inventory(db,{source})).products.filter(p=>p.key===key);
   return {enabled:true,detected_at:riskTotals(site).last,products:site.filter(p=>p.risk&&p.removed!=null)
     .map(p=>({product_id:p.product_id,level:p.level,removed:p.removed,
       reasons:[...(p.penalty?['已被平台判罚',p.penalty.reason]:[]),...p.reasons].filter(Boolean)}))};

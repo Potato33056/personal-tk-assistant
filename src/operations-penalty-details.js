@@ -6,6 +6,11 @@ import {isRateLimited} from './shop-health-adapter.js';
 const id = value => typeof value === 'string' ? value : Number.isSafeInteger(value) ? String(value) : '';
 const list = value => Array.isArray(value) ? value : [];
 
+export function penaltyPair(row) {
+  const recordId = id(row?.record_id || ''), productId = id(row?.product_id);
+  return /^\d{1,32}$/.test(recordId) && /^\d{6,32}$/.test(productId) ? {recordId,productId} : null;
+}
+
 export function planPenaltyDetails(missing, {scope, recentProductIds = new Set()} = {}) {
   if (!scope || missing?.enabled === false || !Array.isArray(missing?.records)) return null;
   const limit = Number(missing.query_limit);
@@ -14,8 +19,9 @@ export function planPenaltyDetails(missing, {scope, recentProductIds = new Set()
   const gapMs = Number.isFinite(gap) && gap > 0 ? Math.min(60000, Math.max(1000, gap)) : 3000;
   const groups = new Map();
   for (const row of missing.records) {
-    const recordId = id(row?.record_id || ''), productId = id(row?.product_id);
-    if (!/^\d{1,32}$/.test(recordId) || !/^\d{6,32}$/.test(productId) || recentProductIds.has(productId)) continue;
+    const pair = penaltyPair(row);
+    if (!pair || recentProductIds.has(pair.productId)) continue;
+    const {recordId, productId} = pair;
     if (!groups.has(recordId)) {
       if (groups.size >= maxRecords) continue;
       groups.set(recordId, new Set());

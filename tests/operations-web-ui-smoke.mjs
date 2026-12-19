@@ -72,6 +72,10 @@ first.penaltyProducts=[
   {record_id:duplicateViolation,product_id:'9900112233445566779',title:'<img src="/must-not-load"> '+ 'x'.repeat(72),image_url:null},
   {record_id:'7512300100000000002',product_id:'9900112233445566780',title:null,image_url:penaltyImage}
 ];
+first.penaltyReferences=[
+  {record_id:duplicateViolation,product_id:'9900112233445566778'},
+  {record_id:duplicateViolation,product_id:'9900112233445566781'}
+];
 const second = shop('滨海青石家居', 'MX', duplicateSeller, 208, {
   violations: [violation('规格缺项', '墨西哥店容量规格缺失', 15, {
     suggestion:'<p>请<strong>检查容量</strong></p><ol><li>更新说明</li></ol><img src="/must-not-load"><script>throw Error()</script>'
@@ -2694,7 +2698,8 @@ try {
   await shown(activeDialog().getByText('泰国店颜色描述缺失'));
   assert.equal(await activeDialog().getByText('墨西哥店容量规格缺失').count(), 0);
   assert.deepEqual(await activeDialog().locator('.penalty-items small').allTextContents(),
-    ['商品 ID 9900112233445566778','商品 ID 9900112233445566779']);
+    ['商品 ID 9900112233445566778','商品 ID 9900112233445566779','商品 ID 9900112233445566781']);
+  assert.equal(await activeDialog().locator('.penalty-items article').last().locator('button,b,img').count(),0);
   assert.equal(await activeDialog().locator('.penalty-items img').count(),1);
   assert.match(await activeDialog().locator('.penalty-items b').last().innerText(),/^<img/);
   await page.waitForFunction(()=>document.querySelector('.penalty-items img')?.naturalWidth>0);

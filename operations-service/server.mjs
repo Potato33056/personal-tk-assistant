@@ -121,7 +121,7 @@ async function linkSite(tx, bindingKey, shopKey) {
   await tx.query('UPDATE operations_bindings SET revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
 }
 
-async function overview(db, fixtureMode, web, at,markers=false) {
+async function overview(db, fixtureMode, web, at,markers=false,penalty) {
   const {rows} = await db.query(`SELECT o.health_enabled,
     (SELECT json_agg(s ORDER BY s.bound_at, s.shop_key) FROM (
       SELECT shop_key, seller_id, region, origin, name, bound_at, ignored, snapshot,
@@ -172,7 +172,7 @@ async function overview(db, fixtureMode, web, at,markers=false) {
     }
     return [item];
   });
-  if(web && visible.length)await webRiskCounts(db,visible);
+  if(web && visible.length)await webRiskCounts(db,visible,penalty);
   // Retain the plugin's account scope and the website's read-only history.
   // Only the website's operational total excludes shelved grants.
   const included=web ? visible.filter(s=>!s.shelved) : visible;
@@ -645,7 +645,7 @@ export async function createOperationsService({db, webOrigin, username, password
           return await replyRead({healthEnabled:(await findOwner()).health_enabled});
         }
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
-          const result=await overview(db, fixtureMode, !deviceRoute, now(),localMarkers&&!deviceRoute);
+          const result=await overview(db, fixtureMode, !deviceRoute, now(),localMarkers&&!deviceRoute,penalty);
           if(localPublishing&&!deviceRoute)result.publishingSample=true;
           if(localCsv&&!deviceRoute&&result.bindings?.length)result.csvSample=true;
           if(sheetSites&&!deviceRoute&&result.shops.length&&result.bindings?.every(b=>b.manageable)) {
@@ -779,10 +779,10 @@ export async function createOperationsService({db, webOrigin, username, password
         return json(200,result);
       }
       if(pathname==='/api/v1/products'){
-        const result=productPage(db,input);
+        const result=productPage(db,input,penalty);
         return await replyRead(localSuite&&input?.page==='products'?result.then(previewCatalog):result,input?.page!=='keywords');
       }
-      if(pathname==='/api/v1/device/products/risks')return await replyRead(badgeRows(db,input),input?.key);
+      if(pathname==='/api/v1/device/products/risks')return await replyRead(badgeRows(db,input,{source:penalty}),input?.key);
       if(/^\/api\/v1\/keywords\/(add|remove|import)$/.test(pathname)){
         return json(200,await saveWithSession(tx=>changeKeyword(tx,pathname.split('/').pop(),input,now)));
       }

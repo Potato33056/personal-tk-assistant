@@ -66,14 +66,22 @@ export function penaltyLookup(shop) {
   for(const ticket of tickets.values()) {
     if(typeof ticket?.product_id==='string'&&ticket.product_id)productIds.add(ticket.product_id);
   }
-  for(const link of Array.isArray(shop.penaltyProducts)?shop.penaltyProducts:[]) {
-    if(typeof link?.product_id!=='string')continue;
+  // Earlier web snapshots contain media links only. Known pairs carry no
+  // title or image and must never displace a verified detail for the pair.
+  const seen=new Set();
+  function include(link,reference) {
+    if(typeof link?.product_id!=='string')return;
     const id=linkedPenaltyId(shop,{key:shop.key,product_id:link.product_id,penalty:link},tickets);
-    if(!id)continue;
+    if(!id||seen.has(id+'/'+link.product_id))return;
+    // An ID-only reference cannot add to the ticket's own ID or supply media.
+    if(reference && (tickets.get(id).product_id || !/^\d{1,32}$/.test(id) || !/^\d{6,32}$/.test(link.product_id)))return;
+    seen.add(id+'/'+link.product_id);
     productIds.add(link.product_id);
     if(!byRecord.has(id))byRecord.set(id,[]);
-    byRecord.get(id).push(link);
+    byRecord.get(id).push(reference?{record_id:id,product_id:link.product_id}:link);
   }
+  if(Array.isArray(shop.penaltyProducts))for(const p of shop.penaltyProducts)include(p,false);
+  if(Array.isArray(shop.penaltyReferences))for(const ref of shop.penaltyReferences)include(ref,true);
   return {tickets,productIds,byRecord};
 }
 
@@ -87,8 +95,8 @@ export function penaltyNavigation(shop,product,lookups=new Map()) {
   const {tickets,productIds}=lookups.get(shop);
   return {record:linkedPenaltyId(shop,product,tickets),searchable:productIds.has(product_id)};
 }
-export function penaltyProductsFor(shop,products,{demo=false}={}) {
-  const index=penaltyRecords(shop),seen=new Set(),links=[];
+export function penaltyProductsFor(shop,products,{demo=false,references}={}) {
+  const index=penaltyRecords(shop),seen=new Set(),links=[],pending=new Map();
   if(!index.size)return links;
   for(const p of products) {
     const record_id=linkedPenaltyId(shop,p,index);
@@ -99,11 +107,16 @@ export function penaltyProductsFor(shop,products,{demo=false}={}) {
     if(seen.has(pair))continue;
     // Live catalog titles, images and comparison samples are not evidence.
     const {title,image_url}=demo?p:p.penalty;
-    if(!title&&!image_url&&!demo)continue;
+    if(!title&&!image_url&&!demo) {
+      if(references)pending.set(pair,{record_id,product_id});
+      continue;
+    }
+    pending.delete(pair);
     seen.add(pair);
     links.push({record_id,product_id,title:title||null,image_url:image_url||null,
       ...(demo?{illustration:p.illustration}:{})});
   }
+  for(const ref of pending.values())references.push(ref);
   return links;
 }
 
