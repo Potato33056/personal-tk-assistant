@@ -1,5 +1,9 @@
 # Business Preconditions
 
+## Internal use across the project
+
+Follow the [internal-use rules](../../../CONTRIBUTING.md#internal-use) in the extension, product workbench, operations website and service. Add a blocking check only for a concrete failure. Keep optional data optional and allow scoped partial reads and exports. Continue independent rows after an isolated failure. Report failures together, retain unresolved writes and check receipts before retrying. Preserve authorization, account and shop scope, financial accuracy and explicit confirmation of irreversible or live actions. Avoid speculative roles, quota gates and duplicate prompts. Document approved local rules separately from verified original behavior and live acceptance.
+
 ## Scope / Trigger
 
 Apply to any new disabled control, early return, throw, region/type list, size/count cap or data-read prerequisite in implemented workflows.
