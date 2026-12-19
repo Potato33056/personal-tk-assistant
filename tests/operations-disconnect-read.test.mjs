@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {fixture} from '../operations-service/acceptance-fixture.mjs';
 
 const th='sample-orbit-th',us='sample-orbit-us';
@@ -100,4 +101,44 @@ test('182/193/194: failed disconnect does not discard a valid read, and expired 
     f.advance(86400000);
   },401);
   assert.deepEqual(Object.keys(expired),['error']);
+});
+
+test('194/203/206: a history response cannot restore a deleted publish or video number',async t=>{
+  const {read,f,a,b,dropPublisher}=await tabs(t);
+  const post=async(input,status=200)=>(await f.request('publishing/receipts',b,input,status)).data;
+  const records='publishing/records',history=async()=>(await f.request(records,a)).data.local;
+  const send=async account=>(await post({id:randomUUID(),action:'direct',account,revision:0,
+    source:'generated',item:'g-bag',durationMs:4000,ai:true})).post;
+  const thai=await send(th),american=await send(us);
+  const remove={id:randomUUID(),action:'remove',target:thai.id,publishId:thai.publishId};
+  await read(records,undefined,()=>post({...remove,publishId:american.publishId},409),200);
+  await read(records,undefined,()=>post(remove));
+  assert.deepEqual(await history(),[american]);
+  assert.equal((await post({id:thai.id,action:'review'})).state,'gone');
+  const current=await read(records,undefined,()=>post(remove),200);
+  assert.deepEqual(current.local,[american]);
+  const second=await send(th);
+  await dropPublisher(0,false);
+  const masked=await history();
+  assert.deepEqual(masked.find(r=>r.account===th),{...second,disconnected:true});
+  assert.deepEqual(masked.find(r=>r.account===us),american);
+});
+
+test('194/197: an old schedule list cannot undo a cancellation or cancel under a later connection',async t=>{
+  const {read,f,b,dropPublisher}=await tabs(t);
+  const path='publishing/times',history='publishing/records';
+  const change=async(input,status=200)=>(await f.request(path,b,input,status)).data;
+  const one={key:randomUUID(),account:th,revision:0,zone:'TH',value:'2026-12-15T08:00',
+    instant:Date.UTC(2026,11,15,1),durationMs:4000};
+  await read(path,undefined,()=>change(one));
+  const cancel={key:one.key,id:randomUUID(),cancel:true,account:th,revision:0};
+  await dropPublisher(0,true);
+  await change(cancel,409);
+  await change({...cancel,account:us,revision:0},409);
+  assert.equal((await change()).items.length,1);
+  const fresh={...cancel,id:randomUUID(),revision:2};
+  await read(path,undefined,()=>change(fresh));
+  assert.equal((await change()).items.length,0);
+  await read(path,undefined,()=>change(fresh),200);
+  await read(history,undefined,()=>change({...one,key:randomUUID(),revision:2}),200);
 });

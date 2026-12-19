@@ -21,7 +21,7 @@ export function checkLocalPosts(rows,profiles) {
   if(!Array.isArray(rows))failure();
   const seen=new Set();
   for(const row of rows){
-    if(!valid(row)||!profiles.has(row.account))failure();
+    if(!valid(row)||!profiles.has(row.account)||Object.hasOwn(row,'disconnected')&&row.disconnected!==true)failure();
     for(const value of [row.id,row.publishId,row.videoId].filter(Boolean)){
       if(seen.has(value))failure();
       seen.add(value);
@@ -57,10 +57,11 @@ function remember(state,attempt) {
   }catch{}
 }
 
+const author=(row,profiles)=>row.disconnected?'已断开的模拟账号':publishingName(profiles.get(row.account));
 function postedRows(items,profiles) {
   if(!items.length)return '';
   const rows=items.map((r,i)=>`<tr data-post-local-row="${i}">
-    <td class="pub-wrap" data-caption="发布账号">${e(publishingName(profiles.get(r.account)))}<small>${when(r.at)}</small></td>
+    <td class="pub-wrap" data-caption="发布账号">${e(author(r,profiles))}<small>${when(r.at)}</small></td>
     <td data-caption="视频来源">${sources[r.source]} · ${(r.durationMs/1000).toFixed(1)} 秒
       <small>${r.action==='inbox'?'草稿 · 在 App 内标注':'直发 · '+(r.ai?'已标注 AI 生成':'未标注 AI 生成')}</small></td>
     <td class="pub-wrap" data-caption="本机结果">模拟${r.action==='inbox'?'草稿':'直发'}已记录
@@ -135,6 +136,9 @@ export function mountPostReceipts(ctx,renderExamples) {
     } catch(error) {
       if(!live())return;
       if(error.status===401)return expired();
+      if(error.status===409){
+        items=[];list.replaceChildren();examples.replaceChildren();
+      }
       if(attempt&&input&&held(state)&&[400,403,404,409].includes(error.status)){
         remember(state,null);
         loaded=false;
@@ -162,7 +166,7 @@ export function mountPostReceipts(ctx,renderExamples) {
     const r=items[button?.dataset.removePost];
     if(!r||button.disabled||busy||held(state))return;
     const dialog=openDialog(root,button,'删除这条模拟记录？',
-      `<p>${e(publishingName(profiles.get(r.account)))} · ${when(r.at)}</p><p class="pub-wrap">${e(r.publishId)}</p>
+      `<p>${e(author(r,profiles))} · ${when(r.at)}</p><p class="pub-wrap">${e(r.publishId)}</p>
        <p>这条记录和其中的编号会一起删除。原视频、其他排期和广告计划不受影响。</p>
        <p role="alert" data-time-error></p>`,'publisher');
     dialog.insertAdjacentHTML('beforeend',`<footer><button type="button" data-close>取消</button>

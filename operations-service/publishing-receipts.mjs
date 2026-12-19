@@ -48,7 +48,7 @@ function result(id,row) {
 
 // Called within the authenticated website transaction. A lookup that wins
 // the race with an unknown submission permanently fences that identifier.
-export async function changePostingReceipt(tx,input,now) {
+export async function changePostingReceipt(tx,input,now,onChange) {
   check(input);
   const {id,action}=input;
   const first=await tx.query(`INSERT INTO operations_publish_receipts (request_id,state)
@@ -67,6 +67,7 @@ export async function changePostingReceipt(tx,input,now) {
     if(!removed.rows.length)fail('发布记录已变化，请刷新核对。',409);
     await tx.query(`UPDATE operations_publish_receipts SET state='removed',payload=$2::jsonb
       WHERE request_id=$1`,[id,JSON.stringify({target:input.target})]);
+    onChange?.();
     return {sample:true,id,state:'removed',target:input.target};
   }
   const {accounts}=await publishingProfiles(tx,true);
@@ -77,5 +78,6 @@ export async function changePostingReceipt(tx,input,now) {
   details.videoId=action==='direct'?localId('video'):null;
   const {rows:[row]}=await tx.query(`UPDATE operations_publish_receipts SET state='recorded',payload=$2::jsonb,recorded_at=$3
     WHERE request_id=$1 RETURNING state,payload,recorded_at`,[id,JSON.stringify(details),now()]);
+  onChange?.();
   return result(id,row);
 }

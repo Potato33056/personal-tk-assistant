@@ -26,7 +26,7 @@ test('194/198: signed-in local publishing profile workflow without platform acce
   let clockOffset=0,loseTime=false;
   let holdTime=false,delayedTime;
   const timeChanges=[];
-  let losePost=false;
+  let losePost=false,changedHistory=false;
   const changes=[];
   const server=await createOperationsService({db,webOrigin:origin,...account,fixtureMode:true,publishSamples:true,
     now:()=>Date.now()+clockOffset});
@@ -60,6 +60,7 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     });
     if(method==='POST'&&path===publish+'times'){
       const data=JSON.parse(input);
+      if(data.cancel&&(!Number.isSafeInteger(data.revision)||!data.account))errors.push('unscoped cancellation');
       timeChanges.push(data.review?'review':data.cancel?'cancel':'create');
       if(holdTime){
         holdTime=false;
@@ -68,6 +69,10 @@ test('194/198: signed-in local publishing profile workflow without platform acce
       }
     }
     const reply=await deliver();
+    if(changedHistory&&path===publish+'records'&&method==='GET'){
+      changedHistory=false;
+      return route.fulfill({status:409,json:{error:'发布记录已变化，请刷新记录。'}});
+    }
     if(path===publish+'labels'){
       writes.push(reply.status);
       if(lose){lose=false;return route.abort('timedout');}
@@ -218,6 +223,15 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     await items.nth(1).waitFor();
     assert.equal(await items.nth(1).innerText(),older);
     assert.equal(await history.locator('a').count(),0);
+    changedHistory=true;
+    const reload=at('[data-post-reload]');
+    await reload.click();
+    await outcome('未能读取最新记录');
+    assert.equal(await items.count(),0);
+    await reload.click();
+    await items.nth(1).waitFor();
+    assert.equal(await items.nth(1).innerText(),older);
+    assert.equal(changes.length,6);
   });
   assert.deepEqual(errors,[]);
   if(process.argv.includes('--sources'))return;
@@ -424,6 +438,10 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     await at('dialog footer [data-close]').click();
     assert.deepEqual(connectionResults,[200]);
     const checkStats=await watchSelectedAccount(context,base);
+    const historyTab=await context.newPage();
+    await historyTab.goto(base);
+    const posts=historyTab.locator('[data-personal-posts]');
+    await posts.filter({hasText:'@sample_orbit_th'}).waitFor();
     const other=await context.newPage();
     await other.goto(base+'?tab=accounts');
     await ready(other);
@@ -439,6 +457,17 @@ test('194/198: signed-in local publishing profile workflow without platform acce
     await other.close();
     assert.deepEqual(connectionResults,[200,200,409]);
     await checkStats();
+    await historyTab.locator('[data-post-reload]').click();
+    await posts.filter({hasText:'已断开的模拟账号'}).waitFor();
+    assert.doesNotMatch(await posts.innerText(),/@sample_orbit_th/);
+    const masked=posts.locator('[data-post-local-row]').filter({hasText:'已断开的模拟账号'}).first();
+    assert.match(await masked.innerText(),/sample-video-/);
+    await masked.locator('[data-remove-post]').click();
+    const ask=historyTab.locator('dialog[open]');
+    assert.match(await ask.innerText(),/已断开的模拟账号/);
+    assert.doesNotMatch(await ask.innerText(),/@sample_orbit_th/);
+    await historyTab.keyboard.press('Escape');
+    await historyTab.close();
     await reset.click();
     await at('[data-account-table]').filter({hasNotText:'@sample_orbit_th'}).waitFor();
     assert.equal(await at(table).count(),4);

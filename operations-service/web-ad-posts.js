@@ -14,7 +14,9 @@ export function historyRows(data,accounts,available=[]){
   return data.rows.map(r=>{
     const detached=r?.disconnected===true;
     const profile=detached?{displayName:'已断开的模拟账号'}:accounts.find(a=>a.key===r?.owner&&!a.reconnect);
-    if(detached&&(!available.some(a=>a.key===r.owner)||accounts.some(a=>a.key===r.owner)||r.author!==null||r.eligible))bad();
+    // A second tab may have disconnected a previously listed author. Accept
+    // a known, anonymized row only, never a name or an advertising action.
+    if(detached&&(!(available.some(a=>a.key===r.owner)||accounts.some(a=>a.key===r.owner))||r.author!==null||r.eligible))bad();
     if(!profile||(!detached&&r.author!=='@'+profile.username)||typeof r.title!=='string'||!r.key||keys.has(r.key)||
        !known(states,r.status)||!known(modes,r.mode)||typeof r.eligible!=='boolean'||
        !Number.isSafeInteger(r.publishedAt)||r.publishedAt<0||r.publishedAt>8640000000000000||

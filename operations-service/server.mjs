@@ -377,6 +377,9 @@ export async function createOperationsService({db, webOrigin, username, password
   // committed changes, including a disconnect followed by an immediate reconnect.
   let publisherRevision=0;
   const publisherChanges=new Map();
+  // A records snapshot may still contain the IDs of a just-deleted post.
+  // A schedule edit must not invalidate a read of independent post history.
+  let postRevision=0,scheduleRevision=0;
   // A list may already have read a shop when a second client changes its
   // grant. Fence in-flight replies, including a change followed by a restore.
   let shopRevision=0;
@@ -587,6 +590,7 @@ export async function createOperationsService({db, webOrigin, username, password
       const readsProfiles=localPublishing&&['accounts','records','times','videos'].some(name=>
         pathname==='/api/v1/publishing/'+name);
       const publisherVersion=publisherRevision;
+      const recordsVersion=postRevision,timesVersion=scheduleRevision;
       const shopVersion=shopRevision;
       const replyRead=async (pending,shopScope)=>{
         const result=await pending;
@@ -600,6 +604,10 @@ export async function createOperationsService({db, webOrigin, username, password
           if(key==='all'||publisherChanges.get(key)>publisherVersion)
             throw fail(409,'发布账号已变化，请重新读取。');
         }
+        if(pathname==='/api/v1/publishing/records'&&recordsVersion!==postRevision)
+          throw fail(409,'发布记录已变化，请刷新记录。');
+        if(pathname==='/api/v1/publishing/times'&&timesVersion!==scheduleRevision)
+          throw fail(409,'模拟排期已变化，请刷新列表。');
         return json(200,result);
       };
       // Lock the login before any shop rows. Logout and same-device login
@@ -675,8 +683,11 @@ export async function createOperationsService({db, webOrigin, username, password
         }
         if(localPublishing&&pathname==='/api/v1/publishing/accounts')return await replyRead(publishingProfiles(db));
         if(localPublishing&&pathname==='/api/v1/publishing/records'){
-          const history=published?publicationHistory(published,(await publishingProfiles(db)).accounts,adAccess):{sample:true,rows:[]};
-          return await replyRead({...history,local:await localPostHistory(db)});
+          const {accounts}=await publishingProfiles(db);
+          const history=published?publicationHistory(published,accounts,adAccess):{sample:true,rows:[]};
+          const active=new Set(accounts.map(a=>a.key));
+          const local=(await localPostHistory(db)).map(row=>active.has(row.account)?row:{...row,disconnected:true});
+          return await replyRead({...history,local});
         }
         if(localPublishing&&pathname==='/api/v1/publishing/times')return await replyRead(postingTimes(db,now));
         throw fail(404, '接口不存在。');
@@ -752,12 +763,18 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if(localPublishing&&['/api/v1/publishing/labels','/api/v1/publishing/times','/api/v1/publishing/connection',
           '/api/v1/publishing/receipts'].includes(pathname)){
+        let changed=false;
         const result=await saveWithSession((tx,sessionTime)=>{
           if(pathname==='/api/v1/publishing/labels')return savePublishingLabels(tx,input,sessionTime);
-          const action=pathname==='/api/v1/publishing/receipts'?changePostingReceipt:
-            pathname==='/api/v1/publishing/times'?changePostingTime:changePublishingConnection;
-          return action(tx,input,now);
+          if(pathname==='/api/v1/publishing/connection')return changePublishingConnection(tx,input,now);
+          const action=pathname==='/api/v1/publishing/receipts'?changePostingReceipt:changePostingTime;
+          return action(tx,input,now,()=>{changed=true;});
         });
+        // Replays, lookups and rolled-back transactions leave both lists valid.
+        if(changed){
+          if(pathname==='/api/v1/publishing/receipts')postRevision++;
+          else scheduleRevision++;
+        }
         if(pathname==='/api/v1/publishing/connection')publisherChanges.set(result.key,++publisherRevision);
         return json(200,result);
       }

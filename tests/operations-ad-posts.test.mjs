@@ -28,6 +28,12 @@ const catalog=()=>{
 test('202: published direct links use existing video permission, bound advertiser, and a known store owner',()=>{
   const history=publicationHistory(posts);
   const rows=historyRows(history,profiles);
+  const masked={...history.rows[0],author:null,disconnected:true,eligible:false};
+  const parse=value=>historyRows({sample:true,rows:[value]},profiles)[0];
+  assert.equal(parse(masked).profile.displayName,'已断开的模拟账号');
+  assert.equal(parse(masked).link,null);
+  for(const patch of [{author:history.rows[0].author},{eligible:true},{owner:'unknown'}])
+    assert.throws(()=>parse({...masked,...patch}));
   assert.equal(rows.length,9);
   assert.deepEqual(rows.filter(r=>r.link).map(r=>r.r.key),[0,1,6,7,8].map(i=>'sample-post-'+i));
   assert.ok(rows[0].link.endsWith('?hang='+rows[0].r.id));

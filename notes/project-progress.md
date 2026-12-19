@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-19 · 总表 33。** [多窗口发布记录和排期](operations-same-account-handoff.md#ops-publish-history)在模拟删除和取消后拦截旧列表，重连后须按当前账号操作。仅本机验证。完成 146/206。
+
 **2026-12-19 · 总表 33。** [广告操作记录](operations-same-account-handoff.md#ops-ad-history)补齐模拟计划和素材入口。可分户核对修改前后值，视频已受理和已生效分别记录。平台权限与回执仍待验。完成 146/206。
 
 **2026-12-19 · 总表 29、30、33。** [店铺搁置与解绑核对](operations-same-account-handoff.md#ops-grant-receipt)已修复多窗口误报、迟到的旧数据与重登后原确认沿用。模拟解绑丢失回执可按原申请查回。未开放正式解绑。完成 146/206。

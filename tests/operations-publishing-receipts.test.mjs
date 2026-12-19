@@ -74,9 +74,10 @@ test('194/197/203: direct and inbox checkpoints, strict fields, AI disclosure an
   assert.doesNotMatch(JSON.stringify(before.local),/username|displayName|caption|name|file|blob:|cover|url|sample_orbit/);
   await f.request('publishing/connection',web,{action:'disconnect',key:generated.account,revision:0});
   await post(task(),409);
-  assert.deepEqual((await history()).local,before.local);
+  assert.deepEqual((await history()).local,before.local.map(r=>({...r,disconnected:true})));
   assert.deepEqual(await post(check(generated.id)),direct);
   await f.request('publishing/connection',web,{action:'connect',key:generated.account,revision:1});
+  assert.deepEqual((await history()).local,before.local);
   await post(task(),409);
   const fresh=await post(task({revision:2}));
   assert.equal(fresh.post.revision,2);

@@ -37,7 +37,8 @@ function validate(data,profiles){
   if(data?.sample!==true||!Number.isSafeInteger(data.time)||!Array.isArray(data.items))throw rejected();
   for(const item of data.items){
     if(!item||!uuid(item.key)||keys.has(item.key)||!profiles.has(item.account)||
-      (profiles.get(item.account).disconnected===true)!==(item.disconnected===true)||
+      Object.hasOwn(item,'disconnected')&&item.disconnected!==true||
+      profiles.get(item.account).disconnected&&!item.disconnected||
       !postingZones.has(item.zone)||!Number.isSafeInteger(item.instant)||item.instant<0||
       item.instant>8640000000000000||!Number.isInteger(item.durationMs)||item.durationMs<3000||
       item.durationMs>600000||item.due!==(item.instant<=data.time))throw rejected();
@@ -85,10 +86,10 @@ export function mountPostingList({root,rows,available=[],request,state,expired})
     let next;
     const rows=data.items.map(item=>{
       const profile=profiles.get(item.account);
-      const label=publishingName(profile);
+      const label=item.disconnected?'已断开的模拟账号':publishingName(profile);
       if(item.instant>data.time&&next===undefined)next=item.instant;
       const status=item.due?'已到时间 · 未发布':'已排好 · 本机模拟';
-      const control=item.due||profile.reconnect?'—':
+      const control=item.due||item.disconnected||profile.reconnect?'—':
         `<button type="button" data-cancel-time="${e(item.key)}" aria-label="取消 ${e(label)} 的模拟排期">取消</button>`;
       return `<tr><td data-caption="视频">模拟视频 · ${(item.durationMs/1000).toFixed(1)} 秒</td>
         <td data-caption="账号" class="pub-wrap">${e(label)}</td>
@@ -98,7 +99,15 @@ export function mountPostingList({root,rows,available=[],request,state,expired})
     list.innerHTML=table(['视频','账号','发布时间','状态','操作'],rows,'本机模拟排期','pub-table');
     if(next!==undefined)timer=setTimeout(()=>void read(),Math.max(50,next-data.time+15));
   }
-  const load=async()=>validate(await request(path),profiles);
+  async function load(){
+    try{return validate(await request(path),profiles);}
+    catch(error){
+      if(error.status===409&&live()){
+        clearTimeout(timer);snapshot=null;list.replaceChildren();
+      }
+      throw error;
+    }
+  }
   async function read(verify=false){
     if(!live()||pending)return;
     pending=true;lock();
@@ -193,8 +202,12 @@ export function mountPostingList({root,rows,available=[],request,state,expired})
   review.addEventListener('click',()=>void read(true));
   list.addEventListener('click',async event=>{
     const button=event.target.closest('[data-cancel-time]');
-    if(!button||button.disabled||!snapshot?.items.some(i=>i.key===button.dataset.cancelTime&&!i.due))return;
-    try{await change({key:button.dataset.cancelTime,id:crypto.randomUUID(),cancel:true});}
+    if(!button||button.disabled)return;
+    const item=snapshot?.items.find(i=>i.key===button.dataset.cancelTime&&!i.due&&!i.disconnected);
+    if(!item)return;
+    const {key,account}=item,profile=profiles.get(account);
+    if(!profile||profile.reconnect)return;
+    try{await change({key,id:crypto.randomUUID(),cancel:true,account,revision:profile.revision});}
     catch(err){if(live())tell(err.message,true);}
     focus();
   });

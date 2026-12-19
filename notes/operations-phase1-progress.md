@@ -918,6 +918,14 @@ R17、R18 实测评分四档等待以及首屏七组指标。R20 从个人中心
 
 完成 146 项，未结 60 项。见[交接](operations-same-account-handoff.md#ops-ad-history)和[验收](ui-acceptance-checklist.md#ops-ad-history)。
 
+<a id="review-publish-history"></a>
+
+## 第一百一十五批 · 多窗口中的发布记录和排期
+
+2026-12-19。两个模拟窗口同时查看发布记录和排期。删除记录后，尚未发出的旧列表不能再带出视频号。账号断开后重新读取记录和排期均隐藏该账号，重连后刷新可继续操作。仅校验本机并发和原有回执，未向平台投递视频。
+
+完成 146 项，未结 60 项。见[交接](operations-same-account-handoff.md#ops-publish-history)和[验收](ui-acceptance-checklist.md#ops-publish-history)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

@@ -56,10 +56,14 @@ async function timeReceipt(tx,key,id,review) {
   return {...reply,state:'notApplied'};
 }
 
-export async function changePostingTime(tx,input,now){
+export async function changePostingTime(tx,input,now,onChange){
   if(!uuid(input?.key))fail(400,'请核对模拟排期。');
   const review=matches(input,['key','id','review'])&&input.review===true&&uuid(input.id);
-  const tracked=matches(input,['key','id','cancel'])&&uuid(input.id)&&input.id!==input.key;
+  // Current clients submit the profile they saw when displaying Cancel.
+  // Earlier local builds only supplied the schedule and operation identifiers.
+  const scoped=matches(input,['key','id','cancel','account','revision'])&&typeof input.account==='string'&&
+    !!input.account&&Number.isSafeInteger(input.revision)&&input.revision>=0;
+  const tracked=(scoped||matches(input,['key','id','cancel']))&&uuid(input.id)&&input.id!==input.key;
   const removing=(tracked||matches(input,['key','cancel']))&&input.cancel===true;
   if(!review&&!removing&&!matches(input,shape))fail(400,'模拟排期信息不完整。');
   const {key,account,revision,zone,value,instant,durationMs}=input;
@@ -70,9 +74,13 @@ export async function changePostingTime(tx,input,now){
   }
   const {rows:[found]}=await tx.query('SELECT * FROM operations_publish_time_samples WHERE key=$1 FOR UPDATE',[key]);
   if(removing){
-    if(!found||!accounts.some(r=>r.key===found.profile_key&&!r.reconnect))fail(404,'未找到可取消的模拟排期。');
+    const profile=found&&accounts.find(r=>r.key===found.profile_key&&!r.reconnect);
+    if(!profile)fail(404,'未找到可取消的模拟排期。');
+    if(scoped&&(account!==profile.key||revision!==profile.revision))
+      fail(409,'发布账号已变化，请刷新页面后核对排期。');
     if(found.canceled||Number(found.instant)<=now())fail(409,'排期已取消或已到时间，请核对最新列表。');
     await tx.query('UPDATE operations_publish_time_samples SET canceled=true WHERE key=$1',[key]);
+    onChange?.();
     if(tracked){
       await tx.query('INSERT INTO operations_publish_time_checks (id,target,applied) VALUES ($1,$2,true)',[input.id,key]);
       return {sample:true,key,id:input.id,canceled:true};
@@ -97,5 +105,6 @@ export async function changePostingTime(tx,input,now){
   if(checked!==instant)fail(400,'本机和服务端换算的时间不同，请核对时区。');
   await tx.query(`INSERT INTO operations_publish_time_samples (key,profile_key,zone,instant,duration_ms)
     VALUES ($1,$2,$3,$4,$5)`,[key,account,zone,instant,durationMs]);
+  onChange?.();
   return {sample:true,key,canceled:false};
 }
