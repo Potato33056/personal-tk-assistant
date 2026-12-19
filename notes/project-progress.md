@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-19 · 总表 29。** [首页首次使用](operations-same-account-handoff.md#ops-first-use-complete)核到首家模拟店。空店商品页可回到演示，取消绑定不会写店。正式下载地址和浏览器人工安装仍见[发布验收](ui-acceptance-checklist.md#ops-install-release)。
+
 **2026-12-19 · 总表 30。** [商品同步预检](operations-same-account-handoff.md#ops-preflight-timing)用原版函数区分空结果和请求异常。读取手动任务时换账号、授权或站点会终止原先的预检。
 
 **2026-12-19 · 总表 30、32、33。** [检测摘要和商品风险提示](operations-same-account-handoff.md#ops-badge-readback)核对读到一半跨过 24 小时、写不进缓存和切换页面时的结果。沿用原版复查时间。

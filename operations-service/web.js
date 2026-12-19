@@ -211,8 +211,11 @@ function render(catalogMessage = '', ready) {
   adState.dispose=null;
   const empty = !data.shops.length;
   const view=readView(new URL(location.href));
-  const isCatalog=['products','keywords','penalty-library'].includes(view.page);
-  const demo = !restrictedPages.has(view.page) && empty && showDemo && (data.guest || !['keywords','penalty-library'].includes(view.page));
+  const library=['keywords','penalty-library'].includes(view.page);
+  const isCatalog=view.page==='products'||library;
+  // Signed-in libraries belong to the account even before the first binding.
+  const firstUse=empty && !restrictedPages.has(view.page) && (!library || data.guest);
+  const demo = firstUse && showDemo;
   const now = Date.now();
   if (demo && !examples) examples = demoShops(now);
   const sample=demo && (isCatalog||['home','violations','health'].includes(view.page)) ? demoCatalog(examples,now):null;
@@ -252,7 +255,7 @@ function render(catalogMessage = '', ready) {
   document.title = pages[scope.view.page] + ' · 星轨 TK运营中心';
   targets = !empty && scope.view.page === 'shops' ? shelfTargets(data.shops, data.bindings) : null;
   shell(scope.view.page,data.guest);
-  const paint=()=>{host.innerHTML = renderWebsite(scope, {demo,empty:empty&&(demo||!isCatalog),targets,
+  const paint=()=>{host.innerHTML = renderWebsite(scope, {demo,empty:firstUse,targets,
     guest:data.guest,hasPluginSite:!!pluginSite,publishingSample:data.publishingSample===true,
     advertisingSample:data.advertisingSample===true,adDetached:data.sampleAdScope?.ids?.length===0});};
   paint();
@@ -784,8 +787,9 @@ host.addEventListener('click', event => {
     showDemo = !showDemo;
     navigationSession++;
     history.replaceState(null,'',pathFor(v.page));
-    render();
-    host.querySelector('[data-demo-toggle]')?.focus();
+    render('', mayFocus => {
+      if (mayFocus) host.querySelector('[data-demo-toggle]')?.focus();
+    });
     return;
   }
   if (button.hasAttribute('data-ops-reset')) {

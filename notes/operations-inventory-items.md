@@ -2,6 +2,8 @@
 
 [总览、菜单、证据和顺序](operations-inventory.md) · [含一期进度的总表](operations-inventory.xlsx) · [一期 01～95](operations-phase1-progress.md#逐项进度)
 
+[第一百二十一批](operations-phase1-progress.md#review-first-use-complete)核对一期 86，关联空账号的侵权商品列表和两处独立词库。增补各项分类不变。
+
 [第一百二十批](operations-phase1-progress.md#review-preflight-timing)核对 156、158。预检空结果和请求失败单独计时，核验手动任务期间更换账号、授权或地区会终止原预检。
 
 [第一百一十九批](operations-phase1-progress.md#review-badge-readback)复核 155、159、160。按原版核对检测摘要与缓存时间，写满或中途切换时旧提示不再回到商品页。

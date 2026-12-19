@@ -260,6 +260,24 @@ test('95: website navigation before and after sign-in, with no third-party autho
       assert.equal(await page.locator('[data-ops-shop]').count(),0);
     }
   });
+  await t.test('86: an empty product list keeps the way back to examples after the account query completes',async()=>{
+    await direct('/tk/products',200);
+    const toggle=workspace.locator('[data-demo-toggle]');
+    await toggle.waitFor();
+    await toggle.press('Enter');
+    await workspace.locator('.catalog-empty').waitFor();
+    assert.equal(await toggle.count(),1);
+    assert.equal(await toggle.innerText(),'查看演示数据');
+    assert.equal(await toggle.evaluate(el=>document.activeElement===el),true);
+    assert.equal(await workspace.locator('[data-demo-refresh]').count(),1);
+    assert.equal(await workspace.locator('.catalog-table').count(),0);
+    const before=apiCalls.length;
+    await toggle.press('Enter');
+    await workspace.locator('.catalog-table').waitFor();
+    assert.equal(await toggle.innerText(),'查看我的店铺');
+    assert.equal(await toggle.evaluate(el=>document.activeElement===el),true);
+    assert.deepEqual(apiCalls.slice(before),[]);
+  });
   await t.test('93/142/153: CSV guides distinguish a visitor from a signed-in demo without exporting or losing filters',async()=>{
     const isolated=await browser.newContext({serviceWorkers:'block',locale:'zh-CN',acceptDownloads:false,
       viewport:{width:320,height:610},hasTouch:true});

@@ -238,8 +238,10 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
   await signInExtension(frame);
   await onLogin?.();
   const beforeEnabling = requests.length;
+  let firstWebsite;
   if (!remoteDevice && index === 0) {
-    await checkFirstUse(context);
+    firstWebsite = await checkFirstUse(context);
+    await seller.bringToFront();
     for (const target of ['violations', 'reviews']) {
       await openHealth(frame, target);
       await checkDisabledHealth(frame);
@@ -279,6 +281,10 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
     await confirmation.waitFor();
     await confirmation.getByRole('button', {name: '取消', exact: true}).click();
     await confirmation.waitFor({state: 'hidden'});
+    if (firstWebsite) {
+      await checkStillEmpty(firstWebsite);
+      await seller.bringToFront();
+    }
     await beforeBind?.();
     assert.equal(successfulDeviceCalls('shops/bind', beforeConfirmation), 0);
     assert.equal(successfulDeviceCalls('sync/finish', beforeConfirmation), 0);
@@ -290,6 +296,10 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
   if (!remoteDevice) {
     assert.equal(successfulDeviceCalls('shops/bind', beforeConfirmation), 1);
     assert.equal(successfulDeviceCalls('sync/finish', beforeConfirmation), 1);
+  }
+  if (firstWebsite) {
+    await checkFirstShop(firstWebsite, shop);
+    await seller.bringToFront();
   }
   return {context, seller, worker, fixtures, openPanel, mode, extensionUrl, get frame() {return frame;},
     state, async reload() {await seller.reload();frame = null;}};
@@ -357,10 +367,33 @@ async function checkFirstUse(context) {
   assert.equal(await page.locator('[data-ops-shop]').count(), 0);
   await toggle.click();
   await guide.getByText('正在查看演示数据', {exact:true}).waitFor();
+  await checkStillEmpty(page);
+  report.checks.push('38, 86: guest, signed-in sample and empty account are distinct. Toggling examples and refreshing never binds or enables a shop');
+  return page;
+}
+
+async function checkStillEmpty(page) {
+  await page.bringToFront();
+  await page.locator('[data-demo-refresh]').click();
+  await page.locator('#workspace:not([aria-busy]) [data-demo-guide]').getByText('正在查看演示数据', {exact:true}).waitFor();
+  const keys = await page.locator('tbody [data-ops-shop]').evaluateAll(nodes => nodes.map(node => node.dataset.opsShop));
+  assert.ok(keys.length > 0 && keys.every(key => key.startsWith('demo-')));
+  for (const shop of shops) assert.equal(await page.locator('#workspace').getByText(shop.id).count(), 0);
+}
+
+async function checkFirstShop(page, shop) {
+  await page.bringToFront();
+  await page.locator('[data-demo-refresh]').click();
+  const overview = page.locator('#workspace:not([aria-busy])');
+  await overview.locator('tbody [data-ops-shop]').filter({hasText: shop.name}).waitFor();
+  assert.equal(await overview.locator('tbody [data-ops-shop]').count(), 1);
+  assert.equal(await overview.locator('[data-demo-guide],[data-ops-shop^="demo-"],[data-demo-toggle],[data-demo-refresh]').count(), 0);
+  assert.equal(await overview.locator('.overview-cards').first().locator('.overview-tile').count(), 4);
+  assert.equal(await overview.getByText(shop.id, {exact: true}).count(), 1);
+  report.checks.push('86: cancellation retains only examples, then the same tab shows only the confirmed first shop on refresh');
   await page.locator('#session [data-action=logout]').click();
   await page.locator('#login').waitFor();
   await page.close();
-  report.checks.push('38, 86: guest, signed-in sample and empty account are distinct. Toggling examples and refreshing never binds or enables a shop');
 }
 
 async function checkWebsiteNeedsLogin(context, panel) {
