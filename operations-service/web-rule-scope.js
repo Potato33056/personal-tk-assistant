@@ -74,7 +74,7 @@ export function installScope(root,data,initial,kind,preselected=[]){
     const none=data.shops.filter(s=>!s.owner);
     details.innerHTML=locked?
       `<p>${isBatch?'只添加已选计划。':'沿用「'+e(group.name)+'」的范围。'}${kind==='edit'?'':' 组内已有 '+group.rules.length+' 条规则。'}
-        ${!isBatch&&kind!=='edit'&&group.rules.length?'新规则会追加到末尾。请核对是否有相同规则，避免重复命中。':''}</p>`:
+        ${!isBatch&&kind!=='edit'&&group.rules.length?'新规则追加到末尾。组内相同规则会分别执行，请先核对是否重复。':''}</p>`:
       `<div class="rule-grid">
       <label>组名<input data-group-name maxlength="40" value="${e(group.name)}" placeholder="填写组名"></label>
       <label>广告户币种<select data-currency${isBatch?' disabled':''}>${options(Object.fromEntries(currencies.map(c=>[c,c])),group.currency)}</select></label>

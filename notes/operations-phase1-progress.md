@@ -970,6 +970,12 @@ R17、R18 实测评分四档等待以及首屏七组指标。R20 从个人中心
 
 2026-12-19。增补 164、169、170、173 关联一期的商品与判罚核对。模拟词库按本人、审核状态和适用国家分别读取。缺失范围不再覆盖分国词，实际审核与提取仍待原版证据。见[交接](operations-same-account-handoff.md#ops-library-evidence)和[验收](ui-acceptance-checklist.md#ops-library-evidence)。
 
+<a id="review-rule-conflicts"></a>
+
+## 第一百二十三批 · 按不同视频核对最低保留数
+
+2026-12-19。第 190、193 项关联第 191 项。核实官网每日、每次检查、一次性规则提示，补齐无管理权限时的跳过记录。合计剔除后可能违反保留要求时，模拟预览与试运行日志都会提示。实际优先级、计时与审批仍待核实，分类不变。见[交接](operations-same-account-handoff.md#ops-rule-conflicts)和[验收](ui-acceptance-checklist.md#ops-rule-conflicts)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |

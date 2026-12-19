@@ -87,10 +87,12 @@ function estimate(p,a,today){
   if(next===base)return skip('预计数值与当前相同。');
   return {effect:(roi?'目标 ROI ':'日预算 ')+fmt(base)+' → '+fmt(next)+(roi?'':' '+today.currency),field};
 }
+const runningVideos=data=>data.rows.filter(v=>['live','test','queued'].includes(v.status));
+const availableVideos=running=>running.filter(v=>!v.pending).length;
 function checkVideos(p,a,where,read,media){
   const data=media(p,'today');
   if(data.mode!=='auto')return [skip('手动指定了视频。请检查自动选视频的计划。')];
-  const running=data.rows.filter(v=>['live','test','queued'].includes(v.status));
+  const running=runningVideos(data);
   if(a.type==='clear'){
     if(!running.length)return [skip('没有在投视频。')];
     if(data.rows.some(v=>v.pending))return [skip('有素材正在处理。请先核对素材结果。')];
@@ -107,7 +109,7 @@ function checkVideos(p,a,where,read,media){
     return {...base,...result,...result.state==='hit'?{field:'video/'+v.id,effect:restore?'预计加回':'预计剔除'}:{}};
   });
   if(restore)return results;
-  const available=Math.max(0,running.filter(v=>!v.pending).length-a.keep);
+  const available=Math.max(0,availableVideos(running)-a.keep);
   const hits=results.filter(r=>r.state==='hit');
   if(hits.length>available)for(const row of hits){
     const note=available?'可剔除 '+available+' 条，命中 '+hits.length+' 条。保留顺序待核对。':'已到保留条数。请核对至少保留几条在投。';
@@ -122,6 +124,7 @@ function evaluatePlan(plan,rule,reader){
   const failure={state:'failed',reason:'读取计划详情失败。请刷新计划并核对连接。'};
   const denied=skip('缺少管理权限。请核对商务中心的店铺授权。');
   if(isVideo(a.type)&&!plan.detail)return [failure];
+  if(isVideo(a.type)&&!plan.editable)return [denied];
   const results=isVideo(a.type)?checkVideos(plan,a,conditions,read,reader.media):[evaluate(conditions,read)];
   return results.map(result=>{
     if(result.state!=='hit')return result;
@@ -133,6 +136,7 @@ function evaluatePlan(plan,rule,reader){
 }
 export function simulateRules(plans,studio,assignments,now){
   const reader=snapshot(plans,studio,now),rows=[],hits=new Map();
+  const removals=new Map();
   for(const {group,eligible} of assignments){
     for(const rule of group.rules){
       if(rule.mode==='off')continue;
@@ -145,6 +149,16 @@ export function simulateRules(plans,studio,assignments,now){
           if(result.state==='hit'){
             if(!hits.has(key))hits.set(key,[]);
             hits.get(key).push(result);
+            if(rule.action.type==='remove'){
+              // Independent rules can select different videos from the same
+              // snapshot. Check the union without applying any of the actions.
+              if(!removals.has(key))removals.set(key,{
+                available:availableVideos(runningVideos(reader.media(plan,'today'))),keep:0,targets:new Set()
+              });
+              const batch=removals.get(key);
+              batch.targets.add(result.video);
+              batch.keep=Math.max(batch.keep,rule.action.keep);
+            }
           }
           rows.push(result);
         }
@@ -153,12 +167,18 @@ export function simulateRules(plans,studio,assignments,now){
   }
   // Keep each independent projection. There is no evidence a particular
   // change wins when several rules target the same setting or video.
-  for(const entries of hits.values()){
+  for(const [key,entries] of hits){
     const counts=new Map();
     for(const r of entries)counts.set(r.field,(counts.get(r.field)||0)+1);
     const videoCount=entries.filter(r=>r.field.startsWith('video/')).length;
+    const batch=removals.get(key);
+    const remaining=batch&&batch.available-batch.targets.size;
     for(const row of entries){
-      if(counts.get(row.field)>1||row.field==='allVideos'&&videoCount||
+      if(batch&&remaining<batch.keep&&batch.targets.has(row.video)){
+        row.conflict=true;
+        row.reason='若合计剔除 '+batch.targets.size+' 条不同视频，可用视频只剩 '+remaining+
+          ' 条。有规则要求至少保留 '+batch.keep+' 条。请核对各条规则，执行先后待核。';
+      }else if(counts.get(row.field)>1||row.field==='allVideos'&&videoCount||
           row.field.startsWith('video/')&&counts.has('allVideos')||counts.has('enabled')&&entries.length>1){
         row.conflict=true;
         row.reason='同一计划的动作可能冲突。先核对条件与范围，执行先后待核。';

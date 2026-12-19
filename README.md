@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-19 自动规则。** [模拟试运行](notes/operations-same-account-handoff.md#ops-rule-conflicts)能提示多条规则合计剔除后可能低于最低保留数的情况。未启用自动投放。
+
 **2026-12-19 词库核对。** [已登录模拟词库](notes/operations-same-account-handoff.md#ops-library-evidence)可查看已有的审核说明和判罚国家。旧数据没有明确适用范围时保留原记录，避免误报跨国风险。
 
 **2026-12-19 首次使用。** [第 86 项](notes/operations-same-account-handoff.md#ops-first-use-complete)核对网页四卡、空账号、演示切换和首绑刷新。专题已完成 147 项，[未结 59 项](notes/operations-open.md)。正式安装地址和人工授权仍待验。

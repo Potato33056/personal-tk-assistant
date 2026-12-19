@@ -1,7 +1,7 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {options,checked} from './web-rule-scope.js';
 import {ruleActions,ruleMetrics,videoFilters,metricWindow,ruleOperators,ruleClocks,ruleClock,ruleCondition,intervals,
-  actionDraft,isVideo,isRoi,hasActionValue,ruleDraft,ruleError} from './web-rule-model.js';
+  actionDraft,isVideo,isRoi,isSwitch,hasActionValue,ruleDraft,ruleError} from './web-rule-model.js';
 import {quickDrafts} from './web-rule-templates.js';
 
 const byVideo=(list,flag)=>Object.fromEntries(Object.entries(list).filter(([k])=>isVideo(k)===flag));
@@ -21,9 +21,9 @@ function actionBody(a){
     ${show('min' in a,number('min','最低'+bounds,a.min))}${show('max' in a,number('max','最高'+bounds,a.max))}
     ${show('keep' in a,number('keep','至少保留条数',a.keep))}
   </div>
-  ${k==='remove'?'<p>只看在投视频，保留条数为 0 时不设下限。已在处理中的视频会跳过。</p>':
+  ${k==='remove'?'<p>只检查在投视频，填 0 不设最低保留条数。平台剔除约 20 分钟后生效，处理中会跳过该视频。</p>':
     k==='restore'?'<p>只加回规则剔除的视频，手动移除的保持原状。</p>':
-    k==='clear'?'<p>按计划里视频的合计表现判断。剔除全部视频后只投商品卡。</p>':''}`;
+    k==='clear'?'<p>按全部视频的合计表现判断。全部剔除后只投商品卡，恢复时需在「TikTok 广告」的素材里手动加回。</p>':''}`;
 }
 function conditions(list,type){
   const video=isVideo(type);
@@ -39,17 +39,27 @@ function conditions(list,type){
       <button type="button" data-remove-condition aria-label="移除条件 ${i+1}">移除</button>
     </div>`).join('')}`;
 }
-function timeBody(c,video){
+function clockHelp(type,action){
+  if(type==='daily')return '同一计划每天最多调整一次。';
+  if(type==='check')return '自动执行时约 8 分钟检查一次，每次满足条件都会执行。';
+  if(type==='once'){
+    const budget=!isSwitch(action)&&!isRoi(action);
+    return '每个计划调整一次后锁定。'+(budget?'预算经手动、其他规则或平台修改后，才可再次调整。':'对应设置被其他操作修改后才会重新触发。');
+  }
+  return '';
+}
+function timeBody(c,action){
+  const video=isVideo(action);
   const clocks=video?{daily:ruleClocks.daily,interval:ruleClocks.interval,at:ruleClocks.at}:ruleClocks;
   const times=Object.fromEntries(intervals.filter(v=>!video||v>=60).map(n=>[n,n===30?'30 分钟':n/60+' 小时']));
   return `<div class="rule-grid">
     ${select('data-clock-type','执行计划',clocks,c.type)}
-    ${c.type==='at'?select('data-time="value"','每天几点',hours(0,23),c.value):''}
+    ${c.type==='at'?select('data-time="value"','每天几点后',hours(0,23),c.value):''}
     ${c.type==='interval'?select('data-time="value"','每隔多久',times,c.value):''}
     ${c.type==='at'?'':`<label class="rule-tick"><input type="checkbox" data-time-period${checked(c.from!==null)}>只在固定时段检查</label>`}
     ${c.from===null?'':select('data-time="from"','开始',hours(0,23),c.from)+select('data-time="to"','结束',hours(1,24),c.to)}
     <label>运行方式<select data-mode>${options({trial:'试运行',off:'停用'},'trial')}<option disabled>自动执行 · 待接入</option></select></label>
-    </div><small>按广告户当地时间保存频率。本机只在你点击预览或试运行时检查当前快照。</small>`;
+    </div><small data-clock-help>${clockHelp(c.type,action)}按广告户当地时间保存。本机仅支持手动预览和试运行，不会自动改广告。</small>`;
 }
 export function installRuleForm(root,existing){
   const starters=quickDrafts();
@@ -64,7 +74,7 @@ export function installRuleForm(root,existing){
       ${select('data-goal','管理对象',{plan:'计划',video:'计划里的视频'},video?'video':'plan')}
       </div>${conditions(draft.conditions,draft.action.type)}
       <p>近 N 天包含今天，金额按广告户币种填写。</p>
-      ${actionBody(draft.action)}${timeBody(draft.clock,video)}`;
+      ${actionBody(draft.action)}${timeBody(draft.clock,draft.action.type)}`;
     root.querySelector('[data-mode]').value=draft.mode;
     if(focus)root.querySelector(focus)?.focus({preventScroll:true});
   }
