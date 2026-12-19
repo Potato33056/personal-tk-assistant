@@ -219,7 +219,8 @@ try{
   report.checks.push('trusted sender, original string IDs, no buyer data, real previous/next, account and stale page rejection');
 
   await app.locator('[data-nav="workbench-orders"]').click();
-  await app.getByRole('heading',{name:'订单匹配与推工',exact:true}).waitFor();
+  await app.getByRole('heading',{name:'订单匹配与推单',exact:true}).waitFor();
+  await app.locator('[data-dh="legacy"]').click();
   const read=app.locator('[data-duohong-action="read"]');
   await read.click();
   await app.getByRole('heading',{name:'订单 ' + orders[0][0],exact:true}).waitFor();
@@ -426,6 +427,7 @@ try{
   await inlineDesign.fill('stars-a');
   await inlineDesign.press('Tab');
   await app.reload();
+  await app.locator('[data-dh="legacy"]').click();
   await clickOrderAction(app,'order-draft');
   await dialog.getByText('已恢复本次浏览会话核对过的录单字段。',{exact:true}).waitFor();
   assert.equal(await value(child1,'color'),'核对颜色[0]');

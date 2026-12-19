@@ -373,3 +373,159 @@ User clarified that slash-separated purchase models denote compatibility. First 
 ### Status
 
 [OK] **Completed**
+
+
+## Session 14: 多鸿订单按原始 SKU 匹配与整单推送离线验证
+<!-- trellis-session: v=2 fp=f22bfc24b5faaf3d -->
+
+**Date**: 2026-12-17
+**Task**: 多鸿订单按原始 SKU 匹配与整单推送离线验证
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+0.2.118 订单分支新建单页工作台。按原始 SKU 区分新旧，混合单按行保存，含旧行整单手推。原生读单、订单核对、目录与单条型号确认保留，完整提交仅限隔离模拟。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `df62d0d` | feat(workbench): match Duohong SKU orders and rehearse whole-order dispatch |
+
+### Testing
+
+- [OK] 361 项相关离线测试和五组浏览器模拟通过。单文件试用页无外部请求。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 按项目进度 19 与 27 收集明确授权的原生图库、完整保存回读和逐单推送回执依据，不接入未核实写入。
+
+
+## Session 15: 多鸿 V6 单页原生保存与整单推送
+<!-- trellis-session: v=2 fp=fb9efc1339df673b -->
+
+**Date**: 2026-12-17
+**Task**: 多鸿 V6 单页原生保存与整单推送
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+已接入多鸿方式 1 录单、完整字段回读、整单推送和回执核查。用户指定的 Ego 登录页只查看控件，未勾单、保存或推单。真实操作由用户实测。
+
+### Main Changes
+
+- 按 SKU 区分新旧链接。自动开关默认关闭，旧单及混合单手补后手推。核对无键子单、颜色原文、账号和单单推送范围。旧回执保留。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6aece49` | feat(workbench): save and dispatch verified Duohong V6 orders |
+
+### Testing
+
+- [OK] 388 项 Node 测试通过。独立 MV3 验收模拟保存 6 次和推送 2 次，0 次重发，0 外部请求。原型号、图库、窄屏、双标签隔离回归通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户用 reports/dh-live-1217-01a282da/dist 在双开关关闭时先核实一笔真实订单的图库关联及回读，推单结果不明时只查不重发。
+
+
+## Session 16: 多鸿旧链接录单可用性修复
+<!-- trellis-session: v=2 fp=c73ef44a00b7cc3a -->
+
+**Date**: 2026-12-18
+**Task**: 多鸿旧链接录单可用性修复
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+根据用户截图调整多鸿方式 1 识别和双行旧链接录单流程。独立 Ego 页仍需登录，现场控件尚未复核。未对真实订单执行保存或推送。
+
+### Main Changes
+
+- 按购买属性区分 White-2 颜色与型号。长数字原码保留原文，工厂逐行核对。匹配前后校验完整父单，失败不合并部分结果。
+- 将匹配工厂和型号、确认保存、补齐资料分开。遇到原型号冲突或方式不明明确提示。保留原工具和旧回执防重。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `28959b0` | fix(workbench): simplify Duohong factory and model matching for legacy orders |
+
+### Testing
+
+- [OK] 401 项 Node 测试通过。独立 V6 走过 8 次模拟保存与 2 次整单模拟推送，未重发且无外部请求。覆盖双行旧单、取消、方式冲突、已有型号保护、筛选、主题、密度和 320 到 1366 像素布局。
+- [OK] 原单页、型号保存、图库 UI 和只读订单模拟回归通过。离线三步演示在桌面和窄屏验证通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户允许并登录后只读核对现场录单方式结构。实际写入、图库关联和推送由用户自己实测。
+
+
+## Session 17: 多鸿带数字尾号的旧编码重配工厂和型号
+<!-- trellis-session: v=2 fp=b349fed1c42c645a -->
+
+**Date**: 2026-12-18
+**Task**: 多鸿带数字尾号的旧编码重配工厂和型号
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+用户确认多鸿拆填旧编码时重选当前下拉唯一工厂，按购买属性重查型号。Ego 真实多鸿页面临时运行修正版匹配代码成功，取消后原订单回读一致，未保存、未推单。
+
+### Main Changes
+
+- 仅在原编码、工厂、型号逐字相符且其他生产资料为空时重配。兼容型号检索框回显尾号和实际目录中的重复标签。保留已填资料、未决回执和禁自动推单规则。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3f8634a` | fix(workbench): rematch split Duohong legacy references against native catalogues |
+
+### Testing
+
+- [OK] 411 项离线自动测试通过。隔离 V6 9 次模拟保存、2 次模拟推单，未重发且无外部请求。单独的型号保存模拟验收通过。Ego 原码 -07 匹配唯一工厂 520005 和苹果17PROMAX，通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Ego 原装 0.2.116 保持不变。新版界面和实际写入、推送由用户自己验收。
+
+
+## Session 18: 多鸿整页自动匹配、备注与预览，更新 Ego
+<!-- trellis-session: v=2 fp=549e51e2ee9ffd0b -->
+
+**Date**: 2026-12-18
+**Task**: 多鸿整页自动匹配、备注与预览，更新 Ego
+**Branch**: `codex/product-workbench-1217`
+
+### Summary
+
+自动匹配按本页串行查目录，支持暂停与原单保留。旗标、买家留言分色并按单筛选。6 单 8 件离线通过，批量预览 1 单和 5 单，原生模拟零重发。Node 1384 通过，121 按条件跳过，0 失败。先核验备份再就地更新 D:/dist 的 9 个文件，310 文件一致，仅重载 Ego。实单由用户测试。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4292150` | feat(workbench): match the current Duohong page and highlight order notes before batch review |
+
+### Status
+
+[OK] **Completed**

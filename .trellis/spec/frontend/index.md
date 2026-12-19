@@ -26,7 +26,7 @@ This directory contains guidelines for frontend development. Fill in each file w
 | [Xinggui UI V1](../../../notes/ui-design-system.md) | Theme, density, interaction, [shared controls](../../../notes/ui-component-library.md) and [acceptance checks](../../../notes/ui-acceptance-checklist.md) | Shared layer active, individual layouts pending |
 | [Dialog Layout](./dialog-layout.md) | Responsive dialog regions and form ownership | Active |
 | [Product Workbench](./product-workbench.md) | Own-workbench source, queue, account binding, recovery and publication contracts | Active |
-| [Duohong Order Reads](./duohong-orders.md) | Native V6 page binding, pagination, preview and data minimization | Active |
+| [Duohong Orders](./duohong-orders.md) | Native V6 binding, original SKU matching, review, simulation and receipt reconciliation | Active |
 | [Data Loading Performance](./data-loading-performance.md) | Scoped priority reads, indexed pages, partial data and measured large-data validation | Active |
 
 ---

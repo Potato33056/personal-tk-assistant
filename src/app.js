@@ -45,7 +45,7 @@ import {mountTitleWorkspace,normalizeTitleWorkspaceResult} from './title-workspa
 import {mountProductImageReplacementDialog} from './product-image-replacement.js';
 import {merchantEditorPendingStorageKey} from './merchant-editor-tools.js';
 import {mountProductWorkbench} from './workbench-workspace.js';
-import {mountDuohongWorkspace} from './duohong-workspace.js';
+import {mountDuohongWorkspace} from './duohong-desk.js';
 import {detectMiaoshouPageSource,MIAOSHOU_PAGE_SOURCES,mountMiaoshouPageTools} from './miaoshou-page-tools.js';
 import {WORKBENCH_MENU,isWorkbenchView,requestWorkbench} from './workbench-client.js';
 import {renderOpportunityActions,bindOpportunityActions,readOpportunitySubmissionState,applyOpportunitySubmissionRecords,
