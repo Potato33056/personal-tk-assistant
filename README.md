@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-19 广告管理。** [本机修改记录](notes/operations-same-account-handoff.md#ops-ad-history)可查计划和素材，按广告户区分受理、失败与生效。试运行与手动修改分开，未接真实投放。
+
 **2026-12-19 店铺授权。** [模拟解绑和搁置核对](notes/operations-same-account-handoff.md#ops-grant-receipt)保留原来的网站与插件退出范围，已提交的解绑在失联时只查询本次回执。未增加使用次数限制。
 
 **2026-12-18 选品。** [本机模拟销量榜](notes/operations-same-account-handoff.md#ops-ranking-panel)在配套联动服务中使用插件和网页共用的九站筛选、收藏和货源。原站入口保留，未接入真实榜单或导出。

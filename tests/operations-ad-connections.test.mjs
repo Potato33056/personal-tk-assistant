@@ -234,6 +234,15 @@ test('184/191/193: the service clock expires trial rows without losing manual ch
   const saved=await command('save',draft);
   const trial=await command('trial',saved.group);
   assert.ok(trial.count>0);
+  const manualQuery={account:'8101',before:0};
+  const afterTrial=await get('adjustments',manualQuery);
+  assert.deepEqual(afterTrial.rows.map(r=>r.action),['budget']);
+  const initial=await get('studio',{account:plan.account,shop:plan.shop,id:plan.id,revision:2,range:null});
+  assert.equal(initial.plan.budget,139.58);
+  const row={shop:plan.shop,account:plan.account,code:'valid'};
+  await get('submit',{id:randomUUID(),action:'authorize',rows:[row]});
+  const afterManual=await get('adjustments',manualQuery);
+  assert.deepEqual(afterManual.rows.map(r=>r.action),['authorize','budget']);
   f.advance(30*86400000-1);
   await get('rules',{},0,401);
   const web=await f.website();
@@ -245,8 +254,9 @@ test('184/191/193: the service clock expires trial rows without losing manual ch
   assert.equal(expired.example,null);
   assert.equal(expired.groups[0].id,saved.group);
   assert.deepEqual(await read('rules-receipt',{id:trial.id}),trial);
-  const manual=await read('adjustments',{account:'8101',before:0});
-  assert.deepEqual(manual.rows.map(r=>[r.before,r.after]),[[plan.budget,139.58]]);
+  const manual=await read('adjustments',manualQuery);
+  assert.deepEqual(manual,afterManual);
+  assert.deepEqual(manual.rows.map(r=>[r.before,r.after]),[['未获有效授权','已授权'],[plan.budget,139.58]]);
 });
 test('182: last connection, empty center, fresh permission after restart, zero-plan account',async t=>{
   const {f,get,post,report,scope}=await sample(t);

@@ -2,6 +2,7 @@ import {identity} from './web-ad-model.js';
 
 export const batchLimit=50;
 export const adActions={enable:'开启',disable:'关闭',budget:'改日预算',target:'改 ROI 目标'};
+export const studioLabels={create:'新建',multi:'批量新建',edit:'修改',authorize:'授权',remove:'移除',restore:'加回',attach:'挂商品'};
 export const withValue=action=>action==='budget'||action==='target';
 export const actionField=action=>withValue(action)?action:'enabled';
 export function skipPlan(p,action) {
@@ -54,6 +55,15 @@ function validResultRow(row,action,withHistory) {
   return row.outcome==='changed'?row.after===row.value&&row.before!==row.after:row.before===row.after;
 }
 
+function validStudioChange(row){
+  const {action,outcome,before,after,id,shop,name,reason}=row;
+  if(!Object.hasOwn(studioLabels,action)||typeof name!=='string'||typeof shop!=='string'||!/^s\d+$/.test(shop)||
+     typeof id!=='string'||typeof before!=='string'||typeof after!=='string'||typeof reason!=='string')return false;
+  if(outcome==='failed')return !!reason&&before===after&&(id===''||/^\d{1,32}$/.test(id));
+  if(!/^\d{1,32}$/.test(id)||!after||after===before||reason)return false;
+  if(outcome==='accepted')return !!before&&(action==='remove'||action==='restore');
+  return outcome==='changed'&&((action==='multi'||action==='create')?before==='':!!before);
+}
 export function readAdjustments(data,input,accounts) {
   const bad=()=>{throw new Error('未能核对修改记录，请重新打开。');};
   if(data?.sample!==true||data.account!==input.account||!Array.isArray(data.rows)||data.rows.length>20||
@@ -62,7 +72,7 @@ export function readAdjustments(data,input,accounts) {
   for(const row of data.rows){
     if(!row||!Number.isSafeInteger(row.sequence)||row.sequence<1||row.sequence>=cursor||
         !Number.isSafeInteger(row.stamp)||row.stamp<=0||typeof row.action!=='string'||
-        !Object.hasOwn(adActions,row.action)||!validResultRow(row,row.action,true)||
+        !(row.kind==='studio'?validStudioChange(row):!Object.hasOwn(row,'kind')&&Object.hasOwn(adActions,row.action)&&validResultRow(row,row.action,true))||
         input.account&&row.account!==input.account||
         !accounts.some(a=>a.id===row.account&&a.currency===row.currency))bad();
     cursor=row.sequence;

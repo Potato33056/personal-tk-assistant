@@ -1,5 +1,5 @@
 import {postingInstant,postingZones,wallTime} from './web-posting-time.js';
-import {editValue} from './web-ad-batch-model.js';
+import {editValue,studioLabels} from './web-ad-batch-model.js';
 
 // Limits are control-specific. The editing dialog accepts more products
 // than creation, and white-account videos share the manual selection limit.
@@ -158,7 +158,7 @@ export function readStudio(data,expected){
   return data;
 }
 
-export const studioLabels={create:'新建',multi:'批量新建',edit:'修改',authorize:'授权',remove:'移除',restore:'加回',attach:'挂商品'};
+export {studioLabels};
 export function readStudioResult(data,id,input){
   const bad=()=>{throw new Error('这次模拟操作的结果还需要核对。');};
   if(data?.sample!==true||data.id!==id||!Array.isArray(data.rows))bad();

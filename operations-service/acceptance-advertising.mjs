@@ -84,7 +84,10 @@ test('183/186: explicit loopback sample requires a website login, never a device
       assert.equal(result.data.plans[0].revision,2);
       assert.equal(result.data.plans[0].budget,170.31);
       const records=(await a.request('advertising/adjustments',web,history)).data;
-      assert.deepEqual(records.rows.map(r=>[r.before,r.after,r.currency]),[[120,170.31,'USD']]);
+      assert.deepEqual(records.rows.map(r=>[r.action,r.outcome,r.before,r.after,r.currency]),
+        [['budget','changed',120,170.31,'USD'],['authorize','failed','','','USD']]);
+      assert.match(records.rows[1].reason,/已过期/);
+      assert.doesNotMatch(JSON.stringify(records),/expired|"code"/);
       assert.ok(!JSON.stringify(records).includes(adjustment.id));
     }
     await a.request('publishing/accounts',web,undefined,404);

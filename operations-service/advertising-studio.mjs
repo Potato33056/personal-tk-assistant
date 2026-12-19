@@ -2,6 +2,7 @@ import {campaignSamples,campaignDetails,initialMaterials,settleMaterials,measure
 import {checkCampaign,planLimits,hasChanges,studioLabels,isPlanInput,checkLinks} from './web-ad-studio-model.js';
 import {identity} from './web-ad-model.js';
 import {whiteCatalog} from './advertising-posts.mjs';
+import {studioHistory} from './advertising-studio-history.mjs';
 
 const invalid=(message,status=400)=>Object.assign(new Error(message),{status});
 const exact=(obj,keys)=>obj!==null&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&
@@ -37,8 +38,9 @@ function checkRequest(input){
 
 // All changes belong to one authenticated local sample service. No external
 // platform keys, video URLs, bearer tokens, uploads, or persistent store.
-export function createAdStudio(campaigns,initialTime,published=null){
+export function createAdStudio(campaigns,initialTime,published=null,recordStudio=null){
   const stores=campaignSamples(initialTime),details=new Map(),media=new Map(),receipts=new Map();
+  const history=recordStudio&&studioHistory(recordStudio,campaigns,details,media);
   if(published)for(const store of stores)store.white=whiteCatalog(published,store);
   let nextId=15001;
   const findStore=row=>stores.find(s=>s.id===row.shop&&s.owner===row.account);
@@ -50,14 +52,18 @@ export function createAdStudio(campaigns,initialTime,published=null){
     const store=findStore(plan);
     if(store)attach(plan,store,campaignDetails(plan,store),initialTime);
   }
+  function settlePlan(p,now){
+    settleMaterials(media.get(identity(p))??[],p,now);
+    history?.observed(p,now);
+  }
   function settle(now){
-    for(const p of campaigns)settleMaterials(media.get(identity(p))??[],p,now);
+    for(const p of campaigns)settlePlan(p,now);
   }
   function lookup(row,now){
     const p=campaigns.find(c=>c.id===row.id&&c.account===row.account&&c.shop===row.shop);
     const list=p&&media.get(identity(p));
     if(!p||!list||!p.detail)throw invalid('未读到当前店铺和广告户的计划详情。',404);
-    settleMaterials(list,p,now);
+    settlePlan(p,now);
     if(p.revision!==row.revision)throw invalid('计划有变，请刷新核对。',409);
     return p;
   }
@@ -143,13 +149,18 @@ export function createAdStudio(campaigns,initialTime,published=null){
       return structuredClone(prior.result);
     }
     const rows=input.rows.map(row=>{
-      const base={shop:row.shop,account:row.account,id:row.id??'',name:findStore(row)?.name??row.shop};
+      const store=findStore(row);
+      const base={shop:row.shop,account:row.account,id:row.id??'',name:store?.name??row.shop};
+      const save=history?.begin(action,row,store,now);
+      let result;
       try{
-        return {...base,outcome:'changed',count:1,reason:'',...handle(row,action,now)};
+        result={...base,outcome:'changed',count:1,reason:'',...handle(row,action,now)};
       }catch(error){
         if(!error.status)throw error;
-        return {...base,outcome:'failed',count:0,reason:error.message};
+        result={...base,outcome:'failed',count:0,reason:error.message};
       }
+      save?.(result);
+      return result;
     });
     const result={sample:true,id,state:'recorded',action,rows};
     receipts.set(id,{signature,result});

@@ -28,11 +28,17 @@ function checked(input) {
 
 // Local samples only. These receipts describe this in-memory service. They
 // do not represent a platform result, financial transaction or live ad task.
-export function mockAdChanges(campaigns) {
+export function mockAdChanges(campaigns,access) {
   const receipts=new Map();
   // Keep a reference to each original outcome, not the campaign object.
   // A later edit or a rule-log expiry must not rewrite the manual history.
   const recorded=[];
+  // A previously accepted material can settle while its advertiser is hidden.
+  const currency=account=>advertisers.find(a=>a.id===account)?.currency??
+    access?.active().find(a=>a.id===account)?.currency??null;
+  function recordStudio(row){
+    recorded.push({...row,kind:'studio',sequence:recorded.length+1,currency:currency(row.account)});
+  }
   function history(input,access) {
     if(!exact(input,['account','before'])||typeof input.account!=='string'||
         input.account!==''&&!/^\d+$/.test(input.account)||!Number.isSafeInteger(input.before)||input.before<0)
@@ -70,7 +76,7 @@ export function mockAdChanges(campaigns) {
       const plan=available.get(identity(row));
       const before=plan?.[field]??null;
       const report={account:row.account,id:row.id,name:plan?.name??'未找到计划',value:row.value,
-        before,after:before,currency:advertisers.find(a=>a.id===row.account)?.currency??null};
+        before,after:before,currency:currency(row.account)};
       if(!plan)return {...report,outcome:'failed',reason:'未找到这个广告户的计划。'};
       if(plan.revision!==row.revision)return {...report,outcome:'failed',reason:'计划已有变更，请刷新核对。'};
       const reason=skipPlan(plan,action);
@@ -89,5 +95,5 @@ export function mockAdChanges(campaigns) {
     receipts.set(id,{signature,reply});
     return structuredClone(reply);
   }
-  return {apply,review,history};
+  return {apply,review,history,recordStudio};
 }

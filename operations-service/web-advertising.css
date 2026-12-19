@@ -76,6 +76,11 @@
 .operations .web-ad-adjust input[type=number] { width:124px }
 .operations .ad-work .ad-targets { max-height:46dvh; overflow:auto }
 .operations .ad-work .ad-targets td small { max-width:190px; white-space:normal }
+.operations .ad-work .ad-targets [data-ad-history-row] td { white-space:normal; overflow-wrap:anywhere }
+@media (min-width: 960px) {
+  .operations .ad-work [data-ad-history-row] td[data-caption="广告户"] { min-width:128px }
+  .operations .ad-work [data-ad-history-row] td[data-caption="操作"] { min-width:134px }
+}
 .operations .ad-work [data-history-list] { min-width:0 }
 .operations .ad-work [data-history-list] td small { overflow-wrap:anywhere }
 .operations .ad-work [data-history-list] td:is(:nth-child(4),:nth-child(5)) { font-variant-numeric:tabular-nums }

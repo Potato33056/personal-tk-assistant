@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export async function exerciseStudio(t,{page,context,base,api,ready,at,calls,fit,shot,intercept,advance}){
+export async function exerciseStudio(t,{page,context,base,api,ready,at,calls,choose,fit,shot,intercept,advance}){
   const dialog=at('dialog.web-ad-studio[open]');
   const d=sel=>dialog.locator(sel);
   const open=async(action,id)=>{
@@ -190,5 +190,44 @@ export async function exerciseStudio(t,{page,context,base,api,ready,at,calls,fit
     assert.equal(await d('[data-clip]').count(),1);
     assert.match(await dialog.innerText(),/排队中/);
     await close();
+  });
+  await t.test('182/187–189/193: history separates accepted and observed results across accounts and sizes',async()=>{
+    await start();
+    const n=submitCount(),panel=at('.web-ad-adjust[open]');
+    const rows=panel.locator('[data-ad-history-row]');
+    const show=async id=>{
+      await choose(id);
+      await at('[data-ad-history]').click();
+      await rows.first().waitFor();
+    };
+    await show('');
+    for(const label of ['移除视频','加回视频']){
+      const matching=rows.filter({hasText:label});
+      assert.equal(await matching.count(),2);
+      assert.match(await matching.first().innerText(),/已生效/);
+      assert.match(await matching.last().innerText(),/已受理/);
+    }
+    const actions=rows.locator('[data-caption="操作"]');
+    assert.equal(await actions.filter({hasText:'批量新建计划'}).count(),4);
+    assert.equal(await actions.filter({hasText:'授权视频'}).count(),2);
+    assert.equal(await rows.filter({hasText:'计划有变'}).count(),1);
+    assert.match(await panel.innerText(),/模拟新标题/);
+    assert.doesNotMatch(await panel.innerText(),/不会覆盖另一窗口/);
+    for(const width of [1440,768,390,320]){
+      await page.setViewportSize({width,height:850});
+      await fit();
+      if(width<680){
+        assert.ok(await panel.locator('.ad-targets').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        assert.ok(await rows.locator('[data-caption]').evaluateAll(cells=>cells.every(td=>td.dataset.caption.length<=3)));
+      }
+      if(width===390||width===1440)await shot('studio-history-'+width,false);
+    }
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({width:1440,height:900});
+    await show('8102');
+    assert.ok((await rows.locator('[data-caption="广告户"]').allInnerTexts()).every(s=>s.includes('8102')));
+    await page.keyboard.press('Escape');
+    await choose('');
+    assert.equal(submitCount(),n);
   });
 }

@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {createAdStudio} from '../operations-service/advertising-studio.mjs';
 import {advertisingReport,initialCampaigns} from '../operations-service/advertising-samples.mjs';
 import {mockAdChanges} from '../operations-service/advertising-changes.mjs';
+import {readAdjustments} from '../operations-service/web-ad-batch-model.js';
 import {newPlan,readStudio,readStudioResult,productIds,selectedPlan,checkCampaign,videoReason,
   matchesVideo,creativeStates} from '../operations-service/web-ad-studio-model.js';
 
@@ -12,6 +13,119 @@ const scope={shop:'s1',account:'8101',id:'11001',revision:1};
 const range={start:'2026-12-02',end:'2026-12-15'};
 const key=(action,...rows)=>({id:randomUUID(),action,rows});
 const info=(params=scope,r=null)=>({...params,range:r});
+function audit(){
+  const accounts=['8101','8102','8103'],access=new Set(accounts);
+  const roster=accounts.map(id=>({id,currency:id==='8103'?'THB':'USD'}));
+  const plans=initialCampaigns(now),changes=mockAdChanges(plans,{active:()=>roster.filter(a=>access.has(a.id))});
+  const studio=createAdStudio(plans,now,null,changes.recordStudio);
+  const history=(account='',before=0)=>{
+    const query={account,before};
+    return readAdjustments(changes.history(query,access),query,roster);
+  };
+  return {changes,studio,history,access,roster};
+}
+
+test('184/187/193: plan edits and batch adjustments share a scoped chronological history, including conflicts',()=>{
+  const {studio,changes,history,access,roster}=audit();
+  const initial=selectedPlan(studio.read(info(),now).plan);
+  const input=key('edit',{...initial,name:'柜子 <b>模拟</b>',budget:157.07,target:3.4,products:initial.products.slice(0,1)});
+  const first=studio.apply(input,now);
+  assert.equal(first.rows[0].outcome,'changed');
+  const row=history('8101').rows[0];
+  assert.equal(row.action,'edit');
+  assert.equal(row.name,'柜子 <b>模拟</b>');
+  assert.match(row.before,/120\.00 USD/);
+  assert.match(row.after,/157\.07 USD/);
+  assert.match(row.before,/ROI.*2\.8/);
+  assert.match(row.after,/ROI.*3\.4/);
+  assert.ok(row.before.includes(initial.products[1]));
+  assert.ok(!row.after.includes(initial.products[1]));
+  assert.deepEqual(studio.apply(input,now+5),first);
+  assert.deepEqual(studio.review({id:input.id}),first);
+  assert.equal(history('8101').rows.length,1);
+  assert.equal(history('8102').rows.length,0);
+  assert.equal(studio.apply({...input,id:randomUUID()},now+9).rows[0].outcome,'failed');
+  const conflict=history().rows[0];
+  assert.equal(conflict.outcome,'failed');
+  assert.equal(conflict.before,conflict.after);
+  changes.apply(key('budget',{id:scope.id,account:'8101',revision:2,value:180}),now+10);
+  assert.deepEqual(history().rows.map(r=>[r.sequence,r.action]),[[3,'budget'],[2,'edit'],[1,'edit']]);
+  assert.deepEqual(history().rows.at(-1),row);
+  access.delete('8101');
+  assert.equal(history().rows.length,0);
+  assert.throws(()=>history('8101'),{status:403});
+  access.add('8101');
+  assert.deepEqual(history().rows.at(-1),row);
+  for(const patch of [{outcome:'accepted'},{action:'delete'},{currency:'THB'},{after:42},{id:''}]){
+    const page=history('8101',2);
+    Object.assign(page.rows[0],patch);
+    assert.throws(()=>readAdjustments(page,{account:'8101',before:2},roster),/核对/);
+  }
+});
+
+test('188/189/193: results never include an authorization code, a pending material stays pending until observed',()=>{
+  const {studio,history,access}=audit();
+  const store=studio.read({},now).stores[0];
+  const authorize=key('authorize',{shop:store.id,account:store.owner,code:'valid'});
+  studio.apply(authorize,now);
+  assert.equal(history().rows[0].action,'authorize');
+  assert.doesNotMatch(JSON.stringify(history()),/valid|code|https?:|requestId/);
+  const videos=[store.videos[0].id,store.videos[1].id];
+  const input=key('remove',{...scope,videos});
+  const accepted=studio.apply(input,now);
+  assert.equal(accepted.rows[0].outcome,'accepted');
+  const submitted=history().rows[0];
+  assert.equal(submitted.outcome,'accepted');
+  assert.match(submitted.after,/待移除/);
+  studio.settle(now+20*60000-1);
+  assert.deepEqual(history().rows[0],submitted);
+  access.delete(scope.account);
+  studio.settle(now+20*60000);
+  assert.equal(history().rows.length,0);
+  access.add(scope.account);
+  studio.settle(now+21*60000);
+  assert.equal(history().rows[0].outcome,'changed');
+  assert.match(history().rows[0].after,/已移除/);
+  assert.deepEqual(history().rows[1],submitted);
+  assert.deepEqual(studio.review({id:input.id}),accepted);
+  assert.equal(history().rows.length,3);
+});
+
+test('189/193: a late conflicting edit sees the already observed material state',()=>{
+  const {studio,history}=audit();
+  const videos=[studio.read({},now).stores[0].videos[0].id];
+  studio.apply(key('remove',{...scope,videos}),now);
+  studio.apply(key('remove',{...scope,videos}),now+20*60000);
+  const [failure,settled,pending]=history().rows;
+  assert.deepEqual([failure.outcome,settled.outcome,pending.outcome],['failed','changed','accepted']);
+  assert.equal(failure.before,settled.after);
+  assert.equal(failure.after,settled.after);
+});
+
+test('182/187/193: only the owned part of a multi-shop change is visible, later pages use a stable cursor',()=>{
+  const {studio,history,access}=audit();
+  const stores=studio.read({},now).stores.filter(s=>s.all);
+  const rows=stores.map(s=>newPlan(s,now));
+  const input=key('multi',...rows);
+  const result=studio.apply(input,now);
+  assert.equal(history().rows.length,rows.length);
+  for(const item of result.rows){
+    const row=history(item.account).rows.find(r=>r.id===item.id);
+    assert.equal(row.action,'multi');
+    assert.equal(row.outcome,item.outcome);
+    assert.equal(row.before,'');
+  }
+  access.delete('8103');
+  assert.ok(history().rows.every(r=>r.account!=='8103'));
+  access.add('8103');
+  for(let i=0;i<21;i++)studio.apply(key('create',rows[0]),now);
+  const page=history();
+  assert.equal(page.more,true);
+  studio.apply(key('create',rows[0]),now);
+  const next=history('',page.rows.at(-1).sequence);
+  assert.equal(next.rows.length,rows.length+1);
+  assert.ok(!JSON.stringify(page).includes(input.id));
+});
 function setup(){
   const plans=initialCampaigns(now),s=createAdStudio(plans,now);
   const view=(input,time=now)=>readStudio(s.read(input,time),input);

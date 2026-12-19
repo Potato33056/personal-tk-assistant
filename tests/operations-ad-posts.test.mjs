@@ -4,6 +4,8 @@ import {randomUUID} from 'node:crypto';
 import {checkLinks,checkCampaign,newPlan,readStudio,readStudioResult,selectedPlan} from '../operations-service/web-ad-studio-model.js';
 import {historyRows} from '../operations-service/web-ad-posts.js';
 import {createAdStudio} from '../operations-service/advertising-studio.mjs';
+import {mockAdChanges} from '../operations-service/advertising-changes.mjs';
+import {readAdjustments} from '../operations-service/web-ad-batch-model.js';
 import {initialCampaigns} from '../operations-service/advertising-samples.mjs';
 import {publicationDirectory,publicationHistory} from '../operations-service/advertising-posts.mjs';
 import {readView,pageUrl} from '../operations-service/web-filters.js';
@@ -13,14 +15,15 @@ const time=Date.UTC(2026,11,15,10);
 const posts=publicationDirectory(profiles);
 const command=(action,row)=>({action,rows:[row],id:randomUUID()});
 const catalog=()=>{
-  const plans=initialCampaigns(time),studio=createAdStudio(plans,time,posts);
+  const plans=initialCampaigns(time),changes=mockAdChanges(plans);
+  const studio=createAdStudio(plans,time,posts,changes.recordStudio);
   const view=input=>readStudio(studio.read(input,time),input);
   const apply=input=>readStudioResult(studio.apply(input,time),input.id,input);
   const {stores}=view({});
   const [s1,s2,s3,s4,s5]=stores;
   const link={product:s1.products[0].id,video:s1.white[0].id};
   const row={...newPlan(s1,time),mode:'custom',profiles:[],links:[link]};
-  return {plans,view,apply,s1,s2,s3,s4,s5,link,row};
+  return {plans,view,apply,s1,s2,s3,s4,s5,link,row,changes};
 };
 test('202: published direct links use existing video permission, bound advertiser, and a known store owner',()=>{
   const history=publicationHistory(posts);
@@ -83,7 +86,7 @@ test('202: explicit creation records the product and video only in the selected 
 });
 
 test('202: existing automatic plan only accepts eligible linked videos, once each. Other accounts and metrics are isolated',()=>{
-  const {view,apply,link,s1}=catalog();
+  const {view,apply,link,s1,changes}=catalog();
   const row={account:'8101',id:'11001',shop:'s1',revision:1,links:[link]};
   const range={start:'2026-12-14',end:'2026-12-15'};
   const info={account:row.account,shop:row.shop,id:row.id,revision:row.revision,range};
@@ -98,4 +101,11 @@ test('202: existing automatic plan only accepts eligible linked videos, once eac
   const item=view({...info,revision:2}).materials.rows.at(-1);
   assert.deepEqual([item.attached,item.id,item.status,item.cost],[link.product,link.video,'queued',null]);
   assert.deepEqual(view(second),before);
+  const query={account:row.account,before:0};
+  const result=changes.history(query,new Set([row.account]));
+  const {rows}=readAdjustments(result,query,[{id:row.account,currency:'USD'}]);
+  assert.equal(rows.filter(r=>r.outcome==='changed').length,1);
+  assert.deepEqual(rows.slice(0,2).map(r=>[r.before,r.after]),[
+    ['已挂商品 1 条','已挂商品 1 条'],['已挂商品 0 条','已挂商品 1 条']]);
+  assert.ok(!JSON.stringify(rows).includes(link.video));
 });

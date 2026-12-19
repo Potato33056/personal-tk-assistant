@@ -1,6 +1,6 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {identity,visibleAds,metricText} from './web-ad-model.js';
-import {adActions,batchDraft,withValue,actionField,skipPlan,readBatchResult,readAdjustments} from './web-ad-batch-model.js';
+import {adActions,studioLabels,batchDraft,withValue,actionField,skipPlan,readBatchResult,readAdjustments} from './web-ad-batch-model.js';
 import {table,when} from './web-table.js';
 
 const pendingKey='xinggui.sample.ad.pending';
@@ -101,28 +101,32 @@ function reviewDialog(root,button,plans,data,action,openDialog,onSend) {
 }
 
 function historyTable(rows,accounts) {
-  const labels={changed:'已修改',failed:'失败',skipped:'跳过'};
+  const labels={changed:'已修改',failed:'失败',skipped:'跳过',accepted:'已受理'};
+  const subject={create:'计划',multi:'计划',edit:'计划',authorize:'视频',remove:'视频',restore:'视频',attach:''};
   const body=rows.map(r=>{
     const name=accounts.find(a=>a.id===r.account)?.name;
-    const display=value=>e(valueText(r,actionField(r.action),value));
+    const studio=r.kind==='studio';
+    const display=value=>e(studio?value||'—':valueText(r,actionField(r.action),value));
+    const label=studio?studioLabels[r.action]+subject[r.action]:adActions[r.action];
+    const outcome=studio&&r.outcome==='changed'?(r.action==='create'||r.action==='multi'?'已新建':'已生效'):labels[r.outcome];
     return `<tr data-ad-history-row="${e(identity(r))}">
-      <td data-caption="计划">${e(r.name)}<small>${e(r.id)}</small></td>
+      <td data-caption="${r.action==='authorize'?'素材':'计划'}">${e(r.name)}<small>${e(r.id||'—')}</small></td>
       <td data-caption="广告户">${e(name)}<small>${e(r.account)}</small></td>
-      <td data-caption="操作">${adActions[r.action]}<small>${when(r.stamp)}</small></td>
+      <td data-caption="操作">${label}<small>${when(r.stamp)}</small></td>
       <td data-caption="修改前">${display(r.before)}</td>
       <td data-caption="修改后">${display(r.after)}</td>
-      <td data-caption="结果"><b class="${r.outcome==='failed'?'ad-error':''}">${labels[r.outcome]}</b>
-        ${r.outcome==='changed'?'':`<small>申请值 ${display(r.value)}</small><small>${e(r.reason)}</small>`}</td>
+      <td data-caption="结果"><b class="${r.outcome==='failed'?'ad-error':''}">${outcome}</b>
+        ${r.reason?`${studio?'':'<small>申请值 '+display(r.value)+'</small>'}<small>${e(r.reason)}</small>`:''}</td>
     </tr>`;
   });
-  return table(['计划','广告户','操作 / 北京时间','修改前','修改后','结果'],body,'手动修改记录','ad-targets');
+  return table(['计划 / 素材','广告户','操作 / 北京时间','修改前','修改后','结果'],body,'手动修改记录','ad-targets');
 }
 
 function showHistory(root,button,account,accounts,{openDialog,request,expired}) {
   const label=account?accounts.find(a=>a.id===account)?.name:'全部已连接广告户';
   if(!label)return;
   const dialog=openDialog(root,button,'修改记录',
-    `<p>${e(label)} · 仅显示本次模拟服务中的手动开关、日预算和 ROI 目标调整。</p>
+    `<p>${e(label)} · 本次模拟服务中的计划、预算、ROI 和视频操作。已受理的素材在刷新确认后另记生效结果。</p>
       <div data-history-list></div>`,'ad-adjust');
   const list=dialog.querySelector('[data-history-list]');
   const cursors=[0];

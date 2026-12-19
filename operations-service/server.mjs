@@ -372,7 +372,7 @@ export async function createOperationsService({db, webOrigin, username, password
     (await import('./penalty-samples.mjs')).createPenaltySamples(penaltySamples,now):null;
   const campaigns=localMarkers&&adsSamples===true?initialCampaigns(now()):null;
   const adAccess=campaigns?await createAdConnections(db,now):null;
-  const adChanges=campaigns?mockAdChanges(campaigns):null;
+  const adChanges=campaigns?mockAdChanges(campaigns,adAccess):null;
   // These loopback fixtures have one server and a fixed roster. Remember
   // committed changes, including a disconnect followed by an immediate reconnect.
   let publisherRevision=0;
@@ -391,7 +391,7 @@ export async function createOperationsService({db, webOrigin, username, password
     await seedPostingTimes(db);
   }
   const published=localPublishing&&campaigns?publicationDirectory(sampleAuthors()):null;
-  const studio=campaigns?createAdStudio(campaigns,now(),published):null;
+  const studio=campaigns?createAdStudio(campaigns,now(),published,adChanges.recordStudio):null;
   const rules=studio?createRuleSamples(campaigns,studio,now(),adAccess):null;
   if (username && password) {
     await db.query('INSERT INTO operations_owner (singleton, username, password_hash) VALUES (1, $1, $2) ON CONFLICT DO NOTHING',

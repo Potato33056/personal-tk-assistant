@@ -910,6 +910,14 @@ R17、R18 实测评分四档等待以及首屏七组指标。R20 从个人中心
 
 完成 146 项，未结 60 项。见[交接](operations-same-account-handoff.md#ops-grant-receipt)和[验收](ui-acceptance-checklist.md#ops-grant-receipt)。
 
+<a id="review-ad-history"></a>
+
+## 第一百一十四批 · 广告计划与素材的修改记录
+
+2026-12-19。依据官网关于每次广告修改记录前后值和结果的说明，补上计划编辑、批建、视频授权、移除、加回与挂商品。服务按已连接的广告户显示记录。同号计划、不同币种不混用。原始申请失联不重发，试运行不记作实际修改。真实授权、平台回执、规则优先级和远端清理都没有实测。
+
+完成 146 项，未结 60 项。见[交接](operations-same-account-handoff.md#ops-ad-history)和[验收](ui-acceptance-checklist.md#ops-ad-history)。
+
 ## 逐项进度
 
 | 编号 | 检查点 | 原表建议 | 本轮分类 | 执行进度 | 原表下一步与验收边界 |
