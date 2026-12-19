@@ -45,7 +45,7 @@ export function sameQuoteItem(a,b){
 }
 
 export function sourceDetails(result,row){
-  if(result?.sample!==true||!sameQuoteItem(result,row)||
+  if(!(row.owner?result?.owner===true:result?.sample===true)||!sameQuoteItem(result,row)||
      !result.quote||!Array.isArray(result.offers)||result.offers.length>10)reject();
   const data=supplyQuote(result.offers,result.quote);
   if(data.offers.length!==result.offers.length||result.supply!==data.supply)reject();

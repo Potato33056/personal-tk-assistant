@@ -298,6 +298,8 @@ main.operations {
 .operations .web-catalog-image :is(svg,img) { display:block; margin:auto; width:min(100%,560px); max-height:65vh; object-fit:contain }
 .operations .word-form,.operations .word-form label { display:grid; grid-template-columns:minmax(0,1fr); gap:10px }
 .operations .word-form :is(input,textarea) { min-width:0; max-width:100% }
+.operations .word-form label:has([name=serviceWord]) { display:flex; align-items:center; gap:8px }
+.operations .word-form input[type=checkbox] { width:16px; height:16px; margin:0; padding:0; accent-color:var(--accent) }
 .operations .word-form input[type=file] { width:100%; padding:6px; font:inherit }
 .operations .word-form input::file-selector-button { background:var(--soft); color:var(--accent); border:none; border-radius:5px; padding:5px 9px; cursor:pointer }
 .operations .word-form textarea { border:1px solid var(--control-line); padding:10px; color:var(--ink); background:var(--surface); border-radius:6px; font:inherit; resize:vertical }

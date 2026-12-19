@@ -18,6 +18,8 @@ import {receiveSample} from './publishing-media.mjs';
 import {validCsvQuery} from './web-csv.js';
 import {sampleVideoSource} from './publishing-library.mjs';
 import {selectionSamples as createSelectionSamples} from './selection-samples.mjs';
+import {loadOwnerData,ownerEvidence,ownerSelection} from './owner-data.mjs';
+import {ownerQueries} from './read-owner.mjs';
 import {publishingVideos} from './publishing-videos.mjs';
 import {initPostingReceipts,localPostHistory,changePostingReceipt} from './publishing-receipts.mjs';
 import {seedPostingTimes,postingTimes,changePostingTime} from './publishing-time.mjs';
@@ -117,7 +119,7 @@ async function linkSite(tx, bindingKey, shopKey) {
   // A different grant must not inherit the retained snapshot of a removed grant.
   const prior = await tx.query(`SELECT 1 FROM operations_binding_sites JOIN operations_bindings USING (binding_key)
     WHERE shop_key = $1 AND revoked LIMIT 1`, [shopKey]);
-  if (prior.rows.length) throw fail(409, '该站点的原授权已解除，重新绑定和历史保留规则待核实。');
+  if (prior.rows.length) throw fail(409, '请使用原店铺授权重新绑定，其他授权不能接收历史记录。');
   await tx.query('UPDATE operations_bindings SET revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
 }
 
@@ -144,13 +146,13 @@ async function overview(db, fixtureMode, web, at,markers=false,penalty) {
   const bindings = (grants || []).filter(g => !g.revoked).map(g => {
     const manageable = sellerGrant(g.binding_key) && g.sites.length > 0 && g.sites.every(key => memberships.get(key).length === 1);
     return {bindingKey:g.binding_key, boundAt:Number(g.bound_at), siteKeys:g.sites, revision:g.revision,
-      shelved:g.shelved, manageable, canUnbind:fixtureMode && manageable && !g.shelved};
+      shelved:g.shelved, manageable, canUnbind:manageable && !g.shelved};
   });
   const owners=markers?new Map(bindings.map(b=>[b.bindingKey,b])):null;
   const visible = (shops || []).flatMap(shop => {
     const active = memberships.get(shop.shop_key);
     if (!active) return [shopRecord(shop,false,false,at)]; // Legacy snapshot, no confirmed link yet.
-    if (!active.length) return []; // Retain the snapshot in storage after a simulated unbind.
+    if (!active.length) return []; // Keep history hidden until this authorization is restored.
     const item=shopRecord(shop, active.every(grant => grant.shelved), web, at, fixtureMode);
     if(web) {
       // A legacy shelf has no timestamp. Do not guess from the binding or
@@ -213,13 +215,24 @@ async function saveShopRemark(tx, input) {
 }
 
 // A missing response is not proof of removal. Keep the receipt on the
-// revoked fixture grant and scope it to the issuing device login and revision.
+// revoked grant and scope it to the issuing device login and revision.
 function removalProof(input,digest) {
   const {requestId,bindingKey,revision}=input||{};
   if(typeof requestId!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(requestId)||
       !sellerGrant(bindingKey)||!Number.isSafeInteger(revision)||revision<0||revision>=2147483647)
     throw fail(400,'请核对本次解绑申请。');
   return hash(JSON.stringify([digest,bindingKey,revision,requestId]));
+}
+
+// Offer a restore only from one of the original sites. A previous login,
+// another site or a new removal invalidates the confirmation automatically.
+async function rebindOffer(db,shop,grant,digest) {
+  if(!grant?.revoked||!sellerGrant(shop.bindingKey))return;
+  const {rows}=await db.query('SELECT shop_key FROM operations_binding_sites WHERE binding_key=$1 ORDER BY shop_key',[shop.bindingKey]);
+  const keys=rows.map(r=>r.shop_key);
+  const site=operationsShopKey(shop);
+  if(!keys.includes(site))return;
+  return {keys,count:keys.length,ticket:hash(JSON.stringify(['rebind',digest,shop.bindingKey,grant.revision,site,keys]))};
 }
 
 async function changeBinding(tx, input, unbind, now, proof) {
@@ -355,19 +368,18 @@ async function csvBindings(db,page,params,digest,at) {
   return JSON.stringify(rows);
 }
 
-export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false, selectionEmbed = false, csvSample, sampleSheetKeys, previewCatalog}) {
+export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false, selectionEmbed = false, csvSample, sampleSheetKeys, previewCatalog,ownerData,readKeyFile}) {
   await db.exec(schema);
-  if(fixtureMode)await db.exec('ALTER TABLE operations_bindings ADD COLUMN IF NOT EXISTS removal_proof text');
+  await db.exec('ALTER TABLE operations_bindings ADD COLUMN IF NOT EXISTS removal_proof text');
   const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
-  if(localMarkers)await db.exec(markerSchema);
+  const ownerMarkers=!fixtureMode||localMarkers;
+  if(ownerMarkers)await db.exec(markerSchema);
   const localPublishing=localMarkers && publishSamples===true;
   const localCsv=localMarkers&&typeof csvSample==='function';
   // The offline kit explicitly names its seeded sites. A regular local
   // fixture, a device or a mixed account never enables generated sheets.
   const sheetSites=localMarkers&&!localCsv&&Array.isArray(sampleSheetKeys)&&sampleSheetKeys.length?
     new Set(sampleSheetKeys):null;
-  const selection=localMarkers&&selectionSamples===true?await createSelectionSamples(db):null;
-  const embeddedSelection=!!selection&&selectionEmbed===true;
   const penalty=localMarkers&&Array.isArray(penaltySamples)&&penaltySamples.length?
     (await import('./penalty-samples.mjs')).createPenaltySamples(penaltySamples,now):null;
   const campaigns=localMarkers&&adsSamples===true?initialCampaigns(now()):null;
@@ -402,6 +414,12 @@ export async function createOperationsService({db, webOrigin, username, password
   }
   const findOwner = async () => (await db.query('SELECT * FROM operations_owner WHERE singleton = 1')).rows[0];
   if (requireOwner && !await findOwner()) throw new Error('新数据库需要先设置星轨账号和密码。');
+  const personal=!fixtureMode&&ownerData?.username&&ownerData.username===(await findOwner())?.username?ownerData:null;
+  if(ownerData&&!personal)console.warn('自备清单与当前星轨账号不匹配，已跳过。');
+  const evidenceSource=penalty||ownerEvidence(personal,now);
+  const selection=localMarkers&&selectionSamples===true?await createSelectionSamples(db):
+    Array.isArray(personal?.selection)?await ownerSelection(db,personal.selection):null;
+  const embeddedSelection=!!selection&&(selection.owner?loopback(new URL(webOrigin).hostname):selectionEmbed===true);
   const assets = new Map(await Promise.all([
     ['/', './index.html', 'text/html; charset=utf-8'],
     ['/app.js', './web.js', 'text/javascript; charset=utf-8'],
@@ -412,7 +430,7 @@ export async function createOperationsService({db, webOrigin, username, password
     ['/web-publishing.css','./web-publishing.css','text/css; charset=utf-8'],
     ['/web-advertising.css','./web-advertising.css','text/css; charset=utf-8'],
     ['/web-rules.css','./web-rules.css','text/css; charset=utf-8'],
-    ...['web-dashboard', 'web-metrics', 'web-filters', 'web-csv', 'web-sample-sheet', 'web-demo', 'web-demo-clock', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
+    ...['web-dashboard', 'web-metrics', 'web-filters', 'web-csv', 'web-export', 'web-sample-sheet', 'web-demo', 'web-demo-clock', 'web-demo-violations', 'web-demo-finance', 'web-details', 'web-table', 'web-shop-picker', 'web-money', 'web-finance',
       'web-finance-status', 'web-shell', 'web-charts', 'web-overview', 'web-intro', 'web-products','web-product-demo','web-product-model',
       'web-intro-globe','web-intro-land',
       'web-selection','web-selection-tree','web-selection-th','web-selection-menus','web-ads','web-violation-groups','web-violation-advice',
@@ -488,6 +506,8 @@ export async function createOperationsService({db, webOrigin, username, password
   }));
   const secure = webOrigin.startsWith('https:') ? '; Secure' : '';
   const authority = new URL(webOrigin).host.toLowerCase();
+  const readOnly=!fixtureMode&&ownerQueries({db,origin:webOrigin,file:readKeyFile,now,
+    overview:at=>overview(db,false,true,at,true,evidenceSource),source:evidenceSource,revision:()=>shopRevision});
 
   async function authenticate(input) {
     const owner = await findOwner();
@@ -514,7 +534,7 @@ export async function createOperationsService({db, webOrigin, username, password
       ON CONFLICT (id) DO UPDATE SET digest = EXCLUDED.digest, expires_at = EXCLUDED.expires_at`,
       [id, hash(credential), username, stamp, stamp + deviceSessionLifetime]);
     if (browserId) await cancelDeviceReads(tx, id);
-    return {credential, username,...(fixtureMode?{unbindReceipt:true}:{}),...(embeddedSelection?{selectionSample:true}:{})};
+    return {credential, username,unbindReceipt:true,...(embeddedSelection?{[selection.owner?'selectionOwner':'selectionSample']:true}:{})};
   }
 
   const handle = async (req, res) => {
@@ -537,12 +557,12 @@ export async function createOperationsService({db, webOrigin, username, password
           'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'self' chrome-extension:; form-action 'none'"});
         return res.end(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
           <meta name="viewport" content="width=device-width,initial-scale=1">
-          <title>销量榜单 · 星轨本机模拟</title>
+          <title>销量榜单 · ${selection.owner?'星轨自备清单':'星轨本机模拟'}</title>
           <link rel="stylesheet" href="/ui-theme.css"><link rel="stylesheet" href="/app.css">
           <link rel="stylesheet" href="/operations-workspace.css"><link rel="stylesheet" href="/web-layout.css">
           <link rel="stylesheet" href="/web-selection.css"><script type="module" src="/web-selection-embed.js"></script>
           </head><body><main class="operations selection-embed">
-            <div id="workspace" class="operations-workspace">请从星轨插件的销量榜单打开。</div>
+            <div id="workspace" class="operations-workspace"${selection.owner?' data-owner-list':''}>请从星轨插件的销量榜单打开。</div>
           </main></body></html>`);
       }
       if (req.method === 'GET' && assets.has(pathname)) {
@@ -553,6 +573,7 @@ export async function createOperationsService({db, webOrigin, username, password
         return res.end(asset.data);
       }
       if (req.method === 'GET' && pathname === '/api/health') return json(200, {ok: true, ...(fixtureMode ? {fixtures: true} : {})});
+      if(readOnly&&pathname.startsWith('/api/v1/tk/'))return await readOnly(req,new URL(req.url,webOrigin),json);
       const webLogin = pathname === '/api/v1/login';
       const deviceLogin = pathname === '/api/v1/device/login';
       const deviceHandoff = pathname === '/api/v1/device/handoff' && req.method === 'POST';
@@ -625,7 +646,7 @@ export async function createOperationsService({db, webOrigin, username, password
         return result;
       });
       if (req.method === 'GET') {
-        if(selection&&pathname.startsWith('/tk/selection/sample/')){
+        if(selection?.preview&&pathname.startsWith('/tk/selection/sample/')){
           const match=/^\/tk\/selection\/sample\/([A-Z]{2})\/(demo-\d{2})(?:\/(offer-\d{2}))?$/.exec(pathname);
           if(!match||req.url!==pathname)throw fail(404,'模拟商品不存在。');
           const html=selection.preview(match[1],match[2],match[3]);
@@ -645,9 +666,15 @@ export async function createOperationsService({db, webOrigin, username, password
           return await replyRead({healthEnabled:(await findOwner()).health_enabled});
         }
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
-          const result=await overview(db, fixtureMode, !deviceRoute, now(),localMarkers&&!deviceRoute,penalty);
+          const result=await overview(db, fixtureMode, !deviceRoute, now(),ownerMarkers&&!deviceRoute,evidenceSource);
           if(localPublishing&&!deviceRoute)result.publishingSample=true;
           if(localCsv&&!deviceRoute&&result.bindings?.length)result.csvSample=true;
+          if(!fixtureMode&&!deviceRoute&&result.shops.length){
+            // Export the visible reading. An unrelated data update does not
+            // invalidate it, but a new login or changed membership does.
+            result.ownerExport=hash(JSON.stringify(['owner-export',hash(cookie),
+              result.shops.map(s=>s.key),result.bindings?.map(b=>[b.bindingKey,b.revision])]));
+          }
           if(sheetSites&&!deviceRoute&&result.shops.length&&result.bindings?.every(b=>b.manageable)) {
             const bound=new Set(result.bindings.flatMap(b=>b.siteKeys));
             if(bound.size===result.shops.length&&result.shops.every(shop=>shop.origin===webOrigin&&
@@ -656,7 +683,7 @@ export async function createOperationsService({db, webOrigin, username, password
               result.sheetRevision=hash(JSON.stringify(['sheet',hash(cookie),result.bindings,result.shops]));
             }
           }
-          if(selection&&!deviceRoute)result.selectionSample=true;
+          if(selection&&!deviceRoute)result[selection.owner?'selectionOwner':'selectionSample']=true;
           if(campaigns&&!deviceRoute){
             result.advertisingSample=true;
             result.sampleAdScope=adAccess.scope();
@@ -779,10 +806,10 @@ export async function createOperationsService({db, webOrigin, username, password
         return json(200,result);
       }
       if(pathname==='/api/v1/products'){
-        const result=productPage(db,input,penalty);
+        const result=productPage(db,input,evidenceSource);
         return await replyRead(localSuite&&input?.page==='products'?result.then(previewCatalog):result,input?.page!=='keywords');
       }
-      if(pathname==='/api/v1/device/products/risks')return await replyRead(badgeRows(db,input,{source:penalty}),input?.key);
+      if(pathname==='/api/v1/device/products/risks')return await replyRead(badgeRows(db,input,{source:evidenceSource}),input?.key);
       if(/^\/api\/v1\/keywords\/(add|remove|import)$/.test(pathname)){
         return json(200,await saveWithSession(tx=>changeKeyword(tx,pathname.split('/').pop(),input,now)));
       }
@@ -796,7 +823,7 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if (pathname === '/api/v1/finance/details') return await replyRead(financeDetails(db,input),input?.key);
       if (pathname === '/api/v1/finance/mark') {
-        if(!localMarkers)throw fail(403,'仅本机模拟服务支持人工标记。');
+        if(!ownerMarkers)throw fail(403,'远程联测服务未开启人工标记。');
         return json(200,await saveWithSession((tx,sessionTime)=>
           changeDepositMarker(tx,input,async (binding,revision)=>{
             const keys=await lockBindingSites(tx,binding,revision);
@@ -876,7 +903,7 @@ export async function createOperationsService({db, webOrigin, username, password
           return receipt;
         }));
       }
-      if(fixtureMode && pathname==='/api/v1/device/shops/unbind-receipt'){
+      if(pathname==='/api/v1/device/shops/unbind-receipt'){
         const proof=removalProof(input,deviceDigest);
         const {bindingKey,revision,requestId}=input;
         const {rows}=await db.query(`SELECT 1 FROM operations_bindings
@@ -884,7 +911,6 @@ export async function createOperationsService({db, webOrigin, username, password
         return await replyRead(rows.length?{ok:true,bindingKey,revision,requestId}:{ok:false});
       }
       if (pathname === '/api/v1/shops/shelve' || pathname === '/api/v1/device/shops/unbind') {
-        if (deviceRoute && !fixtureMode) throw fail(403, '重新绑定和历史保留规则待核实，当前仅模拟服务支持解绑。');
         const proof=deviceRoute&&input?.requestId!==undefined?removalProof(input,deviceDigest):null;
         const keys=await db.transaction(async tx => {
           const {rows:[valid]} = deviceRoute
@@ -903,8 +929,12 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if (pathname === '/api/v1/device/shops/status') {
         const shop = sellerIdentity(input.shop);
-        const {rows:[grant]} = await db.query('SELECT revoked FROM operations_bindings WHERE binding_key = $1', [shop.bindingKey]);
+        const {rows:[grant]} = await db.query('SELECT revoked,revision FROM operations_bindings WHERE binding_key = $1', [shop.bindingKey]);
         const status = {bound: grant?.revoked === false, ...(grant?.revoked ? {revoked:true} : {})};
+        if(input.reconnect===true&&grant?.revoked){
+          const offer=await rebindOffer(db,shop,grant,deviceDigest);
+          if(offer)status.rebind={count:offer.count,ticket:offer.ticket};
+        }
         // A grant may cover several sites. Badge caches require the exact, unambiguous link.
         if (input.productSite === true) {
           status.productSite = status.bound && (await badgeRows(db, {
@@ -915,16 +945,23 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if (pathname === '/api/v1/device/shops/bind') {
         const shop = sellerIdentity(input.shop);
+        let restored;
         const result = await saveWithSession(async tx => {
           await tx.query('INSERT INTO operations_bindings (binding_key, bound_at) VALUES ($1, $2) ON CONFLICT DO NOTHING', [shop.bindingKey, now()]);
-          const {rows:[grant]} = await tx.query('SELECT revoked, shelved FROM operations_bindings WHERE binding_key = $1 FOR UPDATE', [shop.bindingKey]);
-          if (grant.revoked) throw fail(409, '该授权已解除，重新绑定规则待核实。');
+          const {rows:[grant]} = await tx.query('SELECT revoked, shelved, revision FROM operations_bindings WHERE binding_key = $1 FOR UPDATE', [shop.bindingKey]);
+          if(grant.revoked||input.rebindTicket!==undefined){
+            const offer=await rebindOffer(tx,shop,grant,deviceDigest);
+            if(!offer||offer.ticket!==input.rebindTicket)throw fail(409,'请在原店铺重新确认绑定和恢复历史。');
+            await tx.query('UPDATE operations_bindings SET revoked=false,bound_at=$2,revision=revision+1,removal_proof=NULL WHERE binding_key=$1',[shop.bindingKey,now()]);
+            restored=await lockBindingSites(tx,shop.bindingKey,grant.revision+1);
+          }
           const {rows} = await tx.query(`INSERT INTO operations_shops (shop_key, seller_id, region, origin, name, bound_at)
             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (shop_key)
             DO UPDATE SET name = EXCLUDED.name RETURNING *`, [operationsShopKey(shop), shop.sellerId, shop.region, shop.origin, shop.name, now()]);
           await linkSite(tx, shop.bindingKey, rows[0].shop_key);
           return shopRecord(rows[0], grant.shelved,false,now(),fixtureMode);
         });
+        if(restored)changedShops(restored);
         return json(200, {shop: result});
       }
       if (pathname === '/api/v1/device/shops/ignore') {
@@ -1137,6 +1174,8 @@ async function startFromEnvironment(env) {
     server = await createOperationsService({db, webOrigin: origin.origin, tls, requireOwner: true,
       username: env.XINGGUI_OPERATIONS_USERNAME, password: env.XINGGUI_OPERATIONS_PASSWORD,
       pluginSite: env.XINGGUI_OPERATIONS_PLUGIN_SITE,
+      ownerData:await loadOwnerData(env.XINGGUI_OPERATIONS_OWNER_DATA),
+      readKeyFile:loopback(host)?env.XINGGUI_OPERATIONS_READ_KEY_FILE:undefined,
       fixtureMode: env.XINGGUI_OPERATIONS_FIXTURES === '1'});
     server.listen(port, host);
     await once(server, 'listening');

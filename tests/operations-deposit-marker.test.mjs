@@ -215,7 +215,18 @@ test('141: ambiguous site on the same grant blocks all markers. Expired website 
   assert.deepEqual((await f.db.query('SELECT deposit_mark_at FROM operations_shops')).rows.map(s=>s.deposit_mark_at),[null,null]);
 });
 
-for(const options of [{fixtureMode:false},{origin:'https://operations.invalid'}]){
+test('141: ordinary owner service can mark and undo without modifying the statement',{skip},async t=>{
+  const f=await setup(t,{fixtureMode:false,origin:'https://operations.invalid'});
+  const original=await f.details();
+  await f.annotation(markRequest(await f.read()));
+  assert.equal((await f.read()).state,'manual');
+  await f.annotation(markRequest(await f.read()));
+  assert.equal((await f.read()).state,'none');
+  assert.deepEqual(await f.details(),original);
+  assert.equal((await f.request('device/overview',f.device)).data.shops[0].depositMark,undefined);
+});
+
+for(const options of [{origin:'https://operations.invalid'}]){
   test('141: outside a local fixture only the original read-only guide is available '+JSON.stringify(options),{skip},async t=>{
     const f=await setup(t,options);
     const row=await f.read();

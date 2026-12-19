@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture} from '../operations-service/acceptance-fixture.mjs';
-import {currencies,priceText,yuanText,selectionRows,selectionPage,selectionFilter,checkedFavorite,
+import {currencies,priceText,yuanText,selectionRows,selectionReading,selectionSheet,selectionPage,selectionFilter,checkedFavorite,
   recentGrowth,whiteLabel} from '../operations-service/web-selection-model.js';
 import {hasSelectionPath,selectionCategories} from '../operations-service/web-selection-tree.js';
 import {categoryMenus} from '../operations-service/web-selection-menus.js';
@@ -97,17 +97,28 @@ test('176: only one writer wins and stale or cross-site favorites need a fresh r
   await f.request(write,b,star,409);
   assert.equal((await get('TH')).marked,false);
 });
-test('177: malformed, duplicate, incomplete and cross-site results do not enter a page',()=>{
+test('176/177/179/181: retain usable items, skip duplicates and foreign rows and export only available values',async()=>{
   const row={site:'TH',id:'demo-01',title:'折叠收纳盒',shop:'模拟',category:null,illustration:null,price:5,yuan:0,
     sales:20,previous:10,rating:0,comments:0,exclusions:[],supply:null,quote:null,revision:0,marked:false};
   const result={site:'TH',sample:true,items:[row]};
   assert.equal(selectionRows(result,'TH')[0].growth,10);
-  for(const patch of [{site:'GB'},{sample:1},{items:null},{items:[row,row]}])
+  for(const patch of [{site:'GB'},{sample:1},{items:null}])
     assert.throws(()=>selectionRows({...result,...patch},'TH'),/不完整/);
-  for(const patch of [{site:'GB'},{id:'demo-01?a'},{illustration:30},{previous:'1'},{rating:6},{category:[]},
+  for(const patch of [{site:'GB'},{id:'demo-01?a'},{title:null},{price:-1},{sales:1.5}]){
+    const page=selectionReading({...result,items:[row,row,{...row,id:'demo-02',...patch}]},'TH');
+    assert.equal(page.skipped,2);
+    assert.deepEqual(page.rows.map(r=>r.id),[row.id]);
+  }
+  for(const patch of [{illustration:30},{previous:'1'},{rating:6},{category:[]},
     {category:['家居收纳','保温杯']},{category:['园林工具','割草机']},{category:[0,'收纳盒']},
-    {title:null},{price:-1},{yuan:NaN},{sales:1.5},{comments:undefined},{exclusions:['not-known']},{supply:'unknown'}])
-    assert.throws(()=>selectionRows({...result,items:[{...row,...patch}]},'TH'),/不完整/);
+    {yuan:NaN},{comments:undefined},{exclusions:['not-known']},{supply:'unknown'},{marked:'yes'}]){
+    const [saved]=selectionRows({...result,items:[{...row,...patch}]},'TH');
+    assert.equal(saved[Object.keys(patch)[0]],null);
+  }
+  const csv=await selectionSheet([{...row,title:'=1+2',marked:null,quote:{count:3,medianTwice:453,profit:-51,marginBps:null}}],'TH').text();
+  assert.match(csv,/"'=1\+2"/);
+  assert.match(csv,/""\,"3","2.265","-0.51",""\r\n$/);
+  assert.throws(()=>selectionSheet([row],'GB'),/不完整/);
 });
 test('176/177: inclusive price and volume, partial words, nulls last, page boundaries and no mutation',()=>{
   const rows=Array.from({length:32},(_,i)=>({sales:i,price:100.5+i,title:'Test '+i,shop:'模拟店 '+i,rating:i===0?null:i%5,marked:i===12}));

@@ -107,13 +107,14 @@ export function penaltyProductsFor(shop,products,{demo=false,references}={}) {
     if(seen.has(pair))continue;
     // Live catalog titles, images and comparison samples are not evidence.
     const {title,image_url}=demo?p:p.penalty;
-    if(!title&&!image_url&&!demo) {
+    if(!title&&!image_url&&!demo&&!p.penalty.owner) {
       if(references)pending.set(pair,{record_id,product_id});
       continue;
     }
     pending.delete(pair);
     seen.add(pair);
     links.push({record_id,product_id,title:title||null,image_url:image_url||null,
+      ...(p.penalty.owner?{owner:true,...(p.penalty.listing?{listing:p.penalty.listing}:{})}:{}),
       ...(demo?{illustration:p.illustration}:{})});
   }
   for(const ref of pending.values())references.push(ref);
@@ -164,6 +165,7 @@ function brandLibrary(brands,view,paginate) {
 export function keywordStatus(k) {
   if(k.app_tag===null)return {text:'归属缺失',tone:'',hint:'缺少站点归属，暂不生效。',active:false};
   if(k.audience==='self')return {text:'已生效',tone:'good',hint:'只对本人有效，无需审核。',active:true};
+  if(k.audience==='service')return {text:'已生效',tone:'good',hint:'适用于此星轨服务的全部店铺，不会上传到外部平台。',active:true};
   if(k.audience!=='global')return {text:'—',tone:'',hint:'尚未取得生效范围。',active:false};
   if(k.audit==='approved')return {text:'已通过',tone:'good',active:true,
     hint:k.audit_by_username?'已全局生效，审核人 '+k.audit_by_username:'已全局生效。'};
@@ -176,7 +178,7 @@ export function keywordStatus(k) {
 export function catalogView(data,view,{paginate=visibleRows,allPenalties=false}={}) {
   const term=String(view.keyword||'').trim().toLowerCase();
   if(view.page==='keywords') {
-    const rows=data.keywords.filter(k=>(!view.audience||k.audience===view.audience)&&
+    const rows=data.keywords.filter(k=>(!view.audience||k.audience===view.audience||view.audience==='global'&&k.audience==='service')&&
       (!view.audit||(k.audience==='global'&&view.audit===k.audit))&&has(term,[k.keyword,k.created_by]));
     return paginate(rows.sort(newestKeyword),view,20);
   }
@@ -275,11 +277,11 @@ function keywordReceipt(reply,part) {
   const local=reply?.saved!==undefined || reply?.duplicates!==undefined;
   const saved=local?reply.saved:count(reply?.success_count);
   const duplicates=local?reply.duplicates:0;
-  const failed=local?0:count(reply?.failed_count??0);
+  const failed=local?(reply.rejected?.length??0):count(reply?.failed_count??0);
   if(![saved,duplicates,failed].every(v=>Number.isSafeInteger(v)&&v>=0)||
     saved+duplicates+failed!==part.length)return incomplete();
   if(local && (reply.success_count!=null||reply.failed_count!=null||reply.failed_items!=null))return incomplete();
-  const items=reply.failed_items??[];
+  const items=(local?reply.rejected:reply.failed_items)??[];
   if(!Array.isArray(items)||items.length>failed)return incomplete();
   const remaining=new Set(part.map(row=>row.keyword));
   const rejected=items.map(item=>{

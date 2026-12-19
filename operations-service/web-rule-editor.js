@@ -17,7 +17,7 @@ const checked=(result,id)=>{
 function message(result){
   if(result.state==='notApplied')return '上一次操作未生效。请先核对当前列表。';
   if(result.action==='trial')return '试运行命中 '+result.matched+' 条，写入 '+result.count+' 条记录。'+
-    (result.conflicts?result.conflicts+' 条冲突待核。':'')+'未修改广告。';
+    (result.conflicts?result.conflicts+' 条冲突。'+(Number.isInteger(result.projected)?'星轨试算共采纳 '+result.projected+' 条。':''):'')+'未修改广告。';
   if(result.action==='delete')return '规则组已删除。已保留历史记录。';
   if(result.action==='duplicate')return '已复制为试运行组。请重新分配店铺和计划。';
   return '已保存本机规则组。';

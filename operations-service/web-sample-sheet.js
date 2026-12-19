@@ -1,5 +1,5 @@
-// Explicit Xinggui simulation only. Keep these labels and rows independent
-// from the supplied CSV bytes used to verify the original site's transport.
+// Xinggui's own format. Explicit examples keep their original sample labels.
+import {csvCell} from './web-export.js';
 import {appealFilterLabel, officialName, regionName} from './web-filters.js';
 import {when} from './web-table.js';
 import {financeSyncInfo, stateLabel, units} from './web-money.js';
@@ -18,13 +18,10 @@ function decimal(value) {
   return (value<0n?'-':'')+n/10000n+'.'+fraction;
 }
 
-function cell(value) {
-  let text=typeof value==='bigint'?decimal(value):String(value??blank);
-  // Delimit every field. Keep long IDs and leading zeroes as text and prevent
-  // pasted labels, titles or remarks from becoming spreadsheet expressions.
-  if(typeof value==='string' && (/^[\s\p{Cf}\p{Cc}]*[=+\-@＝＋－＠]/u.test(text)||
-      /^[\t\r\n]/.test(text)||/^(?:\d{15,}|0\d+)$/.test(text)))text="'"+text;
-  return '"'+text.replaceAll('"','""')+'"';
+function cell(value,sample) {
+  if(typeof value==='bigint')return '"'+decimal(value)+'"';
+  if(!sample&&value===blank)return '""';
+  return csvCell(value??(sample?blank:''));
 }
 
 function payout(month) {
@@ -65,17 +62,25 @@ function values(page,row) {
 }
 
 export function sampleSheet(scope) {
-  const {view:{page},rows,shops,period}=scope;
+  const {view:{page},rows}=scope;
   if(!Object.hasOwn(titles,page)||!scope.sheetRevision||scope.demo||!rows.length||rows.length!==scope.total)
     throw new Error('无法生成星轨样表。');
+  return sheetFile(scope,rows,true);
+}
+export function ownerSheet(scope,rows) {
+  if(!scope.ownerExport||scope.demo||!rows.length)throw new Error('暂无可导出的数据。');
+  return sheetFile(scope,rows,false);
+}
+function sheetFile({view:{page},shops,period},rows,sample) {
   const title=titles[page];
-  const lines=[['星轨样表 · '+title,'店铺','店铺备注','店铺 ID','国家 / 地区','站点',...columns(page,period)]];
+  const label=sample?'星轨样表':'星轨';
+  const lines=[[label+' · '+title,'店铺','店铺备注','店铺 ID','国家 / 地区','站点',...columns(page,period)]];
   const sites=new Set(shops);
   for(const row of rows) {
     const {shop}=row;
     if(!sites.has(shop))throw new Error('请刷新店铺后重试。');
-    lines.push(['模拟店',officialName(shop),shop.remark||'',shop.sellerId,regionName(shop),shop.region,...values(page,row)]);
+    lines.push([sample?'模拟店':title,officialName(shop),shop.remark||'',shop.sellerId,regionName(shop),shop.region,...values(page,row)]);
   }
-  const csv='\ufeff'+lines.map(line=>line.map(cell).join(',')).join('\r\n')+'\r\n';
-  return {filename:'星轨样表-'+title+'.csv',blob:new Blob([csv],{type:'text/csv;charset=utf-8'})};
+  const csv='\ufeff'+lines.map(line=>line.map(v=>cell(v,sample)).join(',')).join('\r\n')+'\r\n';
+  return {filename:label+'-'+title+'.csv',blob:new Blob([csv],{type:'text/csv;charset=utf-8'})};
 }

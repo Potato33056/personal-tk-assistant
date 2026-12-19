@@ -24,7 +24,9 @@ async function setup(t, options) {
     // Only the website shows the time. All other fields in these samples
     // should still agree, including the device's shelving and ignore flags.
     const deviceData=await send('overview');
-    assert.deepEqual(deviceData,{...result,shops:result.shops.map(({shelvedAt,...row})=>row)});
+    const {ownerExport,...shared}=result;
+    assert.equal(deviceData.ownerExport,undefined);
+    assert.deepEqual(deviceData,{...shared,shops:result.shops.map(({shelvedAt,...row})=>row)});
     return result;
   };
   const shelve = (binding, shelved, status) =>
@@ -366,14 +368,39 @@ test('79–80: a matching region, name and binding time cannot assign a legacy s
   assert.deepEqual(await read(), before);
 });
 
-test('80: a service outside fixture mode rejects unbinding even with a current revision', async t => {
-  const {send, read, unbind} = await setup(t, {fixtureMode:false});
-  await send('shops/bind', {shop:a});
-  const before = await read();
-  assert.equal(grant(before).canUnbind, false);
-  await unbind(grant(before), 403);
-  await send('shops/unbind-receipt',{...target(grant(before)),requestId:randomUUID()},404);
-  assert.deepEqual(await read(), before);
+test('80/94/206: owner can stop and explicitly restore the same authorization and retained sites', async t => {
+  const {send,read,sync,request,device,advance,finish}=await setup(t,{fixtureMode:false});
+  await send('health',{enabled:true});
+  for(const shop of [a,b])await send('shops/bind',{shop});
+  await sync(a,202);
+  const before=await read(), old=grant(before);
+  assert.equal(old.canUnbind,true);
+  const {sequence}=await send('sync/start',{shop:a,force:true});
+  const removal={...target(old),requestId:randomUUID()};
+  await send('shops/unbind',removal);
+  assert.equal((await send('shops/unbind-receipt',removal)).ok,true);
+  assert.deepEqual((await read()).shops,[]);
+  await send('shops/bind',{shop:a},409);
+  const status=async shop=>send('shops/status',{shop,reconnect:true});
+  const confirmation=(await status(a)).rebind;
+  assert.equal(confirmation.count,2);
+  assert.equal((await status({...c,bindingKey:firstGrant})).rebind,undefined);
+  const body={shop:a,rebindTicket:confirmation.ticket};
+  await send('shops/bind',{...body,shop:b},409);
+  await request('device/shops/bind',await device(),body,409);
+  assert.deepEqual((await read()).shops,[]);
+  advance(100);
+  await send('shops/bind',body);
+  assert.deepEqual(await finish(a,sequence,10),{saved:false});
+  const after=await read();
+  assert.deepEqual(site(after,a).snapshot,site(before,a).snapshot);
+  assert.deepEqual(site(after,b).snapshot,site(before,b).snapshot);
+  assert.equal(grant(after).revision,old.revision+2);
+  assert.equal((await send('shops/unbind-receipt',removal)).ok,false);
+  await send('shops/unbind',removal,409);
+  await send('shops/unbind',target(grant(after)));
+  await send('shops/bind',body,409);
+  assert.deepEqual((await read()).shops,[]);
 });
 
 test('79–80: a legacy site key is not proof of a global seller grant', async t => {

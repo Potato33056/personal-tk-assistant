@@ -129,6 +129,7 @@ export function createRuleSamples(plans,studio,started,access){
         if(!selections.some(s=>s.eligible.length&&s.group.rules.some(r=>r.mode==='trial')))
           reject('请先分配计划并启用试运行规则。');
         const entries=simulateRules(plans,studio,selections,now).filter(row=>row.state!=='miss'&&!row.excluded);
+        result.projected=entries.filter(r=>r.projected).length;
         for(const row of entries){
           row.run=id;
           if(row.state==='hit')result.matched++;

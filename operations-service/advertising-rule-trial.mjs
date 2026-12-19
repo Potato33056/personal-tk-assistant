@@ -111,10 +111,8 @@ function checkVideos(p,a,where,read,media){
   if(restore)return results;
   const available=Math.max(0,availableVideos(running)-a.keep);
   const hits=results.filter(r=>r.state==='hit');
-  if(hits.length>available)for(const row of hits){
-    const note=available?'可剔除 '+available+' 条，命中 '+hits.length+' 条。保留顺序待核对。':'已到保留条数。请核对至少保留几条在投。';
-    Object.assign(row,available?unknown(note):skip(note),{effect:'',field:''});
-  }
+  if(!available)for(const row of hits)
+    Object.assign(row,skip('已到保留条数。请核对至少保留几条在投。'),{effect:'',field:'',atLimit:true});
   return results;
 }
 function evaluatePlan(plan,rule,reader){
@@ -146,9 +144,9 @@ export function simulateRules(plans,studio,assignments,now){
           action:describeAction(rule.action),currency:group.currency,stamp:now,executed:false};
         for(const item of evaluatePlan(plan,rule,reader)){
           const result={...header,...item};
-          if(result.state==='hit'){
+          if(result.state==='hit'||result.atLimit){
             if(!hits.has(key))hits.set(key,[]);
-            hits.get(key).push(result);
+            if(!result.atLimit)hits.get(key).push(result);
             if(rule.action.type==='remove'){
               // Independent rules can select different videos from the same
               // snapshot. Check the union without applying any of the actions.
@@ -156,7 +154,7 @@ export function simulateRules(plans,studio,assignments,now){
                 available:availableVideos(runningVideos(reader.media(plan,'today'))),keep:0,targets:new Set()
               });
               const batch=removals.get(key);
-              batch.targets.add(result.video);
+              if(!result.atLimit)batch.targets.add(result.video);
               batch.keep=Math.max(batch.keep,rule.action.keep);
             }
           }
@@ -165,23 +163,41 @@ export function simulateRules(plans,studio,assignments,now){
       }
     }
   }
-  // Keep each independent projection. There is no evidence a particular
-  // change wins when several rules target the same setting or video.
+  // Keep the independent projections. Only the local dry run resolves ties.
+  // An admitted action never changes the readings used by subsequent rules.
   for(const [key,entries] of hits){
     const counts=new Map();
     for(const r of entries)counts.set(r.field,(counts.get(r.field)||0)+1);
     const videoCount=entries.filter(r=>r.field.startsWith('video/')).length;
     const batch=removals.get(key);
     const remaining=batch&&batch.available-batch.targets.size;
+    const chosen=new Set(),selectedVideos=new Set();
     for(const row of entries){
+      const isVideo=row.field.startsWith('video/');
+      const isRemoval=isVideo&&batch?.targets.has(row.video);
       if(batch&&remaining<batch.keep&&batch.targets.has(row.video)){
         row.conflict=true;
         row.reason='若合计剔除 '+batch.targets.size+' 条不同视频，可用视频只剩 '+remaining+
-          ' 条。有规则要求至少保留 '+batch.keep+' 条。请核对各条规则，执行先后待核。';
-      }else if(counts.get(row.field)>1||row.field==='allVideos'&&videoCount||
+          ' 条。有规则要求至少保留 '+batch.keep+' 条。';
+      }else if(counts.get(row.field)>1||row.field==='allVideos'&&(videoCount||batch?.keep)||
           row.field.startsWith('video/')&&counts.has('allVideos')||counts.has('enabled')&&entries.length>1){
         row.conflict=true;
-        row.reason='同一计划的动作可能冲突。先核对条件与范围，执行先后待核。';
+        row.reason='同一计划有多条规则，按规则组、规则和素材列表的顺序试算。';
+      }
+      let skipReason='';
+      if(chosen.has(row.field))skipReason='前面的规则已处理同一项';
+      else if(chosen.has('enabled')||row.field==='enabled'&&chosen.size)skipReason='计划开关与其他动作互斥';
+      else if(isVideo&&chosen.has('allVideos')||row.field==='allVideos'&&[...chosen].some(f=>f.startsWith('video/')))
+        skipReason='清空与单条视频操作互斥';
+      else if(row.field==='allVideos'&&batch?.keep)skipReason='其他规则要求保留在投视频';
+      else if(isRemoval&&selectedVideos.size>=batch.available-batch.keep)skipReason='已到共同保留条数';
+      if(skipReason){
+        row.projected=false;
+        row.reason+=(row.reason?' ':'')+'星轨试算跳过，'+skipReason+'。';
+      }else{
+        chosen.add(row.field);
+        if(isRemoval)selectedVideos.add(row.video);
+        row.projected=true;
       }
     }
   }

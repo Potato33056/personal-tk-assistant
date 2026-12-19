@@ -64,13 +64,13 @@ function accountBindings(data, busy, pending) {
     ${shelved.length ? `<p class="ops-notice" role="note" aria-label="已搁置 ${shelved.length} 家店铺">${shelved.some(current) ? '当前店铺已搁置。' : ''}搁置后仍保留授权，保证金照常同步，不再提醒。可在「TK运营中心 → 店铺管理 → 已搁置」还原。</p>` : ''}
     ${rows ? `<ul>${rows}</ul>` : `<p class="ops-foot">${empty}</p>`}
     ${active.some(g => g.canUnbind) && !data.currentBindingKey ? '<p class="ops-foot">请从已登录的商家后台打开个人中心，核对当前店铺后再解绑。</p>' : ''}
-    ${active.some(g => g.manageable && !g.canUnbind) ? '<p class="ops-foot">重新绑定条件和历史保留规则待核实，当前仅模拟服务支持解绑。</p>' : ''}
+    ${active.some(g => g.manageable && !g.canUnbind) ? '<p class="ops-foot">当前服务未开放部分授权的解绑。</p>' : ''}
     ${pending ? `<dialog data-ops-dialog aria-labelledby="ops-unbind-title">
       <h2 id="ops-unbind-title">确认解除绑定？</h2>
       <p>将从账号 <strong>${e(pending.username)}</strong> 解除以下模拟店铺的授权。</p>
       <p><strong>${e(names(pending))}</strong><small>授权标识 ${e(pending.bindingKey)}</small></p>
       ${siteList(pending).map(shop => `<small>${e(shop.region)} · 店铺 ID ${e(shop.sellerId)} · ${e(shop.origin)}</small>`).join('')}
-      <p>此授权下的全部站点将停止同步。重新绑定条件待核实。</p>
+      <p>此授权下的全部站点将停止同步，历史数据保留。可在原站点重新绑定后查看。</p>
       ${current(pending) ? '<p class="ops-notice">这是当前店铺。解绑成功后将退出此浏览器的星轨插件并清除当前店铺身份。</p>' : ''}
       <div class="operations-controls">
         <button type="button" data-ops-action="cancel" autofocus>取消</button>
@@ -165,7 +165,8 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         <h2 id="operations-login-title">星轨账号登录</h2>${loginForm()}
       </dialog>` : ''}
       ${confirmation ? `<dialog data-ops-dialog aria-labelledby="operations-bind-title">
-        <h2 id="operations-bind-title">确认绑定店铺</h2>
+        <h2 id="operations-bind-title">${confirmation.rebind?'确认重新绑定店铺':'确认绑定店铺'}</h2>
+        ${confirmation.rebind?`<p>恢复原授权下 ${e(confirmation.rebind.count)} 个站点及其历史记录，保留原忽略设置。</p>`:''}
         <p>绑定至 <strong>${e(account.username)}</strong>，并同步该店的违规和差评。</p>
         <dl><dt>当前店铺</dt><dd>${e(confirmation.name || confirmation.sellerId)}</dd>
           <dt>店铺 ID</dt><dd>${e(confirmation.sellerId)}</dd><dt>站点</dt><dd>${e(confirmation.region)}</dd></dl>
@@ -358,9 +359,9 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         render();
         await accountRequest('LOGOUT'); clearView(); break;
       case 'sync': {
-        const {shop, alreadyBound} = await accountRequest('CURRENT_SHOP');
+        const {shop, alreadyBound,rebind} = await accountRequest('CURRENT_SHOP');
         if (!active()) return;
-        if (!alreadyBound) {confirmation = shop; break;}
+        if (!alreadyBound) {confirmation = {...shop,rebind}; break;}
         const result = await accountRequest('SYNC', shopScope(shop));
         await refreshAfterSync(result);
         break;
@@ -371,6 +372,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         confirmation = null;
         render();
         const scope = shopScope(pendingShop);
+        if(pendingShop.rebind)scope.rebindTicket=pendingShop.rebind.ticket;
         const result = await accountRequest('BIND', scope);
         if (result?.shop?.key !== scope.key) throw new Error(UNCONFIRMED_BIND);
         await refreshAfterSync(result.sync, true);

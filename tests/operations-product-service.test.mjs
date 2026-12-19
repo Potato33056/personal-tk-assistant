@@ -192,7 +192,7 @@ test('206 shelving preserves data, revocation hides finance and catalog and stop
   assert.deepEqual((await db.query('SELECT summary FROM operations_shops')).rows[0].summary.deposit,storedEntry);
 });
 
-test('170 website import is atomic, session-only, limited to 1000 and cannot create global words',{skip},async t=>{
+test('169/170 owner imports valid rows independently and keeps service words separate from external approvals',{skip},async t=>{
   const {request,web,a}=await setup(t);
   const batch=(rows,status=200,auth=web)=>request('keywords/import',auth,{rows},status);
   const list=async()=>(await request('products',web,{page:'keywords',audience:'self'})).data;
@@ -200,7 +200,16 @@ test('170 website import is atomic, session-only, limited to 1000 and cannot cre
   await batch([word],403,a);
   await batch([],400);
   await batch([word,{keyword:'禁止',audience:'global'}],400);
-  await batch([word,{keyword:'坏行\n内容'}],400);
+  const service={audience:'service',rows:[word,{keyword:'坏行\n内容'},{keyword:'orchid'}]};
+  const imported=(await request('keywords/import',web,service)).data;
+  assert.deepEqual([imported.saved,imported.duplicates,imported.rejected.length],[1,1,1]);
+  const globalWords=async()=>(await request('products',web,{page:'keywords',audience:'global'})).data.visible;
+  const [saved]=await globalWords();
+  assert.equal(saved.audience,'service');
+  assert.equal(saved.can_delete,true);
+  assert.equal(saved.audit,'effective');
+  await request('keywords/remove',web,{id:saved.id});
+  assert.deepEqual(await globalWords(),[]);
   await batch(Array(1001).fill(word),400);
   assert.equal((await list()).total,0);
   assert.deepEqual((await batch([word,{keyword:'orchid',violationReason:'不替换'}])).data,{saved:1,duplicates:1});

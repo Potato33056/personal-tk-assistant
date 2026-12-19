@@ -121,8 +121,9 @@ function evidenceLabel(p) {
 }
 function reasons(p,i) {
   const labels=p.reasons.map(r=>r===identicalProductWarning?tag('AI检测')+'<small>其他店铺同款</small>':tag(r));
+  if(p.ownerCheck&&p.reasons.includes('AI检测'))labels.push('<small>来自自备检测回执</small>');
   const {caption}=evidenceLabel(p);
-  return `<div class="product-reasons">${p.penalty?'<b>已被平台判罚</b> '+e(p.penalty.category):''}
+  return `<div class="product-reasons">${p.penalty?(p.penalty.owner?'<b>自备清单关联工单</b> ':'<b>已被平台判罚</b> ')+e(p.penalty.category):''}
     ${labels.length?'<div>'+(p.penalty?'比对还发现疑似侵权':'比对疑似侵权')+'</div>'+labels.join(' '):''}
     ${p.samples.length||p.penalty?`<button type="button" data-product="evidence" data-item="${i}">${caption}</button>`:''}</div>`;
 }
@@ -174,13 +175,13 @@ function keywords(scope) {
     select('audience','按范围筛选',[['','全部范围'],['self','仅本人'],['global','全局']],v.audience)+
     select('audit','按审核状态筛选',[['','全部状态'],['pending','待审核'],['approved','已通过'],['rejected','已拒绝']],v.audit))}</div>`;
   const rows=c.visible.map((k,i)=>`<tr><td><b>${e(k.keyword)}</b> <small>#${e(k.id)}</small></td><td>${e(k.reason||'—')}</td>
-    <td>${k.audience==='self'?'仅本人':k.audience==='global'?'全局':'—'}</td>
+    <td>${k.audience==='self'?'仅本人':k.audience==='service'?'星轨全局':k.audience==='global'?'全局':'—'}</td>
     <td>${keywordBadge(k)}</td>
     <td>${e(k.created_by)}${k.is_mine===true?' '+tag('我'):''}</td><td>${when(k.updated_at)}</td>
     <td>${mayRemove(k)?`<button type="button" data-product="remove" data-item="${i}" aria-label="删除 ${e(k.keyword)}">删除</button>`:'—'}</td></tr>`);
-  return `<div class="catalog-title"><span>个人词即时生效，标题命中后显示提示。全局词经平台审核后生效。</span>
+  return `<div class="catalog-title"><span>个人词与星轨全局词即时生效，标题命中后显示提示。</span>
     <button type="button" data-product="import">批量导入</button><button type="button" class="primary" data-product="add">新增词</button></div>
-    ${panel(scope,controls,['侵权词','原因','范围','状态','创建人','更新时间','操作'],rows,'我的词库','个人词仅用于当前星轨账号。全局词审核服务待接入。')}`;
+    ${panel(scope,controls,['侵权词','原因','范围','状态','创建人','更新时间','操作'],rows,'我的词库','星轨全局词只在本服务生效。外部全局词沿用已有审核结果。')}`;
 }
 function brandEvidence(b) {
   const {what,countries,note}=b.reason_tags||{};
@@ -300,13 +301,13 @@ export function productAction(host,scope,button,{openDialog,request,expire,refre
   }
   if(scope.view.page!=='keywords'||!['add','import','remove'].includes(action))return;
   const remove=action==='remove',batch=action==='import';
-  if(remove && (p?.audience!=='self'||!mayRemove(p)))return;
-  const title=remove?'删除个人词':batch?'批量导入个人词':'新增个人词';
+  if(remove && (!['self','service'].includes(p?.audience)||!mayRemove(p)))return;
+  const title=remove?(p.audience==='service'?'删除星轨全局词':'删除个人词'):batch?'批量导入个人词':'新增个人词';
   const dialog=openDialog(host,button,title,`<form class="word-form">
     ${batch?`<section class="word-preview" aria-label="导入结果" data-word-result hidden tabindex="-1">
       <p data-word-count aria-live="polite"></p><ul aria-label="失败明细" tabindex="0"></ul><p data-word-retry></p>
     </section>`:''}
-    ${remove?`<p>确认删除「${e(p.keyword)}」？删除后此词在当前账号将不再生效。</p>`:
+    ${remove?`<p>确认删除「${e(p.keyword)}」？删除后此词在${p.audience==='service'?'本服务全部店铺':'当前账号'}将不再生效。</p>`:
       `${batch?`<p>每行一个词，可用「词｜原因」或「词,原因」。重复词保留第一条，超过 1000 条会自动分批。</p>
           <label>选择 .txt / .csv 文件（UTF-8 或 GBK）<input type="file" accept=".txt,.csv,text/plain,text/csv"></label>`:''}
         <label>${batch?'粘贴或编辑词条':'侵权词'}
@@ -315,10 +316,14 @@ export function productAction(host,scope,button,{openDialog,request,expire,refre
         ${batch?`<section class="word-preview" aria-label="导入预览" hidden>
           <p data-word-count aria-live="polite"></p>
           <ul aria-label="前 50 条预览" tabindex="0"></ul><p data-word-rest></p>
-        </section>`:''}<p>仅本人 · 提交后即时生效</p>`}
+        </section>`:''}<label><input type="checkbox" name="serviceWord"> 星轨全局词（本服务全部店铺）</label>
+        <p>默认仅本人，保存后即时生效。不会提交到外部平台。</p>`}
     <span role="status"></span><footer><button type="button" data-close>取消</button>
       <button class="primary" type="submit" ${batch?'disabled':''}>${remove?'确认删除':batch?'导入':'保存'}</button></footer></form>`,'catalog-word');
   const form=dialog.querySelector('form'),status=form.querySelector('[role=status]');
+  form.elements.serviceWord?.addEventListener('change',event=>{
+    dialog.querySelector('header h2').textContent=event.target.checked?title.replace('个人词','星轨全局词'):title;
+  });
   let writing=false,reading=false,readFailed=false,afterClose='';
   if(batch)dialog.addEventListener('close',()=>{
     if(afterClose&&button.isConnected)refresh(afterClose);
@@ -373,6 +378,7 @@ export function productAction(host,scope,button,{openDialog,request,expire,refre
     event.preventDefault();
     if(writing||reading||readFailed)return;
     const value=new FormData(form);
+    const write=(path,input)=>request(path,value.has('serviceWord')?{...input,audience:'service'}:input);
     // Only deduplicate this draft. The page may be stale or filtered. The
     // database resolves duplicates against the owner's entire current list.
     const rows=remove?[{id:p.id}]:batch?keywordDraft(value.get('keyword'),value.get('reason')).rows:
@@ -385,7 +391,7 @@ export function productAction(host,scope,button,{openDialog,request,expire,refre
       if(batch){
         status.textContent=`正在导入 0 / ${rows.length}`;
         form.querySelector('[data-word-result]').hidden=true;
-        const result=await importPersonalKeywords(rows,request,(added,skipped,refused)=>{
+        const result=await importPersonalKeywords(rows,write,(added,skipped,refused)=>{
           saved=added;
           duplicates=skipped;
           failed=refused;
@@ -404,7 +410,7 @@ export function productAction(host,scope,button,{openDialog,request,expire,refre
       }else for(const row of rows){
         if(!dialog.isConnected)return;
         status.textContent=`正在处理 ${saved+duplicates+1} / ${rows.length}`;
-        const result=await request(remove?'keywords/remove':'keywords/add',row);
+        const result=await write(remove?'keywords/remove':'keywords/add',row);
         if(result?.saved===true)saved++;
         else if(result?.duplicate===true)duplicates++;
         else throw new Error('未收到保存确认。');

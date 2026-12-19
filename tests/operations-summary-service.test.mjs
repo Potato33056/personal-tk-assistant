@@ -82,8 +82,13 @@ async function setup(t, options) {
   const read = async () => {
     const result = (await f.request('overview', web)).data;
     const deviceCopy = structuredClone(result);
+    if(options?.fixtureMode===false&&result.shops.length)assert.match(result.ownerExport,/^[a-f0-9]{64}$/);
+    else assert.equal(result.ownerExport,undefined);
+    delete deviceCopy.ownerExport;
     for (const shop of deviceCopy.shops) {
       delete shop.shelvedAt;
+      if(shop.depositMark)assert.ok(shop.summary?.deposit?.value);
+      delete shop.depositMark;
       delete shop.summary?.deposit;
       delete shop.summary?.funds;
     }

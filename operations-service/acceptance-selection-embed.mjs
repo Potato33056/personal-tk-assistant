@@ -135,7 +135,8 @@ test('175/176/179 · isolated MV3 and the website share local selection without 
     await star(website,false).waitFor();
     await star(rank,true).click();
     await rank.locator('.selection-warning').waitFor();
-    assert.equal(await rank.locator('[data-item-star]:enabled').count(),0);
+    assert.equal(await rank.locator('[data-item-star]:enabled').count(),9);
+    assert.equal(await rank.locator('[data-selection-item="demo-04"] [data-item-star]').isDisabled(),true);
     await query(rank);
     await star(rank,false).waitFor();
     const chosen=rank.locator('[data-selection-item="demo-04"]');
@@ -202,8 +203,44 @@ test('175/176/179 · isolated MV3 and the website share local selection without 
     await star(website,true).waitFor();
     const old={type:'OPERATIONS_SELECTION',action:'list',selectionId:session.data.selectionId,input:{site:'TH'}};
     assert.equal((await send(old)).status,401);
+    service.emit('close');
+    const id='9007199254740993988';
+    const offers=[1400,2900,3100].map((buy,i)=>({match:true,buy,cost:i?null:3500,name:'本机报价 '+i}));
+    const ownerData={username:account.username,selection:[
+      {site:'TH',shop:'自备甲店',id,title:'收纳盒',price:500,yuan:100,cost:7500,sales:30,offers},
+      {site:'TH',shop:'自备乙店',id:'9007199254740993989',title:'旅行杯',price:120,sales:11},
+    ]};
+    service=await createOperationsService({db,webOrigin:origin,ownerData});
     assert.equal((await send({type:'OPERATIONS_LOGIN',origin,...account})).ok,true);
     assert.equal((await send(old)).status,401);
+    await page.goto(app+'account');
+    await page.goto(app+'rankings');
+    await rank.locator('.selection-intro p').filter({hasText:'自备选品清单'}).waitFor();
+    await query(rank);
+    assert.equal(await rank.locator('[data-selection-item]').count(),2);
+    assert.doesNotMatch(await rank.innerText(),/本机模拟|星轨样表/);
+    const local=rank.locator('[data-selection-item="'+id+'"]');
+    assert.match(await local.innerText(),/国内有货 · 3 家/);
+    await local.locator('[data-selection-source]').click();
+    await panel.locator('li').first().waitFor();
+    assert.match(await panel.innerText(),/自备报价[\s\S]*利润 ¥65.00[\s\S]*成本 —/);
+    assert.equal(await panel.locator('a').count(),0);
+    await panel.locator('[data-source-close]').click();
+    await local.locator('[data-item-star]').click();
+    await local.locator('[data-item-star][aria-pressed=true]').waitFor();
+    await local.locator('[data-item-check]').check();
+    const [pluginFile]=await Promise.all([page.waitForEvent('download'),rank.locator('[data-selection-export]').click()]);
+    assert.equal(pluginFile.suggestedFilename(),'星轨-选品-TH.csv');
+    await fit(390,800,'owner-narrow');
+    await web.goto(origin+'/tk/selection');
+    await query(website);
+    await website.locator('[data-item-star][aria-pressed=true]').waitFor();
+    assert.match(await website.innerText(),/暂无报价/);
+    await website.locator('[data-item-check]').first().check();
+    const [file]=await Promise.all([web.waitForEvent('download'),website.locator('[data-selection-export]').click()]);
+    assert.equal(file.suggestedFilename(),'星轨-选品-TH.csv');
+    const csv=await (await import('node:fs/promises')).readFile(await file.path(),'utf8');
+    assert.ok(csv.includes(id)&&csv.includes('收纳盒')&&!csv.includes('旅行杯'));
     assert.deepEqual(errors,[]);
   }catch(error){
     console.log('requests',calls,'errors',errors);

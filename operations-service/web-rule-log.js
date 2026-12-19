@@ -11,7 +11,7 @@ function recordRow(r){
     <td><b>${e(r.name)}</b><small>${e(r.key)} · ${e(r.currency||'')}</small>
     ${r.video?`<small>${e(r.title)} · ${e(r.video)}</small>`:''}</td>
     <td>${e(r.rule)}<small>${e(r.action)}</small>${fields}</td>
-    <td><b class="rule-status">${e(label)}</b>${r.conflict?'<small class="rule-alert">冲突待核</small>':''}</td>
+    <td><b class="rule-status">${e(label)}</b>${r.conflict?`<small class="rule-alert">${r.projected?'冲突 · 试算采纳':r.projected===false?'冲突 · 试算跳过':'冲突待核'}</small>`:''}</td>
     <td>${e(r.effect||'—')}${r.reason?`<small>${e(r.reason)}</small>`:''}</td></tr>`;
 }
 function logTable(rows,title){
@@ -21,7 +21,7 @@ export function trialPreview(rows){
   const hit=rows.filter(r=>r.state==='hit');
   const conflicts=hit.filter(r=>r.conflict).length;
   return `<div class="web-between"><h3>预览 · 命中 ${hit.length} 条</h3>
-    <span>${conflicts?'其中 '+conflicts+' 条冲突待核 · ':''}不改广告，不写记录</span></div>
+    <span>${conflicts?'其中 '+conflicts+' 条冲突，星轨试算共采纳 '+hit.filter(r=>r.projected).length+' 条 · ':''}不改广告，不写记录</span></div>
     ${rows.length?logTable(rows,'规则预览'):'<p>请分配计划并核对规则是否已停用。</p>'}`;
 }
 export function installLog(root,data){

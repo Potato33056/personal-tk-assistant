@@ -65,7 +65,7 @@ function receive(event){
   observe.observe(host,{childList:true,subtree:true});
   observe.observe(document.documentElement,{attributes:true,attributeFilter:['data-xg-theme','data-xg-density']});
   host.innerHTML=selectionMarkup();
-  mountSelection(host,{request,expired,preview});
+  mountSelection(host,{request,expired,preview,owner:host.hasAttribute('data-owner-list')});
   const form=host.querySelector('form');
   const country=new URL(location.href).searchParams.get('country');
   const selected=[...form.elements.country].find(input=>input.value===country);

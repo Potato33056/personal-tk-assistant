@@ -70,6 +70,20 @@ test('standalone checklist covers every unresolved ID exactly once with its titl
     assert.equal(doc.split('<a id="'+target+'"></a>').length,2);
 });
 
+test('owner progress names every non-timed external comparison once and keeps the two totals separate',()=>{
+  const {open,total}=openItems(),doc=note('personal');
+  const rows=[...doc.matchAll(/^\| (\d{2,3}) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|\r?$/gm)];
+  const timed=open.filter(r=>r.category==='实体机联测').map(r=>r.id).sort();
+  assert.deepEqual(timed,['03','09','10','128','40','41','43']);
+  const expected=open.filter(r=>!timed.includes(r.id)).sort((a,b)=>Number(a.id)-Number(b.id));
+  assert.deepEqual(rows.map(r=>[r[1],r[2]]),expected.map(r=>[r.id,r.title]));
+  const states=['已验','自备','仅模拟','待接入'];
+  const counts=states.map(s=>rows.filter(r=>r[3]===s).length);
+  assert.deepEqual(counts,[34,8,7,3]);
+  assert.equal(counts.reduce((a,b)=>a+b),rows.length);
+  assert.ok(doc.includes((total-open.length)+'/'+total)&&doc.includes((total-open.length+counts[0])+'/'+total));
+});
+
 test('a missing, duplicate, unmapped, misclassified or shifted row fails verification',()=>{
   const one=first.match(/^\| 01 \| .*$/m)[0];
   assert.throws(()=>parseInventory(first.replace(one,''),added),/缺少编号/);

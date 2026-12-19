@@ -132,6 +132,7 @@ button.primary:hover:enabled { background: var(--xg-button-hover, #204eaf); colo
 .web-pages span:has(button) { margin-right: auto }
 .web-pages > span:has([data-read-csv]) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px }
 .web-pages [data-csv-progress]:empty { display: none }
+.operations input.web-export-check { width: 16px; height: 16px; min-width: 16px; vertical-align: middle; margin: 0 7px 0 0; cursor: pointer }
 .web-pages [data-csv-progress] { color: var(--ink); overflow-wrap: anywhere }
 .web-page-numbers { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end;
   gap: 4px; font-variant-numeric: tabular-nums }

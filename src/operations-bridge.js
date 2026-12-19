@@ -347,7 +347,8 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     const next = {origin, credential: result.credential, username: result.username};
     // Each explicit login gets a fresh UI generation. Never expose the
     // device credential to the app or the embedded selection document.
-    if(result.selectionSample===true && localSelectionOrigin(origin)) next.selectionId=crypto.randomUUID();
+    if((result.selectionSample===true||result.selectionOwner===true) && localSelectionOrigin(origin)) next.selectionId=crypto.randomUUID();
+    if(next.selectionId&&result.selectionOwner===true)next.selectionOwner=true;
     if(result.unbindReceipt===true)next.unbindSession=crypto.randomUUID();
     await chrome.storage.session.remove(websiteKey);
     await chrome.storage.local.set({[sessionKey]: next, [browserKey]: browserId, [loginKey]: {origin, username: result.username}});
@@ -508,14 +509,14 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     if (message.type === 'OPERATIONS_SELECTION') {
       const active=connection?.selectionId && localSelectionOrigin(connection.origin) &&
         sender.id===chrome.runtime.id && (sender.frameId===0 || sender.tab?.url?.startsWith(connection.origin+'/'));
-      if(message.action==='open')return active?{origin:connection.origin,selectionId:connection.selectionId}:null;
+      if(message.action==='open')return active?{origin:connection.origin,selectionId:connection.selectionId,...(connection.selectionOwner?{owner:true}:{})}:null;
       if(!active || message.selectionId!==connection.selectionId)
         throw Object.assign(new Error('本机选品登录已变化，请重新打开销量榜单。'),{status:401});
       if(!['list','sources','favorite'].includes(message.action)||!message.input||typeof message.input!=='object')
         throw new Error('不支持此选品操作。');
       const data=await request(connection,'selection/'+message.action,message.input);
       assertCurrentSession(connection,await storedSession());
-      if(data?.sample!==true||data.site!==message.input.site)throw new Error('请重新查询当前站点。');
+      if(!(connection.selectionOwner?data?.owner===true:data?.sample===true)||data.site!==message.input.site)throw new Error('请重新查询当前站点。');
       return data;
     }
     if (message.type === 'OPERATIONS_CONNECTION') {
@@ -564,9 +565,14 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     }
     const bound = await observeSeller(connection, sender, message.contextEpoch);
     if (message.type === 'OPERATIONS_CURRENT_SHOP') {
-      const status = await healthRequest(connection, 'shops/status', {shop: bound.shop}, unknownBinding);
+      const status = await healthRequest(connection, 'shops/status', {shop: bound.shop,reconnect:true}, unknownBinding);
       await bound.assertPage();
-      if (status?.revoked) throw new Error('该授权已解除，重新绑定规则待核实。');
+      if(status?.revoked){
+        const rebind=status.rebind;
+        if(!rebind?.ticket||!Number.isSafeInteger(rebind.count)||rebind.count<1)
+          throw new Error('该授权已解除，请从原绑定站点确认重新绑定。');
+        return {shop:bound.shop,alreadyBound:false,rebind};
+      }
       if (typeof status?.bound !== 'boolean' || status.error) throw new Error(unknownBinding);
       return {shop: bound.shop, alreadyBound:status.bound};
     }
@@ -576,7 +582,8 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       }
       await bound.assertCurrent();
       if (message.type === 'OPERATIONS_SYNC') return collect(connection, bound, {force: true});
-      const result = await healthRequest(connection, 'shops/bind', {shop: bound.shop}, UNCONFIRMED_BIND);
+      const result = await healthRequest(connection, 'shops/bind', {shop: bound.shop,
+        ...(message.rebindTicket?{rebindTicket:message.rebindTicket}:{})}, UNCONFIRMED_BIND);
       if (!result?.shop || result.error || result.shop.key !== message.key || operationsShopKey(result.shop) !== message.key) {
         throw new Error(UNCONFIRMED_BIND);
       }

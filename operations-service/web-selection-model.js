@@ -1,4 +1,5 @@
 import {validQuote} from './web-selection-source-model.js';
+import {csvCell} from './web-export.js';
 import {categoryMenus} from './web-selection-menus.js';
 import {hasSelectionPath} from './web-selection-tree.js';
 
@@ -6,24 +7,45 @@ export const currencies=Object.freeze({US:'USD',JP:'JPY',TH:'THB',SG:'SGD',MY:'M
 const flags=['brand','officialStore','ip','food','drug','powered','liquidCosmetic'];
 const count=n=>Number.isSafeInteger(n)&&n>=0;
 const amount=n=>Number.isFinite(n)&&n>=0;
-const optional=(v,check)=>v===null||check(v);
 const text=v=>typeof v==='string'&&!!v.trim();
 const invalid=()=>{throw new Error('选品结果不完整，请重新查询。');};
 
-export function selectionRows(result,site){
-  if(typeof site!=='string'||!Object.hasOwn(currencies,site)||result?.sample!==true||result.site!==site||!Array.isArray(result.items))invalid();
-  const ids=new Set();
+export function selectionReading(result,site){
+  const owner=result?.owner===true;
+  if(typeof site!=='string'||!Object.hasOwn(currencies,site)||!owner&&result?.sample!==true||result.site!==site||!Array.isArray(result.items))invalid();
+  const ids=new Set(),rows=[];
   for(const r of result.items){
-    if(!r||r.site!==site||typeof r.id!=='string'||!/^demo-\d{2}$/.test(r.id)||ids.has(r.id)||
-      !text(r.shop)||!text(r.title)||!optional(r.illustration,n=>count(n)&&n<=7)||
-      !(r.category===null||hasSelectionPath(categoryMenus.get(site),r.category))||
-      !amount(r.price)||!optional(r.yuan,amount)||!count(r.sales)||!optional(r.previous,count)||
-      !optional(r.rating,n=>amount(n)&&n<=5)||!optional(r.comments,count)||
-      !optional(r.exclusions,v=>Array.isArray(v)&&v.every(f=>flags.includes(f)))||
-      !validQuote(r)||!count(r.revision)||typeof r.marked!=='boolean')invalid();
+    if(!r||r.site!==site||typeof r.id!=='string'||!(owner?/^[a-zA-Z0-9_-]+$/:/^demo-\d{2}$/).test(r.id)||ids.has(r.id)||
+      !text(r.shop)||!text(r.title)||!amount(r.price)||!count(r.sales))continue;
     ids.add(r.id);
+    const item={...r,...(owner?{owner:true}:{})};
+    for(const key of ['previous','comments'])if(!count(item[key]))item[key]=null;
+    if(!amount(item.yuan))item.yuan=null;
+    if(!amount(item.rating)||item.rating>5)item.rating=null;
+    if(!count(item.illustration)||item.illustration>7)item.illustration=null;
+    if(!Array.isArray(item.category)||!hasSelectionPath(categoryMenus.get(site),item.category))item.category=null;
+    if(!Array.isArray(item.exclusions)||!item.exclusions.every(f=>flags.includes(f)))item.exclusions=null;
+    if(!validQuote(item))item.quote=item.supply=null;
+    if(!count(item.revision)||typeof item.marked!=='boolean')item.marked=null;
+    rows.push({...item,growth:recentGrowth(item)});
   }
-  return result.items.map(r=>({...r,growth:recentGrowth(r)}));
+  return {rows,skipped:result.items.length-rows.length};
+}
+export function selectionRows(result,site){
+  return selectionReading(result,site).rows;
+}
+
+export function selectionSheet(items,site){
+  const rows=[['星轨样表 · 选品','商品 ID','商品标题','店铺','类目','币种','售价','折合人民币','销量','涨量','评分','评价数','收藏','国内同款数','进价中位数（元）','利润（元）','利润率（%）']];
+  for(const item of items){
+    if(item.site!==site)invalid();
+    if(item.owner)rows[0][0]='星轨选品 · 自备清单';
+    const q=item.quote;
+    rows.push([site,item.id,item.title,item.shop,item.category?.join(' / '),currencies[site],item.price,
+      item.yuan,item.sales,item.growth,item.rating,item.comments,item.marked==null?'':item.marked?'是':'否',q?.count,
+      q?.medianTwice==null?'':q.medianTwice/200,q?.profit==null?'':q.profit/100,q?.marginBps==null?'':q.marginBps/100]);
+  }
+  return new Blob(['\ufeff'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'});
 }
 export function recentGrowth(row){
   return count(row.sales)&&count(row.previous)?row.sales-row.previous:null;
@@ -36,7 +58,7 @@ export function whiteLabel(row){
     (row.rating===0||amount(row.rating)&&row.rating>=4.2&&row.rating<=5)&&recentGrowth(row)>0;
 }
 export function checkedFavorite(result,input){
-  if(result?.sample!==true||result.site!==input.site||result.id!==input.id||
+  if(result?.sample!==true&&result?.owner!==true||result.site!==input.site||result.id!==input.id||
     result.marked!==input.marked||result.revision!==input.revision+1)
     throw new Error('收藏结果待核对，请重新查询。');
   return {revision:result.revision,marked:result.marked};
@@ -74,7 +96,7 @@ export function selectionPage(rows,filter,{key,descending,size,page,white,favori
   });
   const total=results.length,pages=Math.max(1,Math.ceil(total/size));
   const index=Math.min(pages,Math.max(page,1)),start=(index-1)*size;
-  return {index,pages,total,items:results.slice(start,start+size)};
+  return {index,pages,total,results,items:results.slice(start,start+size)};
 }
 
 export const priceText=row=>currencies[row.site]+' '+row.price.toLocaleString('zh-CN',{maximumFractionDigits:2});

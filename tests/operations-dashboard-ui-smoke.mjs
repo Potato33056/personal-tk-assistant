@@ -46,8 +46,9 @@ function init({shops,address}){
         state.grants=state.grants.filter(g=>g.bindingKey!==message.bindingKey);
         return ok({unbound:true});
       case 'OPERATIONS_HEALTH':state.enabled=true;state.binding=true;return ok({healthEnabled:true});
-      case 'OPERATIONS_CURRENT_SHOP':return ok({shop:shops[0],alreadyBound:!state.binding});
+      case 'OPERATIONS_CURRENT_SHOP':return ok({shop:shops[0],alreadyBound:!state.binding,rebind:state.rebind});
       case 'OPERATIONS_BIND':
+        state.boundWith=message.rebindTicket;
         state.binding=false;
         return ok({shop:shops[0],sync:{saved:true,recordCount:2}});
       case 'OPERATIONS_SYNC':
@@ -268,7 +269,9 @@ try{
   await page.keyboard.press('Escape');
   await el('dialog[data-ops-dialog]').waitFor({state:'detached'});
   assert.equal(await page.evaluate(()=>sample.actions.includes('OPERATIONS_BIND')),false);
+  await page.evaluate(()=>sample.rebind={ticket:'fixture-reconnect',count:2});
   await el('[data-ops-action=sync]').click();
+  await el('dialog[data-ops-dialog]').filter({hasText:'恢复原授权下 2 个站点及其历史记录，保留原忽略设置'}).waitFor();
   await el('[data-ops-action=bind]').click();
   const receipt=el('[data-ops-status]');
   await receipt.filter({hasText:'已绑定。当前店铺已同步，违规记录 2 条'}).waitFor();
@@ -281,6 +284,7 @@ try{
   await el('[data-health-action=refresh-shared]').click();
   assert.equal(await page.evaluate(()=>sample.actions.filter(t=>t==='OPERATIONS_SYNC').length),1);
   assert.equal(await page.evaluate(()=>sample.actions.filter(t=>t==='OPERATIONS_BIND').length),1);
+  assert.equal(await page.evaluate(()=>sample.boundWith),'fixture-reconnect');
   await page.evaluate(()=>sample.dropReply=false);
   await el('[data-ops-action=sync]').click();
   await receipt.filter({hasText:'当前店铺已同步，违规记录 0 条'}).waitFor();

@@ -1,6 +1,7 @@
 import {pages, pageUrl, pathFor, readView, websiteScope, shelfTargets, shelfConfirmed,restrictedPages} from './web-filters.js';
 import {renderWebsite} from './web-dashboard.js';
 import {downloadCsv} from './web-csv.js';
+import {mountRowSelection} from './web-export.js';
 import {confirmShelf, editShopRemark, handleDetails, openDialog} from './web-details.js';
 import {financeAction} from './web-finance.js';
 import {markConfirmed,markRequest} from './web-money.js';
@@ -232,7 +233,12 @@ function render(catalogMessage = '', ready) {
   // detail over to a new overview, even if it reuses the demo shop objects.
   const openPayouts=view.page==='funds' && scope?.view.page==='funds' &&
     scope.shops===shops && scope.overviewShops===data.shops ? scope.openPayouts : null;
+  const chosen=scope?.shops===shops&&scope.view.page===view.page?scope.chosen:null;
   scope = websiteScope(shops, view, now, {demo});
+  if(!empty&&!data.guest&&data.ownerExport&&['deposits','funds','violations'].includes(view.page)){
+    scope.ownerExport=data.ownerExport;
+    scope.chosen=chosen||new Set();
+  }
   if(view.page==='funds'){
     scope.overviewShops=data.shops;
     scope.openPayouts=openPayouts||new Map();
@@ -259,6 +265,7 @@ function render(catalogMessage = '', ready) {
     guest:data.guest,hasPluginSite:!!pluginSite,publishingSample:data.publishingSample===true,
     advertisingSample:data.advertisingSample===true,adDetached:data.sampleAdScope?.ids?.length===0});};
   paint();
+  if(scope.ownerExport)mountRowSelection(host,scope);
   const ads=host.querySelector('[data-advertising]');
   const center=host.querySelector('[data-ad-center]');
   const snapshot=data;
@@ -278,13 +285,13 @@ function render(catalogMessage = '', ready) {
     {...adTools,showHistory:data.publishingSample===true});
   if(view.page==='selection'&&!data.guest) {
     const form=host.querySelector('[data-selection-form]');
-    const sample=data.selectionSample===true;
+    const sample=data.selectionOwner===true?'owner':data.selectionSample===true;
     if(selectionDraft && history.state?.selectionId===selectionDraft.id&&selectionDraft.sample===sample) {
       form.replaceWith(selectionDraft.form);
     } else {
       const id=crypto.getRandomValues(new Uint32Array(2)).join('-');
       history.replaceState({...history.state,selectionId:id},'');
-      mountSelection(form,sample?{request,openDialog,expired:adTools.expired}:null);
+      mountSelection(form,sample?{request,openDialog,owner:sample==='owner',expired:adTools.expired}:null);
       selectionDraft={id,form,sample};
     }
   }
@@ -734,7 +741,7 @@ host.addEventListener('click', event => {
     return navigate(pageUrl(v.page,{...v,...patch}),button);
   }
   if(button.matches('[data-read-csv]')) {
-    if(busy||button.disabled||!(scope.csvSample||scope.sheetRevision))return;
+    if(busy||button.disabled||!(scope.csvSample||scope.sheetRevision||scope.ownerExport))return;
     csvDownload?.abort();
     csvDownload=new AbortController();
     return void downloadCsv(scope,button,csvDownload.signal,()=>signedOut('网页登录已失效，请重新登录。'));

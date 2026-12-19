@@ -15,6 +15,69 @@ import {fixture} from './acceptance-fixture.mjs';
 const reports=fileURLToPath(new URL('../reports/',import.meta.url));
 const output=join(reports,'operations-sample-sheets');
 const save=process.argv.includes('--keep-samples');
+test('93/142/153: personal exports keep applied order, separate selections and the signed-in owner',async t=>{
+  let app;
+  const server=createServer((req,res)=>app.dispatch(req,res));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  app=await fixture(t,{origin,fixtureMode:false,now:Date.now});
+  await previewShopPlan(origin).populate(app.db);
+  const browser=await chromium.launch({executablePath:testChromeExecutable(reports),headless:true,
+    args:['--disable-background-networking','--disable-extensions','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+  t.after(()=>browser.close());
+  const ctx=await browser.newContext({acceptDownloads:true,serviceWorkers:'block',viewport:{width:1280,height:800}});
+  await ctx.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  const p=await ctx.newPage(),errors=[];
+  p.setDefaultTimeout(8000);
+  p.on('pageerror',e=>errors.push(e.message));
+  const login=async()=>{
+    const {cookie}=await app.website();
+    await ctx.addCookies([{name:'xinggui_session',value:cookie.split('=')[1],url:origin,httpOnly:true}]);
+  };
+  await login();
+  const button=p.locator('[data-read-csv]'),checks=p.locator('tbody .web-export-check');
+  const download=async title=>{
+    const [d]=await Promise.all([p.waitForEvent('download'),button.click()]);
+    assert.equal(d.suggestedFilename(),'星轨-'+title+'.csv');
+    const bytes=[];
+    for await(const part of await d.createReadStream())bytes.push(part);
+    await d.delete();
+    const text=Buffer.concat(bytes).toString();
+    assert.doesNotMatch(text,/星轨样表|ownerExport|xinggui_session|http:|https:/);
+    return text.trimEnd().split('\r\n').slice(1);
+  };
+  await p.goto(origin+'/tk/violations');
+  assert.equal((await download('违规记录')).length,42);
+  const firstId=()=>p.locator('[data-ops-record]').first().getAttribute('data-ops-record');
+  const a=await firstId();
+  await checks.first().check();
+  await p.locator('[data-page-number="2"]').click();
+  const b=await firstId();
+  await checks.first().check();
+  assert.equal(await button.innerText(),'导出已选 (2)');
+  const chosen=await download('违规记录');
+  assert.equal(chosen.length,2);
+  assert.ok(chosen[0].includes(a)&&chosen[1].includes(b));
+  await p.getByRole('button',{name:'取消勾选'}).click();
+  assert.equal(await button.innerText(),'导出筛选结果 (42)');
+  for(const [page,title] of [['deposits','保证金'],['funds','在途资金']]){
+    await p.goto(origin+'/tk/'+page);
+    await checks.first().check();
+    assert.equal((await download(title)).length,1);
+    await p.locator('thead .web-export-check').check();
+    assert.equal((await download(title)).length,await checks.count());
+    await p.setViewportSize({width:390,height:800});
+    await p.locator('#appearance [name=theme]').selectOption('dark');
+    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await login();
+  await button.click();
+  await p.locator('[data-csv-progress]').filter({hasText:'已变化'}).waitFor();
+  assert.deepEqual(errors,[]);
+});
+
 test('93, 142, 153 · signed simulated shops download only the displayed list, in applied order',async t=>{
   const errors=[],downloads=[],paths=[];
   let app;

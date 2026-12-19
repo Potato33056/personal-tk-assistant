@@ -358,7 +358,7 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
         const action=input.marked?'标记已提取':'取消标记';
         const dialog=openDialog(host,button,action,
           `<p><strong>${e(shopName(row.shop))}</strong> · ${e(regionName(row.shop))}</p>
-          <p>本机模拟店 · 店铺 ID ${e(row.shop.sellerId)}</p>
+          <p>店铺 ID ${e(row.shop.sellerId)}</p>
           <p>${input.marked?'确认已取回保证金后再标记。退款单不会自动计为已提取。':'取消后将按当前保证金余额和提取流水显示状态。'}只更新星轨标记，不会发起提现或更改流水。</p>`,'shelf');
         const footer=document.createElement('footer');
         footer.innerHTML=`<button type="button" data-dismiss-mark>返回</button>

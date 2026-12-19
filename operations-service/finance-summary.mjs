@@ -225,7 +225,7 @@ export async function financeDetails(db, input) {
   return {key,group,entry:projectedEntry(group,row.entry,true)};
 }
 
-// Owner annotations belong to the isolated local fixture. Never include them
+// Owner annotations belong to the website. Never include them
 // in seller snapshots, device responses or financial ledger records.
 export const markerSchema=`
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS deposit_mark_at bigint;

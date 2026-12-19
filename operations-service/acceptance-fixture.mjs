@@ -6,13 +6,13 @@ import {createOperationsService} from './server.mjs';
 
 export const extension = {origin:'chrome-extension://' + 'a'.repeat(32)};
 
-export async function fixture(t, {fixtureMode = true, prepare,now,origin='https://operations.invalid',publishSamples=false,adsSamples=false,penaltySamples,selectionSamples=false,selectionEmbed=false,csvSample,sampleSheetKeys} = {}) {
+export async function fixture(t, {fixtureMode = true, prepare,now,origin='https://operations.invalid',publishSamples=false,adsSamples=false,penaltySamples,selectionSamples=false,selectionEmbed=false,csvSample,sampleSheetKeys,ownerData} = {}) {
   const db = new PGlite();
   t.after(() => db.close());
   if (prepare) await prepare(db);
   const account = {username:'local-fixture', password:randomUUID()};
   let clock = Date.UTC(2026, 11, 15);
-  const options = {db, webOrigin:origin, fixtureMode, publishSamples,adsSamples,penaltySamples,selectionSamples,selectionEmbed,csvSample,sampleSheetKeys, now:now??(()=>clock)};
+  const options = {db, webOrigin:origin, fixtureMode, publishSamples,adsSamples,penaltySamples,selectionSamples,selectionEmbed,csvSample,sampleSheetKeys,ownerData, now:now??(()=>clock)};
   let server = await createOperationsService({...options, ...account});
 
   // Call the request listener directly. No network, browser profiles or disk database.

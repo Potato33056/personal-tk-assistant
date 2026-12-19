@@ -180,6 +180,7 @@ test('191: proposals respect limits without ever applying one projection to the 
   assert.deepEqual(rows.map(r=>r.effect),['日预算 120 → 170 USD','日预算 120 → 80 USD','目标 ROI 2.8 → 3',
     '目标 ROI 2.8 → 2.7','日预算 120 → 50 USD',undefined]);
   assert.ok(rows.slice(0,5).every(r=>r.conflict));
+  assert.deepEqual(rows.slice(0,5).map(r=>r.projected),[true,false,true,false,false]);
   assert.equal(rows[5].state,'skip');
   assert.deepEqual(plans,prior);
 });
@@ -233,7 +234,10 @@ test('191: removal limits never silently select a winner, only removed-by-rule e
   const {see}=setup();
   const run=action=>see(scoped([make(action)],[],['8101/11001','8102/11001']));
   assert.equal(run({type:'remove',keep:0}).filter(r=>r.state==='hit').length,6);
-  assert.ok(run({type:'remove',keep:1}).every(r=>r.state==='unknown'&&r.reason.includes('顺序')));
+  const trial=run({type:'remove',keep:1});
+  assert.ok(trial.every(r=>r.state==='hit'&&r.conflict&&!r.executed));
+  for(const key of ['8101/11001','8102/11001'])
+    assert.deepEqual(trial.filter(r=>r.key===key).map(r=>r.projected),[true,true,false]);
   assert.ok(run({type:'remove',keep:3}).every(r=>r.state==='skip'));
   const restored=run({type:'restore'});
   assert.equal(restored.length,2);
@@ -253,11 +257,13 @@ test('190/193: disjoint removals can jointly cross a keep limit in the preview a
   const group=scoped([removal(1,2),removal(2,1),{...removal(3,2),mode:'off'},reset()],[],['8101/11001']);
   const preview=see(group).filter(row=>row.state==='hit');
   assert.deepEqual(preview.map(row=>Boolean(row.conflict)),[true,true,false]);
+  assert.deepEqual(preview.map(row=>row.projected),[true,false,true]);
   assert.ok(preview.slice(0,2).every(r=>/2 条.*1 条.*至少保留 2 条/.test(r.reason)&&!r.executed));
   assert.equal(data().logs.length,0);
   const saved=send('save',group);
   const receipt=send('trial',saved.group);
   assert.equal(receipt.conflicts,2);
+  assert.equal(receipt.projected,2);
   assert.deepEqual(data().logs.filter(r=>r.conflict).map(r=>r.video).sort(),['1','2']);
   assert.ok(data().logs.every(r=>!r.executed));
   assert.deepEqual({plans,materials},before);
@@ -274,6 +280,8 @@ test('190/193: count distinct in-flight video targets per advertiser, ignoring d
   const repeated=hits([...pair,removal(1,1)]);
   assert.ok(repeated.filter(r=>r.video==='1').every(r=>r.conflict&&!r.reason.includes('至少保留')));
   assert.ok(repeated.filter(r=>r.video==='2').every(r=>!r.conflict));
+  assert.equal(repeated.filter(r=>r.projected&&r.video==='1').length,2);
+  assert.ok(hits([removal(1,3),removal(2,1)]).every(r=>r.conflict&&!r.projected));
   media.push({id:'4',status:'removed',removedByRule:true,cost:4});
   media[2].pending='remove';
   const checked=hits([...pair,make({type:'restore'})]);

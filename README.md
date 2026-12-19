@@ -6,6 +6,8 @@
 
 **TK 运营中心**见[206 项盘点和建议顺序](notes/operations-inventory.md)、[可筛选总表](notes/operations-inventory.xlsx)与[新增 96～206](notes/operations-inventory-items.md)。在原五页之外补录保证金、在途资金、商品与侵权、选品、广告等缺口。插件 v3.3.2、当前公开演示和后续网站公告分别标注。保留[一期 95 项进度](notes/operations-phase1-progress.md)及[原始五表 Excel](notes/operations-phase1-95.xlsx)。
 
+**2026-12-19 运营中心自用版。** [52 项执行表](notes/operations-personal.md)列出 34 项本机通过、8 项支持自备资料、7 项含模拟环节和 3 项待接入。普通服务已支持重绑、提取标记与筛选导出。详见[清单模板与本机只读用法](notes/operations-owner-data.md)。实体机长测另列。
+
 **2026-12-19 运营中心。** [未结 59 项复核](notes/operations-same-account-handoff.md#ops-offline-verification)列明本轮推进的 12 项、仍缺依据的 40 项和最后联测的 7 项。插件与网页按店核对重复评价和工单，模拟草稿换片或取消后可以继续核对。
 
 **2026-12-19 选品与侵权商品。** [本机模拟榜单](notes/operations-same-account-handoff.md#ops-choice-proofs)可取消本页勾选并保留筛选、排序和收藏。判罚库工单和品牌词同时命中时，按钮与详情会列出两种来源。

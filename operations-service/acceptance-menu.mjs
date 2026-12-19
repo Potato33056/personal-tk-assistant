@@ -530,6 +530,23 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await page.locator('[data-product=remove]').first().waitFor();
     assert.equal(await page.locator('tbody tr').count(),1);
   });
+  await t.test('169–170: the owner can create and withdraw an effective service word without waiting for review',async()=>{
+    await page.locator('[data-product=add]').click();
+    const dialog=page.getByRole('dialog');
+    await dialog.locator('[name=keyword]').fill('本地全局样词');
+    await dialog.locator('[name=serviceWord]').check();
+    assert.equal(await dialog.locator('header h2').innerText(),'新增星轨全局词');
+    await dialog.locator('[type=submit]').click();
+    const row=page.locator('tbody tr').filter({hasText:'本地全局样词'});
+    await row.getByText('星轨全局',{exact:true}).waitFor();
+    assert.match(await row.innerText(),/已生效/);
+    await row.locator('[data-product=remove]').click();
+    await dialog.getByText('删除星轨全局词',{exact:true}).waitFor();
+    await dialog.locator('[type=submit]').click();
+    await row.waitFor({state:'detached'});
+    await page.locator('[data-product=remove]').first().waitFor();
+    assert.equal(await page.locator('tbody tr').count(),1);
+  });
   await t.test('170: GBK, header and quoted preview reflect the current local draft in both themes',async()=>{
     const before=apiCalls.length,viewport=page.viewportSize();
     const dialog=page.getByRole('dialog'),box=dialog.locator('textarea');
@@ -841,13 +858,12 @@ test('95: website navigation before and after sign-in, with no third-party autho
     assert.match(await workspace.innerText(),/待核对/);
     assert.doesNotMatch(await workspace.innerText(),/演示汇率|RF-9|FL-9/);
     assert.equal(detailReads,0);
-    await workspace.locator('[data-money-export]').click();
-    const csvDialog=page.getByRole('dialog',{name:'导出 CSV'});
-    await csvDialog.waitFor();
-    assert.match(await csvDialog.innerText(),/导出字段和范围待核实/);
-    assert.doesNotMatch(await csvDialog.innerText(),/演示数据|登录星轨|下载插件/);
-    await page.keyboard.press('Escape');
-    await csvDialog.waitFor({state:'hidden'});
+    const [file]=await Promise.all([page.waitForEvent('download'),workspace.locator('[data-read-csv]').click()]);
+    assert.equal(file.suggestedFilename(),'星轨-保证金.csv');
+    assert.equal(await file.failure(),null);
+    const csv=await (await import('node:fs/promises')).readFile(await file.path(),'utf8');
+    assert.match(csv,/51\.23/);
+    assert.doesNotMatch(csv,/RF-900719|FL-900719|演示数据|星轨样表/);
     assert.equal(detailReads,0);
     await detail.click();
     const dialog=page.getByRole('dialog');
@@ -910,7 +926,7 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await db.query('INSERT INTO operations_product_evidence VALUES ($1,$2,$3)',[key,product_id,JSON.stringify(evidence)]);
     await direct('/tk/violations',401);
     await signIn();
-    assert.equal(await workspace.getByRole('button',{name:'导出 CSV'}).isDisabled(),true);
+    assert.equal(await workspace.locator('[data-read-csv]').innerText(),'导出筛选结果 (1)');
     assert.equal(await workspace.locator('[data-violation-export]').count(),0);
     const detail=page.locator('[data-ops-record="'+record_id+'"]');
     const dialog=page.getByRole('dialog');

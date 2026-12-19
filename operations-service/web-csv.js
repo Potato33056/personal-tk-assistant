@@ -110,9 +110,12 @@ export function csvName(page,header='') {
   return name;
 }
 
-export function csvButton({csvSample,sheetRevision,total,view}) {
-  if(!csvSample&&!sheetRevision)return '';
+import {saveCsv,exportRows} from './web-export.js';
+
+export function csvButton({csvSample,sheetRevision,ownerExport,total,view}) {
+  if(!csvSample&&!sheetRevision&&!ownerExport)return '';
   const status='<span role="status" data-csv-progress></span>';
+  if(ownerExport)return '<button type="button" data-read-csv'+(total?'':' disabled')+'>导出筛选结果 ('+total+')</button>'+status;
   if(csvSample)return '<button type="button" data-read-csv>导出 CSV</button>'+status;
   const range=total?'当前筛选共 '+total+(view.page==='violations'?' 条':' 家')+'，含所有页':'没有符合条件的记录';
   return '<button type="button" data-read-csv'+(total?'':' disabled')+'>导出星轨样表 CSV</button>'+
@@ -130,10 +133,11 @@ export async function downloadCsv(scope,button,signal,onExpired) {
   try{
     // First use may wait on a module fetch. Do not leave that gap between
     // checking the current session/list revision and creating the download.
-    const sheet=scope.sheetRevision?await import('./web-sample-sheet.js'):null;
+    const selection=scope.ownerExport?exportRows(scope):null;
+    const sheet=scope.sheetRevision||selection?await import('./web-sample-sheet.js'):null;
     if(!live())return;
     let path='/api/v1/overview';
-    if(!scope.sheetRevision) {
+    if(!sheet) {
       let query;
       try{query=csvQuery(scope);}
       catch(error){failure=error.message;throw error;}
@@ -141,22 +145,22 @@ export async function downloadCsv(scope,button,signal,onExpired) {
     }
     const response=await fetch(path,{
       signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),cache:'no-store',redirect:'error',
-      credentials:'same-origin',headers:{Accept:scope.sheetRevision?'application/json':'text/csv'}
+      credentials:'same-origin',headers:{Accept:sheet?'application/json':'text/csv'}
     });
     if(!live())return;
     if(response.status===401)return onExpired();
     if(response.status!==200)throw new Error();
     let blob,filename;
-    if(scope.sheetRevision) {
+    if(sheet) {
       // Keep the exact list snapshot. Never widen a filter by reconstructing
       // it from an incomplete export query or from unsubmitted form values.
       const latest=await response.json();
       if(!live())return;
-      if(latest?.sheetRevision!==scope.sheetRevision) {
+      if(selection?latest?.ownerExport!==scope.ownerExport:latest?.sheetRevision!==scope.sheetRevision) {
         failure='账号或店铺数据已变化，请刷新列表后再导出。';
         throw new Error();
       }
-      ({blob,filename}=sheet.sampleSheet(scope));
+      ({blob,filename}=selection?sheet.ownerSheet(scope,selection):sheet.sampleSheet(scope));
     } else {
       if(!/^text\/csv(?:\s*;|$)/i.test(response.headers.get('Content-Type')||''))throw new Error();
       blob=await response.blob();
@@ -164,17 +168,8 @@ export async function downloadCsv(scope,button,signal,onExpired) {
     }
     if(!live())return;
     if(!blob.size)throw new Error();
-    const link=document.createElement('a');
-    link.download=filename;
-    link.href=URL.createObjectURL(blob);
-    try{
-      document.body.append(link);
-      link.click();
-      info.textContent=scope.sheetRevision?'已生成星轨样表。':'';
-    }finally{
-      link.remove();
-      setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-    }
+    saveCsv(blob,filename);
+    info.textContent=selection?'已导出 '+selection.length+' 条。':scope.sheetRevision?'已生成星轨样表。':'';
   }catch{
     if(live())info.textContent=failure;
   }finally{

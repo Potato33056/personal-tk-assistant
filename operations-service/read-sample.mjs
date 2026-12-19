@@ -21,7 +21,7 @@ const matches=(q,s)=>contains(q.keyword,s.sellerId,officialName(s),s.remark);
 const identity=s=>({shop_id:s.sellerId,region_code:s.region,name:officialName(s),remark:s.remark??null});
 const dir=sort=>sort?.endsWith('_asc')?'asc':'desc';
 const column=sort=>sort?.split('_')[0];
-const view=(ctx,options)=>websiteScope(ctx.shops,options,ctx.now,{demo:true});
+const view=(ctx,options)=>websiteScope(ctx.shops,options,ctx.now,{demo:!ctx.owner});
 
 function page(rows,q,project) {
   const start=(q.page-1)*q.page_size;
@@ -75,7 +75,7 @@ function overview(ctx) {
   const finance=stores.map(s=>depositRow(s));
   const deposits=currencyGroups(finance.filter(r=>r.currency)).map(g=>({
     currency:g.currency,count:g.count,balance:decimal(g.balance),locked:decimal(g.locked)}));
-  const board=shopBoard(ctx.shops,true,ctx.now);
+  const board=shopBoard(ctx.shops,!ctx.owner,ctx.now);
   // The public guide names todo. Existing local clients read pending. Both
   // must follow the same grant and health setting, including for empty stores.
   const todo={deposit_due:finance.filter(r=>r.needsTopUp).length,stale:board.stale,never:board.never};
@@ -96,8 +96,8 @@ function listShops(ctx,q) {
   const rows=byShopSync(ctx.shops).filter(s=>(q.shelved==='all'||Boolean(s.shelved)===(q.shelved==='only'))&&
     (!q.region||s.region===q.region.toUpperCase())&&(!q.sync||q.sync===syncAge(s,ctx.now))&&
     (matches(q,s)||contains(q.keyword,shopCode(s)))).map(s=>{
-    const d=depositRow(s,demoRates);
-    const labels=storeLabels(s,true);
+    const d=depositRow(s,ctx.owner?undefined:demoRates);
+    const labels=storeLabels(s,!ctx.owner);
     const tags=['normal','banned','novice','accu','attention'].filter(k=>labels[k]===true);
     if(labels.novice===false)tags.push('graduated');
     if(labels.second)tags.push('second_review');
@@ -114,7 +114,7 @@ function listHealth(ctx,q) {
     unreplied:q.unreplied?'1':'',sort:column(q.sort),direction:dir(q.sort)});
   return page(scope.stores,q,s=>{
     const records=scope.metrics.violations.filter(row=>row.shop===s);
-    const rows=scope.byStore.get(s.key),reviews=reviewRow(s,rows.reviews.length,true);
+    const rows=scope.byStore.get(s.key),reviews=reviewRow(s,rows.reviews.length,!ctx.owner);
     const known=!!s.snapshot?.violations?.records;
     return {...identity(s),health:healthScore(s)?.value??null,violations:known?records.length:null,
       synced_at:lastHealthSync(s)||null,
@@ -156,8 +156,8 @@ function listCatalog(ctx,q,brands) {
     const tickets=p.penalty?Array.from(ctx.evidence(shop).byProduct.get(p.product_id)||[]):[];
     return {...identity(shop),...pick(p,'product_id title removed min_price max_price level'),
       created_at:stamp(p.create_time),synced_at:p.catalog?completed.get(p.key)??null:null,
-      reasons:p.reasons??[],penalized:!!p.penalty,
-      penalty:p.penalty?{...pick(p.penalty,'record_id category reason punishment'),tickets}:null,
+      reasons:p.reasons??[],penalized:!!p.penalty,...(p.ownerCheck?{check_source:'owner'}:{}),
+      penalty:p.penalty?{...pick(p.penalty,'record_id category reason punishment'),...(p.penalty.owner?{source:'owner'}:{}),tickets}:null,
       comparison_samples:(p.samples||[]).map(r=>pick(r,'title region category reason punishment brand'))};
   });
 }
@@ -202,8 +202,10 @@ function listFinance(ctx,q,deposit) {
 const routes={overview,shops:listShops,'shop-health':listHealth,violations:listTickets,
   products:(c,q)=>listCatalog(c,q,false),'brand-words':(c,q)=>listCatalog(c,q,true),
   deposits:(c,q)=>listFinance(c,q,true),funds:(c,q)=>listFinance(c,q,false)};
-export function sampleResult(route,ctx,query) {
+function result(route,ctx,query) {
   if(!ctx.health&&['shop-health','violations'].includes(route))
     throw new ReadFailure(409,'tk_shop_health_disabled','请到运营中心的健康与评价页开启店铺健康统计。');
-  return {sample:true,...routes[route]({...ctx,evidence:evidenceIndex()},query)};
+  return routes[route]({...ctx,evidence:evidenceIndex()},query);
 }
+export const sampleResult=(route,ctx,q)=>({sample:true,...result(route,{...ctx,owner:false},q)});
+export const ownerResult=(route,ctx,q)=>({source:'xinggui-owner',...result(route,{...ctx,owner:true},q)});

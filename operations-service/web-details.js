@@ -62,7 +62,9 @@ function penaltyItems(products) {
     return `<article class="product-cell">
       ${image?`<button type="button" data-penalty-image="${i}" aria-label="放大主图 · ${e(p.title||p.product_id)}">${image}</button>`:''}
       <div>${p.title?`<b>${e(p.title)}</b>`:'<span>没有商品标题</span>'}<small>商品 ID ${e(p.product_id)}</small>
-        ${image?'':'<span>没有主图</span>'}</div>
+        ${image?'':'<span>没有主图</span>'}${p.owner?'<small>来自星轨自备清单</small>':''}
+        ${p.owner&&p.listing?`<div class="product-cell">${picture(p.listing)}<div>
+          <small>当前商品资料 · 仅供对照</small>${e(p.listing.title||'没有商品标题')}</div></div>`:''}</div>
       </article>`;
   }).join('')}</div>`;
 }

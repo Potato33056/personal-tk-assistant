@@ -34,6 +34,8 @@ export const productSchema=`
   );
   CREATE UNIQUE INDEX IF NOT EXISTS operations_keyword_self ON operations_keywords(lower(keyword))
     WHERE audience='self' AND removed_at IS NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS operations_keyword_service ON operations_keywords(lower(keyword))
+    WHERE audience='service' AND removed_at IS NULL;
   ALTER TABLE operations_keywords ADD COLUMN IF NOT EXISTS audit_by_username text;
   ALTER TABLE operations_keywords ADD COLUMN IF NOT EXISTS audit_note text;
   CREATE TABLE IF NOT EXISTS operations_brands (

@@ -3,15 +3,16 @@ import {picture} from './web-products.js';
 import {fenText,medianText,sameQuoteItem,sourceDetails} from './web-selection-source-model.js';
 
 const names={available:'国内有货',low:'利润不够',unknown:'模拟同款'};
-function label({supply,quote}){
+function label({supply,quote,owner}){
   if(!quote)return '国内同款';
-  if(!quote.count)return '暂无模拟同款';
-  return `<b>${names[supply]} · ${quote.count} 家</b>
+  if(!quote.count)return owner?'暂无同款':'暂无模拟同款';
+  return `<b>${owner&&supply==='unknown'?'同款待核对':names[supply]} · ${quote.count} 家</b>
     <small>进价 ${medianText(quote.medianTwice)} · 利润 ${fenText(quote.profit)}</small>`;
 }
 export function sourceControl(row){
+  if(row.owner&&!row.quote)return '<span>暂无报价</span>';
   return `<button type="button" data-selection-source="${row.supply||'new'}" aria-haspopup="dialog"
-    aria-expanded="false" aria-controls="sample-sources" title="查看本机模拟货源">${label(row)}</button>`;
+    aria-expanded="false" aria-controls="sample-sources" title="${row.owner?'查看自备报价':'查看本机模拟货源'}">${label(row)}</button>`;
 }
 function markup(row,{offers}){
   const details=offers.map(offer=>{
@@ -20,9 +21,11 @@ function markup(row,{offers}){
       <div class="selection-offer-name">${e(offer.name)}</div>
       <div class="selection-amounts"><span>拿货 ${fenText(offer.buy)}</span><span>成本 ${fenText(offer.cost)}</span>
         <span data-tone="${offer.profit===null?'neutral':offer.profit<0?'danger':'good'}">利润 ${fenText(offer.profit)}</span></div>
-      <a href="${url}" target="_blank" rel="noopener noreferrer" aria-label="打开链接 · ${e(offer.name)}">打开链接 ↗</a>
+      ${row.owner?'':`<a href="${url}" target="_blank" rel="noopener noreferrer" aria-label="打开链接 · ${e(offer.name)}">打开链接 ↗</a>`}
     </div></li>`;
   }).join('');
+  if(row.owner)return `<p class="selection-source-note">自备报价 · 可确认同款的前十条候选，缺少总成本时利润留空。</p>
+    ${offers.length?`<ul tabindex="0" aria-label="自备国内货源">${details}</ul>`:'<p role="status">清单没有确认的同款。</p>'}`;
   return `<p class="selection-source-note">本机模拟 · 仅打开样例，未查询 1688。金额仅供演示。</p>
     ${offers.length?`<ul tabindex="0" aria-label="模拟国内货源">${details}</ul>`:'<p role="status">本机没有这件商品的同款样例。</p>'}`;
 }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readInfringementCache,parseInfringementReceipt,checkPendingInfringement,infringementKey} from '../src/operations-infringement-result.js';
 import {productRisk,applyIdenticalWarnings} from '../operations-service/product-risk.mjs';
+import {PRODUCT_FP_ALGO} from '../src/operations-product-fingerprint.js';
 import {catalogView,parseKeywordRows,riskTotals,importPersonalKeywords,linkedPenaltyId,penaltyProductsFor,
   keywordDraft,decodeKeywordFile,keywordStatus} from '../operations-service/web-product-model.js';
 import {demoCatalog} from '../operations-service/web-product-demo.js';
@@ -216,6 +217,27 @@ test('159/163/168 web comparison label identifies another shop without claiming 
   assert.equal(peer.detected_at,null);
   assert.equal(riskTotals(products).detected,1);
   assert.doesNotMatch(render(onlyWord),/>AI检测<|其他店铺同款/);
+});
+
+test('164/168/173: service matches current main-image fingerprints with titles, without inventing receipts',()=>{
+  const photos=new Map(),fp='955af8c6f461af76';
+  const input={image_fp:fp,fp_algo:PRODUCT_FP_ALGO,image_low_info:false,title:'Ｍix   BOX'};
+  const other={...input,image_url:'https://p.tiktokcdn.com/b/new.jpg',title:'Mix box'};
+  const risk=(site,fields,proof={})=>productRisk(row(site,fields,proof),[],[],photos);
+  const source=risk('A',input,{ai:true}),peer=risk('B',other);
+  const excluded=[risk('A',other),risk('C',{...other,image_low_info:true}),risk('D',{...other,title:'原标题不同'}),
+    risk('E',{...other,fp_algo:'old'}),risk('F',{...other,image_fp:'0000000000000000'}),risk('G',{...other,image_url:''})];
+  const products=[source,peer,...excluded];
+  applyIdenticalWarnings(products,photos);
+  assert.deepEqual(peer.reasons,['其他店铺主图指纹与标题相同，待核对']);
+  assert.equal(peer.detected_at,null);
+  assert.equal(JSON.stringify(products).includes(fp),false);
+  assert.ok(excluded.every(p=>!p.risk));
+  source.removed=true;
+  applyIdenticalWarnings(products,photos);
+  assert.equal(peer.risk,false);
+  const terms=[{audience:'self',keyword:'mix box'}],marks=[{keyword:'MiX',region:'SG'},{keyword:'BOX',region:'TH'}];
+  assert.deepEqual(productRisk(row('A',input),terms,marks).reasons,['品牌词 MiX','侵权词 mix box']);
 });
 
 test('168 rechecking the same view replaces derived warnings without duplicating them or clearing other causes',()=>{

@@ -122,7 +122,7 @@ test('175–179: signed-in local selection without third-party or quota requests
   assert.equal(await caption.innerText(),'共 — 条');
   assert.equal(queries.length,0);
 
-  await t.test('No implicit request. Local table, sorting, page-only selection, last pages and size changes',async()=>{
+  await t.test('No implicit request. Cross-page checked and filtered downloads, sorting and size changes',async()=>{
     await read();
     assert.deepEqual(queries,[{site:'TH'}]);
     assert.equal(await rows.count(),10);
@@ -141,13 +141,27 @@ test('175–179: signed-in local selection without third-party or quota requests
     assert.equal(await form.locator('[data-item-check]:checked').count(),0);
     await all.check();
     assert.match(await caption.innerText(),/本页已选 10 条/);
-    assert.ok(await form.locator('[data-selection-export]').isDisabled());
+    const spreadsheet=async()=>{
+      const [file]=await Promise.all([page.waitForEvent('download'),form.locator('[data-selection-export]').click()]);
+      assert.equal(file.suggestedFilename(),'星轨样表-选品-TH.csv');
+      const bytes=[];
+      for await(const part of await file.createReadStream())bytes.push(part);
+      await file.delete();
+      return Buffer.concat(bytes).toString().trimEnd().split('\r\n').slice(1);
+    };
+    assert.equal((await spreadsheet()).length,10);
     assert.ok(await prev.isDisabled());
     for(let i=0;i<3;i++)await next.click();
     assert.ok(await next.isDisabled());
     assert.equal(await caption.innerText(),'共 32 条 · 4 / 4');
     assert.equal(await rows.count(),2);
     assert.equal(await form.locator('[data-item-check]:checked').count(),0);
+    await rows.last().locator('[data-item-check]').check();
+    assert.equal(await form.locator('[data-selection-count]').innerText(),'已勾选 11 个');
+    const picked=await spreadsheet();
+    assert.equal(picked.length,11);
+    assert.ok(picked.at(-1).includes(await rows.last().getAttribute('data-selection-item')));
+    await clear.click();
     await prev.click();
     await field('pageSize').selectOption('20');
     assert.equal(await rows.count(),20);
@@ -169,7 +183,7 @@ test('175–179: signed-in local selection without third-party or quota requests
     assert.equal(await caption.innerText(),'共 32 条 · 2 / 2');
     assert.equal(await form.locator('[data-item-check]:checked').count(),0);
     assert.deepEqual(await rows.allTextContents(),sorted);
-    assert.equal(await form.locator('[data-selection-export]').isDisabled(),true);
+    assert.equal((await spreadsheet()).length,32);
     assert.equal(writes.length+offers.length,0);
     assert.equal(queries.length,1);
     await reset.click();
@@ -286,6 +300,7 @@ test('175–179: signed-in local selection without third-party or quota requests
     await star('04').click();
     await message('避免重复操作');
     assert.ok(await star('04').isDisabled());
+    assert.equal(await star('04').getAttribute('title'),'收藏状态待核对');
     assert.equal(writes.length,2);
     await second.locator('[data-selection-item="demo-04"] [data-item-star]').click();
     await second.locator('[data-selection-status]').filter({hasText:'避免重复操作'}).waitFor();
@@ -367,8 +382,9 @@ test('175–179: signed-in local selection without third-party or quota requests
     assert.equal(offers.length,manual);
     breakList=true;
     await query.click();
-    await message('未读到完整');
-    assert.equal(await rows.count(),0);
+    await message('跳过 1 条');
+    assert.equal(await rows.count(),10);
+    assert.match(await caption.innerText(),/共 31 条/);
     await read();
     await next.click();
     await field('keyword').fill('未提交草稿');

@@ -1,0 +1,33 @@
+{
+  "username": "local-fixture",
+  "selection": [
+    {
+      "site": "TH", "id": "9007199254740993988", "shop": "示例收纳店", "title": "折叠收纳盒",
+      "price": 500, "currency": "THB", "sales": 30, "previous": 18,
+      "yuan": 100, "cost": 7500,
+      "offers": [
+        {"name": "报价一", "match": true, "buy": 1400, "cost": 3500},
+        {"name": "报价二", "match": true, "buy": 2900},
+        {"name": "报价三", "match": true, "buy": 3100}
+      ]
+    }
+  ],
+  "penalties": [
+    {
+      "bindingKey": "9007199254740994123SG", "sellerId": "9007199254740993234", "region": "SG",
+      "record_id": "7234567890123456789", "product_id": "9234567890123456789",
+      "title": "工单当时的商品标题"
+    }
+  ],
+  "checks": [
+    {
+      "bindingKey": "9007199254740994123SG", "sellerId": "9007199254740993234", "region": "SG",
+      "product_id": "9234567890123456789", "title": "检测时的商品标题", "image_url": "",
+      "requestId": "fixture_run_001", "checkedAt": 1797292800000, "http": 200,
+      "reply": {
+        "requestId": "fixture_run_001", "status": "SUCCESS",
+        "result": {"title_infringement": true, "image_infringement": false, "infringement_probability": 76}
+      }
+    }
+  ]
+}

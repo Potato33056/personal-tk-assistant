@@ -21,7 +21,8 @@ const content=`<div class="pub-music">
   <audio data-demo-audio preload="none"></audio>
   <div class="pub-sliders" hidden>
     ${slider('volume','音乐音量')+slider('originalVolume','视频原声音量')}
-    <small>数值用于确认预览，不会修改原视频或生成混音文件。</small>
+    <button type="button" data-mix-audio aria-pressed="false">合并试听</button>
+    <small>合并试听从片头播放，测试音循环。不会修改原视频或生成混音文件。</small>
   </div>
   <p role="status" data-music-status></p>
 </div>`;
@@ -34,6 +35,7 @@ export function mountMusic(root,ctx,video){
   const at=s=>root.querySelector(s),audio=at('audio'),open=at('[data-open-music]'),remove=at('[data-remove-music]');
   const picker=at('select'),chooser=at('[data-music-chooser]'),results=at('[data-music-results]');
   const choice=at('[data-music-choice]'),sliders=at('.pub-sliders'),status=at('[data-music-status]');
+  const mix=at('[data-mix-audio]');
   let account=null,region='US',list=[],selected=null,chosen,revision=0,current;
   const label=(text='',error=false)=>{
     status.textContent=text;
@@ -43,32 +45,59 @@ export function mountMusic(root,ctx,video){
     for(const btn of root.querySelectorAll('[data-audition]')){
       const track=list.find(t=>t.key===btn.dataset.audition)||chosen;
       if(!track)continue;
-      const playing=track.key===current?.key;
+      const playing=track.key===current?.key&&!current?.video;
       btn.textContent=playing?'停止试听':'试听';
       btn.setAttribute('aria-label',btn.textContent+' '+track.name);
       btn.setAttribute('aria-pressed',String(playing));
     }
+    mix.textContent=current?.video?'停止合并试听':'合并试听';
+    mix.setAttribute('aria-pressed',String(!!current?.video));
   }
   const stop=()=>{
     if(!current)return;
-    const url=current.url;
+    const {url,video:prior}=current;
     current=null;
     audio.pause();
+    audio.loop=false;
+    if(prior){
+      video.pause();
+      video.muted=prior.muted;
+      video.volume=prior.volume;
+      if(video.currentSrc===prior.src&&video.readyState)video.currentTime=prior.time;
+    }
     audio.removeAttribute('src');
     audio.load();
     URL.revokeObjectURL(url);
     refreshPlay();
   };
-  const play=async track=>{
-    const again=track.key===current?.key;
+  const levels=()=>{
+    if(!current?.video)return;
+    audio.volume=selected.volume/100;
+    video.volume=selected.originalVolume/100;
+    video.muted=!video.volume;
+  };
+  const play=async (track,together=false)=>{
+    const again=track.key===current?.key&&!!current?.video===together;
     stop();
     if(again||!track.preview)return;
+    if(together){
+      try{checkMusic(selected);}
+      catch(err){label(err.message,true);return;}
+    }
     video.pause();
     const clip={key:track.key,url:URL.createObjectURL(demoSound(track.key.split('-')[0],track.key))};
     current=clip;
     audio.src=clip.url;
+    audio.playbackRate=together?video.playbackRate:1;
+    audio.volume=1;
+    if(together){
+      clip.video={muted:video.muted,volume:video.volume,time:video.currentTime,src:video.currentSrc};
+      video.currentTime=0;
+      audio.loop=true;
+      levels();
+    }
     refreshPlay();
-    try{await audio.play();}
+    try{await Promise.all([audio.play(),together&&video.play()]);}
     catch{
       if(current!==clip)return;
       stop();label('试听失败，请重新选择。',true);
@@ -76,12 +105,19 @@ export function mountMusic(root,ctx,video){
   };
   audio.addEventListener('ended',()=>{if(audio.ended)stop();});
   audio.addEventListener('error',()=>{if(current&&audio.error){stop();label('试听中断，请重试。',true);}});
-  video.addEventListener('play',stop);
+  const events=new AbortController(),onVideo=(name,handler)=>video.addEventListener(name,handler,{signal:events.signal});
+  onVideo('play',()=>{if(!current?.video)stop();});
+  onVideo('pause',()=>{if(current?.video&&video.paused)stop();});
+  onVideo('ended',()=>{if(current?.video)stop();});
+  onVideo('seeked',()=>{if(current?.video&&audio.duration)audio.currentTime=video.currentTime%audio.duration;});
+  onVideo('ratechange',()=>{if(current?.video)audio.playbackRate=video.playbackRate;});
+  mix.addEventListener('click',()=>{if(chosen)void play(chosen,true);});
   function update(){
     choice.innerHTML=selected?`<div class="pub-song">
       <div><strong>${e(chosen.name)}</strong><small>${e(publishingCountries.get(selected.country))} · ${e(chosen.artist)} · ${time(chosen.durationSec)} · 从头开始放</small></div>
       ${audition(chosen)}</div>`:'<small>不加音乐，保留视频原声</small>';
     sliders.hidden=remove.hidden=!selected;
+    mix.hidden=!chosen?.preview;
     if(selected){
       for(const slider of sliders.querySelectorAll('input')){
         const key=slider.dataset.volumeInput;
@@ -151,6 +187,7 @@ export function mountMusic(root,ctx,video){
     const key=event.target.dataset.volumeInput;
     if(!selected||!['volume','originalVolume'].includes(key))return;
     selected[key]=event.target.valueAsNumber;
+    levels();
     at('[data-volume="'+key+'"]').textContent=selected[key];
     try{checkMusic(selected);label();}
     catch(err){label(err.message,true);}
@@ -175,6 +212,6 @@ export function mountMusic(root,ctx,video){
       }
     },
     clear,
-    stop(){revision++;stop();video.removeEventListener('play',stop);}
+    stop(){revision++;stop();events.abort();}
   };
 }

@@ -5,6 +5,7 @@ import {productFlags} from './product-sync.mjs';
 
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
 const clean=value=>typeof value==='string'?value.trim():'';
+const comparable=value=>clean(value).normalize('NFKC').replace(/\s+/gu,' ').toLowerCase();
 const numeric=value=>typeof value==='string' && /^\d{1,32}$/.test(value);
 const image=value=>productImageAddress(value)?value:null;
 const levels=new Set(['high','medium']);
@@ -24,7 +25,7 @@ async function keywords(db,details=false) {
     LEFT JOIN (SELECT username FROM operations_owner WHERE singleton=1) AS owner ON TRUE
     WHERE removed_at IS NULL AND (created_by=owner.username
       OR (audience='global' AND audit='approved')) ORDER BY updated_at DESC,id DESC`)).rows
-    .map(row=>({...row,updated_at:Number(row.updated_at),can_delete:row.is_mine===true&&row.audience==='self'}));
+    .map(row=>({...row,updated_at:Number(row.updated_at),can_delete:row.is_mine===true&&['self','service'].includes(row.audience)}));
 }
 async function brands(db,details=false) {
   const {rows}=await db.query(`SELECT id::text,keyword,region,source,occurrences,reason,evidence,ignored
@@ -48,26 +49,31 @@ export async function changeKeyword(tx,action,input,now) {
     const entries=batch?input?.rows:[input];
     if(!Array.isArray(entries)||!entries.length||entries.length>1000)
       fail(400,'每批请提交 1 至 1000 条个人词。');
-    if(input?.audience!=null&&input.audience!=='self')fail(400,'不能通过个人词库提交全局词。');
-    const terms=entries.map(row=>{
+    const audience=input?.audience??'self';
+    if(!['self','service'].includes(audience))fail(400,'星轨词库不能向外部平台提交全局词。');
+    const terms=[],rejected=[];
+    for(const row of entries){
+      if(row?.audience!=null&&row.audience!==audience)fail(400,'导入词条的生效范围不一致。');
       const keyword=clean(row?.keyword),reason=clean(row?.violationReason);
       if(!keyword||/[\0\r\n]/.test(keyword)||reason.includes('\0')||
-          row.violationReason!=null&&typeof row.violationReason!=='string'||row.audience!=null&&row.audience!=='self')
-        fail(400,'请输入个人词。全局词需要平台审核。');
-      return {keyword,reason};
-    });
-    // Validate the complete batch before touching any rows. Preserve the first
-    // reason on a duplicate and let the unique index serialize concurrent imports.
+          row.violationReason!=null&&typeof row.violationReason!=='string'){
+        if(!batch)fail(400,'请填写有效的侵权词。');
+        rejected.push({keyword,reason:'词条为空或含无效字符'});
+        continue;
+      }
+      terms.push({keyword,reason});
+    }
+    // Independent words can succeed even if another entry is malformed.
     const {rows}=await tx.query(`INSERT INTO operations_keywords (keyword,reason,audience,audit,created_by,updated_at)
-      SELECT entry->>'keyword',entry->>'reason','self','effective',$2,$3
+      SELECT entry->>'keyword',entry->>'reason',$4,'effective',$2,$3
       FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS input(entry,n)
-      ORDER BY n ON CONFLICT DO NOTHING RETURNING id`,[JSON.stringify(terms),owner.username,now()]);
-    return batch?{saved:rows.length,duplicates:terms.length-rows.length}:
+      ORDER BY n ON CONFLICT DO NOTHING RETURNING id`,[JSON.stringify(terms),owner.username,now(),audience]);
+    return batch?{saved:rows.length,duplicates:terms.length-rows.length,...(rejected.length?{rejected}:{})}:
       {saved:rows.length===1,duplicate:rows.length===0};
   }
   if(action==='remove'&&typeof input?.id==='string'&&/^[1-9]\d*$/.test(input.id)) {
     const result=await tx.query(`UPDATE operations_keywords SET removed_at=$1 WHERE id::text=$2
-      AND audience='self' AND created_by=$3 AND removed_at IS NULL RETURNING id`,[now(),input.id,owner.username]);
+      AND audience IN ('self','service') AND created_by=$3 AND removed_at IS NULL RETURNING id`,[now(),input.id,owner.username]);
     if(!result.rows.length)fail(409,'个人词已变化，请刷新核对。');
     return {saved:true};
   }
@@ -81,7 +87,7 @@ function ticket(row,brandHits) {
   if(entry.brand) {
     // The ticket's country is evidence, not the coverage of the matched term.
     // A historical sample can outlive its entry or match two current entries.
-    const scopes=new Set(brandHits.filter(b=>b.keyword===entry.brand).map(brandCountry));
+    const scopes=new Set(brandHits.filter(b=>comparable(b.keyword)===comparable(entry.brand)).map(brandCountry));
     const [scope]=scopes;
     if(scopes.size===1 && (scope==='global'||/^[A-Z]{2}$/.test(scope)))entry.brand_scope=scope;
   }
@@ -144,7 +150,7 @@ function ownPenalty(row) {
   return p && numeric(p.record_id) && p.product_id===row.product_id && p.key===row.shop_key ? p:null;
 }
 
-export function productRisk(row,terms,marks) {
+export function productRisk(row,terms,marks,prints) {
   const {shop_key:key,product_id,region}=row;
   const item=matchesRow(row,row.item)?row.item:null;
   const e=confirmed(row,item);
@@ -153,22 +159,27 @@ export function productRisk(row,terms,marks) {
   const details=savedPenaltyLinks(row);
   const own=ownPenalty(row)||details[0]||row.references?.[0];
   const penalty=own ?
-    {record_id:own.record_id,category:clean(own.category),reason:clean(own.reason),punishment:clean(own.punishment)}:null;
+    {record_id:own.record_id,category:clean(own.category),reason:clean(own.reason),punishment:clean(own.punishment),
+      ...(own.owner?{owner:true}:{})}:null;
+  const text=comparable(title);
+  const matches=word=>{const token=comparable(word);return token&&text.includes(token);};
   const brandHits=marks.filter(b=>{
-    if(b.ignored||!b.keyword||!title.includes(b.keyword))return false;
+    if(b.ignored||!matches(b.keyword))return false;
     const country=brandCountry(b);
     return country==='global'||(country!==null&&country===region);
   });
   const samples=(Array.isArray(e.samples)?e.samples:[]).map(r=>ticket(r,brandHits)).filter(Boolean);
-  const wordHits=terms.filter(k=>k.keyword && title.includes(k.keyword) && keywordStatus(k).active);
+  const wordHits=terms.filter(k=>matches(k.keyword) && keywordStatus(k).active);
   const check=e.check;
   // A standalone receipt needs a current listing to match. Missing values on
   // both sides do not identify a photo or a title. Independent penalties and
   // published findings can still arrive before the catalog.
-  const finding=item && check && item.product_id===product_id &&
+  const nativeFinding=item && check && item.product_id===product_id &&
     check.key===key && check.product_id===product_id && e.title===item.title &&
     e.image_url===item.image_url && sameTask(row,item,check) &&
     parseInfringementReceipt(check.task,check.account,check.http,check.reply).data;
+  const supplied=item&&!nativeFinding&&e.ai!==true&&row.ownerCheck?.checkedAt>(e.detected_at||0)?row.ownerCheck:null;
+  const finding=nativeFinding||supplied?.finding;
   const flagged=finding && (finding.titleChecked&&finding.titleInfringement&&title.length>0 ||
     finding.imageChecked&&finding.imageInfringement&&image(item.image_url)!==null);
   const reasons=[...new Set([
@@ -178,36 +189,48 @@ export function productRisk(row,terms,marks) {
   ])];
   const level=levels.has(e.level)?e.level:brandHits.length?'medium':null;
   const risk=!!penalty || reasons.length>0;
-  const result={key,product_id,title:title||(!item?clean(details[0]?.title):''),catalog:!!item,removed,level,risk,penalty,reasons,samples,
-    image_url:image(item?.image_url||e.image_url||(!item&&details[0]?.image_url)),category_name:clean(item?.category_name),
+  const media=details[0]||(own?.owner?own:null);
+  const result={key,product_id,title:title||(!item?clean(media?.title):''),catalog:!!item,removed,level,risk,penalty,reasons,samples,
+    image_url:image(item?.image_url||e.image_url||(!item&&media?.image_url)),category_name:clean(item?.category_name),
     create_time:item?.create_time||null,min_price:item?.min_price??null,max_price:item?.max_price??null,
     fingerprinted:Boolean(item?.image_fp),fingerprint:fingerprintStatus(item),
     low_information:item?.image_low_info===true,detected_at:Number.isSafeInteger(e.detected_at)?e.detected_at:null};
+  if(supplied){result.detected_at=supplied.checkedAt;result.ownerCheck=true;}
+  if(prints && result.fingerprint==='current' && item.image_low_info===false && image(item.image_url) && clean(item.title))
+    prints.set(result,item.image_fp);
   return result;
 }
 
-export function applyIdenticalWarnings(products) {
-  // Later website behaviour requires both signals. A perceptual hash on its
-  // own, a title alone or the same product ID at a different site is insufficient.
-  const token=p=>p.title&&productImageAddress(p.image_url)&&JSON.stringify([p.title,p.image_url.split(/[?#]/)[0]]);
-  const sources=new Map(),derived=identicalProductWarning;
-  for(const p of products)if(p.reasons.includes('AI检测')&&p.removed===false&&token(p)){
-    const id=token(p);
-    if(!sources.has(id))sources.set(id,new Set());
-    sources.get(id).add(p.key);
+export function applyIdenticalWarnings(products,prints) {
+  // Keep the service's own fingerprint match separate from a direct AI receipt.
+  // The index is scoped to this request. Neither hashes nor peer shop IDs go to the browser.
+  const similar='其他店铺主图指纹与标题相同，待核对';
+  const sources=new Map();
+  const keys=p=>{
+    if(!p.title||!productImageAddress(p.image_url))return [];
+    const ids=[JSON.stringify(['url',p.title,p.image_url.split(/[?#]/)[0]])];
+    if(prints?.has(p))ids.push(JSON.stringify(['fp',comparable(p.title),prints.get(p)]));
+    return ids;
+  };
+  for(const p of products)if(p.reasons.includes('AI检测')&&p.removed===false){
+    for(const id of keys(p)){
+      if(!sources.has(id))sources.set(id,new Set());
+      sources.get(id).add(p.key);
+    }
   }
   for(const p of products){
-    const others=sources.get(token(p));
-    // This is derived from the visible sources, never evidence of its own.
-    // A refresh must also retract warnings whose last active source went away.
-    if(p.reasons.includes(derived)){
-      p.reasons=p.reasons.filter(reason=>reason!==derived);
+    if(p.reasons.includes(identicalProductWarning)||p.reasons.includes(similar)){
+      p.reasons=p.reasons.filter(reason=>reason!==identicalProductWarning&&reason!==similar);
       p.risk=!!p.penalty||p.reasons.length>0;
     }
-    if(!others || p.removed!==false || !p.catalog || p.reasons.includes('AI检测') ||
-      (others.size===1&&others.has(p.key)))continue;
+    if(!sources.size||p.removed!==false||!p.catalog||p.reasons.includes('AI检测'))continue;
+    const match=keys(p).findIndex(id=>{
+      const shops=sources.get(id);
+      return shops&&(shops.size>1||!shops.has(p.key));
+    });
+    if(match<0)continue;
     p.risk=true;
-    p.reasons.push(derived);
+    p.reasons.push(match===0?identicalProductWarning:similar);
   }
   return products;
 }
@@ -226,7 +249,7 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false,sourc
   const keys=sites.map(s=>s.key);
   // A home refresh with no terms or AI sources need only read known evidence.
   const references=source?await source.references(db):[];
-  const onlyEvidence=summary&&!full&&!terms.length&&!marks.length&&!references.length;
+  const onlyEvidence=summary&&!full&&!terms.length&&!marks.length&&!references.length&&!source?.attachChecks;
   const {rows}=await db.query(`SELECT s.shop_key,s.region,s.seller_id,s.origin,coalesce(p.product_id,e.product_id) AS product_id,
     p.item,p.removed,e.evidence FROM operations_products p FULL JOIN operations_product_evidence e
     ON p.shop_key=e.shop_key AND p.product_id=e.product_id
@@ -251,8 +274,10 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false,sourc
       (index.get(id).references??=[]).push(reference);
     }
   }
+  if(source?.attachChecks)await source.attachChecks(db,rows);
+  const prints=new Map();
   const products=applyIdenticalWarnings(rows.map(r=>{
-    const product=productRisk(r,terms,marks);
+    const product=productRisk(r,terms,marks,prints);
     if(summary&&product.penalty) {
       // Preserve the evidence even if the listing has since changed. No new
       // reads from the seller, no product media in badges or device snapshots.
@@ -264,11 +289,20 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false,sourc
       // Never use a changed listing or an unrelated comparison as its media.
       product.ticketLinks=savedPenaltyLinks(r).map(p=>({key:p.key,product_id:p.product_id,penalty:{
         record_id:p.record_id,title:clean(p.title).replace(/\s+/g,' ').slice(0,500),image_url:image(p.image_url)}}));
-      for(const {key,product_id,record_id} of r.references||[])
-        product.ticketLinks.push({key,product_id,penalty:{record_id}});
+      for(const {key,product_id,record_id,owner,title,image_url} of r.references||[]){
+        const ref={record_id};
+        if(owner){
+          Object.assign(ref,{owner:true,title,image_url});
+          if((!title||!image_url)&&r.item&&matchesRow(r,r.item)){
+            const listing={title:clean(r.item.title),image_url:image(r.item.image_url)};
+            if(listing.title||listing.image_url)ref.listing=listing;
+          }
+        }
+        product.ticketLinks.push({key,product_id,penalty:ref});
+      }
     }
     return product;
-  }));
+  }),prints);
   const counts=new Map();
   for(const p of products)if(p.catalog&&!p.removed)counts.set(p.key,(counts.get(p.key)||0)+1);
   return {products,sites:sites.map(s=>({key:s.key,active:s.last_complete?(counts.get(s.key)||0):null,
@@ -297,6 +331,11 @@ export async function webRiskCounts(db,visible,source) {
   }
 }
 
+export async function ownerCatalog(db,route,source) {
+  if(route==='products')return inventory(db,{source});
+  if(route==='brand-words')return {brands:await brands(db)};
+}
+
 export async function productPage(db,view,source) {
   if(view?.page==='keywords')return catalogView({keywords:await keywords(db,true)},view);
   if(view?.page==='penalty-library')return catalogView({brands:await brands(db,true)},view);
@@ -315,5 +354,5 @@ export async function badgeRows(db,input,{statusOnly=false,source}={}) {
   const site=(await inventory(db,{source})).products.filter(p=>p.key===key);
   return {enabled:true,detected_at:riskTotals(site).last,products:site.filter(p=>p.risk&&p.removed!=null)
     .map(p=>({product_id:p.product_id,level:p.level,removed:p.removed,
-      reasons:[...(p.penalty?['已被平台判罚',p.penalty.reason]:[]),...p.reasons].filter(Boolean)}))};
+      reasons:[...(p.penalty?[p.penalty.owner?'自备清单关联工单':'已被平台判罚',p.penalty.reason]:[]),...p.reasons].filter(Boolean)}))};
 }
