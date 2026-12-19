@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {mkdtemp,readFile,writeFile,unlink,rmdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {operationsShopKey} from '../src/operations-model.js';
 import {selectionReading,selectionSheet} from '../operations-service/web-selection-model.js';
 import {sourceDetails} from '../operations-service/web-selection-source-model.js';
-import {ownerPenalties,loadOwnerData,ownerSelection} from '../operations-service/owner-data.mjs';
+import {ownerPenalties,ownerEvidence,loadOwnerData,ownerSelection} from '../operations-service/owner-data.mjs';
 
 const require=createRequire(new URL('../operations-service/package.json',import.meta.url));
 let skip=false;
@@ -39,6 +42,40 @@ test('73/125/163/172: owner references use a unique current ticket and the same 
   assert.deepEqual(await read([{record_id},{record_id}]),[]);
   assert.deepEqual(await read([{record_id,product_id:'000000'}]),[]);
   assert.equal(await loadOwnerData(),null);
+});
+
+test('73/163/172: offline batches use only listed ticket products, retaining exact long IDs and partial results',async t=>{
+  const second='9234567890123456790',outside='9234567890123456791';
+  const reply=(record_id,code=0)=>({code,data:{detail:{record_id,dynamic_expression:{product_modules:[
+    {product_expressions:[{product_id,product_name:'原  标题',private:'不得带出'},
+      {product_id:outside,product_name:'未列入的商品'}]}]}}}});
+  const records=[{record_id,product_id},{record_id,product_id:second},{record_id,object_id:outside},
+    {record_id,product_id},{record_id:'711',product_id}];
+  const batch={...shop,missing:{records,query_limit:1},replies:[reply('711',1),reply('712'),null,reply(record_id)]};
+  const data={username,penaltyBatches:[batch,{...batch,region:'TH'},{...batch,bindingKey:'other'},null,
+    {...batch,missing:{enabled:false,records:[{record_id,product_id:outside}]}}]};
+  const temp=await mkdtemp(join(tmpdir(),'xg-evidence-'));
+  const file=join(temp,'group.json');
+  await writeFile(file,'\ufeff'+JSON.stringify(data).replace(/"(\d{19})"/g,'$1'));
+  t.after(async()=>{await unlink(file);await rmdir(temp);});
+  const source=ownerEvidence(await loadOwnerData(file));
+  const read=region=>source.references({query:async()=>({rows:[{key,binding_key:shop.bindingKey,
+    seller_id:shop.sellerId,region,tickets:[{record_id},{record_id:'711'},{record_id:'712'}]}]})});
+  const matches=await read('SG');
+  assert.deepEqual(matches.map(p=>[p.record_id,p.product_id,p.title]),
+    [[record_id,product_id,'原 标题'],[record_id,second,''],['711',product_id,'']]);
+  assert.doesNotMatch(JSON.stringify(matches),/不得带出|未列入的商品|private/);
+  assert.deepEqual(await read('MY'),[]);
+});
+
+test('73/163/172: the documented batch can be used as-is against an authorized site',async()=>{
+  const doc=await readFile(new URL('../notes/operations-owner-data.md',import.meta.url),'utf8');
+  const example=doc.split('```json').slice(1).map(block=>JSON.parse(block.split('```')[0]))
+    .find(data=>data.penaltyBatches);
+  const source=ownerEvidence(example);
+  const links=await source.references({query:async()=>({rows:[{key,binding_key:shop.bindingKey,
+    seller_id:shop.sellerId,region:shop.region,tickets:[{record_id}]}]})});
+  assert.deepEqual(links.map(l=>[l.product_id,l.title]),[[product_id,'模拟工单当时的商品']]);
 });
 
 test('73/125/163/172/206: owner catalog lookup supplements only verified pairs and retracts on removal', {skip},async t=>{

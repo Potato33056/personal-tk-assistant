@@ -5,10 +5,12 @@ import {currencies,selectionReading} from './web-selection-model.js';
 import {supplyQuote} from './web-selection-source-model.js';
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {parseInfringementReceipt} from '../src/operations-infringement-result.js';
+import {penaltyPair,parsePenaltyDetail} from '../src/operations-penalty-details.js';
+import {parseSellerJson} from '../src/seller-json.js';
 
 export async function loadOwnerData(file) {
   if(!file)return null;
-  try{return JSON.parse((await readFile(file,'utf8')).replace(/^\ufeff/,''));}
+  try{return parseSellerJson((await readFile(file,'utf8')).replace(/^\ufeff/,''));}
   catch{console.warn('星轨自备清单无法读取，请核对路径和 JSON 格式。其余功能照常使用。');return null;}
 }
 
@@ -16,6 +18,37 @@ const text=s=>typeof s==='string'?s.trim():'';
 const amount=v=>Number.isSafeInteger(v)&&v>=0;
 const error=(status,message)=>{throw Object.assign(new Error(message),{status});};
 const pair=(record,product)=>record+'/'+product;
+
+// An offline detail response can supply media, never new targets. The limits
+// on live requests do not apply to a list of already known pairs.
+function batchPenalties(batch){
+  if(!Array.isArray(batch?.missing?.records)||batch.missing.enabled===false)return [];
+  const {bindingKey,sellerId,region}=batch;
+  const scope=JSON.stringify([bindingKey,sellerId,region]);
+  const tickets=new Map();
+  for(const item of batch.missing.records){
+    const target=penaltyPair(item);
+    if(!target)continue;
+    const {recordId:record_id,productId:product_id}=target;
+    if(!tickets.has(record_id))tickets.set(record_id,new Map());
+    tickets.get(record_id).set(product_id,{bindingKey,sellerId,region,record_id,product_id});
+  }
+  for(const reply of Array.isArray(batch.replies)?batch.replies:[]){
+    const recordId=String(reply?.data?.detail?.record_id??'');
+    const rows=tickets.get(recordId);
+    if(!rows)continue;
+    const query={scope,recordId,productIds:[...rows.keys()]};
+    let detail;
+    try{detail=parsePenaltyDetail(JSON.stringify(reply),query,scope);}
+    catch{continue;} // Keep the confirmed IDs, including on a failed detail read.
+    for(const {product_id,title,image_url} of detail.products){
+      const row=rows.get(product_id);
+      row.title??=title;
+      row.image_url??=image_url;
+    }
+  }
+  return [...tickets.values()].flatMap(rows=>[...rows.values()]);
+}
 
 // A link survives only while its own ticket, site and original grant are
 // present. Removing a row from the file also removes the derived association.
@@ -58,7 +91,9 @@ export function ownerPenalties(rows) {
 // timestamps from the original run. A service restart does not refresh them.
 export function ownerEvidence(data,now){
   if(!data)return null;
-  const source=ownerPenalties(Array.isArray(data.penalties)?data.penalties:[]);
+  const manual=Array.isArray(data.penalties)?data.penalties:[];
+  const batches=Array.isArray(data.penaltyBatches)?data.penaltyBatches:[];
+  const source=ownerPenalties([...manual,...batches.flatMap(batchPenalties)]);
   if(!Array.isArray(data.checks)||!data.checks.length)return source;
   const key=(scope,id)=>JSON.stringify([scope.bindingKey,scope.sellerId,scope.region,id]);
   const entries=new Map();

@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-19 · 运营中心。** [18 项配合顺序](operations-same-account-handoff.md#ops-inputs-18)按六组来源列出。工单支持按已有待补清单自动配对详情。自用 181/206，原版 147/206，长测另排。
+
 **2026-12-19 · 运营中心专项。** [星轨自用 52 项](operations-same-account-handoff.md#ops-personal-52)按自用标准通过 34 项，余 18 项涉及外部数据、执行或平台权限，另留 7 项长测。自用合计 181/206，原版核对仍为 147/206。见[编号与依据](operations-personal.md)。
 
 **2026-12-19 · 运营中心专项。** [逐项复核 59 项](operations-same-account-handoff.md#ops-offline-verification)后，12 项补了已核实的行为和本机修复。另 40 项仍缺来源、规则、文件或授权，7 项留到实体机联测。本轮无新增整项完成，累计 147/206。

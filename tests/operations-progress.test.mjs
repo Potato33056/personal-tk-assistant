@@ -41,7 +41,11 @@ test('every open item has one verification note and resolved IDs cannot remain i
   for(const [id,{category,local,needed}] of entries) {
     assert.ok(category.length&&local.length&&needed.length,id);
     assert.notEqual(local,needed);
+    assert.doesNotMatch(local+needed,/undefined|\[object Object\]/,String(id));
   }
+  const evidence=new Map([[173,'品牌词'],[179,'报价'],[181,'导出'],[190,'保留要求'],
+    [193,'采纳'],[200,'试听'],[204,'只读'],[206,'重绑']]);
+  for(const [id,term] of evidence)assert.ok(entries.get(id).local.includes(term),id+' '+term);
   const start=index.indexOf('<a id="verification"></a>');
   const doc=index.slice(start),row=doc.match(/^\| \d{2,3} \| .*$/m)?.[0];
   assert.throws(()=>verificationRows(index.slice(0,start),groups),/缺失/);
@@ -80,6 +84,10 @@ test('owner progress names every non-timed external comparison once and keeps th
   const states=['已验','自备','仅模拟','待接入'];
   const counts=states.map(s=>rows.filter(r=>r[3]===s).length);
   assert.deepEqual(counts,[34,8,7,3]);
+  const remaining=rows.filter(r=>r[3]!=='已验').map(r=>r[1]).sort();
+  const cooperation=doc.split('<a id="inputs-18"></a>')[1].split('## 验收入口')[0];
+  const grouped=[...cooperation.matchAll(/^\| \d \| ([0-9、]+) \|/gm)].flatMap(r=>r[1].split('、'));
+  assert.deepEqual(grouped.sort(),remaining);
   assert.equal(counts.reduce((a,b)=>a+b),rows.length);
   assert.ok(doc.includes((total-open.length)+'/'+total)&&doc.includes((total-open.length+counts[0])+'/'+total));
 });

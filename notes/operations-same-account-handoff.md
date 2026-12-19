@@ -1,5 +1,15 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-inputs-18"></a>
+
+## 2026-12-19 · 18 项资料核对和工单配对
+
+[六组配合清单](operations-personal.md#inputs-18)按现成材料和平台授权分开。TikTok 公开指南明确限制纯内部工具直发，未接入外部账号。个人清单可用已取得的待补关系与详情按单补图文，见[批量资料](operations-owner-data.md#工单和回执)。名单外商品不入判罚，图片缺失时对应关系仍可用。未登录极光或调用付费服务，未接触真店、R5、广州和长测。
+
+原版复核表中品牌词、选品、广告、试听、只读和重绑的部分说明曾错位，现按编号归位并重新生成未结表。Excel 的 206 项编号、标题、状态和汇总与分表一致。验收范围和完成数不变。
+
+回归执行 `node --test tests/operations-progress.test.mjs tests/operations-owner-data.test.mjs tests/operations-penalty-details.test.mjs operations-service/acceptance-penalty.mjs`，33 项通过，未跳过。`node tools/operations-open.mjs --check` 通过。
+
 <a id="ops-personal-52"></a>
 
 ## 2026-12-19 · 内部自用 52 项与原版差异
