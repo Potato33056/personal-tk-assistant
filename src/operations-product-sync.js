@@ -22,6 +22,30 @@ export async function productUploadBlock(account,scope,local,at) {
   if(clock?.until>at)return 'synced_recently';
 }
 
+// Reconcile before even consulting the preflight clock. A stopped worker
+// may have lost a completion reply. Never send a batch from that run again.
+export async function reconcileCatalog({account,scope,local,send,now}) {
+  const key=syncClock(account,scope);
+  const clock=(await local.get(key))[key];
+  if(tasks.has(key))return 'busy';
+  if(!clock?.pending)return;
+  tasks.set(key,true);
+  try {
+    const receipt=await send('products/status',{...scope,sync_key:clock.pending,includeNext:true});
+    if(receipt?.status==='completed') {
+      const until=Number.isSafeInteger(receipt.next_sync_at)&&receipt.next_sync_at>0 ?
+        receipt.next_sync_at : (clock.startedAt??now())+duration;
+      await local.set({[key]:{until}});
+      if(until>now())return 'completed';
+    } else if(receipt?.status==='incomplete') {
+      if(clock.until>now())return 'unconfirmed';
+      // The service confirmed that nothing was published. Only a fresh
+      // read and a new summary sequence may occupy the next slot.
+      await local.set({[key]:{until:0}});
+    } else return 'unconfirmed';
+  } finally {tasks.delete(key);}
+}
+
 function normalizeItem(p) {
   if(!validId(p?.id) || typeof p.title!=='string')invalid();
   return {product_id:p.id,title:p.title,image_url:productImageAddress(p.image)?p.image:null,
@@ -139,7 +163,10 @@ export async function checkProductPreflight({shop,storedSession,local,request,no
     if(before)return {skip:before};
     let reply;
     try {reply=await request({origin,username,credential},'products/preflight',scope);}
-    catch {reply={skip:'preflight_failed'};}
+    catch (error) {
+      if(error.scopeChanged||[401,403,409].includes(error.status))throw error;
+      reply={skip:'preflight_failed'};
+    }
     if(reply?.run===true&&reply.shop_id!==sellerId)return {skip:'scope_changed'};
     const after=await blocked();
     if(after)return {skip:after};
@@ -153,7 +180,10 @@ export async function checkProductPreflight({shop,storedSession,local,request,no
     const changed=await blocked();
     if(changed)return {skip:changed};
     return {run:true,shop_id:reply.shop_id};
-  }catch{return {skip:'unavailable'};}
+  }catch(error){
+    if(error.scopeChanged||[401,403,409].includes(error.status))throw error;
+    return {skip:'unavailable'};
+  }
   finally{checking.delete(checkKey);}
 }
 

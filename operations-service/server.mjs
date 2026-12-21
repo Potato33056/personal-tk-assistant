@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
 import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountReviewHealth, accountViolationHealth, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot, sharedHealthSnapshot, violationHealth} from '../src/operations-model.js';
 import {acceptHealthBatch} from './health-batches.mjs';
+import {reserveAuto,releaseAuto,liveAuto,readReceipt} from './auto-sync.mjs';
 import {operationsEscape} from '../src/operations-ui.js';
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
@@ -77,6 +78,7 @@ const schema = `
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS summary jsonb;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS summary_request jsonb;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS sync_batch jsonb;
+  ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS auto_sync jsonb;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS web_remark text NOT NULL DEFAULT '';
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS web_remark_revision integer NOT NULL DEFAULT 0;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS avatar_url text;
@@ -120,6 +122,7 @@ async function linkSite(tx, bindingKey, shopKey) {
   const prior = await tx.query(`SELECT 1 FROM operations_binding_sites JOIN operations_bindings USING (binding_key)
     WHERE shop_key = $1 AND revoked LIMIT 1`, [shopKey]);
   if (prior.rows.length) throw fail(409, '请使用原店铺授权重新绑定，其他授权不能接收历史记录。');
+  await tx.query('UPDATE operations_shops SET auto_sync=NULL WHERE shop_key=$1 AND auto_sync IS NOT NULL',[shopKey]);
   await tx.query('UPDATE operations_bindings SET revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
 }
 
@@ -240,6 +243,7 @@ async function changeBinding(tx, input, unbind, now, proof) {
   if (!bindingKey || typeof bindingKey !== 'string' || !Number.isSafeInteger(revision) || revision < 0 ||
       (!unbind && typeof shelved !== 'boolean')) throw fail(400, '请核对店铺授权和操作。');
   const keys=await lockBindingSites(tx,bindingKey,revision,grant=>unbind?!grant.shelved:grant.shelved!==shelved);
+  await tx.query('UPDATE operations_shops SET auto_sync=NULL WHERE shop_key=ANY($1::text[]) AND auto_sync IS NOT NULL',[keys]);
   if (unbind) {
     await tx.query('UPDATE operations_bindings SET revoked = true, revision = revision + 1, removal_proof = $2 WHERE binding_key = $1', [bindingKey,proof??null]);
     // Refuse late finishes without deleting snapshots, clocks or the site's own ignore flag.
@@ -527,6 +531,7 @@ export async function createOperationsService({db, webOrigin, username, password
   async function cancelDeviceReads(tx, id) {
     await tx.query(`UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL
       WHERE sync_device = $1 AND finished_at IS NULL`, [id]);
+    await tx.query("UPDATE operations_shops SET auto_sync=NULL WHERE auto_sync->>'deviceId'=$1",[id]);
   }
 
   async function startDeviceSession(tx, username, browserId) {
@@ -540,7 +545,7 @@ export async function createOperationsService({db, webOrigin, username, password
       ON CONFLICT (id) DO UPDATE SET digest = EXCLUDED.digest, expires_at = EXCLUDED.expires_at`,
       [id, hash(credential), username, stamp, stamp + deviceSessionLifetime]);
     if (browserId) await cancelDeviceReads(tx, id);
-    return {credential, username,unbindReceipt:true,...(embeddedSelection?{[selection.owner?'selectionOwner':'selectionSample']:true}:{})};
+    return {credential, username,unbindReceipt:true,autoSyncVersion:1,...(embeddedSelection?{[selection.owner?'selectionOwner':'selectionSample']:true}:{})};
   }
 
   const handle = async (req, res) => {
@@ -669,7 +674,7 @@ export async function createOperationsService({db, webOrigin, username, password
         }
         if (pathname === '/api/v1/device/product-flags') return await replyRead(productFlags(db));
         if (pathname === '/api/v1/device/health') {
-          return await replyRead({healthEnabled:(await findOwner()).health_enabled});
+          return await replyRead({healthEnabled:(await findOwner()).health_enabled,autoSyncVersion:1});
         }
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
           const result=await overview(db, fixtureMode, !deviceRoute, now(),ownerMarkers&&!deviceRoute,evidenceSource);
@@ -900,9 +905,13 @@ export async function createOperationsService({db, webOrigin, username, password
           await tx.query('UPDATE operations_owner SET health_enabled = $1 WHERE singleton = 1', [enabled]);
           // Re-enabling the switch must not revive a read started before it was turned off.
           if (!enabled) await tx.query('UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL WHERE finished_at IS NULL AND sync_device IS NOT NULL');
+          if (!enabled) await tx.query(`UPDATE operations_shops SET
+            auto_sync=CASE WHEN auto_sync->>'productEnabled'='true' THEN auto_sync-'healthEnabled'-'healthAllowed' END,
+            summary_request=summary_request-'healthEnabled'
+            WHERE auto_sync IS NOT NULL OR summary_request ? 'healthEnabled'`);
         });
         if(!enabled)penalty?.invalidate();
-        return json(200, {healthEnabled: enabled});
+        return json(200, {healthEnabled: enabled,...(deviceRoute?{autoSyncVersion:1}:{})});
       }
       if (pathname === '/api/v1/shops/remark') {
         return json(200,await db.transaction(async tx=>{
@@ -989,6 +998,9 @@ export async function createOperationsService({db, webOrigin, username, password
             WHERE l.shop_key = ANY($1::text[]) GROUP BY l.shop_key HAVING bool_and(b.revoked) LIMIT 1`, [keys]);
           if (removed.rows.length) throw fail(409, '所选店铺已解除绑定，请刷新列表核对。');
           await tx.query(`UPDATE operations_shops SET ignored = $1,
+            auto_sync = CASE WHEN NOT $1 THEN auto_sync WHEN auto_sync->>'productEnabled'='true'
+              THEN auto_sync-'healthEnabled'-'healthAllowed' END,
+            summary_request = CASE WHEN $1 THEN summary_request-'healthEnabled' ELSE summary_request END,
             sync_batch = CASE WHEN $1 AND finished_at IS NULL THEN NULL ELSE sync_batch END,
             sync_device = CASE WHEN $1 AND finished_at IS NULL THEN NULL ELSE sync_device END
             WHERE shop_key = ANY($2::text[])`, [ignored, keys]);
@@ -998,12 +1010,23 @@ export async function createOperationsService({db, webOrigin, username, password
         if(ignored)penalty?.invalidate(keys);
         return json(200, {ok: true});
       }
+      if(pathname==='/api/v1/device/auto/start'){
+        const shop=sellerIdentity(input?.shop);
+        if(!sellerGrant(shop.bindingKey))return json(200,{skipped:'unbound'});
+        return json(200,await saveWithSession((tx,time)=>reserveAuto(tx,operationsShopKey(shop),shop.bindingKey,device.id,deviceDigest,time)));
+      }
+      if(pathname==='/api/v1/device/auto/finish'){
+        return json(200,await saveWithSession((tx,time)=>releaseAuto(tx,input,deviceDigest,time)));
+      }
+      if(pathname==='/api/v1/device/sync/status'||pathname==='/api/v1/device/summary/status'){
+        return json(200,await saveWithSession((tx,time)=>readReceipt(tx,input,deviceDigest,time,pathname.endsWith('/summary/status'))));
+      }
       if (pathname === '/api/v1/device/summary/start' || pathname === '/api/v1/device/summary/finish') {
         const result = await saveWithSession(async tx => {
           if (pathname.endsWith('/start')) {
             const shop = sellerIdentity(input?.shop);
             if (!sellerGrant(shop.bindingKey)) return {skipped:'unbound'};
-            const start=await startShopSummary(tx, operationsShopKey(shop), shop.bindingKey, deviceDigest, input.observedAt, now, input.financeVersion,input.productVersion);
+            const start=await startShopSummary(tx, operationsShopKey(shop), shop.bindingKey, deviceDigest, input.observedAt, now, input.financeVersion,input.productVersion,input);
             return start.sequence && input.productVersion===1 ? {...start,productVersion:1}:start;
           }
           return finishShopSummary(tx, input, deviceDigest, now, fixtureMode);
@@ -1017,15 +1040,22 @@ export async function createOperationsService({db, webOrigin, username, password
         // Even an ignored or recently read site may have just been linked.
         // Recheck expiry on those early returns as well.
         const result = await saveWithSession(async tx => {
-          const binding = (await tx.query('SELECT bound_at FROM operations_bindings WHERE binding_key = $1 AND NOT revoked FOR UPDATE', [current.bindingKey])).rows[0];
+          const automatic=input.autoId!==undefined;
+          const negotiated=automatic||input.autoSyncVersion===1;
+          const binding = (await tx.query('SELECT bound_at,shelved FROM operations_bindings WHERE binding_key = $1 AND NOT revoked FOR UPDATE', [current.bindingKey])).rows[0];
           if (!binding) return {skipped: 'unbound'};
+          if (automatic && binding.shelved) return {skipped:'shelved'};
           const enabled = (await tx.query('SELECT health_enabled FROM operations_owner WHERE singleton = 1 FOR SHARE')).rows[0]?.health_enabled;
           if (!enabled) return {skipped: 'disabled'};
-          await tx.query(`INSERT INTO operations_shops (shop_key, seller_id, region, origin, name, bound_at)
+          if(!automatic)await tx.query(`INSERT INTO operations_shops (shop_key, seller_id, region, origin, name, bound_at)
             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
           [key, current.sellerId, current.region, current.origin, current.name, binding.bound_at]);
-          const shop = (await tx.query('SELECT ignored FROM operations_shops WHERE shop_key = $1 FOR UPDATE', [key])).rows[0];
-          await linkSite(tx, current.bindingKey, key);
+          const shop = (await tx.query('SELECT ignored,started_at,auto_sync FROM operations_shops WHERE shop_key = $1 FOR UPDATE', [key])).rows[0];
+          if(automatic){
+            if(!liveAuto(shop?.auto_sync,input.autoId,deviceDigest,now(),'healthEnabled',current.bindingKey))return {skipped:'unbound'};
+            if(shop.started_at!=null && Number(shop.started_at)+HEALTH_SYNC_INTERVAL>stamp)
+              return {skipped:'interval',nextSyncAt:Number(shop.started_at)+HEALTH_SYNC_INTERVAL};
+          }else await linkSite(tx, current.bindingKey, key);
           if (shop.ignored) return {skipped: 'ignored'};
           // Keep the pre-upgrade interval until it expires. R4 has no grant on its clock rows.
           const cutoff = stamp - HEALTH_SYNC_INTERVAL;
@@ -1040,11 +1070,13 @@ export async function createOperationsService({db, webOrigin, username, password
             WHERE $6 OR operations_grant_clocks.attempted_at <= $7 RETURNING attempted_at`,
           [device.id, current.bindingKey, current.sellerId, current.region, stamp, input.force === true, cutoff]);
           if (!clock.rows.length) return {skipped: 'interval'};
-          const batch = input.batchSize === HEALTH_BATCH_SIZE ? {batchId:token(16), owner:deviceDigest} : null;
+          const batch = negotiated||input.batchSize===HEALTH_BATCH_SIZE ? {owner:deviceDigest,
+            ...(input.batchSize===HEALTH_BATCH_SIZE?{batchId:token(16)}:{}),
+            ...(automatic?{autoId:input.autoId}:negotiated?{expiresAt:stamp+hour}:{})} : null;
           const {rows} = await tx.query(`UPDATE operations_shops SET sync_sequence = sync_sequence + 1, sync_device = $2,
             started_at = $3, finished_at = NULL, sync_batch = $4 WHERE shop_key = $1 RETURNING sync_sequence`,
-            [key, device.id, stamp, batch && JSON.stringify(batch)]);
-          return {sequence: rows[0].sync_sequence, ...(batch ? {batchId:batch.batchId, batchSize:HEALTH_BATCH_SIZE} : {})};
+            [key, device.id, stamp, batch&&JSON.stringify(batch)]);
+          return {sequence: rows[0].sync_sequence, ...(batch?.batchId ? {batchId:batch.batchId, batchSize:HEALTH_BATCH_SIZE} : {})};
         });
         return json(200, result);
       }
@@ -1064,7 +1096,9 @@ export async function createOperationsService({db, webOrigin, username, password
           if (!shop || shop.ignored || shop.sync_sequence !== input.sequence || shop.sync_device !== device.id) return {saved:false};
           const batch = shop.sync_batch;
           if (batch?.batchId !== input.batchId || (batch && batch.owner !== deviceDigest) ||
-              (split ? !batch || (shop.finished_at !== null && !batch.hashes) : batch?.hashes)) return {saved:false};
+              batch?.autoId!==input.autoId || (batch?.autoId&&!liveAuto(shop.auto_sync,batch.autoId,deviceDigest,now(),'healthEnabled')) ||
+              (batch?.expiresAt<=now() && shop.finished_at===null) ||
+              (split ? !batch?.batchId || (shop.finished_at !== null && !batch.hashes) : batch?.hashes)) return {saved:false};
           const stamp = now();
           if (!(Number(auth.expires_at) > stamp)) throw fail(401, '登录已失效，请重新登录。');
           const part = split && acceptHealthBatch(batch, input, stamp, cleanSnapshot);
@@ -1075,7 +1109,7 @@ export async function createOperationsService({db, webOrigin, username, password
           if (split && !part.completed) {
             await tx.query('UPDATE operations_shops SET sync_batch = $1 WHERE shop_key = $2', [JSON.stringify(part.next), key]);
           } else {
-            if (!split && batch && (input.snapshot?.violations?.records?.length ?? 0) +
+            if (!split && batch?.batchId && (input.snapshot?.violations?.records?.length ?? 0) +
                 (input.snapshot?.reviews?.records?.length ?? 0) > HEALTH_BATCH_SIZE) throw fail(400, '请分批同步记录。');
             const incoming = split ? part.completed : cleanSnapshot(input, stamp);
             const snapshot = mergeOperationsSnapshot(shop.snapshot, incoming, {newerSequence:true});

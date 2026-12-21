@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {operationsShopKey} from '../src/operations-model.js';
-import {createProductLoader} from '../src/operations-product-loader.js';
+import {createProductLoader,runAutomaticProducts,checkAutomaticReceipts} from '../src/operations-product-loader.js';
 import {uploadCatalog} from '../src/operations-product-sync.js';
 
 const site={sellerId:'9007199254740993023',region:'TH',origin:'https://seller-th.tiktok.com',bindingKey:'9007199254740994000TH'};
@@ -215,4 +215,195 @@ test('158: a lost upload response retains its receipt without replay, even with 
   assert.deepEqual(h.storage[clock],before);
   assert.deepEqual(h.paths(),['products/preflight','summary/start','summary/finish','products/begin','products/upload']);
   assert.deepEqual([h.saved,h.cleared],[[],[]]);
+});
+
+function automatic(t) {
+  const h=harness(1), data=h.storage;
+  const url=site.origin+'/home',documentId='merchant-doc';
+  const bound={shop:{...site},tabId:5,url,documentId,assertPage:async()=>{},assertCurrent:async()=>{}};
+  const payload={total_product_count:'1',products:[{product_id:'1234',product_name:'模拟商品'}]};
+  const state={documentId,enabled:true,stored:h.session,calls:[],reads:[],lists:[],payload};
+  h.local.remove=async key=>{delete data[key];};
+  const chrome={
+    storage:{local:h.local},webNavigation:{getFrame:async()=>({documentId:state.documentId,url})},
+    scripting:{executeScript:async spec=>{
+      assert.deepEqual(spec.target,{tabId:5,documentIds:[documentId]});
+      assert.equal(spec.func.name,'readSellerPageQuery');
+      return [{documentId,frameId:0,result:{sellerId:site.sellerId,origin:site.origin,query:{fp:'private-query'}}}];
+    }}
+  };
+  t.mock.method(globalThis,'fetch',async address=>{
+    const request=new URL(address);
+    assert.equal(request.origin,site.origin);
+    if(request.pathname==='/api/v3/seller/common/get')return Response.json({code:0,data:{seller:{
+      seller_id:site.sellerId,shop_region:'TH',seller_type:2
+    }}});
+    assert.equal(request.pathname,'/api/v1/product/local/products/list');
+    state.lists.push(request.searchParams.get('page_number'));
+    await state.onList?.();
+    return Response.json({code:state.challenge?10000:0,data:payload});
+  });
+  const request=async (session,path,body)=>{
+    assert.deepEqual(session,account);
+    state.calls.push({path,body});
+    const override=await state.onRequest?.(path,body);
+    if(override!==undefined)return override;
+    switch(path){
+      case 'products/preflight':return {run:true,shop_id:site.sellerId};
+      case 'summary/start':return {autoId:body.autoId,healthEnabled:state.enabled,financeVersion:1,productVersion:1,sequence:3};
+      case 'summary/finish':return {saved:true};
+      case 'products/begin':return {sync_key:'upload-key'};
+      case 'products/upload':return {written:body.items.length};
+      case 'products/complete':return {status:'completed'};
+      default:throw Error('unexpected '+path);
+    }
+  };
+  const run=opts=>runAutomaticProducts({connection:account,chrome,request,storedSession:async()=>state.stored,
+    now,bound,autoId:'lease',healthEnabled:true,read:async (scope,group)=>{
+      assert.equal(scope.documentId,documentId);
+      assert.ok(scope.sourceUrl.includes('fp=private-query'));
+      state.reads.push(group);
+      return {[group]:true};
+    },...opts});
+  return Object.assign(state,{run,bound,data,chrome,request,paths:()=>state.calls.map(c=>c.path)});
+}
+
+test('scheduled catalog uses a verified first page, count and grant, never a product-only cache or page input',async t=>{
+  const s=automatic(t);
+  assert.equal((await s.run({autoId:null})).status,'disabled');
+  assert.deepEqual(s.calls,[]);
+  assert.deepEqual(await s.run(),{status:'completed',nextSyncAt:now()+20*3600000});
+  assert.deepEqual(s.lists,['1']);
+  assert.deepEqual(s.reads,['identity','sps','growth','deposit','funds','health','violations']);
+  assert.deepEqual(s.paths().slice(0,3),['products/preflight','summary/start','summary/finish']);
+  assert.equal(s.calls[0].body.autoId,'lease');
+  assert.equal(s.calls[1].body.autoId,'lease');
+  assert.equal(s.calls[2].body.value.count,1);
+  assert.deepEqual(s.paths().slice(-3),['products/begin','products/upload','products/complete']);
+  assert.ok(s.calls.slice(-3).every(row=>row.body.silent===true&&row.body.sequence===3));
+  assert.doesNotMatch(JSON.stringify([s.calls,s.data]),/private-query|never-saved|sourceUrl/);
+  const done=s.calls.length;
+  assert.equal((await s.run()).status,'interval');
+  assert.equal(s.calls.length,done);
+});
+
+test('zero products and large stores report counts, never replace the catalog or read disabled health groups',async t=>{
+  for(const total of [0,10000]){
+    const s=automatic(t);
+    if(!total)s.payload.products=[];
+    s.payload.total_product_count=String(total);
+    s.enabled=!!total;
+    assert.equal((await s.run({healthEnabled:!total})).status,total?'too_many':'empty');
+    assert.equal(s.calls[2].body.value.count,total);
+    assert.deepEqual(s.reads,['identity','sps','growth','deposit','funds']);
+    assert.ok(!s.paths().includes('products/begin'));
+  }
+});
+
+test('stale document, changed account, stale grant, denied preflight and merchant challenge stop scheduled writes',async t=>{
+  for(const kind of ['document','account','grant','disabled','verification','auth']){
+    const s=automatic(t);
+    if(kind==='document')s.onList=()=>{s.documentId='new-tab';};
+    if(kind==='account')s.onList=()=>{s.stored={...account,credential:'other'};};
+    if(kind==='grant')s.onRequest=path=>path==='summary/start'?{sequence:99,autoId:'old'}:undefined;
+    if(kind==='disabled')s.onRequest=()=>({skip:'disabled'});
+    if(kind==='verification')s.challenge=true;
+    if(kind==='auth')s.onRequest=()=>{throw Object.assign(Error(),{status:403});};
+    if(['document','account','auth'].includes(kind))await assert.rejects(s.run(),kind==='auth'?{status:403}:{scopeChanged:true});
+    else assert.equal((await s.run()).status,kind==='grant'?'unconfirmed':kind==='verification'?'blocked':'disabled');
+    assert.ok(!s.paths().includes('summary/finish'));
+    assert.deepEqual(s.reads,[]);
+    if(['auth','disabled'].includes(kind))assert.deepEqual(s.lists,[]);
+  }
+});
+
+test('lost count and catalog responses are queried by their original IDs with no duplicate write',async t=>{
+  const s=automatic(t);
+  s.onRequest=(path,body)=>{
+    if(path==='summary/finish'&&body.group==='count'||path==='products/complete')throw Error('lost');
+    if(path==='summary/status')return {groups:['count']};
+    if(path==='products/status')return {status:'completed',next_sync_at:now()+20*3600000};
+  };
+  assert.equal((await s.run()).status,'completed');
+  assert.equal(s.paths().filter(p=>p==='products/complete').length,1);
+  assert.equal(s.calls.filter(c=>c.path==='summary/finish'&&c.body.group==='count').length,1);
+  assert.deepEqual(s.calls[3],{path:'summary/status',body:{key,bindingKey:site.bindingKey,sequence:3}});
+  assert.equal(s.calls.at(-1).body.sync_key,'upload-key');
+  assert.equal(s.data[clock].pending,undefined);
+});
+
+test('worker recovery checks pending receipts before preflight and does not assume success or replay uploads',async t=>{
+  const s=automatic(t);
+  const pending='operationsSummaryPending:'+id;
+  s.data[pending]={sequence:4,group:'growth'};
+  s.data[clock]={pending:'lost-key',sequence:4,until:now()+500};
+  s.onRequest=()=>{throw Error('offline');};
+  assert.equal((await s.run()).status,'unconfirmed');
+  assert.deepEqual(s.paths(),['summary/status']);
+  assert.equal(s.data[pending].group,'growth');
+  s.onRequest=path=>path==='summary/status'?{groups:['growth']}:{status:'incomplete'};
+  assert.equal((await s.run()).status,'unconfirmed');
+  assert.equal(s.data[pending],undefined);
+  assert.equal(s.data[clock].pending,'lost-key');
+  assert.deepEqual(s.paths().slice(1),['summary/status','products/status']);
+  assert.deepEqual(s.lists,[]);
+  s.onRequest=()=>{throw Object.assign(Error('previous login'),{status:409});};
+  const options={chrome:s.chrome,request:s.request,connection:account,now,bound:s.bound};
+  assert.equal((await checkAutomaticReceipts(options)).status,'unconfirmed');
+  assert.equal(s.data[clock].pending,'lost-key');
+  s.onRequest=()=>{throw Object.assign(Error('different shop'),{scopeChanged:true,status:409});};
+  await assert.rejects(checkAutomaticReceipts(options),{scopeChanged:true});
+  s.onRequest=()=>({status:'completed',next_sync_at:now()+4000});
+  const recovery=await checkAutomaticReceipts({chrome:s.chrome,request:s.request,connection:account,now,
+    bound:{shop:site,assertPage:async()=>{}}});
+  assert.equal(recovery.status,'completed');
+  assert.deepEqual(s.data[clock],{until:now()+4000});
+  assert.deepEqual(s.lists,[]);
+});
+
+test('automatic first page, grant, count, summary and catalog receipts work together in the in-memory service',async t=>{
+  const {fixture}=await import('../operations-service/acceptance-fixture.mjs').catch(error=>{
+    if(error.code!=='ERR_MODULE_NOT_FOUND'||!/(?:'pg'|'@electric-sql\/pglite')/.test(error.message))throw error;
+    return {};
+  });
+  if(!fixture)return t.skip('requires operations-service dependencies');
+  const f=await fixture(t,{fixtureMode:false,now});
+  const device=await f.device(),web=await f.website(),send=async(route,input)=>(await f.request('device/'+route,device,input)).data;
+  const s=automatic(t),routes=[];
+  await send('shops/bind',{shop:site});
+  assert.equal((await send('auto/start',{shop:site})).skipped,'disabled');
+  await send('product-flags',{name:'product_auto_sync_enabled',enabled:true});
+  const grant=await send('auto/start',{shop:site});
+  assert.equal(grant.productEnabled,true);
+  assert.equal(grant.healthAllowed,false);
+  const values={identity:{shop_name:'模拟店'},sps:{sps_score:4},growth:{novice_status:2,order_limit:100},
+    deposit:{deposit_balance:'0',deposit_account:{opened:false}},funds:{funds:{payouts:[],payouts_since:now()-10000}}};
+  const result=await s.run({autoId:grant.autoId,read:async(_,group)=>values[group],
+    request:async (_,route,input)=>{
+      routes.push(route);
+      const reply=await send(route,input);
+      if(route==='summary/finish'&&input.group==='count'||route==='products/complete')throw Error('lost response');
+      return reply;
+    }});
+  assert.deepEqual(result,{status:'completed',nextSyncAt:now()+20*3600000});
+  assert.deepEqual(s.lists,['1']);
+  assert.equal(routes.filter(r=>r==='summary/status').length,1);
+  assert.equal(routes.filter(r=>r==='products/status').length,1);
+  assert.equal(routes.filter(r=>r==='products/complete').length,1);
+  const deviceSummary=(await send('overview')).shops[0].summary;
+  assert.deepEqual(Object.keys(deviceSummary).sort(),['count','growth','identity','sps']);
+  const {summary}=(await f.request('overview',web)).data.shops[0];
+  assert.deepEqual(Object.keys(summary).sort(),['count',...Object.keys(values)].sort());
+  assert.equal(summary.count.value.count,1);
+  assert.equal(summary.sps.value.sps_score,4);
+  assert.equal(summary.growth.value.order_limit,100);
+  assert.deepEqual((await f.db.query('SELECT product_id FROM operations_products WHERE NOT removed')).rows,[{product_id:'1234'}]);
+  assert.equal((await send('auto/finish',{key,autoId:grant.autoId})).released,true);
+  assert.deepEqual(await send('auto/start',{shop:site}),{skipped:'interval',nextSyncAt:result.nextSyncAt});
+});
+
+test('a completed health read avoids a second score fetch, preserving the separate L2 check',async t=>{
+  const s=automatic(t);
+  assert.equal((await s.run({healthSynced:true})).status,'completed');
+  assert.deepEqual(s.reads,['identity','sps','growth','deposit','funds','violations']);
 });

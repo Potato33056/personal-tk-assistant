@@ -1,5 +1,7 @@
 # TK 运营中心全量盘点与执行顺序
 
+**2026-12-21 · 自动同步第三阶段。** [账号和卖家页触发、授权与跨配置调度](operations-same-account-handoff.md#ops-auto-three-1221)在本地完成。[离线验收](ui-acceptance-checklist.md#ops-auto-three-1221)不代替真实店铺或实体双机验证。自用 185/206、原版核对 147/206 不变。14 项外部依赖、7 项实体机长测留待后续。
+
 **2026-12-21 · 自动同步第二阶段。** [待办判定、统计口径、金额和数据完整性](operations-same-account-handoff.md#ops-auto-two-1221)已做本地修正。[模拟验收 T01～T15](ui-acceptance-checklist.md#ops-auto-two-1221)不计作真店或线上验收。自用 185/206、原版核对 147/206 不变，14 项外部依赖和 7 项实体机长测继续保留。
 
 **2026-12-21 · 广州网页。** [第 38、86 项首次使用与访客演示](ui-acceptance-checklist.md#ops-guest-1221)按自用要求调整。只有访客可看示例，登录后不展示演示店。自用 185/206、原版核对 147/206 及待验范围维持原统计。

@@ -80,7 +80,7 @@ test('38/83: neither website nor plugin can turn off statistics after logout',as
   const other=await f.website();
   await f.send('health',{enabled:true});
   await f.late('health',f.web,{enabled:false},()=>f.request('logout',f.web,{}));
-  assert.deepEqual(await f.send('health'),{healthEnabled:true});
+  assert.deepEqual(await f.send('health'),{healthEnabled:true,autoSyncVersion:1});
   await f.late('device/health',f.original,{enabled:false},()=>f.request('device/logout',f.original,{}));
   assert.equal((await f.request('overview',other)).data.healthEnabled,true);
   assert.equal((await f.request('health',other,{enabled:false})).data.healthEnabled,false);
@@ -111,7 +111,7 @@ test('38/43/155: expiring switches cannot cancel existing work or flip the curre
   assert.ok(pending[0].sync_device);
   for(const [route,user] of [['health',f.web],['device/health',f.original]]){
     await f.expires(route,user,{enabled:false},'UPDATE operations_shops SET sync_device');
-    assert.deepEqual(await f.send('health'),{healthEnabled:true});
+    assert.deepEqual(await f.send('health'),{healthEnabled:true,autoSyncVersion:1});
     assert.deepEqual(await health(),pending);
   }
   for(const name of ['risk_badges_enabled','product_auto_sync_enabled']){

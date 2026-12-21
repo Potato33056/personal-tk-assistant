@@ -51,6 +51,8 @@ export function acceptHealthBatch(state, input, stamp, cleanSnapshot) {
     if (all && new Set(all.map(row => row[id].trim())).size !== all.length) throw invalid();
   }
   const next = {batchId:state.batchId, owner:state.owner, hashes:[...hashes,digest], violationsCount, reviewsCount};
+  if(state.autoId)next.autoId=state.autoId;
+  if(state.expiresAt)next.expiresAt=state.expiresAt;
   if (!receipt.saved) return {receipt, next:{...next, pending:combined}};
   return {receipt, next, completed:cleanSnapshot({snapshot:combined}, stamp)};
 }

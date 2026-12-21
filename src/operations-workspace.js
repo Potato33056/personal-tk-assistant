@@ -156,7 +156,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         <div><strong>${account?.authenticated ? e(account.username) : '星轨账号未登录'}</strong>
         <small>${!account?.authenticated ? '登录后可将当前店铺的数据同步到运营中心。' :
           unknown ? '暂时无法读取健康统计状态，请刷新。' :
-          canRead ? '仅同步当前商家后台的店铺，首次同步需确认绑定。' : '请在已登录的商家后台同步当前店铺。'}</small></div>
+          canRead ? '首次同步需确认绑定。已绑定店铺会自动检查，手动同步仅针对当前店铺。' : '请在已登录的商家后台同步当前店铺。'}</small></div>
         ${unknown ? '<button type="button" data-ops-action="reload">刷新列表</button>' :
         data?.healthEnabled === true ? `<button type="button" class="primary" data-ops-action="sync" ${canRead && !busy ? '' : 'disabled'}>同步当前店铺</button>` :
         `<button type="button" class="primary" data-ops-action="enable" ${busy ? 'disabled' : ''}>登录星轨账号</button>`}
@@ -193,6 +193,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         <h2>星轨账号</h2>
         <dl><dt>当前账号</dt><dd>${e(account.username)}</dd>
           <dt>运营中心地址</dt><dd>${e(account.origin)}</dd></dl>
+        <p data-auto-status role="status" ${data?.autoStatus?'':'hidden'}>${e(data?.autoStatus||'')}</p>
         ${status()}
         <div class="operations-controls">
           <button type="button" data-ops-action="logout" ${busy ? 'disabled' : ''}>退出登录</button>
@@ -515,6 +516,14 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   // Revoke the old in-memory list (including export and binding controls) immediately across tabs.
   const changes = globalThis.chrome?.storage?.onChanged;
   function onSessionChange(update, area) {
+    if(area==='session' && active() && accountCenter && account?.authenticated && update.operationsAutoStatus){
+      const next=update.operationsAutoStatus.newValue;
+      const message=next?.account===JSON.stringify([account.origin,account.username])?next.message:'';
+      if(data)data.autoStatus=message;
+      const note=host.querySelector('[data-auto-status]');
+      if(note){note.textContent=message;note.hidden=!message;}
+      return;
+    }
     if (area !== 'local' || !Object.hasOwn(update, 'operationsAccountSession') || !active()) return;
     discardAccess();
     generation++;

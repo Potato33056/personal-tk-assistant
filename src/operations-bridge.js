@@ -2,6 +2,7 @@ import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, UNCONFIRMED_BIND, UNCONFIRMED_H
 import {createShopSummarySync} from './operations-summary-sync.js';
 import {createProductRiskBridge} from './operations-product-risk.js';
 import {createPenaltyFlow} from './operations-penalty-flow.js';
+import {createAutoSync,autoStatusKey,dueAlarm} from './operations-auto-sync.js';
 
 const sessionKey = 'operationsAccountSession';
 const browserKey = 'operationsBrowserId';
@@ -89,11 +90,17 @@ async function operationsRequest(connection, route, input) {
   return response;
 }
 
-export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, readHealth, isMerchant, now = () => Date.now()}) {
+export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, readHealth, isMerchant, discoverSellers, now = () => Date.now()}) {
   const pending = new Map();
   const local = chrome.storage.local;
   const storedSession = () => readOperationsSession(chrome);
   const websiteLogin = async () => scopedLogin((await chrome.storage.session.get(websiteKey))[websiteKey]);
+  async function stopAutomatic(){
+    if(!automatic)return;
+    automatic.cancel();
+    await chrome.storage.session.remove(autoStatusKey);
+    await chrome.alarms.clear(dueAlarm);
+  }
   async function activateAlarm() {
     const minutes = HEALTH_SYNC_INTERVAL / 60000;
     if (!await chrome.alarms.get?.(alarmName)) {
@@ -127,6 +134,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       if (error.status === 401) await navigator.locks.request(authLock, async () => {
         if ((await storedSession())?.credential !== connection.credential) return;
         await chrome.storage.local.remove(sessionKey);
+        await stopAutomatic();
         await chrome.alarms.clear(alarmName);
       });
       throw error;
@@ -137,7 +145,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   async function healthRequest(connection, route, input, uncertain) {
     try {return await request(connection, route, input);}
     catch (error) {
-      if (error.status === 408 || error.status >= 500 || error instanceof SyntaxError ||
+      if (error.status === 408 || error.status >= 500 || error instanceof SyntaxError || error instanceof TypeError ||
           ['AbortError','TimeoutError'].includes(error.name) ||
           /^(?:failed to fetch|signal timed out|the operation timed out)\.?$/i.test(error.message)) {
         throw Object.assign(new Error(uncertain), {status:error.status});
@@ -177,6 +185,38 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
 
   const products=createProductRiskBridge({chrome,storedSession,request,bindSeller,isMerchant,now});
   const penalty=createPenaltyFlow({local,storedSession,request,now});
+  const automatic=discoverSellers && createAutoSync({chrome,storedSession,request,discoverSellers,
+    observeSeller,cachedSeller,collect,checkReceipt,refreshRisks:products.refresh,now});
+  // An extension update can retain a login from before automatic scheduling.
+  // Probe its service once per worker, without rewriting the login or triggering UI login events.
+  let negotiated;
+  async function supportsAuto(connection){
+    if(!automatic)return false;
+    if(connection.autoSyncVersion===1)return true;
+    if(negotiated?.credential!==connection.credential){
+      const probe=request(connection,'health').then(reply=>reply?.autoSyncVersion===1,error=>{
+        if(error.status===404)return false;
+        throw error;
+      });
+      negotiated={credential:connection.credential,probe};
+      probe.catch(()=>{if(negotiated?.probe===probe)negotiated=undefined;});
+    }
+    return negotiated.probe;
+  }
+  async function trigger(connection,options={}){
+    if(await supportsAuto(connection))return automatic.scan(connection,options);
+    if(options.alarm){
+      const bound=await cachedSeller(connection);
+      if(bound)return collect(connection,bound);
+      return;
+    }
+    if(options.bound)return;
+    if(options.page){
+      const {sender,epoch}=options.page;
+      return collect(connection,await observeSeller(connection,sender,epoch));
+    }
+    return collectObserved(connection);
+  }
 
   async function readSettings(connection, route, input) {
     let result;
@@ -245,7 +285,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     return collect(connection, bound);
   }
 
-  async function collectScheduled(connection) {
+  async function cachedSeller(connection) {
     const cached = (await local.get(sellerKey))[sellerKey];
     if (packagedOrigin && !cached?.fixedOrigin) return;
     if (!cached?.shop?.bindingKey || cached.account !== accountKey(connection) || !isMerchant(cached.pageOrigin)) return;
@@ -259,23 +299,47 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     };
     // Use the cached origin only to re-read the merchant session, never as proof of identity.
     const bound = await bindCachedSeller({url: cached.pageOrigin, assertCurrent});
-    if (matches(bound.shop)) return collect(connection, bound);
+    if (matches(bound.shop)) return bound;
   }
 
-  async function collect(connection, bound, {force = false} = {}) {
+  // Persist only a ticket, never the payload. A lost final receipt can then be
+  // checked once on the next event, including after a service worker restart.
+  const receiptKey=(connection,shop)=>'operationsHealthReceipt:'+JSON.stringify([accountKey(connection),shop.bindingKey,operationsShopKey(shop)]);
+  async function checkReceipt(connection,bound){
+    const key=receiptKey(connection,bound.shop);
+    const ticket=(await local.get(key))[key];
+    if(!ticket)return;
+    const uncertain=()=>Object.assign(new Error(UNCONFIRMED_HEALTH_SYNC),{uncertain:true});
+    let receipt;
+    try{receipt=await request(connection,'sync/status',ticket);}
+    catch(error){if([401,403,409].includes(error.status))throw error;throw uncertain();}
+    if(!receipt||receipt.error||receipt.sequence!==ticket.sequence||
+        (receipt.saved!==true&&!(receipt.saved===false&&receipt.terminal===true)))throw uncertain();
+    assertCurrentSession(connection,await storedSession());
+    const current=(await local.get(key))[key];
+    if(current?.sequence!==ticket.sequence||current.batchId!==ticket.batchId)throw uncertain();
+    await local.remove(key);
+    if(receipt.saved===true)return {saved:true,problems:[],recordCount:null};
+  }
+  async function collect(connection, bound, {force = false,autoId} = {}) {
     const key = operationsShopKey(bound.shop);
-    const clockKey = syncKey(connection, bound.shop);
+    const modern=!!autoId||await supportsAuto(connection);
+    const clockKey = syncKey(connection, bound.shop)+(modern?':'+bound.shop.origin:'');
     const sharedKey = JSON.stringify([connection.credential, clockKey]);
     const active = pending.get(sharedKey);
     if (active) {
       const result = await active.work;
       if (key !== active.key || (force && !active.force && ['interval', 'disabled'].includes(result.skipped))) {
-        return collect(connection, bound, {force});
+        return collect(connection, bound, {force,autoId});
       }
       return result;
     }
     const work = (async () => {
-      if (!await healthEnabled(connection, force)) return {skipped: 'disabled'};
+      if (!autoId && !await healthEnabled(connection, force)) return {skipped: 'disabled'};
+      if(modern&&!autoId){
+        const confirmed=await checkReceipt(connection,bound);
+        if(confirmed)return confirmed;
+      }
       const clock = (await local.get(clockKey))[clockKey];
       if (!force && clock?.nextSyncAt > now()) return {skipped: 'interval'};
       await penalty.before(connection,bound.shop);
@@ -283,7 +347,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       const nextSyncAt = now() + HEALTH_SYNC_INTERVAL;
       const revision = settingsRevision;
       const start = await healthRequest(connection, 'sync/start',
-        {shop: bound.shop, force, batchSize: HEALTH_BATCH_SIZE}, unconfirmedStart);
+        {shop: bound.shop, force, batchSize: HEALTH_BATCH_SIZE,...(autoId?{autoId}:modern?{autoSyncVersion:1}:{})}, unconfirmedStart);
       if (!start || start.error || (start.skipped &&
           (typeof start.skipped !== 'string' || start.sequence != null))) throw new Error(unconfirmedStart);
       if (start.skipped === 'disabled') {
@@ -297,7 +361,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       if (start.skipped) return {skipped:start.skipped};
       const {sequence} = start;
       if (!Number.isSafeInteger(sequence) || sequence <= 0) throw new Error(unconfirmedStart);
-      const ticket = {key, sequence};
+      const ticket = {key, sequence,...(autoId?{autoId}:{})};
       // Older services acknowledge just the sequence. A partial batch ticket is not a legacy reply.
       if ('batchId' in start || 'batchSize' in start) {
         if (start.batchSize !== HEALTH_BATCH_SIZE || typeof start.batchId !== 'string' || !start.batchId.trim()) {
@@ -313,7 +377,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         const result = await readHealth(bound, {expected: bound.shop}, connection.credential);
         await bound.assertCurrent();
         const main = result.readStatus.violations;
-        if (main.requestFailed) throw new Error(main.error || '违规记录读取失败。');
+        if (main.requestFailed) throw Object.assign(new Error(main.error || '违规记录读取失败。'),{rateLimited:result.readStatus.rateLimited});
         rateLimited = result.readStatus.rateLimited;
         snapshot = operationsSnapshot(result);
       } catch (error) {
@@ -324,7 +388,20 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
           snapshot: {violations: detail, reviews: detail, score: detail, stats: detail}}).catch(() => {});
         throw error;
       }
-      const result = await sendHealth(connection, bound, ticket, snapshot);
+      const marker=receiptKey(connection,bound.shop);
+      if(modern)await local.set({[marker]:{key,sequence,...(ticket.batchId?{batchId:ticket.batchId}:{})}});
+      let result;
+      try{
+        result=await sendHealth(connection, bound, ticket, snapshot);
+        if(modern)await local.remove(marker);
+      }catch(error){
+        if(!modern||error.message!==UNCONFIRMED_HEALTH_SYNC){
+          if(modern)await local.remove(marker);
+          throw error;
+        }
+        result=await checkReceipt(connection,bound);
+        if(!result)throw error;
+      }
       if (result.saved === true) await local.set({[clockKey]: {lastSentAt: now(), nextSyncAt}});
       if(result.penaltySample&&result.saved===true&&!rateLimited) {
         // Receipt for this primary read is final. An optional fixture
@@ -340,7 +417,8 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       ];
       const recordCount = result.saved === true && snapshot.violations.complete && Array.isArray(snapshot.violations.records)
         ? snapshot.violations.records.length : null;
-      return {saved: result.saved, problems, recordCount, ...(rateLimited ? {rateLimited: true} : {})};
+      return {saved: result.saved, problems, recordCount, ...(autoId?{scoreRead:snapshot.score.complete}:{}),
+        ...(rateLimited ? {rateLimited: true} : {})};
     })();
     pending.set(sharedKey, {work, force, key});
     try {return await work;}
@@ -353,12 +431,14 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     if (!result?.username || !result.credential) throw new Error('登录未完成，请重新登录。');
     const previous = await storedSession();
     const next = {...stamp, origin, credential: result.credential, username: result.username};
+    if(result.autoSyncVersion===1)next.autoSyncVersion=1;
     // Each explicit login gets a fresh UI generation. Never expose the
     // device credential to the app or the embedded selection document.
     if((result.selectionSample===true||result.selectionOwner===true) && localSelectionOrigin(origin)) next.selectionId=crypto.randomUUID();
     if(next.selectionId&&result.selectionOwner===true)next.selectionOwner=true;
     if(result.unbindReceipt===true)next.unbindSession=crypto.randomUUID();
     await chrome.storage.session.remove(websiteKey);
+    await stopAutomatic();
     await chrome.storage.local.set({[sessionKey]: next, [browserKey]: browserId, [loginKey]: {origin, username: result.username}});
     await chrome.storage.local.remove('operationsDevice');
     await activateAlarm();
@@ -425,6 +505,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     }
     await chrome.storage.session.remove(websiteKey);
     await local.remove(sessionKey);
+    await stopAutomatic();
     await chrome.alarms.clear(alarmName);
   }
 
@@ -453,6 +534,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       receipt=await request(connection,'shops/unbind-receipt',input);
     }
     if(!matches(receipt))throw new Error('解绑结果待核对。');
+    automatic?.cancel();
     products.invalidate(bindingKey);
     if (bindingKey !== currentBindingKey) return {unbound:true};
     // The seller or plugin session can change while the service is processing the write.
@@ -472,13 +554,15 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     if(message.type==='OPERATIONS_PRODUCT_RISKS')return products.load(message,sender);
     if (message.type === 'OPERATIONS_WEBSITE_HANDOFF') {
       const connection = await navigator.locks.request(authLock, () => redeemWebsiteLogin(message, sender));
-      void collectObserved(connection).catch(() => {});
+      void trigger(connection).catch(() => {});
       return null;
     }
     if (message.type === 'OPERATIONS_AUTO') {
-      if (sender.frameId !== 0 || !sender.tab?.id || !isMerchant(sender.url)) return {skipped: 'page'};
+      if (sender.frameId !== 0 || !sender.tab?.id || !sender.documentId) return {skipped: 'page'};
       const frame = await chrome.webNavigation.getFrame({tabId: sender.tab.id, frameId: 0});
       if (!frame || frame.documentId !== sender.documentId || !isMerchant(frame.url)) return {skipped: 'page'};
+      try{if(new URL(frame.url).origin!==new URL(sender.url).origin)return {skipped:'page'};}
+      catch{return {skipped:'page'};}
       const epoch = message.contextEpoch;
       await chrome.storage.session.set({
         [tabKey]: {id: sender.tab.id, url: frame.url, epoch},
@@ -486,8 +570,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       });
       const connection = await storedSession();
       if (!connection) return {skipped: 'login'};
-      const bound = await observeSeller(connection, sender, epoch);
-      return collect(connection, bound);
+      return trigger(connection,{page:{sender,epoch}});
     }
     if (!fromApp(sender)) throw new Error('请在星轨工作台操作。');
     if (message.type === 'OPERATIONS_LOGIN' || message.type === 'OPERATIONS_OPEN_LOGIN') {
@@ -502,7 +585,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
           throw Object.assign(new Error('另一页面已登录，已保留当前账号。'), {status:409});
         return signIn(origin, 'login', {username: message.username, password: message.password});
       });
-      void collectObserved(connection).catch(() => {});
+      void trigger(connection).catch(() => {});
       return {origin, username: connection.username};
     }
     if (message.type === 'OPERATIONS_LOGOUT') {
@@ -552,10 +635,20 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       if(reply.matched)await products.refresh(connection,bound,bound.assertPage).catch(()=>{});
       return {saved:true,matched:reply.matched===true};
     }
-    if(message.type==='OPERATIONS_PRODUCT_FLAGS')return products.flags(connection,
-      message.name===undefined?undefined:{name:message.name,enabled:message.enabled});
+    if(message.type==='OPERATIONS_PRODUCT_FLAGS'){
+      const flags=await products.flags(connection,message.name===undefined?undefined:{name:message.name,enabled:message.enabled});
+      if(message.name==='product_auto_sync_enabled'&&automatic){
+        automatic.cancel();
+        void trigger(connection).catch(()=>{});
+      }
+      return flags;
+    }
     if (message.type === 'OPERATIONS_OVERVIEW') {
       const result = await withSettings(() => readSettings(connection, 'overview'));
+      if(automatic){
+        const notice=(await chrome.storage.session.get(autoStatusKey))[autoStatusKey];
+        if(notice?.account===accountKey(connection))result.autoStatus=notice.message;
+      }
       if (message.includeCurrentBinding && sender.tab?.id && result.bindings?.length) {
         if(connection.unbindSession)result.unbindSession=connection.unbindSession;
         // The label is advisory. Recheck the actual seller before and after removal.
@@ -578,10 +671,18 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       return result;
     }
     if (message.type === 'OPERATIONS_UNBIND') return unbind(connection, message, sender);
-    if (message.type === 'OPERATIONS_IGNORE') return request(connection, 'shops/ignore', {keys: message.keys, ignored: message.ignored});
+    if (message.type === 'OPERATIONS_IGNORE'){
+      const result=await request(connection,'shops/ignore',{keys:message.keys,ignored:message.ignored});
+      automatic?.cancel();
+      if(automatic)void trigger(connection).catch(()=>{});
+      return result;
+    }
     if (message.type === 'OPERATIONS_HEALTH') {
       const result = await withSettings(() => readSettings(connection, 'health', {enabled: message.enabled}));
+      automatic?.cancel();
+      if(!result.healthEnabled&&automatic)void trigger(connection).catch(()=>{});
       if (result.healthEnabled) void (async () => {
+        if(await supportsAuto(connection))return automatic.scan(connection);
         if (sender.tab?.id && isMerchant(sender.tab.url)) {
           const bound = await observeSeller(connection, sender, message.contextEpoch);
           return collect(connection, bound);
@@ -619,21 +720,27 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       // The confirmed binding is part of the already requested manual sync.
       try {result.sync = await collect(connection, bound, {force: true});}
       catch (error) {result.sync = {error: error.message};}
+      if(automatic)void trigger(connection,{bound}).catch(()=>{});
       return result;
     }
     throw new Error('未知运营中心操作。');
   }
 
   chrome.alarms?.onAlarm?.addListener(alarm => {
-    if (alarm.name !== alarmName) return;
+    if (alarm.name !== alarmName && alarm.name!==dueAlarm) return;
     return (async () => {
       const connection = await storedSession();
-      if (connection) await collectScheduled(connection);
+      if (connection) await trigger(connection,{alarm:true});
     })().catch(() => {});
   });
-  chrome.runtime.onStartup?.addListener(() => {
-    void storedSession().then(connection => {if (connection) return activateAlarm();}).catch(() => {});
-  });
+  async function resume(){
+    const connection=await storedSession();
+    if(!connection)return;
+    await activateAlarm();
+    if(automatic)await trigger(connection);
+  }
+  chrome.runtime.onStartup?.addListener(()=>resume().catch(()=>{}));
+  chrome.runtime.onInstalled?.addListener(()=>resume().catch(()=>{}));
   // This capability stays inside the service worker. Never accept a count,
   // source URL or seller grant through an OPERATIONS_* message.
   send.beginProductList = createShopSummarySync({chrome, storedSession, request, bindSeller, fromApp, now,

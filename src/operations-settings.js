@@ -26,7 +26,7 @@ export function mountOperationsSettings(host, {
     <input type="checkbox" role="switch" aria-label="商品自动同步" data-ops-product-auto
       aria-describedby="ops-auto-scope ops-products-status" disabled>
   </label>
-  <div class="ops-settings-note"><p id="ops-auto-scope">原版的后台自动读取需要授权，当前仅保存设置。在商品管理手动读取完整列表时仍可同步。</p></div>
+  <div class="ops-settings-note"><p id="ops-auto-scope">开启后，插件登录或卖家页就绪时自动检查已绑定店铺。请保持商家后台登录，已搁置的店铺暂停自动读取。</p></div>
   <label class="settings-row">
     <span>商品风险徽标</span>
     <input type="checkbox" role="switch" aria-label="商品风险徽标" data-ops-risk-badges

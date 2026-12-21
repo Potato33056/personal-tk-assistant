@@ -1,6 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {GROUP_RISK_LABEL} from '../src/operations-model.js';
 import {cleanFinance, mergeFinance} from './finance-summary.mjs';
+import {liveAuto} from './auto-sync.mjs';
 
 const groups = new Set(['count', 'identity', 'sps', 'growth', 'deposit', 'funds', 'health', 'violations']);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -80,42 +81,51 @@ export function mergeShopSummary(previous, group, observedAt, value) {
   return {value:{...previous.value, ...value}, observedAt, ...(Object.keys(fieldObservedAt).length ? {fieldObservedAt} : {})};
 }
 
-export async function startShopSummary(tx, key, bindingKey, deviceDigest, observedAt, now, financeVersion, productVersion) {
+export async function startShopSummary(tx, key, bindingKey, deviceDigest, observedAt, now, financeVersion, productVersion, {autoId,autoSyncVersion}={}) {
   if (!timestamp(observedAt)) invalid();
   // Unlike a confirmed binding or health sync, a product read must never
   // create a site or link it to a grant. Lock grant before site as in unbind.
   const grant = await tx.query('SELECT 1 FROM operations_bindings WHERE binding_key = $1 AND NOT revoked FOR SHARE', [bindingKey]);
   if (!grant.rows.length) return {skipped:'unbound'};
+  const negotiated=autoId!==undefined||autoSyncVersion===1;
+  const flags=negotiated&&(await tx.query('SELECT health_enabled,product_auto_sync_enabled FROM operations_owner WHERE singleton=1 FOR SHARE')).rows[0];
   // A delayed first page from another device must not cancel a newer round,
   // even while that round is between reserving its sequence and saving count.
-  const {rows:[site]} = await tx.query(`SELECT summary->'count' AS count, summary_request->'countTime' AS pending
+  const {rows:[site]} = await tx.query(`SELECT summary->'count' AS count, summary_request->'countTime' AS pending,ignored,auto_sync
     FROM operations_shops
     WHERE shop_key = $1 AND EXISTS (SELECT 1 FROM operations_binding_sites WHERE shop_key = $1 AND binding_key = $2)
     FOR UPDATE`, [key, bindingKey]);
   if (!site) return {skipped:'unbound'};
+  if(autoId!==undefined && (!flags.product_auto_sync_enabled ||
+      !liveAuto(site.auto_sync,autoId,deviceDigest,now(),'productEnabled',bindingKey)))return {skipped:'disabled'};
+  const healthEnabled=flags.health_enabled && !site.ignored && (autoId===undefined||site.auto_sync.healthAllowed===true);
+  const permission=negotiated?{healthEnabled,...(autoId===undefined?{}:{autoId})}:{};
   const effective = Math.min(now(), observedAt);
   if (effective < Math.max(site.count?.failedAt || site.count?.observedAt || 0, site.pending?.effective || 0)) {
     return {skipped:'stale'};
   }
   const {rows} = await tx.query(`UPDATE operations_shops SET summary_request = jsonb_build_object(
       'sequence', nextval('operations_summary_sequence'), 'bindingKey', $2::text, 'deviceDigest', $3::text,
-      'countTime', $4::jsonb, 'groups', '[]'::jsonb, 'financeVersion', $5::integer, 'productVersion', $6::integer)
+      'countTime', $4::jsonb, 'groups', '[]'::jsonb, 'financeVersion', $5::integer, 'productVersion', $6::integer) || $7::jsonb
     WHERE shop_key = $1 RETURNING summary_request`,
-    [key, bindingKey, deviceDigest, JSON.stringify({reported:observedAt, effective}), financeVersion === 1 ? 1 : 0,productVersion===1?1:0]);
-  return {sequence:rows[0].summary_request.sequence, ...(financeVersion === 1 ? {financeVersion:1,payoutRateChars:32} : {})};
+    [key, bindingKey, deviceDigest, JSON.stringify({reported:observedAt, effective}), financeVersion === 1 ? 1 : 0,
+      productVersion===1?1:0,JSON.stringify(negotiated?{...permission,autoSyncVersion:1}:{})]);
+  return {sequence:rows[0].summary_request.sequence,...permission,...(financeVersion === 1 ? {financeVersion:1,payoutRateChars:32} : {})};
 }
 
 export async function finishShopSummary(tx, input, deviceDigest, now, fixtureMode) {
   const {key, sequence, group, observedAt, failed = false, value} = input || {};
   if (typeof key !== 'string' || !Number.isSafeInteger(sequence) || sequence < 1 || !groups.has(group) ||
       !timestamp(observedAt) || typeof failed !== 'boolean' || failed !== (value === undefined)) invalid();
-  const {rows:[shop]} = await tx.query(`SELECT summary, summary_request FROM operations_shops s
+  const {rows:[shop]} = await tx.query(`SELECT summary, summary_request, auto_sync FROM operations_shops s
     WHERE shop_key = $1 AND EXISTS (
       SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING (binding_key)
       WHERE l.shop_key = s.shop_key AND l.binding_key = s.summary_request->>'bindingKey' AND NOT b.revoked
     ) FOR UPDATE`, [key]);
   const request = shop?.summary_request;
   if (!request || request.sequence !== sequence || request.deviceDigest !== deviceDigest) return {saved:false};
+  if(request.autoId&&!liveAuto(shop.auto_sync,request.autoId,deviceDigest,now(),'productEnabled',request.bindingKey))return {saved:false};
+  if(request.autoSyncVersion===1 && !request.healthEnabled && (group==='health'||group==='violations'))return {saved:false};
   if (!fixtureMode && request.financeVersion !== 1 && (group === 'deposit' || group === 'funds')) {
     throw Object.assign(new Error('本轮插件与服务未确认资金指标版本。'), {status:403});
   }

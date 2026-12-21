@@ -132,7 +132,8 @@ test('website login hands off once to an independent plugin session', {skip}, as
     const results = await Promise.all([exchange(code), exchange(code)]);
     assert.deepEqual(results.map(x => x.status).sort(), [200, 401]);
     const {data, headers} = results.find(x => x.status === 200);
-    assert.deepEqual(Object.keys(data).sort(), ['credential', 'unbindReceipt', 'username']);
+    assert.deepEqual(Object.keys(data).sort(), ['autoSyncVersion', 'credential', 'unbindReceipt', 'username']);
+    assert.equal(data.autoSyncVersion,1);
     assert.equal(data.unbindReceipt,true);
     assert.equal(data.username, account.username);
     assert.notEqual(data.credential, code);

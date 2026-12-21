@@ -52,6 +52,20 @@ try {
         if(url.pathname.includes('insights/seller/ttp/product/list'))return Response.json({code:0,data:{items:[]}});
       }
       if(url.origin===api){
+        if(fixture.automatic){
+          const route=url.pathname.split('/device/')[1];
+          if(route==='login')return Response.json({autoSyncVersion:1,username:'test',credential:'fixture'});
+          if(route==='auto/start'){
+            fixture.starts++;
+            return Response.json({autoId:'ticket',expiresAt:Date.now()+3600000,
+              productEnabled:true,healthEnabled:false,healthAllowed:false});
+          }
+          if(route==='products/preflight')return Response.json({run:true,shop_id:identity.data.seller.seller_id});
+          if(route==='auto/finish'){
+            fixture.released=JSON.parse(init.body);
+            return Response.json({released:true,nextSyncAt:Date.now()+72000000});
+          }
+        }
         if(url.pathname==='/api/v1/device/health')return Response.json({healthEnabled:false});
         if(url.pathname==='/api/v1/device/overview')return Response.json({healthEnabled:false,shops:[]});
         if(url.pathname==='/api/v1/device/product-flags')return Response.json({risk_badges_enabled:fixture.badges,product_auto_sync_enabled:false});
@@ -61,6 +75,7 @@ try {
           fixture.uploads.push(patch);
           if(fixture.loseFailure && patch.group==='deposit' && patch.failed)throw Error('simulated lost failure receipt');
           return Response.json(url.pathname.endsWith('/start') ? {sequence:++fixture.sequence,financeVersion:1,payoutRateChars:32,
+            ...(fixture.automatic?{autoId:patch.autoId,healthEnabled:false}:{}),
             ...(fixture.paired?{productVersion:1}:{})} : {saved:true});
         }
         if(url.pathname.startsWith('/api/v1/device/products/') && init.headers?.Authorization==='Bearer fixture'
@@ -302,6 +317,36 @@ try {
   console.log('MV3 商品首屏、关闭健康开关、7 项摘要含保证金退款回款、来源隔离及二次计数通过。');
   console.log('MV3 商品管理 3 页 5 件、2+2+1 分批、旧服务与过期令牌隔离、乱序翻页、丢回执只读核验及待检测缓存通过。');
   console.log('MV3 模拟服务确认到期后新一轮完整读取、旧回执只查一次、保证金人工验证叠加回执中断时停止后续分项通过。');
+
+  // A fresh login with two already-open seller tabs. No product page click or
+  // workbench message supplies the automatic reader with a page or a count.
+  await page.close();
+  await worker.evaluate(async api=>{
+    await chrome.storage.local.clear();
+    await chrome.storage.session.clear();
+    Object.assign(fixture,{automatic:true,starts:0,uploads:[],catalog:[],messages:[],badges:false,
+      paired:true,loseReply:false,loseFailure:false,due:false});
+    chrome.permissions.contains=async details=>details.origins?.[0]===api+'/*';
+  },api);
+  challengeDeposit=false;
+  const tabs=await Promise.all([context.newPage(),context.newPage()]);
+  await Promise.all(tabs.map(p=>p.goto(pageOrigin+'/home')));
+  const account=await context.newPage();
+  await account.goto(new URL('app.html?view=account',worker.url()).href);
+  const response=await account.evaluate(origin=>chrome.runtime.sendMessage({
+    type:'OPERATIONS_LOGIN',origin,username:'test',password:'mock-only'
+  }),api);
+  assert.equal(response.ok,true,JSON.stringify(response));
+  state=await until(s=>s.released,40000);
+  assert.deepEqual({unknown:state.unknown,errors},{unknown:[],errors:[]});
+  assert.equal(state.starts,1);
+  assert.equal(state.released?.autoId,'ticket');
+  assert.equal(state.uploads[0]?.autoId,'ticket');
+  assert.deepEqual(state.uploads.slice(1).map(x=>x.group),['count','identity','sps','growth','deposit','funds']);
+  assert.deepEqual(order(state.catalog),fullRun);
+  assert.equal(state.messages.length,0);
+  for(const tab of tabs)assert.equal(await tab.locator('#tk-personal-page-root iframe').count(),0);
+  console.log('MV3 登录后双标签同店仅自动同步一轮，商品和获准摘要已确认，未打开工作台。');
 } finally {
   await context.close();
 }

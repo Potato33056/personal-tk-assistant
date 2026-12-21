@@ -8,6 +8,7 @@ import {getPromotionSnapshot,savePromotionSnapshot,invalidatePromotionSnapshot,c
 import {createPromotionExclusionStore} from './promotion-exclusions.js';
 import {readShopHealth,fetchShopHealthRequestInPage} from './shop-health-adapter.js';
 import {createOperationsBridge,readOperationsSession} from './operations-bridge.js';
+import {discoverSellerPages,sameBrowserContext,sellerDocument} from './operations-seller-pages.js';
 import {createProductPages} from './operations-product-sync.js';
 import {readUiAppearance,uiAppearanceKeys} from './ui-appearance.js';
 import {searchOpportunityCollection,searchDomesticCollectionProductsRaw,saveOpportunitySubmittedIds,saveOpportunitySubmissionRecord} from './opportunity-actions.js';
@@ -127,28 +128,35 @@ async function currentScope(sender){
   return {connected:!!route.canOpenMain,platform:route.platform,canReadProducts:!!route.canReadProducts,canReadOpportunities:!!route.canReadOpportunities,epoch:epochs.get(tab.id)||0,scopeKey:route.contextKey,url:tab.url||''};
 }
 async function healthPageScope(sender,epoch){
-  const before=await currentScope(sender);
-  if(!before.canReadProducts||before.epoch!==epoch)throw scopeError('页面或店铺已切换，请从当前商家后台重新打开。');
+  const before=await currentScope(sender).catch(()=>null);
+  if(!before?.canReadProducts||before.epoch!==epoch)throw scopeError('页面或店铺已切换，请从当前商家后台重新打开。');
+  const tabId=sender.tab.id;
+  // App messages originate in a child frame. Only a seller's own top-frame
+  // document ID can be used to pin scripts in the merchant page.
+  const documentId=sender.frameId===0 ? sender.documentId : undefined;
+  const sameDocument=async()=>documentId && await sellerDocument(chrome,tabId,before.url)===documentId;
+  if(sender.frameId===0 && (sender.tab.url!==before.url || !await sameDocument()))throw scopeError('商家页面已切换，请等待新页面加载。');
   const assertCurrent=async()=>{
-    const current=await currentScope(sender);
-    if(current.epoch!==before.epoch||current.url!==before.url)throw scopeError('页面或店铺已切换，本次读取结果已丢弃。');
+    const current=await currentScope(sender).catch(()=>null);
+    if(current?.epoch!==epoch||current.url!==before.url||(documentId&&!await sameDocument()))throw scopeError('页面或店铺已切换，本次读取结果已丢弃。');
   };
-  return {url:before.url,tabId:sender.tab.id,assertCurrent};
+  return {url:before.url,tabId,documentId,assertCurrent};
 }
-async function healthPageQuery({tabId,url,assertCurrent}){
+const healthTarget=({tabId,documentId})=>documentId?{tabId,documentIds:[documentId]}:{tabId};
+async function healthPageQuery(page){
   let result;
   try{
-    const [execution]=await chrome.scripting.executeScript({target:{tabId},world:'MAIN',func:readSellerPageQuery,args:[url]});
+    const [execution]=await chrome.scripting.executeScript({target:healthTarget(page),world:'MAIN',func:readSellerPageQuery,args:[page.url]});
     result=execution?.result;
   }catch{/* Optional merchant query fields. */}
-  await assertCurrent();
+  await page.assertCurrent();
   return result;
 }
 async function healthRead(bound,options,accountScope){
   const pageContext=bound.tabId ? await healthPageQuery(bound) : null;
   const readInPage=async(...args)=>{
     if(!bound.tabId)return fetchShopHealthRequestInPage('',args[1]);
-    const [execution]=await chrome.scripting.executeScript({target:{tabId:bound.tabId},world:'MAIN',func:fetchShopHealthRequestInPage,args});
+    const [execution]=await chrome.scripting.executeScript({target:healthTarget(bound),world:'MAIN',func:fetchShopHealthRequestInPage,args});
     return execution?.result;
   };
   return readShopHealth(options,bound.url,pageContext,bound.assertCurrent,readInPage,{accountScope});
@@ -168,10 +176,12 @@ async function bindOperationsSeller(page){
   if(explicit&&explicit!==shop.sellerId)throw scopeError('当前页面和店铺身份不一致。');
   return {...page,shop,assertCurrent,assertPage:page.assertCurrent};
 }
+const isMerchant=url=>TKPagePolicy.resolve(url||'').canReadProducts;
 const operationsBridge=createOperationsBridge({
   chrome,
   readHealth:(bound,options,accountScope)=>healthRead({...bound,assertCurrent:bound.assertPage},options,accountScope),
-  isMerchant:url=>TKPagePolicy.resolve(url||'').canReadProducts,
+  isMerchant,
+  discoverSellers:async()=>{await epochsReady;return discoverSellerPages(chrome,epochs,isMerchant);},
   bindSeller:async(sender,epoch)=>bindOperationsSeller(await healthPageScope(sender,epoch)),
   bindCachedSeller:bindOperationsSeller
 });
@@ -327,6 +337,9 @@ installNativeProductBridge({bindTool:bindNativeMerchantTool,getConfigDefaults:as
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
   if(typeof message?.type==='string'&&message.type.startsWith('OPERATIONS_')){
+    if(message.type==='OPERATIONS_AUTO'&&!sameBrowserContext(chrome,sender.tab)){
+      respond({ok:true,data:{skipped:'page'}});return;
+    }
     operationsBridge(message,sender).then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message,status:error.status,scopeChanged:error.scopeChanged===true}));
     return true;
   }

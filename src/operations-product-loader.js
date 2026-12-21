@@ -1,6 +1,7 @@
 import {operationsShopKey} from './operations-model.js';
-import {matchesReceipt} from './operations-summary-sync.js';
-import {checkProductPreflight,createProductPages,productUploadBlock,scheduleProductSync,uploadCatalog} from './operations-product-sync.js';
+import {matchesReceipt,syncDueShopMetrics} from './operations-summary-sync.js';
+import {checkProductPreflight,createProductPages,productUploadBlock,reconcileCatalog,scheduleProductSync,uploadCatalog} from './operations-product-sync.js';
+import {readProducts,readSellerPageQuery} from './product-adapter.js';
 
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const stopped=()=>{throw Object.assign(new Error('商品读取已停止。'),{scopeChanged:true});};
@@ -97,6 +98,148 @@ export function createProductLoader({storedSession,local,request,now=Date.now,pa
   return {schedule,manual};
 }
 
+// Only the coordinates of the missing receipt are persisted. Sold items,
+// balances and merchant request URLs stay out of the retry state.
+async function summaryReceipt(local,send,scope,pendingKey,{sequence,group}) {
+  const answer=await send('summary/status',{...scope,sequence});
+  if(!Array.isArray(answer?.groups)&&answer?.groups!==null)return;
+  await local.remove(pendingKey);
+  return {saved:!!answer.groups?.includes(group)};
+}
+
+const critical=error=>error.scopeChanged||[401,403,409].includes(error.status);
+
+// A successful publication can make the next auto/start return "interval".
+// Check outstanding receipts before taking that shortcut, even after restart.
+export async function checkAutomaticReceipts({chrome,request,connection,bound,now=Date.now}) {
+  const {shop}=bound;
+  const local=chrome.storage.local,id=identity(connection,shop);
+  const pendingKey='operationsSummaryPending:'+id;
+  const scope={key:operationsShopKey(shop),bindingKey:shop.bindingKey};
+  const send=async(route,body)=>{
+    await bound.assertPage();
+    const result=await request(connection,route,body);
+    await bound.assertPage();
+    return result;
+  };
+  try {
+    const prior=(await local.get(pendingKey))[pendingKey];
+    if(prior&&!await summaryReceipt(local,send,scope,pendingKey,prior))return {status:'unconfirmed'};
+    const status=await reconcileCatalog({account:[connection.origin,connection.username],scope,local,send,now});
+    if(status)return {status};
+  } catch(error) {
+    // After a fresh login the previous device's receipt can be unreadable.
+    // Keep its marker, but do not block independent health work. A changed
+    // session or page must still abort the entire job.
+    if(error.status===409&&!error.scopeChanged){
+      await bound.assertPage();
+      return {status:'unconfirmed'};
+    }
+    if(critical(error))throw error;
+    return {status:'unconfirmed'};
+  }
+}
+
+// A scheduled run gets a server-issued grant and a pinned seller document.
+// No iframe, cached product list or caller-supplied row can supply the count.
+export async function runAutomaticProducts({chrome,storedSession,request,connection,bound,autoId,healthEnabled,healthSynced,
+    now=Date.now,refreshRisks,read}) {
+  if(!connection?.credential||!autoId||!bound?.shop?.bindingKey||!Number.isInteger(bound.tabId))return {status:'disabled'};
+  const {shop:site,tabId,url}=bound;
+  const {bindingKey,sellerId,origin,region}=site;
+  const scope={key:operationsShopKey(site),bindingKey};
+  const id=identity(connection,site),local=chrome.storage.local;
+  const account=[connection.origin,connection.username];
+  const pendingKey='operationsSummaryPending:'+id;
+  const frame=()=>chrome.webNavigation.getFrame({tabId,frameId:0});
+  const documentId=bound.documentId||(await frame())?.documentId;
+  const assertPage=async()=>{
+    await bound.assertPage();
+    const [page,current]=await Promise.all([frame(),storedSession()]);
+    if(!documentId||page?.documentId!==documentId||page.url!==url||
+        !sameSession(connection,current)||identity(connection,site)!==id)stopped();
+  };
+  const send=async(route,body)=>{
+    await assertPage();
+    const result=await request(connection,route,body);
+    await assertPage();
+    return result;
+  };
+  const result=async status=>{
+    const times=await Promise.all(['operationsProductSync:','operationsProductPreflight:'].map(async prefix=>{
+      const key=prefix+id;
+      return (await local.get(key))[key]?.until||0;
+    }));
+    const nextSyncAt=Math.max(...times);
+    return {status,...(nextSyncAt>now()?{nextSyncAt}:{})};
+  };
+  const reconcile=()=>checkAutomaticReceipts({chrome,request,connection,bound:{...bound,assertPage},now});
+  try {
+    await assertPage();
+    const recovered=await reconcile();
+    if(recovered)return result(recovered.status);
+    const gate=await checkProductPreflight({shop:site,local,now,
+      storedSession:async()=>{await assertPage();return connection;},
+      request:(_,route,body)=>send(route,{...body,autoId})});
+    if(!gate.run) {
+      const status=['unbound','disabled','unconfirmed'].includes(gate.skip)?gate.skip:
+        ['local_recent','synced_recently','recent','syncing','checking'].includes(gate.skip)?'interval':'failed';
+      return result(status);
+    }
+    await bound.assertCurrent();
+    const check=async()=>{
+      await assertPage();
+      if(await productUploadBlock(account,scope,local,now()))stopped();
+    };
+    const [page]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
+      world:'MAIN',func:readSellerPageQuery,args:[url]});
+    if(page?.documentId!==documentId||page.frameId!==0)stopped();
+    const observedAt=now();
+    const {items,total,sourceUrl}=await readCatalog({site,pageSize:50,check,pause:delay,
+      readPage:options=>readProducts(options,url,page.result)});
+    await bound.assertCurrent();
+    await check();
+    const start=await send('summary/start',{autoId,shop:{bindingKey,sellerId,region,origin},observedAt,
+      financeVersion:1,...(items?{productVersion:1}:{})});
+    if(start?.skipped)return result(start.skipped==='stale'?'changed':start.skipped==='unbound'?'unbound':'disabled');
+    if(!Number.isSafeInteger(start?.sequence)||start.sequence<1||start.autoId!==autoId)return result('unconfirmed');
+    const {sequence}=start;
+    async function save(patch) {
+      const marker={sequence,group:patch.group};
+      await local.set({[pendingKey]:marker});
+      let reply;
+      try {reply=await send('summary/finish',{key:scope.key,sequence,...patch});}
+      catch(error){if(critical(error))throw error;}
+      if(typeof reply?.saved!=='boolean'){
+        try{return await summaryReceipt(local,send,scope,pendingKey,marker);}catch(error){if(critical(error))throw error;return;}
+      }
+      await local.remove(pendingKey);
+      return reply;
+    }
+    const count=await save({group:'count',observedAt,value:{count:total}});
+    if(!count?.saved)return result('unconfirmed');
+    const metrics=await syncDueShopMetrics({bound:{...bound,documentId,assertPage,sourceUrl,payoutRateChars:start.payoutRateChars},
+      clockKey:'operationsShopMetrics:'+id,local,save,now,read,accountScope:connection.credential,
+      financeVersion:start.financeVersion,healthEnabled:healthEnabled!==false&&start.healthEnabled===true,healthSynced});
+    if(['blocked','unconfirmed'].includes(metrics))return result(metrics);
+    if(!items)return result(metrics==='partial'?metrics:total?'too_many':'empty');
+    if(start.productVersion!==1)return result('partial');
+    await bound.assertCurrent();
+    const uploaded=await uploadCatalog({items,total,scope:{...scope,sequence},account,local,now,assertPage,
+      request:send,silent:true,refresh:async()=>refreshRisks?.(connection,bound,assertPage)});
+    if(uploaded?.status==='completed')return result(metrics);
+    return result(uploaded?.skip==='unconfirmed'?'unconfirmed':'partial');
+  } catch(error) {
+    if(critical(error))throw error;
+    if(error.manualVerification)return result('blocked');
+    if((await local.get(pendingKey))[pendingKey])return result('unconfirmed');
+    if(await productUploadBlock(account,scope,local,now())==='unconfirmed'){
+      return result((await reconcile())?.status||'unconfirmed');
+    }
+    return result('failed');
+  }
+}
+
 async function readCatalog({site,pageSize,readPage,check,pause}) {
   if(!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>100)stopped();
   const pages=createProductPages({sender:{},epoch:0});
@@ -107,6 +250,8 @@ async function readCatalog({site,pageSize,readPage,check,pause}) {
     const response=await readPage({page,pageSize,expectedSellerId:site.sellerId,expectedOrigin:site.origin,
       expectedRegion:site.region,includeMetrics:false,storeList:true,reportShopCount:page===1,captureCatalog:true});
     await check();
+    if(response?.readBlocked)throw Object.assign(new Error('请核对商家后台登录及验证状态。'),{manualVerification:true});
+    if(response?.ok===false&&!response.scopeChanged)throw new Error('商品列表读取失败。');
     const data=response?.data;
     if(response?.ok!==true||data?.page!==page||!Array.isArray(data.products)||
       !Number.isSafeInteger(data.pageSize)||data.pageSize<1||data.pageSize>100)stopped();
@@ -116,9 +261,10 @@ async function readCatalog({site,pageSize,readPage,check,pause}) {
     const first=await read(1);
     const {total,context,shopReceipt}=first;
     if(!shopReceipt||!matchesReceipt(shopReceipt,context,total,site))stopped();
-    if(!total&&!first.products.length)return {total};
+    const {sourceUrl}=shopReceipt;
+    if(!total&&!first.products.length)return {total,sourceUrl};
     if(!total||!first.products.length)stopped();
-    if(total>9999)return {total};
+    if(total>9999)return {total,sourceUrl};
     pageSize=first.pageSize;
     pages.accept(first);
     if(pages.closed)stopped();
@@ -140,6 +286,6 @@ async function readCatalog({site,pageSize,readPage,check,pause}) {
     if(error)throw error.reason;
     const items=pages.take();
     if(!items)stopped();
-    return {total,items};
+    return {total,items,sourceUrl};
   } finally {pages.discard();}
 }

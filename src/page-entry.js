@@ -96,11 +96,12 @@
   }
   function lockPage(){if(storedOverflow===null){storedOverflow=document.documentElement.style.overflow;document.documentElement.style.overflow='hidden';}}
   function unlockPage(){if(storedOverflow!==null){document.documentElement.style.overflow=storedOverflow;storedOverflow=null;}}
+  let observation=0;
   function observeOperationsShop(){
-    if(!policy?.canReadProducts)return;
-    const url=location.href;
+    if(stopped||!policy?.canReadProducts||navigator.onLine===false)return;
+    const url=location.href, ticket=++observation;
     void contextUpdate.then(()=>{
-      if(!stopped&&location.href===url)void send({type:'OPERATIONS_AUTO',contextEpoch:epoch});
+      if(!stopped&&ticket===observation&&location.href===url)void send({type:'OPERATIONS_AUTO',contextEpoch:epoch});
     });
   }
   function destroyFrame(){frame?.remove();frame=null;drawer?.remove();drawer=null;busy=false;retiring=false;panelId='';panelProof='';unlockPage();entry?.setAttribute('aria-expanded','false');}
@@ -396,6 +397,22 @@
     }
     return data;
   }
-  window.addEventListener('pageshow',()=>{if(stopped){stopped=false;void loadPagePreferences();timer=setInterval(()=>reconcile(),500);reconcile(true);observeOperationsShop();}});
-  contextUpdate=loadPagePreferences().then(data=>{flags=data?.flags||{};if(Number.isSafeInteger(data?.epoch))epoch=Math.max(epoch,data.epoch);reconcile(true);timer=setInterval(()=>reconcile(),500);void applyRegisteredMerchantEditor().catch(()=>{});});
+  let activation=0;
+  function startPage(restored){
+    stopped=false;
+    const current=++activation;
+    contextUpdate=loadPagePreferences().then(data=>{
+      if(stopped||current!==activation)return;
+      flags=data?.flags||{};
+      if(Number.isSafeInteger(data?.epoch))epoch=Math.max(epoch,data.epoch);
+      reconcile(true);
+      timer=setInterval(()=>reconcile(),500);
+      if(restored)observeOperationsShop();
+      else void applyRegisteredMerchantEditor().catch(()=>{});
+    });
+  }
+  window.addEventListener('online',observeOperationsShop);
+  document.addEventListener('resume',observeOperationsShop);
+  window.addEventListener('pageshow',()=>{if(stopped)startPage(true);});
+  startPage(false);
 })();

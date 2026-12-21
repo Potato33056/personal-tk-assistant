@@ -41,7 +41,7 @@ function setup() {
       if (path==='summary/start') {
         assert.ok(Number.isSafeInteger(body.observedAt));
         state.starts.push(body);
-        return state.unbound ? {skipped:'unbound'} : {sequence:++state.sequence};
+        return state.unbound ? {skipped:'unbound'} : {sequence:++state.sequence,healthEnabled:state.enabled};
       }
       assert.equal(path,'summary/finish');
       state.writes.push(body);
@@ -128,6 +128,18 @@ test('127: neither missing grant, stale count nor absent session starts metric r
   assert.equal(await f.begin({...f.sender(1),url:origin},1),undefined);
   f.account=null;
   assert.equal(await f.start(),undefined);
+});
+
+test('manual first pages also respect the health switch and ignored grants when negotiated', async ()=>{
+  const s=setup();
+  s.enabled=false;
+  await s.run();
+  assert.equal(s.starts[0].autoSyncVersion,1);
+  assert.deepEqual(s.reads,['identity','sps','growth']);
+  s.enabled=true;
+  s.reads=[];
+  await s.run();
+  assert.deepEqual(s.reads,['health','violations']);
 });
 
 test('127: two windows resolve identity out of order, and late replies after document, seller or user change are discarded', async ()=>{

@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {PRODUCT_FP_ALGO,productImageAddress} from '../src/operations-product-fingerprint.js';
+import {liveAuto,productWindow as allowed} from './auto-sync.mjs';
 
 export const productSchema=`
   ALTER TABLE operations_owner ADD COLUMN IF NOT EXISTS product_auto_sync_enabled boolean NOT NULL DEFAULT false;
@@ -11,6 +12,7 @@ export const productSchema=`
     last_complete bigint, since_update_time bigint, receipt jsonb
   );
   ALTER TABLE operations_product_runs ADD COLUMN IF NOT EXISTS silent boolean NOT NULL DEFAULT false;
+  ALTER TABLE operations_product_runs ADD COLUMN IF NOT EXISTS auto_id text;
   ALTER TABLE operations_product_runs ADD COLUMN IF NOT EXISTS cancelled boolean NOT NULL DEFAULT false;
   CREATE TABLE IF NOT EXISTS operations_product_receipts (
     sync_key text PRIMARY KEY, shop_key text REFERENCES operations_shops(shop_key), binding_key text NOT NULL,
@@ -62,8 +64,11 @@ export async function productFlags(tx,patch) {
   if(patch!==undefined) {
     if(!patch || typeof patch.name!=='string' || !Object.hasOwn(fields,patch.name) || typeof patch.enabled!=='boolean')invalid();
     await tx.query(`UPDATE operations_owner SET ${fields[patch.name]}=$1 WHERE singleton=1`,[patch.enabled]);
-    if(patch.name==='product_auto_sync_enabled' && !patch.enabled)
+    if(patch.name==='product_auto_sync_enabled' && !patch.enabled){
+      await tx.query(`UPDATE operations_shops SET auto_sync=CASE WHEN auto_sync->>'healthEnabled'='true'
+        THEN auto_sync-'productEnabled' END WHERE auto_sync IS NOT NULL`);
       await tx.query('UPDATE operations_product_runs SET cancelled=true WHERE silent AND completed_at IS NULL');
+    }
   }
   return (await tx.query('SELECT product_auto_sync_enabled,risk_badges_enabled FROM operations_owner WHERE singleton=1')).rows[0];
 }
@@ -107,7 +112,7 @@ async function checkSite(tx,key,binding,revision) {
     JOIN operations_binding_sites l USING(binding_key) WHERE l.shop_key=$1 AND NOT b.revoked FOR SHARE OF b`,[key]);
   if(grants.rows.length!==1||grants.rows[0].binding_key!==binding)return null;
   if(revision!==undefined&&grants.rows[0].revision!==revision)return null;
-  return (await tx.query(`SELECT seller_id,summary->'count' AS count,summary_request FROM operations_shops
+  return (await tx.query(`SELECT seller_id,summary->'count' AS count,summary_request,auto_sync FROM operations_shops
     WHERE shop_key=$1 FOR UPDATE`,[key])).rows[0];
 }
 
@@ -138,16 +143,12 @@ export async function saveOwnCheck(tx,input,now) {
 export function matchesOwnCheck(item,signature){
   return !!item?.image_url&&digest([item.title,item.image_url])===signature;
 }
-function allowed(run,at) {
-  const retry=run && !run.cancelled && (run.completed_at?Number(run.completed_at)+syncWindow:Number(run.started_at)+hour);
-  return retry>at ? {skip:'recent',next_sync_at:retry} : {};
-}
 function beginInfo(run) {
   return {sync_key:run.sync_key,batch_size:200,mode:run.mode,
     ...(run.mode==='incremental'?{since_update_time:Number(run.since_update_time)}:{})};
 }
 
-async function begin(tx,input,run,at,deviceDigest,total) {
+async function begin(tx,input,run,at,deviceDigest,total,autoId) {
   const {key,bindingKey,sequence}=input;
   if(!Number.isSafeInteger(total)||total<0||total!==input.total)invalid();
   if(!total || total>9999)return {skip:!total?'empty':'too_many'};
@@ -168,9 +169,9 @@ async function begin(tx,input,run,at,deviceDigest,total) {
     await tx.query('DELETE FROM operations_product_runs WHERE shop_key=$1',[key]);
   }
   const {rows}=await tx.query(`INSERT INTO operations_product_runs
-    (shop_key,sequence,device_digest,sync_key,binding_key,expected,mode,started_at,last_complete,since_update_time,silent)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-    [key,sequence,deviceDigest,randomUUID(),bindingKey,total,mode,at,last??null,since,input.silent===true]);
+    (shop_key,sequence,device_digest,sync_key,binding_key,expected,mode,started_at,last_complete,since_update_time,silent,auto_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+    [key,sequence,deviceDigest,randomUUID(),bindingKey,total,mode,at,last??null,since,input.silent===true,autoId??null]);
   return beginInfo(rows[0]);
 }
 
@@ -245,14 +246,14 @@ export async function productSync(tx,action,input,deviceDigest,now) {
     if(!(Number(session?.expires_at)>now()))throw Object.assign(new Error('请重新登录星轨。'),{status:401});
   };
   check();
-  const result=await syncWithGrant(tx,action,input,deviceDigest,at);
+  const result=await syncWithGrant(tx,action,input,deviceDigest,now);
   // Expiry rolls back batches, catalog replacements and the completion
   // receipt together. A read-only status check must use the same login.
   check();
   return result;
 }
 
-async function syncWithGrant(tx,action,input,deviceDigest,at) {
+async function syncWithGrant(tx,action,input,deviceDigest,now) {
   const {key,bindingKey,sequence,sync_key:syncKey}=input;
   if(action==='preflight' || action==='begin'&&input.silent===true) {
     const {rows:[flags]}=await tx.query('SELECT product_auto_sync_enabled FROM operations_owner WHERE singleton=1 FOR SHARE');
@@ -261,7 +262,10 @@ async function syncWithGrant(tx,action,input,deviceDigest,at) {
   const site=await checkSite(tx,key,bindingKey);
   if(!site)return {skip:'unbound'};
   const run=(await tx.query('SELECT * FROM operations_product_runs WHERE shop_key=$1 FOR UPDATE',[key])).rows[0];
+  const at=now();
   if(action==='preflight') {
+    if(input.autoId!==undefined&&!liveAuto(site.auto_sync,input.autoId,deviceDigest,at,'productEnabled',bindingKey))
+      return {skip:'unbound'};
     const recent=allowed(run,at);
     return recent.skip?recent:{run:true,shop_id:site.seller_id};
   }
@@ -281,11 +285,13 @@ async function syncWithGrant(tx,action,input,deviceDigest,at) {
     const summary=site.summary_request;
     if(!Number.isSafeInteger(sequence)||summary?.sequence!==sequence||summary.productVersion!==1||summary.bindingKey!==bindingKey||
       summary.deviceDigest!==deviceDigest||!summary.groups?.includes('count')||site.count?.failedAt)changed();
-    return begin(tx,input,run,at,deviceDigest,site.count?.value?.count);
+    if(summary.autoId&&(input.silent!==true||!liveAuto(site.auto_sync,summary.autoId,deviceDigest,at,'productEnabled',bindingKey)))changed();
+    return begin(tx,input,run,at,deviceDigest,site.count?.value?.count,summary.autoId);
   }
   // A second browser can refresh the count without taking over this reserved sync key.
   if(!run || run.cancelled || run.device_digest!==deviceDigest || run.sync_key!==syncKey || Number(run.sequence)!==sequence ||
       run.binding_key!==bindingKey)changed();
+  if(run.auto_id&&!liveAuto(site.auto_sync,run.auto_id,deviceDigest,at,'productEnabled',bindingKey))changed();
   if(action==='complete')return complete(tx,run,input.product_ids,at);
   if(action==='upload'&&!run.receipt)return upload(tx,run,input);
   invalid();

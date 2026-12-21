@@ -20,18 +20,20 @@ export function matchesReceipt({sourceUrl, rawCount}, context, total, shop) {
     matches('page_number', '1') && matches('tab_id', '2');
 }
 
-// Clocks belong to the bound site, not the device credential or health switch.
-// The next successful product read checks due times; there is no polling timer.
+// Keep the same per-site clocks for manual and scheduled first-page reads.
 export async function syncDueShopMetrics({bound, clockKey, local, save, now, accountScope, read = readShopMetric,
-  pace = shopHealthPacer(), financeVersion = 0}) {
+  pace = shopHealthPacer(), financeVersion = 0, healthEnabled = true, healthSynced = false}) {
   const clocks = (await local.get(clockKey))[clockKey] || {};
   const observedAt = now();
   const due = groups.filter(group => {
+    if (!healthEnabled && (group === 'health' || group === 'violations')) return false;
+    if (healthSynced && group === 'health') return false;
     if (financeVersion !== 1 && (group === 'deposit' || group === 'funds')) return false;
     const clock = clocks[group];
     return (clock?.successAt == null || observedAt - clock.successAt >= interval) &&
       observedAt >= (clock?.retryAt || 0);
   });
+  let partial = false;
   for (const [index, group] of due.entries()) {
     await bound.assertPage();
     let value, failure;
@@ -48,7 +50,7 @@ export async function syncDueShopMetrics({bound, clockKey, local, save, now, acc
       if (failure || Object.keys(value).length) {
         try {
           const receipt = await save({group, observedAt, ...(failure ? {failed:true} : {value})});
-          if (receipt?.saved !== true) return;
+          if (receipt?.saved !== true) return receipt?.saved === false ? 'partial' : 'unconfirmed';
         } catch (error) {
           if (error.scopeChanged || [401,403,409].includes(error.status)) throw error;
           // Never retry a possibly accepted write as a failed observation.
@@ -72,8 +74,12 @@ export async function syncDueShopMetrics({bound, clockKey, local, save, now, acc
       clocks[group] = {successAt:now()};
       await local.set({[clockKey]:clocks});
     }
-    if (stop || verificationRequired || failure?.manualVerification) return;
+    if (verificationRequired || failure?.manualVerification) return 'blocked';
+    if (stop) return 'partial';
+    if (failure || value?.funds?.statement_error || value?.funds?.payouts_error || value?.funds?.payouts_capped ||
+        value?.deposit_account?.flows_error || value?.deposit_account?.refunds_error || value?.flows_capped || value?.refunds_capped) partial = true;
   }
+  return partial ? 'partial' : 'completed';
 }
 
 export function createShopSummarySync({chrome, storedSession, request, bindSeller, fromApp, now = Date.now, read, refreshRisks}) {
@@ -115,7 +121,7 @@ export function createShopSummarySync({chrome, storedSession, request, bindSelle
         await bound.assertCurrent();
         await assertPage();
         const start = await request(connection, 'summary/start', {
-          shop:{bindingKey, sellerId, region, origin}, observedAt:startedAt, financeVersion:1,
+          shop:{bindingKey, sellerId, region, origin}, observedAt:startedAt, financeVersion:1, autoSyncVersion:1,
           ...(catalog && !catalog.closed ? {productVersion:1}:{})
         });
         if (!Number.isSafeInteger(start?.sequence) || start.sequence < 1) return;
@@ -138,7 +144,7 @@ export function createShopSummarySync({chrome, storedSession, request, bindSelle
         const metricScope = {...bound, documentId:frame.documentId, sourceUrl:receipt.sourceUrl,
           payoutRateChars:start.payoutRateChars, assertPage};
         await syncDueShopMetrics({bound:metricScope, clockKey, local:chrome.storage.local, now, save, read,
-          accountScope:connection.credential, financeVersion:start.financeVersion});
+          accountScope:connection.credential, financeVersion:start.financeVersion, healthEnabled:start.healthEnabled!==false});
       });
       active.set(clockKey, work);
       try {await work;}
