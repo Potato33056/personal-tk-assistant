@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 18
-- **Last Active**: 2026-12-18
+- **Total Sessions**: 19
+- **Last Active**: 2026-12-21
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~531 | Active |
+| `journal-1.md` | ~562 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 19 | 2026-12-21 | 广州 R5 本地整合与升级回退演练 | `456ee3a`, `30d9adb` | `codex/gz-r5-local-1219` |
 | 18 | 2026-12-18 | 多鸿整页自动匹配、备注与预览，更新 Ego | `4292150` | `codex/product-workbench-1217` |
 | 17 | 2026-12-18 | 多鸿带数字尾号的旧编码重配工厂和型号 | `3f8634a` | `codex/product-workbench-1217` |
 | 16 | 2026-12-18 | 多鸿旧链接录单可用性修复 | `28959b0` | `codex/product-workbench-1217` |

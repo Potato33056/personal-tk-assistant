@@ -529,3 +529,34 @@ User clarified that slash-separated purchase models denote compatibility. First 
 ### Status
 
 [OK] **Completed**
+
+
+## Session 19: 广州 R5 本地整合与升级回退演练
+<!-- trellis-session: v=2 fp=4f5ea0844ca6a928 -->
+
+**Date**: 2026-12-21
+**Task**: 广州 R5 本地整合与升级回退演练
+**Branch**: `codex/gz-r5-local-1219`
+
+### Summary
+
+合入 R34 工作台与最新运营改动，隔离旧登录和旧后台。四站模拟库与扩展双向恢复通过。广州和比特保持原状。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `456ee3a` | 整合 R34 商品工作台和运营中心后续更新，保留广州 R5 升级基线 |
+| `30d9adb` | 隔离固定地址扩展的旧后台和旧登录，验证 R5 模拟迁移与恢复 |
+
+### Testing
+
+- [OK] 构建完成，1680 项自动化测试通过。R5 与 R34 旧包均验证保留 ID、回执和待核任务。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 另获授权后只读核对广州现场。停写和切换另行确认。
