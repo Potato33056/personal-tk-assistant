@@ -1,8 +1,10 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
-import {pageUrl, completeAppeals, isPending, isSevere} from './web-filters.js';
-import {accountReviewHealth} from '../src/operations-model.js';
-import {formatReviewRate, hasOperatingLabels, orderLimits, operatingStatus, shopBoard, windowReviewCount} from './web-metrics.js';
+import {pageUrl, isSevere, severityKnown} from './web-filters.js';
+import {accountReviewHealth, currentReading, operationsTimestamp} from '../src/operations-model.js';
+import {appealCoverage, completeViolations, formatReviewRate, lastSync, operatingStatus, replyCoverage, reviewReplyState, shopBoard, windowReviewCount} from './web-metrics.js';
+import {when} from './web-table.js';
 import {homeDeposits} from './web-finance.js';
+import {financeSyncInfo} from './web-money.js';
 import {charts, deadlineText, riskSeries} from './web-charts.js';
 import {icon} from './web-shell.js';
 import {demoReviewRate} from './web-demo.js';
@@ -10,7 +12,28 @@ import {demoReviewRate} from './web-demo.js';
 const val=n=>e(n??'—');
 const link=(page,fields)=>e(pageUrl(page,fields));
 const sectionHead=(title,href,action)=>`<div class="ops-section-head"><h3>${title}</h3><a href="${href}">${action} →</a></div>`;
-const covered=(shops,type)=>shops.some(s=>Array.isArray(s.snapshot?.[type]?.records));
+const known=(n,complete)=>n || (complete?0:null);
+
+// Recheck only at a boundary, using the saved readings. No merchant request.
+export function nextOverviewChange({metrics,stores,now}) {
+  const day=86400000;
+  let next=Infinity;
+  const consider=t=>{if(t>now && t<next)next=t;};
+  for(const {record} of metrics.pending){
+    const at=operationsTimestamp(record.appeal_deadline);
+    for(const days of [30,3,0])consider(at-days*day);
+  }
+  for(const {record} of metrics.negative)consider(operationsTimestamp(record.review_time)+30*day+1);
+  for(const s of stores){
+    // The store list compares its latest product/metric sync in whole seconds.
+    const latest=lastSync(s);
+    if(latest)consider((Math.floor(latest/1000)+1)*1000+30*day);
+    for(const entry of [...Object.values(s.snapshot??{}),...Object.values(s.summary??{})]){
+      if(entry?.observedAt)consider(operationsTimestamp(entry.observedAt)+30*day+1);
+    }
+  }
+  return next;
+}
 export function tile(title,value,caption,href,symbol,tone='info',dueDays=0) {
   const tag=href?'a':'div';
   return `<${tag} class="ops-panel ops-stat overview-tile" data-tone="${tone}" ${href?'href="'+href+'"':''}${dueDays?' data-ops-due="'+e(dueDays)+'"':''}>
@@ -18,49 +41,71 @@ export function tile(title,value,caption,href,symbol,tone='info',dueDays=0) {
     <strong>${val(value)}</strong><small>${caption}</small></${tag}>`;
 }
 
-const task=(href,title,caption,extra='')=>`<div class="overview-task">
+const task=(href,title,caption,extra='',urgent=false)=>`<div class="overview-task${urgent?' urgent':''}">
   <a href="${href}" ${extra}><b>${title}</b><span>去处理 <i aria-hidden="true">→</i></span></a><div>${caption}</div></div>`;
 
 function reminders(scope,board,funds,stores,records,unread) {
   const {metrics:m,now}=scope;
   const active=scope.stores.filter(s=>!s.shelved);
-  const closed=active.some(s=>[2,3].includes(operatingStatus(s))) ? active.filter(s=>operatingStatus(s)===3).length : null;
-  const violations = covered(active.filter(s=>!s.ignored),'violations');
-  const n30 = violations?m.due30.length:null;
-  const n3 = violations?m.due3.length:null;
+  const checked=active.filter(s=>!s.ignored);
+  const appeals=checked.filter(s=>!appealCoverage(s,now)).length;
+  const replies=checked.filter(s=>!replyCoverage(s,now)).length;
+  const n30=m.due30.length,n3=m.due3.length;
   const due = n=>link('violations',{...records,dueDays:n,sort:'deadline'});
+  const pending=link('violations',{...records,appeal:'pending',sort:'deadline'});
   const first = m.due30[0]?.record;
-  const until=first?'，最近一条'+deadlineText(first,now):'';
-  const tagged=hasOperatingLabels(scope.active);
-  const historical=tagged ? 0 : active.filter(s=>!s.ignored && orderLimits(s).relevant).length;
+  const tasks=[];
+  if(n30)tasks.push(task(due(30),`<strong>${n30}</strong> 条可申诉违规在 30 天内截止`,
+    (n3?`<a data-ops-due="3" href="${due(3)}">其中 3 天内截止 ${n3} 条</a>，`:'')+
+      '最近一条'+deadlineText(first,now)+(m.pending.length>n30?` · <a href="${pending}">全部可申诉 ${m.pending.length} 条</a>`:''),
+    'data-ops-pending="violations"',n3>0));
+  if(!n30 && m.pending.length)tasks.push(task(pending,
+    `${m.pending.length} 条违规可申诉`,'截止时间在 30 天以后'));
+  if(funds.due)tasks.push(task(link('deposits',{...stores,issue:'due'}),`${funds.due} 家店保证金要补缴`,
+    funds.shortage?'其中 '+funds.shortage+' 家平台已判定不足额，建议优先核对':'请核对平台应缴金额','class="money-due"'));
+  if(unread)tasks.push(task(link('health',{...stores,unreplied:1}),`<strong>${unread}</strong> 条差评待回复`,
+    `涉及 ${m.reviewStores.size} 家店，点「详情」查看评价和回复`,'data-ops-pending="reviews"'));
+
+  const gaps=[appeals&&'申诉 '+appeals+' 家',replies&&'评价 '+replies+' 家',funds.unknownDue&&'保证金 '+funds.unknownDue+' 家'].filter(Boolean);
+  const empty=!active.length?'当前范围没有在用店铺':gaps.length?'已核实的记录中暂无待办，部分数据待核对':'暂无待处理事项';
+  const shops=opts=>link('shops',{...stores,...opts});
+  const failed=active.filter(incompleteAttempt).length;
+  const latest=active.reduce((t,s)=>Math.max(t,lastSync(s),s.summary?.deposit?.observedAt||0,s.summary?.funds?.observedAt||0),0);
+  const status=[scope.healthEnabled===false&&'健康统计未开启，已有数据按上次读取时间展示',
+    gaps.length&&'待核对 · '+gaps.join('、'),failed&&failed+' 家最近读取失败或不完整',
+    board.stale&&`<a href="${shops({sync:'stale'})}">${board.stale} 家店超过 30 天没更新数据</a>`,
+    board.never&&`<a href="${shops({sync:'never'})}">${board.never} 家店还没同步过经营或健康数据</a>`,
+    active.length>checked.length&&'已忽略 '+(active.length-checked.length)+' 家的健康提醒'].filter(Boolean);
+  const closed=active.filter(s=>operatingStatus(s)===3).length;
+  const labels=[['novice',board.novice,'处于新手期'],['order_limited',board.limited,'有二审限单记录'],['banned',closed,'已封店']]
+    .filter(([,n])=>n).map(([tag,n,name])=>`<a href="${shops({tag})}">${n} 家店${name}</a>`);
   return `<section class="ops-panel overview-tasks"><h3>需要你处理</h3>
-    ${task(due(30),`<strong>${val(n30)}</strong> 条可申诉违规在 30 天内截止`,
-      `<a data-ops-due="3" href="${due(3)}">其中 3 天内截止 ${val(n3)} 条</a>${until}`,'data-ops-pending="violations"')}
-    ${task(link('shops',{...stores,tag:'banned'}),`${val(closed)} 家店已封店`,'请核对保证金是否已取回，停止经营的店可搁置')}
-    ${funds.due?task('/tk/deposits?issue=due',`${funds.due} 家店保证金要补缴`,
-      funds.shortage?'其中 '+funds.shortage+' 家平台已判定不足额，建议优先核对':'请核对平台应缴金额','class="money-due"'):''}
-    ${task(link('health',{...stores,unreplied:1}),`<strong>${val(unread)}</strong> 条差评还没回复`,
-      unread==null?'尚无可核对的评价明细':`涉及 ${m.reviewStores.size} 家店，点「详情」查看评价和回复`,'data-ops-pending="reviews"')}
-    ${board.stale?task(link('shops',{...stores,sync:'stale'}),`${board.stale} 家店超过 30 天没更新数据`,'请在装有插件的浏览器中打开相应店铺的卖家中心'):''}
-    ${board.never?task(link('shops',{...stores,sync:'never'}),`${board.never} 家店还没同步过数据`,'请在装有插件的浏览器中登录相应店铺的卖家中心'):''}
-    ${task(link('shops',{...stores,tag:'order_limited'}),tagged?
-      `${val(board.limited)} 家店有限单提示，${val(board.novice)} 家处于新手期`:'每日上限或限单记录'+(historical?' · '+historical+' 家':''),
-      !tagged?'按已读额度和记录列出，新手期状态待核对':board.limited==null || board.novice==null?
-        '部分店铺信息不完整，仅列出已确认的限单提示':'每日上限和新手期可同时存在')}
-  </section>`;
+    ${tasks.join('')||'<p>'+empty+'</p>'}</section>
+    ${status.length||labels.length?`<div class="overview-sync">${status.join(' · ')}
+      ${status.length&&latest?' · 最近成功读取 '+when(latest):''}
+      ${labels.length?`<div>店铺状态 · ${labels.join(' · ')}</div>`:''}</div>`:''}`;
+}
+
+function incompleteAttempt(shop) {
+  const {deposit,funds}=shop.summary??{};
+  return Object.values(shop.summary??{}).some(x=>x?.failedAt || Object.keys(x?.fieldObservedAt??{}).length) ||
+    Object.values(shop.snapshot??{}).some(x=>['partial','failed'].includes(x?.attempt)) ||
+    [deposit,funds].some(entry=>financeSyncInfo({entry,account:entry?.value?.deposit_account}).notices.length) ||
+    deposit?.value?.flows_capped || deposit?.value?.refunds_capped || funds?.value?.funds?.payouts_capped;
 }
 
 export function reviewOverview(scope) {
   const active=scope.stores.filter(s=>!s.shelved);
   const shops=active.filter(s=>!s.ignored);
-  const count=covered(active,'reviews')?scope.metrics.negative.filter(({shop})=>!shop.shelved).length:null;
-  const unread=covered(shops,'reviews')?scope.metrics.unreplied.length:null;
+  const count=scope.metrics.negative.filter(({shop})=>!shop.shelved).length ||
+    (active.length && active.every(s=>reviewReplyState(s,scope.now)==='none') ? 0 : null);
+  const unread=known(scope.metrics.unreplied.length,shops.length && shops.every(s=>replyCoverage(s,scope.now)));
   // Scope the ordinary rate to all selected shops, before pagination.
   const sample=scope.demo && active.length>0 && active.every(s=>s.sample);
   const totals=active.map(s=>{
     if(sample)return s.sample.total;
     const reviews=s.snapshot?.reviews;
-    if(!reviews||['failed','partial'].includes(reviews.attempt))return null;
+    if(!reviews?.observedAt||!currentReading(reviews,scope.now)||['failed','partial'].includes(reviews.attempt))return null;
     return windowReviewCount(reviews,scope.byStore.get(s.key)?.reviews.length);
   });
   const total=totals.length&&totals.every(Number.isSafeInteger)?totals.reduce((n,x)=>n+x,0):null;
@@ -81,14 +126,19 @@ function overviewRisk(stores) {
   const {live,penalized,removed,detected}=totals;
   const detail=removed==null&&detected==null?'':'已下架 '+val(removed)+' 件 · 已检测 '+val(detected)+' 件';
   const label=penalized==null?'':(detail?'在售中已判罚 ':'其中已被平台判罚 ')+penalized+' 件';
-  const caption=[detail,label].filter(Boolean).join(' · ')||'暂无已核实的检测结果';
-  return tile('侵权商品在售',live,caption,link('products',stores.length===1?{shop:stores[0].key}:{}),'products','warning');
+  const coverage=stores.map(s=>s.productRisk?.coverage).filter(Boolean);
+  const checked=coverage.reduce((n,c)=>n+c.checked,0),total=coverage.reduce((n,c)=>n+c.total,0);
+  const partial=coverage.length!==stores.length||coverage.some(c=>!c.complete)||checked<total;
+  const progress=coverage.length?`在售已检 ${checked}/${total} 件${total>checked?' · 未检 '+(total-checked)+' 件':''}`:'';
+  const caption=[progress||detail,label,partial&&coverage.length?'仅计已知范围':''].filter(Boolean).join(' · ')||'暂无已核实的检测结果';
+  return tile('在售风险商品',live,caption,link('products',{shop:stores.length===1?stores[0].key:'',
+    penalized:live && live===penalized?'1':''}),'products','warning');
 }
 
 export function overview(scope) {
   const {view:{keyword,region,status},stores,metrics:m}=scope;
   const board=shopBoard(scope.matched,scope.demo,scope.now);
-  const finance=homeDeposits(scope.shops,scope.view);
+  const finance=homeDeposits(scope.matched,scope.view,scope.now);
   const series=riskSeries(scope);
   const storeParams={keyword,region,status};
   const recParams={storeQuery:keyword,region,status};
@@ -96,31 +146,35 @@ export function overview(scope) {
   const violations=options=>link('violations',{...recParams,...options});
   const health=options=>link('health',{...storeParams,...options});
   const review=reviewOverview(scope);
-  const all=covered(stores,'violations')?m.violations.length:null;
-  const pending=all!=null && stores.every(s=>completeAppeals(s.snapshot?.violations))?m.violations.filter(({record})=>isPending(record)).length:null;
+  const complete=stores.length && stores.every(s=>completeViolations(s,scope.now));
+  const classified=complete && stores.every(s=>severityKnown(s,scope.now));
+  const all=known(m.violations.length,complete);
+  const eligible=stores.filter(s=>!s.ignored&&!s.shelved);
+  const pending=known(m.pending.length,eligible.length && eligible.every(s=>appealCoverage(s,scope.now)));
   const severe=rows=>rows.filter(({record})=>isSevere(record)).length;
-  const known=rows=>series.complete||rows.length?rows.length:null;
+  const partial=stores.filter(s=>lastSync(s) && (incompleteAttempt(s)||!appealCoverage(s,scope.now)||!replyCoverage(s,scope.now)||
+    ['growth','deposit','funds'].some(key=>!s.summary?.[key]?.observedAt||!currentReading(s.summary[key],scope.now)))).length;
   return `<div class="overview web-shortcuts">
     ${reminders(scope,board,finance,storeParams,recParams,review.unread)}
     <section>${sectionHead('店铺盘面',shops(),'店铺管理')}
       <div class="overview-cards">
-        ${tile('在用店铺',board.active,`已同步 ${board.synced} 家 · 搁置 ${board.shelved} 家`,shops(),'shops')}
-        ${tile('正常经营',board.normal,board.normal==null?'经营标签待核对':'无限单提示、二审或封店',shops({tag:'normal'}),'shield','good')}
-        ${tile('二审中',board.second,board.second==null?'二审状态待核对':'查看相关店铺',shops({tag:'second_review'}),'violations','danger')}
-        ${tile('健康分偏低',board.low,'健康分低于 90 · '+val(board.low)+' 家',health({sort:'health_asc'}),'health','warning')}
+        ${tile('在用店铺',board.active,`有同步记录 ${board.synced} 家 · 部分同步 ${partial} 家 · 搁置 ${board.shelved} 家`,shops(),'shops')}
+        ${tile('正常经营',board.normal,board.normal==null?'经营标签待核对':'按已核实的经营状态及二审记录',shops({tag:'normal'}),'shield','good')}
+        ${tile('二审提示',board.second,board.second==null?'二审状态待核对':'仅计已确认的未结二审记录',shops({tag:'second_review'}),'violations','warning')}
+        ${tile('健康分偏低',board.low,`泰国站 AHR 低于 200 · 可判定 ${board.knownScores}/${board.active} 家`,health({kind:'low',sort:'health_asc'}),'health','warning')}
       </div>
     </section>
     <div class="overview-pair">${finance.html}
       <section class="ops-panel overview-reviews">${sectionHead('差评',health(),'健康与评价')}
-        <div>${tile('未回复差评',review.unread,'近 30 天 · 涉及 '+val(review.unread==null ? null:m.reviewStores.size)+' 家',health({unreplied:1}),'reviews','warning')}
-          ${tile('近 30 天差评率',review.rate,`差评 ${val(review.count)} / 评价 ${review.total?.toLocaleString('en-US')??'—'}`,'','rate','info')}</div>
+        <div>${tile('待回复差评',review.unread,'近 30 天可回复 · 涉及 '+val(review.unread==null ? null:m.reviewStores.size)+' 家',health({unreplied:1}),'reviews','warning')}
+          ${tile('近 30 天差评占比',review.rate,`差评 ${val(review.count)} / 评价 ${review.total?.toLocaleString('en-US')??'—'}`,'','rate','info')}</div>
       </section>
     </div>
     <section>${sectionHead('风险',violations(),'违规记录')}
       <div class="overview-cards">
-        ${tile('待处理违规',pending,`违规共 ${val(all)} 条`,violations({appeal:'pending'}),'pending','warning')}
-        ${tile('严重违规',all==null?null:severe(m.violations),'近 30 天 '+val(known(series.month)==null?null:severe(series.month))+' 条',violations({kind:'severe'}),'violations','danger')}
-        ${tile('近 7 天新增违规',known(series.week),series.complete?'按违规时间统计':'仅含已读记录',violations({period:7}),'rate')}
+        ${tile('待处理违规',pending,`${complete?'违规共':'已读违规 '}${val(all)} 条 · 仅计可申诉`,violations({appeal:'pending'}),'pending','warning')}
+        ${tile('严重违规',known(severe(m.violations),classified),'近 30 天 '+val(known(severe(series.month),classified&&series.complete))+' 条',violations({kind:'severe'}),'violations','danger')}
+        ${tile('近 7 天新增违规',known(series.week.length,series.complete),series.complete?'按违规时间统计':'仅含已读记录',violations({period:7}),'rate')}
         ${overviewRisk(stores)}
       </div>
     </section>

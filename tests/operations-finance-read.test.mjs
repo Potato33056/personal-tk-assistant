@@ -3,7 +3,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import {readShopMetric} from '../src/operations-summary-read.js';
-import {balanceAmount, depositRefund, displayAmount, statementAmounts} from '../src/operations-finance-values.js';
+import {balanceAmount, depositAccount, depositRefund, displayAmount, statementAmounts} from '../src/operations-finance-values.js';
 import {payoutCutoff} from '../src/operations-finance-read.js';
 import {cleanFinance, mergeFinance, publicShopSummary} from '../operations-service/finance-summary.mjs';
 
@@ -357,15 +357,90 @@ test('143–146: four statements, nonzero transfers and independent errors',asyn
   assert.equal(statementAmounts({}).currency,null);
 });
 
-test('145: Beijing calendar boundary, empty vs invalid list, page cutoff and partial window',async()=>{
+test('T09: one strict balance, ambiguous seller text withheld and conflicting legacy values left unknown',()=>{
+  for (const [input,expected] of [['12.34','12.3400'],['1,234.56','1234.5600'],['1.234,56','1234.5600'],
+    ['12.3456','12.3456'],['0','0.0000'],['1234567890123456.90','1234567890123456.9000']]) {
+    const data = depositAccount({...account,available_balance:input},2);
+    assert.equal(data.deposit_balance,expected);
+    assert.equal(data.deposit_account.available_balance,expected);
+    assert.deepEqual(cleanFinance('deposit',data),data);
+  }
+  for (const input of ['12.345','12,345','-US$1.234','1,23,456']) {
+    assert.throws(()=>depositAccount({...account,available_balance:input},2));
+    assert.equal(displayAmount(input),null);
+    const data=depositAccount({...account,margin_payable_amount:input},2);
+    assert.equal(data.deposit_account.margin_payable_amount,null);
+    assert.equal(data.deposit_balance,'1200.0900');
+  }
+  const value=depositAccount({...account,available_balance:'12.3450'},2);
+  value.deposit_account.available_balance='12345.0000';
+  assert.throws(()=>cleanFinance('deposit',value),{status:400});
+  const view=publicShopSummary({deposit:{value,observedAt:now}},true).deposit.value;
+  assert.equal(view.deposit_balance,null);
+  assert.equal(view.deposit_account.available_balance,null);
+  assert.equal(value.deposit_balance,'12.3450');
+  const different=depositAccount({...account,margin_payable_amount:'EUR 12.50'},2);
+  assert.equal(different.deposit_account.margin_payable_amount,null);
+  assert.equal(different.deposit_account.margin_debt_freeze_amount,'20.0000');
+  different.deposit_account.currency='EUR';
+  assert.throws(()=>cleanFinance('deposit',different),{status:400});
+  const old=publicShopSummary({deposit:{value:different,observedAt:now}},true).deposit.value;
+  assert.equal(old.deposit_currency,null);
+  assert.equal(old.deposit_balance,null);
+  assert.equal(old.deposit_account.margin_debt_freeze_amount,null);
+  assert.equal(different.deposit_currency,'USD');
+});
+
+test('T09/T10: values below precision and malformed statuses do not become zero',async()=>{
+  for (const amount of ['0.00001','-0.00001',0.00001,-0.00001]) assert.equal(displayAmount(amount),null);
+  assert.equal(displayAmount('0.00000'),'0.0000');
+  const list=[true,[],null,'   ','20',0].map((payment_status,i)=>({
+    ...payout(i),payment_status,payment_success_time:true,payment_amount:money('0.00001')
+  }));
+  const data=await run('funds',path=>path.endsWith('payment/list')?{payment_records:list}:undefined).result;
+  assert.deepEqual(data.funds.payouts.map(r=>r.payment_status),[null,null,null,null,20,0]);
+  assert.ok(data.funds.payouts.every(r=>r.amount===null&&r.paid_at===null));
+});
+
+test('T10: absent amount cannot act as a zero payment or refresh a retained statement',async()=>{
+  const parts={settled:money('80'),adjustment:money('5'),unsettled:money('20')};
+  assert.equal(statementAmounts(parts).paid_amount,null);
+  assert.equal(statementAmounts({...parts,paid:money('0')}).paid_amount,'0.0000');
+  assert.equal(statementAmounts({...parts,paid:money('12.345')}).paid_amount,'12.3450');
+  assert.throws(()=>statementAmounts({...parts,paid:{amount:'0'}}),/币种/);
+  const previous={value:await run('funds').result,observedAt:now-100};
+  for (const missing of ['statement/order/list','list/detail','stat/info']) {
+    const data=await run('funds',path=>path.endsWith(missing)?{}:undefined).result;
+    assert.equal(data.funds.statement_error,'incomplete');
+    assert.equal(data.funds.statement,undefined);
+    const next=mergeFinance(previous,'funds',now,cleanFinance('funds',data));
+    assert.deepEqual(next.fieldObservedAt,{statement:now-100});
+    assert.deepEqual(next.value.funds.statement,previous.value.funds.statement);
+    assert.equal(next.value.funds.payouts.length,1);
+  }
+  const zero=statementAmounts({...parts,paid:money('0')});
+  assert.throws(()=>cleanFinance('funds',{funds:{statement:{...zero,paid_amount:null}}}),{status:400});
+  const unknown={currency:null,paid_amount:'0.0000',settled_amount:'0.0000',unsettled_amount:'0.0000',adjustment_amount:'0.0000'};
+  assert.throws(()=>cleanFinance('funds',{funds:{statement:unknown}}),{status:400});
+});
+
+test('T11/145: Beijing calendar boundary, empty vs invalid list, page cutoff and partial window',async()=>{
   assert.equal(payoutCutoff(Date.UTC(2026,11,31,16)),Date.UTC(2026,10,23,16));
   assert.equal(payoutCutoff(now),Date.UTC(2026,9,24,16));
   const payments=async reply=>(await run('funds',(p,q)=>p.endsWith('payment/list')?reply(Number(q.get('from'))):undefined).result).funds;
-  for(const data of [{},{payment_records:null},{payment_records:[]}]){
-    assert.deepEqual((await payments(()=>data)).payouts,[]);
+  assert.deepEqual((await payments(()=>({payment_records:[]}))).payouts,[]);
+  for(const data of [{},{payment_records:null},{payment_records:'broken'},
+    {payment_records:[],search_next_has_more:true},{payment_records:[payout(1)],search_next_has_more:true},
+    {payment_records:[payout(1),payout(1)]},{payment_records:[],search_next_has_more:'true'}]){
+    const bad=await payments(()=>data);
+    assert.ok(bad.statement);
+    assert.equal(bad.payouts_error,'incomplete');
+    assert.equal(bad.payouts,undefined);
   }
-  const bad=await payments(()=>({payment_records:'broken'}));
-  assert.ok(bad.statement && bad.payouts_error && !bad.payouts);
+  const repeated=await payments(from=>({payment_records:from?[payout(49)]:rows(50,payout)}));
+  assert.equal(repeated.payouts_error,'incomplete');
+  const complete=await payments(from=>({payment_records:from?[payout(50)]:rows(50,payout),search_next_has_more:!from}));
+  assert.equal(complete.payouts.length,51);
   const cap=await payments(from=>({payment_records:rows(50,payout,from)}));
   assert.equal(cap.payouts_since,payout(499).payment_start_time);
   assert.equal(cap.payouts.length,500);
@@ -379,6 +454,38 @@ test('145: Beijing calendar boundary, empty vs invalid list, page cutoff and par
     assert.equal(before.payouts_since,payoutCutoff(now));
     assert.equal(before.payouts.length,50);
   }
+});
+
+test('T11: a missing success date or ambiguous status cannot imply a verified zero month',()=>{
+  const project=row=>publicShopSummary({funds:{observedAt:now,value:{funds:{payouts:[row]}}}},true,now).funds.value.funds;
+  for (const row of [{payment_status:20,paid_at:null},{payment_status:null,paid_at:now},{}]) {
+    assert.equal(project(row).payout_dates_incomplete,true);
+    assert.deepEqual(project(row).payouts,[]);
+  }
+  for (const row of [{payment_status:10},{paid_at:now},{payment_status:20,paid_at:now}]) {
+    assert.equal(project(row).payout_dates_incomplete,undefined);
+  }
+});
+
+test('T12: a capped or missing list retains old payouts and date until a verified empty window',async()=>{
+  const first=await run('funds').result;
+  const {statement,payouts,payouts_since}=first.funds;
+  const partial={statement,payouts:[],payouts_since:now-1,payouts_capped:true};
+  let previous={observedAt:now-100,value:first};
+  for (const funds of [{statement,payouts_error:'incomplete'},partial,partial]){
+    previous=mergeFinance(previous,'funds',now,cleanFinance('funds',{funds}));
+    assert.deepEqual(previous.fieldObservedAt,{payouts:now-100});
+    assert.equal(previous.value.funds.payouts_since,payouts_since);
+    assert.deepEqual(previous.value.funds.payouts,payouts);
+    assert.equal(previous.value.funds.payouts_error,'incomplete');
+    assert.equal(previous.value.funds.payouts_capped,undefined);
+  }
+  const initial=mergeFinance(null,'funds',now,{funds:partial});
+  assert.deepEqual(initial.value.funds,{statement,payouts_error:'incomplete'});
+  const confirmed=mergeFinance(previous,'funds',now+1,{funds:{statement,payouts:[],payouts_since}});
+  assert.deepEqual(confirmed.value.funds.payouts,[]);
+  assert.equal(confirmed.value.funds.payouts_error,undefined);
+  assert.equal(confirmed.fieldObservedAt,undefined);
 });
 
 const base = new URL('../../tk-aurora-3.3.2-audit/recovered/',import.meta.url);
@@ -418,7 +525,9 @@ test('131/144: offline comparison with the v3.3.2 balance and formatted money pa
     assert.throws(()=>balanceAmount(v,'USD'));
     assert.throws(()=>ref.parseShopDepositMoney(v,'USD'));
   }
-  for(const value of ['(+10.94)','-90.5','−0.0','1.500,41','₱123,45','3,450','1.126','20-','S$999.23456',0,1.23994,
+  // Single separators followed by three digits intentionally diverge from
+  // the legacy thousands guess. The T09 test covers them separately.
+  for(const value of ['(+10.94)','-90.5','−0.0','1.500,41','₱123,45','20-','S$999.23456',0,1.23994,
     '1,222,334.9501','555555555555555','',null,undefined,'-','1-2',NaN]){
     assert.equal(displayAmount(value),ref.parseShopMoneyText(value),String(value));
   }

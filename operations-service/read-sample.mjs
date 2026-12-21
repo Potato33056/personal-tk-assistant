@@ -5,7 +5,7 @@ import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {demoShops,demoRates} from './web-demo.js';
 import {demoCatalog} from './web-product-demo.js';
 import {websiteScope,byShopSync,sortBy,officialName,shopCode,appealFilterLabel,violationReasons} from './web-filters.js';
-import {shopBoard,healthScore,linkCount,storeLabels,reviewRow,syncAge,lastSync,lastHealthSync} from './web-metrics.js';
+import {shopBoard,healthScore,linkCount,storeLabels,reviewRow,syncAge,lastSync,lastHealthSync,appealCoverage,replyCoverage} from './web-metrics.js';
 import {reviewOverview} from './web-overview.js';
 import {riskSeries} from './web-charts.js';
 import {isSevere,violationCategory,punishments} from './web-violation-groups.js';
@@ -72,13 +72,14 @@ function ticket({shop,record:r},index) {
 function overview(ctx) {
   const scope=view(ctx,{page:'home'});
   const {metrics:m,stores}=scope;
-  const finance=stores.map(s=>depositRow(s));
+  const finance=stores.map(s=>depositRow(s,undefined,ctx.now));
   const deposits=currencyGroups(finance.filter(r=>r.currency)).map(g=>({
     currency:g.currency,count:g.count,balance:decimal(g.balance),locked:decimal(g.locked)}));
   const board=shopBoard(ctx.shops,!ctx.owner,ctx.now);
   // The public guide names todo. Existing local clients read pending. Both
   // must follow the same grant and health setting, including for empty stores.
-  const todo={deposit_due:finance.filter(r=>r.needsTopUp).length,stale:board.stale,never:board.never};
+  const due=finance.filter(r=>r.needsTopUp).length || (finance.every(r=>r.dueKnown)?0:null);
+  const todo={deposit_due:due,stale:board.stale,never:board.never};
   const result={shops:{...board,bound:ctx.shops.length,closed:m.closed},deposits,todo,pending:todo};
   if(!ctx.health) {
     delete result.shops.low;
@@ -89,19 +90,20 @@ function overview(ctx) {
   result.reviews=reviewOverview(scope);
   result.violations={total:m.violations.length,severe:m.violations.filter(r=>isSevere(r.record)).length,
     week:series.week.length,month:series.month.length,trend:series.daily,recent:series.recent.map(row=>ticket(row,ctx.evidence))};
-  Object.assign(todo,{due_3:m.due3.length,due_30:m.due30.length,unreplied:result.reviews.unread});
+  const empty=stores.every(s=>s.ignored||appealCoverage(s,ctx.now))?0:null;
+  Object.assign(todo,{due_3:m.due3.length||empty,due_30:m.due30.length||empty,unreplied:result.reviews.unread});
   return result;
 }
 function listShops(ctx,q) {
   const rows=byShopSync(ctx.shops).filter(s=>(q.shelved==='all'||Boolean(s.shelved)===(q.shelved==='only'))&&
     (!q.region||s.region===q.region.toUpperCase())&&(!q.sync||q.sync===syncAge(s,ctx.now))&&
     (matches(q,s)||contains(q.keyword,shopCode(s)))).map(s=>{
-    const d=depositRow(s,ctx.owner?undefined:demoRates);
-    const labels=storeLabels(s,!ctx.owner);
+    const d=depositRow(s,ctx.owner?undefined:demoRates,ctx.now);
+    const labels=storeLabels(s,!ctx.owner,ctx.now);
     const tags=['normal','banned','novice','accu','attention'].filter(k=>labels[k]===true);
     if(labels.novice===false)tags.push('graduated');
     if(labels.second)tags.push('second_review');
-    if(labels.limited)tags.push('order_limited');
+    if(labels.limited&&!s.ignored)tags.push('order_limited');
     return {...identity(s),shop_code:shopCode(s)??null,tags,shelved:!!s.shelved,
       count:linkCount(s),sps:s.summary?.sps?.value?.sps_score??null,health:ctx.health?healthScore(s)?.value??null:null,
       deposit:decimal(d.balance),currency:d.currency??null,estimate:d.estimate,synced_at:lastSync(s)||null};
@@ -120,7 +122,7 @@ function listHealth(ctx,q) {
       synced_at:lastHealthSync(s)||null,
       severe:known?records.filter(r=>isSevere(r.record)).length:null,
       reviews:s.snapshot?.reviews?.records?rows.reviews.length:null,rate:reviews.rate,
-      unreplied:s.snapshot?.reviews?.records?rows.unreplied.length:null,
+      unreplied:rows.unreplied.length||(!s.ignored&&replyCoverage(s,ctx.now)?0:null),
       recent:sortBy(records,r=>stamp(r.record.create_time),'desc').slice(0,q.recent_limit).map(row=>ticket(row,ctx.evidence))};
   });
 }

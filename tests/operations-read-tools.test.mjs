@@ -118,7 +118,7 @@ test('health opt-out prevents detail and dashboard disclosures',()=>{
 });
 test('dashboard trends and reminders agree with list filters and the demo page',()=>{
   const ask=reader(),home=ask('overview');
-  assert.deepEqual([home.shops.active,home.shops.shelved,home.shops.closed,home.shops.limited,home.shops.low],[7,1,1,2,3]);
+  assert.deepEqual([home.shops.active,home.shops.shelved,home.shops.closed,home.shops.limited,home.shops.low,home.shops.knownScores],[7,1,1,1,1,1]);
   assert.equal(home.violations.total,42);
   assert.equal(home.violations.trend.length,30);
   assert.equal(home.violations.recent.length,6);
@@ -214,7 +214,7 @@ test('shop tags, name, code, sync, shelf and health filters preserve missing and
   assert.equal(ask('shops?shelved=only').items[0].region_code,'GB');
   assert.equal(ask('shops?keyword=ex-us&region=us').items[0].remark,'北美家居店');
   assert.equal(ask('shops?keyword=北美家居店').items[0].shop_id,'DEMO-US');
-  assert.equal(ask('shops?tag=order_limited').total,2);
+  assert.deepEqual(ask('shops?tag=order_limited').items.map(s=>s.region_code),['PH']);
   assert.equal(ask('shops?sync=never').total,0);
   assert.equal(ask('shops?sync=stale').total,0);
   assert.deepEqual(ask('shops').items.map(s=>s.region_code),['US','SG','TH','MY','PH','VN','ID']);
@@ -232,7 +232,10 @@ test('violations accept documented filters, exact returned reasons and only elig
   assert.equal(ask('violations?country=US&keyword=V-US-0').total,1);
   assert.equal(ask('violations?kind=service').total,8);
   assert.equal(ask('violations?punishment=withdraw_freeze').total,2);
-  assert.equal(ask('violations?appeal=pending').total,15);
+  const pending=ask('violations?appeal=pending');
+  assert.equal(pending.total,12);
+  assert.ok(pending.items.every(r=>r.appeal_deadline>now&&r.appeal!=='申诉中'));
+  assert.equal(ask('violations?appeal=appealing').total,3);
   assert.equal(ask('violations?appeal=unappealed').total,9);
   const reason=ask('violations').reasons[0];
   assert.equal(ask('violations?reason='+encodeURIComponent(reason)).total,rows.filter(r=>r.reason===reason).length);
@@ -320,8 +323,8 @@ test('89/90/92/204: read-only reminders and shop filters stay aligned across mid
   const sample=ctx.shops.find(s=>s.region==='US');
   ctx.shops=[sample];
   const cutoff=ctx.now-30*86400000;
-  sample.snapshot.reviews.records=[{review_id:'edge',review_time:cutoff,is_replied:false,star_level:1},
-    {review_id:'old',review_time:cutoff-1,is_replied:false,star_level:1}];
+  sample.snapshot.reviews.records=[{review_id:'edge',review_time:cutoff,is_replied:false,can_reply:true,star_level:1},
+    {review_id:'old',review_time:cutoff-1,is_replied:false,can_reply:true,star_level:1}];
   const ask=(route,args={})=>sampleResult(route,ctx,{page:1,page_size:20,...args});
   const check=()=>{
     const expected=websiteScope(ctx.shops,{page:'health',unreplied:'1'},ctx.now,{demo:true});
@@ -332,6 +335,7 @@ test('89/90/92/204: read-only reminders and shop filters stay aligned across mid
   };
   sample.productSyncedAt=0;sample.metricsSyncedAt=Math.floor(cutoff/1000)*1000;
   check();
+  assert.equal(ask('overview').todo.unreplied,1);
   assert.equal(ask('shops',{sync:'stale'}).total,0);
   sample.metricsSyncedAt--;
   assert.equal(ask('shops',{sync:'stale'}).total,1);
@@ -340,6 +344,37 @@ test('89/90/92/204: read-only reminders and shop filters stay aligned across mid
   sample.shelved=false;sample.ignored=false;sample.metricsSyncedAt=0;check();
   assert.equal(ask('shops',{sync:'never'}).total,1);
   ctx.now+=1;check();
+  assert.equal(ask('shop-health',{unreplied:true}).total,0);
+});
+
+test('204: status filters preserve history while reminders require a current actionable record',()=>{
+  const ctx={now,health:true,...readSample(now)};
+  const sample=ctx.shops.find(s=>s.region==='TH');
+  ctx.shops=[sample];
+  const ask=(route,args={})=>sampleResult(route,ctx,{page:1,page_size:20,...args});
+  const record={record_id:'one',appeal_status:1,can_appeal:true,appeal_deadline:now};
+  const review={review_id:'one',review_time:now-1,is_replied:false,star_level:2};
+  Object.assign(sample.snapshot.violations,{records:[record],total:1});
+  Object.assign(sample.snapshot.reviews,{records:[review],total:1});
+  assert.equal(ask('violations',{appeal:'pending'}).total,0);
+  assert.equal(ask('violations',{appeal:'unappealed'}).total,1);
+  assert.equal(ask('overview').todo.unreplied,null);
+  assert.equal(ask('shop-health').items[0].unreplied,null);
+  review.can_reply=false;
+  assert.equal(ask('overview').todo.unreplied,0);
+  review.can_reply=true;
+  assert.equal(ask('overview').todo.unreplied,1);
+  record.appeal_deadline++;
+  assert.equal(ask('violations',{appeal:'pending'}).total,1);
+  assert.equal(ask('overview').todo.due_3,1);
+  sample.snapshot.violations.attempt='failed';
+  assert.equal(ask('overview').todo.due_3,null);
+  assert.equal(ask('violations',{appeal:'pending'}).total,0);
+  assert.equal(ask('violations',{appeal:'unappealed'}).total,1);
+  sample.snapshot.score.value=200;
+  assert.equal(ask('overview').shops.low,0);
+  sample.snapshot.score.value=199;
+  assert.equal(ask('overview').shops.low,1);
 });
 
 test('catalog supports both penalty branches, all-products state, brand status and pagination',()=>{

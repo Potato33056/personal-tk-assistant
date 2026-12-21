@@ -47,6 +47,7 @@ async function readFlows(request, saleType, region, currency, elapsed) {
       const records = data.records ?? (count === 0 ? [] : null);
       append(rows, records, raw => depositFlow(raw,currency), 'flow_id');
       read += records.length;
+      if (rows.size - previous !== read) incomplete();
       if (records.length < 20 || (count !== null && read >= count)) {
         if (count !== null && rows.size - previous !== count) incomplete();
         break;
@@ -130,8 +131,12 @@ async function readStatement(request, sellerId) {
   const adjustment = await order('2');
   const paid = await request(pay + 'statement/list/detail', {...list, payment_status:'20', page_type:'5'});
   const {to_settle_amount_stat:stat} = await request(pay + 'statement/stat/info', {...base, amount_stat_type:'1'});
-  return statementAmounts({settled:settled.sum_settlement_amount, adjustment:adjustment.sum_settlement_amount,
+  const statement = statementAmounts({settled:settled.sum_settlement_amount, adjustment:adjustment.sum_settlement_amount,
     paid:paid.sum_payable_amount, unsettled:stat && typeof stat === 'object' ? stat.amount : stat});
+  // Version 1 stores a statement as a single dated value. A partial set
+  // must not refresh the clock or mix old and new amounts in one estimate.
+  if (Object.values(statement).includes(null)) incomplete();
+  return statement;
 }
 
 export function payoutCutoff(now) {
@@ -148,13 +153,17 @@ async function readPayouts(request, now, elapsed, payoutRateChars) {
     const data = await request(pay + 'payout/seller/payment/list', {
       pagination_type:'1', from:String(from), size:'50', need_total_amount:'true', page_type:'2'
     });
-    const list = data.payment_records ?? [];
+    const {payment_records:list, search_next_has_more:more} = data;
+    // The verified reader advances by 50. A short page that promises
+    // another page gives no safe offset, so keep the previous snapshot.
+    if ((more !== undefined && typeof more !== 'boolean') || (more && list?.length < 50)) incomplete();
     append(rows, list, raw=>payoutRecord(raw,payoutRateChars), 'payment_id');
+    if (list.length > 50 || rows.size !== from + list.length) incomplete();
     // At the page cap the original reader keeps the last dated page end.
     // An undated page cannot move that boundary or end the search by date.
     const boundary = millisecond(list.at(-1)?.payment_start_time);
     if (boundary) oldest = boundary;
-    if (list.length < 50 || data.search_next_has_more === false || (boundary && boundary < cutoff)) {
+    if (list.length < 50 || more === false || (boundary && boundary < cutoff)) {
       return {payouts:[...rows.values()], payouts_since:cutoff};
     }
   }

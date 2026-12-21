@@ -166,7 +166,7 @@ test('account totals, base-filtered problems and the keyword or score list have 
   assert.deepEqual(filterHealthShops(base,{keyword:'Alpha'}),[rows[0]]);
   const violations=sharedHealthSummary(rows,'violations',base);
   assert.equal(violations.statusCoverage,2);
-  assert.deepEqual(violations.stats,[['已绑定店铺',3],['有违规店铺',3],['关店',1],['违规记录',6],['待处理/可申诉',null]]);
+  assert.deepEqual(violations.stats,[['已绑定店铺',3],['有违规店铺',3],['关店',1],['违规记录',6],['跟进中',null]]);
   const summary=sharedHealthSummary(rows,'negativeReviews',base);
   assert.deepEqual(summary.issues,{product:3,service:2,other:0,total:5});
   assert.equal(summary.incomplete,false);
@@ -334,16 +334,16 @@ test('reported summary counts stay independent of selected shops, deadlines and 
   for(const value of [null,undefined,-1,NaN,1.5,'',false]){
     raw.actionable_record_count=value;
     assert.equal(sharedHealthShop(raw).actionable_record_count,null);
-    assert.equal(stats('violations',{actionable_record_count:value})['待处理/可申诉'],null);
+    assert.equal(stats('violations',{actionable_record_count:value})['跟进中'],null);
   }
   raw.actionable_record_count=0;
   const [summary,detail]=healthExportSheets([sharedHealthShop(raw)],'violations');
-  assert.equal(summary.data[0]['待处理/可申诉'],0);
+  assert.equal(summary.data[0]['跟进中'],0);
   assert.equal(detail.data[0]['申诉状态'],'0');
-  assert.equal(stats('violations')['待处理/可申诉'],null);
+  assert.equal(stats('violations')['跟进中'],null);
   const totals={shop_count:81,violated_shop_count:60,banned_shop_count:0,violation_record_count:124,
     actionable_record_count:19,negative_review_shop_count:9,negative_review_count:42,product_count:12};
-  assert.deepEqual(stats('violations',totals),{'已绑定店铺':81,'有违规店铺':60,'关店':0,'违规记录':124,'待处理/可申诉':19});
+  assert.deepEqual(stats('violations',totals),{'已绑定店铺':81,'有违规店铺':60,'关店':0,'违规记录':124,'跟进中':19});
   assert.deepEqual(stats('negativeReviews',totals),{'已绑定店铺':81,'差评率':null,'近30天差评':42,'有差评店铺':9,'商品问题':null});
 });
 
@@ -357,14 +357,14 @@ test('risk badges require an explicit status on the open shop and only appear in
   };
   for(const state of [undefined,null,'','unknown','constructor']){
     shop.health_status=state;
-    assert.doesNotMatch(render(),/>暂无风险<|>需关注<|>待处理</);
+    assert.doesNotMatch(render(),/>(暂无违规|需关注|跟进中)<\/span>/);
   }
-  for(const [state,label] of [['healthy','暂无风险'],['watch','需关注'],['action_required','待处理']]){
+  for(const [state,label] of [['healthy','暂无违规'],['watch','需关注'],['action_required','跟进中']]){
     shop.health_status=state;
     assert.ok(render().includes('>'+label+'</span>'));
   }
   shop.snapshot.shop_status=3;
-  assert.doesNotMatch(render(),/>待处理</);
+  assert.doesNotMatch(render(),/>跟进中<\/span>/);
   assert.match(render(),/>关店<\/span>/);
 });
 

@@ -11,7 +11,7 @@ const safety=[
 ];
 const deposits=[
   ['funds','分币种查余额','按币种分别查看已同步的金额，未同步的店铺单独标明。'],
-  ['closed','核对封店冻结金额','区分封店冻结和未冻结的保证金，按店核对余额。'],
+  ['closed','核对封店余额和冻结金额','按店核对保证金余额，冻结金额以平台明细为准。'],
   ['pending','查流水和退款进度','打开店铺明细查看收支和退款单。星轨样表导出仅限模拟店。']
 ];
 const currencies=[
@@ -19,11 +19,11 @@ const currencies=[
   ['英镑','GBP','£6,200','英国','未冻结'],
   ['马币','MYR','RM14,500','马来西亚','冻结 RM800']
 ];
-const examples=['在用 7 家 · 待处理违规 15 条 · 搁置 1 家','健康分 96.8 · 临期申诉 1 条 · 未回复差评 3 条',
+const examples=['在用 7 家 · 待处理违规 12 条 · 搁置 1 家','健康分 96.8 · 临期申诉 1 条 · 未回复差评 3 条',
   'USD 28,400 · GBP 6,200 · MYR 14,500'];
 const hints=[
   ['同步','在插件中登录并确认绑定'],['健康','先在健康与评价开启统计'],['申诉','3 天内到期标红'],
-  ['保证金','封店冻结金额单列'],['侵权','按商品查看疑似风险'],['站点','按国家或地区筛选店铺']
+  ['保证金','封店余额单列'],['侵权','按商品查看疑似风险'],['站点','按国家或地区筛选店铺']
 ];
 const number=i=>String(i+1).padStart(2,'0');
 function summary(i,caption,content,notes,more) {
@@ -50,10 +50,10 @@ function overview() {
     [['店铺状态','正常、限单、二审、封店等'],['申诉提醒','3 天内到期标红'],['侵权商品','比对图片和标题']],'了解 4 项安全检查');
   const money=summary(2,'余额 · 冻结 · 流水',`
     <span><span class="intro-amount">${currencies[0][2]}</span><small>美国店铺保证金 · 美元</small></span>
-    <span class="intro-ratio"><small>未冻结 95.8%</small><small>封店冻结 4.2%</small></span>
+    <span class="intro-ratio"><small>未冻结 95.8%</small><small>已冻结 4.2%</small></span>
     <span class="intro-stats">${currencies.map(([name,code,amount])=>
       `<span><small>${name} ${code}</small><b>${amount}</b></span>`).join('')}</span>`,
-    [['分币种','不同币种分开统计'],['封店冻结','单列冻结部分'],['收支流水','查看充值、扣款和提现']],'了解保证金明细');
+    [['分币种','不同币种分开统计'],['冻结金额','单列冻结部分'],['收支流水','查看充值、扣款和提现']],'了解保证金明细');
   return `<article class="intro-overview" aria-label="多店总览">${health}${globeMarkup()}${money}</article>`;
 }
 function spotlight(isSafety) {
@@ -97,7 +97,7 @@ function deposit() {
         </g>
         <circle cx="300" cy="66" r="10" stroke-width="2"/><circle cx="300" cy="66" r="4"/>
       </svg>
-      <div class="intro-split"><span><small>美国店铺 · 未冻结</small><b>95.8%</b></span><span><small>美国店铺 · 封店冻结</small><b>4.2%</b></span></div>
+      <div class="intro-split"><span><small>美国店铺 · 未冻结</small><b>95.8%</b></span><span><small>美国店铺 · 已冻结</small><b>4.2%</b></span></div>
       <small>演示数据 · 占比仅按美元计算</small>
     </div>${spotlight(false)}</article>`;
 }

@@ -25,7 +25,7 @@ test('76: website pagination keeps the 81st shop and all 51 saved records in sco
     can_appeal:true, appeal_deadline:now + day + i * 1000
   }));
   const reviews = violations.map(({record_id}) => ({
-    review_id:record_id, review_time:now, star_level:2, is_replied:false
+    review_id:record_id, review_time:now, star_level:2, is_replied:false, can_reply:true
   }));
   const last = site('81', 'TH', violations, reviews);
   const shops = Array.from({length:80}, (_, i) => site(String(i + 1), 'US')).concat(last);
@@ -72,7 +72,7 @@ test('76: website pagination keeps the 81st shop and all 51 saved records in sco
 
 test('77: identical seller and record IDs on different sites contribute separately and stay isolated', () => {
   const violation = {record_id:'7512300100000000001', create_time:now, can_appeal:true};
-  const review = {review_id:'7312200100000000001', review_time:now, is_replied:false, star_level:1};
+  const review = {review_id:'7312200100000000001', review_time:now, is_replied:false, can_reply:true, star_level:1};
   const us = site('9007199254740993123', 'US', [{...violation, reason:'甲店', appeal_deadline:now + day}], [review]);
   const th = site(us.sellerId, 'TH', [{...violation, reason:'乙店', appeal_deadline:now + 4*day}], [{...review}]);
   const shops = [us, th];
@@ -109,23 +109,27 @@ function pendingCount(html) {
 
 test('70, 72: an unknown appeal code stays separate from pending labels, deadlines and unreplied reviews', () => {
   const unknown = {record_id:'1', appeal_status:0, can_appeal:true, appeal_deadline:now + day};
-  const pending = {record_id:'2', appeal_status:0, appeal_status_label:'申诉中', can_appeal:false};
+  const reviewing = {record_id:'2', appeal_status:0, appeal_status_label:'申诉中', can_appeal:false};
   const closed = {record_id:'3', appeal_status_label:'申诉成功'};
-  const review = {review_id:'1', star_level:2, review_time:now, is_replied:false};
-  const shops = [site('1', 'US', [unknown, pending, closed], [review])];
+  const review = {review_id:'1', star_level:2, review_time:now, is_replied:false, can_reply:true};
+  const shops = [site('1', 'US', [unknown, reviewing, closed], [review])];
   const records = query => view(shops, 'violations', query).rows.map(row => row.record);
   assert.equal(appealLabel(unknown), '代码 0');
-  assert.equal(appealLabel(pending), '申诉中');
-  assert.deepEqual(records({appeal:'pending'}), [pending]);
+  assert.equal(appealLabel(reviewing), '申诉中');
+  assert.deepEqual(records({appeal:'pending'}), [unknown]);
+  assert.deepEqual(records({appeal:'申诉中'}), [reviewing]);
   assert.deepEqual(records({appeal:'代码 0'}), [unknown]);
   assert.deepEqual(records({dueDays:30}), [unknown]);
-  assert.deepEqual(records({dueDays:3, appeal:'pending'}), []);
+  assert.deepEqual(records({dueDays:3, appeal:'pending'}), [unknown]);
   const scope = view(shops, 'violations', {appeal:'pending'});
   assert.deepEqual(scope.metrics.unreplied.map(row => row.record), [review]);
-  assert.equal(pendingCount(render(scope)),'—');
+  assert.equal(pendingCount(render(scope)),'1');
+  delete unknown.can_appeal;
+  assert.deepEqual(records({appeal:'pending'}), []);
+  assert.equal(pendingCount(render(view(shops,'health'))),'—');
 });
 
-test('70, 77: incomplete records cannot establish a zero or an exact pending count', () => {
+test('70, 77: incomplete records cannot establish a zero and still expose known pending cases', () => {
   for (const reason of ['partial', 'truncated', 'unknown label']) {
     const known = {record_id:'1', appeal_status_label:'申诉成功'};
     const store = site('1', 'TH', [known]);
@@ -142,7 +146,8 @@ test('70, 77: incomplete records cannot establish a zero or an exact pending cou
     Object.assign(known, {appeal_status_label:'未申诉', can_appeal:true, appeal_deadline:now + day});
     assert.match(health(), /已知待处理 1/, reason);
     const pending = view([store], 'violations', {appeal:'pending'});
-    assert.equal(pendingCount(render(pending)),'—',reason);
+    assert.equal(pendingCount(render(pending)),'1',reason);
+    assert.match(render(pending), /部分记录或申诉状态待核对/, reason);
     assert.deepEqual(pending.rows.map(row => row.record), [known], reason);
     assert.equal(pending.metrics.due3.length, 1, reason);
     assert.equal(pending.metrics.due30.length, 1, reason);

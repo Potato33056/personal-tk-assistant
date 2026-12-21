@@ -286,6 +286,7 @@ function cleanSnapshot(payload, observedAt, {fragment = false} = {}) {
     ...(['violations','reviews'].includes(type) && source[type]?.requestFailed===true ? {requestFailed:true,complete:false} : {}),
     error: String(source[type]?.error || '').slice(0, 400),
     ...(Number.isSafeInteger(source[type]?.pages) ? {pages: source[type].pages} : {}),
+    ...(type==='reviews' && Number.isSafeInteger(source.reviews?.cutoffTime) && source.reviews.cutoffTime>0 ? {cutoffTime:source.reviews.cutoffTime} : {}),
     ...(Number.isSafeInteger(source[type]?.total) ? {total: source[type].total} : {})
   }]));
   const select = (type, identifier) => {
@@ -310,9 +311,13 @@ function cleanSnapshot(payload, observedAt, {fragment = false} = {}) {
   const stats = rawStats && Object.fromEntries(
     ['total', 'service', 'product', 'other'].flatMap(key => ['count', 'rate'].map(field => {
       const k = key + '_' + field;
-      return [k, Number.isFinite(rawStats[k]) ? rawStats[k] : null];
+      const n=rawStats[k];
+      return [k, n>=0 && (field==='count'?Number.isSafeInteger(n):Number.isFinite(n)&&n<=1) ? n : null];
     }))
   );
+  if(stats)for(const key of ['stats_start_time','stats_end_time','violation_count']){
+    if(Number.isSafeInteger(rawStats[key]) && rawStats[key]>=0)stats[key]=rawStats[key];
+  }
   const snapshot = operationsSnapshot({finishedAt: observedAt, shop: {
     ...(Object.hasOwn(source, 'shop_status') ? {shop_status: source.shop_status} : {}),
     recent_records: select('violations', 'record_id'),
@@ -322,7 +327,8 @@ function cleanSnapshot(payload, observedAt, {fragment = false} = {}) {
     positive_review_count: source.reviews?.positive_review_count,
     health_score: Number.isFinite(score) ? score : null,
     negative_review_stats: stats || null
-  }, readStatus: {...status, score: status.score.complete, stats: status.stats.complete}});
+  }, readStatus: {...status, score: status.score.complete && Number.isFinite(score) && score>=0,
+    stats: status.stats.complete && !!stats && Object.entries(stats).some(([key,n])=>!key.startsWith('stats_') && n!=null)}});
   if (!snapshot.violations.records) snapshot.violations.complete = false;
   if (!snapshot.reviews.records) snapshot.reviews.complete = false;
   snapshot.score.error = status.score.error;
@@ -479,7 +485,7 @@ export async function createOperationsService({db, webOrigin, username, password
   });
   // Older service bundles omit the plugin's region labels and suggestion renderer.
   for (const [name,fallback] of [
-    ['shop-health-model.js','export const healthCountryName = code => code; export const healthSyncTime = () => null;'],
+    ['shop-health-model.js','export const healthCountryName = code => code; export const healthSyncTime = () => null; export const lowHealthScore = () => null;'],
     ['shop-health-suggestion.js','export const suggestionContent = (node,text) => { node.textContent = text || "暂无建议内容"; };']
   ]) {
     const data = await readFile(new URL('../src/' + name, import.meta.url)).catch(error => {

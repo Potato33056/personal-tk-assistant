@@ -24,6 +24,6 @@ export function hasPaymentTime(row) {
     (!Object.hasOwn(row,'payment_status') || row.payment_status===20);
 }
 export function paymentLabel(row,now) {
-  if (row.payment_status!=null && row.payment_status!==20) return '未到账';
-  return hasPaymentTime(row) && row.paid_at<=now ? '已到账' : '待核对';
+  if (row.payment_status!=null && row.payment_status!==20) return '未确认付款';
+  return hasPaymentTime(row) && row.paid_at<=now ? '付款成功' : '待核对';
 }

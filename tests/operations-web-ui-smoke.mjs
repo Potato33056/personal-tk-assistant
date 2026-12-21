@@ -30,7 +30,7 @@ function violation(title, reason, days, extra = {}) {
 
 function review(text, age, isReplied, extra = {}) {
   return {review_id: duplicateReview, review_text: text, review_time: now - age * day,
-    star_level: 2, is_replied: isReplied, reply_text: isReplied ? '已处理模拟反馈' : '',
+    star_level: 2, is_replied: isReplied, can_reply: !isReplied, reply_text: isReplied ? '已处理模拟反馈' : '',
     product_name: '模拟水杯', sku_specification: '海蓝 / 350 ml', ...extra};
 }
 
@@ -408,7 +408,7 @@ try {
   await capture('mobile-menu-health-390');
   await open('/tk');
   await page.setViewportSize({width:1440,height:900});
-  checks.push('1024 及以下左侧菜单与同步说明，访客 13 页和货盘，390 像素首屏五条待办，点遮罩、按 Esc、键盘和跨页收起');
+  checks.push('1024 及以下左侧菜单与同步说明，访客 13 页和货盘，390 像素首屏三条待办，点遮罩、按 Esc、键盘和跨页收起');
   const overviewWidth=async (w,layout,expected)=>{
     await page.setViewportSize({width:w,height:w>2000?1306:900});
     await overflow('overview-'+layout,w);
@@ -418,9 +418,9 @@ try {
     await page.mouse.move(1,1);
     await capture('overview-'+layout+'-'+w);
   };
-  assert.equal(await el('.overview-task').count(),5);
-  assert.deepEqual(await el('.overview-cards').first().locator('strong').allTextContents(),['7','4','1','3']);
-  assert.deepEqual(await el('.overview-cards').last().locator('strong').allTextContents(),['15','5','12','12']);
+  assert.equal(await el('.overview-task').count(),3);
+  assert.deepEqual(await el('.overview-cards').first().locator('strong').allTextContents(),['7','5','1','1']);
+  assert.deepEqual(await el('.overview-cards').last().locator('strong').allTextContents(),['12','5','12','12']);
   const riskCard=el('.overview a[href="/tk/products"]');
   assert.match(await riskCard.locator('small').innerText(),/已下架 4 件 · 已检测 219 件 · 在售中已判罚 7 件/);
   await riskCard.click();
@@ -916,7 +916,7 @@ try {
   checks.push('选品、广告及自动规则未登录不产生示例或授权请求，货盘仅保留外链');
   await open('/tk');
   await el('.overview a[href="/tk/shops?tag=normal"]').click();
-  assert.equal(await el('[data-ops-shop]').count(),4);
+  assert.equal(await el('[data-ops-shop]').count(),5);
   await page.goBack();
   await el('.overview a[href="/tk/shops?tag=second_review"]').click();
   assert.equal(await el('[data-ops-shop]').count(),1);
@@ -1141,7 +1141,7 @@ try {
     const reply=filters('unreplied');
     const overview=el('.metrics-health strong');
     assert.deepEqual(defaultHealth,['demo-SG','demo-US','demo-MY','demo-TH','demo-PH','demo-VN','demo-ID']);
-    assert.deepEqual(await overview.allTextContents(),['42','15','5','4','18','1']);
+    assert.deepEqual(await overview.allTextContents(),['42','12','5','4','18','1']);
     assert.match(await el('.web-records tbody tr').first().locator('td').nth(5).innerText(),/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
     await hidden(healthOptions);
     assert.equal(await moreHealth.getAttribute('aria-expanded'),'false');
@@ -1150,7 +1150,7 @@ try {
     await capture('health-filters');
     await reply.check();
     await chooseShop('demo-US');
-    assert.deepEqual(await overview.allTextContents(),['6','2','0','0','1','0']);
+    assert.deepEqual(await overview.allTextContents(),['6','1','0','0','1','0']);
     await group.last().click();
     assert.deepEqual(await group.allTextContents(),['全部店铺 1','有严重违规 0']);
     assert.deepEqual(await overview.allTextContents(),Array(6).fill('0'));
@@ -1247,7 +1247,7 @@ try {
   assert.equal(await el('[data-ops-health]').count(),7);
   assert.match(await reviewCard.innerText(),/差评率 3\.4%/);
   await el('[data-quick-filter=kind][value=severe]').click();
-  assert.deepEqual(await el('.metrics-health strong').allTextContents(),['21','7','5','2','13','1']);
+  assert.deepEqual(await el('.metrics-health strong').allTextContents(),['21','5','5','2','13','1']);
   assert.match(await reviewCard.innerText(),/差评率 6\.5%/);
   assert.equal(await el('.web-records .web-pill').filter({hasText:'已封店'}).count(),1);
   await capture('health-severe');
@@ -1256,7 +1256,7 @@ try {
   await el('[data-quick-filter=kind][value=""]').click();
   await form.locator('[name=unreplied]').check();
   assert.equal(await el('[data-ops-health]').count(),6);
-  assert.deepEqual(await el('.metrics-health strong').allTextContents(),['40','15','5','4','18','1']);
+  assert.deepEqual(await el('.metrics-health strong').allTextContents(),['40','12','5','4','18','1']);
   assert.match(await reviewCard.innerText(),/差评率 3\.7%/);
   assert.deepEqual(await el('[data-quick-filter=kind]').allTextContents(),['全部店铺 6','有严重违规 3']);
   await chooseShop('demo-TH');
@@ -1272,7 +1272,7 @@ try {
   await el('.ops-metrics a').first().click();
   await expectPath('/tk/violations',{shop:'demo-TH'});
   assert.equal(await el('[data-ops-record]').count(),10);
-  assert.deepEqual(await el('.ops-metrics strong').allTextContents(),['42','15','5','4']);
+  assert.deepEqual(await el('.ops-metrics strong').allTextContents(),['42','12','5','4']);
   await appearance('theme').selectOption('dark');
   await appearance('density').selectOption('compact');
   await page.setViewportSize({width:320,height:640});
@@ -1542,26 +1542,26 @@ try {
   assert.equal(await moneyRows.count(),7);
   assert.deepEqual(await figures(),['¥12,194.00','8','1','1']);
   const demoFrozen=el('.money-currencies [data-money-tip]');
-  assert.equal(await demoFrozen.innerText(),'90.00');
+  assert.equal(await demoFrozen.innerText(),'30.00');
   await demoFrozen.hover();
   await assertTipFits();
-  assert.match(await tips.innerText(),/冻结合计按封店余额统计，共 90\.00 美金。各店冻结明细合计 120\.00 美金/);
+  assert.match(await tips.innerText(),/封店余额 90\.00 美金。各店冻结明细合计 30\.00 美金/);
   await page.keyboard.press('Escape');
   await hidden(tips);
   await page.mouse.move(1,1);
-  for(const [closed,count,amount] of [['yes',1,'90.00'],['no',6,'30.00']]){
+  for(const [closed,count,amounts] of [['yes',1,[]],['no',6,['30.00']]]){
     await moneyFilter('closed').selectOption(closed);
     assert.equal(await moneyRows.count(),count);
-    assert.equal(await demoFrozen.innerText(),'90.00');
+    assert.equal(await demoFrozen.innerText(),'30.00');
     const cells=await moneyRows.locator('td:nth-child(5)').allInnerTexts();
-    assert.deepEqual(cells.map(s=>s.split('\n')[0]).filter(s=>s!=='0.00'),[amount]);
+    assert.deepEqual(cells.map(s=>s.split('\n')[0]).filter(s=>s!=='0.00'),amounts);
   }
   await moneyFilter('closed').selectOption('');
   await demoFrozen.focus();
   await demoFrozen.press('Shift+Tab');
   await page.keyboard.press('Tab');
   await assertTipFits();
-  assert.match(await tips.innerText(),/冻结合计按封店余额统计，共 90\.00 美金/);
+  assert.match(await tips.innerText(),/封店余额 90\.00 美金/);
   await page.keyboard.press('Escape');
   await hidden(tips);
   assert.equal(await demoFrozen.evaluate(node=>node===document.activeElement),true);
@@ -1590,7 +1590,7 @@ try {
   },'.money-stores ');
   const frozenHeader=el('.money-stores [data-sort=frozen]');
   await frozenHeader.click();
-  assert.equal((await moneySites())[0],'demo-VN');
+  assert.equal((await moneySites())[0],'demo-PH');
   await groupColumn.click();
   assert.match(await groupColumn.getAttribute('aria-label'),/恢复默认顺序/);
   await groupColumn.click();
@@ -1869,7 +1869,7 @@ try {
         await sample.setViewportSize({width:390,height:760});
         await sample.locator('.money-currencies [data-money-tip]').tap();
         await tip.waitFor();
-        assert.match(await tip.innerText(),/冻结明细合计 120\.00 美金/);
+        assert.match(await tip.innerText(),/冻结明细合计 30\.00 美金/);
         const rect=await tip.boundingBox();
         assert.ok(rect.x>=0 && rect.y>=0 && rect.x+rect.width<=390 && rect.y+rect.height<=760);
         await picture('deposits-frozen-touch-390');
@@ -1937,7 +1937,7 @@ try {
     const receipts=sample.locator('.money-inline tbody tr');
     assert.equal(await receipts.count(),11);
     assert.deepEqual(await receipts.first().locator('td').allTextContents(),
-      ['2026-12-12 23:54','P-GB-0','已到账','4,459.87 人民币','498.87 英镑','8.940000']);
+      ['2026-12-12 23:54','P-GB-0','付款成功','4,459.87 人民币','498.87 英镑','8.940000']);
     await gb.tap();
     assert.equal(await receipts.count(),0);
     await sample.locator('[data-ops-shop="demo-GB"]').tap();
@@ -2020,26 +2020,26 @@ try {
   await expectPath('/tk/shops', {tag:'order_limited'});
   assert.equal(await filters('tag').inputValue(), 'order_limited');
   const demoSites = () => el('[data-ops-shop]').evaluateAll(nodes => nodes.map(node => node.dataset.opsShop).sort());
-  assert.deepEqual(await demoSites(), ['demo-MY','demo-PH']);
+  assert.deepEqual(await demoSites(), ['demo-PH']);
   await appearance('theme').selectOption('system');
   for (const colorScheme of ['light','dark']) {
     await page.emulateMedia({colorScheme});
     await el('html[data-xg-theme='+colorScheme+']').waitFor({state:'attached'});
     assert.equal(await filters('tag').inputValue(), 'order_limited');
-    assert.deepEqual(await demoSites(), ['demo-MY','demo-PH']);
+    assert.deepEqual(await demoSites(), ['demo-PH']);
   }
   await resetFilters();
   await shown(el('[data-ops-shop=demo-TH]'));
   assert.equal((await demoSites()).length, 7);
   assert.match(await el('.web-links-total').innerText(), /265.*7\s*\/\s*7/);
-  assert.deepEqual(await el('.metrics-shops strong').allTextContents(),['7','265','7','3']);
+  assert.deepEqual(await el('.metrics-shops strong').allTextContents(),['7','265','7','2']);
   await filters('tag').selectOption('novice');
   await submitFilters();
   assert.deepEqual(await demoSites(),['demo-ID','demo-MY']);
-  assert.match(await el('.web-records').innerText(),/每日限单 200/);
+  assert.match(await el('.web-records').innerText(),/每日上限 200/);
   const shopTip=el('.web-shop-tip[role=tooltip]');
   const shopBadge=(region,tag)=>el('tr:has([data-ops-shop="demo-'+region+'"]) [data-shop-tip]').filter({hasText:tag});
-  await shopBadge('ID','每日限单').click();
+  await shopBadge('ID','每日上限').click();
   await shown(shopTip);
   assert.equal(await shopTip.innerText(),'成长额度 · 每日上限 200 单');
   await page.keyboard.press('Escape');
@@ -2075,13 +2075,13 @@ try {
   await shown(shopTip);
   assert.match(await shopTip.innerText(),/^V-PH-\d+ · 未申诉$/);
   await capture('shop-review-cause-light');
-  await shopBadge('PH','限单提示').hover();
+  await shopBadge('PH','限单记录').hover();
   await shown(shopTip);
-  assert.match(await shopTip.innerText(),/^违规记录中的订单限制\nV-PH-\d+ · 未申诉$/);
+  assert.match(await shopTip.innerText(),/^V-PH-\d+ · 未申诉$/);
   await el('[data-shelf-tab="1"]').click();
   await hidden(shopTip);
   assert.deepEqual(await demoSites(),['demo-GB']);
-  assert.deepEqual(await el('.metrics-shops strong').allTextContents(),['7','265','7','3']);
+  assert.deepEqual(await el('.metrics-shops strong').allTextContents(),['7','265','7','2']);
   assert.match(await el('.web-links-total').innerText(),/133.*1\s*\/\s*1/);
   const shelfTime=shopBadge('GB','已搁置');
   await shelfTime.hover();
@@ -2129,7 +2129,7 @@ try {
   assert.equal(state.requests.length, beforeSummary);
   await appearance('theme').selectOption('light');
   await appearance('density').selectOption('standard');
-  checks.push('限单 MY、PH 和新手 MY、ID 分开，管理四卡 7/265/7/3。主题、密度和筛选不触发业务请求');
+  checks.push('二审限单记录 PH 和新手 MY、ID 分开，管理四卡 7/265/7/2。主题、密度和筛选不触发业务请求');
   await open('/tk/shops');
   assert.equal(await el('[data-shelf-site]').count(),0);
   const shopOrder=()=>el('.web-records [data-ops-shop]').evaluateAll(ns=>ns.map(n=>n.dataset.opsShop));
@@ -2163,13 +2163,13 @@ try {
     await appearance('theme').selectOption('dark');
     await capture('shops-details-dark');
     await filters('keyword').fill('草稿');
-    for(const [tag,count] of [['normal',4],['graduated',5],['novice',2],['order_limited',2],['second_review',1],['banned',1],['accu',1],['attention',3],['',7]]){
+    for(const [tag,count] of [['normal',5],['graduated',5],['novice',2],['order_limited',1],['second_review',1],['banned',1],['accu',1],['attention',2],['',7]]){
       await filters('tag').selectOption(tag);
       assert.equal((await shopOrder()).length,count,tag);
       assert.equal(await filters('keyword').inputValue(),'草稿');
       assert.equal(appliedKeyword(),null);
       assert.equal((await columns()).length,14);
-      assert.deepEqual(await el('.metrics-shops strong').allTextContents(),['7','265','7','3']);
+      assert.deepEqual(await el('.metrics-shops strong').allTextContents(),['7','265','7','2']);
     }
     await details.uncheck();
     await filters('region').selectOption('US');
@@ -2215,9 +2215,10 @@ try {
   });
   checks.push('店铺、健康、保证金恢复默认顺序，汇总和列表分开。流水和退款分别记住排序，展开多家回款后可逐店收起');
   await open('/tk');
-  await el('.web-shortcuts a[href="/tk/health?sort=health_asc"]').click();
-  await expectPath('/tk/health', {sort: 'health_asc'});
-  assert.equal(await el('[data-ops-health]').first().getAttribute('data-ops-health'), 'demo-VN');
+  await el('.web-shortcuts a[href="/tk/health?kind=low&sort=health_asc"]').click();
+  await expectPath('/tk/health', {kind:'low',sort: 'health_asc'});
+  assert.equal(await el('[data-ops-health]').count(),1);
+  assert.equal(await el('[data-ops-health]').first().getAttribute('data-ops-health'), 'demo-TH');
   await page.goBack();
   await el('.web-shortcuts a[href="/tk/violations?days=7"]').click();
   await expectPath('/tk/violations', {days: '7'});
@@ -2306,10 +2307,10 @@ try {
 
   await open('/tk/violations');
   const pendingDemo = workspace.locator('a.ops-stat').filter({has: page.getByText('待处理违规', {exact: true})});
-  assert.equal(await pendingDemo.locator('strong').innerText(), '15');
+  assert.equal(await pendingDemo.locator('strong').innerText(), '12');
   await pendingDemo.click();
   await expectPath('/tk/violations', {appeal: 'pending'});
-  assert.equal(await demoRecords.count(), 15);
+  assert.equal(await demoRecords.count(), 12);
   {
     const destinations=['violations','health','deposits','funds','products','shops'];
     const labels=['违规记录','健康分与差评','保证金','在途资金与回款','侵权商品','店铺管理'];
@@ -2393,7 +2394,7 @@ try {
   assert.deepEqual(posts(), beforeDemo);
   assert.deepEqual(state.shops, []);
   assert.equal(state.enabled, false);
-  checks.push('演示中的 12／4 条申诉、15 条待处理违规和涉及六店的 18 条未回复可按页查看，弹窗标示演示且无写入');
+  checks.push('演示中的 12／4 条申诉、12 条待处理违规和涉及六店的 18 条待回复可按页查看，弹窗标示演示且无写入');
 
   await el('#guest-login').click();
   await shown(el('#login'));
@@ -2504,8 +2505,20 @@ try {
   assert.equal(state.enabled, true);
   checks.push('健康开关请求失败时保留关闭，刷新确认后请求成功');
 
+  state.shops=[shop('申诉时限验证','TH',duplicateSeller,300,{
+    violations:[violation('申诉时限','模拟截止',0,{appeal_deadline:now+300})]
+  })];
+  await refresh();
+  await shown(el('.overview-task.urgent'));
+  const requestsAtDeadline=state.requests.length;
+  await page.evaluate(t=>{Date.now=()=>t;},now+300);
+  await hidden(el('.overview-task'));
+  assert.equal(state.requests.length,requestsAtDeadline);
+  await page.evaluate(t=>{Date.now=()=>t;},now);
+  checks.push('页面保持打开，申诉到期自动移出待办，未额外请求数据');
+
   // Use independently synced account fields, without any sample flags.
-  const reviewTag={record_id:duplicateViolation,label_code:'RiskControl_GroupControl_GroupRisk_L2_01',appeal_status:1};
+  const reviewTag={record_id:duplicateViolation,label_code:'RiskControl_GroupControl_GroupRisk_L2_01',appeal_status:1,order_limited:true};
   const labelled=(region,stage,cap,cases)=>({
     ...shop('经营验证 '+region,region,duplicateSeller,90),
     summary:{
@@ -2518,17 +2531,19 @@ try {
   const writesBeforeLabels=posts().length;
   await refresh();
   await hidden(demoGuide);
-  const reminder=el('.overview-tasks a[href="/tk/shops?tag=order_limited"]');
-  assert.match(await reminder.innerText(),/2 家店有限单提示，2 家处于新手期/);
+  assert.equal(await el('.overview-task').count(),0);
+  assert.match(await el('.overview-sync a[href="/tk/shops?tag=novice"]').innerText(),/2 家店处于新手期/);
+  const reminder=el('.overview-sync a[href="/tk/shops?tag=order_limited"]');
+  assert.match(await reminder.innerText(),/1 家店有二审限单记录/);
   await reminder.click();
   await expectPath('/tk/shops',{tag:'order_limited'});
   const displayedSites=async()=>el('[data-ops-shop]').evaluateAll(nodes=>nodes.map(n=>n.innerText).sort());
-  assert.equal((await displayedSites()).length,2);
+  assert.equal((await displayedSites()).length,1);
   assert.match(await el('.web-records').innerText(),/二审提示/);
-  assert.match(await el('.web-records').innerText(),/限单提示/);
+  assert.match(await el('.web-records').innerText(),/限单记录/);
   assert.doesNotMatch(await el('.web-records').innerText(),/上限代码 -1|每日上限 200/);
-  assert.deepEqual(await el('.metrics-shops strong').allTextContents(),['3','—','3','2']);
-  for(const [tag,expected] of [['limit_records',['ID','MY']],['normal',['ID']],['second_review',['PH']]]){
+  assert.deepEqual(await el('.metrics-shops strong').allTextContents(),['3','—','3','1']);
+  for(const [tag,expected] of [['limit_records',['ID','MY','PH']],['normal',['ID','MY']],['second_review',['PH']]]){
     await filters('tag').selectOption(tag);
     await submitFilters();
     assert.deepEqual((await displayedSites()).map(text=>text.match(/经营验证 (MY|ID|PH)/)?.[1]).sort(),expected);
@@ -2538,7 +2553,7 @@ try {
   await refresh();
   assert.equal(await el('[data-ops-shop]').count(),0);
   assert.equal(await filters('tag').inputValue(),'second_review');
-  assert.equal((await el('.metrics-shops strong').allTextContents())[3],'1');
+  assert.equal((await el('.metrics-shops strong').allTextContents())[3],'0');
   assert.equal(posts().length,writesBeforeLabels);
   checks.push('同卖家三站按成长、每日额度和二审号分别打标，200 单正常，申诉成功刷新后撤销二审和关联限单，没有写操作');
   const multiPenalty='Product listing suspended；AHR 违规分：7 分；违规分：1 分；资金冻结';
@@ -2600,7 +2615,8 @@ try {
   await hidden(demoGuide);
   assert.equal(await demoToggle.count(), 0);
   await shown(violationsCard);
-  assert.equal(await violationsCard.locator('strong').innerText(), '3');
+  assert.equal(await violationsCard.locator('strong').innerText(), '2');
+  assert.match(await el('.overview-sync').innerText(),/读取失败或不完整/);
   assert.equal(await reviewsCard.locator('strong').innerText(), '2');
   await shown(el('[data-ops-due="3"]'));
   await captureLayouts('home');
@@ -2720,6 +2736,10 @@ try {
   checks.push('店铺独立分页、组合筛选与重置，店铺菜单可以按复合店铺标识打开同号违规');
 
   await open('/tk');
+  // The saved MX history becomes actionable only after a successful new read.
+  Object.assign(second.snapshot.violations,{attempt:'complete',observedAt:now});
+  await refresh();
+  assert.equal(await violationsCard.locator('strong').innerText(),'3');
   await violationsCard.click();
   await expectPath('/tk/violations', {dueDays: '30', sort: 'deadline'});
   await shown(record(first));
@@ -3019,7 +3039,7 @@ try {
   state.shops=[first,waiting,stale];
   await open('/tk');
   await refresh();
-  const ageLink=age=>el('.overview-tasks a[href="/tk/shops?sync='+age+'"]');
+  const ageLink=age=>el('.overview-sync a[href="/tk/shops?sync='+age+'"]');
   await shown(ageLink('stale'));
   await shown(ageLink('never'));
   await ageLink('stale').click();

@@ -244,7 +244,8 @@ export function applyIdenticalWarnings(products,prints) {
 
 // Keep the owner's model assessments distinct from platform findings.
 async function inventory(db,{summary=false,full=false,includeRemarks=false,source}={}) {
-  const {rows:sites}=await db.query(`SELECT s.shop_key AS key,s.region, r.last_complete,r.completed_at,
+  const {rows:sites}=await db.query(`SELECT s.shop_key AS key,s.region,r.last_complete,r.completed_at,r.expected,
+    ${summary?'(SELECT count(*)::integer FROM operations_products p WHERE p.shop_key=s.shop_key AND NOT p.removed) AS present,':''}
     ${includeRemarks?'s.web_remark,':''}
     NOT EXISTS(SELECT 1 FROM operations_binding_sites l JOIN operations_bindings g USING(binding_key)
       WHERE l.shop_key=s.shop_key AND NOT g.revoked AND NOT g.shelved) AS shelved,
@@ -319,26 +320,29 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false,sourc
     return product;
   }),prints);
   const counts=new Map();
-  for(const p of products)if(p.catalog&&!p.removed)counts.set(p.key,(counts.get(p.key)||0)+1);
-  return {products,sites:sites.map(s=>({key:s.key,active:s.last_complete?(counts.get(s.key)||0):null,
-    ...(s.web_remark?{remark:s.web_remark}:{}),
-    ...(s.shelved?{shelved:true}:{}),
-    completedAt:Number(s.last_complete)||null,incomplete:!!s.started_at&&!s.completed_at&&!s.cancelled,tooMany:s.quantity>9999}))};
+  for(const p of products)if(p.catalog&&p.removed===false)counts.set(p.key,(counts.get(p.key)||0)+1);
+  return {products,sites:sites.map(s=>{
+    const active=s.last_complete?(s.present??counts.get(s.key)??0):null;
+    const incomplete=!!s.started_at&&!s.completed_at&&!s.cancelled || active!=null &&
+      (active!==s.expected || s.quantity!=null&&active!==s.quantity);
+    return {key:s.key,active,...(s.web_remark?{remark:s.web_remark}:{}),...(s.shelved?{shelved:true}:{}),
+      completedAt:Number(s.last_complete)||null,incomplete,tooMany:s.quantity>9999};
+  })};
 }
 
 export async function webRiskCounts(db,visible,source) {
   const {products,sites}=await inventory(db,{summary:true,source});
-  const completed=new Map(sites.map(s=>[s.key,s.completedAt]));
-  for(const shop of visible)if(completed.get(shop.key))shop.productSyncedAt=completed.get(shop.key);
+  const byKey=new Map(sites.map(s=>[s.key,s]));
   const grouped=new Map();
   for(const p of products) {
     if(!grouped.has(p.key))grouped.set(p.key,[]);
     grouped.get(p.key).push(p);
   }
-  for(const shop of visible)if(grouped.has(shop.key)){
-    const site=grouped.get(shop.key);
-    const {live,penalized,removed,detected}=riskTotals(site);
-    if(live!=null||detected!=null)shop.productRisk={live,penalized,removed,detected};
+  for(const shop of visible)if(byKey.has(shop.key)){
+    const meta=byKey.get(shop.key),site=grouped.get(shop.key)??[];
+    if(meta.completedAt)shop.productSyncedAt=meta.completedAt;
+    const {live,penalized,removed,detected,coverage}=riskTotals(site,null,[meta],true);
+    if(live!=null||removed!=null||detected!=null||meta.completedAt)shop.productRisk={live,penalized,removed,detected,coverage};
     const references=[];
     const linked=penaltyProductsFor(shop,site.flatMap(p=>p.ticketLinks?.length?[...p.ticketLinks,p]:[p]),{references});
     if(references.length)shop.penaltyReferences=references;

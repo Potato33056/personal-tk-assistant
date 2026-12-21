@@ -80,7 +80,7 @@ export function demoShops(now) {
     const violations = demoViolations(region,now);
     const reviews = rows.map(([star,created],n) => ({
       review_id:'R-' + region + '-' + n, review_time:created(now), star_level:star,
-      is_replied:n >= unread, product_name:'便携水杯', product_id:'P-' + region + '-' + n,
+      is_replied:n >= unread, can_reply:n < unread, product_name:'便携水杯', product_id:'P-' + region + '-' + n,
       sku_specification:n % 2 ? '浅蓝 / 350 ml' : '青绿 / 480 ml',
       sampleImages:{main:4,photos:n % 3 === 0 ? [8,9] : []},
       review_text:n % 2 ? '收到的颜色与图片不同。' : '杯盖有划痕。',

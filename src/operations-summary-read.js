@@ -233,6 +233,7 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
     value = normalizeSps(release, beta, page.searchParams.get('preview') === '1');
   } else if (group === 'health') {
     const score = await readSummaryHealthPart(shop, 'score', async () => normalizeHealthScore(await request()), owner);
+    if(!Number.isFinite(score?.score) || score.score<0)throw new Error('未取得有效健康分。');
     return {health_score: score.score};
   } else {
     const readPage = async paging => {

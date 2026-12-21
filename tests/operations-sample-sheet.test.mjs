@@ -162,7 +162,7 @@ test('153: payment-only, skipped, retained and failed reads preserve independent
   const one={observedAt:now,value:{funds:{statement_error:'failed',payouts_since:now-60*86400000,
     payouts:[{paid_at:at,amount:'2.0000',currency:'CNY'}]}}};
   const payment=await sheet(one);
-  assert.match(payment,/"摘要同步（北京）","回款同步（北京）","数据提示"/);
+  assert.match(payment,/"最近付款成功（北京）","摘要同步（北京）","回款同步（北京）","数据提示"/);
   assert.match(payment,/"CNY","2.00","2026-12-17 15:00","—","2026-12-17 16:00","摘要未读全"/);
   assert.doesNotMatch(payment,/未同步|沿用上次/);
   const skipped=await sheet({observedAt:now,value:{funds:{statement,payouts_error:'skipped'}}});

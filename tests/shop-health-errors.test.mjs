@@ -7,7 +7,7 @@ const seller = {sellerId:'123', region:'TH', bindingKey:'seller-123'};
 const responses = {
   violations:{records:[{record_id:'1234567891234567890'}], total:1},
   score:{score:0},
-  reviews:{list:[{review_id:'abc', star_level:1}], total:1},
+  reviews:{list:[{review_id:'abc', star_level:1, review_time:Date.now()}], total:1},
   stats:{segments:[{timed_stats:[{stats:{negative_review_core_total_rate:0}}]}]}
 };
 const ok = data => ({ok:true, status:200, text:JSON.stringify({code:0, data})});
@@ -84,7 +84,7 @@ test('52: missing optional statistics and an explicit unknown score do not imply
   const {calls, read} = fixture();
   const result = await read({score:ok({score:'--'}), stats:ok({segments:[]})});
   assert.deepEqual(calls, allRequests);
-  assert.equal(result.readStatus.score, true);
+  assert.equal(result.readStatus.score, false);
   assert.equal(result.shop.health_score, null);
   assert.equal(result.readStatus.stats, false);
   assert.equal(result.shop.negative_review_stats, null);

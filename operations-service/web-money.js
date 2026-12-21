@@ -1,4 +1,5 @@
 import {operatingStatus} from './web-metrics.js';
+import {currentReading} from '../src/operations-model.js';
 import {financeReadRef, flowStatus, hasPaymentTime, sameFinanceRead, withdrawalType} from './web-finance-status.js';
 
 // Money is a signed integer in 1/10000 of the original currency. Conversion is
@@ -19,6 +20,7 @@ export function money(value, digits = 2) {
   if (value == null) return '—';
   const base = 10n ** BigInt(digits);
   const scaled = round(value,10000n/base);
+  if (!scaled && value && digits < 4) return money(value,4);
   const abs = scaled < 0n ? -scaled : scaled;
   return (scaled < 0n ? '−' : '') + (abs/base).toLocaleString('en-US') +
     (digits ? '.' + String(abs%base).padStart(digits,'0') : '');
@@ -70,12 +72,17 @@ function valuation(items,rates) {
   return {sum,missing:[...missing].sort(),used:[...used].sort()};
 }
 function paymentValuation(rows,key,rates) {
-  const values=rows.map(row=>row[key]);
-  const result=valuation(values.flatMap(month=>[...month.currencies]),rates);
+  const values=rows.map(row=>row[key]).filter(month=>month.count!=null);
+  // Quote each currency subtotal once, independent of the number of shops or payments.
+  const totals=new Map();
+  for(const {currencies} of values)for(const [currency,amount] of currencies) {
+    totals.set(currency,(totals.get(currency)??0n)+amount);
+  }
+  const result=valuation(totals,rates);
   // An empty, covered month is genuine zero. An unpriced payment or
   // unavailable window must never turn into an apparent zero payment.
   if (values.some(month=>month.incomplete)) result.sum=null;
-  else if(values.length && values.every(month=>!month.count)) result.sum=0n;
+  else if(values.length && values.every(month=>!month.count) && values.length===rows.length) result.sum=0n;
   return result;
 }
 export function months(now) {
@@ -151,6 +158,7 @@ export function financeSyncInfo(row) {
   // The website receives only withdrawal rows from the deposit ledger.
   const flowAt=Array.isArray(data.withdrawals??data.deposit_flows)?observed.deposit_flows??entry.observedAt:null;
   if(entry.failedAt)notices.push('读取失败，沿用上次');
+  if(data.funds?.payout_dates_incomplete)notices.push('回款状态或时间待核对');
   for(const [value,key,field,label] of [[account,'flows_error','deposit_flows','流水'],[account,'refunds_error','deposit_refunds','退款'],
     [data.funds,'statement_error','statement','摘要'],[data.funds,'payouts_error','payouts','回款']]) {
     if(observed[field])notices.push(label+'沿用上次');
@@ -159,28 +167,32 @@ export function financeSyncInfo(row) {
   return {synced,payoutAt,flowAt,notices};
 }
 
-export function depositRow(shop,rates) {
+export function depositRow(shop,rates,now) {
   const entry = shop.summary?.deposit, value = entry?.value;
   const account = value?.deposit_account;
   const balance = units(value?.deposit_balance), currency = value?.deposit_currency;
   const status = operatingStatus(shop);
   const payable = units(account?.margin_payable_amount);
-  const shortage = account?.opened === true && account.enough === false;
-  // Payable is already the outstanding amount. The platform flag is separate.
-  const due = payable > 0n ? payable : null;
+  // Keep old amounts visible but never treat a retained or stale balance as
+  // current evidence for a payment request.
+  const fresh = !!entry?.observedAt && !entry.failedAt && (now==null || currentReading(entry,now));
+  const open = fresh && account?.opened===true;
+  const shortage = open && account.enough === false;
+  const due = open && currency && payable > 0n ? payable : null;
+  const needsTopUp = shortage || due !== null;
+  const dueKnown = needsTopUp || fresh && (account?.opened===false ||
+    open && account.enough===true && payable!=null && payable<=0n);
   const hold = units(account?.margin_freeze_amount);
   const withdrawalHold = units(account?.margin_withdraw_freeze_amount);
-  // The balance and the account's available_balance have the same source.
-  // Use the strictly parsed balance, including for closed stores.
-  const frozen = status===3 ? balance :
-    status===2 && hold!=null && withdrawalHold!=null ? hold + withdrawalHold : null;
+  // A closed shop can still have a balance with no platform freeze.
+  const frozen = hold!=null && withdrawalHold!=null ? hold + withdrawalHold : null;
   const automatic=withdrawals(value,balance,entry?.fieldObservedAt?.deposit_flows);
   const markedAt=markerFor(shop)?.markedAt;
   // First freeze is a separate read-only observation. A debit, a sync time
   // and a shop closure alone do not supply it. Keep the old example field.
   const first=entry && Object.hasOwn(entry,'first_frozen_at') ? entry.first_frozen_at : account?.frozen_at;
   const frozenAt=Number.isSafeInteger(first)&&first>0&&Number.isFinite(new Date(first).getTime())?first:null;
-  return {shop, entry, account, balance, currency, payable, due, shortage, needsTopUp:shortage || due !== null,
+  return {shop, entry, account, balance, currency, payable, due, shortage, needsTopUp, dueKnown,
     hold, withdrawalHold, margin:units(account?.margin_amount),
     available:units(account?.margin_withdrawable_amount), frozen, frozenAt,
     estimate:toCny(balance,currency,rates), status, synced:entry?.observedAt,
@@ -198,28 +210,36 @@ function paidDuring(list, start, end, rates, coverage) {
   // The statement and the retained payouts can come from different months.
   // A positive observation is still useful even if the initiation window is
   // partial. No rows outside that window give no evidence for a zero.
-  const {observedAt,since,capped,now}=coverage;
-  if (!paid.length && (observedAt < start || since >= end)) return {sum:null,count:null,partial:true};
-  const partial=!!capped || since > start || (end <= now && observedAt < end-1);
+  const {observedAt,since,capped,now,incomplete}=coverage;
+  const partial=!!(capped || incomplete || !since || since > start || !observedAt ||
+    observedAt < start || (end <= now && observedAt < end-1));
+  if (!paid.length && partial) return {sum:null,count:null,partial:true};
   const currencies = new Map();
-  let estimate = 0n;
+  let missing = false;
   for (const row of paid) {
     const amount = units(row.amount);
-    const cny = row.currency ? toCny(amount,row.currency,rates) : null;
-    estimate = estimate == null || cny == null ? null : estimate + cny;
-    if (amount != null && row.currency) currencies.set(row.currency,(currencies.get(row.currency) || 0n)+amount);
+    if (amount==null || !row.currency) missing=true;
+    else currencies.set(row.currency,(currencies.get(row.currency) ?? 0n)+amount);
   }
-  return {sum:estimate, count:paid.length, currencies, partial, incomplete:paid.some(x=>!x.currency || units(x.amount)==null)};
+  let estimate = missing ? null : 0n;
+  for (const [currency,amount] of currencies) {
+    const cny = toCny(amount,currency,rates);
+    estimate = estimate == null || cny == null ? null : estimate + cny;
+  }
+  return {sum:estimate, count:paid.length, currencies, partial, incomplete:missing};
 }
 
 export function fundsRow(shop, period, rates) {
   const entry = shop.summary?.funds;
-  const {statement, payouts, payouts_since:since, payouts_capped:capped} = entry?.value?.funds || {};
+  const {statement, payouts, payouts_since:since, payouts_capped:capped,
+    payouts_error,payout_dates_incomplete} = entry?.value?.funds || {};
   const currency = statement?.currency;
   const values = ['settled','adjustment','paid','unsettled'].map(key=>units(statement?.[key+'_amount']));
   const [settled,adjustment,paid,unsettled] = values;
-  const transit = values.includes(null) ? null : settled + adjustment - paid + unsettled;
-  const coverage={since,capped,now:period.now,observedAt:entry?.fieldObservedAt?.payouts ?? entry?.observedAt};
+  const transit = !currency || values.includes(null) ? null : settled + adjustment - paid + unsettled;
+  const retainedAt=entry?.fieldObservedAt?.payouts;
+  const coverage={since,capped,now:period.now,observedAt:retainedAt ?? entry?.observedAt,
+    incomplete:payout_dates_incomplete || (payouts_error && !retainedAt)};
   const current = paidDuring(payouts,period.thisMonth,period.now+1,rates,coverage);
   const previous = paidDuring(payouts,period.lastMonth,period.thisMonth,rates,coverage);
   const latest = payouts?.filter(row=>hasPaymentTime(row) && row.paid_at <= period.now).sort((a,b)=>b.paid_at-a.paid_at)[0];
@@ -247,12 +267,14 @@ export function currencyGroups(rows,rates) {
     const known = group.filter(r=>r.synced);
     const closed = known.filter(r=>r.status===3);
     const full=group.every(r=>r.state==='unknown') ? null : group.filter(withdrawn).length;
-    const balance=sum(known,'balance'),transit=sum(known,'transit');
+    // Never add amounts across shops without a known common currency.
+    const amounts=currency ? known : [];
+    const balance=sum(amounts,'balance'),transit=sum(amounts,'transit');
     const estimate=priced(balance??transit,currency,rates);
     return {currency,count:group.length,missing:group.length-known.length,full,
-      balance,available:sum(known,'available'),frozen:sum(known,'frozen'),
-      locked:known.some(r=>![2,3].includes(r.status)) ? null : closed.length ? sum(closed,'balance') : known.length ? 0n : null,
-      transit,unsettled:sum(known,'unsettled'),estimate};
+      balance,available:sum(amounts,'available'),frozen:sum(amounts,'frozen'),
+      locked:!currency || known.some(r=>![2,3].includes(r.status)) ? null : closed.length ? sum(closed,'balance') : known.length ? 0n : null,
+      transit,unsettled:sum(amounts,'unsettled'),estimate};
   });
 }
 // Use the actual payment currency, which can differ from the statement's.
@@ -315,7 +337,7 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
   if (due) {view.shelf ||= 'active'; view.withdraw ||= 'all';}
   const size = ['50','100'].includes(view.size) ? Number(view.size) : 20;
   const period = months(now);
-  const base = shops.filter(shop=>scoped(shop,view.shelf)).map(shop=>deposit?depositRow(shop,rates):readFunds(shop,period,rates));
+  const base = shops.filter(shop=>scoped(shop,view.shelf)).map(shop=>deposit?depositRow(shop,rates,now):readFunds(shop,period,rates));
   const groups = currencyGroups(base,rates);
   const matching = base.filter(r=>{
     if (view.shop && r.shop.key!==view.shop || view.currency && r.currency!==view.currency) return false;
@@ -335,9 +357,9 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
     const order = key==='synced' ? compareNumber(key,asc) : moneyOrder(rows,key,asc,rates);
     rows.sort((a,b)=>(due ? Number(b.shortage)-Number(a.shortage) : 0) || order(a,b));
     if (['count','balance','available','frozen','full','missing'].includes(view.groupSort)) {
-      const groupKey=view.groupSort==='frozen'?'locked':view.groupSort;
+      const groupKey=view.groupSort;
       const ascending=view.groupDirection==='asc';
-      groups.sort(['locked','balance','available'].includes(groupKey) ?
+      groups.sort(['frozen','balance','available'].includes(groupKey) ?
         moneyOrder(groups,groupKey,ascending,rates) : compareNumber(groupKey,ascending));
     }
   } else {
@@ -347,16 +369,16 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
   view.index = Math.min(Math.max(1,view.index||1),pageCount);
   const visible = rows.slice((view.index-1)*size,view.index*size);
   const known = base.filter(row=>row.synced);
-  const current = deposit?[]:base.filter(r=>r.current.count!==null);
-  const previous = deposit?[]:base.filter(r=>r.previous.count!==null);
+  const payments = deposit?[]:base;
   const valuationByCard={
     estimate:valuation(groups.map(g=>[g.currency,deposit?g.balance:g.transit]),rates),
-    current:paymentValuation(current,'current',rates),previous:paymentValuation(previous,'previous',rates)
+    current:paymentValuation(payments,'current',rates),previous:paymentValuation(payments,'previous',rates)
   };
   const summary = {count:base.length,known:known.length,closed:base.filter(r=>r.status===3).length,
     withdrawn:base.filter(withdrawn).length, estimate:valuationByCard.estimate.sum,
     current:valuationByCard.current.sum,previous:valuationByCard.previous.sum,
-    paymentCoverage:current.length,previousPaymentCoverage:previous.length};
+    paymentCoverage:payments.filter(r=>r.current.count!==null).length,
+    previousPaymentCoverage:payments.filter(r=>r.previous.count!==null).length};
   return {view, shops, stores:rows.map(r=>r.shop), base, groups, rows, visible, total:rows.length, hiddenWithdrawn,
     size, pageCount, period, summary, deposit, due, now, rates, valuationByCard};
 }

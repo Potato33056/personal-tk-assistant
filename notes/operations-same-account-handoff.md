@@ -1,5 +1,18 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-auto-two-1221"></a>
+
+## 2026-12-21 · 自动同步第二阶段，本地修正待办和统计
+
+基线 `166f3df`，广州独立分支 `codex/gz-r5-local-1219`。[本地验收](ui-acceptance-checklist.md#ops-auto-two-1221)覆盖第一阶段 T01～T15。改动同时涉及扩展采集、服务校验和网页显示。广州服务、数据库及已交付 0.2.118.35 均未替换。
+
+- 大盘按可操作的申诉、可回复差评和有证据的保证金补缴列待办。状态、同步异常与业务待办分区。保留已知正数，覆盖缺失时不报平安。登录后大盘根据已有记录重算时间边界，无额外请求。跟进中的工单可以包含平台审核中的记录，不能直接当可申诉数。
+- 评价统一秒和毫秒，用原始页判断进度，按同店记录号核对重复与冲突。普通差评占比按有效窗口总数计算，商责差评率单列。健康低分判定仅用于已核实的[泰国站 AHR](https://seller-th.tiktok.com/university/essay?knowledge_id=8901265719953153&lang=en)，低于 200 计入，其余站点保留原分和可判定范围。
+- 保证金同一余额只解析一次。格式有歧义、旧值冲突、账单缺项或跨币种时不推算金额。封店余额、实际冻结和补缴分列。回款异常空页保留旧记录与原时间，窗口缺失时不补出零回款。旧版已丢失的原始字段和无法辨别的历史零值需要后续成功重读，未改历史库。
+- 沿用现有采集入口，不申请官方接口。第三阶段再处理登录与授权触发，第四阶段再拆开摘要读取和分项重试。T16～T17、外部依赖、实体机长测、历史待核任务和旧版交付记录继续保留。
+
+参考了 [React-admin 列表空态](https://github.com/marmelab/react-admin/blob/master/packages/ra-ui-materialui/src/list/ListView.tsx)、[big.js 十进制处理](https://github.com/MikeMcl/big.js/blob/main/big.js)和 [TanStack Query 分页](https://github.com/TanStack/query/blob/main/packages/query-core/src/infiniteQueryBehavior.ts)。沿用本项目的定点金额和读取逻辑，未引入依赖。
+
 <a id="ops-guest-1221"></a>
 
 ## 2026-12-21 · 广州运营网页仅向访客展示演示数据

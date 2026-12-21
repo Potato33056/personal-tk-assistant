@@ -186,7 +186,9 @@ test('100,120–122: only the same site’s current case produces a second-revie
     return storeLabels(result);
   }
   assert.equal((await readHealth(3)).normal,true);
-  assert.equal((await readHealth(1)).limited,true);
+  const outstanding=await readHealth(1);
+  assert.equal(outstanding.second,true);
+  assert.equal(outstanding.limited,false);
   assert.equal((await readHealth(6)).second,false);
 });
 
@@ -390,7 +392,7 @@ test('74/117/121: normal website, plugin and rebind project only known metrics f
     assert.deepEqual(row.summary.sps.value,{sps_score:null});
     assert.equal(row.summary.count.value.count,0);
     assert.equal(row.summary.growth.failedAt,stamp+1);
-    assert.equal(storeLabels(row).second,true);
+    assert.equal(storeLabels(row).second,null);
   }
   assert.deepEqual((await f.db.query('SELECT summary FROM operations_shops WHERE shop_key=$1',[key])).rows[0].summary,legacy);
   const unknown={...review,label_code:'old-private',order_limited:false};

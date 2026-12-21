@@ -1,5 +1,6 @@
 import {merchantApiOrigin,readMerchantIdentity} from './product-adapter.js';
 import {parseSellerJson} from './product-actions.js';
+import {operationsTimestamp} from './operations-model.js';
 import {normalizeViolationResponse,normalizeReviewResponse,normalizeNegativeReviewStats,normalizeHealthScore,currentHealthShop} from './shop-health-model.js';
 
 const queryKeys=['aid','fp','locale','language','app_name','device_platform','cookie_enabled','screen_width','screen_height','browser_language','browser_platform','browser_name','browser_version','browser_online','timezone_name'];
@@ -75,41 +76,60 @@ function pageStatus({complete, pages, total, error, requestFailed}) {
 }
 
 export async function collectShopViolations(request,{assertCurrent=async()=>{}}={}){
-  const records=[],ids=new Set();let total=0,complete=false,pages=0,error='';
+  const records=[],ids=new Set();let total=null,complete=false,pages=0,error='',inconsistent=false;
   try{
     for(let page=0;page<20;page++){
       await assertCurrent();
       const data=await request({offset:page*20});
       await assertCurrent();pages++;
       if(page===0)total=data.total;
-      let added=0;
-      for(const record of data.records)if(!record.record_id||!ids.has(record.record_id)){if(record.record_id)ids.add(record.record_id);records.push(record);added++;}
-      if(data.records.length<20||added===0){complete=records.length>=total;break;}
+      const size=data.rawCount??data.records.length,previous=records.length;
+      if(data.total!==total||size!==data.records.length||size>20)inconsistent=true;
+      for(const record of data.records){
+        const id=record.record_id?.trim();
+        if(!id||ids.has(id)){inconsistent=true;continue;}
+        ids.add(id);records.push(record);
+      }
+      if(size<20||records.length>=total&&total!=null||records.length===previous&&data.records.length){
+        complete=!inconsistent&&records.length===total;
+        break;
+      }
     }
   }catch(failure){error=pageFailure(failure);}
-  return {records:pages?records:null,total:pages?(total||records.length):null,complete,pages,error,
+  return {records:pages?records:null,total,complete,pages,error,
     ...(error ? {requestFailed:true} : {}),
-    ...(pages&&!complete&&!error?{error:'违规记录达到原版读取边界或接口重复返回，当前仅显示已读取记录。'}:{})};
+    ...(pages&&!complete&&!error?{error:'违规记录不完整或已达读取上限，仅展示已读取的记录。'}:{})};
 }
 
 export async function collectShopReviews(request,{assertCurrent=async()=>{},now=Date.now()}={}){
-  const reviews=[],ids=new Set(),cutoffTime=now-30*86400000;let total=0,complete=false,pages=0,error='';
+  const reviews=[],ids=new Set(),cutoffTime=now-30*86400000;
+  let total=null,complete=false,pages=0,error='',inconsistent=false,read=0;
   try{
     for(let page=1;page<=20;page++){
       await assertCurrent();const data=await request({page});await assertCurrent();pages++;
       if(page===1)total=data.total;
+      // Determine the page boundary before dropping invalid IDs or older rows.
+      const size=data.rawCount??data.reviews.length,previous=ids.size;
+      read+=size;
+      if(data.total!==total||size!==data.reviews.length||size>50||total==null||read>total)inconsistent=true;
       let older=false;
       for(const review of data.reviews){
-        if(Number(review.review_time)>0&&Number(review.review_time)<cutoffTime){older=true;continue;}
-        if(review.review_id&&ids.has(review.review_id))continue;
-        if(review.review_id)ids.add(review.review_id);reviews.push(review);
+        const time=operationsTimestamp(review.review_time);
+        if(time>0&&time<cutoffTime){older=true;continue;}
+        const id=review.review_id?.trim();
+        if(!id||ids.has(id)){inconsistent=true;continue;}
+        if(older||!time||time>now||review.rating_level==='unknown')inconsistent=true;
+        ids.add(id);reviews.push(review);
       }
-      if(data.reviews.length<50||older){complete=true;break;}
+      if(size<50||older||read>=total&&total!=null||ids.size===previous&&data.reviews.length){
+        complete=!inconsistent&&(older||read===total);
+        break;
+      }
     }
   }catch(failure){error=pageFailure(failure);}
-  return {reviews:pages?reviews:null,total:pages?(total||reviews.length):null,cutoffTime,complete,pages,
+  return {reviews:pages?reviews:null,total,cutoffTime,complete,pages,
     ...(error ? {requestFailed:true} : {}),
-    error:!complete&&!error?'评价记录达到原版20页读取边界，当前仅显示已读取的近30天记录。':error};
+    error:!complete&&!error?'评价记录不完整或已达20页上限，仅展示已读取的记录。':error};
 }
 
 // Aurora v3.3.2 caches the entire violation list and score independently, from
@@ -282,7 +302,7 @@ export async function readShopHealth(options={},pageUrl,pageContext,assertPage,r
       context, shop, warnings,
       readStatus:{
         violations:pageStatus(violations), reviews:reviewStatus,
-        score:score !== null, stats:stats !== null,
+        score:Number.isFinite(score?.score), stats:stats !== null,
         scoreError:errors.score || '', statsError:errors.stats || '', rateLimited:Boolean(throttle)
       },
       startedAt, finishedAt

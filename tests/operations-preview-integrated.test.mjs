@@ -56,7 +56,8 @@ test('integrated preview keeps IDs consistent across shop tickets, risk counts, 
   const view=readView(new URL('/tk/products',origin));
   const render=catalog=>productMarkup({...websiteScope(shops,view,now,{demo:false}),catalog});
   const source=await productPage(db,view);
-  assert.deepEqual(source.totals,{live:10,removed:2,penalized:7,detected:219,onSale:208,last:now-23*60000});
+  assert.deepEqual(source.totals,{live:10,removed:2,penalized:7,detected:219,onSale:208,
+    coverage:{checked:208,total:209,complete:false},last:now-23*60000});
   assert.ok(source.visible.length>0);
   assert.match(render(source),/globalselling\.com\/product\/edit/);
   const local=await decorate(structuredClone(source));

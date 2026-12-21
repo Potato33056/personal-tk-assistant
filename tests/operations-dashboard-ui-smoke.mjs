@@ -18,7 +18,7 @@ const shops=['清迈生活馆','滨海家居','山野小铺','日和文具','岛
     appeal_deadline:now+day*(1+j+i*3),suggestion:'核对商品规格与实际包装。'
   }));
   const reviews=Array.from({length:[2,1,2,0,0][i]},(_,j)=>({
-    review_id:'600210'+j,star_level:2,is_replied:i===1||j===1,review_time:now-day*(i+1+j),
+    review_id:'600210'+j,star_level:2,is_replied:i===1||j===1,can_reply:i!==1&&j===0,review_time:now-day*(i+1+j),
     review_text:'收到的颜色比图片深。',product_name:'轻便折叠收纳盒',order_id:'5100102'+j
   }));
   return {name,region,sellerId,origin:address,key:JSON.stringify([sellerId,region,address]),ignored:false,snapshot:i===4?null:{
@@ -317,7 +317,7 @@ try{
   await page.goto(address+'/app.html?view=operations');
   await el('[data-ops-shop]').first().waitFor();
   const stats=el('.ops-stat strong');
-  assert.deepEqual(await stats.allTextContents(),['5','4','3','2']);
+  assert.deepEqual(await stats.allTextContents(),['5','4','已知 3','已知 2']);
   const row=i=>el('tbody tr').nth(i).locator('td');
   assert.equal(await row(0).nth(3).innerText(),'2');
   assert.equal(await row(3).nth(1).innerText(),'0');
@@ -330,7 +330,7 @@ try{
   await el('[data-ops-all]').click();
   await el('[name=region]').selectOption('MX');
   await el('[data-ops-filter-form] button[type=submit]').click();
-  assert.deepEqual(await stats.allTextContents(),['2','2','1','1']);
+  assert.deepEqual(await stats.allTextContents(),['2','2','1','已知 1']);
   await el('[data-ops-shop]').last().click();
   await el('[data-ops-tab=reviews]').click();
   await el('[data-ops-record]').first().click();
@@ -341,6 +341,7 @@ try{
   await el('[data-ops-reset]').click();
   await el('[data-ops-shop]').last().click();
   assert.deepEqual(await stats.allTextContents(),['1','0','—','—']);
+  assert.equal(await el('[data-ops-pending]').count(),0);
   assert.deepEqual(await page.evaluate(()=>sample.errors),[]);
   assert.deepEqual(errors,[]);
   const result={passed:true,shots,shops:5,externalRequests:0,widths:[1440,1366,768,390,320]};

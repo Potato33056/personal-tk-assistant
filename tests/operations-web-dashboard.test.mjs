@@ -4,7 +4,7 @@ import {demoShops} from '../operations-service/web-demo.js';
 import {demoCatalog} from '../operations-service/web-product-demo.js';
 import {catalogView} from '../operations-service/web-product-model.js';
 import {readView,websiteScope,pageUrl,punishments,sortBy,violationReasons} from '../operations-service/web-filters.js';
-import {reviewOverview,overview} from '../operations-service/web-overview.js';
+import {reviewOverview,overview,nextOverviewChange} from '../operations-service/web-overview.js';
 import {reviewRow,reviewReplyState,shopBoard} from '../operations-service/web-metrics.js';
 import {deadlineStamp,deadlineText,riskSeries} from '../operations-service/web-charts.js';
 import {renderWebsite} from '../operations-service/web-dashboard.js';
@@ -35,6 +35,78 @@ const site=(key,records,region='VN')=>({key,region,sellerId:'9007199254740993333
 const id='9007199254740993214';
 const r={record_id:id,create_time:now,can_appeal:true,appeal_deadline:now+1000,appeal_status_label:'未申诉',type:'严重违规'};
 
+function checkedShop() {
+  const s=site('single',[],'TH');
+  s.snapshot.shop_status=2;
+  s.snapshot.score={observedAt:now,value:120};
+  s.snapshot.reviews={observedAt:now,complete:true,total:0,records:[],review_count:0,neutral_review_count:0,positive_review_count:0};
+  s.summary={deposit:{observedAt:now,value:{deposit_account:{opened:false}}},
+    growth:{observedAt:now,value:{novice_status:2,order_limit:100}}};
+  return s;
+}
+
+test('T01–T04: zeros, shop labels and sync gaps never turn into action links',()=>{
+  const s=checkedShop();
+  const html=overview(query([s]));
+  assert.match(html,/暂无待处理事项/);
+  assert.doesNotMatch(html,/去处理|tag=order_limited/);
+  assert.match(html,/tag=novice[^>]*>1 家店处于新手期/);
+  const partial=site('missing',[],'TH');
+  partial.snapshot.score=s.snapshot.score;
+  const board=shopBoard([partial],false,now);
+  assert.deepEqual([board.normal,board.low,board.knownScores],[null,1,1]);
+  assert.match(overview(query([partial])),/部分同步 1 家/);
+  partial.snapshot.violations.attempt='failed';
+  const mixed=overview(query([s,partial]));
+  assert.doesNotMatch(mixed,/暂无待处理事项|去处理/);
+  assert.match(mixed,/申诉 1 家、评价 1 家、保证金 1 家/);
+  assert.match(mixed,/1 家最近读取失败或不完整/);
+  s.snapshot.violations={records:[r],complete:true,total:1,observedAt:now};
+  const known=overview(query([s,partial]));
+  assert.equal(known.match(/去处理/g)?.length,1);
+  assert.match(known,/其中 3 天内截止 1 条/);
+  assert.match(known,/待核对 · 申诉 1 家/);
+});
+
+test('T08: an open dashboard moves the same ticket through 30 days, 3 days and expiry without a new read',()=>{
+  const s=checkedShop(), at=now+30*day+1;
+  s.snapshot.violations={records:[{...r,appeal_deadline:at}],complete:true,total:1,observedAt:now};
+  const view=query([s]).view;
+  const before=t=>websiteScope([s],view,t);
+  assert.equal(nextOverviewChange(before(now)),at-30*day);
+  assert.match(overview(before(now)),/截止时间在 30 天以后/);
+  assert.equal(nextOverviewChange(before(at-30*day)),at-3*day);
+  assert.doesNotMatch(overview(before(at-30*day)),/overview-task urgent/);
+  assert.equal(nextOverviewChange(before(at-3*day)),at);
+  assert.match(overview(before(at-3*day)),/overview-task urgent/);
+  assert.doesNotMatch(overview(before(at)),/去处理/);
+  assert.equal(nextOverviewChange(before(at)),now+30*day+1000);
+  const stale=before(now+30*day+1000);
+  assert.equal(nextOverviewChange(stale),Infinity);
+  assert.match(overview(stale),/1 家店超过 30 天没更新数据/);
+  assert.equal(nextOverviewChange(query([checkedShop()])),now+30*day+1);
+  s.snapshot.violations.records.push({...r,record_id:'other'});
+  s.snapshot.violations.total=2;
+  const html=overview(query([s]));
+  assert.match(html,/全部可申诉 2 条/);
+  assert.equal(html.match(/去处理/g)?.length,1);
+});
+
+test('an incomplete or failed empty review page cannot confirm a zero on either screen',()=>{
+  for(const fields of [{complete:false},{attempt:'failed'},{observedAt:now-31*day},{total:null}]){
+    const s=checkedShop();
+    Object.assign(s.snapshot.reviews,fields);
+    assert.equal(reviewOverview(query([s])).count,null);
+    assert.match(renderWebsite(query([s],'health'),{demo:false,empty:false}),/data-shop-reviews="single"[^>]*>— \/ —</);
+  }
+});
+
+test('T15: the home risk count distinguishes zero known hits from unchecked listings',()=>{
+  const s=checkedShop();
+  s.productRisk={live:0,penalized:0,detected:1,removed:0,coverage:{checked:1,total:2,complete:true}};
+  assert.match(overview(query([s])),/在售风险商品[^]*?<strong>0<\/strong><small>在售已检 1\/2 件 · 未检 1 件[^<]*仅计已知范围/);
+});
+
 test('79/92: an empty shelf differs from a filter hiding existing shelf history',()=>{
   const shelf=(shops,options={})=>renderWebsite(query(shops,'shops',{shelved:'1',...options}),{demo:false,empty:false});
   const active=samples.filter(s=>!s.shelved);
@@ -45,13 +117,13 @@ test('79/92: an empty shelf differs from a filter hiding existing shelf history'
 });
 
 test('100–102 and 120–122: current fields drive the labels even without sample flags, while missing fields and ACCU stay separate',()=>{
-  const board=shopBoard(samples,true);
-  assert.deepEqual([board.active,board.shelved,board.synced,board.normal,board.second,board.novice,board.low,board.attention],[7,1,7,4,1,2,3,3]);
-  for(const [tag,total] of Object.entries({second_review:1,normal:4,accu:1,order_limited:2,novice:2,attention:3,banned:1})) {
+  const board=shopBoard(samples,true,now);
+  assert.deepEqual([board.active,board.shelved,board.synced,board.normal,board.second,board.novice,board.low,board.attention],[7,1,7,5,1,2,1,2]);
+  for(const [tag,total] of Object.entries({second_review:1,normal:5,accu:1,order_limited:1,novice:2,attention:2,banned:1})) {
     assert.equal(query(samples,'shops',{tag},true).total,total,tag);
   }
   const account=samples.map(({sample,...s})=>s);
-  assert.deepEqual(shopBoard(account),board);
+  assert.deepEqual(shopBoard(account,false,now),board);
   for (const tag of ['second_review','normal','order_limited','novice','graduated','attention','banned']) {
     assert.deepEqual(query(account,'shops',{tag}).rows.map(s=>s.key),query(samples,'shops',{tag},true).rows.map(s=>s.key));
   }
@@ -118,11 +190,11 @@ test('123: shop and unreplied filter both groups, severity only narrows the curr
 test('89/123: health quick options remain outside the additional filters and preserve the active criteria',()=>{
   const {html}=readCounters(samples,'health',{unreplied:'1',kind:'severe'});
   assert.match(html,/web-health-main[\s\S]*name="unreplied" [^>]*checked[\s\S]*data-shop-trigger[\s\S]*id="health-options" hidden/);
-  assert.match(html,/只看有未回复差评的店，点「详情」/);
+  assert.match(html,/只看近 30 天有未回复且可回复差评的店，点「详情」/);
   const {html:chosen,scope}=readCounters(samples,'health',{keyword:'EX-US',region:'US',sort:'latest'});
   assert.match(chosen,/aria-controls="health-options" aria-expanded="true">更多筛选 \(2\)/);
   assert.match(chosen,/>6 条<\/a>/);
-  assert.match(chosen,/差评率 0\.9% · 未回复 1/);
+  assert.match(chosen,/差评率 0\.9% · 待回复 1/);
   scope.healthMore=false;
   assert.match(renderWebsite(scope,{demo:true,empty:false}),/aria-expanded="false">更多筛选 \(2\)/);
   assert.match(readCounters(samples,'health',{shop:'demo-ID'}).html,/<b>暂无<\/b>/);
@@ -139,7 +211,7 @@ test('122/126: management and violation totals span all authorized sites while r
     const result=readCounters(samples,'violations',opts);
     assert.equal(result.scope.total,total);
     assert.deepEqual(result.tabs,['全部 42','严重违规 5']);
-    assert.deepEqual(result.cards,['42','15','5','4']);
+    assert.deepEqual(result.cards,['42','12','5','4']);
     assert.match(result.html,/全部店铺违规概况/);
   }
   const a=site('a',[r,{...r}]), b=site('b',[r]);
@@ -211,7 +283,7 @@ test('68/77/104/123: the published health card and the shop row use separate dis
 test('68/104/123: a website row prefers a reported merchant rate including zero, without changing either aggregate',()=>{
   const sg=site('a',[],'SG'),th=site('b',[],'TH');
   for(const s of [sg,th]){
-    s.snapshot.reviews={records:[{review_id:'same',star_level:1,review_time:now-1000,is_replied:false}],
+    s.snapshot.reviews={records:[{review_id:'same',star_level:1,review_time:now-1000,is_replied:false,can_reply:true}],
       total:801,review_count:47,complete:true,attempt:'complete',neutral_review_count:6,positive_review_count:40};
     s.basic_negative_review_rate=.012;
   }
@@ -222,13 +294,13 @@ test('68/104/123: a website row prefers a reported merchant rate including zero,
   assert.equal(reviewRow(th,1).rate,'3.3%');
   const {html}=readCounters([sg,th],'health',{});
   assert.match(html,/1 \/ 47/);
-  assert.match(html,/商责差评率 0% · 未回复 1/);
-  assert.match(html,/商责差评率 3\.3% · 未回复 1/);
+  assert.match(html,/商责差评率 0% · 待回复 1/);
+  assert.match(html,/商责差评率 3\.3% · 待回复 1/);
   assert.match(html,/商责差评率沿用上次数据/);
   assert.doesNotMatch(html,/801|1\.2%/);
   for(const page of ['home','health']){
     const result=reviewOverview(query([sg,th],page));
-    assert.deepEqual(result,{unread:2,count:2,total:94,rate:null});
+    assert.deepEqual(result,{unread:2,count:2,total:null,rate:null});
   }
   for(const missing of [null,undefined,'',false,NaN,-1,Infinity]){
     sg.snapshot.stats.value.total_rate=missing;
@@ -237,7 +309,7 @@ test('68/104/123: a website row prefers a reported merchant rate including zero,
   }
   sg.basic_negative_review_rate='0';
   assert.equal(reviewRow(sg,1).rate,'0%');
-  assert.match(readCounters([sg],'health').html,/普通差评率 0% · 未回复 1/);
+  assert.match(readCounters([sg],'health').html,/普通差评率 0% · 待回复 1/);
   delete sg.basic_negative_review_rate;
   assert.equal(reviewRow(sg,1).rate,null);
   assert.equal(reviewRow(sg,0).total,null);
@@ -258,7 +330,7 @@ test('68/77/104/123: ordinary rate divides selected window totals before paging,
     const shop=site(String(i),i===20?[{...r,type:'严重违规'}]:[],i===20?'SG':'TH');
     shop.sellerId='seller-'+i;
     shop.snapshot.stats={value:{total_rate:0}};
-    shop.snapshot.reviews={records:[{review_id:'same',star_level:2,review_time:now-day,is_replied:i!==20}],
+    shop.snapshot.reviews={records:[{review_id:'same',star_level:2,review_time:now-day,is_replied:i!==20,can_reply:true}],
       observedAt:now,total:3098,review_count:i===20?80:1,complete:true,attempt:'complete',
       neutral_review_count:0,positive_review_count:i===20?79:0};
     return shop;
@@ -282,22 +354,22 @@ test('68/77/104/123: ordinary rate divides selected window totals before paging,
 
 test('100,102,118–122: official sample labels do not follow the presence of a daily numeric quota',()=>{
   const tags=tag=>query(samples,'shops',{tag},true).rows.map(shop=>shop.region).sort();
-  assert.deepEqual(tags('normal'),['ID','SG','TH','US']);
+  assert.deepEqual(tags('normal'),['ID','MY','SG','TH','US']);
   assert.deepEqual(tags('novice'),['ID','MY']);
   assert.deepEqual(tags('graduated'),['PH','SG','TH','US','VN']);
-  assert.deepEqual(tags('order_limited'),['MY','PH']);
+  assert.deepEqual(tags('order_limited'),['PH']);
   assert.deepEqual(tags('accu'),['US']);
   assert.deepEqual(tags('second_review'),['PH']);
   assert.deepEqual(tags('banned'),['VN']);
   assert.deepEqual(query(samples,'shops',{tag:'graduated'}).rows.map(s=>s.region).sort(),tags('graduated'));
   const result=readCounters(samples,'shops',{shop:'demo-ID'});
-  assert.deepEqual(result.cards,['7','265','7','3']);
+  assert.deepEqual(result.cards,['7','265','7','2']);
   assert.match(result.html,/每日上限 200 单/);
-  assert.match(result.html,/data-shop-tip="成长额度 · 每日上限 200 单"[^>]*><span [^>]*data-tone="neutral">每日限单 200</);
-  assert.match(readCounters(samples,'shops',{shop:'demo-MY'}).html,/data-shop-tip="成长额度 · 每日上限 20 单"[^>]*><span [^>]*data-tone="warning">每日限单 20</);
+  assert.match(result.html,/data-shop-tip="成长额度 · 每日上限 200 单"[^>]*><span [^>]*data-tone="neutral">每日上限 200</);
+  assert.match(readCounters(samples,'shops',{shop:'demo-MY'}).html,/data-shop-tip="成长额度 · 每日上限 20 单"[^>]*><span [^>]*data-tone="neutral">每日上限 20</);
   assert.equal(result.scope.metrics.active,1);
   assert.deepEqual(samples.slice(0,7).map(s=>s.summary.sps?.value.sps_score),[4.8,4.6,3.8,4.1,3.5,2.7,undefined]);
-  assert.match(overview(query(samples,'home',{},true)),/2 家店有限单提示，2 家处于新手期/);
+  assert.match(overview(query(samples,'home',{},true)),/tag=novice">2 家店处于新手期.*tag=order_limited">1 家店有二审限单记录/);
 });
 
 test('79/87: the archived GB example keeps an independent shelf date and scores outside active totals',()=>{
@@ -305,7 +377,7 @@ test('79/87: the archived GB example keeps an independent shelf date and scores 
   const [gb]=sample.scope.rows;
   assert.equal(sample.scope.rows.length,1);
   assert.equal(gb.region,'GB');
-  assert.deepEqual(sample.cards,['7','265','7','3']);
+  assert.deepEqual(sample.cards,['7','265','7','2']);
   assert.match(sample.html,/搁置于 2026-12-03 16:20:00（北京时间）/);
   assert.match(sample.html,/>已搁置<.*已出村/);
   assert.match(sample.html,/>133</);
@@ -321,7 +393,7 @@ test('105/159/167: risk card and inventory agree on active and removed risks, de
   const shops=demoShops(now);
   const catalog=demoCatalog(shops,now);
   for(const s of shops)s.productRisk=catalog.riskBySite.get(s.key);
-  const card=(view={},rows=shops)=>overview(query(rows,'home',view,true)).match(/侵权商品在售[^]*?<strong>([^<]*)<\/strong><small>([^<]*)<\/small>/).slice(1);
+  const card=(view={},rows=shops)=>overview(query(rows,'home',view,true)).match(/在售风险商品[^]*?<strong>([^<]*)<\/strong><small>([^<]*)<\/small>/).slice(1);
   assert.deepEqual(card(),['12','已下架 4 件 · 已检测 219 件 · 在售中已判罚 7 件']);
   for(const s of shops.filter(s=>!s.shelved)){
     const t=catalogView(catalog,{page:'products',shop:s.key}).totals;
@@ -379,12 +451,12 @@ test('105–110/123/126: demo charts, recent records and shop drill-downs share 
   assert.deepEqual(series.recent.map(row=>row.shop.region),['TH','MY','ID','US','TH','MY']);
   const result=readCounters(samples,'violations',{shop:'demo-MY',period:'7'});
   assert.equal(result.scope.total,2);
-  assert.deepEqual(result.cards,['42','15','5','4']);
+  assert.deepEqual(result.cards,['42','12','5','4']);
   assert.match(result.html,/发品受限/);
   assert.deepEqual(query(samples,'violations',{punishment:'限单'},true).rows.map(row=>row.shop.region),['MY','PH']);
   for(const [region,n,pending,severe,due,unreplied,closed] of [
-    ['SG',2,0,0,0,0,0],['US',6,2,0,0,1,0],['MY',6,3,1,0,2,0],['TH',10,5,0,2,3,0],
-    ['PH',8,3,2,1,5,0],['VN',7,1,2,1,6,1],['ID',3,1,0,0,1,0]
+    ['SG',2,0,0,0,0,0],['US',6,1,0,0,1,0],['MY',6,2,1,0,2,0],['TH',10,5,0,2,3,0],
+    ['PH',8,2,2,1,5,0],['VN',7,1,2,1,6,1],['ID',3,1,0,0,1,0]
   ]) {
     const {cards}=readCounters(samples,'health',{shop:'demo-'+region});
     assert.deepEqual(cards,[n,pending,severe,due,unreplied,closed].map(String),region);
@@ -398,7 +470,7 @@ test('105–110: dates use China midnight, partial reports leave gaps and site I
   const scope=query([a,b]);
   assert.equal(scope.metrics.due30.length,5);
   const plot=riskSeries(scope);
-  assert.deepEqual(plot.daily.slice(-3).map(d=>d.count),[0,1,2]);
+  assert.deepEqual(plot.daily.slice(-3).map(d=>d.count),[null,1,2]);
   assert.deepEqual(plot.daily[0],{label:'11-16',count:1});
   assert.deepEqual(plot.countries,[['越南',5]]);
   assert.deepEqual(plot.categories,[['严重违规',5]]);
@@ -503,7 +575,7 @@ test('75/89/121: whitespace around duplicate legacy IDs cannot inflate the shop 
   const repeated=[r,{...r,review_id:' '+r.review_id+' '}];
   s.snapshot.reviews={complete:true,observedAt:now,records:repeated};
   assert.equal(reviewReplyState(s,now),'unknown');
-  for(const item of repeated)item.is_replied=false;
+  for(const item of repeated)Object.assign(item,{is_replied:false,can_reply:true,reply_text:''});
   const active=query([s],'health',{unreplied:'1'});
   assert.equal(active.byStore.get(s.key).unreplied.length,1);
   assert.equal(s.snapshot.reviews.records.length,2);
@@ -646,7 +718,7 @@ test('88/126: guest deadline dates turn at 04, 07 and 18 Beijing time, only the 
     assert.equal(week.total,count,moment);
     assert.equal(week.rows.some(({record:r})=>r.record_id==='V-TH-0'),count===11,moment);
     assert.deepEqual([due({dueDays:1}).total,week.metrics.due3.length,week.metrics.due30.length,
-      due({appeal:'pending'}).total],[1,4,12,15],moment);
+      due({appeal:'pending'}).total],[1,4,12,12],moment);
     const urgent=week.rows.slice(0,4).map(({record})=>record);
     assert.deepEqual(urgent.map(r=>r.record_id),['V-VN-1','V-TH-2','V-PH-0','V-TH-3']);
     assert.equal(urgent.map(r=>deadlineStamp(r,true).slice(-2)).join(' '),dates,moment);

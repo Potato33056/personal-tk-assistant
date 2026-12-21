@@ -1,4 +1,6 @@
-import {GROUP_RISK_LABEL, OPERATIONS_SECTIONS, distinctReading, operationsPending, operationsTimestamp, reviewWindowCount} from '../src/operations-model.js';
+import {GROUP_RISK_LABEL, OPERATIONS_SECTIONS, currentReading, distinctReading, operationsPending, operationsTimestamp, reviewWindowCount} from '../src/operations-model.js';
+export {appealCoverage, completeViolations, replyCoverage, reviewReplyState} from '../src/operations-model.js';
+import {lowHealthScore} from '../src/shop-health-model.js';
 
 const day = 86_400_000;
 
@@ -13,7 +15,7 @@ export const hasHealthRecords = ({snapshot}) => !!(observedAt(snapshot?.violatio
 const webPercent=new Intl.NumberFormat('zh-CN',{style:'percent',maximumFractionDigits:1});
 const rateValue=value=>{
   const rate=typeof value==='string'&&value.trim()?Number(value):value;
-  return Number.isFinite(rate)&&rate>=0?rate:null;
+  return Number.isFinite(rate)&&rate>=0&&rate<=1?rate:null;
 };
 
 // A rolling list may have lost negative rows since the last read. Never
@@ -62,25 +64,33 @@ export function syncAge(shop,now) {
 }
 
 // A successful partial response can retain individual fields from an earlier read.
-export function operatingStatus(shop) {
+function statusReading(shop) {
   const identity = shop.summary?.identity;
   const status = identity?.value?.shop_status;
   const current = shop.snapshot?.shop_status;
-  if (![2,3].includes(status)) return current;
   const snapshotTime = Math.max(...OPERATIONS_SECTIONS.map(type => observedAt(shop.snapshot?.[type])));
-  const statusTime = operationsTimestamp(identity.fieldObservedAt?.shop_status ?? identity.observedAt);
-  return ![2,3].includes(current) || statusTime >= snapshotTime ? status : current;
+  const statusTime = operationsTimestamp(identity?.fieldObservedAt?.shop_status ?? identity?.observedAt);
+  return [2,3].includes(status) && (![2,3].includes(current)||statusTime>=snapshotTime)
+    ? {status,observedAt:statusTime,retained:!!(identity.failedAt||identity.fieldObservedAt?.shop_status)}
+    : {status:current,observedAt:snapshotTime};
 }
+export const operatingStatus=shop=>statusReading(shop).status;
 
 export function healthScore(shop) {
   const previous = shop.snapshot?.score;
   const latest = shop.summary?.health;
   const score = latest?.value?.health_score;
-  if ((score === null || Number.isFinite(score)) && observedAt(latest) > observedAt(previous)) {
+  if (Number.isFinite(score) && observedAt(latest) > observedAt(previous)) {
     return {value:score, observedAt:latest.observedAt,
       ...(latest.failedAt ? {attempt:'failed',attemptedAt:latest.failedAt} : {})};
   }
   return previous;
+}
+
+export function lowScore(shop,now) {
+  const score=healthScore(shop);
+  if(!observedAt(score)||!currentReading(score,now)||shop.summary?.health?.failedAt>=observedAt(score))return null;
+  return lowHealthScore(shop.region,score.value);
 }
 
 export function linkCount(shop) {
@@ -127,27 +137,6 @@ export function violationRead(shop){
   return distinctReading(shop.snapshot?.violations,'violations');
 }
 
-// A filtered list can be empty even with unresolved, ignored or old reviews.
-// Only a successful, internally consistent reading can confirm a zero.
-export function reviewReplyState(shop,now) {
-  const section=shop.snapshot?.reviews;
-  if(!Array.isArray(section?.records))return 'missing';
-  const at=observedAt(section);
-  const cutoff=now-30*day;
-  if(!at||at<cutoff||at>now||section.complete!==true||section.requestFailed||section.error||
-    (section.attempt!=null&&section.attempt!=='complete'))return 'unknown';
-  const rows=uniqueRecords(shop,'reviews');
-  if(rows.length!==section.records.length||
-    (section.review_count!=null&&reviewWindowCount(section,rows.length)===null))return 'unknown';
-  for(const row of rows) {
-    const time=stamp(row.review_time);
-    if(!String(row.review_id??'').trim()||![1,2].includes(Number(row.star_level))||
-      !time||time<cutoff||time>now||typeof row.is_replied!=='boolean')return 'unknown';
-  }
-  if(!rows.length)return 'none';
-  return rows.every(r=>r.is_replied)?'replied':'pending';
-}
-
 // The summary contains only L2 tickets. A full health read can supersede
 // it, but earlier clients omitted the label completely. A missing signal
 // from those clients must not turn a site into a confirmed normal shop.
@@ -174,7 +163,8 @@ function openReviewCases(shop) {
     if (!match) continue;
     // The public badge is cleared by successful and no-appeal cases.
     const code=row.appeal_status;
-    if (![3,6,'3','6'].includes(code)) active.push(row);
+    if (!/^[1-68]$/.test(String(code)))unknown=true;
+    else if (![3,6,'3','6'].includes(code)) active.push(row);
   }
   return active.length || !unknown ? active : null;
 }
@@ -186,17 +176,20 @@ function growthStage(shop) {
   return code===2;
 }
 
-export function storeLabels(shop,demo=false) {
-  const status=operatingStatus(shop), banned=status===3;
-  const novice=growthStage(shop);
-  const cases=openReviewCases(shop);
+export function storeLabels(shop,demo=false,now) {
+  const identity=statusReading(shop);
+  const banned=identity.status===3;
+  const fresh=entry=>!now||currentReading(entry,now);
+  const novice=fresh(shop.summary?.growth)?growthStage(shop):null;
+  const latest=observedAt(shop.summary?.violations)>observedAt(shop.snapshot?.violations)?
+    shop.summary.violations:shop.snapshot?.violations;
+  const cases=fresh(latest)?openReviewCases(shop):null;
   const second=cases===null ? null : cases.length>0;
-  const {quota}=orderLimits(shop);
-  const capped=novice===false ? false :
-    novice===true && quota!==null && !shop.summary.growth.fieldObservedAt?.order_limit ? quota<50 : null;
-  const limited=second || capped ? true : second===false && capped===false ? false : null;
-  const attention=banned || limited===true;
-  const normal=attention ? false : status===2 && limited===false ? true : null;
+  // A quota, probation or a pending L2 case alone proves no order restriction.
+  const limited=cases===null ? null : cases.some(row=>row.order_limited===true);
+  const attention=banned || second===true || limited===true;
+  const normal=attention ? false : identity.status===2 && !identity.retained && fresh(identity) &&
+    second===false && novice!==null ? true : null;
   return {banned,limited,second,novice,normal,accu:demo && shop.sample?.accu===true,attention,cases};
 }
 
@@ -216,19 +209,19 @@ export function hasOperatingLabels(shops) {
 
 export function shopBoard(shops,demo=false,now=Date.now()) {
   const active = shops.filter(s=>!s.shelved);
-  const tags = active.map(s=>storeLabels(s,demo));
+  const tags = active.map(s=>storeLabels(s,demo,now));
   const count = name=>tags.filter(tag=>tag[name]===true).length;
-  const all = name=>tags.length && tags.every(tag=>typeof tag[name]==='boolean') ? count(name) : null;
-  const scores = active.map(s=>healthScore(s)?.value).filter(Number.isFinite);
+  const all = name=>count(name) || (tags.length && tags.every(tag=>typeof tag[name]==='boolean') ? 0 : null);
+  const scores = active.map(s=>lowScore(s,now)).filter(value=>value!=null);
   const attention = count('attention');
   const reminders=tags.filter((tag,i)=>!active[i].ignored);
   const ages = active.map(shop=>syncAge(shop,now));
   const never = ages.filter(age=>age==='never').length;
   return {active:active.length,synced:active.length-never,shelved:shops.length-active.length,
     stale:ages.filter(age=>age==='stale').length,never,
-    normal:all('normal'),second:all('second'),novice:all('novice'),attention:attention || (all('normal')!=null ? 0 : null),
-    limited:reminders.length && reminders.every(t=>t.limited!==null) ? reminders.filter(t=>t.limited).length : null,
-    low:scores.length ? scores.filter(n=>n<90).length : null, knownScores:scores.length, links:linkTotals(active)};
+    normal:all('normal'),second:all('second'),novice:all('novice'),attention:attention || (tags.length && tags.every(t=>t.normal===true) ? 0 : null),
+    limited:reminders.filter(t=>t.limited).length || (reminders.length && reminders.every(t=>t.limited!==null) ? 0 : null),
+    low:scores.length ? scores.filter(Boolean).length : null, knownScores:scores.length, links:linkTotals(active)};
 }
 
 export function webMetrics(shops, now = Date.now()) {
@@ -239,10 +232,11 @@ export function webMetrics(shops, now = Date.now()) {
   // Shared review snapshots contain only one- and two-star records.
   const negative = recordsFor(shops, 'reviews').filter(({record}) => {
     const time = operationsTimestamp(record.review_time);
-    return time > 0 && time >= now - 30 * day && time <= now;
+    return [1,2,'1','2'].includes(record.star_level) && time > 0 && time >= now - 30 * day && time <= now;
   });
   const unreplied = operationsPending(active,'reviews',now);
-  const due30 = operationsPending(active,'violations',now);
+  const pending = operationsPending(active,'violations',now,Infinity);
+  const due30 = pending.filter(({record})=>operationsTimestamp(record.appeal_deadline)<=now+30*day);
   const due3 = due30.filter(({record}) => operationsTimestamp(record.appeal_deadline) <= now + 3 * day);
   return {
     bound: shops.length,
@@ -250,7 +244,7 @@ export function webMetrics(shops, now = Date.now()) {
     synced: shops.filter(shop => lastSync(shop) > 0).length,
     withHealth: shops.filter(hasHealthRecords).length,
     closed: shops.filter(shop => operatingStatus(shop) === 3).length,
-    violations, negative, unreplied, due30, due3,
+    violations, negative, unreplied, pending, due30, due3,
     reviewStores: new Set(unreplied.map(({shop}) => shop.key))
   };
 }

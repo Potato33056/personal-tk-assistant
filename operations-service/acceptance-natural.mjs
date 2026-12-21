@@ -77,7 +77,7 @@ function reply(d,url,source) {
     {total:1,records:[{record_id:'77112233445566770',create_time:Math.floor(Date.now()/1000),
       static_expression:{type:'模拟违规',reason:region+' 计时复验'}}]},
     {score},
-    {total:1,list:[{main_review_id:'7755443322110099',star_level:2,review_time:Date.now()-minute,review_text:region+' 模拟差评'}]},
+    {total:1,list:[{main_review_id:'7755443322110099',star_level:2,is_replied:false,can_reply:true,review_time:Date.now()-minute,review_text:region+' 模拟差评'}]},
     {segments:[{timed_stats:[{stats:{negative_review_core_total_cnt:1,negative_review_core_total_rate:0.01,
       negative_review_core_product_cnt:1,negative_review_core_service_cnt:0,negative_review_core_other_cnt:0}}]}]}
   ][index];

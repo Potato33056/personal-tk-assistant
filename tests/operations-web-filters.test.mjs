@@ -110,18 +110,19 @@ test('health scores sort before pagination, including zero ahead of missing scor
   assert.deepEqual(shops, [missing,...ranked]);
 });
 
-test('homepage links count scores strictly below 90 and open the verified sort and time ranges', () => {
-  const shops = [shop('90',{score:90}),shop('missing'),shop('89',{score:89}),shop('zero',{score:0})];
+test('homepage applies the verified AHR threshold only to Thai shops and links to that subset', () => {
+  const shops = [shop('200',{score:200,region:'TH'}),shop('missing'),shop('199',{score:199,region:'TH'}),shop('zero',{score:0,region:'TH'}),shop('other',{score:89})];
   const html = renderWebsite(scope(shops,'home',{}), {demo:false,empty:false});
-  assert.match(html,/href="\/tk\/health\?sort=health_asc">[^]*?<strong>2<\/strong><small>健康分低于 90 · 2 家/);
+  assert.match(html,/href="\/tk\/health\?kind=low&amp;sort=health_asc">[^]*?<strong>2<\/strong><small>泰国站 AHR 低于 200 · 可判定 3\/5 家/);
   assert.ok(html.includes('href="/tk/violations?days=7"'));
-  assert.deepEqual(scope(shops,'health',{sort:'health_asc'}).stores.map(shop=>shop.sellerId),['zero','89','90','missing']);
+  assert.deepEqual(scope(shops,'health',{kind:'low',sort:'health_asc'}).stores.map(shop=>shop.sellerId),['zero','199']);
 });
 
 test('health rows only say no pending when status labels and the complete list are available', () => {
-  const store = shop('a', {violations:[{type:'严重违规',appeal_status_label:'申诉中'}]});
+  const store = shop('a', {violations:[{record_id:'one',type:'严重违规',appeal_status_label:'申诉中'}]});
+  Object.assign(store.snapshot.violations,{complete:true,total:1});
   const html = () => renderWebsite(scope([store],'health',{}), {demo:false,empty:false});
-  assert.match(html(), /data-tone="danger">严重 1<\/span>\s*<span class="web-pill" data-tone="warning">待处理 1<\/span>/);
+  assert.match(html(), /data-tone="danger">严重 1<\/span>.*无待处理/);
   const section = store.snapshot.violations;
   section.records[0].appeal_status_label = '已过期';
   assert.match(html(), /无待处理/);
@@ -210,7 +211,7 @@ test('70/72/88: all 42 published regional codes agree across the website, filter
   assert.equal(find('申诉失败（可再申诉）').total,3);
   assert.equal(find('申诉失败（不可再申诉）').total,5);
   const pending=find('pending');
-  assert.equal(pending.total,15);
+  assert.equal(pending.total,12);
   assert.equal(pending.metrics.due30.length,12);
   assert.equal(pending.metrics.due3.length,4);
   assert.ok(pending.metrics.due30.every(({record})=>[1,8].includes(record.appeal_status)));
@@ -235,7 +236,7 @@ test('72: unknown codes, explicit denials, pending review and time boundaries re
   assert.equal(canStartAppeal({appeal_deadline:now+day}),undefined);
 });
 
-test('pending appeals depend on explicit labels and keep unknown code zero separately searchable', () => {
+test('pending appeals require eligibility and a future deadline and keep explicit permission for code zero', () => {
   const labels = ['未申诉','申诉中','申诉失败（可再申诉）','可再次申诉','申诉失败（不可再申诉）','已过期','申诉成功','无需申诉'];
   const unknown = {record_id:'zero', appeal_status:0, can_appeal:true, appeal_deadline:now + day};
   const shops = [shop('a', {violations:[
@@ -244,7 +245,7 @@ test('pending appeals depend on explicit labels and keep unknown code zero separ
   ]})];
   assert.equal(appealLabel(unknown), '代码 0');
   const find = appeal => ids(scope(shops, 'violations', {appeal}));
-  assert.deepEqual(find('pending'), [0,1,2,3]);
+  assert.deepEqual(find('pending'), ['zero']);
   assert.deepEqual(find('申诉失败（不可再申诉）'), [4]);
   assert.deepEqual(find('代码 0'), ['zero']);
 });
@@ -277,7 +278,7 @@ function followCards(shops,query) {
 }
 
 test('health cards keep a store group distinct from ticket severity, including pending replies and banned stores',()=>{
-  const reviews=[{review_time:now,is_replied:false}];
+  const reviews=[{review_id:'r',star_level:1,review_time:now,is_replied:false,can_reply:true}];
   const violations=[{record_id:'v',type:'严重违规',appeal_status:1,appeal_deadline:now+day},
     {record_id:'w',type:'一般违规',appeal_status:1,appeal_deadline:now+day*10}];
   const closed={name:'东岸 & 西岸',status:3,reviews,violations};
@@ -293,7 +294,7 @@ test('health cards keep a store group distinct from ticket severity, including p
     assert.equal(result.view.index,1);
   }
   assert.equal(card('已封店').total,1);
-  assert.match(renderWebsite(card('已封店'),{}),/只看有未回复差评的店。只看有严重违规的店/);
+  assert.match(renderWebsite(card('已封店'),{}),/只看有待回复差评的店。只看有严重违规的店/);
   assert.equal(card('未回复差评').total,1);
   assert.deepEqual(ids(card('待处理违规')),['v','w']);
   assert.deepEqual(ids(card('严重违规')),['v']);
@@ -311,8 +312,8 @@ test('health cards keep a store group distinct from ticket severity, including p
 });
 
 test('unreplied links select only stores with explicit replies pending within 30 days', () => {
-  const pending = {review_time:(now - 30 * day) / 1000, is_replied:false};
-  const replied = {review_time:now, is_replied:true};
+  const pending = {review_id:'one',star_level:1,review_time:(now - 30 * day) / 1000, is_replied:false,can_reply:true};
+  const replied = {review_id:'two',star_level:2,review_time:now, is_replied:true};
   const a = shop('100', {reviews:[pending,replied], violations:[{record_id:'a'}]});
   const b = shop('100', {origin:'https://second.test', violations:[{record_id:'b'}], reviews:[
     replied, {review_time:now}, {...pending, review_time:now - 30 * day - 1}, {...pending, review_time:now + 1}
@@ -333,7 +334,7 @@ test('demo counts agree across overview, pending appeals, due links and unreplie
   assert.equal(metrics.synced, 7); // Shelved financial history stays on the finance pages.
   assert.equal(metrics.violations.length, 42);
   assert.equal(scope(shops, 'violations').total, 42);
-  assert.equal(scope(shops, 'violations', {appeal:'pending'}).total, 15);
+  assert.equal(scope(shops, 'violations', {appeal:'pending'}).total, 12);
   assert.equal(scope(shops, 'violations', {dueDays:30}).total, 12);
   assert.equal(scope(shops, 'violations', {dueDays:3}).total, 4);
   assert.equal(metrics.unreplied.length, 18);

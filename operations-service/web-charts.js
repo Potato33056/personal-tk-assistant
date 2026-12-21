@@ -1,6 +1,7 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
 import {operationsTimestamp, canStartAppeal} from '../src/operations-model.js';
-import {appealLabel, appealFilterLabel, completeSection, pageUrl, punishments, regionName, shopName, violationStart} from './web-filters.js';
+import {appealLabel, appealFilterLabel, pageUrl, punishments, regionName, shopName, violationStart} from './web-filters.js';
+import {completeViolations} from './web-metrics.js';
 import {when} from './web-table.js';
 import {isSevere,violationCategory} from './web-violation-groups.js';
 
@@ -23,7 +24,7 @@ export function riskSeries(scope) {
   const today = localDay(now);
   const recent = violations.filter(({record})=>entry(record)>0 && entry(record)<=now)
     .sort((a,b)=>entry(b.record)-entry(a.record));
-  const complete = stores.length>0 && stores.every(shop=>completeSection(shop.snapshot?.violations)) &&
+  const complete = stores.length>0 && stores.every(shop=>completeViolations(shop,now)) &&
     recent.length===violations.length;
   const daily = Array.from({length:30},(_,index)=>{
     const date = today-29+index;

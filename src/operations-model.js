@@ -63,6 +63,11 @@ const reviewFields = ['review_id', 'star_level', 'review_text', 'reply_text', 'i
 const sharedReviewFields = [...readFields, 'observedAt', 'attemptedAt', 'attempt',
   'neutral_review_count', 'positive_review_count', 'review_count'];
 const negativeReview = row => [1, 2, '1', '2'].includes(row?.star_level);
+export function reviewReplyText(record) {
+  if (record.is_replied===true || String(record.reply_text??'').trim()) return '已回复';
+  if (record.is_replied!==false) return '回复状态未知';
+  return record.can_reply===true ? '未回复' : record.can_reply===false ? '未回复 · 不可回复' : '未回复 · 权限待核';
+}
 function sharedReviewRecords(records) {
   if (!Array.isArray(records)) return null;
   return records.filter(negativeReview).map(row => pick(row, reviewFields));
@@ -174,8 +179,11 @@ export function operationsSnapshot({shop, readStatus, finishedAt}) {
     // Failed review pages are inspectable locally, but never sync a subset as the latest reviews.
     reviews: {records: readStatus.reviews.requestFailed ? null : sharedReviewRecords(shop.recent_negative_reviews),
       ...pick(readStatus.reviews, readFields), ...counts},
-    score: {value: shop.health_score, complete: readStatus.score, ...(readStatus.scoreError ? {error: readStatus.scoreError} : {})},
-    stats: {value: shop.negative_review_stats, complete: readStatus.stats, ...(readStatus.statsError ? {error: readStatus.statsError} : {})}
+    score: {value: shop.health_score, complete: readStatus.score === true && Number.isFinite(shop.health_score) && shop.health_score >= 0,
+      ...(readStatus.scoreError ? {error: readStatus.scoreError} : {})},
+    stats: {value: shop.negative_review_stats, complete: readStatus.stats === true &&
+      Object.entries(shop.negative_review_stats || {}).some(([key,n])=>/_(count|rate)$/.test(key)&&Number.isFinite(n)),
+      ...(readStatus.statsError ? {error: readStatus.statsError} : {})}
   };
 }
 
@@ -240,8 +248,10 @@ export function mergeOperationsSnapshot(previous, observed, {newerSequence = fal
 }
 
 export function operationsTimestamp(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return 0;
   const number = Number(value);
-  return number > 0 ? (number < 1e12 ? number * 1000 : number) : 0;
+  const ms = number < 1e12 ? number * 1000 : number;
+  return ms > 0 && ms <= 8.64e15 ? ms : 0;
 }
 
 // The merchant pagination total may include earlier months. A complete
@@ -368,18 +378,84 @@ export function distinctReading(section,type) {
   return records.length===section.records.length?section:{...section,records,complete:false};
 }
 
-export function operationsPending(shops, type, now = Date.now()) {
+// A failed or partial retry can leave an older, complete list in place.
+// Old direct readers may have record times only. Coverage still needs observedAt.
+export function currentReading(section, now = Date.now()) {
+  if (!section || section.requestFailed || section.attempt === 'failed' ||
+      (section.complete && (section.attempt === 'partial' || section.error))) return false;
+  if (!Object.hasOwn(section,'observedAt')) return true;
+  const at = operationsTimestamp(section.observedAt);
+  return at > 0 && at >= now - 30 * 86400000 && at <= now &&
+    operationsTimestamp(section.attemptedAt) <= at;
+}
+
+// A filtered list can be empty even with unresolved, ignored or old reviews.
+// Require a complete read to confirm a zero, but keep individual proven tasks.
+const validId=id=>typeof id==='string' && !!id.trim();
+function completeReading(section,now) {
+  return section?.complete===true && !!operationsTimestamp(section.observedAt) &&
+    currentReading(section,now) && (section.attempt==null || section.attempt==='complete') &&
+    Array.isArray(section.records) && Number.isSafeInteger(section.total) && section.records.length<=section.total;
+}
+
+export function reviewReplyState(shop,now=Date.now()) {
+  const section=distinctReading(shop.snapshot?.reviews,'reviews');
+  if(!Array.isArray(section?.records))return 'missing';
+  const rows=section.records;
+  if(!completeReading(section,now) || (section.review_count!=null &&
+    (reviewWindowCount(section,rows.length)===null || section.review_count>section.total)))return 'unknown';
+  for(const row of rows) {
+    const time=operationsTimestamp(row?.review_time);
+    if(!validId(row?.review_id)||!negativeReview(row)||!time||time<now-30*86400000||time>now||
+       typeof row.is_replied!=='boolean' ||
+       (!row.is_replied && (typeof row.can_reply!=='boolean'||String(row.reply_text??'').trim())))return 'unknown';
+  }
+  if(!rows.length)return 'none';
+  if(rows.every(r=>r.is_replied))return 'replied';
+  return rows.some(r=>!r.is_replied && r.can_reply)?'pending':'blocked';
+}
+
+export function completeViolations(shop,now=Date.now()) {
+  const section=distinctReading(shop.snapshot?.violations,'violations');
+  return completeReading(section,now) && section.records.length===section.total &&
+    section.records.every(row=>validId(row?.record_id));
+}
+
+export function appealCoverage(shop,now) {
+  return completeViolations(shop,now) && shop.snapshot.violations.records.every(row=>{
+    const eligible=canStartAppeal(row);
+    return eligible===false || (eligible===true && !!operationsTimestamp(row.appeal_deadline));
+  });
+}
+
+export function replyCoverage(shop,now) {
+  return !['unknown','missing'].includes(reviewReplyState(shop,now));
+}
+
+export function operationsPending(shops, type, now = Date.now(), days = 30) {
   const day = 86400000;
   return shops.filter(shop => !shop.ignored && !shop.shelved).flatMap(shop => {
-    const records = distinctReading(shop.snapshot?.[type],type)?.records || [];
-    return records.filter(record => {
-      if (type === 'reviews') {
-        const time = operationsTimestamp(record.review_time);
-        return record.is_replied===false && time >= now - 30 * day && time <= now;
-      }
-      const time = operationsTimestamp(record.appeal_deadline);
-      return canStartAppeal(record) === true && time > now && time <= now + 30 * day;
-    }).map(record => ({shop, record}));
+    const section = shop.snapshot?.[type];
+    if (!currentReading(section,now) || !Array.isArray(section.records)) return [];
+    const reviews = type === 'reviews';
+    const idKey = reviews ? 'review_id' : 'record_id';
+    const timeKey = reviews ? 'review_time' : 'appeal_deadline';
+    const pending = new Map();
+    for (const record of section.records) {
+      if (!validId(record?.[idKey])) continue;
+      const id = record[idKey].trim();
+      const time = operationsTimestamp(record[timeKey]);
+      const eligible = reviews
+        ? negativeReview(record) && record.is_replied === false && record.can_reply === true &&
+          !String(record.reply_text ?? '').trim() && time > 0 && time >= now - 30 * day && time <= now
+        : canStartAppeal(record) === true && Number.isSafeInteger(time) && time > now && time <= now + days * day;
+      // Every copy must agree on eligibility and timing. A later duplicate
+      // cannot restore a conflicting ID, regardless of the original order.
+      const prior = pending.get(id);
+      if (!eligible || (prior && operationsTimestamp(prior[timeKey]) !== time)) pending.set(id,null);
+      else if (prior === undefined) pending.set(id,record);
+    }
+    return [...pending.values()].filter(Boolean).map(record => ({shop, record}));
   }).sort((a, b) => type === 'violations'
     ? operationsTimestamp(a.record.appeal_deadline) - operationsTimestamp(b.record.appeal_deadline)
     : operationsTimestamp(b.record.review_time) - operationsTimestamp(a.record.review_time));

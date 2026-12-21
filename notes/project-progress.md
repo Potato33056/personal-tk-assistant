@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-21 · 自动同步第二阶段。** [本地改动与边界](operations-same-account-handoff.md#ops-auto-two-1221)覆盖运营大盘、健康评价、商品检测范围和财务读数。[验收记录](ui-acceptance-checklist.md#ops-auto-two-1221)使用模拟店。未启动全量自动同步，未部署或更新已交付扩展，未操作比特。
+
 **2026-12-21 · 广州运营网页。** [访客演示与账号数据已分开](operations-same-account-handoff.md#ops-guest-1221)。登录后无绑定时显示空列表与绑定引导，有店时仅显示账号数据。已核验公网内容，完整扩展无需更换。
 
 **2026-12-21 · 广州阶段七。** [预设广州地址的完整扩展 0.2.118.35 与安装说明](operations-same-account-handoff.md#ops-gz-seven-1221)已在本机交付。313 个文件与阶段六一致。[解压加载、R5 和 R34 副本升级](ui-acceptance-checklist.md#ops-gz-seven-1221)通过，保留模拟任务与待核回执。未在比特或用户配置安装。实体双机短测与最后的长测待安排。

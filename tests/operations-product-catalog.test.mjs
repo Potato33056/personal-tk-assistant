@@ -482,6 +482,30 @@ test('161–164/172/173 public risk example has separate ticket countries, globa
   }
 });
 
+test('T15: live risk totals show the checked fraction and retain independently confirmed hits',()=>{
+  const shop={key:'A',name:'测试店铺',region:'SG'},view={page:'products'};
+  const site={key:'A',completedAt:now,active:2};
+  const one={key:'A',catalog:true,removed:false,detected_at:now};
+  const two={...one,detected_at:null};
+  const page=(products,meta=site)=>catalogView({products,sites:[meta]},view);
+  const partial=page([one,two]);
+  assert.equal(partial.totals.live,0);
+  assert.deepEqual(partial.totals.coverage,{checked:1,total:2,complete:true});
+  const html=productMarkup({shops:[shop],view,catalog:partial,now});
+  assert.match(html,/在售已检 1\/2 件 · 未检 1 件/);
+  assert.match(html,/仅计已知结果/);
+  const penalty={...two,risk:true,penalty:{record_id:'11'}};
+  const hits=page([one,penalty]).totals;
+  assert.deepEqual([hits.live,hits.penalized,hits.coverage.checked],[1,1,1]);
+  assert.equal(page([two,{...one,removed:true}]).totals.live,null);
+  assert.equal(page([one,{...penalty,removed:null}]).totals.coverage.complete,false);
+  for(const changed of [{incomplete:true},{tooMany:true},{completedAt:null},{active:3}]) {
+    const scoped=page([one,penalty],{...site,...changed});
+    assert.equal(scoped.totals.live,1);
+    assert.equal(scoped.totals.coverage.complete,false);
+  }
+});
+
 test('161/162 site totals, pair counts and result filters have separate scopes',()=>{
   const demo=demoCatalog(demoShops(now),now);
   const page=q=>catalogView(demo,{page:'products',...q});

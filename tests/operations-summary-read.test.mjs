@@ -121,7 +121,7 @@ test('summary health is an independent score read and never requests reviews or 
   assert.deepEqual(await result, {health_score: 0});
   assert.equal(requests.length, 1);
   assert.equal(new URL(requests[0].url).pathname, '/api/v1/account/ahr/score');
-  assert.deepEqual(await run('health', [ok({score: '--'})]).result, {health_score: null});
+  await assert.rejects(run('health', [ok({score: '--'})]).result, /健康分/);
   await assert.rejects(run('health', [ok({})]).result, /健康分/);
   for (const group of ['deposit', 'funds', 'reviews', 'unknown']) {
     await assert.rejects(run(group, []).result, /不支持/);

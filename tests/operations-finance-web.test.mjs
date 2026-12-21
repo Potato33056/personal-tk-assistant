@@ -80,7 +80,7 @@ test('103,135–139: eight shops, seven by default, two due, active scope and pe
   assert.equal(initial.visible[0].shop.key,'demo-US');
   const usd=initial.groups.find(g=>g.currency==='USD');
   assert.equal(usd.balance,18200000n);
-  assert.equal(usd.frozen,1200000n);
+  assert.equal(usd.frozen,300000n);
   assert.equal(usd.locked,900000n);
   assert.equal(usd.count,6);
   const amount=homeDeposits(shops);
@@ -168,22 +168,22 @@ test('137/152/154: a shelved store keeps eleven receipts and two Beijing months 
   assert.equal(gb.entry.value.deposit_refunds.length,1);
 });
 
-test('103/136–138: the subtotal follows closed balances, while row filters leave currency groups alone',()=>{
+test('103/136–138: freeze totals are independent of closed balances and list-only filters',()=>{
   for(const [options,visible,groups] of [[{},7,3],[{closed:'yes'},1,3],[{closed:'no'},6,3],
     [{shelf:'active'},7,2],[{withdraw:'full'},1,3],[{issue:'due'},2,2]]) {
     const scope=query('deposits',options);
     assert.equal(scope.total,visible);
     assert.equal(scope.groups.length,groups);
     const usd=scope.groups.find(g=>g.currency==='USD');
-    assert.equal(usd.frozen,units('120'));
+    assert.equal(usd.frozen,units('30'));
     assert.equal(usd.locked,units('90'));
-    assert.match(render(scope),/冻结合计按封店余额统计，共 90\.00 美金。各店冻结明细合计 120\.00 美金/);
+    assert.match(render(scope),/封店余额 90\.00 美金。各店冻结明细合计 30\.00 美金/);
   }
   const us=shops.find(s=>s.region==='US');
   const edited=structuredClone(shops);
   edited.find(s=>s.region==='PH').summary.deposit.value.deposit_account.margin_freeze_amount='45';
   for(const list of [shops,shops.filter(s=>s!==us),shops.map(s=>s===us?{...s,key:'another'}:s),edited]) {
-    const detail=list===edited?'135':'120';
+    const detail=list===edited?'45':'30';
     for(const demo of [true,false]) {
       const scope=query('deposits',{},list,demo);
       const usd=scope.groups.find(g=>g.currency==='USD');
@@ -195,7 +195,7 @@ test('103/136–138: the subtotal follows closed balances, while row filters lea
   assert.doesNotMatch(render(query('deposits',{shelf:'only'})),/冻结明细合计/);
 });
 
-test('103/136/137: home and deposit totals use closed balances, row and group sorts use their own displayed values',()=>{
+test('103/136/137: home shows closed balances, actual frozen values drive row and group sorts',()=>{
   const site=(key,shop_status,currency,balance,hold,withdrawalHold,shelved=false)=>({
     key,name:key,region:'TH',shelved,summary:{identity:{observedAt:now,value:{shop_status}},
       deposit:{observedAt:now,value:{deposit_currency:currency,deposit_balance:balance,deposit_flows:[],
@@ -213,13 +213,13 @@ test('103/136/137: home and deposit totals use closed balances, row and group so
   const options={groupSort:'frozen',sort:'frozen',shelf:'active'};
   const scope=query('deposits',options,list,false);
   assert.deepEqual(scope.groups.map(g=>[g.currency,g.locked,g.frozen]),[
-    ['THB',units('110'),units('110')],['USD',units('105.25'),units('132.50')]]);
+    ['USD',units('105.25'),units('43.15')],['THB',units('110'),units('2')]]);
   assert.deepEqual(scope.rows.map(r=>[r.shop.key,r.frozen]),[
-    ['c',units('110')],['a',units('105.25')],['b',units('27.25')]]);
-  assert.match(render(scope),/共 105\.25 美金。各店冻结明细合计 132\.50 美金/);
+    ['b',units('27.25')],['a',units('15.90')],['c',units('2')]]);
+  assert.match(render(scope),/封店余额 105\.25 美金。各店冻结明细合计 43\.15 美金/);
   const reverse=query('deposits',{...options,groupDirection:'asc',direction:'asc'},list,false);
-  assert.equal(reverse.groups[0].currency,'USD');
-  assert.equal(reverse.rows[0].shop.key,'b');
+  assert.equal(reverse.groups[0].currency,'THB');
+  assert.equal(reverse.rows[0].shop.key,'c');
   const all=query('deposits',{...options,shelf:''},list,false);
   assert.equal(all.groups[0].locked,units('113.5'));
   assert.equal(all.groups[0].currency,'USD');
@@ -247,7 +247,7 @@ test('137–139: public input values distinguish payable, required margin, avail
     assert.deepEqual([r.margin,r.balance,r.payable,r.hold,r.withdrawalHold,r.shortage],
       [...[margin,balance,payable,hold,0].map(n=>units(String(n))),shortage],region);
   }
-  assert.equal(rows.VN.frozen,units('90'));
+  assert.equal(rows.VN.frozen,0n);
   assert.equal(rows.PH.frozen,units('30'));
   const profile=structuredClone(rows.MY.shop);
   const a=profile.summary.deposit.value.deposit_account;
@@ -354,7 +354,7 @@ test('135–152: the labelled eight-site snapshot reconciles original amounts, e
   assert.equal(deposits.summary.estimate,units('12194.00'));
   assert.deepEqual(deposits.groups.map(group=>group.currency),['GBP','IDR','USD']);
   assert.equal(deposits.visible.find(x=>x.shop.region==='PH').frozen,units('30'));
-  assert.equal(deposits.visible.find(x=>x.shop.region==='VN').frozen,units('90'));
+  assert.equal(deposits.visible.find(x=>x.shop.region==='VN').frozen,0n);
   assert.equal(deposits.visible.find(x=>x.shop.region==='SG').recent,units('90'));
   assert.equal(scope('deposits',{withdraw:'full'}).visible[0].recent,units('400'));
   assert.deepEqual(funds.rows.map(r=>r.shop.region),['VN','PH','SG','ID','TH','MY','US','GB']);
@@ -519,6 +519,8 @@ test('144–150: signed fixed-point calculations never mix currencies or reuse d
   assert.equal(max+1n,100000000000000000000n);
   assert.equal(money(max,4),'9,999,999,999,999,999.9999');
   assert.equal(money(-123450n),'−12.35');
+  assert.equal(money(1n),'0.0001');
+  assert.equal(money(-1n),'−0.0001');
   assert.equal(money(null),'—');
   assert.equal(toCny(units('45.0000'),'USD',{'USD':'7.121234'}),3204555n);
   assert.equal(toCny(units('45.0000'),'USD'),null);
@@ -561,17 +563,100 @@ test('145,148–152: Beijing success date, December rollover, no payout, unavail
   assert.equal(read().currentSum,null);
   assert.equal(read().current.currencies.size,2);
   entry.value.funds.payouts=[];
-  assert.equal(read().currentSum,0n);
+  assert.equal(read().currentSum,null);
+  assert.equal(read().current.count,null);
+  assert.equal(read().current.partial,true);
   delete entry.value.funds.payouts;
   assert.equal(read().currentSum,null);
   assert.equal(read().current.count,null);
+});
+
+test('T09–T10: old inconsistent balances and partial statements never contribute a made-up amount',()=>{
+  const deposit={observedAt:now,value:{deposit_balance:'12.3450',deposit_currency:'USD',
+    deposit_account:{opened:true,available_balance:'12345.0000'}}};
+  const shop={key:'a',summary:publicShopSummary({deposit},true,now)};
+  assert.equal(depositRow(shop).balance,null);
+  assert.match(homeDeposits([shop],{},now).html,/1 家保证金余额待核对/);
+  assert.equal(financeScope([shop],{page:'deposits'},now,{USD:'7'}).summary.estimate,null);
+  const statement={currency:'THB',settled_amount:'80',adjustment_amount:'5',unsettled_amount:'20'};
+  shop.summary.funds={observedAt:now,value:{funds:{statement}}};
+  const read=()=>financeScope([shop],{page:'funds'},now,{THB:'1'});
+  for (const [paid,expected] of [[null,null],['0','105'],['25','80']]) {
+    statement.paid_amount=paid;
+    assert.equal(read().rows[0].transit,units(expected));
+    assert.equal(read().summary.estimate,units(expected));
+  }
+  statement.currency=null;
+  assert.equal(read().rows[0].transit,null);
+  assert.match(render(read()),/摘要待核对/);
+});
+
+test('T13: an empty partial month remains unknown in rows and totals, while confirmed records stay visible',()=>{
+  const {lastMonth,thisMonth}=months(now);
+  const shop=values=>({key:'a',summary:publicShopSummary({funds:{observedAt:now,value:{funds:values}}},true,now)});
+  const read=values=>financeScope([shop(values)],{page:'funds'},now);
+  for (const data of [
+    {payouts_since:thisMonth+1},{payouts_since:lastMonth,payouts_capped:true},{payouts_since:null},
+    {payouts_since:lastMonth,payouts:[{payment_status:20,paid_at:null}]},
+    {payouts_since:lastMonth,payouts:[{payment_status:null,paid_at:now}]},
+  ]) {
+    const scope=read({payouts:[],...data});
+    assert.equal(scope.rows[0].current.count,null);
+    assert.equal(scope.rows[0].current.sum,null);
+    assert.equal(scope.summary.current,null);
+    assert.equal(scope.summary.paymentCoverage,0);
+    assert.match(render(scope),/回款覆盖有限/);
+    assert.doesNotMatch(render(scope),/>0\.00<|¥0\.00/);
+  }
+  const full=read({payouts_since:lastMonth,payouts:[]});
+  assert.equal(full.summary.current,0n);
+  assert.equal(full.rows[0].current.count,0);
+  const partial=read({payouts_since:thisMonth+1,payouts:[{paid_at:now,currency:'CNY',amount:'1.25'}]});
+  assert.equal(partial.summary.current,units('1.25'));
+  assert.match(render(partial),/已读 1 笔/);
+  const tiny={payouts_since:lastMonth,payouts:[{paid_at:now,currency:'CNY',amount:'0.0049'}]};
+  const pair=financeScope([shop(tiny),{...shop(tiny),key:'b'}],{page:'funds'},now);
+  assert.equal(pair.summary.current,units('0.01'));
+  const small={paid_at:now,currency:'THB',amount:'0.0050'};
+  const single=shop({payouts_since:lastMonth,payouts:[small,small]});
+  assert.equal(fundsRow(single,months(now),{THB:'0.01'}).currentSum,units('0.0001'));
+});
+
+test('T14: no inferred freeze or stale top-up request, active ignored stores still count',()=>{
+  const shop={key:'a',ignored:true,summary:{identity:{observedAt:now,value:{shop_status:3}},
+    deposit:{observedAt:now,value:{deposit_balance:'25',deposit_currency:'THB',deposit_account:{opened:true,
+      margin_freeze_amount:'0',margin_withdraw_freeze_amount:'0',enough:false,margin_payable_amount:'2'}}}}};
+  const home=()=>homeDeposits([shop],{},now);
+  const list=()=>financeScope([shop],{page:'deposits',issue:'due'},now);
+  assert.equal(list().rows[0].frozen,0n);
+  assert.equal(list().groups[0].locked,units('25'));
+  assert.match(home().html,/封店余额/);
+  assert.doesNotMatch(home().html,/封店冻结/);
+  assert.equal(home().due,1);
+  shop.shelved=true;
+  assert.equal(home().due,0);
+  assert.equal(list().total,0);
+  shop.shelved=false;
+  const entry=shop.summary.deposit;
+  entry.failedAt=now;
+  assert.equal(home().unknownDue,1);
+  assert.equal(home().due,0);
+  assert.equal(list().total,0);
+  delete entry.failedAt;
+  entry.observedAt=now-30*86400000;
+  assert.equal(list().total,1);
+  entry.observedAt--;
+  assert.equal(home().unknownDue,1);
+  assert.equal(home().due,0);
+  assert.equal(list().total,0);
+  assert.equal(list().base[0].balance,units('25'));
 });
 
 test('145/148/152: direct and projected records reject conflicting status even with a success timestamp',()=>{
   const period=months(now);
   const sample=shops.flatMap(s=>s.summary.funds.value.funds.payouts);
   assert.equal(sample.length,85);
-  assert.ok(sample.every(r=>r.payment_status===20 && paymentLabel(r,now)==='已到账'));
+  assert.ok(sample.every(r=>r.payment_status===20 && paymentLabel(r,now)==='付款成功'));
   const payment=(payment_status,paid_at,amount='500.0000')=>({payment_status,paid_at,amount,currency:'CNY'});
   const payouts=[payment(20,period.thisMonth-1,'1.0000'),payment(20,period.thisMonth,'2.0000'),
     payment(0,now-1),payment(10,period.thisMonth-1),payment(99,now),payment(null,now),
@@ -591,9 +676,9 @@ test('145/148/152: direct and projected records reject conflicting status even w
     assert.equal(row.previousSum,10000n);
     assert.equal(row.latest.paid_at,period.thisMonth);
   }
-  assert.deepEqual(payouts.map(r=>paymentLabel(r,now)),['已到账','已到账','未到账','未到账','未到账','待核对','待核对','待核对','待核对']);
-  assert.equal(paymentLabel({paid_at:now},now),'已到账');
-  assert.equal(paymentLabel({paid_at:now,payment_status:10},now),'未到账');
+  assert.deepEqual(payouts.map(r=>paymentLabel(r,now)),['付款成功','付款成功','未确认付款','未确认付款','未确认付款','待核对','待核对','待核对','待核对']);
+  assert.equal(paymentLabel({paid_at:now},now),'付款成功');
+  assert.equal(paymentLabel({paid_at:now,payment_status:10},now),'未确认付款');
 });
 
 test('103/130: a successful unopened account without a currency stays distinct from a missing snapshot',()=>{
@@ -659,7 +744,9 @@ test('145–149: retained payout snapshot cannot manufacture a zero for a month 
   const both=query('funds',{},[old,fresh],false);
   assert.equal(both.summary.paymentCoverage,1);
   assert.equal(both.summary.previousPaymentCoverage,1);
-  assert.match(render(both),/仅计已读的到账记录/);
+  assert.equal(both.summary.current,null);
+  assert.equal(both.summary.previous,null);
+  assert.match(render(both),/仅计已读的付款成功记录/);
 });
 
 test('148/149/151: the moving US receipt crosses Beijing midnight once and all three public sort orders reconcile',()=>{
@@ -718,7 +805,7 @@ test('147/149/150/151: round a single shop once in yuan, including just below ha
 test('150–151: missing rates preserve same-currency order, signed values, real zeros and unknown amounts',()=>{
   const make=(key,n,amounts=[['USD',n]])=>({key,summary:{funds:{observedAt:now,value:{funds:{
     statement:{currency:'THB',settled_amount:n,adjustment_amount:'0',paid_amount:'0',unsettled_amount:'0'},
-    payouts:amounts.map(([currency,amount])=>({paid_at:now,amount,currency}))
+    payouts_since:months(now).lastMonth,payouts:amounts.map(([currency,amount])=>({paid_at:now,amount,currency}))
   }}}}});
   const list=[make('none','0',[]),make('small','5',[['USD','3'],['USD','2']]),make('high','90'),
     make('negative','-2'),{key:'missing'},make('higher','90.0001')];
@@ -778,7 +865,7 @@ test('137: only an explicit first freeze supplies the time, independent of flows
   for(const missing of [null,0,-1,Number.MAX_SAFE_INTEGER,'2026-12-12','<svg>']){
     entry.first_frozen_at=missing;
     assert.doesNotMatch(show(),/冻结于|<svg>/);
-    assert.match(show(),/封店，暂时取不出/);
+    assert.doesNotMatch(show(),/封店，暂时取不出/);
   }
   delete entry.first_frozen_at;
   assert.equal(depositRow(closed).frozenAt,entry.value.deposit_account.frozen_at);

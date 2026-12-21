@@ -29,7 +29,7 @@ test('117: seller fields are escaped, searchable and restricted to the current s
   const page = html([a,b]);
   assert.match(page,/&lt;img&gt; 新店 · C&amp;A-7/);
   assert.doesNotMatch(page+summaryTimes(a),/<img>|private-base|private-beneficiary/);
-  assert.match(html([a,b],{},'home'),/href="\/tk\/shops\?tag=banned"[^>]*><b>1 家店已封店/);
+  assert.match(html([a,b],{},'home'),/href="\/tk\/shops\?tag=banned">1 家店已封店/);
   identity.fieldObservedAt = {shop_status:old-5000};
   assert.equal(operatingStatus(a),2);
   assert.equal(scope([a,b],{tag:'banned'}).total,0);
@@ -103,7 +103,7 @@ test('120: dashboard links carry scope and count each active, non-ignored store 
   const shops = [a,...others];
   const view = {keyword:'店',region:'MY'};
   const link = pageUrl('shops',{...view,tag:'order_limited'});
-  assert.ok(html(shops,view,'home').includes('href="'+link.replaceAll('&','&amp;')+'" ><b>每日上限或限单记录 · 1 家'));
+  assert.doesNotMatch(html(shops,view,'home'),/每日上限或限单记录|去处理/);
   const result = websiteScope(shops,readView(new URL(link,'https://example.invalid')),now);
   assert.deepEqual(result.rows,[a]);
   assert.deepEqual(scope(shops,{...result.view,shelved:'1'}).rows,[others[1]]);
@@ -116,11 +116,11 @@ test('100,102,120,122: separate current order limits, graduation, history and un
   const select=tag=>scope(list,{tag}).rows.map(s=>s.sellerId).sort();
   assert.deepEqual(select('novice'),['2-0','2-200','2-49','2-50']);
   assert.deepEqual(select('graduated'),['4--1','4-1']);
-  assert.deepEqual(select('order_limited'),['2-0','2-49']);
-  assert.deepEqual(select('normal'),['2-200','2-50','4--1','4-1']);
+  assert.deepEqual(select('order_limited'),[]);
+  assert.deepEqual(select('normal'),['2-0','2-200','2-49','2-50','4--1','4-1']);
   assert.deepEqual(select('limit_records'),['2-0','2-200','2-49','2-50','4-1']);
   assert.deepEqual(select('attention'),select('order_limited'));
-  assert.match(html(list,{},'home'),/2 家店有限单提示，4 家处于新手期/);
+  assert.match(html(list,{},'home'),/tag=novice">4 家店处于新手期/);
   assert.doesNotMatch(html(list),/上限代码 -1|每日上限 -1/);
   for(const code of [0,1,29,undefined]){
     const s=shop(code,-1);
@@ -129,44 +129,45 @@ test('100,102,120,122: separate current order limits, graduation, history and un
   }
   list[0].summary.growth.fieldObservedAt={order_limit:old};
   assert.equal(storeLabels(list[0]).novice,true);
-  assert.equal(storeLabels(list[0]).limited,null);
+  assert.equal(storeLabels(list[0]).limited,false);
   list[1].summary.growth.fieldObservedAt={novice_status:old};
   assert.equal(storeLabels(list[1]).novice,null);
   list[2].summary.growth.failedAt=now+1;
-  assert.equal(storeLabels(list[2]).limited,null);
-  assert.equal(shopBoard(list).limited,null);
+  assert.equal(storeLabels(list[2]).limited,false);
+  assert.equal(shopBoard(list,false,now).limited,0);
   assert.deepEqual(select('order_limited'),[]);
   assert.equal(select('limit_records').length,5);
 });
 
-test('100,102,120–122: only the matching site and outstanding GroupRisk cases set both reminders, deduplicated per store',()=>{
+test('100,102,120–122: only an outstanding GroupRisk case with an explicit limit has both labels',()=>{
   const item=(appeal_status,id='1')=>({record_id:id,label_code:GROUP_RISK_LABEL,appeal_status});
   const cases=(rows,region='PH')=>site('42',{identity:entry({shop_status:2}),
     growth:entry({novice_status:4,order_limit:-1}),violations:entry({review_cases:rows})},{region});
-  for (const code of [1,2,4,5,8,null,undefined]){
+  for (const code of [1,2,4,5,8]){
     const tags=storeLabels(cases([item(code)]));
-    assert.deepEqual([tags.limited,tags.second,tags.attention,tags.normal],[true,true,true,false]);
+    assert.deepEqual([tags.limited,tags.second,tags.attention,tags.normal],[false,true,true,false]);
   }
-  const ph=cases([item(3),item(2,'2'),item(1,'3')]);
+  for (const code of [0,null,undefined])assert.equal(storeLabels(cases([item(code)])).second,null);
+  const ph=cases([item(3),{...item(2,'2'),order_limited:true},item(1,'3')]);
   const my=cases([{...item(3),order_limited:true},item(6,'2')],'MY');
   const shops=[ph,my];
   assert.deepEqual(scope(shops,{tag:'normal'}).rows,[my]);
   assert.deepEqual(scope(shops,{tag:'order_limited'}).rows,[ph]);
-  assert.deepEqual(scope(shops,{tag:'limit_records'}).rows,[my]);
+  assert.deepEqual(scope(shops,{tag:'limit_records'}).rows,[my,ph]);
   assert.deepEqual(scope(shops,{tag:'second_review'}).rows,[ph]);
-  const board=shopBoard(shops);
+  const board=shopBoard(shops,false,now);
   assert.deepEqual([board.limited,board.second,board.attention,board.normal],[1,1,1,1]);
   const open=html(shops,{tag:'second_review'});
-  assert.match(open,/>已出村<\/span>.*>二审提示<\/span>.*>限单提示<\/span>/s);
+  assert.match(open,/>已出村<\/span>.*>二审提示<\/span>.*>限单记录<\/span>/s);
   assert.match(open,/data-shop-tip="2 · 申诉中\n3 · 未申诉"/);
-  assert.match(open,/data-shop-tip="违规记录中的订单限制\n2 · 申诉中\n3 · 未申诉"/);
+  assert.match(open,/data-shop-tip="2 · 申诉中"/);
   assert.doesNotMatch(open,/1 · 申诉成功/);
   assert.equal(storeLabels(cases([{...item(1),label_code:'other'}])).second,null);
   assert.equal(storeLabels(cases([item(1),item(3)])).second,null);
   ph.summary.violations.failedAt=now+1;
   assert.equal(storeLabels(ph).second,null);
   assert.doesNotMatch(html([ph]),/data-shop-tip|2 · 申诉中/);
-  assert.equal(shopBoard(shops).normal,null);
+  assert.equal(shopBoard(shops,false,now).normal,1);
   delete my.summary.growth;
   assert.equal(scope([my],{tag:'order_limited'}).total,0,'resolved cases must not reopen the historical quota view');
   assert.equal(scope([my],{tag:'limit_records'}).total,1);
@@ -213,7 +214,7 @@ test('127–129: failures never advance observation time or turn count-only sync
   b.summary.health = entry({health_score:12},old);
   assert.equal(healthScore(a).value,0);
   assert.equal(healthScore(b).value,104);
-  assert.match(html([a,b],{},'home'),/健康分低于 90 · 1 家/);
+  assert.match(html([a,b],{},'home'),/泰国站 AHR 低于 200 · 可判定 0\/2 家/);
   assert.deepEqual(scope([a,b],{sort:'health_asc'},'health').rows,[a,b]);
   assert.equal(a.snapshot.score.value,124);
 });

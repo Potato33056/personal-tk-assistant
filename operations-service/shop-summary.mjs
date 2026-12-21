@@ -60,7 +60,7 @@ export function cleanShopSummary(group, value, fixtureMode = false) {
 // original timestamps of those fields, even through several partial rounds.
 export function mergeShopSummary(previous, group, observedAt, value) {
   if (observedAt < (previous?.failedAt ?? previous?.observedAt ?? 0)) return null;
-  if (value === undefined) return {...previous, failedAt:observedAt};
+  if (value === undefined || (group==='health' && value.health_score===null)) return {...previous, failedAt:observedAt};
   if (group === 'deposit' || group === 'funds') {
     const next=mergeFinance(previous,group,observedAt,value);
     // Distinct device rounds can share the same millisecond (including

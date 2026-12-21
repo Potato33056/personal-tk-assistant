@@ -23,8 +23,8 @@ function sortBy(rows,key,view,missingFirst=false) {
     return (x-y)*direction;
   });
 }
-export function riskTotals(products,demoCheckedAt=null) {
-  const detected=products.filter(p=>p.detected_at>0);
+export function riskTotals(products,demoCheckedAt=null,sites=[],evidenceOnly=false) {
+  const detected=products.filter(p=>Number.isSafeInteger(p.detected_at)&&p.detected_at>0);
   const risks=products.filter(p=>p.risk);
   const live=risks.filter(p=>p.removed===false);
   const removed=risks.filter(p=>p.removed===true);
@@ -32,12 +32,22 @@ export function riskTotals(products,demoCheckedAt=null) {
   // alone cannot establish that the live and removed counts are both zero.
   const detectedState=detected.some(p=>typeof p.removed==='boolean');
   const known=live.length>0||removed.length>0||detectedState;
+  // The home query may fetch only the evidence rows. Count the catalog
+  // separately so unchecked listings still contribute to the denominator.
+  const checked=detected.filter(p=>p.removed===false).length;
+  const listed=products.filter(p=>p.removed===false).length;
+  const active=sites.reduce((n,s)=>n+(s.active??0),0);
+  const total=Math.max(listed,active);
+  const complete=sites.length>0 && sites.every(s=>s.completedAt&&!s.incomplete&&!s.tooMany&&Number.isSafeInteger(s.active)) &&
+    products.every(p=>typeof p.removed==='boolean'&&p.catalog!==false) && (evidenceOnly?listed<=active:listed===active);
   // Only the public fixture has a confirmed zero for a site without a
   // separate detection row. A signed-in penalty alone proves no scan.
   const example=products.length&&demoCheckedAt;
-  return {live:known?live.length:null,penalized:known?live.filter(p=>p.penalty).length:null,
+  const liveKnown=live.length>0 || checked>0 || complete&&total===0 || example&&known;
+  return {live:liveKnown?live.length:null,penalized:liveKnown?live.filter(p=>p.penalty).length:null,
     removed:known?removed.length:null,detected:detected.length||(example?0:null),
-    onSale:detectedState?detected.filter(p=>p.removed===false).length:null,
+    onSale:detectedState?checked:null,
+    ...(!demoCheckedAt && (total||sites.length)?{coverage:{checked,total,complete}}:{}),
     last:detected.reduce((n,p)=>Math.max(n,p.detected_at),0)||example||null};
 }
 
@@ -212,7 +222,7 @@ export function catalogView(data,view,{paginate=visibleRows,allPenalties=false}=
   const rows=filtered.filter(p=>byRemoved(p) && (!view.level||p.level===view.level) && matches(p));
   if(view.sort==='level')sortBy(rows,p=>weight[p.level],view);
   else sortBy(rows,p=>p.removed==null?null:Number(p.removed),{direction:'asc'});
-  const totals=riskTotals(scoped,data.demoCheckedAt);
+  const totals=riskTotals(scoped,data.demoCheckedAt,view.shop?sites.filter(s=>s.key===view.shop):sites);
   return {...paginate(rows,view,20),...(history?{history:true}:{}),totals,
     counts:[listed.filter(p=>!p.penalty).length,listed.filter(p=>p.penalty).length,
       filtered.filter(p=>p.removed===false).length,filtered.length]};

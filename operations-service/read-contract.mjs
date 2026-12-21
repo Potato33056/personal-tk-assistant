@@ -33,12 +33,12 @@ export const readTools=[
     shelved:choice('only all','only 只查搁置，all 包含全部'),sync:choice('stale never','超过 30 天未更新或从未同步'),
     sort:sorted('count sps health deposit')}),
   tool('shop-health','list_shop_health','店铺健康、违规和近 30 天差评。需要健康统计已开启。',{
-    ...page,keyword:identity,severe:flag('只查有严重违规的店'),unreplied:flag('只查有未回复差评的店'),
+    ...page,keyword:identity,severe:flag('只查有严重违规的店'),unreplied:flag('只查近 30 天有未回复且可回复差评的店'),
     recent_limit:integer(1,20,3),sort:sorted('health violations reviews latest')}),
   tool('violations','list_violations','按处罚、申诉状态或时限查违规。需要健康统计已开启。',{
     ...page,keyword:term(80,'店名、备注、店铺 ID、类型、原因、单号或商品 ID'),country,
     kind:choice(Object.keys(kinds).join(' '),'违规大类'),punishment:choice(Object.keys(penalties).join(' '),'处罚类型'),
-    appeal:choice(Object.keys(appeals).join(' '),'申诉状态，pending 表示待处理'),reason:term(255,'从 reasons 选取原文'),
+    appeal:choice(Object.keys(appeals).join(' '),'pending 仅查仍可发起申诉且未截止的记录，appealing 单查申诉中'),reason:term(255,'从 reasons 选取原文'),
     due_days:{type:'integer',minimum:1,maximum:90,description:'未来几天内到期且仍能申诉'},
     days:{type:'number',enum:[7,30,90],description:'最近天数'},
     sort:choice('time_desc time_asc deadline deadline_desc','按违规时间或申诉截止时间排序')}),

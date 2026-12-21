@@ -9,26 +9,26 @@ import {currencyName, denomination, money, compareNumber, units, depositRow, cur
 import {financeReadRef, flowType, flowStatus, paymentLabel, sameFinanceRead, withdrawalSucceeded} from './web-finance-status.js';
 
 const date = n=>n ? when(n) : '—';
-const unit = (n,code) => n == null ? '—' : money(n,denomination(code))+(code?' '+currencyName(code):'');
+const unit = (n,code) => n == null ? '—' : money(n,denomination(code))+' '+(code?currencyName(code):'币种待核对');
 const yuan = n => n == null ? '—' : '¥'+money(n);
 const warn = text => `<small class="ops-warning">${e(text)}</small>`;
 const note = text => `<small>${e(text)}</small>`;
 const stateTone = {unknown:'warning',none:'neutral',part:'warning',full:'good',manual:'neutral'};
 const tag = (text,tone='neutral') => `<span class="web-pill" data-tone="${tone}">${e(text)}</span>`;
 const flowTones = new Map([['待处理','warning'],['成功','good'],['失败','danger']]);
-const paymentTones = new Map([['已到账','good'],['未到账','warning']]);
+const paymentTones = new Map([['付款成功','good'],['未确认付款','warning']]);
 const sortHeader = (v,group,cols,defaultKey='') => {
   const groupMode = group==='currency';
   return cols.map(x=>Array.isArray(x) ? sortButton(x[0],x[1],(groupMode?v.groupSort:v.sort)||defaultKey,
     groupMode?v.groupDirection:v.direction,group) : x);
 };
 
-export function homeDeposits(shops, view = {}) {
-  const active = shops.filter(s=>!s.shelved).map(s=>depositRow(s));
+export function homeDeposits(shops, view = {}, now) {
+  const active = shops.filter(s=>!s.shelved).map(s=>depositRow(s,undefined,now));
   const groups = currencyGroups(active.filter(r=>r.currency));
   const key = ['balance','locked','count'].includes(view.groupSort)?view.groupSort:'balance';
   groups.sort(compareNumber(key,view.groupDirection==='asc'));
-  const cols = sortHeader(view,'currency',['币种',['balance','保证金合计'],['locked','封店冻结'],['count','店铺数']],'balance');
+  const cols = sortHeader(view,'currency',['币种',['balance','保证金合计'],['locked','封店余额'],['count','店铺数']],'balance');
   const due = active.filter(r=>r.needsTopUp);
   const shortage = due.filter(r=>r.shortage).length;
   const ungrouped=active.filter(r=>!r.currency);
@@ -36,6 +36,7 @@ export function homeDeposits(shops, view = {}) {
   const unsynced=ungrouped.filter(r=>!r.synced&&!r.entry?.failedAt).length;
   const failed=ungrouped.filter(r=>!r.synced&&r.entry?.failedAt).length;
   const retained=active.filter(r=>r.synced&&r.entry?.failedAt).length;
+  const missingBalance=active.filter(r=>r.account?.opened && r.balance==null).length;
   const unknown=ungrouped.length-unopened-unsynced-failed;
   const excluded=[unopened && `${unopened} 家已同步但未开户`,unsynced && `${unsynced} 家尚未同步`,
     failed && `${failed} 家保证金读取失败`,unknown && `${unknown} 家缺少币种`].filter(Boolean).join('，');
@@ -44,10 +45,11 @@ export function homeDeposits(shops, view = {}) {
     return `<tr><td>${currencyName(group.currency)}</td><td><b>${money(group.balance,digits)}</b></td>
       <td>${money(group.locked,digits)}</td><td>${group.count}</td></tr>`;
   }),'在用店铺保证金','money-currencies') :
-    unopened || unknown || failed ? '' : '<p class="ops-empty">尚未同步保证金。请在已绑定店铺打开星轨商品管理，读取商品列表首页。</p>';
-  return {due:due.length, shortage, html:`<section class="ops-panel web-list money-home">
+    unopened || unknown || failed ? '' : '<p class="ops-empty">尚未同步保证金。当前版本在读取已绑定店铺的商品列表首页后，由插件单独查询保证金账户。</p>';
+  return {due:due.length, shortage, unknownDue:active.filter(r=>!r.dueKnown).length, html:`<section class="ops-panel web-list money-home">
     <div class="ops-section-head"><h3>资金</h3><a href="/tk/deposits">保证金管理 →</a></div>
     ${content}${excluded && (groups.length || unopened || unknown || failed)?`<p class="ops-foot">${excluded}，未计入合计。</p>`:''}
+    ${missingBalance?`<p class="ops-warning">${missingBalance} 家保证金余额待核对，相关币种合计暂缺。</p>`:''}
     ${retained?`<p class="ops-warning">${retained} 家保证金沿用上次余额，请核对同步时间。</p>`:''}</section>`};
 }
 
@@ -84,8 +86,9 @@ function overview(scope) {
       '缺少估算汇率时保留原币金额。单笔回款汇率仅适用于该笔回款。';
     return [rule,rateNote,...codes.map(code=>rateHint(code,rates)),excluded(details)].filter(Boolean).join('\n');
   };
-  const payoutTip=key=>explain(key,'按北京时间自然月统计，只计入已到账的回款。');
-  const closure = base.some(r=>r.status===2 || r.status===3) ? s.closed : '—';
+  const payoutTip=key=>explain(key,'按北京时间自然月统计，只计入平台记录的付款成功金额。银行到账请核对收款账户。');
+  const unknownStatus = base.filter(r=>![2,3].includes(r.status)).length;
+  const closure = s.closed || (base.length && !unknownStatus ? 0 : '—');
   const paymentNote = (key,count) => {
     if (!count) {
       if (base.some(r=>r[key].partial)) return '已有记录未覆盖该月';
@@ -93,13 +96,15 @@ function overview(scope) {
     }
     const partial=count<s.count || base.some(r=>r[key].partial);
     const omitted=excluded(values[key]);
-    if(base.some(r=>r[key].incomplete))return [partial?'仅部分记录':'','到账金额或币种不完整',omitted].filter(Boolean).join('，');
+    if(base.some(r=>r[key].incomplete))return [partial?'仅部分记录':'','付款金额或币种不完整',omitted].filter(Boolean).join('，');
     if(omitted)return (partial?'仅部分记录，':'')+omitted;
+    if(partial && s[key]===null) return '仅计已读的付款成功记录，部分店铺待核对';
     if(s[key]===null)return '按原币汇总';
-    return partial?'仅计已读的到账记录':'仅计已到账';
+    return partial?'仅计已读的付款成功记录':'仅计平台付款成功记录';
   };
-  const title = '在途 = 已结算 + 调整 − 已付款 + 未结算';
-  const closedCard=card('closed','封店店铺',closure,deposit?'按经营状态统计':'封店期间在途款项可能暂停打款','',closure>0?'danger':'neutral');
+  const title = '估算在途 = 已结算 + 调整 − 已付款 + 未结算';
+  const closedCard=card('closed','封店店铺',closure,unknownStatus?`${unknownStatus} 家状态待核对`:
+    deposit?'按经营状态统计':'封店期间在途款项可能暂停打款','',closure>0?'danger':'neutral');
   const withdrawn=base.some(r=>r.state && r.state!=='unknown')?s.withdrawn:'—';
   const cards = deposit ?
     card('deposits','人民币合计',yuan(s.estimate),caption,explain('estimate','')) +
@@ -110,6 +115,8 @@ function overview(scope) {
     card('paid',p.current,yuan(s.current),paymentNote('current',s.paymentCoverage),payoutTip('current'),s.current>0n?'good':'neutral') +
     card('month',p.previous,yuan(s.previous),paymentNote('previous',s.previousPaymentCoverage),payoutTip('previous')) + closedCard;
   const messages = [];
+  const incomplete = base.filter(r=>r.synced && (deposit ? r.account?.opened && r.balance==null : r.transit==null)).length;
+  if(incomplete) messages.push(`${incomplete} 家金额或币种待核对，相关币种不计入合计。`);
   if(deposit && missing) messages.push('金额优先按人民币估值排序。缺少汇率的店铺按表中原币数值排列。');
   if (!deposit) messages.push(title+'。'+caption+'。');
   if (!deposit && (scope.view.sort==='current' ? base.some(r=>r.current.count && r.currentSum==null) : missing))
@@ -121,11 +128,11 @@ function overview(scope) {
 }
 
 function frozenTotal(group) {
-  const shown=money(group.locked);
+  const shown=money(group.frozen);
   if(group.locked==null || group.locked===group.frozen)return shown;
   const name=currencyName(group.currency);
   const detail=group.frozen==null?'部分店铺的冻结明细不完整。':`各店冻结明细合计 ${money(group.frozen)} ${name}。`;
-  const tip=`冻结合计按封店余额统计，共 ${shown} ${name}。${detail}`;
+  const tip=`封店余额 ${money(group.locked)} ${name}。${detail}`;
   return `<button type="button" data-money-tip="${e(tip)}" aria-label="${e(name)}冻结合计 ${shown}，查看计算说明"><b>${shown}</b></button>`;
 }
 
@@ -134,7 +141,7 @@ function totals({deposit,view,groups}) {
     ['frozen','冻结合计'],['full','已提取店铺'],['missing','未同步店铺']]) : ['币种','店铺数','在途合计','其中未结算','折合人民币'];
   return `<section class="ops-panel web-list" aria-label="按币种汇总">${table(cols,groups.map(g=>`<tr>
     <td>${g.currency?currencyName(g.currency):'币种未知'}</td><td>${g.count}</td>
-    ${deposit?`<td><b>${money(g.balance)}</b></td><td>${money(g.available)}</td><td${g.locked>0n?' class="money-frozen"':''}>${frozenTotal(g)}</td>
+    ${deposit?`<td><b>${money(g.balance)}</b></td><td>${money(g.available)}</td><td${g.frozen>0n?' class="money-frozen"':''}>${frozenTotal(g)}</td>
       <td>${g.full??'—'}</td><td>${g.missing}</td>`:
       `<td><b>${money(g.transit)}</b></td><td>${money(g.unsettled)}</td><td>${g.currency && g.transit!=null && g.estimate==null?'没有汇率':yuan(g.estimate)}</td>`}</tr>`),
     '按币种汇总','money-currencies money-summary')}</section>`;
@@ -184,7 +191,7 @@ function frozenDetail(row) {
     if(hold!=null)text+=note('保证金冻结 '+money(hold));
     if(withdrawalHold!=null)text+=note('提现冻结 '+money(withdrawalHold));
   }
-  return text+(frozenAt?note('冻结于 '+date(frozenAt)):row.status===3?note('封店，暂时取不出'):'');
+  return text+(frozenAt?note('首次冻结于 '+date(frozenAt)):'');
 }
 function stateControls(row) {
   const {shop,state,markedAt}=row;
@@ -220,13 +227,14 @@ function monthCell(month) {
   if (!month.count) return '0.00';
   const values = [...month.currencies].map(([code,value])=>unit(value,code));
   if (month.incomplete) values.push('金额待核对');
-  return values.join('<br>')+note(month.count+' 笔');
+  return values.join('<br>')+note((month.partial?'已读 ':'')+month.count+' 笔');
 }
 function transitCell(row) {
   const {currency,entry,transit,estimate,synced,shop}=row;
   const statement=entry?.value?.funds?.statement;
   const primary=unit(transit,currency);
-  if(!statement || transit==null)return primary;
+  if(!statement)return primary;
+  if(transit==null)return primary+warn('摘要待核对');
   const amount=key=>unit(units(statement[key+'_amount']),currency);
   const detail=[`已结算 ${amount('settled')}`,`调整 ${amount('adjustment')}`,`减去已付款 ${amount('paid')}`,
     `未结算 ${amount('unsettled')}`,`同步于 ${date(synced)}（北京时间）`];
@@ -274,7 +282,7 @@ export function financePage(scope) {
       ${pageButtons(view.index,pageCount)}
       <select aria-label="每页条数" name="size" data-money-size>${choices}</select></footer>
     </div></section>
-    <p class="ops-foot">时间均为北京时间。未取得的金额显示 —。${deposit?'退款单不会自动计为已提取。':'回款按到账时间计入当月，未确认到账的记录仅在明细中列出。'}</p>`;
+    <p class="ops-foot">时间均为北京时间。未取得的金额显示 —。${deposit?'退款单不会自动计为已提取。':'回款按平台付款成功时间计入当月，银行实际到账请核对收款账户。'}</p>`;
 }
 
 const synchronized = (entry,key) => date(entry.fieldObservedAt?.[key] ?? entry.observedAt);
@@ -311,11 +319,11 @@ function depositDetails(entry,shop,orders) {
     return `<span class="money-kind">${label(flowType(row))}</span> · ${tag(status,flowTones.get(status))}`;
   };
   const flowTable = flows?.length ? table(['时间（北京）','流水号','类型 / 状态',f.header('quote_amount','保证金金额'),
-    f.header('payment_amount','支付金额'),f.header('fee','手续费'),f.header('exchange_rate','汇率'),'提取'],
+    f.header('payment_amount','支付金额'),f.header('fee','保证金侧手续费'),f.header('exchange_rate','汇率'),'提取'],
     f.rows.map(row=>`<tr><td>${date(row.create_time)}</td><td>${label(row.flow_id)}${row.statement_id?note('对账单 '+row.statement_id):''}</td>
       <td>${flowLabel(row)}${row.payment_method_code!=null?note(row.payment_method_code):''}</td>
-      <td${units(row.quote_amount)<0n?' class="money-negative"':''}>${signed(row.quote_amount)} ${currencyName(row.currency)}</td><td>${signed(row.payment_amount)}</td>
-      <td>${money(units(row.fee))}</td><td>${label(row.exchange_rate)}</td>
+      <td${units(row.quote_amount)<0n?' class="money-negative"':''}>${signed(row.quote_amount)} ${row.currency?currencyName(row.currency):'币种待核对'}</td><td>${signed(row.payment_amount)}</td>
+      <td>${money(units(row.fee))}${row.payment_fee!=null?note('支付侧手续费 '+money(units(row.payment_fee))):''}</td><td>${label(row.exchange_rate)}</td>
       <td>${withdrawalSucceeded(row)?'提取':'—'}</td></tr>`),'保证金流水','money-flows') :
     `<p class="web-note">${flows?'没有保证金流水。':'尚无可用的保证金流水。'}</p>`;
   const refundTable = refunds?.length ? table(['时间（北京）','退款单号',r.header('amount','金额'),'更新时间'],
@@ -339,9 +347,9 @@ function payoutDetails(entry,now) {
     <td>${e(r.exchange_rate ?? '—')}</td></tr>`;
   });
   return `${subhead(entry,'payouts','回款记录',payouts,payouts_error,payouts_capped,'笔')}
-    <p class="web-note">到账金额为实际收到的款项，结算金额按原币列示。可在卖家中心「财务 → 付款」核对。</p>
-    ${since?note('按发起时间回溯至 '+date(since)+'，按到账时间统计月回款。'):''}
-    ${rows.length?table(['到账时间（北京）','付款单号','状态','到账金额','结算金额','汇率'],rows,'回款记录'):
+    <p class="web-note">状态和金额取自卖家中心「财务 → 付款」。银行实际到账请核对收款账户。</p>
+    ${since?note('按发起时间回溯至 '+date(since)+'，按付款成功时间统计月回款。'):''}
+    ${rows.length?table(['付款时间（北京）','付款单号','状态','付款金额','结算金额','汇率'],rows,'回款记录'):
       `<p>${payouts?'当前覆盖范围内没有回款记录。':'尚无可用的回款记录。'}</p>`}`;
 }
 

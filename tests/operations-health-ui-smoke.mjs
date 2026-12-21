@@ -20,7 +20,7 @@ function shop(name,region,sellerId,score,replied,reason,review){
     violations:{...section,total:1,records:[{record_id:'7512300100000000001',create_time:now-day,type:'商品信息问题',
       reason,punishment:'商品已下架',suggestion:'核对商品信息后更新详情页。',can_appeal:true,appeal_deadline:now+day}]},
     reviews:{...section,total:27,neutral_review_count:3,positive_review_count:23,records:[{review_id:'7312200100000000001',review_time:now-day,
-      star_level:2,is_replied:replied,reply_text:replied?'已为您安排更换。':'',review_text:review,product_name:'随行水杯',
+      star_level:2,is_replied:replied,can_reply:!replied,reply_text:replied?'已为您安排更换。':'',review_text:review,product_name:'随行水杯',
       sku_specification:'海蓝 / 350 ml',order_id:'7612345678901234567'}]}
   }};
 }
@@ -231,7 +231,7 @@ try{
   await row(a).locator('button').click();
   assert.ok((await details.innerText()).includes(a.snapshot.violations.records[0].reason));
   assert.match(await details.innerText(),/申诉状态 模拟申诉状态/);
-  assert.match(await row(a).innerText(),/违规 1 · 待处理 —/);
+  assert.match(await row(a).innerText(),/违规 1 · 跟进中 —/);
   assert.match(await row(a).innerText(),/泰国 · 同步 1小时前/);
   const exact=await page.evaluate(ms=>new Date(ms+8*3600000).toISOString().slice(0,16).replace('T',' '),now-3600000);
   for(const item of [row(a),details])assert.equal(await item.locator('time').getAttribute('title'),exact);
@@ -244,10 +244,10 @@ try{
   await filter('ignoreStatus').selectOption('active');
   await row(a).locator('button').click();
   const allViolations=await metrics();
-  assert.deepEqual(Object.keys(allViolations),['已绑定店铺','有违规店铺','关店','违规记录','待处理/可申诉']);
+  assert.deepEqual(Object.keys(allViolations),['已绑定店铺','有违规店铺','关店','违规记录','跟进中']);
   assert.equal(allViolations['关店'],'1');
   assert.equal(allViolations['已绑定店铺'],'3');
-  assert.equal(allViolations['待处理/可申诉'],'—');
+  assert.equal(allViolations['跟进中'],'—');
   assert.equal(await details.locator('.health-detail-head .health-state').count(),0);
   await page.evaluate(()=>{
     opsFixture.summary={actionable_record_count:1};
@@ -257,14 +257,14 @@ try{
   });
   await action('refresh-shared').click();
   await details.getByText('需关注',{exact:true}).waitFor();
-  assert.match(await details.innerText(),/待处理\/可申诉 0/);
-  assert.equal((await metrics())['待处理/可申诉'],'1');
+  assert.match(await details.innerText(),/跟进中 0/);
+  assert.equal((await metrics())['跟进中'],'1');
   await verifyExport(page,[{...a,actionable:'0'},{...b,actionable:'1'},c]);
   assert.match(await page.locator('.health-metric-note').innerText(),/1 家店铺状态未知/);
   assert.ok(await filter('shopStatus').isEnabled());
   await screenshots('violations');
   await row(b).locator('button').click();
-  await details.getByText('待处理',{exact:true}).waitFor();
+  await details.getByText('跟进中',{exact:true}).waitFor();
   await row(c).locator('button').click();
   assert.equal(await details.locator('.health-detail-head .health-state').innerText(),'关店');
   const sites=demoShops(now).map(({sample,...s})=>({...s,...violationHealth(s.snapshot.violations)}));
@@ -275,8 +275,8 @@ try{
   await action('refresh-shared').click();
   await row(sites[0]).waitFor();
   assert.equal((await metrics())['违规记录'],'42');
-  assert.equal((await metrics())['待处理/可申诉'],'15');
-  for(const [index,badge] of [[0,'需关注'],[5,'关店'],[7,'暂无风险'],[3,'待处理']]){
+  assert.equal((await metrics())['跟进中'],'15');
+  for(const [index,badge] of [[0,'需关注'],[5,'关店'],[7,'暂无违规'],[3,'跟进中']]){
     await row(sites[index]).locator('button').click();
     assert.equal(await details.locator('.health-detail-head .health-state').innerText(),badge);
   }
@@ -286,7 +286,7 @@ try{
   assert.equal(pendingBook.details.length,42);
   await filter('country').selectOption('TH');
   assert.equal(await page.locator('[data-health-shop]').count(),1);
-  assert.equal((await metrics())['待处理/可申诉'],'15');
+  assert.equal((await metrics())['跟进中'],'15');
   await screenshots('pending-cases');
   await filter('country').selectOption('');
   await page.evaluate(()=>{
@@ -579,8 +579,8 @@ try{
   });
   await action('refresh-shared').click();
   await distribution.getByText(/共 0 条/).waitFor();
-  assert.match(await distribution.innerText(),/商品问题 0 · 0%/);
-  assert.deepEqual(await distribution.locator('progress').evaluateAll(nodes=>nodes.map(node=>node.value)),[0,0,0]);
+  assert.match(await distribution.innerText(),/商品问题 0 · —/);
+  assert.equal(await distribution.locator('progress').count(),0);
 
   await page.locator('[data-nav=settings]').click();
   const toggle=page.getByRole('switch',{name:'店铺健康统计'});

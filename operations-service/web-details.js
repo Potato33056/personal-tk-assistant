@@ -1,5 +1,5 @@
 import {operationsEscape as e, sectionStatus, recordCount} from '../src/operations-ui.js';
-import {operationsTimestamp, violationLabel} from '../src/operations-model.js';
+import {operationsTimestamp, reviewReplyText, violationLabel} from '../src/operations-model.js';
 import {violationAdvice} from './web-violation-advice.js';
 import {suggestionContent} from '../src/shop-health-suggestion.js';
 import {shopName, officialName, shopCode, regionName, appealLabel, isPending, isSevere, records, pageUrl, listSizes} from './web-filters.js';
@@ -15,8 +15,10 @@ const recentLimit = 5;
 const isNegative = r => [1,2].includes(Number(r.star_level));
 const shopLink = (shop,page) => e(pageUrl(page,{shop:shop.key}));
 const field = (label,value) => `<dt>${label}</dt><dd>${e(value ?? '—')}</dd>`;
-const reply = record => record.is_replied === true ? badge('已回复','good') :
-  record.is_replied === false ? badge('未回复','warning') : badge('回复状态未知','neutral');
+const reply = record => {
+  const label=reviewReplyText(record);
+  return badge(label,label==='已回复'?'good':label==='未回复'?'warning':'neutral');
+};
 const recordButton = (shop,record) => `<button type="button" class="web-text" aria-haspopup="dialog" data-ops-record="${e(record.record_id)}" data-ops-store="${e(shop.key)}">查看详情</button>`;
 const noRecords = section => Array.isArray(section?.records) ? '已读取的数据中暂无符合条件的记录。' : '尚无可查看的同步记录。';
 
@@ -169,6 +171,7 @@ function emptyReviews(tab,state) {
   if(tab==='all')return '还没有同步到评价明细。';
   if(state==='none')return '近 30 天没有差评。';
   if(state==='replied'&&tab==='unreplied')return '差评都回复过了。';
+  if(state==='blocked'&&tab==='unreplied')return '未回复的差评目前均不可回复。';
   if(state==='unknown')return tab==='unreplied'?'暂时无法确认是否还有未回复的差评。请核对最近同步情况。':'暂时无法确认差评数量。请核对最近同步情况。';
   return '已读取的数据中暂无符合条件的记录。';
 }
@@ -263,7 +266,8 @@ function healthDetail(shop,scope) {
   const rate = stats?.value?.total_rate;
   return `<div class="health-facts"><p>${e(officialName(shop))} · ${e(regionName(shop))} · <span>健康分 ${e(score?.value ?? '—')}</span>
     <span>· 商责差评率 ${Number.isFinite(rate) ? (100*rate).toFixed(2)+'%' : '—'}</span></p>
-    <small>健康分 ${sectionStatus(score,when)} · 商责差评率 ${sectionStatus(stats,when)}</small></div>
+    <small>健康分 ${sectionStatus(score,when)} · 商责差评率 ${sectionStatus(stats,when)}
+      ${stats?.value?.stats_start_time && stats.value.stats_end_time?' · 统计期 '+when(stats.value.stats_start_time)+' 至 '+when(stats.value.stats_end_time):''}</small></div>
     <div class="health-pair">
       <section aria-labelledby="recent-violations">
         <div class="web-between"><h3 id="recent-violations">最近违规</h3>

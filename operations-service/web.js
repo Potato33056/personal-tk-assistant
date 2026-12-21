@@ -1,5 +1,6 @@
 import {pages, pageUrl, pathFor, readView, websiteScope, shelfTargets, shelfConfirmed,restrictedPages} from './web-filters.js';
 import {renderWebsite} from './web-dashboard.js';
+import {nextOverviewChange,overview} from './web-overview.js';
 import {downloadCsv} from './web-csv.js';
 import {mountRowSelection} from './web-export.js';
 import {confirmShelf, editShopRemark, handleDetails, openDialog} from './web-details.js';
@@ -35,6 +36,7 @@ const pluginButton = pluginLogin.querySelector('[data-action="plugin-login"]');
 const pluginSite = document.querySelector('meta[name="xinggui-plugin-site"]')?.content;
 const pluginStatus = document.querySelector('#plugin-login-status');
 let data, scope, examples, busy = false;
+let overviewTimer;
 let storeDetails=false;
 let healthMore;
 let csvDownload;
@@ -148,6 +150,7 @@ function signedOut(message = '', explicit = true) {
   shelfBlocked = false;
   markBlocked = false;
   remarkBlocked = false;
+  clearTimeout(overviewTimer);
   host.replaceChildren();
   host.hidden = session.hidden = healthGuide.hidden = true;
   showPluginState('');
@@ -204,6 +207,23 @@ function updateWriteButtons() {
   for (const button of host.querySelectorAll('[data-money-mark]')) button.disabled = busy || markBlocked;
 }
 
+function scheduleOverview(current) {
+  clearTimeout(overviewTimer);
+  if(current.view.page!=='home'||current.demo||!current.stores.length)return;
+  const at=nextOverviewChange(current);
+  if(!Number.isFinite(at))return;
+  overviewTimer=setTimeout(()=>{
+    const panel=host.querySelector('.overview');
+    if(scope!==current||!panel||!data)return;
+    const focused=panel.contains(document.activeElement)?document.activeElement.getAttribute('href'):null;
+    scope=websiteScope(current.shops,current.view,Date.now());
+    scope.healthEnabled=data.healthEnabled;
+    panel.outerHTML=overview(scope);
+    if(focused)Array.from(host.querySelectorAll('.overview a')).find(a=>a.getAttribute('href')===focused)?.focus({preventScroll:true});
+    scheduleOverview(scope);
+  },Math.min(2147483647,Math.max(1,at-Date.now())));
+}
+
 function render(catalogMessage = '', ready) {
   csvDownload?.abort();
   publishingState.disposePublishing?.();
@@ -235,6 +255,8 @@ function render(catalogMessage = '', ready) {
     scope.shops===shops && scope.overviewShops===data.shops ? scope.openPayouts : null;
   const chosen=scope?.shops===shops&&scope.view.page===view.page?scope.chosen:null;
   scope = websiteScope(shops, view, now, {demo});
+  scope.healthEnabled=data.healthEnabled;
+  scheduleOverview(scope);
   if(!empty&&!data.guest&&data.ownerExport&&['deposits','funds','violations'].includes(view.page)){
     scope.ownerExport=data.ownerExport;
     scope.chosen=chosen||new Set();

@@ -1,5 +1,5 @@
 import {hasPaymentTime, sameFinanceRead, withdrawalType} from './web-finance-status.js';
-import {depositRow} from './web-money.js';
+import {depositRow, units} from './web-money.js';
 import {sharedShopMetrics} from '../src/operations-model.js';
 
 // Trust only normalized financial values, even for an authenticated device.
@@ -70,6 +70,7 @@ function deposit(value) {
   check(record(account) && typeof account.opened === 'boolean');
   check(account.opened ? amount(balance) && code(currency) : balance === '0' && (currency === undefined || code(currency)));
   check(account.currency === undefined || (account.currency === currency && code(account.currency)));
+  check(!account.opened || account.available_balance == null || account.available_balance === balance);
   const clean = {opened:account.opened, ...fields(account,accountFields)};
   const result = {deposit_balance:balance, ...(currency ? {deposit_currency:currency} : {}), deposit_account:clean};
   failure(account,clean,'flows_error',flows !== undefined);
@@ -92,13 +93,14 @@ function funds(raw) {
   const {statement, payouts, payouts_since:since} = raw;
   const result = {};
   if (statement !== undefined) {
-    check(record(statement) && (statement.currency === null || code(statement.currency)));
+    check(record(statement) && code(statement.currency));
     result.statement = {currency:statement.currency};
     for (const field of ['settled_amount','adjustment_amount','paid_amount','unsettled_amount']) {
-      check(amount(statement[field]) && (statement.currency || !/[1-9]/.test(statement[field])));
+      check(amount(statement[field]));
       result.statement[field] = statement[field];
     }
   }
+  if (raw.payouts_capped !== undefined) check(flag(raw.payouts_capped) && payouts !== undefined);
   if (payouts !== undefined || since !== undefined) {
     check(stamp(since));
     result.payouts = details(payouts,'payment_id',500,payoutFields);
@@ -117,6 +119,12 @@ export function cleanFinance(group, value) {
 }
 
 export function mergeFinance(previous, group, observedAt, value) {
+  // A capped empty page never establishes a zero-payment window, even
+  // when sent by an older device. Preserve the previous rows and clock.
+  if (group === 'funds' && value.funds.payouts_capped && !value.funds.payouts?.length) {
+    const {payouts,payouts_capped,payouts_since,...rest} = value.funds;
+    value = {funds:{...rest,payouts_error:'incomplete'}};
+  }
   const result = {value, observedAt};
   const old = previous?.value;
   if (!old) return result;
@@ -167,6 +175,21 @@ const summaryWithdrawal={status:attribute,create_time:stamp,quote_amount:amount}
 function projectedDeposit(source,detail){
   const data=snapshot(source,{deposit_balance:amount,deposit_currency:code,flows_capped:flag,refunds_capped:flag});
   if(record(source.deposit_account))data.deposit_account=snapshot(source.deposit_account,oldAccount);
+  // Older devices parsed the same seller balance twice with different
+  // separators. The original text was not stored, so neither scale is safe.
+  const account=data.deposit_account;
+  if (account?.currency && data.deposit_currency && account.currency!==data.deposit_currency) {
+    data.deposit_currency=null;
+    data.deposit_balance=null;
+    account.currency=null;
+    for (const [field,validate] of Object.entries(accountFields)) {
+      if (validate===amount && Object.hasOwn(account,field)) account[field]=null;
+    }
+  } else if (account?.opened && data.deposit_balance!=null && account.available_balance!=null &&
+      units(data.deposit_balance)!==units(account.available_balance)) {
+    data.deposit_balance=null;
+    account.available_balance=null;
+  }
   // Old flat snapshots exposed only these two fields to the detail view.
   // Never merge them into a newer account or promote them to list balances.
   if(detail&&!['deposit_account','deposit_balance','deposit_currency'].some(key=>Object.hasOwn(source,key))){
@@ -184,6 +207,10 @@ function projectedFunds(source,detail,now){
   const funds=snapshot(source,{payouts_since:stamp,payouts_capped:flag,statement_error:problem,payouts_error:problem});
   if(record(source?.statement))funds.statement=snapshot(source.statement,statementFields);
   if(Array.isArray(source?.payouts)){
+    // Omitted status is valid on a legacy paid-only projection. A missing
+    // success date or an unknown status cannot establish an empty month.
+    if (source.payouts.some(row=>!record(row) || (!Number.isSafeInteger(row.payment_status) || row.payment_status===20) &&
+        !(hasPaymentTime(row) && stamp(row.paid_at)))) funds.payout_dates_incomplete=true;
     funds.payouts=detail ? source.payouts.map(row=>snapshot(row,oldPayout)) :
       source.payouts.filter(row=>record(row)&&hasPaymentTime(row)&&row.paid_at<=now).map(row=>snapshot(row,summaryPayout));
   }

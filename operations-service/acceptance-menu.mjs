@@ -866,7 +866,7 @@ test('95: website navigation before and after sign-in, with no third-party autho
     assert.match(await workspace.innerText(),/待补缴 48\.77 美金/);
     assert.match(await workspace.innerText(),/51\.23 美金\s+应缴 100\.00/);
     assert.equal(await workspace.locator('.money-stores tbody td').nth(4).innerText(),'15.90');
-    assert.equal(await workspace.locator('.money-currencies tbody td').nth(4).innerText(),'0.00');
+    assert.equal(await workspace.locator('.money-currencies tbody td').nth(4).innerText(),'15.90');
     assert.match(await workspace.innerText(),/25\.00/);
     assert.match(await workspace.innerText(),/待核对/);
     assert.doesNotMatch(await workspace.innerText(),/演示汇率|RF-9|FL-9/);
@@ -913,13 +913,13 @@ test('95: website navigation before and after sign-in, with no third-party autho
     assert.equal(await payouts.count(),4);
     const paid=payouts.filter({hasText:'P-9007199254740995555'});
     const future=payouts.filter({hasText:'P-9007199254740995556'});
-    assert.equal(await paid.locator('td').nth(2).innerText(),'已到账');
+    assert.equal(await paid.locator('td').nth(2).innerText(),'付款成功');
     assert.equal(await future.locator('td').nth(2).innerText(),'待核对');
     assert.equal(await paid.locator('.web-pill').getAttribute('data-tone'),'good');
     assert.equal(await future.locator('.web-pill').getAttribute('data-tone'),'neutral');
     assert.match(await future.innerText(),/999\.88 人民币/);
     const unpaid=payouts.filter({hasText:'P-9007199254740995557'});
-    assert.match(await unpaid.locator('td').nth(2).innerText(),/未到账\s*状态码 0/);
+    assert.match(await unpaid.locator('td').nth(2).innerText(),/未确认付款\s*状态码 0/);
     assert.match(await unpaid.innerText(),/621\.03 人民币/);
     assert.equal(await payouts.filter({hasText:'P-9007199254740995558'}).locator('td').nth(2).innerText(),'待核对');
     await detail.click();

@@ -1,4 +1,4 @@
-import {operationsPending, operationsTimestamp, appealStatusText, distinctReading} from './operations-model.js';
+import {operationsPending, operationsTimestamp, appealStatusText, distinctReading, appealCoverage, replyCoverage, reviewReplyText} from './operations-model.js';
 
 const escapes = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
 export const operationsEscape = value => String(value ?? '').replace(/[&<>"']/g, match => escapes[match]);
@@ -27,7 +27,8 @@ const hasHealth = shop => Boolean(shop.snapshot?.violations?.observedAt || shop.
 export const shopState = shop => {
   if (shop.ignored) return 'ignored';
   const sections = [shop.snapshot?.violations, shop.snapshot?.reviews];
-  if (sections.some(s => s?.attempt === 'failed' || s?.attempt === 'partial')) return 'partial';
+  if (sections.some(s => s?.attempt === 'failed' || s?.attempt === 'partial' || s?.error ||
+      s?.requestFailed || s?.complete===false || s?.observedAt && !hasRecords(s))) return 'partial';
   return sections.every(s => s?.observedAt) ? 'ready' : hasHealth(shop) ? 'partial' : 'waiting';
 };
 export const states = {ready:'已同步', partial:'需核对', waiting:'待同步', ignored:'已忽略'};
@@ -58,8 +59,7 @@ function details(record, type) {
       <dt>违规记录 ID</dt><dd>${e(record.record_id)}</dd></dl>`;
   }
   const images = reviewImages(record);
-  const reply=record.is_replied===true?'已回复':record.is_replied===false?'未回复':'回复状态未知';
-  return `<dl><dt>评价</dt><dd>${e(record.review_text || '—')}</dd><dt>回复</dt><dd>${e(record.reply_text || reply)}</dd>
+  return `<dl><dt>评价</dt><dd>${e(record.review_text || '—')}</dd><dt>回复</dt><dd>${e(record.reply_text || reviewReplyText(record))}</dd>
     <dt>商品</dt><dd>${e(record.product_name || record.product_id || '—')}${record.sku_specification ? ' · ' + e(record.sku_specification) : ''}</dd>
     ${images ? '<dt>图片</dt><dd>' + images + '</dd>' : ''}<dt>订单 ID</dt><dd>${e(record.order_id || '—')}</dd>
     <dt>评价 ID</dt><dd>${e(record.review_id)}</dd></dl>`;
@@ -92,22 +92,24 @@ function filters(shops, view) {
     <button type="submit">筛选</button><button type="button" data-ops-reset>重置</button></form>`;
 }
 
-function pendingCard(shops, type, rows, active) {
-  const title = type === 'violations' ? '临期申诉' : '未回复差评';
+function pendingCard(shops, type, rows, active, now) {
+  const title = type === 'violations' ? '临期申诉' : '可回复的差评';
   const range = type === 'violations' ? '未来 30 天' : '近 30 天';
-  const usable = shops.filter(shop => !shop.ignored && !shop.shelved && hasRecords(shop.snapshot?.[type]));
-  const incomplete = usable.some(shop => shop.snapshot[type].complete === false);
-  const n = usable.length ? (incomplete ? '已读 ' : '') + rows.length : '—';
+  const checked = type === 'violations' ? appealCoverage : replyCoverage;
+  const covered = shops.filter(shop => checked(shop,now)).length;
+  const missing = shops.length - covered;
+  const n = rows.length ? (missing ? '已知 ' : '') + rows.length : covered && !missing ? '0' : '—';
+  const body = `<span>${title}</span><strong>${n}</strong><small>${range} · 覆盖 ${covered} 家${missing?' · 待核对 '+missing+' 家':''}</small>`;
+  if (!rows.length) return `<div class="ops-stat">${body}</div>`;
   return `<button type="button" class="ops-stat" data-ops-pending="${type}" aria-pressed="${active}" aria-label="${title} ${n}">
-    <span>${title}</span><strong>${n}</strong><small>${range} · 覆盖 ${usable.length} 家</small>
-    <span aria-hidden="true" class="ops-arrow">›</span></button>`;
+    ${body}<span aria-hidden="true" class="ops-arrow">›</span></button>`;
 }
 
 function recordList(selected, view, pending) {
   const type = view.type;
   const section = selected?.snapshot?.[type];
   const rows = view.pending ? pending[type] : (section?.records || []).map(record => ({shop:selected,record}));
-  const title = type === 'violations' ? '30 天内到期的可申诉违规' : '近 30 天未回复差评';
+  const title = type === 'violations' ? '30 天内到期的可申诉违规' : '近 30 天未回复且可回复的差评';
   const rate = selected?.snapshot?.stats?.value?.total_rate;
   return `<section class="ops-panel">
     <div class="ops-section-head"><h2>${selected ? e(shopLabel(selected)) : title}</h2>
@@ -125,20 +127,25 @@ function recordList(selected, view, pending) {
 }
 
 export function renderOperationsOverview(data, view = {}, {healthGuide = false} = {}) {
+  const originals = new Map();
   const shops = (data.shops || []).map(shop=>{
     const {snapshot}=shop;
     if(!snapshot)return shop;
     const reviews=distinctReading(snapshot.reviews,'reviews');
     const violations=distinctReading(snapshot.violations,'violations');
     if(reviews===snapshot.reviews && violations===snapshot.violations)return shop;
-    return {...shop,snapshot:{...snapshot,reviews,violations}};
+    const display = {...shop,snapshot:{...snapshot,reviews,violations}};
+    originals.set(display,shop);
+    return display;
   });
   const filtered = filterOperationsShops(shops, view);
   const selected = filtered.find(s => s.key === view.shop);
   const scope = view.shop ? (selected ? [selected] : []) : filtered;
   const available = scope.filter(hasHealth).length;
   const types = ['violations','reviews'];
-  const pending = Object.fromEntries(types.map(type => [type, operationsPending(scope, type)]));
+  const now = Date.now();
+  const eligible = data.healthEnabled===false ? [] : scope.filter(shop=>!shop.ignored && !shop.shelved).map(shop=>originals.get(shop)??shop);
+  const pending = Object.fromEntries(types.map(type => [type, operationsPending(eligible, type, now)]));
   const showRecords = types.includes(view.type) && (selected || (!view.shop && view.pending));
   const scopeLabel = selected ? shopLabel(selected) : view.keyword || view.region || view.status ? '筛选结果' : '全部店铺';
   const showDisabled = !healthGuide && data.healthEnabled === false;
@@ -152,7 +159,7 @@ export function renderOperationsOverview(data, view = {}, {healthGuide = false} 
     <section class="ops-panel ops-metrics" aria-label="${e(scopeLabel)}健康概况">
       <div class="ops-stat"><span>已绑定店铺</span><strong>${scope.length}</strong><small>${e(scopeLabel)}</small></div>
       <div class="ops-stat"><span>已读违规或评价</span><strong>${available}</strong><small>${scope.length - available} 家尚未读到明细</small></div>
-      ${types.map(type => pendingCard(scope,type,pending[type],Boolean(view.pending && type===view.type))).join('')}
+      ${types.map(type => pendingCard(eligible,type,pending[type],Boolean(view.pending && type===view.type),now)).join('')}
     </section>
     ${showRecords ? recordList(selected,view,pending) : `<section class="ops-panel">
       <div class="ops-section-head"><div class="ops-heading"><h2>店铺概览</h2><span>${scope.length} 家已绑定 · ${scope.filter(s => Number.isFinite(s.snapshot?.score?.value)).length} 家有健康分 · ${available} 家已读违规或评价</span></div>

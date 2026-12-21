@@ -246,12 +246,12 @@ test('93, 142, 153 · signed simulated shops download only the displayed list, i
     await p.locator('[data-shop-clear]').click();
     await p.locator('[data-quick-filter=kind][value=severe]').click();
     await p.locator('[name=unreplied]').check();
-    assert.equal(await card('待处理违规').locator('strong').innerText(),'7');
+    assert.equal(await card('待处理违规').locator('strong').innerText(),'5');
     await card('待处理违规').click();
     checkStores();
-    assert.equal((await recordIds()).length,7);
+    assert.equal((await recordIds()).length,5);
     const group=rows=>rows.every(row=>/,"(PH|VN|MY)",/.test(row));
-    assert.ok(group(await download('违规记录',7)));
+    assert.ok(group(await download('违规记录',5)));
     await p.goBack();
     await card('违规记录').click();
     await layout('health-scope',1280,'light','standard');

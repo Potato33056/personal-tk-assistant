@@ -8,12 +8,16 @@ const validCurrency = code => typeof code === 'string' && /^[A-Z]{3}$/.test(code
 const simpleId = value => typeof value === 'string' ? value.trim() : Number.isSafeInteger(value) ? String(value) : '';
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const optional = value => value == null || value === '';
+// A single separator before three digits could mean either grouping or
+// decimals in seller-formatted text. Machine decimal fields do not use this.
+const ambiguous = text => /^-?\d{1,3}[.,]\d{3}$/.test(text) && /[1-9]/.test(text);
 
 function fixed(text, digits = 16) {
   const [integer, fraction = ''] = text.replace(/^-/, '').split('.');
   const whole = (integer || '0').replace(/^0+(?=\d)/, '');
   if (whole.length > digits) return null;
   const value = whole + '.' + fraction.slice(0,4).padEnd(4, '0');
+  if (!/[1-9]/.test(value) && /[1-9]/.test(fraction)) return null;
   return text.startsWith('-') && /[1-9]/.test(value) ? '-' + value : value;
 }
 
@@ -30,6 +34,7 @@ export function balanceAmount(raw, currency) {
     break;
   }
   amount = amount.replace(/[\u00a0\u202f]/g, ' ');
+  if (ambiguous(amount)) throw new Error('保证金余额的小数点与分组符待核对。');
   if (/^-?\d{1,3}(?:[, ]\d{3})+(?:\.\d{1,4})?$/.test(amount)) amount = amount.replace(/[, ]/g,'');
   else if (/^-?\d{1,3}(?:\.\d{3})+,\d{1,4}$/.test(amount)) amount = amount.replace(/\./g,'').replace(',','.');
   else if (/^-?\d+,\d{1,2}$/.test(amount)) amount = amount.replace(',','.');
@@ -39,7 +44,11 @@ export function balanceAmount(raw, currency) {
 }
 
 export function displayAmount(value) {
-  if (typeof value === 'number') return Number.isFinite(value) && Math.abs(value) < 1e14 ? value.toFixed(4) : null;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || Math.abs(value) >= 1e14) return null;
+    const amount=value.toFixed(4);
+    return value!==0 && Number(amount)===0 ? null : amount;
+  }
   if (typeof value !== 'string' || value.length > 200) return null;
   let text = value.replace(/\s/g,'').replace(/\u2212/g, '-');
   let negative = text.startsWith('(') && text.endsWith(')');
@@ -49,15 +58,15 @@ export function displayAmount(value) {
   else if (text.startsWith('+')) text = text.slice(1);
   text = text.replace(/^[^\d.,-]+/, '').replace(/[^\d.,]+$/, '');
   if (text.startsWith('-')) {negative = !negative; text = text.slice(1);}
-  if (!/\d/.test(text) || /[^\d.,]/.test(text)) return null;
+  if (!/\d/.test(text) || /[^\d.,]/.test(text) || ambiguous(text)) return null;
   if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(text)) text = text.replace(/,/g,'');
   else if (/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(text)) text = text.replace(/\./g,'').replace(',','.');
   else if (/^\d+,\d{1,4}$/.test(text)) text = text.replace(',','.');
-  else text = text.replace(/,/g,'');
   return /^\d*(?:\.\d+)?$/.test(text) ? fixed((negative ? '-' : '') + text, 14) : null;
 }
 
 export function millisecond(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
   const n = Number(value);
   const t = Math.floor(n < 1e11 ? n * 1000 : n);
   return t > 0 && Number.isSafeInteger(t) && Number.isFinite(new Date(t).getTime()) ? t : null;
@@ -70,9 +79,17 @@ export function depositAccount(data, saleType) {
   const account = {opened:data.opened, sale_type:saleType};
   if (currency) account.currency = currency;
   if (typeof data.enough === 'boolean') account.enough = data.enough;
-  for (const key of ['margin_amount','available_balance','margin_payable_amount','margin_freeze_amount',
+  account.available_balance = data.opened ? balance : null;
+  for (const key of ['margin_amount','margin_payable_amount','margin_freeze_amount',
     'margin_normal_amount','margin_withdrawable_amount','margin_debt_freeze_amount','margin_withdraw_freeze_amount']) {
-    account[key] = displayAmount(data[key]);
+    // Optional account amounts share the account currency. An unrelated
+    // symbol, unknown scale or malformed value affects only that field.
+    const raw=data[key];
+    try {
+      account[key] = !currency || optional(raw) ? null : typeof raw==='number' ? displayAmount(raw) : balanceAmount(raw,currency);
+    } catch {
+      account[key] = null;
+    }
   }
   return {deposit_balance:balance, ...(currency ? {deposit_currency:currency} : {}), deposit_account:account};
 }
@@ -208,11 +225,12 @@ export function statementAmounts(values) {
       if (statement.currency && statement.currency !== code) throw new Error('四项资金币种不一致。');
       statement.currency = code;
     }
-    const amount = optional(field?.amount) ? '0.0000' : decimalOrNull(field.amount);
-    if (amount === null) throw new Error('资金金额格式无效。');
+    const missing = optional(field?.amount);
+    const amount = missing ? null : decimalOrNull(field.amount);
+    if (!missing && amount === null) throw new Error('资金金额格式无效。');
+    if (!missing && !code) throw new Error('资金币种缺失。');
     statement[name + '_amount'] = amount;
   }
-  if (!statement.currency && Object.values(statement).some(v => /[1-9]/.test(v))) throw new Error('资金币种缺失。');
   return statement;
 }
 
@@ -220,7 +238,8 @@ export function payoutRecord(item, payoutRateChars) {
   const id = simpleId(item?.payment_id);
   if (!/^[\w-]{1,64}$/.test(id)) return null;
   const {payment_status:status, payment_amount:money, settle_amount:settlement} = item;
-  return {payment_id:id, payment_status:!optional(status) && Number.isSafeInteger(Number(status)) ? Number(status) : null,
+  const code=typeof status==='string' && /^\d+$/.test(status.trim()) ? Number(status) : status;
+  return {payment_id:id, payment_status:Number.isSafeInteger(code) ? code : null,
     amount:decimalOrNull(money?.amount), currency:validCurrency(money?.currency) ? money.currency : null,
     settle_amount:decimalOrNull(settlement?.amount), settle_currency:validCurrency(settlement?.currency) ? settlement.currency : null,
     exchange_rate:rate(item.payment_exchange_rate,payoutRateChars),

@@ -159,7 +159,7 @@ async function device(shop, index, {onLogin, beforeBind} = {}) {
       state.reviews++;
       if (state.failReviews) return route.fulfill({status: 500, json: {code: 500}});
       return respond({total: 3, list: [
-        {main_review_id: '7755443322110099', star_level: 2, review_time: Date.now() - 3600000, review_text: shop.name + '差评详情'},
+        {main_review_id: '7755443322110099', star_level: 2, is_replied:false, can_reply:true, review_time: Date.now() - 3600000, review_text: shop.name + '差评详情'},
         {main_review_id: '7755443322110098', star_level: 3, review_time: Date.now() - 7200000, review_text: '仅留本地中评'},
         {main_review_id: '7755443322110097', star_level: 5, review_time: Date.now() - 7300000, review_text: '仅留本地好评'}
       ]});
@@ -1155,7 +1155,7 @@ async function checkSecondRegion(b, page) {
   await page.goto(origin + '/tk');
   const tile = page.locator('.overview-cards').first().locator('.overview-tile').first();
   assert.equal(await tile.locator('strong').innerText(), '2');
-  assert.match(await tile.innerText(), /已同步 1 家/);
+  assert.match(await tile.innerText(), /有同步记录 1 家/);
   const region = page.getByRole('row').filter({hasText:shop.name});
   assert.match(await region.innerText(), /ZZ/);
   await page.goto(origin + '/tk/shops');

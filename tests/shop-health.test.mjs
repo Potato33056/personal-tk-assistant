@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readSourceReference,sourceOnly} from './source-reference.mjs';
 import {normalizeViolationRecord,normalizeViolationResponse,normalizeReviewRecord,normalizeReviewResponse,normalizeNegativeReviewStats,normalizeHealthScore,currentHealthShop,
-  filterHealthShops,sortHealthShops,shopHealthKey,healthScoreGroup,healthExportSheets,formatHealthRate,healthRegionLabel,healthSyncTime,healthScoreDistribution} from '../src/shop-health-model.js';
+  filterHealthShops,sortHealthShops,shopHealthKey,healthScoreGroup,healthExportSheets,formatHealthRate,healthRegionLabel,healthSyncTime,healthScoreDistribution,lowHealthScore} from '../src/shop-health-model.js';
 import {buildShopHealthRequest,collectShopReviews,collectShopViolations,readShopHealth} from '../src/shop-health-adapter.js';
 import {shopHealthWorkbook} from '../src/shop-health-export.js';
 import {mountShopHealthWorkspace} from '../src/shop-health-workspace.js';
+import {operationsPending,operationsSnapshot,mergeOperationsSnapshot} from '../src/operations-model.js';
 
 const context={sellerId:'7496314056348436617',region:'TH',origin:'https://api16-normal-sg.tiktokshopglobalselling.com'};
 const now=Date.parse('2026-11-25T08:00:00Z');
@@ -46,7 +47,8 @@ test('normalizers agree with isolated original v3.2.2 owners on real populated f
     assert.deepEqual(serialize(normalizeViolationRecord(fixture)),serialize(originalViolations.normalizeTikTokViolationRecord(fixture)));
   }
   for(const fixture of [review,{review_id:'1',star_level:5,is_replied:false},{review_id:'2',star_level:3,reply_text:'reply',attachments:{image_info:{url:'https://example.test/a'}}}]){
-    assert.deepEqual(serialize(normalizeReviewRecord(fixture)),serialize(originalReviews.normalizeTikTokShopReviewRecord(fixture)));
+    const populated={can_reply:true,reply_count:0,review_time:now,...fixture};
+    assert.deepEqual(serialize(normalizeReviewRecord(populated)),serialize(originalReviews.normalizeTikTokShopReviewRecord(populated)));
   }
   assert.deepEqual(serialize(normalizeNegativeReviewStats(statsPayload)),serialize(originalReviews.normalizeTikTokNegativeReviewStatsResponse(statsPayload)));
 });
@@ -60,6 +62,92 @@ test('missing metric fields remain unknown while actual zero scores and counts r
   assert.deepEqual(normalizeHealthScore({data:{score:'--'}}),{score:null});
   assert.throws(()=>normalizeHealthScore({data:{}}),/响应缺失/);
   assert.throws(()=>normalizeHealthScore({data:{score:-1}}),/格式无效/);
+});
+
+test('health thresholds only apply to the confirmed site and merchant statistics retain their own period',()=>{
+  assert.deepEqual([null,'',false,-1,0,120,199,200,1000,1001].map(n=>lowHealthScore('TH',n)),
+    [null,null,null,null,true,true,true,false,false,null]);
+  assert.equal(lowHealthScore('LOCAL-TH','200'),false);
+  assert.equal(lowHealthScore('XX',120),null);
+  assert.deepEqual(normalizeHealthScore({data:{score:'  '}}),{score:null});
+  assert.equal(normalizeNegativeReviewStats({data:{segments:[{timed_stats:[{stats:{negative_review_core_total_rate:' '}}]}]}}),null);
+  const shop=currentHealthShop(context,{score:{score:0},stats:normalizeNegativeReviewStats(statsPayload)},now);
+  const readStatus={reviews:{complete:false},violations:{complete:false},score:true,stats:true};
+  const first=operationsSnapshot({shop,readStatus,finishedAt:now});
+  assert.equal(first.score.complete,true);
+  assert.equal(first.stats.value.stats_start_time,now-30*86400000);
+  assert.equal(first.stats.value.stats_end_time,now);
+  assert.equal(first.stats.value.violation_count,0);
+  const missing=operationsSnapshot({shop:{health_score:null,negative_review_stats:{total_rate:null}},readStatus,finishedAt:now+1});
+  const merged=mergeOperationsSnapshot(mergeOperationsSnapshot({},first),missing);
+  assert.equal(merged.score.value,0);
+  for(const section of [merged.stats,merged.score]){
+    assert.equal(section.attempt,'failed');
+    assert.equal(section.observedAt,now);
+  }
+});
+
+test('T05–06: negative review status, permission and successful replies independently control reminders',()=>{
+  const base={review_id:'r',review_time:now,star_level:1};
+  const pending=(fields,shop={})=>{
+    const row=normalizeReviewRecord({...base,...fields});
+    return operationsPending([{...shop,snapshot:{reviews:{records:[row],observedAt:now}}}],'reviews',now).length;
+  };
+  assert.equal(normalizeReviewRecord(base).is_replied,null);
+  assert.equal(normalizeReviewRecord(base).can_reply,null);
+  const allowed={is_replied:false,can_reply:true};
+  assert.equal(pending(allowed),1);
+  assert.equal(pending({is_replied:'false',can_reply:'1'}),1);
+  for(const override of [{is_replied:undefined},{is_replied:true},{can_reply:null},{can_reply:false},{can_reply:'denied'},
+    {reply_text:'答复'},{reply_count:1},{star_level:3},{star_level:1.5},{review_time:now+1},{review_time:now-30*86400000-1}]){
+    assert.equal(pending({...allowed,...override}),0);
+  }
+  for(const flag of ['ignored','shelved'])assert.equal(pending(allowed,{[flag]:true}),0);
+});
+
+test('T07: read raw 50-row pages before ID cleanup, normalize seconds and refuse incomplete totals',async()=>{
+  for(const seconds of [false,true]){
+    const rows=Array.from({length:51},(_,i)=>({review_id:String(i),star_level:2,review_time:seconds?now/1000-1:now-1000}));
+    const run=()=>collectShopReviews(async({page})=>normalizeReviewResponse({data:{total:51,list:rows.slice((page-1)*50,page*50)}}),{now});
+    const full=await run();
+    assert.deepEqual([full.pages,full.reviews.length,full.complete],[2,51,true]);
+    delete rows[0].review_id;
+    const partial=await run();
+    assert.deepEqual([partial.pages,partial.reviews.length,partial.complete],[2,50,false]);
+    const shop=currentHealthShop(context,{reviews:partial},now);
+    assert.equal(shop.review_count,null);
+  }
+  const row={review_id:'r',star_level:1,review_time:now};
+  for(const data of [{list:[row],total:2},{list:[row],total:0},{list:[row],total:null},
+    {list:[{...row,star_level:6}],total:1},{list:[{...row,review_time:null}],total:1}]){
+    assert.equal((await collectShopReviews(async()=>normalizeReviewResponse({data}),{now})).complete,false);
+  }
+  const old=await collectShopReviews(async()=>({reviews:[{...row,review_time:(now-30*86400000)/1000-1}],total:2}),{now});
+  assert.equal(old.complete,true);
+  assert.equal(old.reviews.length,0);
+  const records=Array.from({length:21},(_,i)=>i?{record_id:String(i)}:{});
+  const tickets=await collectShopViolations(async({offset})=>normalizeViolationResponse({data:{records:records.slice(offset,offset+20),total:21}}));
+  assert.deepEqual([tickets.pages,tickets.records.length,tickets.complete],[2,20,false]);
+});
+
+test('T08: only current eligible records enter deadline windows, without counting retained older values',()=>{
+  const day=86400000;
+  const violations={complete:true,observedAt:now,records:[0,day,3*day,30*day,30*day+1].map((delta,i)=>
+    ({record_id:String(i),appeal_status:1,can_appeal:true,appeal_deadline:now+delta}))};
+  violations.records.push({...violations.records[1],record_id:'appealing',appeal_status:2},
+    {...violations.records[1],record_id:'denied',can_appeal:false},{...violations.records[1],record_id:'invalid',appeal_deadline:Infinity});
+  const reviews={complete:true,observedAt:now,records:[{review_id:'r',is_replied:false,can_reply:true,star_level:2,review_time:now}]};
+  const shops=[{snapshot:{violations,reviews}}];
+  for(const [days,n] of [[undefined,3],[3,2],[Infinity,4]]){
+    assert.equal(operationsPending(shops,'violations',now,days).length,n);
+  }
+  for(const type of ['violations','reviews']){
+    const section=shops[0].snapshot[type];
+    for(const fields of [{attempt:'failed'},{attempt:'partial'},{requestFailed:true},{observedAt:now-30*day-1},{observedAt:now+1}]){
+      assert.equal(operationsPending([{snapshot:{[type]:{...section,...fields}}}],type,now).length,0);
+    }
+    assert.ok(operationsPending([{snapshot:{[type]:{...section,attempt:'partial',complete:false}}}],type,now).length);
+  }
 });
 
 test('request builder retains original endpoints, bodies and region parameters without stale signatures',()=>{
@@ -124,12 +212,12 @@ test('review pagination follows original 30-day cutoff, ID dedupe and maximum 20
   const cutoff=now-30*86400000,calls=[];
   const first=Array.from({length:50},(_,index)=>({review_id:String(index),review_time:now-index}));
   const result=await collectShopReviews(async({page})=>{calls.push(page);return {reviews:page===1?first:[first[0],{review_id:'boundary',review_time:cutoff},{review_id:'old',review_time:cutoff-1}],total:80};},{now});
-  assert.deepEqual(calls,[1,2]);assert.equal(result.reviews.length,51);assert.equal(result.complete,true);assert.equal(result.reviews.at(-1).review_id,'boundary');
+  assert.deepEqual(calls,[1,2]);assert.equal(result.reviews.length,51);assert.equal(result.complete,false);assert.equal(result.reviews.at(-1).review_id,'boundary');
   const bounded=await collectShopReviews(async({page})=>({reviews:Array.from({length:50},(_,index)=>({review_id:String(page*50+index),review_time:now})),total:2000}),{now});
   assert.equal(bounded.pages,20);assert.equal(bounded.reviews.length,1000);assert.equal(bounded.complete,false);assert.match(bounded.error,/20页/);
 });
 
-test('review time units and cutoff behavior match the isolated original pagination owner',sourceOnly,async()=>{
+test('the original millisecond cutoff is retained and second-based timestamps are compared in the same units',sourceOnly,async()=>{
   const source=readSourceReference('project/background/shopHealth__background__TBfBl.js');
   const start=source.indexOf('async function _0x513f9f('),end=source.indexOf('async function _0x1d4842(',start);
   for(const scale of [1,1000]){
@@ -138,9 +226,11 @@ test('review time units and cutoff behavior match the isolated original paginati
       _0x1872b5:{createRequestPacer:()=>async()=>{}},_0x5dee21:()=>now-30*86400000,_0xa117e2:{fetchShopReviewRecordsPage:async()=>({reviews:fixtures,total:3})}},{timeout:1000});
     const expected=await original({shopId:context.sellerId,regionCode:'TH'});
     const actual=await collectShopReviews(async()=>({reviews:fixtures,total:3}),{now});
-    assert.deepEqual(serialize(actual.reviews),serialize(expected.reviews));
+    if(scale===1)assert.deepEqual(serialize(actual.reviews),serialize(expected.reviews));
+    assert.equal(expected.reviews.some(review=>review.review_id==='recent'),scale===1);
     assert.equal(actual.cutoffTime,expected.cutoffTime);
-    assert.equal(actual.reviews.some(review=>review.review_id==='recent'),scale===1);
+    assert.equal(actual.reviews.some(review=>review.review_id==='recent'),true);
+    assert.equal(actual.complete,false);
   }
 });
 

@@ -53,7 +53,7 @@ test('42: list and score expire independently 30 seconds after success, even on 
   assert.deepEqual(calls, {violations:2, score:2, reviews:4, stats:4, identity:8});
 });
 
-test('42: concurrent reads share a complete paginated list and score, including an explicit unknown score', async () => {
+test('42: concurrent reads share a complete list and a placeholder response without confirming a score', async () => {
   const {calls, read} = fixture('overlap');
   const records = Array.from({length:21}, (_, i) => ({record_id:String(i + 1)}));
   function load(kind, request) {
@@ -68,7 +68,7 @@ test('42: concurrent reads share a complete paginated list and score, including 
   for (const result of results) {
     assert.equal(result.shop.recent_records.length, 21);
     assert.equal(result.shop.health_score, null);
-    assert.equal(result.readStatus.score, true);
+    assert.equal(result.readStatus.score, false);
   }
   assert.deepEqual(calls, {violations:2, score:1, reviews:2, stats:2, identity:4});
 });

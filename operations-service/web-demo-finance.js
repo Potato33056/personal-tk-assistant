@@ -101,7 +101,7 @@ function sampleFunds(region,now,observedAt) {
     payment_id:'P-'+region+'-'+i,payment_status:20,started_at:now-age-4000,paid_at:now-age,amount,currency:'CNY',
     settle_currency:currency,settle_amount,exchange_rate:Number(demoRates[currency]).toFixed(6)
   }));
-  return {observedAt,value:{funds:{statement,payouts}}};
+  return {observedAt,value:{funds:{statement,payouts,payouts_since:now-75*day}}};
 }
 
 // The public VND breakdown uses whole units. Its table shows the actual

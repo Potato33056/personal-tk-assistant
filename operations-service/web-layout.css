@@ -216,7 +216,8 @@ main.operations {
   content: ""; position: absolute; top: 18px; left: var(--web-pad); width: 7px; height: 7px; border-radius: 50%;
   background: var(--xg-warning); box-shadow: 0 0 0 3px var(--xg-warning-wash);
 }
-.overview-task:first-of-type::before { background: var(--danger); box-shadow: 0 0 0 3px var(--xg-danger-wash) }
+.overview-task.urgent::before { background: var(--danger); box-shadow: 0 0 0 3px var(--xg-danger-wash) }
+.overview-tasks p, .overview-sync { margin: 0; padding: 10px var(--web-pad); color: var(--muted); font-size: 13px }
 .overview-task:hover { background: var(--soft) }
 .operations .overview-task b { color: var(--ink); font-size: 14px; font-weight: 600 }
 .operations .overview-task strong { font-weight: inherit }

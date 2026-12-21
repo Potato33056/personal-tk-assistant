@@ -125,8 +125,8 @@ test('79/87: shelving drops saved risks and health data from all active views wi
   assert.equal(riskSeries(home).countries.length,1);
   const html=renderWebsite(home,{});
   assert.doesNotMatch(html,/历史原因/);
-  assert.match(html,/已同步 1 家 · 搁置 1 家/);
-  assert.match(html,/侵权商品在售[^]*?<strong>2<\/strong><small>其中已被平台判罚 1 件/);
+  assert.match(html,/有同步记录 1 家 · 部分同步 1 家 · 搁置 1 家/);
+  assert.match(html,/在售风险商品[^]*?<strong>2<\/strong><small>其中已被平台判罚 1 件/);
   for(const page of ['health','violations']){
     const list=scope(input,{},page);
     assert.equal(list.total,1);

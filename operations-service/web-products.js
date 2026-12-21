@@ -87,11 +87,17 @@ function sites(scope) {
     }).join('')}</div></details>`;
 }
 function riskHead(scope) {
-  const {live,penalized,removed,detected,onSale,last}=scope.catalog.totals;
+  const {live,penalized,removed,detected,onSale,last,coverage}=scope.catalog.totals;
+  const partial=coverage&&(!coverage.complete||coverage.checked<coverage.total);
+  const checked=coverage?[
+    coverage.total?'在售已检 '+coverage.checked+'/'+coverage.total+' 件':'',
+    coverage.total>coverage.checked?'未检 '+(coverage.total-coverage.checked)+' 件':'',
+    coverage.complete?'':'目录或在售状态待核对'
+  ].filter(Boolean).join(' · '):detected===0||detected!=null&&detected===onSale?'':'在架 '+(onSale??'—')+' 件';
   return `<div class="overview-cards">
-    ${tile('侵权在售',live,'其中 '+(penalized??'—')+' 件已被平台判罚','','products','danger')}
-    ${tile('侵权已下架',removed,'整店完整同步后已找不到的商品','','shield','warning')}
-    ${tile('已检测商品',detected,detected===0||detected!=null&&detected===onSale?'':'在架 '+(onSale??'—')+' 件','','pending')}
+    ${tile(coverage?'在售风险命中':'侵权在售',live,[partial?'仅计已知结果':'',penalized==null?'':'其中 '+penalized+' 件已被平台判罚'].filter(Boolean).join(' · '),'','products','danger')}
+    ${tile(coverage?'已下架风险命中':'侵权已下架',removed,'整店完整同步后已找不到的商品','','shield','warning')}
+    ${tile('已检测商品',detected,checked,'','pending')}
     ${tile('上次检测',rel(last,scope.now),when(last),'','sync','good')}</div>`;
 }
 const price=p=>p.min_price==null?'—':e(p.min_price)+(p.max_price!=null&&p.min_price!==p.max_price?' ~ '+e(p.max_price):'');

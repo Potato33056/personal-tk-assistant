@@ -7,7 +7,7 @@ import {readShopHealth} from '../src/shop-health-adapter.js';
 
 const origin='https://health.invalid',reports=path.resolve('reports');
 const root=path.resolve(process.argv.includes('--source')?'src':'dist');
-const now=Date.parse('2026-12-12T17:18:00+08:00'),day=86400000,cutoff=now-30*day;
+const now=Math.floor(Date.now()/1000)*1000,day=86400000,cutoff=now-30*day;
 const sellerId='7496000000000000123',shopName='清迈生活馆 · 模拟店';
 const photo=origin+'/cup.svg',buyerPhoto=origin+'/lid.svg';
 const records=[
@@ -20,14 +20,14 @@ const records=[
     state:{appeal_state:{appeal_status:0,can_appeal:false,appeal_deadline:now-3*day}}}
 ];
 const reviews=[
-  {main_review_id:'7312200100000000001',order_id:'7510000000000000001',star_level:2,review_time:now-3600000,
+  {main_review_id:'7312200100000000001',order_id:'7510000000000000001',star_level:2,review_time:now-3600000,is_replied:false,can_reply:true,
     review_text:'收到的颜色比图片深，尺寸也偏小。',user_name:'Nina',product_info:{product_name:'轻量帆布托特包',sku_specification:'沙色 / M'}},
   {main_review_id:'7312200100000000002',order_id:'7510000000000000002',star_level:1,review_time:cutoff,
     review_text:'包装破损，杯盖有划痕。',reply_text:'已为您安排更换。',user_name:'Aom',review_image_list:[buyerPhoto,buyerPhoto],
     product_info:{product_name:'随行保温杯',sku_specification:'雾蓝 / 350 ml',img:{url:photo}}}
 ];
 async function fixtureData(){
-  const list=[...reviews,reviews[0],{review_id:'neutral',star_level:3,review_time:now},{review_id:'positive',star_level:5,review_time:now},
+  const list=[...reviews,{review_id:'neutral',star_level:3,review_time:now},{review_id:'positive',star_level:5,review_time:now},
     {review_id:'expired',star_level:1,review_time:cutoff-1}];
   const stats={negative_review_core_total_cnt:2,negative_review_core_total_rate:.014,
     negative_review_core_service_cnt:1,negative_review_core_service_rate:.007,negative_review_core_product_cnt:1,
@@ -109,7 +109,7 @@ async function checkDownload(page,button,mode,dates){
   },parts);
   const prefix=[shopName,'泰国'];
   const summary=[
-    ['店铺名称','国家/地区','店铺状态','健康分','违规记录数','待处理/可申诉','近30天差评数','差评率','商责差评率','服务问题','商品问题','其他问题','绑定时间','最近违规时间','最近差评时间','最近同步时间'],
+    ['店铺名称','国家/地区','店铺状态','健康分','违规记录数','跟进中','近30天差评数','差评率','商责差评率','服务问题','商品问题','其他问题','绑定时间','最近违规时间','最近差评时间','最近同步时间'],
     [...prefix,'正常','188','2','-','2','—','1.4%','1','1','0','-',dates.firstViolation,dates.latestReview,dates.now]
   ];
   const violations=[
@@ -299,7 +299,7 @@ try{
   assert.deepEqual(await page.evaluate(()=>healthFixture.unexpected),[]);
   assert.equal(await page.evaluate(()=>healthFixture.connectionReads),hasAccountPanel?4:0);
   assert.deepEqual(errors,[]);
-  assert.deepEqual(violationStats,{'健康分':'188','违规记录':'2','有违规店铺':'1','待处理/可申诉':'—','关店':'0','已绑定店铺':'—'});
+  assert.deepEqual(violationStats,{'健康分':'188','违规记录':'2','有违规店铺':'1','跟进中':'—','关店':'0','已绑定店铺':'—'});
   assert.deepEqual(reviewStats,{'近30天差评':'2','商责差评率':'1.4%','商品问题':'1','有差评店铺':'1','差评率':'—','已绑定店铺':'—'});
   for(const [index,row] of records.entries()){
     for(const value of ['申诉期限',index?dates.past:dates.deadline,row.record_id,index?'申诉状态代码 0':'申诉状态 未申诉'])assert.ok(violations[index].includes(value),value);
