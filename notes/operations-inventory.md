@@ -1,5 +1,7 @@
 # TK 运营中心全量盘点与执行顺序
 
+**2026-12-21 · 广州阶段六。** [原 HTTPS 入口与完整扩展](ui-acceptance-checklist.md#ops-gz-six-1221)在临时库通过两店模拟短测。自用 185/206、原版核对 147/206 不变。两份浏览器配置运行在同一台电脑，14 项外部依赖和最后 7 项实体机长测仍保留。未操作真店或比特。
+
 **2026-12-21 · 广州日用服务。** [原址切换及验证](operations-same-account-handoff.md#ops-gz-live-1221)完成。自用 185/206、原版核对 147/206 保持原口径。此次验证覆盖云端版本、登录和页面，未逐项验收真实平台能力。14 项外部依赖和 7 项长测仍待核实。
 
 2026-12-15，初始盘点基线为星轨开发提交 `0a3c518`。对照极光插件 v3.3.2、官网公开演示与[分产品更新日志](https://www.91jiguang.com/changelog)。[可筛选的 206 项总表](operations-inventory.xlsx)汇合[一期 01～95 的逐项进度](operations-phase1-progress.md#逐项进度)和[增补 96～206](operations-inventory-items.md)。[原始五表工作簿](operations-phase1-95.xlsx)按原样保留，R4 当时的建议与当前执行状态分列。项目进度总表仍使用独立的 [01～36 编号](project-progress.md)。
