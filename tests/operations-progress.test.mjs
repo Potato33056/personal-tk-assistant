@@ -83,7 +83,9 @@ test('owner progress names every non-timed external comparison once and keeps th
   assert.deepEqual(rows.map(r=>[r[1],r[2]]),expected.map(r=>[r.id,r.title]));
   const states=['已验','自备','仅模拟','待接入'];
   const counts=states.map(s=>rows.filter(r=>r[3]===s).length);
-  assert.deepEqual(counts,[37,6,7,2]);
+  assert.deepEqual(counts,[38,6,6,2]);
+  assert.equal(rows.find(r=>r[1]==='200')[3],'已验');
+  assert.ok(open.some(r=>r.id==='200'),'personal audio mixing is separate from the platform music catalog');
   const remaining=rows.filter(r=>r[3]!=='已验').map(r=>r[1]).sort();
   const cooperation=doc.split('<a id="inputs-18"></a>')[1].split('## 验收入口')[0];
   const grouped=[...cooperation.matchAll(/^\| \d \| ([0-9、]+) \|/gm)].flatMap(r=>r[1].split('、'));

@@ -137,6 +137,73 @@ function review({root,openDialog,receipts},button,clip,account,caption,choice,{t
   else timing.confirm(dialog,plan);
 }
 
+// Normal website, without a publisher grant. No request function, sample
+// library or task controls are passed to the local player.
+export function mountLocalPreview(tabs){
+  const root=document.createElement('section');
+  root.className='pub-work';
+  root.innerHTML=`<section class="ops-panel pub-editor" data-local-preview>
+    <div class="web-between"><h3>本机预览</h3>
+      <div class="operations-controls">
+        <button type="button" data-local-pick>选择视频</button>
+        <button type="button" data-local-cancel hidden>取消读取</button>
+        <button type="button" data-local-clear hidden>清空素材</button>
+      </div>
+    </div>
+    <small>可预览 MP4、MOV 和 WebM，3 秒到 10 分钟，最大 500 MB。视频和音频仅在此页播放，离开即清空。</small>
+    <p role="status" data-media-status></p>
+    <div class="pub-edit" hidden><div class="pub-player"><small data-video-label></small></div>
+      <section class="pub-fields" data-post-music></section></div>
+  </section>`;
+  tabs.after(root);
+  const at=s=>root.querySelector(s),input=document.createElement('input'),pick=at('[data-local-pick]');
+  input.type='file';
+  input.accept='.mp4,.mov,.webm,video/mp4,video/quicktime,video/webm';
+  const cancel=at('[data-local-cancel]'),clear=at('[data-local-clear]'),edit=at('.pub-edit');
+  const status=at('[role=status]'),sound=at('[data-post-music]');
+  let work,clip,music;
+  const discard=()=>{
+    music?.stop();music=null;sound.replaceChildren();
+    if(clip){releaseVideo(clip.video);clip.video.remove();URL.revokeObjectURL(clip.url);clip=null;}
+    at('[data-video-label]').textContent='';
+    clear.hidden=edit.hidden=true;pick.textContent='选择视频';
+  };
+  const finish=()=>{
+    work?.abort();work=null;cancel.hidden=true;pick.hidden=false;
+    status.textContent='';status.classList.remove('pub-error');
+  };
+  const dispose=()=>{finish();discard();};
+  cancel.onclick=()=>{finish();pick.focus();};
+  clear.onclick=()=>{dispose();pick.focus();};
+  pick.onclick=()=>input.click();
+  input.onchange=async()=>{
+    const file=input.files[0];input.value='';
+    if(!file||!root.isConnected)return;
+    finish();music?.clear();
+    const job=work=new AbortController();
+    cancel.hidden=false;pick.hidden=true;
+    status.textContent='正在读取本机视频…';
+    try{
+      const next=await readVideo(file,job.signal);
+      if(job!==work||!root.isConnected){releaseVideo(next.video);URL.revokeObjectURL(next.url);return;}
+      finish();discard();
+      clip=next;
+      next.video.controls=true;next.video.muted=false;
+      next.video.setAttribute('aria-label','本机视频预览');
+      at('.pub-player').prepend(next.video);
+      at('[data-video-label]').textContent=file.name+' · '+clip.seconds.toFixed(1)+' 秒';
+      music=mountMusic(sound,{localOnly:true},next.video);
+      edit.hidden=clear.hidden=false;pick.textContent='更换视频';
+    }catch(error){
+      if(job!==work)return;
+      finish();
+      status.textContent=error.message+(clip?' 保留原视频。':'');
+      status.classList.add('pub-error');
+    }
+  };
+  return dispose;
+}
+
 export function mountVideoEditor(ctx) {
   const {body,rows,state,expired}=ctx;
   body.insertAdjacentHTML('beforeend',editor);

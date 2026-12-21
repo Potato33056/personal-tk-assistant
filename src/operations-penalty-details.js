@@ -45,7 +45,7 @@ function imageUrl(value) {
   } catch {return null;}
 }
 
-export function parsePenaltyDetail(text, query, currentScope) {
+export function parsePenaltyDetail(text, query, currentScope, {offlineImage} = {}) {
   if (!currentScope || query?.scope !== currentScope) throw new Error('违规详情所属账号或店铺已变化。');
   const response = parseSellerJson(text);
   if (![0, '0'].includes(response?.code)) {
@@ -61,10 +61,13 @@ export function parsePenaltyDetail(text, query, currentScope) {
   for (const group of list(detail?.dynamic_expression?.product_modules)) {
     for (const row of list(group?.product_expressions)) {
       const productId = id(row?.product_id).trim();
-      if (!wanted.delete(productId)) continue;
+      // The original live reader keeps the first expression. An offline
+      // archive can contain separate title/image fragments for that pair.
+      if (offlineImage ? !wanted.has(productId) : !wanted.delete(productId)) continue;
       const name = typeof row.product_name === 'string' ? row.product_name.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
-      const image = list(row.product_image_urls).map(imageUrl).find(Boolean) || null;
-      if (name || image) matches.set(productId, {product_id: productId, title: name || null, image_url: image});
+      const image = list(row.product_image_urls).map(imageUrl).find(url=>url&&(!offlineImage||offlineImage(url))) || null;
+      const first=matches.get(productId);
+      if (name || image) matches.set(productId, {product_id: productId, title: first?.title || name || null, image_url: first?.image_url || image});
     }
   }
   return {record_id: query.recordId, products: query.productIds.filter(key => matches.has(key)).map(key => matches.get(key))};

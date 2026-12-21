@@ -219,6 +219,38 @@ test('182/190: filter trial targets without deleting stored groups, stale snapsh
   assert.deepEqual(restored.paused,[]);
 });
 
+test('182/190/193/206: account-scoped conflicts, old receipts and the example follow disconnection separately',async t=>{
+  const {post,get}=await sample(t);
+  const read=async()=>checkDirectory(await get('rules',{}));
+  async function run(action,group,revision=0){
+    const {version,snapshot}=await read();
+    return get('rules-change',{action,id:randomUUID(),version,snapshot,group},revision);
+  }
+  const {group}=await run('save',{...freshGroup('USD'),name:'两户同号',scope:{stores:['s1','s3'],plans:[]},
+    rules:[ruleDraft('第一次',[],{type:'setBudget',value:151}),ruleDraft('第二次',[],{type:'setBudget',value:152})]});
+  const trial=await run('trial',group);
+  const original=await read();
+  assert.ok(trial.conflicts>0&&original.example);
+  assert.ok(['8101','8102'].every(id=>original.logs.some(row=>row.key.startsWith(id+'/'))));
+  await post(drop('8102',0));
+  const single=await read();
+  assert.equal(single.example,null);
+  assert.deepEqual(single.logs,original.logs.filter(row=>row.key.startsWith('8101/')));
+  assert.deepEqual(await get('rules-receipt',{id:trial.id},1),trial);
+  const other=await run('trial',group,1);
+  assert.equal(other.count,single.logs.length);
+  await post(drop('8101',1));
+  assert.deepEqual((await read()).logs,[]);
+  await post(confirm(await post(begin(2)),['8101','8102']));
+  const restored=await read();
+  assert.deepEqual(restored.logs.filter(row=>row.run===trial.id),original.logs);
+  assert.deepEqual(restored.example,original.example);
+  assert.equal(restored.logs.length,trial.count+other.count);
+  await run('delete',group,3);
+  await post(drop('8101',3));
+  assert.deepEqual((await read()).logs,original.logs.filter(row=>row.key.startsWith('8102/')));
+});
+
 test('184/191/193: the service clock expires trial rows without losing manual changes, original results or group settings',async t=>{
   const {f,get,report}=await sample(t);
   const plan=(await report('8101')).plans[0];

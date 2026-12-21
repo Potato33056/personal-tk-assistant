@@ -1,6 +1,7 @@
 // Xinggui's own format. Explicit examples keep their original sample labels.
 import {csvCell} from './web-export.js';
-import {appealFilterLabel, officialName, regionName} from './web-filters.js';
+import {appealFilterLabel, officialName, regionName, shelfTargets} from './web-filters.js';
+import {penaltyLookup} from './web-product-model.js';
 import {when} from './web-table.js';
 import {financeSyncInfo, stateLabel, units} from './web-money.js';
 import {punishments, violationCategory} from './web-violation-groups.js';
@@ -70,6 +71,29 @@ export function sampleSheet(scope) {
 export function ownerSheet(scope,rows) {
   if(!scope.ownerExport||scope.demo||!rows.length)throw new Error('暂无可导出的数据。');
   return sheetFile(scope,rows,false);
+}
+
+// An editable, owner-only companion to the unchanged violations report.
+// Unpaired tickets have a blank ID. Never transfer current listing images,
+// guessed IDs or signed media URLs into this spreadsheet.
+export function penaltyWorksheet(scope,rows,overview){
+  if(!scope.ownerExport||scope.demo||scope.view.page!=='violations')throw new Error('请重新打开违规记录。');
+  const grants=shelfTargets(overview.shops,overview.bindings),indexes=new Map();
+  const lines=[['授权标识','店铺 ID','站点','记录 ID','商品 ID','历史标题','历史主图','店铺','违规原因']];
+  let skipped=0;
+  for(const {shop,record} of rows){
+    const id=record.record_id,grant=grants.get(shop.key);
+    if(!indexes.has(shop))indexes.set(shop,penaltyLookup(shop));
+    const {tickets,byRecord}=indexes.get(shop);
+    if(!grant||!/^\d{1,32}$/.test(id)||!tickets.get(id)){skipped++;continue;}
+    const links=byRecord.get(id)??[{product_id:record.product_id}];
+    for(const link of links){
+      lines.push([grant.binding.bindingKey,shop.sellerId,shop.region,id,link.product_id||'',link.title||'','',
+        officialName(shop),record.reason||'']);
+    }
+  }
+  const csv='\ufeff'+lines.map(line=>line.map(csvCell).join(',')).join('\r\n')+'\r\n';
+  return {filename:'penalties.csv',blob:new Blob([csv],{type:'text/csv;charset=utf-8'}),count:lines.length-1,skipped};
 }
 function sheetFile({view:{page},shops,period},rows,sample) {
   const title=titles[page];

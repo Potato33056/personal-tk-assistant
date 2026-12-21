@@ -8,6 +8,7 @@ import {chromium, testChromeExecutable} from '../tests/browser-runtime.mjs';
 import {createOperationsService} from './server.mjs';
 import {operationsShopKey} from '../src/operations-model.js';
 import {infringementKey} from '../src/operations-infringement-result.js';
+import {previewLocalFiles} from '../tests/operations-publishing-music.mjs';
 
 // Keep both menus independent of the application's route registry.
 // A website session proves no third-party account or edition rights.
@@ -44,6 +45,7 @@ test('95: website navigation before and after sign-in, with no third-party autho
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();
+    if(url.protocol==='blob:'&&url.origin===origin)return route.continue();
     if (url.pathname.startsWith('/api/') || ['fetch','xhr'].includes(request.resourceType())) {
       apiCalls.push(method + ' ' + url.pathname);
     }
@@ -368,6 +370,7 @@ test('95: website navigation before and after sign-in, with no third-party autho
     await checkAdAccount();
     await follow(publishPath);
     await checkPublish(0);
+    await previewLocalFiles(page);
     for (const tab of [1,2,0]) {
       await ads.locator('button[data-publish-tab]').nth(tab).click();
       await checkPublish(tab);
