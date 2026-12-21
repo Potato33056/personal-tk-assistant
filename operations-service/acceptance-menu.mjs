@@ -143,6 +143,17 @@ test('95: website navigation before and after sign-in, with no third-party autho
     assert.equal(await workspace.locator('[data-demo-guide],table,iframe,input,form,a,button:not([data-login]),[data-selection],[data-ads-access]').count(),0);
     assert.equal(await page.locator('a[href^="/tk/ads/publish"],a[href^="/tk/ads/bc"]').count(),0);
   }
+  async function emptyShops(tab) {
+    const content=tab.locator('#workspace:not([aria-busy])');
+    const guide=content.locator('[data-demo-guide]');
+    await guide.getByText('还没有绑定店铺',{exact:true}).waitFor();
+    assert.match(await guide.locator('p').innerText(),/同步当前店铺.*确认绑定/);
+    assert.equal(await guide.locator('[data-demo-refresh]').isVisible(),true);
+    assert.equal(await guide.locator('a[href="/tk/intro"]').innerText(),'看功能介绍');
+    assert.doesNotMatch(await content.innerText(),/演示数据|查看我的店铺|演示汇率/);
+    assert.equal(await content.locator('table,.overview-tile,[data-demo-toggle],[data-ops-shop],[data-ops-pending],[data-catalog-query]').count(),0);
+    assert.equal(await content.locator('[data-money-export],[data-violation-export],[data-read-csv],[data-shelf-site]').count(),0);
+  }
   async function noAdData() {
     await ads.waitFor();
     assert.equal(await workspace.locator('iframe,table,video,input[type=file],[data-ops-shop],[data-demo-guide]').count(),0);
@@ -187,9 +198,9 @@ test('95: website navigation before and after sign-in, with no third-party autho
       await home.addInitScript(()=>localStorage.setItem('pluginSite','https://other.invalid/'));
       await home.goto(origin+'/tk/deposits?closed=no&pluginSite=https://other.invalid/');
       const download=home.getByRole('button',{name:'下载插件',exact:true});
-      const visit=async(action,expected,trigger=download)=>{
-        await trigger.waitFor();
-        assert.equal(await trigger.isEnabled(),true);
+      const visit=async(action,expected)=>{
+        await download.waitFor();
+        assert.equal(await download.isEnabled(),true);
         assert.equal(visits.length,expected-1);
         const before=apiCalls.length,entry=home.url();
         const [opened]=await Promise.all([isolated.waitForEvent('page',{timeout:8000}),action()]);
@@ -208,23 +219,18 @@ test('95: website navigation before and after sign-in, with no third-party autho
       await home.locator('#login [name=username]').fill(account.username);
       await home.locator('#login [name=password]').fill(account.password);
       await home.locator('#login button').click();
-      await home.locator('[data-demo-refresh]').waitFor();
+      await emptyShops(home);
       await home.setViewportSize({width:1440,height:900});
       await home.locator('#appearance [name=theme]').selectOption('dark');
       await home.locator('#appearance [name=density]').selectOption('compact');
       await visit(()=>download.press('Enter'),2);
-      await home.locator('[data-money-export]').click();
-      const install=home.getByRole('dialog').getByRole('button',{name:'下载插件'});
-      await visit(()=>install.press('Enter'),3,install);
-      await home.getByRole('button',{name:'先看看'}).click();
-      await home.getByRole('dialog').waitFor({state:'hidden'});
-      await home.locator('[data-demo-toggle]').click();
-      await home.getByText('还没有绑定店铺',{exact:true}).waitFor();
-      await visit(()=>download.click(),4);
+      await home.reload();
+      await emptyShops(home);
+      await visit(()=>download.click(),3);
       await home.goto(origin+'/tk/ads');
       await home.locator('[data-ads-access]').waitFor();
       assert.equal(await download.count(),0);
-      assert.equal(visits.length,4);
+      assert.equal(visits.length,3);
     }finally{await isolated.close();}
   });
   await t.test('all public demo entries show isolated examples before a session exists',async () => {
@@ -235,6 +241,9 @@ test('95: website navigation before and after sign-in, with no third-party autho
       if(gated(path)) await guestGate();
       else {
         await page.locator('[data-demo-guide]').waitFor();
+        await workspace.getByText('这是演示数据',{exact:true}).waitFor();
+        if(path==='/tk/products') await workspace.locator('.catalog-table').waitFor();
+        if(path==='/tk/intro') await workspace.locator('.intro-world').waitFor();
         assert.equal(await page.getByRole('button',{name:'下载插件',exact:true}).isDisabled(),true);
       }
       assert.equal(await page.locator('[data-shelf-site],#session:visible,[data-demo-refresh],[data-demo-toggle]').count(),0);
@@ -257,30 +266,25 @@ test('95: website navigation before and after sign-in, with no third-party autho
       } else if(['/tk/keywords','/tk/penalty-library'].includes(path)){
         await page.locator('.catalog-empty').waitFor();
         assert.equal(await page.locator('[data-demo-toggle]').count(),0);
-      } else await page.locator('[data-demo-toggle]').click();
+      } else if(path==='/tk/intro'){
+        assert.equal(await workspace.locator('.web-intro ol li').count(),3);
+        assert.equal(await workspace.locator('.web-intro a[href="/tk/health"],.web-intro a[href="/tk/violations"]').count(),2);
+        assert.equal(await workspace.locator('.intro-world,[data-example],[data-demo-toggle]').count(),0);
+        assert.doesNotMatch(await workspace.innerText(),/演示数据|数据大盘示例/);
+      } else await emptyShops(page);
       await checkMenu(path);
       assert.equal(await page.locator('[data-ops-shop]').count(),0);
     }
   });
-  await t.test('86: an empty product list keeps the way back to examples after the account query completes',async()=>{
-    await direct('/tk/products',200);
-    const toggle=workspace.locator('[data-demo-toggle]');
-    await toggle.waitFor();
-    await toggle.press('Enter');
-    await workspace.locator('.catalog-empty').waitFor();
-    assert.equal(await toggle.count(),1);
-    assert.equal(await toggle.innerText(),'查看演示数据');
-    assert.equal(await toggle.evaluate(el=>document.activeElement===el),true);
-    assert.equal(await workspace.locator('[data-demo-refresh]').count(),1);
-    assert.equal(await workspace.locator('.catalog-table').count(),0);
+  await t.test('86: the unbound products page keeps binding guidance after refresh without querying a catalog',async()=>{
     const before=apiCalls.length;
-    await toggle.press('Enter');
-    await workspace.locator('.catalog-table').waitFor();
-    assert.equal(await toggle.innerText(),'查看我的店铺');
-    assert.equal(await toggle.evaluate(el=>document.activeElement===el),true);
-    assert.deepEqual(apiCalls.slice(before),[]);
+    await direct('/tk/products',200);
+    await emptyShops(page);
+    await Promise.all([page.waitForResponse(overview),workspace.locator('[data-demo-refresh]').press('Enter')]);
+    await emptyShops(page);
+    assert.deepEqual(apiCalls.slice(before),['GET /api/v1/overview','GET /api/v1/overview']);
   });
-  await t.test('93/142/153: CSV guides distinguish a visitor from a signed-in demo without exporting or losing filters',async()=>{
+  await t.test('93/142/153: guest CSV guides keep filters and sign-in removes sample data and exports',async()=>{
     const isolated=await browser.newContext({serviceWorkers:'block',locale:'zh-CN',acceptDownloads:false,
       viewport:{width:320,height:610},hasTouch:true});
     try {
@@ -292,46 +296,48 @@ test('95: website navigation before and after sign-in, with no third-party autho
       const paths=['/tk/violations?kind=severe','/tk/deposits?withdraw=part','/tk/funds?shop=demo-TH'];
       const csv=sample.getByRole('button',{name:'导出 CSV',exact:true});
       const guide=sample.getByRole('dialog',{name:'导出 CSV'});
-      for(const guest of [true,false]){
+      for(const touch of [true,false]){
+        if(!touch){
+          await sample.setViewportSize({width:1440,height:900});
+          await sample.locator('#appearance [name=theme]').selectOption('dark');
+          await sample.locator('#appearance [name=density]').selectOption('compact');
+        }
         for(const path of paths) {
           await sample.goto(origin+path);
           await csv.waitFor();
           const rows=sample.locator('.web-records tbody,.money-stores tbody');
           const before=apiCalls.length, applied=await rows.innerText();
-          if(guest)await csv.tap(); else await csv.press('Enter');
+          if(touch)await csv.tap(); else await csv.press('Enter');
           await guide.waitFor();
           assert.match(await guide.innerText(),/演示数据仅供查看，未生成文件/);
-          assert.equal(await guide.locator('[data-login]').count(),Number(guest));
-          assert.equal(await guide.locator('[data-plugin-site]').count(),Number(!guest));
-          if(!guest) {
-            assert.equal(await guide.locator('[data-plugin-site]').isDisabled(),true);
-            assert.match(await guide.innerText(),/未配置下载地址/);
-            assert.doesNotMatch(await guide.innerText(),/请登录|登录星轨/);
-          }
+          assert.equal(await guide.locator('[data-login]').count(),1);
+          assert.equal(await guide.locator('[data-plugin-site]').count(),0);
           assert.ok(await guide.evaluate(d=>[d,d.querySelector('.web-content')].every(el=>el.scrollWidth<=el.clientWidth+1)));
-          if(guest)await guide.getByText('先看看').tap();else await sample.keyboard.press('Escape');
+          if(touch)await guide.getByText('先看看').tap();else await sample.keyboard.press('Escape');
           await guide.waitFor({state:'hidden'});
           await sample.locator('.web-pages button[aria-haspopup=dialog]:focus').waitFor();
           assert.equal(sample.url(),origin+path);
           assert.equal(await rows.innerText(),applied);
           assert.equal(apiCalls.length,before);
         }
-        if(guest) {
-          await csv.click();
-          await guide.getByRole('button',{name:'登录星轨'}).click();
-          await sample.locator('#login [name=username]:focus').waitFor();
-          await sample.locator('#login [name=username]').fill(account.username);
-          await sample.locator('#login [name=password]').fill(account.password);
-          await sample.locator('#login button').click();
-          await sample.locator('[data-demo-toggle]').waitFor();
-          // Returning from the dialog keeps the filter. A new session must
-          // drop the demo site key while preserving the destination page.
-          assert.equal(sample.url(),origin+'/tk/funds');
-          assert.equal(await sample.locator('.money-stores tbody tr').count(),8);
-          await sample.setViewportSize({width:1440,height:900});
-          await sample.locator('#appearance [name=theme]').selectOption('dark');
-          await sample.locator('#appearance [name=density]').selectOption('compact');
-        }
+      }
+      await csv.click();
+      await guide.getByRole('button',{name:'登录星轨'}).click();
+      await sample.locator('#login [name=username]:focus').waitFor();
+      await sample.locator('#login [name=username]').fill(account.username);
+      await sample.locator('#login [name=password]').fill(account.password);
+      await sample.locator('#login button').click();
+      await emptyShops(sample);
+      assert.equal(sample.url(),origin+'/tk/funds');
+      await sample.setViewportSize({width:320,height:610});
+      for(const path of paths) {
+        const before=apiCalls.length;
+        await sample.goto(origin+path);
+        await emptyShops(sample);
+        assert.equal(await csv.count(),0);
+        assert.equal(await sample.locator('[data-plugin-site]').isDisabled(),true);
+        assert.ok(await sample.locator('[data-demo-guide]').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        assert.deepEqual(apiCalls.slice(before),['GET /api/v1/overview']);
       }
       assert.equal(isolated.pages().length,1);
     }finally{await isolated.close();}
@@ -761,13 +767,18 @@ test('95: website navigation before and after sign-in, with no third-party autho
       await page.unroute(endpoint,intercept);
     }
   });
+  const monthlyShop={name:'模拟月结店',region:'TH',bindingKey:'123TH',sellerId:'9007199254740992999',origin:'https://seller-th.tiktok.com'};
   await t.test('the shop menu scopes every link and disappears if the session expires during the read',async sub => {
+    const device=await loginDevice();
+    await device('shops/bind',{shop:monthlyShop});
     await direct('/tk/shops',200);
     await follow('/tk/selection');
     await selection.locator('[name=keyword]').fill('仅本次会话');
     await follow('/tk/shops');
-    const shop = page.locator('[data-ops-shop]').first();
+    const shop = page.locator('[data-ops-shop]');
     const key = await shop.getAttribute('data-ops-shop');
+    assert.equal(key,operationsShopKey(monthlyShop));
+    assert.equal(await workspace.locator('[data-demo-guide]').count(),0);
     await shop.click();
     const dialog = page.getByRole('dialog');
     const links = await dialog.locator('.web-links a').evaluateAll(nodes=>nodes.map(a=>[a.textContent.trim(),a.getAttribute('href')]));
@@ -827,9 +838,8 @@ test('95: website navigation before and after sign-in, with no third-party autho
   }
   await t.test('130–154: the paired service returns private financial rows only on demand, never after expiry',async()=>{
     const device=await loginDevice();
-    const shop={name:'模拟月结店',region:'TH',bindingKey:'123TH',sellerId:'9007199254740992999',origin:'https://seller-th.tiktok.com'};
+    const shop=monthlyShop;
     const key=operationsShopKey(shop);
-    await device('shops/bind',{shop});
     const {sequence}=await device('summary/start',{shop,observedAt:now,financeVersion:1});
     const save=(group,value)=>device('summary/finish',{sequence,key,observedAt:now,group,value});
     await save('count',{count:0});

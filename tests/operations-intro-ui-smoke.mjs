@@ -43,7 +43,7 @@ try{
  const loadPage=async page=>{
    const res=await p.goto(origin+'/tk/'+page,{waitUntil:'load'});
    assert.ok(res.ok());
-   await p.locator('.intro-world .intro-grid').first().waitFor();
+   await p.locator(signed?'.web-intro':'.intro-world .intro-grid').first().waitFor();
    await ready();
    assert.deepEqual(errors,[]);
  };
@@ -148,7 +148,14 @@ try{
  for(const login of [false,true]){
    signed=login;
    await loadPage('intro');
-   await landReady();
+   if (!signed) await landReady();
+   else {
+     assert.equal(await el('[data-intro],[data-topic],[data-example],.intro-world,[data-demo-toggle]').count(),0);
+     assert.doesNotMatch(await el('#workspace').textContent(),/演示数据|数据大盘示例|96\.8|28,400/);
+     assert.equal(await el('.web-intro ol li').count(),3);
+     assert.equal(await el('.intro-details a').count(),7);
+     assert.match(await el('[data-demo-guide]').innerText(),/还没有绑定店铺/);
+   }
    assert.equal(await el('main').getAttribute('data-layout'),'top');
    const before=requests.length;
    for(const width of widths){
@@ -156,9 +163,9 @@ try{
      const dark=(width===320||width===820||width===1366)!==signed;
      await el('select[name=theme]').selectOption(dark?'dark':'light');
      await el('select[name=density]').selectOption(dark?'compact':'standard');
-     await el('[data-site="0"]').click();
-     for(const topic of [0,1,2]){
-       await pick(topic);
+     if(!signed)await el('[data-site="0"]').click();
+     for(const topic of signed?['account']:[0,1,2]){
+       if(!signed)await pick(topic);
        await p.evaluate(()=>window.scrollTo(0,0));
        await ready();
        await bounds([login,width,topic].join('-'));
@@ -171,7 +178,7 @@ try{
        if([320,390,1440].includes(width))await capture((dark?'dark':'light')+'-'+width+'-'+topic);
        views++;
      }
-     await pick(0);
+     if(!signed)await pick(0);
      await menu.click();
      assert.equal(await menu.getAttribute('aria-expanded'),'true');
      assert.equal(await nav.isVisible(),true);
@@ -196,6 +203,7 @@ try{
  assert.equal(await el('main').getAttribute('data-layout'),'rail');
  assert.equal(await menu.isVisible(),false);
  assert.equal(await p.evaluate(()=>performance.getEntriesByType('resource').some(r=>r.name.endsWith('web-intro-land.js'))),false);
+ signed=false;
  failLand=true;
  await loadPage('intro');
  await el('[data-site="1"]').click();

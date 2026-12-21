@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-21 · 广州运营网页。** [访客演示与账号数据已分开](operations-same-account-handoff.md#ops-guest-1221)。登录后无绑定时显示空列表与绑定引导，有店时仅显示账号数据。已核验公网内容，完整扩展无需更换。
+
 **2026-12-21 · 广州阶段七。** [预设广州地址的完整扩展 0.2.118.35 与安装说明](operations-same-account-handoff.md#ops-gz-seven-1221)已在本机交付。313 个文件与阶段六一致。[解压加载、R5 和 R34 副本升级](ui-acceptance-checklist.md#ops-gz-seven-1221)通过，保留模拟任务与待核回执。未在比特或用户配置安装。实体双机短测与最后的长测待安排。
 
 **2026-12-21 · 广州阶段六。** [完整扩展公网模拟店验收](ui-acceptance-checklist.md#ops-gz-six-1221)通过。两份独立配置验证授权、登录、绑定、健康、商品及资金同步，重启后读回健康历史。[已切回日用库](operations-same-account-handoff.md#ops-gz-six-1221)，原账号和空概览正常。待阶段七交付，实体机长测留最后。未操作比特或真店。

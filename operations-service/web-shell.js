@@ -197,7 +197,7 @@ export function demoExportGuide(guest,hasPluginSite,action='export') {
 }
 
 export function firstUse(demo,guest,hasPluginSite=false) {
-  const title=guest?'这是演示数据':demo?'正在查看演示数据':'还没有绑定店铺';
+  const title=guest?'这是演示数据':'还没有绑定店铺';
   const description=guest ? '登录星轨后，在商家后台用插件确认绑定店铺，即可在这里查看已同步的数据。' :
     '在星轨插件登录同一账号，打开商家后台，在「扣分违规」或「差评管理」点「同步当前店铺」并确认绑定。';
   return `<section class="ops-panel web-first" data-demo-guide>
@@ -206,6 +206,5 @@ export function firstUse(demo,guest,hasPluginSite=false) {
     <div class="operations-controls">
     ${guest?'<button type="button" class="primary" data-login>登录</button>':'<button type="button" class="primary" data-demo-refresh>已登录插件，刷新</button>'}
     ${installButton(hasPluginSite)}
-    <a href="/tk/intro">看功能介绍</a>
-    ${guest?'':`<button type="button" data-demo-toggle>${demo?'查看我的店铺':'查看演示数据'}</button>`}</div></section>`;
+    <a href="/tk/intro">看功能介绍</a></div></section>`;
 }

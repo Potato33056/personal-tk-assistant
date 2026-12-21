@@ -350,35 +350,36 @@ async function checkFirstUse(context) {
   const page = await context.newPage();
   await page.goto(origin + '/tk');
   await checkGuest(page);
+  assert.equal(await page.locator('.overview-cards').first().locator('.overview-tile').count(), 4);
   await signInWebpage(page);
-  const guide = page.locator('[data-demo-guide]');
-  const toggle = guide.locator('[data-demo-toggle]');
-  await guide.getByText('正在查看演示数据', {exact:true}).waitFor();
+  await checkUnbound(page);
   await page.locator('#health-guide [data-action=enable-health]').waitFor();
   assert.equal(await page.locator('#guest-login').isVisible(), false);
-  assert.equal(await guide.getByRole('button', {name:'下载插件'}).isDisabled(), true);
-  assert.equal(await page.locator('.overview-cards').first().locator('.overview-tile').count(), 4);
-  assert.equal(await page.locator('[data-shelf-site]').count(), 0);
-  await toggle.click();
-  await guide.getByText('还没有绑定店铺', {exact:true}).waitFor();
-  assert.equal(await page.locator('[data-ops-shop], [data-ops-pending]').count(), 0);
-  await guide.locator('[data-demo-refresh]').click();
-  await page.locator('#workspace:not([aria-busy])').waitFor();
-  assert.equal(await page.locator('[data-ops-shop]').count(), 0);
-  await toggle.click();
-  await guide.getByText('正在查看演示数据', {exact:true}).waitFor();
+  assert.equal(await page.getByRole('button', {name:'下载插件'}).isDisabled(), true);
+  await page.reload();
+  await checkUnbound(page);
   await checkStillEmpty(page);
-  report.checks.push('38, 86: guest, signed-in sample and empty account are distinct. Toggling examples and refreshing never binds or enables a shop');
+  report.checks.push('38, 86: sign-in replaces guest examples with binding guidance that survives reload and refresh');
   return page;
+}
+
+async function checkUnbound(page) {
+  const workspace = page.locator('#workspace:not([aria-busy])');
+  const guide = workspace.locator('[data-demo-guide]');
+  await guide.getByText('还没有绑定店铺', {exact:true}).waitFor();
+  assert.match(await guide.innerText(), /同步当前店铺.*确认绑定/);
+  assert.equal(await guide.locator('[data-demo-refresh]').isVisible(), true);
+  assert.equal(await workspace.locator('table,.overview-tile,[data-ops-shop],[data-ops-pending],[data-demo-toggle],[data-shelf-site]').count(), 0);
+  assert.doesNotMatch(await workspace.innerText(), /演示数据|查看我的店铺/);
+  for (const shop of shops) assert.equal(await workspace.getByText(shop.id).count(), 0);
 }
 
 async function checkStillEmpty(page) {
   await page.bringToFront();
-  await page.locator('[data-demo-refresh]').click();
-  await page.locator('#workspace:not([aria-busy]) [data-demo-guide]').getByText('正在查看演示数据', {exact:true}).waitFor();
-  const keys = await page.locator('tbody [data-ops-shop]').evaluateAll(nodes => nodes.map(node => node.dataset.opsShop));
-  assert.ok(keys.length > 0 && keys.every(key => key.startsWith('demo-')));
-  for (const shop of shops) assert.equal(await page.locator('#workspace').getByText(shop.id).count(), 0);
+  const [response] = await Promise.all([page.waitForResponse(origin + '/api/v1/overview'), page.locator('[data-demo-refresh]').click()]);
+  assert.equal(response.status(), 200);
+  assert.deepEqual((await response.json()).shops, []);
+  await checkUnbound(page);
 }
 
 async function checkFirstShop(page, shop) {
@@ -390,7 +391,7 @@ async function checkFirstShop(page, shop) {
   assert.equal(await overview.locator('[data-demo-guide],[data-ops-shop^="demo-"],[data-demo-toggle],[data-demo-refresh]').count(), 0);
   assert.equal(await overview.locator('.overview-cards').first().locator('.overview-tile').count(), 4);
   assert.equal(await overview.getByText(shop.id, {exact: true}).count(), 1);
-  report.checks.push('86: cancellation retains only examples, then the same tab shows only the confirmed first shop on refresh');
+  report.checks.push('86: cancellation keeps the account empty, then the same tab shows only the confirmed first shop on refresh');
   await page.locator('#session [data-action=logout]').click();
   await page.locator('#login').waitFor();
   await page.close();

@@ -101,7 +101,7 @@ function deposit() {
       <small>演示数据 · 占比仅按美元计算</small>
     </div>${spotlight(false)}</article>`;
 }
-function guide() {
+function guide(guest) {
   return `<section class="ops-panel web-intro">
     <h3>从绑定店铺到查看待办</h3>
     <ol>
@@ -111,21 +111,21 @@ function guide() {
     </ol>
     <div class="operations-controls"><a href="/tk/health">健康与评价</a>查看健康分、近 30 天差评和回复情况。</div>
     <div class="operations-controls"><a href="/tk/violations">违规记录</a>查看申诉截止时间、处罚和已有的处理建议。3 天内到期的可申诉记录标红。</div>
-    <div class="operations-controls"><small>数据大盘示例</small><b data-example>${examples[0]}</b></div>
+    ${guest?`<div class="operations-controls"><small>数据大盘示例</small><b data-example>${examples[0]}</b></div>`:''}
   </section>`;
 }
-export function introduction() {
+export function introduction(guest) {
   return `<section class="intro-feature">
     <div class="web-title"><b>星轨 · TK运营中心</b><h2 tabindex="-1">功能介绍</h2></div>
     <h3><span>店铺安全</span>与<em>保证金</em>，<wbr>多店一起看</h3>
     <p>在商家后台登录星轨插件并绑定店铺，<wbr>就能在这里查看同步的数据。</p>
-    <div role="group" class="intro-topics" aria-label="介绍主题">
+    ${guest?`<div role="group" class="intro-topics" aria-label="介绍主题">
       ${topics.map(([key,s],i)=>`<button type="button" data-intro="${i}" aria-pressed="${!i}">${icon(key,16)}${s}</button>`).join('')}</div>
-    ${overview()}${security()}${deposit()}
+    ${overview()}${security()}${deposit()}`:`<article class="intro-details-page" aria-label="功能导航">${spotlight(true)}${spotlight(false)}</article>`}
     <ul class="intro-hints" aria-label="使用提示">${hints.map(([name,hint])=>`<li><b>${name}</b>${hint}</li>`).join('')}</ul>
     <div class="intro-links">${[['','进入数据大盘 →'],['/shops','店铺管理'],['/violations','违规记录'],['/products','侵权商品'],['/deposits','保证金管理']].map(
       ([url,title])=>`<a href="/tk${url}">${title}</a>`).join('')}</div>
-  </section>${guide()}`;
+  </section>${guide(guest)}`;
 }
 
 export function mountGlobe(root) {

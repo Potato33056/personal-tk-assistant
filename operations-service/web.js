@@ -34,7 +34,7 @@ const pluginLogin = document.querySelector('#plugin-login');
 const pluginButton = pluginLogin.querySelector('[data-action="plugin-login"]');
 const pluginSite = document.querySelector('meta[name="xinggui-plugin-site"]')?.content;
 const pluginStatus = document.querySelector('#plugin-login-status');
-let data, scope, examples, showDemo = true, busy = false;
+let data, scope, examples, busy = false;
 let storeDetails=false;
 let healthMore;
 let csvDownload;
@@ -148,7 +148,6 @@ function signedOut(message = '', explicit = true) {
   shelfBlocked = false;
   markBlocked = false;
   remarkBlocked = false;
-  showDemo = true;
   host.replaceChildren();
   host.hidden = session.hidden = healthGuide.hidden = true;
   showPluginState('');
@@ -217,7 +216,7 @@ function render(catalogMessage = '', ready) {
   const isCatalog=view.page==='products'||library;
   // Signed-in libraries belong to the account even before the first binding.
   const firstUse=empty && !restrictedPages.has(view.page) && (!library || data.guest);
-  const demo = firstUse && showDemo;
+  const demo = firstUse && data.guest === true;
   const now = Date.now();
   if (demo && !examples) examples = demoShops(now);
   const sample=demo && (isCatalog||['home','violations','health'].includes(view.page)) ? demoCatalog(examples,now):null;
@@ -300,7 +299,7 @@ function render(catalogMessage = '', ready) {
       selectionDraft={id,form,sample};
     }
   }
-  const loadingCatalog = isCatalog && !demo;
+  const loadingCatalog = isCatalog && !firstUse;
   if (loadingCatalog) {
     const current=scope;
     const initialFocus = document.activeElement;
@@ -319,7 +318,7 @@ function render(catalogMessage = '', ready) {
       if (scope === current) ready?.(document.activeElement === initialFocus);
     });
   }
-  if(scope.view.page==='intro') mountGlobe(host);
+  if(scope.view.page==='intro' && demo) mountGlobe(host);
   updateWriteButtons();
   host.hidden = false;
   if (!loadingCatalog) ready?.(true);
@@ -544,7 +543,6 @@ async function run(action, target) {
       history.replaceState(null,'',page==='ads/publish'?pageUrl(page,{tab}):pathFor(page));
       selectionDraft = null;
       examples = null;
-      showDemo = true;
     }
     data = result;
     const form = host.querySelector('[data-ops-filter-form]');
@@ -751,7 +749,7 @@ host.addEventListener('click', event => {
     csvDownload=new AbortController();
     return void downloadCsv(scope,button,csvDownload.signal,()=>signedOut('网页登录已失效，请重新登录。'));
   }
-  if (button.matches('[data-violation-export],[data-money-export]') && !data.shops.length && showDemo) {
+  if (button.matches('[data-violation-export],[data-money-export]') && data.guest) {
     if (busy) return;
     const dialog=openDialog(host,button,'导出 CSV',demoExportGuide(data.guest,!!pluginSite),'menu');
     dialog.querySelector('[data-login]')?.addEventListener('click',()=>dialog.close());
@@ -760,7 +758,7 @@ host.addEventListener('click', event => {
   if (button.matches('[data-money-detail],[data-money-export],[data-money-mark]')) {
     if (busy) return;
     const overview=data;
-    return void financeAction(host,scope,button,{request,openDialog,demo:!data.shops.length,
+    return void financeAction(host,scope,button,{request,openDialog,demo:data.guest===true,
       onMark:row=>void run('deposit-mark',row),
       expire:()=>{if(data===overview)signedOut('网页登录已失效，请重新登录。');}});
   }
@@ -795,15 +793,6 @@ host.addEventListener('click', event => {
     return;
   }
   if (button.hasAttribute('data-demo-refresh') && !data.guest) return void run('refresh');
-  if (button.hasAttribute('data-demo-toggle') && !data.guest && !data.shops.length) {
-    showDemo = !showDemo;
-    navigationSession++;
-    history.replaceState(null,'',pathFor(v.page));
-    render('', mayFocus => {
-      if (mayFocus) host.querySelector('[data-demo-toggle]')?.focus();
-    });
-    return;
-  }
   if (button.hasAttribute('data-ops-reset')) {
     if(v.page==='health')healthMore=true;
     if (v.page==='penalty-library'||v.page==='shops')return navigate(pageUrl(v.page,{size:v.size,shelved:v.shelved,sort:v.sort,direction:v.direction}),button);

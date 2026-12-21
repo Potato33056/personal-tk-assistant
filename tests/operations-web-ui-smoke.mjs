@@ -138,7 +138,7 @@ async function routeFixture(route) {
       if (state.authenticated) {
         if (action === state.fault) return reply({error: '模拟服务暂时不可用'}, 503);
         if (action === 'overview' && method === 'GET') return reply({healthEnabled: state.enabled, shops: state.shops, bindings:state.bindings});
-        if (action === 'products' && input?.page==='products' && state.catalog)
+        if (action === 'products' && ['products','keywords','penalty-library'].includes(input?.page) && state.catalog)
           return reply(catalogView(state.catalog,input));
         if (action === 'shops/shelve' && method === 'POST') {
           const grant = state.bindings?.find(g=>g.bindingKey === input.bindingKey);
@@ -1432,80 +1432,16 @@ try {
   await open('/tk');
   assert.deepEqual(state.requests,[guestRead,guestRead,guestRead]);
   checks.push('访客只读，双布局及折叠宽度、店铺四卡、图表跳转、抽屉焦点、严重筛选、排序、店铺检索与复制、介绍地球');
-  await el('#guest-login').click();
-  await shown(el('#login'));
-  await el('#login [name=username]').fill(account.username);
-  await el('#login [name=password]').fill('错误样本');
-  await el('#login button[type=submit]').click();
-  await shown(el('#login-error').filter({hasText: '模拟账号或密码错误'}));
-  assert.equal(await el('#login [name=password]').inputValue(), '');
-  await el('#login [name=password]').fill(account.password);
-  await el('#login button[type=submit]').click();
-  await shown(workspace);
   const demoGuide = el('[data-demo-guide]');
   const demoToggle = el('[data-demo-toggle]');
   const violationsCard = el('[data-ops-pending=violations]');
   const reviewsCard = el('[data-ops-pending=reviews]');
   const demoDetailMarker = () => activeDialog().locator('header > span').filter({hasText: /^演示数据$/});
   const posts = () => state.requests.filter(request => request.method === 'POST');
-  await shown(demoGuide);
-  await capture('first-run-guide');
-  await open('/tk/intro');
-  await shown(demoGuide);
-  await overflow('intro', 1440);
-  await open('/tk');
-  await demoToggle.click();
-  await shown(workspace.getByText('还没有绑定店铺', {exact: true}));
-  assert.equal(await shopButton(first).count(), 0);
-  await demoToggle.click();
-  await shown(demoGuide);
-  checks.push('错误登录清空密码，登录空账号后可在首次演示与真实空态之间切换');
-
-  const beforeAccess=state.requests.length;
-  await checkDrawer(true);
-  checks.push('登录后窄屏 15 页与货盘，外观、密度、刷新和退出可用，恢复桌面布局不引发读取');
-  assert.equal(await el('.web-nav a:not([target])').count(),15);
-  for(const url of ['/tk/selection','/tk/ads','/tk/ads/rules','/tk/ads/publish','/tk/ads/bc']){
-    await open(url);
-    const selection=url==='/tk/selection';
-    await shown(el(selection?'[data-selection]':'[data-ads-access]'));
-    assert.equal(await workspace.locator('[data-demo-guide],iframe,[data-login]').count(),0);
-    if(selection){
-      await el('[data-selection] [name=keyword]').fill('模拟关键词');
-      await el('[data-selection] [name=whiteLabel]').check();
-    }
-    await captureLayouts('signed-'+url.slice(4).replace('/','-'));
-    if(selection){
-      assert.equal(await el('[data-selection] [name=keyword]').inputValue(),'模拟关键词');
-      assert.ok(await el('[data-selection] [name=whiteLabel]').isChecked());
-      await el('[data-selection] [name=pageSize]').selectOption('20');
-      await checkLongTable(page, '.selection-scroll', capture);
-      await appearance('theme').selectOption('light');
-      await appearance('density').selectOption('standard');
-      await checkLongTable(page, '.selection-scroll', capture);
-      assert.equal(await el('.selection-scroll tbody tr').count(),0);
-      assert.ok(await el('[data-selection-export]').isDisabled());
-      checks.push('商品长表固定表头和筛选，翻页返回恢复位置。选品用临时排版行验证吸顶和贴底，清除后仍为空表');
-      await checkSelectionPicker(page,capture,overflow);
-      checks.push('泰国三级类目搜索、部分勾选、键盘和焦点、主题与密度、弹层边界、白牌涨量排序与重置');
-    }
-    await appearance('theme').selectOption('light');
-    await appearance('density').selectOption('standard');
-  }
-  await el('button[data-layout]').click();
-  await overflow('signed-rail',1440);
-  await capture('signed-rail');
-  await el('[data-rail-fold]').click();
-  await open('/tk/ads/publish');
-  await el('[data-publish-tab=accounts]').click();
-  await expectPath('/tk/ads/publish',{tab:'accounts'});
-  await capture('signed-publish-accounts');
-  await el('button[data-layout]').click();
-  await open('/tk');
-  assert.equal(state.requests.length,beforeAccess);
-  checks.push('登录后选品、广告、规则、发布与商务中心五页，切换外观、标签与导航不产生额外请求');
 
   const beforeDemo = posts();
+  assert.equal(state.authenticated,false);
+  await shown(demoGuide.getByText('这是演示数据',{exact:true}));
   const moneyRequests = state.requests.length;
   await el('a[href="/tk/deposits?issue=due"]').click();
   await expectPath('/tk/deposits',{issue:'due'});
@@ -2243,14 +2179,14 @@ try {
     assert.equal(await filters('region').inputValue(),'');
     assert.deepEqual(await shopOrder(),['demo-GB']);
     await el('[data-demo-shelf]').click();
-    await shown(activeDialog().locator('[data-plugin-site]'));
-    assert.equal(await activeDialog().locator('[data-login]').count(),0);
+    await shown(activeDialog().locator('[data-login]'));
+    assert.equal(await activeDialog().locator('[data-plugin-site]').count(),0);
     assert.match(await activeDialog().innerText(),/这是演示数据.*先看看/s);
     await page.keyboard.press('Escape');
     await hidden(activeDialog());
     await el('[data-shelf-tab=""]').click();
     await el('[data-demo-shelf]').first().click();
-    await shown(activeDialog().locator('[data-plugin-site]'));
+    await shown(activeDialog().locator('[data-login]'));
     await activeDialog().locator('[data-close]').filter({hasText:'先看看'}).click();
     await hidden(activeDialog());
     await el('[data-list-size]').selectOption('100');
@@ -2458,6 +2394,101 @@ try {
   assert.deepEqual(state.shops, []);
   assert.equal(state.enabled, false);
   checks.push('演示中的 12／4 条申诉、15 条待处理违规和涉及六店的 18 条未回复可按页查看，弹窗标示演示且无写入');
+
+  await el('#guest-login').click();
+  await shown(el('#login'));
+  await el('#login [name=username]').fill(account.username);
+  await el('#login [name=password]').fill('错误样本');
+  await el('#login button[type=submit]').click();
+  await shown(el('#login-error').filter({hasText: '模拟账号或密码错误'}));
+  assert.equal(await el('#login [name=password]').inputValue(), '');
+  await el('#login [name=password]').fill(account.password);
+  await el('#login button[type=submit]').click();
+  await shown(workspace);
+  const checkUnbound=async()=>{
+    await shown(demoGuide.getByText('还没有绑定店铺',{exact:true}));
+    await shown(demoGuide.locator('[data-demo-refresh]'));
+    assert.match(await demoGuide.innerText(),/同步当前店铺/);
+    assert.doesNotMatch(await workspace.innerText(),/演示数据|DEMO-|数据大盘示例|28,400|96\.8/);
+    assert.equal(await workspace.locator('table,.overview-cards,.overview-task,.ops-metrics,.money-stats,[data-demo-toggle],[data-demo-shelf],[data-ops-shop],[data-catalog-query],.intro-world,[data-example]').count(),0);
+  };
+  await checkUnbound();
+  await captureLayouts('first-run-guide');
+  const emptyReads=state.requests.length;
+  for(const url of ['/tk/shops','/tk/health','/tk/violations','/tk/deposits','/tk/funds','/tk/products','/tk/intro']){
+    await open(url);
+    await checkUnbound();
+  }
+  assert.equal(await el('.web-intro ol li').count(),3);
+  await overflow('intro',1440);
+  await open('/tk');
+  await page.reload();
+  await checkUnbound();
+  await demoGuide.locator('[data-demo-refresh]').click();
+  await el('#workspace[aria-busy=true]').waitFor({state:'detached'});
+  await checkUnbound();
+  assert.deepEqual(state.requests.slice(emptyReads),[guestRead,guestRead]);
+  checks.push('错误登录清空密码，成功登录后空账号仅提示绑定，跨页、重载和刷新不引入演示数据');
+
+  // Empty shop lists must not hide account-owned libraries.
+  state.catalog={
+    keywords:[{keyword:'验收个人词',id:1,created_by:account.username,audience:'self',is_mine:true,updated_at:now}],
+    brands:[{keyword:'验收品牌词',source:'manual',region:'TH',updated_at:now}]
+  };
+  for(const [view,term] of [['keywords','验收个人词'],['penalty-library','验收品牌词']]){
+    await open('/tk/'+view);
+    await shown(workspace.getByText(term,{exact:true}));
+    assert.equal(await demoGuide.count(),0);
+    assert.doesNotMatch(await workspace.innerText(),/演示数据/);
+  }
+  delete state.catalog;
+  await open('/tk');
+  await checkUnbound();
+  checks.push('未绑店铺仍从当前账号读取侵权词库和判罚库，返回大盘仅显示绑定引导');
+
+  const beforeAccess=state.requests.length;
+  await checkDrawer(true);
+  checks.push('登录后窄屏 15 页与货盘，外观、密度、刷新和退出可用，恢复桌面布局不引发读取');
+  assert.equal(await el('.web-nav a:not([target])').count(),15);
+  for(const url of ['/tk/selection','/tk/ads','/tk/ads/rules','/tk/ads/publish','/tk/ads/bc']){
+    await open(url);
+    const selection=url==='/tk/selection';
+    await shown(el(selection?'[data-selection]':'[data-ads-access]'));
+    assert.equal(await workspace.locator('[data-demo-guide],iframe,[data-login]').count(),0);
+    if(selection){
+      await el('[data-selection] [name=keyword]').fill('模拟关键词');
+      await el('[data-selection] [name=whiteLabel]').check();
+    }
+    await captureLayouts('signed-'+url.slice(4).replace('/','-'));
+    if(selection){
+      assert.equal(await el('[data-selection] [name=keyword]').inputValue(),'模拟关键词');
+      assert.ok(await el('[data-selection] [name=whiteLabel]').isChecked());
+      await el('[data-selection] [name=pageSize]').selectOption('20');
+      await checkLongTable(page, '.selection-scroll', capture);
+      await appearance('theme').selectOption('light');
+      await appearance('density').selectOption('standard');
+      await checkLongTable(page, '.selection-scroll', capture);
+      assert.equal(await el('.selection-scroll tbody tr').count(),0);
+      assert.ok(await el('[data-selection-export]').isDisabled());
+      checks.push('商品长表固定表头和筛选，翻页返回恢复位置。选品用临时排版行验证吸顶和贴底，清除后仍为空表');
+      await checkSelectionPicker(page,capture,overflow);
+      checks.push('泰国三级类目搜索、部分勾选、键盘和焦点、主题与密度、弹层边界、白牌涨量排序与重置');
+    }
+    await appearance('theme').selectOption('light');
+    await appearance('density').selectOption('standard');
+  }
+  await el('button[data-layout]').click();
+  await overflow('signed-rail',1440);
+  await capture('signed-rail');
+  await el('[data-rail-fold]').click();
+  await open('/tk/ads/publish');
+  await el('[data-publish-tab=accounts]').click();
+  await expectPath('/tk/ads/publish',{tab:'accounts'});
+  await capture('signed-publish-accounts');
+  await el('button[data-layout]').click();
+  await open('/tk');
+  assert.equal(state.requests.length,beforeAccess);
+  checks.push('登录后选品、广告、规则、发布与商务中心五页，切换外观、标签与导航不产生额外请求');
 
   const enable = el('#health-guide [data-action=enable-health]');
   await shown(enable);
