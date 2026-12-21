@@ -7,7 +7,7 @@ import {createFlashSaleBatch,fetchFlashSaleProductsInPage,readFlashSalePage,veri
 import {getPromotionSnapshot,savePromotionSnapshot,invalidatePromotionSnapshot,clearProductSnapshots,discardProductCache} from './product-cache.js';
 import {createPromotionExclusionStore} from './promotion-exclusions.js';
 import {readShopHealth,fetchShopHealthRequestInPage} from './shop-health-adapter.js';
-import {createOperationsBridge} from './operations-bridge.js';
+import {createOperationsBridge,readOperationsSession} from './operations-bridge.js';
 import {createProductPages} from './operations-product-sync.js';
 import {readUiAppearance,uiAppearanceKeys} from './ui-appearance.js';
 import {searchOpportunityCollection,searchDomesticCollectionProductsRaw,saveOpportunitySubmittedIds,saveOpportunitySubmissionRecord} from './opportunity-actions.js';
@@ -520,7 +520,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     (async()=>{
       const page=await healthPageScope(sender,message.contextEpoch);
       if(message.type==='READ_SHOP_HEALTH'){
-        const {operationsAccountSession}=await chrome.storage.local.get('operationsAccountSession');
+        const operationsAccountSession=await readOperationsSession(chrome);
         return healthRead(page,message.options||{},operationsAccountSession?.credential||'');
       }
       await healthPageQuery(page);

@@ -1,4 +1,4 @@
-import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, UNCONFIRMED_BIND, UNCONFIRMED_HEALTH_SYNC, healthSyncBatches, normalizeOperationsOrigin, operationsShopKey, operationsSnapshot, sharedHealthSnapshot, sharedShopMetrics} from './operations-model.js';
+import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, UNCONFIRMED_BIND, UNCONFIRMED_HEALTH_SYNC, healthSyncBatches, matchesOperationsBuild, normalizeOperationsOrigin, operationsShopKey, operationsSnapshot, packagedOrigin, sharedHealthSnapshot, sharedShopMetrics} from './operations-model.js';
 import {createShopSummarySync} from './operations-summary-sync.js';
 import {createProductRiskBridge} from './operations-product-risk.js';
 import {createPenaltyFlow} from './operations-penalty-flow.js';
@@ -7,6 +7,13 @@ const sessionKey = 'operationsAccountSession';
 const browserKey = 'operationsBrowserId';
 const loginKey = 'operationsLoginPreferences';
 const websiteKey = 'operationsWebsiteLogin';
+// R5 test profiles can have the same HTTPS origin. A first login in the full
+// build establishes the new session without discarding task records or clocks.
+const stamp = packagedOrigin ? {fixedOrigin: true} : {};
+const scopedLogin = value => matchesOperationsBuild(value) ? value : undefined;
+export async function readOperationsSession(chrome) {
+  return scopedLogin((await chrome.storage.local.get(sessionKey))[sessionKey]);
+}
 const loginPath = '/?auth=login&from=tk-plugin';
 const authLock = 'operations-account-auth';
 const tabKey = 'operationsSellerTab';
@@ -85,8 +92,8 @@ async function operationsRequest(connection, route, input) {
 export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, readHealth, isMerchant, now = () => Date.now()}) {
   const pending = new Map();
   const local = chrome.storage.local;
-  const storedSession = async () => (await chrome.storage.local.get(sessionKey))[sessionKey];
-  const websiteLogin = async () => (await chrome.storage.session.get(websiteKey))[websiteKey];
+  const storedSession = () => readOperationsSession(chrome);
+  const websiteLogin = async () => scopedLogin((await chrome.storage.session.get(websiteKey))[websiteKey]);
   async function activateAlarm() {
     const minutes = HEALTH_SYNC_INTERVAL / 60000;
     if (!await chrome.alarms.get?.(alarmName)) {
@@ -224,7 +231,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     await chrome.storage.session.set({[currentTabKey]: {account, epoch, url: bound.url, key: operationsShopKey(bound.shop)}});
     if (revision === observation) {
       await local.set({[sellerKey]: {
-        account, pageOrigin: new URL(bound.url).origin,
+        ...stamp, account, pageOrigin: new URL(bound.url).origin,
         shop: {bindingKey, sellerId, region, origin}
       }});
     }
@@ -240,6 +247,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
 
   async function collectScheduled(connection) {
     const cached = (await local.get(sellerKey))[sellerKey];
+    if (packagedOrigin && !cached?.fixedOrigin) return;
     if (!cached?.shop?.bindingKey || cached.account !== accountKey(connection) || !isMerchant(cached.pageOrigin)) return;
     const matches = shop => shop?.bindingKey === cached.shop.bindingKey &&
       operationsShopKey(shop) === operationsShopKey(cached.shop);
@@ -344,7 +352,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     const result = await operationsRequest({origin}, route, {...input, browserId});
     if (!result?.username || !result.credential) throw new Error('登录未完成，请重新登录。');
     const previous = await storedSession();
-    const next = {origin, credential: result.credential, username: result.username};
+    const next = {...stamp, origin, credential: result.credential, username: result.username};
     // Each explicit login gets a fresh UI generation. Never expose the
     // device credential to the app or the embedded selection document.
     if((result.selectionSample===true||result.selectionOwner===true) && localSelectionOrigin(origin)) next.selectionId=crypto.randomUUID();
@@ -362,7 +370,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   async function openLogin(origin) {
     if (await storedSession()) throw new Error('插件已登录，请刷新个人中心。');
     const tab = await chrome.tabs.create({url: 'about:blank'});
-    await chrome.storage.session.set({[websiteKey]: {origin, tabId: tab.id}});
+    await chrome.storage.session.set({[websiteKey]: {...stamp, origin, tabId: tab.id}});
     try {await chrome.tabs.update(tab.id, {url: origin + loginPath});}
     catch (error) {await chrome.storage.session.remove(websiteKey); throw error;}
   }
@@ -521,7 +529,8 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     }
     if (message.type === 'OPERATIONS_CONNECTION') {
       const profile = connection || (await chrome.storage.local.get(loginKey))[loginKey];
-      return {authenticated: Boolean(connection), origin: profile?.origin || '', username: profile?.username || ''};
+      const origin = packagedOrigin || profile?.origin || '';
+      return {...stamp, authenticated: Boolean(connection), origin, username: profile?.origin === origin ? profile.username || '' : ''};
     }
     if (!connection) throw Object.assign(new Error('请登录星轨运营中心。'), {status: 401});
     assertAccount(connection, message);

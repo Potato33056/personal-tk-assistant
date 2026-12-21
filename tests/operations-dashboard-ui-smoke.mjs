@@ -35,7 +35,8 @@ function init({shops,address}){
     switch(type){
       case 'CONTEXT': return ok({connected:true,platform:'tiktok',canReadProducts:true,epoch:8});
       case 'PANEL_STATE': return ok(null);
-      case 'OPERATIONS_CONNECTION':return ok({authenticated:state.authenticated,username:state.username||'演示账号',origin:address});
+      case 'OPERATIONS_CONNECTION':return ok(JSON.parse(new URL(location.href).searchParams.get('workerProfile'))||
+        {authenticated:state.authenticated,username:state.username||'演示账号',origin:address});
       case 'OPERATIONS_LOGIN':state.authenticated=true;return ok({});
       case 'OPERATIONS_OVERVIEW':
         if(state.grants && message.includeCurrentBinding) return ok({healthEnabled:false,shops,bindings:state.grants,currentBindingKey:state.current,unbindSession:state.generation});
@@ -103,19 +104,39 @@ try{
   }
   // A fixed-address deployment must also work before its first plugin sign-in.
   const preset='https://preset.invalid';
-  const workspaceFile=path.join(root,'operations-workspace.js');
-  const fixed=(await fs.readFile(workspaceFile,'utf8')).replace("const packagedOrigin = '';",'const packagedOrigin = '+JSON.stringify(preset)+';');
-  const asset=address+'/operations-workspace.js';
+  const modelFile=path.join(root,'operations-model.js');
+  const fixed=(await fs.readFile(modelFile,'utf8')).replace("export const packagedOrigin = '';",'export const packagedOrigin = '+JSON.stringify(preset)+';');
+  const asset=address+'/operations-model.js';
   await page.route(asset,route=>route.fulfill({contentType:'text/javascript',body:fixed}));
-  await page.goto(address+'/app.html?view=account');
+  const workerProfile=profile=>page.goto(address+'/app.html?view=account&workerProfile='+encodeURIComponent(JSON.stringify(profile)));
+  for(const origin of ['http://127.0.0.1:18456',preset]){
+    await workerProfile({authenticated:true,origin,username:'旧账号'});
+    await page.getByText(/扩展后台仍是旧版本/).waitFor();
+    assert.equal(await el('[data-ops-login]').count(),0);
+    assert.equal(await page.evaluate(()=>sample.actions.includes('OPERATIONS_OVERVIEW')),false);
+  }
+  await workerProfile({authenticated:false,origin:preset,fixedOrigin:true});
   const field=el('[data-ops-login] [name=origin]');
   assert.equal(await field.inputValue(),preset);
   assert.equal(await field.isEditable(),false);
   await el('[data-nav=operations]').click();
   assert.equal(await page.evaluate(()=>sample.opened),preset+'/tk');
   assert.equal(await el('[data-ops-login]').count(),1);
+  const sessions=await page.evaluate(async preset=>{
+    const {readOperationsSession}=await import('./operations-bridge.js');
+    const {normalizeOperationsOrigin}=await import('./operations-model.js');
+    const read=async(origin,fixedOrigin)=>{
+      const stored={operationsAccountSession:{origin,fixedOrigin,credential:'fixture'}};
+      return !!await readOperationsSession({storage:{local:{get:async()=>stored}}});
+    };
+    const allowed=origin=>{try{return normalizeOperationsOrigin(origin)===preset;}catch{return false;}};
+    const local='http://127.0.0.1:18456';
+    return {r34:await read(local),r5:await read(preset),wrong:await read(local,true),current:await read(preset,true),
+      origins:[local,'https://other.invalid',preset+'/tk',preset+'/'].map(allowed)};
+  },preset);
+  assert.deepEqual(sessions,{r34:false,r5:false,wrong:false,current:true,origins:[false,false,false,true]});
   await page.unroute(asset);
-  await page.reload();
+  await page.goto(address+'/app.html?view=account');
   await el('[data-ops-action=website]').waitFor();
   assert.equal(await field.isEditable(),true);
   await capture('account-login');

@@ -1,10 +1,6 @@
 import {sendBackgroundMessage} from './background-message-retry.js';
-import {UNCONFIRMED_BIND, UNCONFIRMED_HEALTH_SYNC, normalizeOperationsOrigin, operationsShopKey} from './operations-model.js';
+import {UNCONFIRMED_BIND, UNCONFIRMED_HEALTH_SYNC, matchesOperationsBuild, normalizeOperationsOrigin, operationsShopKey, packagedOrigin, reloadOperations} from './operations-model.js';
 import {operationsEscape as e, operationsSelection, renderOperationsOverview} from './operations-ui.js';
-
-// A deployment with a fixed website supplies its HTTPS origin here at packaging time.
-// Generic self-hosted builds use the address saved on the first successful sign-in.
-const packagedOrigin = '';
 
 const syncStatus = {disabled: '请先开启店铺健康统计。', ignored: '当前店铺已忽略。', unbound: '当前店铺尚未授权，请重试。', interval: '当前店铺尚未到自动同步时间。'};
 function syncMessage(result) {
@@ -133,6 +129,10 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   const status = () => `<p data-ops-status role="status" class="${isError?'ops-error':''}">${e(message)}</p>`;
   function render() {
     if (!active()) return;
+    if (account?.reloadRequired) {
+      host.textContent = reloadOperations;
+      return;
+    }
     if (health) {
       if (account?.authenticated && !isError && data?.healthEnabled === false) {
         const shield = size => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 2c3 2 5 3 9 3v6c0 5-3.5 8.5-9 11-5.5-2.5-9-6-9-11V5c4 0 6-1 9-3Z"/><path d="m8 12 2.5 2.5 5.5-6"/></svg>`;
@@ -275,6 +275,11 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   }
   async function load() {
     const next = await request('CONNECTION');
+    if (!matchesOperationsBuild(next)) {
+      clearView();
+      account = {reloadRequired:true};
+      return;
+    }
     if (!next.authenticated || !account?.authenticated || next.origin !== account.origin || next.username !== account.username) {
       if (account || data) clearView();
       account = next;

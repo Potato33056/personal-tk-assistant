@@ -278,8 +278,10 @@ test('84/194/197/203: a late publishing operation preserves the original schedul
   const expires=(route,input,sql)=>f.expires('publishing/'+route,f.web,input,sql);
   const before=await send('accounts');
   const account='sample-orbit-th',revision=0,durationMs=4000;
+  // expires() advances eight days. Keep the schedule in the future so the
+  // in-transaction expiry check runs before the separate due-time conflict.
   const schedule={key:randomUUID(),account,revision,durationMs,zone:'TH',
-    value:'2026-12-15T08:00',instant:observedAt+3600000};
+    value:'2026-12-24T07:00',instant:observedAt+9*day};
   await expires('times',schedule,'INSERT INTO operations_publish_time_samples');
   assert.deepEqual((await send('times')).items,[]);
   assert.equal((await send('times',{key:schedule.key,id:schedule.key,review:true})).state,'notApplied');

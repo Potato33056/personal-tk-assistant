@@ -1,3 +1,9 @@
+// Set only in a fixed-address extension build. The self-hosted build stays configurable.
+export const packagedOrigin = '';
+// After a same-path update Chrome may still dispatch messages to the preceding worker.
+export const reloadOperations = '扩展后台仍是旧版本。请在扩展管理中重新加载星轨，再打开工作台。';
+export const matchesOperationsBuild = value => !packagedOrigin ||
+  (value?.origin === packagedOrigin && value.fixedOrigin === true);
 export const HEALTH_SYNC_INTERVAL = 15 * 60 * 60 * 1000;
 export const HEALTH_BATCH_SIZE = 200;
 export const UNCONFIRMED_HEALTH_SYNC = '未能确认本次同步结果，请先刷新列表核对，避免重复提交。';
@@ -122,6 +128,8 @@ export function normalizeOperationsOrigin(value) {
   const localhost = ['127.0.0.1', 'localhost'].includes(address.hostname);
   if (address.username || address.password || address.pathname !== '/' || address.search || address.hash ||
       (address.protocol !== 'https:' && !(address.protocol === 'http:' && localhost))) throw new Error(message);
+  if (packagedOrigin && (address.protocol !== 'https:' || address.origin !== packagedOrigin))
+    throw new Error('请使用当前扩展预设的运营中心地址。');
   return address.origin;
 }
 

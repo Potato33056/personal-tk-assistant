@@ -1,4 +1,5 @@
 import {sendBackgroundMessage} from './background-message-retry.js';
+import {matchesOperationsBuild, reloadOperations} from './operations-model.js';
 import {normalizeBaseUrl} from './providers.js';
 import {PROMOTION_PREFERENCE_KEYS,promotionPreferenceKey,serializePromotionPreferences,restorePromotionPreferences} from './promotion-preferences.js';
 
@@ -10,6 +11,7 @@ export async function ownCheckSettings(){
   const [local,session,profile]=await Promise.all([chrome.storage.local.get('settings'),
     chrome.storage.session.get('aiCredential'),sendBackgroundMessage({type:'OPERATIONS_CONNECTION'})]);
   if(!profile?.ok)throw new Error('星轨账号状态读取失败，请重新打开商品管理。');
+  if(!matchesOperationsBuild(profile.data))throw new Error(reloadOperations);
   const login=profile.data.authenticated?profile.data:null;
   return {account:login?JSON.stringify([login.origin,login.username]):'local',login,
     provider:{...local.settings,apiKey:scopedKey(local.settings,session.aiCredential)}};

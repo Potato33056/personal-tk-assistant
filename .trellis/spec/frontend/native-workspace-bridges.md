@@ -6,6 +6,8 @@ Applies to merchant page tools, registered native editor tabs, public video/crea
 
 ## Contracts
 
+- When replacing an unpacked extension in place, verify the worker response as well as the manifest version. A fixed-address build must reject an unmarked worker, an old login even at the same origin, and a mismatched origin before reading an overview. Reload the extension at its original path and verify the ID, pending receipts and sync deadlines. Cover these cases in `tests/operations-dashboard-ui-smoke.mjs`.
+
 - Compare the original entry, defaults, conditional fields, selection, paging, confirmations, transport and result. A declared background endpoint is insufficient evidence for inventing a new visible action.
 - Keep main-menu cloud rankings distinct from the merchant's native product ranking page. Likewise, local collections, ERP synchronization, ERP native editing, and Mercado editing are different flows.
 - In the embedded Miaoshou drawer, place task creation and progress above the TikTok collection box and store products. TikTok uses in-box and workbench status filters in the same panel. Native actions use the ERP row and shop identity, and workbench actions use its record IDs. Publication management and task history remain in the sidebar. The collection executor still verifies public-box evidence before TikTok claim.

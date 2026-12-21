@@ -1,4 +1,5 @@
 import {sendBackgroundMessage} from './background-message-retry.js';
+import {matchesOperationsBuild, reloadOperations} from './operations-model.js';
 
 // These switches belong to the signed-in account, independently of local page tools.
 let unmount;
@@ -117,6 +118,7 @@ export function mountOperationsSettings(host, {
     try {
       const session = await request('CONNECTION');
       if (!current(id)) return;
+      if (!matchesOperationsBuild(session)) return reset(reloadOperations);
       if (!session?.authenticated) return reset('请先在个人中心登录星轨账号。', true);
       if (!session.origin || !session.username) throw new Error('缺少账号信息，请重新登录。');
       account = {accountOrigin: session.origin, accountUsername: session.username};
