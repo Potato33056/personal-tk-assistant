@@ -46,7 +46,7 @@ test('unknown merchant region remains rejected before any promotion request',asy
     if(new URL(url).pathname==='/api/v3/seller/common/get')return identity('ZZ');
     calls++;throw new Error('Unexpected request');
   });
-  await assert.rejects(read({page:1},pageUrl,null),/不在原版商品接口支持范围/);
+  await assert.rejects(read({page:1},pageUrl,null),/当前店铺地区尚不支持读取商品/);
   assert.equal(calls,0);
 });
 

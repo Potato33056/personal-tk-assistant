@@ -34,22 +34,20 @@ const symbols = {
   refresh:'M20 10a8 8 0 1 0 0 4M20 4v6h-6',
   logout:'M11 4H4v16h7M9 12h12m-5-5 5 5-5 5',
   sync:'M3 10h4l3-6 4 16 3-9h4',
-  log:'M5 3h14v16q0 2-2 2H5z M9 8h6 M9 12h6 M9 16h4',
-  external:'M10 5H4v15h15v-6 M14 4h6v6 M20 4l-9 9'
+  log:'M5 3h14v16q0 2-2 2H5z M9 8h6 M9 12h6 M9 16h4'
 };
 export const icon=(key,size=18)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${symbols[key]||symbols.home}"/></svg>`;
 
 const commonGroups = [['店铺',['shops','health','deposits','funds']],['风控',['violations','products','keywords','penalty-library']],
-  ['选品与货源',['selection','sourcing']]];
+  ['选品与货源',['selection']]];
 function navigation(page,guest) {
   const groups=[...commonGroups,guest?['广告',['ads','ads/rules']]:
     ['广告与视频',['ads','ads/rules','ads/publish','ads/bc']]];
   const badge=key=>{
-    const label=key==='ads'?'内测':['deposits','funds','products','sourcing'].includes(key)?'新':'';
-    return label?` data-${guest||key==='sourcing'?'mobile':'nav'}-badge="${label}"`:'';
+    const label=key==='ads'?'内测':['deposits','funds','products'].includes(key)?'新':'';
+    return label?` data-${guest?'mobile':'nav'}-badge="${label}"`:'';
   };
-  const anchor=key=>key==='sourcing'?`<a href="https://huopan.91jiguang.com/" title="极光货盘" target="_blank" rel="noopener noreferrer"${badge(key)}>${icon('external')}<span>极光货盘</span></a>`:
-    `<a href="${pathFor(key)}" title="${pages[key]}"${badge(key)} ${key===page?'aria-current="page"':''}>${icon(key)}<span>${pages[key]}</span></a>`;
+  const anchor=key=>`<a href="${pathFor(key)}" title="${pages[key]}"${badge(key)} ${key===page?'aria-current="page"':''}>${icon(key)}<span>${pages[key]}</span></a>`;
   return `<nav class="web-nav" aria-label="TK运营中心"><strong>星轨</strong>
     ${anchor('home')}${anchor('intro')}
     ${groups.map(([name,keys])=>`<details class="web-group"><summary>${name}</summary>
@@ -180,7 +178,7 @@ export function installShell(root) {
 
 function installButton(available) {
   return `<button type="button" data-plugin-site ${available?'title="在新标签页打开星轨插件安装页"':
-    'disabled title="请使用配套的星轨验收包，当前未提供下载地址。"'}>下载插件</button>`;
+    'disabled title="请使用已交付的星轨完整扩展，当前未提供下载地址。"'}>下载插件</button>`;
 }
 
 export function demoExportGuide(guest,hasPluginSite,action='export') {
@@ -189,7 +187,7 @@ export function demoExportGuide(guest,hasPluginSite,action='export') {
   const intro=action==='shelf'?'演示数据仅供查看，未变更店铺状态。':
     action==='remark'?'演示店铺仅供查看，绑定店铺后即可编辑备注。':'演示数据仅供查看，未生成文件。';
   return `<p>${intro}</p><p>${help}</p>
-    ${guest||hasPluginSite?'':'<p class="web-note">当前未配置下载地址，请使用配套的星轨验收包。</p>'}
+    ${guest||hasPluginSite?'':'<p class="web-note">当前未配置下载地址，请使用已交付的星轨完整扩展。</p>'}
     <div class="operations-controls">
       <button type="button" data-close>先看看</button>
       ${guest?'<button type="button" class="primary" data-login>登录星轨</button>':installButton(hasPluginSite)}
@@ -199,7 +197,7 @@ export function demoExportGuide(guest,hasPluginSite,action='export') {
 export function firstUse(demo,guest,hasPluginSite=false) {
   const title=guest?'这是演示数据':'还没有绑定店铺';
   const description=guest ? '登录星轨后，在商家后台用插件确认绑定店铺，即可在这里查看已同步的数据。' :
-    '在星轨插件登录同一账号，打开商家后台，在「扣分违规」或「差评管理」点「同步当前店铺」并确认绑定。';
+    '在星轨插件登录同一账号。首次在商家后台的「扣分违规」或「差评管理」点「同步当前店铺」并确认绑定。保持商家后台登录，后续按权限自动同步。';
   return `<section class="ops-panel web-first" data-demo-guide>
     <b class="web-pill" data-tone="warning">${demo?'演示':'首次使用'}</b>
     <div><h3>${title}</h3><p>${description}</p></div>

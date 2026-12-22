@@ -218,12 +218,13 @@ try{
   report.checks.push('cross-border inventory uses the original embedded 1688 route with a local stub');
   await shot.locator('[data-nav="rankings"]').click();
   await shot.getByRole('heading',{name:'销量榜单',exact:true}).waitFor();
-  assert.equal(await shot.getByRole('link',{name:'点击跳转查看'}).getAttribute('href'),'https://vi.91jiguang.com/tiktok-selection');
-  report.checks.push('the rankings browser fallback is retained');
+  await shot.getByText('暂无可用的选品清单',{exact:true}).waitFor();
+  assert.equal(await shot.locator('.pending-workspace :is(iframe,a)').count(),0);
+  report.checks.push('the rankings browser fallback explains the merchant list without loading another site');
   await shot.locator('[data-nav="resources"]').click();
   await shot.getByRole('heading',{name:'跨境资源',exact:true}).waitFor();
-  assert.equal(await shot.getByRole('link',{name:'制作带货视频'}).getAttribute('href'),'https://vi.91jiguang.com/video-generator');
-  assert.equal(await shot.getByRole('link',{name:'网站创作',exact:true}).count(),6);
+  assert.equal(await shot.locator('.resources-workspace :is(iframe,a)').count(),0);
+  await shot.getByText(/星轨尚未接入视频生成/).waitFor();
   assert.equal(await shot.getByRole('link',{name:/站斧浏览器|TK SOU/}).count(),0);
   assert.equal(await shot.locator('[data-action="open-resource-studio"]').count(),6);
   await shot.locator('[data-action="open-resource-studio"][data-mode="retouch"]').click();

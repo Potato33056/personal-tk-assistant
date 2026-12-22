@@ -1,4 +1,4 @@
-// CrossBorderResources 2f69:46–82 and 249–284. Keep the six website cards and local callback distinct.
+// Archived mode paths are aliases only. All six modes open in the extension.
 export const IMAGE_STUDIO_RESOURCE_ENTRIES=[
   {mode:'product-set',title:'AI商品套图',path:'/image-studio/product-set'},
   {mode:'a-plus',title:'A+详情页',path:'/image-studio/a-plus'},

@@ -331,7 +331,7 @@ try {
       ['/tk/deposits','保证金管理','新'],['/tk/funds','在途资金','新'],
       ['/tk/violations','违规记录',''],['/tk/products','侵权商品','新'],
       ['/tk/keywords','侵权词库',''],['/tk/penalty-library','判罚库与品牌词',''],
-      ['/tk/selection','TK截流选品',''],['https://huopan.91jiguang.com/','极光货盘','新'],
+      ['/tk/selection','星轨选品',''],
       ['/tk/ads','TikTok 广告','内测'],['/tk/ads/rules','自动规则','']
     ];
     if(signed)expected.push(['/tk/ads/publish','发布到 TikTok',''],['/tk/ads/bc','商务中心','']);
@@ -347,16 +347,19 @@ try {
     await shown(el('html[data-xg-theme=dark][data-xg-density=compact]'));
     await el('#site-tools summary').first().click();
     await shown(el('#site-tools details[open] section'));
+    const updates=el('#site-tools details[open] section');
+    assert.deepEqual(await updates.locator('a').evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href'))),['/tk/intro']);
+    assert.match(await updates.innerText(),/保证金、回款和店铺经营数据独立更新/);
     await page.keyboard.press('Escape');
     await menuToggle.press('Enter');
     await shown(drawer);
     assert.equal(await el('.web-nav').count(),1);
     assert.equal(await drawer.locator('a:not([target]):visible').count(),signed?15:13);
-    assert.equal(await drawer.locator('a[target=_blank][rel*="noopener"]').count(),1);
+    assert.equal(await drawer.locator('a[target]').count(),0);
     assert.equal(await drawer.locator('[aria-current=page]').count(),1);
     assert.equal(await drawer.locator('.web-group-name:visible').count(),4);
     await checkMobileLinks(signed);
-    assert.ok((await drawer.locator('section').innerText()).includes('插件同步'));
+    assert.match(await drawer.locator('section').innerText(),/插件同步[\s\S]*按权限自动同步[\s\S]*各自开关/);
     await shown(drawer.locator('[aria-label="收起菜单"]:focus'));
     await overflow('mobile-menu',320);
     await capture('mobile-menu-'+(signed?'account':'guest')+'-320');
@@ -408,7 +411,7 @@ try {
   await capture('mobile-menu-health-390');
   await open('/tk');
   await page.setViewportSize({width:1440,height:900});
-  checks.push('1024 及以下左侧菜单与同步说明，访客 13 页和货盘，390 像素首屏三条待办，点遮罩、按 Esc、键盘和跨页收起');
+  checks.push('1024 及以下左侧菜单与同步说明，访客 13 页均在本站，390 像素首屏三条待办，点遮罩、按 Esc、键盘和跨页收起');
   const overviewWidth=async (w,layout,expected)=>{
     await page.setViewportSize({width:w,height:w>2000?1306:900});
     await overflow('overview-'+layout,w);
@@ -914,7 +917,7 @@ try {
   }
   await appearance('theme').selectOption('light');
   await appearance('density').selectOption('standard');
-  checks.push('选品、广告及自动规则未登录不产生示例或授权请求，货盘仅保留外链');
+  checks.push('星轨选品、广告及自动规则未登录不产生示例或授权请求');
   await open('/tk');
   await el('.overview a[href="/tk/shops?tag=normal"]').click();
   assert.equal(await el('[data-ops-shop]').count(),5);
@@ -2343,6 +2346,8 @@ try {
       }else{
         await page.keyboard.press('Escape');
         await hidden(activeDialog());
+        // The native close event restores the trigger after the dialog loses [open].
+        await el('#web-dialog-menu').waitFor({state:'detached'});
         assert.equal(await button.getAttribute('aria-expanded'),'false');
         assert.equal(await button.getAttribute('aria-controls'),null);
         assert.equal(await button.evaluate(b=>document.activeElement===b),true);
@@ -2410,7 +2415,7 @@ try {
   const checkUnbound=async()=>{
     await shown(demoGuide.getByText('还没有绑定店铺',{exact:true}));
     await shown(demoGuide.locator('[data-demo-refresh]'));
-    assert.match(await demoGuide.innerText(),/同步当前店铺/);
+    assert.match(await demoGuide.innerText(),/首次.*同步当前店铺.*确认绑定.*自动同步/);
     assert.doesNotMatch(await workspace.innerText(),/演示数据|DEMO-|数据大盘示例|28,400|96\.8/);
     assert.equal(await workspace.locator('table,.overview-cards,.overview-task,.ops-metrics,.money-stats,[data-demo-toggle],[data-demo-shelf],[data-ops-shop],[data-catalog-query],.intro-world,[data-example]').count(),0);
   };
@@ -2450,7 +2455,7 @@ try {
 
   const beforeAccess=state.requests.length;
   await checkDrawer(true);
-  checks.push('登录后窄屏 15 页与货盘，外观、密度、刷新和退出可用，恢复桌面布局不引发读取');
+  checks.push('登录后窄屏 15 页均在本站，外观、密度、刷新和退出可用，恢复桌面布局不引发读取');
   assert.equal(await el('.web-nav a:not([target])').count(),15);
   for(const url of ['/tk/selection','/tk/ads','/tk/ads/rules','/tk/ads/publish','/tk/ads/bc']){
     await open(url);

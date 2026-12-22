@@ -87,19 +87,25 @@ test('global source preferences validate original fields and serialize merging p
 
 test('image collection checks ERP login before public search and filters original prices before count, success receipt waits ACK',async()=>{
   const f=fixture();try{
-    f.accountError=Object.assign(new Error('please login'),{code:'miaoshou-login',requestNotSent:true});let result=await f.rpc('RANKING_COLLECT',{mode:'image_1688',image:'https://example.test/a.jpg'});assert.equal(result.data.code,'miaoshou-login');assert.equal(f.searchCalls.length,0);assert.equal(f.syncCalls.length,0);
-    f.accountError=null;result=await f.rpc('RANKING_COLLECT',{mode:'image_1688',image:'https://example.test/a.jpg',gatherConfig:{imageGatherCount:1,priceMin:10,priceMax:25},runId:'r'});
+    for(const uploadConfirmed of [undefined,false,'true']){
+      const blocked=await f.rpc('RANKING_COLLECT',{mode:'image_1688',image:'https://example.test/a.jpg',uploadConfirmed});
+      assert.equal(blocked.ok,false);assert.equal(blocked.requestNotSent,true);assert.match(blocked.error,/确认本次图搜/);
+    }
+    assert.equal(f.accountCalls,0);assert.equal(f.searchCalls.length,0);assert.equal(f.syncCalls.length,0);
+    f.accountError=Object.assign(new Error('please login'),{code:'miaoshou-login',requestNotSent:true});let result=await f.rpc('RANKING_COLLECT',{mode:'image_1688',uploadConfirmed:true,image:'https://example.test/a.jpg'});assert.equal(result.data.code,'miaoshou-login');assert.equal(f.searchCalls.length,0);assert.equal(f.syncCalls.length,0);
+    f.accountError=null;result=await f.rpc('RANKING_COLLECT',{mode:'image_1688',uploadConfirmed:true,image:'https://example.test/a.jpg',gatherConfig:{imageGatherCount:1,priceMin:10,priceMax:25},runId:'r'});
     assert.equal(result.data.status,'synced');assert.deepEqual(f.syncCalls[0].urls,['https://detail.1688.com/offer/2.html']);assert.equal(result.data.matches[0].offerId,'2');assert.equal(f.searchCalls[0].maxResults,50);assert.equal(f.data[f.key()].status,'synced','reply must not clear durable receipt');
+    assert.equal(f.searchCalls[0].uploadConfirmed,true);
     const wrong=await f.rpc('RANKING_ACK',{pendingToken:'{"operationId":"old"}'});assert.equal(wrong.ok,false);assert.ok(f.data[f.key()]);
     assert.equal((await f.rpc('RANKING_ACK',{pendingToken:JSON.stringify(result.data.pending)})).ok,true);assert.equal(f.data[f.key()],undefined);assert.equal((await f.rpc('RANKING_ACK',{})).ok,true);
-    f.raw=[];result=await f.rpc('RANKING_COLLECT',{mode:'image_1688',image:'https://example.test/a.jpg'});assert.equal(result.data.status,'empty');assert.equal(f.syncCalls.length,1);
+    f.raw=[];result=await f.rpc('RANKING_COLLECT',{mode:'image_1688',uploadConfirmed:true,image:'https://example.test/a.jpg'});assert.equal(result.data.status,'empty');assert.equal(f.syncCalls.length,1);
   }finally{f.dispose();}
 });
 
 test('image readonly stages remain concurrent but ERP queues until content or external ACK, unknown is never retried',async()=>{
   const f=fixture();try{
     let releaseSearch;f.searchHold=new Promise(resolve=>releaseSearch=resolve);
-    const options={mode:'image_1688',image:'https://example.test/a.jpg',runId:'parallel'};
+    const options={mode:'image_1688',uploadConfirmed:true,image:'https://example.test/a.jpg',runId:'parallel'};
     const first=f.rpc('RANKING_COLLECT',options),second=f.rpc('RANKING_COLLECT',options);while(f.searchCalls.length<2)await tick();assert.equal(f.accountCalls,2);releaseSearch();
     const a=await first;await tick();assert.equal(f.syncCalls.length,1);let secondDone=false;void second.then(()=>secondDone=true);assert.equal(secondDone,false);
     await f.rpc('RANKING_ACK',{pendingToken:JSON.stringify(a.data.pending)});const b=await second;assert.equal(f.syncCalls.length,2);assert.equal(b.data.status,'synced');
@@ -110,7 +116,7 @@ test('image readonly stages remain concurrent but ERP queues until content or ex
 
 test('queued ERP work observes document invalidation every500ms and leaves confirmed receipt for recovery',async()=>{
   const f=fixture();try{
-    let releaseSearch;f.searchHold=new Promise(resolve=>releaseSearch=resolve);const options={mode:'image_1688',image:'https://example.test/a.jpg'};
+    let releaseSearch;f.searchHold=new Promise(resolve=>releaseSearch=resolve);const options={mode:'image_1688',uploadConfirmed:true,image:'https://example.test/a.jpg'};
     const first=f.rpc('RANKING_COLLECT',options),second=f.rpc('RANKING_COLLECT',options);while(f.searchCalls.length<2)await tick();releaseSearch();assert.equal((await first).data.status,'synced');
     const before=f.verifications;f.valid=false;const result=await second;assert.equal(result.ok,false);assert.equal(result.scopeChanged,true);assert.equal(f.syncCalls.length,1);assert.ok(f.data[f.key()],'invalidated page must not clear durable successful receipt');assert.equal(f.verifications,before,'waiting poll must not fetch common identity');
   }finally{f.dispose();}
@@ -118,7 +124,7 @@ test('queued ERP work observes document invalidation every500ms and leaves confi
 
 test('late same-run worker may search while first receipt awaits content ACK; other run is blocked and unknown never posts again',async()=>{
   const f=fixture();try{
-    const options={mode:'image_1688',image:'https://example.test/a.jpg',runId:'same-run'};
+    const options={mode:'image_1688',uploadConfirmed:true,image:'https://example.test/a.jpg',runId:'same-run'};
     const first=await f.rpc('RANKING_COLLECT',options);assert.equal(first.data.status,'synced');
     const late=f.rpc('RANKING_COLLECT',options);while(f.searchCalls.length<2)await tick();await tick();assert.equal(f.syncCalls.length,1,'late worker performs only readonly work before first receipt ACK');
     const different=await f.rpc('RANKING_COLLECT',{...options,runId:'different-run'});assert.equal(different.data.status,'unknown');assert.equal(f.searchCalls.length,2);

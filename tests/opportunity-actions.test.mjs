@@ -134,6 +134,32 @@ test('known rejection remains failure and scope invalidation stops before mercha
   assert.equal(failure.results[0].status,'failed');assert.equal(failure.progress.successCount,0);
 });
 
+test('saved IDs from both generations prevent a repeated submission and remain scoped to the original shop',async()=>{
+  const suffix=JSON.stringify([scope.origin,scope.region,scope.sellerId]);
+  const legacy='jg_submit_records:'+suffix,key='xg_submit_records:'+suffix;
+  const data={[legacy]:{L:['a','b']},jg_skip_submit_repeat:false};
+  const storage={get:async()=>data,set:async values=>Object.assign(data,values)};
+  assert.equal((await readOpportunitySubmissionState(scope,storage)).skipRepeat,false);
+  data.xg_skip_submit_repeat=true;
+  await saveOpportunitySubmittedIds(scope,'L',['b','c'],storage);
+  const state=await readOpportunitySubmissionState(scope,storage);
+  assert.equal(state.skipRepeat,true);
+  assert.deepEqual(state.submittedIds,{L:['a','b','c']});
+  assert.deepEqual(data[legacy],{L:['a','b']});
+  assert.deepEqual(data[key],{L:['b','c']});
+  assert.deepEqual((await readOpportunitySubmissionState({...scope,sellerId:'other'},storage)).submittedIds,{});
+});
+
+test('corrupt deduplication data cannot be split into characters or overwritten as a valid list',async()=>{
+  const {legacyIds,submittedIds}=opportunitySubmissionStorageKeys(scope);
+  for(const key of [legacyIds,submittedIds])for(const invalid of [null,[],{L:'123'},{L:[123]},{L:['']},{L:{}}]){
+    const storage={get:async()=>({[key]:invalid})};
+    await assert.rejects(readOpportunitySubmissionState(scope,storage),/去重记录格式异常/);
+  }
+  const storage={get:async()=>({[submittedIds]:{L:'123'}}),set:async()=>assert.fail('corrupt ledger must stay untouched')};
+  await assert.rejects(saveOpportunitySubmittedIds(scope,'L',['456'],storage),/去重记录格式异常/);
+});
+
 test('local metadata expires at seven days and cannot replace author cloud submission history',async()=>{
   const now=Date.now(),data={};const storage={get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).map(key=>[key,data[key]])),set:async values=>Object.assign(data,values)};
   await Promise.all([saveOpportunitySubmittedIds(scope,'L',['a'],storage),saveOpportunitySubmittedIds(scope,'L',['b'],storage)]);
@@ -166,9 +192,18 @@ test('Amazon conversion directly compares the recovered original helper',sourceO
   for(const max of [1,1.5,2,50])assert.deepEqual(normalizeAmazonCollectionProducts(items,max),structuredClone(original(items,max)));
 });
 
-test('1688 uses the actual unauthenticated third-party two-stage protocol, not a guessed author endpoint',async()=>{
+test('1688 rejects stale and unconfirmed requests before downloading, processing or sending images',async()=>{
+  let calls=0;
+  for(const uploadConfirmed of [undefined,null,false,1,'true']){
+    await assert.rejects(searchOpportunityCollection({platform:'1688',uploadConfirmed,imageUrl:'https://image.test/a.jpg'},
+      {fetchImpl:async()=>{calls++;},imageToBase64:async()=>{calls++;}}),/尚未确认.*www\.temaishuju\.com/);
+  }
+  assert.equal(calls,0);
+});
+
+test('1688 sends a confirmed image and uses the returned image ID to look for matches',async()=>{
   const calls=[];
-  const products=await searchOpportunityCollection({platform:'1688',imageUrl:'https://image.test/a.jpg',maxResults:1.5},{imageToBase64:async()=>'+/image==',fetchImpl:async(url,init)=>{
+  const products=await searchOpportunityCollection({platform:'1688',uploadConfirmed:true,imageUrl:'https://image.test/a.jpg',maxResults:1.5},{imageToBase64:async()=>'+/image==',fetchImpl:async(url,init)=>{
     calls.push({url,init});
     return calls.length===1?Response.json({data:{imageId:'image-actual'}}):Response.json({data:{list:[{offerId:'9007199254740993001',subject:'原货源',priceInfo:{price:'2.5'},monthSold:'3'}]}});
   }});
@@ -189,7 +224,7 @@ test('1688 image preprocessing preserves original width scaling, JPEG quality an
     async convertToBlob(options){quality=options;return new Blob([new Uint8Array([251,255])]);}
   };
   try{
-    await searchOpportunityCollection({platform:'1688',imageUrl:'https://image.test/a.jpg',maxResults:1},{fetchImpl:async(url,init)=>{
+    await searchOpportunityCollection({platform:'1688',uploadConfirmed:true,imageUrl:'https://image.test/a.jpg',maxResults:1},{fetchImpl:async(url,init)=>{
       if(url.startsWith('https://image.test'))return new Response(new Blob(['image']));
       if(url.endsWith('/upload-image')){uploaded=new URLSearchParams(init.body).get('base64');return Response.json({data:{imageId:'id'}});}
       return Response.json({data:{list:[]}});
@@ -252,7 +287,7 @@ test('an unavailable optional statistics read adds no new submission prerequisit
 test('original visible actions stay free of invented selection columns, price config or extra confirmation',()=>{
   const html=renderOpportunityActions();
   assert.match(html,/一键提报全店商品/);assert.match(html,/采集国内货源 \(1688\)/);assert.match(html,/采集亚马逊货源 \(Amazon\)/);
-  assert.match(html,/不重复提报/);assert.match(html,/原作者提报时间记录服务尚未接入/);
+  assert.match(html,/不重复提报/);assert.match(html,/本机记录近 7 天的提报结果/);
   assert.doesNotMatch(html,/全选|data-select|最低价|最高价|确认提报|已在商家后台核对/);
   assert.match(renderOpportunityActions({pending:true}),/已在商家后台核对/);
   assert.match(renderOpportunityActions({collectionRunning:true}),/data-op-action="submit"[^>]*disabled/);

@@ -11,7 +11,15 @@ const websiteKey = 'operationsWebsiteLogin';
 // R5 test profiles can have the same HTTPS origin. A first login in the full
 // build establishes the new session without discarding task records or clocks.
 const stamp = packagedOrigin ? {fixedOrigin: true} : {};
-const scopedLogin = value => matchesOperationsBuild(value) ? value : undefined;
+// An upgrade may retain a previous service address. Ignore it without deleting user data.
+function savedProfile(value) {
+  if (!value?.origin) return;
+  try {
+    const origin = normalizeOperationsOrigin(value.origin);
+    return origin === value.origin ? value : {...value, origin};
+  } catch {return undefined;}
+}
+const scopedLogin = value => matchesOperationsBuild(value) ? savedProfile(value) : undefined;
 export async function readOperationsSession(chrome) {
   return scopedLogin((await chrome.storage.local.get(sessionKey))[sessionKey]);
 }
@@ -612,7 +620,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       return data;
     }
     if (message.type === 'OPERATIONS_CONNECTION') {
-      const profile = connection || (await chrome.storage.local.get(loginKey))[loginKey];
+      const profile = connection || savedProfile((await chrome.storage.local.get(loginKey))[loginKey]);
       const origin = packagedOrigin || profile?.origin || '';
       return {...stamp, authenticated: Boolean(connection), origin, username: profile?.origin === origin ? profile.username || '' : ''};
     }

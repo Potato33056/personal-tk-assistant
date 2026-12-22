@@ -390,7 +390,8 @@ try {
       const shown=(await prices.nth(0).locator(':scope > *').allTextContents()).map(value=>value.trim());
       const expected=['USD 1.25','促销价：USD 1.00','折扣比例: 20%','关联促销: 测试促销 A ...+1'];
       if(JSON.stringify(shown)!==JSON.stringify(expected))throw Error('Original promotional price rows are missing or reordered: '+JSON.stringify(shown));
-      if(await prices.nth(1).locator(':scope > *').count()!==1)throw Error('Promotion displayed without a promotional price');
+      assert.deepEqual((await prices.nth(1).locator(':scope > *').allTextContents()).map(value=>value.trim()),
+        ['USD 1.25','关联促销: 测试促销 A ...+1'],'Keep confirmed promotions without inferring a missing price or discount');
       if((await prices.nth(2).textContent()).includes('折扣比例')||!(await prices.nth(2).textContent()).includes('关联促销'))throw Error('Equal prices incorrectly show a discount');
       if(!/上架：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}｜/.test(await row.locator('.product-dates').textContent()))throw Error('Original product date/time format missing');
       report.tests.originalPromotionPresentation=true;
@@ -1442,7 +1443,7 @@ try {
       await flash.getByText('1 个 SKU 优先使用单独设置，其余跟随统一配置',{exact:true}).waitFor();
       await flash.getByText('单用户限购',{exact:true}).waitFor();
       await flash.locator('.flash-confirm-details dd').filter({hasText:/^7 件$/}).waitFor();
-      assert.equal(await flash.getByLabel('活动标题前缀').inputValue(),'极光秒杀');
+      assert.equal(await flash.getByLabel('活动标题前缀').inputValue(),'星轨秒杀');
       const beforeConfirm=await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).length);
       await flash.getByRole('button',{name:'取消',exact:true}).click();
       assert.equal(await worker.evaluate(()=>self.fixtureRequests.filter(call=>call.path.endsWith('/flash_sale/create')).length),beforeConfirm);
@@ -2083,7 +2084,7 @@ try {
           await thai.getByText('当前 1 个商品参与商品折扣活动',{exact:true}).waitFor();
           await thai.getByRole('dialog').getByText('每个 SKU 总限购',{exact:true}).waitFor();
           await thai.getByRole('dialog').getByText('每人每个商品限购',{exact:true}).waitFor();
-          assert.equal(await thai.getByLabel('活动标题前缀').inputValue(),'极光折扣');
+          assert.equal(await thai.getByLabel('活动标题前缀').inputValue(),'星轨折扣');
           assert.equal(await worker.evaluate(()=>self.thaiRequests.filter(call=>call.path.endsWith('/discount/create')).length),0);
           await thai.getByRole('button',{name:'取消',exact:true}).click();
           assert.equal(await worker.evaluate(()=>self.thaiRequests.filter(call=>call.path.endsWith('/discount/create')).length),0);

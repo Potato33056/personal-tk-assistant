@@ -181,7 +181,7 @@
       else if(view&&!busy)void send({type:'PANEL_OPEN_VIEW',panelId,view,highlightCollect});
       return;
     }
-    drawer=document.createElement('div');drawer.className='overlay';drawer.id='personal-tk-aurora-panel';
+    drawer=document.createElement('div');drawer.className='overlay';drawer.id=drawerId;
     const panel=document.createElement('section');panel.className='drawer';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','星轨工作台');
     if(policy.platform==='duohong')panel.classList.add('drawer--orders');
     frame=document.createElement('iframe');panelId=crypto.randomUUID();panelProof=crypto.randomUUID();
@@ -197,10 +197,11 @@
     const closeButton=document.createElement('button');closeButton.className='close';closeButton.textContent='×';closeButton.setAttribute('aria-label','关闭');closeButton.onclick=()=>close();
     panel.append(frame,closeButton);drawer.append(panel);drawer.addEventListener('click',event=>{if(event.target===drawer)close();});shadow.append(drawer);lockPage();entry?.setAttribute('aria-expanded','true');
   }
+  const drawerId='personal-tk-xinggui-panel';
   function makeEntry(){
     if(!policy.mainEntry)return;
     const feature=policy.platform==='duohong'?'订单匹配':policy.platform==='miaoshou'?'采集箱':policy.tools.some(tool=>tool.id==='products')?'商品管理':'工作台';
-    entry=document.createElement('button');entry.className='entry';entry.dataset.openMain='';entry.setAttribute('aria-label','星轨，打开'+feature);entry.setAttribute('aria-controls','personal-tk-aurora-panel');entry.setAttribute('aria-expanded',String(!!frame&&!drawer?.hidden));
+    entry=document.createElement('button');entry.className='entry';entry.dataset.openMain='';entry.setAttribute('aria-label','星轨，打开'+feature);entry.setAttribute('aria-controls',drawerId);entry.setAttribute('aria-expanded',String(!!frame&&!drawer?.hidden));
     const badge=document.createElement('span');badge.className='badge';badge.setAttribute('aria-hidden','true');
     const orbit=document.createElement('span');orbit.className='orbit';const star=document.createElement('span');star.className='core';star.textContent='✦';badge.append(orbit,star);
     const name=document.createElement('span');name.className='name';name.textContent='星轨 / '+feature;entry.append(badge,name);

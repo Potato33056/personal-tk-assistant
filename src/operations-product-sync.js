@@ -101,10 +101,9 @@ export function createProductPages({sender,epoch,token=crypto.randomUUID()}) {
   };
 }
 
-// The original silent path only runs in the authorized product loading mode.
-// Manual page reports do not require this flag and never fetch additional pages.
-export function scheduleProductSync({schedule=setTimeout,isSellerPage,mode,scope,cached,enabled,preflight,load,signal,now=Date.now}) {
-  const active=async()=>!signal?.aborted&&await isSellerPage()&&await mode()==='vip';
+// Only a trusted caller's explicit authorization can permit a scheduled read.
+export function scheduleProductSync({schedule=setTimeout,isSellerPage,authorized,scope,cached,enabled,preflight,load,signal,now=Date.now}) {
+  const active=async()=>!signal?.aborted&&await isSellerPage()&&await authorized?.()===true;
   const fresh=async site=>{
     // A metadata miss is not an authorization. Still require the worker's check.
     let saved;

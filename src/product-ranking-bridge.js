@@ -75,6 +75,7 @@ export function installProductRankingBridge({bindTool,runMiaoshouSync,ackMiaosho
   }
   async function collect(options,bound){
     if(!['image_1688','miaoshou_link'].includes(options.mode))throw notSent('采集方式无效');
+    if(options.mode==='image_1688'&&options.uploadConfirmed!==true)throw notSent('请先确认本次图搜的图片上传去向。');
     await bound.verifyCurrent();
     const runId=String(options.runId||'');
     const pending=await getPending(bound),sameActiveRun=pending?.runId===runId&&(writeRuns.get(pendingKey(bound.context))?.get(runId)||0)>0;
@@ -88,7 +89,7 @@ export function installProductRankingBridge({bindTool,runMiaoshouSync,ackMiaosho
       let image;try{image=new URL(String(options.image||''));}catch{}
       if(image?.protocol!=='https:')return {status:'failed',message:'缺少商品主图'};
       await readAccount({assertCurrent:bound.verifyCurrent,signal:AbortSignal.timeout(120000)});await bound.verifyCurrent();
-      const raw=await searchRaw({imageUrl:image.href,maxResults:50},{signal:AbortSignal.timeout(120000)});await bound.verifyCurrent();
+      const raw=await searchRaw({imageUrl:image.href,maxResults:50,uploadConfirmed:options.uploadConfirmed},{signal:AbortSignal.timeout(120000)});await bound.verifyCurrent();
       if(!Array.isArray(raw))throw notSent('1688 图搜响应缺少商品列表');
       const matches=pickRanking1688Matches(raw,{count:gather.imageGatherCount,priceMin:gather.priceMin,priceMax:gather.priceMax});
       if(!matches.length)return {status:'empty',message:'1688 未找到符合条件的同款'};

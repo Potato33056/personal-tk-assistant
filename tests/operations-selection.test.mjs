@@ -8,8 +8,8 @@ import {categoryMenus} from '../operations-service/web-selection-menus.js';
 
 test('登录后选品仅呈现九个单选站点，默认泰国，筛选开关全关', () => {
   const html = selectionMarkup();
-  assert.match(html, /按国家和类目筛选 TikTok 爆品，一键匹配国内货源。/);
-  assert.match(html, /需要对应国家网络，点击商品标题可查看详情采集。/);
+  assert.match(html, /按站点和类目筛选自备清单.*国内货源报价/);
+  assert.match(html, /商品和报价仅来自当前账号的清单，销量不代表全站排名/);
   const radios = [...html.matchAll(/<input type="radio" name="country" value="([A-Z]{2})"( checked)?>\s*<span>(\S+) <b>\1<\/b>/g)];
   assert.deepEqual(radios.map(([,code,,label])=>[code,label]), [
     ['US','美国'],['JP','日本'],['TH','泰国'],['SG','新加坡'],['MY','马来'],
@@ -27,7 +27,7 @@ test('登录后选品仅呈现九个单选站点，默认泰国，筛选开关�
 
 test('选品保留空表和独立总数，不套用演示店、收费额度或伪造返回值', () => {
   const html = selectionMarkup();
-  assert.match(html, /选品榜待接入/);
+  assert.match(html, /当前账号尚未配置自备选品清单/);
   assert.match(html, /<input type="checkbox" disabled aria-label="全选商品">/);
   assert.match(html, /data-selection-export disabled[^>]*>导出数据/);
   assert.match(html, /<tbody><\/tbody>/);
@@ -36,7 +36,7 @@ test('选品保留空表和独立总数，不套用演示店、收费额度或�
   assert.match(html, /<select name="pageSize"[^>]*><option value="10" selected>10 条\/页<\/option><option value="20">20 条\/页<\/option><\/select>/);
   assert.match(html, /data-selection-sort="growth" disabled[^>]*>近期涨量<span aria-hidden="true">↓<\/span>/);
   assert.doesNotMatch(html, /演示|赠送|充值|余额|会员|套餐|付费|剩余次数|查询上限|data-ops-filter-form|data-sort=|<iframe|<img| action=/);
-  assert.match(html, /href="https:\/\/vi\.91jiguang\.com\/tk\/selection" target="_blank" rel="noopener noreferrer"/);
+  assert.doesNotMatch(html, /href=|target=|https?:\/\//);
   const headers = [...html.matchAll(/<th scope="col"[^>]*>([\s\S]*?)<\/th>/g)];
   assert.deepEqual(headers.map(([,h])=>h.replace(/<[^>]+>|[↕↓\s]/g,'')),
     ['','商品信息','国内同款','售价','销量','近期涨量','评分','评论','收藏']);
@@ -155,7 +155,7 @@ function fixture() {
   return {form,status,click,active,menu,summary,trigger,search,list,empty,caption};
 }
 
-test('查询只显示未接入提示，重置恢复销量降序，重复挂载不触发双切换或影响其他面板', () => {
+test('无清单时查询只显示提示，重置恢复销量降序，重复挂载不触发双切换或影响其他面板', () => {
   const first = fixture(), second = fixture();
   let current = null;
   const host = {matches:()=>false,querySelector:()=>current};
@@ -180,7 +180,7 @@ test('查询只显示未接入提示，重置恢复销量降序，重复挂载�
   assert.equal(first.status.textContent,'');
   assert.equal(second.form.dispatchEvent(new Event('reset',{cancelable:true})),true);
   assert.deepEqual(second.active(),[['sales','descending']]);
-  assert.match(second.status.textContent,/待接入/);
+  assert.match(second.status.textContent,/尚未配置自备选品清单/);
 });
 
 test('类目字面过滤保留勾选，Escape 归还焦点，切换站点和重置均清空选择', () => {

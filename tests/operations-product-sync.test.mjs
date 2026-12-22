@@ -24,12 +24,13 @@ function mock(total=5,opts={}) {
     }};
   return {store,local,calls,checks,args,tick:ms=>{time+=ms;}};
 }
-test('156 seller timer, mode, 20h complete cache, shop and feature flag gate the silent path independently',async()=>{
+test('156 seller timer, authorization, 20h complete cache, shop and feature flag gate the silent path independently',async()=>{
   const observed=[];
   const trigger=opts=>scheduleProductSync({schedule:(f,ms)=>{assert.equal(ms,60000);return f();},now:()=>25*hour,
-    isSellerPage:()=>true,mode:async()=>'vip',scope:async()=>context,cached:async()=>null,enabled:async()=>true,
+    isSellerPage:()=>true,authorized:async()=>true,scope:async()=>context,cached:async()=>null,enabled:async()=>true,
     preflight:async()=>({run:true,shop_id:context.sellerId}),load:async(...args)=>observed.push(args),...opts});
-  for(const change of [{isSellerPage:()=>false},{mode:async()=>'normal'},{scope:async()=>({...context,region:''})},{enabled:async()=>false},
+  for(const change of [{isSellerPage:()=>false},{authorized:async()=>false},{authorized:undefined},{authorized:async()=>'vip'},
+    {scope:async()=>({...context,region:''})},{enabled:async()=>false},
     {cached:async()=>({complete:true,updatedAt:5*hour+1})},{preflight:async()=>({run:true,shop_id:'other'})},
     {preflight:async()=>({run:false})},{enabled:async()=>{throw Error('logout');}}])await trigger(change);
   assert.deepEqual(observed,[]);

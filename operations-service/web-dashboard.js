@@ -485,7 +485,7 @@ import {adsMarkup} from './web-ads.js';
 
 function restrictedPage(view,guest,publishingSample,advertisingSample,adDetached) {
   const {page}=view;
-  const content=guest?`${page==='selection'?'<p class="ops-foot">按国家和类目筛选 TikTok 热销商品，查看国内货源。</p>':''}
+  const content=guest?`${page==='selection'?'<p class="ops-foot">登录后可筛选当前账号的自备选品清单，查看已提供的货源报价。</p>':''}
     <section class="ops-panel web-auth-required">${navIcon(page,30)}
       <h3>请先登录</h3><p>登录星轨后可查看此页面。</p>
       <button type="button" class="primary" data-login>立即登录</button>

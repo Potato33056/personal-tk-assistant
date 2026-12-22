@@ -117,23 +117,6 @@
 }
 .settings-workspace .settings-foundation .flash-number input { min-height: calc(var(--xg-control-height) - 2px); padding-inline-end: 30px }
 .settings-workspace .settings-foundation .flash-number button { min-height: 0; padding-block: 0; border-radius: 0; }
-.settings-workspace .settings-original-fields {
-  margin-top: var(--xg-pad);
-  padding-top: var(--xg-pad);
-  border-top: 1px solid var(--line);
-}
-.settings-workspace .settings-original-fields h3 { margin-bottom: 4px; font-weight: 600 }
-.settings-workspace .settings-original-fields fieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--soft);
-}
-.settings-workspace .settings-original-fields legend { padding-inline: 5px; font-size: 13px; font-weight: 600; }
-.settings-workspace .settings-original-fields .radio-group { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 9px; }
-.settings-workspace .settings-original-fields .radio-option { display: inline-flex; align-items: center; gap: 6px; }
 .settings-workspace .settings-switch-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .settings-workspace .settings-row {
   padding: var(--xg-row-pad) 14px;

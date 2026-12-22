@@ -307,7 +307,7 @@ try{
   await inspectDialog('discount-confirm',confirmDiscount);
   assert.deepEqual(await confirmDiscount.locator('[data-flash-count]').allTextContents(),['113','88 天','1']);
   assert.equal(await find('[data-flash-renew-after-create]').count(),0);
-  assert.equal(await find('#flash-title-prefix').inputValue(),'极光折扣');
+  assert.equal(await find('#flash-title-prefix').inputValue(),'星轨折扣');
   assert.equal(await action('confirm-flash').innerText(),'确定创建');
   assert.match(await confirmDiscount.innerText(),/分组以提交时保存的设置为准/);
   await escape();

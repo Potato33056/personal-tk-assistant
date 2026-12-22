@@ -93,7 +93,7 @@ const promptVariables=new Map([
 ]);
 const promptTokens=/[{｛]\s*([^{}｛｝\n]{1,20}?)\s*[}｝]/g;
 const imagePromptTemplate='帮我重新生成这张产品主图：保持产品外观、颜色、比例和细节完全一致，不要变形；换一个更有吸引力的场景和模特，富有创意性；1:1 正方形构图，产品居中并占画面主体，光线自然清晰；不要添加任何文字、logo 或水印，背景干净，符合电商平台主图规范。我的产品名称是：{商品名称}，出现的人物、环境和语言都符合：{目标国家}。';
-const imageTemplateKey='jg-batch-prompt-template:v1:image';
+const imageTemplateKey='xg-batch-prompt-template:v1:image',legacyImageTemplateKey='jg-batch-prompt-template:v1:image';
 
 export function applyProductBatchPrompt(prompt,{mode,template,find},data){
   const replacement=template.replace(promptTokens,(token,name)=>{
@@ -152,7 +152,8 @@ export function openProductImageBatch(dialog,{targets,total,model,expected,conte
   async function editBatchPrompt(){
     const defaults={mode:'replace',template:imagePromptTemplate,find:''};
     const storage=globalThis.chrome?.storage?.local;
-    const saved=(await storage?.get(imageTemplateKey).catch(()=>null))?.[imageTemplateKey];
+    const templates=await storage?.get([imageTemplateKey,legacyImageTemplateKey]).catch(()=>null);
+    const saved=templates?.[imageTemplateKey]??templates?.[legacyImageTemplateKey];
     if(!live()||running||!dialog.open||promptDialog)return;
     const entry=promptDialog=dialog.ownerDocument.createElement('dialog');entry.className='modal';
     dialog.after(entry);

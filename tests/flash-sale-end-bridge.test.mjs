@@ -45,7 +45,10 @@ test('actual flash-end worker RPC enforces frame0/source route/epoch and shares 
 
     result=await rpc('FLASH_END_LIST');assert.equal(result.ok,true);assert.equal(result.data.promotions[0].id,promotionId);assert.equal(listCalls,1);
     result=await rpc('FLASH_END_PENDING',{}, {},sender({url:'https://seller-th.tiktok.com/product/manage'}));assert.equal(result.ok,true,'Chrome initial document sender URL remains valid after a verified same-origin SPA navigation');
-    result=await rpc('FLASH_END_SAVE_KEYWORD',{}, {keyword:'极光秒杀'});assert.equal(result.ok,true);assert.equal(data.jg_flash_sale_end_title_keyword,'极光秒杀');
+    data.jg_flash_sale_end_title_keyword='仅处理五月旧活动';
+    assert.equal((await rpc('FLASH_END_PENDING')).data.keyword,'仅处理五月旧活动');
+    result=await rpc('FLASH_END_SAVE_KEYWORD',{}, {keyword:'极光秒杀'});assert.equal(result.ok,true);assert.equal(data.xg_flash_sale_end_title_keyword,'极光秒杀');
+    assert.equal(data.jg_flash_sale_end_title_keyword,'仅处理五月旧活动');
     result=await rpc('FLASH_END_SAVE_KEYWORD',{}, {keyword:'x'.repeat(31)});assert.equal(result.ok,false);
     result=await end();assert.equal(result.data.status,'ended');assert.equal(pendingKey in data,false);
     native='reject';result=await end();assert.equal(result.data.status,'failed');assert.equal(pendingKey in data,false);

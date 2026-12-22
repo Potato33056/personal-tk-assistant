@@ -26,9 +26,10 @@ test('86: only the configured public HTTPS installation page may be offered in t
   }
   for(const address of [undefined,'','/install','//other.invalid','http://other.invalid','https:///other.invalid',
     'javascript:void(0)','file:///C:/private','https://bad name.test','https://user:pass@site.invalid/',
+    'https://91jiguang.com/','https://WWW.91JIGUANG.COM./plugin','https://vi.91jiguang.com:443/install',
     'https://site.invalid/?signature=secret','https://site.invalid/#secret','https://site.invalid/\nvalue']) {
     const html=await entry(address);
-    assert.doesNotMatch(html,/xinggui-plugin-site|elsewhere\.invalid|secret|user:pass/);
+    assert.doesNotMatch(html,/xinggui-plugin-site|elsewhere\.invalid|secret|user:pass|91jiguang|极光/i);
   }
   const html=await entry('https://INSTALL.invalid/guide/one&two/$$&');
   assert.match(html,/<meta name="xinggui-plugin-site" content="https:\/\/install\.invalid\/guide\/one&amp;two\/\$\$&amp;">/);

@@ -123,7 +123,7 @@ try{
     await action('infringement-info').click();
     const content=find('[data-tk-check-range]');
     assert.match(await content.innerText(),pattern);
-    assert.match(await content.innerText(),/授权暂缓接入.*没有提交检测/);
+    assert.match(await content.innerText(),/没有提交检测.*星轨运营中心.*侵权商品.*已同步的结果/);
     assert.equal(await content.locator('button:enabled').count(),0);
     await action('close-modal').click();
     await tools.locator('summary').click();

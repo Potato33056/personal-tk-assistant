@@ -15,6 +15,7 @@ const platform=`
 export const isExtension=false;
 export const context=async()=>({connected:true,canReadProducts:true,epoch:0,url:'https://seller-mx.tiktok.com/homepage'});
 export const loadSaved=async()=>({});
+export const saveLocal=async()=>{};
 export const providerScope=()=>'';
 export const readLocal=async()=>({});
 export const readProducts=async()=>({context:${JSON.stringify(scope)}});
@@ -206,20 +207,27 @@ try{
 
   await open('resources');
   await layouts('resources','.resources-workspace');
-  const links=await page.locator('.resources-workspace a').evaluateAll(nodes=>nodes.map(a=>[a.href,a.target,a.rel]));
+  assert.equal(await page.locator('.resources-workspace :is(a,iframe)').count(),0);
+  await page.getByText(/星轨尚未接入视频生成/).waitFor();
   const modes=['product-set','a-plus','style-copy','batch-set','six-grid','retouch'];
-  const paths=['video-generator','video-studio','video-to-prompt','image-studio',...modes.map(mode=>'image-studio/'+mode)];
-  assert.deepEqual(links,paths.map(name=>['https://vi.91jiguang.com/'+name,'_blank','noopener noreferrer']));
   assert.deepEqual(await page.locator('[data-action=open-resource-studio]').evaluateAll(nodes=>nodes.map(button=>button.dataset.mode)),modes);
-  await page.locator('[data-action=open-resource-studio][data-mode=retouch]').click();
-  await page.locator('[data-studio-type=retouch][aria-pressed=true]').waitFor();
+  await page.getByRole('button',{name:'进入工作台',exact:true}).click();
+  await page.locator('[data-studio-type][aria-pressed=true]').waitFor();
+  await page.setViewportSize(desktop);
+  for(const mode of modes){
+    await page.locator('[data-nav=resources]').click();
+    await page.locator(`[data-action=open-resource-studio][data-mode="${mode}"]`).click();
+    await page.locator(`[data-studio-type="${mode}"][aria-pressed=true]`).waitFor();
+  }
+  assert.equal(context.pages().length,1);
   await open('rankings');
   await layouts('rankings','.pending-workspace');
-  assert.equal(await page.locator('.pending-workspace a').getAttribute('href'),'https://vi.91jiguang.com/tiktok-selection');
+  assert.equal(await page.locator('.pending-workspace :is(iframe,a)').count(),0);
+  await page.getByText('暂无可用的选品清单',{exact:true}).waitFor();
   await open('hotsale');
   await page.frameLocator('.hotsale-frame').getByText('Local inventory fixture').waitFor();
   assert.equal(await page.locator('.hotsale-frame').getAttribute('src'),inventory);
-  report.checks.push('original video, website, image studio, rankings links and 1688 inventory route, local retouch opens without generation');
+  report.checks.push('all six 星轨 modes and studio open without generation or popup, ranking fallback is local, 1688 inventory stays independent');
 
   await open('updates');
   await page.locator('.version-card').first().waitFor();

@@ -40,7 +40,7 @@ try{
             request:async options=>{self.visualCalls.push(options);return {context,config:module.NATIVE_OPPORTUNITY_DEFAULTS};}
           });
         }else if(name==='flash-end'){
-          const module=await import('/flash-sale-end.js');self.visualController=module.mountFlashSaleEnd(host,{bridge:{getPending:async()=>({context,pending:null,keyword:'极光秒杀'}),list:async()=>{throw new Error('visual preview must not list real activities');}}});
+          const module=await import('/flash-sale-end.js');self.visualController=module.mountFlashSaleEnd(host,{bridge:{getPending:async()=>({context,pending:null,keyword:'星轨秒杀'}),list:async()=>{throw new Error('visual preview must not list real activities');}}});
         }else if(name.startsWith('ranking-')){
           const module=await import('/product-ranking-tools.js');self.visualController=module.mountProductRankingTools(host,{bridge:{
             getState:async()=>({context,capture:{kind:'overall',timeRange:'近30天'},range:{start:1,end:20}}),savePreferences:async value=>self.visualCalls.push(value),

@@ -1,6 +1,7 @@
 import {readQualificationPageInPage} from './qualification-tools.js';
 import {MERCHANT_EDITOR_DEFAULTS,merchantEditorPendingStorageKey} from './merchant-editor-tools.js';
-const CONFIG_KEY='jg_product_manage_config-new-2',ticketKey=tabId=>'merchant-editor-intent:'+tabId;
+import {readNativeProductConfig} from './native-product-tools.js';
+const ticketKey=tabId=>'merchant-editor-intent:'+tabId;
 const pendingKey=merchantEditorPendingStorageKey;
 const invalid=message=>Object.assign(new Error(message),{requestNotSent:true,outcomeUnknown:false});
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -19,7 +20,7 @@ export function installQualificationToolsBridge({bindMerchantTool,assertOfficial
   withMerchantWrite=async(_expected,operation)=>operation(),resolveTitle,wait=sleep,timeoutMs=120000}={}){
   const jobs=new Map(),groups=new Map(),locks=new Set(),settleTails=new Map(),editorTails=new Map();
   const storage=chromeApi.storage.local,session=chromeApi.storage.session;
-  const prefs=async()=>cleanConfig((await storage.get(CONFIG_KEY))[CONFIG_KEY]);
+  const prefs=async()=>cleanConfig((await readNativeProductConfig(storage)).raw);
   const pending=async expected=>(await storage.get(pendingKey(expected)))[pendingKey(expected)]??null;
   async function savePending(ticket,kind='update',message){
     const marker={operationId:ticket.token,productId:ticket.productId,tabId:ticket.tabId,url:ticket.url,expected:ticket.expected,kind,startedAt:Date.now(),...(ticket.callerRequestId?{callerRequestId:ticket.callerRequestId}:{}),...(message?{message}:{})};
@@ -105,8 +106,8 @@ export function installQualificationToolsBridge({bindMerchantTool,assertOfficial
     const task=Promise.resolve().then(()=>withMerchantWrite(bound.context,async()=>{
       const summary={successCount:0,failCount:0,pendingCount:0,succeededIds:[],stop:false};
       try{
-        const saved=(await storage.get(CONFIG_KEY))[CONFIG_KEY]??{},settings=cleanConfig({...saved,...config});
-        if(persistConfig){delete settings.titlePreviewTaskId;const next={...saved,...settings};delete next.titlePreviewTaskId;await bound.verifyCurrent();await storage.set({[CONFIG_KEY]:next});await bound.verifyCurrent();}
+        const {key:configKey,raw:saved}=await readNativeProductConfig(storage),settings=cleanConfig({...saved,...config});
+        if(persistConfig){delete settings.titlePreviewTaskId;const next={...saved,...settings};delete next.titlePreviewTaskId;await bound.verifyCurrent();await storage.set({[configKey]:next});await bound.verifyCurrent();}
         const savedRegion=(await storage.get('ai_title_region_key')).ai_title_region_key;
         group.titleRegion=String(titleRegion??savedRegion??bound.context.region).trim().replace('LOCAL-','')||bound.context.region;
         for(const id of ids){

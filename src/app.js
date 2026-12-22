@@ -14,7 +14,7 @@ import {FLASH_PAGE_SIZE,FLASH_GROUP_SIZE,FLASH_MAX_GROUP_SIZE,DISCOUNT_GROUP_SIZ
   buildFlashSaleProducts,buildDiscountProducts,discountSchedule,applyDiscountTimeDefaults,prepareDiscountConfirmation,createFlashSaleTimeline,flashSaleTimelineWindow} from './flash-sale-model.js';
 import {discountDuration,flashPlanEstimate,flashEquivalent,renderFlashSettings,updateFlashHints} from './flash-workspace-ui.js';
 import {appendFlashSaleNameSuffix,flashSaleSplitRetry,loadFlashSaleOccupancy,planFlashSaleWindows,runFlashSaleBatch,waitForNextPromotionBatch} from './flash-sale-task.js';
-import {defaultFlashSchedule,flashContinueStart,flashRenewWindow,flashScheduleKey,flashScheduleReminder,mergeCreatedFlashPeriods,readFlashSchedule,shouldRefreshFlashSchedule,validateFlashAutoRenew} from './flash-sale-schedule.js';
+import {defaultFlashSchedule,flashContinueStart,flashRenewWindow,flashScheduleKeys,storedFlashSchedule,flashScheduleReminder,mergeCreatedFlashPeriods,readFlashSchedule,shouldRefreshFlashSchedule,validateFlashAutoRenew} from './flash-sale-schedule.js';
 import {FLASH_SKU_MODES,flashSkuEntries,flashSkuPage,resolveFlashSkuSetting,validFlashSkuValue,flashSkuPrice,editFlashSkuEntry,applyFlashSkuChanges} from './flash-sku-editor.js';
 import {mountCurrencyWorkspace,clearCurrencyRateCache,currencyInfoForRegion} from './currency-rates.js';
 import {mountCollectionWorkspace,readCollectionRecords,collectedOpportunityPlatforms,readCollectedOpportunityPlatforms,addCollectionRecords} from './collection-workspace.js';
@@ -27,6 +27,7 @@ import * as aiHistory from './ai-history.js';
 import {renderPendingPage} from './pending-pages.js';
 import {rankingPanel,mountRankingPanel,domesticThumbnail,openDomesticMatch} from './selection-panel.js';
 import {promotionPreferenceKey,restorePromotionPreferences} from './promotion-preferences.js';
+import {readNativeProductConfig} from './native-product-tools.js';
 import {summarizePromotionTask,promotionResultRecords} from './promotion-results.js';
 import {normalizePromotionNumber,stepPromotionNumber} from './promotion-number.js';
 import {mountPromotionCategory,mountPromotionExclusions,normalizeProductCategories} from './promotion-filter-controls.js';
@@ -50,7 +51,7 @@ import {mountDuohongWorkspace} from './duohong-desk.js';
 import {detectMiaoshouPageSource,MIAOSHOU_PAGE_SOURCES,mountMiaoshouPageTools} from './miaoshou-page-tools.js';
 import {WORKBENCH_MENU,isWorkbenchView,requestWorkbench} from './workbench-client.js';
 import {renderOpportunityActions,bindOpportunityActions,readOpportunitySubmissionState,applyOpportunitySubmissionRecords,
-  runOpportunitySubmission,runOpportunityCollection,collectOpportunityProducts,OPPORTUNITY_SKIP_REPEAT_KEY,
+  runOpportunitySubmission,runOpportunityCollection,collectOpportunityProducts,OPPORTUNITY_SKIP_REPEAT_KEY,OPPORTUNITY_ID_PREFIXES,
   OPPORTUNITY_CATEGORY_LIMIT_KEY,OPPORTUNITY_CATEGORY_LIMIT_DEFAULT} from './opportunity-actions.js';
 import {openOpportunityProductPicker} from './opportunity-product-picker.js';
 
@@ -328,7 +329,7 @@ function render(){
   const flashMaster=root.querySelector('[data-flash-all]');
   if(flashMaster)flashMaster.indeterminate=!flashMaster.checked&&!!flashTableWindow?.rows.some(product=>flashSale.selected.has(product.id));
   mountCurrencyWorkspace(root.querySelector('[data-currency-workspace]'),currencyRegion||'');
-  unmountRanking=mountRankingPanel(root.querySelector('[data-ranking-panel]'),ctx.canReadProducts?currencyRegion:'',openDomesticMatch);
+  unmountRanking=mountRankingPanel(root.querySelector('[data-ranking-panel]'),ctx.canReadProducts?currencyRegion:'');
   mountCurrentTitleWorkspace();
   mountPromotionControls();
   syncFlashHeader();
@@ -431,7 +432,7 @@ function renderBody(){
   }
   if(state.view==='exchange')return currencyRegion===null&&ctx.canReadProducts?
     '<p role="status">正在读取店铺地区…</p>':'<div data-currency-workspace></div>';
-  if(state.view==='rankings'&&platform.isExtension&&scopeGeneration===0)return rankingPanel(headings(),esc);
+  if(state.view==='rankings'&&platform.isExtension&&scopeGeneration===0)return rankingPanel();
   if(state.view==='hotsale')return '<iframe class="hotsale-frame" src="https://aibuy.1688.com/landingpage/home/inventory/products.html?bizType=cbu&amp;customerId=cbu" title="货盘中心 - 跨境热卖" loading="lazy" allow="clipboard-read; clipboard-write; fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe>';
   if(state.view==='settings')return settings();
   if(state.view==='studio')return studio();
@@ -629,6 +630,18 @@ async function startOpportunitySubmission(o){
   }catch(error){if(o===opportunities){appendOpportunityLog(a,error.message);if(error.scopeChanged)invalidateContext(ctx.epoch);}}
   finally{a.submissionRunning=false;if(o===opportunities){if(state.view==='opportunities')render();notifyPanel();}}
 }
+function confirmOpportunityUpload(opportunity){
+  if(modal.open)return false;
+  return new Promise(resolve=>{
+    const target=opportunity?'当前商机':'本次批量采集涉及的各条商机';
+    modal.innerHTML=dialogLayout('确认将商品主图上传到第三方',`<p>星轨将把${target}的商品主图上传至第三方 <strong>www.temaishuju.com</strong>，用于在 1688 搜索同款。匹配结果保存在当前浏览器配置的采集管理中。</p>`,
+      {size:'compact',footer:btn('取消','close-modal','autofocus')+'<button type="button" class="primary" data-confirm-upload>确认上传并采集</button>'});
+    let confirmed=false;
+    modal.querySelector('[data-confirm-upload]').onclick=()=>{confirmed=true;modal.close();};
+    modal.addEventListener('close',()=>resolve(confirmed),{once:true});
+    modal.showModal();
+  });
+}
 async function allowOpportunityCollection(o,source){
   if(!platform.isExtension)return;
   const origins=new Set([source==='amazon'?'https://www.amazon.com/*':'https://www.temaishuju.com/*']);
@@ -637,11 +650,15 @@ async function allowOpportunityCollection(o,source){
 }
 async function startOpportunityCollection(o,source,opportunity){
   if(o!==opportunities||!o.context||o.actions.submissionRunning||o.actions.collectionRunning)return;
-  await allowOpportunityCollection(o,source);
   const epoch=ctx.epoch,a=o.actions,scope=o.context;
+  const uploadConfirmed=source==='1688'&&await confirmOpportunityUpload(opportunity);
+  if(source==='1688'&&!uploadConfirmed)return;
+  if(o!==opportunities||scope!==o.context||ctx.epoch!==epoch||state.view!=='opportunities'||a.submissionRunning||a.collectionRunning)return;
+  await allowOpportunityCollection(o,source);
   const check=()=>assertOpportunityActionCurrent(o,epoch);check();
+  if(state.view!=='opportunities'||a.submissionRunning||a.collectionRunning)return;
   Object.assign(a,{collectionRunning:true,stop:false,logs:[],results:[],progress:null});render();
-  const search=options=>platform.searchOpportunityCollection(options,scope,epoch);
+  const search=options=>platform.searchOpportunityCollection({...options,uploadConfirmed},scope,epoch);
   try{
     if(opportunity){
       const result=await collectOpportunityProducts({scope,platform:source,opportunity,maxResults:hotSales},{search,saveRecords:addCollectionRecords,assertCurrent:check,shouldStop:()=>a.stop});
@@ -945,7 +962,7 @@ function products(){
     <div class="actions">
       ${btn('侵权检测','infringement-info')}
       <button type="button" disabled title="视频生成服务待接入">AI带货视频</button>
-      <button type="button" disabled title="原作者素材库服务待接入">存入素材库</button>
+      <button type="button" disabled title="星轨暂不支持从商品页导入素材">存入素材库</button>
     </div>
     ${infringementFilters(page)}
   </details>`;
@@ -1108,7 +1125,7 @@ function renderFlashScheduleDialog(view,refreshOnly=false){
       <div class="flash-renew-title"><h3>自动续秒杀</h3><span class="pill ${auto?.enabled?'success':''}">${auto?.enabled?'已开启自动续':'自动续未开启'}</span></div>
       ${auto?.lastMessage?notice(auto.lastMessage,auto.lastResult==='failed'?'warning':''):''}
       <div class="flash-renew-fields">
-      <label class="field">活动标题前缀<input name="prefix" maxlength="30" value="${esc(auto?.config.titlePrefix??config.titlePrefix??'极光秒杀')}"></label>
+      <label class="field">活动标题前缀<input name="prefix" maxlength="30" value="${esc(auto?.config.titlePrefix??config.titlePrefix??'星轨秒杀')}"></label>
       <label class="field">商品范围<select name="scope"><option value="all">全店（含新上架）</option>
         ${auto?.ids?.length?`<option value="keep" ${auto.scope==='fixed'?'selected':''}>原来固定的 ${auto.ids.length} 个商品</option>`:''}
         ${scope.selected.size?`<option value="selected" ${!auto?'selected':''}>当前勾选的 ${scope.selected.size} 个商品</option>`:''}</select></label>
@@ -1224,12 +1241,13 @@ function renderFlashRenewProgress(task){
 }
 async function loadLocalFlashSchedule(scope){
   if(scope!==flashSale||scope.kind!=='flashsales'||!scope.context)return null;
-  const key=flashScheduleKey(scope.context);
-  if(flashSchedule?.scope===scope&&flashSchedule.key===key)return flashSchedule;
-  const stored=await platform.readLocal([key]);
+  // Keep a saved renewal on its original lock and storage key. Never copy a live schedule.
+  const keys=flashScheduleKeys(scope.context);
+  if(flashSchedule?.scope===scope&&keys.includes(flashSchedule.key))return flashSchedule;
+  const {key,stored}=await storedFlashSchedule(keys,platform.readLocal);
   if(scope!==flashSale)return null;
-  if(flashSchedule?.scope===scope&&flashSchedule.key===key)return flashSchedule;
-  flashSchedule={scope,key,state:{...defaultFlashSchedule,...stored[key]},startAfter:false,error:''};
+  if(flashSchedule?.scope===scope&&keys.includes(flashSchedule.key))return flashSchedule;
+  flashSchedule={scope,key,keys,state:{...defaultFlashSchedule,...stored},startAfter:false,error:''};
   return flashSchedule;
 }
 async function openLocalFlashSchedule(force=false){
@@ -1247,7 +1265,7 @@ async function openLocalFlashSchedule(force=false){
 }
 async function saveLocalFlashSchedule(view,change){
   await navigator.locks.request(`flash-schedule-state:${view.key}`,async()=>{
-    const stored=(await platform.readLocal([view.key]))[view.key];
+    const {stored}=await storedFlashSchedule(view.keys,platform.readLocal,view.key);
     const current={...defaultFlashSchedule,...stored};
     view.state={...current,...(typeof change==='function'?change(current):change)};
     await platform.saveLocal({[view.key]:view.state});
@@ -1260,8 +1278,9 @@ async function runLocalFlashRenew(view,force=false,showProgress=force){
   const lock=`flash-renew:${view.key}`;
   await navigator.locks.request(lock,{ifAvailable:true},async acquired=>{
     if(!acquired||scope!==flashSale||flashTask?.running||confirming())return;
-    const stored=(await platform.readLocal([view.key]))[view.key];
-    if(stored)view.state=stored;
+    const {stored}=await storedFlashSchedule(view.keys,platform.readLocal,view.key);
+    if(!stored?.autoRenew?.enabled)return;
+    view.state=stored;
     const planSettings=view.state.autoRenew;
     if(view.state.snapshot&&!flashRenewWindow(planSettings,view.state.snapshot,scheduleNow(),{force}))return;
     let lastResult='failed',lastMessage='';
@@ -1861,7 +1880,7 @@ function flashDialogHeader(icon){
 }
 function showFlashHelp(){
   const discount=flashSale.kind==='discounts';
-  const advantage=discount||saved.jg_flash_sale_advantage_closed?'':`<aside class="notice flash-advantage-notice"><div class="flash-advantage-head"><h3>秒杀功能优势</h3>${btn('×','close-flash-advantage','aria-label="关闭秒杀功能优势提示"')}</div><div class="flash-advantage-items"><p>增加商品卡点击率、订单转化率</p><p>批量1小时秒杀，倒计时紧迫感促进买家下单！</p><p>低价SKU引流，商品卡显示最低价，下单其他是正常价</p><p>大卖商家都在做的运营操作，必备！</p></div></aside>`;
+  const advantage=discount||(saved.xg_flash_sale_advantage_closed??saved.jg_flash_sale_advantage_closed)?'':`<aside class="notice flash-advantage-notice"><div class="flash-advantage-head"><h3>秒杀功能优势</h3>${btn('×','close-flash-advantage','aria-label="关闭秒杀功能优势提示"')}</div><div class="flash-advantage-items"><p>增加商品卡点击率、订单转化率</p><p>批量1小时秒杀，倒计时紧迫感促进买家下单！</p><p>低价SKU引流，商品卡显示最低价，下单其他是正常价</p><p>大卖商家都在做的运营操作，必备！</p></div></aside>`;
   const help=discount?`<h3>核心要求</h3><p>促销期必须长于 10 分钟，少于 90 天。</p>
     <p>输入 30 表示减免 30%，即按原价的 70% 销售。</p>
     <p>每组商品创建一个折扣活动，超过分组数量时自动拆分，可在当前活动配置中调整每组商品数。</p>
@@ -1928,7 +1947,7 @@ function flashConfirmationDialog(f,products,plan,period){
   const estimate=flashPlanEstimate(f,products.length);
   const {exclusions,details}=flashConfirmationDetails(f,products,plan);
   const count=(key,title,value,unit)=>`<div><dt>${title}</dt><dd><strong data-flash-count="${key}">${value??'—'}</strong> ${unit}</dd></div>`;
-  const example=discount?'极光折扣':'极光秒杀',prefix=config.titlePrefix??example;
+  const example=discount?'星轨折扣':'星轨秒杀',prefix=config.titlePrefix??example;
   const hidden=hiddenPromotionSelections(f);
   const scope=f.selected.size?'已勾选':flashHasFilters(f)?'筛选后全部':f.items.length<f.total?'仅已读取':'全店可参与';
   const draftChanged=Object.entries(f.draft).some(([key,value])=>value!==f.query[key]);
@@ -2944,7 +2963,6 @@ function renderOriginalFields(fields){return '<div class="fields">'+fields.map(f
   if(typeof field==='string')return '<label class="field">'+esc(field)+'<input disabled></label>';
   const type=field.type||'text';
   const label=field.label||field.placeholder||field.key;
-  if(['productDataLoadMode','submitVerifyMode'].includes(field.key))return `<fieldset disabled><legend>${esc(label)}</legend><div class="radio-group">${field.options.map(item=>`<label class="radio-option"><input type="radio" name="${esc(field.key)}" value="${esc(item.value)}" ${item.value===field.default?'checked':''}>${esc(item.label)}</label>`).join('')}</div><small class="muted">原线路授权暂缓，此项尚未生效。</small></fieldset>`;
   if(type==='checkbox'||type==='switch')return '<label class="check"><input type="checkbox" disabled '+(field.default?'checked':'')+'>'+esc(label)+'</label>';
   return '<label class="field"><span>'+esc(label)+'</span>'+(field.options?.length?'<select disabled>'+field.options.map(item=>typeof item==='string'?option(item,item,field.default):option(item.value??item.key,item.label??item.name??item.value,field.default)).join('')+'</select>':'<input type="'+(['number','date','datetime-local'].includes(type)?type:'text')+'" disabled value="'+esc(field.default??'')+'" placeholder="'+esc(field.placeholder||'')+'">')+'</label>';
 }).join('')+'</div>';}
@@ -2959,7 +2977,7 @@ function settings(){
       <a href="#settings-cache">清除缓存</a>
     </nav>
     ${appearanceSettings()}
-    ${productFetchSettings(page)}
+    ${productFetchSettings()}
     ${aiSettings()}
     <section class="surface settings-card settings-page-tools" aria-labelledby="settings-tools">
       <header class="settings-card-head"><h2 id="settings-tools">页面按钮控制</h2><span>立即生效</span></header>
@@ -3049,9 +3067,9 @@ function aiSettings(){
     </div>
   </section>`;
 }
-function productFetchSettings(page){
+function productFetchSettings(){
   const draft=pluginConfigDraft??{hotSales,fetchSize:productFetchPageSize,categoryLimit:opportunityCategoryLimit};
-  return `<section class="surface settings-card settings-original" aria-labelledby="settings-base">
+  return `<section class="surface settings-card" aria-labelledby="settings-base">
     <header class="settings-card-head"><h2 id="settings-base">基础配置</h2><span>保存后生效</span></header>
     <div class="settings-card-body">
       <form id="product-fetch-settings" class="fields settings-foundation">
@@ -3059,11 +3077,6 @@ function productFetchSettings(page){
     <label class="field">商品管理每页数量<span class="flash-number"><input name="fetchSize" aria-label="商品管理每页数量" type="number" min="50" max="100" step="any" data-config-number data-number-step="50" value="${esc(draft.fetchSize)}" placeholder="50或100">${flashNumberControls('fetchSize','商品管理每页数量')}</span><small>商品管理页每页加载数量（50 或 100）</small></label>
     <label class="field">每个类目最多商机数<span class="flash-number"><input name="categoryLimit" aria-label="每个类目最多商机数" type="number" min="1" max="500" step="1" data-config-number data-number-step="1" value="${esc(draft.categoryLimit)}">${flashNumberControls('categoryLimit','每个类目最多商机数')}</span><small>一键自动匹配提报用（1–500，越多一轮越久）</small></label>
       </form>
-      <div class="settings-original-fields">
-        <h3>原插件配置</h3>
-        <p class="hint">以下选项依赖原版服务，暂未接入。</p>
-        ${renderOriginalFields((page.fields||[]).filter(field=>!['pageSize','hotSales'].includes(field.key)))}
-      </div>
       <div class="actions settings-card-actions settings-save-actions">
         <small>重置会立即恢复页面工具的默认开关，基础参数需保存后生效。</small>
         ${btn('重置','reset-plugin-config')}<button type="submit" form="product-fetch-settings" class="primary">保存基础设置</button>
@@ -3071,7 +3084,18 @@ function productFetchSettings(page){
     </div>
   </section>`;
 }
-const titleResultCachePrefix='jg_title_optimize_result_cache:';
+const titleResultCachePrefixes=['xg_title_optimize_result_cache:','jg_title_optimize_result_cache:'];
+// Both names share a lock, including when a confirmed cache clear removes the last legacy row.
+const titleCacheLock=scope=>'personal-tk-title-cache:'+titleResultCachePrefixes[1]+scope;
+async function readTitleCache(cacheScope){
+  const keys=titleResultCachePrefixes.map(prefix=>prefix+cacheScope);
+  const stored=await platform.readLocal(keys),found=keys.filter(key=>stored[key]!==undefined);
+  if(!found.length)return {key:keys[0],items:{}};
+  const [key]=found,data=stored[key];
+  if(found.length!==1||data?.version!==1||data.cacheScope!==cacheScope||!data.items||typeof data.items!=='object'||Array.isArray(data.items))
+    throw new Error('标题任务记录不一致，请先核对历史任务。');
+  return {key,items:data.items};
+}
 const cacheKinds={productList:'products',metrics:'metrics',currency:'currency',flashSaleProducts:'promotion',product:'title',submit:'submission'};
 const selectedCaches=new Set();
 let clearingCaches=false;
@@ -3102,22 +3126,26 @@ async function removeSavedResultCaches(kind){
   const storage=chrome.storage.local;
   const keys=typeof storage.getKeys==='function'?await storage.getKeys():Object.keys(await storage.get(null));
   if(kind==='submission'){
-    const records=keys.filter(key=>key.startsWith('product_opportunity_submit_records:')||key.startsWith('jg_submit_records:'));
+    const records=keys.filter(key=>key.startsWith('product_opportunity_submit_records:')||OPPORTUNITY_ID_PREFIXES.some(prefix=>key.startsWith(prefix)));
     if(records.length)await storage.remove(records);
     return;
   }
   let retained=0;
-  for(const key of keys.filter(key=>key.startsWith(titleResultCachePrefix)))await navigator.locks.request('personal-tk-title-cache:'+key,async()=>{
-    const data=(await storage.get(key))[key];
-    if(data===undefined)return;
-    if(data?.version!==1||key!==titleResultCachePrefix+data.cacheScope||!data.items||typeof data.items!=='object'||Array.isArray(data.items))
-      throw new Error('存在无法识别的标题结果，请到 AI 标题工作台检查后再清除');
-    const items=Object.fromEntries(Object.entries(data.items).filter(([,row])=>row?.previewRequestId||row?.applyRequestId||row?.uncertainAcknowledgements?.length||['pending','applying'].includes(row?.applyStatus)));
-    const pending=Object.keys(items).length;
-    retained+=pending;
-    if(pending===0)await storage.remove(key);
-    else if(pending!==Object.keys(data.items).length)await storage.set({[key]:{...data,items}});
-  });
+  for(const key of keys){
+    const prefix=titleResultCachePrefixes.find(prefix=>key.startsWith(prefix));
+    if(!prefix)continue;
+    await navigator.locks.request(titleCacheLock(key.slice(prefix.length)),async()=>{
+      const data=(await storage.get(key))[key];
+      if(data===undefined)return;
+      if(data?.version!==1||key!==prefix+data.cacheScope||!data.items||typeof data.items!=='object'||Array.isArray(data.items))
+        throw new Error('存在无法识别的标题结果，请到 AI 标题工作台检查后再清除');
+      const items=Object.fromEntries(Object.entries(data.items).filter(([,row])=>row?.previewRequestId||row?.applyRequestId||row?.uncertainAcknowledgements?.length||['pending','applying'].includes(row?.applyStatus)));
+      const pending=Object.keys(items).length;
+      retained+=pending;
+      if(pending===0)await storage.remove(key);
+      else if(pending!==Object.keys(data.items).length)await storage.set({[key]:{...data,items}});
+    });
+  }
   return retained;
 }
 async function clearCacheKind(kind){
@@ -3393,12 +3421,11 @@ function mountCurrentTitleWorkspace(){
   const expected={...state.context},epoch=ctx.epoch,generation=scopeGeneration,provider={...state.settings,apiKey:state.apiKey};
   const selected=titleQueue.map(id=>state.products.find(product=>product.id===id)).filter(Boolean);
   const isCurrent=()=>titleWorkspaceIdentity===identity&&currentTitleWorkspaceIdentity()===identity;
-  const prefsKey='jg_product_manage_config-new-2';
+  const readPrefs=()=>readNativeProductConfig({get:key=>platform.readLocal([key])});
   const cache=(async()=>{
     const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(provider.apiKey));
     const credentialScope=[...new Uint8Array(hash)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
-    const cacheScope=JSON.stringify([expected.origin,expected.region,expected.sellerId,provider.type,normalizeBaseUrl(provider.baseUrl),provider.textModel,credentialScope]);
-    return {key:titleResultCachePrefix+cacheScope,cacheScope};
+    return JSON.stringify([expected.origin,expected.region,expected.sellerId,provider.type,normalizeBaseUrl(provider.baseUrl),provider.textModel,credentialScope]);
   })();
   let savedRows={};
   const assertScope=async()=>{
@@ -3415,15 +3442,13 @@ function mountCurrentTitleWorkspace(){
     exposureDays:Math.max(1,Math.round((new Date(dateRange[1])-new Date(dateRange[0]))/86400000)+1),autoGenerate:true,
     defaultPrompt:defaultTitlePrompt(),modal,isCurrent,
     loadRows:async()=>{
-      const {key,cacheScope}=await cache,data=(await platform.readLocal([key]))[key];
-      savedRows=data?.version===1&&data.cacheScope===cacheScope&&data.items&&typeof data.items==='object'?data.items:{};
+      savedRows=(await readTitleCache(await cache)).items;
       return structuredClone(savedRows);
     },
     saveRows:async rows=>{
-      const {key,cacheScope}=await cache;
-      return navigator.locks.request('personal-tk-title-cache:'+key,async()=>{
-      const data=(await platform.readLocal([key]))[key];
-      const previous=data?.version===1&&data.cacheScope===cacheScope&&data.items&&typeof data.items==='object'?data.items:{};
+      const cacheScope=await cache;
+      return navigator.locks.request(titleCacheLock(cacheScope),async()=>{
+      const {key,items:previous}=await readTitleCache(cacheScope);
       const changes=Object.fromEntries(Object.entries(rows).filter(([id,row])=>JSON.stringify(savedRows[id])!==JSON.stringify(row)));
       for(const [id,row]of Object.entries(changes))for(const field of ['previewRequestId','applyRequestId']){
         const actual=previous[id]?.[field],old=savedRows[id]?.[field];if(actual!==old&&row[field]!==actual)throw new Error('另一面板已更新这条标题任务，请重新读取，未覆盖实际任务。');
@@ -3434,11 +3459,11 @@ function mountCurrentTitleWorkspace(){
       });
     },
     loadPreferences:async()=>{
-      const data=(await platform.readLocal([prefsKey]))[prefsKey]??{};
+      const {raw:data}=await readPrefs();
       return {enableCustomPrompt:data.enableCustomPrompt??false,customPrompt:data.customPrompt||defaultTitlePrompt(),removeBrand:data.removeBrand??true};
     },
     savePreferences:async preferences=>{
-      const previous=(await platform.readLocal([prefsKey]))[prefsKey]??{};
+      const {key:prefsKey,raw:previous}=await readPrefs();
       await platform.saveLocal({[prefsKey]:{...previous,enableCustomPrompt:preferences.enableCustomPrompt,
         customPrompt:preferences.customPrompt.trim()||defaultTitlePrompt(),removeBrand:preferences.removeBrand}});
     },
@@ -3478,8 +3503,8 @@ function mountCurrentTitleWorkspace(){
     },
     acknowledgeUncertain:async({productId,kind,requestId,workerPendingToken})=>{
       if(typeof productId!=='string'||typeof requestId!=='string'||!requestId)throw new Error('缺少实际标题任务标识，不能核对其他记录。');
-      await assertScope();const {key,cacheScope}=await cache;let preview;
-      const check=async()=>{await assertScope();const stored=(await platform.readLocal([key]))[key],row=stored?.version===1&&stored.cacheScope===cacheScope?stored.items?.[productId]:null;
+      await assertScope();const cacheScope=await cache;let preview;
+      const check=async()=>{await assertScope();const row=(await readTitleCache(cacheScope)).items[productId];
         if(!row||!['preview','apply'].includes(kind)||row[kind==='preview'?'previewRequestId':'applyRequestId']!==requestId)throw Object.assign(new Error('这条标题任务已变化，请重新读取后核对。'),{requestNotSent:true});return row;};
       await check();
       if(kind==='apply'){
@@ -4308,7 +4333,7 @@ async function handleClick(event){
       case 'flash-renew-progress':if(flashTask?.autoRenew)renderFlashRenewProgress(flashTask);break;
       case 'stop-flash-renew':if(flashTask?.autoRenew&&flashTask.running){flashTask.stop=true;renderFlashTask(flashTask);}break;
       case 'close-flash-advantage':{
-        await platform.saveLocal({jg_flash_sale_advantage_closed:true});saved.jg_flash_sale_advantage_closed=true;
+        await platform.saveLocal({xg_flash_sale_advantage_closed:true});saved.xg_flash_sale_advantage_closed=true;
         const advantage=button.closest('.flash-advantage-notice');
         if(advantage){advantage.remove();modal.querySelector('[data-action="close-modal"]')?.focus({preventScroll:true});}else render();
         break;
@@ -4435,7 +4460,7 @@ async function handleClick(event){
           <p>勾选「不重复提报」会跳过本机已记录的同一商机与商品组合。部分地区的提报会同时更新商品标题。</p>
           <h3>点击提报后直接提交</h3>
           <p>结束提报只能停止后续批次。结果待核对时，先到商家后台核实。提交成功后仍需以平台审核结果为准。</p>
-          <p>提报和以图搜款使用当前商家会话。处理结果保存在本机，原作者云端的提报历史记录仍待接入。</p>`,
+          <p>星轨在本机记录近 7 天的提报结果。1688 搜款需要确认将主图上传至第三方 www.temaishuju.com，亚马逊搜款会向亚马逊发送图片。</p>`,
           {header:'',size:'compact',footer:btn('知道了','close-modal','class="primary"')});
         modal.showModal();break;
       }

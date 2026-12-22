@@ -130,6 +130,8 @@ export function normalizeOperationsOrigin(value) {
   const message = '请输入星轨运营中心的 HTTPS 地址。';
   let address;
   try {address = new URL(value);} catch {throw new Error(message);}
+  const host = address.hostname.replace(/\.+$/, ''), retired = '91jiguang.com';
+  if (host === retired || host.endsWith('.' + retired)) throw new Error('请使用自己的星轨运营中心地址。');
   const localhost = ['127.0.0.1', 'localhost'].includes(address.hostname);
   if (address.username || address.password || address.pathname !== '/' || address.search || address.hash ||
       (address.protocol !== 'https:' && !(address.protocol === 'http:' && localhost))) throw new Error(message);

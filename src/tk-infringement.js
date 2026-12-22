@@ -95,7 +95,7 @@ export function tkCheckScopeMarkup(scope,{loaded,total,loading}){
   return `<div class="tk-check-scope">
     <strong>符合检测条件的商品共 ${targets.length} 件</strong>
     <p>${lines.join('')}</p>${choices}
-    <p class="muted">原版检测需极光账号和配额，授权暂缓接入。本次没有提交检测。</p>
+    <p class="muted">此处仅核对商品范围，本次没有提交检测。请在星轨运营中心「侵权商品」查看已同步的结果。</p>
     ${action}
     </div>`;
 }

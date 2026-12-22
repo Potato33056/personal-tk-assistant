@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createOperationsBridge} from '../src/operations-bridge.js';
+import {normalizeOperationsOrigin} from '../src/operations-model.js';
 
 const origin = 'https://operations.invalid';
 const app = {url:'chrome-extension://' + 'a'.repeat(32) + '/app.html?view=account'};
@@ -46,6 +47,32 @@ function fixture(t, {bindSeller, respond} = {}) {
   };
   return Object.assign(state,{send,sender,navigate,close:async()=>{removed(tabId);await queue;}});
 }
+
+test('运营地址拒绝旧服务及其子域和尾点，不误伤其他自建地址',async t=>{
+  const f=fixture(t);
+  for(const address of ['https://91jiguang.com','https://VI.91JIGUANG.COM./','https://a.b.91jiguang.com..:8443']){
+    for(const type of ['OPERATIONS_OPEN_LOGIN','OPERATIONS_LOGIN'])
+      await assert.rejects(f.send({type,origin:address},app),/自己的星轨运营中心地址/);
+  }
+  for(const address of [origin,'https://91jiguang.com.example.invalid','https://my91jiguang.com','https://192.0.2.1','http://localhost:18441'])
+    assert.equal(normalizeOperationsOrigin(address+'/'),address);
+  assert.deepEqual(f.requests,[]);
+});
+
+test('旧站会话、登录偏好、网页授权不再启用，原记录保持不变',async t=>{
+  const f=fixture(t),old='https://vi.91jiguang.com.',oldUrl=old+'/?auth=login&from=tk-plugin';
+  const profile={origin:old,username:'旧账户'};
+  f.local.operationsLoginPreferences=profile;
+  f.local.operationsAccountSession={...profile,credential:'fixture'};
+  f.session.operationsWebsiteLogin={origin:old,tabId:1};
+  const before=structuredClone([f.local,f.session]);
+  assert.deepEqual(await f.send({type:'OPERATIONS_CONNECTION'},app),{authenticated:false,origin:'',username:''});
+  await assert.rejects(f.send({type:'OPERATIONS_OVERVIEW',accountOrigin:old,accountUsername:profile.username},app),{status:401});
+  await f.navigate({tabId:1,url:oldUrl});
+  assert.deepEqual(f.injections,[]);
+  assert.deepEqual(f.requests,[]);
+  assert.deepEqual([f.local,f.session],before);
+});
 
 test('only an explicitly opened, permitted, current top document can hand off to the plugin',async t=>{
   const f=fixture(t);

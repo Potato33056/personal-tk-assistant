@@ -196,7 +196,7 @@ export function mountShopHealthWorkspace(host,{mode='violations',read,canRead=fa
     ];
     rendering=true;
     try{
-      const markup=`<div class="workspace-stack secondary-workspace health-workspace">${shared?sourceControls():`<p class="notice">${sharedHealth?'当前店铺数据来自已登录的商家后台。已同步的多店数据可在 TK运营中心查看。':'当前店铺只读：从已登录商家会话读取。原作者跨店绑定、忽略和健康统计设置暂未接入。'}</p>`}
+      const markup=`<div class="workspace-stack secondary-workspace health-workspace">${shared?sourceControls():`<p class="notice">${sharedHealth?'当前店铺数据来自已登录的商家后台。已同步的多店数据可在 TK运营中心查看。':'当前仅能读取已登录的商家店铺。请在星轨插件登录并确认绑定后，在 TK运营中心查看多店数据。'}</p>`}
       ${!canRead&&!isShared()?'<p role="status">请在已登录的商家后台打开此页。</p>':''}
       <div data-health-notices>${state.error?`<p class="notice error" role="alert">${esc(state.error)}</p>`:''}${(state.data?.warnings||[]).map(warning=>`<p class="notice error" role="alert">${esc(warning)}</p>`).join('')}</div>
       <section class="surface health-summary">

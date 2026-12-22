@@ -24,7 +24,7 @@ function pageData(page,total,pageSize=2) {
 
 function harness(total=5,size=2) {
   const abort=new AbortController(),storage={},session={...account},calls=[],reads=[],delays=[],cleared=[],saved=[];
-  const state={active:true,mode:'vip',site:{...site},enabled:true};
+  const state={active:true,authorized:true,site:{...site},enabled:true};
   const local={get:async k=>({[k]:structuredClone(storage[k])}),set:async data=>Object.assign(storage,structuredClone(data))};
   const request=async (owner,path,body)=>{
     calls.push({path,body:structuredClone(body),session:owner.username});
@@ -41,7 +41,7 @@ function harness(total=5,size=2) {
   };
   const loader=createProductLoader({storedSession:async()=>session,local,request,now,pause:async ms=>{delays.push(ms);}});
   const opts={schedule:(run,ms)=>{assert.equal(ms,60000);return run();},signal:abort.signal,
-    scope:async()=>state.site,mode:async()=>state.mode,isSellerPage:()=>state.active,
+    scope:async()=>state.site,authorized:async()=>state.authorized,isSellerPage:()=>state.active,
     enabled:()=>state.enabled,pageSize:50,cached:async()=>state.cached,
     clear:async shop=>cleared.push(shop),save:async(shop,data)=>saved.push({shop,data}),
     readPage:async options=>{
@@ -150,7 +150,7 @@ test('157: no stale, incomplete or inconsistent page may erase a complete snapsh
 
 test('156: switching identity, permission, page or session during the first response stops all remaining reads',async()=>{
   for(const edit of [
-    h=>h.state.active=false,h=>h.state.mode='basic',h=>h.state.enabled=false,h=>h.abort.abort(),
+    h=>h.state.active=false,h=>h.state.authorized=false,h=>h.state.enabled=false,h=>h.abort.abort(),
     h=>h.state.site.bindingKey+='new',h=>h.state.site.region='US',h=>h.state.site.origin+='x',
     h=>h.state.site.sellerId='1',h=>h.session.username='new',h=>h.session.credential='rotated',
     h=>h.storage[clock]={until:now()+1},h=>h.storage[clock]={pending:'old',until:1}

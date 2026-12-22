@@ -42,6 +42,9 @@ try{
   assert.equal(await page.locator('[data-ranking-start]').inputValue(),'1');assert.equal(await page.locator('[data-ranking-end]').inputValue(),'50');
   await page.locator('[data-ranking-action=collect]').click();await page.getByRole('dialog',{name:'选择采集方式'}).waitFor();
   assert.equal(await page.locator('[data-ranking-count]').inputValue(),'3');assert.equal(await page.locator('[data-ranking-speed="2"]').getAttribute('aria-pressed'),'true');
+  assert.match(await page.getByRole('dialog').innerText(),/商品主图.*第三方 www\.temaishuju\.com.*1688 同款.*妙手采集箱/);
+  await page.getByRole('button',{name:'确认上传并采集'}).waitFor();
+  assert.equal(await page.evaluate(()=>fixture.fetchCalls.length),0);
   await page.locator('[data-ranking-action=cancel]').click();assert.equal(await page.evaluate(()=>fixture.collectCalls.length),0);checks.push('原默认名次/模式/同款数/速度，取消无采集');
   await page.locator('[data-ranking-end]').fill('25');
   const exportBox=await page.locator('[data-ranking-action=export]').boundingBox();await page.mouse.click(exportBox.x+exportBox.width/2,exportBox.y+exportBox.height/2);
@@ -50,6 +53,8 @@ try{
   await page.evaluate(()=>{const start=document.querySelector('[data-ranking-start]'),end=document.querySelector('[data-ranking-end]');start.value='250';end.value='-2';start.dispatchEvent(new Event('change',{bubbles:true}));});
   assert.equal(await page.locator('[data-ranking-start]').inputValue(),'1');assert.equal(await page.locator('[data-ranking-end]').inputValue(),'200');
   await page.locator('[data-ranking-action=collect]').click();await page.locator('[data-ranking-mode=miaoshou_link]').click();
+  assert.doesNotMatch(await page.getByRole('dialog').innerText(),/temaishuju|上传/);
+  assert.equal(await page.locator('[data-ranking-action=start]').innerText(),'开始采集');
   await page.evaluate(()=>fixture.hold=true);await page.locator('[data-ranking-action=start]').click();await page.waitForFunction(()=>fixture.collectCalls.length===1);
   await page.locator('[data-ranking-action=stop]').click();await page.evaluate(()=>{fixture.hold=false;fixture.release();});await page.waitForFunction(()=>!fixture.busy);
   assert.equal(await page.evaluate(()=>fixture.collectCalls.length),1);assert.equal(await page.evaluate(()=>fixture.collectCalls[0].urls.length),10);assert.match(await page.locator('#host').innerText(),/已停止 15/);checks.push('链接原10个分组，停止后在途完成不发后组');
@@ -67,6 +72,16 @@ try{
   await page.locator('[data-ranking-action=close-progress]').click();await page.setViewportSize({width:390,height:844});await page.locator('[data-ranking-action=collect]').click();await page.locator('[data-ranking-mode=image_1688]').click();
   await page.screenshot({path:path.join(reports,'product-ranking-tools-mobile.png'),fullPage:true});
   const bounds=await page.getByRole('dialog').boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=391);checks.push('390px原采集表单完整显示');await page.locator('[data-ranking-action=cancel]').click();
+  await page.evaluate(()=>{fixture.collectMode='success';fixture.collectCalls=[];fixture.mount();});
+  await page.locator('[data-ranking-action=collect]').click();
+  await page.getByText(/商品主图.*www\.temaishuju\.com/).waitFor();
+  assert.equal(await page.evaluate(()=>fixture.collectCalls.length),0);
+  await page.getByRole('button',{name:'确认上传并采集'}).click();
+  await page.waitForFunction(()=>!fixture.busy&&fixture.collectCalls.length===1);
+  assert.equal(await page.evaluate(()=>fixture.collectCalls[0].uploadConfirmed),true);
+  assert.equal(await page.evaluate(()=>Object.hasOwn(fixture.prefs,'uploadConfirmed')),false);
+  checks.push('图搜偏好恢复后重新提示上传去向，仅本批确认有效，直链不提示');
+  await page.locator('[data-ranking-action=close-progress]').click();
   await page.evaluate(()=>fixture.saveError=true);await page.locator('[data-ranking-start]').fill('2');await page.locator('[data-ranking-start]').press('Enter');await page.getByText('设置保存失败：fixture storage failure').waitFor();checks.push('本地设置保存失败可见且无未捕获异常');
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
   fs.writeFileSync(path.join(reports,'product-ranking-tools-check.json'),JSON.stringify({passed:true,checks,unexpectedRequests:unexpected,pageErrors:errors,screenshots:['product-ranking-tools-desktop.png','product-ranking-tools-mobile.png'],scope:'真实observer+renderer模块的离线浏览器模拟；bridge fixture，非真实店铺、非ERP验收'},null,2));

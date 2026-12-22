@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "brand": "TK极光",
+  "brand": "星轨",
   "menu": [
     {
       "id": "products",
@@ -2905,15 +2905,11 @@
       "buttons": [],
       "columns": [],
       "empty": null,
-      "integration": "pending",
+      "integration": "selection",
       "sources": [
         "modules/046f124d34e35e15495d.js"
       ],
-      "kind": "remote-iframe",
-      "remotePath": "/embed/tiktok-selection?country=",
-      "requiresOriginalService": true,
-      "fallbackLabel": "点击跳转查看",
-      "fallbackUrl": "https://vi.91jiguang.com/tiktok-selection"
+      "kind": "selection"
     },
     "exchange": {
       "id": "exchange",
@@ -3026,30 +3022,18 @@
       "buttons": [],
       "columns": [],
       "empty": null,
-      "integration": "pending",
+      "integration": "studio",
       "sources": [
         "modules/2f69c77d3a3a76bb527a.js"
       ],
       "kind": "resources",
-      "videoOptions": [
-        "商品展示",
-        "达人口播",
-        "场景演绎"
-      ],
-      "videoLinks": [
-        {"label":"制作带货视频","url":"https://vi.91jiguang.com/video-generator","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":177}},
-        {"label":"AI 智能体","url":"https://vi.91jiguang.com/video-studio","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":189}},
-        {"label":"视频转提示词","url":"https://vi.91jiguang.com/video-to-prompt","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":197}}
-      ],
-      "imageWorkspaceUrl": "https://vi.91jiguang.com/image-studio",
-      "siteOriginSource": {"file":"project/common/brand__chance__aFaV8.js","line":15},
       "imageOptions": [
-        {"title":"AI商品套图","description":"上传商品图，一次生成整套电商图片。","url":"https://vi.91jiguang.com/image-studio/product-set","mode":"product-set","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":47}},
-        {"title":"A+详情页","description":"生成独立详情模块图，清晰呈现商品卖点。","url":"https://vi.91jiguang.com/image-studio/a-plus","mode":"a-plus","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":53}},
-        {"title":"爆款图复制","description":"参考构图与光影，为自己的商品重建画面。","url":"https://vi.91jiguang.com/image-studio/style-copy","mode":"style-copy","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":59}},
-        {"title":"批量套图","description":"多款商品各自成套，统一视觉风格。","url":"https://vi.91jiguang.com/image-studio/batch-set","mode":"batch-set","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":65}},
-        {"title":"AI商品六宫格","description":"保持产品外观，生成一张六角度产品图。","url":"https://vi.91jiguang.com/image-studio/six-grid","mode":"six-grid","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":71}},
-        {"title":"AI商品精修","description":"清理灰尘与背景，保留商品真实质感。","url":"https://vi.91jiguang.com/image-studio/retouch","mode":"retouch","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":77}}
+        {"title":"AI商品套图","description":"上传商品图，一次生成整套电商图片。","mode":"product-set","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":47}},
+        {"title":"A+详情页","description":"生成独立详情模块图，清晰呈现商品卖点。","mode":"a-plus","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":53}},
+        {"title":"爆款图复制","description":"参考构图与光影，为自己的商品重建画面。","mode":"style-copy","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":59}},
+        {"title":"批量套图","description":"多款商品各自成套，统一视觉风格。","mode":"batch-set","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":65}},
+        {"title":"AI商品六宫格","description":"保持产品外观，生成一张六角度产品图。","mode":"six-grid","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":71}},
+        {"title":"AI商品精修","description":"清理灰尘与背景，保留商品真实质感。","mode":"retouch","source":{"file":"modules/2f69c77d3a3a76bb527a.js","line":77}}
       ]
     },
     "settings": {
@@ -3083,83 +3067,6 @@
           "source": {
             "file": "modules/a5a750935470a41ccd72.js",
             "line": 30
-          }
-        },
-        {
-          "key": "productDataLoadMode",
-          "label": "数据加载线路",
-          "type": "select",
-          "default": "vip",
-          "options": [
-            {
-              "value": "basic",
-              "label": "基础版",
-              "source": {
-                "file": "modules/a5a750935470a41ccd72.js",
-                "line": 345
-              }
-            },
-            {
-              "value": "advanced",
-              "label": "升级版",
-              "source": {
-                "file": "modules/a5a750935470a41ccd72.js",
-                "line": 348
-              }
-            },
-            {
-              "value": "vip",
-              "label": "VIP线路",
-              "source": {
-                "file": "modules/a5a750935470a41ccd72.js",
-                "line": 351
-              }
-            }
-          ],
-          "requiresOriginalService": true,
-          "source": {
-            "file": "modules/a5a750935470a41ccd72.js",
-            "line": 327
-          }
-        },
-        {
-          "key": "submitVerifyMode",
-          "label": "提报验证方式",
-          "type": "select",
-          "default": "upgraded-auto",
-          "options": [
-            {
-              "value": "auto",
-              "label": "自动",
-              "source": {
-                "file": "modules/a5a750935470a41ccd72.js",
-                "line": 388
-              }
-            },
-            {
-              "value": "upgraded-auto",
-              "label": "VIP线路",
-              "source": {
-                "file": "modules/a5a750935470a41ccd72.js",
-                "line": 351
-              }
-            }
-          ],
-          "requiresOriginalService": true,
-          "source": {
-            "file": "modules/a5a750935470a41ccd72.js",
-            "line": 378
-          }
-        },
-        {
-          "key": "shopHealthEnabled",
-          "label": "店铺健康统计",
-          "type": "checkbox",
-          "default": false,
-          "requiresOriginalService": true,
-          "source": {
-            "file": "modules/a5a750935470a41ccd72.js",
-            "line": 431
           }
         }
       ],
@@ -3347,11 +3254,10 @@
         "最新",
         "当前"
       ],
-      "loading": "加载中...",
-      "requiresOriginalService": true
+      "loading": "正在读取星轨版本记录…"
     }
   },
-  "provenancePolicy": "Business labels and options were verified against the recovered TK极光 v3.2.2 module. This is a partial static schema, not evidence of fully restored or live-validated application behavior. No business sample data.",
+  "provenancePolicy": "Source references identify labels from the archived v3.2.2 modules. This partial static schema contains no business sample data.",
   "sourceReferences": [
     {
       "value": "商品管理",
@@ -4554,11 +4460,6 @@
       "line": 14
     },
     {
-      "value": "点击跳转查看",
-      "file": "modules/046f124d34e35e15495d.js",
-      "line": 145
-    },
-    {
       "value": "图表模式",
       "file": "modules/10908fab5f968121f5c9.js",
       "line": 46
@@ -4647,41 +4548,6 @@
       "value": "清除缓存",
       "file": "modules/a5a750935470a41ccd72.js",
       "line": 452
-    },
-    {
-      "value": "基础版",
-      "file": "modules/a5a750935470a41ccd72.js",
-      "line": 345
-    },
-    {
-      "value": "升级版",
-      "file": "modules/a5a750935470a41ccd72.js",
-      "line": 348
-    },
-    {
-      "value": "VIP线路",
-      "file": "modules/a5a750935470a41ccd72.js",
-      "line": 351
-    },
-    {
-      "value": "数据加载线路",
-      "file": "modules/a5a750935470a41ccd72.js",
-      "line": 327
-    },
-    {
-      "value": "自动",
-      "file": "modules/a5a750935470a41ccd72.js",
-      "line": 388
-    },
-    {
-      "value": "VIP线路",
-      "file": "modules/a5a750935470a41ccd72.js",
-      "line": 351
-    },
-    {
-      "value": "提报验证方式",
-      "file": "modules/a5a750935470a41ccd72.js",
-      "line": 378
     },
     {
       "value": "店铺健康统计",

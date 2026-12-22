@@ -11,7 +11,7 @@ export {isSevere,matchesPenalty,punishments} from './web-violation-groups.js';
 
 export const pages = {home:'数据大盘', intro:'功能介绍', shops:'店铺管理', health:'健康与评价',
   deposits:'保证金管理', funds:'在途资金', violations:'违规记录',products:'侵权商品',keywords:'侵权词库','penalty-library':'判罚库与品牌词',
-  selection:'TK截流选品',ads:'TikTok 广告','ads/rules':'自动规则','ads/publish':'发布到 TikTok','ads/bc':'商务中心'};
+  selection:'星轨选品',ads:'TikTok 广告','ads/rules':'自动规则','ads/publish':'发布到 TikTok','ads/bc':'商务中心'};
 export const restrictedPages = new Set(['selection','ads','ads/rules','ads/publish','ads/bc']);
 export const pathFor = page => page === 'home' ? '/tk' : '/tk/' + page;
 export const regionName = shop => healthCountryName(shop.region) || '—';

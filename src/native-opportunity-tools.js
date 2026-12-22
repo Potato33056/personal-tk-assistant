@@ -196,7 +196,17 @@ export async function mountNativeOpportunityTools(host,{request,cleanup=request,
       begin:async options=>{const result=await call({action:'begin',...options});activeToken=result.token;return result;},markPending:options=>call({action:'mark',...options}),reportResult:options=>call({action:'result',...options}),detectBannedWords:options=>call({action:'brand',...options}),finish:options=>call({action:'finish',...options}),
       onProgress:progress=>{state.message=progress.message;paint();}});state.pending=result.pending??null;state.message=result.status==='pending'?result.message||'提报结果待核对':result.status==='failure'?result.message:'提报完成，成功自动提报'+result.success+'个商品';
   }catch(error){state.message=error.message;}finally{activeToken=null;state.running=false;clearInterval(countdownTimer);state.startAt=null;state.countdown='';onBusy(false);paint();}}
-  async function collect(target,button){if(state.running||state.collecting||state.pending)return;stopped=false;state.collecting=true;onBusy(true);paint();try{const result=await call({action:'collect',target});state.pending=result.pending??null;state.message=result.message||'采集完成，请前往妙手采集箱查看';if(button?.isConnected&&result.status==='synced')button.textContent='采集完成！';}catch(error){state.message=error.message;}finally{state.collecting=false;onBusy(false);paint();}}
+  async function collect(target,button){
+    if(state.running||state.collecting||state.pending)return;
+    if(!target.image){state.message='未找到当前商机商品图片';paint();return;}
+    if(!root.defaultView.confirm('将上传这条商机的商品主图到第三方 www.temaishuju.com 搜索 1688 同款，并把符合条件的商品链接写入当前登录的妙手采集箱。确认继续吗？'))return;
+    stopped=false;state.collecting=true;onBusy(true);paint();
+    try{
+      const result=await call({action:'collect',target,uploadConfirmed:true});
+      state.pending=result.pending??null;state.message=result.message||'采集完成，请前往妙手采集箱查看';
+      if(button?.isConnected&&result.status==='synced')button.textContent='采集完成！';
+    }catch(error){state.message=error.message;}finally{state.collecting=false;onBusy(false);paint();}
+  }
   async function stop(){if(stopped)return;stopped=true;state.message='结束'+(state.collecting?'采集':'提报')+'，等待当前结果';paint();if(state.collecting)await call({action:'stopCollect'});else if(activeToken)await call({action:'stop',token:activeToken});}
   const generated=new Set();
   function scan(){if(!current())return;const page=dom.snapshot();if(JSON.stringify([page.cardRanking,page.isAllStore])!==lastPageShape)paint();for(const [index,button]of dom.buttons().entries()){

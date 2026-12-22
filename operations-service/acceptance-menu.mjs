@@ -16,7 +16,7 @@ const guestMenu = [
   ['/tk','数据大盘'], ['/tk/intro','功能介绍'], ['/tk/shops','店铺管理'],
   ['/tk/health','健康与评价'], ['/tk/deposits','保证金管理'], ['/tk/funds','在途资金'], ['/tk/violations','违规记录'],
   ['/tk/products','侵权商品'], ['/tk/keywords','侵权词库'], ['/tk/penalty-library','判罚库与品牌词'],
-  ['/tk/selection','TK截流选品'],['/tk/ads','TikTok 广告'],['/tk/ads/rules','自动规则']
+  ['/tk/selection','星轨选品'],['/tk/ads','TikTok 广告'],['/tk/ads/rules','自动规则']
 ];
 const signedInOnly = [['/tk/ads/publish','发布到 TikTok'],['/tk/ads/bc','商务中心']];
 const menu = [...guestMenu,...signedInOnly];
@@ -86,6 +86,8 @@ test('95: website navigation before and after sign-in, with no third-party autho
   const ads = workspace.locator('[data-ads-access]');
   const selection = workspace.locator('[data-selection]');
   async function direct(path,status) {
+    // The expiry tests advance the service clock. Keep new readings current in the browser too.
+    await page.clock.setFixedTime(new Date(now));
     const [result, document] = await Promise.all([page.waitForResponse(overview),page.goto(origin+path)]);
     assert.equal(document.status(),200,path);
     assert.equal(result.status(),status,path);
@@ -115,9 +117,8 @@ test('95: website navigation before and after sign-in, with no third-party autho
     const expected = guest ? guestMenu : menu;
     const links = await nav.locator('a:not([target])').evaluateAll(nodes => nodes.map(a=>[a.getAttribute('href'),a.textContent.trim()]));
     assert.deepEqual(links,expected);
-    const external=nav.locator('a[target="_blank"]');
-    assert.equal(await external.getAttribute('href'),'https://huopan.91jiguang.com/');
-    assert.equal(await external.getAttribute('rel'),'noopener noreferrer');
+    assert.equal(await nav.locator('a[target]').count(),0);
+    assert.deepEqual(await page.locator('#site-tools a').evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href'))),['/tk/intro']);
     assert.deepEqual(await nav.locator('summary').allTextContents(),['店铺','风控','选品与货源',guest?'广告':'广告与视频']);
     const adLinks = await nav.locator('details').last().locator('a').evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href')));
     assert.deepEqual(adLinks,expected.filter(([href])=>href.startsWith('/tk/ads')).map(([href])=>href));
@@ -147,7 +148,7 @@ test('95: website navigation before and after sign-in, with no third-party autho
     const content=tab.locator('#workspace:not([aria-busy])');
     const guide=content.locator('[data-demo-guide]');
     await guide.getByText('还没有绑定店铺',{exact:true}).waitFor();
-    assert.match(await guide.locator('p').innerText(),/同步当前店铺.*确认绑定/);
+    assert.match(await guide.locator('p').innerText(),/首次.*同步当前店铺.*确认绑定.*自动同步/);
     assert.equal(await guide.locator('[data-demo-refresh]').isVisible(),true);
     assert.equal(await guide.locator('a[href="/tk/intro"]').innerText(),'看功能介绍');
     assert.doesNotMatch(await content.innerText(),/演示数据|查看我的店铺|演示汇率/);
@@ -489,7 +490,8 @@ test('95: website navigation before and after sign-in, with no third-party autho
       assert.deepEqual(await state(),entered);
     }
     await selection.locator('[type=submit]').click();
-    assert.match(await selection.getByRole('status').innerText(),/未发送查询/);
+    assert.match(await selection.getByRole('status').innerText(),/尚未配置自备选品清单.*未发送查询/);
+    assert.equal(await selection.locator('a,iframe,img').count(),0);
     assert.deepEqual(await state(),entered);
     assert.equal(await selection.locator('tbody tr').count(),0);
     assert.equal(await selection.locator('[data-selection-export]').isDisabled(),true);

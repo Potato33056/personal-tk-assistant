@@ -14,7 +14,7 @@ self.fixtureAICalls=readLog('title-fixture-ai');self.fixtureWrites=readLog('titl
 self.fixtureAiMode=self.initialTitleAiMode||'success';self.fixtureHoldAI=false;
 export const loadSaved=async()=>({settings:{preset:'openai',type:'openai',baseUrl:'https://own-ai.example.invalid/v1',textModel:'own-text',imageModel:'own-images'},apiKey:'fixture-private-key-not-on-disk',preferences:{view:'products'}});
 export const readLocal=async keys=>{const data=self.fixtureReadSharedStorage?await self.fixtureReadSharedStorage():values();return Object.fromEntries(keys.filter(key=>key in data).map(key=>[key,data[key]]));};
-export const saveLocal=async data=>{const cacheWrite=Object.keys(data).some(key=>key.startsWith('jg_title_optimize_result_cache:'));
+export const saveLocal=async data=>{const cacheWrite=Object.keys(data).some(key=>/^(xg|jg)_title_optimize_result_cache:/.test(key));
 if(self.fixtureFailCache&&cacheWrite)throw new Error('模拟标题缓存保存失败');
 if(self.fixtureHoldCache&&cacheWrite){self.fixtureCacheSaveWaiting=true;await new Promise(resolve=>self.fixtureCacheHolds.push(resolve));}
 if(self.fixtureWriteSharedStorage)await self.fixtureWriteSharedStorage(data);
@@ -31,7 +31,7 @@ if(self.fixtureAiMode==='unknown')throw Object.assign(new Error('模拟本人服
 return {text:JSON.stringify({t:'A real optimized product title preserving all provided attributes '+input.prompt,zh:'中文意思 '+input.prompt}),id:'actual-provider-reply-'+number};};
 export const writeProducts=async()=>{throw new Error('preview apply must use the registered native editor, not the direct title-only HTTP path');};
 export const applyTitlePreview=async(options,epoch)=>{const id=options.productId,data=values();
-if(!Object.entries(data).some(([key,cache])=>key.startsWith('jg_title_optimize_result_cache:')&&cache.items?.[id]?.applyStatus==='applying'&&cache.items[id].applyRequestId))throw new Error('write preceded durable title claim');
+if(!Object.entries(data).some(([key,cache])=>key.startsWith('xg_title_optimize_result_cache:')&&cache.items?.[id]?.applyStatus==='applying'&&cache.items[id].applyRequestId))throw new Error('write preceded durable title claim');
 log('title-fixture-writes',{options,epoch});self.fixtureWrites=readLog('title-fixture-writes');
 if(self.fixtureWriteUnknown){const pending={operationId:'actual-native-marker-'+self.fixtureWrites.length,productId:id,callerRequestId:options.requestId,expected:scope(),kind:'update'};
 await saveLocal({[merchantEditorPendingStorageKey(scope())]:pending});return {status:'unknown',succeeded:[],failed:[],unknown:[id],reason:'模拟商家回执未知',pending};}
@@ -109,7 +109,7 @@ try{
   await page.evaluate(()=>{const input=document.querySelector('[data-title-prompt]');input.focus();input.setSelectionRange(2,4);document.querySelector('[data-action="nav-collapse"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));});
   assert.equal(await page.locator('[data-title-prompt]').inputValue(),'实际保存的草稿');assert.equal(await page.locator('[data-title-prompt]').evaluate(input=>document.activeElement===input),true);
   const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem('title-fixture-storage')));
-  const cacheEntries=Object.entries(stored).filter(([key])=>key.startsWith('jg_title_optimize_result_cache:'));
+  const cacheEntries=Object.entries(stored).filter(([key])=>key.startsWith('xg_title_optimize_result_cache:'));
   assert.equal(cacheEntries.length,1);assert.ok(!JSON.stringify(stored).includes('fixture-private-key-not-on-disk'));assert.equal(cacheEntries[0][1].items[ids[0]].applyStatus,'success');
   report.checks.push('actual app mode picker enters source workspace, own one-call t/zh, busy guard/Stop and persistent DOM through global renders, ordinary native editor popup with zero writes, selected cached previews use registered-editor API with original prompt config and durable pre-write claims; title-only HTTP path is forbidden');
 
@@ -124,7 +124,7 @@ try{
   await page.reload();await page.getByText('模拟原标题 1',{exact:true}).first().waitFor();
   await page.locator('[data-select="'+ids[0]+'"]').check();await openOwn(page);
   await page.waitForFunction(()=>self.fixtureAICalls.length===5&&!document.querySelector('[data-title-action="generate"]').disabled);
-  const scoped=await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('title-fixture-storage'))).filter(key=>key.startsWith('jg_title_optimize_result_cache:')));
+  const scoped=await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('title-fixture-storage'))).filter(key=>key.startsWith('xg_title_optimize_result_cache:')));
   assert.equal(scoped.length,2);assert.ok(scoped.some(key=>key.includes('7496314056348436617')));assert.ok(scoped.some(key=>key.includes('7496314056348436618')));
   report.checks.push('actual same-shop cache reuse, runtime shop invalidation stops/detaches old work and a new seller gets a separate verified cache');
   assert.deepEqual(errors,[]);await context.close();
@@ -133,12 +133,21 @@ try{
   await pending.page.goto(origin+'/app.html?panel=title-fixture');await pending.page.getByText('模拟原标题 1',{exact:true}).first().waitFor();
   await pending.page.locator('[data-select="'+ids[2]+'"]').check();await openOwn(pending.page);
   await pending.page.waitForFunction(()=>self.fixtureAICalls.length===1&&document.querySelector('[data-title-action="generate"]')?.disabled===false);
+  // Simulate opening a pre-upgrade profile with a still-unconfirmed paid request.
+  await pending.page.evaluate(()=>{
+    const data=JSON.parse(localStorage.getItem('title-fixture-storage'));
+    const key=Object.keys(data).find(key=>key.startsWith('xg_title_optimize_result_cache:'));
+    data[key.replace(/^xg_/,'jg_')]=data[key];
+    delete data[key];
+    localStorage.setItem('title-fixture-storage',JSON.stringify(data));
+  });
   await pending.page.locator('[data-title-action="back"]').click();await pending.page.locator('[data-select="'+ids[2]+'"]').check();await openOwn(pending.page);
   await pending.page.getByText('请先核对本人 AI 服务记录，勿重复生成。',{exact:true}).waitFor();
   assert.equal(await pending.page.evaluate(()=>self.fixtureAICalls.length),1);
   await pending.page.reload();await pending.page.getByText('模拟原标题 1',{exact:true}).first().waitFor();await pending.page.locator('[data-select="'+ids[2]+'"]').check();await openOwn(pending.page);
   await pending.page.waitForFunction(()=>document.querySelector('[data-title-action="generate"]')?.disabled===false);
   assert.equal(await pending.page.evaluate(()=>self.fixtureAICalls.length),1,'reopening after reload must not retry an unresolved own-service payment');
+  assert.equal(await pending.page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('title-fixture-storage'))).some(key=>key.startsWith('xg_title_optimize_result_cache:'))),false);
   assert.equal(await pending.page.evaluate(()=>self.fixtureWrites.length),0);assert.deepEqual(pending.errors,[]);
   report.checks.push('unknown own-service request remains blocked through the actual mode picker, re-entry and reload');
   const pendingRequest=await pending.page.locator('[data-title-action="ack-preview"]').getAttribute('data-request-id');
@@ -186,7 +195,7 @@ try{
   assert.equal(await merchantPending.page.evaluate(()=>self.fixtureNativeAcks.length),1);
   assert.equal(await merchantPending.page.evaluate(()=>self.fixtureWrites.length),1);assert.equal(await merchantPending.page.evaluate(()=>self.fixtureAICalls.length),1);
   assert.equal(await merchantPending.page.locator('[data-title-action="apply"]').isEnabled(),true);
-  const applyRow=await merchantPending.page.evaluate(id=>Object.entries(JSON.parse(localStorage.getItem('title-fixture-storage'))).find(([key])=>key.startsWith('jg_title_optimize_result_cache:'))[1].items[id],ids[0]);
+  const applyRow=await merchantPending.page.evaluate(id=>Object.entries(JSON.parse(localStorage.getItem('title-fixture-storage'))).find(([key])=>key.startsWith('xg_title_optimize_result_cache:'))[1].items[id],ids[0]);
   assert.equal(applyRow.applyStatus,'failed');assert.equal(applyRow.originalTitle,'模拟原标题 1');assert.equal(applyRow.applyRequestId,undefined);
   assert.equal(applyRow.uncertainAcknowledgements[0].workerPendingToken.operationId,marker.operationId);
   assert.deepEqual(merchantPending.errors,[]);report.checks.push('actual app reload restores unknown native marker, stale operation is rejected, exact linked worker ACK releases the local apply claim without success fabrication or another editor submit');await merchantPending.context.close();
@@ -210,26 +219,27 @@ try{
   await racing.page.goto(origin+'/app.html?panel=title-fixture');await racing.page.getByText('模拟原标题 1',{exact:true}).first().waitFor();
   await racing.page.locator('[data-select="'+ids[0]+'"]').check();await openOwn(racing.page);
   await racing.page.getByRole('button',{name:'已核对本人服务记录',exact:true}).waitFor();
-  const raceKey=await racing.page.evaluate(async()=>Object.keys(await self.fixtureReadSharedStorage()).find(key=>key.startsWith('jg_title_optimize_result_cache:')));
+  const raceKey=await racing.page.evaluate(async()=>Object.keys(await self.fixtureReadSharedStorage()).find(key=>key.startsWith('xg_title_optimize_result_cache:')));
   const oldClaim=await racing.page.locator('[data-title-action="ack-preview"]').getAttribute('data-request-id'),newClaim='title-preview-new-cooperative-panel-claim';
   await racing.page.evaluate(()=>self.fixtureHoldCache=true);
   await racing.page.getByRole('button',{name:'已核对本人服务记录',exact:true}).click();
   await racing.page.waitForFunction(()=>self.fixtureCacheSaveWaiting&&self.fixtureCacheHolds.length===1);
   const writer=await racing.context.newPage(),writerErrors=[];writer.on('pageerror',error=>writerErrors.push(error.message));
   await writer.goto(origin+'/app.html?panel=title-fixture');await writer.getByText('模拟原标题 1',{exact:true}).first().waitFor();
-  await writer.evaluate(({key,id,requestId})=>{
+  const lock='personal-tk-title-cache:'+raceKey.replace(/^xg_/,'jg_');
+  await writer.evaluate(({key,id,requestId,lock})=>{
     self.fixtureWriterEntered=false;self.fixtureWriterFinished=false;
-    self.fixtureWriterPromise=navigator.locks.request('personal-tk-title-cache:'+key,async()=>{
+    self.fixtureWriterPromise=navigator.locks.request(lock,async()=>{
       self.fixtureWriterEntered=true;
       const platform=await import('/platform.js'),data=(await platform.readLocal([key]))[key];
       self.fixtureWriterObservedClaim=data.items[id].previewRequestId??null;
       await platform.saveLocal({[key]:{...data,items:{...data.items,[id]:{...data.items[id],status:'stale',previewRequestId:requestId,error:'A new actual pending request'}}}});
       self.fixtureWriterFinished=true;
     });
-  },{key:raceKey,id:ids[0],requestId:newClaim});
-  await writer.waitForFunction(async key=>(await navigator.locks.query()).pending.some(lock=>lock.name==='personal-tk-title-cache:'+key),raceKey);
+  },{key:raceKey,id:ids[0],requestId:newClaim,lock});
+  await writer.waitForFunction(async name=>(await navigator.locks.query()).pending.some(lock=>lock.name===name),lock);
   assert.equal(await writer.evaluate(()=>self.fixtureWriterEntered),false,'same-origin new claim must wait while the real app ACK is inside saveLocal');
-  const held=await racing.page.evaluate(async key=>(await navigator.locks.query()).held.filter(lock=>lock.name==='personal-tk-title-cache:'+key).length,raceKey);
+  const held=await racing.page.evaluate(async name=>(await navigator.locks.query()).held.filter(lock=>lock.name===name).length,lock);
   assert.equal(held,1);
   await racing.page.evaluate(()=>{self.fixtureHoldCache=false;self.fixtureCacheHolds.splice(0).forEach(resolve=>resolve());});
   await racing.page.waitForFunction(()=>!document.querySelector('[data-title-action="ack-preview"]'));

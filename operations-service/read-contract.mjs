@@ -1,5 +1,5 @@
 // Public query parameters only. The output fields belong to the Xinggui sample.
-// Sources: https://vi.91jiguang.com/api/v1/{openapi.json,agent-guide.md}
+// Source references for parameter names: ../notes/operations-read-sample.md
 const integer=(minimum,maximum,initial)=>({type:'integer',minimum,maximum,default:initial});
 const flag=description=>({type:'boolean',description});
 const term=(maxLength,description)=>({type:'string',minLength:1,maxLength,description});

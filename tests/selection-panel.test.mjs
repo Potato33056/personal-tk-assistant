@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rankingUrl,rankingMessage,domesticImage,domesticUrl,domesticThumbnail} from '../src/selection-panel.js';
-import {validSelectionInput} from '../src/selection-sample.js';
+import {rankingPanel,domesticImage,domesticUrl,domesticThumbnail} from '../src/selection-panel.js';
+import {selectionPath,validSelectionInput} from '../src/selection-sample.js';
 
 test('175/176/179: local selection forwards only the expected fields of three fixture actions',()=>{
   const site={site:'TH'},item={...site,id:'demo-03'},favorite={...item,marked:true,revision:1};
@@ -14,13 +14,14 @@ test('175/176/179: local selection forwards only the expected fields of three fi
     assert.equal(validSelectionInput(path,site),false);
   for(const revision of [-1,null,'1',0.5,Number.MAX_SAFE_INTEGER+1])assert.equal(validSelectionInput('selection/favorite',{...favorite,revision}),false);
   assert.equal(validSelectionInput('selection/sources',{...item,id:'seller-99'}),false);
+  assert.equal(validSelectionInput('selection/sources',{...item,id:'seller-99'},true),true);
 });
 
-const origin='https://vi.91jiguang.com',image='https://images.example.invalid/photo.png?a=1&b=2#id';
+const image='https://images.example.invalid/photo.png?a=1&b=2#id';
 
 test('销量榜单只使用当前地区和内滚动参数，空值或非地区信息回退 TH',()=>{
   for(const [value,expected] of [['LOCAL-MX','MX'],['vn','VN'],['LOCAL-th','TH'],['','TH'],[null,'TH'],['GB&token=secret','TH']]){
-    assert.equal(rankingUrl(value),origin+'/embed/tiktok-selection?country='+expected+'&scroll=inner');
+    assert.equal(selectionPath(value),'/embed/tiktok-selection?country='+expected+'&scroll=inner');
   }
 });
 
@@ -36,18 +37,6 @@ test('同款查询仅传一张有效 HTTP(S) 图片，保留嵌套查询参数�
   }
 });
 
-test('榜单消息仅接受当前榜单 frame、正确来源与约定消息结构，拒绝登录和支付通道',()=>{
-  const source={},match={source:'jg-embed',type:'openDomesticMatch',imageUrl:image,title:'  手机壳 '};
-  const receive=(data,overrides={})=>rankingMessage({source,origin,data,...overrides},source);
-  assert.deepEqual(receive(match),{type:'match',image,title:'手机壳'});
-  for(const overrides of [{source:{}},{source:null},{origin:'null'},{origin:origin+'.invalid'},{origin:'http://vi.91jiguang.com'}]){
-    assert.equal(receive(match,overrides),null);
-  }
-  for(const data of [null,{},'openDomesticMatch',{...match,source:'other'},{...match,imageUrl:'data:text/html,test'},
-    {...match,type:'ready'},{...match,type:'auth-channel'},{...match,type:'openPayment'}]){
-    assert.equal(receive(data),null);
-  }
-  const resize=height=>receive({source:'jg-embed',type:'resize',height});
-  for(const height of [480,'52.2'])assert.deepEqual(resize(height),{type:'loaded'});
-  for(const height of [0,-1,'',null,NaN,Infinity,'Infinity',true,['1'],{}])assert.equal(resize(height),null);
+test('榜单初始化期间不渲染旧配置中的回退链接或框架',()=>{
+  assert.doesNotMatch(rankingPanel({fallbackUrl:'https://untrusted.invalid/'},String),/<iframe|href=|untrusted/i);
 });

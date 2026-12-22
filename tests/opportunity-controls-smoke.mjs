@@ -129,7 +129,7 @@ try{
   assert.ok(retainedCategory,'arrival of the opportunity list removed a pressed category button');
   await page.getByRole('heading',{name:'选择商机类目'}).waitFor({timeout:2500});
   await page.getByRole('button',{name:'完成',exact:true}).click();
-  await page.locator('[data-op-skip-repeat]').uncheck();assert.equal(await page.evaluate(()=>self.opControls.saved.jg_skip_submit_repeat),false);
+  await page.locator('[data-op-skip-repeat]').uncheck();assert.equal(await page.evaluate(()=>self.opControls.saved.xg_skip_submit_repeat),false);
   await page.locator('[data-action=opportunity-help]').click();await page.getByRole('button',{name:'知道了',exact:true}).click();
   assert.equal(await page.locator('[data-op-action=records]').isDisabled(),true);
   await page.evaluate(()=>self.opControls.holdCategories=true);

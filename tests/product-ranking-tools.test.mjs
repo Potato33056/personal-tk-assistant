@@ -91,7 +91,8 @@ test('original direct-link collection chunks by10 and stops after login, unknown
 
 test('1688 mode uses original speed worker limit and reports matches only after actual collection result',async()=>{
   const items=Array.from({length:8},(_,index)=>normalizeRankingRow(raw(index+1,index+1),index+1,'TH'));let active=0,max=0;
-  const result=await runRankingCollection({items,speed:2,context,collect:async options=>{assert.ok(options.image.endsWith('/thumb.png'));active++;max=Math.max(max,active);await new Promise(resolve=>setImmediate(resolve));active--;return {status:'success',matches:[{offerId:'1',url:'https://detail.1688.com/offer/1.html'}]};}});
+  for(const uploadConfirmed of [undefined,false,'true'])await assert.rejects(runRankingCollection({items,mode:'image_1688',uploadConfirmed,context,collect:()=>assert.fail('unconfirmed upload')}),/确认本次图搜/);
+  const result=await runRankingCollection({items,mode:'image_1688',uploadConfirmed:true,speed:2,context,collect:async options=>{assert.equal(options.uploadConfirmed,true);assert.ok(options.image.endsWith('/thumb.png'));active++;max=Math.max(max,active);await new Promise(resolve=>setImmediate(resolve));active--;return {status:'success',matches:[{offerId:'1',url:'https://detail.1688.com/offer/1.html'}]};}});
   assert.equal(max,2);assert.equal(result.rows.every(row=>row.status==='success'),true);assert.equal(result.rows[0].matches[0].offerId,'1');
 });
 

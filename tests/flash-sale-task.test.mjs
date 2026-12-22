@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {appendFlashSaleNameSuffix,flashSaleSplitRetry,loadFlashSaleOccupancy,planFlashSaleWindows,readFlashSaleOccupancy,runFlashSaleBatch} from '../src/flash-sale-task.js';
-import {defaultFlashSchedule,flashRenewWindow,flashScheduleReminder,mergeCreatedFlashPeriods,readFlashSchedule,shouldRefreshFlashSchedule} from '../src/flash-sale-schedule.js';
+import {defaultFlashSchedule,flashRenewWindow,flashScheduleKeys,storedFlashSchedule,flashScheduleReminder,mergeCreatedFlashPeriods,readFlashSchedule,shouldRefreshFlashSchedule} from '../src/flash-sale-schedule.js';
+
+test('keep a saved renewal in place and pause if a second record appears before the locked read',async()=>{
+  const keys=flashScheduleKeys({sellerId:'123',region:'TH'}),[current,legacy]=keys;
+  const data={},read=async()=>data;
+  assert.equal((await storedFlashSchedule(keys,read)).key,'xg-flash-sale-schedule:v1:123|TH');
+  data[legacy]={autoRenew:{enabled:true,config:{titlePrefix:'五月专场'}}};
+  assert.deepEqual(await storedFlashSchedule(keys,read),{key:legacy,stored:data[legacy]});
+  await assert.rejects(storedFlashSchedule(keys,read,current),/排期记录冲突/);
+  data[current]={autoRenew:{enabled:true}};
+  await assert.rejects(storedFlashSchedule(keys,read),/排期记录冲突/);
+  await assert.rejects(storedFlashSchedule(keys,read,legacy),/排期记录冲突/);
+});
 
 test('confirmed creation extends a refreshed list that has not returned the new activity yet',async()=>{
   const schedule=await readFlashSchedule(async(_page,status)=>({

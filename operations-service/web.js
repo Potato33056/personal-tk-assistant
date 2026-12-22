@@ -510,7 +510,7 @@ async function run(action, target) {
       if (result?.healthEnabled !== true) throw new Error('未确认健康统计已开启。');
       data.healthEnabled = true;
       healthGuide.hidden = true;
-      status.textContent = '健康统计已开启。请在商家后台的星轨插件中绑定或同步店铺。';
+      status.textContent = '健康统计已开启。请保持商家后台登录，已绑定的在用店铺将按权限自动同步。';
       return;
     }
     if (action === 'login') {

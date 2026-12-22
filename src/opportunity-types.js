@@ -1,4 +1,4 @@
-// TK 极光 3.2.2 /api/plugin/clf 的真实完整 op.list，核对于 2026-11-25。
+// 本地商机类型表取自归档的 3.2.2 op.list，核对于 2026-11-25。
 // token=0，无JWT/Cookie；54个地区逐项HTTP200。公开URL、日期、op.list SHA256见
 // .trellis/tasks/11-24-business-parity-audit/research/0.2.37-opportunity-config.json。
 const marketsWithTabFilter = new Set([

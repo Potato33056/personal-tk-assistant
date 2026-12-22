@@ -68,7 +68,8 @@ try{
   const tools=page.locator('[data-page-tool]'),cache=page.locator('#cache-settings'),save=page.locator('button[form=product-fetch-settings]');
   await snap('light');
   await jump('基础设置');
-  assert.equal(await page.locator('.settings-original-fields input:disabled').count(),6);
+  assert.equal(await page.locator('.settings-original-fields, [name=productDataLoadMode], [name=submitVerifyMode], [name=shopHealthEnabled]').count(),0);
+  assert.equal(await page.locator('#product-fetch-settings input:enabled').count(),3);
   await count.fill('2.5');
   await jump('AI 模型');
   await model.fill('draft-model');
@@ -122,11 +123,13 @@ try{
   await cache.getByRole('button',{name:'取消全选',exact:true}).click();
   await page.evaluate(()=>{
     settingsLocal['jg_title_optimize_result_cache:settings']={version:1,cacheScope:'settings',items:{old:{optimizedTitle:'stale'},pending:{previewRequestId:'keep'}}};
+    settingsLocal['xg_title_optimize_result_cache:new']={version:1,cacheScope:'new',items:{old:{optimizedTitle:'stale'},pending:{applyRequestId:'keep'}}};
   });
   await cache.locator('input[value=product]').check();
   await cache.locator('[type=submit]').click();
   await page.waitForFunction(()=>!document.querySelector('#cache-settings input:checked'));
   assert.deepEqual(await page.evaluate(()=>settingsLocal['jg_title_optimize_result_cache:settings'].items),{pending:{previewRequestId:'keep'}});
+  assert.deepEqual(await page.evaluate(()=>settingsLocal['xg_title_optimize_result_cache:new'].items),{pending:{applyRequestId:'keep'}});
   await page.locator('[data-nav=workbench-publish]').click();
   await page.locator('[data-wb-action=settings]').click();
   await page.locator('[data-wb-action=ai-settings]').click();

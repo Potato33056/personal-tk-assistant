@@ -2,7 +2,8 @@ import {resolveOpportunityType} from './opportunity-model.js';
 
 export const OPPORTUNITY_RELATION_PATH='/v1/product/oc/seller_product_opportunity/relate';
 export const OPPORTUNITY_RELATION_BATCH_SIZE=5;
-export const OPPORTUNITY_SKIP_REPEAT_KEY='jg_skip_submit_repeat';
+export const OPPORTUNITY_SKIP_REPEAT_KEY='xg_skip_submit_repeat';
+export const OPPORTUNITY_ID_PREFIXES=['xg_submit_records:','jg_submit_records:'];
 export const OPPORTUNITY_CATEGORY_LIMIT_KEY='opportunityCategoryLimit';
 export const OPPORTUNITY_CATEGORY_LIMIT_DEFAULT=100;
 export const OPPORTUNITY_RECORD_TTL=604800000;
@@ -49,7 +50,7 @@ export function groupOpportunityProducts(products){
 // Original per-opportunity metadata is distinct from product-ID deduplication and the author's cloud click history.
 export function opportunitySubmissionStorageKeys(scope){
   const key=JSON.stringify([scope.origin,scope.region,scope.sellerId]);
-  return {records:`product_opportunity_submit_records:${key}`,submittedIds:`jg_submit_records:${key}`};
+  return {records:`product_opportunity_submit_records:${key}`,submittedIds:OPPORTUNITY_ID_PREFIXES[0]+key,legacyIds:OPPORTUNITY_ID_PREFIXES[1]+key};
 }
 export function recentOpportunitySubmissionRecords(records={},now=Date.now()){
   return Object.fromEntries(Object.entries(records).filter(([,record])=>record&&now-record.submit_time<OPPORTUNITY_RECORD_TTL));
@@ -73,13 +74,23 @@ async function updateStorage(storage,key,update){
   storageQueues.set(key,next);
   try{return await next;}finally{if(storageQueues.get(key)===next)storageQueues.delete(key);}
 }
+function checkedSubmissionIds(records={}){
+  if(!records||typeof records!=='object'||Array.isArray(records)||
+      Object.values(records).some(ids=>!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!id.trim())))
+    throw new Error('本机提报去重记录格式异常，已暂停提报，请先核对历史记录。');
+  return records;
+}
 export async function readOpportunitySubmissionState(scope,storage=globalThis.chrome.storage.local){
-  const keys=opportunitySubmissionStorageKeys(scope),data=await storage.get([...Object.values(keys),OPPORTUNITY_SKIP_REPEAT_KEY]);
-  return {skipRepeat:data[OPPORTUNITY_SKIP_REPEAT_KEY]??true,submittedIds:data[keys.submittedIds]??{},
+  const keys=opportunitySubmissionStorageKeys(scope),data=await storage.get([...Object.values(keys),OPPORTUNITY_SKIP_REPEAT_KEY,'jg_skip_submit_repeat']);
+  // Both generations count toward deduplication. New submissions never rewrite the old ledger.
+  const submittedIds={...checkedSubmissionIds(data[keys.legacyIds])};
+  for(const [id,ids] of Object.entries(checkedSubmissionIds(data[keys.submittedIds])))
+    submittedIds[id]=[...new Set([...(submittedIds[id]??[]),...ids])];
+  return {skipRepeat:data[OPPORTUNITY_SKIP_REPEAT_KEY]??data.jg_skip_submit_repeat??true,submittedIds,
     records:recentOpportunitySubmissionRecords(data[keys.records])};
 }
 export function saveOpportunitySubmittedIds(scope,clueId,ids,storage=globalThis.chrome.storage.local){
-  return updateStorage(storage,opportunitySubmissionStorageKeys(scope).submittedIds,records=>({...records,
+  return updateStorage(storage,opportunitySubmissionStorageKeys(scope).submittedIds,records=>({...checkedSubmissionIds(records),
     [clueId]:[...new Set([...(records[clueId]??[]),...ids])]}));
 }
 export function saveOpportunitySubmissionRecord(scope,record,storage=globalThis.chrome.storage.local){
@@ -251,7 +262,7 @@ export function renderOpportunityActions({selectedCount=0,selectedProductCount=0
     ${selectedProductCount?button('清空已选商品','clear-products',submissionRunning||collectionRunning?'disabled':''):''}
     ${submissionRunning?button('结束提报','stop-submit','class="primary"'):button(selectedProductCount?`提报已选商品 (${selectedProductCount})`:selectedCount?`提报选中商机 (${selectedCount})`:'一键提报全店商品','submit',`class="primary" ${pending||collectionRunning?'disabled':''}`)}
     ${collectionRunning?button('停止采集','stop-collect'):`<details class="opportunity-collect-menu"><summary ${submissionRunning?'aria-disabled="true" tabindex="-1"':''}>批量采集</summary><div class="opportunity-collect-options actions">${button('采集国内货源 (1688)','collect-1688',submissionRunning?'disabled':'')}${button('采集亚马逊货源 (Amazon)','collect-amazon',submissionRunning?'disabled':'')}</div></details>`}
-    ${button('提报记录','records','disabled title="原作者提报时间记录服务尚未接入"')}
+    ${button('提报记录','records','disabled title="本机记录近 7 天的提报结果，暂不支持云端历史查询"')}
     ${pending?button('已在商家后台核对','acknowledge'):''}`;
 }
 export function bindOpportunityActions(host,{onSubmit,onStopSubmission,onCollect,onStopCollection,onSkipRepeat,onAcknowledge,onChooseProducts,onClearProducts,onError=()=>{}}){
@@ -317,7 +328,8 @@ async function jsonResponse(response,label){
 }
 
 // Public third-party requests, intended for the background bridge with its existing URL/merchant checks.
-export async function searchDomesticCollectionProductsRaw({imageUrl,maxResults=1},{fetchImpl=globalThis.fetch,signal,imageToBase64=uploadBase64}={}){
+export async function searchDomesticCollectionProductsRaw({imageUrl,maxResults=1,uploadConfirmed},{fetchImpl=globalThis.fetch,signal,imageToBase64=uploadBase64}={}){
+  if(uploadConfirmed!==true)throw new Error('尚未确认将商品主图上传至第三方 www.temaishuju.com，未发送图片。');
   const base64=await imageToBase64(imageUrl,{fetchImpl,signal});
   const headers={'Content-Type':'application/x-www-form-urlencoded'};
   const uploaded=await jsonResponse(await fetchImpl(`${domesticSearchBase}/upload-image`,{method:'POST',headers,
@@ -327,7 +339,7 @@ export async function searchDomesticCollectionProductsRaw({imageUrl,maxResults=1
     body:`imageId=${uploaded.data.imageId}&page=1&size=${Math.max(maxResults,50)}`,signal}),'以图搜图');
   return data?.data?.list||[];
 }
-export async function searchOpportunityCollection({platform,imageUrl,maxResults=1},{fetchImpl=globalThis.fetch,signal,imageToBase64=uploadBase64}={}){
+export async function searchOpportunityCollection({platform,imageUrl,maxResults=1,uploadConfirmed},{fetchImpl=globalThis.fetch,signal,imageToBase64=uploadBase64}={}){
   if(platform==='amazon'){
     const response=await fetchImpl(AMAZON_STYLESNAP_PAGE,{signal});
     if(!response.ok)throw new Error(`获取 StyleSnap Token 失败（HTTP ${response.status}）`);
@@ -340,7 +352,7 @@ export async function searchOpportunityCollection({platform,imageUrl,maxResults=
     return normalizeAmazonCollectionProducts(data?.searchResults?.[0]?.bbxAsinMetadataList||[],maxResults);
   }
   if(platform==='1688'){
-    return normalizeDomesticCollectionProducts(await searchDomesticCollectionProductsRaw({imageUrl,maxResults},{fetchImpl,signal,imageToBase64}),maxResults);
+    return normalizeDomesticCollectionProducts(await searchDomesticCollectionProductsRaw({imageUrl,maxResults,uploadConfirmed},{fetchImpl,signal,imageToBase64}),maxResults);
   }
   throw new Error('无法识别采集货源。');
 }

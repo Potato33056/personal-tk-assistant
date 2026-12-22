@@ -10,8 +10,7 @@ main.operations.selection-embed {
 .operations .selection-intro, .operations .selection-tools, .operations .selection-actions {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
 }
-.operations .selection-intro { color: var(--muted); justify-content: space-between }
-.operations .selection-intro a { display: inline-flex; align-items: center; font-size: 13px }
+.operations .selection-intro { color: var(--muted) }
 .operations .selection-filters { padding: var(--web-pad) }
 .operations .selection-sites { display: flex; flex-wrap: wrap; gap: 8px }
 .operations .selection-sites label { display: grid; position: relative; min-width: 0 }
@@ -208,7 +207,7 @@ main.operations.selection-embed {
   .operations .selection-fields { grid-template-columns: repeat(2,minmax(0,1fr)) }
   .operations .selection-sites { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px }
   .operations .selection-sites span { gap: 4px; padding-inline: 0; font-size: 13px }
-  .operations .selection-sites span, .operations .selection-tools label, .operations .selection-intro a,
+  .operations .selection-sites span, .operations .selection-tools label,
   .operations .selection-fields :is(button,input), .operations .selection-results :is(button,select) { min-height: 44px }
   .operations .selection-sample [data-item-star] { min-width: 44px }
   .operations .selection-sources { padding: 12px }

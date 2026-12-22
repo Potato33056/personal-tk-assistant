@@ -50,7 +50,8 @@ export async function collectRankingRange({start=1,end=50,region,capture,readPag
   return {items,total,kind:capture.kind,kindLabel:rankingKindLabel(capture.kind),timeRange:rankingTimeRange(capture.body),capturedAt:capture.capturedAt};
 }
 
-export async function runRankingCollection({items,mode='image_1688',speed=2,gatherConfig={},runId=crypto.randomUUID(),context,collect,shouldStop=()=>false,isCurrent=()=>true,onProgress=()=>{}}){
+export async function runRankingCollection({items,mode,uploadConfirmed=false,speed=2,gatherConfig={},runId=crypto.randomUUID(),context,collect,shouldStop=()=>false,isCurrent=()=>true,onProgress=()=>{}}){
+  if(mode!=='miaoshou_link'&&(mode!=='image_1688'||uploadConfirmed!==true))throw new Error('请先确认本次图搜的图片上传去向。');
   const task={mode,stage:'running',rows:items.map(item=>({productId:item.productId,rank:item.rank,title:item.productName,image:rankingSearchImage(item),productUrl:item.productUrl,status:'pending'}))};
   let stop=false,reason='';
   const update=()=>onProgress({...task,rows:task.rows.map(row=>({...row}))});
@@ -62,7 +63,7 @@ export async function runRankingCollection({items,mode='image_1688',speed=2,gath
   if(mode==='image_1688'){
     let cursor=0;
     const worker=async()=>{while(active()){const index=cursor++;if(index>=task.rows.length)return;task.rows[index].status='running';update();let result;
-      try{result=await collect({mode,runId,image:task.rows[index].image,gatherConfig,expected:context});}catch(error){result={status:error.outcomeUnknown===false||error.requestNotSent?'failed':'unknown',message:error.message,code:error.code,stop:error.scopeChanged===true};}
+      try{result=await collect({mode,runId,uploadConfirmed,image:task.rows[index].image,gatherConfig,expected:context});}catch(error){result={status:error.outcomeUnknown===false||error.requestNotSent?'failed':'unknown',message:error.message,code:error.code,stop:error.scopeChanged===true};}
       apply([index],result);
     }};
     await Promise.all(Array.from({length:Math.min(3,Math.max(1,Number(speed)||1),task.rows.length)},worker));
@@ -112,11 +113,20 @@ export function mountProductRankingTools(host,{bridge,isCurrent=()=>true,onBusy=
       if(bridge.download)await bridge.download(blob,filename);else{const anchor=document.createElement('a'),url=URL.createObjectURL(blob);anchor.href=url;anchor.download=filename;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}message='已导出 '+result.items.length+' 个商品';
     }catch(error){message=error.message;}finally{busy='';onBusy(false);render();}}
   function showDialog(){commitRange();dialog.setAttribute('aria-label','选择采集方式');dialog.innerHTML=`<header><h3>选择采集方式</h3><button type="button" class="native-dialog-close" tabindex="-1" aria-label="关闭" data-ranking-action="close-dialog">×</button></header><div class="tk-ranking-options"><button type="button" autofocus data-ranking-mode="miaoshou_link" aria-pressed="${mode==='miaoshou_link'}">妙手采集 TikTok 商品链接</button><button type="button" data-ranking-mode="image_1688" aria-pressed="${mode==='image_1688'}">1688 图搜同款</button></div>
-      <p>${mode==='image_1688'?'用商品主图在 1688 找同款货源，采集到妙手采集箱，可逐个对比图片':'直接把榜单商品链接提交到妙手采集箱，采集原商品的标题、图片和 SKU'}</p>
+      <p>${mode==='image_1688'?'确认后，星轨会把本次范围内的商品主图上传到第三方 www.temaishuju.com 搜索 1688 同款，并将匹配结果提交到妙手采集箱。':'直接把榜单商品链接提交到妙手采集箱，采集原商品的标题、图片和 SKU'}</p>
       ${mode==='image_1688'?`<div class="native-dialog-grid tk-ranking-gather-grid"><label>每图同款<input type="number" min="1" max="20" data-ranking-count value="${gather.imageGatherCount}"></label><label>最低价格（¥）<input type="number" min="0" placeholder="不限" data-ranking-price-min value="${gather.priceMin||''}"></label><label>最高价格（¥）<input type="number" min="0" placeholder="不限" data-ranking-price-max value="${gather.priceMax||''}"></label></div><h4>速度</h4><div class="tk-ranking-speed">${[['正常',1],['快速',2],['加速',3]].map(([label,value])=>`<button type="button" data-ranking-speed="${value}" aria-pressed="${speed===value}">${label}</button>`).join('')}</div>`:''}
-      <footer><span>将采集第 ${range.start}-${range.end} 名，共 ${range.end-range.start+1} 个商品</span><button type="button" data-ranking-action="cancel">取消</button><button type="button" class="native-dialog-primary" data-ranking-action="start">开始采集</button></footer>`;nativeDialogLayout(dialog);if(!dialog.open)dialog.showModal();}
+      <footer><span>将采集第 ${range.start}-${range.end} 名，最多 ${range.end-range.start+1} 个商品</span><button type="button" data-ranking-action="cancel">取消</button><button type="button" class="native-dialog-primary" data-ranking-action="start" data-confirm-mode="${mode}">${mode==='image_1688'?'确认上传并采集':'开始采集'}</button></footer>`;nativeDialogLayout(dialog);if(!dialog.open)dialog.showModal();}
   function showLogin(){dialog.setAttribute('aria-label','请先登录妙手ERP');dialog.innerHTML='<header><h3>请先登录妙手ERP</h3><button type="button" class="native-dialog-close" tabindex="-1" aria-label="关闭" data-ranking-action="close-dialog">×</button></header><p>采集需要在当前浏览器登录妙手ERP，登录后重新开始采集即可。</p><footer><button type="button" autofocus data-ranking-action="cancel">取消</button><button type="button" class="native-dialog-primary" data-ranking-action="login">去登录</button></footer>';nativeDialogLayout(dialog);if(!dialog.open)dialog.showModal();}
-  async function start(){if(busy)return;dialog.close();stopped=false;busy='gather';onBusy(true);message='';task={mode,stage:'loading',rows:[]};render();try{const result=await fetchRows();task=await runRankingCollection({items:result.items,context:result.context,mode,speed,gatherConfig:gather,collect:bridge.collect,shouldStop:()=>stopped,isCurrent:active,onProgress:value=>{task=value;render();}});}catch(error){message=error.message;task={...task,stage:'done',message:error.message};}finally{busy='';onBusy(false);render();if(active()&&task?.loginRequired)showLogin();}}
+  async function start(confirmedMode){
+    if(busy||task||state?.pending||!dialog.open||confirmedMode!==mode)return;
+    dialog.close();stopped=false;busy='gather';onBusy(true);message='';task={mode,stage:'loading',rows:[]};render();
+    try{
+      const result=await fetchRows();
+      task=await runRankingCollection({items:result.items,context:result.context,mode:confirmedMode,uploadConfirmed:confirmedMode==='image_1688',
+        speed,gatherConfig:gather,collect:bridge.collect,shouldStop:()=>stopped,isCurrent:active,onProgress:value=>{task=value;render();}});
+    }catch(error){message=error.message;task={...task,stage:'done',message:error.message};}
+    finally{busy='';onBusy(false);render();if(active()&&task?.loginRequired)showLogin();}
+  }
   host.addEventListener('click',async event=>{const target=event.target.closest('button');if(!target)return;
     if(target.hasAttribute('data-ranking-image')){
       const url=safeUrl(target.dataset.rankingImage);
@@ -130,7 +140,7 @@ export function mountProductRankingTools(host,{bridge,isCurrent=()=>true,onBusy=
     if(target.dataset.rankingMode){mode=target.dataset.rankingMode;void savePreferences({mode});showDialog();}
     if(target.dataset.rankingSpeed){speed=Number(target.dataset.rankingSpeed);void savePreferences({speed});showDialog();}
     const action=target.dataset.rankingAction;
-    if(action==='export')await exportRows();if(action==='collect'){if(task){minimized=false;renderProgress();}else showDialog();}if(action==='cancel'||action==='close-dialog')dialog.close();if(action==='start')await start();
+    if(action==='export')await exportRows();if(action==='collect'){if(task){minimized=false;renderProgress();}else showDialog();}if(action==='cancel'||action==='close-dialog')dialog.close();if(action==='start')await start(target.dataset.confirmMode);
     if(action==='login'){dialog.close();window.open('https://erp.91miaoshou.com','_blank','noopener,noreferrer');}
     if(action==='stop'){stopped=true;task.message='停止中...';renderProgress();}if(action==='minimize'){minimized=!minimized;renderProgress();}if(action==='close-progress'&&!busy&&!task?.pending){task=null;render();}
     if(action==='ack'&&!busy&&bridge.ackPending){try{await bridge.ackPending({expected:state.context,pendingToken:JSON.stringify(task.pending)});task.pending=null;state.pending=null;await refresh();}catch(error){message=error.message;await refresh();}}

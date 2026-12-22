@@ -53,7 +53,7 @@ export function merchantApiOrigin({region, local}) {
   const europe = OMNIA_REGIONS;
   const other = 'US JP MY VN PH SG TH ID SA BR MX'.split(' ');
   if (!europe.includes(region) && !other.includes(region)) {
-    const message='当前店铺地区不在原版商品接口支持范围内。';
+    const message='当前店铺地区尚不支持读取商品。';
     throw Object.assign(new Error(message), {productReadMessage:message});
   }
   if (region === 'ID') return 'https://seller-id.tokopedia.com';

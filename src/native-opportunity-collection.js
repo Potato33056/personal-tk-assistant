@@ -4,11 +4,13 @@ export function pickNativeOpportunityCollection(list,settings={}){
   const config={...NATIVE_OPPORTUNITY_GATHER_DEFAULTS,...settings};
   return list.slice(0,config.imageGatherCount).filter(item=>config.priceMin?Number(item.priceInfo.price)>=config.priceMin:!config.priceMax||Number(item.priceInfo.price)<=config.priceMax);
 }
-export async function collectNativeOpportunitySimilar({image,target},bound,{storage,readAccount,searchRaw,sync,acknowledge}={}){
+export async function collectNativeOpportunitySimilar({image,uploadConfirmed},bound,{storage,readAccount,searchRaw,sync,acknowledge}={}){
+  if(uploadConfirmed!==true)throw Object.assign(new Error('请先确认主图上传去向。'),{requestNotSent:true});
   await bound.verifyCurrent();
   const settings={...NATIVE_OPPORTUNITY_GATHER_DEFAULTS,...(await storage.get('tk-gather-config'))['tk-gather-config']};
   await readAccount({assertCurrent:bound.verifyCurrent,signal:AbortSignal.timeout(120000)});
-  const raw=await searchRaw({imageUrl:image,maxResults:settings.imageGatherCount},{signal:AbortSignal.timeout(120000)});await bound.verifyCurrent();
+  await bound.verifyCurrent();
+  const raw=await searchRaw({imageUrl:image,maxResults:settings.imageGatherCount,uploadConfirmed},{signal:AbortSignal.timeout(120000)});await bound.verifyCurrent();
   const matches=pickNativeOpportunityCollection(raw,settings);
   if(!matches.length)return {status:'empty',message:'价格不符合'};
   const result=await sync({expected:bound.context,urls:matches.map(item=>item.promotionURL),runId:crypto.randomUUID()},bound.verifyCurrent);

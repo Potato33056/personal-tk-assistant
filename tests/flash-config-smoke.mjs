@@ -18,7 +18,7 @@ const platform=`export const isExtension=false;
     const now=Math.floor(Date.now()/1000);
     self.controlCalls.saved['jg-flash-sale-schedule:v1:1234567890123456789|TH']={remindEnabled:true,
       snapshot:{syncedAt:now,intervals:[[now-3600,now+1800],[now+3600,now+7200]]},
-      autoRenew:{enabled:true,lastResult:'failed',lastAttemptAt:now-300,lastMessage:'离线模拟平台拒绝',config:{hours:4}}};
+      autoRenew:{enabled:true,lastResult:'failed',lastAttemptAt:now-300,lastMessage:'离线模拟平台拒绝',config:{hours:4,titlePrefix:'五月专场'}}};
   }
   if(controls)self.open=url=>{self.controlCalls.popups.push(url);return null;};
   export const readFlashSaleProducts=async(_page,_expected,_epoch,_categoryId,options)=>{
@@ -192,6 +192,7 @@ try{
   await page.getByRole('button',{name:'秒杀排期',exact:true}).click();
   await page.getByText(/进行中 1 场/).waitFor();
   const renew=page.locator('#flash-auto-renew-form');
+  assert.equal(await renew.locator('[name=prefix]').inputValue(),'星轨秒杀');
   assert.equal(await renew.locator('[name=renewDays]').inputValue(),'2');
   assert.equal(await renew.locator('[name=beforeHours]').inputValue(),'24');
   assert.equal(await renew.locator('[name=scope]').inputValue(),'selected');
@@ -209,7 +210,7 @@ try{
   await progress.getByText(/已创建 1/).waitFor();
   assert.equal(await page.evaluate(()=>self.controlCalls.creates.length),1);
   await page.waitForFunction(()=>{
-    const store=self.controlCalls.saved['jg-flash-sale-schedule:v1:1234567890123456789|TH'];
+    const store=self.controlCalls.saved['xg-flash-sale-schedule:v1:1234567890123456789|TH'];
     const [created]=self.controlCalls.creates;
     return store?.autoRenew?.lastResult==='ok'&&store.snapshot.intervals.some(([start,end])=>start<=created.start&&end>=created.end);
   });
@@ -218,6 +219,7 @@ try{
   await page.goto(origin+'/app.html?view=flashsales&controls=1&reminder=1');
   await page.getByText('已读取 3/3 件候选商品',{exact:true}).waitFor({state:'attached'});
   await page.getByRole('button',{name:'秒杀排期',exact:true}).click();
+  assert.equal(await renew.locator('[name=prefix]').inputValue(),'五月专场');
   await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
   await page.locator('[data-flash-select]').first().click();
   const reminder=page.locator('[data-flash-schedule-banner]');
@@ -225,6 +227,8 @@ try{
   await reminder.getByText('自动续没有成功：离线模拟平台拒绝',{exact:true}).waitFor();
   await reminder.getByRole('button',{name:'关闭提醒'}).click();
   await reminder.getByText(/自动续没有成功/).waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(()=>Object.keys(self.controlCalls.saved).filter(key=>key.includes('flash-sale-schedule:'))),
+    ['jg-flash-sale-schedule:v1:1234567890123456789|TH']);
   assert.equal(await page.evaluate(()=>self.controlCalls.creates.length),0);
   report.checks.push('schedule opens after loading without selecting a product; reminder shows the upcoming window and recent renewal failure');
   assert.deepEqual(errors,[]);assert.equal(report.realNetworkRequests,0);

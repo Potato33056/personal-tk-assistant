@@ -63,7 +63,7 @@ export function sourcePanel(form,{request,expired,preview}){
   });
   async function load(entry){
     const {row,button}=entry;
-    body.innerHTML='<p role="status">正在读取本机货源…</p>';
+    body.innerHTML='<p role="status">正在读取货源…</p>';
     try{
       const reply=await request('selection/sources',{site:row.site,id:row.id});
       if(!active(entry))return;
@@ -80,7 +80,7 @@ export function sourcePanel(form,{request,expired,preview}){
     }catch(err){
       if(!active(entry))return;
       if(err.status===401){dismiss();return expired();}
-      body.innerHTML='<p role="status">未读到完整的本机货源。</p><button type="button">重试</button>';
+      body.innerHTML='<p role="status">未读到完整的货源信息。</p><button type="button">重试</button>';
       const retry=body.querySelector('button');
       retry.addEventListener('click',()=>{
         close.focus({preventScroll:true});

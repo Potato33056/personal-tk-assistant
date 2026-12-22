@@ -74,12 +74,13 @@ export function installNativeOpportunityToolsBridge({bindMerchantTool,openWorksp
       if(options.action==='ack')return serial(nativeOpportunityPendingKey(bound.context),async()=>{const key=nativeOpportunityPendingKey(bound.context);if(scopeRuns.has(key)||collectRuns.has(key))throw notSent('提报或采集仍在进行，请先结束');const marker=await pending(bound.context);if(marker&&operationId(options.pendingToken)!==marker.operationId)throw notSent('核对记录已变化，请重新读取后核对');await bound.verifyCurrent();if(marker?.kind==='collect'){if(!acknowledgeCollection)throw notSent('妙手核对入口尚未接通');await acknowledgeCollection(marker.actualPending,bound);}await storage.remove(key);return null;});
       if(options.action==='stopCollect'){const run=collectRuns.get(nativeOpportunityPendingKey(bound.context));if(run?.source===sourceKey(bound.scope))run.stopped=true;return null;}
       if(options.action==='collect'){
+        if(options.uploadConfirmed!==true)throw notSent('请先确认主图上传去向。');
         if(!collectSimilar)throw notSent('妙手同款采集尚未接通');const key=nativeOpportunityPendingKey(bound.context);if(scopeRuns.has(key)||collectRuns.has(key))throw notSent('当前店铺正在提报或采集，请等待完成');
         const run={source:sourceKey(bound.scope),stopped:false};collectRuns.set(key,run);
         const check=async()=>{if(disposed||run.stopped)throw notSent('采集结束');await bound.verifyCurrent();if(run.stopped)throw notSent('采集结束');};
         try{const previous=await pending(bound.context);if(previous)return {status:'unknown',stop:true,pending:previous,message:'仍有结果待核对，请先核对当前操作'};
           const current=await snapshot(bound);if(!current.targets.some(target=>same(target,options.target))||!options.target.image)throw notSent('未找到当前商机商品图片');await check();
-          const result=await collectSimilar({image:options.target.image,target:options.target},{...bound,verifyCurrent:check,assertCurrent:check});
+          const result=await collectSimilar({image:options.target.image,target:options.target,uploadConfirmed:true},{...bound,verifyCurrent:check,assertCurrent:check});
           if(result?.pending){const marker={operationId:createId(),kind:'collect',actualPending:result.pending,target:options.target,expected:bound.context,startedAt:now(),message:result.message};await storage.set({[key]:marker});return {...result,pending:marker};}return result;
         }finally{if(collectRuns.get(key)===run)collectRuns.delete(key);}
       }

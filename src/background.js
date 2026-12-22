@@ -377,14 +377,14 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       const expected=message.options?.expected,explicit=new URL(before.url).searchParams.get('oec_seller_id');
       if(explicit&&explicit!==context.sellerId||expected&&(expected.sellerId!==context.sellerId||expected.region!==context.region||expected.origin!==context.origin))throw scopeError('店铺或地区已切换。');
       await assertPage();
-      const key=flashWriteKey(context),keywordKey='jg_flash_sale_end_title_keyword';
+      const key=flashWriteKey(context),keywordKey='xg_flash_sale_end_title_keyword';
       if(message.type==='FLASH_END_SAVE_KEYWORD'){
         if(typeof message.keyword!=='string'||message.keyword.length>30)throw new Error('标题关键词无效。');
         await chrome.storage.local.set({[keywordKey]:message.keyword});return null;
       }
       if(message.type==='FLASH_END_PENDING'){
-        const values=await chrome.storage.local.get([key,keywordKey]);await assertPage();
-        return {context,pending:values[key]??null,keyword:values[keywordKey]};
+        const values=await chrome.storage.local.get([key,keywordKey,'jg_flash_sale_end_title_keyword']);await assertPage();
+        return {context,pending:values[key]??null,keyword:values[keywordKey]??values.jg_flash_sale_end_title_keyword};
       }
       if(message.type==='FLASH_END_ACK'){
         if(activeFlashWrites.has(key))throw new Error('请等待当前活动操作完成。');
@@ -536,6 +536,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         const operationsAccountSession=await readOperationsSession(chrome);
         return healthRead(page,message.options||{},operationsAccountSession?.credential||'');
       }
+      if(message.options?.platform==='1688'&&message.options.uploadConfirmed!==true)throw new Error('请先确认上传商品主图至第三方 www.temaishuju.com。');
       await healthPageQuery(page);
       const {url,assertCurrent:assertPage}=page;
       const expected=message.expected;

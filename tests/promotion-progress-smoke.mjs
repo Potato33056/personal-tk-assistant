@@ -26,13 +26,13 @@ try{
   const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(origin+'/fixture.html');await page.waitForFunction(()=>self.ready);
   assert.equal(await page.locator('#progress').isHidden(),true);
-  await page.evaluate(()=>self.update({isRunning:true,total:7,current:2,success:1,failed:1,currentActivityName:'极光秒杀-实际活动'}));
+  await page.evaluate(()=>self.update({isRunning:true,total:7,current:2,success:1,failed:1,currentActivityName:'星轨秒杀-实际活动'}));
   assert.equal(await page.locator('[data-promotion-progress-percent]').textContent(),'29%');
   assert.equal(await page.getByRole('button',{name:'停止',exact:true}).count(),1);assert.equal(await page.getByRole('button',{name:'重置',exact:true}).count(),0);
   await page.locator('#configuration').fill('25.5');await page.locator('#background').click();
   assert.equal(await page.locator('#configuration').inputValue(),'25.5');assert.equal(await page.evaluate(()=>self.backgroundClicks),1);
   assert.equal(await page.locator('dialog,[role="dialog"],[aria-modal="true"]').count(),0);
-  assert.equal(await page.getByText('当前: 极光秒杀-实际活动',{exact:true}).count(),1);
+  assert.equal(await page.getByText('当前: 星轨秒杀-实际活动',{exact:true}).count(),1);
   await page.getByRole('button',{name:'停止',exact:true}).click();assert.equal(await page.evaluate(()=>self.stops),1);
   report.checks.push('inline running source counters and percentage, exact Stop callback, and background configuration/list remain operable without a modal');
   await page.evaluate(()=>self.update({isRunning:false,total:7,current:2,success:1,failed:1,currentActivityName:'do not show after finish'}));

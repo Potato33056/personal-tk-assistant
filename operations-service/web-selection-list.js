@@ -4,7 +4,7 @@ import {sourceControl,sourcePanel} from './web-selection-sources.js';
 import {checkedFavorite,priceText,selectionFilter,selectionPage,selectionReading,selectionSheet,yuanText} from './web-selection-model.js';
 import {saveCsv} from './web-export.js';
 
-const intro='本机模拟榜单 · 点「查询」读取本站样例，不会查询极光或消耗额度。';
+const intro='本机模拟榜单 · 点「查询」读取本站样例。';
 const number=n=>n==null?'—':n.toLocaleString('zh-CN');
 const field=(row,value)=>`<td data-measure="${row}">${value}</td>`;
 function rowMarkup(row,selected,blocked){
@@ -42,7 +42,7 @@ export function mountSelectionList(form,categories,applySort,{request,expired,pr
   at('.selection-hint').textContent='价格按本币筛选。人民币金额为示例，商品标题仅打开本机预览。';
   exportButton.title='星轨样表 CSV · 勾选后按已选商品导出，未勾选时导出筛选结果的所有页';
   if(owner){
-    at('.selection-intro p').textContent='自备选品清单 · 按站点、销量和涨量筛选。';
+    at('.selection-intro p').textContent='自备选品清单 · 按站点、销量和涨量筛选，点「国内同款」查看自备货源报价。';
     at('.selection-hint').textContent='价格按本币筛选。利润只使用清单中的人民币售价和总成本，缺少数据时留空。';
     exportButton.title='导出已选商品。未勾选时导出筛选结果的所有页。';
   }
@@ -127,7 +127,7 @@ export function mountSelectionList(form,categories,applySort,{request,expired,pr
     busy=true;form.setAttribute('aria-busy','true');
     run.disabled=reset.disabled=true;
     for(const input of form.querySelectorAll('[name=country],[data-item-star]'))input.disabled=true;
-    inform('正在核对本机收藏…');
+    inform('正在核对收藏…');
     try{
       const result=checkedFavorite(await request('selection/favorite',draft),draft);
       const {rows:data}=await list(draft.site);

@@ -1,5 +1,19 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-auto-six-1222"></a>
+
+## 2026-12-22 · 自动同步第六阶段，星轨自有入口与历史兼容
+
+第四、第五阶段已在广州独立工作树合并提交 `fcd05d5`。以下为第六阶段[本地模拟验收](ui-acceptance-checklist.md#ops-auto-six-1222)，[数据来源和限制](operations-inventory.md#ops-auto-six-1222)单列。未连接广州、比特或真实店，未改已交付的 0.2.118.35。
+
+- 插件销量榜单不再加载外站、处理旧嵌入消息或超时外跳。广州预设包只提供星轨运营中心选品页和商家榜操作指引。独立的本机清单只有在原有授权明确允许时才可嵌入。星轨选品使用当前账号自备清单和报价，未配置时不发清单查询。商家榜、店内销量和自备清单按各自来源展示。
+- 官网、更新、安装提示、功能介绍和首页引导改用星轨。保留管理员已配置的安装页，未提供时禁用。通用扩展忽略指向旧域的登录偏好、历史会话和网页授权，不删除原始记录。预设版仍校验固定入口和版本标记。
+- 星轨图片工作台承接六种模式。打开工具不发起生成，用户提交时才可能产生模型费用。视频、达人邀约数据和云素材没有自有来源，不恢复旧站请求。商家、ERP、国内同款、用户自配模型的既有权限和操作确认不变。
+- 按用户确认保留第三方图搜。商品机会单条或批量、原生商机及热卖榜的 1688 图搜会将商品主图上传至第三方 `www.temaishuju.com`。每次操作或每批开始前明确提示，取消后不上传，不记住上一次同意。商品机会结果保存在当前浏览器配置，原生商机和热卖榜会将匹配结果提交到妙手采集箱。直接找同款与妙手直链仍走各自原路径。登录不会触发图搜。
+- 新建活动默认「星轨秒杀」或「星轨折扣」。历史名称、自填关键词和未决任务不改写。批量结束按当前明确条件执行，不自动扩展到新旧两个前缀。旧排期、标题历史和商品设置保留原记录，商机合并读取两代去重记录。登录不执行提报、续场、结束活动或 AI 写入。
+
+实现前核对 [Chrome 扩展示例](https://github.com/GoogleChrome/chrome-extensions-samples/blob/main/functional-samples/tutorial.quick-api-reference/sw-omnibox.js)、[VS Code 产品配置](https://github.com/microsoft/vscode/blob/main/product.json)、[Zustand 持久化迁移](https://github.com/pmndrs/zustand/blob/main/src/middleware/persist.ts)和 [uBlock Origin 存储](https://github.com/gorhill/uBlock/blob/master/src/js/storage.js)。沿用现有星轨页面、消息通道和浏览器存储，不增加运行依赖、配置或官方 API。
+
 <a id="ops-auto-five-1222"></a>
 
 ## 2026-12-22 · 自动同步第五阶段，商品经营与关联资料

@@ -8,7 +8,7 @@ const countries = [
 ];
 const toggles = [['favorite','我的收藏'], ['whiteLabel','潜力白牌'], ['inStock','国内有货']];
 const sortable = [['price','售价'], ['sales','销量'], ['growth','近期涨量'], ['rating','评分'], ['comments','评论']];
-const pending = '选品榜待接入。可填写筛选条件，当前不会发送查询。';
+const pending = '当前账号尚未配置自备选品清单。可填写筛选条件，当前不会发送查询。';
 
 function sortHeading([key,label]) {
   if (key === 'growth') return `<th scope="col">
@@ -21,17 +21,16 @@ function sortHeading([key,label]) {
 }
 
 export function selectionMarkup() {
-  return `<form class="selection-page" data-selection data-selection-form autocomplete="off" aria-label="截流选品">
+  return `<form class="selection-page" data-selection data-selection-form autocomplete="off" aria-label="星轨选品">
     <div class="selection-intro">
-      <p>按国家和类目筛选 TikTok 爆品，一键匹配国内货源。</p>
-      <a href="https://vi.91jiguang.com/tk/selection" target="_blank" rel="noopener noreferrer">前往极光截流选品 ↗</a>
+      <p>按站点和类目筛选自备清单，查看对应的国内货源报价。</p>
     </div>
     <section class="ops-panel selection-filters" aria-label="选品筛选">
       <div class="selection-sites" role="radiogroup" aria-label="站点">
         ${countries.map(([code,label])=>`<label><input type="radio" name="country" value="${code}"${code==='TH'?' checked':''}>
           <span>${label} <b>${code}</b></span></label>`).join('')}
       </div>
-      <p class="selection-hint">需要对应国家网络，点击商品标题可查看详情采集。</p>
+      <p class="selection-hint">商品和报价仅来自当前账号的清单，销量不代表全站排名。</p>
       <div class="selection-fields">
         <label>商品标题关键词<input type="search" name="keyword"></label>
         <label>店铺名称<input type="search" name="shop"></label>
@@ -62,7 +61,7 @@ export function selectionMarkup() {
         <button type="button" data-selection-export disabled title="暂无可勾选的商品">导出数据</button>
       </div>
       <div class="operations-scroll selection-scroll" tabindex="0" role="region" aria-label="选品表格">
-        <table aria-label="截流选品商品">
+        <table aria-label="星轨选品商品">
           <thead><tr>
             <th scope="col"><input type="checkbox" disabled aria-label="全选商品"></th>
             <th scope="col">商品信息</th><th scope="col">国内同款</th>
@@ -196,7 +195,7 @@ export function mountSelection(host,sample=null) {
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    status.textContent = '选品榜尚未接入，未发送查询。可前往极光截流选品查看。';
+    status.textContent = '当前账号尚未配置自备选品清单，未发送查询。';
   });
   form.addEventListener('reset', () => {
     applySort('sales', true);

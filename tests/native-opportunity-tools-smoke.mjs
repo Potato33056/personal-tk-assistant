@@ -3,7 +3,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
 const origin='http://127.0.0.1:4399';
-const source=await fs.readFile(path.resolve('../tk-aurora-analysis/project/common/chanceUtil__chance__dqPZU.js'),'utf8');
+const source=await fs.readFile(path.resolve(process.env.TK_AURORA_SOURCE_DIR||'../tk-aurora-analysis','project/common/chanceUtil__chance__dqPZU.js'),'utf8');
 const fixture=`<!doctype html><meta charset="utf-8"><main></main><aside></aside><script type="module">
 self.mod=await import('/native-opportunity-tools.js');self.ready=true;
 self.makeFixture=({count=21,keyword=false,hot=false,hold=false,precision=false,allRepeat=false}={})=>{
@@ -78,6 +78,22 @@ try{
   assert.equal(await page.locator('[data-native-op-number]').getAttribute('step'),'any');await page.locator('[data-native-op-action="settings"]').click();await page.locator('[data-native-op-setting="singleGather"]').check();await page.locator('[data-native-op-action="cancel-settings"]').click();assert.equal(await page.evaluate(()=>self.ui.state.config.singleGather),false);
   await page.locator('[data-native-op-action="settings"]').click();await page.locator('[data-native-op-setting="singleGather"]').check();await page.locator('[data-native-op-setting="count"]').fill('2.5');await page.locator('[data-native-op-setting="count"]').press('ArrowUp');assert.equal(await page.locator('[data-native-op-setting="count"]').inputValue(),'3.5');await page.locator('[data-native-op-setting="count"]').fill('2.5');await page.locator('[data-native-op-action="save-settings"]').click();await page.waitForFunction(()=>self.ui.state.config.singleGather);assert.equal(await page.locator('[data-native-op-row="collect"]').count(),1);assert.equal(await page.evaluate(()=>self.ui.state.config.count),2.5);
   await page.locator('[data-native-op-action="open-collect"]').click();assert.equal(await page.evaluate(()=>self.requests.at(-1).action),'openCollect');assert.equal(await page.evaluate(()=>self.requests.some(request=>['begin','collect'].includes(request.action))),false);
+  await page.evaluate(()=>document.querySelector('#native-entry').closest('tr').querySelector('td').insertAdjacentHTML('beforeend','<img src="/image/1.png">'));
+  const collect=page.locator('[data-native-op-row="collect"]');
+  for(const [approve,expected] of [[false,0],[true,1],[false,1]]){
+    const prompt=page.waitForEvent('dialog');
+    const click=collect.click();
+    const dialog=await prompt;
+    const text=dialog.message();
+    if(approve)await dialog.accept();else await dialog.dismiss();
+    await click;
+    assert.equal(dialog.type(),'confirm');
+    assert.match(text,/商品主图.*第三方 www\.temaishuju\.com.*1688.*商品链接.*妙手采集箱/);
+    const uploads=await page.evaluate(()=>self.requests.filter(item=>item.action==='collect'));
+    assert.equal(uploads.length,expected);
+    if(approve){assert.equal(uploads[0].uploadConfirmed,true);assert.equal(uploads[0].target.image,origin+'/image/1.png');}
+  }
+  report.checks.push('native row asks every time before sending a product image for 1688 search and links to ERP; cancelling sends no request');
   await page.evaluate(()=>{document.querySelector('#GEC-main').insertAdjacentHTML('beforeend','<div id="rank-header" class="text-neutral-text1">商品卡片排名</div>');});await page.waitForFunction(()=>!document.querySelector('[data-native-op-action="start"]'));assert.equal(await page.locator('[data-native-op-number]').isDisabled(),true);
   await page.evaluate(()=>{document.querySelector('#rank-header').remove();history.replaceState(null,'','/product-supply/business-opportunity/list');});await page.waitForFunction(()=>document.querySelector('[data-native-op-action="start"]')&&document.querySelector('[data-native-op-toggle="precision"]').disabled);assert.equal(await page.locator('[data-native-op-toggle="qps"]').isDisabled(),false);
   await page.evaluate(()=>{self.ui.destroy();history.replaceState(null,'','/product/opportunity');});report.checks.push('original toolbar/settings defaults, decimal+Arrow step, cancel/save, dynamic ranking/all-store restrictions and row controls; page collection only opens the main collection entry');

@@ -13,10 +13,20 @@ const response=payload=>({ok:true,status:200,text:JSON.stringify(payload)});
 const sourceClone=value=>JSON.parse(JSON.stringify(value));
 
 test('selection retains original numeric unstarted status and case-sensitive title inclusion',()=>{
-  const rows=[promotion(1),promotion(2,'其他活动'),promotion(3,'极光秒杀',2),promotion(4,'极光秒杀','3'),promotion(5,'prefix极光秒杀suffix')];
-  assert.deepEqual(flashSaleEndSelection(rows,{keyword:'极光秒杀'}).map(row=>row.id),['1','5']);
+  const rows=[promotion(1),promotion(2,'其他活动'),promotion(3,'星轨秒杀',2),promotion(4,'星轨秒杀','3'),promotion(5,'prefix星轨秒杀suffix')];
+  assert.deepEqual(flashSaleEndSelection(rows,{keyword:'星轨秒杀'}).map(row=>row.id),['1','5']);
   assert.deepEqual(flashSaleEndSelection(rows,{closeAll:true}).map(row=>row.id),['1','2','5']);
   assert.deepEqual(flashSaleEndSelection([promotion(6,'Aurora')],{keyword:'aurora'}),[]);
+});
+
+test('the new default cannot also end legacy or custom promotions, and empty input never implies close-all',()=>{
+  const rows=[promotion(1),promotion(2,'极光秒杀-旧活动'),promotion(3,'五一专场')];
+  const ids=options=>flashSaleEndSelection(rows,options).map(row=>row.id);
+  assert.equal(FLASH_END_DEFAULT_KEYWORD,'星轨秒杀');
+  assert.deepEqual(ids({keyword:FLASH_END_DEFAULT_KEYWORD}),['1']);
+  assert.deepEqual(ids({keyword:'极光秒杀'}),['2']);
+  assert.deepEqual(ids({keyword:'五一'}),['3']);
+  for(const options of [{},{keyword:' '},{keyword:''},{closeAll:'false'}])assert.deepEqual(ids(options),[]);
 });
 
 test('list pagination starts at index0 and stops only at empty page, total reached or stop',async()=>{
@@ -43,7 +53,7 @@ test('listing output agrees with the isolated original page helper and exact pag
 
 test('runner ends sequentially, sleeps200 between attempts and preserves original successful summary',async()=>{
   const order=[],waits=[],progress=[];
-  const result=await runFlashSaleEnd({keyword:'极光秒杀',list:async()=>({context,promotions:[promotion(1),promotion(2),promotion(3,'其他')],total:3}),
+  const result=await runFlashSaleEnd({keyword:'星轨秒杀',list:async()=>({context,promotions:[promotion(1),promotion(2),promotion(3,'其他')],total:3}),
     end:async({promotionId,expected})=>{assert.deepEqual(expected,context);order.push(promotionId);return {status:promotionId==='1'?'ended':'failed',message:'platform message'};},sleep:async ms=>waits.push(ms),onProgress:state=>progress.push(state)});
   assert.deepEqual(order,['1','2']);assert.deepEqual(waits,[200]);assert.equal(result.phase,'done');assert.equal(result.success,1);assert.equal(result.failed,1);
   assert.equal(result.summary,'共结束 2 个活动，成功 1，失败 1');assert.equal(progress[0].phase,'listing');assert.equal(progress.at(-1).phase,'done');
@@ -59,9 +69,9 @@ test('normal success and known-failure execution agrees with isolated original p
     _0x523be3:value=>{originalState=typeof value==='function'?value(originalState):value;},_0x29e202:async()=>rows,_0xd15926(){},
     _0x3933c4:{Message:{warning(){},error(message){throw new Error(message);}}},_0x5943fe:{sleep:async ms=>waits.push(ms)},
     _0x3aea6c:{getProductDataLoadMode:async()=>'basic',destroyPromotionAPI:async({promotion_id})=>{originalCalls.push(promotion_id);return {code:promotion_id==='1'?0:-1};}}},{timeout:1000});
-  await original({keyword:'极光秒杀'});
+  await original({keyword:'星轨秒杀'});
   const actualCalls=[],actualWaits=[];
-  const actual=await runFlashSaleEnd({keyword:'极光秒杀',list:async()=>({context,promotions:rows,total:3}),end:async({promotionId})=>{actualCalls.push(promotionId);return {status:promotionId==='1'?'ended':'failed'};},sleep:async ms=>actualWaits.push(ms)});
+  const actual=await runFlashSaleEnd({keyword:'星轨秒杀',list:async()=>({context,promotions:rows,total:3}),end:async({promotionId})=>{actualCalls.push(promotionId);return {status:promotionId==='1'?'ended':'failed'};},sleep:async ms=>actualWaits.push(ms)});
   assert.deepEqual(actualCalls,originalCalls);assert.deepEqual(actualWaits,waits);
   for(const key of ['phase','total','current','success','failed','summary'])assert.equal(actual[key],originalState[key]);
 });

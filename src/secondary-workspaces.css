@@ -148,20 +148,8 @@
 .resources-workspace .resource-section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: var(--xg-gap) }
 .resources-workspace .resource-section-head h2 { margin: 0 }
 .resources-workspace .resource-video > p { color: var(--muted); font-size: 14px; margin-bottom: var(--xg-gap) }
-.resources-workspace .resource-video-links { gap: 8px }
-.resources-workspace a, .pending-workspace .secondary-empty a {
-  display: inline-flex; align-items: center; gap: 4px; min-height: var(--xg-control-height); font-size: 14px; text-underline-offset: 3px;
-}
-.resources-workspace a::before, .pending-workspace .secondary-empty a::before {
-  content: ""; width: 14px; height: 14px; background: currentColor;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='M6 3H2v11h11v-4M7 9l7-7M9 2h5v5'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-.resources-workspace .resource-video-links a { padding: var(--xg-control-padding) 12px; border: 1px solid var(--control-line); border-radius: var(--radius); text-decoration: none }
-.resources-workspace .resource-video-links a:hover { border-color: var(--accent); background: var(--accent-wash) }
 .resources-workspace .resource-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--xg-gap) }
 .resources-workspace .resource-card { position: relative; display: flex; flex-direction: column; min-width: 0; gap: 8px; padding: var(--xg-gap); border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft) }
-.resources-workspace .resource-card a::after { content: ""; position: absolute; inset: 0 }
-.resources-workspace .resource-card:has(a:hover) { border-color: var(--accent) }
 .resources-workspace .resource-card h3 { font-size: 14px; font-weight: 650 }
 .resources-workspace .resource-description { flex: 1; color: var(--muted); font-size: 14px; line-height: 22px }
 .resources-workspace .resource-card-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 4px }
@@ -261,8 +249,6 @@ dialog.domestic-drawer[open] {
   .currency-workspace .currency-rate-list table { min-width: 330px }
   .resources-workspace .resource-grid { grid-template-columns: minmax(0, 1fr) }
   .resources-workspace .resource-card { padding: 16px }
-  .resources-workspace .resource-video-links { display: grid }
-  .resources-workspace .resource-video-links a { justify-content: center }
   .versions-workspace .version-card { padding: 0 }
   .versions-workspace .versions-context small { margin-inline-start: 0 }
   .versions-workspace :is(.version-card-head, .version-logs, .versions-context) { padding: 16px }
@@ -270,16 +256,12 @@ dialog.domestic-drawer[open] {
   .collection-workspace .collection-table .actions button,
   .health-workspace :is(.health-command-head .toolbar, .health-shop-head, .health-shop-actions) button,
   .currency-workspace :is(.currency-mode-tabs, .currency-history-head) button,
-  .resources-workspace :is(.resource-video-links a, .resource-card-actions button),
-  .resources-workspace a, .pending-workspace .secondary-empty a { min-height: 44px }
+  .resources-workspace .resource-card-actions button { min-height: 44px }
 }
 @media (pointer: coarse) {
   .secondary-workspace :is(button, input:not([type=checkbox], [type=radio]), select),
   .collection-workspace .collection-table .actions button,
   .health-workspace :is(.health-command-head .toolbar, .health-shop-head, .health-shop-actions) button,
   .currency-workspace :is(.currency-mode-tabs, .currency-history-head) button,
-  .resources-workspace :is(.resource-video-links a, .resource-card-actions button) { min-height: 44px }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .resources-workspace .resource-video-links a { transition: background-color 140ms, border-color 140ms }
+  .resources-workspace .resource-card-actions button { min-height: 44px }
 }

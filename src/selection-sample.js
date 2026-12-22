@@ -1,4 +1,5 @@
 import {sendBackgroundMessage} from './background-message-retry.js';
+import {normalizeOperationsOrigin,packagedOrigin} from './operations-model.js';
 
 const channel='OPERATIONS_SELECTION';
 const routes=new Map([['selection/list','list'],['selection/favorite','favorite'],['selection/sources','sources']]);
@@ -17,46 +18,71 @@ export function validSelectionInput(path,input,owner=false){
   return length===4&&typeof input.marked==='boolean'&&Number.isSafeInteger(input.revision)&&input.revision>=0;
 }
 
-// Keep the original live entry for all regular accounts. Only a signed-in
-// local service with an explicit source advertises this isolated frame.
-export function mountSampleRanking(host,url,standard){
+export function selectionPath(region){
+  const country=String(region||'').trim().replace(/^LOCAL-/i,'').toUpperCase();
+  return '/embed/tiktok-selection?country='+(/^[A-Z]{2}$/.test(country)?country:'TH')+'&scroll=inner';
+}
+
+// Only an explicitly enabled local list can open the credentialless frame.
+export function mountSampleRanking(host,region){
+  const status=host.querySelector('[role=status]');
+  const empty='暂无可用的选品清单。如需采集或导出热卖榜，请在已登录的商家后台打开商品热卖榜，使用星轨工具条。';
+  if(!globalThis.chrome?.runtime?.id){status.textContent=empty;return;}
   let disposed=false,teardown,changed=false;
   const active=()=>!disposed&&host.isConnected;
   const onChange=(changes,area)=>{
     if(area==='local'&&changes.operationsAccountSession)changed=true;
   };
   const begin=async()=>{
+    status.textContent='正在检查选品来源…';
     chrome.storage.onChanged.addListener(onChange);
-    const response=await sendBackgroundMessage({type:channel,action:'open'}).catch(()=>null);
-    chrome.storage.onChanged.removeListener(onChange);
-    if(!active())return;
-    if(changed||!response?.ok){
-      const status=host.querySelector('[role=status]');
+    try{
+      const response=await sendBackgroundMessage({type:channel,action:'open'});
+      if(!active())return;
+      if(changed||!response?.ok)throw new Error();
+      const session=response.data;
+      let origin=packagedOrigin;
+      if(session){
+        origin=normalizeOperationsOrigin(session.origin);
+        if(!session.selectionId||!['127.0.0.1','localhost','[::1]'].includes(new URL(origin).hostname))throw new Error();
+      }else if(!origin){
+        const profile=await sendBackgroundMessage({type:'OPERATIONS_CONNECTION'});
+        if(!active())return;
+        if(changed||!profile?.ok)throw new Error();
+        if(profile.data?.origin)origin=normalizeOperationsOrigin(profile.data.origin);
+      }
+      if(origin){
+        const link=document.createElement('a');
+        link.href=origin+'/tk/selection';
+        link.target='_blank';
+        link.rel='noopener noreferrer';
+        link.textContent='在运营中心打开 ↗';
+        status.after(link);
+      }
+      if(session)teardown=embed(host,selectionPath(region),{...session,origin});
+      else status.textContent=empty;
+    }catch{
+      if(!active())return;
       status.setAttribute('role','alert');
       status.textContent='未能确认当前登录，请重新打开销量榜单。';
-      return;
+    }finally{
+      chrome.storage.onChanged.removeListener(onChange);
     }
-    const session=response?.ok&&response.data;
-    if(!session?.selectionId){teardown=standard();return;}
-    teardown=embed(host,url,session);
   };
   void begin();
   return ()=>{disposed=true;chrome.storage.onChanged.removeListener(onChange);teardown?.();};
 }
 
-function embed(host,url,{origin,selectionId,owner=false}){
+function embed(host,path,{origin,selectionId,owner=false}){
   const status=host.querySelector('[role=status]');
   const frame=document.createElement('iframe');
-  frame.src=origin+url.pathname+url.search;
+  frame.src=origin+path;
   frame.title='销量榜单';
   frame.referrerPolicy='no-referrer';
   frame.setAttribute('credentialless','');
   // Submit events drive the shared form. HTTP form submission stays blocked
   // by the embedded document's form-action policy.
   frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads');
-  const link=host.querySelector('.ranking-panel-head a');
-  link.href=origin+'/tk/selection';
-  link.textContent='在运营中心打开 ↗';
   status.textContent=owner?'正在加载自备清单…':'正在加载本机模拟榜单…';
   let port,ended=false,last=0;
   const active=()=>!ended&&host.isConnected&&frame.isConnected;
@@ -71,6 +97,7 @@ function embed(host,url,{origin,selectionId,owner=false}){
     port?.close();
     frame.remove();
     if(message&&host.isConnected){
+      if(message===changed)host.querySelector('.ranking-panel-head a')?.remove();
       status.setAttribute('role','alert');
       status.textContent=message;
     }

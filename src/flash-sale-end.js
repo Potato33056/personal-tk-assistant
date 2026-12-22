@@ -1,12 +1,14 @@
 import {nativeDialogCSS,nativeDialogLayout} from './native-dialog-style.js';
-export const FLASH_END_DEFAULT_KEYWORD='极光秒杀';
+export const FLASH_END_DEFAULT_KEYWORD='星轨秒杀';
 const idle=()=>({phase:'idle',total:0,current:0,success:0,failed:0,unknown:0,currentActivityName:'',summary:'',results:[]});
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const sameContext=(a,b)=>a?.sellerId===b?.sellerId&&a?.region===b?.region&&a?.origin===b?.origin;
 
 export function flashSaleEndSelection(promotions,{keyword='',closeAll=false}={}){
   const unstarted=promotions.filter(promotion=>promotion.status===3);
-  return closeAll?unstarted:unstarted.filter(promotion=>typeof promotion.name==='string'&&promotion.name.includes(keyword));
+  if(closeAll===true)return unstarted;
+  if(typeof keyword!=='string'||!keyword.trim())return [];
+  return unstarted.filter(promotion=>typeof promotion.name==='string'&&promotion.name.includes(keyword));
 }
 
 export async function collectUnstartedFlashSales(list,{shouldStop=()=>false,isCurrent=()=>true}={}){
@@ -94,7 +96,7 @@ export function mountFlashSaleEnd(host,{bridge,isCurrent=()=>true,onBusy=()=>{}}
     if(running){stop();return;}
     if(!active()||!await refreshPending()||!active())return;
     const initial=String(keyword||FLASH_END_DEFAULT_KEYWORD).trim()||FLASH_END_DEFAULT_KEYWORD;
-    dialog.innerHTML=`<form><header><h3>批量结束秒杀活动</h3><button type="button" class="native-dialog-close" tabindex="-1" aria-label="关闭" data-flash-end-close>×</button></header><label>标题关键词<input type="text" name="keyword" autofocus aria-label="标题关键词" placeholder="例如：极光秒杀" maxlength="30" value="${esc(initial)}"></label>
+    dialog.innerHTML=`<form><header><h3>批量结束秒杀活动</h3><button type="button" class="native-dialog-close" tabindex="-1" aria-label="关闭" data-flash-end-close>×</button></header><label>标题关键词<input type="text" name="keyword" autofocus aria-label="标题关键词" placeholder="例如：星轨秒杀" maxlength="30" value="${esc(initial)}"></label>
       <label><input type="checkbox" name="closeAll">全部关闭</label><p class="native-dialog-warning" data-flash-end-note>仅终止未开始，并且活动标题中包含所填关键词的秒杀活动</p><p role="alert" data-flash-end-error></p><footer><button type="button" data-flash-end-cancel>取消</button><button type="submit" class="native-dialog-danger">确认结束</button></footer></form>`;
     nativeDialogLayout(dialog,{form:true});
     dialog.showModal();

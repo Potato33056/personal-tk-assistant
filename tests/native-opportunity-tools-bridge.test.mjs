@@ -80,16 +80,28 @@ test('Stop invalidates further Submit authorization; finish releases the whole-r
   assert.equal((await f.finish(token)).ok,true);await tick();assert.equal(f.state.lock,0);
 });
 
+test('原生商机旧消息和非布尔确认不能上传，确认仅限当前一条',async t=>{
+  const f=fixture(t);
+  for(const uploadConfirmed of [undefined,false,'true',1]){
+    const reply=await f.rpc({action:'collect',target,uploadConfirmed});
+    assert.equal(reply.ok,false);assert.equal(reply.requestNotSent,true);
+  }
+  assert.deepEqual(f.state.collected,[]);
+  assert.equal((await f.rpc({action:'collect',target,uploadConfirmed:true})).ok,true);
+  assert.equal((await f.rpc({action:'collect',target})).ok,false);
+  assert.deepEqual(f.state.collected,[{image:target.image,target,uploadConfirmed:true}]);
+});
+
 test('row collection uses the actual page image and durable ERP pending wrapper requires ERP acknowledgement',async t=>{
   const actualPending={operationId:'erp-upload',status:'unknown'};const f=fixture(t,{collectSimilar:async()=>({status:'unknown',pending:actualPending,message:'ERP response lost'})});
-  assert.equal((await f.rpc({action:'collect',target:{...target,image:'https://forged.example/x.png'}})).ok,false);
-  const result=await f.rpc({action:'collect',target});assert.equal(result.data.pending.kind,'collect');assert.deepEqual(result.data.pending.actualPending,actualPending);f.restart();
+  assert.equal((await f.rpc({action:'collect',uploadConfirmed:true,target:{...target,image:'https://forged.example/x.png'}})).ok,false);
+  const result=await f.rpc({action:'collect',target,uploadConfirmed:true});assert.equal(result.data.pending.kind,'collect');assert.deepEqual(result.data.pending.actualPending,actualPending);f.restart();
   const state=(await f.rpc({action:'state'})).data;assert.equal(state.pending.kind,'collect');await f.rpc({action:'ack',pendingToken:state.pending});assert.deepEqual(f.state.acks,[actualPending]);assert.equal(key in f.local,false);
 });
 
 test('row collector Stop is visible in the callback bound guard and no later ERP upload is authorized',async t=>{
   let started=false,release,uploads=0;const hold=new Promise(resolve=>release=resolve);const f=fixture(t,{collectSimilar:async(_input,bound)=>{started=true;await hold;await bound.verifyCurrent();uploads++;return {status:'synced',pending:null};}});
-  const work=f.rpc({action:'collect',target});while(!started)await tick();assert.equal((await f.rpc({action:'begin'})).ok,false);assert.equal((await f.rpc({action:'ack',pendingToken:{operationId:'old'}})).ok,false);
+  const work=f.rpc({action:'collect',target,uploadConfirmed:true});while(!started)await tick();assert.equal((await f.rpc({action:'begin'})).ok,false);assert.equal((await f.rpc({action:'ack',pendingToken:{operationId:'old'}})).ok,false);
   await f.rpc({action:'stopCollect'});release();const result=await work;assert.equal(result.ok,false);assert.equal(result.requestNotSent,true);assert.equal(uploads,0);assert.equal(key in f.local,false);
   const token=await f.begin();await f.finish(token);
 });

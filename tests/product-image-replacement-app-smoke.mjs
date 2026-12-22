@@ -16,7 +16,7 @@ try{
     self.replacementCalls=[];self.permissionCalls=[];self.fixtureRecords=[];self.fixturePending=null;self.fixtureUnknown=false;self.fixtureListeners=[];
     const product={product_id:id,product_name:'真实范围模拟商品',images:Array.from({length:9},(_,index)=>({uri:index?'main-original-'+index:'main-original',url_list:[`https://merchant-fixture.invalid/original-${index}.png`],width:800,height:800})),description:'',sale_regions:['ID'],skus:[{id:'100',base_price:{region:'ID',currency:'IDR',sale_price:'12500'},quantities:[{available_quantity:10}]}]};
     const schema={schema_context:{product_id:id,product_type_list:['ProductType_Normal']},components:[{id:'title_comp',value:JSON.stringify(product.product_name),control:{is_disabled:true}}]};
-    const stored={};
+    const stored={'jg-batch-prompt-template:v1:image':{mode:'replace',template:'已保存的模板',find:''}};
     self.chrome={storage:{local:{get:async keys=>Object.fromEntries([keys].flat().map(key=>[key,stored[key]])),
       set:async values=>Object.assign(stored,values),remove:async key=>delete stored[key]}},
       runtime:{id:'fixture',getManifest:()=>({version:'0.2.37'}),onMessage:{addListener(listener){self.fixtureListeners.push(listener);}},sendMessage:async message=>{
@@ -51,6 +51,7 @@ try{
   await page.locator('[data-action="open-image"]').click();
   await page.locator('[data-image-batch="batch-prompt"]:enabled').click();
   const prompts=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'统一修改提示词',exact:true})});
+  assert.equal(await prompts.locator('[name="template"]').inputValue(),'已保存的模板');
   await prompts.locator('[name="template"]').fill('海报😀｛商品ID｝');
   assert.equal(await prompts.locator('[data-prompt-length]').textContent(),`${[...('海报😀'+id)].length} 字`);
   await prompts.locator('[name="mode"]').selectOption('find');
@@ -60,6 +61,7 @@ try{
   await prompts.locator('[name="find"]').fill('模拟');
   await prompts.locator('[name="template"]').fill('商品😀');
   await prompts.getByRole('button',{name:'应用'}).click();
+  assert.deepEqual(await page.evaluate(async()=>Object.values(await chrome.storage.local.get(['jg-batch-prompt-template:v1:image','xg-batch-prompt-template:v1:image'])).map(value=>value.template)),['已保存的模板','商品😀']);
   assert.equal(await page.locator('[data-image-batch-prompt]').inputValue(),'真实范围商品😀商品');
   await page.locator('[data-image-batch="undo-prompt"]').click();
   assert.equal(await page.locator('[data-image-batch-prompt]').inputValue(),'真实范围模拟商品');

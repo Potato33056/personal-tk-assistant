@@ -65,11 +65,11 @@ try{
   const open=async()=>{await main().click();await dialog().waitFor();};
   const confirm=async()=>dialog().getByRole('button',{name:'确认结束',exact:true}).click();
   const setup=async options=>page.evaluate(options=>self.flashEndFixture.reset(options),options);
-  const row=(id,name='极光秒杀-'+id,status=3)=>({id:String(id),name,status});
+  const row=(id,name='星轨秒杀-'+id,status=3)=>({id:String(id),name,status});
   const snapshot=async name=>{await page.screenshot({path:'reports/'+name});report.screenshots.push(name);};
 
   await page.goto(route);await main().waitFor();await main().isEnabled();
-  await open();assert.equal(await dialog().getByRole('textbox',{name:'标题关键词'}).inputValue(),'极光秒杀');
+  await open();assert.equal(await dialog().getByRole('textbox',{name:'标题关键词'}).inputValue(),'星轨秒杀');
   assert.equal(await dialog().getByRole('textbox',{name:'标题关键词'}).getAttribute('maxlength'),'30');
   await snapshot('flash-sale-end-confirm-desktop.png');
   await dialog().getByLabel('全部关闭',{exact:true}).check();

@@ -39,9 +39,9 @@ export function createProductLoader({storedSession,local,request,now=Date.now,pa
     });
   }
 
-  function schedule({schedule,isSellerPage,mode,scope,cached,enabled,signal,readPage,pageSize,save,clear}) {
+  function schedule({schedule,isSellerPage,authorized,scope,cached,enabled,signal,readPage,pageSize,save,clear}) {
     let session;
-    return scheduleProductSync({schedule,isSellerPage,mode,scope,cached,enabled,signal,now,
+    return scheduleProductSync({schedule,isSellerPage,authorized,scope,cached,enabled,signal,now,
       async preflight(shop) {
         session={...await storedSession()};
         if(!session.credential||signal?.aborted||jobs.has(identity(session,shop)))return;
@@ -58,7 +58,7 @@ export function createProductLoader({storedSession,local,request,now=Date.now,pa
         return run(key,true,async stop=>{
           const cancelled=()=>stop.aborted||signal?.aborted;
           const assertPage=async()=>{
-            if(cancelled()||!await isSellerPage()||await mode()!=='vip'||!await enabled(site))stopped();
+            if(cancelled()||!await isSellerPage()||await authorized()!==true||!await enabled(site))stopped();
             const current=await scope();
             if(!sameSession(session,await storedSession())||!current||identity(session,current)!==key||cancelled())stopped();
           };

@@ -348,6 +348,8 @@ function publicPluginSite(value) {
   if(typeof value!=='string'||!/^https:\/\/[^/\s\\?#][^\s\\?#]*$/i.test(value))return '';
   try {
     const url=new URL(value);
+    // An old deployment may still point its installer at the retired site.
+    if(/(^|\.)91jiguang\.com\.*$/i.test(url.hostname))return '';
     return url.protocol==='https:' && !url.username && !url.password ? url.href : '';
   } catch {return '';}
 }

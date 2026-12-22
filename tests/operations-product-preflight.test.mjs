@@ -110,13 +110,13 @@ test('156: denying preflight still returns its reason on quota errors and cannot
   }
 });
 
-test('156: recheck the seller, mode, binding, feature and manual cache after a slow preflight',async()=>{
-  for(const field of ['seller','binding','region','origin','page','disabled','manual','mode','aborted','none']){
+test('156: recheck the seller, authorization, binding, feature and manual cache after a slow preflight',async()=>{
+  for(const field of ['seller','binding','region','origin','page','disabled','manual','authorization','aborted','none']){
     const site={...shop},reads=[],abort=new AbortController();
-    let active=true,enabled=true,mode='vip',cache;
+    let active=true,enabled=true,authorized=true,cache;
     await products.scheduleProductSync({
       schedule:(run,ms)=>{assert.equal(ms,60000);return run();},
-      signal:abort.signal,isSellerPage:async()=>active,mode:async()=>mode,scope:async()=>site,
+      signal:abort.signal,isSellerPage:async()=>active,authorized:async()=>authorized,scope:async()=>site,
       cached:async()=>cache,enabled:async()=>enabled,
       preflight:async()=>{
         if(field==='seller')site.sellerId='222';
@@ -126,7 +126,7 @@ test('156: recheck the seller, mode, binding, feature and manual cache after a s
         if(field==='page')active=false;
         if(field==='disabled')enabled=false;
         if(field==='manual')cache={complete:true,updatedAt:Date.now()};
-        if(field==='mode')mode='basic';
+        if(field==='authorization')authorized=false;
         if(field==='aborted')abort.abort();
         return {run:true,shop_id:shop.sellerId};
       },

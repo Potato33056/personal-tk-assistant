@@ -47,7 +47,7 @@ export async function checkCommerceSilent({control,context,origin,checkpoint,rep
       return {
         schedule:(fn,ms)=>new Promise(resolve=>setTimeout(async()=>{times.push(Date.now()-started);resolve(await fn());},ms)),
         isSellerPage:async()=>{const f=await frame();return f?.url===pageUrl&&f.documentId===doc;},
-        scope:async()=>site,mode:async()=>'vip',pageSize:50,
+        scope:async()=>site,authorized:async()=>true,pageSize:50,
         enabled:async()=>(await request(session,'product-flags')).product_auto_sync_enabled,
         cached:async()=>saved[site.region],
         save:async(shop,value)=>{saved[shop.region]=value;},

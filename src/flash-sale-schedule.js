@@ -1,6 +1,12 @@
 // Aurora v3.3.2: i77KL (schedule, reminder, capacity) and 4xxQ8 (activity reads).
 const seconds=value=>Math.floor(Number(value)>1e12?Number(value)/1000:Number(value));
-export const flashScheduleKey=({sellerId,region})=>`jg-flash-sale-schedule:v1:${sellerId}|${region}`;
+export const flashScheduleKeys=({sellerId,region})=>['xg','jg'].map(prefix=>`${prefix}-flash-sale-schedule:v1:${sellerId}|${region}`);
+export async function storedFlashSchedule(keys,read,expectedKey){
+  const data=await read(keys),found=keys.filter(key=>data[key]!==undefined),key=found[0]??keys[0];
+  if(found.length>1||expectedKey&&expectedKey!==key)
+    throw new Error('当前店铺的秒杀排期记录冲突，已暂停自动续，请先核对。');
+  return {key,stored:data[key]};
+}
 export const defaultFlashSchedule={snapshot:null,remindEnabled:true,dismissedEndAt:null,dismissedAt:null,autoRenew:null};
 
 function mergeIntervals(periods){

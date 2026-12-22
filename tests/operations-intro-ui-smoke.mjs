@@ -45,6 +45,8 @@ try{
    assert.ok(res.ok());
    await p.locator(signed?'.web-intro':'.intro-world .intro-grid').first().waitFor();
    await ready();
+   assert.match(await p.locator('.web-intro').innerText(),/首次绑定或撤销后重绑[\s\S]*按权限自动同步[\s\S]*独立更新/);
+   assert.deepEqual(await p.locator('a').evaluateAll(nodes=>nodes.filter(a=>a.origin!==location.origin).map(a=>a.href)),[]);
    assert.deepEqual(errors,[]);
  };
  const el=s=>p.locator(s);
