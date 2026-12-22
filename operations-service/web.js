@@ -227,12 +227,39 @@ function scheduleOverview(current) {
   },Math.min(2147483647,Math.max(1,at-Date.now())));
 }
 
-const quoteRefresh=5*60_000, quoteLifetime=15*60_000;
+const quoteRefresh=5*60_000, quoteLifetime=15*60_000, quoteRetry=30_000;
+// The user's clock can be ahead of or behind the quote source. Anchor the
+// source clock to elapsed time, including the wait for a slow cache read.
+function updateQuotes(quotes,key,result) {
+  const now=performance.now();
+  const epoch=Number.isSafeInteger(result?.asOf)?result.asOf-quotes.started:quotes.epoch??Date.now()-now;
+  const rates={},fetchedAt={},stale=[];
+  let issue=result?.issue;
+  for(const code of key.split(',')) {
+    const rate=result?.rates?.[code],at=result?.fetchedAt?.[code];
+    const age=epoch+now-at;
+    if(Number.isSafeInteger(at)&&Number(rate)>0&&age>=0&&age<quoteLifetime&&
+      (!quotes.rates[code]||at>=quotes.fetchedAt[code])) {
+      rates[code]=rate;
+      fetchedAt[code]=at;
+      if(result.stale?.includes(code))stale.push(code);
+    } else {
+      issue||=age<0?'future':age>=quoteLifetime?'expired':'missing_currency';
+      if(!quotes.rates[code])continue;
+      rates[code]=quotes.rates[code];
+      fetchedAt[code]=quotes.fetchedAt[code];
+      stale.push(code);
+    }
+  }
+  const wait=Number.isFinite(result?.nextCheckMs)?Math.min(quoteRefresh,Math.max(5000,result.nextCheckMs)):
+    issue?quoteRetry:quoteRefresh;
+  Object.assign(quotes,{rates,fetchedAt,stale,issue,epoch,next:now+wait});
+}
 function expireQuotes(quotes) {
   if(!quotes)return false;
   let changed=false;
   for(const code of Object.keys(quotes.rates)) {
-    const age=Date.now()-quotes.fetchedAt[code];
+    const age=quotes.epoch+performance.now()-quotes.fetchedAt[code];
     if(age>=0&&age<quoteLifetime) {
       if(age>=quoteRefresh&&!quotes.stale.includes(code)) {
         quotes.stale.push(code);
@@ -242,12 +269,14 @@ function expireQuotes(quotes) {
     }
     delete quotes.rates[code];
     delete quotes.fetchedAt[code];
+    quotes.issue||=age<0?'future':'expired';
+    quotes.next=Math.min(quotes.next,performance.now()+quoteRetry);
     changed=true;
   }
   return changed;
 }
 
-// Keep the first paint independent of the public site. A late response
+// Keep the first paint independent of the local cache read. A late response
 // belongs only to the same signed-in overview and the same currency set.
 function scheduleQuotes(snapshot,current) {
   clearTimeout(quoteTimer);
@@ -261,7 +290,7 @@ function scheduleQuotes(snapshot,current) {
     if(!active())return;
     if(document.hidden)return;
     if(expireQuotes(quotes))return repaint();
-    const now=Date.now();
+    const now=performance.now();
     if(quotes.key===key&&quotes.next>now) {
       quoteTimer=setTimeout(refresh,Math.max(1,Math.min(nextChange,quotes.next)-now));
       return;
@@ -270,6 +299,7 @@ function scheduleQuotes(snapshot,current) {
     if(!quotes.pending||quotes.key!==key) {
       if(quotes.key!==key)quotes.next=0;
       quotes.key=key;
+      quotes.started=now;
       quotes.pending=request('finance/rates?currencies='+key);
     }
     const pending=quotes.pending;
@@ -278,17 +308,12 @@ function scheduleQuotes(snapshot,current) {
     catch(error) {
       if(!active())return;
       if(error.status===401)return signedOut('网页登录已失效，请重新登录。');
-      result={rates:{},fetchedAt:{},stale:[]};
-      for(const code of key.split(','))if(quotes.rates[code]){
-        result.rates[code]=quotes.rates[code];
-        result.fetchedAt[code]=quotes.fetchedAt[code];
-        result.stale.push(code);
-      }
+      result={issue:'request_failed'};
     } finally {
       if(quotes.pending===pending)quotes.pending=null;
     }
     if(!active()||quotes.key!==key)return;
-    Object.assign(quotes,result,{next:Date.now()+quoteRefresh});
+    updateQuotes(quotes,key,result);
     function repaint() {
       if(!active())return;
       clearTimeout(quoteTimer);
@@ -308,8 +333,8 @@ function scheduleQuotes(snapshot,current) {
   }
   // An old source tick can expire before the next poll, even during a slow request.
   const nextChange=Math.min(...Object.keys(quotes.rates).map(code=>
-    quotes.fetchedAt[code]+(quotes.stale.includes(code)?quoteLifetime:quoteRefresh)));
-  current.loadingRates=quotes.key!==key||!(quotes.next>Date.now());
+    quotes.fetchedAt[code]-quotes.epoch+(quotes.stale.includes(code)?quoteLifetime:quoteRefresh)));
+  current.loadingRates=quotes.key!==key||!quotes.next;
   void refresh();
 }
 document.addEventListener('visibilitychange',()=>{

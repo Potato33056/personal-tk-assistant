@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-22 · 独立取价第二步已在本地完成。** 正式运营中心的回环网络限制阻止直接访问外部行情。已实现[独立任务与只读缓存](operations-same-account-handoff.md#ops-fx-worker-1222)、[分币种有效期与失败重试](operations-inventory.md#ops-fx-worker-1222)及异常提示。[本地验证](ui-acceptance-checklist.md#ops-fx-worker-1222)与线上验收分开。广州仍是 .37，未改服务器、比特或扩展，待授权后再部署并核对正式登录态。
+
 **2026-12-22 · 广州 0.2.118.37 已交付。** [账单四项核验和错误定位](operations-inventory.md#ops-funds-fx-1222)及 [fxapi.app 参考汇率](operations-same-account-handoff.md#ops-funds-fx-1222)已通过[本地及广州验收](ui-acceptance-checklist.md#ops-funds-fx-1222)。服务直接查价，无需浏览器。未操作比特或真实店铺。泰国真店摘要缺项的具体原因仍需依据新版同步结果判断。
 
 **2026-12-22 · 自动同步第八阶段。** 广州日用服务已更新至 `c80d279`，原账号和原库保留。[线上复核与完整扩展验包](ui-acceptance-checklist.md#ops-auto-eight-1222)通过，本地已交付 `0.2.118.36`，见[发布、备份和回退记录](operations-same-account-handoff.md#ops-auto-eight-1222)和[适用范围](operations-inventory.md#ops-auto-eight-1222)。未操作比特、真店或 TUN，用户各浏览器配置尚未由本次操作更新，实体机长测留最后。

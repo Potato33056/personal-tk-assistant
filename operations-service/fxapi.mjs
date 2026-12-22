@@ -1,56 +1,59 @@
-// The public table quotes units of foreign currency per CNY. The finance UI
-// consumes CNY per unit, with up to 12 decimal places for small denominations.
-const currencies=new Set(Intl.supportedValuesOf('currency'));
-currencies.delete('CNY');
-const minute=60_000;
+import {readFile} from 'node:fs/promises';
+import {homedir} from 'node:os';
+import {join} from 'node:path';
 
-function reciprocal(value) {
-  if(typeof value!=='number'||!Number.isFinite(value)||value<=0)return;
-  const [whole,part='']=String(value).split('.');
-  if(!/^\d+$/.test(whole)||!/^(\d{0,12})$/.test(part))return;
-  const units=BigInt(whole+part);
-  const scaled=(10n**BigInt(12+part.length)+units/2n)/units;
-  if(!scaled||scaled>=10n**20n)return;
-  const digits=String(scaled).padStart(13,'0');
-  return (digits.slice(0,-12)+'.'+digits.slice(-12)).replace(/\.?0+$/,'');
+export const cacheFile=process.env.XINGGUI_OPERATIONS_FX_CACHE ||
+  (process.platform==='win32' ? join(homedir(),'.xinggui-fx','rates.json') : '/var/cache/example-fx/rates.json');
+export const refreshMs=300_000, lifetimeMs=900_000;
+export const currencies=new Set(Intl.supportedValuesOf('currency'));
+currencies.delete('CNY');
+const failures=new Set(['timeout','network','limited','http','invalid','future','expired','not_updated']);
+
+export async function readCache(file) {
+  let text;
+  try {text=await readFile(file,'utf8');}
+  catch(error){return {issue:error.code==='ENOENT'?'missing_cache':'unreadable_cache'};}
+  try {
+    const record=JSON.parse(text);
+    const {checkedAt,nextAt,quotes,issue,attempt}=record;
+    if(Number.isSafeInteger(checkedAt)&&Number.isSafeInteger(nextAt)&&nextAt>checkedAt&&
+      Number.isInteger(attempt)&&attempt>=0&&attempt<=5&&(attempt ? failures.has(issue) : issue===undefined)&&
+      quotes&&typeof quotes==='object'&&!Array.isArray(quotes)&&
+      (issue||Object.keys(quotes).length)&&Object.entries(quotes).every(([code,q])=>
+        currencies.has(code)&&Number.isSafeInteger(q?.at)&&q.at<=checkedAt&&
+        typeof q.rate==='string'&&/^(0|[1-9]\d{0,7})(\.\d{1,12})?$/.test(q.rate)&&Number(q.rate)>0))
+      return record;
+  }catch{/* A malformed snapshot must never supply a price. */}
+  return {issue:'invalid_cache'};
 }
 
-// One request for all currencies. Only the fixed public URL leaves the server.
-export function fxQuotes(request=fetch,now=Date.now) {
-  const cache=new Map();
-  let pending,next=0;
-  async function refresh() {
-    const response=await request('https://fxapi.app/api/cny.json',{
-      redirect:'error',signal:AbortSignal.timeout(8000)
-    });
-    if(!response.ok)return;
-    const {base,timestamp,rates}=await response.json();
-    const at=typeof timestamp==='string'&&timestamp.endsWith('Z')?Date.parse(timestamp):NaN;
-    const age=now()-at;
-    if(base!=='CNY'||!(age>=0&&age<15*minute)||!rates||typeof rates!=='object')return;
-    for(const code of currencies) {
-      const rate=reciprocal(rates[code]);
-      if(rate&&(!cache.has(code)||at>cache.get(code).at))cache.set(code,{rate,at});
-    }
-  }
+// The authenticated service only reads the worker's published file. It never
+// refreshes it or forwards any request parameters to an external service.
+export function cachedQuotes(file=cacheFile,now=Date.now) {
   return async codes=>{
-    const pairs=[...new Set(codes)].filter(code=>currencies.has(code));
-    if(pairs.length&&now()>=next&&!pending) {
-      next=now()+5*minute;
-      // A failed refresh never extends the lifetime of a previous quote.
-      pending=refresh().catch(()=>{}).finally(()=>{pending=undefined;});
+    const {quotes,checkedAt,nextAt,issue}=await readCache(file);
+    const asOf=now(),result={rates:{},fetchedAt:{},stale:[],asOf,nextCheckMs:30_000};
+    if(!quotes||checkedAt>asOf)return {...result,issue:quotes?'future':issue};
+    const newest=Math.max(0,...Object.values(quotes).map(q=>q.at));
+    const late=asOf-nextAt>30_000;
+    let problem=late?'worker_late':issue;
+    for(const code of new Set(codes)){
+      if(!currencies.has(code))continue;
+      const quote=quotes[code];
+      if(!quote){problem??='missing_currency';continue;}
+      const age=asOf-quote.at;
+      if(age>=lifetimeMs){
+        if(!problem||late)problem='expired';
+        continue;
+      }
+      result.rates[code]=quote.rate;
+      result.fetchedAt[code]=quote.at;
+      if(quote.at<newest)problem??='missing_currency';
+      if(issue||late||quote.at<newest||age>=refreshMs)result.stale.push(code);
     }
-    if(pairs.length)await pending;
-    const rates={},fetchedAt={},stale=[];
-    for(const code of pairs) {
-      const quote=cache.get(code);
-      if(!quote)continue;
-      const age=now()-quote.at;
-      if(age<0||age>=15*minute)continue;
-      rates[code]=quote.rate;
-      fetchedAt[code]=quote.at;
-      if(age>=5*minute)stale.push(code);
-    }
-    return {rates,fetchedAt,stale};
+    if(problem)result.issue=problem;
+    // Allow the worker time to publish. Recheck overdue snapshots promptly.
+    if(nextAt>asOf)result.nextCheckMs=Math.min(refreshMs,Math.max(5000,nextAt-asOf+2000));
+    return result;
   };
 }

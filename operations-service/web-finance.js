@@ -72,6 +72,22 @@ export function quoteCurrencies(scope) {
   return [...new Set(codes)].filter(code=>/^[A-Z]{3}$/.test(code)&&code!=='CNY').sort();
 }
 
+const quoteIssues={
+  request_failed:'网页未能读取运营中心的汇率',
+  missing_cache:'运营中心还没有汇率缓存',
+  unreadable_cache:'运营中心无法读取汇率缓存',
+  invalid_cache:'汇率缓存格式异常',
+  timeout:'获取 fxapi.app 行情超时',
+  network:'无法连接 fxapi.app',
+  limited:'fxapi.app 暂时限制了请求频率',
+  http:'fxapi.app 暂时无法提供行情',
+  invalid:'fxapi.app 返回的行情格式异常',
+  future:'行情时间晚于当前时间',
+  expired:'参考汇率已过期',
+  missing_currency:'部分币种缺少报价',
+  worker_late:'独立取价任务未按时更新缓存',
+  not_updated:'fxapi.app 尚未更新行情'
+};
 function referenceNote(scope) {
   const {quotes}=scope;
   if(!quotes)return '';
@@ -82,8 +98,9 @@ function referenceNote(scope) {
     return '1 '+code+' ≈ '+quoteText(quotes.rates[code])+' 元（行情时间 '+time+(quotes.stale?.includes(code)?'，沿用上次报价':'')+'）';
   });
   if(scope.loadingRates&&!lines.length)return '正在读取 fxapi.app 参考汇率…';
-  if(!lines.length)return 'fxapi.app 暂无可用参考汇率，保留原币金额。';
-  return 'fxapi.app 参考汇率（北京时间） '+lines.join('，')+'。仅用于人民币估值，实际到账请核对收款账户。';
+  const reason=!scope.loadingRates&&Object.hasOwn(quoteIssues,quotes.issue)?quoteIssues[quotes.issue]:'';
+  if(!lines.length)return (reason||'暂无可用参考汇率')+'，保留原币金额。页面将自动重试。';
+  return (reason?reason+'，页面将自动重试。':'')+'fxapi.app 参考汇率（北京时间） '+lines.join('，')+'。仅用于人民币估值，实际到账请核对收款账户。';
 }
 function excluded({missing}) {
   return missing.length ? missing.map(currencyName).join('、')+' 没有汇率，未计入人民币合计' : '';

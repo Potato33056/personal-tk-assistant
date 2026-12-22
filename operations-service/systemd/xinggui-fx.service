@@ -1,0 +1,22 @@
+[Unit]
+Description=Xinggui public FX quotes
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=xinggui-fx
+CacheDirectory=example-fx
+CacheDirectoryMode=0755
+UMask=0022
+ExecStart=/usr/bin/node /opt/example-fx/fx-worker.mjs
+Restart=on-failure
+RestartSec=30s
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -1,5 +1,16 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-fx-worker-1222"></a>
+
+## 2026-12-22 · 独立取价与只读汇率缓存，本地第二步
+
+基线 `976e403`，仅本地修改。[上一轮](#ops-funds-fx-1222)的广州临时进程能取得报价，正式服务仅验证了匿名 401。后续只读核对确认主服务限制为 `IPAddressDeny=any` 和 `IPAddressAllow=localhost`，内核已生效。广州主机可直连，正式服务无法直接访问外部行情。站点关闭访问日志，无法还原截图那次的请求状态。
+
+- 独立 Node 任务 `operations-service/fx-worker.mjs` 只加载 `fxapi.mjs` 和内置模块，固定请求 [fxapi.app 人民币汇率表](https://fxapi.app/api/cny.json)。它不接收网页传入的参数，不需要登录、店铺数据、数据库、额外端口或浏览器。主服务只读文件，保留原有会话校验和网络限制。资金、保证金共用同一份行情。
+- 本地联调可以将两个进程的 `XINGGUI_OPERATIONS_FX_CACHE` 指向同一个独立文件。Windows 默认文件为用户目录下 `.xinggui-fx/rates.json`，Linux 默认 `/var/cache/example-fx/rates.json`。只有独立任务负责写入。先在同目录写完临时文件再改名，读者不会看到半份 JSON。停更或读失败不触发主服务向外请求。
+- 后续部署准备了 `operations-service/systemd/xinggui-fx.conf`（sysusers.d）和 `xinggui-fx.service`。使用独立、无交互登录的系统用户 `xinggui-fx`，缓存目录 0755，公开报价文件 0644。独立任务使用现有 Node，入口为 `/opt/example-fx/fx-worker.mjs`，同目录放配套 `fxapi.mjs`，程序文件由管理员持有。不能继承主服务的凭据、业务目录或仅回环网络规则。不要放到动态用户的私有缓存目录，主服务可能读不到。
+- 上线另行授权。先核对系统用户与目录、单元兼容性及进程权限，再验独立任务生成有效报价、主服务身份能读且不能写。切换主服务时保留现有网络隔离、端口、鉴权和网关。用正式 HTTPS 网页有效会话确认 MXN 的报价、行情时间及人民币估值，再核对报价更新和过期撤下。不能用独立进程成功或匿名 401 代替这项验收。回退时恢复原应用并停用新增任务，不涉及数据库迁移。详见[数据口径](operations-inventory.md#ops-fx-worker-1222)和[本地验收](ui-acceptance-checklist.md#ops-fx-worker-1222)。
+
 <a id="ops-funds-fx-1222"></a>
 
 ## 2026-12-22 · 在途资金诊断与 fxapi.app 参考汇率

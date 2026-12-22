@@ -18,7 +18,7 @@ const mx=site('MX',{statement:{currency:'MXN',settled_amount:'400.12',adjustment
 const th=site('TH',{statement_error:'incomplete',statement_issue:'unsettled_missing',
   payouts:[payment('32.45','CNY',Date.UTC(2026,9,23))]});
 const errors=[],requests=[],first=Promise.withResolvers();
-let overview,offline=false,sourceAt=now-minute;
+let overview,offline=false,sourceAt=now-minute,cache;
 const browser=await chromium.launch({executablePath:testChromeExecutable(path.join(root,'reports')),headless:true,
   args:['--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});
 try{
@@ -32,6 +32,7 @@ try{
         requests.push(url.searchParams.get('currencies'));
         if(requests.length===1)await first.promise;
         if(offline)return route.fulfill({status:503,json:{error:'模拟报价源暂不可用'}});
+        if(cache)return route.fulfill({status:cache.status??200,json:cache});
         const rates={MXN:sourceAt<now?'0.3319':'0.335590289896'},fetchedAt={MXN:sourceAt};
         if(requests.at(-1)==='MXN,THB'){rates.THB=sourceAt<now?'0.1940':'0.196541266788';fetchedAt.THB=sourceAt;}
         return route.fulfill({json:{rates,fetchedAt,stale:[]}});
@@ -96,13 +97,14 @@ try{
   const failed=page.waitForResponse(r=>r.url().includes('/finance/rates?')&&r.status()===503);
   await page.clock.fastForward(minute+1000);
   await failed;
+  const note=pattern=>el('.money-note').filter({hasText:pattern}).first().waitFor();
+  await note(/网页未能读取运营中心的汇率.*沿用上次报价/);
   assert.equal(await cards.first().innerText(),'¥2,318.24');
   const retry=page.waitForResponse(r=>r.url().includes('/finance/rates?')&&r.status()===503);
-  await page.clock.fastForward(5*minute+1000);
+  await page.clock.fastForward(31_000);
   await retry;
-  await page.clock.fastForward(4*minute);
-  await page.getByText(/fxapi\.app 暂无可用参考汇率/).first().waitFor();
-  assert.equal(requests.length,4);
+  await page.clock.fastForward(9*minute);
+  await note(/网页未能读取运营中心的汇率，保留原币金额/);
   assert.equal(await cards.first().innerText(),'—');
   assert.match(await el('.money-stores').innerText(),/6,400\.25 墨西哥比索/);
   offline=false;
@@ -110,9 +112,57 @@ try{
   await page.clock.fastForward(minute+1000);
   await el('.money-note').filter({hasText:/1 MXN ≈ 0\.33559029 元（行情时间 2026-12-21 14:30）/}).first().waitFor();
   assert.deepEqual((await cards.allInnerTexts()).slice(0,3),['¥2,344.40','¥4,059.61','¥3,137.91']);
-  assert.deepEqual(requests,['MXN',...Array(4).fill('MXN,THB')]);
+  assert.ok(requests.slice(1).every(key=>key==='MXN,THB'));
+
+  // The service clock is ahead of this computer. An initially empty cache
+  // must recover without a manual refresh, even when the response is 200.
+  const server=now+2*3600000,empty={rates:{},fetchedAt:{},stale:[],nextCheckMs:5000};
+  cache={...empty,asOf:server,issue:'missing_cache'};
+  await open({shops:[mx,th],referenceRates:true});
+  await note(/还没有汇率缓存.*保留原币金额.*自动重试/);
+  const before=requests.length;
+  assert.equal(await cards.first().innerText(),'—');
+  cache={asOf:server+5000,nextCheckMs:5000,rates:{MXN:'0.33557474894'},fetchedAt:{MXN:server},stale:[]};
+  await page.clock.fastForward(5100);
+  await cards.first().filter({hasText:'¥2,147.76'}).waitFor();
+  assert.equal(requests.length,before+1);
+  await note(/1 MXN ≈ 0\.33557475 元.*1 家店铺缺少摘要/);
+  assert.doesNotMatch(await el('.money-note').first().innerText(),/自动重试/);
+
+  // A successful, empty HTTP response must not replace a still-valid rate.
+  cache={...empty,asOf:server+14*minute,issue:'limited',nextCheckMs:5*minute};
+  await page.clock.fastForward(5100);
+  await note(/限制了请求频率.*沿用上次报价/);
+  assert.equal(await cards.first().innerText(),'¥2,147.76');
+  await page.clock.fastForward(minute+1000);
+  await cards.first().filter({hasText:'—'}).waitFor();
+  await note(/保留原币金额/);
+  assert.equal(requests.length,before+2);
+  // Fetch after expiry even though the last reply suggested five minutes.
+  cache={...empty,asOf:server+16*minute,issue:'network'};
+  await page.clock.fastForward(31000);
+  await note(/无法连接 fxapi\.app.*自动重试/);
+  assert.equal(requests.length,before+3);
+  cache={...empty,asOf:server+16*minute+5000,issue:'expired'};
+  await page.clock.fastForward(5100);
+  await note(/参考汇率已过期/);
+  assert.equal(await cards.first().innerText(),'—');
+
+  // An ahead-of-server client must still show a valid retained quote.
+  const earlier=now-2*3600000;
+  cache={...empty,asOf:earlier,issue:'timeout',rates:{MXN:'0.3319'},fetchedAt:{MXN:earlier-minute},stale:['MXN']};
+  await open({shops:[mx,th],referenceRates:true});
+  await note(/行情超时.*沿用上次报价/);
+  assert.equal(await cards.first().innerText(),'¥2,124.24');
+  cache={status:401};
+  await page.clock.fastForward(5100);
+  await el('#login-error').filter({hasText:'网页登录已失效'}).waitFor();
+  assert.equal(await cards.count(),0);
+  const signedOut=requests.length;
+  await page.clock.fastForward(6*minute);
+  assert.equal(requests.length,signedOut);
   assert.deepEqual(errors,[]);
-  console.log('PASS rates: guest, empty, legacy, partial, filters, theme, recovery, refresh, stale and expired');
+  console.log('PASS rates: guest, empty, legacy, partial, filters, theme, recovery, cache issues, retry, skew, stale, expired and sign-out');
 }finally{
   first.resolve();
   await browser.close();

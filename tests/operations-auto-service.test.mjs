@@ -53,6 +53,27 @@ test('only a current website session can request public quotes and receive the r
   assert.deepEqual(calls,[['MXN','THB'],['MXN','THB']]);
 });
 
+test('signed-in finance reads only published quotes and never initiates an external request',{skip},async t=>{
+  const {mkdtemp,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {cachedQuotes}=await import('../operations-service/fxapi.mjs');
+  const {updateRates}=await import('../operations-service/fx-worker.mjs');
+  const {fixture}=await import('../operations-service/acceptance-fixture.mjs');
+  const dir=await mkdtemp(join(tmpdir(),'xinggui-quote-service-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'rates.json'),now=()=>start;
+  const f=await fixture(t,{fixtureMode:false,referenceRates:cachedQuotes(file,now)});
+  const web=await f.website(),path='finance/rates?currencies=MXN';
+  const blocked=t.mock.method(globalThis,'fetch',async()=>{throw Error('external fetch disabled');});
+  const read=async()=>(await f.request(path,web)).data;
+  await f.request(path,{},undefined,401);
+  assert.equal((await read()).issue,'missing_cache');
+  await updateRates(file,async()=>Response.json({base:'CNY',timestamp:new Date(start).toISOString(),rates:{MXN:2,THB:5}}),now);
+  assert.deepEqual((await read()).rates,{MXN:'0.5'});
+  assert.equal(blocked.mock.callCount(),0);
+});
+
 test('automatic reservation requires an exact site grant and shares its health window across browsers',{skip},async t=>{
   const {a,b,web,send,reserve,release,health,shelf,restart,advance}=await setup(t);
   assert.deepEqual(await send('health'),{healthEnabled:false,autoSyncVersion:1});

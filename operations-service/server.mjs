@@ -13,7 +13,7 @@ import {reserveAuto,releaseAuto,liveAuto,readReceipt} from './auto-sync.mjs';
 import {operationsEscape} from '../src/operations-ui.js';
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
-import {fxQuotes} from './fxapi.mjs';
+import {cachedQuotes} from './fxapi.mjs';
 import {changeDepositMarker, depositMarker, financeDetails, markerSchema, publicShopSummary} from './finance-summary.mjs';
 import {publishingProfiles,savePublishingLabels,seedPublishing,changePublishingConnection,sampleAuthors} from './publishing-samples.mjs';
 import {receiveSample} from './publishing-media.mjs';
@@ -1230,7 +1230,7 @@ async function startFromEnvironment(env) {
   let server;
   try {
     server = await createOperationsService({db, webOrigin: origin.origin, tls, requireOwner: true,
-      referenceRates:fxQuotes(),
+      referenceRates:cachedQuotes(),
       username: env.XINGGUI_OPERATIONS_USERNAME, password: env.XINGGUI_OPERATIONS_PASSWORD,
       pluginSite: env.XINGGUI_OPERATIONS_PLUGIN_SITE,
       ownerData:await loadOwnerData(env.XINGGUI_OPERATIONS_OWNER_DATA),
