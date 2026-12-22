@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-22 · 自动同步第七阶段。** 以 `9f6b22b` 为基线，[多配置、登录自动同步、断网、切店与旧版升级模拟](ui-acceptance-checklist.md#ops-auto-seven-1222)已在本地完成。修复切店漏触发、后台中断与回执恢复、旧版登录协商和同址旧后台识别问题。见[适用范围](operations-inventory.md#ops-auto-seven-1222)与[升级交接](operations-same-account-handoff.md#ops-auto-seven-1222)。未改广州、比特和正式交付包，真实环境验证与长测另行安排。
+
 **2026-12-22 · 自动同步第六阶段。** 第四、第五阶段已合并本地提交 `fcd05d5`。第六阶段在本地完成[星轨自有入口替换和历史兼容](operations-same-account-handoff.md#ops-auto-six-1222)。[数据来源](operations-inventory.md#ops-auto-six-1222)和[模拟验收](ui-acceptance-checklist.md#ops-auto-six-1222)区分自备清单、商家榜、图片工具及尚未接通的服务。未改广州、比特或正式交付包。后续仍需跨配置、故障恢复和旧版升级专项验证，实体机长测留最后。
 
 **2026-12-22 · 自动同步第五阶段。** 本地已接入[商品经营、库存、关联促销及独立重试](operations-same-account-handoff.md#ops-auto-five-1222)，[梳理 D13～D24 真实来源和范围](operations-inventory.md#ops-auto-five-1222)。[本地模拟验收](ui-acceptance-checklist.md#ops-auto-five-1222)与真实店铺分开记录。未连接广州或比特，未改已交付包。第六阶段处理自有入口替换和旧数据兼容。

@@ -4,6 +4,7 @@ import {metricJob,merchantPause} from './operations-metric-sync.js';
 import {productPerformance} from './operations-product-performance.js';
 
 export const dueAlarm='operations-auto-due';
+export const recoveryAlarm='operations-auto-recovery';
 export const autoStatusKey='operationsAutoStatus';
 
 const labels={
@@ -41,6 +42,11 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
     const when=Math.max(now()+60000,at);
     if(!alarm || alarm.scheduledTime>when)await chrome.alarms.create(dueAlarm,{when});
   }
+  async function retryOnDisconnect(connection,error,version=generation){
+    if(error instanceof TypeError||error.name==='TimeoutError'||error.status===408||error.status>=500)
+      await wakeAt(connection,version,now()+300000);
+    throw error;
+  }
   async function execute(connection,source,version,resumeMetrics){
     const key=operationsShopKey(source.shop);
     let expires=Infinity;
@@ -75,7 +81,7 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
     await wakeAt(connection,version,prior?.nextSyncAt);
     const grant=await request(connection,'auto/start',{shop:bound.shop,...(metrics?{metricVersion:1,financeVersion:1,
       ...(performance&&!prior?.status?{performanceVersion:1}:{}),
-      ...(resumeMetrics?{resumeMetrics:true}:{})}:{})});
+      ...(resumeMetrics?{resumeMetrics:true}:{})}:{})}).catch(error=>retryOnDisconnect(connection,error,version));
     if(grant?.skipped){
       await wakeAt(connection,version,grant.nextSyncAt);
       return status.length?status:[grant.skipped];
@@ -90,6 +96,11 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
     expires=expiresAt;
     let retry,snapshot;
     try{
+      // A terminated worker cannot run finally. Preserve any older site's wakeup.
+      const earlier=await chrome.alarms.get(recoveryAlarm);
+      if(earlier)await wakeAt(connection,version,earlier.scheduledTime);
+      await verify(connection,version);
+      await chrome.alarms.create(recoveryAlarm,{when:expiresAt});
       await bound.assertPage();
       await wakeAt(connection,version,grant.nextSyncAt);
       let healthSynced=false;
@@ -140,15 +151,35 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
         const end=await request(connection,'auto/finish',{key,autoId,...(retry&&grant.metricVersion===1?{retry}:{})});
         await wakeAt(connection,version,end.nextSyncAt);
       }catch{await wakeAt(connection,version,expiresAt);}
+      await chrome.alarms.clear?.(recoveryAlarm);
     }
   }
   function enqueue(connection,bound,version,resumeMetrics){
     const scope=JSON.stringify([version,connection.credential,account(connection),bound.shop.bindingKey,operationsShopKey(bound.shop)]);
-    if(jobs.has(scope))return jobs.get(scope);
-    const job=tail.then(()=>execute(connection,bound,version,resumeMetrics)).catch(error=>[reason(error)]).finally(()=>jobs.delete(scope));
+    const active=jobs.get(scope);
+    if(active){
+      active.next={bound,resumeMetrics};
+      return active.promise;
+    }
+    const job={};
+    job.promise=tail.then(async()=>{
+      const result=await execute(connection,bound,version,resumeMetrics).catch(error=>{
+        if(!error.scopeChanged||error.status)throw error;
+        return ['changed'];
+      });
+      // A quick A → B → A can retire the first page before its read returns.
+      // Only a stale page gets one follow-up, with a fresh grant and all checks.
+      if(job.next&&version===generation&&result.includes('changed')&&bound.assertPage){
+        try{await bound.assertPage();}
+        catch(error){
+          if(error.scopeChanged)return execute(connection,job.next.bound,version,job.next.resumeMetrics);
+        }
+      }
+      return result;
+    }).catch(error=>[reason(error)]).finally(()=>jobs.delete(scope));
     jobs.set(scope,job);
-    tail=job;
-    return job;
+    tail=job.promise;
+    return job.promise;
   }
 
   async function scan(connection,{page,bound,alarm=false,resumeMetrics=false}={}){
@@ -196,5 +227,5 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
       return {skipped:reason(error)};
     }
   }
-  return {scan,cancel(){generation++;}};
+  return {scan,retryOnDisconnect,cancel(){generation++;}};
 }

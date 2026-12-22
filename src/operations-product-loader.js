@@ -117,12 +117,12 @@ export async function checkAutomaticReceipts({chrome,request,connection,bound,no
   try {
     const prior=(await local.get(pendingKey))[pendingKey];
     if(prior&&!await summaryReceipt(local,send,scope,pendingKey,prior))return {status:'unconfirmed'};
-    const status=await reconcileCatalog({account:[connection.origin,connection.username],scope,local,send,now});
+    const status=await reconcileCatalog({account:[connection.origin,connection.username],scope,local,send,now,
+      assertCurrent:bound.assertCurrent});
     if(status)return {status};
   } catch(error) {
-    // After a fresh login the previous device's receipt can be unreadable.
-    // Keep its marker, but do not block independent health work. A changed
-    // session or page must still abort the entire job.
+    // Keep unresolved tickets without blocking independent health work.
+    // A changed session or page must still abort the entire job.
     if(error.status===409&&!error.scopeChanged){
       await bound.assertPage();
       return {status:'unconfirmed'};

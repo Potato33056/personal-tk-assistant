@@ -1,8 +1,8 @@
-import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, UNCONFIRMED_BIND, UNCONFIRMED_HEALTH_SYNC, healthSyncBatches, matchesOperationsBuild, normalizeOperationsOrigin, operationsShopKey, operationsSnapshot, packagedOrigin, sharedHealthSnapshot, sharedShopMetrics} from './operations-model.js';
+import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, UNCONFIRMED_BIND, UNCONFIRMED_HEALTH_SYNC, healthSyncBatches, matchesOperationsProfile, normalizeOperationsOrigin, operationsProtocol, operationsShopKey, operationsSnapshot, packagedOrigin, sharedHealthSnapshot, sharedShopMetrics} from './operations-model.js';
 import {createShopSummarySync} from './operations-summary-sync.js';
 import {createProductRiskBridge} from './operations-product-risk.js';
 import {createPenaltyFlow} from './operations-penalty-flow.js';
-import {createAutoSync,autoStatusKey,dueAlarm} from './operations-auto-sync.js';
+import {createAutoSync,autoStatusKey,dueAlarm,recoveryAlarm} from './operations-auto-sync.js';
 
 const sessionKey = 'operationsAccountSession';
 const browserKey = 'operationsBrowserId';
@@ -19,7 +19,7 @@ function savedProfile(value) {
     return origin === value.origin ? value : {...value, origin};
   } catch {return undefined;}
 }
-const scopedLogin = value => matchesOperationsBuild(value) ? savedProfile(value) : undefined;
+const scopedLogin = value => matchesOperationsProfile(value) ? savedProfile(value) : undefined;
 export async function readOperationsSession(chrome) {
   return scopedLogin((await chrome.storage.local.get(sessionKey))[sessionKey]);
 }
@@ -108,6 +108,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     automatic.cancel();
     await chrome.storage.session.remove(autoStatusKey);
     await chrome.alarms.clear(dueAlarm);
+    await chrome.alarms.clear(recoveryAlarm);
   }
   async function activateAlarm() {
     const minutes = HEALTH_SYNC_INTERVAL / 60000;
@@ -196,22 +197,27 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   const automatic=discoverSellers && createAutoSync({chrome,storedSession,request,discoverSellers,
     observeSeller,cachedSeller,collect,checkReceipt,refreshRisks:products.refresh,now,readMetric});
   // An extension update can retain a login from before automatic scheduling.
-  // Probe its service once per worker, without rewriting the login or triggering UI login events.
+  // Share a single probe. A legacy service can be upgraded while this worker is still running.
   let negotiated;
   async function supportsAuto(connection){
     if(!automatic)return false;
     if(connection.autoSyncVersion===1)return true;
-    if(negotiated?.credential!==connection.credential){
+    if(negotiated?.credential!==connection.credential||negotiated?.retryAt<=now()){
       const probe=request(connection,'health').then(reply=>reply?.autoSyncVersion===1,error=>{
         if(error.status===404)return false;
-        throw error;
+        return automatic.retryOnDisconnect(connection,error);
       });
-      negotiated={credential:connection.credential,probe};
-      probe.catch(()=>{if(negotiated?.probe===probe)negotiated=undefined;});
+      const entry={credential:connection.credential,probe};
+      negotiated=entry;
+      probe.then(supported=>{if(!supported)entry.retryAt=now()+300000;},
+        ()=>{if(negotiated===entry)negotiated=undefined;});
     }
     return negotiated.probe;
   }
   async function trigger(connection,options={}){
+    // A retained login must not probe the service after its origin permission was revoked.
+    if(automatic&&connection.autoSyncVersion!==1&&!await chrome.permissions.contains({origins:[connection.origin+'/*']}))
+      return {skipped:'permission'};
     if(await supportsAuto(connection))return automatic.scan(connection,options);
     if(options.alarm){
       const bound=await cachedSeller(connection);
@@ -622,7 +628,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     if (message.type === 'OPERATIONS_CONNECTION') {
       const profile = connection || savedProfile((await chrome.storage.local.get(loginKey))[loginKey]);
       const origin = packagedOrigin || profile?.origin || '';
-      return {...stamp, authenticated: Boolean(connection), origin, username: profile?.origin === origin ? profile.username || '' : ''};
+      return {...stamp, ...(packagedOrigin ? {operationsProtocol} : {}), authenticated: Boolean(connection), origin, username: profile?.origin === origin ? profile.username || '' : ''};
     }
     if (!connection) throw Object.assign(new Error('请登录星轨运营中心。'), {status: 401});
     assertAccount(connection, message);
@@ -743,7 +749,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   }
 
   chrome.alarms?.onAlarm?.addListener(alarm => {
-    if (alarm.name !== alarmName && alarm.name!==dueAlarm) return;
+    if (alarm.name !== alarmName && alarm.name!==dueAlarm && alarm.name!==recoveryAlarm) return;
     return (async () => {
       const connection = await storedSession();
       if (connection) await trigger(connection,{alarm:true});

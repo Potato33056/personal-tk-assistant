@@ -314,6 +314,61 @@ test('per-item denial continues, authentication or throttling stops the remainin
   }
 });
 
+test('a retained .35 login checks permission before probing the upgraded service',async t=>{
+  const f=simulation(),routes=[];
+  f.local.operationsAccountSession={origin,username,credential:'legacy'};
+  f.allowed=false;
+  t.mock.method(globalThis,'fetch',async url=>{
+    routes.push(url.split('/device/')[1]);
+    return Response.json({autoSyncVersion:1});
+  });
+  f.create();
+  await f.installed();
+  assert.deepEqual(routes,[]);
+  assert.equal(f.alarm.has(dueAlarm),false);
+});
+
+test('an offline .35 upgrade retries negotiation on an alarm without requiring a fresh login',async t=>{
+  const f=simulation(),routes=[];
+  f.pages=f.pages.slice(0,1);
+  const session={origin,username,credential:'legacy'};
+  f.local.operationsAccountSession={...session};
+  t.mock.method(globalThis,'fetch',async url=>{
+    const route=url.split('/device/')[1];
+    routes.push(route);
+    if(routes.length===1)throw new TypeError('Failed to fetch');
+    return Response.json(route==='health'?{autoSyncVersion:1}:{skipped:'interval'});
+  });
+  f.create();
+  await f.installed();
+  assert.deepEqual(routes,['health']);
+  assert.equal(f.alarm.get(dueAlarm)?.scheduledTime,base+300000);
+  f.time+=300000;
+  f.alarm.delete(dueAlarm);
+  await f.onAlarm({name:dueAlarm});
+  assert.deepEqual(routes,['health','health','auto/start']);
+  assert.deepEqual(f.local.operationsAccountSession,session);
+});
+
+test('a running worker rechecks a legacy negative response on a later trigger after a service upgrade',async t=>{
+  const f=simulation(),routes=[];
+  f.pages=f.pages.slice(0,1);
+  f.local.operationsAccountSession={origin,username,credential:'legacy'};
+  t.mock.method(globalThis,'fetch',async url=>{
+    const route=url.split('/device/')[1];
+    routes.push(route);
+    if(routes.length===1)return Response.json({healthEnabled:false});
+    return Response.json(route==='health'?{autoSyncVersion:1}:{skipped:'interval'});
+  });
+  f.create();
+  await f.installed();
+  await f.startup();
+  assert.deepEqual(routes,['health']);
+  f.time+=300000;
+  await f.onAlarm({name:dueAlarm});
+  assert.deepEqual(routes,['health','health','auto/start']);
+});
+
 test('opening a new session, seller switch and a revoked origin all stop the old upload',async t=>{
   const f=simulation();
   const routes=[];

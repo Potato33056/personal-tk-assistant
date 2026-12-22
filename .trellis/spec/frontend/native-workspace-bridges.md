@@ -6,7 +6,8 @@ Applies to merchant page tools, registered native editor tabs, public video/crea
 
 ## Contracts
 
-- When replacing an unpacked extension in place, verify the worker response as well as the manifest version. A fixed-address build must reject an unmarked worker, an old login even at the same origin, and a mismatched origin before reading an overview. Reload the extension at its original path and verify the ID, pending receipts and sync deadlines. Cover these cases in `tests/operations-dashboard-ui-smoke.mjs`.
+- When replacing an unpacked extension in place, check the worker's `OPERATIONS_CONNECTION` protocol before showing login or reading an overview. A stale worker can see the new manifest and return the same fixed address. Reject unmarked or foreign sessions. Keep existing same-origin sessions marked `fixedOrigin` and check origin permission before probing the service. Verify the ID, pending receipts and sync deadlines with `tests/operations-upgrade-mv3-smoke.mjs` and the UI with `tests/operations-dashboard-ui-smoke.mjs`.
+- Schedule recovery before merchant reads because a stopped MV3 worker can miss its cleanup. After reconnecting, check the original receipt before requesting fresh work. Test two persistent profiles against a shared service with `tests/operations-profiles-mv3-smoke.mjs`.
 
 - Compare the original entry, defaults, conditional fields, selection, paging, confirmations, transport and result. A declared background endpoint is insufficient evidence for inventing a new visible action.
 - Keep main-menu cloud rankings distinct from the merchant's native product ranking page. Likewise, local collections, ERP synchronization, ERP native editing, and Mercado editing are different flows.

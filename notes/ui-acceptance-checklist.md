@@ -1,5 +1,23 @@
 # 星轨 UI 规范 V1 · 验收清单
 
+<a id="ops-auto-seven-1222"></a>
+
+## 2026-12-22 · 自动同步第七阶段，综合模拟验收
+
+第六阶段基线 `9f6b22b`。[修复及交接](operations-same-account-handoff.md#ops-auto-seven-1222)与[适用条件](operations-inventory.md#ops-auto-seven-1222)另列。复用本机 Playwright、Chrome for Testing、服务依赖和原版对照样本。构建通过，`npm test` 共 1,785 项通过，失败、取消、跳过均为 0。以下浏览器脚本另行运行，未计入该总数。
+
+| 场景与证据 | 结果 |
+| --- | --- |
+| [双配置与断网](../tests/operations-profiles-mv3-smoke.mjs) | 两个隔离的持久配置，用不同浏览器 ID 登录同一账号、同一模拟店。商家响应拦截，运营请求直接进入同一内存 PGlite 服务。两个任务申请，只有一个获得授权。仅一次商品上传、一次完结和一次经营写入，入库 2 件，浏览量分别为 0、1。保证金 205.0100 USD、回款 400.3400 CNY。 |
+| 写入成功后丢回执 | 断开获授权配置的网络，停止其扩展后台并唤醒，待核票据仍在。恢复联网自动查回执 1 次，票据移除。加速服务时钟越过 1 小时租约，提前触发另一配置的浏览器闹钟，服务确认尚未到下一轮。无重复写入。 |
+| [登录自动采集](../tests/operations-summary-mv3-smoke.mjs) | 双标签同店仅一轮，3 页 5 件按 2+2+1 上传。普通后台首页、关闭健康和商品同步时，经营、保证金、账单和回款仍能独立读取，商品请求 0 次。人工验证和丢回执同时出现时停止后续分项。 |
+| [切店与撤权](../tests/operations-auto-isolation.test.mjs) | 旧 A 在读时切到 B 再返回 A，修复前新 A 触发丢失，修复后最后的有效文档只提交一组数据。另测同页重复、跨店迟到响应、换账号、拒绝凭据和撤权，均未越权续写。 |
+| [中断与换登录](../tests/operations-auto-recovery.test.mjs) | 首轮读取挂起时已设租约到期闹钟，正常结束清除。任务申请断网时 5 分钟补查。入库后丢回执并在同一浏览器换凭据，真实内存服务返回 409。推进模拟时间超过 20 小时，保留旧票据并以新序列完成一轮。 |
+| [旧版同路径升级](../tests/operations-upgrade-mv3-smoke.mjs) | 用已交付的 0.2.118.35 解压副本和本次构建副本。仅测试副本设为 0.2.118.36。首次旧后台被识别并阻止登录，重新加载后恢复。扩展 ID、权限、同址登录、14 个模拟存储项、两店商品时限与待核标记、工作台 2/3 进度和历史回执保留。异址凭据未使用。外部请求、页面错误均为 0。记录在本地 `reports/upgrade-mv3-v4EL2B/result.json`。 |
+| [旧会话](../tests/operations-auto-bridge.test.mjs)与[界面](../tests/operations-dashboard-ui-smoke.mjs) | 撤权后不查询服务，断网后可再次查询，旧服务切新后下次到期触发可重新识别。1440、1366、768、390、320 像素，明暗主题及跟随系统窄屏，30 张截图，外部请求 0 次。 |
+
+参考 [Playwright 扩展测试](https://github.com/microsoft/playwright/blob/main/docs/src/chrome-extensions-js-python.md)和 [Chrome 扩展后台终止测试](https://github.com/GoogleChrome/chrome-extensions-samples/blob/main/functional-samples/tutorial.terminate-sw/puppeteer/index.test.js)。按 [Playwright 的后台挂起说明](https://playwright.dev/docs/chrome-extensions)用内存标记消失验证后台确已重启。未新增依赖。未连接广州、比特或真实店铺。时钟加速仅核对调度，实体机长测保留到最后。
+
 <a id="ops-auto-six-1222"></a>
 
 ## 2026-12-22 · 自动同步第六阶段，星轨入口与历史任务

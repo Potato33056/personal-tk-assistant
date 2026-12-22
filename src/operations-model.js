@@ -2,8 +2,12 @@
 export const packagedOrigin = '';
 // After a same-path update Chrome may still dispatch messages to the preceding worker.
 export const reloadOperations = '扩展后台仍是旧版本。请在扩展管理中重新加载星轨，再打开工作台。';
-export const matchesOperationsBuild = value => !packagedOrigin ||
+export const matchesOperationsProfile = value => !packagedOrigin ||
   (value?.origin === packagedOrigin && value.fixedOrigin === true);
+// A worker cached before automatic sync can see the new manifest. Check its reply, not stored credentials.
+export const operationsProtocol = 1;
+export const matchesOperationsBuild = value => !packagedOrigin ||
+  (matchesOperationsProfile(value) && value.operationsProtocol === operationsProtocol);
 export const HEALTH_SYNC_INTERVAL = 15 * 60 * 60 * 1000;
 export const HEALTH_BATCH_SIZE = 200;
 export const UNCONFIRMED_HEALTH_SYNC = '未能确认本次同步结果，请先刷新列表核对，避免重复提交。';

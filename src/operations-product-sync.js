@@ -25,14 +25,23 @@ export async function productUploadBlock(account,scope,local,at) {
 
 // Reconcile before even consulting the preflight clock. A stopped worker
 // may have lost a completion reply. Never send a batch from that run again.
-export async function reconcileCatalog({account,scope,local,send,now}) {
+export async function reconcileCatalog({account,scope,local,send,now,assertCurrent}) {
   const key=syncClock(account,scope);
   const clock=(await local.get(key))[key];
   if(tasks.has(key))return 'busy';
   if(!clock?.pending)return;
   tasks.set(key,true);
   try {
-    const receipt=await send('products/status',{...scope,sync_key:clock.pending,includeNext:true});
+    let receipt;
+    try{receipt=await send('products/status',{...scope,sync_key:clock.pending,includeNext:true});}
+    catch(error){
+      if(error.status!==409||error.scopeChanged||!Number.isSafeInteger(clock.until)||clock.until<=0||clock.until>now())throw error;
+      // A new login cannot read the previous device's ticket. Archive it
+      // under the same lock as manual uploads. Only a fresh grant can run.
+      await assertCurrent();
+      await local.set({[key+':unconfirmed:'+clock.pending]:clock,[key]:{until:0}});
+      return;
+    }
     if(receipt?.status==='completed') {
       const until=Number.isSafeInteger(receipt.next_sync_at)&&receipt.next_sync_at>0 ?
         receipt.next_sync_at : (clock.startedAt??now())+duration;

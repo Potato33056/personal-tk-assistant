@@ -109,13 +109,14 @@ try{
   const asset=address+'/operations-model.js';
   await page.route(asset,route=>route.fulfill({contentType:'text/javascript',body:fixed}));
   const workerProfile=profile=>page.goto(address+'/app.html?view=account&workerProfile='+encodeURIComponent(JSON.stringify(profile)));
-  for(const origin of ['http://127.0.0.1:18456',preset]){
-    await workerProfile({authenticated:true,origin,username:'旧账号'});
+  for(const profile of [{origin:'http://127.0.0.1:18456'},{origin:preset},{origin:preset,fixedOrigin:true},
+    {origin:preset,fixedOrigin:true,operationsProtocol:99}]){
+    await workerProfile({authenticated:true,...profile,username:'旧账号'});
     await page.getByText(/扩展后台仍是旧版本/).waitFor();
     assert.equal(await el('[data-ops-login]').count(),0);
     assert.equal(await page.evaluate(()=>sample.actions.includes('OPERATIONS_OVERVIEW')),false);
   }
-  await workerProfile({authenticated:false,origin:preset,fixedOrigin:true});
+  await workerProfile({authenticated:false,origin:preset,fixedOrigin:true,operationsProtocol:1});
   const field=el('[data-ops-login] [name=origin]');
   assert.equal(await field.inputValue(),preset);
   assert.equal(await field.isEditable(),false);
